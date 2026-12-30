@@ -11,10 +11,12 @@ import app.omniroute.santiago.journeys.offer
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.EngineClock
-import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.localClient
 import com.google.protobuf.MessageLite
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -37,11 +39,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -70,6 +67,7 @@ class OpenSharedTripTest {
     private val said
         get() = effects.filterIsInstance<Effect.Message>().map { it.text }
 
+    private lateinit var cache: CachedPlanSession
     private var online = true
     private var answer: PlanResponse = PlanResponse.getDefaultInstance()
 
@@ -114,42 +112,7 @@ class OpenSharedTripTest {
     private fun change() = WantedChange.newBuilder().setStop("Olten").setDep(dep)
 
     private fun planner(): Planner {
-        val http =
-            OkHttpClient.Builder()
-                .addInterceptor { chain ->
-                    if (!online) throw IOException("offline")
-                    val request = chain.request()
-                    val name = request.url.pathSegments.last()
-                    val sent = Buffer().also { request.body?.writeTo(it) }
-                    if (sent.size >= 5) sent.skip(5)
-                    if (name == "Plan" || name == "Reverse") asked += name
-                    val body: MessageLite =
-                        when (name) {
-                            "Plan" -> answer.also { plans += PlanRequest.parseFrom(sent.readByteArray()) }
-                            "Reverse" -> {
-                                val sought = ReverseRequest.parseFrom(sent.readByteArray())
-                                if (sought.hasPos()) Place.newBuilder().setName("Pinned location").build()
-                                else
-                                    listOf(olten, bern).firstOrNull { it.id == sought.station }
-                                        ?: Place.getDefaultInstance()
-                            }
-                            else -> throw IOException("Not in this test: $name")
-                        }
-                    val frame = Buffer().writeByte(0).writeInt(body.serializedSize).write(body.toByteArray())
-                    // (5 = NOT_FOUND)
-                    val end = "grpc-status: ${if (name == "Reverse" && body.serializedSize == 0) 5 else 0}\r\n"
-                    frame.writeByte(128).writeInt(end.length).writeUtf8(end)
-                    Response.Builder()
-                        .request(request)
-                        .protocol(Protocol.HTTP_2)
-                        .code(200)
-                        .message("OK")
-                        .header("Content-Type", "application/grpc-web+proto")
-                        .body(frame.readByteArray().toResponseBody())
-                        .build()
-                }
-                .build()
-        val cache = CachedPlanSession { plan ->
+        cache = CachedPlanSession { plan ->
             plans += plan
             LocalEngine.Answer.Done(answer.toByteArray(), false)
         }
@@ -157,7 +120,26 @@ class OpenSharedTripTest {
             check(query.hasPos())
             LocalEngine.Answer.Done(Place.newBuilder().setName("Pinned location").build().toByteArray(), false)
         }
-        val model = Planner(app, KanteClient(http = http, sides = runBlocking { cache.sides(app.cacheDir) }))
+        val client =
+            localClient(cache) { name, sent ->
+                if (!online) throw IOException("offline")
+                if (name == "Plan" || name == "Reverse" || name == "Refresh") asked += name
+                val body: MessageLite =
+                    when (name) {
+                        "Plan" -> answer.also { plans += PlanRequest.parseFrom(sent) }
+                        "Reverse" -> {
+                            val sought = ReverseRequest.parseFrom(sent)
+                            if (sought.hasPos()) Place.newBuilder().setName("Pinned location").build()
+                            else
+                                listOf(olten, bern).firstOrNull { it.id == sought.station }
+                                    ?: Place.getDefaultInstance()
+                        }
+                        else -> throw IOException("Not in this test: $name")
+                    }
+                if (name == "Reverse" && body.serializedSize == 0) throw KanteException(5, "Not found")
+                body
+            }
+        val model = Planner(app, client)
         model.ready = true
         scope.launch { model.effects.collect { effects += it } }
         return model
@@ -183,6 +165,39 @@ class OpenSharedTripTest {
     }
 
     @After fun done() = scope.cancel()
+
+    @Test
+    fun deniedPlanStaysLocalAfterTheRulesReturnForPagesRetriesAndLiveRefresh() {
+        val model = planner()
+        model.origin = olten
+        model.destination = bern
+        answer = offer(train("a")).wanted(null).toBuilder().setLater("next").build()
+        val real = checkNotNull(Rules.forTests)
+        Rules.forTests = { if (it.contains("\"privacy\"")) null else real(it) }
+        model.route()
+        model.settle()
+        Rules.forTests = real
+        assertEquals("a", model.active?.id)
+        assertTrue(!model.snapshot().publicRequest && !model.publicReminder)
+        runBlocking { model.refreshTimes(force = true, now = EngineClock.onPhone(dep * 1000L)) }
+        answer = offer(train("b", dep + 600)).wanted(null)
+        model.page("next")
+        model.settle()
+        assertEquals("next", plans.last().page)
+        model.routeAgain()
+        model.settle()
+        assertTrue(!model.snapshot().publicRequest && !model.publicReminder)
+        assertEquals(
+            listOf("CachedPlan", "CachedRefresh", "CachedPlan", "CachedPlan"),
+            cache.localMethods.filter { it == "CachedPlan" || it == "CachedRefresh" },
+        )
+        assertTrue("denied request escaped: $asked", asked.isEmpty())
+        // A deliberate new selection gets its own decision.
+        model.route()
+        model.settle()
+        assertEquals(listOf("Plan"), asked)
+        assertTrue(model.publicReminder)
+    }
 
     @Test
     fun aLinkShowsItsTrainsWithOneQuestionForTheTrip() {

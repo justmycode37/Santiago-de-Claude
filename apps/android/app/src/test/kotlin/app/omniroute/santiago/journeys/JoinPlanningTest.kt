@@ -197,6 +197,21 @@ class JoinPlanningTest {
     }
 
     @Test
+    fun aWalkOverTheLimitAndNoFeederLeaveTheSoloTrip() = runBlocking {
+        val solo = trip("solo", ride("S3", 1200, 3800))
+        val options = join { method, data ->
+            when (method) {
+                "GetTrip" -> train(board.atStart())
+                "CachedWalk" -> walk(0, 481).walk
+                "CachedPlan" -> if (PlanRequest.parseFrom(data).to.pos == to.pos) offer(solo) else offer()
+                else -> error("Unexpected method $method")
+            }
+        }
+        assertEquals(solo, options.single().journey)
+        assertNull(options.single().meeting)
+    }
+
+    @Test
     fun secondFeederDeadlineReservesBothTheWalkAndTheTransferMargin() = runBlocking {
         val stop =
             board

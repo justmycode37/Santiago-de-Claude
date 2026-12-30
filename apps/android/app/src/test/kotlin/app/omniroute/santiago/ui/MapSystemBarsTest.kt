@@ -29,6 +29,7 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Settings
 import kotlin.math.abs
@@ -52,6 +53,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapSystemBarsTest {
+    @get:org.junit.Rule val preferenceRules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>

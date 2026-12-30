@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import {
   cacheRead,
+  recorded,
+  measureEngine,
   cacheWrite,
   CHROME_EXE,
   ENGINE,
@@ -163,66 +165,6 @@ const TYPES = {
 };
 const gz = new Map();
 const zipped = (key, body) => gz.get(key) ?? gz.set(key, zlib.gzipSync(body, { level: 6 })).get(key);
-/** The fields of a protobuf message, `null` if it is not one: [number and type, value (varint) or bytes]. */
-function fieldsOf(b) {
-  const out = [],
-    varint = () => {
-      let v = 0,
-        m = 1,
-        c;
-      do {
-        if (at >= b.length) return NaN;
-        v += ((c = b[at++]) & 127) * m;
-        m *= 128;
-      } while (c > 127);
-      return v;
-    };
-  let at = 0;
-  while (at < b.length) {
-    const key = varint(),
-      type = key % 8,
-      size = type === 0 ? 0 : type === 1 ? 8 : type === 5 ? 4 : type === 2 ? varint() : NaN,
-      value = type === 0 ? varint() : b.subarray(at, (at += size));
-    if (Number.isNaN(size) || Number.isNaN(value) || key < 8 || at > b.length) return null;
-    out.push([key, value]);
-  }
-  return out;
-}
-/** A gRPC-web body without the five bytes before its one message. */
-const message = (b) => (b.length >= 5 && b[0] === 0 && b.readUInt32BE(1) === b.length - 5 ? b.subarray(5) : b);
-/** How many seconds lie between two requests that differ in nothing but their times (`uint32`s since 1970), else Infinity. */
-function timeApart(a, b) {
-  if (a.equals(b)) return 0;
-  const x = fieldsOf(a),
-    y = fieldsOf(b);
-  if (!x || !y || x.length !== y.length) return Infinity;
-  return x.reduce((sum, [key, v], i) => {
-    const [other, w] = y[i];
-    if (key !== other) return Infinity;
-    if (typeof v !== 'number') return sum + timeApart(v, w);
-    return v === w ? sum : v > 1e9 && w > 1e9 ? sum + Math.abs(v - w) : Infinity;
-  }, 0);
-}
-/** The recorded answer to a request, or (POST) to one that differs only in its time. */
-function recorded(method, url, body) {
-  const base = CACHE + sha1(`${method} ${url} ${sha1(body)}`),
-    own = cacheRead(base);
-  if (own || method !== 'POST') return own && { ...own, base };
-  let best = null,
-    least = Infinity;
-  for (const f of fs.existsSync(CACHE + sha1(url))
-    ? fs
-        .readFileSync(CACHE + sha1(url), 'utf8')
-        .trim()
-        .split('\n')
-    : []) {
-    const m = cacheRead(CACHE + f),
-      b = m && Buffer.from(m.body64, 'base64');
-    const d = b ? timeApart(message(b), message(body)) : Infinity;
-    if (d < least) [least, best] = [d, { ...m, base: CACHE + f }];
-  }
-  return best;
-}
 /** Run by the parent, which has the network: asks the real server and keeps its answer. */
 async function record({ method, url, headers, body64 }) {
   const body = Buffer.from(body64, 'base64'),
@@ -251,11 +193,9 @@ async function record({ method, url, headers, body64 }) {
         status: r.status,
         headers: stripHeaders(Object.fromEntries(r.headers), ['connection']),
         zip: r.headers.has('content-encoding'),
-        ...(method === 'POST' && { body64 }),
       },
       got,
     );
-    if (method === 'POST') fs.appendFileSync(CACHE + sha1(url), path.basename(base) + '\n');
   } catch (e) {
     console.error('not recorded:', url.slice(0, 120), String(e.message));
   }
@@ -273,7 +213,6 @@ function startServers({ dist, ask, dir }) {
     'api3.geo.admin.ch',
     'tiles.mapterhorn.com',
     ENGINE.hostname,
-    'photon.komoot.io',
     'other.invalid',
   ];
   openssl(
@@ -331,7 +270,7 @@ function startServers({ dist, ask, dir }) {
         ? end(200, { ...head, 'content-encoding': 'gzip', vary: 'accept-encoding' }, zipped(file, raw))
         : end(200, head, raw);
     }
-    let m = recorded(method, url, body);
+    let m = recorded(CACHE, method, url, body);
     if (!m) {
       entry.miss = true;
       await ask({
@@ -340,7 +279,7 @@ function startServers({ dist, ask, dir }) {
         headers: Object.fromEntries(Object.entries(req.headers).filter(([k]) => !k.startsWith(':'))),
         body64: body.toString('base64'),
       });
-      m = recorded(method, url, body);
+      m = recorded(CACHE, method, url, body);
       if (!m) return end(504, any, Buffer.alloc(0));
     } else await wait(method === 'POST' ? m.ms : GET_THINK_MS);
     const raw = fs.readFileSync(m.base + '.bin'),
@@ -459,6 +398,7 @@ async function lane(cfg) {
           gl.clearColor(i / 10, 0, 0, 1), gl.clear(gl.COLOR_BUFFER_BIT), await new Promise(requestAnimationFrame);
         c.remove();
       });
+      await ctx.addInitScript(measureEngine);
       await ctx.addInitScript(probe, { view, clock: Date.parse(CLOCK) });
       const shot = (k) => shots && page.screenshot({ path: `${shots}/${id}-${name}-${k}.png` });
       if (process.env.DEBUG) page.on('console', (m) => m.text().startsWith('bench') && console.error(m.text()));
@@ -501,19 +441,15 @@ async function lane(cfg) {
         const B2 = await read(),
           { t0, at, sets } = B2.route;
         const plan = await page.evaluate(
-          (t0) =>
-            performance
-              .getEntriesByType('resource')
-              .filter((e) => /Engine\/Plan$/.test(e.name) && e.startTime >= t0)
-              .map((e) => [e.startTime, e.responseEnd])[0],
+          (t0) => window.__engineCalls.find((e) => e.method === 'Plan' && e.startTime >= t0),
           t0,
         );
         const from0 = B2.origin + t0,
           rel = (t) => (t == null ? null : Math.round(t - t0));
         row('route', {
           route,
-          asked: rel(plan?.[0]),
-          answered: rel(plan?.[1]),
+          asked: rel(plan?.startTime),
+          answered: rel(plan?.responseEnd),
           given: rel(sets[0]),
           seen: rel(at.seen),
           line: rel(at.line),

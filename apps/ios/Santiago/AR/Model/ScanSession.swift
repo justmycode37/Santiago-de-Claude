@@ -36,9 +36,7 @@ nonisolated struct ScanDeparture: Identifiable, Sendable {
     var number: String { (line.number.isEmpty ? line.name : line.number).replacing(#/^\D+\s/#, with: "") }
 }
 
-/// Scan: which stop the camera looks at, which of its edges, and on which side of the road the traveller is, from the words read
-/// on signs, GPS, the compass and reference photos. Which stop a sign names is matched by the shared rules (`Sight`); the rest is a port of the web app's
-/// apps/web/src/stopvision.ts, rules and numbers alike. "Recognised" only from a name that is surely read. No camera and no views in here; times are seconds.
+/// Keeps the camera's local data and applies the shared Sight decisions. All times are seconds.
 final class ScanSession {
     final class Candidate {
         let stop: PlatformStop
@@ -86,10 +84,10 @@ final class ScanSession {
     }
 
     struct Conflict { var stop: PlatformStop; var distance: Double; var at: Double }
-    struct EdgeGuess: Equatable { var index: Int; var why: Why; var maybe = false }
+    struct EdgeGuess: Equatable, Decodable { var index: Int; var why: Why; var maybe = false }
 
     /// How an edge is known.
-    enum Why: Sendable {
+    enum Why: String, Decodable, Sendable {
         case platformRead, destinationRead, onlySide
         /// The stop has no other.
         case onlyOne
@@ -105,19 +103,18 @@ final class ScanSession {
         }
     }
 
-    struct Side { var mine: Int; var other: Int; var confidence: Double; var across: Double; var near: Double }
-    struct Standing: Equatable { var index: Int?; var other: Int?; var maybe = false; var unsure = false }
+    struct Standing: Equatable, Decodable { var index: Int?; var other: Int?; var maybe = false; var unsure = false }
     struct RouteLive: Equatable {
         enum State { case approaching, atStop, departed }
         var key: String; var at: Double; var found: Bool; var edge: Int?; var exact =
             false; var state: State?; var etaS: Double?
     }
-    enum How { case sign, photo }
+    enum How: String, Decodable { case sign, photo }
 
-    // MARK: Constants (apps/web/src/stopvision.ts)
+    // MARK: Sheet and sign evidence
 
-    static let photoMin = 0.6, photoMargin = 0.05, photoFrames = 3
-    static let readFreshS = 12.0, edgeFreshS = 20.0, conflictFreshS = 15.0
+    static let photoMin = 0.6, photoFrames = 3
+    static let readFreshS = 12.0, conflictFreshS = 15.0
 
     // MARK: What it needs
 
@@ -137,6 +134,7 @@ final class ScanSession {
     var still = false
 
     private let matcher: SignMatcher
+    private let history = Sight()
 
     init(matcher: SignMatcher = SignMatcher()) {
         self.matcher = matcher
@@ -171,6 +169,7 @@ final class ScanSession {
     /// Another picture source (a photo, the camera again): what was read before says nothing about it.
     func reset() {
         generation += 1
+        history.clearSigns()
         evidenceOf = [:]
         highlight = nil
         conflict = nil
@@ -197,7 +196,7 @@ final class ScanSession {
     /// How far away a stop can be while one looks at its sign, metres.
     static func reach(_ accuracy: Double) -> Double {
         let r: Sight.Reach? = sight.ask("reach", Sight.Accuracy(accuracy: accuracy))
-        return r?.metres ?? 600 // (without the library no sign is read, but what is near is still shown)
+        return r?.metres ?? 600 // The nearby stop list also works without the camera library.
     }
 
     // MARK: Which stops can it be
@@ -219,38 +218,41 @@ final class ScanSession {
         if !bySign { candidates = [] }
     }
 
+    private struct Viewpoint: Encodable {
+        var position: [Double]?, accuracy: Double?, heading: Double?, headingAccuracy: Double?, fov: Double, still: Bool
+    }
+
+    private var viewpoint: Viewpoint {
+        let pos = here
+        return Viewpoint(position: pos.map { [$0.coordinate.longitude, $0.coordinate.latitude] },
+                         accuracy: pos?.accuracy, heading: heading?.degrees, headingAccuracy: heading?.accuracy,
+                         fov: fieldOfView, still: still)
+    }
+
     func score(_ now: Double) {
-        let pos = here, look = still ? nil : heading
-        for c in candidates {
-            let ev = evidence(c.uic)
-            var s = -c.distance / (40 + (pos?.accuracy ?? 50))
-            c.ahead = nil
-            if let pos, let look {
-                let slack = fieldOfView / 2 + min(40, look.accuracy)
-                let offs = c.stop.edges.map { Self.angle(
-                    GuidanceMath.bearing(pos.coordinate, $0.coordinate),
-                    look.degrees
-                ) }
-                let best = offs.min() ?? 180
-                if best < 180 { c.aheadEdge = offs.firstIndex(of: best) }
-                c.ahead = best <= slack
-                s += best <= slack ? 0.8 : -min(1.5, (best - slack) / 40)
-            }
-            c.geo = s
-            if fresh(ev.ocrAt, Self.readFreshS, now), let ocr = ev.ocr,
-               ocr >= 0.72 { s += (ev.ocrNamed ? 6 : 1.5) * (ocr - 0.6) / 0.4 }
-            if ev.lines > 0, fresh(ev.linesAt, Self.readFreshS, now) { s += min(1, 0.4 * Double(ev.lines)) }
-            if ev.vis != nil { s += max(-0.5, min(1.5, ev.visRel * 12)) }
-            c.score = s
+        struct Input: Encodable {
+            var distance: Double, edges: [[Double]], ocr: Double?, ocrAge: Double?, ocrNamed: Bool
+            var lines: Int, linesAge: Double?, relative: Double
         }
-        let byGeo = stableSorted(candidates) { $0.geo > $1.geo }
-        for c in candidates { c.geoTop = c === byGeo[0] && (byGeo.count < 2 || byGeo[0].geo - byGeo[1].geo > 0.15) }
-        candidates = stableSorted(candidates) { $0.score > $1.score }
-        // the one on show stays until another is clearly better
-        if let prev = previousTop, let i = candidates.firstIndex(where: { $0 === prev }), i > 0,
-           candidates[0].score - prev.score < 0.3
-        {
-            candidates.insert(candidates.remove(at: i), at: 0)
+        struct Question: Encodable { var view: Viewpoint, candidates: [Input], previous: Int? }
+        struct Rank: Decodable {
+            var index: Int, ahead: Bool?, aheadEdge: Int?, geo: Double, geoTop: Bool, score: Double
+        }
+        struct Answer: Decodable { var ranked: [Rank] }
+        guard !candidates.isEmpty else { previousTop = nil; return }
+        let rows = candidates.map { c in
+            let ev = evidence(c.uic)
+            return Input(distance: c.distance, edges: c.stop.edges.map { [$0.longitude, $0.latitude] },
+                         ocr: ev.ocr, ocrAge: ev.ocrAt.map { now - $0 }, ocrNamed: ev.ocrNamed,
+                         lines: ev.lines, linesAge: ev.linesAt.map { now - $0 }, relative: ev.visRel)
+        }
+        let q = Question(view: viewpoint, candidates: rows, previous: candidates.firstIndex { $0 === previousTop })
+        guard let answer: Answer = Self.sight.ask("rank", q) else { return }
+        let original = candidates
+        candidates = answer.ranked.map { r in
+            let c = original[r.index]
+            (c.ahead, c.aheadEdge, c.geo, c.geoTop, c.score) = (r.ahead, r.aheadEdge, r.geo, r.geoTop, r.score)
+            return c
         }
         previousTop = candidates.first
     }
@@ -293,38 +295,34 @@ final class ScanSession {
             stops: pos == nil ? nil : around(near),
             pack: pack
         )
-        guard mine == generation else { return }
-        let r = read ?? .init()
+        guard mine == generation, let r = read else { return }
         func candidate(_ h: Sight.SignRead.Hit) -> Candidate? {
-            if pos != nil { return near.indices.contains(h.stop) ? near[h.stop] : nil }
-            return pack.flatMap { h.stop < $0.count ? Candidate(stop: $0.stop(at: h.stop)) : nil }
+            if pos != nil { return near[h.stop] }
+            return pack.flatMap { (0 ..< $0.count).contains(h.stop) ? Candidate(stop: $0.stop(at: h.stop)) : nil }
         }
         let name = r.stop.flatMap { h in candidate(h).map { (candidate: $0, hit: h) } }
         let others = r.others.compactMap { h in candidate(h).map { (candidate: $0, hit: h) } }
 
-        for (c, h) in others {
-            update(c.uic) {
-                if !fresh($0.ocrAt, Self.readFreshS, now) || h.score >= ($0.ocr ?? 0) { ($0.ocr, $0.ocrAt) = (
-                    h.score,
-                    now
-                ) }
-                ($0.ocrNamed, $0.ocrSure) = (false, false)
-            }
+        let prior = bySign ? candidates : []
+        func identified(_ pair: (candidate: Candidate, hit: Sight.SignRead.Hit)) -> Sight.SignFrame.Hit {
+            .init(id: String(pair.candidate.uic), score: pair.hit.score)
         }
-        if let (c, h) = name {
-            update(c.uic) {
-                // (what was surely read stands for its time, whatever a worse picture says of the same stop)
-                if r.sure || !$0.ocrSure || !fresh($0.ocrAt, Self.readFreshS, now) {
-                    ($0.ocr, $0.ocrAt, $0.ocrNamed, $0.ocrSure) = (h.score, now, true, r.sure)
-                }
-            }
+        let frame = Sight.SignFrame(
+            at: now, still: still, name: name.map(identified), others: others.map(identified), sure: r.sure,
+            likely: pos == nil ? nil : likely.map { String($0.uic) }, edge: r.edge, conflict: r.elsewhere != nil,
+            earlier: pos == nil ? prior.map { String($0.uic) } : nil
+        )
+        guard let answer: Sight.Accumulated = history.ask("accumulate", frame),
+              let changes = answer.updates else { return }
+        for change in changes {
+            let uic = Int(change.id)!
+            let n = change.read
+            update(uic) { ($0.ocr, $0.ocrAt, $0.ocrNamed, $0.ocrSure) = (n.score, n.at, n.named, n.sure) }
         }
-        if pos == nil, name != nil || !others.isEmpty {
-            let found = ([name].compactMap(\.self) + others).prefix(8).map(\.candidate), all = Set(found.map(\.uic))
-            let earlier = bySign ? candidates.filter { c in
-                !all.contains(c.uic) && fresh(evidence(c.uic).ocrAt, Self.readFreshS, now)
-            } : []
-            candidates = Array((found + earlier).prefix(12))
+        if let ids = answer.candidates {
+            let known = [name?.candidate].compactMap { $0 } + others.map(\.candidate) + prior
+            let byID = Dictionary(known.map { (String($0.uic), $0) }, uniquingKeysWith: { first, _ in first })
+            candidates = ids.map { byID[$0]! }
             bySign = true
             if name == nil {
                 say(
@@ -335,7 +333,9 @@ final class ScanSession {
             }
         }
 
-        if let e = r.elsewhere, let stop = pack.flatMap({ e.hit.stop < $0.count ? $0.stop(at: e.hit.stop) : nil }) {
+        if let e = r.elsewhere,
+           let stop = pack.flatMap({ (0 ..< $0.count).contains(e.hit.stop) ? $0.stop(at: e.hit.stop) : nil })
+        {
             // the sign names a stop somewhere else
             conflict = Conflict(stop: stop, distance: e.distance, at: now)
             highlight = Highlight(box: r.plate ?? e.hit.at, name: e.hit.at, label: StopName.short(stop.name),
@@ -344,10 +344,12 @@ final class ScanSession {
             return
         }
         if r.sure { conflict = nil }
-        if let c = name?.candidate ?? (pos != nil && others.isEmpty ? likely : nil) {
-            update(c.uic) { ($0.lines, $0.linesAt) = (r.lines, now) }
-            if let e = r.edge, c.stop.edges.indices.contains(e.edge) {
-                update(c.uic) {
+        if let id = answer.target {
+            let uic = Int(id)!
+            update(uic) { ($0.lines, $0.linesAt) = (r.lines, now) }
+            if answer.acceptEdge == true {
+                let e = r.edge!
+                update(uic) {
                     if let to = e.destination {
                         ($0.edgeDest, $0.edgeDestAt, $0.destWhat, $0.edgeDestWeak) = (e.edge, now, to, e.maybe)
                     } else { ($0.edgeOcr, $0.edgeOcrAt, $0.edgeOcrWeak) = (e.edge, now, e.maybe) }
@@ -372,128 +374,75 @@ final class ScanSession {
     func comparePhotos(_ q: [Float], now: Double) {
         let with = candidates.compactMap { c in photosOf(c.uic).map { (c, $0) } }
         guard !with.isEmpty else { return }
-        var shared: [String: Int] = [:]
-        for (_, ps) in with { for p in ps { shared[p.ref, default: 0] += 1 } }
-        var best: [(candidate: Candidate, score: Double, photo: StopPhoto)] = []
-        for (c, ps) in with {
-            var top: (Double, StopPhoto)?
-            for p in ps where shared[p.ref] == 1 && p.values.count == q.count {
-                var s = p.similarity(q)
-                if p.provenance == "geo" { s -= 0.02 }
-                if let h = p.heading, let look = heading, !still, Self.angle(h, look.degrees) < 45 { s += 0.02 }
-                if s > top?.0 ?? -1 { top = (s, p) }
-            }
-            if let top { best.append((c, top.0, top.1)) }
+        struct Photo: Encodable { var id: String, similarity: Double?, provenance: String, heading: Double? }
+        struct Album: Encodable { var photos: [Photo], streak: Int }
+        struct Question: Encodable { var albums: [Album], still: Bool, heading: Double? }
+        struct Match: Decodable { var index: Int, photo: Int, score: Double, relative: Double, streak: Int }
+        struct Answer: Decodable { var matches: [Match] }
+        let albums = with.map { c, photos in
+            Album(photos: photos.map { p in
+                Photo(id: p.ref, similarity: p.values.count == q.count ? p.similarity(q) : nil,
+                      provenance: p.provenance, heading: p.heading)
+            }, streak: evidence(c.uic).visStreak)
         }
-        guard !best.isEmpty else { return }
-        best = stableSorted(best) { $0.score > $1.score }
-        let median = best[best.count >> 1].score
-        for (i, b) in best.enumerated() {
-            let clear = !still && i == 0 && b.score >= Self.photoMin && best.count > 1 && b.score - best[1]
-                .score >= Self.photoMargin
-            update(b.candidate.uic) {
-                $0.vis = b.score
-                $0.visPhoto = b.photo
-                $0.visRel = b.score >= Self.photoMin && best.count > 1 ? b.score - median : 0
+        let input = Question(albums: albums, still: still, heading: heading?.degrees)
+        guard let answer: Answer = Self.sight.ask("photos", input) else { return }
+        for m in answer.matches {
+            let (c, photos) = with[m.index]
+            update(c.uic) {
+                $0.vis = m.score
+                $0.visPhoto = photos[m.photo]
+                $0.visRel = m.relative
                 $0.visAt = now
-                $0.visStreak = clear ? $0.visStreak + 1 : 0
+                $0.visStreak = m.streak
             }
         }
     }
 
     // MARK: Answers
 
+    struct Inspection: Decodable { var how: How?, edge: EdgeGuess? }
+
+    func inspect(_ c: Candidate, _ now: Double) -> Inspection? {
+        struct Read: Encodable { var index: Int, age: Double, maybe: Bool }
+        struct Question: Encodable {
+            var view: Viewpoint, edges: [[Double]], label: Read?, destination: Read?, sureAge: Double?
+            var streak: Int, photoAge: Double?, geoTop: Bool, ahead: Bool?
+        }
+        func read(_ index: Int?, _ at: Double?, _ maybe: Bool) -> Read? {
+            guard let index, let at else { return nil }
+            return Read(index: index, age: now - at, maybe: maybe)
+        }
+        let ev = evidence(c.uic)
+        return Self.sight.ask("inspect", Question(
+            view: viewpoint, edges: c.stop.edges.map { [$0.longitude, $0.latitude] },
+            label: read(ev.edgeOcr, ev.edgeOcrAt, ev.edgeOcrWeak),
+            destination: read(ev.edgeDest, ev.edgeDestAt, ev.edgeDestWeak),
+            sureAge: ev.ocrSure ? ev.ocrAt.map { now - $0 } : nil, streak: ev.visStreak,
+            photoAge: ev.visAt.map { now - $0 }, geoTop: c.geoTop, ahead: c.ahead
+        ))
+    }
+
     func recognised(_ c: Candidate, _ now: Double) -> How? {
-        let ev = evidence(c.uic)
-        if ev.ocrSure, fresh(ev.ocrAt, Self.readFreshS, now) { return .sign }
-        if ev.visStreak >= Self.photoFrames, let at = ev.visAt, now - at < 6, c.geoTop, c.ahead != false,
-           here != nil { return .photo }
-        return nil
+        inspect(c, now)?.how
     }
 
-    /// Which edge the camera looks at.
     func edge(_ c: Candidate, _ now: Double) -> EdgeGuess? {
-        let ev = evidence(c.uic)
-        if let e = ev.edgeOcr,
-           fresh(ev.edgeOcrAt, Self.edgeFreshS, now)
-        { return EdgeGuess(
-            index: e,
-            why: .platformRead,
-            maybe: ev.edgeOcrWeak
-        ) }
-        if let e = ev.edgeDest, fresh(ev.edgeDestAt, Self.edgeFreshS, now) { return EdgeGuess(
-            index: e,
-            why: .destinationRead,
-            maybe: ev.edgeDestWeak
-        ) }
-        if c.stop.edges.count == 1 { return EdgeGuess(index: 0, why: .onlyOne) }
-        if let look = heading, let pos = here, look.accuracy <= 30 {
-            let half = fieldOfView / 2, offs = c.stop.edges.map { Self.angle(
-                GuidanceMath.bearing(pos.coordinate, $0.coordinate),
-                look.degrees
-            ) }
-            let seen = offs.indices.filter { offs[$0] <= half }
-            if seen.count == 1, offs.indices.allSatisfy({ $0 == seen[0] || offs[$0] > half + 25 }) { return EdgeGuess(
-                index: seen[0],
-                why: .onlySide,
-                maybe: true
-            ) }
-        }
-        return nil
+        inspect(c, now)?.edge
     }
 
-    /// Which of two edges facing each other across one road the traveller is at, from GPS; nil where that cannot be told.
-    func side(_ c: Candidate) -> Side? {
-        guard let pos = here, c.stop.mode == .bus || c.stop.mode == .tram else { return nil }
-        let edges = c.stop.edges, rad = Double.pi / 180, k = cos(pos.coordinate.latitude * rad)
-        func xy(_ e: PlatformEdge) -> (Double, Double) {
-            ((e.longitude - pos.coordinate.longitude) * 111_195 * k, (e.latitude - pos.coordinate.latitude) * 111_195)
-        }
-        var pairs: [Side] = []
-        for i in edges.indices {
-            for j in edges.indices where i != j {
-                guard let bi = edges[i].bearing, let bj = edges[j].bearing, Self.angle(bi, bj) >= 150 else { continue }
-                let b = bi * rad, t = (sin(b), cos(b)), r = (cos(b), -sin(b)), p = xy(edges[i]), q = xy(edges[j])
-                let across = (p.0 - q.0) * r.0 + (p.1 - q.1) * r.1, along = abs((p.0 - q.0) * t.0 + (p.1 - q.1) * t.1)
-                let mid = ((p.0 + q.0) / 2, (p.1 + q.1) / 2), u = -(mid.0 * r.0 + mid.1 * r.1), near = hypot(
-                    mid.0,
-                    mid.1
-                )
-                if across >= 3, across <= 40, along <= 80, near <= 35 + pos.accuracy {
-                    pairs.append(Side(
-                        mine: u > 0 ? i : j,
-                        other: u > 0 ? j : i,
-                        confidence: abs(u) / max(3, pos.accuracy),
-                        across: across,
-                        near: near
-                    ))
-                }
-            }
-        }
-        guard let best = stableSorted(pairs, by: { $0.near < $1.near }).first else { return nil }
-        let ambiguous = pairs.contains { q in
-            q.near <= best
-                .near + 10 && (q.mine != best.mine || q.other != best.other) &&
-                !(q.mine == best.other && q.other == best.mine)
-        }
-        return ambiguous ? nil : best
-    }
-
-    /// Which side of the road the traveller is on.
     func standing(_ c: Candidate, _ seen: EdgeGuess?) -> Standing? {
-        guard let sd = side(c) else { return c.stop.edges.count == 1 ? Standing(index: 0) : nil }
-        if sd.confidence >= 1.5 { return Standing(index: sd.mine, other: sd.other) }
-        if let seen, !seen.maybe, seen.index == sd.mine || seen.index == sd.other, let look = heading, !still,
-           let pos = here
-        {
-            let o = c.stop.edges[seen.index]
-            if let b = o.bearing, Self.angle(look.degrees, (b + 90).truncatingRemainder(dividingBy: 360)) < 40,
-               GuidanceMath.distance(pos.coordinate, o.coordinate) > max(sd.across * 0.6, pos.accuracy)
-            {
-                return Standing(index: seen.index == sd.mine ? sd.other : sd.mine, other: seen.index, maybe: true)
-            }
+        struct Edge: Encodable { var ll: [Double], bearing: Double? }
+        struct Question: Encodable {
+            var position: [Double], accuracy: Double, heading: Double?, road: Bool, edges: [Edge], seen: Int?
         }
-        return sd.confidence >= 0.8 ? Standing(index: sd.mine, other: sd.other, maybe: true) : Standing(unsure: true)
+        guard let pos = here else { return nil }
+        return Self.sight.ask("standing", Question(
+            position: [pos.coordinate.longitude, pos.coordinate.latitude], accuracy: pos.accuracy,
+            heading: still ? nil : heading?.degrees, road: c.stop.mode == .bus || c.stop.mode == .tram,
+            edges: c.stop.edges.map { Edge(ll: [$0.longitude, $0.latitude], bearing: $0.bearing) },
+            seen: seen?.maybe == false ? seen?.index : nil
+        ))
     }
 
     /// "Bay B (towards Wabern)", "the stop towards Wabern", "one side of the stop".
@@ -525,34 +474,31 @@ final class ScanSession {
     func checkRoute(_ r: ScanRoute, due: Kante_V1_DueResponse?, now: Double) {
         var live = RouteLive(key: r.key, at: now, found: false)
         let running = (due?.due ?? []).filter { $0.hasLine && !$0.cancelled }
-        // (the one whose vehicle shows the same as the ride's; by its line alone where nobody knows where it goes)
-        let said: Sight.Displays? = r.to?.isEmpty ?? true ? nil : Self.sight.ask("departures", Sight.Departures(
-            departures: [.init(line: r.line, destination: r.to!)] + running
-                .map { .init(line: $0.line.name, destination: $0.headsign) }, wanted: 0
-        ))
-        let own = said?.displays.first ?? nil
-        if let d = zip(running, said?.displays.dropFirst().map(\.self) ?? running.map { _ in nil }).first(where: {
-            r.to?.isEmpty ?? true ? $0.line.name == r.line : own != nil && $1 == own
-        })?.0 {
+        struct Run: Encodable { var line: String, destination: String, key: String, bearing: Double? }
+        struct Question: Encodable {
+            var line: String, destination: String?, runs: [Run], keys: [String], bearings: [Double?]
+        }
+        struct Answer: Decodable { var run: Int?, edge: Int? }
+        let edges = pack?.stop(uic: r.uic)?.edges ?? []
+        let runs = running.map { d in
+            Run(line: d.line.name, destination: d.headsign, key: PlatformPack.platformKey(d.quayLabel),
+                bearing: d.hasDepartBearing ? Double(d.departBearing) : nil)
+        }
+        let q = Question(
+            line: r.line,
+            destination: r.to,
+            runs: runs,
+            keys: edges.map(\.key),
+            bearings: edges.map(\.bearing)
+        )
+        if let answer: Answer = Self.sight.ask("route", q), let i = answer.run {
+            let d = running[i]
             live.found = true
+            live.edge = answer.edge
+            live.exact = answer.edge != nil
             live.etaS = Double(d.etaS)
             live.state = d.state == .approaching ? .approaching : d.state == .atStop ? .atStop : d
                 .state == .departed ? .departed : nil
-            if let st = pack?.stop(uic: r.uic) {
-                let k = PlatformPack.platformKey(d.quayLabel)
-                if !k.isEmpty,
-                   let i = st.edges.firstIndex(where: { $0.key == k }) { (live.edge, live.exact) = (i, true) }
-                else if d.hasDepartBearing {
-                    let fit = stableSorted(st.edges.enumerated().map { (
-                        off: $1.bearing.map { Self.angle($0, Double(d.departBearing)) } ?? 180,
-                        i: $0
-                    ) }) { $0.off < $1.off }
-                    if let first = fit.first, first.off <= 35, fit.count < 2 || fit[1].off > 60 { (
-                        live.edge,
-                        live.exact
-                    ) = (first.i, true) }
-                }
-            }
         }
         routeLive = live
     }

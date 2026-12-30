@@ -5,12 +5,11 @@
 //   bundleTranslationKeys('/abs/path/to/repo', '/abs/path/to/android/app/build/santiagoAssets');
 //
 // Only compile-time English UI strings extracted from our Kotlin sources (`tr("literal")`, UI label wrappers, and
-// static UI label tables) and the curated web translation keys (`shared/i18n/*.json`, `apps/web/src/places.ts` categories) enter
+// static UI label tables) and the curated web translation keys (`shared/i18n/*.json`, `shared/search-categories.json`) enter
 // this file. Interpolated Kotlin templates, URLs, identifiers, SVG path data, stop/place datasets, and dynamic text
 // are strictly excluded so the Android client can enforce a static allowlist before any network translation call.
 import fs from 'node:fs';
 import path from 'node:path';
-import { webValue } from './web-source.mjs';
 
 const LETTER_RE = /\p{L}/u;
 const NUM_MASK_RE = /(?<![\p{L}\d{])\d+(?:[.,:'’]\d+)*(?![\p{L}\d}])/gu;
@@ -899,7 +898,7 @@ function listKotlinFiles(dir) {
 }
 
 function readCategoryLabels(root) {
-  return webValue(root, 'apps/web/src/places.ts', 'CATEGORIES')
+  return JSON.parse(fs.readFileSync(path.join(root, 'shared/search-categories.json'), 'utf8'))
     .map((c) => c.label)
     .filter(isAllowlistedUiKey)
     .map((s) => s.trim());

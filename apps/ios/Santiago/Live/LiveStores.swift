@@ -99,7 +99,7 @@ struct LiveStores: ViewModifier {
     private var awaited: TripReminders
         .Leave? { reminders.rules.leave.flatMap { l in tracking.trip.map(l.isOf) == true ? nil : l } }
     private var awaitedKey: [String]? {
-        awaited.map { [$0.trip, $0.kept?.rides ?? "", $0.allowsPublicRefresh ? "public" : "private"] }
+        awaited.map { [$0.trip, $0.kept?.rides ?? "", $0.fromPublicPlan ? "public" : "private"] }
     }
     private var isMoving: Bool { reminders.rules.isLeaveMoving(now: AppClock.now.timeIntervalSince1970) }
     private var leaveTrip: JourneyTimeline? { awaited.flatMap { l in

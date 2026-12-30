@@ -30,6 +30,8 @@ import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.OwnEngine
+import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.live.askRefresh
 import app.omniroute.santiago.live.retimeWalks
 import app.omniroute.santiago.sharing.SharedTrip
@@ -45,7 +47,7 @@ import kante.v1.Leg
 import kante.v1.PlanOptions
 import kante.v1.RideLeg
 import kante.v1.Walk
-import kotlin.math.abs
+import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +55,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 
 // The bell belongs to one departure. It is independent of the alighting alarms in tracking/.
@@ -62,18 +65,17 @@ private const val CHECK_JOB_ID = 46101
 private const val TRIP = "native.reminder"
 private const val OPEN_TRIP = "app.omniroute.santiago.REMINDER"
 private const val ALARM = "app.omniroute.santiago.DEPARTURE"
-private const val LEAD_MS = 60_000L
-private const val MOVE_MS = 30_000L
 private const val TAP_WINDOW = 2 * 60 * 60_000L
-internal const val REMINDER_REFRESH_WINDOW_MS = 90 * 60_000L
-private const val EARLY_CHECK_BEFORE_MS = 15 * 60_000L
-private const val LATE_CHECK_BEFORE_MS = 5 * 60_000L
 
-/** The first ride of a trip without where one gets off: "st:…@1798459620@IC1". Null on foot. */
-private fun SharedTrip.boarding(): String? {
-    val (station, dep, _, line) = rides?.substringBefore(' ')?.split('|')?.takeIf { it.size == 4 } ?: return null
-    return "$station@$dep@$line"
-}
+private fun reminder(question: String, data: JSONObject) =
+    Rules.ask(RuleName.REMINDERS, JSONObject().put(question, data)) as? JSONObject
+
+private fun alarm(fireMs: Long, nowMs: Long, delivered: Boolean = false) =
+    reminder("alarm", JSONObject().put("fire", fireMs).put("now", nowMs).put("delivered", delivered))
+
+/** The first ride without where one gets off, independent of later connections. */
+private fun SharedTrip.boarding(): String? =
+    Rules.ask(RuleName.REMINDERS, JSONObject().put("boarding", JSONObject().put("rides", rides.orEmpty()))) as? String
 
 /** Keep the same bell through updates to the first ride's timing or later transfers. */
 internal fun sameDeparture(a: SharedTrip, b: SharedTrip): Boolean {
@@ -117,10 +119,60 @@ internal data class DepartureBell(
                 )
         }
 
-    fun changed(next: DepartureBell) =
-        abs(fireMs - next.fireMs) >= MOVE_MS || board / 60 != next.board / 60 || line != next.line || stop != next.stop
+    fun due(now: Long) = alarm(fireMs, now, delivered)?.getBoolean("due") == true
 
-    fun due(now: Long) = !delivered && now - fireMs in -2_000L..LEAD_MS
+    fun pending(now: Long) = alarm(fireMs, now, delivered)?.getBoolean("pending") == true
+
+    // Convert the OS fire time back to the timetable clock so a clock adjustment can move a booking.
+    fun decision(event: ReminderEvent, previous: DepartureBell?, journey: Journey, now: Long): ReminderDecision? {
+        val old = previous?.let {
+            JSONObject()
+                .put("at", it.leaveMs / 1000.0)
+                .put("fire", EngineClock.fromPhone(it.fireMs) / 1000.0)
+                .put("delivered", it.delivered)
+                .put("same", sameDeparture(it.trip, trip))
+        }
+        return reminder(
+                "departure",
+                JSONObject()
+                    .put("event", event.wire)
+                    .put("now", EngineClock.fromPhone(now) / 1000.0)
+                    .put("previous", old)
+                    .put("at", leaveMs / 1000.0)
+                    .put("boardingOnly", true)
+                    .put("walkChanged", previous != null && previous.walk != walk)
+                    .put("off", journey.boardingCancelled())
+                    .put("blocked", journey.cancelled || journey.missed || journey.leftOut != null)
+                    .put(
+                        "changed",
+                        previous != null &&
+                            (previous.board / 60 != board / 60 || previous.line != line || previous.stop != stop),
+                    ),
+            )
+            ?.let(::ReminderDecision)
+    }
+}
+
+internal enum class ReminderEvent(val wire: String) {
+    TOGGLE("toggle"),
+    SYNC("sync"),
+}
+
+internal class ReminderDecision(private val reply: JSONObject) {
+    val forget
+        get() = reply.getBoolean("forget")
+
+    val update
+        get() = reply.getString("update")
+
+    val fire
+        get() = reply.getDouble("fire")
+
+    val cancelled
+        get() =
+            reply.getJSONArray("orders").let { orders ->
+                (0 until orders.length()).any { orders.getString(it) == "off" }
+            }
 }
 
 /** Compact journey snapshot kept for background/cross-page live refresh of the reminder's rides. */
@@ -166,10 +218,12 @@ internal fun departureFor(trip: SharedTrip, journey: Journey, publicTrip: Boolea
     val board = ride?.from?.departure ?: 0
     val leave = if (walk) legs.first().walk.dep else board
     val leaveMs = (leave.takeIf { it > 0 } ?: journey.dep) * 1000L
+    val timing = reminder("timing", JSONObject().put("now", 0).put("leave", JSONObject().put("at", leaveMs / 1000.0)))
+    val fireMs = (checkNotNull(timing).getDouble("comes") * 1000).roundToLong()
     return DepartureBell(
         trip,
         leaveMs,
-        EngineClock.onPhone(leaveMs - LEAD_MS),
+        EngineClock.onPhone(fireMs),
         ride?.let { lineLabel(it.line).ifBlank { it.headsign } }.orEmpty(),
         ride?.from?.quay?.stationName?.ifBlank { trip.from.name }.orEmpty(),
         board,
@@ -190,7 +244,7 @@ internal fun Context.keptDeparture(now: Long = System.currentTimeMillis()): Depa
     val prefs = bellPrefs
     val token = prefs.getString("token", null) ?: return null
     val fire = prefs.getLong("fire", 0)
-    if (fire < now - TAP_WINDOW) {
+    if (alarm(fire, now)?.getBoolean("expired") == true) {
         prefs.edit().clear().apply()
         return null
     }
@@ -231,8 +285,7 @@ private fun Context.keep(item: DepartureBell) {
 
 internal fun Context.isReminderSet(trip: SharedTrip, journey: Journey): Boolean {
     val kept = keptDeparture() ?: return false
-    return !kept.delivered &&
-        kept.fireMs > System.currentTimeMillis() &&
+    return kept.pending(System.currentTimeMillis()) &&
         kept.walk == journey.startsOnFoot &&
         sameDeparture(kept.trip, trip)
 }
@@ -267,12 +320,8 @@ private fun Context.cancelBell(saved: DepartureBell) {
 
 /** Schedules a background network-gated refresh 15 min and 5 min before [fireMs], or null if too close. */
 internal fun nextDepartureCheckDelayMs(fireMs: Long, nowMs: Long): Long? {
-    val until = fireMs - nowMs
-    return when {
-        until > EARLY_CHECK_BEFORE_MS + 60_000L -> until - EARLY_CHECK_BEFORE_MS
-        until > LATE_CHECK_BEFORE_MS + 60_000L -> until - LATE_CHECK_BEFORE_MS
-        else -> null
-    }
+    val answer = alarm(fireMs, nowMs) ?: return null
+    return if (answer.isNull("check")) null else answer.getLong("check")
 }
 
 private fun Context.scheduleDepartureCheck(item: DepartureBell, nowMs: Long = System.currentTimeMillis()) {
@@ -355,21 +404,25 @@ private fun Context.setBell(next: DepartureBell, previous: DepartureBell?): Deli
 
 internal fun Context.toggleReminder(action: Effect.Reminder): String =
     synchronized(bellLock) {
-        if (isReminderSet(action.trip, action.journey)) {
+        val now = System.currentTimeMillis()
+        val previous = keptDeparture(now)
+        val item = departureFor(action.trip, action.journey, action.publicTrip)
+        val decision =
+            item.decision(ReminderEvent.TOGGLE, previous, action.journey, now)
+                ?: return@synchronized "This connection is no longer available"
+        if (decision.forget) {
             forgetDeparture()
             return@synchronized "Reminder cancelled"
         }
-        val item = departureFor(action.trip, action.journey, action.publicTrip)
-        if (item.fireMs <= System.currentTimeMillis()) return@synchronized "This trip leaves in less than a minute"
-        if (
-            action.journey.cancelled ||
-                action.journey.missed ||
-                action.journey.leftOut != null ||
-                action.journey.boardingCancelled()
-        )
-            return@synchronized "This connection is no longer available"
-        val time = swissTime(((item.leaveMs - LEAD_MS) / 1000).toInt())
-        when (setBell(item, keptDeparture())) {
+        when (decision.update) {
+            "late" -> return@synchronized "This trip leaves in less than a minute"
+            "book" -> Unit
+            else -> return@synchronized "This connection is no longer available"
+        }
+        val fire = decision.fire
+        val time = swissTime(fire.toInt())
+        val next = item.copy(fireMs = EngineClock.onPhone((fire * 1000).roundToLong()))
+        when (setBell(next, previous)) {
             Delivery.EXACT -> "Reminder set for $time"
             Delivery.APPROXIMATE -> "Reminder set for around $time"
             Delivery.DISABLED -> "Allow notifications to receive a reminder"
@@ -379,15 +432,20 @@ internal fun Context.toggleReminder(action: Effect.Reminder): String =
 
 /** A bell is for leaving in time to board. A later transfer may change without losing it. */
 internal fun Journey.boardingCancelled(): Boolean {
-    val first = legsList.indexOfFirst { it.hasRide() }
-    if (first >= 0) {
-        val boarding = getLegs(first).ride
-        if (boarding.cancelled || boarding.from.skipped) return true
+    val first = legsList.indexOfFirst { it.hasRide() }.takeIf { it >= 0 }
+    val cancelled = JSONArray()
+    legsList.forEachIndexed { i, leg -> if (leg.hasRide() && leg.ride.cancelled) cancelled.put(i) }
+    val alerts = JSONArray()
+    for (alert in alertsList) {
+        if (alert.kind == AlertKind.ALERT_KIND_CANCELLED) alerts.put(if (alert.hasLeg()) alert.leg else JSONObject.NULL)
     }
-    return alertsList.any { alert ->
-        alert.kind == AlertKind.ALERT_KIND_CANCELLED &&
-            if (alert.hasLeg()) alert.leg == first else legsList.none { it.hasRide() && it.ride.cancelled }
-    }
+    val calls =
+        JSONObject()
+            .put("first", first)
+            .put("skipped", first?.let { getLegs(it).ride.from.skipped } == true)
+            .put("cancelled", cancelled)
+            .put("alerts", alerts)
+    return Rules.ask(RuleName.REMINDERS, JSONObject().put("boardingCancelled", calls)) == true
 }
 
 internal fun Context.syncDeparture(
@@ -397,19 +455,18 @@ internal fun Context.syncDeparture(
 ): Boolean =
     synchronized(bellLock) {
         val previous = keptDeparture() ?: return@synchronized false
-        if (previous.delivered || !sameDeparture(previous.trip, trip)) return@synchronized false
-        val now = System.currentTimeMillis()
-        // A cancelled boarding invalidates the bell even if the answer omits the walk to it.
-        if (journey.boardingCancelled()) {
+        val item = departureFor(trip, journey, previous.publicTrip)
+        val decision =
+            item.decision(ReminderEvent.SYNC, previous, journey, System.currentTimeMillis())
+                ?: return@synchronized false
+        if (decision.forget) {
             val removed = forgetDeparture()
-            if (removed) onCancelled()
+            if (removed && decision.cancelled) onCancelled()
             return@synchronized removed
         }
-        if (previous.walk != journey.startsOnFoot || previous.fireMs <= now) return@synchronized false
-        val item = departureFor(trip, journey, previous.publicTrip)
-        if (!previous.changed(item)) return@synchronized false
-        if (EngineClock.onPhone(item.leaveMs) <= now) return@synchronized forgetDeparture()
-        when (setBell(item.copy(fireMs = maxOf(now, item.fireMs)), previous)) {
+        if (decision.update != "move") return@synchronized false
+        val fireMs = EngineClock.onPhone((decision.fire * 1000).roundToLong())
+        when (setBell(item.copy(fireMs = fireMs), previous)) {
             Delivery.EXACT,
             Delivery.APPROXIMATE -> true
             else -> false
@@ -433,8 +490,8 @@ internal suspend fun Context.refreshKeptDeparture(
     nowMs: Long = System.currentTimeMillis(),
 ): DepartureRefreshOutcome {
     val kept = keptDeparture(nowMs) ?: return DepartureRefreshOutcome.UNCHANGED
-    if (kept.delivered || kept.heldBytes.isEmpty() || kept.fireMs <= nowMs) return DepartureRefreshOutcome.UNCHANGED
-    if (kept.fireMs - nowMs > REMINDER_REFRESH_WINDOW_MS) return DepartureRefreshOutcome.UNCHANGED
+    if (kept.heldBytes.isEmpty() || alarm(kept.fireMs, nowMs, kept.delivered)?.getBoolean("refresh") != true)
+        return DepartureRefreshOutcome.UNCHANGED
     val journey =
         try {
             Journey.parseFrom(Base64.decode(kept.heldBytes, Base64.NO_WRAP))
@@ -472,13 +529,17 @@ internal suspend fun Context.refreshKeptDeparture(
         val still = keptDeparture()
         if (still == null || still.token != kept.token || still.delivered)
             return@synchronized DepartureRefreshOutcome.UNCHANGED
-        if (updated.boardingCancelled()) {
-            val removed = forgetDeparture()
-            if (removed && notifyIfCancelled) notifyDepartureCancelled(kept)
-            return@synchronized if (removed) DepartureRefreshOutcome.CANCELLED else DepartureRefreshOutcome.UNCHANGED
+        var cancelled = false
+        val changed =
+            syncDeparture(kept.trip, updated) {
+                cancelled = true
+                if (notifyIfCancelled) notifyDepartureCancelled(kept)
+            }
+        when {
+            cancelled -> DepartureRefreshOutcome.CANCELLED
+            changed -> DepartureRefreshOutcome.RESCHEDULED
+            else -> DepartureRefreshOutcome.UNCHANGED
         }
-        if (syncDeparture(kept.trip, updated)) DepartureRefreshOutcome.RESCHEDULED
-        else DepartureRefreshOutcome.UNCHANGED
     }
 }
 
@@ -530,7 +591,7 @@ class DepartureRefreshJob : JobService() {
         job = scope.launch {
             try {
                 val app = applicationContext
-                val client = KanteClient(sides = OwnEngine.of(app))
+                val client = KanteClient(local = OwnEngine.of(app))
                 withTimeoutOrNull(8_000L) { app.refreshKeptDeparture(client, notifyIfCancelled = true) }
                 synchronized(bellLock) { app.keptDeparture()?.let { app.scheduleDepartureCheck(it) } }
             } finally {
@@ -558,7 +619,7 @@ class JourneyAlarm : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
-                if (!item.delivered && now <= item.fireMs + LEAD_MS) context.setBell(item, null)
+                if (alarm(item.fireMs, now, item.delivered)?.getBoolean("restore") == true) context.setBell(item, null)
                 return
             }
             ALARM -> if (intent.data != item.intent(context).data || !item.due(now)) return

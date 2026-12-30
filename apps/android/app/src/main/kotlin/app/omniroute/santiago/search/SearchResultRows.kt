@@ -733,11 +733,17 @@ internal fun placeSubtitle(
         tr(
             when {
                 open.always -> "Open 24 hours"
+                open.open == null -> "Public holiday · hours may differ"
                 open.open -> "Open"
                 else -> "Closed"
             },
         )
-    val openColor = if (open.open) palette.openGreen else palette.alert
+    val openColor =
+        when (open.open) {
+            null -> palette.sheetInk2
+            true -> palette.openGreen
+            false -> palette.alert
+        }
     return remember(openWord, openColor, detail, tail) {
         buildAnnotatedString {
             withStyle(SpanStyle(color = openColor, fontWeight = FontWeight.SemiBold)) {

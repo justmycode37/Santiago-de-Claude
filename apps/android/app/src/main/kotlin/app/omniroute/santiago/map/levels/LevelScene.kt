@@ -1,14 +1,17 @@
 package app.omniroute.santiago.map.levels
 
 import android.content.Context
+import app.omniroute.santiago.kante.StationIdentity
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.Platforms
 import app.omniroute.santiago.map.StationFrame
 import app.omniroute.santiago.stations.Station3D
+import app.omniroute.santiago.stations.StationArch
 import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.stations.StationSolid
 import app.omniroute.santiago.stations.XY
+import app.omniroute.santiago.stations.envelope
 import kante.v1.Coord
 import kotlin.math.abs
 import kotlin.math.cos
@@ -107,19 +110,19 @@ internal class LevelScene(
 
     /** Finds the offered floor hosting train/tram/bus [platformRef], or null if ambiguous/absent. */
     fun floorForPlatform(platformRef: String, isTrain: Boolean = true): Double? {
-        val ref = platformRef.trim()
+        val ref = StationIdentity.key(platformRef)
         if (ref.isEmpty()) return null
         val stopMatches =
             model.stops
                 .asSequence()
-                .filter { it.ref.equals(ref, ignoreCase = true) && (!isTrain || it.isTrain) }
+                .filter { StationIdentity.key(it.ref) == ref && (!isTrain || it.isTrain) }
                 .map { LevelNumbers.normZero(it.level) }
                 .filter { it in floorById }
                 .distinct()
                 .toList()
         if (stopMatches.size == 1) return stopMatches[0]
         if (isTrain) {
-            val floorMatches = floors.filter { f -> f.platformRefs.any { it.equals(ref, ignoreCase = true) } }
+            val floorMatches = floors.filter { f -> f.platformRefs.any { StationIdentity.key(it) == ref } }
             if (floorMatches.size == 1) return floorMatches[0].id
         }
         return null
@@ -184,6 +187,8 @@ internal class LevelScene(
             var maxX = Double.NEGATIVE_INFINITY
             var maxY = Double.NEGATIVE_INFINITY
 
+            val architecture = StationArch(solid, model)
+            val storeys by lazy { architecture.envelope(wallsOnly = true) }
             for (id in offeredIds) {
                 check()
                 val z = zByLevel[id] ?: model.z(id)
@@ -224,6 +229,7 @@ internal class LevelScene(
                             frame = frame,
                             model = model,
                             solidData = solid,
+                            openWalls = storeys.getValue(architecture.snap(id)).walls,
                             field = field,
                             offeredFloorIds = offeredIds,
                         )

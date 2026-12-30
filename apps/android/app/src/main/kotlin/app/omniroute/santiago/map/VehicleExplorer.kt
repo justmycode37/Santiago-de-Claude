@@ -8,12 +8,14 @@ import app.omniroute.santiago.asPlace
 import app.omniroute.santiago.journeys.Part
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.parts
+import app.omniroute.santiago.journeys.shownLine
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.storage.metres
-import java.text.Normalizer
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Departure
@@ -25,6 +27,8 @@ import kante.v1.Trip
 import kante.v1.Vehicle
 import kante.v1.VehiclesResponse
 import kotlin.math.cos
+import org.json.JSONArray
+import org.json.JSONObject
 
 internal const val VEHICLE_DIM_MS = 45_000L
 internal const val VEHICLE_EXPIRE_MS = 120_000L
@@ -53,13 +57,8 @@ internal val Trip.key
 internal val RideLeg.key
     get() = VehicleKey(tripId, serviceDate)
 
-private val nonLetters = Regex("[^a-z0-9]")
-
-internal fun String.plainLine() = Normalizer.normalize(lowercase(), Normalizer.Form.NFD).replace(nonLetters, "")
-
-/** Same identity as vehicle-pick.ts. Operators sharing a number still run different lines. */
 internal val Line.explorerKey: String
-    get() = "$modeValue|${category.plainLine()}|${name.plainLine()}|$operator"
+    get() = shownLine(this).key
 
 internal val Vehicle.location: Coord?
     get() = point.takeIf { it.usable() } ?: from.takeIf { it.usable() }
@@ -169,22 +168,26 @@ internal fun vehicleChoices(
 ): VehicleChoices {
     val gps = user?.takeIf { it.usable() && bounds?.contains(it) == true }
     val at = gps ?: center
-    val rows =
-        vehicles
-            .mapNotNull { v ->
-                v.location?.let { VehicleDistance(v, metres(at, it)) }
-            }
-            .sortedBy { it.distance }
-    val approaching =
-        if (gps == null) null
-        else
-            rows.firstOrNull { (v, _) ->
-                val to = if (v.from == v.to && v.hasOnward()) v.onward.to else v.to
-                if (!v.from.usable() || !to.usable()) return@firstOrNull false
-                val remaining = metres(gps, to)
-                remaining < 2_000 && remaining + 20 < metres(gps, v.from)
-            }
-    return VehicleChoices(rows.take(3), (approaching ?: rows.firstOrNull())?.vehicle, gps != null, approaching != null)
+    fun Coord.place() = if (usable()) JSONArray().put(lat).put(lon) else JSONObject.NULL
+    val rows = JSONArray()
+    for (v in vehicles) {
+        rows.put(JSONArray().put(v.point.place()).put(v.from.place()).put(v.to.place()).put(v.onward.to.place()))
+    }
+    val question =
+        JSONObject().put("at", JSONArray().put(at.lat).put(at.lon)).put("known", gps != null).put("vehicles", rows)
+    val ranked = Rules.ask(RuleName.VEHICLE_MAP, JSONObject().put("nearby", question)) as? JSONObject
+    val near = ranked?.getJSONArray("near")
+    val first =
+        List(minOf(3, near?.length() ?: 0)) { i ->
+            val row = checkNotNull(near).getJSONObject(i)
+            VehicleDistance(vehicles[row.getInt("index")], row.getDouble("metres"))
+        }
+    return VehicleChoices(
+        first,
+        vehicles.getOrNull(ranked?.optInt("pick", -1) ?: -1),
+        gps != null,
+        ranked?.getBoolean("coming") == true,
+    )
 }
 
 internal fun vehicleWindow(center: Coord, radiusM: Double = 3_000.0): BBox {

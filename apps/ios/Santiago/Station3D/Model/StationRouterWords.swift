@@ -107,7 +107,7 @@ nonisolated extension StationRouter {
 
     // MARK: - Steps
 
-    enum Prep: Sendable { case along, across, through }
+    enum Prep: String, Decodable, Sendable { case along, across, through }
 
     static func sectorText(_ names: [String]) -> String {
         names
@@ -192,28 +192,34 @@ nonisolated extension StationRouter {
         case .left: String(localized: "Turn left and \(act)")
         case .right: String(localized: "Turn right and \(act)")
         case .around: String(localized: "Turn around and \(act)")
-        default: cap(act)
+        default: act.prefix(1).uppercased() + act.dropFirst()
         }
     }
 
     // MARK: - What is closed, and what the way has all the same
 
-    struct Hindrances: OptionSet, Sendable {
-        let rawValue: Int
-        static let stairs = Hindrances(rawValue: 1), escalator = Hindrances(rawValue: 2),
-                   unsuitable = Hindrances(rawValue: 4), steep = Hindrances(rawValue: 8)
-    }
-    /// "No step-free way here: this route has stairs and an escalator."
-    static func relaxedSentence(_ h: Hindrances, wheelchair: Bool, stepFree: Bool) -> String {
-        var what: [String] = []
-        if h.contains(.stairs) { what.append(String(localized: "stairs")) }
-        if h.contains(.escalator) { what.append(String(localized: "an escalator")) }
-        if h.contains(.unsuitable) { what.append(String(localized: "a part marked not suitable for wheelchairs")) }
-        if h.contains(.steep) { what.append(String(localized: "a steep slope")) }
-        let list = what.dropFirst().reduce(what.first ?? "") { String(localized: "\($0) and \($1)") }
-        if wheelchair { return String(localized: "No wheelchair-accessible way here: this route has \(list).") }
-        return stepFree ? String(localized: "No step-free way here: this route has \(list).") :
-            String(localized: "No way here without escalators: this route has \(list).")
+    struct Notice: Decodable {
+        let kind: String, items: [String]?, closure: ClosureInfo?
+
+        var localized: String {
+            if let closure { return closureSentence(closure) }
+            let words: [String] = (items ?? []).map {
+                switch $0 {
+                case "stairs": String(localized: "stairs")
+                case "escalator": String(localized: "an escalator")
+                case "steep": String(localized: "a steep slope")
+                default: String(localized: "a part marked not suitable for wheelchairs")
+                }
+            }
+            let list = words.dropFirst().reduce(words.first ?? "") { String(localized: "\($0) and \($1)") }
+            return switch kind {
+            case "incomplete": String(localized: "This route goes as close as it can.")
+            case "through": String(localized: "The way out goes through the closed part.")
+            case "wheelchair": String(localized: "No wheelchair-accessible way here: this route has \(list).")
+            case "stepFree": String(localized: "No step-free way here: this route has \(list).")
+            default: String(localized: "No way here without escalators: this route has \(list).")
+            }
+        }
     }
 
     /// "8 Dec".

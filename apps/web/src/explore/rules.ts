@@ -6,7 +6,6 @@ import { fromSwiss, nextDay, swissDate, swissParts, swissWallDate } from '../swi
 export type LineMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 import { invitation, type Data, type Trip } from './data.ts';
 import { rulesNow } from '../rules.ts';
-import { openingHours, type Visit } from './visit.ts';
 export type Kind = 'event' | 'ski' | 'bike' | 'hike' | 'trip';
 export const KINDS: Kind[] = ['event', 'ski', 'bike', 'hike', 'trip'];
 /** What the engine is asked: when to leave, or to be there; `at` null: now. */
@@ -64,7 +63,7 @@ export type Why =
   | { is: 'lifts'; open: number | null; all: number }
   | { is: 'trails'; km: number; lifts: number }
   | { is: 'hike'; minutes: number; light: number }
-  | ({ is: 'visit'; kind: string } & Visit)
+  | { is: 'visit'; kind: string; from?: string; until?: string }
   | { is: 'check'; kind: string }
   | { is: 'sight'; kind: string };
 /** `id` "ski:adelboden-lenk"; `km` as the crow flies; `travel` null: nobody has said yet; `isAsked`: whether it stays is being asked; `day`: the morning it is for, where that was another day. */
@@ -293,7 +292,14 @@ export function choose(q: Question, count = MOST): Suggestion[] {
       t.id,
       t.at,
       t.name,
-      { category: kind, outside: t.isOutside, air: t.isOpenAir, top: t.top, accessible: t.wheelchair === 'yes' },
+      {
+        category: kind,
+        hours: t.hours,
+        outside: t.isOutside,
+        air: t.isOpenAir,
+        top: t.top,
+        accessible: t.wheelchair === 'yes',
+      },
       (i) =>
         i.check
           ? { is: 'check', kind }
@@ -312,7 +318,6 @@ export function choose(q: Question, count = MOST): Suggestion[] {
     month: p.month,
     offset: 720 + (midnight - noon) / MIN,
     now: p.hour * 60 + p.minute,
-    hours: openingHours(trips, p.date),
     photos: q.own ? [...q.own] : null,
     count,
     kept: q.kept,

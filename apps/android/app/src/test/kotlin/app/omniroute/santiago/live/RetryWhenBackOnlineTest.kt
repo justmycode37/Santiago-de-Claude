@@ -8,8 +8,9 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import app.omniroute.santiago.NOT_REACHED
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
-import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.localClient
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -17,8 +18,6 @@ import java.util.concurrent.TimeUnit
 import kante.v1.Place
 import kante.v1.PlanOptions
 import kante.v1.PlanRequest
-import okhttp3.OkHttpClient
-import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -34,6 +33,7 @@ import org.robolectric.shadows.ShadowNetwork
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class RetryWhenBackOnlineTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
     @get:Rule val ui = createEmptyComposeRule()
 
     private val host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -44,21 +44,13 @@ class RetryWhenBackOnlineTest {
     private val model =
         Planner(
             host.get().application,
-            KanteClient(
-                http =
-                    OkHttpClient.Builder()
-                        .addInterceptor { chain ->
-                            if (chain.request().url.pathSegments.last() == "Plan") {
-                                val raw = Buffer()
-                                chain.request().body!!.writeTo(raw)
-                                raw.skip(5)
-                                asked += PlanRequest.parseFrom(raw.readByteArray())
-                                hold?.await(20, TimeUnit.SECONDS)
-                            }
-                            throw IOException("No network")
-                        }
-                        .build(),
-            ),
+            localClient { method, bytes ->
+                if (method == "Plan") {
+                    asked += PlanRequest.parseFrom(bytes)
+                    hold?.await(20, TimeUnit.SECONDS)
+                }
+                throw IOException("No network")
+            },
         )
     private val bern = Place.newBuilder().setId("st:8507000").setName("Bern").setPos(coord(46.9488, 7.4391)).build()
     private val thun = Place.newBuilder().setId("st:8507100").setName("Thun").setPos(coord(46.7548, 7.6296)).build()

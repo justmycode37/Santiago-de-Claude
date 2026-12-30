@@ -1,9 +1,11 @@
+import type { RuleName } from './types/rule-name.d.ts';
+
 // Opens the file with the shared rules (engine/rust/crates/rules). Apart from rules.ts, as a worker has no page to take the address from.
 
 // (the types of the tests know no browser)
 declare const WebAssembly: { instantiate(file: ArrayBuffer): Promise<{ instance: { exports: unknown } }> };
 /** The questions of each crate are in engine/rust/crates/rules/src/<crate>.rs. */
-export type Rules = <T>(crate: string, question: object) => T;
+export type Rules = <T>(crate: RuleName, question: object) => T;
 interface Door {
   memory: { readonly buffer: ArrayBuffer };
   room(length: number): number;
@@ -19,7 +21,8 @@ export async function openRules(url: string | URL): Promise<Rules> {
     door = instance.exports as Door,
     write = new TextEncoder(),
     read = new TextDecoder();
-  return <T>(crate: string, question: object): T => {
+  sceneDoor = door;
+  return <T>(crate: RuleName, question: object): T => {
     const text = write.encode(JSON.stringify({ [crate]: question })),
       at = door.room(text.length);
     // (the memory is another one after it has grown)
@@ -29,4 +32,27 @@ export async function openRules(url: string | URL): Promise<Rules> {
     if (said.wrong !== undefined) throw new Error(`the rules do not understand: ${said.wrong}`);
     return said.is;
   };
+}
+
+// The same WASM memory as JSON questions. Copy once before the next ask or
+// memory growth can invalidate the result. No numbers are formatted as text.
+let sceneDoor: Door | undefined;
+export class InvalidScene extends Error {}
+export function sceneBatch(operation: number, parts: ArrayBufferView[]): ArrayBuffer {
+  const door = sceneDoor;
+  if (!door) throw new Error('Scene rules have not loaded');
+  const size = parts.reduce((n, a) => n + a.byteLength, 8),
+    start = door.room(size),
+    bytes = new Uint8Array(door.memory.buffer, start, size);
+  bytes.set([0, 83, 67, 49]);
+  new DataView(bytes.buffer, start).setUint32(4, operation, true);
+  let at = 8;
+  for (const part of parts) {
+    bytes.set(new Uint8Array(part.buffer, part.byteOffset, part.byteLength), at);
+    at += part.byteLength;
+  }
+  const from = door.ask(),
+    length = door.len();
+  if (!length) throw new InvalidScene('Invalid scene batch');
+  return door.memory.buffer.slice(from, from + length);
 }

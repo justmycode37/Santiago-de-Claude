@@ -3,6 +3,10 @@ import XCTest
 @testable import Santiago
 
 final class JourneyTimeTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     func testOvernightWindowUsesTheSameStartAndEndInBothDirections() throws {
         let start = try XCTUnwrap(SwissTime.moment(date: "2027-01-05", time: "23:40"))
         let end = try XCTUnwrap(SwissTime.moment(date: "2027-01-06", time: "00:25"))

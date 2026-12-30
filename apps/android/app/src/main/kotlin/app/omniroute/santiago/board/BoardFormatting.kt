@@ -1,6 +1,8 @@
 package app.omniroute.santiago.board
 
+import app.omniroute.santiago.journeys.shownLine
 import app.omniroute.santiago.journeys.shownMinutes
+import app.omniroute.santiago.kante.StationIdentity
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -24,19 +26,6 @@ import kotlin.math.roundToInt
 internal val SWISS_ZONE: ZoneId = ZoneId.of("Europe/Zurich")
 private val SWISS_HM_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).withZone(SWISS_ZONE)
-
-private val PLATFORM_PREFIX = Regex("^(GLEIS|GL\\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\\s*")
-private val LEADING_DIGITS = Regex("^\\d+")
-private val NON_ALNUM = Regex("[^0-9A-Z]")
-private val LEADING_ZEROS = Regex("^0+(?=\\d)")
-private val HAS_ALNUM = Regex("[A-Za-z0-9]")
-private val STATION_SLOID_RE = Regex("^st:(?:Parent)?ch:1:sloid:(\\d{1,5})$")
-private val QUAY_SLOID_RE = Regex("^ch:1:sloid:(\\d{1,5})(?::.*)?$")
-private val SEVEN_DIGIT_UIC_RE = Regex("^\\d{7}$")
-private val RAIL_CATEGORY_RE = Regex("^(IC|ICE|ICN|IR|IRE|EC|EN|EXT|NJ|RE|R|RB|S|SN|PE|TGV|RJ|RJX|GEX|BEX|VAE|TER)$")
-private val S_PREFIX_RE = Regex("^(S|SN)$")
-private val RAIL_SPACE_PREFIX_RE = Regex("^(R|RE|IR|IC|EC|ICE)$")
-private val UNPREFIXED_ROAD_RE = Regex("^(B|T|BUS|TRAM)$")
 
 internal fun uint32ToLong(value: Int): Long = value.toUInt().toLong()
 
@@ -73,100 +62,19 @@ internal fun computeCountdown(targetSec: Long, nowSec: Long): CountdownDisplay {
 internal fun liveDelayMinutes(aimedSec: Long?, expectedSec: Long?, live: Boolean): Int =
     if (live && aimedSec != null && expectedSec != null) shownMinutes(aimedSec, expectedSec) else 0
 
-/**
- * Comparable platform/edge key (port of `apps/web/src/util.ts` `platformKey()`). Examples: `"7A-D"` -> `"7"`, `"Kante
- * H"` -> `"H"`, `"Gleis 12"` -> `"12"`, `"–"` -> `""`.
- */
-internal fun platformKey(raw: String?): String {
-    val cleaned = (raw ?: "").uppercase(Locale.ROOT).replace(PLATFORM_PREFIX, "").trim()
-    val digits = LEADING_DIGITS.find(cleaned)
-    return digits?.value ?: cleaned.replace(NON_ALNUM, "")
-}
+internal fun platformKey(raw: String?): String = StationIdentity.key(raw)
 
-/**
- * True when a departure or stop call moved to a different platform/bay than timetabled. Sector-only changes on the same
- * platform (e.g. `12 A-C` -> `12 D-F`) return false.
- */
-internal fun isPlatformChanged(currentLabel: String?, plannedLabel: String?): Boolean {
-    if (plannedLabel.isNullOrBlank()) return false
-    val plannedKey = platformKey(plannedLabel)
-    if (plannedKey.isEmpty()) return false
-    val currentKey = platformKey(currentLabel)
-    return currentKey.isNotEmpty() && plannedKey != currentKey
-}
+internal fun isPlatformChanged(currentLabel: String?, plannedLabel: String?): Boolean =
+    StationIdentity.changed(plannedLabel, currentLabel)
 
-/**
- * Natural ordering for platform filter chips: numeric platforms ascending (`1, 2, 10, 12`), followed by
- * alphanumeric/letter bays (`A, B, H`).
- */
-internal val naturalPlatformComparator: Comparator<String> = Comparator { a, b ->
-    val na = a.toIntOrNull()
-    val nb = b.toIntOrNull()
-    when {
-        na != null && nb != null -> na.compareTo(nb)
-        na != null -> -1
-        nb != null -> 1
-        else -> a.compareTo(b, ignoreCase = true)
-    }
-}
+internal fun uicOf(stationId: String?, sloid: String? = null, id: String? = null): String? =
+    StationIdentity.uic(stationId, sloid, id)
 
-/**
- * Extracts a 7-digit Swiss UIC station number (`"8507000"`) from Kante station IDs (`"st:Parentch:1:sloid:7000"`,
- * `"st:ch:1:sloid:7000"`), quay SLOIDs (`"ch:1:sloid:7000:0:12"`), or raw 7-digit UIC strings. Returns null for
- * non-Swiss or unparseable IDs.
- */
-internal fun uicOf(stationId: String?, sloid: String? = null): String? {
-    val s = stationId?.trim().orEmpty()
-    if (SEVEN_DIGIT_UIC_RE.matches(s)) return s
-    STATION_SLOID_RE.matchEntire(s)?.let { m ->
-        val num = m.groupValues[1].toIntOrNull() ?: return null
-        return (8500000 + num).toString()
-    }
-    val q = sloid?.trim().orEmpty()
-    QUAY_SLOID_RE.matchEntire(q)?.let { m ->
-        val num = m.groupValues[1].toIntOrNull() ?: return null
-        return (8500000 + num).toString()
-    }
-    return null
-}
+internal fun formatLineLabel(line: Line?, fallbackNumber: String? = null): String =
+    shownLine(line ?: Line.getDefaultInstance(), board = fallbackNumber.orEmpty()).label
 
-/**
- * Formats a line badge label matching Swiss conventions (`engine-departures.ts` & `journey-steps.ts`). Examples: `S7`
- * -> `"S7"`, `IC` + `61` -> `"IC 61"`, bus `"000063"` -> `"63"`, rail without line number -> `"IC 1345"` (using
- * [fallbackNumber]).
- */
-internal fun formatLineLabel(line: Line?, fallbackNumber: String? = null): String {
-    if (line == null) return fallbackNumber?.trim().orEmpty()
-    val category = line.category.trim().uppercase(Locale.ROOT)
-    val rawName = line.name.trim()
-    val isRoad = line.mode == Mode.MODE_BUS || line.mode == Mode.MODE_TRAM || line.mode == Mode.MODE_ON_DEMAND
-
-    val stripped =
-        if (!isRoad && category.isNotEmpty() && rawName.startsWith(category, ignoreCase = true)) {
-            rawName.drop(category.length).trim()
-        } else {
-            rawName
-        }
-    val candidate = stripped.ifEmpty { if (isRoad) "" else fallbackNumber?.trim().orEmpty() }
-    val number =
-        if (HAS_ALNUM.containsMatchIn(candidate)) {
-            candidate.replace(LEADING_ZEROS, "")
-        } else {
-            ""
-        }
-
-    if (number.isEmpty()) return category.ifEmpty { rawName }
-    if (S_PREFIX_RE.matches(category)) return "$category$number"
-    if (RAIL_SPACE_PREFIX_RE.matches(category)) return "$category $number"
-    if (UNPREFIXED_ROAD_RE.matches(category) || isRoad) return number
-    return if (category.isNotEmpty()) "$category $number" else number
-}
-
-internal fun isRailLine(line: Line?): Boolean {
-    if (line == null) return false
-    if (line.mode == Mode.MODE_RAIL || line.mode == Mode.MODE_RACK) return true
-    return line.mode == Mode.MODE_UNSPECIFIED && RAIL_CATEGORY_RE.matches(line.category.trim().uppercase(Locale.ROOT))
-}
+internal fun isRailLine(line: Line?): Boolean =
+    line != null && shownLine(line).mode == app.omniroute.santiago.kante.LineWire.LineMode.TRAIN
 
 internal fun quayNounKey(noun: QuayNoun, mode: Mode? = null): String =
     when (noun) {

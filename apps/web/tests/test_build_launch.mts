@@ -26,7 +26,7 @@ for (const [what, release, config] of [
   ['local build', false, true],
 ] as const) {
   console.log(what);
-  const made = await makeScripts(release, config);
+  const made = await makeScripts(release, config, process.env.SANTIAGO_TEST_WASM);
   const files = new Map(made.map((m) => [m.file, m.content]));
   const html = text(files.get('index.html')!);
   const srcs = scriptSrcs(html);

@@ -9,6 +9,7 @@ import app.omniroute.santiago.journeys.offer
 import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.journeys.walk
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import java.io.File
 import kante.v1.Place
@@ -28,6 +29,8 @@ import santiago.android.v1.SessionSnapshot
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class TaskStoreTest {
+    @get:org.junit.Rule val preferenceRules = SharedRules.use()
+
     private val app: Application
         get() = ApplicationProvider.getApplicationContext()
 

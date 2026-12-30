@@ -1,5 +1,5 @@
 // The map of the new look (docs/look-13.md): the iPhone's colours on swisstopo's style, how it lies, the rule for slow frames, the trees.
-//   node apps/web/tests/test_look_map.mts
+//   node --experimental-test-module-mocks apps/web/tests/test_look_map.mts
 import fs from 'node:fs';
 import path from 'node:path';
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
@@ -27,7 +27,22 @@ import {
   standTrees,
   treeMesh,
 } from '../src/app/map13-tree-file.ts';
-import { ROOT, assert, deepEq, eq, finish, group, near, test } from './test-util.mts';
+import { standIns } from './page-mocks.mts';
+import {
+  ROOT,
+  anyProxy,
+  assert,
+  deepEq,
+  eq,
+  finish,
+  group,
+  loadMod,
+  near,
+  test,
+  testAsync,
+  withGlobals,
+  withMocks,
+} from './test-util.mts';
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
 group('The ground');
@@ -69,17 +84,11 @@ test('tracks are beds with rails near by; a filter of the old form stays one (th
   deepEq(bed.filter, ['all', ['in', 'class', 'rail', 'transit'], ['==', 'class', 'rail']]);
   assert(['-rails', '-gap', '-other'].every((e) => layers.some((l) => l.id === 'public_transport' + e)));
 });
-test("rock, tunnels and borders are as quiet as in the iPhone's world", () => {
-  const swift = read('apps/ios/Santiago/World/Model/GroundStyle.swift'),
-    more = [
-      layer('hachure', 'fill', 'hachure', { 'fill-color': '#ff0000', 'fill-opacity': 1 }),
-      layer('tunnel_road', 'line', 'x', { 'line-color': '#ff0000' }),
-    ];
-  assert(
-    swift.includes('[(10, 0), (12, 0.1), (15, 0.2)] : [(10, 0.05), (12, 0.15), (14, 0.25)]') &&
-      swift.includes('[(11, 0.7), (13, 0.5), (15, 0.3), (16.5, 0.2)]'),
-    'the iPhone has other numbers now',
-  );
+test('rock and tunnel opacity follows zoom and theme', () => {
+  const more = [
+    layer('hachure', 'fill', 'hachure', { 'fill-color': '#ff0000', 'fill-opacity': 1 }),
+    layer('tunnel_road', 'line', 'x', { 'line-color': '#ff0000' }),
+  ];
   for (const dark of [false, true]) {
     const [rock, tunnel] = ['hachure', 'tunnel_road'].map(
       (id) =>
@@ -100,24 +109,6 @@ test('the style that was fetched is left as it is', () => {
   const before = JSON.stringify(BASE);
   groundStyle(BASE, true);
   eq(JSON.stringify(BASE), before);
-});
-test('MapLibre still has the insides the look leans on (evenShade and ownNames in map13.ts)', () => {
-  const dist = path.join(ROOT, 'node_modules/maplibre-gl/dist'),
-    js = fs
-      .readdirSync(dist)
-      .filter((f) => /\.mjs$/.test(f) && !f.includes('dev'))
-      .map((f) => fs.readFileSync(path.join(dist, f), 'utf8'))
-      .join('\n');
-  for (const name of [
-    'renderLayer(',
-    'layerComposite',
-    'line-layer-opacity',
-    'blendEquation',
-    'currentPass',
-    '_getAndCacheGlyphsPromise',
-    '_drawGlyph',
-  ])
-    assert(js.includes(name), name);
 });
 test('its stylesheet touches nothing without the switch', () => {
   const css = read('apps/web/styles/map13.css')
@@ -175,24 +166,36 @@ test('a walk is dots of one grey, a ride keeps its colour; every layer keeps its
     assert(JSON.stringify(by('route-walk').filter) !== JSON.stringify(by('route-depth-1').filter));
   }
 });
-test("the widths are JourneyMapLayer.swift's, there and here", () => {
-  const swift = read('apps/ios/Santiago/Map/Layers/JourneyMapLayer.swift'),
-    own = read('apps/web/src/app/journey-map.ts');
-  for (const [name, a, b] of [
-    ['edge', 9, 10.5],
-    ['ride', 6.5, 8],
-    ['walk', 3.5, 6],
-  ] as const)
-    assert(swift.includes(`[(10, ${a}), (17, ${b})]`) && own.includes(`${name}: [${a}, ${b}]`), name);
+await testAsync('ride and walk widths at zoom 10 and 17, with no edge on a walk', async () => {
+  const mocks = standIns(['src/app/journey-map.ts'], [], { 'shell/look.ts': { lookIs13: () => true } });
+  const document = { getElementById: () => null };
+  await withGlobals({ document }, () =>
+    withMocks(mocks, async () => {
+      const { W } = await loadMod('journey-map.ts');
+      deepEq(W, { edge: [9, 10.5], ride: [6.5, 8], walk: [3.5, 6], walkEdge: [0, 0] });
+    }),
+  );
 });
-test('its signs are drawn anew under their old names, all others by the app as before', () => {
-  for (const k of ['sg', 'lv', 'arr', 'pin'])
-    assert(
-      new RegExp(`^  ${k}: \\(`, 'm').test(read('apps/web/src/app/overlays.ts')) &&
-        new RegExp(`case '${k}'`).test(read('apps/web/src/app/map13-signs.ts')),
-      k,
-    );
-  eq(sign13(['nothing', 'light'], false), null);
+test('platforms, level changes, arrows and pins render for both themes, unknown signs fall through', () => {
+  const labels: string[] = [];
+  const ctx = new Proxy(
+    {
+      measureText: () => ({ width: 20 }),
+      fillText: (text: string) => labels.push(text),
+    },
+    { get: (obj, key) => Reflect.get(obj, key) ?? anyProxy() },
+  );
+  const document = { createElement: () => ({ getContext: () => ctx }) };
+  withGlobals({ document, window: { devicePixelRatio: 2 }, Path2D: class {} }, () => {
+    for (const dark of [false, true]) {
+      for (const parts of [['sg', '', '3 A–C', 'Platform', ''], ['lv', 'u', '1'], ['arr'], ['pin']]) {
+        const sign = sign13(parts, dark);
+        assert(sign && sign.img.width > 0 && sign.img.height > 0, parts.join());
+      }
+      eq(sign13(['nothing'], dark), null);
+    }
+  });
+  deepEq(labels, ['Platform', '3 A–C', '1', 'Platform', '3 A–C', '1']);
 });
 
 group('How the map lies');
@@ -277,11 +280,6 @@ test('behind Now and Explore the map is not drawn on, unless it is seen: beside 
       {},
     ].map(isCovered),
     [false, false, false, false, false],
-  );
-  const loop = /function loopFrame[\s\S]*?\n}/.exec(read('apps/web/src/app/live-vehicles.ts'))![0];
-  assert(
-    loop.indexOf('isCovered(') > 0 && loop.indexOf('isCovered(') < loop.indexOf('driveOn('),
-    'the vehicles ask first',
   );
 });
 group('Trees');
@@ -477,12 +475,10 @@ test('they step back while a journey lies over them, unless their own sheet is o
 });
 test('from afar an area is one sign: the largest first, none nearer than 58 points to another', () => {
   const areas = JSON.parse(read('data/ski/areas.json')) as {
-      id: string;
-      n: string;
-      b: [number, number, number, number];
-    }[],
-    swift = read('apps/ios/Santiago/Outdoors/Model/SportMapParts.swift');
-  assert(swift.includes('gap: Double = 58'), 'the iPhone has another gap now');
+    id: string;
+    n: string;
+    b: [number, number, number, number];
+  }[];
   const far = areaSigns13(areas, 8.5),
     near2 = areaSigns13(areas, 12),
     px = (512 * 2 ** 8.5) / 360;

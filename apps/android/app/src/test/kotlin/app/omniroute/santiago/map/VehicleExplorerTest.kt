@@ -1,5 +1,6 @@
 package app.omniroute.santiago.map
 
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import kante.v1.Basis
 import kante.v1.Coord
@@ -20,9 +21,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class VehicleExplorerTest {
+    @get:Rule val rules = SharedRules.use()
+
     @Test
     fun reopeningAnOldPositionDoesNotResetItsFreshness() {
         val stamp = 1_797_501_200

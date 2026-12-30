@@ -18,6 +18,7 @@ kante-osm = { path = "crates/osm" }
 kante-ways = { path = "crates/ways" }
 kante-walk = { path = "crates/walk" }
 kante-link = { path = "crates/link" }
+kante-line = { path = "crates/line" }
 kante-search = { path = "crates/search" }
 kante-elevation = { path = "crates/elevation" }
 kante-rt = { path = "crates/rt" }

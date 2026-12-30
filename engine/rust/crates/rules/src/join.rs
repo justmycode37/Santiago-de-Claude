@@ -1,28 +1,91 @@
 //! Joining a friend's trip (docs/journeys.md). Times in seconds, indices into the app's own lists.
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+#[cfg(any(test, feature = "bindings"))]
+use serde_json::json;
+use serde_json::Value;
 use std::cmp::Reverse;
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub enum Question {
-    Calls { now: f64, margin_s: i32, rides: Vec<Ride> },
-    Access { by: u32, walk_s: u32, max_walk_min: f64 },
-    Best(Vec<Feeder>),
-    Change { by: u32, arr: u32, walk_s: u32 },
-    Keep { now: f64, dep: u32, at: u32, until: u32, theirs: Vec<String>, mine: Vec<String> },
-    Batches(Vec<usize>),
-    Rank { now: f64, ways: Vec<Way>, alone: Vec<Solo> },
+    Calls(Calls),
+    Access(Access),
+    Best(Best),
+    Change(Change),
+    Keep(Keep),
+    Batches(Batches),
+    Rank(Rank),
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
-pub struct Ride {
+#[serde(rename_all = "camelCase")]
+pub struct Calls {
+    now: f64,
+    margin_s: i32,
+    rides: Vec<Ride>,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Access {
+    by: u32,
+    walk_s: u32,
+    max_walk_min: f64,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Best {
+    ways: Vec<Feeder>,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Change {
+    by: u32,
+    arr: u32,
+    walk_s: u32,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Keep {
+    now: f64,
+    dep: u32,
+    at: u32,
+    until: u32,
+    theirs: Vec<String>,
+    mine: Vec<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Batches {
+    legs: Vec<usize>,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Rank {
+    now: f64,
+    ways: Vec<Way>,
+    alone: Vec<Solo>,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+struct Ride {
     from: u32,
     to: u32,
     stay: bool,
     calls: Vec<Call>,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 struct Call {
     seq: u32,
@@ -31,6 +94,7 @@ struct Call {
     metres: Option<f64>, // absent without a position for the platform
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 struct Stop {
     ride: usize,
@@ -40,84 +104,142 @@ struct Stop {
     by: u32,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
-pub struct Feeder {
+struct Feeder {
     dep: u32,
     transfers: u32,
     rides: Vec<Leg>,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 struct Leg {
     cancelled: bool,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+struct Departure {
+    dep: Option<u32>,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+struct Selection {
+    index: Option<usize>,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+struct Transfer {
+    fits: bool,
+    by: u32,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Row {
+    way: Option<usize>,
+    solo: Option<usize>,
+    offered: bool,
+    extra_s: i64,
+    together_s: i64,
+}
+
 pub fn answer(question: Question) -> Value {
     match question {
-        Question::Calls { now, margin_s, rides } => {
-            let mut stops = Vec::new();
-            for (ride, r) in rides.iter().enumerate() {
-                for (call, c) in r.calls.iter().enumerate() {
-                    let (Some(dep), Some(metres)) = (c.dep, c.metres) else { continue };
-                    let own = c.seq >= r.from;
-                    if c.seq >= r.to || c.skipped || f64::from(dep) <= now || (r.stay && !own) {
-                        continue;
-                    }
-                    let by = dep.saturating_sub(margin_s.max(60) as u32);
-                    stops.push(Stop { ride, call, own, walk: metres < 1500., by });
-                }
-            }
-            // Earlier stops on the same train are useful too, but try their part first if space runs out.
-            if stops.len() > 60 {
-                stops.sort_by_key(|s| !s.own);
-                stops.truncate(60);
-            }
-            json!(stops)
-        }
-        Question::Access { by, walk_s, max_walk_min } => match by.checked_sub(walk_s) {
-            Some(dep) if f64::from(walk_s) <= max_walk_min * 60. => json!({ "dep": dep }),
-            _ => json!({}),
-        },
-        Question::Best(ways) => {
-            let best = ways
-                .iter()
-                .enumerate()
-                .filter(|(_, w)| !w.rides.is_empty() && !w.rides.iter().any(|r| r.cancelled))
-                .min_by_key(|(_, w)| 180 * i64::from(w.transfers) - i64::from(w.dep));
-            match best {
-                Some((index, _)) => json!({ "index": index }),
-                None => json!({}),
-            }
-        }
-        Question::Change { by, arr, walk_s } => {
-            json!({ "fits": arr <= by && walk_s <= by - arr, "by": by.saturating_sub(walk_s) })
-        }
-        Question::Keep { now, dep, at, until, theirs, mine } => {
-            // If already aboard one of their trains, an earlier stop accounts for this way.
-            json!(
-                f64::from(dep) >= now && until.saturating_sub(at) >= 300 && !mine.iter().any(|id| theirs.contains(id))
-            )
-        }
-        Question::Batches(legs) => {
-            let mut batches: Vec<Vec<usize>> = Vec::new();
-            let mut room: usize = 0;
-            for (i, n) in legs.into_iter().enumerate() {
-                if i == 0 || n > room {
-                    batches.push(vec![]);
-                    room = 100;
-                }
-                batches.last_mut().unwrap().push(i);
-                room = room.saturating_sub(n);
-            }
-            json!(batches)
-        }
-        Question::Rank { now, ways, alone } => rank(now, &ways, &alone),
+        Question::Calls(q) => crate::json(q.stops()),
+        Question::Access(q) => crate::json(q.departure()),
+        Question::Best(q) => crate::json(q.selection()),
+        Question::Change(q) => crate::json(q.transfer()),
+        Question::Keep(q) => crate::json(q.keep()),
+        Question::Batches(q) => crate::json(q.batches()),
+        Question::Rank(q) => crate::json(rank(q.now, &q.ways, &q.alone)),
     }
 }
 
+impl Calls {
+    fn stops(self) -> Vec<Stop> {
+        let Self { now, margin_s, rides } = self;
+        let mut stops = Vec::new();
+        for (ride, r) in rides.iter().enumerate() {
+            for (call, c) in r.calls.iter().enumerate() {
+                let (Some(dep), Some(metres)) = (c.dep, c.metres) else { continue };
+                let own = c.seq >= r.from;
+                if c.seq >= r.to || c.skipped || f64::from(dep) <= now || (r.stay && !own) {
+                    continue;
+                }
+                let by = dep.saturating_sub(margin_s.max(60) as u32);
+                stops.push(Stop { ride, call, own, walk: metres < 1500., by });
+            }
+        }
+        // Earlier stops on the same train are useful too, but try their part first if space runs out.
+        if stops.len() > 60 {
+            stops.sort_by_key(|s| !s.own);
+            stops.truncate(60);
+        }
+        stops
+    }
+}
+
+impl Access {
+    fn departure(self) -> Departure {
+        let dep = self.by.checked_sub(self.walk_s).filter(|_| f64::from(self.walk_s) <= self.max_walk_min * 60.);
+        Departure { dep }
+    }
+}
+
+impl Best {
+    fn selection(self) -> Selection {
+        let index = self
+            .ways
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| !w.rides.is_empty() && !w.rides.iter().any(|r| r.cancelled))
+            .min_by_key(|(_, w)| 180 * i64::from(w.transfers) - i64::from(w.dep))
+            .map(|(i, _)| i);
+        Selection { index }
+    }
+}
+
+impl Change {
+    fn transfer(self) -> Transfer {
+        let Self { by, arr, walk_s } = self;
+        Transfer { fits: arr <= by && walk_s <= by - arr, by: by.saturating_sub(walk_s) }
+    }
+}
+
+impl Keep {
+    fn keep(self) -> bool {
+        // If already aboard one of their trains, an earlier stop accounts for this way.
+        f64::from(self.dep) >= self.now
+            && self.until.saturating_sub(self.at) >= 300
+            && !self.mine.iter().any(|id| self.theirs.contains(id))
+    }
+}
+
+impl Batches {
+    fn batches(self) -> Vec<Vec<usize>> {
+        let mut batches: Vec<Vec<usize>> = Vec::new();
+        let mut room: usize = 0;
+        for (i, n) in self.legs.into_iter().enumerate() {
+            if i == 0 || n > room {
+                batches.push(vec![]);
+                room = 100;
+            }
+            batches.last_mut().unwrap().push(i);
+            room = room.saturating_sub(n);
+        }
+        batches
+    }
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Way {
+struct Way {
     dep: i64,
     at: u32,
     until: u32,
@@ -127,8 +249,9 @@ pub struct Way {
     runs: bool,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
-pub struct Solo {
+struct Solo {
     dep: u32,
     ride: bool,
     checked: bool,
@@ -150,7 +273,7 @@ impl Way {
     }
 }
 
-fn rank(now: f64, ways: &[Way], alone: &[Solo]) -> Value {
+fn rank(now: f64, ways: &[Way], alone: &[Solo]) -> Vec<Row> {
     let solo = alone
         .iter()
         .enumerate()
@@ -171,20 +294,52 @@ fn rank(now: f64, ways: &[Way], alone: &[Solo]) -> Value {
             }
             let extra = solo.map_or(0, |(_, s)| i64::from(s.dep).saturating_sub(w.dep).max(0));
             first_extra.get_or_insert(extra);
-            rows.push(json!({ "way": way, "offered": offered, "extraS": extra, "togetherS": w.together() }));
+            rows.push(Row { way: Some(way), solo: None, offered, extra_s: extra, together_s: w.together() });
         }
         if let Some((index, s)) = solo {
             if checked == s.checked && first_extra.is_none_or(|extra| extra >= 300) {
-                rows.push(json!({ "solo": index, "offered": true, "extraS": 0, "togetherS": 0 }));
+                rows.push(Row { way: None, solo: Some(index), offered: true, extra_s: 0, together_s: 0 });
             }
         }
     }
-    json!(rows)
+    rows
+}
+
+#[cfg(feature = "bindings")]
+pub(super) fn schema() -> Value {
+    use schemars::schema_for;
+    json!({
+        "intent": schema_for!(Question),
+        "actions": {
+            "calls":schema_for!(Vec<Stop>),
+            "access":schema_for!(Departure),
+            "best":schema_for!(Selection),
+            "change":schema_for!(Transfer),
+            "keep":schema_for!(bool),
+            "batches":schema_for!(Vec<Vec<usize>>),
+            "rank":schema_for!(Vec<Row>),
+        }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "bindings")]
+    #[test]
+    fn each_join_action_takes_a_named_request_and_exposes_its_reply() {
+        let contract = schema();
+        let actions = contract["actions"].as_object().unwrap();
+        let variants = contract["intent"]["oneOf"].as_array().unwrap();
+        assert_eq!(variants.len(), actions.len());
+        for variant in variants {
+            let name = variant["required"][0].as_str().unwrap();
+            let request = variant["properties"][name]["$ref"].as_str().unwrap();
+            assert_eq!(request.rsplit('/').next().unwrap().to_lowercase(), name);
+            assert!(actions.contains_key(name));
+        }
+    }
 
     fn ask(q: Value) -> Value {
         let reply: Value = serde_json::from_str(&crate::answer(&json!({"join": q}).to_string())).unwrap();
@@ -228,7 +383,7 @@ mod tests {
     fn the_walk_can_use_the_whole_allowance_but_not_the_margin() {
         let access = |s| ask(json!({"access":{"by":900,"walkS":s,"maxWalkMin":5}}));
         assert_eq!(access(300), json!({"dep":600}));
-        assert_eq!(access(301), json!({}));
+        assert_eq!(access(301), json!({"dep":null}));
         assert_eq!(ask(json!({"access":{"by":900,"walkS":330,"maxWalkMin":5.5}})), json!({"dep":570}));
         let transfer = |arr| ask(json!({"change":{"by":900,"arr":arr,"walkS":90}}));
         assert_eq!(transfer(810), json!({"fits":true,"by":810}));
@@ -240,9 +395,9 @@ mod tests {
         let bus = |dep, transfers| json!({"dep":dep,"transfers":transfers,"rides":[{"cancelled":false}]});
         let off = json!({"dep":900,"transfers":0,"rides":[{"cancelled":false},{"cancelled":true}]});
         let walk = json!({"dep":990,"transfers":0,"rides":[]});
-        assert_eq!(ask(json!({"best":[off,walk]})), json!({}));
-        assert_eq!(ask(json!({"best":[off,walk,bus(500,0),bus(680,1)]})), json!({"index":2}));
-        assert_eq!(ask(json!({"best":[bus(500,0),bus(681,1)]})), json!({"index":1}));
+        assert_eq!(ask(json!({"best":{"ways":[off,walk]}})), json!({"index":null}));
+        assert_eq!(ask(json!({"best":{"ways":[off,walk,bus(500,0),bus(680,1)]}})), json!({"index":2}));
+        assert_eq!(ask(json!({"best":{"ways":[bus(500,0),bus(681,1)]}})), json!({"index":1}));
     }
 
     #[test]
@@ -255,8 +410,8 @@ mod tests {
         assert_eq!(keep(100.1, 800, "S1"), false);
         assert_eq!(keep(100., 799, "S1"), false);
         assert_eq!(keep(100., 800, "S3"), false);
-        assert_eq!(ask(json!({"batches":[30,70,2,99,1]})), json!([[0, 1], [2], [3, 4]]));
-        assert_eq!(ask(json!({"batches":[]})), json!([]));
+        assert_eq!(ask(json!({"batches":{"legs":[30,70,2,99,1]}})), json!([[0, 1], [2], [3, 4]]));
+        assert_eq!(ask(json!({"batches":{"legs":[]}})), json!([]));
     }
 
     fn way(dep: i64, together: u32) -> Value {
@@ -277,7 +432,7 @@ mod tests {
         ways[1]["transfers"] = json!(2);
         ways[2]["walkM"] = json!(101);
         let rows = ask(json!({"rank":{"now":0,"ways":ways,"alone":[]}}));
-        assert_eq!(rows, json!([{"way":3,"offered":true,"extraS":0,"togetherS":501}]));
+        assert_eq!(rows, json!([{"way":3,"solo":null,"offered":true,"extraS":0,"togetherS":501}]));
     }
 
     #[test]
@@ -289,7 +444,7 @@ mod tests {
         assert_eq!(rank(json!([]), json!([cancelled, unchecked]))[0]["solo"], 1);
         assert_eq!(
             rank(json!([way(300, 600)]), json!([cancelled])),
-            json!([{"way":0,"offered":true,"extraS":0,"togetherS":600}])
+            json!([{"way":0,"solo":null,"offered":true,"extraS":0,"togetherS":600}])
         );
     }
 
@@ -307,9 +462,9 @@ mod tests {
         assert_eq!(
             ranked(600),
             json!([
-                {"way":2,"offered":true,"extraS":300,"togetherS":600},
-                {"solo":2,"offered":true,"extraS":0,"togetherS":0},
-                {"way":1,"offered":true,"extraS":0,"togetherS":700}
+                {"way":2,"solo":null,"offered":true,"extraS":300,"togetherS":600},
+                {"solo":2,"way":null,"offered":true,"extraS":0,"togetherS":0},
+                {"way":1,"solo":null,"offered":true,"extraS":0,"togetherS":700}
             ])
         );
         assert_eq!(ranked(599).as_array().unwrap().len(), 2);

@@ -1,193 +1,143 @@
 import Foundation
 import Observation
 
-/// The trips kept for fare suggestions and the travel profile (apps/web/src/pricing-history.ts), on the device. Trips are kept only
-/// while the Fare optimizer add-on is on and its Trip history switch too (`keeping`); what is kept stays when it is off,
-/// and Settings can clear it then.
+/// The public stops, lines and schedule of a journey, without private endpoints.
+nonisolated struct FareSubject: Encodable, Equatable, Sendable {
+    var from: String, to: String, departure: String, rides: [[String?]]
+
+    var id: String? {
+        struct Identity: Decodable { var id: String }
+        return Rules.ask(.fares, ["identify": self], as: Identity.self)?.id
+    }
+}
+
+/// The fare ledger is local. Rust reads the stored bytes, applies one action and returns
+/// the new display values and the exact records to write.
 @Observable
 final class FareStore {
     static let tripsKey = "santiago.pricing.trips.v1"
     static let profileKey = "santiago.pricing.profile.v1"
 
-    private(set) var trips: [FareTrip]
-    private(set) var profile: FareProfile
-    /// Says whether trips are kept now; the app sets it (add-on on and Trip history on).
+    private(set) var trips: [FareTrip] = []
+    private(set) var profile = FareProfile()
+    private(set) var hasDummy = false
     @ObservationIgnored var keeping: () -> Bool = { false }
+    @ObservationIgnored private var undo: [String] = []
     private let defaults: UserDefaults
-    /// The trips taken out one by one since the last clearing, by their ids.
-    @ObservationIgnored private var canComeBack: Set<String> = []
+    private let tools: Bool
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, tools: Bool = TestingTools.areIn) {
         self.defaults = defaults
-        trips = Stored.readBare(FareTrip.self, defaults: defaults, key: Self.tripsKey).filter { Self.counts($0) }
-        profile = Self.readProfile(defaults).cleaned()
+        self.tools = tools
+        apply(Action(op: "read"))
     }
 
-    enum Outcome: Equatable { case saved, duplicate, updated, unavailable }
+    nonisolated enum Outcome: String, Decodable { case saved, duplicate, updated, unavailable }
+    private nonisolated struct Action: Encodable {
+        var op: String
+        var value: FareProfile?
+        var card: Travelcard?
+        var trip: FareSubject?
+        var prices: FareQuote?
+        var id: String?
+        var removed: String?
+        var on: Bool?
+        var now: Int64?
+    }
+    private nonisolated struct Request: Encodable {
+        var trips: String?, profile: String?, keeping: Bool, tools: Bool, undo: [String], action: Action
+    }
+    private nonisolated struct Reply: Decodable {
+        struct Write: Decodable {
+            enum Target: String, Decodable { case trips, profile }
+            var target: Target, data: String?
+        }
+        var trips: [FareTrip], profile: FareProfile, card: Travelcard?, hasDummy: Bool
+        var outcome: Outcome, found: FareTrip?, removed: String?, undo: [String]
+        var writes: [Write], damagedTrips: Bool, damagedProfile: Bool, clearDamage: Bool
+    }
 
-    // MARK: Profile
+    private func ask(_ action: Action) -> Reply? {
+        func raw(_ key: String) -> String? {
+            defaults.data(forKey: key).map { String(decoding: $0, as: UTF8.self) }
+        }
+        let request = Request(trips: raw(Self.tripsKey), profile: raw(Self.profileKey),
+                              keeping: keeping(), tools: tools, undo: undo, action: action)
+        return Rules.ask(.fares, ["ledger": request])
+    }
 
-    /// Saves the travel profile (while trips are kept); false when it is not kept now.
+    @discardableResult
+    private func apply(_ action: Action) -> Reply? {
+        guard let result = ask(action) else { return nil }
+        for (key, damaged) in [(Self.tripsKey, result.damagedTrips), (Self.profileKey, result.damagedProfile)] {
+            if damaged, !result.clearDamage, let original = defaults.data(forKey: key) {
+                defaults.set(original, forKey: Stored.damaged(key))
+            }
+        }
+        for write in result.writes {
+            let key = write.target == .trips ? Self.tripsKey : Self.profileKey
+            if let text = write.data { defaults.set(Data(text.utf8), forKey: key) }
+            else { defaults.removeObject(forKey: key) }
+        }
+        if result.clearDamage {
+            for key in [Self.tripsKey, Self.profileKey] { defaults.removeObject(forKey: Stored.damaged(key)) }
+        }
+        trips = result.trips
+        profile = result.profile
+        profile.travelcard = result.card
+        hasDummy = result.hasDummy
+        undo = result.undo
+        return result
+    }
+
     @discardableResult
     func setProfile(_ new: FareProfile) -> Bool {
-        guard keeping() else { return false }
-        profile = new.cleaned()
-        saveProfile()
-        return true
+        apply(Action(op: "profile", value: new)) != nil
     }
 
-    /// The travelcard: the price a journey shows. It works whether or not trips are kept. nil: nobody has said which.
     func setTravelcard(_ card: Travelcard?) {
-        profile.travelcard = card
-        saveProfile()
-    }
-
-    // MARK: Trips
-
-    /// The id of a trip: where from and to, when, and what it is made of (`signature`: its legs, as the journey says).
-    nonisolated static func tripID(from: String, to: String, departure: Date, signature: String = "") -> String {
-        [from, to, SwissDate.iso(departure), signature].joined(separator: "|")
+        apply(Action(op: "card", card: card))
     }
 
     func findConfirmed(id: String) -> FareTrip? {
-        keeping() ? trips.first { $0.id == id } : nil
+        // Observe changes to the ledger when a sheet remains open.
+        _ = trips
+        return ask(Action(op: "find", id: id))?.found
     }
 
-    /// Keeps a trip with the prices paid (CHF, nil = not known).
     @discardableResult
-    func confirm(from: String, to: String, departure: Date, signature: String = "", fare: Double?,
-                 halfFare: Double?) -> Outcome
-    {
-        guard keeping(), !from.trimmingCharacters(in: .whitespaces).isEmpty,
-              !to.trimmingCharacters(in: .whitespaces).isEmpty else { return .unavailable }
-        let id = Self.tripID(from: from, to: to, departure: departure, signature: signature)
-        let fare = Self.valid(fare), halfFare = Self.valid(halfFare)
-        if let i = trips.firstIndex(where: { $0.id == id }) {
-            if trips[i].fare == fare, trips[i].halfFare == halfFare { return .duplicate }
-            trips[i].fare = fare
-            trips[i].halfFare = halfFare
-            saveTrips()
-            return .updated
-        }
-        let trip = FareTrip(
-            id: id,
-            from: from,
-            to: to,
-            date: SwissDate.key(departure),
-            departure: SwissDate.iso(departure),
-            fare: fare,
-            halfFare: halfFare
-        )
-        trips.insert(trip, at: 0)
-        saveTrips()
-        return .saved
+    func confirm(_ trip: FareSubject, fare: Double?, halfFare: Double?) -> Outcome {
+        let prices = FareQuote(full: fare, halfFare: halfFare)
+        return apply(Action(op: "confirm", trip: trip, prices: prices))?.outcome ?? .unavailable
     }
 
-    /// The prices of the latest trip already taken on this route (the journey shows them while it has no live price).
     func routeFare(from: String, to: String, now: Date = AppClock.now) -> LastFare? {
         keeping() ? FareRecommender.lastPaid(trips, from: from, to: to, now: now) : nil
     }
 
     @discardableResult
     func update(id: String, fare: Double?, halfFare: Double?) -> Bool {
-        guard keeping(), let i = trips.firstIndex(where: { $0.id == id }) else { return false }
-        trips[i].fare = Self.valid(fare)
-        trips[i].halfFare = Self.valid(halfFare)
-        saveTrips()
-        return true
+        apply(Action(op: "update", prices: FareQuote(full: fare, halfFare: halfFare), id: id)) != nil
     }
 
-    /// The trip taken out and where it stood, for `restore`.
     @discardableResult
-    func remove(id: String) -> (trip: FareTrip, at: Int)? {
-        guard let i = trips.firstIndex(where: { $0.id == id }) else { return nil }
-        canComeBack.insert(id)
-        defer { saveTrips() }
-        return (trips.remove(at: i), i)
+    func remove(id: String) -> String? {
+        apply(Action(op: "remove", id: id))?.removed
     }
 
-    /// "Undo". A trip that was kept again meanwhile stays as it is; nothing comes back once all were cleared, nor while none are kept.
-    func restore(_ gone: (trip: FareTrip, at: Int)) {
-        guard keeping(), canComeBack.remove(gone.trip.id) != nil,
-              !trips.contains(where: { $0.id == gone.trip.id }) else { return }
-        trips.insert(gone.trip, at: min(gone.at, trips.count))
-        saveTrips()
+    func restore(_ gone: String) {
+        apply(Action(op: "restore", removed: gone))
     }
 
     func clear() {
-        (trips, canComeBack) = ([], [])
-        saveTrips()
-        // (and what was put aside; of a profile only what could be read stays, or the next start would put it aside again)
-        if defaults.object(forKey: Stored.damaged(Self.profileKey)) != nil { saveProfile() }
-        for key in [Self.tripsKey, Self.profileKey] { defaults.removeObject(forKey: Stored.damaged(key)) }
+        apply(Action(op: "clear"))
     }
 
-    /// What the suggestions say for the trips kept.
     func recommendation(now: Date = AppClock.now) -> FareRecommendation {
         FareRecommender.recommend(from: trips, profile: profile, now: now)
     }
 
-    // MARK: Developer options
-
-    /// Without the tools that make them, and take them out again, the dummy trips are none of yours.
-    nonisolated static func counts(_ trip: FareTrip,
-                                   tools: Bool = TestingTools.areIn) -> Bool
-    {
-        tools || trip.dummy != true
-    }
-
-    var hasDummy: Bool { trips.contains { $0.dummy == true } }
-
-    /// Weekday Bern ↔ Zürich commutes of the past four weeks, marked so they can be removed again; your own trips stay.
     func setDummy(_ on: Bool, now: Date = AppClock.now) {
-        let own = trips.filter { $0.dummy != true }
-        trips = (on ? own + Self.dummyTrips(now: now) : own).sorted { ($0.departure ?? "") > ($1.departure ?? "") }
-        saveTrips()
-    }
-
-    nonisolated static func dummyTrips(now: Date) -> [FareTrip] {
-        let cal = SwissDate.calendar
-        var out: [FareTrip] = []
-        for back in 1 ... 28 {
-            guard let day = cal.date(byAdding: .day, value: -back, to: now), !cal.isDateInWeekend(day) else { continue }
-            for (hour, from, to) in [(17, "Zürich HB", "Bern"), (7, "Bern", "Zürich HB")] {
-                guard let at = cal.date(bySettingHour: hour, minute: 32, second: 0, of: day) else { continue }
-                let iso = SwissDate.iso(at)
-                out.append(FareTrip(
-                    id: "[\"\(from)\",\"\(to)\",\"\(iso)\"]",
-                    from: from,
-                    to: to,
-                    date: SwissDate.key(at),
-                    departure: iso,
-                    fare: 56,
-                    halfFare: 28,
-                    dummy: true
-                ))
-            }
-        }
-        return out
-    }
-
-    // MARK: Saving
-
-    nonisolated static func valid(_ v: Double?) -> Double? {
-        v.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
-    }
-
-    /// What of it can be read; where that is not all, it is put aside as it was.
-    private static func readProfile(_ defaults: UserDefaults) -> FareProfile {
-        guard let data = defaults.data(forKey: profileKey) else { return FareProfile() }
-        if let whole = try? JSONDecoder().decode(FareProfile.self, from: data) { return whole }
-        defaults.set(data, forKey: Stored.damaged(profileKey))
-        return (try? JSONDecoder().decode(FareProfile.Lossy.self, from: data))?.profile ?? FareProfile()
-    }
-
-    private func saveTrips() {
-        if trips.isEmpty { defaults.removeObject(forKey: Self.tripsKey); return }
-        if let data = try? JSONEncoder().encode(trips) { defaults.set(data, forKey: Self.tripsKey) }
-    }
-
-    private func saveProfile() {
-        if let data = try? JSONEncoder().encode(profile) { defaults.set(data, forKey: Self.profileKey) }
+        apply(Action(op: "dummy", on: on, now: Int64((now.timeIntervalSince1970 * 1000).rounded())))
     }
 }

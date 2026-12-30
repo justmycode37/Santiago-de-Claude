@@ -9,7 +9,7 @@ changes here too: `apps/web/tests/test_look_explore.mts` has the app's own cases
 | File (`apps/web/src/explore/`) | What it does |
 | --- | --- |
 | `index.ts` | the page: cover, tiles, two rows of cards, sources; what lies over it (a list, a suggestion, the photo credits); when it is chosen anew |
-| `rules.ts`, `visit.ts`, `seasonal-hours.ts`, `daylight.ts` | which suggestions, from what is true at that time and place: season, light, opening hours, holidays, the way there |
+| `rules.ts` | Sends raw catalogue rows and travel times to [Rust](../engine/rust/crates/rules/src/explore.rs), which evaluates opening hours, public holidays, daylight and visit duration. |
 | `store.ts` | the page over a day: which journeys are asked for, what stays in its place, evening, midnight, weekend |
 | `words.ts`, `find.ts` | the lines on a card; the lists and their search |
 | `photos.ts` | which photo, and its files |

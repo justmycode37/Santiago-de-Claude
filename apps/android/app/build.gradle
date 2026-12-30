@@ -23,14 +23,23 @@ if (otherEngine != null && !(otherEngine ==~ /https:\/\/[a-z0-9.-]+(:\d+)?/)) {
 }
 // What a build asks.
 def asks = { build, String engine -> build.buildConfigField 'String', 'ENGINE', "\"${engine}\"" }
-// tools/build-engine.sh builds all release ABIs (64-bit and 32-bit ARM). Keep x86 available for debug builds.
+// Each packaged ABI must contain the same Rust client.
 def engineLibraries = file('../engine')
 def supportedAbis = ['arm64-v8a', 'armeabi-v7a', 'x86_64']
-def allAbis = supportedAbis + ['x86']
-if (singleAbi != null && !(singleAbi in allAbis)) throw new GradleException('Unsupported ABI')
-def debugAbis = singleAbi == null ? allAbis : [singleAbi]
-def releaseAbis = singleAbi == null ? supportedAbis : [singleAbi]
-def engineAbis = supportedAbis.findAll { new File(engineLibraries, "$it/libkante_client.a").isFile() }
+if (singleAbi != null && !(singleAbi in supportedAbis)) throw new GradleException('Unsupported ABI')
+def appAbis = singleAbi == null ? supportedAbis : [singleAbi]
+
+// All test forks use one Rust executable, ready before any UI timeout starts.
+def rustRoot = rootProject.file('../../engine/rust')
+def rustTarget = providers.environmentVariable('CARGO_TARGET_DIR').getOrElse('target')
+def rustOut = new File(rustTarget).isAbsolute() ? new File(rustTarget) : new File(rustRoot, rustTarget)
+def exe = System.getProperty('os.name').startsWith('Windows') ? '.exe' : ''
+def rulesDoor = new File(rustOut, "debug/examples/door${exe}")
+def buildRules = tasks.register('buildTestRules', Exec) {
+    workingDir rustRoot
+    def cargo = new File(System.getProperty('user.home'), ".cargo/bin/cargo${exe}")
+    commandLine cargo.isFile() ? cargo.path : 'cargo', 'build', '--quiet', '--locked', '-p', 'kante-rules', '--example', 'door'
+}
 
 android {
     namespace = 'app.omniroute.santiago'
@@ -50,8 +59,7 @@ android {
         testApplicationId = 'app.omniroute.santiago.androidtest'
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
         externalNativeBuild {
-            // (KANTE_ABIS is only there so that CMake looks again when a library was added)
-            cmake { arguments '-DANDROID_STL=c++_static', "-DKANTE_ENGINE=${engineLibraries.absolutePath.replace('\\', '/')}", "-DKANTE_ABIS=${engineAbis.join('+')}" }
+            cmake { arguments '-DANDROID_STL=c++_static', "-DKANTE_ENGINE=${engineLibraries.absolutePath.replace('\\', '/')}" }
         }
     }
     buildFeatures {
@@ -78,12 +86,11 @@ android {
     }
     buildTypes {
         debug {
-            ndk { abiFilters += debugAbis }
+            ndk { abiFilters += appAbis }
             if (otherEngine) asks(it, otherEngine)
         }
         release {
-            ndk { abiFilters += releaseAbis }
-            externalNativeBuild.cmake.arguments '-DKANTE_REQUIRED=ON'
+            ndk { abiFilters += appAbis }
             if (localSigning) signingConfig = signingConfigs.debug
             minifyEnabled = true
             shrinkResources = true
@@ -92,32 +99,23 @@ android {
     }
     testOptions.unitTests.includeAndroidResources = true
     testOptions.unitTests.all {
+        dependsOn buildRules
+        systemProperty 'santiago.rulesDoor', rulesDoor.absolutePath
         maxHeapSize = '2g'
         inputs.file(rootProject.file('../../shared/server.json')).withPropertyName('server').withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.files(rootProject.fileTree("../../shared") { include "search-*.json" }).withPropertyName("searchPolicy").withPathSensitivity(PathSensitivity.RELATIVE)
         // (read by ExampleTripsTest and ExampleFaresTest: where only these change, it is to run again)
+        inputs.file(rootProject.file('../../shared/plan-flow.json')).withPropertyName('planFlow').withPathSensitivity(PathSensitivity.RELATIVE)
         inputs.dir(rootProject.file('../../shared/example-trips')).withPropertyName('exampleTrips').withPathSensitivity(PathSensitivity.RELATIVE)
         inputs.dir(rootProject.file('../../shared/example-fares')).withPropertyName('exampleFares').withPathSensitivity(PathSensitivity.RELATIVE)
         // (the camera's tests: what was read on signs, and the rules all apps share, which answer in kante/SharedRules.kt)
         inputs.dir(rootProject.file('../../shared/ar-cases')).withPropertyName('arCases').withPathSensitivity(PathSensitivity.RELATIVE)
-        inputs.files(['rules', 'sight', 'fares', 'text', 'ways', 'share'].collect { rootProject.file("../../engine/rust/crates/$it/src") }).withPropertyName('sharedRules').withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.file(rulesDoor).withPropertyName('sharedRules').withPathSensitivity(PathSensitivity.NONE)
         // (GitHub's machines are refused by Maven's own server now and then: .github/workflows/android.yml names a mirror)
         systemProperty 'robolectric.dependency.repo.url', providers.gradleProperty('santiagoMaven').getOrElse('https://repo.maven.apache.org/maven2')
         maxParallelForks = providers.gradleProperty('santiagoTestForks').getOrElse('1').toInteger()
         if (providers.gradleProperty('santiagoScreens').isPresent()) {
             systemProperty 'santiago.uiDir', file('build/reports/screens').absolutePath
-        }
-    }
-}
-
-// Check only the variant being built, so a missing release library never blocks debug or project sync.
-[Debug: debugAbis, Release: releaseAbis].each { variant, abis ->
-    def missing = abis - engineAbis
-    if (!missing) return
-    tasks.matching { it.name == "pre${variant}Build" }.configureEach {
-        doFirst {
-            def message = "Missing Kante engine for ${missing.join(', ')}. apps/android/tools/build-engine.sh builds only ${supportedAbis.join(' and ')}."
-            if (variant == 'Release') throw new GradleException(message)
-            logger.warn("WARNING: $message Debug builds for these ABIs lack on-device planning, prices and camera recognition.")
         }
     }
 }

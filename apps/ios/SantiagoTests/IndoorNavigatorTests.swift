@@ -24,6 +24,27 @@ final class IndoorNavigatorTests: XCTestCase {
         XCTAssertNil(n.session)
     }
 
+    func testRetainedStationChecksElapsedTimeEvenIfTheTimerHasNotFired() async {
+        var clock = ContinuousClock.Instant.now
+        let n = IndoorNavigator(clock: { clock }), a = View()
+        let first = await n.opened(station("a"), day: "2026-12-08", by: a)
+        n.closed(by: a)
+        clock = clock.advanced(by: .milliseconds(StartupPolicy.indoorRetentionMs - 1))
+        let same = await n.opened(station("a"), day: "2026-12-08", by: a)
+        XCTAssertTrue(first === same)
+        n.closed(by: a)
+        clock = clock.advanced(by: .milliseconds(StartupPolicy.indoorRetentionMs))
+        XCTAssertNil(n.session)
+        let after = await n.opened(station("a"), day: "2026-12-08", by: a)
+        XCTAssertFalse(after === first)
+        n.closed(by: a)
+        let nextDay = await n.opened(station("a"), day: "2026-12-09", by: a)
+        XCTAssertFalse(after === nextDay)
+        n.closed(by: a)
+        clock = clock.advanced(by: .milliseconds(-1))
+        XCTAssertNil(n.session)
+    }
+
     /// Out of sight it takes no reading; back again it goes on in the same station.
     func testItRestsOutOfSight() async {
         let n = IndoorNavigator(), a = View(), center = NotificationCenter.default

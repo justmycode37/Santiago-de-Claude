@@ -2,15 +2,23 @@ import Foundation
 
 nonisolated extension StationRouter {
     /// Only station data goes in the cache. Positions and preferences go with a single query.
+    private struct FloorInfo: Encodable {
+        var id: Double, z: Double, number: Double, name: String
+    }
+    private struct Span: Encodable {
+        var ref: String, name: String, a: XY, b: XY
+    }
     private struct Model: Encodable {
+        var name: String
         var graph: Station3D.Graph
-        var levels: [Station3D.Level]
+        var levels: [FloorInfo]
         var areas: [Station3D.Area]
         var connectors: [Station3D.Connector]
         var stops: [Station3D.Stop]
         var sectors: [Station3D.Sector]
+        var sectorSpans: [Span]
         var entrances: [Station3D.Entrance]
-        var floor: Station3D.Floor?
+        var solid: Station3D.Floor?
     }
 
     struct Loaded: Decodable { var id: UInt64, stopNodes: [[Int]] }
@@ -39,11 +47,19 @@ nonisolated extension StationRouter {
         }
 
         private func reload(_ m: Station3D.Model) -> Loaded? {
-            let model = Model(graph: m.graph, levels: m.levels,
-                              areas: m.areas.filter { $0.kind == .platform || $0.closed != nil },
-                              connectors: m.connectors.filter { $0.closed != nil || m.floor != nil },
-                              stops: m.stops, sectors: m.sectors, entrances: m.entrances, floor: m.floor)
-            loaded = Rules.ask("ways", ["load": model])
+            let model = Model(
+                name: m.name,
+                graph: m.graph,
+                levels: m.levels.map { FloorInfo(id: $0.id, z: $0.z, number: $0.number, name: $0.name) },
+                areas: m.areas.filter { $0.kind != .room || $0.closed != nil },
+                connectors: m.connectors.filter { $0.closed != nil || m.floor != nil },
+                stops: m.stops,
+                sectors: m.sectors,
+                sectorSpans: m.sectorSpans.map { Span(ref: $0.ref, name: $0.name, a: $0.a, b: $0.b) },
+                entrances: m.entrances,
+                solid: m.floor
+            )
+            loaded = Rules.ask(.ways, ["load": model])
             return loaded
         }
     }
@@ -68,12 +84,14 @@ nonisolated extension StationRouter {
     }
     private struct Request: Encodable {
         var id: UInt64, what: String, from: PlaceRequest?, to: PlaceRequest?, prefs: Prefs
+        var localize: Bool?
     }
     struct Reply: Decodable {
         var expired: Bool?, fail: String?, route: Walked?, times: SectorTimes?, mask: [Bool]?
+        var directions: Directions?
     }
     static func ask(_ p: Prepared, _ what: String, _ from: Endpoint? = nil, _ to: Endpoint? = nil,
-                    prefs: Prefs) -> Reply?
+                    prefs: Prefs, directions: Bool = false) -> Reply?
     {
         guard let id = p.handle.load(p.model)?.id else { return nil }
         var options = prefs
@@ -84,44 +102,42 @@ nonisolated extension StationRouter {
                 what: what,
                 from: from.map(PlaceRequest.init),
                 to: to.map(PlaceRequest.init),
-                prefs: options
+                prefs: options,
+                localize: directions ? true : nil
             )
-            return Rules.ask("ways", ["ask": request])
+            return Rules.ask(directions ? .stationSteps : .ways, ["ask": request])
         }
         let first = run(id)
         guard first?.expired == true else { return first }
         return p.handle.retry(p.model, expired: id, run: run)
     }
 
-    struct End: Decodable {
-        let node: Int?
-        let point: XYL
-        let dist: Double
-        let stop: Int?
-        let onPlatform: Bool
-        let entrance: Int?
-        let sectors: [String]?
-        let at: Bool
-    }
-    struct Seg: Decodable {
-        var kind: String
-        var edge: Int
-        /// Along the slope / in plan, metres.
-        var len: Double
-        var hlen: Double
-        var time: Double
-        var dz: Double
-        var l0: Double
-        var l1: Double
-        var outdoor: Bool
-        var warn: Bool
+    struct Directions: Decodable {
+        struct GraphPoint: Decodable { let point: XYL, index: Int }
+        var points: [XYL], nodes: [Int], length: Int, seconds: Int
+        var steps: [Instruction], dists: [Double], edges: [Int]
+        var fromDist: Double, toDist: Double
+        var laid: Bool, graph: [GraphPoint], same: Bool
+        var relaxed: [Relaxed], closed: [ClosureInfo]
+        var incomplete: Bool, throughClosed: Bool, blocked: Bool
+        var fromAssumed: Assumed?, toAssumed: Assumed?
+        var notice: String?, said: [Notice]
+        var fromStop: Int?, toStop: Int?
+        var fromSectors: [String]?, toSectors: [String]?
+        var fromAt: Bool, toAt: Bool
     }
 
-    /// The line somebody walks, and which of the segments each piece of it is of.
-    struct Shape: Decodable { var pts: [XYL], segs: [Int] }
+    struct Seg: Decodable {
+        var edge: Int, len: Double
+    }
+
+    struct Shape: Decodable {
+        let pts: [XYL], segs: [Int], starts: [Int], dists: [Double]
+    }
 
     struct Walked: Decodable {
         var shape: Shape?
+        var dists: [Double]
         var length: Int, seconds: Int
         var closures: [ClosureInfo], relaxed: [Relaxed]
         var incomplete: Bool, through: Bool, blocked: Bool
@@ -129,8 +145,5 @@ nonisolated extension StationRouter {
         var segs: [Seg]
         var nodes: [Int]
         var used: UInt8
-        var srcCand: End?
-        var dstCand: End?
     }
-
 }

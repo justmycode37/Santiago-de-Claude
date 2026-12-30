@@ -18,6 +18,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class PlatformsTest {
+    @get:org.junit.Rule val identityRules = app.omniroute.santiago.kante.SharedRules.use()
+
     // Two stops with 2 and 1 edges. The third point is relative to the first, not the second.
     private fun pack(): ByteArray {
         val columns =

@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.storage.SavedPlace
@@ -84,6 +85,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w411dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SearchPhonePolishTest {
+    @get:org.junit.Rule val placeRules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
 

@@ -298,6 +298,9 @@ async function runSuites() {
     addrs = sorted(osm.addrs),
     pois = sorted(osm.pois);
   (globalThis as unknown as { window: object }).window = {};
+  const { withRules } = await import('../../apps/web/tests/test-util.mts');
+  withRules();
+  await (await import('../../apps/web/src/rules.ts')).loadRules();
   const { CATEGORIES, PlaceSearch }: PlacesModule = await import(new URL('apps/web/src/places.ts', ROOT).href);
   const MORE = new Set(['Cash machines', 'Toilets', 'Parking', 'Charging stations', 'Town halls & migration offices']);
   const chUnique = (kind: string) => towns.filter((t) => !t.li && t.place === kind);

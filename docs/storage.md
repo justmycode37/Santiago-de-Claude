@@ -18,7 +18,7 @@ FLAT_KEY.onChange((elsewhere) => { /* changed here, or in another tab when `else
   (`null`: nothing is kept, the key is removed). `area: 'session'` keeps it for the tab. `resets: true`: Settings ›
   Reset all settings removes it (`resetKeys()`).
 - `flagKey`, `textKey` and `jsonKey` are the usual shapes; `storedList(name, clean)` is a remembered list kept as
-  `{ v: 1, items: [...] }`, each item checked by `clean` (the search history, the saved places).
+  `{ v: 1, items: [...] }` for Now pins. The Rust place store reads and edits search history and saved places.
 - Reading never throws, and a write that fails returns `false`: the module keeps the value for this visit only.
 - `onChange` hears changes made through the key in this tab, and changes made in another tab (the browser's
   `storage` event, for which the store has one listener). A module exports its key when another one needs it,
@@ -28,7 +28,7 @@ FLAT_KEY.onChange((elsewhere) => { /* changed here, or in another tab when `else
 - The `<head>` scripts (`apps/web/src/inline/`) run before any module and read their few keys raw; their names come from
   `apps/web/src/storage-names.ts`, which imports nothing.
 
-Stored formats are those of the versions before the store: a change to one needs a way to read the old one.
+Rust edits individual saved trips by ID. Unreadable rows must survive edits to other trips. A failed read of the collection cannot be used as an empty collection for the next write.
 
 ## Settings in two tabs
 
@@ -43,11 +43,9 @@ speed set in one tab and an access need set in the other are both kept. `apps/we
 
 | Key | Module | What |
 | --- | --- | --- |
-| `app-settings` | `settings-store.ts` | The settings (JSON; `walkChanges: true` marks the current meaning of the change minutes) |
-| `event-preferences` | `settings-store.ts` | Event tags from before the settings had them; read once, when no settings are kept |
+| `app-settings` | `settings-store.ts` | Settings normalized by the Rust preferences rule |
 | `theme` | `theme.ts` | `light` or `dark` picked in Settings; none: the system's. Reset removes it |
 | `look` | `apps/web/src/inline/look.ts` | `old` after `?look=old`, `13` after `?look=13`; without it the default of `apps/web/src/shell/look.ts` ([look-13.md](look-13.md)) |
-| `look-vehicles` | `apps/web/src/shell/look-settings.ts` | `on` if the new look switched the live vehicles on (they go off again with the old look), `own` if there were saved settings, which it leaves alone |
 | `look-sidebar` | `apps/web/src/shell/frame.ts` | `folded` while the new look's sidebar is folded away on a wide window |
 | `look-flat` | `apps/web/src/app/map13-camera.ts` | Set while "Look across in 3D" is off in the new look (`flagKey`) |
 | `look-map-hint` | `apps/web/src/shell/map-hint.ts` | Set once the new look has shown how the map is moved (`flagKey`) |

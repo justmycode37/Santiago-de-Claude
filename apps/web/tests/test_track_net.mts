@@ -6,15 +6,14 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { cumKm, distM, kxAt, M_PER_DEG, pointAtKm, type LngLat } from '../src/geo.ts';
 import { decodePath, HOP_PRECISION, Mode } from '../src/kante-api.ts';
-import {
-  decodeRailData,
-  encodeRailTileRaw,
-  partitionRailLines,
-  PlatformTracks,
-  RailTracks,
-} from '../src/rail-tracks.ts';
-import { BerthTracker, TrackMatched, TrackNet, type VehicleTrackInput } from '../src/track-net.ts';
-import { assert, check, eq, finish, group, test } from './test-util.mts';
+import { decodeRailData, encodeRailTileRaw, partitionRailLines } from '../scripts/rail-tiles.mts';
+import { railFile, PlatformTracks, RailTracks } from '../src/rail-tracks.ts';
+import { RAIL_MODES, BerthTracker, TrackMatched, TrackNet, type VehicleTrackInput } from '../src/track-net.ts';
+import { loadRules } from '../src/rules.ts';
+import { assert, check, eq, finish, group, test, withRules } from './test-util.mts';
+
+withRules();
+await loadRules();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const RAILS_BIN = path.join(ROOT, 'apps/ios/Santiago/Resources/Data/Map/rails.bin');
@@ -89,7 +88,7 @@ test('z10 SNRT spatial tiling round-trips Bern tile identically to rails.bin', (
     buf.set(deflated, 12);
     const dec = decodeRailData(buf);
     assert(dec !== null, `decode SNRT tile ${k}`);
-    return dec!;
+    return railFile(buf);
   });
   const tiledTracks = RailTracks.merge(decodedTiles)!;
   assert(tiledTracks.count > 1000 && tiledTracks.count < fullTracks.count);
@@ -155,7 +154,7 @@ test('trains through Bern stay on the surveyed tracks through switches onto thei
         if (!w || !raw || !(isEnd ? w.sideTo : w.sideFrom) || !isBern(stop)) return;
         ledCount++;
         const laidPts = isEnd ? [...w.pts].reverse() : w.pts;
-        const ownPts = isEnd ? [...raw.pts].reverse() : raw.pts;
+        const ownPts = isEnd ? [...raw.pts!].reverse() : raw.pts!;
         const dStop = distM(laidPts[0], stop);
         assert(dStop < maxStopDist, `${label} ${name}: beside its boarding point (${dStop.toFixed(2)}m)`);
         const off550 = offTrackM(laidPts, 550, fullTracks);
@@ -163,7 +162,7 @@ test('trains through Bern stay on the surveyed tracks through switches onto thei
         const off1000 = offTrackM(laidPts, 1000, fullTracks);
         const own1000 = offTrackM(ownPts, 1000, fullTracks);
         assert(off1000 <= own1000 + 10, `${label} ${name}: joins line smoothly (${off1000} vs ${own1000})`);
-        const ownCum = cumKm(raw.pts);
+        const ownCum = cumKm(raw.pts!);
         assert(
           Math.abs(w.cum[w.cum.length - 1] - ownCum[ownCum.length - 1]) < 0.0003,
           `${label} ${name}: preserves hop length`,
@@ -232,7 +231,7 @@ test('matches Switzerland-wide rail/tram/metro/funicular ways in track-ways.json
   let [laid, better] = [0, 0];
   for (const w of ways) {
     const pts = decodePath(w.path, HOP_PRECISION);
-    if (!TrackNet.lays(w.mode as Mode) || pts.length < 2) continue;
+    if (!RAIL_MODES.has(w.mode as Mode) || pts.length < 2) continue;
     const cum = cumKm(pts),
       res = fullNet.match({ pts, cum }, w.mode as Mode);
     assert(res, `${w.name}: found on the tracks`);

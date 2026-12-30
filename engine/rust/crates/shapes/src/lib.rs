@@ -122,10 +122,15 @@ impl Shapes {
     }
     pub fn piece(&self, p: PatternIdx, from: usize, to: usize) -> Option<Piece> {
         let hops = self.hops_of(self.shape_of(p)?);
-        if from >= to
-            || to > hops.len()
-            || hops[from..to].iter().fold(false, |short, &h| self.hop(h).is_empty() || short)
-        {
+        if from >= to || to > hops.len() {
+            return None;
+        }
+        // Visiting a missing hop requests its block. Collect all missing blocks in one round.
+        let mut missing = false;
+        for &h in &hops[from..to] {
+            missing |= self.hop(h).is_empty();
+        }
+        if missing {
             return None;
         }
         let (mut pts, mut at, mut straight) = (Vec::new(), vec![0u32], false);

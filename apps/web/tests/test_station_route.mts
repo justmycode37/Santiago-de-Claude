@@ -1,8 +1,10 @@
 // Tests for apps/web/src/station-route.ts (fixture, synthetic, 245 real models, 1,560 layouts & stationJourneyRoute).
 import { loadRules } from '../src/rules.ts';
+import type { StationShape } from '../src/station-shape.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { mock } from 'node:test';
 import {
   StationRoute as SR,
   loadRailLayout,
@@ -244,6 +246,77 @@ const F = loadStation('_fixture.js', '_fixture'),
   P1 = st('1'),
   P3 = st('3'),
   FENT = { entrance: 'Station square' };
+
+test('a graph with an invalid level is rejected and never cached', () => {
+  const m = mk(
+    [
+      [0, 0, 0],
+      [5, 0, Number.NaN],
+    ],
+    [[0, 1]],
+  );
+  SR.warm(m);
+  eq(SR.route(m, nd(0), nd(1)), null);
+  eq(SR.resolve(m, nd(0)), []);
+  m.graph.nodes[1][2] = 0;
+  eq(SR.route(m, nd(0), nd(1))?.dists, [0, 5]);
+});
+
+test('the indoor session is seeded, isolated, released on close and replayable without sensors', () => {
+  const model = new INDOORLOC.Model(F),
+    [x, y, level] = F.graph.nodes[0],
+    [lon, lat] = model.toLngLat(x, y),
+    prior = { x, y, level, r: 10 },
+    opts = { particles: 300, seed: 25 },
+    filter = new INDOORLOC.Filter(model, opts),
+    second = new INDOORLOC.Filter(model, opts);
+  try {
+    eq(filter.step({ t: 0 }).state, 'unknown');
+    eq(filter.prior(prior).state, 'tracking');
+    assert(filter.initialised && !second.initialised);
+    eq(filter.cloud(10).length, 10);
+    const first = filter.gps({ t: 1, lon, lat, acc: 10 });
+    second.step({ t: 0 });
+    second.prior(prior);
+    eq(second.gps({ t: 1, lon, lat, acc: 10 }), first);
+    const after = filter.step({ t: 2, length: 0.75, heading: 45 });
+    eq(second.estimate(), first);
+    eq(filter.snapshot().w.length, 300);
+    filter.close();
+    eq(filter.tick(3).state, 'unknown');
+    eq(filter.cloud(), []);
+    assert(!filter.initialised && second.initialised);
+    const log = {
+      events: [
+        [0, 'step', {}],
+        [0, 'prior', prior],
+        [1, 'gps', { lon, lat, acc: 10 }],
+        [2, 'step', { length: 0.75, heading: 45 }],
+        [2, 'checkpoint', prior],
+      ],
+    };
+    const recorded = INDOORLOC.replay(log, model, opts);
+    eq(recorded.checkpoints[0].est, after);
+    assert(Number.isFinite(recorded.checkpoints[0].d));
+  } finally {
+    filter.close();
+    second.close();
+  }
+});
+
+test('station directions and floor signs agree on the next stair and distance', () => {
+  const r = okRt(F, rt(F, FENT, P1));
+  const markers = SR.markers(F, r);
+  eq(
+    markers.map((s) => s.next),
+    [0, 2, 2, null],
+  );
+  eq(
+    markers.map((s) => s.changes),
+    [true, false, true, false],
+  );
+  eq([SR.beacon(4), SR.beacon(7.5), SR.beacon(105)], [null, 10, 110]);
+});
 
 test('entrance/platform routing, mirrored turns, refs, unknown endpoints & escalators', () => {
   const r = okRt(F, rt(F, FENT, P1)),
@@ -1699,19 +1772,36 @@ group('The line somebody walks');
 // (the real worker's own code, in this process)
 const beside: { station: number; load?: object }[] = [];
 class Beside {
+  static stops = 0;
+  static transform?: (line: StationShape) => unknown;
+  static last?: StationShape;
   onmessage: ((e: { data: unknown }) => void) | null = null;
   constructor() {
-    Object.assign(globalThis, { postMessage: (data: unknown) => this.onmessage?.({ data }) });
+    Object.assign(globalThis, {
+      postMessage: (data: { reply?: { route?: { shape?: StationShape } } }) => {
+        const line = data.reply?.route?.shape;
+        if (line) Beside.last = line;
+        const reply =
+          line && Beside.transform
+            ? { ...data, reply: { route: { ...data.reply?.route, shape: Beside.transform(line) } } }
+            : data;
+        this.onmessage?.({ data: reply });
+      },
+    });
   }
   postMessage(data: (typeof beside)[number]) {
     beside.push(data);
     (globalThis as unknown as { onmessage: (e: { data: unknown }) => void }).onmessage({ data: structuredClone(data) });
   }
-  terminate() {}
+  terminate() {
+    Beside.stops++;
+  }
 }
+// Run the worker's idle timeout on a virtual clock so each shard can exit as soon as it finishes.
+mock.timers.enable({ apis: ['setTimeout'] });
 Object.assign(globalThis, { Worker: Beside, __WAYS_WORKER__: 'data:,' });
 await import(new URL('../src/ways-worker.ts', import.meta.url).href);
-const { floorOf, soon } = await import(new URL('../src/station-shape.ts', import.meta.url).href);
+const { walkSolid, soon } = await import(new URL('../src/station-shape.ts', import.meta.url).href);
 const solidOf = (key: string) => (
   loadStation(`${key}.solid.js`, key),
   (globalThis as unknown as { STATION3D_SOLID: Record<string, StationSolid> }).STATION3D_SOLID[key]
@@ -1732,6 +1822,16 @@ await testAsync(
       assert(await SR.shape(m, solid, ask[1], ask[2], ask[3]), key);
       const now = SR.route(...ask)!;
       assert(now.laid && now.points.length === now.dists.length && now.edges.length === now.points.length - 1, key);
+      const line = Beside.last!;
+      eq(now.dists, line.dists);
+      eq(
+        now.edges,
+        line.segs.map((i) => was.edges[i]),
+      );
+      eq(
+        now.steps.map((s) => [s.from, s.to]),
+        was.steps.map((s) => [line.starts[s.from], line.starts[s.to]]),
+      );
       eq([now.length, now.seconds, now.notice], [was.length, was.seconds, was.notice]);
       eq(now.points[0], was.points[0]);
       eq(now.points.at(-1), was.points.at(-1));
@@ -1781,6 +1881,33 @@ await testAsync('asked for again while it is being worked out: one question, the
   eq(beside.length - n, 1);
   assert(SR.route(m, walk[2], walk[3])!.laid);
 });
+await testAsync('invalid worker drawings are rejected before caching and can be retried', async () => {
+  const m = loadStation('olten.js'),
+    solid = solidOf('olten'),
+    a = st('7', '8500218'),
+    b = st('1', '8500218'),
+    opts = { date: '2026-12-28' },
+    graph = SR.route(m, a, b, opts)!;
+  const invalid: ((line: StationShape) => unknown)[] = [
+    () => 'invalid',
+    (line) => ({ ...line, starts: null }),
+    (line) => ({ ...line, dists: line.dists.map((d, i) => (i ? d + 0.01 : d)) }),
+    (line) => ({ ...line, starts: line.starts.slice(0, -1) }),
+    (line) => ({ ...line, segs: [-1, ...line.segs.slice(1)] }),
+    (line) => ({ ...line, dists: [0, -1, ...line.dists.slice(2)] }),
+  ];
+  try {
+    for (const transform of invalid) {
+      Beside.transform = transform;
+      assert(!(await SR.shape(m, solid, a, b, opts)));
+      eq(SR.route(m, a, b, opts), graph);
+    }
+  } finally {
+    Beside.transform = undefined;
+  }
+  assert(await SR.shape(m, solid, a, b, opts));
+  assert(SR.route(m, a, b, opts)!.laid);
+});
 await testAsync('without a worker, or when it fails, the line stays as it was', async () => {
   const m = loadStation('olten.js'),
     solid = solidOf('olten'),
@@ -1788,8 +1915,27 @@ await testAsync('without a worker, or when it fails, the line stays as it was', 
   await withGlobals({ Worker: undefined }, async () => {
     assert(!(await SR.shape(m, solid, a, b)) && !SR.route(m, a, b)!.laid);
   });
-  assert(floorOf(solid).slabs.length > 0);
+  const payload = walkSolid(solid);
+  assert(payload.slabs.length > 0 && !('shell' in payload) && !('labels' in payload));
+  eq(
+    payload.walls.map((w: { kind: string }) => w.kind),
+    solid.walls.map((w) => w.kind),
+  );
+  eq(
+    payload.tracks.map((t: { z: number }) => t.z),
+    solid.tracks.map((t) => t.z),
+  );
   eq(await soon(Promise.resolve(true)), true);
 });
 
+await testAsync('the worker is released after one idle minute', async () => {
+  const m = loadStation('olten.js');
+  assert(await SR.shape(m, solidOf('olten'), st('7', '8500218'), st('1', '8500218')));
+  const before = Beside.stops;
+  mock.timers.tick(59_999);
+  eq(Beside.stops, before);
+  mock.timers.tick(1);
+  eq(Beside.stops, before + 1);
+});
+mock.timers.reset();
 finish('station_route');

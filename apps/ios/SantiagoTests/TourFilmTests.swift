@@ -110,8 +110,10 @@ struct TourFilmTests {
                                          stations: StationPart, set: FilmSetPart
     }
 
-    @Test @MainActor func film() async throws {
-        guard let path = Self.environment["TOUR_FILM"], let folder = Self.environment["TOUR_FILM_OUT"] else { return }
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["TOUR_FILM"] != nil)) @MainActor func film() async throws {
+        let path = try #require(Self.environment["TOUR_FILM"])
+        let folder = try #require(Self.environment["TOUR_FILM_OUT"])
+        try RulesDoor.open()
         setvbuf(stdout, nil, _IOLBF, 0)
         let file = URL(fileURLWithPath: path), waits = Self.environment["TOUR_FILM_WAITS"] != nil
         func read() throws -> (plan: Plan, at: Date) {
@@ -570,57 +572,15 @@ struct FilmTrack {
             cos(h)
         )
         zero = LocalFrame(c)
-        guard let first = tracks.places(near: c, room: 120)
-            .first(where: { !tracks.kind(of: $0.line).contains(.funicular) && abs(simd_dot(
-                $0.toward,
-                way
-            )) > 0.5 }) else { return nil }
-        // Every line that begins or ends somewhere.
-        var ends: [SIMD2<Int32>: [Int32]] = [:]
-        for l in 0 ..< Int32(tracks.count) { let p = tracks.points(of: l); for e in [p.first!, p.last!] { ends[
-            SIMD2(e.x, e.y),
-            default: []
-        ].append(l) } }
+        struct Trace: Encodable { var id: UInt32, point: RailPoint, toward: SIMD2<Double>, reach: Double }
+        let trace = Trace(id: tracks.handle.id, point: RailPoint(c), toward: way, reach: reach)
+        guard let segments = Rules.ask(.railway, ["trace": trace], as: [[SIMD3<Double>]].self) else { return nil }
         let zero = zero
-        func metres(_ p: SIMD3<Int32>) -> SIMD3<Double> {
-            SIMD3(
-                zero.metres(CLLocationCoordinate2D(latitude: Double(p.y) / 1e6, longitude: Double(p.x) / 1e6)),
-                Double(p.z) / 20
-            )
+        func metres(_ p: SIMD3<Double>) -> SIMD3<Double> {
+            SIMD3(zero.metres(CLLocationCoordinate2D(latitude: p.y, longitude: p.x)), p.z)
         }
-        func walk(_ ahead: Bool) -> [SIMD3<Double>] {
-            var line = first.line, p = Array(tracks.points(of: line)), along = simd_dot(first.toward, way) > 0
-            if along != ahead { p.reverse() }
-            var i = along == ahead ? first.point + 1 : p.count - 1 - first.point
-            var out = [SIMD3<Double>](), length = 0.0
-            let a = metres(tracks.points(of: line)[tracks.points(of: line).startIndex + first.point]),
-                b = metres(tracks.points(of: line)[tracks.points(of: line).startIndex + first.point + 1])
-            out.append(a + (b - a) * first.t)
-            while length < reach {
-                while i < p
-                    .count
-                {
-                    let m = metres(p[i]); let d = simd_distance(m, out.last!); if d >
-                        0.05 { length += d; out.append(m) }; i += 1
-                }
-                guard out.count > 1 else { break }
-                let end = p.last!, going = simd_normalize(out[out.count - 1] - out[out.count - 2])
-                // (the straightest one on)
-                var best: (line: Int32, points: [SIMD3<Int32>], turn: Double)?
-                for l in ends[SIMD2(end.x, end.y)] ?? [] where l != line {
-                    var q = Array(tracks.points(of: l))
-                    if SIMD2(q[0].x, q[0].y) != SIMD2(end.x, end.y) { q.reverse() }
-                    guard q.count > 1 else { continue }
-                    let t = simd_dot(simd_normalize(metres(q[1]) - metres(q[0])), going)
-                    if t > 0.8, t > best?.turn ?? 0 { best = (l, q, t) }
-                }
-                guard let best else { break }
-                (line, p, i, along) = (best.line, best.points, 1, true)
-            }
-            return out
-        }
-        let before = walk(false), after = walk(true), all = before.reversed() + after.dropFirst()
-        guard all.count > 2 else { return nil }
+        let before = segments[0].map(metres), after = segments[1].map(metres),
+            all = before.reversed() + after.dropFirst()
         // Each metre.
         var s = 0.0, next = 0.0, even: [SIMD3<Double>] = []
         let length = zip(before, before.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) }

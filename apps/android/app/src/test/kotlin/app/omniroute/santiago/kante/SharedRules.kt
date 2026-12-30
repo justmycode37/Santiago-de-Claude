@@ -10,21 +10,12 @@ import org.junit.rules.ExternalResource
  */
 object SharedRules : ExternalResource() {
     private val pipe by lazy {
-        val rust =
-            generateSequence(File(".").canonicalFile) { it.parentFile }
-                .map { File(it, "engine/rust") }
-                .first(File::isDirectory)
-        val own =
-            File(System.getProperty("user.home"), ".cargo/bin").listFiles()?.firstOrNull {
-                it.nameWithoutExtension == "cargo"
-            }
-        val build = ProcessBuilder(own?.path ?: "cargo", "build", "-q", "-p", "kante-rules", "--example", "door")
-        val built = build.directory(rust).redirectErrorStream(true).start()
-        val said = built.inputStream.bufferedReader().readText()
-        check(built.waitFor() == 0) { "The shared rules could not be built: $said" }
-        val target = System.getenv("CARGO_TARGET_DIR")?.let(rust::resolve) ?: File(rust, "target")
         val door =
-            File(target, "debug/examples").listFiles().orEmpty().first { it.name == "door" || it.name == "door.exe" }
+            File(
+                checkNotNull(System.getProperty("santiago.rulesDoor")) {
+                    "Run the Android unit test task to build the shared Rust rules."
+                },
+            )
         val process = ProcessBuilder(door.path).redirectError(ProcessBuilder.Redirect.INHERIT).start()
         // (it also ends by itself when nobody can ask it any more)
         Runtime.getRuntime().addShutdownHook(Thread { process.destroy() })

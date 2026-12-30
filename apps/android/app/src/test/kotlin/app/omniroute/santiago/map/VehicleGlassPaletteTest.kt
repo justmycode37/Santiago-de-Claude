@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.rendering.glass.GlassMaterial
@@ -59,6 +60,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VehicleGlassPaletteTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
     @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>

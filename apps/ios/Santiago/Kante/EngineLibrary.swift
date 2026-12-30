@@ -3,9 +3,8 @@ import Foundation
     import os
 #endif
 
-/// The team's engine as it runs in the app: the server's own answering code over those parts of the timetable and the map that a question needs, with all
-/// that goes on round it (engine/rust/crates/client). It is told what happened, and says what is to be done (`next`). Used by one at a time
-/// (`LocalEngine`). `now`: in ms, on a clock that goes on while the phone sleeps.
+/// One local Rust session. Only LocalEngine may drive it. The session describes file
+/// reads and downloads through next(). Its clock counts milliseconds through sleep.
 nonisolated protocol EngineSession: AnyObject {
     func front(_ on: Bool, _ now: Int64)
     func again(online: Bool, _ now: Int64)
@@ -45,7 +44,7 @@ nonisolated enum EngineTask {
     case ended
 }
 
-#if canImport(KanteEngine) // (the logic's tests on the Mac go without)
+#if os(iOS) // (the logic's tests on the Mac go without)
     import KanteEngine
 
     nonisolated final class EngineLibrary: EngineSession {
@@ -125,7 +124,6 @@ nonisolated enum EngineTask {
                 case 3: return .said(t.id, .noWays(.held))
                 default: return .said(t.id, .none)
                 }
-            case KANTE_SERVERS: return .said(t.id, .servers)
             case KANTE_STATE: return .state(LocalEngine.State(rawValue: Int(t.code)) ?? .closed)
             case KANTE_TIDY: return .tidy(text)
             case KANTE_LOG: return .log(text)
@@ -142,29 +140,19 @@ nonisolated enum EngineTask {
             data.withUnsafeBytes { body($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
         }
     }
-#elseif os(iOS)
-    #if DEBUG
-        #warning(
-            "Missing KanteEngine. No on-device planning, prices or camera recognition. Run apps/ios/scripts/build-engine.sh."
-        )
-    #else
-        #error("Release requires KanteEngine for this destination. Run apps/ios/scripts/build-engine.sh.")
-    #endif
 #endif
 
 /// Whether a phone has the memory for it. Measured: docs/engine.md.
 nonisolated enum EngineRoom {
     /// (a phone sold with 4 GB says 3.7)
-    static let leastBytes: UInt64 = 3_500_000_000, plentyBytes: UInt64 = 5_300_000_000, freeBytes = 450_000_000
+    static let standardBytes: UInt64 = 3_500_000_000, plentyBytes: UInt64 = 5_300_000_000, freeBytes = 450_000_000
     /// For the timetable (14 MB) and what is unpacked of it (100 MB), with something left.
     static let storageBytes: Int64 = 300_000_000
 
-    static func isIn(_ bytes: UInt64) -> Bool {
-        bytes >= leastBytes
-    }
-    /// How much of the map one question may need, beyond which the server answers it: 0 is as much as the engine finds right.
+    /// Bound each query on smaller devices. Zero selects the Rust default.
     static func ways(_ bytes: UInt64) -> Int {
-        bytes >= plentyBytes ? 0 : 150_000
+        if bytes >= plentyBytes { return 0 }
+        return bytes >= standardBytes ? 150_000 : 75_000
     }
     static var ways: Int { ways(ProcessInfo.processInfo.physicalMemory) }
     /// What iOS leaves this app now is enough for a large question. (0: it does not say, as in the simulator.)
@@ -179,14 +167,12 @@ nonisolated enum EngineRoom {
 }
 
 extension LocalEngine {
-    /// The engine in the app, with the files of `server`; nil where it is not to run: on a phone with little memory, in the tests, and with `-santiago.engine server`.
+    /// A linked app starts a local session on every supported phone. Tests inject their own.
     nonisolated static func own(of server: URL) -> LocalEngine? {
-        #if canImport(KanteEngine)
+        #if os(iOS)
             #if DEBUG
                 guard NSClassFromString("XCTestCase") == nil else { return nil }
             #endif
-            guard UserDefaults.standard.string(forKey: "santiago.engine") != "server" else { return nil }
-            guard EngineRoom.isIn(ProcessInfo.processInfo.physicalMemory) else { return nil }
             let config = URLSessionConfiguration.ephemeral
             config.urlCache = nil // (it keeps its files itself)
             config.httpShouldSetCookies = false

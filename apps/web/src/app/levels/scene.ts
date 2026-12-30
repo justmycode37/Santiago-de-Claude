@@ -1,5 +1,6 @@
 // A station whose levels can be looked at on the map, ready to be drawn: made once from the station's model, in a worker (worker.ts), after the iPhone's LevelScene.swift.
 // Everything is in metres round the model's origin as the map measures them, and over the station's level 0.
+import { platformKey } from '../../station-identity.ts';
 import { LEVEL_NUMBERS, MEASURED, offered, placed, Plan } from './plan.ts';
 import { levelMesh, type Floor } from './mesh.ts';
 import { leadOut, type Rail } from './rails.ts';
@@ -190,7 +191,7 @@ export function levelAt(s: Pick<Scene, 'levels'>, number: number, p: P): number 
 }
 /** The level of a platform: "41", "41/42", "7 AB". */
 export const platformLevel = (s: Pick<Scene, 'platforms'>, label: string): number | null =>
-  s.platforms[label] ?? s.platforms[/^\d*/.exec(label)![0]] ?? null;
+  s.platforms[label] ?? s.platforms[platformKey(label)] ?? null;
 /** The level a ride is boarded or left at. A train's is that of its platform; is that not known, the one its walk has there, or that of all its trains. Any other's is that of the stop nearest to it.
  *  @returns null: a train's that nobody knows */
 export function boardingLevel(s: Scene, mode: string | undefined, label: string, p: P, walk: number | null) {

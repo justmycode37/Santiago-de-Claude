@@ -82,51 +82,33 @@ nonisolated extension BridgeMesh {
                     count: s.wide == 0 && s.beside == 0 ? 0 : n
                 ))
             }
-        } else if structure == .arch, l >= 9, out.most > 3 {
-            // The usual viaduct of stone: 20 m from pier to pier; one that is short is a single arch, and a wide road's have more room.
-            let span = kind.isRail ? 20.0 : wide > 9 && out.most > 20 && l > 90 ? 42 : min(
-                24,
-                max(10, 8 + out.most * 0.6)
-            ), n = l < 34 ? 1 : max(2, Int((l / span).rounded())), one = l / Double(n)
-            out.posts = (1 ..< max(1, n)).map { Post(at: one * Double($0)) }
-        } else if l >= 22, out.most > 3 {
-            var span = min(45, max(16, 14 + 0.7 * out.most))
-            switch structure {
-            // (a footbridge on ropes hangs from its ends)
-            case .suspension: span = kind.isPath ? .infinity : 140
-            case .cable: span = 120
-            case .truss: span = 50
-            default: if kind.isPath { span = max(18, span * 0.7) }
-            }
-            let n = Int((l / span).rounded())
-            if n > 1 { out.posts = (1 ..< n).map { Post(at: l * Double($0) / Double(n)) } }
         }
-        if rest.lanes
-            .contains(where: { $0 != nil }) { let free = rest.free; out.posts.removeAll { !free.contains($0.at) } }
-        out.held = [0]
-        // (those side by side hold it at one place)
-        for p in out.posts where p.at > out.held.last! + 0.5 && p.at < l - 0.5 { out.held.append(p.at) }
-        out.held.append(l)
-        var span = 0.0
-        for k in out.held.indices.dropFirst() { span = max(span, out.held[k] - out.held[k - 1]) }
-        let known = Double(given?.depth ?? 0)
-        switch structure {
-        case .plain, .beam, .cable:
-            guard l >= Self.long, wide >= 4.5, out.most > 4, span > 18 else { break }
-            let room = out.most * 0.4
-            out.isDeep = true
-            out.middle = min(room, max(1.3, known > 0 ? min(known, span / 24) : min(3.2, span / 24)))
-            // (one over a wide span is deeper over its piers)
-            out.root = structure != .cable && span > 65 && out.most > 14 ? min(
-                room,
-                max(out.middle, known > 0 ? known : min(8, span / 17))
-            ) : out.middle
-            if out.middle < 0.9 { out.isDeep = false }
-        case .truss:
-            out.middle = known > 0 ? known : min(7, max(1.4, min(span, 90) / 9))
-            out.isAbove = out.isAbove || out.most < out.middle + 2.5
-        default: break
+        var batch = SceneBatch(10)
+        batch.add(UInt32(max(1, Int(structure.rawValue)) - 1))
+        var flags: UInt32 = kind.isRail ? 1 : 0
+        if kind.isPath { flags |= 2 }
+        if given != nil { flags |= 4 }
+        if out.isAbove { flags |= 8 }
+        if rest.lanes.contains(where: { $0 != nil }) { flags |= 16 }
+        batch.add(flags)
+        batch.append([l, wide, out.most, Double(given?.depth ?? 0), rest.free.lowerBound, rest.free.upperBound])
+        batch.add(UInt32(out.posts.count))
+        batch.append(out.posts.map(\.at))
+        guard batch.prepare() else { return out }
+        let result: UInt32 = batch.read()
+        out.isDeep = result & 1 != 0
+        out.isAbove = result & 2 != 0
+        out.middle = batch.read()
+        out.root = batch.read()
+        let measured = out.posts
+        let count = Int(batch.read() as UInt32)
+        out.posts = (0 ..< count).map { _ in
+            let index = Int(batch.read() as UInt32)
+            let at: Double = batch.read()
+            return given == nil ? Post(at: at) : measured[index]
         }
+        let held = Int(batch.read() as UInt32)
+        out.held = batch.array(held)
         return out
     }
 

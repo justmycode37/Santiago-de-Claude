@@ -1,6 +1,7 @@
 package app.omniroute.santiago.hiking
 
 import androidx.compose.ui.graphics.vector.PathParser
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -13,9 +14,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class HikeMathTest {
+    @get:Rule val rules = SharedRules.use()
 
     private val p2 = """<trkpt lat="47" lon="8"/><trkpt lat="47.01" lon="8.01"/>"""
 
@@ -338,6 +341,15 @@ class HikeMathTest {
 
         val noEle = List(3000) { i -> HikePoint(8.0, 47.0 + i / 1e5, null) }
         assertTrue(thinHike(noEle, 1500).all { it.ele == null })
+    }
+
+    @Test
+    fun aSparseImportAndItsReverseNeverRequestHeights() {
+        val points = listOf(HikePoint(8.0, 47.0, 100.0), HikePoint(8.0, 47.1), HikePoint(8.0, 47.2, 200.0))
+        assertEquals(FileProfile(listOf(100.0, 200.0), false), fileProfile(points, imported = true))
+        assertEquals(FileProfile(listOf(200.0, 100.0), false), fileProfile(points.reversed(), imported = true))
+        assertTrue(fileProfile(points, imported = false).measure)
+        assertFalse(fileProfile(points.map { it.copy(ele = null) }, imported = true).measure)
     }
 
     @Test

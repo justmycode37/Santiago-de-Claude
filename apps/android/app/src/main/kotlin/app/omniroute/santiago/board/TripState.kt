@@ -267,7 +267,7 @@ internal fun buildStopItems(
 
     return calls.mapIndexed { index, call ->
         val quay = if (call.hasQuay()) call.quay else null
-        val uic = if (quay != null) uicOf(quay.stationId, quay.sloid) else null
+        val uic = if (quay != null) uicOf(quay.stationId, quay.sloid, quay.id) else null
         val arrSec = if (call.hasArr()) uint32ToLong(call.arr) else null
         val depSec = if (call.hasDep()) uint32ToLong(call.dep) else null
         val aimedArrSec = if (call.hasAimedArr()) uint32ToLong(call.aimedArr) else null
@@ -362,20 +362,6 @@ internal fun defaultFormationStopSeq(
             }
     }
     return onboardNextCall(trip, advancedPos, nowSec)?.seq ?: active.first().seq
-}
-
-/**
- * Returns occupancy forecast at [selectedSeq], or falls back to the first stop on [trip] that carries an occupancy
- * forecast.
- */
-internal fun occupancyForStop(trip: Trip, selectedSeq: Int?): Occupancy? {
-    if (selectedSeq != null) {
-        val chosen = trip.callsList.firstOrNull { it.seq == selectedSeq }
-        if (chosen != null && chosen.hasOccupancy() && hasOccupancyData(chosen.occupancy)) {
-            return chosen.occupancy
-        }
-    }
-    return trip.callsList.firstOrNull { it.hasOccupancy() && hasOccupancyData(it.occupancy) }?.occupancy
 }
 
 internal fun isTripEnded(trip: Trip?, advancedPos: AdvancedPosition?): Boolean =

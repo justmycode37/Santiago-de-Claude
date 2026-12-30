@@ -5,6 +5,10 @@ import XCTest
 
 /// GPX files, against the web's cases (apps/web/tests/test_extensions.mts).
 final class OutdoorsGpxTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private let two = #"<trkpt lat="47" lon="8"/><trkpt lat="47.01" lon="8.01"/>"#
     private func gpx(_ body: String) -> Gpx? {
         Gpx(text: "<gpx>\(body)</gpx>")
@@ -217,6 +221,10 @@ final class OutdoorsGpxTests: XCTestCase {
 
 /// Hikes, their figures, and swisstopo's answers.
 final class OutdoorsHikeTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private func line(_ n: Int, _ lat: Double) -> [HikePoint] {
         (0 ..< n).map { HikePoint(8, lat + Double($0) / 1e5) }
     }

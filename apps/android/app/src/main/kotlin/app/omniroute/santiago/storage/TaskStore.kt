@@ -86,7 +86,6 @@ internal fun Panel.savePage(sheetFraction: Float = 0f): SessionPage? {
             Panel.Language -> Type.LANGUAGE
             Panel.Addons -> Type.ADDONS
             Panel.Saved -> Type.SAVED
-            Panel.Menu -> Type.MENU
             Panel.Time -> Type.TIME
             Panel.Options -> Type.OPTIONS
             is Panel.Board -> {
@@ -116,7 +115,6 @@ internal fun SessionPage.restorePage(): Panel? =
         Type.LANGUAGE -> Panel.Language
         Type.ADDONS -> Panel.Addons
         Type.SAVED -> Panel.Saved
-        Type.MENU -> Panel.Menu
         Type.TIME -> Panel.Time
         Type.OPTIONS -> Panel.Options
         Type.BOARD -> if (hasPlace()) Panel.Board(place, platform.takeIf { it.isNotBlank() }, localOnly) else null

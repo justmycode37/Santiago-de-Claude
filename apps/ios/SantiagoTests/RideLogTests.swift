@@ -7,6 +7,10 @@ import Testing
 /// A recorded ride (`RideLog`) tells enough to go through it again. All rides here are made up (`OwnRides`): a real one never comes into the repository.
 /// One's own is gone through again with `RIDE_LOG=/path/ride-….jsonl apps/ios/scripts/test-logic.sh --filter RideLogTests` (docs/live.md).
 struct RideLogTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     /// Goes through a recording again, and says at each moment that was written what is thought now.
     static func replay(_ all: [(t: Double, what: RideLog.Event)],
                        _ each: (Double, _ then: RideLog.Said, _ now: RideLog.Said) -> Void)
@@ -218,8 +222,8 @@ struct RideLogTests {
 
     // MARK: One's own
 
-    @Test func aRecordingGivenByHand() throws {
-        guard let path = ProcessInfo.processInfo.environment["RIDE_LOG"] else { return }
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["RIDE_LOG"] != nil)) func aRecordingGivenByHand() throws {
+        let path = try #require(ProcessInfo.processInfo.environment["RIDE_LOG"])
         let all = RideLog.read(try Data(contentsOf: URL(filePath: path)))
         let began = all.first?.t ?? 0
         var last: RideLog.Said?

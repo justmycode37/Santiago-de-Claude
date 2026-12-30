@@ -8,6 +8,7 @@ name = "kante"
 path = "src/main.rs"
 
 [dependencies]
+kante-line.workspace = true
 kante-answer.workspace = true
 kante-share.workspace = true
 kante-client.workspace = true

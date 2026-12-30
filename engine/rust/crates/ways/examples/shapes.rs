@@ -25,7 +25,7 @@ fn main() {
     for key in keys {
         let Some(mut model) = read(&format!("{dir}/{key}.js")) else { continue };
         let Some(solid) = read(&format!("{dir}/{key}.solid.js")) else { continue };
-        model["floor"] = kante_ways::floor_of(&solid);
+        model["solid"] = solid;
         let g = Station::new(&model).unwrap();
         let mut ends: Vec<Value> = vec![];
         for s in model["stops"].as_array().unwrap() {

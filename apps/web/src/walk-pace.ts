@@ -2,6 +2,8 @@
 import type { Fix } from './gps-filter.ts';
 import { SETTINGS } from './settings.ts';
 import { load } from './lazy.ts';
+import { loadRules } from './rules.ts';
+import { textKey } from './store.ts';
 
 interface SimulatedPosition {
   coords: { longitude: number; latitude: number; accuracy: number; speed?: undefined; heading?: undefined };
@@ -15,12 +17,14 @@ interface WalkPaceHooks {
   onFix(fn: (f: Fix) => void): unknown;
 }
 
+const savedPace = textKey('walk-pace');
 let impl: typeof import('./walk-pace-impl.ts')['WALK_PACE'] | null = null;
 let loading: Promise<void> | null = null;
 let pendingHooks: WalkPaceHooks | null = null;
 
 function ensure(): Promise<void> {
-  return (loading ??= load(import.meta.url, () => import('./walk-pace-impl.ts'))
+  return (loading ??= loadRules()
+    .then(() => load(import.meta.url, () => import('./walk-pace-impl.ts')))
     .then((m) => {
       impl = m.WALK_PACE;
       if (pendingHooks) {
@@ -38,16 +42,22 @@ export const WALK_PACE = {
   attach(h: WalkPaceHooks): void {
     if (impl) return impl.attach(h);
     pendingHooks = h;
-    let hasSaved = false;
-    try {
-      hasSaved = !!localStorage.getItem('walk-pace');
-    } catch {}
+    const hasSaved = !!savedPace.get();
     if (hasSaved || SETTINGS.prefs().autoSpeed || SETTINGS.prefs().devOptions) {
       const run = () => void ensure();
       typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 4000 }) : setTimeout(run, 1500);
     }
     SETTINGS.onOpen(() => void ensure());
-    SETTINGS.onChange((patch) => {
+    SETTINGS.onChange((patch, by, before) => {
+      // Erasure must work even during a failed or delayed rules download.
+      if (
+        !impl &&
+        !by &&
+        before &&
+        ((before.autoSpeed && !SETTINGS.prefs().autoSpeed) || before.walkKmh !== SETTINGS.prefs().walkKmh)
+      ) {
+        savedPace.remove();
+      }
       if (
         ('autoSpeed' in patch && SETTINGS.prefs().autoSpeed) ||
         ('devOptions' in patch && SETTINGS.prefs().devOptions)

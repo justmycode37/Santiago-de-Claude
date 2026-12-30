@@ -4,6 +4,10 @@ import Testing
 @testable import Santiago
 
 struct VehicleLayoutTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     private let zero = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44)
     private func at(_ e: Double, _ n: Double = 0) -> CLLocationCoordinate2D {
         LiveGeo.offset(zero, east: e, north: n)

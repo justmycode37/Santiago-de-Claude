@@ -218,7 +218,7 @@ class OwnVehicleTest {
         val said = mutableListOf<Int>()
         var getOff = GetOffNow()
         fun look(t: Int, isThere: Boolean, ahead: Boolean = true) =
-            GetOffLook("a", 0, 200.0, ahead, !ahead, isThere, false, null, 0.0).let { l ->
+            GetOffLook("a", 0, 200.0, ahead, !ahead, isThere, false).let { l ->
                 getOff.sync(listOf(l), t.toDouble()).forEach { if (!it.cancel && it.atS == null) said += t }
             }
         look(0, false)
@@ -234,29 +234,19 @@ class OwnVehicleTest {
 
     @Test
     fun theLooksSayWhichRideEndsWhereAndWhetherItStandsThere() {
-        fun looks(own: OwnStatus, off: Int = -1) =
-            model.getOffLooks(null, null, own, 0, off, setOf(0), false, 4_600_000L).single()
+        fun looks(own: OwnStatus, off: Int = -1): GetOffLook {
+            val tracker = Tracker()
+            tracker.update(model, null, 4_600_000L, own = own, exit = off)
+            return model.getOffLooks(tracker.view!!).single()
+        }
         val l = looks(OwnStatus())
         assertEquals("$key|2", l.key)
         assertEquals(4820.0, l.arrivesS, 0.0)
-        assertTrue(l.isAhead && !l.isThere && !l.isFar && l.leftM == null)
+        assertTrue(l.isAhead && !l.isThere && !l.isFar)
         assertTrue(looks(OwnStatus(id = key, standsAt = 2)).isThere)
         assertFalse(looks(OwnStatus(id = key, standsAt = 1)).isThere)
         val past = looks(OwnStatus(id = key, standsAt = 2), off = 0)
         assertTrue(past.wasOn && !past.isAhead && !past.isThere)
-        // (off the route, or after a missed ride, none is as planned)
-        val on = Snap(0, 0.5, 0.5, 0.0, 0.0)
-        for ((off, missed) in listOf(true to null, false to 0)) {
-            val t = Track(on, 1, 0, null, 0, off, onRoute = true, arrived = false, missed = missed)
-            assertFalse(
-                model.getOffLooks(t, null, OwnStatus(), 0, -1, setOf(0), false, 4_600_000L).single().isAhead,
-            )
-        }
-        // (off it at a stop before theirs there is nothing to say)
-        fun gone(at: LL) =
-            model.getOffLooks(null, Fix(at, 8.0, 4_600_000L), OwnStatus(), 1, -1, setOf(0), false, 4_600_000L).single()
-        assertFalse(gone(stops[1]).wasOn)
-        assertTrue(gone(stops[2]).wasOn)
         assertEquals(9.0, l.usual!!, 0.2)
     }
 
@@ -302,8 +292,7 @@ class OwnVehicleTest {
 
     @Test
     fun whatThePhoneSleptThroughIsSaidOnlyIfItStillHolds() {
-        fun look(arrives: Double, ahead: Boolean = true) =
-            GetOffLook("a", 0, arrives, ahead, false, false, false, null, 0.0)
+        fun look(arrives: Double, ahead: Boolean = true) = GetOffLook("a", 0, arrives, ahead, false, false, false)
         fun booked() = GetOffNow().apply { sync(listOf(look(200.0)), 0.0) }
         val at = booked().booked.getValue("a")
         assertTrue(booked().come(listOf(look(200.0)), at - 1).isEmpty())
@@ -363,7 +352,7 @@ class OwnVehicleTest {
         assertEquals(OwnStatus(), o.status)
         assertNull(o.show())
         val getOff = GetOffNow()
-        val look = GetOffLook("a", 0, 200.0, true, false, true, false, null, 0.0)
+        val look = GetOffLook("a", 0, 200.0, true, false, true, false)
         assertTrue(getOff.sync(listOf(look), 200.0).isEmpty())
         assertTrue(getOff.booked.isEmpty())
     }

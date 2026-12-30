@@ -1,19 +1,49 @@
-// The browser's engine in node, behind the same client as a server: for tests.
+// Local Kante session for Node tools. HTTP is used only for release files and live overlays.
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
-import { Code, ConnectError } from '@connectrpc/connect';
+import { Code, ConnectError, createClient } from '@connectrpc/connect';
+import { LocalEngine } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as rest } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runEngine } from '../../apps/web/src/local-engine.ts';
+import { startupSessions } from '../../apps/web/src/startup-policy.ts';
 
-/** `files`: a folder with a release's; `wasm`: one with the program; `live`: the URL of the server it has live data of, or a folder with what was there under /live/ (`now`: its clock then). */
-export async function open(files, wasm, live, now = 0) {
-  const program = await import(pathToFileURL(resolve(wasm, 'kante_client.js'))),
-    { memory } = await program.default({ module_or_path: await readFile(resolve(wasm, 'kante_client_bg.wasm')) });
+const http = (value) => /^https?:\/\//.test(value);
+const programDir = fileURLToPath(new URL('program/', import.meta.url));
+const modules = new Map();
+// The example-trip tool installs a simulated page clock after importing this module.
+// Rust deadlines and idle cleanup must continue advancing in real time.
+const timers = { setTimeout, clearTimeout };
+/** Files and live can be directories containing release.json and now respectively, or a common site origin. */
+export async function open(files, wasm, live, now = 0, download = fetch) {
+  if (!files) throw Error('Supply a client release directory or its site origin');
+  if (http(files)) {
+    const site = files.replace(/\/client\/?$/, '');
+    if (live === files) live = site;
+    files = site;
+  }
+  const folder = resolve(wasm || programDir);
+  // Concurrent clients can share one compiled program. Each owns its Rust Session.
+  if (!modules.has(folder))
+    modules.set(
+      folder,
+      (async () => {
+        const program = await import(pathToFileURL(resolve(folder, 'kante_client.js')));
+        const { memory } = await program.default({
+          module_or_path: await readFile(resolve(folder, 'kante_client_bg.wasm')),
+        });
+        return { program, memory };
+      })().catch((e) => {
+        modules.delete(folder);
+        throw e;
+      }),
+    );
+  const { program, memory } = await modules.get(folder);
   const waiting = new Map(),
     stats = { files: 0, bytes: 0, engineMs: 0 };
-  let ids = 0,
+  let closed = false,
+    ids = 0,
     skew = 0,
     isOpen,
     failed;
@@ -23,26 +53,49 @@ export async function open(files, wasm, live, now = 0) {
       (data) => ({ status: 200, data, date: now }),
       () => ({ status: 404 }),
     );
-  const get = async (path) => {
+  const kept = (path) =>
+    path.startsWith('client/') && !http(files) ? read(resolve(files, path.slice(7))) : Promise.resolve({ status: 0 });
+  const get = async (path, pauseMs) => {
+    const client = path.startsWith('client/');
+    if (!client && !path.startsWith('live/')) throw Error('Unexpected engine download');
+    const source = client ? files : live;
     let got;
-    if (path.startsWith('client/')) got = await read(resolve(files, path.slice(7)));
-    else if (!live?.startsWith('http')) got = live ? await read(resolve(live, path.slice(5))) : { status: 404 };
+    if (!source) got = { status: 404 };
+    else if (!http(source)) got = await read(resolve(source, path.slice(client ? 7 : 5)));
     else {
-      const r = await fetch(`${live}/${path}`);
-      const date = Date.parse(r.headers.get('date') ?? '') / 1000 || 0;
-      got = { status: r.status, data: new Uint8Array(await r.arrayBuffer()), date };
+      const r = await download(source.replace(/\/+$/, '') + '/' + path, {
+        signal: AbortSignal.timeout(pauseMs || 30000),
+        credentials: 'omit',
+        redirect: 'error',
+      });
+      got = {
+        status: r.status,
+        data: new Uint8Array(await r.arrayBuffer()),
+        date: Date.parse(r.headers.get('date') ?? '') / 1000 || 0,
+        etag: r.headers.get('etag') ?? '',
+      };
     }
-    [stats.files, stats.bytes] = [stats.files + 1, stats.bytes + (got.data?.length ?? 0)];
+    stats.files++;
+    stats.bytes += got.data?.length ?? 0;
     return got;
   };
-  const told = ({ kind, id, text, code, data }) => {
+  let ended;
+  const fail = (error) => {
+    ended = error;
+    failed(error);
+    for (const { reject } of waiting.values()) reject(error);
+    waiting.clear();
+  };
+  const told = ({ kind, id, text, code, data, live }) => {
     if (kind === 'open') isOpen();
-    else if (kind === 'closed') failed(new Error('not open'));
-    else if (kind === 'log') console.log(text);
-    else if (waiting.has(id)) {
-      waiting.get(id)(
-        kind === 'done' ? { done: data } : kind === 'refused' ? { code, message: text } : { [kind]: true },
-      );
+    else if (kind === 'closed') fail(new Error('Cannot open client release at ' + files));
+    else if (kind === 'log') console.error(text);
+    else if (['done', 'refused', 'none'].includes(kind) && waiting.has(id)) {
+      waiting
+        .get(id)
+        .resolve(
+          kind === 'done' ? { done: data, live } : kind === 'refused' ? { code, message: text } : { [kind]: true },
+        );
       waiting.delete(id);
     }
   };
@@ -55,19 +108,40 @@ export async function open(files, wasm, live, now = 0) {
     stats.engineMs += performance.now() - t0;
     return task;
   };
-  const crashed = (e) => {
-    throw e;
-  };
-  const engine = runEngine(session, { get, told, crashed, clock });
+  const engine = runEngine(session, { get, kept, told, crashed: fail, clock, timers });
   engine.say(() => session.front(true, clock()));
-  await opened;
+  try {
+    await opened;
+  } catch (e) {
+    engine.close();
+    session.free();
+    throw e;
+  }
   return {
     stats,
     mb: () => Math.round(memory.buffer.byteLength / 1e6),
-    ask: (method, request) =>
-      new Promise((ok) => {
-        waiting.set(++ids, ok);
-        engine.say(() => session.ask(ids, method, request, !live, clock()));
+    ask: (method, request, signal) =>
+      new Promise((resolve, reject) => {
+        if (ended) return reject(ended);
+        const id = ++ids;
+        const cancel = () => {
+          waiting.delete(id);
+          engine.say(() => session.cancel(id, clock()));
+          reject(new ConnectError('Stopped', Code.Canceled));
+        };
+        if (signal?.aborted) return cancel();
+        signal?.addEventListener('abort', cancel, { once: true });
+        waiting.set(id, {
+          resolve: (r) => {
+            signal?.removeEventListener('abort', cancel);
+            resolve(r.done && !r.live && startupSessions.get(method)?.live ? { none: true } : r);
+          },
+          reject: (e) => {
+            signal?.removeEventListener('abort', cancel);
+            reject(e);
+          },
+        });
+        engine.say(() => session.ask(id, method, request, true, clock()));
       }),
     /** So long nobody asks. (Before and after it is given the time to do what there is to do.) */
     pause: async (ms) => {
@@ -76,35 +150,69 @@ export async function open(files, wasm, live, now = 0) {
       engine.say(() => {});
       await rest(20);
     },
-    close: engine.close,
+    close: () => {
+      if (closed) return;
+      closed = true;
+      engine.close();
+      session.free();
+      fail(new Error('Session closed'));
+    },
   };
 }
 
-export async function local(files, wasm, url) {
-  const t0 = performance.now(),
-    engine = await open(files, wasm, url);
-  console.log(`engine ready in ${(performance.now() - t0).toFixed(0)} ms, ${engine.mb()} MB`);
-  let plans = false;
-  process.on('exit', () => console.log(`  ${JSON.stringify(engine.stats)}, ${engine.mb()} MB`));
+// Open lazily so GetMeta, GetFormation and fixture replays need no local timetable.
+export function local(source, download = fetch) {
+  const [files, wasm, live = http(files) ? files : undefined] = source.split(',');
+  let opening,
+    idle,
+    active = 0;
+  const close = () => {
+    timers.clearTimeout(idle);
+    opening?.then(
+      (engine) => engine.close(),
+      () => {},
+    );
+    opening = undefined;
+  };
   return {
-    async unary(method, _signal, _timeout, _header, input) {
+    close,
+    stream() {
+      throw new ConnectError('Unsupported operation', Code.Unimplemented);
+    },
+    async unary(method, signal, timeout, _header, input) {
+      if (method.parent !== LocalEngine) throw new ConnectError('Unsupported operation', Code.Unimplemented);
       const request = toBinary(method.input, create(method.input, input));
-      // (as the app does; every other time, for both ways to be compared)
-      if (method.name === 'Plan' && (plans = !plans)) await engine.ask('Prepare', request);
-      const r = ['Plan', 'PlanWalk', 'Reach', 'Departures', 'GetTrip', 'Reverse', 'Search'].includes(method.name)
-        ? await engine.ask(method.name, request)
-        : { servers: true };
-      if (r.servers) throw new ConnectError('for the server', Code.Unimplemented);
-      if (r.code) throw new ConnectError(r.message, Code[r.code]);
-      if (!r.done) throw new ConnectError(JSON.stringify(r), Code.Unavailable);
-      return {
-        stream: false,
-        service: method.parent,
-        method,
-        header: new Headers(),
-        trailer: new Headers(),
-        message: fromBinary(method.output, r.done),
-      };
+      timers.clearTimeout(idle);
+      active++;
+      try {
+        const engine = await (opening ??= open(files, wasm, live, 0, download).catch((e) => {
+          opening = undefined;
+          throw e;
+        }));
+        const stop = timeout ? AbortSignal.timeout(timeout) : null;
+        const r = await engine.ask(
+          method.name,
+          request,
+          stop && signal ? AbortSignal.any([stop, signal]) : (stop ?? signal),
+        );
+        if (r.code) throw new ConnectError(r.message, Code[r.code]);
+        if (!r.done) throw new ConnectError('No local answer for ' + method.name, Code.Unavailable);
+        return {
+          stream: false,
+          service: method.parent,
+          method,
+          header: new Headers(),
+          trailer: new Headers(),
+          message: fromBinary(method.output, r.done),
+        };
+      } finally {
+        if (!--active) idle = timers.setTimeout(close, 1000);
+      }
     },
   };
+}
+
+export function client(source) {
+  const transport = local(source);
+  return { ...createClient(LocalEngine, transport), close: transport.close };
 }

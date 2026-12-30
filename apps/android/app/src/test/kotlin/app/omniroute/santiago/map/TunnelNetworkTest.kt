@@ -18,6 +18,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TunnelNetworkTest {
+    @get:org.junit.Rule val sharedRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val kx = 111_195 * cos(Math.toRadians(46.95))
 
     private fun p(east: Int, north: Int = 0) = coord(46.95 + north / 111_195.0, 7.44 + east / kx)

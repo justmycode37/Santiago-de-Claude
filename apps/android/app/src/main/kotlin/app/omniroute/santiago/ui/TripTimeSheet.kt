@@ -179,7 +179,7 @@ private fun LastConnectionAction(model: Planner, day: LocalDate, enabled: Boolea
         pending?.let { query ->
             LaunchedEffect(query) {
                 val now = EngineClock.nowS()
-                val reading = query.loadCached(model.client.sides?.local, now)?.read(now)
+                val reading = query.loadCached(model.client.local, now)?.read(now)
                 pending = null
                 if (model.panel != Panel.Time) return@LaunchedEffect
                 when {

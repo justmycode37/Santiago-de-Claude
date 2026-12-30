@@ -3,6 +3,7 @@ package app.omniroute.santiago.map
 import app.omniroute.santiago.community.communityPinStyle
 import app.omniroute.santiago.community.isCommunityPin
 import app.omniroute.santiago.journeys.lineColors
+import app.omniroute.santiago.kante.StationIdentity
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
@@ -511,11 +512,11 @@ internal data class PlatformSelection(val stationId: String, val ref: String)
  */
 internal fun platformHighlight(data: Platforms, selected: PlatformSelection): Shapes {
     val features = Features()
-    val label = selected.ref.trim()
+    val label = StationIdentity.key(selected.ref)
     if (label.isEmpty()) return features.finish()
     for (edge in data.edges(selected.stationId)) {
         val ref = data.ref(edge)
-        if (!ref.trim().equals(label, ignoreCase = true)) continue
+        if (StationIdentity.key(ref) != label) continue
         val place = data.at(edge) ?: continue
         features.point(
             place.pos,

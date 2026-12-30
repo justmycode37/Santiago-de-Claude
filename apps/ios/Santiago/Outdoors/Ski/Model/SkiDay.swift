@@ -70,7 +70,7 @@ nonisolated enum SkiDay {
             let lifts: [Lift], reach: [Reach], start: [Double]?, max: Int?
         }
         let lifts = area.lifts.map { Lift($0, near: stop($0.bottom)) }
-        guard let answer: Feet = Rules.ask("ski-day", ["feet": ["lifts": lifts]]) else { return [] }
+        let answer: Feet = Rules.ask(.skiDay, ["feet": ["lifts": lifts]])!
         let feet = answer.feet
         let measured = SkiRouter.reach(area, from: feet.map { area.lifts[$0].bottom })
         let q = Valleys(
@@ -79,7 +79,7 @@ nonisolated enum SkiDay {
             start: start.map { [$0.lon, $0.lat] },
             max: count
         )
-        let chosen: [Reach] = Rules.ask("ski-day", ["valleys": q]) ?? []
+        let chosen: [Reach] = Rules.ask(.skiDay, ["valleys": q])!
         return chosen.map { r in
             let l = area.lifts[r.lift]
             return Valley(lift: r.lift, name: l.name, kind: l.kind, at: l.bottom, km: r.km)
@@ -105,7 +105,7 @@ nonisolated enum SkiDay {
         func ranked(open: [Bool?] = []) -> [Pick] {
             var q = self
             q.open = open
-            return Rules.ask("ski-day", ["compare": q]) ?? []
+            return Rules.ask(.skiDay, ["compare": q])!
         }
     }
 
@@ -113,7 +113,7 @@ nonisolated enum SkiDay {
         struct Usual: Decodable { let days, hour: Int }
         let c = SwissTime.calendar
         let question = ["usual": ["hour": c.component(.hour, from: now)]]
-        guard let u: Usual = Rules.ask("ski-day", question) else { return (SwissTime.date(now), SwissTime.clock(now)) }
+        let u: Usual = Rules.ask(.skiDay, question)!
         return (SwissTime.date(c.date(byAdding: .day, value: u.days, to: now) ?? now),
                 String(format: "%02d:00", u.hour))
     }
@@ -125,6 +125,6 @@ nonisolated enum SkiDay {
             guard let at, at <= now, c.isDate(at, inSameDayAs: now) else { return nil }
             return c.component(.hour, from: at) * 60 + c.component(.minute, from: at)
         }
-        return Rules.ask("ski-day", ["reports": Reports(open: s.open, minutes: minutes)]) ?? []
+        return Rules.ask(.skiDay, ["reports": Reports(open: s.open, minutes: minutes)])!
     }
 }

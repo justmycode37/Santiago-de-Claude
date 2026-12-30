@@ -5,7 +5,7 @@ import Foundation
 // live data has them. Times are Unix seconds. Steps name a ride by its number among the journey's rides.
 
 /// Where the traveller is on the trip: the step, and how many km into its line.
-nonisolated struct StepPlace: Sendable, Equatable { var i: Int; var kmIn: Double }
+nonisolated struct StepPlace: Sendable, Equatable, Codable { var i: Int; var kmIn: Double }
 
 nonisolated struct JourneyStep: Sendable {
     enum Kind: Sendable { case walk, change, ride, arrive }
@@ -36,6 +36,8 @@ nonisolated struct JourneyStep: Sendable {
     /// The walk's own time in seconds, and whether it is only estimated (a straight line).
     var walkS: Double?
     var estimated = false
+    /// The duration is still the previous transfer's until the new walk has been measured.
+    var awaitingPlatformWalk = false
     var toName = ""
     var isFinal = false
     var lines: [[CLLocationCoordinate2D]] = []
@@ -44,7 +46,7 @@ nonisolated struct JourneyStep: Sendable {
     var routed = false
     /// Its way is not known: its line is a straight one. Nobody is guided along it, and nothing is said of floors or stairs on it.
     var isWayUnknown: Bool {
-        isFoot && !routed && !isStations && (estimated || walks.contains(where: \.approximate))
+        isFoot && !routed && !isStations && (awaitingPlatformWalk || estimated || walks.contains(where: \.approximate))
     }
     /// Its time is not known either, but estimated by the distance. (That of a change is the timetable's, until one of its platforms moves.)
     var isGuess: Bool { isWayUnknown && (kind != .change || estimated && parts == nil) }
@@ -128,9 +130,9 @@ nonisolated struct Spare: Sendable, Equatable {
             seen: seen,
             said: said.map(Limits.init)
         )
-        return Rules.ask("ways", ["change": measurement]) ?? Timing(spare: room - walk,
-                                                                    level: said.map { Level($0.level) } ?? .tight,
-                                                                    stands: said?.level != .missed)
+        return Rules.ask(.ways, ["change": measurement]) ?? Timing(spare: room - walk,
+                                                                   level: said.map { Level($0.level) } ?? .tight,
+                                                                   stands: said?.level != .missed)
     }
 
     /// - Parameters:
@@ -175,7 +177,7 @@ nonisolated struct JourneyTimeline: Sendable {
     }
 
     mutating func keepPrivate() {
-        journey.allowsPublicRefresh = false
+        journey.fromPublicPlan = false
     }
 
     /// When to set out, or without a walk when the first ride leaves, as things are now.
@@ -565,7 +567,7 @@ nonisolated struct JourneyTimeline: Sendable {
         let planned = isByTimes && st.walkS == journey.engineWalkS(before: st.next!)
         if let said, said.hasSpareS, planned, laterS == 0 {
             let seconds = said.hasStationWalk ? said.stationWalk.spareS : said.spareS
-            return Spare(Double(seconds), estimated: st.estimated, extraMin: extraMin,
+            return Spare(Double(seconds), estimated: st.estimated || st.awaitingPlatformWalk, extraMin: extraMin,
                          isAsPlanned: said.level != .missed, level: .init(said.level))
         }
         if isByTimes { s = dep - arr - stay - st.footS }
@@ -582,7 +584,7 @@ nonisolated struct JourneyTimeline: Sendable {
                                     stay: stay, later: laterS, seen: isSeen, said: said)
         return Spare(
             timing.spare,
-            estimated: st.estimated,
+            estimated: st.estimated || st.awaitingPlatformWalk,
             extraMin: extraMin,
             isAsPlanned: timing.stands,
             level: timing.level
@@ -760,8 +762,9 @@ nonisolated struct JourneyTimeline: Sendable {
     /// is a straight line until it is routed again. Returns the walks to route again; nil when nothing moved.
     mutating func requay() -> [Int]? {
         var rewalk: [Int: (CLLocationCoordinate2D, CLLocationCoordinate2D)] = [:], moved = false
-        func floorOnly(_ i: Int) {
-            guard steps.indices.contains(i), steps[i].kind == .change, steps[i].lines.isEmpty, rewalk[i] == nil,
+        var renamed = Set<Int>()
+        func samePoint(_ i: Int) {
+            guard steps.indices.contains(i), steps[i].kind == .change, steps[i].reroute == nil, rewalk[i] == nil,
                   let a = steps[i].off, let b = steps[i].on else { return }
             rewalk[i] = (a, b)
         }
@@ -773,10 +776,14 @@ nonisolated struct JourneyTimeline: Sendable {
             place(&steps[i], r)
             if stops != steps[i].stopAt.count || old.count != steps[i].path.count || zip(old, steps[i].path)
                 .contains(where: { !$0.isSame(as: $1) }) { moved = true }
-            if sameD, sameA, d.isSameEdge(as: wasDep), a.isSameEdge(as: wasArr) { continue }
+            let departure = d.endpoint.revision(from: wasDep.endpoint)
+            let arrival = a.endpoint.revision(from: wasArr.endpoint)
+            if sameD, sameA, departure == .same, arrival == .same { continue }
+            if departure == .platform { renamed.insert(i - 1) }
+            if arrival == .platform { renamed.insert(i + 1) }
             moved = true
-            if sameD, !d.isSameEdge(as: wasDep) { floorOnly(i - 1) }
-            if sameA, !a.isSameEdge(as: wasArr) { floorOnly(i + 1) }
+            if sameD, departure != .same { samePoint(i - 1) }
+            if sameA, arrival != .same { samePoint(i + 1) }
             if !sameD, i > 0, steps[i - 1].isFoot {
                 let from = steps[i - 1].kind == .change && steps[i - 1].reroute == nil ? steps[i - 1].off : steps[i - 1]
                     .lines.first?.first
@@ -799,6 +806,10 @@ nonisolated struct JourneyTimeline: Sendable {
             let none = a.isSame(as: b) && before == after
             steps[i].lines = none ? [] : [[a, b]]
             steps[i].parts = nil
+            steps[i].stationExit = nil
+            steps[i].stationFromKm = 0
+            steps[i].awaitingPlatformWalk = !none && steps[i].kind == .change &&
+                (renamed.contains(i) || steps[i].awaitingPlatformWalk)
             (steps[i].routed, steps[i].isStations, steps[i].notice) = (false, false, nil)
             if none { (steps[i].walkS, steps[i].estimated, steps[i].minutes) = (0, false, 0) }
         }
@@ -814,6 +825,7 @@ nonisolated struct JourneyTimeline: Sendable {
     func estimatedMetres(_ i: Int) -> Int? {
         let st = steps[i]
         guard st.isWayUnknown else { return nil }
+        if st.awaitingPlatformWalk && !st.estimated { return nil }
         if !st.estimated { return st.walks.reduce(0) { $0 + Int($1.distanceM) } }
         guard let a = st.lines.first?.first, let b = st.lines.last?.last else { return nil }
         return Int((GuidanceMath.distance(a, b) * Self.straightFactor).rounded())
@@ -831,6 +843,7 @@ nonisolated struct JourneyTimeline: Sendable {
                 !leg.approximate,
                 leg.approximate
             )
+            if !leg.approximate { steps[i].awaitingPlatformWalk = false }
             steps[i].walkS = Double(leg.durationS)
             steps[i].minutes = Int((Double(Journey.shownSeconds(leg)) / 60).rounded())
         } else {

@@ -26,6 +26,7 @@ import {
   type Walk,
 } from './kante-api.ts';
 import { distM } from './geo.ts';
+import * as JoinWire from './join-wire.ts';
 import { nowMs } from './now.ts';
 import { loadRules, type Rules } from './rules.ts';
 import { hear, held } from './said.ts';
@@ -52,14 +53,6 @@ interface Found {
   meet: StopCall;
   tripId: string;
 }
-interface Stop {
-  ride: number;
-  call: number;
-  own: boolean;
-  walk: boolean;
-  by: number;
-}
-type Row = { solo: number } | ({ way: number } & Pick<Meeting, 'togetherS' | 'extraS' | 'offered'>);
 const MAX_ASKS = 6,
   meetings = new WeakMap<Journey, Meeting>();
 export const meetingOf = (j: Journey | null | undefined): Meeting | null => (j && meetings.get(j)) || null;
@@ -144,7 +137,7 @@ async function wayTo(
   get: Get,
   from: LngLat,
   c: StopCall,
-  stop: Stop,
+  stop: JoinWire.Stop,
   options: PlanBody['options'],
 ): Promise<Way | null> {
   const quay = c.quay!,
@@ -160,9 +153,7 @@ async function wayTo(
   if (stop.walk) {
     const w = await walkTo(from);
     if (w) {
-      const { dep } = rules<{ dep?: number }>('join', {
-        access: { by: stop.by, walkS: w.durationS, maxWalkMin: options.maxWalkMin },
-      });
+      const { dep } = JoinWire.access(rules, { by: stop.by, walkS: w.durationS, maxWalkMin: options.maxWalkMin });
       if (dep != null) return { legs: [walkOf(w, WalkKind.ACCESS, dep)], walkM: w.distanceM, alerts: [] };
     }
   }
@@ -178,8 +169,8 @@ async function wayTo(
         }),
       );
     if (!res) return null;
-    const { index } = rules<{ index?: number }>('join', {
-      best: res.journeys.map((j) => ({
+    const { index } = JoinWire.best(rules, {
+      ways: res.journeys.map((j) => ({
         dep: j.dep,
         transfers: j.transfers,
         rides: rideLegs(j).map(({ cancelled }) => ({ cancelled })),
@@ -196,9 +187,7 @@ async function wayTo(
     if (last.to!.quay?.id === quay.id) return { legs: kept, walkM: best.walkM, alerts, said: best.said };
     const w = await walkTo(ll(last.to!.quay!.pos), last.to!.quay!.id);
     if (!w) return null;
-    const change = rules<{ fits: boolean; by: number }>('join', {
-      change: { by: stop.by, arr, walkS: w.durationS },
-    });
+    const change = JoinWire.change(rules, { by: stop.by, arr, walkS: w.durationS });
     if (change.fits)
       return {
         legs: [...kept, walkOf(w, WalkKind.TRANSFER, arr)],
@@ -225,22 +214,20 @@ async function ways(
     now = nowMs() / 1000;
   if (!end) return [];
   const trips = await Promise.all(rides.map(({ r }) => get(() => KANTE.trip(r.tripId, r.serviceDate))));
-  const calls = rules<Stop[]>('join', {
-    calls: {
-      now,
-      marginS: options.transferMarginS,
-      rides: rides.map(({ r }, i) => ({
-        from: r.from!.seq,
-        to: r.to!.seq,
-        stay: r.stayOnBoard,
-        calls: (trips[i]?.calls ?? []).map(({ seq, dep, skipped, quay }) => ({
-          seq,
-          dep,
-          skipped,
-          metres: quay?.pos && distM(from, ll(quay.pos)),
-        })),
+  const calls = JoinWire.calls(rules, {
+    now,
+    marginS: options.transferMarginS,
+    rides: rides.map(({ r }, i) => ({
+      from: r.from!.seq,
+      to: r.to!.seq,
+      stay: r.stayOnBoard,
+      calls: (trips[i]?.calls ?? []).map(({ seq, dep, skipped, quay }) => ({
+        seq,
+        dep,
+        skipped,
+        metres: quay?.pos && distM(from, ll(quay.pos)),
       })),
-    },
+    })),
   });
   const theirs = rides.map(({ r }) => r.tripId);
   const found = await Promise.all(
@@ -254,7 +241,7 @@ async function ways(
       const dep = rideLeg(first)?.from?.dep ?? walkLeg(first)?.dep ?? 0,
         meet = stop.own ? c : r.from!,
         mine = rideLegs(way).map((l) => l.tripId);
-      if (!rules<boolean>('join', { keep: { now, dep, at: secs(meet), until: end.arr ?? end.dep, theirs, mine } }))
+      if (!JoinWire.keep(rules, { now, dep, at: secs(meet), until: end.arr ?? end.dep ?? friend.arr, theirs, mine }))
         return null;
       const boarded = rideFrom(r, trip, c.seq),
         ride = { ...boarded, cancelled: boarded.cancelled || trip.cancelled },
@@ -310,7 +297,7 @@ export async function joinPlans(
   if (!found.length && !alone && lost()) throw lost();
   const now = nowMs() / 1000,
     solos = alone?.journeys ?? [],
-    batches = rules<number[][]>('join', { batches: found.map(({ j }) => j.legs.length) });
+    batches = JoinWire.batches(rules, { legs: found.map(({ j }) => j.legs.length) });
   await Promise.all(
     batches.map(async (indices) => {
       const some = indices.map((i) => found[i]);
@@ -335,24 +322,22 @@ export async function joinPlans(
     return {
       dep: j.said?.leave ?? j.dep,
       at: secs(way.meet),
-      until: end.arr ?? end.dep,
+      until: end.arr ?? end.dep ?? j.arr,
       transfers: j.transfers,
       walkM: j.walkM,
       checked,
       runs: runs(j),
     };
   });
-  const rows = rules<Row[]>('join', {
-    rank: {
-      now,
-      ways: times,
-      alone: solos.map((j) => ({ dep: j.dep, ride: !!rideLegs(j).length, checked: !!j.said, runs: runs(j) })),
-    },
+  const rows = JoinWire.rank(rules, {
+    now,
+    ways: times,
+    alone: solos.map((j) => ({ dep: j.dep, ride: !!rideLegs(j).length, checked: !!j.said, runs: runs(j) })),
   });
   const list = rows.map((row) => {
-    if ('solo' in row) return journeyOf(solos[row.solo]);
+    if (row.solo != null) return journeyOf(solos[row.solo]);
     const { way, togetherS, extraS, offered } = row,
-      { j, tripId, meet, checked } = found[way],
+      { j, tripId, meet, checked } = found[way!],
       at = secs(meet) * 1000;
     meetings.set(j, {
       stop: meet.quay?.stationName || '',

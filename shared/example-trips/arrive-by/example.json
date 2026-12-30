@@ -37,7 +37,8 @@
         ],
         "boards": "14:36",
         "platform": "Platform 12",
-        "flag": "Tight connection"
+        "flag": "Tight connection",
+        "gap": "1 min"
       },
       {
         "leaves": "15:01",
@@ -73,7 +74,8 @@
         ],
         "boards": "15:36",
         "platform": "Platform 12",
-        "flag": "Tight connection"
+        "flag": "Tight connection",
+        "gap": "1 min"
       },
       {
         "leaves": "16:01",
@@ -122,12 +124,6 @@
           "timetableOnly": true
         }
       ]
-    }
-  },
-  "own": {
-    "android": {
-      "trips.1.gap": "1 min",
-      "trips.4.gap": "1 min"
     }
   }
 }

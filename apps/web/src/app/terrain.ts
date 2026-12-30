@@ -4,7 +4,8 @@ import { map } from './map.ts';
 import { load } from '../lazy.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { is3dWanted, when3dWanted } from './map13-pace.ts';
-import { clamp, tileKey, tileOf } from '../geo.ts';
+import { clamp, mercX, mercY } from '../geo.ts';
+import { loadRules, rulesNow } from '../rules.ts';
 
 const DEM = 'terrain-dem',
   SHADE = 'terrain-shade',
@@ -14,14 +15,8 @@ const DEM = 'terrain-dem',
   KEEP_DRAPES = 6,
   ANISOTROPY = 4;
 const EXTENT = 8192,
-  MESH_FAR = 32,
-  MESH_NEAR = 16,
-  MESH_ZOOM = 15,
   PARALLEL = 2,
-  FROM_ZOOM = 12,
-  TERRAIN_DOWN = 1,
-  COARSE_TERRAIN = 5,
-  AHEAD = 2;
+  FROM_ZOOM = 12;
 const DRAPED = new Set(['background', 'fill', 'line', 'raster', 'hillshade', 'color-relief']);
 const OWN_SHADERS = ['terrain', 'terrainDepth', 'sky', 'hillshadePrepare'];
 const DEM_SOURCE: maplibregl.RasterDEMSourceSpecification = {
@@ -131,15 +126,20 @@ type TerrainInternals = {
 };
 const internals = () => map as unknown as Internals,
   terrainInternals = () => map.terrain as unknown as TerrainInternals | null;
-const meshDetail = () =>
-  ((t, size) =>
-    t &&
-    typeof t.meshSize === 'number' &&
-    t.meshSize !== size &&
-    (([t.meshSize, t._meshCache] = [size, {}]), map.triggerRepaint()))(
-    terrainInternals(),
-    map.getZoom() >= MESH_ZOOM ? MESH_NEAR : MESH_FAR,
-  );
+function meshDetail() {
+  const t = terrainInternals();
+  if (!t || typeof t.meshSize !== 'number') return;
+  const rules = rulesNow();
+  if (!rules) {
+    void loadRules().then(meshDetail, () => {});
+    return;
+  }
+  const size = rules<number>('scene', { 'mesh-size': { zoom: map.getZoom() } });
+  if (t.meshSize !== size) {
+    [t.meshSize, t._meshCache] = [size, {}];
+    map.triggerRepaint();
+  }
+}
 export function drawnLandVersion(): number {
   const t = terrainInternals(),
     index = t?.coverage?.getIndex?.() ?? null,
@@ -360,50 +360,40 @@ function pump() {
 function warmArea() {
   const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   if (map.isMoving() || (c && (c.saveData || /^(slow-2g|2g|3g)$/.test(c.effectiveType ?? '')))) return;
-  const zoom = map.getZoom(),
-    zInt = Math.floor(zoom),
-    { lng, lat } = map.getCenter(),
-    b = (map.getBearing() * Math.PI) / 180;
-  const ahead: [number, number] = [Math.round(AHEAD * Math.sin(b)), Math.round(-AHEAD * Math.cos(b))],
-    place = `${styles}/${zInt}/${tileKey([lng, lat], zInt)}/${ahead}`;
-  if (place === lastPlace || zoom < FROM_ZOOM) return;
-  lastPlace = place;
-  const at: LngLat = [lng, lat],
-    urls: string[] = [];
-  let key = `${ahead};`;
-  for (const id of new Set(
-    map
-      .getLayersOrder()
-      .map((l) => map.getLayer(l)?.source)
-      .filter((s): s is string => !!s),
-  )) {
-    const src = map.getSource(id);
-    if (src?.type !== 'raster-dem') continue;
-    const { tiles } = src as maplibregl.RasterDEMTileSource,
-      minzoom = src.minzoom ?? 0;
-    const z = Math.min(src.maxzoom ?? 22, Math.floor(zoom + Math.log2(512 / (src.tileSize ?? 512))) - TERRAIN_DOWN);
-    if (!tiles?.length || z < minzoom) continue;
-    const add = (tz: number, x: number, y: number, n = 2 ** tz) =>
-      y >= 0 &&
-      y < n &&
-      urls.push(
-        tiles[((x = (x + n) % n) + y) % tiles.length]
-          .replace('{z}', '' + tz)
-          .replace('{x}', '' + x)
-          .replace('{y}', '' + y),
-      );
-    const [cx, cy] = tileOf(at, z);
-    key += `${id}/${z}/${cx}/${cy};`;
-    if (COARSE_TERRAIN >= minzoom && COARSE_TERRAIN < z) add(COARSE_TERRAIN, ...tileOf(at, COARSE_TERRAIN));
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) add(z, cx + dx, cy + dy);
-    if (z - 1 < minzoom) continue;
-    const x0 = cx - 1 + Math.min(0, ahead[0]),
-      x1 = cx + 1 + Math.max(0, ahead[0]),
-      y0 = cy - 1 + Math.min(0, ahead[1]),
-      y1 = cy + 1 + Math.max(0, ahead[1]);
-    for (let x = Math.floor(x0 / 2); x <= Math.floor(x1 / 2); x++)
-      for (let y = Math.floor(y0 / 2); y <= Math.floor(y1 / 2); y++) add(z - 1, x, y);
+  const zoom = map.getZoom();
+  if (zoom < FROM_ZOOM) return;
+  const rules = rulesNow();
+  if (!rules) {
+    void loadRules().then(warmArea, () => {});
+    return;
   }
+  const { lng, lat } = map.getCenter(),
+    bearing = map.getBearing();
+  const place = [styles, zoom, lng, lat, bearing].join('/');
+  if (place === lastPlace) return;
+  lastPlace = place;
+  const sources: number[][] = [],
+    templates: string[][] = [],
+    names: string[] = [];
+  for (const id of new Set(map.getLayersOrder().map((l) => map.getLayer(l)?.source))) {
+    const src = id && map.getSource(id);
+    if (!src || src.type !== 'raster-dem') continue;
+    const { tiles } = src as maplibregl.RasterDEMTileSource;
+    if (!tiles?.length) continue;
+    names.push(id!);
+    templates.push(tiles);
+    sources.push([src.minzoom ?? 0, src.maxzoom ?? 22, src.tileSize ?? 512]);
+  }
+  const plan = rules<{ tiles: number[][]; area: number[][]; ahead: number[] }>('scene', {
+    drape: { zoom, position: [mercX(lng), mercY(lat)], bearing, sources },
+  });
+  const key = JSON.stringify([names, plan.ahead, plan.area]);
+  const urls = plan.tiles.map(([i, z, x, y]) =>
+    templates[i][(x + y) % templates[i].length]
+      .replace('{z}', '' + z)
+      .replace('{x}', '' + x)
+      .replace('{y}', '' + y),
+  );
   if (key === lastArea) return;
   lastArea = key;
   queue.splice(0).forEach((u) => done.delete(u));

@@ -17,36 +17,23 @@ nonisolated enum AppLink: Equatable, Sendable {
 
     enum SettingsPage: Equatable, Sendable { case first, language, addons }
 
-    /// nil for a file and for any address that asks for nothing.
     init?(_ url: URL) {
-        guard !url.isFileURL, let scheme = url.scheme?.lowercased() else { return nil }
-        if scheme == "geo" { self = .share(.init(text: url.absoluteString)); return }
-        if SharedJourney.previewKey(url) != nil { self = .journey(url); return }
-        guard scheme == OutsideLink.scheme || url.host() == Self.web else { return nil }
-        if let page = url.fragment(percentEncoded: true).flatMap(Self.init(pageHash:)) { self = page; return }
-        if let go = url.fragment(percentEncoded: true)
-            .flatMap({ OutsideLink(hash: "#" + $0) }) { self = .go(go); return }
-        if SharedJourney.isLink(url) { self = .journey(url); return }
-        guard let shared = SharedPlace.shared(url: url) else { return nil }
-        self = .share(shared)
-    }
-
-    /// As the web app's `hashId` reads them: the whole rest is the id, percent-encoded.
-    private init?(pageHash hash: String) {
-        func id(_ prefix: String) -> String? {
-            guard hash.hasPrefix(prefix), let id = String(hash.dropFirst(prefix.count)).removingPercentEncoding,
-                  !id.isEmpty, id.count <= 200 else { return nil }
-            return id
+        guard let target = IncomingLink.read(url) else { return nil }
+        if let go = OutsideLink(target) { self = .go(go); return }
+        switch (target.kind, target.id) {
+        case ("share", _):
+            guard let fields = target.fields else { return nil }
+            self = .share(fields)
+        case ("journey", _): self = .journey(url)
+        case ("hikes", _): self = .hikes
+        case ("hike", let id?): self = .hike(id)
+        case ("event", let id?): self = .event(id)
+        case ("skiDay", let id?): self = .skiDay(id, day: target.day)
+        case ("settings", "language"): self = .settings(.language)
+        case ("settings", "addons"): self = .settings(.addons)
+        case ("settings", _): self = .settings(.first)
+        default: return nil
         }
-        if hash == "hikes" { self = .hikes } else if let e = id("event/") { self = .event(e) }
-        else if let h = id("hike/") { self = .hike(h) }
-        else if let m = hash.wholeMatch(of: #/skiday/([^/]+)(?:/(\d{4}-\d\d-\d\d))?/#) {
-            guard let area = m.1.removingPercentEncoding, area.count <= 200 else { return nil }
-            self = .skiDay(area, day: m.2.map(String.init))
-        } else if hash == "settings" || hash.hasPrefix("settings/") {
-            // (a page it does not know: the first one, as on the web)
-            self = .settings(hash == "settings/language" ? .language : hash == "settings/addons" ? .addons : .first)
-        } else { return nil }
     }
 
     /// The add-on that has the page: while it is off, the link waits for it to be switched on.
@@ -59,16 +46,54 @@ nonisolated enum AppLink: Equatable, Sendable {
         }
     }
 
-    private static let web = URL(string: SharedJourney.webApp)?.host()
-
     /// Planned from where you are: it waits while the app asks whether it may know that.
     func needsPosition(hasHome: Bool, hasWork: Bool) -> Bool {
+        struct Position: Encodable { var hash: String, home: Bool, work: Bool }
         switch self {
-        case .go(.home): return hasHome
-        case .go(.work): return hasWork
-        case .go(.board), .go(.search), .go(.journey), .journey, .event, .hikes, .hike, .skiDay, .settings: return false
-        case .go(.departures), .go(.recent), .go(.saved): return true
+        case .go(let go):
+            let position = Position(hash: go.hash, home: hasHome, work: hasWork)
+            return Rules.ask(.incoming, ["position": position]) ?? false
         case .share(let s): return SharedPlace(s)?.at != nil
+        default: return false
+        }
+    }
+}
+
+nonisolated struct IncomingLink: Decodable {
+    var kind: String
+    var id: String?
+    var day: String?
+    var fields: SharedPlace.Shared?
+
+    static func read(_ url: URL) -> IncomingLink? {
+        struct Address: Encodable {
+            var url: String
+            let site = SharedJourney.webApp
+            let server = OwnServer.address
+            let custom = true
+        }
+        return Rules.ask(.incoming, ["link": Address(url: url.absoluteString)])
+    }
+}
+
+/// Only the app reads a shortcut. The widgets only write it.
+nonisolated extension OutsideLink {
+    init?(hash: String) {
+        guard let target: IncomingLink = Rules.ask(.incoming, ["hash": ["hash": hash]]) else { return nil }
+        self.init(target)
+    }
+
+    init?(_ target: IncomingLink) {
+        switch (target.kind, target.id) {
+        case ("home", _): self = .home
+        case ("work", _): self = .work
+        case ("departures", _): self = .departures
+        case ("board", let id?): self = .board(id)
+        case ("recent", let id?): self = .recent(id)
+        case ("saved", let id?): self = .saved(id)
+        case ("savedJourney", let id?): self = .journey(id)
+        case ("search", let q?): self = .search(q)
+        default: return nil
         }
     }
 }

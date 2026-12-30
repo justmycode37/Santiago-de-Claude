@@ -3,6 +3,7 @@ package app.omniroute.santiago.transfers
 import app.omniroute.santiago.journeys.SpareLevel
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.departure
+import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
@@ -43,7 +44,7 @@ internal fun measuredChange(
             .put("laterS", laterS)
             .put("marginS", marginS)
             .put("said", limits)
-    val answer = Rules.ask("ways", JSONObject().put("change", input)) as? JSONObject
+    val answer = Rules.ask(RuleName.WAYS, JSONObject().put("change", input)) as? JSONObject
     if (answer != null)
         return Measurement(answer.getInt("spare"), SpareLevel.valueOf(answer.getString("level").uppercase()))
     // A build without a local engine keeps the server's assessment.

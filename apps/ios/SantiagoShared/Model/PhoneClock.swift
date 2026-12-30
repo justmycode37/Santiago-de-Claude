@@ -59,12 +59,12 @@ nonisolated extension KeptBoard {
 
     /// The pictures made ahead with their board, and when to ask again, by the phone's clock that is `error` seconds behind. Only when a
     /// picture comes is given in the phone's time: the times printed in it stay the timetable's.
-    func pictures(phone: Date, error: Double) -> (board: KeptBoard, pictures: [Picture], ask: Date) {
+    func pictures(phone: Date, error: Double) -> (board: KeptBoard, pictures: [Picture], ask: Date, limit: Int) {
         let now = phone.addingTimeInterval(error), ahead = ahead(from: now)
         return (
             ahead.board,
             ahead.dates.map { Picture(at: $0.addingTimeInterval(-error), now: $0) },
-            nextAsk(now).addingTimeInterval(-error)
+            ahead.next.addingTimeInterval(-error), ahead.limit
         )
     }
 

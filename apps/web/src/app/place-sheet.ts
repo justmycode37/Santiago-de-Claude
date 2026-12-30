@@ -14,7 +14,8 @@ import { rememberPlace } from './search-history-ui.ts';
 import { cardSaveButton } from './saved-places-ui.ts';
 import { journey, placeView, searchState } from './state.ts';
 import { todayLine, type OpenState } from '../opening-hours.ts';
-import { PlaceSearch, firstValue, openFirst, telHref, type PlaceDetails, type PlacePhoto } from '../places.ts';
+import { flow } from '../search-intent.ts';
+import { PlaceSearch, firstValue, telHref, type PlaceDetails, type PlacePhoto } from '../places.ts';
 import { LAYERS } from '../layers.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { focusOn } from '../announce.ts';
@@ -222,10 +223,10 @@ SLOTS.onChange('place.actions', () => {
   ex.nodes.forEach((n) => n.remove());
   ex.at.after(...(ex.nodes = ex.draw()));
 });
-const shown = (places: SearchResult[], openNow?: boolean) =>
-  ((near) => ((all) => (openNow ? openFirst(all) : all))(near.length >= 5 ? near : places))(
-    places.filter((r) => r.distance == null || r.distance <= 30000),
-  );
+const shown = (places: SearchResult[], filter = false) =>
+  flow<number[]>({
+    list: { distances: places.map((p) => p.distance), open: places.map((p) => p.openNow), filter },
+  })?.map((i) => places[i]) ?? [];
 export function showResults(list: PlaceList, fit = true): object {
   openPanel(list.field);
   const places = shown(list.places, list.openNow);
@@ -240,22 +241,6 @@ export function showResults(list: PlaceList, fit = true): object {
       ),
     );
   return ps.listState;
-}
-export function updateResults(list: object | null, places: SearchResult[]) {
-  if (!ps.listState || (list && list !== ps.listState)) return;
-  const before = ps.listState.list.places,
-    kept = (ps.listState.list.places = shown(places, ps.listState.list.openNow));
-  if (ps.current && !kept.includes(ps.current))
-    ps.current =
-      kept.find(
-        (x) =>
-          x.title === ps.current!.title &&
-          x.lngLat[0] === ps.current!.lngLat[0] &&
-          x.lngLat[1] === ps.current!.lngLat[1],
-      ) || ps.current;
-  if (kept.length !== before.length || kept.some((r, i) => r !== before[i])) drawPins(kept, ps.listState.list.text);
-  if (!ps.current) ((s) => (renderList(false, 'keep'), (body.scrollTop = s)))(body.scrollTop);
-  else setSelected(ps.current);
 }
 function setHead(card: boolean, showBack: boolean, ...titleNodes: HTMLElement[]) {
   sheetEl.classList.toggle('card', card);

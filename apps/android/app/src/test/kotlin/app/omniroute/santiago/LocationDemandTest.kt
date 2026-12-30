@@ -8,6 +8,39 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocationDemandTest {
+    @get:org.junit.Rule val sharedRules = app.omniroute.santiago.kante.SharedRules.use()
+
+    private fun needsForegroundCompass(
+        panel: Panel?,
+        mode: PositionMode,
+        hasFix: Boolean,
+        point: kante.v1.Coord?,
+        bounds: BBox?,
+        lock: Boolean,
+        forward: Boolean,
+        terrain: Boolean,
+        sheetCoversMap: Boolean = false,
+        cameraHasSensor: Boolean = true,
+    ) =
+        positionSubscription(
+                panel,
+                mode != PositionMode.OFF,
+                false,
+                false,
+                false,
+                false,
+                false,
+                lock,
+                hasFix,
+                point,
+                bounds,
+                terrain,
+                sheetCoversMap,
+                forward,
+                cameraHasSensor,
+            )
+            .second
+
     private val bern = coord(46.948, 7.447)
     private val bernBox = BBox.newBuilder().setSouthWest(coord(46.90, 7.40)).setNorthEast(coord(47.00, 7.50)).build()
     private val zurichBox = BBox.newBuilder().setSouthWest(coord(47.34, 8.48)).setNorthEast(coord(47.42, 8.60)).build()
@@ -20,7 +53,7 @@ class LocationDemandTest {
         measuring: Boolean = false,
         picking: Boolean = false,
         category: Boolean = false,
-    ) = needsForegroundPosition(panel, ready, following, locating, measuring, picking, category)
+    ) = positionSubscription(panel, ready, following, locating, measuring, picking, category).first != PositionMode.OFF
 
     private fun mode(
         panel: Panel?,
@@ -37,21 +70,22 @@ class LocationDemandTest {
         terrainOpen: Boolean = false,
         sheetCoversMap: Boolean = false,
     ) =
-        foregroundPositionMode(
-            panel,
-            ready,
-            following,
-            locating,
-            measuring,
-            picking,
-            category,
-            lock,
-            hasFix,
-            fixPoint,
-            bounds,
-            terrainOpen,
-            sheetCoversMap,
-        )
+        positionSubscription(
+                panel,
+                ready,
+                following,
+                locating,
+                measuring,
+                picking,
+                category,
+                lock,
+                hasFix,
+                fixPoint,
+                bounds,
+                terrainOpen,
+                sheetCoversMap,
+            )
+            .first
 
     @Test
     fun settingsAndFormsAreIdleUnlessARealConsumerIsActive() {

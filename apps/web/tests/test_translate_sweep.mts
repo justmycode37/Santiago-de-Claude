@@ -427,7 +427,8 @@ if (isEntry(import.meta.url)) {
       },
       legNow: () => 0,
       lineKey: (l: { name?: string }) => l?.name || '',
-      nearestVehicle: () => null,
+      nearestVehicle: (vehicles: unknown[]) =>
+        vehicles.length ? { v: vehicles[0], coming: false, near: [{ v: vehicles[0], metres: 300 }] } : null,
       tripPoint: () => null,
     },
     '../now.ts': { nowMs: () => Date.now(), engineNow: () => Date.now() / 1000 },

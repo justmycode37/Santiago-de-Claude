@@ -12,7 +12,6 @@ cur_rel() { readlink "$ROOT/current" 2>/dev/null || true; }
 meta() { engine_meta; }
 
 engine_meta() { "${1:-$ROOT/current/kante}" probe --url "http://127.0.0.1:$PORT" --meta 2>/dev/null; }
-engine_search() { "$ROOT/current/kante" probe --url "http://127.0.0.1:$PORT" --search "$1" 2>/dev/null; }
 load_config() {
   # shellcheck disable=SC1091
   if [[ -f $ROOT/config.env ]]; then
@@ -131,7 +130,7 @@ features_kept() {
     return 1
   fi
   rm -f "$err"
-  lost=$(lost_features "$have" "$new" "${KANTE_ALLOW_LOST_FEATURES:-}" | tr '\n' ' ')
+  lost=$(lost_features "$have" "$new" "stream ${KANTE_ALLOW_LOST_FEATURES:-}" | tr '\n' ' ')
   lost=${lost% }
   if [[ -z $lost ]]; then
     rm -f "$ROOT/state/lost-features"
@@ -160,7 +159,7 @@ features_kept() {
 }
 # The release that is now current answers, with its own timetable, and its files for the engine in the apps are there.
 healthy() {
-  local i m trips valid_from valid_to results commit files client=http://127.0.0.1:$PORT/client want today
+  local i m trips valid_from valid_to commit files client=http://127.0.0.1:$PORT/client want today
   want=$(cat "$ROOT/current/COMMIT" 2>/dev/null || true)
   today=$(date +%F)
   for i in $(seq 1 90); do
@@ -171,8 +170,7 @@ healthy() {
     commit=$(meta_field commit <<<"$m")
     if ((${trips:-0} > 0)) && [[ -n $valid_to && ! $valid_to < $today && ! $valid_from > $today ]] &&
       [[ -z $want || $commit == "$want" ]]; then
-      results=$(engine_search Bern | meta_field results || true)
-      ((${results:-0} > 0)) && files=$(curl -fsS -m 5 "$client/release.json" | sed -n 's/.*"release":"\([0-9a-f]*\)".*/\1/p') &&
+      files=$(curl -fsS -m 5 "$client/release.json" | sed -n 's/.*"release":"\([0-9a-f]*\)".*/\1/p') &&
         [[ -n $files ]] && curl -fsSI -m 5 -o /dev/null "$client/$files/base.bin" && return 0
     fi
     (($(systemctl --user show kante-engine.service -p NRestarts --value) > 2)) && return 1

@@ -7,7 +7,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
 import kante.v1.Place
-import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.sqrt
 import org.json.JSONArray
@@ -90,13 +89,19 @@ internal class PhotoReference(
 ) {
     private val norm = sqrt(embedding.sumOf { it.toInt() * it }.toFloat()).coerceAtLeast(1f)
 
-    fun score(query: FloatArray, direction: Float?): Float {
-        if (query.size != embedding.size) return -1f
+    private fun similarity(query: FloatArray): Float? {
+        if (query.size != embedding.size) return null
         var dot = 0f
         for (i in query.indices) dot += query[i] * embedding[i]
-        val facing = direction != null && heading != null && abs(turn(direction, heading)) < 45f
-        return dot / norm - (if (geotag) .02f else 0f) + (if (facing) .02f else 0f)
+        return (dot / norm).takeIf { it.isFinite() }
     }
+
+    fun comparison(query: FloatArray): JSONObject =
+        JSONObject()
+            .put("id", credit.ref)
+            .put("similarity", similarity(query))
+            .put("provenance", if (geotag) "geo" else "wd")
+            .put("heading", heading)
 }
 
 /** What leaves from one edge, by its place among the stop's edges, or from the stop where that is not known. */
@@ -182,22 +187,23 @@ internal class PhotoVotes {
         heading: Float?,
         still: Boolean,
     ): PhotoMatch? {
-        val counts = candidates.values.flatten().groupingBy { it.credit.ref }.eachCount()
-        val ranked =
-            candidates
-                .mapNotNull { (stop, photos) ->
-                    photos
-                        .filter { counts[it.credit.ref] == 1 }
-                        .map { item ->
-                            PhotoMatch(stop, item.credit, item.score(query, heading))
-                        }
-                        .maxByOrNull { it.score }
-                }
-                .sortedByDescending { it.score }
-        val best =
-            ranked.firstOrNull()?.takeIf { it.score >= .6f && it.score - (ranked.getOrNull(1)?.score ?: 0f) >= .05f }
-        streak = if (best == null) 0 else if (best.place.id == previous) streak + 1 else 1
-        previous = best?.place?.id
-        return best?.takeIf { still || streak >= 3 }
+        val rows = candidates.entries.toList()
+        val albums = JSONArray()
+        for ((place, photos) in rows) {
+            albums.put(
+                JSONObject()
+                    .put("photos", JSONArray(photos.map { it.comparison(query) }))
+                    .put("streak", 0)
+                    .put("suggested", if (place.id == previous) streak else 0),
+            )
+        }
+        val input = JSONObject().put("albums", albums).put("still", still).put("heading", heading)
+        val hint = Sight.stateless("photos", input)?.optJSONObject("suggestion")
+        val row = hint?.let { rows[it.getInt("index")] }
+        previous = row?.key?.id
+        streak = hint?.getInt("streak") ?: 0
+        if (row == null || hint == null || !hint.getBoolean("show")) return null
+        val reference = row.value[hint.getInt("photo")]
+        return PhotoMatch(row.key, reference.credit, hint.getDouble("score").toFloat())
     }
 }

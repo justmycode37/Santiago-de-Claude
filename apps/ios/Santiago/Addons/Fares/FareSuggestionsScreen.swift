@@ -280,7 +280,7 @@ struct FareProfileScreen: View {
             Section {
                 TravelcardPicker(card: Binding(
                     get: { draft.travelcard },
-                    set: { Haptics.play(.select); draft.travelcard = $0 }
+                    set: { Haptics.play(.select); fares.setTravelcard($0); draft = fares.profile }
                 ))
             } footer: { Text("Journeys show what a ticket costs with it.") }
             Section {
@@ -349,10 +349,7 @@ struct FareProfileScreen: View {
     }
 
     private func save() {
-        var p = draft
-        if !(p.age.map { (16 ..< 25).contains($0) } ?? false) || (p.groupSize ?? 1) < 2 { p.allUnder25 = false }
-        if p.age != 64 { p.seniorEligibility = nil }
-        if p.cleaned() != fares.profile { fares.setProfile(p) }
+        if draft != fares.profile { fares.setProfile(draft) }
     }
 
     private func flag(_ key: WritableKeyPath<FareProfile, Bool?>) -> Binding<Bool> {
@@ -452,13 +449,10 @@ struct TripHistoryScreen: View {
                     }
                 }
                 if !large { Spacer(minLength: 8) }
-                let reduced = fares.profile.hasHalfFare == true
-                if let price = reduced ? trip.halfFare ?? trip.fare.map({ $0 / 2 }) : trip.fare {
+                if let price = trip.price {
                     VStack(alignment: large ? .leading : .trailing, spacing: 2) {
                         Text(verbatim: price.chf).monospacedDigit().foregroundStyle(.secondary)
-                        // (half the full fare, where no Half Fare price is known)
-                        if reduced,
-                           trip.halfFare == nil { Text("Estimate").font(.footnote).foregroundStyle(.secondary) }
+                        if trip.estimated == true { Text("Estimate").font(.footnote).foregroundStyle(.secondary) }
                     }
                 } else {
                     Text("Add price").foregroundStyle(Palette.accentInk)

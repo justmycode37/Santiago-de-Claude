@@ -1,8 +1,10 @@
+import { rulesNow } from '../rules.ts';
 import { Bikes, WalkKind, ll, type StopCall } from '../kante-api.ts';
 import { categoryMode } from '../line-colors.ts';
 import { fromSwiss, swissParts } from '../swiss-time.ts';
 import { sameEnds } from '../geo.ts';
 import type { Fix } from '../gps-filter.ts';
+const ask = <T>(body: object) => rulesNow()!<T>('trails', body);
 export { swissParts };
 export type LngLat = [number, number];
 export type Box = [number, number, number, number];
@@ -66,19 +68,6 @@ export const SKI_PACE: Record<SkiDifficulty, number> = {
   freeride: 0.6,
 };
 export const RIDE_DOWN = new Set(['gondola', 'cable_car', 'mixed_lift', 'funicular']);
-export const LIFT_MS: Record<string, number> = {
-  chair_lift: 4,
-  gondola: 5.5,
-  cable_car: 8,
-  mixed_lift: 5,
-  funicular: 6,
-  drag_lift: 2.8,
-  't-bar': 2.8,
-  'j-bar': 2.8,
-  platter: 2.8,
-  rope_tow: 2,
-  magic_carpet: 0.6,
-};
 export const COMMON_LIFT_NAMES: Record<string, string> = {
   chair_lift: 'Chair lift',
   gondola: 'Gondola',
@@ -102,8 +91,6 @@ export const cosLat = (lat: number) => Math.cos((lat * Math.PI) / 180);
 export const distM = (a: readonly number[], b: readonly number[]) =>
   Math.hypot((a[0] - b[0]) * cosLat((a[1] + b[1]) / 2), a[1] - b[1]) * 111_195;
 export const lengthM = (c: LngLat[]) => c.reduce((s, p, i) => (i ? s + distM(c[i - 1], p) : 0), 0);
-export const liftRide = (l: { k: string; c: LngLat[]; s?: number }, m = lengthM(l.c)) =>
-  l.s && l.s > 0 && Number.isFinite(l.s) ? l.s : m / (LIFT_MS[l.k] || 4);
 export const inBox = (p: LngLat, b: Box, m = 0) =>
   p[0] >= b[0] - m / cosLat(p[1]) && p[0] <= b[2] + m / cosLat(p[1]) && p[1] >= b[1] - m && p[1] <= b[3] + m;
 export function beside(c: readonly (readonly number[])[], p: LngLat) {
@@ -137,83 +124,53 @@ export function nearestWay<W extends { c: readonly (readonly number[])[] }>(
   });
   return best;
 }
-export function spatialGrid(pts: LngLat[], cellM = JOIN_M) {
-  const cell = cellM / 111_195,
-    grid = new Map<string, number[]>();
-  const key = (p: LngLat, dx = 0, dy = 0) => `${Math.floor(p[0] / cell) + dx}:${Math.floor(p[1] / cell) + dy}`;
-  pts.forEach((p, i) => (grid.get(key(p)) ?? grid.set(key(p), []).get(key(p))!).push(i));
-  return (p: LngLat, r: number, fn: (i: number, m: number) => void) => {
-    const span = Math.ceil(r / cellM / cosLat(p[1]));
-    for (let dx = -span; dx <= span; dx++)
-      for (let dy = -span; dy <= span; dy++)
-        for (const i of grid.get(key(p, dx, dy)) || []) ((m) => m <= r && fn(i, m))(distM(p, pts[i]));
-  };
+interface Network {
+  lifts: (SkiLift & { u?: 1 })[];
+  max?: number;
+  ways: { line: number[][]; grade: number; two: boolean; path?: boolean }[];
+  levels: number[];
+  kmh: number;
+  climb?: number;
+  noDown?: boolean;
+  waits?: number[];
+  to: LngLat;
 }
-export function makeVertices() {
-  const pts: LngLat[] = [],
-    ids = new Map<string, number>(),
-    owner: number[] = [];
-  const vertex = (p: readonly number[], f: number) => {
-    const k = p[0] + ',' + p[1],
-      prev = ids.get(k);
-    if (prev !== undefined) return (owner[prev] !== f && (owner[prev] = -2), prev);
-    const i = pts.push([p[0], p[1]]) - 1;
-    ids.set(k, i);
-    owner.push(f);
-    return i;
-  };
-  return { pts, owner, vertex };
+export interface SportEdge {
+  s: number;
+  m: number;
+  dz: number;
+  f: number;
+  j: boolean;
+  c: LngLat[];
 }
-export const addWalkJoins = <E>(
-  pts: LngLat[],
-  owner: number[],
-  out: E[][],
-  n: number,
-  foot: number,
-  edge: (i: number, j: number, m: number) => E,
-) => {
-  const within = spatialGrid(pts);
-  for (let i = 0; i < n; i++)
-    within(
-      pts[i],
-      JOIN_M,
-      (j, m) => j !== i && (owner[i] !== owner[j] || owner[i] === -2) && out[i].push(edge(i, foot + j, m)),
-    );
-  return within;
-};
-export function dijkstra<E extends { to: number; s: number }>(
-  out: E[][],
-  src: number,
-  stop = -1,
-  allow?: (e: E) => boolean,
+export type SportPath = { seconds: number; edges: SportEdge[] };
+
+export function sportNetwork<T>(
+  op: 'routes' | 'times' | 'reach' | 'stations',
+  { lifts, ...query }: Network & { from?: LngLat; starts?: LngLat[] },
 ) {
-  const best = new Float64Array(out.length).fill(Infinity),
-    via: (E & { from: number })[] = new Array(out.length),
-    heap: [number, number][] = [[0, src]];
-  best[src] = 0;
-  while (heap.length) {
-    const [s, v] = heap[0],
-      last = heap.pop()!;
-    if (heap.length) {
-      heap[0] = last;
-      for (let i = 0, l = 1; l < heap.length; l = 2 * i + 1) {
-        const m = l + 1 < heap.length && heap[l + 1][0] < heap[l][0] ? l + 1 : l;
-        if (heap[m][0] >= heap[i][0]) break;
-        [[heap[m], heap[i]], i] = [[heap[i], heap[m]], m];
-      }
-    }
-    if (s > best[v]) continue;
-    if (v === stop) break;
-    for (const e of out[v]) {
-      const t = s + e.s;
-      if ((allow && !allow(e)) || t >= best[e.to]) continue;
-      [best[e.to], via[e.to]] = [t, { ...e, from: v }];
-      heap.push([t, e.to]);
-      for (let i = heap.length - 1, p = (i - 1) >> 1; i > 0 && heap[p][0] > heap[i][0]; i = p, p = (i - 1) >> 1)
-        [heap[p], heap[i]] = [heap[i], heap[p]];
-    }
-  }
-  return { best, via };
+  const stations = lifts.map((l) => ({
+    name: l.n,
+    kind: l.k,
+    line: l.c,
+    seconds: l.s,
+    joined: !!l.j,
+    unconfirmed: !!l.u,
+  }));
+  return ask<T>({ network: { op, ...query, lifts: stations } });
+}
+
+export function sportPaths(query: Network & { from: LngLat }): SportPath[] {
+  type Step = Omit<SportEdge, 'c'> & { a: LngLat; b: LngLat; rev: boolean };
+  const paths = sportNetwork<{ seconds: number; edges: Step[] }[]>('routes', query);
+  return paths.map(({ seconds, edges }) => ({
+    seconds,
+    edges: edges.map(({ a, b, rev, ...e }) => {
+      const lift = query.lifts[e.f];
+      const c = lift ? (rev ? [...lift.c].reverse() : lift.c) : [a, b];
+      return { ...e, c };
+    }),
+  }));
 }
 type BaseLegLike = { kind: string; name: string; what?: string; m: number; s: number; c: LngLat[] };
 const joinLeg = <L extends BaseLegLike, X extends { m: number; s: number; c: LngLat[] }>(
@@ -235,17 +192,11 @@ export function mergeLegs<L extends BaseLegLike>(legs: L[], extra?: (prev: L, cu
   }
   return merged;
 }
-export function buildLegs<E extends { m: number; s: number; f: number; c: LngLat[]; j?: 1 }, L extends BaseLegLike>(
-  via: (E & { from: number })[],
-  S: number,
-  T: number,
-  make: (e: E) => L,
-  extend?: (leg: L, e: E) => void,
-  onMerge?: (prev: L, cur: L) => void,
-): L[] {
-  const edges: E[] = [],
-    legs: L[] = [];
-  for (let v = T; v !== S; v = via[v].from) edges.unshift(via[v]);
+export function buildLegs<
+  E extends { m: number; s: number; f: number; c: LngLat[]; j: boolean },
+  L extends BaseLegLike,
+>(edges: E[], make: (e: E) => L, extend?: (leg: L, e: E) => void, onMerge?: (prev: L, cur: L) => void): L[] {
+  const legs: L[] = [];
   let lastF = NaN;
   for (const e of edges) {
     const leg = legs.at(-1);
@@ -254,68 +205,57 @@ export function buildLegs<E extends { m: number; s: number; f: number; c: LngLat
   }
   return mergeLegs(legs, onMerge);
 }
-export function pickRouteOptions<D, R extends { s: number; hardest: D }>(
-  levels: readonly D[],
-  solve: (max: D) => R | null,
-  harder: (a: D, b: D) => boolean,
+export function pickRouteOptions<R extends { s: number; hardest: SkiDifficulty | number }>(
+  solved: (R | null)[],
+  ski: boolean,
 ): R[] {
-  const out: R[] = [];
-  for (const max of levels) {
-    const r = solve(max),
-      last = out.at(-1);
-    if (r && (!last || (r.s < last.s - 60 && harder(r.hardest, last.hardest)))) out.push(r);
-  }
-  return out;
+  const found = solved.filter((r): r is R => r != null);
+  const routes = found.map((r) => [
+    r.s,
+    typeof r.hardest === 'number' ? r.hardest : SKI_DIFFICULTIES.indexOf(r.hardest),
+  ]);
+  return ask<number[]>({ options: { ski, routes } }).map((i) => found[i]);
 }
-export function dedupPoints<T>(items: T[], llOf: (x: T) => LngLat, max = Infinity): T[] {
-  const out: T[] = [];
-  for (const x of items) if (out.length < max && !out.some((y) => distM(llOf(y), llOf(x)) < STATION_M)) out.push(x);
-  return out;
+export function sportStations(query: Network) {
+  return sportNetwork<{ f: number; seconds: number }[]>('stations', query).map(({ f, seconds }) => ({
+    ll: query.lifts[f].c.at(-1)!,
+    s: seconds,
+  }));
 }
 export function sortAreas<A extends { id: string; b: Box }>(
   list: A[],
-  p: LngLat,
+  point: LngLat,
   m: number,
   distOf: (a: A) => number,
 ): A[] {
-  const near = new Map<A, number>(),
-    size = (a: A) => (a.b[2] - a.b[0]) * (a.b[3] - a.b[1]);
-  for (const a of list) if (inBox(p, a.b, m)) near.set(a, distOf(a));
-  return [...near.keys()].sort(
-    (x, y) => near.get(x)! - near.get(y)! || +inBox(p, y.b) - +inBox(p, x.b) || size(x) - size(y),
-  );
+  const near = list.filter((a) => inBox(point, a.b, m));
+  const areas = near.map((a) => ({ bounds: a.b, distance: distOf(a) }));
+  return ask<number[]>({ rank: { point, areas } }).map((i) => near[i]);
 }
 type CablePart =
   { type: 'walk'; kind?: number } | { type: 'ride'; line: { category: string }; to?: StopCall; stops?: StopCall[] };
 type CablePlans = { best: { parts: readonly CablePart[] }; list: readonly { parts: readonly CablePart[] }[] };
-function firstCable(o: CablePlans): { parts: readonly CablePart[]; end: number } | null {
-  for (const j of [o.best, ...o.list]) {
-    let end = -1;
-    for (const [i, p] of j.parts.entries()) {
-      if (p.type !== 'ride') continue;
-      if (categoryMode(p.line.category) !== 'cable') break;
-      end = i;
-    }
-    if (end >= 0) return { parts: j.parts, end };
-  }
-  return null;
-}
-export const valleyStop = (o: CablePlans): StopCall | null =>
-  ((c) => (c ? ((c.parts[c.end] as { to?: StopCall }).to ?? null) : null))(firstCable(o));
-export const viaOnLifts = (o: CablePlans, via: { kanteId?: string } | null): boolean => {
-  const c = via && firstCable(o);
-  return (
-    !!c &&
-    c.parts
-      .slice(0, c.end + 1)
-      .some((p, i) =>
-        p.type === 'walk'
-          ? p.kind === WalkKind.TO_VIA
-          : !!via.kanteId &&
-            (p.stops || []).slice(0, i === c.end ? -1 : undefined).some((s) => s.quay?.stationId === via.kanteId),
-      )
+function firstCable(o: CablePlans, via?: string) {
+  const trips = [o.best, ...o.list];
+  const cable = trips.map((j) =>
+    j.parts.map((p) =>
+      p.type === 'walk'
+        ? { via: p.kind === WalkKind.TO_VIA }
+        : {
+            cable: categoryMode(p.line.category) === 'cable',
+            stops: via ? p.stops?.map((s) => s.quay?.stationId === via) : [],
+          },
+    ),
   );
+  const selected = ask<{ index: number; end: number; via: boolean } | null>({ cable });
+  return selected && { part: trips[selected.index].parts[selected.end], via: selected.via };
+}
+export const valleyStop = (o: CablePlans): StopCall | null => {
+  const part = firstCable(o)?.part;
+  return part?.type === 'ride' ? (part.to ?? null) : null;
 };
+export const viaOnLifts = (o: CablePlans, via: { kanteId?: string } | null): boolean =>
+  !!via && !!firstCable(o, via.kanteId)?.via;
 export const viaToTop = <V extends { lngLat: LngLat; kanteId?: string; stayS: number }>(
   via: V | null,
   top: LngLat,
@@ -327,9 +267,9 @@ export const upMin = (t: number) => Math.ceil(t / 60_000) * 60_000;
 export const lastStop = (c: { parts: readonly ({ type: 'ride'; to: StopCall } | { type: string })[] }) =>
   c.parts.flatMap((p) => (p.type === 'ride' && 'to' in p ? [p.to] : [])).at(-1) ?? null;
 export const quayKey = (q: { pos?: Parameters<typeof ll>[0] }) => ll(q.pos).join();
-export const skiSeason = (ms: number) => [12, 1, 2, 3, 4].includes(swissParts(ms).month);
+export const skiSeason = (ms: number) => ask<boolean>({ season: swissParts(ms).month });
 /** Whether ski lifts usually run at this time (08:30 to 16:30, Swiss time): their runs are open then too. */
-export const liftHours = (ms: number) => ((p) => ((m) => m >= 510 && m <= 990)(p.hour * 60 + p.minute))(swissParts(ms));
+export const liftHours = (ms: number) => ((p) => ask<boolean>({ liftHours: p.hour * 60 + p.minute }))(swissParts(ms));
 export const askedAt = (q: { date: string; time: string }, now: number) =>
   ((p) =>
     ((asked) => Math.max(now, Number.isFinite(asked) ? asked : now))(
@@ -340,11 +280,13 @@ export const loadedThere = <A>(named: A[], has: (a: A) => boolean, at: A[], tapp
   near: [tapped, ...at.filter((a) => a !== tapped)].filter((a): a is A => !!a && has(a)),
   lost: named.filter((a) => !has(a)),
 });
+function attempts(near: { b: Box }[], lost: { b: Box }[], start: PlanEnd | null, you: LngLat | null, margin: number) {
+  return ask<{ order: number[]; attempts: number; fallback: number | null; from: boolean }>({
+    areas: { near: near.map((a) => a.b), lost: lost.map((a) => a.b), start: start?.ll, you, margin },
+  });
+}
 export const triedIn = <A extends { b: Box }>(near: A[], start: PlanEnd | null, you: LngLat | null, m: number): A[] =>
-  ((begin) =>
-    ((holds) => (start ? near.filter(holds) : [...near.filter(holds), ...near.filter((a) => !holds(a))]))(
-      (a: A) => !!begin && inBox(begin, a.b, m),
-    ))(start?.ll ?? you);
+  attempts(near, [], start, you, m).order.map((i) => near[i]);
 export const startOn = (
   list: { b: Box }[],
   start: LngLat | null,
@@ -352,10 +294,9 @@ export const startOn = (
   you: LngLat | null,
   m: number,
 ) =>
-  ((held) =>
-    ((outside) => ({ outside, on: !outside && held(start ?? you) }))(
-      !!(start ?? tripStart ?? you) && !held(start ?? tripStart ?? you),
-    ))((p: LngLat | null) => !!p && list.some((a) => inBox(p, a.b, m)));
+  ask<{ outside: boolean; on: boolean }>({
+    start: { bounds: list.map((a) => a.b), start, trip: tripStart, you, margin: m },
+  });
 export function pickArea<A extends { b: Box }, R>(
   near: A[],
   lost: A[],
@@ -364,16 +305,14 @@ export function pickArea<A extends { b: Box }, R>(
   m: number,
   route: (a: A, from: LngLat) => R[],
 ): { area: A; from: PlanEnd | null; options: R[] } | null {
-  const begin = start?.ll ?? you,
-    tries = triedIn(near, start, you, m);
-  let best = { area: tries[0] ?? near[0], from: start, options: [] as R[] };
-  for (const a of tries) {
-    const f = start ?? (you && inBox(you, a.b, m) ? { title: 'your position', ll: you } : null),
-      options = f ? route(a, f.ll) : [];
-    if (a === tries[0] || options.length) best = { area: a, from: f, options };
-    if (options.length) return best;
-  }
-  return !near.length || lost.some((a) => !!begin && inBox(begin, a.b, m)) ? null : best;
+  const plan = attempts(near, lost, start, you, m);
+  const from = start ?? (plan.from && you ? { title: 'your position', ll: you } : null);
+  if (from)
+    for (const i of plan.order.slice(0, plan.attempts)) {
+      const options = route(near[i], from.ll);
+      if (options.length) return { area: near[i], from, options };
+    }
+  return plan.fallback == null ? null : { area: near[plan.fallback], from, options: [] };
 }
 type BikeParts = { parts: ({ type: 'walk' } | { type: 'ride'; legs: { bikes: Bikes }[] })[] };
 const bikesIn = (c: BikeParts) => c.parts.flatMap((p) => (p.type === 'ride' ? p.legs.map((l) => l.bikes) : []));

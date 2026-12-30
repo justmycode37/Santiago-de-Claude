@@ -36,6 +36,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BoardAndTripStateTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
+
+    @Test
+    fun rememberedCancellationsApplyToTopUpsUntilLiveDataReinstatesTheTrip() {
+        val cache = BoardCache()
+        val call = Departure.newBuilder().setTripId("a").setServiceDate("20261221").setSeq(2).setDep(500)
+        val live = DeparturesResponse.newBuilder().setRealtime(true)
+        cache.cancellations.mark(live.addDepartures(call.setCancelled(true)).build(), 100_000L)
+        val plan =
+            DeparturesResponse.newBuilder()
+                .addTopUps(QuayDepartures.newBuilder().addDepartures(call.setCancelled(false)))
+                .build()
+        assertTrue(mergeDepartures(cache.cancellations.mark(plan, 101_000L)).single().cancelled)
+        cache.cancellations.mark(live.clearDepartures().addDepartures(call).build(), 102_000L)
+        assertFalse(mergeDepartures(cache.cancellations.mark(plan, 103_000L)).single().cancelled)
+    }
 
     @Test
     fun mergeDeparturesDeduplicatesAndIncludesTopUps() {
@@ -290,10 +306,9 @@ class BoardAndTripStateTest {
         assertTrue(items[1].platformChanged)
         assertEquals(2, items[1].depDelayMin)
 
-        // occupancyForStop falls back to stop 1 when stop 2 has no occupancy
-        val chosenOcc = occupancyForStop(trip, selectedSeq = 2)
-        assertNotNull(chosenOcc)
-        assertEquals(OccupancyLevel.OCCUPANCY_LEVEL_HIGH, chosenOcc!!.second)
+        // Never use an earlier stop's forecast at the selected stop.
+        assertEquals(OccupancyLevel.OCCUPANCY_LEVEL_HIGH, items[0].occupancy?.second)
+        assertNull(items[1].occupancy)
     }
 
     @Test

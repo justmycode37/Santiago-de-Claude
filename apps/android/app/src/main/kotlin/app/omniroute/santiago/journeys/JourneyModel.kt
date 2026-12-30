@@ -1,5 +1,6 @@
 package app.omniroute.santiago.journeys
 
+import app.omniroute.santiago.board.formationRule
 import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.transfers.measuredChange
 import java.time.Instant
@@ -16,6 +17,8 @@ import kante.v1.StopCall
 import kante.v1.Walk
 import kante.v1.WalkKind
 import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONObject
 
 internal val swissZone: ZoneId = ZoneId.of("Europe/Zurich")
 private val clock = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).withZone(swissZone)
@@ -231,7 +234,7 @@ private fun Journey.withVias(parts: List<Part>): List<Part> {
     val out = parts.toMutableList()
     var from = 0
     for (v in viaList) {
-        val station = v.station.ifEmpty { v.place.id }
+        val station = v.place.id
         fun StopCall.isThere() = station.startsWith("st:") && !skipped && quay.stationId == station
         for (i in from..out.lastIndex) {
             val ride = out[i] as? Part.Ride ?: continue
@@ -259,27 +262,18 @@ internal data class TrainSplit(val next: RideLeg, val at: String, val destinatio
  */
 internal val Part.Ride.split: TrainSplit?
     get() {
-        fun key(name: String) =
-            name
-                .trim()
-                .replace(Regex("""\s+\((I|D|F|A)\)$"""), "")
-                .replace(Regex("""\s+"""), " ")
-                .lowercase(Locale.ROOT)
-        for ((before, next) in legs.zipWithNext()) {
-            val at = next.from.quay
-            if (
-                before.line.mode != Mode.MODE_RAIL ||
-                    next.line.mode != Mode.MODE_RAIL ||
-                    at.stationId.isEmpty() ||
-                    at.stationId != before.to.quay.stationId ||
-                    at.stationName.isEmpty()
-            )
-                continue
-            val ends = before.headsign.split('|').map(::key)
-            if (ends.size > 1 && "" !in ends && ends.distinct().size == ends.size && key(next.headsign) in ends)
-                return TrainSplit(next, at.stationName, next.headsign.trim())
+        if (legs.size < 2) return null
+        val input = legs.map { leg ->
+            JSONObject()
+                .put("rail", leg.line.mode == Mode.MODE_RAIL)
+                .put("stay", leg.stayOnBoard)
+                .put("from", leg.from.quay.stationId)
+                .put("to", leg.to.quay.stationId)
+                .put("station", leg.from.quay.stationName)
+                .put("headsign", leg.headsign)
         }
-        return null
+        val result = formationRule("split", JSONArray(input)) as? JSONObject ?: return null
+        return TrainSplit(legs[result.getInt("next")], result.getString("at"), result.getString("destination"))
     }
 
 /** The gap includes the walk, not a stay at a via. Spare time is what remains at the next platform. */

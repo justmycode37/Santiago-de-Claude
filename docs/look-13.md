@@ -10,9 +10,8 @@ file of the new one is loaded.
 **To go back for everyone**, change one line, `DEFAULT_LOOK` in `apps/web/src/shell/look.ts`, to `LOOK_OLD`, and publish. Who chose a
 look with `?look=…` keeps it. `apps/web/tests/test_look.mts` says what the default is and has to be changed with it.
 
-**What people had stays theirs.** Both looks read the same storage. Only one setting depends on the look: the live vehicles
-are on from the start for someone without saved settings, as in the iPhone app (`apps/web/src/shell/look-settings.ts`); saved settings are left
-alone, and with the old look they are as they were.
+Both appearances use the same saved settings. The live vehicle overlay starts enabled on a new install.
+A change of appearance preserves an explicit choice, including one made in another tab.
 
 **Its stylesheets** are two files named by their content: `look-shell-<hash>.css` (`apps/web/styles/shell.css`, before the page's own
 rules) and `look-pages-<hash>.css` (`search13`, `map13`, `now`, `explore`, `trip`, after them). `index.html` has a marker

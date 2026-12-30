@@ -4,6 +4,7 @@ import { KanteJourney, type Journey } from '../engine-journey.ts';
 import { KANTE } from '../engine.ts';
 import { distM } from '../geo.ts';
 import { nowMs } from '../now.ts';
+import { rulesNow } from '../rules.ts';
 import { SAVED_JOURNEYS, SAVED_PLACES, addFav } from '../saved-places.ts';
 import { SEARCH_HISTORY } from '../search-history.ts';
 import { SETTINGS } from '../settings.ts';
@@ -19,6 +20,7 @@ import { nowIcon } from './now-icons.ts';
 import { optionOf } from './now-option.ts';
 import { cardShell, type CardShell } from './now-card.ts';
 import {
+  cardPlan,
   cleanAnswers,
   GRACE_S,
   isDue,
@@ -35,7 +37,6 @@ import {
   type Place,
 } from './now-rules.ts';
 import type { Swipes } from './now-swipe.ts';
-import { goesTo } from './saved-card.ts';
 import {
   NOW_PINS,
   isSame,
@@ -76,18 +77,26 @@ export function cardsOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
   let cards: Card[] = [],
     here: LngLat | null = null,
     place: Place = { is: 'looking' },
-    kept = SEARCH_HISTORY.isOn() ? stillGood(ANSWERS_KEY.get(), Math.min(nowMs(), Date.now()) / 1000, false) : {};
+    kept: Record<string, Answer> = {},
+    opened = false;
   const plans = questions({ secs, passes }),
-    tried = new Map<string, number>(),
-    turns = new Map<string, number>();
-  let turn = 0,
-    askedWith = '',
+    tried = new Map<string, number>();
+  let askedWith = '',
+    paused = false,
     mine = false,
     undoToast = 0;
   // (with "Remember searches" off they are for this visit only)
   const store = () => (SEARCH_HISTORY.isOn() ? ANSWERS_KEY.set(kept) : ANSWERS_KEY.remove()),
     keep = () => ((kept = stillGood(kept, nowS())), store());
-  store();
+  // On a cold start, wait for the local selector before pruning any stored answers.
+  function openAnswers() {
+    if (opened || !rulesNow()) return;
+    opened = true;
+    if (SEARCH_HISTORY.isOn()) kept = stillGood(ANSWERS_KEY.get(), Math.min(nowMs(), Date.now()) / 1000, false);
+    store();
+  }
+  if (!SEARCH_HISTORY.isOn()) ANSWERS_KEY.remove();
+  openAnswers();
   /** The history was cleared or switched off: what tells where you go goes with it, and the way back too. */
   function forgetAll() {
     kept = {};
@@ -95,8 +104,7 @@ export function cardsOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
     hideToast(undoToast);
     tried.clear();
     plans.forget();
-    for (const c of cards)
-      Object.assign(c, { options: [], ways: [], asked: null, from: null }), turns.delete(c.target.id);
+    for (const c of cards) Object.assign(c, { options: [], ways: [], asked: null, from: null });
   }
   SEARCH_HISTORY.KEY.onChange(() => {
     if (!mine && !SEARCH_HISTORY.count()) forgetAll();
@@ -113,6 +121,8 @@ export function cardsOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
 
   /** Which cards there are; what is known of one stays. `inOrder`: the likeliest first, else each keeps its place. */
   function update(inOrder = false) {
+    openAnswers();
+    if (!opened) return;
     // (where Home was does not stay here once it is taken away in the settings)
     for (const role of ['home', 'work'] as const) if (kept[role] && !SAVED_PLACES.get(role)) delete kept[role], keep();
     const ms = nowMs(),
@@ -120,7 +130,7 @@ export function cardsOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
       wanted = targets({
         pins: pinList(),
         saved: SAVED_PLACES.list(),
-        taken: (p) => trips.some((s) => goesTo(s, p.ll, p.kanteId)),
+        journeys: trips.map(({ j }) => ({ ll: j.to.lngLat, kanteId: j.to.kanteId })),
         history: SEARCH_HISTORY.isOn() ? SEARCH_HISTORY.list() : [],
         here,
         hour: hourOf(ms),
@@ -142,40 +152,56 @@ export function cardsOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
         // (what is still being asked is for the old place)
         hideWay();
         tried.delete(id);
-        turns.delete(id);
         plans.forget(id);
       }
       return old ? Object.assign(old, { target }, known) : { target, ...known };
     });
   }
+  function cancel() {
+    paused = true;
+    for (const id of plans.cancel()) tried.delete(id);
+  }
   /** Asks for the cards that need it, side by side. */
-  async function refresh() {
+  async function refresh(reconnect = false) {
     const from = here,
       now = nowS();
-    if (!from || !online()) return;
+    if (!from || paused) return;
     const asks = JSON.stringify([KanteJourney.options(), SETTINGS.prefs().lessOutside]),
-      other = !!askedWith && askedWith !== asks,
-      own = ++turn;
-    askedWith = asks;
+      other = !!askedWith && askedWith !== asks;
+    if (online()) askedWith = asks;
     await Promise.all(
       cards
-        .filter(
-          (c) =>
-            other ||
-            plans.isDue(c.target.id) ||
+        .filter((c) =>
+          plans.due(
+            c.target.id,
             isDue(c.options, {
               asked: c.asked,
               tried: tried.get(c.target.id),
               moved: c.from && distM(from, c.from),
               now,
             }),
+            online(),
+            reconnect,
+            other,
+          ),
         )
         .map(async (c) => {
           const { id, to } = c.target;
           tried.set(id, now);
-          turns.set(id, own);
-          const got = await plans.ask(id, () => KanteJourney.plans(from, { lngLat: to.ll, kanteId: to.kanteId }));
-          if (turns.get(id) !== own) return; // (a newer question, or it was removed or forgotten meanwhile)
+          const got = await plans.ask(
+            id,
+            (signal) =>
+              KanteJourney.plans(
+                from,
+                { lngLat: to.ll, kanteId: to.kanteId },
+                undefined,
+                undefined,
+                undefined,
+                false,
+                cardPlan(signal),
+              ),
+            () => SEARCH_HISTORY.isOn(),
+          );
           const card = cards.find((x) => x.target.id === id);
           if (!card) return;
           if (got) {
@@ -185,13 +211,15 @@ export function cardsOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
                 return option ? [{ j, option }] : [];
               });
             Object.assign(card, { options: all.map((x) => x.option), ways: all.map((x) => x.j), asked: now, from });
-            kept[id] = {
-              options: card.options,
-              asked: now,
-              from,
-              to: { ll: to.ll, ...(to.kanteId && { kanteId: to.kanteId }) },
-            };
-            keep();
+            if (got.store) {
+              kept[id] = {
+                options: card.options,
+                asked: now,
+                from,
+                to: { ll: to.ll, ...(to.kanteId && { kanteId: to.kanteId }) },
+              };
+              keep();
+            }
           }
           draw();
           if (!got) wake();
@@ -211,7 +239,7 @@ export function cardsOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
 
   update(true);
   // (the history may have been cleared where this page was not there to hear it)
-  if (!SEARCH_HISTORY.isOn() || !SEARCH_HISTORY.count())
+  if (opened && (!SEARCH_HISTORY.isOn() || !SEARCH_HISTORY.count()))
     (kept = Object.fromEntries(Object.entries(kept).filter(([id]) => cards.some((c) => c.target.id === id)))), keep();
 
   // What a card looks like
@@ -427,7 +455,7 @@ export function cardsOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
         [back, gone] = byMyself(() => [takeAway(t), NOW_PINS.remove(t)]);
         delete kept[t.id];
         tried.delete(t.id);
-        turns.delete(t.id);
+        plans.forget(t.id);
         made.delete(t.id);
         cards = cards.filter((c) => c.target.id !== t.id);
         keep();
@@ -472,10 +500,16 @@ export function cardsOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
     update,
     refresh,
     draw,
-    close: () => (swipes.close(), hideWay()),
+    cancel,
+    close: () => {
+      cancel();
+      swipes.close();
+      hideWay();
+    },
     count: () => cards.length,
     /** `here`: known well enough to say when to leave. */
     look(at: LngLat | null, where: Place) {
+      paused = false;
       place = where;
       if (!(at && here && distM(at, here) < 10)) here = at;
     },

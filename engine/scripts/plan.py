@@ -14,41 +14,50 @@ hm = lambda t: datetime.datetime.fromtimestamp(t, tz()).strftime("%H:%M:%S")
 opt = lambda m, f: getattr(m, f) if m.HasField(f) else None
 args = [a for a in sys.argv[1:] if "=" not in a or a.startswith("st:")]
 kv = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a and not a.startswith("st:"))
-kante = Engine(kv.get("host", "http://localhost:8080"))
 
 
-def place(s):
+def place(kante, s):
     if s.startswith("st:"):
         return pb.PlaceRef(id=s)
     try:
         lat, lon = map(float, s.split(","))
         return pb.PlaceRef(pos=coord(lat, lon))
     except ValueError:
-        r = kante.search(q=s).results[0]
+        results = kante.search(q=s).results
+        if not results:
+            raise KanteError("NOT_FOUND", f"No place found for {s!r}")
+        r = results[0]
         return pb.PlaceRef(id=r.id, pos=r.pos, name=r.name)
 
 
-req = pb.PlanRequest(
-    to=place(args[1]),
-    options=pb.PlanOptions(
-        walk_speed=float(kv.get("speed", 1.3)),
-        stairs=pb.Stairs.Value("STAIRS_" + kv.get("stairs", "ok").upper()),
-        escalators=kv.get("escalators", "1") == "1",
-        wheelchair=kv.get("wheelchair", "0") == "1",
-        transfer_margin_s=int(kv.get("margin", 0)),
-        max_walk_min=float(kv.get("maxwalk", 20)),
-    ),
-)
-if "onboard" in kv:
-    req.onboard.trip_id, req.onboard.service_date = kv["onboard"].rsplit("@", 1)
-else:
-    getattr(req, "from").CopyFrom(place(args[0]))
-if len(args) > 2:
-    req.time = int(datetime.datetime.fromisoformat(args[2]).replace(tzinfo=tz()).timestamp())
-if kv.get("arrive") == "1":
-    req.arrive_by = True
+def plan(kante):
+    req = pb.PlanRequest(
+        to=place(kante, args[1]),
+        options=pb.PlanOptions(
+            walk_speed=float(kv.get("speed", 1.3)),
+            stairs=pb.Stairs.Value("STAIRS_" + kv.get("stairs", "ok").upper()),
+            escalators=kv.get("escalators", "1") == "1",
+            wheelchair=kv.get("wheelchair", "0") == "1",
+            transfer_margin_s=int(kv.get("margin", 0)),
+            max_walk_min=float(kv.get("maxwalk", 20)),
+        ),
+    )
+    if "onboard" in kv:
+        req.onboard.trip_id, req.onboard.service_date = kv["onboard"].rsplit("@", 1)
+    else:
+        getattr(req, "from").CopyFrom(place(kante, args[0]))
+    if len(args) > 2:
+        req.time = int(datetime.datetime.fromisoformat(args[2]).replace(tzinfo=tz()).timestamp())
+    if kv.get("arrive") == "1":
+        req.arrive_by = True
+    return kante.plan(req)
+
+
+if len(args) < 2:
+    sys.exit(__doc__)
 try:
-    res = kante.plan(req)
+    with Engine(kv.get("host", "http://localhost:8080")) as kante:
+        res = plan(kante)
 except KanteError as e:
     sys.exit(str(e))
 if kv.get("raw") == "1":

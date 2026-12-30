@@ -4,9 +4,12 @@
 //!
 //! docs/ar-matching.md says what the three apps did differently and why it is so here.
 
+mod boarding;
 pub mod display;
 pub mod door;
 mod follow;
+mod history;
+mod scan;
 pub mod sign;
 pub mod text;
 

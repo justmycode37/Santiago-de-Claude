@@ -1,5 +1,6 @@
 package app.omniroute.santiago.camera
 
+import app.omniroute.santiago.kante.StationIdentity
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.Platforms
@@ -12,7 +13,8 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
-import kotlin.math.sin
+import org.json.JSONArray
+import org.json.JSONObject
 
 internal data class CameraFix(val position: Coord, val accuracy: Float?)
 
@@ -53,7 +55,8 @@ internal fun Platforms.stopEdges(place: Place) =
 
 /** A changed unlabelled quay can still be resolved by the vehicle's departure bearing. */
 internal fun List<StopEdge>.departure(run: Due): StopEdge? {
-    if (run.quayLabel.isNotBlank()) return singleOrNull { it.label.equals(run.quayLabel, ignoreCase = true) }
+    val key = StationIdentity.key(run.quayLabel)
+    if (key.isNotEmpty()) return singleOrNull { StationIdentity.key(it.label) == key }
     if (size == 1) return first()
     if (!run.hasDepartBearing()) return null
     return singleOrNull { edge ->
@@ -70,48 +73,35 @@ internal fun roadSide(
     fix: CameraFix?,
     heading: Float?,
     seen: StopEdge?,
+    sight: Sight? = null,
 ): RoadSide? {
     if (mode != Mode.MODE_BUS && mode != Mode.MODE_TRAM) return null
     val accuracy = fix?.accuracy ?: return null
     if (accuracy > 30) return null
-    data class Pairing(
-        val first: StopEdge,
-        val second: StopEdge,
-        val offset: Double,
-        val width: Double,
-        val near: Double,
-    )
-    val candidates = mutableListOf<Pairing>()
-    val ground = edges.filter { it.bearing != null && (it.level == null || it.level == 0f) }
-    for ((i, left) in ground.withIndex()) for (right in ground.drop(i + 1)) {
-        val a = left.bearing ?: continue
-        val b = right.bearing ?: continue
-        if (abs(turn(a.toFloat(), b.toFloat())) < 150) continue
-        val theta = Math.toRadians(a.toDouble())
-        val e = fix.position.offset(left.position)
-        val f = fix.position.offset(right.position)
-        val across = (e.east - f.east) * cos(theta) - (e.north - f.north) * sin(theta)
-        val along = (e.east - f.east) * sin(theta) + (e.north - f.north) * cos(theta)
-        if (across !in 3.0..40.0 || abs(along) > 80) continue
-        val x = (e.east + f.east) * .5
-        val y = (e.north + f.north) * .5
-        val near = hypot(x, y)
-        if (near > 35 + accuracy) continue
-        candidates += Pairing(left, right, -x * cos(theta) + y * sin(theta), across, near)
+    if (edges.size < 2) return null
+    val posts = JSONArray()
+    for (edge in edges) {
+        posts.put(
+            JSONObject()
+                .put("ll", JSONArray().put(edge.position.lon).put(edge.position.lat))
+                .put("bearing", edge.bearing)
+                .put("level", edge.level?.toDouble()),
+        )
     }
-    val best = candidates.minByOrNull { it.near } ?: return null
-    if (candidates.any { it !== best && it.near <= best.near + 10 }) return null
-    val confidence = abs(best.offset) / max(accuracy, 3f)
-    val mine = if (best.offset > 0) best.first else best.second
-    val other = if (best.offset > 0) best.second else best.first
-    if (confidence >= 1.5) return RoadSide(mine, other, true)
-    if (
-        seen?.bearing != null &&
-            (seen == mine || seen == other) &&
-            heading != null &&
-            abs(turn(heading, (seen.bearing + 90f) % 360f)) < 40 &&
-            fix.position.offset(seen.position).metres > max(best.width * .6, accuracy.toDouble())
+    val question =
+        JSONObject()
+            .put("position", JSONArray().put(fix.position.lon).put(fix.position.lat))
+            .put("accuracy", accuracy.toDouble())
+            .put("heading", heading?.takeIf { it.isFinite() }?.toDouble())
+            .put("road", true)
+            .put("edges", posts)
+            .put("seen", seen?.let { edges.indexOf(it).takeIf { i -> i >= 0 } })
+    val result =
+        (if (sight != null) sight.ask("standing", question) else Sight().use { it.ask("standing", question) })
+            ?: return null
+    return RoadSide(
+        if (result.isNull("index")) null else edges[result.getInt("index")],
+        if (result.isNull("other")) null else edges[result.getInt("other")],
+        !result.getBoolean("maybe") && !result.getBoolean("unsure"),
     )
-        return RoadSide(if (seen == mine) other else mine, seen, false)
-    return if (confidence >= .8) RoadSide(mine, other, false) else RoadSide(null, null, false)
 }

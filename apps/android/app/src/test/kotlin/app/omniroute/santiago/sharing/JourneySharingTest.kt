@@ -446,6 +446,7 @@ class JourneySharingTest {
         val journey = testJourney()
         val original = buildShare(privateStart, target, journey)
         val saved = requireNotNull(bookmarkFor(original, journey))
+        assertNull(bookmarkFor(original.copy(vias = listOf(viaOf(station(7000), 600))), journey))
         assertEquals("Bern", saved.trip.from.name)
         assertEquals("${SLOID}7000", saved.trip.from.id)
         assertEquals(boarding, saved.trip.from.pos)

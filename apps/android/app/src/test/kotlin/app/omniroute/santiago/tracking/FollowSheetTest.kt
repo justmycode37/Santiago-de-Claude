@@ -40,6 +40,7 @@ import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.i18n.TranslateRules
 import app.omniroute.santiago.i18n.TranslationAssets
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.ui.LocalReducedMotion
 import app.omniroute.santiago.ui.SantiagoTheme
 import java.io.File
@@ -77,6 +78,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FollowSheetTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
 

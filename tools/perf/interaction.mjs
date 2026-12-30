@@ -11,6 +11,7 @@ import {
   errLine,
   jump,
   med,
+  measureEngine,
   pct,
   printProfile,
   r0,
@@ -59,32 +60,12 @@ const FOLLOW_FROM = [7.4475, 46.9479],
 const METRICS = ['ScriptDuration', 'TaskDuration', 'LayoutDuration', 'RecalcStyleDuration'];
 
 fs.mkdirSync(CACHE, { recursive: true });
-const index = new Map(),
-  TIMED = /\/(Plan|PlanWalk|Vehicles|Due|GetTrip)$/,
-  addIdx = (u, item) => index.set(u, [...(index.get(u) || []), item]);
-for (const f of fs.readdirSync(CACHE))
-  if (f.endsWith('.json')) {
-    const m = JSON.parse(fs.readFileSync(CACHE + f));
-    if (m.body64) addIdx(m.url, { key: f.slice(0, -5), body: Buffer.from(m.body64, 'base64') });
-  }
-function nearest(u, body) {
-  let best = null,
-    bestD = Infinity;
-  for (const c of index.get(u) || [])
-    if (c.body.length === body.length) {
-      let d = 0;
-      for (let i = 0; i < body.length; i++) if (c.body[i] !== body[i]) d++;
-      if (d < bestD) [bestD, best] = [d, c.key];
-    }
-  return bestD <= 12 ? best : null;
-}
 async function replay(route) {
   const req = route.request(),
     u = req.url();
-  if (/StreamVehicles/.test(u) || req.method() === 'OPTIONS') return route.continue();
+  if (req.method() === 'OPTIONS') return route.continue();
   const body = req.postDataBuffer() || Buffer.alloc(0);
-  let k = sha1(`${req.method()} ${u} ${sha1(body)}`);
-  if (!cacheRead(CACHE + k) && req.method() === 'POST' && TIMED.test(u)) k = nearest(u, body) || k;
+  const k = sha1(`${req.method()} ${u} ${sha1(body)}`);
   const hit = cacheRead(CACHE + k);
   if (hit) {
     if (!fast) await wait(hit.ms);
@@ -94,16 +75,14 @@ async function replay(route) {
         : route.fulfill({ status: hit.status, headers: hit.headers, body: fs.readFileSync(CACHE + k + '.bin') })
     ).catch(() => {});
   }
-  const t0 = Date.now(),
-    postMeta = req.method() === 'POST' ? { body64: body.toString('base64') } : {};
+  const t0 = Date.now();
   const save = (meta, bin) =>
-    cacheWrite(CACHE + k, { url: u, method: req.method(), ms: Date.now() - t0, ...postMeta, ...meta }, bin);
+    cacheWrite(CACHE + k, { url: u, method: req.method(), ms: Date.now() - t0, ...meta }, bin);
   try {
     const r = await route.fetch({ timeout: 8000 }),
       b = await r.body(),
       h = stripHeaders(r.headers());
     save({ status: r.status(), headers: h }, b);
-    if (req.method() === 'POST') addIdx(u, { key: k, body });
     return route.fulfill({ status: r.status(), headers: h, body: b }).catch(() => {});
   } catch {
     save({ failed: true }, '');
@@ -189,25 +168,7 @@ async function runWithPage(browser, fn) {
       goto,
       mapWait: { style: true },
       beforeGoto: async ({ page, cdp }) => {
-        page.__reqs = [];
-        const service = (u) =>
-          /Engine\/Search$/.test(u)
-            ? 'engine'
-            : /SearchServer/.test(u)
-              ? 'swisstopo'
-              : /photon/.test(u)
-                ? 'photon'
-                : null;
-        page.on(
-          'request',
-          (r) =>
-            service(r.url()) && page.__reqs.push({ r, sv: service(r.url()), t0: Date.now(), body: r.postDataBuffer() }),
-        );
-        const done = (r) => {
-          const x = page.__reqs.find((q) => q.r === r);
-          if (x) x.t1 = Date.now();
-        };
-        for (const ev of ['requestfinished', 'requestfailed']) page.on(ev, done);
+        await page.addInitScript(measureEngine);
         if (process.env.DEBUG) {
           page.on('requestfailed', (r) =>
             console.log('  failed:', r.method(), r.url().slice(0, 120), r.failure()?.errorText),
@@ -231,9 +192,7 @@ async function typeSearch(page, field, text) {
   await page.click(sel);
   await page.fill(sel, '');
   await page.waitForTimeout(300);
-  const tStart = await evalNow(page),
-    wall0 = Date.now(),
-    nReq = page.__reqs.length;
+  const tStart = await evalNow(page);
   for (const ch of text.slice(0, -1)) {
     await page.keyboard.type(ch);
     await page.waitForTimeout(KEY_MS);
@@ -250,35 +209,26 @@ async function typeSearch(page, field, text) {
     null,
     { polling: 50, timeout: 20000 },
   );
-  const res = await page.evaluate(
+  return page.evaluate(
     ([tStart, tKey]) => {
       const P = window.__perf,
         after = P.mut.filter(([t]) => t >= tKey);
       const first = after.find(([, rows, open, busy]) => rows > 0 && open && !busy),
-        lastM = after.at(-1);
+        lastM = after.at(-1),
+        searches = window.__engineCalls.filter((e) => e.method === 'Search' && e.startTime >= tStart),
+        end = searches.filter((e) => e.startTime >= tKey).at(-1)?.responseEnd;
       return {
         first: first ? first[0] - tKey : null,
         final: lastM ? lastM[0] - tKey : null,
         rows: lastM ? lastM[1] : 0,
         long: P.lt(tStart),
         maxEvent: P.ev(tStart, tKey + 3000),
-        keyWall: performance.timeOrigin + tKey,
+        engine: end == null ? null : end - tKey,
+        nEngine: searches.length,
       };
     },
     [tStart, tKey],
   );
-  const reqs = page.__reqs.slice(nReq).filter((x) => x.t0 >= wall0),
-    count = (sv) => reqs.filter((x) => x.sv === sv).length;
-  const utf = Buffer.from(text),
-    q = Buffer.concat([Buffer.from([0x0a, utf.length]), utf]);
-  const own = reqs.find((x) => x.sv === 'engine' && x.body?.indexOf(q) >= 0 && x.t1);
-  return {
-    ...res,
-    engine: own ? Math.max(0, own.t1 - res.keyWall) : null,
-    nEngine: count('engine'),
-    nSwisstopo: count('swisstopo'),
-    nPhoton: count('photon'),
-  };
 }
 const pickFirst = (page) =>
   page.locator('#results li[role=option]:not(.on-map)').first().locator('.title').first().tap();
@@ -332,16 +282,14 @@ async function journeyPhase(page) {
         const P = window.__perf,
           t = P.tap > t0 ? P.tap : t0,
           s = P.routeSets.filter((x) => x >= t);
-        const plan = performance
-          .getEntriesByType('resource')
-          .find((e) => /Engine\/Plan$/.test(e.name) && e.startTime >= t);
+        const plan = window.__engineCalls.find((e) => e.method === 'Plan' && e.startTime >= t);
         return {
           shown: shown == null ? null : shown - t,
           refined: s.length ? s.at(-1) - t : null,
           draws: s.length,
           long: P.lt(t),
           ask: plan ? plan.startTime - t : null,
-          answer: plan ? plan.responseEnd - t : null,
+          answer: plan?.responseEnd != null ? plan.responseEnd - t : null,
         };
       },
       [t0, shown],
@@ -487,16 +435,15 @@ async function boardPhase(page) {
       const { tilted, ...stats } = await page.evaluate((t0) => {
         const P = window.__perf,
           tap = P.tap > t0 ? P.tap : t0;
-        const dep = performance
-          .getEntriesByType('resource')
-          .filter((e) => /Engine\/Departures$/.test(e.name) && e.startTime >= tap);
+        const dep = window.__engineCalls.filter((e) => e.method === 'Departures' && e.startTime >= tap);
+        const ends = dep.map((e) => e.responseEnd).filter((t) => t != null);
         return {
           tilted: window.map.getPitch() > 0,
           card: P.popAt ? P.popAt - tap : null,
           rows: P.rowsAt ? P.rowsAt - tap : null,
           n: document.querySelectorAll('.pf-pop .pf-list li').length,
           asks: dep.length,
-          answer: dep.length ? Math.max(...dep.map((e) => e.responseEnd)) - tap : null,
+          answer: ends.length ? Math.max(...ends) - tap : null,
           long: P.lt(tap),
           maxEvent: P.ev(tap - 5),
         };
@@ -759,20 +706,10 @@ const fmtSets = (xs) =>
 const TABLES = [
   [
     'search',
-    `SEARCH (ms after the last key, a key every ${KEY_MS} ms; median)  first  engine   final  rows  maxEvent  long   requests: engine swisstopo photon`,
+    `SEARCH (ms after the last key, a key every ${KEY_MS} ms; median)  first  engine   final  rows  maxEvent  long   worker calls`,
     24,
     'q',
-    [
-      'first:29',
-      'engine:7',
-      'final:7',
-      'rows:5r',
-      'maxEvent:9',
-      'long#:5r',
-      'nEngine:17r',
-      'nSwisstopo:9r',
-      'nPhoton:6r',
-    ],
+    ['first:29', 'engine:7', 'final:7', 'rows:5r', 'maxEvent:9', 'long#:5r', 'nEngine:17r'],
   ],
   [
     'journey',
@@ -862,12 +799,8 @@ for (const [phase, header, labelW, keyField, rawCols] of TABLES) {
       flat('engine'),
       ' final',
       flat('final'),
-      ' requests per run: engine',
+      ' local calls per run',
       avg('nEngine'),
-      'swisstopo',
-      avg('nSwisstopo'),
-      'photon',
-      avg('nPhoton'),
     );
   }
   if (phase === 'follow') console.log('  pill:', all.map((r) => r.follow?.state).join(' | '));

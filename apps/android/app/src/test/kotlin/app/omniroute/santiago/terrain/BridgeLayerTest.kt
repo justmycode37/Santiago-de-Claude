@@ -14,6 +14,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BridgeLayerTest {
+    @get:org.junit.Rule val sceneRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val cam = TerrainCamera(0.0, 0.0, 790.0, 15.75, 55.0, 0.0)
     private val bern = WorldFrame(46.9507, 7.4513)
 

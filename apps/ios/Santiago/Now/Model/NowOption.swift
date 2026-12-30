@@ -38,32 +38,58 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
 
     /// Under this many seconds late it can still be reached.
     static let grace = 30.0
-    /// Further than this from where it was asked it has to be asked again: "Leave in" counts the walk to the stop.
-    static let movedM = 200.0
-
     /// On foot all the way: it leaves whenever you do.
     var isWalk: Bool { line == nil }
-    /// Seen at `now`: a walk starts then and arrives later by as much.
-    private func seen(at now: Double) -> NowOption {
-        guard isWalk, leave < now else { return self }
-        var o = self
-        (o.leave, o.arrive) = (now, now + arrive - leave)
-        return o
+
+    struct Context: Encodable {
+        let place: String
+        let known, precise: Bool
+        let offset, within: Double?
+        let online, failed: Bool
     }
 
-    /// The one to take now: of those that can still be reached the first to arrive, and of two that arrive together the later start.
+    struct Decision: Decodable {
+        struct Choice: Decodable {
+            let index: Int
+            let leave, arrive: Double
+        }
+        enum Says: String, Decodable { case finding, notFound, rough, searching, option, noWay, offline, failed }
+        let choice: Choice?
+        let due, dim: Bool?
+        let says: Says?
+        let why: NowShown.Note.Why?
+
+        func option(_ all: [NowOption]) -> NowOption? {
+            guard let choice, all.indices.contains(choice.index) else { return nil }
+            var o = all[choice.index]
+            (o.leave, o.arrive) = (choice.leave, choice.arrive)
+            return o
+        }
+    }
+
+    static func read(_ all: [NowOption], now: Double, asked: Double? = nil, tried: Double? = nil,
+                     moved: Double? = nil, shown: Context? = nil) -> Decision?
+    {
+        struct Times: Encodable { let leave, arrive: Double, walk: Bool }
+        struct Query: Encodable {
+            let ways: [Times]
+            let now: Double
+            let asked, tried, moved: Double?
+            let shown: Context?
+        }
+        let ways = all.map { Times(leave: $0.leave, arrive: $0.arrive, walk: $0.isWalk) }
+        let query = Query(ways: ways, now: now, asked: asked, tried: tried, moved: moved, shown: shown)
+        return Rules.ask(.now, ["options": query])
+    }
+
     static func next(_ all: [NowOption], now: Double) -> NowOption? {
-        all.map { $0.seen(at: now) }.filter { $0.leave >= now - grace }.min { ($0.arrive, -$0.leave) < (
-            $1.arrive,
-            -$1.leave
-        ) }
+        read(all, now: now)?.option(all)
     }
 
     /// Whole minutes until it is time to leave, rounded down: nobody is told a minute they do not have. Counted to the minute it is in, so
     /// that every countdown steps as the clock does (`MinuteTicks`). nil an hour or more before, when the time of day says more.
     static func minutes(_ leave: Double, now: Double) -> Int? {
-        let s = (leave / 60).rounded(.down) * 60 - now
-        return s >= 3600 ? nil : max(0, Int((s / 60).rounded(.down)))
+        Rules.ask(.reminders, ["minutes": ["leave": leave, "now": now]])
     }
 
     /// The day of a time of day that is not today's: "tomorrow".
@@ -72,22 +98,13 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
         return SwissTime.date(day) == SwissTime.date(now) ? nil : SwissTime.dayLabel(day, now: now, inSentence: true)
     }
 
-    /// Asked again after this long, and at once when none can be reached any more.
-    static let freshS = 90.0
-    /// After no answer it is tried again after this long; on the way somewhere, where "here" is always another place, too.
-    static let restS = 20.0, movingRestS = 15.0
+    /// Also used by saved journey cards.
+    static let restS = 20.0
 
-    /// Whether a card is asked for now. `asked`: when its last answer came, `tried`: when it was last asked for, `moved`: how far you are
-    /// from where the answer was for.
-    static func isDue(_ all: [NowOption], asked: Double?, tried: Double?, moved: Double?, now: Double) -> Bool {
-        if let moved, moved > movedM, tried.map({ abs(now - $0) >= movingRestS }) ?? true { return true }
-        if let tried, abs(now - tried) < restS { return false }
-        return isDue(all, asked: asked, now: now)
-    }
-    static func isDue(_ all: [NowOption], asked: Double?, now: Double) -> Bool {
-        guard let asked else { return true }
-        // (the clock can be set back; and where there was no way at all, not at every look)
-        return abs(now - asked) >= freshS || (!all.isEmpty && next(all, now: now) == nil && now - asked >= 5)
+    static func isDue(_ all: [NowOption], asked: Double?, tried: Double? = nil, moved: Double? = nil,
+                      now: Double) -> Bool
+    {
+        read(all, now: now, asked: asked, tried: tried, moved: moved)?.due == true
     }
 }
 

@@ -5,8 +5,8 @@ import app.omniroute.santiago.journeys.choosing
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.held
 import app.omniroute.santiago.journeys.leftOut
-import app.omniroute.santiago.journeys.mergeJourneyPage
 import app.omniroute.santiago.journeys.missed
+import app.omniroute.santiago.journeys.reconcile
 import app.omniroute.santiago.journeys.runsForward
 import app.omniroute.santiago.journeys.swissZone
 import app.omniroute.santiago.kante.LocalEngine
@@ -187,7 +187,7 @@ internal suspend fun NowQuery.loadOutcome(
     var page = 0
     while (true) {
         val request = prior?.let { base.toBuilder().setPage(it.earlier).build() } ?: base
-        val chosen = choosing(request, lessOutside, saved?.rides, prior?.choice)
+        val chosen = choosing(request, lessOutside, saved?.rides, prior?.choice) ?: return NowLoad.Unavailable()
         // Even a normal local Plan can download map pieces specific to a private address.
         val result = askWithin(9_000) { ask("CachedPlan", chosen.toByteArray(), true) }
         if (result is LocalEngine.Answer.Refused && result.code == 5) {
@@ -202,7 +202,9 @@ internal suspend fun NowQuery.loadOutcome(
                 return NowLoad.Unavailable()
             }
         live = live && result.isLive
-        val merged = prior?.let { mergeJourneyPage(it, response, earlier = true) } ?: response
+        val merged =
+            if (prior == null) response
+            else response.reconcile(prior, earlier = true)?.plan ?: return NowLoad.Unavailable()
         val answer = NowAnswer(this, merged, live, page)
         if (
             evening == null ||

@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.i18n.instructionText
+import app.omniroute.santiago.kante.StationIdentity
 import app.omniroute.santiago.transfers.PLATFORM_CHANGED
 import app.omniroute.santiago.transfers.StationSection
 import app.omniroute.santiago.transfers.canViewTransfer
@@ -578,6 +579,7 @@ internal fun WalkBlock(
     change: Transfer? = null,
     transferMarginS: Int = 0,
     focused: Boolean = false,
+    maxWalkMin: Int? = null,
 ) {
     val kj = kjColors()
     val walk = part.walk
@@ -645,9 +647,7 @@ internal fun WalkBlock(
             val toQ = it.after.from.quay
             fromQ.stationId.isNotEmpty() &&
                 fromQ.stationId == toQ.stationId &&
-                fromQ.label.isNotBlank() &&
-                toQ.label.isNotBlank() &&
-                fromQ.label != toQ.label
+                StationIdentity.changed(fromQ.label, toQ.label)
         } == true
 
     TlWalkRow(timeLabel = duration(walk.durationS), showIcon = true) {
@@ -790,7 +790,8 @@ internal fun WalkBlock(
         }
 
         if (long) {
-            KjSpareChip(tr("Longer than your maximum walk"), SpareLevel.TIGHT)
+            val limit = maxWalkMin?.takeIf { it > 0 }?.let { " — $it min" }.orEmpty()
+            KjSpareChip(tr("Longer than your maximum walk") + limit, SpareLevel.TIGHT)
         }
         if (walk.estimatedDuration && spareUi == null) {
             Notice(tr("Walk estimated"))
@@ -876,9 +877,10 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
     val before = change.before.to.quay
     val after = change.after.from.quay
     val sameStation = before.stationId.isNotEmpty() && before.stationId == after.stationId
-    val samePlatform = sameStation && before.label.isNotBlank() && before.label == after.label
-    val sectorChange =
-        samePlatform && before.sectors.isNotBlank() && after.sectors.isNotBlank() && before.sectors != after.sectors
+    val samePlatform = sameStation && StationIdentity.same(before.label, after.label)
+    val fromSectors = StationIdentity.sectors(before.label, before.sectors)
+    val toSectors = StationIdentity.sectors(after.label, after.sectors)
+    val sectorChange = samePlatform && fromSectors.isNotBlank() && toSectors.isNotBlank() && fromSectors != toSectors
     val samePoint =
         !change.missingPath && samePlatform && before.id.isNotEmpty() && before.id == after.id && !sectorChange
     val spareUi = if (!change.missingPath) rememberTransferSpare(change, transferMarginS) else null
@@ -915,7 +917,7 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
 
     val title =
         when {
-            sectorChange -> platformName(before) + " · " + tr("Sectors") + " " + before.sectors + " → " + after.sectors
+            sectorChange -> platformName(before) + " · " + tr("Sectors") + " " + fromSectors + " → " + toSectors
             sameStation && before.label.isNotEmpty() && after.label.isNotEmpty() ->
                 tr("Change to") + " " + platformName(after)
             else -> {
@@ -935,8 +937,7 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
                 }
             }
         }
-    val showPlatformPair =
-        sameStation && before.label.isNotEmpty() && after.label.isNotEmpty() && before.label != after.label
+    val showPlatformPair = sameStation && StationIdentity.changed(before.label, after.label)
     val subMeta =
         listOfNotNull(
                 if (!showPlatformPair && sameStation && before.label.isNotEmpty() && after.label.isNotEmpty()) {

@@ -9,6 +9,10 @@ import Testing
 ///
 /// `open` are the faults a trip is known to have still: none may come to them, and one that is repaired is to be taken out.
 @Suite(.serialized) struct TripReplayTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     private typealias Kind = TripJudge.Kind
     private static let noon = Town.noon
 

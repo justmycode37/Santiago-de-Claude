@@ -41,6 +41,14 @@ function backend(area: Area): Backend | null {
     return null;
   }
 }
+/** For read-modify-write operations, only null means that the key is absent. */
+export function readRaw(name: string, area: Area = 'local'): string | null | undefined {
+  try {
+    return backend(area)?.getItem(name);
+  } catch {
+    return undefined;
+  }
+}
 function notify(area: Area, name: string | null, elsewhere: boolean) {
   for (const set of name === null ? [...listeners[area].values()] : [listeners[area].get(name)])
     for (const fn of [...(set || [])])
@@ -80,7 +88,7 @@ export function defineKey<T>(name: string, spec: KeySpec<T>): Key<T> {
     area,
     get() {
       try {
-        const raw = backend(area)?.getItem(name),
+        const raw = readRaw(name, area),
           v = raw != null ? spec.parse(raw) : undefined;
         if (v !== undefined) return v;
       } catch {}

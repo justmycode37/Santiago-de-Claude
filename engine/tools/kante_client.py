@@ -1,10 +1,11 @@
-"""gRPC-Web client for Kante (engine/proto/kante/v1/engine.proto). Needs stdlib + google.protobuf."""
+"""Kante evaluation client. Queries run through the Rust WebAssembly program in engine/client/program."""
 
-import re, struct, sys, urllib.error, urllib.request
+import base64, json, re, struct, subprocess, sys, threading, time, urllib.error, urllib.request, weakref
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "pb"))
 from google.protobuf import json_format  # noqa: E402
+from google.protobuf.message import DecodeError  # noqa: E402
 from kante.v1 import engine_pb2 as pb  # noqa: E402
 
 __all__ = [
@@ -24,6 +25,10 @@ __all__ = [
     "flat_walk",
 ]
 AGENT, SERVICE, HOP_PRECISION = "santiago-de-claude-tools/1.0", pb.DESCRIPTOR.services_by_name["Engine"], 5
+LOCAL = pb.DESCRIPTOR.services_by_name["LocalEngine"]
+REMOTE = frozenset(("GetMeta", "GetFormation"))
+METHODS = {**LOCAL.methods_by_name, **{name: SERVICE.methods_by_name[name] for name in REMOTE}}
+PIPE = Path(__file__).resolve().parents[1] / "client" / "pipe.mjs"
 CODES = (
     "OK CANCELLED UNKNOWN INVALID_ARGUMENT DEADLINE_EXCEEDED NOT_FOUND ALREADY_EXISTS PERMISSION_DENIED RESOURCE_EXHAUSTED "
     "FAILED_PRECONDITION ABORTED OUT_OF_RANGE UNIMPLEMENTED INTERNAL UNAVAILABLE DATA_LOSS UNAUTHENTICATED"
@@ -181,49 +186,147 @@ def _frames(read):
         yield head[0], body
 
 
+def _code(code):
+    if isinstance(code, int) and 0 <= code < len(CODES):
+        return CODES[code]
+    if isinstance(code, str) and code in CODES:
+        return code
+    if isinstance(code, str) and code.isdigit() and len(code) <= 2:
+        return _code(int(code))
+    return "UNKNOWN"
+
+
 def _status(fields):
     if (code := fields.get("grpc-status")) in (None, "0"):
         return None
-    name = CODES[int(code)] if code.isdigit() and int(code) < len(CODES) else "UNKNOWN"
-    return KanteError(name, urllib.request.unquote(fields.get("grpc-message", "")))
+    return KanteError(_code(code), urllib.request.unquote(fields.get("grpc-message", "")))
 
 
 class Engine:
+    """One local session per source. The optional WASM and live inputs follow engine/client/local.mjs."""
+
+    _methods = {_snake(m.name): m for m in METHODS.values()}
+
     def __init__(self, base="http://127.0.0.1:8080", timeout=60, agent=AGENT):
-        self.base, self.timeout, self.agent = base.rstrip("/"), timeout, agent
-        self._methods = {_snake(m.name): m for m in SERVICE.methods}
+        self.source = str(base)
+        self.base, self.timeout, self.agent = self.source.split(",", 1)[0].rstrip("/"), timeout, agent
+        self._lock = threading.Lock()
+        self._worker = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    @staticmethod
+    def _stop(worker):
+        # EOF lets pipe.mjs free its Rust session. Bound shutdown even if WASM is stuck.
+        try:
+            try:
+                worker.stdin.close()
+            except BrokenPipeError:
+                pass
+            worker.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            worker.kill()
+            worker.wait()
+        finally:
+            worker.stdout.close()
+
+    def _release(self):
+        if self._worker is not None:
+            self._worker = None
+            self._cleanup()
+
+    def close(self):
+        with self._lock:
+            self._release()
+
+    def _local(self, method, body, timeout):
+        # Measure queued time too. A timed-out waiter must never kill another caller's request.
+        deadline = time.monotonic() + timeout
+        if timeout <= 0 or not self._lock.acquire(timeout=timeout):
+            raise KanteError("DEADLINE_EXCEEDED", "Local engine busy")
+        try:
+            if self._worker is None or self._worker.poll() is not None:
+                self._release()
+                try:
+                    self._worker = subprocess.Popen(
+                        ["node", str(PIPE), self.source], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+                    )
+                except OSError as exc:
+                    raise KanteError("UNAVAILABLE", "Node is required to run the local engine") from exc
+                self._cleanup = weakref.finalize(self, Engine._stop, self._worker)
+            worker = self._worker
+            timer = threading.Timer(deadline - time.monotonic(), worker.kill)
+            timer.start()
+            try:
+                worker.stdin.write((json.dumps([method, base64.b64encode(body).decode()]) + "\n").encode())
+                worker.stdin.flush()
+                line = worker.stdout.readline()
+                if not line:
+                    raise EOFError()
+                data, code, detail = json.loads(line)
+                if data is not None:
+                    return base64.b64decode(data, validate=True)
+            except (OSError, EOFError) as exc:
+                expired = time.monotonic() >= deadline
+                self._release()
+                if expired:
+                    raise KanteError("DEADLINE_EXCEEDED", "Local engine timed out") from exc
+                raise KanteError("UNAVAILABLE", "Local engine exited") from exc
+            except (ValueError, TypeError) as exc:
+                self._release()
+                raise KanteError("DATA_LOSS", "Invalid local reply") from exc
+            except BaseException:
+                # Interrupting an in-flight request leaves its answer unread. Never reuse the pipe.
+                self._release()
+                raise
+            finally:
+                timer.cancel()
+                timer.join()
+            raise KanteError(_code(code) if code else "UNAVAILABLE", detail or "No local answer")
+        finally:
+            self._lock.release()
 
     def __getattr__(self, name):
-        if (m := self.__dict__.get("_methods", {}).get(name)) is None:
+        if (m := self._methods.get(name)) is None:
             raise AttributeError(name)
-        req_cls, res_cls = getattr(pb, m.input_type.name), getattr(pb, m.output_type.name)
-        streaming = m.server_streaming if hasattr(m, "server_streaming") else name.startswith("stream_")
+        req_cls = getattr(pb, m.input_type.name)
 
         def call(request=None, **fields):
-            ans = self._call(m.name, request if request is not None else req_cls(**fields), res_cls)
-            return ans if streaming else self._first(ans, m.name)
+            return self.call(m.name, request if request is not None else req_cls(**fields))
 
         return call
 
-    @staticmethod
-    def _first(answers, method):
-        if not (ans := list(answers)):
-            raise KanteError("INTERNAL", f"{method}: no answer")
-        return ans[0]
-
     def ask(self, method, body, timeout=None):
-        m = SERVICE.methods_by_name[method]
-        return as_dict(
-            self._first(
-                self._call(
-                    m.name, message(getattr(pb, m.input_type.name), body), getattr(pb, m.output_type.name), timeout
-                ),
-                method,
-            )
-        )
+        m = METHODS.get(method)
+        if m is None:
+            raise KanteError("UNIMPLEMENTED", method)
+        return as_dict(self.call(method, message(getattr(pb, m.input_type.name), body), timeout))
 
-    def _call(self, method, req, response_class, timeout=None):
-        body = req.SerializeToString()
+    def call(self, method, request, timeout=None):
+        m = METHODS.get(method)
+        if m is None:
+            raise KanteError("UNIMPLEMENTED", method)
+        if getattr(request, "DESCRIPTOR", None) is not m.input_type:
+            raise KanteError("INVALID_ARGUMENT", f"{method} requires {m.input_type.name}")
+        timeout = self.timeout if timeout is None else timeout
+        body = request.SerializeToString()
+        response_class = getattr(pb, m.output_type.name)
+        try:
+            if method in LOCAL.methods_by_name:
+                return response_class.FromString(self._local(method, body, timeout))
+            return self._remote(method, body, response_class, timeout)
+        except DecodeError as exc:
+            raise KanteError("DATA_LOSS", "Invalid protobuf reply") from exc
+
+    def _remote(self, method, body, response_class, timeout):
+        if method not in REMOTE:
+            raise KanteError("UNIMPLEMENTED", method)
+        if not self.base.startswith(("http://", "https://")):
+            raise KanteError("UNAVAILABLE", f"{method} requires an HTTP origin")
         hdrs = {
             "Content-Type": "application/grpc-web+proto",
             "X-Grpc-Web": "1",
@@ -234,29 +337,33 @@ class Engine:
             f"{self.base}/kante.v1.Engine/{method}", struct.pack(">BI", 0, len(body)) + body, hdrs
         )
         try:
-            r = urllib.request.urlopen(http, timeout=timeout or self.timeout)
+            with urllib.request.urlopen(http, timeout=timeout) as response:
+                return self._answer(response, response_class)
         except urllib.error.HTTPError as e:
-            raise _status({k.lower(): v for k, v in e.headers.items()}) or KanteError(
-                "UNAVAILABLE", f"HTTP {e.code}"
-            ) from None
+            with e:
+                raise _status({k.lower(): v for k, v in e.headers.items()}) or KanteError(
+                    "UNAVAILABLE", f"HTTP {e.code}"
+                ) from None
         except (urllib.error.URLError, OSError) as e:
             raise KanteError("UNAVAILABLE", str(getattr(e, "reason", e))) from None
-        return self._answers(r, response_class)
 
     @staticmethod
-    def _answers(r, response_class):
-        with r:
-            headers = {k.lower(): v for k, v in r.headers.items()}
-            if "grpc-status" in headers:
-                if err := _status(headers):
+    def _answer(r, response_class):
+        headers = {k.lower(): v for k, v in r.headers.items()}
+        if "grpc-status" in headers:
+            raise _status(headers) or KanteError("DATA_LOSS", "Missing result")
+        answer = None
+        for flag, data in _frames(r.read):
+            if flag == 0x80:
+                trailers = _trailers(data)
+                if "grpc-status" not in trailers:
+                    raise KanteError("DATA_LOSS", "Missing final status")
+                if err := _status(trailers):
                     raise err
-                return
-            for flag, data in _frames(r.read):
-                if flag & 1:
-                    raise KanteError("INTERNAL", "a compressed frame (none was asked for)")
-                if flag & 0x80:
-                    if err := _status(_trailers(data)):
-                        raise err
-                    return
-                yield response_class.FromString(data)
-            raise KanteError("UNAVAILABLE", "the answer ended without its status")
+                if answer is None or r.read(1):
+                    raise KanteError("DATA_LOSS", "Expected one unary reply")
+                return response_class.FromString(answer)
+            if flag != 0 or answer is not None:
+                raise KanteError("DATA_LOSS", "Invalid unary frame")
+            answer = data
+        raise KanteError("UNAVAILABLE", "The answer ended without its status")

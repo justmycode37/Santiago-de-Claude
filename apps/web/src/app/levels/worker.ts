@@ -1,4 +1,5 @@
 // Reads a station's model and makes of it what the map draws of its levels (scene.ts), away from the page: the largest take half a second.
+import { loadRulesFrom } from '../../rules.ts';
 import { decodeLayout, type LayoutPack } from '../../station-layout-decode.ts';
 import { sceneOf, type Scene } from './scene.ts';
 
@@ -7,6 +8,7 @@ export interface LevelsAsk {
   key: string;
   /** Its model and its solid, or its plan. */
   urls: string[];
+  rules: string;
 }
 export type LevelsAnswer = { id: number; scene: Scene | null } | { id: number; error: string };
 interface Self {
@@ -35,7 +37,7 @@ async function read({ key, urls }: LevelsAsk): Promise<{ model: StationModel; so
 }
 own.onmessage = async ({ data }) => {
   try {
-    const { model, solid } = await read(data),
+    const [{ model, solid }] = await Promise.all([read(data), loadRulesFrom(data.rules)]),
       scene = sceneOf(model, solid);
     own.postMessage(
       { id: data.id, scene },

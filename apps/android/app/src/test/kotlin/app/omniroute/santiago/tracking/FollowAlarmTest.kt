@@ -10,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FollowAlarmTest {
+    @get:org.junit.Rule val applicationRules = app.omniroute.santiago.kante.SharedRules.use()
     private val start = TestTrips.T * 1000L
     private val model = TestTrips.model()
     private val alert = TimetableAlerts.stopAlerts(model, 0, false, start).single()
@@ -213,13 +214,14 @@ class FollowAlarmTest {
         val now = start + 700_000
         val state = describe(model, Tracker(), null, now, Extras())
         assertTrue(state.getOffNext)
-        assertFalse(FollowPolicy.getOffDue(FollowPrefs(), state, now))
-        assertTrue(FollowPolicy.getOffDue(FollowPrefs(), state.copy(gps = true), now))
-        assertTrue(FollowPolicy.getOffDue(FollowPrefs(), state, alert.atMs))
-        assertFalse(FollowPolicy.getOffDue(FollowPrefs(), state, alert.untilMs))
-        assertFalse(FollowPolicy.getOffDue(FollowPrefs(alightBuzz = false), state, alert.atMs))
-        assertFalse(FollowPolicy.getOffDue(FollowPrefs(), state.copy(missedLeg = 1), alert.atMs))
-        assertFalse(FollowPolicy.getOffDue(FollowPrefs(), state.copy(offRoute = true), alert.atMs))
+        fun due(at: Long): Boolean {
+            val tracker = Tracker()
+            tracker.update(model, null, at)
+            return tracker.view!!.getBoolean("due")
+        }
+        assertFalse(due(now))
+        assertTrue(due(alert.atMs))
+        assertFalse(due(alert.untilMs))
     }
 
     @Test

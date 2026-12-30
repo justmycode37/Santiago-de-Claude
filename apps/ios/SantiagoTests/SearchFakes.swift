@@ -3,16 +3,14 @@ import Foundation
 import XCTest
 @testable import Santiago
 
-/// Stand-ins for the engine, the public services and the map's tiles.
+/// Stand-ins for the engine and the map's tiles.
 nonisolated final class FakeEngine: SearchEngine, @unchecked Sendable {
     private let lock = NSLock()
-    private var _down = false, _alone = false, _asked: [Kante_V1_SearchRequest] = [], _quiet = 0
+    private var _down = false, _asked: [Kante_V1_SearchRequest] = [], _quiet = 0
     private var _answer: @Sendable (Kante_V1_SearchRequest) async throws -> [Kante_V1_Place] = { _ in [] }
     private var _reverse: @Sendable (Kante_V1_ReverseRequest) -> Kante_V1_Place? = { _ in nil }
 
     var isDown: Bool { get { lock.withLock { _down } } set { lock.withLock { _down = newValue } } }
-    /// The one in the app answers: the server is away.
-    var isAlone: Bool { get { lock.withLock { _alone } } set { lock.withLock { _alone = newValue } } }
     var asked: [Kante_V1_SearchRequest] { get { lock.withLock { _asked } } set { lock.withLock { _asked = newValue } } }
     var quietAsks: Int { lock.withLock { _quiet } }
     func answers(_ a: @escaping @Sendable (Kante_V1_SearchRequest) async throws -> [Kante_V1_Place]) {
@@ -23,10 +21,6 @@ nonisolated final class FakeEngine: SearchEngine, @unchecked Sendable {
     }
 
     var isAvailable: Bool { !isDown }
-    var knownMeta: Kante_V1_Meta? { .init() }
-    func ready() async -> Kante_V1_Meta? {
-        knownMeta
-    }
     func search(_ r: Kante_V1_SearchRequest, quiet: Bool) async throws -> Kante_V1_SearchResponse {
         let a = lock.withLock { _asked.append(r); if quiet { _quiet += 1 }; return _answer }
         if isDown { throw KanteError(reason: .down) }
@@ -37,29 +31,6 @@ nonisolated final class FakeEngine: SearchEngine, @unchecked Sendable {
     func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place {
         guard !isDown, let p = lock.withLock({ _reverse })(r) else { throw KanteError(reason: .down) }
         return p
-    }
-}
-
-/// The public services by a part of their address; what is not there fails. Remembers what was asked.
-nonisolated final class FakeWeb: @unchecked Sendable {
-    private let lock = NSLock()
-    private var _asked: [String] = [], _answers: [(String, String)]
-    init(_ answers: [(String, String)] = []) {
-        _answers = answers
-    }
-    var asked: [String] { get { lock.withLock { _asked } } set { lock.withLock { _asked = newValue } } }
-    var answers: [(String, String)] { get { lock.withLock { _answers } } set { lock.withLock { _answers = newValue } } }
-    func has(_ part: String) -> Bool {
-        asked.contains { $0.contains(part) }
-    }
-    var web: SearchWeb {
-        SearchWeb { url, _ in
-            let s = url.absoluteString
-            let a = self.lock
-                .withLock { () -> String? in self._asked.append(s); return self._answers.first { s.contains($0.0) }?.1 }
-            guard let a else { throw SearchHTTP.Failure(status: 503) }
-            return Data(a.utf8)
-        }
     }
 }
 

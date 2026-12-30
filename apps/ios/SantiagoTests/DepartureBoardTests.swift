@@ -6,6 +6,10 @@ import XCTest
 /// A stop's board: which boarding point each departure is at, what is kept of it, and what is asked for
 /// (apps/web/src/engine-departures.ts, apps/web/tests/test_engine_journeys.mts).
 final class DepartureBoardTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private let a = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44), b = CLLocationCoordinate2D(
         latitude: 46.95,
         longitude: 7.4404
@@ -194,7 +198,7 @@ final class DepartureBoardTests: XCTestCase {
         XCTAssertEqual(now, [false, false])
         // over: nothing is known of it any more
         _ = try await off(true, [departure("qA", 1, 5, cancelled: true)])
-        clock.t += 5 * 60 + KnownCancellations.afterS + 1
+        clock.t += 5 * 60 + 61
         now = try await off(false, planned)
         XCTAssertEqual(now, [false, false])
     }

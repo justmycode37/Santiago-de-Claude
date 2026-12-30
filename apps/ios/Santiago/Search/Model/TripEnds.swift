@@ -101,15 +101,12 @@ struct TripEnds {
     }
 
     private func remember(_ p: AppPlace) {
-        if let hp = p.historyPlace, hp.origin != "pin" { history.record(place: hp) }
+        if let hp = p.historyPlace { history.record(place: hp) }
     }
 
     private func rememberTrip(from: AppPlace?, to: AppPlace) {
-        if let from = from?.historyPlace, let to = to.historyPlace, from.origin != "pin",
-           to.origin != "pin"
-        { history.record(.trip(
-            from: from,
-            to: to
-        )) }
+        if let from = from?.historyPlace, let to = to.historyPlace {
+            history.record(.trip(from: from, to: to))
+        }
     }
 }

@@ -105,11 +105,8 @@ async fn answer(
     (head, body).into_response()
 }
 
-/// Only where there are files for a browser (`dir`, from `kante client`): without them nobody has a use for the rest.
+/// Serve the release verified during startup alongside the live overlays.
 pub fn routes(app: Arc<App>, dir: &std::path::Path) -> Router {
-    if !dir.join("release.json").exists() {
-        return Router::new();
-    }
     let files = Arc::new(Files {
         app,
         trips: OnceLock::new(),

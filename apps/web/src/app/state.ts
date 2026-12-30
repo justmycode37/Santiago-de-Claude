@@ -1,4 +1,5 @@
 // Shared mutable page state accessed across app modules (DOM-free for offline tests).
+import { STARTUP } from '../startup-policy.ts';
 import type { SearchCategory } from './categories.ts';
 import type { Journey, JourneyOptions, JourneyRide } from '../engine-journey.ts';
 import type { MapGroupKey } from '../map-layers.ts';
@@ -35,7 +36,7 @@ export type JourneyTab = 'pt' | 'walk';
 export type JourneyMoreDir = 'earlier' | 'later';
 
 /** How old a position may be and still count as where you are, when no newer one comes. */
-export const YOU_MS = 15 * 60000;
+export const YOU_MS = STARTUP.positionRecentMs;
 export const ownEnds = (dest: JourneyDest, origin: JourneyOrigin | null) => ({
   to: dest.own || dest,
   origin: origin?.query ? origin.own || null : origin,
@@ -94,8 +95,6 @@ export const tracking = {
   /** The last position good enough to tell on the trip of these steps; `astray`: it had you off the way, or your ride gone without you. Only here, never stored. */
   sure: null as { steps: JourneyStep[]; ll: LngLat; acc: number; t: number; astray: boolean } | null,
   autoStep: 0,
-  fixAt: 0,
-  jump: null as { km: number; at: number; n: number } | null,
   userPickedAt: 0,
   /** The ride they have got off, by the vehicle's place and theirs, and the one they have to get off now (own-ride.ts). */
   gotOff: null as JourneyRide | null,

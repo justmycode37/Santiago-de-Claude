@@ -4,11 +4,15 @@ A line is shown in the colour it is known by: Bern's tram 9 is yellow, Zürich's
 same colour is on its badge, on its ride on the map and in the timeline, and on its vehicle among the live vehicles
 (the pictogram, and from zoom 15 the vehicle's body).
 
+The Rust library embeds one table for all clients and server previews. Rebuild the library after updating it.
+The checked-in table was built on 2026-11-30 from the operators’ own material, © OpenStreetMap contributors (ODbL)
+and the opentransportdata.swiss timetable-2026-gtfs2020, version 20261125.
+
 ## Where the colours come from
 
 No official open data set has them: the national GTFS timetable has no `route_color`, ATLAS's line directory has
 none, and the HRDF export has them for Lausanne's tl only. So they come from two places, joined by
-`tools/build-line-colors.mts` into `apps/web/src/line-color-data.ts`:
+`tools/build-line-colors.mts` into `engine/rust/crates/line/src/line-colors.json`:
 
 1. **The operators' own material** (`tools/line-colors-official.json`): what each operator or tariff network
    publishes itself. It counts first.
@@ -128,13 +132,13 @@ to the land round its stops and keep no route whole). They are downloaded once t
 Before December 2026 the build asked Overpass. Compared on the extracts' date (8 December 2026, Overpass asked for that
 moment with `[date:…]`): the same 11,318 relations with the same tags, the same centre for all but 30 (trains to
 Berlin or Hamburg and long cycle routes, which reach beyond the regions read; they change no line), and
-`apps/web/src/line-color-data.ts` byte for byte the same, 1,842 lines of 126 operators. The Swiss extract alone gives 8 lines
+`engine/rust/crates/line/src/line-colors.json` byte for byte the same, 1,842 lines of 126 operators. The Swiss extract alone gives 8 lines
 fewer: Südbadenbus 7302, 7307, 7309 (Rheinfelden to Schopfheim), Sibra 4, 5, 11 (Annecy) and LIECHTENSTEINmobil
 N1, N4, networks wholly beyond the border that the timetable lists nevertheless.
 
 ## Lines without a colour
 
-`lineColor()` (`apps/web/src/app/journey-steps.ts`) asks the table by the operator and the line's name ("S7", then "7"), and
+[The Rust palette](../engine/rust/crates/line/src/palette.rs) asks the table by the operator and the line's name ("S7", then "7"), and
 by where the ride goes where the operator has several lines of that name.
 A line it does not have is shown as its kind is in Switzerland:
 
@@ -145,7 +149,7 @@ A line it does not have is shown as its kind is in Switzerland:
 
 ## On the page
 
-`apps/web/src/line-colors.ts` turns a colour into what is drawn (`colorsOf()`):
+Rust returns the colours for each surface.
 
 - **Badges** keep the line colour on both themes. The label uses the supplied text colour when it meets 4.5:1
   contrast. Otherwise it uses white, dark ink or black to reach that minimum.

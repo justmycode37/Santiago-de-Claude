@@ -2,6 +2,7 @@ package app.omniroute.santiago.transfers
 
 import android.content.Context
 import app.omniroute.santiago.journeys.swissDate
+import app.omniroute.santiago.kante.StationIdentity
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -19,8 +20,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal fun Quay.stationUic() =
-    StationCatalog.uicOf(stationId) ?: StationCatalog.uicOf(sloid) ?: StationCatalog.uicOf(id)
+internal fun Quay.stationUic() = StationIdentity.uic(stationId, sloid, id)
 
 internal fun Quay.stationRef(): StationRouter.StopRef? {
     val uic = stationUic() ?: return null

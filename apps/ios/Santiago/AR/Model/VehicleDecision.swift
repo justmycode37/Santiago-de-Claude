@@ -31,7 +31,9 @@ nonisolated extension Sight {
     struct Words: Encodable { var at: Double, capturedAt: Double, texts: [SeenText], remember: Bool }
     struct Target: Encodable { var at: Double, road = true }
     struct Crop: Decodable { var index: Int? }
+    struct Labels: Decodable { var tracks: [Track] }
     struct Track: Decodable {
+        var kind: VehicleLabel.Kind?
         var index: Int, id: Int
         var answer: Shown?
         var frames: Int?
@@ -62,14 +64,15 @@ nonisolated final class DisplayMatcher {
         board: [Sight.Departure],
         ranks: [Double] = [],
         before: [String],
-        at: Double = 0
+        at: Double = 0,
+        boarding: Sight.Boarding? = nil
     ) -> Sight.View? {
         departures = [ride] + board
         self.ranks = [0] + ranks
         self.before = before
         let view: Sight.View? = sight.ask(
             "departures",
-            Sight.Departures(departures: departures, wanted: 0, before: before, at: at)
+            Sight.Departures(departures: departures, wanted: 0, before: before, at: at, boarding: boarding)
         )
         displays = view?.displays ?? departures.map { _ in nil }
         return view
@@ -89,7 +92,7 @@ nonisolated final class DisplayMatcher {
     }
 
     /// One name for the displays it can be, the likeliest in view first; one destination when they all go there.
-    private func other(_ s: Sight.Shown) -> OtherDisplay? {
+    func other(_ s: Sight.Shown) -> OtherDisplay? {
         if s.departures.isEmpty {
             // (a stop of the ride itself, where no departure ends by the timetable)
             guard let i = s.endsBefore, before.indices.contains(i), let ride = departures.first else { return nil }

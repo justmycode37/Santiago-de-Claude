@@ -10,6 +10,7 @@ import Foundation
 nonisolated struct JourneyStations: Sendable {
     typealias Point = Station3DPoint
     let timeline: JourneyTimeline?
+    private let allowsFormation: Bool
     /// Where you are, unless the trip starts somewhere you chose.
     var user: CLLocationCoordinate2D?
     var startIsChosen = false
@@ -20,10 +21,12 @@ nonisolated struct JourneyStations: Sendable {
 
     init(
         _ t: JourneyTimeline?,
+        allowsFormation: Bool = false,
         user: CLLocationCoordinate2D? = nil,
         startIsChosen: Bool = false,
         destination: CLLocationCoordinate2D? = nil
     ) {
+        self.allowsFormation = allowsFormation
         timeline = t; self.user = user; self.startIsChosen = startIsChosen; self.destination = destination
     }
 
@@ -43,19 +46,8 @@ nonisolated struct JourneyStations: Sendable {
         guard let t = timeline, t.steps.indices.contains(i), t.steps[i].isFoot else { return nil }
         let st = t.steps[i], day = st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) }
         if let c = core(i, from: user) {
-            var board: StationTrain?, alight: StationTrain?
-            if st.kind == .walk ? st.next != nil : st.next.flatMap({ Self.key(t.rides[$0].from) }) == c
-                .key
-            { board = st.nextRide.flatMap { train(
-                $0,
-                .board
-            ) } }
-            if st.kind == .walk ? st.next == nil : st.from.flatMap({ Self.key(t.rides[$0].to) }) == c
-                .key
-            { alight = st.prevRide.flatMap { train(
-                $0,
-                .alight
-            ) } }
+            let board = c.board ? st.nextRide.flatMap { train($0, .board) } : nil
+            let alight = c.alight ? st.prevRide.flatMap { train($0, .alight) } : nil
             return Station3DRequest(
                 stationID: c.key,
                 from: c.from,
@@ -243,7 +235,19 @@ nonisolated struct JourneyStations: Sendable {
         return w.from.pos.coordinate
     }
 
-    private struct Core { var key: String; var from: Point; var to: Point }
+    private struct Core {
+        var key: String, from: Point, to: Point
+        var alight: Bool, board: Bool
+    }
+
+    private struct End: Encodable {
+        var key: String?
+        var platform: Bool, position: Bool, edge: Bool, outside: Bool
+    }
+    private struct Selection: Decodable {
+        enum Source: String, Decodable { case outside, position, platform, spot }
+        var key: String, from: Source, to: Source
+    }
 
     private func at(_ c: CLLocationCoordinate2D, _ label: String?) -> Point {
         .coordinate(
@@ -256,11 +260,7 @@ nonisolated struct JourneyStations: Sendable {
         let ref = QuayText.label(c) ?? p?.edge?.ref ?? "",
             pos = p?.coordinate ?? (c.quay.hasPos ? c.quay.pos.coordinate : nil), level = p?.edge?.level
         if ref.isEmpty { return Point(latitude: pos?.latitude, longitude: pos?.longitude, level: level) }
-        var out = Point.platform(uic: c.uic, ref: ref, at: pos, level: level)
-        // (the ride's line on the map ends there, so the walk begins there: `pos` is the middle of its sectors, where they are known. Where only the station's
-        // own position is known, it says nothing of where on the platform)
-        out.isSpot = pos != nil && c.quay.precision == .edge
-        return out
+        return Point.platform(uic: c.uic, ref: ref, at: pos, level: level)
     }
     private func rideStep(_ n: Int?) -> JourneyStep? {
         n.flatMap { n in
@@ -272,30 +272,42 @@ nonisolated struct JourneyStations: Sendable {
     private func core(_ i: Int, from user: CLLocationCoordinate2D? = nil) -> Core? {
         guard let t = timeline else { return nil }
         let st = t.steps[i]
-        if st.kind == .walk, let n = st.next {
-            let ride = t.rides[n], to = end(ride.from, rideStep(st.nextRide)?.depAt),
-                here = startIsChosen || st.via != nil ? nil : user
-            guard let key = Self.key(ride.from), let start = here ?? st.lines.first?.first else { return nil }
-            let far = to.coordinate.map { km(start, $0) > Self.nearKm } ?? false
-            let label = far ? String(localized: "the way in") : here != nil ? nil : st.via != nil ? t.vias(at: st)
-                .first?.place.title ?? String(localized: "Via") : String(localized: "the start")
-            return Core(key: key, from: at(start, label), to: to)
+        guard st.isFoot else { return nil }
+        let change = st.kind == .change
+        let a = change || st.next == nil ? st.from.map { t.rides[$0].to } : nil
+        let b = st.next.map { t.rides[$0].from }
+        let off = a.map { end($0, rideStep(st.prevRide)?.arrAt) }
+        let on = b.map { end($0, rideStep(st.nextRide)?.depAt) }
+        let here = startIsChosen || st.via != nil ? nil : user
+        let start = change ? st.off : here ?? st.lines.first?.first
+        let goal = change ? st.on : (st.via == .to ? t.vias(at: st).first.map {
+            CLLocationCoordinate2D(latitude: $0.place.latitude, longitude: $0.place.longitude)
+        } ?? st.end : destination) ?? st.lines.last?.last
+        func facts(_ call: Kante_V1_StopCall?, _ p: Point?, _ outside: CLLocationCoordinate2D?) -> End {
+            End(key: call.flatMap(Self.key), platform: p?.ref != nil, position: p?.coordinate != nil,
+                edge: call?.quay.precision == .edge, outside: outside != nil)
         }
-        if st.kind == .walk {
-            guard let n = st.from, let key = Self.key(t.rides[n].to),
-                  let goal = (st.via == .to ? t.vias(at: st).first.map { CLLocationCoordinate2D(
-                      latitude: $0.place.latitude,
-                      longitude: $0.place.longitude
-                  ) } ?? st.end : destination) ?? st.lines.last?.last else { return nil }
-            return Core(key: key, from: end(t.rides[n].to, rideStep(st.prevRide)?.arrAt), to: at(goal, st.toName))
+        let ends = ["from": facts(a, off, start), "to": facts(b, on, goal)]
+        guard let choice = Rules.ask(.ways, ["transfer": ends], as: Selection.self) else { return nil }
+        func selected(_ source: Selection.Source, _ point: Point?, _ outside: CLLocationCoordinate2D?,
+                      _ label: @autoclosure () -> String?) -> Point?
+        {
+            if source == .outside { return outside.map { at($0, label()) } }
+            guard var point else { return nil }
+            point.isSpot = source == .spot
+            return point
         }
-        guard st.kind == .change, let p = st.from, let n = st.next else { return nil }
-        let a = t.rides[p].to, b = t.rides[n].from, ka = Self.key(a), kb = Self.key(b)
-        guard let key = kb ?? ka else { return nil }
-        let from = ka == key ? end(a, rideStep(st.prevRide)?.arrAt) : st.off.map { at($0, a.stopName) }
-        let to = kb == key ? end(b, rideStep(st.nextRide)?.depAt) : st.on.map { at($0, b.stopName) }
-        guard let from, let to else { return nil }
-        return Core(key: key, from: from, to: to)
+        func startLabel() -> String? {
+            if change { return a?.stopName }
+            if let start, let to = on?.coordinate,
+               km(start, to) > Self.nearKm { return String(localized: "the way in") }
+            if here != nil { return nil }
+            if st.via != nil { return t.vias(at: st).first?.place.title ?? String(localized: "Via") }
+            return String(localized: "the start")
+        }
+        guard let from = selected(choice.from, off, start, startLabel()),
+              let to = selected(choice.to, on, goal, change ? b?.stopName : st.toName) else { return nil }
+        return Core(key: choice.key, from: from, to: to, alight: choice.from != .outside, board: choice.to != .outside)
     }
 
     // MARK: - Trains
@@ -359,13 +371,6 @@ nonisolated struct JourneyStations: Sendable {
         }
         let board = end(bc, step.depAt, bh), alight = end(ac, step.arrAt, ah), leg = role == .board ? first : last,
             section = TrainSplit(legs: r.legs)?.destination
-        func level(_ o: Kante_V1_OccupancyLevel)
-            -> Int?
-        {
-            switch o { case .low: 1; case .medium: 2; case .high: 3; default: nil }
-        }
-        let o1 = bc.hasOccupancy ? level(bc.occupancy.first) : nil,
-            o2 = bc.hasOccupancy ? level(bc.occupancy.second) : nil
         var out = StationTrain(
             id: [first.tripID, first.serviceDate, board.uic, alight.uic, section ?? ""].joined(separator: "|"),
             mode: mode,
@@ -373,15 +378,14 @@ nonisolated struct JourneyStations: Sendable {
             board: board,
             alight: alight
         )
+        out.fromPublicPlan = allowsFormation && t.journey.fromPublicPlan
         out.through = r.legs.count == 1
         out.number = leg.hasNumber ? leg.number : ""
-        out.trip = leg.tripID.isEmpty ? nil : leg.tripID
-        out.tripDay = leg.serviceDate.isEmpty ? nil : leg.serviceDate
         out.operatorName = leg.line.operator; out.category = leg.line.category; out.line = leg.line.name; out
             .headsign = first.headsign
-        out.section = section; out.day = first.serviceDate
+        out.section = section; out.day = leg.serviceDate.isEmpty ? first.serviceDate : leg.serviceDate
         out.departure = (bc.timetabledDep ?? bc.expectedDep).map(Double.init)
-        out.occupancy = o1 != nil || o2 != nil ? TrainCrowd(first: o1, second: o2) : nil
+        out.occupancy = TrainCrowd.forecast(bc)
         if bc.live, let d = bc.expectedDep, let a = bc.timetabledDep { out.delayS = Double(d) - Double(a) }
         return out
     }

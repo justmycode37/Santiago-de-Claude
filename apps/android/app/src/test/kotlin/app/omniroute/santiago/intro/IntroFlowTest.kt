@@ -8,6 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IntroFlowTest {
+    @get:org.junit.Rule val applicationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     @Test
     fun welcomeLeadsToTheDemoOrStraightToTheQuestions() {
         assertEquals(IntroStep.Show(IntroPage.Demo), IntroFlow.forward(IntroPage.Welcome))

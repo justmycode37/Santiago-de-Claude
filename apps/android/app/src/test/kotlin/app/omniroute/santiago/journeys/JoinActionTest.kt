@@ -42,6 +42,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w360dp-h640dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class JoinActionTest {
+    @get:org.junit.Rule val applicationRules = app.omniroute.santiago.kante.SharedRules.use()
     @get:Rule val ui = createEmptyComposeRule()
 
     @Test

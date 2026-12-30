@@ -2,16 +2,11 @@
 import XCTest
 @testable import Santiago
 
-/// The search against the web app's own: recorded answers of the engine and Photon for queries people typed
-/// (tools/search-eval), and the rows the web made of them. The rows of the app must be the same, in the same order.
-///
-/// `Fixtures/search-replay.json` has a few of the cases (recorded once from the web app's tools/search-eval, December 2026, without
-/// swisstopo's rows: it is asked only when the engine does not answer); with SEARCH_REPLAY=<file> another recording is run. (Its "web",
-/// the public services' answers by address, is read by itself, as it is: `JSONDecoder` takes long for JSON of any shape.)
+/// Replay the web recording with its local engine messages and bundled map tiles.
+/// The original recording stays intact. Third-party lookups are forbidden even on a miss.
 final class SearchReplayTests: XCTestCase {
     struct Recording: Decodable {
-        /// The engine's answers as messages (base64): `GetMeta`, and `Search` by its request.
-        var meta: String
+        /// The engine’s recorded Search responses, keyed by request.
         var engine: [String: String]
         var cases: [Case]
         /// The kinds of place and the bundled places the cases find; nil: the tiles of `map-places/`.
@@ -73,10 +68,8 @@ final class SearchReplayTests: XCTestCase {
     }
 
     nonisolated final class Engine: SearchEngine, @unchecked Sendable {
-        let knownMeta: Kante_V1_Meta?
         let answers: [String: String]
-        init(_ r: Recording) throws {
-            knownMeta = try Kante_V1_Meta(serializedBytes: Data(base64Encoded: r.meta) ?? Data())
+        init(_ r: Recording) {
             // Older recordings keyed even name queries by their location. Only the recording knows that point.
             answers = Dictionary(r.engine.map { key, value in
                 var fields = key.components(separatedBy: "|")
@@ -85,10 +78,6 @@ final class SearchReplayTests: XCTestCase {
             }, uniquingKeysWith: { first, _ in first })
         }
         var isAvailable: Bool { true }
-        var isAlone: Bool { false }
-        func ready() async -> Kante_V1_Meta? {
-            knownMeta
-        }
         static func key(_ r: Kante_V1_SearchRequest) -> String {
             [
                 r.q,
@@ -101,6 +90,8 @@ final class SearchReplayTests: XCTestCase {
             ].joined(separator: "|")
         }
         func search(_ r: Kante_V1_SearchRequest, quiet: Bool) async throws -> Kante_V1_SearchResponse {
+            // Early recordings have only the main search, with no separate category index.
+            if !r.tags.isEmpty, answers[Self.key(r)] == nil { return .init() }
             guard let a = answers[Self.key(r)], let data = Data(base64Encoded: a) else { throw KanteError(
                 reason: .down,
                 message: Self.key(r)
@@ -138,15 +129,6 @@ final class SearchReplayTests: XCTestCase {
         }
     }
 
-    nonisolated private static func webKey(_ url: URL) -> String {
-        let c = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        return "\(url.host() ?? "")\(url.path())|" + (c?.queryItems ?? []).filter { $0.name != "lang" }
-            .map {
-                "\($0.name)=\($0.name == "radius" ? String(format: "%.2f", Double($0.value ?? "") ?? 0) : $0.value ?? "")"
-            }
-            .sorted { Array($0.utf16).lexicographicallyPrecedes(Array($1.utf16)) }.joined(separator: "|")
-    }
-
     /// The platforms by station and sign, as the map finds them.
     nonisolated private static func finder(_ stops: [String: Recording.Stop]) -> KanteSearch.PlatformFinder {
         @Sendable func key(_ ref: String) -> String {
@@ -179,23 +161,13 @@ final class SearchReplayTests: XCTestCase {
         StoppedClock().stop(for: self) // (every source has its say, however long it takes)
         let other = ProcessInfo.processInfo.environment["SEARCH_REPLAY"].map { URL(fileURLWithPath: $0) }
         let file = try Data(contentsOf: other ?? Self.folder.appendingPathComponent("Fixtures/search-replay.json"))
-        let r = try JSONDecoder().decode(Recording.self, from: file), engine = try Engine(r)
-        let recorded =
-            try XCTUnwrap((try JSONSerialization.jsonObject(with: file) as? [String: Any])?["web"] as? [String: Any])
-        let answers = try Dictionary(recorded.map { key, answer in
-            let fields = key.components(separatedBy: "|")
-            let name = fields.first == "photon.komoot.io/api/"
-            let parts = fields.filter { part in
-                !name || !["lat=", "lon=", "zoom=", "location_bias_scale="].contains { part.hasPrefix($0) }
-            }
-            return (
-                parts.joined(separator: "|"),
-                try JSONSerialization.data(withJSONObject: answer, options: .fragmentsAllowed)
-            )
-        }, uniquingKeysWith: { first, _ in first })
-        let web = SearchWeb { url, _ in
-            guard let a = answers[Self.webKey(url)] else { throw SearchHTTP.Failure(status: 599) }
-            return a
+        let r = try JSONDecoder().decode(Recording.self, from: file), engine = Engine(r)
+        // In the original recording map tiles have kind "place". Geocoder results have
+        // origin "place" with a different kind, such as "health". Compare every local row.
+        let cases = r.cases.map { item in
+            var item = item
+            if other == nil { item.rows.removeAll { $0.origin == "place" && $0.kind != "place" } }
+            return item
         }
         let all = r
             .cats == nil ?
@@ -226,7 +198,7 @@ final class SearchReplayTests: XCTestCase {
                 next += 1
                 group.addTask { (
                     i,
-                    await Self.difference(r.cases[i], tiles: tiles[i], engine: engine, web: web, platforms: platforms)
+                    await Self.difference(cases[i], tiles: tiles[i], engine: engine, platforms: platforms)
                 ) }
             }
             for _ in 0 ..< 8 { add() }
@@ -237,12 +209,11 @@ final class SearchReplayTests: XCTestCase {
         if other != nil { print("REPLAY \(r.cases.count - wrong.count) of \(r.cases.count) the same") }
     }
 
-    /// The first row that is not the web's; nil when all are.
+    /// The first difference in order or labels among the locally available results.
     private static func difference(
         _ c: Recording.Case,
         tiles: Tiles,
         engine: Engine,
-        web: SearchWeb,
         platforms: @escaping KanteSearch.PlatformFinder
     ) async -> String? {
         let at = LatLon(lat: c.at[1], lon: c.at[0]), dLat = c.km / 2.0.squareRoot() / 111.195,
@@ -260,7 +231,7 @@ final class SearchReplayTests: XCTestCase {
             byHand: true
         )
         let session = SearchSession(env: .init(
-            places: PlaceSearch(engine: engine, web: web, memory: AnswerMemory(), pictures: WikidataMemory()),
+            places: PlaceSearch(engine: engine, memory: AnswerMemory()),
             tiles: tiles,
             platforms: { platforms },
             context: { context }

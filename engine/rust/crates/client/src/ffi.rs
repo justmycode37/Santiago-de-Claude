@@ -178,8 +178,7 @@ enum What {
     Done,
     Refused,
     None,
-    Servers,
-    State,
+    State = 10,
     Tidy,
     Log,
     Broken,
@@ -225,7 +224,6 @@ fn task(d: Do) -> Task {
             Said::Later => (What::None, 1, id, 0, Vec::new()),
             Said::PathsLater => (What::None, 2, id, 0, Vec::new()),
             Said::PathsHeld => (What::None, 3, id, 0, Vec::new()),
-            Said::Servers => (What::Servers, 0, id, 0, Vec::new()),
         },
         Do::State(s) => (What::State, s as i32, 0, 0, Vec::new()),
         Do::Paths(p) => (What::Paths, p as i32, 0, 0, Vec::new()),
@@ -342,9 +340,9 @@ pub unsafe extern "C" fn kante_session_next(s: *mut Whole, now: i64) -> Task {
 /// `question` has `len` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn kante_rules(question: *const u8, len: usize) -> Task {
-    let question = String::from_utf8_lossy(unsafe { bytes(question, len) });
-    match catch_unwind(|| kante_rules::answer(&question)) {
-        Ok(answer) => task(Do::Answer(0, Said::Done { data: answer.into_bytes(), live: false, late: false })),
+    let question = unsafe { bytes(question, len) };
+    match catch_unwind(|| kante_rules::answer_bytes(question)) {
+        Ok(data) => task(Do::Answer(0, Said::Done { data, live: false, late: false })),
         Err(_) => Task { kind: What::Broken as i32, ..task(Do::More) },
     }
 }
@@ -449,7 +447,7 @@ mod tests {
             for f in ["base.kept", "base.sum", "base.bin"] {
                 std::fs::write(own.join(f), b"half of i").unwrap();
             }
-            let release = br#"{"format":2,"release":"00000000000000ab"}"#;
+            let release = format!(r#"{{"format":{FORMAT},"release":"00000000000000ab"}}"#);
             kante_session_got(s, 1, 200, release.as_ptr(), release.len(), std::ptr::null(), 0, 1100, 1100);
             assert_eq!(next(s, 1100).0, What::Room as i32);
             kante_session_room(s, true, true);

@@ -24,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JourneyFareTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
 
     // 2026-12-16 14:04 → 15:00 Europe/Zurich
     private val dep = 1_797_426_240
@@ -65,11 +66,14 @@ class JourneyFareTest {
     fun quoteOnlyWithATicketLinkAndCompleteSections() {
         val trip = extracted()
         assertNotNull(trip.sbbUrl)
-        assertTrue(fareQuoteEligible(trip))
+        assertTrue(fareQuoteEligible(trip, publicPlan = true, current = true, held = false))
+        assertFalse(fareQuoteEligible(trip, publicPlan = false, current = true, held = false))
+        assertFalse(fareQuoteEligible(trip, publicPlan = true, current = false, held = false))
+        assertFalse(fareQuoteEligible(trip, publicPlan = true, current = true, held = true))
         // a first stop without a public id: no ticket link, so no lookup (the web's fareRow(!!ticket))
         val noId = extractJourneyTrip(journey(fromStation = "custom:somewhere"))!!
         assertNull(noId.sbbUrl)
-        assertFalse(fareQuoteEligible(noId))
+        assertFalse(fareQuoteEligible(noId, publicPlan = true, current = true, held = false))
     }
 
     @Test
@@ -157,8 +161,8 @@ class JourneyFareTest {
         assertEquals(60.0, store.findConfirmed(trip.id)!!.fare!!, 0.0)
         assertEquals(1, store.list().size)
         // the fields after saving show the saved fares
-        assertEquals("60.00", shownFieldText(store.findConfirmed(trip.id), quote, FareField.FULL))
-        assertEquals("56.00", shownFieldText(null, quote, FareField.FULL))
+        assertEquals("60.00", formatEditableFare(suggestedFares(store.findConfirmed(trip.id), quote)?.fare))
+        assertEquals("56.00", formatEditableFare(suggestedFares(null, quote)?.fare))
     }
 
     @Test

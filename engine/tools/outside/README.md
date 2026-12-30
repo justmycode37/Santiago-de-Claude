@@ -26,16 +26,18 @@ indoors and in a vehicle 0; `rain` counts roofs 0.1 and underground 0; `open-onl
 
 ## Running it
 
+Build the [local client](../compare/README.md) and use absolute paths for DATA and STUDY below.
+
 ```bash
 cd engine/rust && cargo build --release -p kante-server -p kante-link --bin kante --bin shelter
-target/release/kante build --data DATA && target/release/kante serve --data DATA --port 18093 --app none &
+target/release/kante build --data DATA && target/release/kante client --data DATA --out DATA/client
 target/release/shelter DATA > STUDY/shelter.csv
 cd ../tools/outside
 uv run --with protobuf python3 ../compare/compare.py outside istdaten STUDY/istdaten 2026-11-16 2026-11-17 2026-11-19 2026-11-20 2026-11-24 2026-11-25 2026-12-01 2026-12-03
-uv run --with protobuf python3 ../compare/compare.py outside sample --data DATA --trips 3000 --workers 12 \
+uv run --with protobuf python3 ../compare/compare.py outside sample --data DATA --engine DATA/client --trips 3000 --workers 12 \
   --days 2026-11-16,2026-11-17,2026-11-19,2026-11-20,2026-11-24,2026-11-25,2026-12-01,2026-12-03 --out STUDY/candidates.jsonl.gz
 uv run --with protobuf python3 ../compare/compare.py outside analyse --candidates STUDY/candidates.jsonl.gz --shelter STUDY/shelter.csv \
-  --istdaten STUDY/istdaten --out STUDY/out --engine http://127.0.0.1:18093 [--weights cold|rain|open-only]
+  --istdaten STUDY/istdaten --out STUDY/out --engine DATA/client [--weights cold|rain|open-only]
 ```
 
 The Ist-Daten are online for about 50 days; the timetable in `DATA` must cover the days asked. About 3 GB of

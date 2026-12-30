@@ -42,7 +42,15 @@ nonisolated struct LevelMesh: Sendable {
     ///   - scale: from the model's metres to those of a `LocalFrame` round its origin
     ///   - cell: metres between two points of the fields (the tests, whose code isn't optimised, look at the large stations a little coarser)
     init(_ model: Station3D.Model, _ solid: Solid, floors offered: [Double], scale: XY, cell: Double = LevelMesh.cell) {
-        let plan = StationPlan(model: model, solid: solid, route: nil, showAll: true, firstPerson: true)
+        let plan = StationPlan(
+            model: model,
+            solid: solid,
+            route: nil,
+            showAll: true,
+            firstPerson: true,
+            wallsOnly: true
+        )
+        guard !plan.architecture.isEmpty else { return }
         let levels = plan.levels.filter { offered.contains($0.id) }
         let tracks = Dictionary(uniqueKeysWithValues: Dictionary(
             grouping: solid.tracks.filter { $0.kind != "tram" && $0.line.count > 1 },
@@ -166,7 +174,7 @@ nonisolated struct LevelMesh: Sendable {
                 grown: 0.12,
                 like: field
             ) }
-            let upright = (plan.openWalls[lv.id] ?? []).filter { $0.count > 1 }
+            let upright = plan.architecture[lv.id]!.walls
                 .map { (on($0), Self.wallWide / 2) } + stairs.filter { c in c.pts.contains { $0.z > lv.z + 0.6 } }
                 .map(way)
             f.near = LevelField.beside(blocks.map { [on($0)] }, ways: upright, in: f.room, like: field)
@@ -309,9 +317,16 @@ nonisolated struct LevelMesh: Sendable {
             self[keyPath: list] += [i[0], i[1], i[2], i[0], i[2], i[3]]
         }
         private mutating func area(_ rings: [[XY]], z: Double, _ tone: LevelTone) {
-            var at: [UInt32] = []
-            for r in rings { for p in r { at.append(corner(V3(p, z), V3(0, 0, 1), tone)) } }
-            for t in Triangulation.triangles(rings) { solid += [at[t.0], at[t.1], at[t.2]] }
+            var vertices: [XY: UInt32] = [:]
+            for xy in Triangulation.triangles(rings) {
+                if let index = vertices[xy] {
+                    solid.append(index)
+                } else {
+                    let index = corner(V3(xy, z), V3(0, 0, 1), tone)
+                    vertices[xy] = index
+                    solid.append(index)
+                }
+            }
         }
         /// Its sides, from `low` up to `high`, seen from outside.
         private mutating func sides(_ rings: [[XY]], low: Double, high: Double, _ tone: LevelTone) {
@@ -387,7 +402,7 @@ nonisolated struct LevelMesh: Sendable {
                 sides(s.rings, low: lv.z - thick, high: lv.z, .side)
             }
             if isPlatform { edges(lv, isIn) }
-            for l in plan.openWalls[lv.id] ?? [] where l.count > 1 {
+            for l in plan.architecture[lv.id]!.walls {
                 for (a, b) in zip(l, l.dropFirst()) where isIn(a) && isIn(b) { bar(
                     V3(a, lv.z),
                     V3(b, lv.z),

@@ -1490,12 +1490,6 @@ class StopCall(_message.Message):
     skipped: bool
     def __init__(self, seq: _Optional[int] = ..., quay: _Optional[_Union[Quay, _Mapping]] = ..., arr: _Optional[int] = ..., dep: _Optional[int] = ..., aimed_arr: _Optional[int] = ..., aimed_dep: _Optional[int] = ..., planned_label: _Optional[str] = ..., skipped: bool = ..., on_request: bool = ..., live: bool = ..., occupancy: _Optional[_Union[Occupancy, _Mapping]] = ...) -> None: ...
 
-class StreamVehiclesRequest(_message.Message):
-    __slots__ = ["bbox"]
-    BBOX_FIELD_NUMBER: _ClassVar[int]
-    bbox: BBox
-    def __init__(self, bbox: _Optional[_Union[BBox, _Mapping]] = ...) -> None: ...
-
 class Trip(_message.Message):
     __slots__ = ["calls", "cancelled", "extra", "from_seq", "geometry", "headsign", "headway_s", "line", "live", "live_info", "number", "path", "path_at", "position", "service_date", "straight_hops", "to_seq", "trip_id"]
     CALLS_FIELD_NUMBER: _ClassVar[int]
@@ -1608,14 +1602,12 @@ class VehiclesResponse(_message.Message):
     def __init__(self, t: _Optional[int] = ..., vehicles: _Optional[_Iterable[_Union[Vehicle, _Mapping]]] = ...) -> None: ...
 
 class Via(_message.Message):
-    __slots__ = ["place", "station", "stay_s"]
+    __slots__ = ["place", "stay_s"]
     PLACE_FIELD_NUMBER: _ClassVar[int]
-    STATION_FIELD_NUMBER: _ClassVar[int]
     STAY_S_FIELD_NUMBER: _ClassVar[int]
     place: PlaceRef
-    station: str
     stay_s: int
-    def __init__(self, station: _Optional[str] = ..., stay_s: _Optional[int] = ..., place: _Optional[_Union[PlaceRef, _Mapping]] = ...) -> None: ...
+    def __init__(self, stay_s: _Optional[int] = ..., place: _Optional[_Union[PlaceRef, _Mapping]] = ...) -> None: ...
 
 class Walk(_message.Message):
     __slots__ = ["approx_end", "approx_start", "approximate", "arr", "climb_m", "closed_m", "covered", "dep", "descent_m", "distance_m", "door", "duration_s", "escalators", "flatter", "geometry", "kind", "levels", "lifts", "network", "no_step_free_door", "official_min_s", "slack_s", "stairs_down", "stairs_up", "start_door", "step_free", "steps", "to", "unmapped_level_changes"]

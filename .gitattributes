@@ -9,16 +9,43 @@ data/map-places/** -text -diff linguist-generated=true
 # Generated bridge heights (tools/build_bridges.py): the same
 data/bridges/** -text -diff linguist-generated=true
 # Code generated from the engine's API schema (engine/proto, `npm run proto`): kept fresh by CI, not reviewed by hand
-apps/web/src/gen/** linguist-generated=true
 engine/tools/pb/** linguist-generated=true
 # The vehicles' lists, checked by their hash (apps/web/tests/test_models.mts): the same line ends everywhere
 data/vehicles3d/*.json -text
 # The engine's stored answers of the example trips (npm run examples)
 shared/example-trips/**/*.bin binary linguist-generated=true
-apps/ios/Santiago/Kante/Generated/** linguist-generated=true
-apps/web/src/line-color-data.ts linguist-generated=true
+engine/rust/crates/line/src/line-colors.json linguist-generated=true
 **/vendor/** linguist-generated=true
 # Written by programs: not formatted either (tools/format.mts)
 apps/android/app/src/main/kotlin/app/omniroute/santiago/community/PlaceCatalog.kt linguist-generated=true
 apps/ios/SantiagoTests/Station3DFixture.swift linguist-generated=true
 apps/ios/SantiagoTests/Station3DParityData.swift linguist-generated=true
+
+# Shared rule names generated from the Rust dispatcher
+apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/RuleName.kt linguist-generated=true
+apps/web/src/types/rule-name.d.ts linguist-generated=true
+apps/ios/Santiago/Kante/RuleName.swift linguist-generated=true
+apps/web/src/engine-policy.ts linguist-generated=true
+apps/ios/Santiago/Kante/EnginePolicy.swift linguist-generated=true
+apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/EnginePolicy.kt linguist-generated=true
+apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/StartupPolicy.kt linguist-generated=true
+apps/web/src/startup-policy.ts linguist-generated=true
+apps/ios/Santiago/Kante/StartupPolicy.swift linguist-generated=true
+apps/web/src/types/application.d.ts linguist-generated=true
+apps/ios/Santiago/Kante/AppWire.swift linguist-generated=true
+apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/AppWire.kt linguist-generated=true
+apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/PlanWire.kt linguist-generated=true
+apps/ios/Santiago/Kante/PlanWire.swift linguist-generated=true
+apps/web/src/plan-wire.ts linguist-generated=true
+apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/JoinWire.kt linguist-generated=true
+apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/LiveWire.kt linguist-generated=true
+apps/ios/Santiago/Kante/JoinWire.swift linguist-generated=true
+apps/ios/Santiago/Kante/LiveWire.swift linguist-generated=true
+apps/web/src/join-wire.ts linguist-generated=true
+apps/web/src/live-wire.ts linguist-generated=true
+apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/IdentityWire.kt linguist-generated=true
+apps/ios/Santiago/Kante/IdentityWire.swift linguist-generated=true
+apps/web/src/identity-wire.ts linguist-generated=true
+apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/FeedWire.kt linguist-generated=true
+apps/ios/Santiago/Kante/FeedWire.swift linguist-generated=true
+apps/web/src/feed-wire.ts linguist-generated=true

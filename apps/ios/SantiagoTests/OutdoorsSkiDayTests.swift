@@ -39,19 +39,17 @@ final class OutdoorsSkiDayTests: XCTestCase {
 
     /// Of a lift whose name on the map says that it does not run any more one hears nowhere that it is closed.
     func testNotToALiftOutOfService() throws {
-        let area = try real("glacier-3000"), old = try XCTUnwrap(area.lifts.first(where: \.isOutOfService))
-        XCTAssertEqual(old.name, "Reusch - Oldenegg - Hors-service")
+        let area = try real("glacier-3000")
+        XCTAssertTrue(area.lifts.contains { $0.name == "Reusch - Oldenegg - Hors-service" })
         XCTAssertFalse(try names("glacier-3000", max: 99).contains { $0.contains("Hors-service") })
-        XCTAssertEqual(
-            ["Lac (Hors Service)", "ausser Betrieb", "Außer Betrieb", "Stillgelegter Skilift", "impianto dismesso",
-             "Lac",
-             ""].map { Out.lift(
-                $0,
-                "t-bar",
-                [Out.p(8, 46), Out.p(8, 46.01)]
-            ).isOutOfService },
-            [true, true, true, true, true, false, false]
-        )
+        let bottom = Out.p(8, 46), top = Out.p(8, 46.01)
+        let labels = ["Lac (Hors Service)", "ausser Betrieb", "Außer Betrieb", "Stillgelegter Skilift",
+                      "impianto dismesso", "Lac", ""]
+        let closed = labels.map { name in
+            let lift = Out.lift(name, "t-bar", [bottom, top])
+            return SkiRouter.route(Out.area(lifts: [lift]), from: bottom, to: top) == nil
+        }
+        XCTAssertEqual(closed, [true, true, true, true, true, false, false])
     }
 
     /// Only so many are planned to; one that is on foot from where you start is always among them.

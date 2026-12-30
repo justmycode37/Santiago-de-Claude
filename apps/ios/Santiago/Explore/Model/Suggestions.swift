@@ -182,7 +182,7 @@ nonisolated struct ExploreQuestion: Sendable {
     }
 
     // Looking up a photo for each place should not repeat the same question.
-    private static let seasons: [Season?] = (1 ... 12).map { Rules.ask("explore", ["season": $0]) }
+    private static let seasons: [Season?] = (1 ... 12).map { Rules.ask(.explore, ["season": $0]) }
 
     static func season(_ date: Date) -> Season? {
         seasons[SwissTime.calendar.component(.month, from: date) - 1]
@@ -190,13 +190,12 @@ nonisolated struct ExploreQuestion: Sendable {
 
     static func categories(_ trips: [ExploreData.Trip]) -> [String: String] {
         let names = Array(Set(trips.map(\.kind)))
-        let sorts: [String] = Rules.ask("explore", ["categories": names]) ?? []
+        let sorts: [String] = Rules.ask(.explore, ["categories": names]) ?? []
         return Dictionary(uniqueKeysWithValues: zip(names, sorts))
     }
 
     private struct Day: Encodable {
         let date, month, offset, now, count: Int
-        let hours: [String: [[Int]]]
         let photos: Set<String>?
         let kept, last: [String]
         let beside: [[Double]]
@@ -208,7 +207,7 @@ nonisolated struct ExploreQuestion: Sendable {
         var lon, lat, km: Double
         var travel: [Int]?
         var lifts, length: Int?
-        var category: String?
+        var category, hours: String?
         var outside, air, accessible, stops: Bool?
         var top, minutes, level: Int?
         var ends: String?
@@ -243,7 +242,7 @@ nonisolated struct ExploreQuestion: Sendable {
             return (time.dayNumber - wall.dayNumber) * 1440 + time.minutes
         }
 
-        var rows: [Row] = [], cards: [String: (Idea) -> Suggestion?] = [:], values: [String: String] = [:]
+        var rows: [Row] = [], cards: [String: (Idea) -> Suggestion?] = [:]
         func add(_ kind: Suggestion.Kind, _ key: String, _ at: SportPoint, _ name: String,
                  facts: (inout Row) -> Void, why: @escaping (Idea) -> Suggestion.Why?)
         {
@@ -334,7 +333,7 @@ nonisolated struct ExploreQuestion: Sendable {
                     $0.air = t.isOpenAir
                     $0.top = t.top
                     $0.accessible = t.wheelchair == "yes"
-                    if !t.isOutside { values[$0.id] = t.hours.isEmpty ? "24/7" : t.hours }
+                    $0.hours = t.hours
                 } why: { idea in
                     if idea.check { return .check(kind: t.kind) }
                     if idea.sight { return .sight(kind: t.kind) }
@@ -343,14 +342,12 @@ nonisolated struct ExploreQuestion: Sendable {
                 }
             }
         }
-        let weeks = SeasonalHours.weeks(values, on: wall)
-        let hours = weeks.compactMapValues { SeasonalHours.intervals($0, on: wall) }
         let day = Day(date: wall.dayNumber, month: wall.month, offset: SwissTime.zone.secondsFromGMT(for: noon) / 60,
-                      now: wall.minutes, count: count, hours: hours,
+                      now: wall.minutes, count: count,
                       photos: own, kept: kept, last: last.map { $0 == .bike ? "mtb" : $0.rawValue },
                       beside: beside.map { [$0.lon, $0.lat] }, far: isFar)
         let request = Request(days: [day], rows: rows, stepFree: isBarrierFree)
-        let ideas: [Idea] = Rules.ask("explore", request) ?? []
+        let ideas: [Idea] = Rules.ask(.explore, request) ?? []
         return ideas.compactMap { cards[$0.id]?($0) }
     }
 }

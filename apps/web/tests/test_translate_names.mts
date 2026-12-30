@@ -3,6 +3,7 @@
 // shared-stop ladders, other ways, Follow button, and stay-on-board rows.
 // Also exports installSheetMocks() for test_addon_names.mts.
 //   node --experimental-test-module-mocks apps/web/tests/test_translate_names.mts
+import { resolveSettings } from '../src/settings-store.ts';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import {
   LiveState,
@@ -139,7 +140,9 @@ export function installSheetMocks(
         journeyLike: (line: object) => line,
       },
     },
-    '../settings.ts': { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } },
+    '../settings.ts': {
+      SETTINGS: { prefs: () => prefs, routing: () => resolveSettings(prefs).options, journey: () => ({}) },
+    },
   };
   for (const [file, exp] of Object.entries({ ...base, ...overrides })) fakeModule(file, exp);
   class Marker {
@@ -586,14 +589,18 @@ if (isEntry(import.meta.url)) {
     planned = { journeys: [] };
     meta = { validTo: '2000-01-01' };
     for (const opened of [true, false]) {
+      const best = { id: 'z', t0: clock, dep: clock / 1000, legs: [], parts: [] };
       Object.assign(S.journey, {
         options: {
-          list: [{ id: 'z', t0: clock, dep: clock / 1000, legs: [], parts: [] }],
+          list: [best],
+          best,
+          walk: null,
           request: {
             body: { to: {}, options: {} },
             later: 'p2',
             choose: {
               shown: {
+                best: best.id,
                 offers: [
                   {
                     id: 'z',

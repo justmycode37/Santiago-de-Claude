@@ -18,21 +18,15 @@ import app.omniroute.santiago.incoming.PanelLink
 import app.omniroute.santiago.journeys.*
 import app.omniroute.santiago.journeys.chosen
 import app.omniroute.santiago.kante.CachedPlanSession
-import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.map.MapPopup
 import app.omniroute.santiago.system.Fix
-import com.google.protobuf.MessageLite
 import java.io.File
 import java.time.LocalDate
 import kante.v1.*
-import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -53,6 +47,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PlannerUiTest {
+    @get:Rule val rules = SharedRules.use()
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -150,57 +145,24 @@ class PlannerUiTest {
     }
 
     private fun api() =
-        KanteClient(
-            sides = runBlocking { cache.sides(host.get().cacheDir) },
-            http =
-                OkHttpClient.Builder()
-                    .addInterceptor { chain ->
-                        val req = chain.request()
-                        val body: MessageLite =
-                            when (val name = req.url.pathSegments.last()) {
-                                "Search" -> {
-                                    val b = Buffer()
-                                    req.body!!.writeTo(b)
-                                    b.skip(5)
-                                    val text = SearchRequest.parseFrom(b.readByteArray()).q
-                                    SearchResponse.newBuilder()
-                                        .addResults(if (text.startsWith("Ber")) bern else zurich)
-                                        .build()
-                                }
-                                "Plan" -> {
-                                    val b = Buffer()
-                                    req.body!!.writeTo(b)
-                                    b.skip(5)
-                                    sent += PlanRequest.parseFrom(b.readByteArray())
-                                    offer()
-                                }
-                                "Departures" -> board()
-                                "GetTrip" -> {
-                                    val b = Buffer()
-                                    req.body!!.writeTo(b)
-                                    b.skip(5)
-                                    if (TripRequest.parseFrom(b.readByteArray()).id == "tram-A") tram()
-                                    else throw java.io.IOException("Trip unavailable")
-                                }
-                                else -> throw java.io.IOException("Offline test has no fixture for $name")
-                            }
-                        val frame = Buffer()
-                        fun emit(flag: Int, data: ByteArray) {
-                            frame.writeByte(flag).writeInt(data.size).write(data)
-                        }
-                        emit(0, body.toByteArray())
-                        emit(128, "grpc-status: 0\r\n".toByteArray())
-                        Response.Builder()
-                            .request(req)
-                            .protocol(Protocol.HTTP_2)
-                            .code(200)
-                            .message("OK")
-                            .header("Content-Type", "application/grpc-web+proto")
-                            .body(frame.readByteArray().toResponseBody())
-                            .build()
-                    }
-                    .build(),
-        )
+        localClient(cache) { method, bytes ->
+            when (val name = method) {
+                "Search" -> {
+                    val text = SearchRequest.parseFrom(bytes).q
+                    SearchResponse.newBuilder().addResults(if (text.startsWith("Ber")) bern else zurich).build()
+                }
+                "Plan" -> {
+                    sent += PlanRequest.parseFrom(bytes)
+                    offer()
+                }
+                "Departures" -> board()
+                "GetTrip" -> {
+                    if (TripRequest.parseFrom(bytes).id == "tram-A") tram()
+                    else throw java.io.IOException("Trip unavailable")
+                }
+                else -> throw java.io.IOException("Offline test has no fixture for $name")
+            }
+        }
 
     @Before
     fun setup() {
@@ -428,7 +390,6 @@ class PlannerUiTest {
         awaitPlan()
         assertFalse(sent.last().options.wheelchair)
         ui.runOnIdle {
-            model.push(Panel.Menu)
             model.push(Panel.Settings)
         }
         chooseWheelchairInSettings()

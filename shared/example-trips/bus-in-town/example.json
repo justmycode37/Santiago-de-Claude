@@ -25,7 +25,8 @@
           "S6"
         ],
         "boards": "08:06",
-        "platform": "Platform 13"
+        "platform": "Platform 13",
+        "sectors": "D–F"
       },
       {
         "says": "Leave in 5 min",
@@ -54,7 +55,8 @@
         ],
         "boards": "08:10",
         "platform": "Bay M",
-        "flag": "Tight connection"
+        "flag": "Tight connection",
+        "gap": "1 min"
       },
       {
         "says": "Leave in 13 min",
@@ -125,14 +127,6 @@
           "time": "08:22"
         }
       ]
-    }
-  },
-  "own": {
-    "ios": {
-      "trips.0.sectors": "D–F"
-    },
-    "android": {
-      "trips.2.gap": "1 min"
     }
   }
 }

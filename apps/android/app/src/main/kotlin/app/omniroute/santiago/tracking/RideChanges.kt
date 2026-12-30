@@ -1,5 +1,7 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.StationIdentity
+
 /** One notification for all outstanding platform changes, withdrawals and cancellations, in trip order. */
 internal data class RideNews(val title: String, val text: String, val untilMs: Long, val revision: Int)
 
@@ -59,7 +61,7 @@ internal class RideChanges {
             val changed =
                 when {
                     issue != null && previous.issue != issue -> issue
-                    issue == null && previous.platform.isNotEmpty() && previous.platform != label -> Issue.PLATFORM
+                    issue == null && StationIdentity.changed(previous.platform, label) -> Issue.PLATFORM
                     else -> null
                 }
             if (changed != null) {

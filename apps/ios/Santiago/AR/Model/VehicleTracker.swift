@@ -2,7 +2,7 @@ import Foundation
 
 /// One departure on the Kante board (`Due`).
 nonisolated struct BoardEntry: Sendable {
-    enum State: Sendable { case approaching, atStop, departed }
+    enum State: String, Sendable { case approaching, atStop = "at-stop", departed }
 
     var tripID: String?
     var serviceDate: String?
@@ -56,7 +56,7 @@ nonisolated struct RideToBoard: Sendable, Equatable {
 
 /// What a vehicle on screen may carry.
 nonisolated struct VehicleLabel: Sendable, Equatable {
-    enum Kind: String, Sendable { case none, neutral, green, red }
+    enum Kind: String, Decodable, Sendable { case none, neutral, green, red }
     var track: Int
     var box: TextBox
     var kind: Kind
@@ -111,23 +111,23 @@ nonisolated final class VehicleSession {
         board.map { now - $0.at <= 40 } ?? false
     }
 
-    /// How likely a departure is in view now, from its live time; only orders "not yours" names.
-    func inView(_ e: BoardEntry, _ now: Double) -> Double {
-        guard e.live, let etaS = e.etaS, let board else { return 0.3 }
-        let eta = etaS - (now - board.at)
-        if e.state == .atStop { return 1 }
-        if e.state == .departed || eta < -60 { return eta > -120 ? 0.3 : 0.1 }
-        return eta <= 60 ? 0.9 : eta <= 180 ? 0.6 : eta <= 300 ? 0.3 : 0.1
+    private func isRider(_ e: BoardEntry) -> Bool {
+        ride.tripID != nil && e.tripID == ride.tripID && (ride.serviceDate == nil || e.serviceDate == ride.serviceDate)
     }
 
     /// The departures due here, which the matcher then compares with. A stale board still tells displays apart for the
     /// neutral text for a while; it never makes a label green or red.
     private func expect(_ now: Double) {
         due = board.map { now - $0.at <= 300 ? $0.entries.filter(\.hasDisplay) : [] } ?? []
+        let runs = due.map { e in
+            Sight.Boarding.Run(planned: isRider(e), pickup: e.pickup, departs: e.dep != nil, servesTo: e.servesTo,
+                               live: e.live, etaS: e.etaS, state: e.state?.rawValue)
+        }
         view = matcher.expect(
             .init(line: ride.line, destination: ride.destination, vias: ride.vias),
             board: due.map { .init(line: $0.line, destination: $0.headsign, vias: $0.vias) },
-            ranks: due.map { inView($0, now) }, before: ride.stopsBefore, at: now
+            before: ride.stopsBefore, at: now,
+            boarding: .init(at: board?.at, complete: board?.complete == true, runs: runs)
         )
         listed = view != nil
     }
@@ -168,92 +168,41 @@ nonisolated final class VehicleSession {
         }
     }
 
-    /// Runs due here whose display is the rider's, and why green is not allowed (empty: it is).
-    func plausibleRuns() -> (runs: [BoardEntry], why: String) {
-        guard board != nil else { return ([], "no_board") }
-        let own = matcher.displays.first ?? nil
-        let runs = own == nil ? [] : zip(due, matcher.displays.dropFirst()).filter { $0.1 == own }.map(\.0)
-        func isRider(_ e: BoardEntry) -> Bool {
-            ride.tripID != nil && e.tripID == ride
-                .tripID && (ride.serviceDate == nil || e.serviceDate == ride.serviceDate)
-        }
-        func serves(_ e: BoardEntry) -> Bool {
-            e.servesTo == true || (isRider(e) && e.servesTo == nil)
-        }
-        let why = runs.isEmpty ? "no_such_run_due"
-            : runs.contains(where: { $0.dep == nil || !$0.pickup }) ? "a_run_cannot_be_boarded_here"
-            : runs.contains(where: { $0.servesTo == false }) ? "a_run_skips_your_stop"
-            : runs.contains(where: { !serves($0) }) ? "stop_served_unknown"
-            : ""
-        return (runs, why)
-    }
-
-    /// The label of every vehicle on screen now. Two that would both be green are both shown neutral.
+    /// The shared tracker decides which labels are safe. Only their wording and boxes are local.
     func labels(_ now: Double) -> [VehicleLabel] {
-        var out = labelsEach(now)
-        if out.filter({ $0.kind == .green }).count > 1 {
-            for i in out.indices where out[i].kind == .green {
-                out[i].kind = .neutral
-                out[i].text = String(localized: "Display: \(display(ride.line, ride.destination))")
-                out[i].reason = "multiple_matching_vehicles"
-            }
-        }
-        return out
-    }
-
-    private func labelsEach(_ now: Double) -> [VehicleLabel] {
-        guard let view, let until = view.visibleUntil, now <= until else { return [] }
-        var out: [VehicleLabel] = []
-        let fresh = boardFresh(now)
-        for t in view.tracks where boxes.indices.contains(t.index) {
-            func label(_ kind: VehicleLabel.Kind, _ text: String, _ reason: String) {
-                out.append(VehicleLabel(track: t.id, box: boxes[t.index].box, kind: kind, text: text, reason: reason))
-            }
-            guard let answer = t.answer, let d = matcher.decision(answer, frames: t.frames ?? 0) else {
-                label(.none, "", t.reason ?? "no_read")
-                continue
-            }
-            guard let until = t.until, now <= until else { label(.none, "", "expired"); continue }
-            switch d.state {
-            case .match:
-                let text = display(ride.line, ride.destination)
-                let why = board == nil ? "no_board" : !fresh ? "board_stale" : !board!
-                    .complete ? "board_incomplete" : plausibleRuns().why
-                if !why.isEmpty { label(.neutral, String(localized: "Display: \(text)"), why) }
-                else { label(.green, Self.yours(ride.mode, text), d.reason) }
-            case .wrong:
-                let name = d.other?.name ?? ""
-                let text = d.reason == "out_of_service" ? String(localized: "Not in service") : !name
-                    .isEmpty ? String(localized: "Not yours: \(name)") : String(localized: "Not yours")
-                let why = !fresh ? (board != nil ? "board_stale" : "no_board") : (d.frames ?? 0) < 2 ?
-                    "one_frame_only" :
-                    ""
-                // (no departure listed ends there: one picture is too little even to name it)
-                let isGuess = why == "one_frame_only" && d.other?.displays
-                    .contains { $0.hasPrefix(DisplayMatcher.endsBefore) } == true
-                let other = isGuess ? "" : name
-                if !why.isEmpty {
-                    let neutral = !other.isEmpty || d.reason == "out_of_service"
-                    label(neutral ? .neutral : .none,
-                          !other.isEmpty ? String(localized: "Display: \(other)") : d
-                              .reason == "out_of_service" ? String(localized: "Display: not in service") : "", why)
+        guard let view, !view.tracks.isEmpty,
+              let result: Sight.Labels = matcher.sight.ask("labels", ["at": now]) else { return [] }
+        return result.tracks.compactMap { t in
+            guard boxes.indices.contains(t.index), let kind = t.kind, let reason = t.reason else { return nil }
+            let text: String
+            switch kind {
+            case .none:
+                text = ""
+            case .green:
+                text = Self.yours(ride.mode, display(ride.line, ride.destination))
+            case .red, .neutral:
+                if t.answer?.shows == .outOfService {
+                    text = kind == .red ? String(localized: "Not in service") :
+                        String(localized: "Display: not in service")
+                } else if t.answer?.shows == .wanted {
+                    text = String(localized: "Display: \(display(ride.line, ride.destination))")
+                } else if let answer = t.answer, let name = matcher.other(answer)?.name {
+                    text = kind == .red ? String(localized: "Not yours: \(name)") :
+                        String(localized: "Display: \(name)")
                 } else {
-                    label(.red, text, d.reason)
+                    return nil
                 }
-            case .unknown:
-                label(.none, "", d.reason)
             }
+            return VehicleLabel(track: t.id, box: boxes[t.index].box, kind: kind, text: text, reason: reason)
         }
-        return out
     }
 
     // MARK: The banner
 
     /// The rider's run on the board, bound by trip and day (never guessed by line).
     func riderRun(_ now: Double) -> BoardEntry? {
-        guard boardFresh(now), let tripID = ride.tripID else { return nil }
-        return board!.entries
-            .first { $0.tripID == tripID && (ride.serviceDate == nil || $0.serviceDate == ride.serviceDate) }
+        guard boardFresh(now) else { return nil }
+        return board?.entries.first(where: isRider)
     }
 
     enum BannerState: Sendable { case live, notOnBoard, noLive, cancelled, departed }

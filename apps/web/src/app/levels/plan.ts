@@ -1,7 +1,8 @@
 // What the levels on the map need of a station's model, pure geometry in the model's metres, after the iPhone's StationPlan.swift: its floors, the tracks on each, the walls with their doorways,
 // and which floors one can look at.
 import { inRing, segDist, SegmentGrid, type XY } from '../../geom2d.ts';
-import { withDoors, type Crossing } from '../../station-walls.ts';
+import { stationArchitecture, type StationStorey } from '../../station-architecture.ts';
+import { rulesNow } from '../../rules.ts';
 import { areaOf, type P, type Ring } from './field.ts';
 
 /** A floor with the number it has on the platforms' signs and in the timetable (`LEVEL_NUMBERS`). */
@@ -99,11 +100,7 @@ export function heightOf(levels: readonly StationLevel[], l: number): number {
   return a.z + ((b.z - a.z) * (l - a.id)) / (b.id - a.id);
 }
 
-const DOOR_M = 1.8,
-  ROOM_MAX = 3.4,
-  SLAB = 0.4,
-  TRACK_SLAB = 1.2,
-  BED = 1.1;
+const BED = 1.1;
 const grid = (lines: readonly Ring[]) => {
   const g = new SegmentGrid(6);
   for (const l of lines) g.addLine(l);
@@ -112,6 +109,7 @@ const grid = (lines: readonly Ring[]) => {
 const isNear = (g: SegmentGrid, x: number, y: number, r: number) => g.near(x, y, r, (i) => g.dist(i, x, y) < r);
 
 export class Plan {
+  private readonly architecture: Map<number, StationStorey>;
   readonly model: StationModel;
   readonly solid: StationSolid;
   /** The lowest first. */
@@ -126,6 +124,19 @@ export class Plan {
     this.levels = numbered(solid.key, solid.levels);
     this.bedLevels = new Map(this.levels.map((l) => [Math.round((l.z - this.bedDepth(l.id)) * 100), l.id]));
     this.trackLevels = new Set(solid.tracks.filter((t) => t.kind !== 'tram').map((t) => this.trackLevel(t)));
+    const all = () => true;
+    this.architecture = stationArchitecture(
+      rulesNow()!,
+      model,
+      solid,
+      [],
+      'levels',
+      (id) => heightOf(this.levels, id),
+      (t) => this.trackLevel(t),
+      all,
+      all,
+      all,
+    );
   }
   bedDepth(level: number): number {
     return this.solid.trackBedDepths?.[Math.round(level)] ?? BED;
@@ -174,71 +185,9 @@ export class Plan {
     }
     return out;
   }
-  /** How high the walls of a floor are looked at for what passes through them. */
-  private roomHeight(lv: Level): number {
-    const pts: XY[] = [];
-    for (const { rings } of this.slabs(lv.id)) {
-      const r = rings[0],
-        [x0, x1] = [Math.min(...r.map((p) => p[0])), Math.max(...r.map((p) => p[0]))],
-        [y0, y1] = [Math.min(...r.map((p) => p[1])), Math.max(...r.map((p) => p[1]))],
-        step = Math.max(4, Math.sqrt(((x1 - x0) * (y1 - y0)) / 60));
-      for (let x = x0 + step / 2; x < x1; x += step)
-        for (let y = y0 + step / 2; y < y1; y += step) if (inRing(x, y, r)) pts.push([x, y]);
-    }
-    const up =
-      pts.length &&
-      this.levels.find((l) => {
-        if (l.id <= lv.id) return false;
-        const over = this.slabs(l.id);
-        return pts.filter(([x, y]) => over.some((s) => inRing(x, y, s.rings[0]))).length >= Math.max(1, pts.length / 6);
-      });
-    if (!up) return Math.min(ROOM_MAX, 2.4);
-    const room = up.z - lv.z - (this.trackLevels.has(up.id) ? TRACK_SLAB : SLAB) - 0.05;
-    return Math.min(ROOM_MAX, room > 0.5 ? room : 2.4);
-  }
-  /** The ways, stairs and escalators through a floor's height band: walls open where they pass. */
-  private crossings(lv: Level): Crossing[] {
-    const out: Crossing[] = [],
-      z0 = lv.z - 0.5,
-      z1 = lv.z + this.roomHeight(lv),
-      z = (l: number) => heightOf(this.levels, l);
-    const clip = (a: P, za: number, b: P, zb: number, gap: number) => {
-      let t0 = 0,
-        t1 = 1;
-      if (Math.abs(zb - za) > 1e-6) {
-        const ta = (z0 - za) / (zb - za),
-          tb = (z1 - za) / (zb - za);
-        [t0, t1] = [Math.max(0, Math.min(ta, tb)), Math.min(1, Math.max(ta, tb))];
-      } else if (za < z0 || za > z1) return;
-      const at = (t: number): XY => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-      if (t1 > t0) out.push([...at(t0), ...at(t1), gap]);
-    };
-    const { nodes, edges } = this.model.graph;
-    for (const e of edges) {
-      const [a, b] = [nodes[e.a], nodes[e.b]];
-      if (e.inferred || !a || !b) continue;
-      const [da, db] = [a[2] - lv.id, b[2] - lv.id];
-      if (Math.abs(da) <= 1.2 || Math.abs(db) <= 1.2 || da * db <= 0) clip(a, z(a[2]), b, z(b[2]), DOOR_M);
-    }
-    for (const c of this.solid.connectors)
-      if (c.kind !== 'elevator')
-        for (let k = 1; k < c.pts.length; k++)
-          clip(c.pts[k - 1], c.pts[k - 1][2], c.pts[k], c.pts[k][2], Math.max(DOOR_M, (c.width || 1.5) + 0.8));
-    return out;
-  }
-  /** The walls of a floor with their doorways. */
+  /** Shared with the eye-height view, including all measured doors and passage heights. */
   walls(lv: Level): XY[][] {
-    const { walls, av } = this.solid,
-      lines = walls.filter((w) => w.kind === 'wall' && w.level === lv.id).map((w) => w.line);
-    if (lv.id < 0) {
-      const inside = (av?.walls ?? []).filter((w) => w.level === lv.id).map((w) => w.line),
-        known = grid(inside);
-      lines.push(
-        ...inside,
-        ...this.edgeRuns(lv.id, (x, y) => !(isNear(known, x, y, 1.8) || isNear(this.tracks(lv.id), x, y, 4.5))),
-      );
-    } else lines.push(...walls.filter((w) => w.kind === 'edge' && w.level === lv.id).map((w) => w.line));
-    return withDoors(lines, this.crossings(lv)).filter((l) => l.length > 1);
+    return this.architecture.get(lv.id)!.walls;
   }
   /** The edges of the platforms, where the white line goes along. */
   platformEdges(level: number): XY[][] {

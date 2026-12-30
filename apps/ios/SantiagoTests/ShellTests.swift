@@ -4,7 +4,23 @@ import Foundation
 import Testing
 @testable import Santiago
 
+private extension PagePaths {
+    mutating func open(_ route: Route, needsMap: Bool, on page: AppPage) -> AppPage {
+        dispatch(on: page, kind: { _ in needsMap ? .mapOnly : .other }) { .open(card: $0(route)) }.state.page
+    }
+    mutating func moveFromMap(to page: AppPage, _ goes: @escaping (Route) -> Bool) {
+        dispatch(on: .map, kind: { goes($0) ? .other : .mapOnly }) { _ in .fromMap(target: page) }
+    }
+    mutating func moveToMap(from page: AppPage) {
+        dispatch(on: page, kind: { _ in .other }) { _ in .toMap }
+    }
+}
+
 struct PagePathsTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     @Test func whatNeedsTheMapGoesThere() {
         var p = PagePaths<String>()
         #expect(p.open("board", needsMap: false, on: .now) == .now)

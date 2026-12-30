@@ -138,6 +138,15 @@ final class JourneySheetTests: XCTestCase {
         )
     }
 
+    func testNewQuayIdentityAtTheSameCoordinatesRequestsOneNewWalk() {
+        let original = timeline { $0.legs[3].ride.from.quay.id = "old" }
+        var watch = WalkWatch(original)
+        XCTAssertEqual(watch.due(original), [])
+        let updated = timeline { $0.legs[3].ride.from.quay.id = "new" }
+        XCTAssertEqual(watch.due(updated), [2])
+        XCTAssertEqual(watch.due(updated), [])
+    }
+
     /// The engine's walk to another platform is the journey's own then, which the map draws; what it was planned with stays known.
     func testTheEnginesWalkIsOnTheMapsJourneyToo() throws {
         var t = timeline(), watch = WalkWatch(t)

@@ -1,8 +1,12 @@
 package app.omniroute.santiago.terrain
 
+import app.omniroute.santiago.kante.Scene
+import app.omniroute.santiago.kante.Scene.doubles
+import app.omniroute.santiago.kante.Scene.floats
+import app.omniroute.santiago.kante.Scene.ints
+import app.omniroute.santiago.kante.Scene.write
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -118,56 +122,38 @@ internal object BuildingCells {
 
     /** The cells of every dataset whose box comes within [radius] m of the point, nearest first. */
     fun around(datasets: List<BuildingDataset>, lon: Double, lat: Double, radius: Double): List<BuildingCell> {
-        val out = ArrayList<Pair<Double, BuildingCell>>()
-        val kx = 6378137.0 * PI / 180 * cos(Math.toRadians(lat))
-        val ky = 6378137.0 * PI / 180
-        for (ds in datasets) {
-            val n = 1 shl ds.level
-            val dxDeg = Math.toDegrees((ds.region[2] - ds.region[0]) / n)
-            val dyDeg = Math.toDegrees((ds.region[3] - ds.region[1]) / n)
-            val w = Math.toDegrees(ds.region[0])
-            val s = Math.toDegrees(ds.region[1])
-            val x0 = ((lon - radius / kx - w) / dxDeg).toInt().coerceAtLeast(0)
-            val x1 = ((lon + radius / kx - w) / dxDeg).toInt().coerceAtMost(n - 1)
-            val y0 = ((lat - radius / ky - s) / dyDeg).toInt().coerceAtLeast(0)
-            val y1 = ((lat + radius / ky - s) / dyDeg).toInt().coerceAtMost(n - 1)
-            if (lon - radius / kx > w + n * dxDeg || lat - radius / ky > s + n * dyDeg) continue
-            for (x in x0..x1) for (y in y0..y1) {
-                val c = BuildingCell(ds, x, y)
-                val d = distance(c, lon, lat)
-                if (d <= radius) out.add(d to c)
-            }
-        }
-        return out.sortedBy { it.first }.map { it.second }
+        val out = ArrayList<BuildingCell>()
+        collectAround(datasets, lon, lat, radius, out, nearestFirst = true)
+        return out
     }
 
-    /** Collects into [out] the cells of every dataset whose box comes within [radius] m of ([lon], [lat]), unsorted. */
     fun collectAround(
         datasets: List<BuildingDataset>,
         lon: Double,
         lat: Double,
         radius: Double,
         out: MutableList<BuildingCell>,
+        nearestFirst: Boolean = false,
     ) {
         out.clear()
-        val kx = 6378137.0 * PI / 180 * cos(Math.toRadians(lat))
-        val ky = 6378137.0 * PI / 180
-        for (ds in datasets) {
-            val n = 1 shl ds.level
-            val dxDeg = Math.toDegrees((ds.region[2] - ds.region[0]) / n)
-            val dyDeg = Math.toDegrees((ds.region[3] - ds.region[1]) / n)
-            val w = Math.toDegrees(ds.region[0])
-            val s = Math.toDegrees(ds.region[1])
-            val x0 = ((lon - radius / kx - w) / dxDeg).toInt().coerceAtLeast(0)
-            val x1 = ((lon + radius / kx - w) / dxDeg).toInt().coerceAtMost(n - 1)
-            val y0 = ((lat - radius / ky - s) / dyDeg).toInt().coerceAtLeast(0)
-            val y1 = ((lat + radius / ky - s) / dyDeg).toInt().coerceAtMost(n - 1)
-            if (lon - radius / kx > w + n * dxDeg || lat - radius / ky > s + n * dyDeg) continue
-            for (x in x0..x1) for (y in y0..y1) {
-                val c = BuildingCell(ds, x, y)
-                if (distance(c, lon, lat) <= radius) out.add(c)
-            }
-        }
+        val result =
+            Scene.batch(12, 36 + 36 * datasets.size) {
+                putInt(if (nearestFirst) 1 else 0)
+                putInt(datasets.size)
+                putDouble(lon)
+                putDouble(lat)
+                putDouble(radius)
+                putInt(0)
+                for (ds in datasets) {
+                    val n = 1 shl ds.level
+                    putDouble(Math.toDegrees(ds.region[0]))
+                    putDouble(Math.toDegrees(ds.region[1]))
+                    putDouble(Math.toDegrees((ds.region[2] - ds.region[0]) / n))
+                    putDouble(Math.toDegrees((ds.region[3] - ds.region[1]) / n))
+                    putInt(n)
+                }
+            } ?: return
+        repeat(result.int) { out.add(BuildingCell(datasets[result.int], result.int, result.int)) }
     }
 
     /** The loading radius (m) for a zoom, as the web app has it: 1,100 m at zoom 16, halved per level, 420–1,500 m. */
@@ -619,55 +605,15 @@ internal class CellBuildings(
 
     companion object {
         const val FOOT_ABOVE = 0.3
-        private const val A = 6378137.0
-        private const val F = 1 / 298.257223563
-        private const val E2 = F * (2 - F)
-        private val B = A * (1 - F)
-        private val EP2 = (A * A - B * B) / (B * B)
 
-        /** ECEF to longitude, latitude (degrees) and ellipsoidal height (Bowring; well under a millimetre here). */
-        fun geodetic(X: Double, Y: Double, Z: Double, out: DoubleArray) {
-            val p = sqrt(X * X + Y * Y)
-            val th = atan2(Z * A, p * B)
-            val st = sin(th)
-            val ct = cos(th)
-            val lat = atan2(Z + EP2 * B * st * st * st, p - E2 * A * ct * ct * ct)
-            val sl = sin(lat)
-            val n = A / sqrt(1 - E2 * sl * sl)
-            out[0] = Math.toDegrees(atan2(Y, X))
-            out[1] = Math.toDegrees(lat)
-            out[2] = p / cos(lat) - n
-        }
-
-        private val WAYS =
-            arrayOf(
-                doubleArrayOf(1.0, 0.0),
-                doubleArrayOf(1.0, 1.0),
-                doubleArrayOf(0.0, 1.0),
-                doubleArrayOf(-1.0, 1.0),
-                doubleArrayOf(-1.0, 0.0),
-                doubleArrayOf(-1.0, -1.0),
-                doubleArrayOf(0.0, -1.0),
-                doubleArrayOf(1.0, -1.0),
-            )
-
-        /**
-         * Decodes a cell. A primitive Draco cannot read here is left out (DracoUnsupported for all of them); once a
-         * primitive would pass [maxTriangles] the rest are left out, refused before they are decoded. [check] is called
-         * at each primitive and every few thousand points and faces; what it throws (cancellation) is passed on.
-         */
+        /** Keep bounded Draco decoding cancellable, then send the whole cell in one request. */
         fun of(tile: B3dm, frame: WorldFrame, maxTriangles: Int = 400_000, check: () -> Unit = {}): CellBuildings {
-            val xs = DoubleList()
-            val ys = DoubleList()
-            val hs = DoubleList()
-            val tris = IntList()
-            val geo = DoubleArray(3)
-            var decodedAny = false
+            val meshes = ArrayList<Pair<B3dm.Primitive, DracoMesh>>()
+            var room = maxTriangles
+            var bytes = 48
             var lastError: DracoUnsupported? = null
-            val every = DracoLimits.CHECK_EVERY
             for (prim in tile.primitives) {
                 check()
-                val room = maxTriangles - tris.size / 3
                 if (room <= 0) break
                 val mesh =
                     try {
@@ -678,135 +624,48 @@ internal class CellBuildings(
                         lastError = e
                         continue
                     }
-                decodedAny = true
-                val m = prim.matrix
-                // Weld by the glTF's own position (the stream repeats each corner per face side), to the millimetre,
-                // from the mesh's own corner so the key holds any real extent exactly (21 bits an axis: 2 km).
-                val p = mesh.positions
-                var mx = Double.POSITIVE_INFINITY
-                var my = Double.POSITIVE_INFINITY
-                var mz = Double.POSITIVE_INFINITY
-                var ok = true
-                for (i in 0 until mesh.vertexCount) {
-                    val px = p[i * 3].toDouble()
-                    val py = p[i * 3 + 1].toDouble()
-                    val pz = p[i * 3 + 2].toDouble()
-                    if (!px.isFinite() || !py.isFinite() || !pz.isFinite()) {
-                        ok = false
-                        break
-                    }
-                    if (px < mx) mx = px
-                    if (py < my) my = py
-                    if (pz < mz) mz = pz
-                }
-                if (!ok) {
+                if (mesh.positions.any { !it.isFinite() }) {
                     lastError = DracoUnsupported("positions")
                     continue
                 }
-                val base = xs.size
-                val weld = HashMap<Long, Int>(mesh.vertexCount)
-                val wide = HashMap<Triple<Long, Long, Long>, Int>() // a mesh over 2 km across (none real so far)
-                val idOf = IntArray(mesh.vertexCount)
-                for (i in 0 until mesh.vertexCount) {
-                    if (i % every == 0) check()
-                    val px = p[i * 3].toDouble()
-                    val py = p[i * 3 + 1].toDouble()
-                    val pz = p[i * 3 + 2].toDouble()
-                    val kx = Math.round((px - mx) * 1000)
-                    val ky = Math.round((py - my) * 1000)
-                    val kz = Math.round((pz - mz) * 1000)
-                    val packedKey =
-                        if (kx <= 0x1FFFFF && ky <= 0x1FFFFF && kz <= 0x1FFFFF) kx or (ky shl 21) or (kz shl 42)
-                        else -1L
-                    val wideKey = if (packedKey < 0) Triple(kx, ky, kz) else null
-                    val known = if (wideKey == null) weld[packedKey] else wide[wideKey]
-                    if (known != null) {
-                        idOf[i] = known
-                        continue
+                meshes += prim to mesh
+                room -= mesh.triangleCount
+                bytes += 140 + 4 * (mesh.positions.size + mesh.indices.size)
+            }
+            if (meshes.isEmpty() && lastError != null) throw lastError
+            val answer =
+                Scene.batch(6, bytes) {
+                    putInt(2)
+                    putDouble(frame.originLon)
+                    putDouble(frame.originLat)
+                    write(tile.rtc)
+                    putInt(meshes.size)
+                    for ((prim, mesh) in meshes) {
+                        check()
+                        write(prim.matrix)
+                        putInt(mesh.vertexCount)
+                        putInt(mesh.indices.size)
+                        putInt(0)
+                        write(mesh.positions)
+                        write(mesh.indices)
                     }
-                    val gx = m[0] * px + m[4] * py + m[8] * pz + m[12]
-                    val gy = m[1] * px + m[5] * py + m[9] * pz + m[13]
-                    val gz = m[2] * px + m[6] * py + m[10] * pz + m[14]
-                    // glTF is y up; 3D Tiles is z up: (x, -z, y), round the RTC centre.
-                    geodetic(gx + tile.rtc[0], -gz + tile.rtc[1], gy + tile.rtc[2], geo)
-                    xs.add(frame.x(geo[0]))
-                    ys.add(frame.y(geo[1]))
-                    hs.add(geo[2])
-                    val id = xs.size - 1
-                    if (wideKey == null) weld[packedKey] = id else wide[wideKey] = id
-                    idOf[i] = id
-                }
-                val seen = HashSet<Long>(mesh.triangleCount)
-                val seenWide = HashSet<Triple<Int, Int, Int>>()
-                val packed = xs.size - base <= 0x1FFFFF // this mesh's points, 21 bits each in the key
-                val ix = mesh.indices
-                for (t in 0 until mesh.triangleCount) {
-                    if (t % every == 0) check()
-                    val a = idOf[ix[t * 3]]
-                    val b = idOf[ix[t * 3 + 1]]
-                    val c = idOf[ix[t * 3 + 2]]
-                    if (a == b || b == c || a == c) continue
-                    val lo = min(a, min(b, c)) - base
-                    val hi = max(a, max(b, c)) - base
-                    val mid = a + b + c - 3 * base - lo - hi
-                    val fresh =
-                        if (packed) seen.add((lo.toLong() shl 42) or (mid.toLong() shl 21) or hi.toLong())
-                        else seenWide.add(Triple(lo, mid, hi))
-                    if (!fresh) continue // the other side
-                    tris.add(a)
-                    tris.add(b)
-                    tris.add(c)
-                }
-            }
-            if (!decodedAny && lastError != null) throw lastError
-            val n = xs.size
-            // Pieces: points joined by triangles.
-            val parent = IntArray(n) { it }
-            fun find(i: Int): Int {
-                var r = i
-                while (parent[r] != r) {
-                    parent[r] = parent[parent[r]]
-                    r = parent[r]
-                }
-                return r
-            }
-            val tr = tris.toArray()
+                } ?: throw DracoUnsupported("building geometry")
             check()
-            for (t in tr.indices step 3) {
-                if (t % (3 * every) == 0) check()
-                val a = find(tr[t])
-                val b = find(tr[t + 1])
-                val c = find(tr[t + 2])
-                parent[b] = a
-                parent[find(c)] = a
-            }
-            val pieceIndex = HashMap<Int, Int>()
-            val pieceOf = IntArray(n)
-            for (i in 0 until n) {
-                if (i % every == 0) check()
-                pieceOf[i] = pieceIndex.getOrPut(find(i)) { pieceIndex.size }
-            }
-            val pieces = pieceIndex.size
-            val minH = DoubleArray(pieces) { Double.POSITIVE_INFINITY }
-            val hv = hs.toArray()
-            val xv = xs.toArray()
-            val yv = ys.toArray()
-            for (i in 0 until n) if (hv[i] < minH[pieceOf[i]]) minH[pieceOf[i]] = hv[i]
-            val best = Array(pieces) { IntArray(8) { -1 } }
-            val bestDot = Array(pieces) { DoubleArray(8) { Double.NEGATIVE_INFINITY } }
-            for (i in 0 until n) {
-                val pc = pieceOf[i]
-                if (hv[i] - minH[pc] > FOOT_ABOVE) continue
-                for (w in 0..7) {
-                    val d = WAYS[w][0] * xv[i] + WAYS[w][1] * yv[i]
-                    if (d > bestDot[pc][w]) {
-                        bestDot[pc][w] = d
-                        best[pc][w] = i
-                    }
+            val n = answer.int
+            val count = answer.int
+            val pieces = answer.int
+            val x = answer.doubles(n)
+            val y = answer.doubles(n)
+            val h = answer.doubles(n)
+            val triangles = answer.ints(count)
+            val pieceOf = answer.ints(n)
+            val low = DoubleArray(pieces)
+            val feet =
+                Array(pieces) { i ->
+                    low[i] = answer.double
+                    answer.ints(answer.int)
                 }
-            }
-            val feet = Array(pieces) { pc -> best[pc].filter { it >= 0 }.distinct().toIntArray() }
-            return CellBuildings(xv, yv, hv, tr, pieceOf, minH, feet)
+            return CellBuildings(x, y, h, triangles, pieceOf, low, feet)
         }
     }
 
@@ -834,85 +693,24 @@ internal class CellBuildings(
 /** The layer's vertex layout: x, y, the foot's z (world), the height above it (world units) and the face's shade. */
 internal object BuildingMesh {
     const val STRIDE = 5
-    private const val LX = -0.45
-    private const val LY = 0.55
-    private const val LZ = 0.70
 
     fun vertices(c: CellBuildings, frame: WorldFrame, offset: DoubleArray, sink: Double): FloatArray {
-        val t = c.triangles
-        val out = FloatArray(t.size * STRIDE)
-        val lightLen = sqrt(LX * LX + LY * LY + LZ * LZ)
-        var o = 0
-        val zs = DoubleArray(3)
-        for (k in t.indices step 3) {
-            for (j in 0..2) {
-                val i = t[k + j]
-                zs[j] = frame.z(c.h[i] + offset[c.pieceOf[i]], c.y[i])
+        val bytes = 28 + 28 * c.x.size + 16 * c.pieces + 4 * c.triangles.size
+        val batch =
+            Scene.batch(7, bytes) {
+                putInt(c.x.size)
+                putInt(c.triangles.size)
+                putInt(c.pieces)
+                putDouble(frame.oy)
+                putDouble(sink)
+                write(c.x)
+                write(c.y)
+                write(c.h)
+                write(c.pieceMin)
+                write(offset)
+                write(c.pieceOf)
+                write(c.triangles)
             }
-            val a = t[k]
-            val b = t[k + 1]
-            val d = t[k + 2]
-            val ux = c.x[b] - c.x[a]
-            val uy = c.y[b] - c.y[a]
-            val uz = zs[1] - zs[0]
-            val vx = c.x[d] - c.x[a]
-            val vy = c.y[d] - c.y[a]
-            val vz = zs[2] - zs[0]
-            var nx = uy * vz - uz * vy
-            var ny = uz * vx - ux * vz
-            var nz = ux * vy - uy * vx
-            val len = sqrt(nx * nx + ny * ny + nz * nz).takeIf { it > 1e-12 } ?: 1.0
-            nx /= len
-            ny /= len
-            nz /= len
-            // Nearly vertical faces can have opposite winding, or a tiny positive/negative
-            // z after projection. Light the two sides equally there to avoid triangular seams.
-            val roof = abs(nz) > 0.5
-            if (roof && nz < 0) {
-                nx = -nx
-                ny = -ny
-                nz = -nz
-            }
-            val incidence = (nx * LX + ny * LY + nz * LZ) / lightLen
-            val lambert = if (roof) max(0.0, incidence) else abs(incidence)
-            val shade = ((if (roof) 0.70 else 0.62) + 0.38 * lambert).toFloat()
-            for (j in 0..2) {
-                val i = t[k + j]
-                val pc = c.pieceOf[i]
-                val above = c.h[i] - c.pieceMin[pc]
-                val foot = frame.z(c.pieceMin[pc] + offset[pc] - sink, c.y[i])
-                val top = zs[j] - (if (above <= CellBuildings.FOOT_ABOVE) frame.z(sink, c.y[i]) else 0.0)
-                out[o++] = c.x[i].toFloat()
-                out[o++] = c.y[i].toFloat()
-                out[o++] = foot.toFloat()
-                out[o++] = (top - foot).toFloat()
-                out[o++] = shade
-            }
-        }
-        return out
+        return batch?.floats(c.triangles.size * STRIDE) ?: FloatArray(0)
     }
-}
-
-private class DoubleList {
-    var a = DoubleArray(1024)
-    var size = 0
-
-    fun add(v: Double) {
-        if (size == a.size) a = a.copyOf(size * 2)
-        a[size++] = v
-    }
-
-    fun toArray() = a.copyOf(size)
-}
-
-private class IntList {
-    var a = IntArray(1024)
-    var size = 0
-
-    fun add(v: Int) {
-        if (size == a.size) a = a.copyOf(size * 2)
-        a[size++] = v
-    }
-
-    fun toArray() = a.copyOf(size)
 }

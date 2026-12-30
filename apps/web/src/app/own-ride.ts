@@ -5,17 +5,13 @@ import { OWN, ownKey, ownOn } from './own-vehicle.ts';
 import { corrected, isNews, lngLat, planOf, tripKey } from '../own.ts';
 import { KanteJourney, type JourneyRide } from '../engine-journey.ts';
 import { lengthOf, makeOf } from '../live.ts';
-import { Mode, ll, type Trip } from '../kante-api.ts';
+import { ll, type Trip } from '../kante-api.ts';
 import { engineNow, nowMs } from '../now.ts';
 import { rulesNow } from '../rules.ts';
 import { stopName, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
-import { tripLayout, tripLive, wasOnRide } from './tracking.ts';
-import { rideTrouble } from './ride-trouble.ts';
-import { fixAge, takenFix } from './geo-core.ts';
-import { isClose, lastSpeed, waitingToBoard } from './live-line.ts';
+import { trackingView, tripLive } from './tracking.ts';
 import { ownTimesCame } from './live-engine.ts';
 import { showToast } from '../toast.ts';
-import { distM } from '../geo.ts';
 import { flagKey } from '../store.ts';
 import { SETTINGS } from '../settings.ts';
 import { answered, workedOut } from '../said.ts';
@@ -100,74 +96,25 @@ function letGo() {
 // MARK: "Get off now"
 
 type Order = { book: { key: string; at: number | null } } | { cancel: { key: string } };
-const POOR_ACC = 50,
-  FRESH_MS = 15000;
-/** So late (s) it still comes as it was booked; later than that the page slept, and what is known now decides, up to so long after the arrival. */
-const LATE_S = 3,
-  STALE_S = 90;
 let notices: Record<string, unknown> | null = null,
   about: JourneyRide[] | null = null;
-/** When each is to be said (s, the engine's clock): looked at each second, so that none comes that does not hold any more. */
-const booked = new Map<string, number>();
-
-/** They have got off at the stop of that ride, and not at one before it: the vehicle's place says so, or theirs; without a fix, that it should be there by now. */
-function hasGotOffThere(st: JourneyRideStep) {
-  if (tracking.gotOff === st.s) return true;
-  const fix = fixAge() <= 30000 ? takenFix() : null,
-    left = fix && fix.acc <= POOR_ACC ? distM(fix.ll, ll(st.s.to?.quay?.pos)) : NaN;
-  if (Number.isNaN(left)) return nowMs() >= st.t1! - 8000;
-  return left < (st.s.legs.at(-1)!.line?.mode === Mode.RAIL ? 300 : 150) + fix!.acc;
-}
-/** For how long the phone has stood still, by the fixes' speed (s). */
-let stoodSince: number | null = null;
-const stoodS = (now: number) => (stoodSince == null ? null : now - stoodSince);
 function looks() {
-  const t = tracking.track,
-    i = t && !t.off ? t.i : -1,
-    now = engineNow(),
-    stands = OWN.status?.stands,
-    off = offAt(),
-    speed = fixAge() < 5000 ? takenFix()?.speed : null,
-    isFresh = fixAge() < FRESH_MS && (takenFix()?.acc ?? Infinity) <= POOR_ACC;
-  stoodSince = speed != null && speed < 0.5 ? (stoodSince ?? now) : null;
-  return journey.steps.flatMap((st, k) => {
-    if (!isRideStep(st) || st.t1 == null) return [];
-    const leg = st.s.legs.at(-1)!,
-      isPast = !!t?.arrived || k < i || k <= off,
-      isOn = i === k && isFresh && !t!.missed && !t!.guess && !waitingToBoard(st, t!.kmIn, nowMs());
-    return [
-      {
-        key: `${tripKey(leg)}|${leg.to?.seq}`,
-        ride: st.s,
-        arrives: now + (st.t1 - nowMs()) / 1000,
-        isAhead: following() && !isPast && !t?.off && !t?.missed && !rideTrouble(st.s),
-        wasOn: following() && isPast && wasOnRide(st) && hasGotOffThere(st),
-        isThere: !isPast && !!stands && ownKey() === tripKey(leg) && stands.seq === leg.to?.seq,
-        isFar: isOn && !isClose(st, t!.kmIn),
-        seen: isOn
-          ? {
-              left: Math.max(0, tripLayout().lens[k] - t!.kmIn) * 1000,
-              speed: Math.max(0, takenFix()?.speed ?? 0),
-              usual: lastSpeed(st),
-              stood: !ownKey() && leg.line?.mode === Mode.RAIL ? stoodS(now) : null,
-            }
-          : null,
-      },
-    ];
+  const now = nowMs(),
+    view = trackingView(now),
+    wanted = following();
+  return view?.exits.map((x) => {
+    const st = journey.steps[x.i] as JourneyRideStep,
+      leg = st.s.legs.at(-1)!;
+    return {
+      key: `${tripKey(leg)}|${leg.to?.seq}`,
+      ride: st.s,
+      arrives: engineNow() + (x.arrives - now) / 1000,
+      isAhead: wanted && x.isAhead,
+      wasOn: wanted && x.wasOn,
+      isThere: x.isThere,
+      isFar: x.isFar,
+    };
   });
-}
-type Look = ReturnType<typeof looks>[number];
-/** Those whose time has come. */
-function come(all: Look[], now: number) {
-  for (const [key, at] of booked) {
-    if (at > now) continue;
-    booked.delete(key);
-    const l = all.find((l) => l.key === key);
-    if (!l?.isAhead) continue;
-    const holds = !l.isFar && l.arrives - now < 10 && now - l.arrives <= STALE_S;
-    if (now - at <= LATE_S || holds) say(l.ride);
-    else delete notices?.[key]; // (as if it had never been booked)
-  }
 }
 /** Once for each ride: as its vehicle comes into their stop. */
 function notice() {
@@ -175,30 +122,35 @@ function notice() {
   if (!rules) return;
   const rides = journey.steps.filter(isRideStep).map((st) => st.s);
   if (!journey.conn || (about && !rides.some((s) => about!.includes(s)))) {
-    booked.clear();
     if (tracking.getOff) unsay(tracking.getOff);
     [notices, about] = [null, null];
   }
   if (!journey.conn) return;
   const all = looks(),
     now = engineNow();
+  if (!all) return;
   about = rides;
   // (off it, off the route, or left behind)
   for (const l of all) if (!l.isAhead) unsay(l.ride);
-  come(all, now);
+  const input = all.map(({ ride: _, ...l }) => l);
+  if (notices) {
+    const reply = rules<{ state: Record<string, unknown>; due: string[] }>('get-off', {
+      due: { state: notices, looks: input, now },
+    });
+    notices = reply.state;
+    for (const key of reply.due) say(all.find((l) => l.key === key)!.ride);
+  }
   const { state, orders } = rules<{ state: Record<string, unknown>; orders: Order[] }>('get-off', {
-    sync: { state: notices ?? undefined, looks: all.map(({ ride: _, ...l }) => l), isAnew: false, now },
+    sync: { state: notices ?? undefined, looks: input, isAnew: false, now },
   });
   notices = state;
   for (const o of orders) {
     const key = 'book' in o ? o.book.key : o.cancel.key,
       ride = all.find((l) => l.key === key)?.ride;
-    booked.delete(key);
     if ('book' in o && ride && o.book.at == null) say(ride);
     else {
       // (what was said was too early)
       if (ride) unsay(ride);
-      if ('book' in o && ride) booked.set(key, o.book.at!);
     }
   }
 }

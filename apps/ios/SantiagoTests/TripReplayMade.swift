@@ -253,7 +253,7 @@ final class MadeStationWalk {
     init(_ m: Station3D.Model, _ way: (pts: [Station3D.XYL], edges: [Int]), from: Double) {
         (model, self.from) = (m, from)
         truth = WalkSim(m: m).truth(way.pts, way.edges)
-        session = IndoorSession(m, day: "2026-12-08", options: .init(baroSigma: 0.7, stairsStep: 0.36, seed: 6))
+        session = IndoorSession(m, day: "2026-12-08", options: .init(seed: 6))
         var g = SIMD2(0.0, 0.0), r = WalkSim.Random(9)
         for (n, x) in truth.enumerated() where n % 10 == 0 {
             let isUnder = x.p.level < -0.3, acc = isUnder ? 45 + 25 * r.next() : 7 + 8 * r.next()

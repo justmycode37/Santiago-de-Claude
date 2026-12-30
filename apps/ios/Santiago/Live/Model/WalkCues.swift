@@ -29,20 +29,20 @@ nonisolated enum WalkCues {
     {
         let q = arrival.quay
         guard !trip.cancelled, trip.line.mode == .bus, !arrival.skipped,
-              !(arrival.hasPlannedLabel && !arrival.plannedLabel.isEmpty), !q.id.isEmpty, q.precision == .edge,
+              !Station.changed(from: arrival.plannedLabel, to: q.label), !q.id.isEmpty, q.precision == .edge,
               q.hasPos,
               !(q.hasLevel && q.level != 0), let i = trip.calls.firstIndex(where: { $0.seq == arrival.seq }), i > 0,
               i + 1 < trip.calls.count else { return nil }
         let before = trip.calls[i - 1], at = trip.calls[i], after = trip.calls[i + 1]
         guard before.quay.hasPos, after.quay.hasPos, !before.skipped, !after.skipped, !at.skipped,
-              !(at.hasPlannedLabel && !at.plannedLabel.isEmpty),
+              !Station.changed(from: at.plannedLabel, to: at.quay.label),
               at.quay.id == q.id, at.quay.precision == .edge, at.quay.hasPos else { return nil }
         let stop = q.pos.coordinate
         guard LiveGeo.distM(at.quay.pos.coordinate, stop) <= 3 else { return nil }
         let near = edges.filter { LiveGeo.distM($0.coordinate, stop) <= 5 }
         guard near.count == 1, let edge = near.first, edge.recordedBearing, let bearing = edge.bearing,
               (0 ..< 360).contains(bearing), edge.level ?? 0 == 0,
-              edge.ref.isEmpty || q.label.isEmpty || edge.ref == q.label else { return nil }
+              edge.ref.isEmpty || q.label.isEmpty || edge.key == QuayText.key(q.label) else { return nil }
         let from = before.quay.pos.coordinate, to = after.quay.pos.coordinate
         guard LiveGeo.distM(from, stop) > 40, LiveGeo.distM(stop, to) > 40, LiveGeo.turn(
                   LiveGeo.bearing(from, stop),

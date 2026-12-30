@@ -705,7 +705,7 @@ private fun factsCacheKey(place: Place): String =
 private fun minuteKeyOf(now: LocalDateTime): Long =
     (((now.year.toLong() * 400 + now.dayOfYear) * 24 + now.hour) * 60) + now.minute
 
-private fun computePoiFacts(place: Place, now: LocalDateTime, minuteKey: Long): PreparsedPoiFacts {
+private fun computePoiFacts(place: Place, now: LocalDateTime, minuteKey: Long, dish: String): PreparsedPoiFacts {
     val key = factsCacheKey(place)
     preparsedFacts[key]
         ?.takeIf { it.minuteKey == minuteKey }
@@ -715,10 +715,6 @@ private fun computePoiFacts(place: Place, now: LocalDateTime, minuteKey: Long): 
     val info = if (place.hasInfo()) place.info else null
     val open = info?.openingHours?.takeIf { it.isNotBlank() }?.let { openState(it, now) }
     val split = kindAndAddress(place.name, place.category, place.detail)
-    val dish =
-        info?.cuisine.orEmpty().substringBefore(", ").trim().ifEmpty {
-            info?.diet?.takeIf { it == "Vegan" || it == "Vegetarian" }.orEmpty()
-        }
     return PreparsedPoiFacts(minuteKey, split, dish, open).also {
         if (preparsedFacts.size > 512) preparsedFacts.clear()
         preparsedFacts[key] = it
@@ -732,11 +728,12 @@ private fun computePoiFacts(place: Place, now: LocalDateTime, minuteKey: Long): 
 internal fun prewarmPlaceFacts(places: List<Place>, now: LocalDateTime) {
     if (places.isEmpty()) return
     val mKey = minuteKeyOf(now)
-    for (place in places) {
+    val descriptions = describePlaces(places)
+    for ((index, place) in places.withIndex()) {
         if (
             !place.isStation && place.kind != PlaceKind.PLACE_KIND_ADDRESS && place.kind != PlaceKind.PLACE_KIND_COORD
         ) {
-            computePoiFacts(place, now, mKey)
+            computePoiFacts(place, now, mKey, descriptions[index].getString("serves"))
         }
     }
 }
@@ -765,9 +762,10 @@ internal fun preparePlaceRows(
                     if (id.isNotBlank() && id !in this) put(id, saved.role)
                 }
             }
+    val descriptions = describePlaces(places)
     return places.mapIndexed { index, place ->
         val station = place.isStation
-        val dest = isPlaceDestination(place)
+        val dest = descriptions[index].getBoolean("place")
         val badge = placeBadge(place, palette)
         val dist = if (place.hasDistM()) placeDistance(place.distM) else ""
         val savedRole =
@@ -819,7 +817,7 @@ internal fun preparePlaceRows(
                 savedRole = savedRole,
             )
         } else {
-            val facts = computePoiFacts(place, now, mKey)
+            val facts = computePoiFacts(place, now, mKey, descriptions[index].getString("serves"))
             val split = facts.split
             val localKind = localizedPlaceKind(split.kind, language)
             val titleText = localizedPlaceTitle(place, language, split.kind)

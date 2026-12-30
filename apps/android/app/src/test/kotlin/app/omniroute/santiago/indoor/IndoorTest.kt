@@ -1,11 +1,15 @@
 package app.omniroute.santiago.indoor
 
+import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.StartupPolicy
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationFixture
 import app.omniroute.santiago.stations.StationScript
 import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.math.sin
+import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -15,12 +19,25 @@ import org.junit.Test
 
 /**
  * The indoor filter, sign matcher and session on the made-up station of stations3d/_fixture.js (levels −1 underpass, 0
- * platforms, 1 overpass; platform 1 has sectors A, B, C at x = −40, 0, 40). Reference values follow
- * apps/web/src/indoorloc.ts and apps/web/src/signloc.ts; random walks use fixed seeds.
+ * platforms, 1 overpass; platform 1 has sectors A, B, C at x = −40, 0, 40). Real Rust sessions with fixed seeds
+ * exercise the same positioning and matching logic as the device.
  */
 class IndoorTest {
+    @get:org.junit.Rule val sharedRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val raw: Station3D.Model by lazy { Station3D.parseModel(StationScript.parse(StationFixture.SCRIPT)) }
     private val m: IndoorModel by lazy { IndoorModel.of(raw, "2026-12-16") }
+
+    private val sessions = mutableListOf<java.io.Closeable>()
+
+    private fun filter(n: Int, seed: Int) = IndoorFilter(m, IndoorFilter.Options(n), seed).also { sessions.add(it) }
+
+    private fun session(n: Int, seed: Int) = IndoorSession(m, IndoorFilter.Options(n), seed).also { sessions.add(it) }
+
+    @After
+    fun release() {
+        sessions.forEach { it.close() }
+    }
 
     private fun li(level: Double) = m.levelIndex(level)!!
 
@@ -38,7 +55,9 @@ class IndoorTest {
         assertEquals(90.0, m.ebear[e], 1e-9)
         // the escalator 14 → 17 is one-way: it cannot be left from 17
         val esc = (0 until m.ne).first { m.ek[it] == IndoorModel.ESCALATOR }
-        assertTrue(m.out[17].none { it[0] == esc })
+        assertEquals(14, m.ea[esc])
+        assertEquals(17, m.eb[esc])
+        assertTrue(m.ef[esc] and IndoorModel.F_ONEWAY != 0)
         // landmarks: platforms, sector centres (no sector-sign props), the entrance, named areas, the ticket office
         assertEquals(5, m.landmarks.count { it.kind == IndoorModel.LandmarkKind.PLATFORM })
         assertEquals(
@@ -53,9 +72,10 @@ class IndoorTest {
 
     @Test
     fun nearEdgesAndOutside() {
-        val hits = m.nearEdges(0.0, -14.0, li(-1.0), 2.0)
-        assertTrue(hits.isNotEmpty())
-        assertEquals(0.0, hits[0].d, 1e-9)
+        val hit = filter(300, seed = 23).prior(li(-1.0), 0.0, -14.0, 2.0) as IndoorFilter.Tracking
+        assertEquals(-1.0, hit.level, 0.0)
+        assertEquals(0.0, hit.x, 1.0)
+        assertEquals(-14.0, hit.y, 1.0)
         assertEquals(0.0, m.outside(0.0, 0.0), 1e-9)
         assertEquals(100.0, m.outside(150.0, 0.0), 1e-6) // graph spans x −40..50
     }
@@ -160,8 +180,110 @@ class IndoorTest {
     // ------------------------------------------------------------------ filter
 
     @Test
+    fun missingModuleNeverPlacesYou() {
+        val original = Rules.forTests
+        try {
+            Rules.forTests = { null }
+            val s = session(300, seed = 0)
+            assertFalse(s.filter.available)
+            s.here(0.0, 10.0, -14.0, 100L)
+            assertFalse(s.live)
+            assertFalse(s.filter.initialised)
+            assertFalse(s.journeyStart("1", 200L))
+            assertNull(s.shown())
+        } finally {
+            Rules.forTests = original
+        }
+    }
+
+    @Test
+    fun closingAStationReleasesItsHandleOnceEvenWithLateSensorCallbacks() {
+        val original = checkNotNull(Rules.forTests)
+        val events = mutableListOf<String>()
+        try {
+            Rules.forTests = { query ->
+                JSONObject(query).optJSONObject("indoor")?.let { events.add(it.keys().next()) }
+                original(query)
+            }
+            val s = session(300, seed = 12)
+            s.here(0.0, 10.0, -14.0, 100L)
+            assertNotNull(s.shown())
+            s.close()
+            s.close()
+            s.step(200L, 0.7, 90.0, 20.0)
+            assertFalse(s.filter.available)
+            assertFalse(s.filter.initialised)
+            assertNull(s.shown())
+            assertEquals(IndoorFilter.Unknown, s.filter.estimate())
+            assertEquals(listOf("open", "event", "event", "close"), events)
+        } finally {
+            Rules.forTests = original
+        }
+    }
+
+    @Test
+    fun closedViewKeepsOnlyItsStationUntilTheDeadline() {
+        val retained = IndoorRetention()
+        val at = 10_000L
+        val date = "2026-12-08"
+        val until = at + StartupPolicy.indoorRetentionMs
+        val timers = mutableListOf<() -> Unit>()
+        var cancelled = 0
+        fun leave(seed: Int): IndoorSession {
+            val session = session(300, seed)
+            session.here(0.0, 10.0, -14.0, at)
+            retained.park(session, date, at) { expire ->
+                timers.add(expire)
+                val cancel: () -> Unit = { cancelled++ }
+                cancel
+            }
+            return session
+        }
+        val first = leave(10)
+        assertTrue(first === retained.take(m.key, date, until - 1))
+        val second = leave(11)
+        timers.first()()
+        assertTrue(second.filter.available)
+        assertNull(retained.take(m.key, date, until))
+        assertFalse(second.filter.available)
+        val other = leave(12)
+        assertNull(retained.take("other", date, at))
+        assertFalse(other.filter.available)
+        leave(13)
+        assertNull(retained.take(m.key, "2026-12-09", at))
+        leave(14)
+        assertNull(retained.take(m.key, date, at - 1))
+        val timed = leave(15)
+        timers.last()()
+        assertFalse(timed.filter.available)
+        val background = leave(16)
+        retained.discard()
+        assertFalse(background.filter.available)
+        assertNull(retained.take(m.key, date, at))
+        assertEquals(timers.size, cancelled)
+    }
+
+    @Test
+    fun missingRetentionDecisionDiscardsThePosition() {
+        val held = IndoorRetention()
+        val s = session(300, 21)
+        s.here(0.0, 10.0, -14.0, 100L)
+        held.park(s, "today", 100L) { {} }
+        val original = checkNotNull(Rules.forTests)
+        try {
+            Rules.forTests = { query ->
+                if (JSONObject(query).optJSONObject("indoor")?.has("retain") == true) null else original(query)
+            }
+            assertNull(held.take(m.key, "today", 110L))
+            assertFalse(s.filter.available)
+        } finally {
+            Rules.forTests = original
+        }
+    }
+
+    @Test
     fun stepsAloneNeverPlaceYou() {
-        val f = IndoorFilter(m, IndoorFilter.Options(particles = 300), seed = 1)
+        val f = filter(300, seed = 1)
         repeat(10) { f.step(it * 0.6, 0.7, 90.0, 20.0) }
         assertEquals(IndoorFilter.Unknown, f.estimate())
         assertFalse(f.initialised)
@@ -169,7 +291,7 @@ class IndoorTest {
 
     @Test
     fun gpsFarFromEveryPathPlacesNobody() {
-        val f = IndoorFilter(m, IndoorFilter.Options(particles = 300), seed = 2)
+        val f = filter(300, seed = 2)
         val (lat, lng) = m.toLatLng(500.0, 500.0)
         f.gps(0.0, lat, lng, 10.0)
         assertFalse(f.initialised)
@@ -177,7 +299,7 @@ class IndoorTest {
 
     @Test
     fun sectorSignPlacesYouOnThePlatform() {
-        val f = IndoorFilter(m, IndoorFilter.Options(particles = 600), seed = 3)
+        val f = filter(600, seed = 3)
         SignMatch.apply(f, SignMatch.match("Gleis 1 Sektor A", m), 0.0)
         val e = f.estimate() as IndoorFilter.Tracking
         assertEquals(0.0, e.level, 0.0)
@@ -186,18 +308,23 @@ class IndoorTest {
 
     @Test
     fun walkingUpTheStairsChangesTheFloor() {
-        // on the underpass at node 4, then 20 steps east: up the stairs 4 → 7 and along the platform-level way 7 → 16
+        // From node 4, roughly 31 stair treads cover the 11.18 m incline to 7, then full strides towards 16.
         for (baro in listOf(true, false)) {
-            val f = IndoorFilter(m, IndoorFilter.Options(particles = 800), seed = 4)
+            val f = filter(800, seed = 4)
             f.prior(li(-1.0), 0.0, -14.0, 3.0)
             var t = 0.0
             if (baro) f.pressure(t, zMetres = 100.0)
             var z = 100.0
-            repeat(20) { i ->
+            repeat(36) { i ->
                 t += 0.6
                 f.step(t, 0.7, 90.0, 20.0)
+                if (i == 9) {
+                    val climbing = f.estimate() as IndoorFilter.Tracking
+                    assertEquals(-1.0, climbing.level, 0.0)
+                    assertTrue("still climbing at step 10", climbing.x < 5)
+                }
                 if (baro) {
-                    z = 100.0 + minOf(5.0, (i + 1) * 0.7 / hypot(10.0, 5.0) * 5.0)
+                    z = 100.0 + minOf(5.0, (i + 1) * 0.36 / hypot(10.0, 5.0) * 5.0)
                     f.pressure(t, zMetres = z)
                 }
             }
@@ -210,7 +337,7 @@ class IndoorTest {
 
     @Test
     fun pressureSurgeIsHeldNotAFloorChange() {
-        val f = IndoorFilter(m, IndoorFilter.Options(particles = 400), seed = 5)
+        val f = filter(400, seed = 5)
         f.prior(li(0.0), 30.0, -14.0, 3.0)
         f.pressure(0.0, zMetres = 50.0)
         for (i in 1..4) f.pressure(i * 0.5, zMetres = 50.0 + i * 4.0) // 8 m/s: a train pushing air, not you
@@ -224,7 +351,7 @@ class IndoorTest {
     @Test
     fun hesitantEstimateIsNotConfident() {
         // a fix that could be any floor around the stairs: never a sure floor from that alone
-        val f = IndoorFilter(m, IndoorFilter.Options(particles = 600), seed = 6)
+        val f = filter(600, seed = 6)
         val (lat, lng) = m.toLatLng(5.0, -14.0)
         f.gps(0.0, lat, lng, 40.0)
         val e = f.estimate() as IndoorFilter.Tracking
@@ -235,7 +362,7 @@ class IndoorTest {
     @Test
     fun repeatableWithSeed() {
         fun run(): IndoorFilter.Tracking {
-            val f = IndoorFilter(m, IndoorFilter.Options(particles = 300), seed = 42)
+            val f = filter(300, seed = 42)
             f.prior(li(-1.0), 0.0, -14.0, 3.0)
             repeat(8) { f.step(it * 0.6, 0.7, 0.0, 25.0) }
             return f.estimate() as IndoorFilter.Tracking
@@ -250,7 +377,7 @@ class IndoorTest {
 
     @Test
     fun sessionShowsNothingUntilYouAreThere() {
-        val s = IndoorSession(m, IndoorFilter.Options(particles = 400), seed = 7)
+        val s = session(400, seed = 7)
         assertTrue(s.journeyStart("1", 0))
         assertFalse(s.journeyStart("1", 10)) // the same start counts once
         assertTrue(s.filter.initialised)
@@ -269,7 +396,7 @@ class IndoorTest {
 
     @Test
     fun sessionAwayFromTheStation() {
-        val s = IndoorSession(m, IndoorFilter.Options(particles = 300), seed = 8)
+        val s = session(300, seed = 8)
         val (lat, lng) = m.toLatLng(0.0, -34.0)
         s.gps(lat, lng, 8.0, nowMs = 1000)
         assertNotNull(s.shown())
@@ -284,12 +411,12 @@ class IndoorTest {
 
     @Test
     fun shownFloorOnlyWhenSure() {
-        val s = IndoorSession(m, IndoorFilter.Options(particles = 600), seed = 9)
+        val s = session(600, seed = 9)
         s.here(0.0, -35.0, -14.0, 0) // the flat way along y = −14: no stairs within reach
         val sh = s.shown()!!
         assertTrue(sh.levelSure)
         assertEquals(0.0, sh.level!!, 0.0)
-        val u = IndoorSession(m, IndoorFilter.Options(particles = 600), seed = 10)
+        val u = session(600, seed = 10)
         val (lat, lng) = m.toLatLng(5.0, -14.0)
         u.gps(lat, lng, 40.0, nowMs = 0)
         val us = u.shown()!!

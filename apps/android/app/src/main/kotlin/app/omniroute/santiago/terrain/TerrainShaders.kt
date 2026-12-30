@@ -1,5 +1,8 @@
 package app.omniroute.santiago.terrain
 
+import app.omniroute.santiago.kante.Scene
+import app.omniroute.santiago.kante.Scene.floats
+import app.omniroute.santiago.kante.Scene.write
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -376,71 +379,19 @@ internal object TileMesh {
             val h = heightAt(xs[c], ys[r]) ?: return null
             z[r * n + c] = h * stretch[r]
         }
-        val out = FloatArray(vertexCount(grid) * STRIDE)
-        val dx = (east - west) / grid
-        val dy = (north - south) / grid
-        var lo = Double.POSITIVE_INFINITY
-        var hi = Double.NEGATIVE_INFINITY
-        for (v in z) {
-            lo = minOf(lo, v)
-            hi = maxOf(hi, v)
-        }
-        fun put(i: Int, r: Int, c: Int, height: Double) {
-            val o = i * STRIDE
-            out[o] = xs[c].toFloat()
-            out[o + 1] = ys[r].toFloat()
-            out[o + 2] = height.toFloat()
-            out[o + 3] = c / grid.toFloat()
-            out[o + 4] = r / grid.toFloat()
-            // Central differences; y grows north while rows grow south.
-            val zl = z[r * n + maxOf(0, c - 1)]
-            val zr = z[r * n + minOf(grid, c + 1)]
-            val zu = z[maxOf(0, r - 1) * n + c]
-            val zd = z[minOf(grid, r + 1) * n + c]
-            val gx = (zr - zl) / (dx * ((minOf(grid, c + 1) - maxOf(0, c - 1)).coerceAtLeast(1)))
-            val gy = (zu - zd) / (dy * ((minOf(grid, r + 1) - maxOf(0, r - 1)).coerceAtLeast(1)))
-            val len = sqrt(gx * gx + gy * gy + 1)
-            out[o + 5] = (-gx / len).toFloat()
-            out[o + 6] = (-gy / len).toFloat()
-            out[o + 7] = (1 / len).toFloat()
-        }
-        var i = 0
-        for (r in 0 until n) for (c in 0 until n) put(i++, r, c, z[r * n + c])
-        // Deep enough to close the step to a neighbour drawn a few levels coarser or finer (mixed levels, see
-        // ViewCoverage.lod).
-        val skirt = maxOf(dx * 0.6, (east - west) * 0.08, (hi - lo) * 0.05 + 10.0)
-        for (c in 0 until n) put(i++, 0, c, z[c] - skirt)
-        for (r in 0 until n) put(i++, r, grid, z[r * n + grid] - skirt)
-        for (c in 0 until n) put(i++, grid, c, z[grid * n + c] - skirt)
-        for (r in 0 until n) put(i++, r, 0, z[r * n] - skirt)
-        return out
+        val mesh =
+            Scene.batch(1, 4 + (b.size + z.size) * 8) {
+                putInt(grid)
+                write(b)
+                write(z)
+            } ?: return null
+        return mesh.floats(vertexCount(grid) * STRIDE)
     }
 
     /** Triangle indices for [build]'s layout, shared by every tile of a grid size. */
     fun indices(grid: Int): ShortArray {
-        val n = grid + 1
         require(vertexCount(grid) <= 65_535)
-        val list = ArrayList<Short>()
-        fun quad(a: Int, b: Int, c: Int, d: Int) {
-            list += a.toShort()
-            list += c.toShort()
-            list += b.toShort()
-            list += b.toShort()
-            list += c.toShort()
-            list += d.toShort()
-        }
-        for (r in 0 until grid) for (c in 0 until grid) quad(
-            r * n + c,
-            r * n + c + 1,
-            (r + 1) * n + c,
-            (r + 1) * n + c + 1,
-        )
-        val base = n * n
-        // North, east, south and west skirts, each joined to its top edge.
-        for (c in 0 until grid) quad(c, c + 1, base + c, base + c + 1)
-        for (r in 0 until grid) quad(r * n + grid, (r + 1) * n + grid, base + n + r, base + n + r + 1)
-        for (c in 0 until grid) quad(grid * n + c, grid * n + c + 1, base + 2 * n + c, base + 2 * n + c + 1)
-        for (r in 0 until grid) quad(r * n, (r + 1) * n, base + 3 * n + r, base + 3 * n + r + 1)
-        return list.toShortArray()
+        val indices = checkNotNull(Scene.batch(2, 4) { putInt(grid) }).asShortBuffer()
+        return ShortArray(indices.remaining()).also { indices.get(it) }
     }
 }

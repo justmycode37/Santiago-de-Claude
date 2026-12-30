@@ -4,8 +4,8 @@ A fixed set of 149 walks in ten city centres (`refwalks.json`), checked by eye, 
 against it. It measures what the national comparisons (`../compare`) cannot: whether a walk is the one a person
 would take, not only whether it differs from `main`'s.
 
-The scripts ask the engines over their protobuf API (engine/proto) through `engine/tools/kante_client.py`, and
-need `google.protobuf`: python3-protobuf, or `uv run --with protobuf python3 …`. Both engines must serve it.
+Walks are computed locally using the Rust WebAssembly client. See the [comparison setup](../compare/README.md)
+for build requirements and the syntax of the engine source.
 
 ## The set
 

@@ -18,33 +18,25 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.board.BoardingCoaches
-import app.omniroute.santiago.board.FORMATION_RETRY_DELAYS_MS
 import app.omniroute.santiago.board.FormationLoadState
 import app.omniroute.santiago.board.TrainFormationCard
 import app.omniroute.santiago.board.boardingCoachesOf
-import app.omniroute.santiago.board.loadFormationWithFallback
-import app.omniroute.santiago.board.loadStationboardCrowd
+import app.omniroute.santiago.board.loadFormationWithRetries
 import app.omniroute.santiago.board.stopFormationFor
-import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.ui.tr
-import kante.v1.Occupancy
-import kotlinx.coroutines.delay
 
-// The coach order and crowding forecast at the planned boarding stop, inline in the ride (port of
-// src/app/boarding-strip.ts). Loading, caches, retries, the engine → transport.opendata.ch fallback and the coach
-// recommendation are the board package's (FormationLogic.kt, FormationFallback.kt), shared with the trip sheet: a
-// train opened in both is asked for once.
+// The trip sheet and journey share the same formation cache and retry schedule.
 
 @Composable
 fun rememberBoardingFormationSource(
     client: KanteClient,
-    publicData: Boolean = true,
+    localOnly: Boolean,
     travelClass: Int = 2,
     wheelchair: Boolean = false,
 ): BoardingFormationSource =
-    remember(client, publicData, travelClass, wheelchair) {
-        boardingFormationSource(client, publicData, travelClass, wheelchair)
+    remember(client, localOnly, travelClass, wheelchair) {
+        boardingFormationSource(client, localOnly, travelClass, wheelchair)
     }
 
 /** What the strips of one journey sheet share: whether the list is on screen, and the coaches each ride shows. */
@@ -70,69 +62,23 @@ internal fun BoardingStrip(part: Part.Ride, actions: JourneyActions, modifier: M
     var started by remember(train.key) { mutableStateOf(false) }
     LaunchedEffect(strips?.active ?: true) { if (strips?.active ?: true) started = true }
 
-    var state by remember(train.key) { mutableStateOf<FormationLoadState>(FormationLoadState.Loading()) }
-    var asked by remember(train.key) { mutableIntStateOf(0) }
-    LaunchedEffect(train.key, asked, started) {
+    var state by remember(train.key, source.data) { mutableStateOf<FormationLoadState>(FormationLoadState.Loading()) }
+    var asked by remember(train.key, source.data) { mutableIntStateOf(0) }
+    LaunchedEffect(train.key, source.data, asked, started) {
         if (!started) return@LaunchedEffect
-        var fresh = asked > 0
-        var attempt = 0
-        while (true) {
-            val got =
-                loadFormationWithFallback(
-                    dataSource = source.data,
-                    operator = train.operator,
-                    serviceDate = train.serviceDate,
-                    trainNumber = train.number,
-                    tripId = train.tripId,
-                    uic = train.uic,
-                    depSec = train.depSec,
-                    publicSource = source.public,
-                    forceRefresh = fresh,
-                    onState = { state = it },
-                )
-            fresh = false
-            val again = boardingRetry(got, attempt, EngineClock.nowMs()) ?: break
-            attempt = if (again.backoff) attempt + 1 else 0
-            delay(again.delayMs)
-        }
-    }
-
-    // how full: the engine's with the plan, else the public station board (asked again 2, 6, 15, 40 s on failure)
-    var publicCrowd by remember(train.key) { mutableStateOf<Occupancy?>(null) }
-    var crowdLoading by remember(train.key) { mutableStateOf(false) }
-    var crowdFailed by remember(train.key) { mutableStateOf(false) }
-    var crowdAsked by remember(train.key) { mutableIntStateOf(0) }
-    val engineCrowd = train.occupancy
-    LaunchedEffect(train.key, engineCrowd == null, crowdAsked, started) {
-        val public = source.public
-        val uic = train.uic
-        val dep = train.depSec
-        if (!started || engineCrowd != null || public == null || uic == null || dep == null) {
-            crowdLoading = false
-            crowdFailed = false
-            return@LaunchedEffect
-        }
-        var n = 0
-        crowdLoading = true
-        crowdFailed = false
-        while (true) {
-            val got = loadStationboardCrowd(public, uic, dep, train.number, train.lineLabel, train.platformLabel)
-            if (!got.failed) {
-                publicCrowd = got.occupancy
-                break
-            }
-            if (n >= FORMATION_RETRY_DELAYS_MS.size) {
-                crowdFailed = true
-                break
-            }
-            delay(FORMATION_RETRY_DELAYS_MS[n++])
-        }
-        crowdLoading = false
+        loadFormationWithRetries(
+            dataSource = source.data,
+            operator = train.operator,
+            serviceDate = train.serviceDate,
+            trainNumber = train.number,
+            forceRefresh = asked > 0,
+            onState = { state = it },
+        )
     }
 
     val view =
-        remember(state, train) {
-            stopFormationFor(state, train.uic, train.sectors, train.toUic, arriving = false)
+        remember(state, train, part) {
+            stopFormationFor(state, train.uic, train.sectors, train.toUic, section = part.split?.destination)
         }
     var travelClass by rememberSaveable(train.key) { mutableIntStateOf(source.travelClass) }
     var wheelchair by rememberSaveable(train.key) { mutableStateOf(source.wheelchair) }
@@ -156,7 +102,7 @@ internal fun BoardingStrip(part: Part.Ride, actions: JourneyActions, modifier: M
             selectableStops = emptyList(),
             selectedStopSeq = null,
             onSelectStop = {},
-            occupancy = engineCrowd ?: publicCrowd,
+            occupancy = train.occupancy,
             selectedClass = travelClass,
             wheelchairRequired = wheelchair,
             onSelectClass = { travelClass = it },
@@ -164,12 +110,8 @@ internal fun BoardingStrip(part: Part.Ride, actions: JourneyActions, modifier: M
             onRetry = {
                 state = FormationLoadState.Loading()
                 asked++
-                if (crowdFailed) crowdAsked++
             },
             compact = true,
-            crowdLoading = crowdLoading,
-            crowdFailed = crowdFailed,
-            onRetryCrowd = { crowdAsked++ },
         )
         val open = onPlatform3D
         if (open != null && train.quay.stationId.isNotBlank()) {

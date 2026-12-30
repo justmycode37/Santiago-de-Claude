@@ -1,10 +1,10 @@
-# The iOS app's code from the engine's schema; run from engine/proto (see apps/ios/README.md).
+# scripts/generate-proto.mjs supplies the local plugin and the temporary output directory.
 version: v2
 inputs:
   - directory: .
 plugins:
-  - remote: buf.build/apple/swift
-    out: ../../apps/ios/Santiago/Kante/Generated
+  - local: protoc-gen-swift
+    out: .
     opt:
       - Visibility=Public
       - FileNaming=DropPath

@@ -21,7 +21,7 @@ nonisolated struct BuildingFile {
         let decodedPrimitiveCount: Int
     #endif
 
-    struct Table {
+    struct Table: Encodable {
         /// The highest point of the roof and the ground at the building, metres above the sea; nil where not known.
         var top: [Double?] = [], ground: [Double?] = []
         /// Its kind ("Gebaeude Einzelhaus") and its name in swisstopo's data.

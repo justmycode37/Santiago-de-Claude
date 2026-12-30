@@ -34,6 +34,7 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.RELOCATED_ATTRIBUTION_TAG
 import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.community.PrefsValues
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.map.glass.MapGlass
 import app.omniroute.santiago.mapAttributionHeightDp
 import app.omniroute.santiago.rendering.glass.GlassKind
@@ -75,6 +76,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapChromeGlassMotionTest {
+    @get:org.junit.Rule val preferenceRules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>

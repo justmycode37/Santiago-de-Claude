@@ -3,13 +3,17 @@ package app.omniroute.santiago
 import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.SharedRules
+import app.omniroute.santiago.kante.asRef
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.localClient
+import app.omniroute.santiago.map.platformIndex
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kante.v1.BBox
 import kante.v1.Place
 import kante.v1.PlaceKind
 import kante.v1.SearchRequest
@@ -19,11 +23,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,9 +40,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SearchRequestOwnershipTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
+
     private class Gate {
         val asked = CountDownLatch(1)
         val answer = CountDownLatch(1)
+        lateinit var request: SearchRequest
+        var rows: List<Place>? = null
+        var fail = false
     }
 
     /** Holds a coroutine's resumptions until the test runs them. */
@@ -83,50 +88,30 @@ class SearchRequestOwnershipTest {
 
     private fun gate(query: String) = gates.getOrPut(query) { Gate() }
 
-    private fun gatedClient() =
-        KanteClient(
-            http =
-                OkHttpClient.Builder()
-                    .addInterceptor { chain ->
-                        val request = chain.request()
-                        val raw = Buffer()
-                        request.body!!.writeTo(raw)
-                        raw.skip(5)
-                        val query = SearchRequest.parseFrom(raw.readByteArray()).q
-                        gate(query).asked.countDown()
-                        if (!gate(query).answer.await(20, TimeUnit.SECONDS)) throw IOException("Never answered")
-                        // Eight stations, so the bundled stops are not added.
-                        val found = if (query == NOWHERE) IntRange.EMPTY else 1..8
-                        val body =
-                            SearchResponse.newBuilder()
-                                .addAllResults(
-                                    found.map { n ->
-                                        Place.newBuilder()
-                                            .setName("$query stop $n")
-                                            .setId("$query-$n")
-                                            .setKind(PlaceKind.PLACE_KIND_STATION)
-                                            .setPos(coord(47.4 + n * .01, 8.5))
-                                            .build()
-                                    },
-                                )
-                                .build()
-                        val frame = Buffer()
-                        fun emit(flag: Int, data: ByteArray) {
-                            frame.writeByte(flag).writeInt(data.size).write(data)
-                        }
-                        emit(0, body.toByteArray())
-                        emit(128, "grpc-status: 0\r\n".toByteArray())
-                        Response.Builder()
-                            .request(request)
-                            .protocol(Protocol.HTTP_2)
-                            .code(200)
-                            .message("OK")
-                            .header("Content-Type", "application/grpc-web+proto")
-                            .body(frame.readByteArray().toResponseBody())
+    private fun gatedClient() = localClient { _, bytes ->
+        val search = SearchRequest.parseFrom(bytes)
+        val query = search.q
+        val gate = gate(query)
+        gate.request = search
+        gate.asked.countDown()
+        if (!gate.answer.await(20, TimeUnit.SECONDS)) throw IOException("Never answered")
+        if (gate.fail) throw IOException("Search unavailable")
+        // Eight stations, so the bundled stops are not added.
+        val found = if (query == NOWHERE) IntRange.EMPTY else 1..8
+        SearchResponse.newBuilder()
+            .addAllResults(
+                gate.rows
+                    ?: found.map { n ->
+                        Place.newBuilder()
+                            .setName("$query stop $n")
+                            .setId("$query-$n")
+                            .setKind(PlaceKind.PLACE_KIND_STATION)
+                            .setPos(coord(47.4 + n * .01, 8.5))
                             .build()
-                    }
-                    .build(),
-        )
+                    },
+            )
+            .build()
+    }
 
     @Before
     fun setup() {
@@ -151,6 +136,131 @@ class SearchRequestOwnershipTest {
     @After
     fun release() {
         gates.values.forEach { it.answer.countDown() }
+    }
+
+    private fun station(id: String) =
+        Place.newBuilder()
+            .setName("Bern")
+            .setId(id)
+            .setKind(PlaceKind.PLACE_KIND_STATION)
+            .setPos(coord(46.949, 7.439))
+            .build()
+
+    private fun ambiguous(text: String = "Bern 7"): Request {
+        model.query = text
+        return Request().apply {
+            // Neither reply has been released yet. Both requests belong to this search.
+            for (query in listOf(text, "Bern")) {
+                runUntilAsked(query)
+                assertEquals(SearchRequest.newBuilder().setQ(query).setLimit(10).build(), gate(query).request)
+            }
+        }
+    }
+
+    @Test
+    fun barePlatformKeepsTheRankedPrimaryResultsAndAddsOnlyTheMatchingEdge() {
+        val bern = station("st:Parentch:1:sloid:7000")
+        val address =
+            bern.toBuilder().setId("address:7").setName("Bern 7").setKind(PlaceKind.PLACE_KIND_ADDRESS).build()
+        val other = address.toBuilder().setId("address:1").setName("Bern 1").build()
+        val request = ambiguous()
+        gate("Bern 7").rows = listOf(other, address, address)
+        gate("Bern").rows = listOf(other, station("unknown"), bern)
+        release()
+        request.finish()
+
+        val items = model.searchReply!!.items
+        assertEquals(listOf("Bern, platform 7", "Bern 7", "Bern 1"), items.map { it.name })
+        val platform = items.first()
+        val index = runBlocking { requireNotNull(platformIndex(app)) }
+        val edge = index.edges(bern.id).first { index.ref(it) == "7" }
+        assertEquals(requireNotNull(index.at(edge)).pos, platform.asRef().pos)
+        assertTrue(platform.asRef().id.isEmpty())
+        assertEquals("Train", platform.detail)
+        assertTrue(platform.hasDistM())
+    }
+
+    @Test
+    fun explicitPlatformUsesTheStationQueryAlone() {
+        model.query = "Bern Gleis 7"
+        val request = Request()
+        request.runUntilAsked("Bern")
+        gate("Bern").rows = listOf(station("st:Parentch:1:sloid:7000"))
+        release()
+        request.finish()
+        assertEquals(setOf("Bern"), gates.keys)
+        assertEquals(listOf("Bern, platform 7", "Bern"), model.searchReply!!.items.take(2).map { it.name })
+    }
+
+    @Test
+    fun anUnknownPlatformDoesNotFallBackToTheStationCentre() {
+        val request = ambiguous("Bern 99")
+        gate("Bern").rows = listOf(station("st:Parentch:1:sloid:7000"))
+        release()
+        request.finish()
+        val names = model.searchReply!!.items.map { it.name }
+        assertEquals(8, names.size)
+        assertTrue(names.all { it.startsWith("Bern 99 stop ") })
+    }
+
+    @Test
+    fun onlyTheFirstTwoStationResultsAreCandidates() {
+        val request = ambiguous()
+        gate("Bern").rows = listOf(station("unknown"), station("another"), station("st:Parentch:1:sloid:7000"))
+        release()
+        request.finish()
+        val names = model.searchReply!!.items.map { it.name }
+        assertEquals(8, names.size)
+        assertTrue(names.all { it.startsWith("Bern 7 stop ") })
+    }
+
+    @Test
+    fun platformMustBeInsideTheRequestedArea() {
+        model.searchArea = BBox.newBuilder().setSouthWest(coord(47.3, 8.4)).setNorthEast(coord(47.6, 8.6)).build()
+        val inArea = ambiguous()
+        gate("Bern").rows = listOf(station("st:Parentch:1:sloid:7000"))
+        release()
+        inArea.finish()
+        val names = model.searchReply!!.items.map { it.name }
+        assertEquals(8, names.size)
+        assertTrue(names.all { it.startsWith("Bern 7 stop ") })
+    }
+
+    @Test
+    fun aFailedStationLookupLeavesThePrimaryReplyUsable() {
+        val request = ambiguous()
+        gate("Bern").fail = true
+        release()
+        request.finish()
+        val reply = model.searchReply!!
+        assertFalse(reply.offline)
+        assertEquals(8, reply.items.size)
+        assertTrue(reply.items.all { it.name.startsWith("Bern 7 stop ") })
+    }
+
+    @Test
+    fun aLatePlatformCannotReplaceANewerReply() {
+        val first = ambiguous()
+        gate("Bern 7").answer.countDown()
+        answer("Oer")
+        val newer = model.searchReply!!
+        gate("Bern").rows = listOf(station("st:Parentch:1:sloid:7000"))
+        gate("Bern").answer.countDown()
+        first.finish()
+        assertEquals(newer, model.searchReply)
+        assertEquals(newer.items, model.pins)
+        assertFalse(model.searchBusy)
+    }
+
+    @Test
+    fun cancellingABarePlatformSearchDoesNotWaitForEitherReply() {
+        val request = ambiguous()
+        model.back()
+        request.job.cancel()
+        request.finish()
+        assertTrue(request.job.isCancelled)
+        assertNull(model.searchReply)
+        assertFalse(model.searchBusy)
     }
 
     @Test

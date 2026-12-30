@@ -318,6 +318,15 @@ class StationTransfersTest {
     }
 
     @Test
+    fun aSectorChangeExpiresDirectionsWithoutClaimingAnotherPlatform() = runBlocking {
+        val first = change(b = quay("X", "9999999", "B"))
+        val shifted = first.toBuilder().setLegs(2, departure(quay("X", "9999999", "C"))).build()
+        val result = stations.refine(shifted, plain)
+        assertTrue(result.getLegs(1).walk.directionsUnavailable)
+        assertFalse(result.alertsList.any { it.text == PLATFORM_CHANGED })
+    }
+
+    @Test
     fun liveMoveOffTheGraphCannotRetainOldDirections() = runBlocking {
         val first = stations.refine(change(), plain)
         val shifted = first.toBuilder().setLegs(2, departure(quay("X", "9999999"))).build()
@@ -699,8 +708,20 @@ class StationTransfersTest {
         val p = x.stationPrefs(Instant.parse("2026-12-08T23:30:00Z").epochSecond.toInt())
         assertEquals("2026-12-09", p.day)
         assertEquals(3.6, p.walkKmh, .001)
-        assertTrue(p.stepFree && p.noEscalators && p.wheelchair)
-        assertFalse(plain.stationPrefs(T).noEscalators)
+        assertTrue(p.stepFree && p.fewerStairs && p.noEscalators && p.wheelchair)
+        val defaults = plain.stationPrefs(T)
+        assertFalse(defaults.stepFree || defaults.fewerStairs || defaults.noEscalators || defaults.wheelchair)
+        assertEquals(4.7, defaults.walkKmh, .0001)
+        val avoid = plain.toBuilder().setStairs(Stairs.STAIRS_AVOID).setWalkSpeed(1.111f).build().stationPrefs(T)
+        assertTrue(avoid.fewerStairs)
+        assertFalse(avoid.stepFree || avoid.noEscalators)
+        assertEquals(4.0, avoid.walkKmh, .0001)
+        val wheelchair = plain.toBuilder().setWheelchair(true).setWalkSpeed(1.306f).build().stationPrefs(T)
+        assertTrue(wheelchair.stepFree && wheelchair.fewerStairs && wheelchair.noEscalators)
+        assertEquals(4.7, wheelchair.walkKmh, .0001)
+        assertEquals(40, walkLimit(100.5, 200.0, change = true, marginS = 60))
+        assertEquals(100, walkLimit(100.5, 200.0, change = false, marginS = 60))
+        assertNull(walkLimit(100.5, 200.0, change = false, marginS = 60, finalWalk = true))
     }
 
     @Test

@@ -1,7 +1,9 @@
 // The page's part of laying trains on their own tracks (docs/map-terrain.md): which tracks to load, which vehicles to ask the lines worker (rail-desk.ts) about,
 // and what they are laid on. Only while `on()`; without it every vehicle is as the server sent it.
+import { rulesUrl } from '../rules.ts';
 import type { LaidHopWay, LaidOnward, LaidWay } from '../live.ts';
-import { ll, Mode, type Vehicle } from '../kante-api.ts';
+import { RAIL_MODES } from '../track-net.ts';
+import { ll, type Mode, type Vehicle } from '../kante-api.ts';
 import { unpackWay, type RailAnswer, type RailAsk, type RailVehicleAsk, type RailWayAsk } from './rail-desk.ts';
 
 export type RailVehicle = Omit<Vehicle, 'way' | 'behind' | 'onward' | 'line'> & {
@@ -38,7 +40,7 @@ type Hit = {
 };
 /** A thing that may fail: how often it has, and when it is asked for again. */
 type Try = { state: 'asked' | 'there' | 'failed'; fails: number; at: number };
-export const RAIL_MODES = new Set([Mode.RAIL, Mode.TRAM, Mode.METRO, Mode.RACK, Mode.FUNICULAR]);
+export { RAIL_MODES };
 const KEEP_TILES = 6,
   AT_ONCE = 4,
   MOST = 600,
@@ -126,7 +128,7 @@ export class RailLay<V extends RailVehicle> {
     if (!host.mayLoad()) return;
     if (due(this.meta)) {
       this.meta = { ...asked(), fails: this.meta?.fails ?? 0 };
-      host.post({ type: 'railMeta', dirUrl: host.dirUrl() });
+      host.post({ type: 'railMeta', dirUrl: host.dirUrl(), rules: rulesUrl() });
     }
     const want = this.hasIndex ? host.tiles() : [],
       flies = [...this.tiles.values()].some((t) => t.state === 'asked');

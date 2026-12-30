@@ -40,7 +40,11 @@
           "IR 66"
         ],
         "boards": "08:12",
-        "platform": "Platform 4"
+        "platform": "Platform 4",
+        "gap": "10 min",
+        "notes": [
+          "Platform changed. Check the station signs for the new walking route."
+        ]
       },
       {
         "says": "Leave in 22 min",
@@ -54,7 +58,8 @@
           "S5"
         ],
         "boards": "08:34",
-        "platform": "Platform 2"
+        "platform": "Platform 2",
+        "gap": "12 min"
       },
       {
         "leaves": "09:10",
@@ -66,7 +71,8 @@
           "IR 66"
         ],
         "boards": "09:12",
-        "platform": "Platform 4"
+        "platform": "Platform 4",
+        "gap": "10 min"
       },
       {
         "leaves": "09:32",
@@ -78,7 +84,8 @@
           "S5"
         ],
         "boards": "09:34",
-        "platform": "Platform 2"
+        "platform": "Platform 2",
+        "gap": "12 min"
       },
       {
         "leaves": "10:10",
@@ -90,7 +97,8 @@
           "IR 66"
         ],
         "boards": "10:12",
-        "platform": "Platform 4"
+        "platform": "Platform 4",
+        "gap": "10 min"
       },
       {
         "leaves": "10:32",
@@ -103,7 +111,8 @@
           "S5"
         ],
         "boards": "10:34",
-        "platform": "Platform 2"
+        "platform": "Platform 2",
+        "gap": "12 min"
       }
     ],
     "first": 1,
@@ -166,38 +175,6 @@
           }
         }
       ]
-    }
-  },
-  "differs": [
-    {
-      "app": "android",
-      "at": "trips.0.notes",
-      "shows": [
-        "Platform changed. Check the station signs for the new walking route."
-      ],
-      "known": "android-new-way-in-row"
-    },
-    {
-      "app": "ios",
-      "at": "opened.steps.3.spare",
-      "shows": "8 min to spare",
-      "known": "ios-no-new-way"
-    },
-    {
-      "app": "ios",
-      "at": "opened.steps.3.notes",
-      "shows": null,
-      "known": "ios-no-new-way"
-    }
-  ],
-  "own": {
-    "android": {
-      "trips.0.gap": "10 min",
-      "trips.1.gap": "12 min",
-      "trips.2.gap": "10 min",
-      "trips.3.gap": "12 min",
-      "trips.4.gap": "10 min",
-      "trips.5.gap": "12 min"
     }
   }
 }

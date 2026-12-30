@@ -1,8 +1,8 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import kante.v1.LiveState
-import kante.v1.Mode
 import kante.v1.ObservedKind
 import kante.v1.RideLeg
 import kante.v1.StopCall
@@ -120,12 +120,8 @@ internal data class GetOffLook(
     val wasOn: Boolean,
     val isThere: Boolean,
     val isFar: Boolean,
-    val leftM: Double?,
-    val speed: Double,
     /** From the stop before theirs to theirs, all in all (m/s). */
     val usual: Double? = null,
-    /** For how long (s) a train has stood of which the rules have nobody in it. */
-    val stoodS: Double? = null,
 )
 
 internal data class GetOffOrder(val key: String, val cancel: Boolean, val atS: Double?)
@@ -141,21 +137,14 @@ internal class GetOffNow(var state: String? = null) {
      * is as if it had never been booked.
      */
     fun come(looks: List<GetOffLook>, nowS: Double): List<GetOffLook> {
-        val rides = state?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return emptyList()
-        val out = mutableListOf<GetOffLook>()
-        for (l in looks) {
-            val r = rides.optJSONObject(l.key)
-            if (r == null || !l.isAhead || r.optBoolean("isOff") || !r.isNull("came")) continue
-            val late = nowS - r.getDouble("fire")
-            if (late < 0) continue
-            val holds = !l.isFar && l.arrivesS - nowS < SOON_S && nowS - l.arrivesS <= STALE_S
-            if (late <= LATE_S || holds) out += l else rides.remove(l.key)
-        }
-        state = rides.toString()
-        return out
+        if (state == null) return emptyList()
+        val reply = ask("due", looks, nowS) ?: return emptyList()
+        state = reply.getJSONObject("state").toString()
+        val due = reply.getJSONArray("due")
+        return List(due.length()) { k -> looks.first { it.key == due.getString(k) } }
     }
 
-    fun sync(looks: List<GetOffLook>, nowS: Double): List<GetOffOrder> {
+    private fun ask(name: String, looks: List<GetOffLook>, nowS: Double): JSONObject? {
         val all = JSONArray()
         for (l in looks) {
             val look =
@@ -166,21 +155,15 @@ internal class GetOffNow(var state: String? = null) {
                     .put("wasOn", l.wasOn)
                     .put("isThere", l.isThere)
                     .put("isFar", l.isFar)
-            if (l.leftM != null) {
-                val seen = JSONObject().put("left", l.leftM).put("speed", l.speed)
-                l.usual?.let { seen.put("usual", it) }
-                l.stoodS?.let { seen.put("stood", it) }
-                look.put("seen", seen)
-            }
             all.put(look)
         }
         val q = JSONObject().put("looks", all).put("now", nowS)
         state?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { q.put("state", it) } }
-        val said =
-            runCatching {
-                Rules.ask("get-off", JSONObject().put("sync", q)) as? JSONObject
-            }
-                .getOrNull() ?: return emptyList()
+        return Rules.ask(RuleName.GET_OFF, JSONObject().put(name, q)) as? JSONObject
+    }
+
+    fun sync(looks: List<GetOffLook>, nowS: Double): List<GetOffOrder> {
+        val said = ask("sync", looks, nowS) ?: return emptyList()
         val next = said.getJSONObject("state")
         state = next.toString()
         booked = buildMap {
@@ -204,86 +187,21 @@ internal class GetOffNow(var state: String? = null) {
     }
 }
 
-/** So late (s) the notice still comes as it was booked. Later the phone slept, and what is known now decides. */
-private const val LATE_S = 3.0
-private const val SOON_S = 10.0
-private const val STALE_S = 90.0
-
-/**
- * Whether the stop where they get off is near by position: the share of the way from the stop before that is left, of
- * the time it takes (the website's isClose).
- */
-internal fun isCloseToExit(r: RideStep, km: Double): Boolean {
-    val (way, ms) = lastWay(r) ?: return false
-    return max(0.0, r.stopKm.last() - km) / max(0.001, way) * ms <= CLOSE_MS
+/** Native labels and the alarm key are attached to the follower's exit decisions. */
+internal fun TripModel.getOffLooks(view: JSONObject): List<GetOffLook> {
+    val exits = view.getJSONArray("exits")
+    return List(exits.length()) { index ->
+        val x = exits.getJSONObject(index)
+        val r = steps[x.getInt("i")] as RideStep
+        GetOffLook(
+            key = "${r.leg.key}|${r.leg.to.seq}",
+            leg = r.index,
+            arrivesS = x.getDouble("arrives") / 1000.0,
+            isAhead = x.getBoolean("isAhead"),
+            wasOn = x.getBoolean("wasOn"),
+            isThere = x.getBoolean("isThere"),
+            isFar = x.getBoolean("isFar"),
+            usual = if (x.isNull("usual")) null else x.getDouble("usual"),
+        )
+    }
 }
-
-/** How far it is from the stop before theirs to theirs (km), and how long that takes (ms). */
-private fun lastWay(r: RideStep): Pair<Double, Long>? {
-    val end = r.stops.lastIndex
-    val last = (end - 1 downTo 0).firstOrNull { !r.stops[it].skipped } ?: return null
-    val arr = r.stops[end].arrMs() ?: return null
-    val dep = r.stops[last].depMs() ?: return null
-    return r.stopKm[end] - r.stopKm[last] to arr - dep
-}
-
-/**
- * They have got off at the stop of that ride, and not at one before it: by where they are; without a fix, that it
- * should be there by now.
- */
-private fun hasGotOffThere(r: RideStep, fix: Fix?, now: Long): Boolean {
-    val f = fix?.takeIf { now - it.t <= 30_000 && it.acc <= POOR_ACC }
-    val stop = r.leg.to.quay.takeIf { it.hasPos() }?.pos?.ll()
-    if (f == null || stop == null) return now >= (r.t1 ?: return false) - 8_000
-    return Geo.distKm(f.ll, stop) * 1000 < (if (r.leg.line.mode == Mode.MODE_RAIL) 300 else 150) + f.acc
-}
-
-private const val CLOSE_MS = 5 * 60_000L
-/** A fix as good and as new as this places them on the line. */
-private const val POOR_ACC = 50.0
-private const val FRESH_MS = 15_000L
-
-/** All rides of the journey that end with getting off, as they are now. [rode]: the steps they were seen on. */
-internal fun TripModel.getOffLooks(
-    t: Track?,
-    fix: Fix?,
-    own: OwnStatus,
-    here: Int,
-    off: Int,
-    rode: Set<Int>,
-    arrived: Boolean,
-    now: Long,
-    stoodS: Double? = null,
-): List<GetOffLook> =
-    rides
-        .filter { journey.exitIndex(it.index) == it.index }
-        .mapNotNull { r ->
-            val t1 = r.t1 ?: return@mapNotNull null
-            val key = "${r.leg.key}|${r.leg.to.seq}"
-            val isPast = arrived || r.index < here || r.index <= off
-            // (off the route, or a ride of it was missed: none of the others is as planned)
-            val isLost = t != null && (t.off || t.missed != null)
-            val f = fix?.takeIf { now - it.t < FRESH_MS && it.acc <= POOR_ACC }
-            val placed = t?.takeIf {
-                f != null &&
-                    !it.off &&
-                    it.missed == null &&
-                    !it.snap.guess &&
-                    it.snap.i == r.index &&
-                    r.t0?.let { t0 -> now >= t0 } != false &&
-                    (r.index in rode || it.snap.kmIn > Tracker.AT_STOP_KM)
-            }
-            GetOffLook(
-                key = key,
-                leg = r.index,
-                arrivesS = t1 / 1000.0,
-                isAhead = !isPast && !isLost && canAlight(r),
-                wasOn = isPast && r.index in rode && (r.index == off || hasGotOffThere(r, fix, now)),
-                isThere = !isPast && own.standsAt == r.leg.to.seq && own.id == r.leg.key,
-                isFar = placed != null && !isCloseToExit(r, placed.snap.kmIn),
-                leftM = placed?.let { max(0.0, r.lengthKm - it.snap.kmIn) * 1000 },
-                speed = max(0.0, f?.speed?.toDouble() ?: 0.0),
-                usual = lastWay(r)?.takeIf { it.first > 0 && it.second > 0 }?.let { it.first * 1e6 / it.second },
-                stoodS = stoodS?.takeIf { own.id == null && r.leg.line.mode == Mode.MODE_RAIL },
-            )
-        }

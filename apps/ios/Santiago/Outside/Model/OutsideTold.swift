@@ -3,7 +3,7 @@ import Foundation
 // What the widgets are told of the app's journeys and of the Now page's answers.
 
 nonisolated extension OutsideJourney {
-    /// The widget can ask for a single public ride, never the saved endpoints or walks.
+    /// Identify the individual ride for a local snapshot refresh, omitting endpoints and walks.
     init?(_ s: SavedJourney) {
         guard let t = s.timeline else { return nil }
         self.init(followed: t)

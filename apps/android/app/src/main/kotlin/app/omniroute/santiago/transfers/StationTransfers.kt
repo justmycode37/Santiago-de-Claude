@@ -6,6 +6,7 @@ import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.held
 import app.omniroute.santiago.journeys.saidChanges
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -168,7 +169,9 @@ internal class StationTransfers(
         // with a new start partway through this walk. Keep it from there.
         val underway = before != null && original.from.hasPos() && !original.from.hasQuay()
         val start = before?.arrival ?: original.dep
-        val moved = !underway && original.from.changed(before) || original.to.changed(after)
+        val from = if (underway) Revision.SAME else original.from.revision(before)
+        val to = original.to.revision(after)
+        val moved = from != Revision.SAME || to != Revision.SAME
         val canRequest = streets != null && (!streets.liveOnly || moved)
         val path =
             if (underway) null
@@ -206,7 +209,8 @@ internal class StationTransfers(
             // advise the old stairs, platform or arrival time as a known fact.
             val unknown =
                 Walk.newBuilder().setApproximate(true).setDurationS(original.durationS.coerceAtLeast(0)).build()
-            return StationPath(unknown, PLATFORM_CHANGED)
+            val renamed = from == Revision.PLATFORM || to == Revision.PLATFORM
+            return StationPath(unknown, if (renamed) PLATFORM_CHANGED else (path as? StationWarning)?.text)
                 .timed(original, before.takeUnless { underway }, after, options, change)
         }
         val warning = (path as? StationWarning)?.text
@@ -232,11 +236,19 @@ internal class StationTransfers(
     }
 }
 
-internal fun WalkPoint.changed(call: StopCall?): Boolean {
-    if (call == null) return false
+private enum class Revision {
+    SAME,
+    REFRESH,
+    PLATFORM,
+}
+
+internal fun WalkPoint.changed(call: StopCall?): Boolean = revision(call) != Revision.SAME
+
+private fun WalkPoint.revision(call: StopCall?): Revision {
+    if (call == null) return Revision.SAME
     // A walk without its own quay can still carry turn-by-turn directions
     // to the timetabled platform. Trust an explicit change on the ride.
-    if (!hasQuay()) return call.hasPlannedLabel() && call.plannedLabel != call.quay.label
+    if (!hasQuay() && !call.hasPlannedLabel()) return Revision.SAME
     fun Quay.endpoint() =
         JSONObject()
             .put("label", label)
@@ -249,8 +261,15 @@ internal fun WalkPoint.changed(call: StopCall?): Boolean {
                 if (hasPos() && precision == QuayPrecision.QUAY_PRECISION_EDGE)
                     put("pos", JSONArray().put(pos.lat).put(pos.lon))
             }
-    val pair = JSONObject().put("was", quay.endpoint()).put("now", call.quay.endpoint())
-    return Rules.ask("ways", JSONObject().put("moved", pair)) as? Boolean ?: (quay != call.quay)
+    val was = if (hasQuay()) quay.endpoint() else JSONObject().put("label", call.plannedLabel)
+    val now = if (hasQuay()) call.quay.endpoint() else JSONObject().put("label", call.quay.label)
+    val pair = JSONObject().put("was", was).put("now", now)
+    return when (Rules.ask(RuleName.WAYS, JSONObject().put("revision", pair))) {
+        "same" -> Revision.SAME
+        "refresh" -> Revision.REFRESH
+        "platform" -> Revision.PLATFORM
+        else -> if (was.toString() == now.toString()) Revision.SAME else Revision.REFRESH
+    }
 }
 
 internal const val PLATFORM_CHANGED = "Platform changed. Check the station signs for the new walking route."

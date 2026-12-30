@@ -40,9 +40,9 @@ internal class EngineFile(
 )
 
 /**
- * The engine in the app: answers questions as the server does, with the server's live data. What is to be done when is
- * said by its session, the same in every app (engine/rust/crates/client/src/session.rs); here are the network, and the
- * files that are kept for the time without it. docs/engine.md says what is kept where and for how long.
+ * The engine in the app uses local files and the live feed. What is to be done when is said by its session, the same in
+ * every app (engine/rust/crates/client/src/session.rs); here are the network, and the files that are kept for the time
+ * without it. docs/engine.md says what is kept where and for how long.
  */
 internal class LocalEngine(private val parts: Parts) {
     sealed interface Answer : AutoCloseable {
@@ -91,9 +91,6 @@ internal class LocalEngine(private val parts: Parts) {
 
         /** They are missing, and are not being loaded now: that failed, or there is no room for them. */
         data object PathsHeld : Answer
-
-        /** Only the server can answer this. */
-        data object Servers : Answer
     }
 
     /** Why the local engine could not open for now, when known from the session. */
@@ -177,7 +174,7 @@ internal class LocalEngine(private val parts: Parts) {
         There,
     }
 
-    /** The app has yet to say whether it opens it (`isInFront`): who asks without a server waits for that. */
+    /** The app has yet to say whether it opens it (`isInFront`): an early request waits for that. */
     private class Soon {
         val isNeeded = CompletableDeferred<Unit>()
         val isSaid = CompletableDeferred<Unit>()
@@ -239,7 +236,7 @@ internal class LocalEngine(private val parts: Parts) {
         soon?.isNeeded?.complete(Unit)
     }
 
-    /** Before `isInFront`: so long goes by, unless somebody asks who has no server. */
+    /** Before `isInFront`: so long goes by, unless a query arrives. */
     suspend fun notYet(ms: Long) {
         val soon = this.soon ?: Soon().also { this.soon = it }
         withTimeoutOrNull(ms) { soon.isNeeded.await() }
@@ -273,8 +270,8 @@ internal class LocalEngine(private val parts: Parts) {
     fun prepare(request: ByteArray, wakes: Boolean) = tell { prepare(request, wakes, it) }
 
     /**
-     * [alone]: the server does not answer, so by the timetable alone where there is no live data. Who does not wait any
-     * more leaves at once: a call of the library cannot be broken off.
+     * [alone]: the caller permits a timetable answer where there is no live data. Who does not wait any more leaves at
+     * once: a call of the library cannot be broken off.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun ask(method: String, request: ByteArray, alone: Boolean): Answer {
@@ -286,7 +283,11 @@ internal class LocalEngine(private val parts: Parts) {
         val id = ids.incrementAndGet()
         val answer = CompletableDeferred<Answer>()
         waiting[id] = answer
-        tell { ask(id, method, request, alone, it) }
+        tell {
+            // Only a held-ride refresh can wake an already activated background session.
+            val operation = if (!isFront && method == "Refresh") EnginePolicy.cachedRefresh else method
+            ask(id, operation, request, alone, it)
+        }
         try {
             return answer.await()
         } catch (t: Throwable) {

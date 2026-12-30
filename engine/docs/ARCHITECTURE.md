@@ -469,52 +469,9 @@ still carry (`Doors::graph`, `LinkData::timetable`, `Shapes::timetable`, …) ar
 
 ## API
 
-The API is protobuf: [`engine/proto/kante/v1/engine.proto`](../proto/kante/v1/engine.proto) is the contract (every
-call, request and answer, and the conventions for times, ids and errors). The server serves it over gRPC and gRPC-Web
-(`crates/server/src/grpc.rs`), with open CORS, on the same address as the app's files; the live vehicles are a
-server-streaming call (`StreamVehicles`). The web app calls it through `apps/web/src/engine.ts` with code generated into
-`apps/web/src/gen/`, the Python tools through `engine/tools/kante_client.py` with code generated into `engine/tools/pb/`
-(`../proto/README.md` says how to regenerate both; CI fails when they are stale). `docs/LIVE-API.md` explains the live
-parts of the answers.
+The [protobuf contract](../proto/kante/v1/engine.proto) describes the local Rust API and the two network RPCs, `GetMeta` and `GetFormation`. The server builds and distributes client data, matches live feeds, supplies live overlays and serves the site and link previews. The [client session](../client/README.md) handles search, planning, departures and vehicle views.
 
-Beside the API there are files for the engine in the browser (`crates/server/src/overlay.rs`): `/live/now`, `/live/profiles` and
-`/live/occupancy/<day>` hold what is known right now, `/client/` the timetable and the map in pieces, if `kante client` wrote them.
-
-Inside the server, `grpc.rs`, `plan.rs`, `liveapi.rs` and `live.rs` build the answers as the structs of `rt/src/lib.rs`,
-and `grpc.rs` turns them into the API's messages (and its requests into what the planner takes).
-
-A `Plan` with `choose` answers the list to show, not all that was found: `choose.rs` leaves out what another journey beats, finds the best
-and the wanted one, and merges a further page into the list the app sends back (the server keeps nothing between two requests).
-`outside.rs` reckons the time outside, with `shelter.json`. For less time outside `grpc.rs` runs a second search beside the first, in a slot
-of its own. Rules and reasons: [docs/journeys.md](../../docs/journeys.md), [docs/less-outside.md](../../docs/less-outside.md). Without `choose` the
-answer is as it was.
-
-Most of a plan's time is the walk search for the stops near each end (`App::reach`, up to 200 ms around a big station;
-the journey search itself takes some 30 ms). The searches of the two ends run at the same time, and the server keeps
-the last 128 answers (`ReachCache`, by place and walker, each with the ways closed at the time asked:
-`WalkRouter::closed_ways`), so the next page of journeys, a trip asked again or another trip to the same station skips
-them. Asked at another time, a kept answer still holds when the ways with opening hours its search can meet are open
-and closed as they were. Those ways (`WalkRouter::hours_within`, a search of its own a fifth as long, run beside the
-first search of each place and walker) are few, while the ways closed in the whole country change all day. At start
-the server searches ahead the stop searches of the 40 busiest stations for the app's default walker, to and from each,
-within the longest walk and twice as far, and from each station's point as the search gives it (the app starts a
-journey from a point: a station picked as the start is asked from there, not as the station) (`main.rs`: some 6 s in
-a thread of its own, each search in one of the plans' slots, about 3 MB, kept apart so they stay; searched again every
-10 minutes when the ways with opening hours they can meet have opened or closed). `KANTE_WARM_STATIONS` sets how many
-stations (0: none; at most 500). The plans' slots are one per core; `KANTE_PLAN_SLOTS` sets fewer, for a small memory
-limit (`FOOTPRINT.md`). A start from anywhere else (where GPS has you, a point near a station) is searched
-when it is asked. Every answer says how long the server took for it, from the request to the answer ready to send
-(`Server-Timing: engine;dur=…`, ms; `Timing-Allow-Origin: *`), so a client can tell it from the network's time.
-`tools/perf/kante.mts latency` times each call the app makes, with the server's time beside it,
-`tools/perf/kante.mts plans` plans ten trips across the country the app's way and keeps every answer, to compare two
-builds byte for byte, and `tools/perf/kante.mts first-ask` times the first plan from each of 20 big stations' points
-and from points near them.
-
-Calls: `GetMeta`, `Search`, `Reverse`, `Plan`, `PlanWalk`, `Reach` (the stops walked to from a place, for comparing
-engine builds: `engine/tools/compare`), `Departures`, `GetTrip`, `Refresh`, `GetFormation`, `Vehicles`, `StreamVehicles`, `Due`,
-`Identify` and `Match`. Of shared journeys the engine keeps nothing: the link says it all, and `Plan` puts the trip together again from its rides
-([shared-trips.md](../../docs/shared-trips.md)).
-The server also serves the built app (`--app`, default `app/dist`).
+`kante build` creates the national indexes. `kante client` packs them, records counts and features in `meta.pb` and publishes the release manifest last. `kante serve` validates the packed release and opens the matching timetable for live feeds. Request-time planning, walk searches and route caching run on the device. [two.mjs](../client/two.mjs) compares two local releases.
 
 ## Product rules that cut across crates
 

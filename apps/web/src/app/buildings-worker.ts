@@ -1,6 +1,7 @@
 // Web Worker for fetching and Draco-decoding swissBUILDINGS3D b3dm tiles.
 import { dracoPrimitives, parseB3dm, tileMesh, type BuildingTile, type DecodedMesh } from '../building-tiles.ts';
-type DracoUrls = { js: string; wasm: string };
+import { openRules } from '../rules-door.ts';
+type DracoUrls = { js: string; wasm: string; rules: string };
 export interface BuildingsDecoderAsk {
   type: 'buildings-decoder';
   id: number;
@@ -78,7 +79,7 @@ self.onmessage = ({ data: ask }: MessageEvent<BuildingsDecoderAsk | BuildingsAsk
 };
 const draco = (urls: DracoUrls): Promise<Draco> =>
   (dracoP ||= (async () => {
-    const r = await fetchTimed(urls.wasm, 30000, 'Draco');
+    const [r] = await Promise.all([fetchTimed(urls.wasm, 30000, 'Draco'), openRules(urls.rules)]);
     if (!r.ok) throw new Error(`Draco: ${r.status}`);
     const scope = self as unknown as {
       importScripts(u: string): void;

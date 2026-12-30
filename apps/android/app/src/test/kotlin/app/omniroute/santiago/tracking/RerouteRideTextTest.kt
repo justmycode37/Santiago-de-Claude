@@ -24,9 +24,7 @@ class WalkRerouteTest {
 
     private fun follow(tr: Tracker, rr: WalkRerouter, f: Fix): Track? {
         val now = f.t
-        return tr.update(m, f, now) { s, fresh, _, tol ->
-            rr.noteFix(m, tr.track, tr.arrivedForGood, s, f, fresh, tol, now)
-        }
+        return tr.update(m, f, now, rerouter = rr)
     }
 
     @Test
@@ -126,12 +124,20 @@ class WalkRerouteTest {
         repeat(TestTrips.accessLine.size) { walk.addLevels(kante.v1.Floor.newBuilder().setLevel(-1f)) }
         val model = TestTrips.model(m.journey.toBuilder().setLegs(0, kante.v1.Leg.newBuilder().setWalk(walk)).build())
         val rr = WalkRerouter()
+        val tracker = Tracker()
+        val start = fix(LL(46.95, 7.4405), T + 5)
+        tracker.update(model, start, start.t, rerouter = rr)
         fun sample(time: Long, acc: Double): Boolean {
             val f = fix(north(LL(46.95, 7.4409), 80.0), T + time, 10.0)
-            return rr.noteFix(model, null, false, Snap(0, 0.07, 0.07, 80.0, 80.0), f, true, 45.0, f.t, acc)
+            tracker.update(model, f, f.t, raw = f.copy(acc = acc), rerouter = rr)
+            return tracker.effects?.optJSONObject("walk")?.getBoolean("hold") == true
         }
         assertFalse(sample(10, 20.0))
         assertFalse(sample(12, 20.0))
+        // Once already off the route an accurate fix must not hide the warning.
+        // Return to the way before testing a newly confirmed deviation.
+        val back = fix(start.ll, T + 13)
+        tracker.update(model, back, back.t, rerouter = rr)
         assertTrue(sample(14, 10.0))
         assertTrue(sample(16, 10.0))
         assertNotNull(rr.takeAsk())
@@ -204,6 +210,7 @@ class RideDetectTest {
 }
 
 class DirectionsAndTextTest {
+    @get:org.junit.Rule val applicationRules = app.omniroute.santiago.kante.SharedRules.use()
     private val m = TestTrips.model()
 
     @Test

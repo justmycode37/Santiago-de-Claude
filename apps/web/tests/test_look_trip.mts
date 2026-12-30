@@ -2,7 +2,7 @@
 //   node --experimental-test-module-mocks apps/web/tests/test_look_trip.mts
 import fs from 'node:fs';
 import path from 'node:path';
-import { lineColorOf } from '../src/line-colors.ts';
+import { lineColorOf, badgeColor } from '../src/line-colors.ts';
 import { needsFrame } from '../src/resume.ts';
 import { calendarFile, fold } from '../src/shell/trip-calendar.ts';
 import { tripHeights } from '../src/shell/trip-heights.ts';
@@ -18,22 +18,25 @@ import {
   eq,
   fakeEl,
   finish,
-  flat,
   group,
   loadMod,
   test,
   testAsync,
   tick,
   withGlobals,
+  withRules,
   withMocks,
-  type MockSpec,
 } from './test-util.mts';
+import { standIns } from './page-mocks.mts';
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const source = (f: string) => fs.readFileSync(path.join(WEB, f), 'utf8'); // (the web app's own: src/…)
 const all = (dir: string): string[] =>
   fs
     .readdirSync(path.join(WEB, dir), { withFileTypes: true })
     .flatMap((e) => (e.isDirectory() ? all(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []));
+
+withRules();
+await (await import('../src/rules.ts')).loadRules();
 
 group('Beside the app');
 test('without the switch nothing of it is there: the seam is empty, and only the shell loads the page', () => {
@@ -59,26 +62,12 @@ group('On the map');
 test('a line without a colour of its own is petrol in the new look, and only there', () => {
   deepEq([lineColorOf('x', ['1'], 'calm').bg, lineColorOf('x', ['1'], 'calm').dline], ['#176B87', '#65B5CE']);
   eq(lineColorOf('x', ['1'], 'sbb').bg, '#EB0000');
-  assert(read('apps/web/src/app/journey-steps.ts').includes("lookIs13() ? 'calm' :"), 'only with the switch');
+  const ic = { category: 'IC', number: '1', operator: 'x' };
+  eq(badgeColor(ic, true).bg, '#176B87');
+  eq(badgeColor(ic, false).bg, '#EB0000');
 });
 
 group('The trip on one line');
-/** Everything the given files import, as stand-ins, but for the modules of `real` and what `own` says. */
-function standIns(files: string[], real: string[], own: Record<string, Record<string, unknown>>): MockSpec[] {
-  const names = new Map<string, Record<string, unknown>>();
-  for (const f of files)
-    for (const [, list, from] of source(f).matchAll(/^import \{([^}]*)\} from '(\.[^']*)';/gm)) {
-      const at = path.posix.join(path.posix.dirname(f), from).replace(/^src\//, '');
-      if (real.includes(at)) continue;
-      const m = names.get(at) ?? names.set(at, {}).get(at)!;
-      for (const n of list
-        .split(',')
-        .map((x) => x.trim())
-        .filter((x) => x && !x.startsWith('type ')))
-        m[n.split(' as ')[0]] = anyProxy();
-    }
-  return [...names].map(([at, m]) => [at, { ...m, ...own[at] }, SRC_URL]);
-}
 await testAsync(
   'the arrival is red only where the last ride is forecast late, not where our own walk to the door takes a minute more',
   async () => {
@@ -98,6 +87,7 @@ await testAsync(
       ['src/app/pill.ts', 'src/app/journey-steps.ts'],
       [
         'app/journey-steps.ts',
+        'app/line-ui.ts',
         'app/journey-notes.ts',
         'said.ts',
         'util.ts',
@@ -221,17 +211,6 @@ test('the first journey after it; else the last before it; what is there too lat
   eq(at(list, 33, 10, 110), 28, 'the one after it is there too late');
   eq(at(list, 33, 10, 60), 50, 'all too late: as without a time');
   eq(at(list, 33, 60), null, 'all have left');
-});
-
-group('Signs');
-test('"Platform 3 A–C" is never broken: the guide shows it in one piece, and only in the new look', () => {
-  const css = read('apps/web/styles/trip.css'),
-    line = read('apps/web/src/app/live-line.ts');
-  eq(/\.trip-sign \{[^}]*white-space: nowrap/.test(css), true);
-  const looks = flat(line)
-    .split('; ')
-    .filter((l) => l.includes('TRIP.look') && l.includes('steer(') && /boardingSign\(|\bsign\b/.test(l));
-  eq(looks.length > 0 && looks.every((l) => l.includes('whole(')), true);
 });
 
 group('A followed journey and the pages');
@@ -772,51 +751,37 @@ test('a tab with layers of the frame waits for it; any other opens at once', () 
     false,
     false,
   ]);
-  assert(
-    /needsFrame\(history\.state\) \? void frame\.then\(openLayers\) : openLayers\(\)/.test(
-      read('apps/web/src/main.ts'),
-    ),
-  );
 });
-await testAsync(
-  '"no" to ending the followed journey is the last word: from Explore, a kept journey and a ski day',
-  async () => {
-    let planned = 0;
-    const showDestinationJourney = () => {
-      planned++;
-      return true;
-    };
-    await withGlobals(pageOf13().globals, async () => {
-      await withMocks(
-        standIns(['src/explore/open.ts'], [], {
-          'app/trip-ends.ts': { startHere: () => false, showDestinationJourney },
-        }),
-        async () => {
-          (await loadMod('open.ts', new URL('explore/', SRC_URL))).plan(
-            { kind: 'trip', name: 'A', at: [7, 47], id: 'a' },
-            { hikes: [], trips: [] },
-          );
-        },
-      );
-      await withMocks(
-        standIns(['src/app/journey-nav.ts'], [], {
-          'app/trip-ends.ts': { chooseTrip: showDestinationJourney },
-          'shell/trip-seam.ts': { TRIP: { look: { keeps: () => true } } },
-        }),
-        async () => {
-          eq((await loadMod('journey-nav.ts')).openSaved({ from: {}, to: {}, rides: '' }), false, 'says so');
-        },
-      );
-    });
-    eq(planned, 0);
-    assert(
-      /if \(!\(j \? openSaved\(s\) : setStart\(from\) && showDestinationJourney\([^;]*\)\)\) return;/.test(
-        flat(read('apps/web/src/extensions/ski/day-sheet.ts')),
-      ),
-      'ski day',
+await testAsync('"no" to ending the followed journey is the last word: from Explore and a kept journey', async () => {
+  let planned = 0;
+  const showDestinationJourney = () => {
+    planned++;
+    return true;
+  };
+  await withGlobals(pageOf13().globals, async () => {
+    await withMocks(
+      standIns(['src/explore/open.ts'], [], {
+        'app/trip-ends.ts': { startHere: () => false, showDestinationJourney },
+      }),
+      async () => {
+        (await loadMod('open.ts', new URL('explore/', SRC_URL))).plan(
+          { kind: 'trip', name: 'A', at: [7, 47], id: 'a' },
+          { hikes: [], trips: [] },
+        );
+      },
     );
-  },
-);
+    await withMocks(
+      standIns(['src/app/journey-nav.ts'], [], {
+        'app/trip-ends.ts': { chooseTrip: showDestinationJourney },
+        'shell/trip-seam.ts': { TRIP: { look: { keeps: () => true } } },
+      }),
+      async () => {
+        eq((await loadMod('journey-nav.ts')).openSaved({ from: {}, to: {}, rides: '' }), false, 'says so');
+      },
+    );
+  });
+  eq(planned, 0);
+});
 
 group('In the calendar');
 test('one entry in UTC with its text made safe; long lines go on after a space and no character is cut', () => {

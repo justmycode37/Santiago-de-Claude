@@ -1,4 +1,5 @@
 // Run tests or type checks in parallel: node tools/parallel.mts test [word…] | check
+import { rulesWasm } from '../apps/web/scripts/rules.mts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -34,6 +35,7 @@ const jobs: Job[] =
           args: [path.join(ROOT, 'node_modules/typescript/bin/tsc'), '-p', p],
         })),
         { name: 'the copies of the shared data', args: ['tools/shared.mts', '--check'] },
+        { name: 'handwritten Rust boundary', args: ['tools/check-rust-boundary.mts'] },
         { name: 'where the files are', args: ['tools/check-layout.mts'] },
       ]
     : what === 'test'
@@ -62,7 +64,24 @@ const jobs: Job[] =
                 );
           })
       : die('Usage: node tools/parallel.mts test [word…] | check', 2);
+if (what === 'test' && (!words.length || words.some((w) => 'sim_indoorloc'.includes(w)))) {
+  for (const legacy of [false, true]) {
+    const args = ['tools/sim_indoorloc.cts', '--check'];
+    if (legacy) args.push('--legacy-stride');
+    jobs.push({ name: args.join(' '), args });
+  }
+}
 if (!jobs.length) die(`No test has ${words.join(' or ')} in its name`, 1);
+// Build the production rules once for the entire suite. Copy the file so
+// every worker sees the same version even during another local build.
+if (what === 'test' && !words.length) {
+  const wasm = rulesWasm();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'santiago-test-'));
+  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+  const copy = path.join(dir, 'rules.wasm');
+  fs.copyFileSync(wasm, copy);
+  for (const job of jobs) job.env = { ...(job.env ?? process.env), SANTIAGO_TEST_WASM: copy };
+}
 const run = (job: Job) =>
   new Promise<boolean>((resolve) => {
     const started = Date.now(),

@@ -2,8 +2,12 @@
 import XCTest
 @testable import Santiago
 
-/// The cases of apps/web/tests/test_places_storage.mts, run on the Swift port of apps/web/src/opening-hours.ts.
+/// The cases of apps/web/tests/test_places_storage.mts, run through the Swift adapter.
 final class OpeningHoursTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     typealias Wall = OpeningHours.WallClock
 
     /// "2026-11-25T10:00" as a wall clock.

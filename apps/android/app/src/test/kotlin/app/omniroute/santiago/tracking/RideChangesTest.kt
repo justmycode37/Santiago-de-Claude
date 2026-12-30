@@ -9,6 +9,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RideChangesTest {
+    @get:org.junit.Rule val identityRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val now = TestTrips.T * 1000
     private val watcher = RideChanges()
     private val ride = TestTrips.ride()

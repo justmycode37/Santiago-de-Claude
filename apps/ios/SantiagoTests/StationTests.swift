@@ -28,7 +28,8 @@ import Testing
         TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-stations/world"))
     }
 
-    @Test func everyStationCanBeRead() throws {
+    @Test(.disabled(if: ProcessInfo.processInfo.environment["SANTIAGO_SKIP_EXHAUSTIVE"] == "1"))
+    func everyStationCanBeRead() throws {
         let file = try #require(try Self.file)
         #expect(!file.rows.isEmpty && zip(file.own, file.own.dropFirst()).allSatisfy { $0.key < $1.key })
         for i in file.rows.indices {
@@ -566,8 +567,11 @@ import Testing
     }
 
     /// `STATION_COST`: station names; how long a mesh takes, what a flight past the station costs in each frame.
-    @Test @MainActor func whatItCosts() async throws {
-        guard let list = Self.environment["STATION_COST"], let file = try Self.file else { return }
+    @Test(.enabled(if: ProcessInfo.processInfo
+            .environment["STATION_COST"] != nil)) @MainActor func whatItCosts() async throws
+    {
+        let list = try #require(Self.environment["STATION_COST"])
+        let file = try #require(try Self.file)
         let clock = ContinuousClock(), part = StationPart(file: { file }), letters = StationLetters()?.letters ?? [:]
         let p =
             try #require(await WorldPicture(size: CGSize(width: 402, height: 874), scale: 3, feed: Self.feed) {
@@ -602,9 +606,12 @@ import Testing
     }
 
     /// `STATION_LOOK`: "name light|dark Station_name,zoom,pitch,bearing,metres east,metres north,metres it is panned there from the west (else it jumps)", one a line, or latitude/longitude for the name; into the folder `STATION_SHOTS`. `STATION_WITHOUT=trees` tells what is a tree.
-    @Test @MainActor func pictures() async throws {
-        guard let list = Self.environment["STATION_LOOK"], let folder = Self.environment["STATION_SHOTS"],
-              let file = try Self.file else { return }
+    @Test(.enabled(if: ProcessInfo.processInfo
+            .environment["STATION_LOOK"] != nil)) @MainActor func pictures() async throws
+    {
+        let list = try #require(Self.environment["STATION_LOOK"])
+        let folder = try #require(Self.environment["STATION_SHOTS"])
+        let file = try #require(try Self.file)
         let resources = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources")
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         var places: [String: CLLocationCoordinate2D] = [:]

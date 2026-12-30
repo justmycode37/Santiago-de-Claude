@@ -8,6 +8,12 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.BoardWidget
 import app.omniroute.santiago.R
+import app.omniroute.santiago.board.BoardUiState
+import app.omniroute.santiago.board.toBoardRow
+import app.omniroute.santiago.kante.SharedRules
+import app.omniroute.santiago.widgetStop
+import kante.v1.Departure
+import kante.v1.Place
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -24,21 +30,22 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class BoardWidgetLanguageTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
+
     private val app: Context
         get() = ApplicationProvider.getApplicationContext()
 
     private val mgr: AppWidgetManager
         get() = AppWidgetManager.getInstance(app)
 
-    private val stop = """{"engine":"https://engine.example","station":"Parent8507000","id":"8507000","name":"Bern"}"""
+    private val stop = """{"id":"8507000","name":"Bern"}"""
     private val id = 17
 
     @Before
     fun place() {
         app.getSharedPreferences("santiago.shared", 0).edit().clear().commit()
         app.getSharedPreferences("board-widget", 0).edit().clear().commit()
-        // Bind an existing widget. createWidget also fires an initial refresh on a background
-        // thread, which could overwrite the fixture and contact the stub engine in this test.
+        // Bind an existing widget without triggering an initial redraw.
         shadowOf(mgr).bindAppWidgetId(id, ComponentName(app, BoardWidget::class.java))
     }
 
@@ -49,19 +56,16 @@ class BoardWidgetLanguageTest {
             .commit()
     }
 
-    private fun keep(kind: String?, fails: Int = 0, at: Long = 1_700_000_000_000L, rows: Boolean = true) {
+    private fun keep(at: Long = 1_700_000_000_000L, rows: Boolean = true) {
         val soon = System.currentTimeMillis() / 1000 + 3600
         val data =
             """[{"dep":$soon,"aimed":${soon - 300},"live":true,"cancelled":false,"line":"S7","to":"Thun","plat":"12","planned":"11"},""" +
                 """{"dep":${soon + 600},"aimed":${soon + 600},"live":false,"cancelled":true,"line":"IC 8","to":"Chur","plat":"","planned":""}]"""
         app.getSharedPreferences("board-widget", 0)
             .edit()
-            .apply {
-                putString("stop.$id", stop)
-                if (rows) putString("data.$id", data) else remove("data.$id")
-                putLong("at.$id", at).putInt("fail.$id", fails)
-                if (kind != null) putString("kind.$id", kind) else remove("kind.$id")
-            }
+            .putString("stop.$id", stop)
+            .putString("data.$id", if (rows) data else "[]")
+            .putLong("at.$id", at)
             .commit()
     }
 
@@ -72,14 +76,36 @@ class BoardWidgetLanguageTest {
     private fun said(res: Int) = view().findViewById<View>(res).contentDescription?.toString()
 
     @Test
+    fun publicBoardsPublishSnapshotsAndRedrawsNeverRenewTheirTimestamp() {
+        val station = Place.newBuilder().setId("st:Parentch:1:sloid:7000").setName("Bern").build()
+        val now = System.currentTimeMillis()
+        val departure = Departure.newBuilder().setHeadsign("Thun").setDep((now / 1000 + 90).toInt()).build()
+        val board = BoardUiState(allRows = listOf(toBoardRow(departure, null)), lastLoadedMs = now)
+        val saved = app.getSharedPreferences("board-widget", 0)
+        app.widgetStop(station, board)
+        assertEquals("Thun", text(R.id.w_dest0))
+        assertEquals(now, saved.getLong("at.$id", 0))
+        assertTrue(!saved.getString("stop.$id", null)!!.contains("engine"))
+        app.widgetStop(station, board.copy(allRows = emptyList(), lastLoadedMs = now - 1))
+        app.widgetStop(station.toBuilder().setId("st:Parentch:1:sloid:7100").build(), board.copy(allRows = emptyList()))
+        BoardWidget().onUpdate(app, mgr, intArrayOf(id))
+        assertEquals("Bern", text(R.id.w_name))
+        assertEquals("Thun", text(R.id.w_dest0))
+        assertEquals(now, saved.getLong("at.$id", 0))
+        app.widgetStop(station, board.copy(allRows = emptyList(), lastLoadedMs = now + 1))
+        assertEquals("Tap for current departures", text(R.id.w_empty))
+        assertEquals(now + 1, saved.getLong("at.$id", 0))
+    }
+
+    @Test
     fun drawsInTheSavedAppLanguageAfterAColdStart() {
-        keep("ok")
+        keep()
         language("de")
         BoardWidget.languageChanged(app)
         assertTrue(text(R.id.w_status), text(R.id.w_status).startsWith("Stand "))
         assertEquals("Bern", text(R.id.w_name)) // the stop's name, as the page gave it
         assertEquals("Fällt aus", text(R.id.w_note1))
-        assertEquals("Abfahrten erneut abfragen", said(R.id.w_refresh))
+        assertEquals("Für aktuelle Abfahrten antippen", said(R.id.w_refresh))
         assertTrue(said(R.id.w_row0), said(R.id.w_row0)!!.contains("S7 nach Thun, 5 Minuten Verspätung, 12 statt 11"))
         assertTrue(said(R.id.w_row1), said(R.id.w_row1)!!.endsWith("IC 8 nach Chur, fällt aus"))
         assertEquals("+5′", text(R.id.w_note0))
@@ -87,21 +113,21 @@ class BoardWidgetLanguageTest {
 
     @Test
     fun aChangeOfLanguageRedrawsEveryWordAndKeepsTheRest() {
-        keep("fail", fails = 2)
+        keep()
         language("en")
         BoardWidget.languageChanged(app)
-        assertTrue(text(R.id.w_status), text(R.id.w_status).startsWith("No connection · as at "))
+        assertTrue(text(R.id.w_status), text(R.id.w_status).startsWith("At "))
         val before = app.getSharedPreferences("board-widget", 0).all.toMap()
 
         language("fr")
         WidgetLocalization.onLanguageChanged(app)
-        assertTrue(text(R.id.w_status), text(R.id.w_status).startsWith("Pas de connexion · à "))
+        assertTrue(text(R.id.w_status), text(R.id.w_status).startsWith("À "))
         assertEquals("Supprimé", text(R.id.w_note1))
         assertTrue(said(R.id.w_row0)!!.contains("S7 vers Thun, 5 minutes de retard"))
 
         language("it")
         WidgetLocalization.onLanguageChanged(app)
-        assertTrue(text(R.id.w_status), text(R.id.w_status).startsWith("Nessuna connessione · alle "))
+        assertTrue(text(R.id.w_status), text(R.id.w_status).startsWith("Alle "))
 
         // nothing the widget kept was rewritten by drawing it again
         assertEquals(before, app.getSharedPreferences("board-widget", 0).all.toMap())
@@ -109,28 +135,28 @@ class BoardWidgetLanguageTest {
 
     @Test
     fun anUnsupportedOrMissingLanguageStaysEnglish() {
-        keep("ok")
+        keep()
         for (code in listOf(null, "es", "zh-CN", "")) {
             language(code)
             BoardWidget.languageChanged(app)
             assertTrue("$code: " + text(R.id.w_status), text(R.id.w_status).startsWith("At "))
             assertEquals("Cancelled", text(R.id.w_note1))
-            assertEquals("Ask for the departures again", said(R.id.w_refresh))
+            assertEquals("Tap for current departures", said(R.id.w_refresh))
         }
     }
 
     @Test
     fun emptyStatesAndAWidgetWithoutAStopAreTranslatedToo() {
-        keep("refused", fails = 1, rows = false)
+        keep(rows = false)
         language("de")
         BoardWidget.languageChanged(app)
-        assertEquals("Dem Dienst unbekannt", text(R.id.w_status))
-        assertEquals("Der Dienst von Santiago hat keine Abfahrten für diese Haltestelle.", text(R.id.w_empty))
+        assertTrue(text(R.id.w_status).startsWith("Stand "))
+        assertEquals("Für aktuelle Abfahrten antippen", text(R.id.w_empty))
 
-        keep(null, rows = false, at = 0)
+        keep(rows = false, at = 0)
         BoardWidget.languageChanged(app)
-        assertEquals("Wird aktualisiert…", text(R.id.w_status))
-        assertEquals("Abfahrten werden geladen…", text(R.id.w_empty))
+        assertEquals(View.GONE, view().findViewById<View>(R.id.w_status).visibility)
+        assertEquals("Für aktuelle Abfahrten antippen", text(R.id.w_empty))
 
         app.getSharedPreferences("board-widget", 0).edit().clear().commit()
         BoardWidget.languageChanged(app)
@@ -142,21 +168,36 @@ class BoardWidgetLanguageTest {
     }
 
     @Test
-    fun aWidgetKeptByAnOlderAppIsRecognisedWithoutAKind() {
-        // no "kind.": the older app kept the words, the failures and the time of its last answer
-        keep(null, fails = 1)
-        app.getSharedPreferences("board-widget", 0).edit().putString("said.$id", "No connection · as at 12:00").commit()
-        language("de")
-        BoardWidget.languageChanged(app)
-        assertTrue(text(R.id.w_status), text(R.id.w_status).startsWith("Keine Verbindung · Stand "))
+    fun damagedStoredRowsDoNotDisplaceValidDepartures() {
+        val saved = app.getSharedPreferences("board-widget", 0)
+        saved
+            .edit()
+            .putString("data.$id", """[{"dep":-1},null,{"dep":240,"line":"IC 8"},{"dep":4294967296}]""")
+            .putString("data.18", "[")
+            .commit()
+        val snapshots = WidgetSnapshots(saved, 200_000L)
+        assertEquals("IC 8", snapshots.rows(id).single().line)
+        assertTrue(snapshots.rows(18).isEmpty())
     }
 
     @Test
-    fun theLauncherPreviewHelpersFollowTheAppLanguage() {
-        language("it")
-        assertEquals("Caricamento delle partenze…", BoardWidget.loadingText(app))
-        assertTrue(BoardWidget.atText(app, 0L).startsWith("Alle "))
-        language(null)
-        assertEquals("Loading departures…", BoardWidget.loadingText(app))
+    fun snapshotsKeepRowIdentityAndShareOneLauncherAlarm() {
+        val saved = app.getSharedPreferences("board-widget", 0)
+        saved
+            .edit()
+            .putString(
+                "data.$id",
+                """[{"dep":300,"aimed":1,"line":"later"},{"dep":120,"line":"gone"},
+                    {"dep":121,"aimed":119,"live":true,"line":"first"},{"dep":121,"line":"second"}]""",
+            )
+            .putString("data.18", """[{"dep":210,"line":"other"}]""")
+            .commit()
+        val ids = intArrayOf(18, id)
+        val snapshot = WidgetSnapshots(saved, 151_000L)
+        assertEquals(listOf("first", "second", "later"), snapshot.rows(id).map { it.line })
+        assertEquals(listOf(1, 0, 0), snapshot.rows(id).map { it.delay })
+        assertEquals(152_000L, snapshot.nextWake(ids))
+        assertEquals(241_000L, WidgetSnapshots(saved, 151_001L).nextWake(ids))
+        assertEquals(null, WidgetSnapshots(saved, 331_000L).nextWake(ids))
     }
 }

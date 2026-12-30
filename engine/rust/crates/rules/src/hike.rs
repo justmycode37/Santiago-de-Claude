@@ -242,29 +242,14 @@ fn remaining(profile: &[[f64; 2]], p: Place, km: f64, speed: f64) -> Option<Valu
     let i = profile.partition_point(|a| a[0] < p.km).clamp(1, profile.len() - 1);
     let (a, b) = (profile[i - 1], profile[i]);
     let height = a[1] + (b[1] - a[1]) * ((p.km - a[0]) / (b[0] - a[0]).max(f64::EPSILON)).clamp(0., 1.);
-    let mut here = height;
-    let (mut up, mut down) = (0., 0.);
-    let mut add = |h: f64| {
-        let d = h - here;
-        if d.abs() >= 3. {
-            up += d.max(0.);
-            down += (-d).max(0.);
-            here = h;
-        }
-    };
-    if p.dir > 0 {
-        for h in &profile[i..] {
-            add(h[1]);
-        }
+    let ahead = std::iter::once(height);
+    let (up, down) = if p.dir > 0 {
+        super::trails::climb(ahead.chain(profile[i..].iter().map(|h| h[1])), 3.)
     } else {
-        for h in profile[..i].iter().rev() {
-            add(h[1]);
-        }
-    }
-    let flat = km * 15.;
-    let steep = (up.round() / 300. + down.round() / 500.) * 60.;
-    let minutes = (flat.max(steep) + flat.min(steep) / 2.).round() * 4.7 / speed;
-    Some(json!({"height":height,"up":up.round(),"down":down.round(),"minutes":minutes}))
+        super::trails::climb(ahead.chain(profile[..i].iter().rev().map(|h| h[1])), 3.)
+    };
+    let minutes = super::trails::minutes(km, up, down) * 4.7 / speed;
+    Some(json!({"height":height,"up":up,"down":down,"minutes":minutes}))
 }
 
 impl Question {
@@ -306,7 +291,7 @@ impl Question {
         }
         let length = self.length.unwrap_or(total - self.gap);
         let left = p.left(total) * length / total;
-        result["progress"] = json!({"fraction":p.km/total, "reverse":p.dir<0, "arrived":p.left(total)<END,
+        result["progress"] = json!({"km":p.km, "fraction":p.km/total, "reverse":p.dir<0, "arrived":p.left(total)<END,
             "left":left, "gone":length-left, "climb":remaining(&self.heights,p,left,self.speed)});
         result
     }
@@ -365,6 +350,7 @@ mod tests {
         let moving = step(start, 0.0045, 0., 201000);
         let p = &moving["progress"];
         assert_eq!(p["reverse"], true);
+        assert!((p["km"].as_f64().unwrap() - 0.5).abs() < 0.001);
         assert!((p["left"].as_f64().unwrap() - 0.5).abs() < 0.001);
         assert_eq!(p["climb"]["down"], 100.);
         assert_eq!(p["climb"]["up"], 0.);

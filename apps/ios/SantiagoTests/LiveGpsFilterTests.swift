@@ -4,6 +4,10 @@ import XCTest
 @testable import Santiago
 
 final class LiveGpsFilterTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private let bern = CLLocationCoordinate2D(latitude: 46.9480, longitude: 7.4474)
 
     private func fix(east: Double = 0, north: Double = 0, acc: Double, t: Double, speed: Double? = nil) -> LiveFix {
@@ -142,55 +146,39 @@ final class LiveEngineClockTests: XCTestCase {
     }
 }
 
-final class LiveStreamWatchTests: XCTestCase {
-    func testWhatFailedIsSoonAskedAgain() {
-        XCTAssertEqual((0 ... 6).map { StreamWatch.pause(afterFails: $0, usual: 15) }, [15, 2, 4, 8, 15, 15, 15])
-        XCTAssertEqual([1, 5, 6, 1_000].map { StreamWatch.pause(afterFails: $0, usual: 60) }, [2, 32, 60, 60])
-        // (from the phone's own files a miss costs nobody anything)
-        XCTAssertEqual(
-            (0 ... 6).map { StreamWatch.pause(afterFails: $0, usual: 15, isLocal: true) },
-            [15, 2, 2.5, 2.5, 2.5, 2.5, 2.5]
-        )
+final class LiveVehicleFeedTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
     }
 
-    func testAStreamThatSaysNothingStallsEvenWhilePollsAnswer() {
-        let start = Date(timeIntervalSince1970: 1000)
-        XCTAssertFalse(StreamWatch.stalled(lastStream: nil, started: start, now: start.addingTimeInterval(30)))
-        // (no stream answer: the polls' answers are not passed in, so 41 s on it is stalled)
-        XCTAssertTrue(StreamWatch.stalled(lastStream: nil, started: start, now: start.addingTimeInterval(41)))
-        XCTAssertFalse(StreamWatch.stalled(
-            lastStream: start.addingTimeInterval(30),
-            started: start,
-            now: start.addingTimeInterval(60)
-        ))
-        XCTAssertTrue(StreamWatch.stalled(
-            lastStream: start.addingTimeInterval(30),
-            started: start,
-            now: start.addingTimeInterval(71)
-        ))
+    func testOnlyPublicViewsCanLoadAdditionalFiles() {
+        let start = FeedWire.select(publicView: true, current: .stop)
+        XCTAssertEqual(start.mode, .poll)
+        let own = FeedWire.select(publicView: false, current: start.mode)
+        XCTAssertTrue(own.cancel)
+        XCTAssertEqual(own.mode, .cached)
     }
 
-    func testWhileAStreamSaysNothingTheyArePolled() {
-        let start = Date(timeIntervalSince1970: 1000)
-        func isLate(_ stream: Double?, _ answer: Double?, after s: Double) -> Bool {
-            StreamWatch.isLate(
-                lastStream: stream.map(start.addingTimeInterval),
-                lastAnswer: answer.map(start.addingTimeInterval),
-                started: start,
-                now: start.addingTimeInterval(s)
-            )
+    #if !canImport(KanteEngine)
+        func testLostBridgeRestrictsPollingAndCanRecover() {
+            Rules.$isShut.withValue(true) {
+                let shut = FeedWire.select(publicView: true, current: .poll)
+                XCTAssertTrue(shut.cancel)
+                XCTAssertEqual(shut.mode, .cached)
+                XCTAssertGreaterThan(FeedWire.polled(failures: 0, ok: false, empty: true).waitMs, 0)
+            }
+            let open = FeedWire.select(publicView: true, current: .cached)
+            XCTAssertTrue(open.cancel)
+            XCTAssertEqual(open.mode, .poll)
         }
-        XCTAssertFalse(isLate(nil, nil, after: 4), "a slow engine is not asked twice at once")
-        XCTAssertTrue(isLate(nil, nil, after: 7))
-        XCTAssertTrue(isLate(-5, nil, after: 7), "that was an earlier stream's")
-        XCTAssertFalse(isLate(1, 1, after: 20))
-        // (of the same area it is known where all are)
-        XCTAssertFalse(isLate(-5, -5, after: 7))
-        XCTAssertTrue(isLate(-5, -5, after: 14))
-    }
+    #endif
 
-    func testAnAnswerOfAnEarlierStreamDoesNotCountForANewOne() {
-        let old = Date(timeIntervalSince1970: 1000), reopened = old.addingTimeInterval(100)
-        XCTAssertFalse(StreamWatch.stalled(lastStream: old, started: reopened, now: reopened.addingTimeInterval(10)))
+    func testPollingBacksOffAndResets() {
+        let first = FeedWire.polled(failures: 0, ok: false, empty: false)
+        let later = FeedWire.polled(failures: first.failures, ok: false, empty: false)
+        XCTAssertGreaterThan(later.waitMs, first.waitMs)
+        let success = FeedWire.polled(failures: later.failures, ok: true, empty: false)
+        XCTAssertEqual(success.failures, 0)
+        XCTAssertEqual(success.waitMs, 15000)
     }
 }

@@ -38,13 +38,9 @@ fun Place.asRef(): PlaceRef {
  */
 internal fun Place.asOriginRef(): PlaceRef = if (hasPos()) PlaceRef.newBuilder().setPos(pos).build() else asRef()
 
-private val swissStation = Regex("st:Parentch:1:sloid:([0-9]{1,5})")
+fun uicOf(stationId: String): String? = StationIdentity.uic(stationId)
 
-fun uicOf(stationId: String): String? =
-    swissStation.matchEntire(stationId)?.let { (8_500_000 + it.groupValues[1].toInt()).toString() }
-
-fun stationIdOf(uic: String): String? =
-    uic.toIntOrNull()?.takeIf { it in 8_500_001..8_599_999 }?.let { "st:Parentch:1:sloid:${it - 8_500_000}" }
+fun stationIdOf(uic: String): String? = StationIdentity.stationId(uic)
 
 /**
  * Kante's polylines are latitude first, precision 7 except for HopWay.path (5). Decode using Long so a large longitude

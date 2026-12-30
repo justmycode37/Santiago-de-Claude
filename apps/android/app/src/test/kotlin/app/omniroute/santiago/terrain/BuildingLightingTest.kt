@@ -11,6 +11,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class BuildingLightingTest {
+    @get:org.junit.Rule val sceneRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private class FakeGl : ShaderApi {
         var next = 1
         val live = HashSet<Int>()

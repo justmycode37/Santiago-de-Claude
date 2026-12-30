@@ -1,9 +1,8 @@
 package app.omniroute.santiago.sports
 
-import android.content.Context
-import app.omniroute.santiago.journeys.planJourneys
 import app.omniroute.santiago.kante.KanteClient
-import kante.v1.Choice
+import app.omniroute.santiago.kante.PlanSource
+import app.omniroute.santiago.kante.PublicPlan
 import kante.v1.PlaceRef
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
@@ -14,25 +13,15 @@ internal suspend fun KanteClient.sportsAlternative(
     from: PlaceRef,
     to: PlaceRef,
     timeS: Int?,
-) =
-    sportsPlan(
+): PlanResponse {
+    val request =
         PlanRequest.newBuilder()
             .setFrom(from)
             .setTo(to)
             .setOptions(original.options)
             .apply { timeS?.let { setTime(it) } }
-            .build(),
-        publicTrip,
-    )
-
-/** A valley or top chosen from a private point is private too, even after replacing that endpoint. */
-internal suspend fun KanteClient.sportsPlan(
-    request: PlanRequest,
-    publicTrip: Boolean,
-    lessOutside: Boolean? = null,
-    shown: Choice? = null,
-    context: Context? = null,
-): PlanResponse =
-    if (lessOutside != null)
-        planJourneys(request, lessOutside, shown = shown, context = context, cacheOnly = !publicTrip)
-    else if (publicTrip) plan(request) else cachedPlan(request)
+            .build()
+    // A valley chosen from a private point stays private even after replacing the endpoint.
+    val approved = if (publicTrip) PublicPlan.check(request, PlanSource.DIRECTORY) else null
+    return if (approved == null) cachedPlan(request) else plan(approved)
+}

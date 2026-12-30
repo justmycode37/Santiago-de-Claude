@@ -22,6 +22,7 @@ extension AppModel {
     private func stationViews(user: CLLocationCoordinate2D?) -> JourneyStations {
         JourneyStations(
             journeys.timeline,
+            allowsFormation: journeys.timeline.map { journeys.publicAccess($0.journey).allowsFormation } == true,
             user: user,
             startIsChosen: from != nil,
             destination: (journeys.plannedTo ?? to)?.coordinate

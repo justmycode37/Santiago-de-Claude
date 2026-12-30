@@ -1,4 +1,5 @@
 // The page Now: when to leave for Home, for Work and for the usual places, the last way home, and below what leaves from here. Nothing has to be typed.
+import { rulesReady } from '../rules.ts';
 import { nowMs } from '../now.ts';
 import { SAVED_PLACES } from '../saved-places.ts';
 import { flagKey } from '../store.ts';
@@ -168,12 +169,13 @@ export function start(host: HTMLElement) {
     ]);
   }
   /** Looks where you are, asks for what is old and draws what has changed; then again as the minute passes or something goes. */
+  let reconnected = false;
   function look() {
     clearTimeout(timer);
     const on = seen(),
       back = on && !was;
     was = on;
-    if (!on) return cards.close();
+    if (!on) return void (cards.close(), saved.close(), here.close());
     if (back) finder.begin();
     const f = fix(),
       now = nowS();
@@ -185,8 +187,12 @@ export function start(host: HTMLElement) {
     saved.draw();
     here.draw();
     drawRows();
-    void saved.refresh();
-    if (!needsLocation()) void cards.refresh(), void here.look(at, place, back).then(drawRows);
+    void saved.refresh(reconnected);
+    if (!needsLocation()) {
+      void cards.refresh(reconnected);
+      void here.look(at, place, back || reconnected).then(drawRows);
+    }
+    reconnected = false;
     const rest = place.is === 'looking' ? LOOK_S : LOOK_REST_S,
       tick =
         nextTick(
@@ -211,16 +217,21 @@ export function start(host: HTMLElement) {
     if (!queued) (queued = true), queueMicrotask(() => ((queued = false), look()));
   };
   for (const key of [SAVED_PLACES.KEY, saved.KEY]) key.onChange(soon);
+  void rulesReady.then(soon);
   onPage(soon);
   onFix(() => {
     if (seen() && place.is !== 'exact') soon();
   });
   document.addEventListener('visibilitychange', soon);
   addEventListener('online', () => {
+    reconnected = true;
     soon();
-    void here.again();
   });
-  addEventListener('offline', soon);
+  addEventListener('offline', () => {
+    cards.cancel();
+    saved.close();
+    soon();
+  });
   new MutationObserver(soon).observe(root, { attributes: true, attributeFilter: ['data-busy'] });
   new MutationObserver(soon).observe(lastWay, { attributes: true, childList: true });
   look();

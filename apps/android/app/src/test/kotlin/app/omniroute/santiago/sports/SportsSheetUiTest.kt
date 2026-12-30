@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.ui.LocalReducedMotion
 import app.omniroute.santiago.ui.SantiagoTheme
 import kotlinx.coroutines.CoroutineScope
@@ -47,6 +48,8 @@ private const val SHEET_TEST_AREA =
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class SportsSheetUiTest {
+    @get:Rule val rules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
 
     private var host: ActivityController<ComponentActivity>? = null

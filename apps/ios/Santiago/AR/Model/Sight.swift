@@ -9,7 +9,7 @@ nonisolated final class Sight: Sendable {
     deinit { let _: Nothing? = ask("forget", Nothing()) }
 
     func ask<Answer: Decodable>(_ what: String, _ with: some Encodable, as _: Answer.Type = Answer.self) -> Answer? {
-        Rules.ask("sight", Question(camera: camera, ask: what, with: with))
+        Rules.ask(.sight, Question(camera: camera, ask: what, with: with))
     }
     func tell(_ what: String, _ with: some Encodable) {
         let _: Nothing? = ask(what, with)
@@ -60,7 +60,7 @@ nonisolated final class Sight: Sendable {
         /// `stop`: its place among those nearby, or in the country without a position.
         struct Hit: Decodable, Sendable { var stop: Int, score: Double, at: TextBox }
         /// `destination` nil: its label was read.
-        struct Edge: Decodable, Sendable {
+        struct Edge: Codable, Sendable {
             var edge: Int
             var destination: String?
             var maybe: Bool
@@ -75,11 +75,63 @@ nonisolated final class Sight: Sendable {
         var elsewhere: Elsewhere?
     }
 
+    struct SignFrame: Encodable {
+        struct Hit: Encodable { var id: String, score: Double }
+        var at: Double, still: Bool, name: Hit?, others: [Hit], sure: Bool, likely: String?
+        var edge: SignRead.Edge?, conflict: Bool, earlier: [String]?
+    }
+
+    struct Accumulated: Decodable {
+        struct Name: Decodable { var score: Double, at: Double, named: Bool, sure: Bool }
+        struct Update: Decodable { var id: String, read: Name }
+        var updates: [Update]?, target: String?, acceptEdge: Bool?, candidates: [String]?
+    }
+
+    func clearSigns() {
+        tell("clearSigns", Nothing())
+    }
+
+    func cameraSign(live: Bool, still: Bool, vehicles: Bool, age: Double) -> Bool {
+        struct Query: Encodable { var live: Bool, still: Bool, vehicles: Bool, age: Double }
+        struct Answer: Decodable { var accept: Bool }
+        let answer: Answer? = ask("cameraSign", Query(live: live, still: still, vehicles: vehicles, age: age))
+        return answer?.accept == true
+    }
+
+    struct SignFix: Encodable, Sendable { var at: Double, accuracy: Double, outside: Double }
+    struct Admission: Decodable, Sendable { var keep: [Int], take: [Int], far: Double?, weight: Double }
+
+    /// The station owns its pending text. Only times, accuracy and distance outside its footprint are needed.
+    func pendingSigns(times: [Double], now: Double, fix: SignFix? = nil, far: Double? = nil) -> Admission? {
+        struct Query: Encodable { var times: [Double], now: Double, fix: SignFix?, far: Double? }
+        return ask("pendingSigns", Query(times: times, now: now, fix: fix, far: far))
+    }
+
+    func repeatSign(_ key: String, at: Double, now: Double, seen: inout [String: Double]) -> Bool {
+        struct Query: Encodable { var key: String, at: Double, now: Double, seen: [String: Double] }
+        struct Answer: Decodable { var repeated: Bool, seen: [String: Double] }
+        guard let answer: Answer = ask("repeatSign", Query(key: key, at: at, now: now, seen: seen)) else { return true }
+        seen = answer.seen
+        return answer.repeated
+    }
+
     // MARK: Displays
 
     struct Departure: Encodable, Hashable, Sendable { var line: String, destination: String, vias: [String] = [] }
     /// `wanted`: which of them one waits for; `before`: its stops before one gets off.
-    struct Departures: Encodable { var departures: [Departure], wanted: Int, before: [String] = [], at: Double? = nil }
+    struct Departures: Encodable {
+        var departures: [Departure], wanted: Int, before: [String] = [], at: Double? = nil
+        var boarding: Boarding? = nil
+    }
+    struct Boarding: Encodable {
+        struct Run: Encodable {
+            var planned: Bool, pickup: Bool, departs: Bool, servesTo: Bool?
+            var live: Bool, etaS: Double?, state: String?
+        }
+        let at: Double?
+        let complete: Bool
+        let runs: [Run]
+    }
     /// For each departure a name of what its display shows, the same for the same display.
     struct Displays: Decodable { var displays: [String?] }
 

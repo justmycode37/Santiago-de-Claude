@@ -16,8 +16,8 @@ Share makes the link on the device. It needs no upload, account or stored trip. 
   With more than four rides the changes are only counted. A trip on foot, or one whose rides are gone, has the app's icon.
   `CARDS=<folder> cargo test -p kante-server card` writes examples.
 - A browser continues to the website with the short key after `#`. The native apps can read a path directly.
-  All three resolve the names and plan the trip as described below. A fresh server can do this with the timetable
-  and map alone. It needs no old share records. A browser still needs the preview host to be reachable.
+  All three resolve names and plan the trip locally from the timetable and map. They need no old share
+  records. A browser following the preview URL still needs the preview host to be reachable.
 - For a trip with any coordinates, only the public rides go in the path. The complete key, including points and stays,
   goes after `#`. The browser uses that key when opening the app. The preview request omits it. A walk with a point
   has no rides to preview and links straight to the website with a fragment.
@@ -94,7 +94,8 @@ is not told like this.
 
 Such an answer has no live data (`PlanResponse.realtime`). While the trip is open and the traveller is not following it, the apps can ask again
 for the same rides. The first live answer replaces the estimated walks and adds other connections. The original privacy restrictions apply on every retry.
-Saved trips and requests with private locations stay on the device. A public station link may ask the server by station ID.
+The local engine reads existing geographic files for saved trips and private locations.
+A public station link may allow it to download missing files. The station lookup itself runs locally.
 
 The names of the ends come from `Reverse`: with `station` for a station, with a position for a point.
 

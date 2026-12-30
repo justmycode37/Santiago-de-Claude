@@ -46,7 +46,7 @@ nonisolated struct StationBelowTests {
         let planned = try #require(R.route(m, from: from.endpoint(in: m), to: to.endpoint(in: m), prefs: day))
         var rnd = WalkSim.Random(seed), s = Score(), shown = planned.points, along = 0.0, progress = StationProgress()
         let session = IndoorSession(m, day: "2026-12-28",
-                                    options: .init(baroSigma: 0.7, stairsStep: 0.36, seed: UInt32(seed + 1)))
+                                    options: .init(seed: UInt32(seed + 1)))
         let first = shown[0], compassOff = 25 * rnd.gauss(), high = 1 + 0.1 * rnd.gauss()
         // (WALK_KNOWN=1: it is known to some metres where they got off)
         let off = all[0].p, isKnown = ProcessInfo.processInfo.environment["WALK_KNOWN"] != nil
@@ -174,7 +174,7 @@ nonisolated struct StationBelowTests {
             stop = try #require(m.stops.firstIndex { $0.mode == "train" && $0.ref == "43" }),
             ends = g.stopNodes[stop].map { g.nodes[$0] }.sorted { $0.x < $1.x }, at = try #require(ends.first)
         func sigma(_ within: Double?) async -> (off: Double, sigma: Double) {
-            let s = IndoorSession(m, day: "2026-12-28", options: .init(baroSigma: 0.7, stairsStep: 0.36, seed: 3))
+            let s = IndoorSession(m, day: "2026-12-28", options: .init(seed: 3))
             await s.start(level: at.level, at: at.xy, within: within, key: "walk 1")
             let e = await s.reading(for: m.key, now: 0)!.estimate
             return (hypot(e.x - at.x, e.y - at.y), e.sigma)

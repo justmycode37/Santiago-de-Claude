@@ -62,6 +62,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.journeys.kjColors
+import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.ui.Muted
 import app.omniroute.santiago.ui.SantiagoMotion
 import app.omniroute.santiago.ui.SantiagoSectionVisibility
@@ -78,6 +80,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 
 // ---- The fare of the journey on show, in the journey's footer: `fareRow` (apps/web/src/app/journey-actions.ts) and
 // the fare
@@ -86,7 +89,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 //      and nothing at all while it loads or when none is known. Trip history on: a row with the price (live, else
 //      the one saved for the route) that opens a form to confirm the trip into the trip history. A trip is kept only
 //      when the rider presses Confirm trip / Save fares; nothing is saved on Start.
-//      The lookup runs on its own once the footer shows a journey with a ticket link, as on the web, and sends only
+//      Only a current public plan can trigger a lookup automatically. It sends only
 //      the rides' public station UICs, timetabled times and categories (PublicFareLookup): never the trip's ends as
 //      places, the position, walks or anything kept on the device. One lookup per journey's rides, kept for this
 //      process (FareQuotes), at most 10 s, cancelled with the footer. ----
@@ -167,39 +170,59 @@ internal object FareQuotes {
  * Whether the journey's fare is looked up at all: only with an SBB ticket link (`fareRow(!!ticket)`) and every ride's
  * two ends and times known (`quoteTicket`).
  */
-internal fun fareQuoteEligible(extracted: ExtractedJourneyTrip): Boolean =
-    extracted.sbbUrl != null && extracted.sections.isNotEmpty()
+internal fun fareQuoteEligible(
+    extracted: ExtractedJourneyTrip,
+    publicPlan: Boolean,
+    current: Boolean,
+    held: Boolean,
+): Boolean {
+    val facts = JSONObject().put("publicPlan", publicPlan).put("current", current).put("held", held)
+    return extracted.sbbUrl != null &&
+        extracted.sections.isNotEmpty() &&
+        Rules.ask(RuleName.FARES, JSONObject().put("automatic", facts)) == true
+}
 
 internal enum class FareField(val rate: String) {
     FULL("Full fare"),
     HALF("Half Fare"),
 }
 
-internal fun TicketFare.amount(field: FareField): Double? = if (field == FareField.HALF) halfFare else fare
-
-internal fun SavedPricingTrip.amount(field: FareField): Double? = if (field == FareField.HALF) halfFare else fare
-
 /** The fare this traveller pays; the full one for who has not said which travelcard they have. */
 internal fun rateField(card: Travelcard?): FareField =
     if (card == Travelcard.HALF_FARE) FareField.HALF else FareField.FULL
 
-/** A field's text when the rider has not typed in it: the saved trip's fare, else the quote's. */
-internal fun shownFieldText(saved: SavedPricingTrip?, quote: TicketFare?, field: FareField): String =
-    formatEditableFare(if (saved != null) saved.amount(field) else quote?.amount(field))
+internal fun suggestedFares(saved: SavedPricingTrip?, quote: TicketFare?): TicketFare? {
+    val untouched = FareInput("", edited = false)
+    return confirmedFares(saved, quote, untouched, untouched)
+}
 
 /** A field of the form as it is when Confirm is pressed. */
 internal data class FareInput(val text: String, val edited: Boolean)
 
-/**
- * A quick confirmation can come before the price: it waits for the quote when a field is still empty and untouched and
- * nothing is saved for the trip yet (the web's `needsQuote`).
- */
+private fun fareEntry(
+    saved: SavedPricingTrip?,
+    quote: TicketFare?,
+    pending: Boolean,
+    full: FareInput,
+    half: FareInput,
+) =
+    askFares(
+        "entry",
+        JSONObject()
+            .put("saved", saved?.let { fareJson(it.fare, it.halfFare) })
+            .put("quote", quote?.let { fareJson(it.fare, it.halfFare) })
+            .put("pending", pending)
+            .put("fields", fareJson(parseEditableFare(full.text), parseEditableFare(half.text)))
+            .put("editedFull", full.edited)
+            .put("editedHalf", half.edited),
+    )
+
 internal fun needsQuoteBeforeConfirm(
     saved: SavedPricingTrip?,
     quote: QuotedFare?,
     full: FareInput,
     half: FareInput,
-): Boolean = saved == null && quote == null && listOf(full, half).any { it.text.isBlank() && !it.edited }
+): Boolean = fareEntry(saved, quote?.fare, quote == null, full, half)?.getBoolean("wait") == true
 
 /** Text the visible field cannot be saved with (the web form's number check: a price of 0 or more, two decimals). */
 internal fun invalidFareText(text: String): Boolean {
@@ -214,29 +237,22 @@ internal fun confirmedFares(
     quote: TicketFare?,
     full: FareInput,
     half: FareInput,
-): TicketFare {
-    fun amount(input: FareInput, field: FareField): Double? =
-        if (input.text.isNotBlank() || input.edited || saved != null) parseEditableFare(input.text)
-        else quote?.amount(field)
-    return TicketFare(
-        fare = cleanFare(amount(full, FareField.FULL)),
-        halfFare = cleanFare(amount(half, FareField.HALF)),
-    )
-}
+): TicketFare? =
+    fareEntry(saved, quote, false, full, half)?.let { TicketFare(it.amount("fare"), it.amount("halfFare")) }
 
 /** Confirms the trip into the trip history: only while Trip history is on, never on its own. */
 internal fun confirmJourneyFare(
     store: FareHistoryStore,
     extracted: ExtractedJourneyTrip,
     historyEnabled: Boolean,
-    fares: TicketFare,
+    fares: TicketFare?,
 ): ConfirmOutcome {
-    if (!historyEnabled) return ConfirmOutcome.UNAVAILABLE
+    if (fares == null) return ConfirmOutcome.UNAVAILABLE
     return store.confirmTrip(
         extracted,
         fare = fares.fare,
         halfFare = fares.halfFare,
-        preserveExistingFaresWhenBlank = false,
+        keeping = historyEnabled,
     )
 }
 
@@ -278,6 +294,9 @@ fun JourneyFare(
     from: Place?,
     to: Place?,
     historyEnabled: Boolean,
+    publicPlan: Boolean,
+    current: Boolean,
+    held: Boolean,
     modifier: Modifier = Modifier,
     onSuggestions: (() -> Unit)? = null,
 ) {
@@ -285,7 +304,7 @@ fun JourneyFare(
     val store = remember(context) { FareHistoryStore.from(context) }
     val extracted = remember(journey, from, to) { extractJourneyTrip(journey, from, to) } ?: return
     val hasTicket = extracted.sbbUrl != null
-    val eligible = fareQuoteEligible(extracted)
+    val eligible = fareQuoteEligible(extracted, publicPlan, current, held || journey.legsList.any { it.ride.onboard })
     val sections = extracted.sections
 
     // the quote: null while it is asked for; QuotedFare(null) once there is no price
@@ -370,6 +389,7 @@ private fun TripFareForm(
     val reduced = isReducedMotion
     val scope = rememberCoroutineScope()
     val enabledNow by rememberUpdatedState(historyEnabled)
+    val eligibleNow by rememberUpdatedState(eligible)
     val quoteNow by rememberUpdatedState(quote)
     val id = extracted.id
     val saved = remember(store, revision, id) { store.findConfirmed(id) }
@@ -377,9 +397,10 @@ private fun TripFareForm(
         remember(store, revision, extracted.from, extracted.to) { store.routeFare(extracted.from, extracted.to) }
     val shown = remember(quote, previous, card) { shownFare(quote?.fare, previous, card) }
 
+    val suggested = remember(saved, quote) { suggestedFares(saved, quote?.fare) }
     var expanded by rememberSaveable(id) { mutableStateOf(false) }
-    var fullText by rememberSaveable(id) { mutableStateOf(shownFieldText(saved, quote?.fare, FareField.FULL)) }
-    var halfText by rememberSaveable(id) { mutableStateOf(shownFieldText(saved, quote?.fare, FareField.HALF)) }
+    var fullText by rememberSaveable(id) { mutableStateOf(formatEditableFare(suggested?.fare)) }
+    var halfText by rememberSaveable(id) { mutableStateOf(formatEditableFare(suggested?.halfFare)) }
     var fullEdited by rememberSaveable(id) { mutableStateOf(false) }
     var halfEdited by rememberSaveable(id) { mutableStateOf(false) }
     var status by rememberSaveable(id) { mutableStateOf("") }
@@ -387,8 +408,8 @@ private fun TripFareForm(
 
     // the fields follow the saved trip and the quote while the rider has not typed in them (showFare)
     LaunchedEffect(id, saved, quote) {
-        if (!fullEdited) fullText = shownFieldText(saved, quote?.fare, FareField.FULL)
-        if (!halfEdited) halfText = shownFieldText(saved, quote?.fare, FareField.HALF)
+        if (!fullEdited) fullText = formatEditableFare(suggested?.fare)
+        if (!halfEdited) halfText = formatEditableFare(suggested?.halfFare)
     }
 
     val visible = rateField(card)
@@ -573,7 +594,7 @@ private fun TripFareForm(
                                         if (needsQuoteBeforeConfirm(savedNow, result, full, half)) {
                                             status = "Checking the fare…"
                                             result =
-                                                if (eligible) QuotedFare(FareQuotes.shared.quote(extracted.sections))
+                                                if (eligibleNow) QuotedFare(FareQuotes.shared.quote(extracted.sections))
                                                 else QuotedFare(null)
                                             onQuote(result)
                                         }
@@ -589,8 +610,9 @@ private fun TripFareForm(
                                             fullEdited = false
                                             halfEdited = false
                                             val after = store.findConfirmed(id)
-                                            fullText = shownFieldText(after, result?.fare, FareField.FULL)
-                                            halfText = shownFieldText(after, result?.fare, FareField.HALF)
+                                            val prices = suggestedFares(after, result?.fare)
+                                            fullText = formatEditableFare(prices?.fare)
+                                            halfText = formatEditableFare(prices?.halfFare)
                                         }
                                     } finally {
                                         working = false

@@ -2,11 +2,11 @@ package app.omniroute.santiago.storage
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import kante.v1.Place
 import kante.v1.PlaceKind
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -18,6 +18,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class LibraryRecentsTest {
+    @get:org.junit.Rule val placeRules = SharedRules.use()
+
     private val app: Context
         get() = ApplicationProvider.getApplicationContext()
 
@@ -63,7 +65,7 @@ class LibraryRecentsTest {
     }
 
     @Test
-    fun v1FormatEscapingAndRepeatedWritesMatchOrgJson() {
+    fun v1FormatEscapingAndRepeatedWritesRoundTrip() {
         val db = NativeStorage(app)
         val library = Library(db).apply { load() }
         val trickyTitle = "Café \"A/B\" \\ C\nLine2\tZürich"
@@ -89,10 +91,6 @@ class LibraryRecentsTest {
         val items = parsed.getJSONArray("items")
         assertEquals(3, items.length())
 
-        // Exact string parity with org.json envelope serialization (including escaping).
-        val expected = JSONObject().put("v", 1).put("items", items).toString()
-        assertEquals(expected, raw)
-
         val byKind =
             (0 until items.length()).associate { items.getJSONObject(it).getString("k") to items.getJSONObject(it) }
         val p = byKind.getValue("p").getJSONObject("p")
@@ -101,8 +99,8 @@ class LibraryRecentsTest {
         assertEquals("station", p.getString("kind"))
         assertEquals("kante", p.getString("origin"))
         assertEquals("st:8507000", p.getString("kanteId"))
-        assertEquals(7.439123, p.getJSONArray("ll").getDouble(0), 0.0)
-        assertEquals(46.948825, p.getJSONArray("ll").getDouble(1), 0.0)
+        assertEquals(7.43912, p.getJSONArray("ll").getDouble(0), 0.0)
+        assertEquals(46.94883, p.getJSONArray("ll").getDouble(1), 0.0)
 
         val j = byKind.getValue("j")
         assertEquals("address", j.getJSONObject("from").getString("origin"))
@@ -114,16 +112,16 @@ class LibraryRecentsTest {
         assertEquals("wc", c.getString("key"))
         assertEquals("Public / \"Toilets\"\\WC", c.getString("label"))
 
-        // Subsequent tap reuses cached serialized strings with identical escaping.
+        // Subsequent edits preserve the same escaping.
         library.category("water", "Water")
         val raw2 = requireNotNull(db[key])
         val parsed2 = JSONObject(raw2)
-        assertEquals(JSONObject().put("v", 1).put("items", parsed2.getJSONArray("items")).toString(), raw2)
+        assertEquals(trickyTitle, parsed2.getJSONArray("items").getJSONObject(3).getJSONObject("p").getString("title"))
         assertEquals(4, Library(db).apply { load() }.recents.size)
     }
 
     @Test
-    fun reusesValidatedLoadedEntriesAndInvalidatesOnUpdateAndReload() {
+    fun preservesCanonicalFieldsOnUpdateAndReload() {
         val db = NativeStorage(app)
         val storedCategory =
             JSONObject()
@@ -145,28 +143,17 @@ class LibraryRecentsTest {
                     JSONObject()
                         .put("title", "Bern")
                         .put("origin", "gazetteer")
+                        .put("kind", "station")
+                        .put("sub", "")
                         .put("ll", JSONArray(listOf(7.44, 46.95))),
                 )
-        val duplicateLater =
-            JSONObject()
-                .put("id", "c1")
-                .put("k", "c")
-                .put("t", 999L)
-                .put("s", 5.0)
-                .put("key", "dentist")
-                .put("label", "ShouldBeIgnored")
-        val invalid = JSONObject().put("id", "bad").put("k", "x").put("t", 300L)
-        db[key] =
-            JSONObject()
-                .put("v", 1)
-                .put("items", JSONArray(listOf(storedCategory, storedPlace, duplicateLater, invalid)))
-                .toString()
+        db[key] = JSONObject().put("v", 1).put("items", JSONArray(listOf(storedCategory, storedPlace))).toString()
 
         val library = Library(db).apply { load() }
         assertEquals(listOf("p1", "c1"), library.recents.map { it.id })
         assertEquals("Dentist", library.recents.last().label)
 
-        // Adding another category reuses loaded valid entries (first duplicate wins, extra fields kept).
+        // Adding another category reuses loaded valid entries (extra fields kept).
         library.category("wc", "Public toilets")
         val afterFirst = db.json(key).getJSONArray("items")
         val byId =
@@ -178,7 +165,7 @@ class LibraryRecentsTest {
         assertEquals("Dentist", byId.getValue("c1").getString("label"))
         assertEquals("gazetteer", byId.getValue("p1").getJSONObject("p").optString("origin"))
 
-        // Updating c1 invalidates its cached entry and re-serializes it in canonical v1 form.
+        // Updating c1 replaces its query with the new category payload.
         library.category("dentist", "Zahnarzt")
         val afterUpdate = db.json(key).getJSONArray("items")
         val updatedC1 =
@@ -186,14 +173,22 @@ class LibraryRecentsTest {
         assertEquals("Zahnarzt", updatedC1.getString("label"))
         assertFalse(updatedC1.has("query"))
 
-        // Reloading after another edit invalidates prior cached entries.
+        // Reloading after another edit picks up the replacement record.
         val replacement =
             JSONObject()
                 .put("id", "p1")
                 .put("k", "p")
                 .put("t", 500L)
                 .put("s", 1.0)
-                .put("p", JSONObject().put("title", "Basel").put("ll", JSONArray(listOf(7.59, 47.56))))
+                .put(
+                    "p",
+                    JSONObject()
+                        .put("title", "Basel")
+                        .put("origin", "kante")
+                        .put("kind", "station")
+                        .put("sub", "")
+                        .put("ll", JSONArray(listOf(7.59, 47.56))),
+                )
         db[key] = JSONObject().put("v", 1).put("items", JSONArray(listOf(replacement))).toString()
         library.load()
         library.category("cafe", "Cafe")
@@ -205,40 +200,103 @@ class LibraryRecentsTest {
         val reloadedP1 =
             (0 until afterReload.length()).map { afterReload.getJSONObject(it) }.single { it.getString("id") == "p1" }
         assertEquals("Basel", reloadedP1.getJSONObject("p").getString("title"))
-        assertFalse(reloadedP1.getJSONObject("p").has("origin"))
+        assertEquals("kante", reloadedP1.getJSONObject("p").getString("origin"))
     }
 
     @Test
-    fun badStoredScoreDoesNotBreakTheNextCategoryTap() {
+    fun failedReadsBlockEditsAndPreserveTheOriginalFile() {
         val db = NativeStorage(app)
-        db[key] = """{"v":1,"items":[{"k":"c","id":"one","key":"wc","label":"Toilets","s":"NaN","t":1}]}"""
-        val library = Library(db).apply { load() }
+        val saved = "saved-places-v1"
+        val library = Library(db)
+        for (raw in
+            listOf(
+                "",
+                "{",
+                """{"items":[]}""",
+                """{"v":2,"items":[]}""",
+                """{"v":1,"items":[{"k":"c","id":"one","key":"wc","label":"Toilets","s":"NaN","t":1}]}""",
+                """{"v":1,"items":[{"id":"a","t":1,"role":"home","p":{"title":"Bern","ll":[7.44,46.95]}}]}""",
+            )) {
+            db[key] = raw
+            db[saved] = raw
+            library.load()
+            library.category("wc", "Public toilets")
+            assertFalse(library.savePlace(place("Bern"), "home"))
+            assertEquals(raw, db[key])
+            assertEquals(raw, db[saved])
+        }
+        val prefs = app.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
+        prefs.edit().putInt(key, 42).putInt(saved, 42).commit()
         library.category("wc", "Public toilets")
-        val item = JSONObject(requireNotNull(db[key])).getJSONArray("items").getJSONObject(0)
-        assertEquals("one", item.getString("id"))
-        assertTrue(item.getDouble("s").isFinite())
+        assertFalse(library.savePlace(place("Bern"), "home"))
+        assertEquals(42, prefs.getInt(key, 0))
+        assertEquals(42, prefs.getInt(saved, 0))
+        library.clear()
+        assertNull(db[key])
+        library.category("water", "Water")
+        assertEquals("water", library.recents.single().category)
     }
 
     @Test
-    fun preparingHistoryDoesNotUndoRapidTapsOrRestoreClearedData() = runBlocking {
+    fun anUnavailableRuleCannotReplaceValidFiles() {
+        val db = NativeStorage(app)
+        val library = Library(db) { true }
+        library.category("wc", "Public toilets")
+        assertTrue(library.savePlace(place("Home"), "home"))
+        val before = db[key]
+        val saved = db["saved-places-v1"]
+        val door = Rules.forTests
+        try {
+            Rules.forTests = { "truncated" }
+            library.load()
+            library.category("water", "Water")
+            library.removePlace(library.places.single().id)
+            assertEquals(before, db[key])
+            assertEquals(saved, db["saved-places-v1"])
+            assertEquals("wc", library.recents.single().category)
+        } finally {
+            Rules.forTests = door
+        }
+        library.category("water", "Water")
+        assertEquals(2, library.recents.size)
+    }
+
+    @Test
+    fun optingOutBlocksRecordingAndUndoButLeavesSavedPlacesAndClearAvailable() {
+        val db = NativeStorage(app)
+        var enabled = true
+        val library = Library(db) { enabled }
+        library.category("wc", "Public toilets")
+        library.category("water", "Water")
+        library.forget(library.recents.first().id)
+        enabled = false
+        val before = db[key]
+        assertFalse(library.undoForget())
+        library.category("cafe", "Cafe")
+        library.remember(place("Private"))
+        assertEquals(before, db[key])
+        assertTrue(library.savePlace(place("Home"), "home"))
+        library.clear()
+        val after = Library(db).apply { load() }
+        assertNull(db[key])
+        assertTrue(after.recents.isEmpty())
+        assertEquals("Home", after.places.single().label)
+    }
+
+    @Test
+    fun repeatedEditsAfterReloadDoNotRestoreClearedData() {
         val db = NativeStorage(app)
         val initial = Library(db)
         repeat(40) { initial.category("key$it", "Category $it") }
         val loaded = Library(db).apply { load() }
-        coroutineScope {
-            loaded.prepareRecents(this)
-            loaded.category("wc", "Public toilets")
-            assertEquals("wc", db.json(key).getJSONArray("items").getJSONObject(0).getString("key"))
-            loaded.clear()
-            assertNull(db[key])
-            loaded.category("water", "Drinking water")
-        }
+        loaded.category("wc", "Public toilets")
+        assertEquals("wc", db.json(key).getJSONArray("items").getJSONObject(0).getString("key"))
+        loaded.clear()
+        assertNull(db[key])
+        loaded.category("water", "Drinking water")
         val after = Library(db).apply { load() }
         assertEquals("water", after.recents.single().category)
-        coroutineScope {
-            after.prepareRecents(this)
-            after.clear()
-        }
+        after.clear()
         assertNull(db[key])
     }
 

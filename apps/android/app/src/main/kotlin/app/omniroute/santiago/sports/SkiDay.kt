@@ -1,16 +1,19 @@
 package app.omniroute.santiago.sports
 
 import android.content.Context
+import app.omniroute.santiago.journeys.JourneyQuery
 import app.omniroute.santiago.journeys.cancelled
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.leftOut
-import app.omniroute.santiago.journeys.mergeJourneyPage
 import app.omniroute.santiago.journeys.missed
 import app.omniroute.santiago.journeys.publicOriginRef
+import app.omniroute.santiago.journeys.reconcile
 import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.journeys.stationIdOnly
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.PlanSource
+import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.asOriginRef
 import app.omniroute.santiago.kante.asRef
@@ -76,7 +79,7 @@ internal data class SkiDayDraft(
 
 internal fun skiNow(): ZonedDateTime = Instant.ofEpochMilli(EngineClock.nowMs()).atZone(ZURICH)
 
-private fun ask(key: String, body: JSONObject) = Rules.ask("ski-day", JSONObject().put(key, body))
+private fun ask(key: String, body: JSONObject) = Rules.ask(RuleName.SKI_DAY, JSONObject().put(key, body))
 
 internal fun usualDay(origin: Place?, now: ZonedDateTime = skiNow()): SkiDayDraft? {
     val usual = ask("usual", JSONObject().put("hour", now.hour)) as? JSONObject ?: return null
@@ -256,9 +259,15 @@ internal suspend fun compareValleys(
                                 draft.publicTrip,
                             )
                         try {
-                            val result =
-                                host.client.sportsPlan(request, draft.publicTrip, host.lessOutside, context = context)
-                            id to DayPlan(from, to, request, result, draft.publicTrip)
+                            val query =
+                                JourneyQuery(
+                                    request,
+                                    host.lessOutside,
+                                    cacheOnly = !draft.publicTrip,
+                                    source = PlanSource.DIRECTORY,
+                                )
+                            val result = query.ask(host.client, context)
+                            id to DayPlan(from, to, request, result, query.publicTrip)
                         } catch (_: IOException) {
                             ensureActive()
                             null
@@ -335,15 +344,19 @@ internal suspend fun skiHome(context: Context?, host: SkiDayHost, day: LocalDate
     val to = choice.trip.from
     val next = day.plusDays(1)
     val request = host.request(from, to, next.atHour(5), true, choice.trip.publicTrip)
-    val publicTrip = choice.trip.publicTrip
-    suspend fun load(prior: PlanResponse?) =
-        host.client.sportsPlan(
-            if (prior == null) request else request.toBuilder().setPage(prior.earlier).build(),
-            publicTrip,
-            host.lessOutside,
-            prior?.choice,
-            context,
-        )
+    var publicTrip = choice.trip.publicTrip
+    suspend fun load(prior: PlanResponse?): PlanResponse {
+        val query =
+            JourneyQuery(
+                if (prior == null) request else request.toBuilder().setPage(prior.earlier).build(),
+                host.lessOutside,
+                shown = prior?.choice,
+                cacheOnly = !publicTrip,
+                source = PlanSource.DIRECTORY,
+            )
+        publicTrip = query.publicTrip
+        return query.ask(host.client, context)
+    }
     var result = load(null)
     val query = JSONObject().put("from", day.atHour(4)).put("until", next.atHour(4)).put("after", choice.arrive)
     var page = 0
@@ -353,7 +366,7 @@ internal suspend fun skiHome(context: Context?, host: SkiDayHost, day: LocalDate
         if (!answer.isNull("index")) return SkiHome(plan.open(plan.trips[answer.getInt("index")]), false)
         if (!answer.getBoolean("earlier") || page == 3 || result.earlier.isEmpty() || result.journeysCount == 0)
             return SkiHome(null, plan.walk != null)
-        result = mergeJourneyPage(result, load(result), true)
+        result = load(result).reconcile(result, earlier = true)?.plan ?: throw IOException()
         page++
     }
 }

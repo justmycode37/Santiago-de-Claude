@@ -1,6 +1,6 @@
 // Device compass & heading (DOM-free core + lazy live browser adapter).
 import type { Fix } from './gps-filter.ts';
-import { bearingDeg, distM } from './geo.ts';
+import { motion, sensorFix } from './gps-filter.ts';
 export interface OrientationLike {
   alpha: number | null;
   beta: number | null;
@@ -94,19 +94,7 @@ export const cameraReading = (e: OrientationLike, screenAngle = 0) =>
 export const swissDeclination = (lng: number, t: number) =>
   3.28 + 0.234 * (lng - 7.44) + 0.126 * (Math.min(2030, Math.max(2026, 1970 + t / 31557600000)) - 2026);
 export function courseOf(fixes: readonly Fix[], need: CourseNeed): Course | null {
-  const z = fixes.at(-1);
-  if (!z) return null;
-  if (Number.isFinite(z.course) && z.course! >= 0 && Number.isFinite(z.speed) && z.speed! >= need.courseMinV)
-    return { deg: norm(z.course!), spread: 25, at: z.t };
-  if (z.acc <= need.maxAcc)
-    for (let k = fixes.length - 2; k >= 0 && z.t - fixes[k].t <= need.withinMs; k--) {
-      const a = fixes[k],
-        d = distM(a.ll, z.ll),
-        noise = a.acc + z.acc;
-      if (a.acc <= need.maxAcc && a.t < z.t && d >= Math.max(need.minM, noise))
-        return { deg: bearingDeg(a.ll, z.ll), spread: Math.min(45, Math.max(12, Math.atan2(noise, d) / R)), at: z.t };
-    }
-  return null;
+  return motion<Course>({ course: { fixes: fixes.map(sensorFix), need } });
 }
 export interface CompassFilter {
   deg: number | null;

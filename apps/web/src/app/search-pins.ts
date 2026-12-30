@@ -1,8 +1,8 @@
+import { intent, selection, response } from '../search-intent.ts';
 import { likely } from './ahead.ts';
 import { publicMap } from './search-map.ts';
 import * as maplibregl from 'maplibre-gl';
 import {
-  COLLAPSED_COUNT,
   KIND,
   form,
   inField,
@@ -44,11 +44,8 @@ import { LAYERS } from '../layers.ts';
 import { announce } from '../announce.ts';
 import { openBoardById, openNearestBoard } from './platforms.ts';
 
-const BOXES: [number, number][] = [
-    [0.06, 0.04],
-    [0.3, 0.2],
-  ],
-  MAX_ROWS = 4;
+const windows = (from: LngLat) =>
+  intent<{ boxes: KanteBbox[]; delay: number; refresh: number; cache: number }>({ lines: { windows: from } });
 const FILL_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 17L7.5 7.5M7 15V7h8"/></svg>';
 const MAP_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20"/></svg>';
@@ -84,8 +81,17 @@ const optLi = (cls: string | null, onClick: () => void, ...kids: (Node | string)
 const removePins = () => (placeMarkers.forEach((m) => m.remove()), void (placeMarkers.length = 0));
 const stopTap = (el: HTMLElement) =>
   ['touchstart', 'touchend', 'click'].forEach((ev) => el.addEventListener(ev, (e) => e.stopPropagation()));
-const pick = (r: SearchResult) =>
-  searchState.field === 'to' && isPlaceResult(r) && !settingRole() ? openPlaceResult(r) : choose(r);
+function pick(r: SearchResult) {
+  const action = selection({
+    field: searchState.field,
+    assigning: !!settingRole(),
+    first: true,
+    place: isPlaceResult(r),
+    tap: true,
+  })?.action;
+  if (action === 'card') return openPlaceResult(r);
+  if (action === 'choose') return choose(r);
+}
 const partialNote = () =>
   navigator.onLine === false
     ? 'No connection: stops and addresses show once you’re online.'
@@ -99,37 +105,43 @@ const iconBox = (k: { color: string; fg?: string; svg: string }) => {
 function onInput() {
   const text = inputs.to.value.trim(),
     q = asked() ? lineQuery(text) : null;
+  const plan = q && KANTE.available() ? windows(origin()) : null;
+  if (plan && found?.text === text && Date.now() - found.at < plan.refresh) return;
   clearTimeout(timer);
-  if (!q || !KANTE.available()) return void ([found, req] = [null, req + 1]);
-  if (found?.text === text && Date.now() - found.at < 60000) return;
   const id = ++req;
+  if (!plan || !q) {
+    found = null;
+    return;
+  }
   found = { text, groups: [], box: null, busy: true, at: Date.now() };
-  timer = setTimeout(() => void look(text, q, id), 200);
+  timer = setTimeout(() => void look(text, q, id), plan.delay);
 }
 async function look(text: string, q: NonNullable<ReturnType<typeof lineQuery>>, id: number) {
   const from = origin(),
     publicView = publicMap();
   let groups: LineGroup[] = [],
     foundBox: KanteBbox | null = null;
-  for (const [dx, dy] of BOXES) {
-    const box: KanteBbox = [from[0] - dx, from[1] - dy, from[0] + dx, from[1] + dy];
+  const plan = windows(from);
+  if (!plan) return;
+  const stale = () => !response(id, req, text, asked() ? inputs.to.value.trim() : null)?.accept;
+  for (const box of plan.boxes) {
     const round = box.map((x) => Math.round(x * 100) / 100) as KanteBbox,
       key = round.join(',');
     let hit = cache.get(key);
-    if (!hit || Date.now() - hit.at > 20000) {
+    if (!hit || Date.now() - hit.at > plan.cache) {
       const data = await KANTE.vehicles(KANTE_LIVE.bboxOf(round), undefined, publicView).catch(() => null);
-      if (id !== req) return;
+      if (stale()) return;
       if (!data) break;
       if (cache.size > 8) cache.clear();
       cache.set(key, (hit = { at: Date.now(), data }));
     }
     const foundGroups = groupLines(q, hit.data.vehicles || [], from);
     if (foundGroups.length) {
-      [groups, foundBox] = [foundGroups.slice(0, MAX_ROWS), box];
+      [groups, foundBox] = [foundGroups, box];
       break;
     }
   }
-  if (id !== req) return;
+  if (stale()) return;
   found = { text, groups, box: foundBox, busy: false, at: Date.now() };
   if (inputs.to.value.trim() === text && asked() && inField('to')) render();
 }
@@ -162,7 +174,10 @@ export function startLineSearch() {
   form.addEventListener(
     'submit',
     (e) =>
-      lineRows().length && found && (e.preventDefault(), e.stopImmediatePropagation(), chooseLine(found.groups[0])),
+      selection({ field: searchState.field, assigning: !!settingRole(), line: !!lineRows().length })?.action ===
+        'line' &&
+      found &&
+      (e.preventDefault(), e.stopImmediatePropagation(), chooseLine(found.groups[0])),
     true,
   );
 }
@@ -208,43 +223,6 @@ export function drawPlacePins(
     return el;
   });
 }
-async function enrichList(
-  places: SearchResult[],
-  mod: NonNullable<Awaited<ReturnType<typeof loadPlaceSheet>>>,
-  listObj: object,
-) {
-  const osm = places.filter((r) => r.id && /^osm:[NWR]\d+$/.test(r.id)),
-    engine = places.filter((r) => r.id?.startsWith('poi:') && !r.photo && r.info?.wikidata);
-  if (!osm.length && !engine.length) return;
-  const asResult = (r: SearchResult, own: boolean) => ({
-    ...r,
-    id: r.id!,
-    category: r.category || '',
-    address: r.address || '',
-    source: 'osm' as const,
-    origin: 'place' as const,
-    kind: (['place', 'address', 'city', 'postcode', 'water'].includes(r.kind) ? 'other' : r.kind) as 'other',
-    distance: r.distance ?? null,
-    ...(own ? { details: true } : {}),
-  });
-  const asResults = [...osm.map((r) => asResult(r, false)), ...engine.map((r) => asResult(r, true))];
-  const done = PlaceSearch.wantsDetails(asResults) ? await PlaceSearch.enrich(asResults).catch(() => null) : null;
-  if (!done) return;
-  done.slice(0, osm.length).forEach((e, i) =>
-    Object.assign(osm[i], {
-      photo: osm[i].photo || e.photo || undefined,
-      ...(e.openText && { openNow: e.openNow, openText: e.openText }),
-      info: {
-        ...(osm[i].info || {}),
-        openingHours: e.hours || undefined,
-        website: e.website || undefined,
-        phone: e.phone || undefined,
-      },
-    }),
-  );
-  done.slice(osm.length).forEach((e, i) => e.photo && !engine[i].photo && (engine[i].photo = e.photo));
-  mod.updateResults(listObj, places);
-}
 const showFromPins = (places: SearchResult[], text: string) =>
   places.length && (drawPlacePins(places, text, 'from', (r) => choose(r, 'from')), pinsLayer.open());
 export async function showPlacesOnMap() {
@@ -255,13 +233,9 @@ export async function showPlacesOnMap() {
   closeSearch();
   if (field === 'from') return void (searchState.reqId++, showFromPins(typed, text));
   const title = searchState.placeCategory || `“${text}”`;
-  await openPlaceSheet((mod) =>
-    enrichList(
-      typed,
-      mod,
-      mod.showResults({ title, text, field: text, places: typed, openNow: splitOpenNow(text)[1] }),
-    ),
-  );
+  await openPlaceSheet((mod) => {
+    mod.showResults({ title, text, field: text, places: typed, openNow: splitOpenNow(text)[1] });
+  });
 }
 async function searchArea() {
   if (searchState.category && !searchState.category.enter)
@@ -277,22 +251,19 @@ async function searchArea() {
     loadPlaces(bbox),
     searchKante(text).catch(() => null),
   ]);
-  if (id !== searchState.reqId || !pins || pins.text !== text) return;
-  const res = combineResults(text, null, online, searchPlaces(text, true), kante).filter(
+  const current = () => response(id, searchState.reqId, field + text, pins && pins.field + pins.text)?.accept;
+  if (!current()) return;
+  const res = combineResults(text, online, searchPlaces(text, true), kante).filter(
     (r) => isPlaceResult(r) && view.contains(r.lngLat),
   );
   if (!res.length) return void showToast(['Nothing found in this part of the map for', { asIs: `“${text}”` }]);
   Object.assign(searchState, { results: res, partial: false, last: { field, text } });
   if (field === 'from') return void showFromPins(res, text);
   const mod = await loadPlaceSheet();
-  if (!mod || id !== searchState.reqId || !pins || pins.text !== text) return;
-  void enrichList(
-    res,
-    mod,
-    mod.showResults(
-      { title: searchState.placeCategory || `“${text}”`, text, places: res, openNow: !!online?.openNow },
-      false,
-    ),
+  if (!mod || !current()) return;
+  mod.showResults(
+    { title: searchState.placeCategory || `“${text}”`, text, places: res, openNow: !!online?.openNow },
+    false,
   );
 }
 export function onTap(el: HTMLElement, fn: () => void) {
@@ -465,13 +436,15 @@ function draw(emptyText: string) {
     list.appendChild(h('li', 'empty', emptyText));
   const placeCount = searchState.results.filter(isPlaceResult).length;
   let onMapLast: HTMLElement | null = null;
-  if (
-    !settingRole() &&
-    field !== 'via' &&
-    placeCount >= 2 &&
-    (isPlaceResult(searchState.results[0] || ({} as SearchResult)) || !searchState.results.length) &&
-    !(typedCategory && field === 'to')
-  ) {
+  const choice = selection({
+    field,
+    assigning: !!settingRole(),
+    places: placeCount,
+    labelled: !!searchState.placeCategory,
+    category: !!typedCategory,
+    place: !!searchState.results[0] && isPlaceResult(searchState.results[0]),
+  });
+  if (choice?.map) {
     const onMap = Object.assign(optLi('on-map', showPlacesOnMap), { innerHTML: MAP_SVG });
     onMap.append(
       field === 'from'
@@ -482,9 +455,7 @@ function draw(emptyText: string) {
     );
     searchState.placeCategory ? list.appendChild(onMap) : (onMapLast = onMap);
   }
-  const visible = searchState.expanded
-    ? searchState.results
-    : searchState.results.slice(0, searchState.placeCategory ? 5 : COLLAPSED_COUNT);
+  const visible = searchState.expanded ? searchState.results : searchState.results.slice(0, choice?.collapsed ?? 0);
   for (const r of visible) {
     const s = h('div', 'subtitle'),
       via = field === 'via',
@@ -509,7 +480,7 @@ function draw(emptyText: string) {
     }
     if (star) li.classList.add('has-star'), li.append(star);
     if (r.origin !== 'pin') li.classList.add('has-fill'), li.append(fillButton(r.title, r.kind, r.subtitle));
-    if (r.kind === 'station' && r.origin !== 'pin' && !settingRole() && !via) withBoard(li, r);
+    if (r.kind === 'station' && r.kanteId?.startsWith('st:') && !settingRole() && !via) withBoard(li, r);
     list.appendChild(li);
   }
   if (onMapLast) list.appendChild(onMapLast);

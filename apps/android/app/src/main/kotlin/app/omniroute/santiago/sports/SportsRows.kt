@@ -1,5 +1,10 @@
 package app.omniroute.santiago.sports
 
+import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.Rules
+import org.json.JSONArray
+import org.json.JSONObject
+
 /**
  * The journey list's Ski down / Ride down and Ski there / Ride there rows, the part that reads journeys
  * (journey-rows.ts and the downRow() / thereRow() of apps/web/src/extensions/ski/index.ts and mtb/index.ts): which
@@ -46,13 +51,19 @@ object SportsRows {
      * all the way: leaving at `atMs`, at any time), with when it arrives, ms.
      */
     fun firstIn(list: List<Conn>, atMs: Long, ok: (Conn) -> Boolean = { true }): Pair<Conn, Long>? {
-        var best: Pair<Conn, Long>? = null
-        for (c in list) {
-            if (!c.sound || !ok(c) || (!c.walkOnly && c.depMs < atMs)) continue
-            val arr = if (c.walkOnly) atMs + (c.arrMs - c.depMs) else c.arrMs
-            if (best == null || arr < best.second) best = c to arr
-        }
-        return best
+        val journeys =
+            JSONArray(
+                list.map { c ->
+                    JSONObject()
+                        .put("departure", c.depMs)
+                        .put("arrival", c.arrMs)
+                        .put("walk", (c.arrMs - c.depMs).takeIf { c.walkOnly })
+                        .put("eligible", c.sound && ok(c))
+                },
+            )
+        val request = JSONObject().put("at", atMs).put("journeys", journeys)
+        val best = Rules.ask(RuleName.TRAILS, JSONObject().put("first", request)) as? JSONObject ?: return null
+        return list[best.getInt("index")] to best.getLong("arrival")
     }
 
     /**
@@ -103,8 +114,7 @@ object SportsRows {
         on.mapNotNull { it.lastStop }.filter { distM(it.at, top.at) <= REACH_M }.distinctBy { it.key }
 
     /** The time on skis (bike) with its buffer, whole minutes, s: as the row counts it. */
-    fun thereS(moving: Double, bike: Boolean) =
-        SportsTrips.withBuffer(moving, if (bike) SportsTrips.BIKE_BUFFER_S else SportsTrips.SKI_THERE_BUFFER_S)
+    fun thereS(moving: Double, bike: Boolean) = SportsTrips.buffered(moving, ski = !bike, down = false)
 
     /** The next whole minute, ms (the timetable's): the row's "arrive". */
     fun upMin(ms: Long) = ((ms + 59_999) / 60_000) * 60_000

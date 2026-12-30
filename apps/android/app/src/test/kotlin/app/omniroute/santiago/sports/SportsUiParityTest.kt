@@ -1,5 +1,6 @@
 package app.omniroute.santiago.sports
 
+import app.omniroute.santiago.kante.SharedRules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -11,6 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 private const val UI_LIST = """[{"id":"testhorn","n":"Testhorn/Nebenhorn","b":[6.99,45.99,7.02,46.02]}]"""
@@ -21,6 +23,8 @@ private const val UI_AREA =
  "places":[{"n":"Hütte","k":"restaurant","c":[7.0,46.0052]}]}"""
 
 class SportsUiParityTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val files = mapOf("ski/areas.json" to UI_LIST, "ski/testhorn.json" to UI_AREA)
     private val repo = SportsRepository(SportsSource { files[it] })
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

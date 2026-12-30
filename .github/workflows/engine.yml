@@ -1,19 +1,21 @@
-# The engine (engine/rust) and its API's schema (engine/proto): on pull requests and pushes to main that touch them,
-# the schema lints and breaks no client, the code generated from it (apps/web/src/gen, engine/tools/pb: `npm run proto`) is
-# what the schema makes, the Python client (engine/tools/kante_client.py) and the deploy's guards (deploy/test_deploy.sh, deploy/test_server.sh)
-# pass their tests, the engine builds, its tests pass and clippy runs. (The engine is deployed by its own server, deploy/deploy.sh, not from here.)
+# Rust tests include the generated binding contracts. The web workflow exercises the
+# generated TypeScript client against the same WebAssembly used by the production build.
 name: Engine
 
 on:
   pull_request:
-    paths: ['engine/rust/**', 'data/stations3d/*.js', '!data/stations3d/*.solid.js', '!data/stations3d/solid-index.js', '!data/stations3d/_fixture.js', 'shared/ar-cases/**', 'shared/example-trips/**', 'shared/example-fares/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['engine/rust/**', 'data/stations3d/*.js', '!data/stations3d/*.solid.js', '!data/stations3d/solid-index.js', '!data/stations3d/_fixture.js', 'shared/search-*.json', 'shared/ar-cases/**', 'shared/example-trips/**', 'shared/example-fares/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'tools/proto-enums.mts', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   push:
     branches: [main]
-    paths: ['engine/rust/**', 'data/stations3d/*.js', '!data/stations3d/*.solid.js', '!data/stations3d/solid-index.js', '!data/stations3d/_fixture.js', 'shared/ar-cases/**', 'shared/example-trips/**', 'shared/example-fares/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['engine/rust/**', 'data/stations3d/*.js', '!data/stations3d/*.solid.js', '!data/stations3d/solid-index.js', '!data/stations3d/_fixture.js', 'shared/search-*.json', 'shared/ar-cases/**', 'shared/example-trips/**', 'shared/example-fares/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'tools/proto-enums.mts', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: engine-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   schema:
@@ -35,23 +37,21 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
           mkdir -p "$RUNNER_TEMP/base"
-          base=
-          for p in kante/proto engine/proto; do # (the first: where it was before the new folder layout)
-            git archive FETCH_HEAD "$p" 2>/dev/null | tar -x -C "$RUNNER_TEMP/base" 2>/dev/null || true
-            if [ -f "$RUNNER_TEMP/base/$p/buf.yaml" ]; then base=$RUNNER_TEMP/base/$p; fi
-          done
-          if [ -n "$base" ]; then
-            npx buf breaking engine/proto --against "$base"
-          else
-            echo "no API schema in $BASE yet: nothing to break"
+          git archive FETCH_HEAD engine/proto | tar -x -C "$RUNNER_TEMP/base"
+          base="$RUNNER_TEMP/base/engine/proto"
+          # Limit the service split and retirement of Via.station to the original schema.
+          # Buf still checks every retained method signature and message field.
+          if [[ $(git rev-parse FETCH_HEAD:engine/proto/kante/v1/engine.proto) == 774a9fc8525f84e9ce0313600227258f9e6ab47a ]]; then
+            patch -d "$base" -p3 < .github/engine-service-split.patch
           fi
+          npx buf breaking engine/proto --against "$base"
       - run: pipx install uv
-      - name: The generated code is the schema's (npm run proto)
+      - name: Check the generated Python client against the schema
         run: |
-          npm run proto
-          git add -N apps/web/src/gen engine/tools/pb
-          git diff --exit-code --stat -- apps/web/src/gen engine/tools/pb || {
-            echo "::error::apps/web/src/gen or engine/tools/pb is not what engine/proto makes: run npm run proto and commit it"; exit 1; }
+          npm run proto:py
+          git add -N engine/tools/pb
+          git diff --exit-code --stat -- engine/tools/pb || {
+            echo "::error::Run npm run proto:py and commit the updated Python schema"; exit 1; }
       # the Python client's codec and offline cases, on Debian's protobuf (the host's) and the newest
       - name: The Python client (engine/tools/test_kante_client.py)
         run: |
@@ -76,9 +76,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: engine/rust
-      - name: Tests
-        run: cargo test --workspace --locked
-      - name: Clippy
+      - name: Workspace tests including generated workflow contracts
+        run: cargo test --workspace --locked --features kante-rules/bindings
+      - name: Check the default feature set with Clippy
         run: cargo clippy --workspace --locked
       # (what the camera saw is matched inside every app, and so are the small rules, also where the engine itself does not run)
       - name: The AR matching and the small rules build for the browser, iPhone and Android

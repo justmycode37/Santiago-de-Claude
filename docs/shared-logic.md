@@ -1,58 +1,127 @@
-# Logic that is written three times
+# Santiago’s shared Rust client
 
-The Rust engine plans journeys on the server and on each device. The [local rules](../engine/rust/crates/rules/README.md)
-also run without a timetable. They take input from native code and return decisions to the screen. The
-[example trips](../shared/example-trips/README.md) check how the apps present the same result.
+The three apps share a Rust query engine and application rules. Native apps link one library per architecture. The browser loads [rules](../engine/rust/crates/rules/README.md) separately so it can display saved data without a timetable. Its [worker](../engine/client/README.md) runs the same Rust session as the phones. Platform stores still coordinate some workflows and adapt their own models.
 
-The table records the original scope. Line counts are from 28 December 2026, before the following moves.
+## Where a decision belongs
 
-| What | Website | iPhone | Android |
+| Decision | Rust owns | The host supplies or executes |
+| --- | --- | --- |
+| [Application state](../engine/rust/crates/rules/src/application.rs) | Navigation stacks, journey ownership, back actions, browser history effects, GPS demand and fix admission | Window state, IDs of views, browser history payloads, device events and effects |
+| [Incoming links](../engine/rust/crates/rules/src/incoming.rs) and [identity](../engine/rust/crates/rules/src/identity.rs) | Parsed actions, canonical station and platform keys, labels and sectors | URL handoff, permission prompts and translated strings |
+| [Planning](../engine/rust/crates/rules/src/plan_flow.rs) | Request construction, retry, restore, pagination, cancellation, response reconciliation and loss of file permissions | User selections, source evidence, opaque cursors, cancellation handles, storage and rendering |
+| [Live journeys](../engine/rust/crates/rules/src/live.rs) | Due legs, retry delays, reminder intervals, stale notices and which changes to announce | Clock samples, connection state, timers, trip objects and localized speech |
+| [Query session](../engine/rust/crates/client/src/session.rs) | Release activation, private file restrictions, search stages, live data freshness, estimates and memory pressure | Timers, cancellation, file IO and resource limits |
+| [Journey](../engine/rust/crates/rules/src/journey.rs) and [station changes](../engine/rust/crates/rules/src/ways/transfer.rs) | Plan answers, row warnings, countdowns, next stop, platform replacement, path selection and access evidence | Protobuf rows, selected graph revision, map drawing, translations and screen reader output |
+| [Board](../engine/rust/crates/rules/src/board.rs) and [formation](../engine/rust/crates/rules/src/formation.rs) | Departure order, cancellation memory, refresh timing, six-row pages, expiry, coach placement, doors and transfer ranking | Board and formation transport, train and platform drawing, widgets |
+| [Search](../engine/rust/crates/rules/src/search_intent.rs) and [Now](../engine/rust/crates/rules/src/now.rs) | Aliases, intent, ordered queries, categories, result ranking, pins and return-trip suggestions | Search field, Swiss clock, platform index and per-user data |
+| [Saved places and history](../engine/rust/crates/rules/src/place_store.rs), [trips](../engine/rust/crates/rules/src/saved_trips.rs) and [preferences](../engine/rust/crates/rules/src/preferences.rs) | Identity, validation, retention, undo, renewal, defaults and reset semantics | Platform storage transactions, opaque attachments, cross-tab events and permission prompts |
+| [Fares](../engine/rust/crates/rules/src/fares.rs) | Quotes, fare periods, ledger rows, caps and deletion instructions | Published rates, local records, currency and dates for display |
+| [Rail geometry](../engine/rust/crates/rules/src/railway.rs) and [map scenes](../engine/rust/crates/rules/src/scene.rs) | Track graphs and matching, profiles, building and bridge geometry, terrain meshes and indexing | Map files, native map projection, renderer coordinates, GPU resources and view-dependent detail |
+| [Station architecture](../engine/rust/crates/rules/src/architecture.rs) and [directions](../engine/rust/crates/rules/src/station_steps.rs) | Wall openings, floor meshes, route geometry, instruction boundaries and station progress | Original surveys, visible levels, camera, textures and localized instructions |
+| [Reminders](../engine/rust/crates/rules/src/reminders.rs), [motion](../engine/rust/crates/rules/src/motion.rs) and [tracking](../engine/rust/crates/rules/src/tracking.rs) | When to alert, snooze, move or cancel, GPS filtering, jumps, arrival, off-route recovery and revised walking time | Sensors, live snapshots, background grants, alarms, notification delivery |
+| [Vehicles](../engine/rust/crates/rules/src/vehicle_map.rs) and [camera](../engine/rust/crates/sight/src/) | Position sampling, interpolation, nearest vehicles, per-camera sign history, side-of-road evidence and boarding decisions | Capture, OCR, native rendering, surveyed runs, display cadence |
+| [Indoor navigation](../engine/rust/crates/rules/src/indoor.rs) and [signs](../engine/rust/crates/rules/src/sign_match.rs) | Position and floor probabilities, motion, pressure and GPS evidence, station sign interpretation and confidence | Station geometry, coordinates, sensor readings, OCR, confirmation and display |
+| [Outdoor trips](../engine/rust/crates/rules/src/trails.rs) and [Explore](../engine/rust/crates/rules/src/explore.rs) | Profiles, network construction, lift availability, travel times, grade limits, graph search, opening hours, holiday uncertainty, daylight and visit ranking | Area data, local GPX reading, location and map overlays |
+
+The [Rust registry](../engine/rust/crates/rules/src/lib.rs), [transport policy](../engine/rust/crates/rules/src/transport.rs) and [preferences](../engine/rust/crates/rules/src/preferences.rs) supply names, local-only method lists, deadlines and defaults. Run `node tools/shared.mts` to regenerate the clients. `npm run check` fails on stale output.
+
+### Crossing the boundary
+
+Each window supplies its own state to the [application reducer](../engine/rust/crates/rules/src/application.rs). It returns the new state and ordered actions to execute. Rust decides whether to close a screen or restore a viewport. The host maps an ID to a real screen or camera and performs the action. Only the host knows which native views still exist. The same user can have several windows.
+
+The [application generator](../tools/application-bindings.mts) reads Rust schemas for navigation, location and history. The [workflow generator](../tools/workflow-bindings.mts) produces typed Swift, Kotlin and TypeScript clients for planning, joining a trip, live journeys, station identity and vehicle feeds. Rust chooses the exact journey version when older and incoming rows have the same ID. The clients apply those indexes to their original payloads.
+
+The engine uses protobuf. A clean `npm ci` generates the web protobuf client and the Apple build generates its own Swift client. Mesh batches use a packed binary interface. Many other rules still use handwritten JSON adapters. Hosts decode the transport and act on Rust decisions. External records, unavailable libraries, cancelled requests and storage failures need explicit handling.
+
+Run `npm run shared` after changing a contract. The [boundary check](../tools/check-rust-boundary.mts) checks handwritten calls against [per-file counts](../tools/rust-boundary.txt). After deleting adapters, lower those counts with `node tools/check-rust-boundary.mts --shrink`. This check uses TypeScript symbols and Swift and Kotlin source scans. It cannot detect every change to the meaning of an existing call.
+
+## Why the rewrite is difficult
+
+The baseline at `9f50fd122` contained 469,459 lines across the three client source trees, excluding generated directories. That includes UI, data and comments. The rewrite reuses the existing routing algorithms, data builders and rendering systems. Retired server requests have no compatibility route. Readers operate on current records. An unreadable saved item may be hidden but is preserved on disk. Editing a damaged container can fail. In particular, Android trips without a save time cannot be listed as current bookmarks.
+
+A single journey can outlive the screen, lose its network, resume from a saved snapshot, receive a late platform change and trigger an OS alarm. Only a matching request ID may settle an outstanding planner operation. A fresh network connection cannot grant permission to send a saved location. A previous walk cannot justify an exact transfer margin after its endpoints move.
+
+The host still owns asynchronous resources. In particular, the browser can show a screen before WebAssembly loads and a phone can lose its engine under memory pressure. Edits that require validation must preserve the original records when rules are unavailable. History deletion and opting out need to work independently. Resetting preferences preserves an existing history opt-out and turns fare tracking off. Imported GPX tracks stay on the device even when elevations are missing.
+
+## Device and server responsibilities
+
+The [schema](../engine/proto/kante/v1/engine.proto) separates two network methods from twelve in-process methods. The server registers only `GetMeta` and `GetFormation`. It also serves release files, common live overlays, web assets and link previews. It handles upstream credentials, matches live reports to the timetable and rate-limits requests. A release builder still needs the full search index, footpaths, station models, doors and street graph. A running server loads the timetable and packed metadata without those query indexes.
+
+The [Rust session](../engine/rust/crates/client/src/session.rs) owns the timetable, queue, release check and live overlay. Search tries an exact suggestion page and then local text shards. Category search requires all relevant tiles. The client polls a common feed and computes the requested vehicle view locally. Refresh keeps the last observations for unmatched legs and updates the others. Both vehicle positions and ride refresh require live data. The phone widgets display the last available board snapshot, which can be stale.
+
+[Privacy](../engine/rust/crates/rules/src/privacy.rs) determines which requests can fetch missing geographic files. A tile URL can reveal an area, and an exact suggestion page can reveal a set of possible prefixes. Private queries use stored geographic data and common feed files. They may yield an explicitly estimated walk or no answer. A cold device without a timetable must download one before it can plan. A server outage on first launch and a storage or memory refusal can therefore make transit unavailable.
+
+### Release cutover
+
+Build the web worker and native libraries from the same revision. After `kante build --data DATA`, run `kante client --data DATA --out DATA/client` into an empty destination. The packer publishes the format 3 manifest last. Startup rejects missing metadata, a stale trip fingerprint and incomplete releases. Deploy the matching program and data together. Old apps that depend on retired RPCs cannot use them on this server. Old cached timetables have to be downloaded again. Offline upgrades need a connection for the first activation.
+
+## Platform parity
+
+The [shared example trips](../shared/example-trips/README.md) now have one set of expectations, with no platform overrides. The previous exceptions are documented below. These cases exercise selected screens. They cannot demonstrate full equivalence across every interaction, older installed versions or every operating system.
+
+| Case | Former discrepancy | Common behavior |
+| --- | --- | --- |
+| Live refresh | Web could continue retrying an old leg after a long offline gap. | Apply the six-hour iOS limit, consider the last confirmed response and keep through rides together for stale notices. |
+| Replacement platform | iOS showed an exact transfer margin in Bern without a replacement path. Only Android warned in the list. | Treat the margin as approximate and preserve the warning when the row is rebuilt. |
+| Overnight and infeasible journeys | Android listed minimum transfers and next-day markers, and called out planned platforms and infeasibility in details. | Keep those signals together with the date heading from iOS. |
+| Platform sectors | Only the iPhone showed the sector range in its rows. | Use the Rust sector range for each platform. |
+| Long walk | Android flagged a long walk in words. Web marked the leg and included the requested limit. | Show which walk is over the requested limit and expose the warning to screen readers. |
+| Public versus private routes | The clients supplied different evidence for directory coordinates, station IDs and incoming links. | Rust evaluates the full request before permitting a geographic download. The same evidence gives the same answer. The sources each client can verify are listed below. |
+| Live vehicle overlay | iOS started on. Android started off. The web appearance could change the setting. | Use the Rust default on first use, preserve saved choices and check viewport privacy separately. |
+| Returning to a station | Android discarded the position on exit. Delayed timers could leave an old position on iOS and web. | Check the station, day and elapsed time before resuming a parked filter. |
+
+[Station endpoint comparison](../engine/rust/crates/ways/src/moved.rs) distinguishes a named platform replacement from a sector or location update. The latter can invalidate the path without proving that the platform changed. The Bern regression is an intentional exception to the iOS baseline. An old 118-second walk after a move from platform 6 to 3 cannot support a precise claim about the remaining 482 seconds.
+
+Two more fixture exceptions are gone. In [left-already](../shared/example-trips/left-already/example.json), Android previously showed elapsed time since departure. The shared example now describes the next stop as on iOS. In [step-free](../shared/example-trips/step-free/example.json), all three clients must report unconfirmed boarding in the list and detail. The stronger Android warning is the reference here. Before the rules load, explicit platform access tags remain available but the ranked warnings can be absent.
+
+The phone speed estimates previously accepted readings only milliseconds apart. Android now has a neutral warning for uncertain holiday hours. The web and iOS Explore adapters previously supplied an all-day default when an indoor venue had no hours.
+
+Android previously queried only the primary interpretation of an ambiguous platform name. The clients now use the ordered Rust interpretations. A found platform is a specific destination and should not acquire station-wide departures. The midday category order follows iOS, with restaurants, cafés and supermarkets first. Departure boards use six rows per page and retain step-free filtering. An automatic board refresh retries after two and six seconds, following iOS. Android previously made six retries three seconds apart. The device timer dispatches the next event and the Rust ticket prevents a superseded reply from updating a new board.
+
+## Outdoor routes, cameras and indoor position
+
+The [outdoor network builder](../engine/rust/crates/rules/src/trails/network.rs) receives the available lifts, ways and waits. It joins endpoints, snaps starts, applies direction and grade constraints, and returns routes or reachable stations as indices into the original area. Hosts retain display geometry and the original GPX or area files.
+
+Web and iOS previously accumulated stop names and boarding edges across camera frames. Android could lose the evidence on the next frame. The [shared history](../engine/rust/crates/sight/src/history.rs) now keys matches by stop ID and expires names after 12 seconds and edges after 20. Still images and vehicle displays cannot place a rider inside a station. An older sign awaiting a station needs a recent, accurate fix at that station. Admitted readings carry reduced weight and the filter rejects repeated evidence.
+
+The three indoor position filters differed on stair stride, pressure noise and sign confidence. They now use one Rust filter with the iPhone stair and pressure defaults. The stricter Android checks prevent assigning a sector absent from the model or attributing an ambiguous departure to one platform. The [station simulator](../tools/sim_indoorloc.cts) exercises the same implementation through WebAssembly.
+
+For a 3D station walk Android previously drew straight lines between graph corners. Web and iOS drew a path through the hall but independently calculated where instructions belonged on it. The [floor rules](../engine/rust/crates/ways/src/floor.rs) now interpret walls, railings, rooms, pillars and track heights. The [walk geometry](../engine/rust/crates/ways/src/shape.rs) supplies each instruction boundary and the distance along the original graph at each drawn point. A more detailed line cannot change transfer times. If geometry is unavailable, the graph still provides the route.
+
+The same wall fragments now drive 2D maps and first-person scenes. A station door must stay open in both views. Courtyard holes require consistent ring endpoints at survey precision. For rail vehicles, choosing an adjacent segment after rounding a joint can move it several metres. The Android reference suite checks nine scenes and their flat and tilted drawing buffers.
+
+## Defaults and session lifetime
+
+Planning can start from a position up to two minutes old. The live follower needs a fix less than 90 seconds old within 400 metres of accuracy to infer boarding. A fix can be suitable for planning and still be too old to establish a ride.
+
+Rust enables the live vehicle overlay on first use across all clients. A stored on or off choice survives upgrades, reloads and changes of web appearance. A malformed explicit value cannot start a feed. The display switch grants no permission to upload a location, record fares or measure walking speed.
+
+Rust checks the station and day match and requires an elapsed time below ten minutes. Clients measure elapsed time with a monotonic clock. The web client also checks wall time because some browsers pause the monotonic clock during sleep. A delayed cleanup task cannot extend that window. Hosts dispose of the filter earlier when their lifecycle requires it. A negative elapsed time, a station change or an unavailable decision prevents reuse.
+
+## Differences that remain
+
+| Behavior | iOS | Android | Web |
 | --- | --- | --- | --- |
-| **What a trip says**: times, delay, cancelled, stop left out, platform changed, changes and time to spare, "leave in", notes | 1700: `sheet-content`, `journey-steps`, `journey-notes` (`apps/web/src/app`) | 2100: `JourneySheet`, `JourneySteps`, `JourneyModel`, `JourneyList`, `JourneyNotes` | 800 beside the screens: `JourneyModel`, `JourneyAlerts`, `JourneyPlanning`, `PlanLive`; the rest is inside `JourneyResults`, `JourneyDetails`, `RideBlock`, `WalkBlock` (5300) |
-| **Prices**: which ticket or travelcard is cheapest. Done: written once in Rust, asked by all three on the device ([fares.md](fares.md)). Left are the words, the storage and the requests | `extensions/fares`, `fare-rules`, `pricing-history` | `FareRecommender`, `FareStore`, `FareQuote` | `FareOptimizer`, `JourneyFare`, `FareModels`, `FareHistoryStore` |
-| **The link of a trip** and how a ride is named. Done: written once in Rust, asked by all three on the device ([shared-trips.md](shared-trips.md)). Left are the names of the ends and the words | `shared-journey`, `journey-nav` | `SharedJourney` | `JourneySharing` |
-| **Device or server**. The [response decision](../engine/client/README.md#who-answers) runs locally in Rust. The apps own transport and cancellation. | `engine-rpc` | `EngineSides` | `EngineSides` |
-| **Ways through stations**. The graph search, boarding-point changes, measured transfer limits and the line that is walked are in `kante-ways`. Only the iPhone gives it the floors for that line (`floor`); the others have the graph's | 1060: `station-route` | 2000: `StationRouter…` (six files) | 2000: `StationRouter`, `transfers/` |
-| **Search**. Local Rust ranks public results and mixes in personal rows by index | 540: `search-places`, `search-history` | 1100: `SearchRank`, `SearchSession`, `SearchHistory` | 920: `SearchRank`, `Search` |
-| **AR camera**: which stop a sign names, which departure a vehicle's display shows, following a vehicle in the picture, what to say about it. Not the camera, the reading of text or the models. Matching and following across pictures run in Rust ([ar-matching.md](ar-matching.md)). Boarding decisions remain in the apps | 3200: `stopvision`, `artrack`, `signloc` | 3100: `AR/Model`, of it `VehicleTracker`, `ScanSession`, `VehicleDecision` 1500 | 1200: `StopReader`, `VehicleDisplay`, `VehicleTracker`, `CameraGuidance`, `StopReferences`, `CameraGeometry` |
-| **Live guidance**. Rust recognises rides, ranks nearby trips and decides when to reroute a walk. Each app tracks progress. The native apps schedule reminders. | 1200: `tracking`, `live-line`, `ride-detect`, `walk-reroute` | 2100: `TripFollower`, `Guidance`, `RideDetect`, `TripReminders`, `WalkReroute` | 3200: `Follow`, `FollowGuidance`, `TripModel`, `Tracker`, `RideDetect`, `Progress`, `WalkReroute`, `FollowText`, `FollowAlarm` |
+| Evidence for geographic file downloads | Station IDs, including incoming links | Also fresh directory endpoints, with station IDs for intermediate stops | Also fresh directory coordinates, with separate proof for each intermediate stop |
+| Indoor tracking after leaving the station view | Can continue live walking guidance | Stops sensors immediately and discards parked state when the activity stops | Releases the station when the page closes |
+| Camera signs | Live camera input | Requires native confirmation for camera handoff | Live camera input |
 
-## What runs where
+Rust applies the same eligibility rule for a given source on every client. No saved ride request goes to a query endpoint. The [privacy replay](../shared/plan-privacy.json) checks the same grants against the Rust rule on each client. The host must supply evidence of where the user selected a place. Matching coordinates alone never establish permission. Sensor permissions, background execution and camera confirmation still depend on platform capabilities.
 
-1. **What a trip says.** Most differences between the apps are here (`shared/example-trips/known-differences.json`), it is the part everybody reads, and the
-   examples can check the move. The engine sends with each trip: when to leave and arrive as shown, whether it can still be made and if not why, and for each
-   change how tight it is, also for a trip that is already open, with the newest live data. The words and their translations stay in the apps.
-   Done since 28 December 2026: `Journey.said` with every trip planned, `Refresh` for one that is open ([journeys.md](journeys.md), "The engine says it"). The
-   website (`said.ts`), the iPhone app (`JourneySaid.swift`) and Android (`JourneySaid.kt`) read it and have no such rules of their own any more, but for what the table below names. Of a change nothing is said of,
-   such as for the second after one has taken another train, they say no more than that it is tight. Joined journeys and saved cards use the same answer, including the time to walk between rides. What an
-   app still works out:
+## Remaining boundaries and release checks
 
-   | What stays | For what | Until |
-   | --- | --- | --- |
-   | Android `Journey.cancelled` and `leftOut` | read off the rides as the engine's trips have them, not worked out: the screens name the ride and the stop too | stays |
-   | Android `isPlatformChanged` | the planned platform against the one now, by the engine's rule. The departures, a vehicle's own stops and those one only passes need it too: of them no trip says anything | the engine says it of every stop |
-   | Website `lateMin`, iPhone and Android `lateMinutes` | the minutes beside any stop: two times shown, one less the other. The engine says it only of where one gets on and off | stays |
-2. **Prices.** Done on 28 December 2026. What somebody has travelled stays on the phone: small rules like these are asked through a door of their own, without the engine's files
-   and without a server ([rules](../engine/rust/crates/rules/README.md)).
-3. **Ways through stations.** The app supplies a station model, endpoints and walking preferences. Rust caches the graph and
-   finds the way through it. The app draws the line and gives directions in the chosen language. The timetable still plans
-   with its own walks. For a measured walk, Rust applies the limits in `SaidChange` to the new duration and any later observation.
-   The server checks changes between known train platforms against the station graph when answering a plan.
-   The search itself still uses timetable walks. Refresh keeps the measurement only while the two platforms still match.
-4. **Search.** The engine ranks the public matches. The local rules combine them with saved places and recent searches.
-   The response contains indices so the apps can keep the original records and actions. GPS and saved pins keep local labels.
-   Stored cards no longer cause remote identity lookups. Category searches around a private point use local places.
-5. **Live guidance.** The [ride rules](../engine/rust/crates/rules/src/ride.rs) match recent fixes against planned and
-   nearby trips. The apps keep the fixes, candidate trips and confirmation between calls. Only the local engine looks up
-   vehicles and trips selected by position. For walking, Rust keeps track of repeated fixes, uncertainty and time since the last reroute, and rejects replies
-   for the wrong walk. The app still measures distance to the line, obtains fixes and requests a new walk. Keeping coordinates
-   out of all those transport requests is tracked in #778.
-   Saved journey cards ask for all rides and walks together. The same Rust answer supplies delays, cancellations and
-   changes to all three apps. A replacement timetable must match the requested rides exactly. The apps still track
-   which rides have new observations and when to retry a missing update.
-6. **AR camera.** `kante-sight` matches signs and displays, follows detections across frames and connects delayed text reads to
-   the right vehicle. The [recordings](../shared/ar-cases/README.md) exercise the same Rust code for all three apps.
-   Capture, text recognition, sensors, drawing and the final boarding decision stay in the apps.
-7. **3D geometry.** The station renderers separately turn levels, slabs, holes and rooms into meshes. The Bern trial (#785)
-   compares the same inputs, vertex order, colours, outlines, rendered views, build times and memory before switching any renderer.
-   The camera, materials and drawing belong to the app.
+- Hosts retain UI, lifecycle, sensor capture, platform permissions, widgets, map projection, storage and link integration. They report failed calls, preserve unrelated records and release session handles. Screen controllers still coordinate async work, retain journey payloads and own presentation state. Specialized roof models, terrain cutting and some camera and map interactions remain native. The browser refreshes stored views on the first successful rules load, even if earlier downloads failed. All three adapters delete a bookmark by ID so a temporary clock change cannot discard a second, hidden bookmark.
+- The [planner replay](../shared/plan-flow.json) exercises the same 22 events through each host adapter, including cancellation, restoration, a late page after a retry and permission changes. The 36 [journey examples](../shared/example-trips/README.md) cover common outputs. They do not cover every edit, an OS killing a background task, clock changes, corrupted user stores, device performance or upgrades from every installed version.
+- Compare two packed releases using [two.mjs](../engine/client/two.mjs) with a fixed live snapshot. Measure cold and warm latency, bytes transferred, peak client memory, pack time, release size, missing tiles and server CPU. Fixture tests cannot establish national coverage or production resource savings.
+
+## Reproducing the checks
+
+From the repository root, run `npm run check` for generated contracts and TypeScript, then `npm test` to exercise the adapters against the compiled WebAssembly rules. The test runner builds one rules file for the run. The [indoor simulation](indoor-positioning.md) runs 18 Bern scenarios with eight seeds each, once with the live stair model and once with historical simulator settings. A disturbed compass without a gyro remains a weak case. No real-world accuracy follows from these simulations.
+
+Inside `engine/rust`, run `cargo test --workspace --locked`, `cargo test -p kante-rules --features bindings --locked` and `cargo clippy --workspace --locked -- -D warnings`. Android JVM tests use the same Rust dispatcher through a local test executable. Building an Android package also requires the [native libraries](../apps/android/README.md). The host tests cannot prove that every packaged ABI loads on a phone.
+
+In a local production build after separating the worker exports, the rules module was 6,293,080 bytes and the full client was 6,728,296 bytes. Compressing each file separately with gzip yielded 1,977,265 and 3,779,826 bytes respectively. These figures exclude timetable data, other assets and HTTP overhead. Actual transfers depend on server compression and caching.
+
+## Search evidence
+
+The [offline evaluation](../tools/search-eval/README.md) covers name searches, public map selections, reverse lookups and Liechtenstein. Historical replays compare the ranking of saved results. They can include old external responses and queries with a map bias. They cannot measure current coverage of the packed local index. Repeat the corpus against a current pack before claiming equivalent recall or latency.

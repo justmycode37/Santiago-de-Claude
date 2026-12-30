@@ -60,6 +60,12 @@ internal class StopReader(val platforms: Platforms, private val references: Stop
     private val sight = Sight()
     private var told: Around? = null
     private var knowsCountry = false
+    private var countryChoices = emptyList<Place>()
+
+    fun clearSigns() {
+        countryChoices = emptyList()
+        sight.ask("clearSigns")
+    }
 
     /** [aspect]: the picture's width by its height. */
     fun scan(
@@ -70,27 +76,56 @@ internal class StopReader(val platforms: Platforms, private val references: Stop
         board: DepartureBoard?,
         wanted: String? = null,
         still: Boolean = false,
+        atMs: Long = System.nanoTime() / 1_000_000L,
     ): StopReading? {
         val origin = fix?.position
         val all = if (origin != null) platforms.stops("", origin, 48) else emptyList()
         val nearby = all.filter { it.distM <= 500 }
         val said = if (text.isEmpty()) null else read(text, aspect, fix, all, board)
-        val sure = said?.getBoolean("sure") == true
         val far = said?.optJSONObject("elsewhere")
         val hit = said?.optJSONObject("stop")
+        fun placeOf(h: JSONObject): Place {
+            val index = h.getInt("stop")
+            return if (origin == null) platforms.stopAt(index) else all[index]
+        }
         val named =
-            when {
-                far != null ->
-                    platforms.stopAt(far.getJSONObject("hit").getInt("stop"), far.getDouble("distance").roundToInt())
-                hit == null -> null
-                origin == null -> platforms.stopAt(hit.getInt("stop"))
-                else -> all[hit.getInt("stop")]
+            if (far != null)
+                platforms.stopAt(far.getJSONObject("hit").getInt("stop"), far.getDouble("distance").roundToInt())
+            else hit?.let(::placeOf)
+        var sure = said?.getBoolean("sure") == true
+        var others = emptyList<Place>()
+        if (origin != null) countryChoices = emptyList()
+        if (said != null) {
+            val found = mutableMapOf<String, Place>()
+            fun identify(h: JSONObject): JSONObject {
+                val stop = placeOf(h)
+                found[stop.id] = stop
+                return JSONObject().put("id", stop.id).put("score", h.getDouble("score"))
             }
-        // (beside the stop, a name that is not sure is only one of those around)
+            val frame =
+                JSONObject()
+                    .put("at", atMs / 1000.0)
+                    .put("still", still)
+                    .put("name", hit?.let(::identify))
+                    .put("others", JSONArray(said.getJSONArray("others").each { identify(getJSONObject(it)) }))
+                    .put("sure", sure)
+                    .put("conflict", far != null)
+                    .put("edge", said.optJSONObject("edge"))
+            if (origin == null) frame.put("earlier", JSONArray(countryChoices.map { it.id }))
+            val history = sight.ask("accumulate", frame) ?: return null
+            if (history.getBoolean("stale")) return null
+            // A weak re-read can retain a recently confirmed local name. Without GPS we still require
+            // the current frame to identify the stop uniquely, and never borrow another frame's box or edge.
+            if (origin != null && hit != null && far == null) {
+                sure = history.getJSONArray("updates").getJSONObject(0).getJSONObject("read").getBoolean("sure")
+            }
+            history.optJSONArray("candidates")?.let { ids ->
+                val byId = countryChoices.associateBy { it.id } + found
+                countryChoices = ids.each { byId.getValue(getString(it)) }
+                others = countryChoices
+            }
+        }
         val chosen = named?.takeIf { far != null || sure || origin == null }
-        val others =
-            if (origin != null) emptyList()
-            else said?.getJSONArray("others")?.each { platforms.stopAt(getJSONObject(it).getInt("stop")) }.orEmpty()
         val target = wanted?.let { platforms.stop(it) }
         val place = chosen ?: target ?: nearby.firstOrNull() ?: others.firstOrNull() ?: return null
         val evidence =
@@ -103,9 +138,10 @@ internal class StopReader(val platforms: Platforms, private val references: Stop
         val plate = if (chosen == null) null else said?.optJSONArray("plate")?.box()
         val edges = platforms.stopEdges(place)
         val edge = said?.optJSONObject("edge")?.takeIf { evidence == StopEvidence.SIGN && !it.getBoolean("maybe") }
-        val seen = edge?.let { edges.getOrNull(it.getInt("edge")) }
+        val seen = edge?.let { edges[it.getInt("edge")] }
         val mode = place.modesList.firstOrNull() ?: Mode.MODE_UNSPECIFIED
-        val side = if (still || evidence == StopEvidence.CONFLICT) null else roadSide(mode, edges, fix, heading, seen)
+        val side =
+            if (still || evidence == StopEvidence.CONFLICT) null else roadSide(mode, edges, fix, heading, seen, sight)
         val alternatives =
             (listOfNotNull(named) + nearby + others).distinctBy { it.id }.filter { it.id != place.id }.take(5)
         val photos =
@@ -200,6 +236,7 @@ internal class StopReader(val platforms: Platforms, private val references: Stop
     override fun close() {
         told = null
         knowsCountry = false
+        countryChoices = emptyList()
         sight.close()
     }
 }

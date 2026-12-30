@@ -20,6 +20,8 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TimerAlignmentTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
+
     private fun depRow(depSec: Long, id: String) =
         toBoardRow(
             Departure.newBuilder().setTripId(id).setServiceDate("2026-12-22").setSeq(1).setDep(depSec.toInt()).build(),

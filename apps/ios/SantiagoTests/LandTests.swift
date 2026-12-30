@@ -69,10 +69,19 @@ import Testing
         return d
     }
 
-    @Test func anOctahedronUnfolds() {
-        #expect(simd_distance(QuantizedMesh.unfold(255, 128), SIMD3(1, 0, 0)) < 0.02)
-        #expect(simd_distance(QuantizedMesh.unfold(128, 128), SIMD3(0, 0, 1)) < 0.02)
-        #expect(simd_distance(QuantizedMesh.unfold(0, 0), SIMD3(0, 0, -1)) < 0.02)
+    @Test func anOctahedronUnfolds() throws {
+        let data = Self.tile(
+            low: 0,
+            high: 100,
+            u: [0, 1, 0],
+            v: [0, 0, 1],
+            codes: [0, 0, 0],
+            normals: [255, 128, 128, 128, 0, 0]
+        )
+        let normals = try QuantizedMesh(data).normals
+        #expect(simd_distance(normals[0], SIMD3(1, 0, 0)) < 0.02)
+        #expect(simd_distance(normals[1], SIMD3(0, 0, 1)) < 0.02)
+        #expect(simd_distance(normals[2], SIMD3(0, 0, -1)) < 0.02)
     }
 
     @Test func damagedTilesAreRefused() {

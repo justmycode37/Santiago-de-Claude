@@ -9,51 +9,20 @@ declare const __PLATFORMS_WORKER__: string | undefined;
 const html = document.documentElement;
 // Said by src/inline/start-guard.ts, which runs before: no location prompt over that message, no map files fetched ahead.
 const noMap = !!html.dataset.startFailure;
-let latest: GeolocationPosition | null = null,
-  watchId: number | null = null;
-const geo = (window.EARLY_GEO = {
-  fixes: [],
-  errors: [],
-  on: null,
-  attach(onFix, onError) {
-    this.on = { onFix, onError };
-    this.fixes.splice(0).forEach(onFix);
-    this.errors.splice(0).forEach(onError);
+// Hold the request through onboarding. The application owns the subscription
+// after its local policy has loaded. No sensor can run in the inline bundle.
+const geo: EarlyGeo = {
+  start() {
+    if (noMap) return;
+    this.held = false;
+    this.requested = true;
+    this.sync?.();
   },
-} as Omit<EarlyGeo, 'start'> as EarlyGeo);
-geo.start = () => {
-  if (noMap || geo.started || !window.isSecureContext || !navigator.geolocation) return;
-  geo.started = true;
-  const fix = (p: GeolocationPosition) => {
-    latest = p;
-    if (geo.on) geo.on.onFix(p);
-    else geo.fixes.push(p);
-  };
-  const fail = (e: GeolocationPositionError) => (geo.on ? geo.on.onError(e) : geo.errors.push(e));
-  try {
-    navigator.geolocation.getCurrentPosition(fix, () => {}, {
-      enableHighAccuracy: false,
-      maximumAge: 600000,
-      timeout: 4000,
-    });
-    watchId = navigator.geolocation.watchPosition(fix, fail, {
-      enableHighAccuracy: true,
-      maximumAge: 5000,
-      timeout: 20000,
-    });
-  } catch {}
+  restart() {
+    this.sync?.(true);
+  },
 };
-geo.restart = () => {
-  if (!window.isSecureContext || !navigator.geolocation) return;
-  if (watchId !== null) {
-    try {
-      navigator.geolocation.clearWatch(watchId);
-    } catch {}
-    watchId = null;
-  }
-  geo.started = false;
-  geo.start();
-};
+window.EARLY_GEO = geo;
 if (!html.dataset.onboarding) geo.start();
 else
   document.addEventListener('DOMContentLoaded', () => {
@@ -87,12 +56,7 @@ try {
 } catch {}
 const firstView = () => {
   if (askedFor(location.hash, location.search, history.state) || html.dataset.onboarding) return null;
-  const fix = latest && cleanLocation([latest.coords.longitude, latest.coords.latitude]);
-  return fix
-    ? { center: fix, zoom: SAVED_ZOOM }
-    : saved
-      ? { center: saved, zoom: SAVED_ZOOM }
-      : { center: FALLBACK, zoom: FALLBACK_ZOOM };
+  return saved ? { center: saved, zoom: SAVED_ZOOM } : { center: FALLBACK, zoom: FALLBACK_ZOOM };
 };
 const mapLibreLoaded = () =>
   new Promise<void>((done) => {

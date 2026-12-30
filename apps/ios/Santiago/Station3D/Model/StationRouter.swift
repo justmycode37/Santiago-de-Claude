@@ -1,11 +1,10 @@
 import CoreLocation
 import Foundation
 
-/// Local geometry for the walking instructions and the live position matcher.
+/// Local geometry for the live position matcher.
 /// StationRouterSearch asks kante-ways for the walk.
 nonisolated enum StationRouter {
     static let WALK: UInt8 = 0, STAIRS: UInt8 = 1, ESC: UInt8 = 2, RAMP: UInt8 = 3, LIFT: UInt8 = 4, NONE: UInt8 = 5
-    static let kindNames = ["walk", "stairs", "escalator", "ramp", "elevator", "none"]
     static func kindCode(_ s: String) -> UInt8 {
         switch s {
         case "stairs", "steps": return STAIRS
@@ -15,26 +14,8 @@ nonisolated enum StationRouter {
         default: return WALK
         }
     }
-    static let V_STAIRS: UInt8 = 1, V_ESC: UInt8 = 2, V_WCF: UInt8 = 4, V_STEEP: UInt8 = 8
-    // MARK: - platformKey
-
-    private static let pkPrefix = #"^(GLEIS|GL\.|GL|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON|PLATFORM|TRACK|BAY|PIER)\s*(?=\S)"#
-
-    /// The comparable form of a platform / stop edge name: "Gleis 7" → "7", "7A-D" → "7", "Kante H" → "H", "K 1" → "K1".
     static func platformKey(_ p: String?) -> String {
-        let s = stripPrefix(p)
-        if let r = s.range(of: #"^\d+"#, options: .regularExpression) { return String(s[r]) }
-        return s.replacingOccurrences(of: #"[^0-9A-Z]"#, with: "", options: .regularExpression)
-    }
-
-    private static func stripPrefix(_ p: String?) -> String {
-        var s = (p ?? "").uppercased().trimmingCharacters(in: .whitespaces)
-        let rest = s.replacingOccurrences(of: pkPrefix, with: "", options: .regularExpression)
-        if rest != s,
-           rest
-               .range(of: "[0-9A-Z]", options: .regularExpression) !=
-               nil { s = rest.trimmingCharacters(in: .whitespaces) }
-        return s
+        Station.platform(p)?.key ?? ""
     }
 
     // MARK: - Dates
@@ -76,13 +57,6 @@ nonisolated enum StationRouter {
         return best
     }
 
-    static func angleDiff(_ a: Double, _ b: Double) -> Double {
-        var d = b - a
-        while d > .pi { d -= 2 * .pi }
-        while d <= -.pi { d += 2 * .pi }
-        return d
-    }
-
     // MARK: - Prepared model (cached per model)
 
     struct PArea {
@@ -113,8 +87,6 @@ nonisolated enum StationRouter {
         var lifts: [Int] = []
         let handle = Handle()
         var stopNodes: [[Int]] = []
-        var platNodes: [String: [String]] = [:]
-        var stationNames: Set<String> = []
         private let lock = NSLock()
         private var closedCache: [String: ClosedOn] = [:]
 
@@ -226,24 +198,7 @@ nonisolated enum StationRouter {
             }
         }
         P.stopNodes = P.handle.load(model)?.stopNodes ?? model.stops.map { _ in [] }
-        // platform refs at each stop node
-        for (si, s) in model.stops.enumerated() {
-            let k = platformKey(s.ref)
-            guard k.allSatisfy(\.isNumber), !k.isEmpty else { continue }
-            for n in P.stopNodes[si] {
-                let key = nodeKey(nodes[n])
-                if !(P.platNodes[key]?.contains(k) ?? false) { P.platNodes[key, default: []].append(k) }
-            }
-        }
-        P.stationNames = Set(([model.name] + model.stops.map(\.name)).filter { !$0.isEmpty }.map(normName))
         return P
-    }
-
-    static func nodeKey(_ p: XYL) -> String {
-        func r2(_ v: Double) -> Double {
-            jsRound(v * 100) / 100
-        }
-        return "\(r2(p.x)),\(r2(p.y)),\(r2(p.level))"
     }
 
     /// Areas containing (x, y) on that floor (whole level ± 0.3), best first: platform, floor, plaza, other.
@@ -262,11 +217,7 @@ nonisolated enum StationRouter {
     }
 
     static func platformRefs(_ area: Station3D.Area) -> [String] {
-        let keys = Set(area.refs.map(platformKey).filter { !$0.isEmpty })
-        return keys.sorted { a, b in
-            let ia = Int(a) ?? 0, ib = Int(b) ?? 0
-            return ia != ib ? ia < ib : a < b
-        }
+        Station.refs(area.refs)
     }
 
     static func sectorsOf(_ model: Station3D.Model, _ key: String) -> [Station3D.Sector] {

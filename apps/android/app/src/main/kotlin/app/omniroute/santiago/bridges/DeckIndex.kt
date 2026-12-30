@@ -1,5 +1,8 @@
 package app.omniroute.santiago.bridges
 
+import app.omniroute.santiago.kante.Scene
+import app.omniroute.santiago.kante.Scene.ints
+import app.omniroute.santiago.kante.Scene.write
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -23,6 +26,7 @@ class DeckIndex
 private constructor(
     private val entries: Array<Entry>,
     private val cells: HashMap<Long, IntArray>,
+    private val cellDegrees: Double,
 ) {
     /** How many bridges it holds. */
     val size
@@ -136,29 +140,28 @@ private constructor(
         }
 
         fun build(): DeckIndex {
-            val map = HashMap<Long, ArrayList<Int>>()
-            for ((i, e) in list.withIndex()) {
-                val b = e.b
-                for (k in 1 until b.size) {
-                    // each piece's box, MATCH_M more on every side: any point within MATCH_M of it is in its cells
-                    val kx = maxOf(cos(maxOf(abs(b.lat[k - 1]), abs(b.lat[k])) * PI / 180) * M_PER_DEG, 1.0)
-                    val padX = MATCH_M / kx
-                    val padY = MATCH_M / M_PER_DEG
-                    val x0 = cell(minOf(b.lon[k - 1], b.lon[k]) - padX)
-                    val x1 = cell(maxOf(b.lon[k - 1], b.lon[k]) + padX)
-                    val y0 = cell(minOf(b.lat[k - 1], b.lat[k]) - padY)
-                    val y1 = cell(maxOf(b.lat[k - 1], b.lat[k]) + padY)
-                    for (cx in x0..x1) for (cy in y0..y1) {
-                        val l = map.getOrPut(key(cx, cy)) { ArrayList(2) }
-                        if (l.isEmpty() || l[l.size - 1] != i) l += i
+            if (list.isEmpty()) return EMPTY
+            val result =
+                Scene.batch(14, 4 + list.sumOf { 4 + it.b.size * 16 }) {
+                    putInt(list.size)
+                    for (entry in list) {
+                        putInt(entry.b.size)
+                        write(entry.b.lon)
+                        write(entry.b.lat)
                     }
-                }
+                } ?: return EMPTY
+            val step = result.double
+            val count = result.int
+            val cells = HashMap<Long, IntArray>(count * 2)
+            repeat(count) {
+                val id = key(result.int, result.int)
+                cells[id] = result.ints(result.int)
             }
-            val cells = HashMap<Long, IntArray>(map.size * 2)
-            for ((k, v) in map) cells[k] = v.toIntArray()
-            return DeckIndex(list.toTypedArray(), cells)
+            return DeckIndex(list.toTypedArray(), cells, step)
         }
     }
+
+    private fun cell(deg: Double) = floor(deg / cellDegrees).toInt()
 
     companion object {
         /**
@@ -172,12 +175,7 @@ private constructor(
          */
         private const val AMBIGUOUS_M = 2.0
         private const val AMBIGUOUS_DH = 2.0
-        /** Grid cell (degrees): about 220 m north-south. */
-        private const val CELL_DEG = 0.002
-
-        val EMPTY = Builder().build()
-
-        private fun cell(deg: Double) = floor(deg / CELL_DEG).toInt()
+        val EMPTY = DeckIndex(emptyArray(), HashMap(), 1.0)
 
         private fun key(cx: Int, cy: Int) = (cx.toLong() shl 32) xor (cy.toLong() and 0xffffffffL)
     }

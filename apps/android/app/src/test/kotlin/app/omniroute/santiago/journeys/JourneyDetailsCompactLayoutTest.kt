@@ -78,6 +78,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class JourneyDetailsCompactLayoutTest {
     @get:Rule val ui = createEmptyComposeRule()
+    @get:Rule val journeyRules = app.omniroute.santiago.kante.SharedRules.use()
     private lateinit var host: ActivityController<ComponentActivity>
 
     @Before

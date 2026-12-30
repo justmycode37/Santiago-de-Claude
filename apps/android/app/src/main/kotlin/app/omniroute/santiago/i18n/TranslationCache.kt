@@ -1,7 +1,6 @@
 package app.omniroute.santiago.i18n
 
 import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * Bounded on-device cache of machine-translated static UI labels (`apps/web/src/translate.ts` `CACHE_KEY` /
@@ -20,7 +19,6 @@ internal class TranslationCache(
         const val MAX_LANGUAGES = 6
         private const val PREFIX = "cache:"
         private const val ORDER_KEY = "cache_languages"
-        private const val LEGACY_WEB_KEY = "app-translations"
     }
 
     private val lock = Any()
@@ -29,16 +27,6 @@ internal class TranslationCache(
         synchronized(lock) {
             if (language in BUNDLED_LANGUAGES || allowlist.isEmpty()) return emptyMap()
             val out = LinkedHashMap<String, String>()
-
-            // Optional web-format cache (`{ "lang": "es", "items": [["en", "tr"], ...] }`) if present in store.
-            store[LEGACY_WEB_KEY]?.let { legacy ->
-                runCatching {
-                    val obj = JSONObject(legacy)
-                    if (obj.optString("lang") == language) {
-                        readPairs(obj.optJSONArray("items"), language, allowlist, out)
-                    }
-                }
-            }
 
             store[PREFIX + language]?.let { raw ->
                 runCatching {
@@ -70,7 +58,7 @@ internal class TranslationCache(
     fun clearAll() =
         synchronized(lock) {
             for (key in store.keys()) {
-                if (key.startsWith(PREFIX) || key == ORDER_KEY || key == LEGACY_WEB_KEY) {
+                if (key.startsWith(PREFIX) || key == ORDER_KEY) {
                     store.put(key, null)
                 }
             }

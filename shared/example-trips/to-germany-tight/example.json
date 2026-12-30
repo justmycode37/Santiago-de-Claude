@@ -26,7 +26,8 @@
         ],
         "boards": "10:35",
         "platform": "Platform 2",
-        "flag": "Tight connection"
+        "flag": "Tight connection",
+        "gap": "3 min"
       },
       {
         "leaves": "11:02",
@@ -38,7 +39,8 @@
           "RB 27"
         ],
         "boards": "11:06",
-        "platform": "Platform 2"
+        "platform": "Platform 2",
+        "gap": "6 min"
       },
       {
         "leaves": "11:40",
@@ -52,7 +54,8 @@
         ],
         "boards": "11:43",
         "platform": "Bay F",
-        "flag": "Tight connection"
+        "flag": "Tight connection",
+        "gap": "5 min"
       },
       {
         "leaves": "12:02",
@@ -64,7 +67,8 @@
           "RB 27"
         ],
         "boards": "12:06",
-        "platform": "Platform 2"
+        "platform": "Platform 2",
+        "gap": "6 min"
       },
       {
         "leaves": "12:28",
@@ -89,7 +93,8 @@
         ],
         "boards": "12:35",
         "platform": "Bay F",
-        "flag": "Tight connection"
+        "flag": "Tight connection",
+        "gap": "5 min"
       }
     ],
     "first": 1,
@@ -156,15 +161,6 @@
           "timetableOnly": true
         }
       ]
-    }
-  },
-  "own": {
-    "android": {
-      "trips.0.gap": "3 min",
-      "trips.1.gap": "6 min",
-      "trips.2.gap": "5 min",
-      "trips.3.gap": "6 min",
-      "trips.5.gap": "5 min"
     }
   }
 }

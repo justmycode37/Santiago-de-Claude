@@ -20,9 +20,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BoardFormattingTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
 
     @Test
     fun platformKeyNormalizesSwissLabels() {
+        for (label in listOf("Platform 7", "Track 7", "Binario 7A-D", "Voie 7 secteur B")) {
+            assertEquals("7", platformKey(label))
+            assertEquals("7", app.omniroute.santiago.stations.StationRouter.platformKey(label))
+            assertFalse(isPlatformChanged(label, "7C"))
+        }
+        assertEquals("STEG", platformKey("Steg"))
+        assertEquals("QUAI", platformKey("Quai"))
         assertEquals("7", platformKey("7A-D"))
         assertEquals("H", platformKey("Kante H"))
         assertEquals("12", platformKey("Gleis 12"))
@@ -39,11 +47,14 @@ class BoardFormattingTest {
         assertFalse(isPlatformChanged("7", null))
         assertTrue(isPlatformChanged("12", "7"))
         assertTrue(isPlatformChanged("B", "A"))
+        assertTrue(isPlatformChanged("41", "41/42"))
+        assertEquals("B–C", app.omniroute.santiago.kante.StationIdentity.sectors("Voie 7A", "BC"))
     }
 
     @Test
     fun naturalPlatformSortOrdersNumbersBeforeLetters() {
-        val sorted = listOf("10", "B", "2", "1", "A", "12", "H").sortedWith(naturalPlatformComparator)
+        val quays = listOf("10", "B", "2", "1", "A", "12", "H", "2CD").map { Quay.newBuilder().setLabel(it).build() }
+        val sorted = buildPlatformFilterOptions(quays, emptyList()).map { it.key }
         assertEquals(listOf("1", "2", "10", "12", "A", "B", "H"), sorted)
     }
 
@@ -53,6 +64,7 @@ class BoardFormattingTest {
         assertEquals("8507000", uicOf("st:ch:1:sloid:7000"))
         assertEquals("8503000", uicOf("8503000"))
         assertEquals("8507000", uicOf("unknown", "ch:1:sloid:7000:0:12"))
+        assertEquals("8507000", uicOf("unknown", null, "8507000:0:12"))
         assertNull(uicOf("st:de:12345"))
     }
 

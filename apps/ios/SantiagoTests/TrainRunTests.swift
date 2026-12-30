@@ -7,6 +7,10 @@ import Testing
 
 /// Where trains are between two stops and when they leave (docs/map.md, "Where a train is").
 struct TrainRunTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     /// The engine's way from Thun to Bern.
     private static let thun = "stj|Gehqm@m[hg@uArCaHzPUz@WnAQvAItA?xBVrIAbBIbBS~A]~Ao@fBu@tAwF`IucBv}BoDtEsCdDuBvBiBdBeCtB{C~BeC`BcCxA}C`B_EfB}CjAwC|@eEdAyzBlc@y^nHeH~A{GrAmkFxdAwxCpl@uThEiEbAmCz@uAf@mClAkCtAwA|@{AdAuAfA_CrBkAhAqH~HwBpBgDlCiEpCe@Xyq@x[}fAfh@kCvAcC~AoDpC_CxBuCvCyDjEuJlKyBdCqBjC}A|BgAfBuAbCaC`F_aApuBcJjSiCvFiEpImB`EmIjRiEdJmEdJiBjDaBjCaCfDaCtCoDrDij@di@cBxAaBfAuAl@iCr@_KdBkFr@}ZnFiCx@{@`@{@h@uAfAsBxBwAnB_BdCoAdCkAnCaAnC_@nA_@vA_@nBkCrOsBbNiA|G_AvG[vCMfCGjC@nCJxCJpAPvAzCjRf@|Df@dF\\fC~CbT|DhVh@rCn@bCj@zAp@vAd@v@x@jAvAxAhI~HtAdAh@ZzAn@n@N|ATn@DdJJ`BNp@Ln@PzAn@|G|C~C|AlFtClAb@xEjAhAj@XPb@b@\\h@x@lB`@`APl@J`@`@fC"
 

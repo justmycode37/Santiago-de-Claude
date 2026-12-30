@@ -40,8 +40,9 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.SharedRules
+import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.tracking.Follow
-import com.google.protobuf.MessageLite
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -51,11 +52,6 @@ import kante.v1.SearchResponse
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,6 +73,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SheetTransitionRegressionTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
     @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
@@ -103,45 +100,20 @@ class SheetTransitionRegressionTest {
         }
     }
 
-    private fun grpcOk(req: okhttp3.Request, body: MessageLite): Response {
-        val frame = Buffer()
-        fun emit(flag: Int, data: ByteArray) {
-            frame.writeByte(flag).writeInt(data.size).write(data)
-        }
-        emit(0, body.toByteArray())
-        emit(128, "grpc-status: 0\r\n".toByteArray())
-        return Response.Builder()
-            .request(req)
-            .protocol(Protocol.HTTP_2)
-            .code(200)
-            .message("OK")
-            .header("Content-Type", "application/grpc-web+proto")
-            .body(frame.readByteArray().toResponseBody())
-            .build()
-    }
-
     private fun clientWithPlanHandler(onPlan: (Int) -> PlanResponse): KanteClient {
         val planCalls = AtomicInteger(0)
-        return KanteClient(
-            http =
-                OkHttpClient.Builder()
-                    .addInterceptor { chain ->
-                        val req = chain.request()
-                        val body: MessageLite =
-                            when (val rpc = req.url.pathSegments.last()) {
-                                "Plan" -> onPlan(planCalls.incrementAndGet())
-                                "Departures" -> PhoneExperienceFixtures.boardResponse()
-                                "Search" ->
-                                    SearchResponse.newBuilder()
-                                        .addResults(PhoneExperienceFixtures.bern)
-                                        .addResults(PhoneExperienceFixtures.zurich)
-                                        .build()
-                                else -> throw IOException("Unhandled test RPC $rpc")
-                            }
-                        grpcOk(req, body)
-                    }
-                    .build(),
-        )
+        return localClient { method, _ ->
+            when (val rpc = method) {
+                "Plan" -> onPlan(planCalls.incrementAndGet())
+                "Departures" -> PhoneExperienceFixtures.boardResponse()
+                "Search" ->
+                    SearchResponse.newBuilder()
+                        .addResults(PhoneExperienceFixtures.bern)
+                        .addResults(PhoneExperienceFixtures.zurich)
+                        .build()
+                else -> throw IOException("Unhandled test RPC $rpc")
+            }
+        }
     }
 
     private fun mountSantiago(client: KanteClient = PhoneExperienceFixtures.offlineClient()): Planner {

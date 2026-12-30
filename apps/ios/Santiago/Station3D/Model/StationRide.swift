@@ -416,14 +416,8 @@ nonisolated struct StationRideSay: Hashable, Sendable {
             [s?
                 .coaches != nil ? String(localized: "Coaches: Train Formation Service, opentransportdata.swiss") :
                 String(localized: "Sectors: timetable")]
-        if let c = s?
-            .crowd
-        {
-            src
-                .append(c
-                    .fromBoard ?
-                    String(localized: "occupancy forecast: opentransportdata.swiss via transport.opendata.ch") :
-                    String(localized: "occupancy forecast: opentransportdata.swiss"))
+        if s?.crowd != nil {
+            src.append(String(localized: "occupancy forecast: opentransportdata.swiss"))
         }
         source = src.joined(separator: " · ")
     }
@@ -500,7 +494,6 @@ nonisolated struct StationRideSay: Hashable, Sendable {
         case .nokey: String(localized: "The order of its coaches isn’t available right now.")
         case .failed: String(localized: "The order of its coaches could not be loaded.")
         case .unplaced: String(localized: "Its coaches are listed, but not where they stop at this platform.")
-        case .pending: String(localized: "The order of its coaches is published about three hours before it starts.")
         default: nil
         }
     }

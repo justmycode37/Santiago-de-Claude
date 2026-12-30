@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 import simd
 
@@ -10,27 +9,17 @@ nonisolated extension StationWorldBuilder {
 
     mutating func eyeHeight() {
         let solid = plan.solid, av = solid.inside
-        for s in solid.slabs where plan.onLevel(s.level) && !s.rings.isEmpty && plan.lineIn(s.rings[0]) {
-            let t = plan.slabThickness(s.level), z = plan.level(s.level)?.z ?? s.z, side = LinearColour.dim(
-                look.eyeFloor,
-                0.8
-            )
-            for area in cut(s.rings, holes: holes(from: z - t - 2.3, to: z - 0.05, lifts: false, trimTop: true)) {
-                out.floors.area(area.map { $0.map { V($0, s.z) } }, look.eyeFloor, uvScale: 1 / 2.4)
-                for (n, r) in area.enumerated() {
-                    let r = (Triangulation.area(r) > 0) == (n == 0) ? r : r.reversed()
-                    for k in r.indices { let a = V(r[k], s.z), b = V(r[(k + 1) % r.count], s.z), d = V3(
-                        0,
-                        Float(t),
-                        0
-                    ); out.body.quad(a - d, b - d, b, a, side) }
-                }
-                out.body.area(area.map { $0.map { V($0, s.z, -Float(t)) } }, up: false, side)
-            }
-        }
         for lv in plan.levels where plan.onLevel(lv.id) {
-            let h = plan.roomHeight(lv.id)
-            for l in plan.openWalls[lv.id] ?? [] { strip(
+            let storey = plan.architecture[lv.id]!, h = storey.height
+            for (s, face) in zip(plan.shownSlabs(at: lv.id), storey.floors) {
+                slab(face, topY: Float(s.z * S), thickness: Float(storey.thickness), top: look.eyeFloor,
+                     side: LinearColour.dim(look.eyeFloor, 0.8), textured: true)
+            }
+            for face in storey.fills {
+                let c = colour(ofLevel: lv.id)
+                slab(face, topY: Float(lv.z), thickness: Float(StationPlan.slabT), top: c, side: c)
+            }
+            for l in storey.walls { strip(
                 l,
                 z: lv.z,
                 height: Float(h),
@@ -38,7 +27,9 @@ nonisolated extension StationWorldBuilder {
                 into: \.walls,
                 uvLength: 1.2
             ) }
-            if lv.id < 0 { ceiling(lv, h) }
+            for face in storey.ceilings {
+                surface(face, y: Float(lv.z + h), up: false, colour: look.eyeCeiling, into: \.ceilings, textured: true)
+            }
         }
         if let av { surveyed(av) }
         railings()
@@ -51,129 +42,12 @@ nonisolated extension StationWorldBuilder {
         ) && plan.room(at: XY($0.element.x, $0.element.y), $0.element.level) == nil }.map(\.element))
     }
 
-    // MARK: - Openings
-
-    private struct Hole { var a: XY; var b: XY; var r: Double }
-
-    /// Where stairs, escalators and lifts pass a floor's thickness.
-    private func holes(from z0: Double, to z1: Double, lifts: Bool, trimTop: Bool) -> [Hole] {
-        var out: [Hole] = []
-        for c in plan.solid.connectors {
-            if c.kind == "elevator" {
-                if lifts, let p = c.xy, let lo = c.zs.min(), let hi = c.zs.max(), lo < z1, hi > z0,
-                   plan.isShown(p)
-                { out.append(Hole(
-                    a: p,
-                    b: p,
-                    r: 1.6
-                )) }
-                continue
-            }
-            guard c.pts.contains(where: { plan.isShown(XY($0.x, $0.y)) }) else { continue }
-            let r = c.width / 2 + (trimTop ? 0.35 : 0.6)
-            for (p, q) in zip(c.pts, c.pts.dropFirst()) {
-                if max(p.z, q.z) < z0 || min(p.z, q.z) > z1 || abs(q.z - p.z) < 0.05 { continue }
-                let (lo, hi) = p.z <= q.z ? (p, q) : (q, p)
-                let t0 = max(0, (z0 - lo.z) / (hi.z - lo.z)), t1 = min(1, (z1 - lo.z) / (hi.z - lo.z)), d = XY(
-                    hi.x - lo.x,
-                    hi.y - lo.y
-                )
-                let a = XY(lo.x, lo.y) + d * t0
-                var b = XY(lo.x, lo.y) + d * t1
-                if trimTop && hi.z <= z1 + 0.3 {
-                    let L = Plane.length(a, b)
-                    if L <= r { continue }
-                    b -= (b - a) / L * r
-                }
-                out.append(Hole(a: a, b: b, r: r))
-            }
-        }
-        return out
-    }
-
-    private static func path(_ rings: [[XY]]) -> CGPath {
-        let p = CGMutablePath()
-        for r in rings where r.count > 2 { p.addLines(between: r.map { CGPoint(x: $0.x, y: $0.y) }); p.closeSubpath() }
-        return p
-    }
-    /// The area without the openings, as outlines with their holes.
-    private func cut(_ rings: [[XY]], holes: [Hole]) -> [[[XY]]] {
-        guard let outer = rings.first else { return [] }
-        let box = Plane.Box(outer), near = holes.filter { Plane.Box([$0.a, $0.b]).grown($0.r).overlaps(box) }
-        if near.isEmpty { return [rings] }
-        var path = Self.path(rings).normalized(using: .evenOdd)
-        for h in near {
-            let d = Plane.length(h.a, h.b), f = d > 1e-6 ? (h.b - h.a) / d : XY(1, 0), s = XY(-f.y, f.x) * h.r,
-                e = f * (h.r * 0.5)
-            let q = [h.a - e - s, h.b + e - s, h.b + e + s, h.a - e + s]
-            path = path.subtracting(Self.path([q]), using: .winding)
-        }
-        return Self.areas(of: path)
-    }
-    private static func areas(of path: CGPath) -> [[[XY]]] {
-        var rings: [[XY]] = [], cur: [XY] = []
-        func end() {
-            if cur.count > 1, Plane.length(cur[0], cur[cur.count - 1]) < 1e-6 { cur.removeLast() }
-            if cur.count > 2, abs(Triangulation.area(cur)) > 0.02 { rings.append(cur) }
-            cur = []
-        }
-        path.applyWithBlock { e in
-            let p = e.pointee
-            switch p.type {
-            case .moveToPoint: end(); cur = [XY(p.points[0].x, p.points[0].y)]
-            case .addLineToPoint: cur.append(XY(p.points[0].x, p.points[0].y))
-            case .addQuadCurveToPoint: cur.append(XY(p.points[1].x, p.points[1].y))
-            case .addCurveToPoint: cur.append(XY(p.points[2].x, p.points[2].y))
-            default: end()
-            }
-        }
-        end()
-        // a ring inside an odd number of others is a hole, of the smallest that holds it
-        let order = rings.sorted { abs(Triangulation.area($0)) > abs(Triangulation.area($1)) }
-        var out: [[[XY]]] = []
-        for r in order {
-            let m = (r[0] + r[1]) / 2, holders = out.indices.filter { Plane.isInside(m, out[$0][0]) }
-            if let h = holders.last,
-               !out[h].dropFirst().contains(where: { Plane.isInside(m, $0) }) { out[h].append(r) }
-            else { out.append([r]) }
-        }
-        return out
-    }
-
-    // MARK: - Overhead
-
-    private mutating func ceiling(_ lv: Station3D.Level, _ h: Double) {
-        let wells = plan.levelOver(lv.id).map { plan.slabs(at: $0.id).flatMap { $0.rings.dropFirst() } } ?? []
-        let open = holes(from: lv.z + h - 2.4, to: lv.z + h + 0.6, lifts: true, trimTop: false)
-        let rings = plan.shownSlabs(at: lv.id).map { $0.rings[0] } + (plan.solid.inside?.fills ?? [])
-            .filter { $0.level == lv.id && plan.lineIn($0.ring) }.map(\.ring)
-        for r in rings {
-            for a in cut([r] + wells.filter { w in w.allSatisfy { Plane.isInside($0, r) } }, holes: open) {
-                out.ceilings.area(
-                    a.map { $0.map { V($0, lv.z, Float(h)) } },
-                    up: false,
-                    look.eyeCeiling,
-                    uvScale: 1 / 2.4
-                )
-            }
-        }
-    }
-
     private mutating func surveyed(_ av: Solid.Inside) {
         func level(_ b: Solid.Inside.Block) -> Station3D
             .Level?
         {
             plan.onLevel(b.level) && plan.lineIn(b.ring) ? plan.level(b.level) : nil
         }
-        let t = Float(StationPlan.slabT)
-        for f in av.fills { if let lv = level(f) { let c = colour(ofLevel: f.level); prism(
-            [f.ring],
-            y0: Float(lv.z) - t,
-            height: t,
-            top: c,
-            side: c,
-            outlined: false
-        ) } }
         for p in av.pillars {
             if let lv = level(p) {
                 let h = p.level < 0 ? plan.roomHeight(p.level) : (p.top ?? lv.z + 4.6) - lv.z
@@ -207,31 +81,18 @@ nonisolated extension StationWorldBuilder {
             tmp.strip(line, z: z, height: Float(h) - 0.02, lift: 0.02, Self.white, into: \.walls, uvLength: 2)
             out.fronts[k, default: MeshData()].append(tmp.out.walls)
         }
-        for i in plan.blocks {
-            let r = plan.solid.rooms[i], h = plan.roomHeight(r.level)
-            front(r.kind, Plane.loop(r.ring), r.z, h)
-            out.body.area([r.ring.map { V($0, r.z, Float(h)) }], look.eyeCeiling)
-        }
-        var fronted = Set<Int>(), taken: [Int: [(Double, Double)]] = [:]
-        for (n, p) in plan.solid.pins.enumerated() {
-            let at = XY(p.x, p.y)
-            guard plan.keeps(p.level, at), plan.room(at: at, p.level) == nil, let W = plan.walls[p.level],
-                  let lv = plan.level(p.level) else { continue }
-            var best = 5.0, found: SegmentGrid.Segment?
-            W.each(around: at, within: best) { s in
-                let d = s.tag == -1 ? Plane.distance(at, s.a, s.b) : .infinity
-                if d < best { best = d; found = s }
+        var fronted = Set<Int>()
+        for lv in plan.levels where plan.onLevel(lv.id) {
+            let level = plan.architecture[lv.id]!
+            for shop in level.shops {
+                let r = plan.solid.rooms[shop.i]
+                for line in shop.lines { front(r.kind, line, r.z, level.height) }
+                out.body.area([r.ring.map { V($0, r.z, Float(level.height)) }], up: false, look.eyeCeiling)
             }
-            guard let s = found else { continue }
-            let L = Plane.length(s.a, s.b)
-            if L < 1.5 { continue }
-            let f = (s.b - s.a) / L, t = Plane.along(at, s.a, s.b) * L, t0 = max(0, t - 2), t1 = min(L, t + 2)
-            let key = [s.a.x, s.a.y, s.b.x, s.b.y].hashValue
-            if t1 - t0 < 1.5 || (taken[key] ?? []).contains(where: { min($0.1, t1) - max($0.0, t0) > 0.5 }) { continue }
-            taken[key, default: []].append((t0, t1))
-            let side = f.x * (at.y - s.a.y) - f.y * (at.x - s.a.x) < 0 ? -1.0 : 1, off = XY(-f.y, f.x) * side * 0.04
-            front(p.kind, [s.a + f * t0 + off, s.a + f * t1 + off], lv.z, plan.roomHeight(lv.id))
-            fronted.insert(n)
+            for item in level.fronts {
+                front(plan.solid.pins[item.i].kind, item.line, lv.z, level.height)
+                fronted.insert(item.i)
+            }
         }
         return fronted
     }

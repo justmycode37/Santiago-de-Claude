@@ -15,12 +15,14 @@ nonisolated struct FareTrip: Codable, Identifiable, Hashable, Sendable {
     var fare: Double?
     var halfFare: Double?
     var dummy: Bool?
+    var price: Double?
+    var estimated: Bool?
 
     var departureDate: Date? { departure.flatMap(SwissDate.parse) }
 }
 
 /// The travelcard a journey's price is shown for.
-nonisolated enum Travelcard: String, Encodable, CaseIterable, Identifiable, Sendable {
+nonisolated enum Travelcard: String, Codable, CaseIterable, Identifiable, Sendable {
     case none, halfFare = "half-fare", ga
     var id: String { rawValue }
 }
@@ -32,7 +34,6 @@ nonisolated struct FareProfile: Codable, Equatable, Sendable {
     var months: Int?
     var groupSize: Int?
     var hasHalfFare: Bool?
-    /// (true or not there; with it `hasHalfFare` is false, which is what an older version of the app reads)
     var hasGA: Bool?
     var covered: Bool?
     var allUnder25: Bool?
@@ -41,41 +42,7 @@ nonisolated struct FareProfile: Codable, Equatable, Sendable {
 
     init() {}
 
-    /// nil: nobody has said which.
-    var travelcard: Travelcard? {
-        get { hasGA == true ? .ga : hasHalfFare.map { $0 ? .halfFare : .none } }
-        set { (hasHalfFare, hasGA) = (newValue.map { $0 == .halfFare }, newValue == .ga ? true : nil) }
-    }
-
-    /// Without the numbers that are none, which the form would show again, and could not be saved.
-    func cleaned() -> FareProfile {
-        func within(_ range: ClosedRange<Int>, _ n: Int?) -> Int? {
-            n.flatMap { range.contains($0) ? $0 : nil }
-        }
-        func price(_ p: Double?) -> Double? {
-            FareStore.valid(p).flatMap { $0 > 0 ? $0 : nil }
-        }
-        var p = self
-        (p.age, p.months, p.groupSize) = (within(16 ... 130, age), within(1 ... 12, months), within(1 ... 4, groupSize))
-        p.saver = Saver(full: price(saver?.full), half: price(saver?.half))
-        if p.saver == Saver() { p.saver = nil }
-        return p
-    }
-
-    /// One in which a value cannot be read: the others are.
-    struct Lossy: Decodable {
-        var profile = FareProfile()
-        init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: FareProfile.CodingKeys.self)
-            func v<T: Decodable>(_ k: FareProfile.CodingKeys) -> T? {
-                try? c.decodeIfPresent(T.self, forKey: k)
-            }
-            (profile.age, profile.months, profile.groupSize) = (v(.age), v(.months), v(.groupSize))
-            (profile.hasHalfFare, profile.covered, profile.allUnder25) = (v(.hasHalfFare), v(.covered), v(.allUnder25))
-            (profile.seniorEligibility, profile.saver) = (v(.seniorEligibility), v(.saver))
-            profile.hasGA = v(.hasGA)
-        }
-    }
+    var travelcard: Travelcard?
 }
 
 nonisolated enum SwissDate {
@@ -198,16 +165,16 @@ nonisolated enum FareRecommender {
     static func recommend(from trips: [FareTrip], profile: FareProfile = FareProfile(),
                           now: Date = AppClock.now) -> FareRecommendation
     {
-        Rules.ask("fares", ["advise": Kept(trips: trips, profile: profile, now: ms(now))]) ?? FareRecommendation()
+        Rules.ask(.fares, ["advise": Kept(trips: trips, profile: profile, now: ms(now))]) ?? FareRecommendation()
     }
 
     /// What the tickets of each of the last 30 days cost at the traveller's rate, the oldest first.
     static func spending(_ trips: [FareTrip], profile: FareProfile, now: Date = AppClock.now) -> [FareSpendingDay] {
-        Rules.ask("fares", ["spending": Kept(trips: trips, profile: profile, now: ms(now))]) ?? []
+        Rules.ask(.fares, ["spending": Kept(trips: trips, profile: profile, now: ms(now))]) ?? []
     }
 
     static func lastPaid(_ trips: [FareTrip], from: String, to: String, now: Date = AppClock.now) -> LastFare? {
-        Rules.ask("fares", ["last-paid": Way(trips: trips, from: from, to: to, now: ms(now))])
+        Rules.ask(.fares, ["last-paid": Way(trips: trips, from: from, to: to, now: ms(now))])
     }
 
     private static func ms(_ date: Date) -> Int64 {

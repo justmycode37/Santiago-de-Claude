@@ -10,15 +10,12 @@ import app.omniroute.santiago.stations.str
 import app.omniroute.santiago.stations.xy
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
-import kotlin.math.min
 
 /**
- * The station model as the indoor filter needs it (port of `INDOORLOC.Model`, apps/web/src/indoorloc.ts): the walking
- * graph with each node's floor and height, stairs / escalators / lifts / ramps between floors, a spatial index of the
- * edges, and the landmarks a sign can name. Closed edges are left out for [day].
+ * Adapts the rendered station to the shared positioning and sign rules. Closed edges are left out for [day]. Rust
+ * indexes the walkable graph and projects positions onto paths.
  *
  * Heights come only from the model's `levels[].z` (piecewise linear, as `Station3D.height`); nothing here guesses a
  * height or depth the model does not give. The web model's per-level height uncertainty (`sh`) is not in the Android
@@ -60,12 +57,6 @@ class IndoorModel private constructor(val raw: Station3D.Model, day: String, pro
         val mount: String = "",
     )
 
-    /** A place on an edge [e], [s] metres from its a end, [d] metres from the point it was found near. */
-    data class Hit(val e: Int, val s: Double, val d: Double)
-
-    /** A point on an edge. t: 0..1 from a to b; li: the floor of the nearer end. */
-    data class EdgePoint(val x: Double, val y: Double, val z: Double, val level: Double, val li: Int, val t: Double)
-
     val key: String = raw.key
     val levels: List<Level> =
         raw.levels
@@ -76,7 +67,6 @@ class IndoorModel private constructor(val raw: Station3D.Model, day: String, pro
     val n: Int = raw.graph.nodes.size
     val x = DoubleArray(n)
     val y = DoubleArray(n)
-    val lv = DoubleArray(n)
     val li = IntArray(n)
     val z = DoubleArray(n)
 
@@ -87,10 +77,6 @@ class IndoorModel private constructor(val raw: Station3D.Model, day: String, pro
     val ef: IntArray
     val elen: DoubleArray
     val ebear: DoubleArray
-    /** Per node, the edges you can leave it by: (edge, +1 a → b | −1 b → a). */
-    val out: Array<MutableList<IntArray>>
-    val cell = 10.0
-    private val grid = HashMap<Long, MutableList<Int>>()
     val landmarks: List<Landmark>
     /** The graph's bounding box (minX, minY, maxX, maxY). */
     val bbox: DoubleArray
@@ -100,7 +86,6 @@ class IndoorModel private constructor(val raw: Station3D.Model, day: String, pro
             val p = raw.graph.nodes[i]
             x[i] = p.x
             y[i] = p.y
-            lv[i] = p.level
             z[i] = zOf(p.level)
             li[i] = floorOf(p.level)
         }
@@ -115,7 +100,6 @@ class IndoorModel private constructor(val raw: Station3D.Model, day: String, pro
         ef = IntArray(ne)
         elen = DoubleArray(ne)
         ebear = DoubleArray(ne)
-        out = Array(n) { mutableListOf<IntArray>() }
         edges.forEachIndexed { e, E ->
             val a = E.a
             val c = E.b
@@ -133,29 +117,10 @@ class IndoorModel private constructor(val raw: Station3D.Model, day: String, pro
             val vert = if (k == STAIRS || k == RAMP) z[c] - z[a] else 0.0
             elen[e] = max(0.05, if (k == ELEVATOR) 0.05 else hypot(horiz, vert))
             ebear[e] = (Math.toDegrees(atan2(dx, dy)) + 360.0) % 360.0
-            out[a].add(intArrayOf(e, 1))
-            if (f and F_ONEWAY == 0) out[c].add(intArrayOf(e, -1))
-        }
-        for (e in 0 until ne) {
-            val a = ea[e]
-            val c = eb[e]
-            val lis = if (li[a] == li[c]) intArrayOf(li[a]) else intArrayOf(li[a], li[c])
-            val x0 = min(x[a], x[c])
-            val x1 = max(x[a], x[c])
-            val y0 = min(y[a], y[c])
-            val y1 = max(y[a], y[c])
-            for (l in lis) for (gx in cellOf(x0)..cellOf(x1)) for (gy in cellOf(y0)..cellOf(y1)) {
-                grid.getOrPut(gridKey(l, gx, gy)) { mutableListOf() }.add(e)
-            }
         }
         bbox = if (n == 0) doubleArrayOf(0.0, 0.0, 0.0, 0.0) else doubleArrayOf(x.min(), y.min(), x.max(), y.max())
         landmarks = landmarksOf(day, props)
     }
-
-    private fun cellOf(v: Double) = floor(v / cell).toInt()
-
-    private fun gridKey(l: Int, gx: Int, gy: Int): Long =
-        (l.toLong() and 0xFF shl 48) or ((gx.toLong() and 0xFFFFFF) shl 24) or (gy.toLong() and 0xFFFFFF)
 
     /**
      * Height (m above level 0) of a level number, through the model's own level heights (as the renderer:
@@ -179,59 +144,6 @@ class IndoorModel private constructor(val raw: Station3D.Model, day: String, pro
     /** Metres a local point lies outside the graph's bounding box (0 inside). */
     fun outside(px: Double, py: Double): Double =
         hypot(max(max(bbox[0] - px, 0.0), px - bbox[2]), max(max(bbox[1] - py, 0.0), py - bbox[3]))
-
-    fun at(e: Int, s: Double): EdgePoint {
-        val a = ea[e]
-        val c = eb[e]
-        val t = min(1.0, max(0.0, s / elen[e]))
-        return EdgePoint(
-            x[a] + (x[c] - x[a]) * t,
-            y[a] + (y[c] - y[a]) * t,
-            z[a] + (z[c] - z[a]) * t,
-            lv[a] + (lv[c] - lv[a]) * t,
-            if (t < 0.5) li[a] else li[c],
-            t,
-        )
-    }
-
-    /** The closest point on edge e to (px, py): distance and metres from its a end. */
-    fun project(e: Int, px: Double, py: Double): Pair<Double, Double> {
-        val a = ea[e]
-        val c = eb[e]
-        val ax = x[a]
-        val ay = y[a]
-        val dx = x[c] - ax
-        val dy = y[c] - ay
-        val l2 = dx * dx + dy * dy
-        val t = if (l2 > 0) min(1.0, max(0.0, ((px - ax) * dx + (py - ay) * dy) / l2)) else 0.0
-        return Pair(hypot(ax + dx * t - px, ay + dy * t - py), t * elen[e])
-    }
-
-    /** Edges within r metres of (px, py) on floor [floor] (null: every floor), nearest first. */
-    fun nearEdges(px: Double, py: Double, floor: Int?, r: Double): List<Hit> {
-        val res = ArrayList<Hit>()
-        val seen = HashSet<Int>()
-        val lis = if (floor == null) levels.indices.toList() else listOf(floor)
-        for (l in lis) for (gx in cellOf(px - r)..cellOf(px + r)) for (gy in cellOf(py - r)..cellOf(py + r)) {
-            val list = grid[gridKey(l, gx, gy)] ?: continue
-            for (e in list) {
-                if (!seen.add(e)) continue
-                val (d, s) = project(e, px, py)
-                if (d <= r) res.add(Hit(e, s, d))
-            }
-        }
-        res.sortBy { it.d }
-        return res
-    }
-
-    fun nearestOnLevel(px: Double, py: Double, floor: Int?, r: Double = 60.0): Hit? {
-        for (rr in doubleArrayOf(5.0, 15.0, r)) {
-            val l =
-                nearEdges(px, py, floor, rr).filter { floor == null || li[ea[it.e]] == floor || li[eb[it.e]] == floor }
-            if (l.isNotEmpty()) return l[0]
-        }
-        return null
-    }
 
     // What a sign can name, each on its floor (as landmarksOf in indoorloc.ts)
     private fun landmarksOf(day: String, props: List<Prop>): List<Landmark> {

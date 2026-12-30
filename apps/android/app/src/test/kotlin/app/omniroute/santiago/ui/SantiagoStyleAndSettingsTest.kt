@@ -47,6 +47,7 @@ import app.omniroute.santiago.community.CommunitySettings
 import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.community.communityGroupKeys
 import app.omniroute.santiago.community.communityLayersFlow
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.storage.addonNames
 import kante.v1.Mode
@@ -70,6 +71,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class SantiagoStyleAndSettingsTest {
+    @get:org.junit.Rule val placeRules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
+import app.omniroute.santiago.kante.SharedRules
 import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -46,6 +47,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w900dp-h600dp-land-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapBarSideMotionTest {
+    @get:org.junit.Rule val preferenceRules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
@@ -87,7 +90,7 @@ class MapBarSideMotionTest {
             }
         }
         ui.waitForIdle()
-        ui.runOnIdle { model.push(Panel.Menu) }
+        ui.runOnIdle { model.push(Panel.Nearby) }
         ui.waitForIdle()
         ui.mainClock.autoAdvance = false
         settle()
@@ -194,7 +197,7 @@ class MapBarSideMotionTest {
 
         dragTabs(from = 2, to = 1)
 
-        assertEquals(Panel.Menu, model.panel)
+        assertEquals(Panel.Nearby, model.panel)
         assertGlides("Closing Settings", centred, beside, listOf(barX()) + frames(30))
     }
 
@@ -210,7 +213,7 @@ class MapBarSideMotionTest {
         assertStill("Back to Maps", beside, glide(maps))
         lift()
 
-        assertEquals(Panel.Menu, model.panel)
+        assertEquals(Panel.Nearby, model.panel)
         assertStill("After the lift", beside, frames(30))
     }
 
@@ -230,7 +233,7 @@ class MapBarSideMotionTest {
         assertStill("Caught bar under a drag", caught, glide(tab(1)))
         lift()
 
-        assertEquals(Panel.Menu, model.panel)
+        assertEquals(Panel.Nearby, model.panel)
         frames(30)
         assertEquals(beside, barX(), 1f)
     }

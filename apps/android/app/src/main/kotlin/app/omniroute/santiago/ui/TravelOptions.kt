@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.*
 import app.omniroute.santiago.stations.trf
 import app.omniroute.santiago.storage.*
-import kotlin.math.abs
 
 /** Stroked 24×24 wheelchair glyph matching `apps/web/src/map-layers.ts` (`wheelchair`). */
 private const val WHEELCHAIR_ICON_PATH =
@@ -39,15 +38,6 @@ internal fun TimeScreen(model: Planner, modifier: Modifier = Modifier) {
     TripTimeSheet(model = model, modifier = modifier)
 }
 
-private val optionSpeedPresets: List<Pair<String, Double>> =
-    listOf(
-        "Slow" to paces[0],
-        "Relaxed" to paces[1],
-        "Normal" to paces[2],
-        "Brisk" to paces[3],
-        "Fast" to paces[4],
-    )
-
 private val optionModeTitles =
     linkedMapOf(
         "train" to ("Train" to WebIcons.Train),
@@ -56,8 +46,6 @@ private val optionModeTitles =
         "ship" to ("Boat" to WebIcons.Boat),
         "cableway" to ("Cableway" to WebIcons.Cableway),
     )
-
-private fun nearestOptionPaceIndex(kmh: Double): Int = paces.indices.minByOrNull { abs(paces[it] - kmh) } ?: 2
 
 private fun optionModeColor(mode: String, colors: SantiagoColors): Color =
     when (mode) {
@@ -74,7 +62,7 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
     var draft by remember { mutableStateOf(model.routePreferences) }
     val original = model.routePreferences
     var save by remember { mutableStateOf(false) }
-    val select = nearestOptionPaceIndex(draft.walkKmh)
+    val select = draft.paceIndex
     val maxWalkDetail = "${draft.maxWalkMin} min"
     val extraChangeDetail = "${draft.extraChangeMin} min"
     val hasSupersededStairOptions = draft.wheelchair || (draft.stepFree && (draft.fewerStairs || draft.noEscalators))
@@ -91,26 +79,7 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
                 onBack = { model.back() },
             ) {
                 TextButton(
-                    onClick = {
-                        draft =
-                            draft.copy(
-                                walkKmh = 4.7,
-                                wheelchair = false,
-                                stepFree = false,
-                                noEscalators = false,
-                                fewerStairs = false,
-                                autoSpeed = false,
-                                lessWalking = false,
-                                fewerChanges = false,
-                                lessOutside = false,
-                                ignoreHills = false,
-                                avoidHills = false,
-                                flatterChanges = true,
-                                extraChangeMin = 0,
-                                maxWalkMin = 20,
-                                modes = transportModes.keys,
-                            )
-                    },
+                    onClick = { draft = draft.resettingTravel() },
                     modifier = Modifier.widthIn(min = 44.dp).heightIn(min = 44.dp).testTag("travel-options-reset"),
                 ) {
                     Text(tr("Reset"), color = colors.accentInk, fontWeight = FontWeight.SemiBold)
@@ -182,7 +151,7 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
                 Section("Walking and changes")
                 Group {
                     SantiagoSpeedSlider(
-                        presets = optionSpeedPresets,
+                        presets = speedPresetItems,
                         selectedIndex = select,
                         onSelectIndex = { draft = draft.copy(walkKmh = paces[it], autoSpeed = false) },
                     )

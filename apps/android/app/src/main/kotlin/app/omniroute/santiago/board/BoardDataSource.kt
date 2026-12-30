@@ -15,10 +15,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Thin abstraction over [KanteClient] limited strictly to the RPCs needed by the departure board, trip detail, and
- * train formation views. Keeping this internal allows unit tests to exercise caching, retry, fallback, and live refresh
- * logic without instantiating network transports.
+ * train formation views. Keeping this internal allows unit tests to exercise caching, retry and live refresh logic
+ * without instantiating network transports.
  */
 internal interface BoardDataSource {
+    val localOnly: Boolean
+        get() = false
+
     /** How often the engine in the app was opened, where a board waits for that. */
     val opened: StateFlow<Int>?
         get() = null
@@ -38,9 +41,9 @@ internal interface BoardDataSource {
 
 internal class KanteBoardDataSource(
     private val client: KanteClient,
-    private val localOnly: Boolean = false,
+    override val localOnly: Boolean = false,
 ) : BoardDataSource {
-    private val local = client.sides?.local?.takeIf { localOnly }
+    private val local = client.local
 
     override val opened = local?.opened
 

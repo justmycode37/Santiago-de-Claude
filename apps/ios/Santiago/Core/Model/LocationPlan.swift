@@ -1,7 +1,7 @@
 import Foundation
 
 /// What wants to know where the traveller is right now.
-nonisolated enum LocationNeed: Sendable, Hashable {
+nonisolated enum LocationNeed: String, Sendable, Hashable {
     /// The map goes with them.
     case map
     /// A journey is looked for or on show, or something is searched for: the next tap may start a way from here.
@@ -23,7 +23,7 @@ nonisolated enum LocationNeed: Sendable, Hashable {
 /// How the phone's position and compass are asked for: as little as is wanted right now, for the battery.
 nonisolated struct LocationPlan: Equatable, Sendable {
     /// (nothing coarser: iOS may put the app to sleep then)
-    enum Accuracy: Sendable { case best, tenMetres, hundredMetres }
+    typealias Accuracy = AppWire.Accuracy
     var accuracy = Accuracy.best
     /// iOS sends a fix only this many metres from the last one; nil: each as it comes. Only for the app in sight: out of sight a phone that lies
     /// still would get none, and iOS may put the app to sleep, also in the middle of a trip (docs/live.md, "GPS and the battery").
@@ -37,33 +37,26 @@ nonisolated struct LocationPlan: Equatable, Sendable {
     ///   - tracking: how closely the journey that is followed wants it
     ///   - isSettled: a good fix has come since the app is in sight. Until then the best one is asked for, whatever is on show.
     static func of(tracking: GpsMode, needs: Set<LocationNeed>, isInFront: Bool, isSettled: Bool) -> LocationPlan {
-        let compass = isInFront && !needs.isDisjoint(with: [.compass, .camera])
-        // (on a train that is followed nobody skis or rides, and what it asks for shows that you left the area)
-        if needs.contains(.record), tracking != .ride { return LocationPlan(compass: compass) }
-        let rests = needs.contains(.recordAtRest)
-        switch tracking {
-        case .precise: return LocationPlan(compass: compass)
-        case .ride: return LocationPlan(accuracy: .tenMetres, spacing: .ride, compass: compass)
-        case .coarse where !rests: return LocationPlan(accuracy: .hundredMetres, spacing: .coarse, compass: compass)
-        case .off, .coarse: break
-        }
-        // (`SportStore` has a spacing of its own: it looks at one in half a minute)
-        guard isInFront else { return rests ? LocationPlan(accuracy: .hundredMetres) : LocationPlan(runs: false) }
-        if !isSettled || !needs
-            .isDisjoint(with: [.map, .way, .camera, .measure]) { return LocationPlan(compass: compass) }
-        // (each as it comes, also from a train that stands: how it halts and goes on tells which one it is)
-        if needs.contains(.vehicle) { return LocationPlan(accuracy: .tenMetres, compass: compass) }
-        return LocationPlan(accuracy: .hundredMetres, filterM: 25, compass: compass)
+        let plan = request(tracking, needs, isInFront, isSettled)
+        return LocationPlan(accuracy: plan.accuracy, filterM: plan.filterM.map(Double.init),
+                            spacing: plan.spacing.map { $0 == .ride ? .ride : .coarse },
+                            runs: plan.runs, compass: plan.compass)
     }
 
-    /// What goes on in the background, each for a reason of its own: a journey that is followed, a day on skis or a bike that is measured.
-    static func goesOnUnseen(tracking: GpsMode,
-                             needs: Set<LocationNeed>) -> Bool
+    private static func request(_ tracking: GpsMode, _ needs: Set<LocationNeed>, _ front: Bool,
+                                _ settled: Bool) -> AppWire.Subscription
     {
-        tracking != .off || !needs.isDisjoint(with: [
-            .record,
-            .recordAtRest
-        ])
+        let demand = AppWire.Demand(
+            foreground: front,
+            needs: needs.map(\.rawValue),
+            settled: settled,
+            tracking: tracking
+        )
+        return Rules.ask(.application, ["location": demand])!
+    }
+
+    static func goesOnUnseen(tracking: GpsMode, needs: Set<LocationNeed>) -> Bool {
+        request(tracking, needs, false, false).background
     }
 
     /// A fix good enough to go on with less, or no better one to be had.
@@ -72,7 +65,7 @@ nonisolated struct LocationPlan: Equatable, Sendable {
     {
         (accuracy >= 0 && accuracy <= settledM) || waited > settleS
     }
-    static let settledM = 30.0, settleS = 30.0
+    static let settledM = Double(StartupPolicy.settleM), settleS = Double(StartupPolicy.settleMs) / 1000
 }
 
 /// Which fixes are worth looking at: one so far from the last one, or so long after it.
@@ -81,9 +74,9 @@ nonisolated struct FixSpacing: Equatable, Sendable {
     var seconds: Double
 
     /// On a train. While it stands one still comes before the trip goes on by the timetable (`TrackTuning.rideStaleMs`).
-    static let ride = FixSpacing(metres: 15, seconds: 10)
+    static let ride = FixSpacing(metres: Double(StartupPolicy.rideFixM), seconds: Double(StartupPolicy.rideFixS))
     /// Before the trip, and without "Precise Location".
-    static let coarse = FixSpacing(metres: 500, seconds: 60)
+    static let coarse = FixSpacing(metres: Double(StartupPolicy.coarseFixM), seconds: Double(StartupPolicy.coarseFixS))
 }
 
 /// Leaves out the fixes nobody needs, so that they cost no more than with a filter of iOS's.

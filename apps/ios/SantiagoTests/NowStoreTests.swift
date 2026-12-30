@@ -33,7 +33,7 @@ final class NowStoreTests: XCTestCase {
             }, walk: { _ in throw KanteError(reason: .down) }, cachedTrip: { r in
                 self.lock.withLock { self._trips.append(r.id) }
                 throw KanteError(reason: .refused)
-            }, publicRefresh: { _ in throw KanteError(reason: .private) },
+            },
             reverse: { _ in throw KanteError(reason: .down) }, cachedRefresh: { q in
                 self.lock.withLock { self._trips += q.flatMap(\.trips) }
                 return SaidStandIn.refresh(q, self.liveTrips)
@@ -46,6 +46,7 @@ final class NowStoreTests: XCTestCase {
     private let answers = Answers(), suite = "now-store-tests"
 
     override func setUp() async throws {
+        try RulesDoor.open()
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))

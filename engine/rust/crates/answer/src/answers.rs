@@ -403,11 +403,11 @@ pub struct Plan {
 
 impl Plan {
     pub fn asked(app: &App, mut req: pb::PlanRequest) -> Result<Plan, Status> {
+        if req.via.iter().any(|v| v.place.is_none()) {
+            return Err(Status::invalid_argument("via.place is required"));
+        }
         let stays: u64 = req.via.iter().map(|v| u64::from(v.stay_s)).sum();
-        if req.via.len() > kante_raptor::MAX_VIA
-            || req.via.iter().any(|v| v.place.is_none() && !v.station.starts_with("st:"))
-            || stays > u64::from(crate::plan::MAX_VIA_STAY_S)
-        {
+        if req.via.len() > kante_raptor::MAX_VIA || stays > u64::from(crate::plan::MAX_VIA_STAY_S) {
             return Err(Status::invalid_argument(format!(
                 "via: at most {} places (a place, or a station st:…), stayed at for at most {} s together",
                 kante_raptor::MAX_VIA,
@@ -457,7 +457,7 @@ impl Plan {
         app.prepare(req, at_opt(req.time)?);
         Ok(())
     }
-    pub fn trips(&self, app: &App) -> Result<pb::PlanResponse, Status> {
+    fn trips(&self, app: &App) -> Result<pb::PlanResponse, Status> {
         let wanted = self.wanted.get_or_init(|| {
             // (on foot, and what nobody can read: no rides)
             let rides = Ride::read(&self.req.choose.as_ref()?.wanted.as_ref()?.rides)?;
@@ -466,11 +466,8 @@ impl Plan {
         });
         app.plan(&self.req, self.time, self.page, wanted.as_ref()).map_err(Status::invalid_argument)
     }
-    pub fn has_second(&self) -> bool {
-        self.second.is_some()
-    }
     /// More trips to choose among. If this search fails, the list is only shorter.
-    pub fn second(&self, app: &App) -> Vec<pb::Journey> {
+    fn second(&self, app: &App) -> Vec<pb::Journey> {
         self.second
             .as_ref()
             .and_then(|q| app.plan(q, self.time, None, None).ok())
@@ -494,7 +491,7 @@ impl Plan {
         (res.walk_only, res.earlier, res.later) = (None, None, None);
         (!res.journeys.is_empty()).then_some(res)
     }
-    pub fn answer(&self, trips: pb::PlanResponse, besides: Vec<pb::Journey>) -> pb::PlanResponse {
+    fn answer(&self, trips: pb::PlanResponse, besides: Vec<pb::Journey>) -> pb::PlanResponse {
         if self.req.choose.is_some() {
             crate::choose::choose(&self.req, trips, besides, self.wanted.get().and_then(Option::as_ref))
         } else {
@@ -562,11 +559,11 @@ pub fn get_trip(app: &App, r: pb::TripRequest) -> Result<pb::Trip, Status> {
     Ok(pb::Trip { from_seq: Some(k.from.into()), to_seq: Some(k.to.into()), ..trip })
 }
 
-/// `whole`: not found when a trip asked for is unknown here, because the server can be asked for it. Without it, the rest is answered.
+/// Refresh known rides from one live snapshot. For missing trips or changed stop
+/// sequences, said::news preserves the last observation for just that ride.
 pub fn refresh(
     _: &App,
     mut r: pb::RefreshRequest,
-    whole: bool,
 ) -> Result<impl FnOnce(&App) -> Result<pb::RefreshResponse, Status> + Send + 'static, Status> {
     let t = at_opt(r.t)?;
     if r.journeys.iter().map(|j| j.legs.len().max(1)).sum::<usize>() > MAX_HELD_LEGS {
@@ -591,9 +588,6 @@ pub fn refresh(
             let is_it = |t: &pb::Trip| t.trip_id == h.trip_id && t.service_date == h.service_date;
             if !trips.iter().any(is_it) {
                 trips.extend(trip_of(app, h.trip_id.clone(), &h.service_date, t, live.as_deref()));
-            }
-            if whole && !trips.iter().any(|t| is_it(t) && said::fits(h, t)) {
-                return Err(Status::not_found("unknown trip"));
             }
         }
         for j in &mut r.journeys {

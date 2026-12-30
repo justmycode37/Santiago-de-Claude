@@ -1,7 +1,8 @@
 package app.omniroute.santiago.stations
 
 import android.content.Context
-import java.text.Normalizer
+import app.omniroute.santiago.kante.IdentityWire
+import app.omniroute.santiago.kante.StationIdentity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,82 +38,13 @@ object StationCatalog {
                         return it
                     }
             }
-            val f = fold(s)
-            aliases[f]
-                ?.takeIf { it in keys }
-                ?.let {
-                    return it
-                }
-            val slug = f.replace(' ', '-')
-            if (slug in keys) return slug
-            // "Basel SBB", "Luzern Bahnhof", "Lausanne gare" → the bare name
-            val bare =
-                f.replace(Regex("""\s+(sbb|hb|hbf|bahnhof|bhf|gare|stazione|station|bf)$"""), "").replace(' ', '-')
-            if (bare in keys) return bare
-            return null
+            return IdentityWire.model(s)?.keys?.firstOrNull { it in keys }
         }
     }
 
-    /** "st:Parentch:1:sloid:7000" → "8507000"; a UIC number stays as it is; anything else null. */
-    fun uicOf(stationId: String): String? {
-        val s = stationId.trim()
-        Regex("""sloid:(\d{1,5})(?::|$)""").find(s)?.let { m ->
-            m.groupValues[1].toIntOrNull()?.let {
-                return (8_500_000 + it).toString()
-            }
-        }
-        if (s.length == 7 && s.all { it.isDigit() }) return s
-        Regex("""^85\d{5}""").find(s)?.let {
-            return it.value
-        }
-        return null
-    }
+    fun uicOf(stationId: String): String? = StationIdentity.uic(stationId)
 
-    /** Lower case, no accents, words joined by single spaces. */
-    fun fold(s: String): String =
-        Normalizer.normalize(s, Normalizer.Form.NFD)
-            .replace(Regex("\\p{Mn}+"), "")
-            .lowercase()
-            .replace(Regex("[^a-z0-9]+"), " ")
-            .trim()
-
-    private val aliases =
-        mapOf(
-            "bern bahnhof" to "bern",
-            "berne" to "bern",
-            "bern hb" to "bern",
-            "bern hbf" to "bern",
-            "bern europaplatz" to "europaplatz",
-            "bern europaplatz bahnhof" to "europaplatz",
-            "bern wankdorf" to "wankdorf",
-            "bern wankdorf bahnhof" to "wankdorf",
-            "bern brunnen westside" to "bruennen",
-            "bern brunnen westside bahnhof" to "bruennen",
-            "brunnen westside" to "bruennen",
-            "bern bumpliz nord" to "buempliz-nord",
-            "bumpliz nord" to "buempliz-nord",
-            "zurich hb" to "zurich",
-            "zurich hauptbahnhof" to "zurich",
-            "zurich bahnhofquai hb" to "zurich",
-            "zurich bahnhofplatz hb" to "zurich",
-            "zurich bahnhofstrasse hb" to "zurich",
-            "basel sbb" to "basel",
-            "basel bahnhof sbb" to "basel",
-            "lucerne" to "luzern",
-            "geneva" to "geneve",
-            "genf" to "geneve",
-            "geneve gare cornavin" to "geneve",
-            "geneve cornavin" to "geneve",
-            "ginevra" to "geneve",
-            "zurich oerlikon" to "oerlikon",
-            "zurich stadelhofen" to "stadelhofen",
-            "zurich hardbrucke" to "hardbruecke",
-            "zurich enge" to "enge",
-            "zurich wiedikon" to "wiedikon",
-            "zurich wipkingen" to "wipkingen",
-            "zurich tiefenbrunnen" to "tiefenbrunnen",
-            "zurich altstetten" to "altstetten",
-        )
+    fun fold(s: String): String = IdentityWire.model(s)?.folded ?: s
 
     @Volatile private var index: Index? = null
     private val indexLock = Mutex()
@@ -159,7 +91,13 @@ object StationCatalog {
 
     // MARK: Models
 
-    class Loaded(val model: Station3D.Model, val solid: StationSolid)
+    class Loaded(val model: Station3D.Model, val solid: StationSolid) {
+        /** Prepare the floors only on the first visible walk, on the routing worker. */
+        internal val walking by lazy {
+            if (solid.key == model.key && solid.slabs.isNotEmpty()) StationRouter.build(model, solid)
+            else StationRouter.prepare(model)
+        }
+    }
 
     private val cache = LinkedHashMap<String, Loaded>()
     private val loadLock = Mutex()

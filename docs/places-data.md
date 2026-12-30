@@ -63,9 +63,9 @@ Toilets are the exception: they cover all of Switzerland and come from `data/pla
 - The card says Key needed (`access` key, centralkey), Permit needed, Wheelchair users only (`access=wheelchair` or `wheelchair=only`) or May be closed or locked. The last one is for toilets whose notes say they are locked or shut ("Der Schlüssel muss am Billettschalter abgeholt werden"), found with a short list of German and French phrases in `build-map-places.mts`, so it misses other wordings.
 - A search for the nearest toilet offers none of these restricted ones; "customer toilet" lists those for customers.
 
-The card shows `paid` as Free, Fee (with the price) or Partly free (`mixed`), with the city's own fee text where there is one, and "Free for customers" where OpenStreetMap says so. Online search results (Photon) that lie within 50 m of one of our toilets are dropped as duplicates; other online toilets, for example in Liechtenstein, stay in the list.
+The card shows `paid` as Free, Fee (with the price) or Partly free (`mixed`), with the city's own fee text where there is one, and "Free for customers" where OpenStreetMap says so. Local engine matches that lie within 50 m of one of our toilets are dropped as duplicates; other matching toilets, for example in Liechtenstein, stay in the list.
 
-In the app, the icons are the **Places on the map** add-on's (`apps/web/src/extensions/places/`, [extensions.md](extensions.md)) and the cards the **Community events** add-on's: the ••• menu's button shows them together, for the groups switched on under Settings › Events and places (community events, toilets and drinking water at first). `apps/web/src/app/map-places.ts` loads the index (for the search too, with or without the add-ons) and the add-on, from zoom 12.5 while places are shown, the tiles in and around the view (a quarter of the view more on each side) each time the map settles; the map's source gets only the places of those tiles, in one update, and a view left before its tiles came is not drawn. Two seconds after the platform data, once the browser is idle and the map has no tiles on their way, the page loads the tiles a search needs (in view and within 10 km) ahead of it (`prefetchPlaces`), so the first view never shares the connection with them; on a connection that saves data or is slow (2g/3g) only the index (13 kB). The search, when its field is focused, loads the tiles within 10 km of the middle of the map and in view (`loadPlaces`), and a search those within 10 km of where it measures from (`ensurePlacesNear`) as well, those within 2 km (`PLACES_NEAR_KM`) asked for first, so the places close by join the list before the rest; "Search this area" loads those of the part of the map in view, and a category waits for them only when the online search finds nothing. Since the index and the tiles may come long after the page, they can be of a later deploy than it: a tile of another build than the index, or one no longer there, asks for a reload (a toast), and the index is read as the page knows it. Every row loaded stays, under the same index, for the page's life (the cards and the search refer to rows by it). The map keeps the same spacing between icons at every zoom: where they would crowd, higher ranks are shown first and the rest appear as you zoom in. Tap an icon for its details (opening hours, fee, wheelchair access, Eurokey, address, website) and directions. OpenStreetMap lists several phone numbers or websites in one tag separated by `;`: the builder keeps the first phone number, and the page (`firstValue` and `telHref` in `apps/web/src/places.ts`) shows and dials only the first number and links only the first website, which also covers tiles built before; a number without digits gets no Call button.
+In the app, the icons are the **Places on the map** add-on's (`apps/web/src/extensions/places/`, [extensions.md](extensions.md)) and the cards the **Community events** add-on's: the ••• menu's button shows them together, for the groups switched on under Settings › Events and places (community events, toilets and drinking water at first). `apps/web/src/app/map-places.ts` loads the index (for the search too, with or without the add-ons) and the add-on, from zoom 12.5 while places are shown, the tiles in and around the view (a quarter of the view more on each side) each time the map settles; the map's source gets only the places of those tiles, in one update, and a view left before its tiles came is not drawn. Two seconds after the platform data, once the browser is idle and the map has no tiles on their way, the page loads the tiles a search needs (in view and within 10 km) ahead of it (`prefetchPlaces`), so the first view never shares the connection with them; on a connection that saves data or is slow (2g/3g) only the index (13 kB). Only a public map view permits the search to load additional tiles. A trusted pan can establish a public view away from the user's position and an active trip. A private search may still read the existing index. Since the index and the tiles may come long after the page, they can be of a later deploy than it: a tile of another build than the index, or one no longer there, asks for a reload (a toast), and the index is read as the page knows it. Every row loaded stays, under the same index, for the page's life (the cards and the search refer to rows by it). The map keeps the same spacing between icons at every zoom: where they would crowd, higher ranks are shown first and the rest appear as you zoom in. Tap an icon for its details (opening hours, fee, wheelchair access, Eurokey, address, website) and directions. OpenStreetMap lists several phone numbers or websites in one tag separated by `;`: the builder keeps the first phone number, and the page (`firstValue` and `telHref` in `apps/web/src/places.ts`) shows and dials only the first number and links only the first website, which also covers tiles built before; a number without digits gets no Call button.
 
 ## OpenStreetMap
 
@@ -300,16 +300,19 @@ kept in step (`apps/web/src/app/place-sheet.ts`, loaded on first use). A row or 
 for the week, address, phone, website, wheelchair access, **Directions** (the journey planner) and **Start here**.
 Parts the data lacks are left out.
 
-Places come from the Kante engine and `data/map-places/`: names, kinds of place near the map (`Search` by tag), and
-each place's hours, website, phone and photo (resolved from Wikidata when the index was built). On an engine whose
-GetMeta lacks `search-tags`, `search-register` or `search-names`, or when its search fails, the app asks Photon
-(OpenStreetMap) and swisstopo as before, and a card then adds OpenStreetMap's tags (one OSM API request per type for a
-whole list) and a Wikidata photo. Places of a kind are listed nearest first, one without a name (a cash machine, a
+The local Kante index and `data/map-places/` supply names, categories, opening hours, contact
+details and pictures. A name lookup omits the map centre. The device measures distances to the
+traveller locally. Category search by area uses only a public map view. Otherwise the app can
+filter already loaded places. No search or pin lookup is forwarded to an external geocoder on a
+miss or timeout. An older saved card displays the details already stored in it. Missing fields
+stay empty, including when an OpenStreetMap or Wikidata identifier is available.
+
+Places of a kind are listed nearest first, one without a name (a cash machine, a
 toilet) as if 250 m further away, so the nearest named ones are not pushed out of sight (`nearestFirst` in
 `apps/web/src/places.ts`). In the search's list a well-known one counts as nearer: each 15 points of the engine's
-`prominence` over 50 halve its distance (`fameKey()` in `apps/web/src/app/search-places.ts`; a row of our own places takes
+`prominence` over 50 halve its distance (the shared Rust ranking rules; a row of our own places takes
 the prominence of the engine's row for the same place, same name within 200 m; a place the engine's search by kind
-found online carries its own). "zoo" lists
+found by tag carries its own). "zoo" lists
 Zoo Zürich (86, 2.8 km) before an aviary (72, 1.7 km) and "museum" the Landesmuseum first; pharmacies (38–47 in
 Zürich), supermarkets, toilets and cash machines stay nearest first. A bike rental station named "Landesmuseum"
 beside the museum no longer stands in for it: a stop, or a place to take or leave a bike or a car (`getThere()`), is
@@ -325,17 +328,13 @@ months or `sunrise` is shown as mapped, never guessed (in the list's card and in
 ratings: OSM has none. (Google Places and its Maps Embed card, once an option with a key in `config.js`, were
 removed in December 2026: the app asks no paid or keyed place service.)
 
-**While typing** (`search()` in `apps/web/src/app/search-places.ts`): the sources are asked after a pause in typing (200 ms)
-and each joins the list when it answers. The list opens with the engine's rows, which lead it,
-without waiting for swisstopo, and has only those until swisstopo has answered; the others then join below them.
-Without the engine's rows, or for a kind of place ("pharmacy"), it waits for swisstopo as well. It waits up to
-250 ms for the places online (the engine's `Search` by tag, or Photon), but only when its last answer came within
-that. With an engine that has `search-register` and `search-names`, swisstopo is asked only when the engine's search
-does not answer. The answers of swisstopo and the engine are kept for ten minutes: a text searched again (a letter deleted and
-typed again, the field opened again) asks them nothing and waits only 60 ms for a pause in typing.
+**While typing**, `typeAhead()` narrows visible rows to the current text and starts up to two
+lookups during a burst of typing. A matching name response is kept for ten minutes. A rejected
+request is removed from that cache.
 
-The engine is also asked as you type (`typeAhead()`): each key narrows the rows listed to those that still fit the
-longer text (a row found by a typo or another name stays), and the engine is asked at once when nothing is listed yet and after a short pause for the text typed
-last (a little longer than you take between two keys, 120–160 ms), one request at a time, at most two while you type
-on; its rows are listed as soon as they are in. Typing quickly, the engine is asked about twice as often as by
-`search()` alone. A request made ahead that fails or is too slow does not mark the engine down (`search()`'s own do).
+`search()` in `apps/web/src/app/search-places.ts` runs the local name lookup, place lookup and
+map lookup together. After 250 ms the page can show whichever matches have arrived. The other
+requests continue until they answer or reach their individual limits. Late data and ranking rules
+can update only the active field and query. This lets the first search of a session finish even
+when the timetable is still opening. [Search evaluation](../tools/search-eval/README.md) explains
+how to compare current ranking on archived candidates and how to check a new index.

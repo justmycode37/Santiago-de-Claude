@@ -2,6 +2,7 @@ package app.omniroute.santiago.map
 
 import android.graphics.Color
 import android.graphics.PointF
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import kante.v1.BBox
 import kante.v1.Line
@@ -22,6 +23,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -32,6 +34,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VehicleDrawingTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val originLat = 46.9488
     private val originLon = 7.4391
     private val kx = 111_195.0 * cos(Math.toRadians(originLat))

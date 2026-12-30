@@ -53,17 +53,19 @@ check(
 
 // DOMContentLoaded waits for the page's script only while it runs synchronously: a top-level await anywhere in what
 // it imports (MapLibre too) would let the event come before data-started. esbuild refuses one in an IIFE.
+let main = '';
 const iife = (() => {
   try {
-    esbuild.buildSync({
+    main = esbuild.buildSync({
       absWorkingDir: WEB,
       entryPoints: ['src/main.ts'],
       bundle: true,
       format: 'iife',
+      define: { __RULES__: '"rules.wasm"' },
       write: false,
       logLevel: 'silent',
       external: ['three', 'three/addons/*'],
-    });
+    }).outputFiles[0].text;
     return null;
   } catch (e) {
     return (e as Error).message;
@@ -107,7 +109,7 @@ const MAIN = 'https://app.test/main-ABCDEFGH.js',
 async function page(o: {
   failing: string[];
   status: number;
-  starts: boolean;
+  starts: boolean | 'main';
   sw?: boolean;
   reloaded?: boolean;
   old?: string;
@@ -116,7 +118,8 @@ async function page(o: {
   const attrs = new Map<string, string>(),
     session = o.session ?? new Map<string, string>(),
     ready: (() => void)[] = [];
-  let reloads = 0;
+  let reloads = 0,
+    askedForRules = false;
   const el = () => ({
     style: {},
     setAttribute() {},
@@ -126,6 +129,7 @@ async function page(o: {
     getContext: () => ({ getExtension: () => null }),
   });
   const root = {
+    dataset: {},
     append() {},
     hasAttribute: (k: string) => attrs.has(k),
     getAttribute: (k: string) => attrs.get(k) ?? null,
@@ -139,23 +143,36 @@ async function page(o: {
   const g: Record<string, unknown> = {
     document: {
       documentElement: root,
+      getElementById: () => null,
+      baseURI: MAIN,
       readyState: 'loading',
       createElement: el,
       querySelectorAll: () => [],
       addEventListener: (_: string, f: () => void) => ready.push(f),
     },
-    navigator: { languages: ['en'], serviceWorker: { controller: o.sw ? { postMessage() {} } : null } },
+    URL,
+    URLSearchParams,
+    AbortSignal,
+    history: { state: null },
+    console: { error() {} },
+    navigator: {
+      languages: ['en'],
+      serviceWorker: { addEventListener() {}, controller: o.sw ? { postMessage() {} } : null },
+    },
     localStorage: { getItem: () => null },
     sessionStorage: {
       getItem: (k: string) => (o.reloaded ? '1' : (session.get(k) ?? null)),
       setItem: (k: string, v: string) => session.set(k, v),
     },
     location: {
+      hash: '',
+      search: '',
       reload: () => {
         reloads++;
       },
     },
-    fetch: async () => {
+    fetch: async (url: string) => {
+      if (url === 'https://app.test/rules.wasm') askedForRules = true;
       if (!o.status) throw new TypeError('Failed to fetch');
       return { ok: o.status === 200, status: o.status };
     },
@@ -166,11 +183,19 @@ async function page(o: {
   for (const code of inline) vm.runInContext(code, g);
   const atLoad = attrs.get('data-start-failure') ?? null;
   for (const src of o.failing) (g.scriptFailed as (src: string) => void)(src);
-  if (o.starts) root.setAttribute('data-started', '');
+  if (o.starts === 'main') vm.runInContext(main, g);
+  else if (o.starts) root.setAttribute('data-started', '');
   ready.forEach((f) => f());
   const atReady = attrs.get('data-start-failure') ?? null;
   await settle(3);
-  return { atLoad, atReady, shown: attrs.get('data-start-failure') ?? null, reloads };
+  return { atLoad, atReady, shown: attrs.get('data-start-failure') ?? null, reloads, askedForRules };
+}
+if (main) {
+  const r = await page({ failing: [], status: 0, starts: 'main' });
+  check(
+    r.askedForRules && !r.atReady && r.shown === 'crashed',
+    'main signals startup synchronously and shows recovery when Rust cannot load',
+  );
 }
 for (const src of [INDEX, LAYOUTS])
   for (const [what, status, sw, reloaded] of [

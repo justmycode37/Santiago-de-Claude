@@ -1,9 +1,25 @@
 // 3D map layer tests: bridge-layer WebGL mesh lifecycle & height retry timers,
 // and buildings.ts 3D worker retry, off/on, hidden-page, decoder backoff and give-up behavior.
 //   node --experimental-test-module-mocks apps/web/tests/test_map_layers.mts
+import { loadRules } from '../src/rules.ts';
 import { mock } from 'node:test';
 import { tileLat, tileLng } from '../src/geo.ts';
-import { APP_URL, assert, eq, fakeModule, fakePkg, finish, group, loadMod, nothing, testAsync } from './test-util.mts';
+import {
+  APP_URL,
+  assert,
+  eq,
+  fakeModule,
+  fakePkg,
+  finish,
+  group,
+  loadMod,
+  nothing,
+  testAsync,
+  withRules,
+} from './test-util.mts';
+
+withRules();
+await loadRules();
 
 type Span = [number, number, number];
 const handlers = new Map<string, ((e?: unknown) => void)[]>();

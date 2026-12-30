@@ -256,6 +256,45 @@ fn thin(pts: &[Flat], tol: f64) -> Vec<Flat> {
 pub struct Shape {
     pub pts: Vec<Point>,
     pub segs: Vec<usize>,
+    /// Graph point (including the end of the walk) to drawn point.
+    pub starts: Vec<usize>,
+    /// Cumulative graph metres at each drawn point, rounded only for output.
+    pub dists: Vec<f64>,
+}
+
+impl Shape {
+    // A bend can introduce many drawing points. Allocate the graph length
+    // proportionally, without changing instruction boundaries or stair distances.
+    fn index(&mut self, route: &Route) -> Option<()> {
+        let mut next = 0;
+        let mut along = 0.;
+        self.dists.push(0.);
+        for (segment, s) in route.segs.iter().enumerate() {
+            let start = next;
+            self.starts.push(start);
+            while self.segs.get(next) == Some(&segment) {
+                next += 1;
+            }
+            if start == next {
+                return None;
+            }
+            let line = &self.pts[start..=next];
+            if line.len() > 2 {
+                let total: f64 = line.windows(2).map(|w| distance(w[0], w[1])).sum();
+                let mut at = 0.;
+                for w in line[..line.len() - 1].windows(2) {
+                    at += distance(w[0], w[1]);
+                    // Even if the rounded line collapses, its last point keeps the full distance.
+                    let fraction = if total > 0. { at / total } else { 0. };
+                    self.dists.push(((along + s.len * fraction) * 100.).round() / 100.);
+                }
+            }
+            along += s.len;
+            self.dists.push(route.dists[segment + 1]);
+        }
+        self.starts.push(next);
+        (next == self.segs.len()).then_some(())
+    }
 }
 
 impl Station {
@@ -301,7 +340,7 @@ impl Station {
         if self.floors.is_empty() || r.segs.is_empty() || r.pts.len() != r.segs.len() + 1 {
             return None;
         }
-        let mut out = Shape { pts: vec![r.pts[0]], segs: vec![] };
+        let mut out = Shape { pts: vec![r.pts[0]], ..Shape::default() };
         let flat = |i: usize| {
             let (s, l) = (&r.segs[i], r.pts[i][2]);
             s.kind() == Walk && l == r.pts[i + 1][2] && l == l.round()
@@ -375,6 +414,7 @@ impl Station {
                 *v = (*v * 100.).round() / 100.;
             }
         }
+        out.index(r)?;
         Some(out)
     }
 }

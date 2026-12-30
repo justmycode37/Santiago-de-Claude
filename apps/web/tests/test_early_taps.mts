@@ -1,6 +1,5 @@
 // What is tapped before the app has come is kept, and done once when it has (apps/web/src/app/app-bridge.ts).
 //   node --experimental-test-module-mocks apps/web/tests/test_early_taps.mts
-import fs from 'node:fs';
 import { askedFor } from '../src/extensions/start-time.ts';
 import { APP_URL, assert, deepEq, eq, finish, group, test, testAsync } from './test-util.mts';
 const dataset: { page?: string } = { page: 'now' };
@@ -50,10 +49,6 @@ await testAsync(
 test('a text shared to the app is something asked for: the page Now does not start in its place', () => {
   assert(
     askedFor('', '?text=Bundesplatz%20Bern', null) && !askedFor('', '?utm_source=x', null) && !askedFor('', '', null),
-  );
-  assert(
-    !/const askedFor\b/.test(fs.readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')),
-    'src/main.ts has no copy of its own',
   );
 });
 finish('early_taps');

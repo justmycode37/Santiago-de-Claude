@@ -113,7 +113,7 @@ type StopCand = { uic: string; st: { name: string } };
 type Scan = {
   STOPVISION: {
     _debug: {
-      evidence: Map<string, unknown>;
+      clearEvidence(): void;
       tiles: Map<string, { pack?: string }>;
       candidates(): StopCand[];
       findCandidates(): void;
@@ -236,7 +236,7 @@ function tesseractReading(
 }
 async function judge(p: BenchPhoto, readings: SignReading[], img: { width: number; height: number }) {
   gps = p.gps;
-  SV.evidence.clear();
+  SV.clearEvidence();
   SV.findCandidates();
   for (let i = 0; i < 20 && [...SV.tiles.values()].some((t) => t.pack); i++) await new Promise((r) => setImmediate(r));
   for (const r of readings) await SV.useText(r.text, r.texts, false, [img.width, img.height], null);

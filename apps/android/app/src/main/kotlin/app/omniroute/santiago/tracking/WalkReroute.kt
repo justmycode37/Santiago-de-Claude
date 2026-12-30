@@ -1,7 +1,10 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.transfers.walkLimit
 import kante.v1.Walk
+import kante.v1.WalkKind
 import kotlin.math.max
 import kotlin.math.roundToLong
 import org.json.JSONArray
@@ -46,7 +49,7 @@ internal class WalkRerouter {
                 .put("version", version)
                 .put("now", now)
                 .put("event", event)
-        val out = Rules.ask("guidance", q) as? JSONObject
+        val out = Rules.ask(RuleName.GUIDANCE, q) as? JSONObject
         if (out == null) {
             reset()
             return null
@@ -60,65 +63,29 @@ internal class WalkRerouter {
     /** The request to send now, if any (it is then in flight). */
     fun takeAsk(): Ask? = pending.also { pending = null }
 
-    /**
-     * A fix followed on the trip, snapped at s (fresh: not counted before), tol: the off-route tolerance there. Answers
-     * whether "Off the route" is to be held back for now.
-     */
-    fun noteFix(
+    fun input() = JSONObject().put("state", state)
+
+    fun accept(
+        decision: JSONObject?,
         m: TripModel,
         track: Track?,
-        arrivedForGood: Boolean,
-        s: Snap,
-        fix: Fix,
-        fresh: Boolean,
-        tol: Double,
+        fix: Fix?,
+        raw: Fix?,
         now: Long,
-        rawAccuracy: Double = fix.acc,
-    ): Boolean {
-        val st = m.steps.getOrNull(s.i) as? FootStep
-        if (
-            st == null ||
-                !st.routed ||
-                s.guess ||
-                track?.arrived == true ||
-                track?.missed != null ||
-                arrivedForGood ||
-                st.line.size - st.walkedPoints < 2
-        ) {
-            reset()
-            return false
+        marginS: Int,
+    ) {
+        val step = track?.let { m.steps[it.snap.i] } as? FootStep
+        if (decision == null || fix == null || raw == null || step == null) return reset()
+        accuracy = max(raw.acc, fix.acc)
+        state = decision.getString("state")
+        asking = decision.getBoolean("asking")
+        if (!asking) pending = null
+        if (!decision.isNull("fromKm")) {
+            pending = ask(m, step, decision.getLong("id"), decision.getDouble("fromKm"), fix, now, marginS)
         }
-        val own = st.line.subList(st.walkedPoints, st.line.size)
-        val cum = Geo.cumKm(own)
-        val near = Geo.projectOnto(own, cum, fix.ll) ?: return false
-        val endM = minOf((st.lengthKm - s.kmIn) * 1000, Geo.distM(fix.ll, own.last()))
-        val under =
-            if (st.walk.levelsCount == own.size) {
-                val j = (1..cum.lastIndex).firstOrNull { cum[it] >= near.km } ?: cum.lastIndex
-                minOf(st.walk.getLevels(j - 1).level, st.walk.getLevels(j).level) < 0
-            } else false
-        // Filtering steadies the position, but cannot turn a coarse fix into evidence of a different street.
-        accuracy = max(rawAccuracy, fix.acc).takeIf { it.isFinite() } ?: 0.0
-        val sample =
-            JSONObject()
-                .put("at", fix.t)
-                .put("fresh", fresh)
-                .put("p", JSONArray().put(fix.ll.lon).put(fix.ll.lat))
-                .put("acc", accuracy)
-                .put("under", under)
-                .put("d", near.d)
-                .put("km", st.cum[st.walkedPoints] + near.km)
-                .put("tol", max(tol, accuracy + 20))
-                .put("endM", endM)
-                .put("off", track?.off == true)
-        val out = decide(s.i, m.version, now, JSONObject().put("fix", sample)) ?: return false
-        if (!out.isNull("fromKm")) {
-            pending = ask(m, st, out.getLong("id"), out.getDouble("fromKm"), fix, now)
-        }
-        return out.getBoolean("hold")
     }
 
-    private fun ask(m: TripModel, st: FootStep, id: Long, fromKm: Double, fix: Fix, now: Long): Ask {
+    private fun ask(m: TripModel, st: FootStep, id: Long, fromKm: Double, fix: Fix, now: Long, marginS: Int): Ask {
         val next = st.nextRide?.let { m.steps[it] as? RideStep }
         val dep = next?.t0
         val heading = if ((fix.speed ?: 0f) >= 0.5f) fix.bearing?.toDouble() else null
@@ -131,7 +98,14 @@ internal class WalkRerouter {
             heading = heading,
             to = if (to.hasPos()) to.pos.ll() else st.line.last(),
             toQuay = to.quay.id.takeIf { to.hasQuay() && it.isNotEmpty() },
-            limitS = dep?.let { max(0L, (it - now) / 1000).toInt() },
+            limitS =
+                walkLimit(
+                    now / 1000.0,
+                    dep?.div(1000.0),
+                    st.walk.kind == WalkKind.WALK_KIND_TRANSFER,
+                    marginS,
+                    finalWalk = st.final,
+                ),
             at = now,
             run = run,
             id = id,
@@ -178,9 +152,21 @@ internal class WalkRerouter {
         val acc = max(accuracy, fix.acc).takeIf { it.isFinite() } ?: 0.0
         reply.put("at", fix.t).put("acc", acc).put("d", near.d).put("km", km)
         if (!settle("way")) return null
-        val sPerM = if (w.distanceM > 0) w.durationS.toDouble() / w.distanceM else 1 / 1.3
-        val eta = fix.t + ((Geo.lengthKm(line) - near.km) * 1000 * sPerM * 1000).roundToLong()
-        return Reroute(walked = walked, etaMs = eta, sPerM = sPerM)
+        val piece =
+            JSONObject()
+                .put("km", Geo.lengthKm(line))
+                .put("metres", w.distanceM)
+                .put("seconds", w.durationS.takeIf { w.distanceM > 0 })
+        val timing =
+            JSONObject()
+                .put("pieces", JSONArray().put(piece))
+                .put("pace", 1.3)
+                .put("doneKm", km - near.km)
+                .put("onKm", near.km)
+                .put("now", now)
+                .put("fixAt", fix.t)
+        val times = trackingRule("walk", timing) as? JSONObject ?: return null
+        return Reroute(walked = walked, etaMs = times.getDouble("eta").roundToLong(), sPerM = times.getDouble("sPerM"))
     }
 
     companion object {

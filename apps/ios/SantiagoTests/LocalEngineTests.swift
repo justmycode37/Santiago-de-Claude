@@ -10,6 +10,12 @@ struct LocalEngineTests {
         try RulesDoor.open()
     }
 
+    @Test func mapBudgetScalesDownOnSmallPhones() {
+        #expect(EngineRoom.ways(2_900_000_000) == 75_000)
+        #expect(EngineRoom.ways(3_700_000_000) == 150_000)
+        #expect(EngineRoom.ways(5_500_000_000) == 0)
+    }
+
     /// A session that answers "<method> <files it has>", once it has what it wants. Used on the engine's own thread alone.
     private nonisolated final class Session: EngineSession {
         private struct Question { var id: UInt64, method: String, alone: Bool, gets = 0, isWithout = false }
@@ -277,17 +283,13 @@ struct LocalEngineTests {
         #expect(w.has("\(own)/shapes/0.bin"))
     }
 
-    @Test(arguments: [true, false]) func whoHasNoServerDoesNotWaitForThePageToBeDrawn(opens: Bool) async {
+    @Test(arguments: [true, false]) func aQueryAtLaunchWaitsForTheForegroundEvent(opens: Bool) async {
         let w = World(), e = w.engine()
         w.change { $0.isOff = true }
-        let app = Task {
-            await e.notYet(60)
-            await e.isInFront(opens)
-        }
-        #expect(await e.ask("Plan", Data(), alone: false) == .none)
-        let answer = await e.ask("Plan", Data(), alone: true)
+        let ask = Task { await e.ask("Plan", Data(), alone: true) }
+        await e.isInFront(opens)
+        let answer = await ask.value
         if case .done(_, let isLive) = answer { #expect(opens && !isLive) } else { #expect(!opens && answer == .none) }
-        await app.value
     }
 
     @Test func aPrivateLinkPointAtLaunchWaitsForTheLocalEngine() async throws {
@@ -296,7 +298,6 @@ struct LocalEngineTests {
         let data = try place.serializedData()
         w.change { $0.replies["CachedReverse"] = .done(data, isLive: false) }
         let app = Task {
-            await e.notYet(60)
             await e.isInFront(true)
         }
         defer { app.cancel() }
@@ -334,53 +335,44 @@ struct LocalEngineTests {
         await Self.until { w.now.looks > looks }
     }
 
-    @Test func whereItIsNotOpenItIsToTryAgain() async throws {
-        let w = World(), e = await w.opened(), server = Server()
-        await e.isInFront(false)
-        await Self.until { !e.isReady }
-        let sides = EngineSides(e, clock: { w.now.t })
-        #expect(try await Self.says(sides, "Plan", server) == "server")
-        await Self.until { w.now.agains == 1 }
-    }
-
-    // MARK: The app and the server
-
-    /// The server beside it: its answer is "server", after `ms`, or it is away.
-    private nonisolated final class Server: Sendable {
-        let asked = Mutex(0), ms = Mutex(0), isOff = Mutex(false), code = Mutex(14)
-        @Sendable func answer() async throws -> Data {
-            asked.withLock { $0 += 1 }
-            try await Task.sleep(for: .milliseconds(ms.withLock { $0 }))
-            if isOff.withLock({ $0 }) { throw KanteError.status(code.withLock { $0 }, message: "no") }
-            return Data("server".utf8)
+    @Test func allQueriesUseTheSessionWhenTheNetworkIsConfigured() async throws {
+        let w = World(), e = await w.opened(), c = KanteClient(baseURL: URL(string: "https://engine.invalid"), local: e)
+        let methods = ["Search", "Reach", "Plan", "Reverse", "Departures", "GetTrip", "Vehicles"]
+        w.change { state in
+            for method in methods { state.replies[method] = .done(Data(), isLive: true) }
         }
-        var times: Int { asked.withLock { $0 } }
+        _ = try await c.search(.with { $0.q = "Bern" })
+        _ = try await c.reach(.init())
+        _ = try await c.plan(.with { $0.from.id = "st:Bern"; $0.from.exact = true; $0.to.id = "st:Thun" })
+        _ = try await c.reverse(.with { $0.station = "st:Bern" })
+        _ = try await c.departures(.init())
+        _ = try await c.trip(.init())
+        _ = try await c.vehicles(.init())
+        #expect(w.now.asked == methods)
+        #expect(w.now.loaded.isEmpty)
     }
-    private static func answer(
-        _ sides: EngineSides,
-        _ method: String,
-        _ request: Data,
-        _ server: Server
-    ) async throws -> Data {
-        try await sides.answer(
-            method,
-            request,
-            read: { if $0 == Data("bad".utf8) { throw URLError(.cannotDecodeRawData) }; return $0 },
-            there: server.answer
-        ).0
-    }
-    private static func says(_ sides: EngineSides, _ method: String, _ server: Server) async throws -> String {
-        text(try await answer(sides, method, Data(), server))
-    }
-    private static func text(_ d: Data) -> String {
-        String(decoding: d, as: UTF8.self)
-    }
+
+    #if !canImport(KanteEngine)
+        @Test func missingRulesRestrictStationQueriesAndNeverDisableLocalSearch() async throws {
+            let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
+            w.change {
+                $0.replies["CachedReverse"] = .done(Data(), isLive: false)
+                $0.replies["Search"] = .done(Data(), isLive: false)
+            }
+            try await Rules.$isShut.withValue(true) {
+                _ = try await c.plan(.with { $0.from.id = "st:Bern"; $0.from.exact = true; $0.to.id = "st:Thun" })
+                _ = try await c.reverse(.with { $0.station = "st:Bern" })
+                _ = try await c.search(.with { $0.q = "Bern" })
+            }
+            #expect(w.now.asked == ["CachedPlan", "CachedReverse", "Search"])
+        }
+    #endif
 
     @Test func personalRequestsUseOnlyTheOpenSession() async throws {
         let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
         w.change {
             $0.replies = ["CachedPlan": .done(Data(), isLive: false), "CachedWalk": .done(Data(), isLive: false),
-                          "CachedRefresh": .servers, "CachedVehicles": .none, "CachedDue": .none, "CachedMatch": .none,
+                          "CachedRefresh": .none, "CachedVehicles": .none, "CachedDue": .none, "CachedMatch": .none,
                           "CachedIdentify": .none, "CachedReverse": .none]
         }
         c.prepare(.with { $0.from.pos.latE7 = 469_500_000 })
@@ -437,103 +429,37 @@ struct LocalEngineTests {
         let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
         let held = Journey(Fx.direct("saved", dep: 10)).asked()
         w.change { $0.replies["CachedRefresh"] = .refused(KanteError.notFound, "reissued") }
-        let refusal = await #expect(throws: KanteError.self) { try await c.refresh([held], localOnly: true) }
+        let refusal = await #expect(throws: KanteError.self) { try await c.refresh([held]) }
         #expect(refusal?.code == KanteError.notFound)
         let data = try Kante_V1_RefreshResponse.with { $0.realtime = true; $0.said = [held.said] }.serializedData()
         w.change { $0.replies["CachedRefresh"] = .done(data, isLive: false) }
-        await #expect(throws: KanteError.self) { try await c.refresh([held], localOnly: true) }
+        await #expect(throws: KanteError.self) { try await c.refresh([held]) }
         #expect(w.now.asked == ["CachedRefresh", "CachedRefresh"])
         #expect(w.now.loaded.isEmpty)
     }
 
-    @Test func aPlanStartsLocallyWhenTheServerHasNotAnswered() async throws {
-        let w = World(), sides = EngineSides(await w.opened()), server = Server()
-        server.ms.withLock { $0 = 60000 }
-        #expect(try await Self.says(sides, "Plan", server) == "Plan  live")
-        #expect(server.times == 1 && !sides.isAlone)
-    }
-
-    @Test func aLocalRefusalKeepsItsCodeWhenTheServerIsGone() async throws {
-        let w = World(), sides = EngineSides(await w.opened()), server = Server()
-        w.change { $0.replies = ["Reach": .refused(KanteError.notFound, "no")] }
-        server.isOff.withLock { $0 = true }
-        let failure = await #expect(throws: KanteError.self) { try await Self.says(sides, "Reach", server) }
-        #expect(failure?.code == KanteError.notFound)
-    }
-
-    @Test func aServerThatIsAskedTooMuchIsNotAway() async throws {
-        let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
-        w.change { $0.isOff = true }
-        server.isOff.withLock { $0 = true }
-        server.code.withLock { $0 = KanteError.resourceExhausted }
-        for times in 1 ... 2 {
-            #expect(try await Self.says(sides, "Plan", server) == "Plan ")
-            #expect(server.times == times)
+    @Test func refusalsAndInvalidOrMissingRepliesStopAtTheSession() async throws {
+        let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
+        w.change {
+            $0.replies = ["Reach": .refused(KanteError.notFound, "no"), "Search": .done(Data([0xff]), isLive: true),
+                          "Vehicles": .done(Data(), isLive: false), "GetTrip": .none]
         }
-        server.isOff.withLock { $0 = false }
-        #expect(try await Self.says(sides, "Search", server) == "server")
-        #expect(!sides.isAlone)
+        let failure = await #expect(throws: KanteError.self) { try await c.reach(.init()) }
+        #expect(failure?.code == KanteError.notFound)
+        await #expect(throws: KanteError.self) { try await c.search(.init()) }
+        await #expect(throws: KanteError.self) { try await c.vehicles(.init()) }
+        await #expect(throws: KanteError.self) { try await c.trip(.init()) }
+        #expect(w.now.asked == ["Reach", "Search", "Vehicles", "GetTrip"])
     }
 
-    @Test func anAnswerThatCannotBeReadIsNone() async throws {
-        let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
-        w.change { $0.replies = ["Reach": .done(Data("bad".utf8), isLive: true)] }
-        server.ms.withLock { $0 = 100 }
-        #expect(try await Self.says(sides, "Reach", server) == "server")
-        #expect(w.now.asked == ["Reach"])
-    }
-
-    @Test func whatIsAskedOfTheServerAloneTellsThatItIsThere() async throws {
-        let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
-        w.change { $0.isOff = true }
-        server.isOff.withLock { $0 = true }
-        #expect(try await Self.says(sides, "Reverse", server) == "Reverse ")
-        server.isOff.withLock { $0 = false }
-        #expect(try await Self.says(sides, "Vehicles", server) == "server")
-        #expect(try await Self.says(sides, "Reverse", server) == "server")
-    }
-
-    @Test func aQuestionNobodyWaitsForStops() async throws {
-        let w = World(), e = await w.opened(), sides = EngineSides(e, clock: { w.now.t }), server = Server()
+    @Test func aTimeoutCancelsTheLocalQuery() async {
+        let w = World(), e = await w.opened(), queries = LocalQueries(e)
         w.change { ($0.wants, $0.slowMs) = (["ground/1"], 30000) }
-        server.ms.withLock { $0 = 100 }
-        #expect(try await Self.says(sides, "Reverse", server) == "server")
-        w.change { $0.wants = [] }
-        #expect(await e.ask("Plan", Data(), alone: false) == Self.done("Plan  live"))
-        #expect(w.now.calledOff == 1)
-    }
-
-    @Test func withoutTheServerTheAppAnswersAndSaysSo() async throws {
-        let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
-        w.change { $0.isOff = true }
-        server.isOff.withLock { $0 = true }
-        #expect(try await Self.says(sides, "Plan", server) == "Plan ")
-        #expect(sides.isAlone && server.times == 1)
-        var told = sides.aloneBegan.makeAsyncIterator()
-        #expect(await told.next() != nil)
-        // It is not asked for a while, but as soon as the phone is online again.
-        #expect(try await Self.says(sides, "Search", server) == "Search ")
-        #expect(server.times == 1)
-        w.change { ($0.isOff, $0.t) = (false, $0.t + 20) }
-        server.isOff.withLock { $0 = false }
-        sides.wake()
-        #expect(try await Self.says(sides, "Search", server) == "server")
-        #expect(!sides.isAlone)
-        w.change { $0.replies = ["GetTrip": Self.done("GetTrip ")] }
-        server.ms.withLock { $0 = 100 }
-        let live = try await sides.answer("GetTrip", Data(), isLiveOnly: true, read: { $0 }, there: server.answer)
-        #expect(Self.text(live.0) == "server" && !live.isTimetable)
-        server.ms.withLock { $0 = 0 }
-        // Nobody can: what the server's silence was is told.
-        w.change { $0.replies = ["Plan": .servers] }
-        server.isOff.withLock { $0 = true }
-        let gone = await #expect(throws: KanteError.self) { try await Self.answer(
-            sides,
-            "Plan",
-            Data(),
-            server
-        ) }
-        #expect(gone?.reason == .down)
+        await #expect(throws: KanteError.self) {
+            try await queries.call("Reverse", Data(), liveOnly: false, within: 0.1) { $0 }
+        }
+        await Self.until { w.now.calledOff == 1 }
+        #expect(w.now.asked == ["Reverse"])
     }
 
     @Test func leftAloneAfterItEndedTwice() {

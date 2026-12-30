@@ -5,6 +5,10 @@ import XCTest
 
 /// A via where the trip gets on or off anyway is said on that stop's own row, never in a second one beside it (apps/web/tests/test_via_row.mts).
 final class ViaHostTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private func at(_ east: Double, _ north: Double = 0) -> CLLocationCoordinate2D {
         .init(
             latitude: 47.3779 + north / 111_195,

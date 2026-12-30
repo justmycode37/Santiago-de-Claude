@@ -1,27 +1,26 @@
 // The card uses the same journey and live answer as the open trip. Its shared name outlives a timetable.
 import { KANTE, type KanteError } from '../engine.ts';
 import { KanteJourney, journeyOf, type Journey, type JourneyRide, type RideTripLive } from '../engine-journey.ts';
-import { CODE, ChangeLevel, type Journey as Plan } from '../kante-api.ts';
+import { CODE, ChangeLevel } from '../kante-api.ts';
 import { held, hear, saidChange, saidLate, saidOf, saidWith } from '../said.ts';
 import { sharedQuery } from '../shared-journey.ts';
 import { SAVED_JOURNEYS, type SavedJourney } from '../saved-places.ts';
-import { snapshotOf } from '../saved-snapshot.ts';
+import { restoreSnapshot, snapshotOf } from '../saved-snapshot.ts';
 import { lineLabel } from '../app/line-ui.ts';
 import { rideTrouble } from '../app/ride-trouble.ts';
-import { GRACE_S } from './now-rules.ts';
+import { cardPlan, GRACE_S } from './now-rules.ts';
 import type { SavedRide, SavedSays } from './saved-card.ts';
 
 const rides = (j: Journey) => j.parts.filter((p): p is JourneyRide => p.type === 'ride');
 function resume(s: SavedJourney) {
   if (!s.snapshot || !s.j.rides) return null;
   try {
-    const plan: Plan & { station: boolean } = JSON.parse(s.snapshot),
-      conn = journeyOf(plan),
+    const plan = restoreSnapshot(s.snapshot);
+    if (!plan) return null;
+    const conn = journeyOf(plan),
       parts = rides(conn);
-    if (!parts.length) return null;
     for (const r of parts)
       for (const [n, leg] of r.legs.entries()) {
-        if (!leg.tripId || !leg.serviceDate || !leg.from || !leg.to) return null;
         const known = (leg as typeof leg & { known?: RideTripLive }).known;
         if (known?.trip) KanteJourney.take(r, n, { realtime: true, trips: [known.trip] }, known.at);
       }
@@ -48,13 +47,13 @@ export function savedTimes(s: SavedJourney) {
       return !!plan && !busy;
     },
     says: (now: number): SavedSays => saysOf(state.saved, plan, now),
-    async refresh(now: number, current: () => boolean) {
+    async refresh(now: number, current: () => boolean, signal?: AbortSignal) {
       if (!plan || busy || !current()) return;
       busy = true;
       state.tried = now;
       const { conn } = plan;
       try {
-        const answer = await KANTE.refresh([held(conn)]),
+        const answer = await KANTE.refresh([held(conn)], false, signal),
           said = answer?.said[0],
           parts = rides(conn);
         if (!current()) return;
@@ -70,7 +69,15 @@ export function savedTimes(s: SavedJourney) {
         if (retried) return void (plan = null);
         // A timetable may reissue trip IDs. Only the engine's wanted journey is the one saved.
         const j = s.j,
-          options = await KanteJourney.plans(j.from.lngLat, j.to, sharedQuery(j), { rides: j.rides }, j.via);
+          options = await KanteJourney.plans(
+            j.from.lngLat,
+            j.to,
+            sharedQuery(j),
+            { rides: j.rides },
+            j.via,
+            false,
+            cardPlan(signal),
+          );
         if (!current()) return;
         retried = true;
         if (!options?.shared || !saidWith(rides(options.shared)[0])?.leave) return void (plan = null);

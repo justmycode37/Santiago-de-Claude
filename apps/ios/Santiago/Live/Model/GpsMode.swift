@@ -1,17 +1,9 @@
 import Foundation
 
 /// How closely GPS is asked for while a journey is followed: as little as the step under way allows, for the battery.
-nonisolated enum GpsMode: Sendable, Equatable {
-    /// Not followed, arrived, or long over: only what the app on screen needs.
-    case off
-    /// The trip starts within the hour and the app is out of sight: a place to about 100 m, looked at now and then. It is asked for
-    /// without a break, also of a phone that lies still: that keeps the app running until the trip starts (iOS lets nothing begin in the background).
-    case coarse
-    /// On board with stops to go, out of sight: ten metres are enough.
-    case ride
-    /// On foot, at a stop, soon to get off, or with the app on screen.
-    case precise
+typealias GpsMode = AppWire.Tracking
 
+nonisolated extension AppWire.Tracking {
     static let coarseAheadS = 3600.0
     /// A ride counts as long while there is more than this left of it.
     static let rideLeftS = 180.0, rideLeftKm = 1.5

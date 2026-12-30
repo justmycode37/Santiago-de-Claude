@@ -1,8 +1,13 @@
+import { uicOf } from './station-identity.ts';
 import { reloadAction, showToast } from './toast.ts';
 import { load, reloadNote } from './lazy.ts';
 import { sensorNeedsAsking } from './compass.ts';
+import { STARTUP } from './startup-policy.ts';
+import { nowMs } from './now.ts';
+import { swissDate } from './swiss-time.ts';
 import { isRailLayout } from './station-layout.ts';
-import { loadRules } from './rules.ts';
+import { loadRules, rulesNow } from './rules.ts';
+import { pendingReadings, repeatSign, type SignFix } from './sight.ts';
 import type { StationJourneyWalk, StationRoute, StationRouteEndpoint, StationRoutePrefs } from './station-route.ts';
 import type { StationRouteResult, StationRouteStep, StationRouteWhy } from './station-route.ts';
 import type {
@@ -74,15 +79,18 @@ interface NavSession {
   filter: IndoorFilter | null;
   sensors: IndoorSensors | null;
   open: boolean;
-  retainTimer?: number;
+  day: string;
+  retained?: { at: number; wall: number; timer: number };
   live: boolean;
   fromKey?: string;
   pendingRoute?: StationRouteResult | null;
+  seenSigns?: Record<string, number>;
+  waiting?: { text: string; at: number }[];
+  signFix?: SignFix;
+  far?: number | null;
 }
 const scripts = new Map<string, Promise<void>>(),
-  listeners: Heard[] = [],
-  scans: ScanTextDetail[] = [],
-  recentSigns = new Map<string, number>();
+  listeners: Heard[] = [];
 const fail = (msg: string): never => {
   throw new Error(msg);
 };
@@ -119,7 +127,7 @@ let ses: NavSession | null = null,
   away = false,
   lastPush = 0,
   pushTimer: number | null = null;
-let lastGps: { u: Station3DUser; at: number; got: number } | null = null,
+let lastGps: { u: Station3DUser; at: number; wall: number; got: number } | null = null,
   pendingSigns: { text: string; at: number }[] = [];
 export const readySolid = (): Promise<void> =>
   (indexP ||= retryable(
@@ -152,10 +160,7 @@ const recent = (u: Station3DUser | null) => !u || u.at == null || Date.now() - u
   svOpen = () => !!view?.isOpen(),
   nowS = () => performance.now() / 1000;
 const PUSH_MS = 250,
-  RETAIN_MS = 10 * 60e3,
   FAR_M = 300,
-  SIGN_REPEAT_MS = 15e3,
-  PENDING_SIGN_MS = 120e3,
   GPS_FRESH_MS = 60e3;
 const outside = ({ raw: { bbox: b } }: IndoorModel, x: number, y: number) =>
   b ? Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3])) : 0;
@@ -178,17 +183,34 @@ function navPush(due = false, makeLive = false) {
     }))(ses.filter.estimate());
 }
 function closeSession(destroy: boolean) {
-  if (!ses) return;
-  [pushTimer, ses.retainTimer].forEach((t) => clearTimeout(t ?? undefined));
-  if (!destroy)
-    return (
-      ([pushTimer, ses.open, ses.retainTimer] = [null, false, setTimeout(() => closeSession(true), RETAIN_MS)]),
-      Station3D.setUser(lastGps?.u ?? null)
-    );
-  try {
-    ses.sensors?.stop();
-  } catch {}
-  [pushTimer, ses, away] = [null, null, false];
+  if (!ses || (!destroy && !ses.open)) return;
+  clearTimeout(pushTimer ?? undefined);
+  pushTimer = null;
+  clearTimeout(ses.retained?.timer);
+  ses.sensors?.stop();
+  ses.sensors = null;
+  if (!destroy) Station3D.setUser(lastGps?.u ?? null);
+  if (!destroy && ses.filter && !away) {
+    const parked = ses;
+    parked.open = false;
+    parked.signFix = undefined;
+    const timer = setTimeout(() => {
+      if (ses === parked && parked.retained?.timer === timer) closeSession(true);
+    }, STARTUP.indoorRetentionMs);
+    parked.retained = { at: performance.now(), wall: Date.now(), timer };
+    return;
+  }
+  ses.filter?.close();
+  [ses, away] = [null, false];
+}
+// A sleeping browser may deliver the timer late. Consult Rust before using any parked state.
+function expireSession(key = ses?.key) {
+  if (!ses?.retained) return;
+  // Some browsers pause performance.now during system sleep. A reset of the monotonic clock is invalid.
+  const elapsed = performance.now() - ses.retained.at,
+    elapsedMs = elapsed < 0 ? elapsed : Math.max(elapsed, Date.now() - ses.retained.wall),
+    sameStation = key === ses.key && ses.day === swissDate(nowMs());
+  if (rulesNow()?.<boolean>('indoor', { retain: { elapsedMs, sameStation } }) !== true) closeSession(true);
 }
 function journeyPrior(route: StationRouteResult | null | undefined) {
   if (!ses?.filter || away || !route?.fromStop || !route.points?.length) return;
@@ -202,7 +224,7 @@ function journeyPrior(route: StationRouteResult | null | undefined) {
     ses.filter.prior({ x, y, r: 60, li });
 }
 const startSensors = () =>
-  !ses?.filter || ses.sensors || !indoor.loc
+  !ses?.open || !ses.filter || ses.sensors || !indoor.loc
     ? Promise.resolve(ses?.sensors?.state ?? null)
     : (ses.sensors = new indoor.loc.Sensors(ses.filter, {
         onRaw: (type, d) => {
@@ -212,58 +234,118 @@ const startSensors = () =>
       })).start();
 async function navOpened(info: Station3DEventMap['open']) {
   if (!info?.key || isRailLayout(info.key)) return void (info?.key && closeSession(true));
-  if (ses?.key === info.key)
-    return (
-      clearTimeout(ses.retainTimer),
-      (ses.open = true),
-      !ses.filter ? void (ses.pendingRoute = info.route) : (journeyPrior(info.route), navPush())
-    );
+  expireSession(info.key);
+  const day = swissDate(nowMs());
+  if (ses?.key === info.key && ses.day === day) {
+    const pause = ses.retained;
+    clearTimeout(pause?.timer);
+    ses.retained = undefined;
+    ses.open = true;
+    if (!ses.filter) return void (ses.pendingRoute = info.route);
+    if (pause) {
+      const t = nowS(),
+        dt = Math.max(t - pause.at / 1000, (Date.now() - pause.wall) / 1000);
+      if (dt > 3) ses.filter.gap(t, dt);
+      replayGps();
+      if (!sensorNeedsAsking('motion') && !sensorNeedsAsking('orientation')) startSensors();
+    }
+    handOverSigns();
+    journeyPrior(info.route);
+    navPush();
+    return;
+  }
   closeSession(true);
   if (!indoor.loc) return;
-  const mine: NavSession = (ses = { key: info.key, model: null, filter: null, sensors: null, open: true, live: false });
-  const model = await indoor.loc.load(info.key, undefined, Station3D.loadData);
+  const mine: NavSession = (ses = {
+    key: info.key,
+    day,
+    model: null,
+    filter: null,
+    sensors: null,
+    open: true,
+    live: false,
+  });
+  const [model] = await Promise.all([
+    indoor.loc.load(info.key, undefined, Station3D.loadData),
+    loadRules().catch(() => undefined),
+  ]);
   if (ses !== mine || !model) return void (ses === mine && (ses = null));
   const pending = mine.pendingRoute;
   Object.assign(mine, { model, filter: new indoor.loc.Filter(model).on(() => navPush()), pendingRoute: null });
-  if (lastGps && performance.now() - lastGps.at < GPS_FRESH_MS) navSetUser(lastGps.u, lastGps.at, true);
   journeyPrior(pending || info.route);
-  for (const p of pendingSigns.splice(0)) if (Date.now() - p.at < PENDING_SIGN_MS) navSign(p.text);
+  handOverSigns();
+  replayGps();
   if (!sensorNeedsAsking('motion') && !sensorNeedsAsking('orientation')) startSensors();
+}
+function replayGps() {
+  if (!lastGps) return;
+  const elapsed = performance.now() - lastGps.at,
+    age = Math.max(elapsed, Date.now() - lastGps.wall);
+  if (elapsed < 0 || age >= GPS_FRESH_MS) lastGps = null;
+  else navSetUser(lastGps.u, performance.now() - age, true);
 }
 function navSetUser(u: Station3DUser | null, at?: number, replay?: boolean) {
   if (at != null && !replay && lastGps && lastGps.got >= at) return;
   const got = at ?? performance.now(),
     taken = u?.at != null ? Math.min(got, performance.now() - Math.max(0, Date.now() - u.at)) : got;
-  if (u?.ll && !replay) lastGps = { u, at: taken, got };
-  if (!ses?.filter || !u?.ll) return void (!(ses?.open && ses.filter) && Station3D.setUser(u));
+  if (u?.at != null && u.at > Date.now()) return;
+  if (u?.ll && !replay) lastGps = { u, at: taken, wall: Date.now() - (performance.now() - taken), got };
+  if (!ses?.open || !ses.filter || !u?.ll) return void (!(ses?.open && ses.filter) && Station3D.setUser(u));
   const [lon, lat] = u.ll,
     [x, y] = ses.model!.fromLngLat(lon, lat),
-    wasAway = away;
-  if ((away = outside(ses.model!, x, y) - (u.accuracy || 0) > FAR_M)) return Station3D.setUser(u);
-  if (!ses.open) Station3D.setUser(u);
+    wasAway = away,
+    distance = outside(ses.model!, x, y);
+  if (ses.signFix && taken / 1000 < ses.signFix.at) return;
+  ses.signFix = { at: taken / 1000, accuracy: u.accuracy, outside: ses.model!.raw.bbox ? distance : undefined };
+  if ((away = distance - (u.accuracy || 0) > FAR_M)) {
+    admitSigns();
+    return Station3D.setUser(u);
+  }
   recorder?.add('gps', { lon, lat, acc: u.accuracy });
   ses.filter.gps({ t: nowS(), lon, lat, acc: u.accuracy || 30 });
   if (wasAway) lastPush = 0;
   navPush(false, performance.now() - taken < GPS_FRESH_MS);
+  admitSigns();
+}
+function handOverSigns() {
+  if (!ses?.filter || !pendingSigns.length) return;
+  ses.waiting = [...(ses.waiting ?? []), ...pendingSigns.splice(0)];
+  admitSigns();
+}
+function admitSigns() {
+  const ask = rulesNow();
+  if (!ask || !ses?.filter) return;
+  const decision = pendingReadings(ask, ses.waiting ?? [], performance.now(), ses.signFix, ses.far);
+  ses.waiting = decision.keep;
+  ses.far = decision.far;
+  for (const p of decision.take) applySign(p.text, p.at, decision.weight);
 }
 function navSign(text: string | null | undefined, at?: number): IndoorNavSign | null {
-  if (!text) return null;
-  if (!ses?.filter || !indoor.sign)
-    return (
-      (pendingSigns = pendingSigns
-        .filter((p) => Date.now() - p.at < PENDING_SIGN_MS)
-        .concat({ text, at: at || Date.now() })
-        .slice(-5)),
-      null
-    );
-  const key = indoor.sign.norm(text),
-    t = performance.now(),
+  const ask = rulesNow();
+  if (!text || !ask) return null;
+  const now = performance.now(),
+    when = now - (at == null ? 0 : Date.now() - at);
+  if (!ses?.open || !ses.filter || !indoor.sign) {
+    pendingSigns = pendingReadings(ask, [...pendingSigns, { text, at: when }], now).keep;
+    return null;
+  }
+  return applySign(text, when);
+}
+function applySign(text: string, at: number, weight?: number): IndoorNavSign | null {
+  const ask = rulesNow();
+  if (!ask || !ses?.filter || !indoor.sign) return null;
+  const t = nowS(),
+    answer = repeatSign(ask, ses.seenSigns ?? {}, indoor.sign.norm(text), t, at / 1000),
     r = indoor.sign.match(text, ses.model!);
-  for (const [k, seenAt] of recentSigns) if (t - seenAt > SIGN_REPEAT_MS) recentSigns.delete(k);
-  if (recentSigns.has(key)) return Object.assign(r, { repeated: true });
-  recentSigns.set(key, t);
-  recorder?.add('sign', { text, explain: r.explain });
-  if (r.observations.length) indoor.sign.apply(ses.filter, r, nowS()), navPush(false, true);
+  ses.seenSigns = answer.seen;
+  if (answer.repeated) return Object.assign(r, { repeated: true });
+  if (weight == null) recorder?.add('sign', { text, explain: r.explain });
+  if (r.observations.length) {
+    const match =
+      weight == null ? r : { ...r, observations: r.observations.map((o) => ({ ...o, strength: o.strength * weight })) };
+    indoor.sign.apply(ses.filter, match, t);
+    navPush(false, weight == null);
+  }
   return r;
 }
 export const INDOORNAV = {
@@ -271,30 +353,35 @@ export const INDOORNAV = {
   sign: navSign,
   startSensors,
   attach: navOpened,
+  detach: () => closeSession(false),
   here: (o: { level: number; xy?: XY }) =>
-    ses?.filter &&
+    ses?.open &&
+    ses.filter &&
     o &&
     (ses.filter.prior({ level: o.level, x: o.xy?.[0], y: o.xy?.[1], r: o.xy ? 15 : 60 }), navPush(false, true)),
   record: (): IndoorRecorder => (recorder = new indoor.loc!.Recorder({ key: ses?.key ?? null })),
   stopRecording: (): IndoorRecorder | null => ((r) => ((recorder = null), r))(recorder),
   exportLog: (r?: IndoorRecorder | null): Blob =>
     new Blob([JSON.stringify((r || recorder)!.toJSON())], { type: 'application/json' }),
-  state: (): IndoorNavState => ({
-    active: !!ses?.filter,
-    open: !!ses?.open,
-    live: !!ses?.live,
-    away,
-    key: ses?.key ?? null,
-    sensors: ses?.sensors?.state ?? null,
-    estimate: ses?.filter?.estimate() ?? null,
-  }),
-  _filter: (): IndoorFilter | null => ses?.filter ?? null,
+  state: (): IndoorNavState => {
+    expireSession();
+    return {
+      active: !!ses?.filter,
+      open: !!ses?.open,
+      live: !!ses?.live,
+      away,
+      key: ses?.key ?? null,
+      sensors: ses?.sensors?.state ?? null,
+      estimate: ses?.filter?.estimate() ?? null,
+    };
+  },
+  _filter: (): IndoorFilter | null => {
+    expireSession();
+    return ses?.filter ?? null;
+  },
 };
 window.addEventListener('scan:text', ((e: CustomEvent<ScanTextDetail>) => {
-  if (e.detail?.text)
-    indoor.nav
-      ? navSign(e.detail.text, e.detail.at)
-      : scans.push({ text: e.detail.text, at: e.detail.at || Date.now() });
+  if (e.detail?.text) navSign(e.detail.text, e.detail.at);
 }) as EventListener);
 const loadIndoor = () =>
   (indoorP ||= Promise.all([
@@ -313,7 +400,7 @@ const loadIndoor = () =>
       if (!indoor.nav) {
         indoor.nav = INDOORNAV;
         Station3D.on('open', navOpened);
-        Station3D.on('close', () => closeSession(false));
+        Station3D.on('close', INDOORNAV.detach);
         Station3D.on('opening', (o) => {
           if (ses?.open && o && ses.key !== o.key) closeSession(false);
         });
@@ -328,7 +415,6 @@ const loadIndoor = () =>
         );
       }
       if (user !== undefined && recent(user)) INDOORNAV.setUser(user, userAt);
-      scans.splice(0).forEach((s) => navSign(s.text, s.at));
       if (lastOpen && svOpen()) INDOORNAV.attach(lastOpen);
     })
     .catch((e) => ((indoorP = null), console.warn(e.message))));
@@ -390,7 +476,11 @@ function failed(
 export const Station3D = {
   /** Has the router's file ready for the first route. stationRouter() stays null until a model is loaded: the trams on the map go by it. */
   fetchRouter: (): void => void fetchRouter().catch(() => {}),
-  has: (uic: string | number): string | null => window.STATION3D_INDEX?.[String(uic)] || null,
+  has(id: string | number): string | null {
+    const index = window.STATION3D_INDEX;
+    if (!index) return null;
+    return index[String(id)] ?? index[uicOf(String(id)) ?? ''] ?? null;
+  },
   open(opts: Station3DOpenOptions): void {
     wanted = opts;
     loadRenderer();

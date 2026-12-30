@@ -14,7 +14,7 @@
             "outside-live": { _, uic in
                 let stop = OutsideStop(uic: uic.isEmpty ? "8507000" : uic, name: "Bern"), now = Date.now
                 let board = KeptBoard(tried: now).after(
-                    await OutsideBoard.load(stop, engine: OwnServer.address),
+                    await OutsideBoard.load(stop, client: .shared),
                     now: now
                 )
                 show { WidgetWall(mode: .fullColor, board: BoardShown(stop: stop, board: board, words: .own, now: now))

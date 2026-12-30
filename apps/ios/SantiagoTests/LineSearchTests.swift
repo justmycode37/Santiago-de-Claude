@@ -4,6 +4,10 @@ import XCTest
 
 /// Lines typed into the search (the web's cases: apps/web/tests/test_live_transit.mts "Vehicle picker").
 final class LineSearchTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private func line(_ name: String, _ category: String, _ mode: Kante_V1_Mode, _ op: String = "X") -> Kante_V1_Line {
         var l = Kante_V1_Line()
         (l.name, l.category, l.mode, l.operator) = (name, category, mode, op)

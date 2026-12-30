@@ -687,11 +687,11 @@ struct TripBadge: View {
         let shape = RoundedRectangle(cornerRadius: isCompact ? 5 : 6, style: .continuous), isPlain = ink.isPlain
         let c = LineColor(
             bg: badge.background,
-            fg: badge.foreground,
-            line: badge.background,
+            darkEdge: badge.edge,
             darkLine: badge.background,
             edge: badge.lightEdge,
-            darkEdge: badge.edge
+            fg: badge.foreground,
+            line: badge.background
         )
         let edge = LineColors.edge(c, dark: scheme == .dark, strong: contrast == .increased)
         Text(verbatim: badge.label)

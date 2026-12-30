@@ -1,8 +1,8 @@
 # How the native app is built
 
-Santiago for iPhone, written in Swift for iOS 26: SwiftUI, MapLibre, SceneKit, ARKit, Vision, Core ML, ActivityKit and
-WidgetKit, over the team's Kante engine. There is no web view. The web app (`apps/web/src/`, `docs/`) is the specification: the
-same features, words, numbers and thresholds, shown the way an Apple app would show them.
+Santiago for iOS 26 uses SwiftUI, MapLibre, SceneKit, ARKit, Vision, Core ML, ActivityKit and WidgetKit.
+The [shared Rust client](engine.md) runs on the phone. Swift adapts its results to Apple APIs and manages
+storage, device sensors, file downloads and UI lifecycles. The web and Android apps use the same client.
 
 ## Parts
 
@@ -117,10 +117,16 @@ scripts/mac-tests.sh                 # before a merge, if you have a Mac: the pu
 scripts/mac-tests.sh main            # after it: finish the full set, including the slower checks
 ```
 
-Without a Mac, none of this is needed for a merge ([rule 8](../../../docs/repository.md#the-rules)): GitHub runs the iPhone tests of a pull request, and
-its merge does not wait for that queue.
+GitHub builds one simulator test bundle for all jobs on the same commit. [The test selector](../scripts/ci-tests.py)
+runs seven common interactions plus the affected screens on pull requests. SwiftPM covers the logic suites once.
+The simulator also exercises native integrations, platform-specific code and selected Rust bindings.
+Map and engine changes include the exhaustive geometry tests.
 
-With one, `mac-tests.sh` runs all of them: no scripts of one's own beside it, and no files copied there. It takes one commit at
+The nightly run at 02:23 UTC and a manual iOS run with `only=all` include both full test hosts and all enabled UI tests.
+Changes to the test selection or workflow and an unavailable diff also trigger full coverage.
+The tour and one sheet gesture still require the separate Mac run.
+
+On a Mac, `mac-tests.sh` runs the suite. It takes one commit at
 a time, fetched from GitHub, and ends with `PASSED`, `FAILED` or `STOPPED` and the reason. `mac-tests.sh status` shows the line.
 Queue the combined branch once it is ready. A newer commit replaces its own branch's ticket. Other branches wait their turn,
 including when the full run is under way. The worker picks up script updates between jobs.

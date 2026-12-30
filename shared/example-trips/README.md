@@ -14,13 +14,13 @@ stored, and the time is fixed in each example.
 
 - `example.json`: `about` in a sentence, `now` (Swiss time), `from`, `to`, `via`, `leave` or `arrive`, `settings`; `live` and `later`: made-up delays, cancellations and other
   platforms, and what is heard later while the trip is open; `open`: which trip is
-  opened (else the best one). `shows`: **what every app must show**. `differs`: where one app is known to show something else. `own`: what only one app says.
+  opened (else the best one). `shows`: **what every app must show**.
 - `question-n.bin`, `answer-n.bin`, `news-n.bin`: what the app asks (`PlanRequest`), the engine's answer (`PlanResponse`) and its later news of a train (`Trip`), in the engine's own
   format. `fresh-1.bin`: what every trip of the answers says after that news (`RefreshResponse`, without the trains: they are the news). `refused.json`: the engine finds no way. These are made, not written.
 
-`made.json` lists the examples. `known-differences.json` lists the differences between the apps that are known, each with which app is right. A single difference stands in
-the example (`differs`: which app, `at` which place in `shows`, what it shows; `null`: nothing). One that is the same everywhere stands there as `always`: `null` means the
-app leaves it out, `"*"` that it shows something of its own there (what exactly stands in each example's `own`), else its words for the others' words.
+`made.json` lists the examples. Every client compares its output directly with the same `shows` object.
+The tests reject platform-specific overrides. The shared checks include the shortest change interval, overnight
+arrival markers, platform sectors, the departure day, and warnings about long walks, moved platforms and boarding access.
 
 ## When a test fails
 
@@ -30,11 +30,6 @@ It prints `place: what must be shown | what is shown`.
 
 - **You didn't mean to change it**: it is a bug.
 - **You meant to**: change the other two apps too, then write the new text into `shows` (`npm run examples -- accept <example>` does it from the website). Read the difference in git.
-- **The other apps can't follow yet**: add the difference to `known-differences.json` and to `differs`. A difference that is gone fails the test as well, so take it out then.
-
-What only Android says (`own`) is written down from its test with `npm run examples -- own <example>`; what only the iPhone app says is written by hand.
-
-Never change `shows` only so that a test passes.
 
 ## When the engine or its schema changes
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Looper
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -30,6 +31,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -42,6 +44,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VehicleStepTimingTest {
+    @get:Rule val rules = SharedRules.use()
+
     private class InlineWork : CoroutineDispatcher() {
         val tasks = ArrayDeque<Runnable>()
 

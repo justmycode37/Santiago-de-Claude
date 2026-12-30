@@ -4,3 +4,4 @@ build/
 *.xcuserstate
 .swiftpm/
 KanteEngine/KanteEngine.xcframework
+/Santiago/Kante/Generated/engine.pb.swift

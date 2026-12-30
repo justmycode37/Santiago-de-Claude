@@ -2,118 +2,30 @@ import Foundation
 
 /// The engine as the search asks it (a stand-in in the tests).
 nonisolated protocol SearchEngine: Sendable {
-    /// False when it is switched off, and for half a minute after it did not answer.
+    /// The app has a local session, including one still opening.
     var isAvailable: Bool { get }
-    /// The server does not answer, and the engine in the app does: that knows stops, addresses and names, but no places by their kind.
-    var isAlone: Bool { get }
-    /// What it said of itself; nil until it has.
-    var knownMeta: Kante_V1_Meta? { get }
-    @discardableResult func ready() async -> Kante_V1_Meta?
     /// `quiet`: asked while typing, a failure says nothing about the engine.
     func search(_ r: Kante_V1_SearchRequest, quiet: Bool) async throws -> Kante_V1_SearchResponse
     func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place
 }
 
-/// The app's engine client for the search, with the web client's rest after a failure (apps/web/src/engine.ts `available`).
-nonisolated final class LiveSearchEngine: SearchEngine, @unchecked Sendable {
-    static let restS = 30.0
+nonisolated final class LiveSearchEngine: SearchEngine {
     private let client: KanteClient
-    private let lock = NSLock()
-    private var downAt: Double?
 
     init(_ client: KanteClient) {
         self.client = client
     }
 
-    private static var now: Double { ProcessInfo.processInfo.systemUptime }
-    /// (the engine in the app goes on while the server rests)
-    var isAvailable: Bool {
-        client
-            .baseURL != nil &&
-            (client.sides?.local.isReady == true || lock
-                .withLock { downAt.map { Self.now - $0 >= Self.restS } ?? true })
-    }
-    var isAlone: Bool { client.sides?.isAlone == true }
-    var knownMeta: Kante_V1_Meta? { client.knownMeta }
-    func ready() async -> Kante_V1_Meta? {
-        await client.ready()
-    }
-    /// The device is online again: the engine is asked again at once.
+    var isAvailable: Bool { client.local != nil }
     func wake() {
-        lock.withLock { downAt = nil }
         client.wake()
     }
 
-    func search(_ r: Kante_V1_SearchRequest,
-                quiet: Bool) async throws
-        -> Kante_V1_SearchResponse
-    {
-        try await call(quiet) { try await self.client.search(r) }
+    func search(_ r: Kante_V1_SearchRequest, quiet: Bool) async throws -> Kante_V1_SearchResponse {
+        try await client.search(r)
     }
-    func reverse(_ r: Kante_V1_ReverseRequest) async throws
-        -> Kante_V1_Place
-    {
-        // A missing local address says nothing about the search server.
+    func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place {
         try await client.reverse(r)
-    }
-
-    private func call<T>(_ quiet: Bool, _ ask: () async throws -> T) async throws -> T {
-        do {
-            let answer = try await ask()
-            lock.withLock { downAt = nil }
-            return answer
-        } catch {
-            switch (error as? KanteError)?.reason {
-            case .refused: lock.withLock { downAt = nil }
-            case .down where !quiet: lock.withLock { downAt = Self.now }
-            default: break
-            }
-            throw error
-        }
-    }
-}
-
-/// The public services the search falls back on while the server is away (swisstopo, Photon, OpenStreetMap, Wikidata), as one function.
-nonisolated struct SearchWeb: Sendable {
-    /// The body of an answer with a status of 200 … 299.
-    var get: @Sendable (_ url: URL, _ timeout: TimeInterval) async throws -> Data
-
-    /// Bytes of an answer. (Most have some 50 kB; what Wikidata knows of 40 cities is far more.)
-    static let maxBytes = 64 << 20
-
-    static let live = SearchWeb { url, timeout in
-        var request = URLRequest(url: url)
-        request.timeoutInterval = timeout
-        let (data, response) = try await SearchHTTP.session.data(for: request, upTo: maxBytes)
-        try SearchHTTP.check(response)
-        return data
-    }
-}
-
-/// The search's shared HTTP: one session, a generic client name, the device's language.
-nonisolated enum SearchHTTP {
-    static let session: URLSession = {
-        // Nothing asked (what you typed, near where) is kept on disk, and no cookie tells these services it is you again.
-        let c = URLSessionConfiguration.ephemeral
-        c.urlCache = nil
-        c.httpShouldSetCookies = false
-        c.httpCookieAcceptPolicy = .never
-        c.timeoutIntervalForRequest = 8
-        c.httpAdditionalHeaders = ["User-Agent": "Santiago-iOS"]
-        return URLSession(configuration: c)
-    }()
-
-    struct Failure: Error { var status: Int }
-
-    static func check(_ response: URLResponse) throws {
-        if let http = response as? HTTPURLResponse,
-           !(200 ..< 300).contains(http.statusCode) { throw Failure(status: http.statusCode) }
-    }
-
-    /// The device's language when it is one of `supported`, else English.
-    static func language(of supported: [String]) -> String {
-        let code = Locale.current.language.languageCode?.identifier ?? "en"
-        return supported.contains(code) ? code : "en"
     }
 }
 

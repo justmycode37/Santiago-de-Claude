@@ -1,3 +1,4 @@
+import * as Feed from '../src/feed-wire.ts';
 // Live transit tests: ride detection, live vehicle glide/layout/roads/tunnels/MVT, GPS filter, vehicle picker, single-flight fetch, line colors & alight buzz.
 import { create } from '@bufbuild/protobuf';
 import { RIDE_DETECT, type RideCandidate } from '../src/app/ride-detect.ts';
@@ -19,9 +20,12 @@ import {
   type LayoutVehicle,
 } from '../src/live.ts';
 import { DrawnLines, MAX_TILES, layRoad, lineTiles, railTunnels, tileLines } from '../src/live-lines.ts';
-import { GpsFilter, GPS_FILTER, speedOf } from '../src/gps-filter.ts';
+import { GpsFilter, speedOf } from '../src/gps-filter.ts';
 import { categoryMode, colorsOf, contrast, lineColorOf, routeColors } from '../src/line-colors.ts';
-import { LINE_COLOR_DATA } from '../src/line-color-data.ts';
+import { readFileSync } from 'node:fs';
+const LINE_COLOR_DATA: Record<string, Record<string, string>> = JSON.parse(
+  readFileSync(new URL('../../../engine/rust/crates/line/src/line-colors.json', import.meta.url), 'utf8'),
+);
 import { BUZZ, buzzAtStop, buzzDue } from '../src/announce.ts';
 import { distKm, tileKey, tileLat, tileLng } from '../src/geo.ts';
 import {
@@ -42,6 +46,7 @@ import {
   C,
   assert,
   check,
+  deepEq,
   eq,
   finish,
   group,
@@ -100,6 +105,23 @@ await testAsync('one local batch keeps fix and trip indices and uses the origina
   eq(RIDE_DETECT.snapshot(ask, fixes, cands[1], now)?.match.nextSeq, 7);
   eq(calls, ['ride', 'ride', 'ride']);
 });
+
+group('Local vehicle feed');
+await testAsync(
+  'public views use snapshots, private views read cached files and hidden or offline views stop',
+  async () => {
+    const rules = await loadRules();
+    const select = (publicView: boolean, connected = true, active = true) =>
+      Feed.select(rules, { publicView, connected, active, current: 'poll' });
+    deepEq(select(true), { mode: 'poll', cancel: false });
+    deepEq(select(false), { mode: 'cached', cancel: true });
+    deepEq(select(true, false), { mode: 'stop', cancel: true });
+    deepEq(select(true, true, false), { mode: 'stop', cancel: true });
+    const poll = (ok: boolean, empty = false) => Feed.poll(rules, { failures: 0, ok, empty });
+    eq(poll(true).waitMs, 15000);
+    assert(poll(false).waitMs < 15000 && poll(true, true).waitMs < 15000);
+  },
+);
 
 group('Live vehicles: glide, layout, roads & vector tiles');
 test('glide, hopPointAt, wayShare, line refiner, and bodyAt', () => {
@@ -214,6 +236,25 @@ test('glide, hopPointAt, wayShare, line refiner, and bodyAt', () => {
       Math.abs(polyLen(bodyAt(st, 0, 40)!) - 40) < 0.5 &&
       bodyAt({ ...st, onward: undefined }, 0, 40) === null,
   );
+});
+
+test('an unlocated answer leaves other vehicles in the batch at their own positions', () => {
+  const layout = new VehicleLayout<LayoutVehicle>(),
+    base = { serviceDate: 'd', line: { mode: Mode.TRAM }, dep: 0, arr: 100, t: 0 },
+    from = C([7.44, 46.95]),
+    to = C([7.45, 46.95]);
+  layout.step(
+    [
+      { ...base, tripId: 'moving', from, to },
+      { ...base, tripId: 'missing' },
+      { ...base, tripId: 'standing', point: to },
+    ],
+    50,
+    0,
+  );
+  eq(layout.shown.size, 2);
+  near(layout.shown.get('moving|d')!.f, 0.5, 1e-9);
+  near(layout.shown.get('standing|d')!.ll[0], 7.45, 1e-9);
 });
 
 test('VehicleLayout tram makes, stop bars, queueing, road snapping, tunnels & MVT tiles', () => {
@@ -637,7 +678,7 @@ test('precise pass-through, coarse smoothing, turning, train speed, outliers & g
         n = rnd() * 120,
         r = up(f3, e, n, 70, k, 0);
       if (k > 10) [rawSum, keptSum] = [rawSum + Math.hypot(e, n), keptSum + off(r.ll, 0, 0)];
-      floorOk &&= r.acc >= GPS_FILTER.MIN_M && r.acc <= 70 + 1e-9;
+      floorOk &&= r.acc >= 8 && r.acc <= 70 + 1e-9;
     }
     if (k <= 100) {
       const [e, n] = k <= 60 ? [1.4 * k, 0] : [84, 1.4 * (k - 60)],

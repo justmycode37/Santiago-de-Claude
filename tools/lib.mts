@@ -14,7 +14,8 @@ import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { createClient, type Client } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
-import { Engine } from '../apps/web/src/gen/kante/v1/engine_pb.js';
+import { Engine, LocalEngine } from '../apps/web/src/gen/kante/v1/engine_pb.js';
+import { local } from '../engine/client/local.mjs';
 
 export type R = Record<string, any>;
 export interface LatLon {
@@ -169,27 +170,24 @@ export function spatialGrid<T>(items: Iterable<T>, cell: number, xy: (t: T) => [
     },
   };
 }
-export const kanteClient = (
+export function kanteClient(
   baseUrl: string,
   agent = 'santiago-de-claude-tools/1.0',
   doFetch = fetch,
-): Client<typeof Engine> =>
-  createClient(
-    Engine,
-    createGrpcWebTransport({
-      baseUrl,
-      useBinaryFormat: true,
-      fetch: (in0, init) =>
-        doFetch(in0, {
-          ...init,
-          headers: new Headers([
-            ...new Headers(init?.headers),
-            ['User-Agent', agent],
-            ['Accept-Encoding', 'gzip, deflate, br'],
-          ]),
-        }),
-    }),
-  );
+): Client<typeof Engine> & Client<typeof LocalEngine> & { close(): void } {
+  const download: typeof fetch = (input, init) =>
+    doFetch(input, {
+      ...init,
+      headers: new Headers([
+        ...new Headers(init?.headers),
+        ['User-Agent', agent],
+        ['Accept-Encoding', 'gzip, deflate, br'],
+      ]),
+    });
+  const session = local(baseUrl, download);
+  const remote = createClient(Engine, createGrpcWebTransport({ baseUrl, useBinaryFormat: true, fetch: download }));
+  return { ...remote, ...createClient(LocalEngine, session), close: session.close };
+}
 export const readJson = <T,>(f: string): T =>
   JSON.parse((f.endsWith('.gz') ? zlib.gunzipSync(fs.readFileSync(f)) : fs.readFileSync(f)).toString('utf8')) as T;
 export const writeJson = (file: string, value: unknown, json = JSON.stringify(value)) => {

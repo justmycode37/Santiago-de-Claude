@@ -7,6 +7,8 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** What a person picked in an area: a run or trail, a lift, a restaurant or other place. */
 data class Pick(val type: PickType, val index: Int)
@@ -230,7 +232,8 @@ internal fun areasAt(
     lat: Double,
     marginM: Double = 0.0,
 ): List<AreaInfo> {
-    val near = HashMap<AreaInfo, Double>()
+    val near = ArrayList<AreaInfo>()
+    val areas = JSONArray()
     for (a in list) {
         if (!a.contains(lon, lat, marginM)) continue
         val d = loaded[a.id]
@@ -239,11 +242,10 @@ internal fun areasAt(
             for (l in d.lifts) best = minOf(best, beside(l.line, lon, lat).d)
             for (t in d.tracks) best = minOf(best, beside(t.line, lon, lat).d)
         }
-        near[a] = best
+        near.add(a)
+        areas.put(JSONObject().put("bounds", a.trailBounds()).put("distance", best.takeIf(Double::isFinite)))
     }
-    return near.keys.sortedWith(
-        compareBy<AreaInfo> { near[it]!! }.thenBy { if (it.contains(lon, lat)) 0 else 1 }.thenBy { it.sizeDeg2 },
-    )
+    return near.trailOrder("rank", JSONObject().put("point", LngLat(lon, lat).trailPoint()).put("areas", areas))
 }
 
 /** One hit of a search in an area. */

@@ -1,7 +1,8 @@
 // A connection as a tile of its own, as in the iPhone app (JourneyRow.swift): when to leave and how long, from when to when, its lines and the platform,
 // and in grey what else is worth knowing. The same on the page of connections and in the sheet over the map.
 import { runs, type Journey } from '../engine-journey.ts';
-import { rowNotes } from '../app/journey-notes.ts';
+import { rowState } from '../app/journey-clock.ts';
+import { boardingNotice, rowNotes } from '../app/journey-notes.ts';
 import { fmtTime, isOnboard, isRide, kDur, lateMin, liveMs, startOf, endOf, stopName } from '../app/journey-steps.ts';
 import { rideTrouble } from '../app/ride-trouble.ts';
 import { h, kBtn, kDelay, kIcon, kPlat, kSaid, nameSpan, quayOf } from '../app/sheet.ts';
@@ -9,9 +10,9 @@ import {
   buildChain,
   changesText,
   joinRow,
-  leavePhrase,
   outsideText,
   rowSpares,
+  rowSummary,
   spanOf,
   stepsOf,
 } from '../app/sheet-content.ts';
@@ -33,16 +34,6 @@ function chain(el: HTMLElement): HTMLElement {
   el.replaceChildren(...links);
   return el;
 }
-export interface RowState {
-  text: string;
-  kind: 'cancelled' | 'gone' | 'soon' | '';
-}
-/** What is said of when to leave: nothing an hour ahead or more, then the times stand at the top. */
-export function rowState(o: { cancelled: boolean; aboard: boolean; secs: number; phrase: string }): RowState {
-  if (o.cancelled) return { text: 'Cancelled', kind: 'cancelled' };
-  if (o.aboard) return { text: 'On board', kind: 'soon' };
-  return { text: o.phrase, kind: o.secs < -45 ? 'gone' : o.phrase ? 'soon' : '' };
-}
 export function connectionRow(conn: Journey, now: number): HTMLElement {
   const out = outsideText(conn),
     prefs = journey.options?.request?.choose,
@@ -57,6 +48,7 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
     t1 = Math.max(span.t1, t0 + 60000),
     walks = span.own || steps[0]?.type === 'walk';
   const notes = rowNotes(conn, rowSpares(steps)),
+    access = SETTINGS.prefs().stepFree ? boardingNotice(rides) : null,
     cancelled = notes.cancelled && !aboard;
   const boards = first && !aboard ? liveMs(first.from, 'dep') : null,
     secs = ((walks || boards == null ? t0 : boards) - now) / 1000;
@@ -81,14 +73,19 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
   }
   if (out) details.push(out);
   // (nobody is to set out on one that cannot be made: when it leaves, and in red why it does not work)
-  const lost = !aboard && secs >= -45 && (!!trouble || notes.flag === 'missed'),
-    state = rowState({ cancelled, aboard, secs, phrase: lost ? '' : leavePhrase(secs, walks) });
-  const times = h('span', 'jt-times', h('span', null, `${fmtTime(t0)} – ${fmtTime(span.t1)}`)),
+  const state = rowState(secs, walks, { cancelled, aboard, blocked: !!trouble || notes.flag === 'missed' });
+  const extra = rowSummary(conn, steps, rides, now, t0, span.t1, notes.flag === 'missed');
+  const times = h(
+      'span',
+      'jt-times',
+      h('span', null, `${fmtTime(t0)} – ${fmtTime(span.t1)}`),
+      extra.nights ? h('small', 'jt-nights', ' ', extra.nights) : null,
+    ),
     dur = h('span', 'jt-dur', kDur(shownSpan(t0, t1))),
     meeting = meetingOf(conn);
   const flag = (cls: string, ...kids: (Node | string)[]) =>
     h('strong', 'jt-flag ' + cls, kIcon('alert', 15), h('span', null, ...kids));
-  const board = boards != null && walks && !cancelled ? h('span', null, `Board ${fmtTime(boards)}`) : null,
+  const board = boards != null && walks && !cancelled ? h('span', 'jt-board', `Board ${fmtTime(boards)}`) : null,
     late = first && boards != null && !cancelled ? saidLate(first) : 0;
   const row = kBtn(
     `jt${state.kind === 'gone' || cancelled ? ' gone' : ''}${cancelled ? ' off' : ''}`,
@@ -100,19 +97,35 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
       'span',
       'jt-way',
       chain(buildChain(steps, conn, Infinity, true)),
-      !aboard && !cancelled && first ? kPlat(quayOf({ s: first }, 'dep'), true) : null,
+      !aboard && !cancelled && first ? kPlat(quayOf({ s: first }, 'dep'), true, extra.sectors) : null,
     ),
     h(
       'span',
       'jt-more',
-      h('span', 'jt-words', h('span', null, changesText(rides.length)), board && ' · ', board),
+      h(
+        'span',
+        'jt-words',
+        h('span', null, changesText(rides.length)),
+        extra.gap && [' · ', h('span', 'jt-gap', extra.gap)],
+        board && ' · ',
+        board,
+      ),
       late >= 2 || late < 0 ? kDelay(late) : null,
       trouble ? flag('missed', 'No longer stops at ', nameSpan(trouble)) : null,
       notes.flag ? flag(notes.flag, notes.flag === 'tight' ? 'Tight connection' : 'Missed connection') : null,
     ),
     ...(meeting ? joinRow(meeting) : []),
+    ...extra.warnings.map((text) => h('span', 'jt-note jt-warning warning', kIcon('alert', 15), h('span', null, text))),
     notes.alert
-      ? h('span', 'jt-note ' + notes.alert.severity, kIcon('alert', 15), h('span', null, notes.alert.text))
+      ? h('span', 'jt-note jt-alert ' + notes.alert.severity, kIcon('alert', 15), h('span', null, notes.alert.text))
+      : null,
+    access
+      ? h(
+          'span',
+          'jt-note jt-warning ' + (access.severe ? 'severe' : 'warning'),
+          kIcon('alert', 15),
+          h('span', null, access.text, access.stop ? [' · ', nameSpan(access.stop)] : null),
+        )
       : null,
     details.length
       ? h('span', 'jt-note', h('span', null, ...details.flatMap((label, i) => (i ? [' · ', label] : [label]))))

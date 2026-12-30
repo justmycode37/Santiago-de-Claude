@@ -144,7 +144,7 @@ export function noOwnVehicle() {
 /** The next time src/rules.ts loads the shared rules, it gets those made from engine/rust. */
 export const withRules = () =>
   void Object.assign(globalThis, {
-    __RULES__: `data:application/wasm;base64,${fs.readFileSync(rulesWasm()).toString('base64')}`,
+    __RULES__: `data:application/wasm;base64,${fs.readFileSync(process.env.SANTIAGO_TEST_WASM ?? rulesWasm()).toString('base64')}`,
   });
 export const loadMod = (file: string, base: URL = APP_URL) => import(new URL(file, base).href);
 type Of<S extends Parameters<typeof create>[0]> = Exclude<MessageInitShape<S>, { $typeName: string }>;

@@ -3,15 +3,8 @@ import XCTest
 @testable import Santiago
 
 final class JourneyLineColorTests: XCTestCase {
-    /// The bundled table, from the folder the logic script points at or the one in the checkout.
-    private func table() throws -> LineColors.Table {
-        let dir = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
-            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../Santiago/Resources/Data").path
-        return try JSONDecoder().decode(
-            LineColors.Table.self,
-            from: Data(contentsOf: URL(fileURLWithPath: dir + "/Journey/journey-line-colors.json"))
-        )
+    override func setUpWithError() throws {
+        try RulesDoor.open()
     }
 
     func testRefOfMatchesTheTable() {
@@ -22,10 +15,9 @@ final class JourneyLineColorTests: XCTestCase {
     }
 
     func testAnOperatorsOwnLineColour() throws {
-        let t = try table()
         // Bern's tram 9 is yellow (docs/line-colours.md)
         let line = ShownLine(category: "T", number: "9", operator: "Städtische Verkehrsbetriebe Bern", to: "Wabern")
-        let c = LineColors.color(for: line, table: t)
+        let c = LineColors.color(for: line)
         XCTAssertEqual(c.bg, 0xFDC300)
         // dark text on yellow, and a line that stands out from white
         XCTAssertEqual(c.fg, LineColors.ink)
@@ -88,7 +80,9 @@ final class JourneyLineColorTests: XCTestCase {
     }
 
     func testTheBundledTableHasTheOperatorsAndMostLinesResolve() throws {
-        let t = try table()
+        let url = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent()
+            .appendingPathComponent("../../../engine/rust/crates/line/src/line-colors.json")
+        let t = try JSONDecoder().decode(LineColors.Table.self, from: Data(contentsOf: url))
         XCTAssertGreaterThan(t.count, 100)
         XCTAssertNotNil(t["basler verkehrsbetriebe"])
     }

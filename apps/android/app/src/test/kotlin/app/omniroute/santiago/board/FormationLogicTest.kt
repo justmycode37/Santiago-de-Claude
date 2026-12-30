@@ -19,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FormationLogicTest {
+    @get:org.junit.Rule val formationRules = app.omniroute.santiago.kante.SharedRules.use()
 
     @Test
     fun evuOfMatchesSwissOperatorsAndExcludesAustrianOebb() {
@@ -175,6 +176,30 @@ class FormationLogicTest {
         val noWheelchair1st = coachesFor(coaches, travelClass = 1, wheelchair = true)
         assertTrue(noWheelchair1st.picks.isEmpty())
         assertEquals(CoachPickMissing.WHEELCHAIR, noWheelchair1st.missing)
+
+        val state = FormationLoadState.Loaded(formation)
+        val view = stopFormationFor(state, "8507000", null, "8501609")
+        val info = boardingCoachesOf(view, "8507000", "7", travelClass = 2, wheelchair = true)
+        assertEquals(listOf("B", "C"), info.pickSectors)
+        assertEquals(listOf(false, false, true, false, false), info.coaches.map { it.recommended })
+        assertEquals(CoachKind.LOCO, info.coaches.first().kind)
+        assertTrue(info.coaches[2].wheelchair)
+        assertFalse(info.unplaced)
+        assertEquals("7", info.platformLabel)
+
+        val unplaced = StopFormationView(null, view.coaches, listOf("A"), FormationMissing.UNPLACED)
+        val withoutSectors = boardingCoachesOf(unplaced, null, "7", 2, false)
+        assertTrue(withoutSectors.unplaced)
+        assertTrue(withoutSectors.pickSectors.isEmpty())
+        assertEquals(5, withoutSectors.coaches.size)
+
+        assertEquals(setOf("8507000", "8507100", "8501609"), formationStateStopUics(state))
+        val elsewhere = stopFormationFor(state, "8500000", "C-D")
+        assertNull(elsewhere.coaches)
+        assertEquals(listOf("C", "D"), elsewhere.sectors)
+        assertEquals(FormationMissing.NONE, elsewhere.missing)
+        val unknown = stopFormationFor(state, "8507000", null, "8500000")
+        assertTrue(requireNotNull(unknown.coaches).all { it.reaches == null })
     }
 
     @Test

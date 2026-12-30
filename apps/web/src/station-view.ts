@@ -1,3 +1,4 @@
+import { platformGroups, platformKey, signMatches } from './station-identity.ts';
 import { developerMode } from './dom.ts';
 import { soon } from './station-shape.ts';
 import {
@@ -150,7 +151,6 @@ const SECTOR_MISSING_WHY: Record<string, string> = {
   nokey: 'The order of its coaches isn’t available right now.',
   failed: 'The order of its coaches could not be loaded.',
   unplaced: 'Its coaches are listed, but not where they stop at this platform.',
-  pending: 'The order of its coaches is published about three hours before it starts.',
 };
 // ---- Loading & WebGL probe
 let cssP: Promise<void> | null = null,
@@ -634,7 +634,8 @@ function open(opts: Station3DOpenOptions) {
       const from = opts.from || null,
         to = opts.to || null,
         platformRef = model.layoutNote && to?.stop ? String(to.stop.ref || '') : undefined;
-      const platform = platformRef && solid?.labels.find((l) => l.kind === 'platform' && l.text === platformRef);
+      const platform =
+        platformRef && solid?.labels.find((l) => l.kind === 'platform' && signMatches(l.text, platformRef));
       const walk = model.layoutNote && opts.journeyWalk ? await opts.journeyWalk() : null;
       if (from && to && solid && !model.layoutNote)
         await soon(StationRoute.shape(model, solid, from, to, opts.prefs || {}));
@@ -667,7 +668,9 @@ function open(opts: Station3DOpenOptions) {
           ep.level ??
           (ep.stop &&
             (model.stops || []).find(
-              (x) => String(x.uic) === String(ep.stop!.uic) && (!ep.stop!.ref || x.ref === ep.stop!.ref),
+              (x) =>
+                String(x.uic) === String(ep.stop!.uic) &&
+                (!ep.stop!.ref || platformKey(x.ref) === platformKey(ep.stop!.ref)),
             )?.level);
         if (lv != null) v.floor(Math.round(lv));
       }
@@ -771,12 +774,10 @@ const syncFloors = () =>
     );
 const goStep = (i: number) =>
   view?.route && (i < 0 ? view.whole() : view.step(Math.min(view.route.steps.length - 1, i)));
-const stepMeta = (s: StationRouteStep, i: number, n: number) =>
+const stepMeta = (s: StationRouteStep, i: number, n: number, levelChange: boolean) =>
   [
     `Step ${i + 1} of ${n}`,
-    Math.round(s.toLevel) !== Math.round(s.level)
-      ? `level ${levelTag(s.level)} → ${levelTag(s.toLevel)}`
-      : `level ${levelTag(s.level)}`,
+    levelChange ? `level ${levelTag(s.level)} → ${levelTag(s.toLevel)}` : `level ${levelTag(s.level)}`,
     s.len ? `${s.len} m` : '',
   ]
     .filter(Boolean)
@@ -861,9 +862,8 @@ function renderGuide(
     if (find) g.append(find);
     return;
   }
-  const changes = r.steps.filter(
-    (s) => s.kind !== 'walk' && s.kind !== 'arrive' && Math.round(s.toLevel) !== Math.round(s.level),
-  );
+  const markers = StationRoute.markers(v.model, r);
+  const changes = r.steps.filter((_, i) => markers[i].changes);
   const floors = changes.length
     ? `${changes.length} change${changes.length === 1 ? '' : 's'} of floor`
     : v.model.layoutNote
@@ -944,7 +944,7 @@ function renderGuide(
       div(
         'stv-step' + (s.warn ? ' warn' : ''),
         stepIcon(s),
-        div('stv-step-main', div('stv-text', s.text), div('stv-meta', stepMeta(s, step, n))),
+        div('stv-step-main', div('stv-text', s.text), div('stv-meta', stepMeta(s, step, n, markers[step].levelChange))),
       ),
       ...(nx ? [div('stv-then', 'Then: ', el('span', null, nx.text))] : []),
     );
@@ -1066,10 +1066,11 @@ function wayPicker(v: SolidView): HTMLElement | null {
     m.entrances.filter((e) => e.name && isOpen(e)),
     (e) => e.name,
   );
-  const plats = uniqBy(
-    m.stops.filter((s) => s.mode === 'train' && s.ref && isOpen(s)),
-    (s) => String(s.ref),
-  ).sort((a, b) => byText(String(a.ref), String(b.ref)));
+  const stops = m.stops.filter((s) => s.mode === 'train' && s.ref && isOpen(s));
+  const plats = platformGroups(stops.map((s) => String(s.ref))).map(({ key, indices }) => ({
+    ...stops[indices[0]],
+    ref: key,
+  }));
   const youStart = (): { end: StationRouteEndpoint; xy: XY } | null => {
     const u = view?.user;
     if (!u?.visible || u.outside || u.x == null || u.y == null) return null;
@@ -1662,7 +1663,7 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
       'stv-train-src',
       [
         s?.coaches ? 'Coaches: Train Formation Service, opentransportdata.swiss' : 'Sectors: timetable',
-        s?.crowd && 'occupancy forecast: opentransportdata.swiss' + (s.crowdVia ? ' via ' + s.crowdVia : ''),
+        s?.crowd && 'occupancy forecast: opentransportdata.swiss',
       ]
         .filter(Boolean)
         .join(' · '),

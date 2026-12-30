@@ -40,6 +40,8 @@ class GeoTest {
 }
 
 class TripModelTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
+
     @Test
     fun laysOutLegsWithStopsAndTimes() {
         val m = TestTrips.model()
@@ -92,6 +94,8 @@ class TripModelTest {
 }
 
 class TrackerTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val m = TestTrips.model()
     private val mid = LL(46.95, 7.4413)
 
@@ -139,10 +143,13 @@ class TrackerTest {
         val onBus = Geo.lerp(TestTrips.stopA, TestTrips.stopC, 0.25)
         val t = tr.update(m, fix(onBus, T + 400, acc = 15.0), (T + 400) * 1000)!!
         assertEquals(1, t.snap.i)
-        assertTrue(tr.boarded(m, t, (T + 400) * 1000))
+        assertTrue(tr.view!!.getBoolean("boarded"))
         // in a tunnel: the place follows the vehicle's times once the fix is 15 s old
-        val p = tr.ridingPlace(m, t, (T + 400) * 1000, (T + 500) * 1000)
-        assertTrue(p.kmIn > t.snap.kmIn)
+        // At +440 the schedule still trails the observed position at the quarter point.
+        tr.update(m, fix(onBus, T + 400, acc = 15.0), (T + 440) * 1000)
+        assertEquals(t.snap.kmIn, tr.view!!.getJSONObject("progress").getDouble("kmIn"), 0.001)
+        tr.update(m, fix(onBus, T + 400, acc = 15.0), (T + 470) * 1000)
+        assertTrue(tr.view!!.getJSONObject("progress").getDouble("kmIn") > t.snap.kmIn)
     }
 
     @Test
@@ -172,11 +179,16 @@ class TrackerTest {
 
     @Test
     fun timetableProgress() {
-        assertNull(timeProgress(m, (T - 10) * 1000))
-        val p = timeProgress(m, (T + 450) * 1000)!!
-        assertEquals(1, p.i)
-        assertEquals(0.759, p.kmIn, 0.01)
-        assertTrue(timeProgress(m, (T + 2000) * 1000)!!.ended)
+        val tracker = Tracker()
+        fun clock(time: Long): org.json.JSONObject? {
+            tracker.update(m, null, time * 1000)
+            return tracker.view!!.optJSONObject("clock")
+        }
+        assertNull(clock(T - 10))
+        val p = clock(T + 450)!!
+        assertEquals(1, p.getInt("i"))
+        assertEquals(0.759, p.getDouble("kmIn"), 0.01)
+        assertTrue(clock(T + 2000)!!.getBoolean("ended"))
     }
 
     @Test
@@ -245,7 +257,7 @@ class DescribeTest {
                 kante.v1.Leg.newBuilder()
                     .setRide(TestTrips.ride(depOffset = 600L + room).toBuilder().setTripId("trip-11")),
             )
-            j.addVia(kante.v1.Via.newBuilder().setStation(station).setStayS(stay))
+            j.addVia(kante.v1.Via.newBuilder().setPlace(kante.v1.PlaceRef.newBuilder().setId(station)).setStayS(stay))
             val mm = TestTrips.model(j.build().changesSaid(stands))
             assertEquals(
                 "the same as in the trip",

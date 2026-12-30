@@ -333,7 +333,7 @@ impl App {
             search: None,
             doors: None,
             shapes: None,
-            stations: None,
+            stations: Some(crate::stations::Stations::default()),
             fp_normal: Footpaths::default(),
             fp_step_free: Footpaths::default(),
             fp_few: Footpaths::default(),
@@ -355,7 +355,9 @@ impl App {
     /// For tests: a timetable alone.
     pub fn bare(tt: Timetable) -> App {
         let tt = Arc::new(tt);
-        Self::new(tt.clone(), Router::new(tt), false)
+        let mut app = Self::new(tt.clone(), Router::new(tt), false);
+        app.stations = None;
+        app
     }
 
     pub fn last_time(&self) -> Secs {

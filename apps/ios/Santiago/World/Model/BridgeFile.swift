@@ -421,25 +421,18 @@ nonisolated struct BridgeIndex: Sendable {
         /// - Parameters: what each piece covers
         init(_ low: [SIMD2<Int32>], _ high: [SIMD2<Int32>]) {
             guard !low.isEmpty else { return }
-            let first = low.reduce(SIMD2(repeating: .max)) { simd_min($0, $1) } &>> Self.shift,
-                last = high.reduce(SIMD2(repeating: .min)) { simd_max(
-                    $0,
-                    $1
-                ) } &>> Self.shift
-            let wide = Int(last.x - first.x) + 1, tall = Int(last.y - first.y) + 1
-            func each(_ i: Int, _ body: (Int) -> Void) {
-                let a = low[i] &>> Self.shift &- first, b = high[i] &>> Self.shift &- first
-                // (none is that long: a damaged file)
-                guard b.x - a.x < 64, b.y - a.y < 64 else { return }
-                for y in Int(a.y) ... Int(b.y) { for x in Int(a.x) ... Int(b.x) { body(y * wide + x) } }
-            }
-            var next = [Int32](repeating: 0, count: wide * tall + 1)
-            for i in low.indices { each(i) { next[$0 + 1] += 1 } }
-            for s in 1 ..< next.count { next[s] += next[s - 1] }
-            starts = next
-            all = [Int32](repeating: 0, count: Int(next[next.count - 1]))
-            for i in low.indices { each(i) { all[Int(next[$0])] = Int32(i); next[$0] += 1 } }
-            (self.first, self.wide, self.tall) = (first, wide, tall)
+            var batch = SceneBatch(3)
+            batch.add(Self.shift)
+            batch.add(UInt32(low.count))
+            batch.append(low)
+            batch.append(high)
+            guard batch.prepare() else { return }
+            first = batch.read()
+            wide = Int(batch.read() as Int32)
+            tall = Int(batch.read() as Int32)
+            let count = Int(batch.read() as UInt32)
+            starts = batch.array(wide * tall + 1)
+            all = batch.array(count)
         }
 
         func at(_ p: SIMD2<Int32>) -> ArraySlice<Int32> {

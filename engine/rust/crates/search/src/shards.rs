@@ -57,6 +57,22 @@ impl Catalog {
         self.modes[station as usize]
     }
 
+    // NUL separates exact suggestions from token-prefix keys.
+    pub fn suggestion_key(query: &str) -> String {
+        let mut toks = text::Toks::default();
+        text::tokenize_query(query, &mut toks);
+        format!("\0{}", toks.iter().collect::<Vec<_>>().join(" "))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn register_suggestion(&mut self, query: &str, page: u32) {
+        self.keys.insert(Self::suggestion_key(query), page);
+    }
+
+    pub fn suggestion(&self, key: &str) -> Option<u32> {
+        self.keys.get(key).copied().filter(|_| key.starts_with('\0'))
+    }
+
     pub fn keys(&self, query: &str) -> Vec<u32> {
         let mut toks = text::Toks::default();
         text::tokenize_query(query, &mut toks);

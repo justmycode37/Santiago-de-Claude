@@ -1,12 +1,16 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.SharedRules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class PaceMeterTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val base = LL(46.95, 7.44)
     private val got = ArrayList<Stretch>()
     private val meter = PaceMeter { got += it }
@@ -102,7 +106,7 @@ class PaceMeterTest {
         go(0, 400, 1.4)
         meter.stop()
         assertTrue(got.size >= 2)
-        assertTrue(got.all { it.s <= PaceMeter.MAX_S + 12 })
+        assertTrue(got.all { it.s <= 180.0 + 12 })
     }
 
     @Test
@@ -129,6 +133,8 @@ class PaceMeterTest {
 }
 
 class PaceBookTest {
+    @get:Rule val rules = SharedRules.use()
+
     private fun book(vararg w: Pair<Int, Int>): PaceBook {
         val b = PaceBook()
         w.forEach { (s, m) -> b.add(Stretch(s.toDouble(), m.toDouble()), 100) }
@@ -155,7 +161,7 @@ class PaceBookTest {
     fun keepsTheNewestAndForgetsTheOld() {
         val b = PaceBook()
         for (d in 1..45) b.add(Stretch(100.0, 130.0), d.toLong())
-        assertEquals(PaceBook.KEEP, b.walks.size)
+        assertEquals(40, b.walks.size)
         assertEquals(45L, b.walks.last().day)
         b.add(Stretch(100.0, 130.0), 200) // two months on: everything before is gone
         assertEquals(1, b.walks.size)
@@ -183,6 +189,8 @@ class PaceBookTest {
 }
 
 class PaceStopsTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val stops = listOf(3.0, 4.0, 5.0, 6.0)
 
     @Test

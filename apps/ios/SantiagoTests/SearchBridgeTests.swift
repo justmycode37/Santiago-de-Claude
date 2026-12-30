@@ -6,6 +6,10 @@ import XCTest
 /// The categories, the conversions between a result, an `AppPlace` and a kept place, and a card's details.
 @MainActor
 final class SearchBridgeTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     func testCategoriesByTimeOfDay() {
         func keys(_ hour: Int) -> [String] {
             SearchCategories.order(hour: hour)
@@ -43,6 +47,9 @@ final class SearchBridgeTests: XCTestCase {
         XCTAssertEqual(SearchCategories.forText("restaurant near me")?.key, "restaurants")
         XCTAssertEqual(SearchCategories.forText("Apotheke")?.key, "pharmacies")
         XCTAssertEqual(SearchCategories.forText("sprachkurs")?.key, "language")
+        XCTAssertEqual(SearchCategories.forText("Randonnées", hiking: true)?.key, "hikes")
+        XCTAssertEqual(SearchCategories.forText("Giornata sugli sci", skiing: true)?.key, "skiday")
+        XCTAssertNotEqual(SearchCategories.forText("Giornata sugli sci", skiing: false)?.key, "skiday")
         let dentist = SearchCategories.forText("dentist")
         XCTAssertEqual(dentist?.key, "q:dentists")
         XCTAssertEqual(dentist?.query, "dentist")

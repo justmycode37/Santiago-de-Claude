@@ -41,7 +41,7 @@ nonisolated struct NowKept: Codable, Sendable {
 
     static let key = "santiago.now.v1"
     /// Not kept longer than this: a walk never "leaves".
-    static let maxS = 12 * 3600.0
+    static let maxS = Double(StartupPolicy.boardKeepS)
 
     static func read(_ defaults: UserDefaults) -> NowKept {
         var kept = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(NowKept.self, from: $0) } ?? NowKept()

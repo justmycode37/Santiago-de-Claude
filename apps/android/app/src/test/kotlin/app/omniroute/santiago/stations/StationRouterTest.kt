@@ -1,10 +1,12 @@
 package app.omniroute.santiago.stations
 
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.stations.StationRouter.Endpoint
 import app.omniroute.santiago.stations.StationRouter.Prefs
 import app.omniroute.santiago.stations.StationRouter.StepKind
 import app.omniroute.santiago.stations.StationRouter.StopRef
 import java.io.File
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -160,6 +162,94 @@ class StationRouterTest {
     }
 
     @Test
+    fun visibleWalkGoesAroundTheOpeningWithoutChangingInstructionsOrDistances() {
+        // Same hall and stairwell as kante-ways' floor test. The graph only just clears the opening.
+        val levels = listOf(Station3D.Level(0.0, 0.0, "Hall"), Station3D.Level(1.0, 4.0, "Bridge"))
+        val nodes =
+            listOf(
+                XYL(2.0, 10.0, 0.0),
+                XYL(14.5, 13.5, 0.0),
+                XYL(25.5, 13.5, 0.0),
+                XYL(36.0, 10.0, 0.0),
+                XYL(44.0, 10.0, 1.0),
+            )
+        val edges = List(4) { i -> Station3D.Edge(i, i + 1, if (i == 3) "stairs" else "walk") }
+        val model =
+            Station3D.Model(
+                key = "hall",
+                name = "Hall",
+                levels = levels,
+                graph = Station3D.Graph(nodes, edges),
+                entrances =
+                    listOf(
+                        Station3D.Entrance("Start", 0.0, nodes.first().xy, 0),
+                        Station3D.Entrance("Finish", 1.0, nodes.last().xy, 4),
+                    ),
+            )
+        fun ring(x: Double, y: Double, r: Double, t: Double) = listOf(XY(x, y), XY(r, y), XY(r, t), XY(x, t), XY(x, y))
+        val rings = listOf(ring(0.0, 0.0, 40.0, 20.0), ring(15.0, 7.0, 25.0, 13.0))
+        val solid =
+            StationSolid(
+                key = model.key,
+                name = model.name,
+                levels = levels,
+                slabs = listOf(StationSolid.Slab(0.0, 0.0, rings)),
+                walls = emptyList(),
+                rooms = emptyList(),
+                pins = emptyList(),
+                connectors = emptyList(),
+                tracks = emptyList(),
+                labels = emptyList(),
+                shell = emptyList(),
+                attribution = emptyList(),
+            )
+        val start = StationPoint.Entrance("Start")
+        val finish = StationPoint.Entrance("Finish")
+        fun visible(s: StationSolid) =
+            StationViewState.routeBetween(StationCatalog.Loaded(model, s), start, finish, prefs)!!
+        fun plain() = StationRouter.route(model, Endpoint.Entrance("Start"), Endpoint.Entrance("Finish"), prefs)!!
+        val graph = plain()
+        val drawn = visible(solid)
+        assertFalse(graph.isLaid)
+        assertTrue(drawn.isLaid)
+        assertTrue(drawn.points.size > graph.points.size)
+        val beside = drawn.points.filter { it.x in 15.0..25.0 }
+        assertTrue(beside.isNotEmpty() && beside.all { it.y > 14.0 })
+        assertEquals(graph.nodes, drawn.nodes)
+        assertEquals(graph.length, drawn.length)
+        assertEquals(graph.seconds, drawn.seconds)
+        assertEquals(drawn.points.size, drawn.dists.size)
+        assertEquals(drawn.points.lastIndex, drawn.edges.size)
+        assertEquals(graph.edges, drawn.edges.distinct())
+        val starts = graph.edges.map { drawn.edges.indexOf(it) } + drawn.points.lastIndex
+        assertEquals(graph.dists, starts.map { drawn.dists[it] })
+        assertEquals(graph.steps.map { it.copy(from = starts[it.from], to = starts[it.to]) }, drawn.steps)
+        val way = StationFirstPersonWay.build(StationArch(solid, model, drawn), drawn)!!
+        for ((i, point) in drawn.points.withIndex()) {
+            val at = way.pointAt(drawn.dists[i])
+            assertEquals(point.x, at.x, 1e-6)
+            assertEquals(point.y, at.y, 1e-6)
+        }
+        // No shape from Rust, missing slabs, and separate graph-only callers all retain their original walk.
+        assertEquals(graph, visible(solid.copy(slabs = listOf(StationSolid.Slab(0.0, 0.0, emptyList())))))
+        assertEquals(graph, visible(solid.copy(slabs = emptyList())))
+        assertEquals(graph, plain())
+
+        // A wire decoding failure is distinct from a graph walk without a drawing.
+        val original = checkNotNull(Rules.forTests)
+        try {
+            Rules.forTests = { query ->
+                val answer = JSONObject(checkNotNull(original(query)))
+                answer.optJSONObject("is")?.optJSONObject("directions")?.remove("points")
+                answer.toString()
+            }
+            assertNull(StationViewState.routeBetween(StationCatalog.Loaded(model, solid), start, finish, prefs))
+        } finally {
+            Rules.forTests = original
+        }
+    }
+
+    @Test
     fun platformToPlatformBothWays() {
         val a = route(p3, p1)
         val b = route(p1, p3)
@@ -302,15 +392,16 @@ class StationRouterTest {
     }
 
     @Test
-    fun earClippingCoversConcaveRings() {
+    fun rustTrianglesCoverConcaveRings() {
         val ring = listOf(XY(0.0, 0.0), XY(10.0, 0.0), XY(10.0, 10.0), XY(5.0, 4.0), XY(0.0, 10.0))
-        val tris = StationGeometry.triangulate(ring)
-        assertEquals(3 * 3, tris.size)
+        val tris = stationPolygon(ring).triangles
+        fun point(i: Int) = XY(tris[i].toDouble(), tris[i + 1].toDouble())
+        assertEquals(3 * 6, tris.size)
         var area = 0.0
-        for (t in tris.indices step 3) {
-            val a = ring[tris[t]]
-            val b = ring[tris[t + 1]]
-            val c = ring[tris[t + 2]]
+        for (t in tris.indices step 6) {
+            val a = point(t + 0)
+            val b = point(t + 2)
+            val c = point(t + 4)
             area += kotlin.math.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / 2
         }
         assertEquals(70.0, area, 1e-9)

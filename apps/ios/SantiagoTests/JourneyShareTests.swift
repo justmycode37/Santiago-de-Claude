@@ -100,7 +100,9 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertNil(all.via)
         XCTAssertEqual(all.rides, s.rides)
         XCTAssertEqual(t.forAll(t.shown(from: home, to: home, arriveBy: false)).via, via, "a start of their own stays")
-        XCTAssertEqual(t.toKeep(s).journey.from.title, "Your location")
+        let draft = t.toKeep(s)
+        XCTAssertTrue(draft.journey.rides.isEmpty, "a via at boarding must not persist the private starting position")
+        XCTAssertNil(draft.plan)
     }
 
     func testWhatIsSaved() {
@@ -163,6 +165,7 @@ final class JourneyShareTests: XCTestCase {
     }
 
     func testTheFareIsAskedForTheSameTrainsOnly() async throws {
+        try RulesDoor.open()
         let j = fareJourney(), url = try XCTUnwrap(FareQuote.connectionsURL(j)).absoluteString
         XCTAssertEqual(
             url,

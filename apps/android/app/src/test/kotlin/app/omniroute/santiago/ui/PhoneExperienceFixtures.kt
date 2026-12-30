@@ -37,13 +37,14 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.journeys.chosen
+import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.EngineClock
-import app.omniroute.santiago.kante.EngineSides
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.buildShare
-import com.google.protobuf.MessageLite
 import java.io.File
 import java.io.IOException
 import java.time.LocalDate
@@ -69,11 +70,6 @@ import kante.v1.Trip
 import kante.v1.TripRequest
 import kante.v1.Walk
 import kante.v1.WalkKind
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.robolectric.Shadows
@@ -378,73 +374,42 @@ internal object PhoneExperienceFixtures {
 
     fun offlineClient(
         planRequests: CopyOnWriteArrayList<PlanRequest> = CopyOnWriteArrayList(),
-        sides: EngineSides? = null,
+        cache: CachedPlanSession = CachedPlanSession(LocalEngine.Answer.None),
         nowSecProvider: () -> Int = { EngineClock.nowS().toInt() },
     ): KanteClient =
-        KanteClient(
-            sides = sides,
-            http =
-                OkHttpClient.Builder()
-                    .addInterceptor { chain ->
-                        val req = chain.request()
-                        val nowSec = nowSecProvider()
-                        val body: MessageLite =
-                            when (val rpc = req.url.pathSegments.last()) {
-                                "Search" -> {
-                                    val b = Buffer()
-                                    req.body!!.writeTo(b)
-                                    b.skip(5)
-                                    val query = SearchRequest.parseFrom(b.readByteArray()).q.trim().lowercase()
-                                    SearchResponse.newBuilder()
-                                        .apply {
-                                            when {
-                                                query.startsWith("ber") -> {
-                                                    addResults(bern)
-                                                    addResults(cafe)
-                                                }
-                                                query.startsWith("z") -> addResults(zurich)
-                                                else -> {
-                                                    addResults(bern)
-                                                    addResults(zurich)
-                                                }
-                                            }
-                                        }
-                                        .build()
+        localClient(cache) { method, bytes ->
+            val nowSec = nowSecProvider()
+            when (val rpc = method) {
+                "Search" -> {
+                    val query = SearchRequest.parseFrom(bytes).q.trim().lowercase()
+                    SearchResponse.newBuilder()
+                        .apply {
+                            when {
+                                query.startsWith("ber") -> {
+                                    addResults(bern)
+                                    addResults(cafe)
                                 }
-                                "Plan" -> {
-                                    val b = Buffer()
-                                    req.body!!.writeTo(b)
-                                    b.skip(5)
-                                    planRequests += PlanRequest.parseFrom(b.readByteArray())
-                                    planResponse(nowSec)
+                                query.startsWith("z") -> addResults(zurich)
+                                else -> {
+                                    addResults(bern)
+                                    addResults(zurich)
                                 }
-                                "Departures" -> boardResponse(nowSec)
-                                "GetTrip" -> {
-                                    val b = Buffer()
-                                    req.body!!.writeTo(b)
-                                    b.skip(5)
-                                    if (TripRequest.parseFrom(b.readByteArray()).id == "ux-tram-A") tramTrip(nowSec)
-                                    else throw IOException("Offline fixture has no trip for request")
-                                }
-                                else -> throw IOException("Offline UX test has no fixture for $rpc")
                             }
-                        val frame = Buffer()
-                        fun emit(flag: Int, data: ByteArray) {
-                            frame.writeByte(flag).writeInt(data.size).write(data)
                         }
-                        emit(0, body.toByteArray())
-                        emit(128, "grpc-status: 0\r\n".toByteArray())
-                        Response.Builder()
-                            .request(req)
-                            .protocol(Protocol.HTTP_2)
-                            .code(200)
-                            .message("OK")
-                            .header("Content-Type", "application/grpc-web+proto")
-                            .body(frame.readByteArray().toResponseBody())
-                            .build()
-                    }
-                    .build(),
-        )
+                        .build()
+                }
+                "Plan" -> {
+                    planRequests += PlanRequest.parseFrom(bytes)
+                    planResponse(nowSec)
+                }
+                "Departures" -> boardResponse(nowSec)
+                "GetTrip" -> {
+                    if (TripRequest.parseFrom(bytes).id == "ux-tram-A") tramTrip(nowSec)
+                    else throw IOException("Offline fixture has no trip for request")
+                }
+                else -> throw IOException("Offline UX test has no fixture for $rpc")
+            }
+        }
 }
 
 /**

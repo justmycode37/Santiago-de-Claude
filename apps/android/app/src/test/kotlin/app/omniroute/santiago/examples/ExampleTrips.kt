@@ -59,39 +59,9 @@ internal class ExampleTrip(folder: File) {
 
     val refused = File(folder, "refused.json").takeIf { it.isFile }?.let { JSONObject(it.readText()) }
 
-    /** "shows", as this app is known to show it (known-differences.json, "differs"). */
-    fun shows(known: JSONObject): Any? {
-        val shows = plain(json.getJSONObject("shows"))
-        for (id in known.keys()) {
-            val always = known.getJSONObject(id).optJSONArray("always") ?: continue
-            for (rule in always.objects()) if (rule.getString("app") == APP) {
-                if (rule.opt("shows") == "*") continue // (something of its own, which stands in "own")
-                val words = rule.optJSONObject("shows")
-                at(shows, rule.getString("at").split('.')) { was ->
-                    if (words == null) null
-                    else if (words.has(was.toString())) plain(words.get(was.toString())) else was
-                }
-            }
-        }
-        for (d in json.optJSONArray("differs")?.objects().orEmpty()) if (d.getString("app") == APP) {
-            var found = false
-            at(shows, d.getString("at").split('.'), missing = true) {
-                found = true
-                plain(d.get("shows"))
-            }
-            check(found) { "$name: \"differs\" at ${d.getString("at")}: there is no such thing in \"shows\"" }
-        }
-        json.optJSONObject("own")?.optJSONObject(APP)?.let { own ->
-            for (place in own.keys()) {
-                var found = false
-                at(shows, place.split('.'), missing = true) {
-                    found = true
-                    plain(own.get(place))
-                }
-                check(found) { "$name: \"own\" at $place: there is no such thing in \"shows\"" }
-            }
-        }
-        return shows
+    fun shows(): Any? {
+        check(!json.has("own") && !json.has("differs")) { "$name: only shared expectations are allowed" }
+        return plain(json.getJSONObject("shows"))
     }
 
     private fun <T> files(folder: File, kind: String, read: (ByteArray) -> T): List<T> =
@@ -102,13 +72,11 @@ internal class ExampleTrip(folder: File) {
             .toList()
 
     companion object {
-        const val APP = "android"
         private val clock = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
         /** (never skipped: without the files there is no test) */
         val folder =
             File(checkNotNull(repoRoot()) { "the repository's own files are not found" }, "shared/example-trips")
         val made: List<String> = JSONObject(File(folder, "made.json").readText()).getJSONArray("examples").strings()
-        val known = JSONObject(File(folder, "known-differences.json").readText())
         val all: List<ExampleTrip> =
             folder.listFiles().orEmpty().filter { it.isDirectory }.sortedBy { it.name }.map(::ExampleTrip)
 
@@ -130,28 +98,6 @@ internal fun plain(x: Any?): Any? =
         is JSONArray -> (0 until x.length()).mapTo(mutableListOf()) { plain(x.get(it)) }
         else -> x
     }
-
-/** Puts [change] of what is there wherever [path] leads ("trips.*.flag"); null takes it away. */
-@Suppress("UNCHECKED_CAST")
-internal fun at(x: Any?, path: List<String>, missing: Boolean = false, change: (Any?) -> Any?) {
-    val key = path.first()
-    when (x) {
-        is MutableMap<*, *> -> {
-            val map = x as MutableMap<String, Any?>
-            if (path.size > 1) at(map[key], path.drop(1), missing, change)
-            else if (missing || key in map) change(map[key]).let { if (it == null) map.remove(key) else map[key] = it }
-        }
-        is MutableList<*> -> {
-            val list = x as MutableList<Any?>
-            for (i in
-                if (key == "*") list.indices.toList()
-                else listOfNotNull(key.toIntOrNull()?.takeIf { it in list.indices })) {
-                if (path.size > 1) at(list[i], path.drop(1), missing, change) else list[i] = change(list[i])
-            }
-            if (key == "*" && path.size == 1) list.removeAll { it == null }
-        }
-    }
-}
 
 /** "trips.0.late: 3 | nothing", for each place where [must] and [is] differ. */
 internal fun differences(must: Any?, shown: Any?, where: String = ""): List<String> =

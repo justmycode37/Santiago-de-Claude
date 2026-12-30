@@ -139,7 +139,12 @@ nonisolated final class PlatformPack: Sendable {
         self.uics = uics; self.first = first; self.x = x; self.y = y; self.names = names; self.bearing = bearing; self
             .cells = cells
         refNames = head.refs
-        refKeys = head.refs.map(Self.platformKey)
+        #if !SANTIAGO_SHARE && !SANTIAGO_WIDGETS
+            refKeys = head.refs.map(Self.platformKey)
+        #else
+            // App extensions read stop names and positions only.
+            refKeys = Array(repeating: "", count: head.refs.count)
+        #endif
         modes = Array(col[2]); ref = Array(col[5]); recorded = Array(col[7])
         level = Dictionary(
             head.levels.compactMap { $0.count == 2 ? ($0[0], $0[1]) : nil },
@@ -187,16 +192,19 @@ nonisolated final class PlatformPack: Sendable {
         return nil
     }
 
-    /// The stop a number ("8507000") or the engine's station id ("st:Parentch:1:sloid:7000") names.
-    func stop(id: String) -> PlatformStop? {
-        Self.uic(id).flatMap(stop(uic:))
-    }
+    #if !SANTIAGO_SHARE && !SANTIAGO_WIDGETS
+        func stop(id: String) -> PlatformStop? {
+            Self.uic(id).flatMap(stop(uic:))
+        }
 
-    static func uic(_ id: String) -> Int? {
-        let tail = id.split(separator: ":").last.map(String.init) ?? id
-        guard let n = Int(tail) else { return nil }
-        return id.contains("sloid:") && n < 100_000 ? 8_500_000 + n : n
-    }
+        static func uic(_ id: String) -> Int? {
+            Station.uic(of: id).flatMap { Int($0) }
+        }
+
+        static func platformKey(_ p: String?) -> String {
+            Station.platform(p)?.key ?? ""
+        }
+    #endif
 
     /// The stops with an edge within `metres` of a point, nearest first, with that distance and which edge it is.
     func stops(near c: CLLocationCoordinate2D, within metres: Double) -> [(
@@ -259,14 +267,6 @@ nonisolated final class PlatformPack: Sendable {
         let r = Double.pi / 180, dLat = (lat - a.latitude) * r, dLon = (lon - a.longitude) * r
         let h = pow(sin(dLat / 2), 2) + cos(a.latitude * r) * cos(lat * r) * pow(sin(dLon / 2), 2)
         return 2 * 6_371_008.8 * asin(min(1, sqrt(h)))
-    }
-
-    /// The comparable form of an edge's name (apps/web/src/util.ts): "Gleis 7" → "7", "7A-D" → "7", "Kante H" → "H", "K 1" → "K1".
-    static func platformKey(_ p: String?) -> String {
-        let s = (p ?? "").uppercased().replacing(#/^(?:GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\s*/#, with: "")
-            .trimmingCharacters(in: .whitespaces)
-        if let m = s.prefixMatch(of: #/[0-9]+/#) { return String(m.output) }
-        return s.replacing(#/[^0-9A-Z]/#, with: "")
     }
 
     private static func unzigzag(_ v: Int) -> Int {

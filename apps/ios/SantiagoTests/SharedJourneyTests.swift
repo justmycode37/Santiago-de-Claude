@@ -6,6 +6,10 @@ import XCTest
 
 /// What a link says and how it is opened (docs/shared-trips.md), and the saved journeys of apps/web/tests/test_places_storage.mts.
 final class SharedJourneyTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private static func st(_ n: Int) -> String {
         "st:Parentch:1:sloid:\(n)"
     }
@@ -28,6 +32,18 @@ final class SharedJourneyTests: XCTestCase {
         rides: rides.joined(separator: " "),
         description: "13:45 – 16:00 · IC 8 → IC 1 → 12"
     )
+    func testOnlyFreshStationSelectionsAllowReversal() throws {
+        var a = full.from, b = full.to
+        a.isPublicStation = true
+        XCTAssertNil(a.publicStart(to: b))
+        b.isPublicStation = true
+        XCTAssertEqual(a.publicStart(to: b), a.kanteID)
+        XCTAssertEqual(b.publicStart(to: a), b.kanteID)
+        let saved = try JSONDecoder().decode(JourneyEnd.self, from: JSONEncoder().encode(a))
+        XCTAssertNil(saved.publicStart(to: b))
+        XCTAssertNil(b.publicStart(to: saved))
+    }
+
     private let olten = JourneyVia(
         place: JourneyEnd(title: "Olten", latitude: 47.3519353, longitude: 7.9077161, kanteID: st(218)),
         stayS: 1800
@@ -64,7 +80,6 @@ final class SharedJourneyTests: XCTestCase {
     // MARK: Links
 
     func testTheLinksOfTheEnginesOwnTests() async throws {
-        try RulesDoor.open()
         for (n, link) in Self.golden.enumerated() {
             let last = [218, 7000, 8590][n], rides = Self.rides.prefix(n + 1)
             let s = with(full) { $0.to = Self.end(last); $0.rides = rides.joined(separator: " ") }
@@ -86,7 +101,6 @@ final class SharedJourneyTests: XCTestCase {
     }
 
     func testALinkWithViasAndPoints() async throws {
-        try RulesDoor.open()
         let pin = JourneyVia(place: JourneyEnd(title: "Café", latitude: 46.9481, longitude: 7.4501), stayS: 600)
         let s = with(full) {
             $0.from = JourneyEnd(title: "Home", latitude: 47.3779, longitude: 8.5402); $0.via = .chain([olten, pin])
@@ -113,7 +127,6 @@ final class SharedJourneyTests: XCTestCase {
     }
 
     func testAJourneyOnFootSaysWhenItLeaves() throws {
-        try RulesDoor.open()
         let link = try XCTUnwrap(with(full) { $0.to = Self.end(218); $0.rides = "" }.link)
         let trip = try XCTUnwrap(LinkTrip(link: link, now: Self.now))
         XCTAssertEqual(trip.rides, "")
@@ -121,7 +134,6 @@ final class SharedJourneyTests: XCTestCase {
     }
 
     func testAPlaceNobodyCanNameOrReach() async throws {
-        try RulesDoor.open()
         let trip = try XCTUnwrap(LinkTrip(link: url(Self.golden[0]), now: Self.now)), places = Places()
         await places.fail(KanteError(reason: .down))
         do { _ = try await trip.journey(places.answer); XCTFail("no places") } catch {
@@ -134,7 +146,6 @@ final class SharedJourneyTests: XCTestCase {
     }
 
     func testAnOldLinkHasItsNamesAndNoRides() async throws {
-        try RulesDoor.open()
         let old = "r=dtqqrk0~1549ulj~Bern+Bahnhof~Bern~Z%C3%BCrich%2C+HB~~\(Self.st(3000))"
             + "~7.439~46.949~8.54~47.378~Olten~~5k~7.9~47.35"
         let trip = try XCTUnwrap(LinkTrip(link: url(old), now: Self.now)), places = Places()
@@ -146,7 +157,6 @@ final class SharedJourneyTests: XCTestCase {
     }
 
     func testWhatIsALinkAndWhatCannotBeRead() throws {
-        try RulesDoor.open()
         for bad in ["r=", "r=d1~2", "zzzzzzzzzzzz", "Jsru3aQDnx55555"] {
             XCTAssertTrue(SharedJourney.isLink(url(bad)), "a damaged link is still one: \(bad)")
             XCTAssertNil(LinkTrip(link: url(bad), now: Self.now), bad)
@@ -298,6 +308,28 @@ final class SharedJourneyTests: XCTestCase {
         XCTAssertEqual(log.list(now: t0).count, 2)
     }
 
+    func testRenewalCannotOverwriteAnExistingBookmark() {
+        var log = SavedJourneyLog()
+        XCTAssertTrue(add(&log, "st:ic|1") && add(&log, "st:ic|2"))
+        let original = log.items
+        XCTAssertFalse(log.renew(original[0].j, SavedJourneyDraft(
+            journey: original[1].j, dep: original[1].dep, arr: original[1].arr
+        )))
+        XCTAssertEqual(log.items, original)
+        XCTAssertNil(log.find(with(original[0].j) { $0.to.longitude += 0.01 }, now: t0))
+    }
+
+    func testRemovingATripPreservesOtherBookmarksHiddenByAClockChange() {
+        var log = SavedJourneyLog()
+        XCTAssertTrue(add(&log, "st:ic|1") && add(&log, "st:ic|2", 3 * hour))
+        let later = t0.addingTimeInterval(Double(5 * hour))
+        let visible = log.list(now: later)
+        XCTAssertEqual(visible.map { $0.j.rides }, ["st:ic|2"])
+        guard let selected = visible.first else { return }
+        log.remove(id: selected.id, now: later)
+        XCTAssertEqual(log.list(now: t0).map { $0.j.rides }, ["st:ic|1"])
+    }
+
     func testARemovedJourneyComesBackAsItWas() {
         var log = SavedJourneyLog()
         XCTAssertTrue(add(&log, "st:ic|1") && add(&log, "st:ic|2", 2 * hour))
@@ -311,6 +343,20 @@ final class SharedJourneyTests: XCTestCase {
         XCTAssertTrue(add(&log, "st:ic|1"))
         XCTAssertFalse(log.restore(first, now: t0), "saved again meanwhile")
     }
+
+    #if !canImport(KanteEngine)
+        func testUnavailableRulesLeaveTheSavedFileUntouched() {
+            var log = SavedJourneyLog()
+            XCTAssertTrue(add(&log, "st:ic|1") && add(&log, "st:ic|2"))
+            let entries = log.items
+            Rules.$isShut.withValue(true) {
+                XCTAssertTrue(log.list(now: t0).isEmpty)
+                XCTAssertFalse(add(&log, "st:ic|3"))
+                log.remove(id: entries[0].id, now: t0)
+                XCTAssertEqual(log.items, entries)
+            }
+        }
+    #endif
 
     func testAnotherViaIsAnotherJourney() {
         var log = SavedJourneyLog()
@@ -354,6 +400,10 @@ final class SharedJourneyTests: XCTestCase {
         let good = try XCTUnwrap(String(data: JSONEncoder().encode(log.items[0]), encoding: .utf8))
         let bad = good.replacingOccurrences(of: "\"arr\":", with: "\"arr\":-")
         XCTAssertEqual(read(Data("{\"v\":1,\"items\":[\(good),\(bad),null,7,{}]}".utf8)).items.count, 1)
+        let unreadablePlan = String(good.dropLast()) + ",\"plan\":{}}"
+        let recovered = read(Data("{\"v\":1,\"items\":[\(unreadablePlan)]}".utf8))
+        XCTAssertEqual(recovered.items, log.items)
+        XCTAssertNil(recovered.items.first?.timeline)
         XCTAssertNil(d.data(forKey: aside))
         XCTAssertTrue(read(Data("nonsense".utf8)).items.isEmpty)
         XCTAssertEqual(d.data(forKey: aside), Data("nonsense".utf8), "put aside, not written over")

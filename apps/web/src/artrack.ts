@@ -113,23 +113,6 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
   const boardFresh = (now: number) => !!board && now - board.at <= 40;
   const isRider = (e: ArBoardEntry) =>
     !!ride.tripId && e.tripId === ride.tripId && (!ride.serviceDate || e.serviceDate === ride.serviceDate);
-  const inView = (e: ArBoardEntry, now: number) =>
-    !e.live || e.etaS == null || !board
-      ? 0.3
-      : ((eta) =>
-          e.state === 'at-stop'
-            ? 1
-            : e.state === 'departed' || eta < -60
-              ? eta > -120
-                ? 0.3
-                : 0.1
-              : eta <= 60
-                ? 0.9
-                : eta <= 180
-                  ? 0.6
-                  : eta <= 300
-                    ? 0.3
-                    : 0.1)(e.etaS - (now - board.at));
   /** What the displays are compared with: the ride's own first, then the board's. Made ready once for each board. */
   let listed: {
     board: ArBoard | null;
@@ -148,7 +131,19 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
           vias: e.vias,
         })),
       ];
-    const next = s.board(now, all, ride.stopsBefore);
+    const next = s.board(now, all, ride.stopsBefore, {
+      at: board?.at,
+      complete: !!board?.complete,
+      runs: rows.map((e) => ({
+        planned: isRider(e),
+        pickup: e.pickup !== false,
+        departs: e.dep !== null,
+        servesTo: e.servesTo,
+        live: e.live,
+        etaS: e.etaS,
+        state: e.state,
+      })),
+    });
     view = next;
     return (listed = { board: valid, rows, names: next.displays });
   }
@@ -157,13 +152,11 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
     line: e.line,
     destination: e.headsign,
   });
-  function otherName({ departures, endsBefore }: SightReading, now: number) {
+  function otherName({ departures, endsBefore }: SightReading) {
     if (!departures.length) return display(ride.line, ride.stopsBefore![endsBefore!]);
     const { rows, names } = listed!;
-    const near = (d: number[]) => Math.max(...d.map((i) => inView(rows[i - 1], now))),
-      kinds = departures.slice().sort((a, b) => near(b) - near(a)),
-      displays = kinds.map((d) => names[d[0]]!),
-      group = kinds.map((d) => shownAs(rows[d[0] - 1]));
+    const displays = departures.map((d) => names[d[0]]!),
+      group = departures.map((d) => shownAs(rows[d[0] - 1]));
     if (group.length === 1) return nameOf(group[0]);
     const same = new Set(displays.map((n) => n.split('|')[1])).size === 1;
     return nameOf({
@@ -177,70 +170,23 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
     c.group && !c.destination
       ? c.group.map((g) => display(g.line, g.destination)).join(' / ')
       : display(c.line, c.destination);
-  function plausibleWhy() {
-    const { rows, names } = listed!;
-    const runs = rows.filter((_, i) => names[i + 1] === names[0]);
-    return !runs.length
-      ? 'no_such_run_due'
-      : runs.some((e) => e.dep === null || e.pickup === false)
-        ? 'a_run_cannot_be_boarded_here'
-        : runs.some((e) => e.servesTo === false)
-          ? 'a_run_skips_your_stop'
-          : runs.some((e) => !(e.servesTo === true || (isRider(e) && e.servesTo == null)))
-            ? 'stop_served_unknown'
-            : '';
-  }
   function labels(now: number): ArLabel[] {
-    const fresh = boardFresh(now),
-      ownText = display(ride.line, ride.destination);
-    if (view.visibleUntil == null || now > view.visibleUntil) return [];
-    const out = view.tracks.map((t): ArLabel => {
-      const { box, cls } = boxes[t.index];
-      const mk = (kind: ArLabelKind, text: string, reason: string): ArLabel => ({
-        track: t.id,
-        box,
-        cls,
-        kind,
-        text,
-        reason,
-      });
-      if (!t.answer) return mk('none', '', t.reason!);
-      if (now > t.until!) return mk('none', '', 'expired');
-      if (t.answer.shows === 'wanted')
-        return ((why) =>
-          why
-            ? mk('neutral', `Display: ${ownText}`, why)
-            : mk('green', `Your ${ride.mode || 'ride'} ${ownText}`, 'display_matches'))(
-          !board ? 'no_board' : !fresh ? 'board_stale' : !board.complete ? 'board_incomplete' : plausibleWhy(),
-        );
-      const closed = t.answer.shows === 'outOfService',
-        reason = closed
-          ? 'out_of_service'
-          : t.answer.endsBefore != null
-            ? 'display_short_turn_before_alighting'
-            : 'display_matches_other_departure',
-        other = closed ? '' : otherName(t.answer, now),
-        text = closed ? 'Not in service' : `Not yours: ${other}`;
-      const why = !fresh ? (board ? 'board_stale' : 'no_board') : (t.frames ?? 0) < 2 ? 'one_frame_only' : '';
-      // (no departure listed ends there: one picture is too little even to name it)
-      const shown = why === 'one_frame_only' && !t.answer.departures.length ? '' : other;
-      return !why
-        ? mk('red', text, reason)
-        : mk(
-            shown || closed ? 'neutral' : 'none',
-            shown ? `Display: ${other}` : closed ? 'Display: not in service' : '',
-            why,
-          );
+    if (!sight || !view.tracks.length) return [];
+    return sight.labels(now).map(({ id, index, kind, reason, answer }): ArLabel => {
+      const { box, cls } = boxes[index];
+      let text = '';
+      if (answer && kind !== 'none') {
+        if (answer.shows === 'wanted') {
+          const own = display(ride.line, ride.destination);
+          text = kind === 'green' ? `Your ${ride.mode || 'ride'} ${own}` : `Display: ${own}`;
+        } else if (answer.shows === 'outOfService') {
+          text = kind === 'red' ? 'Not in service' : 'Display: not in service';
+        } else {
+          text = `${kind === 'red' ? 'Not yours' : 'Display'}: ${otherName(answer)}`;
+        }
+      }
+      return { track: id, box, cls, kind, reason, text };
     });
-    if (out.filter((l) => l.kind === 'green').length > 1)
-      for (const l of out)
-        if (l.kind === 'green')
-          Object.assign(l, {
-            kind: 'neutral',
-            text: `Display: ${ownText}`,
-            reason: 'multiple_matching_vehicles',
-          });
-    return out;
   }
   const riderRun = (now: number): ArBoardEntry | null =>
     boardFresh(now) && ride.tripId ? board!.entries.find(isRider) || null : null;

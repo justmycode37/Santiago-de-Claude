@@ -59,10 +59,8 @@ nonisolated struct StationTrain: Hashable, Sendable, Identifiable {
     var through = true
     /// All trains of the journey that follow each other with only a change between, this one included.
     var chain: [StationTrain] = []
+    var fromPublicPlan = false
     var number = ""
-    /// The trip's id and day, for the formation by trip.
-    var trip: String?
-    var tripDay: String?
     var operatorName = ""
     var category = ""
     /// "IC8", "S31".
@@ -95,8 +93,12 @@ nonisolated struct StationTrain: Hashable, Sendable, Identifiable {
 nonisolated struct TrainCrowd: Hashable, Sendable {
     var first: Int?
     var second: Int?
-    /// From transport.opendata.ch's station board, not from the engine.
-    var fromBoard = false
+    static func forecast(_ call: Kante_V1_StopCall) -> TrainCrowd? {
+        guard call.hasOccupancy else { return nil }
+        let f = TrainCrowd(first: Crowding.level(call.occupancy.first), second: Crowding.level(call.occupancy.second))
+        return f.first != nil || f.second != nil ? f : nil
+    }
+
     subscript(travelClass: Int) -> Int? {
         travelClass == 1 ? first : second
     }

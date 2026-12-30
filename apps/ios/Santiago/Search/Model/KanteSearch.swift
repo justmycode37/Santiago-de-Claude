@@ -9,51 +9,54 @@ nonisolated enum KanteSearch {
         .cableway: "Cable car", .rack: "Rack railway", .lift: "Lift",
     ]
 
-    /// The engine's icon for a place → a glyph, and the kind of result it is. (None is a star: that one saves a place.)
-    static let engineIcons: [String: (symbol: String, kind: SearchKind)] = [
-        "restaurant": ("fork.knife", .food), "fast_food": ("fork.knife", .food), "cafe": ("cup.and.saucer", .cafe),
-        "bar": ("wineglass", .bar), "ice_cream": ("snowflake", .cafe), "bakery": ("birthday.cake", .cafe),
-        "grocery": ("cart", .shop), "mall": ("bag", .shop), "shop": ("bag", .shop),
-        "hairdresser": ("scissors", .shop), "pharmacy": ("cross", .health), "hospital": ("cross.case", .health),
-        "doctor": ("cross", .health), "dentist": ("mouth", .health), "hotel": ("bed.double", .bed),
-        "hut": ("house.lodge", .bed), "camping": ("tent", .bed), "museum": ("building.columns", .building),
-        "theatre": ("theatermasks", .building), "zoo": ("tree", .other), "castle": ("building.columns", .building),
-        "sight": ("binoculars", .building), "viewpoint": ("eye", .other), "worship": ("building.columns", .building),
-        "school": ("graduationcap", .building), "library": ("book", .building), "civic": (
-            "building.columns",
-            .building
-        ),
-        "police": ("shield", .building), "post": ("envelope", .building), "bank": ("banknote", .money),
-        "parking": ("parkingsign", .other), "car": ("car", .other), "bike": ("bicycle", .other),
-        "taxi": ("car", .other), "airport": ("airplane", .building), "info": ("info", .other),
-        "sport": ("figure.run", .sport), "swim": ("figure.pool.swim", .sport), "park": ("tree", .other),
-        "office": ("briefcase", .building),
-    ]
-    static let naturalIcons: [String: SearchKind] = [
-        "city": .city,
-        "village": .city,
-        "mountain": .mountain,
-        "water": .water,
-        "nature": .nature
+    /// Symbols are platform specific. SearchFlow supplies the kind.
+    static let engineIcons: [String: SearchIcon] = [
+        "restaurant": .init(symbol: "fork.knife"),
+        "fast_food": .init(symbol: "fork.knife"),
+        "cafe": .init(symbol: "cup.and.saucer"),
+        "bar": .init(symbol: "wineglass"),
+        "ice_cream": .init(symbol: "snowflake"),
+        "bakery": .init(symbol: "birthday.cake"),
+        "grocery": .init(symbol: "cart"),
+        "mall": .init(symbol: "bag"),
+        "shop": .init(symbol: "bag"),
+        "hairdresser": .init(symbol: "scissors"),
+        "pharmacy": .init(symbol: "cross"),
+        "hospital": .init(symbol: "cross.case"),
+        "doctor": .init(symbol: "cross"),
+        "dentist": .init(symbol: "mouth"),
+        "hotel": .init(symbol: "bed.double"),
+        "hut": .init(symbol: "house.lodge"),
+        "camping": .init(symbol: "tent"),
+        "museum": .init(symbol: "building.columns"),
+        "theatre": .init(symbol: "theatermasks"),
+        "zoo": .init(symbol: "tree"),
+        "castle": .init(symbol: "building.columns"),
+        "sight": .init(symbol: "binoculars"),
+        "viewpoint": .init(symbol: "eye"),
+        "worship": .init(symbol: "building.columns"),
+        "school": .init(symbol: "graduationcap"),
+        "library": .init(symbol: "book"),
+        "civic": .init(symbol: "building.columns"),
+        "police": .init(symbol: "shield"),
+        "post": .init(symbol: "envelope"),
+        "bank": .init(symbol: "banknote"),
+        "parking": .init(symbol: "parkingsign"),
+        "car": .init(symbol: "car"),
+        "bike": .init(symbol: "bicycle"),
+        "taxi": .init(symbol: "car"),
+        "airport": .init(symbol: "airplane"),
+        "info": .init(symbol: "info"),
+        "sport": .init(symbol: "figure.run"),
+        "swim": .init(symbol: "figure.pool.swim"),
+        "park": .init(symbol: "tree"),
+        "office": .init(symbol: "briefcase"),
     ]
 
-    static func engineIcon(_ icon: String) -> (icon: SearchIcon?, kind: SearchKind?) {
-        if let k = naturalIcons[icon] { return (k.icon, k) }
-        guard let e = engineIcons[icon] else { return (nil, nil) }
-        return (SearchIcon(symbol: e.symbol), e.kind)
+    static func engineIcon(_ icon: String, kind: SearchKind) -> SearchIcon? {
+        if !icon.isEmpty, [.city, .mountain, .water, .nature].contains(kind) { return kind.icon }
+        return engineIcons[icon]
     }
-
-    private static let poiKinds: [(String, SearchKind)] = [
-        ("pharm|hospital|doctor|clinic|dentist", .health), ("restaurant|fast food|food", .food), (
-            "caf[eé]|bakery|ice cream",
-            .cafe
-        ),
-        ("bar|pub", .bar), ("shop|supermarket|store|market|kiosk", .shop), ("hotel|hostel|guest", .bed), (
-            "atm|cash|bank",
-            .money
-        ),
-        ("toilet", .toilet), ("peak|summit|mountain|viewpoint", .mountain), ("park|forest|lake|nature", .nature),
-    ]
 
     /// The engine's PoiInfo as the keys of `PlaceInfo`, without what is empty.
     static func info(_ i: Kante_V1_PoiInfo) -> [String: String] {
@@ -69,7 +72,9 @@ nonisolated enum KanteSearch {
     }
 
     /// One of the engine's places as a row.
-    static func result(_ p: Kante_V1_Place, from: LatLon? = nil) -> SearchResult {
+    static func result(_ p: Kante_V1_Place, from: LatLon? = nil,
+                       feature: SearchFlow.Description? = nil) -> SearchResult
+    {
         let pos = LatLon(p.pos.coordinate)
         let dist: Double? = p.hasDistM ? Double(p.distM) : from?.metres(to: pos)
         let distText = dist.map(Distance.engine) ?? ""
@@ -82,6 +87,7 @@ nonisolated enum KanteSearch {
             distance: dist,
             kanteID: p.id
         )
+        r.destinationPlace = false
         switch p.kind {
         case .station:
             let modes = p.modes.compactMap { modeWord[$0] }
@@ -95,61 +101,31 @@ nonisolated enum KanteSearch {
             r.kind = .address
             r.subtitle = p.hasDetail ? p.detail : ""
         default:
-            // a postcode's name is its number: what it is goes before where it is
-            if p.category == "Postcode" || p.detail == "Postcode" || p.detail.hasPrefix("Postcode · ") {
-                r.kind = .postcode
-                r.subtitle = (["Postcode \(p.name)"] + p.detail.components(separatedBy: " · ").dropFirst())
-                    .joined(separator: " · ")
+            guard let f = feature ?? SearchFlow.describe([p]).first else { return r }
+            r.kind = f.kind
+            r.destinationPlace = f.place
+            if f.kind == .postcode {
+                r.subtitle = ["Postcode \(p.name)", f.address].filter { !$0.isEmpty }.joined(separator: " · ")
                 break
             }
-            // a place: "Restaurant · Spitalgasse 4, Bern" → "Restaurant · Italian · 120 m · Spitalgasse 4, Bern", with
-            // the icon of its kind and the photo OpenStreetMap links
-            let parts = (p.hasDetail ? p.detail : "").components(separatedBy: " · ")
-            let what = parts.first ?? ""
-            let whereText = parts.dropFirst().joined(separator: " · ")
-            let known = p.hasIcon ? engineIcon(p.icon) : (icon: nil, kind: nil)
-            r.kind = known.kind ?? poiKinds.first(where: { what.range(
-                of: $0.0,
-                options: [.regularExpression, .caseInsensitive]
-            ) != nil })?.1 ?? .other
-            r.iconOverride = known.icon
+            r.iconOverride = engineIcon(p.icon, kind: f.kind)
             r.info = info(p.info)
             r.photo = [p.info.image, p.info.logo].first { !$0.isEmpty }
             r.photoIsLogo = p.info.image.isEmpty && !p.info.logo.isEmpty
             r.prominence = p.hasProminence ? Int(p.prominence) : nil
-            r.enriched = true
-            // what it serves: its first cuisine, else "Vegan" / "Vegetarian" for a place that serves nothing else; not when
-            // that is what it is anyway (an ice cream parlour serving ice cream)
-            let cuisine = p.info.cuisine.components(separatedBy: ", ").first ?? ""
-            let dish = !cuisine.isEmpty ? cuisine : (["Vegan", "Vegetarian"].contains(p.info.diet) ? p.info.diet : "")
-            let serves = Folding.fold(dish) == Folding.fold(what) ? "" : dish
             let open = OpeningHours.openState(p.info.openingHours)
-            r.category = [what, serves].filter { !$0.isEmpty }.joined(separator: ", ")
-            r.address = whereText
+            r.category = [f.what, f.serves].filter { !$0.isEmpty }.joined(separator: ", ")
+            r.address = f.address
             r.openNow = open?.open
             r.openText = open?.text ?? ""
-            r.subtitle = [what, serves, distText, whereText].filter { !$0.isEmpty }.joined(separator: " · ")
+            r.subtitle = [f.what, f.serves, distText, f.address].filter { !$0.isEmpty }.joined(separator: " · ")
         }
         return r
     }
 
     // MARK: What the engine is asked for
 
-    /// Words that say a stop is meant ("bus stop Zytglogge", "Haltestelle Rössliplatz"): the engine wants every word to be in
-    /// the name, so they are left out, and its stops go first.
-    private static let stopWords = Rx(
-        #"\b(bus ?stop|tram ?stop|train ?station|railway station|stop|station|bushaltestelle|tramhaltestelle|haltestelle|arr[eê]t|fermata)\b"#,
-        ignoringCase: true
-    )
-    /// A platform asked for at the end ("Bern Gleis 7", "Zytglogge Kante B"): the stop is searched without it.
-    private static let platformWords = Rx(
-        #"^(.+?)[\s,]+(?:(?:train|tram|bus)\s+)?(?:gleis|gl\.?|track|platform|plattform|quai|voie|v\.|binario|bin\.|kante|perron|bay|steig)\s*([0-9]{1,2}[a-z]?|[a-z])\z"#,
-        ignoringCase: true
-    )
-    /// "Bern 7", "Zytglogge B": perhaps a platform, perhaps part of the name; both are asked for.
-    private static let bareRef = Rx(#"^(.{3,}?)[\s,]+([0-9]{1,2}|[a-z])\z"#, ignoringCase: true)
-
-    struct Query: Equatable, Sendable {
+    struct Query: Decodable, Equatable, Sendable {
         /// What the engine is asked for: the text, and the stop before a bare platform.
         var asks: [String]
         /// "bus stop X": its stops go first.
@@ -159,39 +135,11 @@ nonisolated enum KanteSearch {
     }
 
     static func query(for text: String) -> Query {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        func collapse(_ s: String) -> String {
-            s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        }
-        let named = platformWords.exec(trimmed), bare = named == nil ? bareRef.exec(trimmed) : nil
-        let plain = collapse(stopWords.replace(named?[1] ?? text, " "))
-        let stopAsked = !plain.isEmpty && plain != collapse(text)
-        return Query(
-            asks: [stopAsked ? plain : text] + (bare?[1].map { [$0] } ?? []),
-            stopAsked: stopAsked,
-            platform: (named ?? bare)?[2]
-        )
+        Rules.ask(.searchIntent, ["parse": text])!
     }
 
-    private static let settlement: Set<String> = [
-        "City",
-        "Town",
-        "Village",
-        "Hamlet",
-        "Suburb",
-        "Quarter",
-        "Neighbourhood",
-        "Locality",
-        "Isolated dwelling"
-    ]
-
-    /// A town that OpenStreetMap has twice (its point and its area) once.
-    static func onceEach(_ places: [Kante_V1_Place]) -> [Kante_V1_Place] {
-        var seen = Set<String>()
-        return places.filter { p in
-            guard settlement.contains(p.detail.components(separatedBy: " · ")[0]) else { return true }
-            return seen.insert("\(Folding.fold(p.name))|\(p.detail)").inserted
-        }
+    static func onceEach(_ places: [Kante_V1_Place], stops: Bool = false) -> [Kante_V1_Place] {
+        SearchRank.engine(places, stops: stops)
     }
 
     // MARK: Asking
@@ -260,26 +208,29 @@ nonisolated enum KanteSearch {
         quiet: Bool = false
     ) async -> [SearchResult]? {
         guard engine.isAvailable else { return nil }
-        let q = query(for: text)
+        guard let plan = SearchFlow.begin(.init(text: text)) else { return nil }
+        let q = plan.intent
         @Sendable func ask(_ text: String) async throws -> [Kante_V1_Place] {
             try await memory.kept(key(text)) {
                 var req = Kante_V1_SearchRequest()
                 req.q = text
-                req.limit = 10
+                req.limit = plan.limit
                 return try await engine.search(req, quiet: quiet).results
             }
         }
-        let answers = await Within.seconds(1.5) { () -> [[Kante_V1_Place]]? in
-            async let first = ask(q.asks[0])
-            async let second = q.asks.count > 1 ? ask(q.asks[1]) : []
-            return try? await [first, second]
+        @Sendable func bounded(_ text: String) async -> [Kante_V1_Place]? {
+            await Within.seconds(plan.stationMs / 1000) { try? await ask(text) }
         }
-        guard let answers else { return nil }
-        let places = onceEach(q.stopAsked ? answers[0].filter { $0.kind == .station } + answers[0]
-            .filter { $0.kind != .station } : answers[0])
-        var rows = places.map { result($0, from: near) }
+        async let first = bounded(q.asks[0])
+        async let second: [Kante_V1_Place]? = q.asks.count > 1 ? bounded(q.asks[1]) : nil
+        guard let primary = await first else { return nil }
+        let places = onceEach(primary, stops: q.stopAsked)
+        var rows = zip(places, SearchFlow.describe(places)).map { result($0.0, from: near, feature: $0.1) }
         if let ref = q.platform, let platforms {
-            let stops = (q.asks.count > 1 ? answers[1] : places).filter { $0.kind == .station }.prefix(2)
+            let secondary = await second
+            let candidates = q.asks.count > 1 ? secondary ?? [] : places
+            let indices: [Int] = SearchFlow.ask("stations", candidates.map { $0.kind == .station }) ?? []
+            let stops = indices.map { candidates[$0] }
             if let (p, modes) = stops.lazy.compactMap({ stop in platforms(stop.id, ref).map { ($0, stop.modes) } })
                 .first
             { rows.insert(

@@ -1,14 +1,18 @@
 package app.omniroute.santiago.incoming
 
+import app.omniroute.santiago.kante.SharedRules
 import java.io.IOException
 import java.net.URLEncoder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 
 /** All redirects are supplied locally. Tests never contact a real shortener or follow a URL. */
 class MapsRedirectsTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val short = "https://maps.app.goo.gl/AbC123"
     private val point = "https://www.google.com/maps/place/Bern/@46.9480,7.4474,17z"
 

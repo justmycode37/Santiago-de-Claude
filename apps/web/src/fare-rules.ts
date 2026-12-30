@@ -31,8 +31,7 @@ export interface FareAdvice {
 export const fareAdvice = (trips: SavedPricingTrip[], profile: PricingProfile, now = Date.now()) =>
   rulesNow()?.<FareAdvice>('fares', { advise: { trips, profile, now } }) ?? null;
 export function fareShown(quote: TicketFare | null, from: string, to: string): ShownFare | null {
-  const { hasHalfFare } = PRICING_HISTORY.profile(),
-    card = hasHalfFare === undefined ? null : hasHalfFare ? 'half-fare' : 'none';
+  const card = PRICING_HISTORY.card();
   return (
     rulesNow()?.('fares', { shown: { quote: quote ?? {}, last: PRICING_HISTORY.routeFare(from, to), card } }) ?? null
   );
@@ -49,3 +48,41 @@ export interface FareRide {
 export const connectionIn = async (answer: string, rides: FareRide[]) =>
   (await loadRules())<string | null>('fares', { connection: { answer, rides } });
 export const quoteIn = async (answer: string) => (await loadRules())<TicketFare | null>('fares', { quote: { answer } });
+
+export function fareEntry(
+  saved: TicketFare | null,
+  quote: TicketFare | null,
+  pending: boolean,
+  fields: TicketFare,
+  editedFull: boolean,
+  editedHalf: boolean,
+) {
+  return rulesNow()?.<TicketFare & { wait: boolean }>('fares', {
+    entry: { saved, quote, pending, fields, editedFull, editedHalf },
+  });
+}
+
+/** Permission may be revoked while awaiting the timetable. Recheck before the POST. */
+export async function automaticQuote(
+  rides: FareRide[],
+  access: () => { publicPlan: boolean; current: boolean; held: boolean },
+): Promise<TicketFare | null> {
+  const rules = rulesNow();
+  if (!rules) return null;
+  const permitted = () => rules<boolean>('fares', { automatic: access() });
+  if (!permitted()) return null;
+  const query = rules<Record<string, string> | null>('fares', { lookup: { rides } });
+  if (!query) return null;
+  const api = 'https://transport.opendata.ch/v1/';
+  const signal = AbortSignal.timeout?.(10000);
+  const list = await fetch(`${api}connections?${new URLSearchParams(query)}`, { signal });
+  const body = list.ok ? await connectionIn(await list.text(), rides) : null;
+  if (!body || !permitted()) return null;
+  const fare = await fetch(`${api}fare`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    signal,
+  });
+  return fare.ok ? quoteIn(await fare.text()) : null;
+}

@@ -7,6 +7,7 @@ import android.graphics.PointF
 import android.os.Looper
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -50,6 +51,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapMarkersTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
 
     private class ControlledWorkDispatcher : CoroutineDispatcher() {
         val tasks = ArrayDeque<Runnable>()

@@ -223,11 +223,17 @@ internal fun PlacePhotoView(photo: PlacePhoto, shown: Boolean, onShow: () -> Uni
 @Composable
 internal fun OpenLine(state: OpenState, modifier: Modifier = Modifier) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
-    val color = if (!state.open) MaterialTheme.colorScheme.error else if (dark) WEB_OPEN_DARK else WEB_OPEN_LIGHT
+    val color =
+        when (state.open) {
+            null -> MaterialTheme.colorScheme.onSurfaceVariant
+            false -> MaterialTheme.colorScheme.error
+            true -> if (dark) WEB_OPEN_DARK else WEB_OPEN_LIGHT
+        }
     val head =
         tr(
             when {
                 state.always -> "Open 24 hours"
+                state.open == null -> "Public holiday · hours may differ"
                 state.open -> "Open"
                 else -> "Closed"
             },

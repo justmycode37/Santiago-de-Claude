@@ -7,6 +7,7 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.ridesOf
 import app.omniroute.santiago.sharing.viaOf
+import app.omniroute.santiago.storage.Recent
 import app.omniroute.santiago.storage.SavedPlace
 import app.omniroute.santiago.storage.SavedTrip
 import java.time.LocalDate
@@ -82,7 +83,7 @@ class NowTest {
     fun cacheMissAndMalformedReplyStopWithoutRetryingElsewhere() = runBlocking {
         for (miss in
             listOf(
-                LocalEngine.Answer.Servers,
+                LocalEngine.Answer.None,
                 LocalEngine.Answer.None,
                 LocalEngine.Answer.Done(byteArrayOf(-1), false),
             )) {
@@ -146,7 +147,7 @@ class NowTest {
         val miss =
             picker.load(now) { _, _, _ ->
                 calls++
-                LocalEngine.Answer.Servers
+                LocalEngine.Answer.None
             }
         assertNull(miss)
         assertEquals(2, calls)
@@ -194,10 +195,29 @@ class NowTest {
                 calls++
                 assertEquals("CachedPlan", method)
                 assertTrue(alone)
-                LocalEngine.Answer.Servers
+                LocalEngine.Answer.None
             }
         assertNull(miss)
         assertEquals(1, calls)
+    }
+
+    @Test
+    fun visibleCardsKeepTheirOrderAcrossNoonButPinsAlwaysComeFirst() {
+        val cards = listOf(Target("home", home), Target("work", here))
+        val morning = listOf("work", "home")
+        assertEquals(cards.reversed(), cards.keepingOrder(morning, emptyList()))
+        assertEquals(cards, cards.keepingOrder(morning, listOf("home")))
+    }
+
+    @Test
+    fun aPinForTheWayBackKeepsItsOwnKeyAndDoesNotPromoteTheOutboundRoute() {
+        val now = 1_766_484_000
+        val recent = Recent("one", here, home, null, "", now * 1000L, 1.0)
+        val pins = listOf("return:one")
+        fun targets(at: Place) =
+            nowPage(now, at.pos, false, emptyList(), listOf(recent), emptyList(), pins, false).targets
+        assertEquals(Target("return:one", home, recent), targets(here).single())
+        assertTrue(targets(home).isEmpty())
     }
 
     @Test

@@ -9,6 +9,7 @@ final class OutdoorsStoresTests: XCTestCase {
     private let suite = "outdoors-tests"
 
     override func setUp() async throws {
+        try RulesDoor.open()
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("outdoors-\(UUID().uuidString)")
         defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
@@ -1178,6 +1179,22 @@ final class OutdoorsStoresTests: XCTestCase {
     }
 
     private static let track = "<gpx><trk><trkseg><trkpt lat=\"46.9\" lon=\"7.4\"/><trkpt lat=\"46.91\" lon=\"7.4\"/></trkseg></trk></gpx>"
+
+    func testImportedHikeWithoutHeightsStaysLocal() async throws {
+        let store = hikes { _ in
+            XCTFail("An imported track must stay on the device")
+            throw URLError(.notConnectedToInternet)
+        }
+        await store.importFile(try gpx("Private.gpx", Self.track))
+        let hike = try XCTUnwrap(store.shown)
+        XCTAssertTrue(hike.isYours)
+        XCTAssertEqual(store.heights, .none)
+        store.reverse()
+        XCTAssertEqual(store.heights, .none)
+        store.close()
+        store.open(hike.id)
+        XCTAssertEqual(store.heights, .none)
+    }
 
     func testOnlyCopiesInOurInboxAreDeleted() async throws {
         let ours = folder.appendingPathComponent("Documents/Inbox"),

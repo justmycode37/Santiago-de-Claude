@@ -31,12 +31,6 @@ nonisolated struct PlaceList: Equatable, Sendable {
         (self.openNow, self.loading) = (openNow, loading)
     }
 
-    /// The same list with more known of its places.
-    mutating func update(_ found: [SearchResult]) {
-        self.found = found
-        places = Self.shown(found, openNow: openNow)
-    }
-
     /// The hours of some of them are known: "Open now" can pick.
     var knowsHours: Bool { found.contains { $0.openNow != nil } }
     /// Nothing was found while the places were not all on this device: looked for again once they are.
@@ -56,13 +50,12 @@ nonisolated struct PlaceList: Equatable, Sendable {
             String(localized: "Finding the best \(KindWord.inSentence(title)) here…")
     }
 
-    static let farM = 30_000.0, enoughNear = 5
-
     /// The places a list shows: those over 30 km away only when there are fewer than five nearer ones.
     static func shown(_ places: [SearchResult], openNow: Bool) -> [SearchResult] {
-        let near = places.filter { $0.distance.map { $0 <= farM } ?? true }
-        let all = near.count >= enoughNear ? near : places
-        return openNow ? PlaceSearch.openFirst(all) : all
+        struct Input: Encodable { var distances: [Double?], open: [Bool?], filter: Bool }
+        let input = Input(distances: places.map(\.distance), open: places.map(\.openNow), filter: openNow)
+        let indices: [Int] = SearchFlow.ask("list", input) ?? []
+        return indices.map { places[$0] }
     }
 
     /// The places the map is moved to when the list opens: the first eight, when none of the first five is in view.
@@ -83,26 +76,16 @@ nonisolated struct PlaceList: Equatable, Sendable {
         String(localized: "Nothing found for “\(text)” in this part of the map.")
     }
 
-    /// The rows with what `enrich` found out of them; what a row shows already stays.
-    static func adding(_ found: [SearchResult], to rows: [SearchResult]) -> [SearchResult] {
-        let byID = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return rows.map { row in
-            guard let f = byID[row.id] else { return row }
-            var r = row
-            if r.photo == nil { (r.photo, r.photoIsLogo) = (f.photo, f.photoIsLogo) }
-            if let text = f.openText, !text.isEmpty { (r.openNow, r.openText) = (f.openNow, text) }
-            for key in [PlaceInfo.openingHours, PlaceInfo.website, PlaceInfo.phone] {
-                if let v = f.info[key] { r.info[key] = v }
-            }
-            return r
-        }
-    }
-
     /// The row that shows a search's places on the map: "See 12 pharmacies on the map"; nil when there are fewer than two or
     /// the best result is not a place.
     static func rowText(results: [SearchResult], category: String?, field: SearchField) -> String? {
         let n = results.count(where: \.isPlace)
-        guard n >= 2, results.first?.isPlace == true, field != .via else { return nil }
+        let choice = SearchFlow.Selection(
+            field: String(describing: field),
+            places: n,
+            place: results.first?.isPlace == true
+        )
+        guard SearchFlow.select(choice)?.map == true else { return nil }
         if field == .from { return String(localized: "Show \(n) places on the map") }
         return category
             .map { String(localized: "See \(n) \(KindWord.inSentence($0)) on the map") } ??
@@ -118,9 +101,15 @@ nonisolated enum SearchEnter: Equatable {
     static func row(saved: [SavedPlace], history: [HistoryEntry], results: [SearchResult],
                     assigning: Bool) -> SearchEnter?
     {
-        if let s = saved.first { return .saved(s) }
-        if let e = history.first { return .history(e) }
-        if !assigning, results.first?.isPlace == true, results.count(where: \.isPlace) >= 2 { return .places }
-        return results.first.map { .result($0) }
+        let choice = SearchFlow.Selection(assigning: assigning, saved: !saved.isEmpty, recent: !history.isEmpty,
+                                          places: results.count(where: \.isPlace), first: !results.isEmpty,
+                                          place: results.first?.isPlace == true)
+        switch SearchFlow.select(choice)?.action {
+        case "saved": return .saved(saved[0])
+        case "recent": return .history(history[0])
+        case "map": return .places
+        case "card", "choose": return .result(results[0])
+        default: return nil
+        }
     }
 }

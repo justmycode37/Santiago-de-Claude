@@ -24,29 +24,9 @@ internal fun livePollDelayMs(lastUpdateMs: Long?, nowMs: Long, intervalMs: Long)
     if (lastUpdateMs == null) intervalMs else (intervalMs - (nowMs - lastUpdateMs)).coerceIn(0L, intervalMs)
 
 /**
- * Polls every [intervalMs]. On (re)entry it updates at once only if the last update ([lastUpdateMs]) is stale, else it
- * waits out the rest of the interval. A poll that does not move [lastUpdateMs] (skipped, or failed) still counts as an
- * attempt, so a failing source is asked once per interval, never in a tight loop.
- */
-internal suspend fun runLivePolling(
-    intervalMs: Long,
-    clockMs: () -> Long,
-    lastUpdateMs: () -> Long?,
-    poll: suspend () -> Unit,
-): Nothing {
-    var lastAttemptMs: Long? = null
-    while (true) {
-        val last = listOfNotNull(lastUpdateMs(), lastAttemptMs).maxOrNull()
-        delay(livePollDelayMs(last, clockMs(), intervalMs))
-        lastAttemptMs = clockMs()
-        poll()
-    }
-}
-
-/**
- * Offline- and backoff-aware variant of [runLivePolling]: skips requests while [isOnline] is false (reconnection
- * listeners refresh immediately) and applies exponential backoff with jitter when [poll] returns false on a failed
- * network read. An update from elsewhere (a reconnect, a manual refresh) ends the backoff.
+ * Trip sheets skip requests while [isOnline] is false (reconnection listeners refresh immediately) and apply
+ * exponential backoff with jitter when [poll] returns false on a failed network read. An update from elsewhere (a
+ * reconnect, a manual refresh) ends the backoff.
  */
 internal suspend fun runResilientLivePolling(
     intervalMs: Long,

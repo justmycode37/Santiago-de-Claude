@@ -58,47 +58,62 @@ nonisolated struct LineOperators {
     }
 }
 
+private nonisolated struct BoardCall: Encodable {
+    let id: String?, dep: UInt32, cancelled: Bool, quay: String, topUp: String?
+
+    init(_ d: Kante_V1_Departure, topUp: String? = nil) {
+        id = d.tripID.isEmpty ? nil : "\(d.tripID)|\(d.serviceDate)|\(d.seq)"
+        dep = d.dep
+        cancelled = d.cancelled
+        quay = d.quayID
+        self.topUp = topUp
+    }
+}
+
 nonisolated enum DepartureBoard {
     /// The engine's answer as a board, soonest first.
-    static func board(_ res: Kante_V1_DeparturesResponse, stop: BoardStop? = nil) -> [BoardDeparture] {
+    static func board(_ res: Kante_V1_DeparturesResponse, stop: BoardStop? = nil,
+                      points: [Int] = [], now: Date? = nil) -> [BoardDeparture]
+    {
+        struct Order: Encodable { let rows: [BoardCall], selected: [String], now: Double? }
         let edges = stop.map { self.edges(of: res.quays, at: $0) } ?? [:]
         let quays = Dictionary(res.quays.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let operators = LineOperators(res.departures.map(\.line))
-        return res.departures
-            .sorted { $0.dep < $1.dep }
-            .map { d in
-                // (a category the badges would take for another mode becomes a plain one of the right mode)
-                let own = d.line.category, cat = LineColors.shownCategory(d.line.mode, own.uppercased()),
-                    name = d.line.name
-                // "S7" → S + 7 and "IC1" → IC + 1; a train without a line number goes by its train number ("IC 1345").
-                // Bus and tram lines keep their name ("101", "M80").
-                let road = d.line.mode == .bus || d.line.mode == .tram
-                let rest = !road && !cat.isEmpty && cat == own.uppercased() && name.uppercased()
-                    .hasPrefix(cat.uppercased())
-                    ? String(name.dropFirst(cat.count)).trimmingCharacters(in: .whitespaces) : name
-                let number = !rest.isEmpty ? rest : (road ? "" : (d.hasNumber ? d.number : ""))
-                let line = ShownLine(category: cat, number: number, operator: operators.of(d.line), to: d.headsign)
-                let quay = quays[d.quayID]
-                var platform: String?
-                if let q = quay, !q.label.isEmpty,
-                   q.precision != .station { platform = q.label + (q.hasSectors ? q.sectors : "") }
-                let kind: QuayText.Kind
-                switch d.line.mode {
-                case .boat: kind = .pier
-                case .bus, .tram, .metro, .onDemand: kind = .bay
-                default: kind = .platform
-                }
-                return BoardDeparture(
-                    id: "\(d.tripID)|\(d.serviceDate)|\(d.seq)",
-                    api: d,
-                    line: line,
-                    platform: platform,
-                    plannedPlatform: d.hasPlannedLabel && !d.plannedLabel.isEmpty && QuayText
-                        .key(d.plannedLabel) != QuayText.key(quay?.label ?? "") ? d.plannedLabel : nil,
-                    kind: kind,
-                    edges: edges[d.quayID] ?? []
-                )
+        let selected = edges.compactMap { $0.value.contains(where: points.contains) ? $0.key : nil }
+        var departures = res.departures, rows = res.departures.map { BoardCall($0) }
+        if !selected.isEmpty {
+            for group in res.topUps {
+                departures += group.departures
+                rows += group.departures.map { BoardCall($0, topUp: group.quayID) }
             }
+        }
+        let order = Order(rows: rows, selected: selected, now: now?.timeIntervalSince1970)
+        let indices: [Int] = Rules.ask(.board, ["order": order]) ?? Array(res.departures.indices)
+        let operators = LineOperators(indices.map { departures[$0].line })
+        return indices.map { index in
+            let d = departures[index]
+            let line = ShownLine(d.line, to: d.headsign, board: d.hasNumber ? d.number : "",
+                                 operator: operators.of(d.line))
+            let quay = quays[d.quayID]
+            var platform: String?
+            if let q = quay, !q.label.isEmpty,
+               q.precision != .station { platform = q.label + (q.hasSectors ? q.sectors : "") }
+            let kind: QuayText.Kind
+            switch d.line.mode {
+            case .boat: kind = .pier
+            case .bus, .tram, .metro, .onDemand: kind = .bay
+            default: kind = .platform
+            }
+            return BoardDeparture(
+                id: "\(d.tripID)|\(d.serviceDate)|\(d.seq)",
+                api: d,
+                line: line,
+                platform: platform,
+                plannedPlatform: d.hasPlannedLabel && Station.changed(from: d.plannedLabel, to: quay?.label ?? "")
+                    ? d.plannedLabel : nil,
+                kind: kind,
+                edges: edges[d.quayID] ?? []
+            )
+        }
     }
 
     /// The platforms the board has, in order of first departure.
@@ -124,59 +139,45 @@ nonisolated struct BoardStop: Sendable {
 }
 
 nonisolated extension DepartureBoard {
-    static let few = 6, limit: UInt32 = 200, recentS = 60.0, oneDotM = 9.0, apartM = 25.0
-
-    /// Which boarding points of the map each of the engine's quays is: by its letter or number, two of one name by where
-    /// they are, one without a name by the point it is at (`edgesOfQuays`).
-    static func edges(of quays: [Kante_V1_Quay], at stop: BoardStop) -> [String: [Int]] {
-        var out: [String: [Int]] = [:], named: [String: [Kante_V1_Quay]] = [:], loose: [Kante_V1_Quay] = []
-        let all = stop.edges
-        func d(_ i: Int, _ q: Kante_V1_Quay) -> Double {
-            GuidanceMath.distance(all[i].coordinate, q.pos.coordinate)
-        }
-        for q in quays {
-            let key = q.precision == .station ? "" : QuayText.key(q.label)
-            if q.precision == .station { out[q.id] = [] }
-            else if !key.isEmpty, all.contains(where: { $0.key == key }) { named[key, default: []].append(q) }
-            else { loose.append(q) }
-        }
-        for q in loose {
-            let near = q.precision == .edge ? all.indices.filter { all[$0].key.isEmpty }.map { ($0, d($0, q)) }
-                .sorted { $0.1 < $1.1 } : []
-            out[q.id] = near.filter { $0.1 <= oneDotM && $0.1 <= near[0].1 + 1.5 }.map(\.0)
-        }
-        for (key, qs) in named {
-            let same = all.indices.filter { all[$0].key == key }
-            func home(_ q: Kante_V1_Quay) -> Int {
-                same.min { d($0, q) < d($1, q) }!
-            }
-            let apart = same.count > 1 && qs.allSatisfy { $0.precision == .edge && d(home($0), $0) <= apartM }
-            guard apart else { for q in qs { out[q.id] = same }; continue }
-            let served = same.filter { i in qs.contains { home($0) == i } }
-            for q in qs {
-                out[q.id] = same.filter { i in
-                    (served.contains(i) ? i : served.min { GuidanceMath.distance(
-                        all[$0].coordinate,
-                        all[i].coordinate
-                    ) < GuidanceMath.distance(all[$1].coordinate, all[i].coordinate) }!) == home(q)
-                }
-            }
-        }
-        return out
+    struct Refresh: Decodable, Sendable {
+        let asks: Bool, recent: Bool, stale: Bool, everyMs: Double, few: Int, limit: UInt32
     }
 
-    /// The next departure of each service still to come, at most four (`nearbyServices`).
-    static func services(_ board: [BoardDeparture], now: Date) -> [BoardDeparture] {
-        var seen = Set<[String]>(), out: [BoardDeparture] = []
-        for d in board where d.date >= now && out.count < 4 {
-            if seen.insert([
-                d.line.category,
-                d.line.number,
-                d.headsign.isEmpty ? d.api.towards : d.headsign,
-                "\(d.cancelled)"
-            ]).inserted { out.append(d) }
+    static func refresh(hidden: Bool = false, background: Bool = false, age: Double? = nil) -> Refresh {
+        struct Query: Encodable { let hidden: Bool, background: Bool, ageMs: Double? }
+        let query = Query(hidden: hidden, background: background, ageMs: age.map { $0 * 1000 })
+        return Rules.ask(.board, ["refresh": query]) ??
+            Refresh(asks: false, recent: false, stale: true, everyMs: 30000, few: 6, limit: 200)
+    }
+
+    static var few: Int { refresh().few }
+
+    static func edges(of quays: [Kante_V1_Quay], at stop: BoardStop) -> [String: [Int]] {
+        struct Point: Encodable { let key: String, at: [Double] }
+        struct Quay: Encodable { let id: String, key: String, at: [Double], exact: Bool, station: Bool }
+        struct Query: Encodable { let points: [Point], quays: [Quay] }
+        let points = stop.edges.map { Point(key: $0.key, at: [$0.coordinate.latitude, $0.coordinate.longitude]) }
+        let places = quays.map { q in
+            let c = q.pos.coordinate
+            return Quay(id: q.id, key: QuayText.key(q.label), at: [c.latitude, c.longitude],
+                        exact: q.precision == .edge && q.hasPos, station: q.precision == .station)
         }
-        return out
+        return Rules.ask(.board, ["edges": Query(points: points, quays: places)]) ?? [:]
+    }
+
+    static func services(_ board: [BoardDeparture], now: Date) -> [BoardDeparture] {
+        struct Service: Encodable {
+            let dep: UInt32, category: String, number: String, headsign: String, towards: String, cancelled: Bool
+        }
+        struct Query: Encodable { let rows: [Service], now: Double }
+        struct Choice: Decodable { let index: Int }
+        let rows = board.map { d in
+            Service(dep: d.api.dep, category: d.line.category, number: d.line.number, headsign: d.headsign,
+                    towards: d.api.towards, cancelled: d.cancelled)
+        }
+        let query = Query(rows: rows, now: now.timeIntervalSince1970)
+        let choices: [Choice] = Rules.ask(.board, ["services": query]) ?? []
+        return choices.map { board[$0.index] }
     }
 }
 
@@ -185,54 +186,55 @@ nonisolated extension DepartureBoard {
 nonisolated struct BoardTurn: Equatable {
     var stop: String, round = 0
     var isOnline = true, isLookedAt = true, isInBackground = false
-    var asks: Bool { isLookedAt && !isInBackground }
+    var asks: Bool { DepartureBoard.refresh(hidden: !isLookedAt, background: isInBackground).asks }
 
     /// Asks at once and every half minute until the turn is over: its task is cancelled then. Not at all where nobody looks.
     func run(
-        every seconds: Double = 30,
+        every seconds: Double = DepartureBoard.refresh().everyMs / 1000,
         pause: (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
         _ ask: () async -> Void
     ) async {
         guard asks else { return }
-        while !Task.isCancelled {
+        var schedule = NowRetry("board")
+        while !Task.isCancelled, let ticket = schedule.begin(at: NowRetry.clock(), force: true, online: isOnline) {
             await ask()
-            try? await pause(seconds)
+            guard !Task.isCancelled,
+                  let wait = schedule.finish(ticket, at: NowRetry.clock(), interval: seconds)?.wait else { return }
+            do { try await pause(wait) } catch { return }
         }
     }
 }
 
 /// What live data last said is cancelled, by trip, day and stop: the timetable alone knows nothing of that, and would have it run again.
 nonisolated struct KnownCancellations: Sendable {
-    /// Each with the time it was to leave.
-    private var known: [String: UInt32] = [:]
-    /// There has been live data since the app was opened.
-    private var isHeard = false
-    /// Kept so long after it was to leave, in seconds.
-    static let afterS = 60.0
+    private struct Memory: Codable, Sendable { let known: [String: UInt32], heard: Bool }
+    private struct Query: Encodable { let rows: [BoardCall], state: Memory?, now: Double?, live: Bool }
+    private struct Answer: Decodable { let state: Memory, marked: [Int] }
+    private var state: Memory?
 
-    /// Marks in an answer what is known to be cancelled. One with live data takes back what runs after all.
-    mutating func mark(_ r: inout Kante_V1_DeparturesResponse, now: Date) {
-        let t = now.timeIntervalSince1970
-        known = known.filter { Double($0.value) + Self.afterS >= t }
-        if r.realtime { isHeard = true }
-        mark(&r.departures, isLive: r.realtime)
-        for i in r.topUps.indices { mark(&r.topUps[i].departures, isLive: r.realtime) }
+    private mutating func update(_ rows: [Kante_V1_Departure], now: Date?, live: Bool) -> [Int] {
+        let query = Query(rows: rows.map { BoardCall($0) }, state: state, now: now?.timeIntervalSince1970, live: live)
+        guard let answer: Answer = Rules.ask(.board, ["mark": query]) else { return [] }
+        state = answer.state
+        return answer.marked
     }
-    private mutating func mark(_ list: inout [Kante_V1_Departure], isLive: Bool) {
-        for i in list.indices where !list[i].tripID.isEmpty {
-            let id = Self.id(list[i])
-            if list[i].cancelled { known[id] = list[i].dep }
-            else if isLive { known[id] = nil }
-            else if known[id] != nil { list[i].cancelled = true }
+
+    mutating func mark(_ r: inout Kante_V1_DeparturesResponse, now: Date) {
+        let rows = r.departures + r.topUps.flatMap(\.departures)
+        let marked = Set(update(rows, now: now, live: r.realtime))
+        guard !marked.isEmpty else { return }
+        for i in r.departures.indices where marked.contains(i) { r.departures[i].cancelled = true }
+        var offset = r.departures.count
+        for i in r.topUps.indices {
+            for j in r.topUps[i].departures.indices where marked.contains(offset + j) {
+                r.topUps[i].departures[j].cancelled = true
+            }
+            offset += r.topUps[i].departures.count
         }
     }
-    /// What was kept from the last time the app was open, unless live data has said since how it is.
+
     mutating func learn(_ r: Kante_V1_DeparturesResponse) {
-        guard !isHeard else { return }
-        for d in r.departures where d.cancelled && !d.tripID.isEmpty { known[Self.id(d)] = d.dep }
-    }
-    private static func id(_ d: Kante_V1_Departure) -> String {
-        "\(d.tripID)|\(d.serviceDate)|\(d.seq)"
+        _ = update(r.departures, now: nil, live: false)
     }
 }
 
@@ -267,22 +269,27 @@ actor DepartureBoardLoader {
 
     /// What is known of the board from the last minute, without the departures that have left; nil when nothing is.
     func recent(_ station: String, at stop: BoardStop? = nil, edges: [Int] = []) -> [BoardDeparture]? {
+        recentSnapshot(station, at: stop, edges: edges)?.rows
+    }
+
+    func recentSnapshot(_ station: String, at stop: BoardStop?, edges: [Int]) -> (rows: [BoardDeparture], at: Date)? {
         let t = now()
         func fresh(_ at: Date) -> Bool {
-            abs(t.timeIntervalSince(at)) < DepartureBoard
-                .recentS
-        } // (the clock can be set back)
-        let known: [BoardDeparture]
-        if let b = boards[key(station, edges)], fresh(b.at) { known = b.board } else if let s = stops[station],
-                                                                                        fresh(s.at)
+            DepartureBoard.refresh(age: t.timeIntervalSince(at)).recent
+        }
+        let known: [BoardDeparture], at: Date
+        if let b = boards[key(station, edges)],
+           fresh(b.at) { (known, at) = (b.board, b.at) } else if let s = stops[station],
+                                                              fresh(s.at)
         {
+            at = s.at
             known = DepartureBoard.board(
                 s.data,
                 stop: stop
             )
         } else { return nil }
-        let left = known.filter { $0.date >= t }
-        return left.isEmpty ? nil : left
+        let left = DepartureList(known, edge: nil, now: t, limit: known.count).rows.map(\.departure)
+        return left.isEmpty ? nil : (left, at)
     }
     /// The station's own name and whether it has live data, as its last answer said.
     func info(_ station: String) -> (name: String?, realtime: Bool)? {
@@ -308,33 +315,29 @@ actor DepartureBoardLoader {
     func load(_ station: String, at stop: BoardStop? = nil, edges: [Int] = [],
               by other: Ask? = nil) async throws -> [BoardDeparture]
     {
+        try Task.checkCancellation()
         if case .some(.none) = stationOf[station] { return [] }
         var data: Kante_V1_DeparturesResponse?
-        for id in (stationOf[station] ?? nil).map({ [$0] }) ?? [
-            station,
-            station.replacingOccurrences(of: "Parent", with: "")
-        ] {
+        for id in (stationOf[station] ?? nil).map({ [$0] }) ?? Station.candidates(station) {
             var r = Kante_V1_DeparturesRequest()
             r.station = id
-            r.limit = DepartureBoard.limit
+            r.limit = DepartureBoard.refresh().limit
             if !edges.isEmpty { r.topUp = UInt32(DepartureBoard.few) }
             do {
                 data = try await (other ?? ask)(r)
+                try Task.checkCancellation()
                 stationOf[station] = .some(id)
                 break
-            } catch { if !Self.isNoStation(error) { throw error } }
+            } catch {
+                try Task.checkCancellation()
+                if !Self.isNoStation(error) { throw error }
+            }
         }
         guard var data else { stationOf[station] = .some(nil); return [] }
         cancelled.mark(&data, now: now())
         if stops.count >= 50 { stops = [:]; boards = [:] }
         stops[station] = (now(), data)
-        if !edges.isEmpty, let stop,
-           DepartureBoard.board(data, stop: stop).filter({ !$0.cancelled && $0.edges.contains(where: edges.contains) })
-               .count < DepartureBoard.few
-        {
-            add(to: &data, stop: stop, edges: edges)
-        }
-        let board = DepartureBoard.board(data, stop: stop)
+        let board = DepartureBoard.board(data, stop: stop, points: edges, now: now())
         boards[key(station, edges)] = (now(), board)
         return board
     }
@@ -343,16 +346,5 @@ actor DepartureBoardLoader {
     func answer(_ station: String) -> Kante_V1_DeparturesResponse? {
         if case .some(.none) = stationOf[station] { return .init() }
         return stops[station]?.data
-    }
-
-    /// The next departures of the boarding points, where the whole stop's answer has too few of them.
-    private func add(to data: inout Kante_V1_DeparturesResponse, stop: BoardStop, edges: [Int]) {
-        let own = Set(
-            DepartureBoard.edges(of: data.quays, at: stop).filter { $0.value.contains(where: edges.contains) }.keys
-        )
-        let until = now().timeIntervalSince1970 + 86400
-        for more in data.topUps where own.contains(more.quayID) {
-            data.departures += more.departures.filter { Double($0.dep) <= until }
-        }
     }
 }

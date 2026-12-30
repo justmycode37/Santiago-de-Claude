@@ -262,8 +262,9 @@ final class HikeStore {
     private func measure(_ hike: Hike) {
         measuring?.cancel()
         defer { look(at: now()) }
-        let own = HikeProfile.own(hike)
-        if let own, HikeProfile.isEnough(hike) { heights = .known(own); return }
+        let decision = HikeProfile.profile(hike)
+        let own = HikeProfile.own(hike, decision: decision)
+        guard decision.measure else { heights = own.map(Heights.known) ?? .none; return }
         heights = .loading
         measuring = Task { [weak self, fetch] in
             let measured = await Self.heights(hike, fetch)

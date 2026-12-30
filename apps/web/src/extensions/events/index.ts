@@ -1,6 +1,6 @@
 import * as maplibregl from 'maplibre-gl';
 import { h } from '../../app/sheet.ts';
-import { onPosition, onPositionError } from '../../app/location.ts';
+import { onPosition, onPositionError, requestPosition } from '../../app/location.ts';
 import { blurSearch, showDestinationJourney } from '../../app/trip-ends.ts';
 import { hashId, mapOn, section, switchRow, type ExtensionContext } from '../host.ts';
 import type { Layer } from '../../layers.ts';
@@ -387,7 +387,7 @@ export function mountEventPage(ctx: ExtensionContext): void {
     const request = ++eventLocationRequest,
       current = () => request === eventLocationRequest;
     [eventJourneyButton.disabled, eventJourneyStatus.textContent] = [true, 'Finding your current location…'];
-    navigator.geolocation.getCurrentPosition(
+    requestPosition(
       (pos) => {
         if (current()) onPosition(pos), plan();
       },
@@ -515,22 +515,6 @@ const languageCourses: EventCategory = eventCategory({
     if (!near.length) return void showToast(`No ${languageCourses.label.toLowerCase()} found.`);
     map.flyTo({ center: near[0][0].geometry.coordinates, zoom: Math.max(map.getZoom(), 14), speed: 1.4 });
   },
-  words: [
-    'language course',
-    'language courses',
-    'language cafe',
-    'german course',
-    'german courses',
-    'learn german',
-    'learn french',
-    'deutschkurs',
-    'deutschkurse',
-    'sprachkurs',
-    'sprachkurse',
-    'cours de francais',
-    'corso di italiano',
-    'integration course',
-  ],
 });
 const ROWS = [
   {

@@ -46,7 +46,7 @@ struct JourneyDetailScreen: View {
                 .footBar { bar(j, t) }
                 .animation(.snappy(duration: 0.25), value: focus == nil)
                 .onChange(of: focus) { _, f in show(f, j, t) }
-                .task(id: "\(j.ridesKey)|\(store.isOnline)") { await store.loadFare(j) }
+                .task(id: "\(j.ridesKey)|\(j.fromPublicPlan)|\(store.isOnline)") { await store.loadFare(j) }
                 .task(id: scene == .active ? j.id : nil) { if scene == .active { await lastWay?.watchThere { [store] in
                     store.journey(id: journeyID).map { (
                         $0.id,
@@ -229,6 +229,7 @@ private struct JourneyHead: View {
 
     var body: some View {
         let head = timeline.head(context), stale = staleTimes
+        let clocks = head.times + (head.nights.map { " " + $0 } ?? "")
         VStack(alignment: .leading, spacing: 8) {
             if let shared {
                 VStack(alignment: .leading, spacing: 2) {
@@ -240,10 +241,10 @@ private struct JourneyHead: View {
             if let day = head.day { Text(verbatim: day).font(.headline).padding(.bottom, -4) }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    times(head.times).fixedSize(); summary(head.summary).fixedSize()
+                    times(clocks).fixedSize(); summary(head.summary).fixedSize()
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    times(head.times).lineLimit(1).minimumScaleFactor(0.6); summary(head.summary).fixedSize(
+                    times(clocks).lineLimit(1).minimumScaleFactor(0.6); summary(head.summary).fixedSize(
                         horizontal: false,
                         vertical: true
                     )

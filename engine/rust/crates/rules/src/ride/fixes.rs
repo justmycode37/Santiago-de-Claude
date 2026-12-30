@@ -1,4 +1,5 @@
-use super::line::{bearing, distance, Point};
+use super::line::{distance, place, Point};
+use crate::motion::{course, Fix as SensorFix, Need};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Deserialize)]
@@ -68,19 +69,10 @@ pub(super) fn motion(win: &[Fix], now: f64) -> Option<Motion> {
 }
 
 pub(super) fn heading(fixes: &[Fix]) -> Option<f64> {
-    let (z, before) = fixes.split_last()?;
-    if let Some(course) = z.course.filter(|&c| c >= 0. && z.speed.is_some_and(|v| v >= 1.)) {
-        return Some(course % 360.);
-    }
-    if z.acc > 50. {
-        return None;
-    }
-    before
-        .iter()
-        .rev()
-        .take_while(|a| z.t - a.t <= 20_000.)
-        .find(|a| a.acc <= 50. && a.t < z.t && distance(a.ll, z.ll) >= (a.acc + z.acc).max(30.))
-        .map(|a| bearing(a.ll, z.ll))
+    let samples =
+        fixes.iter().map(|f| SensorFix { ll: place(f.ll), t: f.t, acc: f.acc, speed: f.speed, course: f.course });
+    let need = Need { within_ms: 20_000., max_acc: 50., min_m: 30., course_min_v: 1. };
+    course(samples, need).map(|c| c.deg)
 }
 
 pub(super) fn pace(win: &[Fix], now: f64, moving: bool) -> &'static str {

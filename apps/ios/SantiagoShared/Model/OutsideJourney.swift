@@ -1,7 +1,7 @@
 import Foundation
 
 /// A journey you saved, or the one that is followed, as the widget "Next trip" has it: its rides and their times, by the timetable or as they were
-/// heard last. The app writes them down (`OutsideJourneys`); the widget asks for the live times itself (`OutsideTrip`). Times are Unix seconds.
+/// heard last. The app writes them down (`OutsideJourneys`); the app refreshes the times locally (`OutsideTrip`). Times are Unix seconds.
 nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
     struct Ride: Codable, Hashable, Sendable {
         /// What live data has taken from it: it does not run, or leaves out the stop where they get on or off.

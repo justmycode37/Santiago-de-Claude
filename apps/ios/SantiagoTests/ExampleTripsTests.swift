@@ -6,7 +6,7 @@ import XCTest
 /// What this app shows of the example trips that the website and the Android app must show the same way. The app asks its own question and says
 /// the answer in its own words; the engine's answers are the stored ones. What to do when it fails: shared/example-trips/README.md.
 final class ExampleTripsTests: XCTestCase {
-    private static let folder = "shared/example-trips/", app = "ios"
+    private static let folder = "shared/example-trips/"
 
     func testEveryExampleIsThere() throws {
         let made = try names()
@@ -23,22 +23,19 @@ final class ExampleTripsTests: XCTestCase {
     }
 
     func testEveryExampleIsShownAsInTheOtherApps() async throws {
-        let known = try RepoFiles.json(Self.folder + "known-differences.json", as: [String: Known].self)
+        try RulesDoor.open()
         for name in try names() {
             let x = try Example(name)
             do {
                 // (a line each: the script that runs this on the Mac shows only lines that say "error:")
                 for d in Self
-                    .differences(try x.shows(known), try await shown(x)) { XCTFail("\(name): must show | shows: \(d)") }
+                    .differences(x.file.shows, try await shown(x)) { XCTFail("\(name): must show | shows: \(d)") }
             } catch { XCTFail("\(name): \(error)") }
         }
     }
 
     func testAChangeIsNoticed() throws {
-        let must = try Example("one-change").shows(try RepoFiles.json(
-            Self.folder + "known-differences.json",
-            as: [String: Known].self
-        ))
+        let must = try Example("one-change").file.shows
         var shows = must
         XCTAssertTrue(shows.change(["trips", "0", "leaves"]) { _ in .text("08:11") })
         XCTAssertTrue(shows.change(["opened", "steps", "3", "spare"]) { _ in nil })
@@ -54,12 +51,6 @@ final class ExampleTripsTests: XCTestCase {
         struct Made: Decodable { let examples: [String] }
         return try RepoFiles.json(Self.folder + "made.json", as: Made.self).examples
     }
-    /// A difference that is known (known-differences.json).
-    private struct Known: Decodable {
-        struct Rule: Decodable { let app: String, at: String, shows: Plain }
-        let always: [Rule]?
-    }
-
     private struct Example {
         struct End: Decodable {
             let name: String, at: [Double], id: String?, stayMin: Int?
@@ -67,10 +58,10 @@ final class ExampleTripsTests: XCTestCase {
         }
         struct File: Decodable {
             struct Later: Decodable { let now: String }
-            struct Difference: Decodable { let app: String, at: String, shows: Plain }
-            let now: String, from: End, to: End, via: [End]?, leave: String?, arrive: String?, settings: Settings?,
+            let now: String, from: End, to: End, via: [End]?, leave: String?, arrive: String?,
+                settings: [String: Settings.Field]?,
                 later: Later?, open: Plain?
-            let shows: Plain, differs: [Difference]?, own: [String: [String: Plain]]?
+            let shows: Plain
         }
         struct Refusal: Decodable { let code: Int, message: String }
         let name: String, file: File, asked: [Kante_V1_PlanRequest], answers: [Kante_V1_PlanResponse],
@@ -101,30 +92,6 @@ final class ExampleTripsTests: XCTestCase {
             return at
         }
 
-        /// What every app must show, with what this one is known to show otherwise.
-        func shows(_ known: [String: Known]) throws -> Plain {
-            var out = file.shows
-            for rule in known.values.flatMap({ $0.always ?? [] }) where rule.app == ExampleTripsTests.app {
-                switch rule.shows {
-                case .text("*"): continue // (something of its own, which stands in "own")
-                case .map(let words): out
-                    .change(rule.at.keys, missing: false) { was in was.flatMap { w in
-                        words[w.description].map { $0 == .null ? nil : $0 } ?? w
-                    } }
-                default: out.change(rule.at.keys, missing: false) { _ in nil }
-                }
-            }
-            let own = (file.differs ?? []).filter { $0.app == ExampleTripsTests.app }
-                .map { ($0.at, $0.shows) } + (file.own?[ExampleTripsTests.app] ?? [:]).map { (
-                    $0.key,
-                    $0.value
-                ) }
-            for (at, shows) in own
-                where !out
-                .change(at.keys, { _ in
-                    shows == .null ? nil : shows }) { throw Wrong("there is no \(at) in \"shows\"") }
-            return out
-        }
     }
     nonisolated private struct Wrong: Error,
         CustomStringConvertible
@@ -135,7 +102,8 @@ final class ExampleTripsTests: XCTestCase {
     // MARK: What the app shows
 
     private func shown(_ x: Example) async throws -> Plain {
-        let f = x.file, settings = f.settings ?? Settings(), when = try Example.time(f.arrive ?? f.leave ?? ""),
+        let f = x.file, settings = f.settings.map(Settings.read) ?? Settings(),
+            when = try Example.time(f.arrive ?? f.leave ?? ""),
             from = f.from.end, to = f.to.end
         let via = JourneyVia.chain((f.via ?? []).map { JourneyVia(place: $0.end, stayS: ($0.stayMin ?? 0) * 60) })
         let request = JourneyPlanning.request(
@@ -232,10 +200,12 @@ final class ExampleTripsTests: XCTestCase {
             "day": .words(r.day), "says": .words(r.cancelled ? r.title : r.state), "leaves": .text(r.leave),
             "arrives": .text(r.arrive), "lasts": .text(r.duration), "changes": .text(r.changes),
             "chain": .list(chain.map(Plain.text)), "boards": .words(r.boards),
+            "nights": .words(r.nights), "gap": .words(r.gap),
             "platform": .words(r.board?.platform.title), "sectors": .words(r.board?.platform.sectors),
             "was": .words(r.board?.platform.planned), "late": .late(r.board?.late),
             "trouble": .words(r.skipped), "flag": .words(r.flagText), "alert": .words(r.alert?.text),
             "translated": r.isAlertTranslated ? .flag(true) : nil,
+            "notes": .list((r.warnings + [r.boardingNotice?.text].compactMap { $0 }).map(Plain.text)),
             // (none of the examples has these: once one does, all apps are to say it)
             "outside": .words(r.outside), "crowd": r.crowd.map { .text(Crowding.text($0)) },
             "more": r.chain.more > 0 ? .number(r.chain.more) : nil,
@@ -252,6 +222,7 @@ final class ExampleTripsTests: XCTestCase {
         let first = ended ? FirstAction(text: "This journey has ended", state: .plain, late: 0) : t.firstAction(c)
         return .some([
             "trip": which, "day": .words(head.day), "leaves": .text(times[0]), "arrives": .text(times[1]),
+            "nights": .words(head.nights),
             "lasts": .text(summary[0]), "changes": .text(summary.dropFirst().joined(separator: " · ")),
             "says": .words([first.text, first.stop, first.late == 0 ? nil : SwissTime.delay(first.late)]
                 .compactMap { $0 }.joined(separator: " ")),
@@ -382,8 +353,6 @@ final class ExampleTripsTests: XCTestCase {
     }
 }
 
-private extension String { var keys: ArraySlice<String> { split(separator: ".").map(String.init)[...] } }
-
 /// What is shown, as the files have it.
 nonisolated private enum Plain: Decodable, Equatable, CustomStringConvertible {
     case null, flag(Bool), number(Int), text(String), list([Plain]), map([String: Plain])
@@ -423,33 +392,22 @@ nonisolated private enum Plain: Decodable, Equatable, CustomStringConvertible {
         }
     }
 
-    /// Puts what `to` makes of what is there wherever the keys lead ("*": all of a list); nil takes it away. False where they lead nowhere.
-    /// - Parameter missing: also where nothing is there yet
-    @discardableResult
-    mutating func change(_ keys: ArraySlice<String>, missing: Bool = true, _ to: (Plain?) -> Plain?) -> Bool {
+    /// Mutate one existing field to prove the comparator detects regressions.
+    mutating func change(_ keys: ArraySlice<String>, _ to: (Plain) -> Plain?) -> Bool {
         guard let key = keys.first else { return false }
         let rest = keys.dropFirst()
         switch self {
         case .map(var m):
-            if rest.isEmpty {
-                guard missing || m[key] != nil else { return false }
-                m[key] = to(m[key])
-            } else {
-                guard var below = m[key], below.change(rest, missing: missing, to) else { return false }
+            guard var below = m[key] else { return false }
+            if rest.isEmpty { m[key] = to(below) }
+            else {
+                guard below.change(rest, to) else { return false }
                 m[key] = below
             }
             self = .map(m)
-        case .list(let l):
-            guard key == "*" || Int(key).map(l.indices.contains) == true else { return false }
-            var any = false
-            self = .list(l.enumerated().compactMap { n, was in
-                guard key == "*" || key == "\(n)" else { return was }
-                if rest.isEmpty { any = true; return to(was) }
-                var below = was
-                if below.change(rest, missing: missing, to) { any = true }
-                return below
-            })
-            return any
+        case .list(var list):
+            guard let i = Int(key), list.indices.contains(i), list[i].change(rest, to) else { return false }
+            self = .list(list)
         default: return false
         }
         return true

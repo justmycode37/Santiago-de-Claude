@@ -1,3 +1,4 @@
+import { dispatch } from '../application.ts';
 // The three pages of the new look and which one is on show. They only show and hide: the map under them is one map, made once.
 import { LAYERS } from '../layers.ts';
 export const PAGES = ['now', 'map', 'explore'] as const;
@@ -65,12 +66,15 @@ export const stepsAside = (fn: () => boolean) => {
 export function go(next: Page) {
   const top = LAYERS.top(),
     covered = !!top && (isBusy(document.body, top, currentSize()) || (next !== page && top !== 'page'));
-  if (aside()) next === 'now' ? layer?.out() : layer?.open({ d: next });
-  else {
-    if (next === 'now' ? top : covered) LAYERS.replaceAddress('');
-    if (next !== 'now') layer?.open({ d: next });
+  const { state, effects } = dispatch({
+    transition: { state: { page }, event: { type: 'select', target: next, covered, following: aside() } },
+  });
+  for (const effect of effects) {
+    if (effect === 'clearAddress' && top) LAYERS.replaceAddress('');
+    if (effect === 'dropPage') layer?.out();
+    if (effect === 'openPage') layer?.open({ d: state.page });
   }
-  show(next);
+  show(state.page!);
 }
 /** Escape is one step back, but never the end of a journey that is followed: that has a button of its own. */
 export const escapes = (top: string | null): top is string => !!top && top !== 'follow';

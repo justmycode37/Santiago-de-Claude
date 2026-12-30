@@ -1,9 +1,13 @@
 # The engine in the app
 
-The team's engine (Kante) also runs in the Android app: the server's own answering code (`engine/rust/crates/answer`), compiled for the phone, as in the
-[iPhone app](../../ios/docs/engine.md) and the [browser](../../../engine/client/README.md). It answers from those parts of the timetable and the map that a
-question needs, which it loads from the server. Where the server has no such files (`client/release.json` is not there), the app asks it everything, and
-looks for them again every 30 minutes at most.
+Android uses the [Rust client](../../../engine/client/README.md) for search, planning, departures, journey updates,
+walks and map vehicles. The server supplies release files, live overlays, metadata and coach formations.
+A missing timetable, timeout or unavailable library leaves local requests unanswered. No local operation has an HTTP transport.
+
+The journey and trip views share one coach formation cache. Only public requests can fetch a
+formation. Where no coach order is available, the app keeps the timetable’s platform sectors.
+Crowding comes from the selected stop in the journey or trip. Place details come from local data.
+Only the ticket price lookup contacts transport.opendata.ch.
 
 | | |
 |---|---|
@@ -11,14 +15,14 @@ looks for them again every 30 minutes at most.
 | `app/src/main/cpp/kante_engine_jni.cpp` | The way in, over the interface that the iPhone app uses too (`apps/ios/KanteEngine/include/kante_engine.h`) |
 | `kante/EngineLibrary.kt` | The library in Kotlin |
 | `kante/LocalEngine.kt` | Does what the engine's session says: asks the server for files, keeps them, hands on the answers |
-| `kante/EngineSides.kt` | Runs the requests and timers chosen by Rust |
+| `kante/KanteClient.kt` | Issues local queries and handles the two remote RPCs |
 | `kante/OwnEngine.kt` | On which phones, with which files and from where |
 | `kante/EngineInFront.kt` | When it is open |
-| `live/EngineReady.kt` | What it gets ready for, and the note that there is no server |
+| `live/EngineReady.kt` | Prepares likely queries and warns about late live data |
 
 Planning is in the shared library, and so is what goes on round it, the same in every app: what to load and when, how old the live data may be, when to
 start again, when to rest ([the session](../../../engine/client/README.md)). The Kotlin beside it is what has to do with the phone: files, network,
-memory, the time in front, and the race with the server.
+memory, cancellation and time in the foreground.
 
 ## Building it
 
@@ -26,25 +30,27 @@ memory, the time in front, and the race with the server.
 apps/android/tools/build-engine.sh             # all three; or name one: arm64-v8a, armeabi-v7a, x86_64
 ```
 
-About a minute for each. Do it again after a change to `engine/rust`. A release requires all three libraries by default.
-For one ABI, build its library and pass e.g. `-PsantiagoAbi=arm64-v8a` to Gradle. A missing library stops the release.
+About a minute for each. Do it again after a change to `engine/rust`. APK builds require all three libraries by default.
+For one ABI, build its library and pass e.g. `-PsantiagoAbi=arm64-v8a` to Gradle. A missing library stops the build.
 
-Debug builds warn for each missing ABI and still run. This includes `x86`, which is debug-only.
-Without the library the server plans trips, prices are unavailable and the camera cannot identify stops or departures.
 
-## Who answers
+## Data access
 
-[The shared rule](../../../engine/client/README.md#who-answers) decides when to use each engine.
-Kotlin handles the requests, timers and cancellation. The app announces when it falls back to the timetable.
-In the background a trip from a public station search can use the server. For a private trip,
-the [local session](../../../engine/client/README.md#who-answers) reopens only for the ride refresh.
+The shared client can request missing data files for public queries. Personal queries use cache-only methods.
+A missing privacy decision cannot authorize file downloads for a personal query. Android polls local vehicle
+snapshots and uses the cache-only variant for private map views. It never sends the map bounds to a feed.
+
+When the app is in the background, only a held-ride refresh can wake an already activated timetable.
+The departures widget redisplays the last public board snapshot with its original time. Rust selects the
+upcoming rows, computes displayed delays and returns the next redraw time. Android schedules one non-waking
+alarm across widgets. Tapping opens the board. Widget broadcasts never open the timetable or download data.
 
 ## Memory, data, battery
 
 - Runs on every supported phone (Android 8.0+, including 2 GB, low-RAM and 32-bit `armeabi-v7a` devices), opening whenever 150 MB are free beyond the
   point where Android begins to end apps (250 MB for a timetable that is not unpacked yet: that takes 178 MB for a moment). On low-RAM devices or phones below 3.5 GB it uses 1 worker thread and a 75,000-way cap; below 5.3 GB 150,000
   ways; at 5.3 GB and above the engine default (300,000 ways).
-- Open while the app is in front: starts right after the first frame (at most 250 ms after `onStart`), or at once when somebody asks without a server;
+- Open while the app is in front: starts right after the first frame (at most 250 ms after `onStart`), or earlier on a local query;
   closed 5 s after leaving the screen (or immediately on background `onTrimMemory`).
 - 5 s after the last question it gives back what it can, and after a minute without one everything: it sleeps, and opens again (in under a second) with the
   next question, or when a trip is being chosen. On `TRIM_MEMORY_RUNNING_LOW` (and every 10 s while open if free memory drops below 80 MB above Android's
@@ -62,23 +68,25 @@ the [local session](../../../engine/client/README.md#who-answers) reopens only f
 
 ## Checking it
 
-`LocalEngineTest` has a library and a server of its own. With a phone or the simulated one, and a server that has the files:
+`LocalEngineTest` uses a fake library and file source. `KanteClientTest` checks that missing or failed local
+operations never call HTTP. The widget tests cover stored rows, language changes and timestamps.
+
+For on-device measurements, build the local question generator and install the app and instrumentation tests.
+Use an unlocked phone or emulator and an origin serving the release files.
 
 ```bash
+engine/client/build.sh
 cd apps/android && tools/build-engine.sh && ./gradlew :app:installDebug :app:installDebugAndroidTest && cd ../..
 node apps/android/tools/engine-answers.mjs https://my-engine.example:8480 100
 ```
 
-asks both the same (the phone unlocked: the test opens a window, for in the background Android gives it only the slow cores; with two phones connected, name
-one at the end) and says where the answers differ, how long they took and how much memory. `adb shell setprop log.tag.Engine DEBUG` and a new start
-of the app: `adb logcat -s Engine` then says who answered what.
+The script generates questions locally, decodes the Android responses, counts refusals and missing answers,
+and reports query latency and process memory. Its optional arguments after the origin are the number of questions,
+seed, starting day, number of days and adb serial.
 
-### Measured
+### Historical measurements
 
-28 December 2026, 100 random questions on days after it for each run, with our own server.
-
-The answers: **all trips, departures and addresses are the same as the server's**. In some runs one search has the same places in another order (searches are
-the server's while it answers). Trips too large for the phone are left to the server, and those whose live data changed in between are not compared.
+These measurements from 28 December 2026 predate the local-only transport. They describe the older Android build.
 
 **A real phone** (Pixel 6 Pro, Android 17, app in front), in turn with the version before, whose rules were still written in Kotlin:
 
@@ -94,9 +102,6 @@ the server's while it answers). Trips too large for the phone are left to the se
 | When it has given back what it can | 369 to 410 MB |
 | Asleep, a minute after the last question | 263 to 266 MB; before: it did not sleep |
 | Closed | 260 to 302 MB |
-
-Before the server head start (30 trips on the same network as the server): **both at once 90 ms** (90 % below 343 ms), the server was first each time; **without
-the server 615 ms** (2.1 s).
 
 The first trip after it slept takes 1.3 to 2.7 s. Not measured: the battery, and the whole app with its map on the screen on a real phone.
 

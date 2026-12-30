@@ -10,6 +10,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.map.NO_MAP_RUNTIME
 import app.omniroute.santiago.storage.NativeStorage
@@ -34,6 +35,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LauncherTest {
+    @get:org.junit.Rule val applicationRules = SharedRules.use()
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<MainActivity>
     private val app: Application

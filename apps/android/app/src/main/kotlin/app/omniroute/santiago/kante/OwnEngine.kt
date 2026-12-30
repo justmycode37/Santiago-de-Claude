@@ -43,10 +43,7 @@ internal object EngineRoom {
      */
     fun isIn(isSmall: Boolean, bytes: Long) = bytes > 0L
 
-    /**
-     * How much of the map one question may need before falling back to the server or estimated walks; 0: engine default
-     * (300,000).
-     */
+    /** How much of the map one question may need before estimating walks; 0: engine default (300,000). */
     fun ways(isSmall: Boolean, bytes: Long) =
         when {
             isSmall || bytes < SMALL_BYTES -> 75_000
@@ -93,15 +90,15 @@ internal object EngineRoom {
 
 /**
  * The engine in the app, one for the process, with the files of [ENGINE]. Null only in JVM unit tests or without an
- * engine address. (In a debug build without its library it never opens.)
+ * engine address.
  */
 internal object OwnEngine {
     private const val TAG = "Engine"
     private var isMade = false
-    private var made: EngineSides? = null
+    private var made: LocalEngine? = null
 
     @Synchronized
-    fun of(context: Context): EngineSides? {
+    fun of(context: Context): LocalEngine? {
         if (!isMade) {
             isMade = true
             made = make(context.applicationContext ?: context)
@@ -109,13 +106,9 @@ internal object OwnEngine {
         return made
     }
 
-    private fun make(app: Context): EngineSides? {
+    private fun make(app: Context): LocalEngine? {
         if (System.getProperty("java.vm.name") != "Dalvik" || ENGINE.isEmpty()) return null
-        return EngineSides(
-            local(app, ENGINE) ?: return null,
-            // adb shell setprop log.tag.Engine DEBUG
-            log = if (Log.isLoggable(TAG, Log.DEBUG)) { said -> Log.i(TAG, said) } else null,
-        )
+        return local(app, ENGINE)
     }
 
     /** With the files of [server]. Defers cacheDir and memory inspection off the UI thread. */

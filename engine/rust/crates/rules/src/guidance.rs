@@ -4,16 +4,16 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
 pub(super) struct Question {
-    state: Option<String>,
-    step: i32,
-    version: i64,
-    now: f64,
-    event: Event,
+    pub(super) state: Option<String>,
+    pub(super) step: i32,
+    pub(super) version: i64,
+    pub(super) now: f64,
+    pub(super) event: Event,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-enum Event {
+pub(super) enum Event {
     Fix(Fix),
     Reply(Reply),
 }
@@ -22,23 +22,23 @@ type Point = [f64; 2];
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Fix {
-    at: f64,
-    fresh: bool,
-    p: Point,
-    acc: f64,
-    under: bool,
+pub(super) struct Fix {
+    pub(super) at: f64,
+    pub(super) fresh: bool,
+    pub(super) p: Point,
+    pub(super) acc: f64,
+    pub(super) under: bool,
     // Metres off the remaining line, km into the whole step, off-route tolerance in metres.
-    d: f64,
-    km: f64,
-    tol: f64,
+    pub(super) d: f64,
+    pub(super) km: f64,
+    pub(super) tol: f64,
     // Shorter of the two distances to the end, along the walk and straight to it.
-    end_m: f64,
-    off: bool,
+    pub(super) end_m: f64,
+    pub(super) off: bool,
 }
 
 #[derive(Deserialize)]
-struct Reply {
+pub(super) struct Reply {
     id: u32,
     result: ResultKind,
     // Only a proposed way needs the latest fix, its distance and position on the redrawn step.
@@ -50,7 +50,7 @@ struct Reply {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-enum ResultKind {
+pub(super) enum ResultKind {
     Way,
     Refused,
     Down,
@@ -98,12 +98,12 @@ enum Wait {
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Decision {
-    state: String,
-    hold: bool,
-    asking: bool,
-    id: u32,
-    from_km: Option<f64>,
-    take: bool,
+    pub(super) state: String,
+    pub(super) hold: bool,
+    pub(super) asking: bool,
+    pub(super) id: u32,
+    pub(super) from_km: Option<f64>,
+    pub(super) take: bool,
 }
 
 fn metres([x, y]: Point, [lon, lat]: Point) -> f64 {

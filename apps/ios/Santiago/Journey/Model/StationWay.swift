@@ -20,15 +20,30 @@ nonisolated struct StationAsk: Hashable, Sendable {
     /// Where the words of its directions come from: another language, another answer.
     var words = AppText.bundle.bundlePath
 
-    /// Where the street part begins and ends: the engine's own ends of the walk, but for a stop whose ride the journey has at another place, further off than this (m).
-    static let samePlaceM = 5.0
-    var start: Kante_V1_PlaceRef { fromPlace ? whole.from : Self.place(of: from, whole.from) }
-    var goal: Kante_V1_PlaceRef { toPlace ? whole.to : Self.place(of: to, whole.to) }
-    private static func place(of p: Station3DPoint, _ engines: Kante_V1_PlaceRef) -> Kante_V1_PlaceRef {
-        guard let c = p.coordinate,
-              GuidanceMath.distance(c, engines.pos.coordinate) > samePlaceM else { return engines }
-        return .with { $0.pos = Kante_V1_Coord(c); $0.exact = true }
+    private struct Street: Encodable {
+        var platform: Bool, gapM: Double, toPlace: Bool
+        var offsetM: Double?, rideGapM: Double?
     }
+    private struct Link: Decodable { var exact: Bool, join: Bool }
+
+    /// Align each street link with the ride the traveller will actually use.
+    func link(before: Bool, at edge: CLLocationCoordinate2D,
+              platform: Bool) -> (place: Kante_V1_PlaceRef, join: Bool)?
+    {
+        let engine = before ? whole.from : whole.to
+        let ride = (before ? fromPlace : toPlace) ? nil : (before ? from : to).coordinate
+        let q = Street(platform: platform, gapM: GuidanceMath.distance(engine.pos.coordinate, edge),
+                       toPlace: !before && toPlace,
+                       offsetM: ride.map { GuidanceMath.distance($0, engine.pos.coordinate) },
+                       rideGapM: ride.map { GuidanceMath.distance($0, edge) })
+        guard let result = Rules.ask(.ways, ["street": q], as: Link.self) else { return nil }
+        guard result.exact, let ride else { return (engine, result.join) }
+        return (.with { $0.pos = Kante_V1_Coord(ride); $0.exact = true }, result.join)
+    }
+    var start: Kante_V1_PlaceRef {
+        link(before: true, at: whole.from.pos.coordinate, platform: false)?.place ?? whole.from
+    }
+    var goal: Kante_V1_PlaceRef { link(before: false, at: whole.to.pos.coordinate, platform: false)?.place ?? whole.to }
 }
 
 nonisolated extension JourneyStations {
@@ -61,9 +76,6 @@ nonisolated struct StationWay: Sendable {
     var inside: StationWalk
     var after: Kante_V1_Walk?
 
-    /// Nearer than this the station's edge is the walk's end.
-    static let joinM = 2.0
-
     /// Nil where the model knows no way, or the street to it could not be had: the engine's walk stands.
     static func find(_ ask: StationAsk, stations: StationWalks = .shared,
                      street: @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk) async -> StationWay?
@@ -77,17 +89,18 @@ nonisolated struct StationWay: Sendable {
             .with { $0.pos = Kante_V1_Coord(c); $0.exact = true }
         }
         // (the engine's walk may lead to another place of the same stop than the one the way inside goes to: the street would go on from there, and back to it)
-        let start = ask.start, goal = ask.goal
-        if !inside.startsAtPlatform, GuidanceMath.distance(start.pos.coordinate, first) >= joinM {
+        guard let start = ask.link(before: true, at: first, platform: inside.startsAtPlatform),
+              let goal = ask.link(before: false, at: last, platform: inside.endsAtPlatform) else { return nil }
+        if start.join {
             var r = ask.whole
-            r.from = start
+            r.from = start.place
             r.to = edge(first)
             guard let w = try? await street(r) else { return nil }
             way.before = w
         }
-        if !inside.endsAtPlatform, ask.toPlace || GuidanceMath.distance(last, goal.pos.coordinate) >= joinM {
+        if goal.join {
             var r = ask.whole
-            r.to = goal
+            r.to = goal.place
             r.from = edge(last)
             guard let w = try? await street(r) else { return nil }
             way.after = w

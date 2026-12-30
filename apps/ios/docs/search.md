@@ -1,8 +1,7 @@
 # Search, places and saved places (iOS)
 
-The native port of the web app's place and address search, the place card and the places you keep. The spec is
-`apps/web/src/app/search*.ts`, `apps/web/src/app/categories.ts`, `apps/web/src/places.ts`, `apps/web/src/opening-hours.ts`, `apps/web/src/saved-places.ts`,
-`apps/web/src/search-history.ts` and `docs/search-history.md`; the Swift files are in `Santiago/Search/`, pure logic in its `Model/`.
+The local engine and bundled map supply results. The shared Rust rules interpret text and rank candidates.
+The Swift adapters live in `Santiago/Search/`.
 
 ## How a search runs
 
@@ -13,15 +12,14 @@ the answer is in memory), asks the engine ahead while the letters come in (at on
 |---|---|
 | Kante engine (`KanteSearch`, `PlaceSearch`) | always first; stops, addresses, places |
 | The map's places (`BundledPlaces`, tiles of `PlacesStore`) | always; also without a connection once they are on the device. Until the whole set is there "The places are still loading." stands for "No results" ([addons.md](addons.md)) |
-| swisstopo (`SwisstopoSearch`) | only when the engine did not answer |
-| Photon (`PhotonSearch`) | places and a point's name, only when the engine did not answer. Places also while the server is away: the engine in the app has none. As of swisstopo, a result nowhere on earth is left out |
 | The stops that come with the app (`PlatformStore`) | the platform's row of "Bern Gleis 7" |
-| OpenStreetMap API, Wikidata (`PlaceEnrichment`) | hours and photos of the places Photon found |
 
-`SearchRank` combines them. Answers are kept in memory for ten minutes, nothing asked is written to disk. After a failure the
-engine rests for 30 s. Once the network is back (`ConnectionWatch`) it is asked again at once, and a search that found no
-connection runs again; a search that was overtaken asks for nothing more (what is under way already still goes into the memory); any answer of the engine asks for what it says of itself, where that is not known yet. Enter takes the first row as soon as
-no source still missing can change it: a stop, town or address of the engine at once, a place once all have answered.
+A miss or timeout leaves the available local rows in place. The app never forwards the query or a dropped pin
+to a geocoder. Place cards use the hours and contact details in the local record. A missing field stays empty.
+The app only requests a photo when the record includes an image URL. A public map moved by hand can request more tiles. The app uses downloaded tiles for a personal view.
+`SearchRank` combines the rows. `AnswerMemory` caches answers in memory for ten minutes. Reconnecting retries
+a search that lacked data. When the local timetable opens, a still-active field that missed the deadline retries
+its current text. Enter takes the first row once the remaining sources can no longer change it.
 
 ## What is where
 
@@ -59,7 +57,6 @@ no source still missing can change it: a stop, town or address of the engine at 
 
 ## Different from the web
 
-- **Google Places** (a web-only configuration): no ratings, prices, reviews or Google photos.
 - **Language courses** open the events add-on and are offered while it is on. "Hikes" is offered while the Hiking add-on is on (`offersHikes`), "Ski day" while Skiing is (`offersSkiDay`): it opens the ski areas (`ExploreList.skiDay`: up to five larger ones first, the best by the measure of Explore's suggestions, `ExploreRow.worthADay`), and one of them its Ski day. A kind of place that is found counts as a result: "No results" is not said under it.
 - **A new build of the places data**: the index is read again by itself; the web asks to reload the page.
 - **Saved journeys** are kept by `JourneyStore.saved`; the search and the saved places list them (`SearchStore.savedTrips`).
@@ -111,5 +108,7 @@ end when they need it, so nothing depends on how fast the machine is; `eventuall
 
 `scripts/test-logic.sh` runs them on the Mac, without a network. They have the web's own cases (`apps/web/tests/test_places*.mts`,
 `test_search_rank.mts`, `test_search_history.mts`, `test_saved_places.mts`, the line cases of `test_live_transit.mts`).
-`SearchReplayTests` compares the rows with the web's for 43 queries of `tools/search-eval`, with the services' recorded answers;
+`SearchReplayTests` replays 42 queries from the original web recording. It compares engine and bundled map
+rows in order. The search adapter accepts only a local engine and in-memory cache. The historical recording includes third-party results
+which are excluded by their recorded origin and kind.
 `SEARCH_REPLAY=<file>` runs another recording.

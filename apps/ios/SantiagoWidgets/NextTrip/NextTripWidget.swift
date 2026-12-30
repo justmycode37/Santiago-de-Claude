@@ -70,17 +70,12 @@ struct NextTripTimeline: TimelineProvider {
             entries: [sample(isLocked: true)],
             policy: .after(.now.addingTimeInterval(OutsideStore.lockedS))
         )) }
-        Task {
-            let store = OutsideStore.shared, state = store.state, now = now
-            let heard = await OutsideTrip.ask(store, now: now)
-            // (saved, removed or ended in the app while it asked: what is there now)
-            let all = store.journeys.map { $0.with(heard[$0.id]) }, dates = OutsideJourney.dates(of: all, from: now)
-            let ask = OutsideJourney.nextAsk(of: all, heard: heard, now: now)
-            completion(Timeline(
-                entries: dates.enumerated().map { entry(all, state, now: $1, isLast: $0 > 0 && $0 == dates.count - 1) },
-                policy: ask.map { .after(Date(timeIntervalSince1970: $0 - store.clockError)) } ?? .never
-            ))
-        }
+        let state = store.state, now = self.now, heard = store.heard
+        let all = store.journeys.map { $0.with(heard[$0.id]) }, dates = OutsideJourney.dates(of: all, from: now)
+        completion(Timeline(
+            entries: dates.enumerated().map { entry(all, state, now: $1, isLast: $0 > 0 && $0 == dates.count - 1) },
+            policy: dates.count > 1 ? .atEnd : .never
+        ))
     }
 }
 

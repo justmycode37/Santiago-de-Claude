@@ -1221,7 +1221,7 @@ private fun MapWorkspace(
             exploring -> model.explorer.close()
             enteringPin -> model.dropped(point, model.pinTarget)
             sports -> mapTap = SportsMapTap((mapTap?.id ?: 0L) + 1, point)
-            panel is Panel.Info || panel is Panel.Board || panel == Panel.Menu -> model.back()
+            panel is Panel.Info || panel is Panel.Board -> model.back()
             panel == Panel.Results || panel == Panel.Details ->
                 if (model.sheetFraction > .18f) model.collapse() else model.expand()
             panel == null && planning && !hasPlan -> planning = false
@@ -1937,7 +1937,6 @@ private fun Planner.fitArea(box: BBox) {
 private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?, content: Modifier, hillMap: HillMap?) {
     val panel = target.panel
     when (panel) {
-        Panel.Menu -> Menu(model, content)
         Panel.Stations3d -> Stations3dSheet(model, content)
         Panel.Nearby -> NearbySheet(model, content)
         Panel.Onboard -> OnboardSheet(model, content)

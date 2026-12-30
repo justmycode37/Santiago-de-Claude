@@ -2,7 +2,7 @@ package app.omniroute.santiago.stations
 
 /**
  * Offline German, French and Italian wording for the sentences the station router builds in English
- * ([RouterWords.buildSteps], [StationRouter] labels, notices, closures, construction signs and the assumed start).
+ * ([RouterWords.step], [StationRouter] labels, notices, closures, construction signs and the assumed start).
  *
  * Only whole known templates are matched; names, platform refs, sectors and distances are kept as they are. Returns
  * `null` for English, other languages, or text that does not fit a template, so callers fall back to `tr()`. Pure and

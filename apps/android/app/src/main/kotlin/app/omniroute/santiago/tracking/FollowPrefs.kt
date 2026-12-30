@@ -1,5 +1,7 @@
 package app.omniroute.santiago.tracking
 
+import org.json.JSONObject
+
 /**
  * The app passes tracking settings to Follow.preferences() whenever they change. Follow keeps them across process death
  * so the system can restart the service without the activity.
@@ -52,14 +54,6 @@ internal object FollowPolicy {
 
     /** The get-off buzz and its alert. */
     fun mayBuzzGetOff(p: FollowPrefs) = p.alightBuzz
-
-    fun getOffDue(p: FollowPrefs, state: FollowState, now: Long): Boolean {
-        if (!mayBuzzGetOff(p) || !state.getOffNext || state.arrived || state.offRoute || state.missedLeg != null)
-            return false
-        val remaining = state.legEndMs?.minus(now) ?: return state.gps
-        // With only a timetable, the next stop can still be an hour away on an express train.
-        return remaining > 0 && (state.gps || remaining <= TimetableAlerts.STOP_LEAD_MS)
-    }
 }
 
 /** FollowAlarm schedules this get-off alert with AlarmManager so it can fire even when the service is asleep. */
@@ -85,39 +79,53 @@ internal object TimetableAlerts {
     const val NOW_LATE_MS = 90_000L
     const val STOP_LEAD_MS = 120_000L
 
-    /**
-     * Future get-off alerts from the current leg (`fromLeg`) onward. Each is due two minutes before the latest known
-     * arrival, or at boarding if the ride is shorter.
-     */
     fun stopAlerts(
         m: TripModel,
         fromLeg: Int,
         arrived: Boolean,
         now: Long,
         tr: (String) -> String = { it },
-    ): List<TimedAlert> = remaining(m, fromLeg, arrived, now, tr).filter { it.atMs > now }
+    ): List<TimedAlert> = scheduled(m, fromLeg, arrived, now, true, tr)
 
-    /** Includes alarms already due but still valid, so a timer tick cannot cancel a queued broadcast. */
-    fun remaining(m: TripModel, fromLeg: Int, arrived: Boolean, now: Long, tr: (String) -> String): List<TimedAlert> {
-        if (arrived) return emptyList()
-        return m.rides
-            .filter { it.index >= fromLeg }
-            .mapNotNull { r ->
-                val t1 = r.t1 ?: return@mapNotNull null
-                if (t1 <= now || !m.canAlight(r)) return@mapNotNull null
-                // On a short ride, never tell someone to alight before even boarding.
-                var first = r
-                while (first.leg.stayOnBoard) first = m.steps.getOrNull(first.index - 1) as? RideStep ?: break
-                val at = maxOf(t1 - STOP_LEAD_MS, first.t0 ?: Long.MIN_VALUE)
-                if (at >= t1) return@mapNotNull null
-                val name = r.leg.to.quay.stationName
-                TimedAlert(
-                    id = STOP_ID + r.index,
-                    atMs = at,
-                    untilMs = t1,
-                    title = "${tr("Next")}: $name",
-                    body = "${FollowText.line(r.leg)} · ${tr("get off at")} $name (${FollowText.clock(t1)})",
-                )
-            }
+    fun remaining(m: TripModel, fromLeg: Int, arrived: Boolean, now: Long, tr: (String) -> String): List<TimedAlert> =
+        scheduled(m, fromLeg, arrived, now, false, tr)
+
+    private fun scheduled(
+        m: TripModel,
+        fromLeg: Int,
+        arrived: Boolean,
+        now: Long,
+        future: Boolean,
+        tr: (String) -> String,
+    ): List<TimedAlert> {
+        val tracker = Tracker()
+        tracker.update(m, null, now, restored = arrived)
+        return notices(m, tracker.view ?: return emptyList(), fromLeg, future, tr)
+    }
+
+    /** AlarmManager must keep an already due broadcast until it is delivered. */
+    fun notices(
+        m: TripModel,
+        view: JSONObject,
+        fromLeg: Int,
+        future: Boolean,
+        tr: (String) -> String,
+    ): List<TimedAlert> {
+        val exits = view.getJSONArray("exits")
+        return (0 until exits.length()).mapNotNull { n ->
+            val x = exits.getJSONObject(n)
+            if (x.isNull("prepare") || x.getInt("i") < fromLeg || future && !x.getBoolean("future"))
+                return@mapNotNull null
+            val r = m.steps[x.getInt("i")] as RideStep
+            val t1 = x.getLong("scheduled")
+            val name = r.leg.to.quay.stationName
+            TimedAlert(
+                id = STOP_ID + r.index,
+                atMs = x.getLong("prepare"),
+                untilMs = t1,
+                title = "${tr("Next")}: $name",
+                body = "${FollowText.line(r.leg)} · ${tr("get off at")} $name (${FollowText.clock(t1)})",
+            )
+        }
     }
 }

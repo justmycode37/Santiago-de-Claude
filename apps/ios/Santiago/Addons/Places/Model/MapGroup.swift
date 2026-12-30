@@ -9,7 +9,7 @@ nonisolated enum MapGroup: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 
     /// The switches that are on at first on a device that has not chosen: the rest waits to be switched on.
-    static let firstLayers: Set<MapGroup> = [.events, .toilets, .water]
+    static let firstLayers: Set<MapGroup> = Set(StartupPolicy.visibleLayers.map { MapGroup(rawValue: $0)! })
     /// What a fresh `Settings.mapHidden` holds.
     static var defaultHidden: [String] { allCases.filter { !firstLayers.contains($0) }.map(\.rawValue) }
     /// The groups of places (every group but the events).

@@ -1,39 +1,5 @@
 use super::*;
-fn strip(label: &str) -> String {
-    let s = label.trim().to_uppercase();
-    for word in
-        ["GLEIS", "GL.", "GL", "KANTE", "QUAI", "VOIE", "BINARIO", "STEG", "PERRON", "PLATFORM", "TRACK", "BAY", "PIER"]
-    {
-        if let Some(rest) = s.strip_prefix(word).filter(|r| r.chars().any(|c| c.is_ascii_alphanumeric())) {
-            return rest.trim().into();
-        }
-    }
-    s
-}
-pub(super) fn key(label: &str) -> String {
-    let s = strip(label);
-    let n = s.bytes().take_while(u8::is_ascii_digit).count();
-    if n > 0 {
-        s[..n].into()
-    } else {
-        s.chars().filter(char::is_ascii_alphanumeric).collect()
-    }
-}
-fn includes(spec: &str, name: &str) -> bool {
-    let mut s = spec.trim();
-    for word in ["SEKTOREN", "SEKTOR", "SECTORS", "SECTOR", "SECT.", "SECT"] {
-        if let Some(rest) = s.strip_prefix(word) {
-            s = rest;
-            break;
-        }
-    }
-    let chars: Vec<_> = s.chars().filter(|c| !c.is_whitespace() && !matches!(c, ',' | '/')).collect();
-    let Some(c) = name.chars().next().filter(|_| name.len() == 1) else { return false };
-    match chars.as_slice() {
-        [a, '-' | '–' | '—', b] => a.min(b) <= &c && &c <= a.max(b),
-        _ => chars.iter().all(char::is_ascii_uppercase) && chars.contains(&c),
-    }
-}
+use crate::identity::{includes, platform_key as key, split_platform};
 
 #[derive(Default, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -155,8 +121,7 @@ impl Station {
             .collect()
     }
     pub(super) fn aim(&self, k: &str, spec: &str, level: f64, closed: &[bool]) -> Option<End> {
-        let chosen: Vec<_> =
-            self.sectors(k).into_iter().filter(|s| includes(spec, &label(&s["name"]).to_uppercase())).collect();
+        let chosen: Vec<_> = self.sectors(k).into_iter().filter(|s| includes(spec, &label(&s["name"]))).collect();
         let names = Some(chosen.iter().map(|s| label(&s["name"])).collect());
         let first = chosen.first()?;
         if let Some(n) = index(&first["node"]).filter(|&n| chosen.len() == 1 && n < self.nodes.len()) {
@@ -215,7 +180,8 @@ impl Station {
         if ep["stop"].is_object() {
             let st = &ep["stop"];
             let uic = label(&st["uic"]);
-            let name = strip(&label(&st["ref"]));
+            let uic = crate::identity::station_uic(&uic).unwrap_or(uic);
+            let name = label(&st["ref"]);
             let k = key(&name);
             let mut pool: Vec<_> =
                 self.stops.iter().enumerate().filter(|(_, s)| uic.is_empty() || label(&s["uic"]) == uic).collect();
@@ -242,8 +208,7 @@ impl Station {
             if let Some(first) = out.first().filter(|_| !k.is_empty()) {
                 let l = self.stops[first.stop.unwrap()]["level"].as_f64().unwrap_or(first.point[2]);
                 let sector = st["sector"].as_str().filter(|s| !s.is_empty()).map(str::to_uppercase);
-                let spec =
-                    sector.as_deref().unwrap_or_else(|| name.trim_start_matches(|c: char| c.is_ascii_digit())).trim();
+                let spec = sector.as_deref().unwrap_or_else(|| split_platform(&name).1).trim();
                 let aim = if numeric && !spec.is_empty() { self.aim(&k, spec, l, closed) } else { None };
                 let hit =
                     point(&st["at"]).and_then(|p| self.snap(p, Some(l), closed, Some(&k))).filter(|h| h.dist <= 9.);

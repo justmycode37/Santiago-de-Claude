@@ -5,6 +5,10 @@ import XCTest
 
 /// "The last way home" of apps/web/tests/test_app_journey.mts, and the reminder that only the iPhone has.
 final class LastWayTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private let here = LatLon(lat: 46.95, lon: 7.44), home = LatLon(lat: 46.75, lon: 7.63)
     private var key: LastWayAsks.Key { .init(date: "2027-01-13", home: home, options: .init()) }
 

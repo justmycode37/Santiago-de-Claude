@@ -1,16 +1,15 @@
 import SwiftUI
 
 /// The trip as the fare history keeps it: from the first stop to the last, with what it is made of.
-nonisolated struct FareSubject: Equatable, Sendable {
-    var from: String, to: String, departure: Date, signature: String
-
-    init?(_ j: Journey) {
+extension FareSubject {
+    nonisolated init?(_ j: Journey) {
         guard let a = j.rides.first?.from, let b = j.rides.last?.to,
               let dep = a.timetabledDep ?? a.expectedDep else { return nil }
-        (from, to, departure) = (a.stopName, b.stopName, Date(kante: dep))
-        signature = j.rides
-            .map { "\($0.line.label),\($0.from.stopName),\($0.to.stopName),\($0.from.timetabledDep ?? 0)" }
-            .joined(separator: ";")
+        self.init(from: a.stopName, to: b.stopName, departure: SwissDate.iso(Date(kante: dep)),
+                  rides: j.rides.map { ride in
+                      [ride.line.label, ride.from.stopName, ride.to.stopName,
+                       ride.from.timetabledDep.map { SwissDate.iso(Date(kante: $0)) }]
+                  })
     }
 }
 
@@ -57,13 +56,8 @@ struct FareMenu: View {
     @Environment(FareStore.self) private var fares
 
     var body: some View {
-        if fares.keeping(), let trip = FareSubject(journey) {
-            let id = FareStore.tripID(
-                from: trip.from,
-                to: trip.to,
-                departure: trip.departure,
-                signature: trip.signature
-            ), before = fares.routeFare(from: trip.from, to: trip.to)
+        if fares.keeping(), let trip = FareSubject(journey), let id = trip.id {
+            let before = fares.routeFare(from: trip.from, to: trip.to)
             Button { isOpen = true } label: {
                 Label("Trip fares", systemImage: fares.findConfirmed(id: id) == nil ? "francsign" : "checkmark")
                 if let kept = fares.profile.hasHalfFare == true ? before?.halfFare : before?
@@ -78,13 +72,8 @@ extension View {
     /// The trip's fares, opened from `FarePrice` and `FareMenu`.
     func fareSheet(isPresented: Binding<Bool>, journey: Journey, quote: FareQuote?) -> some View {
         sheet(isPresented: isPresented) {
-            if let trip = FareSubject(journey) {
-                FareSheet(
-                    trip: trip,
-                    id: FareStore
-                        .tripID(from: trip.from, to: trip.to, departure: trip.departure, signature: trip.signature),
-                    quote: quote
-                )
+            if let trip = FareSubject(journey), let id = trip.id {
+                FareSheet(trip: trip, id: id, quote: quote)
             }
         }
     }
@@ -164,9 +153,9 @@ private struct FareSheet: View {
     }
 
     private func propose() {
-        let kept = fares.findConfirmed(id: id)
-        entry.propose(kept == nil ? quote?.full : kept?.fare, half: false)
-        entry.propose(kept == nil ? quote?.halfFare : kept?.halfFare, half: true)
+        let prices = FareEntry().resolved(saved: fares.findConfirmed(id: id), quote: quote)
+        entry.propose(prices?.full, half: false)
+        entry.propose(prices?.halfFare, half: true)
     }
 
     /// (not which: nobody tells us)
@@ -185,16 +174,8 @@ private struct FareSheet: View {
         guard entry.isSound(half: half) else { return }
         entry.dropUnsound(half: !half)
         propose() // (the fare came while the field was still being looked at)
-        let full = entry.amount(half: false) ?? (half && !entry.isTyped(half: false) ? quote?.full : nil)
-        let reduced = entry.amount(half: true) ?? (!half && !entry.isTyped(half: true) ? quote?.halfFare : nil)
-        outcome = fares.confirm(
-            from: trip.from,
-            to: trip.to,
-            departure: trip.departure,
-            signature: trip.signature,
-            fare: full,
-            halfFare: reduced
-        )
+        guard let prices = entry.resolved(saved: fares.findConfirmed(id: id), quote: quote) else { return }
+        outcome = fares.confirm(trip, fare: prices.full, halfFare: prices.halfFare)
         if let outcome { AccessibilityNotification.Announcement(said(outcome)).post() }
     }
 

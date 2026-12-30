@@ -7,10 +7,12 @@ use std::sync::{
     Arc,
 };
 
+type CachedPlan = (Vec<i64>, Vec<Journey>, bool);
+
 #[derive(Default)]
 pub(crate) struct Memo {
     on: AtomicBool,
-    plans: Mutex<Vec<(Vec<i64>, Vec<Journey>, bool)>>,
+    plans: Mutex<Vec<CachedPlan>>,
     rides: Mutex<Vec<(Vec<i64>, Arc<RideBounds>)>>,
 }
 

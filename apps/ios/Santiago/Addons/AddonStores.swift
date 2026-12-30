@@ -124,7 +124,7 @@ struct AddonStores: ViewModifier {
         #if DEBUG
             if DebugScene.requested != nil { return }
         #endif
-        let local = app.kante.sides?.local
+        let local = app.kante.local
         // (at most so long: a slow line is not to keep them away for good)
         for _ in 0 ..< 60 {
             if (try? await Task.sleep(for: .seconds(5))) == nil { return }

@@ -9,12 +9,12 @@ A Swiss community event map and public transport journey planner: a website, an 
 | [`apps/web/`](docs/development.md) | The website |
 | [`apps/ios/`](apps/ios/README.md) | The iPhone app (Swift) |
 | [`apps/android/`](apps/android/README.md) | The Android app (Kotlin) |
-| [`engine/`](engine/README.md) | The journey planner all of them use (Rust): on the server, in the browser and in the iPhone app |
+| [`engine/`](engine/README.md) | Shared Rust client and journey planner for all three apps and the server |
 | `shared/` | What the apps share, written once: translations, test data |
 | [`data/`](data/README.md) | Map, 3D, ski, bike, station and picture files |
 | `tools/`, [`deploy/`](deploy/README.md), `docs/` | Data builders and checks, the server's setup, everything written about the app |
 
-More, and the rules we work by: [docs/repository.md](docs/repository.md).
+[Repository map](docs/repository.md) · [Shared Rust architecture and migration status](docs/shared-logic.md)
 
 ## Getting started
 
@@ -23,7 +23,10 @@ Needs [Node.js](https://nodejs.org) 22.18 or newer.
 ```bash
 git clone https://github.com/justmycode37/Santiago-de-Claude.git
 cd Santiago-de-Claude
-npm install   # and Rust: rustup target add wasm32-unknown-unknown
+npm install
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --locked --version "$(engine/client/build.sh --wants)"
+engine/client/build.sh
 npm run dev
 ```
 

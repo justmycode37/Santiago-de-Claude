@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 const EARTH_M: f64 = 6_371_000.0;
 const RAD: f64 = std::f64::consts::PI / 180.0;
-const M_PER_DEG: f64 = EARTH_M * RAD;
+pub(super) const M_PER_DEG: f64 = EARTH_M * RAD;
 
 /// `[latitude, longitude]` in degrees.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -31,7 +31,7 @@ fn kx(lat: f64) -> f64 {
     M_PER_DEG * (lat * RAD).cos()
 }
 
-fn dist_km(a: Place, b: Place) -> f64 {
+pub(super) fn dist_km(a: Place, b: Place) -> f64 {
     let half = |d: f64| (d * RAD / 2.0).sin().powi(2);
     let h = half(b.lat - a.lat) + (a.lat * RAD).cos() * (b.lat * RAD).cos() * half(b.lon - a.lon);
     2.0 * (EARTH_M / 1000.0) * h.sqrt().min(1.0).asin()

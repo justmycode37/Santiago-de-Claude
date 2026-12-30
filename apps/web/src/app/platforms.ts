@@ -1,3 +1,4 @@
+import { incomingLink } from '../incoming.ts';
 import { mapSpace } from './map-space.ts';
 import { publicPoint } from '../public-points.ts';
 import * as maplibregl from 'maplibre-gl';
@@ -11,6 +12,8 @@ import { platformKey } from '../util.ts';
 import { badge, levelShort, nounOf, vehicleUnder } from './live-vehicles.ts';
 import { placeView, popup } from './state.ts';
 import { showDestinationJourney } from './trip-ends.ts';
+import { RefreshFlow } from '../refresh-flow.ts';
+import { loadRules, rulesNow } from '../rules.ts';
 import { KANTE_BOARD, type BoardDeparture } from '../engine-departures.ts';
 import { KANTE } from '../engine.ts';
 import { nowMs } from '../now.ts';
@@ -63,8 +66,11 @@ const GO_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 20v-6.5a4 4 0 0 1 4-4h9" /><path d="M14.5 5.5l4 4-4 4" /></svg>';
 const WARN_SVG =
   '<svg class="pf-pl-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9.3 16H2.7L12 4zM12 10v4.5"/><path d="M12 17.3h.01" stroke-width="2.6"/></svg>';
-export const nearbyBoards = (hash: string) => hash === '#go=departures',
-  boardOf = (hash: string): string | null => /^#go=board&id=(\d{7})$/.exec(hash)?.[1] ?? null;
+export const nearbyBoards = (hash: string) => incomingLink(hash)?.kind === 'departures';
+export function boardOf(hash: string): string | null {
+  const link = incomingLink(hash);
+  return link?.kind === 'board' ? link.id : null;
+}
 export const PLATFORM_FC: GeoJSON.FeatureCollection<GeoJSON.Point, PlatformDotProps> = {
   type: 'FeatureCollection',
   features: [],
@@ -74,9 +80,7 @@ export let platformsOnMap = false;
 export const PLATFORM_MIN_ZOOM = 17;
 export { platformKey };
 const DOT_REACH = 25000,
-  BOARD_ROWS = 6,
   BOTTOM_ROOM = 30,
-  REFRESH_MS = 30000,
   OTHERS = 3,
   BASE_STOP_M = 150,
   TAP_R = 16;
@@ -250,7 +254,7 @@ export async function openPlatform(f: PlatformTap) {
   const req = ++popup.req,
     word = edge.ref ? nounOf(st.mode) : st.mode === 'train' || st.mode === 'cable' ? 'Station' : 'Stop';
   const dot = Object.assign(mk('span', 'pf-dot', edge.ref), edge.ref ? {} : { innerHTML: icon(st.mode) });
-  let limit = BOARD_ROWS,
+  let limit = KANTE_BOARD.turn()?.few ?? 6,
     last: BoardDeparture[] = [],
     drawn = '',
     askedAt = nowMs(),
@@ -286,15 +290,8 @@ export async function openPlatform(f: PlatformTap) {
   const box = el('div', 'pf-box', head, note, list, stale, acts);
   platformPopup.setLngLat(edge.ll).setDOMContent(box).addTo(map);
   const noun = nounOf(st.mode),
-    edgeKey = platformKey(edge.ref),
-    changed = (d: BoardDeparture) => !!d.plannedLabel && platformKey(d.plannedLabel) !== platformKey(d.label);
-  const movedAway = (d: BoardDeparture) =>
-    !!edgeKey && changed(d) && platformKey(d.plannedLabel) === edgeKey && !d.edges.includes(f.properties.i!);
+    selected = whole ? undefined : { key: platformKey(edge.ref), points: [f.properties.i!] };
   let shown = new Map<string, { li: HTMLElement; sig: string }>();
-  const keyOf = (d: BoardDeparture) =>
-    d.tripId
-      ? `${d.tripId} ${d.serviceDate} ${d.seq}`
-      : `${d.time} ${JSON.stringify(d.shown)} ${d.headsign || d.towards || ''}`;
   const alive = () => req === popup.req && platformPopup.isOpen(),
     anchor = () => platformPopup.setLngLat(edge.ll);
   const resetList = () => ((drawn = ''), list.replaceChildren(), shown.clear()),
@@ -307,11 +304,13 @@ export async function openPlatform(f: PlatformTap) {
       pitch: map.getPitch(),
       padding: map.getPadding(),
     };
+    suspended();
     platformPopup.getElement()?.classList.add('pf-under');
     under = {
       req,
       show: (stay) => (
         platformPopup.getElement()?.classList.remove('pf-under'),
+        stay && void refresh(),
         !stay &&
           (map.easeTo({ ...cam, duration: 600 }),
           anchor(),
@@ -320,8 +319,8 @@ export async function openPlatform(f: PlatformTap) {
       ),
     };
   };
-  const rowOf = (d: BoardDeparture, place: string) => {
-    const isCh = !!place && changed(d),
+  const rowOf = (d: BoardDeparture, place: string, changed: boolean) => {
+    const isCh = !!place && changed,
       chip = place ? mk('span', isCh ? 'pf-pl changed' : 'pf-pl') : null;
     if (chip)
       isCh && Object.assign(chip, { innerHTML: WARN_SVG, title: `${noun} ${place}, not ${d.plannedLabel}` }),
@@ -367,7 +366,7 @@ export async function openPlatform(f: PlatformTap) {
         'pf-later-btn',
         () => {
           const from = limit;
-          [limit, drawn] = [limit + BOARD_ROWS, ''];
+          [limit, drawn] = [limit + KANTE_BOARD.turn()!.few, ''];
           draw(last);
           anchor();
           const first = list.querySelectorAll<HTMLElement>('.pf-row')[from];
@@ -388,25 +387,27 @@ export async function openPlatform(f: PlatformTap) {
     );
   const draw = (board: BoardDeparture[]): boolean => {
     last = board;
-    const all = board.filter((d) => d.time >= nowMs()),
-      here = whole ? all : all.filter((d) => d.edges.includes(f.properties.i!) || movedAway(d));
-    const pool = here.length ? here : all,
-      rows = pool.slice(0, limit);
-    const text = !all.length ? 'No departures in the next hours.' : here.length ? '' : 'From other platforms:';
-    const placeOf = (d: BoardDeparture) =>
-      d.label && (whole || !here.length || platformKey(d.label) !== edgeKey || changed(d)) ? d.label : '';
-    const sigs = rows.map((d) =>
-      [
-        d.time,
-        JSON.stringify(d.shown),
-        d.headsign || d.towards || '',
-        d.late,
-        d.cancelled,
-        placeOf(d),
-        changed(d),
-      ].join(' '),
-    );
-    const sig = text + sigs.join('|') + (pool.length > limit ? '+' : '');
+    const page = KANTE_BOARD.page(board, nowMs(), selected, limit);
+    if (!page) return false;
+    const rows = page.rows.map(({ index, repeat, show, changed }) => {
+      const d = board[index],
+        place = show ? d.label : '',
+        key = JSON.stringify([d.tripId || [d.time, d.shown, d.headsign || d.towards], d.serviceDate, d.seq, repeat]),
+        sig = JSON.stringify([
+          key,
+          d.time,
+          d.shown,
+          d.headsign || d.towards,
+          d.late,
+          d.cancelled,
+          place,
+          changed,
+          d.plannedLabel,
+        ]);
+      return { d, key, place, changed, sig };
+    });
+    const text = !page.active ? 'No departures in the next hours.' : page.others ? 'From other platforms:' : '';
+    const sig = text + rows.map((r) => r.sig).join('|') + (page.more ? '+' : '');
     if (sig === drawn) return false;
     [drawn, note.textContent] = [sig, text];
     const active = list.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
@@ -416,15 +417,13 @@ export async function openPlatform(f: PlatformTap) {
       active &&
       ([...shown].find(([, r]) => r.li.contains(active))?.[0] ?? (active.closest('.pf-later') ? 'later' : null));
     const next = new Map<string, { li: HTMLElement; sig: string }>(),
-      lis = rows.map((d, i) => {
-        let k = keyOf(d);
-        while (next.has(k)) k += '+';
-        const had = shown.get(k),
-          li = had && had.sig === sigs[i] ? had.li : rowOf(d, placeOf(d));
-        return (next.set(k, { li, sig: sigs[i] }), li);
+      lis = rows.map(({ d, key, place, changed, sig }) => {
+        const had = shown.get(key),
+          li = had && had.sig === sig ? had.li : rowOf(d, place, changed);
+        return (next.set(key, { li, sig }), li);
       });
     shown = next;
-    if (pool.length > limit) lis.push(list.querySelector<HTMLElement>(':scope > .pf-later') ?? laterRow());
+    if (page.more) lis.push(list.querySelector<HTMLElement>(':scope > .pf-later') ?? laterRow());
     for (const c of [...list.children]) if (!lis.includes(c as HTMLElement)) c.remove();
     lis.forEach((li, i) => list.children[i] !== li && list.insertBefore(li, list.children[i] ?? null));
     if (active && document.activeElement !== active) {
@@ -437,9 +436,18 @@ export async function openPlatform(f: PlatformTap) {
     }
     return true;
   };
-  const fetchFresh = async (): Promise<boolean | null> => {
-    const all = await KANTE_BOARD!.load(uic, st, f.properties.i);
-    return !alive() ? null : (([askedAt, stale.textContent] = [nowMs(), '']), draw(all));
+  const flow = new RefreshFlow('board');
+  let timer = 0;
+  const hidden = () => document.hidden || !!under;
+  const suspended = () => {
+    clearTimeout(timer);
+    flow.cancel();
+  };
+  const showStale = () => {
+    stale.textContent =
+      navigator.onLine === false
+        ? `No connection · departures as of ${fmtTime(askedAt)}`
+        : `Departures as of ${fmtTime(askedAt)}`;
   };
   const byHand = (e: { originalEvent?: unknown }) => e.originalEvent && (handMoved = true);
   const onTurn = () => {
@@ -453,36 +461,56 @@ export async function openPlatform(f: PlatformTap) {
           150,
         ));
   };
-  const loadBoard = async () => {
+  const refresh = async (force = true) => {
+    if (!alive()) return stop();
+    if (hidden()) return suspended();
+    if (!rulesNow()) {
+      await loadRules().catch(() => null);
+      if (!alive() || hidden()) return;
+      if (!rulesNow()) {
+        note.textContent = 'Departures could not be loaded.';
+        if (!box.querySelector('.pf-retry'))
+          note.after(mkBtn('pf-3d pf-retry', () => void refresh(), null, 'Try again'));
+        return;
+      }
+    }
+    const request = flow.start({ force });
+    if (!request) return;
+    clearTimeout(timer);
     box.querySelector('.pf-retry')?.remove();
-    const recent = KANTE_BOARD!.recent(uic, st, f.properties.i);
-    recent ? ((drawn = ''), draw(recent), anchor()) : ((note.textContent = 'Loading departures…'), resetList());
+    if (!drawn) {
+      const recent = KANTE_BOARD.recentSnapshot(uic, st, f.properties.i);
+      if (recent) {
+        askedAt = recent.at;
+        draw(recent.rows);
+        anchor();
+      } else {
+        note.textContent = 'Loading departures…';
+        resetList();
+      }
+    }
     try {
-      if ((await fetchFresh()) === null) return;
-    } catch (e) {
-      if (!alive()) return;
-      resetList();
-      const why = engineFailure(e);
-      note.textContent = why ? engineMessage(why, 'Departures') : 'Departures could not be loaded.';
-      if (why === 'down' && !navigator.onLine) addEventListener('online', () => alive() && loadBoard(), { once: true });
-      if (why !== 'off') note.after(mkBtn('pf-3d pf-retry', loadBoard, null, 'Try again'));
+      const board = await KANTE_BOARD.load(uic, st, f.properties.i, false, request.signal);
+      if (!request.finish(true)?.replace || !alive()) return;
+      askedAt = nowMs();
+      stale.textContent = '';
+      draw(board);
+    } catch (error) {
+      const failure = request.finish(false, { kept: !!drawn });
+      if (!failure?.accepted || !alive()) return;
+      if (failure.stale) showStale();
+      else {
+        resetList();
+        const why = engineFailure(error);
+        note.textContent = why ? engineMessage(why, 'Departures') : 'Departures could not be loaded.';
+        if (why !== 'off') note.after(mkBtn('pf-3d pf-retry', () => void refresh(), null, 'Try again'));
+      }
     }
     placeCard();
+    const wait = flow.view({ hidden: hidden() })?.wait;
+    if (wait != null) timer = window.setTimeout(() => void refresh(), wait * 1000);
   };
-  const refresh = async () => {
-    if (!alive()) return stop();
-    if (document.hidden || !drawn) return;
-    const before = stale.textContent;
-    let redrawn: boolean | null = false;
-    try {
-      if ((redrawn = await fetchFresh()) === null) return;
-    } catch {
-      if (!alive() || !drawn) return;
-      stale.textContent = navigator.onLine === false ? `No connection · departures as of ${fmtTime(askedAt)}` : '';
-    }
-    if (redrawn || stale.textContent !== before) placeCard();
-  };
-  const onShow = () => !document.hidden && void refresh();
+  const onShow = () => (hidden() ? suspended() : void refresh());
   const onMap = (ev: 'movestart' | 'resize', fn: (e: never) => void) => (
     map.on(ev as never, fn), () => map.off(ev as never, fn)
   );
@@ -493,10 +521,9 @@ export async function openPlatform(f: PlatformTap) {
     () => (!alive() ? stop() : !document.hidden && drawn && draw(last) && placeCard()),
     5000,
   );
-  const timer = window.setInterval(refresh, REFRESH_MS);
   const offs = [
     () => clearInterval(tick),
-    () => clearInterval(timer),
+    suspended,
     onMap('movestart', byHand),
     onMap('resize', onTurn),
     onDom(document, 'visibilitychange', onShow),
@@ -504,7 +531,7 @@ export async function openPlatform(f: PlatformTap) {
   ];
   const stop = () => offs.forEach((fn) => fn());
   platformPopup.once('close', stop);
-  void loadBoard();
+  void refresh();
 }
 async function openStopBoard(id: string, near: string[]) {
   const st = PLATFORMS.get(id);

@@ -44,28 +44,15 @@ nonisolated final class EngineClock: @unchecked Sendable {
     }
 }
 
-nonisolated enum StreamWatch {
-    /// A stream that is open but brings nothing for this long counts as broken (seconds).
-    static let stallAfter = 40.0
-
-    /// Whether the stream has gone quiet: nothing from the stream itself since it was opened (`started`) or since its last answer.
-    /// Answers of the polls running meanwhile are not the stream's.
-    static func stalled(lastStream: Date?, started: Date, now: Date) -> Bool {
-        now.timeIntervalSince(max(lastStream ?? started, started)) > stallAfter
+/// Both modes ask the local engine. Only a public viewport may load additional data.
+nonisolated extension FeedWire {
+    static func select(publicView: Bool, current: Mode) -> Selection {
+        select(.init(active: true, connected: true, current: current, publicView: publicView))
+            ?? Selection(cancel: current != .cached, mode: .cached)
     }
 
-    /// A stream tells where all are as soon as it is open. One that has not so many seconds later may be stuck, as with a weak network on the way: they are polled meanwhile, so that the map is not
-    /// empty until it counts as broken. Not sooner, and not where an answer for the same area is newer than `fresh`: an engine that is slow, as it has much to do, would be asked twice by all.
-    static let firstAfter = 7.0, fresh = 15.0
-    static func isLate(lastStream: Date?, lastAnswer: Date?, started: Date, now: Date) -> Bool {
-        (lastStream ?? .distantPast) < started && now.timeIntervalSince(started) >= firstAfter && now
-            .timeIntervalSince(lastAnswer ?? .distantPast) >= fresh
-    }
-
-    private static let localS = 2.5
-    /// How long until the engine is asked again (s): `usual` after an answer; after failures 2 s, then twice as long each time, up to `usual`.
-    /// - Parameter isLocal: the phone answers from its own files, and a miss asks nobody anything: it is tried again soon, as the files are just being loaded
-    static func pause(afterFails fails: Int, usual: Double, isLocal: Bool = false) -> Double {
-        fails > 0 ? min(usual, isLocal ? localS : .infinity, pow(2, Double(min(fails, 6)))) : usual
+    static func polled(failures: UInt32, ok: Bool, empty: Bool) -> Delay {
+        poll(.init(empty: empty, failures: failures, ok: ok))
+            ?? Delay(failures: 0, waitMs: StartupPolicy.vehiclePollMs)
     }
 }

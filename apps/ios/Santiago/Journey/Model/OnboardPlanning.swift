@@ -59,9 +59,15 @@ nonisolated extension JourneyPlanning {
         var on = Kante_V1_OnboardRef()
         on.tripID = trip.tripID
         on.serviceDate = trip.serviceDate
-        if let nextSeq, let next = trip.calls.first(where: { $0.seq == nextSeq }),
-           let t = next.expectedArr ?? next.expectedDep,
-           Double(t) >= now.timeIntervalSince1970 - 60 { on.nextSeq = nextSeq }
+        let next = nextSeq.flatMap { seq in trip.calls.first { $0.seq == seq } }
+        let input = PlanWire.Trip(
+            nextAt: (next?.expectedArr ?? next?.expectedDep).map(Double.init),
+            nextSeq: nextSeq,
+            now: now.timeIntervalSince1970,
+            onboard: true
+        )
+        let recipe = PlanWire.prepare(input)
+        if let seq = recipe?.nextSeq { on.nextSeq = seq }
         r.onboard = on
         r.choose.afterSeq = lastSeq
         return r

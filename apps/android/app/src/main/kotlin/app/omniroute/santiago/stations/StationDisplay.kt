@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import app.omniroute.santiago.indoor.IndoorSession
+import app.omniroute.santiago.kante.StationIdentity
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
 import kotlin.math.abs
@@ -28,7 +29,6 @@ internal enum class StationSheetSnap {
 
 private val BARE_NUMERIC_LEVEL_RE =
     Regex("""^(?:level|ebene|niveau|livello)\s*[-−–+]?\d+(?:\.\d+)?$""", RegexOption.IGNORE_CASE)
-private val PLATFORM_SPLIT_RE = Regex("""\s*[/–-]\s*""")
 
 /**
  * Formats a level id to one decimal place with proper plus/minus signs (`+1`, `0`, `−0.5`, `−2`), matching web
@@ -224,15 +224,6 @@ internal fun horizontalDistanceToRouteM(mx: Double, my: Double, route: StationRo
     return best
 }
 
-private val PREFIXED_STOP_RE =
-    Regex(
-        """^(?:platform|track|gleis|voie|binario|pier|steg|débarcadère|pontile|bay|edge|kante|quai|corsia)\b""",
-        RegexOption.IGNORE_CASE,
-    )
-
-private fun platformLabelTokens(text: String): List<String> =
-    text.split(PLATFORM_SPLIT_RE).map { StationRouter.platformKey(it.trim()) }.filter { it.isNotEmpty() }
-
 private data class EndpointAnchor(
     val x: Double,
     val y: Double,
@@ -257,7 +248,7 @@ internal fun formatEndpointPlatformLabel(
 ): String {
     val ref = rawRef.trim()
     val base =
-        if (PREFIXED_STOP_RE.containsMatchIn(ref)) {
+        if (StationIdentity.prefixed(ref)) {
             translateStationEntranceName(ref, language) ?: ref
         } else {
             val template =
@@ -425,13 +416,17 @@ internal fun prepareDisplayLabels(
     val rawToPlatMatches =
         if (toPlatKey != null) {
             sceneLabels.filter {
-                it.kind == "platform" && matchesBoardingFloor(it.level) && toPlatKey in platformLabelTokens(it.text)
+                it.kind == "platform" &&
+                    matchesBoardingFloor(it.level) &&
+                    toPlatKey in StationIdentity.signKeys(it.text)
             }
         } else emptyList()
     val rawFromPlatMatches =
         if (fromPlatKey != null) {
             sceneLabels.filter {
-                it.kind == "platform" && matchesBoardingFloor(it.level) && fromPlatKey in platformLabelTokens(it.text)
+                it.kind == "platform" &&
+                    matchesBoardingFloor(it.level) &&
+                    fromPlatKey in StationIdentity.signKeys(it.text)
             }
         } else emptyList()
     val rawToEntrMatches =
@@ -590,7 +585,7 @@ internal fun prepareDisplayLabels(
                     ),
                 )
             "platform" -> {
-                val tokens = platformLabelTokens(l.text)
+                val tokens = StationIdentity.signKeys(l.text)
                 val matchesTo = toPlatKey != null && toPlatKey in tokens
                 val matchesFrom = fromPlatKey != null && fromPlatKey in tokens
                 val isTrainPlat =
@@ -1264,14 +1259,9 @@ internal data class FloorChangeChipData(
 
 internal fun routeFloorChanges(route: StationRouter.Route): List<FloorChangeChipData> =
     route.steps
-        .filter {
-            it.kind != StationRouter.StepKind.WALK &&
-                it.kind != StationRouter.StepKind.ARRIVE &&
-                it.level.roundToInt() != it.toLevel.roundToInt()
-        }
+        .filterIndexed { i, _ -> route.markers[i].changes }
         .map { s ->
-            val dir = s.dir ?: if (s.toLevel > s.level) "up" else "down"
-            FloorChangeChipData(s.kind, dir, s.toLevel, formatLevelTag(s.toLevel))
+            FloorChangeChipData(s.kind, s.dir, s.toLevel, formatLevelTag(s.toLevel))
         }
 
 internal fun formatFloorChangeSummary(

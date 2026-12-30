@@ -7,6 +7,10 @@ import Testing
 
 /// The two cars of a funicular on their own tracks, with Zürich's Polybahn as the hard one: out of a building, over a street on a bridge, a loop half way (the engine's ways of 26 December 2026).
 struct FunicularTracksTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     nonisolated static let up = "gfd`Hgycs@AeBIqBEYk@uC", down = "ehd`Hoeds@j@tCDXHpB@dB"
     nonisolated static func all() throws -> FunicularTracks {
         FunicularTracks(text: String(

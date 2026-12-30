@@ -2,24 +2,15 @@
 import XCTest
 @testable import Santiago
 
-/// "PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos …" of apps/web/tests/test_places_storage.mts.
+/// Search stays local. Details are read from the result itself.
 final class PlaceSearchTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     let center = LatLon(lat: 46.948, lon: 7.4474), origin = LatLon(lat: 46.95, lon: 7.44)
-    let engine = FakeEngine(), web = FakeWeb([
-        (
-            "photon.komoot.io",
-            #"{"features":[{"geometry":{"coordinates":[7.447,46.948]},"properties":{"osm_type":"N","osm_id":1,"osm_key":"amenity","osm_value":"pharmacy","name":"Apotheke Zytglogge","countrycode":"CH","street":"Kramgasse","housenumber":"1","city":"Bern"}}]}"#
-        ),
-        (
-            "api.openstreetmap.org/api/0.6/nodes",
-            #"{"elements":[{"type":"node","id":1,"tags":{"opening_hours":"Mo-Su 08:00-20:00","phone":"+41 31 311 11 11","wheelchair":"yes"}},{"type":"node","id":2,"tags":{"phone":"+41 21 803 24 41;+41 78 632 13 89","website":"a.ch;b.ch"}}]}"#
-        ),
-        (
-            "wikidata.org",
-            #"{"entities":{"Q5":{"claims":{"P18":[{"mainsnak":{"datavalue":{"value":"Apotheke Weit.jpg"}}}]}}}}"#
-        ),
-    ])
-    lazy var places = PlaceSearch(engine: engine, web: web.web, memory: AnswerMemory(), pictures: WikidataMemory())
+    let engine = FakeEngine()
+    lazy var places = PlaceSearch(engine: engine, memory: AnswerMemory())
 
     nonisolated static func pharmacy(
         _ id: Int,
@@ -76,7 +67,7 @@ final class PlaceSearchTests: XCTestCase {
     func search(_ q: String, from: LatLon? = nil, at: LatLon? = nil,
                 area: SearchArea? = nil) async throws -> PlaceAnswer
     {
-        (engine.asked, web.asked) = ([], [])
+        engine.asked = []
         return try await places.search(
             q,
             center: at ?? center,
@@ -89,38 +80,43 @@ final class PlaceSearchTests: XCTestCase {
         AppPlace(name: title, coordinate: LatLon(lat: 46.948, lon: lon).coordinate, kind: .poi, kanteID: id, info: info)
     }
 
-    // MARK: While the server is away
+    // MARK: Local search
 
-    func testPhotonAnswersWhileTheServerIsAway() async throws {
-        engine.isAlone = true // (the engine in the app has no places)
+    func testCategoryUsesLocalTiles() async throws {
         let a = try await search("apotheke", from: origin)
-        XCTAssertTrue(engine.asked.isEmpty)
-        XCTAssertTrue(web.asked.allSatisfy { $0.contains("photon.komoot.io/reverse") })
-        XCTAssertEqual(web.asked.count, 2, "asked once more, further around")
-        XCTAssertEqual(a.category, "Pharmacies")
-        XCTAssertEqual(a.results.first?.osmID, "osm:N1")
-        XCTAssertEqual(a.results.first?.kind, .health)
-        XCTAssertEqual(a.results.first?.fromOSM, true)
-        let b = try await search("Zytglogge", from: origin)
-        XCTAssertTrue(web.asked[0].contains("photon.komoot.io/api/?"))
-        XCTAssertFalse(web.asked[0].contains("lat=") || web.asked[0].contains("lon="))
-        XCTAssertNil(b.category)
-        XCTAssertEqual(b.results.count, 1)
-        let c = try await search("pharmacy open now", from: origin)
-        XCTAssertTrue(c.openNow)
-        XCTAssertEqual(c.category, "Pharmacies")
-        XCTAssertEqual(PlaceSearch.attribution, "Places © OpenStreetMap contributors")
+        XCTAssertFalse(engine.asked.isEmpty)
+        XCTAssertTrue(a.results.contains { $0.id == "poi:8" })
     }
 
-    func testDetailsFromOpenStreetMap() async {
-        let d = await places.details(of: place("Apotheke Zytglogge", [PlaceInfo.osmID: "osm:N1"]))
-        XCTAssertTrue(web.has("api.openstreetmap.org"))
-        XCTAssertFalse(web.has("overpass"))
+    func testMissingTilesNeverSendSearchTextOrCategoryCoordinatesToAnotherService() async {
+        engine.answers { _ in throw KanteError(reason: .down) }
+        for text in ["apotheke", "Zytglogge", "pharmacy open now"] {
+            let answer = try? await search(text, from: origin)
+            XCTAssertNil(answer)
+        }
+    }
+
+    func testIdentifiersAloneDoNotFillMissingDetails() {
+        let d = PlaceDetails.from(place: place("Apotheke Zytglogge", [
+            PlaceInfo.osmID: "osm:N1", PlaceInfo.wikidata: "Q5"
+        ]))
+        XCTAssertEqual(d.phone, "")
+        XCTAssertEqual(d.website, "")
+        XCTAssertNil(d.photo)
+        XCTAssertNil(d.open)
+        XCTAssertTrue(d.weekLines.isEmpty)
+    }
+
+    func testDetailsUseTheLocalRecord() {
+        let d = PlaceDetails.from(place: place("Apotheke Zytglogge", [
+            PlaceInfo.osmID: "osm:N1", PlaceInfo.openingHours: "Mo-Su 08:00-20:00",
+            PlaceInfo.phone: "+41 31 311 11 11", PlaceInfo.wheelchair: "yes"
+        ]))
         XCTAssertEqual(d.phone, "+41 31 311 11 11")
         XCTAssertEqual(d.weekLines.first, "Monday: 08:00–20:00")
         XCTAssertEqual(d.wheelchair, "Wheelchair accessible")
         XCTAssertNotNil(d.open)
-        let row = await places.details(of: place(
+        let row = PlaceDetails.from(place: place(
             "Bar",
             [PlaceInfo.openingHours: "Mo-Su 17:00-sunset", PlaceInfo.website: "bar.ch"]
         ))
@@ -130,33 +126,18 @@ final class PlaceSearchTests: XCTestCase {
         XCTAssertEqual(row.website, "https://bar.ch")
     }
 
-    func testTheFirstOfSeveralPhonesAndWebsites() async {
-        for p in [
-            place("Café", [PlaceInfo.osmID: "osm:N2"]),
-            place("Café", [PlaceInfo.phone: "+41 21 803 24 41;+41 78 632 13 89", PlaceInfo.website: "a.ch;b.ch"])
-        ] {
-            let d = await places.details(of: p)
-            XCTAssertEqual([d.phone, d.website], ["+41 21 803 24 41", "https://a.ch"])
-        }
-        var r = SearchResult(title: "Café", kind: .other, origin: .place, position: center, osmID: "osm:N2")
-        r.fromOSM = true
-        let listed = await places.enrich([r])
-        XCTAssertEqual(
-            [listed[0].info[PlaceInfo.phone], listed[0].info[PlaceInfo.website]],
-            ["+41 21 803 24 41", "https://a.ch"]
-        )
-        XCTAssertTrue(listed[0].enriched)
-        // one that cannot be had stays as it is
-        r.osmID = "osm:W5"
-        let way = await places.enrich([r])
-        XCTAssertNil(way[0].info[PlaceInfo.phone])
+    func testTheFirstOfSeveralPhonesAndWebsites() {
+        let d = PlaceDetails.from(place: place("Café", [
+            PlaceInfo.osmID: "osm:N2", PlaceInfo.phone: "+41 21 803 24 41;+41 78 632 13 89",
+            PlaceInfo.website: "a.ch;b.ch"
+        ]))
+        XCTAssertEqual([d.phone, d.website], ["+41 21 803 24 41", "https://a.ch"])
     }
 
     // MARK: The engine
 
     func testTheEnginesPlacesOfAKind() async throws {
         let a = try await search("apotheke"), q = engine.asked
-        XCTAssertTrue(web.asked.isEmpty)
         XCTAssertEqual(q.count, 2)
         XCTAssertEqual(q[0].tags, ["amenity:pharmacy", "shop:chemist"])
         XCTAssertEqual([q[0].radiusM, q[1].radiusM], [1500, 6000])
@@ -174,7 +155,6 @@ final class PlaceSearchTests: XCTestCase {
         XCTAssertEqual(best.photo, "https://commons.wikimedia.org/x.jpg")
         XCTAssertEqual(best.info[PlaceInfo.phone], "+41 31 000 00 00")
         XCTAssertEqual(best.score, 5.4)
-        XCTAssertTrue(best.enriched)
         XCTAssertEqual(best.openNow, true, "round the clock: open also on a public holiday")
     }
 
@@ -199,17 +179,14 @@ final class PlaceSearchTests: XCTestCase {
         XCTAssertEqual(a.results.map(\.id), ["poi:20"], "stops are not places")
     }
 
-    func testPhotonWhenTheEngineIsDown() async throws {
+    func testUnavailableAndRefusedSearchStayLocal() async {
         engine.isDown = true
-        let a = try await search("apotheke")
-        XCTAssertEqual(a.results.first?.osmID, "osm:N1")
-        XCTAssertTrue(web.has("photon.komoot.io"))
-    }
-
-    func testPhotonWhenTheEngineRefuses() async throws {
+        let missing = try? await search("apotheke")
+        XCTAssertNil(missing)
+        engine.isDown = false
         engine.answers { _ in throw KanteError(reason: .refused, code: 3) }
-        let a = try await search("apotheke")
-        XCTAssertEqual(a.results.first?.osmID, "osm:N1")
+        let refused = try? await search("apotheke")
+        XCTAssertNil(refused)
     }
 
     func testWhatStandsAtAPoint() async throws {
@@ -238,49 +215,22 @@ final class PlaceSearchTests: XCTestCase {
             46.95
         )
         XCTAssertEqual([near, off, studio], ["Kramgasse 12", "Near Bärenpark", "Studio 2.1"])
-        XCTAssertTrue(web.asked.isEmpty)
         // A missing address must not send a private pin to Photon.
         let abroad = try await title(9.175, 47.66)
         XCTAssertNil(abroad)
-        XCTAssertTrue(web.asked.isEmpty)
-        _ = try await places.reverse(LatLon(lat: 47.66, lon: 9.175), publicMap: true)
-        XCTAssertTrue(web.has("photon"))
     }
 
     // MARK: Pictures
 
-    func row(_ id: String, _ q: String, photo: String? = nil) -> SearchResult {
-        var r = SearchResult(id: id, title: id, kind: .health, origin: .place, position: center, kanteID: id)
-        (r.fromOSM, r.enriched, r.score, r.photo) = (true, true, 1, photo)
-        r.info[PlaceInfo.wikidata] = q
-        return r
-    }
-
-    /// The engine's places come with theirs.
-    func testPicturesFromWikidataForAPlacePhotonFound() async {
-        web.answers[1].1 =
-            #"{"elements":[{"type":"node","id":1,"tags":{"wikidata":"Q5"}},{"type":"node","id":2,"tags":{"wikidata":"Q7"}}]}"#
-        var rows = [row("a", "Q5"), row("b", "Q7")]
-        for i in rows.indices { (rows[i].enriched, rows[i].osmID) = (false, "osm:N\(i + 1)") }
-        XCTAssertTrue(places.wantsDetails(rows))
-        let got = await places.enrich(rows)
-        XCTAssertEqual(web.asked.count { $0.contains("wikidata.org") }, 1)
-        XCTAssertEqual(got[0].photo?.contains("Apotheke%20Weit.jpg"), true)
-        XCTAssertNil(got[1].photo)
-        web.asked = []
-        let own = [row("poi:43", "Q8")]
-        XCTAssertFalse(places.wantsDetails(own))
-        let same = await places.enrich(own)
-        XCTAssertNil(same[0].photo)
-        let logo = await places.details(of: place(
+    func testPicturesUseOnlyTheLinksProvidedWithThePlace() {
+        let logo = PlaceDetails.from(place: place(
             "Coop",
             [PlaceInfo.wikidata: "Q9", PlaceInfo.logo: "https://commons.wikimedia.org/coop.svg"],
             id: "poi:31"
         ))
         XCTAssertTrue(logo.photoIsLogo)
-        let bare = await places.details(of: place("Brunnen", [PlaceInfo.wikidata: "Q10"], id: "poi:32"))
+        let bare = PlaceDetails.from(place: place("Brunnen", [PlaceInfo.wikidata: "Q10"], id: "poi:32"))
         XCTAssertNil(bare.photo)
-        XCTAssertTrue(web.asked.isEmpty)
     }
 
     func testTheNearestAndTheNearestNamed() {
@@ -307,21 +257,21 @@ final class PlaceSearchTests: XCTestCase {
     // MARK: Places kept by their name
 
     /// Its address, phone, website, whether it has hours, whether it has a photo.
-    func kept(_ p: AppPlace) async -> [String] {
+    func kept(_ p: AppPlace) -> [String] {
         engine.asked = []
-        let d = await places.details(of: p)
+        let d = PlaceDetails.from(place: p)
         return [d.address, d.phone, d.website, d.weekLines.isEmpty ? "" : "hours", d.photo == nil ? "" : "photo"]
     }
 
     func testStoredNamesAndPrivateOriginsStayOnDevice() async throws {
-        let got = await kept(place("Bijou, old name", id: "poi:50"))
+        let got = kept(place("Bijou, old name", id: "poi:50"))
         XCTAssertEqual(got, ["", "", "", "", ""])
         let local = try await places.search("pharmacy", center: center, origin: origin)
         XCTAssertEqual(local.category, "Pharmacies")
-        XCTAssertTrue(engine.asked.isEmpty && web.asked.isEmpty)
+        XCTAssertTrue(engine.asked.isEmpty)
     }
 
-    func testAPlaceOfTheMapIsNotLookedUpByItsName() async {
+    func testAPlaceOfTheMapIsNotLookedUpByItsName() {
         var toilet = SearchResult(
             title: "Café Bijou",
             subtitle: "Toilet",
@@ -330,13 +280,12 @@ final class PlaceSearchTests: XCTestCase {
             position: center
         )
         toilet.address = "Kramgasse 1"
-        XCTAssertFalse(PlaceSearch.isKeptByName(toilet.appPlace))
-        let got = await kept(toilet.appPlace)
+        let got = kept(toilet.appPlace)
         XCTAssertEqual(got, ["Kramgasse 1", "", "", "", ""], "not what another one of its name nearby is")
         XCTAssertTrue(engine.asked.isEmpty)
-        // the same place once it is recent or saved
-        XCTAssertTrue(PlaceSearch.isKeptByName(toilet.historyPlace.searchResult.appPlace))
-        XCTAssertTrue(PlaceSearch.isKeptByName(SearchResult(place: toilet.historyPlace.searchResult.appPlace).appPlace))
+        let recent = toilet.historyPlace.searchResult.appPlace
+        XCTAssertEqual(recent.info?[PlaceInfo.kept], "1")
+        XCTAssertTrue(PlaceDetails.from(place: recent).phone.isEmpty)
     }
 
     func testAnswersAreKeptForTenMinutesAndAskedOnce() async throws {
@@ -362,19 +311,5 @@ final class PlaceSearchTests: XCTestCase {
             throw CocoaError(.fileNoSuchFile)
         }; XCTFail("no failure") } catch {}
         XCTAssertFalse(memory.has("f"))
-    }
-
-    func testThePicturesFoundAreNotKeptForEver() async {
-        let memory = WikidataMemory(), most = WikidataMemory.most
-        for i in 0 ..< most { await memory.set("Q\(i)", "\(i)") }
-        await memory.set("Q0", "again")
-        let first = await memory.url(for: "Q0")
-        XCTAssertEqual(first, "again", "as many as fit are all there")
-        await memory.set("Q\(most)", "new")
-        let gone = await memory.url(for: "Q\(most / 4 - 1)"), stays = await memory.url(for: "Q\(most / 4)"),
-            new = await memory.url(for: "Q\(most)")
-        XCTAssertNil(gone)
-        XCTAssertEqual(stays, "\(most / 4)")
-        XCTAssertEqual(new, "new")
     }
 }

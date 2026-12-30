@@ -1,6 +1,7 @@
 package app.omniroute.santiago.fares
 
 import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.SharedRules
 import org.json.JSONObject
 import org.junit.rules.ExternalResource
 
@@ -13,9 +14,12 @@ class FakeRules : ExternalResource() {
     val answers = mutableMapOf<String, Any?>()
 
     override fun before() {
-        Rules.forTests = { text ->
-            val question = JSONObject(text).getJSONObject("fares")
+        SharedRules.use()
+        val rust = checkNotNull(Rules.forTests)
+        Rules.forTests = door@{ text ->
+            val question = JSONObject(text).optJSONObject("fares") ?: return@door rust(text)
             val what = question.keys().next()
+            if (what in setOf("ledger", "identify", "lookup", "entry", "automatic")) return@door rust(text)
             asked += what to question.getJSONObject(what)
             JSONObject().put("is", answers[what] ?: JSONObject.NULL).toString()
         }

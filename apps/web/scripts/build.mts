@@ -14,7 +14,7 @@ import { rulesWasm } from './rules.mts';
 import { hfFile } from '../src/util.ts';
 import { buildingKey } from '../src/building-tiles.ts';
 import { dugTiles } from './dug.mts';
-import { decodeRailData, encodeRailTileRaw, partitionRailLines, RAIL_TILE_Z } from '../src/rail-tracks.ts';
+import { decodeRailData, encodeRailTileRaw, partitionRailLines, RAIL_TILE_Z } from './rail-tiles.mts';
 import { stillHtml, stillWords } from '../src/shell/still.ts';
 import { LOOK_FILES, LOOK_STYLES, STATION_INDEX } from '../src/sw/names.ts';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'),
@@ -112,7 +112,7 @@ const WORKERS = {
 /** A path of ours: the shared folders from the top of the repository, the rest from the web app's own. */
 const at = (rel: string) => path.join(/^(data|shared|engine|node_modules|apps\/ios)\//.test(rel) ? ROOT : WEB, rel),
   outPath = (rel: string) => path.join(DIST, rel);
-/** The engine's program for the browser (engine/client/build.sh). Personal routes require it even when online. */
+/** The engine's program for the browser (engine/client/build.sh). All transit and place searches require it. */
 const PROGRAM = 'engine/client/program/kante_client',
   hasProgram = ['.js', '_bg.wasm'].every(
     (suffix) => (fs.statSync(at(PROGRAM + suffix), { throwIfNoEntry: false })?.size ?? 0) > 0,
@@ -185,7 +185,7 @@ const NAMED_DATA: [string, string, string[], ((release: boolean) => Buffer)?, st
   ['platforms.bin', '__PLATFORMS__', ['data/stops/platforms.js', 'src/platform-pack.ts'], platformsBin],
   ['draco-decoder.js', '__DRACO_JS__', ['node_modules/draco3d/draco_decoder_nodejs.js']],
   ['draco-decoder.wasm', '__DRACO_WASM__', ['node_modules/draco3d/draco_decoder.wasm']],
-  ...(hasProgram ? [['kante.wasm', '__KANTE_WASM__', [`${PROGRAM}_bg.wasm`]] as [string, string, string[]]] : []),
+  ['kante.wasm', '__KANTE_WASM__', [`${PROGRAM}_bg.wasm`]],
   ['station-buildings.bin', '__STATION_BUILDINGS__', ['data/map/station-buildings.json'], stationBuildingsBin],
   ['station-index.js', '__STATION_INDEX__', ['data/stations3d/index.js'], undefined, 'stations3d/index.js'],
   [
@@ -637,7 +637,7 @@ const classicScript = (release: boolean, source: string, name?: string, define: 
     // (what tells an old browser that it is too old has to be read by it)
     ...(source === START_GUARD && { target: 'es2015' }),
     external: EXTERNAL,
-    alias: { ...ALIAS, 'kante-program': at(hasProgram ? `${PROGRAM}.js` : 'src/types/no-program.js') },
+    alias: { ...ALIAS, 'kante-program': at(`${PROGRAM}.js`) },
     write: false,
     define,
     tsconfigRaw: { compilerOptions: { alwaysStrict: false } },
@@ -877,7 +877,7 @@ export function stationBuildingsBin(): Buffer {
   const keys = [...new Set(ids.map((id) => buildingKey(id)).filter((k) => k > 0))].sort((a, b) => a - b);
   return Buffer.from(new Float64Array(keys).buffer);
 }
-function namedData(release: boolean): { made: Made[]; define: Record<string, string> } {
+function namedData(release: boolean, rules: string): { made: Made[]; define: Record<string, string> } {
   const made: Made[] = [],
     define: Record<string, string> = {};
   const add = (def: string, res: { key: string; made: Made[] }) => {
@@ -897,7 +897,6 @@ function namedData(release: boolean): { made: Made[]; define: Record<string, str
     addFile(name, def, mtimes(from), () => (make ? make(release) : readBin(from[0])));
   const photos = dirFiles('data/stop-images/p', /\.js$/);
   addFile('stop-references.bin', '__STOP_REFERENCES__', mtimes(photos), () => scanPack(photos.map(readText)));
-  const rules = rulesWasm();
   addFile('rules.wasm', '__RULES__', String(fs.statSync(rules).mtimeMs), () => fs.readFileSync(rules));
   for (const [dir, def, from, make] of NAMED_DIRS) {
     const files = from();
@@ -909,7 +908,7 @@ function namedData(release: boolean): { made: Made[]; define: Record<string, str
   return { made, define };
 }
 export const buildScripts = async (release = false): Promise<void> => writeScripts(await makeScripts(release));
-export async function makeScripts(release: boolean, config = true): Promise<Made[]> {
+export async function makeScripts(release: boolean, config = true, rules = rulesWasm()): Promise<Made[]> {
   const built: Built = new Map(),
     addons = new Set<string>(),
     dirs: Record<string, string> = {},
@@ -923,7 +922,7 @@ export async function makeScripts(release: boolean, config = true): Promise<Made
     string
   >;
   const sw = scriptFile(release, SERVICE_WORKER, 'sw'),
-    data = namedData(release);
+    data = namedData(release, rules);
   const library = (l: (typeof LIBRARIES)[number]) => {
     const files = l.files(addons);
     const sources = files.map(([f, from]) => `${f}:${fs.statSync(at(`node_modules/${from}`)).mtimeMs}`).join();
@@ -1032,7 +1031,7 @@ export async function build({
   clean?: boolean;
   config?: boolean;
 } = {}): Promise<void> {
-  if (release && !hasProgram) throw new Error('Build the browser engine with engine/client/build.sh before a release.');
+  if (!hasProgram) throw new Error('Build the browser engine with engine/client/build.sh before building the web app.');
   const made = await makeScripts(release, config);
   if (clean) {
     fs.rmSync(DIST, { recursive: true, force: true });

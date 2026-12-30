@@ -38,11 +38,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * The engine in the app, with a made-up library and a made-up server (as
- * apps/ios/SantiagoTests/LocalEngineTests.swift). What is done when is tested where it is written:
- * engine/rust/crates/client/src/session_tests.rs and engine/rust/crates/rules/src/sides.rs.
- */
+/** The Android session host, exercised with a fake library, file source and clock. */
 class LocalEngineTest {
     @get:Rule val rules = SharedRules.use()
 
@@ -272,7 +268,7 @@ class LocalEngineTest {
                     worker = StandardTestDispatcher(testScheduler),
                 ),
             )
-        val client = KanteClient(sides = EngineSides(engine))
+        val client = KanteClient(local = engine)
         launch {
             delay(20_000)
             engine.isInFront(true)
@@ -464,34 +460,6 @@ class LocalEngineTest {
         until { e.opened.value == 2 }
     }
 
-    @Test
-    fun whereItIsNotOpenItIsToTryAgain() = runBlocking {
-        val w = world()
-        val e = w.opened()
-        e.isInFront(false)
-        until { !e.isReady }
-        assertEquals("server", Server().answered(EngineSides(e) { w.t }, "Plan"))
-        until { w.agains.get() == 1 }
-    }
-
-    /** The server beside it: its answer is "server", after [ms], or it is away. */
-    private class Server {
-        val asked = AtomicInteger()
-        @Volatile var ms = 0L
-        @Volatile var isOff = false
-        @Volatile var code = 14
-
-        private suspend fun there(): String {
-            asked.incrementAndGet()
-            delay(ms)
-            if (isOff) throw KanteException(code, "down")
-            return "server"
-        }
-
-        suspend fun answered(sides: EngineSides, method: String) =
-            sides.answer(method, NONE, read = ::bufferText, there = ::there).value
-    }
-
     private suspend fun refusal(body: suspend () -> Unit): KanteException {
         try {
             body()
@@ -502,170 +470,73 @@ class LocalEngineTest {
     }
 
     @Test
-    fun theServerGetsAHeadStartAndTheFirstAnswerCounts() = runBlocking {
+    fun localErrorsAndUnreadableRepliesNeverCallHttp() = runBlocking {
         val w = world()
-        val sides = EngineSides(w.opened()) { w.t }
-        val server = Server()
-        server.ms = 60_000
-        assertEquals("Plan  live", server.answered(sides, "Plan"))
-        assertEquals(1, server.asked.get())
-        assertFalse(sides.isAlone)
-        // A quick server spares the app the work.
-        w.asked.clear()
-        server.ms = 50
-        assertEquals("server", server.answered(sides, "Plan"))
-        assertTrue(w.asked.isEmpty())
-        // Once the app has started, the server's answer stops it.
-        w.wants = listOf("ground/1")
-        w.slowMs = 60_000
-        server.ms = 700
-        assertEquals("server", server.answered(sides, "Plan"))
-        until { w.calledOff.get() == 1 }
-        // What is the server's.
-        w.wants = emptyList()
-        w.asked.clear()
-        server.ms = 0
-        assertEquals("server", server.answered(sides, "Search"))
-        assertEquals("server", server.answered(sides, "Vehicles"))
-        assertTrue(w.asked.isEmpty())
-    }
-
-    @Test
-    fun aLocalRefusalKeepsItsCodeWhenTheServerIsGone() = runBlocking {
-        val w = world()
-        val sides = EngineSides(w.opened()) { w.t }
-        val server = Server()
-        server.isOff = true
-        w.replies = mapOf("Reach" to Answer.Refused(5, "no"))
-        repeat(2) { assertEquals(5, refusal { server.answered(sides, "Reach") }.code) }
-        sides.wake()
-        server.code = 3
-        assertEquals(3, refusal { server.answered(sides, "Reach") }.code)
-    }
-
-    @Test
-    fun anAnswerThatCannotBeReadIsNone() = runBlocking {
-        val w = world()
-        val sides = EngineSides(w.opened()) { w.t }
-        val read = CompletableDeferred<Unit>()
-        val answer =
-            sides.answer<String>(
-                "Reach",
-                NONE,
-                read = {
-                    read.complete(Unit)
-                    throw IOException("not to be read")
-                },
-            ) {
-                withTimeout(2_000) { read.await() }
-                "server"
-            }
-        assertEquals("server", answer.value)
-        assertEquals(listOf("Reach"), w.asked)
-    }
-
-    @Test
-    fun losingTheRulesDuringARequestReportsAConnectionError() = runBlocking {
-        val sides = EngineSides(world().opened())
-        val ask = checkNotNull(Rules.forTests)
-        Rules.forTests = { question -> ask(question).also { Rules.forTests = { null } } }
-        assertEquals(14, refusal { Server().answered(sides, "Plan") }.code)
-    }
-
-    @Test
-    fun whatIsAskedOfTheServerAloneTellsThatItIsThere() = runBlocking {
-        val w = world()
-        val sides = EngineSides(w.opened()) { w.t }
-        val server = Server()
-        w.hasLive = false
-        server.isOff = true
-        assertEquals("Reverse ", server.answered(sides, "Reverse"))
-        server.isOff = false
-        assertEquals("server", server.answered(sides, "Vehicles"))
-        assertEquals("server", server.answered(sides, "Reverse"))
-    }
-
-    @Test
-    fun aQuestionNobodyWaitsForStops() = runBlocking {
-        val w = world()
-        val e = w.opened()
-        val sides = EngineSides(e) { w.t }
-        w.wants = listOf("ground/1")
-        w.slowMs = 60_000
-        val server = Server()
-        server.ms = 100
-        assertEquals("server", server.answered(sides, "Reverse"))
-        w.wants = emptyList()
-        assertEquals("Plan  live", e.said("Plan"))
-        assertEquals(1, w.calledOff.get())
-    }
-
-    /** A call of the library cannot be broken off, so nobody waits for its end. */
-    @Test
-    fun theServersAnswerDoesNotWaitForTheLibrary() = runBlocking {
-        val w = world()
-        val sides = EngineSides(w.opened()) { w.t }
-        w.workMs = 5_000
-        val server = Server()
-        server.ms = 200
-        val start = System.nanoTime()
-        assertEquals("server", server.answered(sides, "Reverse"))
-        assertEquals(listOf("Reverse"), w.asked)
-        assertTrue(System.nanoTime() - start < 4_000_000_000)
-        w.workMs = 0
-    }
-
-    @Test
-    fun withoutTheServerTheAppAnswersAndSaysSo() = runBlocking {
-        val w = world()
-        val sides = EngineSides(w.opened()) { w.t }
-        val server = Server()
-        w.isOff = true
-        server.isOff = true
-        assertEquals("Plan ", server.answered(sides, "Plan"))
-        assertTrue(sides.isAlone)
-        assertEquals(1, server.asked.get())
-        sides.aloneBegan.first()
-        // It is not asked for a while, but as soon as the phone is online again.
-        assertEquals("Search ", server.answered(sides, "Search"))
-        assertEquals(1, server.asked.get())
-        w.isOff = false
-        w.t += 20_000
-        server.isOff = false
-        sides.wake()
-        assertEquals("server", server.answered(sides, "Search"))
-        assertFalse(sides.isAlone)
-        // Nobody can: what the server's silence was is told.
-        w.replies = mapOf("Plan" to Answer.Servers)
-        server.isOff = true
-        val asked = w.asked.size
-        assertEquals(14, refusal { server.answered(sides, "Plan") }.code)
-        // (the app said at once that it is the server's: it is not asked again)
-        assertEquals(asked + 1, w.asked.size)
-    }
-
-    @Test
-    fun aServerThatIsAskedTooMuchIsNotAway() = runBlocking {
-        val w = world()
-        val sides = EngineSides(w.opened()) { w.t }
-        val server = Server()
-        w.isOff = true
-        server.isOff = true
-        server.code = 8
-        for (times in 1..2) {
-            assertEquals("Plan ", server.answered(sides, "Plan"))
-            assertEquals(times, server.asked.get())
+        val calls = AtomicInteger()
+        val http =
+            OkHttpClient.Builder()
+                .addInterceptor {
+                    calls.incrementAndGet()
+                    throw IOException("Unexpected remote query")
+                }
+                .build()
+        val client = KanteClient(http = http, local = w.opened())
+        val search = kante.v1.SearchRequest.getDefaultInstance()
+        for ((reply, code) in
+            listOf(
+                Answer.Refused(5, "no place") to 5,
+                Answer.None to 14,
+                Answer.Later to NOT_READY,
+                Answer.PathsLater to PATHS_NOT_READY,
+                Answer.PathsHeld to NO_PATHS,
+                Answer.Done(byteArrayOf(-1), false) to 15,
+            )) {
+            w.replies = mapOf("Search" to reply)
+            assertEquals(code, refusal { client.search(search) }.code)
         }
-        server.isOff = false
-        assertEquals("server", server.answered(sides, "Search"))
-        assertFalse(sides.isAlone)
+        Rules.forTests = { null }
+        w.replies = mapOf("Search" to Answer.Done(NONE, false))
+        assertEquals(0, client.search(search).resultsCount)
+        assertEquals(List(7) { "Search" }, w.asked.toList())
+        assertEquals(0, calls.get())
+    }
+
+    @Test
+    fun cancellingAPublicRequestCancelsItsLocalTask() = runBlocking {
+        val w = world()
+        val client = KanteClient(local = w.opened())
+        w.wants = listOf("stations")
+        w.slowMs = 10_000
+        val work = launch { client.search(kante.v1.SearchRequest.getDefaultInstance()) }
+        until { w.asked.isNotEmpty() }
+        work.cancel()
+        work.join()
+        until { w.calledOff.get() > 0 }
+    }
+
+    @Test
+    fun backgroundRefreshUsesOnlyAPreviouslyActivatedSession() = runBlocking {
+        val w = world()
+        val engine = w.engine()
+        engine.isInFront(false)
+        val client = KanteClient(local = engine)
+        assertEquals(14, refusal { client.refresh(emptyList()) }.code)
+        assertTrue(w.asked.isEmpty())
+        engine.isInFront(true)
+        until { engine.isReady }
+        engine.isInFront(false)
+        until { !engine.isReady }
+        w.replies = mapOf("CachedRefresh" to Answer.Done(NONE, true))
+        assertEquals(0, client.refresh(emptyList()).tripsCount)
+        assertEquals(listOf("CachedRefresh"), w.asked.toList())
+        assertTrue(w.loaded.isEmpty())
     }
 
     @Test
     fun openTripsAreNotRefreshedByTheTimetable() = runBlocking {
         val w = world()
         val off = OkHttpClient.Builder().addInterceptor { throw IOException("no connection") }.build()
-        val client = KanteClient("https://example.invalid", off, EngineSides(w.opened()) { w.t })
+        val client = KanteClient("https://example.invalid", off, w.opened())
         // The app's engine says by the timetable what it has no live data for, where it is allowed to.
         w.hasLive = false
         assertEquals(14, refusal { client.refresh(emptyList()) }.code)
@@ -751,7 +622,7 @@ class LocalEngineTest {
                 "CachedPlan" to
                     Answer.Done(ByteBuffer.allocateDirect(0), isLive = false, onClose = { closed.incrementAndGet() }),
             )
-        val client = KanteClient(sides = EngineSides(e))
+        val client = KanteClient(local = e)
         client.cachedPlan(PlanRequest.getDefaultInstance())
         assertEquals(1, closed.get())
 
@@ -810,7 +681,7 @@ class LocalEngineTest {
     fun closedReasonAndNotReadyAreReportedHonestly() = runBlocking {
         val w = world()
         val e = w.opened()
-        val client = KanteClient(sides = EngineSides(e))
+        val client = KanteClient(local = e)
 
         e.hears(w, EngineTask.Log("Not open: too little storage is free"))
         until { e.closedReason.value == ClosedReason.NoStorage }
@@ -863,7 +734,7 @@ class LocalEngineTest {
         until { w.agains.get() == 1 }
         assertEquals(ClosedReason.LowMemory, e.closedReason.value)
         w.replies = mapOf("CachedPlan" to Answer.None)
-        assertEquals(NO_MEMORY, refusal { KanteClient(sides = EngineSides(e)).cachedPlan(NO_PLAN) }.readable())
+        assertEquals(NO_MEMORY, refusal { KanteClient(local = e).cachedPlan(NO_PLAN) }.readable())
 
         var t = 0L
         val room = RoomAgain { t }
@@ -886,7 +757,7 @@ class LocalEngineTest {
         e.leaveAlone()
         until { e.closedReason.value == ClosedReason.LeftAlone }
         e.again(atOnce = true)
-        val said = refusal { KanteClient(sides = EngineSides(e)).cachedPlan(NO_PLAN) }
+        val said = refusal { KanteClient(local = e).cachedPlan(NO_PLAN) }
         assertFalse(said.notReady)
         assertEquals(LEFT_ALONE, said.readable())
         e.isInFront(true)
@@ -907,7 +778,7 @@ class LocalEngineTest {
         e.hears(w, unloaded)
         until { e.closedReason.value == ClosedReason.DataSaver }
         w.replies = mapOf("CachedPlan" to Answer.Later)
-        val client = KanteClient(sides = EngineSides(e))
+        val client = KanteClient(local = e)
         val said = refusal { e.whenReady({ error("it waits") }) { client.cachedPlan(NO_PLAN) } }
         assertEquals(SAVES_DATA, said.readable())
         // It is off again: that is worth another try.
@@ -982,7 +853,6 @@ class LocalEngineTest {
                 Answer.Later -> "later"
                 Answer.PathsLater -> "paths later"
                 Answer.PathsHeld -> "no paths"
-                Answer.Servers -> "the server's"
             }
     }
 }

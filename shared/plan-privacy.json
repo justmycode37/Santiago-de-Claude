@@ -1,0 +1,92 @@
+[
+  {
+    "name": "station page with two public stops",
+    "source": "stations",
+    "from": { "id": "st:Bern", "exact": true },
+    "to": { "id": "st:Thun" },
+    "via": [{ "id": "st:Zug" }, { "id": "st:Olten" }],
+    "allow": true
+  },
+  {
+    "name": "saved rides with station ids",
+    "source": "stations",
+    "from": { "id": "st:Bern", "exact": true },
+    "to": { "id": "st:Thun" },
+    "wanted": true,
+    "allow": false
+  },
+  {
+    "name": "same rides on an incoming link",
+    "source": "link",
+    "from": { "id": "st:Bern", "exact": true },
+    "to": { "id": "st:Thun" },
+    "wanted": true,
+    "allow": true
+  },
+  {
+    "name": "a link cannot carry even a public coordinate",
+    "source": "link",
+    "from": { "id": "st:Bern", "exact": true },
+    "to": { "id": "st:Thun", "positioned": true },
+    "allow": false
+  },
+  {
+    "name": "a link cannot carry a label on its second via",
+    "source": "link",
+    "from": { "id": "st:Bern", "exact": true },
+    "to": { "id": "st:Thun" },
+    "via": [{ "id": "st:Zug" }, { "id": "st:Olten", "name": "Home" }],
+    "allow": false
+  },
+  {
+    "name": "an empty station id suffix is invalid",
+    "source": "stations",
+    "from": { "id": "st:Bern", "exact": true },
+    "to": { "id": "st:" },
+    "allow": false
+  },
+  {
+    "name": "station origin requires exact",
+    "source": "stations",
+    "from": { "id": "st:Bern" },
+    "to": { "id": "st:Thun" },
+    "allow": false
+  },
+  {
+    "name": "a fresh directory origin and destination",
+    "source": "directory",
+    "from": { "positioned": true },
+    "to": { "positioned": true },
+    "allow": true
+  },
+  {
+    "name": "station start with a fresh directory destination",
+    "source": "directory",
+    "from": { "id": "st:Bern", "exact": true },
+    "to": { "positioned": true },
+    "allow": true
+  },
+  {
+    "name": "fresh directory via between station ids",
+    "source": "directory",
+    "from": { "id": "st:Bern", "exact": true },
+    "to": { "id": "st:Thun" },
+    "via": [{ "positioned": true }],
+    "allow": true
+  },
+  {
+    "name": "station permission does not extend to a coordinate",
+    "source": "stations",
+    "from": { "id": "st:Bern", "exact": true },
+    "to": { "positioned": true },
+    "allow": false
+  },
+  {
+    "name": "a directory selection does not grant access to saved rides",
+    "source": "directory",
+    "from": { "positioned": true },
+    "to": { "positioned": true },
+    "wanted": true,
+    "allow": false
+  }
+]

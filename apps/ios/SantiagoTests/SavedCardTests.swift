@@ -4,6 +4,10 @@ import XCTest
 
 /// The saved journeys on the Now page: which are shown and where, what one says, and when its live times are asked for. The web's cases are the same (apps/web/tests/test_look_now_saved.mts).
 final class SavedCardTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     /// 14:05 on a Sunday, Swiss time.
     private let t = Date(kante: 0).addingTimeInterval(1_798_376_700).timeIntervalSince1970, min = 60.0, h = 3600.0
     private static func end(_ name: String, _ lon: Double) -> JourneyEnd {
@@ -139,7 +143,9 @@ final class SavedCardTests: XCTestCase {
             )
         )
         var walk = saved("a", t - 10 * min)
-        walk.plan = KeptJourney(plan(walk, walk: 600))
+        let line = plan(walk, walk: 600)
+        walk.j.rides = line.journey.ridesKey
+        walk.plan = KeptJourney(line)
         XCTAssertEqual(when(22, walk), .minutes(12), "it begins on foot: it is you who leaves")
         XCTAssertTrue(says(t - h, walk).isWalk)
         XCTAssertEqual(when(-1), .left(t))
@@ -315,9 +321,6 @@ final class SavedCardTests: XCTestCase {
             }, walk: { _ in throw KanteError(reason: .down) }, cachedTrip: { _ in
                 XCTFail("A saved card asked for an individual trip")
                 throw KanteError(reason: .down)
-            }, publicRefresh: { _ in
-                XCTFail("A saved card used the online journey refresh")
-                throw KanteError(reason: .private)
             }, reverse: { _ in throw KanteError(reason: .down) }, cachedRefresh: { q in
                 let gate = self.gate
                 self.lock.withLock { self._asked.append(q) }

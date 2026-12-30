@@ -71,11 +71,15 @@ impl Core for Fake {
     fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer, Fault> {
         self.used()?;
         let mut w = self.w.borrow_mut();
+        if method == crate::suggest::METHOD && !w.wants.iter().any(|n| n.starts_with("suggest/")) {
+            return Ok(crate::suggest::miss());
+        }
         let is_unseen = method == UNSEEN || method == BARE;
         let method = cached_method(method).unwrap_or(method);
         let missing: Vec<String> = w
             .wants
             .iter()
+            .filter(|n| n.starts_with("suggest/") == (method == crate::suggest::METHOD))
             .map(|n| n.to_string())
             .filter(|n| !self.has.contains(n) && !(is_unseen && n.starts_with(LINES)))
             .collect();
@@ -487,7 +491,7 @@ fn check_cached(method: &str, core: &str) {
     a.asked.clear();
     assert_eq!(a.answer(method, false).0, format!("{core}  live"));
     let without = if core == "Plan" { "estimated  live" } else { "None" };
-    a.w().wants = vec![kante_search::near::ELSEWHERE];
+    a.w().wants = vec![kante_search::near::OUTSIDE_COVERAGE];
     assert_eq!(a.answer(method, true).0, without);
     a.w().wants = vec!["ground/1"];
     assert_eq!(a.answer(method, true).0, without);
@@ -717,7 +721,7 @@ fn a_set_that_is_whole_is_noted() {
     a.run(1_000);
     assert_eq!(a.asked.iter().filter(|p| is_of_set(p)).count(), 8);
     let noted = a.noted.last().unwrap().clone();
-    assert!(noted.contains(WHOLE) && read_release(noted.as_bytes()) == Some((2, A.into())), "{noted}");
+    assert!(read_release(noted.as_bytes()).is_some_and(|r| r.set && r.format == 2 && r.release == A), "{noted}");
     for (is_there, times) in [(true, 0), (false, 8)] {
         let mut b = App::with(true, Some(&noted), false);
         (b.w().lines, b.w().paths, b.w().wants) = (6, true, vec!["shapes/2"]);
@@ -1227,6 +1231,42 @@ fn cached_questions_do_not_download_a_replacement_if_the_engine_breaks() {
 }
 
 #[test]
+fn category_tiles_need_no_vehicle_feed_and_missing_ones_do_not_expire_the_release() {
+    for status in [200, 404] {
+        let mut a = App::open();
+        let path = "client/00000000000000aa/kinds/938_99.bin";
+        a.w().wants = vec!["kinds/938_99"];
+        a.w().says.insert(path.into(), (status, "data"));
+        let answer = a.answer("Search", true);
+        assert_eq!(answer.0, if status == 404 { "None" } else { "Search kinds/938_99" });
+        assert_eq!(a.asked[2..], [path]);
+    }
+}
+
+#[test]
+fn missing_optional_suggestion_uses_text_shards_even_during_cold_start() {
+    for status in [0, 404, 503] {
+        let mut a = App::new(true);
+        a.s.front(true, a.t);
+        let page = format!("client/{A}/suggest/1.bin");
+        a.w().wants = vec!["suggest/1", "search/a"];
+        a.w().says.insert(page.clone(), (status, ""));
+        assert_eq!(a.answer("Search", true).0, "Search search/a");
+        assert_eq!(a.asked[2..], [page, format!("client/{A}/search/a.bin")]);
+        assert_eq!(a.is(), State::Open);
+    }
+}
+
+#[test]
+fn timetable_cannot_substitute_for_live_vehicle_or_refresh_data() {
+    for method in ["Vehicles", "CachedVehicles", "Refresh", "CachedRefresh"] {
+        let mut a = App::open();
+        a.w().says.insert("live/now".into(), (404, ""));
+        assert_eq!(a.answer(method, true).0, "None", "{method}");
+    }
+}
+
+#[test]
 fn loads_what_a_question_wants() {
     let mut a = App::open();
     assert_eq!(a.asked, ["client/release.json", "client/00000000000000aa/base.bin"]);
@@ -1236,9 +1276,9 @@ fn loads_what_a_question_wants() {
     assert_eq!(a.answer("Plan", false).0, "Plan ground/1,live/profiles,occupancy/20451 live");
     let asked = ["live/now", "client/00000000000000aa/ground/1.bin", "live/profiles", "live/occupancy/20451"];
     assert_eq!(a.asked[2..], asked);
-    // What only the server can answer, and what cannot be had.
-    a.w().wants = vec!["server"];
-    assert_eq!(a.answer("Search", false).0, "Servers");
+    // Unsupported files and failed downloads are local misses.
+    a.w().wants = vec![kante_search::near::OUTSIDE_COVERAGE];
+    assert_eq!(a.answer("Search", false).0, "None");
     a.w().wants = vec!["ground/2"];
     a.w().says.insert("client/00000000000000aa/ground/2.bin".into(), (503, ""));
     assert_eq!(a.answer("Plan", false).0, "None");
@@ -1324,7 +1364,7 @@ fn without_a_server_live_data_is_not_waited_for_long() {
 fn a_private_trip_without_the_map_is_estimated_and_a_walk_is_not() {
     let mut a = App::open();
     a.asked.clear();
-    for wants in [vec!["ground/1"], vec!["near/3", "ground/2"], vec![kante_search::near::ELSEWHERE]] {
+    for wants in [vec!["ground/1"], vec!["near/3", "ground/2"], vec![kante_search::near::OUTSIDE_COVERAGE]] {
         a.w().wants = wants;
         assert_eq!(a.answer("CachedPlan", false).0, "estimated  live");
         assert_eq!(a.answer("CachedWalk", false).0, "None");
@@ -1337,15 +1377,15 @@ fn without_a_server_a_known_trip_needs_no_map() {
     let mut a = App::open();
     a.run(61_000);
     a.w().is_off = true;
-    for wants in [vec!["ground/1", "ground/2"], vec!["server"]] {
+    for wants in [vec!["ground/1", "ground/2"], vec![kante_search::near::OUTSIDE_COVERAGE]] {
         a.w().wants = wants;
         a.w().is_known = false;
-        assert!(["None", "Servers"].contains(&a.answer("Plan", true).0.as_str()));
+        assert_eq!(a.answer("Plan", true).0, "None");
         a.w().is_known = true;
         assert_eq!(a.answer("Plan", true).0, "roughly");
         // (a server that is there knows the ways)
-        assert!(["None", "Servers"].contains(&a.answer("Plan", false).0.as_str()));
-        assert!(["None", "Servers"].contains(&a.answer("Reach", true).0.as_str()));
+        assert_eq!(a.answer("Plan", false).0, "None");
+        assert_eq!(a.answer("Reach", true).0, "None");
     }
     // One of the files is there, and the other is not.
     (a.w().is_off, a.w().wants) = (false, vec!["ground/1", "ground/2"]);
@@ -1497,7 +1537,9 @@ fn a_locked_phone_hears_of_delays_though_it_cannot_read_the_lines() {
 #[test]
 fn held_rides_wait_for_live_data_that_is_slow() {
     for is_locked in [true, false] {
-        for (takes, live) in [(650, " live"), (1_500, " live"), (3_500, " live"), (8_000, "")] {
+        for (takes, expected) in
+            [(650, "Refresh  live"), (1_500, "Refresh  live"), (3_500, "Refresh  live"), (8_000, "None")]
+        {
             let mut a = App::open();
             a.run(61_000);
             a.w().takes.insert("live/now".into(), takes);
@@ -1507,7 +1549,7 @@ fn held_rides_wait_for_live_data_that_is_slow() {
             let (t, id) = (a.t, a.ask("CachedRefresh", true));
             a.run(10_000);
             let (said, after) = a.told(id, t);
-            assert_eq!(said, format!("Refresh {live}"), "locked {is_locked}, {takes} ms");
+            assert_eq!(said, expected, "locked {is_locked}, {takes} ms");
             assert!(after <= HELD, "{after}");
         }
     }
@@ -2077,7 +2119,7 @@ fn whatever_happens() {
                         vec![],
                         vec!["ground/1"],
                         vec!["live/profiles"],
-                        vec!["server"],
+                        vec![kante_search::near::OUTSIDE_COVERAGE],
                         vec!["shapes/4"],
                         vec!["footpaths/few", "ground/1"],
                     ][dice(6) as usize]
@@ -2114,5 +2156,16 @@ fn whatever_happens() {
         a.run(1_000);
         let said = a.answer("Plan", false).0;
         assert!(said.starts_with("Plan ") && said.ends_with(" live"), "seed {seed}: {said}");
+    }
+}
+
+#[test]
+fn malformed_or_conflicting_release_headers_do_not_activate_files() {
+    for bad in [
+        r#"{"format":2,"release":"00000000000000aa""#,
+        r#"{"format":2,"format":3,"release":"00000000000000aa"}"#,
+        r#"{"format":2,"release":"00000000000000aa","set":"false"}"#,
+    ] {
+        assert!(read_release(bad.as_bytes()).is_none());
     }
 }

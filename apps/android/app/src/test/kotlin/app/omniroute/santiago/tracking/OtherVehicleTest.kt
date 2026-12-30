@@ -411,6 +411,7 @@ class SensibleJourneyTest {
 }
 
 class RideOfferStateTest {
+    @get:org.junit.Rule val trackingRules = app.omniroute.santiago.kante.SharedRules.use()
     private val m = TestTrips.model()
     private val at = (T + 30) * 1000
     private val offer =

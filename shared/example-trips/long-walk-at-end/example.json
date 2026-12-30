@@ -28,7 +28,10 @@
           "walk 18 (too long)"
         ],
         "boards": "14:10",
-        "platform": "Bay L"
+        "platform": "Bay L",
+        "notes": [
+          "Longer than your maximum walk"
+        ]
       },
       {
         "says": "Leave in 22 min",
@@ -41,7 +44,10 @@
           "walk 18 (too long)"
         ],
         "boards": "14:20",
-        "platform": "Bay L"
+        "platform": "Bay L",
+        "notes": [
+          "Longer than your maximum walk"
+        ]
       },
       {
         "leaves": "14:57",
@@ -117,41 +123,5 @@
         }
       ]
     }
-  },
-  "differs": [
-    {
-      "app": "android",
-      "at": "trips.0.chain.1",
-      "shows": "walk 18",
-      "known": "android-long-walk"
-    },
-    {
-      "app": "android",
-      "at": "trips.0.notes",
-      "shows": [
-        "Longer than your maximum walk"
-      ],
-      "known": "android-long-walk"
-    },
-    {
-      "app": "android",
-      "at": "trips.1.chain.1",
-      "shows": "walk 18",
-      "known": "android-long-walk"
-    },
-    {
-      "app": "android",
-      "at": "trips.1.notes",
-      "shows": [
-        "Longer than your maximum walk"
-      ],
-      "known": "android-long-walk"
-    },
-    {
-      "app": "android",
-      "at": "opened.steps.3.spare",
-      "shows": "Longer than your maximum walk",
-      "known": "android-long-walk"
-    }
-  ]
+  }
 }

@@ -4,13 +4,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.ui.graphics.vector.PathParser
 import app.omniroute.santiago.community.PlaceCatalog
-import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.places.localizedPlaceTitle
 import app.omniroute.santiago.storage.SavedPlace
 import app.omniroute.santiago.storage.folded
-import java.nio.ByteBuffer
 import java.time.LocalDateTime
 import kante.v1.BBox
 import kante.v1.Mode
@@ -20,12 +19,6 @@ import kante.v1.PoiInfo
 import kante.v1.SearchRequest
 import kante.v1.SearchResponse
 import kotlinx.coroutines.runBlocking
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -285,90 +278,63 @@ class SearchParityTest {
         var workerThread = callerThread
         val capturedRequests = mutableListOf<SearchRequest>()
 
-        val http =
-            OkHttpClient.Builder()
-                .addInterceptor { chain ->
-                    workerThread = Thread.currentThread().name
-                    val bodyBuffer = Buffer()
-                    chain.request().body!!.writeTo(bodyBuffer)
-                    val reqBytes = bodyBuffer.readByteArray()
-                    // Skip 5-byte gRPC-Web request frame header
-                    val searchReq = SearchRequest.parseFrom(reqBytes.copyOfRange(5, reqBytes.size))
-                    capturedRequests += searchReq
+        val client = localClient { method, request ->
+            check(method == "Search")
+            workerThread = Thread.currentThread().name
+            val searchReq = SearchRequest.parseFrom(request)
+            capturedRequests += searchReq
 
-                    val items =
-                        if (searchReq.tagsCount > 0) {
-                            (1..42).map { i ->
-                                Place.newBuilder()
-                                    .setId("wc:$i")
-                                    .setName(if (i == 9) "ZüriWC Bahnhofplatz" else "Toilets")
-                                    .setCategory("Toilets")
-                                    .setIcon("toilets")
-                                    .setKind(PlaceKind.PLACE_KIND_POI)
-                                    .setDistM(40 + i * 12)
-                                    .setPos(coord(47.3769 + i * 0.0001, 8.5417))
-                                    .build()
-                            }
-                        } else {
-                            (1..24).map { n ->
-                                Place.newBuilder()
-                                    .setId("poi:far$n")
-                                    .setName("Migros $n")
-                                    .setProminence(100)
-                                    .setKind(PlaceKind.PLACE_KIND_POI)
-                                    .setPos(coord(47.4 + n * 0.001, 8.52))
-                                    .build()
-                            } +
-                                listOf(
-                                    Place.newBuilder()
-                                        .setId("st:1")
-                                        .setName("Migros Limmatplatz")
-                                        .setKind(PlaceKind.PLACE_KIND_STATION)
-                                        .setPos(coord(47.38, 8.53))
-                                        .build(),
-                                    Place.newBuilder()
-                                        .setId("poi:m1")
-                                        .setName("Migros")
-                                        .setCategory("Supermarket")
-                                        .setIcon("grocery")
-                                        .setKind(PlaceKind.PLACE_KIND_POI)
-                                        .setPos(coord(47.377, 8.541))
-                                        .build(),
-                                    Place.newBuilder()
-                                        .setId("poi:m2")
-                                        .setName("Migros City")
-                                        .setCategory("Supermarket")
-                                        .setIcon("grocery")
-                                        .setKind(PlaceKind.PLACE_KIND_POI)
-                                        .setPos(coord(47.375, 8.538))
-                                        .build(),
-                                )
-                        }
-
-                    val payload = SearchResponse.newBuilder().addAllResults(items).build().toByteArray()
-                    val trailer = "grpc-status: 0\r\n".toByteArray(Charsets.US_ASCII)
-                    val framed =
-                        ByteBuffer.allocate(5 + payload.size + 5 + trailer.size)
-                            .put(0.toByte())
-                            .putInt(payload.size)
-                            .put(payload)
-                            .put(0x80.toByte())
-                            .putInt(trailer.size)
-                            .put(trailer)
-                            .array()
-
-                    Response.Builder()
-                        .request(chain.request())
-                        .protocol(Protocol.HTTP_1_1)
-                        .code(200)
-                        .message("OK")
-                        .header("Content-Type", "application/grpc-web+proto")
-                        .body(framed.toResponseBody("application/grpc-web+proto".toMediaType()))
-                        .build()
+            val items =
+                if (searchReq.tagsCount > 0) {
+                    (1..42).map { i ->
+                        Place.newBuilder()
+                            .setId("wc:$i")
+                            .setName(if (i == 9) "ZüriWC Bahnhofplatz" else "Toilets")
+                            .setCategory("Toilets")
+                            .setIcon("toilets")
+                            .setKind(PlaceKind.PLACE_KIND_POI)
+                            .setDistM(40 + i * 12)
+                            .setPos(coord(47.3769 + i * 0.0001, 8.5417))
+                            .build()
+                    }
+                } else {
+                    (1..24).map { n ->
+                        Place.newBuilder()
+                            .setId("poi:far$n")
+                            .setName("Migros $n")
+                            .setProminence(100)
+                            .setKind(PlaceKind.PLACE_KIND_POI)
+                            .setPos(coord(47.4 + n * 0.001, 8.52))
+                            .build()
+                    } +
+                        listOf(
+                            Place.newBuilder()
+                                .setId("st:1")
+                                .setName("Migros Limmatplatz")
+                                .setKind(PlaceKind.PLACE_KIND_STATION)
+                                .setPos(coord(47.38, 8.53))
+                                .build(),
+                            Place.newBuilder()
+                                .setId("poi:m1")
+                                .setName("Migros")
+                                .setCategory("Supermarket")
+                                .setIcon("grocery")
+                                .setKind(PlaceKind.PLACE_KIND_POI)
+                                .setPos(coord(47.377, 8.541))
+                                .build(),
+                            Place.newBuilder()
+                                .setId("poi:m2")
+                                .setName("Migros City")
+                                .setCategory("Supermarket")
+                                .setIcon("grocery")
+                                .setKind(PlaceKind.PLACE_KIND_POI)
+                                .setPos(coord(47.375, 8.538))
+                                .build(),
+                        )
                 }
-                .build()
+            SearchResponse.newBuilder().addAllResults(items).build()
+        }
 
-        val client = KanteClient("https://example.invalid", http)
         val dummyContext = allocateUninitializedContext()
         val center = coord(47.3769, 8.5417)
         val toilets = Category("Toilets", listOf("toilet", "wc"), listOf("amenity:toilets"))

@@ -1,22 +1,24 @@
 # Comparing two engines
 
-Asks two running engines — A, the reference (usually `main`), and B, the change — the same questions on national
-samples and summarises where they differ. Both must be built from the same raw data.
+Each source uses a local Rust session through `engine/tools/kante_client.py` and `engine/client/pipe.mjs`.
+Install Node 24, the repository dependencies (`npm ci`) and Python protobuf (`uv run --with protobuf python …`).
+Run `engine/client/build.sh` to generate the default WebAssembly program.
 
-The scripts ask the engines over their protobuf API (engine/proto) through `engine/tools/kante_client.py`, and
-need `google.protobuf`: python3-protobuf, or `uv run --with protobuf python3 …`. Both engines must serve it.
+For `--a`, `--b` and `--engine`, pass `FILES[,WASM[,LIVE]]`. FILES is a directory containing
+`release.json` or an HTTP origin serving `/client/`. WASM is the directory containing a compiled program
+and defaults to `engine/client/program`. LIVE is a directory of live overlays or an origin serving `/live/`.
+For an HTTP source it defaults to the same origin. Only GetMeta and GetFormation use remote RPCs and
+require an HTTP origin. Other requests run locally even when a file is missing or the program fails to start.
+
+To compare code changes, build the WebAssembly program separately in each checkout and use the same raw data.
+Two URLs alone compare two releases with the same program. For example, with a reference checkout at
+`/tmp/kante-main` and both data directories already built, prepare the client files before sampling.
 
 ```bash
-# A: main (any build that serves the protobuf API, which has Reach). Its engine is in kante/engine/, as before the new folder layout;
-# for a commit after it: engine/rust/ in all the paths of A
-git worktree add /tmp/kante-main origin/main
-(cd /tmp/kante-main/kante/engine && cargo build --release -p kante-server)
-# both builds from the same raw data (data dirs whose raw/ link to one place)
-/tmp/kante-main/kante/engine/target/release/kante build --data /tmp/data-a --force
-engine/rust/target/release/kante build --data /tmp/data-b --force
-# serve them
-.../kante serve --data /tmp/data-a --port 8091 &
-.../kante serve --data /tmp/data-b --port 8092 &
+/tmp/kante-main/engine/client/build.sh
+engine/client/build.sh
+/tmp/kante-main/engine/rust/target/release/kante client --data /tmp/data-a --out /tmp/data-a/client
+engine/rust/target/release/kante client --data /tmp/data-b --out /tmp/data-b/client
 # samples (24 000 points: 40 % register addresses, 20 % beside streets and paths, 10 % station coordinates, 10 %
 # stations by id, 12 % off the network (more than 50 m from any way), 8 % near the border; a walk from each to an
 # address 100 m – 2.5 km away; 4 800 trips from any of them to an address 3 – 60 km away, each at an hour from
@@ -24,12 +26,12 @@ engine/rust/target/release/kante build --data /tmp/data-b --force
 cd engine/rust && cargo build --release -p kante-link --bin compare
 target/release/compare sample /tmp/data-b 24000 7 > /tmp/samples.json
 # ask both
-python3 ../tools/compare/compare.py diff --a http://127.0.0.1:8091 --b http://127.0.0.1:8092 \
+python3 ../tools/compare/compare.py diff --a /tmp/data-a/client,/tmp/kante-main/engine/client/program --b /tmp/data-b/client \
   --samples /tmp/samples.json --data-a /tmp/data-a --data-b /tmp/data-b --bin target/release/compare --out /tmp/cmp
 # A's own search code on B's graph, for the lost stops (--main-probe): built in A's worktree
-cp ../tools/compare/main-probe.rs /tmp/kante-main/kante/engine/crates/walk/examples/probe.rs
-(cd /tmp/kante-main/kante/engine && cargo build --release -p kante-walk --example probe)
-# (then add --main-probe /tmp/kante-main/kante/engine/target/release/examples/probe to the compare.py line above)
+cp ../tools/compare/main-probe.rs /tmp/kante-main/engine/rust/crates/walk/examples/probe.rs
+(cd /tmp/kante-main/engine/rust && cargo build --release -p kante-walk --example probe)
+# (then add --main-probe /tmp/kante-main/engine/rust/target/release/examples/probe to the compare.py line above)
 # every pair of ways a lift of A joins, checked in B; and the lift edges in one graph and not the other
 target/release/compare lift-pairs /tmp/data-a/built/walkgraph.bin /tmp/data-b/built/walkgraph.bin
 target/release/compare lifts /tmp/data-a/built/walkgraph.bin /tmp/data-b/built/walkgraph.bin
@@ -66,7 +68,7 @@ python3 engine/tools/compare/compare.py audit --engine http://127.0.0.1:8092 --d
   --seed 1 [--points 5000 --trips 1000] [--out /tmp/audit-1]
 ```
 
-It prints each count with up to five `curl` lines to replay, writes every violation to `violations.json`, and exits 1
+It prints each count with up to five JSON requests to replay locally, writes every violation to `violations.json`, and exits 1
 if any count is not zero.
 
 ## Does it find the fastest journey?
@@ -101,6 +103,9 @@ whatever it saved (the first bus at five instead of home at midnight).
 
 ## Same answers
 
+A shared session failure or timeout cannot establish equality. The command exits with an error if a program cannot
+start, a reply is malformed or the time limit is exceeded. Refusals such as a missing station are compared normally.
+
 `compare.py same` asks two engines (two builds on the same data) every request of a fixed set and reports every answer that
 differs, exactly, with each method's latency: for a change that must not change any answer (how the engine stores its
 data). `same-requests.jsonl` is the set for the data built in December 2026 (timetable to 12 December), all on
@@ -124,7 +129,7 @@ uv run --with protobuf python -I engine/tools/compare/compare.py same --a http:/
 ```
 
 Latency is from sending a request to the last byte of its answer, asked one at a time (`--threads 1`, the default)
-on a kept-alive connection; with `--repeat K` the median of K, and an engine whose K answers are not all the same is
+in one persistent local session per source; with `--repeat K` the median of K, and an engine whose K answers are not all the same is
 counted as `unstable` (unstable.jsonl). Left out of the comparison, and nothing else (two instances of one binary
 on one data dir, `--no-ignore`, give 0 other differences in 2 170 requests, and 0 unstable with `--repeat 3`):
 
@@ -135,9 +140,9 @@ on one data dir, `--no-ignore`, give 0 other differences in 2 170 requests, and 
 A request left to "now" is not run-to-run noise but a request that must not be in the set: GetTrip without `t` gives
 the vehicle's position now (`position.t`), PlanWalk without `time` the walk's `dep` and `arr` now.
 
-## Mixed capacity on loopback
+## Mixed local query load
 
-With a separate Kante server on `127.0.0.1` without live feeds, run one rate at a time from the repository root. Keep the seed and
+Use a release server on `127.0.0.1` with live feeds disabled for metadata and file downloads. Run one rate at a time from the repository root. Keep the seed and
 duration fixed as you raise the rate (up to 1,000 requests/s for 60 seconds, in multiples of 20 total requests).
 
 ```bash
@@ -146,14 +151,7 @@ uv run --with protobuf python -I engine/tools/compare/capacity.py --port 8211 --
 
 Setup checks the timetable, screens plans and departure boards from the fixed set, and holds one journey per
 usable plan. After five seconds of the same mix, the script measures 10% Plan, 40% Search, 25% Departures and
-25% Refresh across 100 simulated addresses. It uses up to 64 persistent connections without retries.
-JSON reports setup and warm-up separately. Each measured p95 includes errors and starts at the scheduled time.
-Dispatch lag includes waiting for a worker. Deadlines include gRPC deadlines, socket timeouts and any request
-taking at least five seconds, including those already expired before dispatch. Error and deadline counts can overlap.
-
-Start at 20 requests/s for 60 seconds, one request per address every five seconds on average. Aim for fewer
-than 1% errors and a p95 below two seconds for Plan and half a second for the other methods. Increase the rate
-only if the driver keeps up. Compare `sent` with `count` and check dispatch lag before attributing delays to the server.
-For each successful Plan the driver subtracts the engine's reported planning time from the elapsed time after
-dispatch. The p95 of that difference (`outside_plan_p95_ms`) includes queueing, transport and any parallel
-work that outlasted the main plan. Record the feed, server build, CPU allocation and plan slots with each run.
+25% Refresh. Up to 64 Python workers queue requests to one local engine. The result measures the throughput
+and queueing of a single client session. JSON reports setup and warm-up separately. Each measured p95 includes
+errors and starts at the scheduled time. The five-second deadline includes time spent waiting for a worker
+and for the shared local session. Record the feed, WebAssembly build and CPU allocation with each run.

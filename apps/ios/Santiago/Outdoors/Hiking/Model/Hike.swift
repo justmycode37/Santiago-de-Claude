@@ -53,37 +53,9 @@ nonisolated struct HikeRow: Identifiable, Hashable, Sendable {
 
     /// "Gantrisch-Panoramaweg (Plaffeien (Zollhaus) - Gurnigelbad)" → the name, and the stretch in the brackets.
     static func split(_ label: String) -> (name: String, stretch: String) {
-        let t = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard t.hasSuffix(")") else { return (t, "") }
-        var depth = 0, i = t.endIndex
-        while i > t.startIndex {
-            i = t.index(before: i)
-            if t[i] == ")" { depth += 1 } else if t[i] == "(" { depth -= 1 } else { continue }
-            guard t[i] == "(", depth == 0 else { continue }
-            let name = t[..<i].trimmingCharacters(in: .whitespacesAndNewlines),
-                inside = t[t.index(after: i)...].dropLast()
-            guard !name.isEmpty, inside.firstMatch(of: #/\s-\s/#) != nil else { return (t, "") }
-            return (name, dashed(inside))
-        }
-        return (t, "")
-    }
-
-    /// "A  -  B" → "A – B", in one pass: a name comes from a file, and may be long.
-    private static func dashed(_ s: Substring) -> String {
-        var out = "", part = "", i = s.startIndex
-        while i < s.endIndex {
-            let next = s.index(after: i)
-            if s[i] == "-", part.last?.isWhitespace == true, next < s.endIndex, s[next].isWhitespace {
-                while part.last?.isWhitespace == true { part.removeLast() }
-                out += part + " – "
-                part = ""
-                i = s[next...].firstIndex { !$0.isWhitespace } ?? s.endIndex
-            } else {
-                part.append(s[i])
-                i = next
-            }
-        }
-        return out + part
+        struct Title: Decodable { let name, stretch: String }
+        let title: Title = Rules.ask(.trails, ["title": label])!
+        return (title.name, title.stretch)
     }
 }
 
@@ -157,23 +129,24 @@ nonisolated struct Hike: Identifiable, Hashable, Sendable {
 
     /// `max` of them, evenly, the first and the last included.
     static func thin<T>(_ xs: [T], _ max: Int) -> [T] {
-        xs.count <= max ? xs : max <= 1 ? Array(xs.prefix(Swift.max(max, 0))) : (0 ..< max)
-            .map { xs[Int((Double($0) * Double(xs.count - 1) / Double(max - 1)).rounded())] }
+        guard xs.count > max else { return xs }
+        return samples(xs.count, max).map { xs[$0[0]] }
     }
 
-    /// The same of a hike's points; one without a height takes that of a point beside it that is left out.
+    private static func samples(_ count: Int, _ limit: Int, present: String? = nil) -> [[Int]] {
+        struct Thin: Encodable { let count, max: Int; let present: String? }
+        let request = Thin(count: count, max: Swift.max(0, limit), present: present)
+        return Rules.ask(.trails, ["thin": request])!
+    }
+
+    /// Borrow heights from omitted neighbours without sending the whole file across the bridge.
     static func thinned(_ points: [HikePoint], _ max: Int) -> [HikePoint] {
-        guard points.count > max, max > 1 else { return thin(points, max) }
-        let step = Double(points.count - 1) / Double(max - 1), reach = Int((step / 2).rounded(.up))
-        return (0 ..< max).map { n in
-            let j = Int((Double(n) * step).rounded())
-            var p = points[j]
-            for d in 0 ... reach where p.height == nil {
-                p
-                    .height = (j - d >= 0 ? points[j - d].height : nil) ??
-                    (j + d < points.count ? points[j + d].height : nil)
-            }
-            return p
+        guard points.count > max else { return points }
+        let mask = String(points.map { $0.height == nil ? Character("0") : Character("1") })
+        return samples(points.count, max, present: mask).map { pair in
+            var point = points[pair[0]]
+            point.height = points[pair[1]].height
+            return point
         }
     }
 
@@ -230,51 +203,29 @@ nonisolated struct Hike: Identifiable, Hashable, Sendable {
 
     /// The parts of a route as one line, each at the end it is nearest to.
     static func join(_ parts: [[SportPoint]]) -> [SportPoint] {
-        var left = parts.filter { !$0.isEmpty }
-        guard !left.isEmpty else { return [] }
-        var out = left.removeFirst()
-        func d2(_ a: SportPoint,
-                _ b: SportPoint) -> Double
-        {
-            (a.lon - b.lon) * (a.lon - b.lon) + (a.lat - b.lat) * (a.lat - b.lat)
+        struct Part: Decodable { let index: Int; let reverse: Bool }
+        let lines = parts.filter { !$0.isEmpty }
+        let ends = lines.map { [$0[0].trailPoint, $0[$0.count - 1].trailPoint] }
+        let order: [Part] = Rules.ask(.trails, ["join": ends])!
+        return order.flatMap { part -> [SportPoint] in
+            let line = lines[part.index]
+            return part.reverse ? Array(line.reversed()) : line
         }
-        while !left.isEmpty {
-            var best = (d: Double.infinity, i: 0, how: 0)
-            for (i, p) in left.enumerated() {
-                let first = p[0], last = p[p.count - 1]
-                for (how, d) in [
-                    d2(out[out.count - 1], first),
-                    d2(out[out.count - 1], last),
-                    d2(out[0], last),
-                    d2(out[0], first)
-                ].enumerated() where d < best.d { best = (d, i, how) }
-            }
-            let p = left.remove(at: best.i), part = best.how % 2 == 1 ? p.reversed() : p
-            out = best.how < 2 ? out + part : part + out
-        }
-        return out
     }
 
     // MARK: Figures
 
     /// Metres up and down; what goes up and down by less than `noise` is the measuring.
     static func climb(_ heights: [Double], noise: Double = 3) -> (up: Int, down: Int) {
-        var up = 0.0, down = 0.0, ref: Double?
-        for h in heights where h.isFinite {
-            guard let r = ref else { ref = h; continue }
-            if abs(h - r) >= noise {
-                up += max(0, h - r)
-                down += max(0, r - h)
-                ref = h
-            }
-        }
-        return (Int(up.rounded()), Int(down.rounded()))
+        struct Climb: Encodable { let heights: [Double]; let noise: Double }
+        struct Figures: Decodable { let up, down: Int }
+        let request = Climb(heights: heights.filter(\.isFinite), noise: noise)
+        let figures: Figures = Rules.ask(.trails, ["climb": request])!
+        return (figures.up, figures.down)
     }
 
-    /// The walking time by the rule of the hiking signs (DIN 33466): 4 km, 300 m up or 500 m down an hour.
     static func minutes(km: Double, up: Int, down: Int) -> Int {
-        let flat = km * 15, steep = (Double(up) / 300 + Double(down) / 500) * 60
-        return Int((max(flat, steep) + min(flat, steep) / 2).rounded())
+        Rules.ask(.trails, ["minutes": ["km": km, "up": Double(up), "down": Double(down)]])!
     }
 
     /// To five minutes: "2 h 30 min".
@@ -327,14 +278,13 @@ nonisolated struct HikeProfile: Hashable, Sendable {
     }
 
     /// The file's own heights; none when they are all the same (planners write 0 for "unknown").
-    static func own(_ hike: Hike, max: Int = maxSamples) -> HikeProfile? {
+    static func own(_ hike: Hike, max: Int = maxSamples, decision: Decision? = nil) -> HikeProfile? {
+        guard (decision ?? profile(hike)).usable else { return nil }
         let km = hike.walkedKm
         let all = hike.points.indices.compactMap { i in hike.points[i].height.map { (
             i: i,
             sample: Sample(km: km[i], height: $0, at: hike.points[i].at)
         ) } }
-        guard let first = all.first?.sample,
-              all.contains(where: { $0.sample.height != first.height }) else { return nil }
         let few = Hike.thinInParts(
             all.map(\.sample),
             starts: begins(hike.starts, in: all.map(\.i)),
@@ -353,10 +303,16 @@ nonisolated struct HikeProfile: Hashable, Sendable {
         }
     }
 
-    /// Whether the file's own heights are enough: more than 80 % of its points have one.
+    struct Decision: Decodable { let usable, enough, measure: Bool }
+
+    static func profile(_ hike: Hike) -> Decision {
+        struct Input: Encodable { let heights: [Double?]; let imported: Bool }
+        let input = Input(heights: hike.points.map(\.height), imported: hike.isYours)
+        return Rules.ask(.trails, ["profile": input])!
+    }
+
     static func isEnough(_ hike: Hike) -> Bool {
-        Double(hike.points.count { $0.height != nil }) >
-            Double(hike.points.count) * 0.8
+        profile(hike).enough
     }
 
     /// swisstopo's heights, each at a share of the hike's `outline` (those in a gap between two parts are left out); nil: too few.
@@ -446,6 +402,7 @@ nonisolated extension Hike: Codable {
             at: \.at.coordinate,
             thin: Hike.thinned
         )
+        guard few.all.count >= 2 else { return nil }
         let kept = few.all
             .map { HikePoint(round($0.at.lon, 1e6), round($0.at.lat, 1e6), $0.height.map { round($0, 10) }) }
         self.init(

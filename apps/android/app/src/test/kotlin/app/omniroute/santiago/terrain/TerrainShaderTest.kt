@@ -5,6 +5,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TerrainShaderTest {
+    @get:org.junit.Rule val sceneRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private class FakeGl(val failCompile: Int? = null, val failLink: Boolean = false, val log: String = "") :
         ShaderApi {
         var next = 1

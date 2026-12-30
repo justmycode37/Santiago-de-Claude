@@ -89,7 +89,6 @@ final class NearbyDepartures {
     @ObservationIgnored private var anchor: CLLocationCoordinate2D?
     /// How wide the place is that they were asked for, in metres; nil: exact.
     @ObservationIgnored private var circle: Double?
-    @ObservationIgnored private var refreshed: ContinuousClock.Instant? // (not the app's clock, which can jump)
     /// The last board of each stop. (Not observed: a new one that says the same only makes it younger.)
     @ObservationIgnored private var kept: [String: NearbyBoard] = [:]
     @ObservationIgnored private var deletions: Int
@@ -107,19 +106,17 @@ final class NearbyDepartures {
     }
     /// Counts the boards that say something else.
     private var changes = 0
-    @ObservationIgnored private var version = 0
+    @ObservationIgnored private var requestFlow = NowRetry("nearby")
 
     /// How far from an exact place stops are near it, in metres (the web's NEAREST_M).
     static let nearM = 1000.0
     /// So far from the middle of a rough place stops are looked for, however wide it is: that middle can be on a lake.
     private static let farthestM = 5000.0
-    /// Moving by less than this keeps the stops.
-    private static let moved = 65.0
     /// Seconds between two questions.
     static var every: Double { ProcessInfo.processInfo.isLowPowerModeEnabled ? NearbyBoard.savingS : NearbyBoard.everyS
     }
     /// Back on the page it asks at once, but for an answer that has only just come.
-    static let justS = 5.0
+    static let justS = NowRetry("nearby").view(0, back: true)?.interval ?? NearbyBoard.everyS
     /// While the page stays on show they are kept no more often than this, in seconds: some 20 KB each time.
     static let keepS = 300.0
 
@@ -237,11 +234,15 @@ final class NearbyDepartures {
     var isStarted: Bool { anchor != nil }
 
     /// How old the answers may be as the page comes back or the connection changes, in seconds. A stop without one is asked at once.
-    var backAfter: Double { stops.contains(where: \.retry.isFailing) ? 0 : Self.justS }
+    var backAfter: Double {
+        requestFlow.view(secs(), back: true, missing: stops.contains(where: \.retry.isFailing))?.interval ?? Self.justS
+    }
 
     /// The engine on this device has opened: the stops without an answer are looked for again, and it is no more said that they have none.
     func engineOpened() {
-        for i in stops.indices where stops[i].retry.isFailing { (stops[i].retry, refreshed) = (NowRetry(), nil) }
+        guard !requestFlow.pending, stops.contains(where: \.retry.isFailing) else { return }
+        requestFlow.forget(at: secs())
+        for i in stops.indices where stops[i].retry.isFailing { stops[i].retry = NowRetry() }
     }
 
     /// "Try again" at a stop without departures: it is shown as looked for until the answer is there.
@@ -271,7 +272,9 @@ final class NearbyDepartures {
         while !Task.isCancelled {
             await refresh(finder, location, directory: directory(), after: after)
             // (live data may come at any moment: it is looked for sooner, all on this device)
-            after = stops.contains { kept[$0.id]?.isTimetable == true } ? Self.every / 2 : Self.every
+            after = requestFlow.view(secs(), saving: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                                     timetable: stops.contains { kept[$0.id]?.isTimetable == true })?.interval ?? Self
+                .every
             await rest(isStarted ? NowRetry.pause(stops.map(\.retry), at: secs(), most: left(of: after)) : HereLook
                 .pauseS(finder.place))
             await askMissing()
@@ -281,10 +284,7 @@ final class NearbyDepartures {
 
     /// What is left of so many seconds since the last answers (a good place may have ended the rest just before).
     private func left(of seconds: Double) -> Double {
-        refreshed.map { min(
-            seconds,
-            max(1, seconds - $0.duration(to: .now) / .seconds(1))
-        ) } ?? seconds
+        max(1, requestFlow.view(secs(), interval: seconds)?.wait ?? seconds)
     }
 
     /// For the stops near the traveller, or those in the circle they are in. (Where the place is lost on the way, in a tunnel, those of before stay:
@@ -326,37 +326,43 @@ final class NearbyDepartures {
         guard let directory, let c = place ?? anchor else { return }
         let within = place == nil ? circle : within
         let here = CLLocation(latitude: c.latitude, longitude: c.longitude)
-        let hasMoved = anchor
-            .map { here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) > Self.moved } ??
-            true || (within == nil) != (circle == nil)
-        if !hasMoved, !force, let refreshed, refreshed.duration(to: .now) < .seconds(after) { return }
-        version += 1
-        let request = version
+        let distance = anchor.map { here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) }
+        guard let start = requestFlow.nearby(at: secs(), distance: distance,
+                                             precisionChanged: (within == nil) != (circle == nil),
+                                             force: force || after <= 0, interval: after),
+            start.accepted else { return }
+        let request = start.state.ticket
         let was = (anchor, circle)
         (anchor, circle) = (c, within)
-        if stops.isEmpty, phase != .loading, hasMoved { phase = .loading }
+        if stops.isEmpty, phase != .loading, start.moved { phase = .loading }
         let near = await directory.nearestStops(
             to: c,
             count: 3,
             within: within.map { min($0, Self.farthestM) } ?? Self.nearM
         )
-        guard request == version else { return }
+        guard requestFlow.owns(request) else { return }
         guard !Task.isCancelled else { // (left while it was looked up: anew when the page is back)
-            ((anchor, circle), refreshed) = (was, nil)
+            requestFlow.finish(request, at: secs(), cancelled: true)
+            (anchor, circle) = was
             return
         }
         if isRough != (within != nil) { isRough = within != nil }
         isShowingKept = false
-        guard !near.isEmpty else { stops = []; phase = .noStops; refreshed = .now; return }
+        guard !near.isEmpty else {
+            requestFlow.finish(request, at: secs())
+            stops = []; phase = .noStops; return
+        }
         if !near.elementsEqual(stops, by: { $0.looksLike($1.stop) }) {
             stops = near.map { s in Stop(stop: s, retry: stops.first { $0.id == s.id }?.retry ?? NowRetry()) }
         }
         if phase != .shown { phase = .shown }
         // (only these are kept, as of the first of them: a stop without an answer now would be said to be as new as the others)
         let (answers, since) = await askFor(near, request)
-        if request == version {
-            refreshed = Task.isCancelled ? nil : .now
-            if let since, generation == NearbyKept.generation(of: defaults) {
+        if let result = requestFlow.finish(request, at: secs(), cancelled: Task.isCancelled,
+                                           allowStore: generation == NearbyKept.generation(of: defaults)),
+            result.accepted
+        {
+            if let since, result.store {
                 unkept = Unkept(
                     answers: stops.compactMap { s in answers[s.id].map { (stop: s.stop, answer: $0) } },
                     at: since,
@@ -372,12 +378,12 @@ final class NearbyDepartures {
     /// The stops that had no answer just now, those alone (`NowRetry`). (Not kept for the next start: with the next questions they are.)
     func askMissing() async {
         let due = stops.filter { $0.retry.isDue(secs()) }.map(\.stop)
-        if !due.isEmpty, !Task.isCancelled { _ = await askFor(due, version) }
+        if !due.isEmpty, !Task.isCancelled, !requestFlow.pending { _ = await askFor(due, requestFlow.ticket) }
     }
 
     /// The boards of these stops, side by side. `request`: a newer one makes them worthless.
     private func askFor(_ near: [NearbyStop],
-                        _ request: Int) async -> (answers: [String: Kante_V1_DeparturesResponse], since: Date?)
+                        _ request: UInt32) async -> (answers: [String: Kante_V1_DeparturesResponse], since: Date?)
     {
         var answers: [String: Kante_V1_DeparturesResponse] = [:], since: Date?
         if !restoredBoards.isEmpty {
@@ -397,7 +403,7 @@ final class NearbyDepartures {
             for await a in group {
                 let id = a.id
                 // (cancelled is not failed: the page was left)
-                guard request == version, !Task.isCancelled,
+                guard requestFlow.ticket == request, !Task.isCancelled,
                       let i = stops.firstIndex(where: { $0.id == id }) else { continue }
                 switch a.result {
                 case .success(let answer):

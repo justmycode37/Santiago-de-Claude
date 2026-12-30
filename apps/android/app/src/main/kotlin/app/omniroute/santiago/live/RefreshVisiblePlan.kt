@@ -11,10 +11,11 @@ import app.omniroute.santiago.DepartureRefreshOutcome
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.journeys.sameAs
+import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.keptDeparture
 import app.omniroute.santiago.refreshKeptDeparture
 import app.omniroute.santiago.tracking.FollowState
-import kotlin.random.Random
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -22,43 +23,28 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 
-internal const val PLAN_REFRESH_INTERVAL_MS = 30_000L
-internal const val PLAN_REFRESH_MAX_BACKOFF_MS = 120_000L
-
-/**
- * Polls live timetable updates only while a route is available. Going offline cancels any in-flight fan-out
- * immediately; reconnecting forces a fresh read; repeated online failures back off exponentially with jitter instead of
- * hammering up to 16 RPCs every 30 s.
- */
+/** Going offline cancels the in-flight read. Reconnection bypasses the successful response cache. */
 internal suspend fun runVisiblePlanRefresh(
     online: Flow<Boolean>,
-    intervalMs: Long = PLAN_REFRESH_INTERVAL_MS,
-    maxBackoffMs: Long = PLAN_REFRESH_MAX_BACKOFF_MS,
-    randomUnit: () -> Double = { Random.nextDouble() },
+    poll: () -> LiveWire.Poll?,
+    onOffline: () -> Unit = {},
     refresh: suspend (force: Boolean) -> Boolean,
 ) {
     var wasOffline = false
     online.distinctUntilChanged().collectLatest { connected ->
         if (!connected) {
             wasOffline = true
+            onOffline()
             return@collectLatest
         }
         var force = wasOffline
         wasOffline = false
-        var failures = 0
         while (currentCoroutineContext().isActive) {
             val ok = refresh(force)
             force = false
-            val waitMs =
-                if (ok) {
-                    failures = 0
-                    intervalMs
-                } else {
-                    val ms = backoffWithJitterMs(failures, intervalMs, maxBackoffMs, randomUnit = randomUnit)
-                    failures = (failures + 1).coerceAtMost(4)
-                    ms
-                }
-            delay(waitMs)
+            val input = poll() ?: return@collectLatest
+            val next = LiveWire.poll(input.copy(failed = !ok)) ?: return@collectLatest
+            delay(next.delayMs())
         }
     }
 }
@@ -69,7 +55,7 @@ internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     WatchNetworkReturns { model.networkReturns++ }
-    val opened = model.client.sides?.local?.opened?.collectAsStateWithLifecycle()?.value ?: 0
+    val opened = model.client.local?.opened?.collectAsStateWithLifecycle()?.value ?: 0
     val again = visible == Panel.Results && model.routeWaitsForNetwork
     LaunchedEffect(again) { if (again) model.routeAgain() }
     // Keep any set departure bell up to date across every screen, not only while JourneyDetails is open.
@@ -88,7 +74,18 @@ internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
                     DepartureRefreshOutcome.RESCHEDULED -> model.reminderRevision++
                     DepartureRefreshOutcome.UNCHANGED -> Unit
                 }
-                delay(60_000L)
+                val start = kept.leaveMs / 1000.0
+                val next =
+                    LiveWire.poll(
+                        LiveWire.Poll(
+                            start = start,
+                            end = start,
+                            now = EngineClock.nowMs() / 1000.0,
+                            early = true,
+                            lowPower = context.lowPower(),
+                        ),
+                    ) ?: break
+                delay(next.delayMs())
             }
         }
     }
@@ -104,7 +101,13 @@ internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
     if (model.timetable == null) return
     LaunchedEffect(lifecycle, visible, model.timetable, model.active?.id) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            runVisiblePlanRefresh(networkAvailability(context)) { force -> model.refreshTimes(force) }
+            runVisiblePlanRefresh(
+                online = networkAvailability(context),
+                poll = { model.livePoll()?.copy(lowPower = context.lowPower()) },
+                onOffline = { model.updateLiveNotice(offline = true) },
+            ) { force ->
+                model.refreshTimes(force)
+            }
         }
     }
 }

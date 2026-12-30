@@ -1,3 +1,4 @@
+import { incomingLink } from '../../incoming.ts';
 import { map } from '../../app/map.ts';
 import { exitCategory } from '../../app/categories.ts';
 import { openSaved, planLayer } from '../../app/journey-nav.ts';
@@ -784,13 +785,13 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   });
   // (#skiday/<area>, or with a day of its own: #skiday/<area>/2027-01-16)
   ctx.readAddress(30, (url) => {
-    const [, id, day = ''] = /^#skiday\/([^/]+)(?:\/(\d{4}-\d\d-\d\d))?$/.exec(url.hash) ?? [];
-    return id
+    const link = incomingLink(url.hash);
+    return link?.kind === 'skiDay'
       ? [
           { k: 'skiday', part: {} },
           {
             k: 'skiday-area',
-            part: { d: { id: decodeURIComponent(id), from: searchState.tripStart, day, by: '' } satisfies Kept },
+            part: { d: { id: link.id, from: searchState.tripStart, day: link.day ?? '', by: '' } satisfies Kept },
           },
         ]
       : [];
@@ -804,19 +805,6 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     label: 'Ski day',
     subtitle: 'Where to go up, when to leave, the last way home',
     icon: { color: 'var(--navy)', svg: ICON },
-    words: [
-      'ski',
-      'skiing',
-      'ski day',
-      'ski area',
-      'skigebiet',
-      'skifahren',
-      'skitag',
-      'snowboard',
-      'piste',
-      'domaine skiable',
-      'sciare',
-    ],
     enter() {
       exitCategory();
       from = searchState.tripStart;

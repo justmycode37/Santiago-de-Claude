@@ -80,14 +80,18 @@ targets:
         group: SantiagoExtensions
       - path: Santiago/Resources/Assets.xcassets # (the app's own symbols)
         group: SantiagoExtensions
-      - path: Santiago/Resources/Data/Journey/journey-line-colors.json
+      - path: Santiago/Kante/Rules.swift
         group: SantiagoExtensions
-        buildPhase: resources
+      - path: Santiago/Kante/RuleName.swift
+        group: SantiagoExtensions
       - path: Santiago/Resources/Data/Stops/platforms.bin
         group: SantiagoExtensions
         buildPhase: resources
+    dependencies:
+      - package: KanteEngine
     settings:
       base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) SANTIAGO_WIDGETS"
         PRODUCT_BUNDLE_IDENTIFIER: app.omniroute.santiago.widgets
         PRODUCT_NAME: SantiagoWidgets
         INFOPLIST_FILE: SantiagoWidgets/Info.plist
@@ -104,7 +108,7 @@ targets:
         type: syncedFolder
       - path: SantiagoShared
         type: syncedFolder
-        excludes: [Intents/**, Views/**, TripActivity.swift, Model/StopSearch.swift, Model/TripNow.swift, Model/TripShown.swift, Model/OutsideJourney.swift, Model/OutsideTrip.swift, Model/OutsideWay.swift] # (needed by the app and the widgets only)
+        excludes: [Intents/**, Views/**, TripActivity.swift, Model/StopSearch.swift, Model/TripNow.swift, Model/TripShown.swift, Model/OutsideJourney.swift, Model/OutsideWay.swift] # (needed by the app and the widgets only)
       - path: Santiago/Design/Palette.swift
         group: SantiagoExtensions
       - path: Santiago/Journey/Model/LineColors.swift
@@ -115,12 +119,17 @@ targets:
         group: SantiagoExtensions
       - path: Santiago/Search/Model/SearchSupport.swift
         group: SantiagoExtensions
-      - path: Santiago/Search/Model/Rx.swift
+      - path: Santiago/Kante/Rules.swift
         group: SantiagoExtensions
+      - path: Santiago/Kante/RuleName.swift
+        group: SantiagoExtensions
+    dependencies:
+      - package: KanteEngine
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.omniroute.santiago.share
         PRODUCT_NAME: SantiagoShare
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) SANTIAGO_SHARE"
         INFOPLIST_FILE: SantiagoShare/Info.plist
         CODE_SIGN_ENTITLEMENTS: SantiagoShare/SantiagoShare.entitlements
         GENERATE_INFOPLIST_FILE: "YES"

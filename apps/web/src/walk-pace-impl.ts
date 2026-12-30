@@ -1,7 +1,8 @@
 // Automatic walking-pace measurement from GPS fixes, speed-change notice, and dev path simulator.
 import { SETTINGS } from './settings.ts';
-import type { Fix } from './gps-filter.ts';
+import { type Fix, sensorFix } from './gps-filter.ts';
 import { defineKey, jsonKey } from './store.ts';
+import { rulesNow } from './rules.ts';
 import { distM } from './geo.ts';
 interface SimulatedPosition {
   coords: { longitude: number; latitude: number; accuracy: number; speed?: undefined; heading?: undefined };
@@ -21,15 +22,6 @@ interface Stretch {
 interface Walk extends Stretch {
   d: number;
 }
-interface Reading {
-  t: number;
-  ll: LngLat;
-  speeds: number[];
-}
-interface Bout extends Stretch {
-  a: LngLat;
-  b: LngLat;
-}
 interface PaceData {
   walks: Walk[];
   notice: { from: number; to: number; sample?: boolean } | null;
@@ -39,57 +31,32 @@ type CheckResult =
   | { changed: true; kmh: number; why?: undefined }
   | { changed?: undefined; why: 'off' | 'few'; kmh?: undefined }
   | { changed?: undefined; why: 'same'; kmh: number };
+// The facade finishes loading the local rules before importing this module.
+const rules = rulesNow()!;
+const ask = <T>(question: object) => rules<T>('motion', question);
 const STOPS = SETTINGS.speedPresets,
-  READ_S = 12,
-  GAP_S = 45,
-  MAX_ACC = 25,
-  WALK_MIN = 0.5,
-  WALK_MAX = 2.3;
-const MIN_S = 45,
-  MIN_M = 50,
-  STRAIGHT = 0.5,
-  MAX_S = 180,
-  KEEP = 40,
-  KEEP_DAYS = 60,
-  NEED_WALKS = 3,
-  NEED_S = 480,
-  MARGIN = 0.15;
+  stops = STOPS.map((p) => p.kmh);
+const {
+  maxSeconds: MAX_S,
+  needSeconds: NEED_S,
+  needWalks: NEED_WALKS,
+} = ask<{ maxSeconds: number; needSeconds: number; needWalks: number }>({ limits: {} });
 const $id = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 function makeTracker(commit: (w: Stretch) => void) {
-  let from: Reading | null = null,
-    bout: Bout | null = null,
-    riding = false;
-  const end = () => {
-    const w = bout;
-    bout = null;
-    if (w && w.s >= MIN_S && w.m >= MIN_M && distM(w.a, w.b) >= STRAIGHT * w.m) commit({ s: w.s, m: w.m });
-  };
-  const reset = (keepBout: boolean, clearFrom = true, clearRiding = true) => {
-    keepBout ? end() : (bout = null);
-    if (clearFrom) from = null;
-    if (clearRiding) riding = false;
-  };
+  let state: string | null = null;
+  function update(f?: Fix) {
+    const result = ask<{ state: string | null; stretch: Stretch | null }>({
+      measure: { state, fix: f && sensorFix(f) },
+    });
+    state = result.state;
+    if (result.stretch) commit(result.stretch);
+  }
   return {
-    fix({ ll, acc, speed, t }: Fix) {
-      if (!(acc <= MAX_ACC)) return reset(true, true, false);
-      if (!from || t < from.t || t - from.t > GAP_S * 1000)
-        return (reset(true, false, true), void (from = { t, ll, speeds: [] }));
-      if (typeof speed === 'number' && speed >= 0) from.speeds.push(speed);
-      const dt = (t - from.t) / 1000;
-      if (dt < READ_S) return;
-      const v =
-          from.speeds.length >= 3 ? from.speeds.reduce((a, b) => a + b) / from.speeds.length : distM(from.ll, ll) / dt,
-        a = from.ll;
-      from = { t, ll, speeds: [] };
-      if (v > WALK_MAX) return void ([bout, riding] = [null, true]);
-      if (v < WALK_MIN) return reset(true, false, true);
-      if (riding) return;
-      bout ||= { s: 0, m: 0, a, b: ll };
-      [bout.s, bout.m, bout.b] = [bout.s + dt, bout.m + v * dt, ll];
-      if (bout.s >= MAX_S) end();
+    fix: update,
+    stop: () => update(),
+    drop: () => {
+      state = null;
     },
-    stop: () => reset(true),
-    drop: () => reset(false),
   };
 }
 const isStop = (kmh: number) => STOPS.some((p) => p.kmh === kmh),
@@ -118,23 +85,10 @@ const takeOver = () =>
   ((now) => ((kept) => kept !== seen && (Object.assign(data, now), (seen = kept), true))(JSON.stringify(now)))(
     PACE_KEY.get(),
   );
-function usualKmh(walks: Walk[]) {
-  const total = walks.reduce((n, w) => n + w.s, 0);
-  if (!total || (!data.dev && (walks.length < NEED_WALKS || total < NEED_S))) return null;
-  let acc = 0;
-  for (const w of walks.map((x) => ({ kmh: (x.m / x.s) * 3.6, s: x.s })).sort((a, b) => a.kmh - b.kmh))
-    if ((acc += w.s) >= total / 2) return w.kmh;
-  return null;
-}
-const stopIndex = (kmh: number) =>
-  STOPS.reduce((best, p, i) => (Math.abs(p.kmh - kmh) < Math.abs(STOPS[best].kmh - kmh) ? i : best), 0);
+const usualKmh = (walks: Walk[]) => ask<number | null>({ usual: { walks, dev: data.dev } });
+const stopIndex = (kmh: number) => ask<number>({ preset: { stops, kmh } });
 const labelOf = (kmh: number) => STOPS[stopIndex(kmh)].label;
-function stopFor(kmh: number, cur: number) {
-  let i = cur;
-  while (i < STOPS.length - 1 && kmh > (STOPS[i].kmh + STOPS[i + 1].kmh) / 2 + MARGIN) i++;
-  while (i > 0 && kmh < (STOPS[i].kmh + STOPS[i - 1].kmh) / 2 - MARGIN) i--;
-  return i;
-}
+const stopFor = (kmh: number, current: number) => ask<number>({ preset: { stops, kmh, current } });
 const [note, noteTitle, noteBody, noteClose, noteGo, devTools, devState, devResult, panel, simStatus, simClose] = [
   'paceNote',
   'paceNoteTitle',
@@ -181,9 +135,7 @@ const live = makeTracker((w) => {
   takeOver();
   Object.assign(data, {
     dev: false,
-    walks: [...data.walks, { d: today(), s: Math.round(w.s), m: Math.round(w.m) }]
-      .filter((x) => x.d > today() - KEEP_DAYS)
-      .slice(-KEEP),
+    walks: ask<Walk[]>({ record: { walks: data.walks, day: today(), stretch: w } }),
   });
   return (save(), renderDev());
 });

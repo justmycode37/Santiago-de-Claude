@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 // Simulated station walks to test apps/web/src/indoorloc.ts and apps/web/src/signloc.ts.
 // Usage: node tools/sim_indoorloc.cts [--key bern] [--seeds 8] [--only ID] [--verbose]
-//        [--trace] [--traceseed 1] [--kinds] [--export FILE] [--replay FILE] [--json FILE] [--check]
+//        [--trace] [--traceseed 1] [--kinds] [--export FILE] [--replay FILE] [--json FILE] [--check] [--legacy-stride]
 import type {
   IndoorEstimateTracking,
   IndoorLandmark,
   IndoorLog,
   IndoorLogEvent,
   IndoorPrior,
-  IndoorRandom,
 } from '../apps/web/src/indoorloc.ts';
 import type { StationRouteEndpoint, StationRoutePrefs, StationRouteResult } from '../apps/web/src/station-route.ts';
 const path = require('path') as typeof import('path'),
@@ -28,20 +27,45 @@ const KEY = arg('key', 'bern'),
   SEEDS = +arg('seeds', 8),
   ONLY = arg('only', null),
   VERBOSE = flag('verbose'),
-  TRACE = flag('trace');
+  TRACE = flag('trace'),
+  legacyStride = flag('legacy-stride'),
+  filterOptions = legacyStride ? { stairsStep: null, baroSigma: 1.2 } : {};
 Object.assign(globalThis, { window: globalThis });
 require(path.join(ROOT, 'data/stations3d', KEY + '.js'));
 const RAW = globalThis.STATION3D![KEY],
   M = new I.Model(RAW);
-if (arg('replay')) {
-  const log: IndoorLog = JSON.parse(fs.readFileSync(arg('replay')!, 'utf8')),
-    r = I.replay(log, M, { every: true });
-  console.log(`${log.events.length} events, ${r.checkpoints.length} checkpoints`);
-  for (const c of r.checkpoints)
-    console.log(
-      `  t=${c.t.toFixed(0)}s  floor ${c.levelOk ? 'right' : 'WRONG'} (p=${c.prob.toFixed(2)})  error ${c.d == null ? '—' : c.d.toFixed(1) + ' m'}`,
-    );
-  process.exit(0);
+interface IndoorRandom {
+  (): number;
+  gauss(): number;
+}
+function rng(seed: number): IndoorRandom {
+  let s = seed >>> 0 || 0x9e3779b9;
+  const next = () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    return (s = (s ^ (s << 5)) >>> 0) / 4294967296;
+  };
+  next.gauss = () => Math.sqrt(-2 * Math.log(next())) * Math.cos(2 * Math.PI * next());
+  return next;
+}
+
+// The simulated GPS sensor needs to know when a route has gone indoors.
+// The live position filter keeps its own graph entirely in Rust.
+function nearIndoorEdge(x: number, y: number, li: number) {
+  for (let e = 0; e < M.ne; e++) {
+    if (!(M.ef[e] & I.flags.F_INDOOR)) continue;
+    const a = M.ea[e],
+      b = M.eb[e];
+    if (M.li[a] !== li && M.li[b] !== li) continue;
+    const ax = M.x[a],
+      ay = M.y[a],
+      dx = M.x[b] - ax,
+      dy = M.y[b] - ay,
+      length2 = dx * dx + dy * dy;
+    const t = length2 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / length2)) : 0;
+    if (Math.hypot(ax + t * dx - x, ay + t * dy - y) <= 8) return true;
+  }
+  return false;
 }
 type Mode = 'walk' | 'stairs' | 'escalator' | 'lift' | 'wait';
 type WalkPt = { t: number; x: number; y: number; z: number; li: number; mode: Mode };
@@ -141,9 +165,13 @@ function sensors(tl: WalkPt[], sc: Scenario, R: IndoorRandom) {
       b = tl[i],
       dt = b.t - a.t;
     if (b.mode === 'walk' || b.mode === 'stairs') {
-      stepAcc += Math.hypot(b.x - a.x, b.y - a.y, (b.z - a.z) * 0.3);
-      while (stepAcc > 0.7 * scale) {
-        stepAcc -= 0.7 * scale;
+      // A step counter records each tread, even when the phone still estimates a flat-ground stride.
+      // The original simulator used horizontal walking strides everywhere, including stairs.
+      const stair = !legacyStride && b.mode === 'stairs';
+      stepAcc += Math.hypot(b.x - a.x, b.y - a.y, (b.z - a.z) * (stair ? 1 : 0.3));
+      const stride = stair ? 0.34 : 0.7;
+      while (stepAcc > stride * scale) {
+        stepAcc -= stride * scale;
         if (sc.stress && R() < 0.05) continue;
         let heading = ((Math.atan2(b.x - a.x, b.y - a.y) * 180) / Math.PI + 360) % 360;
         const mag = sc.magnetic && Math.sin(b.t / 23) > 0.7 ? 60 * Math.sin(b.t / 3) : 0;
@@ -170,7 +198,7 @@ function sensors(tl: WalkPt[], sc: Scenario, R: IndoorRandom) {
         ev.push({ t, type: 'pressure', hPa });
       }
       if (sc.gps) {
-        const outdoor = Math.abs(b.z) < 1 && !M.nearEdges(b.x, b.y, b.li, 8).some((c) => M.ef[c.e] & 1);
+        const outdoor = Math.abs(b.z) < 1 && !nearIndoorEdge(b.x, b.y, b.li);
         if (b.z >= -4 && (outdoor || R() < 0.3)) {
           let acc = outdoor ? 6 + 4 * R() : 25 + 30 * R(),
             ex = acc * 0.7 * R.gauss() + (outdoor ? 0 : 15),
@@ -210,12 +238,12 @@ function sensors(tl: WalkPt[], sc: Scenario, R: IndoorRandom) {
   return ev.sort((a, b) => a.t - b.t);
 }
 function run(sc: Scenario, seed: number): RunStats | null {
-  const R = I.rng(seed * 7919 + 13),
+  const R = rng(seed * 7919 + 13),
     route = SR.route(RAW, sc.from, sc.to, { date: '2026-11-21', ...sc.routeOpts });
   if (!route) return null;
   const tl = timeline(route, { liftWait: 15, walkEscalator: sc.walkEscalator, stress: sc.stress }),
     ev = sensors(tl, sc, R);
-  const f = new I.Filter(M, { particles: sc.particles || 1500, seed });
+  const f = new I.Filter(M, { particles: sc.particles || 1500, seed, ...filterOptions });
   if (sc.prior) f.prior(sc.prior === 'start' ? startOf(route) : sc.prior);
   else if (!sc.gps) f.init({});
   const changes = tl.filter((p, i) => i && tl[i - 1].li !== p.li).map((p) => p.t);
@@ -251,16 +279,21 @@ function run(sc: Scenario, seed: number): RunStats | null {
         .map(([l, v]) => `${l}:${v.toFixed(2)}`)
         .join(' ');
       if (flag('kinds')) {
+        const snapshot = f.snapshot()!;
         const kinds: Partial<Record<StationEdgeKind, number>> = {};
         let mx = 0,
           mi = 0,
           ss = 0;
-        for (let q = 0; q < f.N; q++) {
-          ss += f.w[q];
-          if (f.w[q] > mx) [mx, mi] = [f.w[q], q];
-          if (q % 10 === 0) kinds[I.KIND[M.ek[f.e[q]]]] = (kinds[I.KIND[M.ek[f.e[q]]]] || 0) + 1;
+        for (let q = 0; q < snapshot.w.length; q++) {
+          ss += snapshot.w[q];
+          if (snapshot.w[q] > mx) [mx, mi] = [snapshot.w[q], q];
+          if (q % 10 === 0) kinds[I.KIND[M.ek[snapshot.e[q]]]] = (kinds[I.KIND[M.ek[snapshot.e[q]]]] || 0) + 1;
         }
-        const pp = M.at(f.e[mi], f.s[mi]);
+        const e = snapshot.e[mi],
+          a = M.ea[e],
+          b = M.eb[e],
+          t = snapshot.s[mi] / M.elen[e];
+        const pp = { x: M.x[a] + t * (M.x[b] - M.x[a]), y: M.y[a] + t * (M.y[b] - M.y[a]) };
         console.log(
           '      wmax',
           mx.toExponential(2),
@@ -272,21 +305,21 @@ function run(sc: Scenario, seed: number): RunStats | null {
           pp.x.toFixed(0),
           pp.y.toFixed(0),
           'edge kind',
-          I.KIND[M.ek[f.e[mi]]],
+          I.KIND[M.ek[snapshot.e[mi]]],
           'bo',
-          f.bo[mi].toFixed(1),
+          snapshot.bo[mi].toFixed(1),
         );
         console.log(
           '      particles on',
           JSON.stringify(kinds),
           'e0',
-          f.e[0],
+          snapshot.e[0],
           's',
-          f.s[0].toFixed(2),
+          snapshot.s[0].toFixed(2),
           'len',
-          M.elen[f.e[0]].toFixed(2),
+          M.elen[snapshot.e[0]].toFixed(2),
           'd',
-          f.d[0],
+          snapshot.d[0],
         );
       }
       const dErr = Math.hypot(est.x - p.x, est.y - p.y).toFixed(0);
@@ -331,6 +364,7 @@ function run(sc: Scenario, seed: number): RunStats | null {
   }
   const est = f.estimate() as IndoorEstimateTracking,
     end = tl.at(-1)!;
+  f.close();
   const legs = route.steps
     .filter((st) => st.kind !== 'walk' && st.kind !== 'arrive')
     .map((st) => `${st.kind} ${st.level}→${st.toLevel}`)
@@ -434,106 +468,127 @@ const pct = (a: number[], q: number) =>
   a.length ? a.slice().sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(q * a.length))] : NaN;
 const avg = (a: number[]) => a.reduce((s, x) => s + x, 0) / a.length,
   pct0 = (v: number, w: number) => `${(100 * v).toFixed(0)}%`.padStart(w);
-console.log(`${M.name}: ${M.n} nodes, ${M.ne} edges, levels ${M.levels.map((l) => l.id).join(' ')}; ${SEEDS} seeds\n`);
-console.log(
-  'scenario'.padEnd(13),
-  'floor ok'.padStart(8),
-  'all'.padStart(5),
-  'lag'.padStart(5),
-  'conf.wrong'.padStart(10),
-  'err50'.padStart(6),
-  'err90'.padStart(6),
-  'end floor'.padStart(9),
-  'end err'.padStart(8),
-  '  ms/run',
-);
-type Row =
-  | { id: string; noRoute: true }
-  | {
-      id: string;
-      name: string;
-      floor: number;
-      floorAll: number;
-      lag50: number;
-      wrongConfident: number;
-      err50: number;
-      err90: number;
-      endFloor: number;
-      endErr: number;
-      duration: number;
-      legs: string;
-      ms: number;
-      noRoute?: undefined;
-    };
-const summary: Row[] = [];
-for (const sc of scenarios) {
-  if (ONLY && !sc.id.includes(ONLY)) continue;
-  const rs = Array.from({ length: SEEDS }, (_, i) => run(sc, i + 1)).filter((r): r is RunStats => Boolean(r));
-  if (!rs.length) {
-    console.log(sc.id.padEnd(13), 'no route');
-    summary.push({ id: sc.id, noRoute: true });
-    continue;
+async function simulate() {
+  const { rulesWasm } = await import('../apps/web/scripts/rules.mts');
+  const { loadRules } = await import('../apps/web/src/rules.ts');
+  const wasm = fs.readFileSync(process.env.SANTIAGO_TEST_WASM ?? rulesWasm());
+  Object.assign(globalThis, { __RULES__: 'data:application/wasm;base64,' + wasm.toString('base64') });
+  await loadRules();
+  if (arg('replay')) {
+    const log: IndoorLog = JSON.parse(fs.readFileSync(arg('replay')!, 'utf8')),
+      r = I.replay(log, M, { every: true, ...filterOptions });
+    console.log(`${log.events.length} events, ${r.checkpoints.length} checkpoints`);
+    for (const c of r.checkpoints)
+      console.log(
+        `  t=${c.t.toFixed(0)}s  floor ${c.levelOk ? 'right' : 'WRONG'} (p=${c.prob.toFixed(2)})  error ${c.d == null ? '—' : c.d.toFixed(1) + ' m'}`,
+      );
+    process.exit(0);
   }
-  const row = {
-    id: sc.id,
-    name: sc.name,
-    floor: avg(rs.map((r) => r.floorOk / r.n)),
-    floorAll: avg(rs.map((r) => r.floorOkAll / r.nAll)),
-    lag50: pct(
-      rs.flatMap((r) => r.lag),
-      0.5,
-    ),
-    wrongConfident: avg(rs.map((r) => r.wrongConfident / r.n)),
-    err50: pct(
-      rs.flatMap((r) => r.err),
-      0.5,
-    ),
-    err90: pct(
-      rs.flatMap((r) => r.err),
-      0.9,
-    ),
-    endFloor: rs.filter((r) => r.endFloorOk).length / rs.length,
-    endErr: pct(
-      rs.map((r) => r.endErr),
-      0.5,
-    ),
-    duration: rs[0].duration,
-    legs: rs[0].legs,
-    ms: avg(rs.map((r) => r.ms)),
-  };
-  summary.push(row);
   console.log(
-    sc.id.padEnd(13),
-    pct0(row.floor, 8),
-    pct0(row.floorAll, 5),
-    (isFinite(row.lag50) ? row.lag50.toFixed(0) + 's' : '—').padStart(5),
-    `${(100 * row.wrongConfident).toFixed(1)}%`.padStart(10),
-    row.err50.toFixed(1).padStart(6),
-    row.err90.toFixed(1).padStart(6),
-    pct0(row.endFloor, 9),
-    row.endErr.toFixed(1).padStart(8),
-    row.ms.toFixed(0).padStart(8),
+    `${M.name}: ${M.n} nodes, ${M.ne} edges, levels ${M.levels.map((l) => l.id).join(' ')}; ${SEEDS} seeds\n`,
   );
-  if (VERBOSE) console.log('   ', sc.name, '|', rs[0].legs, '|', rs[0].duration.toFixed(0) + ' s');
+  console.log(
+    'scenario'.padEnd(13),
+    'floor ok'.padStart(8),
+    'all'.padStart(5),
+    'lag'.padStart(5),
+    'conf.wrong'.padStart(10),
+    'err50'.padStart(6),
+    'err90'.padStart(6),
+    'end floor'.padStart(9),
+    'end err'.padStart(8),
+    '  ms/run',
+  );
+  type Row =
+    | { id: string; noRoute: true }
+    | {
+        id: string;
+        name: string;
+        floor: number;
+        floorAll: number;
+        lag50: number;
+        wrongConfident: number;
+        err50: number;
+        err90: number;
+        endFloor: number;
+        endErr: number;
+        duration: number;
+        legs: string;
+        ms: number;
+        noRoute?: undefined;
+      };
+  const summary: Row[] = [];
+  for (const sc of scenarios) {
+    if (ONLY && !sc.id.includes(ONLY)) continue;
+    const rs = Array.from({ length: SEEDS }, (_, i) => run(sc, i + 1)).filter((r): r is RunStats => Boolean(r));
+    if (!rs.length) {
+      console.log(sc.id.padEnd(13), 'no route');
+      summary.push({ id: sc.id, noRoute: true });
+      continue;
+    }
+    const row = {
+      id: sc.id,
+      name: sc.name,
+      floor: avg(rs.map((r) => r.floorOk / r.n)),
+      floorAll: avg(rs.map((r) => r.floorOkAll / r.nAll)),
+      lag50: pct(
+        rs.flatMap((r) => r.lag),
+        0.5,
+      ),
+      wrongConfident: avg(rs.map((r) => r.wrongConfident / r.n)),
+      err50: pct(
+        rs.flatMap((r) => r.err),
+        0.5,
+      ),
+      err90: pct(
+        rs.flatMap((r) => r.err),
+        0.9,
+      ),
+      endFloor: rs.filter((r) => r.endFloorOk).length / rs.length,
+      endErr: pct(
+        rs.map((r) => r.endErr),
+        0.5,
+      ),
+      duration: rs[0].duration,
+      legs: rs[0].legs,
+      ms: avg(rs.map((r) => r.ms)),
+    };
+    summary.push(row);
+    console.log(
+      sc.id.padEnd(13),
+      pct0(row.floor, 8),
+      pct0(row.floorAll, 5),
+      (isFinite(row.lag50) ? row.lag50.toFixed(0) + 's' : '—').padStart(5),
+      `${(100 * row.wrongConfident).toFixed(1)}%`.padStart(10),
+      row.err50.toFixed(1).padStart(6),
+      row.err90.toFixed(1).padStart(6),
+      pct0(row.endFloor, 9),
+      row.endErr.toFixed(1).padStart(8),
+      row.ms.toFixed(0).padStart(8),
+    );
+    if (VERBOSE) console.log('   ', sc.name, '|', rs[0].legs, '|', rs[0].duration.toFixed(0) + ' s');
+  }
+  if (arg('json')) fs.writeFileSync(arg('json')!, JSON.stringify(summary, null, 1));
+  if (flag('check')) {
+    if (!summary.length) throw new Error('No scenarios matched the requested check');
+    const bad = summary.flatMap((r) => {
+      if (r.noRoute) return [`${r.id}: no route`];
+      const hard = r.id === 'pocket' || r.id === 'rawcompass' || r.id.startsWith('stress');
+      return (
+        [
+          [!hard && r.floorAll < 0.85, `walk floor ${(100 * r.floorAll).toFixed(0)}%`],
+          [!hard && !(r.err90 <= 20), `err90 ${r.err90.toFixed(1)} m`],
+          [!hard && !(r.endErr <= 5), `endErr ${r.endErr.toFixed(1)} m`],
+          [r.floor < (hard ? 0.65 : 0.9), `floor ${(100 * r.floor).toFixed(0)}%`],
+          [r.wrongConfident > (hard ? 0.08 : 0.03), `conf.wrong ${(100 * r.wrongConfident).toFixed(1)}%`],
+          [!hard && r.endFloor < 0.85, `endFloor ${(100 * r.endFloor).toFixed(0)}%`],
+        ] as [boolean, string][]
+      )
+        .filter(([fail]) => fail)
+        .map(([, msg]) => `${r.id}: ${msg}`);
+    });
+    console.log(bad.length ? '\nCHECK FAILED\n  ' + bad.join('\n  ') : '\ncheck passed');
+    process.exit(bad.length ? 1 : 0);
+  }
 }
-if (arg('json')) fs.writeFileSync(arg('json')!, JSON.stringify(summary, null, 1));
-if (flag('check')) {
-  const bad = summary.flatMap((r) => {
-    if (r.noRoute) return [`${r.id}: no route`];
-    const hard = r.id === 'pocket' || r.id === 'rawcompass' || r.id.startsWith('stress');
-    return (
-      [
-        [!hard && r.floorAll < 0.85, `walk floor ${(100 * r.floorAll).toFixed(0)}%`],
-        [!hard && !(r.err90 <= 20), `err90 ${r.err90.toFixed(1)} m`],
-        [!hard && !(r.endErr <= 5), `endErr ${r.endErr.toFixed(1)} m`],
-        [r.floor < (hard ? 0.65 : 0.9), `floor ${(100 * r.floor).toFixed(0)}%`],
-        [r.wrongConfident > (hard ? 0.08 : 0.03), `conf.wrong ${(100 * r.wrongConfident).toFixed(1)}%`],
-        [!hard && r.endFloor < 0.85, `endFloor ${(100 * r.endFloor).toFixed(0)}%`],
-      ] as [boolean, string][]
-    )
-      .filter(([fail]) => fail)
-      .map(([, msg]) => `${r.id}: ${msg}`);
-  });
-  console.log(bad.length ? '\nCHECK FAILED\n  ' + bad.join('\n  ') : '\ncheck passed');
-  process.exit(bad.length ? 1 : 0);
-}
+void simulate();

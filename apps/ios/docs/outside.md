@@ -27,7 +27,7 @@ planned once more at the first good position if that is 100 m or more away (`Jou
 the position is old or not exact.
 
 **App group.** The app and its extensions share `group.app.omniroute.santiago`. A build that is not signed for it still runs: the app
-keeps its values for itself, widgets show a stop you choose for them, but not the last one or your places, and the share sheet says that
+keeps its values for itself, widgets cannot receive departure or journey snapshots, and the share sheet says that
 it cannot pass the place on. Saved places are written there with their name and symbol, never with their position. A new text or value in
 `OutsideState` needs a way to do without it (`init(from:)`): after an update the widgets run before the app has written it.
 
@@ -55,27 +55,26 @@ A `kind` and its settings never change: widgets that are placed would vanish. Th
 of a timeline ahead, so a view takes the time from `\.shownAt`, never from `.now`; only `WidgetClock` runs by itself. In one colour (tinted, clear, Lock Screen)
 what is filled becomes an outline and a changed platform gets a sign (`TripInk.isPlain`).
 
-**Next trip.** The app writes the followed trip and the next saved journeys into the group whenever they change (six at most, the followed one to the minute). The widget
-asks for their live times itself (`OutsideTrip`, by trip and day, without who asks or where they are): every quarter of an hour from an hour before and on the way, before that
-once or twice. Where it knows nothing newer than half an hour it says as of when: that is the oldest news of a ride still to come, or none while one of them was never heard of. What is over is never shown.
+**Next trip.** The app writes the followed trip and the next saved journeys into the group whenever they change (six at most, the followed one to the minute). While the app is active, `OutsideTrip` refreshes due rides through the cached local engine.
+The widget reads those snapshots and advances its timeline between visits. Where it knows nothing newer than half an hour it says as of when: that is the oldest news of a ride still to come, or none while one of them was never heard of. What is over is never shown.
 A ride that is cancelled or leaves out their stop is said until it should have arrived, whenever that was heard, as on the Live Activity and on the Now page
 (`Trouble.counts`): never "Get off" for a train that does not run or did not take them along. One that left out where they get on counts no more once the app has seen
 them aboard (`Ride.isAboard`); then only the one where they get off does (`Ride.off`). A journey without its first ride stays off to its end, unless they were
 seen on one of its rides. It runs again only when an answer with live data says so (`Ride.isNews`), not when the engine no longer knows it or has the timetable alone; its times
 are then as old as before (`OutsideHeard.isPart`): the age moves on only with an answer about every ride still ahead.
 
-**The line.** All asks of one picture share one connection and 25 seconds (`OutsideLine`), as the server can take 10 to 15 s to greet a new one. That is one end
-for all of it, the bodies too (`OutsideLine.until`): a request's own timeout only counts the time in which nothing comes.
+**Refresh.** `OutsideRoot` checks which widgets are installed every minute while the app is active and the engine
+is ready. It stores new snapshots in the App Group and asks WidgetKit to reload. The extensions have no network client.
+After the app closes, new delays, cancellations and additional departures wait for the next refresh.
 
 **When to leave.** The widget does not know where you are or where your places are, so it cannot ask. It shows the Now page's last answer for Home and Work, with its
 age, until its connections have left or three hours have passed; then the place alone. That answer goes with the search history, and when Home or Work moves.
 `OutsideWaysSource` is the only place that says where the answers come from. A way that is five minutes old says as of when, in every size, and that comes first.
 A walk that is only estimated, or was not checked for stairs, says so, or has a "≈" before its time where there is one line (`PlaceShown.foot`, `.line`).
 
-**Departures.** The widget asks the engine itself (`OutsideBoard`, a small reader of its messages; the app's client is too large for an
-extension). One answer holds many departures, from which the timeline is made. It asks again after 20 to 30 minutes, later at night and
-while nothing changes, and after a failure it goes on showing what it has, with its age. A departure that has gone never stays on screen,
-also when iOS lets the widget wait: the last picture made ahead has none and says "Tap for new departures.".
+**Departures.** A widget registers its stop in the App Group. The app converts `CachedDepartures` into the same
+board shown in the app and shares a timestamped snapshot. The widget removes departures as they pass. On a failed
+update it keeps the last snapshot with its age. Siri uses the local engine when available and otherwise reads the snapshot.
 Where the phone's clock is off, the app says by how much in the app group (`PhoneClock`), and the widget goes by the right time. That holds until
 the clock is set or the phone is started anew; then the phone's clock is believed until the app has looked again.
 

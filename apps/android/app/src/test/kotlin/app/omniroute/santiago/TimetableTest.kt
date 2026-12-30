@@ -1,14 +1,23 @@
 package app.omniroute.santiago
 
+import app.omniroute.santiago.journeys.reconcile
+import app.omniroute.santiago.kante.SharedRules
 import java.time.LocalDate
 import java.time.ZoneId
+import kante.v1.Choice
 import kante.v1.Journey
 import kante.v1.Meta
+import kante.v1.Offer
 import kante.v1.PlanResponse
 import org.junit.Assert.*
 import org.junit.Test
 
 class TimetableTest {
+    @get:org.junit.Rule val rules = SharedRules.use()
+
+    private fun TimetableWindow.boundary(current: PlanResponse, page: PlanResponse, earlier: Boolean) =
+        checkNotNull(page.reconcile(current, earlier, coverage = this)).boundary?.let { LocalDate.parse(it) }
+
     private val day = LocalDate.of(2026, 12, 12)
     private val from = day.minusDays(12)
     private val range = TimetableWindow(from, day)
@@ -21,10 +30,13 @@ class TimetableTest {
     private fun rows(vararg dates: LocalDate) =
         PlanResponse.newBuilder()
             .apply {
+                val shown = Choice.newBuilder()
                 for (d in dates) {
                     val departure = d.atStartOfDay(ZoneId.of("Europe/Zurich")).plusMinutes(2).toEpochSecond().toInt()
+                    shown.addOffers(Offer.newBuilder().setId(d.toString()))
                     addJourneys(Journey.newBuilder().setId(d.toString()).setDep(departure).setArr(departure + 120))
                 }
+                setChoice(shown)
             }
             .build()
 

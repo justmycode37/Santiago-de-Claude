@@ -1,6 +1,7 @@
 package app.omniroute.santiago.live
 
 import app.omniroute.santiago.journeys.*
+import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.tracking.LiveTrip
 import app.omniroute.santiago.tracking.applyTrips
 import app.omniroute.santiago.tracking.buildModel
@@ -68,6 +69,29 @@ class PlanLiveTest {
         assertFalse(other.isOpen(800, train to 720))
         assertTrue("offline since: it may be late by now", other.isOpen(800, train to 700))
         assertTrue("never heard of", other.isOpen(800))
+    }
+
+    @Test
+    fun flatRideIndicesSkipWalksAndAccountForOfflineGaps() {
+        val seen = mapOf(train.ride.key to (T + 720).toLong())
+        val poll = first.livePoll(now + 800_000L, seen)
+        assertEquals(listOf(1), LiveWire.poll(poll)?.due)
+        assertEquals(listOf(0, 1), LiveWire.poll(first.livePoll(now + 800_000L))?.due)
+        val early = first.livePoll(now - 3_600_000L).copy(followed = true)
+        assertEquals(300_000L, LiveWire.poll(early)?.delayMs())
+        assertTrue(checkNotNull(LiveWire.poll(early)).due.isEmpty())
+        assertEquals(120_000L, LiveWire.poll(poll.copy(failed = true, lowPower = true))?.delayMs())
+    }
+
+    @Test
+    fun noticesUseEngineSecondsAndOnlyLiveForecasts() {
+        val forecast = applyTrips(first, mapOf(train.ride.key to LiveTrip(answer(train), now)))
+        val poll = forecast.livePoll(now + 75_000, liveAtMs = now)
+        assertEquals(LiveWire.Notice.STALE, LiveWire.poll(poll)?.notice)
+        assertEquals(LiveWire.Notice.NONE, LiveWire.poll(poll.copy(now = poll.now - 0.001))?.notice)
+        assertEquals(LiveWire.Notice.OFFLINE, LiveWire.poll(poll.copy(offline = true))?.notice)
+        assertEquals(LiveWire.Notice.NONE, LiveWire.poll(poll.copy(arrived = true))?.notice)
+        assertEquals(LiveWire.Notice.NONE, LiveWire.poll(first.livePoll(now + 75_000, liveAtMs = now))?.notice)
     }
 
     @Test

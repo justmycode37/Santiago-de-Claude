@@ -2,7 +2,6 @@ package app.omniroute.santiago.terrain
 
 import app.omniroute.santiago.bridges.DeckIndex
 import app.omniroute.santiago.bridges.metres
-import app.omniroute.santiago.journeys.JourneyData
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -192,7 +191,6 @@ internal class TerrainFleetMotions(
 ) {
     private var list: List<Vehicle>? = null
     private var time: Int? = null
-    private var colorTable: Map<String, Map<String, String>>? = null
     private var listAt = 0L
     private var centreLat = Double.NaN
     private var centreLon = Double.NaN
@@ -211,11 +209,8 @@ internal class TerrainFleetMotions(
         maxVehicles: Int,
         nowMs: Long,
     ): List<FleetEntry> {
-        val currentColors = JourneyData.colors
-        val freshList = vehicles !== list || engineTime != time
-        val colorsChanged = currentColors !== colorTable
-        val fresh = freshList || colorsChanged
-        if (freshList) listAt = nowMs
+        val fresh = vehicles !== list || engineTime != time
+        if (fresh) listAt = nowMs
         val moved =
             !centreLat.isFinite() ||
                 metresBetween(lat, lon, centreLat, centreLon) > builtRadius * 0.35 ||
@@ -234,7 +229,6 @@ internal class TerrainFleetMotions(
         }
         list = vehicles
         time = engineTime
-        colorTable = currentColors
         centreLat = lat
         centreLon = lon
         builtRadius = radiusM

@@ -6,7 +6,6 @@ import { PLATFORMS, openPlatform, platformKey, startPlatforms } from '../../app/
 import {
   lineLabel,
   liveMs,
-  movedOff,
   stopName,
   stopUic,
   fmtTime,
@@ -16,7 +15,7 @@ import {
 } from '../../app/journey-steps.ts';
 import { badge, platformOf } from '../../app/live-vehicles.ts';
 import { bearingDeg, distKm } from '../../geo.ts';
-import { journey, tracking } from '../../app/state.ts';
+import { journey } from '../../app/state.ts';
 import { pauseFollowCam } from '../../app/follow-cam.ts';
 import { KANTE } from '../../engine.ts';
 import { KANTE_BOARD } from '../../engine-departures.ts';
@@ -24,7 +23,7 @@ import type { STOPVISION, StopVisionHooks, StopVisionRoute, ScanTextsDetail } fr
 import { MODE_NAME, h, kBtn, kIcon, quayOf } from '../../app/sheet.ts';
 import { pictureTime, type OcrReader } from '../../ppocr-reader.ts';
 import { developerMode } from '../../dom.ts';
-import { journeyProgress, stopKms, vehicleState, type TimedPlace } from '../../app/tracking.ts';
+import { trackingView } from '../../app/tracking.ts';
 import {
   createArSession,
   boardOf,
@@ -99,7 +98,6 @@ const rideId = (r: JourneyRideStep) =>
 const destLL = (st: JourneyStep): LngLat | null => journey.dest?.lngLat ?? st.lines?.at(-1)?.at(-1) ?? null;
 const destTitle = () => journey.dest?.title || 'your destination',
   arrived = (): ArPhase => ({ kind: 'arrived', key: 'arrived', label: destTitle() });
-const gpsTrack = () => (tracking.track && !tracking.track.off && gpsOn() ? tracking.track : null);
 function scanRouteOf(r: JourneyRideStep): StopVisionRoute {
   const { from, line, headsign } = r.s,
     id = stopUic(from),
@@ -141,21 +139,18 @@ function boardPhase(r: JourneyRideStep | null | undefined): ArPhase | null {
 }
 function arPhase(now = nowMs()): ArPhase | null {
   const steps = journey.steps,
-    t = gpsTrack();
-  if (!steps.length) return null;
-  if (t?.arrived || tracking.arrivedAt === steps) return arrived();
-  const p = journeyProgress() as TimedPlace | null;
-  let i = p ? p.i : 0;
-  if (p?.ended && !t && (i = steps.findIndex((st) => st.type === 'walk' && st.final)) < 0) return arrived();
-  if (t?.missed) return boardPhase(t.missed);
-  const st = steps[Math.min(i, steps.length - 1)];
+    view = trackingView(now);
+  if (!view) return null;
+  if (view.arrived) return arrived();
+  if (view.missed != null) return boardPhase(steps[view.missed] as JourneyRideStep);
+  const i = view.ended ? steps.findIndex((st) => st.type === 'walk' && st.final) : view.i;
+  if (i < 0) return arrived();
+  const st = steps[i];
   if (st.type === 'arrive') return arrived();
   if (st.type === 'walk' && st.final)
     return ((ll) => (ll ? { kind: 'walk', key: 'walk', ll, label: st.toName || destTitle() } : arrived()))(destLL(st));
   if (st.type !== 'ride') return boardPhase(st.nextRide);
-  return (t ? t.i === i && !t.missed && movedOff(st, t.kmIn) : st.t0 != null && now > st.t0 + 120000)
-    ? { kind: 'ride', key: `ride|${rideId(st)}`, ride: st }
-    : boardPhase(st);
+  return view.cameraAboard ? { kind: 'ride', key: `ride|${rideId(st)}`, ride: st } : boardPhase(st);
 }
 function arRideOf({ ride, line, to }: Extract<ArPhase, { kind: 'board' }>): ArRide {
   const s = ride.s,
@@ -179,10 +174,7 @@ function arRideOf({ ride, line, to }: Extract<ArPhase, { kind: 'board' }>): ArRi
 function rideText(st: JourneyRideStep, now: number): [string, string] {
   const off = stopName(st.s.to) || 'your stop',
     at = liveMs(st.s.to, 'arr'),
-    t = gpsTrack();
-  const km = t && journey.steps[t.i] === st ? t.kmIn : (vehicleState(st, now)?.km ?? null);
-  const kms = km != null ? stopKms(st) : [],
-    left = kms.length ? kms.filter((k) => k > km! + 0.05).length : null,
+    left = trackingView(now)?.ahead.length,
     mode = modeOf(st.s.line.category);
   return [
     `On ${mode === 'train' ? '' : (MODE_NAME[mode] || 'Bus') + ' '}${lineLabel(st.s.line)} → ${st.s.headsign || ''}`.trim(),

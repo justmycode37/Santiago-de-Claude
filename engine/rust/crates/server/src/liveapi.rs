@@ -1,12 +1,5 @@
-//! Work kept off the async threads, the vehicle stream, and train formations.
-
-use crate::moment::now_unix;
-use crate::pb;
-use crate::state::App;
-use kante_core::geo::BBox;
+//! Background work and credentialed train formation requests.
 use std::sync::Arc;
-
-pub const MAX_STREAMS: usize = 200;
 
 pub async fn run_heavy<T: Send + 'static>(
     heavy: &Arc<tokio::sync::Semaphore>,
@@ -19,43 +12,6 @@ pub async fn run_heavy<T: Send + 'static>(
     })
     .await
     .ok()
-}
-
-pub struct StreamSlot(Arc<App>);
-impl StreamSlot {
-    pub fn take(app: &Arc<App>) -> Option<StreamSlot> {
-        use std::sync::atomic::Ordering;
-        if app.streams.fetch_add(1, Ordering::SeqCst) >= MAX_STREAMS {
-            app.streams.fetch_sub(1, Ordering::SeqCst);
-            return None;
-        }
-        Some(StreamSlot(app.clone()))
-    }
-}
-impl Drop for StreamSlot {
-    fn drop(&mut self) {
-        self.0.streams.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-    }
-}
-
-pub fn stream(app: Arc<App>, bbox: BBox, slot: StreamSlot) -> impl futures_util::Stream<Item = pb::VehiclesResponse> {
-    let (rx, stop) = (app.live_tx.subscribe(), app.shutdown.subscribe());
-    futures_util::stream::unfold((app, rx, stop, true, slot), move |(app, mut rx, mut stop, first, slot)| async move {
-        if *stop.borrow() {
-            return None;
-        }
-        if !first {
-            let tick = tokio::time::sleep(std::time::Duration::from_secs(15));
-            tokio::select! {
-                r = rx.changed() => { r.ok()?; }
-                _ = stop.changed() => return None,
-                _ = tick => {}
-            }
-        }
-        let (now, a) = (now_unix(), app.clone());
-        let body = run_heavy(&app.heavy, move || kante_answer::liveapi::vehicles(&a, &bbox, now)).await?;
-        Some((body, (app, rx, stop, false, slot)))
-    })
 }
 
 #[cfg(test)]

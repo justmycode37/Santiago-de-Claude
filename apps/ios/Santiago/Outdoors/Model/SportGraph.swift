@@ -1,8 +1,5 @@
 import Foundation
 
-// What the ski and the bike router share: the graph's points, its walks, the shortest way (Dijkstra) and the steps made of
-// it (apps/web/src/extensions/sport-core.ts).
-
 /// One step of a route.
 nonisolated struct SportLeg: Hashable, Sendable {
     /// `way`: a run or a trail.
@@ -35,130 +32,134 @@ nonisolated struct SportRoute: Hashable, Sendable {
     var usesWays: Bool { legs.contains { $0.kind == .way } }
 }
 
-nonisolated struct SportEdge: Sendable {
-    var to: Int
-    var s: Double
-    var m: Double
-    var dz = 0.0
-    /// The lift, or the way after the lifts; −1: on foot.
-    var f: Int
-    /// A trail's difficulty; −1: none.
-    var grade = -1
-    /// Goes on from the lift piece before: part of its step.
-    var goesOn = false
-    var path: Path
-
-    /// What it draws: the line between its two points, a lift's whole line, or nothing (the end of a lift it stands on).
-    enum Path: Sendable { case line, lift(reversed: Bool), none }
-}
-
-/// The points of a graph, one per position, each with the one lift or way it is on (−2: several).
-nonisolated struct SportVertices {
-    private(set) var points: [SportPoint] = []
-    private(set) var owner: [Int] = []
-    private var ids: [SportPoint: Int] = [:]
-
-    mutating func vertex(_ p: SportPoint, on f: Int) -> Int {
-        if let i = ids[p] {
-            if owner[i] != f { owner[i] = -2 }
-            return i
-        }
-        ids[p] = points.count
-        points.append(p)
-        owner.append(f)
-        return points.count - 1
-    }
+/// The chosen edges refer back to lifts, then ways, in the original area.
+nonisolated struct SportEdge: Decodable, Sendable {
+    let a, b: [Double]
+    let f: Int
+    let s, m, dz: Double
+    let rev, j: Bool
 }
 
 nonisolated enum SportGraph {
-    /// Joins points of different lifts and ways within `joinM` of each other by a walk (OpenStreetMap seldom joins a run to the
-    /// station it ends at). A walk leads to the copy of its point after `foot`, which has no walks of its own.
-    static func addWalks(
-        _ v: SportVertices,
-        _ grid: SportGrid,
-        into out: inout [[SportEdge]],
-        foot: Int,
-        edge: (_ i: Int, _ j: Int, _ m: Double) -> SportEdge
-    ) {
-        for i in v.points.indices {
-            grid.near(v.points[i], SportGeo.joinM) { j, m in
-                if j != i, v.owner[i] != v.owner[j] || v.owner[i] == -2 { out[i].append(edge(i, foot + j, m)) }
-            }
-        }
+    struct Path: Decodable {
+        let seconds: Double
+        let edges: [SportEdge]
     }
 
-    struct Reached { var best: [Double]; var from: [Int]; var via: [SportEdge?] }
+    private struct Lift: Encodable {
+        let name: String?
+        let kind: String
+        let line: [[Double]]
+        let seconds: Double?
+        let joined, unconfirmed: Bool
+    }
 
-    static func dijkstra(
-        _ out: [[SportEdge]],
-        from src: Int,
-        to stop: Int = -1,
-        allow: (SportEdge) -> Bool = { _ in true }
-    ) -> Reached {
-        var r = Reached(
-            best: Array(repeating: .infinity, count: out.count),
-            from: Array(repeating: -1, count: out.count),
-            via: Array(repeating: nil, count: out.count)
-        )
-        var heap: [(s: Double, v: Int)] = [(0, src)]
-        r.best[src] = 0
-        while let (s, v) = heap.first {
-            let last = heap.removeLast()
-            if !heap.isEmpty {
-                heap[0] = last
-                var i = 0, l = 1
-                while l < heap.count {
-                    let m = l + 1 < heap.count && heap[l + 1].s < heap[l].s ? l + 1 : l
-                    if heap[m].s >= heap[i].s { break }
-                    heap.swapAt(m, i)
-                    i = m
-                    l = 2 * i + 1
-                }
-            }
-            if s > r.best[v] { continue }
-            if v == stop { break }
-            for e in out[v] {
-                let t = s + e.s
-                if t >= r.best[e.to] || !allow(e) { continue }
-                r.best[e.to] = t
-                r.from[e.to] = v
-                r.via[e.to] = e
-                heap.append((t, e.to))
-                var i = heap.count - 1
-                while i > 0, heap[(i - 1) >> 1].s > heap[i].s {
-                    heap.swapAt((i - 1) >> 1, i)
-                    i = (i - 1) >> 1
-                }
-            }
+    private struct Way: Encodable {
+        let line: [[Double]]
+        let grade: Int
+        let two, path: Bool
+    }
+
+    private struct Request: Encodable {
+        let op: String
+        let lifts: [Lift]
+        let ways: [Way]
+        let kmh: Double
+        let climb: Double?
+        let noDown: Bool
+        let waits: [Double?]
+        let levels: [Int]
+        let from: [Double]?
+        let to: [Double]
+        let starts: [[Double]]
+        let max: Int?
+    }
+
+    private static func ask<T: Decodable>(
+        _ op: String, _ area: SportArea, from: SportPoint? = nil, to: SportPoint,
+        levels: [Int], kmh: Double, climb: Double? = nil, noDown: Bool,
+        waits: [Double]?, starts: [SportPoint] = [], max: Int? = nil
+    ) -> T {
+        let lifts = area.lifts.map {
+            Lift(
+                name: $0.name,
+                kind: $0.kind,
+                line: $0.path.map(\.trailPoint),
+                seconds: $0.seconds,
+                joined: $0.goesOn,
+                unconfirmed: $0.unconfirmed
+            )
         }
-        return r
+        let tracks = op == "stations" && climb != nil ? [] : area.ways
+        let ways = tracks.map { way in
+            let line = way.path.enumerated().map { i, p in
+                [p.lon, p.lat, i < way.heights.count ? way.heights[i] : 0]
+            }
+            return Way(line: line, grade: way.grade ?? -1, two: way.twoWay, path: way.kind == "path")
+        }
+        let request = Request(
+            op: op, lifts: lifts, ways: ways, kmh: kmh, climb: climb, noDown: noDown,
+            waits: (waits ?? []).map { $0.isFinite ? $0 : nil }, levels: levels,
+            from: from?.trailPoint, to: to.trailPoint, starts: starts.map(\.trailPoint), max: max
+        )
+        return Rules.ask(.trails, ["network": request])!
+    }
+
+    static func paths(
+        _ area: SportArea, from: SportPoint, to: SportPoint,
+        levels: [Int], kmh: Double, climb: Double? = nil, noDown: Bool, waits: [Double]? = nil
+    ) -> [Path] {
+        ask("routes", area, from: from, to: to, levels: levels, kmh: kmh, climb: climb, noDown: noDown, waits: waits)
+    }
+
+    private struct Station: Decodable {
+        let f: Int
+        let seconds: Double
+    }
+
+    static func skiStations(_ area: SportArea, to: SportPoint, _ prefs: SkiPrefs, max: Int) -> [(
+        point: SportPoint,
+        seconds: Double
+    )] {
+        let stations: [Station] = ask("stations", area, to: to, levels: [prefs.max.rawValue], kmh: prefs.kmh,
+                                      noDown: prefs.skisDown, waits: prefs.waits, max: Swift.max(0, max))
+        return stations.map { (area.lifts[$0.f].top, $0.seconds) }
+    }
+
+    static func bikeStations(_ area: SportArea) -> [SportPoint] {
+        let prefs = BikePrefs()
+        let stations: [Station] = ask("stations", area, to: SportPoint(area.box.west, area.box.south),
+                                      levels: [], kmh: prefs.kmh, climb: prefs.climb, noDown: false, waits: nil)
+        return stations.map { area.lifts[$0.f].top }
+    }
+
+    static func times(_ area: SportArea, starts: [SportPoint], to: SportPoint, _ prefs: SkiPrefs) -> [Double] {
+        let times: [Double?] = ask("times", area, to: to, levels: [prefs.max.rawValue], kmh: prefs.kmh,
+                                   noDown: prefs.skisDown, waits: prefs.waits, starts: starts)
+        return times.map { $0 ?? .infinity }
+    }
+
+    static func reach(_ area: SportArea, starts: [SportPoint], _ prefs: SkiPrefs) -> [SkiRouter.Reach] {
+        ask("reach", area, to: SportPoint(area.box.west, area.box.south), levels: [prefs.max.rawValue],
+            kmh: prefs.kmh, noDown: prefs.skisDown, waits: prefs.waits, starts: starts)
     }
 
     /// The steps of the way found from S to T: the edges on one lift or way are one step, and so are steps of the same kind and
     /// name after each other.
     static func legs(
-        _ r: Reached,
-        from S: Int,
-        to T: Int,
-        points: [SportPoint],
+        _ route: Path,
         lifts: [SportLift],
         make: (SportEdge, [SportPoint]) -> SportLeg
     ) -> [SportLeg] {
-        var steps: [(from: Int, edge: SportEdge)] = []
-        var v = T
-        while v != S, let e = r.via[v] {
-            steps.append((r.from[v], e))
-            v = r.from[v]
-        }
         var legs: [SportLeg] = [], last: Int?
-        for (from, e) in steps.reversed() {
+        for e in route.edges {
             let path: [SportPoint]
-            switch e.path {
-            case .line: path = [points[from], points[e.to]]
-            case .none: path = [points[e.to]]
-            case .lift(let reversed): path = reversed ? lifts[e.f].path.reversed() : lifts[e.f].path
+            if lifts.indices.contains(e.f) {
+                path = e.rev ? lifts[e.f].path.reversed() : lifts[e.f].path
+            } else {
+                path = [SportPoint(e.a[0], e.a[1]), SportPoint(e.b[0], e.b[1])]
             }
-            if !legs.isEmpty, e.f == last || e.goesOn {
+            if !legs.isEmpty, e.f == last || e.j {
                 join(
                     &legs[legs.count - 1],
                     metres: e.m,
@@ -206,15 +207,10 @@ nonisolated enum SportGraph {
 
     /// The quickest way for each difficulty, easiest first: a harder one only when it is a minute quicker than the easier one
     /// before it and takes harder ways than it.
-    static func options(_ levels: [Int], solve: (Int) -> SportRoute?,
-                        harder: (_ a: Int, _ b: Int) -> Bool) -> [SportRoute]
-    {
-        var out: [SportRoute] = []
-        for max in levels {
-            guard let r = solve(max) else { continue }
-            if let last = out.last, !(r.seconds < last.seconds - 60 && harder(r.hardest, last.hardest)) { continue }
-            out.append(r)
-        }
-        return out
+    static func options(_ routes: [SportRoute], ski: Bool) -> [SportRoute] {
+        struct Options: Encodable { let ski: Bool; let routes: [[Double]] }
+        let request = Options(ski: ski, routes: routes.map { [$0.seconds, Double($0.hardest)] })
+        let indices: [Int] = Rules.ask(.trails, ["options": request])!
+        return indices.map { routes[$0] }
     }
 }

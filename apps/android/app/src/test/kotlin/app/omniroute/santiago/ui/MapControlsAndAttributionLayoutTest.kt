@@ -35,8 +35,12 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.RELOCATED_ATTRIBUTION_TAG
 import app.omniroute.santiago.Santiago
+import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.map.HIKING_CREDIT
 import app.omniroute.santiago.map.MapAttribution
 import app.omniroute.santiago.map.RELIEF_CREDIT
@@ -47,11 +51,9 @@ import app.omniroute.santiago.resolveMapAttributionPlacement
 import app.omniroute.santiago.resolveMapControlsTop
 import app.omniroute.santiago.resolveRelocatedAttributionTop
 import app.omniroute.santiago.topicsPopoverOverlapsStartEdge
-import com.google.protobuf.MessageLite
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.concurrent.CountDownLatch
 import kante.v1.Departure
 import kante.v1.DeparturesResponse
 import kante.v1.Line
@@ -63,11 +65,6 @@ import kante.v1.QuayAccess
 import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.TripRequest
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -87,6 +84,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapControlsAndAttributionLayoutTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -166,49 +164,24 @@ class MapControlsAndAttributionLayoutTest {
             )
             .build()
 
-    private val over = CountDownLatch(1)
+    // Only the test controls the warning. Neither viewport mode can publish
+    // an asynchronous success or error between layout assertions.
+    private val session =
+        CachedPlanSession(LocalEngine.Answer.None).apply {
+            pending = setOf("Vehicles", "CachedVehicles")
+        }
 
     private fun offlineApi(): KanteClient =
-        KanteClient(
-            http =
-                OkHttpClient.Builder()
-                    .addInterceptor { chain ->
-                        val req = chain.request()
-                        val body: MessageLite =
-                            when (val name = req.url.pathSegments.last()) {
-                                "Departures" -> departuresReply()
-                                // The tests say themselves whether there are live vehicles.
-                                "StreamVehicles",
-                                "Vehicles" -> {
-                                    over.await()
-                                    throw IOException("The test is over")
-                                }
-                                "GetTrip" -> {
-                                    val buf = Buffer()
-                                    req.body!!.writeTo(buf)
-                                    buf.skip(5)
-                                    if (TripRequest.parseFrom(buf.readByteArray()).id == "tram-A") tramTrip()
-                                    else throw IOException("Trip unavailable")
-                                }
-                                else -> throw IOException("Offline test has no fixture for $name")
-                            }
-                        val frame = Buffer()
-                        fun emit(flag: Int, data: ByteArray) {
-                            frame.writeByte(flag).writeInt(data.size).write(data)
-                        }
-                        emit(0, body.toByteArray())
-                        emit(128, "grpc-status: 0\r\n".toByteArray())
-                        Response.Builder()
-                            .request(req)
-                            .protocol(Protocol.HTTP_2)
-                            .code(200)
-                            .message("OK")
-                            .header("Content-Type", "application/grpc-web+proto")
-                            .body(frame.readByteArray().toResponseBody())
-                            .build()
-                    }
-                    .build(),
-        )
+        localClient(session) { method, bytes ->
+            when (val name = method) {
+                "Departures" -> departuresReply()
+                "GetTrip" -> {
+                    if (TripRequest.parseFrom(bytes).id == "tram-A") tramTrip()
+                    else throw IOException("Trip unavailable")
+                }
+                else -> throw IOException("Offline test has no fixture for $name")
+            }
+        }
 
     @Before
     fun setup() {
@@ -221,7 +194,6 @@ class MapControlsAndAttributionLayoutTest {
 
     @After
     fun tearDown() {
-        over.countDown()
         if (::model.isInitialized) model.home()
         if (::host.isInitialized) host.pause().stop().destroy()
     }

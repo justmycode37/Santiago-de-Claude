@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.board.isPlatformChanged
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.StationIdentity
 import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.ui.tr
 import kante.v1.Journey
@@ -231,7 +232,7 @@ internal fun platformName(quay: Quay, compact: Boolean = false): String {
             QuayNoun.QUAY_NOUN_BAY -> "Bay"
             else -> if (compact) "Pl." else "Platform"
         }
-    return tr(noun) + " " + quay.label
+    return tr(noun) + " " + StationIdentity.number(quay.label)
 }
 
 @Composable
@@ -242,6 +243,7 @@ internal fun PlatformBadge(
     bold: Boolean = false,
     fontSize: TextUnit = 14.sp,
     maxWidth: Dp = 148.dp,
+    sectors: String = "",
 ) {
     val quay = call.quay
     if (quay.label.isBlank()) return
@@ -257,8 +259,12 @@ internal fun PlatformBadge(
         }
     val noun = tr(nounKey)
     val changed = isPlatformChanged(quay.label, call.plannedLabel)
+    val shownSectors = StationIdentity.sectors(quay.label, sectors)
     val spoken =
-        platformName(quay, compact = false) + if (changed) phrase(", changed from {1}", call.plannedLabel) else ""
+        platformName(quay, compact = false) +
+            (if (shownSectors.isBlank()) ""
+            else ", " + tr(if (shownSectors.length == 1) "Sector" else "Sectors") + " " + shownSectors) +
+            if (changed) phrase(", changed from {1}", call.plannedLabel) else ""
     val textColor = if (changed) kj.warn else kj.ink
     val bgColor = if (changed) kj.warnBg else kj.tonal
     val borderColor = if (changed) kj.warn.copy(alpha = 0.45f) else kj.line
@@ -269,7 +275,8 @@ internal fun PlatformBadge(
             append(' ')
         }
         withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-            append(quay.label)
+            append(StationIdentity.number(quay.label))
+            if (shownSectors.isNotBlank()) append(" $shownSectors")
         }
     }
     Row(
@@ -297,7 +304,7 @@ internal fun PlatformBadge(
             fontSize = fontSize,
             lineHeight = (fontSize.value * 1.2f).sp,
             style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-            maxLines = 1,
+            maxLines = if (shownSectors.isBlank()) 1 else 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -731,7 +738,7 @@ internal fun ChainWalkChip(durationS: Int, over: Boolean = false, modifier: Modi
     val kj = kjColors()
     val mins = (durationS / 60.0).roundToInt()
     val label = if (durationS in 1..59) "1" else if (mins < 60) mins.toString() else duration(durationS)
-    val spoken = phrase("Walk {1}", duration(durationS))
+    val spoken = phrase("Walk {1}", duration(durationS)) + if (over) ", " + tr("Longer than your maximum walk") else ""
     val bg = if (over) kj.warnBg else kj.tonal2
     val fg = if (over) kj.warn else kj.ink
     Row(

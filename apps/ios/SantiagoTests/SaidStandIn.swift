@@ -263,7 +263,6 @@ nonisolated extension JourneyEngine {
             },
             walk: walk,
             cachedTrip: trip,
-            publicRefresh: { try await Self.refresh($0, trip) },
             reverse: reverse,
             cachedRefresh: { try await Self.refresh($0, trip) }
         )

@@ -3,6 +3,7 @@ package app.omniroute.santiago.incoming
 import app.omniroute.santiago.SITE
 import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import java.io.IOException
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -18,6 +19,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class IncomingTest {
+    @get:Rule val rules = SharedRules.use()
+
     @get:Rule val folder = TemporaryFolder()
     private val short = "https://maps.app.goo.gl/AbC123"
     private val noExpansion: suspend (String) -> String? = { error("Unexpected short link resolution") }
@@ -106,6 +109,8 @@ class IncomingTest {
         assertEquals("Dropped pin", offline.place.name)
         val other = resolveFields(SharedFields(text = "geo:48.85,2.35"), noExpansion, noReverse) as Incoming.Destination
         assertEquals(coord(48.85, 2.35), other.place.pos)
+        assertTrue(offline.inside)
+        assertFalse(other.inside)
     }
 
     @Test

@@ -215,7 +215,7 @@ fn drawn(key: &str) -> (Value, Station) {
         serde_json::from_str(text.split_once("] = ").unwrap().1.trim().trim_end_matches(';')).unwrap()
     };
     let (mut model, solid) = (read(key.into()), read(format!("{key}.solid")));
-    model["floor"] = floor_of(&solid);
+    model["solid"] = solid;
     let station = Station::new(&model).unwrap();
     (model, station)
 }
@@ -223,7 +223,7 @@ fn drawn(key: &str) -> (Value, Station) {
 fn room(model: &Value, p: Point) -> f64 {
     let mut edge = f64::INFINITY;
     let mut inside = false;
-    for s in list(&model["floor"]["slabs"]).iter().filter(|s| number(&s["level"]) == p[2]) {
+    for s in list(&model["solid"]["slabs"]).iter().filter(|s| number(&s["level"]) == p[2]) {
         let rings = list(&s["rings"]);
         let area = Area::new(&json!({"level":p[2],"ring":rings[0],"holes":rings[1..]}));
         inside |= area.contains(p);
@@ -250,12 +250,22 @@ fn a_walk_keeps_clear_of_an_opening_and_goes_straight_into_the_stairs() {
         "levels":[{"id":0,"z":0},{"id":1,"z":4}],
         "graph":{"nodes":[[2,10,0],[14.5,13.5,0],[25.5,13.5,0],[36,10,0],[44,10,1]],"edges":[
             {"a":0,"b":1},{"a":1,"b":2},{"a":2,"b":3},{"a":3,"b":4,"kind":"stairs"}]},
-        "floor":{"slabs":[{"level":0,"rings":[[[0,0],[40,0],[40,20],[0,20],[0,0]],
+        "solid":{"slabs":[{"level":0,"rings":[[[0,0],[40,0],[40,20],[0,20],[0,0]],
             [[15,7],[25,7],[25,13],[15,13],[15,7]]]}]}
     });
     let walk = Station::new(&model).unwrap().walk(&node(0), &node(4), &Prefs::default()).unwrap();
     let shape = walk.shape.as_ref().unwrap();
     assert_eq!(shape.pts.len(), shape.segs.len() + 1);
+    assert_eq!(shape.starts.len(), walk.pts.len());
+    assert_eq!(shape.dists.len(), shape.pts.len());
+    assert!(shape.dists.windows(2).all(|w| w[0] <= w[1]));
+    let mut metres_along = 0.;
+    for (i, seg) in walk.segs.iter().enumerate() {
+        let pieces = &shape.segs[shape.starts[i]..shape.starts[i + 1]];
+        assert!(!pieces.is_empty() && pieces.iter().all(|&s| s == i));
+        metres_along += seg.len;
+        assert_eq!(shape.dists[shape.starts[i + 1]], (metres_along * 100.).round() / 100.);
+    }
     let past: Vec<_> = shape.pts.iter().filter(|p| p[0] > 14. && p[0] < 26.).collect();
     assert!(past.iter().all(|p| room(&model, **p) > 1.1), "{past:?}");
     // Past it in one wide bend, not from corner to corner.
@@ -273,11 +283,13 @@ fn a_walk_keeps_clear_of_an_opening_and_goes_straight_into_the_stairs() {
         d.min(360. - d)
     };
     assert!(shape.pts[..=k].windows(3).all(|w| turn(w) < 35.), "{:?}", shape.pts);
-    // Who does not give the floors has the graph's line, as before.
+    // Routing without the companion model keeps the same graph and distances.
     let mut bare = model.clone();
-    bare.as_object_mut().unwrap().remove("floor");
+    bare.as_object_mut().unwrap().remove("solid");
     let plain = Station::new(&bare).unwrap().walk(&node(0), &node(4), &Prefs::default()).unwrap();
     assert!(plain.shape.is_none());
+    assert_eq!(plain.dists, walk.dists);
+    assert_eq!(walk.dists, shape.starts.iter().map(|&i| shape.dists[i]).collect::<Vec<_>>());
     assert_eq!((plain.pts, plain.seconds, plain.length), (walk.pts, walk.seconds, walk.length));
 }
 
@@ -287,7 +299,7 @@ fn a_thin_wall_is_gone_round_and_a_door_is_gone_through() {
         json!({
             "levels":[{"id":0,"z":0}],
             "graph":{"nodes":[[3,3,0],[10,9,0],[17,3,0]],"edges":[{"a":0,"b":1},{"a":1,"b":2}]},
-            "floor":{"slabs":[{"level":0,"rings":[[[0,0],[20,0],[20,12],[0,12],[0,0]]]}],"walls":[{"level":0,"line":wall}]}
+            "solid":{"slabs":[{"level":0,"rings":[[[0,0],[20,0],[20,12],[0,12],[0,0]]]}],"walls":[{"kind":"wall","level":0,"line":wall}]}
         })
     };
     let crossing = |wall: Value| {
@@ -317,7 +329,7 @@ fn a_railing_before_the_stairs_is_not_gone_through() {
         "levels":[{"id":0,"z":0},{"id":1,"z":4}],
         "graph":{"nodes":[[10,0,1],[10,4,0],[12.5,4.3,0],[12.5,13,0]],
             "edges":[{"a":0,"b":1,"kind":"stairs"},{"a":1,"b":2},{"a":2,"b":3}]},
-        "floor":{"slabs":[{"level":0,"rings":[[[0,0],[20,0],[20,14],[0,14],[0,0]]]}],"walls":[{"level":0,"line":rail}]}
+        "solid":{"slabs":[{"level":0,"rings":[[[0,0],[20,0],[20,14],[0,14],[0,0]]]}],"walls":[{"kind":"rail","level":0,"line":rail}]}
     });
     let shape = Station::new(&model).unwrap().walk(&node(0), &node(3), &Prefs::default()).unwrap().shape.unwrap();
     assert!(shape.pts.windows(2).all(|w| passes(w[0], w[1], rail[0], rail[1]).is_none()), "{:?}", shape.pts);
@@ -329,8 +341,8 @@ fn a_shop_is_gone_through_by_its_doors() {
     let model = json!({
         "levels":[{"id":0,"z":0}],
         "graph":{"nodes":[[2,7,0],[6,2.5,0],[14,2.5,0],[18,7,0]],"edges":[{"a":0,"b":1},{"a":1,"b":2},{"a":2,"b":3}]},
-        "floor":{"slabs":[{"level":0,"rings":[[[0,0],[20,0],[20,9],[0,9],[0,0]]]}],
-            "blocks":[{"level":0,"ring":[[6,0],[14,0],[14,9],[6,9]]}]}
+        "solid":{"slabs":[{"level":0,"rings":[[[0,0],[20,0],[20,9],[0,9],[0,0]]]}],
+            "rooms":[{"level":0,"ring":[[6,0],[14,0],[14,9],[6,9]]}]}
     });
     let shape = Station::new(&model).unwrap().walk(&node(0), &node(3), &Prefs::default()).unwrap().shape.unwrap();
     for x in [6., 14.] {
@@ -346,13 +358,74 @@ fn a_round_that_ends_where_it_began_keeps_its_line() {
         let model = json!({
             "levels":[{"id":0,"z":0}],
             "graph":{"nodes":[[5,5,0],[far,5,0],[end[0],end[1],0]],"edges":[{"a":0,"b":1},{"a":1,"b":2}]},
-            "floor":{"slabs":[{"level":0,"rings":[[[0,0],[20,0],[20,12],[0,12],[0,0]]]}]}
+            "solid":{"slabs":[{"level":0,"rings":[[[0,0],[20,0],[20,12],[0,12],[0,0]]]}]}
         });
         let r = Station::new(&model).unwrap().walk(&node(0), &node(2), &Prefs::default()).unwrap();
         let shape = r.shape.unwrap();
         assert!(shape.pts.iter().flatten().all(|v| v.is_finite()));
         assert_eq!((shape.pts, shape.segs), (r.pts, vec![0, 1]), "{end:?} {far}");
     }
+}
+
+#[test]
+fn graph_metres_are_the_drawing_boundaries_for_every_edge_kind() {
+    let model = json!({
+        "graph":{"nodes":[[0,0,0],[1,0,0],[4,0,1],[7,0,0],[10,0,1],[10,0,0]],"edges":[
+            {"a":0,"b":1,"kind":"walk","len":1.004},
+            {"a":1,"b":2,"kind":"stairs"},
+            {"a":2,"b":3,"kind":"escalator"},
+            {"a":3,"b":4,"kind":"ramp"},
+            {"a":4,"b":5,"kind":"elevator"}]},
+        "levels":[{"id":0,"z":0},{"id":1,"z":4}],
+        "solid":{"slabs":[{"level":0,"rings":[[[-1,-1],[11,-1],[11,1],[-1,1]]]}]}
+    });
+    let station = Station::new(&model).unwrap();
+    let prefs = Prefs::default();
+    let graph = station.route(&node(0), &node(5), &prefs).unwrap();
+    let walk = station.walk(&node(0), &node(5), &prefs).unwrap();
+    let shape = walk.shape.unwrap();
+    assert_eq!(graph.dists, [0., 1., 6., 11., 16., 16.]);
+    assert_eq!(shape.starts, [0, 1, 2, 3, 4, 5]);
+    assert_eq!(shape.dists, graph.dists);
+    assert_eq!(walk.seconds, graph.seconds);
+    let same = station.walk(&node(0), &node(0), &prefs).unwrap();
+    assert!(same.shape.is_none());
+    assert_eq!(same.dists, [0.]);
+}
+
+#[test]
+fn invalid_graphs_are_rejected_without_guessing_node_levels() {
+    for graph in [
+        json!(null),
+        json!({"nodes": [],"edges": {}}),
+        json!({"nodes": [[1,2]],"edges": []}),
+        json!({"nodes": [[1,2,"platform"]],"edges": []}),
+    ] {
+        assert!(Station::new(&json!({"graph":graph})).is_err());
+    }
+}
+
+#[test]
+fn unusable_drawing_data_keeps_the_graph_intact() {
+    let mut m = json!({"graph":{"nodes":[[1,1,0],[5,5,0]], "edges":[{"a":0,"b":1}]}});
+    let walk = |m: &Value| Station::new(m).unwrap().walk(&node(0), &node(1), &Prefs::default()).unwrap();
+    let graph = json!(walk(&m));
+    let slabs = json!([{"level":0,"rings":[[[0,0],[0,6],[6,6],[6,0]]]}]);
+    m["floor"] = json!({"slabs":slabs});
+    assert_eq!(json!(walk(&m)), graph);
+    for solid in [
+        json!(false),
+        json!({"slabs":[{"level":0,"rings":[]}]}),
+        json!({"slabs":[{"level":0,"rings":[[[0,0],[0,6],[6,null],[6,0]]]}]}),
+        json!({"slabs":slabs,"walls":[{"kind":"wall","level":0,"line":[[1,1]]}]}),
+        json!({"slabs":slabs,"rooms":[{"level":0,"ring":[[0,0],[1,1]]}]}),
+    ] {
+        m["solid"] = solid;
+        assert_eq!(json!(walk(&m)), graph);
+    }
+    m["floor"] = json!({});
+    m["solid"] = json!({"slabs":slabs});
+    assert!(walk(&m).shape.is_some());
 }
 
 #[test]
@@ -372,6 +445,11 @@ fn walked_ways_stay_on_the_floors_of_the_main_stations() {
             let p = Prefs { day: "2026-12-28".into(), ..Default::default() };
             let r = g.walk(&stop(a), &stop(b), &p).unwrap();
             let shape = r.shape.as_ref().unwrap();
+            assert_eq!(r.dists, shape.starts.iter().map(|&i| shape.dists[i]).collect::<Vec<_>>());
+            assert_eq!(shape.starts.len(), r.pts.len());
+            assert_eq!(shape.dists.len(), shape.pts.len());
+            assert!(shape.dists.windows(2).all(|w| w[0] <= w[1]));
+            assert_eq!(shape.dists.last().unwrap().round() as u32, r.length);
             assert_eq!((shape.pts[0], *shape.pts.last().unwrap()), (r.pts[0], *r.pts.last().unwrap()));
             // Every edge of the way keeps a piece, in its order: steps and levels hang on them.
             assert!(shape.segs.windows(2).all(|w| w[1] == w[0] || w[1] == w[0] + 1));
@@ -398,7 +476,9 @@ fn walked_ways_stay_on_the_floors_of_the_main_stations() {
                 }
             }
             // Through a wall or a railing only where the graph goes through one, or stands at it.
-            for wall in list(&model["floor"]["walls"]) {
+            let solid = &model["solid"];
+            let walls = list(&solid["walls"]).iter().filter(|w| w["kind"] == "wall" || w["kind"] == "rail");
+            for wall in walls.chain(list(&solid["av"]["walls"])) {
                 let line: Vec<[f64; 2]> =
                     list(&wall["line"]).iter().map(|p| [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()]).collect();
                 let on = |w: &[Point]| w[0][2] == w[1][2] && w[0][2] == number(&wall["level"]);

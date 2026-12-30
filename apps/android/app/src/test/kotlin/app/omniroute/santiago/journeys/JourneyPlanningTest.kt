@@ -1,5 +1,6 @@
 package app.omniroute.santiago.journeys
 
+import app.omniroute.santiago.kante.Rules
 import kante.v1.AlertKind
 import kante.v1.Choice
 import kante.v1.Offer
@@ -8,6 +9,8 @@ import kante.v1.PlanOptions
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
 import kante.v1.WalkKind
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -71,6 +74,29 @@ class JourneyPlanningTest {
         toBuilder().setChoice(choice(best, *ids)).build()
 
     @Test
+    fun cancelledWorkCannotPublishAndRestoredRowsKeepTheirOriginalFileGrant() = runBlocking {
+        val flow = PlanFlow()
+        val first = checkNotNull(flow.begin(retry = false, allowed = true))
+        val stale = Job()
+        flow.work = stale
+        val next = checkNotNull(flow.begin(retry = false, allowed = false))
+        assertTrue(stale.isCancelled)
+        val answer = offer(direct, direct = shortWalk).choosing("direct", "direct")
+        assertNull(flow.complete(first, answer))
+        val rows = checkNotNull(flow.complete(next, answer))
+        assertEquals(direct, rows.selected)
+        assertEquals(0, rows.plan.recordSelection(direct))
+        assertEquals(-1, rows.plan.recordSelection(shortWalk))
+        assertNull(rows.plan.recordSelection(cancelled))
+        assertEquals(shortWalk, flow.restoreSelection(rows.plan, -1, recorded = false, allowed = true))
+        assertFalse(flow.publicTrip)
+        assertNull(flow.restoreSelection(rows.plan, 4, recorded = true, allowed = true))
+        assertFalse(flow.publicTrip)
+        assertEquals(direct, flow.restoreSelection(rows.plan, 0, recorded = true, allowed = true))
+        assertTrue(flow.publicTrip)
+    }
+
+    @Test
     fun theEnginesChoiceIsShownFirst() {
         val slower = trip("slow", ride("S", 0, 1000))
         val answer = offer(slower, direct, direct = longWalk)
@@ -96,16 +122,29 @@ class JourneyPlanningTest {
     fun asksTheEngineToChoose() {
         val sent = PlanOptions.newBuilder().setMaxWalkMin(4f).build()
         val rides = "st:1|1800000000|st:2|IC1"
-        val asked = choosing(request.toBuilder().setOptions(sent).build(), true, rides)
+        val asked = checkNotNull(choosing(request.toBuilder().setOptions(sent).build(), true, rides))
         assertTrue(asked.choose.lessOutside)
         assertEquals(rides, asked.choose.wanted.rides)
         assertEquals("with the receiver's own settings", sent, asked.options)
-        assertFalse(choosing(request, true).choose.hasWanted())
+        assertFalse(checkNotNull(choosing(request, true)).choose.hasWanted())
         // A further page: with the choice so far
         val page = request.toBuilder().setPage("l:1").build()
-        assertEquals(choice("a", "a"), choosing(page, false, shown = choice("a", "a")).choose.shown)
+        val next = checkNotNull(choosing(page, false, shown = choice("a", "a")))
+        assertEquals(choice("a", "a"), next.choose.shown)
         val onboard = request.toBuilder().setOnboard(OnboardRef.newBuilder().setTripId("A")).build()
-        assertTrue("on board too", choosing(onboard, true).hasChoose())
+        assertTrue("on board too", checkNotNull(choosing(onboard, true)).hasChoose())
+    }
+
+    @Test
+    fun missingPlannerCannotIssueAnUnpreparedRequest() {
+        val bridge = Rules.forTests
+        try {
+            Rules.forTests = { null }
+            assertNull(choosing(request, lessOutside = true, wanted = "private rides"))
+            assertFalse(JourneyQuery(request, cacheOnly = false).publicTrip)
+        } finally {
+            Rules.forTests = bridge
+        }
     }
 
     @Test
@@ -114,20 +153,26 @@ class JourneyPlanningTest {
         val now = trip("now", ride("A", 20, 960))
         val current = offer(direct, late, direct = shortWalk).choosing("direct", "direct", "late")
         val page = offer(now).choosing("now", "now", "late").toBuilder().setLater("ll").build()
-        val merged = mergeJourneyPage(current, page, earlier = false, selected = direct)
+        val result = checkNotNull(page.reconcile(current, earlier = false, selected = direct))
+        val merged = result.plan
+        assertEquals(now, result.selected)
         assertEquals(listOf(now, late), merged.journeysList)
         assertEquals(now, preferredJourney(merged))
         assertEquals("ll", merged.later)
         assertEquals(shortWalk, merged.walkOnly)
         // The one on the map stays in the list, also when the engine leaves it out.
-        val beaten = mergeJourneyPage(current, offer().choosing("late", "late"), earlier = false, selected = direct)
+        val beaten = checkNotNull(offer().choosing("late", "late").reconcile(current, selected = direct)).plan
         assertEquals(listOf(direct, late), beaten.journeysList)
         val first =
-            mergeJourneyPage(
-                current.toBuilder().setEarlier("e").build(),
-                offer().choosing("direct", "direct", "late").toBuilder().setLater("ll").build(),
-                earlier = false,
-            )
+            checkNotNull(
+                    offer()
+                        .choosing("direct", "direct", "late")
+                        .toBuilder()
+                        .setLater("ll")
+                        .build()
+                        .reconcile(current.toBuilder().setEarlier("e").build()),
+                )
+                .plan
         assertEquals("e" to "ll", first.earlier to first.later)
     }
 }

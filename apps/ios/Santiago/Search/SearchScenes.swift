@@ -43,15 +43,15 @@
             // a sight, with no network needed (for SantiagoUITests)
             "place-sight": { app, _ in
                 app.settings.settings.liveVehicles = false
-                let sight = KanteSearch.engineIcon("sight")
+                let sight = KanteSearch.engineIcons["sight"]
                 var r = SearchResult(
                     title: "Zytglogge",
                     subtitle: "Attraction",
-                    kind: sight.kind ?? .other,
+                    kind: .building,
                     origin: .kante,
                     position: LatLon(lat: 46.9480, lon: 7.4478)
                 )
-                (r.iconOverride, r.category) = (sight.icon, "Attraction")
+                (r.iconOverride, r.category) = (sight, "Attraction")
                 store?.openCard(r)
             },
             "place-stop": { app, _ in await card(app, "Bern, Zytglogge", stop: true) },
@@ -95,21 +95,11 @@
         /// In the scenes "search-stand-in" and "timetable-stand-in" the app's place search: two sights, one station for all else, and no network.
         static var standIn: PlaceSearch? {
             guard ["search-stand-in", "timetable-stand-in"].contains(DebugScene.requested?.name) else { return nil }
-            return PlaceSearch(
-                engine: FewPlaces(),
-                web: SearchWeb { _, _ in throw URLError(.notConnectedToInternet) },
-                memory: AnswerMemory(),
-                pictures: WikidataMemory()
-            )
+            return PlaceSearch(engine: FewPlaces(), memory: AnswerMemory())
         }
 
         private nonisolated struct FewPlaces: SearchEngine {
             var isAvailable: Bool { true }
-            var isAlone: Bool { false }
-            var knownMeta: Kante_V1_Meta? { .init() }
-            func ready() async -> Kante_V1_Meta? {
-                knownMeta
-            }
             func search(_ r: Kante_V1_SearchRequest, quiet: Bool) async throws -> Kante_V1_SearchResponse {
                 // (one where the map begins, one far from there)
                 for (name, town, at) in [

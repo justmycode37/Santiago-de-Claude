@@ -4,6 +4,9 @@ import Testing
 
 /// How closely the position is asked for (docs/architecture.md, "The position and the battery").
 struct LocationPlanTests {
+    init() throws {
+        try RulesDoor.open()
+    }
     private func plan(
         _ tracking: GpsMode = .off,
         _ needs: Set<LocationNeed> = [],

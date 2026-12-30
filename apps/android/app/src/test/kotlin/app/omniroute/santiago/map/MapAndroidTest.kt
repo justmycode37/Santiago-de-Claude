@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.Parcel
 import app.omniroute.santiago.community.communityPinBitmap
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.map.glass.GlassLayer
 import kante.v1.HopWay
@@ -20,6 +21,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.maplibre.android.camera.CameraPosition
@@ -33,6 +35,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapAndroidTest {
+    @get:Rule val rules = SharedRules.use()
+
     @Test
     fun cameraSubscriptionStaysStableAcrossPanAndBackReturnsToTheOriginalLine() {
         val state = VehicleExplorer()

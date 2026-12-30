@@ -1,5 +1,10 @@
 package app.omniroute.santiago.sports
 
+import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.Rules
+import org.json.JSONArray
+import org.json.JSONObject
+
 /** What a stretch of a route is. */
 enum class LegKind {
     TRACK,
@@ -40,114 +45,141 @@ class Route(
         get() = legs.flatMap { it.points }
 }
 
-/**
- * An edge of the routing graph. Geometry: a lift's whole line (`lift`, reversed when `rev`), else the two points
- * (x0,y0)–(x1,y1) (equal for the zero-length hop a lift station takes). `d`: a trail's difficulty so one graph serves
- * every option (-1: a lift or a walk). `j`: on through the next piece of a lift.
- */
-internal class Edge(
-    val to: Int,
-    val s: Double,
-    val m: Double,
-    val dz: Double,
-    val f: Int,
-    val x0: Double,
-    val y0: Double,
-    val x1: Double,
-    val y1: Double,
-    val lift: Line? = null,
-    val rev: Boolean = false,
-    val d: Int = -1,
-    val j: Boolean = false,
-) {
-    fun points(): MutableList<LngLat> =
-        if (lift != null) lift.points(rev).toMutableList()
-        else if (x0 == x1 && y0 == y1) mutableListOf(LngLat(x0, y0)) else mutableListOf(LngLat(x0, y0), LngLat(x1, y1))
+/** Rust returns only the chosen edges. Lift geometry stays in the original area. */
+internal class Edge(area: Area, edge: JSONObject) {
+    val f = edge.getInt("f")
+    val s = edge.getDouble("s")
+    val m = edge.getDouble("m")
+    val dz = edge.getDouble("dz")
+    val j = edge.getBoolean("j")
+    private val lift = area.lifts.getOrNull(f)?.line
+    private val reverse = edge.getBoolean("rev")
+    private val a = edge.getJSONArray("a").position()
+    private val b = edge.getJSONArray("b").position()
+
+    fun points() = lift?.points(reverse)?.toMutableList() ?: mutableListOf(a, b)
 }
 
-internal class Search(val best: DoubleArray, val via: Array<Edge?>, val from: IntArray)
+internal class Search(val seconds: Double, val edges: List<Edge>)
 
-/** Dijkstra with a binary heap of (seconds, vertex), from `src` until `stop`, over the edges `allow` lets through. */
-internal fun dijkstra(out: List<List<Edge>>, src: Int, stop: Int = -1, allow: (Edge) -> Boolean = { true }): Search {
-    val n = out.size
-    val best = DoubleArray(n) { Double.POSITIVE_INFINITY }
-    val via = arrayOfNulls<Edge>(n)
-    val from = IntArray(n) { -1 }
-    var keys = DoubleArray(64)
-    var vals = IntArray(64)
-    var size = 0
-    fun push(k: Double, v: Int) {
-        if (size == keys.size) {
-            keys = keys.copyOf(size * 2)
-            vals = vals.copyOf(size * 2)
-        }
-        var i = size++
-        keys[i] = k
-        vals[i] = v
-        while (i > 0) {
-            val p = (i - 1) shr 1
-            if (keys[p] <= keys[i]) break
-            val tk = keys[p]
-            keys[p] = keys[i]
-            keys[i] = tk
-            val tv = vals[p]
-            vals[p] = vals[i]
-            vals[i] = tv
-            i = p
-        }
+private fun JSONArray.position() = LngLat(getDouble(0), getDouble(1))
+
+internal fun Line.coordinates(heights: Boolean): JSONArray {
+    val points = JSONArray()
+    for (i in 0 until size) {
+        val point = JSONArray().put(lon[i]).put(lat[i])
+        if (heights) point.put(z?.get(i) ?: 0.0)
+        points.put(point)
     }
-    best[src] = 0.0
-    push(0.0, src)
-    while (size > 0) {
-        val s = keys[0]
-        val v = vals[0]
-        size--
-        if (size > 0) {
-            keys[0] = keys[size]
-            vals[0] = vals[size]
-            var i = 0
-            while (true) {
-                val l = 2 * i + 1
-                val r = l + 1
-                var m = i
-                if (l < size && keys[l] < keys[m]) m = l
-                if (r < size && keys[r] < keys[m]) m = r
-                if (m == i) break
-                val tk = keys[m]
-                keys[m] = keys[i]
-                keys[i] = tk
-                val tv = vals[m]
-                vals[m] = vals[i]
-                vals[i] = tv
-                i = m
-            }
-        }
-        if (s > best[v]) continue
-        if (v == stop) break
-        for (e in out[v]) {
-            if (!allow(e)) continue
-            val t = s + e.s
-            if (t < best[e.to]) {
-                best[e.to] = t
-                via[e.to] = e
-                from[e.to] = v
-                push(t, e.to)
-            }
-        }
-    }
-    return Search(best, via, from)
+    return points
 }
 
-/** The edges back from `t` to `s`, in travel order. */
-internal fun pathEdges(search: Search, s: Int, t: Int): List<Edge> {
-    val edges = ArrayList<Edge>()
-    var v = t
-    while (v != s) {
-        edges.add(search.via[v] ?: return emptyList())
-        v = search.from[v]
+private fun network(
+    area: Area,
+    op: String,
+    to: LngLat,
+    levels: List<Int>,
+    kmh: Double,
+    noDown: Boolean,
+    waits: DoubleArray?,
+    from: LngLat? = null,
+    climb: Double? = null,
+    starts: List<LngLat> = emptyList(),
+    max: Int? = null,
+): JSONArray {
+    val lifts = JSONArray()
+    for (lift in area.lifts) {
+        lifts.put(
+            JSONObject()
+                .put("kind", lift.kind)
+                .put("name", lift.name)
+                .put("line", lift.line.coordinates(false))
+                .put("seconds", lift.seconds)
+                .put("joined", lift.joined)
+                .put("unconfirmed", lift.unconfirmed),
+        )
     }
-    edges.reverse()
-    return edges
+    val ways = JSONArray()
+    val tracks = if (op == "stations" && climb != null) emptyList() else area.tracks
+    for (track in tracks) {
+        ways.put(
+            JSONObject()
+                .put("line", track.line.coordinates(true))
+                .put("grade", track.grade)
+                .put("two", if (climb == null) track.twoWay else !track.oneWay)
+                .put("path", track.kind == "path"),
+        )
+    }
+    val delays = JSONArray()
+    waits?.forEach { if (it.isFinite()) delays.put(it) else delays.put(JSONObject.NULL) }
+    val request =
+        JSONObject()
+            .put("op", op)
+            .put("lifts", lifts)
+            .put("ways", ways)
+            .put("to", to.trailPoint())
+            .put("levels", JSONArray(levels))
+            .put("kmh", kmh)
+            .put("noDown", noDown)
+            .put("waits", delays)
+            .put("starts", JSONArray(starts.map { it.trailPoint() }))
+    max?.let { request.put("max", it.coerceAtLeast(0)) }
+    from?.let { request.put("from", it.trailPoint()) }
+    climb?.let { request.put("climb", it) }
+    return Rules.ask(RuleName.TRAILS, JSONObject().put("network", request)) as JSONArray
+}
+
+internal fun sportPaths(
+    area: Area,
+    from: LngLat,
+    to: LngLat,
+    levels: List<Int>,
+    kmh: Double,
+    noDown: Boolean,
+    waits: DoubleArray? = null,
+    climb: Double? = null,
+): List<Search> {
+    val paths = network(area, "routes", to, levels, kmh, noDown, waits, from, climb)
+    return List(paths.length()) { i ->
+        val path = paths.getJSONObject(i)
+        val edges = path.getJSONArray("edges")
+        Search(path.getDouble("seconds"), List(edges.length()) { Edge(area, edges.getJSONObject(it)) })
+    }
+}
+
+internal fun sportStations(area: Area, to: LngLat, prefs: SkiRouter.Prefs?, max: Int? = null): List<SkiRouter.Station> {
+    val bike = if (prefs == null) MtbRouter.Prefs() else null
+    val result =
+        network(
+            area,
+            "stations",
+            to,
+            listOfNotNull(prefs?.max),
+            prefs?.kmh ?: MtbRouter.DEFAULT_KMH,
+            prefs?.skisDown ?: false,
+            prefs?.waits,
+            climb = bike?.climb,
+            max = max,
+        )
+    return List(result.length()) { i ->
+        val row = result.getJSONObject(i)
+        val line = area.lifts[row.getInt("f")].line
+        SkiRouter.Station(LngLat(line.lastLon, line.lastLat), row.getDouble("seconds"))
+    }
+}
+
+internal fun timesTo(area: Area, starts: List<LngLat>, to: LngLat, prefs: SkiRouter.Prefs): DoubleArray {
+    val times = network(area, "times", to, listOf(prefs.max), prefs.kmh, prefs.skisDown, prefs.waits, starts = starts)
+    return DoubleArray(times.length()) { i -> if (times.isNull(i)) Double.POSITIVE_INFINITY else times.getDouble(i) }
+}
+
+internal fun skiReachFrom(area: Area, starts: List<LngLat>, prefs: SkiRouter.Prefs): List<Pair<Double, Double>> {
+    val to = LngLat(area.west, area.south)
+    val result = network(area, "reach", to, listOf(prefs.max), prefs.kmh, prefs.skisDown, prefs.waits, starts = starts)
+    return List(result.length()) { i ->
+        val row = result.getJSONObject(i)
+        row.getDouble("km") to row.getDouble("downKm")
+    }
 }
 
 /** Two legs of the same run or lift (one cut into ways) in a row are one; zero-length walks are dropped. */
@@ -175,31 +207,4 @@ internal fun mergeLegs(legs: List<Leg>): List<Leg> {
     return merged.filter { !(it.kind == LegKind.WALK && it.m < 1.0) }
 }
 
-/** The area's vertices: points keyed by exact coordinates, so runs that share a node share a vertex. */
-internal class Vertices {
-    val xs = DoubleList()
-    val ys = DoubleList()
-    private val ids = HashMap<Long, Int>()
-    val size
-        get() = xs.size
-
-    private fun key(lon: Double, lat: Double): Long =
-        (Math.round(lon * 1e7) shl 32) xor (Math.round(lat * 1e7) and 0xffffffffL)
-
-    /** The vertex at a point, and whether it is new. */
-    fun at(lon: Double, lat: Double): Int {
-        val k = key(lon, lat)
-        ids[k]?.let {
-            return it
-        }
-        val i = xs.size
-        ids[k] = i
-        xs.add(lon)
-        ys.add(lat)
-        return i
-    }
-}
-
-/** How far a walk reaches to and from a route's ends, and joins one run or lift to another, metres. */
-internal const val JOIN_M = 40.0
 internal const val REACH_M = 300.0

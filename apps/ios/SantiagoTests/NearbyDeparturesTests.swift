@@ -6,6 +6,10 @@ import XCTest
 
 /// The boards of the stops near you: what is there while a new one is asked for, and when none comes.
 @MainActor final class NearbyDeparturesTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private final class Stops: StopDirectory {
         var names = ["a"], metres: [String: Double] = [:]
         func nearestStops(to c: CLLocationCoordinate2D, count: Int, within: Double) async -> [NearbyStop] {
@@ -147,7 +151,7 @@ import XCTest
         // one that somebody looked for
         XCTAssertNotNil(OutsideStop(opened: .departures(stop.place)))
         await DeparturesModel(kante: kante).load(stop.place)
-        XCTAssertEqual(Wire.asked.withLock { $0 }.first, "Departures")
+        XCTAssertEqual(Wire.asked.withLock { $0 }, [])
     }
 
     /// Without live data, and after the next start of the app too.

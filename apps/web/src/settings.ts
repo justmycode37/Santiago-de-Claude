@@ -1,3 +1,4 @@
+import { incomingLink } from './incoming.ts';
 import { rememberWhen } from './search-history.ts';
 import { LAYERS } from './layers.ts';
 import { load } from './lazy.ts';
@@ -5,12 +6,10 @@ import { ensureApp, stillHere } from './app/app-bridge.ts';
 import { failed } from './shell/failed.ts';
 import { reloadAction, showToast } from './toast.ts';
 import {
-  EVENT_TAGS,
   LAYER_KEYS,
   SETTINGS_KEY,
   SPEED_PRESETS,
   settingsCopy,
-  type EventKey,
   type Settings,
   type TransportMode,
 } from './settings-store.ts';
@@ -42,20 +41,9 @@ const JOURNEY_KEYS: (keyof Settings)[] = [
 ];
 const copy = settingsCopy();
 let state = copy.get();
-const effective = () => {
-  const stepFree = state.stepFree || state.wheelchair,
-    flatterChanges = state.avoidHills || (state.flatterChanges && !state.ignoreHills);
-  return {
-    ...state,
-    stepFree,
-    fewerStairs: state.fewerStairs || stepFree,
-    noEscalators: state.noEscalators || stepFree,
-    flatterChanges,
-  };
-};
-const eventTags = () => (Object.keys(EVENT_TAGS) as EventKey[]).filter((k) => state[k]).flatMap((k) => EVENT_TAGS[k]);
-const mapGroups = () => LAYER_KEYS.filter((k) => !state.mapHidden.includes(k)),
-  transportations = () => state.modes || [];
+const effective = () => ({ ...state, ...copy.resolved().effective });
+const eventTags = () => [...copy.resolved().eventTags];
+const mapGroups = () => LAYER_KEYS.filter((k) => !state.mapHidden.includes(k));
 const changeListeners: SettingsChangeListener[] = [],
   openListeners: (() => void)[] = [],
   closeListeners: ((journeyChanged: boolean) => void)[] = [];
@@ -74,6 +62,7 @@ function ensureUI(): Promise<SettingsUI> {
     .then(([m]) => {
       ui = m.mountSettingsUI({
         state: () => state,
+        paceIndex: () => copy.resolved().paceIndex,
         effective,
         pull,
         update,
@@ -138,19 +127,14 @@ const languageLayer = LAYERS.kind('language', {
   close: () => window.APP_LANG?.picker.hide(),
   reopen: () => (!!ui?.isOpen() || wantOpen) && !!window.APP_LANG && (window.APP_LANG.picker.show(), true),
 });
-const SUBPAGES: Record<string, string> = {
-  '#settings/language': 'language',
-  '#settings/addons': 'addons',
-  '#settings/privacy': 'privacy',
-};
-LAYERS.readAddress(20, (url) =>
-  url.hash === '#settings' || url.hash.startsWith('#settings/')
-    ? [
-        { k: 'settings', part: { h: 'settings' } },
-        ...(SUBPAGES[url.hash] ? [{ k: SUBPAGES[url.hash], part: { h: url.hash.slice(1) } }] : []),
-      ]
-    : [],
-);
+LAYERS.readAddress(20, (url) => {
+  const link = incomingLink(url.hash);
+  if (link?.kind !== 'settings') return [];
+  return [
+    { k: 'settings', part: { h: 'settings' } },
+    ...(link.id === 'first' ? [] : [{ k: link.id, part: { h: url.hash.slice(1) } }]),
+  ];
+});
 if (window.APP_LANG)
   Object.assign(window.APP_LANG.picker, {
     onOpen: () => languageLayer.open({ h: 'settings/language' }),
@@ -187,7 +171,7 @@ export const SETTINGS = {
   close,
   eventTags,
   mapGroups,
-  transportations,
+  routing: () => copy.resolved().options,
   prefs: (): Settings => ({ ...effective() }),
   journey: (): JourneySettings =>
     (({ stepFree, fewerStairs, noEscalators, wheelchair, walkKmh }) => ({

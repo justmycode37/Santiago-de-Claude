@@ -1,6 +1,7 @@
 // The journeys you saved, as cards of the page Now (docs/look-13.md): which are shown and where, what one says, when its live times are asked for, and what
 // "Remove" and "Undo" do. The cases are those of the iPhone app's SavedCardTests.
 //   node --experimental-test-module-mocks apps/web/tests/test_look_now_saved.mts
+import { resolveSettings } from '../src/settings-store.ts';
 import { create } from '@bufbuild/protobuf';
 import * as PB from '../src/gen/kante/v1/engine_pb.js';
 import { rejects } from 'node:assert/strict';
@@ -34,7 +35,11 @@ import {
   test,
   testAsync,
   withMocks,
+  withRules,
 } from './test-util.mts';
+
+withRules();
+await (await import('../src/rules.ts')).loadRules();
 
 const T = Date.parse('2026-12-27T14:05:00+01:00') / 1000,
   MIN = 60,
@@ -93,7 +98,11 @@ let savedTimes: (s: SavedJourney) => {
 await withMocks(
   [
     ['engine.ts', { KANTE: engine }, SRC_URL],
-    ['settings.ts', { SETTINGS: { prefs: () => ({ walkKmh: 4.7 }), transportations: () => [] } }, SRC_URL],
+    [
+      'settings.ts',
+      { SETTINGS: { prefs: () => ({ walkKmh: 4.7 }), routing: () => resolveSettings({ walkKmh: 4.7 }).options } },
+      SRC_URL,
+    ],
   ],
   async () => {
     ({ savedTimes } = await loadMod('shell/saved-times.ts', SRC_URL));

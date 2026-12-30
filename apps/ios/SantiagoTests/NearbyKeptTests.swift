@@ -6,6 +6,10 @@ import Testing
 
 /// The departures round you that are kept for the next start: what is left of an answer, how old they may be, and that they stay deleted.
 @MainActor @Suite(.serialized) struct NearbyKeptTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     private func defaults() -> UserDefaults {
         let name = "nearby-kept-\(UUID().uuidString)", d = UserDefaults(suiteName: name)!
         d.removePersistentDomain(forName: name)

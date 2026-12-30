@@ -4,6 +4,10 @@ import XCTest
 
 /// The tables of apps/web/tests/test_places_storage.mts for the search's small rules.
 final class SearchFillTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     func testWhatTheArrowFillsIn() {
         let rows: [(String, String, String, SearchKind)] = [
             ("Kramgasse 12", "kramg", "Kramgasse ", .address), ("Kramgasse 12a", "kramg", "Kramgasse ", .address), (

@@ -1124,10 +1124,7 @@ impl App {
         let via_ep = req
             .via
             .iter()
-            .map(|v| match &v.place {
-                Some(p) => self.resolve(&p.clone().into()),
-                None => self.resolve(&wire::PlaceRef { id: Some(v.station.clone()), ..Default::default() }),
-            })
+            .map(|v| self.resolve(&v.place.clone().ok_or("via.place is required")?.into()))
             .collect::<Result<Vec<_>, _>>()?;
         let to_ep = self.resolve(&req.to.clone().map(Into::into).unwrap_or_default())?;
         let onboard = match &req.start {

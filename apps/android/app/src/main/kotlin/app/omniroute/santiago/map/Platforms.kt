@@ -163,8 +163,7 @@ private constructor(
     }
 
     fun edges(id: String): IntRange {
-        val key = id.trim().replaceFirst("st:ch:1:sloid:", "st:Parentch:1:sloid:")
-        val uic = (uicOf(key) ?: key).toIntOrNull() ?: return IntRange.EMPTY
+        val uic = uicOf(id)?.toIntOrNull() ?: return IntRange.EMPTY
         val index = ids.binarySearch(uic)
         return if (index >= 0) first[index] until first[index + 1] else IntRange.EMPTY
     }
@@ -196,7 +195,7 @@ private constructor(
             .setKind(PlaceKind.PLACE_KIND_STATION)
             .setIcon("station")
             .addModes(modeTable[modes[stop].toInt()])
-            .setId(requireNotNull(stationIdOf((timetableIds[ids[stop]] ?: ids[stop]).toString())))
+            .setId(stationIdOf(ids[stop].toString()) ?: ids[stop].toString())
             .setPos(coord(lat[edge] / 100000.0, lng[edge] / 100000.0))
             .apply { if (distance != null) setDistM(distance) }
             .build()
@@ -227,8 +226,6 @@ private constructor(
     }
 
     companion object {
-        /** The timetable has the SZU platforms under Zürich HB and knows no station of their own number. */
-        private val timetableIds = mapOf(8503088 to 8503000)
         private val modeTable =
             listOf(Mode.MODE_RAIL, Mode.MODE_TRAM, Mode.MODE_BUS, Mode.MODE_BOAT, Mode.MODE_CABLEWAY)
 

@@ -26,6 +26,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MapGeometryTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val eastbound = "_e_o~Z_o_|lC?_pR?_pR?_pR?_pR?_pR?_pR?_pR" // 8 points 0.001° apart
     private val start = coord(46.95, 7.44)
     private val finish = coord(46.95, 7.442)

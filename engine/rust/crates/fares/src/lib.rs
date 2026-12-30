@@ -5,7 +5,7 @@ use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
 
-mod day;
+pub mod day;
 mod money;
 mod quote;
 mod shown;
@@ -24,7 +24,7 @@ fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(from: D) ->
 }
 
 /// A trip as the apps keep it. What else they keep of it is not read.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Trip {
     /// The same trip kept twice counts once. Without one it is a trip of its own.
@@ -51,7 +51,7 @@ pub struct Trip {
 }
 
 /// Who travels, as the apps keep it. A value out of its range counts as not said.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Profile {
     /// 16 to 130
@@ -81,7 +81,7 @@ pub struct Profile {
     #[serde(deserialize_with = "lenient")]
     pub saver: Option<Saver>,
 }
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Saver {
     #[serde(deserialize_with = "lenient")]
@@ -98,6 +98,32 @@ pub enum Card {
     Ga,
 }
 impl Profile {
+    pub fn clean(&mut self) {
+        self.age = in_range(self.age, 16, 130);
+        self.months = in_range(self.months, 1, 12);
+        self.group_size = in_range(self.group_size, 1, 4);
+        self.saver = self.saver.and_then(|mut saver| {
+            let positive = |v: &f64| *v > 0.0 && Money::price(Some(*v)).is_some();
+            saver.full = saver.full.filter(positive);
+            saver.half = saver.half.filter(positive);
+            (saver.full.is_some() || saver.half.is_some()).then_some(saver)
+        });
+        self.set_card(self.card());
+    }
+
+    pub fn set_card(&mut self, card: Option<Card>) {
+        self.has_ga = (card == Some(Card::Ga)).then_some(true);
+        self.has_half_fare = card.map(|c| c == Card::HalfFare);
+    }
+
+    /// The price for a history row, and whether it is an estimate.
+    pub fn history_price(&self, trip: &Trip) -> (Option<Money>, bool) {
+        let fares = Fares::of(trip);
+        let reduced = self.card() == Some(Card::HalfFare);
+        let price = fares.at(reduced);
+        (price, reduced && price.is_some() && fares.half.is_none())
+    }
+
     /// None: they have not said. Who has a GA needs no Half Fare.
     pub fn card(&self) -> Option<Card> {
         match (self.has_ga, self.has_half_fare) {
@@ -336,7 +362,7 @@ fn was_made(trip: &Trip, now: i64) -> bool {
 }
 
 /// Two names of a stop are the same where only capitals, spaces around them or the way an accent is written differ.
-fn stop_key(name: &str) -> String {
+pub fn stop_key(name: &str) -> String {
     name.trim().nfc().collect::<String>().to_lowercase()
 }
 

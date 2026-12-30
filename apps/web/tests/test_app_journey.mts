@@ -46,6 +46,7 @@ const mkBus = () => {
 const stub = (names: string[], extra?: Record<string, unknown>) => stubExports(names, extra, anyProxy());
 
 withRules();
+await (await import('../src/rules.ts')).loadRules();
 noOwnVehicle();
 group('App journey UI');
 
@@ -350,7 +351,7 @@ await testAsync('saved-places-ui: bookmark saving, removal, cap, expiry, delay e
     depLL: [7.4391, 46.949] as number[] | undefined,
     s: { from: { quay, planned: T0 + 8 * MIN } },
   };
-  const journey = { conn: {}, steps: [{ type: 'walk' }, ride] };
+  const journey = { conn: { legs: [], parts: [] }, steps: [{ type: 'walk' }, ride] };
   interface FakeBtn {
     on: boolean;
     removed: boolean;
@@ -490,14 +491,8 @@ await testAsync('saved-places-ui: bookmark saving, removal, cap, expiry, delay e
           'from Your location',
         );
         const via = (kanteId: string) => ({ title: 'V', lngLat: [7, 46], kanteId, stayS: 600 });
-        k = keep({ from: YOU, mode: 'dep', at: AT, via: via('st:8507000') });
-        assert(
-          k.j.from.title === 'Your location' &&
-            k.j.from.lngLat.join() === '7.43,46.94' &&
-            k.j.via?.kanteId === 'st:8507000' &&
-            k.j.at === AT,
-          'via at first station',
-        );
+        keep({ from: YOU, mode: 'dep', at: AT, via: via('st:8507000') });
+        assert(!saved.length && toasts.length === 1, 'a via at boarding cannot expose the private starting position');
         eq(
           [
             keep({ from: YOU, mode: 'dep', at: AT, via: via('st:8503000') }).j.via?.kanteId,
@@ -507,8 +502,8 @@ await testAsync('saved-places-ui: bookmark saving, removal, cap, expiry, delay e
         );
         const pin = { title: 'Dropped pin', lngLat: [7.56, 46.48], stayS: 600 };
         viaAt = { i: 0, walk: 'to' };
-        k = keep({ from: YOU, mode: 'dep', at: AT, via: pin });
-        assert(k.j.via?.title === 'Dropped pin' && k.j.from.title === 'Your location', 'via pin before ride');
+        keep({ from: YOU, mode: 'dep', at: AT, via: pin });
+        assert(!saved.length && toasts.length === 1, 'a private start before a via pin stays off disk');
         k = keep({ from: BERN, mode: 'dep', at: AT, via: pin });
         assert(k.j.via?.kanteId === undefined && 'via' in k.j, 'via pin from named start');
         viaAt = { i: 2, walk: 'to' };
@@ -618,6 +613,8 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
           'journey-steps.ts',
           {
             movedOff: (_: object, km: number) => km > 0.1,
+            journeyStart: () => now,
+            journeyEnd: () => now,
             applyLiveTimes: nothing,
             syncEnds: nothing,
             viaStep: () => null,
@@ -820,7 +817,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
         ['state.ts', { journey: journeyJc, searchState: {}, sheet: {}, tracking: {} }],
         ['map.ts', stub(['map'])],
         ['toast.ts', stub(['showToast']), SRC_URL],
-        ['location.ts', stub(['askForCompass', 'gpsOn', 'onPosition', 'onPositionError'])],
+        ['location.ts', stub(['askForCompass', 'gpsOn', 'onPosition', 'onPositionError', 'requestPosition'])],
         ['trip-ends.ts', stub(['setFollowing'])],
         ['journey-map.ts', stub(['jBody', 'jFoot', 'jHandle', 'jHead', 'journeyEl', 'refreshRouteHighlight'])],
         ['tracking.ts', stub(['journeyProgress'])],
@@ -1110,6 +1107,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       ),
   );
 
+  await (await import('../src/rules.ts')).loadRules();
   const { skiSeason } = await import(new URL('extensions/sport-core.ts', SRC_URL).href);
   const { askedAt } = await import(new URL('extensions/ski/route.ts', SRC_URL).href);
   for (const [iso, want] of [
@@ -1154,6 +1152,8 @@ await testAsync('live-engine: features asked for at once when back online, vehic
           [
             'journey-steps.ts',
             stub([
+              'journeyStart',
+              'journeyEnd',
               'applyLiveTimes',
               'syncEnds',
               'viaStep',
@@ -1730,26 +1730,6 @@ await testAsync('location outside Switzerland & swisstopo search labels', async 
         eq(outside(), bef + 1);
       },
     );
-    await withMocks([['maplibre-gl', { Marker }, 'pkg']], async () => {
-      const { parseResult } = await import(new URL('search.ts?p4', APP_URL).href);
-      for (const [label, title, subRe, notRe] of [
-        ['<i>Quartier</i> <b>Bahnhof - Werft</b> (LU) - Luzern', 'Bahnhof - Werft', /Luzern/, /Werft/],
-        ['<i>Fliessgewaesser</i> <b>Aare</b> (BE) - Unterseen,Ringgenberg (BE),Interlaken', null, /Unterseen \+2/],
-        ['<i>Ausfahrt</i> <b>St. Gallen-Winkeln</b> (SG) - St. Gallen', 'St. Gallen-Winkeln', /St\. Gallen/],
-        [
-          '<i>Schul- und Hochschulareal</i> <b>Privatschule SchülerIn & Co.</b> (LU) - Ebikon',
-          'Privatschule SchülerIn & Co.',
-          /Ebikon/,
-        ],
-        ['<i>Ort</i> <b>St-Légier-La Chiésaz</b> (VD) - Blonay - Saint-Légier', null, /Blonay - Saint-Légier/],
-        ['<i>Region</i> <b>Lavaux</b> (VD) - Blonay - Saint-Légier,Vevey,Montreux', null, /Blonay - Saint-Légier \+2/],
-        ['<i>Ort</i> <b>Foo</b> - Bar', null, /Bar/],
-      ] as [string, string | null, RegExp, RegExp?][]) {
-        const r = parseResult({ label, origin: 'gazetteer' });
-        if (title) eq(r.title, title);
-        assert(subRe.test(r.subtitle) && (!notRe || !notRe.test(r.subtitle)), label);
-      }
-    });
   });
 });
 
@@ -1810,7 +1790,13 @@ async function withLocation(
                   [10.5, 47.9],
                 ],
                 LAST_LOCATION_KEY: { set: nothing },
-                map: { on: nothing, getZoom: () => 15, isZooming: () => false, jumpTo: nothing },
+                map: {
+                  on: nothing,
+                  getBounds: () => ({ contains: () => true }),
+                  getZoom: () => 15,
+                  isZooming: () => false,
+                  jumpTo: nothing,
+                },
               },
             ],
             ['toast.ts', { showToast: nothing }, SRC_URL],
@@ -1946,6 +1932,159 @@ await testAsync(
       loc.onPosition(fix(2.35));
       eq(loc.hereLately(), null, 'abroad since');
     }),
+);
+
+await testAsync('invalid, expired, late and low-quality fixes never replace fresh coordinates', () =>
+  withLocation('sample-quality', async ({ loc, fix, pass }) => {
+    for (const p of [fix(7.4, 86401), fix(7.4, -30), fix(7.4, 0, Infinity), fix(181), fix(7.4, 0, -1)])
+      loc.onPosition(p);
+    eq(loc.userLngLat, null);
+    loc.onPosition(fix(7.44));
+    const seen = loc.fixTime();
+    pass(1);
+    loc.onPosition(fix(7.45, 0, 1000));
+    eq(loc.fixTime(), seen);
+    pass(12);
+    loc.onPosition(fix(7.4401, 0, 1000));
+    eq(loc.fixTime(), seen, 'coarse follow evidence cannot displace a precise marker');
+    loc.onPosition(fix(7.45, 4, 5));
+    eq(loc.fixTime(), seen, 'latest tracking observation wins even if hidden');
+    loc.onPositionError({ code: 1 });
+    eq([loc.gpsOn(), loc.hereNow(), loc.hereLately(), loc.userLngLat], [false, null, null, null]);
+  }),
+);
+
+await testAsync(
+  'browser watch starts after permission, retires callbacks, and separates a simulator from the phone',
+  () =>
+    withLocation('geo-watch', async ({ loc, fix, pass }) => {
+      const core = await import(new URL('geo-core.ts', APP_URL).href);
+      const visibility = mkBus(),
+        changes = mkBus(),
+        permission = { state: 'denied', addEventListener: changes.add };
+      const geo = {
+        requested: true,
+        held: true,
+        started: false,
+        sync: undefined as ((restart?: boolean) => void) | undefined,
+        restart: () => geo.sync?.(true),
+      };
+      const watches: ((p: object) => void)[] = [],
+        retired: number[] = [];
+      const browser = {
+        getCurrentPosition: nothing,
+        watchPosition: (ok: (p: object) => void) => watches.push(ok),
+        clearWatch: (id: number) => retired.push(id),
+      };
+      const page = {
+        hidden: false,
+        addEventListener: visibility.add,
+        body: { classList: fakeClassList() },
+        documentElement: { dataset: { page: 'now' }, hasAttribute: () => false },
+      };
+      await withGlobals(
+        {
+          document: page,
+          window: { isSecureContext: true, EARLY_GEO: geo },
+          EARLY_GEO: geo,
+
+          MutationObserver: class {
+            observe = nothing;
+            disconnect = nothing;
+          },
+        },
+        async () => {
+          try {
+            Object.defineProperty(navigator, 'geolocation', { value: browser, configurable: true });
+            Object.defineProperty(navigator, 'permissions', {
+              value: { query: async () => permission },
+              configurable: true,
+            });
+            core.startGeoCore();
+            await tick();
+            geo.held = false;
+            geo.sync?.();
+            eq(watches.length, 0, 'a denied grant never opens a watch');
+            permission.state = 'granted';
+            changes.emit('change');
+            eq(watches.length, 1);
+            watches[0](fix(7.44));
+            eq(loc.hereNow()?.[0], 7.44);
+            page.hidden = true;
+            visibility.emit('visibilitychange');
+            pass(2);
+            watches[0](fix(7.45));
+            eq(loc.hereNow()?.[0], 7.44, 'a retired watch cannot publish late fixes');
+            eq(retired, [1]);
+            page.hidden = false;
+            visibility.emit('visibilitychange');
+            eq(watches.length, 2);
+            const saved = core.LAST_LOCATION_KEY.get();
+            core.simulatePosition({ ...fix(7.46), simulated: true });
+            pass(3600);
+            eq(loc.hereNow()?.[0], 7.46, 'explicitly simulated until restored');
+            eq(core.LAST_LOCATION_KEY.get(), saved);
+            core.restorePosition();
+            eq(loc.userLngLat, null, 'an expired real position cannot reclaim the marker');
+            eq(watches.length, 3);
+            watches[2](fix(7.47));
+            permission.state = 'denied';
+            changes.emit('change');
+            watches[2](fix(7.48));
+            eq([loc.hereNow(), geo.started, retired], [null, false, [1, 2, 3]]);
+          } finally {
+            Reflect.deleteProperty(navigator, 'permissions');
+            core.resetGeoCore();
+          }
+        },
+      );
+    }),
+);
+
+await testAsync('unavailable sensors and failed watch initialization release location waiters', () =>
+  withLocation('geo-unavailable', async () => {
+    const core = await import(new URL('geo-core.ts', APP_URL).href);
+    for (const browser of [
+      undefined,
+      {
+        watchPosition: () => {
+          throw new Error('disabled');
+        },
+      },
+    ]) {
+      const geo = { requested: true, started: false };
+      const page = {
+        hidden: false,
+        addEventListener: nothing,
+        body: { classList: fakeClassList() },
+        documentElement: { dataset: { page: 'now' }, hasAttribute: () => false },
+      };
+      await withGlobals(
+        {
+          window: { isSecureContext: true, EARLY_GEO: geo },
+          EARLY_GEO: geo,
+
+          document: page,
+          MutationObserver: class {
+            observe = nothing;
+            disconnect = nothing;
+          },
+        },
+        async () => {
+          try {
+            Object.defineProperty(navigator, 'geolocation', { value: browser, configurable: true });
+            const waiting = core.whenLocated(10000);
+            core.startGeoCore();
+            await tick();
+            assert(!geo.started && !core.fixComing());
+            assert(await Promise.race([waiting.then(() => true), tick(100).then(() => false)]), 'released immediately');
+          } finally {
+            core.resetGeoCore();
+          }
+        },
+      );
+    }
+  }),
 );
 
 await testAsync('a fix the GPS filter leaves out does not turn the course', async () => {
@@ -2265,10 +2404,11 @@ await testAsync(
       label: '',
       tripId: to,
     });
+    await (await import('../src/rules.ts')).loadRules();
     const { nearbyServices } = await import(new URL('engine-departures.ts', SRC_URL).href);
     await withGlobals(
       {
-        window: {},
+        window: { setTimeout: nothing },
         innerWidth: 1000,
         innerHeight: 800,
         addEventListener: win.add,
@@ -2291,63 +2431,67 @@ await testAsync(
       },
       () =>
         withMocks(
-          stubsFor('home.ts', {
-            'engine-departures.ts': {
-              nearbyServices,
-              KANTE_BOARD: {
-                recent: () => null,
-                load: () => board('public'),
-                nearby: () => board('local'),
+          stubsFor(
+            'home.ts',
+            {
+              'engine-departures.ts': {
+                nearbyServices,
+                KANTE_BOARD: {
+                  recent: () => null,
+                  load: () => board('public'),
+                  nearby: () => board('local'),
+                },
               },
-            },
-            'search-map.ts': { publicMap: () => panned },
-            'now.ts': { nowMs: () => now },
-            'geo.ts': { distM: () => 0 },
-            'util.ts': { fmtDist: () => '0 m' },
-            'journey-steps.ts': { fmtTime: fmtHm },
-            'saved-places.ts': { SAVED_PLACES: { KEY: { onChange: nothing } } },
-            'state.ts': { homeView: {} },
-            'location.ts': { gpsOn: () => false, userLngLat: null },
-            'map.ts': {
-              map: {
-                isMoving: () => false,
-                getCenter: () => ({ toArray: () => [7.44, 46.95] }),
-                getPadding: () => ({}),
-                setPadding: nothing,
-                on: nothing,
+              'search-map.ts': { publicMap: () => panned },
+              'now.ts': { nowMs: () => now },
+              'geo.ts': { distM: () => 0 },
+              'util.ts': { fmtDist: () => '0 m' },
+              'journey-steps.ts': { fmtTime: fmtHm },
+              'saved-places.ts': { SAVED_PLACES: { KEY: { onChange: nothing } } },
+              'state.ts': { homeView: {} },
+              'location.ts': { gpsOn: () => false, userLngLat: null },
+              'map.ts': {
+                map: {
+                  isMoving: () => false,
+                  getCenter: () => ({ toArray: () => [7.44, 46.95] }),
+                  getPadding: () => ({}),
+                  setPadding: nothing,
+                  on: nothing,
+                },
               },
-            },
-            'layers.ts': {
-              LAYERS: {
-                kind: () => ({ open: nothing, out: nothing, close: nothing }),
-                top: () => null,
-                onChange: (f: () => void) => win.add('sync', f),
+              'layers.ts': {
+                LAYERS: {
+                  kind: () => ({ open: nothing, out: nothing, close: nothing }),
+                  top: () => null,
+                  onChange: (f: () => void) => win.add('sync', f),
+                },
               },
+              'platforms.ts': {
+                PLATFORMS: platforms,
+                nearestStops: () => [...platforms.keys()],
+                openBoardById: nothing,
+                startPlatforms: async (a: boolean) =>
+                  void (auto.push(a),
+                  loaded && platforms.set('8507000', { name: 'Bern', edges: [{ ll: [7.44, 46.95] }] })),
+              },
+              'sheet.ts': {
+                h,
+                kBtn,
+                kBadge: () => '',
+                kIcon: () => '',
+                chainIcon: () => '',
+                kSaid: (t: string) => t,
+                moveSheet: nothing,
+                enterSheet: nothing,
+                bindSheet: () => ({ dragging: () => false, reset: nothing, remeasure: nothing }),
+              },
+              'saved-places-ui.ts': { shortcuts: () => '' },
+              'search.ts': { wrap: new HomeEl('div') },
+              'live-vehicles.ts': { platformWord: () => 'Bay' },
+              'trip-ends.ts': { layoutTop: nothing },
             },
-            'platforms.ts': {
-              PLATFORMS: platforms,
-              nearestStops: () => [...platforms.keys()],
-              openBoardById: nothing,
-              startPlatforms: async (a: boolean) =>
-                void (auto.push(a),
-                loaded && platforms.set('8507000', { name: 'Bern', edges: [{ ll: [7.44, 46.95] }] })),
-            },
-            'sheet.ts': {
-              h,
-              kBtn,
-              kBadge: () => '',
-              kIcon: () => '',
-              chainIcon: () => '',
-              kSaid: (t: string) => t,
-              moveSheet: nothing,
-              enterSheet: nothing,
-              bindSheet: () => ({ dragging: () => false, reset: nothing, remeasure: nothing }),
-            },
-            'saved-places-ui.ts': { shortcuts: () => '' },
-            'search.ts': { wrap: new HomeEl('div') },
-            'live-vehicles.ts': { platformWord: () => 'Bay' },
-            'trip-ends.ts': { layoutTop: nothing },
-          }),
+            ['rules.ts', 'refresh-flow.ts'],
+          ),
           async () => {
             const online = async () => (win.emit('online'), await flushAll(), list.textContent);
             (await import(new URL('home.ts?recover', APP_URL).href)).start();
@@ -2393,7 +2537,7 @@ await testAsync(
             eq(
               boards,
               ['local', 'local', 'local', 'local', 'local', 'public'],
-              'only a manual pan permits a server read',
+              'only a manual pan permits loading public files',
             );
           },
         ),
@@ -2565,6 +2709,7 @@ await testAsync(
 );
 
 group('The last way home');
+await (await import('../src/rules.ts')).loadRules();
 await testAsync('warned once, again when it is sooner or gone; asked every minute from the warning on', async () => {
   const at = (hm: string) => fromSwiss(hm < '04' ? '2027-01-14' : '2027-01-13', hm),
     here: [number, number] = [7.44, 46.95];

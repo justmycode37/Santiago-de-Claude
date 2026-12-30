@@ -366,8 +366,8 @@ fun FaresScreen(
                     item(key = "current_journey") {
                         if (extractedJourney != null) {
                             val savedForJourney =
-                                remember(trips, extractedJourney.id) {
-                                    trips.firstOrNull { it.id == extractedJourney.id }
+                                remember(trips, extractedJourney.id, enabled) {
+                                    store.findConfirmed(extractedJourney.id, enabled)
                                 }
                             val previousRouteFare =
                                 remember(store, revision, extractedJourney.from, extractedJourney.to) {
@@ -388,7 +388,7 @@ fun FaresScreen(
                                             extracted = extractedJourney,
                                             fare = full,
                                             halfFare = half,
-                                            preserveExistingFaresWhenBlank = false,
+                                            keeping = enabled,
                                         )
                                     statusBanner =
                                         when (outcome) {
@@ -454,7 +454,7 @@ fun FaresScreen(
                         TravelProfileForm(
                             profile = profile,
                             onSave = { updated ->
-                                val saved = store.saveProfile(updated)
+                                val saved = store.saveProfile(updated, enabled)
                                 statusBanner =
                                     if (saved) "Travel profile saved." else "Could not save your travel profile."
                             },
@@ -482,6 +482,7 @@ fun FaresScreen(
                                         from = mFrom,
                                         to = mTo,
                                         date = mDate,
+                                        keeping = enabled,
                                         fare = mFull,
                                         halfFare = mHalf,
                                     )
@@ -516,7 +517,7 @@ fun FaresScreen(
                             hasHalfFare = profile.hasHalfFare == true,
                             lookup = lookup,
                             onSaveFares = { full, half ->
-                                val ok = store.updateFares(trip.id, full, half)
+                                val ok = store.updateFares(trip.id, full, half, enabled)
                                 statusBanner = if (ok) "Fares saved." else "Could not save fares."
                             },
                             onRemove = {
@@ -1128,7 +1129,7 @@ private fun RecommendationsSection(
                 }
             }
         } else {
-            val months = profile.months?.takeIf { it in 1..12 } ?: 1
+            val months = profile.months ?: 1
             val periodText = if (months == 1) farePhrase("{1} month", 1) else farePhrase("{1} months", months)
             val bestTitle = localizedOfferLabel(best)
 
@@ -1818,8 +1819,8 @@ private fun TravelProfileForm(
                         groupSize = parsedGroup,
                         hasHalfFare = hasHalfFare,
                         covered = covered,
-                        allUnder25 = showYouth && allUnder25,
-                        seniorEligibility = if (parsedAge == 64) seniorEligibility else null,
+                        allUnder25 = allUnder25,
+                        seniorEligibility = seniorEligibility,
                         saver =
                             if (covered && (sFull != null || sHalf != null)) {
                                 SaverQuotes(full = sFull, half = sHalf)
@@ -2019,7 +2020,7 @@ private fun SavedTripItemCard(
             val millis = trip.departure?.let(::parseIsoInstantMillis)
             if (millis != null) "${trip.date} · ${swissHm(millis / 1000L)}" else trip.date
         }
-    val previewFare = if (hasHalfFare) trip.halfFare ?: trip.fare else trip.fare ?: trip.halfFare
+    val previewFare = trip.price
 
     Surface(
         color = colors.settingsCard,

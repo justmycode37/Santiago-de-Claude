@@ -19,12 +19,28 @@ nonisolated struct FareEntry: Equatable, Sendable {
 
     /// It can be kept as it is: empty, or a price.
     func isSound(half: Bool) -> Bool {
-        self[half].amount.map { FareStore.valid($0) != nil } ?? true
+        self[half].amount.map { $0.isFinite && $0 >= 0 } ?? true
     }
     /// A number that is no price (a minus was pasted) and is not on show any more, the other travelcard being chosen: as if it had never been typed. Else it would be
     /// saved as an empty one, and take the price kept before with it.
     mutating func dropUnsound(half: Bool) {
         if !isSound(half: half) { self[half] = Price() }
+    }
+
+    func resolved(saved: FareTrip?, quote: FareQuote?) -> FareQuote? {
+        struct Entry: Encodable {
+            var saved: FareTrip?, quote: FareQuote?, fields: FareQuote
+            var editedFull: Bool, editedHalf: Bool, pending = false
+        }
+        let fields = FareQuote(full: full.amount, halfFare: reduced.amount)
+        let entry = Entry(
+            saved: saved,
+            quote: quote,
+            fields: fields,
+            editedFull: full.isTyped,
+            editedHalf: reduced.isTyped
+        )
+        return Rules.ask(.fares, ["entry": entry])
     }
 
     /// A fare came: a number that was typed stays.
@@ -67,14 +83,13 @@ nonisolated struct FareQuote: Codable, Hashable, Sendable {
     }
 
     static func connectionsURL(_ j: Journey) -> URL? {
-        guard let s = rides(j), var c = URLComponents(string: api + "connections") else { return nil }
-        let (day, time) = TicketLink.swissParts(s[0].dep)
+        struct Query: Decodable { var from: String, to: String, date: String, time: String, limit: String }
+        guard let rides = rides(j), var c = URLComponents(string: api + "connections"),
+              let q = Rules.ask(.fares, ["lookup": ["rides": rides]], as: Query.self) else { return nil }
         c.queryItems = [
-            .init(name: "from", value: s[0].from),
-            .init(name: "to", value: s[s.count - 1].to),
-            .init(name: "date", value: day),
-            .init(name: "time", value: time.replacingOccurrences(of: "_", with: ":")),
-            .init(name: "limit", value: "5")
+            .init(name: "from", value: q.from), .init(name: "to", value: q.to),
+            .init(name: "date", value: q.date), .init(name: "time", value: q.time),
+            .init(name: "limit", value: q.limit)
         ]
         return c.url
     }
@@ -84,12 +99,12 @@ nonisolated struct FareQuote: Codable, Hashable, Sendable {
         struct Question: Encodable { var answer: String, rides: [Ride] }
         guard let rides = rides(j) else { return nil }
         let question = Question(answer: String(decoding: data, as: UTF8.self), rides: rides)
-        return Rules.ask("fares", ["connection": question], as: String.self).map { Data($0.utf8) }
+        return Rules.ask(.fares, ["connection": question], as: String.self).map { Data($0.utf8) }
     }
 
     init?(answer: Data) {
         guard let read = Rules.ask(
-            "fares",
+            .fares,
             ["quote": ["answer": String(decoding: answer, as: UTF8.self)]],
             as: Self.self
         )
@@ -155,7 +170,7 @@ nonisolated struct FareQuote: Codable, Hashable, Sendable {
     static func shown(_ quote: FareQuote?, last: LastFare?, card: Travelcard?) -> Shown? {
         struct Question: Encodable { var quote: FareQuote, last: LastFare?, card: Travelcard? }
         let question = Question(quote: quote ?? FareQuote(full: nil, halfFare: nil), last: last, card: card)
-        return Rules.ask("fares", ["shown": question])
+        return Rules.ask(.fares, ["shown": question])
     }
 
     /// "CHF 12", "CHF 12.40".

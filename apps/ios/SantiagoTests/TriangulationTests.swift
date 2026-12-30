@@ -4,14 +4,16 @@ import XCTest
 
 /// Areas cut into triangles for the station view.
 final class TriangulationTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private typealias XY = SIMD2<Double>
     private func covered(_ rings: [[XY]]) -> Double {
-        let all = rings.flatMap { $0 }
-        return Triangulation.triangles(rings).reduce(0) { s, t in s + abs(Triangulation.area([
-            all[t.0],
-            all[t.1],
-            all[t.2]
-        ])) }
+        let t = Triangulation.triangles(rings)
+        return stride(from: 0, to: t.count, by: 3).reduce(0) { total, i in
+            total + Triangulation.area([t[i], t[i + 1], t[i + 2]])
+        }
     }
 
     func testHolesStayOpen() {

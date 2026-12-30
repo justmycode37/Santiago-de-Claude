@@ -1,8 +1,10 @@
 // The lines worker's part of laying trains on their own tracks (docs/map-terrain.md): it reads the tracks near by and lays the vehicles it is asked about.
 // It fetches only what the page (rail-lay.ts) has just asked for, and never by itself a second time: whether that may be is for the page to say.
+import { openRules } from '../rules-door.ts';
+import { rulesNow } from '../rules.ts';
 import type { LaidWay } from '../live.ts';
-import { HOP_PRECISION, decodePath, type Mode } from '../kante-api.ts';
-import { decodeRailData, PlatformTracks, RailTracks, type RailRawData } from '../rail-tracks.ts';
+import type { Mode } from '../kante-api.ts';
+import { railFile, PlatformTracks, RailTracks, useRailRules } from '../rail-tracks.ts';
 import { BerthTracker, TrackMatched, TrackNet, type LaidWayOutput, type VehicleTrackInput } from '../track-net.ts';
 
 export type RailWayAsk = { text: string; start: number; end: number };
@@ -41,7 +43,7 @@ export type RailVehicleAnswer = {
   point: LngLat | null;
 };
 export type RailAsk =
-  | { type: 'railMeta'; dirUrl: string }
+  | { type: 'railMeta'; dirUrl: string; rules: string }
   | { type: 'railTiles'; dirUrl: string; tiles: string[]; keep: string[] }
   | { type: 'layRail'; vehicles: RailVehicleAsk[] };
 /** `ver`: which tracks it was laid on, one more each time there are others; 0: none yet. */
@@ -54,11 +56,9 @@ export type DeskHost = {
   fetch(url: string): Promise<{ ok: boolean; arrayBuffer(): Promise<ArrayBuffer> }>;
   /** Lets other messages through. */
   pause(): Promise<void>;
-  now(): number;
 };
-/** Milliseconds at a time, so that the streets get through; batches a way is kept after its last use, and ways at most. */
-const SLICE_MS = 12,
-  KEEP_TURNS = 40,
+/** Batches a way is kept after its last use, and ways at most. */
+const KEEP_TURNS = 40,
   MOST_WAYS = 1500;
 
 const unpack = (a: Float64Array): LngLat[] =>
@@ -80,10 +80,9 @@ function shapeOf(parts: readonly (readonly LngLat[] | null | undefined)[], start
 }
 
 export class RailDesk {
-  readonly matched = new TrackMatched();
-  private readonly berths = new BerthTracker();
-  private readonly raw = new Map<string, RailRawData>();
-  private readonly ways = new Map<string, LngLat[]>();
+  private matched?: TrackMatched;
+  private berths?: BerthTracker;
+  private readonly raw = new Map<string, string>();
   private keep = new Set<string>();
   private index: Set<string> | null = null;
   private platforms: PlatformTracks | null = null;
@@ -96,7 +95,11 @@ export class RailDesk {
   }
 
   take(m: RailAsk): Promise<void> {
-    return m.type === 'layRail' ? this.lay(m.vehicles) : m.type === 'railMeta' ? this.meta(m.dirUrl) : this.tiles(m);
+    return m.type === 'layRail'
+      ? this.lay(m.vehicles)
+      : m.type === 'railMeta'
+        ? this.meta(m.dirUrl, m.rules)
+        : this.tiles(m);
   }
   private read<T>(url: string, as: (b: Uint8Array) => T | null): Promise<T | null> {
     return this.host
@@ -106,7 +109,16 @@ export class RailDesk {
       .catch(() => null);
   }
   /** The list of the tiles, and which platform has which track: each for itself, as often as the page asks. */
-  private async meta(dirUrl: string) {
+  private async meta(dirUrl: string, url: string) {
+    if (!this.matched) {
+      try {
+        useRailRules(rulesNow() ?? (await openRules(url)));
+      } catch {
+        return this.host.post({ type: 'railMeta', index: false, platforms: false, ver: 0 });
+      }
+      this.matched = new TrackMatched();
+      this.berths = new BerthTracker();
+    }
     const [index, platforms] = await Promise.all([
       this.index ??
         this.read(
@@ -126,16 +138,34 @@ export class RailDesk {
     this.keep = new Set(keep);
     // (what has gone stays in the tracks until others come: nothing is laid anew for that)
     for (const t of this.raw.keys()) if (!this.keep.has(t)) this.raw.delete(t);
-    let came = false;
+    const added = new Set<string>();
     const got = await Promise.all(
       tiles.map(async (t) => {
         if (this.raw.has(t) || (this.index && !this.index.has(t))) return true;
-        const data = await this.read(`${dirUrl}${t}.bin`, decodeRailData);
-        if (data && this.keep.has(t)) came = !!this.raw.set(t, data);
+        const data = await this.read(`${dirUrl}${t}.bin`, railFile);
+        if (data && this.keep.has(t)) {
+          this.raw.set(t, data);
+          added.add(t);
+        }
         return !!data;
       }),
     );
-    if (came) this.renew(RailTracks.merge(this.raw.values()));
+    if (added.size) {
+      let tracks = RailTracks.merge(this.raw.values());
+      if (!tracks) {
+        // One damaged tile should not discard its neighbours or poison the next retry.
+        for (const t of added) {
+          const checked = RailTracks.merge([this.raw.get(t)!]);
+          if (checked) checked.close();
+          else {
+            this.raw.delete(t);
+            got[tiles.indexOf(t)] = false;
+          }
+        }
+        tracks = RailTracks.merge(this.raw.values());
+      }
+      if (tracks) this.renew(tracks);
+    }
     this.host.post({
       type: 'railTiles',
       done: tiles.filter((_, i) => got[i]),
@@ -145,18 +175,11 @@ export class RailDesk {
   }
   private renew(tracks: RailTracks | null) {
     if (!tracks) return;
+    if (tracks !== this.tracks) this.tracks?.close();
     this.tracks = tracks;
     this.net = new TrackNet(tracks, this.platforms);
-    this.matched.clear();
+    this.matched?.clear();
     this.ver++;
-  }
-  private decoded(text: string) {
-    const hit = this.ways.get(text);
-    if (hit) return hit;
-    if (this.ways.size > 1200) this.ways.clear();
-    const pts = decodePath(text, HOP_PRECISION);
-    this.ways.set(text, pts);
-    return pts;
   }
   /** A batch, some milliseconds at a time. It ends early when the tracks are others by then: the page asks again. */
   private async lay(vehicles: RailVehicleAsk[]) {
@@ -167,35 +190,30 @@ export class RailDesk {
       host.post({ type: 'laidRail', results, ver, last }, transfer);
       [results, transfer] = [[], []];
     };
-    if (!net) return send(true);
-    this.matched.turn++;
-    this.matched.keep(this.matched.turn - KEEP_TURNS, MOST_WAYS);
-    const toWay = (w: RailWayAsk | null) => w && { ...w, pts: this.decoded(w.text) },
-      inputs = vehicles.map(
-        (v): VehicleTrackInput => ({
-          ...v,
-          tripKey: v.key,
-          behind: toWay(v.behind),
-          way: toWay(v.way),
-          onward: v.onward && { dep: v.onward.dep, way: toWay(v.onward.way) },
-        }),
-      ),
-      sides = this.berths.assign(inputs, this.platforms);
-    let since = host.now();
-    for (let i = 0; i < inputs.length && this.ver === ver; i++) {
-      const { key, sig, had } = vehicles[i],
-        out = net.layVehicle(inputs[i], this.matched, sides[i]),
-        ways = [out.behind, out.way, out.onward],
-        shapes = ways.map((w) =>
-          w ? shapeOf([w.pts, w.sideFrom && [w.sideFrom], w.sideTo && [w.sideTo], w.beyond?.start, w.beyond?.end]) : 0,
-        ),
-        shape = shapeOf([out.point && [out.point]], shapeOf([shapes.map((s): LngLat => [s / 1e7, 0])])),
-        [behind, way, onward] = shape === had ? [] : ways.map((w, k) => pack(w, shapes[k], transfer));
-      results.push({ key, sig, shape, laid: shape === had ? null : { behind, way, onward }, point: out.point });
-      if (host.now() - since < SLICE_MS) continue;
+    const { matched, berths } = this;
+    if (!net || !matched || !berths) return send(true);
+    matched.turn++;
+    matched.keep(matched.turn - KEEP_TURNS, MOST_WAYS);
+    const inputs: VehicleTrackInput[] = vehicles.map((v) => ({ ...v, tripKey: v.key }));
+    const sides = berths.assign(inputs, this.platforms);
+    // Yield after each batch, even when matching hits the session cache.
+    for (let i = 0; i < inputs.length && this.ver === ver; i += 4) {
+      const group = net.layVehicles(inputs.slice(i, i + 4), matched, sides.slice(i, i + 4));
+      for (const [j, out] of group.entries()) {
+        const { key, sig, had } = vehicles[i + j],
+          ways = [out.behind, out.way, out.onward],
+          shapes = ways.map((w) =>
+            w
+              ? shapeOf([w.pts, w.sideFrom && [w.sideFrom], w.sideTo && [w.sideTo], w.beyond?.start, w.beyond?.end])
+              : 0,
+          ),
+          shape = shapeOf([out.point && [out.point]], shapeOf([shapes.map((s): LngLat => [s / 1e7, 0])])),
+          [behind, way, onward] = shape === had ? [] : ways.map((w, k) => pack(w, shapes[k], transfer));
+        results.push({ key, sig, shape, laid: shape === had ? null : { behind, way, onward }, point: out.point });
+      }
+      if (i + 4 >= inputs.length) break;
       send(false);
       await host.pause();
-      since = host.now();
     }
     send(true);
   }

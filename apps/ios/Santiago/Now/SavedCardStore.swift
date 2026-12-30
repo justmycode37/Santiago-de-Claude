@@ -10,13 +10,12 @@ final class SavedCardStore {
     @Observable fileprivate final class Record {
         var saved: SavedJourney
         var timeline: JourneyTimeline?
-        var retry = NowRetry()
+        var retry = NowRetry("saved")
         @ObservationIgnored var tried: Double?
-        @ObservationIgnored var turn = 0
         /// It had no answer without the engine, and has not been asked for since that opened.
         @ObservationIgnored var isOwed = false
         /// It is being asked for.
-        @ObservationIgnored var isUnderWay = false
+        var isUnderWay: Bool { retry.pending }
 
         init(_ saved: SavedJourney) {
             self.saved = saved
@@ -25,7 +24,6 @@ final class SavedCardStore {
     }
     @ObservationIgnored private var records: [String: Record] = [:]
     private var pins: JourneyPins
-    @ObservationIgnored private var turn = 0
     @ObservationIgnored private let engine: JourneyEngine
     @ObservationIgnored private let options: () -> Kante_V1_PlanOptions
     @ObservationIgnored private let list: (Date) -> [SavedJourney]
@@ -107,34 +105,31 @@ final class SavedCardStore {
     @discardableResult
     func engineOpened() -> Set<String> {
         for r in records.values where r.retry.isFailing && !r.isUnderWay {
-            (r.retry, r.tried, r.isOwed) = (NowRetry(), nil, true)
+            (r.retry, r.tried, r.isOwed) = (NowRetry("saved"), nil, true)
         }
         return Set(records.filter(\.value.isUnderWay).keys)
     }
 
     /// `but`: not for these.
-    func refresh(all: Bool = false, but others: Set<String> = []) async {
+    func refresh(all: Bool = false, but others: Set<String> = [], online: Bool = true) async {
         #if DEBUG
             if standIn != nil { return }
         #endif
         let at = now(), t = at.timeIntervalSince1970, options = options()
-        turn += 1
-        let current = turn
+        var tasks: [String: (Record, UInt32)] = [:]
         let saved = list(at)
         records = records.filter { saved.contains($0.value.saved) }
         var wasOwed: Set<String> = []
         await withTaskGroup(of: NowAnswer<Update>.self) { group in
             for c in placed(now: t).all where c.says.stage != .there && !others.contains(c.saved.id) {
                 let s = c.saved, r = record(s)
-                guard let timeline = r.timeline, !timeline.rides.isEmpty, !s.j.rides.isEmpty,
-                      all || r.isOwed || r.retry.isDue(secs()) || c.says.isDue(
-                          asked: Self.renewed(s, timeline) ? nil : s.checked,
-                          tried: r.tried,
-                          now: t
-                      )
+                guard let timeline = r.timeline, !timeline.rides.isEmpty, !s.j.rides.isEmpty else { continue }
+                let due = c.says.isDue(asked: Self.renewed(s, timeline) ? nil : s.checked, tried: r.tried, now: t)
+                guard let ticket = r.retry.begin(at: secs(), due: due, force: all || r.isOwed, online: online)
                 else { continue }
+                tasks[s.id] = (r, ticket)
                 if r.isOwed { wasOwed.insert(s.id) }
-                (r.tried, r.turn, r.isOwed, r.isUnderWay) = (t, current, false, true)
+                (r.tried, r.isOwed) = (t, false)
                 group.addTask { [engine] in
                     do {
                         let updated = try await Self.update(timeline, s, engine, options, at)
@@ -143,13 +138,16 @@ final class SavedCardStore {
                 }
             }
             for await a in group {
-                guard let r = records[a.id], r.turn == current else { continue }
-                r.isUnderWay = false
+                guard let (r, ticket) = tasks[a.id], r === records[a.id], r.retry.owns(ticket) else { continue }
                 guard list(now()).contains(r.saved) else { records[a.id] = nil; continue }
-                if Task.isCancelled { (r.tried, r.isOwed) = (nil, wasOwed.contains(a.id)); continue }
+                if Task.isCancelled {
+                    r.retry.finish(ticket, at: secs(), cancelled: true)
+                    (r.tried, r.isOwed) = (nil, wasOwed.contains(a.id))
+                    continue
+                }
                 switch a.result {
                 case .success(let update):
-                    r.retry = NowRetry()
+                    guard r.retry.finish(ticket, at: secs(), allowStore: true)?.store == true else { continue }
                     if case .missing = update { r.timeline = nil }
                     guard case .save(let timeline, let heard) = update,
                           let plan = KeptJourney(timeline, at: at, withLive: true) else { continue }
@@ -161,7 +159,9 @@ final class SavedCardStore {
                     keep(r.saved, new)
                     r.saved = new
                     r.timeline = timeline
-                case .failure(let error): r.retry.miss(error, at: secs())
+                case .failure(let error):
+                    r.retry.finish(ticket, at: secs(), error: error)
+                    if error is CancellationError { r.tried = nil }
                 }
             }
         }

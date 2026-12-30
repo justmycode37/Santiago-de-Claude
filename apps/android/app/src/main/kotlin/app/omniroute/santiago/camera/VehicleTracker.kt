@@ -73,19 +73,17 @@ internal class VehicleTracker : Closeable {
     }
 
     fun labels(now: Long): List<VehicleLabel> {
-        val snapshot = view ?: return emptyList()
-        if (now < at || now / 1000.0 > snapshot.optDouble("visibleUntil", -1.0)) return emptyList()
+        if (view == null || now < at || boxes.isEmpty()) return emptyList()
+        val snapshot = sight.ask("labels", JSONObject().put("at", now / 1000.0)) ?: return emptyList()
         val tracks = snapshot.getJSONArray("tracks")
         val shown = displays ?: return emptyList()
-        val labels = buildList {
+        return buildList {
             for (i in 0 until tracks.length()) {
                 val track = tracks.getJSONObject(i)
                 val box = boxes.getOrNull(track.getInt("index"))?.box ?: continue
-                shown.label(box, track, now)?.let { add(it) }
+                shown.label(box, track)?.let { add(it) }
             }
         }
-        if (labels.count { it.verdict == Verdict.YOURS } <= 1) return labels
-        return labels.map { if (it.verdict == Verdict.YOURS) it.copy(verdict = Verdict.DISPLAY) else it }
     }
 }
 

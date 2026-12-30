@@ -216,6 +216,10 @@ nonisolated enum BusyStation {
 }
 
 struct VehicleBusyTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     /// Nine minutes of the morning of 28 December 2026: no train stands in another, none is torn apart, and none has coaches left out, but for a moment where two come towards each other in a throat.
     @Test(arguments: [
         "bern",

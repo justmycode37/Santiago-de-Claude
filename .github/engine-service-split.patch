@@ -1,0 +1,48 @@
+diff --git a/engine/proto/kante/v1/engine.proto b/engine/proto/kante/v1/engine.proto
+index 774a9fc85..4514e6af1 100644
+--- a/engine/proto/kante/v1/engine.proto
++++ b/engine/proto/kante/v1/engine.proto
+@@ -1,8 +1,13 @@
+ // Kante engine gRPC/gRPC-Web API contract (engine/proto/README.md).
+ syntax = "proto3";
+ package kante.v1;
++// The only service registered on the network.
+ service Engine {
+   rpc GetMeta(MetaRequest) returns (Meta);
++  rpc GetFormation(FormationRequest) returns (Formation);
++}
++// Type descriptors for in-process Rust calls. Never register this service.
++service LocalEngine {
+   rpc Search(SearchRequest) returns (SearchResponse);
+   rpc Reverse(ReverseRequest) returns (Place);
+   rpc Plan(PlanRequest) returns (PlanResponse);
+@@ -11,9 +16,7 @@ service Engine {
+   rpc Departures(DeparturesRequest) returns (DeparturesResponse);
+   rpc GetTrip(TripRequest) returns (Trip);
+   rpc Refresh(RefreshRequest) returns (RefreshResponse);
+-  rpc GetFormation(FormationRequest) returns (Formation);
+   rpc Vehicles(VehiclesRequest) returns (VehiclesResponse);
+-  rpc StreamVehicles(StreamVehiclesRequest) returns (stream VehiclesResponse);
+   rpc Due(DueRequest) returns (DueResponse);
+   rpc Identify(IdentifyRequest) returns (IdentifyResponse);
+   rpc Match(MatchRequest) returns (MatchResponse);
+@@ -427,9 +430,6 @@ message VehiclesRequest {
+   BBox bbox = 1;
+   optional uint32 t = 2;
+ }
+-message StreamVehiclesRequest {
+-  BBox bbox = 1;
+-}
+ message VehiclesResponse {
+   uint32 t = 1;
+   repeated Vehicle vehicles = 2;
+@@ -717,7 +717,8 @@ message Offer {
+   uint32 outside_ms = 8;
+ }
+ message Via {
+-  string station = 1;
++  reserved 1;
++  reserved "station";
+   uint32 stay_s = 2;
+   PlaceRef place = 3;
+ }

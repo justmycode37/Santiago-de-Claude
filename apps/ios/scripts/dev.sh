@@ -189,6 +189,11 @@ sys.exit(d["failedTests"] > 0)' "$1.json" "$2" "${ended:-1}" ${3+"$3"} 2>&1
 cmd="${1:-}"
 shift || true
 case "$cmd" in
+  gen | build | archive | starts | test | test-all)
+    node "$here/scripts/generate-proto.mjs" || built 1
+    ;;
+esac
+case "$cmd" in
   gen) cd "$here" && xcodegen --quiet ;;
   reboot) # both simulators, each when nobody uses it: takes away a system prompt that lies over every picture
     for s in A B; do
@@ -210,7 +215,7 @@ case "$cmd" in
     xcb -configuration Release -destination 'generic/platform=iOS' -archivePath "$out" CODE_SIGNING_ALLOWED=NO archive | sed 's/ARCHIVE/BUILD (archive)/' | summary
     a="$out/Products/Applications/Santiago.app"
     [ -d "$a" ] || exit 1
-    for f in PrivacyInfo.xcprivacy Assets.car Info.plist PlugIns/SantiagoWidgets.appex/{SantiagoWidgets,PrivacyInfo.xcprivacy,platforms.bin,journey-line-colors.json} PlugIns/SantiagoShare.appex/{SantiagoShare,PrivacyInfo.xcprivacy}; do [ -e "$a/$f" ] || echo "MISSING: $f"; done
+    for f in PrivacyInfo.xcprivacy Assets.car Info.plist PlugIns/SantiagoWidgets.appex/{SantiagoWidgets,PrivacyInfo.xcprivacy,platforms.bin} PlugIns/SantiagoShare.appex/{SantiagoShare,PrivacyInfo.xcprivacy}; do [ -e "$a/$f" ] || echo "MISSING: $f"; done
     for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName ITSAppUsesNonExemptEncryption; do
       printf '%s: ' "$k"
       plutil -extract "$k" raw "$a/Info.plist"
@@ -242,7 +247,7 @@ case "$cmd" in
     }
     xcrun simctl terminate "$id" $bundle 2>/dev/null
     saved=$(python3 -c 'import json
-at = lambda role, title, lat, lon: {"id": role, "role": role, "t": 1, "p": {"title": title, "sub": "Bern", "kind": "address", "origin": "address", "lat": lat, "lon": lon}}
+at = lambda role, title, lat, lon: {"id": role, "role": role, "t": 1, "p": {"title": title, "sub": "Bern", "kind": "address", "origin": "address", "ll": [lon, lat]}}
 print(json.dumps({"v": 1, "items": [at("home", "Länggassstrasse 12", 46.9527, 7.4325), at("work", "Bundesplatz 3", 46.9466, 7.4441)]}).encode().hex())')
     gone=0 n=0
     for loc in 46.9490,7.4390 46.9490,7.4390 46.9490,7.4390 46.9490,7.4390 46.9490,7.4390 46.0000,7.9900; do

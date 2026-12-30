@@ -62,11 +62,9 @@ extension ScanSession {
             }
             return out
         }
-        let ev = evidence(c.uic), how = clash != nil ? nil : recognised(c, now), seen = edge(c, now),
-            stand = pos != nil ? standing(
-                c,
-                seen
-            ) : nil
+        let ev = evidence(c.uic), result = inspect(c, now)
+        let how = clash != nil ? nil : result?.how, seen = result?.edge
+        let stand = pos != nil ? standing(c, seen) : nil
         var route = plan
         let live = plan.flatMap { r in routeLive.flatMap { $0.key == r.key && $0.found ? $0 : nil } }
         if let e = live?.edge { (route!.edge, route!.exact) = (e, live!.exact) }

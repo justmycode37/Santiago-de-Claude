@@ -1,8 +1,7 @@
 import Foundation
 import Synchronization
 
-/// The engine in the app: answers questions as the server does, with the server's live data. What is to be done when is said by its session, the same in
-/// every app (engine/rust/crates/client/src/session.rs); here are the network, and the files that are kept for the time without it.
+/// Drives the shared Rust session and performs the file and network I/O it requests.
 actor LocalEngine {
     enum Answer: Equatable, Sendable {
         /// `isLive`: with the server's live data, not by the timetable alone.
@@ -13,8 +12,6 @@ actor LocalEngine {
         case notYet
         /// All that is missing are the ways for few stairs and none.
         case noWays(Ways)
-        /// Only the server can answer this.
-        case servers
     }
     /// The ways for few stairs and none: `held`, they are missing and are not being loaded.
     enum Ways: Int, Sendable { case held, loading, there }
@@ -75,9 +72,9 @@ actor LocalEngine {
     /// So are the ways without stairs, until the app ends.
     private var mayLoadWays = false
 
-    /// The app has yet to say whether it opens it (`isInFront`): who asks without a server waits for that.
-    private var isSoon = true, isNeeded = false
-    private var pause: Task<Void, Never>?, early: [UInt64: AsyncStream<Void>.Continuation] = [:]
+    /// A query at launch waits for the first foreground or background event.
+    private var isSoon = true
+    private var early: [UInt64: AsyncStream<Void>.Continuation] = [:]
     private var session: (any EngineSession)?
     private var isGoing = false, waking: Task<Void, Never>?
     private var waiting: [UInt64: CheckedContinuation<Answer, Never>] = [:], ids: UInt64 = 0
@@ -105,15 +102,7 @@ actor LocalEngine {
         if !on || !isReady { see { $0.front(on, leftAlone: leftAlone) } }
         tell { $0.front(on, $1) }
         for signal in early.values { signal.finish() }
-        (isSoon, isNeeded, pause, early) = (false, false, nil, [:])
-    }
-    /// Before `isInFront`: so long goes by, unless somebody asks who has no server.
-    func notYet(_ s: Double) async {
-        isSoon = true
-        guard !isNeeded else { return }
-        let pause = Task { _ = try? await Task.sleep(for: .seconds(s)) }
-        self.pause = pause
-        await withTaskCancellationHandler { await pause.value } onCancel: { pause.cancel() }
+        (isSoon, early) = (false, [:])
     }
     /// The phone has too little memory: it gives back what it can, and is closed until the app comes to the front again if that was not enough.
     func memoryIsShort() {
@@ -167,8 +156,6 @@ actor LocalEngine {
         let end = parts.clock() + s
         var left = tries
         while !Task.isCancelled {
-            // (before the page is drawn: who has no server does not wait for that)
-            if isSoon { isNeeded = true; pause?.cancel() }
             if stand == .offline, left > 0, session != nil {
                 left -= 1
                 // (many ask at the same time, and again and again: what was asked just now is for all of them)
@@ -212,7 +199,7 @@ actor LocalEngine {
         tell { $0.prepare(request, wakes: false, $1) }
     }
 
-    /// - Parameter alone: the server does not answer, so by the timetable alone where there is no live data
+    /// - Parameter alone: allow a timetable result when live data is unavailable
     func ask(_ method: String, _ request: Data, alone: Bool,
              opened: AsyncStream<Void>.Continuation? = nil) async -> Answer
     {
@@ -220,8 +207,6 @@ actor LocalEngine {
         ids += 1
         let id = ids
         if alone, isSoon {
-            isNeeded = true
-            pause?.cancel()
             let signal = AsyncStream<Void>.makeStream()
             early[id] = signal.continuation
             var events = signal.stream.makeAsyncIterator()

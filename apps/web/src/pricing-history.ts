@@ -1,7 +1,6 @@
 // Confirmed trip history and traveller fare profile (Half Fare, age, group, saver) in localStorage.
-import { rulesNow } from './rules.ts';
-import { defineKey, jsonKey } from './store.ts';
-import { swissDate } from './swiss-time.ts';
+import { rulesNow, rulesReady } from './rules.ts';
+import { textKey } from './store.ts';
 export interface TicketFare {
   fare?: number | null;
   halfFare?: number | null;
@@ -18,7 +17,6 @@ export interface SavedPricingTrip extends TicketFare {
   to: string;
   date: string;
   departure?: string;
-  confirmed?: boolean;
   dummy?: boolean;
 }
 export interface PricingProfile {
@@ -26,14 +24,14 @@ export interface PricingProfile {
   months?: number;
   groupSize?: number;
   hasHalfFare?: boolean;
+  hasGA?: boolean;
   covered?: boolean;
   allUnder25?: boolean;
   seniorEligibility?: boolean;
   saver?: { full: number | null; half: number | null };
 }
 type PricingProfilePatch = { [K in keyof PricingProfile]?: PricingProfile[K] | null };
-const keepingListeners = new Set<() => void>(),
-  dateKey = (date: Date) => swissDate(date.getTime());
+const keepingListeners = new Set<() => void>();
 let tracking: () => boolean | undefined = () => undefined;
 const keepingChanged = () => {
   for (const fn of [...keepingListeners])
@@ -47,155 +45,75 @@ export function keepTripsWhen(on: (() => boolean | undefined) | null) {
   tracking = on || (() => undefined);
   keepingChanged();
 }
-const fareValue = (v: number | null | undefined) => (Number.isFinite(v) && v! >= 0 ? v! : null);
-const INT_FIELDS = [
-  ['age', 16, 130],
-  ['months', 1, 12],
-  ['groupSize', 1, 4],
-] as const;
-const BOOL_FIELDS = ['hasHalfFare', 'covered', 'allUnder25', 'seniorEligibility'] as const;
-function cleanProfile(v: PricingProfilePatch = {}) {
-  const r: PricingProfile = {},
-    full = fareValue(v.saver?.full),
-    half = fareValue(v.saver?.half);
-  for (const [k, min, max] of INT_FIELDS) if (Number.isInteger(v[k]) && v[k]! >= min && v[k]! <= max) r[k] = v[k]!;
-  for (const k of BOOL_FIELDS) if (typeof v[k] === 'boolean') r[k] = v[k];
-  if (full! > 0 || half! > 0) r.saver = { full: full! > 0 ? full : null, half: half! > 0 ? half : null };
-  return r;
+void rulesReady.then(keepingChanged);
+
+const keys = { trips: textKey('pricing-trip-history-v1'), profile: textKey('pricing-profile-v1') };
+const damaged = { trips: textKey('pricing-trip-history-v1.damaged'), profile: textKey('pricing-profile-v1.damaged') };
+interface Ledger {
+  trips: SavedPricingTrip[];
+  profile: PricingProfile;
+  card: 'none' | 'half-fare' | 'ga' | null;
+  found: SavedPricingTrip | null;
+  outcome: 'saved' | 'updated' | 'duplicate';
+  hasDummy: boolean;
+  writes: { target: keyof typeof keys; data: string | null }[];
+  damagedProfile: boolean;
+  damagedTrips: boolean;
+  clearDamage: boolean;
 }
-const PROFILE_KEY = jsonKey<PricingProfile>('pricing-profile-v1', {
-  clean: (v) => cleanProfile((v ?? {}) as PricingProfilePatch),
-  default: () => ({}),
-  empty: (p) => !Object.keys(p).length,
-});
-const profile = (): PricingProfile => PROFILE_KEY.get(),
-  saveProfile = (patch: PricingProfilePatch) => PROFILE_KEY.set(cleanProfile({ ...profile(), ...patch }));
-const instant = (v: unknown) =>
-  typeof v === 'string' && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : v;
-function tripId({ from, to, departure, rides }: Partial<PricingTrip>) {
-  if (
-    typeof from !== 'string' ||
-    !from.trim() ||
-    typeof to !== 'string' ||
-    !to.trim() ||
-    departure == null ||
-    !Array.isArray(rides) ||
-    !rides.length
-  )
-    return null;
-  const date = new Date(departure),
-    times = rides.map((r) => (Array.isArray(r) ? r.map((x, k) => (k === 3 ? instant(x) : x)) : r));
-  return Number.isFinite(date.getTime()) ? JSON.stringify([from, to, date.toISOString(), times]) : null;
-}
-const isSavedTrip = (t: unknown): t is SavedPricingTrip =>
-  ((o) =>
-    !!o &&
-    o.confirmed !== false &&
-    typeof o.id === 'string' &&
-    typeof o.from === 'string' &&
-    typeof o.to === 'string' &&
-    typeof o.date === 'string')(t as SavedPricingTrip | null);
-const TRIPS_KEY = defineKey<SavedPricingTrip[]>('pricing-trip-history-v1', {
-  parse(raw) {
-    const trips = JSON.parse(raw);
-    return !Array.isArray(trips)
-      ? undefined
-      : trips.filter(isSavedTrip).map((saved) => {
-          let id = saved.id,
-            dep = saved.departure;
-          try {
-            const [from, to, departure, rides] = JSON.parse(saved.id);
-            id = tripId({ from, to, departure, rides }) || saved.id;
-            if (!dep && Number.isFinite(Date.parse(departure))) dep = new Date(Date.parse(departure)).toISOString();
-          } catch {}
-          return dep ? { ...saved, id, departure: dep } : { ...saved, id };
-        });
-  },
-  serialize: (trips) => (trips.length ? JSON.stringify(trips) : null),
-  default: () => [],
-});
-const list = (): SavedPricingTrip[] => TRIPS_KEY.get(),
-  save = (trips: SavedPricingTrip[]) => TRIPS_KEY.set(trips);
-const findConfirmed = (trip: PricingTrip) =>
-  ((id) => (id ? list().find((item) => item.id === id) || null : null))(tracking() ? tripId(trip) : null);
-function confirm(trip: Partial<PricingTrip> = {}) {
-  const id = tracking() ? tripId(trip) : null;
-  if (!id) return 'unavailable';
-  const trips = list(),
-    existing = trips.find((item) => item.id === id),
-    fare = fareValue(trip.fare),
-    halfFare = fareValue(trip.halfFare);
-  if (existing) {
-    if (existing.fare === fare && existing.halfFare === halfFare) return 'duplicate';
-    Object.assign(existing, { fare, halfFare });
-    return save(trips) ? 'updated' : 'unavailable';
+function ledger(action: object = { op: 'read' }): Ledger | null {
+  const rules = rulesNow();
+  if (!rules) return null;
+  const trips = keys.trips.get(),
+    profile = keys.profile.get();
+  const result = rules<Ledger | null>('fares', {
+    ledger: { trips, profile, keeping: tracking() === true, tools: true, action },
+  });
+  if (!result) return null;
+  if (!result.clearDamage && result.writes.length) {
+    if (result.damagedTrips && !damaged.trips.set(trips)) return null;
+    if (result.damagedProfile && !damaged.profile.set(profile)) return null;
   }
-  const d = new Date(trip.departure!);
-  return save([
-    { id, from: trip.from!, to: trip.to!, date: dateKey(d), departure: d.toISOString(), fare, halfFare },
-    ...trips,
-  ])
-    ? 'saved'
-    : 'unavailable';
+  for (const { target, data } of result.writes) if (!keys[target].set(data)) return null;
+  if (result.clearDamage && (!damaged.trips.remove() || !damaged.profile.remove())) return null;
+  return result;
 }
-/** What the last trip from here to there cost (docs/fares.md); nothing before the shared rules are loaded. */
+const list = () => ledger()?.trips ?? [];
+const profile = () => ledger()?.profile ?? {};
+function findConfirmed(trip: PricingTrip) {
+  if (!trip.departure) return null;
+  const id = rulesNow()?.<{ id: string } | null>('fares', { identify: trip })?.id;
+  return id ? (ledger({ op: 'find', id })?.found ?? null) : null;
+}
+function confirm(trip: PricingTrip) {
+  if (!trip.departure) return 'unavailable';
+  return (
+    ledger({ op: 'confirm', trip, prices: { fare: trip.fare, halfFare: trip.halfFare } })?.outcome ?? 'unavailable'
+  );
+}
 function routeFare(from: string, to: string): (TicketFare & { date: string }) | null {
   if (tracking() !== true) return null;
   return rulesNow()?.('fares', { 'last-paid': { trips: list(), from, to, now: Date.now() } }) ?? null;
 }
-function setDummy(on: boolean) {
-  const trips = list().filter((trip) => !trip.dummy);
-  if (on)
-    for (let back = 1; back <= 28; back++) {
-      const day = new Date();
-      day.setDate(day.getDate() - back);
-      if (day.getDay() !== 0 && day.getDay() !== 6)
-        for (const [hour, from, to] of [
-          [17, 'Zürich HB', 'Bern'],
-          [7, 'Bern', 'Zürich HB'],
-        ] as const) {
-          day.setHours(hour, 32, 0, 0);
-          const departure = day.toISOString();
-          trips.push({
-            id: JSON.stringify([from, to, departure, [['dummy']]]),
-            from,
-            to,
-            date: dateKey(day),
-            departure,
-            fare: 56,
-            halfFare: 28,
-            dummy: true,
-          });
-        }
-    }
-  return save(trips.sort((a, b) => String(b.departure).localeCompare(String(a.departure))));
-}
 export const PRICING_HISTORY = {
   keeping: (): boolean => tracking() === true,
-  setDummy,
+  setDummy: (on: boolean) => !!ledger({ op: 'dummy', on, now: Date.now() }),
   list,
-  dateKey,
   confirm,
   findConfirmed,
   profile,
+  card: () => ledger()?.card ?? null,
   routeFare,
   keepingChanged,
-  hasDummy: (): boolean => list().some((trip) => trip.dummy),
-  setProfile: (patch: PricingProfilePatch) =>
-    tracking() === true && !!patch && typeof patch === 'object' ? saveProfile(patch) : false,
-  setHalfFare: (confirmed: boolean) => typeof confirmed === 'boolean' && saveProfile({ hasHalfFare: confirmed }),
-  update(id: string, { fare, halfFare }: TicketFare): boolean {
-    const trips = tracking() === true ? list() : [];
-    return (
-      trips.some((t) => t.id === id) &&
-      save(trips.map((t) => (t.id === id ? { ...t, fare: fareValue(fare), halfFare: fareValue(halfFare) } : t)))
-    );
-  },
-  remove: (id: string): boolean => save(list().filter((trip) => trip.id !== id)),
-  clear: (): boolean => save([]),
+  hasDummy: () => ledger()?.hasDummy ?? false,
+  setProfile: (value: PricingProfilePatch) => !!ledger({ op: 'profile', value }),
+  setHalfFare: (on: boolean) => !!ledger({ op: 'card', card: on ? 'half-fare' : 'none' }),
+  update: (id: string, prices: TicketFare) => !!ledger({ op: 'update', id, prices }),
+  remove: (id: string) => !!ledger({ op: 'remove', id }),
+  clear: () => !!ledger({ op: 'clear' }),
   onChange: (fn: () => void): (() => void) => {
     keepingListeners.add(fn);
-    const stop = [() => keepingListeners.delete(fn), TRIPS_KEY.onChange(fn), PROFILE_KEY.onChange(fn)];
+    const stop = [() => keepingListeners.delete(fn), keys.trips.onChange(fn), keys.profile.onChange(fn)];
     return () => stop.forEach((s) => s());
   },
 };

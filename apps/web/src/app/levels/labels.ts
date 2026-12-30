@@ -1,5 +1,6 @@
 // What there is to read on the level that is shown, after the iPhone's LevelsMapLayer.swift: the numbers of its platforms, its sectors, passages, ways out and shops, at the height of its floor. MapLibre writes on
 // the land only, so these are pictures in a WebGL layer of their own. And what the map writes on the land there is out of the way as long as one looks under it.
+import { platformKey } from '../../station-identity.ts';
 import type * as maplibregl from 'maplibre-gl';
 import type { FilterSpecification, GeoJSONSource } from 'maplibre-gl';
 import { currentTheme } from '../../theme.ts';
@@ -417,7 +418,10 @@ function tap(p: { x: number; y: number }) {
   }
   if (!best) return null;
   const { sign } = best.m,
-    i = sign.kind === 'platform' ? (PLATFORMS.get(sign.stop!)?.edges.findIndex((e) => e.ref === sign.text) ?? -1) : -1;
+    i =
+      sign.kind === 'platform'
+        ? (PLATFORMS.get(sign.stop!)?.edges.findIndex((e) => e.key === platformKey(sign.text)) ?? -1)
+        : -1;
   return { d: best.d, open: () => void openPlatform({ properties: { id: sign.stop!, i: i < 0 ? null : i } }) };
 }
 

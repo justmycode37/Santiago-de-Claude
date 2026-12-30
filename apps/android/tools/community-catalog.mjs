@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { webValue } from './web-source.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)));
-const [glyphs, groups, aliases, colors] = ['GLYPHS', 'GROUPS', 'SEARCH_ALIASES', 'COLORS'].map((name) =>
+const aliases = JSON.parse(fs.readFileSync(path.join(root, 'shared/search-aliases.json'), 'utf8'));
+const [glyphs, groups, colors] = ['GLYPHS', 'GROUPS', 'COLORS'].map((name) =>
   webValue(root, 'apps/web/src/map-layers.ts', name),
 );
 

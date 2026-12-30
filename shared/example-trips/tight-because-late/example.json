@@ -36,7 +36,8 @@
         "boards": "08:19",
         "platform": "Platform 4",
         "late": 7,
-        "flag": "Tight connection"
+        "flag": "Tight connection",
+        "gap": "3 min"
       },
       {
         "says": "Leave in 27 min",
@@ -50,7 +51,8 @@
           "S5"
         ],
         "boards": "08:34",
-        "platform": "Platform 2"
+        "platform": "Platform 2",
+        "gap": "12 min"
       },
       {
         "leaves": "09:10",
@@ -62,7 +64,8 @@
           "IR 66"
         ],
         "boards": "09:12",
-        "platform": "Platform 4"
+        "platform": "Platform 4",
+        "gap": "10 min"
       },
       {
         "leaves": "09:32",
@@ -74,7 +77,8 @@
           "S5"
         ],
         "boards": "09:34",
-        "platform": "Platform 2"
+        "platform": "Platform 2",
+        "gap": "12 min"
       },
       {
         "leaves": "10:10",
@@ -86,7 +90,8 @@
           "IR 66"
         ],
         "boards": "10:12",
-        "platform": "Platform 4"
+        "platform": "Platform 4",
+        "gap": "10 min"
       },
       {
         "leaves": "10:32",
@@ -99,7 +104,8 @@
           "S5"
         ],
         "boards": "10:34",
-        "platform": "Platform 2"
+        "platform": "Platform 2",
+        "gap": "12 min"
       }
     ],
     "first": 1,
@@ -168,16 +174,6 @@
           "timetableOnly": true
         }
       ]
-    }
-  },
-  "own": {
-    "android": {
-      "trips.0.gap": "3 min",
-      "trips.1.gap": "12 min",
-      "trips.2.gap": "10 min",
-      "trips.3.gap": "12 min",
-      "trips.4.gap": "10 min",
-      "trips.5.gap": "12 min"
     }
   }
 }

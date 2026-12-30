@@ -1,5 +1,4 @@
-// The team's engine as a library: the server's own answering code over those parts of the timetable and the map that a
-// question needs (engine/rust/crates/client, src/ffi.rs).
+// Shared on-device engine (engine/rust/crates/client/src/ffi.rs).
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -26,7 +25,6 @@ enum {
   KANTE_NOT_NOW = 8,    // no answer to `id`: something is missing that cannot be had now, a file or live data (unless `alone`). `code` 0: asking
                         // again changes nothing, 1: not ready yet, 2: only the footpaths for few stairs and none are missing, and on their way, 3: those are
                         // missing and not being loaded
-  KANTE_SERVERS = 9,    // no answer to `id`: only the server has it
   KANTE_STATE = 10,     // `code` 0: closed, 1: open, 2: asleep (it has no memory, and opens with the next question)
   KANTE_TIDY = 11,      // what is kept of other releases than `data` may go, and of very many files those not used for long
   KANTE_LOG = 12,       // `data` for the log
@@ -38,7 +36,7 @@ enum {
 typedef struct { int32_t kind, code; uint64_t id; int64_t ms; uint8_t *data; size_t len; } KanteTask;
 
 /// `folder`: for what it unpacks (100 MB, `<release>/*.kept` and `*.sum`), read by the system where it lies: that takes no memory of the app. `noted`: what
-/// KANTE_NOTE said, or null. `ways`: a question that needs more ways of the map than this is for the server (100,000 take about 100 MB while it is worked
+/// KANTE_NOTE said, or null. `ways`: maximum number of map ways used by a query (100,000 take about 100 MB while it is worked
 /// out); 0: 300,000.
 KanteSession *kante_session_new(const char *folder, const uint8_t *noted, size_t len, size_t threads, size_t ways, int64_t now);
 void kante_session_free(KanteSession *);
@@ -47,7 +45,7 @@ void kante_session_front(KanteSession *, bool on, int64_t now);
 /// Where it could not be opened: it tries again. `online`: the device has a connection again.
 void kante_session_again(KanteSession *, bool online, int64_t now);
 void kante_session_memory_is_short(KanteSession *, int64_t now);
-/// `method`: of the API. `alone`: the server does not answer, the timetable alone will do.
+/// `method`: of the API. `alone`: the timetable alone will do.
 void kante_session_ask(KanteSession *, uint64_t id, const char *method, const uint8_t *request, size_t len, bool alone, int64_t now);
 /// `request`: a PlanRequest whose places are likely to be asked for. `wakes`: also when it is asleep.
 void kante_session_prepare(KanteSession *, const uint8_t *request, size_t len, bool wakes, int64_t now);

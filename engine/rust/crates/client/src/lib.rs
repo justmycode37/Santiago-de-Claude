@@ -1,4 +1,4 @@
-//! The engine in a browser or in the iPhone app: the server's own answering code (`kante-answer`) over the timetable of the whole country
+//! The engine in a browser or on a phone: the shared query implementation (`kante-answer`) over the timetable of the whole country
 //! and those parts of the map that a question needs.
 use anyhow::{bail, ensure, Context, Result};
 use kante_answer::{answers, file, overlay::Overlay, pb, state::Moved, App, Finite, Status};
@@ -16,17 +16,17 @@ pub mod ground;
 pub mod pack;
 mod places;
 pub mod session;
+mod suggest;
 use ground::{Square, Tile};
 use places::Local;
 
 /// Of the files: a program reads only those of its own format. One more with every change to what is in them.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 /// Ways kept from one question to the next: in the network, a town, as all of it is put together anew when a square
 /// comes in; and unpacked.
 const WAYS_JOINED: usize = 15_000;
 const WAYS_KEPT: usize = 40_000;
-/// A question that needs more of the map than this is for the server, before this device has no memory left. Every hundredth trip does,
-/// between two cities mostly.
+/// Bound the working set of a single query, including long intercity walks.
 const WAYS_AT_MOST: usize = 300_000;
 /// Lines of rides, in blocks.
 const SHAPES_KEPT: usize = 12;
@@ -279,7 +279,7 @@ impl Engine {
                         };
                         *(if rest == "few" { &mut self.app.fp_few } else { &mut self.app.fp_step_free }) = paths;
                     }
-                    "near" | "search" => self.places.add(name, data, self.release)?,
+                    "near" | "search" | "kinds" | "suggest" => self.places.add(name, data, self.release)?,
                     _ => bail!("no such file"),
                 }
             }
@@ -312,6 +312,17 @@ impl Engine {
 
     /// `method`: a call of the API that needs nothing but the timetable, the map and the live data.
     pub fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer> {
+        if method == suggest::METHOD {
+            return self.places.suggest(to(request)?);
+        }
+        // Offline sessions may skip the first, exact attempt. Reuse its page
+        // when resident, without waiting for an optional download or
+        // interrupting a resumable search on the ordinary text shards.
+        if method == "Search" && self.was.is_none() {
+            if let answer @ Answer::Done(_) = self.places.suggest(to(request)?)? {
+                return Ok(answer);
+            }
+        }
         let answer = self.go_on(method, request);
         if answer.is_err() {
             self.give_up();
@@ -336,11 +347,11 @@ impl Engine {
                 self.stale = true;
                 self.join()?;
                 self.drop_question();
-                return Ok(Answer::Wants(vec![kante_search::near::ELSEWHERE.into()]));
+                return Ok(Answer::Wants(vec![kante_search::near::OUTSIDE_COVERAGE.into()]));
             }
             self.join()?;
             self.ground.take();
-            if self.profiles.0.is_some() && self.profiles.0 != self.profiles.1 {
+            if method != "Search" && self.profiles.0.is_some() && self.profiles.0 != self.profiles.1 {
                 self.ground.want("live/profiles".into());
             }
             note("ask");
@@ -574,16 +585,9 @@ fn answer(app: &App, method: &str, request: &[u8]) -> Result<Result<Vec<u8>, Sta
         "Match" => bytes(answers::match_trip(app, to(request)?).map(|f| f(app))),
         "Due" => bytes(answers::due(app, to(request)?).map(|f| f(app))),
         "Identify" => bytes(answers::identify(app, to(request)?).map(|f| f(app))),
-        "Refresh" => bytes(answers::refresh(app, to(request)?, true).and_then(|f| f(app))),
+        "Refresh" => bytes(answers::refresh(app, to(request)?).and_then(|f| f(app))),
         "Reverse" => bytes(answers::reverse(app, to::<pb::ReverseRequest>(request)?)),
-        "Search" => {
-            let asked: pb::SearchRequest = to(request)?;
-            // Places of a kind are only in the server's index.
-            if let (false, Some(ground)) = (asked.tags.is_empty(), &app.ground) {
-                ground.want(kante_search::near::ELSEWHERE.into());
-            }
-            bytes(answers::search(app, asked))
-        }
+        "Search" => bytes(answers::search(app, to(request)?)),
         _ => bail!("{method} is not answered here"),
     }
 }
@@ -728,7 +732,6 @@ mod web {
                     Said::Later => Task { id, code: "Later".into(), ..of("none") },
                     Said::PathsLater => Task { id, code: "PathsLater".into(), ..of("none") },
                     Said::PathsHeld => Task { id, code: "PathsHeld".into(), ..of("none") },
-                    Said::Servers => Task { id, ..of("servers") },
                 }
             }
             Do::State(s) => of(match s {
@@ -908,6 +911,133 @@ mod tests {
     fn engine() -> Engine {
         engine_with(Default::default())
     }
+    #[test]
+    fn exact_typeahead_uses_only_public_unbiased_inputs_and_matches_full_search() {
+        let mut tt = two_stops();
+        tt.stations[0].name = "Bern".into();
+        tt.stations[1].name = "Zürich HB".into();
+        let mut e = engine_with(tt);
+        let mut raw = kante_search::RawData::default();
+        for n in 0..35 {
+            raw.add_poi(
+                &format!("Bern Cafe {n}"),
+                "",
+                "Cafe",
+                20,
+                kante_search::CLASS_POI,
+                "3011",
+                "Bern",
+                LatLon::from_deg(46.949, 7.44),
+                10 + n,
+            );
+        }
+        let index = kante_search::build_from_raw(&e.app.tt, &raw);
+        let mut catalog = index.shards(&e.app.tt, |_, _| Ok(())).unwrap();
+        let query = |q: &str, limit| pb::SearchRequest { q: q.into(), limit, ..Default::default() };
+        let ask = |e: &mut Engine, r: &pb::SearchRequest| e.ask(suggest::METHOD, &r.encode_to_vec()).unwrap();
+        let bern = query("Bern", None);
+        e.places = Local::new(None, Some(index.shards(&e.app.tt, |_, _| Ok(())).unwrap()), e.ground.clone(), 1);
+        let miss = |a| matches!(a,Answer::Wants(names) if names==[kante_search::near::OUTSIDE_COVERAGE]);
+        assert!(miss(ask(&mut e, &bern)), "no page is available for this prefix");
+
+        let pages = std::sync::Mutex::new(BTreeMap::new());
+        suggest::build(&e.app, &index, &mut catalog, |name, page| {
+            pages.lock().unwrap().insert(name.to_owned(), file::write_one(1, page)?);
+            Ok(())
+        })
+        .unwrap();
+        e.app.search = Some(Box::new(index));
+        e.places = Local::new(None, Some(catalog), e.ground.clone(), 1);
+        let pages = pages.into_inner().unwrap();
+        for q in ["be", "BeRn", "Zürich HB", "Züri", "zurich"] {
+            for n in [None, Some(10), Some(18)] {
+                let req = query(q, n);
+                if let Answer::Wants(paths) = ask(&mut e, &req) {
+                    assert_eq!(paths.len(), 1);
+                    let name = &paths[0];
+                    assert!(name.starts_with("suggest/") && !name.contains(q));
+                    assert!(e.add("suggest/99", Some(&pages[name])).is_err());
+                    assert!(e.add(name, Some(&pages[name][..10])).is_err());
+                    e.add(name, Some(&pages[name])).unwrap();
+                }
+                let Answer::Done(bytes) = ask(&mut e, &req) else { panic!("no local answer for {q}") };
+                let Answer::Done(offline) = e.ask("Search", &req.encode_to_vec()).unwrap() else {
+                    panic!("resident page should work without a shard for {q}")
+                };
+                assert_eq!(offline, bytes);
+                let full = answers::search(&e.app, req).unwrap();
+                assert!(!full.results.is_empty());
+                assert_eq!(bytes, full.encode_to_vec());
+            }
+        }
+        for req in [
+            query("Bern", Some(24)),
+            query("unknown", None),
+            pb::SearchRequest { near: Some(Default::default()), ..bern.clone() },
+            pb::SearchRequest { within: Some(Default::default()), ..bern.clone() },
+            pb::SearchRequest { tags: vec!["amenity:cafe".into()], ..bern.clone() },
+        ] {
+            assert!(miss(ask(&mut e, &req)));
+        }
+        e.rest();
+        assert!(matches!(ask(&mut e, &bern),Answer::Wants(names) if names==["suggest/0"]));
+    }
+
+    #[test]
+    fn category_queries_use_complete_release_tiles_or_decline() {
+        let mut e = engine_with(two_stops());
+        let mut raw = kante_search::RawData::default();
+        for (n, lat) in [46.949, 46.951].into_iter().enumerate() {
+            raw.add_poi(
+                &format!("Cafe {n}"),
+                "",
+                "Cafe",
+                20,
+                kante_search::CLASS_POI,
+                "3011",
+                "Bern",
+                LatLon::from_deg(lat, 7.44),
+                100 + n as u64,
+            );
+            raw.add_poi_tags("amenity:cafe cuisine:coffee", 2);
+        }
+        let index = kante_search::build_from_raw(&e.app.tt, &raw);
+        let catalog = index.near(|_, _| Ok(())).unwrap();
+        let mut files = BTreeMap::new();
+        index
+            .kinds(&catalog, |name, tile| {
+                files.insert(name.to_owned(), file::write_one(1, &tile)?);
+                Ok(())
+            })
+            .unwrap();
+        let query = pb::SearchRequest {
+            tags: vec!["cuisine:coffee".into()],
+            near: Some(pb::Coord { lat_e7: 469_500_000, lon_e7: 74_400_000 }),
+            ..Default::default()
+        };
+        let send = |e: &mut Engine| e.ask("Search", &query.encode_to_vec()).unwrap();
+        assert!(matches!(send(&mut e),Answer::Wants(names) if names==[kante_search::near::OUTSIDE_COVERAGE]));
+        e.give_up();
+        e.places = Local::new(Some(catalog), None, e.ground.clone(), 1);
+        e.app.search = Some(Box::new(e.places.clone()));
+        let Answer::Wants(mut names) = send(&mut e) else { panic!("no tiles requested") };
+        assert_eq!(names.len(), 2);
+        let a = names.pop().unwrap();
+        let b = names.pop().unwrap();
+        assert!(e.add(&a, Some(&files[&b])).is_err());
+        assert!(e.add(&a, Some(&files[&a][..10])).is_err());
+        e.add(&a, Some(&files[&a])).unwrap();
+        // Simulate a cancelled request. One cached square cannot answer a two-square search.
+        e.give_up();
+        assert!(matches!(send(&mut e),Answer::Wants(names) if names==[b.clone()]));
+        e.add(&b, Some(&files[&b])).unwrap();
+        let Answer::Done(bytes) = send(&mut e) else { panic!("no answer") };
+        e.app.search = Some(Box::new(index));
+        let full = answers::search(&e.app, query).unwrap();
+        assert_eq!(full.results.len(), 2);
+        assert_eq!(bytes, full.encode_to_vec());
+    }
+
     fn engine_with(tt: kante_core::Timetable) -> Engine {
         let map = base::Map {
             cells: Vec::new(),
@@ -944,6 +1074,54 @@ mod tests {
     }
 
     #[test]
+    fn packed_release_serves_local_search_with_its_own_files() -> Result<()> {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("kante-packed-{}", std::process::id()));
+        let dir = root.join("client");
+        let mut tt = two_stops();
+        tt.stations[0].name = "Bern".into();
+        tt.stations[1].name = "Zürich HB".into();
+        let mut app = engine_with(tt).app;
+        let index = kante_search::build_from_raw(&app.tt, &Default::default());
+        let stops = app.links.take().unwrap();
+        let links = kante_core::LinkData { links: stops.links, side_strings: stops.side_strings, ..Default::default() };
+        app.walk = Some(kante_walk::WalkRouter::new(Default::default()));
+        app.shapes = Some(Default::default());
+        app.fp_few = app.fp_normal.clone();
+        app.fp_step_free = app.fp_normal.clone();
+        let meta = pb::Meta {
+            feed_version: app.tt.feed_version.clone(),
+            counts: Some(Default::default()),
+            ..Default::default()
+        };
+        pack::pack(&app, &links, &index, &meta, 1, &dir)?;
+        let header: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("release.json"))?)?;
+        assert_eq!(header["format"], FORMAT);
+        let files = dir.join(header["release"].as_str().unwrap());
+        assert_eq!(pb::Meta::decode(fs::read(files.join("meta.pb"))?.as_slice())?, meta);
+        let mut local = Engine::new(&fs::read(files.join("base.bin"))?)?;
+        let request = pb::SearchRequest { q: "Bern".into(), ..Default::default() }.encode_to_vec();
+        for _ in 0..5 {
+            match local.ask("Search", &request)? {
+                Answer::Done(bytes) => {
+                    let result = pb::SearchResponse::decode(bytes.as_slice())?;
+                    assert_eq!(result.results[0].name, "Bern");
+                    fs::remove_dir_all(root)?;
+                    return Ok(());
+                }
+                Answer::Wants(wants) => {
+                    for name in wants {
+                        let file = fs::read(files.join(format!("{name}.bin")))?;
+                        local.add(&name, Some(&file))?;
+                    }
+                }
+                Answer::Refused(error) => panic!("{error:?}"),
+            }
+        }
+        panic!("did not answer search")
+    }
+
+    #[test]
     fn squares_that_overlap_are_one_map() {
         let (ground, lifts) = (Arc::new(Ground::new([])), Default::default());
         let of = |squares: &[&Square]| all_of(&ground::join(squares, &ground, &lifts).unwrap());
@@ -958,7 +1136,7 @@ mod tests {
     }
 
     #[test]
-    fn too_much_of_the_map_is_for_the_server_and_does_not_stay() {
+    fn too_much_of_the_map_is_rejected_and_does_not_stay() {
         let mut e = engine();
         e.ways_at_most = 12;
         let bare = |from, to| with_stops(from, to, Vec::new());
@@ -966,8 +1144,8 @@ mod tests {
         // In the middle of a question, with one square of the question before.
         (e.question, e.was) = (5, Some(Default::default()));
         e.tiles = vec![loaded(1, bare(0, 9), 5), loaded(2, bare(20, 25), 5), loaded(3, bare(30, 32), 4)];
-        let Answer::Wants(w) = e.ask("Prepare", &[]).unwrap() else { panic!("not for the server") };
-        assert_eq!((w, e.ways, e.tiles.len()), (vec!["server".to_owned()], 2, 1));
+        let Answer::Wants(w) = e.ask("Prepare", &[]).unwrap() else { panic!("expected a coverage limit") };
+        assert_eq!((w, e.ways, e.tiles.len()), (vec![kante_search::near::OUTSIDE_COVERAGE.to_owned()], 2, 1));
         // The next one is asked as ever, and a pause lets go of what is large.
         assert!(e.was.is_none() && !e.is_too_much());
         e.tiles = vec![loaded(1, bare(0, WAYS_KEPT as u32 + 1), 5)];

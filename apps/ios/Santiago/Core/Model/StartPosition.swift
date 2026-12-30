@@ -4,13 +4,14 @@ import CoreLocation
 /// be hours old when a widget or a notification opens the app.
 nonisolated enum StartPosition {
     /// So long what starts at the traveller waits for a position (the web's WAIT_MS), and one older than `freshS` counts as none.
-    static let waitS = 5.0, freshS = 120.0
+    static let waitS = Double(StartupPolicy.positionWaitMs) / 1000,
+               freshS = Double(StartupPolicy.positionFreshMs) / 1000
     /// One that is further off than this is the area, not the place.
-    static let roughM = 500.0
+    static let roughM = Double(StartupPolicy.roughPositionM)
     /// Nearer than this to the old start, the journeys are the same ones.
-    static let movedM = 100.0
+    static let movedM = Double(StartupPolicy.replanDistanceM)
     /// Nearer than this to the old start its journeys are still of use where no new ones come.
-    static let nearM = 1000.0
+    static let nearM = Double(StartupPolicy.keepPlanDistanceM)
 
     /// - Parameter isPrecise: without "Precise Location" none is exact: it is as good as it gets.
     static func isCurrent(_ l: CLLocation?, isPrecise: Bool = true, now: Date = Date()) -> Bool {

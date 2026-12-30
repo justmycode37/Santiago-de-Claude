@@ -10,6 +10,7 @@ final class OwnNameTests: XCTestCase {
     private var folder: URL!
 
     override func setUp() async throws {
+        try RulesDoor.open()
         before = AppText.shared.table
         folder = URL.temporaryDirectory.appending(path: "own-names-\(UUID().uuidString)")
         let german = folder.appending(path: "de.lproj"), english = folder.appending(path: "en.lproj")

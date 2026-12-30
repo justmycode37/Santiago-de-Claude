@@ -8,6 +8,10 @@ import Testing
 /// Real ways of trains, trams and rack railways on 27 December 2026 (`Fixtures/track-ways.json`), first those that lay furthest beside the drawn rails: until version 15 a train went along the engine's line,
 /// which is rounded to a metre and up to 36 m beside the rails.
 nonisolated struct TrackMatchTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     struct Fixture: Decodable { var name: String, mode: Int, path: String, at: [Double]? }
     struct World: Sendable { var tracks: RailTracks, net: TrackNet, ways: [(
         name: String,

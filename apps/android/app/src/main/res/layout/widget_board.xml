@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The departures widget (BoardWidget.java): a stop's name, when they were asked for, ↻, then up to 8 departures (as many as its height shows)
-     (time, line, destination, delay or "Cancelled", platform: w_platx, in the warning colour, when it changed today). A tap anywhere else opens the stop's card in the app.
+<!-- The departures widget (BoardWidget.java): a stop's name, the snapshot time, ↻, then up to 8 departures (as many as its height shows)
+     (time, line, destination, delay or "Cancelled", platform: w_platx, in the warning colour, when it changed today). A tap anywhere opens the stop's card in the app.
      Right-to-left and large fonts: start/end everywhere; time, line, delay and platform keep their own left-to-right
      order; the destination takes what is left (never under 24 dp); each row is read once, as its row's description (set by BoardWidget). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -18,7 +18,7 @@
                 android:textColor="@color/widget_text2" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" android:textDirection="firstStrong" />
         </LinearLayout>
         <ImageView android:id="@+id/w_refresh" android:layout_width="48dp" android:layout_height="48dp"
-            android:padding="13dp" android:src="@drawable/ic_widget_refresh" android:contentDescription="@string/widget_refresh" />
+            android:padding="13dp" android:src="@drawable/ic_widget_refresh" android:contentDescription="@string/widget_open_board" />
     </LinearLayout>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:orientation="vertical">
         <LinearLayout android:id="@+id/w_row0" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="26dp"
@@ -247,6 +247,6 @@
         </LinearLayout>
         <TextView android:id="@+id/w_empty" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:paddingTop="4dp" android:textColor="@color/widget_text2" android:textSize="13sp" android:textDirection="firstStrong"
-            android:maxLines="6" android:ellipsize="end" android:text="@string/widget_loading" />
+            android:maxLines="6" android:ellipsize="end" />
     </LinearLayout>
 </LinearLayout>

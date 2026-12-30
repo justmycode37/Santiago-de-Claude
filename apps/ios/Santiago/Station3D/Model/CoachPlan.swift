@@ -27,20 +27,12 @@ nonisolated struct CoachPlan: Sendable {
 
     /// The candidate with the shortest walk in plus out. A side weighed for some candidates rules out those it has no
     /// way for; a side weighed for none does not count. Ties: the shorter walk in, then the order given.
-    struct Candidate: Hashable, Sendable { var id: String; var inS: Double?; var outS: Double? }
+    struct Candidate: Hashable, Sendable, Encodable { var id: String; var inS: Double?; var outS: Double? }
     static func pick(_ cands: [Candidate]) -> String? {
-        let weighIn = cands.contains { $0.inS != nil }, weighOut = cands.contains { $0.outS != nil }
-        let ok = cands.filter { c in
-            (!weighIn || (c.inS.map(\.isFinite) ?? false)) && (!weighOut || (c.outS.map(\.isFinite) ?? false))
+        let input = cands.map { c in
+            Candidate(id: c.id, inS: c.inS.map { $0.isFinite ? $0 : -1 }, outS: c.outS.map { $0.isFinite ? $0 : -1 })
         }
-        guard var best = ok.first else { return nil }
-        func tot(_ c: Candidate) -> Double {
-            (weighIn ? c.inS! : 0) + (weighOut ? c.outS! : 0)
-        }
-        for c in ok.dropFirst()
-            where tot(c) < tot(best) - 0.5 ||
-            (abs(tot(c) - tot(best)) <= 0.5 && (c.inS ?? 0) < (best.inS ?? 0)) { best = c }
-        return best.id
+        return Rules.ask(.formation, ["pick": input])
     }
 }
 
@@ -65,8 +57,15 @@ nonisolated final class CoachPlanner: Sendable {
     private let chains: AnswerCache<[String: CoachPlan]?>
     /// Seconds after which a question that could not be answered may be asked again.
     private static let retryS = 3.0
-    /// A walk that keeps your access settings ranks before any that had to break them, then the shortest.
-    private static let relaxedS = 1e5
+    private struct WalkCost: Encodable { var seconds: Int; var relaxed: Bool }
+    private struct BestWalk: Decodable { var index: Int; var rank: Double }
+    private struct Chain: Encodable {
+        var counts: [Int]
+        var first, last: [Double?]?
+        var changes: [[[Double?]]?]
+    }
+    private struct Nearest: Encodable { var coaches: [TrainCoach]?; var section: Bool; var missing: String? }
+    private struct Options: Decodable { var indices: [Int]; var maxLen: Double }
 
     init(now: @escaping @Sendable () -> Date = { Date() },
          formation: @escaping @Sendable (StationTrain) async -> TrainFormationStore
@@ -106,7 +105,7 @@ nonisolated final class CoachPlanner: Sendable {
 
     // MARK: - One stop of the way
 
-    private struct Pick: Sendable { var i: Int; var ia: Int; var id: String }
+    private typealias Pick = TrainFormation.Pick
     private struct Stage: Sendable {
         var t: StationTrain; var atB: [TrainCoach]; var atA: [TrainCoach]?; var picks: [Pick]
     }
@@ -114,30 +113,23 @@ nonisolated final class CoachPlanner: Sendable {
 
     private func stage(_ ride: StationTrain, _ s: Settings) async -> Staged {
         let t = ride.with(role: .board), f = await formation(t), at = TrainFormationStore.coaches(f, at: t)
-        guard let atB = at.coaches else { return at.missing == .failed || at.missing == .pending ? .later : .unknown }
+        guard let atB = at.coaches else { return at.missing == .failed ? .later : .unknown }
         let atA = t.through ? TrainFormationStore.coaches(f, at: t.with(role: .alight)).coaches : nil
-        let fit = TrainFormation.coachesFor(atB, travelClass: s.travelClass, wheelchair: s.prefs.wheelchair)
-        switch fit.missing {
-        case .portion: return .missing(.portion)
-        case .travelClass: return .missing(.travelClass)
-        case .wheelchair: return .missing(.wheelchair)
-        case nil: break
-        }
-        let picks = fit.picks.map { i in Pick(i: i, ia: atA?.firstIndex { $0.id == atB[i].id } ?? -1, id: atB[i].id) }
-            .filter { atA == nil || $0.ia >= 0 }
-        return picks.isEmpty ? .missing(.unmatched) : .ready(Stage(t: ride, atB: atB, atA: atA, picks: picks))
+        guard let fit = TrainFormation.selection(atB, travelClass: s.travelClass,
+                                                 wheelchair: s.prefs.wheelchair, alight: atA) else { return .unknown }
+        if let missing = fit.missing.flatMap(CoachPlan.Missing.init(rawValue:)) { return .missing(missing) }
+        return .ready(Stage(t: ride, atB: atB, atA: atA, picks: fit.matches))
     }
 
     private struct Walk<Item> { var item: Item; var seconds: Int; var rank: Double }
 
     private static func best<T>(_ items: [T], _ run: (T) -> StationRouter.Route?) -> Walk<T>? {
-        var best: Walk<T>?
-        for item in items {
-            guard let r = run(item) else { continue }
-            let rank = Double(r.seconds) + (r.relaxed.isEmpty ? 0 : relaxedS)
-            if best == nil || rank < best!.rank { best = Walk(item: item, seconds: r.seconds, rank: rank) }
+        let costs = items.map { item in
+            run(item).map { WalkCost(seconds: $0.seconds, relaxed: !$0.relaxed.isEmpty) }
         }
-        return best
+        guard let best: BestWalk = Rules.ask(.formation, ["walk": costs]),
+              let cost = costs[best.index] else { return nil }
+        return Walk(item: items[best.index], seconds: cost.seconds, rank: best.rank)
     }
 
     private static func stop(_ end: StationTrain.End, _ d: Door) -> Endpoint {
@@ -320,36 +312,26 @@ nonisolated final class CoachPlanner: Sendable {
         var changes: [Change?] = []
         for k in 0 ..< (n - 1) { changes.append(await change(S[k], S[k + 1], s)) }
         let first = await firstSide, last = await lastSide
-        if first == nil, last == nil, changes.allSatisfy({ $0 == nil }) { return [:] }
-
-        var dp: [(cost: Double, path: [Pick])] = S[0].picks.map { p in (
-            first.map { $0.best[p.i]?.rank ?? .infinity } ?? 0,
-            [p]
-        ) }
-        for k in 1 ..< n {
-            dp = S[k].picks.map { pb in
-                var best: (cost: Double, path: [Pick]) = (.infinity, [])
-                for prev in dp where prev.cost.isFinite {
-                    let c = prev
-                        .cost + (changes[k - 1].map { $0.walks[prev.path[k - 1].ia]?[pb.i]?.rank ?? .infinity } ?? 0)
-                    if c < best.cost { best = (c, prev.path + [pb]) }
-                }
-                return best
+        let matrices = changes.enumerated().map { k, change in
+            change.map { transfer in
+                S[k].picks.map { a in S[k + 1].picks.map { b in transfer.walks[a.ia]?[b.i]?.rank } }
             }
         }
-        var win: (cost: Double, path: [Pick]) = (.infinity, [])
-        for x in dp where x.cost.isFinite {
-            let c = x.cost + (last.map { $0.best[x.path[n - 1].ia]?.rank ?? .infinity } ?? 0)
-            if c < win.cost { win = (c, x.path) }
-        }
-        guard win.cost.isFinite else { return [:] }
+        let costs = Chain(
+            counts: S.map { $0.picks.count },
+            first: first.map { side in S[0].picks.map { side.best[$0.i]?.rank } },
+            last: last.map { side in S[n - 1].picks.map { side.best[$0.ia]?.rank } },
+            changes: matrices
+        )
+        guard let indices: [Int] = Rules.ask(.formation, ["chain": costs]) else { return [:] }
+        let path = indices.enumerated().map { k, index in S[k].picks[index] }
         var out: [String: CoachPlan] = [:]
         for k in 0 ..< n {
-            let st = S[k], p = win.path[k]
+            let st = S[k], p = path[k]
             let before = k > 0 ? changes[k - 1] : nil, after = k < n - 1 ? changes[k] : nil
             let inW = k == 0 ? first?.best[p.i] : nil, outW = k == n - 1 ? last?.best[p.ia] : nil
-            let chIn = k > 0 ? before?.walks[win.path[k - 1].ia]?[p.i] : nil,
-                chOut = k < n - 1 ? after?.walks[p.ia]?[win.path[k + 1].i] : nil
+            let chIn = k > 0 ? before?.walks[path[k - 1].ia]?[p.i] : nil,
+                chOut = k < n - 1 ? after?.walks[p.ia]?[path[k + 1].i] : nil
             out[st.t.id] = CoachPlan(
                 coachID: p.id,
                 board: await end(
@@ -387,9 +369,9 @@ nonisolated final class CoachPlanner: Sendable {
         coaches: [TrainCoach]? = nil,
         missing: CoachPlan.Missing? = nil
     ) async -> CoachPlan? {
-        if !t.isTrain || t
-            .role != .board || (coaches != nil && (missing == .portion || missing == .unmatched)) { return nil }
-        if t.section != nil && !(coaches?.contains { $0.reaches == true } ?? false) { return nil }
+        guard t.isTrain, t.role == .board else { return nil }
+        let request = Nearest(coaches: coaches, section: t.section != nil, missing: missing?.rawValue)
+        guard let options: Options = Rules.ask(.formation, ["nearest": request]) else { return nil }
         guard let key = t.board.key, let model = await loadModel(key),
               let anchor = await anchorIn(t, s)?.endpoint(in: model) else { return nil }
         let known = !sectors.isEmpty, pk = StationRouter.platformKey(t.board.ref)
@@ -399,7 +381,7 @@ nonisolated final class CoachPlanner: Sendable {
         let lay: CoachPlan.Lay? = coaches != nil ? nil : known ? .init(sectors: sectors) : .init(
             sectors: all,
             around: around,
-            maxLen: 4 * TrainLayout.coachM
+            maxLen: options.maxLen
         )
         guard let layout = TrainLayout.layout(
                   model,
@@ -410,12 +392,8 @@ nonisolated final class CoachPlanner: Sendable {
                   maxLen: lay?.maxLen
               ),
               !layout.guessed, !layout.cars.isEmpty else { return nil }
-        let reach = coaches?.contains { $0.reaches == true } ?? false
-        let doors = layout.cars.filter { car in
-            guard coaches != nil else { return true }
-            guard let c = car.coach else { return false }
-            return !c.closed && c.hasSeats && c.reaches != false && (!reach || c.reaches == true)
-        }.flatMap { car in layout.doors(of: car.idx).map { (idx: car.idx, door: $0) } }
+        let doors = layout.cars.filter { coaches == nil || options.indices.contains($0.idx) }
+            .flatMap { car in layout.doors(of: car.idx).map { (idx: car.idx, door: $0) } }
         let best = Self.best(doors) { x in
             guard let r = route(model, anchor, Self.stop(t.board, x.door), s.prefs), !r.incomplete, r.toAt,
                   let e = r.points.last, hypot(e.x - x.door.xy.x, e.y - x.door.xy.y) < 9 else { return nil }

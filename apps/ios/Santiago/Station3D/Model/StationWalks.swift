@@ -68,6 +68,10 @@ nonisolated final class StationWalks: Sendable {
         }
     }
 
+    private struct Path: Encodable {
+        var blocked: Bool, same: Bool, points: Int, relaxed: Bool, withNotice: Bool
+    }
+
     static func walk(in model: Station3D.Model, from: Station3DPoint, to: Station3DPoint,
                      prefs: StationRouter.Prefs) -> StationWalk?
     {
@@ -76,7 +80,10 @@ nonisolated final class StationWalks: Sendable {
             from: from.endpoint(in: model),
             to: to.endpoint(in: model),
             prefs: prefs
-        ), !r.blocked, r.points.count >= 2, !r.same else { return nil }
+        ) else { return nil }
+        let path = Path(blocked: r.blocked, same: r.same, points: r.points.count,
+                        relaxed: !r.relaxed.isEmpty, withNotice: r.notice != nil)
+        guard Rules.ask(.ways, ["path": path], as: String.self) == "walk" else { return nil }
         return walk(in: model, route: r)
     }
 

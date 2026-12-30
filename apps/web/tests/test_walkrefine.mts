@@ -2,7 +2,9 @@
 // apps/web/src/engine-journey.ts, apps/web/src/app/journey-steps.ts, apps/web/src/app/live-engine.ts). Offline; 39 scenarios.
 //
 //   node --experimental-test-module-mocks apps/web/tests/test_walkrefine.mts
+import { resolveSettings } from '../src/settings-store.ts';
 import { loadRules } from '../src/rules.ts';
+import { foregroundPlan } from '../src/plan-flow.ts';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import type { KanteFloorChange } from '../src/engine.ts';
 import {
@@ -120,6 +122,7 @@ type FakeModel = {
     fromStop: boolean;
     toStop: boolean;
     blocked?: boolean;
+    relaxed?: string[];
     length: number;
     seconds: number;
     laid?: boolean;
@@ -196,7 +199,11 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
     },
   ],
   ['station-walk.ts', [], { s3Plan: () => page.plan, s3Prefs: () => ({}) }],
-  ['walk-reroute.ts', ['rerouteTimes'], { rerouteAsk: () => ({ time: 0, limitS: null }), noteFix: () => false }],
+  [
+    'walk-reroute.ts',
+    ['rerouteTimes'],
+    { rerouteAsk: () => ({ time: 0, limitS: null }), walkInput: () => ({}), applyWalk: () => {} },
+  ],
   [
     'live-vehicles.ts',
     ['vehUpdate'],
@@ -208,7 +215,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
       splitPlatform: (p: string) => ({ num: p || '', sectors: '' }),
     },
   ],
-  ['../settings.ts', [], { SETTINGS: { prefs: () => prefs, transportations: () => [] } }],
+  ['../settings.ts', [], { SETTINGS: { prefs: () => prefs, routing: () => resolveSettings(prefs).options } }],
   ['../live.ts', [], { KANTE_LIVE: { isLive: () => true, liveInfoOf: () => ({}) } }],
   [
     '../station3d.ts',
@@ -261,6 +268,7 @@ const KJ = (await loadMod('../engine-journey.ts')).KanteJourney;
 const J = { ...KJ, routed: (leg: FakeEngineWalk): FakeRouted | null => KJ.routed(pbWalk(leg)) };
 
 function app(planKey?: string): AppPage {
+  foregroundPlan.restore({}, true);
   page = {
     asked: [],
     solids: [],
@@ -521,6 +529,7 @@ test('a changed platform is said only where one name took the place of another',
       return [!!ch.newWay, !!ch.walkEst];
     };
   deepEq(said('6', '8'), [true, true]);
+  deepEq(said('6', '8', B), [true, true], 'old directions at identical station coordinates expire too');
   deepEq(said('6', '6', near), [false, true], 'moved a little');
   deepEq(said('6A', '6 CD'), [false, true], 'another sector');
   deepEq(said('', '6'), [false, true], 'named for the first time');
@@ -718,6 +727,26 @@ await testAsync('Private platform transfers stay local, including a late station
   });
 });
 
+await testAsync('Station links use the current ride and retain the engine walk for an unreported barrier', async () => {
+  app();
+  const st = chStep([[A, C]], { ends: [[{}, { quay: 'old' }]] }),
+    plan = { key: 'bern', from: { ll: A }, to: { ll: B } };
+  const transfer = R.stationWalk(st, plan);
+  await ansS(0, [A, P9], false);
+  eq(nAsk(), 1);
+  eq([at(body().to), body().to.exact, body().to.quay, page.asked[0].publicWalk], [B, true, undefined, false]);
+  await answer(0, 60);
+  eq((await transfer).walks.length, 2);
+
+  app();
+  const unavailable = R.stationWalk(st, plan),
+    stairs = model([A, B]);
+  stairs.route.relaxed = ['stepFree'];
+  await done(page.station[0], stairs);
+  eq(await unavailable, null);
+  eq(nAsk(), 0);
+});
+
 await testAsync('the way over the floors: what it is fetched for, and what is still open when it comes', async () => {
   const D: LngLat = [7.44, 46.955];
   type Asked = FakeStep & { _askFor?: object; _netFor?: object };
@@ -801,7 +830,7 @@ await testAsync('5, 6, 8, 9 & 10: routeWalk(), doors, double platform change & m
       w1.body.to.exact &&
       w1.body.to.quay === undefined &&
       same(at(w1.body.to), B) &&
-      w1.body.options?.walkSpeed === 1.3 &&
+      w1.body.options?.walkSpeed === 1.306 &&
       w1.body.options?.stairs === Stairs.OK &&
       w1.r.coords.length === 3 &&
       w1.r.dist === 90 &&

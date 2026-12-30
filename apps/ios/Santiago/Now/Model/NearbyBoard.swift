@@ -11,11 +11,10 @@ nonisolated struct NearbyBoard: Sendable {
     var isTimetable = false
 
     /// A departure stays this long after it has left: for who is running, and no longer.
-    static let graceS = 30.0
+    static let graceS = Double(StartupPolicy.boardGraceS)
     /// It is asked for this often, and in Low Power Mode.
-    static let everyS = 30.0, savingS = 60.0
-    /// So long over that it is no live board any more.
-    static let lateS = 30.0
+    static let everyS = DepartureBoard.refresh().everyMs / 1000
+    static let savingS = NowRetry("nearby").view(0, saving: true)?.interval ?? everyS
 
     enum Shown {
         case loading, unavailable, none
@@ -23,12 +22,21 @@ nonisolated struct NearbyBoard: Sendable {
         case departures([BoardDeparture], asOf: Date?)
     }
 
-    func isOld(_ now: Date,
-               every: Double) -> Bool
-    {
-        isKept || abs(now.timeIntervalSince(at)) > every + Self
-            .lateS
-    } // (the clock can be set back)
+    private struct Status: Decodable {
+        enum Kind: String, Decodable { case loading, unavailable, none, departures }
+        let old: Bool, kind: Kind
+    }
+
+    private static func status(_ board: NearbyBoard?, failed: Bool, every: Double, now: Date, count: Int) -> Status {
+        struct Query: Encodable { let age: Double?, every: Double, kept: Bool, failed: Bool, count: Int }
+        let query = Query(age: board.map { now.timeIntervalSince($0.at) }, every: every,
+                          kept: board?.isKept == true, failed: failed, count: count)
+        return Rules.ask(.board, ["nearby": query]) ?? Status(old: true, kind: .unavailable)
+    }
+
+    func isOld(_ now: Date, every: Double) -> Bool {
+        Self.status(self, failed: false, every: every, now: now, count: departures.count).old
+    }
 
     /// When something that is shown of it at `now` goes. (What moves up then goes with the minute, or with the next answer.)
     func goes(after now: Date) -> [Date] {
@@ -69,11 +77,13 @@ nonisolated struct NearbyBoard: Sendable {
     ///   - failed: it is said that the last tries to read it had no answer (`NowRetry`)
     ///   - every: how often it is asked for, in seconds
     static func shown(_ board: NearbyBoard?, failed: Bool, every: Double = everyS, now: Date) -> Shown {
-        guard let board else { return failed ? .unavailable : .loading }
-        let isOld = failed || board.isOld(now, every: every)
-        let next = board.next(now)
-        if !next.isEmpty { return .departures(next, asOf: isOld ? board.at : nil) }
-        // (an old board that has run out says nothing about what leaves now)
-        return !isOld ? .none : failed ? .unavailable : .loading
+        let next = board?.next(now) ?? []
+        let status = Self.status(board, failed: failed, every: every, now: now, count: next.count)
+        switch status.kind {
+        case .departures: return .departures(next, asOf: status.old ? board?.at : nil)
+        case .none: return .none
+        case .loading: return .loading
+        case .unavailable: return .unavailable
+        }
     }
 }

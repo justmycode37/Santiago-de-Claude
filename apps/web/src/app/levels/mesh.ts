@@ -1,5 +1,6 @@
 // All floors of a station as triangles, after the iPhone's LevelMesh.swift: from the 3D view's model, at true heights, and open above. Made in one go, in a worker (worker.ts).
-import earcut from 'earcut';
+import { rulesNow } from '../../rules.ts';
+import { stationPolygon } from '../../station-architecture.ts';
 import { inRing, type XY } from '../../geom2d.ts';
 import { Field, REACH, areaOf, beside, gridOver, outline, rooms, whole, type P, type Ring, type Way } from './field.ts';
 import { distance, type Level, type Plan } from './plan.ts';
@@ -340,12 +341,19 @@ class Builder {
     into.push(i[0], i[1], i[2], i[0], i[2], i[3]);
   }
   private area(rings: readonly Ring[], z: number, tone: Tone) {
-    const flat = rings.flatMap((r) => r.flatMap((p) => [p[0], p[1]])),
-      holes: number[] = [];
-    let n = 0;
-    for (const r of rings.slice(0, -1)) holes.push((n += r.length));
-    const at = rings.flatMap((r) => r.map((p) => this.corner(v3(p, z), [0, 0, 1], tone)));
-    for (const k of earcut(flat, holes)) this.solid.push(at[k]);
+    const { triangles: t } = stationPolygon(rulesNow()!, rings);
+    const vertices = new Map<string, number>();
+    for (let i = 0; i < t.length; i += 2) {
+      const x = t[i],
+        y = t[i + 1],
+        key = x + ',' + y;
+      let index = vertices.get(key);
+      if (index === undefined) {
+        index = this.corner([x, y, z], [0, 0, 1], tone);
+        vertices.set(key, index);
+      }
+      this.solid.push(index);
+    }
   }
   /** Its sides, from `low` up to `high`, seen from outside. */
   private sides(rings: readonly Ring[], low: number, high: number, tone: Tone) {

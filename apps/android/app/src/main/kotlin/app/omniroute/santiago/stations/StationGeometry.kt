@@ -181,22 +181,14 @@ object StationMat {
     const val LINE_FADE_STRONG = 0.62f
 }
 
-/**
- * A flat polygon with holes, drawn with the stencil buffer (even-odd: the fan from one corner over every ring, then a
- * cover rectangle where the stencil is set), so floors keep their wells and courtyards without triangulating them.
- * [holeCount] triangles from [holeFirst] are cut out of it besides (openings for stairs, in first person); [mode]:
- * drawn in both views, only from above, or only in first person.
- */
+/** Contiguous triangles in the shared floor buffer, drawn at one level and material. */
 class Fill(
-    val fanFirst: Int,
-    val fanCount: Int,
-    val coverFirst: Int,
+    val first: Int,
+    val count: Int,
     val levelLo: Float,
     val levelHi: Float,
     val alpha: Float,
     val pushedBack: Boolean,
-    val holeFirst: Int = 0,
-    val holeCount: Int = 0,
     val mode: Int = BOTH,
     val y: Float = 0f,
     val mat: Int = StationMat.PLAIN,
@@ -393,17 +385,22 @@ internal class MeshBuilder(capacity: Int = 1 shl 14) {
     /** The same, facing down (an underside: a canopy's, a shop's ceiling). */
     fun flatDown(ring: List<XY>, h: Double) = flatFacing(ring, h, up = false)
 
-    private fun flatFacing(ring: List<XY>, h: Double, up: Boolean) {
-        val t = StationGeometry.triangulate(ring)
-        var i = 0
-        while (i + 2 < t.size) {
-            val p = ring[t[i]]
-            val q = ring[t[i + 1]]
-            val s = ring[t[i + 2]]
-            val cross = (q.x - p.x) * (s.y - p.y) - (s.x - p.x) * (q.y - p.y)
-            if ((cross >= 0) == up) tri(p.x, p.y, h, q.x, q.y, h, s.x, s.y, h)
-            else tri(p.x, p.y, h, s.x, s.y, h, q.x, q.y, h)
-            i += 3
+    private fun flatFacing(ring: List<XY>, h: Double, up: Boolean, holes: List<List<XY>> = emptyList()) {
+        val t = stationPolygon(ring, holes).triangles
+        for (i in t.indices step 6) {
+            val b = if (up) i + 2 else i + 4
+            val c = if (up) i + 4 else i + 2
+            tri(
+                t[i].toDouble(),
+                t[i + 1].toDouble(),
+                h,
+                t[b].toDouble(),
+                t[b + 1].toDouble(),
+                h,
+                t[c].toDouble(),
+                t[c + 1].toDouble(),
+                h,
+            )
         }
     }
 
@@ -421,7 +418,14 @@ internal class MeshBuilder(capacity: Int = 1 shl 14) {
         }
         wall(ring, h0, h1, closed = true)
         for (h in holes) if (h.size >= 3) wall(h, h0, h1, closed = true)
-        flat(StationGeometry.bridgeHoles(ring, holes), h1)
+        flatFacing(ring, h1, up = true, holes = holes)
+    }
+
+    private fun boxFaces(r: List<XY>, h0: Double, h1: Double) {
+        fun at(i: Int, h: Double) = StationSolid.P3(r[i].x, r[i].y, h)
+        wall(r, h0, h1, closed = true)
+        quad(at(0, h1), at(1, h1), at(2, h1), at(3, h1))
+        quad(at(3, h0), at(2, h0), at(1, h0), at(0, h0))
     }
 
     fun box(cx: Double, cy: Double, w: Double, dpt: Double, h0: Double, h1: Double) {
@@ -432,8 +436,7 @@ internal class MeshBuilder(capacity: Int = 1 shl 14) {
                 XY(cx + w / 2, cy + dpt / 2),
                 XY(cx - w / 2, cy + dpt / 2),
             )
-        prism(r, h0, h1)
-        flatDown(r, h0)
+        boxFaces(r, h0, h1)
     }
 
     /** A box len long along (ux, uy) (a unit vector) and wid wide, centred at (cx, cy), from h0 to h1. */
@@ -449,8 +452,7 @@ internal class MeshBuilder(capacity: Int = 1 shl 14) {
                 XY(cx + ax + bx, cy + ay + by),
                 XY(cx - ax + bx, cy - ay + by),
             )
-        prism(r, h0, h1)
-        flatDown(r, h0)
+        boxFaces(r, h0, h1)
     }
 
     /** A flat band of a width along a 3D polyline, lifted a little. */
@@ -590,7 +592,12 @@ internal class MeshBuilder(capacity: Int = 1 shl 14) {
                 val t = 2 * Math.PI * k / sides
                 XY(x + cos(t) * r, y + sin(t) * r)
             }
-        prism(ring, h0, h1)
+        wall(ring, h0, h1, closed = true)
+        for (i in ring.indices) {
+            val a = ring[i]
+            val b = ring[(i + 1) % sides]
+            tri(x, y, h1, a.x, a.y, h1, b.x, b.y, h1)
+        }
     }
 
     /** A flat ring from r0 to r1 round (x, y) at height h. */
@@ -610,115 +617,29 @@ internal class MeshBuilder(capacity: Int = 1 shl 14) {
     fun build(): MeshData = MeshData(d.copyOf(count * MeshData.STRIDE), count)
 }
 
-/** The stencil fills and their geometry (fan, cover, openings) in one buffer. */
+/** Upload the Rust triangles once for opaque, translucent and cutaway views. */
 internal class FillBuilder {
     val mb = MeshBuilder(1 shl 14)
     val fills = ArrayList<Fill>()
 
-    fun add(
-        rings: List<List<XY>>,
+    fun addFace(
+        face: StationFace,
         h: Double,
         level: Double,
         color: Int,
         pushedBack: Boolean,
-        mode: Int = Fill.BOTH,
+        mode: Int,
         mat: Int = StationMat.PLAIN,
-        holes: List<Capsule> = emptyList(),
         underside: Boolean = false,
     ) {
-        val outer = rings.firstOrNull()?.takeIf { it.size >= 3 } ?: return
+        val a = face.triangles
+        if (a.isEmpty()) return
         mb.color(color)
         mb.levels(level)
         mb.material(mat)
         val first = mb.count
-        val o = outer[0]
-        var bx0 = Double.POSITIVE_INFINITY
-        var by0 = Double.POSITIVE_INFINITY
-        var bx1 = Double.NEGATIVE_INFINITY
-        var by1 = Double.NEGATIVE_INFINITY
-        for (ring in rings) {
-            if (ring.size < 3) continue
-            for (i in ring.indices) {
-                val p = ring[i]
-                val q = ring[(i + 1) % ring.size]
-                mb.vertex(o.x, h, -o.y, 0f, 1f, 0f)
-                mb.vertex(p.x, h, -p.y, 0f, 1f, 0f)
-                mb.vertex(q.x, h, -q.y, 0f, 1f, 0f)
-                bx0 = min(bx0, p.x)
-                bx1 = max(bx1, p.x)
-                by0 = min(by0, p.y)
-                by1 = max(by1, p.y)
-            }
-        }
-        val fanCount = mb.count - first
-        val holeFirst = mb.count
-        val ox0 = bx0
-        val ox1 = bx1
-        val oy0 = by0
-        val oy1 = by1
-        for (c in holes) {
-            // only the openings that reach this polygon
-            if (
-                max(c.ax, c.bx) + c.r < ox0 ||
-                    min(c.ax, c.bx) - c.r > ox1 ||
-                    max(c.ay, c.by) + c.r < oy0 ||
-                    min(c.ay, c.by) - c.r > oy1
-            )
-                continue
-            val dx = c.bx - c.ax
-            val dy = c.by - c.ay
-            val l = hypot(dx, dy)
-            val ux = if (l > 1e-6) dx / l else 1.0
-            val uy = if (l > 1e-6) dy / l else 0.0
-            val nx = -uy * c.r
-            val ny = ux * c.r
-            val ax = c.ax - ux * c.r
-            val ay = c.ay - uy * c.r
-            val ex = c.bx + ux * c.r
-            val ey = c.by + uy * c.r
-            for ((px, py) in
-                listOf(
-                    ax - nx to ay - ny,
-                    ex - nx to ey - ny,
-                    ex + nx to ey + ny,
-                    ax - nx to ay - ny,
-                    ex + nx to ey + ny,
-                    ax + nx to ay + ny,
-                )) {
-                mb.vertex(px, h, -py, 0f, 1f, 0f)
-                bx0 = min(bx0, px)
-                bx1 = max(bx1, px)
-                by0 = min(by0, py)
-                by1 = max(by1, py)
-            }
-        }
-        val holeCount = mb.count - holeFirst
-        val cover = mb.count
-        for ((px, py) in listOf(bx0 to by0, bx1 to by0, bx1 to by1, bx0 to by0, bx1 to by1, bx0 to by1)) mb.vertex(
-            px,
-            h,
-            -py,
-            0f,
-            1f,
-            0f,
-        )
-        fills.add(
-            Fill(
-                first,
-                fanCount,
-                cover,
-                mb.lo,
-                mb.hi,
-                mb.a,
-                pushedBack,
-                holeFirst,
-                holeCount,
-                mode,
-                h.toFloat(),
-                mat,
-                underside,
-            ),
-        )
+        for (i in a.indices step 2) mb.vertex(a[i].toDouble(), h, -a[i + 1].toDouble(), 0f, 1f, 0f)
+        fills.add(Fill(first, mb.count - first, mb.lo, mb.hi, mb.a, pushedBack, mode, h.toFloat(), mat, underside))
         mb.material(StationMat.PLAIN)
     }
 }
@@ -734,207 +655,6 @@ object StationGeometry {
     private const val RAIL_H = 1.0
     private const val ROOM_H = 1.6
     private const val SLAB_T = 0.4
-
-    /** Ear clipping of a simple ring (or hole-bridged ring): triangle corner indices into [ring0]. */
-    fun triangulate(ring0: List<XY>): IntArray {
-        val clean = ArrayList<Int>(ring0.size)
-        for (i in ring0.indices) {
-            val p = ring0[i]
-            if (!p.x.isFinite() || !p.y.isFinite()) continue
-            val prev = clean.lastOrNull()?.let { ring0[it] }
-            if (prev == null || hypot(p.x - prev.x, p.y - prev.y) >= 1e-6) clean.add(i)
-        }
-        while (clean.size >= 2) {
-            val f = ring0[clean.first()]
-            val l = ring0[clean.last()]
-            if (hypot(f.x - l.x, f.y - l.y) < 1e-6) clean.removeAt(clean.lastIndex) else break
-        }
-        val n = clean.size
-        if (n < 3) return IntArray(0)
-        if (n > 1200) return IntArray((n - 2) * 3) { k -> clean[if (k % 3 == 0) 0 else k / 3 + k % 3] }
-        var area = 0.0
-        for (i in 0 until n) {
-            val p = ring0[clean[i]]
-            val q = ring0[clean[(i + 1) % n]]
-            area += p.x * q.y - q.x * p.y
-        }
-        val idx = if (area >= 0) clean.toMutableList() else clean.asReversed().toMutableList()
-        val out = ArrayList<Int>((n - 2) * 3)
-        fun same(a: XY, b: XY) = hypot(a.x - b.x, a.y - b.y) < 1e-6
-        fun cross(a: XY, b: XY, c: XY) = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
-        fun inside(p: XY, a: XY, b: XY, c: XY) =
-            cross(a, b, p) >= -1e-12 && cross(b, c, p) >= -1e-12 && cross(c, a, p) >= -1e-12
-        var guard = 0
-        var sinceClip = 0
-        var i = 0
-        while (idx.size > 3 && guard < n * n + 20) {
-            guard++
-            val m = idx.size
-            val prevPos = (i + m - 1) % m
-            val curPos = i % m
-            val nextPos = (i + 1) % m
-            val ia = idx[prevPos]
-            val ib = idx[curPos]
-            val ic = idx[nextPos]
-            val a = ring0[ia]
-            val b = ring0[ib]
-            val c = ring0[ic]
-            if (same(a, b) || same(b, c)) {
-                idx.removeAt(curPos)
-                sinceClip = 0
-                i = max(0, curPos - 1)
-                continue
-            }
-            if (same(a, c)) {
-                idx.removeAt(max(curPos, nextPos))
-                idx.removeAt(min(curPos, nextPos))
-                sinceClip = 0
-                i = 0
-                continue
-            }
-            val cr = cross(a, b, c)
-            var ear = cr > 1e-12
-            if (ear) {
-                for (k in idx) {
-                    if (k == ia || k == ib || k == ic) continue
-                    val p = ring0[k]
-                    if (same(p, a) || same(p, b) || same(p, c)) continue
-                    if (inside(p, a, b, c)) {
-                        ear = false
-                        break
-                    }
-                }
-            }
-            if (ear) {
-                out.add(ia)
-                out.add(ib)
-                out.add(ic)
-                idx.removeAt(curPos)
-                sinceClip = 0
-                i = max(0, curPos - 1)
-            } else {
-                sinceClip++
-                if (sinceClip >= m) {
-                    // Prune any collinear intermediate vertex before giving up on a concave ring.
-                    val col =
-                        (0 until m).firstOrNull { pos ->
-                            val p0 = ring0[idx[(pos + m - 1) % m]]
-                            val p1 = ring0[idx[pos]]
-                            val p2 = ring0[idx[(pos + 1) % m]]
-                            abs(cross(p0, p1, p2)) <= 1e-8 &&
-                                (p1.x - p0.x) * (p2.x - p1.x) + (p1.y - p0.y) * (p2.y - p1.y) >= -1e-9
-                        }
-                    if (col != null) {
-                        idx.removeAt(col)
-                        sinceClip = 0
-                        i = 0
-                        continue
-                    }
-                    break
-                }
-                i = (curPos + 1) % m
-            }
-        }
-        if (idx.size > 3)
-            for (k in 1 until idx.size - 1) {
-                out.add(idx[0])
-                out.add(idx[k])
-                out.add(idx[k + 1])
-            }
-        else if (idx.size == 3) {
-            out.add(idx[0])
-            out.add(idx[1])
-            out.add(idx[2])
-        }
-        return out.toIntArray()
-    }
-
-    /**
-     * Connects inner [holes] into [outer0] via visible horizontal bridges so [triangulate] can ear-clip the polygon.
-     */
-    internal fun bridgeHoles(outer0: List<XY>, holes: List<List<XY>>): List<XY> {
-        fun cleanRing(r: List<XY>, wantCcw: Boolean): MutableList<XY> {
-            val out = ArrayList<XY>(r.size)
-            for (p in r) {
-                if (!p.x.isFinite() || !p.y.isFinite()) continue
-                val prev = out.lastOrNull()
-                if (prev == null || hypot(p.x - prev.x, p.y - prev.y) >= 1e-6) out.add(p)
-            }
-            while (out.size >= 2 && hypot(out.first().x - out.last().x, out.first().y - out.last().y) < 1e-6) out
-                .removeAt(out.lastIndex)
-            if (out.size < 3) return out
-            var area = 0.0
-            for (i in out.indices) {
-                val p = out[i]
-                val q = out[(i + 1) % out.size]
-                area += p.x * q.y - q.x * p.y
-            }
-            if ((area > 0.0) != wantCcw) out.reverse()
-            return out
-        }
-        val ring = cleanRing(outer0, wantCcw = true)
-        if (ring.size < 3 || holes.isEmpty()) return ring
-        val cleanHoles =
-            holes
-                .map { cleanRing(it, wantCcw = false) }
-                .filter { it.size >= 3 }
-                .sortedByDescending { h -> h.maxOf { it.x } }
-        fun cross(a: XY, b: XY, c: XY) = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
-        fun inTriCcw(p: XY, a: XY, b: XY, c: XY): Boolean {
-            val (t1, t2) = if (cross(a, b, c) >= 0.0) b to c else c to b
-            return cross(a, t1, p) >= -1e-12 && cross(t1, t2, p) >= -1e-12 && cross(t2, a, p) >= -1e-12
-        }
-        for (h in cleanHoles) {
-            var mi = 0
-            for (i in 1 until h.size) if (h[i].x > h[mi].x || (h[i].x == h[mi].x && h[i].y < h[mi].y)) mi = i
-            val m = h[mi]
-            var bestIx = Double.POSITIVE_INFINITY
-            var bestI = -1
-            for (i in ring.indices) {
-                val a = ring[i]
-                val b = ring[(i + 1) % ring.size]
-                if ((a.y <= m.y && b.y > m.y) || (b.y <= m.y && a.y > m.y)) {
-                    val ix = a.x + (m.y - a.y) * (b.x - a.x) / (b.y - a.y)
-                    if (ix >= m.x - 1e-9 && ix < bestIx) {
-                        bestIx = ix
-                        bestI = if (a.x >= b.x) i else (i + 1) % ring.size
-                    }
-                }
-            }
-            if (bestI < 0) continue
-            val v = ring[bestI]
-            if (abs(v.y - m.y) > 1e-9) {
-                val hit = XY(bestIx, m.y)
-                var bestSlope = Double.POSITIVE_INFINITY
-                var bestDist = Double.POSITIVE_INFINITY
-                for (k in ring.indices) {
-                    if (k == bestI) continue
-                    val prev = ring[(k + ring.size - 1) % ring.size]
-                    val r = ring[k]
-                    val next = ring[(k + 1) % ring.size]
-                    if (r.x < m.x - 1e-9 || cross(prev, r, next) >= 0.0) continue
-                    if (inTriCcw(r, m, hit, v)) {
-                        val dx = max(0.0, r.x - m.x)
-                        val dy = abs(r.y - m.y)
-                        val slope = if (dx < 1e-9) Double.POSITIVE_INFINITY else dy / dx
-                        val dist = hypot(dx, dy)
-                        if (slope < bestSlope - 1e-9 || (abs(slope - bestSlope) <= 1e-9 && dist < bestDist)) {
-                            bestSlope = slope
-                            bestDist = dist
-                            bestI = k
-                        }
-                    }
-                }
-            }
-            val bridgeV = ring[bestI]
-            val splice = ArrayList<XY>(h.size + 2)
-            for (k in h.indices) splice.add(h[(mi + k) % h.size])
-            splice.add(h[mi])
-            splice.add(bridgeV)
-            ring.addAll(bestI + 1, splice)
-        }
-        return ring
-    }
 
     // MARK: colours (linear-light blending & scaling, matching three.js ColorManagement)
 
@@ -1040,9 +760,10 @@ object StationGeometry {
         fun top(lv: Double) = colour.getOrPut(lv) { levelColour(levels, lv, C) }
 
         // floors from above: tops in the level's colour, shaded slab fascias, and a single crisp top perimeter line
-        for ((lv, ss) in A.slabs) for (s in ss) {
+        for ((lv, ss) in A.slabs) for ((i, s) in ss.withIndex()) {
             val t = top(lv)
-            fb.add(s.rings, s.z, lv, t, pushedBack = true, mode = Fill.OVERHEAD)
+            val face = A.storey(lv).overview[i]
+            fb.addFace(face, s.z, lv, t, pushedBack = true, mode = Fill.OVERHEAD)
             val slabBot = s.z - SLAB_T / OS
             over.levels(lv)
             over.color(scaleColor(t, 0.56), 1f)
@@ -1051,8 +772,8 @@ object StationGeometry {
             lines.levels(lv)
             lines.color(C.outline, 0.34f)
             lines.auxConst = StationMat.LINE_FADE_MED
+            face.walls { over.wall(it, slabBot, s.z) }
             for (r in s.rings) if (r.size >= 3) {
-                over.wall(r, slabBot, s.z, closed = true)
                 lines.polyline(r, s.z + 0.012, closed = true)
             }
             for (p in s.rings[0]) {
@@ -1100,8 +821,8 @@ object StationGeometry {
         // platforms, tinted distinctly over the floor (from above)
         for (a in model.areas) if (a.kind == Station3D.AreaKind.PLATFORM && a.ring.size >= 3) {
             val lv = A.snap(a.level)
-            fb.add(
-                listOf(a.ring) + a.holes,
+            fb.addFace(
+                stationPolygon(a.ring, a.holes),
                 model.z(a.level) + 0.012,
                 lv,
                 mixColor(top(lv), C.platform, 0.56),

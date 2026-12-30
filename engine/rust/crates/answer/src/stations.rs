@@ -2,12 +2,15 @@
 //! public station graph is cached, never a passenger's preferences or times.
 use crate::pb::{self, station_walk::End};
 use anyhow::{ensure, Context, Result};
+use flate2::read::DeflateDecoder;
 use kante_core::{time, StairsPref, WalkProfile};
+use kante_ways::identity::{platform_changed, split_platform, station_uic};
 use kante_ways::{Change, Limits, Prefs, Station};
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
+use std::io::Read as _;
 use std::sync::{Arc, OnceLock};
 
 // PlanMemo lives for a single request with one walking profile. Share duplicate
@@ -16,52 +19,45 @@ type RouteKey = (time::Date, String, [(String, pb::Coord); 2]);
 pub(crate) type Measurements = Mutex<FxHashMap<RouteKey, Arc<OnceLock<Option<u32>>>>>;
 
 type Entry = Arc<OnceLock<Option<Model>>>;
-type Read = dyn Fn(&str) -> Result<String> + Send + Sync;
+include!(concat!(env!("OUT_DIR"), "/stations.rs"));
 
-fn station_uic(station: &str) -> Option<u32> {
-    let id = station.strip_prefix("st:Parentch:1:sloid:")?;
-    if id.len() > 5 || !id.bytes().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    Some(8_500_000 + id.parse::<u32>().ok()?)
+fn inflate(bytes: &[u8]) -> Result<String> {
+    let mut data = String::new();
+    DeflateDecoder::new(bytes).read_to_string(&mut data)?;
+    Ok(data)
 }
 
+/// Full release builds check every graph, leaving the runtime cache cold.
+pub fn validate() -> Result<()> {
+    for &(key, bytes) in MODELS {
+        Model::read(key, &inflate(bytes)?).with_context(|| format!("invalid station graph {key}.js"))?;
+    }
+    Ok(())
+}
+
+#[derive(Default)]
 pub struct Stations {
-    index: FxHashMap<String, String>,
-    read: Box<Read>,
-    recent: Mutex<VecDeque<(String, Entry)>>,
+    recent: Mutex<VecDeque<(&'static str, Entry)>>,
+    #[cfg(test)]
+    pub(crate) reads: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Stations {
-    pub fn new(index: &str, read: impl Fn(&str) -> Result<String> + Send + Sync + 'static) -> Result<Self> {
-        let (_, data) = index.split_once("window.STATION3D_INDEX = ").context("missing station index")?;
-        let index: FxHashMap<String, String> = serde_json::from_str(data.trim().trim_end_matches(';'))?;
-        ensure!(!index.is_empty(), "empty station index");
-        ensure!(
-            index.values().all(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')),
-            "invalid station model name"
-        );
-        Ok(Self { index, read: Box::new(read), recent: Mutex::default() })
-    }
-
-    /// Validate each distinct model for the build, without populating the journey cache.
-    pub fn for_each_model(&self, mut write: impl FnMut(&str, &str) -> Result<()>) -> Result<()> {
-        for key in self.index.values().collect::<std::collections::BTreeSet<_>>() {
-            let data = (self.read)(key).with_context(|| format!("read {key}.js"))?;
-            Model::read(key, &data).with_context(|| format!("invalid station graph {key}.js"))?;
-            write(key, &data)?;
-        }
-        Ok(())
+    fn load(&self, key: &str) -> Result<Model> {
+        #[cfg(test)]
+        self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let i = MODELS.binary_search_by_key(&key, |entry| entry.0).ok().context("missing station")?;
+        Model::read(key, &inflate(MODELS[i].1)?)
     }
 
     // Parallel journeys share one load. Reading, decoding and routing never hold the cache lock.
-    fn entry(&self, key: &str) -> Entry {
+    fn entry(&self, key: &'static str) -> Entry {
         let mut cache = self.recent.lock();
         let pair = cache
             .iter()
-            .position(|(k, _)| k == key)
+            .position(|(k, _)| *k == key)
             .and_then(|i| cache.remove(i))
-            .unwrap_or_else(|| (key.to_owned(), Entry::default()));
+            .unwrap_or_else(|| (key, Entry::default()));
         let cell = pair.1.clone();
         cache.push_front(pair);
         cache.truncate(8);
@@ -82,12 +78,18 @@ impl Stations {
                 && q.pos.is_some()
                 && !q.label.is_empty()
         };
-        if a.station_id != b.station_id || a.label == b.label || !precise(a) || !precise(b) || off.skipped || on.skipped
+        if a.station_id != b.station_id
+            || !platform_changed(&a.label, &b.label)
+            || !precise(a)
+            || !precise(b)
+            || off.skipped
+            || on.skipped
         {
             return None;
         }
-        let uic = station_uic(&a.station_id)?.to_string();
-        let key = self.index.get(&uic)?;
+        let uic = station_uic(&a.station_id)?;
+        let i = INDEX.binary_search_by_key(&uic.as_str(), |entry| entry.0).ok()?;
+        let key = INDEX[i].1;
         // One day controls closures for the entire search. Don't guess which
         // side of midnight a traveller will walk on during a long stay.
         let day = time::from_unix(off.arr?.into()).0;
@@ -97,7 +99,7 @@ impl Stations {
         let route = || {
             let cell = self.entry(key);
             let model = cell
-                .get_or_init(|| match (self.read)(key).and_then(|data| Model::read(key, &data)) {
+                .get_or_init(|| match self.load(key) {
                     Ok(model) => Some(model),
                     Err(e) => {
                         eprintln!("station model {key}: {e}");
@@ -239,7 +241,7 @@ impl pb::StationWalk {
         // A new call without a quay is different from no news of that call.
         if !(1..=86_400).contains(&walk.duration_s)
             || station_uic(&walk.station_id).is_none()
-            || alight.label == board.label
+            || !platform_changed(&alight.label, &board.label)
             || a.cancelled
             || b.cancelled
             || previous.stay_s != c.stay_s
@@ -295,12 +297,45 @@ impl Model {
     }
 
     fn end(&self, uic: &str, q: &pb::Quay) -> Option<(Value, usize)> {
-        let i = (*self.tracks.get(&(uic.into(), q.label.clone()))?)?;
+        let i = (*self.tracks.get(&(uic.into(), split_platform(&q.label).0.into()))?)?;
         let p = q.pos?;
         let [lon, lat] = self.origin;
         // data/stations3d/SCHEMA.md: the model's local metres.
         let x = (p.lon() - lon) * 111_320. * lat.to_radians().cos();
         let y = (p.lat() - lat) * 110_540.;
         Some((json!({"stop":{"uic":uic,"ref":q.label,"at":[x,y]}}), i))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    #[test]
+    fn every_bundled_graph_matches_its_source() -> Result<()> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../data/stations3d");
+        let source = std::fs::read_to_string(dir.join("index.js"))?;
+        let (_, text) = source.split_once("window.STATION3D_INDEX = ").unwrap();
+        let expected: BTreeMap<&str, &str> = serde_json::from_str(text.trim().trim_end_matches(';'))?;
+        assert_eq!(INDEX, expected.iter().map(|(&uic, &key)| (uic, key)).collect::<Vec<_>>());
+        let keys = expected.values().copied().collect::<BTreeSet<_>>();
+        assert_eq!(MODELS.iter().map(|e| e.0).collect::<Vec<_>>(), keys.into_iter().collect::<Vec<_>>());
+        for &(key, bytes) in MODELS {
+            assert_eq!(inflate(bytes)?, std::fs::read_to_string(dir.join(format!("{key}.js")))?);
+        }
+        validate()
+    }
+
+    #[test]
+    fn incomplete_station_graphs_are_invalid() {
+        for graph in [
+            json!({"edges":[]}),
+            json!({"edges":[{"a":0,"b":1}]}),
+            json!({"nodes":[[0,0,0],[1,0,0]], "edges":[{"a":0,"b":1},{"a":1,"b":2}]}),
+        ] {
+            let model = json!({"key":"zurich", "origin":[0,0], "stops":[], "graph":graph});
+            assert!(Model::read("zurich", &format!(r#"station["zurich"] = {model};"#)).is_err());
+        }
     }
 }

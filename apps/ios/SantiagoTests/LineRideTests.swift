@@ -8,6 +8,10 @@ import Testing
 
 /// The journey's line on a ride, over real rides, their real land, bridges and tunnels (`RideHeightsTests`): it goes where its train goes, without a step or a kink no train could take.
 nonisolated struct LineRideTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     /// What is drawn of one way with the eye over a place of it: the corners, and how high the line was at them before (each on the nearest deck that runs the same way, else on the land).
     struct Drawn { var corners: [WorldLines.Corner], old: [Double], ride: LineRide }
 

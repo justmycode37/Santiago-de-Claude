@@ -30,7 +30,7 @@ const run = (label: string, cmd: string, args: string[], cwd = ROOT) => {
   console.log(`\n== ${label}`);
   if (spawnSync(cmd, args, { cwd, stdio: 'inherit' }).status !== 0) die(`failed: ${cmd} ${args.join(' ')}`);
 };
-if (!fs.existsSync(path.join(DATA, 'built'))) die(`No engine data in ${DATA} (needs built/).`);
+if (!fs.existsSync(path.join(DATA, 'client', 'release.json'))) die(`No packed client release in ${DATA}/client.`);
 const liveKey = fs.existsSync(path.join(DATA, 'secrets', 'otd.json'));
 run('Building engine', 'cargo', ['build', '--release', '-p', 'kante-server'], path.join(ROOT, 'engine/rust'));
 run('Building site', process.execPath, ['apps/web/scripts/build.mts']);
@@ -65,7 +65,10 @@ console.log('engine up');
 http
   .createServer((req, res) => {
     const url = new URL(req.url || '/', 'http://x');
-    if (url.pathname.startsWith('/kante.v1.Engine/') || url.pathname.startsWith('/s/')) {
+    if (
+      /^\/kante\.v1\.Engine\/(GetFormation|GetMeta)$/.test(url.pathname) ||
+      /^\/(client|live|j)\//.test(url.pathname)
+    ) {
       const opts = {
         host: '127.0.0.1',
         port: ENGINE_PORT,

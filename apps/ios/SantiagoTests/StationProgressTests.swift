@@ -31,15 +31,20 @@ nonisolated struct WalkSim: Sendable {
         }
     }
     struct Random { // (the same on every run)
-        var g: IndoorFilter.Random
+        private var state: UInt32
         init(_ seed: Int) {
-            g = .init(seed: UInt32(seed * 7919 + 13))
+            let value = UInt32(seed * 7919 + 13)
+            state = value == 0 ? 0x9e37_79b9 : value
         }
         mutating func gauss() -> Double {
-            max(-3, min(3, g.gauss()))
+            let radius = (-2 * log(next())).squareRoot()
+            return max(-3, min(3, radius * cos(2 * .pi * next())))
         }
         mutating func next() -> Double {
-            g.next()
+            state ^= state << 13
+            state ^= state >> 17
+            state ^= state << 5
+            return Double(state) / 4_294_967_296
         }
     }
 
@@ -141,7 +146,7 @@ nonisolated struct WalkSim: Sendable {
         let session = IndoorSession(
             m,
             day: "2026-12-28",
-            options: .init(baroSigma: 0.7, stairsStep: 0.36, seed: UInt32(seed + 1))
+            options: .init(seed: UInt32(seed + 1))
         )
         var rnd = Random(seed), score = Score(), neededNot = 0, progress = StationProgress(), gps = SIMD2(0.0, 0.0),
             shown: [Station3D.XYL] = [], along = 0.0

@@ -1,8 +1,9 @@
 package app.omniroute.santiago.search
 
-import app.omniroute.santiago.community.EventRules
 import java.time.Instant
 import java.time.ZoneId
+import org.json.JSONArray
+import org.json.JSONObject
 
 // What the empty search offers ("New to Switzerland" and "Nearby"), as the web's categoriesForYou() orders it
 // (apps/web/src/app/categories.ts): with "New to Switzerland" on, the categories for newcomers first (language courses
@@ -29,7 +30,6 @@ internal sealed interface ExploreItem {
         override val label: String,
         val addon: String,
         val subtitle: String,
-        val words: List<String>,
         override val newcomer: Boolean = false,
     ) : ExploreItem {
         override val key
@@ -44,49 +44,10 @@ internal val LANGUAGE_COURSES =
         "Language courses",
         "events",
         "Show them on the map",
-        listOf(
-                "language course",
-                "language courses",
-                "language cafe",
-                "german course",
-                "german courses",
-                "learn german",
-                "learn french",
-                "deutschkurs",
-                "deutschkurse",
-                "sprachkurs",
-                "sprachkurse",
-                "cours de francais",
-                "corso di italiano",
-                "integration course",
-            )
-            .map(::foldFast),
         newcomer = true,
     )
 
-internal val HIKES =
-    ExploreItem.Addon(
-        "hikes",
-        "Hikes",
-        "hiking",
-        "Hiking routes and your GPX tracks",
-        listOf(
-                "hike",
-                "hikes",
-                "hiking",
-                "wandern",
-                "wanderung",
-                "wanderungen",
-                "wanderweg",
-                "randonnee",
-                "randonnees",
-                "escursione",
-                "escursioni",
-                "trail",
-                "gpx",
-            )
-            .map(::foldFast),
-    )
+internal val HIKES = ExploreItem.Addon("hikes", "Hikes", "hiking", "Hiking routes and your GPX tracks")
 
 /**
  * The add-on categories of the add-ons switched on (keys of Settings › Add-ons), the newcomers' first, as on the web.
@@ -96,7 +57,7 @@ internal fun addonCategories(addons: Map<String, Boolean>): List<ExploreItem.Add
 
 /**
  * The web's category keys (categories.ts CORE_CATEGORIES) and what they are called here: a bundled label
- * (categories.json, from places.ts) or, failing that, one of its words.
+ * (categories.json, from the shared catalog) or, failing that, one of its words.
  */
 internal val PLACE_ALIASES: Map<String, List<String>> =
     mapOf(
@@ -129,14 +90,10 @@ private val SWISS_ZONE: ZoneId = ZoneId.of("Europe/Zurich")
 internal fun swissHour(nowMs: Long): Int = Instant.ofEpochMilli(nowMs).atZone(SWISS_ZONE).hour
 
 /** What people look for at this hour, the web's order (categories.ts categoriesForYou()). */
-internal fun timeOfDayOrder(hour: Int): List<String> =
-    when (hour) {
-        in 5..9 ->
-            listOf("cafes", "bakeries", "supermarkets", "restaurants", "pharmacies", "parks", "hotels", "museums")
-        in 10..14 -> listOf("restaurants", "cafes", "supermarkets", "museums", "parks", "pharmacies", "hotels", "bars")
-        in 15..20 -> listOf("restaurants", "supermarkets", "bars", "cafes", "hotels", "pharmacies", "gyms", "museums")
-        else -> listOf("bars", "restaurants", "hotels", "atms", "pharmacies", "supermarkets", "cafes", "parks")
-    }
+internal fun timeOfDayOrder(hour: Int): List<String> {
+    val keys = searchIntent("hours", hour) as JSONArray
+    return List(keys.length()) { keys.getString(it) }
+}
 
 internal data class ForYou(
     /** Shown at first: the newcomers' (when on), the add-ons', and the eight of this hour. */
@@ -174,22 +131,13 @@ internal fun categoriesForYou(
     return ForYou(first, rest)
 }
 
-/**
- * An add-on category the text names (categories.ts categoryForText()): its label or a word, or the start of a word from
- * five letters ("wande" → Hikes); the language courses also by EventRules' own words.
- */
-internal fun addonForText(addons: Map<String, Boolean>, text: String): ExploreItem.Addon? {
-    val q = stripNear(text).first
-    if (q.length < 3) return null
-    return addonCategories(addons).firstOrNull { c ->
-        foldFast(c.label) == q ||
-            c.words.any { it == q || (q.length >= 5 && it.startsWith(q)) } ||
-            (c == LANGUAGE_COURSES && EventRules.isLanguageQuery(text))
-    }
-}
+internal data class AddonMatch(val item: ExploreItem.Addon, val exact: Boolean)
 
-/** Whether the text is the add-on category's very name or word, not only its start (Enter picks it then). */
-internal fun ExploreItem.Addon.namedBy(text: String): Boolean {
-    val q = stripNear(text).first
-    return q.isNotEmpty() && (foldFast(label) == q || q in words)
+internal fun addonForText(addons: Map<String, Boolean>, text: String): AddonMatch? {
+    val items = addonCategories(addons)
+    val rows = items.map { JSONObject().put("key", it.id).put("label", it.label) }
+    val input = JSONObject().put("text", text).put("rows", JSONArray(rows))
+    val hit = searchFlow("shortcut", input) as? JSONObject ?: return null
+    if (!hit.has("index")) return null // A synthetic category belongs to the regular place list.
+    return AddonMatch(items[hit.getInt("index")], hit.getBoolean("exact"))
 }

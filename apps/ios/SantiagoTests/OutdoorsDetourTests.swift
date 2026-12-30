@@ -28,6 +28,7 @@ final class OutdoorsDetourTests: XCTestCase {
     private var app: AppModel!, engine: Engine!, defaults: UserDefaults!, store: JourneyStore!
 
     override func setUp() async throws {
+        try RulesDoor.open()
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
         app = AppModel(kante: KanteClient(baseURL: nil))

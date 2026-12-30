@@ -20,6 +20,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TerrainRoutesTest {
+    @get:org.junit.Rule val sharedRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val frame = WorldFrame(46.5, 8.0)
 
     /** Google polyline encoding at precision 7, latitude first, as Kante sends it. */

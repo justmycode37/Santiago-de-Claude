@@ -249,8 +249,8 @@ internal class EngineInFront private constructor(private val app: Context, priva
         /** One for the process, as the engine is; null where there is none. */
         @Synchronized
         fun of(context: Context): EngineInFront? {
-            val sides = OwnEngine.of(context) ?: return null
-            return one ?: EngineInFront(context.applicationContext, sides.local).also { one = it }
+            val local = OwnEngine.of(context) ?: return null
+            return one ?: EngineInFront(context.applicationContext, local).also { one = it }
         }
 
         private const val ENDS = "ends"

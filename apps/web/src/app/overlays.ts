@@ -35,7 +35,7 @@ import { planChanged } from './journey-actions.ts';
 import { LAYERS } from '../layers.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { load, orWithout } from '../lazy.ts';
-import { contrast } from '../line-colors.ts';
+import { rimColor } from '../line-colors.ts';
 import { mk } from '../dom.ts';
 import { followPicture, keepPicture } from './map-picture.ts';
 
@@ -408,10 +408,9 @@ const DRAW: Record<string, (p: string[], dark: boolean) => Sprite | null> = {
       h = 26,
       g = 18,
       m = 4,
-      font = `800 14px ${FONT}`,
-      plain = dark ? '#0B0D10' : '#FFFFFF';
+      font = `800 14px ${FONT}`;
     const w = label ? Math.max(h, 18 + g + textW(label, font)) : h,
-      rim = extra ? WALK : contrast(bg, plain) < 1.25 ? fg : plain,
+      rim = rimColor(bg, fg, extra, dark),
       e = extra ? 2.2 : 1.5;
     return makeSprite(w + m * 2, h + m * 2, (c) => {
       pill(c, m - e, m - e, w + e * 2, h + e * 2, h / 2 + e, rim, 0, SH);

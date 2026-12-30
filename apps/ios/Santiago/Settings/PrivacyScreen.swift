@@ -24,8 +24,9 @@ struct PrivacyScreen: View {
                 paragraph(
                     "Your position and the addresses you plan with. This iPhone has the timetable and works out by itself: journeys from where you are, or from or to an address or a saved place, walks, when to leave for Home and Work, the last way home, how long it takes to the places in Explore, another way when you miss a train, and which vehicle you are on."
                 )
+                paragraph("Your settings and language.")
                 paragraph(
-                    "Your settings and language. When you plan between two stops, the walking and accessibility settings are also sent, as listed below."
+                    "This iPhone handles searches, journeys, departures and vehicle positions. Widgets and Siri use the latest information saved on this iPhone."
                 )
                 paragraph("Home, Work, the places you star, and the ones you pin on the Now page.")
                 paragraph("Your search history. You can switch it off or clear it in Settings.")
@@ -36,7 +37,7 @@ struct PrivacyScreen: View {
                     "The journeys and departures near you that the Now page last showed, and where you were then, until you clear your search history, turn off location for the app, or open it more than 12 hours later."
                 )
                 paragraph(
-                    "The measurements behind “Adjust to how I walk”, while it is on. The walking speed they set is sent like any walking speed."
+                    "The measurements behind “Adjust to how I walk”, while it is on."
                 )
                 paragraph(
                     "The trips kept for fare suggestions, while Trip history is on, and the travel profile you enter with them."
@@ -60,31 +61,10 @@ struct PrivacyScreen: View {
             } header: { Text("Stays on this iPhone") } footer: { Text("Deleting the app removes all of it.") }
             Section {
                 paragraph(
-                    "Search, journeys between two stops, delays and departures come from our own server, \(PrivacyNotice.server). It is reached through Tailscale, which passes the requests on and cannot read them. Your position is not sent to it. The server gets:"
+                    "Our server, \(PrivacyNotice.server), gets requests for service information, timetable files and live updates. For journeys planned between public stops, the app can also ask for the coach order using the operator, train number and date."
                 )
                 paragraph(
-                    "What you type in the search, as you type it. If you look for a kind of place on a map you have moved yourself, while the app does not know where you are, also the middle of that map."
-                )
-                paragraph(
-                    "When you plan between two stops that you picked in the search: these stops, those on the way and the time. While such a journey is shown or followed, also its trains, for their delays. While the app is open, also the trains of such a journey you have set a reminder for, if this iPhone cannot work out their delays itself."
-                )
-                paragraph(
-                    "With such a plan, the settings it is made with: walking speed, stairs, escalators and wheelchair access, hills, extra change time, the longest walk and the transport types."
-                )
-                paragraph(
-                    "The part of the map you are looking at, for the live vehicles, but only if you have moved the map yourself, no journey is chosen and the app does not know where you are. Otherwise this iPhone works out itself where the vehicles are."
-                )
-                paragraph(
-                    "The stops whose departures you open, the vehicles you tap, and the trains of a journey you open, for the order of their coaches."
-                )
-                paragraph(
-                    "While the app is open, it loads the timetable, the delays, the lines and where the stairs are for all Switzerland: the same files for everybody. Of the map of footpaths itself it loads only the parts for journeys between two stops that you picked, in squares 1 to 8 km wide. They stay on this iPhone until iOS needs the space or the app is deleted."
-                )
-                paragraph(
-                    "From the camera, only which departures to show: the stop that Scan recognised."
-                )
-                paragraph(
-                    "For the widgets, also while the app is closed: the stop of a departures widget, and the trains of the journeys that “Next trip” shows. Also the stop you ask Siri about. Your position is not sent with them."
+                    "The app also downloads parts of the search index and footpath map. The files requested can reveal a search prefix or an area of interest."
                 )
                 paragraph("Your IP address, as every website does.")
             } header: { Text("Sent to our server") } footer: {
@@ -92,7 +72,7 @@ struct PrivacyScreen: View {
             }
             Section {
                 paragraph(
-                    "A shared journey is its link and nothing else: our server keeps nothing of it. The link says where the journey starts and ends, the stops you added on the way, and its rides with their times. Anyone who has the link can see it. Whoever opens it may ask our server for its stops and trains."
+                    "A shared journey is its link and nothing else: our server keeps nothing of it. The link says where the journey starts and ends, the stops you added on the way, and its rides with their times. Anyone who has the link can see it."
                 )
                 paragraph(
                     "A journey from your location starts in the link at the stop where you get on. On foot all the way, or with a via stop before the first ride, it starts where you stand."
@@ -103,9 +83,6 @@ struct PrivacyScreen: View {
             } header: { Text("Sent to others") } footer: {
                 Text("Each of these sees your IP address and what is listed.")
             }
-            Section {
-                ForEach(PrivacyNotice.fallbacks, content: row)
-            } header: { Text("Only when our server has no answer") }
             Section {} footer: {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(

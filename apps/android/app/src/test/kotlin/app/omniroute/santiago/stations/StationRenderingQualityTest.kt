@@ -15,6 +15,7 @@ import org.junit.Test
  * contracts, and [StationGeometry] / [StationFirstPersonDress] material tagging.
  */
 class StationRenderingQualityTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
 
     // MARK: MSAA & EGL config selection
 
@@ -49,7 +50,7 @@ class StationRenderingQualityTest {
         for (spec in specs) {
             assertEquals(EGL10.EGL_NONE, spec.last())
             val map = (0 until spec.size - 1 step 2).associate { spec[it] to spec[it + 1] }
-            assertEquals(8, map[EGL10.EGL_STENCIL_SIZE])
+            assertNull(map[EGL10.EGL_STENCIL_SIZE])
             assertTrue((map[EGL10.EGL_DEPTH_SIZE] ?: 0) >= 16)
             assertEquals(StationGlSetup.EGL_OPENGL_ES2_BIT, map[EGL10.EGL_RENDERABLE_TYPE])
             // Never force alpha size in queries so both RGBA8888 (emulator/ANGLE) and RGB888 configs match
@@ -95,8 +96,8 @@ class StationRenderingQualityTest {
         assertEquals(0, StationGlSetup.selectBestIndex(listOf(slowMsaa4), 4))
         // Explicit target=0 prefers non-MSAA
         assertEquals(1, StationGlSetup.selectBestIndex(listOf(d24Msaa4, d24NoMsaa), 0))
-        // Configs without 8-bit stencil are rejected
-        assertNull(StationGlSetup.selectBestIndex(listOf(noStencil), 4))
+        // Rust pre-cuts floor openings, so a stencil buffer is optional.
+        assertEquals(0, StationGlSetup.selectBestIndex(listOf(noStencil, d24Msaa4), 4))
         assertNull(StationGlSetup.selectBestIndex(emptyList(), 4))
     }
 

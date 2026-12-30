@@ -10,62 +10,20 @@ import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.journeys.LineColors
+import app.omniroute.santiago.journeys.badgeEdgeColor
 import app.omniroute.santiago.journeys.lineColors
 import kante.v1.Line
 import kante.v1.Mode
-import kotlin.math.pow
-import kotlin.math.roundToInt
 
 // Exact 24×24 stroke glyphs and line-contrast helpers mirrored from
 // apps/web/src/app/platforms.ts (GO_SVG, pf-pl-ic), src/app/board-widget.ts (ICON),
 // apps/web/src/app/sheet.ts (KICON), and apps/web/src/line-colors.ts (edge / dedge / line / dline).
 
-private const val EDGE_LIGHT_BG = 0xFFFFFF
-private const val EDGE_DARK_BG = 0x16191E
-
 private fun parseHexRgb(hex: String): Int = hex.removePrefix("#").toIntOrNull(16) ?: 0x5B6370
 
 internal fun parseHexColor(hex: String): Color = Color(0xFF000000L or parseHexRgb(hex).toLong())
 
-private fun rgbLuminance(rgb: Int): Double {
-    fun linear(shift: Int): Double {
-        val x = ((rgb shr shift) and 0xFF) / 255.0
-        return if (x <= 0.03928) x / 12.92 else ((x + 0.055) / 1.055).pow(2.4)
-    }
-    return 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
-}
-
-private fun rgbContrast(a: Int, b: Int): Double {
-    val la = rgbLuminance(a)
-    val lb = rgbLuminance(b)
-    return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
-}
-
-private fun mixHexRgb(a: Int, b: Int, fraction: Double): Color {
-    fun ch(shift: Int): Int {
-        val va = (a shr shift) and 0xFF
-        val vb = (b shr shift) and 0xFF
-        return (va + (vb - va) * fraction).roundToInt().coerceIn(0, 255)
-    }
-    return Color(ch(16), ch(8), ch(0))
-}
-
-/**
- * Matches `edge` / `dedge` in `apps/web/src/line-colors.ts`: returns an inset 1dp outline color only when a badge's
- * background would otherwise blend into the sheet surface (e.g. Zürich's white bus badges on light, or near-black
- * badges on dark).
- */
-internal fun boardBadgeEdgeColor(colors: LineColors, isDark: Boolean): Color? {
-    val bg = parseHexRgb(colors.bg)
-    val fg = parseHexRgb(colors.fg)
-    val needsEdge =
-        if (isDark) {
-            rgbContrast(bg, EDGE_DARK_BG) < 1.6
-        } else {
-            rgbContrast(bg, EDGE_LIGHT_BG) < 1.25
-        }
-    return if (needsEdge) mixHexRgb(bg, fg, 0.45) else null
-}
+internal fun boardBadgeEdgeColor(colors: LineColors, isDark: Boolean): Color? = badgeEdgeColor(colors, isDark)
 
 /**
  * Matches `--Lbar` (`--ll` / `--ldl`) in `index.html` and `apps/web/src/line-colors.ts`: contrast-adjusted stroke color

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.requestFocus
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.storage.GlassAppearance
 import app.omniroute.santiago.storage.NATIVE_GLASS_APPEARANCE_KEY
 import app.omniroute.santiago.storage.NativeStorage
@@ -44,6 +45,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AppearanceTuningSliderKeyTest {
+    @get:org.junit.Rule val preferenceRules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>

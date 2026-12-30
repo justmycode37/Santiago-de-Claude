@@ -1,6 +1,7 @@
 // The boards of "From here" kept for the next visit, so that the page has something to show while the place, the stops and the network are still coming
 // (NearbyKept.swift). Only while searches are remembered: they tell where you were.
 import type { BoardDeparture } from '../engine-departures.ts';
+import { rulesNow } from '../rules.ts';
 import { jsonKey } from '../store.ts';
 import { boardNext, type NearbyBoard } from './now-rules.ts';
 export interface KeptStop {
@@ -14,8 +15,6 @@ export interface KeptStop {
 export interface KeptBoards {
   stops: KeptStop[];
 }
-const KEEP_S = 12 * 3600,
-  MOST = 24; // (of each stop)
 const text = (v: unknown): v is string => typeof v === 'string',
   num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isDeparture = (v: unknown): v is BoardDeparture => {
@@ -50,7 +49,10 @@ export const BOARDS_KEY = jsonKey<KeptBoards>('now-boards-v1', {
   default: () => ({ stops: [] }),
   empty: (v) => !v.stops.length,
 });
-const isYoung = (at: number, now: number) => Math.abs(now - at) < KEEP_S;
+function kept(board: Pick<KeptStop, 'at' | 'departures'>, now: number) {
+  const times = board.departures.map((d) => d.time / 1000);
+  return rulesNow()!<number[]>('board', { kept: { now, at: board.at, times } });
+}
 /** What is worth keeping at `now` (s): what leaves next at each stop, without what is live about it. One that did not answer keeps its board of before, with its time. */
 export const boardsToKeep = (
   stops: readonly { id: string; name: string; ll: LngLat }[],
@@ -59,13 +61,13 @@ export const boardsToKeep = (
 ): KeptBoards => ({
   stops: stops.flatMap(({ id, name, ll }) => {
     const b = boardOf(id),
-      next = b && isYoung(b.at, now) ? b.departures.filter((d) => d.time / 1000 >= now).slice(0, MOST) : [];
+      next = b ? kept(b, now).map((i) => b.departures[i]) : [];
     return next.length ? [{ id, name, ll, at: b!.at, departures: next.map((d) => ({ ...d, live: false })) }] : [];
   }),
 });
 /** Those that still tell something at `now` (s). */
 export const boardsStillGood = ({ stops }: KeptBoards, now: number): KeptStop[] =>
-  stops.filter((s) => isYoung(s.at, now) && s.departures.some((d) => d.time / 1000 >= now));
+  stops.filter((s) => kept(s, now).length > 0);
 /** The boards by stop, and which of them are kept for the next visit. */
 export function boardsHeld({ isOn, now }: { isOn: () => boolean; now: () => number }) {
   const boards = new Map<string, NearbyBoard>(),

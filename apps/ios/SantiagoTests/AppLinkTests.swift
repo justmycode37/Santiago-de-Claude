@@ -5,6 +5,10 @@ import Testing
 
 /// What opens the app from outside: every address, the icon's shortcuts, what the widgets and the share sheet hand over.
 struct AppLinkTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     private func link(_ s: String) -> AppLink? {
         URL(string: s).flatMap(AppLink.init)
     }
@@ -35,6 +39,9 @@ struct AppLinkTests {
             "santiago://open#go=recent&id=A-B",
             "santiago://open#go=recent&id=12345678901234567",
             "https://example.org/#go=home",
+            "https://justmycode37.github.io/other/#go=home",
+            "https://user@justmycode37.github.io/Santiago-de-Claude/#go=home",
+            "http://justmycode37.github.io/Santiago-de-Claude/#go=home",
             "https://example.org/?text=a",
             "file:///tmp/a.gpx",
             "file:///tmp/a.gpx#go=home"
@@ -235,6 +242,8 @@ struct AppLinkTests {
             true
         )
         var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        #expect(json["engine"] == nil)
+        json["engine"] = "https://old.invalid"
         var words = try #require(json["words"] as? [String: String]),
             share = try #require(json["share"] as? [String: String])
         words["gone"] = nil; words["refresh"] = nil; words["aWordOfOld"] = "x"; share["reading"] = nil
@@ -244,19 +253,20 @@ struct AppLinkTests {
         #expect(told.words.home == "Zuhause" && told.words.gone == OutsideWords.own.gone && told.words
             .refresh == OutsideWords.own.refresh)
         #expect(told.share.done == "Fertig" && told.share.reading == ShareWords.own.reading)
-        #expect(told.places == state.places && told.engine == state.engine && !told.isRightToLeft)
+        #expect(told.places == state.places && !told.isRightToLeft)
         // (without any words at all)
         s.defaults.set(
             try JSONSerialization.data(withJSONObject: ["places": json["places"]!]),
             forKey: "outside.state.v1"
         )
-        #expect(s.told?.places == state.places && s.told?.words == .own && s.told?.engine == OwnServer.address)
+        #expect(s.told?.places == state.places && s.told?.words == .own)
     }
 
     @Test func theStopsAreForgotten() {
         let s = store()
         s.remember(OutsideStop(uic: "8507000", name: "Bern"))
         s.keep(KeptBoard(tried: .now), of: "8507000")
+        #expect(s.widgetStops.map(\.uic) == ["8507000"])
         s.tell(.none)
         s.forgetStops()
         #expect(s.lastStop == nil && s.board(of: "8507000") == nil && s.told != nil)

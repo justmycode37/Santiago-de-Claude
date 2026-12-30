@@ -2,7 +2,7 @@
 //   node tools/perf/kante.mts <boards|latency|plans|first-ask|platforms-pass|station-route> [args...]
 // Note: `boards` requires `--experimental-test-module-mocks`.
 import { create, toBinary } from '@bufbuild/protobuf';
-import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
+import { Code, ConnectError } from '@connectrpc/connect';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -50,30 +50,24 @@ const planReq = (
 });
 const keepPlan = (file: string, r: PlanResponse) =>
   fs.writeFileSync(file, toBinary(PlanResponseSchema, create(PlanResponseSchema, { ...r, tookMs: 0 })));
-const timingOpt = (onDur: (ms: number) => void): CallOptions => ({
-  onHeader: (h) => {
-    const m = /engine;dur=([\d.]+)/.exec(h.get('server-timing') ?? '');
-    if (m) onDur(Number(m[1]));
-  },
-});
-
 async function cmdBoards(argv: string[]) {
+  const { withRules } = await import('../../apps/web/tests/test-util.mts');
+  withRules();
   const { mock } = await import('node:test'),
     [url = 'http://127.0.0.1:8080', sample = '40'] = argv,
     k = kanteClient(url);
   const TIMES = ['2026-12-14T08:00:00+01:00', '2026-12-14T22:30:00+01:00', '2026-12-15T01:30:00+01:00'];
   let at = 0,
-    oneCall = false,
     calls = 0,
-    quayCalls = 0;
+    topUps = 0;
   const KANTE = {
     stationIdOf: (uic: string | number) =>
       Number(uic) > 8500000 && Number(uic) < 8600000 ? 'st:Parentch:1:sloid:' + (Number(uic) - 8500000) : null,
     failure: (e: unknown) => (ConnectError.from(e).code === Code.InvalidArgument ? 'refused' : 'down'),
-    has: (f: string) => oneCall && f === 'departures-top-up',
     departures: (req: Parameters<typeof k.departures>[0]) => {
       calls++;
-      if (req.at?.case === 'quay') quayCalls++;
+      if (req.at?.case !== 'station') throw Error('Board must be requested by station');
+      if (req.topUp) topUps++;
       return k.departures({ ...req, time: at });
     },
   };
@@ -96,44 +90,28 @@ async function cmdBoards(argv: string[]) {
   const stops = named.map((n) => all.find(([, s]) => s.name === n)).filter((x): x is [string, PlatformStop] => !!x);
   for (let i = 0; i < Number(sample); i++) stops.push(rest[Math.floor((i * 7919) % rest.length)]);
   let boards = 0,
-    differ = 0,
-    topped = 0;
-  const per = { one: { calls: 0, quays: 0 }, two: { calls: 0, quays: 0 } };
-  for (const t of TIMES) {
-    at = Math.floor(Date.parse(t) / 1000);
-    for (const [id, st] of stops)
-      for (const edge of [null, ...st.edges.map((_, i) => i)]) {
-        const board = async (one: boolean) => {
-          oneCall = one;
-          calls = quayCalls = 0;
-          const b = JSON.stringify(await KANTE_BOARD.load(id, st, edge)),
-            p = per[one ? 'one' : 'two'];
-          [p.calls, p.quays] = [p.calls + calls, p.quays + quayCalls];
-          return [b, quayCalls] as const;
-        };
-        const [two, asked] = await board(false),
-          [one] = await board(true);
-        boards++;
-        if (asked) topped++;
-        if (one !== two) {
-          differ++;
-          console.log(`DIFFERENT: ${st.name} (${id}) edge ${edge ?? 'whole'} at ${t}`);
+    rows = 0;
+  const elapsed: number[] = [];
+  try {
+    for (const t of TIMES) {
+      at = Math.floor(Date.parse(t) / 1000);
+      for (const [id, st] of stops) {
+        for (const edge of [null, ...st.edges.map((_, i) => i)]) {
+          const started = performance.now();
+          rows += (await KANTE_BOARD.load(id, st, edge)).length;
+          elapsed.push(performance.now() - started);
+          boards++;
         }
       }
+    }
+    console.log(
+      `${stops.length} stops, ${TIMES.length} times, ${boards} boards, ${rows} rows, ${calls} local calls (${topUps} with per-quay top-ups)`,
+    );
+    console.log(`Board median ${quantile(elapsed, 0.5).toFixed(1)} ms, p90 ${quantile(elapsed, 0.9).toFixed(1)} ms`);
+    if (!rows) throw Error('No departures returned. Check the release dates and the platform pack.');
+  } finally {
+    k.close();
   }
-  const lead = stops
-    .slice(0, named.length)
-    .map(([, s]) => s.name)
-    .join(', ');
-  console.log(
-    `${stops.length} stops (${lead} and ${stops.length - named.length} more), ${TIMES.length} times: ` +
-      `${boards} boards, ${topped} with quays asked by themselves the old way`,
-  );
-  console.log(
-    `calls: old way ${per.two.calls} (${per.two.quays} for quays), one call ${per.one.calls} (${per.one.quays} for quays)`,
-  );
-  console.log(differ ? `${differ} boards differ` : 'every board the same, byte for byte');
-  process.exit(differ ? 1 : 0);
 }
 
 async function cmdLatency(argv: string[]) {
@@ -148,41 +126,38 @@ async function cmdLatency(argv: string[]) {
     (trip ??= k
       .departures({ at: { case: 'station', value: '8507000' }, time: now, limit: 5 })
       .then((r) => r.departures[0]));
-  const calls: [string, (o: CallOptions) => Promise<unknown>][] = [
-    ['GetMeta', (o) => k.getMeta({}, o)],
-    ...(['bahnhof', 'Zürich HB', 'restaurant'] as const).map((q): [string, (o: CallOptions) => Promise<unknown>] => [
+  const calls: [string, () => Promise<unknown>][] = [
+    ['GetMeta', () => k.getMeta({})],
+    ...(['bahnhof', 'Zürich HB', 'restaurant'] as const).map((q): [string, () => Promise<unknown>] => [
       `Search "${q}"`,
-      (o) => k.search({ q, near: coord(bern), limit: 10 }, o),
+      () => k.search({ q, near: coord(bern), limit: 10 }),
     ]),
-    ['Departures Bern', (o) => k.departures({ at: { case: 'station', value: '8507000' }, time: now, limit: 40 }, o)],
-    ['GetTrip', async (o) => k.getTrip({ id: (await aTrip()).tripId, date: (await aTrip()).serviceDate, t: now }, o)],
-    ['Vehicles Bern 8 km', (o) => k.vehicles({ bbox: box, t: now }, o)],
-    ['Plan Bern → Zürich HB', (o) => k.plan(planReq(bern, [8.5402, 47.3782], now), o)],
-    ['Plan Bern → Ostermundigen', (o) => k.plan(planReq([7.4474, 46.9479], [7.4876, 46.9563], now), o)],
-    ['Plan Lausanne → St. Gallen', (o) => k.plan(planReq([6.6291, 46.5167], [9.37, 47.4232], now), o)],
+    ['Departures Bern', () => k.departures({ at: { case: 'station', value: '8507000' }, time: now, limit: 40 })],
+    ['GetTrip', async () => k.getTrip({ id: (await aTrip()).tripId, date: (await aTrip()).serviceDate, t: now })],
+    ['Vehicles Bern 8 km', () => k.vehicles({ bbox: box, t: now })],
+    ['Plan Bern → Zürich HB', () => k.plan(planReq(bern, [8.5402, 47.3782], now))],
+    ['Plan Bern → Ostermundigen', () => k.plan(planReq([7.4474, 46.9479], [7.4876, 46.9563], now))],
+    ['Plan Lausanne → St. Gallen', () => k.plan(planReq([6.6291, 46.5167], [9.37, 47.4232], now))],
   ];
   const fmt = (xs: number[], p: number, w: number) => quantile(xs, p).toFixed(0).padStart(w);
   for (const [name, fn] of calls.filter(([n]) => n.includes(only))) {
     const ms: number[] = [],
-      took: number[] = [],
-      server: number[] = [],
-      o = timingOpt((d) => server.push(d));
+      took: number[] = [];
     try {
-      await fn(o);
-      server.length = 0;
+      await fn();
       for (let i = 0; i < runs; i++) {
         const t0 = performance.now(),
-          r = (await fn(o)) as { tookMs?: number };
+          r = (await fn()) as { tookMs?: number };
         ms.push(performance.now() - t0);
         if (r && typeof r.tookMs === 'number') took.push(r.tookMs);
       }
-      const own = server.length ? `  server median ${fmt(server, 0.5, 4)} ms p90 ${fmt(server, 0.9, 4)} ms` : '';
       const eng = took.length ? `  search median ${fmt(took, 0.5, 4)} ms` : '';
-      console.log(`${name.padEnd(28)} median ${fmt(ms, 0.5, 5)} ms  p90 ${fmt(ms, 0.9, 5)} ms${own}${eng}`);
+      console.log(`${name.padEnd(28)} median ${fmt(ms, 0.5, 5)} ms  p90 ${fmt(ms, 0.9, 5)} ms${eng}`);
     } catch (e) {
       console.log(`${name.padEnd(28)} failed: ${(e as Error).message}`);
     }
   }
+  k.close();
 }
 
 async function cmdPlans(argv: string[]) {
@@ -275,20 +250,17 @@ async function cmdFirstAsk(argv: string[]) {
     ['station point', (s: (typeof stations)[0]) => s.ll],
     ['60 m away', (s: (typeof stations)[0]) => aside(s.ll)],
   ] as const) {
-    const server: number[] = [];
+    const elapsed: number[] = [];
     for (const [i, s] of stations.entries()) {
       const to = stations[(i + 7) % stations.length];
-      let dur = NaN;
-      const r = await k.plan(
-        planReq(start(s), to.ll, now, { id: to.id, options }),
-        timingOpt((d) => (dur = d)),
-      );
-      server.push(dur);
+      const began = performance.now();
+      const r = await k.plan(planReq(start(s), to.ll, now, { id: to.id, options }));
+      elapsed.push(performance.now() - began);
       if (out) keepPlan(`${out}/${label.replace(/ /g, '-')}-${i}.bin`, r);
     }
     console.log(
-      `${label.padEnd(14)} ${server.length} first plans: engine median ${quantile(server, 0.5).toFixed(0)} ms, ` +
-        `mean ${mean(server).toFixed(0)} ms, p90 ${quantile(server, 0.9).toFixed(0)} ms`,
+      `${label.padEnd(14)} ${elapsed.length} first plans: local median ${quantile(elapsed, 0.5).toFixed(0)} ms, ` +
+        `mean ${mean(elapsed).toFixed(0)} ms, p90 ${quantile(elapsed, 0.9).toFixed(0)} ms`,
     );
   }
 }

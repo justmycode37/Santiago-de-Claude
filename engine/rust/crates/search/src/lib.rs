@@ -22,7 +22,7 @@ pub enum HitKind {
     Address,
     Poi,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Hit {
     pub kind: HitKind,
     pub id: String,
@@ -1808,6 +1808,43 @@ fn attach_tags<'r>(ix: &mut SearchIndex, raw: &'r RawData, log: &mut dyn FnMut(S
     ix.more = m;
 }
 
+fn has_words<'a>(query: &text::Toks, words: impl Iterator<Item = (&'a str, bool)> + Clone) -> bool {
+    (0..query.len()).all(|i| words.clone().any(|(w, minor)| word_matches(query.get(i), i + 1 == query.len(), w, minor)))
+}
+
+/// Full and tiled indexes share ordering, name matching, the named quota and
+/// near-duplicate suppression. A secondary tag tie must not depend on tile order.
+fn category_hits<T: Copy>(
+    mut candidates: Vec<(f32, u32, &str, T)>,
+    q: &str,
+    limit: usize,
+    named: usize,
+    unnamed: impl Fn(T) -> bool,
+    hit: impl Fn(T, f32, &text::Toks) -> Option<Hit>,
+) -> Vec<Hit> {
+    top_k_sort(&mut candidates, 20_000, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(b.2)));
+    let mut words = text::Toks::default();
+    text::tokenize_query(q, &mut words);
+    let (mut seen, mut hits, mut with_name) = (FxHashSet::default(), Vec::with_capacity(limit), 0);
+    for (d, id, tag, source) in candidates {
+        let unnamed = unnamed(source);
+        if (hits.len() >= limit && unnamed) || !seen.insert(id) {
+            continue;
+        }
+        let Some(mut h) = hit(source, d, &words) else { continue };
+        h.tag = tag.to_owned();
+        let apart = if unnamed { 25.0 } else { 80.0 };
+        if !hits.iter().any(|o: &Hit| o.name == h.name && o.category == h.category && o.pos.dist_m(&h.pos) < apart) {
+            hits.push(h);
+            with_name += usize::from(!unnamed);
+            if hits.len() >= limit && with_name >= named {
+                break;
+            }
+        }
+    }
+    hits
+}
+
 fn word_matches(q: &str, last: bool, word: &str, keyword: bool) -> bool {
     word == q
         || (q.len()
@@ -2037,24 +2074,22 @@ impl SearchIndex {
     fn tag_name(&self, id: u16) -> &str {
         self.more.tag_names.get(id as usize).map_or("", String::as_str)
     }
-    fn doc_has_words(&self, d: usize, q: &text::Toks) -> bool {
+    fn doc_words(&self, d: usize) -> impl Iterator<Item = (&str, bool)> + Clone {
         let f = &self.fwd[self.fwd_off[d] as usize..self.fwd_off[d + 1] as usize];
-        (0..q.len()).all(|i| {
-            f.iter().filter(|&&e| e >> CLS_SHIFT != CLS_LOC).any(|&e| {
-                word_matches(
-                    q.get(i),
-                    i + 1 == q.len(),
-                    self.vocab.str((e & ID_MASK) as usize),
-                    e >> CLS_SHIFT == CLS_ALT && e & MINOR != 0,
-                )
-            })
-        })
+        f.iter()
+            .filter(|&&e| e >> CLS_SHIFT != CLS_LOC)
+            .map(|&e| (self.vocab.str((e & ID_MASK) as usize), e >> CLS_SHIFT == CLS_ALT && e & MINOR != 0))
     }
-    fn extra_has_words(&self, u: usize, q: &text::Toks) -> bool {
+
+    fn extra_words(&self, u: usize) -> Vec<String> {
         let mut p = self.more.u_strs.str(u).split('\x1f');
         let mut words = text::tokens(p.next().unwrap_or(""));
         words.extend(text::tokens(p.next().unwrap_or("")));
-        (0..q.len()).all(|i| words.iter().any(|w| word_matches(q.get(i), i + 1 == q.len(), w, false)))
+        words
+    }
+
+    fn unnamed(&self, id: u32) -> bool {
+        id & TAG_ONLY != 0 && self.more.u_strs.get((id & !TAG_ONLY) as usize).first() == Some(&0x1f)
     }
     fn extra_hit(&self, u: usize, score: f32) -> Hit {
         let m = &self.more;
@@ -2130,44 +2165,29 @@ impl SearchIndex {
             {
                 let d = nr.dist(m.t_lat[k], m.t_lon[k]);
                 if within.is_some() || d <= radius_m {
-                    cand.push((d, m.t_ref[k], t));
+                    cand.push((d, m.t_ref[k], self.tag_name(t), m.t_ref[k]));
                 }
             }
         }
-        top_k_sort(&mut cand, 20_000, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let mut words = text::Toks::default();
-        text::tokenize_query(q, &mut words);
-        let (mut seen, mut hits, mut with_name) = (FxHashSet::default(), Vec::with_capacity(limit), 0);
-        for &(d, r, t) in &cand {
-            let unnamed = r & TAG_ONLY != 0 && m.u_strs.get((r & !TAG_ONLY) as usize).first() == Some(&0x1f);
-            if (hits.len() >= limit && unnamed) || !seen.insert(r) {
-                continue;
-            }
-            let mut h = if r & TAG_ONLY != 0 {
-                let u = (r & !TAG_ONLY) as usize;
-                if words.len() > 0 && !self.extra_has_words(u, &words) {
-                    continue;
+        category_hits(
+            cand,
+            q,
+            limit,
+            named,
+            |r| self.unnamed(r),
+            |r, d, words| {
+                if r & TAG_ONLY != 0 {
+                    let u = (r & !TAG_ONLY) as usize;
+                    if words.len() > 0 && !has_words(words, self.extra_words(u).iter().map(|w| (w.as_str(), false))) {
+                        return None;
+                    }
+                    Some(self.extra_hit(u, d))
+                } else {
+                    let doc = self.poi_doc[r as usize];
+                    has_words(words, self.doc_words(doc as usize)).then(|| self.doc_hit(doc, d))
                 }
-                self.extra_hit(u, d)
-            } else {
-                let doc = self.poi_doc[r as usize] as usize;
-                if words.len() > 0 && !self.doc_has_words(doc, &words) {
-                    continue;
-                }
-                self.doc_hit(doc as u32, d)
-            };
-            h.tag = self.tag_name(t).to_string();
-            let apart = if unnamed { 25.0 } else { 80.0 };
-            if !hits.iter().any(|o: &Hit| o.name == h.name && o.category == h.category && o.pos.dist_m(&h.pos) < apart)
-            {
-                hits.push(h);
-                with_name += usize::from(!unnamed);
-                if hits.len() >= limit && with_name >= named {
-                    break;
-                }
-            }
-        }
-        hits
+            },
+        )
     }
     fn place_at(&self, pos: LatLon, max_m: f32) -> Option<(u32, f32)> {
         if !self.more.present {

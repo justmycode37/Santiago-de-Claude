@@ -123,10 +123,6 @@ export function readData(files: Partial<Record<(typeof FILES)[number], Row[]>>):
     trips: [...(files.trips ?? []).map(trip), ...(files.sights ?? []).map(sight)].filter(some),
   };
 }
-/** Whether an area has the text (`plain`) in its name, or is in a town whose name starts with it (Davos: Parsenn, Jakobshorn …). */
-export const isFound = (a: Area, q: string) =>
-  !!q && (a.plain.includes(q) || (q.length >= 3 && a.towns.some((t) => t.startsWith(q))));
-
 /** The town once where both ends are in it, and without its canton: "Zermatt, Blauherd – Sunnegga", "Furi – Zermatt". */
 export function ends(from: string, to: string): string {
   const both = [from, to].map((e) => e.replace(/ \([A-Z]{1,2}\)$/, ''));

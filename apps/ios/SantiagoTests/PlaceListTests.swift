@@ -4,6 +4,10 @@ import XCTest
 
 /// The list of places with pins on the map, and what Enter takes.
 final class PlaceListTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private func place(_ n: Int, km: Double? = 1, open: Bool? = nil, lat: Double = 46.95,
                        lon: Double = 7.44) -> SearchResult
     {
@@ -78,8 +82,6 @@ final class PlaceListTests: XCTestCase {
         XCTAssertTrue(l.knowsHours)
         l.openNow = true
         XCTAssertEqual(l.places.map(\.id), ["osm:N3", "osm:N1"])
-        l.update([place(1, open: true), place(2, open: true), place(3, open: false)])
-        XCTAssertEqual(l.places.map(\.id), ["osm:N1", "osm:N2"])
         l.openNow = false
         XCTAssertEqual(l.places.count, 3)
         l = PlaceList(title: "Cafés", text: "cafe", places: [place(2, open: false)], openNow: true)
@@ -104,29 +106,10 @@ final class PlaceListTests: XCTestCase {
         var l = PlaceList(title: "Cafés", text: "cafe", places: [place(1, open: false)], openNow: true)
         XCTAssertTrue(l.places.isEmpty)
         XCTAssertEqual(l.emptyText, "Nothing open found here right now.")
-        var found = place(1)
-        (found.openText, found.openNow) = ("Open · Closes 18:30", true)
-        l.update(PlaceList.adding([found], to: [place(1, open: false)]))
-        XCTAssertEqual(l.places.count, 1, "its hours have come: it is open")
         l.openNow = false
         XCTAssertEqual(l.emptyText, "Nothing found here.")
         l.message = "No cafés found here."
         XCTAssertEqual(l.emptyText, "No cafés found here.")
-    }
-
-    func testDetailsJoinTheRowsAndKeepWhatIsThere() {
-        var own = place(1), more = place(1), other = place(2)
-        own.photo = "a.jpg"
-        (more.photo, more.openText, more.openNow, more.title) = ("b.jpg", "Open until 18:30", true, "Another")
-        more.info[PlaceInfo.phone] = "031"
-        (other.photo, other.photoIsLogo) = ("logo.png", true)
-        let rows = PlaceList.adding([more, other], to: [own, place(2), place(3)])
-        XCTAssertEqual(rows[0].photo, "a.jpg")
-        XCTAssertEqual(rows[0].title, "Café 1")
-        XCTAssertEqual(rows[0].openText, "Open until 18:30")
-        XCTAssertEqual(rows[0].info[PlaceInfo.phone], "031")
-        XCTAssertTrue(rows[1].photoIsLogo)
-        XCTAssertEqual(rows[2], place(3))
     }
 
     func testEnter() {

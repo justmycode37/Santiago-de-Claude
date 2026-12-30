@@ -1,12 +1,16 @@
 package app.omniroute.santiago.incoming
 
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 
 /** Cases from tools/test_shared_place.mts, including the distinction between the map's view and pin. */
 class SharedPlaceTest {
+    @get:Rule val rules = SharedRules.use()
+
     private fun place(text: String = "", title: String? = null, url: String? = null) =
         sharedPlace(SharedFields(title, text, url))
 

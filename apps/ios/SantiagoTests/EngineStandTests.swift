@@ -10,7 +10,7 @@ struct EngineStandTests {
     private static func file(_ code: Int, _ text: String = "", heldBack: Bool = false) -> EngineFile {
         EngineFile(code: code, data: Data(text.utf8), isHeldBack: heldBack)
     }
-    private static let release = file(200, #"{"format":2,"release":"00000000000000aa"}"#)
+    private static let release = file(200, #"{"format":3,"release":"00000000000000aa"}"#)
     /// In front, and the release is known.
     private static func begun() -> EngineWatch {
         var w = EngineWatch()
@@ -201,7 +201,7 @@ struct EngineStandTests {
             .offline, .heldBack, .noStorage, .closed, .leftAlone, .outdated, .unfit, .waysHeldBack, .waysFailed,
         ]
         #expect(Set(causes.compactMap(\.text)).count == causes.count)
-        #expect(causes.allSatisfy { $0.stillWorks != nil })
+        #expect(EngineStand.offline.lacks != nil && EngineStand.waysFailed.lacks == nil)
         #expect(EngineStand.heldBack.button == "Load 18 MB" && EngineStand.waysHeldBack.button == "Load 4 MB")
         #expect(EngineStand.outdated.button == nil && EngineStand.unfit.button == nil)
         #expect(EngineStand.loading(0.42).text == "Loading the timetable: 42%")
@@ -339,15 +339,15 @@ struct EngineStandTests {
     }
     /// Nobody gives up here for want of time.
     private static let ever = 1e6
-    private static func sides(_ e: LocalEngine) -> EngineSides {
-        EngineSides(e, comesS: ever, opensS: ever)
+    private static func queries(_ e: LocalEngine) -> LocalQueries {
+        LocalQueries(e, comesS: ever, opensS: ever)
     }
 
     @Test func aPlanAskedMeanwhileWaitsAndIsAnswered() async throws {
-        let w = World(), e = w.engine(), sides = Self.sides(e)
+        let w = World(), e = w.engine(), queries = Self.queries(e)
         w.state.withLock { $0.holds = true }
         await e.isInFront(true)
-        let plan = Task { try await sides.cached("CachedPlan", Data(), liveOnly: false, within: Self.ever) { $0 } }
+        let plan = Task { try await queries.call("CachedPlan", Data(), liveOnly: false, within: Self.ever) { $0 } }
         await Self.until(e, w) { e.stand == .loading(nil) }
         w.state.withLock { $0.holds = false }
         #expect(try await plan.value == Data("plan".utf8))
@@ -371,14 +371,14 @@ struct EngineStandTests {
 
     /// Asked for before the app was away, and failed only now: a newer one is on its way.
     @Test func anOlderRequestIsNoNews() async throws {
-        let w = World(), e = w.engine(), sides = Self.sides(e)
+        let w = World(), e = w.engine(), queries = Self.queries(e)
         w.state.withLock { $0.holdsRelease = true }
         await e.isInFront(true)
         while w.now.releases < 1 { await Task.yield() }
         await e.isInFront(false)
         await e.isInFront(true)
         while w.now.releases < 2 { await Task.yield() }
-        let plan = Task { try await sides.cached("CachedPlan", Data(), liveOnly: false, within: Self.ever) { $0 } }
+        let plan = Task { try await queries.call("CachedPlan", Data(), liveOnly: false, within: Self.ever) { $0 } }
         w.state.withLock { $0.fails = 1 }
         while await e.gets > 1 { await Task.yield() }
         #expect(e.stand == .opening)
@@ -399,12 +399,12 @@ struct EngineStandTests {
     }
 
     @Test func whoIsNotAnsweredHearsWhyAndWhetherToAskAgain() async throws {
-        let w = World(), e = w.engine(), sides = Self.sides(e)
+        let w = World(), e = w.engine(), queries = Self.queries(e)
         w.state.withLock { $0.isOff = true }
         await e.isInFront(true)
         await Self.until(e, w) { e.stand == .offline }
         let gone = await #expect(throws: KanteError.self) {
-            try await sides.cached("CachedWalk", Data(), liveOnly: false, within: Self.ever) { $0 }
+            try await queries.call("CachedWalk", Data(), liveOnly: false, within: Self.ever) { $0 }
         }
         #expect(gone?.reason == .notYet && gone?.stand == .offline && gone?.canRetry == true)
         #expect(w.now.agains == 1, "asked for once more, not round and round")
@@ -415,17 +415,17 @@ struct EngineStandTests {
         // Open, but a file it needs is still on its way (code 1), and what cannot be had at all (code 0).
         w.state.withLock { $0.answers = [.notYet, .noWays(.loading), .noWays(.held), .none] }
         let later = await #expect(throws: KanteError.self) {
-            try await sides.cached("CachedPlan", Data(), liveOnly: false, within: Self.ever) { $0 }
+            try await queries.call("CachedPlan", Data(), liveOnly: false, within: Self.ever) { $0 }
         }
         #expect(later?.reason == .notYet && later?.stand == .loading(nil))
         for stand in [EngineStand.waysComing, .waysFailed] {
             let without = await #expect(throws: KanteError.self) {
-                try await sides.cached("CachedPlan", Data(), liveOnly: false, within: Self.ever) { $0 }
+                try await queries.call("CachedPlan", Data(), liveOnly: false, within: Self.ever) { $0 }
             }
             #expect(without?.reason == .notYet && without?.stand == stand && e.ways == stand)
         }
         let never = await #expect(throws: KanteError.self) {
-            try await sides.cached("CachedPlan", Data(), liveOnly: false, within: Self.ever) { $0 }
+            try await queries.call("CachedPlan", Data(), liveOnly: false, within: Self.ever) { $0 }
         }
         #expect(never?.reason == .private)
     }

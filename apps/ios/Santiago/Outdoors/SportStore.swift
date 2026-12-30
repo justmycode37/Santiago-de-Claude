@@ -621,13 +621,16 @@ final class SportStore {
 
     private func begins(_ list: [SportAreaInfo], _ tripStart: SportPoint?) -> (on: Bool, outside: Bool) {
         let start = way?.trip == nil ? (way?.start ?? picked)?.point : nil, you = you()
-        func held(_ p: SportPoint?) -> Bool {
-            p.map { p in
-                list.contains { $0.box.contains(p, margin: SportGeo.margin) }
-            } ?? false
+        struct Start: Encodable {
+            let bounds: [[Double]]
+            let start, trip, you: [Double]?
+            let margin: Double
         }
-        let begin = start ?? tripStart ?? you, outside = begin != nil && !held(begin)
-        return (!outside && held(start ?? you), outside)
+        struct Choice: Decodable { let on, outside: Bool }
+        let request = Start(bounds: list.map(\.box.trailBounds), start: start?.trailPoint, trip: tripStart?.trailPoint,
+                            you: you?.trailPoint, margin: SportGeo.margin)
+        let choice: Choice = Rules.ask(.trails, ["start": request])!
+        return (choice.on, choice.outside)
     }
 
     /// The area a spot held on the map can start or end a way in: on its slopes, or near its trails. nil: the usual actions.

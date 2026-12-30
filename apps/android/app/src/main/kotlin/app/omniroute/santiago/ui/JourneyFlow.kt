@@ -22,6 +22,7 @@ import app.omniroute.santiago.board.BoardSheet
 import app.omniroute.santiago.board.TripSheet
 import app.omniroute.santiago.journeys.*
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.PlanWire
 import app.omniroute.santiago.sharing.bookmarkFor
 import app.omniroute.santiago.sharing.ticketUrl
 import app.omniroute.santiago.sports.SportsConnections
@@ -544,7 +545,12 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             dismissButton = { TextButton(onClick = { replace = false }) { Text(tr("Cancel")) } },
         )
     }
-    val boarding = rememberBoardingFormationSource(model.client, wheelchair = prefs.wheelchair)
+    val boarding =
+        rememberBoardingFormationSource(
+            model.client,
+            localOnly = exiting || model.localSelection,
+            wheelchair = prefs.wheelchair,
+        )
     // Validate the entrance with the same constraints as the 3D viewer.
     val stationWalkPrefs =
         remember(prefs) {
@@ -766,6 +772,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
         onClose = if (exiting) NoOp else if (preview != null) model::closeJoinPreview else model::closeResults,
         following = following,
         stepFree = shownStepFree,
+        maxWalkMin = prefs.maxWalkMin,
         fewerStairs = shownFewerStairs,
         collapsed = shownCollapsed,
         onExpand = if (exiting) NoOp else model::expand,
@@ -781,6 +788,9 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                     from,
                     to,
                     shownFaresEnabled && shownFareTracking,
+                    publicPlan = model.publicReminder,
+                    current = !exiting && inCurrentPlan && model.active === journey,
+                    held = following || isSportDetail || model.isSharedJourney(journey),
                     onSuggestions =
                         if (shownFaresEnabled) {
                             if (exiting) NoOp else ({ model.push(Panel.Addon("fares")) })
@@ -850,44 +860,33 @@ internal fun prepareJourneyQueryContext(
     dropOnboard: Boolean = false,
     clearIfNoDestination: Boolean = false,
 ): Boolean {
-    val ownsQuery = model.plan?.lists(journey) == true
-    val destination = if (ownsQuery) model.destination ?: to else to
-    if (destination == null) {
-        if (!ownsQuery && clearIfNoDestination) {
-            model.origin = null
-            model.destination = null
-            model.onboard = null
-            model.onLine = ""
-            model.time = null
-            model.arriveBy = false
-        }
-        return false
-    }
-    model.destination = destination
-    if (!ownsQuery) {
+    val facts =
+        PlanWire.Context(
+            ownsQuery = model.plan?.lists(journey) == true,
+            hasDestination = model.destination != null,
+            hasEnd = to != null,
+            hasOrigin = model.origin != null,
+            hasStart = from != null && (from.hasPos() || from.id.isNotBlank()),
+            liveStart = from?.isLiveStart() == true,
+            onboard = model.onboard != null,
+            startedAboard = journey.onboardRide() != null,
+            dropOnboard = dropOnboard,
+            clearMissing = clearIfNoDestination,
+        )
+    val next = PlanWire.context(facts) ?: return false
+    if (next.reset) {
         model.origin = null
-        model.onboard = null
-        model.onLine = ""
+        model.destination = null
         model.time = null
         model.arriveBy = false
-    } else if (dropOnboard && model.onboard != null) {
-        // A ride you were on can be cancelled or over by now. Asking Kante to plan from that vehicle again
-        // would start from somewhere you no longer are. A cancelled or missed later change keeps it.
+    }
+    if (next.dropOnboard) {
         model.onboard = null
         model.onLine = ""
     }
-    // Only a place you chose is pinned as the start. The live start and the vehicle position of an on-board
-    // plan stay open, so Planner.route() takes a current fix or asks for a new one, never an old position.
-    if (
-        model.origin == null &&
-            model.onboard == null &&
-            journey.onboardRide() == null &&
-            from != null &&
-            !from.isLiveStart() &&
-            (from.hasPos() || from.id.isNotBlank())
-    ) {
-        model.origin = from
-    }
+    if (!next.available) return false
+    if (next.useEnd) model.destination = to
+    if (next.pin) model.origin = from
     return true
 }
 
@@ -930,37 +929,29 @@ internal fun replanJourneyPreservingConstraints(
     to: kante.v1.Place?,
     nowSec: Int = EngineClock.nowS(),
 ) {
-    val cannotStart = journeyCannotStartReason(journey, transfers(journey.parts()), nowSec.toLong())
-    val isEnded = cannotStart == JourneyCannotStartReason.ENDED
-    val disrupted = cannotStart != JourneyCannotStartReason.NONE && !isEnded
     val currentPlan = model.plan
-    if (
-        !prepareJourneyQueryContext(
-            model = model,
-            journey = journey,
-            from = from,
-            to = to,
-            dropOnboard = isEnded || journey.onboardRide()?.cancelled == true,
+    val overResults = model.panel == Panel.Details && model.stack.getOrNull(model.stack.lastIndex - 1) == Panel.Results
+    val owns = currentPlan?.lists(journey) == true
+    val facts =
+        PlanWire.Recovery(
+            now = nowSec.toLong(),
+            current = journey.recoveryFacts(),
+            time = model.time?.toLong()?.takeIf { owns },
+            arriveBy = model.arriveBy,
+            earlier = !currentPlan?.earlier.isNullOrEmpty(),
+            loading = model.loading,
+            detailsOverList = overResults,
+            aboardCancelled = journey.onboardRide()?.cancelled == true,
         )
-    )
-        return
-    val onDetailsOverResults =
-        model.panel == Panel.Details && model.stack.getOrNull(model.stack.lastIndex - 1) == Panel.Results
-    val departAt = model.time?.takeIf { !model.arriveBy }
-    when {
-        isEnded -> model.updateTime(null, false)
-        // updateTime(seconds) would also store the time mode, which an automatic recovery must not change.
-        disrupted && departAt != null && departAt <= nowSec -> model.updateTime(null, false)
-        model.time != null &&
-            model.arriveBy &&
-            disrupted &&
-            !model.loading &&
-            currentPlan?.earlier?.isNotEmpty() == true &&
-            onDetailsOverResults -> {
+    val action = PlanWire.recover(facts) ?: return
+    if (!prepareJourneyQueryContext(model, journey, from, to, dropOnboard = action.dropOnboard)) return
+    when (action.effect) {
+        PlanWire.RecoveryEffect.LEAVE_NOW -> model.updateTime(null, false)
+        PlanWire.RecoveryEffect.EARLIER -> {
             model.back()
-            model.page(currentPlan.earlier)
+            model.page(requireNotNull(currentPlan).earlier)
         }
-        else -> model.route()
+        PlanWire.RecoveryEffect.ROUTE -> model.route()
     }
 }
 

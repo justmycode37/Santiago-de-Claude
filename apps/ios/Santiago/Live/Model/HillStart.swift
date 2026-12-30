@@ -30,7 +30,7 @@ nonisolated extension WalkCues {
             age: now - fix.time,
             metres: metres
         )
-        return Rules.ask("slope", ["at": at], as: Bool.self) == true
+        return Rules.ask(.slope, ["at": at], as: Bool.self) == true
     }
 
     private struct Way: Encodable {
@@ -52,7 +52,7 @@ nonisolated extension WalkCues {
             floors: !w.floors.isEmpty,
             stairsUp: f.stairsUp, stairsDown: f.stairsDown, lifts: f.lifts, escalators: f.escalators
         )
-        return Rules.ask("slope", ["sample": way])
+        return Rules.ask(.slope, ["sample": way])
     }
 
     private struct Segment: Encodable { var a: [Double], b: [Double], separated: Bool }
@@ -62,13 +62,13 @@ nonisolated extension WalkCues {
                      streets: () -> [Street]) -> Hill?
     {
         let heights = plan.points.map { height(place($0)) }
-        guard let rise: Hill = Rules.ask("slope", ["rise": heights]) else { return nil }
+        guard let rise: Hill = Rules.ask(.slope, ["rise": heights]) else { return nil }
         let lo = plan.bounds[0], hi = plan.bounds[1]
         let pieces = streets().compactMap { s -> Segment? in
             guard min(s.a.longitude, s.b.longitude) <= hi[0], max(s.a.longitude, s.b.longitude) >= lo[0],
                   min(s.a.latitude, s.b.latitude) <= hi[1], max(s.a.latitude, s.b.latitude) >= lo[1] else { return nil }
             return Segment(a: point(s.a), b: point(s.b), separated: s.isSeparated)
         }
-        return Rules.ask("slope", ["cue": Cue(rise: rise, checks: plan.checks, streets: pieces)])
+        return Rules.ask(.slope, ["cue": Cue(rise: rise, checks: plan.checks, streets: pieces)])
     }
 }

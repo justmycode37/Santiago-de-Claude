@@ -57,6 +57,7 @@ final class LastWayStoreTests: XCTestCase {
     private let here = LatLon(lat: 46.95, lon: 7.44), home = LatLon(lat: 46.75, lon: 7.63)
 
     override func setUp() async throws {
+        try RulesDoor.open()
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))

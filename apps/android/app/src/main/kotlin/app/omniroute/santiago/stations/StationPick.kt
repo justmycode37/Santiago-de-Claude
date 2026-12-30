@@ -6,6 +6,8 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Tapping the 3D view: the ray from the camera through the tapped pixel, and the platform it meets first — a platform
@@ -124,50 +126,35 @@ object StationPick {
     }
 }
 
-/**
- * Where you are, on the way: a position fix (from the caller: the phone's location, an indoor position) sets the step
- * at hand when it is on the way — within 25 m of it, accuracy 40 m or better — after two fixes on a new step or 3 m
- * into it, never within 20 s of you stepping through the way yourself (the web view's rules, `setUser`). It never moves
- * the camera.
- */
+/** The last fix and step confirmation belong to this view. Rust decides when to advance. */
 class StationHereTracker {
+    private var previous: JSONObject? = null
     private var pendingStep = -1
     private var pendingCount = 0
-    private var manualAt = Long.MIN_VALUE / 2
+    private var manualAt: Long? = null
 
-    /** You chose a step yourself at [nowMs]. */
+    fun reset() {
+        previous = null
+        pendingStep = -1
+        pendingCount = 0
+    }
+
     fun manual(nowMs: Long) {
         manualAt = nowMs
         pendingStep = -1
         pendingCount = 0
     }
 
-    /**
-     * Metres along the route of the nearest point to (x, y) on the same floor (±0.5 level), and its distance; null if
-     * none.
-     */
+    private fun position(x: Double, y: Double, level: Double?) =
+        JSONObject().put("xy", JSONArray().put(x).put(y)).put("level", level?.takeIf { it.isFinite() })
+
     fun snap(route: StationRouter.Route, x: Double, y: Double, level: Double?): Pair<Double, Double>? {
-        var bestAlong = 0.0
-        var bestD = Double.POSITIVE_INFINITY
-        val pts = route.points
-        for (i in 0 until pts.size - 1) {
-            val p = pts[i]
-            val q = pts[i + 1]
-            if (level != null && abs(p.level - level) > 0.5 && abs(q.level - level) > 0.5) continue
-            val ex = q.x - p.x
-            val ey = q.y - p.y
-            val l2 = ex * ex + ey * ey
-            val u = if (l2 > 1e-9) (((x - p.x) * ex + (y - p.y) * ey) / l2).coerceIn(0.0, 1.0) else 0.0
-            val d = hypot(p.x + ex * u - x, p.y + ey * u - y)
-            if (d < bestD) {
-                bestD = d
-                bestAlong = route.dists[i] + (route.dists[i + 1] - route.dists[i]) * u
-            }
-        }
-        return if (bestD.isFinite()) Pair(bestAlong, bestD) else null
+        val fix = route.follow(position(x, y, level)) ?: return null
+        val snap = fix.optJSONObject("snap") ?: return null
+        if (!fix.getBoolean("sameFloor")) return null
+        return snap.getDouble("along") to snap.getDouble("dist")
     }
 
-    /** The step a fix puts you in, or null to leave the step as it is. */
     fun fix(
         route: StationRouter.Route,
         current: Int?,
@@ -177,36 +164,18 @@ class StationHereTracker {
         accuracy: Double?,
         nowMs: Long,
     ): Int? {
-        if (accuracy != null && accuracy > MAX_ACCURACY) return null
-        val (along, d) = snap(route, x, y, level) ?: return null
-        if (d > ON_WAY) return null
-        if (nowMs - manualAt < MANUAL_HOLD_MS) return null
-        var s = 0
-        for (i in route.steps.indices) if (
-            route.steps[i].kind != StationRouter.StepKind.ARRIVE && route.distanceOfStep(i) <= along + 1e-6
-        )
-            s = i
-        if (s == current) {
-            pendingStep = -1
-            pendingCount = 0
-            return null
-        }
-        val into = along - route.distanceOfStep(s)
-        if (s == pendingStep) pendingCount++
-        else {
-            pendingStep = s
-            pendingCount = 1
-        }
-        return if (pendingCount >= 2 || into >= 3.0) {
-            pendingStep = -1
-            pendingCount = 0
-            s
-        } else null
-    }
-
-    companion object {
-        const val ON_WAY = 25.0
-        const val MAX_ACCURACY = 40.0
-        const val MANUAL_HOLD_MS = 20_000L
+        val request =
+            position(x, y, level)
+                .put("hint", previous)
+                .put("accuracy", accuracy?.takeIf { it.isFinite() })
+                .put("current", current)
+                .put("manualAgo", manualAt?.let { (nowMs - it) / 1000.0 })
+                .put("candidate", pendingStep)
+                .put("seen", pendingCount)
+        val result = route.follow(request) ?: return null
+        if (result.getBoolean("onWay")) previous = result.optJSONObject("snap")
+        pendingStep = result.getInt("candidate")
+        pendingCount = result.getInt("seen")
+        return if (result.isNull("turn")) null else result.getInt("turn")
     }
 }

@@ -234,12 +234,12 @@ class StationArchitectureTest {
         // -0.5 mezzanine must NOT round to 0.0; its ceiling sits under level 0 (0.0 - (-2.6) - 0.4 - 0.05 = 2.15 m)
         assertEquals(0.0, arch.levelOver(-0.5)?.id)
         assertEquals(2.15, arch.roomHeight(-0.5), 1e-6)
-        assertEquals(StationArch.ROOM_MAX, arch.roomHeight(0.0), 1e-6)
+        assertEquals(3.4, arch.roomHeight(0.0), 1e-6)
 
         assertEquals(-4.0, arch.trackLevel(tracks[0]), 1e-9)
         assertEquals(-5.0, arch.trackLevel(tracks[1]), 1e-9)
         assertEquals(0.0, arch.trackLevel(tracks[2]), 1e-9)
-        assertEquals(StationArch.TRACK_SLAB, arch.slabT(-4.0), 1e-9)
+        assertEquals(1.2, arch.slabT(-4.0), 1e-9)
         assertEquals(StationArch.SLAB_T, arch.slabT(0.0), 1e-9)
     }
 
@@ -266,14 +266,17 @@ class StationArchitectureTest {
         val solid = emptySolid(levels, walls = listOf(StationSolid.Wall(0.0, 0.0, wall, "wall")), rooms = listOf(room))
 
         val archNoRoute = StationArch(solid, model)
-        val piecesNoRoute = archNoRoute.withDoors(listOf(wall), archNoRoute.crossings(0.0))
+        val piecesNoRoute = archNoRoute.openWallsOn(0.0)
+        val map = archNoRoute.envelope(wallsOnly = true).getValue(0.0)
+        assertEquals(piecesNoRoute, map.walls)
+        assertTrue(map.shops.isEmpty())
         // Only 1 doorway at x = 10 (9.1 .. 10.9); x = 5 stays unbroken inside piece [0.0 .. 9.1]
         assertEquals(2, piecesNoRoute.size)
         assertEquals(0.0, piecesNoRoute[0][0].x, 1e-6)
-        assertEquals(10.0 - StationArch.DOOR_M / 2, piecesNoRoute[0][1].x, 1e-6)
-        assertEquals(10.0 + StationArch.DOOR_M / 2, piecesNoRoute[1][0].x, 1e-6)
+        assertEquals(10.0 - 1.8 / 2, piecesNoRoute[0][1].x, 1e-6)
+        assertEquals(10.0 + 1.8 / 2, piecesNoRoute[1][0].x, 1e-6)
         assertEquals(20.0, piecesNoRoute[1][1].x, 1e-6)
-        assertFalse(archNoRoute.routeThrough(room))
+        assertFalse(archNoRoute.storey(0.0).shops.isEmpty())
 
         // Active route crossing at x = 5 and through room at x = 14 opens the route's path and suppresses the blocking
         // room
@@ -295,12 +298,12 @@ class StationArchitectureTest {
                 toDist = 0.0,
             )
         val archWithRoute = StationArch(solid, model, activeRoute)
-        val piecesWithRoute = archWithRoute.withDoors(listOf(wall), archWithRoute.crossings(0.0))
+        val piecesWithRoute = archWithRoute.openWallsOn(0.0)
         // Now doorways at x = 5 (3.9..6.1), x = 10 (9.1..10.9), and x = 14 (12.9..15.1)
         assertEquals(4, piecesWithRoute.size)
         assertEquals(3.9, piecesWithRoute[0][1].x, 1e-6)
         assertEquals(6.1, piecesWithRoute[1][0].x, 1e-6)
-        assertTrue(archWithRoute.routeThrough(room))
+        assertTrue(archWithRoute.storey(0.0).shops.isEmpty())
     }
 
     @Test
@@ -387,7 +390,7 @@ class StationArchitectureTest {
     }
 
     @Test
-    fun withoutCapsulesOpensSlabFasciasForDescendingStairs() {
+    fun descendingStairsOpenSlabFascias() {
         val levels = listOf(Station3D.Level(-1.0, -4.5, "Under"), Station3D.Level(0.0, 0.0, "Ground"))
         val slabRing = rect(0.0, 0.0, 20.0, 10.0)
         val stair =
@@ -411,9 +414,8 @@ class StationArchitectureTest {
                 ),
                 emptyModel(levels),
             )
-        val holes = arch.connectorHoles(0.0 - arch.slabT(0.0) - 2.3, -0.05, lifts = false, trimTop = true)
-        assertEquals(1, holes.size)
-        val pieces = arch.withoutCapsules(slabRing, holes, closed = true)
+        val pieces = mutableListOf<List<XY>>()
+        arch.storey(0.0).floors.single().walls { pieces.add(it) }
         // Bottom edge y = 0 (x from 0 to 20) must be split into two pieces leaving an opening centred on x = 10
         val bottom = pieces.filter { abs(it[0].y) < 1e-6 && abs(it[1].y) < 1e-6 }.sortedBy { it[0].x }
         assertEquals(2, bottom.size)
@@ -654,13 +656,14 @@ class StationArchitectureTest {
                 XY(0.0, 10.0),
                 XY(0.0, 0.0),
             )
-        val tris = StationGeometry.triangulate(uRing)
-        assertTrue(tris.isNotEmpty() && tris.size % 3 == 0)
+        val tris = stationPolygon(uRing).triangles
+        fun point(i: Int) = XY(tris[i].toDouble(), tris[i + 1].toDouble())
+        assertTrue(tris.isNotEmpty() && tris.size % 6 == 0)
         var uArea = 0.0
-        for (i in tris.indices step 3) {
-            val a = uRing[tris[i]]
-            val b = uRing[tris[i + 1]]
-            val c = uRing[tris[i + 2]]
+        for (i in tris.indices step 6) {
+            val a = point(i + 0)
+            val b = point(i + 2)
+            val c = point(i + 4)
             uArea += abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) * 0.5
         }
         // 10×10 minus 4×7 notch = 100 - 28 = 72
@@ -840,11 +843,20 @@ class StationArchitectureTest {
         val model = emptyModel(levels)
         val arch = StationArch(solid, model)
 
-        // Floor cut trims tightly to ramp width (+0.12 m) while ceiling cut keeps wide headroom (+0.60 m)
-        val floorHoles = arch.connectorHoles(-2.7, -0.05, lifts = false, trimTop = true)
-        val ceilHoles = arch.connectorHoles(-4.0, -1.0, lifts = true, trimTop = false)
-        assertTrue(floorHoles.isNotEmpty() && floorHoles.all { abs(it.r - 1.62) < 1e-6 })
-        assertTrue(ceilHoles.isNotEmpty() && ceilHoles.all { abs(it.r - 2.10) < 1e-6 })
+        // A through ramp must leave real openings in the upper floor and lower ceiling.
+        fun StationFace.covers(x: Double, y: Double) =
+            triangles.asList().chunked(6).any { t ->
+                (0..4 step 2).all { i ->
+                    val j = (i + 2) % 6
+                    (t[j] - t[i]) * (y - t[i + 1]) >= (t[j + 1] - t[i + 1]) * (x - t[i])
+                }
+            }
+        val floor = arch.storey(0.0).floors.single()
+        assertFalse(floor.covers(27.0, 6.0))
+        assertTrue(floor.covers(27.0, 9.0))
+        val ceiling = arch.storey(-1.0).ceilings.single()
+        assertFalse(ceiling.covers(9.5, 0.0))
+        assertTrue(ceiling.covers(9.5, 4.0))
 
         val scene = StationGeometry.build(solid, model, StationPalette.LIGHT, buildings = false)
         assertMeshInvariants(scene.main, "ramp.main")
@@ -1022,12 +1034,9 @@ class StationArchitectureTest {
             val fillVerts = withBld.fillData.size / MeshData.STRIDE
             assertEquals(fillVerts * MeshData.STRIDE, withBld.fillData.size)
             assertMeshInvariants(MeshData(withBld.fillData, fillVerts), "$key.fills")
+            assertEquals(fillVerts, withBld.fills.sumOf { it.count })
             for (fl in withBld.fills) {
-                assertTrue(fl.fanFirst >= 0 && fl.fanCount >= 3 && fl.fanFirst + fl.fanCount <= fillVerts)
-                assertTrue(fl.holeFirst >= 0 && fl.holeCount >= 0 && fl.holeFirst + fl.holeCount <= fillVerts)
-                assertTrue(fl.coverFirst >= 0 && fl.coverFirst + 6 <= fillVerts)
-                assertTrue(fl.y.isFinite())
-                assertTrue(fl.mat in 0..9)
+                assertTrue(fl.first >= 0 && fl.count > 0 && fl.count % 3 == 0 && fl.first + fl.count <= fillVerts)
             }
 
             if (key == "bern") {

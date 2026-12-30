@@ -16,18 +16,18 @@ export interface PrivacyPart {
 }
 export const OWN_SERVER = new URL(SERVER.engine).hostname;
 export const PRIVACY_INTRO =
-  'There is no account, no advertising and no analytics. To plan a journey the app has to send some things over the internet. This page lists all of them.';
+  'There are no accounts, ads or analytics. This page explains what stays on your device and what the app sends over the internet.';
 export const PRIVACY: PrivacyPart[] = [
   {
     head: 'Stays on this device',
     says: [
       'Your position. Journeys, walks and departures from where you are are worked out on this device.',
       'Home, Work, the places you star, and the ones you pin on the Now page. Journeys to and from them are worked out on this device, too.',
-      'Your settings and language. The walking and accessibility settings are also sent with the journey requests listed below.',
+      'Your settings and language, including your walking speed and accessibility preferences.',
       'Your search history. You can switch it off or clear it in Settings.',
       'The last place you were at, to about 10 metres, and a picture of the map there, so that the map opens at once.',
       'The journeys and departures near you that the Now page last showed, and where you were then. They go when you clear your search history or switch it off, and those older than 12 hours when the page next has new ones.',
-      'The measurements behind “Adjust to how I walk”, while it is on. The walking speed they set is sent like any walking speed.',
+      'Your measurements while “Adjust to how I walk” is on.',
       'The trips you confirm for fare suggestions, and the travel profile you enter with them.',
       'Journeys you save, the journey you had open, and what an add-on keeps, such as a hike you import.',
       'The timetable and the parts of the map that were loaded, for when there is no network.',
@@ -38,16 +38,12 @@ export const PRIVACY: PrivacyPart[] = [
   {
     head: 'Sent to our server',
     intro: [
-      'The search, live vehicles, and journeys between places you search for come from our own server:',
-      'It is reached through Tailscale, which passes the requests on and cannot read them. The server gets:',
+      'Your device runs searches, plans journeys and calculates vehicle positions. It downloads data from',
+      'Tailscale relays these requests without reading their contents.',
     ],
     says: [
-      'What you type in the search, without your position. This happens without planning a journey.',
-      'The start and end of a journey and the places on the way, when you have just picked all of them in the search or on the map. A journey with your position, a saved place or a pin in it is not sent.',
-      'With such a journey request, the settings it is planned with: walking speed, stairs, escalators and wheelchair access, hills, extra change time, the longest walk and the transport types.',
-      'The trains of such a journey, for their delays and the order of their coaches, and the parts of the map its walks need.',
-      'The stops whose departures you open, and the vehicles you tap.',
-      'The part of the map you look at, once you have moved it away from where you are: for the live vehicles, the departures there, and a kind of place you search for.',
+      'Requests for parts of the search index, map and transport network. The files requested can reveal parts of your search or the area you are looking at.',
+      'The train operator, number and date when the app requests the order of the coaches.',
       'While the app is open, it loads the timetable and the delays of all Switzerland: the same files for everybody.',
       'Your IP address, as every website does.',
     ],
@@ -56,7 +52,7 @@ export const PRIVACY: PrivacyPart[] = [
   {
     head: 'Shared journeys',
     says: [
-      'A shared journey is its link and nothing else: our server keeps nothing of it. The link says where the journey starts and ends, the stops you added on the way, and its rides with their times. Anyone who has the link can see it. Whoever opens it may ask our server for its stops and trains.',
+      'Anyone with a journey link can see its start, destination, intermediate stops, rides and times. The server does not store the shared journey.',
       'A journey from your location starts in the link at the stop where you get on. On foot all the way, or with a via stop before the first ride, it starts where you stand.',
     ],
   },
@@ -66,7 +62,7 @@ export const PRIVACY: PrivacyPart[] = [
       {
         name: 'GitHub',
         domains: ['justmycode37.github.io'],
-        gets: 'Hosts the app. Some requests tell where you look or travel: the places around the middle of a map you have moved, the 3D models of stations you open or that are on a journey sent to our server, the ski and bike areas you look at, and the pictures of events.',
+        gets: 'Hosts the app. Requests can reveal the area of a map you moved, station models along a journey, ski and bike areas you view and event photos you load.',
       },
       {
         name: 'swisstopo',
@@ -86,7 +82,7 @@ export const PRIVACY: PrivacyPart[] = [
       {
         name: 'Opendata.ch',
         domains: ['transport.opendata.ch'],
-        gets: 'Gets the stations and times of a journey you open, for its ticket price. Where our server does not know a train’s coaches, it also gets which train you look at and the day; where it does not know how full the train is, your boarding station and departure time.',
+        gets: 'Receives journey stations and times to look up a ticket price.',
       },
       {
         name: 'Google Translate',
@@ -105,27 +101,6 @@ export const PRIVACY: PrivacyPart[] = [
       },
     ],
     foot: 'Each of these sees your IP address and what is listed.',
-  },
-  {
-    head: 'Only when our server has no answer',
-    says: [
-      {
-        name: 'Photon (Komoot)',
-        domains: ['photon.komoot.io'],
-        gets: 'What you search. For a kind of place, such as a café, also the middle of a map you have moved, to about 100 m.',
-      },
-      { name: 'swisstopo', domains: ['api3.geo.admin.ch'], gets: 'What you search.' },
-      {
-        name: 'OpenStreetMap',
-        domains: ['api.openstreetmap.org'],
-        gets: 'Which places are in your results, for their opening hours.',
-      },
-      {
-        name: 'Wikidata',
-        domains: ['www.wikidata.org'],
-        gets: 'Which places are in your results, for their photos.',
-      },
-    ],
   },
 ];
 export const PRIVACY_FOOT = [

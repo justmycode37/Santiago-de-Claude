@@ -1,4 +1,7 @@
 // Idle home sheet combining the search field, saved shortcuts, and live nearby departures.
+import { platformChanged } from '../station-identity.ts';
+import { RefreshFlow } from '../refresh-flow.ts';
+import { loadRules, rulesNow } from '../rules.ts';
 import { LAYERS } from '../layers.ts';
 import { KANTE_BOARD, nearbyServices, type BoardDeparture } from '../engine-departures.ts';
 import { platformWord } from './live-vehicles.ts';
@@ -43,6 +46,7 @@ function stopRow(stop: Stop, now: number) {
   for (const [key, d] of services) {
     const min = Math.round((d.time - now) / 60000),
       live = d.live && !d.cancelled && !stop.asOf,
+      changed = platformChanged(d.plannedLabel, d.label),
       time = d.cancelled ? 'Cancelled' : min >= 60 ? fmtTime(d.time) : min < 1 ? 'Now' : `${min} min`;
     const board = h(
       'span',
@@ -51,10 +55,10 @@ function stopRow(stop: Stop, now: number) {
       d.label &&
         h(
           'small',
-          d.plannedLabel ? 'changed' : null,
+          changed ? 'changed' : null,
           platformWord(d.shown),
           ' ',
-          d.plannedLabel && d.plannedLabel !== d.label ? `${d.plannedLabel} → ` : null,
+          changed ? `${d.plannedLabel} → ` : null,
           d.label,
         ),
     );
@@ -104,8 +108,6 @@ export function start() {
   const S = {
     detent: 'low' as Detent,
     visible: false,
-    version: 0,
-    refreshed: 0,
     fullTop: 0,
     timer: 0,
     stops: [] as Stop[],
@@ -163,21 +165,44 @@ export function start() {
         [...list.querySelectorAll<HTMLElement>('[data-service]')].find((el) => el.dataset.service === service) || grip
       ).focus({ preventScroll: true });
   }
+  const flow = new RefreshFlow('nearby');
+  const timetable = () => S.stops.some((s) => s.board?.some((d) => d.isPlanOnly));
+  let alarm = 0;
+  function pause() {
+    clearTimeout(alarm);
+    flow.cancel();
+    S.busy = false;
+  }
+  function schedule() {
+    clearTimeout(alarm);
+    const wait = flow.view({ hidden: !active(), timetable: timetable() })?.wait;
+    if (wait != null) alarm = window.setTimeout(() => void refresh(), wait * 1000);
+  }
   async function refresh(force = false, target?: LngLat) {
-    if (!active() || (!target && map.isMoving())) return;
+    if (!rulesNow() && !(await loadRules().catch(() => null))) return;
+    if (!active()) return pause();
+    if (!target && map.isMoving()) return;
     const ll = target ?? (map.getCenter().toArray() as LngLat),
-      moved = !S.anchor || distM(S.anchor, ll) > 65;
-    if (!moved && (S.busy || (!force && Date.now() - S.refreshed < 30000))) return draw();
-    const request = ++S.version,
-      loadBoard = !target && publicMap() ? KANTE_BOARD.load : KANTE_BOARD.nearby;
+      distance = S.anchor ? distM(S.anchor, ll) : undefined;
+    const request = flow.start({ force, distance, timetable: timetable() });
+    if (!request) return (draw(), schedule());
+    clearTimeout(alarm);
+    const loadBoard =
+      !target && publicMap()
+        ? (id: string, st: Parameters<typeof KANTE_BOARD.load>[1]) =>
+            KANTE_BOARD.load(id, st, null, false, request.signal)
+        : (id: string, st: Parameters<typeof KANTE_BOARD.load>[1]) => KANTE_BOARD.nearby(id, st, request.signal);
     Object.assign(S, { busy: true, anchor: ll });
-    if (moved)
+    if (!S.stops.length || request.moved)
       Object.assign(S, { last: '', stops: [] }),
         list.replaceChildren(h('p', null, 'Loading departures…')),
         (list.scrollTop = 0);
     await startPlatforms(!force);
-    if (request !== S.version || !active())
-      return void (request === S.version && Object.assign(S, { busy: false, refreshed: 0 }));
+    if (request.signal.aborted) return;
+    if (!active()) {
+      pause();
+      return;
+    }
     S.stops = nearestStops(ll, 3).map((id) =>
       ((st) => ({
         id,
@@ -190,14 +215,18 @@ export function start() {
     await Promise.all(
       S.stops.map(async (stop) => {
         const board = await loadBoard(stop.id, PLATFORMS.get(stop.id)!).catch(() => null);
+        if (request.signal.aborted || !active()) return;
         if (board) keep(stop.id, board);
-        if (request !== S.version) return;
         if (!board && kept.has(stop.id)) kept.get(stop.id)!.failed = true;
         Object.assign(stop, { asOf: undefined }, (!board && lastKnown(stop.id)) || { board });
         draw();
       }),
     );
-    if (request === S.version) Object.assign(S, { busy: false, refreshed: Date.now() }), draw();
+    if (request.finish(true)?.accepted) {
+      S.busy = false;
+      draw();
+      schedule();
+    }
   }
   function positions() {
     const full = wrap.offsetTop,
@@ -274,6 +303,7 @@ export function start() {
         });
       void refresh(false, center);
     } else {
+      pause();
       const center = map.getCenter().toArray() as LngLat,
         pad = map.getPadding();
       S.previous = {
@@ -303,8 +333,12 @@ export function start() {
   new ResizeObserver(() => fit()).observe(wrap);
   addEventListener('resize', () => (sync(), fit()));
   map.on('moveend', queue);
-  document.addEventListener('visibilitychange', queue);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      pause();
+    } else queue();
+  });
   addEventListener('online', () => void refresh(true));
-  setInterval(() => void refresh(), 10000);
+  setInterval(draw, 10000);
   return !wide() ? home.kind : undefined;
 }

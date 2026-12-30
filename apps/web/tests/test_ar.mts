@@ -17,7 +17,7 @@ import {
   type ArText,
 } from '../src/artrack.ts';
 import { loadRules } from '../src/rules.ts';
-import { openSight, type SightText } from '../src/sight.ts';
+import { openSight, pendingReadings, repeatSign, type SightText } from '../src/sight.ts';
 import {
   PPOCR_LATIN_CHARS,
   PPOCR_LIMITS,
@@ -54,6 +54,55 @@ import {
 
 withRules();
 const ask = await loadRules();
+
+group('Sign history');
+test('weaker frames cannot prolong a clear sign or change a different camera', () => {
+  const a = openSight(ask),
+    b = openSight(ask);
+  const read = (at: number, sure: boolean) => ({
+    at,
+    still: false,
+    sure,
+    name: { id: '8507000', score: sure ? 0.98 : 0.79 },
+    others: [],
+    edge: null,
+    conflict: false,
+    earlier: [],
+  });
+  const clear = a.accumulate(read(1, true));
+  const weaker = a.accumulate(read(10, false));
+  const elsewhere = b.accumulate(read(10, false));
+  assert(!clear.stale && !weaker.stale && !elsewhere.stale);
+  if (clear.stale || weaker.stale || elsewhere.stale) return;
+  eq(clear.updates, weaker.updates);
+  eq(weaker.candidates, ['8507000']);
+  eq(elsewhere.updates[0].read.sure, false);
+  eq(a.accumulate(read(9, true)).stale, true);
+  a.clearSigns();
+  eq(a.accumulate(read(10, false)), elsewhere);
+  a.close();
+  b.close();
+});
+test('pending indoor signs use capture time, and repeats do not extend the suppression window', () => {
+  const queued = [0, 1000, 2000, 3000, 4000, 5000, 6000, 130000].map((at) => ({ at }));
+  eq(pendingReadings(ask, queued, 121000).keep, queued.slice(2, 7));
+  const sight = openSight(ask);
+  eq(sight.cameraSign(true, true, false, 0), false);
+  eq(sight.cameraSign(true, false, true, 0), false);
+  eq(sight.cameraSign(true, false, false, 8.01), false);
+  eq(sight.cameraSign(true, false, false, 0.1), true);
+  sight.close();
+  const item = [{ at: 90000 }],
+    fix = { at: 100, accuracy: 5, outside: 10 };
+  eq(pendingReadings(ask, item, 131000, fix).take, []);
+  eq(pendingReadings(ask, item, 119000, fix).take, item);
+  eq(pendingReadings(ask, item, 119000, fix, 91).take, []);
+  const one = repeatSign(ask, {}, 'gleis 4', 20, 15);
+  eq(one.repeated, false);
+  const again = repeatSign(ask, one.seen, 'gleis 4', 30, 30);
+  eq(again.repeated, true);
+  eq(repeatSign(ask, again.seen, 'gleis 4', 31, 31).repeated, false);
+});
 
 group('AR tracking (artrack.ts)');
 const SD = '2026-11-24',
@@ -1327,7 +1376,7 @@ await testAsync('stopvision checkRoute matches departure platform labels to stop
 await testAsync('Scan takes from the recorded signs what the shared matching makes of them', async () => {
   type Stop = { uic: string; st: { edges: { ref: string }[] } };
   type SvDbg = {
-    evidence: Map<string, unknown>;
+    clearEvidence(): void;
     setApp(a: unknown): void;
     findCandidates(): Promise<void> | void;
     candidates(): Stop[];
@@ -1375,7 +1424,7 @@ await testAsync('Scan takes from the recorded signs what the shared matching mak
         SV = STOPVISION._debug;
       for (const p of photos) {
         SV.setApp({ PLATFORMS, position: () => ({ ll: p.gps, acc: 15, age: 0 }), toast() {} });
-        SV.evidence.clear();
+        SV.clearEvidence();
         await SV.findCandidates();
         await SV.useText(p.lines.map((l) => l[0]).join('\n'), p.lines, false, [p.width, p.height], null);
         const named = SV.candidates().filter((c) => SV.recognised(c) === 'sign'),

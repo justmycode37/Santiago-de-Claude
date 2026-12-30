@@ -182,6 +182,28 @@ export const ACCESS: Partial<Record<QuayAccess, { text: string; ok: boolean }>> 
   [QuayAccess.ASSISTED_ON_NOTICE]: { text: 'Boarding help must be booked ahead', ok: false },
   [QuayAccess.NOT_ACCESSIBLE]: { text: 'Not wheelchair accessible', ok: false },
 };
+/** Most urgent boarding warning, with the original stop kept out of the rules request. */
+export function boardingNotice(rides: JourneyRide[]) {
+  const access = rides.map((ride) => ({
+    access: ride.from.quay?.access,
+    aboard: !!ride.legs[0]?.onboard,
+    cancelled: isOff(ride),
+    skipped: !!ride.from.skipped || !!saidOf(ride)?.board?.leftOut,
+  }));
+  const notice = rulesNow()?.<{
+    ride: number;
+    kind: 'confirmed' | 'unknown' | 'staff' | 'booking' | 'inaccessible';
+  } | null>('journey', { access });
+  if (!notice || notice.kind === 'confirmed') return null;
+  const quay = rides[notice.ride].from.quay;
+  return {
+    unknown: notice.kind === 'unknown',
+    severe: notice.kind === 'inaccessible',
+    text: (quay && ACCESS[quay.access]?.text) ?? 'Step-free boarding not confirmed',
+    stop: quay?.stationName || '',
+  };
+}
+
 export const headwayText = (ride: Pick<JourneyRide, 'legs'>) =>
   ((h) => (h ? `Runs about every ${kDur(h)}; times are approximate` : ''))(
     ride.legs.find((l) => l.headwayS && l.headwayS > 0)?.headwayS,

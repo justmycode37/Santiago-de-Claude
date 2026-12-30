@@ -31,6 +31,7 @@ nonisolated struct StationWorld: Sendable {
     static let wallH: Float = 2.2, kerbH: Float = 0.22, railH: Float = 1, roomH = 1.6
 
     static func make(_ plan: StationPlan, look: StationLook) -> StationWorld {
+        guard !plan.architecture.isEmpty else { return StationWorld() }
         var b = StationWorldBuilder(plan: plan, look: look)
         if plan.firstPerson { b.eyeHeight() } else { b.overview() }
         return b.out
@@ -139,13 +140,57 @@ nonisolated struct StationWorldBuilder {
         }
     }
 
+    /// Upload Rust's XY triangles with the texture axes and normals used by SceneKit.
+    mutating func surface(_ face: StationPlan.Face, y: Float, up: Bool, colour: Colour,
+                          into mesh: WritableKeyPath<StationWorld, MeshData>, textured: Bool = false)
+    {
+        let vertices = face.triangles, centre = plan.centre
+        func point(_ i: Int) -> V3 {
+            V3(vertices[i] - Float(centre.x), y, Float(centre.y) - vertices[i + 1])
+        }
+        func uv(_ v: V3) -> SIMD2<Float> {
+            textured ? SIMD2(v.x, v.z) / 2.4 : .zero
+        }
+        for i in stride(from: 0, to: vertices.count, by: 6) {
+            let a = point(i), b = point(i + (up ? 2 : 4)), c = point(i + (up ? 4 : 2))
+            out[keyPath: mesh].triangle(a, b, c, colour, normal: V3(0, up ? 1 : -1, 0), uv: (uv(a), uv(b), uv(c)))
+        }
+    }
+
+    mutating func slab(_ face: StationPlan.Face, topY: Float, thickness: Float, top: Colour, side: Colour,
+                       outline: Bool = false, textured: Bool = false)
+    {
+        let edges = face.sides, centre = plan.centre, bottom = topY - thickness
+        func point(_ i: Int) -> V3 {
+            V3(edges[i] - Float(centre.x), bottom, Float(centre.y) - edges[i + 1])
+        }
+        let solid = out.body.solid
+        out.body.solid = outline
+        surface(face, y: topY, up: true, colour: top, into: textured ? \.floors : \.body, textured: textured)
+        surface(face, y: bottom, up: false, colour: side, into: \.body)
+        let lift = V3(0, thickness, 0)
+        for i in stride(from: 0, to: edges.count, by: 4) {
+            let a = point(i), b = point(i + 2)
+            out.body.quad(a, b, b + lift, a + lift, side)
+            if outline {
+                out.lines.line(a + lift, b + lift, faint(0.35))
+                let next = point((i + 6) % edges.count)
+                if dot(normalizeXZ(b - a), normalizeXZ(next - b)) < 0.766 { out.lines.line(b, b + lift, faint(0.35)) }
+            }
+        }
+        out.body.solid = solid
+    }
+
     // MARK: - From above
 
     mutating func overview() {
         let solid = plan.solid
-        for s in solid.slabs where plan.onLevel(s.level) && !s.rings.isEmpty && plan.lineIn(s.rings[0]) {
-            let top = colour(ofLevel: s.level), t = Float(StationPlan.slabT)
-            prism(s.rings, y0: Float(s.z * S) - t, height: t, top: top, side: LinearColour.dim(top, 0.62))
+        for lv in plan.levels where plan.onLevel(lv.id) {
+            let top = colour(ofLevel: lv.id)
+            for (s, face) in zip(plan.shownSlabs(at: lv.id), plan.architecture[lv.id]!.overview) {
+                slab(face, topY: Float(s.z * S), thickness: Float(StationPlan.slabT), top: top,
+                     side: LinearColour.dim(top, 0.62), outline: true)
+            }
         }
         for w in plan.shownWalls("wall") { strip(w.line, z: w.z, height: StationWorld.wallH, look.wall) }
         for w in plan.shownWalls("edge") { strip(w.line, z: w.z, height: StationWorld.kerbH, look.kerb) }

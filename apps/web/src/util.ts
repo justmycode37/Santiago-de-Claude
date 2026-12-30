@@ -1,10 +1,4 @@
-export function platformKey(p: string | number | null | undefined) {
-  const s = String(p || '')
-    .toUpperCase()
-    .replace(/^(GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\s*/, '')
-    .trim();
-  return /^\d+/.exec(s)?.[0] ?? s.replace(/[^0-9A-Z]/g, '');
-}
+export { platformKey } from './station-identity.ts';
 export const fmtDist = (m: number) =>
   Math.round(m / 10) >= 100
     ? `${(Math.round(m / 100) / 10).toFixed(1)} km`

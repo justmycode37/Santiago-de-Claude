@@ -6,11 +6,16 @@ vehicle blocks that path until it is fixed and tested again.
 
 ## Before you go
 
-**The easy way (web):** on the computer with the engine's data and Tailscale, run `npm run ar-test` (`--data DIR`
-if the data is not in `engine/data`; `tools/ar-test.mts` says more). It builds and starts this branch's engine and
-site and prints a link; open it on the phone (Tailscale on, same account). That page uses this branch's engine, has
-the debug line on, and **Save last 10 s** sends the capture straight to `tools/ar-replays/` on the computer. Leave
-the computer on while you are out. The live-data key (`DIR/secrets/otd.json`) is needed for green.
+For the web test, first [build the browser engine](development.md) and pack the timetable with
+`kante client --data DIR --out DIR/client`. The field test needs `DIR/client/release.json` and
+the corresponding packed files. Run `npm run ar-test -- --data DIR` on the computer with the
+data and Tailscale. The default data folder is `engine/data`.
+
+The command builds the site and data server, then prints a link to open on the phone. Keep the
+computer running and both devices connected to the same Tailscale network. The phone computes
+`Due` in the browser worker. The computer supplies the data files and live feed and needs the
+live-data key (`DIR/secrets/otd.json`) for a green result. **Save last 10 s** writes the capture
+to `tools/ar-replays/` on the computer.
 
 The pieces, if you set it up another way:
 

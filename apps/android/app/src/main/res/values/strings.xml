@@ -13,8 +13,7 @@
     <!-- The departures widget (BoardWidget.java) -->
     <string name="widget_name">Departures</string>
     <string name="widget_description">The next departures of a stop</string>
-    <string name="widget_refresh">Ask for the departures again</string>
-    <string name="widget_loading">Loading departures…</string>
+    <string name="widget_open_board">Tap for current departures</string>
     <!-- What the launcher's widget list shows (widget_board_preview.xml): made-up departures of Bern; the status says "At 05:00" in the phone's language, the rest is what a stop's own data looks like and stays as it is -->
     <string name="widget_preview_stop" translatable="false">Bern</string>
     <string name="widget_preview_time0" translatable="false">05:02</string>

@@ -1,11 +1,11 @@
 package app.omniroute.santiago.map
 
+import app.omniroute.santiago.journeys.lineRequest
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
-import app.omniroute.santiago.storage.metres
-import java.text.Normalizer
+import app.omniroute.santiago.search.searchIntent
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Line
@@ -17,91 +17,26 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
-private val modeWords =
-    mapOf(
-        "tram" to Mode.MODE_TRAM,
-        "tramway" to Mode.MODE_TRAM,
-        "strassenbahn" to Mode.MODE_TRAM,
-        "trambahn" to Mode.MODE_TRAM,
-        "bus" to Mode.MODE_BUS,
-        "autobus" to Mode.MODE_BUS,
-        "postauto" to Mode.MODE_BUS,
-        "car" to Mode.MODE_BUS,
-        "postbus" to Mode.MODE_BUS,
-        "train" to Mode.MODE_RAIL,
-        "zug" to Mode.MODE_RAIL,
-        "s-bahn" to Mode.MODE_RAIL,
-        "sbahn" to Mode.MODE_RAIL,
-        "bahn" to Mode.MODE_RAIL,
-        "treno" to Mode.MODE_RAIL,
-        "boat" to Mode.MODE_BOAT,
-        "ship" to Mode.MODE_BOAT,
-        "schiff" to Mode.MODE_BOAT,
-        "bateau" to Mode.MODE_BOAT,
-        "battello" to Mode.MODE_BOAT,
-    )
-private val lineWords = setOf("line", "linie", "ligne", "linea", "nr", "no", "number", "nummer")
-private val numberOnlyCategories = setOf("", "b", "t", "bus", "tram", "nfb", "nft")
-private val lineInput = Regex("""^(?:([a-z-]+)\.?\s+)?([a-z]{0,4})\s*-?\s*(\d{1,4}[a-z]?)$""")
-private val gluedInput = Regex("""^([a-z-]{3,})(\d{1,4}[a-z]?)$""")
-private val marks = Regex("""\p{Mn}+""")
-private val leadingZeroes = Regex("""^0+(?=\d)""")
+private fun lineRules(event: String, arg: Any) = searchIntent("lines", JSONObject().put(event, arg))
+
+private fun Coord.point() = JSONArray().put(lon).put(lat)
 
 internal data class VehicleLineQuery(val mode: Mode?, val category: String, val number: String) {
-    fun matches(line: Line): Boolean {
-        val kind =
-            when (line.mode) {
-                Mode.MODE_METRO -> Mode.MODE_TRAM
-                Mode.MODE_ON_DEMAND -> Mode.MODE_BUS
-                else -> line.mode
-            }
-        if (mode != null && mode != kind) return false
-        val cat = line.category.plainLine()
-        val name = line.name.plainLine()
-        val num = name.removePrefix(cat).ifBlank { name }.replace(leadingZeroes, "")
-        if (category.isEmpty()) return num == number && (name == number || cat in numberOnlyCategories || mode != null)
-        return (cat == category && num == number) || name == category + number
-    }
+    fun json() =
+        JSONObject().put("mode", mode?.name?.removePrefix("MODE_")?.lowercase()).put("cat", category).put("num", number)
+
+    fun matches(line: Line): Boolean =
+        lineRules("matches", JSONObject().put("q", json()).put("row", line.lineRequest())) == true
 }
 
-/** Run this locally before any request. A bare postcode and a street with a house number are places. */
+/** A bare postcode or a street with a house number never requests a vehicle window. */
 internal fun vehicleLineQuery(input: String): VehicleLineQuery? {
-    if (input.isBlank() || input.length > 48) return null
-    val value =
-        Normalizer.normalize(input.trim().lowercase(), Normalizer.Form.NFD).replace(marks, "").replace("ß", "ss")
-    val m = lineInput.matchEntire(value)
-    val (word, category, digits) =
-        if (m != null) {
-            Triple(m.groupValues[1], m.groupValues[2], m.groupValues[3])
-        } else {
-            val joined = gluedInput.matchEntire(value) ?: return null
-            val prefix = joined.groupValues[1]
-            if (prefix !in modeWords && prefix !in lineWords) return null
-            Triple(prefix, "", joined.groupValues[2])
-        }
-    var mode = modeWords[word]
-    var cat = category
-    if (word.isNotEmpty() && mode == null && word !in lineWords) {
-        if (cat.isNotEmpty() || word.length > 4 || '-' in word) return null
-        cat = word
-    }
-    if (word.isEmpty() && (cat in modeWords || cat in lineWords)) {
-        mode = modeWords[cat]
-        cat = ""
-    }
-    val letter =
-        when (cat) {
-            "t" -> Mode.MODE_TRAM
-            "b" -> Mode.MODE_BUS
-            else -> null
-        }
-    if (letter != null && (mode == null || mode == letter)) {
-        mode = letter
-        cat = ""
-    }
-    if (cat.isEmpty() && mode == null && digits.length > 3) return null
-    return VehicleLineQuery(mode, cat, digits.replace(leadingZeroes, ""))
+    val q = lineRules("parse", input) as? JSONObject ?: return null
+    val mode = if (q.isNull("mode")) null else Mode.valueOf("MODE_" + q.getString("mode").uppercase())
+    return VehicleLineQuery(mode, q.getString("cat"), q.getString("num"))
 }
 
 internal data class NearbyLine(
@@ -112,44 +47,60 @@ internal data class NearbyLine(
 )
 
 internal fun nearbyLines(query: VehicleLineQuery, vehicles: List<Vehicle>, center: Coord): List<NearbyLine> {
-    val groups = linkedMapOf<String, MutableList<VehicleDistance>>()
+    val rows = JSONArray()
     for (v in vehicles) {
-        val at = v.location ?: continue
-        if (v.tripId.isBlank() || !v.hasLine() || !query.matches(v.line)) continue
-        groups.getOrPut(v.line.explorerKey, ::mutableListOf).add(VehicleDistance(v, metres(center, at)))
+        val at = v.location
+        rows.put(
+            if (at == null || v.tripId.isBlank() || !v.hasLine()) JSONObject()
+            else
+                v.line
+                    .lineRequest()
+                    .put("point", at.point())
+                    .put("trip", v.tripId)
+                    .put("date", v.serviceDate)
+                    .put("sign", v.headsign),
+        )
     }
-    return groups.values
-        .sortedBy { group -> group.minOf { it.distance } }
-        .take(4)
-        .map { group ->
-            val sorted = group.sortedBy { it.distance }.distinctBy { it.vehicle.key }
-            val peers = sorted.map { it.vehicle }
-            val signs =
-                peers
-                    .asSequence()
-                    .map { it.headsign }
-                    .filter { it.isNotBlank() }
-                    .groupingBy { it }
-                    .eachCount()
-                    .entries
-                    .sortedByDescending { it.value }
-                    .take(2)
-                    .map { it.key }
-            NearbyLine(peers.first().line, peers, signs, sorted.first().distance.roundToInt())
-        }
+    val input = JSONObject().put("q", query.json()).put("from", center.point()).put("rows", rows)
+    val groups = lineRules("groups", input) as? JSONArray ?: return emptyList()
+    return List(groups.length()) { i ->
+        val group = groups.getJSONObject(i)
+        val indices = group.getJSONArray("indices")
+        val peers = List(indices.length()) { vehicles[indices.getInt(it)] }
+        val signs = group.getJSONArray("headsigns")
+        NearbyLine(
+            peers.first().line,
+            peers,
+            List(signs.length()) { signs.getString(it) },
+            (group.getDouble("nearestKm") * 1000).roundToInt(),
+        )
+    }
 }
 
-/** Use the same rounded 9 km and 45 km search windows as the web search. */
-internal fun lineSearchBox(point: Coord, regional: Boolean = false): BBox {
-    val dx = if (regional) 30 else 6
-    val dy = if (regional) 20 else 4
-    val x = (point.lon * 100).roundToInt()
-    val y = (point.lat * 100).roundToInt()
+private fun JSONArray.box(): BBox {
+    fun rounded(index: Int) = (getDouble(index) * 100).roundToInt() / 100.0
     return BBox.newBuilder()
-        .setSouthWest(coord((y - dy) / 100.0, (x - dx) / 100.0))
-        .setNorthEast(coord((y + dy) / 100.0, (x + dx) / 100.0))
+        .setSouthWest(coord(rounded(1), rounded(0)))
+        .setNorthEast(coord(rounded(3), rounded(2)))
         .build()
 }
+
+internal class VehicleLinePlan(point: Coord) {
+    val boxes: List<BBox>
+    val delayMs: Long
+    val cacheMs: Long
+
+    init {
+        val plan = lineRules("windows", point.point()) as JSONObject
+        val bounds = plan.getJSONArray("boxes")
+        boxes = List(bounds.length()) { bounds.getJSONArray(it).box() }
+        delayMs = plan.getLong("delay")
+        cacheMs = plan.getLong("cache")
+    }
+}
+
+internal fun lineSearchBox(point: Coord, regional: Boolean = false) =
+    VehicleLinePlan(point).boxes[if (regional) 1 else 0]
 
 internal data class VehicleLineResult(val rows: List<NearbyLine>, val box: BBox, val engineTime: Int)
 
@@ -162,15 +113,22 @@ internal class VehicleLineLookup(
 
     private val answers = LinkedHashMap<BBox, Entry>(4, 0.75f, true)
 
-    suspend fun find(query: VehicleLineQuery, center: Coord): VehicleLineResult {
-        val town = search(query, center, lineSearchBox(center))
-        if (town.rows.isNotEmpty()) return town
-        return search(query, center, lineSearchBox(center, regional = true))
+    suspend fun find(
+        query: VehicleLineQuery,
+        center: Coord,
+        plan: VehicleLinePlan = VehicleLinePlan(center),
+    ): VehicleLineResult {
+        val boxes = plan.boxes.iterator()
+        var result = search(query, center, boxes.next(), plan.cacheMs)
+        while (result.rows.isEmpty() && boxes.hasNext()) {
+            result = search(query, center, boxes.next(), plan.cacheMs)
+        }
+        return result
     }
 
-    private suspend fun search(query: VehicleLineQuery, center: Coord, box: BBox): VehicleLineResult {
+    private suspend fun search(query: VehicleLineQuery, center: Coord, box: BBox, cacheMs: Long): VehicleLineResult {
         val received = now()
-        val cached = answers[box]?.takeIf { received - it.received in 0L until 20_000L }
+        val cached = answers[box]?.takeIf { received - it.received in 0L until cacheMs }
         val answer = cached?.response ?: request(box)
         coroutineContext.ensureActive()
         val (matches, cacheable) =

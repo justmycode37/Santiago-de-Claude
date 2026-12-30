@@ -1,5 +1,6 @@
 package app.omniroute.santiago.map
 
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import kante.v1.HopWay
 import kante.v1.Line
@@ -16,9 +17,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class VehicleMotionTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val start = coord(46.0, 7.0)
     private val station = coord(46.01, 7.0)
     private val north = HopWay.newBuilder().setPath("_kwwG_evi@o}@?").build()

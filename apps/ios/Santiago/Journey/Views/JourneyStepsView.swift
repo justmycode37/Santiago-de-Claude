@@ -14,6 +14,7 @@ nonisolated struct StepAnchor: Hashable { var step: Int }
 /// The journey from top to bottom (`buildBody` of apps/web/src/app/sheet-content.ts): places, walks, changes and rides on one rail, with their
 /// live times and platforms. What is long is folded.
 struct JourneyStepsView: View {
+    @Environment(AppModel.self) private var app
     let timeline: JourneyTimeline
     let context: SheetContext
     /// What an add-on covers of the trip, before the journey and after it.
@@ -57,6 +58,7 @@ struct JourneyStepsView: View {
     }
 
     var body: some View {
+        let allowsFormation = app.journeys.publicAccess(timeline.journey).allowsFormation
         let ladders = Set(timeline.steps.indices.filter { open.contains("change-\($0)") }), items = timeline.items(
             context,
             open: ladders
@@ -102,7 +104,7 @@ struct JourneyStepsView: View {
                     case .ride(let r): RideStep(
                             item: r,
                             vehicle: timeline.vehicle(ofRide: r.ride, now: context.now),
-                            coaches: CoachQuery(timeline.rides[r.ride]),
+                            coaches: CoachQuery(timeline, ride: r.ride, allowsFormation: allowsFormation),
                             above: above,
                             below: below,
                             focus: $focus,

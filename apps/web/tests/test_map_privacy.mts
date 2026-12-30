@@ -1,5 +1,34 @@
-import { SRC_URL, eq, fakeEl, finish, loadMod, nothing, testAsync, withGlobals, withMocks } from './test-util.mts';
-import { publicPoint, publicRoute } from '../src/public-points.ts';
+import {
+  SRC_URL,
+  eq,
+  fakeEl,
+  finish,
+  loadMod,
+  nothing,
+  testAsync,
+  withGlobals,
+  withMocks,
+  withRules,
+} from './test-util.mts';
+import { incomingLink, linkedStation, publicPoint, publicRoute } from '../src/public-points.ts';
+
+withRules();
+await (await import('../src/rules.ts')).loadRules();
+
+await testAsync('saved points and copies of a linked station do not inherit provenance', async () => {
+  const from = { title: 'A', kanteId: 'st:a', lngLat: publicPoint([7, 47]) };
+  const to = { title: 'B', kanteId: 'st:b', lngLat: publicPoint([8, 47]) };
+  eq(publicRoute(to.lngLat, from.lngLat), true);
+  eq(publicRoute(to.lngLat, structuredClone(from.lngLat)), false);
+  const trip = { from, to, rides: 'st:a|1|st:b|IC', at: 1800000000, mode: 'dep' as const };
+  incomingLink(trip);
+  eq(linkedStation(from.lngLat, to, null), 'st:a');
+  eq(linkedStation(from.lngLat, structuredClone(to), null), undefined);
+  eq(linkedStation(to.lngLat, from, null), undefined);
+  const via = { title: 'Pin', kanteId: 'pl:x', lngLat: publicPoint([7, 46]), stayS: 0 };
+  incomingLink({ ...trip, via });
+  eq(linkedStation(from.lngLat, to, via), undefined);
+});
 
 await testAsync(
   'a trusted pan away from GPS can choose a public map, but never a private trip or a recenter',

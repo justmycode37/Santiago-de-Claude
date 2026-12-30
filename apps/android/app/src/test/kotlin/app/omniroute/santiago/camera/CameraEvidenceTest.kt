@@ -9,6 +9,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CameraEvidenceTest {
+    @get:org.junit.Rule val sharedRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val first = Place.newBuilder().setName("Bern").setId("a").build()
     private val second = Place.newBuilder().setName("Thun").setId("b").build()
     private val credit = PhotoCredit("c:d/d9/Example.jpg/500px-Example.jpg", "Author", "CC BY-SA")

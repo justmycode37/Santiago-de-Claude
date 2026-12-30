@@ -2,14 +2,15 @@ import { map } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
 import { hideToast, showToast } from '../toast.ts';
 import { KIND, inputs, list, type SearchIcon, type SearchKind, type SearchResult } from './search.ts';
-import { NEAR_PHRASE, fold, searchOrigin, loadPlaces, searchPlaces, searchPlacesOnline } from './search-places.ts';
+import { flow, intent, response } from '../search-intent.ts';
+import { rulesNow } from '../rules.ts';
+import { searchOrigin, loadPlaces, searchPlaces, searchPlacesOnline } from './search-places.ts';
 import { areaChip, clearPlacePins, loadPlaceSheet, onTap } from './search-pins.ts';
 import { closeSearch, setField } from './trip-ends.ts';
-import { distKm } from '../geo.ts';
 import { endJourney } from './routing.ts';
 import { rememberCategory } from './search-history-ui.ts';
 import { journey, popup, searchState } from './state.ts';
-import { PlaceSearch, nearestPool, type PlaceBbox } from '../places.ts';
+import type { PlaceBbox } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { LAYERS } from '../layers.ts';
@@ -54,15 +55,7 @@ const allCategories = (): SearchCategory[] => [...SLOTS.list('search.categories'
 function categoriesForYou(): SearchCategory[] {
   const h = swissParts(nowMs()).hour,
     slot = SLOTS.list('search.categories');
-  const order = (
-    h >= 5 && h < 10
-      ? 'cafes,bakeries,supermarkets,restaurants,pharmacies,parks,hotels,museums'
-      : h >= 10 && h < 15
-        ? 'restaurants,cafes,supermarkets,museums,parks,pharmacies,hotels,bars'
-        : h >= 15 && h < 21
-          ? 'restaurants,supermarkets,bars,cafes,hotels,pharmacies,gyms,museums'
-          : 'bars,restaurants,hotels,atms,pharmacies,supermarkets,cafes,parks'
-  ).split(',');
+  const order = intent<string[]>({ hours: h }) ?? CORE_CATEGORIES.filter((c) => !c.newcomer).map((c) => c.key);
   return [
     ...(SETTINGS.prefs().newcomer ? allCategories().filter((c) => c.newcomer) : []),
     ...slot.filter((c) => !c.newcomer),
@@ -70,24 +63,12 @@ function categoriesForYou(): SearchCategory[] {
   ];
 }
 export function categoryForText(text: string): SearchCategory | null {
-  const q = fold(text).replace(NEAR_PHRASE, '').trim();
-  if (q.length < 3) return null;
-  const hit = allCategories().find(
-    (c) =>
-      fold(c.label) === q || (c.words || []).some((w) => fold(w) === q || (q.length >= 5 && fold(w).startsWith(q))),
-  );
-  const label = hit ? null : PlaceSearch?.matchCategory(text);
-  return (
-    hit ||
-    (!label
-      ? null
-      : CORE_CATEGORIES.find((c) => c.query && PlaceSearch.matchCategory(c.query) === label) || {
-          key: 'q:' + fold(label),
-          label,
-          icon: KIND.other,
-          query: text.replace(NEAR_PHRASE, '').trim() || text,
-        })
-  );
+  const offered = allCategories();
+  const rows = offered.map(({ key, label, words, query }) => ({ key, label, words, query }));
+  type Match = { index: number } | { label: string; key: string; query: string };
+  const match = flow<Match | null>({ shortcut: { text, rows } });
+  if (!match) return null;
+  return 'index' in match ? offered[match.index] : { ...match, icon: KIND.other };
 }
 export const categoryFromHistory = (key: string, label: string, query?: string): SearchCategory | null =>
   allCategories().find((c) => c.key === key) ||
@@ -205,45 +186,49 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   const [online, mod] = await Promise.all([searchPlacesOnline(c.query!, bbox).catch(() => null), loadPlaceSheet()]);
   if (!online?.results.length) await placesReq;
   hideToast(finding);
-  const stale = () => id !== categoryReq || searchState.category !== c;
+  const stale = () => !response(id, categoryReq, c.key, searchState.category?.key ?? null)?.accept;
   if (stale() || !mod) return void (!stale() && !areaOnly && clearPlacePins());
   const from = searchOrigin(),
-    found = nearestPool(online ? online.results : [], from, 30);
-  const rank = (): SearchResult[] =>
-    (found.length
-      ? found.map((p) => ({
-          result: {
-            title: p.title,
-            subtitle: p.subtitle,
-            kind: p.kind,
-            origin: 'place' as const,
-            lngLat: p.lngLat,
-            distance: p.distance,
-            source: p.source,
-            id: p.id,
-            category: cuisineOr(p.category),
-            address: p.address,
-            openNow: p.openNow,
-            openText: p.openText,
-            photo: p.photo || undefined,
-            info: {
-              ...p.info,
-              openingHours: p.hours || undefined,
-              website: p.website || undefined,
-              phone: p.phone || undefined,
-            },
-          },
-          score:
-            (p.score || 0) -
-            distKm(from, p.lngLat) * 0.6 -
-            (view.contains(p.lngLat) ? 0 : 3) +
-            (c.key === 'offices' && /migra|einwohner|integration|population/i.test(p.title) ? 4 : 0),
-        }))
-      : searchPlaces(c.query!, true).kinds.map((result) => ({ result, score: -distKm(from, result.lngLat) }))
-    )
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 15)
-      .map((x) => x.result);
+    found = online?.results ?? [];
+  const rank = (): SearchResult[] => {
+    if (!found.length) return searchPlaces(c.query!, true).kinds.slice(0, 15);
+    const hits = found.map((p) => ({
+      title: p.title,
+      score: p.score ?? 0,
+      ll: p.lngLat,
+      id: p.id,
+      unnamed: p.unnamed,
+    }));
+    const order = rulesNow()!<{ hits: number[] }>('ranking', {
+      best: c.key,
+      here: from,
+      view: [view.getWest(), view.getSouth(), view.getEast(), view.getNorth()],
+      hits,
+    });
+    return order.hits
+      .map((i) => found[i])
+      .map((p) => ({
+        title: p.title,
+        subtitle: p.subtitle,
+        kind: p.kind,
+        origin: 'place' as const,
+        lngLat: p.lngLat,
+        distance: p.distance,
+        source: p.source,
+        id: p.id,
+        category: cuisineOr(p.category),
+        address: p.address,
+        openNow: p.openNow,
+        openText: p.openText,
+        photo: p.photo || undefined,
+        info: {
+          ...p.info,
+          openingHours: p.hours || undefined,
+          website: p.website || undefined,
+          phone: p.phone || undefined,
+        },
+      }));
+  };
   const places = rank();
   if (!places.length) {
     if (!areaOnly) clearPlacePins();
@@ -256,12 +241,5 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
     );
   }
   categoryLayer.out();
-  const shown = mod.showResults(
-    { title: c.label, text: c.query!, field: c.label, places, openNow: !!online?.openNow },
-    !areaOnly,
-  );
-  if (PlaceSearch.wantsDetails(found))
-    await PlaceSearch.enrich(found)
-      .catch(() => found)
-      .then(() => !stale() && mod.updateResults(shown, rank()));
+  mod.showResults({ title: c.label, text: c.query!, field: c.label, places, openNow: !!online?.openNow }, !areaOnly);
 }

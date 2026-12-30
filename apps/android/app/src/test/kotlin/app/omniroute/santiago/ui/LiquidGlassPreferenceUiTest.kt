@@ -41,6 +41,7 @@ import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.i18n.TranslateRules
 import app.omniroute.santiago.i18n.TranslationAssets
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Settings
 import org.junit.After
@@ -59,6 +60,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class LiquidGlassPreferenceUiTest {
+    @get:org.junit.Rule val preferenceRules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>

@@ -52,7 +52,7 @@ class of each, 1st class marked), and the forecast how full each class is (`apps
 buses get no strip: no source has a class or crowding for them. When something could not be loaded (no answer, the
 engine out of requests) the strip asks again after 2, 6, 15 and 40 s while it is on screen, then offers *Try again*.
 A railway that publishes neither (RBS, MGB, AB, …: not in the formation service nor the forecast) gets one line
-saying so; a formation not yet published (it comes about three hours before the train starts) says when.
+saying so; a missing formation is shown as unavailable.
 
 When a train splits during the ride, the timetable identifies the section by destination. For example, the RE1
 from Bern to Frutigen continues towards Domodossola at Spiez. The coach strip lists only sectors exclusive to
@@ -122,16 +122,13 @@ confirm one of these, the card says which, and the walk leads to the platform as
 | What | Source | Key |
 | --- | --- | --- |
 | The coaches, their order, the sectors each stands in at each stop, classes, wheelchair / bike / family spaces, closed coaches, where the train splits | [Train Formation Service](https://opentransportdata.swiss/de/cookbook/formationsdaten/) of opentransportdata.swiss, `formation/v2/formations_full` (SBB, BLS, SOB, Thurbo, RhB, zb, TPF, transN, MBC, OeBB (Oensingen-Balsthal), VDBB, SZU), by way of the engine; for a train that has nothing there, on its day, `formations_stop_based` (below) | yes |
-| The same, where the engine has none (or none with the stop shown) or cannot ask now | [transport.opendata.ch](https://transport.opendata.ch/docs.html#formation)'s `/v1/formation`, the same service asked with its own key, by the trip's id (`parseTripFormation`); no coach lengths, one sector per coach | no |
-| How full, per class | opentransportdata.swiss's [occupancy forecast](https://opendata.swiss/en/dataset/occupancy-forecast-json-dataset) (SBB, BLS, SOB, Thurbo, zb), from the Kante engine with the plan (the boarding call's `occupancy`). For a train it has none for: [transport.opendata.ch](https://transport.opendata.ch/docs.html)'s station board (`capacity1st` / `capacity2nd`), matched by train number and departure time, which also gives TPF's trains a figure | no |
+| How full, per class | opentransportdata.swiss's [occupancy forecast](https://opendata.swiss/en/dataset/occupancy-forecast-json-dataset) from the local plan's boarding call (`occupancy`) | no |
 | Where it stops, without the formation | the sectors the timetable gives the train's platform ("7A-D") | no |
 | The platform's sectors in 3D | the station model (`sectorSpans`, else `sectors`; SBB open data) | â€” |
 
-The occupancy forecast is **one figure per class for the train** (from this stop to the next), not per coach: no
-open source has the crowding of single coaches. The view says "expected" next to it, and where it came from
-("occupancy forecast: opentransportdata.swiss", "via transport.opendata.ch" when the station board gave it). The
-engine's and the station board's figures were the same for all 7,599 train-stops both had one for
-([external-services.md](external-services.md#measurement-occupancy)).
+There is one occupancy forecast per class for the whole train. The app displays the forecast
+provided with the local journey. If missing, it leaves crowding unavailable. The [earlier coverage
+comparison](external-services.md#measurement-occupancy) documents the difference for TPF.
 
 The formation says which sectors a coach is in, not where in them. The coaches are laid end to end at their real
 lengths and the whole train slid along the track to where it fits the sectors best (`apps/web/src/train-layout.ts`).
@@ -175,10 +172,10 @@ On the server: subscribe the key to **Train Formation Service** in the
 and the view lays the train over the timetable's sectors (coaches without classes) and leads the way to its
 **nearest door** instead of a coach of your class (below).
 
-The page never asks the service itself: it asks the engine, and transport.opendata.ch's `/v1/formation` where the
-engine has none (above). To try the engine's on your own machine, run an engine with the key (`kanteUrl` in
-`config.js`). (A `formationKey` in `config.js`, with which the page asked the service itself, was
-removed in December 2026.)
+The web app requests coach information through `GetFormation` only for a public trip. It sends
+the operator, date and train number. For a private trip, only the local occupancy and sectors are
+available. A failed request can be retried through the same method. A missing result stays
+unavailable. No alternative provider receives the trip ID or boarding station.
 
 The service has today and up to three days ahead (the stop-based view: today).
 
@@ -221,26 +218,21 @@ a 1st class one in the short string (SBB) or the other way round (zb, RhB), and 
 multiple units' coaches as classless `K` (the cookbook: units without 1st class in the middle) where the full view
 has 2nd class seats. Neither is a coach lost.
 
-**Not yet in the engine: "not published yet".** transport.opendata.ch answers `pending` with `availableFrom` for a
-train it has not fetched yet (it fetches each three hours before the train starts); the engine answers "no formation"
-and asks again after ten minutes. When the engine has none, the app still asks `/v1/formation`, which is where that
-hint comes from. Before the fallback goes, the engine needs to say so too (it knows the train's start from its
-timetable), measured against when `formations_full` and `formations_stop_based` begin to answer for a train, which
-needs the key.
-
+The comparison service previously supplied a predicted publication time. The app has stopped
+querying that service, so it can no longer show that estimate.
 
 ## Code
 
 | File | Does |
 | --- | --- |
-| `apps/web/src/train-formation.ts` | loads the formation and the forecast, reads the formation's answer, picks the coaches for your class |
+| `apps/web/src/train-formation.ts` | loads a permitted formation, reads the local forecast and asks Rust to select coaches |
 | `apps/web/src/train-layout.ts` | the coach for the whole ride: the walks to and from its doors at both ends |
 | `apps/web/src/station-route.ts` | `{ stop: { at } }`: the router's endpoint at a point of a platform (a coach door) |
 | `apps/web/src/train-layout.ts` | lays the coaches along the platform's track of the station model; a tram or bus at its stop |
 | `apps/web/src/station3d-solid.ts` | draws the hologram, the boarding zone and the labels (`setTrain`) |
 | `apps/web/src/station-view.ts` | the card, your class, aims the walk at the sector |
 | `apps/web/src/app/sheet-content.ts` | `s3Plan()` hands the vehicles of the rides before and after the walk to the view, with both ends of each ride |
-| `tools/cli-checks.mts formation-parity` | the engine against transport.opendata.ch's `/v1/formation`, train by train (below) |
+| `tools/cli-checks.mts formation-parity` | the engine against transport.opendata.ch's `/v1/formation`, train by train (historical comparison above) |
 | `apps/web/tests/test_page_formation.mts` | tests (made-up answers in the service's shape, read into the engine's `Formation` by `apps/web/tests/test_page_formation.mts` as `liveapi.rs` reads them; real station models) |
 
 `station3d-solid.html?key=bern&from=entrance:Bahnhofplatz%20(main%20hall)&to=stop:8507000:7&train=demo` shows a

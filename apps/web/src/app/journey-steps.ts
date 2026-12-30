@@ -1,3 +1,4 @@
+import { splitPlatform } from '../station-identity.ts';
 import {
   AIMED,
   hasForecast,
@@ -15,7 +16,9 @@ import { journey, searchState, tracking } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { viasOf, type JourneyVia } from '../shared-journey.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
-import { categoryMode as modeOf, contrast, lineColorOf, routeColors, type LineColor } from '../line-colors.ts';
+import { categoryMode as modeOf, routeColors } from '../line-colors.ts';
+import { lineColor, lineLabel, lineVars, type LineLike, type LineMode } from './line-ui.ts';
+export { lineColor, lineLabel, lineVars, type LineLike, type LineMode };
 import { lookIs13 } from '../shell/look.ts';
 import {
   KanteJourney,
@@ -37,14 +40,6 @@ export const nounOf = (mode: LineMode) =>
 export const platformWord = (j: LineLike) => nounOf(modeOf(j.category));
 const platformOf = (stop: StopCall) => (stop.quay?.label || '') + (stop.quay?.sectors || '') || '–';
 const levelShort = (l: number) => (l < 0 ? `−${-l}` : String(l));
-function splitPlatform(p: string | null | undefined): { num: string; sectors: string } {
-  const m = /^(\d+)\s*([A-Z](?:\s*-\s*[A-Z])?|[A-Z]{2,})$/i.exec(p || ''),
-    s = m ? m[2].toUpperCase().replace(/\s*-\s*/, '–') : '';
-  return m
-    ? { num: m[1], sectors: !s.includes('–') && s.length > 1 ? `${s[0]}–${s[s.length - 1]}` : s }
-    : { num: p || '', sectors: '' };
-}
-
 export function stopKms(st: JourneyRideStep): number[] {
   if (st._kmFor === st.path) return st._kms!;
   const cs = st.path,
@@ -65,14 +60,7 @@ export function stopKms(st: JourneyRideStep): number[] {
   }));
 }
 
-export type LineMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 export { hasForecast, kDur, kDurExact, modeOf, type StopTime };
-export interface LineLike {
-  category?: string | null;
-  number?: string | null;
-  operator?: string | null;
-  to?: string | null;
-}
 export interface JourneyDirection {
   kind: KanteWalkDir['kind'] | 'arrive';
   connector?: string;
@@ -184,9 +172,6 @@ export interface JourneyArriveStep
 }
 export type JourneyStep = JourneyWalkStep | JourneyChangeStep | JourneyRideStep | JourneyArriveStep;
 
-const LONG_DISTANCE = /^(IC|ICE|ICN|EC|IR|RJ|RJX|TGV|NJ|EN|PE|GEX|BEX|VAE|EXT)$/,
-  FAST_REGIONAL = /^(RE|IRE|RB|TER)$/;
-const lineColors = new Map<string, LineColor>();
 const ms = (t: number | null | undefined) => (t != null ? t * 1000 : null),
   footS = (st: JourneyWalkStep) => (st.walkS != null ? st.walkS : st.min * 60);
 const eqPt = (a: LngLat, b: LngLat) => a[0] === b[0] && a[1] === b[1];
@@ -207,41 +192,6 @@ const platformEndOf = (pa: JourneyPlatformAt | null | undefined): WalkEnd => ({
   ...(pa?.edge ? { level: pa.edge.level || 0, ref: platformKey(pa.edge.ref) || null } : {}),
   ...(pa?.quay ? { quay: pa.quay } : {}),
 });
-export function lineColor(j: LineLike): LineColor {
-  const cat = (j.category || '').toUpperCase(),
-    num = String(j.number || ''),
-    key = `${j.operator || ''}|${cat}|${num}|${j.to || ''}`;
-  const train = modeOf(cat) === 'train',
-    numbered = /[A-Za-z0-9]/.test(num),
-    long = train && LONG_DISTANCE.test(cat);
-  return (
-    lineColors.get(key) ??
-    lineColors
-      .set(
-        key,
-        lineColorOf(
-          j.operator,
-          long || !numbered ? [] : [cat + num, num],
-          lookIs13() ? 'calm' : long || (train && (FAST_REGIONAL.test(cat) || !numbered)) ? 'sbb' : 'plain',
-          j.to,
-        ),
-      )
-      .get(key)!
-  );
-}
-export function lineVars<E extends HTMLElement>(el: E, j: LineLike, c = lineColor(j)) {
-  (
-    [
-      ['--lc', c.bg],
-      ['--lf', c.fg],
-      ['--ll', c.line],
-      ['--ldl', c.dline],
-      ['--le', c.edge],
-      ['--lde', c.dedge],
-    ] as const
-  ).forEach(([k, v]) => (v ? el.style.setProperty(k, v) : el.style.removeProperty(k)));
-  return el;
-}
 const MODE_ICON = {
   train:
     '<path d="M7 3h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM4 10h16M8 17l-2 4M16 17l2 4M8.5 13.5h.01M15.5 13.5h.01"/>',
@@ -263,25 +213,11 @@ const MODE_ICON = {
 };
 export const icon = (name: keyof typeof MODE_ICON) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true">${MODE_ICON[name]}</svg>`;
-export const lineLabel = (
-  j: LineLike,
-  c = (j.category || '').toUpperCase(),
-  n = /[A-Za-z0-9]/.test(j.number || '') ? String(j.number).replace(/^0+(?=\d)/, '') : '',
-) =>
-  !n || (lookIs13() && n.toUpperCase() === c)
-    ? c
-    : /^(S|SN)$/.test(c)
-      ? c + n
-      : /^(R|RE|IR|IC|EC|ICE)$/.test(c)
-        ? `${c} ${n}`
-        : /^(B|T|BUS|TRAM)$/.test(c)
-          ? n
-          : `${c} ${n}`.trim();
 export const fmtTime = (iso: string | number | null | undefined, t = iso ? new Date(iso).getTime() : NaN) =>
   Number.isFinite(t) ? swissHm(t) : '--:--';
 export const dayLabel = (iso: string | number) => swissDayLabel(new Date(iso).getTime(), nowMs());
 export const stopName = (c: StopCall) => c.quay?.stationName || '',
-  stopUic = (c: StopCall) => KANTE?.uicOf(c.quay?.stationId) || c.quay?.stationId || '';
+  stopUic = (c: StopCall) => KANTE?.uicOf(c.quay?.stationId, c.quay?.sloid, c.quay?.id) || c.quay?.stationId || '';
 export const planMs = (c: StopCall | null | undefined, which: StopTime) => ms(c ? (c[AIMED[which]] ?? c[which]) : null);
 export const liveMs = (c: StopCall | null | undefined, which: StopTime) => ms(c?.[which]);
 export const lateMin = (c: StopCall | null | undefined, which: StopTime) =>
@@ -496,7 +432,16 @@ export function viaAhead(p: Place | null, now = nowMs(), here: LngLat | null = n
   return null;
 }
 function placeRide(s: JourneyRide) {
-  const at = s.stops.map((_, k) => KanteJourney.at(s, k)),
+  // A new row can be built *after* a live update. Its walk still came
+  // from the original legs. Replay the same endpoint comparison as a
+  // journey which was open when the platform moved.
+  const from = s.legs[0]?.from,
+    to = s.legs.at(-1)?.to;
+  const original =
+    from?.quay && to?.quay && s.live?.some((leg) => leg.trip)
+      ? { ...s, stops: [from, ...s.stops.slice(1, -1), to] }
+      : s;
+  const at = s.stops.map((_, k) => KanteJourney.at(original, k)),
     pts = at.map((a) => a.ll),
     way = KanteJourney.ridePath(s);
   return {
@@ -666,6 +611,8 @@ export function buildSteps(conn: Journey, destTitle: string) {
   );
   const planned = journey.options?.via ?? journey.via;
   if (planned?.next) placeVias(steps, viasOf(planned));
+  if (steps.some((s) => s.type === 'ride' && s.s.live?.some((leg) => leg.trip)))
+    KanteJourney.requay(steps, () => syncEnds(steps));
   applyLiveTimes(steps);
   return steps;
 }
@@ -862,18 +809,7 @@ export function levelChange(
         text: `Go ${to < from ? 'down' : 'up'} to ${to === 0 ? 'street level' : 'level ' + levelShort(to)}`,
       };
 }
-/** The new look outlines a ride's line only where its colour does not stand out from the map, in a deeper (dark: lighter) tone of its own (JourneyMapParts.swift). */
-export const colorsOnMap = lookIs13()
-  ? (color: string) => ({ color, edge: tone(color, '#FFFFFF', 3, 0.72), dedge: tone(color, '#151515', 2, 1.45) })
-  : routeColors;
-function tone(hex: string, ground: string, enough: number, f: number): string {
-  const n = parseInt(hex.slice(1), 16),
-    of = (v: number) =>
-      Math.round(f <= 1 ? v * f : v + (255 - v) * (f - 1))
-        .toString(16)
-        .padStart(2, '0');
-  return '#' + [n >> 16, (n >> 8) & 255, n & 255].map(of).join('') + (contrast(hex, ground) >= enough ? '00' : '');
-}
+export const colorsOnMap = (color: string) => routeColors(color, lookIs13());
 /** A word drawn on the map, where nothing translates it afterwards (the new look). */
 const inWords = (word: string) => {
   let said = word;

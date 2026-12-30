@@ -62,12 +62,12 @@ final class LiveTripRerouteTests: XCTestCase {
     }
 
     #if !os(iOS)
-        func testWithoutLocalRulesTheWalkStaysAndOffRouteIsShown() {
+        func testWithoutLocalRulesNoProgressOrRerouteIsInferred() {
             Rules.$isShut.withValue(true) {
                 var m = town()
-                let w = walkOff(&m, upTo: 56)
+                _ = walkOff(&m, upTo: 56)
                 XCTAssertTrue(m.asked.isEmpty)
-                XCTAssertEqual(w.out.last?.isOff, true)
+                XCTAssertNil(m.f.track)
             }
         }
     #endif

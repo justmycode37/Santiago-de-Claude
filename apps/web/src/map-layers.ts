@@ -1,4 +1,4 @@
-// Map-places layer groups, icon glyphs, category classification, and search aliases.
+// Map-places layer groups, icon glyphs, and category classification.
 export type MapColorName = 'navy' | 'rose' | 'sun' | 'tang';
 export type MapGroupKey =
   | 'events'
@@ -298,50 +298,4 @@ function classify(category: string, placeGroup?: string): PlaceClass {
   const hit = GROUP_RULES[placeGroup!]?.find(([re]) => re.test(category));
   return hit ? [hit[1], hit[2], hit[3], label] : [...(PLACE_GROUP[placeGroup!] || PLACE_GROUP.services), label];
 }
-const SEARCH_ALIASES: Record<string, string> = Object.fromEntries(
-  (
-    [
-      ['wc loo bathroom restroom washroom lavatory toilette toiletten klo toilettes', 'toilet'],
-      ['drogerie', 'chemist'],
-      ['notfall', 'emergency'],
-      ['apotheke pharmacie farmacia drugstore', 'pharmacy'],
-      ['spital krankenhaus hopital ospedale', 'hospital'],
-      ['arzt arztin doktor gp medecin', 'doctor'],
-      ['zahnarzt', 'dentist'],
-      ['defi defibrillator', 'defibrillator'],
-      ['wasser', 'water'],
-      ['brunnen trinkwasser fountain fontaine', 'drinking water'],
-      ['dusche', 'shower'],
-      ['bancomat geldautomat cashpoint', 'atm'],
-      ['geld', 'money'],
-      ['polizei', 'police'],
-      ['bibliothek bibliotheque', 'library'],
-      ['postamt', 'post office'],
-      ['briefkasten', 'post box'],
-      ['wlan wifi internet', 'wi fi'],
-      ['supermarkt', 'supermarket'],
-      ['lebensmittel', 'grocery'],
-      ['einkaufen', 'shop'],
-      ['kirche church mosque moschee synagogue synagoge temple tempel', 'worship'],
-      ['spielplatz', 'playground'],
-      ['kita krippe', 'daycare'],
-      ['velo fahrrad bicycle cycle', 'bike'],
-      ['parkplatz', 'parking'],
-      ['parkhaus', 'car park'],
-      ['ladestation charger', 'charging'],
-      ['aufzug elevator', 'lift'],
-      ['sitzbank', 'bench'],
-      ['essen', 'food'],
-      ['kaffee coffee', 'cafe'],
-      ['beiz', 'restaurant'],
-      ['foodsharing', 'food sharing'],
-      ['unterkunft', 'stay'],
-      ['billet billett fahrkarte', 'ticket'],
-      ['entsorgung altglas', 'recycling'],
-      ['hilfe', 'help'],
-      ['beratung sozial', 'social'],
-      ['schliessfach', 'lockers'],
-    ] as [string, string][]
-  ).flatMap(([ks, v]) => ks.split(' ').map((k) => [k, v])),
-);
-export const MAP_LAYERS = { COLORS, GLYPHS, GROUPS, SEARCH_ALIASES, classify };
+export const MAP_LAYERS = { COLORS, GLYPHS, GROUPS, classify };

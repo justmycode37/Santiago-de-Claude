@@ -11,9 +11,18 @@ import { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Code } from '@connectrpc/connect';
 import { requestHeader } from '@connectrpc/connect/protocol-grpc-web';
-import { CODE, REQUEST_HEADERS, coord } from '../src/kante-api.ts';
+import { CODE, REQUEST_HEADERS } from '../src/kante-api.ts';
 import { PlatformIndex, packPlatforms, stopMode, stopName, unpackPlatforms } from '../src/platform-pack.ts';
 import { gunzip } from '../src/inflate.ts';
+import {
+  platformChanged,
+  samePlatform,
+  signMatches,
+  splitPlatform,
+  splitQuay,
+  stationIdOf,
+  uicOf,
+} from '../src/station-identity.ts';
 import { platformKey, snapTo } from '../src/util.ts';
 import { rowsOfTile, tileFile, tileFileName } from '../src/places.ts';
 import { barTargets, TARGET, type BarSpan, type BarTarget } from '../src/geom2d.ts';
@@ -38,6 +47,7 @@ import {
   tick,
   withGlobals,
   withMocks,
+  withRules,
 } from './test-util.mts';
 
 const throws = (fn: () => void) => {
@@ -57,7 +67,9 @@ test('gRPC-Web status codes and request headers match Connect', () => {
   deepEq(REQUEST_HEADERS, Object.fromEntries(requestHeader(true, undefined, undefined, false)));
 });
 
-await testAsync('engine call(), NaN refusal, retry window, lazy load failures & timeouts', async () => {
+withRules();
+await (await loadMod('rules.ts', SRC_URL)).loadRules();
+await testAsync('remote metadata, absent worker, lazy load failures and timeouts', async () => {
   const st = { sent: 0, up: true, hang: false, loading: 'ok' as 'ok' | 'offline' | 'updated' | 'slow' };
   const asked: { url: string; headers: Record<string, string> }[] = [],
     held: (() => void)[] = [];
@@ -70,14 +82,6 @@ await testAsync('engine call(), NaN refusal, retry window, lazy load failures & 
     ...frame(0, new Uint8Array()),
     ...frame(0x80, new TextEncoder().encode('grpc-status: 0\r\n')),
   ]);
-  const bernQ = { q: 'Bern', near: coord([7.44, 46.95]) },
-    nanQ = { q: 'Bern', near: coord([NaN, NaN]) };
-  const box = (lon: number) => ({
-      $typeName: 'kante.v1.BBox',
-      southWest: coord([lon, 46.9]),
-      northEast: coord([7.5, 47]),
-    }),
-    okBox = box(7.4);
   class LoadError extends Error {
     failure = '';
   }
@@ -123,15 +127,13 @@ await testAsync('engine call(), NaN refusal, retry window, lazy load failures & 
               () => 'answered',
               (e) => `${KANTE.failure(e)} ${(e as { code?: number }).code ?? ''} ${(e as Error).message}`,
             );
-          const ask = (k: typeof KANTE, patch?: Partial<typeof st>, req = bernQ) => (
-            patch && Object.assign(st, patch), reason(k.search(req))
+          const ask = (k: typeof KANTE, patch?: Partial<typeof st>) => (
+            patch && Object.assign(st, patch), reason(k.search({ q: 'Bern' }))
           );
           const readyOk = async (k: typeof KANTE, f?: boolean) => !!(await k.ready(f)) && k.ok();
           const drain = async () => {
             for (let i = 0; i < 5; i++) await Promise.resolve();
           };
-          const abortStream = (k: typeof KANTE, ac = new AbortController()) =>
-            ((p) => (ac.abort(), p))(k.streamVehicles(okBox, ac.signal, true).next());
           let skew = 0;
           const withNow = (fn: () => Promise<void>, off = 0) => (
             (skew = off),
@@ -140,81 +142,32 @@ await testAsync('engine call(), NaN refusal, retry window, lazy load failures & 
               Date.now = realNow;
             })
           );
-          const availAt = (s: number) => ((skew = s), KANTE.available());
           deepEq(asked[0].headers, Object.fromEntries(requestHeader(true, undefined, undefined, false)));
           const metaOk = st.sent === 1 && asked[0].url === 'http://localhost:1/kante.v1.Engine/GetMeta';
           await tick(50);
           const waitCli = !KANTE.ok();
           KANTE.load();
-          const initOk = metaOk && waitCli && (await readyOk(KANTE)) && KANTE.available() && st.sent === 1;
-          const nanOk =
-            (await ask(KANTE, { sent: 0 }, nanQ)).startsWith('refused 3 ') &&
-            st.sent === 0 &&
-            KANTE.available() &&
-            (await reason(KANTE.streamVehicles(box(NaN), new AbortController().signal, true).next())).startsWith(
-              'refused 3 ',
-            ) &&
-            KANTE.available() &&
-            st.sent === 0;
-          assert(
-            initOk &&
-              nanOk &&
-              (await ask(KANTE, { up: false })).startsWith('down ') &&
-              st.sent === 1 &&
-              !KANTE.available(),
-            'GetMeta, NaN & down',
+          assert(metaOk && waitCli && (await readyOk(KANTE)) && !KANTE.available() && st.sent === 1);
+          assert((await ask(KANTE)).startsWith('down ') && st.sent === 1, 'no worker cannot send Search');
+          st.up = false;
+          assert((await reason(KANTE.formation('SBBP', '2026-11-24', '1'))).startsWith('down '));
+          deepEq(
+            asked.map(({ url }) => url.split('/').at(-1)),
+            ['GetMeta', 'GetFormation'],
           );
-          await withNow(async () => {
-            const w1 = !availAt(KANTE.RETRY_MS - 1000) && availAt(KANTE.RETRY_MS) && KANTE.available();
-            await ask(KANTE, undefined, nanQ);
-            const w2 =
-              KANTE.available() &&
-              (await reason(KANTE.formation('SBBP', '2026-11-24', '1'))).startsWith('down ') &&
-              KANTE.available();
-            await abortStream(KANTE).catch(() => null);
-            const w3 = KANTE.available(),
-              pRetry = ask(KANTE);
-            const w4 =
-              !KANTE.available() &&
-              (await pRetry).startsWith('down ') &&
-              !KANTE.available() &&
-              !availAt(2 * KANTE.RETRY_MS - 1000) &&
-              availAt(2 * KANTE.RETRY_MS) &&
-              (await ask(KANTE, { up: true })) === 'answered' &&
-              KANTE.available();
-            await ask(KANTE, { up: false });
-            const w5 = availAt(skew - 60000),
-              tFixed = Date.now(),
-              before = st.sent,
-              ac2 = new AbortController();
-            [Date.now, st.hang] = [() => tFixed, true];
-            const sp2 = KANTE.streamVehicles(okBox, ac2.signal, true)
-              .next()
-              .catch(() => null);
-            for (let i = 0; i < 20 && st.sent === before; i++) await tick();
-            st.hang = false;
-            const hold = st.sent > before && !KANTE.available(),
-              r3 = await ask(KANTE);
-            ac2.abort();
-            await sp2;
-            assert(
-              w1 && w2 && w3 && w4 && w5 && hold && r3.startsWith('down ') && !KANTE.available(),
-              'retry & concurrent abort',
-            );
-          });
           st.up = true;
           const [kOff, kUpd] = await Promise.all([fresh('offline'), fresh('updated')]),
             reloads: string[] = [];
           const offOk =
             (await ask(kOff, { loading: 'offline' })).startsWith('down ') &&
             !kOff.available() &&
-            (await ask(kOff, { loading: 'ok' })) === 'answered' &&
-            kOff.available();
+            (await ask(kOff, { loading: 'ok' })).startsWith('down ') &&
+            (await readyOk(kOff, true));
           await withGlobals({ scriptFailed: (src: string) => reloads.push(src) }, async () => {
             assert(
               offOk &&
                 /^down .*Reload the page/.test(await ask(kUpd, { loading: 'updated' })) &&
-                kUpd.available() &&
+                !kUpd.available() &&
                 reloads.length === 1 &&
                 reloads[0].includes('engine.ts'),
             );
@@ -223,21 +176,14 @@ await testAsync('engine call(), NaN refusal, retry window, lazy load failures & 
           const kSlow = await fresh('slow');
           await withTimers(['setTimeout'], async () => {
             const p = ask(kSlow, { loading: 'slow' });
-            mock.timers.tick(7999);
+            mock.timers.tick(14999); // Ten seconds for local search, five for the lazy client.
             const waited = await Promise.race([p.then(() => false), drain().then(() => true)]);
             mock.timers.tick(1);
-            const timed = /^down .*still loading/.test(await p) && kSlow.available();
-            const ended = await abortStream(kSlow).then(
-              (x: IteratorResult<unknown>) => (x.done ? 'ended' : 'answered'),
-              () => 'threw',
-            );
+            const timed = /^down .*still loading/.test(await p) && !kSlow.available();
             kSlow.load();
             await drain();
             mock.timers.tick(9000);
-            assert(
-              waited && timed && ended === 'ended' && (await kSlow.ready()) === null && !kSlow.ok(),
-              'slow load & timeout',
-            );
+            assert(waited && timed && (await kSlow.ready()) === null && !kSlow.ok(), 'slow load & timeout');
           });
           const beforeDone = ((st.loading = 'ok'), st.sent);
           held.splice(0).forEach((d) => d());
@@ -248,25 +194,6 @@ await testAsync('engine call(), NaN refusal, retry window, lazy load failures & 
             kOld.load();
             assert(reused && (await readyOk(kOld)) && st.sent === b + 1, 'reused & stale startup meta');
           }, 30000);
-          const planEnds = async (vias: number, ms: number) => {
-            const p = reason(kOld.plan({ via: Array.from({ length: vias }, () => ({ stayS: 0 })) }, true)).then((r) =>
-              /too slow/.test(r) ? 'too slow' : r,
-            );
-            for (let i = 0, was = st.sent; i < 50 && st.sent === was; i++) await drain();
-            mock.timers.tick(ms - 1);
-            const early = await Promise.race([p, new Promise((go) => setImmediate(go, 'waiting'))]);
-            mock.timers.tick(1);
-            return [early, await p];
-          };
-          await withTimers(['setTimeout'], async () => {
-            st.hang = true;
-            deepEq(
-              [await planEnds(0, 15000), await planEnds(1, 15000), await planEnds(2, 30000)],
-              Array(3).fill(['waiting', 'too slow']),
-              'a plan through several vias may take 30 s',
-            );
-            st.hang = false;
-          });
           const bOff = ((st.up = false), st.sent),
             kStartOff = await fresh('started-offline');
           await tick(10);
@@ -336,7 +263,7 @@ await testAsync(
             const ask = async (K: typeof KANTE = KANTE) => {
               const said = { is: 'waiting' },
                 before = sent;
-              void K.search({ q: 'Bern' }).then(
+              void K.formation('SBBP', '2026-11-24', '1').then(
                 () => {
                   said.is = 'answered';
                 },
@@ -354,22 +281,22 @@ await testAsync(
               return said.is;
             };
             await withTimers(['setTimeout'], async () => {
-              const had = await ask(); // 3 s, and the page stands still until 3.5 s
-              const late = await after(had, 3000, 3500);
+              const had = await ask(); // 8 s, and the page stands still until 8.5 s
+              const late = await after(had, 8000, 8500);
               come();
               await settled();
               deepEq([late, had.is], ['waiting', 'answered'], 'late, the answer there');
               const none = await ask();
               deepEq(
-                [await after(none, 3000, 9000), await after(none, 999), await after(none, 1)],
+                [await after(none, 8000, 9000), await after(none, 999), await after(none, 1)],
                 ['waiting', 'waiting', 'engine: too slow'],
                 'late, no answer',
               );
               const usual = await ask();
-              deepEq([await after(usual, 2999), await after(usual, 1)], ['waiting', 'engine: too slow'], 'on time');
+              deepEq([await after(usual, 7999), await after(usual, 1)], ['waiting', 'engine: too slow'], 'on time');
               isHeld = true;
-              const client = await ask(held); // 3 s and 5 s for its client
-              const stood = await after(client, 8000, 9000);
+              const client = await ask(held); // 8 s and 5 s for its client
+              const stood = await after(client, 13000, 14000);
               isHeld = false;
               loaded();
               await settled();
@@ -452,6 +379,24 @@ await testAsync('announce: part-by-part translation, timeout fallback & missing 
 });
 
 group('Binary & tile data formats');
+test('platform, sector and station identities use the shared rules', () => {
+  for (const label of ['Platform 7', 'Track 7', 'Gleis 7 A-D', 'Voie 7 secteur A', 'Binario 7AB']) {
+    eq(platformKey(label), '7');
+    eq(platformChanged(label, '7C'), false);
+  }
+  eq(platformKey(0), '0');
+  eq(platformKey('Steg'), 'STEG');
+  eq(platformKey('Quai'), 'QUAI');
+  eq(samePlatform('Track 7', 'Gleis 7B'), true);
+  eq(samePlatform('41/42', '41'), false);
+  eq(signMatches('41/42', 'Gleis 42'), true);
+  eq(splitQuay('Voie 7A', 'BC'), { num: '7', sectors: 'B–C' });
+  eq(splitPlatform('Track 7 A-D'), { num: '7', sectors: 'A–D' });
+  eq(uicOf('ch:1:sloid:7000:3:7'), '8507000');
+  eq(uicOf('other', 'ch:1:sloid:7000:3:7'), '8507000');
+  eq(stationIdOf('8503088'), 'st:Parentch:1:sloid:3000');
+  eq(stationIdOf('8500000'), null);
+});
 test('platforms.bin pack/unpack, PlatformIndex parity, determinism & gunzip', () => {
   const sandbox = { window: {} as { PLATFORM_DATA?: PlatformData } };
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'data/stops/platforms.js'), 'utf8'), sandbox);
@@ -651,13 +596,12 @@ test('external host allowlist, i18n dictionaries & bar-targets', () => {
   // Asked by the app itself: Settings › Privacy names each of them.
   const ASKED = (
       'vectortiles.geo.admin.ch wmts.geo.admin.ch 3d.geo.admin.ch api3.geo.admin.ch tiles.mapterhorn.com translate.googleapis.com commons.wikimedia.org ' +
-      'upload.wikimedia.org thumb.wikimedia.org photon.komoot.io api.openstreetmap.org www.wikidata.org transport.opendata.ch liftradar.eu'
+      'upload.wikimedia.org thumb.wikimedia.org transport.opendata.ch liftradar.eu'
     ).split(' '),
     // Links, credits, and what the build puts into the app (unpkg.com).
     NAMED = (
       'unpkg.com www.w3.org www.openstreetmap.org www.swisstopo.admin.ch mapterhorn.com creativecommons.org api.panoramax.xyz www.mapillary.com github.com ' +
-      'www.sbb.ch www.stadt-zuerich.ch www.stadlerrail.com www.bvb.ch www.bernmobil.ch sbv-fsa.ch www.vd.ch www.tpg.ch www.t-l.ch www.speakout-zueri.ch ' +
-      'www.sob.ch www.blt.ch gz-zh.ch aoz.ch maplibre.org'
+      'www.sbb.ch sbv-fsa.ch www.speakout-zueri.ch gz-zh.ch aoz.ch maplibre.org justmycode37.github.io'
     ).split(' '),
     ALLOWED = new Set([...ASKED, ...NAMED]);
   const srcDir = path.join(ROOT, 'apps/web/src'),
@@ -719,13 +663,10 @@ test('external host allowlist, i18n dictionaries & bar-targets', () => {
     'together',
     'Together from',
   ];
-  const wording = ['app/sheet-content.ts', 'app/journey-nav.ts', 'app/pill.ts']
-    .map((f) => fs.readFileSync(path.join(srcDir, f), 'utf8'))
-    .join('\n');
   deepEq(
-    JOIN.filter((en) => !wording.includes(`${en}'`) || LANGS.some((l) => !dicts[l][en])),
+    JOIN.filter((en) => LANGS.some((l) => !dicts[l][en])),
     [],
-    'joining a trip: as the app says it, in each language',
+    'joining a trip in each language',
   );
   for (const [en, de, fr, it] of [
     ['Arrive by', 'Ankunft bis', 'Arrivée avant', 'Arrivo entro'],

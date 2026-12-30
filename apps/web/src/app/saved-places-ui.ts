@@ -1,3 +1,6 @@
+import { selection } from '../search-intent.ts';
+import { rulesNow } from '../rules.ts';
+import { incomingLink } from '../incoming.ts';
 // Saved places UI (Home, Work, starred places) in search & Settings, plus saved journeys bookmark & search section.
 import {
   KIND,
@@ -129,12 +132,20 @@ const asResult = (e: SavedPlace): SearchResult => ({
 });
 const listEmpty = () => list.classList.contains('open') && !inputs[searchState.field].value.trim();
 const changed = (settings = true) => (settings && renderSettings(), listEmpty() && render());
-const use = (e: SavedPlace, field: TripField) =>
-  !SAVED_PLACES.list().some((x) => x.id === e.id)
-    ? render()
-    : ((r) => (e.role === 'fav' && field === 'to' && isPlaceResult(r) ? openPlaceResult(r) : choose(r, field)))(
-        asResult(e),
-      );
+function use(e: SavedPlace, field: TripField) {
+  if (!SAVED_PLACES.list().some((x) => x.id === e.id)) return render();
+  const r = asResult(e);
+  const action = selection({
+    field,
+    assigning: !!settingRole(),
+    first: true,
+    place: isPlaceResult(r),
+    tap: true,
+    direct: e.role !== 'fav',
+  })?.action;
+  if (action === 'card') return openPlaceResult(r);
+  if (action === 'choose') return choose(r, field);
+}
 export const settingRole = (): Role | null => setting?.role ?? null;
 // (the English one is put back: the page translates what it finds there)
 const placeholderOf = (field: TripField) =>
@@ -363,7 +374,10 @@ export function renderSettings() {
   );
 }
 export const savedResult = asResult;
-export const shortcutOf = (hash: string): Role | null => (/^#go=(home|work)$/.exec(hash)?.[1] as Role) ?? null;
+export function shortcutOf(hash: string): Role | null {
+  const key = incomingLink(hash)?.kind;
+  return key === 'home' || key === 'work' ? key : null;
+}
 export const openShortcut = (role: Role) =>
   ((e) => (e ? (startHere(), use(e, 'to')) : setRole(role)))(SAVED_PLACES.get(role));
 function toKeep(s: SharedJourney) {
@@ -373,38 +387,40 @@ function toKeep(s: SharedJourney) {
   const v = s.via && viaStep(journey.steps, s.via.kanteId, viasOf(s.via).length),
     before = !!v?.walk && v.i < journey.steps.indexOf(first!);
   const viaFirst = !!s.via && (viasOf(s.via).some((x) => !!x.kanteId && x.kanteId === id) || before);
-  const station =
-    first &&
-    ll0 &&
-    ll0.every(Number.isFinite) &&
-    !viaFirst &&
-    (s.from.title === 'Your location' || s.from.title === 'Map centre');
-  const dep = station ? first.t0! : journeyStart(),
-    { via, ...rest } = s,
-    description = journeyDescription().replace(/^\S+/, fmtTime(dep));
-  const from = station
-    ? { title: stopName(first.s.from) || s.from.title, lngLat: ll0, ...(id?.startsWith('st:') && { kanteId: id }) }
-    : s.from;
-  const planned = station && s.mode === 'dep' ? planMs(first.s.from, 'dep') : null;
-  return {
-    j: {
-      ...rest,
-      ...(via && { via }),
-      from,
-      at: planned ? Math.floor(planned / 1000) - 60 : s.at,
-      description,
+  const board =
+    first && ll0 && !viaFirst && first.t0 != null
+      ? {
+          title: stopName(first.s.from),
+          lon: ll0[0],
+          lat: ll0[1],
+          dep: Math.round(first.t0 / 1000),
+          planned: ((t) => (t ? Math.floor(t / 1000) : undefined))(planMs(first.s.from, 'dep')),
+        }
+      : undefined;
+  const draft = rulesNow()?.<{ dep: number; arr: number; station: boolean; at: number }>('saved-trips', {
+    draft: {
+      startTitle: s.from.title,
+      dep: Math.round(journeyStart() / 1000),
+      arr: Math.round(journeyEnd() / 1000),
+      at: s.at,
+      arriveBy: s.mode === 'arr',
+      board,
     },
-    dep: Math.round(dep / 1000),
-    arr: Math.round(journeyEnd() / 1000),
-    station: !!station,
-  };
+  });
+  if (!draft) return null;
+  const from =
+    draft.station && board && ll0
+      ? { title: board.title, lngLat: ll0, ...(id?.startsWith('st:') && { kanteId: id }) }
+      : s.from;
+  const description = journeyDescription().replace(/^\S+/, fmtTime(draft.dep * 1000));
+  return { ...draft, j: { ...s, from, at: draft.at, description } };
 }
 function paintSave(b: HTMLButtonElement) {
   const s = shownJourney(),
     now = nowMs(),
     keep = s && toKeep(s),
     e = keep && SAVED_JOURNEYS.find(keep.j, now);
-  if (e && keep.arr > e.arr) SAVED_JOURNEYS.extend(e.id, keep.arr, now);
+  if (keep && e && keep.arr > e.arr) SAVED_JOURNEYS.extend(e.id, keep.arr, now);
   b.classList.toggle('on', !!e);
   b.setAttribute('aria-pressed', String(!!e));
 }
@@ -413,6 +429,7 @@ function toggleSave(b: HTMLButtonElement) {
     now = nowMs();
   if (!s) return;
   const keep = toKeep(s);
+  if (!keep) return void showToast(CANT_J);
   if (SAVED_JOURNEYS.gone(keep, now))
     return (b.remove(), void showToast('This journey is over, so it can’t be saved any more.'));
   const e = SAVED_JOURNEYS.find(keep.j, now);

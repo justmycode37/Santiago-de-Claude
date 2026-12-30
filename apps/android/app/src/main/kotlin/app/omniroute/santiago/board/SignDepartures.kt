@@ -48,7 +48,7 @@ internal fun cachedSignDepartures(
         .filter { !it.cancelled && it.depSec >= engineNowSec - DEPARTED_GRACE_S }
         .filter { row ->
             val q = row.quay ?: return@filter true
-            val quayUic = uicOf(q.stationId, q.sloid)
+            val quayUic = uicOf(q.stationId, q.sloid, q.id)
             when {
                 wantedUic != null && quayUic != null -> quayUic == wantedUic
                 q.stationId.isBlank() -> true

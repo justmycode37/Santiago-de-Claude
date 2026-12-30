@@ -30,6 +30,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class GlassFootprintsTest {
+    @get:org.junit.Rule val sceneRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val bernLon = 7.4391
     private val bernLat = 46.9488
     private val bernFrame = StationFrame(bernLon, bernLat)

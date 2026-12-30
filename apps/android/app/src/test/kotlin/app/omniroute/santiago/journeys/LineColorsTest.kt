@@ -5,6 +5,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LineColorsTest {
+    @get:org.junit.Rule val lineRules = app.omniroute.santiago.kante.SharedRules.use()
+
     @Test
     fun lineLabelsAvoidDuplicatePrefixes() {
         assertEquals("4", lineLabel(testLine()))
@@ -13,6 +15,12 @@ class LineColorsTest {
         assertEquals("IC 61", lineLabel(testLine(Mode.MODE_RAIL, "IC", "IC61")))
         assertEquals("R 8", lineLabel(testLine(Mode.MODE_RAIL, "B", "8")))
         assertEquals("IC", lineLabel(testLine(Mode.MODE_RAIL, "IC", "–")))
+    }
+
+    @Test
+    fun operatorColoursAreAvailableWithoutStartupLoading() {
+        assertEquals("#D89D3E", lineColors(testLine(name = "6", operator = "Verkehrsbetriebe Zürich")).bg)
+        assertEquals("#FDC300", lineColors(testLine(name = "9", operator = "Städtische Verkehrsbetriebe Bern")).bg)
     }
 
     @Test
@@ -36,8 +44,8 @@ class LineColorsTest {
 
     @Test
     fun badgesAndMapLinesRemainLegibleOnLightAndDarkSurfaces() {
-        assertEquals(LineColors("#FFFFFF", "#14161A", "#14161A", "#FFFFFF"), colorsOf(0xFFFFFF))
-        assertEquals(LineColors("#000000", "#FFFFFF", "#000000", "#FFFFFF"), colorsOf(0x000000))
+        assertEquals(LineColors("#FFFFFF", "#14161A", "#14161A", "#FFFFFF", edge = "#959698"), colorsOf(0xFFFFFF))
+        assertEquals(LineColors("#000000", "#FFFFFF", "#000000", "#FFFFFF", darkEdge = "#737373"), colorsOf(0x000000))
         assertEquals(LineColors("#FDC210", "#14161A", "#FDC210", "#FDC210"), colorsOf(0xFDC210))
         assertEquals("#370033", colorsOf(0xFFF9D1, 0x370033).fg)
         assertEquals("#14161A", colorsOf(0xFFF9D1, 0xFFFFFF).fg)

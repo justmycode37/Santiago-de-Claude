@@ -189,9 +189,9 @@ pub mod kept {
             block.clear();
             let n = file.by_ref().take(1 << 20).read_to_end(&mut block)?;
             block.resize(n.next_multiple_of(32), 0);
-            for w in block.chunks_exact(32) {
-                for (h, w) in lanes.iter_mut().zip(w.chunks_exact(8)) {
-                    *h = mix(*h, u64::from_le_bytes(w.try_into()?));
+            for words in block.as_chunks::<32>().0 {
+                for (h, w) in lanes.iter_mut().zip(words.as_chunks::<8>().0) {
+                    *h = mix(*h, u64::from_le_bytes(*w));
                 }
             }
             len += n as u64;

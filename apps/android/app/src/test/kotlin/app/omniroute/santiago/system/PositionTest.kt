@@ -11,6 +11,7 @@ import android.location.LocationRequest
 import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.PositionMode
+import app.omniroute.santiago.kante.SharedRules
 import java.util.concurrent.TimeUnit
 import kotlin.math.sin
 import org.junit.Assert.*
@@ -26,6 +27,8 @@ import org.robolectric.shadows.ShadowSensor
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PositionTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
+
     private val app: Application
         get() = ApplicationProvider.getApplicationContext()
 

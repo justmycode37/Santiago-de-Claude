@@ -16,7 +16,7 @@ nonisolated struct RideTrack: Sendable {
     static func runsOnRails(_ m: Kante_V1_Mode)
         -> Bool
     {
-        switch m { case .rail, .tram, .metro, .funicular, .rack: true; default: false }
+        TrackNet.lays(m)
     }
 
     init?(_ path: EncodedPath, _ mode: Kante_V1_Mode, _ tracks: RailTracks?, _ tunnels: RailTunnels? = nil) {
@@ -30,143 +30,29 @@ nonisolated struct RideTrack: Sendable {
         _ tunnels: RailTunnels? = nil,
         step: Double = WayHeights.step
     ) {
-        guard line.points.count > 1, line.lengthKm > 0, line.lengthKm < 400 else { return nil }
-        let length = line.lengthKm * 1000, n = Int((length / step).rounded(.up)) + 1
-        var k = 1, places: [CLLocationCoordinate2D] = [], toward: [SIMD2<Double>] = []
-        for i in 0 ..< n {
-            let km = min(length, Double(i) * step) / 1000
-            while k < line.points.count - 1, line.cum[k] < km { k += 1 }
-            let a = line.points[k - 1], b = line.points[k], l = line.cum[k] - line.cum[k - 1], t = l > 0 ? min(
-                1,
-                max(0, (km - line.cum[k - 1]) / l)
-            ) : 0
-            places.append(CLLocationCoordinate2D(
-                latitude: a.latitude + (b.latitude - a.latitude) * t,
-                longitude: a.longitude + (b.longitude - a.longitude) * t
-            ))
+        struct Request: Encodable {
+            var id: UInt32? = nil
+            var line: RailLine, step: Double, mode: Int
+            var tunnels: [Bool]? = nil, gaps: [Bool]? = nil
         }
-        // (from the place before to the one after: a corner of the drawn line has no direction of its own)
-        for i in 0 ..<
-            n
-        { let d = LiveGeo.xy(places[min(n - 1, i + 1)], from: places[max(0, i - 1)]); toward.append(SIMD2(
-            d.x,
-            d.y
-        )) }
-        (self.places, self.toward, self.mode, self.length) = (places, toward, mode, length)
-        guard let tracks, Self.runsOnRails(mode) else { (sea, kinds, points) = (
-            [Double](repeating: .nan, count: n),
-            [RailTracks.Kind](repeating: [], count: n),
-            [Int32](repeating: -1, count: n)
-        ); return }
-        (sea, kinds, points) = Self.match(places, toward, mode, tracks, tunnels, step)
-    }
-
-    /// How far beside its way a track may lie, metres: in a long tunnel two maps may be tens of metres apart.
-    private static let beside = 9.0, besideUnder = 45.0
-    /// What it costs to be on none, to go over to another one, and each metre of a step up or down.
-    private static let none = 14.0, change = 1.0, climb = 30.0
-
-    /// The tracks it is on, all of the way at once: the nearest ones that make one line. A train that goes under others is not on theirs, though they lie nearer for some metres.
-    private static func match(
-        _ places: [CLLocationCoordinate2D],
-        _ toward: [SIMD2<Double>],
-        _ mode: Kante_V1_Mode,
-        _ tracks: RailTracks,
-        _ tunnels: RailTunnels?,
-        _ step: Double
-    ) -> ([Double], [RailTracks.Kind], [Int32]) {
-        struct State {
-            var spot: RailTracks.Spot?, cost: Double, from: Int32
-            /// The height it was last at, and at which place: to be on no track for a while is no way down to another one.
-            var last: (sea: Double, at: Int)?
+        struct Profile: Decodable {
+            var places: [RailPoint], toward: [SIMD2<Double>], sea: [Double?], kinds: [UInt8], points: [Int32]
         }
-        var states: [State] = [], ranges: [Range<Int>] = [], near: [RailTracks.Spot] = []
-        states.reserveCapacity(places.count * 4)
-        let isTram = mode == .tram
-        for i in places.indices {
-            let isUnder = tunnels?.isUnder(places[max(0, i - 1)], places[min(places.count - 1, i + 1)], mode)
-            tracks.near(places[i], toward: toward[i], room: isUnder == true ? besideUnder : beside, into: &near)
-            let from = ranges.last ?? 0 ..< 0, first = states.count
-            func add(_ s: RailTracks.Spot?, _ own: Double) {
-                var best = from.isEmpty ? own : .infinity, back: Int32 = -1
-                for j in from {
-                    var c = states[j].cost + own
-                    if let s, let last = states[j].last {
-                        // (what is steeper than any railway is a step)
-                        let steep = s.kind.contains(.funicular) ? 1.2 : s.kind.contains(.rack) ? 0.6 : 0.15
-                        c += climb * max(0, abs(s.sea - last.sea) - steep * step * Double(i - last.at))
-                    }
-                    if let was = states[j].spot,
-                       let s { c += was.line == s.line ? 0 : change }
-                    else if (states[j].spot == nil) != (s == nil) { c += 2 }
-                    if c < best { (best, back) = (c, Int32(j)) }
-                }
-                let last = s.map { ($0.sea, i) } ?? (back < 0 ? nil : states[Int(back)].last)
-                states.append(State(spot: s, cost: best, from: back, last: last))
+        var request = Request(line: RailLine(line), step: step, mode: mode.rawValue)
+        if let tracks, Self.runsOnRails(mode) {
+            if let tunnels {
+                // The map owns the tunnel layer. Supply its visibility at the survey sample positions.
+                guard let raw = Rules.ask(.railway, ["profile": request], as: Profile.self) else { return nil }
+                let p = raw.places.map(\.coordinate)
+                request.tunnels = p.indices
+                    .map { tunnels.isUnder(p[max(0, $0 - 1)], p[min(p.count - 1, $0 + 1)], mode) }
+                request.gaps = p.indices.map { tunnels.isUnder(p[$0], p[min(p.count - 1, $0 + 1)], mode) }
             }
-            for s in near where s.along > 0.88 {
-                let isDeep = s.kind.contains(.under), d = s.away / (isUnder == true && isDeep ? 6 : 1.5)
-                add(
-                    s,
-                    min(12, d * d) + (1 - s.along) * 20 + (s.kind.contains(.tram) == isTram ? 0 : 1) +
-                        (isUnder.map { $0 == isDeep } ?? true ? 0 : 1)
-                )
-            }
-            add(nil, none)
-            ranges.append(first ..< states.count)
+            request.id = tracks.handle.id
         }
-        var sea = [Double](repeating: .nan, count: places.count), kinds = [RailTracks.Kind](
-            repeating: [],
-            count: places.count
-        ), points = [Int32](repeating: -1, count: places.count)
-        guard let end = ranges.last?.min(by: { states[$0].cost < states[$1].cost }) else { return (sea, kinds, points) }
-        var at = end
-        for i in places.indices.reversed() {
-            if let s = states[at].spot { (sea[i], kinds[i], points[i]) = (s.sea, s.kind, s.point) }
-            at = Int(states[at].from)
-        }
-        // Where a funicular's way goes on beyond the end of the survey, the nearest place of the track is that end: no height of its own.
-        if mode == .funicular {
-            func isLevel(_ a: Double, _ b: Double) -> Bool {
-                a.isNaN || b.isNaN || abs(a - b) < 0.05
-            }
-            if let j = places.indices.dropLast().first(where: { !isLevel(sea[$0], sea[$0 + 1]) }),
-               j < 8 { for k in 0 ... j { sea[k] = .nan } }
-            if let j = places.indices.dropFirst().last(where: { !isLevel(sea[$0], sea[$0 - 1]) }),
-               places.count - j < 8 { for k in j ..< places.count { sea[k] = .nan } }
-        }
-        // Gaps: in a tunnel, or short, straight from one track to the next; at an end of a tunnel's way as high as the last one known.
-        var i = 0
-        while i < places.count {
-            guard sea[i].isNaN else { i += 1; continue }
-            var j = i
-            while j < places.count, sea[j].isNaN { j += 1 }
-            let isDeep = tunnels.map { t in t.isUnder(
-                places[(i + j) / 2],
-                places[min(places.count - 1, (i + j) / 2 + 1)],
-                mode
-            ) } ?? false
-            let a = i > 0 ? sea[i - 1] : nil, b = j < places.count ? sea[j] : nil
-            // (it goes on climbing to its very end, in the station)
-            if mode == .funicular, j - i <= 8, a == nil || b == nil {
-                if let a, i > 4, !sea[i - 5].isNaN { for k in i ..< j { (sea[k], kinds[k]) = (
-                    a + (a - sea[i - 5]) / 4 * Double(k - i + 1),
-                    .inside
-                ) }; i = j; continue }
-                if let b, j + 4 < places.count, !sea[j + 4].isNaN { for k in i ..< j { (sea[k], kinds[k]) = (
-                    b - (sea[j + 4] - b) / 4 * Double(j - k),
-                    .inside
-                ) }; i = j; continue }
-            }
-            if let l = a ?? b, let r = b ?? a, isDeep || j - i <= 30 {
-                for k in i ..< j { (sea[k], kinds[k]) = (
-                    l + (r - l) * Double(k - i + 1) / Double(j - i + 1),
-                    isDeep ? .under : []
-                ) }
-            }
-            i = j
-        }
-        return (sea, kinds, points)
+        guard let out = Rules.ask(.railway, ["profile": request], as: Profile.self) else { return nil }
+        (places, toward, self.mode, length) = (out.places.map(\.coordinate), out.toward, mode, line.lengthKm * 1000)
+        (sea, kinds, points) = (out.sea.map { $0 ?? .nan }, out.kinds.map(RailTracks.Kind.init(rawValue:)), out.points)
     }
 }
 

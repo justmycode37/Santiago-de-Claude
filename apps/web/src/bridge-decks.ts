@@ -1,4 +1,5 @@
 // Joining tiled bridge pieces, matching measured heights, grouping multi-deck bridges, and tilted-map x-ray geometry (docs/map-terrain.md).
+import { sceneBatch } from './rules-door.ts';
 import { clamp, distM, kxAt, M_PER_DEG, segAt } from './geo.ts';
 import { cumLength, SegmentGrid } from './geom2d.ts';
 import { ROAD_HALF } from './live-lines.ts';
@@ -28,9 +29,7 @@ export interface RealBridgeFile {
 }
 const JOIN_M = 1,
   PORTAL_M = 3,
-  CELL = 0.00005,
-  MATCH_M = 6,
-  MATCH_SHARE = 0.7;
+  CELL = 0.00005;
 const GROUP_COS = Math.cos((30 * Math.PI) / 180),
   GROUP_GAP = 3,
   GROUP_DH = 2,
@@ -217,26 +216,35 @@ export const deckFloor = (at: ArrayLike<number>, ground: ArrayLike<number>, clea
       .map((g) => g + clear),
   );
 export function matchReal(bridge: Bridge, reals: RealBridge[]): void {
-  const { pts, along } = bridge,
-    n = pts.length - 1,
-    cand = bridge.cls === 'transit' ? reals : reals.filter((r) => (r.c === 'rail') === (bridge.cls === 'rail'));
-  const hits = cand.length
-    ? pts.flatMap((p, k) =>
-        ((h) => (h ? [[along[k], interp(h.bridge.along, h.bridge.h, h.s), h.bridge.s] as const] : []))(
-          nearestBridge(cand, p, pts[Math.max(0, k - 1)], pts[Math.min(n, k + 1)], MATCH_M),
-        ),
-      )
-    : [];
-  const at = hits.map((h) => h[0]),
-    hs = hits.map((h) => h[1]),
-    real = hits.length >= MATCH_SHARE * (n + 1) ? Float64Array.from(along, (s) => interp(at, hs, s)) : null;
-  if (!real || !bridge.real || !sameNumbers(bridge.real, real)) bridge.real = real;
-  bridge.structure = real
-    ? topStructure(
-        hits.map((h) => h[2]),
-        (n + 1) / 2,
-      )
-    : undefined;
+  matchSurveys([bridge], reals);
+}
+export function matchSurveys(bridges: Bridge[], reals: RealBridge[]): void {
+  if (!bridges.length) return;
+  const parts: ArrayBufferView[] = [new Float64Array([M_PER_DEG]), new Uint32Array([reals.length])];
+  const points = (pts: LngLat[], z: number[]) => {
+    const xyz = new Float64Array(pts.length * 3);
+    pts.forEach(([x, y], i) => {
+      xyz[i * 3] = x;
+      xyz[i * 3 + 1] = y;
+      xyz[i * 3 + 2] = z[i];
+    });
+    return xyz;
+  };
+  for (const { c, s, pts, h } of reals)
+    parts.push(new Uint32Array([+(c === 'rail'), s ? 1 + structureCode(s) : 0, pts.length]), points(pts, h));
+  parts.push(new Uint32Array([bridges.length]));
+  for (const { cls, pts, along } of bridges)
+    parts.push(new Uint32Array([cls === 'transit' ? 2 : +(cls === 'rail'), pts.length]), points(pts, along));
+  const bytes = sceneBatch(15, parts),
+    view = new DataView(bytes);
+  let at = 0;
+  for (const bridge of bridges) {
+    const code = view.getInt32(at, true);
+    at += 4;
+    const real = code < 0 ? null : new Float64Array(bytes.slice(at, (at += bridge.pts.length * 8)));
+    if (!real || !bridge.real || !sameNumbers(bridge.real, real)) bridge.real = real;
+    bridge.structure = structures[code - 1];
+  }
 }
 export const widthOf = (cls: string) => (cls === 'rail' ? 5 : cls === 'transit' ? 4 : 2 * (ROAD_HALF[cls] ?? 2.5) + 1);
 function neighbours(p: Bridge, q: Bridge, xp: XY[], xq: XY[]): number | null {
@@ -359,48 +367,21 @@ export function memberDeck(
           ))(clamp(s, 0, along.at(-1)!), own(s));
 }
 type CableKind = 'suspension' | 'cable-stayed';
-export const nodesOf = (fixed: number[], every: number, min = 1): number[] => [
-  ...fixed.slice(0, 1),
-  ...fixed
-    .slice(1)
-    .flatMap((b, i) =>
-      ((a, n) => Array.from({ length: n }, (_, j) => (j + 1 === n ? b : a + ((b - a) * (j + 1)) / n)))(
-        fixed[i],
-        Math.max(min, Math.round((b - fixed[i]) / every)),
-      ),
-    ),
-];
-export const archRise = (c: number, room: number, r = Math.min(c / 2, room)): number | null =>
-  c > 0 && r >= 2 && r >= c / 5 ? r : null;
-export const archCurve = (c: number, r: number, k: number): [number, number][] =>
-  ((R) =>
-    ((a) =>
-      Array.from({ length: k + 1 }, (_, i): [number, number] =>
-        !i
-          ? [0, 0]
-          : i === k
-            ? [c, 0]
-            : [c / 2 + R * Math.sin(-a + (2 * a * i) / k), r - R + R * Math.cos(-a + (2 * a * i) / k)],
-      ))(Math.atan2(c / 2, R - r)))(((c * c) / 4 + r * r) / (2 * r));
-export const towersOf = (s: CableKind, len: number): number[] =>
-  s === 'suspension' ? [len / 5, (4 * len) / 5] : len < 150 ? [len / 2] : [len / 4, (3 * len) / 4];
-export const towerHeight = (s: CableKind, len: number, towers: number[]): number =>
-  s === 'suspension'
-    ? (towers.at(-1)! - towers[0]) / 8 + CABLE_LOW
-    : Math.max(
-        6,
-        0.4 * Math.max(towers[0], len - towers.at(-1)!, ...towers.slice(1).map((t, i) => (t - towers[i]) / 2)),
-      );
-export const cableZ = (s: number, len: number, [a, b]: number[], top: number): number =>
-  s <= a
-    ? a > 0
-      ? top * (Math.max(0, s) / a) ** 2
-      : top
-    : s >= b
-      ? len > b
-        ? top * (Math.max(0, len - s) / (len - b)) ** 2
-        : top
-      : CABLE_LOW + (top - CABLE_LOW) * ((2 * (s - a)) / (b - a) - 1) ** 2;
+const structures: Structure[] = ['beam', 'arch', 'truss', 'suspension', 'cable-stayed'];
+export const structureCode = (kind: Structure) => structures.indexOf(kind);
+const shape = (op: number, ...values: number[]) =>
+  Array.from(new Float64Array(sceneBatch(11, [new Uint32Array([op]), new Float64Array(values)])));
+export const nodesOf = (fixed: number[], every: number, min = 1): number[] =>
+  fixed.length ? shape(0, every, min, ...fixed) : [];
+export const archRise = (c: number, room: number): number | null => shape(1, c, room)[0] || null;
+export function archCurve(c: number, r: number, k: number): [number, number][] {
+  const points = shape(2, c, r, k);
+  return Array.from({ length: points.length / 2 }, (_, i) => [points[2 * i], points[2 * i + 1]]);
+}
+export const towersOf = (s: CableKind, len: number) => shape(3, structureCode(s), len);
+export const towerHeight = (s: CableKind, len: number, towers: number[]) =>
+  shape(4, structureCode(s), len, ...towers)[0];
+export const cableZ = (s: number, len: number, towers: number[], top: number) => shape(5, s, len, ...towers, top)[0];
 export const KIND = { walk: 0, walkUnder: 1, walkArrow: 2, walkCasing: 3, walkTread: 4 } as const,
   KINDS = 5;
 export type Kind = (typeof KIND)[keyof typeof KIND];

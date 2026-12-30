@@ -8,10 +8,29 @@ import UIKit
 /// again knows your floor. Out of sight it rests, also while a journey keeps the app running. Nothing leaves the phone.
 @MainActor final class IndoorNavigator {
     static let shared = IndoorNavigator()
-    private static let signKeptS = 120.0
+    private let history = Sight()
 
-    private(set) var session: IndoorSession?
-    private var key: String?
+    private var current: IndoorSession?
+    private var key: String?, stationDay: String?
+    private var closedAt: ContinuousClock.Instant?
+    private let clock: () -> ContinuousClock.Instant
+
+    /// The OS may defer the cleanup task. Live guidance also reads this while the 3D view is closed.
+    var session: IndoorSession? {
+        if current != nil, !retainedSession(sameStation: true) { stop() }
+        return current
+    }
+
+    private func retainedSession(sameStation: Bool) -> Bool {
+        guard let closedAt else { return sameStation }
+        struct Check: Encodable { var elapsedMs: Double, sameStation: Bool, limitMs: Double }
+        func ms(_ d: Duration) -> Double {
+            Double(d.components.seconds) * 1_000 + Double(d.components.attoseconds) / 1e15
+        }
+        let input = Check(elapsedMs: ms(closedAt.duration(to: clock())), sameStation: sameStation, limitMs: ms(keep))
+        return Rules.ask(.indoor, ["retain": input], as: Bool.self) == true
+    }
+
     /// The view that is open, and how many were opened so far: an answer for an earlier one comes too late.
     private weak var viewer: AnyObject?
     private var openings = 0
@@ -30,8 +49,11 @@ import UIKit
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     /// `keep`: how long it goes on after the view was closed.
-    init(keep: Duration = .seconds(600)) {
-        self.keep = keep
+    init(keep: Duration = .milliseconds(StartupPolicy.indoorRetentionMs),
+         clock: @escaping () -> ContinuousClock.Instant = { .now })
+    {
+        self.keep = min(keep, .milliseconds(StartupPolicy.indoorRetentionMs))
+        self.clock = clock
         for (name, rests) in [
             (UIApplication.didEnterBackgroundNotification, true),
             (UIApplication.willEnterForegroundNotification, false)
@@ -80,7 +102,9 @@ import UIKit
         openings += 1
         self.viewer = viewer
         let opening = openings
-        if let session, key == model.key {
+        let day = day ?? StationRouter.today()
+        if let session = current, retainedSession(sameStation: key == model.key && stationDay == day) {
+            closedAt = nil
             still(isStill)
             await session.shownAgain()
             return session
@@ -90,15 +114,19 @@ import UIKit
         let s = await Self.make(model, day: day)
         // (the signs read before, and those read while it hears them: they stay kept until it is the one that is open)
         var told = -Double.infinity
-        while let x = signs.first(where: { $0.at > told }) {
+        while let x = pendingSigns(now).first(where: { $0.at > told }) {
             told = x.at
-            if now - x.at < Self.signKeptS { await s.sign(x.text, now: now) }
+            await s.enqueueSign(x.text, at: x.at, now: now)
         }
         // (closed or another one opened meanwhile; nothing is waited for from here on, so that no sensor starts for a session that has ended)
-        guard opening == openings, self.viewer === viewer, !Task.isCancelled else { return nil }
+        guard opening == openings, self.viewer === viewer, !Task.isCancelled else {
+            await s.close()
+            return nil
+        }
         signs = []
-        session = s
+        current = s
         key = model.key
+        stationDay = day
         if let f = lastFix, -f.timestamp.timeIntervalSinceNow < IndoorSession.gpsFreshS { feed(f) }
         start(s)
         return s
@@ -114,6 +142,7 @@ import UIKit
     func closed(by viewer: AnyObject) {
         guard self.viewer === viewer else { return }
         self.viewer = nil
+        closedAt = clock()
         retained?.cancel()
         retained = Task { [weak self, keep] in
             try? await Task.sleep(for: keep)
@@ -124,8 +153,10 @@ import UIKit
     // MARK: - Readings
 
     func feed(_ fix: CLLocation) {
+        guard fix.horizontalAccuracy >= 0, fix.timestamp.timeIntervalSinceNow <= 0,
+              lastFix.map({ fix.timestamp >= $0.timestamp }) ?? true else { return }
         lastFix = fix
-        guard let session, !isResting, fix.horizontalAccuracy >= 0 else { return }
+        guard let session, !isResting else { return }
         let c = fix.coordinate, age = max(0, -fix.timestamp.timeIntervalSinceNow), t = now
         Task { await session.gps(
             latitude: c.latitude,
@@ -144,17 +175,27 @@ import UIKit
         Task { await session.compass(heading, accuracy: accuracy, now: t) }
     }
 
+    private func pendingSigns(_ now: Double) -> [(text: String, at: Double)] {
+        history.pendingSigns(times: signs.map { $0.at }, now: now)?.keep.map { signs[$0] } ?? []
+    }
+
     /// A sign the camera read; kept for the station's view for two minutes where none is open.
-    func sign(_ text: String) {
-        let t = now
+    func sign(_ text: String, age: Double = 0, still: Bool = false, vehicles: Bool = false) {
+        guard history.cameraSign(live: !isResting, still: still, vehicles: vehicles, age: age) else { return }
+        let t = now, captured = t - age
         // (the camera reads one sign many times a second: that is one sighting, not many)
         guard t - lastSign > 3 else { return }
         lastSign = t
-        if let session { Task { await session.sign(text, now: t) } }
-        else { signs = (signs.filter { t - $0.at < Self.signKeptS } + [(
-            text,
-            t
-        )]).suffix(5) }
+        if let session {
+            let direct = viewer != nil
+            Task {
+                if direct { await session.sign(text, now: t, readAt: captured) }
+                else { await session.enqueueSign(text, at: captured, now: t) }
+            }
+        } else {
+            signs.append((text, captured))
+            signs = pendingSigns(t)
+        }
     }
 
     // MARK: - Sensors
@@ -210,7 +251,10 @@ import UIKit
     private func stop() {
         retained?.cancel()
         stopSensors()
-        session = nil
+        if let current { Task { await current.close() } }
+        current = nil
+        closedAt = nil
         key = nil
+        stationDay = nil
     }
 }

@@ -1,0 +1,219 @@
+use super::*;
+use base64::{engine::general_purpose::STANDARD, Engine};
+fn data(name: &str) -> String {
+    STANDARD.encode(std::fs::read(format!("../../../../apps/ios/Santiago/Resources/Data/Map/{name}.bin")).unwrap())
+}
+fn fixture(name: &str) -> Value {
+    serde_json::from_slice(&std::fs::read(format!("../../../../apps/ios/SantiagoTests/Fixtures/{name}.json")).unwrap())
+        .unwrap()
+}
+fn world() -> &'static Graph {
+    static GRAPH: LazyLock<Graph> = LazyLock::new(|| Graph::load(vec![data("rails")]).unwrap());
+    &GRAPH
+}
+#[test]
+fn swiss_routes_preserve_distance_and_stay_on_tracks() {
+    let g = world();
+    let routes = fixture("track-ways");
+    assert!(routes.as_array().unwrap().len() >= 35);
+    for w in routes.as_array().unwrap() {
+        let line = Line::measured(
+            crate::geo::decode(w["path"].as_str().unwrap()).iter().map(|p| Point(p.lon, p.lat)).collect(),
+        );
+        let mode = w["mode"].as_i64().unwrap() as i32;
+        let matched = g.match_line(&line, mode, None).unwrap_or_else(|| panic!("{}", w["name"]));
+        assert!((matched.len() - line.len()).abs() < 0.01);
+        assert!(matched.cum.windows(2).all(|d| d[1] > d[0]), "{}", w["name"]);
+        let actual = Line::measured(matched.pts);
+        let mut off = 0;
+        let mut n = 0;
+        let mut d = 0.;
+        while d < actual.len() - 0.005 {
+            let a = actual.at(d);
+            let dir = a.local(actual.at(d + 0.005)).unit();
+            if !g.near(a, 1.6).iter().any(|p| p.toward.dot(dir).abs() > 0.985) {
+                off += 1
+            }
+            n += 1;
+            d += 0.005f64.max(actual.len() / 800.);
+        }
+        assert!(off * 50 <= n, "{} {off}/{n}", w["name"]);
+    }
+}
+#[test]
+fn bern_platforms_join_across_switches() {
+    let g = world();
+    let f = fixture("bern-rides");
+    let platforms = Platforms::load(data("platform-tracks"), Some(g.count()), Some(g.ids.len())).unwrap();
+    for p in [&Platforms::default(), &platforms] {
+        let mut session = Session::default();
+        let mut joined = 0;
+        for r in f["rides"].as_array().unwrap() {
+            let way = |k: &str| {
+                r[k]["path"]
+                    .as_u64()
+                    .map(|i| json!({"text":f["ways"][i as usize],"start":r[k]["start"],"end":r[k]["end"]}))
+            };
+            let stop = |k: &str| Point(r[k][1].as_f64().unwrap(), r[k][0].as_f64().unwrap());
+            let standing = stop("from") == stop("to");
+            let v:Vehicle=serde_json::from_value(json!({"mode":1,"from":stop("from"),"to":stop("to"),"standing":standing,"behind":way("behind"),"way":way("way"),"onward":way("onward")})).unwrap();
+            let out = session.vehicle(g, p, &v, 1);
+            let mut meet = |a: Option<&ways::Laid>, b: Option<&ways::Laid>, k: &str, j: &str| {
+                if let (Some(a), Some(b)) = (a, b) {
+                    if r[k]["end"] == 1 && r[j]["start"] == 0 {
+                        let gap = a.line.pts.last().unwrap().distance(b.line.pts[0]);
+                        assert!(gap < 0.5, "{} gap {gap}", r["name"]);
+                        joined += 1;
+                    }
+                }
+            };
+            if standing {
+                meet(out.behind.as_ref(), out.onward.as_ref(), "behind", "onward")
+            } else {
+                meet(out.behind.as_ref(), out.way.as_ref(), "behind", "way");
+                meet(out.way.as_ref(), out.onward.as_ref(), "way", "onward")
+            }
+        }
+        assert!(joined > 100, "{joined}");
+    }
+}
+
+fn ask(request: Value) -> Value {
+    let s = crate::answer(&json!({"railway":request}).to_string());
+    let response: Value = serde_json::from_str(&s).unwrap();
+    assert!(response.get("wrong").is_none(), "{response}");
+    response["is"].clone()
+}
+#[test]
+fn graph_lifetime_profiles_and_hop_batches() {
+    let file = data("rails");
+    let info = ask(json!({"open":{"files":[file],"ids":false}}));
+    let id = &info["id"];
+    assert!(info["count"].as_u64().unwrap() > 50000);
+    let speeds = ask(json!({"speeds":{"file":data("rail-speeds"),"points":info["points"]}}));
+    let platforms =
+        ask(json!({"platforms":{"file":data("platform-tracks"),"points":info["points"],"lines":info["count"]}}));
+    let session = ask(json!({"session":{}}));
+    let f = fixture("bern-rides");
+    let v = json!({"mode":1,"standing":false,"from":[7.44,46.95],"to":[7.48,46.94],"way":{"text":f["ways"][0],"start":0,"end":1}});
+    let laid = ask(json!({"vehicles":{"id":id,"platforms":platforms,"session":session,"turn":1,"hops":[v,v]}}));
+    assert_eq!(laid[0], laid[1]);
+    assert_eq!(ask(json!({"count":session})), 1);
+    assert_eq!(ask(json!({"keep":{"id":session,"since":2}})), 0);
+    let line = &laid[0]["way"];
+    let profiles = ask(json!({"surveys":{"id":id,"speeds":speeds,"lines":[line,line],"step":40}}));
+    assert_eq!(profiles[0], profiles[1]);
+    let limits = profiles[0]["limits"].as_array().unwrap();
+    assert!(limits.iter().any(|s| s.as_u64().unwrap() > 0));
+    let sampled = ask(json!({"profile":{"id":id,"mode":1,"line":line,"step":40}}));
+    assert_eq!(profiles[0]["sea"], sampled["sea"]);
+    assert_eq!(sampled["points"].as_array().unwrap().len(), limits.len());
+    let station = json!([8.5387597, 47.3788226]);
+    let a = json!({"mode":1,"trip":"a","from":station,"to":station,"standing":true,"dep":200,"arr":240});
+    let mut b = a.clone();
+    b["trip"] = json!("b");
+    let assigned = ask(json!({"assign":{"session":session,"platforms":platforms,"turn":2,"hops":[b,a]}}));
+    assert_eq!(assigned[0]["sides"], json!([1, 1]));
+    assert_eq!(assigned[1]["sides"], json!([0, 0]));
+    for key in [id, &speeds, &platforms, &session] {
+        assert_eq!(ask(json!({"release":key})), true);
+    }
+    assert!(ask(json!({"near":{"id":id,"point":station,"room":10}})).is_null());
+}
+#[test]
+fn floor_matching_respects_height_approaches_and_platform_identity() {
+    let station =
+        ask(json!({"station":{"bounds":[-65,-50,65,50],"offered":[0,-1],"surface":[0],"platforms":[["41",-1]],
+        "tracks":[[0,0,[[-40,0],[40,0]]],[-1,-8,[[-40,0],[40,0]]]],"fallback":[]}}));
+    let sight = |m, d, label: &str, x| ask(json!({"sight":[station,-1,-8,m,d,false,label,[[x,0]]]}));
+    assert_eq!(sight(1, false, "", 60), 0);
+    assert_eq!(sight(1, true, "", 60), 1);
+    assert_eq!(sight(1, false, "41", 60), 1);
+    assert_eq!(sight(3, true, "", 0), 0);
+    assert_eq!(sight(1, true, "", 2000), -1);
+}
+#[test]
+fn buffer_gap_and_railway_crossing() {
+    use survey::{Course, Sample};
+    let point = |x, y| Sample(7440000 + x, 46950000 + y, 10000);
+    let a = point(-4000, 0);
+    let b = point(650, 0);
+    let line = [a.point(), point(0, 0).point()];
+    let buffer = Graph::index(vec![a, b], vec![(0, 0, 0)]).unwrap();
+    let (pts, end) = buffer.beyond(&line);
+    assert!((end.unwrap() - 49.3).abs() < 1.);
+    assert_eq!(pts[0], line[1]);
+    let gap = Graph::index(vec![a, b, point(660, 0), point(4000, 0)], vec![(0, 0, 0), (1, 0, 2)]).unwrap();
+    assert_eq!(gap.beyond(&line).1, None);
+    let crossing = Graph::index(
+        vec![a, b, b, point(4000, 0), b, point(4000, 500), point(-4000, -500), b, b, point(4000, 0)],
+        vec![(0, 0, 0), (1, 0, 2), (2, 0, 4), (3, 0, 6), (4, survey::ROPE, 8)],
+    )
+    .unwrap();
+    let exits = crossing.exits(Course { line: 0, back: false }, false);
+    assert_eq!(exits.len(), 2);
+    assert_eq!(exits[0].1, 0.);
+    assert_eq!(exits[1].1, 100.);
+    let [behind, ahead] = crossing.trace(line[1], Point(1., 0.), 500.).unwrap();
+    assert_eq!(behind.last().unwrap()[0], a.point().0);
+    assert_eq!(ahead.last().unwrap()[1], a.point().1);
+    assert_eq!(ahead.last().unwrap()[0], point(4000, 0).point().0);
+}
+
+#[test]
+fn remembered_join_survives_the_previous_hop() {
+    let at = |x, y| survey::Sample(7440000 + x, 46950000 + y, 10000);
+    let g = Graph::index(vec![at(-1300, 0), at(79000, 0), at(-1300, 36), at(79000, 36)], vec![(0, 0, 0), (1, 0, 2)])
+        .unwrap();
+    let way = |text, x, end, y| Way {
+        text: String::from(text),
+        start: 0.,
+        end: 1.,
+        fixed: false,
+        line: Some(Line::measured(vec![at(x, y).point(), at((x + end) / 2, y).point(), at(end, y).point()])),
+    };
+    let a = way("a", 0, 13200, 0);
+    let b = way("b", 13200, 18500, 36);
+    let mut state = Session::default();
+    let (alone, _) = state.path(&g, &b, 2, 1, None);
+    assert!(alone.pts[0].distance(at(13200, 36).point()) < 0.5);
+    let (first, _) = state.path(&g, &a, 2, 2, None);
+    let (joined, start) = state.path(&g, &b, 2, 2, Some(first.pts.last().copied()));
+    assert!(joined.pts[0].distance(at(13200, 0).point()) < 0.5);
+    let (after, later) = state.path(&g, &b, 2, 3, None);
+    assert_eq!(after.pts, joined.pts);
+    assert_eq!(later, start);
+    assert!(later.is_some());
+    assert_eq!(state.keep(3, None), 2);
+}
+
+#[test]
+fn preserve_passing_loops_and_unsurveyed_berths() {
+    let session = ask(json!({"session":{}}));
+    let assigned = ask(json!({"assign":{"session":session,"turn":1,"hops":[
+        {"mode":1,"trip":"t","from":[7,47],"to":[7,47],"standing":true,"dep":10,"arr":30,"sides":[1,1]}]}}));
+    assert_eq!(assigned[0]["sides"], json!([1, 1]));
+    assert_eq!(ask(json!({"release":session})), true);
+    let mut state = Session::default();
+    for y in [47., 47.00004] {
+        let v: Vehicle = serde_json::from_value(json!({
+            "mode":6,"standing":true,"from":[7,47],"to":[7,47],"point":[7,47],
+            "onward":{"text":"loop","start":0,"end":1,"line":{"pts":[[7,y],[7.01,y]]},"fixed":true}
+        }))
+        .unwrap();
+        let result = json!(state.vehicle(world(), &Platforms::default(), &v, 1));
+        assert_eq!(result["point"], json!([7.0, y]));
+        assert!(result["onward"].is_null());
+    }
+}
+
+#[test]
+fn reject_truncated_surveys_and_tables_from_a_different_survey() {
+    let bytes = STANDARD.decode(data("rails")).unwrap();
+    for cut in [0, 100_000, bytes.len() - 4] {
+        assert!(Graph::load(vec![STANDARD.encode(&bytes[..cut])]).is_none());
+    }
+    let wrong_count = world().count() + 1;
+    assert!(survey::speeds(data("rail-speeds"), wrong_count).is_none());
+    assert!(Platforms::load(data("platform-tracks"), Some(wrong_count), None).is_none());
+}

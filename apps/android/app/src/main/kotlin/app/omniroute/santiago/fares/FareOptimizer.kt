@@ -1,6 +1,7 @@
 package app.omniroute.santiago.fares
 
 import androidx.compose.runtime.Composable
+import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.ui.tr
 import org.json.JSONArray
@@ -114,6 +115,11 @@ internal fun shownFare(quote: TicketFare?, last: RouteSavedFare?, card: Travelca
 
 /** The connection in transport.opendata.ch's [answer] that is exactly these rides, as it is to be sent on. */
 internal fun fareConnection(answer: String, rides: List<FareSectionSpec>): String? {
+    val question = JSONObject().put("answer", answer).put("rides", sectionsJson(rides))
+    return Rules.ask(RuleName.FARES, JSONObject().put("connection", question)) as? String
+}
+
+internal fun sectionsJson(rides: List<FareSectionSpec>): JSONArray {
     val asked = JSONArray()
     for (ride in rides) {
         asked.put(
@@ -125,16 +131,15 @@ internal fun fareConnection(answer: String, rides: List<FareSectionSpec>): Strin
                 .put("category", ride.category),
         )
     }
-    val question = JSONObject().put("answer", answer).put("rides", asked)
-    return Rules.ask("fares", JSONObject().put("connection", question)) as? String
+    return asked
 }
 
 /** The fare in transport.opendata.ch's [answer]. */
 internal fun fareQuote(answer: String): TicketFare? =
     askFares("quote", JSONObject().put("answer", answer))?.let { TicketFare(it.amount("fare"), it.amount("halfFare")) }
 
-private fun askFares(what: String, question: JSONObject): JSONObject? =
-    Rules.ask("fares", JSONObject().put(what, question)) as? JSONObject
+internal fun askFares(what: String, question: JSONObject): JSONObject? =
+    Rules.ask(RuleName.FARES, JSONObject().put(what, question)) as? JSONObject
 
 private fun tripsJson(trips: List<SavedPricingTrip>) =
     JSONArray().apply {
@@ -150,31 +155,36 @@ private fun tripsJson(trips: List<SavedPricingTrip>) =
         }
     }
 
-private fun fareJson(fare: Double?, halfFare: Double?) = JSONObject().put("fare", fare).put("halfFare", halfFare)
+internal fun fareJson(fare: Double?, halfFare: Double?) =
+    JSONObject().put("fare", fare?.takeIf { it.isFinite() }).put("halfFare", halfFare?.takeIf { it.isFinite() })
 
-private fun JSONObject.amount(key: String): Double? = if (isNull(key)) null else getDouble(key)
+internal fun JSONObject.amount(key: String): Double? = if (isNull(key)) null else getDouble(key)
 
 // ---- the words ----
 
 private fun offer(way: JSONObject): FareOffer {
     val id = FareOfferId.entries.first { it.wireId == way.getString("kind") }
-    val senior = way.optBoolean("senior")
-    val price = way.optInt("price")
-    val months = way.optInt("months")
+    val senior = (id == FareOfferId.ANNUAL_GA || id == FareOfferId.MONTHLY_GA) && way.getBoolean("senior")
     val ga = if (senior) "GA Travelcard for Seniors" else "GA Travelcard"
     val (label, detail) =
         when (id) {
             FareOfferId.TICKETS -> ticketsLabel(way) to ticketsDetail(way)
             FareOfferId.BUY_HALF_FARE -> "Half Fare Travelcard + tickets" to ticketsDetail(way)
-            FareOfferId.ONE_MONTH_GA ->
+            FareOfferId.ONE_MONTH_GA -> {
+                val price = way.getInt("price")
                 "1-month GA Travelcard" to "CHF $price per month of travel, purchased separately for each month."
+            }
             FareOfferId.ANNUAL_GA -> {
+                val months = way.getInt("months")
                 val travelSpan = if (months == 1) "one month" else "$months months"
                 "$ga, annual payment" to "Full year paid upfront, including the $travelSpan of travel compared here."
             }
-            FareOfferId.MONTHLY_GA ->
+            FareOfferId.MONTHLY_GA -> {
+                val price = way.getInt("price")
+                val months = way.getInt("months")
                 "$ga, monthly payment" to
                     "CHF $price per month for $months months. Six-month minimum term. Check SBB’s cancellation deadline."
+            }
         }
     return FareOffer(id, label, way.getDouble("cost"), detail, way.getString("url"), senior)
 }
@@ -206,8 +216,8 @@ private fun ticketsDetail(way: JSONObject): String {
                 }
             "$count × $name"
         }
-    val card = way.optInt("card")
-    val cardNote = if (card > 0) " Includes CHF $card for the annual Half Fare Travelcard." else ""
+    val cardNote =
+        if (way.has("card")) " Includes CHF ${way.getInt("card")} for the annual Half Fare Travelcard." else ""
     val saverNote =
         if (counts.any { it.first == "saver-day-pass" }) {
             " Saver Day Pass prices assume the quoted fare is available each time."

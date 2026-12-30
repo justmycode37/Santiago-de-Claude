@@ -1,12 +1,16 @@
 package app.omniroute.santiago.sports
 
+import app.omniroute.santiago.kante.SharedRules
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
 
 class SportsRowsTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val ride = SportsTrips.Part(walk = false)
     private val walk = { s: Double -> SportsTrips.Part(walk = true, seconds = s) }
 

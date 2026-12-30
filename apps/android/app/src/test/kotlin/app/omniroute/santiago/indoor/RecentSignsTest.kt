@@ -3,6 +3,7 @@ package app.omniroute.santiago.indoor
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationFixture
 import app.omniroute.santiago.stations.StationScript
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,10 +16,20 @@ import org.junit.Test
  * the graph spans x −40..50, y −40..14).
  */
 class RecentSignsTest {
+    @get:org.junit.Rule val sharedRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val raw: Station3D.Model by lazy { Station3D.parseModel(StationScript.parse(StationFixture.SCRIPT)) }
     private val m: IndoorModel by lazy { IndoorModel.of(raw, "2026-12-16") }
 
-    private fun session(seed: Int) = IndoorSession(m, IndoorFilter.Options(particles = 300), seed = seed)
+    private val sessions = mutableListOf<IndoorSession>()
+
+    private fun session(seed: Int) =
+        IndoorSession(m, IndoorFilter.Options(particles = 300), seed = seed).also { sessions.add(it) }
+
+    @After
+    fun release() {
+        sessions.forEach { it.close() }
+    }
 
     private fun fixAt(s: IndoorSession, x: Double, y: Double, acc: Double?, nowMs: Long, takenMs: Long = nowMs) {
         val (lat, lng) = m.toLatLng(x, y)
@@ -103,6 +114,16 @@ class RecentSignsTest {
         assertFalse(s.nearNow(140_000))
         // a fix "from the future" on the session's clock is not fresh evidence either
         assertFalse(s.nearNow(100_000))
+    }
+
+    @Test
+    fun futureFixNeitherAdmitsSignsNorBlocksTheNextValidFix() {
+        val s = session(11)
+        fixAt(s, 0.0, -34.0, 8.0, nowMs = 110_000, takenMs = 125_000)
+        assertTrue(s.recentSigns(reading, 110_000).isEmpty())
+        assertNull(s.shown())
+        fixAt(s, 0.0, -34.0, 8.0, nowMs = 111_000)
+        assertEquals(1, s.recentSigns(reading, 111_000).size)
     }
 
     @Test
