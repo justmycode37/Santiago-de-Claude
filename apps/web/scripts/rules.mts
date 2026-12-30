@@ -14,6 +14,8 @@ export function rulesWasm(): string {
     '--locked',
     '-p',
     'kante-rules',
+    '--features',
+    'web',
     '--lib',
     '--crate-type',
     'cdylib',

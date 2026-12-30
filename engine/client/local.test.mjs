@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { kanteClient } from '../../tools/lib.mts';
 import { Engine, LocalEngine, ViaSchema } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
@@ -13,6 +13,15 @@ test('generated RPCs expose only metadata and formation and use one via represen
 });
 
 const program = new URL('program/kante_client_bg.wasm', import.meta.url);
+test('the worker leaves the standalone rules ABI out of its binary', {
+  skip: !existsSync(program) && 'Build the Rust program with engine/client/build.sh first.',
+}, () => {
+  const module = new WebAssembly.Module(readFileSync(program));
+  const names = WebAssembly.Module.exports(module).map((e) => e.name);
+  assert.ok(names.includes('session_ask'));
+  for (const entry of ['ask', 'room', 'len']) assert.ok(!names.includes(entry), entry);
+});
+
 test('Node tools can fetch metadata and formations, but a missing release cannot redirect any local query to HTTP', {
   skip: !existsSync(program) && 'Build the Rust program with engine/client/build.sh first.',
 }, async () => {

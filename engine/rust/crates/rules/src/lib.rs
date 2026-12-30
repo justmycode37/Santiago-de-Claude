@@ -58,7 +58,7 @@ pub mod transport;
 mod vehicle_feed;
 mod vehicle_map;
 mod ways;
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
 mod web;
 
 /// One crate of rules each, with its questions in a file of its own.
