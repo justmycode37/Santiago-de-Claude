@@ -333,31 +333,33 @@ fn closure(c: &Value) -> String {
     format!("{subject} {verb} closed{until}.")
 }
 
-pub(super) fn notices(r: &Route, p: &Prefs) -> (Option<String>, Vec<usize>) {
+pub(super) fn notices(r: &Route, p: &Prefs) -> (Option<String>, Vec<Value>) {
     let mut sentences = Vec::new();
+    let mut said = Vec::new();
     if !r.relaxed.is_empty() {
-        let reason = if p.wheelchair {
-            "No wheelchair-accessible way here"
+        let (why, reason) = if p.wheelchair {
+            ("wheelchair", "No wheelchair-accessible way here")
         } else if p.step_free {
-            "No step-free way here"
+            ("stepFree", "No step-free way here")
         } else {
-            "No way here without escalators"
+            ("noEscalators", "No way here without escalators")
         };
-        let what = [
-            (1, "stairs"),
-            (2, "an escalator"),
-            (4, "a part marked not suitable for wheelchairs"),
-            (8, "a steep slope"),
+        let (items, words): (Vec<_>, Vec<_>) = [
+            (1, "stairs", "stairs"),
+            (2, "escalator", "an escalator"),
+            (4, "unsuitable", "a part marked not suitable for wheelchairs"),
+            (8, "steep", "a steep slope"),
         ]
         .into_iter()
-        .filter_map(|(mask, name)| (r.used & mask != 0).then_some(name))
-        .collect::<Vec<_>>()
-        .join(" and ");
+        .filter_map(|(mask, id, name)| (r.used & mask != 0).then_some((id, name)))
+        .unzip();
+        let what = words.join(" and ");
         sentences.push(format!("{reason}: this route has {what}."));
+        said.push(json!({"kind":why,"items":items}));
     }
-    let mut said = Vec::new();
     if !r.closures.is_empty() {
-        for (i, c) in r.closures.iter().enumerate() {
+        let start = said.len();
+        for c in &r.closures {
             if c["what"] == "stop"
                 && c["note"].is_null()
                 && r.closures.iter().any(|a| a["what"] == "area" && label(&a["ref"]).split('/').any(|s| s == key(c)))
@@ -367,16 +369,18 @@ pub(super) fn notices(r: &Route, p: &Prefs) -> (Option<String>, Vec<usize>) {
             let text = closure(c);
             if !sentences.contains(&text) {
                 sentences.push(text);
-                said.push(i);
-                if said.len() == 2 {
+                said.push(json!({"kind":"closure","closure":c}));
+                if said.len() - start == 2 {
                     break;
                 }
             }
         }
         if r.incomplete {
+            said.push(json!({"kind":"incomplete"}));
             sentences.push("This route goes as close as it can.".into())
         }
         if r.through {
+            said.push(json!({"kind":"through"}));
             sentences.push("The way out goes through the closed part.".into())
         }
     }

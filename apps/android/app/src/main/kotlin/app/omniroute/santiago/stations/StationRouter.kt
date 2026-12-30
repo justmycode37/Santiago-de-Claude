@@ -1,12 +1,11 @@
 package app.omniroute.santiago.stations
 
+import app.omniroute.santiago.kante.StationIdentity
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.round
 
 /** Local geometry and instructions for the routes returned by kante-ways. */
 object StationRouter {
@@ -55,7 +54,7 @@ object StationRouter {
         ARRIVE("arrive");
 
         companion object {
-            fun of(s: String) = entries.firstOrNull { it.id == s } ?: WALK
+            fun of(s: String) = entries.first { it.id == s }
         }
     }
 
@@ -140,7 +139,12 @@ object StationRouter {
         val toSectors: List<String>? = null,
         val fromAt: Boolean = false,
         val toAt: Boolean = false,
+        /** Rust has already fitted this walk to the floors and obstacles in the 3D model. */
+        val isLaid: Boolean = false,
+        internal val floors: List<Double> = emptyList(),
     ) {
+        internal val markers by lazy { previewMarkers() }
+
         /** The point that many metres along the route (clamped). At a lift (two points at one x, y) the later one. */
         fun pointAt(m: Double): XYL {
             if (points.isEmpty()) return XYL(0.0, 0.0, 0.0)
@@ -160,7 +164,7 @@ object StationRouter {
         }
 
         /** Metres along the route where a step starts. */
-        fun distanceOfStep(i: Int): Double = if (i in steps.indices) dists[min(steps[i].from, dists.size - 1)] else 0.0
+        fun distanceOfStep(i: Int): Double = if (i in steps.indices) dists[steps[i].from] else 0.0
     }
 
     data class SectorTime(
@@ -183,7 +187,6 @@ object StationRouter {
     internal const val RAMP = 3
     internal const val LIFT = 4
     internal const val NONE = 5
-    internal val kindNames = listOf("walk", "stairs", "escalator", "ramp", "elevator", "none")
 
     internal fun kindCode(s: String): Int =
         when (s) {
@@ -196,35 +199,7 @@ object StationRouter {
             else -> WALK
         }
 
-    internal const val V_STAIRS = 1
-    internal const val V_ESC = 2
-    internal const val V_WCF = 4
-    internal const val V_STEEP = 8
-    // MARK: platformKey
-
-    private val pkPrefix =
-        Regex("""^(GLEIS|GL\.|GL|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON|PLATFORM|TRACK|BAY|PIER)\s*(?=\S)""")
-    private val leadingDigits = Regex("""^\d+""")
-    private val notAlnum = Regex("""[^0-9A-Z]""")
-    private val anyAlnum = Regex("[0-9A-Z]")
-
-    /**
-     * The comparable form of a platform / stop edge name: "Gleis 7" → "7", "7A-D" → "7", "Kante H" → "H", "K 1" → "K1".
-     */
-    fun platformKey(p: String?): String {
-        val s = stripPrefix(p)
-        leadingDigits.find(s)?.let {
-            return it.value
-        }
-        return s.replace(notAlnum, "")
-    }
-
-    private fun stripPrefix(p: String?): String {
-        var s = (p ?: "").uppercase().trim()
-        val rest = s.replaceFirst(pkPrefix, "")
-        if (rest != s && anyAlnum.containsMatchIn(rest)) s = rest.trim()
-        return s
-    }
+    fun platformKey(p: String?): String = StationIdentity.key(p)
 
     // MARK: Dates
 
@@ -247,30 +222,6 @@ object StationRouter {
         return inside
     }
 
-    internal fun segDist(x: Double, y: Double, a: XY, b: XY): Double {
-        val dx = b.x - a.x
-        val dy = b.y - a.y
-        val l2 = dx * dx + dy * dy
-        val t = if (l2 > 1e-12) max(0.0, min(1.0, ((x - a.x) * dx + (y - a.y) * dy) / l2)) else 0.0
-        return hypot(x - (a.x + t * dx), y - (a.y + t * dy))
-    }
-
-    internal fun lineDist(x: Double, y: Double, line: List<XY>): Double {
-        if (line.size == 1) return hypot(x - line[0].x, y - line[0].y)
-        var best = Double.POSITIVE_INFINITY
-        for (i in 1 until max(1, line.size)) best = min(best, segDist(x, y, line[i - 1], line[i]))
-        return best
-    }
-
-    internal fun angleDiff(a: Double, b: Double): Double {
-        var d = b - a
-        while (d > Math.PI) d -= 2 * Math.PI
-        while (d <= -Math.PI) d += 2 * Math.PI
-        return d
-    }
-
-    internal fun r2(v: Double): Double = round(v * 100) / 100
-
     // MARK: Prepared model (cached per model)
 
     internal class PArea(
@@ -283,14 +234,12 @@ object StationRouter {
         val prio: Int,
     )
 
-    internal class Prepared(val model: Station3D.Model) {
-        val rules = StationRules(model)
+    internal class Prepared(val model: Station3D.Model, solid: StationSolid? = null) {
+        val rules = StationRules(model, solid)
         val nodes = model.graph.nodes
         val kind = model.graph.edges.map { kindCode(it.kind) }
         var areas: List<PArea> = emptyList()
         var platKeys: Array<List<String>?> = arrayOfNulls(model.graph.edges.size)
-        val platNodes = HashMap<String, MutableList<String>>()
-        var stationNames: Set<String> = emptySet()
     }
 
     private val prepCache = LinkedHashMap<String, Prepared>()
@@ -315,12 +264,12 @@ object StationRouter {
         return p
     }
 
-    private fun build(model: Station3D.Model): Prepared {
-        val P = Prepared(model)
+    internal fun build(model: Station3D.Model, solid: StationSolid? = null): Prepared {
+        val P = Prepared(model, solid)
 
         val nodes = P.nodes
         val edges = model.graph.edges
-        // areas with boxes, for names of places
+        // Areas for matching transfer endpoints to platforms.
         P.areas =
             model.areas
                 .filter { it.ring.size >= 3 && it.kind != Station3D.AreaKind.ROOM }
@@ -354,23 +303,9 @@ object StationRouter {
                 }
             if (area != null) P.platKeys[e] = platformRefs(area)
         }
-        val stopNodes = P.rules.load()
-        // platform refs at each stop node
-        model.stops.forEachIndexed { si, s ->
-            val k = platformKey(s.ref)
-            if (k.isEmpty() || !k.all { it.isDigit() }) return@forEachIndexed
-            for (n in stopNodes[si]) {
-                val list = P.platNodes.getOrPut(nodeKey(nodes[n])) { mutableListOf() }
-                if (k !in list) list.add(k)
-            }
-        }
-        P.stationNames =
-            (listOf(model.name) + model.stops.map { it.name }).filter { it.isNotEmpty() }.map { normName(it) }.toSet()
+        P.rules.load()
         return P
     }
-
-    /** Swift's `"\(Double)"` of a value rounded to 0.01: "12.0", "-3.5". */
-    internal fun nodeKey(p: XYL): String = "${r2(p.x)},${r2(p.y)},${r2(p.level)}"
 
     /** Areas containing (x, y) on that floor (whole level ± 0.3), best first: platform, floor, plaza, other. */
     internal fun areasAt(P: Prepared, x: Double, y: Double, level: Double): List<Station3D.Area> {
@@ -388,15 +323,7 @@ object StationRouter {
     }
 
     internal fun platformRefs(area: Station3D.Area): List<String> =
-        area.refs
-            .map { platformKey(it) }
-            .filter { it.isNotEmpty() }
-            .toSet()
-            .sortedWith { a, b ->
-                val ia = a.toIntOrNull() ?: 0
-                val ib = b.toIntOrNull() ?: 0
-                if (ia != ib) ia.compareTo(ib) else a.compareTo(b)
-            }
+        StationIdentity.refs(area.refs)
 
     // MARK: Endpoints
 
@@ -415,9 +342,4 @@ object StationRouter {
         val sectors: List<String>? = null,
         val at: Boolean = false,
     )
-
-    internal fun sectorsOf(model: Station3D.Model, key: String): List<Station3D.Sector> =
-        model.sectors.filter { platformKey(it.ref) == key && (it.xy != null || it.node != null) }.sortedBy { it.name }
-
-    internal fun sectorXY(P: Prepared, s: Station3D.Sector): XY = s.xy ?: P.nodes[s.node!!].xy
 }

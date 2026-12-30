@@ -30,7 +30,7 @@ fn landings_warning_and_direction_share_the_graph_walk() {
     let id = ways::answer(ways::Question::Load(m)).unwrap()["id"].clone();
     let q = json!({"id":id,"what":"steps","from":{"node":0},"to":{"node":6},"prefs":{"stepFree":true},"localize":true});
     let response = ask(json!({"ask":q}));
-    let r = &response["route"];
+    let r = &response["directions"];
     let s = &r["steps"];
     assert_eq!(s[0]["text"], "Take the stairs down to the underpass");
     assert_eq!(s[0]["warn"], true);
@@ -41,9 +41,10 @@ fn landings_warning_and_direction_share_the_graph_walk() {
     assert_eq!(s[3]["arrival"]["berth"], "Platform");
     assert_eq!(s[3]["text"], "Platform 7");
     assert_eq!(r["notice"], "No step-free way here: this route has stairs.");
+    assert_eq!(r["said"], json!([{"kind":"stepFree","items":["stairs"]}]));
     let mut exact = q;
     exact["exact"] = json!(true);
-    assert_eq!(ask(json!({"ask":exact}))["route"]["steps"][1]["text"], "Walk 38 m through the underpass");
+    assert_eq!(ask(json!({"ask":exact}))["directions"]["steps"][1]["text"], "Walk 38 m through the underpass");
 }
 
 #[test]
@@ -133,4 +134,80 @@ fn two_fixes_or_three_metres_after_manual_hold() {
     assert_eq!(next(&f)["onWay"], false);
     f["bbox"] = json!([200, 0, 210, 10]);
     assert!(next(&f)["away"].as_f64().unwrap() > 150.);
+}
+
+#[test]
+fn planned_walk_clips_to_layout_and_uses_the_selected_visit() {
+    let mut q = json!({"bbox":[-20,-20,20,20],"heights":[[0,0],[-1,-5]],"boarding":true,"fallbackLevel":0,
+        "walks":[{"coords":[[-50,0],[-10,0]]},{"approx":true,"coords":[[-10,0],[4,0]]},
+            {"coords":[[4,0],[4,0],[50,0]],"levels":[-1,0,null],
+             "dirs":[{"coords":[[4,0],[4,0]],"connector":"lift","text":"Use lift B"}]}]});
+    let r = ask(json!({"journey":q}));
+    assert_eq!(r["steps"][0]["kind"], "elevator");
+    assert_eq!(r["steps"][0]["text"], "Use lift B");
+    assert_eq!(r["steps"][0]["dir"], "up");
+    assert_eq!(r["dists"], json!([0., 0., 28.]));
+    q["boarding"] = json!(false);
+    q["rounded"] = json!(true);
+    let r = ask(json!({"journey":q}));
+    assert_eq!(r["length"], 22);
+    assert_eq!(r["steps"][0]["seconds"], 17);
+    assert_eq!(r["points"][0][0], -32.);
+}
+
+#[test]
+fn floor_signs_recognise_half_levels_and_turns_at_the_same_distance() {
+    let mut q = json!({"floors":[0,0.5,1],"steps":[
+        {"kind":"walk","at":0,"level":0.5,"toLevel":0.5},
+        {"kind":"walk","at":10,"level":0.5,"toLevel":0.5,"turn":"right"},
+        {"kind":"elevator","at":30,"level":0.5,"toLevel":1},
+        {"kind":"arrive","at":30,"level":1,"toLevel":1}]});
+    let c = ask(json!({"cues":q}));
+    assert_eq!(c[0]["next"], 2);
+    assert!(c[0]["cueUntil"].is_null());
+    assert_eq!(c[1]["cueUntil"], 10.5);
+    assert_eq!(c[2]["begin"], c[3]["begin"]);
+    assert_eq!(c[2]["next"], 2);
+    q["floors"] = json!([0, 1]);
+    let c = ask(json!({"cues":q}));
+    assert!(c[0]["next"].is_null());
+    assert_eq!(c[2]["changes"], false);
+    assert_eq!(c[2]["next"], 2);
+    assert!(ask(json!({"beacon":4})).is_null());
+    assert_eq!(ask(json!({"beacon":7.5})), 10);
+    assert_eq!(ask(json!({"beacon":105})), 110);
+}
+
+#[test]
+fn drawn_route_preserves_step_boundaries_and_stationary_routes_have_one_piece() {
+    let mut m = path(
+        json!([[2, 10, 0], [14.5, 13.5, 0], [25.5, 13.5, 0], [36, 10, 0], [44, 10, -1]]),
+        &["walk", "walk", "walk", "stairs"],
+    );
+    m["solid"] = json!({"slabs":[{"level":0,"rings":[[[0,0],[40,0],[40,20],[0,20],[0,0]],
+        [[15,7],[25,7],[25,13],[15,13],[15,7]]]}]});
+    let id = ways::answer(ways::Question::Load(m)).unwrap()["id"].clone();
+    let route = |what: &str, to: usize| {
+        ask(json!({"ask":{"id":id,"what":what,"from":{"node":0},"to":{"node":to},"localize":true}}))["directions"]
+            .clone()
+    };
+    let plain = route("route", 4);
+    let drawn = route("walk", 4);
+    assert_eq!(drawn["laid"], true);
+    let edges = drawn["edges"].as_array().unwrap();
+    assert!(edges.len() > 4);
+    assert_eq!(drawn["points"].as_array().unwrap().len(), edges.len() + 1);
+    for (i, s) in plain["steps"].as_array().unwrap().iter().enumerate() {
+        for bound in ["from", "to"] {
+            let before = s[bound].as_u64().unwrap() as usize;
+            let after = drawn["steps"][i][bound].as_u64().unwrap() as usize;
+            assert_eq!(drawn["graph"][before]["index"], after);
+            assert_eq!(plain["dists"][before], drawn["dists"][after]);
+        }
+    }
+    let still = route("walk", 0);
+    assert_eq!(still["same"], true);
+    assert_eq!(still["edges"], json!([-1]));
+    assert_eq!(still["dists"], json!([0., 0.]));
+    assert_eq!(still["steps"][0]["to"], 1);
 }

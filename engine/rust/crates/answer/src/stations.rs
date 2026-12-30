@@ -4,6 +4,7 @@ use crate::pb::{self, station_walk::End};
 use anyhow::{ensure, Context, Result};
 use flate2::read::DeflateDecoder;
 use kante_core::{time, StairsPref, WalkProfile};
+use kante_ways::identity::{platform_changed, split_platform, station_uic};
 use kante_ways::{Change, Limits, Prefs, Station};
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
@@ -33,8 +34,6 @@ pub fn validate() -> Result<()> {
     }
     Ok(())
 }
-
-use kante_ways::identity::station_uic;
 
 #[derive(Default)]
 pub struct Stations {
@@ -79,7 +78,12 @@ impl Stations {
                 && q.pos.is_some()
                 && !q.label.is_empty()
         };
-        if a.station_id != b.station_id || a.label == b.label || !precise(a) || !precise(b) || off.skipped || on.skipped
+        if a.station_id != b.station_id
+            || !platform_changed(&a.label, &b.label)
+            || !precise(a)
+            || !precise(b)
+            || off.skipped
+            || on.skipped
         {
             return None;
         }
@@ -237,7 +241,7 @@ impl pb::StationWalk {
         // A new call without a quay is different from no news of that call.
         if !(1..=86_400).contains(&walk.duration_s)
             || station_uic(&walk.station_id).is_none()
-            || alight.label == board.label
+            || !platform_changed(&alight.label, &board.label)
             || a.cancelled
             || b.cancelled
             || previous.stay_s != c.stay_s
@@ -293,7 +297,7 @@ impl Model {
     }
 
     fn end(&self, uic: &str, q: &pb::Quay) -> Option<(Value, usize)> {
-        let i = (*self.tracks.get(&(uic.into(), q.label.clone()))?)?;
+        let i = (*self.tracks.get(&(uic.into(), split_platform(&q.label).0.into()))?)?;
         let p = q.pos?;
         let [lon, lat] = self.origin;
         // data/stations3d/SCHEMA.md: the model's local metres.

@@ -23,19 +23,57 @@ pub const PLATFORM_WORDS: &[&str] = &[
     "Track",
     "Bay",
     "Pier",
+    "Edge",
+    "Débarcadère",
+    "Debarcadere",
 ];
+
+fn after_word<'a>(text: &'a str, words: &[&str]) -> Option<&'a str> {
+    for word in words {
+        if text.get(..word.len()).is_some_and(|s| {
+            s.eq_ignore_ascii_case(word) || (!word.is_ascii() && s.to_lowercase() == word.to_lowercase())
+        }) {
+            let tail = &text[word.len()..];
+            let rest = tail.trim_start();
+            // Allow Gl12 and KanteH, but keep names such as Glacier and Bayonne.
+            if tail == rest && !word.ends_with('.') && rest.starts_with(char::is_alphabetic) && rest.chars().count() > 1
+            {
+                return None;
+            }
+            return Some(rest);
+        }
+    }
+    None
+}
 
 fn without_word<'a>(text: &'a str, words: &[&str]) -> &'a str {
     let text = text.trim();
-    for word in words {
-        if text.get(..word.len()).is_some_and(|s| s.eq_ignore_ascii_case(word)) {
-            let rest = text[word.len()..].trim_start();
-            // A bare name (Steg, Kante) is itself an edge. Do not try a
-            // shorter prefix after recognising a whole word (Gleis vs Gl).
-            return if rest.chars().any(|c| c.is_ascii_alphanumeric()) { rest } else { text };
+    // A bare name (Steg, Kante) is itself an edge.
+    after_word(text, words).filter(|rest| rest.chars().any(|c| c.is_ascii_alphanumeric())).unwrap_or(text)
+}
+
+pub fn prefixed(text: &str) -> bool {
+    after_word(text.trim(), PLATFORM_WORDS).is_some()
+}
+
+/// A sign may cover several tracks. A sector range on one track still
+/// identifies only that track.
+pub fn sign_keys(text: &str) -> Vec<String> {
+    let (label, _) = split_platform(text);
+    label.split(['/', '–', '—', '-']).map(platform_key).filter(|s| !s.is_empty()).collect()
+}
+
+pub fn platform_groups(refs: &[String]) -> Vec<(String, Vec<usize>)> {
+    let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for (index, label) in refs.iter().enumerate() {
+        let key = platform_key(label);
+        if !key.is_empty() {
+            groups.entry(key).or_default().push(index);
         }
     }
-    text
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    groups.sort_by_key(|(k, _)| k.parse::<u64>().unwrap_or(u64::MAX));
+    groups
 }
 
 fn sector_label(text: &str) -> &str {
@@ -110,17 +148,23 @@ pub fn platform_key(text: &str) -> String {
     }
 }
 
+// A shared island (41/42) routes via the first track in the graph,
+// but a new assignment to just 41 still changes the boarding advice.
+fn assignment(text: &str) -> String {
+    let (label, _) = split_platform(text);
+    if label.starts_with(|c: char| c.is_ascii_digit()) && label.contains('/') {
+        label.replace(char::is_whitespace, "").to_uppercase()
+    } else {
+        platform_key(text)
+    }
+}
+
+pub fn same_platform(a: &str, b: &str) -> bool {
+    let first = assignment(a);
+    !first.is_empty() && first == assignment(b)
+}
+
 pub fn platform_changed(was: &str, now: &str) -> bool {
-    // A shared island (41/42) routes via the first track in the graph,
-    // but a new assignment to just 41 still changes the boarding advice.
-    let assignment = |text| {
-        let (label, _) = split_platform(text);
-        if label.starts_with(|c: char| c.is_ascii_digit()) && label.contains('/') {
-            label.replace(char::is_whitespace, "").to_uppercase()
-        } else {
-            platform_key(text)
-        }
-    };
     let (before, after) = (assignment(was), assignment(now));
     !before.is_empty() && !after.is_empty() && before != after
 }
@@ -192,6 +236,10 @@ mod tests {
             ("Quai", "QUAI"),
             ("Gleis", "GLEIS"),
             ("Pier B", "B"),
+            ("DÉBARCADÈRE 2", "2"),
+            ("Bayonne", "BAYONNE"),
+            ("Glacier", "GLACIER"),
+            ("KanteH", "H"),
             ("0", "0"),
             ("–", ""),
             ("", ""),
@@ -203,6 +251,13 @@ mod tests {
             assert!(!platform_changed(raw, "7"), "{raw}");
         }
         assert!(platform_changed("41/42", "41"));
+        assert!(!same_platform("41/42", "41"));
+        assert!(!same_platform("–", ""));
+        assert!(same_platform("Track 7", "Platform 7B"));
+        assert_eq!(sign_keys("Track 41/42"), ["41", "42"]);
+        assert_eq!(sign_keys("Voie 7A–D"), ["7"]);
+        assert!(prefixed("Débarcadère 2"));
+        assert!(!prefixed("Glacier"));
         assert!(!platform_changed("7", "–"));
         assert_eq!(split_platform("Track 7 Sector b"), ("7", "b"));
         assert_eq!(split_platform("K 1"), ("K 1", ""));

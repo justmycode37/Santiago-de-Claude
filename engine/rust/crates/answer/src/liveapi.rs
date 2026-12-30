@@ -937,12 +937,12 @@ pub fn station_of(app: &App, id: &str) -> Option<StationIdx> {
         return app.station_by_id(s);
     }
     let n: u32 = id.trim().parse().ok()?;
-    let mut keys = vec![n.to_string(), format!("Parent{n}")];
-    if (8_500_000..8_600_000).contains(&n) {
-        keys.insert(0, format!("Parentch:1:sloid:{}", n - 8_500_000));
-        keys.insert(1, format!("ch:1:sloid:{}", n - 8_500_000));
-    }
-    keys.iter().find_map(|k| app.station_by_id(k))
+    let uic = n.to_string();
+    kante_ways::identity::station_ids(&uic)
+        .iter()
+        .find_map(|key| app.station_by_id(key.strip_prefix("st:")?))
+        .or_else(|| app.station_by_id(&uic))
+        .or_else(|| app.station_by_id(&format!("Parent{n}")))
 }
 
 // ------------------------------------------------------------------ Vehicles

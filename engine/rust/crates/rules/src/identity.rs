@@ -8,7 +8,10 @@ use serde_json::{json, Value};
 #[serde(rename_all = "camelCase")]
 pub enum Question {
     Platform(String),
+    Quay([String; 2]),
+    Refs(Vec<String>),
     Changed([String; 2]),
+    Same([String; 2]),
     Uic(Vec<String>),
     StationIds(String),
     Candidates(String),
@@ -21,18 +24,23 @@ impl Question {
         match self {
             Self::Platform(raw) => {
                 let (num, spec) = split_platform(&raw);
-                json!({"key":platform_key(&raw), "num":num, "sectors":sectors(spec), "sectorKey":sector_key(&raw)})
+                json!({"key":platform_key(&raw), "num":num, "sectors":sectors(spec), "sectorKey":sector_key(&raw), "keys":sign_keys(&raw), "prefixed":prefixed(&raw)})
             }
+            Self::Quay([label, explicit]) => {
+                let (num, embedded) = split_platform(&label);
+                let spec = if explicit.trim().is_empty() { embedded } else { &explicit };
+                json!({"num":num, "sectors":sectors(spec)})
+            }
+            Self::Refs(raw) => json!(platform_groups(&raw).into_iter().map(|(key, _)| key).collect::<Vec<_>>()),
+            Self::Same([a, b]) => json!(same_platform(&a, &b)),
             Self::Changed([was, now]) => json!(platform_changed(&was, &now)),
             Self::Uic(ids) => json!(ids.iter().find_map(|id| station_uic(id))),
             Self::StationIds(uic) => json!(station_ids(&uic)),
             Self::Candidates(id) => {
-                // Keep opaque engine IDs intact, including IDs from a saved trip.
-                let ids = station_uic(&id).map(|u| station_ids(&u)).unwrap_or_default();
-                if ids.first() == Some(&id) {
-                    json!(ids)
-                } else {
-                    json!([id])
+                // GTFS also supplies non-SLOID parents such as st:Parent1.
+                match id.strip_prefix("st:Parent").filter(|s| !s.is_empty()) {
+                    Some(child) => json!([id, format!("st:{child}")]),
+                    None => json!([id]),
                 }
             }
             Self::Ticket(id) => json!(ticket_number(&id)),
@@ -98,6 +106,9 @@ mod tests {
             assert_eq!(ask(json!({"changed":["7B", label]})), false);
         }
         assert_eq!(ask(json!({"platform":"Secteur 7B"}))["sectorKey"], "B");
+        assert_eq!(ask(json!({"quay":["Track 7A", "BC"]})), json!({"num":"7","sectors":"B–C"}));
+        assert_eq!(ask(json!({"quay":["Kante H", "A"]})), json!({"num":"H","sectors":"A"}));
+        assert_eq!(ask(json!({"refs":["Track 10","Platform 2","Gleis 2A","Kante B",""]})), json!(["2", "10", "B"]));
         assert_eq!(ask(json!({"uic":["unknown", "ch:1:sloid:7000:3:12"]})), "8507000");
         assert_eq!(ask(json!({"uic":["8503000", "ch:1:sloid:7000:3:12"]})), "8503000");
         assert_eq!(ask(json!({"ticket":"st:Parentch:1:sloid:7000"})), Value::Null);
@@ -106,6 +117,7 @@ mod tests {
         assert_eq!(ask(json!({"stationIds":"8503088"})), ids);
         assert_eq!(ask(json!({"candidates":ids[0]})), ids);
         assert_eq!(ask(json!({"candidates":ids[1]})), json!([ids[1]]));
+        assert_eq!(ask(json!({"candidates":"st:Parent1"})), json!(["st:Parent1", "st:1"]));
         assert_eq!(ask(json!({"candidates":"st:otherParent"})), json!(["st:otherParent"]));
         for (name, key) in [
             ("Zürich, Bahnhofquai/HB", "zurich"),

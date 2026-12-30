@@ -218,17 +218,22 @@ fn closure(what: &str, v: &Value) -> Value {
     out
 }
 
+/// Height of a station level, interpolating between the sorted model floors.
+pub fn level_height(levels: &[(f64, f64)], level: f64) -> f64 {
+    match levels {
+        [] => level * 4.5,
+        [(l, z)] => z + (level - l) * 4.5,
+        levels => {
+            let i = levels.partition_point(|(l, _)| *l <= level).clamp(1, levels.len() - 1);
+            let ((a, x), (b, y)) = (levels[i - 1], levels[i]);
+            x + (level - a) * (y - x) / (b - a)
+        }
+    }
+}
+
 impl Station {
     fn z(&self, level: f64) -> f64 {
-        match &self.levels[..] {
-            [] => level * 4.5,
-            [(l, z)] => z + (level - l) * 4.5,
-            levels => {
-                let i = levels.partition_point(|(l, _)| *l <= level).clamp(1, levels.len() - 1);
-                let ((a, x), (b, y)) = (levels[i - 1], levels[i]);
-                x + (level - a) * (y - x) / (b - a)
-            }
-        }
+        level_height(&self.levels, level)
     }
     /// Reads just the routing fields of a stations3d model. Keep the original indices.
     pub fn new(model: &Value) -> Result<Self, String> {

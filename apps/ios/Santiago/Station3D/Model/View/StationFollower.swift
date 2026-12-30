@@ -1,8 +1,6 @@
 import Foundation
 
-/// Where you are in the station view: on the way or off it, which step you are at, and how far you have come
-/// (station3d-solid.ts `setUser`). The step follows you once two fixes agree on it or you are 3 m into the next one,
-/// unless you turned to a step yourself within the last 20 s.
+/// The scene keeps only the last accepted fix and the pending step between Rust queries.
 nonisolated struct StationFollower: Sendable {
     /// A position from the phone: on a floor when that is known.
     struct Fix: Hashable, Sendable {
@@ -31,7 +29,6 @@ nonisolated struct StationFollower: Sendable {
         var heading: Double?
     }
 
-    static let nearM = 150.0, onWayM = 25.0, maxAccuracy = 40.0, manualS = 20.0
     private(set) var state = State()
     /// Metres along the way; nil off it.
     private(set) var along: Double?
@@ -54,48 +51,31 @@ nonisolated struct StationFollower: Sendable {
         now: Double
     ) -> Int? {
         guard let fix else { state = State(); if !playing { along = nil }; return nil }
-        let b = model.bbox, p = fix.xy, acc = max(1, fix.accuracy.flatMap { $0.isFinite ? $0 : nil } ?? 25)
-        if hypot(max(b.x - p.x, 0, p.x - b.z), max(b.y - p.y, 0, p.y - b.w)) > Self.nearM {
-            state = State(away: hypot(p.x - (b.x + b.z) / 2, p.y - (b.y + b.w) / 2))
+        let path = route.flatMap { $0.same ? nil : $0 }
+        let request = StationRouter.FollowRequest(
+            points: path?.points ?? [], dists: path?.dists ?? [],
+            steps: path?.steps.map { .init(kind: $0.kind.rawValue, from: $0.from, to: $0.to) } ?? [],
+            xy: fix.xy, bbox: model.bbox, hint: last,
+            level: fix.sure ? fix.level : nil, accuracy: fix.accuracy.flatMap { $0.isFinite ? $0 : nil },
+            current: current, candidate: candidate, seen: seen,
+            manualAgo: manualAt.isFinite ? now - manualAt : nil, playing: playing
+        )
+        let result: StationRouter.FollowResult? = Rules.ask(.stationSteps, ["follow": request])
+        guard let result, let acc = result.accuracy, let onWay = result.onWay else {
+            state = State(away: result?.away)
             if !playing { along = nil }
             return nil
         }
-        let sureLevel = fix.sure ? fix.level : nil
-        let snap = route
-            .flatMap { $0.same ? nil : StationRouter.snap($0, p, hint: .init(last: last, level: sureLevel)) }
-        let sameFloor = snap
-            .map { s in
-                sureLevel
-                    .map { abs(s.point.level - $0) < 0.6 || !StationPlan.isWalk(route!.steps[s.step].kind) } ?? true
-            } ??
-            true
-        let onWay = snap
-            .map { sameFloor && acc <= Self.maxAccuracy && $0.dist <= max(10, min(acc, Self.onWayM)) } ?? false
-        var turn: Int?
-        if let snap, let route, onWay {
-            last = snap
-            if !playing {
-                along = snap.along
-                if now - manualAt > Self.manualS {
-                    if snap.step != current {
-                        seen = snap.step == candidate ? seen + 1 : 1
-                        candidate = snap.step
-                        if seen >= 2 ||
-                            (snap.step > current && snap.along - route.dists[route.steps[snap.step].from] > 3)
-                        {
-                            turn = snap.step; candidate = -1; seen = 0
-                        }
-                    } else { seen = 0 }
-                }
-            }
-        } else if !playing { along = nil }
-        let shown = fix.level ?? (onWay ? snap!.point.level : state.level ?? (current >= 0 ? route.map { $0.steps[min(
-            current,
-            $0.steps.count - 1
-        )].level } : nil) ?? 0)
+        let snap = result.snap
+        if onWay { last = snap }
+        if !playing { along = onWay ? snap?.along : nil }
+        candidate = result.candidate ?? -1
+        seen = result.seen ?? 0
+        let shown = fix.level ?? (onWay ? snap?.point.level : state.level)
+            ?? (route.flatMap { $0.steps.indices.contains(current) ? $0.steps[current].level : nil } ?? 0)
         state = State(
             visible: true,
-            xy: p,
+            xy: fix.xy,
             level: fix.level,
             levelProb: fix.levelProb,
             levelProbs: fix.levelProbs ?? [:],
@@ -105,6 +85,6 @@ nonisolated struct StationFollower: Sendable {
             shownLevel: shown,
             heading: fix.heading
         )
-        return turn
+        return result.turn
     }
 }

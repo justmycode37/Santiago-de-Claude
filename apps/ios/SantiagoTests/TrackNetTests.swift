@@ -8,6 +8,10 @@ import Testing
 /// Real trains through Bern on 24 December 2026 (the engine's ways, `Fixtures/bern-rides.json`) on the app's own tracks: a train whose platform is another one than the line's usual one goes there over the
 /// points. Until version 6 it was pushed sideways instead, slantwise over tracks and platforms.
 nonisolated struct TrackNetTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     struct Fixture: Decodable {
         struct Way: Decodable { var path: Int, start: Double, end: Double }
         struct Ride: Decodable { var name: String, from: [Double], to: [Double], onto: [Double]?, behind: Way?,
