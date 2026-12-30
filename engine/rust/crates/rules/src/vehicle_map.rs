@@ -36,8 +36,6 @@ pub enum Question {
     Rank(visibility::Rank),
     Delay(visibility::Delay),
     Glide(interpolate::Glide),
-    Advance(interpolate::Advance),
-    Progress(interpolate::Progress),
     TripPoint(interpolate::TripPoint),
     Forecast(interpolate::Forecast),
     Viewport(visibility::Viewport),
@@ -67,8 +65,6 @@ impl Question {
         match self {
             Self::Missed(q) => crate::json(q.kept()),
             Self::Delay(q) => crate::json(q.ms()),
-            Self::Advance(q) => q.update(),
-            Self::Progress(q) => crate::json(q.at()),
             Self::Glide(q) => crate::json(q.next()),
             Self::TripPoint(q) => crate::json(q.at()),
             Self::Forecast(q) => crate::json(q.at()),
@@ -813,15 +809,8 @@ mod tests {
     }
 
     #[test]
-    fn between_stops_progress_and_follow_share_the_same_clock() {
-        let out = ask(json!({"advance":{"state":2,"now":125,"f":0.,"dep":100,"arr":200,"next":2}}));
-        assert_eq!(out["stepped"], true);
-        assert_eq!(out["frac"], 0.25);
+    fn forecasts_and_glides_share_the_same_clock() {
         let time = json!({"now":125,"dep":100,"arr":200});
-        assert_eq!(
-            ask(json!({"progress":{"state":3,"from":[3,1.],"to":[6,21.],"time":time}})),
-            json!({"km":6.,"from":3,"to":6})
-        );
         assert_eq!(
             ask(json!({"forecast":{"shown":[0.25,10.],"len":1000,"ahead":5,"standing":false,"time":time}})),
             json!([false, 0.3])

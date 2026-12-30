@@ -4,6 +4,7 @@
 //! `refresh` and `switch`. An offer they hold is shown only while `offer` names it.
 //! Times in milliseconds, positions in GeoJSON order.
 use super::*;
+use crate::timeline::same_stops;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Deserialize)]
@@ -58,12 +59,6 @@ enum Action {
     Routing,
     Clock,
     Replan,
-    Equivalent {
-        rides: Vec<Ride>,
-        run: Run,
-        last: Option<i32>,
-        next: Option<i32>,
-    },
 }
 
 #[derive(Deserialize)]
@@ -94,7 +89,7 @@ struct Call {
     seq: i32,
 }
 impl Run {
-    fn equivalent(&self, rides: &[Ride], last: Option<i32>, next: Option<i32>) -> Option<(usize, usize)> {
+    fn equivalent(&self, rides: &[Ride], last: i32, next: Option<i32>) -> Option<(usize, usize)> {
         if self.cancelled || rides.iter().any(|r| r.keys.contains(&self.key)) {
             return None;
         }
@@ -109,13 +104,9 @@ impl Run {
             {
                 return None;
             }
-            let a = self.calls.windows(n).position(|calls| calls.iter().map(|c| &c.station).eq(&r.stations))?;
-            if let Some(last) = last {
-                if last < self.calls[a].seq || next? > self.calls[a + n - 1].seq {
-                    return None;
-                }
-            }
-            Some((i, a))
+            let trip: Vec<_> = self.calls.iter().map(|c| &c.station).collect();
+            let a = same_stops(&r.stations.iter().collect::<Vec<_>>(), &trip)?;
+            (last >= self.calls[a].seq && next? <= self.calls[a + n - 1].seq).then_some((i, a))
         })
     }
 }
@@ -300,7 +291,7 @@ impl State {
                 let same = runs
                     .iter()
                     .find(|t| t.key == m.key)
-                    .and_then(|t| t.equivalent(rides, Some(m.last_seq), m.next_seq));
+                    .and_then(|t| t.equivalent(rides, m.last_seq, m.next_seq));
                 if let Some((i, _)) = same {
                     self.taken = Some(m.key.into());
                     self.offer = None;
@@ -456,7 +447,6 @@ impl Event {
                     ..State::default()
                 }
             }
-            Action::Equivalent { rides, run, last, next } => o.replace = run.equivalent(&rides, last, next),
             _ => {}
         }
         o.held_at = s.offer.as_ref().map(|_| s.held);

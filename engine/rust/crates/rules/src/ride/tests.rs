@@ -475,29 +475,33 @@ fn another_run_of_the_planned_line_replaces_it_and_plans_on_only_before_the_last
     let run = json!({"key":"a","line":"12","calls":[{"station":"x","seq":3},{"station":"y","seq":5},{"station":"z","seq":9}]});
     let mine = json!({"keys":["p"],"exit":9,"line":"12","stations":["x","y","z"]});
     let next = json!({"keys":["q"],"exit":4,"line":"20","stations":["z","w"]});
-    for (rides, plans) in [(json!([mine]), false), (json!([mine, next]), true)] {
+    let swap = |run: &Value, rides: Value| {
         let mut w = Watch::default();
-        let mut found = None;
-        for t in (100..=120).step_by(5) {
+        (100..=120).step_by(5).find_map(|t| {
             let out = w.send(t, json!({"kind":"observe","active":true,"available":true,"rides":rides,"runs":[run]}));
-            if out["replace"].is_array() {
-                found.get_or_insert(out);
-            }
-        }
-        let out = found.unwrap();
+            out["replace"].is_array().then_some(out)
+        })
+    };
+    for (rides, plans) in [(json!([mine]), false), (json!([mine, next]), true)] {
+        let out = swap(&run, rides).unwrap();
         assert_eq!(out["replace"], json!([0, 0]));
         assert_eq!(out["taken"], "a");
         assert_eq!(out["plan"].is_number(), plans);
     }
-    let same = |run: &Value, mine: &Value| {
-        ask(json!({"ask":"watch","now":0,"watch":{"kind":"equivalent","run":run,"rides":[mine]}}))["replace"].clone()
-    };
-    assert_eq!(same(&run, &mine), json!([0, 0]));
-    for (key, value) in [("cancelled", json!(true)), ("line", json!("11")), ("key", json!("p"))] {
+    let short = json!([{"station":"x","seq":3},{"station":"y","seq":5}]);
+    // They are on it, but it has not come to their first stop yet, or is past their last one.
+    let before = json!([{"station":"x","seq":40},{"station":"y","seq":50},{"station":"z","seq":90}]);
+    let past = json!([{"station":"x","seq":-3},{"station":"y","seq":-2},{"station":"z","seq":-1}]);
+    for (key, value) in
+        [("cancelled", json!(true)), ("line", json!("11")), ("calls", short), ("calls", before), ("calls", past)]
+    {
         let mut other = run.clone();
         other[key] = value;
-        assert!(same(&other, &mine).is_null(), "{key}");
+        assert!(swap(&other, json!([mine])).is_none(), "{other}");
     }
+    let mut own = mine.clone();
+    own["keys"] = json!(["a"]);
+    assert!(swap(&run, json!([own])).is_none(), "the planned one itself");
 }
 
 #[test]

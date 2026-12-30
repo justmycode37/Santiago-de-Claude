@@ -135,7 +135,6 @@ export function installSheetMocks(
         runOrWait: () => ({ text: 'Time to spare', level: 'ok' }),
         liveInfoOf: () => null,
         advance: () => null,
-        rideKm: () => null,
         depMeasured: () => false,
         journeyLike: (line: object) => line,
       },

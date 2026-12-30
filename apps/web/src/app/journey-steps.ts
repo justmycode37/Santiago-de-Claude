@@ -11,7 +11,7 @@ import {
   type StopTime,
 } from './journey-notes.ts';
 import { platformKey } from '../util.ts';
-import { cumKm, cumOf, distKm, lengthKm, pointAtKm, projectOnSeg, rideStopLabel, splitAtKm, stopZoom } from '../geo.ts';
+import { cumKm, cumOf, distKm, lengthKm, pointAtKm, rideStopLabel, splitAtKm, stopZoom } from '../geo.ts';
 import type { RoutedWalk, WalkEnd } from './routing.ts';
 import { journey, searchState, tracking, type JourneyDest } from './state.ts';
 import { SETTINGS } from '../settings.ts';
@@ -43,24 +43,14 @@ export const nounOf = (mode: LineMode) =>
 export const platformWord = (j: LineLike) => nounOf(modeOf(j.category));
 const platformOf = (stop: StopCall) => (stop.quay?.label || '') + (stop.quay?.sectors || '') || '–';
 const levelShort = (l: number) => (l < 0 ? `−${-l}` : String(l));
+/** How far along the ride's line each stop is. Without a known way the line has one point for each stop. */
 export function stopKms(st: JourneyRideStep): number[] {
-  if (st._kmFor === st.path) return st._kms!;
-  const cs = st.path,
-    cum = cumKm(cs);
-  st._kmFor = cs;
-  if (st.pathIdx?.length === st.stops.length && st.pathIdx.every((i) => i < cs.length))
-    return (st._kms = st.pathIdx.map((i) => cum[i]));
-  let j0 = 0;
-  return (st._kms = st.stops.map((p) => {
-    let best: { d: number; j: number; km: number } | null = null;
-    for (let j = j0; j < cs.length - 1; j++) {
-      const q = projectOnSeg(p, cs[j], cs[j + 1]);
-      if (!best || q.d < best.d) best = { d: q.d, j, km: cum[j] + q.t * (cum[j + 1] - cum[j]) };
-      if (q.d < 40) break;
-    }
-    if (best) j0 = best.j;
-    return best ? best.km : cum.at(-1)!;
-  }));
+  if (st._kmFor !== st.path) {
+    const cum = cumKm(st.path);
+    st._kmFor = st.path;
+    st._kms = st.stops.map((_, k) => cum[st.pathIdx?.[k] ?? k] ?? cum.at(-1) ?? 0);
+  }
+  return st._kms!;
 }
 
 export { hasForecast, kDur, kDurExact, modeOf, type StopTime };

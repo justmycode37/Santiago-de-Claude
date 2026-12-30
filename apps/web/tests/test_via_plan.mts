@@ -326,7 +326,6 @@ const given: Record<string, Record<string, unknown>> = {
       glide: () => null,
       liveInfoOf: () => (gone ? { observedSeq: 9 } : null),
       advance: () => null,
-      rideKm: () => null,
       runOrWait: () => ({ text: '', level: 'ok' }),
       bboxOf: nothing,
       journeyLike: () => ({ name: '' }),

@@ -182,7 +182,12 @@ class OtherVehicleDetectorTest {
         det.check(FastBus.fixes(dep, 10, 60), planned, listOf(cand), true, false, now(dep + 61))
         val p = det.check(FastBus.fixes(dep, 10, 80), planned, listOf(cand), true, false, now(dep + 81)).proposal!!
         assertFalse(det.planned(p.id, null, null, now(dep + 81), active = true, down = false))
-        assertNull(det.check(FastBus.fixes(dep, 10, 100), planned, listOf(cand), true, false, now(dep + 101)).proposal)
+        fun again(to: Long) =
+            det.check(FastBus.fixes(dep, 10, to), planned, listOf(cand), true, false, now(dep + to + 1)).proposal
+        assertNull(again(100))
+        det.routingChanged()
+        again(105)
+        assertNotNull("other settings may find one", again(120))
     }
 
     @Test
@@ -218,6 +223,8 @@ class OtherVehicleDetectorTest {
         det.dismiss(cand.key)
         assertNull(proposal())
         det.clockChanged()
+        assertNull(proposal())
+        det.routingChanged()
         assertNull(proposal())
         det.reset()
         assertNotNull(proposal())

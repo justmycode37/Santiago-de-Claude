@@ -201,7 +201,7 @@ nonisolated struct TripFollower: Sendable {
         return r.from.hasForecast(arrival: false) && r.liveTrip(0, now: Date(timeIntervalSince1970: now)) != nil
     }
     func vehicle(_ i: Int, now: Double) -> VehiclePlace? {
-        TripVehicle.place(ride(i), kms: layout.steps[i].stops, now: now)?.place
+        TripVehicle.place(ride(i), kms: layout.steps[i].stops, now: now)
     }
 
     // MARK: A fix

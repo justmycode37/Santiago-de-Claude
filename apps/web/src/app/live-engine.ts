@@ -49,7 +49,7 @@ const legEnd = (s: JourneyRide, n: number) => {
     known = s.live[n].trip?.calls.find((c) => c.seq === to.seq);
   return n === s.legs.length - 1 ? arrOf(s) : (known?.arr ?? to.arr ?? 0) * 1000;
 };
-const isLiveTrip = (trip: NonNullable<JourneyRide['live'][number]['trip']>) =>
+export const isLiveTrip = (trip: NonNullable<JourneyRide['live'][number]['trip']>) =>
   KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(trip));
 const liveLegs = () => rides().flatMap((s) => s.live.map((k, n) => ({ s, n, k })));
 function schedule(now: number, legs: ReturnType<typeof liveLegs>, failed = false) {

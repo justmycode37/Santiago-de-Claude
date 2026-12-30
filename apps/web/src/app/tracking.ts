@@ -24,7 +24,7 @@ import {
   type JourneyStep,
 } from './journey-steps.ts';
 export { stopKms };
-import { rideTrip } from './live-engine.ts';
+import { isLiveTrip, rideTrip } from './live-engine.ts';
 import { vehShowsTrip } from './live-vehicles.ts';
 import { MODE_NAME } from './sheet.ts';
 import { goToStep } from './pill.ts';
@@ -51,7 +51,9 @@ import { rideTrouble, ridden } from './ride-trouble.ts';
 import { SETTINGS } from '../settings.ts';
 import { viasOf } from '../shared-journey.ts';
 import { applyWalk, walkInput, type WalkDecision } from './walk-reroute.ts';
-import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
+import { KANTE_LIVE } from '../live.ts';
+import { enginePosition, passings } from '../live-position.ts';
+import * as LiveWire from '../live-wire.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs, toNow } from '../now.ts';
 import { OWN, ownDot, ownMap } from './own-vehicle.ts';
@@ -85,7 +87,7 @@ export interface TrackState extends TripSnap {
   aside?: number;
 }
 type VehicleState = { km: number; at?: string | null; from?: string | null; to?: string | null } & (
-  | { engine: KanteAdvancedPosition; tNow: number; trip: Trip }
+  | { engine: LiveWire.Moved; tNow: number; trip: Trip }
   | { engine?: undefined; tNow?: undefined; trip?: undefined }
 );
 type MapTile = NonNullable<ReturnType<(typeof map.style.tileManagers)[string]['getTileByID']>>;
@@ -125,50 +127,49 @@ export function tripLayout(): NonNullable<typeof layCache> {
 }
 export const nearestOnLine = (cs: LngLat[], p: LngLat): { d: number; km: number } =>
   ((q) => (q ? { d: q.d, km: q.km } : { d: Infinity, km: 0 }))(projectOnto(cs, cumKm(cs), p));
-function engineVehicle(st: JourneyRideStep, now: number): VehicleState | null {
+const seconds = (ms: number | null | undefined) => (ms == null ? null : ms / 1000);
+export function vehicleState(st: JourneyRideStep, now: number): VehicleState | null {
   const { s } = st,
-    name = (x: number) => s.stops[x] && stopName(s.stops[x]);
-  const n = s.legs.reduce(
-    (cur, leg, x) =>
-      x && (liveMs(s.stops[s.seqIdx[x].get(leg.from?.seq ?? -1) ?? -1], 'dep') ?? Infinity) <= now ? x : cur,
-    0,
-  );
-  const trip = rideTrip(s, n),
-    tNow = engineNow() + (now - nowMs()) / 1000;
-  const p = trip?.position ? KANTE_LIVE.advance(trip.position, trip.calls, tNow) : null;
-  const r = p ? KANTE_LIVE.rideKm(p, s.seqIdx[n], stopKms(st), st.stopIdx || []) : null;
-  return r
-    ? {
-        km: r.km,
-        ...(r.at != null ? { at: name(r.at) } : { from: name(r.from), to: name(r.to) }),
-        engine: p!,
-        tNow,
-        trip: trip!,
-      }
-    : null;
-}
-function timedVehicle(st: JourneyRideStep, now: number): VehicleState | null {
-  const kms = stopKms(st),
-    pts = (st.stopIdx || []).flatMap((k, m) => {
-      const stop = st.s.stops[k],
-        a = liveMs(stop, 'arr'),
-        d = liveMs(stop, 'dep');
-      return (a ?? d) != null && kms[m] != null
-        ? [{ km: kms[m], a: (a ?? d)!, d: (d ?? a)!, name: stopName(stop) }]
-        : [];
+    kms = stopKms(st),
+    shown = st.stopIdx || [],
+    at = (n: number, seq: number | undefined) => {
+      const m = shown.indexOf(s.seqIdx[n].get(seq ?? -1) ?? -1);
+      return m < 0 ? undefined : m;
+    };
+  const tNow = engineNow() + (now - nowMs()) / 1000,
+    ask = rulesNow();
+  const place =
+    ask &&
+    LiveWire.vehicle(ask, {
+      now: now / 1000,
+      engineNow: tNow,
+      stops: shown.map((k, m) => ({
+        km: kms[m],
+        arr: seconds(liveMs(s.stops[k], 'arr')),
+        dep: seconds(liveMs(s.stops[k], 'dep')),
+        skipped: s.stops[k]?.skipped,
+      })),
+      legs: s.legs.map((leg, n) => {
+        const { trip, at: told } = s.live[n] ?? {};
+        return {
+          first: at(n, leg.from?.seq),
+          age: (nowMs() - (told ?? 0)) / 1000,
+          live: !!trip && isLiveTrip(trip),
+          position: trip?.position && enginePosition(trip.position),
+          calls: trip?.position && passings(trip.calls, (seq) => at(n, seq)),
+        };
+      }),
     });
-  if (pts.length < 2 || now < pts[0].d || now > pts.at(-1)!.a) return null;
-  for (let n = 0; n < pts.length - 1; n++) {
-    const p = pts[n],
-      q = pts[n + 1];
-    if (now <= p.d) return { km: p.km, at: p.name };
-    if (now < q.a)
-      return { km: p.km + (q.km - p.km) * ((now - p.d) / Math.max(1, q.a - p.d)), from: p.name, to: q.name };
-  }
-  return { km: pts.at(-1)!.km, at: pts.at(-1)!.name };
+  if (!place) return null;
+  const name = (m: number | null) => (m == null ? null : stopName(s.stops[shown[m]]));
+  return {
+    km: place.km,
+    at: name(place.at),
+    from: name(place.from),
+    to: name(place.to),
+    ...(place.engine && { engine: place.engine, tNow, trip: s.live[place.leg].trip! }),
+  };
 }
-export const vehicleState = (st: JourneyRideStep, now: number): VehicleState | null =>
-  engineVehicle(st, now) || timedVehicle(st, now);
 const timeProgress = (now = nowMs()): TimedPlace | null => trackingView(now)?.clock ?? null;
 export const tripLive = (now = nowMs()) => trackingView(now)?.live === true;
 function guessedKm(st: JourneyStep, cum: number[]): [number, number][] {
@@ -645,7 +646,7 @@ function vehicleHonesty(st: JourneyRideStep, v: VehicleState) {
     return KANTE_LIVE.liveText(
       info,
       {
-        basis: p.basis,
+        basis: v.trip.position?.basis,
         from: v.from,
         leftS: dep != null ? Math.max(0, v.tNow - dep) : null,
         observedAt: obs?.quay?.stationName,

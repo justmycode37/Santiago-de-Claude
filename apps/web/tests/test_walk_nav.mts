@@ -285,7 +285,6 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
             : { text: '', level: null },
         liveInfoOf: (x: { liveInfo?: LiveInfo } | null) => (x && x.liveInfo) || (useRunOrWait ? null : {}),
         advance: () => null,
-        rideKm: () => null,
         depMeasured: (i: LiveInfo | null, seq: number) =>
           !!i &&
           i.observedSeq === seq &&

@@ -71,11 +71,14 @@ impl Swap {
         if want.is_empty() || want.iter().any(|id| id.is_empty()) {
             return None;
         }
-        calls
-            .windows(want.len())
-            .find(|w| w.iter().zip(&want).all(|((_, s), id)| s.id == **id))
-            .map(|w| Span { first: w[0].0, last: w[w.len() - 1].0 })
+        let ids: Vec<_> = calls.iter().map(|(_, s)| &s.id).collect();
+        let k = same_stops(&want, &ids)?;
+        Some(Span { first: calls[k].0, last: calls[k + want.len() - 1].0 })
     }
+}
+/// Where in the stations of a trip those of a ride are, one after the other.
+pub(crate) fn same_stops(ride: &[&String], trip: &[&String]) -> Option<usize> {
+    trip.windows(ride.len()).position(|w| w == ride)
 }
 
 /// Part of a trip, from the call `from` to the call `to` (by `seq`), and of its drawn path.

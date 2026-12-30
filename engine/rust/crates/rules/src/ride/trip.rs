@@ -1,5 +1,6 @@
 use super::fixes::{motion, Fix};
 use super::line::{distance, Foot, Line, Point};
+use crate::live::vehicle::{timed, Due};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -19,12 +20,6 @@ struct Stop {
     km: f64,
     arr: Option<f64>,
     dep: Option<f64>,
-}
-
-struct Time {
-    km: f64,
-    arr: f64,
-    dep: f64,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -60,7 +55,7 @@ pub(super) struct Details {
 pub(super) struct Trip<'a> {
     c: &'a Candidate,
     line: Line<'a>,
-    times: Vec<Time>,
+    times: Vec<Due>,
     median_limit: f64,
     gap_limit: f64,
 }
@@ -70,7 +65,7 @@ impl<'a> Trip<'a> {
         let times: Vec<_> = c
             .stops
             .iter()
-            .filter_map(|s| Some(Time { km: s.km, arr: s.arr.or(s.dep)?, dep: s.dep.or(s.arr)? }))
+            .filter_map(|s| Some(Due { km: s.km, arr: s.arr.or(s.dep)?, dep: s.dep.or(s.arr)? }))
             .collect();
         if c.path.len() < 2 || times.len() < 2 {
             return None;
@@ -96,14 +91,8 @@ impl<'a> Trip<'a> {
     }
 
     fn vehicle_km(&self, t: f64) -> Option<f64> {
-        for pair in self.times.windows(2) {
-            let (a, b) = (&pair[0], &pair[1]);
-            if t <= a.dep {
-                return Some(a.km);
-            }
-            if t < b.arr {
-                return Some(a.km + (b.km - a.km) * (t - a.dep) / (b.arr - a.dep).max(1.));
-            }
+        if let Some((_, _, km)) = timed(&self.times, t) {
+            return Some(km);
         }
         let end = self.times.last()?;
         (t <= end.arr + 120.).then_some(end.km)
