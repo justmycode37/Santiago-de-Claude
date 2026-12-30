@@ -1,19 +1,8 @@
 package app.omniroute.santiago.kante
 
 import java.net.URI
-import kante.v1.DueRequest
-import kante.v1.DueResponse
-import kante.v1.IdentifyRequest
-import kante.v1.IdentifyResponse
-import kante.v1.Position
-import kante.v1.StreamVehiclesRequest
-import kante.v1.Trip
-import kante.v1.TripRequest
-import kante.v1.VehiclesRequest
-import kante.v1.VehiclesResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -93,25 +82,5 @@ class EngineClockTest {
         clock.note(epoch + 60_000, elapsed + 1)
         assertEquals(0L, clock.offsetMs.value)
         assertEquals(epoch, clock.nowMs())
-    }
-
-    @Test
-    fun explicitForecastTimesAreNeverLiveSamples() {
-        val second = (epoch / 1000).toInt()
-        val vehicles = VehiclesResponse.newBuilder().setT(second).build()
-        val due = DueResponse.newBuilder().setT(second).build()
-        val trip = Trip.newBuilder().setPosition(Position.newBuilder().setT(second)).build()
-        val identify = IdentifyResponse.newBuilder().setT(second).build()
-        assertEquals(epoch, liveTimestamp(VehiclesRequest.getDefaultInstance(), vehicles))
-        assertEquals(epoch, liveTimestamp(StreamVehiclesRequest.getDefaultInstance(), vehicles))
-        assertEquals(epoch, liveTimestamp(DueRequest.getDefaultInstance(), due))
-        assertEquals(epoch, liveTimestamp(IdentifyRequest.getDefaultInstance(), identify))
-        assertEquals(epoch, liveTimestamp(TripRequest.getDefaultInstance(), trip))
-        assertNull(liveTimestamp(VehiclesRequest.newBuilder().setT(0).build(), vehicles))
-        assertNull(liveTimestamp(DueRequest.newBuilder().setT(second).build(), due))
-        assertNull(liveTimestamp(IdentifyRequest.newBuilder().setT(second).build(), identify))
-        assertNull(liveTimestamp(TripRequest.newBuilder().setT(second).build(), trip))
-        assertNull(liveTimestamp(TripRequest.getDefaultInstance(), Trip.getDefaultInstance()))
-        assertNull(liveTimestamp(VehiclesRequest.getDefaultInstance(), VehiclesResponse.getDefaultInstance()))
     }
 }

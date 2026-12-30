@@ -7,9 +7,11 @@ use std::sync::LazyLock;
 const HOUSE: &str = r"[0-9]{1,4}\s*[a-z]?(?:\s*(?:bis|ter))?(?:\s*[-/–]\s*[0-9]{1,4}\s*[a-z]?)?";
 static STREET: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?i)^\pL.*\pL{{3}}\.?\s+{HOUSE}$")).unwrap());
 static FIRST: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(
-    r"(?i)(^|,\s*)({HOUSE})\s*,?\s+((?:rue|ruelle|place|pl\.|avenue|av\.|chemin|ch\.|route|rte\.?|boulevard|bd|quai|allée|impasse|passage|promenade|sentier|via|viale|piazza|vicolo|strada)\s+[^,]*)"
-)).unwrap()
+    let road = concat!(
+        r"rue|ruelle|place|pl\.|avenue|av\.|chemin|ch\.|route|rte\.?|boulevard|bd|quai|allée|",
+        r"impasse|passage|promenade|sentier|via|viale|piazza|vicolo|strada"
+    );
+    Regex::new(&format!(r"(?i)(^|,\s*)({HOUSE})\s*,?\s+((?:{road})\s+[^,]*)")).unwrap()
 });
 static POST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|[^\pL0-9.])((?:CH-)?[1-9][0-9]{3}\s+\pL)").unwrap());
 static FLOOR: LazyLock<Regex> =

@@ -1,12 +1,26 @@
 package app.omniroute.santiago.incoming
 
 import app.omniroute.santiago.SITE
+import app.omniroute.santiago.kante.SharedRules
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
 
 class PanelLinkTest {
+    @get:Rule val rules = SharedRules.use()
+
+    @Test
+    fun widgetActionsRequireExactlyThePublishedParameters() {
+        assertEquals("8507000", approvedLink(SITE + "#go=board&id=8507000")?.id)
+        assertEquals("home", approvedLink(SITE + "#go=home")?.kind)
+        assertEquals("recent", approvedLink(SITE + "#go=recent&id=m1abc00")?.kind)
+        for (bad in listOf("go=board&id=bad", "go=recent&id=a&x=1", "go=home&x=1", "go=departures&id=123")) {
+            assertNull(bad, approvedLink(SITE + "#" + bad))
+        }
+    }
+
     @Test
     fun publishedPanelsOpenWithOrWithoutTheHash() {
         for ((hash, target) in

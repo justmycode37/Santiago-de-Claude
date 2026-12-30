@@ -125,6 +125,8 @@ export const STARTUP = {
   },
   "settleM": 30,
   "settleMs": 30000,
+  "trackingAccuracyM": 400,
+  "trackingFreshMs": 90000,
   "visibleLayers": [
     "events",
     "toilets",

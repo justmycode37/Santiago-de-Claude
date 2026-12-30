@@ -42,11 +42,18 @@ pub enum Question {
     },
     WithoutShare(String),
     Place(Fields),
+    Position {
+        hash: String,
+        home: bool,
+        work: bool,
+    },
     Resolve {
         fields: Fields,
+        expanded: Option<String>,
         site: String,
         server: String,
     },
+    ShortMap(String),
     Decode(String),
     Label(String),
 }
@@ -62,21 +69,16 @@ impl Question {
             Self::Fields { hash, search } => json(fields(hash.strip_prefix('#').unwrap_or(&hash), &search)),
             Self::WithoutShare(search) => json(without_share(&search)),
             Self::Place(fields) => json(place::read(&fields.clean())),
-            Self::Resolve { fields, site, server } => {
-                let outer = fields.clean();
-                let mut inner = None;
-                for field in [&outer.text, &outer.url].into_iter().flatten() {
-                    match embedded(field, &site, &server) {
-                        Some(Link::Journey { .. }) => return Value::Null,
-                        Some(Link::Share { fields }) if inner.is_none() => inner = Some(fields.clean()),
-                        _ => (),
-                    }
-                }
-                // Never resolve short links inside another share target.
-                let parsed = place::read(inner.as_ref().unwrap_or(&outer));
-                let expand = outer.text.filter(|_| inner.is_none() && parsed.as_ref().is_none_or(|p| p.at.is_none()));
-                serde_json::json!({"place": parsed, "expand": expand})
+            Self::Position { hash, home, work } => {
+                json(match link(hash.strip_prefix('#').unwrap_or(&hash), "", false) {
+                    Some(Link::Home) => home,
+                    Some(Link::Work) => work,
+                    Some(Link::Departures | Link::Recent { .. } | Link::Saved { .. }) => true,
+                    _ => false,
+                })
             }
+            Self::Resolve { fields, site, server, expanded } => resolve(fields.clean(), &site, &server, expanded),
+            Self::ShortMap(text) => json(short_map(&text)),
             Self::Decode(s) => json(decode(&s)),
             Self::Label(s) => json(place::tidy(&s)),
         }
@@ -304,11 +306,59 @@ impl Url {
     }
 }
 
-fn embedded(text: &str, site: &str, server: &str) -> Option<Link> {
+fn tokens(text: &str) -> impl Iterator<Item = &str> {
     static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)https?://[^\s<>"]+"#).unwrap());
+    TOKEN
+        .find_iter(bounded(text, MAX_FIELD))
+        .map(|token| token.as_str().trim_end_matches(['.', ',', ';', ':', '!', '?', ')', '\'', '"', ']']))
+}
+
+/// A shortener may see its own URL only. The HTTP adapter rechecks each URI
+/// against the network client's interpretation before following a redirect.
+fn short_map(text: &str) -> Option<&str> {
+    static SHORT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"^(?i:https://)(?:(?i:maps\.app\.goo\.gl)(?::443)?/|(?i:goo\.gl)(?::443)?/maps/)",
+            r"[A-Za-z0-9_-]+/?(?:[?#].*)?$"
+        ))
+        .unwrap()
+    });
+    tokens(text).find(|token| SHORT.is_match(token))
+}
+
+fn resolve(mut outer: Fields, site: &str, server: &str, expanded: Option<String>) -> Value {
+    let mut inner = None;
+    for field in [&outer.text, &outer.url].into_iter().flatten() {
+        match embedded(field, site, server) {
+            Some(Link::Journey { .. }) => return Value::Null,
+            Some(Link::Share { fields }) if inner.is_none() => inner = Some(fields.clean()),
+            _ => (),
+        }
+    }
+    // Never resolve short links inside another share target.
+    let parsed = place::read(inner.as_ref().unwrap_or(&outer));
+    let expand = outer
+        .text
+        .as_deref()
+        .filter(|_| inner.is_none() && parsed.as_ref().is_none_or(|p| p.at.is_none()))
+        .and_then(short_map);
+    let Some(url) = expanded.filter(|_| expand.is_some()) else {
+        return resolution(parsed, expand);
+    };
+    // Give a resolved pin priority even when the message fills the field.
+    outer.text = Some(format!("{url}\n{}", outer.text.unwrap_or_default()));
+    resolution(place::read(&outer.clean()).or(parsed), None)
+}
+
+fn resolution(place: Option<place::Place>, expand: Option<&str>) -> Value {
+    let inside =
+        place.as_ref().and_then(|p| p.at).is_none_or(|[lon, lat]| lat > 45.7 && lat < 47.9 && lon > 5.8 && lon < 10.6);
+    serde_json::json!({"place": place, "expand": expand, "inside": inside})
+}
+
+fn embedded(text: &str, site: &str, server: &str) -> Option<Link> {
     let mut share = None;
-    for token in TOKEN.find_iter(bounded(text, MAX_FIELD)) {
-        let url = token.as_str().trim_end_matches(['.', ',', ';', ':', '!', '?', ')', '\'', '"', ']']);
+    for url in tokens(text) {
         let target = Url { url: url.into(), site: site.into(), server: server.into(), custom: false, asset: true };
         match target.read() {
             journey @ Some(Link::Journey { .. }) => return journey,
@@ -376,6 +426,9 @@ fn link(hash: &str, search: &str, asset: bool) -> Option<Link> {
     }
     if hash == "hikes" {
         return Some(Link::Hikes);
+    }
+    if asset && hash.len() > 360 && ["event/", "hike/", "skiday/"].iter().any(|p| hash.starts_with(p)) {
+        return None;
     }
     // Some clients use the id as an asset key. Only admit the exact local file naming conventions there.
     if let Some(raw) = hash.strip_prefix("event/") {

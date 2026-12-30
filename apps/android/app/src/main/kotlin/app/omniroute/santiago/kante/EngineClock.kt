@@ -1,16 +1,6 @@
 package app.omniroute.santiago.kante
 
 import android.os.SystemClock
-import com.google.protobuf.MessageLite
-import kante.v1.DueRequest
-import kante.v1.DueResponse
-import kante.v1.IdentifyRequest
-import kante.v1.IdentifyResponse
-import kante.v1.StreamVehiclesRequest
-import kante.v1.Trip
-import kante.v1.TripRequest
-import kante.v1.VehiclesRequest
-import kante.v1.VehiclesResponse
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -76,18 +66,4 @@ internal class ClockEstimate(private val wall: () -> Long, private val elapsed: 
         lastEngine = maxOf(lastEngine, anchor + elapsed())
         return lastEngine / 1000.0
     }
-}
-
-/** Only unpinned "now" values are clock samples. Explicit historical or simulated requests never are. */
-internal fun liveTimestamp(request: MessageLite, answer: MessageLite): Long? {
-    val seconds =
-        when {
-            answer is VehiclesResponse &&
-                (request is StreamVehiclesRequest || (request is VehiclesRequest && !request.hasT())) -> answer.t
-            answer is DueResponse && request is DueRequest && !request.hasT() -> answer.t
-            answer is Trip && request is TripRequest && !request.hasT() && answer.hasPosition() -> answer.position.t
-            answer is IdentifyResponse && request is IdentifyRequest && !request.hasT() -> answer.t
-            else -> return null
-        }
-    return Integer.toUnsignedLong(seconds).takeIf { it != 0L }?.times(1000L)
 }

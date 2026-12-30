@@ -122,10 +122,55 @@ fn embedded_share_is_read_once_and_journeys_win() {
     assert!(resolve("https://app.test/app/#go=share&text=Bern https://preview.test/j/abc123.").is_null());
     assert_eq!(
         resolve("Meet here! https://app.test/app/#go=share&text=geo%3A47.37%2C8.54."),
-        json!({"place":{"at":[8.54,47.37]},"expand":null})
+        json!({"place":{"at":[8.54,47.37]},"expand":null,"inside":true})
     );
     assert_eq!(
         resolve("https://app.test/app/#go=share&text=https%3A%2F%2Fmaps.app.goo.gl%2FX"),
-        json!({"place":null,"expand":null})
+        json!({"place":null,"expand":null,"inside":true})
     );
+}
+
+#[test]
+fn only_a_standalone_maps_shortener_can_be_expanded() {
+    let expand = |text: &str| {
+        ask(json!({"resolve":{"fields":{"text":text},"site":"https://app.test/app/", "server":"https://preview.test"}}))
+            ["expand"]
+            .clone()
+    };
+    assert_eq!(expand("Private label\nhttps://maps.app.goo.gl/a-b?x=1)."), "https://maps.app.goo.gl/a-b?x=1");
+    assert_eq!(expand("Bern:https://goo.gl/maps/X!"), "https://goo.gl/maps/X");
+    for text in [
+        "https://maps.app.goo.gl.evil/f",
+        "http://maps.app.goo.gl/f",
+        "https://goo.gl/maps/%2Ffoo",
+        "https://maps.app.goo.gl/user/lookup",
+        "https://x@maps.app.goo.gl/f",
+        "https://evil.test/?url=https://maps.app.goo.gl/f",
+        "geo:47.37,8.54\nhttps://maps.app.goo.gl/X",
+        "javascript:open('https://maps.app.goo.gl/X')",
+        "https://app.test/app/#go=share&text=Bern https://maps.app.goo.gl/f",
+    ] {
+        assert!(expand(text).is_null(), "{text}");
+    }
+}
+
+#[test]
+fn widget_position_and_pin_coverage() {
+    let needs = |hash: &str| ask(json!({"position":{"hash":hash,"home":true,"work":false}}));
+    for hash in ["#go=home", "#go=departures", "#go=recent&id=x", "#go=saved&id=abc"] {
+        assert_eq!(needs(hash), true);
+    }
+    for hash in ["#go=work", "#go=board&id=8507000", "#go=journey&id=ABC-123", "#go=search"] {
+        assert_eq!(needs(hash), false);
+    }
+    let resolved = |expanded: &str| {
+        ask(json!({"resolve":{
+            "fields":{"text":"Museum\nhttps://maps.app.goo.gl/X"}, "site":"https://app.test/app/", "server":"https://preview.test", "expanded":expanded
+        }}))
+    };
+    let pin = resolved("https://maps.google.com/?q=46.948,7.4474");
+    assert_eq!(pin["place"], json!({"at":[7.4474,46.948],"name":"Museum"}));
+    assert_eq!(pin["inside"], true);
+    assert_eq!(resolved("https://maps.google.com/?q=48.85,2.35")["inside"], false);
+    assert_eq!(resolved("https://maps.google.com/")["place"], json!({"q":"Museum"}));
 }

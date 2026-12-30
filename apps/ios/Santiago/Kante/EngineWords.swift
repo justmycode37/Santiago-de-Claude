@@ -13,7 +13,7 @@ nonisolated extension EngineStand {
         case .offline: String(localized: "The timetable could not be loaded: the server does not answer.")
         case .heldBack:
             String(
-                localized: "Low Data Mode is on. For departures near you and trips from your location or to a saved place, the app needs to load the timetable once."
+                localized: "Low Data Mode is on. Download the timetable once to plan trips and see departures."
             )
         case .noStorage:
             String(
@@ -32,7 +32,7 @@ nonisolated extension EngineStand {
         case .waysFailed: String(localized: "The ways without stairs could not be loaded.")
         case .nothingThere, .unfit:
             String(
-                localized: "Departures near you and trips from your location or to a saved place are not available on this iPhone right now."
+                localized: "This iPhone cannot plan trips or show departures right now."
             )
         }
     }
@@ -42,18 +42,10 @@ nonisolated extension EngineStand {
         switch self {
         case .offline, .noStorage, .closed, .leftAlone, .outdated:
             String(
-                localized: "Without the timetable, the app cannot show departures near you or plan from your location."
+                localized: "The app needs the timetable to plan trips and show departures."
             )
         case .ready, .away, .opening, .loading, .heldBack, .nothingThere, .unfit, .waysComing, .waysHeldBack,
              .waysFailed: nil
-        }
-    }
-
-    /// What is still possible.
-    var stillWorks: String? {
-        switch self {
-        case .ready, .away, .opening, .loading, .waysComing: nil
-        default: String(localized: "Trips between two stops that you pick in the search still work.")
         }
     }
 

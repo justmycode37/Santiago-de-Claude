@@ -1,23 +1,29 @@
 package app.omniroute.santiago.kante
 
+import com.google.protobuf.MessageLite
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentLinkedQueue
 import kante.v1.PlanRequest
 import kante.v1.ReverseRequest
 import kante.v1.VehiclesRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 
 internal class CachedPlanSession(private val respond: (PlanRequest) -> LocalEngine.Answer) : EngineSession {
     constructor(answer: LocalEngine.Answer) : this({ answer })
 
+    private lateinit var engine: LocalEngine
+    var request: ((String, ByteArray) -> MessageLite)? = null
     val remoteCalls = ConcurrentLinkedQueue<String>()
 
     suspend fun offlineClient(folder: File) =
         KanteClient(
-            sides = sides(folder),
+            local = local(folder),
             http =
                 OkHttpClient.Builder()
                     .addInterceptor {
@@ -27,37 +33,58 @@ internal class CachedPlanSession(private val respond: (PlanRequest) -> LocalEngi
                     .build(),
         )
 
-    suspend fun sides(folder: File): EngineSides {
+    suspend fun local(folder: File): LocalEngine {
         val local = LocalEngine(LocalEngine.Parts(folder, { _, _, _ -> this }, { _, _, _ -> error("fetch") }))
+        engine = local
         local.isInFront(true)
         withTimeout(2_000) { local.state.first { it == LocalEngine.State.Open } }
-        return EngineSides(local)
+        return local
     }
 
     var reverse: ((ReverseRequest) -> LocalEngine.Answer)? = null
     var vehicles: ((VehiclesRequest) -> LocalEngine.Answer)? = null
     val queries = mutableListOf<PlanRequest>()
-    private val tasks = ArrayDeque<EngineTask>()
+    val localMethods = ConcurrentLinkedQueue<String>()
+    private val tasks = ConcurrentLinkedQueue<EngineTask>()
 
     override fun front(on: Boolean, now: Long) {
         tasks += EngineTask.Is(LocalEngine.State.Open)
     }
 
     override fun ask(id: Long, method: String, request: ByteArray, alone: Boolean, now: Long) {
+        check(alone)
+        localMethods.add(method)
+        val answerPublic = this.request
+        if (!method.startsWith("Cached") && answerPublic != null) {
+            // A delayed answer must not block the session from receiving a cancellation or a newer query.
+            Dispatchers.IO.asExecutor().execute {
+                val answer =
+                    try {
+                        LocalEngine.Answer.Done(answerPublic(method, request).toByteArray(), true)
+                    } catch (e: KanteException) {
+                        LocalEngine.Answer.Refused(e.code, e.message.orEmpty())
+                    } catch (_: IOException) {
+                        LocalEngine.Answer.None
+                    }
+                tasks += EngineTask.Said(id, answer)
+                engine.again()
+            }
+            return
+        }
         val answer =
-            if (method == "CachedPlan" && alone) {
+            if (method == "CachedPlan") {
                 val query = PlanRequest.parseFrom(request)
                 queries += query
                 respond(query)
-            } else if (method == "CachedReverse" && alone)
+            } else if (method == "CachedReverse")
                 reverse?.invoke(ReverseRequest.parseFrom(request)) ?: LocalEngine.Answer.None
-            else if (method == "CachedVehicles" && alone)
+            else if (method == "CachedVehicles")
                 vehicles?.invoke(VehiclesRequest.parseFrom(request)) ?: LocalEngine.Answer.None
             else LocalEngine.Answer.None
         tasks += EngineTask.Said(id, answer)
     }
 
-    override fun next(now: Long) = tasks.removeFirstOrNull() ?: EngineTask.Wait(-1)
+    override fun next(now: Long) = tasks.poll() ?: EngineTask.Wait(-1)
 
     override fun again(online: Boolean, now: Long) {}
 
@@ -72,4 +99,15 @@ internal class CachedPlanSession(private val respond: (PlanRequest) -> LocalEngi
     override fun got(id: Long, file: EngineFile, came: Long, now: Long) {}
 
     override fun free() {}
+}
+
+/** Public and cache-only questions pass through the real local dispatcher. No server replies are simulated. */
+internal fun localClient(
+    session: CachedPlanSession = CachedPlanSession(LocalEngine.Answer.None),
+    answer: (String, ByteArray) -> MessageLite,
+): KanteClient {
+    session.request = answer
+    return runBlocking {
+        session.offlineClient(File(System.getProperty("java.io.tmpdir"), "unused-${java.util.UUID.randomUUID()}"))
+    }
 }

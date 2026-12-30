@@ -5,6 +5,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CoordinatesTest {
+    @get:org.junit.Rule val identityRules = app.omniroute.santiago.kante.SharedRules.use()
+
     @Test
     fun swissCoordinatesAndJourneyPolylines() {
         val bern = coord(46.9488, 7.4391)

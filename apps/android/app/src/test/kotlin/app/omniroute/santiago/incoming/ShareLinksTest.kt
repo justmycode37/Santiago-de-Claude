@@ -2,12 +2,16 @@ package app.omniroute.santiago.incoming
 
 import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.SITE
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import kante.v1.Place
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 
 class ShareLinksTest {
+    @get:Rule val rules = SharedRules.use()
+
     @Test
     fun directAndShareTargetFields() {
         assertEquals(SharedFields(text = "geo:47.1,8.2"), sharedIn("#go=share&text=geo%3A47.1%2C8.2"))

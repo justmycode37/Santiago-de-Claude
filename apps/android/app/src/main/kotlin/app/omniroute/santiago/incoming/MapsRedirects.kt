@@ -18,7 +18,6 @@ import okhttp3.Response
 
 private const val DEADLINE_MS = 2_500L
 private const val MAX_HOPS = 4
-private val links = Regex("""https?://[^\s<>"]+""", RegexOption.IGNORE_CASE)
 private val googleHost =
     Regex("""(?:www\.|maps\.|consent\.)?google\.[a-z]{2,3}(?:\.[a-z]{2})?""", RegexOption.IGNORE_CASE)
 private val shortCode = Regex("""[A-Za-z0-9_-]+/?""")
@@ -47,11 +46,9 @@ private fun URI.shortMaps(): Boolean =
  * a request, and only when shared as a link in the message.
  */
 internal fun shortMapsUrl(text: String): URI? {
-    for (token in links.findAll(text.bounded(MAX_FIELD))) {
-        val start = approvedHttps(token.value.stripTrailingPunctuation()) ?: continue
-        if (start.shortMaps()) return start
-    }
-    return null
+    val bounded = text.bounded(MAX_FIELD).takeIf { it.wellFormed() } ?: return null
+    val link = incoming("shortMap", bounded) as? String ?: return null
+    return approvedHttps(link)?.takeIf { it.shortMaps() }
 }
 
 private fun URI.allowedGoogle(): Boolean {

@@ -49,6 +49,7 @@ export interface App {
   /** What went wrong is of the program: it is not to be used any more. */
   crashed(e: unknown): void;
   clock?: () => number;
+  timers?: Pick<typeof globalThis, 'setTimeout' | 'clearTimeout'>;
 }
 
 /** Goes on while the device sleeps, as performance.now() may not, and never back, as Date.now() may. */
@@ -62,7 +63,10 @@ export const steadyClock = () => {
   };
 };
 
-export function runEngine(session: Session, { get, kept, told, crashed, clock = steadyClock() }: App) {
+export function runEngine(
+  session: Session,
+  { get, kept, told, crashed, clock = steadyClock(), timers = globalThis }: App,
+) {
   let timer: ReturnType<typeof setTimeout> | undefined,
     isGoing = false,
     isOver = false;
@@ -75,13 +79,13 @@ export function runEngine(session: Session, { get, kept, told, crashed, clock = 
     return get(path, ms!, etag);
   }
   function go() {
-    clearTimeout(timer);
+    timers.clearTimeout(timer);
     while (!isOver) {
       const task = session.next(clock());
       const { kind, id, ms, text, etag } = task;
       if (kind === 'more') goOn();
       else if (kind === 'wait') {
-        if (ms != null) timer = setTimeout(say, ms - clock(), () => {});
+        if (ms != null) timer = timers.setTimeout(say, ms - clock(), () => {});
       } else if (kind === 'room') session.room(true, true);
       else if (kind === 'get' || kind === 'kept')
         void read(kind, text, ms, etag)
@@ -107,7 +111,7 @@ export function runEngine(session: Session, { get, kept, told, crashed, clock = 
   }
   function close() {
     isOver = true;
-    clearTimeout(timer);
+    timers.clearTimeout(timer);
     later.port1.close();
   }
   return { say, close, clock };

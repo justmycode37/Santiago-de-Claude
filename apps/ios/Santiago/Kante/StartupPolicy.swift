@@ -75,5 +75,7 @@ nonisolated enum StartupPolicy {
     ]
     static let settleM = 30
     static let settleMs = 30000
+    static let trackingAccuracyM = 400
+    static let trackingFreshMs = 90000
     static let visibleLayers = ["events","toilets","water"]
 }

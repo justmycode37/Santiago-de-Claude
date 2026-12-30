@@ -28,12 +28,15 @@ impl Place {
 static CONTROL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ufeff]").unwrap());
 static UNSAFE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(?:[a-z][a-z0-9+.-]*://|(?:intent|android-app|android.resource|javascript|data|file|content|mailto|tel|sms|market|blob|about):)").unwrap()
+    Regex::new(r"(?i)^(?:[a-z][a-z0-9+.-]*://|(?:intent|android-app|android\.resource|javascript|data|file|content|mailto|tel|sms|market|blob|about):)").unwrap()
 });
 static LABEL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-    r"(?i)^(?:(?:my |current |live |shared )?location|dropped pin|pin|(?:mein )?standort|ort|adresse|address|position|lieu|emplacement|posizione|indirizzo|luogo|coordinates|koordinaten|treffpunkt|meeting point|here|hier|map|karte|link)\s*(?::\s*|$)"
-).unwrap()
+    Regex::new(concat!(
+        r"(?i)^(?:(?:my |current |live |shared )?location|dropped pin|pin|(?:mein )?standort|",
+        r"ort|adresse|address|position|lieu|emplacement|posizione|indirizzo|luogo|coordinates|",
+        r"koordinaten|treffpunkt|meeting point|here|hier|map|karte|link)\s*(?::\s*|$)"
+    ))
+    .unwrap()
 });
 static COUNTRY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(?:^|,)\s*(?:Switzerland|Schweiz|Suisse|Svizzera|Svizra|CH)\s*$").unwrap());
@@ -117,12 +120,14 @@ fn geo(all: &str, label: Option<&String>) -> Option<Place> {
 
 fn map(raw: &str) -> Option<([f64; 2], Option<String>)> {
     static PINS: LazyLock<[Regex; 4]> = LazyLock::new(|| {
+        let query = r"(?i)[?&](?:q|ll|query|destination|daddr|center|coordinate|pin)=(?:loc:\s*)?";
         [
-        format!(r"!3d{DEC}!4d{DEC}(?:$|[^0-9.])"),
-        format!(r"(?i)[?&](?:q|ll|query|destination|daddr|center|coordinate|pin)=(?:loc:\s*)?{DEC}(?:\s*,\s*|\s+){DEC}{END}"),
-        format!(r"(?i)[?&]m?lat={DEC}&m?(?:lon|lng)={DEC}{END}"),
-        format!(r"(?i)#map=[0-9]{{1,2}}(?:\.[0-9]+)?/{DEC}/{DEC}{END}"),
-    ].map(|s| Regex::new(&s).unwrap())
+            format!(r"!3d{DEC}!4d{DEC}(?:$|[^0-9.])"),
+            format!(r"{query}{DEC}(?:\s*,\s*|\s+){DEC}{END}"),
+            format!(r"(?i)[?&]m?lat={DEC}&m?(?:lon|lng)={DEC}{END}"),
+            format!(r"(?i)#map=[0-9]{{1,2}}(?:\.[0-9]+)?/{DEC}/{DEC}{END}"),
+        ]
+        .map(|s| Regex::new(&s).unwrap())
     });
     static VIEW: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"@{DEC},\s*{DEC}{END}")).unwrap());
     static NAMES: LazyLock<[Regex; 3]> = LazyLock::new(|| {

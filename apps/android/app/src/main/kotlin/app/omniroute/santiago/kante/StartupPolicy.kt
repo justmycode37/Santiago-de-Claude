@@ -73,5 +73,7 @@ internal object StartupPolicy {
     )
     const val settleM = 30
     const val settleMs = 30000
+    const val trackingAccuracyM = 400
+    const val trackingFreshMs = 90000
     val visibleLayers = listOf("events", "toilets", "water")
 }

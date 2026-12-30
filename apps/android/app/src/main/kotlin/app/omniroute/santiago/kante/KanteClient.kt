@@ -10,20 +10,17 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.TimeUnit
 import kante.v1.*
-import kotlin.math.abs
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.channels.trySendBlocking
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.buffer
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.single
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
@@ -41,16 +38,14 @@ internal fun usesEngineClock(baseUrl: String, customHttp: Boolean): Boolean =
     !customHttp && baseUrl.trimEnd('/') == ENGINE
 
 /**
- * Native client for engine/proto/kante/v1/engine.proto. The public endpoint speaks binary gRPC-Web. Requests carry
- * places and journeys, so don't follow redirects, save cookies or cache responses. The engine address is app
- * configuration, never a value from a shared link.
+ * Transit queries use the on-device engine. Metadata and coach formations use binary gRPC-Web on the configured host.
+ * The transport rejects redirects and never stores cookies or responses.
  */
 class KanteClient
 internal constructor(
     baseUrl: String = ENGINE,
     http: OkHttpClient? = null,
-    /** The engine in the app, where there is one. See [EngineSides]. */
-    internal val sides: EngineSides? = null,
+    internal val local: LocalEngine? = null,
 ) {
     // A custom URL, trust configuration or interceptor must never set the shared transit clock.
     private val syncClock = usesEngineClock(baseUrl, customHttp = http != null)
@@ -65,15 +60,14 @@ internal constructor(
             .cache(null)
             .connectTimeout(8, TimeUnit.SECONDS)
             .writeTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS) // StreamVehicles sends a snapshot at least every 15 s.
-            .callTimeout(0, TimeUnit.SECONDS) // No overall timeout on a live stream.
+            .readTimeout(EnginePolicy.RPC_MS, TimeUnit.MILLISECONDS)
             .build()
     }
 
     suspend fun getMeta(request: MetaRequest = MetaRequest.getDefaultInstance()): Meta =
         try {
-            unary("GetMeta", request, Meta.parser(), 4_000).also { said ->
-                sides?.run { withContext(Dispatchers.IO) { local.keepMeta(said.toByteArray()) } }
+            remote(request, Meta.parser(), EnginePolicy.META_MS).also { said ->
+                local?.let { engine -> withContext(Dispatchers.IO) { engine.keepMeta(said.toByteArray()) } }
             }
         } catch (e: KanteException) {
             keptMeta() ?: throw e
@@ -81,7 +75,7 @@ internal constructor(
 
     /** For the engine in the app while the server does not answer: what it said last. */
     private suspend fun keptMeta(): Meta? {
-        val local = sides?.local?.takeIf { it.isReady } ?: return null
+        val local = local?.takeIf { it.isReady } ?: return null
         val kept =
             try {
                 withContext(Dispatchers.IO) { local.meta }?.let(Meta::parseFrom) ?: return null
@@ -96,24 +90,19 @@ internal constructor(
      * also when it sleeps because nobody has asked for a while.
      */
     internal fun prepare(request: PlanRequest, wakes: Boolean) {
-        sides?.prepare(request.toByteArray(), wakes)
+        if (local?.isReady == true) local.prepare(request.toByteArray(), wakes)
     }
 
-    suspend fun search(request: SearchRequest): SearchResponse =
-        unary("Search", request, SearchResponse.parser(), 3_000)
+    suspend fun search(request: SearchRequest): SearchResponse = query("Search", request, SearchResponse.parser())
 
     suspend fun reverse(request: ReverseRequest): Place =
-        if (!request.hasPos() && request.station.startsWith("st:")) unary("Reverse", request, Place.parser(), 3_000)
-        else cached("CachedReverse", request, Place.parser())
-
-    private val PlanRequest.timeoutMs: Long
-        get() = if (viaCount > 1) 30_000L else 15_000L
+        query(if (request.canLoadStationData()) "Reverse" else EnginePolicy.cachedReverse, request, Place.parser())
 
     /** With what the engine is asked with again kept as it came: what is measured here never goes to it. */
-    suspend fun plan(request: PlanRequest): PlanResponse =
-        unary("Plan", request, PlanResponse.parser(), request.timeoutMs).held()
+    internal suspend fun plan(approved: PublicPlan): PlanResponse =
+        query("Plan", approved.request, PlanResponse.parser()).held()
 
-    /** Ask immediately so the engine can wake or decline. Opening has its own limit, as in sides.rs. */
+    /** Ask immediately so the engine can wake or decline. Opening has its own limit. */
     private suspend fun LocalEngine.planLocally(method: String, request: ByteArray): LocalEngine.Answer {
         var came: LocalEngine.Answer? = null
         var said: LocalEngine.Answer? = null
@@ -122,10 +111,11 @@ internal constructor(
                 val answer = async { ask(method, request, alone = true).also { came = it } }
                 val timeout = async {
                     // (the engine says itself after 55 s that it is not ready yet)
-                    val opened = withTimeoutOrNull(60_000) { state.first { it == LocalEngine.State.Open } }
+                    val opened =
+                        withTimeoutOrNull(EnginePolicy.REOPEN_PLAN_MS) { state.first { it == LocalEngine.State.Open } }
                     if (opened == null && closedReason.value == LocalEngine.ClosedReason.None) LocalEngine.Answer.Later
                     else {
-                        if (opened != null) delay(60_000)
+                        if (opened != null) delay(EnginePolicy.LOCAL_PLAN_MS)
                         LocalEngine.Answer.None
                     }
                 }
@@ -146,18 +136,29 @@ internal constructor(
         }
     }
 
-    /** No remote fallback or geographic file downloads, even if the local engine is sleeping. */
-    private suspend fun <T : MessageLite> cached(
+    private val timetable = Channel<Unit>(Channel.CONFLATED)
+    internal val timetableOnly = timetable.receiveAsFlow()
+    private var withoutLive = false
+
+    @Synchronized
+    private fun note(answer: LocalEngine.Answer.Done) {
+        if (answer.isLate && !withoutLive) timetable.trySend(Unit)
+        if (answer.isLive || answer.isLate) withoutLive = !answer.isLive
+    }
+
+    /** All transit queries stay in Rust. Cached methods additionally forbid requesting missing geographic files. */
+    private suspend fun <T : MessageLite> query(
         method: String,
         request: MessageLite,
         parser: Parser<T>,
         liveOnly: Boolean = false,
     ): T {
-        val local = sides?.local ?: throw KanteException(14, "No local timetable.")
+        val local = local ?: throw KanteException(14, "No local timetable.")
+        if (!local.isReady) local.again()
         val requestBytes = withContext(Dispatchers.Default) { request.toByteArray() }
         val answer =
             if (request is PlanRequest) local.planLocally(method, requestBytes)
-            else askWithin(9_000) { local.ask(method, requestBytes, alone = true) }
+            else askWithin(EnginePolicy.LOCAL_QUERY_MS) { local.ask(method, requestBytes, alone = true) }
         val reason = local.closedReason.value
         when (answer) {
             is LocalEngine.Answer.Refused -> throw KanteException(answer.code, answer.said)
@@ -176,167 +177,124 @@ internal constructor(
             throw KanteException(14, "No cached answer.")
         }
         return try {
-            withContext(Dispatchers.Default) { parser.parseBuffer(answer.buffer) }
+            withContext(Dispatchers.Default) { parser.parseBuffer(answer.buffer) }.also { note(answer) }
+        } catch (e: IOException) {
+            throw KanteException.from(e)
         } finally {
             answer.close()
         }
     }
 
     internal suspend fun cachedPlan(request: PlanRequest): PlanResponse =
-        cached("CachedPlan", request, PlanResponse.parser()).held()
+        query(EnginePolicy.cachedPlan, request, PlanResponse.parser()).held()
 
-    internal suspend fun cachedWalk(request: WalkRequest): Walk = cached("CachedWalk", request, Walk.parser())
+    internal suspend fun cachedWalk(request: WalkRequest): Walk = query(EnginePolicy.cachedWalk, request, Walk.parser())
 
     internal suspend fun cachedVehicles(request: VehiclesRequest, liveOnly: Boolean = true): VehiclesResponse =
-        cached("CachedVehicles", request, VehiclesResponse.parser(), liveOnly = liveOnly)
+        query(EnginePolicy.cachedVehicles, request, VehiclesResponse.parser(), liveOnly = liveOnly)
 
     internal suspend fun cachedRefresh(journeys: List<HeldJourney>): RefreshResponse =
-        cached(
-            "CachedRefresh",
+        query(
+            EnginePolicy.cachedRefresh,
             RefreshRequest.newBuilder().addAllJourneys(journeys).build(),
             RefreshResponse.parser(),
             liveOnly = true,
         )
 
     internal suspend fun cachedDepartures(request: DeparturesRequest): DeparturesResponse =
-        cached("CachedDepartures", request, DeparturesResponse.parser())
+        query(EnginePolicy.cachedDepartures, request, DeparturesResponse.parser())
 
     internal suspend fun cachedTrip(request: TripRequest, liveOnly: Boolean = false): Trip =
-        cached("CachedGetTrip", request, Trip.parser(), liveOnly)
+        query(EnginePolicy.cachedGetTrip, request, Trip.parser(), liveOnly)
 
-    suspend fun planWalk(request: WalkRequest): Walk = unary("PlanWalk", request, Walk.parser())
+    suspend fun planWalk(request: WalkRequest): Walk = query("PlanWalk", request, Walk.parser())
 
-    suspend fun reach(request: ReachRequest): ReachResponse = unary("Reach", request, ReachResponse.parser())
+    suspend fun reach(request: ReachRequest): ReachResponse = query("Reach", request, ReachResponse.parser())
 
     suspend fun departures(request: DeparturesRequest): DeparturesResponse =
-        unary("Departures", request, DeparturesResponse.parser())
+        query("Departures", request, DeparturesResponse.parser())
 
-    suspend fun getTrip(request: TripRequest): Trip = unary("GetTrip", request, Trip.parser())
+    suspend fun getTrip(request: TripRequest): Trip = query("GetTrip", request, Trip.parser())
 
     /**
      * [getTrip] for a ride whose times are known already: the timetable alone is no answer, the delay known last says
      * more.
      */
-    suspend fun liveTrip(request: TripRequest): Trip {
-        val said = said("GetTrip", request, Trip.parser(), 8_000, isLiveOnly = true)
-        if (said.isTimetable) throw KanteException(14, "Only the timetable is there.")
-        return said.value
-    }
+    suspend fun liveTrip(request: TripRequest): Trip = query("GetTrip", request, Trip.parser(), liveOnly = true)
 
-    /** What open journeys say now, with their trips; like [liveTrip] not by the timetable alone. */
-    suspend fun refresh(journeys: List<HeldJourney>): RefreshResponse {
-        val request = RefreshRequest.newBuilder().addAllJourneys(journeys).build()
-        val said = said("Refresh", request, RefreshResponse.parser(), 8_000, isLiveOnly = true)
-        if (said.isTimetable) throw KanteException(14, "Only the timetable is there.")
-        return said.value
-    }
+    suspend fun refresh(journeys: List<HeldJourney>): RefreshResponse =
+        query(
+            "Refresh",
+            RefreshRequest.newBuilder().addAllJourneys(journeys).build(),
+            RefreshResponse.parser(),
+            liveOnly = true,
+        )
 
-    suspend fun getFormation(request: FormationRequest): Formation = unary("GetFormation", request, Formation.parser())
+    suspend fun getFormation(request: FormationRequest): Formation =
+        remote(request, Formation.parser(), EnginePolicy.RPC_MS)
 
     suspend fun vehicles(request: VehiclesRequest): VehiclesResponse =
-        unary("Vehicles", request, VehiclesResponse.parser())
+        query("Vehicles", request, VehiclesResponse.parser(), liveOnly = true)
 
-    fun streamVehicles(request: StreamVehiclesRequest): Flow<VehiclesResponse> =
-        call("StreamVehicles", request, VehiclesResponse.parser(), streaming = true)
-
-    suspend fun due(request: DueRequest): DueResponse = cached("CachedDue", request, DueResponse.parser())
+    suspend fun due(request: DueRequest): DueResponse = query(EnginePolicy.cachedDue, request, DueResponse.parser())
 
     suspend fun identify(request: IdentifyRequest): IdentifyResponse =
-        cached("CachedIdentify", request, IdentifyResponse.parser())
+        query(EnginePolicy.cachedIdentify, request, IdentifyResponse.parser())
 
-    private suspend fun <T : MessageLite> unary(
-        method: String,
-        request: MessageLite,
-        parser: Parser<T>,
-        timeoutMs: Long = 8_000,
-    ): T = said(method, request, parser, timeoutMs).value
-
-    /** Of the app's engine or the server's. */
-    private suspend fun <T : MessageLite> said(
-        method: String,
-        request: MessageLite,
-        parser: Parser<T>,
-        timeoutMs: Long,
-        isLiveOnly: Boolean = false,
-    ): Answered<T> {
-        suspend fun there() =
-            withTimeoutOrNull(timeoutMs) { call(method, request, parser, streaming = false).single() }
-                ?: throw KanteException(4, "The journey request timed out.")
-        val sides = sides ?: return Answered(there(), false)
-        val vias = (request as? PlanRequest)?.viaCount ?: 0
-        val requestBytes = withContext(Dispatchers.Default) { request.toByteArray() }
-        return sides.answer(
-            method,
-            requestBytes,
-            vias = vias,
-            isLiveOnly = isLiveOnly,
-            read = { parser.parseBuffer(it) },
-            there = ::there,
-        )
-    }
-
-    private fun <T : MessageLite> call(
-        method: String,
-        message: MessageLite,
-        parser: Parser<T>,
-        streaming: Boolean,
-    ): Flow<T> = callbackFlow {
-        val request =
-            Request.Builder()
-                .url(service.newBuilder().addPathSegment(method).build())
-                .header("X-Grpc-Web", "1")
-                .header("X-User-Agent", "santiago-android/1")
-                .header("Accept", GRPC_WEB)
-                .header("Cache-Control", "no-store")
-                .post(GrpcBody(message))
-                .build()
-        val call = client.newCall(request)
-        call.enqueue(
-            object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    close(KanteException.from(e))
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    try {
-                        response.use { reply ->
-                            val trusted =
-                                syncClock &&
-                                    reply.handshake != null &&
-                                    reply.cacheResponse == null &&
-                                    reply.networkResponse?.request?.url == request.url &&
-                                    reply.request.url == request.url
-                            val came = if (trusted) EngineClock.elapsedMs() else 0L
-                            val date = if (trusted) reply.headers.getDate("Date")?.time else null
-                            var first = true
-                            reply.readGrpc(parser, streaming) { item ->
-                                // Only decoded frames (a successful final status for unary calls) can set
-                                // time. A vehicle stream supplies a new timestamp on each snapshot.
-                                if (trusted && !call.isCanceled()) {
-                                    if (first && date != null) EngineClock.note(date, came)
-                                    first = false
-                                    val at = if (streaming) EngineClock.elapsedMs() else came
-                                    val t = liveTimestamp(message, item)
-                                    if (t != null && (date == null || abs(t - date - (at - came)) <= 60_000L)) {
-                                        EngineClock.note(t, at)
-                                    }
-                                }
-                                trySendBlocking(item).isSuccess
+    /** The only remote RPCs. A local request has no route into this transport, even on a cold start. */
+    private suspend fun <T : MessageLite> remote(message: MessageLite, parser: Parser<T>, timeoutMs: Long): T {
+        val method =
+            when (message) {
+                is MetaRequest -> "GetMeta"
+                is FormationRequest -> "GetFormation"
+                else -> error("Unsupported remote message")
+            }
+        return withTimeoutOrNull(timeoutMs) {
+            withContext(Dispatchers.IO) {
+                val request =
+                    Request.Builder()
+                        .url(service.newBuilder().addPathSegment(method).build())
+                        .header("X-Grpc-Web", "1")
+                        .header("X-User-Agent", "santiago-android/1")
+                        .header("Accept", GRPC_WEB)
+                        .header("Cache-Control", "no-store")
+                        .post(GrpcBody(message))
+                        .build()
+                suspendCancellableCoroutine<T> { result ->
+                    val call = client.newCall(request)
+                    result.invokeOnCancellation { call.cancel() }
+                    call.enqueue(
+                        object : Callback {
+                            override fun onFailure(call: Call, e: IOException) {
+                                result.resumeWithException(KanteException.from(e))
                             }
-                        }
-                        close()
-                    } catch (e: IOException) {
-                        close(KanteException.from(e))
-                    }
+
+                            override fun onResponse(call: Call, response: Response) {
+                                try {
+                                    val value = response.use { reply ->
+                                        val trusted =
+                                            syncClock &&
+                                                reply.handshake != null &&
+                                                reply.cacheResponse == null &&
+                                                reply.networkResponse?.request?.url == request.url &&
+                                                reply.request.url == request.url
+                                        val came = if (trusted) EngineClock.elapsedMs() else 0L
+                                        val date = if (trusted) reply.headers.getDate("Date")?.time else null
+                                        reply.readGrpc(parser).also {
+                                            if (date != null && !call.isCanceled()) EngineClock.note(date, came)
+                                        }
+                                    }
+                                    result.resume(value)
+                                } catch (e: IOException) {
+                                    result.resumeWithException(KanteException.from(e))
+                                }
+                            }
+                        },
+                    )
                 }
-            },
-        )
-        // Cancelling a type-ahead search, changing the viewport or leaving the map immediately
-        // abandons queued work and interrupts any socket read. Never wait for the next frame.
-        awaitClose { call.cancel() }
+            }
+        } ?: throw KanteException(4, "The journey request timed out.")
     }
-        .buffer(1)
-        .flowOn(Dispatchers.IO)
 }
 
 /** Parses a direct or heap [ByteBuffer] without copying its bytes into an intermediate [ByteArray]. */

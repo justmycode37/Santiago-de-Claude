@@ -1,5 +1,4 @@
-// The engine in the browser: a worker that answers its questions as the server does, with the server's live data. What is to be done when is said by its
-// session (local-engine.ts); here are the network, and the files that are kept for the time without it.
+// Rust computes every query. The worker loads session files and keeps them for offline use.
 import * as kanteProgram from 'kante-program';
 import type { EngineAsk, EngineSaid } from './engine-rpc.ts';
 import { runEngine, steadyClock, type Got, type Program, type Task } from './local-engine.ts';
@@ -141,7 +140,6 @@ function told({ kind, id, text, code, live, soon, data }: Task): void {
   if (kind === 'done') answer({ done: data! }, [data!.buffer as ArrayBuffer]);
   else if (kind === 'refused') answer({ code, message: text });
   else if (kind === 'none') answer({ later: /Later$/.test(code), noPaths: /^Paths/.test(code) });
-  else if (kind === 'servers') answer({ elsewhere: true });
   else if (kind === 'open')
     void read('meta')
       .then((r) => r?.arrayBuffer())
@@ -180,7 +178,7 @@ async function start(wasm: string, again: boolean): Promise<void> {
   engine.say(() => session.front(true, clock()));
   hear = (m) =>
     engine!.say(() => {
-      if (m.type === 'ask') asked.add(m.id), session.ask(m.id, m.method, m.request, m.alone, clock());
+      if (m.type === 'ask') asked.add(m.id), session.ask(m.id, m.method, m.request, true, clock());
       else if (m.type === 'prepare') session.prepare(m.request, true, clock());
       else if (m.type === 'abort') asked.delete(m.id), session.cancel(m.id, clock());
     });

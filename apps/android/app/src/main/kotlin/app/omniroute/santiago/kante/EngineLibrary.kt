@@ -1,13 +1,12 @@
 package app.omniroute.santiago.kante
 
-import android.util.Log
 import java.io.File
 import java.nio.ByteBuffer
 
 /**
- * The team's engine as it runs in the app: the server's own answering code over those parts of the timetable and the
- * map that a question needs, with all that goes on round it (engine/rust/crates/client). It is told what happened, and
- * says what is to be done ([next]). Used by one at a time ([LocalEngine]). Times are in ms, of [EngineClock.elapsedMs].
+ * The shared Rust client handles transit queries using those parts of the timetable and the map that a question needs,
+ * with all that goes on round it (engine/rust/crates/client). It is told what happened, and says what is to be done
+ * ([next]). Used by one at a time ([LocalEngine]). Times are in ms, of [EngineClock.elapsedMs].
  */
 internal interface EngineSession {
     fun front(on: Boolean, now: Long)
@@ -92,7 +91,7 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
                 KanteNative.next(handle, now, said)
             } catch (_: OutOfMemoryError) {
                 // (no memory for an answer: there is none; and the rest it can do without)
-                if (said[0] in SAID..SERVERS) {
+                if (said[0] in SAID..NOT_NOW) {
                     val answer = if (said[0] == NOT_NOW) notNow(said[1]) else LocalEngine.Answer.None
                     return EngineTask.Said(said[2], answer)
                 }
@@ -138,7 +137,6 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
             }
             7L -> EngineTask.Said(id, LocalEngine.Answer.Refused(code.toInt(), text()))
             NOT_NOW -> EngineTask.Said(id, notNow(code))
-            SERVERS -> EngineTask.Said(id, LocalEngine.Answer.Servers)
             10L -> EngineTask.Is(LocalEngine.State.entries[code.toInt()])
             11L -> EngineTask.Tidy(text())
             12L -> EngineTask.Log(text())
@@ -160,18 +158,17 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
     companion object {
         private const val SAID = 6L
         private const val NOT_NOW = 8L
-        private const val SERVERS = 9L
         private const val ENDED = 13L
         private val EMPTY_BYTES = ByteArray(0)
         private val EMPTY_BUFFER: ByteBuffer = ByteBuffer.allocate(0).asReadOnlyBuffer()
 
-        /** False only in debug builds compiled without the engine library for this ABI. */
+        /** Plain JVM tests install the shared Rust executable instead of loading Android JNI. */
         val isThere by lazy {
             try {
                 System.loadLibrary("kanteengine")
                 true
             } catch (_: UnsatisfiedLinkError) {
-                Log.i("Engine", "This build has no engine of its own")
+                // This probe also runs before Android services are available, including on a plain JVM.
                 false
             }
         }
@@ -179,8 +176,7 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
         /**
          * [folder]: where it keeps what it unpacks of the timetable, read from there without taking memory of the app.
          * [noted]: what [EngineTask.Note] said another time. [threads]: worker threads for the engine. [ways]: how much
-         * of the map one question may need, beyond which it is the server's (or estimated); 0: as much as the engine
-         * finds right.
+         * of the map one question may need before estimating walks. With zero, use as much as the engine finds right.
          */
         fun open(folder: File, noted: ByteArray?, threads: Int, ways: Int, now: Long): EngineSession? {
             if (!isThere) return null

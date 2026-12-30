@@ -2,8 +2,12 @@
 import XCTest
 @testable import Santiago
 
-/// "sharedPlace, sharedIn" of apps/web/tests/test_places_storage.mts, on the Swift port.
+/// The same shares as apps/web/tests/test_places_storage.mts through the Swift adapter.
 final class SharedPlaceTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     typealias Shared = SharedPlace.Shared
     private func t(_ s: String) -> Shared {
         Shared(text: s)
@@ -180,6 +184,12 @@ final class SharedPlaceTests: XCTestCase {
         XCTAssertEqual(SharedPlace(t("Bern, ;;–- "))?.q, "Bern")
         XCTAssertEqual(SharedPlace(t("Bern;;, Bar -;"))?.q, "Bern;;, Bar")
         XCTAssertEqual(SharedPlace(t("\(mg)46.948,7.4474?!.."))?.at, LatLon(lat: 46.948, lon: 7.4474))
+    }
+
+    func testPublishedPlaceInAMessage() {
+        let hash = "#go=share&text=geo%3A47.37%2C8.54"
+        XCTAssertEqual(SharedPlace(t(SharedJourney.webApp + hash))?.at, LatLon(lat: 47.37, lon: 8.54))
+        XCTAssertNil(SharedPlace(t("https://example.org/" + hash)))
     }
 
     func testLinksIntoTheApp() {

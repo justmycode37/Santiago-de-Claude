@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A83702820E153D75866C0681 /* RuleName.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F45196BF831C3B220B30FA6 /* RuleName.swift */; };
+		B2A9198E386251817291357A /* KanteEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 8474B94809FBCD8349B6CCCB /* KanteEngine */; };
 		087A99FAA7DA8838E19934AD /* KanteEngine in Frameworks */ = {isa = PBXBuildFile; productRef = AB32088C3F8CF85ECFCF2BF6 /* KanteEngine */; };
 		0CFE1034F81C362B2C83891F /* SharedPlace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93B3268710D4C042ECCE75B6 /* SharedPlace.swift */; };
 		0D018DE1F0BEFAF6A90F24EC /* AppSymbol.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC152FAF868CA14758D39599 /* AppSymbol.swift */; };
@@ -26,7 +28,7 @@
 		E8726766ED5254272BD537F4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 986E25776D50C0DA52010C9F /* Assets.xcassets */; };
 		EFB947217F7EEB67F0756139 /* MapLibre in Frameworks */ = {isa = PBXBuildFile; productRef = 1A7FBA33995D1F1CF0AD1F52 /* MapLibre */; };
 		F06BE7381EE5F193D29817A8 /* Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFB53E497B78145FC230AF3D /* Palette.swift */; };
-		F1B83CA61ADFB1978F3B3A80 /* Rx.swift in Sources */ = {isa = PBXBuildFile; fileRef = D76139DB823513DE9D516C83 /* Rx.swift */; };
+		F1B83CA61ADFB1978F3B3A80 /* Rules.swift in Sources */ = {isa = PBXBuildFile; fileRef = D76139DB823513DE9D516C83 /* Rules.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -76,6 +78,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		2F45196BF831C3B220B30FA6 /* RuleName.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RuleName.swift; path = Santiago/Kante/RuleName.swift; sourceTree = "<group>"; };
 		043477414660A7706F7304EE /* KanteEngine */ = {isa = PBXFileReference; lastKnownFileType = folder; name = KanteEngine; path = KanteEngine; sourceTree = SOURCE_ROOT; };
 		22B74E4815649A47A21FCF64 /* platforms.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; name = platforms.bin; path = Santiago/Resources/Data/Stops/platforms.bin; sourceTree = "<group>"; };
 		3CF1337D4E80BC8219AB117F /* PlatformPack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlatformPack.swift; path = Santiago/Core/Model/PlatformPack.swift; sourceTree = "<group>"; };
@@ -91,7 +94,7 @@
 		AC152FAF868CA14758D39599 /* AppSymbol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppSymbol.swift; path = Santiago/App/Model/AppSymbol.swift; sourceTree = "<group>"; };
 		CFB53E497B78145FC230AF3D /* Palette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Palette.swift; path = Santiago/Design/Palette.swift; sourceTree = "<group>"; };
 		D67C3B1F5DAA0AC0134FFBB2 /* Symbols.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Symbols.swift; path = Santiago/Design/Symbols.swift; sourceTree = "<group>"; };
-		D76139DB823513DE9D516C83 /* Rx.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Rx.swift; path = Santiago/Search/Model/Rx.swift; sourceTree = "<group>"; };
+		D76139DB823513DE9D516C83 /* Rules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Rules.swift; path = Santiago/Kante/Rules.swift; sourceTree = "<group>"; };
 		DFC5552B5C6F642C278A2B70 /* SantiagoShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SantiagoShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		E634A665D6732060B401E3EC /* SantiagoTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SantiagoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -126,7 +129,6 @@
 				Intents/OpenIntents.swift,
 				Intents/OutsideEntities.swift,
 				Model/OutsideJourney.swift,
-				Model/OutsideTrip.swift,
 				Model/OutsideWay.swift,
 				Model/StopSearch.swift,
 				Model/TripNow.swift,
@@ -212,6 +214,14 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		E8AAAA89B0F97ED2CA191D86 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B2A9198E386251817291357A /* KanteEngine in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		9A81090E9633C3905ED47AC1 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -247,7 +257,8 @@
 				CFB53E497B78145FC230AF3D /* Palette.swift */,
 				3CF1337D4E80BC8219AB117F /* PlatformPack.swift */,
 				22B74E4815649A47A21FCF64 /* platforms.bin */,
-				D76139DB823513DE9D516C83 /* Rx.swift */,
+				D76139DB823513DE9D516C83 /* Rules.swift */,
+				2F45196BF831C3B220B30FA6 /* RuleName.swift */,
 				56DF4D5C741011034D765604 /* SearchSupport.swift */,
 				93B3268710D4C042ECCE75B6 /* SharedPlace.swift */,
 				7565F1997691CA03B9574278 /* ShareScreen.swift */,
@@ -338,6 +349,7 @@
 			buildConfigurationList = 57ABBC103F4D4B37789239F5 /* Build configuration list for PBXNativeTarget "SantiagoShare" */;
 			buildPhases = (
 				5346959D939E44615D8361DA /* Sources */,
+				E8AAAA89B0F97ED2CA191D86 /* Frameworks */,
 				865E92B7477DE6CB2A0FC5F9 /* Resources */,
 			);
 			buildRules = (
@@ -350,6 +362,7 @@
 			);
 			name = SantiagoShare;
 			packageProductDependencies = (
+				8474B94809FBCD8349B6CCCB /* KanteEngine */,
 			);
 			productName = SantiagoShare;
 			productReference = DFC5552B5C6F642C278A2B70 /* SantiagoShare.appex */;
@@ -508,7 +521,8 @@
 				3214CE6B7621EB886DA4F319 /* LineColors.swift in Sources */,
 				BFC15BCDA9410FAB7230ECAE /* Palette.swift in Sources */,
 				882C455BEAB08868246695DF /* PlatformPack.swift in Sources */,
-				F1B83CA61ADFB1978F3B3A80 /* Rx.swift in Sources */,
+				F1B83CA61ADFB1978F3B3A80 /* Rules.swift in Sources */,
+				A83702820E153D75866C0681 /* RuleName.swift in Sources */,
 				80AA87E5C7422D93945E40AA /* SearchSupport.swift in Sources */,
 				0CFE1034F81C362B2C83891F /* SharedPlace.swift in Sources */,
 			);
@@ -610,6 +624,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.omniroute.santiago.share;
 				PRODUCT_NAME = SantiagoShare;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) SANTIAGO_SHARE";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -740,6 +755,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.omniroute.santiago.share;
 				PRODUCT_NAME = SantiagoShare;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) SANTIAGO_SHARE";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -987,6 +1003,10 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		8474B94809FBCD8349B6CCCB /* KanteEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = KanteEngine;
+		};
 		02D8639F720BFF389203BB59 /* SwiftProtobuf */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 3A5110E4BE69D3A0C9AC96CC /* XCRemoteSwiftPackageReference "swift-protobuf" */;

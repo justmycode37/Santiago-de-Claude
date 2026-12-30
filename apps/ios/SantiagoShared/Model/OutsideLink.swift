@@ -16,7 +16,6 @@ nonisolated enum OutsideLink: Hashable, Sendable {
     case search(String)
 
     static let scheme = "santiago"
-    private static let start = "#go="
     static let maxText = 120
 
     var hash: String {
@@ -37,50 +36,4 @@ nonisolated enum OutsideLink: Hashable, Sendable {
         }
     }
     var url: URL { URL(string: "\(Self.scheme)://open\(hash)")! }
-
-    /// nil for any other hash, and for one whose id is not one.
-    init?(hash: String) {
-        guard hash.hasPrefix(Self.start) else { return nil }
-        let parts = hash.dropFirst(Self.start.count).split(
-            separator: "&",
-            maxSplits: 1,
-            omittingEmptySubsequences: false
-        ).map(String.init)
-        func value(_ name: String) -> String? {
-            parts.count > 1 && parts[1]
-                .hasPrefix(name + "=") ? String(parts[1].dropFirst(name.count + 1)) : nil
-        }
-        func id(_ longest: Int) -> String? {
-            value("id")
-                .flatMap { s in
-                    !s.isEmpty && s.count <= longest && s
-                        .allSatisfy { $0.isASCII && ($0.isNumber || $0.isLowercase) } ? s : nil
-                }
-        }
-        switch (parts[0], parts.count) {
-        case ("home", 1): self = .home
-        case ("work", 1): self = .work
-        case ("departures", 1): self = .departures
-        case ("board", 2):
-            guard let n = value("id"), OutsideStop.isNumber(n) else { return nil }
-            self = .board(n)
-        case ("recent", 2):
-            guard let id = id(16) else { return nil }
-            self = .recent(id)
-        case ("saved", 2):
-            guard let id = id(40) else { return nil }
-            self = .saved(id)
-        case ("journey", 2):
-            // (a UUID, in capitals)
-            guard let id = value("id"), !id.isEmpty, id.count <= 40,
-                  id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else { return nil }
-            self = .journey(id)
-        case ("search", 1): self = .search("")
-        case ("search", 2):
-            guard let q = value("q")?.replacingOccurrences(of: "+", with: " ").removingPercentEncoding
-            else { return nil }
-            self = .search(String(q.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxText)))
-        default: return nil
-        }
-    }
 }
