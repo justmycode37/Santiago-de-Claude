@@ -57,11 +57,13 @@ async function loadData() {
   ]);
 }
 const [{ open }] = await Promise.all([
-  load(import.meta.url, () => import('../station3d-solid.ts')),
+  load(import.meta.url, () => import('../station3d-solid.ts')).catch((e) =>
+    fail('The 3D view didn’t load', 'Check your connection, then try again.', e),
+  ),
   loadData().catch((e) =>
     fail('No 3D model for this station', 'Its plan did not load. Check your connection, then try again.', e),
   ),
-]).catch((e) => fail('The 3D view didn’t load', 'Check your connection, then try again.', e));
+]);
 const model = window.STATION3D![key],
   solid = window.STATION3D_SOLID![key];
 const end1 = (t: string): StationRouteEndpoint | null => {
