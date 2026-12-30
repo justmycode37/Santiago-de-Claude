@@ -560,7 +560,9 @@ final class MapModel {
             here = (host?.stand.take(f) ?? c, accuracy)
         }
         host?.travellerChanged()
-        guard Self.switzerland.contains(c) else { return }
+        let isOnTheMap = Self.switzerland.contains(c)
+        keeper.place(c, speed: speed, isKept: isOnTheMap)
+        guard isOnTheMap else { return }
         if !viewChosen {
             // (there is no map yet: it begins at the last place there was until then)
             if host == nil { start = (c, 15) } else {
@@ -568,7 +570,6 @@ final class MapModel {
                 run { $0.open(at: c) }
             }
         }
-        keeper.place(c, speed: speed)
         if Date().timeIntervalSince(savedAt) > 30 {
             savedAt = Date()
             defaults.set(

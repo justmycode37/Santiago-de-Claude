@@ -34,6 +34,7 @@ import app.omniroute.santiago.incoming.embeddedJourney
 import app.omniroute.santiago.kante.EngineInFront
 import app.omniroute.santiago.live.EngineReady
 import app.omniroute.santiago.map.BaseMap
+import app.omniroute.santiago.map.MapFiles
 import app.omniroute.santiago.map.MapStyles
 import app.omniroute.santiago.map.StyleKey
 import app.omniroute.santiago.now.NowCache
@@ -234,7 +235,10 @@ class MainActivity : ComponentActivity() {
         if (model.ready) model.library.refreshTrips()
         // Kept with a position: gone after 12 hours or without the permission, also when Now is never opened again.
         if (hasLocation()) NowCache.of(this).dropExpired((System.currentTimeMillis() / 1000).toInt())
-        else NowCache.clear(this)
+        else {
+            NowCache.clear(this)
+            MapFiles.of(this).forget()
+        }
     }
 
     private suspend fun observePositionDemand() {

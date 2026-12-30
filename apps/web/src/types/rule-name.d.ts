@@ -18,6 +18,7 @@ export type RuleName =
   | 'journey'
   | 'line'
   | 'live'
+  | 'map-files'
   | 'motion'
   | 'now'
   | 'own'

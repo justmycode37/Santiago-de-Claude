@@ -48,6 +48,8 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.module.http.HttpRequestUtil
+import org.maplibre.android.offline.OfflineManager
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.FillExtrusionLayer
 import org.maplibre.android.style.layers.Property
@@ -289,6 +291,9 @@ internal class MapSurface(
 
     init {
         MapLibre.getInstance(context.applicationContext)
+        // The layers over the map read the engine's own tiles: loaded and kept once, and forgotten with them.
+        HttpRequestUtil.setOkHttpClient(MapFiles.of(context).client)
+        OfflineManager.getInstance(context).setMaximumAmbientCacheSize(0, null)
         val opts =
             MapLibreMapOptions.createFromAttributes(context)
                 .camera(initial)

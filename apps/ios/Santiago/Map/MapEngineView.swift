@@ -169,9 +169,9 @@
             loads[id] = Task { [weak self] in
                 var file: Data?, hasFailed = false
                 do {
-                    let (data, answer) = try await URLSession.shared.data(from: url)
+                    let (data, answer) = try await MapFiles.shared.file(url)
                     // (a file of the app's own has no status: it is there, or reading it throws)
-                    let status = url.isFileURL ? 200 : (answer as? HTTPURLResponse)?.statusCode ?? 0
+                    let status = url.isFileURL ? 200 : answer
                     if (200 ..< 300).contains(status), status != 204 { file = data }
                     hasFailed = status >= 500 || status == 429
                 } catch {

@@ -149,7 +149,8 @@ final class MapHost: NSObject {
         map.showsLogoView = false // (`MapCredit` says who it is from, MapControls has the compass)
         map.showsAttributionButton = false
         map.showsCompassView = false
-        MLNOfflineStorage.shared.setMaximumAmbientCacheSize(MapStyle.kept) { _ in }
+        MLNOfflineStorage.shared.setMaximumAmbientCacheSize(MapTiles.kept) { _ in }
+        model.keeper.tidy()
         place(Camera(center: model.start.center, zoom: model.start.zoom, heading: 0, pitch: 0))
         // Views over the map go with it only while MapLibre sends its frames together with UIKit's: it does as long as it has an
         // annotation with a view of its own. This one is never seen.

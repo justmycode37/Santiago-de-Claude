@@ -18,6 +18,7 @@ nonisolated enum RuleName: String, Sendable {
     case journey = "journey"
     case line = "line"
     case live = "live"
+    case mapFiles = "map-files"
     case motion = "motion"
     case now = "now"
     case own = "own"

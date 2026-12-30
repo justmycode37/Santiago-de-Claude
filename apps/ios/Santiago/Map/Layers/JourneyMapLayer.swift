@@ -123,11 +123,11 @@ final class JourneyMapLayer: MapLayer {
             lead.go(to: progress, now: CACurrentMediaTime())
             if isFollowed, let parts {
                 app.map.keeper.journey(journey.id) {
-                    MapKept.journey(
-                        rides: parts.lines.filter { $0.kind == .ride }.map(\.coordinates),
-                        walks: parts.lines.filter { $0.kind != .ride }.map(\.coordinates),
+                    MapFilesWire.Journey(
+                        rides: parts.lines.filter { $0.kind == .ride }.map { .line($0.coordinates) },
                         stops: parts.legs.flatMap { [$0.calls.first, $0.calls.last] }
-                            .compactMap { $0.map { CLLocationCoordinate2D(pair: $0.at) } }
+                            .compactMap { $0.map { .init(CLLocationCoordinate2D(pair: $0.at)) } },
+                        walks: parts.lines.filter { $0.kind != .ride }.map { .line($0.coordinates) }
                     )
                 }
             }

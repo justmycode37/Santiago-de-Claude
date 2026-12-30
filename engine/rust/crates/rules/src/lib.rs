@@ -14,6 +14,7 @@ pub fn application_schema() -> Value {
     schema["live"] = live::schema();
     schema["join"] = join::schema();
     schema["timeline"] = timeline::schema();
+    schema["map-files"] = map_files::schema();
     schema
 }
 
@@ -34,6 +35,7 @@ mod indoor;
 mod join;
 mod journey;
 mod live;
+mod map_files;
 use kante_line as line;
 mod motion;
 mod now;
@@ -89,6 +91,7 @@ enum Question {
     Live(live::Question),
     Journey(journey::Question),
     Line(line::Question),
+    MapFiles(map_files::Question),
     Motion(motion::Question),
     Now(now::Question),
     Own(own::Question),
@@ -146,6 +149,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Join(q)) => Ok(join::answer(q)),
         Ok(Question::Journey(q)) => Ok(q.answer()),
         Ok(Question::Line(q)) => Ok(q.answer()),
+        Ok(Question::MapFiles(q)) => Ok(q.answer()),
         Ok(Question::Motion(q)) => q.answer().map_err(|e| e.to_string()),
         Ok(Question::Now(q)) => Ok(now::answer(q)),
         Ok(Question::Own(q)) => own::answer(q),
