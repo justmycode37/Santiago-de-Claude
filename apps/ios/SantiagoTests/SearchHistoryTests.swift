@@ -259,15 +259,14 @@ final class SearchHistoryTests: XCTestCase {
         """
         d.set(Data(bad.utf8), forKey: SearchHistory.key)
         let h = SearchHistory(defaults: d)
-        XCTAssertTrue(h.recent(10).isEmpty)
+        XCTAssertEqual(h.recent(10).map(\.item.title), ["Good"])
         h.record(place: zurich)
-        XCTAssertEqual(d.data(forKey: SearchHistory.key), Data(bad.utf8))
+        XCTAssertEqual(Set(SearchHistory(defaults: d).recent(10).map(\.item.title)), ["Good", zurich.title])
         d.set(Data("{not json".utf8), forKey: SearchHistory.key)
         let h2 = SearchHistory(defaults: d)
         XCTAssertEqual(h2.count, 0)
         h2.record(place: place("After", (7, 46)), now: t0)
-        XCTAssertEqual(h2.count, 0)
-        XCTAssertEqual(d.data(forKey: SearchHistory.key), Data("{not json".utf8))
+        XCTAssertEqual(SearchHistory(defaults: d).recent(10).map(\.item.title), ["After"])
     }
 
     func testTheSwitch() {
