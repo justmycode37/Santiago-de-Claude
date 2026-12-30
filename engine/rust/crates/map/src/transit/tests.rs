@@ -16,22 +16,26 @@ fn frame(layer: &mut Transit, z: f64, now: f64) -> (usize, bool) {
         size: DVec2::new(390., 800.),
         covered: [0., 0., 0., 200.],
     };
-    let mut letters = Letters::new();
+    let (scene, animate) = picture(layer, &camera, now);
+    (scene.below.len() + scene.quads.len() + scene.top.len(), animate)
+}
+fn picture(layer: &mut Transit, camera: &Camera, now: f64) -> (crate::layers::Scene, bool) {
     let mut scene = crate::layers::Scene::default();
     let animate = layer.draw(&mut Frame {
-        camera: &camera,
-        eye: Eye::new(&camera, None),
+        camera,
+        eye: Eye::new(camera, None),
         below: false,
         now,
         dark: false,
         ratio: 2.,
-        letters: &mut letters,
+        letters: &mut Letters::new(),
         scene: &mut scene,
         art: &Art::default(),
         files: &mut vec![],
+        tiles: &Default::default(),
     });
     assert!(scene.taken.iter().flatten().all(|p| p.is_finite()));
-    (scene.below.len() + scene.quads.len(), animate)
+    (scene, animate)
 }
 fn update(t: &mut Transit, v: Value) {
     assert!(t.update(&v.to_string()));
@@ -250,24 +254,13 @@ fn lines_lie_on_the_ground_and_marks_stand_over_it() {
         size: DVec2::new(390., 800.),
         covered: [0.; 4],
     };
-    let (mut letters, mut scene) = (Letters::new(), crate::layers::Scene::default());
-    let eye = Eye::new(&c, None);
-    let (camera, letters, scene_) = (&c, &mut letters, &mut scene);
-    let (art, files, scene_) = (&Art::default(), &mut vec![], scene_);
-    t.draw(&mut Frame {
-        camera,
-        eye,
-        below: false,
-        now: 0.,
-        dark: false,
-        ratio: 2.,
-        letters,
-        scene: scene_,
-        art,
-        files,
-    });
+    let (scene, _) = picture(&mut t, &c, 0.);
     assert!(!scene.below.is_empty() && !scene.quads.is_empty() && scene.quiet);
     // (24 m are 29.4 points here)
     let [l, u, r, d] = scene.taken[0];
     assert!((r - l - 29.4).abs() < 0.2 && (l + r - 390.).abs() < 0.1 && (u + d - 800.).abs() < 0.1);
+    // On a ground of the host's it lays the line itself, and the marks stay.
+    update(&mut t, json!({"laid":true}));
+    let (scene, _) = picture(&mut t, &c, 1.);
+    assert!(scene.below.is_empty() && !scene.quads.is_empty());
 }

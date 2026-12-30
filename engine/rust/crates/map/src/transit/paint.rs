@@ -435,7 +435,7 @@ impl<'a> Scene<'a> {
                         hit.label = Some(label);
                     }
                     if m.rail {
-                        f.reserve_first(label.0.map(|x| x as f32));
+                        f.reserve_name(label.0.map(|x| x as f32));
                     }
                     taken.push(label);
                     next.insert(id, i);

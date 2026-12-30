@@ -162,7 +162,8 @@ fn samples(device: &wgpu::Device, label: &str, size: [u32; 2], format: wgpu::Tex
         sample_count: SAMPLES,
         dimension: wgpu::TextureDimension::D2,
         format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        // (never read again: a phone's chip has them in its own memory alone)
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TRANSIENT_ATTACHMENT,
         view_formats: &[],
         texture_binding_view_dimension: None,
     });

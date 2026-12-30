@@ -5,7 +5,7 @@ import * as maplibregl from 'maplibre-gl';
 import { Station3D, stationRouter } from '../station3d.ts';
 import { clamp, cumKm, distKm, mercX, mercY, metresPerPixel, projectOnto, tileKey, tilesInBox } from '../geo.ts';
 import { mk } from '../dom.ts';
-import { engine, map } from './map.ts';
+import { engine, map, transportSource } from './map.ts';
 import { publicMap } from './search-map.ts';
 import { PLATFORMS, addMapTap, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { lineColor, lineLabel, lineVars, isRide, type LineLike } from './journey-steps.ts';
@@ -51,6 +51,7 @@ import { lookIs13 } from '../shell/look.ts';
 import { isCovered, when3dWanted } from './map13-pace.ts';
 import { load } from '../lazy.ts';
 import { OWN, ownDrawn, ownKey, ownMap, ownOn } from './own-vehicle.ts';
+import { hallsInSight, isUnder } from './halls.ts';
 import type { Coach, Tunnels } from './traffic.ts';
 
 export interface LiveVehicle extends Omit<Vehicle, 'way' | 'behind' | 'onward'> {
@@ -711,7 +712,8 @@ function drive() {
   if (!zero || distKm(zero, c) > 2) zero = c;
   tunnels.begin(now, new Set(placed.map((P) => P.k)));
   railChanging = false;
-  const place = layer.round(zero),
+  const halls = hallsInSight(map, transportSource()),
+    place = layer.round(zero),
     away = new Map<string, boolean[]>(),
     coaches = placed.flatMap((P, i) => {
       const { v, s, make, k } = P,
@@ -733,7 +735,14 @@ function drive() {
         },
         place,
         layer.drawnWidth(make, zoom, pxPerM),
-        tunnels.of(k, P.cars ? P.tunnel : [false]),
+        tunnels.of(
+          k,
+          P.cars
+            ? make.road || v.line.mode === Mode.TRAM
+              ? P.tunnel
+              : P.tunnel.map((t, j) => t || isUnder(P.cars![j], halls))
+            : [false],
+        ),
       );
       const gone = lookInto?.(parts, zero!);
       if (gone) {

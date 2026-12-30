@@ -57,14 +57,17 @@ the differences between the native map and the web renderer.
 
 The following sections describe the web renderer.
 
+The ground itself, its land and its relief are the map engine's ([map-engine.md](map-engine.md#land)). MapLibre lies
+over it as a clear surface with the 3D layers. It keeps a terrain of its own so that these stand on the land and hide
+behind it.
+
 ## Terrain and a fast tilt (`apps/web/src/app/terrain.ts`)
 
 - **Elevation:** [Mapterhorn](https://mapterhorn.com/attribution)'s open terrain tiles (Terrarium, WebP, 512 px). In
   Switzerland these are swisstopo's swissALTI3D. They are fetched up to zoom 13 (about 6 m a pixel), and heights are
-  exaggerated ×1.3.
-- **Flat and tilted views:** At zero pitch MapLibre renders the vector map directly. Positive pitch switches on the
-  terrain mesh. Directional hillshading reveals slopes on the tilted vector map. Satellite imagery carries its own
-  shadows. At zero pitch, hillshading switches off while the elevation source stays loaded for the next tilt: from
+  true, as the engine's are.
+- **Flat and tilted views:** Positive pitch switches on the terrain mesh. At zero pitch the elevation source stays loaded for
+  the next tilt, by a hillshade layer that is not seen: from
   1.5 s after the map first settles (`warmDem()`), not before, so its tiles (some 200 kB for a phone's screen) do not
   hold up the first map. A tilt before that loads them at once. While the flat map zooms the source is held (`holdDem()`)
   and asks for nothing: a flight across the country fetched megabytes of terrain at every zoom it passed. 1.5 s after the
@@ -210,8 +213,6 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing of them is shipped with t
   feet float there and by Zürich HB, and 5 of 8,600 in Lausanne's Cité (up to 6.5 m: one building by the Pont
   Bessières reaching down into the Flon, where the data and the model disagree by tens of metres); 6 m left 26 there,
   up to 12.7 m. It costs the worker 20–40% more time per cell (10.3 → 12.5 ms to 48 → 56 ms on a desktop).
-  The exaggeration (1.3) still parts neighbours: buildings are drawn to scale on a land 1.3 times as steep, so two
-  standing 10 m apart in height drift 3 m apart (the Polyterrasse's block sits some 4–5 m under the ETH's entrance).
 - **Look:** matte and quiet, in the map's own tones for light and dark; each pixel is lit by the way its face looks
   (the normal from screen-space derivatives, straight up for a face seen edge-on, which has none; the data's normals
   are not loaded), roofs a little darker than walls, darker towards the foot. Buildings rise in with the tilt, the
@@ -431,7 +432,7 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
   zoom-12 tiles, 4.3 MB in all; only the tiles under the loaded base-map tiles are fetched, each once (a failed one
   again after 30 s at the earliest). A drawn bridge takes a measured one of its kind (a railway's or a road's; a tram's
   either) when at least 70% of its points lie within 6 m of it, running its way (`matchReal()`). The measured heights are kept as they rise and fall along the bridge
-  (×1.3, as the terrain) and set on the drawn ground at the bridge's solid ends, so they meet the land however the
+  and set on the drawn ground at the bridge's solid ends, so they meet the land however the
   two heights differ. The shift at a solid end goes to none toward an end that is not solid (a tunnel's, as by the
   Reuss in Lucerne, whose mouth is not the ground the shift was made for: kept throughout, it put the deck in the
   river); with no solid end the measured heights are used as they are. Along the bridge the deck is never drawn

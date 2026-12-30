@@ -1,6 +1,6 @@
 //! The map: what it needs, what it has, and what of it is drawn in a frame. It knows neither the network nor the clock
 //! nor threads: the host brings files and time, and runs its jobs where it likes.
-use crate::build::{make, Built, Run, Sign, SignKind, What};
+use crate::build::{make, Built, House, Run, Sign, SignKind, What};
 use crate::camera::{Camera, TileId};
 use crate::gpu::{Aerial, Cell, Draw, Frame, Gpu, Ground, Picture, Tile, TileMesh, CELL};
 use crate::land::{self, Eye, Heights, Land, Shade};
@@ -50,14 +50,15 @@ enum Need {
     File(String),
 }
 
-enum Slot {
+pub(crate) enum Slot {
     /// The files so far, one for each source.
     Loading(Vec<Option<Option<Vec<u8>>>>),
     Building,
     Here(Box<Ready>),
 }
 
-struct Ready {
+pub(crate) struct Ready {
+    houses: Vec<House>,
     mesh: Option<TileMesh>,
     runs: Vec<Run>,
     signs: Vec<Sign>,
@@ -80,7 +81,7 @@ impl Job {
     }
 }
 
-type Tiles = FxHashMap<TileId, Slot>;
+pub(crate) type Tiles = FxHashMap<TileId, Slot>;
 /// When each was last seen. (`None`: there is none, and there will be none.)
 type Photos = FxHashMap<TileId, (u64, Option<wgpu::BindGroup>)>;
 
@@ -121,6 +122,8 @@ pub struct Map {
     written: Option<(f64, usize, bool, bool, bool)>,
     /// The host draws the bridges in 3D.
     bridges: bool,
+    /// The host covers the ground wholly with its own, and writes the names itself.
+    hides: [bool; 2],
     letters: Letters,
     sprite: Sprite,
     sprite_files: [Option<Vec<u8>>; 2],
@@ -186,6 +189,7 @@ impl Map {
             rows: vec![],
             written: None,
             bridges: false,
+            hides: [false; 2],
             letters: Letters::new(),
             sprite: Sprite::default(),
             sprite_files: [None, None],
@@ -221,6 +225,12 @@ impl Map {
         if channel == "land" {
             let Ok(on) = serde_json::from_str(json) else { return false };
             self.has_land = on;
+            return true;
+        }
+        if channel == "hides" {
+            let Ok(hides) = serde_json::from_str(json) else { return false };
+            self.hides = hides;
+            (self.signs_changed, self.chosen) = (true, None);
             return true;
         }
         if channel == "bridges" {
@@ -275,7 +285,10 @@ impl Map {
     pub fn set_upper(&mut self, gpu: Option<Gpu>) {
         self.upper = gpu;
         if let Some(gpu) = &mut self.upper {
-            gpu.sprite(&self.sprite);
+            // (else it gets it with the other, as soon as it comes)
+            if self.sprite.is_here {
+                gpu.sprite(&self.sprite);
+            }
             gpu.letters(&self.letters.pixels, [0, SHEET]);
             // (their pixels are not kept: they are asked for again as they are seen)
             self.art.forget();
@@ -471,7 +484,7 @@ impl Map {
         }
         let mesh = (!built.indices.is_empty()).then(|| self.gpu.mesh(&built.vertices, &built.indices));
         let kinds = built.sign_kinds.into_iter().map(Arc::new).collect();
-        let ready = Ready { mesh, runs: built.runs, signs: built.signs, kinds, used: self.frame };
+        let ready = Ready { houses: built.houses, mesh, runs: built.runs, signs: built.signs, kinds, used: self.frame };
         self.tiles.insert(id, Slot::Here(Box::new(ready)));
         self.signs_changed = true;
     }
@@ -588,7 +601,7 @@ impl Map {
         self.scene.quads.clear();
         self.scene.top.clear();
         self.scene.taken.clear();
-        self.scene.first.clear();
+        self.scene.names.clear();
         let was_quiet = std::mem::take(&mut self.scene.quiet);
         for &[lon, lat, l, t, r, b] in &self.obstacles {
             if let Some((at, _)) = eye.spot(crate::mercator(lon, lat)) {
@@ -606,6 +619,7 @@ impl Map {
                 ratio: self.ratio,
                 now: self.now,
                 dark: self.style.ground[1] < 0.5,
+                tiles: &self.tiles,
                 scene: &mut self.scene,
                 letters: &mut self.letters,
                 art: &self.art,
@@ -650,13 +664,21 @@ impl Map {
         for (_, id) in old.iter().rev().skip(KEPT) {
             self.photos.remove(id);
         }
-        let anew = if is_on_land { self.lay(&camera) } else { vec![] };
-        self.stale &= is_on_land;
+        if is_on_land {
+            self.keep_land();
+        }
+        let is_hidden = self.hides[0];
+        let anew = if is_on_land && !is_hidden { self.lay(&camera) } else { vec![] };
+        self.stale &= is_on_land && !is_hidden;
         moves |= self.stale;
 
         let shade = Shade::of(self.style.ground[1] < 0.5);
-        let mut quads: Vec<&[Quad]> = vec![&self.scene.below];
-        if self.upper.is_none() {
+        let has_upper = self.upper.is_some();
+        let mut quads: Vec<&[Quad]> = vec![];
+        if !has_upper || !is_hidden {
+            quads.push(&self.scene.below);
+        }
+        if !has_upper {
             quads.extend([&self.quads[..], &self.scene.quads, &self.scene.top]);
         }
         let mut picture = Picture {
@@ -666,7 +688,9 @@ impl Map {
             ..Default::default()
         };
         let (world, zoom) = (camera.world(), camera.zoom as f32);
-        if is_on_land {
+        if is_hidden {
+            // (the picture under it is only as empty as it can be)
+        } else if is_on_land {
             let eye = Eye::new(&camera, Some(&self.land));
             for c in &anew {
                 let (low, side) = c.square();
@@ -722,7 +746,9 @@ impl Map {
     pub fn draw_upper(&mut self, to: &wgpu::TextureView, pixels: [u32; 2]) {
         let frame = self.sizes();
         let Some(gpu) = &mut self.upper else { return };
-        let quads = vec![&self.quads[..], &self.scene.quads, &self.scene.top];
+        // (what lies on the ground is seen on the host's ground too)
+        let below = if self.hides[0] { &self.scene.below[..] } else { &[] };
+        let quads = vec![below, &self.quads[..], &self.scene.quads, &self.scene.top];
         gpu.draw(to, pixels, &Picture { frame, quads, ..Default::default() });
     }
 
@@ -739,14 +765,10 @@ impl Map {
     fn lay(&mut self, camera: &Camera) -> Vec<TileId> {
         let deepest = self.deepest();
         let mut anew = vec![];
-        let (mut again, mut span) = (vec![], None::<[f64; 2]>);
+        let mut again = vec![];
         for c in &self.cells {
             let under = self.land.under(*c);
             let stands = under.map_or(Err(self.land.elevation), |(t, _)| Ok(t));
-            if let Some((_, h)) = under {
-                let [low, high] = h.span.map(f64::from);
-                span = Some(span.map_or([low, high], |s| [s[0].min(low), s[1].max(high)]));
-            }
             let quarters = self.style.photos.as_ref().map(|p| p.tiles(&[*c])).unwrap_or_default();
             let mut holds = FxHasher::default();
             ground_of(&self.tiles, *c, deepest).hash(&mut holds);
@@ -786,29 +808,47 @@ impl Map {
                 anew.push(c);
             }
         }
-        self.land.span = span;
+        let frame = self.frame;
+        let old = self.laid.iter().filter(|(_, l)| l.used < frame).map(|(c, l)| (l.used, *c)).collect();
+        for c in oldest(old, KEPT_CELLS) {
+            self.laid.remove(&c);
+        }
+        anew
+    }
 
+    /// Between which heights the land in sight lies; elevation tiles that are not seen go.
+    fn keep_land(&mut self) {
+        let mut span = None::<[f64; 2]>;
+        for c in &self.cells {
+            if let Some((_, h)) = self.land.under(*c) {
+                let [low, high] = h.span.map(f64::from);
+                span = Some(span.map_or([low, high], |s| [s[0].min(low), s[1].max(high)]));
+            }
+        }
+        self.land.span = span;
         for c in &self.cells {
             if let Some(Some(h)) = self.land.tiles.get_mut(&land::of(*c)) {
                 h.used = self.frame;
             }
         }
         let frame = self.frame;
-        let old = self.laid.iter().filter(|(_, l)| l.used < frame).map(|(c, l)| (l.used, *c)).collect();
-        for c in oldest(old, KEPT_CELLS) {
-            self.laid.remove(&c);
-        }
         let old = (self.land.tiles.iter())
             .filter_map(|(t, h)| h.as_ref().filter(|h| h.used < frame).map(|h| (h.used, *t)))
             .collect();
         for t in oldest(old, KEPT_LAND) {
             self.land.tiles.remove(&t);
         }
-        anew
     }
 
     fn signs(&mut self, eye: &Eye, shown: &[(TileId, TileId)]) -> bool {
         let camera = eye.camera;
+        if self.hides[1] {
+            self.names.forget();
+            self.quads.clear();
+            self.reserved.clone_from(&self.scene.taken);
+            self.signs_changed = false;
+            return false;
+        }
         let moved = self.chosen.is_none_or(|(_, c)| c != *camera);
         let is_due = self.chosen.is_none_or(|(at, _)| self.now - at >= CHOOSE || self.now < at);
         if (moved || self.signs_changed) && is_due {
@@ -900,6 +940,22 @@ fn shown(tiles: &Tiles, wanted: &[TileId]) -> Vec<(TileId, TileId)> {
         }
     }
     out
+}
+
+/// Whether a house stands at a place; `None`: the tile there has not come yet. A style without houses has none.
+pub(crate) fn is_house(tiles: &Tiles, p: DVec2) -> Option<bool> {
+    let deepest = tiles.keys().map(|t| t.z).max()?;
+    let side = f64::from(deepest).exp2();
+    let at = (p * side).max(DVec2::ZERO).as_uvec2();
+    let mut t = TileId { z: deepest, x: at.x, y: at.y };
+    loop {
+        if let Some(Slot::Here(r)) = tiles.get(&t) {
+            let (low, side) = t.square();
+            let spot = ((p - low) / side * f64::from(EXTENT)).as_vec2().into();
+            return Some(r.houses.iter().any(|h| h.holds(spot)));
+        }
+        t = t.parent()?;
+    }
 }
 
 /// The same of a cell of the land, which can be a part of the deepest tile there is.

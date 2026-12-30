@@ -78,6 +78,8 @@ enum Update {
     /// A journey is looked at as a whole.
     Quiet(bool),
     Cover(Cover),
+    /// The host draws the lines on a ground of its own.
+    Laid(bool),
 }
 
 /// Squares of the ground where something of the host's lies: the map writes no names there.
@@ -104,6 +106,7 @@ pub struct Transit {
     reduced: bool,
     quiet: bool,
     cover: Cover,
+    laid: bool,
     hits: Vec<Hit>,
     sides: FxHashMap<String, usize>,
     last: Option<(f64, DVec2)>,
@@ -211,6 +214,7 @@ impl Transit {
             Update::Reduced(b) => self.reduced = b,
             Update::Quiet(b) => self.quiet = b,
             Update::Cover(c) => self.cover = c,
+            Update::Laid(b) => self.laid = b,
         }
         true
     }
@@ -243,7 +247,7 @@ impl Transit {
         let mut scene = Scene::new(&v);
         // (its lines lie on the ground, under the names and what the host builds there)
         pen.below = true;
-        self.route.draw(&v, pen, &mut scene, &self.progress, &self.endpoints);
+        self.route.draw(&v, pen, &mut scene, &self.progress, &self.endpoints, !self.laid);
         pen.below = false;
         // (your own dot is mark enough while you stand at the start)
         let own = |at: Point| self.location.is_some_and(|q| metres(q, at) <= 60.);

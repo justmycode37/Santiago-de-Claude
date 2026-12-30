@@ -19,9 +19,9 @@ pub trait Layer: Send {
 
 pub type Layers = Vec<(&'static str, Box<dyn Layer>)>;
 
+/// In the order they are drawn: the last lies over the others and keeps clear of their names.
 pub fn standard() -> Layers {
     vec![
-        // (the first: what drives leaves the names of the stations free)
         ("transit", Box::<crate::transit::Transit>::default()),
         ("vehicles", Box::<crate::vehicles::Vehicles>::default()),
         ("follow", Box::<crate::vehicles::Vehicles>::default()),
@@ -43,8 +43,8 @@ pub(crate) struct Scene {
     /// What stands over all layers.
     pub top: Vec<Quad>,
     pub taken: Vec<[f64; 4]>,
-    /// What the moving badges leave free, too.
-    pub first: Vec<[f32; 4]>,
+    /// Those of them that are names of layers.
+    pub names: Vec<[f64; 4]>,
     /// A journey is looked at as a whole: the map leaves out its names and what is no help on the way.
     pub quiet: bool,
 }
@@ -73,6 +73,7 @@ pub struct Frame<'a> {
     pub(crate) scene: &'a mut Scene,
     pub art: &'a Art,
     pub(crate) files: &'a mut Vec<String>,
+    pub(crate) tiles: &'a crate::map::Tiles,
 }
 
 impl Frame<'_> {
@@ -108,10 +109,20 @@ impl Frame<'_> {
         self.scene.taken.push(rect.map(f64::from));
     }
 
-    /// The same of a railway station's name: later layers' badges leave it free, as one is to read where one is.
-    pub fn reserve_first(&mut self, rect: [f32; 4]) {
+    /// The same for a name, which the layers after this one keep clear of too (`names`): a station's under a train's badge.
+    pub fn reserve_name(&mut self, rect: [f32; 4]) {
         self.reserve(rect);
-        self.scene.first.push(rect);
+        self.scene.names.push(rect.map(f64::from));
+    }
+    /// The names of the layers before this one in `standard`, in this frame: left, top, right, bottom.
+    pub fn names(&self) -> &[[f64; 4]] {
+        &self.scene.names
+    }
+
+    /// Whether a house of the map stands at a place; a roof on pillars, as over platforms, is none. `None`: not known yet.
+    /// (It looks through a town's plans: ask once for each place and keep the answer.)
+    pub fn is_house(&self, p: DVec2) -> Option<bool> {
+        crate::map::is_house(self.tiles, p)
     }
 
     fn prepare(&mut self, text: &str) {

@@ -7,14 +7,13 @@ pub(super) struct Picture {
     triangles: Vec<Ink>,
     words: Vec<String>,
     taken: Vec<Rect>,
-    /// The names of stations.
-    first: Vec<Rect>,
     pub asked: Vec<String>,
     pub here: Vec<String>,
     drawn: Vec<(String, [Vec2; 3])>,
     /// Metres of the land, everywhere; and whether a hill stands before it.
     land: Option<f64>,
     hill: bool,
+    names: Vec<Rect>,
 }
 impl Picture {
     pub fn new(zoom: f64) -> Self {
@@ -32,12 +31,12 @@ impl Picture {
             triangles: vec![],
             words: vec![],
             taken: vec![],
-            first: vec![],
             asked: vec![],
             here: vec![],
             drawn: vec![],
             land: None,
             hill: false,
+            names: vec![],
         }
     }
 }
@@ -60,9 +59,6 @@ impl Canvas for Picture {
     fn reserve(&mut self, r: Rect) {
         self.taken.push(r)
     }
-    fn first(&self) -> Vec<Rect> {
-        self.first.clone()
-    }
     fn tri(&mut self, p: [Vec2; 3], ink: Ink) {
         assert!(p.iter().all(|v| v.is_finite()));
         self.triangles.push(ink)
@@ -75,6 +71,9 @@ impl Canvas for Picture {
     }
     fn is_hidden(&self, _: Place) -> bool {
         self.hill
+    }
+    fn names(&self) -> Vec<Rect> {
+        self.names.clone()
     }
     fn ask(&mut self, address: String) {
         self.asked.push(address)
@@ -187,7 +186,7 @@ fn from_far_all_are_seen_and_the_followed_one_says_which_it_is() {
     let (mut a, mut b) = (train("a"), train("b"));
     a["cars"] = json!([]);
     b["cars"] = json!([]);
-    pic.first.push([250., 200., 390., 280.]);
+    pic.names.push([250., 200., 390., 280.]);
     assert!(layer.update(&json!({"rows":[a, b]}).to_string()));
     layer.paint(&mut pic);
     assert_eq!(layer.targets.len(), 2);
@@ -204,7 +203,7 @@ fn badges_leave_station_names_free() {
     let mut layer = Vehicles::default();
     let mut pic = Picture::new(18.);
     let name = [300., 200., 340., 240.];
-    pic.first.push(name);
+    pic.names.push(name);
     assert!(layer.update(&json!({"rows":[train("a")]}).to_string()));
     layer.paint(&mut pic);
     assert!(!overlap(layer.targets[0].badge.unwrap(), name));

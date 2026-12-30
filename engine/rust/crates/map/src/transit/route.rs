@@ -372,6 +372,7 @@ impl Route {
         scene: &mut Scene<'a>,
         progress: &Progress,
         pins: &[Pin],
+        lines: bool,
     ) {
         for line in &self.0 {
             let l = &line.leg;
@@ -385,7 +386,7 @@ impl Route {
             } else {
                 -1.
             };
-            if !l.waiting {
+            if lines && !l.waiting {
                 line.paint(v, f, alpha, cut);
             }
             let next = (cut > 0.).then(|| line.stops.iter().position(|p| p.0 > cut + 0.03)).flatten();

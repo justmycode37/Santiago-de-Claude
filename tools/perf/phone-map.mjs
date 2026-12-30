@@ -82,10 +82,10 @@ function probe({ view, clock }) {
       .forEach((e) => (B.at.seen = Math.round(Math.min(B.at.seen ?? Infinity, e.renderTime || e.loadTime)))),
   ).observe({ type: 'element', buffered: true });
   const LINES = ['route-ride', 'route-ride-tunnel', 'route-walk', 'route-walk-tunnel', 'route-walk-approx'];
-  const groundOf = (m) => (m.getSource('swissimage_wmts') ? 'swissimage_wmts' : 'base_v1.0.0');
-  const drawnTiles = (m, id = groundOf(m), t = m.style?.tileManagers?.[id]) =>
-    t ? t.getRenderableIds().filter((x) => t.getTileByID(x)?.hasData()).length : 0;
-  const full = (m) => m.isStyleLoaded() && m.loaded() && m.areTilesLoaded();
+  // (the ground is the engine's, docs/map-engine.md; what lies over it is MapLibre's)
+  const isSatellite = () => document.documentElement.dataset.mapView === 'satellite';
+  const drawnTiles = () => window.mapEngine?.numbers[0] ?? 0;
+  const full = (m) => !!window.mapEngine?.covered && m.isStyleLoaded() && m.loaded() && m.areTilesLoaded();
   const timer = setInterval(() => {
     const m = window.map;
     if (!m || typeof m.on !== 'function') return;
@@ -94,12 +94,12 @@ function probe({ view, clock }) {
     m.on('render', () => {
       const R = B.route,
         src = m.getSource('route');
-      if (!B.at.full && m.getStyle?.() && m.getSource(groundOf(m))) {
+      if (!B.at.full && m.getStyle?.() && window.mapEngine) {
         once('style');
-        if (drawnTiles(m)) once('firstTile'), once('seen');
-        if (drawnTiles(m) && full(m)) once('full');
+        if (drawnTiles()) once('firstTile'), once('seen');
+        if (drawnTiles() && full(m)) once('full');
       }
-      if (B.sw && !B.sw.full && m.getSource('swissimage_wmts') && drawnTiles(m)) {
+      if (B.sw && !B.sw.full && isSatellite() && drawnTiles()) {
         once('firstTile', B.sw);
         if (full(m) && !document.querySelector('.satellite-cover')) once('full', B.sw);
       }

@@ -119,14 +119,12 @@ The app's own sheet, engine and steps (`apps/web/src/app/sheet*.ts`) with anothe
 
 After the iPhone's map: whitish by day, grey-black by night, in 3D from the start. `map13.ts` starts it; without the switch none of the `map13-*.ts` files changes anything.
 
-- **Ground** (`map13-ground.ts`): swisstopo's tiles in the iPhone's greys, its sizes for names and stops, the houses' soft shade.
-  The shade is one layer with one strength (`line-layer-opacity`), and `evenShade()` takes the darkest of its lines where they
-  meet; added up they made a grey star at each corner. By day all of it keeps 97 % of its light (`SUNLIT`), as the sun on level ground
-  has it there, and rock, tunnels and borders are as quiet as in the iPhone's world (`WORLD`). Names are drawn with the device's own typeface (`ownNames`).
+- **Ground**: the map's engine draws it with the names ([map-engine.md](map-engine.md)), from the iPhone's own styles. `map13-ground.ts` has its
+  colours for layers that go with them.
 - **Stops, pins, places and the journey's line** are drawn by the map's engine ([map-engine.md](map-engine.md#the-travellers-layer)), the same on every platform.
 - **Signs** (`map13-signs.ts`): places, stops, badges, platforms and pins, in the sizes of the iPhone's `MapDraw.swift`.
-- **The camera** (`map13-tilt.ts`, `map13-camera.ts`): `pitch: 0` in the app's code means "as the map lies": 45° from zoom 14, flat
-  up to 11.5. `cameraForBounds` and `fitBounds` make room for the tilt and keep to what the sheet or the column leaves free.
+- **The camera** (`map13-camera.ts`): `pitch: 0` in the app's code means "as the map lies", which the engine knows: 45° from zoom 14, flat
+  up to 11.5 (`touch.rs`). `cameraForBounds` and `fitBounds` make room for the tilt and keep to what the sheet or the column leaves free.
 - **Houses** (`buildings.ts`, `CLAY`): their true height, one tone for walls and one for roofs, darker at the foot. What a house
   hides of a way shines through it at 0.36, whole and even (`FAINTLY`); the old look leaves out pixels instead.
   Over the satellite map they are plaster with greyish roofs in both themes (`ON_PHOTO`); the iPhone takes each roof's colour from the photo.
@@ -136,7 +134,7 @@ After the iPhone's map: whitish by day, grey-black by night, in 3D from the star
 - **Ski and bike add-ons** (`map13-sport.ts`): small white signs from zoom 13.2, no streets, at 0.35 to 0.45 while a journey lies over them.
   From 8.5 to 12.5 each area is one sign with its name, the larger first and 58 points apart (`areaSigns13`); a tap goes there.
 - **Keys and calm**: on the map the arrows move it, + and - zoom, Shift with the arrows turns and tilts. Scrolling sideways, two fingers
-  on a trackpad, turns it (`map13-turn.ts`; one movement turns or zooms, never both), also while a vehicle is followed. With reduced
+  on a trackpad, turns it (`Swipe` in `touch.rs`; one movement turns or zooms, never both), also while a vehicle is followed. With reduced
   motion it jumps instead of flying, and houses stand at once.
 - **How to move it** (`apps/web/src/shell/map-hint.ts`): four lines at the top right with the first touch, click or scroll on the map, once in
   a lifetime, for nine seconds. They also stand in the keyboard's overview (`?`).
