@@ -14,6 +14,16 @@ pub(super) struct Progress {
     focus: Option<usize>,
 }
 
+impl Progress {
+    fn strength(&self, step: usize) -> f64 {
+        if self.focus.is_none_or(|i| i == step) {
+            1.
+        } else {
+            0.4
+        }
+    }
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub(super) struct Call {
@@ -119,6 +129,11 @@ enum Style {
 }
 struct Line {
     leg: Leg,
+    /// Which of the told legs it is, and its looks from point to point of that one's way.
+    told: usize,
+    runs: Vec<(usize, usize, Style)>,
+    /// The steps from the rail to the platform before it, and from the platform to the rail after it.
+    joins: [Option<[Point; 2]>; 2],
     points: Vec<DVec2>,
     /// How high each lies, in the measure of the world.
     high: Vec<f64>,
@@ -267,8 +282,8 @@ fn show_at(calls: &[Call], i: usize) -> f64 {
     }
     ((if end { 16. } else { 24. }) * 78_271.52 * p[1].to_radians().cos() / d.max(1.)).log2().ceil().min(16.)
 }
-fn styles(l: &Leg, km: &[f64]) -> Vec<Style> {
-    let last = km.len() - 1;
+/// `raised`: with the stretches that are left to a station model as they are, not as they would be drawn.
+fn styles(l: &Leg, last: usize, raised: bool) -> Vec<Style> {
     if l.kind == "friend" {
         return vec![Style::Friend; last];
     }
@@ -278,7 +293,7 @@ fn styles(l: &Leg, km: &[f64]) -> Vec<Style> {
     (0..last)
         .map(|i| {
             let cover = l.covered.iter().find(|&&(a, b, _)| a <= i && i < b);
-            if l.raised.iter().any(|&(a, b)| a <= i && i < b) {
+            if raised && l.raised.iter().any(|&(a, b)| a <= i && i < b) {
                 Style::Raised
             } else if l.approx || i < start || i >= end {
                 Style::Guess
@@ -292,7 +307,121 @@ fn styles(l: &Leg, km: &[f64]) -> Vec<Style> {
         })
         .collect()
 }
+fn runs(l: &Leg) -> Vec<(usize, usize, Style)> {
+    let last = l.path.len() - 1;
+    let all = if l.kind == "ride" { vec![Style::Ride(0.); last] } else { styles(l, last, false) };
+    let mut out: Vec<(usize, usize, Style)> = vec![];
+    for (i, style) in all.into_iter().enumerate() {
+        match out.last_mut() {
+            Some(o) if o.2 == style => o.1 = i + 1,
+            _ => out.push((i, i + 1, style)),
+        }
+    }
+    out
+}
+
+/// The lines as a host draws them that lays them on a ground of its own, with bridges, tunnels and the levels of a
+/// station: which there are and all that is chosen about how they look. Only where they lie is the host's.
+#[derive(Serialize)]
+pub(super) struct Laid<'a> {
+    /// How strong they are behind the traveller.
+    past: f64,
+    lines: Vec<LaidLine<'a>>,
+}
+#[derive(Serialize)]
+struct LaidLine<'a> {
+    /// Which of the legs the host told.
+    leg: usize,
+    /// From which to which point of its way.
+    from: usize,
+    to: usize,
+    /// Instead of that a short way of its own, before the leg or after it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    join: Option<[Point; 2]>,
+    /// Where all of the leg is in a tunnel, as shares of its length on the map.
+    tunnels: &'a [(f64, f64)],
+    /// The lowest first.
+    looks: Vec<Look>,
+}
+#[derive(Serialize)]
+struct Look {
+    part: &'static str,
+    /// On the light map and on the dark one; none: it is not there.
+    colors: [Option<u32>; 2],
+    /// Points of the screen at some zooms, evenly between them.
+    width: Vec<(f64, f64)>,
+    /// A dash and the gap after it, in widths.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dash: Option<(f64, f64)>,
+    round: bool,
+    strength: f64,
+    order: u32,
+}
+impl Look {
+    fn new(
+        part: &'static str,
+        colors: [Option<u32>; 2],
+        (width, wider): (f64, f64),
+        strength: f64,
+        order: u32,
+    ) -> Self {
+        Self { part, colors, width: vec![(10., width), (17., width + wider)], dash: None, round: true, strength, order }
+    }
+}
+/// What a style looks like from near by, for a leg in its colour.
+fn looks(style: Style, color: Option<u32>, focus: f64) -> Vec<Look> {
+    let ink = INK.map(Some);
+    match style {
+        Style::Ride(_) => {
+            let edge = kante_line::route(color.unwrap_or(ACCENT[0]), true);
+            let colors = color.map_or(ACCENT, |c| [c; 2]).map(Some);
+            let mut out = vec![Look::new("line", colors, (RIDE, WIDER), focus, 2)];
+            if edge.light.or(edge.dark).is_some() {
+                out.insert(0, Look::new("edge", [edge.light, edge.dark], (EDGE, WIDER), focus, 1));
+            }
+            out
+        }
+        Style::Friend => {
+            let mut look = Look::new("line", FRIEND.map(Some), (4., 2.), 1., 0);
+            (look.dash, look.round) = (Some((1.6, 1.4)), false);
+            vec![look]
+        }
+        Style::Raised => vec![],
+        Style::Walk | Style::Guess | Style::Covered | Style::Under => {
+            let mut dots = Look::new("line", ink, (DOT, DOTTER), focus * fade(style), 4);
+            dots.dash = Some((0.01, APART));
+            let mut out = vec![dots];
+            if style == Style::Covered {
+                let mut roof = Look::new("roof", ink, (0., 0.), focus * ROOF, 3);
+                (roof.width, roof.round) = (vec![(14.9, 0.), (15., 1.), (17., 1.5)], false);
+                out.insert(0, roof);
+            }
+            out
+        }
+    }
+}
 impl Route {
+    /// The step that is looked at is stronger than the others.
+    pub(super) fn laid(&self, progress: &Progress) -> Laid<'_> {
+        let mut lines = vec![];
+        for line in self.0.iter().filter(|l| !l.leg.waiting) {
+            let l = &line.leg;
+            let focus = if l.kind == "friend" { 1. } else { progress.strength(l.step) };
+            let mut add = |(from, to, style): (usize, usize, Style), join, tunnels| {
+                let looks = looks(style, l.color, focus);
+                lines.push(LaidLine { leg: line.told, from, to, join, tunnels, looks });
+            };
+            let (Some(first), Some(last)) = (line.runs.first(), line.runs.last()) else { continue };
+            if let Some(join) = line.joins[0] {
+                add((0, 0, first.2), Some(join), &[]);
+            }
+            line.runs.iter().for_each(|run| add(*run, None, &l.tunnels));
+            if let Some(join) = line.joins[1] {
+                add((last.1, last.1, last.2), Some(join), &[]);
+            }
+        }
+        Laid { past: PAST, lines }
+    }
     /// Whether it is looked at as a whole at a zoom, so that the map steps back: all of it or one of its rides, or a walk
     /// from far away. A line without its stops is no more than a hint of a way.
     pub(super) fn is_seen_whole(&self, progress: &Progress, zoom: f64) -> bool {
@@ -310,23 +439,24 @@ impl Route {
         let mut lines = vec![];
         let mut previous: Option<(usize, String)> = None;
         let mut starts = FxHashMap::default();
-        for mut leg in legs {
+        for (told, mut leg) in legs.into_iter().enumerate() {
             leg.calls.retain(|c| valid(c.at));
             let is_way = leg.path.len() > 1 && leg.path.iter().copied().all(valid);
             let rail = if is_way { cut(&leg.path, &leg.tunnels) } else { vec![] };
             let (bored, deep, mut under) = tunnels(&rail);
             let is_bored = bored.len() > 1;
-            if is_bored {
-                leg.path = bored;
-            } else {
-                under.clear();
-            }
-            if leg.path.len() < 2 || !leg.path.iter().copied().all(valid) {
+            if !is_way {
                 leg.path = leg.calls.iter().map(|c| c.at).collect();
                 leg.approx = true;
             }
             if leg.path.len() < 2 {
                 continue;
+            }
+            let runs = runs(&leg);
+            if is_bored {
+                leg.path = bored;
+            } else {
+                under.clear();
             }
             let start = starts.entry(leg.step).or_insert(0.);
             let km = distances(&leg.path, *start);
@@ -335,7 +465,7 @@ impl Route {
             }
             let points = leg.path.iter().map(|p| world(*p)).collect::<Vec<_>>();
             let style = if leg.kind != "ride" {
-                styles(&leg, &km)
+                styles(&leg, km.len() - 1, true)
             } else if is_bored {
                 deep
             } else {
@@ -361,6 +491,9 @@ impl Route {
             let metre = 1. / (40_075_016.7 * leg.path[0][1].to_radians().cos());
             lines.push(Line {
                 leg,
+                told,
+                runs,
+                joins: [None; 2],
                 points,
                 high: vec![],
                 along: vec![],
@@ -381,15 +514,18 @@ impl Route {
             if a.leg.kind == "friend" || b.leg.kind == "friend" || a.leg.kind == b.leg.kind {
                 continue;
             }
-            let d = metres(*a.leg.path.last().unwrap(), b.leg.path[0]);
+            let join = [*a.leg.path.last().unwrap(), b.leg.path[0]];
+            let d = metres(join[0], join[1]);
             if !(0.3..=9.).contains(&d) {
                 continue;
             }
             if a.leg.kind == "ride" && !b.leg.detached {
+                b.joins[0] = Some(join);
                 b.points.insert(0, *a.points.last().unwrap());
                 b.style.insert(0, b.style[0]);
                 b.km.insert(0, b.km[0]);
             } else if b.leg.kind == "ride" {
+                a.joins[1] = Some(join);
                 a.points.push(b.points[0]);
                 a.style.push(*a.style.last().unwrap());
                 a.km.push(*a.km.last().unwrap());
@@ -467,8 +603,7 @@ impl Route {
     ) {
         for line in &self.0 {
             let l = &line.leg;
-            let focus = progress.focus.is_none_or(|i| i == l.step);
-            let alpha = if focus { 1. } else { 0.4 };
+            let alpha = progress.strength(l.step);
             let past = l.done || progress.step.is_some_and(|i| i > l.step);
             let cut = if past {
                 f64::INFINITY
@@ -513,7 +648,7 @@ impl Route {
                 let icon =
                     if end && self.pinned(l, i, pins) { Icon::Name } else { Icon::Ride(color, end, change && !done) };
                 let mut m = Mark::new(p, icon, if end || is_next { 4 } else { 5 });
-                m.alpha = alpha * if done { 0.27 } else { 1. };
+                m.alpha = alpha * if done { PAST } else { 1. };
                 m.hit = Some(hit());
                 if !done
                     && !change
@@ -547,7 +682,7 @@ impl Route {
                 for (c, (label, km)) in l.changes.iter().zip(&line.levels) {
                     if let Some(p) = v.point(c.at) {
                         let mut m = Mark::new(p, Icon::Level(c.to > c.from, label, &c.art), 4);
-                        m.alpha = alpha * if *km <= cut { 0.27 } else { 1. };
+                        m.alpha = alpha * if *km <= cut { PAST } else { 1. };
                         let spoken = words.change(c);
                         if !spoken.is_empty() {
                             let mut h = Hit::new("change", &c.way, c.at, "");
@@ -604,9 +739,27 @@ const STAIR: f64 = 1.65;
 const STEP: f64 = 16.;
 /// How wide a ride's line is with its edge, and how much wider when seen from near by.
 const EDGE: f64 = 9.;
+const RIDE: f64 = 6.5;
 const WIDER: f64 = 1.5;
 /// Lines before the middle of a tilted map are so many times as wide.
 const NEAREST: f64 = 1.4;
+/// How wide the dots of a walk are, how much wider when seen from near by, and how many times as far apart.
+const DOT: f64 = 3.5;
+const DOTTER: f64 = 2.5;
+const APART: f64 = 1.75;
+/// How strong a line is behind the traveller, and the one that joins the dots under a roof.
+const PAST: f64 = 0.27;
+const ROOF: f64 = 0.6;
+/// On the light map and on the dark one.
+const FRIEND: [u32; 2] = [0x767676, 0x8e8e8e];
+/// Dots are fainter below the ground, and where the way is only a guess.
+fn fade(style: Style) -> f64 {
+    match style {
+        Style::Guess => 0.6,
+        Style::Under => 0.5,
+        _ => 1.,
+    }
+}
 /// How much of a line is seen through a hill.
 const BEHIND: f64 = 0.35;
 /// Points of the screen, their nearness and the look of each stretch between them.
@@ -695,7 +848,7 @@ impl Line {
                 Some((p, far.recip().clamp(0.5, NEAREST)))
             };
             let at = ((cut - from) / (to - from).max(1e-12)).clamp(lo, hi);
-            for (u, w, opacity) in [(lo, at, 0.27), (at, hi, 1.)] {
+            for (u, w, opacity) in [(lo, at, PAST), (at, hi, 1.)] {
                 if w <= u {
                     continue;
                 }
@@ -745,7 +898,7 @@ impl Line {
                 };
                 if style == Style::Friend {
                     let width = 4. + 2. * z;
-                    let c = rgba(if v.dark { 0x8e8e8e } else { 0x767676 }, 1.);
+                    let c = rgba(FRIEND[usize::from(v.dark)], 1.);
                     each(3. * width, &mut |(p, near), t| {
                         if let Some(q) = on((t + 1.6 * width / len).min(1.)) {
                             stroke(f, p, q.0, width * near, c);
@@ -753,21 +906,16 @@ impl Line {
                     });
                     continue;
                 }
-                let width = 3.5 + 2.5 * z;
-                let fade = match style {
-                    Style::Guess => 0.6,
-                    Style::Under => 0.5,
-                    _ => 1.,
-                };
-                let c = rgba(v.ink(), strength * fade);
+                let width = DOT + DOTTER * z;
+                let c = rgba(v.ink(), strength * fade(style));
                 if style == Style::Covered && v.zoom >= 15. {
                     let mut last = a.0;
                     for p in ends.filter_map(on) {
-                        stroke(f, last, p.0, 1. + 0.5 * z, rgba(v.ink(), strength * 0.6));
+                        stroke(f, last, p.0, 1. + 0.5 * z, rgba(v.ink(), strength * ROOF));
                         last = p.0;
                     }
                 }
-                each(width * 1.75, &mut |(p, near), _| disc(f, p, width / 2. * near, c));
+                each(width * APART, &mut |(p, near), _| disc(f, p, width / 2. * near, c));
                 if v.zoom >= 15.5 && style != Style::Guess {
                     let d = (b.0 - a.0).normalize_or_zero();
                     each(70., &mut |(p, _), _| arrows.push((p, d, c, strength)));
@@ -777,10 +925,9 @@ impl Line {
         let color = self.leg.color.unwrap_or_else(|| v.accent());
         let edge = kante_line::route(color, true);
         // The whole edge first: at a bend it must not lie over the colour. Deep in a tunnel there is none.
-        for (paint, width, deep) in [
-            (if v.dark { edge.dark } else { edge.light }, EDGE + WIDER * z, 1.),
-            (Some(color), EDGE - 2.5 + WIDER * z, 0.64),
-        ] {
+        for (paint, width, deep) in
+            [(if v.dark { edge.dark } else { edge.light }, EDGE + WIDER * z, 1.), (Some(color), RIDE + WIDER * z, 0.64)]
+        {
             let Some(rgb) = paint else { continue };
             for chain in &chains {
                 let colours = chain.looks.iter().map(|l| rgba(rgb, l.0 * (1. - deep * l.1))).collect::<Vec<_>>();
