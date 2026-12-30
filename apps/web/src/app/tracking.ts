@@ -51,7 +51,7 @@ import { journey, searchState, tracking, type JourneyOrigin, type JourneyVia } f
 import { rideTrouble, ridden } from './ride-trouble.ts';
 import { SETTINGS } from '../settings.ts';
 import { viasOf } from '../shared-journey.ts';
-import { applyWalk, walkInput, type WalkDecision } from './walk-reroute.ts';
+import { applyWalk, resetWalk, walkInput, type WalkDecision } from './walk-reroute.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { enginePosition, passings } from '../live-position.ts';
 import * as LiveWire from '../live-wire.ts';
@@ -349,6 +349,8 @@ interface FollowResult {
   permanent: boolean;
   rolling: number[];
   riding: number[];
+  early: number | null;
+  gone: number | null;
   effects: {
     seenFrom: number | null;
     reached: [number, number][];
@@ -357,8 +359,11 @@ interface FollowResult {
   };
   view: View;
 }
+/** What is known of the rides whatever the clock says. */
+type Known = { arrived: boolean; riding: number[]; early: number | null; gone: number | null };
 interface Session {
-  state: string;
+  state?: string;
+  known: Known;
   track: TrackState | null;
   view: View;
 }
@@ -394,6 +399,7 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
     now,
     version: tracking.geoVersion,
     state: last?.state,
+    restore: last && !last.state ? last.known : undefined,
     steps: journey.steps.map((st, i) => liveStep(st, now, i)),
     planned: journey.conn?.t0,
     end: journey.conn ? journeyEnd() : undefined,
@@ -458,6 +464,17 @@ export function tripHere(): { onRide: boolean; bearing: number | null } | null {
 // (the dot goes with the vehicle, frame by frame)
 ownMap.dot = () => (userMarker._map ? (userMarker.getLngLat().toArray() as LngLat) : null);
 ownMap.moved = (at) => userMarker._map && void userMarker.setLngLat(at);
+/** The clock was put right by `by` ms: the moments kept move with it, and the fixes are judged afresh. */
+export function clockMoved(by: number) {
+  const last = session();
+  if (last) sessions.set(journey.steps, { ...last, state: undefined });
+  for (const st of journey.steps) {
+    if (st.seen != null) st.seen += by;
+    if (st.got) st.got.at += by;
+    if (st.type !== 'ride' && st.reroute) st.reroute.eta += by;
+  }
+  resetWalk();
+}
 export function trackJourney() {
   trackOnce();
   placeUserDot();
@@ -471,7 +488,8 @@ function trackOnce() {
     const { snap, version, missed, ...base } = track;
     tracking.track = { ...base, ...snap, v: version, missed: rideAt(missed) };
   } else tracking.track = null;
-  sessions.set(journey.steps, { view, state, track: tracking.track });
+  const { permanent: arrived, riding, early, gone } = result;
+  sessions.set(journey.steps, { view, state, track: tracking.track, known: { arrived, riding, early, gone } });
   if (result.permanent) tracking.arrivedAt = journey.steps;
   for (const i of result.rolling) rolling.add((journey.steps[i] as JourneyRideStep).s);
   for (const i of result.riding) ridden.add((journey.steps[i] as JourneyRideStep).s);

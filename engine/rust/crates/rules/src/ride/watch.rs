@@ -54,7 +54,8 @@ enum Action {
     },
     // Another choice supersedes a plan that is still being made.
     Cancel,
-    // The host stopped all of its work, lookups included.
+    // The host stopped its lookups and plans, out of sight or without a service.
+    // What the rider accepted is theirs to end, with `cancel`.
     Suspend,
     Routing,
     Clock,
@@ -414,7 +415,9 @@ impl Event {
             }
             Action::Cancel => s.cancel(),
             Action::Suspend => {
-                s.cancel();
+                if !s.taking {
+                    s.pending = None;
+                }
                 s.look = None;
             }
             Action::Routing => {

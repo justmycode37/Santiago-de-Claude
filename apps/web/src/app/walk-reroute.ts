@@ -70,6 +70,10 @@ export function walkInput() {
       run?.steps === journey.steps && run.lines === run.st.lines && run.rev === run.st.walkRev ? run.state : undefined,
   };
 }
+/** The clock or the routing settings changed: no answer asked for before counts. */
+export function resetWalk() {
+  run = undefined;
+}
 export function applyWalk(
   decision: WalkDecision | null,
   eta: { step: number; at: number } | null,

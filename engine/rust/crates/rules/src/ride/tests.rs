@@ -431,6 +431,22 @@ fn a_suspended_lookup_is_made_again_and_its_late_answer_is_ignored() {
 }
 
 #[test]
+fn suspending_drops_a_plan_nobody_asked_for_but_not_an_accepted_one() {
+    let (mut w, id) = Watch::proposed();
+    w.send(116, json!({"kind":"suspend"}));
+    assert!(w.answer(&id)["offer"].is_null());
+    let (mut w, _, refresh) = Watch::accepted();
+    w.send(116, json!({"kind":"suspend"}));
+    assert_eq!(w.answer(&refresh)["switch"], true);
+    // The question about vias may still be open.
+    let (mut w, id) = Watch::proposed();
+    w.answer(&id);
+    w.send(116, json!({"kind":"take","id":id}));
+    w.send(116, json!({"kind":"suspend"}));
+    assert!(w.send(117, json!({"kind":"refresh","id":id}))["refresh"].is_number());
+}
+
+#[test]
 fn a_failed_or_senseless_plan_waits_before_the_next_one() {
     for (down, wait) in [(true, 30), (false, 120)] {
         let (mut w, id) = Watch::proposed();

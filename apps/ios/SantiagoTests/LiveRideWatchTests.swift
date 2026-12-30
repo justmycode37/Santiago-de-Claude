@@ -165,6 +165,59 @@ final class LiveRideWatchTests: XCTestCase {
         XCTAssertNil(w.planned(fresh, way, on: m.f, now: now))
     }
 
+    func testOtherSettingsDropTheOfferAndPlanItAnew() {
+        var m = town(), w = RideWatch()
+        let way = onward(arrives: dep + 900)
+        _ = ride(&m, &w, to: 45, found: [other()], journey: way)
+        XCTAssertNotNil(w.offer)
+        w.routingChanged()
+        XCTAssertNil(w.offer)
+        XCTAssertEqual(ride(&m, &w, from: 45, to: 50, found: [other()], journey: way).plans.count, 1)
+        XCTAssertNotNil(w.offer)
+    }
+
+    func testOutOfSightALateAnswerIsNotOfferedButAnAcceptedOneIsTaken() throws {
+        var m = town(), w = RideWatch()
+        let way = onward(arrives: dep + 900)
+        let plan = try XCTUnwrap(ride(&m, &w, to: 45, found: [other()], journey: way).plans.first), now = dep + 90
+        let fresh = try XCTUnwrap(w.refresh(XCTUnwrap(w.take(now: now)), now: now))
+        w.suspend()
+        XCTAssertEqual(w.planned(fresh, way, on: m.f, now: now), true)
+        (m, w) = (town(), RideWatch())
+        var late: RideWatch.Proposal?
+        for k in 0 ..< 45 where late == nil {
+            let t = dep + Double(k) * 2
+            m.fix(0, Double(k) * 20, t, acc: 8, speed: 10)
+            switch w.check(m.f, isHidden: false, now: t) {
+            case .look: w.looked(([.init(trip: other(), at: t)], false, 0), now: t)
+            case .plan(let p): late = p
+            default: break
+            }
+        }
+        w.suspend()
+        w.planned(try XCTUnwrap(late), way, on: m.f, now: now)
+        XCTAssertNil(w.offer)
+        XCTAssertNotEqual(plan.id, fresh.id)
+    }
+
+    /// A clock put back must not have the watch wait until it is where it was.
+    func testAClockPutRightDropsTheOfferAndTheFixesCountAtOnce() {
+        var m = town(), w = RideWatch()
+        _ = ride(&m, &w, to: 45, found: [other()], journey: onward(arrives: dep + 900))
+        XCTAssertNotNil(w.offer)
+        m.f.clockMoved(by: -600)
+        w.clockChanged()
+        XCTAssertNil(w.offer)
+        XCTAssertTrue(m.f.recent.isEmpty)
+        var looks = 0
+        for k in 45 ..< 65 {
+            let t = dep + Double(k) * 2 - 600
+            m.fix(0, Double(k) * 20, t, acc: 8, speed: 10)
+            if case .look = w.check(m.f, isHidden: false, now: t) { looks += 1 }
+        }
+        XCTAssertEqual(looks, 1)
+    }
+
     func testTheFixesFromBeforeTheTripDoNotCount() {
         var m = town(), old = RideWatch()
         _ = ride(&m, &old, to: 30, found: [other()], journey: nil)
