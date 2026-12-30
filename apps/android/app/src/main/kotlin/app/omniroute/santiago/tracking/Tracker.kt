@@ -87,7 +87,11 @@ private fun TripModel.stepInputs(now: Long, reroutes: Map<Int, Reroute>) =
                             .put("skipped", call.skipped),
                     )
                     val leg = step.leg
+                    // (a leg is a ride of its own here: its calls by their numbers in the trip)
+                    val seqs = JSONArray()
+                    step.stops.forEachIndexed { k, call -> seqs.put(JSONArray().put(call.seq).put(k)) }
                     row.put("calls", calls)
+                        .put("sequences", JSONArray().put(seqs))
                         .put("vehicleKm", vehicleKm(step, now))
                         .put("measured", rideGoneMeasured(step))
                         .put("forecast", hasForecast(step.stops.first()) && step.live != null)
@@ -201,6 +205,7 @@ internal class Tracker(private val startsElsewhere: Boolean = true) {
         rerouter: WalkRerouter? = null,
         reroutes: Map<Int, Reroute> = emptyMap(),
         marginS: Int = 0,
+        pace: Double? = null,
         changedFrom: Int? = null,
         restored: Boolean = arrivedForGood,
         exit: Int = passed,
@@ -234,6 +239,7 @@ internal class Tracker(private val startsElsewhere: Boolean = true) {
                 .put("changedFrom", changedFrom)
                 .put("destination", m.destination?.wire())
                 .put("startsElsewhere", startsElsewhere)
+                .put("pace", pace)
                 .put("recent", JSONArray(recent.map { it.sensorFix() }))
                 .put("vehicle", vehicle)
                 .put("reroute", rerouter?.input(marginS))

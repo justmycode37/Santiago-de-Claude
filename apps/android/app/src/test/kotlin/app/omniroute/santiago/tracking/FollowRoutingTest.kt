@@ -5,6 +5,8 @@ import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import kante.v1.Hills
 import kante.v1.Mode
+import kante.v1.OnboardRef
+import kante.v1.PlaceRef
 import kante.v1.PlanOptions
 import kante.v1.Stairs
 import kante.v1.Trip
@@ -81,18 +83,22 @@ class FollowRoutingTest {
 
     @Test
     fun manualPlanFromVehicleAndFromFootBothRespectSettings() {
-        val aboard = routing.replan(state, null, now)!!
+        val ride = TestTrips.ride()
+        val vehicle =
+            OnboardRef.newBuilder().setTripId(ride.tripId).setServiceDate(ride.serviceDate).setNextSeq(5).build()
+        val aboard = routing.replan(state, PlanStart.Aboard(vehicle), now)!!
         assertEquals(options, aboard.options)
-        assertEquals(TestTrips.ride().tripId, aboard.onboard.tripId)
-        assertEquals(TestTrips.ride().serviceDate, aboard.onboard.serviceDate)
+        assertEquals(vehicle, aboard.onboard)
         assertEquals(TestTrips.dest.coord(), aboard.to.pos)
         assertFalse(aboard.to.hasName())
         assertEquals((now / 1000).toInt(), aboard.time)
-        val off = routing.replan(state.copy(offRoute = true), null, now)!!
+        val here = PlaceRef.newBuilder().setPos(TestTrips.walkStart.coord()).build()
+        val off = routing.replan(state.copy(offRoute = true), PlanStart.At(here), now)!!
         assertEquals(options, off.options)
         assertFalse(off.hasOnboard())
-        assertEquals(state.position, off.from.pos)
-        assertNull(routing.replan(state.copy(missedLeg = 1, position = null), null, now))
+        assertEquals(here, off.from)
+        assertEquals("by the timetable", state.position, routing.replan(state, null, now)!!.from.pos)
+        assertNull(routing.replan(state.copy(position = null), null, now))
     }
 
     @Test

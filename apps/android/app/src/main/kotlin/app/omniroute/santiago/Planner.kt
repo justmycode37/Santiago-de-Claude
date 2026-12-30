@@ -1835,8 +1835,12 @@ constructor(
         origin = if (request.hasFrom()) request.from.endpoint("Your location") else null
         onboard = if (request.hasOnboard()) request.onboard else null
         onLine =
-            if (request.hasOnboard()) state.journey.legsList.getOrNull(state.legIndex)?.ride?.line?.name.orEmpty()
-            else ""
+            state.journey.legsList
+                .firstOrNull { request.hasOnboard() && it.hasRide() && it.ride.tripId == request.onboard.tripId }
+                ?.ride
+                ?.line
+                ?.name
+                .orEmpty()
         destination = request.to.endpoint(state.to)
         tripEnds = TripEnds(origin, destination, false)
         time = null

@@ -51,6 +51,8 @@ A host keeps two opaque states per journey followed, the follower's and the ride
 
 `observe` is `active` only while the follower's view says `watch`. That needs `startsElsewhere`: whether the start was picked instead of being where the traveller is.
 
+Another way to the destination begins where the follower's `onward` says: on from the vehicle in `aboard` if it `runs`, else at a usable position, else at the stop in `last`, else at `restart`. That needs each ride's `sequences` (its calls by their numbers in the trip) and the traveller's `pace` (m/s).
+
 All of these queries, and what is asked again after a failure, stay on the device.
 
 ### Crossing the boundary

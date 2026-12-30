@@ -28,6 +28,7 @@ import app.omniroute.santiago.transfers.refineTransfers
 import java.util.UUID
 import kante.v1.Journey
 import kante.v1.Leg
+import kante.v1.PlaceRef
 import kante.v1.PlanOptions
 import kante.v1.PlanRequest
 import kante.v1.Trip
@@ -484,14 +485,15 @@ object Follow {
     }
 
     /**
-     * A plan from where you are to the trip's destination: from on board the ride you are on, else from your position
-     * (or where the timetable places you). The app plans it and starts the journey it picks.
+     * A plan from where you are to the trip's destination: from on board the ride you are on, else from your position,
+     * the last stop you can have been at ([startOnward]) or where the timetable places you. The app plans it and starts
+     * the journey it picks.
      */
     fun replanRequest(): PlanRequest? {
         val s = session ?: return null
         val st = mutable.value ?: return null
         s.supersedeProposal()
-        return s.routing.replan(st, s.lastFixCoord(), EngineClock.nowMs())
+        return s.routing.replan(st, s.planStart(st), EngineClock.nowMs())
     }
 
     // ---------------------------------------------------------------- another vehicle than planned
@@ -839,7 +841,13 @@ object Follow {
             if (transfersDue && transferJob?.isActive != true) refreshTransfers()
         }
 
-        fun lastFixCoord() = fix?.takeIf { timetableNow() - it.t in 0L until FIX_STALE_MS }?.ll?.coord()
+        fun planStart(st: FollowState): PlanStart? {
+            val here = st.position?.takeIf { st.gps }?.ll()
+            return tracker.view?.let { model.startOnward(it, here) }
+                ?: lastFixCoord()?.let { PlanStart.At(PlaceRef.newBuilder().setPos(it).build()) }
+        }
+
+        private fun lastFixCoord() = fix?.takeIf { timetableNow() - it.t in 0L until FIX_STALE_MS }?.ll?.coord()
 
         private fun tickMs(): Long {
             val now = timetableNow()
@@ -1350,6 +1358,7 @@ object Follow {
                 rerouter,
                 reroutes,
                 marginS = routing.options.transferMarginS,
+                pace = routing.options.walkSpeed.takeIf { it > 0 }?.toDouble(),
                 watched = own.plan != null,
             )
             val view = tracker.view ?: return

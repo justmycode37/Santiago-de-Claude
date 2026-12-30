@@ -140,6 +140,9 @@ class FollowRideTest {
         val kept = Journey.parseFrom(android.util.Base64.decode(saved.getString("journey", null), 2))
         assertEquals(ridden.tripId, kept.getLegs(0).ride.tripId)
         assertFalse("found by a position: asked for on this phone only", saved.getBoolean("publicRequest", true))
+        val again = Follow.replanRequest()!!.onboard
+        assertEquals("another way goes on from the bus they are on", ridden.tripId, again.tripId)
+        assertEquals(4, again.nextSeq)
         assertTrue(engine.remoteCalls.isEmpty())
         assertTrue("nothing to plan after it", engine.queries.isEmpty())
     }
