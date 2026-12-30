@@ -128,9 +128,9 @@ A host sends records, each under its own key, `transit.<key>` with `{"<key>": �
 | `reduced` | A setting of the app's own asks for less motion. The device's (`kante_map_calm`) counts anyway |
 | `cover` | `{at, side}`: squares of the ground, in metres, where the map writes no names: the web and Android send those over an open station level, which has signs of its own |
 | `avoid` | `{edges, boxes}`: how far from each side of the view, and in which boxes of it, controls lie over the map: no name is written there. It moves with a sheet while the camera stands |
-| `laid` | The host draws the journey's line on a ground of its own (the iPhone's world) |
+| `laid` | The host lays the journey's lines on a ground of its own (the iPhone's world); it asks for them as below |
 
-`hit('transit', x, y)` is what a finger means: its `kind` (`stop`, `call`, `search`, `place`, `event`, `endpoint`, or `zoom` where that cannot be told), `id` and more; `station` says that it is a whole station, before which a vehicle nearby may come. `hit('transit', -1, -1)` is all the last frame shows, with what a screen reader says and where. `hit('transit.lines', 0, 0)` gives the stretches of the journey that lie open on the ground (`lines`, each `[longitude, latitude, …]`) and how wide the widest line gets (`width`), for a host that builds houses over it; `transit.rides` only those of its rides. `hit('transit.quiet', 0, 0)` says whether the journey is seen as a whole now.
+`hit('transit', x, y)` is what a finger means: its `kind` (`stop`, `call`, `search`, `place`, `event`, `endpoint`, or `zoom` where that cannot be told), `id` and more; `station` says that it is a whole station, before which a vehicle nearby may come. `hit('transit', -1, -1)` is all the last frame shows, with what a screen reader says and where. `hit('transit.lines', 0, 0)` gives the stretches of the journey that lie open on the ground (`lines`, each `[longitude, latitude, …]`) and how wide the widest line gets (`width`), for a host that builds houses over it; `transit.rides` only those of its rides. `hit('transit.laid', 0, 0)` gives the lines themselves for a host that lays them on its own ground: of each leg the kilometres it goes from and to, where it is in a tunnel, and its strokes with colours, widths, dashes, strength and order; `past` is how strong what lies behind the traveller is. `hit('transit.quiet', 0, 0)` says whether the journey is seen as a whole now.
 
 **Seen as a whole.** While a journey or one of its rides is looked at below zoom 16.5, or a walk of it below 12, the map steps back: it leaves out its names, and the lines have no tunnels. The engine decides that on every platform; the way of a single vehicle and a line without stops do not count.
 
@@ -141,10 +141,11 @@ What each host sends and does with it:
 | | iPhone | Android | Web |
 | --- | --- | --- | --- |
 | Stops, search, places | yes | yes | yes |
-| Events | venues with their number | venues with their number | photo cards of its own (HTML) |
+| Events | venues with their number | venues with their number | venues without room for a photo card; the cards are HTML, say how many events are there and keep the pins' names clear (`avoid`) |
 | `kinds` | search, places | search, places | search, places |
-| Pins that can be dragged | start, vias, end | start, end (vias come only with a shared trip and stay) | start, vias, end |
-| `avoid` | sheet, bars, credit | sheet, bars, credits | credits, clock (the sheet through `viewport`) |
+| Pins that can be dragged | start, vias, end; under way not the vias | start, vias, end; under way not the vias | start, vias, end |
+| The journey's lines in 3D | laid on the world's land, as the engine says (`transit.laid`): its Metal depth is not the engine's | the engine's own land | the engine's own land |
+| `avoid` | sheet, bars, credit | sheet, bars, credits | credits, clock, event cards (the sheet through `viewport`) |
 | `cover` | an open level | an open level | an open level |
 | Screen reader | every mark | every mark | every mark; the keyboard stops at search results |
 

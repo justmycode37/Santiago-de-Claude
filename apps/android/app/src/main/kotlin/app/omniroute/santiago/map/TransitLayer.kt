@@ -25,6 +25,7 @@ import kante.v1.Place
 import kante.v1.PlaceKind
 import kante.v1.RideLeg
 import kante.v1.StopCall
+import kante.v1.Via
 import kotlin.math.hypot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,8 +60,32 @@ private fun pinName(place: Place, language: String): String {
             name.trim()] ?: name
 }
 
-/** The places a journey was asked to go through, but where a ride begins or ends: that stop has its own mark. */
-internal fun viaPins(journey: Journey?): Map<String, Place> {
+/** A pin of a journey that can be moved: where it starts, where it ends, or the place on the way of that number. */
+sealed interface TripPin {
+    data object Start : TripPin
+
+    data object End : TripPin
+
+    data class Via(val index: Int) : TripPin
+
+    companion object {
+        /** By what the map's engine calls it. */
+        internal fun of(id: String): TripPin? =
+            when (id) {
+                "start" -> Start
+                "end" -> End
+                else -> id.removePrefix(VIA).takeIf { it != id }?.toIntOrNull()?.let(::Via)
+            }
+
+        internal const val VIA = "via"
+    }
+}
+
+/**
+ * The places a journey was asked to go through, but where a ride begins or ends: that stop has its own mark. While no
+ * journey goes there, or not yet, those that were [asked] for.
+ */
+internal fun viaPins(journey: Journey?, asked: List<Via> = emptyList()): Map<String, Place> {
     val stops =
         journey
             ?.legsList
@@ -68,14 +93,12 @@ internal fun viaPins(journey: Journey?): Map<String, Place> {
             .filter { it.hasRide() }
             .flatMap { listOf(it.ride.from, it.ride.to) }
             .mapTo(mutableSetOf()) { it.quay.stationId }
-    return journey
-        ?.viaList
-        .orEmpty()
+    return (journey?.viaList ?: asked)
         .withIndex()
         .filter { (_, via) -> via.place.hasPos() && via.place.id !in stops }
         .associate { (i, via) ->
             val kind = if (via.place.id.startsWith("st:")) PlaceKind.PLACE_KIND_STATION else PlaceKind.PLACE_KIND_COORD
-            "via$i" to
+            "${TripPin.VIA}$i" to
                 Place.newBuilder()
                     .setId(via.place.id)
                     .setName(via.place.name)
@@ -202,6 +225,8 @@ internal class TransitLayer(
                 old?.destination != frame.destination ||
                 old?.hikePins != frame.hikePins ||
                 old?.route?.journey !== frame.route.journey ||
+                old?.vias != frame.vias ||
+                (old?.follow == null) != (frame.follow == null) ||
                 old?.route?.labels != words ||
                 (old?.onPinMove == null) != (frame.onPinMove == null)
         ) {
@@ -218,8 +243,10 @@ internal class TransitLayer(
                     .joinToString(": ")
             add("start", frame.origin?.pos, said(words.start, frame.origin), frame.onPinMove != null)
             add("end", frame.destination?.pos, said(words.destination, frame.destination), frame.onPinMove != null)
-            vias = viaPins(frame.route.journey)
-            vias.forEach { (id, place) -> add(id, place.pos, pinName(place, frame.language)) }
+            vias = viaPins(frame.route.journey, frame.vias)
+            // (on the way nothing says which of them are behind already: a new plan would lead back there)
+            val movesVias = frame.onPinMove != null && frame.follow == null
+            vias.forEach { (id, place) -> add(id, place.pos, pinName(place, frame.language), movesVias) }
             add("trailStart", frame.hikePins?.start?.pos, said(words.start, frame.hikePins?.start))
             add("trailEnd", frame.hikePins?.end?.pos, said(words.destination, frame.hikePins?.end))
             add("cursor", frame.hikePins?.cursor)
@@ -396,8 +423,8 @@ internal class TransitLayer(
                 drag = null
                 send("drag", null)
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
-                    if (moving && at != null) frame.onPinMove?.invoke(id == "start", at)
-                    else if (!moving) (if (id == "start") frame.origin else frame.destination)?.let(frame.onPlace)
+                    if (moving && at != null) TripPin.of(id)?.let { frame.onPinMove?.invoke(it, at) }
+                    else if (!moving) endpoint(id, frame)?.let(frame.onPlace)
                 }
             }
         }

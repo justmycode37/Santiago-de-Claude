@@ -183,7 +183,7 @@ works it out from kilometres): the way behind you and the way ahead are two shap
 changes. A dynamic `UIColor` follows light and dark.
 
 A journey is drawn by the map's engine ([map-engine.md](../../../docs/map-engine.md#the-travellers-layer)): `JourneyMapLayer` sends its legs (`TransitLeg`) once, and then only how far the traveller is.
-The world in 3D draws the line on its own ground, from the shapes with `flows`; there the engine leaves it out (`laid`).
+The world in 3D draws the line on its own ground, from the shapes with `flows`; there the engine leaves it out (`laid`) and says what to lay (`TransitLines`).
 
 ### What lies on top
 

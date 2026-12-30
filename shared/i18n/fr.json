@@ -3256,6 +3256,8 @@
 "No stop within {1} km of you.": "Aucun arrêt à moins de {1} km de vous.",
 "Your pace: {1} km/h on the flat, {2} m an hour up. Pick “Mine” under a bike route to use it.": "Votre vitesse : {1} km/h sur le plat, {2} m de montée par heure. Choisissez « La mienne » sous un itinéraire à vélo pour l’utiliser.",
 "about {1} min wait (estimate)": "environ {1} min d’attente (estimation)",
+"+{1} more event": "+{1} autre événement",
+"+{1} more events": "+{1} autres événements",
 "and {1} more": "et {1} de plus",
 "hardest S{1}": "au plus difficile S{1}",
 "top {1}": "max. {1}",

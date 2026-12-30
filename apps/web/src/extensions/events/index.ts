@@ -10,6 +10,8 @@ import { journey, searchState } from '../../app/state.ts';
 import { SETTINGS } from '../../settings.ts';
 import { exitCategory, type SearchCategory } from '../../app/categories.ts';
 import { closeBoard } from '../../app/platforms.ts';
+import { inWords } from '../../app/journey-steps.ts';
+import { keepNamesClear, speakPins, transit, transitTaps } from '../../app/transit.ts';
 import { searchOrigin } from '../../app/search-places.ts';
 import { distKm } from '../../geo.ts';
 import { nowMs } from '../../now.ts';
@@ -342,14 +344,19 @@ function showEvent(id: string): boolean {
   blurSearch();
   setMenu(false);
   togglePage(true);
+  sendPins();
   byId('evBack').focus();
   return true;
 }
-const hideEvent = () => (eventLocationRequest++, togglePage(false));
+const hideEvent = () => (eventLocationRequest++, togglePage(false), (pageEvent = null), sendPins());
 export function mountEventPage(ctx: ExtensionContext): void {
   evPage = Object.assign(document.createElement('div'), { innerHTML: PAGE }).firstElementChild as HTMLElement;
   document.getElementById('searchWrap')!.before(evPage);
-  ctx.onDispose(() => (evPage.remove(), ([pageEvent, layer] = [null, null])));
+  ctx.onDispose(() => (evPage.remove(), delete transitTaps.event, ([pageEvent, layer] = [null, null])));
+  transitTaps.event = ({ id }) => {
+    const venue = pins.find((v) => v.features[0].properties.id === id);
+    if (venue) setEventsAtPin(venue.features), openEvent(id);
+  };
   [evHero, evContent, related, eventJourneyButton, eventJourneyStatus] = [
     byId('evHero'),
     byId('evContent'),
@@ -402,6 +409,10 @@ export type EventCategory = SearchCategory & { events: (event: EventProperties) 
 const eventCategories = new WeakSet<SearchCategory>();
 export const eventCategory = (c: EventCategory): EventCategory => (eventCategories.add(c), c);
 const CATEGORY_CARDS = 6,
+  // A card with its tail, above its place; the room around a pin of the map, as on the phones, and how many there are.
+  CARD = { side: 75, up: 196 },
+  PIN_ROOM = 44,
+  PINS = 60,
   NEWCOMER_TAGS = ['newcomers', 'language'];
 const SUPPORT_TAGS = ['newcomers', 'language', 'free-food', 'blind-low-vision', 'deaf', 'wheelchair', 'adaptive-sport'];
 export const EVENT_MIN_ZOOM = OVERLAY_MIN_ZOOM,
@@ -410,6 +421,8 @@ interface EventVenue {
   point: maplibregl.Point;
   coordinates: LngLat;
   features: EventFeature[];
+  /** A card over it lies in the view. */
+  card: boolean;
 }
 export function visibleEvents() {
   const preferences = SETTINGS.eventTags(),
@@ -420,7 +433,37 @@ export function visibleEvents() {
       (preferences.length || newcomer || !e.properties.tags.some((t) => NEWCOMER_TAGS.includes(t))),
   );
 }
-export const clearCards = () => (eventMarkers.forEach((m) => m.remove()), eventMarkers.clear());
+export const clearCards = () => {
+  eventMarkers.forEach((m) => m.remove());
+  eventMarkers.clear();
+  keepNamesClear('events', null);
+  pins = [];
+  sendPins();
+};
+/** The venues whose card has no room: the map's engine draws them, as on the phones. */
+let pins: EventVenue[] = [],
+  sent = '[]';
+const moreEvents = (n: number) => (n > 1 ? `+${n} more events` : n ? '+1 more event' : '');
+function sendPins() {
+  const told = pins.map(({ coordinates: at, features }) => {
+      const { id, title, cat } = features[0].properties,
+        name = inWords(title);
+      return {
+        id,
+        at,
+        name,
+        spoken: [name, inWords(moreEvents(features.length - 1))].filter(Boolean).join(', '),
+        glyph: `<path d="${GLYPHS[cat]}"/>`,
+        count: features.length,
+        selected: !!pageEvent && features.includes(pageEvent),
+      };
+    }),
+    now = JSON.stringify(told);
+  if (now === sent) return;
+  sent = now;
+  transit('events', told);
+  speakPins();
+}
 const compareEvents = ({ properties: f }: EventFeature, { properties: s }: EventFeature) =>
   ((sup) => sup(s) - sup(f) || +!!f.areaOnly - +!!s.areaOnly || dueOf(f) - dueOf(s) || f.id.localeCompare(s.id))(
     (e: EventProperties) => +e.tags.some((t) => SUPPORT_TAGS.includes(t)),
@@ -446,9 +489,11 @@ export function updateCards() {
       key = coords.join(',');
     let venue = venues.get(key);
     if (!venue) {
-      const point = map.project(coords);
-      if (point.x < 75 || point.x > clientWidth - 75 || point.y < topUi + 70 || point.y > clientHeight + 186) continue;
-      venues.set(key, (venue = { point, coordinates: coords, features: [] }));
+      const point = map.project(coords),
+        { x, y } = point;
+      if (x < 0 || x > clientWidth || y < 0 || y > clientHeight + 186) continue;
+      const card = x >= CARD.side && x <= clientWidth - CARD.side && y >= topUi + 70;
+      venues.set(key, (venue = { point, coordinates: coords, features: [], card }));
     }
     venue.features.push(f);
   }
@@ -457,10 +502,12 @@ export function updateCards() {
     next = new Map<string, maplibregl.Marker>();
   candidates.forEach((v) => v.features.sort(compareEvents));
   candidates.sort((a, b) => compareEvents(a.features[0], b.features[0]));
+  const without: EventVenue[] = [];
   for (const v of candidates) {
     const overlap = shown.find((o) => Math.abs(o.point.x - v.point.x) < 158 && Math.abs(o.point.y - v.point.y) < 202);
-    if (!overlap) (!catEvents || shown.length < CATEGORY_CARDS) && shown.push(v);
-    else if (map.getZoom() >= map.getMaxZoom() - 0.01) overlap.features.push(...v.features);
+    if (v.card && !overlap && (!catEvents || shown.length < CATEGORY_CARDS)) shown.push(v);
+    else if (v.card && overlap && map.getZoom() >= map.getMaxZoom() - 0.01) overlap.features.push(...v.features);
+    else without.push(v);
   }
   for (const v of shown) {
     const key = v.coordinates.join(',') + '|' + v.features.map((f) => f.properties.id).join(',');
@@ -473,8 +520,31 @@ export function updateCards() {
     );
     eventMarkers.delete(key);
   }
-  clearCards();
+  eventMarkers.forEach((m) => m.remove());
+  eventMarkers.clear();
   next.forEach((m, k) => eventMarkers.set(k, m));
+  const cards = [...next.values()].map((m) => ({ at: m.getLngLat(), up: m.getElement().offsetHeight }));
+  keepNamesClear(
+    'events',
+    cards.length
+      ? () =>
+          cards.map(({ at, up }) => {
+            const { x, y } = map.project(at);
+            return [x - CARD.side, y - up, x + CARD.side, y];
+          })
+      : null,
+  );
+  pins = [];
+  for (const v of without) {
+    const { x, y } = v.point;
+    if (
+      pins.length < PINS &&
+      !shown.some(({ point: c }) => Math.abs(c.x - x) < CARD.side && y <= c.y && y > c.y - CARD.up) &&
+      !pins.some(({ point: c }) => Math.abs(c.x - x) < PIN_ROOM && Math.abs(c.y - y) < PIN_ROOM)
+    )
+      pins.push(v);
+  }
+  sendPins();
 }
 function makeVenueCard(features: EventFeature[]) {
   const ev = features[0].properties,
@@ -489,6 +559,7 @@ function makeVenueCard(features: EventFeature[]) {
         'ev-caption',
         h('strong', null, ev.title),
         h('small', null, (ev.areaOnly ? 'Town area · ' : '') + ev.when),
+        features.length > 1 && h('small', null, moreEvents(features.length - 1)),
       ),
     ),
     { type: 'button' },

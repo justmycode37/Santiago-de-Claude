@@ -141,7 +141,7 @@ class MapCameraTest {
         bottomInset: Dp = 24.dp,
         trails: List<MapTrail> = emptyList(),
         hiking: Boolean = false,
-        onPinMove: ((Boolean, Coord) -> Unit)? = { _, _ -> },
+        onPinMove: ((TripPin, Coord) -> Unit)? = { _, _ -> },
         hikePins: HikePins? = null,
         foreground: Boolean = true,
         communityPins: List<Place> = emptyList(),

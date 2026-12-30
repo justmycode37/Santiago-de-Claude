@@ -13,8 +13,6 @@ nonisolated struct JourneyMapDrawing: Sendable {
     private(set) var builds = 0
     /// What the ways of its trains were last looked for with: how many had been read, and where its stops were (another platform is another track).
     private var asked: (reads: Int, stops: [Int: [CLLocationCoordinate2D]]) = (0, [:])
-    /// How often the ways of its trains were laid anew, and what its tunnels were last looked for with.
-    private var lays = 0, bored: (reads: Int, lays: Int) = (0, 0)
 
     /// - Parameters:
     ///   - rerouted: walks that go another way than planned, by step
@@ -25,10 +23,10 @@ nonisolated struct JourneyMapDrawing: Sendable {
         fromTraveller: Set<Int> = []
     ) {
         guard let new
-        else { (parts, journey, ways, asked, bored) = (nil, nil, .init(), (0, [:]), (0, 0)); return }
+        else { (parts, journey, ways, asked) = (nil, nil, .init(), (0, [:])); return }
         if let journey, parts != nil, Self.isSame(journey, new),
            self.rerouted == rerouted, self.fromTraveller == fromTraveller { return }
-        if journey?.id != new.id { (ways, asked, bored) = (.init(), (0, [:]), (0, 0)) }
+        if journey?.id != new.id { (ways, asked) = (.init(), (0, [:])) }
         (journey, self.rerouted, self.fromTraveller) = (new, rerouted, fromTraveller)
         builds += 1
         parts = JourneyMapParts(new, rerouted: rerouted, fromTraveller: fromTraveller, ways: &ways)
@@ -78,7 +76,7 @@ nonisolated struct JourneyMapDrawing: Sendable {
             if ways.lay(lines[i], r, step: i) { isNew = true }
         }
         if isNew {
-            (builds, lays) = (builds + 1, lays + 1)
+            builds += 1
             parts = JourneyMapParts(
                 journey,
                 rerouted: rerouted,
@@ -87,12 +85,6 @@ nonisolated struct JourneyMapDrawing: Sendable {
             )
         }
         return isNew || waiting != waited
-    }
-    /// The lines of its rides, when one is another than when this was last asked: their tunnels are shares of a line's length.
-    mutating func takeRides() -> [JourneyMapParts.Line] {
-        guard let parts, bored != (reads, lays) else { return [] }
-        bored = (reads, lays)
-        return parts.lines.filter { $0.kind == .ride }
     }
     private static func places(_ r: JourneyRide) -> [CLLocationCoordinate2D] {
         r.stops.map(\.quay.pos.coordinate)
