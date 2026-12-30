@@ -1554,6 +1554,7 @@ final class MapHost: NSObject {
     /// But tiles made meanwhile are without what is hidden, and never get it. The names share theirs with the lines: they are hidden only together with
     /// these, and while the lines are drawn they are put aside, which changes nothing in the tiles)
     private func hideFlat() {
+        view.engine.hide(ground: !showsFlat, names: !showsFlatNames)
         for p in shapes { p.isHidden = !showsFlat }
         flowing?.isHidden = !showsFlat
         guard let style else { return }

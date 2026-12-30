@@ -49,7 +49,7 @@ final class MapCanvasView: UIView {
         map.isOpaque = false
         map.backgroundColor = .clear
         map.backendResource().mtkView?.isOpaque = false
-        for v in [engine, map, handle, board, credit] { addSubview(v) }
+        for v in [engine, map, engine.above, handle, board, credit] { addSubview(v) }
     }
 
     required init?(coder: NSCoder) {
@@ -60,6 +60,7 @@ final class MapCanvasView: UIView {
         super.layoutSubviews()
         if engine.frame != bounds { engine.frame = bounds }
         if map.frame != bounds { map.frame = bounds }
+        engine.above.frame = bounds
         board.frame = bounds
         onLayout?()
     }

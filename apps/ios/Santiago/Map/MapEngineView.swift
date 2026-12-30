@@ -8,6 +8,12 @@
     final class MapEngineView: UIView {
         override class var layerClass: AnyClass { CAMetalLayer.self }
 
+        /// The names and the layers' marks (docs/map-engine.md, "Two surfaces"): to be laid over what else is drawn on the ground.
+        let above = Signs()
+        final class Signs: UIView {
+            override class var layerClass: AnyClass { CAMetalLayer.self }
+        }
+
         /// A tap, in points of this view.
         var onTap: (CGPoint) -> Void = { _ in }
         /// The camera has moved.
@@ -33,6 +39,10 @@
             super.init(frame: .zero)
             isMultipleTouchEnabled = true
             isOpaque = true
+            above.isOpaque = false
+            above.isUserInteractionEnabled = false
+            // (marks and names stand on the land where the map is tilted)
+            update(channel: "land", json: "true")
         }
 
         @available(*, unavailable)
@@ -65,6 +75,10 @@
                     look
                 )
                 hasFailed = map == nil
+                if map != nil, above.superview != nil {
+                    above.layer.contentsScale = ratio
+                    _ = kante_map_show_above(map, Unmanaged.passUnretained(above.layer).toOpaque())
+                }
                 for (channel, json) in pending { _ = kante_map_update(map, channel, json) }
                 pending.removeAll()
                 kante_map_calm(map, UIAccessibility.isReduceMotionEnabled)
@@ -102,6 +116,7 @@
 
         override var isHidden: Bool {
             didSet {
+                above.isHidden = isHidden
                 if isHidden { link?.isPaused = true } else { setNeedsLayout(); wake() }
             }
         }
@@ -229,6 +244,11 @@
         func cancelFingers() {
             fingers.removeAll()
             kante_map_finger(map, 3, 0, 0, 0, CACurrentMediaTime())
+        }
+
+        /// Another ground covers the engine's wholly, or other names stand in place of its own.
+        func hide(ground: Bool, names: Bool) {
+            update(channel: "hides", json: "[\(ground), \(names)]")
         }
 
         private var lastViewport = ""
