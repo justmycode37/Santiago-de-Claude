@@ -41,7 +41,7 @@ nonisolated final class VehicleMakes {
 }
 
 /// How large a line's vehicles are (apps/web/src/live.ts `makeOf`): the parts they bend between, for drawing them true to size.
-nonisolated struct VehicleMake: Hashable, Sendable, Decodable {
+nonisolated struct VehicleMake: Hashable, Sendable, Codable {
     private enum CodingKeys: String, CodingKey {
         case parts, width, cabs, gap, rail, road, looks, facesUp, hangs
         case doorMarks = "doors", measured = "length"
@@ -60,13 +60,15 @@ nonisolated struct VehicleMake: Hashable, Sendable, Decodable {
     var doors: [Double] { doorMarks ?? [] }
 
     /// Which model each part is (`VehicleRoster.cars`), and whether it runs with its own rear ahead.
-    struct Look: Hashable, Sendable, Decodable {
+    struct Look: Hashable, Sendable, Codable {
         private enum CodingKeys: String, CodingKey {
-            case car, width, height, colour, isTurned = "turned", isJoined = "joined"
+            case car, model, width, height, colour, isTurned = "turned", isJoined = "joined"
         }
         var car: Int, isTurned: Bool, width: Double, height: Double, colour: UInt32 = 0xC8CACC
         /// Whether one can walk on into the next: not where two trains are coupled nose to nose, nor from an engine.
         var isJoined = true
+        /// Its file and its name in there ("sbb-rabe511/end"): the map finds its picture from above by it.
+        var model = ""
     }
     /// One for each of `parts`; empty: there is no model, it is drawn as a plain shape in the line's colour.
     var looks: [Look] = []

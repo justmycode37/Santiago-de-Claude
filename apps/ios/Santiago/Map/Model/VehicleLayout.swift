@@ -572,14 +572,8 @@ nonisolated final class VehicleLayout {
 /// How the vehicles look at a zoom (apps/web/src/app/live-vehicles.ts).
 nonisolated enum VehicleLook {
     static let minZoom = 14.0
-    /// How strongly they are drawn while the map is zoomed out past `minZoom`, 0…1.
-    static func strength(_ zoom: Double) -> Double {
-        min(1, max(0, (zoom - (minZoom - 0.25)) * 4))
-    }
     /// From here on they are drawn true to size; before, as a badge.
     static let bodyZoom = 15.0
-    /// From here on they say where they go.
-    static let signZoom = 17.0
     /// Faded when the live data has not come for `dimAfter` seconds, gone after `dropAfter`.
     static let dimAfter = 45.0, dropAfter = 120.0
 
@@ -587,11 +581,6 @@ nonisolated enum VehicleLook {
     /// open one without live data is as solid as any other. Only those that step back from the one that is followed are fainter, and all of them while nothing is heard any more, before they go.
     static func inWorld(_ v: MapVehicle, isAside: Bool, isStale: Bool) -> (share: Double, flags: UInt32) {
         isAside ? (0.25, Traffic.Coach.aside) : isStale ? (0.5, Traffic.Coach.faded) : (1, 0)
-    }
-
-    /// The size of a dot before `bodyZoom`, of its full one.
-    static func dotScale(_ zoom: Double) -> Double {
-        min(1, max(0.6, 1 - 0.3 * (bodyZoom - zoom)))
     }
 
     /// Points across: true to size, from further away wider, but never so wide that two on tracks beside each other touch.
@@ -602,31 +591,6 @@ nonisolated enum VehicleLook {
             min(5 + min(max((zoom - bodyZoom) * 1.5, 0), 3), most * pointsPerMetre),
             2.5
         )
-    }
-
-    /// Which of two lines on a tilted map is nearer where one is before the other: above 0 the first, below 0 the second;
-    /// nil: they are beside each other.
-    static func nearer(_ a: [CGPoint], _ b: [CGPoint]) -> Double? {
-        /// How far down it is at an x: its lowest point there.
-        func down(_ l: [CGPoint], _ x: CGFloat) -> CGFloat? {
-            var y: CGFloat?
-            for (p, q) in zip(l, l.dropFirst()) where min(p.x, q.x) <= x && x <= max(p.x, q.x) {
-                let at = p.x == q.x ? max(p.y, q.y) : p.y + (q.y - p.y) * (x - p.x) / (q.x - p.x)
-                y = max(y ?? at, at)
-            }
-            return y
-        }
-        let low = max(a.map(\.x).min() ?? 0, b.map(\.x).min() ?? 0), high = min(
-            a.map(\.x).max() ?? 0,
-            b.map(\.x).max() ?? 0
-        )
-        guard low <= high else { return nil }
-        var sum = 0.0, n = 0
-        for k in 0 ..< 3 { if let y = down(a, low + (high - low) * (CGFloat(k) + 0.5) / 3), let z = down(
-            b,
-            low + (high - low) * (CGFloat(k) + 0.5) / 3
-        ) { sum += Double(y - z); n += 1 } }
-        return n > 0 ? sum : nil
     }
 
     /// Whether they are drawn again `since` seconds after the last time: when the fastest moves less than a point, a few
@@ -645,17 +609,6 @@ nonisolated enum VehicleLook {
     /// Points round the screen that count as the picture.
     static let edge = 60.0
 
-    /// And as many more for one that goes so many points a second: as far as it comes between two drawings where nothing else moves.
-    static func ahead(_ pointsPerSecond: Double) -> Double {
-        0.25 * pointsPerSecond
-    }
-
-    /// Seconds for which one that is so many points from the picture need not be laid out: half of what it takes there, for it looks larger the nearer it comes, and may go faster by then; a second at most.
-    static func away(_ gap: Double, speed: Double, pointsPerMetre: Double) -> Double {
-        let p = (speed + 2) * pointsPerMetre
-        return p > 0 ? min(1, max(0, 0.5 * (gap - ahead(p)) / p)) : 0
-    }
-
     /// How many of `n` are looked at `since` seconds after the last ones, so that all have had their turn within a second, however seldom it is drawn.
     static func looks(of n: Int, since: Double) -> Int {
         max(6, Int((Double(n) * min(1, max(0, since))).rounded(.up)))
@@ -663,13 +616,4 @@ nonisolated enum VehicleLook {
 
     /// Points that one moves on the resting map before it is laid out again.
     static let step = 0.25
-
-    /// `f` ≤ 1 darkens, above 1 lightens.
-    static func shade(_ hex: UInt32, _ f: Double) -> UInt32 {
-        func channel(_ shift: UInt32) -> UInt32 {
-            let x = Double((hex >> shift) & 255)
-            return UInt32(min(255, max(0, (f <= 1 ? x * f : x + (255 - x) * (f - 1)).rounded()))) << shift
-        }
-        return channel(16) | channel(8) | channel(0)
-    }
 }

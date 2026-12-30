@@ -155,11 +155,12 @@
                 var file: Data?, hasFailed = false
                 do {
                     let (data, answer) = try await URLSession.shared.data(from: url)
-                    let status = (answer as? HTTPURLResponse)?.statusCode ?? 0
+                    // (a file of the app's own has no status: it is there, or reading it throws)
+                    let status = url.isFileURL ? 200 : (answer as? HTTPURLResponse)?.statusCode ?? 0
                     if (200 ..< 300).contains(status), status != 204 { file = data }
                     hasFailed = status >= 500 || status == 429
                 } catch {
-                    hasFailed = true
+                    hasFailed = !url.isFileURL
                 }
                 guard !Task.isCancelled else { return }
                 if let tile { self?.onPicture(tile, file != nil) }
