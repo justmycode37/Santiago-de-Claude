@@ -48,6 +48,7 @@ pub struct SignKind {
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Built {
+    pub photo: Option<Vec<u8>>,
     #[serde(skip)]
     pub vertices: Vec<Vertex>,
     #[serde(skip)]
@@ -222,7 +223,15 @@ pub fn build(style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
             runs.push(Run { least: layer.least as f32, most: layer.most as f32, from: first, to });
         }
     }
-    Built { vertices: mesh.vertices, indices: mesh.indices, runs, looks: looks.all(), signs, sign_kinds: kinds.all() }
+    Built {
+        photo: None,
+        vertices: mesh.vertices,
+        indices: mesh.indices,
+        runs,
+        looks: looks.all(),
+        signs,
+        sign_kinds: kinds.all(),
+    }
 }
 
 fn middle(line: &[Spot]) -> Option<Spot> {

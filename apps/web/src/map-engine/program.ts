@@ -9,6 +9,7 @@ export interface TileJob {
   z: number;
   x: number;
   y: number;
+  photo: boolean;
   files: (Uint8Array<ArrayBuffer> | null)[];
 }
 
@@ -43,7 +44,7 @@ export interface WebMap {
 }
 
 export interface WebTiles {
-  build(z: number, x: number, y: number, files: (Uint8Array | null)[]): Uint8Array<ArrayBuffer>[];
+  build(z: number, x: number, y: number, files: (Uint8Array | null)[], photo: boolean): Uint8Array<ArrayBuffer>[];
   free(): void;
 }
 

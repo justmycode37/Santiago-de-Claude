@@ -4,6 +4,7 @@ use crate::rule::{Rule, Unknown, Value};
 use serde_json::Value as Json;
 
 pub struct Style {
+    pub photos: Option<crate::photo::Photos>,
     pub layers: Vec<Layer>,
     pub sources: Vec<Source>,
     /// Premultiplied.
@@ -152,10 +153,33 @@ impl SignLook {
 
 impl Style {
     pub fn read(json: &str) -> Result<Self, Unknown> {
+        // Asset names are the complete production style API. Raw JSON remains useful for
+        // authoring styles and the headless picture tool.
+        let json = match json {
+            "light" => include_str!("../../../../../apps/ios/Santiago/Resources/Data/Map/ground-light.json"),
+            "dark" => include_str!("../../../../../apps/ios/Santiago/Resources/Data/Map/ground-dark.json"),
+            "satellite" => include_str!("../../../../../apps/ios/Santiago/Resources/Data/Map/ground-satellite.json"),
+            other => other,
+        };
         let d: Json = serde_json::from_str(json).map_err(|e| Unknown(e.to_string()))?;
         let text = |v: &Json, key: &str| v.get(key).and_then(Json::as_str).unwrap_or_default().to_owned();
+        let mut photos = None;
         let mut sources = vec![];
         for (name, s) in d.get("sources").and_then(Json::as_object).into_iter().flatten() {
+            if s["type"] == "raster"
+                && d["layers"]
+                    .as_array()
+                    .is_some_and(|layers| layers.iter().any(|l| l["type"] == "raster" && l["source"] == *name))
+            {
+                if s["tileSize"] != 256 || photos.is_some() {
+                    return Err(Unknown(format!("unsupported aerial source {name}")));
+                }
+                photos = Some(crate::photo::Photos {
+                    address: s["tiles"][0].as_str().ok_or_else(|| Unknown(format!("source {name}")))?.to_owned(),
+                    deepest: s["maxzoom"].as_u64().unwrap_or(20).clamp(1, 22) as u8,
+                    bounds: serde_json::from_value(s["bounds"].clone()).unwrap_or([-180., -85., 180., 85.]),
+                });
+            }
             // (what the app itself puts on the map comes to the engine as such, not as a source of the style)
             if s.get("type").and_then(Json::as_str) != Some("vector") {
                 continue;
@@ -167,8 +191,14 @@ impl Style {
                 deepest: s.get("maxzoom").and_then(Json::as_u64).unwrap_or(14).min(22) as u8,
             });
         }
-        let mut out =
-            Self { layers: vec![], sources, ground: [1.; 4], sprite: text(&d, "sprite"), letters: text(&d, "glyphs") };
+        let mut out = Self {
+            photos,
+            layers: vec![],
+            sources,
+            ground: [1.; 4],
+            sprite: text(&d, "sprite"),
+            letters: text(&d, "glyphs"),
+        };
         for l in d.get("layers").and_then(Json::as_array).into_iter().flatten() {
             let name = text(l, "id");
             out.layer(l, &name).map_err(|e| Unknown(format!("{name}: {}", e.0)))?;

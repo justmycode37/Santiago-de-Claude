@@ -11,6 +11,9 @@ pub struct Gpu {
     pub queue: wgpu::Queue,
     format: wgpu::TextureFormat,
     samples: u32,
+    aerial: wgpu::RenderPipeline,
+    photos: wgpu::BindGroupLayout,
+    corners: wgpu::Buffer,
     ground: wgpu::RenderPipeline,
     signs: wgpu::RenderPipeline,
     shared: wgpu::BindGroupLayout,
@@ -25,6 +28,11 @@ pub struct Gpu {
     tiles_bound: wgpu::BindGroup,
     quads: wgpu::Buffer,
     canvas: Option<(wgpu::TextureView, [u32; 2])>,
+}
+
+pub struct Aerial<'a> {
+    pub texture: &'a wgpu::BindGroup,
+    pub corners: [[f32; 6]; 4],
 }
 
 pub struct TileMesh {
@@ -182,6 +190,21 @@ impl Gpu {
             },
             false,
         );
+        let photos = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("aerial"),
+            entries: &[picture(1, wgpu::ShaderStages::FRAGMENT, true)],
+        });
+        let photo_corner = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2];
+        let aerial = pipeline(
+            "photo",
+            &[Some(&shared), Some(&photos)],
+            wgpu::VertexBufferLayout {
+                array_stride: size_of::<[f32; 6]>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &photo_corner,
+            },
+            true,
+        );
         let quad = wgpu::vertex_attr_array![
             0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Uint16x4, 4 => Unorm8x4, 5 => Float32x2
         ];
@@ -203,6 +226,7 @@ impl Gpu {
                 mapped_at_creation: false,
             })
         };
+        let corners = buffer("aerial", 4096, wgpu::BufferUsages::VERTEX);
         let frame = buffer("frame", size_of::<Frame>() as u64, wgpu::BufferUsages::UNIFORM);
         let tiles = buffer("tiles", STRIDE * 64, wgpu::BufferUsages::UNIFORM);
         let quads = buffer("signs", 4096 * size_of::<Quad>() as u64, wgpu::BufferUsages::VERTEX);
@@ -222,6 +246,9 @@ impl Gpu {
             queue,
             format,
             samples,
+            aerial,
+            photos,
+            corners,
             ground,
             signs,
             shared,
@@ -291,6 +318,20 @@ impl Gpu {
         self.bound = bind(&self.device, &self.shared, &self.frame, pictures, &self.smooth);
     }
 
+    pub fn photo(&self, rgba: &[u8]) -> wgpu::BindGroup {
+        let image = texture(&self.device, "aerial", [256; 2], wgpu::TextureFormat::Rgba8Unorm);
+        self.write(&image, 0, [256; 2], rgba, 4);
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("aerial"),
+            layout: &self.photos,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&image.create_view(&Default::default())),
+            }],
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
     /// Draws a frame into `to`, `size` pixels large.
     pub fn draw(
         &mut self,
@@ -298,6 +339,7 @@ impl Gpu {
         size: [u32; 2],
         ground: [f32; 4],
         frame: &Frame,
+        photos: &[Aerial],
         tiles: &[Draw],
         quads: &[Quad],
     ) {
@@ -316,6 +358,19 @@ impl Gpu {
             self.canvas = Some((canvas.create_view(&Default::default()), size));
         }
         self.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(frame));
+        if !photos.is_empty() {
+            let vertices: Vec<_> = photos.iter().map(|p| p.corners).collect();
+            let bytes: &[u8] = bytemuck::cast_slice(&vertices);
+            if self.corners.size() < bytes.len() as u64 {
+                self.corners = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("aerial"),
+                    size: (bytes.len() as u64).next_power_of_two(),
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            }
+            self.queue.write_buffer(&self.corners, 0, bytes);
+        }
         if !tiles.is_empty() {
             let need = STRIDE * tiles.len() as u64;
             if self.tiles.size() < need {
@@ -366,6 +421,15 @@ impl Gpu {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.bound, &[]);
+            if !photos.is_empty() {
+                pass.set_pipeline(&self.aerial);
+                pass.set_vertex_buffer(0, self.corners.slice(..));
+                for (i, p) in photos.iter().enumerate() {
+                    let start = i as u32 * 4;
+                    pass.set_bind_group(1, p.texture, &[]);
+                    pass.draw(start..start + 4, 0..1);
+                }
+            }
             pass.set_pipeline(&self.ground);
             for (i, t) in tiles.iter().enumerate() {
                 pass.set_bind_group(1, &self.tiles_bound, &[i as u32 * STRIDE as u32]);

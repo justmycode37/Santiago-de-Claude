@@ -38,6 +38,7 @@ pub enum Answer {
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 enum Need {
     Tile(TileId, usize),
+    Photo(TileId),
     SpriteIndex,
     SpriteImage,
     Letters(Range),
@@ -65,9 +66,14 @@ pub struct Job {
     pub stamp: u32,
     pub id: TileId,
     pub files: Vec<Option<Vec<u8>>>,
+    pub photo: bool,
 }
 impl Job {
     pub fn run(&self) -> Built {
+        if self.photo {
+            let pixels = self.files.first().and_then(Option::as_deref).and_then(crate::photo::decode);
+            return Built { photo: Some(pixels.unwrap_or_default()), ..Default::default() };
+        }
         build(&self.style, self.id, &self.files)
     }
 }
@@ -81,6 +87,10 @@ pub struct Map {
     /// Another one with each style: what is built for an older one is thrown away.
     stamp: u32,
     tiles: FxHashMap<TileId, Slot>,
+    // A present key with no texture is a permanent miss.
+    photos: FxHashMap<TileId, (u64, Option<wgpu::BindGroup>)>,
+    decoding: FxHashSet<TileId>,
+    aerial: Vec<TileId>,
     looks: FxHashMap<Look, u16>,
     look_list: Vec<Look>,
     rows: Vec<Row>,
@@ -117,13 +127,19 @@ const CHOOSE: f64 = 0.25;
 
 impl Map {
     pub fn new(style: &str, camera: Camera, ratio: f64, gpu: Gpu) -> Result<Self, Unknown> {
+        let mut touch = Touch::default();
+        let mut start = camera;
+        touch.pose(&mut start, camera, 0.);
         Ok(Self {
-            camera,
-            touch: Touch::default(),
+            camera: start,
+            touch,
             ratio,
             style: Arc::new(Style::read(style)?),
             stamp: 0,
             tiles: FxHashMap::default(),
+            photos: FxHashMap::default(),
+            decoding: FxHashSet::default(),
+            aerial: vec![],
             looks: FxHashMap::default(),
             look_list: vec![],
             rows: vec![],
@@ -152,6 +168,12 @@ impl Map {
     }
 
     pub fn update(&mut self, channel: &str, json: &str) -> bool {
+        if channel == "viewport" {
+            let Ok((edges, rotate)) = serde_json::from_str::<([f64; 4], bool)>(json) else { return false };
+            self.camera.covered = edges;
+            self.touch.rotate = rotate;
+            return true;
+        }
         crate::layers::find(&mut self.layers, channel).is_some_and(|l| l.update(json))
     }
 
@@ -165,6 +187,10 @@ impl Map {
         let gone: Vec<u32> = self.needs.keys().copied().collect();
         gone.into_iter().for_each(|id| self.drop_need(id));
         self.tiles.clear();
+        self.failed.clear();
+        self.photos.clear();
+        self.decoding.clear();
+        self.aerial.clear();
         self.looks.clear();
         self.look_list.clear();
         self.written = None;
@@ -195,6 +221,15 @@ impl Map {
         }
         let picture = if self.ratio > 1. { "@2x" } else { "" };
         let address = match &need {
+            Need::Photo(t) => self
+                .style
+                .photos
+                .as_ref()
+                .unwrap()
+                .address
+                .replace("{z}", &t.z.to_string())
+                .replace("{x}", &t.x.to_string())
+                .replace("{y}", &t.y.to_string()),
             Need::Tile(t, source) => self.style.sources[*source]
                 .address
                 .replace("{z}", &t.z.to_string())
@@ -236,13 +271,27 @@ impl Map {
         };
         self.failed.remove(&need);
         match need {
+            Need::Photo(id) => {
+                if file.is_some() {
+                    self.decoding.insert(id);
+                    self.jobs.push(Job {
+                        style: self.style.clone(),
+                        stamp: self.stamp,
+                        id,
+                        files: vec![file],
+                        photo: true,
+                    });
+                } else {
+                    self.photos.insert(id, (self.frame, None));
+                }
+            }
             Need::Tile(t, source) => {
                 let Some(Slot::Loading(files)) = self.tiles.get_mut(&t) else { return };
                 files[source] = Some(file);
                 if files.iter().all(Option::is_some) {
                     let files = std::mem::take(files).into_iter().flatten().collect();
                     self.tiles.insert(t, Slot::Building);
-                    self.jobs.push(Job { style: self.style.clone(), stamp: self.stamp, id: t, files });
+                    self.jobs.push(Job { style: self.style.clone(), stamp: self.stamp, id: t, files, photo: false });
                 }
             }
             Need::SpriteIndex => self.sprite_files[0] = Some(file.unwrap_or_default()),
@@ -276,13 +325,25 @@ impl Map {
     }
 
     pub fn built(&mut self, stamp: u32, id: TileId, built: Built) {
-        if stamp == self.stamp && matches!(self.tiles.get(&id), Some(Slot::Building)) {
+        if stamp == self.stamp
+            && (if built.photo.is_some() {
+                self.decoding.contains(&id)
+            } else {
+                matches!(self.tiles.get(&id), Some(Slot::Building))
+            })
+        {
             self.built.push((id, built));
         }
     }
 
     /// Takes a built tile in: its looks get their numbers here, and its triangles go to the graphics chip.
     fn take_in(&mut self, id: TileId, mut built: Built) {
+        if let Some(rgba) = built.photo {
+            self.decoding.remove(&id);
+            let image = (rgba.len() == 256 * 256 * 4).then(|| self.gpu.photo(&rgba));
+            self.photos.insert(id, (self.frame, image));
+            return;
+        }
         let numbers: Vec<u16> = built
             .looks
             .drain(..)
@@ -317,11 +378,16 @@ impl Map {
 
         let deepest = self.style.sources.iter().map(|s| s.deepest).max().unwrap_or(0);
         let wanted = self.camera.tiles(deepest);
+        self.aerial = self.style.photos.as_ref().map(|p| p.tiles(&self.camera)).unwrap_or_default();
+        let pictures: FxHashSet<_> = self.aerial.iter().copied().collect();
         let sources = self.style.sources.len();
         // What is on its way and not wanted any more. (While fingers zoom, what they passed by.)
         let is_wanted: FxHashSet<TileId> = wanted.iter().copied().collect();
         let gone: Vec<u32> = (self.needs.iter())
-            .filter(|(_, n)| matches!(n, Need::Tile(t, _) if !is_wanted.contains(t)))
+            .filter(|(_, n)| {
+                matches!(n, Need::Tile(t, _) if !is_wanted.contains(t))
+                    || matches!(n, Need::Photo(t) if !pictures.contains(t))
+            })
             .map(|(id, _)| *id)
             .collect();
         gone.into_iter().for_each(|id| self.drop_need(id));
@@ -331,6 +397,14 @@ impl Map {
             if let Slot::Loading(files) = slot {
                 let missing: Vec<usize> = (0..sources).filter(|i| files[*i].is_none()).collect();
                 missing.into_iter().for_each(|i| self.need(Need::Tile(*t, i)));
+            }
+        }
+        for i in 0..self.aerial.len() {
+            let id = self.aerial[i];
+            if let Some((seen, _)) = self.photos.get_mut(&id) {
+                *seen = self.frame;
+            } else if !self.decoding.contains(&id) {
+                self.need(Need::Photo(id));
             }
         }
         if self.sprite_files[0].is_none() {
@@ -415,6 +489,33 @@ impl Map {
 
         let clip = camera.clip();
         let zoom = camera.zoom as f32;
+        let mut selected = vec![];
+        for part in &self.aerial {
+            let mut tile = Some(*part);
+            while let Some(id) = tile {
+                if let Some((seen, Some(_))) = self.photos.get_mut(&id) {
+                    *seen = self.frame;
+                    selected.push((id, *part));
+                    break;
+                }
+                tile = id.parent();
+            }
+        }
+        let mut old: Vec<_> =
+            self.photos.iter().filter_map(|(id, (seen, _))| (*seen < self.frame).then_some((*seen, *id))).collect();
+        old.sort_unstable();
+        for (_, id) in old.iter().rev().skip(KEPT) {
+            self.photos.remove(id);
+        }
+        let photos: Vec<_> = selected
+            .into_iter()
+            .filter_map(|(id, part)| {
+                Some(crate::gpu::Aerial {
+                    texture: self.photos.get(&id)?.1.as_ref()?,
+                    corners: crate::photo::corners(&camera, id, part),
+                })
+            })
+            .collect();
         let draws: Vec<Draw> = shown
             .iter()
             .filter_map(|(t, part)| {
@@ -450,7 +551,7 @@ impl Map {
             sprite: self.sprite.size.map(|s| s.max(1) as f32),
             letters: [SHEET as f32; 2],
         };
-        self.gpu.draw(to, pixels, self.style.ground, &uniforms, &draws, &self.quads);
+        self.gpu.draw(to, pixels, self.style.ground, &uniforms, &photos, &draws, &self.quads);
         moves
     }
 
@@ -498,6 +599,7 @@ impl Map {
     /// Nothing is on its way, and all that can be drawn is.
     pub fn is_whole(&self) -> bool {
         self.waiting.is_empty()
+            && self.decoding.is_empty()
             && self.jobs.is_empty()
             && self.built.is_empty()
             && !self.signs_changed

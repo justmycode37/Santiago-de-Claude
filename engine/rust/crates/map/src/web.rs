@@ -98,12 +98,13 @@ impl WebMap {
 
     /// `{stamp, z, x, y, files}` for the worker (`WebTiles::build`), whose answer comes back in `built`.
     pub fn job(&mut self) -> Option<Object> {
-        let Job { stamp, id, files, .. } = self.map.job()?;
+        let Job { stamp, id, files, photo, .. } = self.map.job()?;
         let files: Array =
             files.iter().map(|f| f.as_ref().map_or(JsValue::NULL, |f| Uint8Array::from(&f[..]).into())).collect();
         let numbers = [("stamp", stamp), ("z", id.z.into()), ("x", id.x), ("y", id.y)];
         let mut fields: Vec<(&str, JsValue)> = numbers.map(|(k, v)| (k, v.into())).into();
         fields.push(("files", files.into()));
+        fields.push(("photo", photo.into()));
         Some(thing(&fields).unchecked_into())
     }
     #[allow(clippy::too_many_arguments)] // (what crosses to the worker and back is numbers and bytes)
@@ -137,13 +138,9 @@ impl WebMap {
     /// - `takes`: seconds; 0: at once
     pub fn go(&mut self, camera: &[f64], takes: f64) {
         let m = &mut self.map;
-        if takes <= 0. {
-            m.touch.halt();
-            return lay(&mut m.camera, camera);
-        }
         let mut to = m.camera;
         lay(&mut to, camera);
-        m.touch.go(&m.camera, to.middle, to.zoom, to.bearing, takes);
+        m.touch.pose(&mut m.camera, to, takes);
     }
     pub fn tilt(&mut self, on: bool) {
         self.map.touch.set_tilt(on.then(Tilt::default));
@@ -190,9 +187,9 @@ impl WebTiles {
         Ok(Self(Arc::new(Style::read(style).map_err(|e| format!("{e:?}"))?)))
     }
     /// Three packed parts, for `WebMap::built`.
-    pub fn build(&self, z: u8, x: u32, y: u32, files: Array) -> Array {
+    pub fn build(&self, z: u8, x: u32, y: u32, files: Array, photo: bool) -> Array {
         let files = files.iter().map(|f| f.dyn_ref::<Uint8Array>().map(Uint8Array::to_vec)).collect();
-        let job = Job { style: self.0.clone(), stamp: 0, id: TileId { z, x, y }, files };
+        let job = Job { style: self.0.clone(), stamp: 0, id: TileId { z, x, y }, files, photo };
         job.run().pack().iter().map(|p| JsValue::from(Uint8Array::from(&p[..]))).collect()
     }
 }
