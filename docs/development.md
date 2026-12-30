@@ -6,6 +6,8 @@ of its own that are fetched the first time they are needed. Source maps come wit
 
 ```bash
 npm install     # once; needs Node.js 22.18 or newer, and Rust with `rustup target add wasm32-unknown-unknown` (the rules shared with the phones)
+cargo install wasm-bindgen-cli --locked --version "$(engine/client/build.sh --wants)"
+engine/client/build.sh   # required for both development and release builds
 npm run dev     # builds apps/web/dist/, serves http://localhost:8000, rebuilds when you save a file
 npm run check   # check the types, that the copies of the shared data are up to date and that every file is where it belongs
 npm test        # the tests, several at a time (npm test -- walk: only those with "walk" in their name)
@@ -16,7 +18,7 @@ npm run build   # apps/web/dist/ once, without the dev server
 `npm run dev -- 8000 0.0.0.0` makes the dev server reachable from other devices. For a phone,
 `python3 tools/serve.py` serves the same `apps/web/dist/` gzipped and cached. It needs HTTPS in front (e.g. `tailscale serve`) for GPS, camera and compass.
 
-Copy `apps/web/config.example.js` to `apps/web/config.js` (gitignored) to point `kanteUrl` at a local Kante engine instead of the server in `shared/server.json` (or pass `?kante=http://127.0.0.1:8080` / `?kante=off` in the URL).
+Copy `apps/web/config.example.js` to `apps/web/config.js` (gitignored) to point `kanteUrl` at a local host for release files, live updates, metadata and formations (or pass `?kante=http://127.0.0.1:8080` / `?kante=off` in the URL).
 
 `?dev` in the address shows the "Developer options" switch at the bottom of Settings (tools to test
 "Adjust to how I walk", and dummy trips for the fare suggestions). Once switched on, it stays visible without the
@@ -53,10 +55,10 @@ The whole repository: [repository.md](repository.md). What the website's build m
 | `data/stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`apps/web/src/station-route.ts`); the packs stay, for a page of the deploy before |
 | `apps/web/manifest.webmanifest`, `apps/web/icons/` | copied as they are: the web app manifest and its icons, which make the app installable (see below) |
 
-`apps/web/scripts/build.mts` does this; its `ENTRIES` are the modules a page loads, its `SCRIPTS` the plain scripts (a page
-names both by a marker, and the build writes in their files' names). Build the browser engine with `engine/client/build.sh` first, then add `--release` for exactly what is published:
-without the `*-dev.html` pages and a local `config.js`, and minified: the scripts (their source maps still show the
-sources), the pages' `<style>`s and the stylesheets, and without the lines of the pages that are only a comment.
+`apps/web/scripts/build.mts` declares the entry modules and scripts each page loads. The build
+replaces markers in each page with the generated filenames. Run `engine/client/build.sh` after
+changing the Rust client. The `--release` option omits developer pages and the local `config.js`.
+It also minifies scripts and styles, keeps JavaScript source maps and removes comment-only lines.
 The pages still name `config.js`, for one put into `apps/web/dist/` after the build (an app package's, with `appUrl`:
 `apps/web/config.example.js`); add `--no-config` as well where none will be, so the pages name none (no 404 at every start).
 A release fails if a page names any other script or stylesheet of the site that it does not publish.
@@ -307,9 +309,11 @@ The add-ons (`apps/web/src/extensions/`) start last: `startExtensions()`, once e
 extension points it puts its buttons into ready. On a plain visit they wait for the first map view to draw
 (`firstView`, `apps/web/src/app/overlays.ts`), as the platform data and the overlays do, unless the page is touched first. How they are made and what they may use: [extensions.md](extensions.md).
 
-The engine's client waits for the first map view too: `apps/web/src/engine.ts` sends the meta's request as the page starts,
-but the client that reads it (`apps/web/src/engine-rpc.ts`: Connect, protobuf's runtime and the schema's descriptors) loads
-then, or at the first call before it. So nothing the page starts with imports `@connectrpc/connect`,
+The page starts `GetMeta` immediately. It loads the generated descriptors and starts the local Rust worker
+at the first map view, the first query or after four seconds, whichever comes first. Local operations use
+`LocalEngine`. The only remote methods in `Engine` are `GetMeta` and `GetFormation`.
+The worker and static data cache are described in [the client guide](../engine/client/README.md).
+So nothing the page starts with imports `@connectrpc/connect`,
 `@bufbuild/protobuf` or `apps/web/src/gen/kante/v1/engine_pb.js` (the bundler would load all of it with the page): the enums
 come from `engine_api.js` through `apps/web/src/kante-api.ts`, the status codes from `apps/web/src/kante-api.ts`. The build fails if
 any of it is among `main.ts`'s first files (`checkInputs()`, `apps/web/scripts/build.mts`).
@@ -454,12 +458,10 @@ rules change, `Intl` answers from then on. `node apps/web/tests/test_clock.mts` 
 Anything timed against the timetable (journeys, countdowns, where a vehicle is, departures) asks `apps/web/src/now.ts` what
 time it is, not `Date.now()`. That clock (`apps/web/src/now.ts`) is the phone's, with two exceptions:
 
-- the simulated clock of developer mode or `?clock=` (kept in `sessionStorage` for the tab). Every request to the
-  engine then carries that time (`time` or `t`; `apps/web/src/engine.ts`), and the live vehicles are polled instead of
-  streamed, since the stream has no time of its own. Starting or ending it reloads the page;
-- a phone clock more than 20 s off the engine's: every answer's `Date` header is compared with when it was asked
-  for, and the engine's time is used, until the two are less than 15 s apart (so one about 20 s off does not switch
-  to and fro).
+- Developer mode and `?clock=` use the tab's simulated clock. Starting or ending simulation reloads the
+  page. The web client passes the selected time to the local engine, including for vehicle snapshots.
+- Remote metadata and formation responses provide a `Date` header for clock correction. A difference
+  over 20 seconds activates the correction. It stays active until the difference falls below 15 seconds.
 
 Intervals measured on the phone (how old a GPS fix is, caches, retry pauses) stay on `Date.now()`.
 `apps/web/tests/test_clock.mts` tests both modules, also run with `TZ=America/New_York`.
@@ -528,8 +530,8 @@ Which journeys are shown and in what order is for the engine to say, alike for e
   recorded answers of the sources (`tools/search-eval/`, [its README](../tools/search-eval/README.md)).
 - `tools/perf/` holds benchmarks: `kante.mts latency` times the Kante engine's calls as the app makes them, and
   `kante.mts plans` plans ten trips the app's way and keeps the answers, to compare two engine builds
-  (`engine/docs/ARCHITECTURE.md`, API); `kante.mts boards` builds the app's departure boards with and without the
-  engine's top-ups and compares them byte for byte.
+  (`engine/docs/ARCHITECTURE.md`, API); `kante.mts boards` times the page's station and platform boards, including
+  top-ups returned in the same local station query.
 - `node tools/perf/kante.mts station-route` runs the station router (`apps/web/src/station-route.ts`) on every station model
   from cold and prints its times and a hash of all its answers; `SRC=<another station-route.ts>` runs that one, so a
   change that should keep the routes can be checked against the code before it; `WARM=1` makes each model ready with

@@ -43,13 +43,15 @@ jobs:
         id: program
         with:
           path: engine/client/program
-          key: engine-program-${{ hashFiles('engine/rust/**/*.rs', 'engine/rust/crates/**/*.json', 'engine/rust/**/Cargo.toml', 'engine/rust/Cargo.lock', 'engine/proto/**', 'engine/client/build.sh') }}
+          key: engine-program-${{ hashFiles('engine/rust/**/*.rs', 'engine/rust/crates/**/*.json', 'engine/rust/**/Cargo.toml', 'engine/rust/Cargo.lock', 'engine/proto/**', 'engine/client/build.sh', 'shared/search-*.json', 'data/stations3d/*.js') }}
       - name: Build the engine for the browser
         if: steps.program.outputs.cache-hit != 'true'
         run: |
           rustup target add wasm32-unknown-unknown
           cargo install wasm-bindgen-cli --locked --version "$(engine/client/build.sh --wants)"
           engine/client/build.sh
+      - name: Verify local query routing in WebAssembly
+        run: node --test engine/client/local.test.mjs
 
       # The build makes the rules the website shares with the phones (engine/rust/crates/rules)
       - run: rustup target add wasm32-unknown-unknown
@@ -78,7 +80,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: rustup target add wasm32-unknown-unknown # (the tests ask the shared rules, engine/rust/crates/rules)
+      - name: Build the local client for tests
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo install wasm-bindgen-cli --locked --version "$(engine/client/build.sh --wants)"
+          engine/client/build.sh
       - name: Types
         run: npm run check
       - name: Tests

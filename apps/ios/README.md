@@ -1,6 +1,6 @@
 # Santiago (native iOS)
 
-The Santiago de Claude app rewritten in Swift: SwiftUI, swisstopo's map drawn by MapLibre, and the team's Kante engine over gRPC-Web.
+Santiago uses SwiftUI and MapLibre with swisstopo maps. The shared Rust engine runs on the iPhone. Only service metadata and train formations use the engine’s gRPC-Web API.
 
 Open `Santiago.xcodeproj` in Xcode 26 and run the **Santiago** scheme (iOS 26 or later). The project is generated from
 `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`xcodegen` in this folder); source folders are

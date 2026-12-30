@@ -112,7 +112,7 @@ const WORKERS = {
 /** A path of ours: the shared folders from the top of the repository, the rest from the web app's own. */
 const at = (rel: string) => path.join(/^(data|shared|engine|node_modules|apps\/ios)\//.test(rel) ? ROOT : WEB, rel),
   outPath = (rel: string) => path.join(DIST, rel);
-/** The engine's program for the browser (engine/client/build.sh). Personal routes require it even when online. */
+/** The engine's program for the browser (engine/client/build.sh). All transit and place searches require it. */
 const PROGRAM = 'engine/client/program/kante_client',
   hasProgram = ['.js', '_bg.wasm'].every(
     (suffix) => (fs.statSync(at(PROGRAM + suffix), { throwIfNoEntry: false })?.size ?? 0) > 0,
@@ -185,7 +185,7 @@ const NAMED_DATA: [string, string, string[], ((release: boolean) => Buffer)?, st
   ['platforms.bin', '__PLATFORMS__', ['data/stops/platforms.js', 'src/platform-pack.ts'], platformsBin],
   ['draco-decoder.js', '__DRACO_JS__', ['node_modules/draco3d/draco_decoder_nodejs.js']],
   ['draco-decoder.wasm', '__DRACO_WASM__', ['node_modules/draco3d/draco_decoder.wasm']],
-  ...(hasProgram ? [['kante.wasm', '__KANTE_WASM__', [`${PROGRAM}_bg.wasm`]] as [string, string, string[]]] : []),
+  ['kante.wasm', '__KANTE_WASM__', [`${PROGRAM}_bg.wasm`]],
   ['station-buildings.bin', '__STATION_BUILDINGS__', ['data/map/station-buildings.json'], stationBuildingsBin],
   ['station-index.js', '__STATION_INDEX__', ['data/stations3d/index.js'], undefined, 'stations3d/index.js'],
   [
@@ -637,7 +637,7 @@ const classicScript = (release: boolean, source: string, name?: string, define: 
     // (what tells an old browser that it is too old has to be read by it)
     ...(source === START_GUARD && { target: 'es2015' }),
     external: EXTERNAL,
-    alias: { ...ALIAS, 'kante-program': at(hasProgram ? `${PROGRAM}.js` : 'src/types/no-program.js') },
+    alias: { ...ALIAS, 'kante-program': at(`${PROGRAM}.js`) },
     write: false,
     define,
     tsconfigRaw: { compilerOptions: { alwaysStrict: false } },
@@ -1032,7 +1032,7 @@ export async function build({
   clean?: boolean;
   config?: boolean;
 } = {}): Promise<void> {
-  if (release && !hasProgram) throw new Error('Build the browser engine with engine/client/build.sh before a release.');
+  if (!hasProgram) throw new Error('Build the browser engine with engine/client/build.sh before building the web app.');
   const made = await makeScripts(release, config);
   if (clean) {
     fs.rmSync(DIST, { recursive: true, force: true });

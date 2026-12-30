@@ -39,7 +39,7 @@ Keep developer keys and APKs out of Git.
 
 ## Another server
 
-The app asks the server named in [`shared/server.json`](../../shared/server.json). A developer can point a debug build at another one
+The app downloads data files, metadata and coach formations from the server named in [`shared/server.json`](../../shared/server.json). A developer can point a debug build at another one
 ([deploy/README.md](../../deploy/README.md)), from `apps/android/`:
 
 ```powershell
@@ -50,9 +50,8 @@ Release builds use the shared server.
 
 ## The engine in the app
 
-Before building a release, run `tools/build-engine.sh` (Git Bash on Windows, needs [Rust](https://rustup.rs)).
-Debug builds warn for each ABI missing [the engine](docs/engine.md), including debug-only `x86`. On those devices
-the server plans trips, prices are unavailable and the [camera](../../docs/ar-matching.md) cannot identify stops or departures.
+Before building an APK, run `tools/build-engine.sh` (Git Bash on Windows, needs [Rust](https://rustup.rs)).
+Every APK links [the Rust engine](docs/engine.md). The supported architectures are arm64-v8a, armeabi-v7a and x86_64.
 The unit tests ask the same Rust code on the computer (`SharedRules.kt` builds it), so they need Rust too.
 
 ## Code and checks
