@@ -6,6 +6,7 @@ import { Fleet, lineNumber, type FleetCar, type FleetTable } from '../src/app/fl
 import { Reach, mixture } from '../src/app/model-levels.ts';
 import { landmarkShape, openLandmark, type LandmarkIndex, type Shape } from '../src/app/model-format.ts';
 import { deckOf } from '../src/app/models-worker.ts';
+import { hallsOf, isUnder } from '../src/app/halls.ts';
 import { Tunnels, coachesOf, drawnWidth, round } from '../src/app/traffic.ts';
 import { CAB_FRONT, CAB_REAR, MODEL, TAIL } from '../src/app/model-shaders.ts';
 import { MeetingLayout } from '../src/app/vehicle-meet.ts';
@@ -26,6 +27,37 @@ const cars = json<{ cars: FleetCar[] }>('data/vehicles3d/vehicles.json').cars,
 const fleet = () => new Fleet(cars, table),
   SBB = 'Schweizerische Bundesbahnen SBB',
   BERNMOBIL = 'Städtische Verkehrsbetriebe Bern';
+
+group('Under a hall');
+test("a car is under it with both sides of its track, not at its edge, in its yard or under a platform's roof", () => {
+  // (metres round Bern, 100 m to each side with a yard of 30 m in the middle)
+  const at = (x: number, y: number): LngLat => [BERN[0] + x / 76000, BERN[1] + y / 111320],
+    square = (x: number, r: number) =>
+      [
+        [-r, -r],
+        [r, -r],
+        [r, r],
+        [-r, r],
+        [-r, -r],
+      ].map(([a, b]) => at(x + a, b)),
+    hall = (kind: string, type: 'Polygon' | 'MultiPolygon' = 'Polygon') => {
+      const rings = [square(0, 100), square(0, 15)];
+      return {
+        properties: { class: kind },
+        geometry: { type, coordinates: type === 'Polygon' ? rings : [rings] } as GeoJSON.Polygon,
+      };
+    },
+    car = (x: number, y: number): [LngLat, LngLat] => [at(x - 12, y), at(x + 12, y)];
+  for (const type of ['Polygon', 'MultiPolygon'] as const) {
+    const halls = hallsOf([hall('building', type)]);
+    assert(isUnder(car(50, 50), halls) && isUnder(car(0, 60), halls));
+    assert(!isUnder(car(0, 95), halls), 'half of it looks out');
+    assert(!isUnder(car(0, 0), halls), 'the yard');
+    assert(!isUnder(car(0, 150), halls));
+  }
+  eq(hallsOf([hall('roof')]).length, 0);
+  assert(!isUnder([at(50, 50), at(50, 50)], []));
+});
 
 group('Which vehicle');
 test('every rule names a formation, and every formation has its cars', () => {
