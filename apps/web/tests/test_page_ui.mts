@@ -1,7 +1,6 @@
 // DOM/page UI tests: history layers stack, map-bar pointer gestures, satellite reveal
 // transitions, and tilejson first-tile/style preloading.
 //   node apps/web/tests/test_page_ui.mts
-import fs from 'node:fs';
 import nodeAssert from 'node:assert/strict';
 import type { Map as LibreMap, StyleSpecification } from 'maplibre-gl';
 import { LAYERS_OF_13, LAYERS_OF_OLD } from '../src/shell/look.ts';
@@ -54,14 +53,11 @@ test('what a tab kept from the other look opens without the layers only that one
       ),
     ) === '1 0 plan follow',
   );
-  // Every layer the new look's shell makes is in the list
-  const dir = new URL('../src/shell/', import.meta.url),
-    made = fs
-      .readdirSync(dir)
-      .flatMap((f) =>
-        [...fs.readFileSync(new URL(f, dir), 'utf8').matchAll(/LAYERS\.kind\('([^']+)'/g)].map((m) => m[1]),
-      );
-  assert(made.length > 5 && made.every((k) => (LAYERS_OF_13 as readonly string[]).includes(k)), made.join());
+  for (const hidden of [LAYERS_OF_OLD, LAYERS_OF_13]) {
+    const layers = hidden.map((k) => ({ k, id: k }));
+    const saved = { pos: layers.length, floor: layers.length, layers: [...layers, plan, follow] };
+    deepEq(markIn(saved, new Set(hidden)), { pos: layers.length, floor: 0, layers: [plan, follow] });
+  }
 });
 test('planHistory, arrive, Back/Forward/reload/links, fuzzing, LAYERS stack & addressOf', () => {
   const REOPEN = new Set(['home', 'plan', 'trip', 'settings', 'event', 'follow']);

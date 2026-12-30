@@ -49,12 +49,11 @@ test('the old look is as it was', () => {
       [0x101317, 0x5a554c, 0xffc928, 0x0f9d8a, 0xe07b00, 0x52d6ff, 0x0a84ff],
     ],
   );
-  // In the style sheet every new rule is behind the switch
-  const css = read('apps/web/styles/station-view.css'),
-    own = css.slice(css.indexOf('/* The new look:')).replace(/\/\*[\s\S]*?\*\//g, '');
+  // A selector using the new palette must opt in, even if the style sheet is reorganised.
+  const css = read('apps/web/styles/station-view.css').replace(/\/\*[\s\S]*?\*\//g, '');
   deepEq(
-    [...own.matchAll(/(?:^|\})\s*([^{}]+)\{/g)]
-      .flatMap((m) => m[1].split(/,\s*(?=:root)/))
+    [...css.matchAll(/([^{}]+)\{[^{}]*var\(--l-[^{}]*\}/g)]
+      .flatMap((m) => m[1].split(/,(?![^(]*\))/))
       .filter((s) => !s.trim().startsWith(':root[data-look]')),
     [],
   );

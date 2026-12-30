@@ -4,6 +4,7 @@ import type { StationShape } from '../src/station-shape.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { mock } from 'node:test';
 import {
   StationRoute as SR,
   loadRailLayout,
@@ -1771,6 +1772,7 @@ group('The line somebody walks');
 // (the real worker's own code, in this process)
 const beside: { station: number; load?: object }[] = [];
 class Beside {
+  static stops = 0;
   static transform?: (line: StationShape) => unknown;
   static last?: StationShape;
   onmessage: ((e: { data: unknown }) => void) | null = null;
@@ -1791,8 +1793,12 @@ class Beside {
     beside.push(data);
     (globalThis as unknown as { onmessage: (e: { data: unknown }) => void }).onmessage({ data: structuredClone(data) });
   }
-  terminate() {}
+  terminate() {
+    Beside.stops++;
+  }
 }
+// Run the worker's idle timeout on a virtual clock so each shard can exit as soon as it finishes.
+mock.timers.enable({ apis: ['setTimeout'] });
 Object.assign(globalThis, { Worker: Beside, __WAYS_WORKER__: 'data:,' });
 await import(new URL('../src/ways-worker.ts', import.meta.url).href);
 const { walkSolid, soon } = await import(new URL('../src/station-shape.ts', import.meta.url).href);
@@ -1922,4 +1928,14 @@ await testAsync('without a worker, or when it fails, the line stays as it was', 
   eq(await soon(Promise.resolve(true)), true);
 });
 
+await testAsync('the worker is released after one idle minute', async () => {
+  const m = loadStation('olten.js');
+  assert(await SR.shape(m, solidOf('olten'), st('7', '8500218'), st('1', '8500218')));
+  const before = Beside.stops;
+  mock.timers.tick(59_999);
+  eq(Beside.stops, before);
+  mock.timers.tick(1);
+  eq(Beside.stops, before + 1);
+});
+mock.timers.reset();
 finish('station_route');

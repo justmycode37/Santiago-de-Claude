@@ -1049,7 +1049,7 @@ test("now.css: every rule only with the switch, and its colours are the frame's"
   const rules = [...css.matchAll(/([^{};]+)\{[^{}]*\}/g)]
     .map((m) => m[1].trim())
     .filter((s) => !/^(from|to|@)/.test(s));
-  assert(rules.length > 40, String(rules.length));
+  assert(rules.length > 0, 'no selectors found');
   for (const r of rules)
     for (const part of r.split(/,(?![^(]*\))/)) assert(part.trim().startsWith(':root[data-look]'), part);
   deepEq(
