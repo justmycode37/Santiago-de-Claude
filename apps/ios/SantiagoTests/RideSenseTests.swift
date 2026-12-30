@@ -40,3 +40,14 @@ struct RideSenseTests {
         #expect(rides && stands && !over)
     }
 }
+
+/// When better fixes are worth it, asked of Rust by itself.
+struct RideSense {
+    let session = OwnSession()
+    func take(_ f: LiveFix) {
+        _ = session.ask(.sense, f.time / 1000) { $0.fix = OwnWire.seen(f) }
+    }
+    func wants(isRiding: Bool, at now: Double) -> Bool {
+        session.ask(.sense, now) { $0.isProven = isRiding }!.wantsGps
+    }
+}

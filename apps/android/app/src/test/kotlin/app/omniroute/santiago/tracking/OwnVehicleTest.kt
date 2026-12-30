@@ -22,6 +22,7 @@ import kante.v1.Trip
 import kante.v1.Vehicle
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToLong
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,7 +89,8 @@ class OwnVehicleTest {
             .build()
     private val model =
         buildModel(Journey.newBuilder().addLegs(Leg.newBuilder().setRide(leg)).build(), emptyMap(), emptyMap(), 0)
-    private val plan = model.ownPlan(model.rides[0], leg, trip) { stops }
+    private val plan
+        get() = model.ownPlan(model.rides[0], leg, trip) { stops }
 
     private fun vehicle(id: String, k: Int, side: Double = 0.0): Vehicle {
         val (a, b) = listOf(stops[k - 1], stops[k]).map { LL(it.lat + side, it.lon) }
@@ -253,8 +255,8 @@ class OwnVehicleTest {
     @Test
     fun thePlanGoesByTheTripElseByTheJourney() {
         val p = plan!!
-        assertEquals(listOf(1, 2), p.hops.map { it.seq })
-        assertEquals(listOf(4600L to 4700L, 4720L to 4820L), p.hops.map { it.dep to it.arr })
+        assertEquals(listOf(1L, 2L), p.hops.map { it.seq })
+        assertEquals(listOf(4600.0 to 4700.0, 4720.0 to 4820.0), p.hops.map { it.dep to it.arr })
         assertTrue(p.isLive)
         val planned = model.ownPlan(model.rides[0], leg, null) { stops }!!
         assertEquals(p.hops, planned.hops)
@@ -307,17 +309,6 @@ class OwnVehicleTest {
     }
 
     @Test
-    fun aFreshFixFarOffGoesBeforeTheDotInTheVehicle() {
-        val o = own()
-        device = 960
-        o.at(east(0.0), 0.0, null)
-        assertFalse(o.isElsewhere(east(140.0)))
-        assertTrue(o.isElsewhere(east(170.0)))
-        device += 20
-        assertFalse("an old one says nothing", o.isElsewhere(east(170.0)))
-    }
-
-    @Test
     fun switchedOffNothingIsAskedOrDrawn() {
         OwnSwitch.isOn = false
         var asked = 0
@@ -356,4 +347,30 @@ class OwnVehicleTest {
         assertTrue(getOff.sync(listOf(look), 200.0).isEmpty())
         assertTrue(getOff.booked.isEmpty())
     }
+}
+
+/** Google's polyline, latitude first: the other way round than [app.omniroute.santiago.kante.decodePath]. */
+private fun encodeLL(points: List<LL>, precision: Int): String {
+    var scale = 1.0
+    repeat(precision) { scale *= 10 }
+    val out = StringBuilder(points.size * 6)
+    fun put(delta: Long) {
+        var v = (delta shl 1) xor (delta shr 63)
+        while (v >= 0x20) {
+            out.append((((v and 0x1f) or 0x20) + 63).toInt().toChar())
+            v = v ushr 5
+        }
+        out.append((v + 63).toInt().toChar())
+    }
+    var lat = 0L
+    var lon = 0L
+    for (p in points) {
+        val a = (p.lat * scale).roundToLong()
+        val b = (p.lon * scale).roundToLong()
+        put(a - lat)
+        put(b - lon)
+        lat = a
+        lon = b
+    }
+    return out.toString()
 }

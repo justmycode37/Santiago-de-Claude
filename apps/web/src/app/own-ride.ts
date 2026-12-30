@@ -2,7 +2,7 @@
 // "Get off now". All of it is worked out in this page, and only while the page runs: a locked phone lets it sleep.
 import { journey, tracking } from './state.ts';
 import { OWN, ownKey, ownOn } from './own-vehicle.ts';
-import { corrected, isNews, lngLat, planOf, tripKey } from '../own.ts';
+import { lngLat, tripKey } from '../own.ts';
 import { KanteJourney, type JourneyRide } from '../engine-journey.ts';
 import { lengthOf, makeOf } from '../live.ts';
 import { ll, type Trip } from '../kante-api.ts';
@@ -27,24 +27,31 @@ const offAt = () =>
 /** The ride of the journey that they are in, or get into next. With a train change they sit through, its next train once that one leaves. */
 function rideNow(): { s: JourneyRide; n: number } | null {
   if (!journey.conn || journey.list || !tripLive()) return null;
-  const t = tracking.track,
-    from = t && !t.off ? t.i : 0,
-    key = ownKey(),
-    off = offAt(),
-    rides = journey.steps.flatMap((st, i) => (isRideStep(st) && i > off ? [{ st, i }] : [])),
-    st = (rides.find(({ st }) => st.s.legs.some((l) => tripKey(l) === key)) ?? rides.find(({ i }) => i >= from))?.st;
-  if (!st) return null;
-  const now = engineNow(),
-    { legs, live } = st.s,
-    ends = (n: number) =>
-      live[n].trip?.calls.find((c) => c.seq === legs[n].to?.seq)?.arr ?? legs[n].to?.arr ?? Infinity,
-    n = legs.findIndex((_, n) => n === legs.length - 1 || ends(n) > now);
-  return { s: st.s, n };
+  const t = tracking.track;
+  const choices = journey.steps.flatMap((st, step) =>
+    isRideStep(st)
+      ? st.s.legs.map((leg, n) => ({
+          s: st.s,
+          n,
+          leg: {
+            id: tripKey(leg),
+            step,
+            group: step,
+            end: st.s.live[n].trip?.calls.find((c) => c.seq === leg.to?.seq)?.arr ?? leg.to?.arr,
+          },
+        }))
+      : [],
+  );
+  const k = OWN.select(
+    choices.map((x) => x.leg),
+    { off: offAt(), from: t && !t.off ? t.i : 0, now: engineNow() },
+  );
+  return k == null ? null : choices[k];
 }
 function plan() {
   const at = rideNow();
   OWN.follow(
-    at && planOf(at.s, at.n, answered(at.s.live[at.n].trip), lengthOf(makeOf(at.s.legs[at.n].line ?? at.s.line))),
+    at && OWN.planOf(at.s, at.n, answered(at.s.live[at.n].trip), lengthOf(makeOf(at.s.legs[at.n].line ?? at.s.line))),
   );
 }
 
@@ -61,9 +68,9 @@ export function correctTimes(rides: JourneyRide[]): boolean {
         has = k.trip,
         trip = answered(has);
       if (!has || !trip) return;
-      const is1 = tripKey(leg) === got?.id && isNews(trip, got.times);
-      if (is1 ? !isNews(has, got.times) : has === trip) return;
-      const next = is1 ? workedOut(corrected(trip, got.times, got.isSeen), trip) : trip,
+      const is1 = tripKey(leg) === got?.id && OWN.isNews(trip, got.times);
+      if (is1 ? !OWN.isNews(has, got.times) : has === trip) return;
+      const next = is1 ? workedOut(OWN.corrected(trip, got.times, got.isSeen), trip) : trip,
         { fails } = k;
       // (when the engine was last heard of stays as it is)
       if (KanteJourney.take(s, n, { trips: [next], realtime: false }, nowMs())) [is, k.fails] = [true, fails];

@@ -76,7 +76,7 @@ struct OwnVehicleTests {
         hop.lineName = "9"
         let bodies = VehicleBodies()
         bodies.stopMark = { p, _ in p }
-        var own = OwnWay(mode: .tram)
+        let own = OwnWay(mode: .tram)
         own.take(hop)
         for s in stride(from: 60.0, through: 570, by: 15) {
             let (h, f, before) = try #require(own.hop(at: s, length: 42, bodies: bodies))
@@ -214,5 +214,17 @@ struct OwnVehicleTests {
         // a stop on request stays one on the way there
         trip.calls[1].onRequest = true
         #expect(OwnPlan.hops(trip.calls, [], [], Kante_V1_Line()).map(\.onRequest) == [true])
+    }
+}
+
+nonisolated struct OwnTimes {
+    let session = OwnSession()
+    func take(_ times: [OwnRide.Times], of id: String) -> [OwnRide.Times] {
+        session.ask(.steady, 0) { $0.id = id; $0.times = times.map(\.wire) }!.times.map(\.local)
+    }
+    static func steady(_ t: Double, was: Double) -> Double {
+        let clock = Self()
+        _ = clock.take([.init(seq: 1, arr: was)], of: "a")
+        return clock.take([.init(seq: 1, arr: t)], of: "a")[0].arr
     }
 }

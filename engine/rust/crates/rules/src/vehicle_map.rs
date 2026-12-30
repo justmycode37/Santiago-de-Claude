@@ -1,8 +1,8 @@
 //! Display, placement and interpolation of public vehicles on a map.
-mod body;
+pub(super) mod body;
 mod contact;
 mod interpolate;
-mod run;
+pub(super) mod run;
 mod traffic;
 mod visibility;
 use crate::geo::{dist_km, dist_m, Place};

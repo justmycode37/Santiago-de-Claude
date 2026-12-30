@@ -114,7 +114,7 @@ with "Always" ([documentation](https://developer.apple.com/documentation/coreloc
 ([documentation](https://developer.apple.com/documentation/corelocation/cllocationmanager/desiredaccuracy)); whether the app stays awake then is written nowhere, and has to be seen on an iPhone.
 `CLBackgroundActivitySession` is Apple's newer way for apps with "While Using"; it is not used, as `allowsBackgroundLocationUpdates` set in the foreground is documented to do the same.
 
-**In a vehicle, without a journey**: the vehicle they are in (below) is only as good as the fixes. While the app is in sight and the fixes say that they are going, and for 4 min after, it wants ten metres, each fix as it comes (`LocationNeed.vehicle`, `RideSense`; before, it
+**In a vehicle, without a journey**: the vehicle they are in (below) is only as good as the fixes. While the app is in sight and the fixes say that they are going, and for 4 min after, it wants ten metres, each fix as it comes (`LocationNeed.vehicle`, `wantsGps` from the rules; before, it
 was 100 m and every 25 m). Out of sight, on foot and at home nothing more is asked for. It costs battery only there; how much has not been measured.
 
 Awake is not busy: out of sight and before its last half an hour, the trip is looked at every 15 s instead of every second (`pauseS`), and at once when it goes live or an alarm comes.
@@ -271,15 +271,14 @@ it and the ground are in each frame; `node apps/ios/scripts/vehicle-trace.mjs fi
 Whoever sits in a train, tram, bus, ship or cable car sees themselves in it: it is drawn where the phone is, not where its times would have it, and the dot stays at one place in it. With and without a journey (`OwnVehicle`, pure and tested
 below it). It is fed with the fixes the app gets anyway (`GpsMode`) and the vehicles of the map's answers.
 
+The rules are [in Rust](../../../docs/own-vehicle.md), the same for all apps, and so are the names below that are not in this table (`detect.rs`, `ride.rs`, `start.rs`, `tracker.rs` in `engine/rust/crates/rules/src/own`). Here are:
+
 | Where | What |
 | --- | --- |
-| `OwnWay` | The way of one vehicle as metres: its hops one after another, cut where it turns round |
-| `OwnDetect` | Which vehicle: one number for each one near them, how much likelier it is than none |
-| `OwnFilter`, `OwnRide` | Where it is by the fixes, and what is shown of that from frame to frame; the seat; how late it is |
+| `OwnTracker`, `OwnRide` | What the rules are told, and what they thought last. One tracker is one session in Rust: a copy of it is the same one |
+| `OwnWay` | The app's hops as the rules read them, with the survey of the tracks, and back. The pieces that are drawn are kept until the way is laid anew |
+| `OwnPlan`, `OwnPlace` | The followed journey's ride for the map, and its times put right; where one of a length is drawn at its stops |
 | `OwnClock` | The engine's clock without its jumps: each answer has it up to two seconds elsewhere, which is 80 m of a fast train. It goes over into the new one within 40 s, and never back |
-| `OwnStart` | The first seconds: they stood at a stop where a vehicle is due, and go off faster than on foot |
-| `OwnTracker` | From the one to the other, and out of it again |
-| `OwnPlan`, `OwnPlace` | The followed journey's ride for the map, and its times put right; from metres back to a place on a hop |
 
 - **Vehicle data** comes from local snapshots. Shared Rust rules select public or cache-only queries and set the next poll time. The app cancels superseded requests and discards replies from earlier generations.
 - **Asked for** are, while they go somewhere, also the vehicles 3.5 km round the map's view: a fast train that is 40 s late is 2 km further on by the engine's times, and was in no answer. Once it is known it stays on the map without an answer, too.
@@ -316,7 +315,7 @@ below it). It is fed with the fixes the app gets anyway (`GpsMode`) and the vehi
 - **Of a long way** between two stops the engine tells only the part around the vehicle, another one each time: `OwnWay` puts them together.
 - **The times of the ride** follow it: every 5 s its stops to come are reckoned from where it is (what it is behind in the middle of a long way counts the less the further the next stop is, but for what it was held for; it leaves none too early, and makes up at stops where it would stand longer; while it stands at a stop it is as late as that stop's times say), and where one is 15 s other than said the journey has it: sheet, strip, alarms and Live Activity. A time that was said changes its minute only when it is 20 s beyond the edge, and "+1" comes from the same rounding as the clock. They are written only while it is sure that they are in it, and never beyond the stop where they get off: else the engine's stay (`OwnTracker.times`). A train of their journey that is held at a stop before that keeps them, and goes no earlier than now, as long as good fixes say that the phone stands still; else they are given up 15 s after it should have gone. The times of the stops it has left stay as they
   were seen (`OwnTimes`): "Get off" goes by how long it takes from the last one.
-- **Only what is new is worked out**: a vehicle's way is put together while they go and not while they sit still, and one that an answer tells of as before costs nothing (300 vehicles in the optimised tests on a Mac: 0.00 ms sitting still, 7.6 ms the first time they go, 0.16 ms from then on).
+- **Only what is new is worked out**: a vehicle's way is put together while they go and not while they sit still, and one that an answer tells of as before costs nothing. `OwnTrackerTests` measures it with 300 vehicles.
 - **All the others stay on the map** while a journey is followed, from zoom 14 on as without one (and where Settings has live vehicles on): `LiveVehiclesStore.showsAll`. Asked for is what the map shows, and further off only the journey's own. Of more than 300 their own and the journey's are never left out, their tracks and heights are worked out first, and
   only while their own one moves in the picture is every frame drawn. The others are paler only beside one that was chosen to be followed on its card.
   What that costs, on a train at 36 m/s with the camera going along (`own-ride-meter`, optimised build, simulator on a Mac, twice): with 300 vehicles they take 2.4 ms of the main thread in each picture, their own alone 0.2 ms, 60 pictures a second in both; laying all 300 anew, up to 20 times a second, takes 4 ms at once. Taking the answers in costs under 1 ms a second. The 300 are filled up with copies of the vehicles near the train; no phone has been measured.

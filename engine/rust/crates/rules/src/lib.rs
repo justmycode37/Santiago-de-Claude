@@ -10,6 +10,7 @@ pub fn application_schema() -> Value {
     let mut schema = application::schema();
     schema["planner"] = plan_flow::schema();
     schema["identity"] = identity::schema();
+    schema["own"] = own::wire::schema();
     schema["feed"] = vehicle_feed::schema();
     schema["live"] = live::schema();
     schema["join"] = join::schema();
@@ -145,7 +146,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Line(q)) => Ok(q.answer()),
         Ok(Question::Motion(q)) => q.answer().map_err(|e| e.to_string()),
         Ok(Question::Now(q)) => Ok(now::answer(q)),
-        Ok(Question::Own(q)) => own::answer(q),
+        Ok(Question::Own(q)) => own::answer(q.get()),
         Ok(Question::PlaceStore(q)) => Ok(q.answer()),
         Ok(Question::PlanFlow(q)) => Ok(q.answer()),
         Ok(Question::Preferences(q)) => Ok(json(q.resolve())),

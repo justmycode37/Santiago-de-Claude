@@ -407,7 +407,7 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
     vehicle: {
       gotOff: off >= 0 ? off : null,
       offAt: off >= 0 ? journey.steps[off].got?.at : null,
-      standing: on >= 0 && OWN.status?.stands?.seq === rideAt(on)?.s.to?.seq ? on : null,
+      standing: on >= 0 && OWN.status?.stands === rideAt(on)?.s.to?.seq ? on : null,
       detected: !!key,
       carriedOn: on >= 0 && OWN.status?.isAboard ? on : null,
       underWay: on >= 0 && OWN.status?.isUnderWay ? on : null,

@@ -6,6 +6,7 @@ export const workflows = [
   ['live', 'live', 'Live'],
   ['identity', 'identity', 'Identity'],
   ['feed', 'vehicle-feed', 'Feed'],
+  ['own', 'own', 'Own'],
 ].map(([schema, rule, name]) => ({
   schema,
   rule,

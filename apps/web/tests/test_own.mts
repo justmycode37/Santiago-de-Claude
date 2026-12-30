@@ -18,7 +18,7 @@ import {
   east,
 } from './test-util.mts';
 
-const { OwnVehicle, corrected, isNews, planOf, tripKey } = await loadMod('own.ts', SRC_URL);
+const { OwnVehicle, tripKey } = await loadMod('own.ts', SRC_URL);
 const { VehicleLayout } = await loadMod('live.ts', SRC_URL);
 const { loadRules, rulesNow } = await loadMod('rules.ts', SRC_URL);
 withRules();
@@ -106,7 +106,7 @@ const known = (o: Own) =>
 group('The vehicle they sit in');
 test('on the ride of their journey: seconds after it leaves, and drawn where the phone is', () => {
   const o = own();
-  o.follow(planOf(ride(), 0, trip(), 40));
+  o.follow(o.planOf(ride(), 0, trip(), 40));
   let since: number | null = null;
   const metres = go(o, 50, (t) => {
     if (t === 960) known(o);
@@ -135,7 +135,7 @@ test('without a journey too, from the vehicles around', () => {
 });
 test('who stays at the stop is in none', () => {
   const o = own();
-  o.follow(planOf(ride(), 0, trip(), 40));
+  o.follow(o.planOf(ride(), 0, trip(), 40));
   for (device = 960; device < 1100; device++) {
     if (device % 15 === 0) known(o);
     o.fix({ ll: east(ZERO, device % 3), acc: 8, t: device * 1000, speed: 0, course: null }, {}, null);
@@ -145,11 +145,11 @@ test('who stays at the stop is in none', () => {
 test('its place makes the times of the stops ahead', () => {
   const o = own(),
     t = trip();
-  o.follow(planOf(ride(), 0, t, 40));
+  o.follow(o.planOf(ride(), 0, t, 40));
   go(o, 80);
   const got = o.times()!;
   eq(got.id, tripKey(t));
-  const next = corrected(t, got.times, got.isSeen);
+  const next = o.corrected(t, got.times, got.isSeen);
   eq(next.calls[1].aimedArr, t.calls[1].arr);
   near(next.calls[1].arr!, 4600 + 95, 25);
   eq([next.liveInfo?.state, next.position], [LiveState.OBSERVED, undefined]);
@@ -158,7 +158,7 @@ test('its place makes the times of the stops ahead', () => {
 
 test('off at their stop and away on foot: the vehicle lets them go, and says where that was', () => {
   const o = own();
-  o.follow(planOf(ride(), 0, trip(), 40));
+  o.follow(o.planOf(ride(), 0, trip(), 40));
   // (at the second stop after 100 s, where it stands for 20, and at the last one after another 100)
   let metres = 0;
   const to = (seconds: number, speed: (left: number) => number, end: number, north = 0) => {
@@ -205,9 +205,10 @@ test('no rules yet, no fix, or a question nobody can read: nothing is known, and
   eq(o.show(), null);
 });
 test('no times of its place: the trip stays the one it is', () => {
-  const t = trip();
-  assert(corrected(t, [], true) === t);
-  eq(isNews(t, [{ seq: 1, arr: t.calls[1].arr! + 10, dep: null }]), false, 'ten seconds are no news');
-  eq(isNews(t, [{ seq: 1, arr: t.calls[1].arr! + 20, dep: null }]), true);
+  const o = own(),
+    t = trip();
+  assert(o.corrected(t, [], true) === t);
+  eq(o.isNews(t, [{ seq: 1, arr: t.calls[1].arr! + 10, dep: null }]), false, 'ten seconds are no news');
+  eq(o.isNews(t, [{ seq: 1, arr: t.calls[1].arr! + 20, dep: null }]), true);
 });
 finish('own vehicle');

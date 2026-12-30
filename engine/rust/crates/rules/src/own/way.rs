@@ -1,10 +1,11 @@
 //! The way of the vehicle someone is on, stop after stop, as one line that is measured in metres: where the phone is becomes one number on it, and so does the vehicle. It is made of the hops that the engine's answers tell
 //! of, or of all of a planned ride at once, and grows as the vehicle goes on. A place on it is the middle of the vehicle: at a stop it stands at the end of a piece.
 use super::hop::{Hop, HopWay, Path};
-use super::motion::{way_share, Mode, Motion};
+use super::motion::{Mode, Motion};
 use crate::geo::{between, dist_m, off_segment, offset, seg_at, xy, Line, Place};
 use std::collections::BTreeSet;
 use std::ops::Range;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 /// Metres that are looked at beyond both ends of a run: half of the longest train.
@@ -17,6 +18,7 @@ pub const ANYWHERE: (f64, f64) = (f64::NEG_INFINITY, f64::INFINITY);
 #[derive(Clone)]
 pub struct Piece {
     /// The stop it leads to, by its number in the trip.
+    pub name: Option<String>,
     pub seq: i64,
     pub from: Place,
     pub to: Place,
@@ -80,11 +82,14 @@ pub struct Way {
     pub pieces: Vec<Piece>,
     runs: Vec<Run>,
     pub mode: Mode,
+    /// Another number for each way that was ever laid: who draws a piece of it keeps that as long as this stays.
+    pub revision: u32,
 }
+static LAID: AtomicU32 = AtomicU32::new(0);
 
 impl Way {
     pub fn new(mode: Mode) -> Self {
-        Self { pieces: vec![], runs: vec![], mode }
+        Self { pieces: vec![], runs: vec![], mode, revision: 0 }
     }
     pub fn is_empty(&self) -> bool {
         self.pieces.is_empty()
@@ -171,6 +176,7 @@ impl Way {
 
     /// Measures it, and joins the pieces to runs.
     fn lay(&mut self, start: Option<f64>) {
+        self.revision = LAID.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
         self.runs.clear();
         let Some(first) = self.pieces.first() else { return };
         let mut at = start.unwrap_or(first.start);
@@ -197,21 +203,54 @@ impl Way {
             }
             for (at, cum) in p.line.points.iter().zip(&p.line.cum) {
                 let f = p.way.start + if n > 0.0 { cum / n } else { 0.0 } * (p.way.end - p.way.start);
-                r.add(*at, p.start + f * p.length);
+                // Invert the renderer's rope transform at measured loop vertices.
+                let rope = p.way.survey.as_ref().and_then(|s| s.rope.as_deref()?.try_into().ok());
+                let mut share = f;
+                if rope.is_some() && f > 0. && f < 1. {
+                    let (mut lo, mut hi) = (0., 1.);
+                    for _ in 0..24 {
+                        let mid = (lo + hi) * 0.5;
+                        if crate::vehicle_map::body::rope(mid, p.way.start, p.way.end, rope) < f {
+                            lo = mid;
+                        } else {
+                            hi = mid;
+                        }
+                    }
+                    share = (lo + hi) * 0.5;
+                }
+                r.add(*at, p.start + share * p.length);
             }
         }
         if r.points.len() < 2 {
             return r;
         }
-        // Beyond its ends: straight on.
+        // Use surveyed tracks beyond the terminus before extrapolating.
         let (a, b) = (&self.pieces[range.start], &self.pieces[range.end - 1]);
         if a.way.start <= 0.0 {
-            let m = r.at[0] - a.start + BEYOND + 5.0;
-            r.points.insert(0, straight(r.points[1], r.points[0], m));
-            r.at.insert(0, r.at[0] - m);
-            r.gaps = r.gaps.iter().map(|g| g + 1).collect();
+            let mut before = vec![];
+            if let Some(points) = a.way.survey.as_ref().and_then(|s| s.tail.as_ref()) {
+                let l = Line::new(points.0.clone());
+                for (point, km) in l.points.iter().zip(&l.cum).rev().skip(1) {
+                    before.push((*point, a.start - (l.km() - km) * 1000.));
+                }
+            }
+            let (first, s) = before.last().copied().unwrap_or((r.points[0], r.at[0]));
+            let prev = before.iter().rev().nth(1).map_or(r.points[usize::from(before.is_empty())], |p| p.0);
+            if s > a.start - BEYOND {
+                let m = s - a.start + BEYOND + 5.0;
+                before.push((straight(prev, first, m), s - m));
+            }
+            r.gaps = r.gaps.iter().map(|g| g + before.len()).collect();
+            r.points.splice(..0, before.iter().rev().map(|p| p.0));
+            r.at.splice(..0, before.iter().rev().map(|p| p.1));
         }
         if b.way.end >= 1.0 {
+            if let Some(points) = b.way.survey.as_ref().and_then(|s| s.lead.as_ref()) {
+                let l = Line::new(points.0.clone());
+                for (point, km) in l.points.iter().zip(&l.cum).skip(1) {
+                    r.add(*point, b.end() + km * 1000.);
+                }
+            }
             let (n, s) = (r.points.len(), r.at[r.at.len() - 1]);
             if s < b.end() + BEYOND {
                 let m = b.end() + BEYOND + 5.0 - s;
@@ -314,7 +353,7 @@ impl Way {
         let on = self.pieces.iter().rev().find(|p| p.times.is_some_and(|(dep, _)| dep <= t));
         let Some(p) = on.filter(|_| t > first.dep()) else { return Some(first.start) };
         let span = p.arr() - p.dep();
-        let f = if span > 0.0 { way_share(p.way.motion, span, (t - p.dep()) / span) } else { 1.0 };
+        let f = if span > 0.0 { p.way.share(span, (t - p.dep()) / span) } else { 1.0 };
         Some(p.start + p.length * f)
     }
 
@@ -338,7 +377,7 @@ impl Way {
         let (mut a, mut b) = (0.0, 1.0);
         for _ in 0..20 {
             let m = (a + b) / 2.0;
-            if way_share(p.way.motion, span, m) < want {
+            if p.way.share(span, m) < want {
                 a = m;
             } else {
                 b = m;
@@ -378,7 +417,18 @@ impl Run {
 
 fn piece(v: &Hop, seq: i64, way: &HopWay, from: Option<Place>, to: Place, times: Option<(f64, f64)>) -> Option<Piece> {
     let mut way = way.clone();
-    let line = match way.path.as_ref().map(|p| p.line()).filter(|l| l.points.len() > 1) {
+    let surveyed = way.survey.as_ref().filter(|l| l.points.0.len() > 1).map(|l| {
+        let points = l.points.0.clone();
+        let cum = l
+            .cum
+            .clone()
+            .filter(|c| c.len() == points.len() && c.first() == Some(&0.) && c.windows(2).all(|v| v[0] <= v[1]));
+        Arc::new(match cum {
+            Some(cum) => Line { points, cum },
+            None => Line::new(points),
+        })
+    });
+    let line = match surveyed.or_else(|| way.path.as_ref().map(|p| p.line())).filter(|l| l.points.len() > 1) {
         Some(line) => line,
         None => {
             let from = from.filter(|f| dist_m(*f, to) > 1.0)?;
@@ -393,7 +443,7 @@ fn piece(v: &Hop, seq: i64, way: &HopWay, from: Option<Place>, to: Place, times:
     way.motion = way.motion.or_else(|| Motion::of(v.mode).hop(length, times.map_or(0.0, |(dep, arr)| arr - dep)));
     let on_request = v.on_request && seq == v.seq;
     let from = from.unwrap_or(line.points[0]);
-    Some(Piece { seq, from, to, times, way, on_request, length, start: 0.0, line })
+    Some(Piece { name: v.name.clone(), seq, from, to, times, way, on_request, length, start: 0.0, line })
 }
 
 impl Piece {
@@ -404,10 +454,11 @@ impl Piece {
             self.times = p.times;
             // (how fast it goes hangs on them: else one that has more time now would be there early and wait before the stop)
             self.way.motion = p.way.motion;
+            self.way.run.clone_from(&p.way.run);
         }
         // (all of it is kept as it was: of one known in part more may have come, or a train goes to another platform now)
         let (a, b) = (&self.way, &p.way);
-        if a.path == b.path {
+        if a.path == b.path && a.survey == b.survey {
             return;
         }
         // (of a long one the engine tells only the part around the vehicle, another one each time)
@@ -415,7 +466,10 @@ impl Piece {
             self.length = line.km() * 1000.0 / (way.end - way.start);
             (self.way, self.line) = (way, line);
         } else if b.end - b.start > a.end - a.start + 0.001
-            || b.start <= a.start && b.end >= a.end && b.path.is_some() && a.path.is_none()
+            || b.start <= a.start
+                && b.end >= a.end
+                && b.path.is_some()
+                && (a.path.is_none() || b.survey.is_some() && a.survey != b.survey)
         {
             if p.times.is_some() {
                 self.from = p.from;
@@ -433,7 +487,15 @@ fn joined(old: &Piece, new: &Piece) -> Option<(HopWay, Arc<Line>)> {
     let is_part = a.start > 0.0 || a.end < 1.0;
     let is_all_new = b.start <= a.start && b.end >= a.end;
     let is_near = b.start < a.end + room && a.start < b.end + room;
-    if a.path.is_none() || b.path.is_none() || !is_part || !has_more || is_all_new || !is_near {
+    if a.survey.as_ref().and_then(|s| s.side.as_ref()) != b.survey.as_ref().and_then(|s| s.side.as_ref())
+        || [a, b].iter().any(|w| w.survey.as_ref().is_some_and(|s| s.rope.is_some()))
+        || a.path.is_none()
+        || b.path.is_none()
+        || !is_part
+        || !has_more
+        || is_all_new
+        || !is_near
+    {
         return None;
     }
     let points = |l: &Line, w: &HopWay, from: f64, to: f64| -> Vec<Place> {
@@ -463,6 +525,14 @@ fn joined(old: &Piece, new: &Piece) -> Option<(HopWay, Arc<Line>)> {
     let path = Path::laid(out);
     let line = path.line();
     way.path = Some(Arc::new(path));
+    if let Some(survey) = &mut way.survey {
+        survey.points.0.clone_from(&line.points);
+        survey.cum = Some(line.cum.clone());
+        if let Some(new) = &b.survey {
+            survey.lead.clone_from(&new.lead);
+            survey.after = new.after;
+        }
+    }
     Some((way, line))
 }
 
