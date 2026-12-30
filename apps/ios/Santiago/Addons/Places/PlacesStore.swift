@@ -94,7 +94,7 @@ final class PlacesStore {
             guard !Task.isCancelled else { return }
             let loaded = keys.compactMap { self.tiles[$0] }.flatMap { $0 }
             self.zoom = zoom
-            self.shown = PlaceLayout.select(loaded, in: view, groups: groups, zoom: zoom)
+            self.shown = PlaceLayout.select(loaded, in: view, groups: groups)
         }
     }
 

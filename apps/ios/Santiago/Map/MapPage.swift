@@ -54,13 +54,17 @@ struct MapPage: View {
 
     private func addLayers() {
         guard app.map.layers.isEmpty else { return }
-        if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
+        app.map.add(TransitLayer(
+            app: app,
+            stops: app.stops as? StopStore,
+            search: search,
+            places: places,
+            events: events
+        ))
         outdoors.addLayers(app)
         app.map.add(LevelsMapLayer(app: app, tracking: tracking))
         app.map.add(JourneyMapLayer(app: app, tracking: tracking, search: search))
-        app.map.add(PlacesMapLayer(app: app, places: places, events: events))
         app.map.add(VehicleLayer(source: live))
-        app.map.add(SearchPinsLayer(store: search, map: app.map))
     }
 }
 

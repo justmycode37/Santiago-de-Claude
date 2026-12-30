@@ -295,7 +295,7 @@ final class LevelsMapLayer: MapLayer {
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
         guard let s = levels.scene, let n = Int(id.dropFirst("level".count)), s.signs.indices.contains(n),
               let uic = s.signs[n].stop.flatMap(Int.init),
-              let stop = (app.stops as? StopStore)?.index?.pack.stop(uic: uic) else { return }
+              let stop = (app.stops as? StopStore)?.pack?.stop(uic: uic) else { return }
         let ref = s.signs[n].kind == .platform ? s.signs[n].text : nil
         if case .departures? = app.path.last { app.path.removeLast() }
         app.open(.departures(stop.place(edge: ref.flatMap { r in stop.edges.first { $0.ref == r } })))

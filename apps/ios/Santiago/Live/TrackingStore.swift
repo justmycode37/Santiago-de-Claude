@@ -549,7 +549,7 @@ final class TrackingStore {
         guard follower != nil, let journeyID else { return }
         if follower!.otherEdges.isEmpty {
             // (the stops may still be read, or nobody has asked for them yet: not kept as none)
-            if (app.stops as? StopStore)?.index != nil {
+            if (app.stops as? StopStore)?.pack != nil {
                 follower!.otherEdges = .init(uniqueKeysWithValues: follower!.trip.rides.enumerated().map {
                     ($0.offset, edges($0.element.from))
                 })
@@ -661,7 +661,7 @@ final class TrackingStore {
 
     /// Which end of the bus to leave by is read from the stop's own boarding points.
     private func edges(_ stop: Kante_V1_StopCall) -> [PlatformEdge] {
-        Int(stop.uic).flatMap { (app.stops as? StopStore)?.index?.pack.stop(uic: $0) }?.edges ?? []
+        Int(stop.uic).flatMap { (app.stops as? StopStore)?.pack?.stop(uic: $0) }?.edges ?? []
     }
 
     /// The app goes out of sight, or comes back.

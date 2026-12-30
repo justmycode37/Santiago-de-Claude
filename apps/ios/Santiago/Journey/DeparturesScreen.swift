@@ -73,7 +73,7 @@ final class DeparturesModel {
         if phase == .loaded, staleSince == nil,
            DepartureBoard.refresh(age: AppClock.now.timeIntervalSince(askedAt)).stale { staleSince = askedAt }
         let known = stop != nil
-        if stop == nil, let pack = await stops?.load()?.pack { stop = pack.stop(of: place) }
+        if stop == nil, let pack = await stops?.load() { stop = pack.stop(of: place) }
         if !isPlaced { choose(place.info?["platform"], near: place.coordinate) } else if !known, stop != nil,
                                                                                          let edge { choose(edge.key) }
         isPlaced = true
@@ -395,7 +395,7 @@ struct DeparturesScreen: View {
     }
 
     private func findNear() async {
-        guard let pack = await (app.stops as? StopStore)?.load()?.pack else { return }
+        guard let pack = await (app.stops as? StopStore)?.load() else { return }
         let own = pack.stop(of: stop)
         near = pack.stops(near: stop.coordinate, within: 1000)
             .filter { $0.stop.uic != own?.uic && $0.stop.name != stop.name }.prefix(3).map(\.stop)

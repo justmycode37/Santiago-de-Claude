@@ -128,7 +128,8 @@ struct LevelChangeTests {
         let a = late.lines.filter { $0.step == part }, b = early.lines.filter { $0.step == part }
         #expect(a.map(\.levels) == b.map(\.levels) && a.map(\.kind) == b.map(\.kind) && a
             .contains { $0.levels.contains { $0 < -2 } })
-        #expect(late.levels.count == early.levels.count && late.levels.contains { !$0.up })
+        let changes = [late, early].map { $0.legs.filter { $0.step == part }.flatMap(\.changes) }
+        #expect(changes[0] == changes[1] && changes[0].contains { $0.to < $0.from })
     }
 
     /// A walk from where they left the way: that way stays behind them, and what is ahead has its stairs where they are.
@@ -151,7 +152,9 @@ struct LevelChangeTests {
         w.steps = [.with { ($0.kind, $0.from, $0.to, $0.level, $0.toLevel) = (.stairsDown, 1, 2, 0, -1) }]
         let j = Journey(Fx.journey("a", Self.legs)), part = try #require(j.parts.firstIndex { $0.walk != nil })
         let parts = JourneyMapParts(j, rerouted: [part: .init(line: c, behind: 2, walk: w)]), km = LiveGeo.cumKm(c)
-        #expect(abs(try #require(parts.levels.first).km - km[3]) < 1e-9 && parts.levels.count == 1)
+        let legs = parts.legs.filter { $0.step == part }
+        #expect(legs.map(\.path.count) == [3, 3] && legs.map(\.changes.count) == [0, 1])
+        #expect(legs.last?.changes.first?.at == c[3].pair)
         let own = parts.lines
             .filter {
                 $0.step == part && ($0.kind == .walk || $0.kind == .under) && !$0.id.hasSuffix("off") && !$0.id

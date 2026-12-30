@@ -237,7 +237,7 @@ final class VehicleLayer: MapLayer {
         placed = []
         drawnFor = nil
         // (who comes back later is not laid out by what was seen then)
-        (look, behind, looks, looksAt, roomAt, roomNames, isRoomOld, isSettling) = (nil, [], [], 0, 0, [], true, false)
+        (look, behind, looks, looksAt, roomAt, isRoomOld, isSettling) = (nil, [], [], 0, 0, true, false)
         letters.sublayers = nil
         ground?.close()
         ground = nil
@@ -661,10 +661,8 @@ final class VehicleLayer: MapLayer {
     }
 
     /// Where vehicles are close together their badges move along them until each has room, the open one's first; one without any
-    /// goes. So they do beside the names of railway stations (`MapHost.stationNames`), and of nothing else on the map. Then as many say where they go as have room beside all the badges.
+    /// goes. Then as many say where they go as have room beside all the badges.
     private func makeRoom(_ now: CFTimeInterval, _ origin: CGPoint, isStill: Bool) {
-        let names = (surface?.host.stationNames ?? []).map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
-        if names != roomNames { (roomNames, isRoomOld) = (names, true) }
         // (where only they move ten times a second, and only after one of them has; and as long as one goes along its vehicle)
         guard !isStill || isRoomOld && now - roomAt >= 0.1 || now < roomAt || isSettling else { return }
         isRoomOld = false
@@ -675,8 +673,7 @@ final class VehicleLayer: MapLayer {
         let dt = min(0.1, max(0, now - roomAt))
         roomAt = now
         var taken: [(String, CGRect)] = []
-        taken.reserveCapacity(seen.count * 2 + names.count)
-        taken += names.map { ("", $0) }
+        taken.reserveCapacity(seen.count * 2)
         for (id, g) in seen {
             let at = g.z > 0 ? 0 : g.places
                 .first { p in let box = g.box(at: p); return !taken.contains { $0.1.intersects(box) } }
@@ -696,7 +693,7 @@ final class VehicleLayer: MapLayer {
             if free { taken.append((id, r)) }
         }
     }
-    private var roomAt = 0.0, orderedAt = 0.0, isRoomOld = true, roomNames: [CGRect] = []
+    private var roomAt = 0.0, orderedAt = 0.0, isRoomOld = true
     /// A badge is on its way along its vehicle to where there is room: frame by frame.
     private(set) var isSettling = false
 

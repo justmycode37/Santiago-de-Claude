@@ -32,6 +32,17 @@ struct MapHostTests {
         {
             pins.append((id, coordinate)); return takesPins
         }
+        /// Where its one pin stands that can be moved, and where that is while a finger has hold of it.
+        var pin: CLLocationCoordinate2D?, held: CLLocationCoordinate2D?
+        func grip(at point: CGPoint) -> (id: String, at: CLLocationCoordinate2D)? {
+            pin.flatMap { at in
+                let foot = surface.point(for: at)
+                return hypot(point.x - foot.x, point.y - foot.y + 18) < 22 ? ("end", at) : nil
+            }
+        }
+        func held(_ id: String, at coordinate: CLLocationCoordinate2D?) {
+            held = coordinate
+        }
     }
 
     private static let hb = c(8.5402, 47.3779)
@@ -2234,79 +2245,57 @@ struct MapHostTests {
     // MARK: A pin in the hand
 
     /// The finger on the pin's head; its foot is where it stands.
-    private func head(_ id: String) -> CGPoint {
-        let foot = host.view.point(for: layer.surface.markers[id]!.coordinate)
+    private func head() -> CGPoint {
+        let foot = host.view.point(for: layer.pin!)
         return CGPoint(x: foot.x, y: foot.y - 18)
-    }
-    private func far(_ id: String, from p: CGPoint) -> CGFloat {
-        let at = host.view.point(for: layer.surface.markers[id]!.coordinate)
-        return hypot(at.x - p.x, at.y - p.y)
     }
 
     @Test func aPinIsHeldAndLetGoElsewhere() async {
         #expect(await until { layer.settled > 0 })
-        layer.surface.setMarkers([marker("end") { $0.isMovable = true }, marker("stop", Self.c(8.545, 47.3779))])
-        #expect(!host.lift(at: head("stop")), "that one stays where it is")
+        layer.pin = Self.hb
         #expect(!host.lift(at: CGPoint(x: 40, y: 200)), "nothing there")
-        let moving = (host.view.map.gestureRecognizers ?? []).filter(\.isEnabled), p = head("end")
+        let moving = (host.view.map.gestureRecognizers ?? []).filter(\.isEnabled), p = head()
         #expect(!moving.isEmpty)
         #expect(host.lift(at: p))
         #expect(moving.allSatisfy { !$0.isEnabled }, "the map stays still under it")
-        #expect(layer.surface.markers["end"]?.isLifted == true)
         host.drag(to: CGPoint(x: p.x + 60, y: p.y - 40))
         // (its foot is over the finger, or nobody would see where it points)
         let foot = CGPoint(x: p.x + 60, y: p.y - 40 + 18 - 28)
-        #expect(far("end", from: foot) < 1)
-        // what the layer draws meanwhile does not take it out of the hand
-        layer.surface.setMarkers([marker("end") { $0.isMovable = true; $0.name = "Zug" }])
-        #expect(far("end", from: foot) < 1)
+        func isThere(_ c: CLLocationCoordinate2D?) -> Bool {
+            c.map { let q = host.view.point(for: $0); return hypot(q.x - foot.x, q.y - foot.y) < 1 } == true
+        }
+        #expect(isThere(layer.held))
         #expect(layer.pins.isEmpty, "not before it is let go")
         host.letGo()
-        #expect(layer.pins.map(\.id) == ["end"])
-        #expect(far("end", from: foot) < 1)
-        #expect(moving.allSatisfy(\.isEnabled) && layer.surface.markers["end"]?.isLifted == false)
-        if let at = layer.pins.first?
-            .at { let q = host.view.point(for: at); #expect(hypot(q.x - foot.x, q.y - foot.y) < 1) }
+        #expect(layer.pins.map(\.id) == ["end"] && isThere(layer.pins.first?.at))
+        #expect(moving.allSatisfy(\.isEnabled) && layer.held == nil)
     }
 
     @Test func aPinThatMayNotStayGoesBack() async {
         #expect(await until { layer.settled > 0 })
-        layer.surface.setMarkers([marker("end") { $0.isMovable = true }])
-        let home = host.view.point(for: Self.hb), p = head("end")
-        func isHome() -> Bool {
-            far("end", from: home) < 1 && layer.surface.markers["end"]?.isLifted == false
-        }
+        layer.pin = Self.hb
+        let p = head()
         // held, and not moved
         #expect(host.lift(at: p))
         host.letGo()
-        #expect(layer.pins.isEmpty && isHome())
-        #expect(await until { !host.isGliding })
+        #expect(layer.pins.isEmpty && layer.held == nil)
         // the call that comes in
         #expect(host.lift(at: p))
         host.drag(to: CGPoint(x: p.x + 60, y: p.y))
         host.letGo(isCancelled: true)
-        #expect(layer.pins.isEmpty && isHome())
-        #expect(await until { !host.isGliding })
+        #expect(layer.pins.isEmpty && layer.held == nil)
         // over the sheet
         model.covered = 300
         #expect(host.lift(at: p))
         host.drag(to: CGPoint(x: p.x, y: 700))
         host.letGo()
-        #expect(layer.pins.isEmpty && isHome())
-        #expect(await until { !host.isGliding })
+        #expect(layer.pins.isEmpty && layer.held == nil)
         // its layer does not take it there
         layer.takesPins = false
         #expect(host.lift(at: p))
         host.drag(to: CGPoint(x: p.x + 60, y: p.y))
         host.letGo()
-        #expect(layer.pins.count == 1 && isHome())
-        #expect(await until { !host.isGliding })
-        // gone while it was held
-        #expect(host.lift(at: p))
-        layer.surface.setMarkers([])
-        host.drag(to: CGPoint(x: p.x + 60, y: p.y))
-        host.letGo()
-        #expect(layer.pins.count == 1 && layer.surface.markers.isEmpty)
+        #expect(layer.pins.count == 1 && layer.held == nil)
     }
 
     @Test func onlyWhatIsMeantToBeSaidIsSaid() {
@@ -2395,19 +2384,11 @@ struct MapHostTests {
         #expect(model.follow == .none)
     }
 
-    /// The journey's lines: without one nothing is made for them; with one MapLibre's own line stands until ours can be drawn, and never neither.
-    @Test func aJourneysLineIsThereFromTheFirstFrame() async throws {
+    /// The engine draws the journey's lines on the flat map, not MapLibre.
+    @Test func aJourneysLineIsNotDrawnTwice() async throws {
         #expect(await until { layer.surface != nil && host.view.map.style != nil })
-        #expect(host.flowing == nil)
         let way = [Self.hb, Self.c(8.55, 47.38)]
         layer.surface.setShapes([MapShape(id: "ride", geometry: .line(way), stroke: .red, flows: true)])
-        let flowing = try #require(host.flowing), placed = try #require(layer.surface.shapes["ride"])
-        #expect(flowing.lines.count == 1 && (flowing.isThere || !placed.layers.isEmpty) && layer.surface
-            .isPlain == !flowing.isThere)
-        // (the world covers the flat map: nobody sees the change, and it need not be drawn first)
-        host.showsFlat = false
-        #expect(await until { flowing.isThere || flowing.isBroken })
-        #expect(flowing.isBroken || placed.layers.isEmpty && !layer.surface.isPlain)
-        #expect(host.view.map.style?.layer(withIdentifier: FlatLines.identifier) != nil || flowing.isBroken)
+        #expect(try #require(layer.surface.shapes["ride"]).layers.isEmpty)
     }
 }
