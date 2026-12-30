@@ -359,6 +359,13 @@ nonisolated extension JourneyTimeline {
             let early = JourneyNotes.earlyText(walkArrival: UInt32(max(0, t1)), rideDeparture: UInt32(dep))
             if !early.isEmpty { out.append(StepNote(text: String(localized: "Leave by \(clock(t0)) \(early)"))) }
         }
+        if st.awaitingPlatformWalk {
+            out.append(StepNote(
+                icon: .alert,
+                warning: true,
+                text: String(localized: "Platform changed. Check the station signs for the new walking route.")
+            ))
+        }
         if let notice = st.notice { out.append(StepNote(icon: .alert, warning: true, text: notice)) }
         let said = st.walks.flatMap { JourneyNotes.walkAlerts(journey, $0) }
         out += said.map { a in
@@ -391,8 +398,8 @@ nonisolated extension JourneyTimeline {
                 b,
                 arrival: false
             )
-            if st.minutes == 0, st.lines.isEmpty, a.to.stopName == b.from.stopName, !p.label.isEmpty, p.kind == q.kind,
-               p.label == q.label
+            if st.minutes == 0, st.lines.isEmpty, a.to.stopName == b.from.stopName, p.kind == q.kind,
+               Station.samePlatform(p.label, q.label)
             {
                 let text = q.kind.sameChange
                 return WalkItem(
@@ -712,6 +719,12 @@ nonisolated extension JourneyTimeline {
         )) }
         let headway = JourneyNotes.headwayText(r)
         if boarding, !headway.isEmpty { notes.append(StepNote(icon: .clock, text: headway)) }
+        if boarding, c.stepFree, JourneyNotes.boardingNotice([r])?.unknown == true {
+            notes.append(StepNote(icon: .alert, warning: true,
+                                  text: String(
+                                      localized: "Step-free boarding and paths can’t be guaranteed. Check with the operator."
+                                  )))
+        }
         let stand = boarding ? stand(r, q, c) : nil, train = boarding && r.line.mode == .train
         return RideItem(
             step: i, ride: n, line: r.line, headsign: r.headsign,

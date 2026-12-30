@@ -1,3 +1,5 @@
+import { rulesNow } from '../rules.ts';
+import { foregroundPlan } from '../plan-flow.ts';
 import { sparesData } from '../util.ts';
 import { dropPadding } from './map.ts';
 import { lineDrawn } from './quick-line.ts';
@@ -203,8 +205,19 @@ async function routeStationWalk(
     } catch {
       route = null;
     }
-  if (route?.blocked) return null;
-  if (!route || route.points.length < 2 || route.same) {
+  const rules = rulesNow();
+  if (!rules) return null;
+  const choice = rules<string>('ways', {
+    path: {
+      blocked: !!route?.blocked,
+      same: !!route?.same,
+      points: route?.points.length ?? 0,
+      relaxed: !!route?.relaxed?.length,
+      withNotice: false,
+    },
+  });
+  if (choice === 'closed' || choice === 'warning') return null;
+  if (!route || choice === 'empty') {
     if (asPlanned && st.kanteWalk) return null;
     const walks = await walkLines(st, lines, st.type === 'change' && lines.length === 1 ? changeRoomS(st) : null);
     return {
@@ -215,16 +228,33 @@ async function routeStationWalk(
     };
   }
   const walks: RoutedWalk[] = [];
-  const join = async (p: LngLat, q: LngLat, end: [WalkEnd, WalkEnd], place?: boolean) =>
-    (place || distKm(p, q) >= 0.002) && walks.push(await routeWalk(p, q, end));
-  if (!route.fromStop)
-    await join(lines[0][0], stationRouter()!.toLngLat(model!, route.points[0]), [ends[0]?.[0] || {}, { exact: true }]);
-  const within = insideWalk(plan.key, model!, route, !walks.length),
-    inside = within.coords;
-  walks.push(within);
-  const endPt = walkGoal(st, lines.at(-1)!.at(-1)!),
-    toPlace = st.type === 'walk' && (!!st.final || st.via === 'to');
-  if (!route.toStop) await join(inside.at(-1)!, endPt, [{ exact: true }, ends.at(-1)?.[1] || {}], toPlace);
+  const join = async (before: boolean) => {
+    const point = before ? lines[0][0] : walkGoal(st, lines.at(-1)!.at(-1)!),
+      edge = stationRouter()!.toLngLat(model!, before ? route.points[0] : route.points.at(-1)!),
+      toPlace = !before && st.type === 'walk' && (!!st.final || st.via === 'to'),
+      fromPlace = before && (!st.prevRide || st.via === 'from'),
+      ride = toPlace || fromPlace ? undefined : (before ? plan.from : plan.to)?.ll,
+      end = (before ? ends[0]?.[0] : ends.at(-1)?.[1]) || {};
+    const link = rules<{ join: boolean; exact: boolean }>('ways', {
+      street: {
+        platform: !!(before ? route.fromStop : route.toStop),
+        gapM: distKm(point, edge) * 1000,
+        toPlace,
+        offsetM: ride && distKm(point, ride) * 1000,
+        rideGapM: ride && distKm(ride, edge) * 1000,
+      },
+    });
+    if (!link.join) return;
+    const outer = link.exact && ride ? ride : point,
+      ref = link.exact ? { exact: true } : end;
+    walks.push(
+      await (before ? routeWalk(outer, edge, [ref, { exact: true }]) : routeWalk(edge, outer, [{ exact: true }, ref])),
+    );
+  };
+  await join(true);
+  if (journey.options !== options) return null;
+  walks.push(insideWalk(plan.key, model!, route, !walks.length));
+  await join(false);
   return { lines: walks.map((w) => w.coords), walks, floors: floorsOf(walks) };
 }
 const floorsOf = (walks: RoutedWalk[]) =>
@@ -401,12 +431,19 @@ export function refineWalks(id: number, onlyMoved?: boolean) {
     if (onlyMoved && st._askFor === st.lines && st._askSig === sig) continue;
     if (onlyMoved && st._netFor === st.lines && st._netSig === sig) newWalkRev(st).done();
     else if (!st.lines?.length) newWalkRev(st);
-    else refineStep(st, st.walked ? null : s3Plan(st), task);
+    else refineStep(st, st.walked || st.reroute ? null : s3Plan(st, true), task);
   }
+}
+// A cached row must not lend a walk measured for the old platforms to a new journey.
+function currentRow(conn: Journey) {
+  const row = rowsOf.get(conn);
+  if (row?.some((s) => s.type === 'ride' && s.s.live?.some((leg) => leg.trip)))
+    KanteJourney.requay(row, () => rowsOf.delete(conn));
+  return rowsOf.get(conn);
 }
 export function rowSteps(conn: Journey, destTitle: string): JourneyStep[] {
   if (conn === journey.conn && journey.steps.length) return journey.steps;
-  const existing = rowsOf.get(conn);
+  const existing = currentRow(conn);
   if (existing) {
     applyLiveTimes(existing);
     return existing;
@@ -417,7 +454,7 @@ export function rowSteps(conn: Journey, destTitle: string): JourneyStep[] {
     const plan = isFoot(st) && st.lines?.length ? s3Plan(st) : null;
     if (plan)
       void stationWalk(st as FootStep, plan, true).then((res) => {
-        if (!res) return;
+        if (!res || rowsOf.get(conn) !== own) return;
         if (journey.options !== options) return void rowsOf.delete(conn); // (built anew, and timed, when shown again)
         Object.assign(st, { lines: res.lines, walks: res.walks, floors: res.floors, _rowTimed: true });
         timeWalk(st as FootStep, res.walks, own);
@@ -430,7 +467,7 @@ export function rowSteps(conn: Journey, destTitle: string): JourneyStep[] {
   return own;
 }
 export function rowTimesInto(conn: Journey, steps: JourneyStep[]) {
-  const row = rowsOf.get(conn);
+  const row = currentRow(conn);
   if (!row || row.length !== steps.length) return;
   steps.forEach((st, k) => {
     const r = row[k],
@@ -451,12 +488,14 @@ export function rowTimesInto(conn: Journey, steps: JourneyStep[]) {
 export function refineJourney(id: number) {
   const task = walkTask(id);
   SLOTS.emit('journey.planned', { req: id, steps: journey.steps });
-  for (const st of journey.steps) if (isFoot(st)) refineStep(st, st.lines?.length ? s3Plan(st) : null, task);
+  for (const st of journey.steps)
+    if (isFoot(st)) refineStep(st, st.lines?.length && !st.reroute && !st.walked ? s3Plan(st, true) : null, task);
 }
 export function endJourney(keepPlan?: boolean) {
   const had = !!journey.dest,
     keep = keepPlan === true;
   planClosed(keep);
+  foregroundPlan.cancel();
   journey.req++;
   forgetStationWalks();
   SLOTS.forget('journey.planned');

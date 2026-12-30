@@ -22,9 +22,11 @@ import androidx.lifecycle.compose.currentStateAsState
 import app.omniroute.santiago.Effect
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
+import app.omniroute.santiago.board.RefreshFlow
 import app.omniroute.santiago.inSwitzerland
 import app.omniroute.santiago.journeys.*
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.readable
 import app.omniroute.santiago.search.coordinatePlace
 import app.omniroute.santiago.sharing.SharedTrip
@@ -74,17 +76,13 @@ internal fun NowScreen(
             val list = runCatching { JSONArray(storage.getString("pins", "[]") ?: "[]") }.getOrDefault(JSONArray())
             mutableStateOf(List(list.length()) { list.optString(it) })
         }
-    fun toggle(key: String) {
-        pins = if (key in pins) pins - key else listOf(key) + pins
-        storage.edit().putString("pins", JSONArray(pins).toString()).apply()
-    }
     var all by rememberSaveable { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<NowSelection?>(null) }
     var written by rememberSaveable { mutableStateOf<String?>(null) }
     val stored = library.trips.firstOrNull { it.id == written }
     val visible = lifecycle == Lifecycle.State.RESUMED && selected == null && stored == null
-    val local = model.client.sides?.local
+    val local = model.client.local
     val ready = local?.opened?.collectAsStateWithLifecycle()?.value
     val localState = local?.state?.collectAsStateWithLifecycle()?.value
     val closedReason = local?.closedReason?.collectAsStateWithLifecycle()?.value ?: LocalEngine.ClosedReason.None
@@ -93,6 +91,14 @@ internal fun NowScreen(
         remember(now, here, riding, library.places, recents, library.trips, pins, all) {
             nowPage(now, here, riding, library.places, recents, library.trips, pins, all)
         }
+    var previous by remember(visible) { mutableStateOf(emptyList<String>()) }
+    fun toggle(key: String) {
+        if (key in pins && key in previous) previous = emptyList()
+        pins = if (key in pins) pins - key else listOf(key) + pins
+        storage.edit().putString("pins", JSONArray(pins).toString()).apply()
+    }
+    val targets = remember(page.targets, previous, pins) { page.targets.keepingOrder(previous, pins) }
+    SideEffect { if (visible) previous = targets.map { it.key } }
     val options = remember(prefs) { prefs.options() }
     val home = library.places.firstOrNull { it.role == "home" }
     val work = library.places.firstOrNull { it.role == "work" }
@@ -102,7 +108,8 @@ internal fun NowScreen(
     LaunchedEffect(keepCache) {
         if (!keepCache) cache.clear() else cache.dropExpired(now)
     }
-    val session = NowSession(local, ready, closedReason, revision, now, visible, cache, keepCache)
+    val online by remember(context) { networkAvailability(context) }.collectAsStateWithLifecycle(initialValue = true)
+    val session = NowSession(local, ready, closedReason, revision, now, visible, online, cache, keepCache)
     @Composable
     fun Pin(key: String) {
         val pinned = key in pins
@@ -123,13 +130,18 @@ internal fun NowScreen(
         }
         val current = result?.card
         if (current != null) {
-            session.refresh(request, card.refresh) {
-                val next =
+            session.refresh(
+                request,
+                card.refresh,
+                kind = "saved",
+                load = {
                     query.refreshSaved(current, now, model.client::cachedRefresh, restored) {
                         query.loadCached(local, now)?.also { restored = true }
                     }
-                currentCoroutineContext().ensureActive()
-                next.persist(library, saved, current)
+                },
+                success = { !it.stale || it.card != current },
+            ) { next, decision ->
+                if (decision.store) next.persist(library, saved, current)
                 result = next
             }
         }
@@ -156,7 +168,7 @@ internal fun NowScreen(
             Entry(
                 title,
                 Icons.Rounded.Bookmark,
-                withFreshness(detail, current?.at?.takeIf { result?.stale == true }),
+                withFreshness(detail, current?.at?.takeIf { !online || result?.stale == true }),
                 onClick = { if (result == null || current != null) openShared(trip) else written = saved.id },
             ) {
                 Pin(card.key)
@@ -188,7 +200,7 @@ internal fun NowScreen(
                     } else Notice(message, "Search places") { model.search(false) }
                 }
             }
-            items(page.targets, key = { it.key }) { target ->
+            items(targets, key = { it.key }) { target ->
                 val to = target.place
                 val label =
                     when (target.key) {
@@ -209,6 +221,7 @@ internal fun NowScreen(
                 val status =
                     when {
                         query == null && pick == null -> ""
+                        !online && pick == null -> tr("No connection")
                         result == null ->
                             tr(
                                 if (
@@ -317,9 +330,8 @@ internal fun NowScreen(
 
 internal data class NowSnapshot(val answer: NowAnswer, val at: Int, val stale: Boolean = false)
 
-/** A successful empty plan supersedes the previous one. Only a failed request keeps it. */
-internal fun NowQuery.refreshed(previous: NowSnapshot?, answer: NowAnswer?, now: Int): NowSnapshot? =
-    if (answer != null) NowSnapshot(answer, now) else previous?.takeIf { it.answer.query == this }?.copy(stale = true)
+internal fun RefreshFlow.Reading.applyTo(previous: NowSnapshot?, answer: NowAnswer?, now: Int): NowSnapshot? =
+    if (replace) NowSnapshot(requireNotNull(answer), now) else previous?.copy(stale = stale)
 
 private data class Result(
     val reading: Reading?,
@@ -343,20 +355,58 @@ private class NowSession(
     val revision: Int,
     val now: Int,
     val visible: Boolean,
+    val online: Boolean,
     val cache: NowCache,
     val keepCache: Boolean,
 ) {
     @Composable
-    fun refresh(request: Any, interval: Int, retry: Int = 0, load: suspend () -> Unit): Boolean {
-        var tried by remember(request, revision, opened, retry) { mutableStateOf<Int?>(null) }
-        val due = tried?.let { interval > 0 && kotlin.math.abs(now - it) >= interval } ?: true
-        if (visible && due) {
-            LaunchedEffect(local, opened, request, revision, retry) {
-                load()
-                tried = now
+    fun <T> refresh(
+        request: Any,
+        interval: Int?,
+        kind: String,
+        kept: Boolean = false,
+        load: suspend () -> T,
+        success: (T) -> Boolean,
+        refused: (T) -> Boolean = { false },
+        publish: (T, RefreshFlow.Reading) -> Unit,
+    ): Boolean {
+        val flow = remember(request, revision, opened, local, keepCache) { RefreshFlow(kind) }
+        var shown by remember(flow) { mutableStateOf(false) }
+        // Capture the page clock and target at dispatch. A recompose can change them during a wait.
+        val latestKept by rememberUpdatedState(kept)
+        val latestLoad by rememberUpdatedState(load)
+        val latestSuccess by rememberUpdatedState(success)
+        val latestRefused by rememberUpdatedState(refused)
+        val latestPublish by rememberUpdatedState(publish)
+        if (visible) LaunchedEffect(flow, interval, online) {
+            var reconnect = online
+            while (true) {
+                val wait = flow.view(interval, offline = !online, reconnect = reconnect)?.waitMs ?: return@LaunchedEffect
+                reconnect = false
+                delay(wait)
+                val id = flow.start() ?: return@LaunchedEffect
+                val apply = latestPublish
+                val accepted = latestSuccess
+                val terminal = latestRefused
+                try {
+                    val value = latestLoad()
+                    currentCoroutineContext().ensureActive()
+                    val result =
+                        flow.finish(
+                            id,
+                            success = accepted(value),
+                            kept = latestKept,
+                            refused = terminal(value),
+                            allowStore = kind == "saved" || keepCache,
+                        ) ?: return@LaunchedEffect
+                    apply(value, result)
+                    shown = result.replace || result.said
+                } finally {
+                    flow.cancel(id)
+                }
             }
         }
-        return tried != null
+        return shown
     }
 
     @Composable
@@ -380,8 +430,8 @@ private class NowSession(
     fun plan(cacheKey: String, query: NowQuery): Result? {
         var anchor by remember(revision) { mutableStateOf(query.from) }
         val distance = metres(anchor.pos, query.from.pos)
-        val threshold = if (query.evening == null) 200 else 500
-        val from = if (distance >= threshold) query.from else anchor
+        val moved = remember(distance, query.evening) { RefreshFlow("now").moved(distance, query.evening != null) }
+        val from = if (moved) query.from else anchor
         SideEffect { anchor = from }
         val request = query.copy(from = from)
         var snapshot by
@@ -399,44 +449,30 @@ private class NowSession(
                     ),
                 )
             }
-        // An answer that comes after "Remember searches" was switched off is not written any more.
-        val keep by rememberUpdatedState(keepCache)
         var notReady by remember(request, opened, revision) { mutableStateOf(false) }
         var reason by remember(request, opened, revision) { mutableStateOf(closedReason) }
-        var retries by remember(request, opened, revision) { mutableIntStateOf(0) }
         val answer = snapshot?.answer
         val reading = remember(answer, now) { answer?.read(now) }
         val tried =
-            refresh(request, reading?.refresh ?: 60, retry = retries) {
-                when (val outcome = request.loadCachedOutcome(local, now)) {
-                    is NowLoad.Ready -> {
-                        notReady = false
-                        reason = LocalEngine.ClosedReason.None
-                        if (keep) cache.write(cacheKey, request, outcome.answer, now, keep = true)
-                        snapshot = request.refreshed(snapshot, outcome.answer, now)
-                    }
-                    NowLoad.NotReady -> {
-                        notReady = true
-                        reason = LocalEngine.ClosedReason.None
-                        snapshot = request.refreshed(snapshot, null, now)
-                    }
-                    is NowLoad.Unavailable -> {
-                        notReady = false
-                        reason = outcome.reason
-                        snapshot = request.refreshed(snapshot, null, now)
-                    }
-                }
+            refresh(
+                request,
+                reading?.refresh,
+                kind = "now",
+                kept = snapshot != null,
+                load = { request.loadCachedOutcome(local, now) },
+                success = { it is NowLoad.Ready },
+                refused = { it is NowLoad.Unavailable && it.reason != LocalEngine.ClosedReason.None },
+            ) { outcome, decision ->
+                notReady = outcome is NowLoad.NotReady
+                reason = (outcome as? NowLoad.Unavailable)?.reason ?: LocalEngine.ClosedReason.None
+                val next = (outcome as? NowLoad.Ready)?.answer
+                if (decision.store && next != null) cache.write(cacheKey, request, next, now, keep = true)
+                snapshot = decision.applyTo(snapshot, next, now)
             }
-        if (visible && notReady && local != null && local.state.value == LocalEngine.State.Open && retries < 6) {
-            LaunchedEffect(request, opened, revision, retries) {
-                delay(3_000L)
-                retries++
-            }
-        }
         if (!tried && snapshot == null) return null
         val effectiveReason = if (reason != LocalEngine.ClosedReason.None) reason else closedReason
         val waiting = notReady && effectiveReason == LocalEngine.ClosedReason.None
-        return Result(reading, answer?.live == true, snapshot?.takeIf { it.stale }?.at, waiting, effectiveReason)
+        return Result(reading, answer?.live == true, snapshot?.takeIf { it.stale || !online }?.at, waiting, effectiveReason)
     }
 }
 

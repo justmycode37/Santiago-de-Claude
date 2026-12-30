@@ -19,7 +19,7 @@ nonisolated struct DepartureList: Sendable {
     var hasMore: Bool
 
     /// The platform a board is of: its key, and its boarding points by their place in `BoardStop.edges`.
-    struct Edge: Equatable, Sendable {
+    struct Edge: Equatable, Encodable, Sendable {
         var key: String
         var points: [Int]
 
@@ -44,35 +44,30 @@ nonisolated struct DepartureList: Sendable {
 
     /// `edge`: the platform the board is of; nil for the whole stop.
     init(_ board: [BoardDeparture], edge: Edge?, now: Date, limit: Int) {
-        let all = board.filter { $0.date >= now }
-        func movedAway(_ d: BoardDeparture) -> Bool {
-            guard let edge, !edge.key.isEmpty, let planned = d.plannedPlatform else { return false }
-            return QuayText.key(planned) == edge.key && !d.edges.contains(where: edge.points.contains)
+        struct Item: Encodable {
+            let id: String, dep: UInt32, label: String, planned: String?, edges: [Int]
         }
-        // (a stop the map does not know has no edges: its platforms go by their name)
-        func isHere(_ d: BoardDeparture, _ e: Edge) -> Bool {
-            d.edges
-                .contains(where: e.points.contains) || movedAway(d) ||
-                (d.edges.isEmpty && !e.key.isEmpty && QuayText.key(d.platform ?? "") == e.key)
+        struct Query: Encodable { let rows: [Item], now: Double, edge: Edge?, limit: Int }
+        struct Choice: Decodable { let index: Int, `repeat`: Int, show: Bool, changed: Bool }
+        struct Page: Decodable { let rows: [Choice], active: Int, others: Bool, more: Bool }
+        let items = board.map { d in
+            Item(id: d.id, dep: d.api.dep, label: d.platform ?? "",
+                 planned: d.plannedPlatform, edges: d.edges)
         }
-        let here = edge.map { e in all.filter { isHere($0, e) } } ?? all
-        let pool = here.isEmpty ? all : here
-        var seen: [String: Int] = [:]
-        rows = pool.prefix(limit).map { d in
-            let label = d.platform ?? "",
-                other = edge == nil || here.isEmpty || QuayText.key(label) != edge!.key || d.changedPlatform
-            let n = seen[d.id, default: 0]
-            seen[d.id] = n + 1
+        let query = Query(rows: items, now: now.timeIntervalSince1970, edge: edge, limit: limit)
+        let page: Page? = Rules.ask(.board, ["list": query])
+        rows = (page?.rows ?? []).map { choice in
+            let d = board[choice.index]
             return Row(
-                id: n == 0 ? d.id : "\(d.id)+\(n)",
+                id: choice.repeat == 0 ? d.id : "\(d.id)+\(choice.repeat)",
                 departure: d,
-                platform: other && !label.isEmpty ? label : nil,
-                insteadOf: label.isEmpty ? nil : d.plannedPlatform,
+                platform: choice.show ? d.platform : nil,
+                insteadOf: choice.changed ? d.plannedPlatform : nil,
                 vehicle: d.api.tripID.isEmpty ? nil : "\(d.api.tripID)|\(d.api.serviceDate)"
             )
         }
-        note = all.isEmpty ? Self.nothing : here.isEmpty ? Self.others : nil
-        hasMore = pool.count > limit
+        note = page?.active == 0 ? Self.nothing : page?.others == true ? Self.others : nil
+        hasMore = page?.more == true
     }
 }
 
@@ -84,12 +79,6 @@ nonisolated extension BoardDeparture {
 nonisolated extension DepartureBoard {
     /// The boarding points to choose from: those the board has departures from, by number and letter.
     static func choices(_ board: [BoardDeparture]) -> [String] {
-        var seen = Set<String>(), out: [String] = []
-        for d in board { if let p = d.platform, seen.insert(QuayText.key(p)).inserted { out.append(p) } }
-        return out.map { p in
-            // ("7AB" and "7" are one platform with its sectors)
-            let k = QuayText.key(p)
-            return k.isEmpty ? p : k
-        }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        Station.refs(board.compactMap(\.platform))
     }
 }

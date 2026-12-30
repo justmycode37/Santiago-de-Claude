@@ -27,6 +27,7 @@ final class DeparturesModel {
     private(set) var edge: DepartureList.Edge?
     /// The place's own platform counts once, as the board opens: from then on it is what the traveller picks.
     private var isPlaced = false
+    @ObservationIgnored private var request = NowRetry("board")
     private var askedAt = AppClock.now
     private var stationID: String?
     private let kante: KanteClient, watch = ConnectionWatch()
@@ -70,7 +71,7 @@ final class DeparturesModel {
     /// A turn begins (`BoardTurn`). After a while in which nobody looked, the board says from when it is until there is an answer.
     func open(_ place: AppPlace, stops: StopStore?) async {
         if phase == .loaded, staleSince == nil,
-           AppClock.now.timeIntervalSince(askedAt) > DepartureBoard.recentS { staleSince = askedAt }
+           DepartureBoard.refresh(age: AppClock.now.timeIntervalSince(askedAt)).stale { staleSince = askedAt }
         let known = stop != nil
         if stop == nil, let pack = await stops?.load()?.pack { stop = pack.stop(of: place) }
         if !isPlaced { choose(place.info?["platform"], near: place.coordinate) } else if !known, stop != nil,
@@ -79,25 +80,38 @@ final class DeparturesModel {
     }
 
     func load(_ place: AppPlace) async {
+        guard !Task.isCancelled, let ticket = request.begin(at: NowRetry.clock(), force: true) else { return }
         let edges = edge?.points ?? []
+        defer { request.finish(ticket, at: NowRetry.clock(), cancelled: true) }
         do {
-            if stationID == nil { stationID = try await resolve(place) }
-            guard let stationID else { board = []; phase = .loaded; return }
-            if board.isEmpty,
-               let recent = await boards
-                   .recent(stationID, at: boardStop, edges: edges) { board = recent; phase = .loaded }
+            if stationID == nil {
+                let id = try await resolve(place)
+                guard !Task.isCancelled, request.owns(ticket) else { return }
+                stationID = id
+            }
+            guard let stationID else {
+                if request.finish(ticket, at: NowRetry.clock())?.replace == true {
+                    board = []; phase = .loaded; staleSince = nil
+                }
+                return
+            }
+            if board.isEmpty, let recent = await boards.recentSnapshot(stationID, at: boardStop, edges: edges) {
+                guard !Task.isCancelled, request.owns(ticket) else { return }
+                (board, askedAt, phase) = (recent.rows, recent.at, .loaded)
+            }
             var local: DepartureBoardLoader.Ask?
             if place.isNearest { local = { [kante] r in try await kante.nearbyDepartures(r) } }
             let fresh = try await boards.load(stationID, at: boardStop, edges: edges, by: local)
             let isLive = await boards.info(stationID)?.realtime ?? true
-            if Task.isCancelled { return }
+            guard !Task.isCancelled, request.finish(ticket, at: NowRetry.clock())?.replace == true else { return }
             (board, askedAt, staleSince, phase) = (fresh, AppClock.now, nil, .loaded)
             (isTimetable, stand) = (!isLive && !fresh.isEmpty, nil)
         } catch {
-            if Task.isCancelled || error is CancellationError { return }
+            guard !Task.isCancelled, !(error is CancellationError),
+                  let answer = request.finish(ticket, at: NowRetry.clock(), error: error, kept: phase == .loaded),
+                  answer.accepted else { return }
             stand = place.isNearest ? (error as? KanteError)?.stand : nil
-            // (an old board stays where there is one)
-            if phase == .loaded { staleSince = askedAt }
+            if answer.stale { staleSince = askedAt }
             else if !isOnline {
                 phase = .failed(String(localized: "No connection. Departures load once you’re back online."))
             } else {

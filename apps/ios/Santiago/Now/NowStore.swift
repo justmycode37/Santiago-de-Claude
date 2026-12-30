@@ -47,8 +47,6 @@ final class NowStore {
     @ObservationIgnored private var pins: NowPins
     @ObservationIgnored private var deletions = NowKept.deletions
     @ObservationIgnored private var tried: [String: Double] = [:]
-    /// The last time each card was asked for, counted: an answer of an earlier one comes too late.
-    @ObservationIgnored private var turns: [String: Int] = [:]
     @ObservationIgnored private var turn = 0
     /// The settings the answers were asked with.
     @ObservationIgnored private var askedWith: Kante_V1_PlanOptions?
@@ -170,7 +168,12 @@ final class NowStore {
             if isStandIn { return }
         #endif
         // (the history was cleared, and the last answers with it)
-        if deletions != NowKept.deletions { (deletions, kept, cards) = (NowKept.deletions, NowKept(), []) }
+        if deletions != NowKept.deletions {
+            (deletions, kept, cards) = (NowKept.deletions, NowKept(), [])
+            tried.removeAll()
+            underWay.removeAll()
+            owed.removeAll()
+        }
         // (where Home was does not stay here once it is taken away in the settings)
         for role in [SavedRole.home, .work] where kept.answers[role.rawValue] != nil && search.saved.get(role) == nil {
             kept.answers[role.rawValue] = nil
@@ -193,7 +196,7 @@ final class NowStore {
             if var old = cards.first(where: { $0.id == target.id }) {
                 if to.isSame(.init(old.target.to)) { old.target = target; return old }
                 // (Home or Work is somewhere else now: what is still being asked is the way to the old place)
-                (tried[target.id], turns[target.id]) = (nil, nil)
+                (tried[target.id], underWay[target.id]) = (nil, nil)
             }
             guard let k = kept.answers[target.id], k.to.isSame(to) else { return Card(target: target) }
             return Card(target: target, options: k.options, asked: k.asked, from: k.from)
@@ -206,7 +209,7 @@ final class NowStore {
 
     /// The places' cards and the saved journeys', side by side.
     func refreshAll(_ all: Bool = false) async {
-        async let saved: Void = isOnline ? journeys.refresh(all: all) : ()
+        async let saved: Void = journeys.refresh(all: all, online: isOnline)
         await refresh(all: all)
         await saved
     }
@@ -226,7 +229,7 @@ final class NowStore {
             owed.insert(cards[i].id)
         }
         let savedWaiting = journeys.engineOpened()
-        async let saved: Void = isOnline ? journeys.refresh(but: savedWaiting) : ()
+        async let saved: Void = journeys.refresh(but: savedWaiting, online: isOnline)
         await refresh(but: waiting)
         await saved
     }
@@ -242,21 +245,29 @@ final class NowStore {
             if isStandIn { return }
         #endif
         look()
-        guard let from = here, isOnline else { return }
+        guard let from = here else { return }
+        let online = isOnline
         let options = app.settings.settings.planOptions, preferences = app.settings.settings.routePreferences,
             t = now().timeIntervalSince1970
         let isOther = askedWith.map { $0 != options || askedBy != preferences } ?? false
-        let due = cards.filter { c in
-            if others.contains(c.id) { return false }
-            if all || isOther || owed.contains(c.id) || c.retry.isDue(secs()) { return true }
-            return NowOption.isDue(
-                c.options,
-                asked: c.asked,
-                tried: tried[c.id],
-                moved: c.from.map { from.metres(to: $0) },
-                now: t
+        var due: [Card] = [], tickets: [String: UInt32] = [:]
+        let at = secs()
+        for i in cards.indices {
+            let c = cards[i]
+            if others.contains(c.id) { continue }
+            let regular = NowOption.isDue(
+                c.options, asked: c.asked, tried: tried[c.id],
+                moved: c.from.map { from.metres(to: $0) }, now: t
             )
+            var slot = c.retry
+            guard let ticket = slot.begin(at: at, due: regular, force: all || isOther || owed.contains(c.id),
+                                          online: online)
+            else { continue }
+            tickets[c.id] = ticket
+            cards[i].retry = slot
+            due.append(c)
         }
+        guard !due.isEmpty else { return }
         self.turn += 1
         // (what is asked for before the history is cleared is not kept, whenever its answer comes: `update` may have taken note of that by then)
         let turn = self.turn, deletions = deletions
@@ -268,7 +279,7 @@ final class NowStore {
         let avoids = options.stairs != .ok
         await withTaskGroup(of: NowAnswer<[NowOption]>.self) { group in
             for c in due {
-                (tried[c.id], turns[c.id]) = (t, turn)
+                tried[c.id] = t
                 let end = JourneyEnd(c.target.to.searchResult.appPlace)
                 let trip = JourneyTrip(
                     from: JourneyEnd(.currentLocation(from.coordinate)),
@@ -297,23 +308,31 @@ final class NowStore {
                 let id = a.id
                 guard !Task.isCancelled, deletions == NowKept.deletions else { continue }
                 open.remove(id)
-                if underWay[id] == turn { underWay[id] = nil }
-                guard turns[id] == turn, let i = cards.firstIndex(where: { $0.id == id }) else { continue }
+                guard underWay[id] == turn, let ticket = tickets[id],
+                      let i = cards.firstIndex(where: { $0.id == id }) else { continue }
+                underWay[id] = nil
                 switch a.result {
                 case .success(let found):
-                    (cards[i].options, cards[i].asked, cards[i].from, cards[i].retry) = (found, t, from, NowRetry())
-                    if keeps { kept.answers[id] = .init(
+                    guard let result = cards[i].retry.finish(ticket, at: secs(), allowStore: keeps),
+                          result.replace else { continue }
+                    (cards[i].options, cards[i].asked, cards[i].from) = (found, t, from)
+                    if result.store { kept.answers[id] = .init(
                         options: found,
                         asked: t,
                         from: from,
                         to: .init(cards[i].target.to)
                     ) }
-                case .failure(let error): cards[i].retry.miss(error, at: secs())
+                case .failure(let error):
+                    cards[i].retry.finish(ticket, at: secs(), error: error)
+                    if error is CancellationError { tried[id] = nil }
                 }
             }
         }
         // (cancelled, the page was left: asked for at once when it is back)
-        for id in open where turns[id] == turn {
+        for id in open where underWay[id] == turn {
+            if let ticket = tickets[id], let i = cards.firstIndex(where: { $0.id == id }) {
+                cards[i].retry.finish(ticket, at: secs(), cancelled: true)
+            }
             tried[id] = nil
             if wasOwed.contains(id) { owed.insert(id) }
         }
@@ -327,7 +346,7 @@ final class NowStore {
     func forget(_ id: String) -> NowPins.Gone {
         let gone = cards.first { $0.id == id }.map { pins.remove($0.target) } ?? []
         if !gone.isEmpty { pins.write(defaults) }
-        (kept.answers[id], tried[id]) = (nil, nil)
+        (kept.answers[id], tried[id], underWay[id]) = (nil, nil, nil)
         cards.removeAll { $0.id == id }
         write(now().timeIntervalSince1970)
         return gone

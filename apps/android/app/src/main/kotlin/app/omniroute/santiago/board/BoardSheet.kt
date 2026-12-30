@@ -46,7 +46,6 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -82,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.omniroute.santiago.TIMETABLE_LATER
 import app.omniroute.santiago.isWhyClosed
@@ -90,6 +90,7 @@ import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.ui.SantiagoMotion
 import app.omniroute.santiago.ui.tr
+import app.omniroute.santiago.widgetStop
 import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.QuayAccess
@@ -158,13 +159,6 @@ fun BoardSheet(
     )
 }
 
-internal fun shouldRefreshBoardOnReconnect(state: BoardUiState, nowMs: Long): Boolean =
-    state.error != null ||
-        state.staleSinceMs != null ||
-        (state.isLoading && state.allRows.isEmpty()) ||
-        state.isRefreshing ||
-        (state.lastLoadedMs != null && nowMs - state.lastLoadedMs >= BOARD_REFRESH_MS)
-
 @Composable
 internal fun internalBoardSheet(
     dataSource: BoardDataSource,
@@ -207,11 +201,15 @@ internal fun internalBoardSheet(
                 )
                 .apply { setNetworkOffline(networkOffline) }
         }
-    DisposableEffect(controller) {
-        onDispose { controller.cancelAll() }
-    }
+    // Manual refreshes and page requests also end when their sheet stops.
+    LifecycleStartEffect(controller) { onStopOrDispose { controller.cancelAll() } }
 
     val uiState = controller.uiState
+    // Private boards have no widget action. A failed refresh must preserve the existing snapshot and its timestamp.
+    LaunchedEffect(station.id, onWidget != null, uiState.lastLoadedMs) {
+        if (onWidget != null && uiState.lastLoadedMs != null && uiState.staleSinceMs == null)
+            context.widgetStop(station, uiState)
+    }
     var nowMs by remember(station.id) { mutableLongStateOf(clockMs()) }
     val currentOnPlatformChange by rememberUpdatedState(onPlatformChange)
 
@@ -224,18 +222,7 @@ internal fun internalBoardSheet(
         )
     }
 
-    // Initial load when station changes
-    LaunchedEffect(controller) {
-        controller
-            .launchRefresh(
-                scope = this,
-                silent = false,
-                onLoaded = { loadedAt -> nowMs = maxOf(nowMs, loadedAt) },
-            )
-            .join()
-    }
-
-    // Live 30 s refresh, 5 s expiry tick, and automatic tunnel/offline recovery while STARTED.
+    // Only a visible sheet may start a local query. A network return can wake a failed board.
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(controller, lifecycleOwner) {
         lifecycleOwner.whileStarted {
@@ -252,14 +239,14 @@ internal fun internalBoardSheet(
                             when {
                                 shouldRefreshBoardOnReconnect(st, clockMs()) -> {
                                     controller.launchRefresh(
-                                        scope = scope,
+                                        scope = this@whileStarted,
                                         silent = st.allRows.isNotEmpty(),
                                         onLoaded = { loadedAt -> nowMs = maxOf(nowMs, loadedAt) },
                                     )
                                 }
                                 st.laterLoadFailed || st.isLoadingLater -> {
                                     controller.launchLater(
-                                        scope = scope,
+                                        scope = this@whileStarted,
                                         hasMoreLocal = false,
                                         forceRestart = true,
                                     )
@@ -289,26 +276,16 @@ internal fun internalBoardSheet(
                         }
                     }
             }
-            runResilientLivePolling(
-                intervalMs = BOARD_REFRESH_MS,
-                clockMs = clockMs,
-                lastUpdateMs = { controller.uiState.lastLoadedMs },
-                isOnline = { !networkOffline },
-            ) {
-                val st = controller.uiState
-                if (st.isLoading || st.isRefreshing || st.error != null) return@runResilientLivePolling true
-                var ok = false
-                controller
-                    .launchRefresh(
-                        scope = this,
-                        silent = true,
-                        onLoaded = { loadedAt ->
-                            ok = true
-                            nowMs = maxOf(nowMs, loadedAt)
-                        },
-                    )
-                    .join()
-                ok
+            // Each request changes the schedule. A user refresh or a reconnect
+            // cancels the previous alarm. The worker still has a timetable offline.
+            snapshotFlow { controller.schedule() }.collectLatest { (_, waitMs) ->
+                if (waitMs == null || controller.uiState.error == TIMETABLE_LATER) return@collectLatest
+                delay(waitMs)
+                controller.launchRefresh(
+                    scope = this@whileStarted,
+                    silent = controller.uiState.allRows.isNotEmpty(),
+                    onLoaded = { loadedAt -> nowMs = maxOf(nowMs, loadedAt) },
+                )
             }
         }
     }
@@ -339,18 +316,16 @@ internal fun internalBoardSheet(
         activeStation.modesList.firstOrNull { it != Mode.MODE_UNSPECIFIED } ?: uiState.allRows.firstOrNull()?.line?.mode
     val nowSec = EngineClock.fromPhone(nowMs) / 1000L
     val filtered =
-        remember(uiState.allRows, nowSec, uiState.selectedPlatformKey, uiState.wheelchairOnly) {
+        remember(uiState.allRows, nowSec, uiState.selectedPlatformKey, uiState.wheelchairOnly, uiState.visibleLimit) {
             filterVisibleRows(
                 rows = uiState.allRows,
                 nowSec = nowSec,
                 selectedPlatformKey = uiState.selectedPlatformKey,
                 wheelchairOnly = uiState.wheelchairOnly,
+                limit = uiState.visibleLimit,
             )
         }
-    val visibleRows =
-        remember(filtered.rows, uiState.visibleLimit) {
-            filtered.rows.take(uiState.visibleLimit)
-        }
+    val visibleRows = filtered.rows
     val sections =
         remember(visibleRows, nowSec) {
             groupBoardRows(visibleRows, nowSec)
@@ -366,7 +341,10 @@ internal fun internalBoardSheet(
         }
     val isOffline = networkOffline || uiState.isOffline
     val isDataStale =
-        uiState.staleSinceMs != null || (uiState.lastLoadedMs != null && nowMs - uiState.lastLoadedMs > BOARD_STALE_MS)
+        uiState.staleSinceMs != null ||
+            remember(uiState.lastLoadedMs, nowMs) {
+                boardRefresh(uiState.lastLoadedMs?.let { nowMs - it })?.getBoolean("stale") == true
+            }
 
     val departuresLabel = tr("Departures")
     val liveModeLabel =
@@ -796,7 +774,7 @@ internal fun internalBoardSheet(
                         }
 
                         // Pagination footer with isolated error + inline retry
-                        val hasMoreLocal = filtered.rows.size > visibleRows.size
+                        val hasMoreLocal = filtered.hasMore
                         val canFetchMoreFromServer =
                             !hasMoreLocal && uiState.hasMoreServerPages && uiState.allRows.isNotEmpty()
                         if (hasMoreLocal || canFetchMoreFromServer || uiState.laterLoadFailed) {

@@ -19,15 +19,45 @@ nonisolated struct KeptJourney: Codable, Sendable, Hashable {
     private var heard: [Heard]?
     private struct Heard: Codable, Sendable, Hashable { var ride: Int, leg: Int, at: Date, trip: Data }
 
+    private struct Layout: Decodable { var skip: Int, ranges: [[UInt32]] }
+    private struct Shape: Encodable {
+        var legs: [[String]?], held: [Bool], ranges: [[UInt32]]
+        var board: Bool, identity: [String]?
+        let full = true
+    }
+
+    private static func layout(
+        _ api: Kante_V1_Journey, _ held: Kante_V1_HeldJourney, board: Bool = false, identity: [String]? = nil
+    ) -> Layout? {
+        var shape = Shape(
+            legs: [], held: [], ranges: api.said.rides.map { [$0.firstLeg, $0.lastLeg] },
+            board: board, identity: identity
+        )
+        for leg in api.legs {
+            switch leg.kind {
+            case .ride(let ride)?: shape.legs.append([ride.tripID, ride.serviceDate])
+            case .walk?: shape.legs.append(nil)
+            case nil: return nil
+            }
+        }
+        for leg in held.legs {
+            switch leg.kind {
+            case .ride?: shape.held.append(true)
+            case .walk?: shape.held.append(false)
+            case nil: return nil
+            }
+        }
+        return Rules.ask(.savedTrips, ["layout": shape])
+    }
+
     /// - Parameter withLive: with what was heard live, for the journey that is followed. (A reminder to leave knows that itself.)
     init?(_ t: JourneyTimeline, at: Date = AppClock.now, withLive: Bool = false, fromBoard: Bool = false) {
         var api = t.journey.api, asked = t.journey.held
         if let said = t.journey.engineSaid { api.said = said }
         // A bookmark from the traveller's position starts at the boarding stop. Drop the way there.
-        let skip = fromBoard ? t.rides.first?.leg ?? 0 : 0
+        guard let layout = Self.layout(api, asked, board: fromBoard) else { return nil }
+        let skip = layout.skip
         if skip > 0 {
-            guard api.legs.indices.contains(skip), asked.legs.indices.contains(skip),
-                  api.said.rides.allSatisfy({ $0.firstLeg >= skip && $0.lastLeg >= skip }) else { return nil }
             api.legs.removeFirst(skip)
             asked.legs.removeFirst(skip)
             api.dep = api.legs[0].ride.from.dep
@@ -36,9 +66,10 @@ nonisolated struct KeptJourney: Codable, Sendable, Hashable {
                 api.said.clearBeThere()
                 api.said.clearFirst()
                 for i in api.said.rides.indices {
-                    api.said.rides[i].firstLeg -= UInt32(skip)
-                    api.said.rides[i].lastLeg -= UInt32(skip)
+                    api.said.rides[i].firstLeg = layout.ranges[i][0]
+                    api.said.rides[i].lastLeg = layout.ranges[i][1]
                 }
+                if asked.hasSaid { asked.said = api.said }
             }
         }
         guard let record = try? api.serializedData(),
@@ -77,9 +108,10 @@ nonisolated struct KeptJourney: Codable, Sendable, Hashable {
     }
 
     /// It as steps, by the plan and what was heard live, where that is kept.
-    func timeline(to destination: String) -> JourneyTimeline? {
+    func timeline(to destination: String, expected: String? = nil) -> JourneyTimeline? {
         guard let api = try? Kante_V1_Journey(serializedBytes: record),
-              let held = try? Kante_V1_HeldJourney(serializedBytes: held) else { return nil }
+              let held = try? Kante_V1_HeldJourney(serializedBytes: held),
+              Self.layout(api, held, identity: expected.map { [$0, rides] }) != nil else { return nil }
         var j = Journey(api)
         j.held = held
         var t = JourneyTimeline(j, destination: destination, via: via, extraMin: extraMin)
@@ -130,10 +162,10 @@ nonisolated struct AwaitedJourney: Sendable {
     private(set) var timeline: JourneyTimeline
     /// Made from what was kept: until something is heard of it, the reminder knows more than this.
     private(set) var isRebuilt = false
-    let allowsPublicRefresh: Bool
+    let fromPublicPlan: Bool
 
-    init(trip: String, _ timeline: JourneyTimeline, isRebuilt: Bool = false, allowsPublicRefresh: Bool = false) {
-        self.allowsPublicRefresh = allowsPublicRefresh && (isRebuilt || timeline.journey.allowsPublicRefresh)
+    init(trip: String, _ timeline: JourneyTimeline, isRebuilt: Bool = false, fromPublicPlan: Bool = false) {
+        self.fromPublicPlan = fromPublicPlan && (isRebuilt || timeline.journey.fromPublicPlan)
         (
             self.trip,
             self.timeline,
@@ -150,7 +182,7 @@ nonisolated struct AwaitedJourney: Sendable {
     }
     /// A private trip can use the same trains but include a walk from the traveller's location.
     func canUse(_ t: JourneyTimeline) -> Bool {
-        !allowsPublicRefresh || t.journey.allowsPublicRefresh
+        !fromPublicPlan || t.journey.fromPublicPlan
     }
     /// It is the same trip.
     func isSame(as t: JourneyTimeline) -> Bool {
@@ -169,7 +201,7 @@ nonisolated struct AwaitedJourney: Sendable {
     mutating func take(from t: JourneyTimeline) {
         guard isSame(as: t), canUse(t) else { return }
         var new = t, isMissing = false
-        if !allowsPublicRefresh { new.keepPrivate() }
+        if !fromPublicPlan { new.keepPrivate() }
         for (i, r) in timeline.rides.enumerated() where new.rides.indices.contains(i) {
             for (n, own) in r.live.enumerated()
                 where new.rides[i].live.indices.contains(n) && own.at > new.rides[i].live[n].at

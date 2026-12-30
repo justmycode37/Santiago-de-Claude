@@ -20,8 +20,12 @@ fn late_min(live: bool, at: Option<u32>, aimed: Option<u32>) -> Option<i32> {
 
 fn moved_from(c: &pb::StopCall) -> Option<String> {
     let was = c.planned_label.as_ref().filter(|p| !p.is_empty())?;
-    let now = c.quay.as_ref().map_or("", |q| q.label.as_str());
-    kante_ways::identity::platform_changed(was, now).then(|| was.clone())
+    // as_known replays a previously reported move without a current quay.
+    if let Some(q) = &c.quay {
+        kante_ways::identity::platform_changed(was, &q.label).then(|| was.clone())
+    } else {
+        Some(was.clone())
+    }
 }
 
 /// `known`: the ride runs. Of one that does not, a stop has nothing to say.
@@ -485,6 +489,8 @@ mod tests {
         };
         assert_eq!(level(&from("4", "7")), Missed);
         assert_eq!(level(&from("4AB", "4CD")), Tight);
+        assert_eq!(level(&from("Platform 7", "Track 7")), Tight);
+        assert_eq!(level(&from("41/42", "41")), Missed);
         assert_eq!(level(&from("", "7")), Tight, "none was planned");
         assert_eq!(kante_ways::platform_key("Gleis 7 AB"), "7");
         assert_eq!(kante_ways::platform_key("Kante b"), "B");

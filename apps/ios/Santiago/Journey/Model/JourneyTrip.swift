@@ -38,18 +38,18 @@ nonisolated struct JourneyEngine: Sendable {
     var ready: @Sendable () async -> Kante_V1_Meta?
     var plan: @Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse
     var planLink: (@Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse)? = nil
+    var localPlan: (@Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse)? = nil
     var walk: @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk
     var cachedTrip: @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip
-    /// Only for journeys from a fresh public station search.
-    var publicRefresh: @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse
     /// What a place is called: a station, or what stands at a point.
     var reverse: @Sendable (Kante_V1_ReverseRequest) async throws -> Kante_V1_Place
     /// For a trip whose times are known already. The timetable alone is no news.
     var newsOfTrip: (@Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip)?
     var cachedRefresh: @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse
 
-    func planner(linked: Bool) -> JourneyPlanner {
-        JourneyPlanner(plan: linked ? planLink ?? plan : plan)
+    func planner(linked: Bool, localOnly: Bool = false) -> JourneyPlanner {
+        let ask = localOnly ? (localPlan ?? plan) : (linked ? planLink ?? plan : plan)
+        return JourneyPlanner(plan: ask, publicSearch: !localOnly)
     }
 
     func cachedLiveTrip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
@@ -67,7 +67,7 @@ nonisolated struct JourneyTrip: Sendable {
     var preferences = Kante_V1_Choose()
     /// The rides of a link or a saved journey: the engine shows it again, whatever the time.
     var wanted: String?
-    /// Only an incoming link can request specific rides online, by station IDs alone.
+    /// Only an incoming station link may request extra files when recovering specific rides.
     var linkedStart: String?
     /// The friend's journey to get onto.
     var friend: Journey?
@@ -79,27 +79,34 @@ nonisolated struct JourneyTrip: Sendable {
         var meetings: [String: Meeting] = [:]
     }
 
+    private func request(_ q: JourneyTimeQuery) -> Kante_V1_PlanRequest {
+        var request = JourneyPlanning.request(
+            from: from.coordinate,
+            fromStation: linkedStart ?? (friend == nil && wanted == nil ? from.publicStart(to: to) : nil),
+            to: to.coordinate,
+            toKanteID: to.kanteID,
+            at: q.date,
+            arriveBy: q.arriveBy,
+            options: options,
+            via: friend == nil ? via : nil, linked: linkedStart != nil
+        )
+        var choice = preferences
+        choice.windowS = q.windowS ?? 0
+        choice.strictWalk = true
+        request.choose = JourneyPlanning.choose(preferences: choice, lessOutside: lessOutside, wanted: wanted)
+        return request
+    }
+
+    var canFetchPlanFiles: Bool {
+        guard friend == nil else { return false }
+        return request(query).canFetchPlanFiles(linked: linkedStart != nil)
+    }
+
     /// (beside the main thread; a friend's trains are not joined by a via)
-    @concurrent func plan(_ engine: JourneyEngine, now: Date = AppClock.now) async throws -> Outcome {
-        let planner = engine.planner(linked: linkedStart != nil), via = friend == nil ? via : nil
-        func request(_ q: JourneyTimeQuery) -> Kante_V1_PlanRequest {
-            var request = JourneyPlanning.request(
-                from: from.coordinate,
-                fromStation: linkedStart ?? (friend == nil && wanted == nil ? from.publicStart(to: to) : nil),
-                to: to.coordinate,
-                toKanteID: to.kanteID,
-                at: q.date,
-                arriveBy: q.arriveBy,
-                options: options,
-                via: via, linked: linkedStart != nil
-            )
-            if wanted == nil || q.windowS != nil {
-                request.choose = preferences
-                request.choose.windowS = q.windowS ?? 0
-                request.choose.strictWalk = true
-            }
-            return request
-        }
+    @concurrent func plan(_ engine: JourneyEngine, now: Date = AppClock.now,
+                          localOnly: Bool = false) async throws -> Outcome
+    {
+        let planner = engine.planner(linked: linkedStart != nil, localOnly: localOnly)
         if let friend {
             // Keep the start as a position through the solo fallback. The transport routes it only to CachedPlan.
             let join = JoinPlanner(plan: engine.plan, walk: engine.walk, trip: engine.cachedTrip,
@@ -146,7 +153,7 @@ nonisolated struct JourneyTrip: Sendable {
         static var unavailable: String { String(localized: "Journeys unavailable right now.") }
         static var privateData: String {
             String(
-                localized: "This trip needs data that is not available on this device. Try choosing two stops in search."
+                localized: "This trip needs data that’s missing on this iPhone. Try again after the timetable updates."
             )
         }
         static var offline: String { String(localized: "No connection. Journeys load once you're back online.") }
@@ -158,19 +165,9 @@ nonisolated struct JourneyTrip: Sendable {
     }
 }
 
-nonisolated extension JourneyListModel {
-    /// Every departure of the list has left: it was for "Leave now", and the phone was locked meanwhile.
-    static func isGone(_ list: [JourneyTimeline], now: Date) -> Bool {
-        !list.isEmpty && list
-            .allSatisfy {
-                ($0.rides.first?.from.live(arrival: false) ?? Double($0.journey.dep)) < now.timeIntervalSince1970
-            }
-    }
-}
-
 /// Which walks to route again as the live times move: one whose ends or platforms have, and a change with another time for it.
 nonisolated struct WalkWatch: Sendable {
-    private struct Ends: Hashable, Sendable { var a: [Int]; var b: [Int]; var platforms: [String] }
+    private struct Ends: Hashable, Sendable { var a: [Int]; var b: [Int]; var platforms: [WalkEndpoint?] }
     private struct Asked: Hashable, Sendable { var ends: Ends?; var room: Int? }
     private var asked: [Int: Asked] = [:]
     /// The ends the walk on show was routed for.
@@ -195,9 +192,9 @@ nonisolated struct WalkWatch: Sendable {
             ]
         }
         let platforms = [
-            st.prevRide.map { QuayText.label(t.rides[$0].to) ?? "" },
-            st.nextRide.map { QuayText.label(t.rides[$0].from) ?? "" }
-        ].map { $0 ?? "" }
+            st.prevRide.map { WalkEndpoint(t.rides[$0].to.quay) },
+            st.nextRide.map { WalkEndpoint(t.rides[$0].from.quay) }
+        ]
         // (its ends, not its line: the way is another one once it is routed)
         let ends = st.lines.first?.first.flatMap { a in st.lines.last?.last.map { Ends(
             a: e6(st.kind == .change ? st.off ?? a : a),

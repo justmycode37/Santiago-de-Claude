@@ -362,9 +362,9 @@ fn pick(now: i64, ways: Vec<Way>, night: Option<Night>) -> Value {
     }
 }
 
-const FRESH_S: i64 = 90;
-const REST_S: i64 = 20;
-const MOVED_M: f64 = 200.;
+pub(super) const FRESH_S: i64 = 90;
+pub(super) const REST_S: i64 = 20;
+pub(super) const MOVED_M: f64 = 200.;
 
 #[derive(Deserialize)]
 struct Times {

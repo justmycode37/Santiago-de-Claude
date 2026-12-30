@@ -28,7 +28,10 @@
           "S16"
         ],
         "boards": "08:06",
-        "platform": "Platform 6"
+        "platform": "Platform 6",
+        "notes": [
+          "Step-free boarding not confirmed · Zürich Oerlikon"
+        ]
       },
       {
         "says": "Leave in 21 min",
@@ -43,7 +46,11 @@
         ],
         "boards": "08:16",
         "platform": "Platform 7",
-        "flag": "Tight connection"
+        "flag": "Tight connection",
+        "notes": [
+          "Step-free boarding not confirmed · Zürich Oerlikon"
+        ],
+        "gap": "1 min"
       },
       {
         "says": "Leave in 26 min",
@@ -56,7 +63,10 @@
           "S6"
         ],
         "boards": "08:21",
-        "platform": "Platform 7"
+        "platform": "Platform 7",
+        "notes": [
+          "Step-free boarding not confirmed · Zürich Oerlikon"
+        ]
       },
       {
         "says": "Leave in 30 min",
@@ -69,7 +79,10 @@
           "S3"
         ],
         "boards": "08:25",
-        "platform": "Platform 7"
+        "platform": "Platform 7",
+        "notes": [
+          "Step-free boarding not confirmed · Zürich Oerlikon"
+        ]
       }
     ],
     "first": 1,
@@ -108,56 +121,12 @@
             "stop": "Zürich Stadelhofen",
             "platform": "Platform 2"
           },
-          "timetableOnly": true
+          "timetableOnly": true,
+          "notes": [
+            "Step-free boarding and paths can’t be guaranteed. Check with the operator."
+          ]
         }
       ]
-    }
-  },
-  "differs": [
-    {
-      "app": "android",
-      "at": "trips.0.notes",
-      "shows": [
-        "Step-free boarding not confirmed · Zürich Oerlikon"
-      ],
-      "known": "android-step-free-words"
-    },
-    {
-      "app": "android",
-      "at": "trips.1.notes",
-      "shows": [
-        "Step-free boarding not confirmed · Zürich Oerlikon"
-      ],
-      "known": "android-step-free-words"
-    },
-    {
-      "app": "android",
-      "at": "trips.2.notes",
-      "shows": [
-        "Step-free boarding not confirmed · Zürich Oerlikon"
-      ],
-      "known": "android-step-free-words"
-    },
-    {
-      "app": "android",
-      "at": "trips.3.notes",
-      "shows": [
-        "Step-free boarding not confirmed · Zürich Oerlikon"
-      ],
-      "known": "android-step-free-words"
-    },
-    {
-      "app": "android",
-      "at": "opened.steps.2.notes",
-      "shows": [
-        "Step-free boarding and paths can’t be guaranteed. Check with the operator."
-      ],
-      "known": "android-step-free-words"
-    }
-  ],
-  "own": {
-    "android": {
-      "trips.1.gap": "1 min"
     }
   }
 }

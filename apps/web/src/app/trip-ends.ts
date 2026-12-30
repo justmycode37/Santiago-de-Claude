@@ -21,6 +21,7 @@ import {
 } from './search.ts';
 import { layoutTop, topUiBottom } from './layout-top.ts';
 export { layoutTop, topUiBottom };
+import { beginSearch, response, selection } from '../search-intent.ts';
 import { search, searchKept, typeAhead, typeAheadOff } from './search-places.ts';
 import { areaChip, clearPlacePins, filled, loadPlaceSheet, pins, render, showPlacesOnMap } from './search-pins.ts';
 import { armPin, pinMenu } from './pins.ts';
@@ -628,8 +629,13 @@ export function start() {
       const text = input.value.trim();
       activate();
       clears[f].classList.toggle('show', !!input.value);
-      if (text.length < 2) return (haltSearch(true), clearResults(), render());
-      searchState.debounce = setTimeout(() => search(text), searchKept(text) ? 60 : 200);
+      // Invalidate immediately, including a delete/retype of the previous query during debounce.
+      searchState.reqId++;
+      searchState.last = null;
+      const plan = beginSearch(text, { kept: searchKept(text) });
+      if (!plan) return (clearResults(), render(), void search(text));
+      if (!plan.active) return (haltSearch(true), clearResults(), render());
+      searchState.debounce = setTimeout(() => search(text), plan.delay);
       if (!e.isComposing && f !== 'via') typeAhead(text, f);
     });
     on(input, 'focus', () => {
@@ -674,30 +680,52 @@ export function start() {
     e.preventDefault();
     const field = searchState.field,
       text = inputs[field].value.trim();
-    if (
-      text.length >= 2 &&
-      !(searchState.last?.field === field && searchState.last.text === text) &&
-      !(field === 'to' && categoryForText(text))
-    ) {
+    if (!text) return;
+    const assigning = !!settingRole(),
+      typed = field === 'to' && !assigning ? categoryForText(text) : null;
+    const waiting = beginSearch(text)?.active && !(searchState.last?.field === field && searchState.last.text === text);
+    const choice = (pending: boolean) =>
+      selection({
+        field,
+        assigning,
+        waiting: pending,
+        category: !!typed,
+        first: !!searchState.results[0],
+        place: !!searchState.results[0] && isPlaceResult(searchState.results[0]),
+        places: searchState.results.filter(isPlaceResult).length,
+        recent: !pending && pickTypedHistory(false),
+      })?.action;
+    let action = choice(!!waiting);
+    if (action === 'wait') {
       clearTimeout(searchState.debounce);
-      await search(text);
-      if (!searchLayer.isOpen() || searchState.field !== field || inputs[field].value.trim() !== text) return;
+      const done = search(text),
+        id = searchState.reqId;
+      if (
+        !(await done) ||
+        !searchLayer.isOpen() ||
+        !response(id, searchState.reqId, field + text, searchState.field + inputs[searchState.field].value.trim())
+          ?.accept
+      )
+        return;
+      action = choice(false);
     }
-    const setting = !!settingRole();
-    if ((setting || searchState.field === 'via') && !inputs[searchState.field].value.trim()) return;
-    const to = searchState.field === 'to' && !setting,
-      typed = to ? categoryForText(inputs.to.value) : null;
-    const first = searchState.results[0],
-      places = searchState.results.filter(isPlaceResult).length;
-    if (typed) enterCategory(typed);
-    else if (pickTypedHistory()) return;
-    else if (
-      (to && first && isPlaceResult(first) && places >= 2) ||
-      (!to && !setting && field !== 'via' && searchState.placeCategory && places >= 2)
-    )
-      showPlacesOnMap();
-    else if (to && first && isPlaceResult(first)) openPlaceResult(first);
-    else if (first) select(0);
+    switch (action) {
+      case 'category':
+        if (typed) enterCategory(typed);
+        break;
+      case 'recent':
+        pickTypedHistory();
+        break;
+      case 'map':
+        void showPlacesOnMap();
+        break;
+      case 'card':
+        openPlaceResult(searchState.results[0]);
+        break;
+      case 'choose':
+        select(0);
+        break;
+    }
   });
   on(viaStay, 'change', () => journey.via && setVia({ ...journey.via, stayS: +viaStay.value }));
   const dismissUi = () => (blurSearch(), setMenu(false));

@@ -6,6 +6,7 @@ import { distM } from '../geo.ts';
 import { speedOf } from '../gps-filter.ts';
 import { eveningOf, lastConnection } from '../last-connection.ts';
 import { nowMs } from '../now.ts';
+import { homeReminder, quietAtHome } from '../reminders.ts';
 import { SAVED_PLACES, type SavedPlace } from '../saved-places.ts';
 import { SETTINGS } from '../settings.ts';
 import { swissHm, swissParts } from '../swiss-time.ts';
@@ -29,12 +30,15 @@ interface Asked {
 const TICK_MS = 10_000,
   AGAIN_MS = 10 * 60_000,
   SOON_MS = 60_000,
-  WARN_MS = 30 * 60_000,
   NEAR_M = 500,
-  RIDING_MPS = 5,
-  SOONER_MS = 5 * 60_000,
   FRESH_MS = 90_000;
-const S = { here: null as Asked | null, there: null as Asked | null, told: 0, toldRide: 0, soughtAt: 0, shown: '' };
+const S = {
+  here: null as Asked | null,
+  there: null as Asked | null,
+  told: { leave: 0, ride: 0 },
+  soughtAt: 0,
+  shown: '',
+};
 const nearHome = (at: LngLat, home: SavedPlace) => distM(at, home.p.ll) < NEAR_M;
 /** The home sheet's line; hidden while there is nothing to say. */
 export const lastWay = Object.assign(mk('button', 'home-last'), { type: 'button', hidden: true });
@@ -50,9 +54,10 @@ function lastFrom(
   const was = S[slot],
     key = JSON.stringify([date, home.id, KanteJourney.options()]),
     same = was?.key === key && distM(was.from, from) < NEAR_M;
-  const soon =
-    !!was && (was.down || (!!was.last && was.last.t0 - nowMs() < WARN_MS && nowMs() - rideAt(was.last) < WARN_MS));
-  if (same && Date.now() - was.at < (soon ? SOON_MS : AGAIN_MS)) return was.last;
+  if (same) {
+    const refresh = was.last && homeReminder(was.last.t0 / 1000, rideAt(was.last) / 1000, nowMs() / 1000)?.refresh;
+    if (Math.abs(Date.now() - was.at) < (was.down ? SOON_MS : refresh ? refresh * 1000 : AGAIN_MS)) return was.last;
+  }
   const known = same ? was.last : null,
     now: Asked = (S[slot] = { from, key, at: Date.now(), down: false, last: known });
   void lastConnection(from, { lngLat: home.p.ll, kanteId: home.p.kanteId }, date)
@@ -96,29 +101,29 @@ function fromHere(now: number): Journey | null {
     S.soughtAt = Date.now();
     void whenLocated().then(tick);
   }
-  if (!here || nearHome(here, home) || ridingMps() > RIDING_MPS) return null;
+  if (!here) return null;
   const { dest } = journey,
-    following = document.body.classList.contains('following');
-  if (dest && (nearHome(dest.lngLat, home) || (following && journey.conn && now <= journeyEnd()))) return null; // (on the way: home, or to where it is asked from)
+    following = document.body.classList.contains('following') && !!journey.conn && now <= journeyEnd();
+  if (quietAtHome(distM(here, home.p.ll), dest ? distM(dest.lngLat, home.p.ll) : null, ridingMps(), following))
+    return null;
   return lastFrom('here', here, date, home, tick);
 }
 function tick() {
   if (document.hidden) return;
   const now = nowMs(),
     last = fromHere(now),
-    left = last ? last.t0 - now : 0,
-    ride = last ? rideAt(last) : 0;
-  const gone = ride <= now,
-    near = !gone && left <= WARN_MS;
+    ride = last ? rideAt(last) : 0,
+    reminder = last && homeReminder(last.t0 / 1000, ride / 1000, now / 1000, { told: S.told }),
+    near = !reminder?.gone && reminder?.minutes != null;
   const text = !last
     ? ''
-    : gone
+    : reminder?.gone
       ? `Left at ${fmtTime(ride)}`
-      : left <= 0
-        ? 'Time to leave'
-        : near
-          ? `Leave in ${Math.ceil(left / 60_000)} min`
-          : `Leave by ${fmtTime(last.t0)}`;
+      : reminder?.minutes == null
+        ? `Leave by ${fmtTime(last.t0)}`
+        : reminder.minutes
+          ? `Leave in ${reminder.minutes} min`
+          : 'Time to leave';
   if (text !== S.shown) {
     S.shown = text;
     lastWay.hidden = !text;
@@ -128,15 +133,12 @@ function tick() {
       mk('b', near ? 'near' : null, text),
     );
   }
-  if (last && !gone) S.toldRide = Math.max(S.toldRide, ride); // (delayed: it can still be cancelled after its old time)
-  if (last && gone && S.toldRide > now && last.t0 < S.told - SOONER_MS) {
-    // (the one told is cancelled, and the one before has left)
-    Object.assign(S, { told: last.t0, toldRide: ride });
-    return showToast(`The last way home has already left, at ${fmtTime(ride)}`, 10_000, { label: 'Show', run: open });
-  }
-  if (!last || !near || left <= 0 || (last.t0 <= S.told + WARN_MS && last.t0 >= S.told - SOONER_MS)) return; // (told already, unless it is sooner now: cancelled, another place)
-  Object.assign(S, { told: last.t0, toldRide: ride });
-  showToast(`Last way home: leave by ${fmtTime(last.t0)}`, 10_000, { label: 'Show', run: open });
+  if (!last || !reminder) return;
+  S.told = reminder.told;
+  if (reminder.news === 'left')
+    showToast(`The last way home has already left, at ${fmtTime(ride)}`, 10_000, { label: 'Show', run: open });
+  if (reminder.news === 'by')
+    showToast(`Last way home: leave by ${fmtTime(last.t0)}`, 10_000, { label: 'Show', run: open });
 }
 /** Now's page draws its own line: when to leave and when the first ride does (s), or nothing to say. */
 export const lastWayHome = () => ((j) => j && { leave: j.t0 / 1000, ride: rideAt(j) / 1000 })(fromHere(nowMs()));
@@ -148,13 +150,18 @@ function open() {
   SETTINGS.close();
   const { title, sub, ll, kanteId } = home.p;
   // (a few streets further on since: that much earlier, at a slow 1 m/s, or it would be missed)
-  const at = known?.last ? known.last.t0 - (here ? distM(known.from, here) * 1000 : 0) : 0,
+  const start = known?.last
+      ? homeReminder(known.last.t0 / 1000, rideAt(known.last) / 1000, nowMs() / 1000, {
+          moved: here ? distM(known.from, here) : 0,
+        })?.start
+      : null,
+    at = start == null ? 0 : start * 1000,
     { date, time } = swissParts(at);
   runApp((a) => {
     a.closeBoard();
     if (!a.startHere()) return;
     a.showDestinationJourney({ title, subtitle: sub, lngLat: ll, kanteId }, true, undefined, {
-      query: at > nowMs() ? { mode: 'dep', date, time, at } : { mode: 'dep', date: '', time: '' },
+      query: start != null ? { mode: 'dep', date, time, at } : { mode: 'dep', date: '', time: '' },
     });
   });
 }

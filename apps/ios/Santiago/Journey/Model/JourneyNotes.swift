@@ -153,6 +153,28 @@ nonisolated enum JourneyNotes {
         }
     }
 
+    struct BoardingNotice: Sendable {
+        let text: String
+        let unknown: Bool
+        let severe: Bool
+    }
+
+    /// Ask for a single ride in the sheet, or the most urgent boarding on the row.
+    static func boardingNotice(_ rides: [JourneyRide]) -> BoardingNotice? {
+        struct Boarding: Encodable { let access: Int, aboard: Bool, cancelled: Bool, skipped: Bool }
+        struct Notice: Decodable { let ride: Int, kind: String }
+        let boardings = rides.map { ride in
+            Boarding(access: ride.from.quay.access.rawValue, aboard: ride.legs.first?.onboard == true,
+                     cancelled: ride.cancelled, skipped: ride.from.skipped || ride.said?.board.leftOut == true)
+        }
+        guard let notice: Notice = Rules.ask(.journey, ["access": boardings]), notice.kind != "confirmed",
+              rides.indices.contains(notice.ride) else { return nil }
+        let from = rides[notice.ride].from, stop = from.quay.stationName
+        let text = access(from.quay.access)?.text ?? String(localized: "Step-free boarding not confirmed")
+        return BoardingNotice(text: stop.isEmpty ? text : "\(text) · \(stop)", unknown: notice.kind == "unknown",
+                              severe: notice.kind == "inaccessible")
+    }
+
     /// A ride that runs every so often rather than to a timetable.
     static func headwayText(_ ride: JourneyRide) -> String {
         guard let h = ride.headwayS else { return "" }

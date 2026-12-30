@@ -118,13 +118,5 @@
         }
       ]
     }
-  },
-  "differs": [
-    {
-      "app": "android",
-      "at": "opened.says",
-      "shows": "Left 6 min ago",
-      "known": "android-train-has-left"
-    }
-  ]
+  }
 }

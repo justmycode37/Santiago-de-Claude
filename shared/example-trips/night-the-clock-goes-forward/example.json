@@ -25,7 +25,8 @@
           "RE N9"
         ],
         "boards": "00:09",
-        "platform": "Platform 6"
+        "platform": "Platform 6",
+        "gap": "34 min"
       },
       {
         "leaves": "04:12",
@@ -38,7 +39,8 @@
           "IR 90"
         ],
         "boards": "04:15",
-        "platform": "Bay E"
+        "platform": "Bay E",
+        "gap": "≥ 5 min"
       },
       {
         "leaves": "05:00",
@@ -73,7 +75,8 @@
           "IR 90"
         ],
         "boards": "05:53",
-        "platform": "Platform 6"
+        "platform": "Platform 6",
+        "gap": "≥ 5 min"
       }
     ],
     "first": 1,
@@ -132,17 +135,8 @@
           },
           "timetableOnly": true
         }
-      ]
-    }
-  },
-  "own": {
-    "ios": {
-      "opened.day": "Tomorrow"
-    },
-    "android": {
-      "trips.0.gap": "34 min",
-      "trips.1.gap": "≥ 5 min",
-      "trips.4.gap": "≥ 5 min"
+      ],
+      "day": "Tomorrow"
     }
   }
 }

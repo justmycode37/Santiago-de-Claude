@@ -56,18 +56,43 @@ nonisolated struct LastWay: Codable, Equatable, Sendable {
 
     /// This near to Home (m) there is no way home to speak of; so far away from where it was asked for, it is asked for anew.
     static let nearM = 500.0
-    /// It is told this long before it is time to leave, and again where it is so much sooner than told.
-    static let warnS = 1800.0, soonerS = 300.0
     /// Faster than this (m/s) they are on board of something.
     static let ridingMps = 5.0
     /// The fixes that count for that (s).
     static let freshS = 90.0
 
+    /// Only times and distances go to the on-device rule. The way, locations and labels stay with the host.
+    struct Times: Codable, Equatable, Sendable {
+        var leave = 0.0, ride = 0.0
+    }
+    struct Decision: Decodable {
+        enum News: String, Decodable { case by, left }
+        enum Order: String, Decodable { case keep, cancel, book }
+        let gone, offer: Bool
+        let minutes: Int?
+        let start: Double?
+        let comes, refresh: Double
+        let news: News?
+        let told: Times
+        let order: Order
+    }
+    var times: Times { Times(leave: leave, ride: ride) }
+    func decision(now: Double, told: Times? = nil, booked: LastWay? = nil, moved: Double? = nil) -> Decision? {
+        struct Query: Encodable {
+            let now, leave, ride: Double
+            let told, booked: Times?
+            let changed: Bool
+            let moved: Double?
+        }
+        let query = Query(now: now, leave: leave, ride: ride, told: told, booked: booked?.times,
+                          changed: booked != self, moved: moved)
+        return Rules.ask(.reminders, ["home": query])
+    }
     enum Says: Equatable { case leaveBy(Double), leaveIn(Int), leaveNow, left(Double) }
     func says(now: Double) -> Says {
-        if ride <= now { return .left(ride) }
-        // (whole minutes as on the cards above it)
-        guard leave - now <= Self.warnS, let m = NowOption.minutes(leave, now: now) else { return .leaveBy(leave) }
+        let answer = decision(now: now)
+        if answer?.gone == true { return .left(ride) }
+        guard let m = answer?.minutes else { return .leaveBy(leave) }
         return m == 0 ? .leaveNow : .leaveIn(m)
     }
     /// When it says something else by itself, besides the minutes: its ride has left.
@@ -76,8 +101,14 @@ nonisolated struct LastWay: Codable, Equatable, Sendable {
     /// Home is where they are, or where they are going, or they are on the way somewhere: nothing to say.
     /// - Parameter destination: of the trip that is planned; `isUnderWay`: it is followed, and they are not there yet
     static func isQuiet(here: LatLon, home: LatLon, destination: LatLon?, isUnderWay: Bool, speed: Double?) -> Bool {
-        here.metres(to: home) < nearM || (speed ?? 0) > ridingMps || destination
-            .map { $0.metres(to: home) < nearM || isUnderWay } == true
+        struct Query: Encodable {
+            let metres: Double
+            let destination, speed: Double?
+            let following: Bool
+        }
+        let query = Query(metres: here.metres(to: home), destination: destination?.metres(to: home),
+                          speed: speed, following: isUnderWay)
+        return Rules.ask(.reminders, ["quiet": query]) ?? true
     }
 
     /// How fast they go by the positions alone: the phone's own speed is 0 at each stop of a tram.
@@ -91,8 +122,7 @@ nonisolated struct LastWay: Codable, Equatable, Sendable {
 
     /// When to plan it for: a few streets further on since, that much earlier (a slow 1 m/s), or it would be missed; nil: now.
     func departure(from here: LatLon?, now: Double) -> Date? {
-        let at = leave - (here.map { from.metres(to: $0) } ?? 0)
-        return at > now ? Date(timeIntervalSince1970: at) : nil
+        decision(now: now, moved: here.map { from.metres(to: $0) })?.start.map { Date(timeIntervalSince1970: $0) }
     }
 }
 
@@ -123,7 +153,8 @@ nonisolated struct LastWayAsks: Sendable {
     /// Whether it is to be asked now: which time that is, for `answered`.
     mutating func ask(from: LatLon, key: Key, now: Double) -> Int? {
         let isSame = key == self.key && self.from.map { $0.metres(to: from) < LastWay.nearM } == true
-        if isSame, abs(now - at) < (isDown || isNear(now) ? Self.soonS : Self.againS) { return nil }
+        let rest = isDown ? Self.soonS : last?.decision(now: now)?.refresh ?? Self.againS
+        if isSame, abs(now - at) < rest { return nil }
         // (of another evening, or to another Home)
         if key != self.key { last = nil }
         if !isSame { none = nil }
@@ -134,10 +165,6 @@ nonisolated struct LastWayAsks: Sendable {
     /// What is known for there: not what was heard of another place, which `last` is until the answer comes.
     func last(from place: LatLon) -> LastWay? {
         last.flatMap { $0.from.metres(to: place) < LastWay.nearM ? $0 : nil }
-    }
-    private func isNear(_ now: Double) -> Bool {
-        last
-            .map { $0.leave - now < LastWay.warnS && now - $0.ride < LastWay.warnS } ?? false
     }
 
     enum Answer: Sendable { case found(LastWay?), walk, failed(isDown: Bool) }
@@ -174,8 +201,7 @@ nonisolated struct LastWayAsks: Sendable {
 /// What has been said of the last way home, so that it is said once.
 nonisolated struct LastWayTold: Equatable, Sendable {
     /// When to leave, as told; and when the ride of it leaves, or that of one known since.
-    private var leave = 0.0
-    private var ride = 0.0
+    private var told = LastWay.Times()
     /// The reminder that was counted in.
     private var counted: LastWay?
 
@@ -183,25 +209,18 @@ nonisolated struct LastWayTold: Equatable, Sendable {
     /// The notification for it has come: that says it too.
     mutating func hasCome(_ r: LastWayReminder) {
         guard counted != r.way else { return }
-        (counted, leave, ride) = (r.way, r.way.leave, max(ride, r.way.ride))
+        (counted, told) = (r.way, .init(leave: r.way.leave, ride: max(told.ride, r.way.ride)))
     }
     /// - Parameter booked: what a reminder that has not come yet is set for. Where it is too late for one now, the reminder goes, and they
     ///   hear at once that it is sooner or gone, as if it had been said.
     mutating func news(_ last: LastWay?, now: Double, booked: LastWay? = nil) -> News? {
-        guard let last else { return nil }
-        let isGone = last.ride <= now, left = last.leave - now, lost = left <= 0 ? booked : nil
-        if let lost { (leave, ride) = (max(leave, lost.leave), max(ride, lost.ride)) }
-        if !isGone { ride = max(ride, last.ride) } // (delayed: it can still be cancelled after its old time)
-        if isGone, ride > now, last.leave < leave - LastWay.soonerS {
-            // (the one told is cancelled, and the one before has left)
-            (leave, ride) = (last.leave, last.ride)
-            return .hasLeft(last.ride)
+        guard let last, let decision = last.decision(now: now, told: told, booked: booked) else { return nil }
+        told = decision.told
+        switch decision.news {
+        case .by: return .leaveBy(last.leave)
+        case .left: return .hasLeft(last.ride)
+        case nil: return nil
         }
-        // (told already, unless it is sooner now: cancelled, or from another place)
-        guard !isGone, left > 0 || lost != nil, left <= LastWay.warnS,
-              last.leave > leave + LastWay.warnS || last.leave < leave - LastWay.soonerS else { return nil }
-        (leave, ride) = (last.leave, last.ride)
-        return .leaveBy(last.leave)
     }
 }
 
@@ -209,15 +228,13 @@ nonisolated struct LastWayTold: Equatable, Sendable {
 /// The app hears of nothing then: it says from which stop, and as of when that was known. While the app is open it moves with what is heard.
 nonisolated struct LastWayReminder: Codable, Equatable, Sendable {
     var way: LastWay
-    /// Offered this long ahead of its time at least (s).
-    static let offerS = 180.0
     static let id = "santiago.lastway"
 
     /// When it comes.
-    var comes: Double { way.leave - LastWay.warnS }
+    var comes: Double { way.decision(now: 0)?.comes ?? way.leave }
     /// What it says holds until then.
     func isOver(now: Double) -> Bool {
-        way.ride <= now
+        way.decision(now: now)?.gone == true
     }
 
     var notice: TripNotice {
@@ -235,14 +252,17 @@ nonisolated struct LastWayReminder: Codable, Equatable, Sendable {
     }
 
     static func isOffered(_ l: LastWay, now: Double) -> Bool {
-        l.leave - LastWay.warnS - now > offerS
+        l.decision(now: now)?.offer == true
     }
 
     /// The reminder once `last` was heard of, and what is to be booked for it. One that has come stays as it is.
     func moved(to last: LastWay, now: Double) -> (reminder: LastWayReminder?, orders: [NoticeOrder]) {
-        guard comes > now, last != way else { return (self, []) }
-        let new = LastWayReminder(way: last)
-        // (within the half hour by now: the app is open, and says it itself)
-        return new.comes <= now ? (nil, [.cancel(Self.id)]) : (new, [.book(new.notice)])
+        switch last.decision(now: now, booked: way)?.order {
+        case .cancel: return (nil, [.cancel(Self.id)])
+        case .book:
+            let new = LastWayReminder(way: last)
+            return (new, [.book(new.notice)])
+        default: return (self, [])
+        }
     }
 }

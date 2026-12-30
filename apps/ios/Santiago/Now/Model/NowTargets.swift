@@ -25,21 +25,44 @@ nonisolated struct NowTarget: Identifiable, Hashable, Sendable {
 /// Which places get a card, and in what order. All of it is worked out on the phone from what is kept there: Home and Work, the search
 /// history, and what you pinned. (A saved journey has a card of its own: `SavedCard`.)
 nonisolated enum NowTargets {
-    /// At most this many cards; more only where more are pinned.
-    static let most = 4
-    /// Nearer than this you are there: no card.
-    static let hereM = 250.0
-    /// Two entries nearer than this are one place.
-    static let sameM = 150.0
-    /// A route last used within this many hours of the time of day goes before the others.
-    static let hoursAround = 2
+    private struct End: Encodable {
+        let at: [Double]
+        let id: String?
 
-    /// - Parameters:
-    ///   - pins: they come first, whatever the time of day
-    ///   - journeys: where the saved journeys go that are not there yet: a place that is only searched for often needs no second card then
-    ///   - here: where you are; nil while nobody knows
-    ///   - hour: of the day in Switzerland, 0 … 23
-    ///   - hourOf: the hour a time (Unix milliseconds) was in
+        init(_ p: HistoryPlace) {
+            at = [p.lat, p.lon]
+            id = p.kanteID
+        }
+    }
+
+    private struct Candidate: Encodable {
+        let role: String
+        let at: [Double]
+        let id: String?
+        var from: End?
+        var score: Double?
+        var hour: Int?
+        var t: Double?
+    }
+
+    private struct Pin: Encodable {
+        let kind: NowTarget.Kind
+        let p: End?
+    }
+
+    private struct Query: Encodable {
+        let hour: Int
+        let here: [Double]?
+        let places: [Candidate]
+        let pins: [Pin]
+        let journeys: [End]
+    }
+
+    private struct Card: Decodable {
+        let index, pin: Int?
+        let back, pinned: Bool
+    }
+
     static func targets(
         pins: [NowPin] = [],
         saved: [SavedPlace],
@@ -50,86 +73,55 @@ nonisolated enum NowTargets {
         now: Double,
         hourOf: (Double) -> Int
     ) -> [NowTarget] {
-        func isHere(_ p: HistoryPlace) -> Bool {
-            here.map { $0.metres(to: p.position) < hereM } ?? false
+        // Keep names and removal identities in the same snapshot as the rule's indices.
+        var places: [Candidate] = []
+        var sources: [NowTarget] = []
+        var origins: [HistoryPlace?] = []
+        for s in saved where s.role != .fav {
+            let p = End(s.p)
+            places.append(Candidate(role: s.role.rawValue, at: p.at, id: p.id))
+            sources.append(NowTarget(kind: s.role == .home ? .home : .work, source: .savedPlace(s.id), to: s.p))
+            origins.append(nil)
         }
-        var out: [NowTarget] = []
-        func add(_ t: NowTarget) {
-            guard !isHere(t.to), !out.contains(where: { isSame($0.to, t.to) }) else { return }
-            out.append(t)
-        }
-
-        // to work in the morning, home for the rest of the day
-        for role in hour < 12 && hour >= 3 ? [SavedRole.work, .home] : [.home, .work] {
-            if let s = saved.first(where: { $0.role == role }) { add(NowTarget(
-                kind: role == .home ? .home : .work,
-                source: .savedPlace(s.id),
-                to: s.p
-            )) }
-        }
-        // (a place that is Home or Work already is not a route as well, also while you are there)
-        let own = saved.filter { $0.role != .fav }.map(\.p)
-        func addRoute(_ source: NowTarget.Source, from: HistoryPlace?, to: HistoryPlace) {
-            // at its end already: the way back
-            let end = isHere(to) ? from : to
-            // (rounded as a pin is kept: pinned, it is the same card, by its `id`)
-            if let end = end?.rounded, !own.contains(where: { isSame($0, end) }) { add(NowTarget(
-                kind: .route,
-                source: source,
-                to: end
-            )) }
-        }
-
-        let usual = history.filter { HistoryLog.score($0, now: now) >= HistoryLog.frequentMin }
-        func rank(_ e: HistoryEntry) -> (Int, Double, Double) {
-            (
-                isAround(hourOf(e.t), hour) ? 1 : 0,
-                HistoryLog.score(e, now: now),
-                e.t
-            )
-        }
-        for e in usual.sorted(by: { rank($0) > rank($1) }) {
+        for e in history {
+            let from: HistoryPlace?, to: HistoryPlace
             switch e.item {
-            case .trip(let f, let t): addRoute(.history(e.id), from: f, to: t)
-            case .place(let p): addRoute(.history(e.id), from: nil, to: p)
-            case .category: break
+            case .trip(let f, let t): (from, to) = (f, t)
+            case .place(let p): (from, to) = (nil, p)
+            case .category: continue
             }
+            let p = End(to)
+            places.append(Candidate(role: "recent", at: p.at, id: p.id, from: from.map(End.init),
+                                    score: HistoryLog.score(e, now: now), hour: hourOf(e.t), t: e.t))
+            sources.append(NowTarget(kind: .route, source: .history(e.id), to: to))
+            origins.append(from)
         }
-
-        var top: [NowTarget] = []
-        for pin in pins {
-            var card = out.first(where: pin.isOf)
-            if let p = pin.p, card?.kind ?? .route == .route {
-                // (it stays the place that was pinned, under its name; Home or Work by now, it has no card where you are)
-                guard !isHere(p), !own.contains(where: { isSame($0, p) }) else { continue }
-                card = NowTarget(kind: .route, source: card?.source ?? .pin, to: p)
+        let query = Query(hour: hour, here: here.map { [$0.lat, $0.lon] }, places: places,
+                          pins: pins.map { Pin(kind: $0.kind, p: $0.p.map(End.init)) },
+                          journeys: journeys.map(End.init))
+        let cards: [Card] = Rules.ask(.now, ["targets": query]) ?? []
+        return cards.compactMap { card in
+            let source = card.index.map { sources[$0] }
+            if let pin = card.pin, let p = pins[pin].p {
+                return NowTarget(kind: .route, source: source?.source ?? .pin, to: p, isPinned: true)
             }
-            guard var card, !top.contains(where: { isSame($0.to, card.to) }) else { continue }
-            card.isPinned = true
-            top.append(card)
+            guard var target = source else { return nil }
+            if let i = card.index, card.back, let from = origins[i] { target.to = from }
+            if target.kind == .route { target.to = target.to.rounded }
+            target.isPinned = card.pinned
+            return target
         }
-        let rest = out
-            .filter { o in !top.contains { isSame($0.to, o.to) } && (o.kind != .route || !journeys.contains { isSame(
-                $0,
-                o.to
-            ) }) }
-        return top + rest.prefix(max(0, most - top.count))
     }
 
-    /// While the page is looked at the cards keep their places: the pinned ones, then those still there, as they stood, then the new ones.
     static func keepingOrder(_ old: [NowTarget], _ new: [NowTarget]) -> [NowTarget] {
-        let rest = new.filter { !$0.isPinned }
-        return new.filter(\.isPinned) + old.compactMap { o in rest.first { $0.id == o.id } } + rest
-            .filter { n in !old.contains { $0.id == n.id } }
+        struct Visible: Encodable { let id: String, pinned: Bool }
+        struct Order: Encodable { let old: [String], cards: [Visible] }
+        let order = Order(old: old.map(\.id), cards: new.map { Visible(id: $0.id, pinned: $0.isPinned) })
+        let indices: [Int]? = Rules.ask(.now, ["order": order])
+        return indices?.map { new[$0] } ?? new
     }
 
-    /// One place, perhaps under two names.
     static func isSame(_ a: HistoryPlace, _ b: HistoryPlace) -> Bool {
-        HistoryRules.samePlace(a, b) || a.position.metres(to: b.position) < sameM
-    }
-
-    private static func isAround(_ a: Int, _ b: Int) -> Bool {
-        let d = abs(a - b) % 24
-        return min(d, 24 - d) <= hoursAround
+        Rules.ask(.now, ["same": ["a": End(a), "b": End(b)]]) ?? false
     }
 }

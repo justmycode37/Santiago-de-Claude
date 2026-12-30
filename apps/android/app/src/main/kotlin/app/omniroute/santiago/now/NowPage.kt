@@ -1,12 +1,13 @@
 package app.omniroute.santiago.now
 
 import app.omniroute.santiago.journeys.swissZone
+import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.storage.Recent
 import app.omniroute.santiago.storage.SavedPlace
 import app.omniroute.santiago.storage.SavedTrip
-import app.omniroute.santiago.storage.metres
-import app.omniroute.santiago.storage.samePlace
 import java.time.Instant
 import java.time.LocalDate
 import kante.v1.Coord
@@ -15,6 +16,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class Target(val key: String, val place: Place, val recent: Recent? = null)
+
+/** While Now is visible, keep surviving cards in place and append new destinations after them. */
+internal fun List<Target>.keepingOrder(old: List<String>, pins: List<String>): List<Target> {
+    if (old.isEmpty()) return this
+    val cards = JSONArray()
+    for (target in this) cards.put(JSONObject().put("id", target.key).put("pinned", target.key in pins))
+    val order = JSONObject().put("old", JSONArray(old)).put("cards", cards)
+    val indices = Rules.ask(RuleName.NOW, JSONObject().put("order", order)) as? JSONArray ?: return this
+    return List(indices.length()) { this[indices.getInt(it)] }
+}
 
 internal data class Bookmark(
     val trip: SavedTrip,
@@ -37,7 +48,8 @@ internal data class NowPage(
 
 internal fun JSONObject.number(key: String): Int? = if (isNull(key)) null else getInt(key)
 
-internal fun askNow(kind: String, data: JSONObject) = Rules.ask("now", JSONObject().put(kind, data)) as? JSONObject
+internal fun askNow(kind: String, data: JSONObject) =
+    Rules.ask(RuleName.NOW, JSONObject().put(kind, data)) as? JSONObject
 
 /** Keep names and stored records in the app. The rule returns indices into these exact snapshots. */
 internal fun nowPage(
@@ -57,27 +69,22 @@ internal fun nowPage(
         }
         for (item in recents) {
             val to = item.destination ?: continue
-            val back = here != null && metres(here, to.pos) < 250
-            val end = if (back) item.origin ?: continue else to
-            add(Target((if (back) "return:" else "recent:") + item.id, end, item))
+            add(Target("recent:" + item.id, to, item))
         }
     }
-    val groups = mutableListOf<Place>()
-    fun group(p: Place): Int {
-        val found = groups.indexOfFirst { samePlace(it, p) || metres(it.pos, p.pos) < 150 }
-        if (found >= 0) return found
-        groups.add(p)
-        return groups.lastIndex
-    }
+    fun Coord.point() = JSONArray().put(lat).put(lon)
+    fun Place.end() = JSONObject().put("at", pos.point()).put("id", id.takeIf { it.isNotBlank() })
     fun pin(key: String) = pins.indexOf(key).takeIf { it >= 0 }
     val candidates = JSONArray()
     for (target in targets) {
         val item = target.recent
         candidates.put(
-            JSONObject()
+            target.place
+                .end()
                 .put("role", if (item == null) target.key else "recent")
-                .put("group", group(target.place))
-                .put("metres", here?.let { metres(it, target.place.pos) })
+                .put("from", item?.origin?.end())
+                .put("backPin", item?.let { pin("return:" + it.id) })
+                .put("t", item?.time)
                 .put("score", item?.weight(now * 1000L)?.takeIf { it.isFinite() })
                 .put("hour", item?.let { Instant.ofEpochMilli(it.time).atZone(swissZone).hour })
                 .put("pinned", pin(target.key)),
@@ -86,11 +93,7 @@ internal fun nowPage(
     val saved = JSONArray()
     for (item in trips) {
         saved.put(
-            JSONObject()
-                .put("leave", item.dep)
-                .put("arrive", item.arr)
-                .put("group", group(item.trip.to))
-                .put("pinned", pin("trip:" + item.id)),
+            item.trip.to.end().put("leave", item.dep).put("arrive", item.arr).put("pinned", pin("trip:" + item.id)),
         )
     }
     val page =
@@ -99,19 +102,12 @@ internal fun nowPage(
             JSONObject()
                 .put("now", now)
                 .put("hour", clock.hour)
+                .put("here", here?.point())
                 .put("riding", riding)
                 .put("places", candidates)
                 .put("trips", saved)
                 .put("all", all),
-        )
-            // A debug build without the native library can still open its saved records.
-            ?: return NowPage(
-                emptyList(),
-                targets.filter { it.recent == null },
-                trips.map { Bookmark(it, null, false, false, 0) },
-                0,
-                null,
-            )
+        ) ?: return NowPage(emptyList(), emptyList(), emptyList(), 0, null)
     fun bookmarks(group: String): List<Bookmark> {
         val list = page.getJSONArray(group)
         return List(list.length()) {
@@ -126,9 +122,17 @@ internal fun nowPage(
         }
     }
     val shown = page.getJSONArray("targets")
+    val back = page.getJSONArray("back").let { list -> List(list.length()) { list.getInt(it) }.toSet() }
     return NowPage(
         bookmarks("above"),
-        List(shown.length()) { targets[shown.getInt(it)] },
+        List(shown.length()) {
+            val index = shown.getInt(it)
+            val target = targets[index]
+            if (index in back) {
+                val item = requireNotNull(target.recent)
+                Target("return:" + item.id, requireNotNull(item.origin), item)
+            } else target
+        },
         bookmarks("below"),
         page.getInt("more"),
         page.number("evening")?.let { clock.toLocalDate().plusDays(it.toLong()) },

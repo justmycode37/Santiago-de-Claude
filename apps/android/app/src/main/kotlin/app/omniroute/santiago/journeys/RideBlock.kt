@@ -1273,7 +1273,7 @@ private fun RideSection(
                 stepFree &&
                     previous == null &&
                     !onboard &&
-                    part.first.from.quay.access == QuayAccess.QUAY_ACCESS_UNSPECIFIED
+                    remember(part) { listOf(part).boardingNotice()?.issue == AccessIssue.BOARDING_UNKNOWN }
             ) {
                 Text(
                     text = tr("Step-free boarding and paths can’t be guaranteed. Check with the operator."),

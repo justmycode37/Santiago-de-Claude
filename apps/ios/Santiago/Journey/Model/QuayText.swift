@@ -60,15 +60,14 @@ nonisolated enum QuayText {
 
     /// "7A-D" → ("7", "A–D"); "H" → ("H", "").
     static func split(_ p: String) -> (num: String, sectors: String) {
-        let scalars = Array(p)
-        var i = 0
-        while i < scalars.count, scalars[i].isNumber { i += 1 }
-        guard i > 0, i < scalars.count else { return (p, "") }
-        var rest = String(scalars[i...]).uppercased().replacingOccurrences(of: " ", with: "")
-        guard rest.allSatisfy({ $0.isLetter || $0 == "-" }), !rest.isEmpty else { return (p, "") }
-        rest = rest.replacingOccurrences(of: "-", with: "–")
-        if !rest.contains("–"), rest.count > 1 { rest = "\(rest.first!)–\(rest.last!)" }
-        return (String(scalars[..<i]), rest)
+        guard let platform = Station.platform(p) else { return (p, "") }
+        return (platform.num, platform.sectors)
+    }
+
+    static func split(_ q: Kante_V1_Quay) -> (num: String, sectors: String) {
+        struct Parts: Decodable { let num: String, sectors: String }
+        guard let parts: Parts = Rules.ask(.identity, ["quay": [q.label, q.sectors]]) else { return (q.label, q.sectors) }
+        return (parts.num, parts.sectors)
     }
 
     /// "−1", "2": a floor.
@@ -85,8 +84,8 @@ nonisolated enum QuayText {
 
     /// "Platform 7", "Bay B": where a ride is boarded; nil where the engine only knows the stop.
     static func title(_ stop: Kante_V1_StopCall, line: ShownLine) -> String? {
-        guard let p = label(stop) else { return nil }
-        let (num, sectors) = split(p)
+        guard stop.edgeLabel != nil else { return nil }
+        let (num, sectors) = split(stop.quay)
         return "\(noun(for: line)) \(num)\(sectors.isEmpty ? "" : " · \(Self.sectorText(sectors))")"
     }
 
@@ -101,10 +100,7 @@ nonisolated enum QuayText {
 
     /// What makes two platform names the same one: "Gleis 7", "7" and "7A" → "7"; "Kante H" → "H" (`platformKey`).
     static func key(_ label: String) -> String {
-        let bare = label.uppercased().replacing(#/^(?:GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\s*/#, with: "")
-            .trimmingCharacters(in: .whitespaces)
-        let digits = bare.prefix { $0.isASCII && $0.isNumber }
-        return digits.isEmpty ? bare.filter { $0.isASCII && ($0.isLetter || $0.isNumber) } : String(digits)
+        Station.platform(label)?.key ?? ""
     }
 }
 
@@ -163,10 +159,9 @@ nonisolated struct QuayInfo: Hashable, Sendable {
 
     init(_ ride: JourneyRide, arrival: Bool) {
         let stop = arrival ? ride.to : ride.from, at = ride.platform(at: arrival ? ride.stops.count - 1 : 0)
-        let own = stop.quay.hasSectors ? stop.quay.sectors : "", parsed = QuayText.split(stop.quay.label + own)
-        let num = !own.isEmpty && parsed.sectors.isEmpty ? stop.quay.label : parsed.num
-        label = num.isEmpty ? at.edge?.ref ?? "" : num
-        sectors = parsed.sectors.isEmpty ? own : parsed.sectors
+        let parsed = QuayText.split(stop.quay)
+        label = parsed.num.isEmpty ? at.edge?.ref ?? "" : parsed.num
+        sectors = parsed.sectors
         kind = QuayText.Kind(ride.line)
         edge = at.edge
         travel = at.travel

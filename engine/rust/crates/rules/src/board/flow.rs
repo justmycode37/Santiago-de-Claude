@@ -58,8 +58,21 @@ pub struct Flow {
     refused: bool,
     #[serde(default)]
     reconnect: bool,
+    // Explicit false means a previously successful board no longer has rows.
+    kept: Option<bool>,
+    distance: Option<f64>,
     #[serde(default)]
-    kept: bool,
+    evening: bool,
+    #[serde(default)]
+    precision_changed: bool,
+    #[serde(default)]
+    back: bool,
+    #[serde(default)]
+    missing: bool,
+    #[serde(default)]
+    timetable: bool,
+    #[serde(default)]
+    saving: bool,
     #[serde(default)]
     allow_store: bool,
 }
@@ -70,11 +83,53 @@ impl Flow {
         let board = matches!(self.kind, Kind::Board | Kind::Nearby);
         // Local boards still have a timetable offline. The other Now cards
         // retain their previous picture until a new live check is possible.
-        let active = !self.hidden && (board || !self.offline);
-        let interval = self.interval.unwrap_or(if board { super::REFRESH_MS / 1000. } else { 90. });
+        let nearby = self.kind == Kind::Nearby;
+        let distance = self.distance.unwrap_or_default();
+        let moved = match self.kind {
+            Kind::Nearby => self.precision_changed || distance > 65.,
+            Kind::Now if self.evening => distance >= crate::reminders::HOME_METRES,
+            Kind::Now => distance > crate::now::MOVED_M,
+            _ => false,
+        };
+        let current = state.pending && self.ticket == Some(state.ticket);
+        let missed = match self.event {
+            Event::Failure if current => true,
+            Event::Success if current => false,
+            Event::Forget => false,
+            _ => state.failed > 0,
+        };
+        let mut normal = if board {
+            super::REFRESH_MS / 1000.
+        } else if self.kind == Kind::Now && missed {
+            crate::now::REST_S as f64
+        } else {
+            crate::now::FRESH_S as f64
+        };
+        if nearby && self.saving {
+            normal *= 2.;
+        }
+        if nearby && self.timetable {
+            normal /= 2.;
+        }
+        let interval = if nearby && self.back {
+            if self.missing {
+                0.
+            } else {
+                5.
+            }
+        } else {
+            self.interval.unwrap_or(normal)
+        };
+        let active = !self.hidden && (board || !self.offline) && !(self.kind == Kind::Saved && interval <= 0.);
         let age = |at: f64| (self.now - at).max(0.);
         let wait = |state: &State| {
-            if !active || state.pending {
+            if !active {
+                return None;
+            }
+            if moved || self.force || (nearby && self.back && self.missing) {
+                return Some(0.);
+            }
+            if state.pending {
                 return None;
             }
             let regular = match self.due {
@@ -93,11 +148,10 @@ impl Flow {
                 regular.into_iter().chain(retry).reduce(f64::min)
             }
         };
-        let current = state.pending && self.ticket == Some(state.ticket);
         let mut accepted = false;
         match self.event {
             Event::Forget => state = State { ticket: state.ticket, ..State::default() },
-            Event::Start if active && (self.force || wait(&state) == Some(0.)) => {
+            Event::Start if wait(&state) == Some(0.) => {
                 state.ticket = state.ticket.wrapping_add(1).max(1);
                 state.pending = true;
                 state.retry_at = None;
@@ -139,12 +193,14 @@ impl Flow {
             _ => {}
         }
         let retry = state.retry_at.filter(|_| active && !state.pending).map(|t| (t - self.now).max(0.));
-        let previous = self.kept || state.answered_at.is_some();
+        let previous = self.kept.unwrap_or(state.answered_at.is_some());
         let stale =
             previous && (state.failed > 0 || state.answered_at.is_some_and(|t| age(t) > super::RECENT_MS / 1000.));
         let replace = accepted && self.event == Event::Success;
         json!({
             "state": state,
+            "moved": moved,
+            "interval": interval,
             "accepted": accepted,
             "replace": replace,
             "store": replace && self.allow_store,
@@ -210,6 +266,46 @@ mod tests {
         assert_eq!(missed["store"], false);
         assert_eq!(missed["wait"], 30.);
         assert_eq!(event(s, json!({"kind":"board","event":"view","reconnect":true,"now":35}))["wait"], 0.);
+    }
+
+    #[test]
+    fn changing_areas_supersedes_work_and_idle_cards_stay_idle() {
+        let s = &mut Value::Null;
+        let active = event(s, json!({"kind":"nearby","event":"start","now":0,"saving":true}));
+        assert_eq!(active["interval"], 60.);
+        let same = event(s, json!({"kind":"nearby","event":"start","now":1,"distance":65.}));
+        assert_eq!(same["accepted"], false);
+        let moved = event(s, json!({"kind":"nearby","event":"start","now":1,"distance":66.}));
+        assert_eq!(moved["state"]["ticket"], 2);
+        let partial = event(s, json!({"kind":"nearby","event":"success","now":2,"ticket":2,"timetable":true}));
+        assert_eq!(partial["wait"], 15.);
+        assert_eq!(event(s, json!({"kind":"nearby","event":"view","now":3,"back":true}))["wait"], 4.);
+        assert_eq!(event(s, json!({"kind":"nearby","event":"view","now":3,"back":true,"missing":true}))["wait"], 0.);
+        assert_eq!(event(s, json!({"kind":"nearby","event":"view","now":3,"precisionChanged":true}))["wait"], 0.);
+        assert_eq!(
+            event(s, json!({"kind":"saved","event":"start","now":3,"force":true,"interval":0}))["accepted"],
+            false
+        );
+        event(s, json!({"event":"start","now":3,"force":true}));
+        assert_eq!(event(s, json!({"event":"failure","now":4,"ticket":3,"kept":false}))["stale"], false);
+    }
+
+    #[test]
+    fn plans_share_the_now_origin_and_missed_answer_policy() {
+        let s = &mut Value::Null;
+        for (distance, evening, moved) in
+            [(200., false, false), (201., false, true), (499., true, false), (500., true, true)]
+        {
+            let q = json!({"kind":"now","event":"view","now":1,"distance":distance,"evening":evening});
+            assert_eq!(event(s, q)["moved"], moved);
+        }
+        event(s, json!({"kind":"now","event":"start","now":1}));
+        let failure = event(s, json!({"kind":"now","event":"failure","ticket":1,"refused":true,"now":2}));
+        assert_eq!(failure["wait"], 20.);
+        assert_eq!(event(s, json!({"event":"view","now":4}))["wait"], 18.);
+        assert_eq!(event(s, json!({"event":"view","now":4,"interval":90}))["wait"], 88.);
+        event(s, json!({"event":"start","now":22}));
+        assert_eq!(event(s, json!({"event":"success","ticket":2,"now":23}))["wait"], 90.);
     }
 
     #[test]

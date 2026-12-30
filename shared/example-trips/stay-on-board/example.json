@@ -26,7 +26,8 @@
           "S5"
         ],
         "boards": "08:34",
-        "platform": "Platform 2"
+        "platform": "Platform 2",
+        "gap": "12 min"
       },
       {
         "says": "Leave in 55 min",
@@ -39,7 +40,8 @@
           "IR 66"
         ],
         "boards": "09:12",
-        "platform": "Platform 4"
+        "platform": "Platform 4",
+        "gap": "10 min"
       },
       {
         "leaves": "09:32",
@@ -51,7 +53,8 @@
           "S5"
         ],
         "boards": "09:34",
-        "platform": "Platform 2"
+        "platform": "Platform 2",
+        "gap": "12 min"
       },
       {
         "leaves": "10:10",
@@ -63,7 +66,8 @@
           "IR 66"
         ],
         "boards": "10:12",
-        "platform": "Platform 4"
+        "platform": "Platform 4",
+        "gap": "10 min"
       },
       {
         "leaves": "10:32",
@@ -76,7 +80,8 @@
           "S5"
         ],
         "boards": "10:34",
-        "platform": "Platform 2"
+        "platform": "Platform 2",
+        "gap": "12 min"
       },
       {
         "leaves": "11:10",
@@ -88,7 +93,8 @@
           "IR 66"
         ],
         "boards": "11:12",
-        "platform": "Platform 4"
+        "platform": "Platform 4",
+        "gap": "10 min"
       }
     ],
     "first": 1,
@@ -159,16 +165,6 @@
           ]
         }
       ]
-    }
-  },
-  "own": {
-    "android": {
-      "trips.0.gap": "12 min",
-      "trips.1.gap": "10 min",
-      "trips.2.gap": "12 min",
-      "trips.3.gap": "10 min",
-      "trips.4.gap": "12 min",
-      "trips.5.gap": "10 min"
     }
   }
 }

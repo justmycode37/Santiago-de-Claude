@@ -75,12 +75,6 @@ internal fun TrainFormationCard(
     modifier: Modifier = Modifier,
     /** Inline in a journey's ride (no outer margin, tighter padding); the sheet keeps the default. */
     compact: Boolean = false,
-    /** The crowding forecast is still being asked for (the public station board). */
-    crowdLoading: Boolean = false,
-    /** The crowding forecast could not be asked for (no answer): not the same as none for this train. */
-    crowdFailed: Boolean = false,
-    /** Asks for the forecast again after [crowdFailed]; null: no button. */
-    onRetryCrowd: (() -> Unit)? = null,
 ) {
     val palette = rememberBoardPalette()
     val reducedMotion = rememberBoardReducedMotion()
@@ -88,11 +82,6 @@ internal fun TrainFormationCard(
     val hasOccupancy = hasOccupancyData(occupancy)
     val isLoading = formationState is FormationLoadState.Loading
     val isFailed = formationState is FormationLoadState.Unavailable && formationState.reason == FormationMissing.FAILED
-    val pending = (formationState as? FormationLoadState.Unavailable)?.takeIf { it.reason == FormationMissing.PENDING }
-    val pendingText = pending?.let { p ->
-        p.availableFromMs?.let { "${tr("Coach order published from")} ${formatSwissTimeMs(it)}" }
-            ?: tr("Coach order not published yet")
-    }
 
     Surface(
         modifier =
@@ -110,16 +99,7 @@ internal fun TrainFormationCard(
             verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
         ) {
             // Single-line quiet state when neither formation nor crowding is published for this train.
-            if (
-                !isLoading &&
-                    coaches == null &&
-                    !hasOccupancy &&
-                    !crowdLoading &&
-                    !crowdFailed &&
-                    stopView.sectors.isEmpty() &&
-                    !isFailed &&
-                    pending == null
-            ) {
+            if (!isLoading && coaches == null && !hasOccupancy && stopView.sectors.isEmpty() && !isFailed) {
                 Text(
                     text = tr("No coach order or crowding forecast is published for this train"),
                     fontSize = 12.sp,
@@ -142,7 +122,6 @@ internal fun TrainFormationCard(
                             stopView.unplacedCoaches != null -> tr("Coach order · Sectors unknown")
                             isLoading -> tr("Loading coach order…")
                             isFailed -> tr("Coach order couldn’t be loaded")
-                            pendingText != null -> pendingText
                             else -> tr("No coach order is published for this train")
                         }
                     Text(
@@ -175,7 +154,7 @@ internal fun TrainFormationCard(
                         )
                     }
                 }
-                if ((isFailed || pending != null) && !isLoading) {
+                if (isFailed) {
                     FormationRetryLink(onClick = onRetry)
                 }
             }
@@ -295,24 +274,6 @@ internal fun TrainFormationCard(
             // Occupancy forecast row (whole-train per class from this stop, mirrors .kj .crowd-forecast)
             if (hasOccupancy && occupancy != null) {
                 CrowdingForecast(occupancy)
-            } else if (crowdFailed || (crowdLoading && !isLoading)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = tr(if (crowdLoading) "Loading crowding…" else "Crowding couldn’t be loaded"),
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        color = palette.ink2,
-                        modifier = Modifier.weight(1f),
-                    )
-                    // (one button at a time: the coach order's own retry already asks for both)
-                    if (!crowdLoading && onRetryCrowd != null && !isFailed && pending == null) {
-                        FormationRetryLink(onClick = onRetryCrowd)
-                    }
-                }
             } else if (!isLoading) {
                 Text(
                     text = tr("No crowding forecast for this train"),

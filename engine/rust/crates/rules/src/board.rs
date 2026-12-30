@@ -2,6 +2,7 @@
 //! original protobuf rows, formatting and actions can stay with their caller.
 mod flow;
 use crate::geo::{dist_m, Place};
+use kante_ways::identity::{platform_changed, platform_key};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -15,6 +16,10 @@ const RECENT_MS: f64 = 60_000.0;
 #[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Question {
     Flow(flow::Flow),
+    Hint {
+        hint: String,
+        quays: Vec<HintQuay>,
+    },
     Edges {
         points: Vec<Point>,
         quays: Vec<Quay>,
@@ -82,6 +87,7 @@ impl Question {
     pub fn answer(self) -> Value {
         match self {
             Self::Flow(q) => q.answer(),
+            Self::Hint { hint, quays } => json!(platform_hint(hint.trim(), &quays)),
             Self::Edges { points, quays } => edges(&points, &quays),
             Self::Order { rows, selected, now, all } => order(&rows, selected, now, all),
             Self::Mark { rows, state, now, live } => state.unwrap_or_default().mark(rows, now, live),
@@ -126,6 +132,30 @@ impl Question {
             Self::Page(page) => page.merge(),
         }
     }
+}
+
+#[derive(Deserialize)]
+pub struct HintQuay {
+    id: String,
+    sloid: String,
+    label: String,
+}
+
+// A deep link can name a quay or a sign. Wait for the quays before
+// interpreting an identifier as a sign.
+fn platform_hint(hint: &str, quays: &[HintQuay]) -> Option<String> {
+    if hint.is_empty() {
+        return None;
+    }
+    if let Some(q) = quays.iter().find(|q| q.id == hint || q.sloid == hint) {
+        let key = platform_key(&q.label);
+        return (!key.is_empty()).then_some(key);
+    }
+    if hint.contains(':') {
+        return None;
+    }
+    let key = platform_key(hint);
+    (!key.is_empty() && (quays.is_empty() || quays.iter().any(|q| platform_key(&q.label) == key))).then_some(key)
 }
 
 #[derive(Deserialize)]
@@ -264,8 +294,8 @@ pub struct Row {
     dep: u32,
     #[serde(default)]
     id: String,
-    #[serde(default)]
-    key: String,
+    #[serde(default, alias = "key")]
+    label: String,
     planned: Option<String>,
     #[serde(default)]
     edges: Vec<usize>,
@@ -287,10 +317,11 @@ fn list(rows: &[Row], now: f64, edge: Option<Edge>, limit: Option<usize>, wheelc
         }
         pool.push(i);
         if let Some(e) = &edge {
+            let key = platform_key(&r.label);
             if r.edges.iter().any(|pt| e.points.contains(pt))
                 || (!e.key.is_empty()
-                    && ((r.edges.is_empty() && r.key == e.key)
-                        || (r.planned.as_ref() == Some(&e.key) && r.key != e.key)))
+                    && ((r.edges.is_empty() && key == e.key)
+                        || (r.planned.as_ref().is_some_and(|p| platform_key(p) == e.key) && key != e.key)))
             {
                 here.push(i);
             }
@@ -308,8 +339,8 @@ fn list(rows: &[Row], now: f64, edge: Option<Edge>, limit: Option<usize>, wheelc
         .take(limit.unwrap_or(count))
         .map(|i| {
             let r = &rows[i];
-            let changed = r.planned.as_ref().is_some_and(|p| !p.is_empty() && p != &r.key);
-            let show = others || changed || edge.as_ref().is_none_or(|e| e.key != r.key);
+            let changed = r.planned.as_ref().is_some_and(|p| platform_changed(p, &r.label));
+            let show = others || changed || edge.as_ref().is_none_or(|e| e.key != platform_key(&r.label));
             let n = seen.entry(&r.id).or_default();
             let item = json!({"index":i, "repeat": *n, "show":show, "changed":changed});
             *n += 1;
@@ -348,14 +379,7 @@ fn services(rows: &[Service], now: f64) -> Value {
 }
 
 fn platforms(keys: Vec<String>) -> Value {
-    let mut groups = BTreeMap::<_, Vec<_>>::new();
-    for (i, key) in keys.into_iter().enumerate() {
-        if !key.is_empty() {
-            groups.entry(key).or_default().push(i);
-        }
-    }
-    let mut groups: Vec<_> = groups.into_iter().collect();
-    groups.sort_by_key(|(k, _)| k.parse::<u64>().unwrap_or(u64::MAX));
+    let groups = kante_ways::identity::platform_groups(&keys);
     json!(groups.into_iter().map(|(key, indices)| json!({"key":key,"indices":indices})).collect::<Vec<_>>())
 }
 
@@ -488,6 +512,33 @@ mod tests {
     }
 
     #[test]
+    fn changes_use_the_assignment_and_filter_by_the_platform() {
+        let rows = json!([
+            {"dep":10, "label":"Track 7A", "planned":"Gleis 7 B"},
+            {"dep":11, "label":"Platform 8", "planned":"Voie 7"},
+            {"dep":12, "label":"–", "planned":"7"},
+            {"dep":13, "label":"41", "planned":"41/42"}
+        ]);
+        let listed = ask(json!({"list":{"rows":rows,"now":0,"edge":{"key":"7"}}}));
+        assert_eq!(listed["rows"].as_array().unwrap().len(), 3);
+        assert_eq!(listed["rows"][0]["changed"], false);
+        assert_eq!(listed["rows"][1]["changed"], true);
+        assert_eq!(listed["rows"][2]["changed"], false);
+        assert_eq!(ask(json!({"list":{"rows":rows,"now":0}}))["rows"][3]["changed"], true);
+    }
+
+    #[test]
+    fn platform_hints_resolve_ids_before_signs() {
+        let quays = json!([{"id":"q12","sloid":"ch:1:sloid:3000:0:12","label":"Track 12A"}]);
+        for hint in ["q12", "ch:1:sloid:3000:0:12", " Platform 12 ", "12B"] {
+            assert_eq!(ask(json!({"hint":{"hint":hint,"quays":quays}})), "12");
+        }
+        assert_eq!(ask(json!({"hint":{"hint":"3","quays":quays}})), Value::Null);
+        assert_eq!(ask(json!({"hint":{"hint":"ch:1:sloid:3000:0:12","quays":[]}})), Value::Null);
+        assert_eq!(ask(json!({"hint":{"hint":"3","quays":[]}})), "3");
+    }
+
+    #[test]
     fn platforms_split_only_when_positions_are_known() {
         let points = json!([{"key":"A","at":[0,0]},{"key":"A","at":[0.0004,0]},{"key":"","at":[0.0001,0]}]);
         let mut quays = json!([
@@ -501,7 +552,7 @@ mod tests {
         quays[1]["exact"] = json!(false);
         assert_eq!(at(&quays)["one"], json!([0, 1]));
         assert_eq!(
-            ask(json!({"platforms":{"keys":["10","A","2","2",""]}})),
+            ask(json!({"platforms":{"keys":["10","A","Platform 2","Track 2C",""]}})),
             json!([{"key":"2","indices":[2,3]},{"key":"10","indices":[0]},{"key":"A","indices":[1]}])
         );
     }

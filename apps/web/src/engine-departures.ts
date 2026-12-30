@@ -1,8 +1,9 @@
 // Departure board fetching, quay-to-edge matching, per-edge top-up, and short-lived caching.
+import { stationCandidates } from './station-identity.ts';
 import { platformKey } from './util.ts';
-import { distM } from './geo.ts';
+import { loadRules, rulesNow } from './rules.ts';
 import { KANTE, type KanteError } from './engine.ts';
-import { nowMs, nowS } from './now.ts';
+import { nowMs } from './now.ts';
 import { delayMinutes } from './swiss-time.ts';
 import { shownCategory } from './line-colors.ts';
 import { CODE, Mode, QuayPrecision, ll, type Departure, type DeparturesResponse, type Quay } from './kante-api.ts';
@@ -26,14 +27,17 @@ export interface BoardDeparture extends Departure {
   /** By the timetable alone: there was no live data. */
   isPlanOnly?: true;
 }
-const LIMIT = 200,
-  FEW = 6,
-  ONE_DOT_M = 9,
-  APART_M = 25,
-  RECENT_MS = 60000;
-const llOf = (q: Quay): LngLat => ll(q.pos),
-  boardKey = (id: string, edge?: number | null) => `${id}|${edge ?? ''}`;
-const nearest = <T>(list: T[], dist: (x: T) => number) => list.reduce((a, b) => (dist(b) < dist(a) ? b : a));
+const boardKey = (id: string, edge?: number | null) => `${id}|${edge ?? ''}`;
+interface Turn {
+  asks: boolean;
+  recent: boolean;
+  everyMs: number;
+  few: number;
+  limit: number;
+}
+function turn(hidden = false, ageMs?: number) {
+  return rulesNow()?.<Turn>('board', { refresh: { hidden, ageMs } });
+}
 const stationOf = new Map<string, string | null>(),
   recentStops = new Map<string, { at: number; data: DeparturesResponse }>();
 const recentBoards = new Map<string, { at: number; board: BoardDeparture[] }>();
@@ -42,124 +46,156 @@ const putCapped = <V>(m: Map<string, V>, k: string, v: V) => {
   m.set(k, v);
 };
 function edgesOfQuays(st: KanteBoardStop, quays: Quay[]) {
-  const out = new Map<string, number[]>(),
-    edges = st.edges.map((e, i) => ({ i, key: e.key, ll: e.ll }));
-  const exact = (q: Quay) => q.precision === QuayPrecision.EDGE,
-    named = new Map<string, Quay[]>(),
-    loose: Quay[] = [];
-  for (const q of quays) {
-    const key = q.precision === QuayPrecision.STATION ? '' : platformKey(q.label);
-    if (q.precision === QuayPrecision.STATION) out.set(q.id, []);
-    else if (key && edges.some((e) => e.key === key)) (named.get(key) ?? named.set(key, []).get(key)!).push(q);
-    else loose.push(q);
-  }
-  for (const q of loose) {
-    const pool = exact(q)
-      ? edges
-          .filter((e) => !e.key)
-          .map((e) => ({ e, d: distM(e.ll, llOf(q)) }))
-          .sort((a, b) => a.d - b.d)
-      : [];
-    out.set(
-      q.id,
-      pool.filter((p) => p.d <= ONE_DOT_M && p.d <= pool[0].d + 1.5).map((p) => p.e.i),
-    );
-  }
-  for (const [key, qs] of named) {
-    const same = edges.filter((e) => e.key === key),
-      home = (q: Quay) => nearest(same, (e) => distM(e.ll, llOf(q)));
-    const apart = same.length > 1 && qs.every((q) => exact(q) && distM(home(q).ll, llOf(q)) <= APART_M);
-    const served = apart ? same.filter((e) => qs.some((q) => home(q) === e)) : same;
-    for (const q of qs)
-      out.set(
-        q.id,
-        (apart
-          ? same.filter((e) => (served.includes(e) ? e : nearest(served, (s) => distM(s.ll, e.ll))) === home(q))
-          : same
-        ).map((e) => e.i),
-      );
-  }
-  return out;
+  const points = st.edges.map(({ key, ll: [lon, lat] }) => ({ key, at: [lat, lon] }));
+  const places = quays.map((q) => {
+    const [lon, lat] = q.pos ? ll(q.pos) : [0, 0];
+    return {
+      id: q.id,
+      key: platformKey(q.label),
+      at: [lat, lon],
+      station: q.precision === QuayPrecision.STATION,
+      exact: q.precision === QuayPrecision.EDGE && !!q.pos,
+    };
+  });
+  const edges = rulesNow()?.<Record<string, number[]>>('board', { edges: { points, quays: places } });
+  return new Map(Object.entries(edges ?? {}));
 }
-function toBoard(st: KanteBoardStop, data: DeparturesResponse): BoardDeparture[] {
+
+const rowOf = (d: Departure, topUp?: string) => ({
+  dep: d.dep,
+  id: d.tripId ? `${d.tripId}|${d.serviceDate}|${d.seq}` : undefined,
+  quay: d.quayId,
+  cancelled: !!d.cancelled,
+  topUp,
+});
+let cancellations: { known: Record<string, number>; heard: boolean } | undefined;
+function marked(data: DeparturesResponse): DeparturesResponse {
+  const rows = [...(data.departures ?? []), ...(data.topUps ?? []).flatMap((t) => t.departures)].map((d) => rowOf(d));
+  const answer = rulesNow()?.<{ state: typeof cancellations; marked: number[] }>('board', {
+    mark: { rows, state: cancellations, live: !!data.realtime, now: nowMs() / 1000 },
+  });
+  if (!answer) return data;
+  cancellations = answer.state;
+  if (!answer.marked.length) return data;
+  const ids = new Set(answer.marked);
+  let index = 0;
+  const mark = (d: Departure) => (ids.has(index++) ? { ...d, cancelled: true } : d);
+  return {
+    ...data,
+    departures: data.departures.map(mark),
+    topUps: (data.topUps ?? []).map((t) => ({ ...t, departures: t.departures.map(mark) })),
+  };
+}
+function toBoard(st: KanteBoardStop, data: DeparturesResponse, edge?: number | null): BoardDeparture[] {
   const where = edgesOfQuays(st, data.quays || []),
-    labels = new Map((data.quays || []).map((q) => [q.id, q.label]));
-  return (data.departures || [])
-    .sort((a, b) => a.dep - b.dep)
-    .map((d) => {
-      const line = d.line || ({} as Partial<NonNullable<Departure['line']>>),
-        own = line.category || '',
-        cat = shownCategory(line.mode, own),
-        name = line.name || '';
-      const road = line.mode === Mode.BUS || line.mode === Mode.TRAM;
-      const rest =
-        !road && cat && cat === own && name.toUpperCase().startsWith(cat.toUpperCase())
-          ? name.slice(cat.length).trim()
-          : name;
-      const shown = {
-        category: cat,
-        number: rest || (road ? '' : d.number) || '',
-        name: d.number || '',
-        operator: line.operator || '',
-        to: d.headsign || '',
-      };
-      const late = d.live && d.aimedDep != null ? Math.max(0, delayMinutes(d.dep, d.aimedDep)) : 0;
-      return {
-        ...d,
-        shown,
-        time: d.dep * 1000,
-        late,
-        edges: where.get(d.quayId) || [],
-        label: labels.get(d.quayId) || '',
-        ...(data.realtime ? {} : { isPlanOnly: true as const }),
-      };
-    });
+    labels = new Map((data.quays || []).map((q) => [q.id, q.precision === QuayPrecision.STATION ? '' : q.label])),
+    deps = [...(data.departures ?? [])],
+    rows = deps.map((d) => rowOf(d)),
+    selected = edge == null ? undefined : [...where].filter(([, points]) => points.includes(edge)).map(([id]) => id);
+  if (selected) {
+    for (const t of data.topUps ?? [])
+      for (const d of t.departures) {
+        rows.push(rowOf(d, t.quayId));
+        deps.push(d);
+      }
+  }
+  const order = rulesNow()?.<number[]>('board', { order: { rows, selected, now: nowMs() / 1000 } });
+  return (order ?? []).map((i) => {
+    const d = deps[i];
+    const line = d.line || ({} as Partial<NonNullable<Departure['line']>>),
+      own = line.category || '',
+      cat = shownCategory(line.mode, own),
+      name = line.name || '';
+    const road = line.mode === Mode.BUS || line.mode === Mode.TRAM;
+    const rest =
+      !road && cat && cat === own && name.toUpperCase().startsWith(cat.toUpperCase())
+        ? name.slice(cat.length).trim()
+        : name;
+    const shown = {
+      category: cat,
+      number: rest || (road ? '' : d.number) || '',
+      name: d.number || '',
+      operator: line.operator || '',
+      to: d.headsign || '',
+    };
+    const late = d.live && d.aimedDep != null ? Math.max(0, delayMinutes(d.dep, d.aimedDep)) : 0;
+    return {
+      ...d,
+      shown,
+      time: d.dep * 1000,
+      late,
+      edges: where.get(d.quayId) || [],
+      label: labels.get(d.quayId) || '',
+      ...(data.realtime ? {} : { isPlanOnly: true as const }),
+    };
+  });
 }
-/** Those of the platform's own quays, which the engine sends along where the stop's next ones have few of them. */
-function addOwn(st: KanteBoardStop, data: DeparturesResponse, edge: number) {
-  const own = [...edgesOfQuays(st, data.quays || [])].filter(([, on]) => on.includes(edge)).map(([id]) => id);
-  const depKey = (d: Departure) => `${d.tripId}|${d.serviceDate}|${d.seq}`,
-    have = new Set(data.departures.map(depKey)),
-    until = nowS() + 86400;
-  for (const t of data.topUps)
-    for (const d of own.includes(t.quayId) ? t.departures : []) {
-      const k = depKey(d);
-      if (!own.includes(d.quayId) || d.dep > until || have.has(k)) continue;
-      have.add(k);
-      data.departures.push(d);
-    }
+interface Page {
+  rows: { index: number; repeat: number; show: boolean; changed: boolean }[];
+  others: boolean;
+  more: boolean;
+  active: number;
 }
-function recent(uic: string | number, st: KanteBoardStop, edge?: number | null): BoardDeparture[] | null {
+function page(board: BoardDeparture[], now: number, edge?: { key: string; points: number[] }, limit?: number) {
+  const rows = board.map((d) => ({
+    dep: d.dep,
+    id: d.tripId ? rowOf(d).id : JSON.stringify([d.time, d.shown, d.headsign || d.towards]),
+    label: d.label,
+    planned: d.plannedLabel,
+    edges: d.edges,
+  }));
+  return rulesNow()?.<Page>('board', { list: { rows, now: now / 1000, edge, limit } });
+}
+function recentSnapshot(uic: string | number, st: KanteBoardStop, edge?: number | null) {
   const id = KANTE?.stationIdOf(uic);
   if (!id) return null;
-  const fresh = <T extends { at: number }>(k: T | undefined) => (k && Date.now() - k.at < RECENT_MS ? k : null);
+  const fresh = <T extends { at: number }>(k: T | undefined) =>
+    k && turn(false, Date.now() - k.at)?.recent ? k : null;
   const own = fresh(recentBoards.get(boardKey(id, edge))),
     stop = own ? null : fresh(recentStops.get(id));
-  const left = (own ? own.board : stop ? toBoard(st, stop.data) : null)?.filter((d) => d.time >= nowMs());
-  return left?.length ? left : null;
+  const board = own ? own.board : stop ? toBoard(st, stop.data) : null;
+  if (!board) return null;
+  const left = page(board, nowMs())?.rows.map(({ index }) => board[index]);
+  return left?.length ? { rows: left, at: nowMs() - (Date.now() - (own ?? stop)!.at) } : null;
+}
+function recent(uic: string | number, st: KanteBoardStop, edge?: number | null) {
+  return recentSnapshot(uic, st, edge)?.rows ?? null;
 }
 /** The engine has no such station (any other refusal, a time it does not cover say, is not about the stop). */
 const noStation = (e: unknown) =>
   KANTE.failure(e) === 'refused' &&
   ((e as KanteError).code === CODE.NotFound || /unknown station/.test((e as KanteError).message));
-async function load(uic: string | number, st: KanteBoardStop, edge?: number | null, nearby = false) {
+async function load(
+  uic: string | number,
+  st: KanteBoardStop,
+  edge?: number | null,
+  nearby = false,
+  signal?: AbortSignal,
+) {
   if (!KANTE) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
+  await loadRules();
   const id = KANTE.stationIdOf(uic),
     client = nearby ? KANTE.cached : KANTE;
-  // A station absent from the local timetable can still be known to the server.
   if (!id || (!nearby && stationOf.get(id) === null)) return [];
+  signal?.throwIfAborted();
+  const settings = turn()!;
   const known = !nearby && stationOf.get(id);
   let data: DeparturesResponse | null = null;
-  for (const station of known ? [known] : [id, id.replace('Parent', '')]) {
+  for (const station of known ? [known] : stationCandidates(id)) {
     try {
-      data = await client.departures({
-        at: { case: 'station', value: station },
-        limit: LIMIT,
-        ...(edge != null && { topUp: FEW }),
-      });
+      data = await client.departures(
+        {
+          at: { case: 'station', value: station },
+          limit: settings.limit,
+          ...(edge != null && { topUp: settings.few }),
+        },
+        signal,
+      );
+      signal?.throwIfAborted();
       if (!nearby) stationOf.set(id, station);
       break;
     } catch (e) {
+      signal?.throwIfAborted();
       if (!noStation(e)) throw e;
     }
   }
@@ -167,17 +203,16 @@ async function load(uic: string | number, st: KanteBoardStop, edge?: number | nu
     if (!nearby) stationOf.set(id, null);
     return [];
   }
-  putCapped(recentStops, id, { at: Date.now(), data: { ...data, departures: [...data.departures] } });
-  if (edge != null && toBoard(st, data).filter((d) => !d.cancelled && d.edges.includes(edge)).length < FEW)
-    addOwn(st, data, edge);
-  const board = toBoard(st, data);
+  data = marked(data);
+  putCapped(recentStops, id, { at: Date.now(), data });
+  const board = toBoard(st, data, edge);
   putCapped(recentBoards, boardKey(id, edge), { at: Date.now(), board });
   return board;
 }
 const stationId = (uic: string | number): string | null =>
   ((id) => (id ? (stationOf.has(id) ? stationOf.get(id)! : id) : null))(KANTE?.stationIdOf(uic));
-const nearby = (uic: string | number, st: KanteBoardStop) => load(uic, st, null, true);
-export const KANTE_BOARD = { load, nearby, recent, toBoard, edgesOfQuays, stationId };
+const nearby = (uic: string | number, st: KanteBoardStop, signal?: AbortSignal) => load(uic, st, null, true, signal);
+export const KANTE_BOARD = { load, nearby, recent, recentSnapshot, toBoard, edgesOfQuays, stationId, page, turn };
 interface Service {
   time: number;
   headsign: string;
@@ -186,12 +221,14 @@ interface Service {
   shown: { category: string; number: string };
 }
 export function nearbyServices<T extends Service>(board: T[], now: number) {
-  const services = new Map<string, T>();
-  for (const d of board) {
-    if (d.time < now) continue;
-    const key = JSON.stringify([d.shown.category, d.shown.number, d.headsign || d.towards, !!d.cancelled]);
-    if (!services.has(key)) services.set(key, d);
-    if (services.size === 4) break;
-  }
-  return services;
+  const rows = board.map((d) => ({
+    dep: d.time / 1000,
+    category: d.shown.category ?? '',
+    number: d.shown.number ?? '',
+    headsign: d.headsign || '',
+    towards: d.towards || '',
+    cancelled: !!d.cancelled,
+  }));
+  const services = rulesNow()?.<{ index: number; key: unknown[] }[]>('board', { services: { rows, now: now / 1000 } });
+  return new Map((services ?? []).map(({ index, key }) => [JSON.stringify(key), board[index]]));
 }

@@ -8,23 +8,62 @@ use serde_json::{json, Value};
 #[serde(rename_all = "camelCase")]
 pub(super) enum Action {
     Prepare(Trip),
+    Launch(Launch),
+    Outcome(Outcome),
+    Page(Page),
     Choose(Choice),
     Review(Review),
     Replan(Replan),
     Restore(Snapshot),
+    Record(Record),
     Open(Open),
+    Context(super::recovery::Context),
+    Recover(super::recovery::Recovery),
 }
 
 impl Action {
     pub(super) fn effect(self) -> Value {
         match self {
             Self::Prepare(q) => q.prepare(),
+            Self::Launch(q) => q.launch(),
+            Self::Outcome(q) => q.outcome(),
+            Self::Page(q) => q.page(),
             Self::Choose(q) => q.choose(),
             Self::Review(q) => json!(q.review()),
             Self::Replan(q) => json!(q.replan()),
             Self::Restore(q) => q.restore(),
+            Self::Record(q) => q.record(),
             Self::Open(q) => q.open(),
+            Self::Context(q) => q.resolve(),
+            Self::Recover(q) => q.resolve(),
         }
+    }
+}
+
+/// A button can carry a direction or the cursor rendered with a row.
+/// A cursor from a different result must never be dispatched.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Page {
+    earlier: Option<String>,
+    later: Option<String>,
+    direction: Option<super::Direction>,
+    cursor: Option<String>,
+}
+
+impl Page {
+    fn page(self) -> Value {
+        use super::Direction::*;
+        for (dir, value) in [(Earlier, self.earlier), (Later, self.later)] {
+            let Some(cursor) = value.filter(|v| !v.is_empty()) else { continue };
+            if (self.direction.is_some() || self.cursor.is_some())
+                && self.direction.is_none_or(|d| d == dir)
+                && self.cursor.as_ref().is_none_or(|c| c == &cursor)
+            {
+                return json!({"cursor":cursor, "earlier":dir == Earlier});
+            }
+        }
+        Value::Null
     }
 }
 
@@ -35,14 +74,12 @@ struct Point {
     positioned: bool,
     public: bool,
     stay_s: i64,
+    exact: Option<bool>,
 }
 
 impl Point {
     fn station(&self) -> bool {
-        self.id
-            .as_deref()
-            .and_then(|s| s.strip_prefix("st:"))
-            .is_some_and(|s| !s.is_empty() && !s.contains(|c: char| c.is_whitespace() || c.is_control()))
+        self.id.as_deref().is_some_and(crate::privacy::station)
     }
 
     fn project(&self, origin: bool, canonical: bool) -> Value {
@@ -51,7 +88,7 @@ impl Point {
         let keep_id = !positioned || (!origin && self.station());
         json!({
             "id": self.id.as_ref().filter(|id| keep_id && !id.is_empty()),
-            "positioned": positioned, "exact": origin && canonical,
+            "positioned": positioned, "exact": origin && canonical && (self.positioned || self.exact.unwrap_or(true)),
             "stayS": self.stay_s.clamp(0, i64::from(u32::MAX))
         })
     }
@@ -79,6 +116,9 @@ impl Trip {
         // can omit that via. Incoming station links use no positions at all.
         let public = |p: &Point| p.station() && (self.linked || p.public);
         let stations = self.from.as_ref().is_some_and(public) && public(&self.to) && self.via.iter().all(public);
+        if self.linked && !stations && self.from.as_ref().is_none_or(|p| !p.positioned) {
+            return Value::Null;
+        }
         let canonical = !self.onboard && (stations || self.directory);
         let via: Vec<_> = self.via.iter().map(|p| p.project(false, canonical)).collect();
         let next = self
@@ -182,7 +222,8 @@ pub(super) struct Replan {
     blocked: bool,
     failed: bool,
     retryable: bool,
-    gone: bool,
+    departures: Vec<f64>,
+    now: Option<f64>,
     old: bool,
     paged: bool,
     visible: bool,
@@ -217,13 +258,40 @@ impl Replan {
         if self.aboard {
             return "keep";
         }
-        if self.gone && !self.joined && !self.following && !self.wanted {
+        if !self.departures.is_empty()
+            && self.now.is_some_and(|now| self.departures.iter().all(|t| *t < now))
+            && !self.joined
+            && !self.following
+            && !self.wanted
+        {
             return "replace";
         }
         if self.visible && self.old && !self.paged {
             return "refresh";
         }
         "keep"
+    }
+}
+
+/// Persist a row index only if it can be restored in the same result.
+/// The Android snapshot format uses -1 for a direct walk.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Record {
+    list: Vec<super::Row>,
+    walk: Option<super::Row>,
+    selected: super::Row,
+}
+
+impl Record {
+    fn record(self) -> Value {
+        if let Some(i) = self.list.iter().position(|row| row.same(&self.selected)) {
+            return json!(i);
+        }
+        if self.walk.is_some_and(|walk| walk.same(&self.selected)) {
+            return json!(-1);
+        }
+        Value::Null
     }
 }
 
@@ -264,8 +332,7 @@ pub(super) struct Open {
 impl Open {
     fn open(self) -> Value {
         let found = self.shared.is_some();
-        let selected =
-            self.shared.as_ref().or_else(|| if self.linked && !self.restoring { None } else { self.best.as_ref() });
+        let selected = self.shared.as_ref().or(if self.linked && !self.restoring { None } else { self.best.as_ref() });
         json!({
             "selected": selected,
             "detail": !self.refresh && found,
@@ -273,5 +340,67 @@ impl Open {
                 else {found || self.linked || (self.restoring && !self.kept)},
             "renew": !self.refresh && self.restoring && found
         })
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub(super) struct Launch {
+    same_query: bool,
+    failed: bool,
+    idle: bool,
+    loading: bool,
+    automatic: bool,
+    keep: bool,
+    announcing: bool,
+    better_start: bool,
+    following: bool,
+    missing_start: bool,
+    has_end: bool,
+    map_chosen: bool,
+    zoom: f64,
+    distance_m: Option<f64>,
+}
+
+impl Launch {
+    fn launch(self) -> Value {
+        let retry = self.same_query && (self.failed || self.automatic || self.keep);
+        let needed = !self.same_query || self.idle || self.failed || self.better_start;
+        let wait = self.following && self.has_end && self.missing_start;
+        json!({
+            "retry":retry,
+            "plan":needed && !wait,
+            "announce":!self.automatic || self.failed || (self.loading && self.announcing),
+            "mapStart":self.map_chosen && self.zoom >= 11. && self.distance_m.is_some_and(|d| d >= 200.)
+        })
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub(super) struct Outcome {
+    day: Option<String>,
+    valid_from: Option<String>,
+    valid_to: Option<String>,
+    outside: bool,
+    refusal: bool,
+    unavailable: bool,
+    back: bool,
+    no_route: bool,
+    following: bool,
+    require_live: bool,
+    usable: bool,
+}
+
+impl Outcome {
+    fn outcome(self) -> Value {
+        let outside = self.outside
+            || self.day.as_ref().is_some_and(|day| {
+                self.valid_from.as_ref().is_some_and(|from| !from.is_empty() && day < from)
+                    || self.valid_to.as_ref().is_some_and(|to| !to.is_empty() && day > to)
+            });
+        let restore =
+            self.back && !outside && (!self.no_route || self.following || (self.require_live && !self.usable));
+        json!({"outside":outside,"restore":restore,"retry":!outside && !self.no_route && !self.refusal && !self.unavailable})
     }
 }

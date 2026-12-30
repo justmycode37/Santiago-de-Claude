@@ -1,3 +1,4 @@
+import { splitPlatform } from '../station-identity.ts';
 import {
   AIMED,
   hasForecast,
@@ -37,14 +38,6 @@ export const nounOf = (mode: LineMode) =>
 export const platformWord = (j: LineLike) => nounOf(modeOf(j.category));
 const platformOf = (stop: StopCall) => (stop.quay?.label || '') + (stop.quay?.sectors || '') || '–';
 const levelShort = (l: number) => (l < 0 ? `−${-l}` : String(l));
-function splitPlatform(p: string | null | undefined): { num: string; sectors: string } {
-  const m = /^(\d+)\s*([A-Z](?:\s*-\s*[A-Z])?|[A-Z]{2,})$/i.exec(p || ''),
-    s = m ? m[2].toUpperCase().replace(/\s*-\s*/, '–') : '';
-  return m
-    ? { num: m[1], sectors: !s.includes('–') && s.length > 1 ? `${s[0]}–${s[s.length - 1]}` : s }
-    : { num: p || '', sectors: '' };
-}
-
 export function stopKms(st: JourneyRideStep): number[] {
   if (st._kmFor === st.path) return st._kms!;
   const cs = st.path,
@@ -281,7 +274,7 @@ export const fmtTime = (iso: string | number | null | undefined, t = iso ? new D
   Number.isFinite(t) ? swissHm(t) : '--:--';
 export const dayLabel = (iso: string | number) => swissDayLabel(new Date(iso).getTime(), nowMs());
 export const stopName = (c: StopCall) => c.quay?.stationName || '',
-  stopUic = (c: StopCall) => KANTE?.uicOf(c.quay?.stationId) || c.quay?.stationId || '';
+  stopUic = (c: StopCall) => KANTE?.uicOf(c.quay?.stationId, c.quay?.sloid, c.quay?.id) || c.quay?.stationId || '';
 export const planMs = (c: StopCall | null | undefined, which: StopTime) => ms(c ? (c[AIMED[which]] ?? c[which]) : null);
 export const liveMs = (c: StopCall | null | undefined, which: StopTime) => ms(c?.[which]);
 export const lateMin = (c: StopCall | null | undefined, which: StopTime) =>
@@ -496,7 +489,16 @@ export function viaAhead(p: Place | null, now = nowMs(), here: LngLat | null = n
   return null;
 }
 function placeRide(s: JourneyRide) {
-  const at = s.stops.map((_, k) => KanteJourney.at(s, k)),
+  // A new row can be built *after* a live update. Its walk still came
+  // from the original legs. Replay the same endpoint comparison as a
+  // journey which was open when the platform moved.
+  const from = s.legs[0]?.from,
+    to = s.legs.at(-1)?.to;
+  const original =
+    from?.quay && to?.quay && s.live?.some((leg) => leg.trip)
+      ? { ...s, stops: [from, ...s.stops.slice(1, -1), to] }
+      : s;
+  const at = s.stops.map((_, k) => KanteJourney.at(original, k)),
     pts = at.map((a) => a.ll),
     way = KanteJourney.ridePath(s);
   return {
@@ -666,6 +668,8 @@ export function buildSteps(conn: Journey, destTitle: string) {
   );
   const planned = journey.options?.via ?? journey.via;
   if (planned?.next) placeVias(steps, viasOf(planned));
+  if (steps.some((s) => s.type === 'ride' && s.s.live?.some((leg) => leg.trip)))
+    KanteJourney.requay(steps, () => syncEnds(steps));
   applyLiveTimes(steps);
   return steps;
 }

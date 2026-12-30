@@ -1,6 +1,7 @@
 //! Lifecycle of one planner. Hosts retain the actual query, opaque cursors and cancellable tasks.
 //! Result reconciliation works on local row identities, never the request or entire journey payloads.
 mod intent;
+mod recovery;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,6 +57,9 @@ pub struct Question {
     event: Event,
     #[serde(default)]
     retry: bool,
+    /// An explicit restart can discard the list while retaining a retry's file restrictions.
+    #[serde(default)]
+    reset_list: bool,
     results: Option<Box<Results>>,
     /// Only a matching outstanding operation can settle or revoke a grant.
     id: Option<u32>,
@@ -164,6 +168,11 @@ impl Question {
             Event::Retry | Event::Earlier | Event::Later => {
                 // Failed replacement keeps the visible list. A page cannot overlap another operation.
                 s.phase = match event {
+                    Event::Retry if self.reset_list && s.phase != Idle => {
+                        s.earlier = false;
+                        s.later = false;
+                        Planning
+                    }
                     Event::Retry if matches!(s.phase, Ready | Earlier | Later | Replacing) => Replacing,
                     Event::Retry if matches!(s.phase, Failed | Planning) => Planning,
                     Event::Earlier if s.phase == Ready && s.earlier => Earlier,
@@ -213,7 +222,7 @@ struct Row {
     #[serde(default)]
     arr: i64,
     #[serde(default)]
-    transfers: u32,
+    transfers: i64,
     #[serde(default)]
     missed: bool,
     #[serde(default)]
@@ -302,7 +311,7 @@ impl Results {
                 .filter(|r| !r.missed && !r.cancelled)
                 .min_by_key(|r| {
                     let time = if self.arrive_by { -i128::from(r.dep) } else { i128::from(r.arr) };
-                    time + i128::from(r.transfers) * 180
+                    time + i128::from(r.transfers.max(0)) * 180
                 })
                 .or(Some(j))
         });
@@ -378,20 +387,13 @@ impl Results {
         } else {
             None
         };
-        let cursor = |direction| {
-            if page && self.direction != Some(direction) {
-                "previous"
-            } else if boundary.is_some() {
-                "none"
-            } else {
-                "incoming"
-            }
-        };
         let resolve = |direction| {
-            let source = match cursor(direction) {
-                "previous" => &self.previous_cursors,
-                "incoming" => &self.cursors,
-                _ => return None,
+            let source = if page && self.direction != Some(direction) {
+                &self.previous_cursors
+            } else if boundary.is_some() {
+                return None;
+            } else {
+                &self.cursors
             };
             let value = if direction == Direction::Earlier { &source.earlier } else { &source.later };
             value.as_deref().filter(|s| !s.is_empty())
@@ -409,7 +411,6 @@ impl Results {
             "selected": kept.or(preferred).map(|j| &j.id),
             "aliases": aliases, "moved": moved, "added": added,
             "checkBoundary": check_boundary, "boundary": boundary,
-            "earlier": cursor(Direction::Earlier), "later": cursor(Direction::Later),
         })
     }
 }
@@ -524,9 +525,9 @@ mod tests {
     #[test]
     fn page_preserves_unknown_rides_and_direct_walk_and_retargets_old_links() {
         let result = rows(json!({
-            "direction":"later",
+            "direction":"later", "previousCursors":{"earlier":"e"},"cursors":{"later":"l"},
             "previous":[{"id":"kept","dep":10},{"id":"old","dep":20,"rides":"X"},
-                        {"id":"gone","dep":30},{"id":"foot","dep":5,"walk":true}],
+                        {"id":"gone","dep":30},{"id":"foot","dep":5,"walk":true,"transfers":-1}],
             "aliases":{"original":"old","stale":"gone"},
             "shown":["old","gone"],"selected":{"id":"old","dep":20,"rides":"X"},
             "incoming":[{"id":"new","dep":22,"rides":"X"},{"id":"later","dep":50},
@@ -540,8 +541,7 @@ mod tests {
         assert_eq!(result["selected"], "new");
         assert_eq!(result["aliases"], json!({"old":"new","original":"new"}));
         assert_eq!(result["added"], 1);
-        assert_eq!(result["earlier"], "previous");
-        assert_eq!(result["later"], "incoming");
+        assert_eq!(result["cursors"], json!({"earlier":"e","later":"l"}));
     }
 
     #[test]
@@ -567,12 +567,12 @@ mod tests {
     #[test]
     fn repeated_rides_only_end_the_requested_direction_at_a_confirmed_boundary() {
         let mut q = json!({"direction":"earlier","validFrom":"2026-12-01",
+            "previousCursors":{"later":"l"},"cursors":{"earlier":"e"},
             "previous":[{"id":"old","dep":10,"day":"2026-12-01","rides":"X"}],
             "shown":["old"],"incoming":[{"id":"live","dep":15,"rides":"X"}],"offers":["live"]});
         let end = rows(q.clone());
         assert_eq!(end["added"], 0);
-        assert_eq!(end["earlier"], "none");
-        assert_eq!(end["later"], "previous");
+        assert_eq!(end["cursors"], json!({"earlier":null,"later":"l"}));
         assert_eq!(end["boundary"], "2026-12-01");
         q["validFrom"] = json!("2026-11-30");
         assert!(rows(q.clone())["boundary"].is_null());
@@ -580,7 +580,7 @@ mod tests {
         q["incoming"][0]["rides"] = json!("Y");
         let fresh = rows(q);
         assert_eq!(fresh["checkBoundary"], false);
-        assert_eq!(fresh["earlier"], "incoming");
+        assert_eq!(fresh["cursors"]["earlier"], "e");
     }
 
     #[test]
@@ -655,8 +655,11 @@ mod planner_tests {
         for point in [&link["from"], &link["to"], &link["via"][0]] {
             assert_eq!(point["positioned"], false);
         }
-        trip["linked"] = json!(false);
         trip["to"]["id"] = json!("address:home");
+        assert_eq!(decide(json!({"prepare":trip}))["from"]["positioned"], true);
+        trip["from"]["positioned"] = json!(false);
+        assert!(decide(json!({"prepare":trip})).is_null());
+        trip["linked"] = json!(false);
         assert!(decide(json!({"prepare":trip}))["to"]["id"].is_null());
     }
 
@@ -726,6 +729,13 @@ mod planner_tests {
     #[test]
     fn restore_requires_a_real_selection_and_a_fresh_grant() {
         let mut snapshot = json!({"list":["a"],"index":-1,"walk":"foot","recorded":true,"allowed":true});
+        let mut record = json!({"list":[{"id":"a","dep":1,"rides":"service"}],
+            "walk":{"id":"foot","dep":1},"selected":{"id":"changed","dep":3,"rides":"service"}});
+        assert_eq!(decide(json!({"record":record})), 0);
+        record["selected"] = json!({"id":"foot","dep":1});
+        assert_eq!(decide(json!({"record":record})), -1);
+        record["selected"] = json!({"id":"unrelated","dep":1});
+        assert!(decide(json!({"record":record})).is_null());
         assert_eq!(decide(json!({"restore":snapshot})), json!({"selected":"foot","allowed":true}));
         snapshot["index"] = json!(1);
         assert_eq!(decide(json!({"restore":snapshot})), json!({"selected":null,"allowed":false}));
@@ -752,5 +762,85 @@ mod planner_tests {
         for (at, seq) in [(39, Value::Null), (40, json!(3))] {
             assert_eq!(decide(json!({"prepare":{"onboard":true,"nextSeq":3,"nextAt":at,"now":100}}))["nextSeq"], seq);
         }
+    }
+    #[test]
+    fn recovery_obeys_the_open_trips_time_and_rejects_a_foreign_start() {
+        let reset = decide(json!({"context":{"hasEnd":true,"hasStart":true,"liveStart":true,
+            "hasDestination":true,"hasOrigin":true,"onboard":true}}));
+        assert_eq!(reset, json!({"available":true,"dropOnboard":true,"pin":false,"reset":true,"useEnd":true}));
+        let mut input = json!({"current":{"dep":200,"arr":600,"missed":true},"time":220,
+            "now":201,"earlier":true,"detailsOverList":true});
+        assert_eq!(decide(json!({"recover":input}))["effect"], "route");
+        input["now"] = json!(220);
+        assert_eq!(decide(json!({"recover":input}))["effect"], "leaveNow");
+        input["arriveBy"] = json!(true);
+        assert_eq!(decide(json!({"recover":input}))["effect"], "earlier");
+        input["now"] = json!(721);
+        let expired = decide(json!({"recover":input}));
+        assert_eq!(expired["effect"], "leaveNow");
+        assert_eq!(expired["dropOnboard"], true);
+    }
+
+    #[test]
+    fn alternatives_respect_outdoor_preference_and_departure_grace_for_walks() {
+        let mut input = json!({"current":{"dep":100,"arr":610,"cancelled":true},"now":100,
+        "maxWalkMin":20,"alternatives":[
+            {"dep":200,"arr":800,"outsideMs":500000},
+            {"dep":250,"arr":980,"outsideMs":120000},
+            {"dep":300,"arr":1500,"outsideMs":0}
+        ]});
+        assert_eq!(decide(json!({"recover":input}))["alternative"], 0);
+        input["lessOutside"] = json!(true);
+        assert_eq!(decide(json!({"recover":input}))["alternative"], 1);
+        input["alternatives"] = json!([{"dep":54,"arr":600,"walkS":546}]);
+        assert!(decide(json!({"recover":input}))["alternative"].is_null());
+        input["alternatives"][0]["dep"] = json!(55);
+        assert_eq!(decide(json!({"recover":input}))["alternative"], 0);
+    }
+
+    #[test]
+    fn cursors_and_departures_must_belong_to_a_valid_page() {
+        let page = decide(json!({"page":{"earlier":"e","later":"l","cursor":"e"}}));
+        assert_eq!(page, json!({"earlier":true,"cursor":"e"}));
+        assert!(decide(json!({"page":{"earlier":"e","cursor":"old"}})).is_null());
+        assert!(decide(json!({"page":{"later":"","direction":"later"}})).is_null());
+        assert_eq!(decide(json!({"replan":{"departures":[10,20],"now":20}})), "keep");
+        assert_eq!(decide(json!({"replan":{"departures":[10,20],"now":21}})), "replace");
+        assert_eq!(decide(json!({"replan":{"departures":[10,20],"now":21,"wanted":true}})), "keep");
+    }
+
+    #[test]
+    fn explicit_restart_drops_old_pages_but_never_widens_a_retry_grant() {
+        let old = run(json!({"event":"restore","allowed":false,"later":true}));
+        let next = run(json!({"event":"begin","state":old["state"],"retry":true,"resetList":true,"allowed":true}));
+        assert_eq!(next["remote"], false);
+        assert_eq!(next["state"]["later"], false);
+        let empty = run(json!({"event":"complete","state":next["state"],"id":2,"results":{}}));
+        assert_eq!(empty["effect"], "fail");
+    }
+
+    #[test]
+    fn launch_obeys_following_and_never_uses_an_unselected_map_center() {
+        let mut q = json!({"sameQuery":true,"automatic":true,"keep":true,"loading":true,
+            "announcing":true,"betterStart":true,"hasEnd":true,"missingStart":true,"following":true,
+            "zoom":11,"distanceM":200});
+        assert_eq!(decide(json!({"launch":q})), json!({"plan":false,"retry":true,"announce":true,"mapStart":false}));
+        q["following"] = json!(false);
+        q["mapChosen"] = json!(true);
+        let found = decide(json!({"launch":q}));
+        assert_eq!(found["mapStart"], true);
+        assert_eq!(found["plan"], true);
+        q["distanceM"] = json!(199.99);
+        assert_eq!(decide(json!({"launch":q}))["mapStart"], false);
+    }
+
+    #[test]
+    fn failed_queries_keep_the_followed_trip_except_beyond_coverage() {
+        let mut q = json!({"day":"2026-12-12","validTo":"2026-12-12","following":true,"back":true,"noRoute":true});
+        assert_eq!(decide(json!({"outcome":q})), json!({"outside":false,"restore":true,"retry":false}));
+        q["day"] = json!("2026-12-13");
+        assert_eq!(decide(json!({"outcome":q})), json!({"outside":true,"restore":false,"retry":false}));
+        assert_eq!(decide(json!({"outcome":{"refusal":true}}))["retry"], false);
+        assert_eq!(decide(json!({"outcome":{"back":true}}))["retry"], true);
     }
 }

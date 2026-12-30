@@ -1,16 +1,19 @@
 package app.omniroute.santiago.journeys
 
 import app.omniroute.santiago.board.isPlatformChanged
+import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.transfers.stationWarning
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
 import kante.v1.Journey
 import kante.v1.JourneyAlert
-import kante.v1.QuayAccess
 import kante.v1.Walk
 import kante.v1.WalkKind
 import kante.v1.Wheelchair
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val alreadyOnRow =
     setOf(
@@ -50,22 +53,35 @@ internal val Walk.doorAccessIssue: AccessIssue?
             else -> null
         }
 
-internal fun List<Part>.accessNotice(): AccessNotice? = mapNotNull { part ->
-    when (part) {
-        is Part.Ride -> {
-            if (part.first.onboard || part.cancelled || part.from.skipped) return@mapNotNull null
-            val quay = part.from.quay
-            val issue =
-                when (quay.access) {
-                    QuayAccess.QUAY_ACCESS_AUTONOMOUS -> return@mapNotNull null
-                    QuayAccess.QUAY_ACCESS_NOT_ACCESSIBLE -> AccessIssue.INACCESSIBLE
-                    QuayAccess.QUAY_ACCESS_ASSISTED_ON_NOTICE -> AccessIssue.BOOK
-                    QuayAccess.QUAY_ACCESS_ASSISTED -> AccessIssue.STAFF
-                    else -> AccessIssue.BOARDING_UNKNOWN
-                }
-            AccessNotice(issue, quay.stationName)
+/** A through service has a single boarding even when it changes line. */
+internal fun List<Part.Ride>.boardingNotice(): AccessNotice? {
+    if (isEmpty()) return null
+    val access = JSONArray()
+    for (ride in this) {
+        access.put(
+            JSONObject()
+                .put("access", ride.from.quay.accessValue)
+                .put("aboard", ride.first.onboard)
+                .put("cancelled", ride.cancelled)
+                .put("skipped", ride.from.skipped),
+        )
+    }
+    val notice = Rules.ask(RuleName.JOURNEY, JSONObject().put("access", access)) as? JSONObject ?: return null
+    val issue =
+        when (notice.getString("kind")) {
+            "confirmed" -> return null
+            "inaccessible" -> AccessIssue.INACCESSIBLE
+            "booking" -> AccessIssue.BOOK
+            "staff" -> AccessIssue.STAFF
+            else -> AccessIssue.BOARDING_UNKNOWN
         }
-        is Part.Foot ->
+    return AccessNotice(issue, this[notice.getInt("ride")].from.quay.stationName)
+}
+
+internal fun List<Part>.accessNotice(): AccessNotice? {
+    val boarding = filterIsInstance<Part.Ride>().boardingNotice()
+    val walking =
+        filterIsInstance<Part.Foot>().mapNotNull { part ->
             with(part.walk) {
                 val doorIssue = doorAccessIssue
                 when {
@@ -78,9 +94,9 @@ internal fun List<Part>.accessNotice(): AccessNotice? = mapNotNull { part ->
                     else -> null
                 }
             }
-    }
+        }
+    return (walking + listOfNotNull(boarding)).maxByOrNull { it.issue.ordinal }
 }
-    .maxByOrNull { it.issue.ordinal }
 
 /** Do not repeat warnings about the same door on every connection. They belong on that walk. */
 internal fun Journey.rowAlert(firstRide: Int?): JourneyAlert? =

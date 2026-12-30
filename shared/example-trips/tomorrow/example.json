@@ -105,12 +105,8 @@
           },
           "timetableOnly": true
         }
-      ]
-    }
-  },
-  "own": {
-    "ios": {
-      "opened.day": "Tomorrow"
+      ],
+      "day": "Tomorrow"
     }
   }
 }

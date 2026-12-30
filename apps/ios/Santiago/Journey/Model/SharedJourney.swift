@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 
 // A journey as a link or a saved entry holds it (apps/web/src/shared-journey.ts): both ends, the vias, the time asked for and
-// the exact rides, so it can be found again. Everything read goes through `validated()`.
+// the exact rides, so it can be found again. Standalone records go through `validated()`. Rust checks the records in a saved book.
 
 /// One end of a trip, or its via: what it is called and where it is.
 nonisolated struct JourneyEnd: Hashable, Codable, Sendable {
@@ -223,28 +223,20 @@ nonisolated struct SharedJourney: Hashable, Sendable {
 
     // MARK: Links
 
-    static let webApp = "https://justmycode37.github.io/Santiago-de-Claude/"
+    static let webApp = SharedPlace.webApp
 
     /// A preview path only on our engine. A fragment carries the complete trip when there are points on the map.
     static func previewKey(_ url: URL) -> String? {
-        guard url.absoluteString.hasPrefix(OwnServer.address + "/j/"),
-              let path = url.path(percentEncoded: true).wholeMatch(of: #//j/([0-9A-Za-z]{6,})/#) else { return nil }
-        if let key = url.fragment(percentEncoded: true), !key.isEmpty {
-            return key.wholeMatch(of: #/[0-9A-Za-z]{6,}/#) == nil ? nil : key
-        }
-        return String(path.1)
+        Rules.ask(.incoming, ["preview": ["url": url.absoluteString, "server": OwnServer.address]])
     }
 
-    /// Whether an address of the app may be a shared journey, readable or not (a damaged one is said to be): a preview path, six letters and digits or
-    /// more, or a link of before December 2026 (`isLink` of apps/web/src/shared-journey.ts).
     static func isLink(_ url: URL) -> Bool {
-        previewKey(url) != nil ||
-            url.fragment(percentEncoded: true)?.wholeMatch(of: #/r=.*|(?!settings$)[0-9A-Za-z]{6,}/#) != nil
+        IncomingLink.read(url)?.kind == "journey"
     }
 
     /// The short link, made on this device. A walk between pins stays in the website's fragment.
     var link: URL? {
-        Rules.ask("share", ["send": ["trip": LinkTrip(self)]], as: String.self)
+        Rules.ask(.share, ["send": ["trip": LinkTrip(self)]], as: String.self)
             .flatMap { URL(string: ($0.hasPrefix("/") ? OwnServer.address : Self.webApp) + $0) }
     }
 }
@@ -274,8 +266,9 @@ nonisolated struct LinkTrip: Codable, Hashable, Sendable {
     /// nil where it cannot be read.
     init?(link url: URL, now: Date) {
         struct Read: Encodable { var link: String, now: UInt32 }
-        guard let link = SharedJourney.previewKey(url) ?? url.fragment(percentEncoded: true), let trip = Rules.ask(
-            "share",
+        guard let target = IncomingLink.read(url), target.kind == "journey", let link = target.id,
+              let trip = Rules.ask(
+            .share,
             ["read": Read(link: link, now: now.kanteSeconds)],
             as: LinkTrip.self
         ) else { return nil }
@@ -329,9 +322,9 @@ nonisolated extension LinkTrip.End {
 nonisolated extension SharedJourney: Codable {
     private enum Key: String, CodingKey { case from, to, arriveBy, at, rides, description, via }
 
-    init(from decoder: Decoder) throws {
+    static func decodeFields(_ decoder: Decoder) throws -> SharedJourney {
         let c = try decoder.container(keyedBy: Key.self)
-        let s = SharedJourney(
+        return SharedJourney(
             from: try c.decode(JourneyEnd.self, forKey: .from),
             to: try c.decode(JourneyEnd.self, forKey: .to),
             arriveBy: try c.decode(Bool.self, forKey: .arriveBy),
@@ -340,6 +333,10 @@ nonisolated extension SharedJourney: Codable {
             description: try c.decodeIfPresent(String.self, forKey: .description),
             via: try c.decodeIfPresent(JourneyVia.self, forKey: .via)
         )
+    }
+
+    init(from decoder: Decoder) throws {
+        let s = try Self.decodeFields(decoder)
         guard let v = s.validated() else { throw DecodingError.dataCorrupted(.init(
             codingPath: c.codingPath,
             debugDescription: "no journey"

@@ -13,7 +13,7 @@ nonisolated struct LastConnection: Sendable {
 
     static func evening(of t: Date) -> String? {
         let hour = SwissTime.calendar.component(.hour, from: t)
-        let hours: Hours? = Rules.ask("now", ["hours": ["hour": hour]])
+        let hours: Hours? = Rules.ask(.now, ["hours": ["hour": hour]])
         return hours?.evening.flatMap { day(SwissTime.date(t), $0) }
     }
 
@@ -23,7 +23,7 @@ nonisolated struct LastConnection: Sendable {
     }
 
     static func night(_ date: String) -> Night? {
-        guard let hours: Hours = Rules.ask("now", ["hours": [String: Int]()]),
+        guard let hours: Hours = Rules.ask(.now, ["hours": [String: Int]()]),
               let next = day(date, 1),
               let start = SwissTime.moment(date: date, time: hours.end),
               let end = SwissTime.moment(date: next, time: hours.end), start < end,
@@ -72,7 +72,7 @@ nonisolated struct LastConnection: Sendable {
             },
             night: ["start": Int(span.lowerBound.kanteSeconds), "end": Int(span.upperBound.kanteSeconds), "page": page]
         )
-        let choice: Choice? = Rules.ask("now", ["pick": pick])
+        let choice: Choice? = Rules.ask(.now, ["pick": pick])
         return (choice?.index.map { going[$0] }, choice?.earlier == true)
     }
 }

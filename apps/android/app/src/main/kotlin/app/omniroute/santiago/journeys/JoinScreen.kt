@@ -142,7 +142,7 @@ private fun JoinSheet(model: Planner, friend: Journey, from: Place?, to: Place, 
                 JoinStart(model, here, close) { start = it }
             } else
                 key(origin) {
-                    val local = model.client.sides?.local
+                    val local = model.client.local
                     val opened = local?.opened?.collectAsStateWithLifecycle()?.value ?: 0
                     var attempt by remember { mutableIntStateOf(0) }
                     var options by remember(attempt) { mutableStateOf<List<JoinOption>?>(null) }

@@ -188,6 +188,7 @@ fun JourneyDetails(
     fare: (@Composable () -> Unit)? = null,
     onJoin: (() -> Unit)? = null,
     sharedJourney: Boolean = false,
+    maxWalkMin: Int? = null,
 ) {
     val kj = kjColors()
     val reducedMotion = reduceJourneyMotion()
@@ -298,13 +299,19 @@ fun JourneyDetails(
         if (outdoor != null) {
             " · " + phrase("{1} min outside", (outdoor.seconds / 60).roundToInt())
         } else ""
-    val nights = swissDate(journey.shownArr).toEpochDay() - swissDate(journey.dep).toEpochDay()
+    val today = swissDate(now.toInt())
+    val summary = remember(journey, today, hasMissed) { journey.summary(today, rides, changes, hasMissed) }
+    val nights = summary.nights
 
-    val firstDep = journey.firstDepartureEpoch()
-    val gone = !aboard && (firstDep - now) < -45
+    val departure = remember(journey, now) { journey.departureState(now) }
+    val gone = departure.gone
     val delay = journey.startDelay()
     val leftOut = journey.leftOut
     val disruptedHeader = journey.cancelled || hasMissed || leftOut != null
+    val progress =
+        remember(rides, now, gone, ended, disruptedHeader) {
+            if (gone && !ended && !disruptedHeader) rideProgress(rides, now) else null
+        }
     val headerActText =
         when {
             ended -> tr("This journey has ended")
@@ -320,19 +327,21 @@ fun JourneyDetails(
                     } ?: tr("Missed connection")
             leftOut != null -> phrase("{1} no longer stops at {2}", lineLabel(leftOut.first.line), leftOut.second)
             aboard && firstRide != null -> phrase("On board · get off at {1}", firstRide.to.quay.stationName)
-            else -> departureMessage(journey, now)
+            progress != null -> progress.message()
+            else -> departure.message()
         }
     val headerActColor =
         when {
             ended -> kj.ink3
             disruptedHeader -> kj.alarm
+            progress != null -> kj.ink
             gone -> kj.ink3
             aboard -> kj.ok
             delay != null && delay > 0 -> kj.alarm
             delay != null -> kj.ok
             else -> kj.ink
         }
-    val headerActWeight = if (ended || gone) FontWeight.Normal else FontWeight.Bold
+    val headerActWeight = if (ended || (gone && progress == null)) FontWeight.Normal else FontWeight.Bold
 
     val resolvedActions = rememberFooterActions(actions, ridesEmpty, saved, ended, following, canStart)
     val activeFare = fare?.takeIf { !ridesEmpty }
@@ -498,6 +507,14 @@ fun JourneyDetails(
                                         verticalArrangement = Arrangement.spacedBy(2.dp),
                                         itemVerticalAlignment = Alignment.Bottom,
                                     ) {
+                                        if (summary.showDay) {
+                                            Text(
+                                                dayLabel(swissDate(journey.dep), today),
+                                                color = kj.ink,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
                                         Row(verticalAlignment = Alignment.Bottom) {
                                             val cancelledHeader = journey.cancelled && !aboard
                                             Text(
@@ -601,6 +618,7 @@ fun JourneyDetails(
                                         if (platCall != null) {
                                             PlatformBadge(
                                                 call = platCall,
+                                                sectors = summary.sectors,
                                                 long = false,
                                                 bold = false,
                                                 fontSize = 14.sp,
@@ -673,6 +691,14 @@ fun JourneyDetails(
                                         verticalArrangement = Arrangement.spacedBy(2.dp),
                                         itemVerticalAlignment = Alignment.Bottom,
                                     ) {
+                                        if (summary.showDay) {
+                                            Text(
+                                                dayLabel(swissDate(journey.dep), today),
+                                                color = kj.ink,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
                                         Row(verticalAlignment = Alignment.Bottom) {
                                             val cancelledHeader = journey.cancelled && !aboard
                                             Text(
@@ -772,6 +798,7 @@ fun JourneyDetails(
                                                 if (platCall != null) {
                                                     PlatformBadge(
                                                         call = platCall,
+                                                        sectors = summary.sectors,
                                                         long = true,
                                                         bold = false,
                                                         fontSize = 15.sp,
@@ -950,6 +977,7 @@ fun JourneyDetails(
                                             previous = parts.getOrNull(i - 1) as? Part.Ride,
                                             next = parts.getOrNull(i + 1) as? Part.Ride,
                                             long = part.index in longWalkLegs,
+                                            maxWalkMin = maxWalkMin,
                                             stepFree = stepFree,
                                             transfer = inlineTransfer != null || transfer != null,
                                             warnings = alerts.byWalk[part.index].orEmpty(),

@@ -7,13 +7,13 @@ nonisolated struct NowPin: Codable, Hashable, Sendable {
     var p: HistoryPlace?
 
     init(_ t: NowTarget) {
-        (kind, p) = (t.kind, t.kind == .route ? t.to.rounded.cleaned(origins: SavedLog.origins) : nil)
+        (kind, p) = (t.kind, t.kind == .route ? t.to.cleaned(saved: true) : nil)
     }
 
     /// The pin if it is as a stored one must be.
     var sanitized: NowPin? {
         var pin = self
-        pin.p = kind == .route ? p?.cleaned(origins: SavedLog.origins) : nil
+        pin.p = kind == .route ? p?.cleaned(saved: true) : nil
         return kind == .route && pin.p == nil ? nil : pin
     }
 

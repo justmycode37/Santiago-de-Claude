@@ -4,21 +4,25 @@ import SwiftUI
 struct CoachOrderView: View {
     let query: CoachQuery
 
-    @Environment(AppModel.self) private var app
     @State private var model = CoachOrderModel()
     @State private var round = 0
 
+    private struct Request: Equatable {
+        var query: CoachQuery
+        var round: Int
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let order = model.order { shown(order, now: AppClock.now) } else { waiting("Loading coach order…") }
+            if let order = model.order { shown(order) } else { waiting("Loading coach order…") }
         }
         .font(.subheadline)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: "\(query.hashValue)|\(round)") { await model.run(query) }
+        .task(id: Request(query: query, round: round)) { await model.run(query) }
     }
 
-    @ViewBuilder private func shown(_ order: CoachOrder, now: Date) -> some View {
-        if order.isNothing(now: now) {
+    @ViewBuilder private func shown(_ order: CoachOrder) -> some View {
+        if order.isNothing {
             Text(verbatim: CoachOrder.nothing).foregroundStyle(.secondary)
         } else {
             if let s = order.section {
@@ -28,11 +32,11 @@ struct CoachOrderView: View {
                 )
             }
             WrapLayout(spacing: 10, lineSpacing: 4) {
-                Text(verbatim: order.caption(now: now, retrying: model.retrying)).foregroundStyle(.secondary).fixedSize(
+                Text(verbatim: order.caption(retrying: model.retrying)).foregroundStyle(.secondary).fixedSize(
                     horizontal: false,
                     vertical: true
                 )
-                if !model.retrying, order.missing == .failed || order.missing == .pending { again }
+                if !model.retrying, order.retries { again }
             }
             if let coaches = order.coaches { CoachStrip(cars: StationRide.row(coaches)) }
             if let crowd = order.crowd {
@@ -41,13 +45,6 @@ struct CoachOrderView: View {
                     if let n = crowd.first { CrowdWord(name: String(localized: "1st", comment: "1st class"), level: n) }
                     if let n = crowd
                         .second { CrowdWord(name: String(localized: "2nd", comment: "2nd class"), level: n) }
-                }
-            } else if order.crowdFailed {
-                if model.retrying { waiting("Loading crowding…") } else {
-                    WrapLayout(spacing: 10, lineSpacing: 4) {
-                        Text("Crowding couldn’t be loaded").foregroundStyle(.secondary)
-                        if order.missing != .failed, order.missing != .pending { again }
-                    }
                 }
             } else {
                 Text("No crowding forecast for this train").foregroundStyle(.secondary)

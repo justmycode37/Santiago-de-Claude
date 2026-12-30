@@ -24,7 +24,8 @@
           "S12"
         ],
         "boards": "23:46",
-        "platform": "Platform 43/44"
+        "platform": "Platform 43/44",
+        "nights": "+1"
       },
       {
         "says": "Leave in 16 min",
@@ -36,7 +37,8 @@
           "S7"
         ],
         "boards": "23:49",
-        "platform": "Platform 41/42"
+        "platform": "Platform 41/42",
+        "nights": "+1"
       },
       {
         "says": "Leave in 19 min",
@@ -50,7 +52,9 @@
           "S7"
         ],
         "boards": "23:54",
-        "platform": "Platform 34"
+        "platform": "Platform 34",
+        "nights": "+1",
+        "gap": "6 min"
       },
       {
         "day": "Tomorrow",
@@ -131,16 +135,8 @@
           },
           "timetableOnly": true
         }
-      ]
-    }
-  },
-  "own": {
-    "android": {
-      "trips.0.nights": "+1",
-      "trips.1.nights": "+1",
-      "trips.2.nights": "+1",
-      "trips.2.gap": "6 min",
-      "opened.nights": "+1"
+      ],
+      "nights": "+1"
     }
   }
 }

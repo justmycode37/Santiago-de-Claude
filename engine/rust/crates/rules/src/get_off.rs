@@ -25,8 +25,11 @@ const LATE_S: f64 = 90.0;
 pub enum Question {
     /// What is to be booked, said or taken back.
     Sync(Sync),
+    Due(Sync),
     /// Nothing is followed any more.
-    Stop { state: Option<State> },
+    Stop {
+        state: Option<State>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -59,34 +62,34 @@ struct Ride {
 /// What is known of a ride that they are to get off.
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Look {
-    key: String,
+pub(super) struct Look {
+    pub(super) key: String,
     /// When the vehicle is expected at the stop.
-    arrives: f64,
+    pub(super) arrives: f64,
     /// It is wanted, and still ahead of them; they were on it, and have got off at its stop.
-    is_ahead: bool,
+    pub(super) is_ahead: bool,
     #[serde(default)]
-    was_on: bool,
+    pub(super) was_on: bool,
     /// The vehicle is known to stand at their stop.
     #[serde(default)]
-    is_there: bool,
+    pub(super) is_there: bool,
     /// By its place it is far from there still.
     #[serde(default)]
-    is_far: bool,
+    pub(super) is_far: bool,
     /// By a fix of this moment.
-    seen: Option<Seen>,
+    pub(super) seen: Option<Seen>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
-struct Seen {
+pub(super) struct Seen {
     /// Metres left to their stop, and how fast it goes (m/s).
-    left: f64,
+    pub(super) left: f64,
     #[serde(default)]
-    speed: f64,
+    pub(super) speed: f64,
     /// How fast it goes from the stop before theirs to theirs, all in all.
-    usual: Option<f64>,
+    pub(super) usual: Option<f64>,
     /// For how long (s) a train has stood of which its own tracker knows nothing.
-    stood: Option<f64>,
+    pub(super) stood: Option<f64>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -104,6 +107,24 @@ enum Order {
 
 pub fn answer(q: Question) -> Value {
     let (state, orders) = match q {
+        Question::Due(q) => {
+            // When a platform was asleep, discard obsolete alarms before syncing
+            // the book. A late alarm remains valid when the vehicle is still close.
+            let mut state = q.state.unwrap_or_default();
+            let mut due = vec![];
+            for l in q.looks {
+                let Some(r) = state.0.get(&l.key) else { continue };
+                if !l.is_ahead || r.is_off || r.came.is_some() || r.fire > q.now {
+                    continue;
+                }
+                if q.now - r.fire <= 3. || !l.is_far && l.arrives - q.now < 10. && q.now - l.arrives <= LATE_S {
+                    due.push(l.key)
+                } else {
+                    state.0.remove(&l.key);
+                }
+            }
+            return json!({"state":state,"due":due});
+        }
         Question::Sync(q) => {
             let mut state = q.state.unwrap_or_default();
             let orders = state.sync(q.looks, q.is_anew, q.now);
@@ -119,7 +140,7 @@ pub fn answer(q: Question) -> Value {
 
 impl Look {
     /// One that waits at the lights before it is not there, whatever its times say; one that brakes some ten seconds from there is.
-    fn measured(mut self, now: f64) -> Self {
+    pub(super) fn measured(mut self, now: f64) -> Self {
         if let Some(Seen { left, speed, usual, stood }) = self.seen {
             // (within its own length of their stop, from its time on: in its last coach they are far behind the stop's point)
             let stands = stood.is_some_and(|s| s >= STANDS_S) && left < STANDS_M && now >= self.arrives;

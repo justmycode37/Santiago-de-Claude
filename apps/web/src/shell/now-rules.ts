@@ -1,6 +1,10 @@
 // What the page Now says and when it asks, by the iPhone app's rules (Now/Model/ of apps/ios/Santiago). Nothing of the page in here; times are Unix seconds.
 import { distM } from '../geo.ts';
 import { nearbyServices, type BoardDeparture } from '../engine-departures.ts';
+import { homeReminder } from '../reminders.ts';
+import { RefreshFlow } from '../refresh-flow.ts';
+import { PlanFlow } from '../plan-flow.ts';
+import { rulesNow } from '../rules.ts';
 import { swissDayLabel } from '../swiss-time.ts';
 export interface NowLine {
   category: string;
@@ -20,31 +24,23 @@ export interface NowOption {
 
 /** Under so many seconds late it can still be reached. */
 export const GRACE_S = 30;
-/** Further than this from where it was asked it is asked again: "Leave in" counts the walk to the stop. */
-export const MOVED_M = 200;
-const FRESH_S = 90,
-  REST_S = 20,
-  MOVING_REST_S = 15;
 export const isWalk = (o: NowOption) => !o.line;
-/** Seen at `now`: a walk starts then and arrives later by as much. */
-const seen = (o: NowOption, now: number): NowOption =>
-  isWalk(o) && o.leave < now ? { ...o, leave: now, arrive: now + o.arrive - o.leave } : o;
-/** The one to take now: of those that can still be reached the first to arrive, and of two that arrive together the later start. `i`: which of `all`. */
+const times = (all: readonly NowOption[]) => all.map((o) => ({ leave: o.leave, arrive: o.arrive, walk: isWalk(o) }));
+interface Choice {
+  index: number;
+  leave: number;
+  arrive: number;
+}
+const chosen = (all: readonly NowOption[], { index, leave, arrive }: Choice): NowOption => ({
+  ...all[index],
+  leave,
+  arrive,
+});
 export function nextOption(all: readonly NowOption[], now: number): (NowOption & { i: number }) | null {
-  return all
-    .map((o, i) => ({ ...seen(o, now), i }))
-    .filter((o) => o.leave >= now - GRACE_S)
-    .reduce<(NowOption & { i: number }) | null>(
-      (a, b) => (a && (a.arrive - b.arrive || b.leave - a.leave) <= 0 ? a : b),
-      null,
-    );
+  const choice = rulesNow()?.<{ choice: Choice | null }>('now', { options: { now, ways: times(all) } }).choice;
+  return choice ? { ...chosen(all, choice), i: choice.index } : null;
 }
-/** Whole minutes until it is time to leave, rounded down: nobody is told a minute they do not have. Counted to the minute it is in, so that every
-    countdown steps as the clock does. null an hour or more before, when the time of day says more. */
-export function minutesTo(leave: number, now: number): number | null {
-  const s = Math.floor(leave / 60) * 60 - now;
-  return s >= 3600 ? null : Math.max(0, Math.floor(s / 60));
-}
+export { minutesTo } from '../reminders.ts';
 /** The day of a time of day that is not today's: "tomorrow". */
 export const otherDay = (t: number, now: number): string | null =>
   ((day) => (day === 'Today' ? null : day === 'Tomorrow' ? 'tomorrow' : day))(swissDayLabel(t * 1000, now * 1000));
@@ -58,11 +54,8 @@ export function isDue(
     now,
   }: { asked: number | null; tried?: number | null; moved?: number | null; now: number },
 ): boolean {
-  if (moved != null && moved > MOVED_M && (tried == null || Math.abs(now - tried) >= MOVING_REST_S)) return true;
-  if (tried != null && Math.abs(now - tried) < REST_S) return false;
-  // (the clock can be set back; and where there was no way at all, not at every look)
   return (
-    asked == null || Math.abs(now - asked) >= FRESH_S || (all.length > 0 && !nextOption(all, now) && now - asked >= 5)
+    rulesNow()?.<{ due: boolean }>('now', { options: { now, ways: times(all), asked, tried, moved } }).due ?? false
   );
 }
 
@@ -124,8 +117,6 @@ export type NowNote = { why: 'old' | 'offline' | 'failed'; asked: number };
 export type NowShown =
   | { says: 'finding' | 'notFound' | 'rough' | 'searching' | 'noWay' | 'offline' | 'failed' }
   | { says: 'option'; option: NowOption; i: number; note: NowNote | null; dim: boolean };
-const SHOWN_FRESH_S = 180,
-  FAR_M = 1000;
 /** `asked`: when the answer came, and `from` where it was asked; `failed`: it is said that the last tries had none; `here`: known well enough. */
 export function shownOf(
   options: readonly NowOption[],
@@ -147,65 +138,85 @@ export function shownOf(
     now: number;
   },
 ): NowShown {
-  const unknown: NowShown = { says: place.is === 'rough' ? 'rough' : place.is === 'missing' ? 'notFound' : 'finding' };
-  // (lost a while ago, in a station's hall: an answer from there still counts while the circle holds that place)
-  if (!here && place.is === 'rough' && (!from || distM(place.at, from) > place.within)) return { says: 'rough' };
-  const away = here && from ? distM(here, from) : 0,
-    next = asked != null && away < FAR_M ? nextOption(options, now) : null;
-  if (asked != null && next) {
-    const why = !online ? 'offline' : failed ? 'failed' : !here || Math.abs(now - asked) > SHOWN_FRESH_S ? 'old' : null,
-      { i, ...option } = next;
-    return {
-      says: 'option',
-      option,
-      i,
-      note: why && { why, asked },
-      dim: away > MOVED_M || (!here && place.is === 'rough'),
-    };
-  }
-  if (!online) return { says: 'offline' };
-  if (!here) return unknown;
-  return { says: failed ? 'failed' : asked != null && !options.length && away <= MOVED_M ? 'noWay' : 'searching' };
+  const shown = {
+    place: place.is,
+    known: !!here,
+    precise: true,
+    offset: place.is === 'rough' && from ? distM(place.at, from) : null,
+    within: place.is === 'rough' ? place.within : null,
+    online,
+    failed,
+  };
+  type Reading =
+    | Exclude<NowShown, { says: 'option' }>
+    | { says: 'option'; choice: Choice; why: NowNote['why'] | null; dim: boolean };
+  const reading = rulesNow()?.<Reading>('now', {
+    options: { now, ways: times(options), asked, moved: here && from && distM(here, from), shown },
+  });
+  if (!reading) return { says: 'failed' };
+  if (reading.says !== 'option') return reading;
+  const { choice, why, dim } = reading;
+  return {
+    says: 'option',
+    option: chosen(options, choice),
+    i: choice.index,
+    note: why && asked != null ? { why, asked } : null,
+    dim,
+  };
 }
 
-// A question without an answer
-/** The pauses before it is asked again by itself, and at how many failures in a row that is said. Then the page's usual rhythm. */
-const RETRY_S = [2, 6],
-  SAID_AT = 2;
-/** The questions of a page by id. A first failure is no news: a page that stood still for a moment also misses an answer that had come.
-    `passes`: may it be another answer in a moment (a refusal stays one). `secs`: a clock that only runs forward. */
-export function questions({ secs, passes }: { secs: () => number; passes: (e: unknown) => boolean }) {
-  const all = new Map<string, { turn: number; failed: number; again: number }>();
-  const of = (id: string) => all.get(id) ?? all.set(id, { turn: 0, failed: 0, again: Infinity }).get(id)!;
+// Each card owns its local query. Closing the card also stops any engine retries.
+export function cardPlan(signal?: AbortSignal) {
+  const flow = new PlanFlow();
+  signal?.throwIfAborted();
+  signal?.addEventListener('abort', () => flow.cancel(), { once: true });
+  return flow;
+}
+
+// One slot per card, including separate retry clocks for nearby stops.
+export function questions({
+  secs,
+  passes,
+  kind = 'now',
+}: {
+  secs: () => number;
+  passes: (e: unknown) => boolean;
+  kind?: 'now' | 'saved' | 'nearby';
+}) {
+  const all = new Map<string, RefreshFlow>();
+  const of = (id: string) => all.get(id) ?? all.set(id, new RefreshFlow(kind, secs)).get(id)!;
   return {
-    /** The answer; null: none, or a newer question was asked meanwhile. */
-    async ask<T>(id: string, question: () => Promise<T>): Promise<{ answer: T } | null> {
-      const q = of(id),
-        turn = ++q.turn;
-      q.again = Infinity;
+    async ask<T>(
+      id: string,
+      question: (signal: AbortSignal) => Promise<T>,
+      keep?: () => boolean,
+    ): Promise<{ answer: T; store?: boolean } | null> {
+      const request = of(id).start({ force: true });
+      if (!request) return null;
       try {
-        const answer = await question();
-        return turn === q.turn && all.get(id) === q ? ((q.failed = 0), { answer }) : null;
+        const answer = await question(request.signal);
+        const result = request.finish(true, { allowStore: keep?.() });
+        return result?.replace ? { answer, ...(keep && { store: result.store }) } : null;
       } catch (e) {
-        if (turn !== q.turn) return null;
-        q.failed = passes(e) ? q.failed + 1 : Math.max(q.failed + 1, SAID_AT);
-        q.again = passes(e) && q.failed <= RETRY_S.length ? secs() + RETRY_S[q.failed - 1] : Infinity;
+        request.finish(false, { refused: !passes(e) });
         return null;
       }
     },
-    isFailing: (id: string) => !!all.get(id)?.failed,
-    /** Without a connection there is nothing to wait for. */
-    isSaid: (id: string, online = true) => {
-      const n = all.get(id)?.failed ?? 0;
-      return n >= SAID_AT || (n > 0 && !online);
-    },
-    isDue: (id: string) => (all.get(id)?.again ?? Infinity) <= secs(),
-    /** Seconds until the first of them is asked again. */
-    next: (ids: readonly string[]) =>
-      Math.max(0, Math.min(...ids.map((id) => all.get(id)?.again ?? Infinity)) - secs()),
+    isFailing: (id: string) => !!all.get(id)?.view()?.state.failed,
+    isSaid: (id: string, online = true) => all.get(id)?.view({ offline: !online })?.said ?? false,
+    isDue: (id: string) => all.get(id)?.view()?.retryIn === 0,
+    due: (id: string, due: boolean, online: boolean, reconnect = false, force = false) =>
+      of(id).view({ due, offline: !online, reconnect, force })?.wait === 0,
+    next: (ids: readonly string[]) => Math.min(...ids.map((id) => all.get(id)?.view()?.retryIn ?? Infinity)),
+    cancel: () => [...all].flatMap(([id, q]) => (q.cancel() ? [id] : [])),
     forget: (id?: string) => {
-      if (id == null) all.clear();
-      else all.delete(id);
+      if (id == null) {
+        for (const q of all.values()) q.cancel();
+        all.clear();
+      } else {
+        all.get(id)?.cancel();
+        all.delete(id);
+      }
     },
   };
 }
@@ -314,8 +325,7 @@ export const stillGood = (all: Record<string, Answer>, now: number, old = true):
   );
 
 // The boards of the stops nearby
-export const BOARD_S = 30,
-  BOARD_LATE_S = 30;
+export const BOARD_S = 30;
 export interface NearbyBoard {
   departures: BoardDeparture[];
   at: number;
@@ -336,13 +346,14 @@ export const boardNext = (b: NearbyBoard, now: number) => [
   ...nearbyServices(b.departures, (now - GRACE_S) * 1000).values(),
 ];
 export function boardShown(b: NearbyBoard | null | undefined, failed: boolean, now: number): BoardShown {
-  const lacking: BoardShown = failed ? { is: 'unavailable' } : { is: 'loading' };
-  if (!b) return lacking;
-  const old = failed || !!b.isKept || Math.abs(now - b.at) > BOARD_S + BOARD_LATE_S,
-    list = boardNext(b, now);
-  if (list.length) return { is: 'departures', list, asOf: old ? b.at : null };
-  // (an old board that has run out says nothing about what leaves now)
-  return old ? lacking : { is: 'none' };
+  const list = b ? boardNext(b, now) : [];
+  const status = rulesNow()?.<{ kind: BoardShown['is']; old: boolean }>('board', {
+    nearby: { age: b ? now - b.at : null, every: BOARD_S, kept: !!b?.isKept, failed, count: list.length },
+  });
+  if (!status) return { is: 'loading' };
+  return status.kind === 'departures'
+    ? { is: 'departures', list, asOf: status.old && b ? b.at : null }
+    : { is: status.kind };
 }
 
 /** When the page is drawn again by itself: just after the minute, where every countdown steps, or when something shown has gone. */
@@ -359,7 +370,8 @@ export function lastWaySays(
   ride: number,
   now: number,
 ): { says: 'by' | 'left'; t: number } | { says: 'in'; min: number } | { says: 'now' } {
-  if (ride <= now) return { says: 'left', t: ride };
-  const min = leave - now <= 1800 ? minutesTo(leave, now) : null;
+  const reminder = homeReminder(leave, ride, now);
+  if (reminder?.gone) return { says: 'left', t: ride };
+  const min = reminder?.minutes;
   return min == null ? { says: 'by', t: leave } : min ? { says: 'in', min } : { says: 'now' };
 }

@@ -97,6 +97,7 @@ struct Make {
     gap: f64,
     rail: bool,
     road: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     doors: Vec<f64>,
     looks: Vec<Look>,
     faces_up: bool,
@@ -390,5 +391,64 @@ impl Roster {
             .and_then(|op| find(Some(op), kind).or_else(|| (line.mode == 8).then(|| find(Some(op), "rail")).flatten()))
             .or_else(|| find(None, kind))
             .map_or(&[], |r| &r.r#use)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ask(input: Value) -> Value {
+        let answer = crate::answer(&json!({"formation":{"fleet":input}}).to_string());
+        let value: Value = serde_json::from_str(&answer).unwrap();
+        assert!(value.get("wrong").is_none(), "{answer}");
+        value["is"].clone()
+    }
+
+    #[test]
+    fn articulated_lengths_and_doors_are_measured_from_opposite_ends() {
+        let stock = |op: &str, name: &str| ask(json!({"make":{"line":{"mode":2,"operator":op,"name":name}}}));
+        let bern = stock("BERNMOBIL", "6");
+        let joints = bern["joints"].as_array().unwrap();
+        assert_eq!(joints.len(), 8);
+        assert!((joints[0].as_f64().unwrap() - joints[1].as_f64().unwrap() - 7.3).abs() < 1e-8);
+        assert!((joints[6].as_f64().unwrap() - joints[7].as_f64().unwrap() - 7.35).abs() < 1e-8);
+        assert!(bern["doors"].is_null());
+        assert_eq!(stock("BERNMOBIL", "9")["doors"][0], 2.2);
+        assert_eq!(stock("BVB", "16")["parts"].as_array().unwrap().len(), 5);
+        assert_eq!(stock("BVB", "8")["parts"].as_array().unwrap().len(), 7);
+        assert_eq!(ask(json!({"make":{"line":{"mode":3,"operator":"CarPostal"}}}))["length"], 12.);
+        assert_eq!(ask(json!({"make":{"line":{"mode":1,"category":"IC"}}}))["parts"].as_array().unwrap().len(), 12);
+    }
+
+    #[test]
+    fn shipped_roster_resolves_real_models_and_neutral_fallbacks() {
+        let vehicles = include_str!("../../../../../../data/vehicles3d/vehicles.json");
+        let table = include_str!("../../../../../../data/vehicles3d/fleet.json");
+        let cars: Value = serde_json::from_str(vehicles).unwrap();
+        let opened = ask(json!({"open":[vehicles,table]}));
+        let roster = &opened["id"];
+        assert!(opened["names"].as_array().unwrap().len() > 100);
+        let model =
+            |line: Value| ask(json!({"make":{"line":line,"roster":roster,"trip":"same","at":[46.9489,7.4391]}}));
+        let name = |m: &Value| cars["cars"][m["looks"][0]["car"].as_u64().unwrap() as usize]["id"].as_str().unwrap();
+        let poly = model(json!({"operator":"Poly-Bahn Zürich","mode":6,"name":"24","category":"FUN"}));
+        assert_eq!(name(&poly), "others-polybahn/car");
+        assert_eq!(poly["facesUp"], true);
+        for mode in 1..=10 {
+            let unknown = model(json!({"operator":"Nowhere Transport","mode":mode,"name":"1"}));
+            assert!(name(&unknown).starts_with("neutral-"));
+        }
+        for n in opened["names"].as_array().unwrap() {
+            let m = ask(json!({"formation":{"id":roster,"name":n}}));
+            let parts = m["parts"].as_array().unwrap();
+            assert_eq!(parts.len(), m["looks"].as_array().unwrap().len(), "{n}");
+            let len = m["length"].as_f64().unwrap();
+            assert!(len > 1. && len < 420., "{n}");
+            for d in m["doors"].as_array().into_iter().flatten() {
+                assert!((0.0..=len).contains(&d.as_f64().unwrap()), "{n}")
+            }
+        }
+        ask(json!({"close":roster}));
     }
 }

@@ -71,7 +71,7 @@ struct JourneyRow: View {
             .opacity(row.cancelled ? 1 : pale)
     }
     private var times: some View {
-        Text(line: "\(row.leave) – \(row.arrive)")
+        Text(line: "\(row.leave) – \(row.arrive)" + (row.nights.map { " " + $0 } ?? ""))
             .font(.title3.weight(.semibold)).monospacedDigit()
             .strikethrough(row.cancelled)
             .foregroundStyle(row.cancelled ? .secondary : .primary)
@@ -89,7 +89,8 @@ struct JourneyRow: View {
 
     /// "Direct · Board 19:07". A line breaks between the parts, not in one.
     private var words: some View {
-        let parts = [row.changes, row.boards.map { String(localized: "Board \($0)") }, row.guess].compactMap(\.self)
+        let parts = [row.changes, row.gap, row.boards.map { String(localized: "Board \($0)") }, row.guess]
+            .compactMap(\.self)
         return PartsText(parts.map { size.isAccessibilitySize ? $0 : $0.replacingOccurrences(of: " ", with: "\u{A0}") }
             .joined(separator: "\u{A0}· "))
             .foregroundStyle(.secondary).monospacedDigit().fixedSize(horizontal: false, vertical: true)
@@ -176,6 +177,18 @@ struct JourneyRowNotes: View {
                 .foregroundStyle(alert.severity == .severe ? Palette.alert : Palette.warn)
                 if row.isAlertTranslated { Text("Translated").font(.footnote).foregroundStyle(.secondary).fixedSize() }
             }
+        }
+        ForEach(row.warnings, id: \.self) { warning in
+            Label { Text(verbatim: warning).fixedSize(horizontal: false, vertical: true) } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+            }
+            .labelStyle(TightLabel()).font(.subheadline).foregroundStyle(Palette.warn)
+        }
+        if let notice = row.boardingNotice {
+            Label { Text(verbatim: notice.text).fixedSize(horizontal: false, vertical: true) } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+            }
+            .labelStyle(TightLabel()).font(.subheadline).foregroundStyle(notice.severe ? Palette.alert : Palette.warn)
         }
         if let stairs = row.stairs {
             Label { Text(verbatim: stairs).fixedSize(horizontal: false, vertical: true) } icon: {

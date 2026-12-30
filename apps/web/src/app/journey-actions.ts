@@ -1,3 +1,4 @@
+import { ticketNumber as sbbStopId } from '../station-identity.ts';
 import SERVER from '../../../../shared/server.json' with { type: 'json' };
 import { map } from './map.ts';
 import { showToast } from '../toast.ts';
@@ -41,8 +42,9 @@ import {
   type SharedJourney,
 } from '../shared-journey.ts';
 import { KANTE } from '../engine.ts';
+import { foregroundPlan } from '../plan-flow.ts';
 import type { TicketFare } from '../pricing-history.ts';
-import { connectionIn, fareShown, quoteIn, type FareRide } from '../fare-rules.ts';
+import { automaticQuote, fareShown, type FareRide } from '../fare-rules.ts';
 import { fareWords } from './fare-words.ts';
 import { loadRules, rulesNow } from '../rules.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
@@ -53,8 +55,7 @@ import { focusOn } from '../announce.ts';
 import { Mode, ll, type StopCall } from '../kante-api.ts';
 export type { WalkFacts } from './journey-notes.ts';
 
-const HEAD_SEL = 'h1, h2, [role="heading"], .jhead-times b',
-  FARE_API = 'https://transport.opendata.ch/v1/';
+const HEAD_SEL = 'h1, h2, [role="heading"], .jhead-times b';
 const rideSteps = () => journey.steps.filter((st): st is JourneyRideStep => st.type === 'ride');
 const flyClose = (center: LngLat) =>
   map.flyTo({ center, zoom: 18.5, bearing: 0, pitch: 0, padding: mapPadding(), duration: 700 });
@@ -155,7 +156,6 @@ export const swissTicketTime = (departure: string | number) =>
       .formatToParts(new Date(departure))
       .map((p) => [p.type, p.value]),
   );
-const sbbStopId = (id: string | null | undefined) => /^0?(\d{7})$/.exec(String(id || ''))?.[1];
 export function ticketLink() {
   const rides = rideSteps(),
     a = rides[0]?.s.from,
@@ -322,10 +322,14 @@ export function shareUrl(s: SharedJourney): string | null {
   return Object.assign(new URL(linkPage(location.href, window.APP_CONFIG?.appUrl)), { search: '', hash: path }).href;
 }
 const ticketQuotes = new WeakMap<Journey, Promise<TicketFare | null>>();
-export const ticketAmount = (amount: unknown): amount is number =>
-  typeof amount === 'number' && Number.isFinite(amount) && amount >= 0;
 /** Today's fare of exactly this journey, where transport.opendata.ch has it. */
 function quoteTicket(conn: Journey) {
+  const options = journey.options;
+  const access = () => ({
+    publicPlan: options?.request?.publicTrip === true && foregroundPlan.publicTrip,
+    current: journey.conn === conn && journey.options === options && options?.list.includes(conn) === true,
+    held: !!options?.request?.choose?.wanted || !!journey.join || isOnboard(conn),
+  });
   if (ticketQuotes.has(conn)) return ticketQuotes.get(conn)!;
   const time = (c: StopCall, arr?: boolean) => Date.parse(callIso(c, arr) ?? '') / 1000;
   const rides: FareRide[] = conn.parts.filter(isRide).flatMap((ride) =>
@@ -337,29 +341,7 @@ function quoteTicket(conn: Journey) {
       category: leg.line?.category || '',
     })),
   );
-  const req = (async () => {
-    if (!rides.length || !rides.every((r) => r.from && r.to && Number.isFinite(r.dep) && Number.isFinite(r.arr)))
-      return null;
-    const signal = AbortSignal.timeout?.(10000),
-      p = swissTicketTime(rides[0].dep * 1000);
-    const params = new URLSearchParams({
-      from: rides[0].from,
-      to: rides.at(-1)!.to,
-      date: `${p.year}-${p.month}-${p.day}`,
-      time: `${p.hour}:${p.minute}`,
-      limit: '5',
-    });
-    const [list] = await Promise.all([fetch(`${FARE_API}connections?${params}`, { signal }), loadRules()]),
-      body = list.ok ? await connectionIn(await list.text(), rides) : null;
-    if (!body) return null;
-    const fare = await fetch(`${FARE_API}fare`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-      signal,
-    });
-    return fare.ok ? quoteIn(await fare.text()) : null;
-  })().catch(() => null);
+  const req = automaticQuote(rides, access).catch(() => null);
   return ticketQuotes.set(conn, req).get(conn)!;
 }
 export function fareRow(hasTicket: boolean): FareRow | null {

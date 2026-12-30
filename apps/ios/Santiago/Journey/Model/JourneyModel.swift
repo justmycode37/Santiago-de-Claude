@@ -35,7 +35,7 @@ nonisolated extension Kante_V1_StopCall {
     var stopName: String { quay.stationName }
 
     /// The station's UIC number ("8507000") as SBB and the 3D models know it; else the engine's own id.
-    var uic: String { Station.uic(of: quay.stationID) ?? quay.stationID }
+    var uic: String { Station.uic(of: quay) ?? quay.stationID }
 
     /// Minutes late, as the two times are shown (the planned one and these make the expected one; 0 without a forecast beside the timetable's): an extra journey's live time with no timetable
     /// time to be late against is not one.
@@ -61,22 +61,6 @@ nonisolated extension Kante_V1_StopCall {
             if old.hasDep { dep = old.dep } else { clearDep() }
             if old.hasAimedDep { aimedDep = old.aimedDep } else { clearAimedDep() }
         }
-    }
-}
-
-nonisolated enum Station {
-    /// "st:Parentch:1:sloid:7000" → "8507000".
-    static func uic(of stationID: String) -> String? {
-        let prefix = "st:Parentch:1:sloid:"
-        guard stationID.hasPrefix(prefix), let n = Int(stationID.dropFirst(prefix.count)),
-              n < 100_000 else { return nil }
-        return String(8_500_000 + n)
-    }
-
-    /// 8507000 → "st:Parentch:1:sloid:7000"; nil for anything but a Swiss UIC number.
-    static func id(uic: String) -> String? {
-        guard let n = Int(uic), n > 8_500_000, n < 8_600_000 else { return nil }
-        return "st:Parentch:1:sloid:\(n - 8_500_000)"
     }
 }
 
@@ -247,7 +231,8 @@ nonisolated struct JourneyRide: Sendable {
         let q = stops[k].quay
         return PlatformPoint(coordinate: q.pos.coordinate, quay: q.id, edge: stops[k].hasExactEdge
             ? .init(ref: q.label, level: q.hasLevel ? Double(q.level) : nil, side: q.hasSide ? q.side.text : "") : nil,
-            travel: k == 0 && legs[0].hasBearing ? Double(legs[0].bearing) : nil)
+            travel: k == 0 && legs[0].hasBearing ? Double(legs[0].bearing) : nil,
+            endpoint: WalkEndpoint(q))
     }
 
     /// The legs where the vehicle goes on as another line or to another place while you stay on board.
@@ -288,9 +273,23 @@ nonisolated struct PlatformPoint: Sendable {
     var travel: Double?
     var level: Double { edge?.level ?? 0 }
 
-    func isSameEdge(as o: PlatformPoint) -> Bool {
-        edge?.ref == o.edge?.ref && edge?.level == o.edge?.level && quay == o
-            .quay
+    var endpoint: WalkEndpoint
+}
+
+/// A copy of the facts the Rust station rules compare when a live call replaces a planned one.
+nonisolated struct WalkEndpoint: Encodable, Hashable, Sendable {
+    enum Revision: String, Decodable { case same, refresh, platform }
+    var id: String, stationId: String, sloid: String, label: String, sectors: String
+    var level: Float?, pos: [Double]?
+    init(_ q: Kante_V1_Quay) {
+        id = q.id; stationId = q.stationID; sloid = q.sloid; label = q.label; sectors = q.sectors
+        level = q.hasLevel ? q.level : nil
+        pos = q.hasPos && q.precision == .edge ? [Double(q.pos.latE7) / 1e7, Double(q.pos.lonE7) / 1e7] : nil
+    }
+
+    func revision(from was: Self) -> Revision {
+        if self == was { return .same }
+        return Rules.ask(.ways, ["revision": ["was": was, "now": self]]) ?? .refresh
     }
 }
 
@@ -313,8 +312,8 @@ nonisolated struct Journey: Identifiable, Sendable {
     var api: Kante_V1_Journey
     /// It as it was planned, for asking what it says now (`asked`): also where they have taken another vehicle since.
     var held: Kante_V1_HeldJourney
-    /// Only a fresh station search grants this. A saved or onboard journey can have the very same ID and rides.
-    var allowsPublicRefresh = false
+    /// Only a newly planned station journey carries this provenance. Rides and IDs can match a saved or onboard journey.
+    var fromPublicPlan = false
     /// What the engine said of it last, where `api.said` goes by the place of the vehicle they are in (`RideLive.engine`).
     var engineSaid: Kante_V1_JourneySaid?
     /// Its legs as the trip is shown, in order.

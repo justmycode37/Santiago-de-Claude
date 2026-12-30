@@ -5,6 +5,7 @@ import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.NOT_READY
 import app.omniroute.santiago.kante.PATHS_NOT_READY
+import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.asOriginRef
 import app.omniroute.santiago.kante.asRef
@@ -28,7 +29,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private fun rule(name: String, value: Any) =
-    Rules.ask("join", JSONObject().put(name, value)) ?: throw IOException("Join rules unavailable")
+    Rules.ask(RuleName.JOIN, JSONObject().put(name, value)) ?: throw IOException("Join rules unavailable")
 
 private fun fields(vararg values: Pair<String, Any?>) = JSONObject().apply { for ((k, v) in values) put(k, v) }
 

@@ -31,7 +31,7 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
     more = h('div', 'now-more'),
     made = new Map<string, ReturnType<typeof elementOf>>();
   const times = new Map<string, ReturnType<typeof savedTimes>>(),
-    asks = questions({ secs, passes });
+    asks = questions({ secs, passes, kind: 'saved' });
   let shown: SavedCard[] = [],
     all = false;
   const isPinned = (id: string) => JOURNEY_PINS_KEY.get().some((p) => p.id === id);
@@ -54,15 +54,15 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
     asked: asks.isFailing(t.saved.id) ? t.tried : t.asked,
     tried: t.tried,
   });
-  async function refresh() {
-    if (!online()) return;
+  async function refresh(reconnect = false) {
     const now = nowS();
     await Promise.all(
       shown.map(async ({ s, says }) => {
         const t = times.get(s.id);
-        if (!t?.available || says.is === 'there' || !(asks.isDue(s.id) || isDue(says, timing(t), now))) return;
+        if (!t?.available || says.is === 'there' || !asks.due(s.id, isDue(says, timing(t), now), online(), reconnect))
+          return;
         const current = () => times.get(s.id) === t && sameSave(t.saved, find(s.id));
-        const got = await asks.ask(s.id, () => t.refresh(now, current));
+        const got = await asks.ask(s.id, (signal) => t.refresh(now, () => !signal.aborted && current(), signal));
         if (!current()) return;
         draw();
         if (!got || (t.available && t.asked == null)) wake();
@@ -318,6 +318,12 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
     more,
     draw,
     refresh,
+    close: () => {
+      for (const id of asks.cancel()) {
+        const card = times.get(id);
+        if (card) card.tried = null;
+      }
+    },
     KEY: SAVED_JOURNEYS.KEY,
     /** Seconds until one of them is asked again. */
     next: () => {

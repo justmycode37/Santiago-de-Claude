@@ -44,11 +44,9 @@ nonisolated extension JourneyTimeline {
         now > start - 1800 && now < end + 1800
     }
 
-    /// Before that a journey with a reminder to leave is asked for this often: who hears two hours ahead that a ride is cancelled has the most of it.
-    static let earlyS = 300.0
     /// When a journey with a reminder is asked for again, in seconds: early on at the latest as its live times begin to matter.
     func awaitedS(now: Double) -> Double {
-        min(Self.earlyS, max(Self.pollS, start - 1800 - now))
+        Rules.ask(.reminders, ["awaited": ["start": start, "now": now]]) ?? Self.pollS
     }
 
     struct LiveAsk: Hashable, Sendable { var ride: Int; var leg: Int; var trip: String; var date: String }
@@ -154,18 +152,7 @@ nonisolated extension JourneyTimeline {
                       _ was: Kante_V1_Quay?) -> Bool
         {
             guard let was else { return true }
-            struct Endpoint: Encodable {
-                var id: String, stationId: String, sloid: String, label: String, sectors: String
-                var level: Float?, pos: [Double]?
-                init(_ q: Kante_V1_Quay) {
-                    id = q.id; stationId = q.stationID; sloid = q.sloid; label = q.label; sectors = q.sectors
-                    level = q.hasLevel ? q.level : nil
-                    pos = q.hasPos && q
-                        .precision == .edge ? [Double(q.pos.latE7) / 1e7, Double(q.pos.lonE7) / 1e7] : nil
-                }
-            }
-            let pair = ["was": Endpoint(was), "now": Endpoint(now)]
-            return Rules.ask("ways", ["moved": pair]) ?? (now != was)
+            return WalkEndpoint(now).revision(from: WalkEndpoint(was)) != .same
         }
         return steps[i].prevRide.map { hasMoved(rides[$0].to.quay, rides[$0].legs.last?.to.quay) } == true
             || steps[i].nextRide.map { hasMoved(rides[$0].from.quay, rides[$0].legs.first?.from.quay) } == true
@@ -372,7 +359,7 @@ nonisolated struct LiveNews: Sendable {
                         )
                 }
             } else if let dep {
-                if let platform, let was = last.platform, platform != was { news.append(QuayText.Kind(r.line).nowLeaves(
+                if let platform, let was = last.platform, Station.changed(from: was, to: platform) { news.append(QuayText.Kind(r.line).nowLeaves(
                     name,
                     from: platform
                 )) }

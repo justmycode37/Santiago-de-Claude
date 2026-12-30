@@ -280,6 +280,12 @@ constructor(
         events.trySend(effect)
     }
 
+    private fun viaOmitted(request: PlanRequest) {
+        val name = request.getVia(0).place.name.ifBlank { AppLocalization.translate("Via stop") }
+        val reason = AppLocalization.translate("is too close to the start or destination to route through it. Planned without it this time.")
+        tell("$name $reason")
+    }
+
     fun tell(text: String) = send(Effect.Message(text))
 
     var ready by mutableStateOf(false)
@@ -2045,7 +2051,7 @@ constructor(
                 ensureActive()
                 val rows = owner.complete(ticket, result, arriveBy = request.arriveBy) ?: return@launch
                 if (query.leftOut)
-                    tell("A via stop is too close to the start or destination. Planned without it this time.")
+                    viaOmitted(request)
                 val chosen = rows.shared
                 if (shared != null) tellChanges(shared, chosen, result)
                 plannedFrom = from ?: result.from
@@ -2117,7 +2123,7 @@ constructor(
                         },
                     ) ?: return@launch
                 if (query.leftOut)
-                    tell("A via stop is too close to the start or destination. Planned without it this time.")
+                    viaOmitted(request)
                 setSchedule(page.plan)
                 active = page.selected
                 page.boundary?.let { day ->

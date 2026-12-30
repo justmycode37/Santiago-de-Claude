@@ -86,25 +86,48 @@ nonisolated extension JourneyTimeline {
 
     /// What is saved: from the stop it boards at where it starts where the traveller is.
     func toKeep(_ s: SharedJourney) -> SavedJourneyDraft {
-        let board = s.from.isSenders ? stop(
+        let board = stop(
             rides.first?.from,
             viaThere: viaSpot.map { $0.i < firstRide ?? 0 } ?? false
-        ) : nil
-        var out = s
-        out.description = description
-        if let board {
-            out.from = board
-            if !s.arriveBy, let t = rides.first?.from.planned(arrival: false) { out.at = Int(t) - 60 }
-            out.description = description(from: rides.first?.from.live(arrival: false), to: end)
-        }
-        return SavedJourneyDraft(
-            journey: out,
-            dep: Int(board == nil ? start : rides[0].from.live(arrival: false) ?? start),
-            arr: Int(end),
-            timeline: self,
-            fromBoard: board != nil
         )
+        let call = rides.first?.from
+        let draft = BookmarkRequest(
+            startTitle: s.from.title,
+            at: s.at,
+            arriveBy: s.arriveBy,
+            dep: Int(start),
+            arr: Int(end),
+            board: board.flatMap { stop in
+                call?.live(arrival: false).map {
+                    BookmarkRequest.Stop(
+                        dep: Int($0),
+                        planned: call?.planned(arrival: false).map { Int($0) },
+                        lat: stop.latitude, lon: stop.longitude, title: stop.title
+                    )
+                }
+            }
+        )
+        var out = s
+        guard let keep: BookmarkDecision = Rules.ask(.savedTrips, ["draft": draft]) else {
+            out.rides = ""
+            return SavedJourneyDraft(journey: out, dep: 0, arr: 0)
+        }
+        if keep.station, let board { out.from = board }
+        out.at = keep.at
+        out.description = description(from: Double(keep.dep), to: end)
+        return SavedJourneyDraft(journey: out, dep: keep.dep, arr: keep.arr, timeline: self, fromBoard: keep.station)
     }
+}
+
+private nonisolated struct BookmarkRequest: Encodable {
+    struct Stop: Encodable {
+        var dep: Int, planned: Int?, lat: Double, lon: Double, title: String
+    }
+    var startTitle: String, at: Int, arriveBy: Bool, dep: Int, arr: Int, board: Stop?
+}
+
+private nonisolated struct BookmarkDecision: Decodable {
+    var at: Int, dep: Int, arr: Int, station: Bool
 }
 
 /// What goes to the system's sheet.

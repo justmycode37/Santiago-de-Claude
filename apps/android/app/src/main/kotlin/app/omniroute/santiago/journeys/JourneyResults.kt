@@ -66,7 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.i18n.instructionText
 import app.omniroute.santiago.i18n.languageTagOf
-import app.omniroute.santiago.transfers.directionsUnavailable
+import app.omniroute.santiago.transfers.PLATFORM_CHANGED
 import app.omniroute.santiago.transfers.stationWarning
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
@@ -843,23 +843,6 @@ private fun PageButton(earlier: Boolean, loading: Boolean, onClick: () -> Unit) 
 }
 
 @Composable
-internal fun departureMessage(journey: Journey, now: Long): String {
-    val leg = journey.legsList.firstOrNull() ?: return ""
-    if (leg.hasRide() && leg.ride.onboard) return tr("On board")
-    if (journey.cancelled) return tr("Cancelled")
-    if (leg.hasWalk() && leg.walk.directionsUnavailable) return ""
-    val walk = leg.hasWalk()
-    val departure = if (leg.hasRide()) leg.ride.from.departure ?: journey.dep else journey.dep
-    val seconds = departure - now
-    return when {
-        seconds < -45 -> phrase("Left {1} ago", duration((-seconds).toInt()))
-        seconds < 60 -> tr(if (walk) "Leave now" else "Leaves now")
-        seconds < 3600 -> phrase(if (walk) "Leave in {1} min" else "Leaves in {1} min", seconds / 60)
-        else -> ""
-    }
-}
-
-@Composable
 private fun JourneyOption(
     journey: Journey,
     shown: Boolean,
@@ -887,11 +870,6 @@ private fun JourneyOption(
         }
 
     val aboard = journey.legsList.firstOrNull()?.let { it.hasRide() && it.ride.onboard } == true
-    val firstDep =
-        journey.legsList.firstOrNull()?.let {
-            if (it.hasRide()) it.ride.from.departure ?: journey.dep else journey.dep
-        } ?: journey.dep
-    val gone = !aboard && (firstDep - now) < -45
     val delay = journey.startDelay()
     val leftOut = journey.leftOut
 
@@ -902,8 +880,12 @@ private fun JourneyOption(
             else -> SpareLevel.OK
         }
     // Nobody is to set out on a trip that cannot be made: only that it has left is still said of it
-    val lost = !journey.cancelled && !aboard && !gone && (leftOut != null || changeLevel == SpareLevel.MISSED)
-    val active = if (lost) "" else departureMessage(journey, now)
+    val departure =
+        remember(journey, now, leftOut, changeLevel) {
+            journey.departureState(now, blocked = leftOut != null || changeLevel == SpareLevel.MISSED)
+        }
+    val gone = departure.gone
+    val active = departure.message()
     val warning =
         when (changeLevel) {
             SpareLevel.MISSED -> tr("Missed connection")
@@ -911,6 +893,11 @@ private fun JourneyOption(
             SpareLevel.OK -> ""
         }
     val alert = remember(journey) { journey.rowAlert(first?.index) }
+    val today = swissDate(now.toInt())
+    val summary =
+        remember(journey, today, changeLevel) {
+            journey.summary(today, rides, changes, changeLevel == SpareLevel.MISSED)
+        }
     val access = remember(parts, stepFree) { if (stepFree) parts.accessNotice() else null }
 
     val cancelled = journey.cancelled && !aboard
@@ -1004,7 +991,7 @@ private fun JourneyOption(
                     cancelled = cancelled,
                     ringSurface = cardColor,
                 )
-                val nights = swissDate(journey.shownArr).toEpochDay() - swissDate(journey.dep).toEpochDay()
+                val nights = summary.nights
                 Row(
                     modifier = Modifier.widthIn(min = timeW),
                     horizontalArrangement = Arrangement.End,
@@ -1053,14 +1040,7 @@ private fun JourneyOption(
                         .joinToString(" · ")
                 } else {
                     val status = if (warning.isEmpty()) "" else "$warning · "
-                    val gap =
-                        changes
-                            .minOfOrNull { it.gap }
-                            ?.let {
-                                if (it <= 0 || changeLevel == SpareLevel.MISSED) ""
-                                else " · " + (if (changes.size > 1) "≥ " else "") + exactDuration(it)
-                            }
-                            .orEmpty()
+                    val gap = if (summary.gap.isEmpty()) "" else " · " + summary.gap
                     // (when the first train leaves, where one walks to it: the time on the left is when to set out)
                     val boards =
                         first.from.departure
@@ -1089,7 +1069,7 @@ private fun JourneyOption(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (platCall != null) {
-                    PlatformBadge(platCall, long = false, bold = false, fontSize = 14.sp)
+                    PlatformBadge(platCall, long = false, bold = false, fontSize = 14.sp, sectors = summary.sectors)
                 }
                 if (active.isNotEmpty()) {
                     if (cancelled || aboard) {
@@ -1133,10 +1113,10 @@ private fun JourneyOption(
             // step-free access notice
             if (leftOut != null && !cancelled)
                 KjNoticeBanner(tr("No longer stops at") + " " + leftOut.second, severe = true)
-            if (journey.longWalk) {
-                Notice(tr("Longer than your maximum walk"), maxLines = if (largeOrRtl) 3 else 2)
+            for (message in summary.warnings) {
+                Notice(tr(message), maxLines = if (largeOrRtl) 4 else 3)
             }
-            if (alert != null) {
+            if (alert != null && alert.text != PLATFORM_CHANGED) {
                 if (alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE) {
                     KjNoticeBanner(instructionText(alert.text), severe = true)
                 } else {

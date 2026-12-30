@@ -1,6 +1,7 @@
 package app.omniroute.santiago.board
 
 import app.omniroute.santiago.journeys.shownMinutes
+import app.omniroute.santiago.kante.StationIdentity
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -25,14 +26,8 @@ internal val SWISS_ZONE: ZoneId = ZoneId.of("Europe/Zurich")
 private val SWISS_HM_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).withZone(SWISS_ZONE)
 
-private val PLATFORM_PREFIX = Regex("^(GLEIS|GL\\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\\s*")
-private val LEADING_DIGITS = Regex("^\\d+")
-private val NON_ALNUM = Regex("[^0-9A-Z]")
 private val LEADING_ZEROS = Regex("^0+(?=\\d)")
 private val HAS_ALNUM = Regex("[A-Za-z0-9]")
-private val STATION_SLOID_RE = Regex("^st:(?:Parent)?ch:1:sloid:(\\d{1,5})$")
-private val QUAY_SLOID_RE = Regex("^ch:1:sloid:(\\d{1,5})(?::.*)?$")
-private val SEVEN_DIGIT_UIC_RE = Regex("^\\d{7}$")
 private val RAIL_CATEGORY_RE = Regex("^(IC|ICE|ICN|IR|IRE|EC|EN|EXT|NJ|RE|R|RB|S|SN|PE|TGV|RJ|RJX|GEX|BEX|VAE|TER)$")
 private val S_PREFIX_RE = Regex("^(S|SN)$")
 private val RAIL_SPACE_PREFIX_RE = Regex("^(R|RE|IR|IC|EC|ICE)$")
@@ -73,62 +68,13 @@ internal fun computeCountdown(targetSec: Long, nowSec: Long): CountdownDisplay {
 internal fun liveDelayMinutes(aimedSec: Long?, expectedSec: Long?, live: Boolean): Int =
     if (live && aimedSec != null && expectedSec != null) shownMinutes(aimedSec, expectedSec) else 0
 
-/**
- * Comparable platform/edge key (port of `apps/web/src/util.ts` `platformKey()`). Examples: `"7A-D"` -> `"7"`, `"Kante
- * H"` -> `"H"`, `"Gleis 12"` -> `"12"`, `"–"` -> `""`.
- */
-internal fun platformKey(raw: String?): String {
-    val cleaned = (raw ?: "").uppercase(Locale.ROOT).replace(PLATFORM_PREFIX, "").trim()
-    val digits = LEADING_DIGITS.find(cleaned)
-    return digits?.value ?: cleaned.replace(NON_ALNUM, "")
-}
+internal fun platformKey(raw: String?): String = StationIdentity.key(raw)
 
-/**
- * True when a departure or stop call moved to a different platform/bay than timetabled. Sector-only changes on the same
- * platform (e.g. `12 A-C` -> `12 D-F`) return false.
- */
-internal fun isPlatformChanged(currentLabel: String?, plannedLabel: String?): Boolean {
-    if (plannedLabel.isNullOrBlank()) return false
-    val plannedKey = platformKey(plannedLabel)
-    if (plannedKey.isEmpty()) return false
-    val currentKey = platformKey(currentLabel)
-    return currentKey.isNotEmpty() && plannedKey != currentKey
-}
+internal fun isPlatformChanged(currentLabel: String?, plannedLabel: String?): Boolean =
+    StationIdentity.changed(plannedLabel, currentLabel)
 
-/**
- * Natural ordering for platform filter chips: numeric platforms ascending (`1, 2, 10, 12`), followed by
- * alphanumeric/letter bays (`A, B, H`).
- */
-internal val naturalPlatformComparator: Comparator<String> = Comparator { a, b ->
-    val na = a.toIntOrNull()
-    val nb = b.toIntOrNull()
-    when {
-        na != null && nb != null -> na.compareTo(nb)
-        na != null -> -1
-        nb != null -> 1
-        else -> a.compareTo(b, ignoreCase = true)
-    }
-}
-
-/**
- * Extracts a 7-digit Swiss UIC station number (`"8507000"`) from Kante station IDs (`"st:Parentch:1:sloid:7000"`,
- * `"st:ch:1:sloid:7000"`), quay SLOIDs (`"ch:1:sloid:7000:0:12"`), or raw 7-digit UIC strings. Returns null for
- * non-Swiss or unparseable IDs.
- */
-internal fun uicOf(stationId: String?, sloid: String? = null): String? {
-    val s = stationId?.trim().orEmpty()
-    if (SEVEN_DIGIT_UIC_RE.matches(s)) return s
-    STATION_SLOID_RE.matchEntire(s)?.let { m ->
-        val num = m.groupValues[1].toIntOrNull() ?: return null
-        return (8500000 + num).toString()
-    }
-    val q = sloid?.trim().orEmpty()
-    QUAY_SLOID_RE.matchEntire(q)?.let { m ->
-        val num = m.groupValues[1].toIntOrNull() ?: return null
-        return (8500000 + num).toString()
-    }
-    return null
-}
+internal fun uicOf(stationId: String?, sloid: String? = null, id: String? = null): String? =
+    StationIdentity.uic(stationId, sloid, id)
 
 /**
  * Formats a line badge label matching Swiss conventions (`engine-departures.ts` & `journey-steps.ts`). Examples: `S7`
