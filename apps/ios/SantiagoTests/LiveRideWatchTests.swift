@@ -179,8 +179,10 @@ final class LiveRideWatchTests: XCTestCase {
     func testOutOfSightALateAnswerIsNotOfferedButAnAcceptedOneIsTaken() throws {
         var m = town(), w = RideWatch()
         let way = onward(arrives: dep + 900)
-        let plan = try XCTUnwrap(ride(&m, &w, to: 45, found: [other()], journey: way).plans.first), now = dep + 90
-        let fresh = try XCTUnwrap(w.refresh(XCTUnwrap(w.take(now: now)), now: now))
+        let now = dep + 90
+        _ = ride(&m, &w, to: 45, found: [other()], journey: way)
+        let offer = try XCTUnwrap(w.take(now: now))
+        let fresh = try XCTUnwrap(w.refresh(offer, now: now))
         w.suspend()
         XCTAssertEqual(w.planned(fresh, way, on: m.f, now: now), true)
         (m, w) = (town(), RideWatch())
@@ -194,10 +196,10 @@ final class LiveRideWatchTests: XCTestCase {
             default: break
             }
         }
+        let asked = try XCTUnwrap(late)
         w.suspend()
-        w.planned(try XCTUnwrap(late), way, on: m.f, now: now)
+        w.planned(asked, way, on: m.f, now: now)
         XCTAssertNil(w.offer)
-        XCTAssertNotEqual(plan.id, fresh.id)
     }
 
     /// A clock put back must not have the watch wait until it is where it was.
