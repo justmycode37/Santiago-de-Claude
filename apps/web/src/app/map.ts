@@ -61,6 +61,7 @@ registerMap(map);
 (window as unknown as { map?: maplibregl.Map }).map = map;
 
 export const { engine, setTwoFingerTurn, onTilted } = mountGround(map, currentTheme());
+(window as unknown as { mapEngine?: typeof engine }).mapEngine = engine;
 export function dropPadding() {
   const p = map.getPadding();
   if (!p.top && !p.bottom && !p.left && !p.right) return;

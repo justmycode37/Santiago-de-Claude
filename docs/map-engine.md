@@ -2,7 +2,7 @@
 
 One engine in Rust draws the map of all three apps: [`engine/rust/crates/map`](../engine/rust/crates/map/src/lib.rs). It owns every pixel. A platform gives it a surface, fingers, files and the time, and draws nothing of the map itself.
 
-**State.** The engine draws the flat and the tilted ground with its names, and moves by touch. The apps still show MapLibre and their own 3D renderers: [what is next](#what-is-next).
+**State.** The engine draws the ground, its land, its aerial pictures and its names in all three apps, and moves the map. What is not in Rust yet (houses, bridges, stations, the iPhone's world) is still drawn by MapLibre's custom layers on a clear surface over it, from the engine's camera. That surface has no ground of its own: [what is left](#what-is-left).
 
 ## Rules
 
@@ -50,6 +50,44 @@ tile ──┘  areas and lines to triangles   ─→ │ one draw a tile
 
 **Fingers** ([`touch.rs`](../engine/rust/crates/map/src/touch.rs)): one moves the map, two zoom, turn and tilt it. Two taps tilt it, or go nearer where the map lies flat. What a finger holds stays under it. All moves of the camera go through one spring, so nothing jumps when one move takes over from another.
 
+## Land
+
+With the channel `land` on, the tilted ground lies on the land's heights ([`land.rs`](../engine/rust/crates/map/src/land.rs)). Seen from straight above, nothing changes and nothing is loaded.
+
+- The heights are [Mapterhorn](https://mapterhorn.com/attribution)'s tiles up to zoom 13, in Switzerland swissALTI3D, at their true size.
+- The ground in sight is cut into *cells*. Each has a picture of 1024 × 1024 pixels, drawn as the flat map is, with the relief between its areas and its lines. The picture is laid over a mesh of 32 × 32 squares.
+- A picture is drawn again when its tiles, photos or heights change, and when the zoom does: at most four a frame, what has changed most first.
+- The camera turns about the ground under its middle and follows it softly. Before a steep slope all of it goes up, so the eye is never inside the land.
+- `Eye` knows where a place is on the screen, on that land. Names and layers ask it, and what lies behind a hill is not written.
+
+Android and the web's introduction leave it off: what is drawn over the ground there is flat.
+
+## Layers
+
+What the app puts on the map is a `Layer` ([`layers.rs`](../engine/rust/crates/map/src/layers.rs)). It gets its data as JSON through `update(channel, json)`, draws with a `Frame` and answers `hit(channel, x, y)`. A channel is the layer's name, with a part after a point if it likes: `transit.route`. Layers outlive a change of style, and hosts keep the last of each channel for when the graphics chip was lost.
+
+In a frame, `frame.see(place)` is where a place is on the screen (none behind a hill), `frame.height(place)` its metres over the camera's plane, and `frame.eye` a copy of what knows both. `frame.reserve` keeps the map's names off a spot.
+
+These channels are the engine's own:
+
+| Channel | |
+| --- | --- |
+| `viewport` | `[[left, top, right, bottom], turns]`: what covers the map at its edges, and whether two fingers turn it |
+| `obstacles` | `[[lon, lat, left, top, right, bottom], …]`: where the host writes something itself |
+| `land` | whether the tilted map has heights |
+| `bridges` | the host draws the bridges in 3D: their flat lines go |
+| `hides` | `[ground, names]`: the host's own ground covers the engine's wholly, or its own names stand |
+
+### Two surfaces
+
+Where the host draws 3D things on the ground, names and marks must not go under them. There the engine gets a second, clear surface over the host's (`start(…, upper, …)`, `kante_map_show_above`). From the lowest to the highest:
+
+1. the ground, and what layers draw with `frame.below = true`
+2. what the host draws
+3. the names, then what layers draw with `frame.below = false`
+
+With one surface, 1 and 3 follow each other on it. The web and iOS have two; Android has one.
+
 ## Hosts
 
 | | Host | How it draws |
@@ -72,11 +110,16 @@ cargo run -p kante-map --example picture -- ../../apps/ios/Santiago/Resources/Da
 `engine/client/build-map.sh` makes the browser's program. A debug build of the Android app opens the engine alone with
 `adb shell am start -n app.omniroute.santiago/.map.MapEngineActivity --es style dark --ef zoom 15`, and one of the iOS app with `scripts/dev.sh shot map-engine:dark out.png`.
 
-## What is next
+## What is left
 
-1. Both on real phones, Android with Vulkan and with OpenGL ES. So far they have run only in the simulator and the emulator, and nobody has moved the map on iOS yet.
-2. The apps' own layers (stops, lines, pins, position) drawn by the engine.
-3. The apps' map moves over and MapLibre goes, in one step for each app. It does not stay as a second way.
-4. Terrain, then buildings and bridges, then stations and vehicles, each in place of the three renderers that draw it today.
-5. The style's making. Today [the web](../apps/web/src/app/map13-ground.ts) and [Android](../apps/android/app/src/main/kotlin/app/omniroute/santiago/map/MapStyles.kt) each derive it from swisstopo's when they start, and iOS has it as files.
-6. Aerial pictures: the satellite style's raster layers are left out so far.
+MapLibre is still in each app for its custom layers. What it is asked for:
+
+| | |
+| --- | --- |
+| Web | Houses, trees, bridges, what is dug into the ground, landmarks, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
+| Android | The layers over the map and the taps on them. Its terrain viewer is a renderer of its own |
+| iOS | The world in 3D, which is one custom layer with its own ground and names |
+
+1. Buildings and bridges, then stations, in Rust, in place of the three renderers that draw them today. With the last of them MapLibre goes.
+2. iOS: the world's ground gives way to the engine's land. Until then its names are made twice.
+3. All on real phones, Android with Vulkan and with OpenGL ES.
