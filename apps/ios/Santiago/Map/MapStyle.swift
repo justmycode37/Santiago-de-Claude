@@ -18,6 +18,9 @@ enum MapStyle: String {
     }
     static let empty = #"{"version":8,"sources":{},"layers":[]}"#
 
+    /// Anchor for custom shapes and the 3D world. No ground source or paint.
+    static let overlays = #"{"version":8,"sources":{},"layers":[{"id":"slot-shapes","type":"background","layout":{"visibility":"none"}}]}"#
+
     /// What is seen before there is a map.
     var ground: UIColor {
         switch self {

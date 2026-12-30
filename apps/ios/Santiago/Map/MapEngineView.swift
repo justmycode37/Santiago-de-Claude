@@ -13,6 +13,10 @@
         /// The camera has moved.
         var onLook: (KanteMapView) -> Void = { _ in }
 
+        var onTilt: (Bool) -> Void = { _ in }
+        var onPicture: (PictureWatch.Tile, Bool?) -> Void = { _, _ in }
+        var onReady: () -> Void = {}
+        private var ready = false
         private var map: OpaquePointer?
         private var pending: [String: String] = [:]
         private var style: String
@@ -46,7 +50,7 @@
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            guard bounds.width > 0, bounds.height > 0, window != nil, !hasFailed else { return }
+            guard !isHidden, bounds.width > 0, bounds.height > 0, window != nil, !hasFailed else { return }
             let ratio = traitCollection.displayScale, surface = layer as! CAMetalLayer
             surface.contentsScale = ratio
             if let map {
@@ -96,18 +100,27 @@
 
         // MARK: Frames
 
+        override var isHidden: Bool {
+            didSet {
+                if isHidden { link?.isPaused = true } else { setNeedsLayout(); wake() }
+            }
+        }
+
         private func wake() {
-            link?.isPaused = false
+            if !isHidden { link?.isPaused = false }
         }
 
         private func step(to now: Double) {
             guard let map else { return }
-            link?.isPaused = !kante_map_frame(map, now)
+            let again = kante_map_frame(map, now)
+            link?.isPaused = !again
             fetch()
             var x = 0.0, y = 0.0
             while case let what = kante_map_event(map, &x, &y), what != 0 {
                 if what == 1 { onTap(CGPoint(x: x, y: y)) }
+                if what == 3 || what == 4 { onTilt(what == 4) }
             }
+            if !ready, !again, loads.isEmpty { ready = true; onReady() }
             let v = kante_map_view(map)
             if v.lon != look.lon || v.lat != look.lat || v.zoom != look.zoom || v.bearing != look.bearing || v
                 .pitch != look.pitch
@@ -134,6 +147,10 @@
         }
 
         private func load(_ url: URL, for id: UInt32) {
+            let parts = url.deletingPathExtension().pathComponents.suffix(3).compactMap(Int.init)
+            let tile = url.pathExtension == "jpeg" && parts.count == 3 ?
+                PictureWatch.Tile(x: parts[1], y: parts[2], z: parts[0]) : nil
+            if let tile { onPicture(tile, nil) }
             loads[id] = Task { [weak self] in
                 var file: Data?, hasFailed = false
                 do {
@@ -145,6 +162,7 @@
                     hasFailed = true
                 }
                 guard !Task.isCancelled else { return }
+                if let tile { self?.onPicture(tile, file != nil) }
                 self?.answer(id, file, hasFailed: hasFailed)
                 // (it is asked for again some seconds later, which a map at rest would not notice)
                 if hasFailed {
@@ -208,7 +226,22 @@
             return String(cString: value)
         }
 
+        func cancelFingers() {
+            fingers.removeAll()
+            kante_map_finger(map, 3, 0, 0, 0, CACurrentMediaTime())
+        }
+
+        private var lastViewport = ""
+        func viewport(_ edges: UIEdgeInsets, rotate: Bool) {
+            let options = "[[\(edges.left), \(edges.top), \(edges.right), \(edges.bottom)], \(rotate)]"
+            guard options != lastViewport else { return }
+            lastViewport = options
+            update(channel: "viewport", json: options)
+        }
+
         func show(style: String) {
+            guard style != self.style else { return }
+            ready = false
             self.style = style
             _ = kante_map_style(map, style)
             wake()
