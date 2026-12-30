@@ -61,6 +61,7 @@ import { painted, quickLine } from './quick-line.ts';
 import {
   askViasDone,
   trackingView,
+  clockMoved,
   nowMarker,
   placeUserDot,
   progressTime,
@@ -146,7 +147,9 @@ import {
   tripOpened,
 } from './journey-nav.ts';
 import { mapSpace } from './map-space.ts';
-import { nowMs, toNow } from '../now.ts';
+import { resetWalk } from './walk-reroute.ts';
+import { SETTINGS } from '../settings.ts';
+import { CLOCK, nowMs, toNow } from '../now.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import type { Meta } from '../gen/kante/v1/engine_pb.js';
 
@@ -486,6 +489,29 @@ async function take(o: RideOffer, been: number) {
   livePoll();
   if (viaLeftOut(opts)) sayViaLeftOut();
   else showToast('Route updated', 3000);
+}
+/** What changes under the watch: its clock, the settings plans are made with, whether anyone sees it. */
+function watchHost() {
+  let offset = CLOCK.offset(),
+    routing = JSON.stringify(KanteJourney.options());
+  CLOCK.onChange(() => {
+    const by = CLOCK.offset() - offset;
+    offset += by;
+    if (!by) return;
+    R.since += by;
+    near = [];
+    crowded = false;
+    watch({ kind: 'clock' });
+    clockMoved(by);
+  });
+  SETTINGS.onChange(() => {
+    const now = JSON.stringify(KanteJourney.options());
+    if (now === routing) return;
+    routing = now;
+    watch({ kind: 'routing' });
+    resetWalk();
+  });
+  document.addEventListener('visibilitychange', () => document.hidden && watch({ kind: 'suspend' }));
 }
 export function checkRide(): void {
   if (journey.req !== R.req || journey.dest !== R.forDest) {
@@ -1371,6 +1397,7 @@ export function start() {
     else void replanGone();
   });
   document.addEventListener('visibilitychange', () => void replanGone());
+  watchHost();
   jBar.addEventListener('click', (e) => {
     if (!journey.conn || !journey.steps.length) return;
     const geo = barLayout(),

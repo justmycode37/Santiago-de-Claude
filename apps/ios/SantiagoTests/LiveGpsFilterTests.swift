@@ -146,6 +146,21 @@ final class LiveEngineClockTests: XCTestCase {
     }
 }
 
+/// Who keeps moments of the engine's clock hears of its jumps, not of every answer.
+final class LiveEngineClockJumpTests: XCTestCase {
+    func testOnlyAJumpIsTold() {
+        let c = EngineClock()
+        c.note(engine: 1_000_001, device: 1_000_000)
+        XCTAssertEqual(c.jumped, 0)
+        c.note(engine: 1_000_131, device: 1_000_100)
+        XCTAssertEqual(c.jumped, 30, accuracy: 1e-9)
+        c.note(engine: 1_000_142, device: 1_000_110)
+        XCTAssertEqual(c.jumped, 30, accuracy: 1e-9)
+        c.note(engine: 1_000_120, device: 1_000_120)
+        XCTAssertEqual(c.jumped, -2, accuracy: 1e-9)
+    }
+}
+
 final class LiveVehicleFeedTests: XCTestCase {
     override func setUpWithError() throws {
         try RulesDoor.open()

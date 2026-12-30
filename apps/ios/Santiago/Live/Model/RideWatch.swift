@@ -185,6 +185,19 @@ nonisolated struct RideWatch: Sendable {
     mutating func cancel() {
         send(Event(kind: "cancel"))
     }
+    /// Out of sight nothing is looked for or planned any more. What they accepted goes on.
+    mutating func suspend() {
+        send(Event(kind: "suspend"))
+    }
+    /// Plans made with other settings no longer count, nor do those that found nothing.
+    mutating func routingChanged() {
+        send(Event(kind: "routing"))
+    }
+    /// The clock was put right: what the fixes said by the old one no longer counts (`TripFollower.clockMoved`).
+    mutating func clockChanged() {
+        send(Event(kind: "clock"))
+        (near, crowded, taken, since, lookID) = ([], false, nil, nil, nil)
+    }
     mutating func replanned() {
         send(Event(kind: "replan"))
         (near, crowded, taken) = ([], false, nil)

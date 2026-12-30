@@ -237,6 +237,7 @@ final class TrackingStore {
         if resumed?.id == id || !j.fromPublicPlan || j.held != t.journey.held { t.keepPrivate() }
         stop()
         session += 1
+        clockJumped = clock.jumped
         anotherWayBy = wantsAnotherWay && leftOff == nil && !isResuming ? now + Self
             .findS : nil // (not for another one than that)
         (leftOff, isGone, isResuming, isHearing, wantsAnotherWay, feel) = (nil, false, false, false, false, TripFeel())
@@ -520,6 +521,7 @@ final class TrackingStore {
     }
     private func note(_ l: CLLocation) {
         guard var fix = LiveFix(l) else { return }
+        followClock()
         // (its time as the trip's clock has it)
         fix.time += (now - AppClock.now.timeIntervalSince1970) * 1000
         follower?.hear(live.own.tracker, now: now)
@@ -529,7 +531,8 @@ final class TrackingStore {
     /// Looks at where they are and what the clock says (every second or less often, `goRound`).
     func tick() {
         guard follower != nil else { return }
-        follower!.options = walking // (step-free, say, chosen on the way counts at once)
+        followClock()
+        followSettings()
         follower!.hear(live.own.tracker, now: now)
         if let ask = follower!.follow(now: now) { walk(ask) }
         // (out of the tunnel: at once, or as soon as what was asked for in it has come to an end)
@@ -541,6 +544,28 @@ final class TrackingStore {
             anotherWayBy = nil
             replan()
         }
+    }
+
+    /// How far the clock had jumped when its moments were last put right (`EngineClock.jumped`).
+    @ObservationIgnored private var clockJumped = 0.0
+    /// The clock was put right: what is kept of the way moves with it, and nothing asked for or found by the old one counts any more.
+    private func followClock() {
+        let by = clock.jumped - clockJumped
+        guard by != 0 else { return }
+        clockJumped = clock.jumped
+        for name in ["walk", "look", "offer"] { tasks.cancel(name) }
+        near = [:]
+        follower?.clockMoved(by: by)
+        ride.clockChanged()
+    }
+    /// Step-free, say, chosen on the way counts at once: what was planned without it is dropped.
+    private func followSettings() {
+        let options = walking
+        guard follower?.options != options else { return }
+        follower?.options = options
+        follower?.reroute.reset()
+        for name in ["walk", "offer"] { tasks.cancel(name) }
+        ride.routingChanged()
     }
 
     @ObservationIgnored private var hasAskedStops = false
@@ -672,6 +697,9 @@ final class TrackingStore {
         app.location.setInFront(!on)
         guard let f = follower else { return }
         if on {
+            // (they are looked for only on screen, and none is offered out of sight)
+            for name in ["look", "offer"] { tasks.cancel(name) }
+            ride.suspend()
             reminders.rules.hidden(f, now: now)
             keep(f)
             KeptTrip.settle()

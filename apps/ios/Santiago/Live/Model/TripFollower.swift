@@ -46,7 +46,7 @@ nonisolated struct TripFollower: Sendable {
     typealias T = TrackTuning
 
     /// The settings it goes by.
-    struct Options: Sendable {
+    struct Options: Sendable, Equatable {
         var walkKmh = 4.7
         var plan = Kante_V1_PlanOptions()
         var extraMin = 0
@@ -262,7 +262,7 @@ nonisolated struct TripFollower: Sendable {
         var advance: StationAdvance?
     }
     private struct Restore: Encodable, Sendable {
-        var gone: Int?, early: Int?, riding: [Int]
+        var gone: Int?, early: Int?, riding: [Int], arrived = false
     }
     private struct Call: Encodable {
         var at: Double?, dep: Double?, skipped: Bool
@@ -519,6 +519,22 @@ nonisolated struct TripFollower: Sendable {
         riding = Set(trip.rides.indices.filter { o.riding.contains(trip.rides[$0].legs[0].vehicle) })
         restored = Restore(gone: leftWithout, early: leftEarly, riding: riding.compactMap { self.step(ofRide: $0) })
         viewAt = nil
+    }
+    /// The clock was put right by `s` seconds: the moments kept move with it, and the fixes are judged afresh. What is known of the rides stays.
+    mutating func clockMoved(by s: Double) {
+        restored = Restore(gone: leftWithout, early: leftEarly, riding: riding.compactMap { step(ofRide: $0) },
+                           arrived: arrivedForGood)
+        (memory, anchor, viewAt, view) = (nil, nil, nil, nil)
+        (filter, recent, course, stationMatch, earlyObservation) = (GpsFilter(), [], CourseTracker(), nil, nil)
+        taken?.time += s * 1000
+        fixAt += s * 1000
+        lastSeen?.at += s
+        for i in trip.steps.indices {
+            trip.steps[i].got?.at += s
+            if let seen = trip.steps[i].seen { trip.steps[i].seen = seen + s }
+            trip.steps[i].reroute?.eta += s
+        }
+        reroute.reset()
     }
     /// The step of the ride that has surely left without them.
     var goneRide: Int? { leftWithout }
