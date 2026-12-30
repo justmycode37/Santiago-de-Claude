@@ -1,33 +1,18 @@
-//! The map for the apps of the phones, as a C library: `apps/ios/KanteEngine/include/kante_map.h` says how it is used.
-//! A map is used by one thread at a time. Its tiles are built on threads of its own.
-use crate::build::Built;
-use crate::camera::{lon_lat, mercator, Camera, TileId};
-use crate::map::{Answer, Ask, Job, Map};
-use crate::screen::Screen;
-use crate::touch::{Event, Tilt};
+//! The map for the apps of the phones, and for whatever else can call C: `apps/ios/KanteEngine/include/kante_map.h` says how
+//! it is used. A map is used by one thread at a time. Its tiles are built on threads of its own.
+use crate::camera::{mercator, Camera};
+use crate::flight::{How, Way};
+use crate::host::Host;
+use crate::map::{Answer, Ask};
+use crate::now::Now;
+use crate::touch::{Event, Hand, Lead, Tilt};
 use glam::DVec2;
-use std::collections::VecDeque;
 use std::ffi::{c_char, c_void, CStr, CString};
-use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex};
 
 pub struct Handle {
-    map: Map,
-    screen: Screen,
-    /// The signs, over what the app draws on the ground.
-    upper: Option<Screen>,
-    instance: wgpu::Instance,
-    jobs: Sender<Job>,
-    built: Receiver<Done>,
-    /// So many tiles are with the threads.
-    away: usize,
-    asks: VecDeque<Ask>,
-    events: VecDeque<Event>,
-    /// The address that was given out last: the caller reads it until it asks again.
-    address: CString,
-    /// It has panicked, and is not to be used any more.
-    broken: bool,
+    host: Host,
+    /// The text that was given out last: the caller reads it until it asks again.
+    text: CString,
 }
 
 #[repr(C)]
@@ -39,55 +24,10 @@ pub struct View {
     bearing: f64,
     pitch: f64,
 }
-
-const THREADS: usize = 2;
-/// The stamp and the place of a job, and the tile; `None`: it could not be built.
-type Done = (u32, TileId, Option<Built>);
-
-/// The threads that build the tiles; they end when the map goes.
-fn builders() -> (Sender<Job>, Receiver<Done>) {
-    let (jobs, open) = channel::<Job>();
-    let (done, built) = channel();
-    let open = Arc::new(Mutex::new(open));
-    for i in 0..THREADS {
-        let (open, done) = (open.clone(), done.clone());
-        let work = move || loop {
-            let job = open.lock().ok().and_then(|o| o.recv().ok());
-            let Some(job) = job else { return };
-            let built = catch_unwind(AssertUnwindSafe(|| job.run())).ok();
-            if done.send((job.stamp, job.id, built)).is_err() {
-                return;
-            }
-        };
-        if let Err(e) = std::thread::Builder::new().name(format!("map-{i}")).stack_size(4 << 20).spawn(work) {
-            log::error!("a thread of the map did not start: {e}");
-        }
-    }
-    (jobs, built)
-}
-
-#[cfg(target_os = "android")]
-unsafe fn surface(instance: &wgpu::Instance, window: *mut c_void) -> Result<wgpu::Surface<'static>, String> {
-    use wgpu::rwh::{AndroidDisplayHandle, AndroidNdkWindowHandle, RawDisplayHandle, RawWindowHandle};
-    let window = std::ptr::NonNull::new(window).ok_or("no window")?;
-    let target = wgpu::SurfaceTargetUnsafe::RawHandle {
-        raw_display_handle: Some(RawDisplayHandle::Android(AndroidDisplayHandle::new())),
-        raw_window_handle: RawWindowHandle::AndroidNdk(AndroidNdkWindowHandle::new(window)),
-    };
-    unsafe { instance.create_surface_unsafe(target) }.map_err(|e| e.to_string())
-}
-#[cfg(target_vendor = "apple")]
-unsafe fn surface(instance: &wgpu::Instance, layer: *mut c_void) -> Result<wgpu::Surface<'static>, String> {
-    let target = wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer);
-    unsafe { instance.create_surface_unsafe(target) }.map_err(|e| e.to_string())
-}
-
-fn lay(c: &Camera, v: View) -> Camera {
-    let to = Camera { middle: mercator(v.lon, v.lat), zoom: v.zoom, bearing: v.bearing, pitch: v.pitch, ..*c };
-    if to.is_valid() {
-        to
-    } else {
-        *c
+impl View {
+    /// - `lies`: how it is chosen to lie at a zoom
+    fn on(self, c: &Camera, lies: impl Fn(f64) -> f64) -> Camera {
+        c.with([self.lon, self.lat, self.zoom, self.bearing, self.pitch], lies)
     }
 }
 
@@ -97,98 +37,24 @@ unsafe fn text<'a>(s: *const c_char) -> &'a str {
     }
     unsafe { CStr::from_ptr(s) }.to_str().unwrap_or("")
 }
-
-impl Handle {
-    unsafe fn new(on: *mut c_void, points: DVec2, ratio: f64, style: &str, view: View) -> Result<Self, String> {
-        let mut how = wgpu::InstanceDescriptor::new_without_display_handle();
-        how.backends = wgpu::Backends::VULKAN | wgpu::Backends::METAL | wgpu::Backends::GL;
-        let instance = wgpu::Instance::new(how);
-        let surface = unsafe { surface(&instance, on) }?;
-        let size = (points * ratio).round().as_uvec2().into();
-        let (screen, gpu) = pollster::block_on(Screen::new(&instance, surface, size, false))?;
-        let at = Camera {
-            middle: mercator(8.2, 46.8),
-            zoom: 8.,
-            bearing: 0.,
-            pitch: 0.,
-            size: points.max(DVec2::ONE),
-            covered: [0.; 4],
-        };
-        let map = Map::new(style, lay(&at, view), ratio, gpu).map_err(|e| format!("{e:?}"))?;
-        let (jobs, built) = builders();
-        let (asks, events) = Default::default();
-        Ok(Self {
-            map,
-            screen,
-            upper: None,
-            instance,
-            jobs,
-            built,
-            away: 0,
-            asks,
-            events,
-            address: CString::default(),
-            broken: false,
-        })
+unsafe fn edges(e: *const [f64; 4]) -> Option<[f64; 4]> {
+    unsafe { e.as_ref() }.copied().filter(|e| e.iter().all(|v| v.is_finite()))
+}
+/// Longitude and latitude, one after the other.
+unsafe fn places<'a>(all: *const [f64; 2], count: usize) -> &'a [[f64; 2]] {
+    if all.is_null() {
+        return &[];
     }
-
-    fn frame(&mut self, now: f64) -> bool {
-        while let Ok((stamp, id, built)) = self.built.try_recv() {
-            self.away -= 1;
-            match built {
-                Some(b) => self.map.built(stamp, id, b),
-                None => log::error!("tile {id:?} could not be built"),
-            }
-        }
-        let moves = self.map.step(now);
-        while self.away < THREADS {
-            let Some(job) = self.map.job() else { break };
-            if self.jobs.send(job).is_err() {
-                break;
-            }
-            self.away += 1;
-        }
-        self.asks.extend(self.map.asks());
-        self.events.extend(self.map.touch.events());
-        let moves = self.screen.draw(|to, size| self.map.draw(to, size)) || moves || self.away > 0;
-        if let Some(upper) = &mut self.upper {
-            upper.draw(|to, size| {
-                self.map.draw_upper(to, size);
-                false
-            });
-        }
-        moves
-    }
-
-    unsafe fn show_above(&mut self, on: *mut c_void) -> Result<(), String> {
-        self.map.set_upper(None);
-        self.upper = None;
-        if !on.is_null() {
-            let surface = unsafe { surface(&self.instance, on) }?;
-            let size = (self.map.camera.size * self.map.ratio).round().as_uvec2().into();
-            let (screen, gpu) = pollster::block_on(Screen::new(&self.instance, surface, size, true))?;
-            self.map.set_upper(Some(gpu));
-            self.upper = Some(screen);
-        }
-        Ok(())
-    }
+    unsafe { std::slice::from_raw_parts(all, count) }
 }
 
-/// Does `f` with a map that is sound; else, and where it panics, `or`.
-unsafe fn with<T>(map: *mut Handle, or: T, f: impl FnOnce(&mut Handle) -> T) -> T {
-    let Some(h) = (unsafe { map.as_mut() }).filter(|h| !h.broken) else { return or };
-    match catch_unwind(AssertUnwindSafe(|| f(h))) {
-        Ok(v) => v,
-        Err(_) => {
-            h.broken = true;
-            log::error!("the map has panicked");
-            or
-        }
-    }
+/// Does `f` with a map; where it panics, or there is none, `or`.
+unsafe fn with<T: Copy>(map: *mut Handle, or: T, f: impl FnOnce(&mut Host) -> T) -> T {
+    unsafe { map.as_mut() }.map_or(or, |h| h.host.safely(or, f))
 }
 
 /// # Safety
-/// `on` is an `ANativeWindow` or a `CAMetalLayer` that lives as long as the map shows itself on it.
+/// `on` is an `ANativeWindow` or a `CAMetalLayer` that lives as long as the map shows itself on it, or null.
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_new(
     on: *mut c_void,
@@ -199,15 +65,13 @@ pub unsafe extern "C" fn kante_map_new(
     view: View,
 ) -> *mut Handle {
     speak();
-    let new = || unsafe { Handle::new(on, DVec2::new(width, height), ratio, text(style), view) };
-    match catch_unwind(AssertUnwindSafe(new)) {
-        Ok(Ok(h)) => Box::into_raw(Box::new(h)),
-        Ok(Err(e)) => {
-            log::error!("no map: {e}");
-            std::ptr::null_mut()
-        }
-        Err(_) => std::ptr::null_mut(),
+    let size = DVec2::new(width, height).max(DVec2::ONE);
+    let at = Camera { middle: mercator(8.2, 46.8), zoom: 8., bearing: 0., pitch: 0., size, covered: [0.; 4] };
+    let mut host = Host::new(view.on(&at, |_| 0.), ratio, unsafe { text(style) });
+    if !on.is_null() {
+        host.safely(false, |h| unsafe { h.show_on(on) });
     }
+    Box::into_raw(Box::new(Handle { host, text: CString::default() }))
 }
 /// # Safety
 /// `map` came from `kante_map_new` and is used nowhere any more.
@@ -215,80 +79,53 @@ pub unsafe extern "C" fn kante_map_new(
 pub unsafe extern "C" fn kante_map_free(map: *mut Handle) {
     if !map.is_null() {
         let map = unsafe { Box::from_raw(map) };
-        let _ = catch_unwind(AssertUnwindSafe(|| drop(map)));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(map)));
     }
 }
 /// # Safety
 /// As `kante_map_new`; `on` may be null: then nothing is drawn.
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_show_on(map: *mut Handle, on: *mut c_void) -> bool {
-    unsafe {
-        with(map, false, |h| {
-            h.screen.show_on(None);
-            if on.is_null() {
-                return true;
-            }
-            match surface(&h.instance, on) {
-                Ok(s) => {
-                    h.screen.show_on(Some(s));
-                    true
-                }
-                Err(e) => {
-                    log::error!("the map cannot be shown: {e}");
-                    false
-                }
-            }
-        })
-    }
+    unsafe { with(map, false, |h| h.show_on(on)) }
 }
 /// # Safety
 /// As `kante_map_show_on`; `on` is another one, or null: then the signs are drawn with the ground.
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_show_above(map: *mut Handle, on: *mut c_void) -> bool {
-    unsafe {
-        with(map, false, |h| match h.show_above(on) {
-            Ok(()) => true,
-            Err(e) => {
-                log::error!("the map's signs cannot be shown on their own: {e}");
-                false
-            }
-        })
-    }
+    unsafe { with(map, false, |h| h.show_above(on)) }
 }
 /// # Safety
 /// `map` came from `kante_map_new`.
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_resize(map: *mut Handle, width: f64, height: f64, ratio: f64) {
-    unsafe {
-        with(map, (), |h| {
-            h.map.resize(width, height, ratio);
-            let size = [width, height].map(|v| (v * ratio).round() as u32);
-            h.screen.resize(size);
-            if let Some(upper) = &mut h.upper {
-                upper.resize(size);
-            }
-        })
-    }
+    unsafe { with(map, (), |h| h.resize(DVec2::new(width, height), ratio)) }
 }
 /// # Safety
 /// `map` came from `kante_map_new`, `style` ends with a zero.
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_style(map: *mut Handle, style: *const c_char) -> bool {
-    unsafe {
-        with(map, false, |h| match h.map.set_style(text(style)) {
-            Ok(()) => true,
-            Err(e) => {
-                log::error!("the style cannot be read: {e:?}");
-                false
-            }
-        })
-    }
+    unsafe { with(map, false, |h| h.set_style(text(style))) }
 }
 /// # Safety
 /// `map` came from `kante_map_new`.
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_frame(map: *mut Handle, now: f64) -> bool {
-    unsafe { with(map, false, |h| h.frame(now)) }
+    // (one that was lost in this frame goes on in the next)
+    unsafe { with(map, true, |h| h.frame(now)) }
+}
+/// # Safety
+/// `map` came from `kante_map_new`.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_now(map: *mut Handle) -> Now {
+    unsafe { with(map, Now::default(), |h| h.now()) }
+}
+/// # Safety
+/// `map` came from `kante_map_new`. Copy the returned string before the next call on this handle.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_error(map: *mut Handle) -> *const c_char {
+    let Some(h) = (unsafe { map.as_mut() }) else { return std::ptr::null() };
+    h.text = CString::new(h.host.error.replace('\0', " ")).unwrap_or_default();
+    h.text.as_ptr()
 }
 /// # Safety
 /// `map` came from `kante_map_new`.
@@ -300,20 +137,17 @@ pub unsafe extern "C" fn kante_map_ground_changed(map: *mut Handle) -> bool {
 /// `map` came from `kante_map_new`; `id` can be written.
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_ask(map: *mut Handle, id: *mut u32, address: *mut *const c_char) -> i32 {
-    unsafe {
-        with(map, 0, |h| match h.asks.pop_front() {
-            None => 0,
-            Some(Ask::Fetch { id: n, address: a }) => {
-                h.address = CString::new(a).unwrap_or_default();
-                (*id, *address) = (n, h.address.as_ptr());
-                1
-            }
-            Some(Ask::Drop { id: n }) => {
-                (*id, *address) = (n, std::ptr::null());
-                2
-            }
-        })
-    }
+    let Some(h) = (unsafe { map.as_mut() }) else { return 0 };
+    let (n, at, what) = match h.host.asks.pop_front() {
+        None => return 0,
+        Some(Ask::Fetch { id, address }) => {
+            h.text = CString::new(address).unwrap_or_default();
+            (id, h.text.as_ptr(), 1)
+        }
+        Some(Ask::Drop { id }) => (id, std::ptr::null(), 2),
+    };
+    unsafe { (*id, *address) = (n, at) };
+    what
 }
 /// # Safety
 /// `map` came from `kante_map_new`; `file` has `size` bytes, or is null.
@@ -324,7 +158,7 @@ pub unsafe extern "C" fn kante_map_answer(map: *mut Handle, id: u32, file: *cons
         true => Answer::Nothing,
         false => Answer::File(unsafe { std::slice::from_raw_parts(file, size) }.to_vec()),
     };
-    unsafe { with(map, (), |h| h.map.answer(id, answer)) }
+    unsafe { with(map, (), |h| h.answer(id, answer)) }
 }
 /// # Safety
 /// `map` came from `kante_map_new`.
@@ -332,12 +166,12 @@ pub unsafe extern "C" fn kante_map_answer(map: *mut Handle, id: u32, file: *cons
 pub unsafe extern "C" fn kante_map_finger(map: *mut Handle, what: i32, id: i64, x: f64, y: f64, now: f64) {
     unsafe {
         with(map, (), |h| {
-            let (at, m) = (DVec2::new(x, y), &mut h.map);
+            let (at, (camera, touch)) = (DVec2::new(x, y), h.lead());
             match what {
-                0 => m.touch.down(&m.camera, id, at, now, false),
-                1 => m.touch.moved(&mut m.camera, id, at, now),
-                2 => m.touch.up(&mut m.camera, id, now),
-                _ => m.touch.cancel(),
+                0 | 4 => touch.down(camera, id, at, now, what == 4),
+                1 => touch.moved(camera, id, at, now),
+                2 => touch.up(camera, id, now),
+                _ => touch.cancel(),
             }
         })
     }
@@ -345,25 +179,125 @@ pub unsafe extern "C" fn kante_map_finger(map: *mut Handle, what: i32, id: i64, 
 /// # Safety
 /// `map` came from `kante_map_new`.
 #[no_mangle]
-pub unsafe extern "C" fn kante_map_go(map: *mut Handle, view: View, takes: f64) {
+pub unsafe extern "C" fn kante_map_wheel(map: *mut Handle, x: f64, y: f64, dx: f64, dy: f64, is_swipe: bool, now: f64) {
     unsafe {
         with(map, (), |h| {
-            let m = &mut h.map;
-            let to = lay(&m.camera, view);
-            m.touch.pose(&mut m.camera, to, takes);
+            let (camera, touch) = h.lead();
+            touch.wheel(camera, DVec2::new(x, y), DVec2::new(dx, dy), is_swipe, now);
+        })
+    }
+}
+/// # Safety
+/// `map` came from `kante_map_new`; `x` and `y` can be written.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_event(map: *mut Handle, x: *mut f64, y: *mut f64) -> i32 {
+    let Some(h) = (unsafe { map.as_mut() }) else { return 0 };
+    let (what, at) = match h.host.events.pop_front() {
+        None => return 0,
+        Some(Event::Tap(at)) => (1, at),
+        Some(Event::Taken(hand)) => (2, DVec2::new(f64::from(hand_number(hand)), 0.)),
+        Some(Event::Tilted(false)) => (3, DVec2::ZERO),
+        Some(Event::Tilted(true)) => (4, DVec2::ZERO),
+        Some(Event::Starts) => (5, DVec2::ZERO),
+        Some(Event::Rests) => (6, DVec2::ZERO),
+        Some(Event::Released) => (7, DVec2::ZERO),
+    };
+    unsafe { (*x, *y) = (at.x, at.y) };
+    what
+}
+fn hand_number(hand: Hand) -> u8 {
+    match hand {
+        Hand::Drags => 0,
+        Hand::Zooms => 1,
+        Hand::Turns => 2,
+        Hand::Tilts => 3,
+    }
+}
+
+/// # Safety
+/// `map` came from `kante_map_new`; `covered` is null or has four numbers.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_travel(
+    map: *mut Handle,
+    view: View,
+    covered: *const [f64; 4],
+    how: i32,
+    seconds: f64,
+) -> f64 {
+    unsafe {
+        with(map, 0., |h| {
+            let (camera, touch) = h.lead();
+            let covered = edges(covered).unwrap_or(camera.covered);
+            let to = Camera { covered, ..view.on(camera, |z| touch.lies(z)) };
+            let how = match how {
+                1 => How::Glide(seconds),
+                2 => How::Fly(seconds),
+                3 => How::Suits,
+                4 => How::Reveals,
+                _ => How::AtOnce,
+            };
+            match touch.travel(camera, to, how) {
+                Way::Stays | Way::AtOnce => 0.,
+                Way::Glides(s) | Way::Flies(s) => s,
+            }
+        })
+    }
+}
+/// # Safety
+/// `map` came from `kante_map_new`; `covered` is null or has four numbers.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_follow(
+    map: *mut Handle,
+    lon: f64,
+    lat: f64,
+    zoom: f64,
+    bearing: f64,
+    covered: *const [f64; 4],
+    takes: f64,
+) {
+    unsafe {
+        with(map, (), |h| {
+            let (camera, touch) = h.lead();
+            let is = |v: f64| v.is_finite().then_some(v);
+            let covered = edges(covered).unwrap_or(camera.covered);
+            let lead = Lead { place: mercator(lon, lat), zoom: is(zoom), bearing: is(bearing), covered };
+            touch.follow(camera, lead.place.is_finite().then_some(lead), takes);
+        })
+    }
+}
+/// # Safety
+/// `map` came from `kante_map_new`; `covered` has four numbers.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_recentre(map: *mut Handle, covered: *const [f64; 4]) {
+    unsafe {
+        with(map, (), |h| {
+            let (camera, touch) = h.lead();
+            if let Some(covered) = edges(covered) {
+                touch.recentre(camera, covered);
+            }
         })
     }
 }
 /// # Safety
 /// `map` came from `kante_map_new`.
 #[no_mangle]
-pub unsafe extern "C" fn kante_map_view(map: *mut Handle) -> View {
-    let none = View { lon: 0., lat: 0., zoom: 0., bearing: 0., pitch: 0. };
+pub unsafe extern "C" fn kante_map_pan(map: *mut Handle, dx: f64, dy: f64, takes: f64) {
     unsafe {
-        with(map, none, |h| {
-            let c = &h.map.camera;
-            let [lon, lat] = lon_lat(c.middle);
-            View { lon, lat, zoom: c.zoom, bearing: c.bearing, pitch: c.pitch }
+        with(map, (), |h| {
+            let (camera, touch) = h.lead();
+            touch.pan(camera, DVec2::new(dx, dy), takes);
+        })
+    }
+}
+/// # Safety
+/// `map` came from `kante_map_new`.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_zoom(map: *mut Handle, steps: f64, x: f64, y: f64, takes: f64, now: f64) {
+    unsafe {
+        with(map, (), |h| {
+            let (camera, touch) = h.lead();
+            let at = Some(DVec2::new(x, y)).filter(|p| p.is_finite()).unwrap_or(camera.centre());
+            touch.zoom(camera, steps, at, takes, now);
         })
     }
 }
@@ -371,50 +305,116 @@ pub unsafe extern "C" fn kante_map_view(map: *mut Handle) -> View {
 /// `map` came from `kante_map_new`.
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_tilt(map: *mut Handle, on: bool) {
-    unsafe { with(map, (), |h| h.map.touch.set_tilt(on.then(Tilt::default))) }
+    unsafe { with(map, (), |h| h.lead().1.set_tilt(on.then(Tilt::default))) }
 }
 /// # Safety
 /// `map` came from `kante_map_new`.
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_calm(map: *mut Handle, on: bool) {
-    unsafe { with(map, (), |h| h.map.touch.calm = on) }
-}
-/// # Safety
-/// `map` came from `kante_map_new`; `x` and `y` can be written.
-#[no_mangle]
-pub unsafe extern "C" fn kante_map_event(map: *mut Handle, x: *mut f64, y: *mut f64) -> i32 {
-    unsafe {
-        with(map, 0, |h| match h.events.pop_front() {
-            None => 0,
-            Some(Event::Tap(at)) => {
-                (*x, *y) = (at.x, at.y);
-                1
-            }
-            Some(Event::Taken) => 2,
-            Some(Event::Tilted(false)) => 3,
-            Some(Event::Tilted(true)) => 4,
-        })
-    }
+    unsafe { with(map, (), |h| h.lead().1.set_calm(on)) }
 }
 
 /// # Safety
 /// `map` came from `kante_map_new`. Both strings are NUL-terminated UTF-8.
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_update(map: *mut Handle, channel: *const c_char, json: *const c_char) -> bool {
-    unsafe { with(map, false, |h| h.map.update(text(channel), text(json))) }
+    unsafe { with(map, false, |h| h.update(text(channel), text(json))) }
 }
-
 /// # Safety
 /// As for update. Copy the returned string before the next call on this handle.
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_hit(map: *mut Handle, channel: *const c_char, x: f64, y: f64) -> *const c_char {
-    unsafe {
-        with(map, std::ptr::null(), |h| {
-            let Some(json) = h.map.hit(text(channel), DVec2::new(x, y)) else { return std::ptr::null() };
-            h.address = CString::new(json).unwrap_or_default();
-            h.address.as_ptr()
-        })
-    }
+    let mut json = None;
+    unsafe { with(map, (), |h| json = h.hit(text(channel), DVec2::new(x, y))) };
+    let (Some(json), Some(h)) = (json, unsafe { map.as_mut() }) else { return std::ptr::null() };
+    h.text = CString::new(json).unwrap_or_default();
+    h.text.as_ptr()
+}
+/// # Safety
+/// `map` came from `kante_map_new`; `x` and `y` can be written.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_spot(map: *mut Handle, lon: f64, lat: f64, x: *mut f64, y: *mut f64) -> i32 {
+    let Some((at, is_hidden)) = (unsafe { with(map, None, |h| h.spot(mercator(lon, lat))) }) else { return 0 };
+    unsafe { (*x, *y) = (at.x, at.y) };
+    1 + i32::from(is_hidden)
+}
+/// # Safety
+/// `map` came from `kante_map_new`; `lon` and `lat` can be written.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_place(map: *mut Handle, x: f64, y: f64, lon: *mut f64, lat: *mut f64) -> bool {
+    let Some(p) = (unsafe { with(map, None, |h| h.place(DVec2::new(x, y))) }) else { return false };
+    unsafe { [*lon, *lat] = crate::camera::lon_lat(p) };
+    true
+}
+
+// ---- What a host asks of the camera as it was after a frame, on any thread ----
+
+/// # Safety
+/// `now` came from `kante_map_now`; `x` and `y` can be written.
+#[no_mangle]
+pub unsafe extern "C" fn kante_now_spot(now: *const Now, lon: f64, lat: f64, x: *mut f64, y: *mut f64) -> bool {
+    let Some(p) = (unsafe { now.as_ref() }).and_then(|n| n.spot(lon, lat)) else { return false };
+    unsafe { (*x, *y) = (p.x, p.y) };
+    true
+}
+/// # Safety
+/// `now` came from `kante_map_now`; `lon` and `lat` can be written.
+#[no_mangle]
+pub unsafe extern "C" fn kante_now_place(now: *const Now, x: f64, y: f64, lon: *mut f64, lat: *mut f64) -> bool {
+    let Some(p) = (unsafe { now.as_ref() }).and_then(|n| n.place(DVec2::new(x, y))) else { return false };
+    unsafe { [*lon, *lat] = p };
+    true
+}
+/// # Safety
+/// As `kante_now_shows`.
+#[no_mangle]
+pub unsafe extern "C" fn kante_now_misses(
+    now: *const Now,
+    all: *const [f64; 2],
+    count: usize,
+    free: *const [f64; 4],
+) -> bool {
+    unsafe { now.as_ref().is_some_and(|n| n.misses(places(all, count), edges(free).unwrap_or_default())) }
+}
+/// # Safety
+/// `now` came from `kante_map_now`; four numbers can be written to `to`.
+#[no_mangle]
+pub unsafe extern "C" fn kante_now_bounds(now: *const Now, to: *mut [f64; 4]) {
+    unsafe { *to = now.as_ref().map_or([0.; 4], Now::bounds) };
+}
+/// # Safety
+/// `now` came from `kante_map_now`; `all` has `count` pairs, `free` is null or has four numbers.
+#[no_mangle]
+pub unsafe extern "C" fn kante_now_shows(
+    now: *const Now,
+    all: *const [f64; 2],
+    count: usize,
+    free: *const [f64; 4],
+) -> bool {
+    unsafe { now.as_ref().is_some_and(|n| n.shows(places(all, count), edges(free).unwrap_or_default())) }
+}
+/// # Safety
+/// As `kante_now_shows`; `to` can be written.
+#[no_mangle]
+pub unsafe extern "C" fn kante_now_fit(
+    now: *const Now,
+    all: *const [f64; 2],
+    count: usize,
+    free: *const [f64; 4],
+    nearest: f64,
+    bearing: f64,
+    to: *mut View,
+) -> bool {
+    let fit = |n: &Now| unsafe { n.fit(places(all, count), edges(free).unwrap_or_default(), nearest, bearing) };
+    let Some([lon, lat, zoom, bearing, pitch]) = (unsafe { now.as_ref() }).and_then(fit) else { return false };
+    unsafe { *to = View { lon, lat, zoom, bearing, pitch } };
+    true
+}
+/// # Safety
+/// `now` came from `kante_map_now`.
+#[no_mangle]
+pub unsafe extern "C" fn kante_now_lies(now: *const Now, zoom: f64) -> f64 {
+    unsafe { now.as_ref() }.map_or(0., |n| n.lies(zoom))
 }
 
 /// What goes wrong is said where the system keeps what its apps say.
