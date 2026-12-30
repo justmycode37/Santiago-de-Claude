@@ -4,13 +4,8 @@ import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PointF
-import android.graphics.RectF
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
@@ -23,8 +18,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import app.omniroute.santiago.community.communityPinBitmap
-import app.omniroute.santiago.community.isCommunityPin
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.map.glass.GlassLayer
 import app.omniroute.santiago.map.levels.LevelLayer
@@ -60,10 +53,8 @@ import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.FillExtrusionLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
-import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.style.sources.VectorSource
-import org.maplibre.geojson.Feature
 import org.maplibre.geojson.MultiPoint
 import org.maplibre.geojson.MultiPolygon
 import org.maplibre.geojson.Point
@@ -116,28 +107,20 @@ internal class MapSurface(
     private val city = if (allowMeshes) CityLayer(context) else null
     private var buildingVersion = -1
     private val markers = MapMarkers(context, scope, allowMeshes)
-    private val communityLayer = PlaceMarkers(context, scope)
-    private val searchLayer = SearchPinsLayer(context, scope)
+    private val transit = TransitLayer(context, scope)
     // Liquid glass, the map's last layer. Inert (no renderer, no layer) until a frame brings a glass link.
     private val glass = GlassLayer().apply { onLiveRegionsChanged = { if (!released) invalidate() } }
     // Vehicles, Follow markers and glass move over a map that stands still without MapLibre drawing it again.
     private val replay =
         MapReplay().also {
             it.pins = {
-                val searched = !searchQuery.isNullOrEmpty() || searchSelection != null
-                val above = markers.pinsAbove or if (searched) MapReplay.UPPER else 0
+                val above = markers.pinsAbove
                 if (above != 0 && buildingsVisible) above or MapReplay.SOLID else above
             }
             markers.replay = it
             glass.replay = it
         }
     private val frameRate: MapFrameRate?
-    private var searchQuery: List<Place>? = null
-    private var searchSelection: Place? = null
-    private var searchLanguage = ""
-    private var shownCommunity = emptyList<Place>()
-    private var communityLanguage = "en"
-    private var communitySelection: Place? = null
     private val stations =
         if (allowMeshes) {
             StationLayer(context, scope, ::onStations)
@@ -201,28 +184,10 @@ internal class MapSurface(
     private val shapeKeys = mutableMapOf<String, Any>()
     private val shapeJobs = mutableMapOf<String, Job>()
     private val shapes = mutableMapOf<String, Shapes>()
-    private var previousPins: PlaceTargets? = null
-    private val pinImages = HashMap<String, Bitmap>()
-    private val nightPins = HashMap<String, Bitmap>()
-    private var area: BBox? = null
-    private var platforms: Platforms? = null
-    private var platformJob: Job? = null
     private var lastViewport: Pair<BBox, Double>? = null
     private val tapMiss = MapTapMiss()
     private val tapSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val overlayLayers =
-        arrayOf(
-            "board-platform",
-            "place-dot",
-            "community-pin-selected",
-            "community-pin",
-            "route-stops",
-            "level-sign-platform-bg",
-            "level-sign-platform-solo-bg",
-            "level-sign-island-bg",
-            "platform-dot",
-        )
-    private var tapLayers = overlayLayers
+    private val overlayLayers = arrayOf("level-sign-platform-bg", "level-sign-platform-solo-bg", "level-sign-island-bg")
 
     init {
         MapLibre.getInstance(context.applicationContext)
@@ -319,50 +284,7 @@ internal class MapSurface(
         if (surface != null && surface.uiSettings.isRotateGesturesEnabled != data.rotateGestures) {
             surface.uiSettings.isRotateGesturesEnabled = data.rotateGestures
         }
-        // The selected home pin is drawn by the same layer, above the others and never hidden.
-        val pinSelection = data.selectedPlace?.takeIf { data.communityPins.isNotEmpty() && isCommunityPin(it) }
-        if (
-            shownCommunity != data.communityPins ||
-                communityLanguage != data.language ||
-                communitySelection != pinSelection
-        ) {
-            shownCommunity = data.communityPins
-            communityLanguage = data.language
-            communitySelection = pinSelection
-            communityLayer.setPlaces(shownCommunity, pinSelection, communityLanguage)
-        }
-        communityLayer.dark = data.theme == BaseMap.NIGHT
-        if (data.searchPins) {
-            // A sheet can move while the camera stays put. Keep label placement
-            // tied to the actual controls, independently of MapLibre's last fit.
-            searchLayer.setSafeInsets(
-                top = data.topInset.value * dp,
-                bottom = data.bottomInset.value * dp,
-                showCredits = data.showAttribution,
-                twoLineCredits = data.hiking,
-                creditWidthPx = data.creditSize.width,
-                creditHeightPx = data.creditSize.height,
-            )
-            searchLayer.reducedMotion = data.reducedMotion
-            if (
-                returning ||
-                    searchQuery !== data.places ||
-                    searchSelection != data.selectedPlace ||
-                    searchLanguage != data.language ||
-                    searchLayer.dark != data.dark ||
-                    searchLayer.satellite != data.satellite
-            ) {
-                searchQuery = data.places
-                searchSelection = data.selectedPlace
-                searchLanguage = data.language
-                searchLayer.setPlaces(data.places, data.selectedPlace, data.language, data.dark, data.satellite)
-                if (surface != null) searchLayer.onCameraIdle(surface)
-            }
-        } else if (searchQuery != null) {
-            searchQuery = null
-            searchSelection = null
-            searchLayer.setPlaces(emptyList())
-        }
+        transit.bind(engine, data, levels.openStations)
         markers.bind(data)
         city?.bind(data.buildings, saver = !allowDem || data.overlay?.focus != null)
         if (stations?.bind(data) == true && surface != null && started) {
@@ -391,7 +313,6 @@ internal class MapSurface(
         glass.repaint = replay::glassChanged
         // MapLibre's GL thread runs queued events after the swap of the frame that queued them (13.8.0 GLThread).
         glass.renderQueue = mapView::queueEvent
-        if (searchQuery != null) searchLayer.onCameraIdle(controller)
         city?.map = controller
         stations?.map = controller
         controller.setLatLngBoundsForCameraTarget(LatLngBounds.from(48.6, 12.2, 44.9, 4.5))
@@ -533,8 +454,6 @@ internal class MapSurface(
                     hills.follow(frame.follow?.takeIf { frame.foreground && !frame.covered })
                     style = null
                     shown = null
-                    communityLayer.attachStyle(null, false)
-                    searchLayer.attachStyle(null, frame.dark, frame.satellite)
                     markers.attachStyle(null, frame.dark)
                     levels.styleLoaded(null)
                     glass.styleLoaded(null)
@@ -551,26 +470,12 @@ internal class MapSurface(
                         if (released) return@setStyle
                         installing = false
                         style = loaded
-                        // These include stops that are visible before individual platform dots appear.
-                        // Read layer metadata once per style, never while handling a touch.
-                        tapLayers =
-                            overlayLayers +
-                                loaded.layers
-                                    .filterIsInstance<SymbolLayer>()
-                                    .filter { it.sourceLayer == "poi" }
-                                    .map { it.id }
                         shown = key
                         requested = null
-                        loaded.addImage("santiago-walk-arrow", walkArrow())
-                        loaded.addImage("santiago-portal", tunnelEntrance())
                         loaded.addImage("santiago-road-portal", roadPortalIcon(theme == BaseMap.NIGHT))
-                        if (pinImages.isNotEmpty())
-                            loaded.addImages(if (theme == BaseMap.NIGHT) nightPins else pinImages)
                         for ((name, data) in shapes) updateSource(name, data.json)
                         city?.styleLoaded(loaded, theme)
                         levels.styleLoaded(loaded)
-                        communityLayer.attachStyle(loaded, theme == BaseMap.NIGHT)
-                        searchLayer.attachStyle(loaded, frame.dark, theme == BaseMap.AERIAL)
                         markers.attachStyle(loaded, frame.dark)
                         replay.forget()
                         // (with one of the marker layers missing, the frame would never reach the replay's marks in
@@ -614,58 +519,6 @@ internal class MapSurface(
         }
     }
 
-    private fun walkArrow(): Bitmap {
-        val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
-        bitmap.density = 320
-        val path =
-            Path().apply {
-                moveTo(4f, 2f)
-                lineTo(11f, 8f)
-                lineTo(4f, 14f)
-            }
-        Canvas(bitmap)
-            .drawPath(
-                path,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.rgb(20, 22, 26)
-                    style = Paint.Style.STROKE
-                    strokeJoin = Paint.Join.ROUND
-                    strokeCap = Paint.Cap.ROUND
-                    strokeWidth = 3f
-                },
-            )
-        return bitmap
-    }
-
-    private fun tunnelEntrance(): Bitmap {
-        val bitmap = Bitmap.createBitmap(36, 32, Bitmap.Config.ARGB_8888)
-        bitmap.density = 320
-        val portal =
-            Path().apply {
-                moveTo(4f, 28f)
-                arcTo(4f, 4f, 32f, 32f, 180f, 180f, false)
-                lineTo(32f, 28f)
-                close()
-            }
-        val brush =
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                style = Paint.Style.STROKE
-                strokeJoin = Paint.Join.ROUND
-                strokeWidth = 6f
-            }
-        Canvas(bitmap).apply {
-            drawPath(portal, brush)
-            brush.style = Paint.Style.FILL
-            brush.color = Color.rgb(20, 22, 26)
-            drawPath(portal, brush)
-            brush.color = Color.rgb(255, 225, 153)
-            drawRoundRect(10f, 10f, 26f, 26f, 8f, 8f, brush)
-            drawRect(10f, 18f, 26f, 28f, brush)
-        }
-        return bitmap
-    }
-
     private fun onStations(meshes: List<StationMesh>) {
         if (released) return
         city?.setStations(meshes)
@@ -692,6 +545,7 @@ internal class MapSurface(
     }
 
     private fun updateOverlays() {
+        transit.stops(engine, frame, levels.openStations)
         val loaded = style ?: return
         if (hikingVisible != frame.hiking) {
             hikingVisible = frame.hiking
@@ -779,24 +633,7 @@ internal class MapSurface(
     private fun refreshGeometry(data: MapFrame) {
         refreshRoute()
         val trails = data.trails
-        val places = if (data.searchPins) emptyList() else data.places
-        // A popup is anchored above the existing symbol. There is no reason to remove,
-        // reserialize and re-upload hundreds of unrelated features on every open/close.
-        val selected =
-            if (data.searchPins) null
-            else
-                data.selectedPlace?.takeUnless {
-                    data.communityPins.isNotEmpty() && isCommunityPin(it)
-                }
-        val platform = data.platform
         shape(TRAILS, trails, trails.isEmpty()) { trailShapes(trails) }
-        shape(PLACES, Triple(places, selected, data.language), places.isEmpty() && selected == null) {
-            placeShapes(places, selected, data.language)
-        }
-        shape(BOARD_PLATFORM, platform ?: Unit, platform == null) {
-            val index = platformIndex(context.applicationContext)
-            if (index == null || platform == null) Shapes() else platformHighlight(index, platform)
-        }
     }
 
     private fun shape(name: String, key: Any, empty: Boolean, build: suspend () -> Shapes) {
@@ -805,16 +642,13 @@ internal class MapSurface(
         shapeJobs.remove(name)?.cancel()
         if (empty) {
             shapes.remove(name)
-            if (name == PLACES) previousPins = null
             updateSource(name, EMPTY_FEATURES)
             if (name == ROUTE) stations?.setWalks(emptyList())
             return
         }
         shapeJobs[name] = scope.launch {
             val data = withContext(Dispatchers.Default) { build() }
-            if (data.icons.isNotEmpty()) installPins(data.icons)
             val old = shapes.put(name, data)
-            if (name == PLACES && old?.json != data.json) previousPins = old?.targets
             shapeJobs.remove(name)
             if (old?.json != data.json) updateSource(name, data.json)
             if (name == ROUTE) stations?.setWalks(data.walks)
@@ -822,57 +656,13 @@ internal class MapSurface(
         }
     }
 
-    private suspend fun installPins(icons: Map<String, Place>) {
-        val missing = icons.filterKeys { it !in pinImages }
-        if (missing.isEmpty()) return
-        val rendered =
-            withContext(Dispatchers.Default) {
-                val images = HashMap<String, Bitmap>()
-                val night = HashMap<String, Bitmap>()
-                for ((key, place) in missing) {
-                    // 96 @ 3x stays crisp up to the selected size. A malformed icon can fall
-                    // back to the circle under it without losing the rest of the pins.
-                    val icon =
-                        try {
-                            communityPinBitmap(place, 96)
-                        } catch (_: IllegalArgumentException) {
-                            null
-                        } ?: continue
-                    icon.density = 480
-                    images[key] = icon
-                    val navy = app.omniroute.santiago.community.communityPinStyle(place)?.fill == 0xFF344D77L
-                    night[key] =
-                        if (navy) communityPinBitmap(place, 96, true)?.also { it.density = 480 } ?: icon else icon
-                }
-                images to night
-            }
-        if (rendered.first.isEmpty()) return
-        pinImages.putAll(rendered.first)
-        nightPins.putAll(rendered.second)
-        style?.addImages(if (shown?.theme == BaseMap.NIGHT) rendered.second else rendered.first)
-    }
-
     private fun updateSource(name: String, data: String) {
-        if (name == ROUTE || name == TRAILS) city?.setLines(name, data.takeUnless { it == EMPTY_FEATURES })
-        style?.getSourceAs<GeoJsonSource>(name)?.setGeoJson(data)
-    }
-
-    private fun refreshPlatforms(box: BBox, zoom: Double) {
-        if (zoom < 15.5 || area?.covers(box) == true) return
-        val target = box.buffered()
-        area = target
-        platformJob?.cancel()
-        platformJob = scope.launch {
-            val data = platformIndex(context)
-            if (data == null) {
-                area = null
-                return@launch
-            }
-            platforms = data
-            val json = withContext(Dispatchers.Default) { platformShapes(data, target) }
-            shapes[PLATFORMS] = Shapes(json)
-            updateSource(PLATFORMS, json)
+        if (name == ROUTE) {
+            engine.update("transit.route", if (data == EMPTY_FEATURES) """{"route":[]}""" else data)
+            return
         }
+        if (name == TRAILS) city?.setLines(name, data.takeUnless { it == EMPTY_FEATURES })
+        style?.getSourceAs<GeoJsonSource>(name)?.setGeoJson(data)
     }
 
     private fun keepManualView() {
@@ -974,7 +764,7 @@ internal class MapSurface(
                     routeFit = true
                 }
                 trails != null && !trails.empty -> bounds.add(trails)
-                else -> shapes[PLACES]?.bounds?.let { bounds.add(it) }
+                else -> frame.places.forEach { bounds.add(it.pos) }
             }
             if (frame.route.trip == null && trails == null) {
                 frame.origin?.pos?.let { bounds.add(it) }
@@ -1043,14 +833,12 @@ internal class MapSurface(
         val position = controller.cameraPosition
         val center = position.target ?: return
         positionPopup(controller, dismissOutside = true)
-        if (searchQuery != null) searchLayer.onCameraIdle(controller)
         camera.save(position)
         val box = controller.projection.visibleRegion.latLngBounds.asBBox()
         val markerBounds = if (markers.width == mapView.width && markers.height == mapView.height) box else null
         markers.onCameraIdle(controller, markerBounds)
         updateOverlays()
         city?.onCameraIdle()
-        refreshPlatforms(box, position.zoom)
         stations?.refresh(box, position)
         levels.onCameraIdle(
             center = center.coord(),
@@ -1115,80 +903,10 @@ internal class MapSurface(
     }
 
     private fun selectFeature(controller: MapLibreMap, at: PointF): Boolean {
-        // The result layer is painted over vehicles. It already knows every
-        // visible icon and label, including their exact collision placement.
-        if (frame.searchPins && searchLayer.select(at.x, at.y, 8 * dp, ::showPin, controller)) return true
-        // A visible vehicle wins under the finger. Its invisible touch margin must
-        // never steal a tap on a stop or a place just beside the track.
-        if (markers.select(at, exact = true)) return true
-        // A home pin is projected once, at tap time. Querying MapLibre here
-        // waits for the render thread and can block ACTION_UP for two frames.
-        val pins = shownCommunity.isNotEmpty()
-        if (pins && communityLayer.select(at.x, at.y, 0f, ::showPin, controller)) return true
-        // Only the invisible padding around a marker competes with nearby platforms.
-        val pin = if (pins) communityLayer.nearby(at.x, at.y, 10 * dp, controller) else null
-        if (
-            pin != null &&
-                (style == null ||
-                    (controller.cameraPosition.zoom < 17 &&
-                        frame.platform == null &&
-                        frame.route.journey == null &&
-                        frame.route.trip == null &&
-                        frame.places.isEmpty() &&
-                        frame.selectedPlace == null))
-        ) {
-            showPin(pin.value, pin.x, pin.y)
-            return true
-        }
-        if (style != null) {
-            val radius = 16 * dp
-            // Read transient popup state only during the tap. Observing it in the
-            // map composable would rebind the entire map for each card open/close.
-            val open = frame.onBaseStop.takeIf { frame.popup.point == null }
-            val layers = if (open == null) overlayLayers else tapLayers
-            android.os.Trace.beginSection("Santiago.featureQuery")
-            val hits =
-                try {
-                    controller.queryRenderedFeatures(
-                        RectF(at.x - radius, at.y - radius, at.x + radius, at.y + radius),
-                        *layers,
-                    )
-                } finally {
-                    android.os.Trace.endSection()
-                }
-            val choices = ArrayList<MapTapTarget<Feature>>(hits.size)
-            var base: MapTapTarget<String>? = null
-            var location: Coord? = null
-            for (hit in hits) {
-                val point = hit.geometry() as? Point ?: continue
-                val overlay = hit.hasProperty("edge") || hit.hasProperty("stationId") || hit.hasProperty("index")
-                val station =
-                    if (overlay) null
-                    else {
-                        val raw = hit.getProperty("station_id") ?: continue
-                        if (!raw.isJsonPrimitive) continue
-                        mapStationNumber(raw.asString) ?: continue
-                    }
-                val p = controller.projection.toScreenLocation(LatLng(point.latitude(), point.longitude()))
-                if (!p.x.isFinite() || !p.y.isFinite()) continue
-                if (station == null) {
-                    choices.add(MapTapTarget(hit, p.x, p.y, at.x, at.y))
-                } else {
-                    val stop = MapTapTarget(station, p.x, p.y, at.x, at.y)
-                    if (base == null || stop.distance < base.distance) {
-                        base = stop
-                        location = coord(point.latitude(), point.longitude())
-                    }
-                }
-            }
-            val near = choices.minByOrNull { it.distance }
-            val pinFirst = pin != null && (near == null || pin.distance < near.distance)
-            val best = if (pinFirst) pin else near
-            if (
-                best != null &&
-                    (choices.any { best.ambiguousWith(it, dp) } || (pin != null && best.ambiguousWith(pin, dp))) &&
-                    controller.cameraPosition.zoom < controller.maxZoomLevel - 1
-            ) {
+        val hit = transit.hit(engine, at)
+        if (hit?.optString("kind") != "search" && markers.select(at, exact = true)) return true
+        if (hit != null) {
+            if (hit.optString("kind") == "zoom") {
                 keepManualView()
                 frame.onGesture()
                 val focus = android.graphics.Point(at.x.roundToInt(), at.y.roundToInt())
@@ -1197,62 +915,22 @@ internal class MapSurface(
                 else controller.moveCamera(change)
                 return true
             }
-            if (pinFirst) {
-                showPin(pin.value, pin.x, pin.y)
+            if (transit.select(hit, frame)) {
+                positionPopup(controller)
                 return true
             }
-            if (near != null && select(near.value)) return true
-            if (markers.select(at)) return true
-            if (open != null && base != null && location != null) {
-                open(base.value, location)
-                return true
-            }
-            return false
+        }
+        // Only signs of the currently open station floor are provided by the floor renderer.
+        val sign = controller.queryRenderedFeatures(at, *overlayLayers).firstOrNull { it.hasProperty("stationId") }
+        if (sign != null) {
+            val point = sign.geometry() as? Point ?: return false
+            val place = Place.newBuilder().setKind(PlaceKind.PLACE_KIND_STATION)
+                .setId(sign.getStringProperty("stationId")).setName(sign.getStringProperty("name").orEmpty())
+                .setPos(coord(point.latitude(), point.longitude())).build()
+            frame.onPlatform(place, sign.getStringProperty("ref").orEmpty())
+            return true
         }
         return markers.select(at)
-    }
-
-    private fun showPin(place: Place, x: Float, y: Float) {
-        frame.onPlace(place)
-        if (frame.popup.pin == place) frame.popup.anchor = IntOffset(x.roundToInt(), y.roundToInt())
-    }
-
-    private fun select(feature: Feature): Boolean {
-        when {
-            feature.hasProperty("index") -> {
-                val index = feature.getNumberProperty("index").toInt()
-                val id = feature.getStringProperty("id")
-                val name = feature.getStringProperty("name")
-                val targets = shapes[PLACES]?.targets ?: return false
-                val place = targets.resolve(index, id, name) ?: previousPins?.resolve(index, id, name) ?: return false
-                frame.onPlace(place)
-                map?.let { positionPopup(it) }
-            }
-            feature.hasProperty("edge") -> {
-                val data = platforms ?: return false
-                val edge = feature.getNumberProperty("edge").toInt()
-                frame.onPlatform(data.at(edge) ?: return false, data.ref(edge))
-            }
-            feature.hasProperty("stationId") -> {
-                val station = feature.getStringProperty("stationId")
-                if (station.isNullOrBlank()) return false
-                val point =
-                    coord(
-                        feature.getNumberProperty("lat").toDouble() / 1e7,
-                        feature.getNumberProperty("lng").toDouble() / 1e7,
-                    )
-                val place =
-                    Place.newBuilder()
-                        .setKind(PlaceKind.PLACE_KIND_STATION)
-                        .setId(station)
-                        .setName(feature.getStringProperty("name"))
-                        .setPos(point)
-                        .build()
-                frame.onPlatform(place, feature.getStringProperty("ref").orEmpty())
-            }
-            else -> return false
-        }
-        return true
     }
 
     // MapLibre confirms a single tap after the double-tap timeout (~300 ms). A visible
@@ -1322,8 +1000,7 @@ internal class MapSurface(
             if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_CANCEL)
                 tapMiss.clear()
             if (vehicleCamera.active || frame.explorer?.active == true) vehicleCamera.touch(ev)
-            if (frame.searchPins) searchLayer.onTouchFeedback(ev, map)
-            if (shownCommunity.isNotEmpty()) communityLayer.onTouchFeedback(ev, map)
+            if (transit.touch(engine, frame, ev, tapSlop, ::unproject)) return true
             handledFeature = false
             tiltDetector.onTouchEvent(ev)
             if (handledFeature) {
@@ -1345,8 +1022,6 @@ internal class MapSurface(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         replay.forget()
-        communityLayer.setViewportSize(w, h)
-        searchLayer.setViewportSize(w, h, layoutDirection == LAYOUT_DIRECTION_RTL)
         if (w > 0 && h > 0)
             post {
                 applyCamera()
@@ -1428,8 +1103,6 @@ internal class MapSurface(
             markers.trimMeshes()
             replay.trim()
             glass.trimMemory()
-            communityLayer.onLowMemory()
-            searchLayer.onLowMemory()
             tunnels?.clear()
             mapView.onLowMemory()
         }
@@ -1453,7 +1126,6 @@ internal class MapSurface(
         // it pauses; afterwards it would keep the memory until the map is back.
         replay.trim()
         glass.pause()
-        searchLayer.pause()
         city?.pause()
         mapView.onPause()
     }
@@ -1485,21 +1157,12 @@ internal class MapSurface(
         replay.repaintMap = null
         replay.queue = null
         markers.map = null
-        communityLayer.release()
-        searchLayer.release()
-        searchQuery = null
-        searchSelection = null
-        shownCommunity = emptyList()
-        communitySelection = null
         city?.release()
         levels.release()
         stations?.map = null
         stations?.trim()
         map = null
         style = null
-        pinImages.clear()
-        nightPins.clear()
-        previousPins = null
         mapView.onDestroy()
     }
 }
