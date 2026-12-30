@@ -710,6 +710,7 @@ impl Touch {
             Doing::Drag { .. } if pace.length() > PUSH && !self.calm => self.push = pace,
             Doing::Two { from, since, .. } if now - since < TAP => {
                 // Two fingers tap: further away.
+                self.taken(Hand::Zooms);
                 self.zoom_about(camera, -1., (from[0] + from[1]) / 2., 0.4);
                 self.fingers.clear();
             }

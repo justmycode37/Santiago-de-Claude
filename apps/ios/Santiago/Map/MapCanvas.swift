@@ -58,7 +58,8 @@ final class MapCanvasView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if engine.frame != bounds { engine.frame = bounds }
+        // (at once: what is asked of the camera in this layout goes by it)
+        if engine.frame != bounds { engine.frame = bounds; engine.resize(bounds.size) }
         if map.frame != bounds { map.frame = bounds }
         engine.above.frame = bounds
         board.frame = bounds
