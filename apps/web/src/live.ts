@@ -1,6 +1,6 @@
 import { rulesNow } from './rules.ts';
 import * as LiveWire from './live-wire.ts';
-import { enginePosition, liveArr, liveDep, passings } from './live-position.ts';
+import { enginePosition, isLive, liveArr, liveDep, passings } from './live-position.ts';
 import { clamp, cumKm, distKm, distM, pointAtKm, segAt } from './geo.ts';
 import { showLine } from './line-colors.ts';
 import { tunnelSpot, type TunnelSpot } from './bridge-decks.ts';
@@ -116,8 +116,6 @@ let linesVersion = 0,
   layUntil = Infinity,
   layLeft = false;
 const liveInfoOf = (x: { liveInfo?: LiveInfo | null } | null | undefined): LiveInfo | null => x?.liveInfo || null;
-const isLive = (info: LiveInfo | null | undefined) =>
-  !!info && (info.state === LiveState.OBSERVED || info.state === LiveState.PREDICTED);
 const clamp01 = (x: number | null | undefined) => (x && x > 0 ? Math.min(1, x) : 0),
   standingAt = (v: KanteVehicleHop) => sameCoord(v.from, v.to);
 const depMeasured = (info: LiveInfo | null | undefined, seq: number | null | undefined) =>

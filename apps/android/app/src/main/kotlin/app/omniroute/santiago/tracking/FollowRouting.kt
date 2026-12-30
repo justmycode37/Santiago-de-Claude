@@ -3,7 +3,6 @@ package app.omniroute.santiago.tracking
 import app.omniroute.santiago.kante.KanteClient
 import java.util.Base64
 import kante.v1.Choose
-import kante.v1.Coord
 import kante.v1.Journey
 import kante.v1.OnboardRef
 import kante.v1.PlaceRef
@@ -64,21 +63,13 @@ internal class FollowRouting(val options: PlanOptions) {
         return PlanRequest.newBuilder().setTo(destination).setTime((now / 1000).toInt()).setOptions(options)
     }
 
-    fun replan(state: FollowState, lastFix: Coord?, now: Long): PlanRequest? {
+    /** From [start], else from where the timetable places them. */
+    fun replan(state: FollowState, start: PlanStart?, now: Long): PlanRequest? {
         val b = plan(state.journey, now) ?: return null
-        val leg = state.journey.legsList.getOrNull(state.legIndex)
-        if (
-            leg != null &&
-                leg.hasRide() &&
-                !leg.ride.cancelled &&
-                state.onBoard &&
-                !state.offRoute &&
-                state.missedLeg == null
-        ) {
-            b.setOnboard(OnboardRef.newBuilder().setTripId(leg.ride.tripId).setServiceDate(leg.ride.serviceDate))
-        } else {
-            val pos = state.position ?: lastFix ?: return null
-            b.setFrom(PlaceRef.newBuilder().setPos(pos))
+        when (start) {
+            is PlanStart.Aboard -> b.setOnboard(start.vehicle)
+            is PlanStart.At -> b.setFrom(start.place)
+            null -> b.setFrom(PlaceRef.newBuilder().setPos(state.position ?: return null))
         }
         return b.build()
     }

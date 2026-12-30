@@ -398,6 +398,7 @@ class MainActivity : ComponentActivity() {
                     effect.to.name,
                     model.travelOptions?.takeIf { preview == null } ?: model.settings.prefs.options(),
                     publicRequest = model.publicFollow(effect),
+                    startsElsewhere = effect.startsElsewhere(),
                 )
                 preview?.startedAtMs = Follow.state.value?.startedAtMs
                 model.openGuidance()

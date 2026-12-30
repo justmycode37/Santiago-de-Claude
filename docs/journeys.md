@@ -495,7 +495,7 @@ queries it asks for and show what it offers ([how](shared-logic.md#following-on-
 
 **Another vehicle of the planned line** that stops at the same stops from where you board to where you get off is still
 the planned ride, only at other times: nothing is asked, and the ride goes by that vehicle's own times and platforms
-from there on (`rideOn` in `apps/web/src/engine-journey.ts`), so the arrival is right wherever it is shown, "Get off" comes in
+from there on (`rideOn` on the web, `JourneyRide.on` on iOS and `Journey.on` on Android, by one shared rule), so the arrival is right wherever it is shown, "Get off" comes in
 time, a change is judged by it and "Replan" goes on from it. Its trip was asked for to tell the vehicle, and is asked
 for with the live times in place of the planned one's. It is said once ("Looks like you're on an earlier 12"). With a
 change to come the way on from it is planned once, and offered where it arrives at least a minute earlier than the
