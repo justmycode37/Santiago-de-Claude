@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
             model.sheetFraction,
         )
 
-    private fun positionDemand(following: Boolean): Pair<PositionMode,Boolean> {
+    private fun positionDemand(following: Boolean): Pair<PositionMode, Boolean> {
         val fix = model.fix
         return positionSubscription(
             panel = model.panel,
@@ -246,7 +246,9 @@ class MainActivity : ComponentActivity() {
             combine(
                     Follow.state.map { it != null }.distinctUntilChanged(),
                     snapshotFlow { positionDemand(false) to positionDemand(true) },
-                ) { following, demand -> if (following) demand.second else demand.first }
+                ) { following, demand ->
+                    if (following) demand.second else demand.first
+                }
                 .distinctUntilChanged()
                 .collect { (mode, compass) ->
                     if (mode != PositionMode.OFF) {

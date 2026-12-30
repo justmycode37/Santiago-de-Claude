@@ -2,26 +2,17 @@
 // location.ts attaches map markers, accuracy halo, and heading beam on top once MapLibre loads.
 import { STARTUP } from '../startup-policy.ts';
 import { showToast } from '../toast.ts';
-import { YOU_MS, journey } from './state.ts';
+import { journey } from './state.ts';
+import { dispatch } from '../application.ts';
+import { CH_BOUNDS, cleanLocation } from '../map-style.ts';
+import { distM } from '../geo.ts';
+import { browserWatch } from './geo-watch.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { GpsFilter, type Fix } from '../gps-filter.ts';
 import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
 
-export const CH_BOUNDS: [LngLat, LngLat] = [
-  [5.7, 45.6],
-  [10.7, 48.0],
-];
-const cleanLocation = (v: unknown): LngLat | null =>
-  Array.isArray(v) &&
-  v.length === 2 &&
-  v.every(Number.isFinite) &&
-  v[0] >= CH_BOUNDS[0][0] &&
-  v[0] <= CH_BOUNDS[1][0] &&
-  v[1] >= CH_BOUNDS[0][1] &&
-  v[1] <= CH_BOUNDS[1][1]
-    ? (v as LngLat)
-    : null;
+export { CH_BOUNDS };
 export const LAST_LOCATION_KEY = jsonKey<LngLat | null>(LAST_LOCATION, { clean: cleanLocation, default: () => null });
 
 export interface PositionFix {
@@ -32,24 +23,27 @@ export interface PositionFix {
 export type FixListener = (fix: Fix, recent: readonly Fix[], taken: boolean) => void;
 
 export interface GeoMapHooks {
-  onRaw(ll: LngLat, taken: boolean): void;
   onTaken(ll: LngLat, firstCentered: boolean): boolean;
   onProgress(): void;
+  onClear(): void;
+  offscreen(ll: LngLat): boolean;
 }
 
 const filter = new GpsFilter(),
   fixListeners = new Set<FixListener>();
 export let userLngLat: LngLat | null = null,
   userAccuracy = 0;
-const FRESH_MS = STARTUP.positionFreshMs,
-  WAIT_MS: number = STARTUP.positionWaitMs,
+const WAIT_MS: number = STARTUP.positionWaitMs,
   CHAIN_MS = STARTUP.positionChainMs;
+let stopWatch: (() => void) | undefined;
+let epoch = 0;
+export const syncWatch = () => {
+  if (geoCoreStarted) window.EARLY_GEO?.sync?.();
+};
 let hooks: GeoMapHooks | null = null,
   geoCoreStarted = false;
 
-export const geoS = {
-  lastFixAt: 0,
-  raw: null as Fix | null,
+const initialState = () => ({
   taken: null as Fix | null,
   lastSimulated: false,
   centeredOnUser: false,
@@ -64,38 +58,23 @@ export const geoS = {
   newestAt: 0,
   permDenied: false,
   silentProbe: false,
-};
+});
+const geoS = initialState();
 
 export function resetGeoCore() {
-  userLngLat = null;
-  userAccuracy = 0;
-  filter.reset();
+  stopWatch?.();
+  stopWatch = undefined;
+  epoch++;
+  release();
+  clearPosition();
   fixListeners.clear();
   hooks = null;
   geoCoreStarted = false;
-  Object.assign(geoS, {
-    lastFixAt: 0,
-    raw: null,
-    taken: null,
-    lastSimulated: false,
-    centeredOnUser: false,
-    fixLog: [],
-    waiting: [],
-    failed: false,
-    waitedOut: 0,
-    outside: false,
-    lastSavedAt: 0,
-    simulating: false,
-    lastRealPos: null,
-    newestAt: 0,
-    permDenied: false,
-    silentProbe: false,
-  });
+  Object.assign(geoS, initialState());
 }
 
 export function registerGeoMapHooks(h: GeoMapHooks) {
   hooks = h;
-  if (geoS.raw) h.onRaw(geoS.raw.ll, !!userLngLat);
   if (userLngLat) {
     if (h.onTaken(userLngLat, geoS.centeredOnUser)) geoS.centeredOnUser = true;
   }
@@ -106,11 +85,21 @@ export const viewChosen = () => {
   geoS.centeredOnUser = true;
 };
 export const viewChosenYet = () => geoS.centeredOnUser;
-export const fixAge = () => (geoS.lastFixAt ? Date.now() - geoS.lastFixAt : Infinity);
-export const fixTime = () => geoS.lastFixAt;
-export const hereNow = (): LngLat | null => (geoS.simulating || fixAge() < FRESH_MS ? userLngLat : null);
-export const hereLately = (): LngLat | null => hereNow() || (!geoS.outside && fixAge() < YOU_MS ? userLngLat : null);
-export const gpsOn = () => !!userLngLat && fixAge() < STARTUP.trackingFreshMs && (geoS.taken ? geoS.taken.acc : userAccuracy) < STARTUP.trackingAccuracyM;
+export const fixAge = () => (geoS.taken ? Date.now() - geoS.taken.t : Infinity);
+export const fixTime = () => geoS.taken?.t ?? 0;
+const quality = () =>
+  geoS.taken && !geoS.outside
+    ? dispatch({
+        observation: {
+          ageMs: fixAge(),
+          accuracy: geoS.taken.acc,
+          simulated: geoS.taken.simulated,
+        },
+      })
+    : null;
+export const hereNow = (): LngLat | null => (quality()?.fresh ? userLngLat : null);
+export const hereLately = (): LngLat | null => (quality()?.recent ? userLngLat : null);
+export const gpsOn = () => quality()?.tracking ?? false;
 export const recentFixList = () => geoS.fixLog.slice();
 export const isOutside = () => geoS.outside;
 export const fixComing = () =>
@@ -118,8 +107,7 @@ export const fixComing = () =>
   !geoS.failed &&
   !geoS.outside &&
   (userLngLat ? Date.now() - geoS.waitedOut > CHAIN_MS : !geoS.waitedOut && !!window.EARLY_GEO?.started);
-export const inSwitzerland = ([lng, lat]: LngLat) =>
-  lng >= CH_BOUNDS[0][0] && lng <= CH_BOUNDS[1][0] && lat >= CH_BOUNDS[0][1] && lat <= CH_BOUNDS[1][1];
+export const inSwitzerland = (ll: LngLat) => !!cleanLocation(ll);
 export const onFix = (fn: FixListener): (() => void) => (
   fixListeners.add(fn),
   () => {
@@ -128,20 +116,58 @@ export const onFix = (fn: FixListener): (() => void) => (
 );
 const finite = (x: number | null | undefined): x is number => x != null && Number.isFinite(x);
 
-const located = () => geoS.waiting.splice(0).forEach((fn) => fn());
+const release = () => geoS.waiting.splice(0).forEach((fn) => fn());
+const located = () => {
+  release();
+  syncWatch();
+};
 const waitedOut = () => {
   if (!hereNow()) geoS.waitedOut = Date.now();
 };
 
+// Web one-shot requests cannot be cancelled. Ignore the result once a grant
+// has been withdrawn, a simulation started or the active watch was retired.
+export function requestPosition(
+  onFix: PositionCallback,
+  onError: (error: Pick<GeolocationPositionError, 'code'>) => void,
+  options: PositionOptions = { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 },
+) {
+  const token = epoch;
+  const refused = (code: number) => onError({ code });
+  const { runs } = dispatch({
+    location: {
+      foreground: !document.hidden,
+      locating: true,
+      blocked:
+        geoS.permDenied ||
+        geoS.simulating ||
+        !!document.documentElement?.dataset?.onboarding ||
+        !!window.EARLY_GEO?.held,
+    },
+  });
+  if (!runs || !navigator.geolocation) return refused(geoS.permDenied ? 1 : 2);
+  try {
+    navigator.geolocation.getCurrentPosition(
+      (fix) => (token === epoch ? onFix(fix) : refused(2)),
+      (error) => (token === epoch ? onError(error) : refused(2)),
+      options,
+    );
+  } catch {
+    refused(2);
+  }
+}
 function askAgain(ms: number) {
+  const token = epoch;
   let open = 1,
     coarse = false;
   const ask = (enableHighAccuracy: boolean, maximumAge: number, timeout: number) =>
-    navigator.geolocation?.getCurrentPosition(onPosition, lost, { enableHighAccuracy, maximumAge, timeout });
+    requestPosition(onPosition, lost, { enableHighAccuracy, maximumAge, timeout });
   const askCoarse = () => {
-    if (!coarse && !hereNow()) (coarse = true), open++, ask(false, 60000, ms / 2);
+    if (token === epoch && !coarse && geoS.waiting.length && !hereNow())
+      (coarse = true), open++, ask(false, 60000, ms / 2);
   };
-  const lost = (e: GeolocationPositionError) => {
+  const lost = (e: Pick<GeolocationPositionError, 'code'>) => {
+    if (token !== epoch) return;
     if (e.code === 1) onPositionError(e);
     else askCoarse();
     if (--open && e.code !== 1) return;
@@ -155,7 +181,20 @@ function askAgain(ms: number) {
 
 export function whenLocated(ms = WAIT_MS): Promise<void> {
   if (hereNow() || geoS.failed || geoS.outside) return Promise.resolve();
-  const there = new Promise<void>((ok) => (geoS.waiting.push(ok), setTimeout(() => (waitedOut(), ok()), ms)));
+  const there = new Promise<void>((ok) => {
+    const done = () => {
+      clearTimeout(timer);
+      ok();
+    };
+    const timer = setTimeout(() => {
+      geoS.waiting = geoS.waiting.filter((fn) => fn !== done);
+      waitedOut();
+      ok();
+      syncWatch();
+    }, ms);
+    geoS.waiting.push(done);
+    syncWatch();
+  });
   if (userLngLat) askAgain(ms);
   return there;
 }
@@ -168,56 +207,116 @@ export function onceHere(go: () => void) {
 
 const restartWatch = () => void (typeof EARLY_GEO !== 'undefined' && EARLY_GEO.restart?.());
 
-export function onPosition(pos: PositionFix) {
-  const { longitude, latitude, accuracy, speed: v, heading: hd } = pos.coords,
-    lngLat: LngLat = [longitude, latitude];
-  if (!finite(longitude) || !finite(latitude) || !(accuracy >= 0)) return;
-  if (!pos.simulated) {
-    const dead = geoS.permDenied;
-    Object.assign(geoS, {
-      failed: false,
-      permDenied: false,
-      silentProbe: false,
-      lastRealPos: pos,
-    });
-    if (dead) restartWatch();
-    if (geoS.simulating) return;
+function clearPosition() {
+  userLngLat = null;
+  userAccuracy = 0;
+  filter.reset();
+  Object.assign(geoS, {
+    taken: null,
+    fixLog: [],
+    newestAt: 0,
+    outside: false,
+    lastSimulated: false,
+  });
+  hooks?.onClear();
+}
+
+export function simulatePosition(position: PositionFix) {
+  if (!geoS.simulating) {
+    geoS.simulating = geoS.centeredOnUser = true;
+    epoch++;
+    syncWatch();
   }
-  const now = Date.now(),
-    takenAt = pos.timestamp > now - 864e5 ? Math.min(pos.timestamp, now) : now;
-  if (takenAt < geoS.newestAt) return;
-  geoS.newestAt = takenAt;
-  if (!inSwitzerland(lngLat))
-    return (!geoS.outside && showToast('You are outside Switzerland'), (geoS.outside = true), located());
-  geoS.outside = false;
-  geoS.raw = {
-    ll: lngLat,
-    acc: accuracy || 0,
-    t: takenAt,
-    simulated: !!pos.simulated,
-    speed: finite(v) ? v : null,
+  onPosition(position);
+}
+
+export function restorePosition() {
+  if (!geoS.simulating) return;
+  geoS.simulating = false;
+  clearPosition();
+  if (geoS.lastRealPos && !geoS.permDenied) onPosition(geoS.lastRealPos);
+  syncWatch();
+}
+
+export function onPosition(pos: PositionFix) {
+  const { longitude, latitude, accuracy, speed: v, heading: hd } = pos.coords;
+  if (
+    !finite(longitude) ||
+    !finite(latitude) ||
+    Math.abs(longitude) > 180 ||
+    Math.abs(latitude) > 90 ||
+    !finite(accuracy) ||
+    accuracy < 0 ||
+    !finite(pos.timestamp) ||
+    pos.timestamp <= 0
+  )
+    return;
+  const simulated = pos.simulated === true,
+    now = Date.now(),
+    t = Math.min(now, pos.timestamp);
+  if (!simulated && geoS.simulating) return;
+  const ll: LngLat = [longitude, latitude],
+    changed = simulated !== geoS.lastSimulated;
+  const previous = changed ? null : geoS.taken;
+  const decision = dispatch({
+    observation: {
+      accuracy,
+      ageMs: now - pos.timestamp,
+      simulated,
+      oldAccuracy: previous?.acc,
+      distance: previous ? distM(previous.ll, ll) : undefined,
+      gapMs: previous ? t - previous.t : undefined,
+      sinceLatestMs: changed ? undefined : t - geoS.newestAt,
+      sinceSavedMs: geoS.lastSavedAt ? now - geoS.lastSavedAt : undefined,
+    },
+  });
+  if (!decision.follows) return;
+  if (changed) clearPosition();
+  if (!simulated) {
+    const dead = geoS.permDenied;
+    Object.assign(geoS, { failed: false, permDenied: false, silentProbe: false, lastRealPos: pos });
+    if (dead) restartWatch();
+  }
+  if (!inSwitzerland(ll)) {
+    if (!geoS.outside) showToast('You are outside Switzerland');
+    clearPosition();
+    Object.assign(geoS, { outside: true, newestAt: t, lastSimulated: simulated });
+    located();
+    return;
+  }
+  const raw: Fix = {
+    ll,
+    acc: accuracy,
+    t,
+    simulated,
+    speed: finite(v) && v >= 0 ? v : null,
     course: finite(hd) && hd >= 0 ? hd % 360 : null,
   };
-  geoS.fixLog = [...geoS.fixLog.filter((f) => f.t < takenAt && f.t > takenAt - 150000), geoS.raw];
-  if (!!pos.simulated !== geoS.lastSimulated) (geoS.lastSimulated = !!pos.simulated), filter.reset();
-  const est = filter.update(geoS.raw);
-  for (const fn of [...fixListeners])
-    try {
-      fn(geoS.raw, geoS.fixLog, est.taken);
-    } catch (e) {
-      console.error(e);
+  Object.assign(geoS, { outside: false, newestAt: t, lastSimulated: simulated });
+  const estimate = decision.display ? filter.update(raw) : null;
+  if (decision.fresh) {
+    geoS.fixLog = [...geoS.fixLog.filter((f) => f.t < t && f.t > t - 150000), raw];
+    for (const fn of [...fixListeners]) {
+      try {
+        fn(raw, geoS.fixLog, estimate?.taken ?? false);
+      } catch (e) {
+        console.error(e);
+      }
     }
-  hooks?.onRaw(lngLat, est.taken);
-  if (!est.taken) return;
-  [userLngLat, userAccuracy] = [est.ll, est.acc];
-  Object.assign(geoS, { lastFixAt: takenAt, taken: geoS.raw });
-  if (!pos.simulated && now - geoS.lastSavedAt > 30000)
-    (geoS.lastSavedAt = now), LAST_LOCATION_KEY.set(lngLat.map((x) => +x.toFixed(4)) as LngLat);
+  }
+  if (!estimate?.taken) return;
+  geoS.taken = raw;
+  [userLngLat, userAccuracy] = [estimate.ll, estimate.acc];
+  if (decision.remember) {
+    geoS.lastSavedAt = now;
+    LAST_LOCATION_KEY.set(ll.map((x) => +x.toFixed(4)) as LngLat);
+  }
   const qFrom = document.getElementById?.('qFrom') as HTMLInputElement | null;
   if (qFrom) qFrom.placeholder = 'Your location';
   if (hooks?.onTaken(userLngLat, geoS.centeredOnUser)) geoS.centeredOnUser = true;
-  if (journey.conn) hooks?.onProgress();
-  if (hereNow()) (geoS.waitedOut = 0), located();
+  if (journey.conn && decision.fresh) hooks?.onProgress();
+  if (decision.fresh) (geoS.waitedOut = 0), located();
+  else syncWatch();
 }
 
 const isIos = () =>
@@ -233,32 +332,129 @@ export const recoverWatch = (silent = false) =>
     (Object.assign(geoS, { failed: false, permDenied: false, silentProbe: silent }), restartWatch())
   );
 
-export function onPositionError(err: GeolocationPositionError) {
-  const wasSilent = geoS.silentProbe;
-  Object.assign(geoS, { silentProbe: false, ...(err.code === 1 && { permDenied: true }) });
-  if (userLngLat) return;
-  geoS.failed = true;
+function denied() {
+  epoch++;
+  geoS.permDenied = geoS.failed = true;
+  geoS.lastRealPos = null;
+  if (!geoS.lastSimulated) clearPosition();
   located();
-  if (!wasSilent) err.code === 1 ? sayBlocked() : showToast('Your location could not be found.', 6000);
+}
+export function onPositionError(err: Pick<GeolocationPositionError, 'code'>) {
+  const silent = geoS.silentProbe;
+  geoS.silentProbe = false;
+  if (err.code === 1) {
+    denied();
+    if (!silent) sayBlocked();
+  } else if (!userLngLat) {
+    geoS.failed = true;
+    located();
+    if (!silent) showToast('Your location could not be found.', 6000);
+  }
 }
 
 export function startGeoCore() {
   if (geoCoreStarted) return;
   geoCoreStarted = true;
   onFix((fix) => SLOTS.emit('position', fix));
-  if (!window.isSecureContext) showToast('Open this page over HTTPS to use your location.', 8000);
-  else if (!('geolocation' in navigator)) showToast('This browser does not support location.');
-  else {
-    setTimeout(() => EARLY_GEO.attach(onPosition, onPositionError), 0);
-    document.addEventListener(
-      'visibilitychange',
-      () =>
-        document.visibilityState === 'visible' &&
-        geoS.permDenied &&
-        navigator.permissions?.query?.({ name: 'geolocation' }).then(
-          (st) => st.state === 'granted' && geoS.permDenied && recoverWatch(true),
-          () => {},
-        ),
+  if (!window.isSecureContext || !navigator.geolocation) {
+    geoS.failed = true;
+    located();
+    showToast(
+      !window.isSecureContext
+        ? 'Open this page over HTTPS to use your location.'
+        : 'This browser does not support location.',
+      8000,
     );
+    return;
   }
+  const geo = window.EARLY_GEO;
+  if (!geo) {
+    geoS.failed = true;
+    release();
+    return;
+  }
+  const watch = browserWatch(navigator.geolocation, onPosition, onPositionError);
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  const root = document.documentElement;
+  let ready = false,
+    unavailable = false;
+  const sync = (restart = false) => {
+    if (restart) unavailable = false;
+    const body = document.body.classList;
+    const hidden = document.hidden;
+    const held = !geo.requested || geo.held || !!root.dataset.onboarding;
+    const screen = body.contains('searching')
+      ? 'search'
+      : root.hasAttribute('data-busy')
+        ? 'map'
+        : (root.dataset.page ?? 'map');
+    const started = watch.apply(
+      {
+        blocked: !ready || held || unavailable || geoS.permDenied || geoS.simulating,
+        foreground: !hidden,
+        screen,
+        ready: true,
+        locating: !!geoS.waiting.length,
+        tracking: body.contains('following') ? 'precise' : 'off',
+        hasFix: !!userLngLat,
+        settled: !!userLngLat,
+        locked: body.contains('following-position'),
+        covered: root.hasAttribute('data-busy'),
+        picking: body.contains('pin-armed'),
+        offscreen: !!userLngLat && hooks?.offscreen(userLngLat),
+      },
+      restart,
+    );
+    geo.started = started === true;
+    if (started === null) {
+      unavailable = geoS.failed = true;
+      release();
+      showToast('Your location could not be found.', 6000);
+    }
+  };
+  geo.sync = sync;
+  const observer = new MutationObserver(() => sync());
+  observer.observe(root, { attributes: true, attributeFilter: ['data-page', 'data-busy', 'data-onboarding'] });
+  observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  let permission: PermissionStatus | undefined;
+  const update = () => {
+    if (signal.aborted) return;
+    ready = true;
+    if (permission?.state === 'denied') denied();
+    else if (permission?.state === 'granted' && geoS.permDenied) recoverWatch(true);
+    else sync();
+  };
+  async function checkPermission() {
+    let next: PermissionStatus | undefined;
+    try {
+      next = await navigator.permissions?.query?.({ name: 'geolocation' });
+    } catch {
+      /* Some browsers expose geolocation without a Permissions API. */
+    }
+    if (signal.aborted) return;
+    if (permission !== next) {
+      permission?.removeEventListener?.('change', update);
+      permission = next;
+      permission?.addEventListener?.('change', update, { signal });
+    }
+    update();
+  }
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.hidden) epoch++;
+      if (!document.hidden && geoS.permDenied) void checkPermission();
+      sync();
+    },
+    { signal },
+  );
+  stopWatch = () => {
+    listeners.abort();
+    observer.disconnect();
+    geo.sync = undefined;
+    geo.started = false;
+    watch.stop();
+  };
+  void checkPermission();
 }

@@ -30,7 +30,6 @@ import * as journeyActions from './app/journey-actions.ts';
 import { sharedIn, sharedPlace, withoutShare, type Shared } from './shared-journey.ts';
 import * as home from './app/home.ts';
 import { LAYERS_OF_13, LAYERS_OF_OLD } from './shell/look.ts';
-import { keepLookSettings } from './shell/look-settings.ts';
 import { setBootHandle, startFrame } from './shell/start.ts';
 import * as lastWayHome from './app/last-way-home.ts';
 import * as ownRide from './app/own-ride.ts';
@@ -87,27 +86,26 @@ function startMapControls() {
     if (err) return void showToast(err, 6000);
     try {
       if ((await navigator.permissions.query({ name: 'geolocation' })).state === 'denied') return location.sayBlocked();
+      location.recoverWatch();
     } catch {}
     setAsking(true);
     if (window.EARLY_GEO?.start && !window.EARLY_GEO.started) window.EARLY_GEO.start();
-    navigator.geolocation.getCurrentPosition(
+    location.requestPosition(
       (p) => {
         setAsking(false);
-        location.recoverWatch();
         location.onPosition(p);
         location.isOutside() ? showToast('You are outside Switzerland') : centreIfIn();
       },
       (e) => {
         setAsking(false);
+        if (e.code === 1) return location.onPositionError(e);
         if (centreIfIn()) return;
-        e.code === 1
-          ? location.sayBlocked()
-          : showToast(
-              e.code === 3
-                ? 'Your location could not be found in time. Try again in a moment.'
-                : 'Your location could not be found.',
-              8000,
-            );
+        showToast(
+          e.code === 3
+            ? 'Your location could not be found in time. Try again in a moment.'
+            : 'Your location could not be found.',
+          8000,
+        );
       },
       { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 },
     );
@@ -382,7 +380,6 @@ export function bootApp(look13: boolean, swNewer = false) {
     }
     return [];
   });
-  keepLookSettings(look13);
   if (look13) KANTE.load();
   if (swNewer) updates.workerSaysNewer();
   if (navigator.serviceWorker)

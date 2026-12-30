@@ -2,7 +2,7 @@ import { ticketNumber as sbbStopId } from '../station-identity.ts';
 import SERVER from '../../../../shared/server.json' with { type: 'json' };
 import { map } from './map.ts';
 import { showToast } from '../toast.ts';
-import { askForCompass, gpsOn, onPosition, onPositionError } from './location.ts';
+import { askForCompass, gpsOn, onPosition, onPositionError, requestPosition } from './location.ts';
 import { setFollowing } from './trip-ends.ts';
 import { jBody, jFoot, jHandle, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
 import {
@@ -131,12 +131,7 @@ export function startFollowing() {
   void askForCompass(false);
   setFollowing(true);
   followOpened();
-  if (!gpsOn() && window.isSecureContext)
-    navigator.geolocation?.getCurrentPosition(onPosition, onPositionError, {
-      enableHighAccuracy: true,
-      maximumAge: 10000,
-      timeout: 15000,
-    });
+  if (!gpsOn() && window.isSecureContext) requestPosition(onPosition, onPositionError);
   setDetent('low');
   followCam();
   const p = journeyProgress();

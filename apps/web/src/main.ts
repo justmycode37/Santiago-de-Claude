@@ -1,4 +1,5 @@
 import { fetchAhead, load, LoadError } from './lazy.ts';
+import { loadRules } from './rules.ts';
 import { LAYERS } from './layers.ts';
 import { needsFrame } from './resume.ts';
 import { LAYERS_OF_13, LAYERS_OF_OLD } from './shell/look.ts';
@@ -191,13 +192,36 @@ function loadMapOnly(): Promise<unknown> {
   }));
 }
 
-function startFrameFast(bootHandle: BootHandle | null): Promise<void> {
+// Download the UI in parallel with Rust. Evaluate it only after the client can
+// resolve preferences, keeping startup synchronous and a failed load retryable.
+async function loadClient() {
+  try {
+    await loadRules();
+  } catch (e) {
+    const retry = e instanceof TypeError || (e instanceof Error && e.name === 'TimeoutError');
+    throw new LoadError('Could not load the local client', retry ? 'offline' : 'stuck');
+  }
+}
+
+async function loadFrame() {
+  fetchAhead(import.meta.url, () => import('./shell/frame.ts'));
+  await loadClient();
+  return load(import.meta.url, () => import('./shell/frame.ts'));
+}
+
+async function loadBoot() {
+  fetchAhead(import.meta.url, () => import('./app-boot.ts'));
+  await loadClient();
+  return load(import.meta.url, () => import('./app-boot.ts'));
+}
+
+function startFrameFast(bootHandle: BootHandle | null, ready: () => void) {
   let pending: BootHandle | null = bootHandle,
     box: HTMLElement | null = null,
     behind: HTMLElement[] = [],
     busy = false;
   const run = () =>
-    load(import.meta.url, () => import('./shell/frame.ts')).then(async (m) => {
+    loadFrame().then(async (m) => {
       if (m.needsImmediateTrip()) await m.preloadTrip();
       const b = pending;
       pending = null;
@@ -210,6 +234,7 @@ function startFrameFast(bootHandle: BootHandle | null): Promise<void> {
     });
     box?.remove();
     [box, behind] = [null, []];
+    ready();
   };
   const tell = (e: unknown) => {
     console.warn('The new look did not start', e);
@@ -244,11 +269,11 @@ function startFrameFast(bootHandle: BootHandle | null): Promise<void> {
       busy = false;
     });
   }
-  return go();
+  void go();
 }
 
 function loadApp(): Promise<void> {
-  return (appP ??= Promise.all([load(import.meta.url, () => import('./app-boot.ts')), ensureAppRest()])
+  return (appP ??= Promise.all([loadBoot(), ensureAppRest()])
     .then(([{ bootApp, home, setBootHandle, startFrame }]) => {
       bootApp(look13, swNewer);
       root.setAttribute('data-started', '');
@@ -297,8 +322,7 @@ if (fastNow) {
   boot = null;
   // On desktop, start MapLibre canvas creation in parallel with the lightweight real shell (without waiting for app-boot).
   if (isDesktop) void loadMapOnly();
-  const frameP = startFrameFast(takenBoot);
-  void frameP.then(() => {
+  startFrameFast(takenBoot, () => {
     if (!layersStarted) {
       layersStarted = true;
       LAYERS.start(undefined, LAYERS_OF_OLD);
@@ -321,7 +345,7 @@ if (fastNow) {
   if (look13 && innerWidth >= 1000) void loadMapOnly();
   // (a link opens the search or a trip: their files are asked for with the app's, not after it)
   if (look13)
-    void load(import.meta.url, () => import('./shell/frame.ts'))
+    void loadFrame()
       .then((m) => (m.needsImmediateTrip() ? m.preloadTrip() : undefined))
       .catch(() => {});
   void loadApp();

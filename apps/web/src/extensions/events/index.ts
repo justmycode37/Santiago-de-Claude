@@ -1,6 +1,6 @@
 import * as maplibregl from 'maplibre-gl';
 import { h } from '../../app/sheet.ts';
-import { onPosition, onPositionError } from '../../app/location.ts';
+import { onPosition, onPositionError, requestPosition } from '../../app/location.ts';
 import { blurSearch, showDestinationJourney } from '../../app/trip-ends.ts';
 import { hashId, mapOn, section, switchRow, type ExtensionContext } from '../host.ts';
 import type { Layer } from '../../layers.ts';
@@ -387,7 +387,7 @@ export function mountEventPage(ctx: ExtensionContext): void {
     const request = ++eventLocationRequest,
       current = () => request === eventLocationRequest;
     [eventJourneyButton.disabled, eventJourneyStatus.textContent] = [true, 'Finding your current location…'];
-    navigator.geolocation.getCurrentPosition(
+    requestPosition(
       (pos) => {
         if (current()) onPosition(pos), plan();
       },

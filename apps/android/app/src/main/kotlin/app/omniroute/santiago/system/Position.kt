@@ -17,8 +17,8 @@ import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import app.omniroute.santiago.PositionMode
 import app.omniroute.santiago.kante.AppWire
-import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.StartupPolicy
+import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.storage.metres
 import kante.v1.Coord
 import kotlin.math.abs
@@ -60,12 +60,15 @@ private fun Location.toMapFix(): Fix? {
         .takeIf { it.current }
 }
 
-private fun Fix.observation(old: Fix) = AppWire.observation(
-    AppWire.Observation(
-        gapMs = (elapsed - old.elapsed).toDouble(), accuracy = accuracy.toDouble(),
-        oldAccuracy = old.accuracy.toDouble(), distance = metres(old.point, point).toDouble()
+private fun Fix.observation(old: Fix) =
+    AppWire.observation(
+        AppWire.Observation(
+            gapMs = (elapsed - old.elapsed).toDouble(),
+            accuracy = accuracy.toDouble(),
+            oldAccuracy = old.accuracy.toDouble(),
+            distance = metres(old.point, point).toDouble(),
+        ),
     )
-)
 
 internal fun Fix.follows(old: Fix?): Boolean = old == null || observation(old).follows
 

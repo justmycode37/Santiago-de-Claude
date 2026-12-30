@@ -27,7 +27,6 @@ import {
   fixAge,
   fixComing,
   fixTime,
-  geoS,
   gpsOn,
   hereLately,
   hereNow,
@@ -36,11 +35,15 @@ import {
   onFix,
   onPosition,
   onPositionError,
+  requestPosition,
   onceHere,
   recentFixList,
   recoverWatch,
   registerGeoMapHooks,
   resetGeoCore,
+  restorePosition,
+  simulatePosition,
+  syncWatch,
   sayBlocked,
   startGeoCore,
   takenFix,
@@ -66,6 +69,7 @@ export {
   onFix,
   onPosition,
   onPositionError,
+  requestPosition,
   onceHere,
   recentFixList,
   recoverWatch,
@@ -196,8 +200,9 @@ export function startHeading(dot: HTMLElement, at: () => LngLat | null) {
 }
 
 function updateAccuracy() {
-  if (!geoS.raw) return;
-  const d = Math.min((2 * geoS.raw.acc) / metresPerPixel(geoS.raw.ll[1], map.getZoom()), 4000);
+  const fix = takenFix();
+  if (!fix) return;
+  const d = Math.min((2 * fix.acc) / metresPerPixel(fix.ll[1], map.getZoom()), 4000);
   Object.assign(accEl.style, {
     transition: map.isZooming() ? 'none' : '',
     width: `${d}px`,
@@ -207,11 +212,8 @@ function updateAccuracy() {
 }
 
 registerGeoMapHooks({
-  onRaw(ll, taken) {
-    accMarker.setLngLat(ll);
-    if (!taken && accMarker._map) updateAccuracy();
-  },
   onTaken(ll, alreadyCentered) {
+    accMarker.setLngLat(takenFix()!.ll);
     userMarker.setLngLat(ownDot() || ll);
     if (!userMarker._map) accMarker.addTo(map), userMarker.addTo(map);
     updateAccuracy();
@@ -222,21 +224,26 @@ registerGeoMapHooks({
     return false;
   },
   onProgress: () => scheduleProgress(),
+  offscreen: (ll) => !map.getBounds().contains(ll),
+  onClear() {
+    accMarker.remove?.();
+    userMarker.remove?.();
+    S.anchor = S.course = null;
+    clearTimeout(S.staleTimer);
+    beam.classList.remove('on');
+  },
 });
 
 export function start() {
   map.on('zoom', updateAccuracy);
+  map.on('moveend', syncWatch);
   map.on('movestart', (e) => (e as { originalEvent?: Event }).originalEvent && viewChosen());
   startHeading(dotEl, () => (userMarker._map ? (userMarker.getLngLat().toArray() as LngLat) : null));
   startGeoCore();
   WALK_PACE.attach({
     map,
     onFix,
-    position: (pos) => (Object.assign(geoS, { simulating: true, centeredOnUser: true }), onPosition(pos)),
-    restore: () => (
-      (geoS.simulating = false),
-      geoS.lastRealPos &&
-        (Object.assign(geoS, { lastFixAt: 0, newestAt: 0, raw: null, taken: null }), onPosition(geoS.lastRealPos))
-    ),
+    position: simulatePosition,
+    restore: restorePosition,
   });
 }

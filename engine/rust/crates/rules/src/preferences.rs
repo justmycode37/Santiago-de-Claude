@@ -227,6 +227,9 @@ impl Question {
     }
 }
 
+pub(crate) const POSITION_FRESH_MS: u32 = 120_000;
+pub(crate) const POSITION_RECENT_MS: u32 = 900_000;
+
 /// Values for drawing the controls before a traveller's settings are loaded.
 /// Planning is always performed by the live Rust client.
 #[cfg(not(target_arch = "wasm32"))]
@@ -242,8 +245,11 @@ pub fn startup_policy() -> Value {
         "paces":PACES,
         "sessions":super::transport::startup_sessions(),
         "indoorRetentionMs":super::indoor::RETENTION_MS,
+        "boardGraceS":super::board::snapshot::STAYS as u32,
+        "boardKeepS":super::board::snapshot::KEEP as u32,
+        "boardMaxNearby":super::board::snapshot::MAX_NEARBY,
         "trackingFreshMs":super::tracking::FRESH_FIX_MS,"trackingAccuracyM":super::tracking::USABLE_FIX_M,
-        "positionFreshMs":120_000, "positionWaitMs":5_000, "positionChainMs":2_000,
+        "positionFreshMs":POSITION_FRESH_MS, "positionRecentMs":POSITION_RECENT_MS, "positionWaitMs":5_000, "positionChainMs":2_000,
         "roughPositionM":500, "replanDistanceM":100, "keepPlanDistanceM":1000,
         "settleMs":30_000, "settleM":30, "rideFixM":15, "rideFixS":10, "coarseFixM":500, "coarseFixS":60,
     })

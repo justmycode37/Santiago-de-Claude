@@ -43,8 +43,15 @@ nonisolated struct LocationPlan: Equatable, Sendable {
                             runs: plan.runs, compass: plan.compass)
     }
 
-    private static func request(_ tracking: GpsMode, _ needs: Set<LocationNeed>, _ front: Bool, _ settled: Bool) -> AppWire.Subscription {
-        let demand = AppWire.Demand(foreground: front, needs: needs.map(\.rawValue), settled: settled, tracking: tracking)
+    private static func request(_ tracking: GpsMode, _ needs: Set<LocationNeed>, _ front: Bool,
+                                _ settled: Bool) -> AppWire.Subscription
+    {
+        let demand = AppWire.Demand(
+            foreground: front,
+            needs: needs.map(\.rawValue),
+            settled: settled,
+            tracking: tracking
+        )
         return Rules.ask(.application, ["location": demand])!
     }
 

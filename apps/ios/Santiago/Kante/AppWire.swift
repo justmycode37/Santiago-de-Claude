@@ -12,6 +12,7 @@ nonisolated enum AppWire {
         var kind: Screen = .other
     }
     struct Demand: Codable, Sendable {
+        var blocked: Bool = false
         var cameraSensor: Bool = false
         var category: Bool = false
         var covered: Bool = false
@@ -87,9 +88,13 @@ nonisolated enum AppWire {
     }
     struct Observation: Codable, Sendable {
         var accuracy: Double
-        var distance: Double
-        var gapMs: Double
-        var oldAccuracy: Double
+        var ageMs: Double? = nil
+        var distance: Double? = nil
+        var gapMs: Double? = nil
+        var oldAccuracy: Double? = nil
+        var simulated: Bool = false
+        var sinceLatestMs: Double? = nil
+        var sinceSavedMs: Double? = nil
     }
     enum Page: String, Codable, Sendable, CaseIterable { case now, map, explore }
     struct Request: Codable, Sendable {
@@ -127,8 +132,12 @@ nonisolated enum AppWire {
     struct Acceptance: Codable, Sendable {
         var display: Bool
         var follows: Bool
+        var fresh: Bool
+        var recent: Bool
+        var remember: Bool
+        var tracking: Bool
     }
-    enum Effect: String, Codable, Sendable, CaseIterable { case applyCommunity, cancelLocation, cancelPin, clearAddon, clearAddress, clearHighlight, clearPlace, clearResults, clearSearch, clearService, closePreview, closeTrip, discardViewport, dismissSearch, dropPage, enableOverlays, endIntro, fitBoard, fitRoute, follow, freeMap, freeMapList, loadColours, openPage, raiseSheet, refreshPreferences, resetTime, restoreConnection, restoreViewport, returnOuting, saveCommunity, showMatches, showPin }
+    enum Effect: String, Codable, Sendable, CaseIterable { case applyCommunity, cancelLocation, cancelPin, clearAddon, clearAddress, clearHighlight, clearPlace, clearResults, clearSearch, clearService, closePreview, closeTrip, discardViewport, dismissSearch, dropPage, enableOverlays, endIntro, fitBoard, fitRoute, follow, freeMap, freeMapList, openPage, raiseSheet, refreshPreferences, resetTime, restoreConnection, restoreViewport, returnOuting, saveCommunity, showMatches, showPin }
     struct Update: Codable, Sendable {
         var effects: [Effect]
         var handled: Bool

@@ -1,5 +1,6 @@
 import * as maplibregl from 'maplibre-gl';
 import { KANTE } from '../engine.ts';
+import { foregroundPlan, planDecision } from '../plan-flow.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { bearingDeg, boxAround, cumKm, distM, mercX, mercY, projectOnto } from '../geo.ts';
 import { ll, lls, type Line, type StopCall, type Trip, type WantedChange } from '../kante-api.ts';
@@ -29,6 +30,7 @@ import {
   hereNow,
   onFix,
   onPosition,
+  requestPosition,
   recentFixList,
   userLngLat,
   viewChosenYet,
@@ -204,7 +206,7 @@ export async function nearTrips(
   max: number,
   wide?: { wayM: number; dest: LngLat | null },
 ): Promise<{ trips: { trip: Trip; at: number }[]; crowded: boolean; missing: number } | null> {
-  if (!KANTE?.base || !KANTE.ok()) return null;
+  if (!KANTE?.available()) return null;
   const res = await KANTE.vehicles(KANTE_LIVE.bboxOf(boxAround(here, half))).catch(() => null);
   if (!res) return null;
   const toward = heading ?? (wide?.dest ? bearingDeg(here, wide.dest) : null);
@@ -316,7 +318,7 @@ const plannedCands = (): RideCandidate[] =>
           ];
     });
 async function lookAround(win: RideFix[], heading: number | null) {
-  if (near.busy || Date.now() < near.next || document.hidden || !KANTE?.base || !KANTE.ok()) return;
+  if (near.busy || Date.now() < near.next || document.hidden || !KANTE?.available()) return;
   const req = journey.req,
     z = win.at(-1)!;
   if (near.req === req) near.idle = near.hit ? 0 : near.idle + 1;
@@ -503,6 +505,7 @@ async function take(o: RideOffer, been: number) {
       5000,
     );
   }
+  foregroundPlan.cancel();
   const id = ++journey.req;
   Object.assign(journey, {
     options: opts,
@@ -825,7 +828,7 @@ function tick() {
   )
     return;
   gpsPolling = true;
-  navigator.geolocation.getCurrentPosition(
+  requestPosition(
     (pos) => {
       gpsPolling = false;
       onPosition(pos);
@@ -884,26 +887,30 @@ function drawJourney(still = false) {
   journeyShown();
 }
 let mapAskedFor: JourneyOptions | null = null;
-/** A trip known by its rides may have been told without the map, its walks guessed (docs/shared-trips.md#without-the-map). Until the server answers it is asked for
+/** A trip known by its rides may have been told without the map, its walks guessed (docs/shared-trips.md#without-the-map). Until the full route is available it is asked for
  *  again, quietly: the page stays where it is and gets the real walks, and what else there is to choose from. */
 export async function askWithMap() {
   const { req, conn, options } = journey,
     isGone = () => req !== journey.req || conn !== journey.conn || bodyCls.contains('following');
+  if (!conn || !options || !rulesNow()) return;
   if (
-    !conn ||
-    !options?.request.choose?.wanted ||
-    options.realtime ||
-    options.shared !== conn ||
-    mapAskedFor === options ||
-    navigator.onLine === false ||
-    !conn.parts.some((p) => p.type === 'walk' && p.approximate) ||
-    isGone()
+    planDecision<string>({
+      replan: {
+        map: true,
+        wanted: !!options.request?.choose?.wanted,
+        realtime: !!options.realtime,
+        shared: options.shared?.id,
+        selected: conn.id,
+        blocked: mapAskedFor === options || navigator.onLine === false || isGone(),
+        approximate: conn.parts.some((p) => p.type === 'walk' && p.approximate),
+      },
+    }) !== 'replaceLive'
   )
     return;
   mapAskedFor = options;
   const now = await KanteJourney.again(options, conn).catch(() => null);
   mapAskedFor = null;
-  if (isGone() || !now?.realtime || !now.shared) return;
+  if (isGone() || !now?.shared) return;
   const { step, overview, steps } = journey;
   journey.options = now;
   if (journey.shared) journey.shared = { ...journey.shared, rides: ridesOf(now.shared) };
@@ -923,6 +930,21 @@ export function keepShown() {
   const start = searchState.tripStart,
     opened = tripLayer.isOpen();
   return () => {
+    if (options?.request) {
+      const snapshot =
+        rulesNow() &&
+        planDecision<{ allowed: boolean }>({
+          restore: {
+            list: options.list.map((j) => j.id),
+            walk: options.walk?.id,
+            selected: conn?.id,
+            allowed: foregroundPlan.publicTrip,
+            recorded: !!options.request.publicTrip,
+          },
+        });
+      foregroundPlan.restore(options.request, snapshot?.allowed ?? false);
+      options.request.publicTrip &&= foregroundPlan.publicTrip;
+    }
     Object.assign(journey, {
       conn,
       steps,
@@ -1086,7 +1108,9 @@ export async function startJourney(
   restore?: boolean,
   back?: () => void,
   on?: Aboard | null,
+  retry = false,
 ) {
+  if (!retry) foregroundPlan.cancel();
   const id = ++journey.req,
     stale = () => id !== journey.req;
   const setMsg = (msg: string, retry = false) => {
@@ -1100,7 +1124,15 @@ export async function startJourney(
   const here = fixComing() ? null : hereLately(),
     fromYou = !origin && !searchState.tripStart && !here,
     centreNow = fromYou && !prevOrigin;
-  const noPlace = map.getZoom() < 11 || (openedOnFallback && !viewChosenYet()) || distM(centre, r.lngLat) < 200,
+  const noPlace =
+      !rulesNow() ||
+      !planDecision<{ mapStart: boolean }>({
+        launch: {
+          zoom: map.getZoom(),
+          mapChosen: !openedOnFallback || viewChosenYet(),
+          distanceM: distM(centre, r.lngLat),
+        },
+      }).mapStart,
     waitFix = fromYou && (!prevOrigin || !!userLngLat) && fixComing();
   const asking = !waitFix && fromYou && ((centreNow && noPlace) || askedStartFor === r);
   const pickedOrigin =
@@ -1207,6 +1239,8 @@ export async function startJourney(
             shared,
             via,
             !!station || publicPoints,
+            foregroundPlan,
+            retry,
           );
     if (publicPoints && !join && !on)
       warmStations([from, ...viasOf(via).map((v) => v.lngLat), r.lngLat], asked.date, planned);
@@ -1218,7 +1252,9 @@ export async function startJourney(
       const day = journey.query.date || swissDate(nowMs()),
         meta = await KANTE.ready(true).catch(() => null);
       if (stale()) return;
-      const outOfRange = !!(meta && ((meta.validFrom && day < meta.validFrom) || (meta.validTo && day > meta.validTo)));
+      const { outside: outOfRange } = planDecision<{ outside: boolean }>({
+        outcome: { day, validFrom: meta?.validFrom, validTo: meta?.validTo, noRoute: true },
+      });
       return showPlanFail(
         outOfRange
           ? timetableMessage(meta)
@@ -1235,7 +1271,16 @@ export async function startJourney(
       gone = changes.filter((c) => c.depNow == null).map(changeText)[0];
     // (a link says no more of a line than to know it by)
     if (journey.shared && opts.shared) journey.shared = { ...journey.shared, rides: ridesOf(opts.shared) };
-    const selected = shared && !restore ? opts.shared : found ? opts.shared : opts.best;
+    const opening = planDecision<{ selected: string | null }>({
+      open: {
+        linked: !!shared,
+        restoring: !!restore,
+        shared: shared && opts.shared?.id,
+        best: opts.best.id,
+      },
+    });
+    const choices = new Map([opts.best, opts.shared].map((j) => [j?.id, j]));
+    const selected = opening.selected == null ? null : choices.get(opening.selected);
     if (selected) {
       // its line first: the list and MapLibre's own line take far longer
       try {
@@ -1291,7 +1336,12 @@ export async function startJourney(
       days = noTimetable(e),
       ours = !days && !why && !KANTE?.failure(e);
     if (ours) console.error('Planning the journey failed:', e);
-    if (back && !days) return (back(), void (refusal && showToast(refusal, 8000)));
+    const outcome = rulesNow()
+      ? planDecision<{ restore: boolean; retry: boolean }>({
+          outcome: { outside: days, refusal: !!refusal, unavailable: why === 'off', back: !!back },
+        })
+      : { restore: !!back, retry: true };
+    if (back && outcome.restore) return (back(), void (refusal && showToast(refusal, 8000)));
     const meta = days ? await KANTE.ready(true) : null;
     if (stale()) return;
     const msg = days
@@ -1303,7 +1353,7 @@ export async function startJourney(
           : ours
             ? 'Something went wrong while looking for connections.'
             : 'No public transport connection found for this trip.';
-    showPlanFail(msg, why !== 'off' && !days && !refusal, restore, true);
+    showPlanFail(msg, outcome.retry, restore, true);
   }
 }
 /** What is planned next leaves now, and from where you are once you are on the trip, whatever start and time were picked. */
@@ -1339,29 +1389,31 @@ export function retryJourney() {
     (want ? journey.origin : keptOrigin(journey.origin)) || undefined,
     want || journey.shared || undefined,
     !!want,
+    undefined,
+    undefined,
+    true,
   );
 }
 /** The list on show is "Leave now" and every departure on it has left: the phone was locked meanwhile. */
 function listGone() {
-  const { options, query, origin } = journey,
-    left = (c: Journey) => ((r) => (r ? (liveMs(r.from, 'dep') ?? c.t0) : c.t0) < nowMs())(ridesOfConn(c)[0]);
+  const { options, query, origin } = journey;
+  if (!rulesNow() || !journey.dest || !options || !journey.list || journey.tab !== 'pt') return false;
+  const departures = options.list.map((c) => {
+    const ride = ridesOfConn(c)[0];
+    return (ride && liveMs(ride.from, 'dep')) ?? c.t0;
+  });
   return (
-    !document.hidden &&
-    navigator.onLine !== false &&
-    !!journey.dest &&
-    journey.list &&
-    journey.tab === 'pt' &&
-    !!options?.list.length &&
-    !query.date &&
-    !query.time &&
-    !origin?.query &&
-    !journey.shared &&
-    !journey.join &&
-    !bodyCls.contains('following') &&
-    !vehicleFollowing() &&
-    onboardState().kind === 'idle' &&
-    !isOnboard(journey.conn) &&
-    options.list.every(left)
+    planDecision<string>({
+      replan: {
+        blocked: document.hidden || navigator.onLine === false || !!(query.date || query.time || origin?.query),
+        wanted: !!journey.shared,
+        joined: !!journey.join,
+        following: bodyCls.contains('following') || !!vehicleFollowing(),
+        aboard: onboardState().kind !== 'idle' || !!isOnboard(journey.conn),
+        departures,
+        now: nowMs(),
+      },
+    }) === 'replace'
   );
 }
 async function replanGone() {
@@ -1371,7 +1423,7 @@ async function replanGone() {
   if (!searchState.tripStart && userLngLat) await whenLocated();
   if (!searchState.tripStart && journey.origin?.label === 'Your location' && !hereNow()) return;
   if (req === journey.req && listGone())
-    void startJourney(journey.dest!, true, undefined, undefined, undefined, keepShown());
+    void startJourney(journey.dest!, true, undefined, undefined, undefined, keepShown(), undefined, true);
 }
 export function start() {
   if (window.ResizeObserver) new ResizeObserver(() => renderBar()).observe(jBar);

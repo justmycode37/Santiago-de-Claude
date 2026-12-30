@@ -2,6 +2,9 @@
 package app.omniroute.santiago.kante
 
 internal object StartupPolicy {
+    const val boardGraceS = 30
+    const val boardKeepS = 43200
+    const val boardMaxNearby = 48
     const val coarseFixM = 500
     const val coarseFixS = 60
     object Defaults {
@@ -53,6 +56,7 @@ internal object StartupPolicy {
     val paces = listOf(3.0, 4.0, 4.7, 5.5, 6.5)
     const val positionChainMs = 2000
     const val positionFreshMs = 120000
+    const val positionRecentMs = 900000
     const val positionWaitMs = 5000
     const val replanDistanceM = 100
     const val rideFixM = 15

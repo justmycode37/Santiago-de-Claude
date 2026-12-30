@@ -4,7 +4,8 @@ import CoreLocation
 /// be hours old when a widget or a notification opens the app.
 nonisolated enum StartPosition {
     /// So long what starts at the traveller waits for a position (the web's WAIT_MS), and one older than `freshS` counts as none.
-    static let waitS = Double(StartupPolicy.positionWaitMs) / 1000, freshS = Double(StartupPolicy.positionFreshMs) / 1000
+    static let waitS = Double(StartupPolicy.positionWaitMs) / 1000,
+               freshS = Double(StartupPolicy.positionFreshMs) / 1000
     /// One that is further off than this is the area, not the place.
     static let roughM = Double(StartupPolicy.roughPositionM)
     /// Nearer than this to the old start, the journeys are the same ones.

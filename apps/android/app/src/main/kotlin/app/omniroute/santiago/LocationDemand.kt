@@ -36,20 +36,32 @@ internal fun positionSubscription(
     faceForward: Boolean = false,
     cameraHasSensor: Boolean = true,
 ): Pair<PositionMode, Boolean> {
-    val result = AppWire.location(AppWire.Demand(
-        foreground = true,
-        tracking = if (following) AppWire.Tracking.PRECISE else AppWire.Tracking.OFF,
-        screen = panel?.screen?.wire ?: "map",
-        ready = ready, locating = locating, measuring = measuring, picking = pickingPin,
-        category = showingCategory, locked = lockPosition, facing = faceForward,
-        hasFix = hasFix, settled = hasFix, offscreen = bounds != null && fixPoint != null && !bounds.contains(fixPoint),
-        covered = sheetCoversMap || terrainOpen, cameraSensor = cameraHasSensor,
-    ))
-    val mode = when (result.mode) {
-        AppWire.Mode.FAST -> PositionMode.HIGH_ACCURACY_FAST
-        AppWire.Mode.AUTO -> PositionMode.HIGH_ACCURACY_AUTO
-        AppWire.Mode.BALANCED -> PositionMode.BACKGROUND_DOT
-        AppWire.Mode.OFF -> PositionMode.OFF
-    }
+    val result =
+        AppWire.location(
+            AppWire.Demand(
+                foreground = true,
+                tracking = if (following) AppWire.Tracking.PRECISE else AppWire.Tracking.OFF,
+                screen = panel?.screen?.wire ?: "map",
+                ready = ready,
+                locating = locating,
+                measuring = measuring,
+                picking = pickingPin,
+                category = showingCategory,
+                locked = lockPosition,
+                facing = faceForward,
+                hasFix = hasFix,
+                settled = hasFix,
+                offscreen = bounds != null && fixPoint != null && !bounds.contains(fixPoint),
+                covered = sheetCoversMap || terrainOpen,
+                cameraSensor = cameraHasSensor,
+            ),
+        )
+    val mode =
+        when (result.mode) {
+            AppWire.Mode.FAST -> PositionMode.HIGH_ACCURACY_FAST
+            AppWire.Mode.AUTO -> PositionMode.HIGH_ACCURACY_AUTO
+            AppWire.Mode.BALANCED -> PositionMode.BACKGROUND_DOT
+            AppWire.Mode.OFF -> PositionMode.OFF
+        }
     return mode to result.compass
 }

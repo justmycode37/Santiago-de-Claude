@@ -13,8 +13,8 @@ internal object AppWire {
             kind = Screen.read(data.get("kind") as String)
         ) }
     }
-    data class Demand(val cameraSensor: Boolean = false, val category: Boolean = false, val covered: Boolean = false, val facing: Boolean = false, val foreground: Boolean = false, val hasFix: Boolean = false, val locating: Boolean = false, val locked: Boolean = false, val measuring: Boolean = false, val needs: List<String> = emptyList(), val offscreen: Boolean = false, val picking: Boolean = false, val ready: Boolean = false, val screen: String? = null, val settled: Boolean = false, val tracking: Tracking) {
-        fun write(): JSONObject = JSONObject().put("cameraSensor", cameraSensor).put("category", category).put("covered", covered).put("facing", facing).put("foreground", foreground).put("hasFix", hasFix).put("locating", locating).put("locked", locked).put("measuring", measuring).put("needs", JSONArray(needs.map { it })).put("offscreen", offscreen).put("picking", picking).put("ready", ready).put("screen", screen?.let { it }).put("settled", settled).put("tracking", tracking.wire)
+    data class Demand(val blocked: Boolean = false, val cameraSensor: Boolean = false, val category: Boolean = false, val covered: Boolean = false, val facing: Boolean = false, val foreground: Boolean = false, val hasFix: Boolean = false, val locating: Boolean = false, val locked: Boolean = false, val measuring: Boolean = false, val needs: List<String> = emptyList(), val offscreen: Boolean = false, val picking: Boolean = false, val ready: Boolean = false, val screen: String? = null, val settled: Boolean = false, val tracking: Tracking) {
+        fun write(): JSONObject = JSONObject().put("blocked", blocked).put("cameraSensor", cameraSensor).put("category", category).put("covered", covered).put("facing", facing).put("foreground", foreground).put("hasFix", hasFix).put("locating", locating).put("locked", locked).put("measuring", measuring).put("needs", JSONArray(needs.map { it })).put("offscreen", offscreen).put("picking", picking).put("ready", ready).put("screen", screen?.let { it }).put("settled", settled).put("tracking", tracking.wire)
     }
     sealed interface Event {
         fun write(): JSONObject
@@ -30,8 +30,8 @@ internal object AppWire {
         data class Restore(val cards: List<Card>, val origin: Page? = null) : Event { override fun write(): JSONObject = JSONObject().put("type", "restore").put("cards", JSONArray(cards.map { it.write() })).put("origin", origin?.let { it.wire }) }
         data class Guide(val card: Card) : Event { override fun write(): JSONObject = JSONObject().put("type", "guide").put("card", card.write()) }
     }
-    data class Observation(val accuracy: Double, val distance: Double, val gapMs: Double, val oldAccuracy: Double) {
-        fun write(): JSONObject = JSONObject().put("accuracy", accuracy).put("distance", distance).put("gapMs", gapMs).put("oldAccuracy", oldAccuracy)
+    data class Observation(val accuracy: Double, val ageMs: Double? = null, val distance: Double? = null, val gapMs: Double? = null, val oldAccuracy: Double? = null, val simulated: Boolean = false, val sinceLatestMs: Double? = null, val sinceSavedMs: Double? = null) {
+        fun write(): JSONObject = JSONObject().put("accuracy", accuracy).put("ageMs", ageMs?.let { it }).put("distance", distance?.let { it }).put("gapMs", gapMs?.let { it }).put("oldAccuracy", oldAccuracy?.let { it }).put("simulated", simulated).put("sinceLatestMs", sinceLatestMs?.let { it }).put("sinceSavedMs", sinceSavedMs?.let { it })
     }
     enum class Page(val wire: String) {
         NOW("now"),
@@ -119,10 +119,14 @@ internal object AppWire {
             spacing = data.get("spacing").takeUnless { it === JSONObject.NULL }?.let { Spacing.read(it as String) }
         ) }
     }
-    data class Acceptance(val display: Boolean, val follows: Boolean) {
+    data class Acceptance(val display: Boolean, val follows: Boolean, val fresh: Boolean, val recent: Boolean, val remember: Boolean, val tracking: Boolean) {
         companion object { fun read(data: JSONObject) = Acceptance(
             display = data.get("display") as Boolean,
-            follows = data.get("follows") as Boolean
+            follows = data.get("follows") as Boolean,
+            fresh = data.get("fresh") as Boolean,
+            recent = data.get("recent") as Boolean,
+            remember = data.get("remember") as Boolean,
+            tracking = data.get("tracking") as Boolean
         ) }
     }
     enum class Effect(val wire: String) {
@@ -148,7 +152,6 @@ internal object AppWire {
         FOLLOW("follow"),
         FREE_MAP("freeMap"),
         FREE_MAP_LIST("freeMapList"),
-        LOAD_COLOURS("loadColours"),
         OPEN_PAGE("openPage"),
         RAISE_SHEET("raiseSheet"),
         REFRESH_PREFERENCES("refreshPreferences"),
