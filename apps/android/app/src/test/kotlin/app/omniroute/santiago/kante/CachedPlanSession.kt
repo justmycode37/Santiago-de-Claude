@@ -18,6 +18,7 @@ internal class CachedPlanSession(private val respond: (PlanRequest) -> LocalEngi
     constructor(answer: LocalEngine.Answer) : this({ answer })
 
     private lateinit var engine: LocalEngine
+    var pending: Set<String> = emptySet()
     var request: ((String, ByteArray) -> MessageLite)? = null
     val remoteCalls = ConcurrentLinkedQueue<String>()
 
@@ -54,6 +55,7 @@ internal class CachedPlanSession(private val respond: (PlanRequest) -> LocalEngi
     override fun ask(id: Long, method: String, request: ByteArray, alone: Boolean, now: Long) {
         check(alone)
         localMethods.add(method)
+        if (method in pending) return
         val answerPublic = this.request
         if (!method.startsWith("Cached") && answerPublic != null) {
             // A delayed answer must not block the session from receiving a cancellation or a newer query.

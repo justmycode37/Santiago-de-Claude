@@ -38,6 +38,8 @@ import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.CachedPlanSession
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.map.HIKING_CREDIT
 import app.omniroute.santiago.map.MapAttribution
@@ -52,7 +54,6 @@ import app.omniroute.santiago.topicsPopoverOverlapsStartEdge
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.concurrent.CountDownLatch
 import kante.v1.Departure
 import kante.v1.DeparturesResponse
 import kante.v1.Line
@@ -163,16 +164,15 @@ class MapControlsAndAttributionLayoutTest {
             )
             .build()
 
-    private val over = CountDownLatch(1)
+    // Only the test controls the warning. Neither viewport mode can publish
+    // an asynchronous success or error between layout assertions.
+    private val session = CachedPlanSession(LocalEngine.Answer.None).apply {
+        pending = setOf("Vehicles", "CachedVehicles")
+    }
 
-    private fun offlineApi(): KanteClient = localClient { method, bytes ->
+    private fun offlineApi(): KanteClient = localClient(session) { method, bytes ->
         when (val name = method) {
             "Departures" -> departuresReply()
-            // The tests say themselves whether there are live vehicles.
-            "Vehicles" -> {
-                over.await()
-                throw IOException("The test is over")
-            }
             "GetTrip" -> {
                 if (TripRequest.parseFrom(bytes).id == "tram-A") tramTrip() else throw IOException("Trip unavailable")
             }
@@ -191,7 +191,6 @@ class MapControlsAndAttributionLayoutTest {
 
     @After
     fun tearDown() {
-        over.countDown()
         if (::model.isInitialized) model.home()
         if (::host.isInitialized) host.pause().stop().destroy()
     }
