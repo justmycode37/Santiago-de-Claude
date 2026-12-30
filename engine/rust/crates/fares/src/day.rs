@@ -12,7 +12,7 @@ pub fn is_night(ms: i64) -> bool {
     swiss_time(ms).is_some_and(|t| t.hour() < 5)
 }
 
-fn swiss_time(ms: i64) -> Option<NaiveDateTime> {
+pub fn swiss_time(ms: i64) -> Option<NaiveDateTime> {
     let utc = DateTime::from_timestamp_millis(ms)?.naive_utc();
     // summer time from the last Sunday of March to that of October, from 01:00 to 01:00 UTC
     let turn = |month| {

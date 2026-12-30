@@ -39,14 +39,20 @@ fn recorded_vehicles_keep_only_their_own_evidence() {
         let mut complete_until = f64::NEG_INFINITY;
         let board = |b: &Value| {
             let mut rows = vec![ride.clone()];
+            let mut runs = vec![];
             for e in list(&b["entries"]) {
                 if e["cancelled"] != true {
                     let mut row = e.clone();
                     row["destination"] = e["headsign"].clone();
                     rows.push(row);
+                    runs.push(json!({
+                        "planned": e["tripId"] == ride["tripId"] && e["serviceDate"] == ride["serviceDate"],
+                        "pickup": e["pickup"] != false, "departs": !e["dep"].is_null(), "servesTo":e["servesTo"],
+                    }));
                 }
             }
-            json!({"departures":rows,"wanted":0,"before":list(&ride["stopsBefore"]),"at":num(&b["at"])})
+            json!({"departures":rows,"wanted":0,"before":list(&ride["stopsBefore"]),"at":num(&b["at"]),
+                "boarding":{"at":b["at"],"complete":b["complete"]==true,"runs":runs}})
         };
         let mut view = ask(d, "departures", board(&Value::Null));
         for (i, s) in list(&run["steps"]).iter().enumerate() {
@@ -85,6 +91,12 @@ fn recorded_vehicles_keep_only_their_own_evidence() {
                     assert_eq!(b, &s["target"], "{where_}");
                 }
                 _ => {}
+            }
+            let labels = ask(d, "labels", json!({"at":at}));
+            assert_eq!(list(&labels["tracks"]).len(), list(&s["labels"]).len(), "{where_}");
+            for (actual, expected) in list(&labels["tracks"]).iter().zip(list(&s["labels"])) {
+                assert_eq!(actual["kind"], expected["kind"], "{where_} {actual}");
+                assert_eq!(actual["reason"], expected["reason"], "{where_} {actual}");
             }
             let shown = if at <= num(&view["visibleUntil"]) { list(&view["tracks"]) } else { &[] };
             assert_eq!(shown.len(), list(&s["labels"]).len(), "{where_}");

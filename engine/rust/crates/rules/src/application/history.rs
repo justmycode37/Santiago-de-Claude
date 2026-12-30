@@ -4,7 +4,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 #[derive(Deserialize)]
-pub(super) struct Request {
+pub(crate) struct Request {
     pos: i64,
     floor: usize,
     flat: bool,
@@ -56,7 +56,7 @@ impl Request {
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Arrival {
+pub(crate) struct Arrival {
     current: Vec<String>,
     want: Vec<String>,
     forward: i64,

@@ -138,7 +138,7 @@ enum Event {
 }
 
 #[derive(Deserialize)]
-pub(super) struct Transition {
+pub(crate) struct Transition {
     state: State,
     event: Event,
 }

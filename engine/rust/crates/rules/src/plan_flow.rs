@@ -1,0 +1,756 @@
+//! Lifecycle of one planner. Hosts retain the actual query, opaque cursors and cancellable tasks.
+//! Result reconciliation works on local row identities, never the request or entire journey payloads.
+mod intent;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum Phase {
+    #[default]
+    Idle,
+    Planning,
+    Ready,
+    Replacing,
+    Earlier,
+    Later,
+    Failed,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct State {
+    id: u32,
+    phase: Phase,
+    public_trip: bool,
+    earlier: bool,
+    later: bool,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Event {
+    Decide,
+    Complete,
+    Begin,
+    Reconcile,
+    Current,
+    Start,
+    Restore,
+    Retry,
+    Earlier,
+    Later,
+    Success,
+    Failure,
+    Cancel,
+    Revoke,
+    Refresh,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Question {
+    state: Option<State>,
+    action: Option<Box<intent::Action>>,
+    event: Event,
+    #[serde(default)]
+    retry: bool,
+    results: Option<Box<Results>>,
+    /// Only a matching outstanding operation can settle or revoke a grant.
+    id: Option<u32>,
+    #[serde(default)]
+    allowed: bool,
+    #[serde(default)]
+    earlier: bool,
+    #[serde(default)]
+    later: bool,
+}
+
+impl State {
+    fn pending(&self) -> bool {
+        matches!(self.phase, Phase::Planning | Phase::Replacing | Phase::Earlier | Phase::Later)
+    }
+}
+
+impl Question {
+    pub fn answer(mut self) -> Value {
+        if matches!(self.event, Event::Decide) {
+            return self.action.map_or(Value::Null, |action| action.effect());
+        }
+        if matches!(self.event, Event::Reconcile) {
+            return self.results.as_deref().map_or(Value::Null, Results::reconcile);
+        }
+        let mut s = self.state.unwrap_or_default();
+        let before = s;
+        // Completion and publication are one transition. A coverage lookup
+        // leaves the ticket outstanding and must come back through this gate.
+        let mut rows = Value::Null;
+        if matches!(self.event, Event::Complete) {
+            if self.id != Some(s.id) || !s.pending() {
+                return json!({"state":s,"accepted":false,"remote":false,"effect":"ignore"});
+            }
+            let Some(mut result) = self.results.take() else { return Value::Null };
+            result.direction = match s.phase {
+                Phase::Earlier => Some(Direction::Earlier),
+                Phase::Later => Some(Direction::Later),
+                _ => None,
+            };
+            rows = result.reconcile();
+            if result.lookup_coverage && rows["checkBoundary"] == true {
+                return json!({"state":s,"accepted":true,"remote":false,"effect":"coverage"});
+            }
+            self.earlier = rows["cursors"]["earlier"].is_string();
+            self.later = rows["cursors"]["later"].is_string();
+            self.event = if rows["usable"] == true && (result.direction.is_some() || rows["best"].is_string()) {
+                Event::Success
+            } else {
+                Event::Failure
+            };
+        }
+        let accepted = self.reduce(&mut s);
+        let remote = accepted
+            && s.public_trip
+            && self.allowed
+            && matches!(
+                self.event,
+                Event::Begin
+                    | Event::Start
+                    | Event::Restore
+                    | Event::Retry
+                    | Event::Earlier
+                    | Event::Later
+                    | Event::Refresh
+            );
+        let effect = match self.event {
+            _ if !accepted => "ignore",
+            Event::Begin | Event::Start | Event::Retry | Event::Earlier | Event::Later => "planLocal",
+            Event::Restore | Event::Success => "publish",
+            Event::Failure if s.phase == Phase::Ready => "retain",
+            Event::Failure => "fail",
+            Event::Cancel => "clear",
+            Event::Revoke => "restrict",
+            Event::Refresh => "refreshLocal",
+            _ => "current",
+        };
+        let cancel = accepted && before.pending() && s.id != before.id;
+        json!({"state": if accepted { s } else { before }, "accepted":accepted, "remote":remote,
+               "effect":effect, "cancel":cancel.then_some(before.id), "rows":rows})
+    }
+
+    fn reduce(&self, s: &mut State) -> bool {
+        use Phase::*;
+        let event = match self.event {
+            Event::Begin if self.retry && s.phase != Idle => Event::Retry,
+            Event::Begin => Event::Start,
+            event => event,
+        };
+        match event {
+            Event::Decide | Event::Complete | Event::Begin | Event::Reconcile => unreachable!(),
+            Event::Current => return self.id == Some(s.id) && s.pending(),
+            Event::Start | Event::Restore | Event::Cancel => {
+                let Some(id) = s.id.checked_add(1) else { return false };
+                *s = State { id, ..State::default() };
+                if !matches!(self.event, Event::Cancel) {
+                    // A retry without a previous grant can only start locally.
+                    s.public_trip = self.allowed && !(matches!(self.event, Event::Begin) && self.retry);
+                    s.phase = Planning;
+                    if matches!(self.event, Event::Restore) {
+                        s.phase = Ready;
+                        (s.earlier, s.later) = (self.earlier, self.later);
+                    }
+                }
+            }
+            Event::Retry | Event::Earlier | Event::Later => {
+                // Failed replacement keeps the visible list. A page cannot overlap another operation.
+                s.phase = match event {
+                    Event::Retry if matches!(s.phase, Ready | Earlier | Later | Replacing) => Replacing,
+                    Event::Retry if matches!(s.phase, Failed | Planning) => Planning,
+                    Event::Earlier if s.phase == Ready && s.earlier => Earlier,
+                    Event::Later if s.phase == Ready && s.later => Later,
+                    _ => return false,
+                };
+                let Some(id) = s.id.checked_add(1) else { return false };
+                s.id = id;
+                s.public_trip &= self.allowed;
+            }
+            Event::Success | Event::Failure => {
+                if self.id != Some(s.id) || !s.pending() {
+                    return false;
+                }
+                if matches!(self.event, Event::Success) {
+                    if s.phase != Later {
+                        s.earlier = self.earlier;
+                    }
+                    if s.phase != Earlier {
+                        s.later = self.later;
+                    }
+                    s.phase = Ready;
+                } else {
+                    s.phase = if s.phase == Planning { Failed } else { Ready };
+                }
+            }
+            Event::Revoke => {
+                if self.id != Some(s.id) || s.phase == Idle {
+                    return false;
+                }
+                s.public_trip = false;
+            }
+            // A temporary selection (onboard, joined or privately restored) can only narrow a grant.
+            Event::Refresh => return matches!(s.phase, Ready | Earlier | Later),
+        }
+        true
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Row {
+    id: String,
+    #[serde(default)]
+    rides: String,
+    dep: i64,
+    #[serde(default)]
+    arr: i64,
+    #[serde(default)]
+    transfers: u32,
+    #[serde(default)]
+    missed: bool,
+    #[serde(default)]
+    cancelled: bool,
+    #[serde(default)]
+    walk: bool,
+    /// A Swiss calendar day supplied by the host for checking timetable coverage.
+    day: Option<String>,
+}
+
+impl Row {
+    fn same(&self, other: &Self) -> bool {
+        self.id == other.id || (self.walk && other.walk) || (!self.rides.is_empty() && self.rides == other.rides)
+    }
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum Direction {
+    Earlier,
+    Later,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+struct Cursors {
+    earlier: Option<String>,
+    later: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+struct Results {
+    cursors: Cursors,
+    previous_cursors: Cursors,
+    lookup_coverage: bool,
+    previous: Vec<Row>,
+    incoming: Vec<Row>,
+    /// Absent for an already chosen list, or a refused page with no new choice.
+    offers: Option<Vec<String>>,
+    shown: Vec<String>,
+    direction: Option<Direction>,
+    best: Option<String>,
+    wanted: Option<String>,
+    previous_best: Option<String>,
+    previous_wanted: Option<String>,
+    selected: Option<Row>,
+    aboard: bool,
+    arrive_by: bool,
+    follow_wanted: bool,
+    require_live: bool,
+    realtime: bool,
+    aliases: BTreeMap<String, String>,
+    valid_from: Option<String>,
+    valid_to: Option<String>,
+}
+
+impl Results {
+    fn reconcile(&self) -> Value {
+        let page = self.direction.is_some();
+        let old = || self.previous.iter().filter(|r| !r.walk);
+        let walk = if page { &self.previous } else { &self.incoming }.iter().find(|r| r.walk);
+        // An incoming row has the latest times. The engine may refer to earlier pages by ID alone.
+        let mut by_id = BTreeMap::new();
+        if page {
+            by_id.extend(old().map(|r| (&r.id, r)));
+        }
+        by_id.extend(self.incoming.iter().filter(|r| !r.walk).map(|r| (&r.id, r)));
+        if let Some(row) = walk {
+            by_id.insert(&row.id, row);
+        }
+        let lookup = |id: &String| by_id.get(id).copied();
+        let mut list: Vec<_> = match &self.offers {
+            Some(offers) => offers.iter().filter_map(lookup).collect(),
+            None if page => old().collect(),
+            None => self.incoming.iter().filter(|r| !r.walk).collect(),
+        };
+        let best = self.best.as_ref().and_then(lookup).or_else(|| self.previous_best.as_ref().and_then(lookup));
+        // Locally refined station walks can invalidate the engine's first choice.
+        let preferred = best.and_then(|j| {
+            if !j.missed {
+                return Some(j);
+            }
+            list.iter()
+                .copied()
+                .filter(|r| !r.missed && !r.cancelled)
+                .min_by_key(|r| {
+                    let time = if self.arrive_by { -i128::from(r.dep) } else { i128::from(r.arr) };
+                    time + i128::from(r.transfers) * 180
+                })
+                .or(Some(j))
+        });
+        let shared = self.wanted.as_ref().and_then(lookup).or_else(|| self.previous_wanted.as_ref().and_then(lookup));
+        let selected = self.selected.as_ref();
+        let wanted = shared.filter(|_| self.follow_wanted);
+        let mut sort = false;
+        if page {
+            // Preserve rows kept by a previous refresh and the one on screen, even if the engine drops them.
+            let shown: BTreeSet<_> = self.shown.iter().collect();
+            for row in old() {
+                if (!shown.contains(&row.id) || selected.is_some_and(|s| s.same(row)))
+                    && !list.iter().any(|j| j.same(row))
+                {
+                    list.push(row);
+                    sort = true;
+                }
+            }
+        }
+        let kept = wanted.or_else(|| {
+            let row = selected?;
+            if self.aboard {
+                return Some(row);
+            }
+            if row.walk {
+                return walk;
+            }
+            if let Some(found) = list.iter().find(|j| j.same(row)) {
+                return Some(*found);
+            }
+            if !page {
+                list.push(row);
+                sort = true;
+            }
+            Some(row)
+        });
+        if sort {
+            list.sort_by_key(|j| j.dep);
+        }
+
+        let visible = || list.iter().copied().chain(walk);
+        let mut moved = BTreeMap::new();
+        for row in &self.previous {
+            if let Some(next) = visible().find(|j| j.same(row)) {
+                if next.id != row.id {
+                    moved.insert(&row.id, &next.id);
+                }
+            }
+        }
+        if let (Some(row), Some(found)) = (selected, wanted) {
+            if !page && row.id != found.id {
+                moved.insert(&row.id, &found.id);
+            }
+        }
+        let mut aliases = moved.clone();
+        for (id, was) in &self.aliases {
+            let target = moved.get(was).copied().unwrap_or(was);
+            if id != target && visible().any(|j| j.id == *target) && !visible().any(|j| j.id == *id) {
+                aliases.insert(id, target);
+            }
+        }
+        let added = list.iter().filter(|j| !old().any(|r| j.same(r))).count();
+        let earlier = self.direction == Some(Direction::Earlier);
+        let edge = if earlier { old().min_by_key(|r| r.dep) } else { old().max_by_key(|r| r.dep) };
+        let check_boundary = page && added == 0 && edge.is_some();
+        let boundary = if check_boundary {
+            let day = edge.and_then(|r| r.day.as_ref());
+            let limit = if earlier { &self.valid_from } else { &self.valid_to };
+            limit.as_ref().filter(|limit| {
+                chrono::NaiveDate::parse_from_str(limit, "%Y-%m-%d").is_ok()
+                    && day.is_some_and(|d| if earlier { d <= limit } else { d >= limit })
+            })
+        } else {
+            None
+        };
+        let cursor = |direction| {
+            if page && self.direction != Some(direction) {
+                "previous"
+            } else if boundary.is_some() {
+                "none"
+            } else {
+                "incoming"
+            }
+        };
+        let resolve = |direction| {
+            let source = match cursor(direction) {
+                "previous" => &self.previous_cursors,
+                "incoming" => &self.cursors,
+                _ => return None,
+            };
+            let value = if direction == Direction::Earlier { &source.earlier } else { &source.later };
+            value.as_deref().filter(|s| !s.is_empty())
+        };
+        json!({
+            "cursors":{"earlier":resolve(Direction::Earlier),"later":resolve(Direction::Later)},
+            "useIncomingChoice": self.offers.is_some(),
+            // A map refresh cannot replace a visible itinerary with guessed walks or a different trip.
+            "usable": !self.require_live || (self.realtime && shared.is_some()),
+            "list": list.iter().map(|j| &j.id).collect::<Vec<_>>(),
+            "walk": walk.map(|j| &j.id),
+            "best": best.map(|j| &j.id),
+            "shared": shared.map(|j| &j.id),
+            "kept": kept.map(|j| &j.id),
+            "selected": kept.or(preferred).map(|j| &j.id),
+            "aliases": aliases, "moved": moved, "added": added,
+            "checkBoundary": check_boundary, "boundary": boundary,
+            "earlier": cursor(Direction::Earlier), "later": cursor(Direction::Later),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Trace(Value);
+
+    impl Trace {
+        fn step(&mut self, mut q: Value, accepted: bool, remote: bool) -> u32 {
+            q["state"] = self.0.clone();
+            let response = crate::answer(&json!({"plan-flow":q}).to_string());
+            let answer: Value = serde_json::from_str(&response).unwrap();
+            let out = &answer["is"];
+            assert_eq!(out["accepted"], accepted, "{q} -> {response}");
+            assert_eq!(out["remote"], remote, "{q} -> {response}");
+            if !accepted && !self.0.is_null() {
+                assert_eq!(self.0, out["state"]);
+            }
+            self.0 = out["state"].clone();
+            self.0["id"].as_u64().unwrap() as u32
+        }
+    }
+
+    #[test]
+    fn cancellation_and_new_trip_discard_late_success_failure_and_revocation() {
+        let mut t = Trace(Value::Null);
+        let first = t.step(json!({"event":"start","allowed":true}), true, true);
+        t.step(json!({"event":"cancel"}), true, false);
+        t.step(json!({"event":"retry","allowed":true}), false, false);
+        t.step(json!({"event":"success","id":first}), false, false);
+        let next = t.step(json!({"event":"start","allowed":true}), true, true);
+        for event in ["failure", "success", "revoke"] {
+            t.step(json!({"event":event,"id":first}), false, false);
+        }
+        t.step(json!({"event":"success","id":next}), true, false);
+        t.step(json!({"event":"success","id":next}), false, false);
+        t.step(json!({"event":"refresh","allowed":false}), true, false);
+        t.step(json!({"event":"refresh","allowed":true}), true, true);
+    }
+
+    #[test]
+    fn page_failure_keeps_both_cursors_but_cannot_restore_permission() {
+        let mut t = Trace(Value::Null);
+        t.step(json!({"event":"restore","allowed":true,"earlier":true,"later":true}), true, true);
+        let page = t.step(json!({"event":"earlier"}), true, false);
+        t.step(json!({"event":"later","allowed":true}), false, false);
+        t.step(json!({"event":"failure","id":page}), true, false);
+        let next = t.step(json!({"event":"earlier","allowed":true}), true, false);
+        t.step(json!({"event":"success","id":next}), true, false);
+        t.step(json!({"event":"earlier","allowed":true}), false, false);
+        let later = t.step(json!({"event":"later","allowed":true}), true, false);
+        let retry = t.step(json!({"event":"retry","allowed":true}), true, false);
+        t.step(json!({"event":"success","id":later}), false, false);
+        t.step(json!({"event":"failure","id":retry}), true, false);
+        t.step(json!({"event":"refresh","allowed":true}), true, false);
+        t.step(json!({"event":"later","allowed":true}), true, false);
+    }
+
+    #[test]
+    fn denied_via_or_saved_query_stays_local_after_retry_and_selection_change() {
+        for initial in [false, true] {
+            let mut t = Trace(Value::Null);
+            let id = t.step(json!({"event":"start","allowed":initial}), true, initial);
+            if initial {
+                t.step(json!({"event":"revoke","id":id}), true, false);
+            }
+            t.step(json!({"event":"failure","id":id}), true, false);
+            t.step(json!({"event":"refresh","allowed":true}), false, false);
+            let retry = t.step(json!({"event":"retry","allowed":true}), true, false);
+            t.step(json!({"event":"success","id":retry,"later":true}), true, false);
+            t.step(json!({"event":"refresh","allowed":true}), true, false);
+            t.step(json!({"event":"later","allowed":true}), true, false);
+            t.step(json!({"event":"start","allowed":true}), true, true);
+        }
+    }
+
+    #[test]
+    fn absent_capability_or_ticket_never_authorizes_dispatch() {
+        let mut t = Trace(Value::Null);
+        t.step(json!({"event":"start"}), true, false);
+        t.step(json!({"event":"success"}), false, false);
+        t.step(json!({"event":"later","allowed":true}), false, false);
+        t.0["id"] = json!(u32::MAX);
+        t.step(json!({"event":"start","allowed":true}), false, false);
+    }
+
+    fn rows(q: Value) -> Value {
+        let input = json!({"plan-flow": {"event":"reconcile","results":q}});
+        let answer: Value = serde_json::from_str(&crate::answer(&input.to_string())).unwrap();
+        assert!(answer["is"].is_object(), "{input} -> {answer}");
+        answer["is"].clone()
+    }
+
+    #[test]
+    fn a_late_page_cannot_settle_a_retry_or_reopen_a_private_trip() {
+        let mut t = Trace(Value::Null);
+        let id = t.step(json!({"event":"begin","retry":true,"allowed":true}), true, false);
+        t.step(json!({"event":"success","id":id,"later":true}), true, false);
+        let page = t.step(json!({"event":"later","allowed":true}), true, false);
+        t.step(json!({"event":"current","id":page}), true, false);
+        let retry = t.step(json!({"event":"begin","retry":true,"allowed":true}), true, false);
+        t.step(json!({"event":"current","id":page}), false, false);
+        t.step(json!({"event":"success","id":page}), false, false);
+        t.step(json!({"event":"failure","id":retry}), true, false);
+        t.step(json!({"event":"current","id":retry}), false, false);
+        t.step(json!({"event":"later","allowed":true}), true, false);
+    }
+
+    #[test]
+    fn page_preserves_unknown_rides_and_direct_walk_and_retargets_old_links() {
+        let result = rows(json!({
+            "direction":"later",
+            "previous":[{"id":"kept","dep":10},{"id":"old","dep":20,"rides":"X"},
+                        {"id":"gone","dep":30},{"id":"foot","dep":5,"walk":true}],
+            "aliases":{"original":"old","stale":"gone"},
+            "shown":["old","gone"],"selected":{"id":"old","dep":20,"rides":"X"},
+            "incoming":[{"id":"new","dep":22,"rides":"X"},{"id":"later","dep":50},
+                        {"id":"other-walk","dep":1,"walk":true}],
+            "offers":["new","missing","later"],"best":"later","wanted":"new"
+        }));
+        assert_eq!(result["list"], json!(["kept", "new", "later"]));
+        assert_eq!(result["walk"], "foot");
+        assert_eq!(result["best"], "later");
+        assert_eq!(result["shared"], "new");
+        assert_eq!(result["selected"], "new");
+        assert_eq!(result["aliases"], json!({"old":"new","original":"new"}));
+        assert_eq!(result["added"], 1);
+        assert_eq!(result["earlier"], "previous");
+        assert_eq!(result["later"], "incoming");
+    }
+
+    #[test]
+    fn refresh_keeps_a_departed_ride_but_replaces_a_walk_and_leaves_onboard_separate() {
+        let mut q = json!({"incoming":[{"id":"next","dep":40},{"id":"walk","dep":2,"walk":true}],
+                           "best":"next","selected":{"id":"left","dep":20}});
+        assert_eq!(rows(q.clone())["list"], json!(["left", "next"]));
+        q["aboard"] = json!(true);
+        let aboard = rows(q.clone());
+        assert_eq!(aboard["selected"], "left");
+        assert_eq!(aboard["list"], json!(["next"]));
+        q["aboard"] = json!(false);
+        q["selected"] = json!({"id":"before","walk":true,"dep":1});
+        q["previous"] = json!([q["selected"]]);
+        assert_eq!(rows(q.clone())["aliases"], json!({"before":"walk"}));
+        assert_eq!(rows(q.clone())["selected"], "walk");
+        q["incoming"].as_array_mut().unwrap().pop();
+        let gone = rows(q);
+        assert!(gone["kept"].is_null());
+        assert_eq!(gone["selected"], "next");
+    }
+
+    #[test]
+    fn repeated_rides_only_end_the_requested_direction_at_a_confirmed_boundary() {
+        let mut q = json!({"direction":"earlier","validFrom":"2026-12-01",
+            "previous":[{"id":"old","dep":10,"day":"2026-12-01","rides":"X"}],
+            "shown":["old"],"incoming":[{"id":"live","dep":15,"rides":"X"}],"offers":["live"]});
+        let end = rows(q.clone());
+        assert_eq!(end["added"], 0);
+        assert_eq!(end["earlier"], "none");
+        assert_eq!(end["later"], "previous");
+        assert_eq!(end["boundary"], "2026-12-01");
+        q["validFrom"] = json!("2026-11-30");
+        assert!(rows(q.clone())["boundary"].is_null());
+        q["validFrom"] = json!("2026-12-01");
+        q["incoming"][0]["rides"] = json!("Y");
+        let fresh = rows(q);
+        assert_eq!(fresh["checkBoundary"], false);
+        assert_eq!(fresh["earlier"], "incoming");
+    }
+
+    #[test]
+    fn engine_order_and_shared_selection_survive_a_local_missed_change() {
+        let mut q = json!({"incoming":[{"id":"best","dep":10,"missed":true},
+            {"id":"direct","dep":20,"arr":900},{"id":"change","dep":80,"arr":700,"transfers":1},
+            {"id":"cancelled","dep":90,"arr":100,"cancelled":true}],
+            "offers":["change","direct","cancelled","best"],"best":"best","wanted":"best"});
+        let depart = rows(q.clone());
+        assert_eq!(depart["list"], json!(["change", "direct", "cancelled", "best"]));
+        assert_eq!(depart["selected"], "change");
+        q["arriveBy"] = json!(true);
+        assert_eq!(rows(q.clone())["selected"], "direct");
+        q["followWanted"] = json!(true);
+        assert_eq!(rows(q)["selected"], "best");
+    }
+
+    #[test]
+    fn a_map_refresh_needs_live_data_and_the_requested_ride() {
+        let mut q = json!({"requireLive":true, "incoming":[{"id":"ride","dep":1}], "wanted":"ride"});
+        assert_eq!(rows(q.clone())["usable"], false);
+        q["realtime"] = json!(true);
+        assert_eq!(rows(q.clone())["usable"], true);
+        q["wanted"] = json!("other");
+        assert_eq!(rows(q)["usable"], false);
+    }
+
+    #[test]
+    fn discovering_the_missing_link_on_a_page_does_not_rename_the_previous_selection() {
+        let result = rows(json!({"direction":"later","followWanted":true,"wanted":"found",
+            "selected":{"id":"original","dep":0}, "previous":[{"id":"original","dep":0}],
+            "incoming":[{"id":"found","dep":10}], "offers":["original","found"]}));
+        assert_eq!(result["selected"], "found");
+        assert_eq!(result["aliases"], json!({}));
+    }
+}
+
+#[cfg(test)]
+mod planner_tests {
+    use super::*;
+
+    fn run(event: Value) -> Value {
+        let response: Value = serde_json::from_str(&crate::answer(&json!({"plan-flow":event}).to_string())).unwrap();
+        assert!(response.get("wrong").is_none(), "{event} -> {response}");
+        response["is"].clone()
+    }
+
+    fn decide(action: Value) -> Value {
+        run(json!({"event":"decide", "action":action}))
+    }
+
+    #[test]
+    fn private_via_keeps_the_boarding_position_and_link_never_needs_coordinates() {
+        let mut trip = json!({
+            "from":{"id":"st:A","positioned":true,"public":true},
+            "to":{"id":"st:B","positioned":true,"public":true},
+            "via":[{"id":"st:V","positioned":true,"stayS":-5}],
+            "arriveBy":true
+        });
+        let private = decide(json!({"prepare":trip}));
+        assert!(private["from"]["id"].is_null());
+        assert_eq!(private["from"]["positioned"], true);
+        assert_eq!(private["to"]["id"], "st:B");
+        assert_eq!(private["via"][0]["stayS"], 0);
+        assert_eq!(private["arriveBy"], false);
+        trip["linked"] = json!(true);
+        trip["time"] = json!(42);
+        let link = decide(json!({"prepare":trip}));
+        assert_eq!(link["arriveBy"], true);
+        assert_eq!(link["from"]["id"], "st:A");
+        assert_eq!(link["from"]["exact"], true);
+        for point in [&link["from"], &link["to"], &link["via"][0]] {
+            assert_eq!(point["positioned"], false);
+        }
+        trip["linked"] = json!(false);
+        trip["to"]["id"] = json!("address:home");
+        assert!(decide(json!({"prepare":trip}))["to"]["id"].is_null());
+    }
+
+    #[test]
+    fn bounded_wanted_walk_and_page_preserve_the_opaque_choice() {
+        let mut choice = json!({"lessOutside":true,"preferences":{"lessWalking":true},"wanted":"","shown":true});
+        let lookup = decide(json!({"choose":choice}));
+        assert_eq!(lookup["wanted"], "");
+        assert_eq!(lookup["preferences"]["lessWalking"], false);
+        assert_eq!(lookup["shown"], false);
+        choice["page"] = json!("cursor");
+        choice["preferences"]["windowS"] = json!(1800);
+        let page = decide(json!({"choose":choice}));
+        assert_eq!(page["shown"], true);
+        assert_eq!(page["preferences"]["strictWalk"], true);
+        assert_eq!(page["preferences"]["lessWalking"], true);
+        assert_eq!(decide(json!({"review":{"preferences":page["preferences"]}})), "unsupported");
+        assert_eq!(decide(json!({"review":{"preferences":page["preferences"],"ranked":true}})), "accept");
+    }
+
+    #[test]
+    fn a_via_can_be_omitted_once_and_out_of_range_is_never_empty() {
+        let error = "engine: a via station or place is an end of the journey";
+        for (n, effect) in [(1, "omitVia"), (0, "viaAtEnd"), (2, "viaAtEnd")] {
+            assert_eq!(decide(json!({"review":{"error":error,"viaCount":n,"refused":true}})), effect);
+        }
+        assert_eq!(decide(json!({"review":{"error":"two via places in a row","refused":true}})), "adjacentVias");
+        assert_eq!(decide(json!({"review":{"error":"","refused":true}})), "noRoute");
+        assert_eq!(decide(json!({"review":{"error":"","refused":true,"outside":true}})), "fail");
+    }
+
+    #[test]
+    fn settle_claims_the_page_direction_and_coverage_never_owns_a_second_ticket() {
+        let start = run(json!({"event":"begin","allowed":true}));
+        assert_eq!(start["effect"], "planLocal");
+        let first = run(json!({"event":"complete","state":start["state"],"id":1,"results":{
+            "incoming":[{"id":"x","dep":20}], "best":"x","cursors":{"earlier":"a","later":"b"}
+        }}));
+        assert_eq!(first["effect"], "publish");
+        let page = run(json!({"event":"earlier","state":first["state"]}));
+        let mut finish = json!({"event":"complete","state":page["state"],"id":2,"results":{
+            "previous":[{"id":"x","dep":20,"day":"2027-01-03"}], "previousBest":"x",
+            "direction":"later", "previousCursors":{"earlier":"a","later":"b"},
+            "cursors":{"earlier":"new","later":"wrong"}, "lookupCoverage":true
+        }});
+        let deferred = run(finish.clone());
+        assert_eq!(deferred["effect"], "coverage");
+        assert_eq!(deferred["state"], page["state"]);
+        finish["results"]["lookupCoverage"] = json!(false);
+        finish["results"]["validFrom"] = json!("2027-01-03");
+        let done = run(finish.clone());
+        assert_eq!(done["rows"]["cursors"], json!({"earlier":null,"later":"b"}));
+        assert_eq!(done["state"]["earlier"], false);
+        let retry = run(json!({"event":"begin","state":deferred["state"],"allowed":true,"retry":true}));
+        assert_eq!(retry["cancel"], 2);
+        assert_eq!(retry["remote"], false);
+        finish["state"] = retry["state"].clone();
+        assert_eq!(run(finish)["effect"], "ignore");
+        let stale = run(json!({"event":"complete","state":retry["state"],"id":3,"results":{
+            "incoming":[{"id":"x","dep":30}],"best":"x","requireLive":true,"wanted":"x"
+        }}));
+        assert_eq!(stale["effect"], "retain");
+        assert_eq!(stale["state"]["earlier"], true);
+        assert_eq!(stale["state"]["later"], true);
+    }
+
+    #[test]
+    fn restore_requires_a_real_selection_and_a_fresh_grant() {
+        let mut snapshot = json!({"list":["a"],"index":-1,"walk":"foot","recorded":true,"allowed":true});
+        assert_eq!(decide(json!({"restore":snapshot})), json!({"selected":"foot","allowed":true}));
+        snapshot["index"] = json!(1);
+        assert_eq!(decide(json!({"restore":snapshot})), json!({"selected":null,"allowed":false}));
+        snapshot["index"] = json!(0);
+        snapshot["allowed"] = json!(false);
+        assert_eq!(decide(json!({"restore":snapshot})), json!({"selected":"a","allowed":false}));
+        assert!(decide(json!({"open":{"linked":true,"best":"a"}}))["selected"].is_null());
+        assert_eq!(decide(json!({"open":{"restoring":true,"best":"a"}}))["selected"], "a");
+    }
+
+    #[test]
+    fn replan_requires_matching_estimated_rides_and_respects_manual_pages() {
+        let mut map = json!({"map":true,"wanted":true,"selected":"x","shared":"x","approximate":true});
+        assert_eq!(decide(json!({"replan":map})), "replaceLive");
+        for key in ["blocked", "realtime", "following", "aboard", "joined"] {
+            map[key] = json!(true);
+            assert_eq!(decide(json!({"replan":map})), "keep");
+            map[key] = json!(false);
+        }
+        map["selected"] = json!("y");
+        assert_eq!(decide(json!({"replan":map})), "keep");
+        assert_eq!(decide(json!({"replan":{"old":true,"visible":true}})), "refresh");
+        assert_eq!(decide(json!({"replan":{"old":true,"visible":true,"paged":true}})), "keep");
+        for (at, seq) in [(39, Value::Null), (40, json!(3))] {
+            assert_eq!(decide(json!({"prepare":{"onboard":true,"nextSeq":3,"nextAt":at,"now":100}}))["nextSeq"], seq);
+        }
+    }
+}

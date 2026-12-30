@@ -1,26 +1,23 @@
 //! Path distances follow the great circle. Projections and short distances use local metres.
 pub(super) type Point = [f64; 2];
-const M: f64 = 6_371_000. * std::f64::consts::PI / 180.;
+use crate::geo::{self, Place, M_PER_DEG as M};
 const BLOCK: usize = 32;
 
-fn delta(a: Point, b: Point) -> (f64, f64) {
-    ((b[0] - a[0]) * ((a[1] + b[1]) / 2.).to_radians().cos(), b[1] - a[1])
+// Ride paths use GeoJSON coordinate order.
+pub(super) fn place([lon, lat]: Point) -> Place {
+    Place { lat, lon }
 }
 
 pub(super) fn distance(a: Point, b: Point) -> f64 {
-    let (x, y) = delta(a, b);
-    (x * M).hypot(y * M)
+    geo::dist_m(place(a), place(b))
 }
 
 pub(super) fn bearing(a: Point, b: Point) -> f64 {
-    let (x, y) = delta(a, b);
-    (x.atan2(y).to_degrees() + 360.) % 360.
+    geo::bearing(place(a), place(b))
 }
 
 fn km(a: Point, b: Point) -> f64 {
-    let half = |d: f64| (d.to_radians() / 2.).sin().powi(2);
-    let h = half(b[1] - a[1]) + a[1].to_radians().cos() * b[1].to_radians().cos() * half(b[0] - a[0]);
-    12_742. * h.sqrt().min(1.).asin()
+    geo::dist_km(place(a), place(b))
 }
 
 pub(super) struct Line<'a> {

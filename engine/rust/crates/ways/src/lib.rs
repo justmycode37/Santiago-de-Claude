@@ -1,16 +1,17 @@
 //! Indoor station walks. Coordinates are local metres and level numbers.
-//! The calling app owns the model and all labels, instructions and drawing.
+//! The rules crate turns the graph walk into instructions.
 mod change;
 mod ends;
 mod floor;
+pub mod identity;
 mod moved;
 mod search;
 mod shape;
 pub use change::{Change, Limits, Timing};
 pub use ends::End;
-pub use floor::floor_of;
-pub use moved::Quay;
-pub use search::Route;
+pub use identity::platform_key;
+pub use moved::{Quay, Revision};
+pub use search::{Route, Segment};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 pub use shape::Shape;
@@ -53,7 +54,7 @@ fn label(v: &Value) -> String {
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum Kind {
+pub enum Kind {
     Walk,
     Stairs,
     Escalator,
@@ -116,14 +117,14 @@ struct Edge {
     platform: Option<usize>,
 }
 
-struct Area {
+pub struct Area {
     level: f64,
-    refs: Vec<String>,
+    pub refs: Vec<String>,
     rings: Vec<Vec<Point>>,
     bounds: [f64; 4],
 }
 impl Area {
-    fn new(v: &Value) -> Self {
+    pub fn new(v: &Value) -> Self {
         let rings: Vec<Vec<Point>> = std::iter::once(&v["ring"])
             .chain(list(&v["holes"]))
             .map(|r| list(r).iter().filter_map(point).collect())
@@ -137,12 +138,12 @@ impl Area {
         }
         Self {
             level: number(&v["level"]),
-            refs: list(&v["refs"]).iter().map(|r| ends::key(&label(r))).collect(),
+            refs: list(&v["refs"]).iter().map(|r| platform_key(&label(r))).collect(),
             rings,
             bounds,
         }
     }
-    fn contains(&self, [x, y, z]: Point) -> bool {
+    pub fn contains(&self, [x, y, z]: Point) -> bool {
         let [l, b, r, t] = self.bounds;
         if x < l || x > r || y < b || y > t || (z - self.level).abs() > 0.3 {
             return false;
@@ -232,8 +233,8 @@ impl Station {
     /// Reads just the routing fields of a stations3d model. Keep the original indices.
     pub fn new(model: &Value) -> Result<Self, String> {
         let graph = &model["graph"];
-        let nodes =
-            list(&graph["nodes"]).iter().map(point).collect::<Option<Vec<_>>>().ok_or("invalid station node")?;
+        let nodes = Vec::<Point>::deserialize(&graph["nodes"]).map_err(|_| "invalid station nodes")?;
+        let edges = graph["edges"].as_array().ok_or("invalid station edges")?;
         let n = nodes.len();
         let mut levels: Vec<_> =
             list(&model["levels"]).iter().filter_map(|l| Some((l["id"].as_f64()?, l["z"].as_f64()?))).collect();
@@ -256,7 +257,7 @@ impl Station {
             platforms: list(&model["areas"]).iter().filter(|a| a["kind"] == "platform").map(Area::new).collect(),
         };
         let mut landing = vec![0; n];
-        for (i, v) in list(&graph["edges"]).iter().enumerate() {
+        for (i, v) in edges.iter().enumerate() {
             let node = |k: &str| index(&v[k]).filter(|&j| j < n);
             let Some((a, b)) = node("a").zip(node("b")).filter(|(a, b)| a != b) else {
                 station.edges.push(None);
@@ -345,7 +346,7 @@ impl Station {
         station.stop_nodes = station.stops.iter().map(|s| station.platform_nodes(s)).collect();
         station.sectors.sort_by_key(|s| label(&s["name"]));
         station.match_closures(model);
-        station.floors = floor::Floors::new(model, |l| station.z(l));
+        station.floors = floor::Floors::read(model, |l| station.z(l)).unwrap_or_default();
         Ok(station)
     }
 

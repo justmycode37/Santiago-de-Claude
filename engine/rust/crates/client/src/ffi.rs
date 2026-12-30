@@ -340,9 +340,9 @@ pub unsafe extern "C" fn kante_session_next(s: *mut Whole, now: i64) -> Task {
 /// `question` has `len` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn kante_rules(question: *const u8, len: usize) -> Task {
-    let question = String::from_utf8_lossy(unsafe { bytes(question, len) });
-    match catch_unwind(|| kante_rules::answer(&question)) {
-        Ok(answer) => task(Do::Answer(0, Said::Done { data: answer.into_bytes(), live: false, late: false })),
+    let question = unsafe { bytes(question, len) };
+    match catch_unwind(|| kante_rules::answer_bytes(question)) {
+        Ok(data) => task(Do::Answer(0, Said::Done { data, live: false, late: false })),
         Err(_) => Task { kind: What::Broken as i32, ..task(Do::More) },
     }
 }

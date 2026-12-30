@@ -9,47 +9,47 @@ type Point = [f64; 2];
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Question {
-    state: Option<String>,
+    pub(super) state: Option<String>,
     /// The ride and its platform: another one is another place.
-    key: String,
-    now: f64,
+    pub(super) key: String,
+    pub(super) now: f64,
     /// Where it is boarded, and on along its line as far as the platform may go.
-    axis: Vec<Point>,
+    pub(super) axis: Vec<Point>,
     /// A train: its platform goes on behind that place too, and has others beside it.
-    rail: bool,
+    pub(super) rail: bool,
     /// The other platforms of the stop, and this one's own sign: it tells on which side of the track the platform lies.
     #[serde(default)]
-    others: Vec<Point>,
+    pub(super) others: Vec<Point>,
     #[serde(default)]
-    own: Option<Point>,
+    pub(super) own: Option<Point>,
     /// The platform their last ride has just brought them to, from its end back along the line.
     #[serde(default)]
-    came: Vec<Point>,
+    pub(super) came: Vec<Point>,
     /// Where the walk to it ends: a stop's platform reaches from there to where the ride begins.
     #[serde(default)]
-    walk_end: Option<Point>,
+    pub(super) walk_end: Option<Point>,
     /// Metres of the walk that are left, and whether stairs, a ramp or a lift are among them.
-    left: f64,
-    climbs: bool,
+    pub(super) left: f64,
+    pub(super) climbs: bool,
     /// What the station's own model says, if it knows of this moment where they are (`matched`): they are on that platform; or surely
     /// on another one, or on another level.
     #[serde(default)]
-    matched: bool,
+    pub(super) matched: bool,
     #[serde(default)]
-    on_platform: bool,
+    pub(super) on_platform: bool,
     #[serde(default)]
-    elsewhere: bool,
+    pub(super) elsewhere: bool,
     /// nil: no new one.
-    fix: Option<Fix>,
+    pub(super) fix: Option<Fix>,
 }
 
 #[derive(Deserialize)]
-struct Fix {
-    at: f64,
-    p: Point,
-    acc: f64,
+pub(super) struct Fix {
+    pub(super) at: f64,
+    pub(super) p: Point,
+    pub(super) acc: f64,
     /// As the phone measures it, m/s.
-    speed: Option<f64>,
+    pub(super) speed: Option<f64>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -79,14 +79,14 @@ struct Seen {
 
 #[derive(Serialize)]
 pub(super) struct Decision {
-    state: String,
-    there: bool,
+    pub(super) state: String,
+    pub(super) there: bool,
     /// They are, or they stand where by a good position they may well be: the station's walk may still have them on the last stairs. Nobody
     /// is told to hurry then, though it takes longer to be sure that they are there.
-    fits: bool,
+    pub(super) fits: bool,
     /// They stand at another stop in the street, which is clearly nearer: that the walk is nearly over does not make it theirs. (Where nobody
     /// knows the others this is not said.)
-    other: bool,
+    pub(super) other: bool,
 }
 
 /// So long fixes count (ms); coarser ones (m) say nothing.

@@ -1,0 +1,293 @@
+use serde_json::{json, Value};
+
+fn ask(q: Value) -> Value {
+    let answer: Value = serde_json::from_str(&crate::answer(&json!({"tracking":q}).to_string())).unwrap();
+    assert!(answer["wrong"].is_null(), "{answer}");
+    answer["is"].clone()
+}
+
+#[test]
+fn poor_accuracy_requires_time_and_confirmation_both_ways() {
+    let mut previous = Value::Null;
+    for (at, near, fresh, track, off) in [
+        (0, 200, true, false, false),
+        (1000, 50, true, true, false),
+        (2000, 200, true, true, false),
+        (3000, 200, true, true, false),
+        (3000, 200, false, true, false),
+        (9999, 200, true, true, false),
+        (10000, 200, true, true, true),
+        (11000, 50, true, true, true),
+        (11000, 50, false, true, true),
+        (12000, 50, true, true, false),
+    ] {
+        let out = ask(json!({"route":{"previous":previous,"at":at,"fresh":fresh,"rawAcc":80,"near":near,
+            "tol":100,"startsElsewhere":true,"finish":{"leftKm":1,"finalWalk":true,"pastRides":false}}}));
+        assert_eq!(out["track"], track);
+        assert_eq!(out["off"], off, "{at}: {out}");
+        previous = if track { out } else { Value::Null };
+    }
+    assert_eq!(previous["offCount"], 0);
+}
+
+#[test]
+fn arrival_waits_for_the_vehicle_then_requires_a_real_fix_to_stick() {
+    let arrive = |speed, until, end| {
+        ask(json!({"route":{"fresh":true,"at":1000,"rawAcc":10,"near":0,
+        "tol":65,"startsElsewhere":false,"finish":{"leftKm":0.02,"finalWalk":true,"pastRides":false,
+        "lastRideLeftKm":0.02,"rideSpeed":speed,"untilArrival":until,"endM":end}}}))
+    };
+    assert_eq!(arrive(0, 1, 10)["arrived"], false);
+    assert_eq!(arrive(2, 0, 10)["arrived"], false);
+    assert_eq!(arrive(0, 0, 25)["arrived"], false);
+    assert_eq!(arrive(0, 0, 24)["permanent"], true);
+    let on_line = ask(json!({"route":{"fresh":true,"at":1000,"rawAcc":10,"near":0,"tol":45,
+        "startsElsewhere":true,"finish":{"leftKm":0.01,"finalWalk":true,"pastRides":true}}}));
+    assert_eq!(on_line["arrived"], true);
+    assert_eq!(on_line["permanent"], false);
+}
+
+#[test]
+fn waiting_for_a_vehicle_is_not_missing_it() {
+    let mut q = json!({"age":1000,"late":180000,"aboard":false,"forecast":true,"measured":false,"stopKm":0});
+    let missed = |q: &Value| ask(json!({"missed":q}));
+    assert_eq!(missed(&q), false);
+    q["watched"] = json!(true);
+    assert_eq!(missed(&q), false);
+    q["late"] = json!(240000);
+    assert_eq!(missed(&q), true);
+    q["vehicleKm"] = json!(0.4);
+    assert_eq!(missed(&q), false);
+    q["measured"] = json!(true);
+    assert_eq!(missed(&q), true);
+    q["aboard"] = json!(true);
+    assert_eq!(missed(&q), false);
+    q["aboard"] = json!(false);
+    q["age"] = json!(20001);
+    assert_eq!(missed(&q), false);
+}
+
+#[test]
+fn a_single_jump_cannot_establish_boarding() {
+    let rolling = |mid, speed| {
+        ask(json!({"rolling":{"departure":1000,"last":9000,"speed":speed,
+        "samples":[{"at":1000,"acc":40,"d":5,"km":0.1},{"at":5000,"acc":40,"d":5,"km":mid},
+                   {"at":9000,"acc":40,"d":5,"km":0.18}]}}))
+    };
+    assert_eq!(rolling(0.14, 6), true);
+    assert_eq!(rolling(0.14, 2), false);
+    assert_eq!(rolling(0.11, 6), false);
+}
+
+#[test]
+fn a_redrawn_walk_preserves_elapsed_progress_and_past_arrival() {
+    let mut walk = json!({"pace":1.5,"doneKm":0.03,"onKm":0.05,"now":40000,"fixAt":20000,
+        "pieces":[{"km":0.1,"seconds":60,"metres":120},{"km":0.1,"straight":true}]});
+    let times = ask(json!({"walk":walk}));
+    assert_eq!(times["at"], 40000.);
+    assert_eq!(times["eta"], 152500.);
+    assert_eq!(times["walkS"], 170.);
+    assert_eq!(times["minutes"], 3);
+    walk["pastEta"] = json!(1234);
+    assert_eq!(ask(json!({"walk":walk}))["eta"], 1234.);
+    let progress = ask(json!({"progress":{"at":10000,"leftM":20,"sPerM":0.75,
+        "previousEta":5000,"endM":25,"scheduled":6000,"seen":8500}}));
+    assert_eq!(progress["got"], 8500.);
+    assert_eq!(progress["eta"], 25000.);
+    assert_eq!(progress["changed"], false);
+    let at = |along| {
+        ask(json!({"reached":{"at":10000,"scheduled":6000,"seen":8500,"train":true,
+        "alongKm":along,"endKm":0.1}}))
+    };
+    assert_eq!(at(0.19), 8500.);
+    assert!(at(0.2).is_null());
+}
+
+#[test]
+fn raw_accuracy_and_motion_limits_apply_to_clipped_projections() {
+    let snap = |at, mode| {
+        ask(json!({"snap":{
+            "layout":[{"start":0,"mode":mode,"points":[[0,0,0],[0,0.04,4]]}],
+            "now":5000,"point":[0,0.03],"departures":[0],"reference":3,
+            "fix":{"at":at,"before":1000,"previous":{"i":0,"km":2},"acc":8,"rawAcc":80}
+        }}))
+    };
+    let again = snap(1000, "local");
+    assert_eq!(again["best"]["km"], 2.);
+    assert_eq!(again["fresh"], false);
+    let next = snap(2000, "local");
+    assert_eq!(next["best"]["km"], 2.148);
+    assert_eq!(next["walkTol"], 100.);
+    assert_eq!(next["tol"], 110.);
+    assert_eq!(snap(2000, "train")["best"]["km"], 2.19);
+}
+
+#[test]
+fn jumping_requires_three_distinct_consistent_fixes() {
+    let mut jump = Value::Null;
+    for (at, km, take) in [
+        (1000, 2., false),
+        (2000, 2.01, false),
+        (2000, 2.01, false),
+        (3000, 3., false),
+        (4000, 3.01, false),
+        (5000, 3.02, true),
+    ] {
+        let snap = ask(json!({"snap":{
+            "layout":[{"start":0,"mode":"foot","points":[[0,0,0],[0,0.04,4]]}],
+            "point":[0,km/100.],"departures":[null],"reference":0,"now":at,
+            "fix":{"at":at,"before":0,"previous":{"i":0,"km":1},"acc":10,"rawAcc":10,"jump":jump}
+        }}));
+        assert_eq!(snap["best"]["km"].as_f64().unwrap() > 1.9, take, "{snap}");
+        jump = snap["jump"].clone();
+    }
+    assert!(jump.is_null());
+}
+
+#[test]
+fn live_times_and_alighting_change_the_match_without_redrawing_geometry() {
+    let mut input = json!({
+        "layout":[{"start":0,"mode":"train","points":[[0,0,0]]},
+                  {"start":0,"mode":"foot","points":[[0.001,0,0]]}],
+        "point":[0,0],"departures":[61000,null],"reference":0,"now":0
+    });
+    let first = ask(json!({"snap":input}));
+    assert_eq!(first["best"]["i"], 1);
+    input["id"] = first["id"].clone();
+    let layout = input["layout"].take();
+    // A parallel test may evict this layout, just as another journey may in the app.
+    let query = |q: &Value| {
+        let result = ask(json!({"snap":q}));
+        if !result.is_null() {
+            return result;
+        }
+        let mut retry = q.clone();
+        retry["layout"] = layout.clone();
+        ask(json!({"snap":retry}))
+    };
+    input["now"] = json!(1000);
+    assert_eq!(query(&input)["best"]["i"], 0);
+    input["first"] = json!(1);
+    assert_eq!(query(&input)["best"]["i"], 1);
+    input["id"] = json!(0);
+    assert!(ask(json!({"snap":input})).is_null());
+}
+
+#[test]
+fn walked_prefix_is_excluded_and_guessed_tail_counts_only_at_the_end() {
+    let at = |lon| {
+        ask(json!({"snap":{
+            "layout":[{"start":2,"mode":"foot","points":[[0,0,0],[0,0.01,1],[0,0.02,2]],
+                       "walked":1,"guesses":[[1,2]]}],
+            "now":0,"point":[0,lon],"departures":[null],"reference":2
+        }}))["best"]
+            .clone()
+    };
+    assert_eq!(at(0.)["kmIn"], 1.);
+    assert_eq!(at(0.015)["walkedKmIn"], 1.);
+    assert_eq!(at(0.02)["walkedKmIn"], 2.);
+}
+
+#[test]
+fn clock_waits_at_a_transfer_and_marks_only_the_last_timed_step_ended() {
+    let at = |now| {
+        ask(json!({"clock":{"now":now,"steps":[
+            {"length":0.2,"t0":1000,"t1":4000,"walkMs":1000},
+            {"length":0},
+            {"length":2,"t0":5000,"t1":7000,"vehicleKm":1.4}
+        ]}}))
+    };
+    assert!(at(999).is_null());
+    assert_eq!(at(1500)["kmIn"], 0.1);
+    for t in [2000, 3000, 4000, 4999] {
+        assert_eq!(at(t), json!({"i":0,"kmIn":0.2,"ended":false}));
+    }
+    assert_eq!(at(5500)["kmIn"], 1.4);
+    assert_eq!(at(7000), json!({"i":2,"kmIn":2.,"ended":true}));
+}
+
+#[test]
+fn a_tunnel_advances_the_display_for_one_fix_and_ride_only() {
+    let mut q = json!({"i":0,"at":5000,"age":15000,"now":20000,"kmIn":0.3,"t0":1000,"t1":40000,
+                       "length":2,"off":false,"missed":false,"arrived":false,"vehicleKm":1.8});
+    let ride = |q: &Value| ask(json!({"riding":q}));
+    assert_eq!(ride(&q)["kmIn"], 0.3);
+    q["age"] = json!(15001);
+    q["previous"] = ride(&q);
+    assert_eq!(q["previous"]["kmIn"], 1.8);
+    q["vehicleKm"] = json!(1.);
+    assert_eq!(ride(&q)["kmIn"], 1.8);
+    q["i"] = json!(1);
+    assert_eq!(ride(&q)["kmIn"], 1.);
+    q["i"] = json!(0);
+    q["at"] = json!(5001);
+    assert_eq!(ride(&q)["kmIn"], 1.);
+    q["now"] = json!(40000);
+    assert_eq!(ride(&q)["kmIn"], 2.);
+    q["missed"] = json!(true);
+    assert_eq!(ride(&q)["boarded"], false);
+    assert_eq!(ride(&q)["kmIn"], 0.3);
+}
+
+#[test]
+fn station_progress_rejects_jitter_and_limits_large_moves() {
+    let mut q = json!({"at":30,"dt":1,"steps":10,"along":0,"furthest":0});
+    for (at, steps, along, furthest, then) in
+        [(30, 10, 30., 30., 10), (27, 11, 30., 30., 10), (50, 12, 34.5, 34.5, 12), (20, 14, 30., 34.5, 12)]
+    {
+        q["at"] = json!(at);
+        q["steps"] = json!(steps);
+        q["dt"] = json!(1);
+        q = ask(json!({"along":q}));
+        assert_eq!(q, json!({"along":along,"joined":30.,"furthest":furthest,"stepsThen":then}));
+    }
+}
+
+#[test]
+fn pressure_jumps_do_not_move_a_stationary_traveller_between_floors() {
+    let mut q = json!({"floor":-4,"reference":-4,"slope":false,"counts":true,"steps":0,"steppedAt":0,
+                       "estimate":-4,"probability":1,"lifts":{"floors":[-4,0]}});
+    for (now, h) in [(0, 10.), (1, 10.), (2, 14.), (3, 14.), (4, 14.), (5, 14.)] {
+        q["now"] = json!(now);
+        q["at"] = json!(now);
+        q["height"] = json!(h);
+        let out = ask(json!({"height":q}));
+        assert_eq!(out["z"], -4.);
+        q["state"] = out["state"].clone();
+    }
+    assert_eq!(q["state"]["heard"]["at"], 2.);
+    assert_eq!(q["state"]["zero"], -18.);
+    q["lifts"]["lift"] = json!(1.);
+    q["now"] = json!(6);
+    q["at"] = json!(6);
+    q["height"] = json!(16.);
+    assert_eq!(ask(json!({"height":q}))["z"], -2.);
+}
+
+#[test]
+fn vehicle_evidence_overrides_a_parallel_walk_only_when_the_ride_can_be_under_way() {
+    let mut q = json!({
+        "layout":[{"start":0,"mode":"foot","points":[[0,0,0],[0,0.02,2]]},
+                  {"start":2,"mode":"local","points":[[0.0002,0,0],[0.0002,0.02,2]]},
+                  {"start":4,"mode":"foot","points":[[0.0002,0.02,0]]}],
+        "point":[0,0.01],"departures":[null,100000,null],"reference":0,"now":39999,
+        "fix":{"at":40000,"before":39000,"previous":{"i":0,"km":1},"acc":10,"rawAcc":10,"vehicle":{"speed":6}}
+    });
+    let project = |q: &Value| ask(json!({"snap":q}));
+    assert_eq!(project(&q)["carried"], false);
+    q["now"] = json!(41000);
+    let on = project(&q);
+    assert_eq!(on["carried"], true);
+    assert_eq!(on["best"]["i"], 1);
+    assert_eq!(on["best"]["kmIn"], 0.028);
+    q["now"] = json!(60000);
+    assert_eq!(project(&q)["carried"], false);
+    q["fix"]["vehicle"]["underWay"] = json!(1);
+    assert_eq!(project(&q)["best"]["d"], 0.);
+    q["fix"]["vehicle"]["gotOff"] = json!(1);
+    q["fix"]["vehicle"]["offAt"] = json!(50000);
+    let off = project(&q);
+    assert_eq!(off["carried"], false);
+    assert_eq!(off["best"]["i"], 2);
+    assert_eq!(off["best"]["kmIn"], 0.);
+}

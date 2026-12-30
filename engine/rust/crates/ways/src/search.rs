@@ -84,16 +84,16 @@ fn slope_length(flat: f64, rise: f64) -> f64 {
 
 #[derive(Serialize)]
 pub struct Segment {
-    kind: Kind,
-    edge: usize,
-    len: f64,
-    hlen: f64,
-    time: f64,
-    dz: f64,
-    l0: f64,
-    l1: f64,
-    outdoor: bool,
-    warn: bool,
+    pub kind: Kind,
+    pub edge: usize,
+    pub len: f64,
+    pub hlen: f64,
+    pub time: f64,
+    pub dz: f64,
+    pub l0: f64,
+    pub l1: f64,
+    pub outdoor: bool,
+    pub warn: bool,
 }
 impl Segment {
     pub(super) fn kind(&self) -> Kind {
@@ -104,6 +104,8 @@ impl Segment {
 #[serde(rename_all = "camelCase")]
 pub struct Route {
     pub pts: Vec<Point>,
+    /// Graph metres at each point, shared by instructions and the drawn walk.
+    pub dists: Vec<f64>,
     pub nodes: Vec<usize>,
     pub segs: Vec<Segment>,
     pub src_cand: End,
@@ -371,7 +373,14 @@ impl<'a> Search<'a> {
             last.time += pending;
         }
         let seconds = segs.iter().map(|s| s.time).sum::<f64>().round() as u32;
-        let length = segs.iter().map(|s| s.len).sum::<f64>().round() as u32;
+        let mut metres = 0.;
+        let mut dists = Vec::with_capacity(pts.len());
+        dists.push(0.);
+        for s in &segs {
+            metres += s.len;
+            dists.push((metres * 100.).round() / 100.);
+        }
+        let length = metres.round() as u32;
         let mut relaxed = vec![];
         if used != 0 && self.p.wheelchair {
             relaxed.push("wheelchair");
@@ -386,6 +395,7 @@ impl<'a> Search<'a> {
             src_cand,
             dst_cand,
             pts,
+            dists,
             nodes,
             segs,
             used,
@@ -498,7 +508,7 @@ impl Station {
         Ok(route)
     }
     pub fn sector_times(&self, from: &Value, to: &Value, p: &Prefs) -> Option<Value> {
-        let k = ends::key(&label(&from["stop"]["ref"]));
+        let k = crate::platform_key(&label(&from["stop"]["ref"]));
         let mask = self.closed(&p.day);
         let base = self.ends(&json!({"stop":{"uic":from["stop"]["uic"],"ref":k}}), &p.day, &mask);
         let l = base.first()?.point[2];

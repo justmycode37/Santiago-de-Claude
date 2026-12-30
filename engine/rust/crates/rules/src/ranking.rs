@@ -1,6 +1,6 @@
 //! Search on the device. Only indices come back, so a row keeps its actions, translation and details.
+use crate::search_intent::{self, fold, words};
 use serde::{Deserialize, Serialize};
-use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -13,12 +13,30 @@ pub struct Question {
     house: Option<String>,
     stops: bool,
     exact_station: bool,
+    distinct: bool,
+    category_label: Option<String>,
+    toilet_spots: Vec<[f64; 2]>,
+    best: Option<String>,
+    list: Option<List>,
+    limit: Option<usize>,
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum List {
+    Dedupe,
+    Nearest,
+    Open,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Row {
     title: String,
+    detail: String,
+    outside: bool,
+    building: bool,
+    open: Option<bool>,
     id: Option<String>,
     ll: Option<[f64; 2]>, // longitude, latitude
     kind: String,
@@ -49,24 +67,37 @@ pub struct Order {
     hits: Vec<usize>,
     saved: Vec<usize>,
     recent: Vec<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    category_label: Option<String>,
 }
 
-fn fold(s: &str) -> String {
-    s.to_lowercase()
-        .nfd()
-        .filter(|&c| !is_combining_mark(c))
-        .collect::<String>()
-        .replace('ß', "ss")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn words(s: &str) -> impl Iterator<Item = &str> {
-    s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty())
+fn metres([x, y]: [f64; 2], [u, v]: [f64; 2]) -> f64 {
+    crate::geo::dist_m([y, x].into(), [v, u].into())
 }
 
 impl Row {
+    fn settlement(&self) -> bool {
+        matches!(
+            self.detail.split(" · ").next().unwrap_or_default(),
+            "City"
+                | "Town"
+                | "Village"
+                | "Hamlet"
+                | "Suburb"
+                | "Quarter"
+                | "Neighbourhood"
+                | "Locality"
+                | "Isolated dwelling"
+        )
+    }
+
+    fn best(&self, key: &str) -> f64 {
+        let office = key == "offices"
+            && ["migra", "einwohner", "integration", "population"].iter().any(|w| self.title.contains(w));
+        self.score - self.km.unwrap_or_default() * 0.6 - if self.outside { 3. } else { 0. }
+            + if office { 4. } else { 0. }
+    }
+
     fn matches(&self, query: &[&str]) -> bool {
         let roles = match self.role.as_str() {
             "home" => "home zuhause zu hause daheim heim maison chez moi domicile casa",
@@ -92,8 +123,7 @@ impl Row {
         }
         let (Some([x, y]), Some([u, v])) = (self.ll, other.ll) else { return false };
         let radius = if self.kind == "address" || other.kind == "address" { 30. } else { 150. };
-        let dx = (x - u) * ((y + v) * 0.5).to_radians().cos();
-        let distance = dx.hypot(y - v) * 111195.;
+        let distance = metres([x, y], [u, v]);
         if self.kind == "toilet" || other.kind == "toilet" {
             return self.kind == other.kind && distance < 5.;
         }
@@ -101,6 +131,18 @@ impl Row {
             && (self.title == other.title
                 || (!self.alias.is_empty() && self.alias == other.title)
                 || (!other.alias.is_empty() && other.alias == self.title))
+    }
+
+    // Offline stop identifiers may use a UIC number where the timetable uses a SLOID.
+    fn same_result(&self, other: &Self) -> bool {
+        if self.kind == "station"
+            && other.kind == "station"
+            && self.title == other.title
+            && self.ll.zip(other.ll).is_some_and(|(a, b)| metres(a, b) < 150.)
+        {
+            return true;
+        }
+        self.same(other)
     }
 
     fn near(&self) -> f64 {
@@ -121,7 +163,26 @@ impl Question {
             row.title = fold(&row.title);
             row.alias = fold(&row.alias);
         }
-        let mut order = Order { hits: self.public(&typed, &query), ..Order::default() };
+        if let Some(list) = self.list {
+            return Order { hits: self.list(list), ..Order::default() };
+        }
+        if let Some(key) = &self.best {
+            let mut hits = (0..self.hits.len()).collect::<Vec<_>>();
+            hits.sort_by(|&a, &b| self.hits[b].best(key).total_cmp(&self.hits[a].best(key)));
+            return Order { hits, ..Order::default() };
+        }
+        // A typed prefix may be a whole name. Keep the category only for a whole category word.
+        if self.category_label.is_some() {
+            let q = fold(&search_intent::parse(&self.text).asks[0]);
+            if self.hits.iter().find(|r| r.source == Source::Engine).is_some_and(|r| r.title == q)
+                && search_intent::category(&self.text, true).is_none()
+            {
+                self.category_label = None;
+            }
+            self.category |= self.category_label.is_some();
+        }
+        let mut order =
+            Order { hits: self.public(&typed, &query), category_label: self.category_label.take(), ..Order::default() };
         if query.is_empty() {
             return order;
         }
@@ -143,6 +204,47 @@ impl Question {
         order
     }
 
+    fn list(&self, mode: List) -> Vec<usize> {
+        let rows = &self.hits;
+        let mut hits: Vec<_> = (0..rows.len()).collect();
+        match mode {
+            List::Open => {
+                hits.retain(|&i| rows[i].open != Some(false));
+                hits.sort_by_key(|&i| rows[i].open.is_none());
+            }
+            List::Nearest => {
+                hits.sort_by(|&i, &j| rows[i].near().total_cmp(&rows[j].near()));
+                // The nearest n and the nearest n with names, with their original order in each group.
+                if let Some(n) = self.limit {
+                    let mut pool = hits.iter().copied().take(n).collect::<Vec<_>>();
+                    for i in hits.into_iter().filter(|&i| !rows[i].unnamed).take(n) {
+                        if !pool.iter().any(|&j| j == i || (rows[i].id.is_some() && rows[i].id == rows[j].id)) {
+                            pool.push(i);
+                        }
+                    }
+                    return pool;
+                }
+            }
+            List::Dedupe => {
+                let mut kept: Vec<usize> = Vec::new();
+                for i in hits {
+                    let row = &rows[i];
+                    if let Some(at) = kept.iter().position(|&j| {
+                        rows[j].title == row.title && row.ll.zip(rows[j].ll).is_some_and(|(a, b)| metres(a, b) < 80.)
+                    }) {
+                        if rows[kept[at]].building && !row.building {
+                            kept[at] = i;
+                        }
+                    } else {
+                        kept.push(i);
+                    }
+                }
+                return kept;
+            }
+        }
+        hits
+    }
+
     fn public(&self, typed: &str, query: &[&str]) -> Vec<usize> {
         use Source::*;
         let rows = &self.hits;
@@ -150,6 +252,16 @@ impl Question {
         // Engine records lead. Among fallback sources prefer the map's own places, then online, then swisstopo.
         for source in [Engine, Kind, Name, Online, Swiss] {
             for (i, r) in rows.iter().enumerate().filter(|(_, r)| r.source == source) {
+                if source == Online && r.ll.is_some_and(|p| self.toilet_spots.iter().any(|&spot| metres(p, spot) < 50.))
+                {
+                    continue;
+                }
+                if r.settlement() && hits.iter().any(|&j| rows[j].title == r.title && rows[j].detail == r.detail) {
+                    continue;
+                }
+                if self.distinct && hits.iter().any(|&j| rows[j].same_result(r)) {
+                    continue;
+                }
                 // A park can be a landscape label in the engine but an actionable place on the map.
                 // Keep the place in a category search, without hiding a nearby stop of the same name.
                 if self.category
@@ -247,6 +359,32 @@ mod tests {
     fn rank(question: Value) -> Value {
         let answer: Value = serde_json::from_str(&crate::answer(&json!({"ranking":question}).to_string())).unwrap();
         answer["is"].clone()
+    }
+
+    #[test]
+    fn category_pools_do_not_drop_named_places_or_prefer_the_building() {
+        let rows = json!([{"title":"Café","building":true,"ll":[8.,47.]},{"title":"Cafe","ll":[8.,47.0001]},{"title":"Cafe","ll":[8.,47.001]}]);
+        assert_eq!(rank(json!({"list":"dedupe","hits":rows}))["hits"], json!([1, 2]));
+        let rows = json!([{"distance":600,"open":true},{"distance":80,"unnamed":true},{"distance":10,"unnamed":true,"open":false}]);
+        assert_eq!(rank(json!({"list":"nearest","limit":1,"hits":rows}))["hits"], json!([2, 0]));
+        assert_eq!(rank(json!({"list":"open","hits":rows}))["hits"], json!([0, 1]));
+        assert!(serde_json::from_value::<Question>(json!({"list":"photon","hits":rows})).is_err());
+        let hits = json!([{"title":"Engelberg","detail":"Village · 6390"},{"title":"Engelberg","detail":"Village · 6390"},{"title":"Engelberg","kind":"station"}]);
+        assert_eq!(rank(json!({"stops":true,"hits":hits}))["hits"], json!([2, 0]));
+    }
+
+    #[test]
+    fn combine_category_intent_and_local_toilets() {
+        let hits = json!([{"title":"Restau"},{"source":"online","place":true,"ll":[8.,47.]}]);
+        let out = rank(json!({"text":"Restau","category_label":"Restaurants","hits":hits}));
+        assert!(out["category_label"].is_null());
+        assert_eq!(out["hits"], json!([0, 1]));
+        let out = rank(json!({"text":"restaurant","category_label":"Restaurants","hits":hits}));
+        assert_eq!(out["category_label"], "Restaurants");
+        assert_eq!(out["hits"], json!([1, 0]));
+        assert_eq!(rank(json!({"toilet_spots":[[8.,47.0002]],"hits":hits}))["hits"], json!([0]));
+        let hits = json!([{"title":"Town hall","score":2.},{"title":"Integration","km":1.},{"title":"Commune","score":4.,"outside":true}]);
+        assert_eq!(rank(json!({"best":"offices","hits":hits}))["hits"], json!([1, 0, 2]));
     }
 
     #[test]

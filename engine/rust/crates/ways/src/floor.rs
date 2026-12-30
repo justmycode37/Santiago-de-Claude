@@ -31,23 +31,55 @@ struct Level {
 #[derive(Default)]
 pub(super) struct Floors(Vec<Level>);
 
-/// The floors of a station out of its drawn model (`<key>.solid.js`).
-pub fn floor_of(solid: &Value) -> Value {
-    let all = |v: &Value| list(v).to_vec();
-    let walls = list(&solid["walls"]).iter().filter(|w| w["kind"] == "wall" || w["kind"] == "rail").cloned();
-    let tracks = list(&solid["tracks"]).iter().filter_map(|t| {
-        let near = list(&solid["levels"]).iter().find(|l| (number(&l["z"]) - number(&t["z"])).abs() < 0.3)?;
-        Some(json!({"level":near["id"],"line":t["line"]}))
-    });
-    let blocks = [all(&solid["rooms"]), all(&solid["av"]["pillars"])].concat();
-    let walls: Vec<_> = walls.chain(all(&solid["av"]["walls"])).collect();
-    let tracks: Vec<_> = tracks.collect();
-    json!({"slabs":solid["slabs"],"blocks":blocks,"walls":walls,"tracks":tracks})
+// Read the companion model directly. A broken ring or wall must not open
+// a shortcut through an obstacle. The graph can still be used on its own.
+#[derive(Deserialize)]
+struct Solid {
+    slabs: Vec<Slab>,
+    #[serde(default)]
+    rooms: Vec<Block>,
+    #[serde(default)]
+    walls: Vec<Wall>,
+    #[serde(default)]
+    tracks: Vec<Track>,
+    #[serde(default)]
+    levels: Vec<Height>,
+    av: Option<Survey>,
+}
+#[derive(Deserialize)]
+struct Slab {
+    level: f64,
+    rings: Vec<Vec<Flat>>,
+}
+#[derive(Deserialize)]
+struct Block {
+    level: f64,
+    ring: Vec<Flat>,
+}
+#[derive(Deserialize)]
+struct Wall {
+    level: f64,
+    line: Vec<Flat>,
+    kind: Option<String>,
+}
+#[derive(Deserialize)]
+struct Track {
+    z: f64,
+    line: Vec<Flat>,
+}
+#[derive(Deserialize)]
+struct Height {
+    id: f64,
+    z: f64,
+}
+#[derive(Default, Deserialize)]
+struct Survey {
+    #[serde(default)]
+    pillars: Vec<Block>,
+    #[serde(default)]
+    walls: Vec<Wall>,
 }
 
-fn flat(v: &Value) -> Vec<Flat> {
-    list(v).iter().filter_map(|p| Some([p[0].as_f64()?, p[1].as_f64()?])).filter(|p| p[0].is_finite()).collect()
-}
 fn bounds(ring: &[Flat]) -> [f64; 4] {
     ring.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| {
         [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
@@ -55,14 +87,12 @@ fn bounds(ring: &[Flat]) -> [f64; 4] {
 }
 
 impl Floors {
-    pub fn new(model: &Value, z: impl Fn(f64) -> f64) -> Self {
-        let floor = &model["floor"];
+    pub fn read(model: &Value, z: impl Fn(f64) -> f64) -> Option<Self> {
+        let solid = Solid::deserialize(model.get("solid")?).ok()?;
         let mut out: Vec<Level> = vec![];
-        for s in list(&floor["slabs"]) {
-            let id = number(&s["level"]);
-            let rings: Vec<_> = list(&s["rings"]).iter().map(flat).collect();
-            if rings.first().is_none_or(|r| r.len() < 3) {
-                continue;
+        for Slab { level: id, rings } in solid.slabs {
+            if rings.is_empty() || rings.iter().any(|r| r.len() < 3) {
+                return None;
             }
             let i = out.iter().position(|l| l.id == id).unwrap_or_else(|| {
                 out.push(Level { id, ..Default::default() });
@@ -70,17 +100,34 @@ impl Floors {
             });
             out[i].slabs.push(rings);
         }
+        let survey = solid.av.unwrap_or_default();
+        for b in solid.rooms.into_iter().chain(survey.pillars) {
+            if b.ring.len() < 3 {
+                return None;
+            }
+            if let Some(l) = out.iter_mut().find(|l| l.id == b.level) {
+                l.blocks.push(b.ring);
+            }
+        }
+        let walls = solid.walls.into_iter().filter(|w| matches!(w.kind.as_deref(), Some("wall" | "rail")));
+        for w in walls.chain(survey.walls) {
+            if w.line.len() < 2 {
+                return None;
+            }
+            if let Some(l) = out.iter_mut().find(|l| l.id == w.level) {
+                l.lines.push(w.line);
+            }
+        }
+        for t in solid.tracks {
+            if t.line.len() < 2 {
+                return None;
+            }
+            let Some(near) = solid.levels.iter().find(|l| (l.z - t.z).abs() < 0.3) else { continue };
+            if let Some(l) = out.iter_mut().find(|l| l.id == near.id) {
+                l.tracks.push(t.line);
+            }
+        }
         for l in &mut out {
-            let here = |v: &&Value| number(&v["level"]) == l.id;
-            for b in list(&floor["blocks"]).iter().filter(here) {
-                l.blocks.push(flat(&b["ring"]));
-            }
-            for w in list(&floor["walls"]).iter().filter(here) {
-                l.lines.push(flat(&w["line"]));
-            }
-            for t in list(&floor["tracks"]).iter().filter(here) {
-                l.tracks.push(flat(&t["line"]));
-            }
             let height = z(l.id);
             for c in list(&model["connectors"]).iter().filter(|c| c["kind"] != "elevator") {
                 let half = c["width"].as_f64().filter(|w| *w > 0.).unwrap_or(1.5).max(1.) / 2.;
@@ -98,7 +145,7 @@ impl Floors {
                 }
             }
         }
-        Self(out)
+        Some(Self(out))
     }
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
@@ -108,8 +155,9 @@ impl Floors {
         let way: Vec<Flat> = way.iter().map(|p| [p[0], p[1]]).collect();
         let b = bounds(&way);
         let (x, y) = (b[0] - margin, b[1] - margin);
-        let (w, h) = (((b[2] + margin - x) / CELL) as usize + 1, ((b[3] + margin - y) / CELL) as usize + 1);
-        if w * h > 4_000_000 {
+        let w = (((b[2] + margin - x) / CELL) as usize).checked_add(1)?;
+        let h = (((b[3] + margin - y) / CELL) as usize).checked_add(1)?;
+        if w.checked_mul(h)? > 4_000_000 {
             return None;
         }
         let mut g = Window {
@@ -391,4 +439,24 @@ fn lower(f: &[f64]) -> Vec<f64> {
             d * d + f[v[k]]
         })
         .collect()
+}
+
+#[test]
+fn barriers_and_tracks_come_from_the_solid_model() {
+    let ring = [[0, 0], [10, 0], [10, 10], [0, 10]];
+    let line = [[0, 0], [1, 0]];
+    let m = json!({"solid": {
+        "slabs":[{"level":2,"rings":[ring]}],
+        "rooms":[{"level":2,"ring":ring}],
+        "walls":[{"kind":"rail","level":2,"line":line},{"kind":"edge","level":2,"line":line},
+                 {"kind":"wall","level":2,"line":line}],
+        "av":{"walls":[{"level":2,"line":line}],"pillars":[{"level":2,"ring":ring}]},
+        "levels":[{"id":2,"z":4}],
+        "tracks":[{"z":4.29,"line":line},{"z":4.31,"line":line}]
+    }});
+    let floors = Floors::read(&m, |_| 4.).unwrap();
+    let l = &floors.0[0];
+    assert_eq!(l.blocks.len(), 2);
+    assert_eq!(l.lines.len(), 3);
+    assert_eq!(l.tracks.len(), 1);
 }

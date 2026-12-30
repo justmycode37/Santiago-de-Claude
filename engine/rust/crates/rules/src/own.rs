@@ -7,7 +7,7 @@ mod filter;
 #[cfg(test)]
 mod golden;
 mod hop;
-mod motion;
+pub(super) mod motion;
 mod ride;
 mod sense;
 mod start;

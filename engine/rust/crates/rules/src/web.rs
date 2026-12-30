@@ -20,8 +20,7 @@ pub extern "C" fn room(len: usize) -> *mut u8 {
 #[no_mangle]
 pub extern "C" fn ask() -> *const u8 {
     TEXT.with_borrow_mut(|text| {
-        let said = crate::answer(&String::from_utf8_lossy(text));
-        *text = said.into_bytes();
+        *text = crate::answer_bytes(text);
         text.as_ptr()
     })
 }

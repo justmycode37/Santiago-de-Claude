@@ -1,0 +1,136 @@
+use super::*;
+
+fn ask(q: Value) -> Value {
+    let answer: Value = serde_json::from_str(&crate::answer(&json!({"station-steps":q}).to_string())).unwrap();
+    assert!(answer.get("wrong").is_none(), "{answer}");
+    answer["is"].clone()
+}
+
+fn path(points: Value, kinds: &[&str]) -> Value {
+    let edges: Vec<_> = kinds.iter().enumerate().map(|(i, k)| json!({"a":i,"b":i+1,"kind":k})).collect();
+    json!({"graph":{"nodes":points,"edges":edges},"levels":[{"id":0,"z":0},{"id":-1,"z":-5,"name":"Underpass"}]})
+}
+
+fn steps(m: &Value) -> Vec<Value> {
+    let g = kante_ways::Station::new(m).unwrap();
+    let names = Landmarks::new(m, &g.stop_nodes);
+    let r = g
+        .route(&json!({"node":0}), &json!({"node":m["graph"]["edges"].as_array().unwrap().len()}), &Prefs::default())
+        .unwrap();
+    words::steps(&names, &r, false, true)
+}
+
+#[test]
+fn landings_warning_and_direction_share_the_graph_walk() {
+    let mut m = path(
+        json!([[0, 0, 0], [4, 0, 0], [10, 0, -0.5], [12, 0, -0.5], [18, 0, -1], [56, 0, -1], [56, 10, 0]]),
+        &["walk", "stairs", "walk", "stairs", "walk", "stairs"],
+    );
+    m["stops"] = json!([{"name":"Central","mode":"train","ref":"7","node":6,"nodes":[6],"level":0}]);
+    let id = ways::answer(ways::Question::Load(m)).unwrap()["id"].clone();
+    let q = json!({"id":id,"what":"steps","from":{"node":0},"to":{"node":6},"prefs":{"stepFree":true},"localize":true});
+    let response = ask(json!({"ask":q}));
+    let r = &response["route"];
+    let s = &r["steps"];
+    assert_eq!(s[0]["text"], "Take the stairs down to the underpass");
+    assert_eq!(s[0]["warn"], true);
+    assert_eq!(s[0]["to"], 4);
+    assert_eq!(s[1]["text"], "Walk 40 m through the underpass");
+    assert_eq!(s[1]["prep"], "through");
+    assert_eq!(s[2]["text"], "Turn left and take the stairs up to platform 7");
+    assert_eq!(s[3]["arrival"]["berth"], "Platform");
+    assert_eq!(s[3]["text"], "Platform 7");
+    assert_eq!(r["notice"], "No step-free way here: this route has stairs.");
+    let mut exact = q;
+    exact["exact"] = json!(true);
+    assert_eq!(ask(json!({"ask":exact}))["route"]["steps"][1]["text"], "Walk 38 m through the underpass");
+}
+
+#[test]
+fn turns_need_twenty_metres_on_both_sides_and_do_not_repeat_the_landmark() {
+    let mut m = path(json!([[0, 0, 0], [20, 0, 0], [20, 20, 0]]), &["walk", "walk"]);
+    m["areas"] =
+        json!([{"kind":"floor","name":"Main hall and shops","level":0,"ring":[[-1,-1],[30,-1],[30,30],[-1,30]]}]);
+    let s = steps(&m);
+    assert_eq!(s[0]["text"], "Walk 20 m through the main hall and shops");
+    assert_eq!(s[1]["turn"], "left");
+    assert_eq!(s[1]["place"], "the main hall and shops");
+    assert_eq!(s[1]["text"], "Turn left and walk 20 m");
+    assert!(s[1].get("prep").is_none());
+    m["graph"]["nodes"][2][1] = json!(19.9);
+    assert_eq!(steps(&m).len(), 2);
+}
+
+#[test]
+fn station_names_holes_and_outdoor_edges() {
+    let mut m = path(json!([[0, 0, 0], [25, 0, 0], [50, 0, 0], [75, 0, 0]]), &["walk", "walk", "walk"]);
+    m["name"] = json!("Thun");
+    m["areas"] = json!([{"kind":"floor","name":"Thun Bahnhof","level":0,"ring":[[-1,-1],[80,-1],[80,1],[-1,1]]},
+        {"kind":"floor","name":"Underpass","level":0,"ring":[[-1,-1],[80,-1],[80,1],[-1,1]],
+         "holes":[[[26,-0.5],[49,-0.5],[49,0.5],[26,0.5]]]}]);
+    m["graph"]["edges"][1]["name"] = json!("Marktplatz");
+    m["graph"]["edges"][2]["outdoor"] = json!(true);
+    m["graph"]["edges"][2]["name"] = json!("Bahnhofstrasse");
+    let s = steps(&m);
+    assert_eq!(s[0]["place"], "the underpass");
+    assert_eq!(s[1]["text"], "Keep straight on for 30 m across Marktplatz");
+    assert_eq!(s[2]["text"], "Keep straight on for 30 m along Bahnhofstrasse");
+}
+
+#[test]
+fn shared_platform_prefers_destination_number_and_speaks_the_sector() {
+    let mut m = path(json!([[0, 0, 0], [40, 0, 0]]), &["walk"]);
+    m["areas"] = json!([{"kind":"platform","level":0,"refs":["10","9"],"ring":[[-1,-1],[41,-1],[41,1],[-1,1]]}]);
+    m["stops"] = json!([{"node":1,"nodes":[1],"ref":"9","mode":"train","level":0}]);
+    let g = kante_ways::Station::new(&m).unwrap();
+    let names = Landmarks::new(&m, &g.stop_nodes);
+    let mut r = g.route(&json!({"node":0}), &json!({"node":1}), &Prefs::default()).unwrap();
+    r.dst_cand.sectors = Some(vec!["A".into(), "B".into(), "C".into()]);
+    let s = words::steps(&names, &r, false, false);
+    assert_eq!(s[0]["text"], "Walk 40 m along platform 9 to sectors A–C");
+    assert_eq!(s[1]["text"], "Platform 9, sectors A–C");
+    assert_eq!(s[1]["sector"], "A–C");
+    r.incomplete = true;
+    let s = words::steps(&names, &r, false, false);
+    assert_eq!(s[0]["place"], "platform 9/10");
+    assert_eq!(s[1]["text"], "As close as the route can get");
+}
+
+#[test]
+fn projection_preserves_progress_and_avoids_jumping_a_lift() {
+    let mut f = json!({"points":[[0,0,0],[40,0,0],[40,0,-1],[0,0,-1]],"dists":[0,40,40,80],
+        "xy":[5,0],"level":-1,"steps":[{"kind":"walk","from":0,"to":1},{"kind":"elevator","from":1,"to":2},{"kind":"walk","from":2,"to":3}]});
+    let next = |f: &Value| ask(json!({"follow":f}));
+    assert_eq!(next(&f)["snap"]["step"], 2);
+    f["hint"] = json!({"index":0,"along":6,"t":0.15,"progress":7});
+    let result = next(&f);
+    assert_eq!(result["snap"]["index"], 0);
+    assert_eq!(result["snap"]["progress"], 7.);
+    assert_eq!(result["onWay"], false);
+    f["hint"] = Value::Null;
+    f["xy"] = json!([40, 0]);
+    f["level"] = json!(-0.5);
+    assert_eq!(next(&f)["snap"]["t"], 0.5);
+}
+
+#[test]
+fn two_fixes_or_three_metres_after_manual_hold() {
+    let mut f = json!({"points":[[0,0,0],[10,0,0],[20,0,0]],"dists":[0,10,20],
+        "xy":[12,0],"steps":[{"kind":"walk","from":0,"to":1},{"kind":"walk","from":1,"to":2}],"current":0});
+    let next = |f: &Value| ask(json!({"follow":f}));
+    let one = next(&f);
+    assert!(one["turn"].is_null());
+    f["candidate"] = one["candidate"].clone();
+    f["seen"] = one["seen"].clone();
+    assert_eq!(next(&f)["turn"], 1);
+    f["seen"] = json!(0);
+    f["xy"] = json!([14, 0]);
+    f["manualAgo"] = json!(20);
+    assert!(next(&f)["turn"].is_null());
+    f["manualAgo"] = json!(20.1);
+    assert_eq!(next(&f)["turn"], 1);
+    f["accuracy"] = json!(41);
+    assert_eq!(next(&f)["onWay"], false);
+    f["bbox"] = json!([200, 0, 210, 10]);
+    assert!(next(&f)["away"].as_f64().unwrap() > 150.);
+}
