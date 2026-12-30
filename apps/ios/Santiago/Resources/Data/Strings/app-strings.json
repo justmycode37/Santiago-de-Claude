@@ -2119,7 +2119,7 @@
 {"key":"The ramp"},
 {"key":"The satellite view could not be loaded."},
 {"key":"The search works again once you’re online."},
-{"key":"The server stores none of these requests. Tailscale may keep its own records of the connections."},
+{"key":"The server stores none of these requests. Cloudflare may keep its own records of the connections."},
 {"key":"The shared connection is no longer offered."},
 {"key":"The shortest walk: %@ from it at %@."},
 {"key":"The shortest walk: %@ to its door here and %@ from it at %@."},

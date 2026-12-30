@@ -48148,24 +48148,24 @@
         }
       }
     },
-    "The server stores none of these requests. Tailscale may keep its own records of the connections.": {
+    "The server stores none of these requests. Cloudflare may keep its own records of the connections.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der Server speichert keine dieser Anfragen. Tailscale führt möglicherweise eigene Protokolle über die Verbindungen."
+            "value": "Der Server speichert keine dieser Anfragen. Cloudflare führt möglicherweise eigene Protokolle über die Verbindungen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le serveur n’enregistre aucune de ces demandes. Tailscale peut tenir ses propres journaux des connexions."
+            "value": "Le serveur n’enregistre aucune de ces demandes. Cloudflare peut tenir ses propres journaux des connexions."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il server non salva nessuna di queste richieste. Tailscale può conservare registri propri delle connessioni."
+            "value": "Il server non salva nessuna di queste richieste. Cloudflare può conservare registri propri delle connessioni."
           }
         }
       }

@@ -68,7 +68,9 @@ struct PrivacyScreen: View {
                 )
                 paragraph("Your IP address, as every website does.")
             } header: { Text("Sent to our server") } footer: {
-                Text("The server stores none of these requests. Tailscale may keep its own records of the connections.")
+                Text(
+                    "The server stores none of these requests. Cloudflare may keep its own records of the connections."
+                )
             }
             Section {
                 paragraph(

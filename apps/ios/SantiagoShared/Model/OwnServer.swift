@@ -3,6 +3,6 @@ import Foundation
 
 /// The team's own server: the engine that the app, its widgets and its shortcuts ask.
 nonisolated enum OwnServer {
-    static let address = "https://samuelserver.tail41f314.ts.net:10000"
+    static let address = "https://kante.omniroute.app"
     static let url = URL(string: address)!
 }
