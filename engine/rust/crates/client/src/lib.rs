@@ -12,6 +12,8 @@ pub mod base;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ffi;
 pub mod ground;
+#[cfg(any(target_os = "android", target_vendor = "apple"))]
+pub use kante_map::ffi as map;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pack;
 mod places;

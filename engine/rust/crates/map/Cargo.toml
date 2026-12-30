@@ -1,0 +1,37 @@
+[package]
+name = "kante-map"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+bincode.workspace = true
+earcut = "0.4"
+flate2.workspace = true
+glam = "0.30"
+log = "0.4"
+png = "0.18"
+rustc-hash.workspace = true
+serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
+
+# One backend is enough where the system has only one; Android's older chips have no usable Vulkan.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["metal"] }
+
+[target.'cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["vulkan", "gles"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["webgl"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+
+[target.'cfg(any(target_os = "android", target_vendor = "apple"))'.dependencies]
+pollster = "0.4"
+
+[dev-dependencies]
+pollster = "0.4"

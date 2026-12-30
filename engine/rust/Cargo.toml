@@ -19,6 +19,7 @@ kante-ways = { path = "crates/ways" }
 kante-walk = { path = "crates/walk" }
 kante-link = { path = "crates/link" }
 kante-line = { path = "crates/line" }
+kante-map = { path = "crates/map" }
 kante-search = { path = "crates/search" }
 kante-elevation = { path = "crates/elevation" }
 kante-rt = { path = "crates/rt" }
@@ -64,3 +65,11 @@ panic = "abort"
 
 [profile.dev]
 opt-level = 1
+
+# The map for the website (crates/map), loaded before the first picture: small, but its inner loops are to be fast.
+[profile.map]
+inherits = "release"
+opt-level = "s"
+debug = false
+strip = true
+panic = "abort"

@@ -85,5 +85,11 @@ jobs:
         run: |
           for t in wasm32-unknown-unknown aarch64-apple-ios aarch64-linux-android armv7-linux-androideabi; do
             rustup target add "$t"
-            cargo check -p kante-sight -p kante-rules --locked --target "$t"
+            cargo check -p kante-sight -p kante-rules -p kante-map --locked --target "$t"
           done
+      # (src/map.wgsl is made from shaders/*.slang and checked in, so that nobody needs Slang to build an app)
+      - name: The map's shaders are what their sources say
+        run: |
+          mkdir "$RUNNER_TEMP/slang"
+          curl -sSfL https://github.com/shader-slang/slang/releases/download/v2026.21/slang-2026.21-linux-x86_64.tar.gz | tar -xz -C "$RUNNER_TEMP/slang"
+          SLANGC="$RUNNER_TEMP/slang/bin/slangc" crates/map/shaders/build.sh --check

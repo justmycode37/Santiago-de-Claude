@@ -42,6 +42,8 @@ In `data/`:
 
 ## Working across platforms
 
+[One engine](map-engine.md) is to draw the map of all three apps.
+
 The [architecture and parity report](shared-logic.md) explains shared behavior and the remaining differences.
 The public site and hosted engine follow `main`. Installed apps depend on stable asset URLs and compatible data formats.
 Keep fixtures for old versions when those formats change.

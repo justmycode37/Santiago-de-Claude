@@ -30,6 +30,10 @@ wasm-bindgen = "0.2"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rayon.workspace = true
 
+# An app has one library of ours in it: the map's functions come with it.
+[target.'cfg(any(target_os = "android", target_vendor = "apple"))'.dependencies]
+kante-map.workspace = true
+
 [features]
 mem = []
 

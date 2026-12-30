@@ -1,0 +1,124 @@
+//! One picture of the map, without a screen: `picture <style.json> <out.png> <lon> <lat> <zoom> [bearing pitch] [w h
+//! ratio] [cache folder]`. What it fetches it keeps in the folder, so a second run needs no network.
+use kante_map::{mercator, wanted, Answer, Ask, Camera, Gpu, Map};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let number = |i: usize, or: f64| args.get(i).map_or(or, |v| v.parse().expect("a number"));
+    let style = std::fs::read_to_string(&args[0]).expect("the style");
+    let (w, h, ratio) = (number(7, 390.), number(8, 844.), number(9, 2.));
+    let camera = Camera {
+        middle: mercator(number(2, 7.4474), number(3, 46.948)),
+        zoom: number(4, 14.),
+        bearing: number(5, 0.),
+        pitch: number(6, 0.),
+        size: glam::DVec2::new(w, h),
+        covered: [0.; 4],
+    };
+    let cache = PathBuf::from(args.get(10).map_or("target/map-cache", |s| s));
+    std::fs::create_dir_all(&cache).unwrap();
+
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).expect("a graphics chip");
+    eprintln!("{:?}", adapter.get_info());
+    let (device, queue) = pollster::block_on(adapter.request_device(&wanted(&adapter))).unwrap();
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let pixels = [(w * ratio) as u32, (h * ratio) as u32];
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d { width: pixels[0], height: pixels[1], depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let view = target.create_view(&Default::default());
+    let gpu = Gpu::new(device.clone(), queue.clone(), format);
+    let mut map = Map::new(&style, camera, ratio, gpu).unwrap_or_else(|e| panic!("{e:?}"));
+    if camera.pitch > 0. {
+        map.touch.set_tilt(Some(kante_map::Tilt { chosen: camera.pitch, from: camera.zoom.min(14.) }));
+    }
+    let (mut now, mut built, mut tiles) = (0., 0., 0);
+    for turn in 0.. {
+        now += 0.1;
+        map.step(now);
+        for ask in map.asks() {
+            if let Ask::Fetch { id, address } = ask {
+                map.answer(id, fetch(&cache, &address));
+            }
+        }
+        while let Some(job) = map.job() {
+            let t = Instant::now();
+            let done = job.run();
+            built += t.elapsed().as_secs_f64();
+            tiles += 1;
+            map.built(job.stamp, job.id, done);
+        }
+        let moves = map.draw(&view, pixels);
+        if !moves && map.is_whole() {
+            break;
+        }
+        assert!(turn < 1000, "it is never done");
+    }
+    eprintln!(
+        "{tiles} tiles, {:.1} ms each; [tiles, looks, signs, quads] {:?}",
+        built / tiles as f64 * 1e3,
+        map.numbers()
+    );
+    let t = Instant::now();
+    for i in 0..200 {
+        map.camera.zoom += 1e-5;
+        map.step(now + 0.01 * f64::from(i));
+        map.draw(&view, pixels);
+    }
+    eprintln!("{:.2} ms of the processor a frame", t.elapsed().as_secs_f64() * 1e3 / 200.);
+    map.camera = camera;
+    map.step(now + 3.);
+    map.draw(&view, pixels);
+    save(&device, &queue, &target, pixels, Path::new(&args[1]));
+}
+
+fn fetch(cache: &Path, address: &str) -> Answer {
+    let name: String = address.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '_' }).collect();
+    let file = cache.join(name);
+    if !file.exists() {
+        let ok = std::process::Command::new("curl").args(["-sf", "-o"]).arg(&file).arg(address).status();
+        if !ok.is_ok_and(|s| s.success()) {
+            eprintln!("nothing at {address}");
+            return Answer::Nothing;
+        }
+    }
+    Answer::File(std::fs::read(file).unwrap())
+}
+
+fn save(device: &wgpu::Device, queue: &wgpu::Queue, from: &wgpu::Texture, [w, h]: [u32; 2], to: &Path) {
+    let line = (w * 4).next_multiple_of(256);
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: u64::from(line * h),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut commands = device.create_command_encoder(&Default::default());
+    commands.copy_texture_to_buffer(
+        from.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(line), rows_per_image: None },
+        },
+        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+    );
+    queue.submit([commands.finish()]);
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
+    let bytes = buffer.slice(..).get_mapped_range().unwrap();
+    let rows: Vec<u8> = bytes.chunks(line as usize).flat_map(|l| &l[..(w * 4) as usize]).copied().collect();
+    let mut image = png::Encoder::new(std::fs::File::create(to).unwrap(), w, h);
+    image.set_color(png::ColorType::Rgba);
+    image.write_header().unwrap().write_image_data(&rows).unwrap();
+}

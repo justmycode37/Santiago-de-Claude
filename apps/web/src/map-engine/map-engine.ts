@@ -1,0 +1,251 @@
+// The map's engine on a canvas (docs/map-engine.md). All that is decided about the map is decided in Rust; here it gets what only the page has:
+// the canvas, fingers, files from the network, a worker, and the time of the next frame.
+import type { Fingers, Program, TileJob, View, WebMap, WorkerAnswer, WorkerAsk } from './program.ts';
+
+export interface EngineOptions {
+  /** The program's script and its WebAssembly (engine/client/build-map.sh), and the worker's script. */
+  script: string;
+  wasm: string;
+  worker: string;
+  /** A style as MapLibre has them, as text. */
+  style: string;
+  view: View;
+  onFingers?(event: Fingers): void;
+  onFrame?(view: View): void;
+  /** The graphics chip cannot draw the map. */
+  onFail?(reason: unknown): void;
+}
+
+const WORKERS = 2;
+/** The sharpest picture a frame is drawn for: more pixels are not seen, and warm the phone. */
+const SHARPEST = 3;
+
+export class MapEngine {
+  private readonly box: HTMLElement;
+  private readonly how: EngineOptions;
+  private canvas!: HTMLCanvasElement;
+  private map: WebMap | undefined;
+  private program: Program | undefined;
+  private style: string;
+  private stamp = 0;
+  private view: View;
+  private readonly workers: { it: Worker; busy: boolean }[] = [];
+  private readonly loads = new Map<number, AbortController>();
+  private frame = 0;
+  private readonly seen: ResizeObserver;
+  private ended = false;
+
+  constructor(box: HTMLElement, how: EngineOptions) {
+    this.box = box;
+    this.how = how;
+    this.style = how.style;
+    this.view = how.view;
+    this.seen = new ResizeObserver(() => this.resize());
+    this.begin().catch((e: unknown) => how.onFail?.(e));
+  }
+
+  private async begin(): Promise<void> {
+    const { script, wasm, worker } = this.how;
+    const [program, module] = await Promise.all([
+      import(script) as Promise<Program>,
+      WebAssembly.compileStreaming(fetch(wasm)),
+    ]);
+    await program.default({ module_or_path: module });
+    if (this.ended) return;
+    this.program = program;
+    for (let i = 0; i < WORKERS; i++) {
+      const w = { it: new Worker(worker, { type: 'module' }), busy: false };
+      w.it.onmessage = ({ data }: { data: WorkerAnswer }) => this.built(w, data);
+      this.tell(w.it, { script: new URL(script, location.href).href, module });
+      this.tell(w.it, { style: this.style, stamp: 0 });
+      this.workers.push(w);
+    }
+    await this.start();
+    this.seen.observe(this.box);
+  }
+
+  private tell(w: Worker, ask: WorkerAsk, move: Transferable[] = []): void {
+    w.postMessage(ask, move);
+  }
+
+  private get size(): [number, number, number] {
+    return [this.box.clientWidth || 1, this.box.clientHeight || 1, Math.min(devicePixelRatio || 1, SHARPEST)];
+  }
+
+  /** On a new canvas: at the beginning, and when the browser has taken the graphics chip away. */
+  private async start(): Promise<void> {
+    const canvas = document.createElement('canvas');
+    canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none';
+    this.canvas?.remove();
+    this.canvas = canvas;
+    this.box.prepend(canvas);
+    const [w, h, ratio] = this.size;
+    [canvas.width, canvas.height] = [Math.round(w * ratio), Math.round(h * ratio)];
+    const map = await this.program!.WebMap.start(canvas, this.style, new Float64Array(this.view), w, h, ratio);
+    if (this.ended || this.canvas !== canvas) return map.free();
+    this.map = map;
+    this.listen(canvas);
+    map.calm(matchMedia('(prefers-reduced-motion: reduce)').matches);
+    this.wake();
+  }
+
+  private listen(canvas: HTMLCanvasElement): void {
+    const point = (kind: 0 | 1 | 2 | 3) => (e: PointerEvent) => {
+      const { left, top } = canvas.getBoundingClientRect(),
+        turns = e.pointerType === 'mouse' && (e.button === 2 || (e.button === 0 && e.ctrlKey));
+      if (kind === 0) canvas.setPointerCapture(e.pointerId);
+      this.map?.pointer(kind, e.pointerId, e.clientX - left, e.clientY - top, e.timeStamp / 1000, turns);
+      this.wake();
+    };
+    canvas.addEventListener('pointerdown', point(0));
+    canvas.addEventListener('pointermove', (e) => {
+      // (a mouse that only passes over does nothing)
+      if (e.buttons || e.pointerType !== 'mouse') point(1)(e);
+    });
+    canvas.addEventListener('pointerup', point(2));
+    canvas.addEventListener('pointercancel', point(3));
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        const { left, top } = canvas.getBoundingClientRect(),
+          unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1;
+        // (two fingers on a trackpad come as a wheel with Ctrl, in much smaller steps)
+        this.map?.wheel(e.clientX - left, e.clientY - top, e.deltaY * unit * (e.ctrlKey ? 5 : 1));
+        this.wake();
+      },
+      { passive: false },
+    );
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      if (this.canvas !== canvas || this.ended) return;
+      this.stop();
+      this.start().catch((e: unknown) => this.how.onFail?.(e));
+    });
+  }
+
+  private resize(): void {
+    if (!this.map) return;
+    const [w, h, ratio] = this.size;
+    this.map.resize(w, h, ratio);
+    // (now, not in the next frame: a canvas of another size is empty)
+    this.draw(performance.now());
+  }
+
+  /** Something has changed: a frame has to be drawn. */
+  wake(): void {
+    if (!this.frame && this.map) this.frame = requestAnimationFrame((t) => this.draw(t));
+  }
+
+  private draw(at: number): void {
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    const map = this.map;
+    if (!map) return;
+    const goesOn = map.frame(at / 1000);
+    this.view = [...map.camera()] as View;
+    for (const a of map.asks()) this.load(a.id, a.address);
+    this.build();
+    for (const e of map.events()) this.how.onFingers?.(e);
+    this.how.onFrame?.(this.view);
+    if (goesOn) this.wake();
+  }
+
+  private load(id: number, address?: string): void {
+    if (!address) {
+      this.loads.get(id)?.abort();
+      this.loads.delete(id);
+      return;
+    }
+    const map = this.map,
+      stop = new AbortController();
+    this.loads.set(id, stop);
+    const answer = (file: Uint8Array | undefined, failed: boolean) => {
+      if (stop.signal.aborted || this.map !== map) return;
+      this.loads.delete(id);
+      map?.answer(id, file, failed);
+      this.build();
+      this.wake();
+      // (it is asked for again some seconds later, which a map at rest would not notice)
+      if (failed) setTimeout(() => this.wake(), 2100);
+    };
+    fetch(address, { signal: stop.signal })
+      .then(async (r) => {
+        if (r.ok && r.status !== 204) answer(new Uint8Array(await r.arrayBuffer()), false);
+        else answer(undefined, r.status >= 500 || r.status === 429);
+      })
+      .catch(() => answer(undefined, true));
+  }
+
+  private build(): void {
+    for (const w of this.workers) {
+      if (w.busy) continue;
+      const job = this.map?.job();
+      if (!job) return;
+      w.busy = true;
+      this.tell(
+        w.it,
+        { job },
+        job.files.flatMap((f) => (f ? [f.buffer] : [])),
+      );
+    }
+  }
+
+  private built(w: { busy: boolean }, { job, parts }: WorkerAnswer): void {
+    w.busy = false;
+    const [vertices, indices, rest] = parts ?? [];
+    if (vertices && indices && rest) this.map?.built(job.stamp, job.z, job.x, job.y, vertices, indices, rest);
+    this.build();
+    this.wake();
+  }
+
+  setStyle(style: string): void {
+    if (style === this.style) return;
+    this.style = style;
+    this.stamp++;
+    for (const w of this.workers) this.tell(w.it, { style, stamp: this.stamp });
+    this.map?.style(style);
+    this.wake();
+  }
+
+  /** @param takes seconds; 0: at once */
+  go(view: View, takes = 0): void {
+    this.view = view;
+    this.map?.go(new Float64Array(view), takes);
+    this.wake();
+  }
+
+  tilt(on: boolean): void {
+    this.map?.tilt(on);
+    this.wake();
+  }
+
+  /** All that is in sight is drawn as it stays. */
+  get isWhole(): boolean {
+    return !!this.map?.whole() && !this.frame;
+  }
+  /** For measuring: tiles, looks, signs, quads. */
+  get numbers(): number[] {
+    return [...(this.map?.numbers() ?? [])];
+  }
+
+  private stop(): void {
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    for (const l of this.loads.values()) l.abort();
+    this.loads.clear();
+    this.map?.free();
+    this.map = undefined;
+  }
+
+  remove(): void {
+    this.ended = true;
+    this.stop();
+    this.seen.disconnect();
+    for (const w of this.workers) w.it.terminate();
+    this.canvas?.remove();
+  }
+}
+
+export type { TileJob };

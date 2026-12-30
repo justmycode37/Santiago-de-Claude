@@ -5,3 +5,5 @@ data/
 rust/target*/
 client/program/
 client/.program.*/
+client/map-program/
+client/.map-program.*/

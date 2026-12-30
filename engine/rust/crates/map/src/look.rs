@@ -1,0 +1,86 @@
+//! How areas and lines are drawn. A tile's corners name a look by its number; what that look is at the zoom of a frame
+//! stands in a table (shaders/table.slang), written anew when the zoom changes.
+use crate::rule::{Bits, Rule, Value};
+use crate::sprite::Sprite;
+use serde::{Deserialize, Serialize};
+
+/// The rules of a layer, settled for the features that look like this.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Look {
+    pub least: Bits,
+    pub most: Bits,
+    pub colour: Rule,
+    pub opacity: Rule,
+    pub kind: LookKind,
+}
+
+// (there are some hundreds, all in one list: nothing to gain from a box)
+#[allow(clippy::large_enum_variant)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LookKind {
+    Area { pattern: Option<Rule> },
+    Line { width: Rule, blur: Rule, offset: Rule, dash: Option<Rule> },
+}
+
+/// shaders/table.slang has the same numbers.
+pub const TEXELS: usize = 4;
+pub const TABLE_WIDTH: usize = 1024;
+pub type Row = [[f32; 4]; TEXELS];
+
+fn number(r: &Rule, zoom: f64) -> f32 {
+    r.at(zoom).as_number().unwrap_or(0.) as f32
+}
+
+impl Look {
+    /// Nothing of it is seen at any zoom.
+    pub fn is_never_seen(&self) -> bool {
+        let zero = |r: &Rule| matches!(r, Rule::Value(v) if v.as_number().is_some_and(|n| n <= 0.));
+        let clear = matches!(&self.colour, Rule::Value(v) if v.as_colour().is_none_or(|c| c[3] <= 0.));
+        zero(&self.opacity)
+            || match &self.kind {
+                LookKind::Area { pattern: None } => clear,
+                LookKind::Area { pattern: Some(p) } => {
+                    matches!(p, Rule::Value(v) if v.as_text().is_none_or(str::is_empty))
+                }
+                LookKind::Line { width, .. } => clear || zero(width),
+            }
+    }
+
+    pub fn row(&self, zoom: f64, sprite: &Sprite) -> Row {
+        let mut row = Row::default();
+        if zoom < self.least.0 || zoom >= self.most.0 {
+            return row;
+        }
+        let opacity = number(&self.opacity, zoom).clamp(0., 1.);
+        let colour = self.colour.at(zoom).as_colour().unwrap_or([0.; 4]);
+        row[0] = colour.map(|c| c * opacity);
+        // How much larger the ground is than at the whole zoom below: what lies on it as a pattern grows along.
+        let grown = (zoom - zoom.floor()).exp2();
+        match &self.kind {
+            LookKind::Area { pattern: None } => {}
+            LookKind::Area { pattern: Some(pattern) } => {
+                let name = pattern.at(zoom);
+                row[0] = [0.; 4];
+                if let Some(p) = name.as_text().and_then(|n| sprite.picture(n)) {
+                    row[0] = [opacity; 4];
+                    row[1][3] = p.ratio / grown as f32;
+                    row[3] = p.at.map(f32::from);
+                }
+            }
+            LookKind::Line { width, blur, offset, dash } => {
+                row[1] = [number(width, zoom), number(blur, zoom), number(offset, zoom), 0.];
+                if let Some(Value::List(d)) = dash.as_ref().map(|d| d.at(zoom)) {
+                    // (counted in widths of the line at the whole zoom, so a dash stays where it lies while one zooms)
+                    let wide = f64::from(number(width, zoom.floor().max(self.least.0))) * grown;
+                    let d: Vec<f32> = d.iter().filter_map(Value::as_number).map(|n| (n * wide) as f32).collect();
+                    match d[..] {
+                        [a, b] => row[2] = [a, b, 0., 0.],
+                        [a, b, c, e] => row[2] = [a, b, c, e],
+                        _ => {}
+                    }
+                }
+            }
+        }
+        row
+    }
+}
