@@ -104,6 +104,13 @@ object Follow {
     internal val own = OwnVehicle()
 
     private var session: Session? = null
+    /** Told of the ways of the trip that is followed, now and whenever they are others. */
+    internal var onWays: (TripModel) -> Unit = {}
+        set(value) {
+            field = value
+            session?.let { value(it.model) }
+        }
+
     internal val currentKey: String?
         get() = session?.alarmKey
 
@@ -716,6 +723,7 @@ object Follow {
         private val steps = OwnSteps(app) { n, up, at -> own.step(n, up, at) }
 
         fun begin() {
+            onWays(model)
             recompute(quiet = true, forceAlarms = true)
             scope.launch { EngineClock.offsetMs.collect { if (it != clockOffset) clockChanged(it) } }
             syncJobs()
@@ -1029,6 +1037,7 @@ object Follow {
                     (trips + (mine.first to mine.third)).let {
                         buildModel(applyTrips(journey, it), it, reroutes, version, decode)
                     }
+            if (geometry) onWays(model)
         }
 
         // ------------------------------------------------------------ the vehicle they sit in

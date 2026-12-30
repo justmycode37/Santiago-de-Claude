@@ -5,9 +5,10 @@ import UIKit
 
 extension MapFiles {
     /// The app's. (Not among the caches, which iOS clears when it likes.)
-    nonisolated static let shared = MapFiles(root: .applicationSupportDirectory
-        .appending(path: "MapFiles"))
-    { url, since in
+    nonisolated static let shared = MapFiles(
+        root: .applicationSupportDirectory.appending(path: "MapFiles"),
+        others: [.cachesDirectory.appending(path: "World")] // (the world in 3D keeps its tiles decoded: `TileFeed`)
+    ) { url, since in
         #if DEBUG
             if UserDefaults.standard
                 .bool(forKey: "santiago.map.offline") { throw URLError(.notConnectedToInternet) }

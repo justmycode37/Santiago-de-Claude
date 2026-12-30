@@ -51,3 +51,4 @@ apps/ios/Santiago/Kante/FeedWire.swift linguist-generated=true
 apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/MapFilesWire.kt linguist-generated=true
 apps/ios/Santiago/Kante/MapFilesWire.swift linguist-generated=true
 apps/web/src/feed-wire.ts linguist-generated=true
+apps/web/src/mapfiles-wire.ts linguist-generated=true

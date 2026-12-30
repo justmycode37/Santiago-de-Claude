@@ -316,4 +316,5 @@ export function setRoute(steps: JourneyStep[]) {
   if (legs.length && railPaths().some((path) => !journeyRailParts.has(path))) refreshRails();
   transit('route', [...legs, ...(legs.length ? friendPaths().map((path) => ({ kind: 'friend', step: 0, path })) : [])]);
   refreshRouteHighlight();
+  globalThis.dispatchEvent?.(new Event('app:route-drawn'));
 }

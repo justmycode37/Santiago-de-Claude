@@ -43,7 +43,7 @@ internal object PrivacyNotice {
                 domains =
                     listOf("vectortiles.geo.admin.ch", "wmts.geo.admin.ch", "3d.geo.admin.ch", "api3.geo.admin.ch"),
                 description =
-                    "Draws the map. It gets the parts you look at, in 3D also for the land and buildings there. With the Hiking add-on: the hikes you search for, and the path of a hike you open, one of your own too, for its height profile.",
+                    "Draws the map. It gets the parts you look at, in 3D also for the land and buildings there. For when there is no network it also gets the area up to about 2.5 km around you, and the area along a journey you follow. With the Hiking add-on: the hikes you search for, and the path of a hike you open, one of your own too, for its height profile.",
             ),
             PrivacyHost(
                 name = "Mapterhorn",

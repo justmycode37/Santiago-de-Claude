@@ -32,15 +32,18 @@ import app.omniroute.santiago.incoming.approvedLink
 import app.omniroute.santiago.incoming.bounded
 import app.omniroute.santiago.incoming.embeddedJourney
 import app.omniroute.santiago.kante.EngineInFront
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.live.EngineReady
 import app.omniroute.santiago.map.BaseMap
-import app.omniroute.santiago.map.MapFiles
+import app.omniroute.santiago.map.MapKeep
 import app.omniroute.santiago.map.MapStyles
 import app.omniroute.santiago.map.StyleKey
 import app.omniroute.santiago.now.NowCache
 import app.omniroute.santiago.sports.Sport
 import app.omniroute.santiago.sports.SportsSpeed
 import app.omniroute.santiago.sports.toSportsFix
+import app.omniroute.santiago.system.Fix
 import app.omniroute.santiago.system.Position
 import app.omniroute.santiago.system.hasLocation
 import app.omniroute.santiago.tracking.Follow
@@ -57,7 +60,12 @@ class MainActivity : ComponentActivity() {
         viewModels<Planner> {
             viewModelFactory { initializer { Planner(application) } }
         }
-    private val position by lazy { Position(this, model::position, ::rawFix) { angle -> model.heading = angle } }
+    private val position by lazy { Position(this, ::mapFix, ::rawFix) { angle -> model.heading = angle } }
+
+    private fun mapFix(fix: Fix) {
+        model.position(fix)
+        MapKeep.of(this).place(fix.point.lat, fix.point.lon, fix.speed, isKept = fix.point.inSwitzerland())
+    }
 
     private fun rawFix(location: android.location.Location) {
         Follow.onLocation(location)
@@ -147,6 +155,7 @@ class MainActivity : ComponentActivity() {
         restoringKey = savedInstanceState?.getString(TASK_KEY)
         enableEdgeToEdge()
         Follow.client = model.client
+        Follow.onWays = MapKeep.of(this)::journey
         Follow.restore(this, startService = false)
         lifecycleScope.launch { observePositionDemand() }
         model.client.local?.let { local -> lifecycleScope.launch { EngineReady(model, local).run(this@MainActivity) } }
@@ -237,7 +246,7 @@ class MainActivity : ComponentActivity() {
         if (hasLocation()) NowCache.of(this).dropExpired((System.currentTimeMillis() / 1000).toInt())
         else {
             NowCache.clear(this)
-            MapFiles.of(this).forget()
+            MapKeep.of(this).forgetPlace()
         }
     }
 

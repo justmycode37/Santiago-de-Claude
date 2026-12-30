@@ -147,18 +147,26 @@ Every host does the same: it calls `frame` when it was asked to, fetches what th
 
 ## Offline
 
-The engine asks for files by address, and a host answers from the phone where it can. What is kept, where and for how long is decided in [`map_files.rs`](../engine/rust/crates/rules/src/map_files.rs) for both phones. A host has the disk, the network and the permission:
+The engine asks for files by address, and a host answers from the phone where it can. What is kept, where and for how long is decided in [`map_files.rs`](../engine/rust/crates/rules/src/map_files.rs). A host has the disk, the network and the permission:
 
 | | Store | Folder |
 | --- | --- | --- |
 | Android | [`MapFiles.kt`](../apps/android/app/src/main/kotlin/app/omniroute/santiago/map/MapFiles.kt) | `noBackupFilesDir/map-files` |
+| Web | [`sw.ts`](../apps/web/src/sw/sw.ts), the service worker | Cache Storage, a cache for each shelf |
 | iOS | [`MapFiles.swift`](../apps/ios/Santiago/Map/Model/MapFiles.swift) | `Application Support/MapFiles`, in no backup, not to be read while the phone is locked |
 
 - **One door.** All that loads the map's files goes through the store: the engine, on Android MapLibre's layers too, on iOS the world in 3D. What is there is not loaded again, and what two ask for at once is loaded once.
 - **There is there.** A file is the answer however old it is. After a week (fonts and signs: a month) it is asked for again behind it, with `If-Modified-Since`. "There is no such tile" is kept too: a tile is built once all of its files have an answer.
 - **Shelves.** What was loaded while the app may know the position tells where somebody was, so it lies on shelves of its own: `place` and `located`. Without the permission both go as a whole: they are renamed at once and then deleted, at the next start if the app ended before. What is on its way at that moment is shown and not kept. `common`, `seen` and `journey` stay.
-- **Ahead of time** (iOS so far): the map round the traveller, and along the journey that is followed. The same questions, `place` and `journey`, serve every platform.
+- **Ahead of time**, by itself: the map round the traveller (`place`, not on a ride), and along the journey that is followed (`journey`). Each platform has a small `MapKeep` that hands over fixes and ways and loads what it is told: [iOS](../apps/ios/Santiago/Map/MapKeep.swift), [Android](../apps/android/app/src/main/kotlin/app/omniroute/santiago/map/MapKeep.kt), [web](../apps/web/src/app/map-keep.ts). One file after the other, after what is seen, and nothing in Low Data Mode, with Data Saver or without a network: then it is tried again.
+- **What others made of the tiles** goes with them: the world in 3D on iOS (`Caches/World`), buildings and terrain on Android (`terrain-tiles`), the buildings' cache on the web.
 - **Room.** 300 MB, the oldest first. What a place or a journey needs is not trimmed.
+
+The web differs where a browser does:
+
+- The worker cannot ask the rules for each file (it has no WebAssembly of ours), so it knows the services and has limits for each cache (`STORES`). `test_map_keep.mts` compares the services with the rules.
+- The page tells the worker when the permission is there or gone, and the worker remembers it. A browser that asks anew each time says `prompt` at every start: only one that had said `granted` before counts as taken back.
+- Without a worker (no HTTPS, a private window in some browsers) nothing is kept.
 
 A new platform needs a folder, a door to the network, and a call when the permission is gone.
 

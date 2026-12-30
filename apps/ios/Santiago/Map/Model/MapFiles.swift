@@ -10,7 +10,7 @@ nonisolated final class MapFiles: @unchecked Sendable {
     /// - Parameter since: only if it has changed since then; 304: it has not
     typealias Web = @concurrent @Sendable (_ url: URL, _ since: Date?) async throws -> (Data, Int)
 
-    private let root: URL, web: Web, now: @Sendable () -> Date
+    private let root: URL, others: [URL], web: Web, now: @Sendable () -> Date
     private let policy = MapFilesWire.policy(.init(located: true))
     /// The shelves that tell where somebody was. (Without the rules none is known to be harmless.)
     private let told: [Shelf] = MapFilesWire.policy(.init(located: false))?.forget
@@ -29,8 +29,9 @@ nonisolated final class MapFiles: @unchecked Sendable {
     /// (much at first: with the first file it is looked whether there is too much)
     private var written = Int.max / 2
 
-    init(root: URL, now: @escaping @Sendable () -> Date = { Date() }, web: @escaping Web) {
-        (self.root, self.now, self.web) = (root, now, web)
+    /// - Parameter others: folders with what was made of these files. They go with the shelves that tell of a place.
+    init(root: URL, others: [URL] = [], now: @escaping @Sendable () -> Date = { Date() }, web: @escaping Web) {
+        (self.root, self.others, self.now, self.web) = (root, others, now, web)
     }
 
     // MARK: Asked for
@@ -253,10 +254,14 @@ nonisolated final class MapFiles: @unchecked Sendable {
         lock.withLock {
             (isLocated, isMarked) = (false, false)
             forgotten += 1
-            for shelf in told {
-                let from = folder(shelf), to = root.appending(path: Self.left + UUID().uuidString)
-                guard FileManager.default.fileExists(atPath: from.path) else { continue }
-                if rename(from.path, to.path) != 0 { try? FileManager.default.removeItem(at: from) }
+            let files = FileManager.default,
+                there = told.map { folder($0) }.filter { files.fileExists(atPath: $0.path) }
+            // (before there were shelves, the others were there already)
+            let isFirst = !files.fileExists(atPath: root.path)
+            if isFirst { makeRoot() }
+            for from in there + (isFirst || !there.isEmpty ? others : []) where files.fileExists(atPath: from.path) {
+                let to = root.appending(path: Self.left + UUID().uuidString)
+                if rename(from.path, to.path) != 0 { try? files.removeItem(at: from) }
             }
         }
     }

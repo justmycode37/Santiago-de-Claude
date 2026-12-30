@@ -68,6 +68,8 @@ export function resetGeoCore() {
   release();
   clearPosition();
   fixListeners.clear();
+  accessListeners.clear();
+  access = undefined;
   hooks = null;
   geoCoreStarted = false;
   Object.assign(geoS, initialState());
@@ -114,6 +116,19 @@ export const onFix = (fn: FixListener): (() => void) => (
     fixListeners.delete(fn);
   }
 );
+/** What the browser says of the permission. 'here': a position came, whatever it says. */
+export type Access = PermissionState | 'here';
+const accessListeners = new Set<(access: Access) => void>();
+let access: Access | undefined;
+function sayAccess(now: Access | undefined) {
+  if (!now || now === access) return;
+  access = now;
+  for (const fn of [...accessListeners]) fn(now);
+}
+export const onAccess = (fn: (access: Access) => void) => {
+  accessListeners.add(fn);
+  if (access) fn(access);
+};
 const finite = (x: number | null | undefined): x is number => x != null && Number.isFinite(x);
 
 const release = () => geoS.waiting.splice(0).forEach((fn) => fn());
@@ -273,6 +288,7 @@ export function onPosition(pos: PositionFix) {
   if (!decision.follows) return;
   if (changed) clearPosition();
   if (!simulated) {
+    if (access !== 'granted') sayAccess('here');
     const dead = geoS.permDenied;
     Object.assign(geoS, { failed: false, permDenied: false, silentProbe: false, lastRealPos: pos });
     if (dead) restartWatch();
@@ -334,6 +350,7 @@ export const recoverWatch = (silent = false) =>
 
 function denied() {
   epoch++;
+  sayAccess('denied');
   geoS.permDenied = geoS.failed = true;
   geoS.lastRealPos = null;
   if (!geoS.lastSimulated) clearPosition();
@@ -421,6 +438,7 @@ export function startGeoCore() {
   const update = () => {
     if (signal.aborted) return;
     ready = true;
+    sayAccess(permission?.state);
     if (permission?.state === 'denied') denied();
     else if (permission?.state === 'granted' && geoS.permDenied) recoverWatch(true);
     else sync();
