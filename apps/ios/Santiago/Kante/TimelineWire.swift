@@ -40,10 +40,10 @@ nonisolated enum TimelineWire {
     struct Cut: Codable, Sendable {
         var calls: [UInt32] = []
         var from: UInt32 = 0
-        var pathAt: [Int] = []
+        var pathAt: [UInt32] = []
         var points: Int = 0
         var stops: [UInt32] = []
-        var straightHops: [Int] = []
+        var straightHops: [UInt32] = []
         var to: UInt32 = 0
     }
     struct Distinct: Codable, Sendable {

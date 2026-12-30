@@ -109,9 +109,9 @@ internal fun RideLeg.Builder.along(trip: Trip, from: StopCall, to: StopCall): Ri
             Wire.Cut(
                 calls = trip.callsList.map { it.seq.toUInt().toLong() },
                 from = from.seq.toUInt().toLong(),
-                pathAt = trip.pathAtList,
+                pathAt = trip.pathAtList.map { it.toUInt().toLong() },
                 points = path.size,
-                straightHops = trip.straightHopsList,
+                straightHops = trip.straightHopsList.map { it.toUInt().toLong() },
                 to = to.seq.toUInt().toLong(),
             ),
         )

@@ -86,8 +86,8 @@ pub struct Cut {
     calls: Vec<u32>,
     from: u32,
     to: u32,
-    path_at: Vec<usize>,
-    straight_hops: Vec<usize>,
+    path_at: Vec<u32>,
+    straight_hops: Vec<u32>,
     /// How many points the path has.
     points: usize,
     /// The calls that must be in it: one restored since the plan is only on the live trip's path.
@@ -123,6 +123,7 @@ impl Cut {
     /// None without a usable path: the calls are then joined by straight lines.
     fn track(&self, first: usize, last: usize) -> Option<Track> {
         let at = self.path_at.get(first..=last).filter(|_| self.path_at.len() == self.calls.len())?;
+        let at: Vec<_> = at.iter().map(|&p| p as usize).collect();
         let (lo, hi) = (at[0], at[at.len() - 1]);
         let calls = &self.calls[first..=last];
         if self.stops.iter().any(|s| !calls.contains(s)) {
@@ -135,7 +136,13 @@ impl Cut {
             first: lo,
             last: hi,
             path_at: at.iter().map(|p| p - lo).collect(),
-            straight_hops: self.straight_hops.iter().filter(|h| (first..last).contains(h)).map(|h| h - first).collect(),
+            straight_hops: self
+                .straight_hops
+                .iter()
+                .map(|&h| h as usize)
+                .filter(|h| (first..last).contains(h))
+                .map(|h| h - first)
+                .collect(),
         })
     }
 }

@@ -7,8 +7,8 @@ nonisolated extension JourneyPlanning {
     static func ride(_ leg: Kante_V1_RideLeg, of trip: Kante_V1_Trip, from seq: UInt32) -> Kante_V1_RideLeg {
         let way = Polyline.decode(trip.path)
         guard seq != leg.from.seq, let cut = TimelineWire.cut(.init(
-            calls: trip.calls.map(\.seq), from: seq, pathAt: trip.pathAt.map(Int.init), points: way.count,
-            straightHops: trip.straightHops.map(Int.init), to: leg.to.seq
+            calls: trip.calls.map(\.seq), from: seq, pathAt: trip.pathAt, points: way.count,
+            straightHops: trip.straightHops, to: leg.to.seq
         )) else { return leg }
         let own = Array(trip.calls[cut.first ... cut.last]),
             line = own.filter { $0.quay.hasPos }.map(\.quay.pos.coordinate)
