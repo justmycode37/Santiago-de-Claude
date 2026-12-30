@@ -13,10 +13,11 @@ extern "C" {
 
 namespace {
 
-// The engine's map, and the window it shows itself on: held as long as the map has it.
+// The engine's map, and the windows it shows itself on: held as long as the map has them.
 struct Shown {
     KanteMap *map;
     ANativeWindow *window;
+    ANativeWindow *above;
 };
 
 Shown *shown(jlong handle) { return reinterpret_cast<Shown *>(static_cast<uintptr_t>(handle)); }
@@ -39,13 +40,14 @@ MAP(jlong, open)(JNIEnv *env, jobject, jobject surface, jdouble width, jdouble h
         ANativeWindow_release(window);
         return 0;
     }
-    return static_cast<jlong>(reinterpret_cast<uintptr_t>(new Shown{map, window}));
+    return static_cast<jlong>(reinterpret_cast<uintptr_t>(new Shown{map, window, nullptr}));
 }
 
 MAP(void, close)(JNIEnv *, jobject, jlong handle) {
     Shown *s = shown(handle);
     kante_map_free(s->map);
     if (s->window != nullptr) ANativeWindow_release(s->window);
+    if (s->above != nullptr) ANativeWindow_release(s->above);
     delete s;
 }
 
@@ -55,6 +57,15 @@ MAP(jboolean, showOn)(JNIEnv *env, jobject, jlong handle, jobject surface) {
     const bool done = kante_map_show_on(s->map, window);
     if (s->window != nullptr) ANativeWindow_release(s->window);
     s->window = window;
+    return done;
+}
+
+MAP(jboolean, showAbove)(JNIEnv *env, jobject, jlong handle, jobject surface) {
+    Shown *s = shown(handle);
+    ANativeWindow *window = surface == nullptr ? nullptr : ANativeWindow_fromSurface(env, surface);
+    const bool done = kante_map_show_above(s->map, window);
+    if (s->above != nullptr) ANativeWindow_release(s->above);
+    s->above = window;
     return done;
 }
 
@@ -94,6 +105,8 @@ MAP(jbyteArray, hit)(JNIEnv *env, jobject, jlong handle, jstring channel, jdoubl
 }
 
 MAP(jboolean, frame)(JNIEnv *, jobject, jlong handle, jdouble now) { return kante_map_frame(shown(handle)->map, now); }
+
+MAP(jboolean, groundChanged)(JNIEnv *, jobject, jlong handle) { return kante_map_ground_changed(shown(handle)->map); }
 
 // `what[0]`: 0 nothing more, 1 to be fetched for `what[1]`, 2 nobody waits for that.
 MAP(jstring, ask)(JNIEnv *env, jobject, jlong handle, jintArray what) {

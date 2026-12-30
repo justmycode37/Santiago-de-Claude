@@ -7,8 +7,6 @@ nonisolated struct JourneyMapDrawing: Sendable {
     private(set) var parts: JourneyMapParts?
     private var ways = JourneyMapParts.Ways()
     private var journey: Journey?, rerouted: [Int: JourneyMapParts.Moved] = [:], fromTraveller: Set<Int> = []
-    /// What is written on its boards and floors is in the app's language, which may change; its words may come later than the language itself.
-    private var language: AppLanguage?, nouns: [String] = []
 
     /// How many ways have been read so far, and how often the whole was put together.
     var reads: Int { ways.reads }
@@ -24,22 +22,14 @@ nonisolated struct JourneyMapDrawing: Sendable {
     mutating func show(
         _ new: Journey?,
         rerouted: [Int: JourneyMapParts.Moved] = [:],
-        fromTraveller: Set<Int> = [],
-        language: AppLanguage = AppText.language
+        fromTraveller: Set<Int> = []
     ) {
         guard let new
         else { (parts, journey, ways, asked, bored) = (nil, nil, .init(), (0, [:]), (0, 0)); return }
-        let nouns = new.rides.map { QuayText.noun(for: $0.line) }
-        if let journey, parts != nil, language == self.language, nouns == self.nouns, Self.isSame(journey, new),
+        if let journey, parts != nil, Self.isSame(journey, new),
            self.rerouted == rerouted, self.fromTraveller == fromTraveller { return }
         if journey?.id != new.id { (ways, asked, bored) = (.init(), (0, [:]), (0, 0)) }
-        (journey, self.rerouted, self.fromTraveller, self.language, self.nouns) = (
-            new,
-            rerouted,
-            fromTraveller,
-            language,
-            nouns
-        )
+        (journey, self.rerouted, self.fromTraveller) = (new, rerouted, fromTraveller)
         builds += 1
         parts = JourneyMapParts(new, rerouted: rerouted, fromTraveller: fromTraveller, ways: &ways)
     }

@@ -45,21 +45,23 @@ internal fun interface GlassGround {
 }
 
 /**
- * Shows glass that changes over a map that stands still without having MapLibre draw the map again.
+ * Shows signs and glass that change over a map that stands still without having MapLibre draw the map again.
  *
- * MapLibre can only draw whole frames: a glass surface that swells under a finger costs everything it draws once more,
- * many times a second. Here its picture is copied once, right before the glass draws ([layer]), and as long as MapLibre
- * has nothing new to show, a request for a frame becomes that copy and the glass again, drawn and swapped on MapLibre's
+ * MapLibre can only draw whole frames: a vehicle that moves by a pixel, or a glass surface that swells under a finger,
+ * costs everything it draws once more, buildings and all, many times a second. Here its picture is copied once, right
+ * before the engine's signs (vehicles, names, pins) are laid over it ([layer]), and as long as MapLibre has nothing new
+ * to show, a request for a frame becomes that copy, the signs and the glass again, drawn and swapped on MapLibre's
  * render thread between its own frames ([queue], MapView.queueEvent, whose events run with the context current and
  * never during a frame).
  *
  * The copy counts only until MapLibre draws again, whatever the reason: a camera move, a tile, a fading label, a new
  * style. So nothing here has to know what the map shows. Every frame MapLibre draws while the camera is still takes a
- * new one, if the glass asked for a frame within [WANTED_MS]; a moving map, or one nothing changes on, pays nothing.
+ * new one, if signs or glass asked for a frame within [WANTED_MS]; a moving map, or one nothing changes on, pays
+ * nothing.
  *
  * It has to be every such frame, not just one once the map has come to rest. A frame drawn less than 300 ms after
  * MapLibre last placed its labels makes it ask for further frames until those 300 ms are over (its PlacementController,
- * "stale"). Glass that asks for whole frames until the map rests keeps it from ever resting.
+ * "stale"). Vehicles that ask for whole frames until the map rests keep it from ever resting.
  *
  * Requests, [moving], [running] and the wiring belong to the main thread.
  */
@@ -72,6 +74,9 @@ internal class MapReplay(
     var repaintMap: (() -> Unit)? = null
     /** MapView.queueEvent (null: every request is a whole frame). */
     var queue: ((Runnable) -> Unit)? = null
+    /** What lies over the copy and under the glass, and a number that is another whenever it looks different. */
+    @Volatile var signs: MapLayerBridge? = null
+    @Volatile var signsPicture: () -> Int = { 0 }
     @Volatile var glass: MapLayerBridge? = null
     /** Told what the glass is about to be drawn over: it need not blur again what is as it was. */
     @Volatile var ground: GlassGround? = null
@@ -94,8 +99,9 @@ internal class MapReplay(
 
     /** Render thread only. */
     private var frame = DoubleArray(MapLayerFrame.SIZE)
-    /** Counts the copies, from 1. */
-    private var copies = 0
+    /** Counts what was under the glass, from 1. */
+    private var pictures = 0
+    private var lastSigns = 0
 
     private val replayNow = Runnable {
         try {
@@ -141,7 +147,10 @@ internal class MapReplay(
             held = false
         }
 
-    /** The style layer that marks the place right over everything but the glass. Null without the native library. */
+    /**
+     * The style layer that marks the place right over everything but the signs and the glass. Null without the native
+     * library.
+     */
     fun layer(): CustomLayer? = mark.layer(LAYER)
 
     /** The next request is a whole frame again (another style, the map paused). */
@@ -172,7 +181,12 @@ internal class MapReplay(
     }
 
     /** The glass draws differently. */
-    fun glassChanged() {
+    fun glassChanged() = request()
+
+    /** The signs do, and nothing under them. */
+    fun signsChanged() = request()
+
+    private fun request() {
         val post = queue?.takeIf { running && !moving && !refused }
         wish = if (post == null) 0L else uptime()
         if (post == null || !held) {
@@ -187,11 +201,11 @@ internal class MapReplay(
         if (queued.compareAndSet(false, true)) post(replayNow)
     }
 
-    /** MapLibre draws a frame and has come to the glass: everything else is in the framebuffer. */
+    /** MapLibre draws a frame and has come to the signs: everything under them is in the framebuffer. */
     private fun mapDrawn(now: MapLayerFrame) {
         val drawn = epoch.get()
         held = false
-        // (the glass draws next, as it is by now)
+        // (signs and glass draw next, as they are by now)
         dirty.set(false)
         picture.mapDrew()
         now.values.copyInto(frame)
@@ -200,8 +214,12 @@ internal class MapReplay(
             refused = true
             return
         }
-        copies = if (copies == Int.MAX_VALUE) 1 else copies + 1
+        another()
         synchronized(epoch) { if (epoch.get() == drawn) held = true }
+    }
+
+    private fun another() {
+        pictures = if (pictures == Int.MAX_VALUE) 1 else pictures + 1
     }
 
     /** False when only a whole frame will do. */
@@ -211,8 +229,12 @@ internal class MapReplay(
         Trace.beginSection("Santiago.replay")
         try {
             if (picture.begin()) {
+                signs?.replay(frame)
+                val now = signsPicture()
+                if (now != lastSigns) another()
+                lastSigns = now
                 glass?.let {
-                    ground?.tell(copies)
+                    ground?.tell(pictures)
                     it.replay(frame)
                 }
                 if (picture.show()) return true

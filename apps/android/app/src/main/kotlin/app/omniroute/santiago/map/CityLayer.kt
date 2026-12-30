@@ -49,10 +49,11 @@ private const val TAG = "CityLayer"
  * cannot lag behind the ground it stands on, and the map's names are drawn over it by the layers above.
  *
  * Wiring (MapSurface): [attach] the MapView once; set [map] in connect(); call [styleLoaded] for every style MapLibre
- * loads (a style owns its layers), [bind] from bind(), [onCameraIdle] from idle(), [setLines] where the route's and
- * trails' GeoJSON is handed to MapLibre, [setStations] from onStations, [resume], [pause], [trim] and [release] with
- * the map's own. Use [extrusionFilter] for the block extrusions' filter, applied again when [onExtrusionsChanged]
- * fires; if [onUnsupported] fires nothing detailed is drawn and the blocks stay as they are.
+ * loads (a style owns its layers), [bind] from bind(), [onCameraIdle] from idle(), [setLines] where the trails' GeoJSON
+ * is handed to MapLibre, [setRoute] when the engine has another journey, [setStations] from onStations, [resume],
+ * [pause], [trim] and [release] with the map's own. Use [extrusionFilter] for the block extrusions' filter, applied
+ * again when [onExtrusionsChanged] fires; if [onUnsupported] fires nothing detailed is drawn and the blocks stay as
+ * they are.
  */
 internal class CityLayer(context: Context) {
     var map: MapLibreMap? = null
@@ -133,6 +134,7 @@ internal class CityLayer(context: Context) {
     private var released = false
     private var moving = false
     private var lines = HashMap<String, String?>()
+    private var route: List<DoubleArray> = emptyList()
     private var linesJob: Job? = null
     private var stationMeshes: List<StationMesh> = emptyList()
     private var levelCut: Pair<StationFrame, List<List<XY>>>? = null
@@ -221,16 +223,26 @@ internal class CityLayer(context: Context) {
         holeChanged()
     }
 
-    /**
-     * The GeoJSON MapSurface gives a source (its route or trails; null when emptied): kept out of the buildings' way.
-     */
+    /** The GeoJSON MapSurface gives a source (its trails; null when emptied): kept out of the buildings' way. */
     fun setLines(name: String, geojson: String?) {
         if (released || lines[name] == geojson) return
         if (geojson == null) lines.remove(name) else lines[name] = geojson
+        refreshLines()
+    }
+
+    /** Where the journey lies open on the ground (longitude, latitude… of each line): the buildings let it be seen. */
+    fun setRoute(open: List<DoubleArray>) {
+        if (released || (open.isEmpty() && route.isEmpty())) return
+        route = open
+        refreshLines()
+    }
+
+    private fun refreshLines() {
         val all = lines.values.toList()
+        val journey = route
         linesJob?.cancel()
         linesJob = scope.launch {
-            val parsed = withContext(Dispatchers.Default) { all.flatMap { CityRoute.parse(it) } }
+            val parsed = withContext(Dispatchers.Default) { journey + all.flatMap { CityRoute.parse(it) } }
             shared.route = parsed
             shared.routeVersion.incrementAndGet()
             repaint()
@@ -501,8 +513,8 @@ internal object CityLayerPlace {
 
     class Place(val above: String?, val below: String?)
 
-    /** The topmost of the route's lines (MapStyles.routeLines): the buildings are see-through over the route. */
-    const val ROUTE_TOP = "walk-covered"
+    /** Where the engine's journey lies on what MapLibre has on the ground: the buildings are see-through over it. */
+    const val ROUTE_TOP = EnginePictures.ROUTE
 
     /**
      * Over the route's lines and under every name. A style without them: over the block extrusions, else under the

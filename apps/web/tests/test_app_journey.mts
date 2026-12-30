@@ -13,6 +13,7 @@ import {
   SRC_URL,
   anyProxy,
   assert,
+  deepEq,
   defer,
   eq,
   fakeClassList,
@@ -586,7 +587,7 @@ await testAsync('saved-places-ui: bookmark saving, removal, cap, expiry, delay e
   );
 });
 
-await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels & skiSeason', async () => {
+await testAsync('live-engine say, journey-actions copy, journey-map records & skiSeason', async () => {
   let now = 1_000_000_000_000;
   const said: string[] = [],
     journeyLs = { list: false, steps: [] as object[] },
@@ -912,90 +913,67 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
     ),
   );
 
-  const edge = (8531 / 16384) * 360 - 180,
-    path: LngLat[] = [
-      [edge - 0.001, 46.95],
-      [edge, 46.95],
-      [edge + 0.001, 46.95],
+  const path: LngLat[] = [
+      [7.44, 46.95],
+      [7.45, 46.95],
+      [7.46, 46.95],
+    ],
+    walk = path.slice(0, 2),
+    ridden = path.slice(1);
+  const sent: Record<string, unknown[]> = {},
+    zoomed: (() => void)[] = [];
+  let zoom = 17,
+    open: LngLat[][] | null = null;
+  const steps = [{ type: 'walk' }, { type: 'ride', path, stops: [] }],
+    legs = [
+      { step: 0, kind: 'walk', path: walk },
+      { step: 1, kind: 'ride', path, ride: { legs: [], stops: [1] } },
     ];
-  const journeyRailParts = new WeakMap<LngLat[], { under: boolean }[]>(),
-    events = new Map<string, (e?: unknown) => void>();
-  let scheduled: (() => void) | undefined,
-    writes = 0,
-    reads = 0,
-    moving = true;
-  const rail = (tunnel: boolean, coords: LngLat[]) => ({
-    properties: { class: 'rail', brunnel: tunnel ? 'tunnel' : '' },
-    geometry: { type: 'LineString', coordinates: coords },
-  });
-  const tile = (key: string, feats: ReturnType<typeof rail>[], z = 14) => ({
-    tileID: { canonical: { key, z, x: (key === 'first' ? 8530 : 8531) >> (14 - z), y: 5766 >> (14 - z) } },
-    querySourceFeatures: (out: ReturnType<typeof rail>[]) => (reads++, out.push(...feats)),
-  });
-  const tiles = [tile('first', [rail(false, path.slice(0, 2))])];
-  const map = {
-    setMaxBounds: nothing,
-    on: (e: string, fn: () => void) => events.set(e, fn),
-    getZoom: () => 16,
-    isMoving: () => moving,
-    style: {
-      tileManagers: {
-        'base_v1.0.0': { getRenderableIds: () => tiles.map((_, i) => i), getTileByID: (i: number) => tiles[i] },
-      },
-      projection: {},
-    },
-    getBounds: () => ({ getWest: () => 7.43, getEast: () => 7.45, getSouth: () => 46.94, getNorth: () => 46.96 }),
-    querySourceFeatures: () =>
-      tiles.flatMap((t) => {
-        const out: ReturnType<typeof rail>[] = [];
-        t.querySourceFeatures(out);
-        return out;
-      }),
-  };
-  await withGlobals(
-    { document: { getElementById: () => ({}) }, window: { setTimeout: (fn: () => void) => ((scheduled = fn), 1) } },
-    () =>
-      withMocks(
+  await withGlobals({ document: { getElementById: () => ({}) } }, () =>
+    withMocks(
+      [
         [
-          ['map.ts', { map, MAP_BOUNDS: [] }],
-          [
-            'state.ts',
-            {
-              searchState: {},
-              tracking: {},
-              journey: { steps: [{ type: 'ride', path, stops: [], s: { legs: [{ line: { mode: Mode.TRAM } }] } }] },
+          'map.ts',
+          {
+            map: {
+              setMaxBounds: nothing,
+              getZoom: () => zoom,
+              on: (e: string, fn: () => void) => void (e === 'zoomend' && zoomed.push(fn)),
             },
-          ],
-          ['journey-steps.ts', { journeyRailParts, routeLegs: () => [{ step: 0, kind: 'ride', path }] }],
-          ['transit.ts', { transit: (key: string) => void (key === 'route' && writes++) }],
-          ['station-walk.ts', { s3Plan: () => null }],
-          ['settings.ts', { SETTINGS: { prefs: () => ({ stations3dMap: true }), onChange: () => 0 } }, SRC_URL],
+            MAP_BOUNDS: [],
+          },
         ],
-        async () => {
-          const { setRoute } = await import(new URL('journey-map.ts?t6', APP_URL).href);
-          const flush = () => {
-            const fn = scheduled;
-            scheduled = undefined;
-            fn?.();
-          };
-          Object.assign(map, { getStyle: () => null });
-          setRoute([{ type: 'ride', path, stops: [], s: { legs: [{ line: { mode: Mode.TRAM } }] } }]);
-          flush();
-          eq(writes, 1);
-          tiles.push(tile('next', [rail(true, path.slice(1))]));
-          events.get('sourcedata')!({ sourceId: 'base_v1.0.0', tile: tiles[1] });
-          flush();
-          assert(journeyRailParts.get(path)?.some((p) => p.under) && writes === 2, 'tunnel while moving');
-          moving = false;
-          events.get('moveend')!();
-          flush();
-          eq([reads, writes], [2, 2]);
-          tiles.push(tile('parent', [], 13));
-          events.get('sourcedata')!({ sourceId: 'base_v1.0.0', tile: tiles[2] });
-          flush();
-          eq([reads, writes], [3, 2]);
-        },
-      ),
+        ['state.ts', { searchState: {}, tracking: {}, journey: { steps, step: 1 } }],
+        [
+          'journey-steps.ts',
+          { routeLegs: (s: unknown[]) => (s.length ? legs : []), mapWords: () => ({ platform: 'Gleis' }) },
+        ],
+        [
+          'transit.ts',
+          { transit: (key: string, value: unknown) => void (sent[key] ??= []).push(value), openRides: () => open },
+        ],
+        ['station-walk.ts', { s3Plan: () => null }],
+        ['settings.ts', { SETTINGS: { prefs: () => ({ stations3dMap: true }), onChange: () => 0 } }, SRC_URL],
+      ],
+      async () => {
+        const { setRoute, previewRoute, ROUTE } = await import(new URL('journey-map.ts?t6', APP_URL).href);
+        setRoute(steps);
+        deepEq([sent.route, sent.words], [[legs], [{ platform: 'Gleis' }]]);
+        // (houses make way for the whole line until the engine says where it is in a tunnel, and then for the open rest)
+        deepEq(ROUTE.paths, [walk, path]);
+        open = [ridden];
+        deepEq(ROUTE.paths, [walk, ridden]);
+        eq(ROUTE.paths, ROUTE.paths);
+        // From further away the tunnels are the engine's to hide: the route is not told again.
+        zoom = 13;
+        zoomed.forEach((fn) => fn());
+        deepEq([sent.quiet, sent.route.length], [[true], 1]);
+        previewRoute(steps);
+        deepEq((sent.route.at(-1) as typeof legs)[1].ride, { legs: [], stops: [] });
+        setRoute([]);
+        deepEq([ROUTE.paths, sent.route.at(-1)], [[], []]);
+      },
+    ),
   );
 
   await (await import('../src/rules.ts')).loadRules();

@@ -17,7 +17,6 @@ internal data class SignText(
     val platform: String = "Platform",
     val bay: String = "Bay",
     val pier: String = "Pier",
-    val stop: String = "Stop",
 )
 
 internal data class RouteInput(
@@ -27,7 +26,6 @@ internal data class RouteInput(
     val activeLeg: Int?,
     val labels: SignText,
     val profiles: List<StationProfile> = emptyList(),
-    val tunnels: TunnelNetwork? = null,
     val friend: Journey? = null,
 )
 

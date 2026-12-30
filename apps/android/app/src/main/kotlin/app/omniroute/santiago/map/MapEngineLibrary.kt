@@ -25,6 +25,9 @@ internal object MapEngineLibrary {
 
     external fun showOn(map: Long, surface: Surface?): Boolean
 
+    /** The signs on a surface of their own, which is clear where there are none; null: with the ground. */
+    external fun showAbove(map: Long, surface: Surface?): Boolean
+
     external fun resize(map: Long, width: Double, height: Double, ratio: Double)
 
     external fun style(map: Long, style: String): Boolean
@@ -34,6 +37,9 @@ internal object MapEngineLibrary {
     external fun hit(map: Long, channel: String, x: Double, y: Double): ByteArray?
 
     external fun frame(map: Long, now: Double): Boolean
+
+    /** After [frame]: not only the signs look unlike those of the frame before. */
+    external fun groundChanged(map: Long): Boolean
 
     external fun ask(map: Long, what: IntArray): String?
 

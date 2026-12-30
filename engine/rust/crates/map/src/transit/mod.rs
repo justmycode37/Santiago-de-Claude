@@ -7,12 +7,18 @@ use glam::DVec2;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
+mod caption;
 mod paint;
+mod rails;
 mod route;
 mod stops;
+mod trip;
 mod tunnel;
+use caption::Tier;
 use paint::{art, Art, Icon, Mark, Rect, Scene};
-use route::{Leg, Progress, Route};
+use rails::{Known, Rails};
+use route::{Ground, Leg, Progress, Route};
+use trip::{Told, Words};
 
 type Point = [f64; 2];
 fn valid([x, y]: Point) -> bool {
@@ -37,6 +43,12 @@ struct Pin {
     selected: bool,
     movable: bool,
     count: usize,
+    /// Words for what it is, in the languages its name may be in; the last one stands in for a name it lacks.
+    kinds: Vec<String>,
+    #[serde(skip)]
+    caption: String,
+    #[serde(skip)]
+    tier: Tier,
     #[serde(skip)]
     art: Art,
     #[serde(skip)]
@@ -47,6 +59,7 @@ fn ready(mut pins: Vec<Pin>) -> Vec<Pin> {
     pins.retain(|p| valid(p.at));
     for p in &mut pins {
         p.art = art(&p.glyph);
+        (p.caption, p.tier) = caption::of(&p.name, &p.kinds);
         p.place = world(p.at);
     }
     pins
@@ -59,6 +72,18 @@ struct Stops {
     open: String,
     platform: String,
     hidden: Vec<String>,
+    /// A station's own mark opens nothing now: a tap goes through to what lies there.
+    still: bool,
+}
+
+/// Where controls of the host lie over the map: no name is written there.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Avoid {
+    /// From the left, the top, the right and the bottom, however the camera is set.
+    edges: [f64; 4],
+    /// Left, top, right, bottom.
+    boxes: Vec<Rect>,
 }
 
 #[derive(Deserialize)]
@@ -70,7 +95,8 @@ enum Update {
     Places(Vec<Pin>),
     Events(Vec<Pin>),
     Endpoints(Vec<Pin>),
-    Route(Vec<Leg>),
+    Route(Told),
+    Words(Words),
     Progress(Progress),
     Location(Option<Point>),
     Drag(Option<Pin>),
@@ -79,6 +105,7 @@ enum Update {
     /// A journey is looked at as a whole.
     Quiet(bool),
     Cover(Cover),
+    Avoid(Avoid),
     /// The host draws the lines on a ground of its own.
     Laid(bool),
 }
@@ -100,6 +127,8 @@ pub struct Transit {
     events: Vec<Pin>,
     endpoints: Vec<Pin>,
     route: Route,
+    known: Known,
+    words: Words,
     progress: Progress,
     location: Option<Point>,
     drag: Option<Pin>,
@@ -107,6 +136,7 @@ pub struct Transit {
     reduced: bool,
     quiet: bool,
     cover: Cover,
+    avoid: Avoid,
     laid: bool,
     hits: Vec<Hit>,
     sides: FxHashMap<String, usize>,
@@ -133,6 +163,10 @@ struct Hit {
 impl Hit {
     fn new(kind: &'static str, id: &str, at: Point, name: &str) -> Self {
         Self { kind, id: id.into(), at, name: name.into(), spoken: name.into(), ..Self::default() }
+    }
+    /// The mark of a whole station, not of a platform.
+    fn is_station(&self) -> bool {
+        self.kind == "stop" && self.edge.is_none()
     }
     fn distance(&self, p: DVec2) -> f64 {
         self.label.map_or(f64::INFINITY, |r| r.distance(p)).min(self.rect.distance(p))
@@ -207,7 +241,12 @@ impl Transit {
             Update::Places(p) => self.places = ready(p),
             Update::Events(p) => self.events = ready(p),
             Update::Endpoints(p) => self.endpoints = ready(p),
-            Update::Route(legs) => self.route = Route::build(legs),
+            Update::Route(told) => {
+                let mut legs = told.legs();
+                self.known.of(Rails::all(), &mut legs);
+                self.route = Route::build(legs);
+            }
+            Update::Words(w) => self.words = w,
             Update::Progress(p) => self.progress = p,
             Update::Location(p) => self.location = p.filter(|p| valid(*p)),
             Update::Drag(p) => self.drag = p.and_then(|p| ready(vec![p]).pop()),
@@ -215,6 +254,7 @@ impl Transit {
             Update::Reduced(b) => self.reduced = b,
             Update::Quiet(b) => self.quiet = b,
             Update::Cover(c) => self.cover = c,
+            Update::Avoid(a) => self.avoid = a,
             Update::Laid(b) => self.laid = b,
         }
         true
@@ -248,7 +288,9 @@ impl Transit {
         let mut scene = Scene::new(&v);
         // (its lines lie on the ground, under the names and what the host builds there)
         pen.below = true;
-        self.route.draw(&v, pen, &mut scene, &self.progress, &self.endpoints, !self.laid);
+        let ground = if self.quiet { Ground::Whole } else { Ground::Tunnels };
+        let ground = (!self.laid).then_some(ground);
+        self.route.draw(&v, pen, &mut scene, &self.progress, &self.endpoints, &self.words, ground);
         pen.below = false;
         // (your own dot is mark enough while you stand at the start)
         let own = |at: Point| self.location.is_some_and(|q| metres(q, at) <= 60.);
@@ -336,13 +378,14 @@ impl Transit {
                 mark.hit = Some(hit);
                 mark.selected = active;
                 if named {
-                    mark.label(&pin.name, if active || kind == "endpoint" { 14. } else { 12. });
+                    mark.label(&pin.caption, if active || kind == "endpoint" { 14. } else { 12. });
+                    (mark.tier, mark.glyph) = (pin.tier, &pin.glyph);
                 }
                 scene.marks.push(mark);
             }
         }
         self.selected = chosen;
-        self.hits = scene.draw(pen, &mut self.sides);
+        self.hits = scene.draw(pen, &mut self.sides, &self.avoid);
         animating
     }
 
@@ -355,7 +398,7 @@ impl Transit {
             .hits
             .iter()
             // (it is there to be read, not to be tapped)
-            .filter(|h| h.kind != "change")
+            .filter(|h| h.kind != "change" && !(self.filter.still && h.is_station()))
             .filter_map(|h| {
                 let d = h.distance(p);
                 (d <= if h.movable { 15. } else { 12. }).then_some((h, d, h.rect.center().distance(p)))
@@ -371,6 +414,8 @@ impl Transit {
             });
         let mut hit = serde_json::to_value(h).ok()?;
         hit["distance"] = d.into();
+        // (what drives by there may come before it)
+        hit["station"] = h.is_station().into();
         if ambiguous {
             hit["kind"] = "zoom".into();
         }
@@ -387,6 +432,15 @@ impl crate::layers::Layer for Transit {
     }
     fn hit(&self, p: DVec2) -> Option<String> {
         self.pick(p)
+    }
+    fn tell(&self, part: &str) -> Option<String> {
+        let rides_only = match part {
+            "lines" => false,
+            "rides" => true,
+            _ => return None,
+        };
+        let (width, lines) = self.route.open(rides_only);
+        Some(serde_json::json!({ "width": width, "lines": lines }).to_string())
     }
 }
 

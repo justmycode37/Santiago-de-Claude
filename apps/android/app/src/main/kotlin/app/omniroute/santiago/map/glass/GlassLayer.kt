@@ -290,8 +290,8 @@ internal class GlassLayer(
     }
 
     /**
-     * A gesture moved the camera (main thread, a move, scale, rotate or shove callback, which MapLibre calls right
-     * after it changed the camera and before any frame drew that). One atomic read while a frame is already asked for.
+     * The camera moved (main thread, right after MapLibre's was set to the engine's and before any frame drew that).
+     * One atomic read while a frame is already asked for.
      */
     fun inputMoved() {
         val owner = installed ?: return
