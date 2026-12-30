@@ -8,7 +8,7 @@ private extension PagePaths {
     mutating func open(_ route: Route, needsMap: Bool, on page: AppPage) -> AppPage {
         dispatch(on: page, kind: { _ in needsMap ? .mapOnly : .other }) { .open(card: $0(route)) }.state.page
     }
-    mutating func moveFromMap(to page: AppPage, _ goes: (Route) -> Bool) {
+    mutating func moveFromMap(to page: AppPage, _ goes: @escaping (Route) -> Bool) {
         dispatch(on: .map, kind: { goes($0) ? .other : .mapOnly }) { _ in .fromMap(target: page) }
     }
     mutating func moveToMap(from page: AppPage) {
