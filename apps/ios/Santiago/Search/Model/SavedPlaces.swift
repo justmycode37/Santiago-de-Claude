@@ -114,7 +114,8 @@ nonisolated struct SavedLog: Sendable {
     func matching(_ typed: String, _ n: Int, roleNames: [SavedRole: String] = [:]) -> [SavedPlace] {
         let rows = list.map { e in
             let role = e.role == .fav ? "" : "\(e.role.rawValue) \(roleNames[e.role] ?? "")"
-            return HistoryRules.Row(title: [role, e.name ?? "", e.p.title].joined(separator: " "))
+            let title = [role, e.name ?? "", e.p.title].joined(separator: " ")
+            return HistoryRules.Row(title: title, t: nil, s: nil)
         }
         return HistoryRules.select(rows, text: typed, limit: n).map { list[$0] }
     }

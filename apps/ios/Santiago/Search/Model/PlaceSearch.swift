@@ -109,7 +109,8 @@ nonisolated struct PlaceSearch: Sendable {
     }
 
     private struct Lookup: Encodable {
-        var text: String, publicMap: Bool, radiusKm: Double, area: Bool, named: Int?
+        var text: String, publicMap: Bool, radiusKm: Double, area: Bool
+        var named: Int?
     }
     private struct Request: Decodable {
         var q: String, limit: UInt32, tags: [String]?, named: UInt32?, radius: UInt32?

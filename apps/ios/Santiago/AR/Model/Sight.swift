@@ -128,7 +128,9 @@ nonisolated final class Sight: Sendable {
             var planned: Bool, pickup: Bool, departs: Bool, servesTo: Bool?
             var live: Bool, etaS: Double?, state: String?
         }
-        var at: Double?, complete: Bool, runs: [Run]
+        let at: Double?
+        let complete: Bool
+        let runs: [Run]
     }
     /// For each departure a name of what its display shows, the same for the same display.
     struct Displays: Decodable { var displays: [String?] }

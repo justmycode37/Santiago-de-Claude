@@ -15,7 +15,7 @@ nonisolated struct VehicleTrack: Encodable {
         var from: Double, to: Double, there: Double, deep: Bool, turn: Double, right: [Double]
     }
     struct Meeting: Decodable {
-        var a: Contact?, b: Contact?, ahead: Bool
+        let a: Contact?, b: Contact?, ahead: Bool
     }
     func meeting(_ other: VehicleTrack) -> Meeting? {
         Rules.ask(.vehicleMap, ["meeting": [self, other]])

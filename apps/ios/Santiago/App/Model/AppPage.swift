@@ -22,7 +22,7 @@ nonisolated struct PagePaths<Route: Hashable>: Equatable {
     @discardableResult
     mutating func dispatch(
         on page: AppPage, origin: AppPage? = nil,
-        kind: (Route) -> AppWire.Screen,
+        kind: @escaping (Route) -> AppWire.Screen,
         event: ((Route) -> AppWire.Card) -> AppWire.Event
     ) -> AppWire.Update {
         var entries: [Route] = []
@@ -58,7 +58,7 @@ nonisolated struct PagePaths<Route: Hashable>: Equatable {
         everywhere.contains(where: isIt) && !now.everywhere.contains(where: isIt)
     }
 
-    mutating func keepOne(since old: PagePaths, _ isIt: (Route) -> Bool) {
+    mutating func keepOne(since old: PagePaths, _ isIt: @escaping (Route) -> Bool) {
         let previous = AppPage.allCases.map { old[$0].contains(where: isIt) }
         dispatch(on: .now, kind: { isIt($0) ? .results : .other }) { _ in .reconcile(previous: previous) }
     }

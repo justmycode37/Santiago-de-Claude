@@ -321,7 +321,6 @@ final class TrainFormationTests: XCTestCase {
 
     /// An engine that answers as told and counts the questions.
     nonisolated private final class Engine: TrainEngine, @unchecked Sendable {
-        var isOff = false
         private let lock = NSLock() // (asked from several tasks at once)
         private(set) var asked = 0
         var answer: Result<Kante_V1_Formation, Error> = .failure(URLError(.timedOut))
@@ -508,6 +507,13 @@ final class TrainFormationTests: XCTestCase {
         XCTAssertEqual(c.missing, .noFormation)
         XCTAssertNil(c.coaches)
         XCTAssertFalse(c.retry)
+    }
+
+    func testDisabledFormationServiceDoesNotRetry() async {
+        let store = TrainFormationStore(engine: KanteClient(baseURL: nil))
+        let answer = await store.load(train("10"))
+        XCTAssertEqual(answer.missing, .nokey)
+        XCTAssertFalse(answer.retry)
     }
 
     func testWhyThereIsNoFormation() async {

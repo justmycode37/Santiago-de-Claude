@@ -106,7 +106,8 @@ nonisolated struct SavedJourneyLog: Sendable {
 
     private struct Book: Encodable {
         let format = "ios"
-        var op: String, raw: String?, now: Double?, wall: Double?, id: String?
+        var op: String
+        var raw: String?, now: Double?, wall: Double?, id: String?
         var trip: SharedJourney?, replacement: SharedJourney?, before: SavedJourney?, item: SavedJourney?
         var dep: Int?, arr: Int?, plan: KeptJourney?
     }

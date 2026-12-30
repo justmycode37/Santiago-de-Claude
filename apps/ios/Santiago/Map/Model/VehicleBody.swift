@@ -43,7 +43,7 @@ nonisolated final class VehicleBodies {
         var f: Double, len: Double, wayLen: Double, parts: [Double], gap: Double
     }
     struct Ride: Decodable {
-        var behind: Int?, now: Int, next: Int?, length: Double, back: Double
+        let behind: Int?, now: Int, next: Int?, length: Double, back: Double
         func resolve(_ paths: HopPaths, _ mode: Kante_V1_Mode) -> RideWay? {
             guard let path = paths.registered[now] else { return nil }
             return RideWay(
@@ -69,7 +69,8 @@ nonisolated final class VehicleBodies {
         var cars: [(CLLocationCoordinate2D, CLLocationCoordinate2D)], along: [(Double, Double)], seen: Range<Int>
     }
     struct Request: Encodable {
-        var plan: Plan, back: Double, ahead: Double, aside: Double, cut: [Double]?, look: Double?
+        var plan: Plan, back: Double, ahead: Double, aside: Double
+        var cut: [Double]? = nil, look: Double? = nil
     }
 
     func plan(_ v: VehicleHop, share: Double, length: Double, before: VehicleHop?, make: VehicleMake? = nil) -> Plan {

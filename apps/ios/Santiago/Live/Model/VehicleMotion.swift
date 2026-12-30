@@ -292,7 +292,8 @@ nonisolated enum VehicleMotion {
 
     private struct SamplePoint: Encodable {
         var from: [Double], to: [Double], point: [Double]?, f: Double, way: VehicleBodies.Way?
-        var behind: VehicleBodies.Way?, ahead: VehicleBodies.Way?, mode: Int
+        var behind: VehicleBodies.Way? = nil, ahead: VehicleBodies.Way? = nil
+        var mode: Int
         init(_ v: VehicleHop, _ f: Double, _ paths: HopPaths) {
             from = place(v.from)
             to = place(v.to)
@@ -444,7 +445,7 @@ nonisolated enum VehicleMotion {
     }
 
     private struct Schedule: Encodable {
-        var now: Double, dep: Double, arr: Double, anchor: [Double]?, motion: HopMotion?, run: Int?
+        var now: Double, dep: Double, arr: Double, anchor: [Double]? = nil, motion: HopMotion?, run: Int?
 
         init(_ motion: HopMotion?, duration: Double, share: Double) {
             (now, dep, arr, anchor, self.motion) = (0, 0, duration, [0, share], motion)
@@ -492,11 +493,12 @@ nonisolated enum VehicleMotion {
     }
 
     struct Picture {
-        var old: Shown?, hop: VehicleHop, dt: Double
+        var old: Shown? = nil
+        var hop: VehicleHop, dt: Double
     }
     private struct Frame: Encodable {
         var hop: Hop, time: Schedule, dt: Double, rail: Bool, snap = false
-        var previous: Previous?, replacement: Replacement?
+        var previous: Previous? = nil, replacement: Replacement? = nil
 
         init(_ p: Picture, _ now: Double, _ paths: HopPaths) {
             let v = p.hop

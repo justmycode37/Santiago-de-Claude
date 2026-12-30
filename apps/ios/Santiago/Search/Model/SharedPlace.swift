@@ -23,7 +23,7 @@ nonisolated struct SharedPlace: Equatable, Sendable {
             let site = SharedPlace.webApp
             let server = OwnServer.address
         }
-        struct Answer: Decodable { var place: Result?, inside: Bool }
+        struct Answer: Decodable { let place: Result?, inside: Bool }
         guard let answer: Answer = Rules.ask(.incoming, ["resolve": Resolve(fields: shared)]),
               let p = answer.place else { return nil }
         at = p.at.map { LatLon(lat: $0[1], lon: $0[0]) }

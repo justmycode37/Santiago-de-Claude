@@ -45,7 +45,7 @@ nonisolated final class VehicleLayout {
         /// Each part's rear and front; nil where the way it lies on is not known: a dot.
         var cars: [(CLLocationCoordinate2D, CLLocationCoordinate2D)]?
         /// The ways it lies on, and how many metres along them each part's rear and front are: what its heights are asked by (`RideHeights`).
-        var ride: RideWay?, along: [(Double, Double)] = []
+        var ride: RideWay? = nil, along: [(Double, Double)] = []
         /// The parts to be seen: of a long train that would lie in another one some are left out at an end.
         var seen = 0 ..< 0
         /// The middle of it as it is drawn: that may be elsewhere than its times say (`VehicleBodies.place`).
@@ -89,7 +89,7 @@ nonisolated final class VehicleLayout {
     private struct Held {
         var back: Double, speed: Double, inset: Double, aside: Double, len: Double
         /// Of a bus: the heights of its ways, which know where it has to drive beside them to be on a bridge's deck, and how much of that it does, 0…1: none of it on the flat map.
-        var deck: Deck?, share = 0.0
+        var deck: Deck? = nil, share = 0.0
         /// Metres to the right at a metre of the ways it lies on.
         func pull(_ metres: Double, on ride: RideWay?, _ now: Double) -> Double {
             guard share > 0, let deck, deck.heights.hasAside, let on = deck.ahead(of: ride) else { return 0 }
@@ -472,7 +472,7 @@ nonisolated final class VehicleLayout {
     /// The line a bus drives, with a point every 5 m where it is pulled onto a deck.
     private func onDeck(_ lie: VehicleBodies.Lie, _ h: Held?, _ now: Double) -> [CLLocationCoordinate2D] {
         guard let h, h.share > 0, h.deck?.heights.hasAside == true else { return lie.points }
-        struct Samples: Encodable { var points: [[Double]], pull: [Double]? }
+        struct Samples: Encodable { var points: [[Double]], pull: [Double]? = nil }
         var samples = Samples(points: lie.points.map(VehicleBodies.point))
         guard let metres: [Double] = Rules.ask(.vehicleMap, ["deck": samples]),
               h.isPulled(from: lie.rear, to: lie.rear + metres.last!, on: lie.ride) else { return lie.points }
@@ -502,7 +502,8 @@ nonisolated final class VehicleLayout {
     }
     private struct Level: Encodable { var sea: Double?, under: Bool }
     private struct Batch: Encodable {
-        var clock: Double, items: [Row], state: String?, levels: [[Level]]?, check = true, draw = true
+        var clock: Double, items: [Row], state: String?
+        var levels: [[Level]]? = nil, check = true, draw = true
     }
     private struct Answer: Decodable {
         var checks: [[Probe]]?, state: String?, rows: [Position]?

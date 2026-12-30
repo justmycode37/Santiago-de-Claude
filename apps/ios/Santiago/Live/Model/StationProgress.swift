@@ -291,7 +291,8 @@ nonisolated struct StationProgress: Sendable {
         var elsewhere: Double?, isOn: Bool, toldAt: Double?
     }
     private struct Locate: Encodable {
-        var graph: Graph?, id: UInt64?, state: State, line: RouteInput?, last: Hit?, level: Double
+        var graph: Graph? = nil
+        var id: UInt64?, state: State, line: RouteInput?, last: Hit?, level: Double
         var fix: [Double], acc: Double, z: Double?, sensor: Sensor?, along: Double, stepsThen: Int?
         var steppedAt: Double?, seenAt: Double?, now: Double, heard: Bool, there: Bool, told: [Double]?
     }

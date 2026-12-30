@@ -31,8 +31,9 @@ nonisolated struct RideTrack: Sendable {
         step: Double = WayHeights.step
     ) {
         struct Request: Encodable {
-            var id: UInt32?, line: RailLine, step: Double, mode: Int
-            var tunnels: [Bool]?, gaps: [Bool]?
+            var id: UInt32? = nil
+            var line: RailLine, step: Double, mode: Int
+            var tunnels: [Bool]? = nil, gaps: [Bool]? = nil
         }
         struct Profile: Decodable {
             var places: [RailPoint], toward: [SIMD2<Double>], sea: [Double?], kinds: [UInt8], points: [Int32]

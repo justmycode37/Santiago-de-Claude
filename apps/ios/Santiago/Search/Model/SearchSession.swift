@@ -138,7 +138,7 @@ final class SearchSession {
     @ObservationIgnored private var canSubmit = false
 
     func accepts(_ id: Int, _ q: String) -> Bool {
-        SearchFlow.response(.init(ticket: id, current: searchID, scope: q, active: text))?.accept == true
+        SearchFlow.response(.init(ticket: id, current: searchID, scope: q, active: text, progress: nil))?.accept == true
     }
 
     init(field: SearchField = .to, env: SearchEnvironment) {

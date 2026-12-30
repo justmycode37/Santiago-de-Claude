@@ -2,13 +2,10 @@ import Foundation
 
 /// Where a formation comes from: the engine (`KanteClient`), or a stand-in in tests.
 nonisolated protocol TrainEngine: Sendable {
-    /// No engine is configured.
-    var isOff: Bool { get }
     func formation(evu: String, day: String, train: String) async throws -> Kante_V1_Formation
 }
 
 nonisolated extension KanteClient: TrainEngine {
-    var isOff: Bool { baseURL == nil }
     func formation(evu: String, day: String, train: String) async throws -> Kante_V1_Formation {
         var req = Kante_V1_FormationRequest()
         req.evu = evu; req.date = day; req.train = train
@@ -109,7 +106,6 @@ nonisolated final class TrainFormationStore: Sendable {
     }
 
     private func fromEngine(_ evu: String, _ day: String, _ number: String) async -> Got {
-        if engine.isOff { return Got(missing: .nokey) }
         do { return Got(formation: try await engine.formation(evu: evu, day: day, train: number)) }
         catch let e as KanteError {
             switch e.code {
