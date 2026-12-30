@@ -1,6 +1,8 @@
 package app.omniroute.santiago.transfers
 
 import app.omniroute.santiago.journeys.swissDate
+import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.stations.Station3D
@@ -18,17 +20,34 @@ import kante.v1.Walk
 import kotlin.math.abs
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import org.json.JSONObject
 
-internal fun PlanOptions.stationPrefs(departure: Int) =
-    StationRouter.Prefs(
-        stepFree = stairs == Stairs.STAIRS_NEVER || wheelchair,
-        fewerStairs = stairs == Stairs.STAIRS_AVOID,
-        noEscalators = hasEscalators() && !escalators,
+internal fun PlanOptions.stationPrefs(departure: Int): StationRouter.Prefs {
+    val speed = walkSpeed.takeIf { hasWalkSpeed() && it in 0.4f..3f }
+    val raw =
+        JSONObject()
+            .put("walkKmh", speed?.let { it * 3.6 })
+            .put("stepFree", stairs == Stairs.STAIRS_NEVER)
+            .put("fewerStairs", stairs == Stairs.STAIRS_AVOID)
+            .put("noEscalators", hasEscalators() && !escalators)
+            .put("wheelchair", wheelchair)
+    val resolved =
+        checkNotNull(Rules.ask(RuleName.PREFERENCES, JSONObject().put("saved", raw)) as? JSONObject) {
+            "Station routing requires the local Rust preferences"
+        }
+    val effective = resolved.getJSONObject("effective")
+    // Recover the exact pace behind a rounded PlanOptions speed, keeping custom speeds intact.
+    val preset = resolved.getJSONObject("options").getDouble("walkSpeed").toFloat()
+    return StationRouter.Prefs(
+        stepFree = effective.getBoolean("stepFree"),
+        fewerStairs = effective.getBoolean("fewerStairs"),
+        noEscalators = effective.getBoolean("noEscalators"),
         wheelchair = wheelchair,
         walkKmh =
-            walkSpeed.takeIf { hasWalkSpeed() && it in 0.4f..3f }?.let { it * 3.6 } ?: StationRouter.Time.WALK_KMH,
+            if (speed != null && speed != preset) speed * 3.6 else resolved.getJSONObject("saved").getDouble("walkKmh"),
         day = swissDate(departure).toString(),
     )
+}
 
 internal sealed interface StationDecision
 
@@ -50,7 +69,10 @@ internal fun Station3D.Model.streetJoin(point: Coord, day: String): Endpoint.Pos
     val at = toLocal(point.lat, point.lon)
     val prepared = StationRouter.prepare(this)
     val hit = prepared.rules.snap(at, null, day) ?: return null
-    if (prepared.kind[hit.edge] != StationRouter.WALK || abs(hit.point.level) >= .01 || hit.dist <= 2.0) return null
+    if (prepared.kind[hit.edge] != StationRouter.WALK || abs(hit.point.level) >= .01) return null
+    val link = JSONObject().put("platform", false).put("gapM", hit.dist)
+    if ((Rules.ask(RuleName.WAYS, JSONObject().put("street", link)) as? JSONObject)?.optBoolean("join") != true)
+        return null
     return Endpoint.Position(hit.point.xy, hit.point.level)
 }
 
@@ -69,11 +91,16 @@ internal class StationPaths(
         }
     }
 
-    // Only an actual boarding edge locates the traveller along a numbered platform.
-    private fun Quay.numbered() =
-        stationRef()?.let {
-            End(Endpoint.Stop(it), spot = pos.takeIf { hasPos() && precision == QuayPrecision.QUAY_PRECISION_EDGE })
-        }
+    private fun facts(q: Quay?, outside: Boolean) =
+        JSONObject()
+            .put("key", q?.stationUic()?.let(byUic::get))
+            .put("platform", q?.stationRef() != null)
+            .put("position", q?.hasPos() == true)
+            .put("edge", q?.precision == QuayPrecision.QUAY_PRECISION_EDGE)
+            .put("outside", outside || q?.hasPos() == true)
+
+    private fun Quay.numbered(source: String) =
+        stationRef()?.let { End(Endpoint.Stop(it), spot = pos.takeIf { source == "spot" }) }
 
     private data class Query(val key: String, val from: End, val to: End, val prefs: StationRouter.Prefs)
 
@@ -90,13 +117,14 @@ internal class StationPaths(
     ): StationDecision? {
         val from = before?.quay
         val to = after?.quay
-        val ka = from?.stationUic()?.let(byUic::get)
-        val kb = to?.stationUic()?.let(byUic::get)
-        val key = kb ?: ka ?: return null
-        val a = from?.takeIf { ka == key }
-        val b = to?.takeIf { kb == key }
-        val start = a?.numbered()
-        val finish = b?.numbered()
+        val ends =
+            JSONObject().put("from", facts(from, original.from.hasPos())).put("to", facts(to, original.to.hasPos()))
+        val selection = Rules.ask(RuleName.WAYS, JSONObject().put("transfer", ends)) as? JSONObject ?: return null
+        val key = selection.getString("key")
+        val a = from.takeUnless { selection.getString("from") == "outside" }
+        val b = to.takeUnless { selection.getString("to") == "outside" }
+        val start = a?.numbered(selection.getString("from"))
+        val finish = b?.numbered(selection.getString("to"))
         // A platform pair occurs repeatedly in a batch. A cache hit avoids
         // even loading the model, which may already have been evicted.
         if (start != null && finish != null) {
@@ -104,11 +132,6 @@ internal class StationPaths(
             val known = Query(key, start, finish, prefs)
             if (known in routes) return routes[known]
         }
-        if (
-            a == null && from?.hasPos() != true && !original.from.hasPos() ||
-                b == null && to?.hasPos() != true && !original.to.hasPos()
-        )
-            return null
         val model = load(key)?.takeIf { it.key == key } ?: return null
         currentCoroutineContext().ensureActive()
         val first = start ?: a?.let { model.unnumbered(it) ?: return null }
@@ -212,14 +235,22 @@ internal class StationPaths(
             StationRouter.route(model, query.from.inModel(model), query.to.inModel(model), query.prefs) ?: return null
         // An incomplete route can end before the actual platform, so read
         // its warning before requiring both graph endpoints to be present.
-        if (route.blocked) {
+        val path =
+            JSONObject()
+                .put("blocked", route.blocked)
+                .put("same", route.same)
+                .put("points", route.points.size)
+                .put("relaxed", route.relaxed.isNotEmpty())
+                .put("withNotice", false)
+        val choice = Rules.ask(RuleName.WAYS, JSONObject().put("path", path))
+        if (choice == "closed") {
             // A route notice can describe a partial path through closed
             // space. Only its closure facts apply to the engine walk kept.
             val facts =
                 route.closed.mapNotNull { it.note?.takeIf(String::isNotBlank) }.distinct().take(2).joinToString(" ")
             return StationWarning(facts.ifBlank { "A closure affects this station walk." })
         }
-        if (route.relaxed.isNotEmpty())
+        if (choice == "warning")
             return StationWarning(
                 when {
                     query.prefs.wheelchair ->
@@ -230,7 +261,7 @@ internal class StationPaths(
                 },
             )
         if (
-            route.points.isEmpty() ||
+            choice != "walk" ||
                 !query.from.matches(model, route.fromStop, route.points.first()) ||
                 !query.to.matches(model, route.toStop, route.points.last())
         )

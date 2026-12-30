@@ -609,12 +609,12 @@ final class ARGuidanceStore {
             if tap != nil, tap == self.tapAt { (self.tapAt, self.tapped) = (nil, nil) }
             guard let texts, g == self.generation else { return }
             let now = Self.now()
-            if self.photo == nil,
-               !texts
-                   .isEmpty
-            {
-                IndoorNavigator.shared.sign(SeenText.inReadingOrder(texts))
-            } // (a sign of a station says where in it you are)
+            if !texts.isEmpty {
+                IndoorNavigator.shared.sign(
+                    SeenText.inReadingOrder(texts), age: now - frame.at,
+                    still: still || self.photo != nil, vehicles: session != nil
+                )
+            }
             if tap == nil, let session, session === self.session, frame.up == self.up {
                 // a display read with the signs is a read of that vehicle too
                 let seen = texts.filter { $0.score >= 0.3 }.map { SeenText(
@@ -693,8 +693,9 @@ final class ARGuidanceStore {
             guard let kante = self?.kante else { return }
             var answer: Kante_V1_DeparturesResponse?, failure: KanteError?
             // some stations go by an id without "Parent"
-            if let id = Station.id(uic: String(uic)) {
-                for station in [id, id.replacing("Parent", with: "")] where answer == nil {
+            let ids = Station.ids(uic: String(uic))
+            if !ids.isEmpty {
+                for station in ids where answer == nil {
                     var r = Kante_V1_DeparturesRequest()
                     r.station = station
                     r.limit = 200

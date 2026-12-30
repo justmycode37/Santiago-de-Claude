@@ -3,6 +3,7 @@ import { KanteJourney } from '../engine-journey.ts';
 import {
   applyLiveTimes,
   footEnd,
+  gotAt,
   footPieces,
   liveMs,
   spareOf,
@@ -18,14 +19,14 @@ import { loadRules, rulesNow } from '../rules.ts';
 import { newWalkRev, walkGoal, type WalkEnd } from './routing.ts';
 import { queueSheet } from './sheet-content.ts';
 import { scheduleProgress } from './live-line.ts';
-import { nearestOnLine, tripLayout, type TrackState, type TripSnap } from './tracking.ts';
+import { nearestOnLine, tripLayout, type TrackState } from './tracking.ts';
 import { journey, sheet, tracking } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { nowMs, toNow } from '../now.ts';
 import { coord, type Walk, type WalkRequestSchema } from '../kante-api.ts';
 
 type FootStep = JourneyWalkStep | JourneyChangeStep;
-interface Decision {
+export interface WalkDecision {
   state: string;
   id: number;
   fromKm: number | null;
@@ -47,11 +48,11 @@ function decide(walk: Run, step: number, event: object) {
     void loadRules().catch(() => {});
     return;
   }
-  const out = rules<Decision>('guidance', {
+  const out = rules<WalkDecision>('guidance', {
     state: walk.state,
     step,
     version: tracking.geoVersion,
-    now: Date.now(),
+    now: nowMs(),
     event,
   });
   walk.state = out.state;
@@ -62,64 +63,46 @@ const walkedKm = (st: FootStep) => (st.walked || []).reduce((sum, pc) => sum + l
 const lastEnd = (st: FootStep): WalkEnd => (st.ends?.at(-1) || [])[1] || {};
 const etaKey = (st: FootStep) =>
   `${Math.floor(st.reroute!.eta / 60000)}|${st.type === 'change' ? spareOf(st).level : ''}`;
-export function noteFix(s: TripSnap, fresh: boolean, fixAt: number, tol: number): boolean {
-  const st = journey.steps[s.i],
-    p = userLngLat,
-    t = tracking.track;
-  if (!p || !st || (st.type !== 'walk' && st.type !== 'change')) {
-    run = undefined;
-    return false;
+export function walkInput() {
+  return {
+    state:
+      run?.steps === journey.steps && run.lines === run.st.lines && run.rev === run.st.walkRev ? run.state : undefined,
+  };
+}
+export function applyWalk(
+  decision: WalkDecision | null,
+  eta: { step: number; at: number } | null,
+  t: TrackState | null,
+) {
+  const st = t && journey.steps[t.i];
+  if (eta) {
+    const walk = journey.steps[eta.step];
+    if (walk.type === 'walk' || walk.type === 'change') followEta(walk, eta.at);
   }
-  if (st.reroute && fresh) followEta(st, s, fixAt);
-  else if (fresh) st.got = there(st, Math.max(0, tripLayout().lens[s.i] - s.kmIn) * 1000, toNow(fixAt));
-  if (
-    s.guess ||
-    t?.arrived ||
-    t?.missed ||
-    tracking.arrivedAt === journey.steps ||
-    st._modelDrawn ||
-    (st._askFor === st.lines && st._netFor !== st.lines) ||
-    !st.walks?.some((w) => w?.net && !w.approx)
-  ) {
+  if (!t) return;
+  if (!decision || !st || (st.type !== 'walk' && st.type !== 'change') || !userLngLat) {
     run = undefined;
-    return false;
+    return;
   }
-  const line = st.lines.flat(),
-    near = projectOnto(line, cumOf(line), p);
-  if (!near) return false;
   if (!run || run.steps !== journey.steps || run.st !== st || run.lines !== st.lines || run.rev !== st.walkRev)
     run = { steps: journey.steps, st, lines: st.lines, rev: st.walkRev };
-  const levels = st.walks.flatMap((w, k) => w?.levels ?? st.lines[k].map(() => null)),
-    under = levels.length === line.length && Math.min(levels[near.i] ?? 0, levels[near.i + 1] ?? 0) < 0;
-  const out = decide(run, s.i, {
-    fix: {
-      at: fixAt,
-      fresh,
-      p,
-      acc: gpsAcc(),
-      under,
-      d: near.d,
-      km: walkedKm(st) + near.km,
-      tol,
-      endM: Math.min(tripLayout().lens[s.i] - s.kmIn, distKm(p, line.at(-1)!)) * 1000,
-      off: !!t?.off,
-    },
-  });
-  if (out?.fromKm != null) ask(run, out.id, out.fromKm, p);
-  return out?.hold ?? false;
+  run.state = decision.state;
+  if (decision.fromKm != null) ask(run, decision.id, decision.fromKm, userLngLat);
 }
 function ask(walk: Run, id: number, fromKm: number, p: LngLat) {
   const { st } = walk;
   const now = nowMs(),
     goal = walkGoal(st, st.lines.at(-1)!.at(-1)!),
     to = lastEnd(st),
-    { limitS } = rerouteAsk(st, now);
+    budget = rerouteAsk(st, now);
+  if (!budget) return;
+  const { time, limitS } = budget;
   const deg = walkCourse(fixTime());
   const body: KanteAsk<typeof WalkRequestSchema> = {
     from: { pos: coord(p), ...(deg != null && { heading: Math.round(deg) }) },
     to: { pos: coord(goal), ...(to.quay && { quay: to.quay }), ...(to.exact && { exact: true }) },
     options: KanteJourney.options(),
-    time: Math.floor(now / 1000),
+    time,
     ...(limitS != null && { limitS }),
   };
   KANTE.walk(body).then(
@@ -127,14 +110,17 @@ function ask(walk: Run, id: number, fromKm: number, p: LngLat) {
     (e) => settle(walk, id, fromKm, undefined, e),
   );
 }
-export function rerouteAsk(st: FootStep, now = nowMs()): { time: number; limitS: number | null } {
-  const ride = st.type === 'change' || !st.final ? st.nextRide : null,
-    dep = ride ? liveMs(ride.s.from, 'dep') : null;
-  const extra = st.type === 'change' ? ((SETTINGS.prefs ? SETTINGS.prefs().extraChangeMin : 0) || 0) * 60 : 0;
-  return {
-    time: Math.floor(now / 1000),
-    limitS: dep != null ? Math.max(0, Math.round((dep - now) / 1000 - extra)) : null,
-  };
+export function rerouteAsk(st: FootStep, now = nowMs()) {
+  const dep = st.nextRide ? liveMs(st.nextRide.s.from, 'dep') : null;
+  return rulesNow()?.<{ time: number; limitS: number | null }>('ways', {
+    reroute: {
+      nowS: now / 1000,
+      departureS: dep == null ? null : dep / 1000,
+      change: st.type === 'change',
+      finalWalk: !!st.final,
+      marginS: (SETTINGS.prefs?.().extraChangeMin || 0) * 60,
+    },
+  });
 }
 function settle(walk: Run, id: number, fromKm: number, w?: Walk, err?: unknown) {
   if (run !== walk) return;
@@ -174,7 +160,7 @@ function settle(walk: Run, id: number, fromKm: number, w?: Walk, err?: unknown) 
     left = walked.at(-1)?.coords.at(-1) || st.lines[0][0];
   if (distKm(left, r.coords[0]) > 0.001) walked.push({ coords: [left, r.coords[0]], guess: true });
   const kmIn = walked.reduce((km, pc) => km + lengthKm(pc.coords), near.km);
-  const reply = { id, result: 'way', at: fixTime(), acc: gpsAcc(), d: near.d, km: kmIn };
+  const reply = { id, result: 'way', at: toNow(fixTime()), acc: gpsAcc(), d: near.d, km: kmIn };
   if (!decide(walk, i, { reply })?.take) return scheduleProgress();
   Object.assign(st, {
     walked,
@@ -217,42 +203,62 @@ function cutPieces(st: FootStep, km: number): WalkedPiece[] {
   }
   return out;
 }
+interface WalkTimes {
+  eta: number;
+  sPerM: number;
+  at: number;
+  leftM: number;
+  walkS: number;
+  minutes: number;
+}
 export function rerouteTimes(st: FootStep, kmOn?: number) {
-  const pace = KanteJourney.options().walkSpeed,
-    walks = st.walks || [],
-    lens = st.lines.map(lengthKm);
-  const remKm = lens.reduce((a, b) => a + b, 0),
-    remM = lens.reduce((a, km, k) => a + (walks[k]?.dist ?? km * 1000), 0);
-  const remS = lens.reduce((a, km, k) => a + (walks[k]?.walkS ?? (km * 1000 * 1.35) / pace), 0);
-  const t = tracking.track,
+  const walks = st.walks || [],
+    t = tracking.track,
     i = journey.steps.indexOf(st),
-    onIt = !!t && t.i === i && !!userLngLat;
-  const on = kmOn ?? (onIt ? nearestOnLine(st.lines.flat(), userLngLat!).km : 0);
-  const sPerM = remS / Math.max(1, remKm * 1000),
-    at = fixAge() < 20000 ? toNow(fixTime()) : nowMs();
-  const past = !!t && i >= 0 && t.i > i && !!st.reroute,
-    leftM = Math.max(0, remKm - on) * 1000,
-    doneM = walkedKm(st) * 1000;
-  st.reroute = { sPerM, eta: past ? st.reroute!.eta : at + leftM * 1000 * sPerM };
-  if (!past) st.got = there(st, onIt ? leftM : Infinity, at);
-  const walkS = Math.round(doneM / pace + remS),
-    min = Math.round(KanteJourney.walkSecs({ distanceM: doneM + remM, durationS: walkS }) / 60);
+    onIt = !!t && t.i === i && !!userLngLat,
+    past = !!t && i >= 0 && t.i > i && !!st.reroute;
+  const times = rulesNow()?.<WalkTimes>('tracking', {
+    walk: {
+      pieces: st.lines.map((line, k) => ({
+        km: lengthKm(line),
+        metres: walks[k]?.dist,
+        seconds: walks[k]?.walkS,
+        straight: walks[k]?.walkS == null,
+      })),
+      pace: KanteJourney.options().walkSpeed,
+      doneKm: walkedKm(st),
+      onKm: kmOn ?? (onIt ? nearestOnLine(st.lines.flat(), userLngLat!).km : 0),
+      now: nowMs(),
+      fixAt: Number.isFinite(fixAge()) ? toNow(fixTime()) : null,
+      pastEta: past ? st.reroute!.eta : null,
+    },
+  });
+  if (!times) return;
+  const { eta, sPerM, walkS, minutes: min } = times;
+  st.reroute = { sPerM, eta };
+  if (!past && onIt) progress(st, times.leftM, times.at);
   Object.assign(st, { walkS, ...wayKnown(st, walks) }, st.type === 'change' ? { walkMin: min } : { min });
   applyLiveTimes(journey.steps);
   lastEta = etaKey(st);
 }
-const there = (st: FootStep, leftM: number, at: number, g = st.got, end = footEnd(st)): FootStep['got'] =>
-  !end ||
-  (g && distKm(g.ll, end) < 0.001) ||
-  (userLngLat ? distKm(userLngLat, end) * 1000 : Infinity) >= 30 ||
-  leftM >= 90
-    ? g
-    : { at: Math.min(at, Math.max(st.t1 ?? at, st.seen ?? -Infinity)), ll: end };
-function followEta(st: FootStep, s: TripSnap, fixAt: number) {
-  const left = Math.max(0, tripLayout().lens[s.i] - s.kmIn) * 1000,
-    at = toNow(fixAt);
-  st.reroute!.eta = at + left * st.reroute!.sPerM * 1000;
-  st.got = there(st, left, at);
+function progress(st: FootStep, leftM: number, at: number, sPerM?: number) {
+  const end = footEnd(st);
+  const result = rulesNow()?.<{ got: number | null; eta: number | null }>('tracking', {
+    progress: {
+      at,
+      leftM,
+      sPerM,
+      endM: end && userLngLat && gotAt(st) == null ? distKm(userLngLat, end) * 1000 : null,
+      scheduled: st.t1,
+      seen: st.seen,
+    },
+  });
+  if (result?.got != null && end) st.got = { at: result.got, ll: end };
+  if (result?.eta != null && st.reroute) st.reroute.eta = result.eta;
+}
+function followEta(st: FootStep, at: number) {
+  if (!st.reroute) return;
+  st.reroute.eta = at;
   applyLiveTimes(journey.steps);
   const k = etaKey(st);
   if (k === lastEta) return;

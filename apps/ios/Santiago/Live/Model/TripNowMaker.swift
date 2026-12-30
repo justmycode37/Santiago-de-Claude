@@ -133,7 +133,7 @@ nonisolated extension TripNow {
             let r = f.trip.rides[n], q = QuayInfo(r, arrival: false)
             (badge, isThen) = (Badge(r.line), true)
             // "Platform 11 → 41/42" once they get up, before that where to is enough
-            let from = (isSoon || tone == .getOff) && !own.label.isEmpty && own.label != q.label && own.kind == q
+            let from = (isSoon || tone == .getOff) && Station.changed(from: own.label, to: q.label) && own.kind == q
                 .kind ? "\(own.label) → " : ""
             detail = Self.join([
                 q.label.isEmpty ? r.headsign : Guidance.sign(q.kind, from + q.label),

@@ -4,9 +4,9 @@ pub(crate) const USABLE_FIX_M: u32 = 400;
 
 mod follow;
 mod indoor;
-mod stops;
 mod projection;
 mod station;
+mod stops;
 mod travel;
 
 use serde::{Deserialize, Serialize};
@@ -122,8 +122,12 @@ impl Route {
         // A pending reroute can suppress this warning without losing the counters.
         let off = self.left_early || confirmed || (was.off && count > 0);
         let (arrived, permanent) = self.finish.arrival(self.raw_acc);
-        (Counts { on_route, off, off_count:count, off_at:since, back_count:back },
-         on_route || !self.starts_elsewhere, arrived, permanent)
+        (
+            Counts { on_route, off, off_count: count, off_at: since, back_count: back },
+            on_route || !self.starts_elsewhere,
+            arrived,
+            permanent,
+        )
     }
 }
 

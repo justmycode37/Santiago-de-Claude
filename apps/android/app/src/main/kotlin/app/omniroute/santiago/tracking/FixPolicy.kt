@@ -23,7 +23,13 @@ internal object FixPolicy {
         bearingError: Float?,
     ): Fix? {
         if (ll.lat !in -90.0..90.0 || ll.lon !in -180.0..180.0) return null
-        if (accuracy == null || !accuracy.isFinite() || accuracy <= 0f || accuracy >= Tracker.POOR_GPS) return null
+        if (
+            accuracy == null ||
+                !accuracy.isFinite() ||
+                accuracy <= 0f ||
+                accuracy >= app.omniroute.santiago.kante.StartupPolicy.trackingAccuracyM
+        )
+            return null
         val measured = speed?.takeIf {
             it in 0f..120f && (speedError == null || speedError in 0f..maxOf(2f, it * 0.5f))
         }

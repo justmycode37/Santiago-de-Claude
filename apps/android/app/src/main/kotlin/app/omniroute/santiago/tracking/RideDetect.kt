@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import org.json.JSONArray
 import org.json.JSONObject
@@ -87,7 +88,7 @@ internal object RideDetect {
                 .put("cands", JSONArray(cands.map { it.json() }))
                 .put("crowded", crowded)
                 .put("seen", seen?.let { JSONObject().put("key", it.key).put("at", it.at.toDouble()).put("n", it.n) })
-        val answer = Rules.ask("ride", question) as? JSONObject ?: return null
+        val answer = Rules.ask(RuleName.RIDE, question) as? JSONObject ?: return null
         val d = answer.getJSONObject("decision")
         val decision =
             when (d.getString("kind")) {

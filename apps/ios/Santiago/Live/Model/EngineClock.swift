@@ -44,28 +44,30 @@ nonisolated final class EngineClock: @unchecked Sendable {
     }
 }
 
-nonisolated enum StreamWatch {
-    /// A stream that is open but brings nothing for this long counts as broken (seconds).
-    static let stallAfter = 40.0
+/// Both modes ask the local engine. Only a public viewport may load additional data.
+nonisolated enum VehicleFeed {
+    enum Mode: String, Codable { case stop, cached, poll }
+    struct Selection: Decodable { var mode: Mode, cancel: Bool }
+    struct Delay: Decodable { var failures: Int, waitMs: Int }
 
-    /// Whether the stream has gone quiet: nothing from the stream itself since it was opened (`started`) or since its last answer.
-    /// Answers of the polls running meanwhile are not the stream's.
-    static func stalled(lastStream: Date?, started: Date, now: Date) -> Bool {
-        now.timeIntervalSince(max(lastStream ?? started, started)) > stallAfter
+    static func select(publicView: Bool, current: Mode) -> Selection {
+        struct Input: Encodable {
+            let event = "select", active = true, connected = true
+            var publicView: Bool, current: Mode
+        }
+        let input = Input(publicView: publicView, current: current)
+        guard let choice: Selection = Rules.ask(.vehicleFeed, input), publicView || choice.mode != .poll else {
+            return Selection(mode: .cached, cancel: current != .cached)
+        }
+        return choice
     }
 
-    /// A stream tells where all are as soon as it is open. One that has not so many seconds later may be stuck, as with a weak network on the way: they are polled meanwhile, so that the map is not
-    /// empty until it counts as broken. Not sooner, and not where an answer for the same area is newer than `fresh`: an engine that is slow, as it has much to do, would be asked twice by all.
-    static let firstAfter = 7.0, fresh = 15.0
-    static func isLate(lastStream: Date?, lastAnswer: Date?, started: Date, now: Date) -> Bool {
-        (lastStream ?? .distantPast) < started && now.timeIntervalSince(started) >= firstAfter && now
-            .timeIntervalSince(lastAnswer ?? .distantPast) >= fresh
-    }
-
-    private static let localS = 2.5
-    /// How long until the engine is asked again (s): `usual` after an answer; after failures 2 s, then twice as long each time, up to `usual`.
-    /// - Parameter isLocal: the phone answers from its own files, and a miss asks nobody anything: it is tried again soon, as the files are just being loaded
-    static func pause(afterFails fails: Int, usual: Double, isLocal: Bool = false) -> Double {
-        fails > 0 ? min(usual, isLocal ? localS : .infinity, pow(2, Double(min(fails, 6)))) : usual
+    static func polled(failures: Int, ok: Bool, empty: Bool) -> Delay {
+        struct Input: Encodable { let event = "poll"; var failures: Int, ok: Bool, empty: Bool }
+        let input = Input(failures: failures, ok: ok, empty: empty)
+        guard let delay: Delay = Rules.ask(.vehicleFeed, input), delay.waitMs > 0 else {
+            return Delay(failures: 0, waitMs: 15000)
+        }
+        return delay
     }
 }

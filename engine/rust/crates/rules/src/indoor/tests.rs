@@ -84,15 +84,25 @@ fn unknown_until_placed_and_closed_handles_reveal_no_previous_location() {
         json!({"kind":"pressure","hPa":950,"t":2}),
         json!({"kind":"gps","x":500,"y":500,"acc":10,"t":3}),
     ] {
-        assert_eq!(f.event(e)["state"], "unknown");
+        let unknown = f.event(e);
+        assert_eq!(unknown["state"], "unknown");
+        assert_eq!(unknown["knowsHeight"], false);
     }
     assert_eq!(ask(json!({"guesses":f.0})), json!([]));
     let at = f.event(json!({"kind":"gps","x":-20,"y":0,"acc":5,"t":4}));
     assert_eq!(at["initialised"], true);
+    assert_eq!(at["state"], "tracking");
+    for field in ["x", "y", "li", "level", "levelProb", "sigma"] {
+        assert!(at[field].is_number(), "{field}: {at}");
+    }
+    for (key, probability) in at["levelProbs"].as_object().unwrap() {
+        assert!(key.parse::<f64>().unwrap().is_finite());
+        assert!(probability.is_number());
+    }
     let cloud = ask(json!({"cloud":{"id":f.0,"max":4}}));
     assert_eq!(cloud.as_array().unwrap().len(), 4);
     let guesses = ask(json!({"guesses":f.0}));
-    assert_eq!(guesses.as_array().unwrap().len(), 12);
+    assert_eq!(serde_json::from_value::<Vec<[f64; 4]>>(guesses).unwrap().len(), 12);
     let id = f.0;
     drop(f);
     assert_eq!(ask(json!({"event":{"kind":"estimate","id":id}})), Value::Null);

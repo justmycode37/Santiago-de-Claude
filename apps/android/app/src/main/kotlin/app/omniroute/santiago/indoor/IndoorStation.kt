@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.stations.StationRouter
@@ -41,6 +43,7 @@ import app.omniroute.santiago.stations.StationScript
 import app.omniroute.santiago.ui.tr
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
 
 /**
@@ -49,7 +52,7 @@ import kotlinx.coroutines.withContext
  * it is saved.
  */
 class IndoorStation internal constructor(val session: IndoorSession) {
-    internal val lock = Any()
+    internal val lock: Any = session
     private val main = Handler(Looper.getMainLooper())
 
     /** What the view may draw (null: nothing yet, or not here). */
@@ -79,7 +82,7 @@ class IndoorStation internal constructor(val session: IndoorSession) {
     fun gps(latitude: Double, longitude: Double, accuracy: Double?, takenMs: Long? = null) {
         synchronized(lock) {
             val n = now()
-            session.gps(latitude, longitude, accuracy, n, (takenMs ?: n).coerceAtMost(n))
+            session.gps(latitude, longitude, accuracy, n, takenMs ?: n)
         }
         refresh()
     }
@@ -156,20 +159,36 @@ class IndoorStation internal constructor(val session: IndoorSession) {
 @Composable
 fun rememberIndoorStation(model: Station3D.Model?, key: String?, day: String?): IndoorStation? {
     val context = LocalContext.current.applicationContext
-    var station by remember(model, key) { mutableStateOf<IndoorStation?>(null) }
-    LaunchedEffect(model, key) {
-        if (model == null || key == null) {
-            station = null
-            return@LaunchedEffect
-        }
-        station =
-            withContext(Dispatchers.Default) {
-                val props = IndoorStation.props(context, key)
-                IndoorStation(IndoorSession(IndoorModel.of(model, day ?: StationRouter.today(), props)))
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val retention = viewModel { IndoorRetention() }
+    var station by remember(model, key, day, lifecycle) { mutableStateOf<IndoorStation?>(null) }
+    LaunchedEffect(model, key, day, lifecycle, retention) {
+        if (model == null || key == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val date = day ?: StationRouter.today()
+            var loaded = retention.take(key, date, SystemClock.elapsedRealtime())
+            var shown = false
+            try {
+                // Take ownership before switching back to Main so cancellation cannot leak a filter.
+                if (loaded == null)
+                    withContext(Dispatchers.Default) {
+                        val props = IndoorStation.props(context, key)
+                        loaded = IndoorSession(IndoorModel.of(model, date, props))
+                    }
+                val ready = loaded?.takeIf { it.filter.available } ?: return@repeatOnLifecycle
+                station = IndoorStation(ready).also { it.refresh() }
+                shown = true
+                awaitCancellation()
+            } finally {
+                station = null
+                loaded?.let {
+                    if (shown) retention.leave(it, date, SystemClock.elapsedRealtime(), lifecycle)
+                    else synchronized(it) { it.close() }
+                }
             }
+        }
     }
     val s = station
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val placed = s?.placed == true
     DisposableEffect(s, placed, lifecycle) {
         if (s == null || !placed) return@DisposableEffect onDispose {}

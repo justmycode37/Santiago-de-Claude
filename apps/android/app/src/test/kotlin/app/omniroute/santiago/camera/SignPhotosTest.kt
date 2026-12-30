@@ -50,6 +50,7 @@ class SignPhotosTest {
                     }
                 val fix = CameraFix(coord(gps.getDouble(1), gps.getDouble(0)), 15f)
                 val aspect = photo.getInt("width").toFloat() / photo.getInt("height")
+                reader.clearSigns() // Each recorded photo has its own camera history.
                 val seen = reader.scan(text, aspect, fix, null, null)!!
                 assertTrue("$id is where the phone is", seen.evidence != StopEvidence.CONFLICT)
                 val named = if (seen.evidence == StopEvidence.SIGN) uicOf(seen.place.id) else null

@@ -234,7 +234,7 @@ final class TrackingStore {
     func start(journeyID id: String) {
         guard !follows(id), let j = app.journeys.journey(id: id), var t = app.journeys.timelines[j.id] else { return }
         // Keep the permission of this result when the page changes. IDs alone can also name a private timeline.
-        if resumed?.id == id || !j.allowsPublicRefresh || j.held != t.journey.held { t.keepPrivate() }
+        if resumed?.id == id || !j.fromPublicPlan || j.held != t.journey.held { t.keepPrivate() }
         stop()
         session += 1
         anotherWayBy = wantsAnotherWay && leftOff == nil && !isResuming ? now + Self
@@ -758,7 +758,7 @@ final class TrackingStore {
         guard let f = follower, !tasks.isRunning("trips") else { return }
         nextPoll = EngineClock.instant + .seconds(JourneyTimeline.pollS)
         network.asked(at: EngineClock.instant)
-        let refresh = f.trip.journey.allowsPublicRefresh ? engine.publicRefresh : engine.cachedRefresh
+        let refresh = engine.cachedRefresh
         let at = now
         guard let q = f.trip.question(now: at, isFollowed: true) else { askedAt = at; return }
         run("trips") { [weak self] isMine in

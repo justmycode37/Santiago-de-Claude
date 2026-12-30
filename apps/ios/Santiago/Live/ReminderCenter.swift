@@ -56,10 +56,7 @@ final class ReminderCenter: NSObject {
             ) }
         }
         func ahead(_ key: String) -> TripReminders.Leave? {
-            kept(key, TripReminders.Leave.self).flatMap { max(
-                $0.at,
-                $0.ends
-            ) > now() ? $0 : nil }
+            kept(key, TripReminders.Leave.self).flatMap { $0.timing(now: now()).retain ? $0 : nil }
         }
         rules = TripReminders(leave: ahead(Self.leaveKey), snoozed: ahead(Self.snoozedKey),
                               stops: kept(Self.stopsKey, [String: TripReminders.Stop].self) ?? [:],
@@ -244,8 +241,7 @@ final class ReminderCenter: NSObject {
 
     /// Whether a notification says at once that a ride of `t` is off, so that nothing else has to.
     func saysOff(_ t: JourneyTimeline) -> Bool {
-        !isDenied && rules.leave?.trouble == nil && rules.isLeaveMoving(now: now()) && rules
-            .isLeave(of: t) && TripReminders.offNotice(t) != nil
+        !isDenied && rules.leave != nil && rules.saysOff(t, now: now())
     }
 
     /// What stands where a pin was set is known by now.

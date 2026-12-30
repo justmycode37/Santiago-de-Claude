@@ -3,7 +3,7 @@ import { developerMode, lateMark, mk as $, serviceUnavailable } from './dom.ts';
 import { hfFile, hfOldKey, modelBytes as checkedModel, ortDist, platformKey } from './util.ts';
 import type { OcrLimits, OcrRuntime, OcrWord } from './ppocr.ts';
 import { openOcrReader, pictureTime, type OcrReader } from './ppocr-reader.ts';
-import { bearingDeg, boxAround, distM, localFrame, M_PER_DEG } from './geo.ts';
+import { bearingDeg, boxAround, distM, M_PER_DEG } from './geo.ts';
 import type { KANTE_BOARD, BoardDeparture } from './engine-departures.ts';
 import { loadRules, rulesNow } from './rules.ts';
 import { openSight, sightText, type Sight, type SightBox, type SightHit, type SightText } from './sight.ts';
@@ -95,13 +95,6 @@ export interface ScanConflict {
   dist: number;
   at: number;
 }
-export interface ScanSide {
-  mine: number;
-  other: number;
-  conf: number;
-  across: number;
-  near: number;
-}
 export interface ScanStand {
   i: number | null;
   other?: number | null;
@@ -192,7 +185,7 @@ export interface StopVisionBenchResult {
   ocrMs: { p50: number; p95: number };
 }
 export interface StopVisionDebug {
-  evidence: Map<string, StopVisionEvidence>;
+  clearEvidence(): void;
   candidates(): StopVisionCandidate[];
   tiles: Map<string, StopVisionTile>;
   useText(
@@ -220,10 +213,8 @@ const READ_MAX = 1920,
   MEAN = [0.485, 0.456, 0.406],
   STD = [0.229, 0.224, 0.225],
   VIS_MIN = 0.6,
-  VIS_MARGIN = 0.05,
   VIS_FRAMES = 3,
   TO_RAD = Math.PI / 180;
-const IDENTITY: Partial<Record<StopImagesProvenance, number>> = { wd: 1, cat: 1, osm: 1 };
 type LoadState = 'idle' | 'loading' | 'ready' | 'failed';
 type Said = (string | Node)[];
 type Frame = (HTMLVideoElement | HTMLImageElement) & {
@@ -292,6 +283,10 @@ let sight: Sight | null = null,
   country: StopVisionCandidate[] = [];
 const evidence = new Map<string, StopVisionEvidence>(),
   tiles = new Map<string, StopVisionTile>();
+function clearEvidence() {
+  evidence.clear();
+  sight?.clearSigns();
+}
 const pending = new Map<number, (err: Error | null, res?: EmbedReply) => void>();
 const stats = {
   frames: [] as number[],
@@ -569,37 +564,40 @@ function findCandidates() {
   Object.assign(S, { candidates: out.sort((a, b) => a.dist - b.dist).slice(0, 40), candidatesBy: 'gps' });
   return loadTilesAround(pos.ll);
 }
+function viewpoint() {
+  const pos = position();
+  return {
+    position: pos?.ll,
+    accuracy: pos?.acc,
+    heading: headingOk() ? heading : null,
+    headingAccuracy: headingAcc,
+    fov: ui ? screenFov() : 60,
+    still: !!S.stillImage,
+  };
+}
+const age = (at: number | undefined, now: number) => (at == null ? undefined : (now - at) / 1000);
 function score() {
-  const pos = position(),
-    fov = screenFov(),
-    useHeading = headingOk() && pos && !S.stillImage;
-  for (const c of S.candidates) {
-    const ev = evOf(c.uic);
-    let s = -c.dist / (40 + (pos ? pos.acc : 50));
-    c.ahead = null;
-    if (useHeading) {
-      const slack = fov / 2 + Math.min(40, headingAcc),
-        offs = c.st.edges.map((e) => angleDiff(bearingDeg(pos.ll, e.ll), heading!)),
-        bestOff = Math.min(...offs);
-      if (bestOff < 180) c.aheadEdge = offs.indexOf(bestOff);
-      s += (c.ahead = bestOff <= slack) ? 0.8 : -Math.min(1.5, (bestOff - slack) / 40);
-    }
-    [c.geo, c.score] = [
-      s,
-      s +
-        (fresh(ev.ocrAt, 12000) && ev.ocr! >= 0.72 ? ((ev.ocrNamed ? 6 : 1.5) * (ev.ocr! - 0.6)) / 0.4 : 0) +
-        (ev.lines && fresh(ev.linesAt, 12000) ? Math.min(1, 0.4 * ev.lines) : 0) +
-        (ev.vis != null && ev.visRel != null ? Math.max(-0.5, Math.min(1.5, ev.visRel * 12)) : 0),
-    ];
-  }
-  const byGeo = S.candidates.slice().sort((a, b) => b.geo! - a.geo!);
-  S.candidates.forEach((c) => {
-    c.geoTop = c === byGeo[0] && (byGeo.length < 2 || byGeo[0].geo! - byGeo[1].geo! > 0.15);
-  });
-  S.candidates.sort((a, b) => b.score! - a.score!);
-  const pi = S.prevTop ? S.candidates.indexOf(S.prevTop) : -1;
-  if (pi > 0 && S.candidates[0].score! - S.prevTop!.score! < 0.3) S.candidates.unshift(...S.candidates.splice(pi, 1));
-  S.prevTop = S.candidates[0] || null;
+  if (!sight || !S.candidates.length) return;
+  const now = Date.now(),
+    previous = S.prevTop ? S.candidates.indexOf(S.prevTop) : -1,
+    candidates = S.candidates.map((c) => {
+      const ev = evOf(c.uic);
+      return {
+        distance: c.dist,
+        edges: c.st.edges.map((e) => e.ll),
+        ocr: ev.ocr,
+        ocrAge: age(ev.ocrAt, now),
+        ocrNamed: !!ev.ocrNamed,
+        lines: ev.lines ?? 0,
+        linesAge: age(ev.linesAt, now),
+        relative: ev.visRel ?? 0,
+      };
+    });
+  const ranked = sight.rank(viewpoint(), candidates, previous < 0 ? null : previous);
+  S.candidates = ranked.map(({ index, aheadEdge, ...rank }) =>
+    Object.assign(S.candidates[index], rank, { aheadEdge: aheadEdge ?? undefined }),
+  );
+  S.prevTop = S.candidates[0] ?? null;
 }
 // ---------------------------------------------------------------- reading signs
 function grabFrame(w: number, h: number, sx: number, sy: number, sw: number, sh: number, hq = true) {
@@ -699,7 +697,7 @@ async function readSigns() {
   const size = sourceSize(),
     { texts, text } = readingOf(lines, shot.r, size);
   fire('scan:words', { texts, tap: !!tap, capturedAt } satisfies ScanTextsDetail);
-  await useText(text, texts, !!tap, size, shotHeading);
+  await useText(text, texts, !!tap, size, shotHeading, capturedAt);
 }
 /** What was read in a region (in pixels), row by row. */
 export function readingOf(found: OcrWord[], r: Region, [w, h]: [number, number]): { texts: SightText[]; text: string } {
@@ -758,12 +756,15 @@ async function useText(
   wasTap: boolean,
   [width, height]: [number, number],
   shotHeading: number | null,
+  capturedAt?: number,
 ) {
-  fire('scan:text', { text, tap: wasTap });
-  if (!/[\p{L}\d]/u.test(text)) return void (wasTap && app!.toast('No text found there. Move closer to the sign.'));
   const mine = session,
+    gen = sourceGen,
     rules = await signRules();
-  if (mine !== session) return;
+  if (mine !== session || gen !== sourceGen) return;
+  if (!/[\p{L}\d]/u.test(text)) return void (wasTap && app!.toast('No text found there. Move closer to the sign.'));
+  if (capturedAt != null && rules.cameraSign(running, !!S.stillImage, !!app?.ar, (Date.now() - capturedAt) / 1000))
+    fire('scan:text', { text, tap: wasTap, at: capturedAt });
   tellCountry(rules);
   const now = Date.now(),
     pos = position(),
@@ -771,36 +772,42 @@ async function useText(
     likely = pos && S.candidates[0] ? known.indexOf(S.candidates[0]) : null,
     sign = rules.sign(texts, width / height, pos ? [pos.ll[0], pos.ll[1]] : null, likely),
     hits = [...(sign.stop ? [sign.stop] : []), ...sign.others];
-  for (const h of hits) {
-    const c = known[h.stop],
-      ev = evOf(c.uic),
-      ocrNamed = h === sign.stop,
-      ocrSure = ocrNamed && sign.sure;
-    // (the same name read again, less clearly, takes nothing back)
-    if (ocrNamed && !ocrSure && ev.ocrSure && fresh(ev.ocrAt, 12000)) continue;
-    setEv(c.uic, { ocr: h.score, ocrAt: now, ocrWhat: shortName(c.st.name), ocrNamed, ocrSure });
-  }
-  if (!pos && hits.length) {
-    const read = [...new Set(hits.map((h) => known[h.stop]))].slice(0, 8),
-      earlier =
-        S.candidatesBy === 'sign'
-          ? S.candidates.filter((c) => fresh(evOf(c.uic).ocrAt, 12000) && !read.includes(c))
-          : [];
-    Object.assign(S, { candidates: read.concat(earlier).slice(0, 12), candidatesBy: 'sign' });
-    if (!sign.sure && read.length > 1)
+  const identify = (h: SightHit) => ({ id: known[h.stop].uic, score: h.score }),
+    prior = S.candidatesBy === 'sign' ? S.candidates : [],
+    history = rules.accumulate({
+      at: now / 1000,
+      still: !!S.stillImage,
+      name: sign.stop ? identify(sign.stop) : undefined,
+      others: sign.others.map(identify),
+      sure: sign.sure,
+      likely: likely == null ? undefined : known[likely]?.uic,
+      edge: sign.edge,
+      conflict: !!sign.elsewhere,
+      earlier: pos ? undefined : prior.map((c) => c.uic),
+    });
+  if (history.stale) return;
+  const byId = new Map([...prior, ...hits.map((h) => known[h.stop])].map((c) => [c.uic, c]));
+  for (const { id, read } of history.updates)
+    setEv(id, {
+      ocr: read.score,
+      ocrAt: read.at * 1000,
+      ocrWhat: shortName(byId.get(id)!.st.name),
+      ocrNamed: read.named,
+      ocrSure: read.sure,
+    });
+  if (history.candidates) {
+    Object.assign(S, { candidates: history.candidates.map((id) => byId.get(id)!), candidatesBy: 'sign' });
+    if (!sign.stop)
       app!.toast(
         'Several stop names fit what was read (signs also list destinations). Turn on location to know which one is here.',
       );
   }
-  const at = sign.stop ?? (likely == null ? null : { stop: likely });
-  if (at) {
-    const { uic } = known[at.stop],
-      ev = setEv(uic, { lines: sign.lines, linesAt: now }),
-      edge = sign.edge;
-    if (edge && edge.destination == null) {
-      if (!edge.maybe || !fresh(ev.edgeOcrAt, 20000) || ev.edgeOcrWeak)
-        setEv(uic, { edgeOcr: edge.edge, edgeOcrAt: now, edgeOcrWeak: edge.maybe });
-    } else if (edge)
+  if (history.target) {
+    const uic = history.target,
+      edge = history.acceptEdge && sign.edge;
+    setEv(uic, { lines: sign.lines, linesAt: now });
+    if (edge && edge.destination == null) setEv(uic, { edgeOcr: edge.edge, edgeOcrAt: now, edgeOcrWeak: edge.maybe });
+    else if (edge)
       setEv(uic, { edgeDest: edge.edge, edgeDestAt: now, destWhat: edge.destination!, edgeDestWeak: edge.maybe });
   }
   const pixels = ([x, y, w, h]: SightBox): ScanBox => ({
@@ -1107,41 +1114,27 @@ async function comparePhotos() {
     gen = sourceGen;
   if (!withRefs.length || (S.stillImage && S.stillFrames > 0) || !(await ensureModel()) || stale(mine) || !ui) return;
   if (S.stillImage) S.stillFrames++;
-  const shared = new Map<string, number>(),
-    q = await embedFrame();
-  if (!q || stale(mine, gen)) return;
-  for (const c of withRefs) for (const r of refsOf(c.uic) || []) shared.set(r.ref, (shared.get(r.ref) || 0) + 1);
-  const best = withRefs
-    .flatMap((c) => {
-      let top = -1,
-        topRef: StopVisionPhoto | null = null;
-      for (const r of refsOf(c.uic) || []) {
-        if (shared.get(r.ref)! > 1 || r.emb.v.length !== q.length) continue;
-        const sim =
-          q.reduce((s, v, i) => s + v * r.emb.v[i], 0) / r.emb.n -
-          (!IDENTITY[r.prov] && r.prov === 'geo' ? 0.02 : 0) +
-          (r.head != null && headingOk() && !S.stillImage && angleDiff(r.head, heading!) < 45 ? 0.02 : 0);
-        if (sim > top) [top, topRef] = [sim, r];
-      }
-      return topRef ? [{ c, sim: top, ref: topRef }] : [];
-    })
-    .sort((a, b) => b.sim - a.sim);
-  if (!best.length) return;
-  const median = best[best.length >> 1].sim;
-  best.forEach((b, i) => {
-    const margin = i === 0 && best.length > 1 ? b.sim - best[1].sim : 0;
-    const visStreak =
-      !S.stillImage && i === 0 && b.sim >= VIS_MIN && best.length > 1 && margin >= VIS_MARGIN
-        ? (evOf(b.c.uic).visStreak || 0) + 1
-        : 0;
-    setEv(b.c.uic, {
-      vis: b.sim,
-      visRef: b.ref,
-      visRel: b.sim >= VIS_MIN && best.length > 1 ? b.sim - median : 0,
+  const q = await embedFrame();
+  if (!q || stale(mine, gen) || !sight) return;
+  const refs = withRefs.map((c) => refsOf(c.uic) ?? []),
+    albums = refs.map((group, i) => ({
+      photos: group.map((r) => ({
+        id: r.ref,
+        provenance: r.prov,
+        heading: r.head,
+        similarity: r.emb.v.length === q.length ? q.reduce((s, v, j) => s + v * r.emb.v[j], 0) / r.emb.n : null,
+      })),
+      streak: evOf(withRefs[i].uic).visStreak ?? 0,
+    }));
+  for (const m of sight.photos(albums, !!S.stillImage, headingOk() ? heading : null)) {
+    setEv(withRefs[m.index].uic, {
+      vis: m.score,
+      visRef: refs[m.index][m.photo],
+      visRel: m.relative,
       visAt: Date.now(),
-      visStreak,
+      visStreak: m.streak,
     });
-  });
+  }
 }
 // ---------------------------------------------------------------- diagnostics + decisions
 const pctl = (a: number[], p: number) =>
@@ -1160,30 +1153,36 @@ function diagnostics() {
     `GPS ±${pos ? Math.round(pos.acc) : '-'} m · compass ${headingOk() ? `${Math.round(heading!)}° ±${Math.round(headingAcc)}` : 'off'}`,
   ].join('\n');
 }
-function edgeOf(c: StopVisionCandidate): StopVisionEdgeGuess | null {
+function inspect(c: StopVisionCandidate) {
   const ev = evOf(c.uic),
-    pos = position();
-  if (ev.edgeOcr != null && fresh(ev.edgeOcrAt, 20000))
-    return { i: ev.edgeOcr, why: 'Platform sign read', maybe: !!ev.edgeOcrWeak };
-  if (ev.edgeDest != null && fresh(ev.edgeDestAt, 20000))
-    return { i: ev.edgeDest, why: 'Destination read', maybe: !!ev.edgeDestWeak };
-  if (c.st.edges.length === 1) return { i: 0, why: '' };
-  if (headingOk() && pos && headingAcc <= 30) {
-    const half = screenFov() / 2,
-      offs = c.st.edges.map((e) => angleDiff(bearingDeg(pos.ll, e.ll), heading!)),
-      inView = offs.map((o, i) => [o, i]).filter(([o]) => o <= half);
-    if (inView.length === 1 && offs.every((o, i) => i === inView[0][1] || o > half + 25))
-      return { i: inView[0][1], why: 'Only side in view', maybe: true };
-  }
-  return null;
+    now = Date.now(),
+    read = (index?: number | null, at?: number, maybe?: boolean) =>
+      index == null || at == null ? undefined : { index, age: (now - at) / 1000, maybe: !!maybe };
+  return sight?.inspect({
+    view: viewpoint(),
+    edges: c.st.edges.map((e) => e.ll),
+    label: read(ev.edgeOcr, ev.edgeOcrAt, ev.edgeOcrWeak),
+    destination: read(ev.edgeDest, ev.edgeDestAt, ev.edgeDestWeak),
+    sureAge: ev.ocrSure ? age(ev.ocrAt, now) : undefined,
+    streak: ev.visStreak ?? 0,
+    photoAge: age(ev.visAt, now),
+    geoTop: !!c.geoTop,
+    ahead: c.ahead,
+  });
+}
+function edgeOf(c: StopVisionCandidate, result = inspect(c)): StopVisionEdgeGuess | null {
+  const e = result?.edge;
+  if (!e) return null;
+  const words = {
+    platformRead: 'Platform sign read',
+    destinationRead: 'Destination read',
+    onlySide: 'Only side in view',
+    onlyOne: '',
+  };
+  return { i: e.index, why: words[e.why], maybe: e.maybe };
 }
 function recognised(c: StopVisionCandidate) {
-  const ev = evOf(c.uic);
-  return fresh(ev.ocrAt, 12000) && ev.ocrSure
-    ? 'sign'
-    : ev.visStreak! >= VIS_FRAMES && Date.now() - ev.visAt! < 6000 && c.geoTop && c.ahead !== false && position()
-      ? 'photo'
-      : null;
+  return inspect(c)?.how ?? null;
 }
 async function checkRoute(route: StopVisionRoute) {
   const key = routeKey(route),
@@ -1196,26 +1195,17 @@ async function checkRoute(route: StopVisionRoute) {
     if (mine !== session) return;
     const st = app.PLATFORMS.get(route.uic),
       due = res?.due?.filter((x) => x.line && !x.cancelled) ?? [],
-      // (without a destination the line has to be enough)
-      ride = { line: route.line, destination: route.to || route.line },
-      leaves = due.map((x) => ({ line: x.line!.name, destination: route.to ? x.headsign : x.line!.name })),
-      [own, ...displays] = (await signRules()).departures([ride, ...leaves], null);
+      rules = await signRules();
     if (mine !== session) return;
-    const d = own == null ? undefined : due[displays.indexOf(own)];
-    let edge: number | null = null,
-      exact = false;
-    if (d && st) {
-      const k = platformKey(d.quayLabel),
-        byLabel = k ? st.edges.findIndex((e) => e.key === k) : -1;
-      const fit =
-        byLabel < 0 && d.departBearing != null
-          ? st.edges
-              .map((e, i): [number, number] => [e.bearing == null ? 180 : angleDiff(e.bearing, d.departBearing!), i])
-              .sort((x, y) => x[0] - y[0])
-          : [];
-      if (byLabel >= 0) [edge, exact] = [byLabel, true];
-      else if (fit.length && fit[0][0] <= 35 && (fit.length < 2 || fit[1][0] > 60)) [edge, exact] = [fit[0][1], true];
-    }
+    const runs = due.map((x) => ({
+        line: x.line!.name,
+        destination: x.headsign,
+        key: platformKey(x.quayLabel),
+        bearing: x.departBearing,
+      })),
+      { run, edge } = rules.route(route.line, route.to, runs, st?.edges ?? []),
+      d = run == null ? undefined : due[run],
+      exact = edge != null;
     S.routeLive = {
       key,
       at: Date.now(),
@@ -1233,69 +1223,26 @@ async function checkRoute(route: StopVisionRoute) {
     if (ui) ui.shownKey = '';
   }
 }
-function sideOf(c: StopVisionCandidate): ScanSide | null {
-  const pos = position();
-  if (!pos || (c.st.mode !== 'bus' && c.st.mode !== 'tram')) return null;
-  const xy = localFrame(pos.ll).toXY,
-    edges = c.st.edges,
-    pairs: ScanSide[] = [];
-  for (let i = 0; i < edges.length; i++)
-    for (let j = 0; j < edges.length; j++) {
-      const E = edges[i],
-        F = edges[j];
-      if (i === j || E.bearing == null || F.bearing == null || angleDiff(E.bearing, F.bearing) < 150) continue;
-      const b = E.bearing * TO_RAD,
-        t = [Math.sin(b), Math.cos(b)],
-        r = [Math.cos(b), -Math.sin(b)],
-        pe = xy(E.ll),
-        pf = xy(F.ll);
-      const across = (pe[0] - pf[0]) * r[0] + (pe[1] - pf[1]) * r[1],
-        along = Math.abs((pe[0] - pf[0]) * t[0] + (pe[1] - pf[1]) * t[1]);
-      const mid = [(pe[0] + pf[0]) / 2, (pe[1] + pf[1]) / 2],
-        u = -(mid[0] * r[0] + mid[1] * r[1]),
-        near = Math.hypot(mid[0], mid[1]);
-      if (across >= 3 && across <= 40 && along <= 80 && near <= 35 + pos.acc)
-        pairs.push({
-          mine: u > 0 ? i : j,
-          other: u > 0 ? j : i,
-          conf: Math.abs(u) / Math.max(3, pos.acc),
-          across,
-          near,
-        });
-    }
-  const best = pairs.sort((x, y) => x.near - y.near)[0];
-  const ambig =
-    best &&
-    pairs.some(
-      (q) =>
-        q.near <= best.near + 10 &&
-        (q.mine !== best.mine || q.other !== best.other) &&
-        !(q.mine === best.other && q.other === best.mine),
-    );
-  return !best || ambig ? null : best;
-}
 function standing(c: StopVisionCandidate, seen: StopVisionEdgeGuess | null): ScanStand | null {
-  const sd = sideOf(c);
-  if (!sd) return c.st.edges.length === 1 ? { i: 0, why: '' } : null;
-  if (sd.conf >= 1.5) return { i: sd.mine, other: sd.other, why: 'GPS' };
-  if (seen && !seen.maybe && (seen.i === sd.mine || seen.i === sd.other) && headingOk() && !S.stillImage) {
-    const O = c.st.edges[seen.i],
-      pos = position()!;
-    if (
-      O.bearing != null &&
-      angleDiff(heading!, (O.bearing + 90) % 360) < 40 &&
-      distM(pos.ll, O.ll) > Math.max(sd.across * 0.6, pos.acc)
-    )
-      return {
-        i: seen.i === sd.mine ? sd.other : sd.mine,
-        other: seen.i,
-        why: 'You look across the road at its sign',
-        maybe: true,
-      };
-  }
-  return sd.conf >= 0.8
-    ? { i: sd.mine, other: sd.other, why: 'GPS', maybe: true }
-    : { i: null, other: null, unsure: true, pair: [sd.mine, sd.other] };
+  const pos = position();
+  if (!pos) return null;
+  const side = sight?.standing({
+    position: pos.ll,
+    accuracy: pos.acc,
+    heading: !S.stillImage && headingOk() ? heading : null,
+    road: c.st.mode === 'bus' || c.st.mode === 'tram',
+    edges: c.st.edges.map(({ ll, bearing }) => ({ ll, bearing })),
+    seen: seen && !seen.maybe ? seen.i : undefined,
+  });
+  if (!side) return null;
+  return {
+    i: side.index,
+    other: side.other,
+    maybe: side.maybe,
+    unsure: side.unsure,
+    pair: side.pair,
+    why: side.across ? 'You look across the road at its sign' : side.other == null ? '' : 'GPS',
+  };
 }
 function edgeName(c: StopVisionCandidate, i: number): Said {
   const l = (linesOf(c.uic) || []).find((x) => x.edge === i && x.dests.length),
@@ -1366,7 +1313,7 @@ function drawHighlight() {
   }
   svg.style.display = label.style.display = '';
 }
-function placeTags() {
+function placeTags(recognisedTop: boolean) {
   const pos = position(),
     seen = new Set<string>();
   if (pos && headingOk() && !S.stillImage) {
@@ -1403,7 +1350,7 @@ function placeTags() {
           $('small', null, `${Math.round(d)} m`),
         );
       }
-      tag.classList.toggle('hit', c === top && !!recognised(c));
+      tag.classList.toggle('hit', c === top && recognisedTop);
       Object.assign(tag.style, { transform: `translate(${x}px, ${y}px) translate(-50%, -100%)`, opacity: '1' });
       seen.add(c.uic);
     });
@@ -1415,7 +1362,7 @@ function placeTags() {
     }
   drawHighlight();
 }
-function renderSheet() {
+function renderSheet(result: ReturnType<typeof inspect>) {
   const pos = position(),
     c = S.candidates[0],
     confOn = !!(S.conflict && fresh(S.conflict.at, 15000)),
@@ -1439,8 +1386,8 @@ function renderSheet() {
     return;
   }
   const ev = evOf(c.uic),
-    how = confOn ? null : recognised(c),
-    edge = edgeOf(c),
+    how = confOn ? null : result?.how,
+    edge = edgeOf(c, result),
     stand = pos ? standing(c, edge) : null,
     rawRoute = app!.route?.() ?? null;
   if (rawRoute) checkRoute(rawRoute);
@@ -1721,13 +1668,14 @@ function loop(mine: number) {
       findCandidates();
     } else if (!pos) clearGpsCands();
     score();
-    placeTags();
-    renderSheet();
-    const arWant = arRoute(),
-      top = S.candidates[0];
+    const top = S.candidates[0],
+      result = top ? inspect(top) : undefined;
+    placeTags(!!result?.how);
+    renderSheet(result);
+    const arWant = arRoute();
     if (arWant !== null && !busy && (S.stillImage || ui!.video.videoWidth > 0)) {
       const ocrDue = S.tapRead ? Infinity : now - lastOcr - 1500,
-        settled = top && recognised(top) === 'sign';
+        settled = result?.how === 'sign';
       const visDue =
         !settled && (S.candidates.filter((c) => refsOf(c.uic)).length >= 2 || S.stillImage) && modelState !== 'failed'
           ? now - lastVis - 1200
@@ -1755,7 +1703,7 @@ function loop(mine: number) {
 }
 function useStill(file: File) {
   if (S.stillImage) URL.revokeObjectURL(S.stillImage);
-  evidence.clear();
+  clearEvidence();
   sourceGen++;
   Object.assign(S, {
     highlight: null,
@@ -1881,7 +1829,7 @@ async function openScan(
   });
   running = true;
   startCamState();
-  evidence.clear();
+  clearEvidence();
   findCandidates();
   renderStatus();
   stopCompass?.();
@@ -1917,6 +1865,7 @@ function closeScan() {
   ocrAbort = new AbortController();
   releaseOcr();
   tiles.clear();
+  clearEvidence();
   references = undefined;
   referenceBytes = 0;
   S = freshState();
@@ -1974,7 +1923,7 @@ export const STOPVISION = {
   close: closeScan,
   bench,
   _debug: {
-    evidence,
+    clearEvidence,
     candidates: () => S.candidates,
     tiles,
     useText,

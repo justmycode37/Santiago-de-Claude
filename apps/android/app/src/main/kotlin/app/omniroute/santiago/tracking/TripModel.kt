@@ -7,7 +7,6 @@ import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.Coord
 import kante.v1.Journey
 import kante.v1.Leg
-import kante.v1.Mode
 import kante.v1.ObservedKind
 import kante.v1.PositionState
 import kante.v1.RideLeg
@@ -70,16 +69,6 @@ internal fun TripModel.skipsEndpoint(r: RideStep): Boolean =
     (!r.leg.stayOnBoard && !r.leg.onboard && r.leg.from.skipped) ||
         (r.leg.to.skipped && journey.exitIndex(r.index) == r.index)
 
-internal fun TripModel.canAlight(r: RideStep): Boolean {
-    if (journey.exitIndex(r.index) != r.index) return false
-    var leg = r
-    while (true) {
-        if (leg.cancelled || skipsEndpoint(leg)) return false
-        if (!leg.leg.stayOnBoard) return true
-        leg = steps.getOrNull(leg.index - 1) as? RideStep ?: return true
-    }
-}
-
 /** A trip's answer from GetTrip and when it came (ms, timetable clock). */
 internal data class LiveTrip(val trip: Trip, val at: Long)
 
@@ -99,9 +88,6 @@ internal sealed class Step {
     abstract val t1: Long?
     val lengthKm: Double
         get() = if (cum.isEmpty()) 0.0 else cum.last()
-
-    /** The fastest you can move on it (m/s): on foot, running for it, or on board by the line's mode. */
-    abstract val topSpeed: Double
 }
 
 internal class RideStep(
@@ -120,19 +106,6 @@ internal class RideStep(
 
     override val t1: Long?
         get() = stops.last().arrMs()
-
-    override val topSpeed: Double
-        get() =
-            when (leg.line.mode) {
-                Mode.MODE_RAIL,
-                Mode.MODE_RACK -> 70.0
-                Mode.MODE_BUS,
-                Mode.MODE_TRAM,
-                Mode.MODE_BOAT,
-                Mode.MODE_CABLEWAY,
-                Mode.MODE_FUNICULAR -> 28.0
-                else -> 40.0
-            }
 }
 
 internal class FootStep(
@@ -154,10 +127,7 @@ internal class FootStep(
     val nextRide: Int?,
     val final: Boolean,
     val etaMs: Long?,
-) : Step() {
-    override val topSpeed: Double
-        get() = 7.0
-}
+) : Step()
 
 internal class TripModel(val journey: Journey, val steps: List<Step>, val version: Int) {
     val km0 = DoubleArray(steps.size)

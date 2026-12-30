@@ -14,7 +14,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.kante.EngineFiles
-import app.omniroute.santiago.kante.EngineSides
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.asRef
 import app.omniroute.santiago.storage.metres
@@ -32,9 +31,9 @@ import kotlinx.coroutines.launch
 
 /**
  * What the engine in the app gets ready for while the app is on the screen: a trip from where you are, or to the first
- * place a search finds. Also says when it answers without the server.
+ * place a search finds. Also warns when live data is late.
  */
-internal class EngineReady(private val model: Planner, private val sides: EngineSides) {
+internal class EngineReady(private val model: Planner, private val local: LocalEngine) {
     private val client = model.client
     private var last: Coord? = null
 
@@ -45,13 +44,13 @@ internal class EngineReady(private val model: Planner, private val sides: Engine
     suspend fun run(activity: ComponentActivity) =
         activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             launch {
-                sides.aloneBegan.collect {
-                    model.tell("No connection to the server: times by the timetable, without delays")
+                client.timetableOnly.collect {
+                    model.tell("Live updates are unavailable. Showing scheduled times.")
                 }
             }
             launch { wakeWhenOnline(activity.applicationContext) }
             launch {
-                sides.local.opened.collectLatest { times ->
+                local.opened.collectLatest { times ->
                     if (times == 0) return@collectLatest
                     if (times != seen) {
                         seen = times
@@ -78,7 +77,7 @@ internal class EngineReady(private val model: Planner, private val sides: Engine
 
     private suspend fun wakeWhenOnline(context: Context) {
         unrestrictedNetwork(context).collect { allowed ->
-            if (allowed && wasBlocked) sides.wake()
+            if (allowed && wasBlocked) local.again(atOnce = true)
             wasBlocked = !allowed
         }
     }
@@ -140,7 +139,7 @@ internal class EngineReady(private val model: Planner, private val sides: Engine
     /** (on a ride the surroundings are others every minute; while it sleeps it does not get ready for them) */
     private fun isNear(here: Fix) {
         if ((here.speed ?: 0f) >= ON_FOOT_MPS || !model.ready) return
-        if (sides.local.state.value != LocalEngine.State.Open) return
+        if (local.state.value != LocalEngine.State.Open) return
         if (last?.let { metres(it, here.point) <= MOVED_M } == true) return
         last = here.point
         val from = PlaceRef.newBuilder().setPos(here.point)

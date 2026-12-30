@@ -6,6 +6,9 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
 
+/** Signed difference a − b in degrees, in −180..180. */
+internal fun angDiff(a: Double, b: Double): Double = ((a - b + 540.0) % 360.0 + 360.0) % 360.0 - 180.0
+
 /**
  * Steps from the accelerometer, as `Sensors._motion` / `_detectStep` in apps/web/src/indoorloc.ts: gravity by a
  * low-pass (time constant 1 s), vertical acceleration as the projection onto it, a 5-sample mean, and a step at each

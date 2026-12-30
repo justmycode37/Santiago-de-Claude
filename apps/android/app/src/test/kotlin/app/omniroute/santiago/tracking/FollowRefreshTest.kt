@@ -13,6 +13,7 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.journeys.JoinOption
 import app.omniroute.santiago.journeys.JoinPreview
 import app.omniroute.santiago.kante.*
+import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.transfers.directionsUnavailable
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -35,10 +36,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -57,6 +54,7 @@ import santiago.android.v1.SessionSnapshot
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class FollowRefreshTest {
+    @get:Rule val sharedRules = SharedRules.use()
     @get:Rule val folder = TemporaryFolder()
 
     /** Drive the paused Android looper while the local HTTP interceptor and routing coroutine run. */
@@ -153,28 +151,13 @@ class FollowRefreshTest {
                 .addAllCalls(ride.intermediateList)
                 .addCalls(ride.to.toBuilder().setArr(ride.to.arr + 420).setLive(true))
                 .build()
-        val http =
-            OkHttpClient.Builder()
-                .addInterceptor { chain ->
-                    if (chain.request().url.pathSegments.last() != "Refresh")
-                        throw java.io.IOException("Unexpected method")
-                    val news = refreshed(late, start.dep + 420, walk.arr + 420)
-                    val bytes = Buffer().writeByte(0).writeInt(news.serializedSize).write(news.toByteArray())
-                    val status = "grpc-status:0\r\n".toByteArray()
-                    bytes.writeByte(128).writeInt(status.size).write(status)
-                    Response.Builder()
-                        .request(chain.request())
-                        .protocol(Protocol.HTTP_2)
-                        .code(200)
-                        .message("OK")
-                        .header("Content-Type", "application/grpc-web+proto")
-                        .body(bytes.readByteArray().toResponseBody())
-                        .build()
-                }
-                .build()
+        val local = localClient { method, _ ->
+            if (method != "Refresh") throw java.io.IOException("Unexpected method")
+            refreshed(late, start.dep + 420, walk.arr + 420)
+        }
         val previousClient = Follow.client
         try {
-            Follow.client = KanteClient("https://example.invalid/", http)
+            Follow.client = local
             Follow.setAppVisible(true)
             Follow.start(app, start, "Start", "Gamma", publicRequest = true)
             val store = app.getSharedPreferences("santiago.follow", Context.MODE_PRIVATE)
@@ -196,7 +179,6 @@ class FollowRefreshTest {
             Follow.setAppVisible(false)
             Follow.client = previousClient
             ShadowAlarmManager.setAutoSchedule(true)
-            http.dispatcher.executorService.shutdown()
         }
     }
 
@@ -275,7 +257,7 @@ class FollowRefreshTest {
         try {
             local.isInFront(true)
             runBlocking { withTimeout(2_000) { local.state.first { it == LocalEngine.State.Open } } }
-            Follow.client = KanteClient("https://example.invalid/", http, EngineSides(local))
+            Follow.client = KanteClient("https://example.invalid/", http, local)
             Follow.preferences(false, true, false, app, initial)
             Follow.setAppVisible(false)
             Follow.start(app, start, "Start", "Gamma", publicRequest = true)

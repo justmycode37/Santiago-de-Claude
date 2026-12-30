@@ -5,6 +5,7 @@ import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.journeys.minutesFromSchedule
 import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.sameAs
+import app.omniroute.santiago.kante.StationIdentity
 import java.util.Locale
 import kante.v1.Journey
 import kante.v1.Line
@@ -192,7 +193,7 @@ internal class LiveRideTracker(private val nowMs: () -> Long) {
             val name = RideRef(kind, lineLabel(ride.first.line).ifEmpty { ride.first.line.category })
             if (off && !last.cancelled) news += LiveChange.Cancelled(name)
             else if (!off) {
-                if (platform != last.platform && platform != NO_PLATFORM && last.platform != NO_PLATFORM) {
+                if (StationIdentity.changed(last.platform, platform)) {
                     news += LiveChange.PlatformChanged(name, platformNounOf(ride.from.quay, kind), platform)
                 }
                 if (abs(late - last.late) >= MIN_SHIFT_MIN) {

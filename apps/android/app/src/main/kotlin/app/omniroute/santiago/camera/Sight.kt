@@ -1,5 +1,6 @@
 package app.omniroute.santiago.camera
 
+import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import java.io.Closeable
 import java.util.concurrent.atomic.AtomicInteger
@@ -16,14 +17,18 @@ internal class Sight : Closeable {
     private val camera = last.incrementAndGet()
 
     fun ask(what: String, with: JSONObject? = null): JSONObject? =
-        Rules.ask("sight", JSONObject().put("camera", camera).put("ask", what).put("with", with)) as? JSONObject
+        Rules.ask(RuleName.SIGHT, JSONObject().put("camera", camera).put("ask", what).put("with", with)) as? JSONObject
 
     override fun close() {
         ask("forget")
     }
 
-    private companion object {
-        val last = AtomicInteger()
+    companion object {
+        private val last = AtomicInteger()
+
+        /** Camera zero is reserved for questions that take all their state with them. */
+        fun stateless(what: String, with: JSONObject): JSONObject? =
+            Rules.ask(RuleName.SIGHT, JSONObject().put("camera", 0).put("ask", what).put("with", with)) as? JSONObject
     }
 }
 

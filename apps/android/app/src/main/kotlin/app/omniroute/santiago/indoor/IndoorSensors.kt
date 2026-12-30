@@ -93,6 +93,7 @@ class IndoorSensors(
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     override fun onSensorChanged(ev: SensorEvent) {
+        if (!running) return
         // the session's clock is elapsedRealtime (as the screen's); event timestamps only time the sensors themselves
         val tMs = android.os.SystemClock.elapsedRealtime()
         val t = ev.timestamp / 1e9

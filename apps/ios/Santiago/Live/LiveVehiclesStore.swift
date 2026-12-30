@@ -3,8 +3,8 @@ import MapKit
 import Observation
 import SwiftUI
 
-/// The live vehicles on the map (apps/web/src/app/live-vehicles.ts): from zoom 14 when Settings has them on, the engine's stream
-/// (`StreamVehicles`) when it has one, else `Vehicles` every 15 s; while a journey is tracked, only the vehicles of its rides
+/// The live vehicles on the map (apps/web/src/app/live-vehicles.ts): from zoom 14 when Settings has them on, local snapshots
+/// every 15 s when available; while a journey is tracked, only the vehicles of its rides
 /// at any zoom. Each vehicle is moved on every fraction of a second along its hop's way (`VehicleMotion`), so it glides
 /// between the engine's answers.
 @Observable
@@ -48,7 +48,6 @@ final class LiveVehiclesStore {
     static let minZoom = VehicleLook.minZoom
     /// At most this many are shown (the nearest the middle of the view).
     static let cap = 300
-    static let pollSeconds = 15.0
     /// Metres round the view that are asked for while somebody goes somewhere, and how many of them have to be left before it is asked anew.
     static let roomM = (asked: 3500.0, least: 1800.0)
     /// How often the camera that follows one is moved on, and whether the answers still come is looked at.
@@ -63,10 +62,6 @@ final class LiveVehiclesStore {
     /// engine time − this device's clock (s), as the last answer says it; the engine's clock never goes back.
     @ObservationIgnored private let clock: EngineClock
     @ObservationIgnored private var lastAnswer: Date?
-    /// The last time the stream itself said something (the polls meanwhile do not count: they would hide a silent stream).
-    @ObservationIgnored private var lastStreamAnswer: Date?
-    /// What the last answer was for.
-    @ObservationIgnored private var heard: LiveBox?
     @ObservationIgnored private var watched: Set<String>?
     @ObservationIgnored private var watchedView: LiveBox?
     /// The vehicle of the ride under way, by itself: on the map whether an answer has it or not.
@@ -76,8 +71,8 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var mine: MapVehicle?
     @ObservationIgnored private var box: LiveBox?
     @ObservationIgnored private var localBox = true
+    @ObservationIgnored private var transport = VehicleFeed.Mode.stop
     @ObservationIgnored private var mode = ""
-    @ObservationIgnored private var streamTask: Task<Void, Never>?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var tickTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
@@ -119,7 +114,7 @@ final class LiveVehiclesStore {
     /// Only these are on the map: those of the journey that is followed, seen from further off than all of them are shown.
     private var only: Set<String>? { line == nil && !showsAll ? watched : nil }
 
-    /// Called whenever the map has moved, Settings changed or the app came back: the stream or poll is kept, moved to the
+    /// Called whenever the map has moved, Settings changed or the app came back: polling is kept, moved to the
     /// new box, or stopped.
     func update() {
         // (the card is on the map's page: nobody reads it while the map sleeps)
@@ -144,15 +139,16 @@ final class LiveVehiclesStore {
         let mode = line.map { "line:\($0.id)" } ?? trips
             .map { "trips:" + $0.sorted().joined(separator: ",") } ??
             (app.settings.settings.liveVehicles ? "map" : "one:\(followedKey ?? "")")
-        // Only a map moved by hand can stream. A followed ride or line can still have a box from an earlier fix, and who follows a journey is never asked for beside it.
+        // Only a public map may request additional data files. A followed ride may still have a box from an earlier fix.
         let localBox = line != nil || watched != nil || followedKey != nil || !app.publicPlaceMap
         let isGoing = mode == "map" && own.isGoing
-        if mode == self.mode, localBox == self.localBox, let box,
+        let selection = feed(for: localBox)
+        if !selection.cancel, mode == self.mode, localBox == self.localBox, let box,
            box
                .contains(isGoing ? view.grown(by: Self.roomM.least) : view)
         {
             return
-        } // still covered: the stream or poll goes on as it is
+        } // still covered: polling goes on as it is
         // (from the journey's vehicles to all and back what both have stays where it is)
         let isJourney = watched != nil && line == nil && !self.mode.isEmpty && !self.mode.hasPrefix("line:")
         if mode == self.mode || isJourney { cancelFetching() } else { stop() }
@@ -166,8 +162,7 @@ final class LiveVehiclesStore {
         box = padded
         generation += 1
         let id = generation
-        if localBox { startPolling(padded, id, local: true) }
-        else { streamTask = Task { [weak self] in await self?.runStream(padded, id) } }
+        beginFeed(selection.mode, padded, id)
         startTicking()
     }
 
@@ -200,7 +195,7 @@ final class LiveVehiclesStore {
         }
     }
     /// Something is asked for or moved again and again.
-    var isBusy: Bool { [streamTask, pollTask, tickTask, tripTask, camTask].contains { $0 != nil } }
+    var isBusy: Bool { [pollTask, tickTask, tripTask, camTask].contains { $0 != nil } }
 
     /// Only the vehicles of these trips (`tripID|serviceDate`), at any zoom, in or around `view`; nil: the map's again.
     func watch(trips: Set<String>?, view: LiveBox? = nil) {
@@ -300,9 +295,8 @@ final class LiveVehiclesStore {
     private var lineAnswered = false
 
     private func cancelFetching() {
-        streamTask?.cancel()
+        transport = .stop
         pollTask?.cancel()
-        streamTask = nil
         pollTask = nil
     }
 
@@ -315,93 +309,46 @@ final class LiveVehiclesStore {
         mode = ""
         clear()
         lastAnswer = nil
-        lastStreamAnswer = nil
     }
 
-    // MARK: The stream, and polling while it is down
-
-    private func runStream(_ box: LiveBox, _ id: Int) async {
-        // (the stream tells of now only: at a simulated time the vehicles are polled)
-        if AppClock.shared.isSimulated { startPolling(box, id); return }
-        var fails = 0
-        while id == generation, !Task.isCancelled {
-            let started = AppClock.now
-            let consumer = Task { [weak self] in
-                guard let self else { return }
-                var request = Kante_V1_StreamVehiclesRequest()
-                request.bbox = box.proto
-                do {
-                    for try await answer in kante.streamVehicles(request) {
-                        guard id == generation else { return }
-                        fails = 0
-                        stopPolling()
-                        lastStreamAnswer = AppClock.now
-                        await apply(answer, id)
-                    }
-                } catch {
-                    // (refused or failed: polled meanwhile, and asked again)
-                }
-            }
-            // a stream that is open but brings nothing for `StreamWatch.stallAfter` counts as broken
-            let watchdog = Task { [weak self] in
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(StreamWatch.firstAfter))
-                    guard let self, !Task.isCancelled else { return }
-                    if StreamWatch.isLate(
-                        lastStream: lastStreamAnswer,
-                        lastAnswer: heard == box ? lastAnswer : nil,
-                        started: started,
-                        now: AppClock.now
-                    ) { startPolling(box, id) }
-                    if StreamWatch
-                        .stalled(lastStream: lastStreamAnswer, started: started, now: AppClock.now)
-                    {
-                        consumer.cancel(); return
-                    }
-                }
-            }
-            await withTaskCancellationHandler { await consumer.value } onCancel: { consumer.cancel() }
-            watchdog.cancel()
-            guard id == generation, !Task.isCancelled else { return }
-            fails += 1
-            startPolling(box, id) // (stopped again by the stream's first answer)
-            try? await Task.sleep(for: .seconds(StreamWatch.pause(afterFails: fails, usual: 60)))
-        }
+    private func feed(for local: Bool) -> VehicleFeed.Selection {
+        let publicView = !local && line == nil && watched == nil && followedKey == nil && app.publicPlaceMap
+        return VehicleFeed.select(publicView: publicView, current: transport)
     }
 
-    private func startPolling(_ box: LiveBox, _ id: Int, local: Bool = false) {
-        // (`runStream` of a box that was given up before it had begun still comes here: it would take the place of the one that is wanted, and nobody would ask)
-        guard !Task.isCancelled, id == generation, pollTask == nil else { return }
+    private func beginFeed(_ next: VehicleFeed.Mode, _ box: LiveBox, _ id: Int) {
+        guard id == generation, next != .stop else { return }
+        transport = next
         pollTask = Task { [weak self] in
-            var fails = 0
+            var failures = 0
             while !Task.isCancelled {
                 guard let self, id == generation else { return }
+                let selection = feed(for: localBox)
+                guard selection.mode != .stop else { cancelFetching(); return }
+                transport = selection.mode
                 var request = Kante_V1_VehiclesRequest()
                 request.bbox = box.proto
-                let answer = if local { try? await kante.cachedVehicles(request) }
+                let answer = if selection.mode == .cached { try? await kante.cachedVehicles(request) }
                 else { try? await kante.vehicles(request) }
                 guard id == generation, !Task.isCancelled else { return }
-                fails = answer == nil ? fails + 1 : 0
+                if feed(for: localBox).cancel { continue }
+                let pause = VehicleFeed.polled(
+                    failures: failures,
+                    ok: answer != nil,
+                    empty: answer?.vehicles.isEmpty == true
+                )
+                failures = pause.failures
                 if let answer { await apply(answer, id) }
-                try? await Task.sleep(for: .seconds(StreamWatch.pause(
-                    afterFails: fails,
-                    usual: Self.pollSeconds,
-                    isLocal: local
-                )))
+                try? await Task.sleep(for: .milliseconds(pause.waitMs))
             }
         }
-    }
-
-    private func stopPolling() {
-        pollTask?.cancel()
-        pollTask = nil
     }
 
     // MARK: Answers
 
     private func apply(_ answer: Kante_V1_VehiclesResponse, _ id: Int) async {
         let now = AppClock.now
-        (lastAnswer, heard) = (now, box)
+        lastAnswer = now
         let t = answer.t > 0 ? Double(answer.t) : now.timeIntervalSince1970
         clock.note(engine: t, device: now.timeIntervalSince1970)
         var list = answer.vehicles.filter { v in
@@ -412,13 +359,16 @@ final class LiveVehiclesStore {
         }
         // the nearest the view's middle first, as many as a phone draws smoothly (the one followed is never left out)
         if list.count > Self.cap, let c = app.map.region?.center {
-            let kx = cos(c.latitude * .pi / 180)
-            func near(_ v: Kante_V1_Vehicle) -> Double {
-                if isKept(v.tripKey) { return -1 }
+            struct Candidate: Encodable { var at: [Double], priority: Bool }
+            struct Rank: Encodable { var at: [Double], limit: Int, rows: [Candidate] }
+            let rows = list.map { v in
                 let p = (v.hasPoint && !v.point.isZero ? v.point : v.from).coordinate
-                return pow((p.longitude - c.longitude) * kx, 2) + pow(p.latitude - c.latitude, 2)
+                return Candidate(at: VehicleBodies.point(p), priority: isKept(v.tripKey))
             }
-            list = list.sorted { near($0) < near($1) }.prefix(Self.cap).map { $0 }
+            let rank = Rank(at: VehicleBodies.point(c), limit: Self.cap, rows: rows)
+            if let order: [Int] = Rules.ask(.vehicleMap, ["rank": rank]) {
+                list = order.map { list[$0] }
+            }
         }
         // From further off the map has only the journey's; but who is not in its train may be in another one.
         others = watched != nil && own.isLooking ? near(answer, t, besides: Set(list.map(\.tripKey))) : []

@@ -4,14 +4,18 @@ import Foundation
 /// Copies of a survey or track session share one local Rust resource.
 nonisolated final class RailHandle: Sendable {
     let id: UInt32
-    init(_ id: UInt32) { self.id = id }
+    init(_ id: UInt32) {
+        self.id = id
+    }
     deinit { _ = Rules.ask(.railway, ["release": id], as: Bool.self) }
 }
 
 /// Longitude first on the wire, like the survey.
 nonisolated struct RailPoint: Codable, Sendable {
     let coordinate: CLLocationCoordinate2D
-    init(_ coordinate: CLLocationCoordinate2D) { self.coordinate = coordinate }
+    init(_ coordinate: CLLocationCoordinate2D) {
+        self.coordinate = coordinate
+    }
     init(from decoder: Decoder) throws {
         var values = try decoder.unkeyedContainer()
         let longitude = try values.decode(Double.self), latitude = try values.decode(Double.self)
@@ -26,14 +30,20 @@ nonisolated struct RailPoint: Codable, Sendable {
 
 nonisolated struct RailLine: Codable, Sendable {
     var pts: [RailPoint], cum: [Double]
-    init(_ line: LiveLine) { (pts, cum) = (line.points.map(RailPoint.init), line.cum) }
+    init(_ line: LiveLine) {
+        (pts, cum) = (line.points.map(RailPoint.init), line.cum)
+    }
     var line: LiveLine { LiveLine(pts.map(\.coordinate), cum: cum) }
 }
 
 nonisolated struct TrackNet: Sendable {
     let tracks: RailTracks, facts: RailFacts
-    init(_ tracks: RailTracks) { self.init(tracks, RailFacts()) }
-    init(_ tracks: RailTracks, _ facts: RailFacts) { (self.tracks, self.facts) = (tracks, facts) }
+    init(_ tracks: RailTracks) {
+        self.init(tracks, RailFacts())
+    }
+    init(_ tracks: RailTracks, _ facts: RailFacts) {
+        (self.tracks, self.facts) = (tracks, facts)
+    }
 
     struct Part: Encodable, Sendable {
         var line: RailLine, before: Double, beyond: Double, into: Bool

@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FixPolicyTest {
+    @get:org.junit.Rule val trackingRules = app.omniroute.santiago.kante.SharedRules.use()
     private val now = TestTrips.T * 1000L
     private val elapsed = 800_000_000_000L
 

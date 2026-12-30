@@ -69,7 +69,7 @@ internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     WatchNetworkReturns { model.networkReturns++ }
-    val opened = model.client.sides?.local?.opened?.collectAsStateWithLifecycle()?.value ?: 0
+    val opened = model.client.local?.opened?.collectAsStateWithLifecycle()?.value ?: 0
     val again = visible == Panel.Results && model.routeWaitsForNetwork
     LaunchedEffect(again) { if (again) model.routeAgain() }
     // Keep any set departure bell up to date across every screen, not only while JourneyDetails is open.

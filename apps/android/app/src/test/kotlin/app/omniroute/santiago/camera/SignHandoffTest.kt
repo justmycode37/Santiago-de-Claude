@@ -7,6 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SignHandoffTest {
+    @get:org.junit.Rule val sharedRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private fun frame(text: String, at: Long = 1_000L) = SignFrame(at, null, null, text, focused = true)
 
     @Test
@@ -60,7 +62,7 @@ class SignHandoffTest {
 
     @Test
     fun staleFutureBlankOrMissingReadingsAreDropped() {
-        val stale = 1_000L + LIVE_SIGN_MAX_AGE_MS + 1
+        val stale = 9_001L
         assertNull(liveSignReading(frame("Bern"), SignUse.GENERAL, true, false, false, now = stale))
         assertNull(liveSignReading(frame("Bern", at = 5_000L), SignUse.GENERAL, true, false, false, now = 2_000L))
         assertNull(liveSignReading(frame(" · "), SignUse.GENERAL, true, false, false, now = 2_000L))

@@ -73,19 +73,33 @@ nonisolated enum NearVehicles {
 
     // MARK: A line's vehicles
 
-    /// The nearest that comes the traveller's way, else the nearest. `known`: `p` is where they are, not the map's middle.
+    private struct LineVehicles: Encodable {
+        var at: [Double], known: Bool, vehicles: [[[Double]?]]
+    }
+
+    private struct Ranked: Decodable {
+        struct Near: Decodable { var index: Int }
+        var near: [Near], pick: Int?, coming: Bool
+    }
+
+    private static func ranked(_ all: [Kante_V1_Vehicle], _ p: CLLocationCoordinate2D, _ known: Bool) -> Ranked? {
+        guard !all.isEmpty else { return nil }
+        func place(_ c: Kante_V1_Coord) -> [Double]? {
+            c.isZero ? nil : [c.coordinate.latitude, c.coordinate.longitude]
+        }
+        let rows = all.map { [place($0.point), place($0.from), place($0.to), place($0.onward.to)] }
+        let request = LineVehicles(at: [p.latitude, p.longitude], known: known, vehicles: rows)
+        return Rules.ask(.vehicleMap, ["nearby": request])
+    }
+
     static func nearest(_ all: [Kante_V1_Vehicle], to p: CLLocationCoordinate2D,
                         known: Bool) -> (vehicle: Kante_V1_Vehicle, coming: Bool)?
     {
-        let near = sorted(all, from: p)
-        guard let first = near.first else { return nil }
-        let coming = known ? near.first { v in
-            let to = LiveGeo.distKm(p, (same(v.from, v.to) && v.hasOnward ? v.onward.to : v.to).coordinate)
-            return to < LiveGeo.distKm(p, v.from.coordinate) - 0.02 && to < 2
-        } : nil
-        return coming.map { ($0, true) } ?? (first, false)
+        guard let result = ranked(all, p, known), let pick = result.pick else { return nil }
+        return (all[pick], result.coming)
     }
+
     static func sorted(_ all: [Kante_V1_Vehicle], from p: CLLocationCoordinate2D) -> [Kante_V1_Vehicle] {
-        all.map { ($0, LiveGeo.distKm(p, at($0))) }.sorted { $0.1 < $1.1 }.map(\.0)
+        ranked(all, p, false)?.near.map { all[$0.index] } ?? []
     }
 }

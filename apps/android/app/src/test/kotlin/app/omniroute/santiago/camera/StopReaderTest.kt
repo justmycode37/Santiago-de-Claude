@@ -95,21 +95,36 @@ class StopReaderTest {
         val asked = mutableListOf<String>()
         val door = checkNotNull(Rules.forTests)
         Rules.forTests = { question ->
-            asked += JSONObject(question).getJSONObject("sight").getString("ask")
+            JSONObject(question).optJSONObject("sight")?.let { asked += it.getString("ask") }
             door(question)
         }
         try {
             repeat(3) { reader.scan(listOf(name), 1f, fix, null, null) }
-            assertEquals(listOf("reach", "stops", "country", "sign", "sign", "sign"), asked)
+            assertEquals(
+                listOf("reach", "stops", "country") + List(3) { listOf("sign", "accumulate", "standing") }.flatten(),
+                asked,
+            )
             asked.clear()
             reader.scan(listOf(name), 1f, CameraFix(coord(46.9504, 7.44), 6f), null, null)
-            assertEquals(listOf("stops", "sign"), asked)
+            assertEquals(listOf("stops", "sign", "accumulate", "standing"), asked)
             asked.clear()
             reader.close()
             assertEquals(listOf("forget"), asked)
         } finally {
             Rules.forTests = door
         }
+    }
+
+    @Test
+    fun staleFramesCannotBorrowOrOverwriteAnotherCamerasEvidence() {
+        val sign = listOf(name)
+        assertEquals(StopEvidence.SIGN, reader.scan(sign, 1f, fix, null, null, atMs = 2_000)?.evidence)
+        assertNull(reader.scan(sign, 1f, fix, null, null, atMs = 1_000))
+        reader.clearSigns()
+        assertEquals(StopEvidence.SIGN, reader.scan(sign, 1f, fix, null, null, atMs = 1_000)?.evidence)
+        val empty = reader.scan(emptyList(), 1f, fix, null, null, atMs = 2_000)!!
+        assertEquals(StopEvidence.NEARBY, empty.evidence)
+        assertNull(empty.box)
     }
 
     @Test

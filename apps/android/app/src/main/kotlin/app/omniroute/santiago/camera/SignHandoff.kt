@@ -1,5 +1,7 @@
 package app.omniroute.santiago.camera
 
+import org.json.JSONObject
+
 /**
  * Rules for handing a read sign to the caller. Only a fresh live camera frame qualifies: never a gallery photo, never
  * vehicle display text. The text stays in memory and is passed once, after the user confirms it; nothing here logs,
@@ -20,8 +22,6 @@ internal fun signUse(stationSign: Boolean, general: Boolean): SignUse? =
         else -> null
     }
 
-internal const val LIVE_SIGN_MAX_AGE_MS = 8_000L
-
 /** The reading the user may review, or null when it is not fresh live evidence of a sign. */
 internal fun liveSignReading(
     sign: SignFrame?,
@@ -31,10 +31,14 @@ internal fun liveSignReading(
     readingVehicles: Boolean,
     now: Long,
 ): String? {
-    if (use == null || !live || still || sign == null) return null
-    // Vehicle display text is never a sign, so the general scan offers nothing while it reads vehicles.
-    if (use == SignUse.GENERAL && readingVehicles) return null
-    if (now - sign.at !in 0..LIVE_SIGN_MAX_AGE_MS) return null
+    if (use == null || sign == null) return null
+    val frame =
+        JSONObject()
+            .put("live", live)
+            .put("still", still)
+            .put("vehicles", readingVehicles)
+            .put("age", (now - sign.at) / 1000.0)
+    if (Sight.stateless("cameraSign", frame)?.getBoolean("accept") != true) return null
     return sign.text.trim().takeIf { text -> text.any(Char::isLetterOrDigit) }
 }
 

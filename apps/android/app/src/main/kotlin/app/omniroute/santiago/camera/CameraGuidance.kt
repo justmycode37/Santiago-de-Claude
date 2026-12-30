@@ -1,16 +1,14 @@
 package app.omniroute.santiago.camera
 
+import app.omniroute.santiago.kante.StationIdentity
 import app.omniroute.santiago.tracking.Fix
 import app.omniroute.santiago.tracking.FootStep
 import app.omniroute.santiago.tracking.RideStep
 import app.omniroute.santiago.tracking.Tracker
 import app.omniroute.santiago.tracking.buildModel
-import app.omniroute.santiago.tracking.canAlight
 import app.omniroute.santiago.tracking.coord
 import app.omniroute.santiago.tracking.exitIndex
 import app.omniroute.santiago.tracking.ll
-import app.omniroute.santiago.tracking.stopsAhead
-import app.omniroute.santiago.tracking.timeProgress
 import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.Coord
 import kante.v1.Due
@@ -104,8 +102,8 @@ internal fun IdentifyResponse.tripFor(name: Display): TripRequest? {
 
 internal fun Due.changedFrom(quay: Quay): Boolean =
     (quayId.isNotBlank() && quay.id.isNotBlank() && quayId != quay.id) ||
-        (quayLabel.isNotBlank() && quayLabel != quay.label) ||
-        (hasPlannedLabel() && plannedLabel != quayLabel)
+        (quayLabel.isNotBlank() && !StationIdentity.same(quayLabel, quay.label)) ||
+        (hasPlannedLabel() && StationIdentity.changed(plannedLabel, quayLabel))
 
 /** Never point back to a superseded boarding point when its replacement cannot be located. */
 internal fun Guidance.aimAt(run: Due?, edges: List<StopEdge>): Coord? {
@@ -144,12 +142,12 @@ internal class CameraGuidance(journey: Journey) {
             if (fix != null && fixTime != null && fix.accuracy != null) {
                 Fix(fix.position.ll(), fix.accuracy.toDouble(), fixTime)
             } else null
-        val followed = tracker.update(model, gps, now)?.takeIf { !it.off }
-        if (tracker.arrivedForGood || followed?.arrived == true) return arrived
-        val timed = timeProgress(model, now)
+        tracker.update(model, gps, now)
+        val view = tracker.view ?: return Guidance(CameraPhase.SCAN)
+        if (view.getBoolean("arrived")) return arrived
         val minIndex = start.coerceIn(model.steps.indices)
-        val missed = followed?.missed
-        val index = maxOf(minIndex, missed ?: followed?.snap?.i ?: timed?.i ?: 0)
+        val missed = if (view.isNull("missed")) null else view.getInt("missed")
+        val index = maxOf(minIndex, missed ?: view.getInt("i"))
         val current = model.steps[index]
         val unknown = (last as? FootStep)?.walk?.directionsUnavailable == true
         val finalWalk =
@@ -157,10 +155,10 @@ internal class CameraGuidance(journey: Journey) {
                 CameraPhase.WALK,
                 destination = destination,
                 target = (model.destination ?: model.endPoint)?.coord()?.takeUnless { unknown },
-                followingGps = followed != null,
+                followingGps = view.getBoolean("gps"),
                 walkUnavailable = unknown,
             )
-        if (timed?.ended == true && followed == null) return if (last is FootStep) finalWalk else arrived
+        if (view.getBoolean("ended")) return if (last is FootStep) finalWalk else arrived
         if (current is FootStep && current.final) return finalWalk
         val step =
             when (current) {
@@ -170,16 +168,14 @@ internal class CameraGuidance(journey: Journey) {
         val ride = step.leg
         val exitIndex = model.journey.exitIndex(step.index)
         val through = exitIndex != step.index
-        val dep = step.t0
-        val onBoard =
-            missed == null &&
-                current == step &&
-                when {
-                    ride.onboard || ride.stayOnBoard -> true
-                    followed != null -> followed.snap.i == index && followed.snap.kmIn > .1
-                    dep == null -> false
-                    else -> now > dep + 120_000
-                }
+        val exits = view.getJSONArray("exits")
+        val available =
+            (0 until exits.length())
+                .asSequence()
+                .map { exits.getJSONObject(it) }
+                .firstOrNull { it.getInt("i") == exitIndex }
+                ?.getBoolean("available") == true
+        val onBoard = view.getBoolean("cameraAboard") && step.index == view.getInt("i")
         if (!onBoard) {
             val quay = ride.from.quay
             return Guidance(
@@ -188,25 +184,25 @@ internal class CameraGuidance(journey: Journey) {
                 quay.stationName,
                 quay.pos.takeIf { quay.hasPos() },
                 missed = missed != null,
-                followingGps = followed != null,
+                followingGps = view.getBoolean("gps"),
                 through = through,
-                unavailable = !model.canAlight(model.steps[exitIndex] as RideStep),
+                unavailable = !available,
                 walkUnavailable = (current as? FootStep)?.walk?.directionsUnavailable == true,
             )
         }
-        val snap = followed?.snap?.takeIf { it.i == step.index }
-        val along = snap?.kmIn ?: timed?.takeIf { it.i == step.index }?.kmIn ?: 0.0
-        val ahead = model.stopsAhead(step, along, snap != null, now)
+        val exit = (model.steps[exitIndex] as RideStep).leg.to
+        val ahead = view.getJSONArray("ahead")
+        val next = ahead.optJSONArray(0)?.let { (model.steps[it.getInt(0)] as RideStep).stops[it.getInt(1)] }
         return Guidance(
             CameraPhase.RIDE,
             ride,
-            ahead.exit.quay.stationName,
-            next = ahead.next,
-            remaining = ahead.remaining,
-            followingGps = snap != null,
-            exit = ahead.exit,
+            exit.quay.stationName,
+            next = next,
+            remaining = ahead.length(),
+            followingGps = view.getBoolean("gps"),
+            exit = exit,
             through = through,
-            unavailable = !ahead.available,
+            unavailable = !available,
         )
     }
 }

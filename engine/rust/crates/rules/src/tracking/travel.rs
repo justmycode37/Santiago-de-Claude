@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 #[derive(Deserialize)]
-pub(super) struct Clock {
+pub(crate) struct Clock {
     pub(super) now: f64,
     pub(super) steps: Vec<Step>,
 }
@@ -18,7 +18,9 @@ pub(super) struct Step {
 }
 
 impl Clock {
-    pub(super) fn place(self) -> Value { json!(self.timed()) }
+    pub(super) fn place(self) -> Value {
+        json!(self.timed())
+    }
     pub(super) fn timed(self) -> Option<Timed> {
         let mut last = None;
         for (i, s) in self.steps.iter().enumerate() {
@@ -29,9 +31,9 @@ impl Clock {
             if self.now < end {
                 let duration = s.walk_ms.filter(|&d| d > 0.).unwrap_or((end - start).max(1.));
                 let km = s.vehicle_km.unwrap_or(((self.now - start) / duration).min(1.) * s.length);
-                return Some(Timed {i, km_in:km, ended:false});
+                return Some(Timed { i, km_in: km, ended: false });
             }
-            last = Some(Timed { i, km_in:s.length, ended:false });
+            last = Some(Timed { i, km_in: s.length, ended: false });
         }
         last.map(|mut place| {
             place.ended = true;
@@ -43,10 +45,12 @@ impl Clock {
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Timed {
- pub(super) i:usize, pub(super) km_in:f64, pub(super) ended:bool
+    pub(super) i: usize,
+    pub(super) km_in: f64,
+    pub(super) ended: bool,
 }
 
-#[derive(Deserialize, Serialize,Clone,Copy)]
+#[derive(Deserialize, Serialize, Clone, Copy)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Shown {
     pub(super) i: usize,
@@ -57,7 +61,7 @@ pub(super) struct Shown {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Riding {
+pub(crate) struct Riding {
     pub(super) i: usize,
     pub(super) at: f64,
     pub(super) age: f64,

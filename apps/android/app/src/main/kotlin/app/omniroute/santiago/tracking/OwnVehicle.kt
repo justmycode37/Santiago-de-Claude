@@ -3,6 +3,7 @@ package app.omniroute.santiago.tracking
 import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.HOP_PRECISION
+import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -260,7 +261,7 @@ internal class OwnVehicle(
         else
             runCatching {
                 more.put("engine", engineS()).put("device", deviceS())
-                Rules.ask("own", JSONObject().put("tracker", tracker).put("ask", what).put("with", more))
+                Rules.ask(RuleName.OWN, JSONObject().put("tracker", tracker).put("ask", what).put("with", more))
             }
                 .getOrNull()
 

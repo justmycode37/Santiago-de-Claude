@@ -1,97 +1,221 @@
 use super::*;
 
 impl Trip<'_> {
-    fn waiting(&self,m:&Memory,t:Track)->Option<usize>{
-        if t.arrived || t.counts.off || t.missed.is_some(){return None}
-        let s=t.snap;
-        let st=&self.input.steps[s.i];
-        if self.ride(s.i){
-            return (self.input.vehicle.carried_on!=Some(s.i) && !self.moved(m,s.i,s.km_in) && !st.through &&
-                (st.t0.is_some_and(|at|self.now()<at) || !st.measured || self.observed_staying())).then_some(s.i)
+    fn waiting(&self, m: &Memory, t: Track) -> Option<usize> {
+        if t.arrived || t.counts.off || t.missed.is_some() {
+            return None;
         }
-        let r=st.next.filter(|&i|self.ride(i) && !st.final_walk)?;
-        if m.boarding.result.ride==Some(r){return Some(r)}
-        let near=if m.waiting.as_ref()==Some(&self.input.steps[r].key){50.}else{30.};
-        let l=&self.layout[s.i];
-        ((l.length()-s.km_in).max(0.)*1000.+t.aside<near && m.boarding.result.other!=Some(r) &&
-            !self.station(s.i).is_some_and(|a|a.elsewhere) && l.changes_level(s.km_in)!=Some(true)).then_some(r)
+        let s = t.snap;
+        let st = &self.input.steps[s.i];
+        if self.ride(s.i) {
+            return (self.input.vehicle.carried_on != Some(s.i)
+                && !self.moved(m, s.i, s.km_in)
+                && !st.through
+                && (st.t0.is_some_and(|at| self.now() < at) || !st.measured || self.observed_staying()))
+            .then_some(s.i);
+        }
+        let r = st.next.filter(|&i| self.ride(i) && !st.final_walk)?;
+        if m.boarding.result.ride == Some(r) {
+            return Some(r);
+        }
+        let near = if m.waiting.as_ref() == Some(&self.input.steps[r].key) { 50. } else { 30. };
+        let l = &self.layout[s.i];
+        ((l.length() - s.km_in).max(0.) * 1000. + t.aside < near
+            && m.boarding.result.other != Some(r)
+            && !self.station(s.i).is_some_and(|a| a.elsewhere)
+            && l.changes_level(s.km_in) != Some(true))
+        .then_some(r)
     }
-    fn ahead(&self,i:usize,km:f64,gps:bool)->Vec<(usize,usize)> {
-        let mut ahead=Vec::new();
-        if !self.ride(i){return ahead}
-        for (j,step) in self.input.steps.iter().enumerate().skip(i){
-            if j!=i && !step.through {break}
-            let last=!self.input.steps.get(j+1).is_some_and(|s|s.through);
-            for (k,call) in step.calls.iter().enumerate(){
-                if call.skipped || k==0 && !(j==0 && step.onboard && call.at.is_some_and(|at|at>self.now())){continue}
-                if j==i && k>0 && !(last && k+1==step.calls.len()){
-                    let passed=self.layout[j].stops.get(k).is_some_and(|d|*d<=km+0.03);
-                    if if gps {passed}else{call.at.map_or(passed,|at|self.now()>=at)} {continue}
+    fn ahead(&self, i: usize, km: f64, gps: bool) -> Vec<(usize, usize)> {
+        let mut ahead = Vec::new();
+        if !self.ride(i) {
+            return ahead;
+        }
+        for (j, step) in self.input.steps.iter().enumerate().skip(i) {
+            if j != i && !step.through {
+                break;
+            }
+            let last = !self.input.steps.get(j + 1).is_some_and(|s| s.through);
+            for (k, call) in step.calls.iter().enumerate() {
+                if call.skipped || k == 0 && !(j == 0 && step.onboard && call.at.is_some_and(|at| at > self.now())) {
+                    continue;
                 }
-                ahead.push((j,k));
+                if j == i && k > 0 && !(last && k + 1 == step.calls.len()) {
+                    let passed = self.layout[j].stops.get(k).is_some_and(|d| *d <= km + 0.03);
+                    if if gps { passed } else { call.at.map_or(passed, |at| self.now() >= at) } {
+                        continue;
+                    }
+                }
+                ahead.push((j, k));
             }
         }
         ahead
     }
-    pub(super) fn display(&self,m:&mut Memory)->Value{
-        let t=m.track;
-        let active=t.filter(|t|!t.counts.off);
-        let wait=t.and_then(|t|self.waiting(m,t));
-        m.waiting=wait.map(|r|self.input.steps[r].key.clone());
-        let mut clock=self.clock;
-        if let Some(i)=m.passed.filter(|&i|i+1<self.layout.len() && clock.is_some_and(|c|c.i<=i)){
-            clock=Some(travel::Timed{i:i+1,km_in:0.,ended:false});
+    pub(super) fn display(&self, m: &mut Memory) -> Value {
+        let t = m.track;
+        let active = t.filter(|t| !t.counts.off);
+        let wait = t.and_then(|t| self.waiting(m, t));
+        m.waiting = wait.map(|r| self.input.steps[r].key.clone());
+        let mut clock = self.clock;
+        if let Some(i) = m.passed.filter(|&i| i + 1 < self.layout.len() && clock.is_some_and(|c| c.i <= i)) {
+            clock = Some(travel::Timed { i: i + 1, km_in: 0., ended: false });
         }
-        let at=self.input.fix.map_or(0.,|f|f.raw.t);
-        if let Some(t)=t.filter(|t|self.ride(t.snap.i)){
-            let i=t.snap.i;
-            let st=&self.input.steps[i];
-            m.shown=Some(travel::Riding{i,at,age:self.age(),now:self.now(),km_in:t.snap.km_in,
-                off:t.counts.off,missed:t.missed.is_some(),arrived:t.arrived,t0:st.t0,t1:st.t1,length:self.layout[i].length(),vehicle_km:st.vehicle_km,previous:m.shown}.shown());
-        } else {m.shown=None;}
-        let gps=active.is_some();
-        let progress=active.map(|t|Position{i:t.snap.i,km_in:m.shown.map_or(t.snap.km_in,|r|r.km_in)})
-            .or_else(||clock.map(|p|Position{i:p.i,km_in:p.km_in.max(self.layout[p.i].done()).min(self.layout[p.i].length())}));
-        let i=t.map(|t|t.snap.i).or_else(||progress.map(|p|p.i)).unwrap_or(0);
-        let l=&self.layout[i];
-        let st=&self.input.steps[i];
-        let km=t.filter(|t|t.counts.off).map_or_else(||progress.map_or(0.,|p|p.km_in),|t|t.snap.km_in);
-        let arrived=m.permanent || t.is_some_and(|t|t.arrived);
-        let off=t.is_some_and(|t|t.counts.off) || m.early.is_some();
-        let missed=t.and_then(|t|t.missed).or_else(||self.kept_missed(m));
-        let start=self.input.steps.iter().find_map(|s|s.t0);
-        let end=self.input.end.or_else(||self.input.steps.iter().rev().find_map(|s|s.t1));
-        let ended=t.is_none() && clock.is_some_and(|c|c.ended) && end.is_some_and(|at|self.now()>at) && !off && missed.is_none();
-        let fraction=if l.length()>0.{(km/l.length()).clamp(0.,1.)}else if st.t1.is_some_and(|at|self.now()>=at){1.}else{0.};
-        let share=if arrived || ended {1.}else if let Some((a,b))=start.zip(end).filter(|(a,b)|b>a){
-            let time=st.t0.zip(st.t1).filter(|_|gps).map_or(self.now(),|(u,v)|u+(v-u)*if l.length()>0.{fraction}else{1.});
-            ((time-a)/(b-a)).clamp(0.,1.)
-        }else{0.};
-        let boarded=m.shown.is_some_and(|p|p.boarded);
-        let can_alert=!arrived && !ended && !off && missed.is_none();
-        let boundary=self.input.steps.get(i+1).is_some_and(|s|s.through && s.t0.is_some_and(|at|self.now()<at));
-        let aboard=l.ride() && can_alert && (st.onboard && st.t1.is_some_and(|at|self.now()<at) || st.through ||
-            self.input.vehicle.carried_on==Some(i) || if gps {boarded || (st.t0.is_some_and(|at|self.now()>=at) && self.moved(m,i,km))}else{
-                st.t0.is_some_and(|at|self.now()>=at) && (boundary || st.t1.is_some_and(|at|self.now()<at))});
-        let ahead=if aboard {self.ahead(i,km,gps)}else{vec![]};
-        let mut notices=Vec::new();
+        let at = self.input.fix.map_or(0., |f| f.raw.t);
+        if let Some(t) = t.filter(|t| self.ride(t.snap.i)) {
+            let i = t.snap.i;
+            let st = &self.input.steps[i];
+            m.shown = Some(
+                travel::Riding {
+                    i,
+                    at,
+                    age: self.age(),
+                    now: self.now(),
+                    km_in: t.snap.km_in,
+                    off: t.counts.off,
+                    missed: t.missed.is_some(),
+                    arrived: t.arrived,
+                    t0: st.t0,
+                    t1: st.t1,
+                    length: self.layout[i].length(),
+                    vehicle_km: st.vehicle_km,
+                    previous: m.shown,
+                }
+                .shown(),
+            );
+        } else {
+            m.shown = None;
+        }
+        let gps = active.is_some();
+        let progress =
+            active.map(|t| Position { i: t.snap.i, km_in: m.shown.map_or(t.snap.km_in, |r| r.km_in) }).or_else(|| {
+                clock.map(|p| Position {
+                    i: p.i,
+                    km_in: p.km_in.max(self.layout[p.i].done()).min(self.layout[p.i].length()),
+                })
+            });
+        let i = t.map(|t| t.snap.i).or_else(|| progress.map(|p| p.i)).unwrap_or(0);
+        let l = &self.layout[i];
+        let st = &self.input.steps[i];
+        let km = t.filter(|t| t.counts.off).map_or_else(|| progress.map_or(0., |p| p.km_in), |t| t.snap.km_in);
+        let arrived = m.permanent || t.is_some_and(|t| t.arrived);
+        let off = t.is_some_and(|t| t.counts.off) || m.early.is_some();
+        let missed = t.and_then(|t| t.missed).or_else(|| self.kept_missed(m));
+        let start = self.input.steps.iter().find_map(|s| s.t0);
+        let end = self.input.end.or_else(|| self.input.steps.iter().rev().find_map(|s| s.t1));
+        let ended = t.is_none()
+            && clock.is_some_and(|c| c.ended)
+            && end.is_some_and(|at| self.now() > at)
+            && !off
+            && missed.is_none();
+        let fraction = if l.length() > 0. {
+            (km / l.length()).clamp(0., 1.)
+        } else if st.t1.is_some_and(|at| self.now() >= at) {
+            1.
+        } else {
+            0.
+        };
+        let share = if arrived || ended {
+            1.
+        } else if let Some((a, b)) = start.zip(end).filter(|(a, b)| b > a) {
+            let time = st
+                .t0
+                .zip(st.t1)
+                .filter(|_| gps)
+                .map_or(self.now(), |(u, v)| u + (v - u) * if l.length() > 0. { fraction } else { 1. });
+            ((time - a) / (b - a)).clamp(0., 1.)
+        } else {
+            0.
+        };
+        let boarded = m.shown.is_some_and(|p| p.boarded);
+        let can_alert = !arrived && !ended && !off && missed.is_none();
+        let boundary = self.input.steps.get(i + 1).is_some_and(|s| s.through && s.t0.is_some_and(|at| self.now() < at));
+        let aboard = l.ride()
+            && can_alert
+            && (st.onboard && st.t1.is_some_and(|at| self.now() < at)
+                || st.through
+                || self.input.vehicle.carried_on == Some(i)
+                || if gps {
+                    boarded || (st.t0.is_some_and(|at| self.now() >= at) && self.moved(m, i, km))
+                } else {
+                    st.t0.is_some_and(|at| self.now() >= at) && (boundary || st.t1.is_some_and(|at| self.now() < at))
+                });
+        let ahead = if aboard || gps && wait.is_none() { self.ahead(i, km, gps) } else { vec![] };
+        let mut notices = Vec::new();
         if !arrived && !ended {
-            if off{notices.push("OFF_ROUTE");}
-            if missed.is_some(){notices.push("MISSED");}
-            let rest=&self.input.steps[i..];
-            if rest.iter().any(|s|s.cancelled){notices.push("CANCELLED");}
-            if self.input.steps.iter().enumerate().skip(i).any(|(k,s)|s.skip_to && !self.input.steps.get(k+1).is_some_and(|s|s.through)
-                || s.skip_from && !s.through && !s.onboard && !m.riding.contains(&k)){notices.push("STOP_SKIPPED");}
-            if rest.iter().any(|s|s.tight){notices.push("CHANGE_TOO_TIGHT");}
+            if off {
+                notices.push("OFF_ROUTE");
+            }
+            if missed.is_some() {
+                notices.push("MISSED");
+            }
+            let rest = &self.input.steps[i..];
+            if rest.iter().any(|s| s.cancelled) {
+                notices.push("CANCELLED");
+            }
+            if self.input.steps.iter().enumerate().skip(i).any(|(k, s)| {
+                s.skip_to && !self.input.steps.get(k + 1).is_some_and(|s| s.through)
+                    || s.skip_from && !s.through && !s.onboard && !m.riding.contains(&k)
+            }) {
+                notices.push("STOP_SKIPPED");
+            }
+            if rest.iter().any(|s| s.tight) {
+                notices.push("CHANGE_TOO_TIGHT");
+            }
         }
-        let dot=self.input.fix.and_then(|f|{
-            let snap=active.is_some_and(|t|!t.arrived && (!l.ride() && st.routed && !t.snap.guess && t.snap.d<=f.acc.clamp(12.,50.)
-                || boarded && t.snap.d<=(f.acc*1.5).clamp(30.,120.)));
-            if snap{l.at(km)}else{Some(f.point)}
+        let leg_end = if l.ride() {
+            st.t1
+        } else if st.unavailable {
+            None
+        } else if st.eta.is_some() {
+            st.eta
+        } else if gps {
+            st.walk_rate.map(|rate| self.now() + (l.length() - km).max(0.) * 1e6 * rate)
+        } else {
+            st.t0.zip(st.walk_ms).map(|(at, ms)| at + ms)
+        };
+        // A final reading from the train cannot pull a traveller back onto it
+        // after the vehicle detector has observed their exit underground.
+        let station = self.input.station.as_ref().and_then(|s| self.station(s.step)).map(|s| s.step);
+        let before_exit = self.input.fix.zip(m.off_at).is_some_and(|(f, at)| f.raw.t < at);
+        let left = m
+            .passed
+            .filter(|_| before_exit && self.age() > 15_000.)
+            .and_then(|i| self.input.vehicle.off_place.or(self.input.steps[i].to));
+        let dot = self.input.fix.and_then(|f| {
+            if let Some(k) = m.passed.filter(|_| left.is_some()) {
+                let walked = station == Some(k + 1) || i > k + 1 || i == k + 1 && km > 0.01;
+                if !walked {
+                    return left;
+                }
+            }
+            let snap = active.is_some_and(|t| {
+                !t.arrived
+                    && (!l.ride()
+                        && st.routed
+                        && !t.snap.guess
+                        && (left.is_some() || station == Some(i) || t.snap.d <= f.acc.clamp(12., 50.))
+                        || boarded && t.snap.d <= (f.acc * 1.5).clamp(30., 120.))
+            });
+            snap.then(|| l.at(km)).flatten().or(left).or(Some(f.point))
         });
-        let upcoming=!gps && !aboard && !arrived && start.is_some_and(|at|self.now()<at-60_000.);
-        let exit=aboard && ahead.len()==1 && !boundary && !st.cancelled && !st.skip_to && !self.input.steps.get(i+1).is_some_and(|s|s.through);
-        json!({"i":i,"kmIn":km,"progress":progress,"clock":clock,"share":share,"fraction":if arrived || ended{1.}else{fraction},
+        let station_fix = self.input.fix.and_then(|f| {
+            let speed = if before_exit || self.age() > 10_000. { None } else { f.raw.speed };
+            let point = if before_exit { dot.unwrap_or(f.point) } else { f.point };
+            let acc = if before_exit { f.raw.acc.max(50.) } else { f.raw.acc };
+            (speed.unwrap_or_default() < 4.).then(|| json!({"point":point,"accuracy":acc,"speed":speed}))
+        });
+        let position = if self.usable(m) || left.is_some() { dot } else { l.at(km) };
+        let upcoming = !gps && !aboard && !arrived && start.is_some_and(|at| self.now() < at - 60_000.);
+        let exit = aboard
+            && ahead.len() == 1
+            && !boundary
+            && !st.cancelled
+            && !st.skip_to
+            && !self.input.steps.get(i + 1).is_some_and(|s| s.through);
+        let due = exit && st.t1.map_or(gps, |at| at > self.now() && (gps || at - self.now() <= 120_000.));
+        let scanning =
+            aboard && (gps || st.onboard || st.through || st.t0.is_some_and(|at| self.now() > at + 120_000.));
+        json!({"station":station,"stationFix":station_fix,"position":position,"cameraAboard":scanning,"legEnd":leg_end,"due":due,"live":self.live,"onward":self.onward(m,progress),"exits":self.exits(m),"i":i,"kmIn":km,"progress":progress,"clock":clock,"share":share,"fraction":if arrived || ended{1.}else{fraction},
             "below":t.is_some_and(|t|self.below(t)), "gps":gps,"usable":self.usable(m),"dot":dot,"arrived":arrived,"ended":ended,"upcoming":upcoming,
             "boarded":boarded,"aboard":aboard,"waiting":wait,"ahead":ahead,"getOffNext":exit,"canAlert":can_alert,
             "missed":missed,"off":off,"notices":notices,"keptMissed":self.kept_missed(m),

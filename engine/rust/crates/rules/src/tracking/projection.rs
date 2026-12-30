@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
 #[derive(Deserialize)]
-pub(super) struct Request {
+pub(crate) struct Request {
     pub(super) layout: Option<Vec<Step>>,
     pub(super) id: Option<u64>,
     pub(super) departures: Vec<Option<f64>>,
@@ -247,8 +247,16 @@ impl Request {
             on
         });
         let carried = carrier.zip(best).is_some_and(|(r, s)| s.i >= r);
-        Projection { best, carried, free_d:pair.free.map(|s| s.d), jump, fresh,
-            at:fix.map(|f| f.at.max(f.before)), walk_tol:tol.max(25.) + 20., tol:tol.max(35.) + 30. }
+        Projection {
+            best,
+            carried,
+            free_d: pair.free.map(|s| s.d),
+            jump,
+            fresh,
+            at: fix.map(|f| f.at.max(f.before)),
+            walk_tol: tol.max(25.) + 20.,
+            tol: tol.max(35.) + 30.,
+        }
     }
 }
 

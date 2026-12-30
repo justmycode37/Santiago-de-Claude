@@ -87,7 +87,7 @@ nonisolated enum RideDetect {
         _ ask: String, _ fixes: [LiveFix], _ cands: [RideCandidate], _ now: Double,
         dest: CLLocationCoordinate2D? = nil, seen: Seen? = nil, fixAt: Double? = nil, crowded: Bool? = nil
     ) -> T? {
-        Rules.ask("ride", Question(
+        Rules.ask(.ride, Question(
             ask: ask,
             fixes: fixes.map { Fix(
                 ll: ll($0.coordinate),

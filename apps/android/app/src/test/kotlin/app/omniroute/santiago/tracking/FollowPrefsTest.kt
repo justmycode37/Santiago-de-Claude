@@ -52,6 +52,7 @@ class FollowPolicyTest {
 }
 
 class TimetableAlertsTest {
+    @get:org.junit.Rule val trackingRules = app.omniroute.santiago.kante.SharedRules.use()
     private val m = TestTrips.model() // the bus gets in at Gamma at T + 900
 
     @Test

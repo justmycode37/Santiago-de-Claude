@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import kante.v1.Walk
 import org.json.JSONArray
@@ -19,7 +20,7 @@ class HillMap(
 
 private fun LL.point() = JSONArray().put(lon).put(lat)
 
-private fun slope(key: String, value: Any) = Rules.ask("slope", JSONObject().put(key, value))
+private fun slope(key: String, value: Any) = Rules.ask(RuleName.SLOPE, JSONObject().put(key, value))
 
 /** Only the eligibility bit goes to the sheet. The fix stays in the tracker. */
 internal fun atHillStart(step: FootStep, fix: Fix, now: Long, km: Double): Boolean {

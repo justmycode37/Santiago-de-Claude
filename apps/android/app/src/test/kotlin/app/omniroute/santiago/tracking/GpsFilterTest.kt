@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.tracking.TestTrips.T
 import app.omniroute.santiago.tracking.TestTrips.fix
 import app.omniroute.santiago.tracking.TestTrips.north
@@ -9,10 +10,21 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class GpsFilterTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val here = LL(46.95, 7.44)
+
+    @Test
+    fun invalidProviderNumbersNeverReachTheJsonEncoder() {
+        val bad = fix(here, 100, acc = Double.NaN)
+        assertNull(GpsFilter().filtered(bad))
+        assertNull(speedOf(listOf(bad)))
+        PaceMeter { error("invalid reading") }.fix(bad)
+    }
 
     @Test
     fun aPreciseFixIsTakenAsItIs() {
@@ -124,6 +136,8 @@ class GpsFilterTest {
  * without a precise fix lets the filter's doubt grow until fixes count again: the web's behaviour, ported as is.)
  */
 class FilteredTrackingTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val m = TestTrips.model()
     private val cum = Geo.cumKm(TestTrips.accessLine)
 

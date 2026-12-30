@@ -223,6 +223,7 @@ internal class CameraFrames(
         if (session !== state.session || state.pose?.movedFrom(lastPose) == true) {
             session = state.session
             latestSign = null
+            stops?.clearSigns()
             tracker.reset()
             photoVotes = PhotoVotes()
             lastPhoto = null
@@ -294,6 +295,7 @@ internal class CameraFrames(
                                 freshBoard,
                                 state.wanted,
                                 state.still,
+                                at,
                             )
                         }
                 latestSign = SignFrame(at, state.pose, sign, words, tap != null)

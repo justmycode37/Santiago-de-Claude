@@ -1,3 +1,4 @@
+import { platformChanged, platformKey } from './station-identity.ts';
 import { angDiff } from './compass.ts';
 import { bearingDeg, cumKm, distM, pointAtKm, type LngLat } from './geo.ts';
 import { rulesNow } from './rules.ts';
@@ -43,7 +44,7 @@ export function busExit(trip: Trip, arrival: StopCall, edges: PlatformEdge[], pa
     trip.cancelled ||
     trip.line?.mode !== Mode.BUS ||
     arrival.skipped ||
-    arrival.plannedLabel ||
+    platformChanged(arrival.plannedLabel, q?.label) ||
     !q?.id ||
     q.precision !== QuayPrecision.EDGE ||
     !q.pos ||
@@ -60,7 +61,7 @@ export function busExit(trip: Trip, arrival: StopCall, edges: PlatformEdge[], pa
     before.skipped ||
     after.skipped ||
     at.skipped ||
-    at.plannedLabel ||
+    platformChanged(at.plannedLabel, at.quay?.label) ||
     at.quay?.id !== q.id ||
     at.quay.precision !== QuayPrecision.EDGE ||
     !at.quay.pos
@@ -76,7 +77,7 @@ export function busExit(trip: Trip, arrival: StopCall, edges: PlatformEdge[], pa
     bearing == null ||
     !(bearing >= 0 && bearing < 360) ||
     edge.level ||
-    (edge.ref && q.label && edge.ref !== q.label)
+    (edge.ref && q.label && platformKey(edge.ref) !== platformKey(q.label))
   )
     return null;
   const prev = ll(before.quay.pos),

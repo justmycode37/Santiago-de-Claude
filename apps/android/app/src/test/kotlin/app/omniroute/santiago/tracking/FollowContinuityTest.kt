@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.kante.SharedRules
 import kante.v1.Journey
 import kante.v1.Leg
 import org.junit.After
@@ -32,6 +33,8 @@ import org.robolectric.shadows.ShadowAlarmManager
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class FollowContinuityTest {
+    @get:org.junit.Rule val trackingRules = SharedRules.use()
+
     @Test
     fun coverageIsCheckedBeforeFeedingTheTrackerOrMovingTheCamera() {
         val sample =

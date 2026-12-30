@@ -14,6 +14,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.SharedRules
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.PlanOptions
@@ -36,6 +37,7 @@ import org.robolectric.shadows.ShadowAlarmManager
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class FollowAndroidTest {
+    @get:org.junit.Rule val trackingRules = SharedRules.use()
     private val app: Application
         get() = ApplicationProvider.getApplicationContext()
 
@@ -127,9 +129,10 @@ class FollowAndroidTest {
     fun switchedOffTheVehicleTheySitInIsNeverAskedForNorBooked() {
         assertFalse("a build has it off by itself", BuildConfig.OWN_VEHICLE)
         val asked = mutableListOf<String>()
+        val local = Rules.forTests!!
         Rules.forTests = {
             asked += it
-            null
+            local(it)
         }
         try {
             Follow.setAppVisible(true)
@@ -143,7 +146,7 @@ class FollowAndroidTest {
             assertEquals(1, alarms.scheduledAlarms.size)
             assertEquals(Follow.timetableAlerts().single().atMs, alarms.scheduledAlarms.single().triggerAtMs)
         } finally {
-            Rules.forTests = null
+            Rules.forTests = local
         }
     }
 
