@@ -76,10 +76,8 @@ impl Position {
     fn advance(&self, calls: &[Passing], now: f64) -> Option<Moved> {
         let here = calls.iter().find(|c| c.seq == self.seq);
         let next = self.next_seq.filter(|_| self.state == BETWEEN);
-        let to = calls
-            .iter()
-            .filter(|c| next.map_or(c.seq > self.seq && !c.skipped, |n| c.seq == n))
-            .min_by_key(|c| c.seq);
+        let to =
+            calls.iter().filter(|c| next.map_or(c.seq > self.seq && !c.skipped, |n| c.seq == n)).min_by_key(|c| c.seq);
         let next = next.or(to.map(|c| c.seq));
         let due = here.and_then(|c| c.dep);
         let reached = to.and_then(|c| c.arr);
@@ -250,7 +248,9 @@ mod tests {
 
     #[test]
     fn stop_times_place_it_between_boarding_and_getting_off_only() {
-        for (now, km, at) in [(1000., 0., json!(0)), (1150., 0.5, json!(null)), (1330., 1., json!(1)), (1660., 2., json!(2))] {
+        for (now, km, at) in
+            [(1000., 0., json!(0)), (1150., 0.5, json!(null)), (1330., 1., json!(1)), (1660., 2., json!(2))]
+        {
             let out = ride(now, json!({}));
             assert_eq!((&out["km"], &out["at"], out["engine"].is_null()), (&json!(km), &at, true), "{now}");
         }

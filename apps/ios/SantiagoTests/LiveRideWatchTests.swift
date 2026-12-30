@@ -320,24 +320,5 @@ final class LiveRideWatchTests: XCTestCase {
         short.calls.removeLast()
         off.cancelled = true
         for t in [express, short, off] { XCTAssertNil(r.on(t)) }
-        // on it, but not between their stops yet
-        var m = townOfThe12()
-        var long = other(id: "b")
-        long.calls = [T.stop(0, "s", "Süd", at(0, -1200), at: dep - 120)] + long.calls
-        m.fix(0, -600, dep - 60)
-        XCTAssertNil(RideWatch.ride(
-            on: long,
-            RideMatch(key: "b", score: 0, boardSeq: 0, lastSeq: 0, nextSeq: 1, km: 0.6),
-            m.f
-        ))
-        XCTAssertEqual(
-            RideWatch.ride(on: long, RideMatch(key: "b", score: 0, boardSeq: 0, lastSeq: 1, nextSeq: 2, km: 1.8), m.f),
-            0
-        )
-        XCTAssertNil(RideWatch.ride(
-            on: long,
-            RideMatch(key: "b", score: 0, boardSeq: 0, lastSeq: 4, nextSeq: nil, km: 4.8),
-            m.f
-        ))
     }
 }

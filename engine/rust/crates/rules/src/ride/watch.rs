@@ -281,10 +281,8 @@ impl State {
             }
             if !self.taking && self.seen.as_ref().is_some_and(|s| s.n >= 2) {
                 let mine = rides.iter().find(|r| r.keys.iter().any(|k| k == m.key));
-                let same = runs
-                    .iter()
-                    .find(|t| t.key == m.key)
-                    .and_then(|t| t.equivalent(rides, m.last_seq, m.next_seq));
+                let same =
+                    runs.iter().find(|t| t.key == m.key).and_then(|t| t.equivalent(rides, m.last_seq, m.next_seq));
                 if let Some((i, _)) = same {
                     self.taken = Some(m.key.into());
                     self.offer = None;

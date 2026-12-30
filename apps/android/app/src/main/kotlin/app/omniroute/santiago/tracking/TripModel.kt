@@ -302,8 +302,7 @@ internal fun buildModel(
 }
 
 private val Trip.isLive
-    get() =
-        liveInfo.state == LiveState.LIVE_STATE_OBSERVED || liveInfo.state == LiveState.LIVE_STATE_PREDICTED
+    get() = liveInfo.state == LiveState.LIVE_STATE_OBSERVED || liveInfo.state == LiveState.LIVE_STATE_PREDICTED
 
 private fun Position.input() =
     LiveWire.Position(
@@ -315,45 +314,50 @@ private fun Position.input() =
         arr = if (hasArr()) secs(arr) / 1000.0 else null,
         t = secs(t) / 1000.0,
         motion =
-            way.takeIf { it.hasMotion() }?.motion?.let {
-                LiveWire.HopMotion(
-                    accel = it.accel.toDouble(),
-                    brake = it.brake.toDouble(),
-                    cruise = it.cruise.toDouble(),
-                    lenM = it.lenM.toDouble(),
-                )
-            },
+            way.takeIf { it.hasMotion() }
+                ?.motion
+                ?.let {
+                    LiveWire.HopMotion(
+                        accel = it.accel.toDouble(),
+                        brake = it.brake.toDouble(),
+                        cruise = it.cruise.toDouble(),
+                        lenM = it.lenM.toDouble(),
+                    )
+                },
     )
 
 /** Where a ride's vehicle is, km along the ride's line. null: it is not on this part of its trip. */
 internal fun vehicleKm(r: RideStep, now: Long): Double? {
     val at = r.stops.withIndex().associate { (k, c) -> c.seq to k }
     val run =
-        r.live?.takeIf { it.trip.hasPosition() }?.let { live ->
-            LiveWire.Run(
-                first = 0,
-                age = (now - live.at) / 1000.0,
-                live = live.trip.isLive,
-                position = live.trip.position.input(),
-                calls =
-                    live.trip.callsList.map { c ->
-                        LiveWire.Passing(
-                            seq = c.seq,
-                            arr = c.arrMs()?.div(1000.0),
-                            dep = c.depMs()?.div(1000.0),
-                            skipped = c.skipped,
-                            stop = at[c.seq],
-                        )
-                    },
+        r.live
+            ?.takeIf { it.trip.hasPosition() }
+            ?.let { live ->
+                LiveWire.Run(
+                    first = 0,
+                    age = (now - live.at) / 1000.0,
+                    live = live.trip.isLive,
+                    position = live.trip.position.input(),
+                    calls =
+                        live.trip.callsList.map { c ->
+                            LiveWire.Passing(
+                                seq = c.seq,
+                                arr = c.arrMs()?.div(1000.0),
+                                dep = c.depMs()?.div(1000.0),
+                                skipped = c.skipped,
+                                stop = at[c.seq],
+                            )
+                        },
+                )
+            }
+    val stops =
+        r.stops.mapIndexed { k, c ->
+            LiveWire.Halt(
+                km = r.stopKm[k],
+                arr = c.arrMs()?.div(1000.0),
+                dep = c.depMs()?.div(1000.0),
+                skipped = c.skipped,
             )
         }
-    val stops = r.stops.mapIndexed { k, c ->
-        LiveWire.Halt(
-            km = r.stopKm[k],
-            arr = c.arrMs()?.div(1000.0),
-            dep = c.depMs()?.div(1000.0),
-            skipped = c.skipped,
-        )
-    }
     return LiveWire.vehicle(LiveWire.Vehicle(now = now / 1000.0, stops = stops, legs = listOfNotNull(run)))?.km
 }
