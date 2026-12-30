@@ -37,6 +37,7 @@ import org.junit.Test
 
 /** Unit tests for the pure station-levels pipeline (numbering, labels, field, mesh, signs, rails, plan, guide). */
 class StationLevelsTest {
+    @get:org.junit.Rule val identityRules = app.omniroute.santiago.kante.SharedRules.use()
 
     private fun fixtureModelAndSolid(): Pair<Station3D.Model, StationSolid> {
         val parsed = StationScript.parse(StationFixture.SCRIPT)

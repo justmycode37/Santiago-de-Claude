@@ -1,5 +1,6 @@
 package app.omniroute.santiago.map
 
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -29,6 +30,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -372,6 +374,8 @@ internal object VehicleBenchFixture {
 @Config(sdk = [35], manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VehicleStepBenchmarkTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val threadMx = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
     private val tid = Thread.currentThread().id
 

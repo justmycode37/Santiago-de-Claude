@@ -34,7 +34,6 @@ const desk = new RailDesk({
   post: (m, transfer) => scope.postMessage(m, transfer),
   fetch: (url) => fetch(url),
   pause: () => new Promise((done) => setTimeout(done, 0)),
-  now: () => performance.now(),
 });
 scope.onmessage = ({ data: m }) => {
   if (m.type === 'keep') {

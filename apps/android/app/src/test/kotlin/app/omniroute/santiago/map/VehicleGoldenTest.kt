@@ -1,10 +1,12 @@
 package app.omniroute.santiago.map
 
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.rendering.MarkerBatch
 import app.omniroute.santiago.rendering.MarkerCamera
 import app.omniroute.santiago.rendering.MarkerPen
 import app.omniroute.santiago.rendering.markerFrame
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -20,6 +22,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VehicleGoldenTest {
+    @get:Rule val rules = SharedRules.use()
+
     private data class Case(
         val size: Int,
         val zoom: Double,

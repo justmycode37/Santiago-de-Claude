@@ -65,7 +65,8 @@ fun VehicleLineResults(
     val parsed = remember(query) { vehicleLineQuery(query) } ?: return
     val from = userLocation?.takeIf { it.usable() && bounds?.contains(it) == true } ?: center
     if (!from.usable() || LocalInspectionMode.current) return
-    val area = lineSearchBox(from)
+    val plan = remember(from) { VehicleLinePlan(from) }
+    val area = plan.boxes.first()
     val owner = LocalLifecycleOwner.current
     var attempt by remember { mutableIntStateOf(0) }
     var found by remember(parsed, area, client) { mutableStateOf<VehicleLineResult?>(null) }
@@ -73,9 +74,9 @@ fun VehicleLineResults(
     LaunchedEffect(owner, parsed, area, lookup, attempt) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             failed = false
-            delay(200)
+            delay(plan.delayMs)
             try {
-                found = lookup.find(parsed, from)
+                found = lookup.find(parsed, from, plan)
             } catch (_: IOException) {
                 failed = true
             }

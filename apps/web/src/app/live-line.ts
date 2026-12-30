@@ -1,3 +1,4 @@
+import { rulesNow } from '../rules.ts';
 import { trainSplit } from '../train-split.ts';
 import { distM, rideStopLabel } from '../geo.ts';
 import { busExit, continuingStraight, type HillCue } from '../walk-start.ts';
@@ -9,7 +10,6 @@ import {
   fmtTime,
   lateMin,
   liveMs,
-  movedOff,
   spareOf,
   stopName,
   stopUic,
@@ -31,7 +31,7 @@ import {
   gpsPlace,
   journeyProgress,
   rideGone,
-  stopKms,
+  trackingView,
   tripLayout,
   walkingGrade,
 } from './tracking.ts';
@@ -54,6 +54,7 @@ type LiveLinePart = string | HTMLElement | null;
 type LiveLine = {
   kind: 'off' | 'gps' | 'est';
   parts: LiveLinePart[];
+  onRide?: boolean;
   replan?: boolean;
   rest?: string;
   restLevel?: KanteRunOrWait['level'] | null;
@@ -190,49 +191,26 @@ function boarding(
     waiting ? null : (cue ?? null),
   );
 }
-/** Your stop is near enough to get up for: on a ride without a stop between, "Next stop" is true for the whole of it. */
-const SOON_OFF_MS = 5 * 60000;
-/** As near by position: on a vehicle before the planned one, or ahead of its times, the stop comes sooner than they say. By the share of the way from
- *  the stop before that is left, of the time it takes. */
-export function isClose(st: JourneyRideStep, km: number, kms = stopKms(st)): boolean {
-  const l = lastWay(st, kms);
-  return !!l && (Math.max(0, kms.at(-1)! - km) / Math.max(0.001, l.km)) * l.ms <= SOON_OFF_MS;
-}
-/** How fast it goes from the stop before theirs to theirs, all in all (m/s). */
-export function lastSpeed(st: JourneyRideStep): number | null {
-  const l = lastWay(st, stopKms(st));
-  return l && l.km > 0 && l.ms > 0 ? (l.km * 1e6) / l.ms : null;
-}
-function lastWay(st: JourneyRideStep, kms: ReturnType<typeof stopKms>) {
-  const { stops } = st.s,
-    end = kms.length - 1,
-    last = kms.findLastIndex((_, m) => m < end && !stops[st.stopIdx[m]].skipped);
-  const arr = liveMs(st.s.to, 'arr'),
-    dep = last < 0 ? null : liveMs(stops[st.stopIdx[last]], 'dep');
-  return arr != null && dep != null ? { km: kms[end] - kms[last], ms: arr - dep } : null;
-}
-// `ahead`: the stops still to come, without those left out; `km`: how far along its line, by position
 function onRide(
   st: JourneyRideStep,
-  ahead: StopCall[],
+  ahead: { count: number; next?: StopCall },
   kind: 'gps' | 'est',
   following: boolean,
   now: number,
-  km?: number,
 ): LiveLine {
-  const n = ahead.length,
+  const n = ahead.count,
     j = st.s.line,
     dest = stopName(st.s.to),
     arr = liveMs(st.s.to, 'arr'),
     at = fmtTime(arr),
     end = n <= 1,
     isNow = tracking.getOff === st.s,
-    soon = isNow || (end && (arr == null || arr - now <= SOON_OFF_MS || (km != null && isClose(st, km)))),
+    soon = isNow || (end && trackingView(now)?.exits.find((x) => x.i === journey.steps.indexOf(st))?.prompt === true),
     idx = journey.steps.indexOf(st);
   const label = (name: string) => rideStopLabel(stopName(st.s.from), dest, name),
     late = lateTag(lateMin(st.s.to, 'arr'));
   const to = following ? place(label(dest)) : h('b', 'stop-name', dest),
-    next = n > 1 ? ahead[0] : null;
+    next = n > 1 ? ahead.next : null;
   const change = journey.steps[idx + 1],
     transfer = change?.type === 'change' && change.nextRide && end ? change.nextRide : null;
   const parts =
@@ -291,12 +269,16 @@ function onRide(
                 soon ? null : late,
               ]
             : [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${at}`, late];
-  return { kind, alight: soon, alightKey: `${idx}|${j.name}|${dest}${isNow ? `|now${tracking.getOffNo}` : ''}`, parts };
+  return {
+    kind,
+    onRide: true,
+    alight: soon,
+    alightKey: `${idx}|${j.name}|${dest}${isNow ? `|now${tracking.getOffNo}` : ''}`,
+    parts,
+  };
 }
-const stopsAfter = (st: JourneyRideStep, km: number, kms = stopKms(st)) =>
-  st.stopIdx.flatMap((k, m) => (kms[m] > km + 0.03 && !st.s.stops[k].skipped ? [st.s.stops[k]] : []));
-export const waitingToBoard = (st: JourneyRideStep, kmIn: number, now: number) =>
-  !movedOff(st, kmIn) && (now < st.t0! || rideGone(st.s) !== 'measured');
+export const waitingToBoard = (st: JourneyRideStep, _km: number, now: number) =>
+  trackingView(now)?.waiting === journey.steps.indexOf(st);
 export function liveParts(now: number, following = false): LiveLine | null {
   const t = tracking.track && gpsOn() ? tracking.track : null,
     steps = journey.steps;
@@ -335,18 +317,21 @@ export function liveParts(now: number, following = false): LiveLine | null {
   }
   if (t) {
     if (t.arrived) return gps(following && TRIP.look ? steer('You have arrived', [], []) : ['You have arrived']);
-    const p = journeyProgress(),
-      st = steps[t.i],
+    const st = steps[t.i],
       left = Math.max(0, tripLayout().lens[t.i] - t.kmIn) * 1000 + (t.aside ?? 0);
-    const km = p?.i === t.i ? p.kmIn : t.kmIn;
-    if (st.type === 'ride')
-      return waitingToBoard(st, t.kmIn, now)
-        ? gps(
-            following
-              ? boarding(st, now)
-              : [...boardIn(st, 'At ', ' · '), kBadge(st.s.line), ` ${leaves(st.t0!, now, st.s)}`, ...depTail(st)],
-          )
-        : onRide(st, stopsAfter(st, km), 'gps', following, now, km);
+    if (st.type === 'ride') {
+      const view = trackingView(now);
+      if (view?.waiting === t.i)
+        return gps(
+          following
+            ? boarding(st, now)
+            : [...boardIn(st, 'At ', ' · '), kBadge(st.s.line), ` ${leaves(st.t0!, now, st.s)}`, ...depTail(st)],
+        );
+      const stops = view?.exits.find((x) => x.i === t.i)?.atEnd
+        ? []
+        : (view?.ahead.map(([, m]) => st.s.stops[st.stopIdx[m]]) ?? []);
+      return onRide(st, { count: stops.length, next: stops[0] }, 'gps', following, now);
+    }
     const r = st.nextRide;
     let cue: HTMLElement | null = null,
       grade: HillCue | null = null;
@@ -392,17 +377,22 @@ export function liveParts(now: number, following = false): LiveLine | null {
       { rest: hr?.text || '', restLevel: hr?.level },
     );
   }
-  const ride = steps.find(
-    (st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && now >= st.t0 && now <= st.t1!,
-  );
-  if (ride)
-    return onRide(
-      ride,
-      ride.s.stops.slice(1).filter((c) => !c.skipped && (liveMs(c, 'arr') ?? liveMs(c, 'dep') ?? 0) > now),
-      'est',
-      following,
-      now,
-    );
+  const rides = steps.filter((st): st is JourneyRideStep => st.type === 'ride');
+  const progress = rulesNow()?.<{ ride: number; ahead: number; next: number | null } | null>('journey', {
+    progress: {
+      now: now / 1000,
+      rides: rides.map((r) => ({
+        dep: r.t0 == null ? null : r.t0 / 1000,
+        arr: r.t1 == null ? null : r.t1 / 1000,
+        stops: (r.s.stops ?? []).slice(1).map((c) => (c.skipped ? null : (c.arr ?? c.dep ?? null))),
+      })),
+    },
+  });
+  if (progress) {
+    const ride = rides[progress.ride],
+      next = progress.next == null ? undefined : ride.s.stops[progress.next + 1];
+    return onRide(ride, { count: progress.ahead, next }, 'est', following, now);
+  }
   const r = steps.find((st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && st.t0 > now);
   if (following) {
     const walk = steps.find(
@@ -447,12 +437,7 @@ export function liveParts(now: number, following = false): LiveLine | null {
 }
 export const renderLive = () => void renderHead();
 /** The vehicle to go on from: not one cancelled, nor, without GPS to show you on it, one that leaves out the stop you get on at. */
-function rideOn() {
-  const on = aboardNow(),
-    st = on && journey.steps.find((x): x is JourneyRideStep => x.type === 'ride' && x.s.legs.includes(on.leg));
-  const what = st && rideTrouble(st.s);
-  return what === 'cancelled' || what === 'from' ? null : on;
-}
+const rideOn = () => aboardNow(undefined, true);
 export function replan() {
   if (!journey.dest) return;
   const { req, conn } = journey;

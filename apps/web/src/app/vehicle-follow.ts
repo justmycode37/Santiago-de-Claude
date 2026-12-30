@@ -240,8 +240,7 @@ function renderCard() {
     const vs = vehAnswered() ? [...vehShown()] : lineSess.group.vehicles,
       you = gpsOn() && !!userLngLat && map.getBounds().contains(userLngLat);
     const at = you ? userLngLat! : map.getCenter().toArray(),
-      pick = nearestVehicle(vs, at, you),
-      near = (v: Vehicle) => distKm(at, apiLL(v.point || v.from));
+      pick = nearestVehicle(vs, at, you);
     cardEl.replaceChildren(
       h(
         'div',
@@ -275,19 +274,16 @@ function renderCard() {
             ),
           ]
         : []),
-      ...[...vs]
-        .sort((a, b) => near(a) - near(b))
-        .slice(0, 3)
-        .map((v) =>
-          kBtn(
-            'fc-row',
-            null,
-            () => followVehicle(v),
-            h('span', 'sr-only', `Follow ${lineSess!.label} `),
-            h('span', 'fc-row-to', 'to ', asSigned(v.headsign)),
-            h('small', null, 'Next stop: ', asSigned(v.nextStop), ` · ${fmtDist(near(v) * 1000)}`),
-          ),
+      ...(pick?.near ?? []).map(({ v, metres }) =>
+        kBtn(
+          'fc-row',
+          null,
+          () => followVehicle(v),
+          h('span', 'sr-only', `Follow ${lineSess!.label} `),
+          h('span', 'fc-row-to', 'to ', asSigned(v.headsign)),
+          h('small', null, 'Next stop: ', asSigned(v.nextStop), ` · ${fmtDist(metres)}`),
         ),
+      ),
     );
   }
   Object.assign(cardEl, { hidden: !cur && !lineSess }).classList.toggle('line', !cur && !!lineSess);

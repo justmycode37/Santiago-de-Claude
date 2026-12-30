@@ -1,6 +1,7 @@
 package app.omniroute.santiago.map
 
 import app.omniroute.santiago.kante.HOP_PRECISION
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
@@ -23,9 +24,12 @@ import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class FleetLayoutTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val originLat = 46.9488
     private val originLon = 7.4391
     private val ky = METRES_PER_DEG

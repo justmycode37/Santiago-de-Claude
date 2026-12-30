@@ -30,7 +30,9 @@ import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
 import app.omniroute.santiago.ui.SantiagoTheme
 import java.io.File
@@ -70,6 +72,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VehicleExplorerCardTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
     private val state = VehicleExplorer()
@@ -222,7 +225,7 @@ class VehicleExplorerCardTest {
         val client =
             KanteClient(
                 http = OkHttpClient.Builder().addInterceptor { error("Nearby line search must stay local") }.build(),
-                sides = runBlocking { engine.sides(host.get().cacheDir) },
+                local = runBlocking { engine.local(host.get().cacheDir) },
             )
         val query = mutableStateOf("Kramgasse 9")
         host.get().setContent {
@@ -631,16 +634,11 @@ class VehicleExplorerCardTest {
         assertEquals("Trip could not be loaded.", vehicleRetryBannerMessageKey())
 
         val calls = AtomicInteger()
-        val failingClient =
-            KanteClient(
-                http =
-                    OkHttpClient.Builder()
-                        .addInterceptor {
-                            calls.incrementAndGet()
-                            throw IOException("offline")
-                        }
-                        .build(),
-            )
+        val failingClient = localClient { method, _ ->
+            check(method == "GetTrip")
+            calls.incrementAndGet()
+            throw IOException("offline")
+        }
         val currentLive = mutableStateOf<VehiclesResponse?>(live)
         val localOnly = mutableStateOf(true)
         state.inspect(leaving, now)
@@ -671,7 +669,7 @@ class VehicleExplorerCardTest {
             }
         }
 
-        // An empty local cache cannot send a nearby vehicle ID to the server, even on retry.
+        // An empty local cache cannot trigger a public lookup, even on retry.
         waitForRetryBanner()
         assertEquals(0, calls.get())
         ui.onNodeWithTag("vehicle-retry").performClick()

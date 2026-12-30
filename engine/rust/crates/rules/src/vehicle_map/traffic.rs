@@ -12,6 +12,7 @@ pub struct Arrangement {
     clock: f64,
     items: Vec<Item>,
     state: Option<String>,
+    clearance: Option<f64>,
     levels: Option<Vec<[Level; 2]>>,
     #[serde(default)]
     check: bool,
@@ -71,7 +72,64 @@ struct Probe {
     metres: f64,
     s: f64,
 }
+/// Without a surveyed alignment, crossing centrelines are insufficient
+/// evidence that vehicles use the same lane. Use the complete body axis
+/// and only report longitudinal contact, with the same queue solver.
+struct Lane {
+    at: Place,
+    direction: (f64, f64),
+}
+impl Lane {
+    fn of(plan: &Plan) -> Option<Self> {
+        let [rear, at, front] = plan.axis()?;
+        let (x, y) = xy(front, rear);
+        let len = x.hypot(y);
+        (len > 0.01).then(|| Self { at, direction: (x / len, y / len) })
+    }
+    fn meeting(&self, other: &Self, a: &Plan, b: &Plan, back: [f64; 2], kx: f64) -> Option<Meeting> {
+        let road = |p: &Plan| matches!(p.mode, 2 | 3 | 10);
+        if !(a.rail() && b.rail() || road(a) && road(b)) {
+            return None;
+        }
+        let (u, v) = self.direction;
+        let (p, q) = other.direction;
+        let dot = u * p + v * q;
+        if dot <= 0. {
+            return None;
+        }
+        let half = (a.len + b.len) / 2.;
+        let along = |plan: &Plan, stop: Place| {
+            let at = if plan.to == stop {
+                -(1. - plan.f) * plan.way_len
+            } else if plan.from == stop {
+                plan.f * plan.way_len
+            } else {
+                return None;
+            };
+            Some(if plan.standing() { 0. } else { at } - plan.inset())
+        };
+        let gap = [a.to, b.to, a.from, b.from].into_iter().find_map(|stop| Some(along(b, stop)? - along(a, stop)?));
+        let distance = if let Some(g) = gap {
+            g
+        } else {
+            let x = (other.at.lon - self.at.lon) * kx;
+            let y = (other.at.lat - self.at.lat) * 111_195.;
+            if dot < 0.9 || (y * u - x * v).abs() > 1.5 {
+                return None;
+            }
+            x * u + y * v
+        };
+        if distance.abs() > half + 62. + back[0] + back[1] {
+            return None;
+        }
+        let gap = distance + back[0] - back[1];
+        let contact = |from| Some(Contact { from, to: from, there: 0., turn: dot, deep: true, right: [0., 0.] });
+        Some(Meeting { a: contact(a.len + gap - half), b: contact(b.len - gap - half), ahead: false })
+    }
+}
+
 struct Course {
+    lane: Option<Lane>,
     track: Path,
     ride: Option<Ride>,
     rear: f64,
@@ -135,6 +193,7 @@ struct Fleet<'a> {
     was: &'a State,
     clock: f64,
     held: Vec<Held>,
+    clearance: f64,
     order: BTreeMap<String, String>,
     pairs: Vec<(usize, usize, f64)>,
 }
@@ -147,13 +206,16 @@ impl Fleet<'_> {
             return;
         }
         self.pairs.push((i, j, gap));
-        let room = gap - 3.;
+        let room = gap - self.clearance;
         if self.held[i].wait.as_ref().is_none_or(|w| room < w.room) {
             let speed = if turn > 0.5 { self.held[j].speed } else { 0. };
             self.held[i].wait = Some(Wait { room, speed, front: self.items[j].id.clone() })
         }
     }
     fn shorten(&mut self, candidates: &[(usize, Option<Contact>)], by: &str) {
+        if candidates.iter().any(|(i, _)| self.items[*i].plan.raw) {
+            return;
+        }
         let mut best = None;
         let mut share = f64::INFINITY;
         for &(i, c) in candidates {
@@ -277,7 +339,13 @@ impl Fleet<'_> {
             (Some(x), Some(y)) => {
                 let nearest = if x >= y { j } else { i };
                 let mut front = old.unwrap_or_else(|| if m.ahead { earlier(x, y) } else { nearest });
-                if !m.ahead && (x - y).abs() > (a.plan.len + b.plan.len) / 4. {
+                if a.plan.raw && b.plan.raw {
+                    if (x - y).abs() > 4. || old.is_none() && (x - y).abs() > 1. {
+                        front = nearest
+                    } else if old.is_none() {
+                        front = if (a.dep, &a.id) < (b.dep, &b.id) { i } else { j }
+                    }
+                } else if !m.ahead && (x - y).abs() > (a.plan.len + b.plan.len) / 4. {
                     front = nearest
                 } else if !m.ahead && c.turn > 0.5 && a.plan.rail() {
                     if let (Some(p), Some(q)) = (a.leaves(), b.leaves()) {
@@ -322,11 +390,22 @@ impl Fleet<'_> {
                 }
                 let h = &self.held[i];
                 let lie = p.plan.body(h.back, look(h.speed), 0., None, false)?;
+                lie.ride?;
                 let line = p.deck.as_ref().unwrap_or(&lie.points);
                 let track = Track::geographic(line, zero, p.plan.len, p.width, p.kind())?;
-                Some(Course { track, ride: lie.ride, rear: lie.rear })
+                let lane = if p.plan.raw { Lane::of(&p.plan) } else { None };
+                Some(Course { lane, track, ride: lie.ride, rear: lie.rear })
             })
             .collect();
+        let kx = 111_195.
+            * paths
+                .iter()
+                .rev()
+                .flatten()
+                .find_map(|c| c.lane.as_ref())
+                .map_or(zero.lat, |c| c.at.lat)
+                .to_radians()
+                .cos();
         let mut index = 0;
         for i in 0..self.items.len() {
             for j in i + 1..self.items.len() {
@@ -335,10 +414,18 @@ impl Fleet<'_> {
                     continue;
                 }
                 let (Some(a), Some(b)) = (&paths[i], &paths[j]) else { continue };
-                if !a.track.close(&b.track) {
-                    continue;
-                }
-                let Some(m) = a.track.meeting(&b.track) else { continue };
+                let meeting = match (&a.lane, &b.lane) {
+                    (Some(u), Some(v)) => u.meeting(
+                        v,
+                        &self.items[i].plan,
+                        &self.items[j].plan,
+                        [self.held[i].back, self.held[j].back],
+                        kx,
+                    ),
+                    _ if a.track.close(&b.track) => a.track.meeting(&b.track),
+                    _ => None,
+                };
+                let Some(m) = meeting else { continue };
                 if q.check {
                     if let Some(levels) = &q.levels {
                         let pair = levels.get(index);
@@ -386,7 +473,7 @@ impl Fleet<'_> {
             for &(i, j, gap) in &self.pairs {
                 if self.old(i).is_none() {
                     let ahead = if self.old(j).is_none() { self.held[j].back } else { 0. };
-                    self.held[i].back = self.held[i].back.max(3. - gap + ahead)
+                    self.held[i].back = self.held[i].back.max(self.clearance - gap + ahead)
                 }
             }
         }
@@ -405,6 +492,7 @@ impl Arrangement {
             || self.items.iter().any(|p| !was.held.contains_key(&p.id));
         let mut fleet = Fleet {
             items: &self.items,
+            clearance: self.clearance.unwrap_or(3.),
             clock: self.clock,
             was: &was,
             order: BTreeMap::new(),

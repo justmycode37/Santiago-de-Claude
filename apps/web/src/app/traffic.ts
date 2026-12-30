@@ -143,7 +143,7 @@ export function coachesOf(r: Rolling, place: (p: LngLat) => [number, number], wi
       };
     });
   for (let i = 0; i + 1 < n; i++)
-    if (make.looks ? make.looks[i].joined : make.gap > 0) {
+    if (make.looks?.[i]?.joined ?? make.gap > 0) {
       const a = out[i],
         b = out[i + 1],
         l = Math.hypot(b.ax - a.bx, b.ay - a.by, b.az - a.bz);

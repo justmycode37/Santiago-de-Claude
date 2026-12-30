@@ -11,6 +11,8 @@ use std::{
 
 #[derive(Deserialize)]
 pub struct Register {
+    #[serde(default)]
+    raw: bool,
     points: Vec<Place>,
     cum: Option<Vec<f64>>,
     #[serde(rename = "loop")]
@@ -33,9 +35,25 @@ impl Register {
             {
                 Line { points: self.points, cum }
             }
+            // Unsurveyed paths are measured on the local tangent plane at
+            // each vertex, matching the map projection used for flat meshes.
+            _ if self.raw => {
+                let mut metres = 0.;
+                let mut cum = vec![0.];
+                for pair in self.points.windows(2) {
+                    let (a, b) = (pair[0], pair[1]);
+                    let x = (b.lon - a.lon) * a.lat.to_radians().cos();
+                    metres += 111_195. * x.hypot(b.lat - a.lat);
+                    cum.push(metres / 1000.)
+                }
+                Line { points: self.points, cum }
+            }
             _ => Line::new(self.points),
         };
         let length = line.km() * 1000.;
+        if self.raw && length <= 0.05 {
+            return Value::Null;
+        }
         let mut cache = LINES.lock().unwrap();
         if cache.1.len() >= 8192 {
             cache.1.pop_front();
@@ -67,13 +85,13 @@ impl Way {
         }
         (rope(f.clamp(0., 1.), self.start, self.end, g.loop_m) - self.start) / (self.end - self.start)
     }
-    fn line(&self, a: Option<Place>, b: Option<Place>) -> Option<Path> {
+    fn line(&self, a: Option<Place>, b: Option<Place>, raw: bool) -> Option<Path> {
         let mut path = Path::get(self.id)?;
         if let Some(a) = a.filter(|_| self.start <= 0.) {
-            path.mark(a, true)
+            path.mark(a, true, raw)
         }
         if let Some(b) = b.filter(|_| self.end >= 1.) {
-            path.mark(b, false)
+            path.mark(b, false, raw)
         }
         Some(path)
     }
@@ -125,11 +143,17 @@ impl Path {
         }
     }
     // Project the cab mark along the rail, preserving its surveyed distance scale.
-    fn mark(&mut self, mark: Place, start: bool) {
+    fn mark(&mut self, mark: Place, start: bool, raw: bool) {
         if dist_km(mark, self.end(start)) > 0.005 {
             return;
         }
         let line = Arc::make_mut(&mut self.geo.line);
+        if raw {
+            let index = if start { 0 } else { line.points.len() - 1 };
+            line.points[index] = mark;
+            *line = Line::new(std::mem::take(&mut line.points));
+            return;
+        }
         if start {
             Self::flipped(line)
         }
@@ -201,8 +225,13 @@ impl Path {
         let end = km >= self.km() && self.km() > 0.;
         let k = if end { self.points.len() - 2 } else { 0 };
         let (a, b) = (self.points[k], self.points[k + 1]);
-        let t = if end { km - self.km() } else { km };
-        between(a, b, t / dist_km(a, b).max(1e-9) + f64::from(end))
+        // Continue in the measured distance scale of the terminal segment.
+        // Its length can differ from the geodesic distance between vertices.
+        let span = self.cum[k + 1] - self.cum[k];
+        if span <= 0. {
+            return if end { b } else { a };
+        }
+        between(a, b, (km - self.cum[k]) / span)
     }
     fn beyond(&self, start: bool, km: f64, rail: bool) -> Vec<Place> {
         let zero = self.end(start);
@@ -278,6 +307,9 @@ pub struct Plan {
     pub from: Place,
     pub to: Place,
     pub point: Option<Place>,
+    reported: bool,
+    // Raw stop paths have no survey. A surveyed cab mark fixes their endpoint.
+    pub raw: bool,
     way: Option<Way>,
     behind: Option<Way>,
     ahead: Option<Way>,
@@ -298,6 +330,8 @@ impl Default for Plan {
             from: [0., 0.].into(),
             to: [0., 0.].into(),
             point: None,
+            reported: false,
+            raw: false,
             way: None,
             behind: None,
             ahead: None,
@@ -337,11 +371,15 @@ pub struct Body {
     pub ride: Option<Ride>,
     pub rear: f64,
     middle: Place,
+    anchor: Place,
+    centre: Place,
     toward: Place,
     cars: Vec<[Place; 2]>,
     along: Vec<[f64; 2]>,
     seen: [usize; 2],
     joints: Vec<Place>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    trim: Vec<[f64; 2]>,
 }
 struct Placement {
     h: Path,
@@ -353,6 +391,25 @@ struct Placement {
 impl Placement {
     fn stretch(&self, a: f64, b: f64) -> Vec<Place> {
         self.h.stretch(a / 1000., b / 1000., self.next.as_ref(), self.behind.as_ref(), self.rail)
+    }
+    fn at(&self, metres: f64) -> Place {
+        // A joint exactly at the stop belongs to this hop. Rounding while
+        // summing carriage lengths must not move it onto the adjoining path,
+        // whose first vertex can be several metres away.
+        if (metres - self.h.km() * 1000.).abs() < 1e-8 {
+            return self.h.end(false);
+        }
+        if metres.abs() < 1e-8 {
+            return self.h.end(true);
+        }
+        let km = metres / 1000.;
+        if let Some(l) = self.behind.as_ref().filter(|_| km < 0.) {
+            return l.point(l.km() + km);
+        }
+        if let Some(l) = self.next.as_ref().filter(|_| km > self.h.km()) {
+            return l.point(km - self.h.km());
+        }
+        self.h.point(km)
     }
     fn ride(&self) -> Ride {
         Ride {
@@ -430,7 +487,19 @@ impl Plan {
             }
         }
         if self.standing() {
-            self.point.unwrap_or(self.from)
+            let ahead =
+                || self.ahead.as_ref().filter(|w| w.start <= 0.).and_then(|w| Path::get(w.id)).map(|l| l.end(true));
+            let behind =
+                || self.behind.as_ref().filter(|w| w.end >= 1.).and_then(|w| Path::get(w.id)).map(|l| l.end(false));
+            if matches!(self.mode, 3 | 10) {
+                ahead().or_else(behind)
+            } else if self.raw && self.reported {
+                self.point
+            } else {
+                behind().or_else(ahead)
+            }
+            .or(self.point)
+            .unwrap_or(self.from)
         } else {
             between(self.from, self.to, self.f.clamp(0., 1.))
         }
@@ -461,9 +530,9 @@ impl Plan {
         let came = self.behind.as_ref().filter(|w| w.end >= 1.);
         let ahead = self.ahead.as_ref().filter(|w| w.start <= 0.);
         let now = self.way.as_ref().filter(|_| !stand);
-        let mut behind = came.and_then(|w| w.line(None, start));
-        let mut next = ahead.and_then(|w| w.line(end, None));
-        let current = now.and_then(|w| w.line(start, end));
+        let mut behind = came.and_then(|w| w.line(None, start, self.raw));
+        let mut next = ahead.and_then(|w| w.line(end, None, self.raw));
+        let current = now.and_then(|w| w.line(start, end, self.raw));
         if let (Some(a), Some(b)) = (if stand { &behind } else { &current }, &next) {
             if a.turns(b) {
                 next = None
@@ -474,7 +543,7 @@ impl Plan {
                 behind = None
             }
         }
-        let arrived = stand && next.is_none();
+        let arrived = stand && (next.is_none() || self.raw && behind.is_some());
         let (h, on) = if arrived {
             (behind.take()?, came?)
         } else if stand {
@@ -485,7 +554,7 @@ impl Plan {
         if !stand && on.end < 1. {
             next = None
         }
-        if self.mode == 1 {
+        if self.mode == 1 && !self.raw {
             behind = behind.and_then(|l| l.seam(h.end(true), false));
             next = next.and_then(|l| l.seam(h.end(false), true));
         }
@@ -495,7 +564,7 @@ impl Plan {
         } else if stand {
             0.
         } else {
-            on.span(self.f, &h.geo) * total
+            on.span(self.f, &h.geo).clamp(0., 1.) * total
         };
         c -= self.inset() + back;
         if !self.rail() {
@@ -529,9 +598,15 @@ impl Plan {
             rail: self.rail(),
         })
     }
+    pub fn axis(&self) -> Option<[Place; 3]> {
+        let p = self.place(0.)?;
+        Some([p.at(p.middle - self.len / 2.), p.at(p.middle), p.at(p.middle + self.len / 2.)])
+    }
+
     pub fn body(&self, back: f64, ahead: f64, aside_m: f64, cut: Option<[f64; 2]>, parts: bool) -> Option<Body> {
         let half = self.len / 2.;
-        let (points, ride, rear, middle, toward) = if let Some(p) = self.place(back) {
+        let placed = self.place(back);
+        let (points, ride, rear, middle, toward) = if let Some(p) = &placed {
             let rear = p.middle - half;
             let axis = p.stretch(p.middle, p.middle + 5.);
             (p.stretch(rear, p.middle + half + ahead), Some(p.ride()), rear, axis[0], *axis.last()?)
@@ -541,13 +616,36 @@ impl Plan {
             let by = |d: f64| offset(at, t.sin() * d, t.cos() * d);
             (vec![by(-half), by(half + ahead)], None, -half, at, by(5.))
         };
-        let mut b =
-            Body { points, ride, rear, middle, toward, cars: vec![], along: vec![], seen: [0, 0], joints: vec![] };
+        let middle =
+            if self.reported && self.standing() && back <= 0.01 && self.inset() == 0. && !matches!(self.mode, 3 | 10) {
+                self.point.unwrap_or(middle)
+            } else {
+                middle
+            };
+        let mut b = Body {
+            points,
+            ride,
+            rear,
+            middle,
+            anchor: middle,
+            centre: middle,
+            toward,
+            cars: vec![],
+            along: vec![],
+            seen: [0, 0],
+            joints: vec![],
+            trim: vec![],
+        };
         if !parts || self.len <= 0. || self.parts.is_empty() {
             return Some(b);
         }
         let line = Line::new(std::mem::take(&mut b.points));
-        let sample = |m: f64| line.at_km(m / self.len * line.km()).unwrap_or(middle);
+        // Flat symbolic meshes hinge at the centres of the joints. Resolve
+        // those stations on the original way before projecting the outline.
+        let sample = |m: f64| match &placed {
+            Some(p) if self.raw => p.at(rear + m),
+            _ => line.at_km(m / self.len * line.km()).unwrap_or(middle),
+        };
         let mut at = 0.;
         b.joints.push(sample(0.));
         for (i, &len) in self.parts.iter().enumerate() {
@@ -573,6 +671,28 @@ impl Plan {
         let count = |m: f64| (m * n as f64 / self.len).ceil() as usize;
         let first = count(rear).min(n.saturating_sub(2));
         b.seen = [first, n.saturating_sub(count(front)).max((first + 2).min(n))];
+        b.centre = centre(&b.cars).unwrap_or(middle);
+        let [i, j] = b.seen;
+        let mid = i + (j - i) / 2;
+        b.anchor = if self.raw {
+            for (k, pair) in b.joints.windows(2).enumerate() {
+                let (a, b2) = (pair[0], pair[1]);
+                let dx = (b2.lon - a.lon) * (111_195. * ((a.lat + b2.lat) / 2.).to_radians().cos());
+                let dy = (b2.lat - a.lat) * 111_195.;
+                let gap = (self.gap / 2.).min(0.2 * dx.hypot(dy));
+                b.trim.push([if k == 0 { 0. } else { gap }, if k + 1 == n { 0. } else { gap }])
+            }
+            let k = n - j + (j - i) / 2;
+            if (j - i) % 2 == 1 {
+                between(b.joints[k], b.joints[k + 1], 0.5)
+            } else {
+                b.joints[k]
+            }
+        } else if (j - i) % 2 == 1 {
+            between(b.cars[mid][0], b.cars[mid][1], 0.5)
+        } else {
+            between(b.cars[mid - 1][1], b.cars[mid][0], 0.5)
+        };
         Some(b)
     }
 }
@@ -588,29 +708,124 @@ pub fn look(speed: f64) -> f64 {
 
 /// Radius for host viewport projection, including buffer stops and suspended cabins.
 #[derive(Deserialize)]
-pub struct Reach{
-    len:f64,mode:i32,limits:Vec<Option<f64>>,#[serde(default)] raised:bool
+pub struct Reach {
+    len: f64,
+    mode: i32,
+    limits: Vec<Option<f64>>,
+    #[serde(default)]
+    raised: bool,
 }
-impl Reach{
-    pub fn metres(&self)->f64{
-        let short=self.mode==1 && self.limits.iter().flatten().any(|&d|d<self.len/2.);
-        (if short{self.len}else{self.len/2.})+if self.raised{150.}else{10.}
+impl Reach {
+    pub fn metres(&self) -> f64 {
+        let short = self.mode == 1 && self.limits.iter().flatten().any(|&d| d < self.len / 2.);
+        (if short { self.len } else { self.len / 2. }) + if self.raised { 150. } else { 10. }
     }
 }
 
 #[derive(Deserialize)]
-pub struct Seat{
-    along:Vec<[f64;2]>,cars:Vec<[Place;2]>,ahead:f64,
+pub struct Seat {
+    along: Vec<[f64; 2]>,
+    cars: Vec<[Place; 2]>,
+    ahead: f64,
 }
-impl Seat{
-    pub fn at(&self)->Option<[f64;3]>{
-        let rear=self.along.first()?[0];
-        let front=self.along.last()?[1];
-        let m=((rear+front)/2.+self.ahead).max(rear+0.5).min(front-0.5);
-        let off=|[a,b]:[f64;2]|(a-m).max(m-b);
-        let (k,&[a,b])=self.along.iter().enumerate().min_by(|x,y|off(*x.1).total_cmp(&off(*y.1)))?;
-        let &[p,q]=self.cars.get(k)?;
-        let at=between(p,q,((m-a)/(b-a).max(0.1)).clamp(0.,1.));
-        Some([at.lat,at.lon,m])
+impl Seat {
+    pub fn at(&self) -> Option<[f64; 3]> {
+        let rear = self.along.first()?[0];
+        let front = self.along.last()?[1];
+        let m = ((rear + front) / 2. + self.ahead).max(rear + 0.5).min(front - 0.5);
+        let off = |[a, b]: [f64; 2]| (a - m).max(m - b);
+        let (k, &[a, b]) = self.along.iter().enumerate().min_by(|x, y| off(*x.1).total_cmp(&off(*y.1)))?;
+        let &[p, q] = self.cars.get(k)?;
+        let at = between(p, q, ((m - a) / (b - a).max(0.1)).clamp(0., 1.));
+        Some([at.lat, at.lon, m])
+    }
+}
+
+/// The renderer supplies offsets sampled from its bridge and cable geometry.
+/// Applying them here keeps traffic probes, camera and carriage transforms aligned.
+#[derive(Deserialize)]
+pub struct Adjust {
+    cars: Vec<[Place; 2]>,
+    pull: Option<Vec<[f64; 2]>>,
+    rope: Option<Vec<Option<Cable>>>,
+}
+#[derive(Deserialize)]
+struct Cable {
+    at: Place,
+    direction: [f64; 2],
+    len: f64,
+    share: f64,
+}
+impl Adjust {
+    pub fn answer(mut self) -> Value {
+        for (i, pair) in self.cars.iter_mut().enumerate() {
+            if let Some(&[a, b]) = self.pull.as_ref().and_then(|p| p.get(i)) {
+                let [p, q] = *pair;
+                *pair = [aside(p, q, a), aside(q, p, -b)]
+            }
+            if let Some(Some(c)) = self.rope.as_ref().and_then(|r| r.get(i)) {
+                let [p, q] = *pair;
+                let (x, y) = xy(c.at, p);
+                let [u, v] = c.direction.map(|d| d * c.len / 2.);
+                *pair = [between(p, offset(p, x - u, y - v), c.share), between(q, offset(p, x + u, y + v), c.share)]
+            }
+        }
+        json!({"cars":self.cars,"centre":centre(&self.cars)})
+    }
+}
+fn centre(cars: &[[Place; 2]]) -> Option<Place> {
+    let n = cars.len();
+    if n == 0 {
+        return None;
+    }
+    Some(between(cars[(n - 1) / 2][0], cars[n / 2][1], 0.5))
+}
+
+#[derive(Deserialize)]
+pub struct Deck {
+    points: Vec<Place>,
+    pull: Option<Vec<f64>>,
+}
+impl Deck {
+    pub fn answer(self) -> Value {
+        let line = Line::new(self.points);
+        let metres = 1000. * line.km();
+        let n = (metres / 5.).ceil().clamp(1., 100_000.) as usize;
+        let distances = (0..=n).map(|k| metres * k as f64 / n as f64);
+        let Some(pull) = self.pull else { return json!(distances.collect::<Vec<_>>()) };
+        let points: Vec<_> = distances.filter_map(|m| line.at_km(m / 1000.)).collect();
+        if points.len() != n + 1 || pull.len() != n + 1 {
+            return json!(line.points);
+        }
+        json!((0..=n)
+            .map(|k| if k < n {
+                aside(points[k], points[k + 1], pull[k])
+            } else {
+                aside(points[n], points[n - 1], -pull[n])
+            })
+            .collect::<Vec<_>>())
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Camera {
+    at: Place,
+    toward: Place,
+    right: f64,
+    rope: Option<Place>,
+    share: f64,
+    pan: Option<[Place; 2]>,
+}
+impl Camera {
+    pub fn at(&self) -> Place {
+        let mut p = aside(self.at, self.toward, self.right);
+        if let Some(rope) = self.rope {
+            p = between(p, rope, self.share)
+        }
+        if let Some([from, to]) = self.pan {
+            let (x, y) = xy(to, from);
+            p = offset(p, x, y)
+        }
+        p
     }
 }

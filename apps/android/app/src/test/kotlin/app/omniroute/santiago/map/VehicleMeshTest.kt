@@ -8,6 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VehicleMeshTest {
+    @get:org.junit.Rule val sharedRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private fun stock(mode: Mode, operator: String = "", name: String = "") =
         VehicleBodies.forLine(Line.newBuilder().setMode(mode).setName(name).setOperator(operator).build())
 

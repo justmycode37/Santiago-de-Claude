@@ -46,9 +46,9 @@ impl Bounds {
     fn of(line: &[Point]) -> Self {
         let mut b = Self { low: line[0], high: line[0] };
         for p in &line[1..] {
-            for i in 0..2 {
-                b.low[i] = b.low[i].min(p[i]);
-                b.high[i] = b.high[i].max(p[i]);
+            for (i, &value) in p.iter().enumerate() {
+                b.low[i] = b.low[i].min(value);
+                b.high[i] = b.high[i].max(value);
             }
         }
         b
@@ -147,7 +147,7 @@ impl Path {
         let mut k = start;
         while k < self.points.len() && (self.lengths[k - 1] < b || k == 1) {
             let i = k - 1;
-            if (k == start || i % 8 == 0) && self.boxes[i / 8].apart(p) > best + 1e-6 {
+            if (k == start || i.is_multiple_of(8)) && self.boxes[i / 8].apart(p) > best + 1e-6 {
                 k = (i / 8 + 1) * 8 + 1;
                 continue;
             }

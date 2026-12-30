@@ -1,3 +1,4 @@
+import { platformKey } from '../station-identity.ts';
 import * as maplibregl from 'maplibre-gl';
 import { Station3D, stationRouter } from '../station3d.ts';
 import { clamp, cumKm, distKm, mercX, mercY, metresPerPixel, projectOnto, tileKey, tilesInBox } from '../geo.ts';
@@ -11,6 +12,7 @@ import { cap, compassWord, levelShort, nounOf, platformOf, platformWord, splitPl
 import { h, kBadge, kBtn, kSeen, nameSpan } from './sheet.ts';
 import { journey, popup } from './state.ts';
 import { KANTE } from '../engine.ts';
+import { loadRules, rulesNow } from '../rules.ts';
 import {
   LiveState,
   Mode,
@@ -61,7 +63,7 @@ import {
 } from './vehicle-3d.ts';
 import type { TunnelSpot } from '../bridge-decks.ts';
 import { popupLayer } from '../layers.ts';
-import { CLOCK, engineNow as vehNow, nowMs } from '../now.ts';
+import { engineNow as vehNow, nowMs } from '../now.ts';
 import { segDist } from '../geom2d.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { Kept, isCovered, when3dWanted } from './map13-pace.ts';
@@ -115,13 +117,11 @@ const modelLines = new WeakMap<StationModel, Map<string, LngLat[][]>>(),
   askedModels = new Set<string>();
 let vehList: LiveVehicle[] = [],
   vehBox: KanteBbox | null = null,
-  vehStreamAbort: AbortController | null = null,
   vehPollTimer: number | null = null,
   worker: Worker | null = null;
 let vehReq = 0,
   vehRaf = 0,
   vehAt = 0,
-  vehPollGen = 0,
   vehMode = '',
   tileGen = 0,
   layGen = 0,
@@ -389,7 +389,7 @@ export const vehShowsTrip = (tripId: string, serviceDate: string) =>
 const mapWants = () => map.getZoom() >= VEH_MIN_ZOOM && SETTINGS.prefs().liveVehicles !== false;
 const followOnly = () => !!focusKey && !lineFilter && (journey.dest ? !journeyRides() : !mapWants());
 const vehWanted = () =>
-  !!KANTE?.ok() &&
+  !!KANTE?.available() &&
   !document.hidden &&
   (journey.dest ? !!journeyRides() || !!focusKey : !!lineFilter || !!focusKey || mapWants());
 const activeFilter = (trips = journeyRides(), line = trips ? null : lineFilter) => ({
@@ -398,9 +398,9 @@ const activeFilter = (trips = journeyRides(), line = trips ? null : lineFilter) 
   one: !trips && !line && followOnly(),
 });
 function stopFetch() {
-  vehStreamAbort?.abort();
-  clearInterval(vehPollTimer);
-  [vehReq, vehStreamAbort, vehPollTimer] = [vehReq + 1, null, null];
+  vehReq++;
+  clearTimeout(vehPollTimer);
+  vehPollTimer = null;
 }
 export function vehStop() {
   stopFetch();
@@ -412,9 +412,7 @@ export function vehUpdate() {
   if (!vehWanted()) return void ((vehBox || vehList.length) && vehStop());
   const { trips, line, one } = activeFilter(),
     shown = boundsBox();
-  // (who sits in one looks where they are, and that is asked for nowhere else: as long as it can be answered here)
-  const isPrivate = !!OWN.status?.isGoing && KANTE.isHere(),
-    publicView = !trips && !line && !focusKey && !isPrivate && publicMap();
+  const publicView = !trips && !line && !focusKey && !OWN.status?.isGoing && publicMap();
   const mode = trips
     ? `${showsAll() ? 'all:' : ''}${[...trips].sort().join(',')}`
     : line
@@ -438,59 +436,61 @@ export function vehUpdate() {
   linesForView();
   railLook();
   const bbox = KANTE_LIVE.bboxOf(vehBox);
-  if (!publicView || CLOCK.simulated()) vehPoll(bbox, vehReq, publicView);
-  else void vehStream(bbox, vehReq);
+  openFeed(bbox, publicView);
   paintLoop();
 }
-const vehFetchOne = oneAtATime(
-  async ({ bbox, publicView }: { bbox: BBox; publicView: boolean }, id: number) => {
-    const gen = vehPollGen,
-      data = await KANTE!.vehicles(bbox, undefined, publicView).catch(() => null);
-    if (data && id === vehReq && gen === vehPollGen) vehSet(data);
-  },
-  (id) => id === vehReq && vehPollTimer != null && !document.hidden,
-);
-function vehPoll(bbox: BBox, id: number, publicView: boolean) {
-  if (vehPollTimer != null || id !== vehReq) return;
-  const tick = () => !document.hidden && void vehFetchOne({ bbox, publicView }, id);
-  tick();
-  vehPollTimer = setInterval(tick, 15000);
-}
-async function vehStream(bbox: BBox, id: number) {
-  for (let fails = 0; id === vehReq; ) {
-    const ctl = (vehStreamAbort = new AbortController());
-    let stall = 0,
-      stalled = false;
-    const watch = () => clearTimeout(stall) ?? (stall = setTimeout(() => ctl.abort((stalled = true)), 40000));
-    watch();
-    try {
-      for await (const data of KANTE!.streamVehicles(bbox, ctl.signal, true)) {
-        if (id !== vehReq) return;
-        watch();
-        clearInterval(vehPollTimer);
-        [fails, vehPollGen, vehPollTimer] = [0, vehPollGen + 1, null];
-        vehSet(data);
-      }
-    } catch {
-    } finally {
-      clearTimeout(stall);
-    }
-    if (id !== vehReq || (ctl.signal.aborted && !stalled)) return;
-    vehPoll(bbox, id, true);
-    if (CLOCK.simulated()) return;
-    await new Promise((done) => setTimeout(done, Math.min(60000, 2000 * 2 ** Math.min(fails++, 5))));
+
+type FeedMode = 'stop' | 'cached' | 'poll';
+type Selection = { mode: FeedMode; cancel: boolean };
+type Pause = { waitMs: number; failures: number };
+function schedule<T>(question: object) {
+  try {
+    return rulesNow()?.<T>('vehicle-feed', question);
+  } catch {
+    return undefined;
   }
+}
+function selectFeed(publicView: boolean, current: FeedMode = 'stop'): FeedMode {
+  const active = !document.hidden,
+    connected = navigator.onLine !== false,
+    permitted = publicView && publicMap() && !focusKey && !lineFilter && !journeyRides() && !OWN.status?.isGoing;
+  const decision = schedule<Selection>({ event: 'select', publicView: permitted, active, connected, current });
+  if (!active || !connected || decision?.mode === 'stop') return 'stop';
+  // A missing or incompatible rules module can never permit a shard download for this view.
+  return permitted && decision?.mode === 'poll' ? 'poll' : 'cached';
+}
+
+// One snapshot at a time. Moving the map or leaving the page invalidates pending replies.
+const vehFetchOne = oneAtATime(
+  (run: () => Promise<void>) => run(),
+  (stamp) => stamp === vehReq,
+);
+function openFeed(bbox: BBox, publicView: boolean) {
+  const id = vehReq;
+  let failures = 0;
+  const tick = () =>
+    void vehFetchOne(async () => {
+      if (id !== vehReq) return;
+      const mode = selectFeed(publicView);
+      if (mode === 'stop') return;
+      if (!rulesNow()) void loadRules().catch(() => {});
+      const data = await KANTE.vehicles(bbox, undefined, mode === 'poll').catch(() => null);
+      if (id !== vehReq) return;
+      if (selectFeed(publicView, mode) !== mode) {
+        vehPollTimer = setTimeout(tick, 0);
+        return;
+      }
+      if (data) vehSet(data);
+      const next = schedule<Pause>({ event: 'poll', failures, ok: !!data, empty: data?.vehicles.length === 0 });
+      failures = next?.failures ?? 0;
+      if (id === vehReq) vehPollTimer = setTimeout(tick, next && next.waitMs > 0 ? next.waitMs : 15000);
+    }, id);
+  vehPollTimer = setTimeout(tick, 0);
 }
 function vehSet(data: VehiclesResponse) {
   const t = data && Number.isFinite(data.t) ? data.t : nowMs() / 1000,
     { trips, line, one } = activeFilter(),
     onlyKey = one ? focusKey : null;
-  const c = map.getCenter(),
-    kx = Math.cos((c.lat * Math.PI) / 180);
-  const near = (v: Vehicle, p = ll(v.point || v.from)) =>
-    focusKey === vehKey(v) || (all && trips?.has(vehKey(v))) || ownKey() === vehKey(v)
-      ? -1
-      : ((p[0] - c.lng) * kx) ** 2 + (p[1] - c.lat) ** 2;
   vehAt = Date.now();
   if (ownOn)
     OWN.know(
@@ -509,12 +509,17 @@ function vehSet(data: VehiclesResponse) {
           ? line.match(v.line || NO_LINE)
           : !onlyKey || k === onlyKey)(vehKey(v)),
   );
-  if (list.length > 300)
-    list = list
-      .map((v) => [near(v), v] as const)
-      .sort((a, b) => a[0] - b[0])
-      .slice(0, 300)
-      .map((x) => x[1]);
+  if (list.length > 300) {
+    const c = map.getCenter(),
+      rows = list.map((v) => {
+        const [lon, lat] = ll(v.point || v.from),
+          id = vehKey(v);
+        return { at: [lat, lon], priority: id === focusKey || (all && trips?.has(id)) || id === mine };
+      }),
+      rank = { at: [c.lat, c.lng], limit: 300, rows },
+      order = rulesNow()?.<number[]>('vehicle-map', { rank });
+    if (order) list = order.map((i) => list[i]);
+  }
   vehList = mergeAnswer(
     vehList,
     list.map(
@@ -821,7 +826,7 @@ function paintSolid(ctx: CanvasRenderingContext2D, zoom: number, now: number, pr
   placed.forEach((P, n) => {
     const { v, s, make, i, k } = P,
       widthM = layer.drawnWidth(make, zoom, pxPerM),
-      up = v3 ? (make.looks?.[0].height ?? 3.6) * Math.min(2, widthM / make.width) : 0;
+      up = v3 ? (make.looks?.[0]?.height ?? 3.6) * Math.min(2, widthM / make.width) : 0;
     drawnTrips.add(k);
     fastest = Math.max(fastest, P.u);
     if (zoom >= 17 && (focusKey ? k === focusKey : !!journeyKeys?.has(k)))
@@ -1284,6 +1289,14 @@ popupLayer(vehPopup, 'vehicle-popup');
 export const badge = (j: LineLike) => lineVars(mk('span', 'j-badge', lineLabel(j)), j);
 export { cap, compassWord, levelShort, nounOf, platformOf, platformWord, splitPlatform };
 export function start() {
+  const connectionChanged = () => {
+    if (!vehBox) return;
+    stopFetch();
+    vehBox = null;
+    vehUpdate();
+  };
+  window.addEventListener('online', connectionChanged);
+  window.addEventListener('offline', connectionChanged);
   if (ownOn) layout.own = ownDrawn;
   // (it goes on by the phone, however old the answer is)
   ownMap.isDrawn = (key) => drawnTrips.has(key);
@@ -1400,6 +1413,7 @@ export function start() {
     if (vehList.length) badgesLater();
   });
   window.addEventListener('resize', unsized);
+  vehUpdate();
 }
 const keyOf = (p: LngLat) => `${Math.round(p[0] * 1e5)},${Math.round(p[1] * 1e5)}`;
 function stationAt(uic: string) {
@@ -1428,7 +1442,9 @@ function tramEdge(s: KanteShownVehicle, key: string) {
     cache = modelLines.get(m) ?? modelLines.set(m, new Map()).get(m)!;
   const way = [key, s.rec.way?.path, s.prev?.way?.path, s.rec.onward?.way?.path, s.rec.behind?.path].join('|');
   if (cache.has(way)) return cache.get(way)!;
-  const stop = m.stops.find((st) => st.mode === 'tram' && st.uic === edge.uic && st.ref === edge.ref),
+  const stop = m.stops.find(
+      (st) => st.mode === 'tram' && st.uic === edge.uic && platformKey(st.ref) === platformKey(edge.ref),
+    ),
     body = stop && KANTE_LIVE.bodyAt(s.rec, 1, 65, s.prev);
   if (!body) return [];
   const cum = cumKm(body),
@@ -1463,7 +1479,7 @@ function drawVehiclePlatform(
       ? tramEdge(s, key)
       : st3
         ? (st3.m.sectorSpans || [])
-            .filter((sp) => sp.ref === data![1])
+            .filter((sp) => platformKey(sp.ref) === platformKey(data![1]))
             .map((sp) => (sp.line || [sp.a, sp.b]).map((xy) => st3.router.toLngLat(st3.m, xy)))
         : [];
   if (!lines.length && !data) return;

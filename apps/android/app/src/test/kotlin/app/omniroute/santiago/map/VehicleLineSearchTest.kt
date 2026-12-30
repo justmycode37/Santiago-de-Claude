@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VehicleLineSearchTest {
+    @get:org.junit.Rule val sharedRules = app.omniroute.santiago.kante.SharedRules.use()
     private val bern = coord(46.95, 7.44)
 
     private fun line(name: String, category: String, mode: Mode, company: String = "BERNMOBIL") =

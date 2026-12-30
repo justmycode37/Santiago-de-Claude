@@ -20,6 +20,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class StationMeshTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val bern = StationFrame(7.4391, 46.9488)
     private val corners =
         listOf(

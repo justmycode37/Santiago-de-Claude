@@ -4,6 +4,8 @@ import android.graphics.Color
 import android.graphics.PointF
 import android.os.SystemClock
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.levels.ActiveLevelFilter
@@ -19,8 +21,9 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToLong
 import kotlin.math.sin
+import org.json.JSONArray
+import org.json.JSONObject
 
 internal const val MIN_VEHICLE_STEP_MS = 33L
 internal const val MAX_MOVING_STEP_MS = 500L
@@ -40,7 +43,6 @@ internal const val PREWARM_MAX_HEADSIGNS = 24
 internal const val PREWARM_MAX_HEADSIGNS_LOW_MEM = 8
 
 private const val PREWARM_HEADSIGN_SCAN_LIMIT = 64
-private const val QUEUE_NEAR_REACH_M = 260.0
 private val NEXT_SNAPSHOT_ID = AtomicLong(1L)
 
 /** What one bounded vehicle motion step found, for pacing the next one. */
@@ -84,20 +86,19 @@ internal fun vehicleUpdateDelayMs(
     followAnimating: Boolean,
     nextArrivalMs: Long = -1L,
 ): Long {
-    if (!running) return -1L
-    if (followAnimating && !reducedMotion) return MIN_VEHICLE_STEP_MS
-    if (!hasAnyActiveVehicles) return -1L
-    if (!hasVisibleVehicles) return -1L
-    if (reducedMotion) return REDUCED_MOTION_STEP_MS
-    val arrival =
-        if (nextArrivalMs < 0L) Long.MAX_VALUE else nextArrivalMs.coerceIn(MIN_VEHICLE_STEP_MS, MAX_ARRIVAL_WAIT_MS)
-    if (hasVisibleMoving) {
-        val speedPxPerSec = max(0.5, maxVisibleSpeedMps) * pxPerMetre.toDouble().coerceAtLeast(0.01)
-        val stepMs = (1000.0 * TARGET_VEHICLE_STEP_PX / speedPxPerSec).roundToLong()
-        return min(stepMs.coerceIn(MIN_VEHICLE_STEP_MS, MAX_MOVING_STEP_MS), arrival)
-    }
-    val static = if (nextStaticEventMs > 0L) nextStaticEventMs.coerceAtLeast(1_000L) else Long.MAX_VALUE
-    return min(static, arrival).let { if (it == Long.MAX_VALUE) -1L else it }
+    val frame =
+        JSONObject()
+            .put("running", running)
+            .put("reduced", reducedMotion)
+            .put("active", hasAnyActiveVehicles)
+            .put("visible", hasVisibleVehicles)
+            .put("moving", hasVisibleMoving)
+            .put("speed", maxVisibleSpeedMps)
+            .put("scale", pxPerMetre.toDouble())
+            .put("event", nextStaticEventMs)
+            .put("follow", followAnimating)
+            .put("arrival", nextArrivalMs)
+    return (Rules.ask(RuleName.VEHICLE_MAP, JSONObject().put("delay", frame)) as Number).toLong()
 }
 
 /**
@@ -142,7 +143,11 @@ internal class VehicleDrawing(
 
         val sampledCoords = DoubleArray(motion.len)
         var shownState: ShownState? = null
-        var backMetres = 0.0
+        var badgeLat = 0.0
+        var badgeLon = 0.0
+        var firstCar = 0
+        var endCar = motion.body.cars
+        val trim = DoubleArray(2 * motion.body.cars)
         var wasNear = true
         var near = false
         var inViewport = false
@@ -223,7 +228,6 @@ internal class VehicleDrawing(
                 for (i in 0 until sampledCoords.size - 1 step 2) {
                     val lat = sampledCoords[i]
                     val lon = sampledCoords[i + 1]
-                    if (!lat.isFinite() || !lon.isFinite()) continue
                     if (lat < minLat) minLat = lat else if (lat > maxLat) maxLat = lat
                     if (lon < minLon) minLon = lon else if (lon > maxLon) maxLon = lon
                 }
@@ -460,10 +464,6 @@ internal class VehicleDrawing(
         val midLat = if (hasBounds) (swLat + neLat) * 0.5 else 47.0
         val cosLat = cos(Math.toRadians(midLat)).coerceAtLeast(0.1)
 
-        // Viewport margin for counting visible vehicles (covers a long train partially on screen).
-        val visPadLat = 160.0 / METRES_PER_DEG
-        val visPadLon = visPadLat / cosLat
-
         // What can be seen while the camera rests: the screen and the reach of a badge or label over its edge.
         val resting = hasBounds && edgeMarginM >= 0.0
         val edgeLat = if (resting) edgeMarginM / METRES_PER_DEG else 0.0
@@ -477,19 +477,12 @@ internal class VehicleDrawing(
             resting && it !== visibleBounds && it.southWest.usable() && it.northEast.usable()
         }
 
-        // Wider pan-buffer / queue-reach margin so fast pans slide vehicles already laid out smoothly in.
-        val spanLat = if (hasBounds) max(0.004, neLat - swLat) else 1.0
-        val spanLon = if (hasBounds) max(0.006, neLon - swLon) else 1.0
-        val reachLat = max(spanLat, QUEUE_NEAR_REACH_M / METRES_PER_DEG)
-        val reachLon = max(spanLon, QUEUE_NEAR_REACH_M / (METRES_PER_DEG * cosLat))
-
         var anyActive = false
         var anyVisible = false
         var anyVisibleMoving = false
         var maxVisibleSpeed = 0.0
         var nextStaticMs = Long.MAX_VALUE
         var nextArrivalMs = Long.MAX_VALUE
-        val hasHeld = layout.hasHeldStates
         val atlasGen = scene.atlasGeneration
 
         for (i in pieces.indices) {
@@ -501,7 +494,6 @@ internal class VehicleDrawing(
             item.sampledBody = false
             item.moving = false
             item.speedMps = 0.0
-            item.backMetres = 0.0
             item.hiddenByLevel = false
             item.expired =
                 if (item.motion.sourceTrip != null) {
@@ -514,37 +506,50 @@ internal class VehicleDrawing(
             if (item.expired) continue
             anyActive = true
 
-            val seconds = item.motion.elapsedAt(engineNowS, age)
-            val tNow = item.motion.answerTime + seconds
-            val state =
-                layout.stepOrReuse(
-                    index = i,
-                    key = item.slotKey,
-                    wasNear = item.wasNear || !hasBounds,
-                    selected = item.motion.selected,
-                    motion = item.motion,
-                    tNow = tNow,
-                    nowMs = nowMs,
-                    reducedMotion = reducedMotion,
+            if (
+                layout.shouldStepThisFrame(
+                    i,
+                    item.slotKey,
+                    item.wasNear || !hasBounds,
+                    item.motion.selected,
+                    item.motion,
+                    nowMs,
+                    reducedMotion,
                 )
+            ) {
+                val tNow = item.motion.answerTime + item.motion.elapsedAt(engineNowS, age)
+                layout.enqueue(item.slotKey, item.motion, tNow, nowMs, reducedMotion)
+            }
+        }
+        layout.advance(nowMs, reducedMotion)
+        val rows = JSONArray()
+        for (item in pieces) {
+            if (item.expired) continue
+            val state = checkNotNull(layout.shownState(item.slotKey))
+            rows.put(
+                JSONArray()
+                    .put(JSONArray().put(state.lat).put(state.lon))
+                    .put(layout.heldBackMetres(item.slotKey))
+                    .put(item.motion.selected),
+            )
+        }
+        val bounds = JSONArray().put(swLat).put(swLon).put(neLat).put(neLon)
+        val viewport = JSONObject().put("bounds", bounds).put("rows", rows)
+        val visibility = Rules.ask(RuleName.VEHICLE_MAP, JSONObject().put("viewport", viewport)) as JSONArray
+        var index = 0
+        for (item in pieces) {
+            if (item.expired) continue
+            val age = nowMs - (item.motion.receivedAt ?: received)
+            val state = checkNotNull(layout.shownState(item.slotKey))
             item.shownState = state
             item.anchorLat = state.lat
             item.anchorLon = state.lon
             item.moving = !reducedMotion && state.moving
             item.speedMps = if (item.moving) state.v else 0.0
 
-            val holdLat = if (hasHeld) layout.heldBackMetres(item.slotKey) / METRES_PER_DEG else 0.0
-            val holdLon = if (hasHeld) holdLat / cosLat else 0.0
-            val inView =
-                !hasBounds ||
-                    item.motion.selected ||
-                    (state.lat in (swLat - visPadLat - holdLat)..(neLat + visPadLat + holdLat) &&
-                        state.lon in (swLon - visPadLon - holdLon)..(neLon + visPadLon + holdLon))
-            val isNear =
-                !hasBounds ||
-                    item.motion.selected ||
-                    (state.lat in (swLat - reachLat - holdLat)..(neLat + reachLat + holdLat) &&
-                        state.lon in (swLon - reachLon - holdLon)..(neLon + reachLon + holdLon))
+            val sight = visibility.getInt(index++)
+            val inView = sight == 2
+            val isNear = sight != 0
             item.inViewport = inView
             item.wasNear = isNear
             item.near = isNear
@@ -554,6 +559,7 @@ internal class VehicleDrawing(
                 if (!item.moving) {
                     val v = item.motion.vehicle
                     if (v.hasOnward()) {
+                        val tNow = item.motion.answerTime + item.motion.elapsedAt(engineNowS, age)
                         val depS = v.onward.dep.toUInt().toDouble()
                         if (depS > tNow) {
                             val waitMs = ceil((depS - tNow) * 1000.0).toLong().coerceAtLeast(100L)
@@ -584,10 +590,24 @@ internal class VehicleDrawing(
                 val state = item.shownState ?: continue
                 layout.addNearCandidate(i, item.slotKey, item.motion, state)
             }
-            layout.solveSpacing(nowMs, reducedMotion)
+            layout.solveSpacing(nowMs, reducedMotion, tunnels)
             for (s in 0 until layout.solvedCount) {
                 val piece = pieces[layout.solvedPieceIndex(s)]
-                piece.backMetres = layout.solvedBackMetres(s)
+                val result = layout.solvedBody(s)
+                result.writeBody(piece.sampledCoords, 0)
+                val anchor = result.getJSONArray("anchor")
+                piece.badgeLat = anchor.getDouble(0)
+                piece.badgeLon = anchor.getDouble(1)
+                val seen = result.getJSONArray("seen")
+                val trim = result.getJSONArray("trim")
+                // Renderer storage is front first, the shared model runs rear to front.
+                piece.firstCar = trim.length() - seen.getInt(1)
+                piece.endCar = trim.length() - seen.getInt(0)
+                for (car in piece.firstCar until piece.endCar) {
+                    val ends = trim.getJSONArray(car)
+                    piece.trim[car * 2] = ends.getDouble(0)
+                    piece.trim[car * 2 + 1] = ends.getDouble(1)
+                }
                 if (!reducedMotion && layout.solvedQueueMoving(s)) {
                     piece.moving = true
                     piece.speedMps = max(piece.speedMps, 2.0)
@@ -609,14 +629,6 @@ internal class VehicleDrawing(
             var baseZ = 0f
             var inOpenLevel = false
             if (buildBodies) {
-                state.rec.owner.sampleBody(
-                    hop = state.rec,
-                    share = state.f,
-                    prevTrack = state.prevTrack,
-                    backM = item.backMetres,
-                    out = item.sampledCoords,
-                    start = 0,
-                )
                 item.sampledBody = true
                 item.anchorLat = item.sampledCoords[0]
                 item.anchorLon = item.sampledCoords[1]
@@ -661,19 +673,8 @@ internal class VehicleDrawing(
                 if (item.motion.hasDirection) {
                     val emittedAnyCar = addBody(item, minBodyWidthM, dark, tunnels, scene, inOpenLevel, baseZ)
                     if (emittedAnyCar) {
-                        // Anchor badge at the middle carriage or joint between middle carriages.
-                        val cars = item.motion.body.cars
-                        val mid = cars / 2
-                        if (cars % 2 == 1) {
-                            val fIdx = 2 + mid * 2
-                            val rIdx = fIdx + 2
-                            item.anchorLat = (item.sampledCoords[fIdx] + item.sampledCoords[rIdx]) * 0.5
-                            item.anchorLon = (item.sampledCoords[fIdx + 1] + item.sampledCoords[rIdx + 1]) * 0.5
-                        } else if (mid > 0) {
-                            val jIdx = 2 + mid * 2
-                            item.anchorLat = item.sampledCoords[jIdx]
-                            item.anchorLon = item.sampledCoords[jIdx + 1]
-                        }
+                        item.anchorLat = item.badgeLat
+                        item.anchorLon = item.badgeLon
                     } else {
                         addDisc(item, dark, scene, baseZ)
                     }
@@ -780,8 +781,6 @@ internal class VehicleDrawing(
         baseZ: Float = 0f,
     ): Boolean {
         val body = item.motion.body
-        val cars = body.cars
-        val coords = item.sampledCoords
         val onRails = tunnels != null && item.motion.rail
         val widthM = max(body.width, minBodyWidthM)
         val halfW = widthM * 0.5
@@ -801,40 +800,28 @@ internal class VehicleDrawing(
         var prevRearY = Double.NaN
         var prevUnder = false
 
-        for (car in 0 until cars) {
+        val coords = item.sampledCoords
+        for (car in item.firstCar until item.endCar) {
             val frontIdx = 2 + car * 2
             val rearIdx = frontIdx + 2
             val fLat = coords[frontIdx]
             val fLon = coords[frontIdx + 1]
             val rLat = coords[rearIdx]
             val rLon = coords[rearIdx + 1]
-            if (!fLat.isFinite() || !fLon.isFinite() || !rLat.isFinite() || !rLon.isFinite()) {
-                prevRearX = Double.NaN
-                continue
-            }
             val midLat = (fLat + rLat) * 0.5
             val cosMid = cos(Math.toRadians(midLat)).coerceAtLeast(0.1)
             val kx = METRES_PER_DEG * cosMid
             val dx = (fLon - rLon) * kx
             val dy = (fLat - rLat) * METRES_PER_DEG
             val span = hypot(dx, dy)
-            if (!span.isFinite() || span < 0.2 || span > 1_000.0) {
-                prevRearX = Double.NaN
-                continue
-            }
+            if (span == 0.0) continue
             val ux = dx / span
             val uy = dy / span
             val sx = -uy
             val sy = ux
-            val halfGap = min(span * 0.2, body.gap * 0.5)
-            val backInset = if (car == cars - 1) 0.0 else halfGap
-            val frontInset = if (car == 0) 0.0 else halfGap
+            val frontInset = item.trim[car * 2]
+            val backInset = item.trim[car * 2 + 1]
             val lenM = span - backInset - frontInset
-            if (lenM < 0.2) {
-                prevRearX = Double.NaN
-                continue
-            }
-
             val bx = ux * backInset
             val by = uy * backInset
             val fx = ux * (span - frontInset)
@@ -869,8 +856,8 @@ internal class VehicleDrawing(
                 )
             }
 
-            val frontCab = car == 0 && design != null
-            val rearCab = car == cars - 1 && body.twoCabs && design != null
+            val frontCab = car == item.firstCar && design != null
+            val rearCab = car == item.endCar - 1 && body.twoCabs && design != null
             val tipHalfW = halfW * (design?.tipWidth ?: 0.8)
             val rawTaper = design?.nose ?: (halfW * 0.8)
             val frontTaper = if (frontCab) min(rawTaper, lenM * 0.35) else 0.0
@@ -1084,7 +1071,7 @@ internal class VehicleDrawing(
                 } else {
                     0f
                 }
-            for (car in 0 until body.cars) {
+            for (car in item.firstCar until item.endCar) {
                 val fi = off + car * 2
                 val ri = fi + 2
                 val fx = hitBodyPixels[fi].toFloat()

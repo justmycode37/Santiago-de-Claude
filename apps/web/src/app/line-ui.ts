@@ -21,13 +21,7 @@ export const platformOf = (stop: StopCall) => (stop.quay?.label || '') + (stop.q
 export const compassWord = (deg: number) => COMPASS8[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1),
   levelShort = (l: number) => (l < 0 ? `−${-l}` : String(l));
-export function splitPlatform(p: string | null | undefined): { num: string; sectors: string } {
-  const m = /^(\d+)\s*([A-Z](?:\s*-\s*[A-Z])?|[A-Z]{2,})$/i.exec(p || ''),
-    s = m ? m[2].toUpperCase().replace(/\s*-\s*/, '–') : '';
-  return m
-    ? { num: m[1], sectors: !s.includes('–') && s.length > 1 ? `${s[0]}–${s[s.length - 1]}` : s }
-    : { num: p || '', sectors: '' };
-}
+export { splitPlatform } from '../station-identity.ts';
 
 const LONG_DISTANCE = /^(IC|ICE|ICN|EC|IR|RJ|RJX|TGV|NJ|EN|PE|GEX|BEX|VAE|EXT)$/,
   FAST_REGIONAL = /^(RE|IRE|RB|TER)$/;

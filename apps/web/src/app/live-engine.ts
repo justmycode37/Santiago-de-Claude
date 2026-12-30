@@ -1,3 +1,5 @@
+import { platformChanged } from '../station-identity.ts';
+import { foregroundPlan } from '../plan-flow.ts';
 // Live journey polling from Kante, staleness reporting, and screen-reader change announcements.
 import {
   applyLiveTimes,
@@ -80,7 +82,7 @@ export function sayLiveChanges(conn: Journey) {
     else if (!off && skip)
       skip !== last.skip && news.push([`${name} no longer stops at`, { asIs: `${stopName(s[skip])}.` }]);
     else if (!off && dep != null) {
-      if (plat !== last.plat && plat !== '–' && last.plat !== '–')
+      if (platformChanged(last.plat, plat))
         news.push([`${name} now leaves from ${platformWord(s.line).toLowerCase()} ${plat}.`]);
       if (Math.abs(late - last.late) >= 2) {
         const verb =
@@ -179,7 +181,9 @@ export async function livePoll() {
     mine = (asking = { id, on: were });
   seeLive(conn);
   polling++;
-  const answer = await KANTE.refresh([question], journey.options?.request?.publicTrip).catch(() => null);
+  const online = foregroundPlan.refresh(!!journey.options?.request?.publicTrip);
+  if (!foregroundPlan.publicTrip && journey.options?.request) journey.options.request.publicTrip = false;
+  const answer = await KANTE.refresh([question], online).catch(() => null);
   polling--;
   if (asking === mine) asking = null;
   if (!same(mine)) return; // (another trip is open by now, or they are on another vehicle: that has been asked for)
@@ -202,6 +206,7 @@ export async function livePoll() {
 export function rideOn(s: JourneyRide, trip: Trip, tripAt: number) {
   const before = liveSig();
   // The replacement comes from GPS, even when both ends of the original plan were public.
+  foregroundPlan.revoke();
   if (journey.options?.request) journey.options.request.publicTrip = false;
   KanteJourney.rideOn(s, trip, tripAt);
   showLive(before);
@@ -250,7 +255,7 @@ export function liveStale(now: number): string | null {
 }
 export function start() {
   kanteConnect();
-  KANTE?.onMeta(() => vehUpdate()); // (whoever asked for it: the vehicles wait for it)
+  KANTE?.onMeta(() => vehUpdate());
   addEventListener('offline', () => journey.conn && renderHead());
   addEventListener(
     'online',
