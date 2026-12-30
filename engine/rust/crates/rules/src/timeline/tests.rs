@@ -231,6 +231,10 @@ fn a_part_of_a_trip_keeps_its_path_only_where_every_stop_is_on_it() {
     q["points"] = json!(9);
     q["stops"] = json!([]);
     assert!(ask(json!({"cut":q}))["track"].is_null());
+    // A broken index only costs the path.
+    q["points"] = json!(20);
+    q["pathAt"][2] = json!(u32::MAX);
+    assert!(ask(json!({"cut":q}))["track"].is_null());
     q["to"] = json!(1);
     assert!(ask(json!({"cut":q})).is_null());
 }
