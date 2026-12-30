@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 mod paint;
 mod route;
 mod stops;
+mod tunnel;
 use paint::{art, Art, Icon, Mark, Rect, Scene};
 use route::{Leg, Progress, Route};
 

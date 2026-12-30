@@ -192,6 +192,10 @@ impl<'a> Eye<'a> {
     pub fn height(&self, p: DVec2) -> f64 {
         self.land.map_or(0., |l| l.height(p).map_or(0., |h| h - l.elevation))
     }
+    /// The same; `None`: not known yet, or the map is flat.
+    pub fn known(&self, p: DVec2) -> Option<f64> {
+        self.land.and_then(|l| l.height(p).map(|h| h - l.elevation))
+    }
     /// Metres the camera has to go up to stand over the ground it is above, where its plane lies at a height.
     pub fn lift(&self, plane: f64) -> f64 {
         let eye = self.camera.eye();

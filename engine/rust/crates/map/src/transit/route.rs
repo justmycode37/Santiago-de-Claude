@@ -97,6 +97,9 @@ struct Line {
     stops: Vec<(f64, f64)>,
     transfer: Option<usize>,
     levels: Vec<(String, f64)>,
+    under: Vec<Under>,
+    /// In the measure of the world.
+    metre: f64,
 }
 #[derive(Default)]
 pub(super) struct Route(Vec<Line>);
@@ -129,20 +132,27 @@ fn position(at: Point, path: &[DVec2], km: &[f64], from: f64) -> f64 {
 }
 /// Over the first metres behind a portal a ride turns from its full colour into the soft one of a tunnel.
 const RAMP_KM: f64 = 0.04;
-fn tunnels(rail: &[Rail]) -> (Vec<Point>, Vec<Style>) {
+/// The first and last point of a stretch under the ground, and whether it comes out at either.
+type Under = (usize, usize, [bool; 2]);
+fn tunnels(rail: &[Rail]) -> (Vec<Point>, Vec<Style>, Vec<Under>) {
     let mut path: Vec<Point> = vec![];
     let mut style = vec![];
+    let mut under = vec![];
+    // (says where the point is)
     let mut add = |p, deep| {
         if path.last().is_some_and(|q| *q != p) {
             style.push(Style::Ride(deep));
         } else if !path.is_empty() {
-            return;
+            return path.len() - 1;
         }
         path.push(p);
+        path.len() - 1
     };
     for (k, part) in rail.iter().enumerate() {
         if !part.under || part.path.len() < 2 {
-            part.path.iter().for_each(|&p| add(p, 0.));
+            for &p in &part.path {
+                add(p, 0.);
+            }
             continue;
         }
         let (from, to) = (k > 0 && rail[k - 1].portal, part.portal);
@@ -154,7 +164,8 @@ fn tunnels(rail: &[Rail]) -> (Vec<Point>, Vec<Style>) {
             cuts.extend(to.then_some(total - d));
         }
         cuts.sort_by(f64::total_cmp);
-        add(part.path[0], 0.);
+        let first = add(part.path[0], 0.);
+        let mut last = first;
         let mut seg = 0;
         for pair in cuts.windows(2).filter(|p| p[1] - p[0] > 1e-7) {
             while seg + 2 < km.len() && km[seg + 1] < pair[1] - 1e-9 {
@@ -165,10 +176,11 @@ fn tunnels(rail: &[Rail]) -> (Vec<Point>, Vec<Style>) {
             let middle = (pair[0] + pair[1]) / 2.;
             let near = if from { middle } else { f64::INFINITY }.min(if to { total - middle } else { f64::INFINITY });
             let near = (near / RAMP_KM).min(1.);
-            add(a.lerp(b, t).to_array(), near * near * (3. - 2. * near));
+            last = add(a.lerp(b, t).to_array(), near * near * (3. - 2. * near));
         }
+        under.push((first, last, [from, to]));
     }
-    (path, style)
+    (path, style, under)
 }
 /// A way with its tunnels in shares of its length, cut at their mouths. Where it only starts or ends below there is no portal.
 fn cut(path: &[Point], shares: &[(f64, f64)]) -> Vec<Rail> {
@@ -261,14 +273,17 @@ impl Route {
             if leg.path.len() > 1 && leg.path.iter().copied().all(valid) {
                 leg.rail.extend(cut(&leg.path, &leg.tunnels));
             }
-            let (rail, deep) = tunnels(&leg.rail);
+            let (rail, deep, mut under) = tunnels(&leg.rail);
             if rail.len() > 1 {
                 leg.path = rail;
+            } else {
+                under.clear();
             }
             if leg.path.len() < 2 || !leg.path.iter().copied().all(valid) {
                 leg.path = leg.calls.iter().map(|c| c.at).collect();
                 leg.approx = true;
                 leg.rail.clear();
+                under.clear();
             }
             if leg.path.len() < 2 {
                 continue;
@@ -307,7 +322,20 @@ impl Route {
                 .iter()
                 .map(|c| (c.to.to_string().replace('-', "−"), position(c.at, &points, &km, km[0])))
                 .collect();
-            lines.push(Line { leg, points, high: vec![], along: vec![], km, style, stops, transfer, levels });
+            let metre = 1. / (40_075_016.7 * leg.path[0][1].to_radians().cos());
+            lines.push(Line {
+                leg,
+                points,
+                high: vec![],
+                along: vec![],
+                km,
+                style,
+                stops,
+                transfer,
+                levels,
+                under,
+                metre,
+            });
         }
         // A short step from the rail to the platform edge. Longer gaps can
         // cross other tracks, so never invent a connecting walk there.
@@ -515,7 +543,7 @@ struct Chain {
 impl Line {
     /// Lays out the heights of a walk, with its stairs no longer than they need to be, and measures the way.
     fn measure(&mut self) {
-        let metre = 1. / (40_075_016.7 * self.leg.path[0][1].to_radians().cos());
+        let metre = self.metre;
         if self.leg.heights.len() == self.points.len() {
             self.high = self.leg.heights.iter().map(|h| h * metre).collect();
             for i in (1..self.points.len()).rev() {
@@ -541,6 +569,13 @@ impl Line {
             self.along.push(self.along[i - 1] + way);
         }
     }
+    /// The tunnel a stretch is in, as deep as it runs under the land.
+    fn tunnel(&self, v: &View<'_>, i: usize) -> Option<tunnel::Tunnel> {
+        let &(first, last, mouths) = self.under.iter().find(|u| u.0 <= i && i < u.1)?;
+        let along = self.km[first..=last].iter().map(|km| km * 1000.).collect();
+        let ground: Vec<_> = self.points[first..=last].iter().map(|p| v.eye.known(*p)).collect();
+        tunnel::Tunnel::new(along, &ground, mouths)
+    }
     fn paint(&self, v: &View<'_>, f: &mut Frame<'_>, alpha: f64, cut: f64) {
         let z = ((v.zoom - 10.) / 7.).clamp(0., 1.);
         let world = v.camera.world();
@@ -548,6 +583,8 @@ impl Line {
         let mut open = false;
         let (mut tested, mut behind) = (f64::NEG_INFINITY, false);
         let mut arrows = vec![];
+        // (worked out once for all the stretches of a tunnel, and only if one is in sight)
+        let (mut deep, mut deep_to) = (None, 0);
         for (i, pair) in self.points.windows(2).enumerate() {
             let style = self.style[i];
             let start = self.along[i] * world;
@@ -560,12 +597,25 @@ impl Line {
                 open = false;
                 continue;
             };
+            if v.eye.has_land() && i >= deep_to {
+                deep = self.tunnel(v, i);
+                deep_to =
+                    self.under.iter().map(|u| if u.0 <= i { u.1 } else { u.0 }).find(|&e| e > i).unwrap_or(usize::MAX);
+            }
             let (low, high) = (self.high[i], self.high[i + 1]);
+            let (from, to) = (self.km[i], self.km[i + 1]);
             let on = |t: f64| {
-                let (p, far) = v.look_up(pair[0].lerp(pair[1], t), low + (high - low) * t)?;
+                let place = pair[0].lerp(pair[1], t);
+                let up = match &deep {
+                    Some(d) => {
+                        let ground = v.eye.known(place);
+                        (d.at((from + (to - from) * t) * 1000., ground) - ground.unwrap_or(0.)) * self.metre
+                    }
+                    None => low + (high - low) * t,
+                };
+                let (p, far) = v.look_up(place, up)?;
                 Some((p, far.recip().clamp(0.5, 1.4)))
             };
-            let (from, to) = (self.km[i], self.km[i + 1]);
             let at = ((cut - from) / (to - from).max(1e-12)).clamp(lo, hi);
             for (u, w, opacity) in [(lo, at, 0.27), (at, hi, 1.)] {
                 if w <= u {
@@ -591,11 +641,11 @@ impl Line {
                         let Some(b) = on(t) else { continue };
                         // Behind a hill it shines through. (That costs a look along the way to the eye: not for every point.)
                         let along = start + len * t;
-                        if v.eye.has_land() && (along - tested) * b.1 >= STEP {
+                        if v.eye.has_land() && deep == 0. && (along - tested) * b.1 >= STEP {
                             tested = along;
                             behind = v.eye.is_hidden(pair[0].lerp(pair[1], t));
                         }
-                        let look = (strength * if behind { BEHIND } else { 1. }, deep);
+                        let look = (strength * if behind && deep == 0. { BEHIND } else { 1. }, deep);
                         // (thousands of points of a long line fall into the same few pixels)
                         if chain.looks.last() != Some(&look) || chain.points.last().unwrap().0.distance(b.0) > 0.7 {
                             chain.points.push(b);
