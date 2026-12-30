@@ -145,7 +145,7 @@ export class Session {
         this.reply = ['NotFound', 'InvalidArgument', 'OutOfRange'].includes(status)
             ? { id, kind: 'refused', code: status, text: 'fixture' }
             : status === 'none' ? { id, kind: 'none' }
-            : { id, kind: 'done', data: status === 'bad' ? Uint8Array.of(255) : new Uint8Array() };
+            : { id, kind: 'done', live: !existsSync(new URL('./offline', import.meta.url)), data: status === 'bad' ? Uint8Array.of(255) : new Uint8Array() };
     }
     next() {
         const task = this.reply ?? { kind: 'wait' };
@@ -174,6 +174,12 @@ export class Session {
         expected.append(["Search", base64.b64encode(query_bytes).decode(), True])
         records = folder / "calls"
         check([json.loads(line) for line in records.read_text().splitlines()] == expected, "method names and requests")
+        # The local session cannot serve these two methods without a live overlay.
+        (folder / "offline").touch()
+        expect_error("UNAVAILABLE", engine.refresh)
+        expect_error("UNAVAILABLE", engine.vehicles)
+        check(engine.search() == pb.SearchResponse(), "offline search stays local")
+        (folder / "offline").unlink()
         for text, code in (
             ("NotFound", "NOT_FOUND"),
             ("InvalidArgument", "INVALID_ARGUMENT"),
