@@ -5,11 +5,10 @@ import * as maplibregl from 'maplibre-gl';
 import { Station3D, stationRouter } from '../station3d.ts';
 import { clamp, cumKm, distKm, mercX, mercY, metresPerPixel, projectOnto, tileKey, tilesInBox } from '../geo.ts';
 import { mk } from '../dom.ts';
-import { map } from './map.ts';
+import { engine, map, transportSource } from './map.ts';
 import { publicMap } from './search-map.ts';
 import { PLATFORMS, addMapTap, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
-import { spriteImage, vehicleGlyph } from './overlays.ts';
-import { lineColor, lineLabel, lineVars, modeOf, isRide, type LineLike } from './journey-steps.ts';
+import { lineColor, lineLabel, lineVars, isRide, type LineLike } from './journey-steps.ts';
 import { cap, compassWord, levelShort, nounOf, platformOf, platformWord, splitPlatform } from './line-ui.ts';
 import { h, kBadge, kBtn, kSeen, nameSpan } from './sheet.ts';
 import { journey, popup } from './state.ts';
@@ -19,7 +18,6 @@ import {
   LiveState,
   Mode,
   ll,
-  modeWord,
   sameCoord,
   type BBox,
   type Line,
@@ -45,33 +43,16 @@ import { RAIL_MODES, RailLay } from './rail-lay.ts';
 import { RAIL_TILE_Z } from '../rail-tracks.ts';
 import { SETTINGS } from '../settings.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
-import {
-  BRIDGE_ZOOM,
-  carBody,
-  drawBodies,
-  fillPath,
-  hiddenTone,
-  project3D,
-  roofLine,
-  strokePath,
-  TILTED,
-  groundAt,
-  view3D,
-  wayDown,
-  wayHeight,
-  type Body,
-  type CarLook,
-  type View3D,
-} from './vehicle-3d.ts';
+import { BRIDGE_ZOOM, TILTED, groundAt, view3D, wayDown, wayHeight, type View3D } from './vehicle-3d.ts';
 import type { TunnelSpot } from '../bridge-decks.ts';
 import { popupLayer } from '../layers.ts';
 import { engineNow as vehNow, nowMs } from '../now.ts';
-import { segDist } from '../geom2d.ts';
 import { lookIs13 } from '../shell/look.ts';
-import { Kept, isCovered, when3dWanted } from './map13-pace.ts';
+import { isCovered, when3dWanted } from './map13-pace.ts';
 import { load } from '../lazy.ts';
 import { OWN, ownDrawn, ownKey, ownMap, ownOn } from './own-vehicle.ts';
-import type { Coach, Rect, Rooms, Sought, Tunnels } from './traffic.ts';
+import { hallsInSight, isUnder } from './halls.ts';
+import type { Coach, Tunnels } from './traffic.ts';
 
 export interface LiveVehicle extends Omit<Vehicle, 'way' | 'behind' | 'onward'> {
   way?: LaidHopWay;
@@ -87,15 +68,6 @@ export interface LiveVehicle extends Omit<Vehicle, 'way' | 'behind' | 'onward'> 
 type Pt = { x: number; y: number };
 type VehFocusSample = { key: string; ll: LngLat; at: number; v: LiveVehicle; drawn: boolean; old: number };
 type Laid = { pts: LngLat[] | null; cum: number[]; tunnel: Uint8Array | null; complete: boolean };
-type LiveVehicleProps = {
-  label: string;
-  icon: string;
-  pill: string;
-  iconD: string;
-  pillD: string;
-  extra: boolean;
-  live: boolean;
-};
 declare const __LINES_WORKER__: string | undefined;
 declare const __RAILS_DIR__: string | undefined;
 const VEH_MIN_ZOOM = 14,
@@ -103,18 +75,10 @@ const VEH_MIN_ZOOM = 14,
   VEH_DIM_MS = 45000;
 const LINE_CLASSES = new Set([...ROAD_CLASSES, ...RAIL_CLASSES]);
 const NO_LINE: Line = { $typeName: 'kante.v1.Line', name: '', category: '', mode: Mode.UNSPECIFIED, operator: '' };
-const NOSES = {
-  train: { len: 2.6, tipW: 0.7, tipTop: 0.45 },
-  tram: { len: 1.1, tipW: 0.8, tipTop: 0.72 },
-  bus: { len: 0.45, tipW: 0.9, tipTop: 0.9 },
-};
 let layout = new VehicleLayout<LiveVehicle>();
 const vehKey = VehicleLayout.key,
-  tileState = new Map<string, number>(),
-  shades = new Map<string, string>();
+  tileState = new Map<string, number>();
 const laid = { road: new Map<string, Laid | 'asked'>(), rail: new Map<string, Laid | 'asked'>() };
-const headsigns = new Map<string, { img: HTMLCanvasElement; w: number; h: number }>(),
-  vehProps = new WeakMap<LiveVehicle, LiveVehicleProps>();
 const modelLines = new WeakMap<StationModel, Map<string, LngLat[][]>>(),
   askedModels = new Set<string>();
 let vehList: LiveVehicle[] = [],
@@ -132,7 +96,6 @@ let vehReq = 0,
   linesFrom = 0,
   cssW = 0,
   cssH = 0,
-  labelsLeft = 0,
   paintedAt = 0,
   fastest = 0;
 let roads = new DrawnLines(),
@@ -144,16 +107,11 @@ let focusKey: string | null = null,
   focusDrawn: LngLat | null = null;
 let followHandler: ((v: LiveVehicle) => void) | null = null,
   drawnTrips = new Set<string>(),
-  bodies = new Set<string>(),
-  vcv: HTMLCanvasElement | null = null,
-  vctx: CanvasRenderingContext2D | null = null;
+  bodies = new Set<string>();
 let drawnAny = false,
-  sized = false,
   boardingPointsReady = false,
-  mapDrewAt: CSSNumberish | null = null,
-  vehHits: { i: number; cars: [Pt, Pt, number][] }[] = [];
-/** The new look's vehicles as they are (?look=13): from zoom 15 on that layer draws them, and this canvas only their badges and signs. */
-let solid: { layer: typeof import('./model-layer.ts'); tunnels: Tunnels; rooms: Rooms } | null = null;
+  mapDrewAt: CSSNumberish | null = null;
+let solid: { layer: typeof import('./model-layer.ts'); tunnels: Tunnels } | null = null;
 let drove: {
     at: number;
     placed: ReturnType<typeof layout.place>;
@@ -181,10 +139,6 @@ function idler(step: (until: number) => boolean, minMs = 4) {
 const vehIdler = (each: (v: LiveVehicle) => unknown, minMs = 4) =>
   idler((until) => vehList.some((v) => performance.now() > until || !!each(v)), minMs);
 const relayLater = idler((until) => KANTE_LIVE.relayLines(until - performance.now()));
-const badgesLater = vehIdler((v, dark = currentTheme() === 'dark', p = propsOf(v)) => {
-  for (const id of dark ? [p.iconD, p.pillD] : [p.icon, p.pill]) spriteImage(id);
-  if (map.getZoom() >= BODY_MIN_ZOOM && v.headsign && drawnTrips.has(vehKey(v))) headsignImage(`→ ${v.headsign}`, dark);
-}, 2);
 const layLater = vehIdler(
   (v) =>
     (v.line.mode === Mode.BUS || v.line.mode === Mode.ON_DEMAND) &&
@@ -530,61 +484,15 @@ function vehSet(data: VehiclesResponse) {
   // (the one they sit in goes on by their phone, also where an answer leaves it out)
   if (had && !vehList.some((v) => vehKey(v) === mine)) vehList = [...vehList, had];
   railLook();
-  for (const fn of [() => layout.forget(new Set(vehList.map(vehKey))), layLater, badgesLater, paintLoop]) fn();
+  for (const fn of [() => layout.forget(new Set(vehList.map(vehKey))), layLater, paintLoop]) fn();
 }
-function shade(hex: string, f: number) {
-  const key = hex + f,
-    hit = shades.get(key),
-    m = hit ? null : /^#?([0-9a-f]{6})$/i.exec(hex);
-  if (hit || !m) return hit || hex;
-  const n = parseInt(m[1], 16),
-    ch = (x: number) =>
-      Math.round(f <= 1 ? x * f : x + (255 - x) * (f - 1))
-        .toString(16)
-        .padStart(2, '0');
-  return shades.set(key, `#${ch(n >> 16)}${ch((n >> 8) & 255)}${ch(n & 255)}`).get(key)!;
-}
-const ratio = () => Math.min(window.devicePixelRatio || 1, 2),
-  midPt = (a: Pt, b: Pt): Pt => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const inRect = (q: Pt, mx: number, my = mx) => q.x > -mx && q.y > -my && q.x < cssW + mx && q.y < cssH + my;
-function canvasReady() {
-  if (!vcv) {
-    map.getCanvas().after((vcv = Object.assign(document.createElement('canvas'), { className: 'kveh-canvas' })));
-    vcv.setAttribute('aria-hidden', 'true');
-    vctx =
-      Object.assign(vcv.style, { position: 'absolute', left: '0', top: '0', pointerEvents: 'none' }) &&
-      vcv.getContext('2d');
-  }
-  if (!sized) {
-    const c = map.getCanvas(),
-      dpr = ratio(),
-      w = c.clientWidth,
-      hh = c.clientHeight,
-      rw = Math.round(w * dpr),
-      rh = Math.round(hh * dpr);
-    [sized, cssW, cssH] = [true, w, hh];
-    if (vcv.width !== rw || vcv.height !== rh)
-      Object.assign(Object.assign(vcv, { width: rw, height: rh }).style, { width: `${w}px`, height: `${hh}px` });
-  }
-  return vctx;
+function size() {
+  const c = map.getCanvas();
+  [cssW, cssH] = [c.clientWidth, c.clientHeight];
+  return cssW > 0 && cssH > 0;
 }
-function projector(): (p: LngLat) => Pt {
-  if (map.getPitch() > 0.01) return (p) => map.project(p as maplibregl.LngLatLike);
-  const c = map.getCenter(),
-    mc = maplibregl.MercatorCoordinate.fromLngLat(c),
-    d = 1 / (512 * 2 ** map.getZoom()),
-    o = map.project(c);
-  const ex = map.project(new maplibregl.MercatorCoordinate(mc.x + d, mc.y).toLngLat()),
-    ey = map.project(new maplibregl.MercatorCoordinate(mc.x, mc.y + d).toLngLat());
-  const ax = (ex.x - o.x) / d,
-    ay = (ex.y - o.y) / d,
-    bx = (ey.x - o.x) / d,
-    by = (ey.y - o.y) / d;
-  return (p, x = mercX(p[0]) - mc.x, y = mercY(p[1]) - mc.y) => ({
-    x: o.x + ax * x + bx * y,
-    y: o.y + ay * x + by * y,
-  });
-}
+const projector = () => (p: LngLat) => map.project(p);
 const mapFrame = map as unknown as { _frameRequest?: unknown },
   frameTime = () => document.timeline?.currentTime ?? null;
 const paintLoop = () => {
@@ -605,7 +513,7 @@ function loopFrame(t: number) {
 /** Half a point further, or thirty times a second at most: the map is drawn anew for it. */
 function driveOn(t: number) {
   const px = (fastest / metresPerPixel(map.getCenter().lat, map.getZoom())) * (map.getPitch() > TILTED ? 2 : 1),
-    soon = !!focusKey || railChanging || !!solid?.tunnels.moving || !!solid?.rooms.moving;
+    soon = !!focusKey || railChanging || !!solid?.tunnels.moving;
   if (t - paintedAt >= (soon ? 0 : px <= 0 ? 1000 : clamp(500 / px, 1000 / 30, 250)) - 4)
     (paintedAt = t), map.triggerRepaint();
 }
@@ -625,37 +533,104 @@ const dropOld = () => {
       () => vehPopup.remove(),
     ].forEach((fn) => fn());
 };
+const geographic = ([lon, lat]: LngLat) => [lat, lon];
+const rgb = (s: string) => parseInt(s.replace('#', ''), 16);
 function paint() {
   if (!vehList.length && !drawnAny) return;
   const now = performance.now(),
-    ctx = canvasReady();
-  if (!ctx || !vcv) return;
-  dropOld();
-  const zoom = map.getZoom(),
+    zoom = map.getZoom(),
     tNow = vehNow(),
-    dpr = ratio(),
     drawn = new Set<string>();
-  if (drawnAny)
-    [() => ctx.setTransform(1, 0, 0, 1, 0, 0), () => ctx.clearRect(0, 0, vcv!.width, vcv!.height)].forEach((fn) =>
-      fn(),
-    );
-  [drawnAny, vehHits, fastest] = [false, [], 0];
-  if (!vehList.length || !Number.isFinite(tNow) || (zoom < VEH_MIN_ZOOM && !journeyTrips() && !lineFilter && !focusKey))
-    return void (drawnTrips = drawn);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  [drawnAny, labelsLeft, focusDrawn, layout.depths] = [true, 3, null, !!view3D()];
+  dropOld();
+  drawnTrips = drawn;
+  fastest = 0;
+  const trips = journeyTrips(),
+    anyZoom = !!(trips || lineFilter || focusKey);
+  if (!vehList.length || !size() || !Number.isFinite(tNow) || (zoom < VEH_MIN_ZOOM && !anyZoom)) {
+    drawnAny = false;
+    focusSample = null;
+    engine.update('vehicles', '{}');
+    return;
+  }
+  const project = projector(),
+    v3 = view3D(),
+    terrain = isSolid() && drove ? drove : null;
+  drawnAny = true;
+  focusDrawn = null;
+  layout.depths = !!v3;
+  const rows: object[] = [];
+  const add = (v: LiveVehicle, k: string, s: KanteShownVehicle, u: number, body: object) => {
+    const c = lineColor(v.j),
+      state = v.info?.state ?? v.live;
+    drawn.add(k);
+    fastest = Math.max(fastest, u);
+    rows.push({
+      id: k,
+      at: geographic(s.ll),
+      mode: v.line.mode,
+      label: lineLabel(v.j),
+      headsign: v.headsign,
+      colors: [c.bg, c.fg, c.line, c.dline].map(rgb),
+      extra: !!v.extra,
+      live: state !== LiveState.STALE && state !== LiveState.TIMETABLE,
+      strength: s.strength,
+      platform: (focusKey ? focusKey === k : trips?.has(k)) ? platformOfVehicle(s) : undefined,
+      ...body,
+    });
+  };
   KANTE_LIVE.layBudget(4);
-  const project = projector();
   try {
-    drawnTrips = drawn;
-    if (isSolid()) paintSolid(ctx, zoom, now, project);
-    else {
-      layout.step(vehList, tNow, now, (p) => inRect(project(p), cssW, cssH));
-      paintVehicles(ctx, zoom, now, project);
+    if (!terrain) layout.step(vehList, tNow, now, (p) => inRect(project(p), cssW, cssH));
+    if (zoom < BODY_MIN_ZOOM) {
+      bodies.clear();
+      for (const v of vehList) {
+        const k = vehKey(v),
+          s = layout.shown.get(k);
+        if (!s || !inRect(project(s.ll), 180)) continue;
+        const spot = v3 && KANTE_LIVE.bodyDepths(s.rec, s.f, 0, s.prev, 0, [0])[0];
+        add(v, k, s, s.v ?? 0, { z: v3 && spot ? wayHeight(v3, s.ll, spot) - map.getCenterElevation() : undefined });
+      }
+    } else {
+      const placed =
+        terrain?.placed ?? layout.place(vehList, now, inViewOf(project, 1 / metresPerPixel(map.getCenter().lat, zoom)));
+      placed.forEach(({ v, k, s, make, cars, tunnel, u, ends }, n) => {
+        const pair = cars?.[cars.length >> 1];
+        if (k === focusKey && pair) focusDrawn = [(pair[0][0] + pair[1][0]) / 2, (pair[0][1] + pair[1][1]) / 2];
+        // (on the land the engine knows them; it has neither bridges nor tunnels)
+        const heights =
+          v3 && (terrain || ends?.some(Boolean))
+            ? (
+                terrain?.heights[n] ??
+                cars?.map(([a, b], j) => [wayHeight(v3, a, ends?.[2 * j]), wayHeight(v3, b, ends?.[2 * j + 1])])
+              )?.map((pair) => pair.map((z) => z - map.getCenterElevation()))
+            : undefined;
+        add(v, k, s, u, {
+          make,
+          cars: cars?.map((pair) => pair.map(geographic)),
+          tunnel,
+          heights,
+          hidden: terrain?.away.get(k),
+        });
+      });
+      bodies = drawn;
     }
   } finally {
     if (KANTE_LIVE.layBudget(Infinity)) layLater();
   }
+  engine.update(
+    'vehicles',
+    JSON.stringify({
+      rows,
+      focus: focusKey,
+      carried: ownKey(),
+      aside: !!focusKey,
+      anyZoom,
+      stale: Date.now() - vehAt > VEH_DIM_MS,
+      strong: matchMedia('(prefers-contrast: more)').matches,
+      reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      terrain: terrain ? 1 : 0,
+    }),
+  );
   if (focusKey)
     focusSample = ((s, v, old) =>
       s && v
@@ -687,31 +662,6 @@ const inViewOf =
     const q = project(p);
     return inRect(q, pad + reachM * pxPerM) ? true : inRect(q, cssW, cssH) ? 'near' : false;
   };
-/** Under a wide roof a train is seen as in a tunnel, also where the map has only the roof's outline (Bern's station from far away, or its deck, which no house stands for).
- *  Not under the platforms' roofs (`roof`): there one looks in from the side. Asked for each place once, a few in a frame. */
-const roofs = new Kept(),
-  ROOF_M = 11,
-  ROOFS_A_FRAME = 4;
-let roofsLeft = 0;
-function underRoof([p, q]: [LngLat, LngLat]): boolean {
-  const mid: LngLat = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2],
-    key = `${(mid[0] * 7500).toFixed()}/${(mid[1] * 11000).toFixed()}`,
-    now = performance.now(),
-    known = roofs.get(key, now);
-  if (known !== undefined || roofsLeft <= 0 || !map.getLayer('building')) return known ?? false;
-  const k = Math.cos((mid[1] * Math.PI) / 180),
-    dx = (q[0] - p[0]) * k,
-    dy = q[1] - p[1],
-    l = Math.hypot(dx, dy),
-    by = l ? ROOF_M / 111320 / l : 0;
-  const spots = [-1, -0.35, 0.35, 1].map((s) => map.project([mid[0] - (s * dy * by) / k, mid[1] + s * dx * by]));
-  if (!spots.every((s) => s.x > 0 && s.y > 0 && s.x < cssW && s.y < cssH)) return false;
-  roofsLeft--;
-  const is = spots.every((s) =>
-    map.queryRenderedFeatures(s, { layers: ['building'] }).some((f) => f.properties.class !== 'roof'),
-  );
-  return roofs.set(key, is, is || map.areTilesLoaded(), now);
-}
 /** Where each of them is in this frame of the map, for the layer that draws it (model-layer.ts); what this canvas draws in the same frame goes by the same places. */
 /** While one looks at a level of a station (levels/vehicles.ts) it changes a vehicle's parts, and says which are not there at all. */
 let lookInto: ((parts: Coach[], zero: LngLat) => boolean[] | null) | null = null;
@@ -726,7 +676,7 @@ function drive() {
     v3 = view3D(),
     { layer, tunnels } = solid,
     c = map.getCenter().toArray() as LngLat;
-  if (zoom < BODY_MIN_ZOOM || !vehList.length || !Number.isFinite(tNow) || !canvasReady()) return null;
+  if (zoom < BODY_MIN_ZOOM || !vehList.length || !Number.isFinite(tNow) || !size()) return null;
   const project = projector(),
     pxPerM = 1 / metresPerPixel(c[1], zoom),
     dark = currentTheme() === 'dark',
@@ -761,9 +711,9 @@ function drive() {
   );
   if (!zero || distKm(zero, c) > 2) zero = c;
   tunnels.begin(now, new Set(placed.map((P) => P.k)));
-  roofsLeft = map.areTilesLoaded() ? ROOFS_A_FRAME : 1;
   railChanging = false;
-  const place = layer.round(zero),
+  const halls = hallsInSight(map, transportSource()),
+    place = layer.round(zero),
     away = new Map<string, boolean[]>(),
     coaches = placed.flatMap((P, i) => {
       const { v, s, make, k } = P,
@@ -790,7 +740,7 @@ function drive() {
           P.cars
             ? make.road || v.line.mode === Mode.TRAM
               ? P.tunnel
-              : P.tunnel.map((t, j) => t || underRoof(P.cars![j]))
+              : P.tunnel.map((t, j) => t || isUnder(P.cars![j], halls))
             : [false],
         ),
       );
@@ -804,479 +754,16 @@ function drive() {
   drove = { at: now, placed, heights, away };
   return { zero, coaches, rise: v3 ? Math.max(0.02, layer.riseAt(map.getPitch())) : 0.02 };
 }
-/** What this canvas has over the vehicles that the map draws: the badges, and where they go. */
-function paintSolid(ctx: CanvasRenderingContext2D, zoom: number, now: number, project: (p: LngLat) => Pt) {
-  if (!drove) return;
-  const { placed, heights, away } = drove,
-    dark = currentTheme() === 'dark',
-    v3 = view3D(),
-    pxPerM = 1 / metresPerPixel(map.getCenter().lat, zoom),
-    old = Date.now() - vehAt > VEH_DIM_MS;
-  const journeyKeys = zoom >= 17 ? journeyTrips() : null,
-    middle = v3 ? (project3D(v3, map.getCenter().toArray() as LngLat, map.getCenterElevation())?.w ?? 1) : 1,
-    { rooms, layer } = solid!;
-  const at = (p: LngLat, z: number) => (v3 ? project3D(v3, p, z) : { ...project(p), w: 1 }),
-    sought: (Sought & { v: LiveVehicle; up: number })[] = [];
-  placed.forEach((P, n) => {
-    const { v, s, make, i, k } = P,
-      widthM = layer.drawnWidth(make, zoom, pxPerM),
-      up = v3 ? (make.looks?.[0]?.height ?? 3.6) * Math.min(2, widthM / make.width) : 0;
-    drawnTrips.add(k);
-    fastest = Math.max(fastest, P.u);
-    if (zoom >= 17 && (focusKey ? k === focusKey : !!journeyKeys?.has(k)))
-      drawVehiclePlatform(ctx, s, project, dark ? '#d4dce0' : '#3b4c53');
-    const roofs = (P.cars ?? [[s.ll, s.ll] as [LngLat, LngLat]]).map(
-      ([p, q], j) => [at(p, (heights[n][j]?.[0] ?? 0) + up), at(q, (heights[n][j]?.[1] ?? 0) + up)] as const,
-    );
-    const gone = away.get(k),
-      mids = roofs.map(([a, b], j) => (a && b && !gone?.[j] ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null));
-    vehHits.push({
-      i,
-      cars: roofs.flatMap(([a, b], j) =>
-        a && b && !gone?.[j]
-          ? [[a, b, ((widthM * pxPerM) / 2) * (middle / ((a.w + b.w) / 2)) + 2] as [Pt, Pt, number]]
-          : [],
-      ),
-    });
-    if (k === focusKey) {
-      const [p, q] = P.cars?.[P.cars.length >> 1] ?? [s.ll, s.ll];
-      focusDrawn = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-    } else if (focusKey) return;
-    const spots = mids.filter((m) => !!m),
-      inside = spots.filter((m) => inRect(m, 0)),
-      img = spriteImage(dark ? propsOf(v).pillD : propsOf(v).pill),
-      sc = zoom >= 16 ? 1 : 0.85;
-    const t = zoom >= 17 && v.headsign ? headsignImage(`→ ${v.headsign}`, dark, labelsLeft > 0) : null;
-    if (img && spots.length)
-      sought.push({
-        key: k,
-        v,
-        marked: k === focusKey,
-        up: v3 ? 0 : (widthM * pxPerM) / 2,
-        sign: t && [t.w, t.h],
-        spots: inside.length ? inside : spots,
-        size: [(img.img.width / img.ratio - 2 * SIGN_EDGE) * sc, (img.img.height / img.ratio - 2 * SIGN_EDGE) * sc],
-      });
-  });
-  bodies = drawnTrips;
-  const names = stationNames.flatMap(({ at: p, wide }): Rect[] => {
-    const q = at(p, v3 ? groundAt(v3, p) : 0);
-    return q ? [[q.x - 7, q.y - 9, q.x + 12 + wide, q.y + 9]] : [];
-  });
-  const room = rooms.make(sought, names, now);
-  for (const { v, key, up } of sought.reverse()) {
-    const r = room.get(key)!;
-    const img = r.there > 0 && spriteImage(dark ? propsOf(v).pillD : propsOf(v).pill);
-    if (img) drawSign(ctx, v, img, r.x, r.y - up, zoom, dark, r.there, r.signed);
-  }
-}
-/** The railway stations' names in the picture, which badges leave free: asked for whenever the map has come to rest. */
-let stationNames: { at: LngLat; wide: number }[] = [];
-function askStations() {
-  if (!solid || !map.getLayer('stations')) return;
-  stationNames = map
-    .queryRenderedFeatures(undefined, { layers: ['stations'] })
-    .flatMap((f) =>
-      f.geometry.type === 'Point'
-        ? [{ at: f.geometry.coordinates as LngLat, wide: String(f.properties.name ?? '').length * 7.5 }]
-        : [],
-    );
-}
-function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number, project: (p: LngLat) => Pt) {
-  const drawn = drawnTrips,
-    old = Date.now() - vehAt > VEH_DIM_MS,
-    dark = currentTheme() === 'dark',
-    v3 = view3D(),
-    pad = 60;
-  const aside = (k: string) => !!focusKey && k !== focusKey,
-    alphaOf = (k: string, live: boolean, dimA: number) => (aside(k) ? 0.3 : old || !live ? dimA : 1);
-  if (zoom < BODY_MIN_ZOOM) {
-    const size = look13
-      ? clamp(1 - 0.3 * (BODY_MIN_ZOOM - zoom), 0.6, 1)
-      : Math.max(0.5, 0.62 + (0.18 * (1.5 ** (zoom - VEH_MIN_ZOOM) - 1)) / 1.25);
-    vehList.forEach((v, i) => {
-      const k = vehKey(v),
-        s = layout.shown.get(k),
-        p = propsOf(v),
-        img = s && spriteImage(dark ? p.iconD : p.icon),
-        q0 = s && img ? project(s.ll) : null;
-      const spot =
-        s && img && q0 && inRect(q0, 3 * pad) && v3 ? KANTE_LIVE.bodyDepths(s.rec, s.f, 0, s.prev, 0, [0])[0] : null;
-      const q =
-        s && img && q0 && inRect(q0, 3 * pad) ? (spot && project3D(v3!, s.ll, wayHeight(v3!, s.ll, spot))) || q0 : null;
-      if (!s || !img || !q || !inRect(q, pad)) return;
-      const w = (img.img.width / img.ratio) * size,
-        hh = (img.img.height / img.ratio) * size;
-      Object.assign(ctx, { globalAlpha: alphaOf(k, p.live, 0.45) }).drawImage(
-        img.img,
-        q.x - w / 2,
-        q.y - hh / 2,
-        w,
-        hh,
-      );
-      fastest = Math.max(fastest, s.v || 0);
-      vehHits.push({ i, cars: [[q, q, Math.max(w, hh) / 2 + 4]] });
-      if (drawn.add(k) && k === focusKey)
-        focusRing(ctx, q, Math.max(w, hh) / 2 + 6, dark ? lineColor(v.j).dline : lineColor(v.j).line);
-      if (k === focusKey) focusDrawn = s.ll;
-    });
-    bodies = new Set();
-    return void (ctx.globalAlpha = 1);
-  }
-  const pxPerM = 1 / metresPerPixel(map.getCenter().lat, zoom),
-    journeyKeys = zoom >= 17 ? journeyTrips() : null,
-    glass = dark ? '#9fc3ea' : '#1c2a3d';
-  const inView = inViewOf(project, pxPerM);
-  const labels: { v: LiveVehicle; x: number; y: number; dim: boolean }[] = [],
-    boxes: { b: Body; look: CarLook; alpha: number }[] = [],
-    rings: [Pt, number, string][] = [];
-  ctx.lineJoin = 'round';
-  for (const P of layout.place(vehList, now, inView)) {
-    const { v, s, make, i, k } = P,
-      lc = lineColor(v.j),
-      fill = dark ? lc.dline : lc.bg,
-      live = propsOf(v).live;
-    const W = Math.max(make.width * pxPerM, 5 + clamp((zoom - 15) * 1.5, 0, 3)),
-      detail = zoom >= 17 && (focusKey ? k === focusKey : !!journeyKeys?.has(k));
-    drawn.add(k);
-    fastest = Math.max(fastest, P.u);
-    ctx.globalAlpha = alphaOf(k, live, 0.55) * (s.strength ?? 1);
-    if (detail) drawVehiclePlatform(ctx, s, project, dark ? '#d4dce0' : '#3b4c53');
-    let centre = project(s.ll),
-      top = W / 2;
-    if (!P.cars) {
-      ctx.beginPath();
-      ctx.arc(centre.x, centre.y, W * 0.8, 0, Math.PI * 2);
-      fillPath(ctx, fill);
-      strokePath(ctx, shade(fill, 0.55), 1.2);
-      vehHits.push({ i, cars: [[centre, centre, W * 0.8]] });
-    } else if (v3) {
-      const widthM = Math.max(make.width, W / pxPerM),
-        heightM = (make.road ? 3.1 : v.line.mode === Mode.TRAM ? 3.4 : 4.1) * Math.min(2, widthM / make.width);
-      const n = P.cars.length,
-        alpha = ctx.globalAlpha,
-        edge = shade(fill, 0.55),
-        nose = NOSES[make.road ? 'bus' : v.line.mode === Mode.TRAM ? 'tram' : 'train'];
-      const built = P.cars.flatMap(([p, q], j) => {
-        const tone = look13 && P.tunnel[j] ? hiddenTone(fill, dark) : fill,
-          look: CarLook = {
-            fill: tone,
-            edge: tone === fill ? edge : shade(tone, 0.8),
-            glass,
-            front: j === n - 1 ? nose : null,
-            back: j === 0 && make.cabs === 2 ? nose : null,
-          };
-        const b = carBody(
-          v3,
-          p,
-          q,
-          wayHeight(v3, p, P.ends?.[2 * j]),
-          wayHeight(v3, q, P.ends?.[2 * j + 1]),
-          widthM,
-          heightM,
-          look,
-          !!P.tunnel[j],
-        );
-        return b ? [{ b, alpha, look, j }] : [];
-      });
-      if (!built.length) continue;
-      boxes.push(...built);
-      vehHits.push({ i, cars: built.map((x) => roofLine(x.b)) });
-      const [a, b] = roofLine((built.find((x) => x.j === n >> 1) ?? built.at(-1)!).b),
-        [p, q] = P.cars[n >> 1];
-      [centre, top] = [midPt(a, b), 2];
-      if (k === focusKey)
-        rings.push([centre, Math.max(16, W * 1.6), fill]) && (focusDrawn = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]);
-    } else {
-      const cars = P.cars.map(([p, q]) => [project(p), project(q)] as [Pt, Pt]),
-        j = cars.length >> 1;
-      centre = midPt(...(cars.length % 2 ? cars[j] : ([cars[j - 1][1], cars[j][0]] as const)));
-      drawVehicle(ctx, cars, W, fill, make, P.tunnel, dark, detail);
-      vehHits.push({ i, cars: cars.map(([p, q]) => [p, q, W / 2 + 2]) });
-    }
-    ctx.globalAlpha = 1;
-    if (k === focusKey && !(v3 && P.cars)) focusRing(ctx, centre, Math.max(16, W * 1.6), fill);
-    if (k === focusKey && !v3 && P.cars) focusDrawn = map.unproject([centre.x, centre.y]).toArray();
-    if (!aside(k)) labels.push({ v, x: centre.x, y: centre.y - top, dim: old || !live });
-  }
-  bodies = drawn;
-  if (boxes.length) drawBodies(ctx, boxes, shade);
-  for (const [c, r, color] of rings) focusRing(ctx, c, r, color);
-  for (const L of labels) drawBadge(ctx, L.v, L.x, L.y, zoom, dark, L.dim);
-}
-/** The old look's ring round the vehicle that is followed. The new one has none: the others step back, and the line's badge is enough. */
-function focusRing(ctx: CanvasRenderingContext2D, c: Pt, r: number, color: string) {
-  if (look13) return;
-  const a0 = ctx.globalAlpha;
-  ctx.beginPath();
-  ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
-  fillPath(Object.assign(ctx, { globalAlpha: 0.16 }), color);
-  strokePath(Object.assign(ctx, { globalAlpha: 0.9 }), color, 2.5);
-  ctx.globalAlpha = a0;
-}
-function drawVehicle(
-  ctx: CanvasRenderingContext2D,
-  cars: [Pt, Pt][],
-  W: number,
-  fill: string,
-  make: Make,
-  tunnel: boolean[],
-  dark: boolean,
-  detail: boolean,
-) {
-  const edge = shade(fill, 0.55),
-    roof = shade(fill, 1.22),
-    glass = dark ? '#9fc3ea' : '#1c2a3d',
-    n = cars.length,
-    a0 = ctx.globalAlpha;
-  if (n > 1) {
-    ctx.beginPath();
-    for (let j = 1; j < n; j++)
-      [cars[j - 1][1], cars[j][0]].forEach((pt, k) => ctx[k ? 'lineTo' : 'moveTo'](pt.x, pt.y));
-    strokePath(Object.assign(ctx, { lineCap: 'butt' }), dark ? '#3a4049' : '#59606b', W * 0.74);
-  }
-  const corner = W * 0.14,
-    nose = W * 0.36,
-    ins = Math.max(1, W * 0.2),
-    depth = Math.max(1.2, W * 0.2),
-    side = Math.max(0.8, W * 0.12);
-  const geo = cars.map(([p, q], j) => {
-    const L = Math.hypot(q.x - p.x, q.y - p.y),
-      backCab = j === 0 && make.cabs === 2,
-      front = j === n - 1;
-    return {
-      p,
-      L,
-      ux: L ? (q.x - p.x) / L : 1,
-      uy: L ? (q.y - p.y) / L : 0,
-      rb: backCab ? nose : corner,
-      rf: front ? nose : corner,
-      front,
-      backCab,
-      under: tunnel[j],
-    };
-  });
-  const pass = (
-    under: boolean,
-    draw: (g: (typeof geo)[number]) => void,
-    style?: string,
-    stroke?: [string, number, number[]?],
-    alpha?: number,
-  ) => {
-    if (alpha != null) ctx.globalAlpha = alpha;
-    ctx.beginPath();
-    for (const g of geo) if (g.L >= 0.5 && g.under === under) draw(g);
-    if (stroke) strokePath(ctx, stroke[0], stroke[1], stroke[2]);
-    if (style) fillPath(ctx, style);
-  };
-  const body = (g: (typeof geo)[number], dy = 0) => carPath(ctx, g.p.x, g.p.y + dy, g.ux, g.uy, g.L, W, g.rb, g.rf);
-  ctx.lineJoin = 'round';
-  pass(false, (g) => body(g, Math.min(1.5, W * 0.08)), 'rgba(10,14,20,.24)', [
-    'rgba(10,14,20,.12)',
-    Math.min(3, W * 0.25),
-  ]);
-  for (const under of [false, true])
-    if (geo.some((g) => g.under === under && g.L >= 0.5)) {
-      const quiet = under && look13;
-      pass(under, body, quiet ? hiddenTone(fill, dark) : fill, undefined, a0 * (under ? 0.5 : 1));
-      if (quiet) continue;
-      if (W >= 6)
-        pass(
-          under,
-          (g) => {
-            const x0 = (g.backCab ? nose : corner) * 0.6 + ins * 0.5,
-              x1 = g.L - (g.front ? nose + W * 0.32 : corner * 0.6 + ins * 0.5),
-              r = Math.max(0.5, W * 0.08);
-            if (x1 > x0) carPath(ctx, g.p.x + g.ux * x0, g.p.y + g.uy * x0, g.ux, g.uy, x1 - x0, W - ins * 2, r, r);
-          },
-          roof,
-        );
-      if (W >= 5)
-        pass(
-          under,
-          (g) =>
-            [g.front ? g.L - nose * 0.55 - depth : -1, g.backCab ? nose * 0.55 : -1].forEach(
-              (x) =>
-                x >= 0 &&
-                carPath(
-                  ctx,
-                  g.p.x + g.ux * x,
-                  g.p.y + g.uy * x,
-                  g.ux,
-                  g.uy,
-                  depth,
-                  W - side * 2,
-                  depth * 0.4,
-                  depth * 0.4,
-                ),
-            ),
-          glass,
-        );
-      pass(
-        under,
-        body,
-        undefined,
-        [edge, W >= 10 ? 1.3 : 1, under ? [Math.max(3, W * 0.4), Math.max(2, W * 0.3)] : undefined],
-        a0,
-      );
-    }
-  if (detail && make.doors) {
-    ctx.beginPath();
-    for (let i = 0, start = 0; i < geo.length; start += make.parts[i++] + make.gap) {
-      const g = geo[i],
-        len = make.parts[i],
-        half = Math.min(4, (g.L / len) * 0.6),
-        x = g.p.x - (g.uy * W) / 2,
-        y = g.p.y + (g.ux * W) / 2;
-      for (const d of make.doors)
-        if (!g.under && d >= start && d <= start + len)
-          [-half, half].forEach((o, k) =>
-            ctx[k ? 'lineTo' : 'moveTo'](
-              x + g.ux * (((d - start) * g.L) / len + o),
-              y + g.uy * (((d - start) * g.L) / len + o),
-            ),
-          );
-    }
-    strokePath(ctx, dark ? '#d4dbe3' : '#eef0f2', 1.5);
-  }
-  ctx.globalAlpha = a0;
-}
-function carPath(
-  ctx: CanvasRenderingContext2D,
-  px: number,
-  py: number,
-  ux: number,
-  uy: number,
-  L: number,
-  W: number,
-  rb: number,
-  rf: number,
-) {
-  const nx = -uy * (W / 2),
-    ny = ux * (W / 2),
-    at = (a: number, s: number) => [px + ux * a + nx * s, py + uy * a + ny * s] as const;
-  const r0 = Math.min(rb, W / 2, L / 2),
-    r1 = Math.min(rf, W / 2, L / 2),
-    pts = [at(r0, -1), at(L, -1), at(L, 1), at(0, 1), at(0, -1)];
-  ctx.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 0; i < 4; i++)
-    ctx.arcTo(pts[i + 1][0], pts[i + 1][1], pts[(i + 2) % 5][0], pts[(i + 2) % 5][1], i < 2 ? r1 : r0);
-  ctx.closePath();
-}
-function drawBadge(
-  ctx: CanvasRenderingContext2D,
-  v: LiveVehicle,
-  x: number,
-  y: number,
-  zoom: number,
-  dark: boolean,
-  dim: boolean,
-) {
-  const p = propsOf(v),
-    img = spriteImage(look13 || zoom >= 16 ? (dark ? p.pillD : p.pill) : dark ? p.iconD : p.icon),
-    a0 = ctx.globalAlpha;
-  if (look13 && img) return drawSign(ctx, v, img, x, y, zoom, dark);
-  const sc = img ? (zoom >= 18 ? 0.95 : 0.8) / img.ratio : 0,
-    w = img ? img.img.width * sc : 0,
-    hh = img ? img.img.height * sc : 0,
-    bottom = y - 3 - (img ? hh - 2 : 0);
-  ctx.globalAlpha = dim ? 0.7 : 1;
-  if (img) ctx.drawImage(img.img, x - w / 2, y - 3 - hh, w, hh);
-  const t = zoom >= 17 && v.headsign ? headsignImage(`→ ${v.headsign}`, dark, labelsLeft > 0) : null;
-  if (t) ctx.drawImage(t.img, x - t.w / 2, bottom - t.h, t.w, t.h);
-  ctx.globalAlpha = a0;
-}
-const SIGN_EDGE = 4;
-/** The new look's: 3 px above the roof, and from 17 where it goes above it (VehicleLayer.swift). `EDGE`: the room for the shadow in the picture. */
-function drawSign(
-  ctx: CanvasRenderingContext2D,
-  v: LiveVehicle,
-  { img, ratio: r }: { img: HTMLCanvasElement; ratio: number },
-  x: number,
-  y: number,
-  zoom: number,
-  dark: boolean,
-  there = 1,
-  signed = true,
-) {
-  const EDGE = SIGN_EDGE,
-    sc = zoom >= 16 ? 1 : 0.85,
-    w = (img.width / r) * sc,
-    hh = (img.height / r) * sc,
-    top = y - 3 + EDGE * sc - hh,
-    a0 = ctx.globalAlpha;
-  ctx.globalAlpha = (Date.now() - vehAt > VEH_DIM_MS ? 0.7 : 1) * there;
-  ctx.drawImage(img, x - w / 2, top, w, hh);
-  const t = signed && zoom >= 17 && v.headsign ? headsignImage(`→ ${v.headsign}`, dark, labelsLeft > 0) : null;
-  if (t) ctx.drawImage(t.img, x - t.w / 2, top + EDGE * sc - 1 - t.h, t.w, t.h);
-  ctx.globalAlpha = a0;
-}
-function headsignImage(text: string, dark: boolean, make = true) {
-  const key = text + (dark ? '\u0001' : ''),
-    hit = headsigns.get(key);
-  if (hit || !make) return hit || null;
-  const r = ratio(),
-    font = `${look13 ? 500 : 600} 11px ` + 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
-    c = document.createElement('canvas'),
-    g = c.getContext('2d')!,
-    hh = 16;
-  const w = Math.ceil(Object.assign(g, { font }).measureText(text).width) + 6;
-  [labelsLeft, c.width, c.height] = [labelsLeft - 1, w * r, hh * r];
-  g.scale(r, r);
-  Object.assign(g, {
-    font,
-    textAlign: 'center',
-    textBaseline: 'bottom',
-    lineJoin: 'round',
-    lineWidth: 3,
-    strokeStyle: dark ? 'rgba(12,14,18,.92)' : 'rgba(255,255,255,.95)',
-    fillStyle: look13 ? (dark ? '#E5E5E5' : '#444444') : dark ? '#e9ecf1' : '#1d232c',
-  });
-  for (const m of ['strokeText', 'fillText'] as const) g[m](text, w / 2, hh - 1);
-  if (headsigns.size > 400) headsigns.clear();
-  return headsigns.set(key, { img: c, w, h: hh }).get(key)!;
-}
 export const vehicleUnder = (p: Pt) => vehList.length > 0 && vehicleAt(p) != null;
-function vehicleAt(p: Pt): { i: number; d: number } | null {
-  let best: { i: number; d: number } | null = null,
-    bestOut = 16;
-  for (const hit of vehHits)
-    for (const [a, b, half] of hit.cars) {
-      const d = segDist(p.x, p.y, a.x, a.y, b.x, b.y);
-      if (d - half < bestOut) [bestOut, best] = [d - half, { i: hit.i, d }];
-    }
-  return best;
-}
-function propsOf(v: LiveVehicle): LiveVehicleProps {
-  if (vehProps.has(v)) return vehProps.get(v)!;
-  const c = lineColor(v.j),
-    st = v.info?.state,
-    glyph = vehicleGlyph(modeWord(v.line.mode)),
-    x = v.extra ? 'x' : '',
-    label = lineLabel(v.j);
-  const live = st !== LiveState.STALE && st !== LiveState.TIMETABLE,
-    open = look13 && !live; // (without live data: outlined, not filled)
-  const id = (text: string, theme: string) =>
-    [
-      open ? 'vo' : 'vh',
-      glyph,
-      (open ? (theme === 'dark' ? c.dline : c.line) : c.bg).slice(1),
-      c.fg.slice(1),
-      text,
-      x,
-      theme,
-    ].join('|');
-  return vehProps
-    .set(v, {
-      label,
-      extra: !!v.extra,
-      live,
-      icon: id('', 'light'),
-      pill: id(label, 'light'),
-      iconD: id('', 'dark'),
-      pillD: id(label, 'dark'),
-    })
-    .get(v)!;
+function vehicleAt(p: Pt) {
+  const wire = engine.hit('vehicles', p.x, p.y);
+  if (!wire) return null;
+  const hits = JSON.parse(wire) as { id: string; distance: number }[];
+  for (const hit of hits) {
+    const i = vehList.findIndex((v) => vehKey(v) === hit.id);
+    if (i >= 0) return { i, d: hit.distance };
+  }
+  return null;
 }
 const vehPopup = new maplibregl.Popup({ closeButton: false, className: 'pf-pop vh-pop', maxWidth: 'none', offset: 12 });
 popupLayer(vehPopup, 'vehicle-popup');
@@ -1307,7 +794,7 @@ export function start() {
       () =>
         void load(import.meta.url, () => import('./model-layer.ts'))
           .then((layer) => {
-            solid = { layer, tunnels: new layer.Tunnels(), rooms: new layer.Rooms() };
+            solid = { layer, tunnels: new layer.Tunnels() };
             layout = new layer.MeetingLayout(layout);
             if (ownOn) layout.own = ownDrawn;
             layout.makes = (v, at) => layer.fleet()?.make(v.line, at, vehKey(v)) ?? makeOf(v.line);
@@ -1374,7 +861,7 @@ export function start() {
                           followHandler!(v);
                         },
                         kSeen('Follow'),
-                        h('span', 'sr-only', `Follow ${propsOf(v).label} to `, nameSpan(v.headsign)),
+                        h('span', 'sr-only', `Follow ${lineLabel(v.j)} to `, nameSpan(v.headsign)),
                       )
                     : null,
                 ),
@@ -1384,11 +871,8 @@ export function start() {
         }
       : null;
   });
-  const unsized = () => {
-    sized = false;
-  };
   for (const [ev, fn] of [
-    ['moveend', () => [vehUpdate, linesForView, railLook, () => vehList.length && badgesLater()].forEach((f) => f())],
+    ['moveend', () => [vehUpdate, linesForView, railLook].forEach((f) => f())],
     [
       'pitch',
       () => {
@@ -1399,14 +883,9 @@ export function start() {
       },
     ],
     ['render', paintWithMap],
-    ['resize', unsized],
-    ['idle', askStations],
   ] as const)
     map.on(ev as never, fn as never);
-  onThemeChange(() => {
-    if (vehList.length) badgesLater();
-  });
-  window.addEventListener('resize', unsized);
+  onThemeChange(paint);
   vehUpdate();
 }
 const keyOf = (p: LngLat) => `${Math.round(p[0] * 1e5)},${Math.round(p[1] * 1e5)}`;
@@ -1456,12 +935,7 @@ function tramEdge(s: KanteShownVehicle, key: string) {
   if (cache.size > 150) cache.clear();
   return cache.set(way, lines).get(way)!;
 }
-function drawVehiclePlatform(
-  ctx: CanvasRenderingContext2D,
-  s: KanteShownVehicle,
-  screen: (p: LngLat) => Pt,
-  color: string,
-) {
+function platformOfVehicle(s: KanteShownVehicle) {
   const mode = s.rec.line?.mode,
     to = ll(s.rec.to);
   if ((mode !== Mode.TRAM && mode !== Mode.RAIL) || distKm(s.ll, to) > 0.09) return;
@@ -1477,17 +951,9 @@ function drawVehiclePlatform(
             .map((sp) => (sp.line || [sp.a, sp.b]).map((xy) => st3.router.toLngLat(st3.m, xy)))
         : [];
   if (!lines.length && !data) return;
-  ctx.save();
-  Object.assign(ctx, { globalAlpha: 0.7 }).beginPath();
-  for (const line of lines) line.forEach((pt, i) => ((q) => ctx[i ? 'lineTo' : 'moveTo'](q.x, q.y))(screen(pt)));
-  strokePath(ctx, color, 1);
-  if (mode === Mode.RAIL && data)
-    for (const [name, x, y] of data[2])
-      ((q) =>
-        Object.assign(ctx, { fillStyle: color, font: '600 11px system-ui', textAlign: 'center' }).fillText(
-          name,
-          q.x,
-          q.y - 3,
-        ))(screen([x / 1e5, y / 1e5]));
-  ctx.restore();
+  return {
+    to: geographic(to),
+    lines: lines.map((line) => line.map(geographic)),
+    sectors: mode === Mode.RAIL && data ? data[2].map(([name, x, y]) => [name, [y / 1e5, x / 1e5]]) : [],
+  };
 }

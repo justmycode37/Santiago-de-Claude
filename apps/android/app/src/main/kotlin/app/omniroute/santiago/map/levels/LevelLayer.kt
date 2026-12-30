@@ -21,11 +21,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplibre.android.maps.Style
-import org.maplibre.android.style.expressions.Expression
-import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
-import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.MultiPolygon
 import org.maplibre.geojson.Point
@@ -135,7 +132,6 @@ internal class LevelLayer(
     private var planSourceJson: String = LevelPlanBuilder.EMPTY_COLLECTION
     private var signsSourceJson: String = LevelPlanBuilder.EMPTY_COLLECTION
     private var lastPublishedState: LevelPickerState? = null
-    private var platformFiltered: Boolean = false
     private var released: Boolean = false
 
     val isExpanded: Boolean
@@ -176,11 +172,9 @@ internal class LevelLayer(
     fun styleLoaded(loaded: Style?) {
         style = loaded
         planVisible = false
-        platformFiltered = false
         if (loaded == null) return
         applyStyleSources(loaded)
         applyPlanVisibility(loaded)
-        applyPlatformSuppression(loaded)
     }
 
     /** Called on camera idle (never per pan frame) to evaluate station proximity & hysteresis. */
@@ -376,7 +370,6 @@ internal class LevelLayer(
             style?.let { loaded ->
                 applyStyleSources(loaded)
                 applyPlanVisibility(loaded)
-                applyPlatformSuppression(loaded)
             }
             if (scene != null && floor != null) loadShapes(scene, floor)
         }
@@ -432,23 +425,8 @@ internal class LevelLayer(
         }
     }
 
-    /** Hides MapLibre's generic all-levels platform dots inside the open station so only this level's badges show. */
-    private fun applyPlatformSuppression(loaded: Style) {
-        val cut = buildingCutMask()
-        if (cut == null && !platformFiltered) return
-        platformFiltered = cut != null
-        val dotLayer = loaded.getLayerAs<CircleLayer>("platform-dot")
-        val refLayer = loaded.getLayerAs<SymbolLayer>("platform-ref")
-        val refBase = Expression.neq(Expression.get("ref"), Expression.literal(""))
-        if (cut == null) {
-            dotLayer?.setFilter(Expression.literal(true))
-            refLayer?.setFilter(refBase)
-        } else {
-            val outside = Expression.gt(Expression.distance(cut), 0.1)
-            dotLayer?.setFilter(outside)
-            refLayer?.setFilter(Expression.all(refBase, outside))
-        }
-    }
+    val openStations: Set<String>
+        get() = if (activeFloor == null) emptySet() else activeScene?.uics.orEmpty()
 
     private fun emitUiState() {
         val scene = activeScene

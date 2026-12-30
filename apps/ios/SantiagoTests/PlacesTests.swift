@@ -155,26 +155,23 @@ final class PlacesTests: XCTestCase {
         XCTAssertEqual(MapZoom.zoom(longitudeDelta: 360 * 390 / (512 * 16384), width: 390), 14, accuracy: 1e-9)
     }
 
-    func testSpacingShrinksWithZoom() {
-        XCTAssertEqual(PlaceLayout.spacing(zoom: 12), 16)
-        XCTAssertEqual(PlaceLayout.spacing(zoom: 15), 12)
-        XCTAssertEqual(PlaceLayout.spacing(zoom: 17), 8)
-        XCTAssertEqual(PlaceLayout.spacing(zoom: 20), 3)
-    }
-
     private func place(_ i: Int, lon: Double, lat: Double, cat: MapPlaceCategory, name: String? = nil) -> MapPlace {
         MapPlace(tile: "t", index: i, row: PlaceRow(lon: lon, lat: lat, cat: 0, name: name), category: cat)
     }
 
-    func testCrowdedIconsKeepOnlyTheBetterRankedOne() {
+    func testTheBetterRankedOnesAreFirst() {
         let wc = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
         let bench = MapPlaceCategory(group: "rest", glyph: "bench", rank: 5, label: "Bench")
         let box = GeoBox(west: 7.40, south: 46.94, east: 7.42, north: 46.96)
         let near = [place(0, lon: 7.4100, lat: 46.9500, cat: bench), place(1, lon: 7.4101, lat: 46.9500, cat: wc)]
-        let shown = PlaceLayout.select(near, in: box, groups: [.toilets, .rest], zoom: 15)
-        XCTAssertEqual(shown.map(\.id), ["t:1"]) // the toilet is placed first, the bench has no room left
-        let far = [place(0, lon: 7.4100, lat: 46.9500, cat: bench), place(1, lon: 7.4190, lat: 46.9500, cat: wc)]
-        XCTAssertEqual(PlaceLayout.select(far, in: box, groups: [.toilets, .rest], zoom: 15).count, 2)
+        XCTAssertEqual(PlaceLayout.select(near, in: box, groups: [.toilets, .rest]).map(\.id), ["t:1", "t:0"])
+    }
+
+    func testEveryKindOfPlaceHasItsGlyphBack() {
+        XCTAssertEqual(PlaceGlyph.name(ofSymbol: "tram"), "train")
+        XCTAssertEqual(PlaceGlyph.name(ofSymbol: PlaceGlyph.symbol("fork")), "fork")
+        XCTAssertEqual(PlaceGlyph.name(ofSymbol: "mountain.2"), "mountain")
+        XCTAssertEqual(PlaceGlyph.name(ofSymbol: "nothing of the kind"), "pin")
     }
 
     func testOnlyShownGroupsInsideTheBoxAndNoSigns() {
@@ -186,8 +183,8 @@ final class PlacesTests: XCTestCase {
             place(1, lon: 7.30, lat: 46.95, cat: wc),
             place(2, lon: 7.411, lat: 46.9505, cat: sign)
         ]
-        XCTAssertEqual(PlaceLayout.select(places, in: box, groups: [.toilets, .transit], zoom: 18).map(\.id), ["t:0"])
-        XCTAssertEqual(PlaceLayout.select(places, in: box, groups: [.water], zoom: 18), [])
+        XCTAssertEqual(PlaceLayout.select(places, in: box, groups: [.toilets, .transit]).map(\.id), ["t:0"])
+        XCTAssertEqual(PlaceLayout.select(places, in: box, groups: [.water]), [])
     }
 
     func testTheNumberOfIconsIsCapped() {
@@ -199,7 +196,7 @@ final class PlacesTests: XCTestCase {
             lat: 46.0 + Double($0 / 20) * 0.005,
             cat: wc
         ) }
-        XCTAssertLessThanOrEqual(PlaceLayout.select(many, in: box, groups: [.toilets], zoom: 19, limit: 50).count, 50)
+        XCTAssertLessThanOrEqual(PlaceLayout.select(many, in: box, groups: [.toilets], limit: 50).count, 50)
     }
 
     // MARK: The card

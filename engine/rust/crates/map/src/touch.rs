@@ -28,6 +28,13 @@ const PUSH: f64 = 60.;
 const PACE_OF: f64 = 0.08;
 /// Steps of zoom a notch of a mouse wheel (100 points of the browser's).
 const NOTCH: f64 = 0.45;
+/// Two fingers sideways on a trackpad turn the map: degrees a point, so that half a turn is about one long swipe.
+const SWIPE: f64 = 0.25;
+/// Seconds after which a swipe is another one, the points it takes to tell what it is for, and how much clearer
+/// than that another direction has to be before what is still running out counts as a new swipe.
+const SWIPE_REST: f64 = 0.18;
+const SWIPE_CLEAR: f64 = 4.;
+const SWIPE_OTHER: f64 = 3.;
 
 pub const LEAST_ZOOM: f64 = 6.;
 pub const MOST_ZOOM: f64 = 20.;
@@ -156,6 +163,36 @@ enum Twist {
     },
 }
 
+/// A wheel's or a trackpad's movement. One of them turns the map or zooms: a hand never moves quite straight.
+#[derive(Clone, Copy, Debug, Default)]
+struct Swipe {
+    last: f64,
+    way: DVec2,
+    turns: Option<bool>,
+}
+impl Swipe {
+    fn turns(&mut self, by: DVec2, now: f64) -> bool {
+        let by = by.abs();
+        if now - self.last > SWIPE_REST || now < self.last {
+            (self.way, self.turns) = (DVec2::ZERO, None);
+        }
+        self.last = now;
+        let other = match self.turns {
+            Some(true) => by.y > SWIPE_OTHER * by.x && by.y > 2. * SWIPE_CLEAR,
+            Some(false) => by.x > SWIPE_OTHER * by.y && by.x > 2. * SWIPE_CLEAR,
+            None => false,
+        };
+        if other {
+            (self.way, self.turns) = (DVec2::ZERO, None);
+        }
+        self.way += by;
+        if self.turns.is_none() && self.way.x + self.way.y >= SWIPE_CLEAR {
+            self.turns = Some(self.way.x > self.way.y);
+        }
+        self.turns.unwrap_or(by.x > by.y)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     Tap(DVec2),
@@ -171,14 +208,17 @@ pub struct Touch {
     glide: Option<Glide>,
     /// Points a second the ground goes on by itself.
     push: DVec2,
-    /// `None`: it lies flat.
+    /// How it lies now, and how it was chosen to: the app may lay it otherwise for a while. `None`: flat.
     tilt: Option<Tilt>,
+    chosen: Option<Tilt>,
     pitch: Spring,
+    swipe: Swipe,
     last_tap: Option<(DVec2, f64)>,
     last: Option<f64>,
     events: Vec<Event>,
     /// Reduce Motion: nothing glides.
     pub calm: bool,
+    pub rotate: bool,
     /// The middle stays in here.
     bounds: [DVec2; 2],
 }
@@ -191,11 +231,14 @@ impl Default for Touch {
             glide: None,
             push: DVec2::ZERO,
             tilt: None,
+            chosen: None,
             pitch: Spring::default(),
+            swipe: Swipe::default(),
             last_tap: None,
             last: None,
             events: vec![],
             calm: false,
+            rotate: true,
             bounds: [mercator(4.5, 48.6), mercator(12.2, 44.9)],
         }
     }
@@ -210,6 +253,27 @@ fn short(degrees: f64) -> f64 {
 }
 
 impl Touch {
+    /// Host commands, including an explicit pitch. A frame after a jump must
+    /// not start undoing the command when the spring next runs.
+    pub fn pose(&mut self, camera: &mut Camera, to: Camera, seconds: f64) {
+        if !to.is_valid() || !seconds.is_finite() {
+            return;
+        }
+        let pitch = to.pitch.clamp(0., MOST_PITCH);
+        self.tilt = match self.chosen {
+            Some(t) if (t.at(to.zoom) - pitch).abs() < 0.5 => Some(t),
+            _ => (pitch > 0.).then_some(Tilt { chosen: pitch, from: to.zoom.min(Tilt::FULL) }),
+        };
+        if seconds <= 0. || self.calm {
+            self.halt();
+            self.pitch = Spring::default();
+            *camera = Camera { pitch, zoom: to.zoom.clamp(self.least(camera), MOST_ZOOM), ..to };
+            self.keep(camera);
+        } else {
+            self.go(camera, to.middle, to.zoom, to.bearing, seconds);
+        }
+    }
+
     pub fn events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
     }
@@ -217,10 +281,14 @@ impl Touch {
         self.tilt.is_some()
     }
     pub fn set_tilt(&mut self, tilt: Option<Tilt>) {
-        if tilt.is_some() != self.tilt.is_some() {
+        if tilt.is_some() != self.chosen.is_some() {
             self.events.push(Event::Tilted(tilt.is_some()));
         }
-        self.tilt = tilt;
+        (self.tilt, self.chosen) = (tilt, tilt);
+    }
+    /// The pitch the map was chosen to have at a zoom.
+    pub fn lies(&self, zoom: f64) -> f64 {
+        self.chosen.map_or(0., |t| t.at(zoom))
     }
 
     fn finger(&mut self, id: i64) -> Option<&mut Finger> {
@@ -290,7 +358,7 @@ impl Touch {
                     self.events.push(Event::Taken);
                 } else if is_pinch {
                     if let Some(place) = camera.place((is[0] + is[1]) / 2.) {
-                        let twist = Twist::Not { turned: false };
+                        let twist = if self.rotate { Twist::Not { turned: false } } else { Twist::Never };
                         self.doing = Doing::Pinch { from: now, place, zoom: camera.zoom, twist };
                         self.events.push(Event::Taken);
                     }
@@ -304,11 +372,11 @@ impl Touch {
     /// Lays the map as the fingers have it.
     fn follow(&mut self, camera: &mut Camera) {
         let Some(at) = self.fingers.first().map(|f| f.at) else { return };
-        let two = self.two();
+        let (two, least) = (self.two(), self.least(camera));
         match &mut self.doing {
             Doing::Drag { place } => camera.hold(*place, at),
             Doing::Slide { from, place, zoom } => {
-                camera.zoom = (*zoom + (at.y - from.y) / 100.).clamp(LEAST_ZOOM, MOST_ZOOM);
+                camera.zoom = (*zoom + (at.y - from.y) / 100.).clamp(least, MOST_ZOOM);
                 camera.hold(*place, *from);
             }
             Doing::Turn { from, bearing, pitch } => {
@@ -326,7 +394,7 @@ impl Touch {
                     return;
                 }
                 let step = (is.length() / from.length()).log2();
-                camera.zoom = (*zoom + step).clamp(LEAST_ZOOM, MOST_ZOOM);
+                camera.zoom = (*zoom + step).clamp(least, MOST_ZOOM);
                 if let Twist::Not { turned } = twist {
                     let angle = between(*from, is).abs();
                     let need = (TWIST_ARC / (TAU / 2. * is.length()) * 360.).clamp(TWIST_DEG, 90.);
@@ -348,6 +416,11 @@ impl Touch {
         self.keep(camera);
     }
 
+    /// Further away than where the whole country is seen there is nothing: on a wide screen that is nearer.
+    fn least(&self, camera: &Camera) -> f64 {
+        let whole = camera.size / ((self.bounds[1] - self.bounds[0]) * crate::camera::WORLD);
+        whole.min_element().log2().clamp(LEAST_ZOOM, 9.)
+    }
     fn keep(&self, camera: &mut Camera) {
         camera.middle = camera.middle.clamp(self.bounds[0], self.bounds[1]);
     }
@@ -416,17 +489,26 @@ impl Touch {
         self.set_tilt(is_flat.then(|| Tilt { from: camera.zoom.min(usual.from), ..usual }));
     }
 
-    /// A wheel, or two fingers on a trackpad. - `by`: points as the browser has them, down is further away
-    pub fn wheel(&mut self, camera: &Camera, at: DVec2, by: f64) {
+    /// A wheel, or two fingers on a trackpad. - `by`: points as the browser has them, down is further away.
+    /// `turns`: it is a trackpad's swipe, which sideways turns the map
+    pub fn wheel(&mut self, camera: &Camera, at: DVec2, by: DVec2, turns: bool, now: f64) {
+        if turns && self.swipe.turns(by, now) {
+            if by.x != 0. {
+                self.events.push(Event::Taken);
+                let to = self.glide.as_ref().map_or(camera.bearing, |g| g.to[3]);
+                self.go(camera, camera.middle, camera.zoom, short(to - by.x * SWIPE), 0.25);
+            }
+            return;
+        }
         self.events.push(Event::Taken);
-        self.zoom_about(camera, -(by / 100.).clamp(-3., 3.) * NOTCH, at, 0.25);
+        self.zoom_about(camera, -(by.y / 100.).clamp(-3., 3.) * NOTCH, at, 0.25);
     }
 
     /// So many steps nearer, and what is at `at` stays there.
     pub fn zoom_about(&mut self, camera: &Camera, steps: f64, at: DVec2, takes: f64) {
         // (what is still on its way counts, or a fast wheel would lose steps)
         let on_the_way = self.glide.as_ref().filter(|g| g.about.is_some()).map(|g| g.to[2]);
-        let zoom = (on_the_way.unwrap_or(camera.zoom) + steps).clamp(LEAST_ZOOM, MOST_ZOOM);
+        let zoom = (on_the_way.unwrap_or(camera.zoom) + steps).clamp(self.least(camera), MOST_ZOOM);
         let Some(place) = camera.place(at) else { return };
         self.go(camera, camera.middle, zoom, camera.bearing, takes);
         if let Some(g) = &mut self.glide {
@@ -436,7 +518,7 @@ impl Touch {
 
     /// Glides there, from where it is and at the pace it has.
     pub fn go(&mut self, camera: &Camera, middle: DVec2, zoom: f64, bearing: f64, takes: f64) {
-        let zoom = zoom.clamp(LEAST_ZOOM, MOST_ZOOM);
+        let zoom = zoom.clamp(self.least(camera), MOST_ZOOM);
         let middle = middle.clamp(self.bounds[0], self.bounds[1]);
         let is = [camera.middle.x, camera.middle.y, camera.zoom, camera.bearing];
         let to = [middle.x, middle.y, zoom, bearing];
@@ -545,6 +627,20 @@ mod tests {
     }
 
     #[test]
+    fn explicit_tilt_survives_the_next_frame_and_calm_jumps() {
+        let (mut t, mut c) = (Touch::default(), camera());
+        let to = Camera { pitch: 54., zoom: 13., ..c };
+        t.pose(&mut c, to, 0.);
+        assert!(!t.step(&mut c, 0.));
+        assert_eq!(c, to);
+        t.calm = true;
+        let flat = Camera { pitch: 0., ..to };
+        t.pose(&mut c, flat, 1.);
+        assert_eq!(c, flat);
+        assert!(!t.step(&mut c, 1.));
+    }
+
+    #[test]
     fn the_map_goes_with_the_finger_and_on_after_a_push() {
         let (mut t, mut c) = (Touch::default(), camera());
         t.down(&c, 1, at(200., 400.), 0., false);
@@ -635,7 +731,7 @@ mod tests {
         let (mut t, mut c) = (Touch::default(), camera());
         let place = c.place(at(300., 200.)).unwrap();
         for i in 0..4 {
-            t.wheel(&c, at(300., 200.), -100.);
+            t.wheel(&c, at(300., 200.), at(0., -100.), true, f64::from(i) / 60.);
             t.step(&mut c, f64::from(i) / 60.);
         }
         rest(&mut t, &mut c, 0.1);
@@ -653,5 +749,68 @@ mod tests {
         rest(&mut t, &mut c, 1. / 60.);
         assert_eq!((c.bearing, c.zoom), (-170., MOST_ZOOM));
         assert!(c.middle.x < 0.54);
+    }
+
+    #[test]
+    fn a_trackpad_turns_sideways_and_zooms_up_and_down_but_never_both() {
+        let (mut t, mut c) = (Touch::default(), camera());
+        let mut now = 1.;
+        for _ in 0..20 {
+            t.wheel(&c, at(200., 400.), at(10., 2.), true, now);
+            now += 0.016;
+            t.step(&mut c, now);
+        }
+        now = rest(&mut t, &mut c, now);
+        assert!((c.bearing + 50.).abs() < 0.1 && c.zoom == 15., "{c:?}");
+        now += 1.;
+        for _ in 0..10 {
+            t.wheel(&c, at(200., 400.), at(3., -20.), true, now);
+            now += 0.016;
+            t.step(&mut c, now);
+        }
+        rest(&mut t, &mut c, now);
+        assert!((c.bearing + 50.).abs() < 0.1 && c.zoom > 15.5, "{c:?}");
+        // A mouse's wheel only zooms, whatever its axis says.
+        let bearing = c.bearing;
+        t.wheel(&c, at(200., 400.), at(100., 0.), false, now + 5.);
+        rest(&mut t, &mut c, now + 5.);
+        assert_eq!(c.bearing, bearing);
+    }
+
+    #[test]
+    fn it_lies_flat_over_the_country_and_keeps_the_tilt_that_was_chosen_near_by() {
+        let usual = Tilt::default();
+        assert_eq!([8., 11.5, 14., 18.].map(|z| usual.at(z)), [0., 0., 45., 45.]);
+        let chosen = Tilt { chosen: 55., ..usual };
+        assert!((Tilt::left(chosen.at(13.), 13.).unwrap().chosen - 55.).abs() < 1e-9);
+        assert_eq!((Tilt::left(3., 16.), Tilt::left(30., 11.6)), (None, Some(usual)));
+    }
+
+    #[test]
+    fn a_wide_screen_ends_nearer_and_every_move_keeps_to_the_country() {
+        let (mut t, mut c) = (Touch::default(), camera());
+        let to = Camera { zoom: 2., ..c };
+        t.pose(&mut c, to, 0.);
+        assert_eq!(c.zoom, LEAST_ZOOM);
+        c.size = at(2560., 1440.);
+        let to = Camera { zoom: 2., middle: mercator(30., 60.), ..c };
+        t.pose(&mut c, to, 0.);
+        assert!(c.zoom > 7. && c.middle.x == t.bounds[1].x && c.middle.y == t.bounds[0].y, "{c:?}");
+    }
+
+    #[test]
+    fn what_was_chosen_outlives_how_the_app_lays_the_map() {
+        let (mut t, mut c) = (Touch::default(), camera());
+        t.set_tilt(Some(Tilt::default()));
+        rest(&mut t, &mut c, 0.);
+        let to = Camera { pitch: 60., ..c };
+        t.pose(&mut c, to, 0.);
+        assert_eq!((c.pitch, t.lies(15.)), (60., 45.));
+        // A flight that ends as the map lies there does not make that its tilt from near.
+        let far = Camera { zoom: 12.5, pitch: t.lies(12.5), ..c };
+        t.pose(&mut c, far, 0.);
+        c.zoom = 15.;
+        rest(&mut t, &mut c, 1.);
+        assert_eq!(c.pitch, 45.);
     }
 }

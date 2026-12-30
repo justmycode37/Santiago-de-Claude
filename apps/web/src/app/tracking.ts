@@ -399,7 +399,7 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
     planned: journey.conn?.t0,
     end: journey.conn ? journeyEnd() : undefined,
     startsElsewhere: !!(searchState.tripStart || journey.origin?.query),
-    destination: destMarker._map ? latLon(destMarker.getLngLat().toArray()) : null,
+    destination: destMarker.at && latLon(destMarker.at),
     pace: (SETTINGS.prefs().walkKmh || 4.7) / 3.6,
     strayed: strayed() && reading(strayed()!),
     fix,

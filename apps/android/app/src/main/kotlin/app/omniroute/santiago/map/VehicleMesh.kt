@@ -2,7 +2,6 @@ package app.omniroute.santiago.map
 
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 private const val MAX_VERTICES = 4 * 13
 
@@ -117,16 +116,4 @@ internal class VehicleHull(val detail: Int, val rear: Boolean, val front: Boolea
             return variants[key]
         }
     }
-}
-
-/**
- * Move a colour towards black (factor <= 1) or white (factor > 1), matching apps/web/src/app/live-vehicles.ts shade().
- */
-internal fun shadeVehicle(rgb: Int, factor: Float): Int {
-    fun channel(shift: Int): Int {
-        val c = (rgb ushr shift) and 255
-        val v = if (factor <= 1f) c * factor else c + (255 - c) * (factor - 1f)
-        return v.roundToInt().coerceIn(0, 255)
-    }
-    return (0xff shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
 }

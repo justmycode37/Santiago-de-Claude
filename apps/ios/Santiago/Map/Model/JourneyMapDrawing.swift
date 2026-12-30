@@ -2,18 +2,13 @@ import CoreLocation
 import Foundation
 
 /// The journey on the map from one look to the next. A followed journey is another one every few seconds, with its live times, and the
-/// traveller is somewhere else every second: its ways are read, its stops looked for along them, only when they are others, and what lies
-/// behind the traveller goes on in steps that can be seen.
+/// traveller is somewhere else every second: its ways are read only when they are others.
 nonisolated struct JourneyMapDrawing: Sendable {
-    typealias Progress = JourneyMapParts.Progress
-
     private(set) var parts: JourneyMapParts?
     private var ways = JourneyMapParts.Ways()
     private var journey: Journey?, rerouted: [Int: JourneyMapParts.Moved] = [:], fromTraveller: Set<Int> = []
     /// What is written on its boards and floors is in the app's language, which may change; its words may come later than the language itself.
     private var language: AppLanguage?, nouns: [String] = []
-    /// Where the traveller is as it is drawn.
-    private var at: Progress?
 
     /// How many ways have been read so far, and how often the whole was put together.
     var reads: Int { ways.reads }
@@ -30,25 +25,23 @@ nonisolated struct JourneyMapDrawing: Sendable {
         _ new: Journey?,
         rerouted: [Int: JourneyMapParts.Moved] = [:],
         fromTraveller: Set<Int> = [],
-        progress: Progress? = nil,
         language: AppLanguage = AppText.language
     ) {
         guard let new
-        else { (parts, journey, at, ways, asked, bored) = (nil, nil, nil, .init(), (0, [:]), (0, 0)); return }
+        else { (parts, journey, ways, asked, bored) = (nil, nil, .init(), (0, [:]), (0, 0)); return }
         let nouns = new.rides.map { QuayText.noun(for: $0.line) }
         if let journey, parts != nil, language == self.language, nouns == self.nouns, Self.isSame(journey, new),
            self.rerouted == rerouted, self.fromTraveller == fromTraveller { return }
         if journey?.id != new.id { (ways, asked, bored) = (.init(), (0, [:]), (0, 0)) }
-        (journey, self.rerouted, self.fromTraveller, self.language, self.nouns, at) = (
+        (journey, self.rerouted, self.fromTraveller, self.language, self.nouns) = (
             new,
             rerouted,
             fromTraveller,
             language,
-            nouns,
-            progress
+            nouns
         )
         builds += 1
-        parts = JourneyMapParts(new, progress: progress, rerouted: rerouted, fromTraveller: fromTraveller, ways: &ways)
+        parts = JourneyMapParts(new, rerouted: rerouted, fromTraveller: fromTraveller, ways: &ways)
     }
 
     /// Its rides, when a way or a platform is another one since this was last asked: a train's is led to its platforms, and comes back with `lay`.
@@ -98,7 +91,6 @@ nonisolated struct JourneyMapDrawing: Sendable {
             (builds, lays) = (builds + 1, lays + 1)
             parts = JourneyMapParts(
                 journey,
-                progress: at,
                 rerouted: rerouted,
                 fromTraveller: fromTraveller,
                 ways: &ways
@@ -114,18 +106,6 @@ nonisolated struct JourneyMapDrawing: Sendable {
     }
     private static func places(_ r: JourneyRide) -> [CLLocationCoordinate2D] {
         r.stops.map(\.quay.pos.coordinate)
-    }
-
-    /// The traveller has gone on. Within a step nothing is drawn anew for less than two points on the screen.
-    /// - Returns: what looks different now: the lines, and what stands along them
-    mutating func go(to p: Progress?, metresPerPoint: Double) -> (lines: Bool, marks: Bool) {
-        guard let was = parts, p != at else { return (false, false) }
-        if let p, let at, p.step == at.step, abs(p.km - at.km) * 1000 < 2 * metresPerPoint { return (false, false) }
-        at = p
-        var new = was
-        new.go(to: p)
-        parts = new
-        return (new.lines.map(\.passed) != was.lines.map(\.passed), !new.hasSameMarks(as: was))
     }
 
     /// The same on the map, whatever its times are.

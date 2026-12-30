@@ -1,5 +1,5 @@
 import { fetchStyleWithTiles, firstTiles, prefetch, styleFiles } from '../tilejson.ts';
-import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, STYLE_URL, cleanLocation, hiddenInDark } from '../map-style.ts';
+import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, STYLE_URL, cleanLocation } from '../map-style.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
 import { askedFor } from '../extensions/start-time.ts';
 
@@ -72,8 +72,7 @@ const mapLibreLoaded = () =>
     }
     setTimeout(done, 4000);
   });
-const pixelRatio = Math.min(window.devicePixelRatio || 1, 2),
-  dark = html.dataset.theme === 'dark';
+const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
 const shared = !/AppleWebKit\//.test(navigator.userAgent) || /(Chrome|Chromium)\//.test(navigator.userAgent);
 const mapFiles: Promise<boolean> =
   overMap || navigator.serviceWorker?.controller
@@ -83,7 +82,7 @@ const mapFiles: Promise<boolean> =
           const view = firstView();
           const tiles =
             view && !satellite && shared
-              ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight, dark ? hiddenInDark : undefined)
+              ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight, undefined)
               : [];
           return prefetch([
             ...tiles,

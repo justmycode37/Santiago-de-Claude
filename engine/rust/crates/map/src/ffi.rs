@@ -15,6 +15,8 @@ use std::sync::{Arc, Mutex};
 pub struct Handle {
     map: Map,
     screen: Screen,
+    /// The signs, over what the app draws on the ground.
+    upper: Option<Screen>,
     instance: wgpu::Instance,
     jobs: Sender<Job>,
     built: Receiver<Done>,
@@ -103,7 +105,7 @@ impl Handle {
         let instance = wgpu::Instance::new(how);
         let surface = unsafe { surface(&instance, on) }?;
         let size = (points * ratio).round().as_uvec2().into();
-        let (screen, gpu) = pollster::block_on(Screen::new(&instance, surface, size))?;
+        let (screen, gpu) = pollster::block_on(Screen::new(&instance, surface, size, false))?;
         let at = Camera {
             middle: mercator(8.2, 46.8),
             zoom: 8.,
@@ -118,6 +120,7 @@ impl Handle {
         Ok(Self {
             map,
             screen,
+            upper: None,
             instance,
             jobs,
             built,
@@ -147,7 +150,27 @@ impl Handle {
         }
         self.asks.extend(self.map.asks());
         self.events.extend(self.map.touch.events());
-        self.screen.draw(&mut self.map) || moves || self.away > 0
+        let moves = self.screen.draw(|to, size| self.map.draw(to, size)) || moves || self.away > 0;
+        if let Some(upper) = &mut self.upper {
+            upper.draw(|to, size| {
+                self.map.draw_upper(to, size);
+                false
+            });
+        }
+        moves
+    }
+
+    unsafe fn show_above(&mut self, on: *mut c_void) -> Result<(), String> {
+        self.map.set_upper(None);
+        self.upper = None;
+        if !on.is_null() {
+            let surface = unsafe { surface(&self.instance, on) }?;
+            let size = (self.map.camera.size * self.map.ratio).round().as_uvec2().into();
+            let (screen, gpu) = pollster::block_on(Screen::new(&self.instance, surface, size, true))?;
+            self.map.set_upper(Some(gpu));
+            self.upper = Some(screen);
+        }
+        Ok(())
     }
 }
 
@@ -219,13 +242,31 @@ pub unsafe extern "C" fn kante_map_show_on(map: *mut Handle, on: *mut c_void) ->
     }
 }
 /// # Safety
+/// As `kante_map_show_on`; `on` is another one, or null: then the signs are drawn with the ground.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_show_above(map: *mut Handle, on: *mut c_void) -> bool {
+    unsafe {
+        with(map, false, |h| match h.show_above(on) {
+            Ok(()) => true,
+            Err(e) => {
+                log::error!("the map's signs cannot be shown on their own: {e}");
+                false
+            }
+        })
+    }
+}
+/// # Safety
 /// `map` came from `kante_map_new`.
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_resize(map: *mut Handle, width: f64, height: f64, ratio: f64) {
     unsafe {
         with(map, (), |h| {
             h.map.resize(width, height, ratio);
-            h.screen.resize([width, height].map(|v| (v * ratio).round() as u32));
+            let size = [width, height].map(|v| (v * ratio).round() as u32);
+            h.screen.resize(size);
+            if let Some(upper) = &mut h.upper {
+                upper.resize(size);
+            }
         })
     }
 }
@@ -303,12 +344,7 @@ pub unsafe extern "C" fn kante_map_go(map: *mut Handle, view: View, takes: f64) 
         with(map, (), |h| {
             let m = &mut h.map;
             let to = lay(&m.camera, view);
-            if takes <= 0. {
-                m.touch.halt();
-                m.camera = to;
-            } else {
-                m.touch.go(&m.camera, to.middle, to.zoom, to.bearing, takes);
-            }
+            m.touch.pose(&mut m.camera, to, takes);
         })
     }
 }
@@ -351,6 +387,26 @@ pub unsafe extern "C" fn kante_map_event(map: *mut Handle, x: *mut f64, y: *mut 
             Some(Event::Taken) => 2,
             Some(Event::Tilted(false)) => 3,
             Some(Event::Tilted(true)) => 4,
+        })
+    }
+}
+
+/// # Safety
+/// `map` came from `kante_map_new`. Both strings are NUL-terminated UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_update(map: *mut Handle, channel: *const c_char, json: *const c_char) -> bool {
+    unsafe { with(map, false, |h| h.map.update(text(channel), text(json))) }
+}
+
+/// # Safety
+/// As for update. Copy the returned string before the next call on this handle.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_hit(map: *mut Handle, channel: *const c_char, x: f64, y: f64) -> *const c_char {
+    unsafe {
+        with(map, std::ptr::null(), |h| {
+            let Some(json) = h.map.hit(text(channel), DVec2::new(x, y)) else { return std::ptr::null() };
+            h.address = CString::new(json).unwrap_or_default();
+            h.address.as_ptr()
         })
     }
 }

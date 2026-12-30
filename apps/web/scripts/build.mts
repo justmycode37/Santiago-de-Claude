@@ -99,6 +99,7 @@ const CORE_STANDIN = '__SANTIAGO_CORE_BUNDLE_PLACEHOLDER__';
 const SCRIPTS = ['src/translate.ts'],
   SERVICE_WORKER = 'src/sw/sw.ts';
 const WORKERS = {
+  tiles: 'src/map-engine/tiles-worker.ts',
   lines: 'src/app/lines-worker.ts',
   buildings: 'src/app/buildings-worker.ts',
   engine: 'src/engine-worker.ts',
@@ -895,6 +896,15 @@ function namedData(release: boolean, rules: string): { made: Made[]; define: Rec
     );
   for (const [name, def, from, make] of NAMED_DATA)
     addFile(name, def, mtimes(from), () => (make ? make(release) : readBin(from[0])));
+  const program = 'engine/client/map-program/';
+  for (const [file, key] of [
+    ['kante_map.js', '__MAP_SCRIPT__'],
+    ['kante_map_bg.wasm', '__MAP_WASM__'],
+    ['map-overlays.json', '__MAP_OVERLAYS__'],
+  ]) {
+    const source = file.endsWith('.json') ? 'shared/' + file : program + file;
+    addFile(file, key, mtimes([source]), () => readBin(source));
+  }
   const photos = dirFiles('data/stop-images/p', /\.js$/);
   addFile('stop-references.bin', '__STOP_REFERENCES__', mtimes(photos), () => scanPack(photos.map(readText)));
   addFile('rules.wasm', '__RULES__', String(fs.statSync(rules).mtimeMs), () => fs.readFileSync(rules));

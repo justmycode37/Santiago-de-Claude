@@ -1,6 +1,6 @@
 // Keeps a picture of the map where the app opens, shown by src/inline/map-picture.ts at the next start, and takes that one away
 // once the map is drawn (docs/map-performance.md)
-import { map } from './map.ts';
+import { engine, map } from './map.ts';
 import { defineKey } from '../store.ts';
 import { MAP_PICTURE } from '../storage-names.ts';
 import { readPicture, type MapPicture } from '../map-picture-format.ts';
@@ -20,12 +20,7 @@ const KEY = defineKey<Kept | null>(MAP_PICTURE, {
   default: () => null,
 });
 const plain = () => map.getPitch() === 0 && map.getBearing() === 0;
-/** Whether the ground in view is all there: MapLibre also rests where tiles failed to load. */
-function groundDrawn(): boolean {
-  const tiles = map.style?.tileManagers?.[map.getSource('swissimage_wmts') ? 'swissimage_wmts' : 'base_v1.0.0'],
-    ids = tiles?.getIds() ?? [];
-  return ids.length > 0 && ids.every((id) => tiles!.getTileByID(id)?.hasData());
-}
+const groundDrawn = () => engine.covered;
 /** The picture of the start, now in the map: it moves with it, under the markers, until the map, once `styled`, has drawn itself. */
 export function followPicture(styled: () => boolean): void {
   const img = document.getElementById('mapPicture') as HTMLImageElement | null,
@@ -46,7 +41,7 @@ export function followPicture(styled: () => boolean): void {
     if (!plain() || Math.abs(map.getZoom() - zoom) > 1) return end(false);
     const to = `translate(${Math.round(at.x - w / 2)}px,${Math.round(at.y - h / 2)}px) scale(${scale})`;
     if (to !== now) img.style.transform = now = to;
-    if (styled() && map.isStyleLoaded() && map.areTilesLoaded()) end(true);
+    if (styled() && groundDrawn() && map.isStyleLoaded() && map.areTilesLoaded()) end(true);
   };
   const timer = setTimeout(() => end(true), GIVE_UP_MS - Math.min(since, GIVE_UP_MS / 2));
   map.getCanvas().after(img);
@@ -78,8 +73,11 @@ export async function keepPicture(theme: string, view: string): Promise<void> {
       width: Math.round(w * scale),
       height: Math.round(h * scale),
     });
-  map.redraw(); // (its canvas is empty again after each frame)
-  out.getContext('2d')!.drawImage(map.getCanvas(), 0, 0, out.width, out.height);
+  const ctx = out.getContext('2d')!;
+  engine.copy(ctx, () => {
+    map.redraw(); // (its canvas is empty again after each frame)
+    ctx.drawImage(map.getCanvas(), 0, 0, out.width, out.height);
+  });
   const as = (type: string) => new Promise<Blob | null>((done) => out.toBlob(done, type, QUALITY));
   let blob = await as('image/webp');
   if (blob?.type !== 'image/webp') blob = await as('image/jpeg'); // Safari writes no WebP

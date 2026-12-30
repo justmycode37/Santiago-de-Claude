@@ -60,7 +60,7 @@ Unpacked it lies in the columns of the app's file, which makes it half as large;
 
 ## On the map (the new look)
 
-`apps/web/src/app/model-layer.ts` has two of MapLibre's own layers, `landmarks` before the bridges and houses and `vehicles` after them and after the names that lie on the ground, in the map's own depth. It is only loaded with the new look. Without WebGL 2, or while it is still loading, `live-vehicles.ts` draws the vehicles as it always did.
+`apps/web/src/app/model-layer.ts` has two of MapLibre's own layers, `landmarks` before the bridges and houses and `vehicles` after them and after the names that lie on the ground, in the map's own depth. It is only loaded with the new look. While it is still loading [the map's engine](map-engine.md#vehicles) draws the bodies, and always the badges.
 
 | File | What it does |
 | --- | --- |
@@ -72,7 +72,7 @@ Unpacked it lies in the columns of the app's file, which makes it half as large;
 
 - **Shapes by size.** Under 4.5 pixels a metre a car is a box with its pictures on it, from there the simpler shape, from 17 the whole one; each goes over into the next. At most 100,000 triangles and 120 draws; with more the finer shapes begin nearer. `map13-pace.ts` takes that down to 70, 45 and 25 % where the pictures come too slowly.
 - **Memory.** 48 MB on a phone (pages of 512), 140 MB else (1024). Only what is in the picture is fetched, and what nobody has seen for 6 seconds goes when its room is wanted.
-- **Behind and under things** a vehicle is a pale box, half seen through, with a fifth of its line's colour. So are trains in tunnels, and under a station's hall where the map has only the hall's outline (`underRoof`; Bern's). Not under the platforms' roofs.
+- **Behind and under things** a vehicle is a pale box, half seen through, with a fifth of its line's colour. So are trains in tunnels, and under a station's hall where the map has only the hall's outline (`halls.ts`; Bern's). Not under the platforms' roofs.
 - **Landmarks** take the place of the surveyed houses and of our own bridge in the same picture (`replaceHouses`, `bridgesGiveWay`); vehicles drive as high as the landmark's way.
 - **Smooth edges** (`map.ts`) on all screens, but not on dense ones with 4 GB or fewer than 4 cores.
 - `models3d` in the console says what is drawn, from how many triangles, and how long that took.

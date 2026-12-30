@@ -4,12 +4,18 @@ edition.workspace = true
 version.workspace = true
 
 [dependencies]
+base64 = "0.22"
+kante-line = { path = "../line" }
+kurbo = "0.13"
 bytemuck = { version = "1", features = ["derive"] }
 bincode.workspace = true
 earcut = "0.4"
 flate2.workspace = true
 glam = "0.30"
 log = "0.4"
+zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
+zune-core = "0.5"
+image-webp = "0.2"
 png = "0.18"
 rustc-hash.workspace = true
 serde = { workspace = true, features = ["rc"] }

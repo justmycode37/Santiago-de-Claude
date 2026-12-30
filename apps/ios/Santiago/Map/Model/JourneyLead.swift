@@ -16,6 +16,8 @@ final class JourneyLead {
     var dot: () -> CLLocationCoordinate2D? = { nil }
     /// Reduce Motion: nothing glides by itself. (Where the dot goes, the line goes.)
     var isCalm: () -> Bool = { false }
+    /// Whoever draws the lines hears of it: they have gone on by enough to be seen.
+    var went: (Progress) -> Void = { _ in }
 
     private var lines: [JourneyMapParts.Line] = [], lengths: [Int: Double] = [:]
     private var target: Progress?, from = 0.0, began = -Double.infinity

@@ -5,13 +5,11 @@ import app.omniroute.santiago.map.GlassFootprints
 import app.omniroute.santiago.map.LEVEL_PLAN
 import app.omniroute.santiago.map.LEVEL_SIGNS
 import app.omniroute.santiago.map.MapStyles
-import app.omniroute.santiago.map.MarkerScene
 import app.omniroute.santiago.map.StationFrame
 import app.omniroute.santiago.stations.XY
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -74,22 +72,6 @@ class LevelRenderingContractTest {
         assertFalse(fp.isEmpty)
         assertTrue("Station centre must be cut out", fp.containsLonLat(frame.longitude, frame.latitude))
         assertFalse("Point 500 m away must remain uncut", fp.containsLonLat(frame.longitude + 0.01, frame.latitude))
-    }
-
-    @Test
-    fun markerSceneTracksPerVehicleBaseElevationInFingerprintAndDiff() {
-        val a = MarkerScene()
-        a.begin(7.4391, 46.9488, dark = false, atlasGeneration = 1)
-        a.car(4, 3.8f, 1f, 0.96f, 0xffd6293d.toInt(), 0xff801824.toInt(), under = false, baseZ = 0f)
-        repeat(4) { k -> a.corner(k, k.toDouble(), 0.0) }
-
-        val b = MarkerScene()
-        b.begin(7.4391, 46.9488, dark = false, atlasGeneration = 1)
-        b.car(4, 3.8f, 1f, 0.96f, 0xffd6293d.toInt(), 0xff801824.toInt(), under = false, baseZ = -6.5f)
-        repeat(4) { k -> b.corner(k, k.toDouble(), 0.0) }
-
-        assertNotEquals("Different underground baseZ must change scene fingerprint", a.fingerprint(), b.fingerprint())
-        assertTrue("Different underground baseZ must trigger publish", b.differsVisibly(a, 0.05f))
     }
 
     @Test

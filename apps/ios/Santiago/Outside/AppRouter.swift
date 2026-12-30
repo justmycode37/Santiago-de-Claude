@@ -136,7 +136,7 @@ final class AppRouter {
             search.setQuery(q)
             if q.isEmpty { search.wantsField += 1 }
         case .go(.board(let uic)):
-            let pack = await (app.stops as? StopStore)?.load()?.pack
+            let pack = await (app.stops as? StopStore)?.load()
             guard !Task.isCancelled else { return }
             if let stop = Int(uic).flatMap({ pack?.stop(uic: $0) }) { app.open(.departures(stop.place())) }
             else { search.flash(String(localized: "Santiago does not know this stop.")) }

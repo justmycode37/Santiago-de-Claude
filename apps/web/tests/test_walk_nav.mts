@@ -84,17 +84,20 @@ type WalkX = {
   steps?: MessageInitShape<typeof WalkSchema>['steps'];
   covered?: { kind: CoverKind; from: number; to: number }[];
 };
-type Feat = {
-  geometry: { type: string; coordinates: LngLat[] | LngLat };
-  properties: {
-    kind: string;
-    step?: number;
-    done?: boolean;
-    approx?: boolean;
-    under?: boolean;
-    band?: number;
-    img?: string;
-  };
+/** One line of the way, as it goes to the map. */
+type RouteLeg = {
+  step: number;
+  kind: string;
+  path: LngLat[];
+  done?: boolean;
+  approx?: boolean;
+  approxStart?: number | null;
+  approxEnd?: number | null;
+  levels?: number[] | null;
+  changes?: { at: LngLat; from: number; to: number; way: string }[];
+  covered?: [number, number, boolean][];
+  door?: LngLat;
+  rail?: { under: boolean; portal: boolean }[];
 };
 type Dir = { kind: string; text: string; coords: LngLat[] };
 type StepWalk = {
@@ -131,7 +134,7 @@ const off = (b: LngLat, e: number, n: number): LngLat =>
   ) as LngLat;
 const o = (e: number, n = 0) => off(O, e, n);
 
-const dest = { _map: {} as object | null, at: O, getLngLat: () => ({ toArray: () => dest.at }), remove: nothing };
+const dest = { at: O as LngLat | null, show: nothing };
 let follow = nothing,
   busTrip: { liveInfo?: Partial<LiveInfo>; tripId?: string; serviceDate?: string } | null = null,
   course: number | null = null;
@@ -444,7 +447,7 @@ async function showPlan(
   const o = await J.plans(O, { lngLat: pin });
   Object.assign(S.journey, { conn: o!.best, steps: JS.buildSteps(o!.best, title), list: false });
   resetTrack();
-  Object.assign(dest, { _map: {}, at: pin });
+  dest.at = pin;
 }
 function showJ(legs: Leg[], pin: LngLat, title: string, walkS = 0, walkM = 0, id = 'j1') {
   const f = legs[0].kind,
@@ -490,17 +493,20 @@ function showWalkOnly(dep: number, durationS: number, g: LngLat[], pin: LngLat, 
     title,
   );
 }
-const wholeLines = () =>
-  (JS.stepFeatures(S.journey.steps, false) as Feat[])
-    .filter((f) => f.properties.kind === 'walk' || f.properties.kind === 'ride')
-    .map((f) => JS.uncut.get(f.geometry.coordinates) ?? f.geometry.coordinates)
-    .filter((l: LngLat[]) => l.length);
-const doneLen = (stepIdx: number) =>
-  Math.round(
-    (JS.stepFeatures(S.journey.steps, false) as Feat[])
-      .filter((f) => f.properties.kind === 'walk' && f.properties.step === stepIdx && f.properties.done)
-      .reduce((m, f) => m + G.lengthKm(f.geometry.coordinates as LngLat[]) * 1000, 0),
-  );
+/** How far the map marks the way as walked, in metres. */
+const doneLen = (stepIdx: number) => {
+  const p = S.tracking.hooks.journeyProgress?.();
+  let at = 0,
+    walked = 0;
+  for (const l of JS.routeLegs(S.journey.steps) as RouteLeg[]) {
+    if (l.kind !== 'walk' || l.step !== stepIdx) continue;
+    const len = G.lengthKm(l.path),
+      far = l.done || (p && p.i > stepIdx) ? len : p?.i === stepIdx ? (p.walkedKmIn ?? p.kmIn) - at : 0;
+    walked += Math.min(len, Math.max(0, far));
+    at += len;
+  }
+  return Math.round(walked * 1000);
+};
 
 // --- Part C: Guessed walk ends, golden parity & tunnel portals (11 scenarios) ---
 {
@@ -579,7 +585,7 @@ const doneLen = (stepIdx: number) =>
     resetTrack();
     asked.length = 0;
     walkAnswer = () => new Promise(nothing);
-    s3PlanVal = LOC.userMarker.at = dest._map = null;
+    s3PlanVal = LOC.userMarker.at = dest.at = null;
     return st;
   }
   const texts = (w: { dirs?: Dir[] } | null) => ((w && w.dirs) || []).map((d) => d.text),
@@ -596,14 +602,25 @@ const doneLen = (stepIdx: number) =>
   const walkOut = (st: GuessStep) => ({ lines: st.lines, walk: st.walks?.[0] || null, kanteWalk: !!st.kanteWalk });
   const GNOW = Date.now(),
     GUESS = /^(Walk|Then) about \d+ m where no way is mapped$/;
-  const gLines = (list: Feat[]) =>
+  /** The stretches of a walk as the map draws them: a guess is dashed. */
+  const gLines = (list: RouteLeg[]) =>
     list
-      .filter((f) => f.properties.kind === 'walk')
-      .map((f) => [f.properties.approx ? 'dashed' : 'solid', (f.geometry.coordinates as LngLat[]).length]);
+      .filter((l) => l.kind === 'walk')
+      .flatMap((l) => {
+        const last = l.path.length - 1,
+          [a, b] = l.approx ? [last, last] : [Number(l.approxStart ?? 0), Number(l.approxEnd ?? last)];
+        return (
+          [
+            ['dashed', a],
+            ['solid', b - a],
+            ['dashed', last - b],
+          ] as [string, number][]
+        ).flatMap(([k, n]) => (n > 0 ? [[k, n + 1]] : []));
+      });
   const scenarios = {
     async basic(x?: WalkX) {
       const st = gWalk(legG(x)),
-        features = JS.stepFeatures([st], false);
+        features = JS.routeLegs([st]);
       const snaps = ([[7.4392, 46.94804], [7.4403, 46.94832], [7.4414, 46.94872], GG[4]] as LngLat[]).map((p) =>
         snap(p),
       );
@@ -623,7 +640,7 @@ const doneLen = (stepIdx: number) =>
         ...walkOut(st),
         walkS: st.walkS,
         min: st.min,
-        features: JS.stepFeatures([st], false),
+        features: JS.routeLegs([st]),
         snap: snap([7.4392, 46.94804]),
         asked: asked.length,
       };
@@ -639,18 +656,18 @@ const doneLen = (stepIdx: number) =>
     },
     door(x?: WalkX) {
       gWalk(gLeg230([o(-110), o(-40), O], x), GNOW - 60000, 120);
-      Object.assign(dest, { _map: {}, at: o(0, 76) });
+      dest.at = o(0, 76);
       const before = snap(o(-30), 0.07);
       TR.trackJourney();
       return { before, atDoor: tracked() };
     },
     meet: (x?: WalkX) => {
       const st = gWalk(gLeg230([O, o(100), o(200)], x));
-      return { ...walkOut(st), features: JS.stepFeatures([st], false), snap: snap(o(140)) };
+      return { ...walkOut(st), features: JS.routeLegs([st]), snap: snap(o(140)) };
     },
     repeated: (x?: WalkX) => {
       const st = gWalk(gLeg230([O, o(50), o(50), o(100)], x));
-      return { ...walkOut(st), features: JS.stepFeatures([st], false) };
+      return { ...walkOut(st), features: JS.routeLegs([st]) };
     },
     two: (x?: WalkX) => (gWalk(gLeg230([O, o(100)], x)), { aside: snap(o(110, 60)), atEnd: snap(o(100, 10)) }),
     parts(x?: WalkX) {
@@ -660,7 +677,7 @@ const doneLen = (stepIdx: number) =>
       const w = [J.routed(gLeg230([a, b]))!, J.routed(gLeg230([b, o(50), o(150)], x))!];
       Object.assign(st, { lines: w.map((r) => r.coords), walks: w });
       S.tracking.geoVersion++;
-      return { features: JS.stepFeatures([st], false), texts: w.map(texts), snap: snap(O) };
+      return { features: JS.routeLegs([st]), texts: w.map(texts), snap: snap(O) };
     },
   };
   type Name = keyof typeof scenarios;
@@ -721,10 +738,6 @@ const doneLen = (stepIdx: number) =>
         ['solid', 4],
         ['dashed', 2],
       ]);
-      deepEq(
-        o2.features.filter((f: Feat) => f.properties.approx).map((f: Feat) => f.geometry.coordinates),
-        [GG.slice(0, 2), GG.slice(4)],
-      );
       assert(
         t2.length === 4 &&
           GUESS.test(t2[0]) &&
@@ -854,7 +867,7 @@ const doneLen = (stepIdx: number) =>
   test('8-11: lift between guesses, mezzanine/underpass/arcade, rail portals & bounded snap reach', () => {
     const B = o(40),
       g8 = [O, B, [B[0], B[1]] as LngLat, off(B, 0, 40)],
-      lvl = (fs: Feat[]) => fs.filter((f) => f.properties.kind === 'lvl').map((f) => f.geometry.coordinates);
+      lvl = (legs: RouteLeg[]) => legs.flatMap((l) => (l.changes ?? []).map((c) => c.at));
     const mkLift = (x: WalkX) =>
       gLeg230(g8, { levels: [0, 0, 2, 2], lifts: 1, ...x }, [
         { kind: WalkStepKind.DEPART, text: 'Head east', distM: 40, durS: 30, from: 0, to: 1 },
@@ -873,9 +886,9 @@ const doneLen = (stepIdx: number) =>
     const stP = gWalk(mkLift({})),
       stO = gWalk(mkLift({ approxStart: 1, approxEnd: 2 })),
       tO = texts(stO.walks![0]),
-      fsO = JS.stepFeatures([stO], false) as Feat[];
+      fsO = JS.routeLegs([stO]) as RouteLeg[];
     deepEq(
-      [texts(stP.walks![0]), lvl(JS.stepFeatures([stP], false))],
+      [texts(stP.walks![0]), lvl(JS.routeLegs([stP]))],
       [['Head east', 'Take the lift up to level 2', 'Head north'], [B]],
     );
     assert(
@@ -916,24 +929,22 @@ const doneLen = (stepIdx: number) =>
       { levels: [0, 0, 0, -0.5, -0.5, -0.5, -0.5, 0, 0], covered: [{ kind: CoverKind.ARCADE, from: 0, to: 1 }] },
       [st9, { ...st9, kind: WalkStepKind.RAMP_UP, text: 'Up', from: 5, to: 7, level: -0.5, toLevel: 0 }],
     );
-    const fs9 = JS.stepFeatures([gWalk(mezLeg)], false) as Feat[];
-    const of9 = (k: string) => fs9.filter((f) => f.properties.kind === k),
-      coordsOf = (xs: Feat[]) => xs.map((f) => f.geometry.coordinates);
+    const [leg9] = JS.routeLegs([gWalk(mezLeg)]) as RouteLeg[];
     deepEq(
+      [leg9.covered, leg9.changes, leg9.levels!.map((l) => Math.sign(l))],
       [
-        coordsOf(of9('wcov')),
-        coordsOf(of9('walk').filter((f) => f.properties.under)),
-        of9('lvl').map((f) => f.properties.img),
+        [[0, 1, false]],
+        [
+          { at: g9[1], from: 0, to: -0.5, way: 'escalator' },
+          { at: g9[5], from: -0.5, to: 0, way: 'ramp' },
+        ],
+        [0, 0, -1, -1, -1, -1, -1, 0, 0],
       ],
-      [[g9.slice(0, 2)], [g9.slice(1, 8)], ['lv|d|−0.5|escalator', 'lv|u|0|ramp']],
     );
-    const bands = of9('depth').map((f) => f.properties.band!);
-    assert(bands.length > 2 && bands[0] < Math.max(...bands) && bands.at(-1)! < Math.max(...bands), 'depth shading');
-    const up = JS.stepFeatures(
-      [gWalk(gLeg230(g9, { covered: [{ kind: CoverKind.UNDERPASS, from: 1, to: 4 }] }))],
-      false,
-    ) as Feat[];
-    assert(up.some((f) => f.properties.under) && !up.some((f) => f.properties.band), 'underpass without floor');
+    const [up] = JS.routeLegs([
+      gWalk(gLeg230(g9, { covered: [{ kind: CoverKind.UNDERPASS, from: 1, to: 4 }] })),
+    ]) as RouteLeg[];
+    deepEq(up.covered, [[1, 4, true]], 'underpass without floor');
     const g10 = Array.from({ length: 5 }, (_, i) => o(100 * i)),
       rails = new DrawnLines();
     const tracks = [
@@ -952,17 +963,24 @@ const doneLen = (stepIdx: number) =>
       parts.every((p, i) => !i || JSON.stringify(parts[i - 1].coords.at(-1)) === JSON.stringify(p.coords[0])),
       'joined boundaries',
     );
-    // The end lies next to tracks that are not known: no portal, so the line stays as pale there as deep in the tunnel.
+    // The end lies next to tracks that are not known: no portal there.
     const call = { quay: { name: 'A' } },
       ridden = { type: 'ride', path: g10, stops: [g10[0], g10[4]], stopIdx: [0, 1], depLL: g10[0], arrLL: g10[4] };
     JS.journeyRailParts.set(g10, parts);
-    const deeps = (
-      JS.stepFeatures(
+    const legs = (tunnels: boolean) =>
+      JS.routeLegs(
         [{ ...ridden, s: { line: { name: 'S1' }, from: call, to: call, stops: [call, call], legs: [] } }],
-        true,
-      ) as (Feat & { properties: { tier?: string; deep?: number } })[]
-    ).filter((f) => f.properties.tier === 'near');
-    assert(deeps[0].properties.deep! < 0.1 && deeps.at(-1)!.properties.deep === 1, 'pale from the found portal on');
+        tunnels,
+      ) as RouteLeg[];
+    deepEq(
+      legs(true)[0].rail!.map((p) => [p.under, p.portal]),
+      [
+        [false, true],
+        [true, false],
+        [false, false],
+      ],
+    );
+    eq(legs(false)[0].rail, undefined, 'from further away');
     const st11 = gWalk(legG({ approxStart: 1 }));
     S.journey.steps = [
       { type: 'ride', s: { line: { category: 'S' } }, path: [off(GG[0], -1000, 0), off(GG[0], -1000, 100)], t0: null },
@@ -1056,15 +1074,8 @@ await testAsync(
     const step0 = () => S.journey.steps[0];
 
     await show(); // 1-5: noise, parallel street, approxStart/lastOn, engine down retry, cooldown
-    const whole = wholeLines();
     const sh1 = await runN(16, (k) => fix(k * 6.5, 0, NOW + (k * 6.5) / 1.3));
-    assert(sh1.at(-1)!.done > 50 && whole.length > 1, '1 walked');
-    const again = wholeLines();
-    assert(
-      again.length === whole.length &&
-        again.every((l, i) => l.length === whole[i].length && l.every((p: LngLat, j: number) => p === whole[i][j])),
-      '1 the lines cut where you are, whole again, of the same points',
-    );
+    assert(sh1.at(-1)!.done > 50, '1 walked');
     let t = NOW + 100 / 1.3;
     for (const [e, n] of [
       [105, 40],

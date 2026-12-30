@@ -456,8 +456,8 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(told, [nil], "left off, and not wanted any more")
     }
 
-    /// The longest of the first railway tunnels, ridden from end to end: both maps know it, and only the world in 3D moves the sign of the platform.
-    func testBothMapsKnowARidesTunnelsAndOnlyTheWorldMovesItsSign() async throws {
+    /// The longest of the first railway tunnels, ridden from end to end: the lines have it.
+    func testARidesTunnelsAreFound() async throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "rail-tunnels", withExtension: "txt") ?? Bundle.main.url(
             forResource: "rail-tunnels",
             withExtension: "txt",
@@ -496,20 +496,10 @@ final class LiveSessionTests: XCTestCase {
         app.map.add(layer)
         screen.addSubview(host.view)
         screen.layoutIfNeeded()
-        func sign() -> MapBand? {
-            host.surfaces.lazy.flatMap(\.markers.values).first { $0.marker.id.hasPrefix("sign") }?
-                .marker.band
-        }
         func tunnels() -> Int {
             host.surfaces.lazy.flatMap(\.shapes.values).reduce(0) { $0 + $1.shape.tunnels.count }
         }
-        await until("its platform is on the map") { sign() != nil }
         await until("the tunnel is found") { tunnels() > 0 }
-        XCTAssertEqual(sign(), .stops)
-        host.world = MapHostTests.World("world")
-        app.map.setCamera(zoom: 15.2, duration: 0)
-        await until("the sign makes room") { sign() == .pins }
-        XCTAssertGreaterThan(tunnels(), 0)
         app.map.remove(layer)
     }
 
@@ -1560,20 +1550,15 @@ final class LiveSessionTests: XCTestCase {
         app.map.add(layer)
         screen.addSubview(host.view)
         screen.layoutIfNeeded()
-        func pins()
-            -> [String: Santiago.MapMarker]
-        {
-            Dictionary(host.surfaces.flatMap { $0.markers.values.map(\.marker) }.filter(\.isMovable).map { (
-                $0.id,
-                $0
-            ) }) { a, _ in a }
+        func pins() -> [String: TransitPin] {
+            Dictionary(layer.pins.filter(\.movable).map { ($0.id, $0) }) { a, _ in a }
         }
         await until("the pins are there: \(pins().keys.sorted())") { pins().keys.sorted() == ["end", "start", "via0"] }
         XCTAssertFalse(layer.moved("stop0", to: Town.at(0, 0)))
         let there = Town.at(-900, 300)
         XCTAssertTrue(layer.moved("start", to: there))
         func stands() -> Bool {
-            pins()["start"].map { LiveGeo.distM($0.coordinate, there) < 1 } == true
+            pins()["start"].map { LiveGeo.distM(.init(pair: $0.at), there) < 1 } == true
         }
         await until("it stands there") { stands() }
         await until("no journeys go there") { if case .failed = app.journeys.phase { true } else { false } }
@@ -2616,34 +2601,32 @@ final class LiveSessionTests: XCTestCase {
 
     /// The trip goes on with the phone in the pocket, and the map is open: the way behind them is not drawn, and is right at once when the app is back.
     func testTheWayBehindThemIsNotDrawnInTheBackground() async throws {
-        let map = mapOnScreen(), layer = JourneyMapLayer(app: app, tracking: tracking),
-            world = MapHostTests.World("world")
+        let map = mapOnScreen(), layer = JourneyMapLayer(app: app, tracking: tracking)
         defer { app.map.remove(layer); map.host.view.removeFromSuperview() }
         list("a", in: 5, walk: 300)
         app.location.pretend(fix(Town.at(-300, 0)), heading: 90)
         tracking.start(journeyID: "a")
         app.map.add(layer)
-        map.host.world = world
         await until("the map is at the traveller") { tracking.camera.isHere && off(Town.at(-300, 0)) < 150 }
         // (what is drawn at first has come to its end)
         func settled() async {
-            var was = -1; while was != world
-                .shapes { was = world.shapes; try? await Task.sleep(for: .milliseconds(700)) }
+            var was: JourneyMapParts.Progress?
+            repeat { was = layer.went; try? await Task.sleep(for: .milliseconds(700)) } while was != layer.went
         }
         await settled()
-        let before = world.shapes
+        let before = layer.went
         app.location.pretend(fix(Town.at(-250, 0)), heading: 90)
-        await until("the way behind them is drawn") { world.shapes > before }
+        await until("the way behind them is drawn") { layer.went != before }
         await settled()
         app.map.isBehind = true
-        let was = world.shapes
+        let was = layer.went
         for x in [-200.0, -150, -100] {
             app.location.pretend(fix(Town.at(x, 0)), heading: 90)
             try await Task.sleep(for: .milliseconds(400))
         }
-        XCTAssertEqual(world.shapes, was, "nothing is drawn")
+        XCTAssertEqual(layer.went, was, "nothing is drawn")
         app.map.isBehind = false
-        await until("it is drawn now") { world.shapes > was }
+        await until("it is drawn now") { layer.went != was }
     }
 
     /// Back from the background the map counts as seen a moment before the app may draw: it is where they are at once, and does not glide the whole way.

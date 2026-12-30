@@ -728,8 +728,8 @@ extension LiveVehiclesStore: VehicleSource {
     var showsAtAnyZoom: Bool { only != nil || line != nil || followedKey != nil }
 
     /// The map's own knowledge, once it is read: where the trams halt, and the tunnels.
-    func know(_ stops: StopIndex?, _ tunnels: RailTunnels?) {
-        if let marks = stops?.pack.detail.tramMarks {
+    func know(_ stops: PlatformPack?, _ tunnels: RailTunnels?) {
+        if let marks = stops?.detail.tramMarks {
             layout.bodies.stopMark = { p, line in
                 guard let m = marks["\(Int((p.longitude * 1e5).rounded())),\(Int((p.latitude * 1e5).rounded()))"]?[
                     line
@@ -738,7 +738,7 @@ extension LiveVehiclesStore: VehicleSource {
                 return CLLocationCoordinate2D(latitude: Double(m[1]) / 1e5, longitude: Double(m[0]) / 1e5)
             }
         }
-        sectorsAt = stops?.pack.detail.sectors ?? [:]
+        sectorsAt = stops?.detail.sectors ?? [:]
         if let tunnels { layout.tunnels = tunnels }
     }
 

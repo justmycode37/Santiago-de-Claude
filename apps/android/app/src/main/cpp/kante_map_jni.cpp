@@ -2,6 +2,8 @@
 #include <android/native_window_jni.h>
 #include <cstdint>
 #include <jni.h>
+#include <cstring>
+#include <string>
 
 extern "C" {
 #include "kante_map.h"
@@ -66,6 +68,29 @@ MAP(jboolean, style)(JNIEnv *env, jobject, jlong handle, jstring style) {
     const bool done = kante_map_style(shown(handle)->map, text);
     env->ReleaseStringUTFChars(style, text);
     return done;
+}
+
+// JNI strings use modified UTF-8. Pass layer data (including non-BMP names) as standard UTF-8.
+MAP(jboolean, update)(JNIEnv *env, jobject, jlong handle, jstring channel, jbyteArray json) {
+    std::string data(static_cast<size_t>(env->GetArrayLength(json)), '\0');
+    env->GetByteArrayRegion(json, 0, static_cast<jsize>(data.size()), reinterpret_cast<jbyte *>(data.data()));
+    const char *name = env->GetStringUTFChars(channel, nullptr);
+    if (!name) return false;
+    bool ok = kante_map_update(shown(handle)->map, name, data.c_str());
+    env->ReleaseStringUTFChars(channel, name);
+    return ok;
+}
+
+MAP(jbyteArray, hit)(JNIEnv *env, jobject, jlong handle, jstring channel, jdouble x, jdouble y) {
+    const char *name = env->GetStringUTFChars(channel, nullptr);
+    if (!name) return nullptr;
+    const char *hit = kante_map_hit(shown(handle)->map, name, x, y);
+    env->ReleaseStringUTFChars(channel, name);
+    if (!hit) return nullptr;
+    const jsize size = static_cast<jsize>(std::strlen(hit));
+    jbyteArray out = env->NewByteArray(size);
+    if (out) env->SetByteArrayRegion(out, 0, size, reinterpret_cast<const jbyte *>(hit));
+    return out;
 }
 
 MAP(jboolean, frame)(JNIEnv *, jobject, jlong handle, jdouble now) { return kante_map_frame(shown(handle)->map, now); }

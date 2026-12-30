@@ -8,12 +8,23 @@
     final class MapEngineView: UIView {
         override class var layerClass: AnyClass { CAMetalLayer.self }
 
+        /// The names and the layers' marks (docs/map-engine.md, "Two surfaces"): to be laid over what else is drawn on the ground.
+        let above = Signs()
+        final class Signs: UIView {
+            override class var layerClass: AnyClass { CAMetalLayer.self }
+        }
+
         /// A tap, in points of this view.
         var onTap: (CGPoint) -> Void = { _ in }
         /// The camera has moved.
         var onLook: (KanteMapView) -> Void = { _ in }
 
+        var onTilt: (Bool) -> Void = { _ in }
+        var onPicture: (PictureWatch.Tile, Bool?) -> Void = { _, _ in }
+        var onReady: () -> Void = {}
+        private var ready = false
         private var map: OpaquePointer?
+        private var pending: [String: String] = [:]
         private var style: String
         private(set) var look: KanteMapView
         private var link: CADisplayLink?
@@ -28,6 +39,10 @@
             super.init(frame: .zero)
             isMultipleTouchEnabled = true
             isOpaque = true
+            above.isOpaque = false
+            above.isUserInteractionEnabled = false
+            // (marks and names stand on the land where the map is tilted)
+            update(channel: "land", json: "true")
         }
 
         @available(*, unavailable)
@@ -45,7 +60,7 @@
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            guard bounds.width > 0, bounds.height > 0, window != nil, !hasFailed else { return }
+            guard !isHidden, bounds.width > 0, bounds.height > 0, window != nil, !hasFailed else { return }
             let ratio = traitCollection.displayScale, surface = layer as! CAMetalLayer
             surface.contentsScale = ratio
             if let map {
@@ -60,6 +75,12 @@
                     look
                 )
                 hasFailed = map == nil
+                if map != nil, above.superview != nil {
+                    above.layer.contentsScale = ratio
+                    _ = kante_map_show_above(map, Unmanaged.passUnretained(above.layer).toOpaque())
+                }
+                for (channel, json) in pending { _ = kante_map_update(map, channel, json) }
+                pending.removeAll()
                 kante_map_calm(map, UIAccessibility.isReduceMotionEnabled)
             }
             // (now, not with the next frame: until then the old picture would be stretched)
@@ -93,18 +114,28 @@
 
         // MARK: Frames
 
+        override var isHidden: Bool {
+            didSet {
+                above.isHidden = isHidden
+                if isHidden { link?.isPaused = true } else { setNeedsLayout(); wake() }
+            }
+        }
+
         private func wake() {
-            link?.isPaused = false
+            if !isHidden { link?.isPaused = false }
         }
 
         private func step(to now: Double) {
             guard let map else { return }
-            link?.isPaused = !kante_map_frame(map, now)
+            let again = kante_map_frame(map, now)
+            link?.isPaused = !again
             fetch()
             var x = 0.0, y = 0.0
             while case let what = kante_map_event(map, &x, &y), what != 0 {
                 if what == 1 { onTap(CGPoint(x: x, y: y)) }
+                if what == 3 || what == 4 { onTilt(what == 4) }
             }
+            if !ready, !again, loads.isEmpty { ready = true; onReady() }
             let v = kante_map_view(map)
             if v.lon != look.lon || v.lat != look.lat || v.zoom != look.zoom || v.bearing != look.bearing || v
                 .pitch != look.pitch
@@ -131,17 +162,23 @@
         }
 
         private func load(_ url: URL, for id: UInt32) {
+            let parts = url.deletingPathExtension().pathComponents.suffix(3).compactMap(Int.init)
+            let tile = url.pathExtension == "jpeg" && parts.count == 3 ?
+                PictureWatch.Tile(x: parts[1], y: parts[2], z: parts[0]) : nil
+            if let tile { onPicture(tile, nil) }
             loads[id] = Task { [weak self] in
                 var file: Data?, hasFailed = false
                 do {
                     let (data, answer) = try await URLSession.shared.data(from: url)
-                    let status = (answer as? HTTPURLResponse)?.statusCode ?? 0
+                    // (a file of the app's own has no status: it is there, or reading it throws)
+                    let status = url.isFileURL ? 200 : (answer as? HTTPURLResponse)?.statusCode ?? 0
                     if (200 ..< 300).contains(status), status != 204 { file = data }
                     hasFailed = status >= 500 || status == 429
                 } catch {
-                    hasFailed = true
+                    hasFailed = !url.isFileURL
                 }
                 guard !Task.isCancelled else { return }
+                if let tile { self?.onPicture(tile, file != nil) }
                 self?.answer(id, file, hasFailed: hasFailed)
                 // (it is asked for again some seconds later, which a map at rest would not notice)
                 if hasFailed {
@@ -195,7 +232,37 @@
             wake()
         }
 
+        func update(channel: String, json: String) {
+            guard let map else { pending[channel] = json; return }
+            if kante_map_update(map, channel, json) { wake() }
+        }
+
+        func hit(channel: String, at point: CGPoint) -> String? {
+            guard let map, let value = kante_map_hit(map, channel, point.x, point.y) else { return nil }
+            return String(cString: value)
+        }
+
+        func cancelFingers() {
+            fingers.removeAll()
+            kante_map_finger(map, 3, 0, 0, 0, CACurrentMediaTime())
+        }
+
+        /// Another ground covers the engine's wholly, or other names stand in place of its own.
+        func hide(ground: Bool, names: Bool) {
+            update(channel: "hides", json: "[\(ground), \(names)]")
+        }
+
+        private var lastViewport = ""
+        func viewport(_ edges: UIEdgeInsets, rotate: Bool) {
+            let options = "[[\(edges.left), \(edges.top), \(edges.right), \(edges.bottom)], \(rotate)]"
+            guard options != lastViewport else { return }
+            lastViewport = options
+            update(channel: "viewport", json: options)
+        }
+
         func show(style: String) {
+            guard style != self.style else { return }
+            ready = false
             self.style = style
             _ = kante_map_style(map, style)
             wake()

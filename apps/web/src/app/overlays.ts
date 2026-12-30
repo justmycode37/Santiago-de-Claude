@@ -1,28 +1,13 @@
 // Map view switching (map/satellite), transit global state, overlays, menu controls, and canvas sprites.
-import { map } from './map.ts';
-import {
-  SATELLITE_STYLE_URL,
-  STYLES,
-  STYLE_URL,
-  makeDarkStyle,
-  renderSatellite,
-  roadNumberPlate,
-} from '../map-style.ts';
+import { engine, map } from './map.ts';
+import { SATELLITE_STYLE_URL, STYLES, STYLE_URL, renderSatellite } from '../map-style.ts';
 import { fetchStyleWithTiles } from '../tilejson.ts';
 import { currentTheme, onThemeChange, pageBg, root, setTheme, themeChoice, themeMeta, type Theme } from '../theme.ts';
 import { defineKey, flagKey } from '../store.ts';
 import { showBarView, startMapBar } from './map-bar.ts';
 import { showLoadFailed, showToast } from '../toast.ts';
-import {
-  EMPTY_FC,
-  PLATFORM_FC,
-  PLATFORM_MIN_ZOOM,
-  platformLayers,
-  platformsOnMap,
-  startPlatforms,
-  startPlatformsIfKept,
-} from './platforms.ts';
-import { ROUTE_FC, WALK, routeLayers, transitView } from './journey-map.ts';
+import { startPlatforms, startPlatformsIfKept } from './platforms.ts';
+import { transitView } from './journey-map.ts';
 import { journey } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS, type MapOverlay } from '../extensions/slots.ts';
@@ -79,8 +64,6 @@ const VIEW_KEY = defineKey<MapView>('mapView', {
 });
 const ON_KEY = flagKey('eventsOn'),
   GROUP_ORDER = MAP_LAYERS.GROUPS.map((g) => g.key);
-const TRANSIT_HIDE =
-  /^(building|boundary|contour|hillshade|scree|hachure|public_transport|.*_public_transport|construct|landuse|pattern_landcover)/;
 export let mapView: MapView = VIEW_KEY.get();
 const S = {
   displayView: mapView,
@@ -120,17 +103,12 @@ function loadNormal(): Promise<void> {
     fresh = () => fetchStyleWithTiles(STYLE_URL);
   window.EARLY_STYLE = undefined;
   return (S.normLoad ||= Promise.all([early ? early.catch(fresh) : fresh(), loadLook()])
-    .then(
-      ([s]) =>
-        void ([STYLES.light, STYLES.dark] = own13
-          ? [own13.groundStyle(s, false), own13.groundStyle(s, true)]
-          : [s, makeDarkStyle(s)]),
-    )
+    .then(([s]) => void ([STYLES.light, STYLES.dark] = [s, { ...s, name: 'dark' }]))
     .catch(clearOnFail('normLoad')));
 }
 const loadSatellite = (): Promise<maplibregl.StyleSpecification> =>
   (S.satLoad ||= Promise.all([fetchStyleWithTiles(SATELLITE_STYLE_URL), loadLook()])
-    .then(([st]) => (S.satStyle = own13?.photoStyle(st) ?? st))
+    .then(([st]) => (S.satStyle = st))
     .catch(clearOnFail('satLoad')));
 const showView = () => (
   (root.dataset.mapView = mapView),
@@ -146,36 +124,14 @@ const wanted = (): typeof S.shown =>
 function styleNow(): maplibregl.StyleSpecification | null {
   const want = wanted();
   if (!want) return null;
-  const { base, theme } = want,
-    style = structuredClone(base);
-  Object.assign(style.sources, {
-    platforms: { type: 'geojson', data: platformsOnMap ? PLATFORM_FC : EMPTY_FC, maxzoom: PLATFORM_MIN_ZOOM },
-    route: { type: 'geojson', data: ROUTE_FC, tolerance: 0.8 },
-  });
-  for (const o of SLOTS.list('map.overlays'))
-    try {
-      Object.assign(style.sources, o.sources?.() ?? {});
-    } catch (e) {
-      console.error(e);
-    }
+  const style = structuredClone(want.base);
   style.state = { ...style.state, transit: { default: transitView } };
-  for (const l of style.layers)
-    if (l.layout?.visibility !== 'none' && (l.type === 'symbol' || TRANSIT_HIDE.test(l.id)))
-      l.layout = { ...l.layout, visibility: ['case', ['global-state', 'transit'], 'none', 'visible'] };
-  const route = routeLayers(theme),
-    firstSymbol = style.layers.findIndex((l) => l.type === 'symbol');
-  style.layers.splice(firstSymbol < 0 ? style.layers.length : firstSymbol, 0, ...route.below);
-  style.layers.push(
-    ...SLOTS.render('map.overlays', (o) => o.layers?.(theme) ?? null).flat(),
-    ...platformLayers(),
-    ...route.above,
-  );
-  own13?.finish(style, theme === 'dark');
-  return (terrainStyle(style, theme === 'dark', base === S.satStyle), style);
+  return (terrainStyle(style), style);
 }
 const applyMapTheme = (diff: boolean) =>
   ((want, style) => {
     if (!style) return;
+    engine.setStyle(want?.base === S.satStyle ? 'satellite' : want!.theme);
     map.setStyle(style, { diff: diff && !!S.shown });
     S.shown = want;
     if (S.late) (S.late = false), map.once('idle', restoreOverlays);
@@ -212,7 +168,7 @@ function revealSatellite() {
   if (S.displayView === 'satellite' && S.satStyle && S.shown?.base === S.satStyle) return Promise.resolve();
   const controller = new AbortController();
   satClass(true);
-  const ready = renderSatellite(map, loadSatellite, () => drawIfChanged('satellite'), controller.signal)
+  const ready = renderSatellite(map, loadSatellite, () => drawIfChanged('satellite'), controller.signal, engine)
     .catch((e: unknown) => (!controller.signal.aborted && drawIfChanged('map'), Promise.reject(e)))
     .finally(() => S.satRender?.controller === controller && ((S.satRender = null), satClass(false)));
   return (S.satRender = { controller, ready }).ready;
@@ -393,12 +349,6 @@ const GLYPH_MAP: Record<string, string> = {
   lift: 'cable',
   funicular: 'funicular',
 };
-const CONN_PATH: Record<string, string> = {
-  lift: 'M2-5h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1ZM6-4v8',
-  stairs: 'M0 4h3v-3h3v-3h3v-3',
-  ramp: 'M0 4h2l7-7h3',
-  escalator: 'M0 4h2l7-7h3M0 1h2l7-7h3',
-};
 export const vehicleGlyph = (mode: string) => GLYPH_MAP[mode] || 'bus';
 const DRAW: Record<string, (p: string[], dark: boolean) => Sprite | null> = {
   vh: ([, glyph, bgH, fgH, label = '', ex], dark) => {
@@ -427,63 +377,6 @@ const DRAW: Record<string, (p: string[], dark: boolean) => Sprite | null> = {
               : op.length === 3 && disc(c, ...op, fg);
     });
   },
-  sg: (p, dark) => {
-    const label = p[2] || '',
-      noun = p.length > 4 ? p[3] : '',
-      h = 38,
-      m = 6,
-      sh: Shadow = [6, 2, 'rgba(8,12,24,.4)'];
-    const bg = dark ? '#F2F3F5' : INK,
-      ink = dark ? INK : '#FFFFFF',
-      out = dark ? '#0B0D10' : '#FFFFFF';
-    if (!label)
-      return makeSprite(44, 44, (c) =>
-        (
-          [
-            [16, out, sh],
-            [14.4, bg],
-            [5.76, WALK],
-          ] as const
-        ).forEach(([r, col, s]) => disc(c, 22, 22, r, col, 0, s)),
-      );
-    const f1 = `800 21px ${FONT}`,
-      f2 = `600 11px ${FONT}`,
-      tw = textW(label, f1),
-      nw = noun ? textW(noun, f2) + 6 : 0,
-      w = Math.max(h, tw + nw + 18);
-    const cy = m + (h - 4.5) / 2 + 0.5,
-      x = m + (w - tw - nw) / 2;
-    return makeSprite(w + m * 2, h + m * 2, (c) => {
-      pill(c, m - 1.5, m - 1.5, w + 3, h + 3, 8.5, out, 0, sh);
-      pill(c, m, m, w, h, 7, bg);
-      c.clip();
-      Object.assign(c, { fillStyle: WALK }).fillRect(m, m + h - 4.5, w, 4.5);
-      if (noun) drawText(c, noun, x, cy + 0.5, f2, ink);
-      drawText(c, label, x + nw, cy, f1, ink);
-    });
-  },
-  lv: (p, dark) => {
-    const up = p[1] === 'u',
-      label = p[2] || '',
-      conn = p.length > 4 ? p[3] : '',
-      font = `700 13px ${FONT}`,
-      g = conn ? 14 : 0;
-    const h = 21,
-      m = 3,
-      fg = dark ? '#F2F3F5' : INK,
-      ax = m + g + 9,
-      cy = m + h / 2,
-      w = textW(label, font) + g + 25;
-    return makeSprite(w + m * 2, h + m * 2, (c) => {
-      pill(c, m, m, w, h, h / 2, dark ? '#23272E' : '#FFFFFF', 0, [4, 1]);
-      pill(c, m + 0.75, m + 0.75, w - 1.5, h - 1.5, (h - 1.5) / 2, fg, 1.5);
-      drawText(c, label, ax + 8, cy + 0.5, font, fg);
-      c.translate(m + 5, cy);
-      if (CONN_PATH[conn]) stroke(c, CONN_PATH[conn], fg, 2);
-      c.translate(ax - m - 5, 0);
-      stroke(c, up ? 'M0 5V-5M-4-1L0-5 4-1' : 'M0-5V5M-4 1L0 5 4 1', fg, 2);
-    });
-  },
   pl: ([, g, colName], dark) => {
     const path = MAP_LAYERS.GLYPHS[g],
       col = MAP_LAYERS.COLORS[colName as MapColorName];
@@ -499,27 +392,13 @@ const DRAW: Record<string, (p: string[], dark: boolean) => Sprite | null> = {
           stroke(c, path, col.ink, 2.5);
         });
   },
-  arr: () =>
-    makeSprite(9, 9, (c) => Object.assign(c, { fillStyle: INK }).fill(new Path2D('M1.2 1L8 4.5 1.2 8 2.8 4.5Z'))),
-  pin: () =>
-    makeSprite(26, 26, (c) =>
-      (
-        [
-          [9, '#FFFFFF', 0, SH],
-          [5.5, INK, 4],
-        ] as const
-      ).forEach(([r, col, lw, sh]) => disc(c, 13, 13, r, col, lw, sh)),
-    ),
 };
 const drawCanvasSprite = (id: string, p = id.split('|'), dark = p[p.length - 1] === 'dark') =>
   own13?.sign13(p, dark) ?? DRAW[p[0]]?.(p, dark) ?? null;
 const canvases = new Map<string, Sprite | null>();
 export function spriteImage(id: string): Sprite | null {
   if (canvases.has(id)) return canvases.get(id)!;
-  const rn = id.startsWith('rn|') ? roadNumberPlate(id) : null;
-  const out = rn
-    ? { img: makeSprite(rn.data.width, rn.data.height, (c) => c.putImageData(rn.data, 0, 0), 1).img, ratio: rn.ratio }
-    : drawCanvasSprite(id);
+  const out = drawCanvasSprite(id);
   if (canvases.size > 500) canvases.clear();
   return canvases.set(id, out).get(id)!;
 }
@@ -536,6 +415,16 @@ function retryNormal(wait = 2000) {
   };
   const timer = setTimeout(again, wait);
   addEventListener('online', again);
+}
+const GROUND_MS = 3000;
+/** Once the engine has drawn the ground (the overlay rests before that), or cannot get its tiles in time. */
+function groundIn(then: () => void) {
+  let timer = 0;
+  const look = () => engine.covered && end(),
+    end = () => (clearTimeout(timer), map.off('render', look), then());
+  if (engine.covered) return then();
+  timer = window.setTimeout(end, GROUND_MS);
+  map.on('render', look); // (the overlay draws once more when the ground is there: map-engine/production.ts)
 }
 export function startMapView() {
   followPicture(() => !!S.shown);
@@ -560,7 +449,9 @@ export function startMapView() {
   const show = () => (
     S.shown ? map.triggerRepaint() : applyMapTheme(false),
     startPlatformsIfKept(),
-    map.once('idle', () => (void keepPicture(currentTheme(), S.displayView).catch(() => {}), done(true)))
+    map.once('idle', () =>
+      groundIn(() => (void keepPicture(currentTheme(), S.displayView).catch(() => {}), done(true))),
+    )
   );
   first.then(show, () => (S.shown ? show() : ((S.late = true), done(false), retryNormal())));
   attr(themeMeta, 'content', pageBg());
@@ -647,13 +538,8 @@ export function start() {
   );
   startTopics();
   syncButton();
-  let styled: MapOverlay[] = [];
   SLOTS.onChange('map.overlays', () => {
     syncButton();
-    const now = SLOTS.list('map.overlays').filter((o) => o.sources || o.layers);
-    if (now.length !== styled.length || now.some((o, i) => o !== styled[i]))
-      restyle(now.length > styled.length && styled.every((o, i) => o === now[i]));
-    styled = now;
     refreshOverlays();
   });
   map.setMissingStyleImageResolver(
@@ -661,14 +547,9 @@ export function start() {
       void (
         !map.hasImage(id) &&
         ((img) => img && map.addImage(id, img.data, { pixelRatio: img.ratio }))(
-          id.startsWith('rn|')
-            ? roadNumberPlate(id)
-            : id.startsWith('dark|')
-              ? (own13?.darkSign(id.slice(5)) ?? null)
-              : ((s) =>
-                  s && { data: s.img.getContext('2d')!.getImageData(0, 0, s.img.width, s.img.height), ratio: s.ratio })(
-                  drawCanvasSprite(id),
-                ),
+          ((s) => s && { data: s.img.getContext('2d')!.getImageData(0, 0, s.img.width, s.img.height), ratio: s.ratio })(
+            drawCanvasSprite(id),
+          ),
         )
       ),
   );

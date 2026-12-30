@@ -22,3 +22,5 @@ rm -rf "$out" && mv "$tmp" "$out"
 [[ -s ../client/program/kante_client_bg.wasm ]] || {
   echo "no engine/client/program/kante_client_bg.wasm was made" >&2; exit 1
 }
+# The website consumes both programs. Keep their generated bindings in lockstep.
+../client/build-map.sh

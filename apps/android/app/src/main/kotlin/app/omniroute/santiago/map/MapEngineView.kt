@@ -41,6 +41,8 @@ class MapEngineView(
     context: Context,
     private var style: String,
     private var look: MapEngineLook,
+    private val onGesture: () -> Unit = {},
+    private val onFailure: () -> Unit = {},
     private val onTap: (x: Float, y: Float) -> Unit = { _, _ -> },
     private val onLook: (MapEngineLook) -> Unit = {},
 ) : SurfaceView(context), SurfaceHolder.Callback {
@@ -51,6 +53,9 @@ class MapEngineView(
     // ---- Of the map's thread alone ----
     private var map = 0L
     private var isDue = false
+    private var visible = false
+    private var active = true
+    private val pending = mutableMapOf<String, String>()
     private val calls = HashMap<Int, Call>()
     private val what = IntArray(2)
     private val place = DoubleArray(2)
@@ -71,11 +76,17 @@ class MapEngineView(
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         // (waited for: a surface without its first picture is black)
         wait {
+            visible = true
             val (w, h) = width / density to height / density
             if (map == 0L) {
                 map = MapEngineLibrary.open(surface, w, h, density, style, look.numbers())
-                if (map == 0L) return@wait
+                if (map == 0L) {
+                    post { onFailure() }
+                    return@wait
+                }
                 MapEngineLibrary.calm(map, isCalm)
+                pending.forEach { (channel, json) -> MapEngineLibrary.update(map, channel, json.encodeToByteArray()) }
+                pending.clear()
             } else {
                 MapEngineLibrary.resize(map, w, h, density)
                 MapEngineLibrary.showOn(map, surface)
@@ -86,7 +97,10 @@ class MapEngineView(
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         // (it is gone when this returns)
-        wait { if (map != 0L) MapEngineLibrary.showOn(map, null) }
+        wait {
+            visible = false
+            if (map != 0L) MapEngineLibrary.showOn(map, null)
+        }
     }
 
     private fun wait(work: () -> Unit) {
@@ -116,19 +130,20 @@ class MapEngineView(
     // ---- Frames ----
 
     private fun wake() {
-        if (isDue || map == 0L) return
+        if (isDue || map == 0L || !visible || !active) return
         isDue = true
         Choreographer.getInstance().postFrameCallback(onFrame)
     }
 
     private fun frame(now: Double) {
         isDue = false
-        if (map == 0L) return
+        if (map == 0L || !visible || !active) return
         val goesOn = MapEngineLibrary.frame(map, now)
         fetch()
         while (true) {
             val event = MapEngineLibrary.event(map, place)
             if (event == 0) break
+            if (event == 2) post { onGesture() }
             if (event == TAP) {
                 val (x, y) = (place[0] * density).toFloat() to (place[1] * density).toFloat()
                 post { onTap(x, y) }
@@ -223,14 +238,43 @@ class MapEngineView(
         }
     }
 
+    fun update(channel: String, json: String) {
+        draws.post {
+            if (map == 0L) pending[channel] = json
+            else if (MapEngineLibrary.update(map, channel, json.encodeToByteArray())) wake()
+        }
+    }
+
+    fun hit(channel: String, x: Float, y: Float): String? {
+        var result: ByteArray? = null
+        wait { if (map != 0L) result = MapEngineLibrary.hit(map, channel, x / density, y / density) }
+        return result?.decodeToString()
+    }
+
+    fun running(on: Boolean) {
+        draws.post {
+            active = on
+            if (on) wake()
+        }
+    }
+
     fun show(style: String) = draws.post {
+        if (this.style == style) return@post
         this.style = style
         if (map != 0L) MapEngineLibrary.style(map, style)
         wake()
     }
 
     /** [seconds]: 0: at once. */
-    fun go(to: MapEngineLook, seconds: Double = 0.0) = tell { MapEngineLibrary.go(map, to.numbers(), seconds) }
+    fun go(to: MapEngineLook, seconds: Double = 0.0) {
+        draws.post {
+            if (map == 0L) look = to
+            else {
+                MapEngineLibrary.go(map, to.numbers(), seconds)
+                wake()
+            }
+        }
+    }
 
     fun tilt(on: Boolean) = tell { MapEngineLibrary.tilt(map, on) }
 

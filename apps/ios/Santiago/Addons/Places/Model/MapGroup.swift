@@ -101,6 +101,20 @@ nonisolated enum PlaceGlyph {
         table[glyph] ?? "mappin"
     }
 
+    /// …and back, for what has only a symbol. Outlined ones have the same glyph; one that has none is a pin.
+    static func name(ofSymbol symbol: String) -> String {
+        others[symbol] ?? names[symbol] ?? names[symbol + ".fill"] ?? "pin"
+    }
+
+    private static let names = Dictionary(table.map { ($1, $0) }) { a, b in min(a, b) }
+    /// Symbols of the search and of events that no kind of place has.
+    private static let others = [
+        "building.2": "city", "mountain.2": "mountain", "water.waves": "waves", "leaf": "tree", "house": "home",
+        "house.fill": "home", "dumbbell": "weights", "figure.run": "weights", "binoculars": "star", "eye": "star",
+        "theatermasks": "star", "snowflake": "icecream", "tent": "shelter", "bubble.left": "people",
+        "scalemass": "sign", "figure.stand.dress.line.vertical.figure": "wc",
+    ]
+
     private static let table: [String: String] = [
         "calendar": "calendar", "wc": "toilet.fill", "drop": "drop.fill", "cross": "cross.fill",
         "hospital": "cross.case.fill",

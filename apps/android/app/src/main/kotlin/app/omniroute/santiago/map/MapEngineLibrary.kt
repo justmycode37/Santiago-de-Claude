@@ -29,6 +29,10 @@ internal object MapEngineLibrary {
 
     external fun style(map: Long, style: String): Boolean
 
+    external fun update(map: Long, channel: String, json: ByteArray): Boolean
+
+    external fun hit(map: Long, channel: String, x: Double, y: Double): ByteArray?
+
     external fun frame(map: Long, now: Double): Boolean
 
     external fun ask(map: Long, what: IntArray): String?

@@ -2,8 +2,6 @@
 // journey-map rail tunnels, ski-season, categories, trip-ends, pins, location outside CH & search labels.
 import fs from 'node:fs';
 import { mock } from 'node:test';
-import { GeoJSONVT } from '@maplibre/geojson-vt';
-import { featureFilter, type FilterSpecification } from '@maplibre/maplibre-gl-style-spec';
 import { gzipSync } from 'node:zlib';
 import { Mode } from '../src/kante-api.ts';
 import { packPlatforms } from '../src/platform-pack.ts';
@@ -120,7 +118,7 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
       ['engine.ts', { KANTE: {} }, SRC_URL],
       ['engine-journey.ts', { KanteJourney: {}, ridesOf: () => '' }, SRC_URL],
       ['map.ts', { map: { getZoom: () => 13, jumpTo: nothing } }],
-      ['search.ts', { destMarker: marker, startMarker: marker, inputs: {} }],
+      ['search.ts', { destMarker: { show: nothing }, startMarker: { show: nothing }, inputs: {} }],
       [
         'location.ts',
         { hereNow: () => null, hereLately: () => null, onceHere: (go: () => void) => go(), whenLocated: () => located },
@@ -921,7 +919,6 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       [edge + 0.001, 46.95],
     ];
   const journeyRailParts = new WeakMap<LngLat[], { under: boolean }[]>(),
-    feature = { properties: { kind: 'ride' } },
     events = new Map<string, (e?: unknown) => void>();
   let scheduled: (() => void) | undefined,
     writes = 0,
@@ -948,7 +945,6 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       projection: {},
     },
     getBounds: () => ({ getWest: () => 7.43, getEast: () => 7.45, getSouth: () => 46.94, getNorth: () => 46.96 }),
-    getSource: () => ({ setData: () => writes++ }),
     querySourceFeatures: () =>
       tiles.flatMap((t) => {
         const out: ReturnType<typeof rail>[] = [];
@@ -966,134 +962,23 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
             'state.ts',
             {
               searchState: {},
+              tracking: {},
               journey: { steps: [{ type: 'ride', path, stops: [], s: { legs: [{ line: { mode: Mode.TRAM } }] } }] },
             },
           ],
-          ['journey-steps.ts', { journeyRailParts, stepFeatures: () => [feature] }],
+          ['journey-steps.ts', { journeyRailParts, routeLegs: () => [{ step: 0, kind: 'ride', path }] }],
+          ['transit.ts', { transit: (key: string) => void (key === 'route' && writes++) }],
+          ['station-walk.ts', { s3Plan: () => null }],
           ['settings.ts', { SETTINGS: { prefs: () => ({ stations3dMap: true }), onChange: () => 0 } }, SRC_URL],
         ],
         async () => {
-          const { setRoute, routeLayers, refreshRouteHighlight, TUNNEL_OPACITY, TUNNEL_FEATHER } = await import(
-            new URL('journey-map.ts?t6', APP_URL).href
-          );
+          const { setRoute } = await import(new URL('journey-map.ts?t6', APP_URL).href);
           const flush = () => {
             const fn = scheduled;
             scheduled = undefined;
             fn?.();
           };
-          const painted = new Map<string, unknown>();
-          Object.assign(map, {
-            getLayer: () => ({}),
-            getPitch: () => 0,
-            setPaintProperty: (id: string, prop: string, val: unknown) => painted.set(`${id}:${prop}`, val),
-            setGlobalStateProperty: nothing,
-          });
-          // Tunnel layers: no casing in deep tunnels, solid pale soft-rimmed line with portal fade.
-          for (const theme of ['light', 'dark'] as const) {
-            const below = routeLayers(theme).below,
-              by = (id: string) =>
-                below.find((l: { id: string }) => l.id === id) as {
-                  id: string;
-                  filter?: unknown;
-                  layout?: Record<string, unknown>;
-                  paint?: Record<string, unknown>;
-                };
-            const casing = by('route-ride-casing'),
-              casingUnder = by('route-ride-casing-under'),
-              tunnel = by('route-ride-tunnel'),
-              ride = by('route-ride');
-            assert(
-              below.indexOf(casing as never) < below.indexOf(casingUnder as never) &&
-                below.indexOf(casingUnder as never) < below.indexOf(tunnel as never) &&
-                below.indexOf(tunnel as never) < below.indexOf(ride as never),
-              `${theme}: tunnel draws over fading casing and under surface ride`,
-            );
-            assert(JSON.stringify(casingUnder.filter).includes('"deep"'), `${theme}: deep tunnels skip casing`);
-            assert(!('line-dasharray' in (tunnel.paint ?? {})), `${theme}: no dashes in tunnel`);
-            const blur = tunnel.paint?.['line-blur'] as unknown[];
-            assert(
-              Array.isArray(blur) && blur[0] === 'interpolate' && JSON.stringify(blur).includes('"deep"'),
-              `${theme}: soft rim blur uses top-level zoom interpolate`,
-            );
-            assert(
-              JSON.stringify(tunnel.paint?.['line-opacity']).includes(String(1 - TUNNEL_OPACITY)) &&
-                TUNNEL_FEATHER === 0.25,
-              `${theme}: pale tunnel opacity and soft rim ratio`,
-            );
-          }
-          refreshRouteHighlight();
-          assert(
-            JSON.stringify(painted.get('route-ride-tunnel:line-opacity')).includes('"deep"') &&
-              JSON.stringify(painted.get('route-ride-casing-under:line-opacity')).includes('"deep"'),
-            'refreshRouteHighlight preserves deep portal fade on tunnel & casing',
-          );
-          const { tunnelRampSlices } = await import(new URL('live-lines.ts', SRC_URL).href);
-          const longTunnel: LngLat[] = [
-            [7.44, 46.95],
-            [7.44 + 0.005, 46.95],
-          ];
-          const both = tunnelRampSlices(longTunnel, true, true);
-          assert(
-            both.length > 10 &&
-              both[0].deep > 0 &&
-              both[0].deep < 0.05 &&
-              both.some((s: { deep: number }) => s.deep === 1) &&
-              both.at(-1)!.deep > 0 &&
-              both.at(-1)!.deep < 0.05,
-            'tunnelRampSlices fades smoothly at both portals and holds deep=1 inside',
-          );
-          for (let k = 1; k < both.length; k++)
-            assert(
-              both[k].coords[0][0] === both[k - 1].coords.at(-1)![0] &&
-                both[k].coords[0][1] === both[k - 1].coords.at(-1)![1],
-              'adjacent ramp slices meet cleanly',
-            );
-          const closed = tunnelRampSlices(longTunnel, false, false);
-          assert(closed.length === 1 && closed[0].deep === 1, 'no surface portal: single deep=1 stretch');
-          const shortTunnel: LngLat[] = [
-            [7.44, 46.95],
-            [7.44 + 0.00025, 46.95],
-          ];
-          const shortSlices = tunnelRampSlices(shortTunnel, true, true);
-          assert(
-            shortSlices.length >= 2 && shortSlices.every((s: { deep: number }) => s.deep > 0 && s.deep < 0.5),
-            'short underpass dips smoothly without jumping to 1',
-          );
-          // Through MapLibre's tiler: at no zoom is a stretch missing, or drawn twice.
-          const { tunnelPieces } = await import(new URL('live-lines.ts', SRC_URL).href);
-          const tunnelFilter = routeLayers('light').below.find((l: { id: string }) => l.id === 'route-ride-tunnel')
-              .filter as FilterSpecification,
-            drawnIn = featureFilter(tunnelFilter, 'layers[0].filter');
-          for (const lon of [0.0002, 0.0008, 0.005]) {
-            const line: LngLat[] = [
-              [7.4401, 46.9501],
-              [7.4401 + lon, 46.9501],
-            ];
-            const pieces = tunnelPieces(line, true, true) as { coords: LngLat[]; deep: number; tier?: string }[];
-            const index = new GeoJSONVT(
-              {
-                type: 'FeatureCollection',
-                features: pieces.map(({ coords, ...rest }) => ({
-                  type: 'Feature' as const,
-                  properties: { kind: 'ride', step: 0, under: true, ...rest },
-                  geometry: { type: 'LineString' as const, coordinates: coords },
-                })),
-              },
-              { maxZoom: 18, extent: 8192, tolerance: 0.8 * 16, buffer: 0 }, // (as MapLibre asks for it, but without the border tiles share)
-            );
-            for (let z = 12; z <= 17; z++) {
-              const n = 2 ** z,
-                xs = line.map(([x]) => ((x + 180) / 360) * n),
-                y = Math.floor(((1 - Math.asinh(Math.tan((46.9501 * Math.PI) / 180)) / Math.PI) / 2) * n);
-              let units = 0;
-              for (let x = Math.floor(xs[0]); x <= Math.floor(xs[1]); x++)
-                for (const f of index.getTile(z, x, y)?.features ?? [])
-                  if (drawnIn.filter({ zoom: z }, { type: 2, properties: f.tags } as never))
-                    for (const part of f.geometry as [number, number][][])
-                      units += Math.abs(part.at(-1)![0] - part[0][0]);
-              near(units, (xs[1] - xs[0]) * 8192, 3, `zoom ${z}, ${Math.round(lon * 76000)} m`);
-            }
-          }
+          Object.assign(map, { getStyle: () => null });
           setRoute([{ type: 'ride', path, stops: [], s: { legs: [{ line: { mode: Mode.TRAM } }] } }]);
           flush();
           eq(writes, 1);
@@ -1565,14 +1450,12 @@ await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', asyn
           'search.ts',
           {
             PIN_ART: () => '',
-            destMarker: {},
             form: fakeEl(),
             inputs: {},
-            startMarker: {},
             toks: { from: fakeEl(), via: fakeEl(), to: fakeEl() },
           },
         ],
-        ['search-pins.ts', { pins: {} }],
+        ['transit.ts', { holdsPin: () => false, onEndMoved: nothing, start: nothing }],
         ['platforms.ts', { platformPopup: new Popup() }],
         ['journey-map.ts', { journeyEl: fakeEl() }],
         [
@@ -2244,7 +2127,8 @@ await testAsync(
     );
     let asked = 0,
       up = false,
-      early = 0;
+      early = 0,
+      packs = 0;
     const window = { EARLY_PLATFORMS: Promise.reject(new Error('early')) as Promise<Response> | null };
     window.EARLY_PLATFORMS!.catch(() => {
       early++;
@@ -2273,8 +2157,10 @@ await testAsync(
               'platforms.ts',
               {
                 'toast.ts': { showToast: (m: string) => toasts.push(m) },
+                'dom.ts': { serviceUnavailable: nothing }, // (platform-store.ts)
+                'transit.ts': { transit: (key: string) => void (key === 'pack' && packs++) },
                 'state.ts': { popup, placeView: {} },
-                'map.ts': { map: { on: nothing, getZoom: () => 10 } },
+                'map.ts': { map: { on: nothing, once: nothing, getZoom: () => 10 } },
               },
               ['platform-pack.ts', 'util.ts', 'steady-fetch.ts', 'platform-store.ts'],
             ),
@@ -2320,7 +2206,7 @@ await testAsync(
             eq([asked, P.PLATFORMS.size, P.PLATFORMS.get('8507000')?.name], [12, 1, 'Bern'], 'back online');
             win.emit('online');
             await P.startPlatforms();
-            eq(asked, 12, 'loaded once');
+            eq([asked, packs], [12, 1], 'loaded once, and sent to the map once');
           },
         ),
     );
@@ -2580,9 +2466,10 @@ async function withMapStart(early: Promise<unknown>, fn: (r: ReturnType<typeof r
         withMocks(
           stubsFor('overlays.ts', {
             'map.ts': {
+              engine: { setStyle: nothing },
               map: {
-                setStyle: (s: { name: string; sources: object }, o: { diff: boolean }) =>
-                  rig.drawn.push([s.name, 'route' in s.sources, o.diff]),
+                setStyle: (s: { name: string; state: object }, o: { diff: boolean }) =>
+                  rig.drawn.push([s.name, 'transit' in s.state, o.diff]),
                 once: (_e: string, f: () => void) => rig.idle.push(f),
                 triggerRepaint: nothing,
                 getContainer: () => ({ classList: fakeClassList() }),
@@ -2592,7 +2479,6 @@ async function withMapStart(early: Promise<unknown>, fn: (r: ReturnType<typeof r
               STYLES: { light: null, dark: null },
               STYLE_URL: 'map',
               SATELLITE_STYLE_URL: 'satellite',
-              makeDarkStyle: () => style('dark'),
             },
             'tilejson.ts': {
               fetchStyleWithTiles: (url: string) => {
@@ -2619,13 +2505,8 @@ async function withMapStart(early: Promise<unknown>, fn: (r: ReturnType<typeof r
                 render: (_s: string, f: (o: { update(): void }) => void) => (f({ update: () => rig.restored++ }), []),
               },
             },
-            'platforms.ts': {
-              platformLayers: () => [],
-              platformsOnMap: false,
-              startPlatforms: nothing,
-              startPlatformsIfKept: nothing,
-            },
-            'journey-map.ts': { ROUTE_FC: {}, routeLayers: () => ({ below: [], above: [] }), transitView: false },
+            'platforms.ts': { startPlatforms: nothing, startPlatformsIfKept: nothing },
+            'journey-map.ts': { transitView: false },
             'terrain.ts': { terrainStyle: nothing },
             'map-layers.ts': { MAP_LAYERS: { GROUPS: [] } },
             'layers.ts': { LAYERS: { kind: () => any } },

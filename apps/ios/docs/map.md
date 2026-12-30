@@ -13,7 +13,7 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapShape.swift` | Lines, areas, circles and tiles on the ground |
 | `MapTiles.swift` | Picture tiles of a web map |
 | `MapGround.swift` | A sheet of the map that a layer draws on by itself, frame by frame |
-| `VehicleArt.swift` | A vehicle's parts and badge; the parts from above are the real ones (`VehicleTops`, [vehicles.md](vehicles.md)) |
+| `Layers/VehicleLayer.swift` | What the map's engine is told of the vehicles ([map-engine.md](../../../docs/map-engine.md#vehicles)); it draws them |
 | `MapDraw.swift` | The app's own pins, boards and signs as `MapIcon`s |
 | `MapHost.swift` | The view itself: gestures, camera, diffing, names |
 | `MapCanvas.swift` | The views: MapLibre's, the board with the markers over it, who the map is from |
@@ -22,9 +22,9 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapPictures.swift`, `NameRoom.swift` | Pictures the style asks for that are ours; the room our names take from swisstopo's |
 | `MapKeep.swift` | What is kept for where there is no network |
 | `WhereYouAre.swift` | The traveller's dot |
-| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `JourneyMapDrawing`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
+| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `JourneyMapDrawing`, `TransitLeg`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
 | `StopStore.swift` | The stops of the timetable, `app.stops` |
-| `Layers/` | Stops and platforms, the journey, places and events, live vehicles, search pins |
+| `Layers/` | `TransitLayer`: stops, places, events and search pins as the engine gets them; the journey; levels; live vehicles |
 
 ## What the map shows
 
@@ -182,10 +182,8 @@ A line with an outline is two shapes, the outline with the lower `order`. `dash`
 works it out from kilometres): the way behind you and the way ahead are two shapes of one line, and as you go only their `trim`
 changes. A dynamic `UIColor` follows light and dark.
 
-A followed journey is told every second where the traveller is. `JourneyMapDrawing` reads its ways and looks for its stops along them once,
-until they are others, and moves the `trim` by no less than two points on the screen. While the world in 3D covers the flat map, a shape's new
-way goes to MapLibre only when the flat map is seen again (`PlacedShape.isBehind`). The stops, boards and names are gone through when one of
-them is passed, not with the line.
+A journey is drawn by the map's engine ([map-engine.md](../../../docs/map-engine.md#the-travellers-layer)): `JourneyMapLayer` sends its legs (`TransitLeg`) once, and then only how far the traveller is.
+The world in 3D draws the line on its own ground, from the shapes with `flows`; there the engine leaves it out (`laid`).
 
 ### What lies on top
 
@@ -201,7 +199,7 @@ is that near. Of two alike the upper one, then the one whose middle is nearer. A
 
 ### A pin in the hand
 
-A long press on a marker with `isMovable` takes hold of it (`MapHost.lift`, `Haptic.lift`): larger, over the others, its foot 28 points above where it was taken, as nobody sees through a finger. The map stays
+A long press on what a layer gives a `grip` of takes hold of it (`MapHost.lift`, `Haptic.lift`): larger, over the others, its foot 28 points above where it was taken, as nobody sees through a finger. The map stays
 still under it, and whatever its layer draws meanwhile leaves it there. Let go, the layer is asked (`moved(_:to:)`): it stays, or glides back. It also goes back where it was held and not moved, or let go over
 the sheet or off the free part of the map. VoiceOver has no such gesture: what it moves has to be changed in another way too.
 
@@ -211,33 +209,29 @@ planned again from there.
 
 ## Vehicles
 
-`VehicleLayer` draws what a `VehicleSource` knows; `LiveVehiclesStore` is one. The source says which vehicles there are, the
+`VehicleLayer` tells [the map's engine](../../../docs/map-engine.md#vehicles) what a `VehicleSource` knows; `LiveVehiclesStore` is one. The engine draws it. The source says which vehicles there are, the
 engine's time, which one is followed or open. It owns a `VehicleLayout` (pure, tested), which the layer moves on: where each
 vehicle is, how its parts lie along the way, who waits behind whom. They are on until somebody
 turns them off (`Settings.liveVehicles`).
 
 | Zoom | What is drawn |
 |---|---|
-| 14 | A dot in the line's colour, the followed one its badge; further out nothing, but for a journey's own rides |
+| 14 | A small badge with its kind on the line's colour, the followed one with its number; further out nothing, but for a journey's own rides |
 | 15 | Every carriage at its true length, bending with the way (`VehicleMake`: the fleets' own measures), above it the line's number on its colour |
 | 17 | Where it goes, for as many as have room (the open one always); the doors of the one followed, and the sectors of the platform it comes to |
 
-- Neither arrow nor pictogram on the badges: the body shows what it is and the way it goes. One that is not in the timetable has a
+- A badge has the kind of vehicle and the line's number. One that is not in the timetable has a
   dashed line inside its badge, and its card says so.
-- Without live data (the timetable only, or data that is old) its badge is an outline in the line's colour with neutral words, not filled, its dot a ring, and VoiceOver says so. Its body is as solid as any other, flat and in 3D
+- Without live data (the timetable only, or data that is old) its badge is an outline in the line's colour with neutral words, not filled, and VoiceOver says so. Its body is as solid as any other, flat and in 3D
   (`VehicleLook.inWorld`). The web app draws such vehicles fainter; here pale already means that something is hidden, behind a house or in a tunnel, and one look cannot say both.
 - No answer for 45 s: all are faded, and gone after 120 s. While one is followed the others step back; nothing lies over the one that is followed but its badge.
 - In a tunnel a carriage is pale: you see it through the ground. It is the same train as outside, and gets pale within 0.3 s as it goes in, carriage by carriage. Trains and trams have their own
   tunnels: a street's trams often run right above the railway's.
   Where a track in the open lies right over a tunnel and goes its way (Zürich's hall over the through line, the S18 over the S-Bahn at Stadelhofen, Aarau) the ride is on the one its way lies nearer to, over the whole
   stretch the two share (`RailTunnels.shared`): where they cross, the wrong one is the nearer for a train's length. The world in 3D goes by its heights once it knows them; this is for the flat map and until then.
-- Tilted, the bodies have sides and windows: pictures laid over each side, not paths.
+- Tilted, the bodies have sides and windows.
 - VoiceOver goes through those on the free part of the map, the nearest its middle first. Sorted once when the map was moved and
   has come to rest: until then each keeps its place, a new one comes last (`SpokenOrder`).
-- While the map moves, new pictures and layers are made for 3 ms a frame at most; until its turn a vehicle stays a dot. Its
-  parts are laid out anew every fourth frame only; between, the whole body is moved, turned and scaled with the ground as one layer.
-  On the flat map all vehicles together are drawn anew some 20 times a second, and between go with the ground as one; more often while one
-  is followed, or it would tremble where it stands on the screen (`VehicleLayer.stands`).
 
 ### None inside another
 
@@ -292,7 +286,7 @@ in each other:
 - A train that turns round stands beyond the end of its way, on the track there, not folded onto it.
 - From further away bodies are drawn wider than they are, but never wider than their track or lane.
 - **Badges** move along their vehicle to where there is room; one without any goes, the open one's never.
-- Tilted, the nearer body covers the one behind it (`VehicleLook.nearer`).
+- Tilted, the nearer body covers the one behind it.
 
 In 15 minutes of real answers (24 Dec 2026, 08:50) the time two lay in each other went from 1621 to 47 s round Bern station, from 2378 to
 105 s round Zürich HB and from 501 to 62 s in Olten (all pairs added up); what is left is mostly trams at a stop for two lines.
@@ -363,11 +357,8 @@ engine's way is used as it is), the platforms' outlines under a train from near,
 Every stop of the timetable with its platforms, bays and piers comes with the app (`Resources/Data/Stops/platforms.bin`,
 made by `scripts/build-platforms.sh` from the web app's data) and is read once, off the main actor.
 
-- `StopsMapLayer`: large stations from zoom 9, every station from 12, boats and cable cars from 13, trams and buses from
-  14; names from 15.5, each edge with its number from 17 (`StopIndex`), and all of this stays until the map is
-  a tenth further away, because its zoom changes a little as it comes to lie on the land (`StopIndex.Detail`). Zoomed out quickly, small stops and all edges but the one with its stop's name go on the way. Where signs would lie on each other the
-  more important one stays. Edges are drawn wherever the middle of their stop is, also out of view; the name then goes to
-  an edge in view. While a journey is shown only the edges are (`setStops(.edges)`): its own stops have the names. Its limits by zoom hold for a tenth of a zoom, too (`StopIndex.Steady`).
+- `TransitLayer` hands the file to the map's engine, which decides from which zoom each stop, name and edge is there and which gives way
+  ([map-engine.md](../../../docs/map-engine.md#the-travellers-layer)).
 - A tap on a stop opens its departures, on an edge that edge's (`stop.place(edge:)` → `app.open(.departures(…))`).
 - `await app.stops?.nearestStops(to: here, count: 5)`: within a kilometre, by their nearest edge.
 - More (an edge's level, bearing, sectors, stops in a box): `await PlatformStore.shared.pack()`, see `PlatformPack.swift`.

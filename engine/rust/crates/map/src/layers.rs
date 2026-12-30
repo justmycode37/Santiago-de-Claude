@@ -1,0 +1,166 @@
+//! App layers belong to one map and survive style changes. Hosts send data and pick results.
+//! Coordinates and font sizes are logical points, colours are straight RGBA bytes.
+use crate::art::Art;
+use crate::land::Eye;
+use crate::letters::{Block, Letters, Setting, EM};
+use crate::names::Quad;
+use crate::Camera;
+use glam::DVec2;
+use rustc_hash::FxHashMap;
+
+pub trait Layer: Send {
+    fn update(&mut self, json: &str) -> bool;
+    /// Returns true while another frame is needed.
+    fn draw(&mut self, frame: &mut Frame<'_>) -> bool;
+    fn hit(&self, point: DVec2) -> Option<String>;
+    /// A file asked for with `Frame::ask`; nothing: there is none. A layer keeps what it needs, or adds its pictures.
+    fn file(&mut self, _address: &str, _file: Option<&[u8]>, _art: &mut Art, _now: f64) {}
+}
+
+pub type Layers = Vec<(&'static str, Box<dyn Layer>)>;
+
+/// In the order they are drawn: the last lies over the others and keeps clear of their names.
+pub fn standard() -> Layers {
+    vec![
+        ("transit", Box::<crate::transit::Transit>::default()),
+        ("vehicles", Box::<crate::vehicles::Vehicles>::default()),
+        ("follow", Box::<crate::vehicles::Vehicles>::default()),
+    ]
+}
+
+/// Each independent stream can have its own snapshot, e.g. transit.route and transit.stops.
+pub(crate) fn find<'a>(layers: &'a mut Layers, channel: &str) -> Option<&'a mut Box<dyn Layer>> {
+    let name = channel.split('.').next()?;
+    layers.iter_mut().find(|(key, _)| *key == name).map(|(_, layer)| layer)
+}
+
+#[derive(Default)]
+pub(crate) struct Scene {
+    blocks: FxHashMap<String, Block>,
+    /// What lies on the ground, and what stands over the map's names.
+    pub below: Vec<Quad>,
+    pub quads: Vec<Quad>,
+    /// What stands over all layers.
+    pub top: Vec<Quad>,
+    pub taken: Vec<[f64; 4]>,
+    /// Those of them that are names of layers.
+    pub names: Vec<[f64; 4]>,
+    /// A journey is looked at as a whole: the map leaves out its names and what is no help on the way.
+    pub quiet: bool,
+}
+
+impl Scene {
+    fn quads(&mut self, below: bool) -> &mut Vec<Quad> {
+        if below {
+            &mut self.below
+        } else {
+            &mut self.quads
+        }
+    }
+}
+
+pub struct Frame<'a> {
+    pub camera: &'a Camera,
+    /// Where places are on the screen, on the land as it is drawn. A copy of it outlives a borrow of the frame.
+    pub eye: Eye<'a>,
+    /// What is drawn from here on lies on the ground: under the map's names, and under what the host draws over the
+    /// ground in 3D (docs/map-engine.md, "Two surfaces"). Else it stands over all of that.
+    pub below: bool,
+    pub now: f64,
+    pub ratio: f64,
+    pub dark: bool,
+    pub(crate) letters: &'a mut Letters,
+    pub(crate) scene: &'a mut Scene,
+    pub art: &'a Art,
+    pub(crate) files: &'a mut Vec<String>,
+    pub(crate) tiles: &'a crate::map::Tiles,
+}
+
+impl Frame<'_> {
+    /// Points of the screen, and how far away it is (1: as the middle); `None` behind the eye or behind a hill.
+    pub fn see(&self, p: DVec2) -> Option<(DVec2, f64)> {
+        self.eye.see(p)
+    }
+    /// Metres above the plane of the map's middle; 0 on the flat map.
+    pub fn height(&self, p: DVec2) -> f64 {
+        self.eye.height(p)
+    }
+
+    pub fn triangle(&mut self, points: [[f32; 2]; 3], colour: [u8; 4]) {
+        self.scene.quads(self.below).push(Quad::triangle(points, colour));
+    }
+
+    /// A picture of the art as a parallelogram: where its top left, top right and bottom left corners are.
+    pub fn picture(&mut self, name: &str, corners: [[f32; 2]; 3], alpha: u8) {
+        let [a, b, _] = corners;
+        let wide = (b[0] - a[0]).hypot(b[1] - a[1]) * self.ratio as f32;
+        if let Some(at) = self.art.find(name, wide) {
+            self.scene.quads(self.below).push(Quad::picture(corners, at, alpha));
+        }
+    }
+
+    /// Have the host fetch a file. It comes to `Layer::file`, and may be asked for in every frame until then.
+    pub fn ask(&mut self, address: String) {
+        self.files.push(address);
+    }
+
+    /// Reserve a rectangle (left, top, right, bottom) before ground labels compete.
+    pub fn reserve(&mut self, rect: [f32; 4]) {
+        self.scene.taken.push(rect.map(f64::from));
+    }
+
+    /// The same for a name, which the layers after this one keep clear of too (`names`): a station's under a train's badge.
+    pub fn reserve_name(&mut self, rect: [f32; 4]) {
+        self.reserve(rect);
+        self.scene.names.push(rect.map(f64::from));
+    }
+    /// The names of the layers before this one in `standard`, in this frame: left, top, right, bottom.
+    pub fn names(&self) -> &[[f64; 4]] {
+        &self.scene.names
+    }
+
+    /// Whether a house of the map stands at a place; a roof on pillars, as over platforms, is none. `None`: not known yet.
+    /// (It looks through a town's plans: ask once for each place and keep the answer.)
+    pub fn is_house(&self, p: DVec2) -> Option<bool> {
+        crate::map::is_house(self.tiles, p)
+    }
+
+    fn prepare(&mut self, text: &str) {
+        if self.scene.blocks.contains_key(text) {
+            return;
+        }
+        let how =
+            Setting { font: "Frutiger Neue Condensed Bold".into(), line: 1.05, widest: 0., apart: 0., justify: 0.5 };
+        if let Some(block) = self.letters.set(text, &how) {
+            if self.scene.blocks.len() >= 4096 {
+                self.scene.blocks.clear();
+            }
+            self.scene.blocks.insert(text.to_owned(), block);
+        }
+    }
+
+    pub fn measure(&mut self, text: &str, size: f32) -> [f32; 2] {
+        self.prepare(text);
+        self.scene.blocks.get(text).map_or_else(
+            || [text.chars().count() as f32 * size * 0.55, size],
+            |block| block.size.map(|s| s * size / EM),
+        )
+    }
+
+    pub fn text(&mut self, center: [f32; 2], text: &str, size: f32, colour: [u8; 4], halo: [u8; 4], width: f32) {
+        if size <= 0. || text.is_empty() {
+            return;
+        }
+        self.prepare(text);
+        let Some(block) = self.scene.blocks.get(text) else { return };
+        let scale = size / EM;
+        let corner = DVec2::from(center.map(f64::from)) - DVec2::from(block.size.map(|v| f64::from(v * scale / 2.)));
+        let letters = block
+            .letters
+            .iter()
+            .map(|l| (corner + DVec2::new((l.x * scale).into(), (l.y * scale).into()), 0., l))
+            .collect::<Vec<_>>();
+        let out = if self.below { &mut self.scene.below } else { &mut self.scene.quads };
+        crate::names::write_letters(out, &letters, scale, self.ratio, colour, halo, width, 0.);
+    }
+}

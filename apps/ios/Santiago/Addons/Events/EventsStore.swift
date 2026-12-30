@@ -26,7 +26,6 @@ final class EventsStore {
     private(set) var all: [CommunityEvent] = []
     /// The venues the map draws now.
     private(set) var venues: [EventVenue] = []
-    private(set) var zoom = 0.0
 
     @ObservationIgnored private var loaded = false
 
@@ -128,7 +127,6 @@ final class EventsStore {
         )
         let list = topic.map { about($0, now: now) } ?? visible(for: settings, now: now)
         venues = Self.venues(of: list, in: box, zoom: zoom, limit: topic == nil ? 60 : 6)
-        self.zoom = zoom
     }
 
     /// The venues of the events inside the box, thinned so cards do not overlap; the events at a venue sorted by the

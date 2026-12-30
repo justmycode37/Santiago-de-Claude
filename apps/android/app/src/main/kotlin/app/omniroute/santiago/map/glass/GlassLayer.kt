@@ -9,7 +9,6 @@ import android.view.Choreographer
 import app.omniroute.santiago.rendering.GlassGround
 import app.omniroute.santiago.rendering.MapLayerBridge
 import app.omniroute.santiago.rendering.MapReplay
-import app.omniroute.santiago.rendering.glass.GlassBackdropTouch
 import app.omniroute.santiago.rendering.glass.GlassRegion
 import app.omniroute.santiago.rendering.glass.GlassRenderer
 import app.omniroute.santiago.ui.glass.GlassEntry
@@ -167,8 +166,7 @@ internal class GlassLayer(
         val bridge = MapLayerBridge(renderer) { main.post { failed(this) } }
         val ground =
             object : GlassGround {
-                override fun tell(copy: Int, moved: Boolean, touched: GlassBackdropTouch) =
-                    renderer.hintReplay(copy, moved, touched)
+                override fun tell(copy: Int) = renderer.hintReplay(copy)
 
                 // (what the renderer reported for that frame must not count as shown)
                 override fun missed() = relay.forget()

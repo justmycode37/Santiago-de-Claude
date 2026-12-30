@@ -1,6 +1,5 @@
 //! What the map is seen on: a canvas, an Android window, a Metal layer. The host gives it its surface and its size.
 use crate::gpu::{wanted, Gpu};
-use crate::map::Map;
 
 pub struct Screen {
     surface: Option<wgpu::Surface<'static>>,
@@ -9,13 +8,16 @@ pub struct Screen {
     queue: wgpu::Queue,
     format: wgpu::TextureFormat,
     size: [u32; 2],
+    clear: bool,
 }
 
 impl Screen {
+    /// - `clear`: what lies under the surface is seen through it, and it has nothing but signs (`Map::set_upper`)
     pub async fn new(
         instance: &wgpu::Instance,
         surface: wgpu::Surface<'static>,
         size: [u32; 2],
+        clear: bool,
     ) -> Result<(Self, Gpu), String> {
         let options = wgpu::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() };
         let adapter = instance.request_adapter(&options).await.map_err(|e| e.to_string())?;
@@ -25,8 +27,9 @@ impl Screen {
         let formats = surface.get_capabilities(&adapter).formats;
         let format = formats.iter().copied().find(|f| f.remove_srgb_suffix() == *f && f.components() == 4);
         let format = format.ok_or_else(|| format!("no format to draw in: {formats:?}"))?;
-        let gpu = Gpu::new(device.clone(), queue.clone(), format);
-        let mut out = Self { surface: Some(surface), adapter, device, queue, format, size };
+        let make = if clear { Gpu::for_signs } else { Gpu::new };
+        let gpu = make(device.clone(), queue.clone(), format);
+        let mut out = Self { surface: Some(surface), adapter, device, queue, format, size, clear };
         out.lay();
         Ok((out, gpu))
     }
@@ -52,11 +55,18 @@ impl Screen {
             return log::error!("the surface does not fit the graphics chip");
         };
         (c.format, c.present_mode) = (self.format, wgpu::PresentMode::AutoVsync);
+        if self.clear {
+            // (a canvas names no such mode, and is seen through all the same)
+            use wgpu::CompositeAlphaMode::{Inherit, PreMultiplied};
+            let modes = surface.get_capabilities(&self.adapter).alpha_modes;
+            c.alpha_mode = [PreMultiplied, Inherit].into_iter().find(|m| modes.contains(m)).unwrap_or(c.alpha_mode);
+        }
         surface.configure(&self.device, &c);
     }
 
-    /// Draws the map as it is now. - Returns: whether another frame has to follow.
-    pub fn draw(&mut self, map: &mut Map) -> bool {
+    /// Shows what `paint` draws, which gets the picture and its size in pixels. - Returns: what `paint` does; whether
+    /// another frame has to follow.
+    pub fn draw(&mut self, paint: impl FnOnce(&wgpu::TextureView, [u32; 2]) -> bool) -> bool {
         use wgpu::CurrentSurfaceTexture::{Lost, Outdated, Suboptimal, Success};
         let Some(surface) = &self.surface else { return false };
         let image = match surface.get_current_texture() {
@@ -68,7 +78,7 @@ impl Screen {
                 return true;
             }
         };
-        let moves = map.draw(&image.texture.create_view(&Default::default()), self.size);
+        let moves = paint(&image.texture.create_view(&Default::default()), self.size);
         self.queue.present(image);
         moves
     }

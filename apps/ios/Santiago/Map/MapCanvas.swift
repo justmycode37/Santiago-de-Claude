@@ -1,8 +1,11 @@
+import KanteEngine
 import MapLibre
+import MetalKit
 import UIKit
 
-/// The map on the screen: MapLibre's view with the ground, over it the markers, and in the corner who the map is from.
+/// The engine, the remaining custom layers on a transparent view, and accessible controls.
 final class MapCanvasView: UIView {
+    let engine: MapEngineView
     let map: GroundMap
     /// Markers and what layers draw frame by frame. Touches go through it to the map (`MapHost` tells them apart).
     let board = MarkerBoard()
@@ -25,7 +28,8 @@ final class MapCanvasView: UIView {
         set {}
     }
 
-    init() {
+    init(style: MapStyle, look: KanteMapView) {
+        engine = MapEngineView(style: style.rawValue, look: look)
         #if DEBUG
             ShaderTimes.watch()
             // (`dev.sh shot map-satellite:… … -- -santiago.map.offline YES`: the map's requests go to a port of the phone where nobody answers)
@@ -41,7 +45,11 @@ final class MapCanvasView: UIView {
         clipsToBounds = true
         // (what VoiceOver finds here are the app's markers, not every street)
         map.accessibilityElementsHidden = true
-        for v in [map, handle, board, credit] { addSubview(v) }
+        map.isUserInteractionEnabled = false
+        map.isOpaque = false
+        map.backgroundColor = .clear
+        map.backendResource().mtkView?.isOpaque = false
+        for v in [engine, map, engine.above, handle, board, credit] { addSubview(v) }
     }
 
     required init?(coder: NSCoder) {
@@ -50,7 +58,9 @@ final class MapCanvasView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if engine.frame != bounds { engine.frame = bounds }
         if map.frame != bounds { map.frame = bounds }
+        engine.above.frame = bounds
         board.frame = bounds
         onLayout?()
     }
@@ -73,7 +83,7 @@ final class MapCanvasView: UIView {
         curtain?.removeFromSuperview()
         let c: UIView
         if let color { c = UIView(); c.backgroundColor = color }
-        else if let picture = map.snapshotView(afterScreenUpdates: false) { c = picture } else { return }
+        else if let picture = engine.snapshotView(afterScreenUpdates: false) { c = picture } else { return }
         hang(c, over: map, atMost: 1.5)
     }
 

@@ -1,7 +1,6 @@
 import type { JourneyStep } from '../app/journey-steps.ts';
 import type { SearchCategory } from '../app/categories.ts';
 import type { MapGroupKey } from '../map-layers.ts';
-import type { Theme } from '../theme.ts';
 import type { TicketFare } from '../pricing-history.ts';
 import type { Fix } from '../gps-filter.ts';
 import type { Journey, JourneyOptions } from '../engine-journey.ts';
@@ -47,11 +46,7 @@ export interface MapOverlay {
   id: string;
   label: string;
   groups: MapGroupKey[];
-  tapLayers?: string[];
   update: () => void;
-  sources?: () => Record<string, maplibregl.SourceSpecification>;
-  layers?: (theme: Theme) => maplibregl.LayerSpecification[];
-  onTap?: (feature: maplibregl.MapGeoJSONFeature) => void;
 }
 export interface PlaceActionArgs {
   title: string;

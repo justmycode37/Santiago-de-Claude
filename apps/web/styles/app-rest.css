@@ -4896,95 +4896,13 @@ html:has(#settingsPage.open) .stv {
   }
 }
 
-/* Start and destination on the map (colours: .pin-art): both can be dragged to move that end of the trip */
-.trip-pin {
-  width: 44px;
-  height: 48px;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  filter: drop-shadow(0 1.5px 2px rgba(8, 10, 14, 0.4));
-  cursor: grab;
-  touch-action: none;
-  z-index: 2;
-}
-.trip-pin svg {
-  display: block;
-  flex: none;
-  width: 30px;
-  height: 38px;
-}
-.trip-pin:active {
-  cursor: grabbing;
-}
-.trip-pin.via {
-  cursor: default;
-}
-.trip-pin.via svg {
-  width: 24px;
-  height: 30px;
-}
-/* Search results shown on the map ("Show on map"): a round icon with the name under it; tap to go there */
-.place-pin {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 44px;
-  min-height: 44px;
-  cursor: pointer;
+/* What the map draws of a search, for a keyboard and a screen reader (src/app/transit.ts) */
+.map-spoken button {
+  position: absolute;
   border: 0;
   padding: 0;
   background: none;
-  font: inherit;
-}
-.place-pin .icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  color: #fff;
-  border: 2px solid #fff;
-  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.35);
-}
-.place-pin .icon svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.place-pin span {
-  max-width: 120px;
-  margin-top: 2px;
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.2;
-  text-align: center;
-  color: #1c1c1e;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-shadow:
-    0 0 2px #fff,
-    0 0 2px #fff,
-    0 0 3px #fff;
-}
-:root[data-theme="dark"] .place-pin .icon {
-  border-color: #1c1c1e;
-}
-:root[data-theme="dark"] .place-pin span,
-:root[data-map-view="satellite"] .place-pin span {
-  color: #fff;
-  text-shadow:
-    0 0 2px #000,
-    0 0 2px #000,
-    0 0 3px #000;
-}
-.place-pin:active .icon {
-  transform: scale(0.9);
+  pointer-events: none;
 }
 .j-badge {
   flex: none;
@@ -6437,15 +6355,6 @@ body.following .kj.psheet {
 .kj .ps-hours li.today {
   color: var(--ink);
   font-weight: 600;
-}
-/* the places' pins: the one picked is lifted, its card above it */
-.place-pin.sel .icon,
-.place-pin.hover .icon {
-  transform: scale(1.25);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
-}
-.place-pin.sel {
-  z-index: 3;
 }
 .ps-mapcard {
   pointer-events: auto;

@@ -437,7 +437,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
       // (no start picked: the field stays empty and says so in your language)
       searchState.tripStart = null;
       setField('from', '');
-      startMarker.remove();
+      startMarker.show(null);
     }
     fitEnds(from.lngLat, to.lngLat);
     away = true;

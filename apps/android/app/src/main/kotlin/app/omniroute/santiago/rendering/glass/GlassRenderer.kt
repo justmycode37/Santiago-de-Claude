@@ -23,15 +23,6 @@ private inline fun <T> traced(on: Boolean, label: String, block: () -> T): T {
 }
 
 /**
- * Answers whether any moving overlay drawn under the glass this frame reaches into a viewport rectangle `[x0, x1)
- * × [y0, y1)` in GL viewport pixels (y up, end-exclusive). A `fun interface` avoids primitive boxing on the per-region
- * query; callers should allocate one instance and reuse it across frames.
- */
-internal fun interface GlassBackdropTouch {
-    fun touches(x0: Int, y0: Int, x1: Int, y1: Int): Boolean
-}
-
-/**
  * Live Liquid Glass drawn inside MapLibre's frame. Bind it to the style's last custom layer through
  * [app.omniroute.santiago.rendering.MapLayerBridge]: when its turn comes the whole map is in the framebuffer.
  *
@@ -143,8 +134,6 @@ internal open class GlassRenderer(
 
     /** Pending one-shot replay hint, consumed and reset at the start of the next [render]. Render thread only. */
     private var replayCopy = 0
-    private var replayMarkersMoved = true
-    private var replayTouched: GlassBackdropTouch? = null
 
     /** Cached contents of [captureTexture] and [frostTexture] across [MapReplay] frames of one still map copy. */
     private var cachedCopyId = 0
@@ -158,7 +147,6 @@ internal open class GlassRenderer(
     private var cachedOriginY = 0
     private var cachedCaptureCount = 0
     private val cachedCapture = IntArray(GlassPlan.MAX_REGIONS * 4)
-    private val cachedCaptureDirty = BooleanArray(GlassPlan.MAX_REGIONS)
 
     private val cachedLaneValid = BooleanArray(GlassPlan.LANES)
     private val cachedLaneStep = IntArray(GlassPlan.LANES)
@@ -168,31 +156,24 @@ internal open class GlassRenderer(
     private val cachedLaneSigma = FloatArray(GlassPlan.LANES)
     private val cachedLaneCount = IntArray(GlassPlan.LANES)
     private val cachedLaneFrost = IntArray(GlassPlan.LANES * GlassPlan.MAX_REGIONS * 4)
-    private val cachedLaneFrostDirty = BooleanArray(GlassPlan.LANES * GlassPlan.MAX_REGIONS)
 
     /** Per-frame reuse plan computed by [prepareBackdropReuse] (primitive arrays, zero per-frame allocations). */
     private var activeOriginX = 0
     private var activeOriginY = 0
     private val laneCompatible = BooleanArray(GlassPlan.LANES)
     private val regionNeedsCapture = BooleanArray(GlassPlan.MAX_REGIONS)
-    private val regionNextDirty = BooleanArray(GlassPlan.MAX_REGIONS)
     private val groupNeedsBlur = BooleanArray(GlassPlan.MAX_REGIONS)
     private var anyNeedsCapture = true
     private var allNeedCapture = true
     private var anyNeedsBlur = true
 
     /**
-     * Render thread: optional hint for the very next [render] call (one-shot; consumed and reset by that call).
-     * - [copy]: non-zero token identifying the still map copy and lifted pin sheets in the framebuffer (`0` means a
-     *   fresh MapLibre frame and forces full recapture; change [copy] whenever the map copy or a pin sheet changes).
-     * - [markersMoved]: `false` when nothing under the glass moved since the last frame this renderer drew.
-     * - [touched]: whether any marker drawn THIS frame reaches into `[x0, x1) × [y0, y1)` (GL viewport pixels, y up,
-     *   end-exclusive); `null` means unknown and recaptures. Called at most once per planned region and frame.
+     * Render thread: optional hint for the very next [render] call (one-shot; consumed and reset by that call). [copy]:
+     * non-zero token identifying the still map copy in the framebuffer (`0` means a fresh MapLibre frame and forces
+     * full recapture; change [copy] whenever the map copy changes).
      */
-    fun hintReplay(copy: Int, markersMoved: Boolean, touched: GlassBackdropTouch? = null) {
+    fun hintReplay(copy: Int) {
         replayCopy = copy
-        replayMarkersMoved = markersMoved
-        replayTouched = touched
     }
 
     /** Any thread: forget cached backdrops now and free offscreen targets at the next frame that draws no glass. */
@@ -209,11 +190,7 @@ internal open class GlassRenderer(
 
     override fun render(frame: MapLayerFrame) {
         val copy = replayCopy
-        val moved = replayMarkersMoved
-        val touch = replayTouched
         replayCopy = 0
-        replayMarkersMoved = true
-        replayTouched = null
         if (backdropTrimmed) {
             backdropTrimmed = false
             invalidateBackdropCache()
@@ -225,7 +202,7 @@ internal open class GlassRenderer(
         try {
             val list = regions()
             read = true
-            mask = draw(list, copy, moved, touch)
+            mask = draw(list, copy)
         } catch (t: Throwable) {
             fail("Glass failed", t)
         }
@@ -248,20 +225,14 @@ internal open class GlassRenderer(
     }
 
     /** The frame: the mask of the regions composited, or 0 when nothing was drawn. */
-    private fun draw(list: List<GlassRegion>, copy: Int, markersMoved: Boolean, touched: GlassBackdropTouch?): Long {
+    private fun draw(list: List<GlassRegion>, copy: Int): Long {
         if (list.isEmpty()) return idle()
         val tracing = Build.VERSION.SDK_INT >= 29 && Trace.isEnabled()
-        return traced(tracing, "Santiago.glass") { drawFrame(list, copy, markersMoved, touched, tracing) }
+        return traced(tracing, "Santiago.glass") { drawFrame(list, copy, tracing) }
     }
 
     /** [draw] for a non-empty [list]; [tracing] adds a trace section around each part of the pass. */
-    private fun drawFrame(
-        list: List<GlassRegion>,
-        copy: Int,
-        markersMoved: Boolean,
-        touched: GlassBackdropTouch?,
-        tracing: Boolean,
-    ): Long {
+    private fun drawFrame(list: List<GlassRegion>, copy: Int, tracing: Boolean): Long {
         // var: Kotlin cannot initialize a val from inside the lambda.
         var vpW = 0
         var vpH = 0
@@ -291,7 +262,7 @@ internal open class GlassRenderer(
         try {
             if (!traced(tracing, "Santiago.glass.targets") { ensureTargets(vpW, vpH) }) return 0L
             if (verify && !checkErrors("allocating the glass targets")) return 0L
-            prepareBackdropReuse(copy, markersMoved, touched, vpW, vpH)
+            prepareBackdropReuse(copy, vpW, vpH)
             traced(tracing, "Santiago.glass.bind") {
                 plan.bind(captureWidth, captureHeight, activeOriginX, activeOriginY)
             }
@@ -588,16 +559,9 @@ internal open class GlassRenderer(
 
     /**
      * Decides per planned region whether [capture] and [blur] can reuse [captureTexture] and [frostTexture] from the
-     * previous frame of the same still map [copy]. Calls [touched] at most once per planned region (0 times when `copy
-     * == 0`, or when `!markersMoved` and every region is covered by the cached capture).
+     * previous frame of the same still map [copy].
      */
-    private fun prepareBackdropReuse(
-        copy: Int,
-        markersMoved: Boolean,
-        touched: GlassBackdropTouch?,
-        vpW: Int,
-        vpH: Int,
-    ) {
+    private fun prepareBackdropReuse(copy: Int, vpW: Int, vpH: Int) {
         var canReuse =
             copy != 0 &&
                 copy == cachedCopyId &&
@@ -626,25 +590,10 @@ internal open class GlassRenderer(
             anyNeedsCapture = true
             allNeedCapture = true
             anyNeedsBlur = false
-            val cap = plan.capture
             for (k in 0 until plan.count) {
                 regionNeedsCapture[k] = true
-                val blurs = plan.blurs[k]
-                groupNeedsBlur[k] = blurs
-                if (blurs) anyNeedsBlur = true
-                regionNextDirty[k] =
-                    if (copy == 0) {
-                        true
-                    } else {
-                        val l = plan.lane[k]
-                        val g = plan.group[k]
-                        if (plan.laneFrosted[l] && g != k) {
-                            regionNextDirty[g]
-                        } else {
-                            val c = k * 4
-                            touched?.touches(cap[c], cap[c + 1], cap[c + 2], cap[c + 3]) ?: true
-                        }
-                    }
+                groupNeedsBlur[k] = plan.blurs[k]
+                if (plan.blurs[k]) anyNeedsBlur = true
             }
             return
         }
@@ -673,80 +622,36 @@ internal open class GlassRenderer(
             if (plan.laneFrosted[l] && g != k) {
                 // Same blur group shares identical capture and frost rectangles with its leader g.
                 regionNeedsCapture[k] = regionNeedsCapture[g]
-                regionNextDirty[k] = regionNextDirty[g]
                 groupNeedsBlur[k] = false
             } else {
                 val c = k * 4
-                val capCover = captureCoverage(cap[c], cap[c + 1], cap[c + 2], cap[c + 3])
-                if (!markersMoved) {
-                    if (capCover >= 0) {
-                        regionNeedsCapture[k] = false
-                        regionNextDirty[k] = capCover != 0
-                        groupNeedsBlur[k] =
-                            plan.blurs[k] &&
-                                !(laneCompatible[l] &&
-                                    frostCoverage(l, frost[c], frost[c + 1], frost[c + 2], frost[c + 3]) >= 0)
-                    } else {
-                        regionNeedsCapture[k] = true
-                        regionNextDirty[k] = touched?.touches(cap[c], cap[c + 1], cap[c + 2], cap[c + 3]) ?: true
-                        groupNeedsBlur[k] = plan.blurs[k]
-                    }
-                } else {
-                    val dirtyNow = touched?.touches(cap[c], cap[c + 1], cap[c + 2], cap[c + 3]) ?: true
-                    regionNextDirty[k] = dirtyNow
-                    if (!dirtyNow && capCover == 0) {
-                        regionNeedsCapture[k] = false
-                        groupNeedsBlur[k] =
-                            plan.blurs[k] &&
-                                !(laneCompatible[l] &&
-                                    frostCoverage(l, frost[c], frost[c + 1], frost[c + 2], frost[c + 3]) == 0)
-                    } else {
-                        regionNeedsCapture[k] = true
-                        groupNeedsBlur[k] = plan.blurs[k]
-                    }
-                }
+                val captured = isCaptured(cap[c], cap[c + 1], cap[c + 2], cap[c + 3])
+                regionNeedsCapture[k] = !captured
+                groupNeedsBlur[k] =
+                    plan.blurs[k] &&
+                        !(captured &&
+                            laneCompatible[l] &&
+                            isFrosted(l, frost[c], frost[c + 1], frost[c + 2], frost[c + 3]))
             }
             if (regionNeedsCapture[k]) anyNeedsCapture = true else allNeedCapture = false
             if (groupNeedsBlur[k]) anyNeedsBlur = true
         }
     }
 
-    /** -1: not covered by any cached capture rect; 0: covered by a clean entry; 1: covered only by a dirty entry. */
-    private fun captureCoverage(x0: Int, y0: Int, x1: Int, y1: Int): Int {
-        var foundDirty = false
-        for (j in 0 until cachedCaptureCount) {
-            val o = j * 4
-            if (
-                cachedCapture[o] <= x0 &&
-                    cachedCapture[o + 1] <= y0 &&
-                    cachedCapture[o + 2] >= x1 &&
-                    cachedCapture[o + 3] >= y1
-            ) {
-                if (!cachedCaptureDirty[j]) return 0
-                foundDirty = true
-            }
-        }
-        return if (foundDirty) 1 else -1
-    }
+    /** A cached capture covers this rectangle. */
+    private fun isCaptured(x0: Int, y0: Int, x1: Int, y1: Int) =
+        isCovered(cachedCapture, 0, cachedCaptureCount, x0, y0, x1, y1)
 
-    /** -1: not covered in lane [l]'s cached frost; 0: covered by a clean entry; 1: covered only by a dirty entry. */
-    private fun frostCoverage(l: Int, x0: Int, y0: Int, x1: Int, y1: Int): Int {
-        var foundDirty = false
-        val base = l * GlassPlan.MAX_REGIONS
-        val count = cachedLaneCount[l]
-        for (j in 0 until count) {
-            val o = (base + j) * 4
-            if (
-                cachedLaneFrost[o] <= x0 &&
-                    cachedLaneFrost[o + 1] <= y0 &&
-                    cachedLaneFrost[o + 2] >= x1 &&
-                    cachedLaneFrost[o + 3] >= y1
-            ) {
-                if (!cachedLaneFrostDirty[base + j]) return 0
-                foundDirty = true
-            }
+    /** The cached frost of lane [l] covers this rectangle. */
+    private fun isFrosted(l: Int, x0: Int, y0: Int, x1: Int, y1: Int) =
+        isCovered(cachedLaneFrost, l * GlassPlan.MAX_REGIONS, cachedLaneCount[l], x0, y0, x1, y1)
+
+    private fun isCovered(rects: IntArray, from: Int, count: Int, x0: Int, y0: Int, x1: Int, y1: Int): Boolean {
+        for (j in from until from + count) {
+            val o = j * 4
+            if (rects[o] <= x0 && rects[o + 1] <= y0 && rects[o + 2] >= x1 && rects[o + 3] >= y1) return true
         }
-        return if (foundDirty) 1 else -1
+        return false
     }
 
     private fun commitBackdropCache(copy: Int, vpW: Int, vpH: Int) {
@@ -770,7 +675,6 @@ internal open class GlassRenderer(
             cachedCapture[c + 1] = plan.capture[c + 1]
             cachedCapture[c + 2] = plan.capture[c + 2]
             cachedCapture[c + 3] = plan.capture[c + 3]
-            cachedCaptureDirty[k] = regionNextDirty[k]
         }
         for (l in 0 until GlassPlan.LANES) {
             if (!plan.laneUsed[l] || !plan.laneFrosted[l]) {
@@ -794,7 +698,6 @@ internal open class GlassRenderer(
                 cachedLaneFrost[dst + 1] = plan.frost[src + 1]
                 cachedLaneFrost[dst + 2] = plan.frost[src + 2]
                 cachedLaneFrost[dst + 3] = plan.frost[src + 3]
-                cachedLaneFrostDirty[base + m] = regionNextDirty[k]
                 m++
             }
             cachedLaneCount[l] = m

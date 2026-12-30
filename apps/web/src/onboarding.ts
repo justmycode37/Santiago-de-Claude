@@ -1,8 +1,9 @@
 // Optional introduction: welcome, Bern tram demo, walking speed & access questions, then the map.
+import { mountGround } from './map-engine/production.ts';
 import * as maplibregl from 'maplibre-gl';
 import { SETTINGS, type Settings } from './settings.ts';
 import { LAYERS } from './layers.ts';
-import { STYLES, STYLE_URL, makeDarkStyle, roadNumberPlate } from './map-style.ts';
+import { STYLES, STYLE_URL } from './map-style.ts';
 import { ONBOARDING_KEY } from './onboarding-key.ts';
 export { ONBOARDING_KEY };
 import { stationFrame } from './geo.ts';
@@ -273,17 +274,7 @@ function makeTrip(host: HTMLElement, clock: Clock) {
   try {
     const dark = html.dataset.theme === 'dark',
       have = STYLES[dark ? 'dark' : 'light'];
-    const loadStyle = have
-      ? Promise.resolve(have)
-      : fetch(STYLE_URL)
-          .then((r) => r.json())
-          .then((base) => {
-            try {
-              return dark ? makeDarkStyle(base) : base;
-            } catch {
-              return base;
-            }
-          });
+    const loadStyle = have ? Promise.resolve(have) : fetch(STYLE_URL).then((r) => r.json());
     loadStyle
       .then((st) => {
         if (dead || settled) return settle(false);
@@ -302,12 +293,7 @@ function makeTrip(host: HTMLElement, clock: Clock) {
           refreshExpiredTiles: false,
         });
         map.on('error', () => {});
-        map.setMissingStyleImageResolver((id) => {
-          const s = !map || map.hasImage(id) ? null : roadNumberPlate(id);
-          if (s) map!.addImage(id, s.data, { pixelRatio: s.ratio });
-        });
-        map.on('sourcedata', (e) => {
-          if (tiled || !(e as { tile?: unknown }).tile || String(e.sourceId).startsWith('ob-')) return;
+        mountGround(map, dark ? 'dark' : 'light', false, () => {
           tiled = true;
           both();
         });
@@ -315,14 +301,11 @@ function makeTrip(host: HTMLElement, clock: Clock) {
           if (dead || settled || !map) return settle(false);
           const m = map;
           try {
-            const flat = (st.layers as maplibregl.LayerSpecification[]).find(
-              (l) => l.type === 'fill' && 'source-layer' in l && l['source-layer'] === 'building',
-            ) as { source: string } | undefined;
-            if (flat)
+            if (m.getSource('base_v1.0.0'))
               m.addLayer({
                 id: 'ob-trip-houses',
                 type: 'fill-extrusion',
-                source: flat.source,
+                source: 'base_v1.0.0',
                 'source-layer': 'building',
                 minzoom: 15,
                 paint: {

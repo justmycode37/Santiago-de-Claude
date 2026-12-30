@@ -253,23 +253,14 @@ const prefs = {
   maxWalkMin: 20,
   lessOutside: false,
 };
-const mkMarker = () => {
-  const m = {
-    on: false,
-    setLngLat: () => ({
-      addTo: () => {
-        m.on = true;
-      },
-    }),
-    remove: () => {
-      m.on = false;
-    },
-    _map: null,
-  };
-  return m;
-};
-const viaPins = [mkMarker(), mkMarker(), mkMarker()],
-  pinsOn = () => viaPins.map((m) => m.on);
+const endPin = () => ({
+  at: null as LngLat | null,
+  show(at?: LngLat | null) {
+    this.at = at ?? null;
+  },
+});
+const viaPins = [endPin(), endPin(), endPin()],
+  pinsOn = () => viaPins.map((p) => !!p.at);
 let joined: object | null = null,
   vehiclesAsked = 0,
   tripsAsked = 0,
@@ -403,8 +394,8 @@ const given: Record<string, Record<string, unknown>> = {
     inputs: { from: new FEl(), to: new FEl(), via: new FEl() },
     toks: { via: new FEl(), from: new FEl(), to: new FEl() },
     clears: { via: new FEl(), from: new FEl(), to: new FEl() },
-    destMarker: mkMarker(),
-    startMarker: mkMarker(),
+    destMarker: endPin(),
+    startMarker: endPin(),
     viaMarkers: viaPins,
     FIELDS: [],
     list: new FEl(),

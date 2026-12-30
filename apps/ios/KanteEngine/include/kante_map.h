@@ -16,8 +16,15 @@ KanteMap *kante_map_new(void *on, double width, double height, double ratio, con
 void kante_map_free(KanteMap *map);
 // Another surface, or null before the one it has goes away.
 bool kante_map_show_on(KanteMap *map, void *on);
+// The names and the signs of the map on a surface of their own, which lies over what the app draws on the ground; it is
+// clear where there are none, and as large as the other. Null: they are drawn with the ground.
+bool kante_map_show_above(KanteMap *map, void *on);
 void kante_map_resize(KanteMap *map, double width, double height, double ratio);
 bool kante_map_style(KanteMap *map, const char *style);
+
+// A complete snapshot of one data stream. Hit returns JSON or null. Copy it before calling the map again.
+bool kante_map_update(KanteMap *map, const char *channel, const char *json);
+const char *kante_map_hit(KanteMap *map, const char *channel, double x, double y);
 
 // Goes on to `now` and draws. False: nothing moves, and no frame is needed until something is told to the map.
 bool kante_map_frame(KanteMap *map, double now);

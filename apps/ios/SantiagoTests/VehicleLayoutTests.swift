@@ -893,12 +893,6 @@ struct VehicleLayoutTests {
         #expect(abs(gone.0 - 150) < 2 && abs(gone.1 + 150) < 2, "\(gone)")
     }
 
-    @Test func nearerIsWhatIsLowerWhereTheyMeet() {
-        let far = [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 50)], near = [CGPoint(x: 50, y: 40), CGPoint(x: 200, y: 115)]
-        #expect(VehicleLook.nearer(near, far)! > 0 && VehicleLook.nearer(far, near)! < 0)
-        #expect(VehicleLook.nearer(far, [CGPoint(x: 150, y: 0), CGPoint(x: 160, y: 9)]) == nil)
-    }
-
     @Test func oneAnAnswerLeavesOutStaysForTwoMore() {
         let hop = VehicleHop(from: at(0), to: at(100), dep: 0, arr: 60, nextSeq: 1), a = tram("a", hop), b = tram(
             "b",
@@ -928,10 +922,6 @@ struct VehicleLayoutTests {
     }
 
     @Test func looks() {
-        #expect([13.5, 13.75, 13.875, 14, 17].map(VehicleLook.strength) == [0, 0, 0.5, 1, 1])
-        // a dot grows until the vehicle itself is drawn
-        #expect(VehicleLook.dotScale(13) == 0.6 && VehicleLook.dotScale(14.5) > VehicleLook.dotScale(14) && VehicleLook
-            .dotScale(VehicleLook.bodyZoom) == 1)
         let bus = VehicleMake.of(mode: .bus, category: "B", operator: "", name: "10")
         #expect(VehicleLook.width(bus, zoom: 15, pointsPerMetre: 0.6) == 2.5)
         #expect(VehicleLook.width(bus, zoom: 17, pointsPerMetre: 2.4) == 3.3 * 2.4, "no wider than its lane")
@@ -956,8 +946,6 @@ struct VehicleLayoutTests {
                 free: false,
                 least: 1 / 30
             ))
-        #expect(VehicleLook.shade(0xFF8000, 0.5) == 0x804000)
-        #expect(VehicleLook.shade(0x000000, 1.5) == 0x808080)
     }
 
     // MARK: Tunnels
@@ -1109,23 +1097,12 @@ struct VehicleLayoutTests {
         #expect(p.tunnel.first == false && p.tunnel.last == true)
     }
 
-    /// However seldom it is drawn, each has been looked at within a second; and nobody comes into the picture unseen.
+    /// However seldom it is drawn, each has been looked at within a second.
     @Test func whatIsDoneNowAndThenIsDoneInTime() {
         for (n, every) in [(3, 0.25), (80, 0.25), (200, 0.25), (200, 1 / 30.0), (1000, 1 / 60.0), (200, 3)] {
             var left = n, time = 0.0
             while left > 0 { left -= VehicleLook.looks(of: n, since: every); time += every }
             #expect(time <= max(1, every) + every, "\(n) every \(every) s")
         }
-        for (speed, perMetre) in [0.0, 5, 40, 90].flatMap({ s in [0.3, 2.5, 20].map { (s, $0) } }) {
-            let p = speed * perMetre
-            // (from one drawing to the next where nothing else moves)
-            #expect(!VehicleLook.due(since: 0.2, pointsPerSecond: 0, tilted: true, free: false) && VehicleLook
-                .ahead(p) >= p * 0.25)
-            for gap in [0.0, 10, 100, 1000, 10000] {
-                let t = VehicleLook.away(gap, speed: speed, pointsPerMetre: perMetre)
-                #expect(t >= 0 && t <= 1 && (t == 0 || (t + 0.25) * p < gap), "\(speed) m/s, \(perMetre), \(gap): \(t)")
-            }
-        }
-        #expect(VehicleLook.away(1000, speed: 10, pointsPerMetre: 2.5) == 1)
     }
 }
