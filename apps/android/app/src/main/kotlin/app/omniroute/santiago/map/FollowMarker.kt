@@ -78,7 +78,6 @@ internal data class EstimatedDotSpec(
 internal data class FollowVehicleSpec(
     val coord: Coord,
     val legKey: FollowLegKey,
-    val glyph: VehicleGlyph,
     val label: String,
     val bg: Int,
     val fg: Int,
@@ -256,7 +255,6 @@ internal fun resolveFollowMarkers(
                         serviceDate = activeRideLeg.serviceDate,
                         legCount = legs.size,
                     ),
-                glyph = vehicleGlyph(line.mode),
                 label = label,
                 bg = parseHexColor(colors.bg, 0xff8e8e93.toInt()),
                 fg = parseHexColor(colors.fg, 0xffffffff.toInt()),

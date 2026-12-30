@@ -112,14 +112,11 @@ class MapStylesTest {
                 layers.getValue("community-pin-selected").getJSONObject("layout").getBoolean("icon-allow-overlap"),
             )
             assertTrue(layers.getValue("search-pin").getJSONObject("layout").getBoolean("icon-allow-overlap"))
-            // Vehicles and Follow markers move at animation rate: marker layers draw them, added under these two
-            // layers, and the style keeps neither a layer nor a source for them.
+            // The Rust map draws vehicles and Follow markers: the style keeps neither a layer nor a source for them.
             assertTrue(order.none { it.startsWith("vehicle-") || it.startsWith("follow-") })
             assertFalse(sources.has("santiago-vehicles") || sources.has("santiago-follow-markers"))
-            assertTrue(order.indexOf("community-direct-pin") < order.indexOf(VEHICLE_LAYER_BELOW))
-            assertTrue(order.indexOf(VEHICLE_LAYER_BELOW) < order.indexOf("trip-pin"))
-            assertTrue(order.indexOf("trip-pin") < order.indexOf(FOLLOW_LAYER_BELOW))
-            assertTrue(order.indexOf(FOLLOW_LAYER_BELOW) < order.indexOf("search-pin"))
+            assertTrue(order.indexOf("community-direct-pin") < order.indexOf("trip-pin"))
+            assertTrue(order.indexOf("trip-pin") < order.indexOf("search-pin"))
             val buildings = layers.getValue(BUILDINGS)
             assertEquals("none", buildings.getJSONObject("layout").getString("visibility"))
             assertEquals("render_height", buildings.getJSONArray("filter").getString(1))

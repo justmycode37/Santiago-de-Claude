@@ -14,6 +14,7 @@ internal enum class VehicleDesign(val height: Double, val nose: Double, val tipW
 
 /** Joint coordinates run from the front. The shared rigid parts run from the rear. */
 internal class Body(data: JSONObject) {
+    val appearance = data
     val design = data.optString("design").takeUnless { data.isNull("design") }?.let(VehicleDesign::valueOf)
     val width = data.getDouble("width")
     val twoCabs = data.getInt("cabs") == 2

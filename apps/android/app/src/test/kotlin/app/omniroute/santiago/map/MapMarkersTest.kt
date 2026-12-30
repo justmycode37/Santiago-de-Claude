@@ -1,8 +1,6 @@
 package app.omniroute.santiago.map
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.PointF
 import android.os.Looper
 import androidx.compose.ui.unit.dp
@@ -35,11 +33,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -84,13 +82,6 @@ class MapMarkersTest {
     private val tram9Line: Line =
         Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("9").setOperator("BERNMOBIL").build()
 
-    @Before
-    fun setUp() {
-        VehicleGlyphCache.configure(lowMemory = false)
-        VehicleGlyphCache.trim()
-        FollowMarkerSprites.trim()
-    }
-
     @After
     fun tearDown() {
         scope.cancel()
@@ -134,21 +125,6 @@ class MapMarkersTest {
             .setLive(LiveState.LIVE_STATE_OBSERVED)
             .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_OBSERVED))
             .build()
-
-    private fun planarProjector(
-        pxPerMetre: Float,
-        centerLat: Double = originLat,
-        centerLon: Double = originLon,
-        cx: Float = 320f,
-        cy: Float = 320f,
-    ): (DoubleArray, DoubleArray) -> Unit = { coords, out ->
-        for (i in coords.indices step 2) {
-            val eastM = (coords[i + 1] - centerLon) * kx
-            val northM = (coords[i] - centerLat) * ky
-            out[i] = cx + eastM * pxPerMetre
-            out[i + 1] = cy - northM * pxPerMetre
-        }
-    }
 
     private fun frameFor(
         vehicles: List<Vehicle>,
@@ -203,17 +179,21 @@ class MapMarkersTest {
             searchPins = searchPins,
         )
 
+    /** What the map was last told to show. (A tap finds what is there, at 2 pixels a metre.) */
+    private var picture = VehiclePicture(JSONObject())
+
     private fun createMarkers(): MapMarkers =
         MapMarkers(
                 context = context,
                 scope = scope,
-                allowMeshes = false,
                 work = workQueue,
                 clockMs = { nowMs },
                 engineClockS = { engineNowS },
                 // Keep both phases on the controlled worker instead of launching
                 // an unrelated real-time asset decode outside the test scheduler.
                 platforms = { null },
+                update = { channel, json -> if (channel == "vehicles") picture = VehiclePicture(JSONObject(json)) },
+                hit = { _, x, _ -> picture.hit((x - 320.0) / 2.0, originLat, originLon) },
             )
             .apply {
                 layout(0, 0, 640, 640)
@@ -286,7 +266,6 @@ class MapMarkersTest {
             pan1.lon,
             zoom = 15.2,
             pxPerMetre = 1.24f,
-            projectBulk = planarProjector(1.24f, pan1.lat, pan1.lon),
         )
         assertEquals("step pass must never schedule/build synchronously", beforeFirstPan, workQueue.dispatched)
 
@@ -306,7 +285,6 @@ class MapMarkersTest {
                 target.lon,
                 zoom = 15.2,
                 pxPerMetre = 1.24f,
-                projectBulk = planarProjector(1.24f, target.lat, target.lon),
             )
             shadowOf(Looper.getMainLooper()).idle()
         }
@@ -384,7 +362,6 @@ class MapMarkersTest {
             originLon,
             zoom = 15.5,
             pxPerMetre = 1.5f,
-            projectBulk = planarProjector(1.5f),
         )
         assertTrue(view.activeDrawing.placesInFocus)
 
@@ -527,7 +504,6 @@ class MapMarkersTest {
                 originLon,
                 zoom = 16.2,
                 pxPerMetre = pxPerM,
-                projectBulk = planarProjector(pxPerM),
             )
         assertEquals(188L, normalDelay)
 
@@ -553,7 +529,6 @@ class MapMarkersTest {
                 originLon,
                 zoom = 16.2,
                 pxPerMetre = pxPerM,
-                projectBulk = planarProjector(pxPerM),
             )
         assertEquals("reduced motion must use 1000 ms low-rate cadence", 1000L, reducedDelay)
 
@@ -571,7 +546,6 @@ class MapMarkersTest {
             originLon,
             zoom = 16.2,
             pxPerMetre = pxPerM,
-            projectBulk = planarProjector(pxPerM),
         )
         val rearY = 320f - 60f * pxPerM
         // Find q-rear's geographic east offset at the start of the pan.
@@ -588,10 +562,9 @@ class MapMarkersTest {
                     panCenter.lon,
                     zoom = 16.2,
                     pxPerMetre = pxPerM,
-                    projectBulk = planarProjector(pxPerM, panCenter.lat, panCenter.lon),
                 )
             assertEquals(1000L, delay)
-            val rearScreenX = 320f + (expectedRearEastM - step * 15.0).toFloat() * pxPerM
+            val rearScreenX = 320f + expectedRearEastM.toFloat() * pxPerM
             tappedId = null
             assertTrue(
                 "queued rear tram must not shuffle while panning (step $step)",

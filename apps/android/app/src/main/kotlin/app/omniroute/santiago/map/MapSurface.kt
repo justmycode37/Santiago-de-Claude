@@ -46,6 +46,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.gestures.MoveGestureDetector
@@ -56,8 +58,6 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
-import org.maplibre.android.camera.CameraPosition
-import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.FillExtrusionLayer
 import org.maplibre.android.style.layers.Property
@@ -117,20 +117,21 @@ internal class MapSurface(
     private val initial = camera.initial(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
     private var lastOverlay: CameraPosition? = null
     private var lastViewportOptions = ""
-    internal val engine = MapEngineView(
-        context,
-        frame.theme.styleName,
-        initial.engineLook(),
-        onGesture = {
-            if (!released) {
-                keepManualView()
-                vehicleCamera.moved(frame.explorer, rotated = false)
-                frame.onGesture()
-            }
-        },
-        onFailure = { if (!released) frame.onFailure(frame.error) },
-        onLook = ::moveOverlays,
-    )
+    internal val engine =
+        MapEngineView(
+            context,
+            frame.theme.styleName,
+            initial.engineLook(),
+            onGesture = {
+                if (!released) {
+                    keepManualView()
+                    vehicleCamera.moved(frame.explorer, rotated = false)
+                    frame.onGesture()
+                }
+            },
+            onFailure = { if (!released) frame.onFailure(frame.error) },
+            onLook = ::moveOverlays,
+        )
 
     private fun CameraPosition.engineLook(): MapEngineLook {
         val center = requireNotNull(target)
@@ -151,8 +152,13 @@ internal class MapSurface(
         if (released) return
         val current = controller.cameraPosition
         if (current.engineLook() == look) return
-        val next = CameraPosition.Builder(current)
-            .target(LatLng(look.lat, look.lon)).zoom(look.zoom).bearing(look.bearing).tilt(look.pitch).build()
+        val next =
+            CameraPosition.Builder(current)
+                .target(LatLng(look.lat, look.lon))
+                .zoom(look.zoom)
+                .bearing(look.bearing)
+                .tilt(look.pitch)
+                .build()
         controller.moveCamera(CameraUpdateFactory.newCameraPosition(next))
         lastOverlay = controller.cameraPosition
     }
@@ -170,7 +176,7 @@ internal class MapSurface(
     private val allowMeshes = Build.VERSION.SDK_INT >= 29 && !lowMemoryDevice
     private val city = if (allowMeshes) CityLayer(context) else null
     private var buildingVersion = -1
-    private val markers = MapMarkers(context, scope, allowMeshes)
+    private val markers = MapMarkers(context, scope, update = engine::update, hit = engine::hit)
     private val communityLayer = PlaceMarkers(context, scope)
     private val searchLayer = SearchPinsLayer(context, scope)
     // Liquid glass, the map's last layer. Inert (no renderer, no layer) until a frame brings a glass link.
@@ -178,12 +184,6 @@ internal class MapSurface(
     // Vehicles, Follow markers and glass move over a map that stands still without MapLibre drawing it again.
     private val replay =
         MapReplay().also {
-            it.pins = {
-                val searched = !searchQuery.isNullOrEmpty() || searchSelection != null
-                val above = markers.pinsAbove or if (searched) MapReplay.UPPER else 0
-                if (above != 0 && buildingsVisible) above or MapReplay.SOLID else above
-            }
-            markers.replay = it
             glass.replay = it
         }
     private val frameRate: MapFrameRate?
@@ -476,7 +476,7 @@ internal class MapSurface(
             true
         }
         controller.addOnMapLongClickListener { point ->
-            if (!released && !markers.ownsTouch) {
+            if (!released) {
                 frame.onLongPress(point.coord())
                 positionPopup(controller)
             }
@@ -597,7 +597,6 @@ internal class MapSurface(
                     shown = null
                     communityLayer.attachStyle(null, false)
                     searchLayer.attachStyle(null, frame.dark, frame.satellite)
-                    markers.attachStyle(null, frame.dark)
                     levels.styleLoaded(null)
                     glass.styleLoaded(null)
                     replay.forget()
@@ -633,16 +632,12 @@ internal class MapSurface(
                         levels.styleLoaded(loaded)
                         communityLayer.attachStyle(loaded, theme == BaseMap.NIGHT)
                         searchLayer.attachStyle(loaded, frame.dark, theme == BaseMap.AERIAL)
-                        markers.attachStyle(loaded, frame.dark)
+                        markers.styleChanged()
                         replay.forget()
-                        // (with one of the marker layers missing, the frame would never reach the replay's marks in
-                        // order)
-                        val marked = loaded.getLayer(VEHICLE_LAYER) != null && loaded.getLayer(FOLLOW_LAYER) != null
-                        if (marked)
-                            replay.layers()?.let { (under, over) ->
-                                loaded.addLayer(over)
-                                loaded.addLayerBelow(under, VEHICLE_LAYER)
-                            }
+                        replay.layers()?.let { (under, over) ->
+                            loaded.addLayer(under)
+                            loaded.addLayer(over)
+                        }
                         // After every other layer, so the glass refracts the overlays and custom layers too.
                         glass.styleLoaded(loaded)
                         updateOverlays()
@@ -1335,8 +1330,7 @@ internal class MapSurface(
 
                     override fun onSingleTapUp(e: MotionEvent): Boolean {
                         val controller = map ?: return false
-                        if (markers.ownsTouch || e.eventTime - e.downTime >= ViewConfiguration.getLongPressTimeout())
-                            return false
+                        if (e.eventTime - e.downTime >= ViewConfiguration.getLongPressTimeout()) return false
                         android.os.Trace.beginSection("Santiago.tap")
                         handledFeature =
                             try {
@@ -1347,7 +1341,6 @@ internal class MapSurface(
                         if (!handledFeature) tapMiss.record(e.x, e.y, e.eventTime)
                         return handledFeature
                     }
-
                 },
             )
             .apply { setIsLongpressEnabled(false) }
@@ -1365,7 +1358,7 @@ internal class MapSurface(
             if (vehicleCamera.active || frame.explorer?.active == true) vehicleCamera.touch(ev)
             if (frame.searchPins) searchLayer.onTouchFeedback(ev, map)
             if (shownCommunity.isNotEmpty()) communityLayer.onTouchFeedback(ev, map)
-            if (!markers.ownsTouch) engine.onTouchEvent(ev)
+            engine.onTouchEvent(ev)
             handledFeature = false
             tiltDetector.onTouchEvent(ev)
             if (handledFeature) {
