@@ -252,7 +252,9 @@ nonisolated extension JourneyTimeline {
             let missed: Bool, longWalk: Bool, changedWalk: Bool
         }
         func day(_ seconds: Double) -> Int {
-            SwissTime.calendar.ordinality(of: .day, in: .era, for: Date(timeIntervalSince1970: seconds)) ?? 0
+            // (not `ordinality(of:in:for:)`: its days begin at midnight UTC, whatever the calendar's time zone)
+            let ahead = SwissTime.zone.secondsFromGMT(for: Date(timeIntervalSince1970: seconds))
+            return Int(((seconds + Double(ahead)) / 86_400).rounded(.down))
         }
         let changes = rides.indices.dropFirst().map { n in
             Change(arr: rides[n - 1].to.live(arrival: true).map { Int($0) },
