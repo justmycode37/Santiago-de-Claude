@@ -279,7 +279,10 @@ impl Map {
     pub fn set_upper(&mut self, gpu: Option<Gpu>) {
         self.upper = gpu;
         if let Some(gpu) = &mut self.upper {
-            gpu.sprite(&self.sprite);
+            // (else it gets it with the other, as soon as it comes)
+            if self.sprite.is_here {
+                gpu.sprite(&self.sprite);
+            }
             gpu.letters(&self.letters.pixels, [0, SHEET]);
         }
     }
