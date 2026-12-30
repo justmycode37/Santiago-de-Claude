@@ -7,9 +7,23 @@ import { Engine, LocalEngine, ViaSchema } from '../../apps/web/src/gen/kante/v1/
 test('generated RPCs expose only metadata and formation and use one via representation', () => {
   assert.deepEqual(Object.keys(Engine.method).sort(), ['getFormation', 'getMeta']);
   assert.deepEqual(Object.keys(LocalEngine.method).sort(), [
-    'departures', 'due', 'getTrip', 'identify', 'match', 'plan', 'planWalk', 'reach', 'refresh', 'reverse', 'search', 'vehicles',
+    'departures',
+    'due',
+    'getTrip',
+    'identify',
+    'match',
+    'plan',
+    'planWalk',
+    'reach',
+    'refresh',
+    'reverse',
+    'search',
+    'vehicles',
   ]);
-  assert.deepEqual(ViaSchema.fields.map((f) => f.localName), ['stayS', 'place']);
+  assert.deepEqual(
+    ViaSchema.fields.map((f) => f.localName),
+    ['stayS', 'place'],
+  );
 });
 
 const program = new URL('program/kante_client_bg.wasm', import.meta.url);

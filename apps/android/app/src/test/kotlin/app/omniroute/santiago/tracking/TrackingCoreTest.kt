@@ -40,6 +40,8 @@ class GeoTest {
 }
 
 class TripModelTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
+
     @Test
     fun laysOutLegsWithStopsAndTimes() {
         val m = TestTrips.model()
