@@ -12,12 +12,11 @@ struct PlaceSheet: View {
     @Environment(PlaceAddons.self) private var placeAddons: PlaceAddons?
     @Environment(TrackingStore.self) private var tracking: TrackingStore?
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var details: PlaceDetails
-    @State private var isLoading = true
+    private let details: PlaceDetails
 
     init(place: AppPlace) {
         self.place = place
-        _details = State(initialValue: PlaceDetails.from(info: place.info ?? [:]))
+        details = .from(place: place)
     }
 
     /// The place as it is now: a dropped pin gets the name of what stands there.
@@ -35,9 +34,6 @@ struct PlaceSheet: View {
                 }
                 addonActions
                 PlaceCardInfo(place: current, details: details)
-                if isLoading, current.kind != .stop {
-                    HStack(spacing: 10) { ProgressView(); Text("Loading details…").foregroundStyle(.secondary) }
-                }
                 attribution
             }
             .padding(.horizontal, 20)
@@ -53,10 +49,6 @@ struct PlaceSheet: View {
         .accessibilityAction(.escape, close)
         .onAppear { search.cardOpened(SearchResult(place: current)) }
         .onDisappear { search.cardClosed(id: place.id) }
-        .task(id: place.id) {
-            await search.showDetails(of: place) { details = $0; isLoading = false }
-            isLoading = false
-        }
     }
 
     /// In words: a dropped pin as a stop on the way, and what the add-ons have for the place ("Ski route").

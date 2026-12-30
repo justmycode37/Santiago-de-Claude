@@ -34,20 +34,21 @@ nonisolated struct SportPlans: Sendable {
 }
 
 nonisolated enum SportTrip {
-    /// Getting your skis or bike ready before a way down, and at the start of a way there (s).
-    static func readyS(_ sport: Sport) -> Double {
-        sport == .ski ? 300 : 120
+    private static func buffered(_ seconds: Double, ski: Bool, down: Bool) -> Double {
+        struct Buffer: Encodable { let seconds: Double; let ski, down: Bool }
+        let request = Buffer(seconds: seconds, ski: ski, down: down)
+        return Rules.ask(.trails, ["buffer": request])!
     }
-    static let readyThereS = 120.0
+
     /// A way is offered only where the walk at the end is longer than this (s), and where it is this much quicker (s).
     static let longWalkS = 300, worthS = 60.0
 
     /// The time of the way down, with getting ready, in whole minutes (s).
     static func downS(_ seconds: Double, _ sport: Sport) -> Double {
-        ((seconds + readyS(sport)) / 60).rounded(.up) * 60
+        buffered(seconds, ski: sport == .ski, down: true)
     }
     static func thereS(_ seconds: Double) -> Double {
-        ((seconds + readyThereS) / 60).rounded(.up) * 60
+        buffered(seconds, ski: false, down: false)
     }
 
     // MARK: Times
@@ -76,14 +77,13 @@ nonisolated enum SportTrip {
 
     /// December to April.
     static func isSkiSeason(_ t: Date) -> Bool {
-        [12, 1, 2, 3, 4]
-            .contains(SwissTime.calendar.component(.month, from: t))
+        Rules.ask(.trails, ["season": SwissTime.calendar.component(.month, from: t)])!
     }
 
     /// Whether ski lifts usually run at this time (08:30 to 16:30): their runs are open then too.
     static func areLiftHours(_ t: Date) -> Bool {
         let c = SwissTime.calendar.dateComponents([.hour, .minute], from: t), m = (c.hour ?? 0) * 60 + (c.minute ?? 0)
-        return (510 ... 990).contains(m)
+        return Rules.ask(.trails, ["liftHours": m])!
     }
 
     /// Whether an add-on offers its ways at that time: not for "arrive by", and with both add-ons on, skis in the ski season and
@@ -95,32 +95,28 @@ nonisolated enum SportTrip {
     // MARK: Journeys
 
     /// The first journey (the best one first) that starts with lifts, and the last of them, before any other vehicle.
-    private static func firstCable(_ o: SportPlans) -> (parts: [JourneyPart], end: Int)? {
-        for j in [o.best] + o.journeys {
-            var end: Int?
-            for (i, p) in j.parts.enumerated() {
-                guard let r = p.ride else { continue }
-                if r.line.mode != .cable { break }
-                end = i
+    private struct Cable: Decodable { let index, end: Int; let via: Bool }
+
+    private static func firstCable(_ plans: SportPlans, via: SportVia? = nil) -> Cable? {
+        struct Part: Encodable { let cable: Bool?; let via: Bool; let stops: [Bool] }
+        let trips = ([plans.best] + plans.journeys).map { journey in
+            journey.parts.map { part -> Part in
+                var stops: [Bool] = []
+                if let id = via?.place.id, let ride = part.ride { stops = ride.stops.map { $0.quay.stationID == id } }
+                return Part(cable: part.ride.map { $0.line.mode == .cable },
+                            via: part.walk?.kind == .toVia, stops: stops)
             }
-            if let end { return (j.parts, end) }
         }
-        return nil
+        return Rules.ask(.trails, ["cable": trips])
     }
 
-    /// Where the lifts end that a journey starts with: the stop to ski or ride down to.
     static func valleyStop(_ o: SportPlans) -> Kante_V1_StopCall? {
-        firstCable(o).flatMap { $0.parts[$0.end].ride?.to }
+        guard let choice = firstCable(o) else { return nil }
+        return ([o.best] + o.journeys)[choice.index].parts[choice.end].ride?.to
     }
 
-    /// Whether the stop on the way is up there, on those lifts: skiing down would pass it by.
     static func isOnLifts(_ via: SportVia?, _ o: SportPlans) -> Bool {
-        guard let via, let c = firstCable(o) else { return false }
-        return c.parts[...c.end].enumerated().contains { i, p in
-            if let w = p.walk { return w.kind == .toVia }
-            guard let id = via.place.id, let stops = p.ride?.stops else { return false }
-            return (i == c.end ? stops.dropLast() : stops[...]).contains { $0.quay.stationID == id }
-        }
+        via != nil && firstCable(o, via: via)?.via == true
     }
 
     /// The (last) stop on the way for a plan to the top of a lift: none where it is that top, and its stay is added after.
@@ -138,16 +134,20 @@ nonisolated enum SportTrip {
     static func first(_ o: SportPlans, at: Date, where ok: (Journey) -> Bool = { _ in
         true
     }) -> (journey: Journey, arrival: Date)? {
-        let rides = o.journeys.filter { $0.departure >= at }.map { ($0, $0.arrival) }
-        let walk = o.walk.map { [($0, at + Double($0.durationS))] } ?? []
-        var best: (journey: Journey, arrival: Date)?
-        for (j, arrival) in rides + walk
-            where j.canBeMade && ok(j) && (best.map { arrival < $0.arrival } ?? true)
-        { best = (
-            j,
-            arrival
-        ) }
-        return best
+        struct Row: Encodable {
+            let departure, arrival: Double
+            let walk: Double?
+            let eligible: Bool
+        }
+        struct First: Encodable { let at: Double; let journeys: [Row] }
+        struct Choice: Decodable { let index: Int; let arrival: Double }
+        let rows = o.journeys + (o.walk.map { [$0] } ?? [])
+        let request = First(at: at.timeIntervalSince1970 * 1000, journeys: rows.enumerated().map { i, j in
+            Row(departure: j.departure.timeIntervalSince1970 * 1000, arrival: j.arrival.timeIntervalSince1970 * 1000,
+                walk: i == o.journeys.count ? Double(j.durationS) * 1000 : nil, eligible: j.canBeMade && ok(j))
+        })
+        guard let choice: Choice = Rules.ask(.trails, ["first": request]) else { return nil }
+        return (rows[choice.index], Date(timeIntervalSince1970: choice.arrival / 1000))
     }
 
     /// The stop of its last ride.
@@ -251,8 +251,8 @@ nonisolated struct SportRouting: Hashable, Sendable {
                 }
             }
         }
-        return Array(tops.enumerated().sorted { ($0.element.seconds, $0.offset) < ($1.element.seconds, $1.offset) }
-            .map(\.element).prefix(3))
+        let indices: [Int] = Rules.ask(.trails, ["tops": tops.map(\.seconds)])!
+        return indices.map { tops[$0] }
     }
 }
 

@@ -79,7 +79,6 @@ extension SearchStore {
                 fit: !inView,
                 isAnswer: true
             )
-            if let better = await search.better(answer, of: c), id == listID { update(better) }
         }
     }
 
@@ -103,7 +102,8 @@ extension SearchStore {
             openNow: PlaceSearch.splitOpenNow(q).openNow
         )
         setQuery("")
-        show(l, id: startList())
+        _ = startList()
+        show(l)
     }
 
     /// The map was moved by hand.
@@ -127,7 +127,6 @@ extension SearchStore {
                 PlaceList(title: search.placeCategory ?? "“\(l.text)”", text: l.text, places: found.places,
                           openNow: found.openNow),
                 fit: false,
-                id: id,
                 isAnswer: true
             )
         }
@@ -151,10 +150,9 @@ extension SearchStore {
         app.map { $0.page == .map && $0.mapPath.isEmpty && !$0.searching } ?? true && pickingOnMap == nil
     }
 
-    /// Shows a list and its pins; with an `id`, photos and hours its places lack are looked up and join it.
+    /// Shows a list and its pins with the current local details.
     /// - Parameter isAnswer: what the list that is there was waiting for. Where they went meanwhile they stay, and the map as it is.
-    private func show(_ l: PlaceList, fit shouldFit: Bool = true, id: Int? = nil, isAnswer: Bool = false) {
-        let found = l.found
+    private func show(_ l: PlaceList, fit shouldFit: Bool = true, isAnswer: Bool = false) {
         if isAnswer, !isListInFront {
             (list, areaOffered) = (l, false)
             // (an open card keeps its pin)
@@ -176,20 +174,6 @@ extension SearchStore {
             app?.detent = .half
             if shouldFit { fit(PlaceList.toFit(l.places, view: context.view)) }
         }
-        guard let id, places.wantsDetails(found) else { return }
-        Task { [weak self, places] in
-            let more = await places.enrich(found)
-            if let self, id == listID { update(PlaceList.adding(more, to: found)) }
-        }
-    }
-
-    private func update(_ found: [SearchResult]) {
-        guard var l = list else { return }
-        let was = Set(l.places.map(\.id))
-        l.update(found)
-        list = l
-        // (an open card keeps its pin, also when it is not one of the list's)
-        if selectedID.map(was.contains) ?? true { pins = l.places }
     }
 
     /// "Open now" of the list, switched on or off; the pins go with the rows.
@@ -255,7 +239,7 @@ extension SearchStore {
         return r
     }
 
-    /// A GPS fix stays a pin on this device. Reverse geocoding would send the fix to a service.
+    /// A GPS fix stays a pin on this device. No lookup is needed to name it.
     func spot(at c: CLLocationCoordinate2D) async -> AppPlace? {
         let at = LatLon(c)
         return at.inSwitzerland ? Self.pin(at).appPlace : nil
@@ -270,7 +254,7 @@ extension SearchStore {
         openCard(r)
         guard mayName else { return nil }
         return Task { [weak self, places] in
-            if let name = try? await places.reverse(at, publicMap: mayName) { self?.rename(r, title: name) }
+            if let name = try? await places.reverse(at) { self?.rename(r, title: name) }
         }
     }
 

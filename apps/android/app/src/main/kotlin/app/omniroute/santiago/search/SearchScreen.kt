@@ -87,8 +87,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
-private const val COLLAPSED_RESULTS = 5
-
 /** An answer that takes longer than this no longer keeps the card at the height it had before. */
 private const val PANE_HOLD_MS = 2_000L
 
@@ -317,66 +315,49 @@ internal fun SearchScreen(
     // Places found for an older text go with that text, not one frame later.
     val nearby = nearbyFound?.takeIf { it.first == trimmedQuery }?.second.orEmpty()
 
-    // Swisstopo fallback while the engine is out: strictly opt-in for the typed query alone.
-    var swisstopoAsked by remember(query, model.searchArea, model.searchAttempt, language, cat) { mutableIntStateOf(0) }
-    val swisstopoState by
-        produceState<SwisstopoState>(
-            SwisstopoState.Idle,
-            swisstopoAsked,
-            query,
-            model.searchArea,
-            language,
-        ) {
-            if (swisstopoAsked == 0) {
-                value = SwisstopoState.Idle
-                return@produceState
-            }
-            value = SwisstopoState.Busy
-            value =
-                try {
-                    val items =
-                        withContext(Dispatchers.IO) {
-                            searchSwisstopo(query, language, model.searchArea)
-                        }
-                    SwisstopoState.Done(items)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    SwisstopoState.Failed
-                }
-        }
-    val swisstopo = if (swisstopoAsked == 0) SwisstopoState.Idle else swisstopoState
-
-    val fromSwisstopo =
-        remember(swisstopo, shownResults, saved) {
-            val raw = (swisstopo as? SwisstopoState.Done)?.items.orEmpty()
-            if (raw.isEmpty()) emptyList()
-            else
-                raw.filter { p ->
-                    shownResults.none { sameSearchPlace(it, p) } && saved.none { sameSearchPlace(it.place, p) }
-                }
-        }
     val dedupedNearby =
-        remember(nearby, shownResults, saved, fromSwisstopo) {
-            if (nearby.isEmpty()) emptyList()
-            else
-                distinctPlaces(nearby).filter { p ->
-                    shownResults.none { sameSearchPlace(it, p) } &&
-                        saved.none { sameSearchPlace(it.place, p) } &&
-                        fromSwisstopo.none { sameSearchPlace(it, p) }
-                }
+        remember(nearby, shownResults, saved) {
+            if (nearby.isEmpty()) emptyList() else distinctPlaces(nearby, shownResults + saved.map { it.place })
         }
+
+    val destinations = remember(shownResults) { describePlaces(shownResults)?.map { it.getBoolean("place") }.orEmpty() }
+    val placeDestCount = destinations.count { it }
+    val exactAddon = addonTyped?.takeIf { it.namedBy(query) }
+    val choice =
+        remember(
+            search,
+            shownResults,
+            destinations,
+            matchedTypedCategory,
+            exactAddon,
+            saved,
+            typedHistory,
+            waiting,
+            results?.category,
+        ) {
+            searchChoice(
+                start = search.start,
+                assigning = search.role != null,
+                first = shownResults.isNotEmpty(),
+                place = destinations.firstOrNull() == true,
+                places = placeDestCount,
+                saved = saved.isNotEmpty(),
+                recent = typedHistory.isNotEmpty(),
+                waiting = waiting,
+                category = exactAddon != null || matchedTypedCategory != null,
+                labelled = results?.category != null,
+            )
+        }
+    val collapsed = choice?.getInt("collapsed") ?: 0
 
     // Minute-quantized ticker for opening-hours badges: only active while at least one displayed place has hours.
     val visibleSource =
-        remember(shownResults, cat, resultsExpanded) {
-            if (cat != null || resultsExpanded || shownResults.size <= COLLAPSED_RESULTS) shownResults
-            else shownResults.take(COLLAPSED_RESULTS)
+        remember(shownResults, cat, resultsExpanded, collapsed) {
+            if (cat != null || resultsExpanded) shownResults else shownResults.take(collapsed)
         }
     val hasOpeningHours =
-        remember(visibleSource, fromSwisstopo, dedupedNearby) {
+        remember(visibleSource, dedupedNearby) {
             visibleSource.any { it.hasInfo() && it.info.openingHours.isNotBlank() } ||
-                fromSwisstopo.any { it.hasInfo() && it.info.openingHours.isNotBlank() } ||
                 dedupedNearby.any { it.hasInfo() && it.info.openingHours.isNotBlank() }
         }
     val minuteTick by rememberOpeningHoursMinuteTick(active = hasOpeningHours)
@@ -384,18 +365,16 @@ internal fun SearchScreen(
     // Off-main-thread preparation of visible place rows (localized titles/kinds, opening hours, distances, badges,
     // saved state).
     val preparedResults = rememberPreparedRows("res", visibleSource, library.places, language, palette, minuteTick)
-    val preparedSwisstopo = rememberPreparedRows("sw", fromSwisstopo, library.places, language, palette, minuteTick)
     val preparedNearby = rememberPreparedRows("nb", dedupedNearby, library.places, language, palette, minuteTick)
-    val placeDestCount = remember(shownResults) { shownResults.count(::isPlaceDestination) }
 
     val pane = remember { ResultsPane() }
     val typedRows =
-        remember(suggested, saved, typedHistory, preparedSwisstopo, preparedResults, preparedNearby) {
+        remember(suggested, saved, typedHistory, preparedResults, preparedNearby) {
             buildSet<Any> {
                 suggested.mapTo(this) { "sug:${it.id}" }
                 saved.mapTo(this) { "saved:${it.id}" }
                 typedHistory.mapTo(this) { "thist:${it.id}" }
-                for (rows in listOf(preparedSwisstopo, preparedResults, preparedNearby)) rows.mapTo(this) { it.key }
+                for (rows in listOf(preparedResults, preparedNearby)) rows.mapTo(this) { it.key }
             }
         }
     val rowsJoin = pane.joins(typedRows)
@@ -421,8 +400,7 @@ internal fun SearchScreen(
                     onlyDest == null || library.places.none { sameSearchPlace(it.place, onlyDest) }
                 }
                 val recent = unsaved.take(4)
-                val frequent =
-                    unsaved.drop(4).filter { it.score >= 1.5 }.sortedByDescending { it.weight(nowMs) }.take(3)
+                val frequent = library.frequent(unsaved.drop(4), 3, nowMs)
                 recent to frequent
             }
         }
@@ -461,14 +439,28 @@ internal fun SearchScreen(
         model.choose(place, search.start, search.role)
     }
 
-    fun selectResult(row: PreparedPlaceRow) {
+    fun pick(place: Place, destination: Boolean, savedRole: String? = null) {
         keyboard?.hide()
-        if (!search.start && search.role == null && row.isPlaceDest) {
-            model.show(row.place)
-        } else {
-            choose(row.place)
+        SearchFill.clear()
+        val action =
+            searchChoice(
+                search.start,
+                search.role != null,
+                first = true,
+                place = destination,
+                tap = true,
+                direct = savedRole != null && savedRole != "fav",
+            )
+        val local = savedRole != null || model.localSelection
+        when (action?.getString("action")) {
+            "card" -> model.show(place, localOnly = local)
+            "choose" -> model.choose(place, search.start, search.role, localOnly = local)
         }
     }
+
+    fun selectResult(row: PreparedPlaceRow) = pick(row.place, row.isPlaceDest)
+
+    fun pickSaved(row: SavedPlace) = pick(row.place, isPlaceDestination(row.place), row.role)
 
     fun setText(value: String) {
         val clipped = value.take(200)
@@ -491,22 +483,6 @@ internal fun SearchScreen(
         }
         setText(next)
         runCatching { focus.requestFocus() }
-    }
-
-    fun enter() {
-        keyboard?.hide()
-        if (cat != null) return
-        val top = shownResults.firstOrNull()
-        when {
-            saved.isNotEmpty() -> choose(saved.first().place)
-            addonTyped != null && addonTyped.namedBy(query) -> openAddon(addonTyped)
-            !waiting && top != null && (shownResults.size == 1 || nameFit(top.name, query) == 0) -> choose(top)
-            !waiting && typedHistory.isNotEmpty() -> model.startFromHistory(typedHistory.first())
-            matchedTypedCategory != null && !endpoint -> {
-                SearchFill.clear()
-                model.showCategory(matchedTypedCategory)
-            }
-        }
     }
 
     fun dismiss() {
@@ -534,10 +510,35 @@ internal fun SearchScreen(
         } else {
             val trimmed = query.trim()
             if (trimmed.isNotEmpty()) {
-                val destPlaces = shownResults.filter(::isPlaceDestination)
+                val destPlaces = shownResults.filterIndexed { i, _ -> destinations[i] }
                 val synthetic = Category("“$trimmed”", listOf(trimmed), emptyList())
                 model.showNamedPlaces(synthetic, destPlaces)
             }
+        }
+    }
+
+    // A submit belongs to this edit and this search panel. An edit or dismissal disposes the wait.
+    var submitting by remember(search, query, cat, model.searchAttempt, model.searchArea) { mutableStateOf(false) }
+    fun enter() {
+        keyboard?.hide()
+        if (cat != null || model.panel != search || model.query != query) return
+        when (choice?.getString("action")) {
+            "wait" -> submitting = true
+            "category" -> {
+                SearchFill.clear()
+                if (exactAddon != null) openAddon(exactAddon) else matchedTypedCategory?.let(model::showCategory)
+            }
+            "saved" -> pickSaved(saved.first())
+            "recent" -> model.startFromHistory(typedHistory.first())
+            "map" -> openPlacesOnMap()
+            "card" -> model.show(shownResults.first(), localOnly = model.localSelection)
+            "choose" -> choose(shownResults.first())
+        }
+    }
+    LaunchedEffect(submitting, waiting, choice) {
+        if (submitting && !waiting) {
+            submitting = false
+            enter()
         }
     }
 
@@ -610,7 +611,7 @@ internal fun SearchScreen(
 
     // Debounced polite live-region result announcement (matches web ANNOUNCE_MS = 900).
     var announcement by remember { mutableStateOf("") }
-    val countAnnounced = shownResults.size + saved.size + fromSwisstopo.size + dedupedNearby.size
+    val countAnnounced = shownResults.size + saved.size + dedupedNearby.size
     val noResultsLabel = tr("No results")
     val resultsTemplate = tr(if (countAnnounced == 1) "{1} place" else "{1} places")
     LaunchedEffect(empty, cat, waiting, results, countAnnounced, noResultsLabel, resultsTemplate) {
@@ -637,9 +638,7 @@ internal fun SearchScreen(
             onSearchArea = ::searchThisArea,
             onRetry = { model.searchAttempt++ },
             onClose = ::dismiss,
-            onSelectPlace = { row ->
-                if (endpoint) choose(row.place) else model.show(row.place)
-            },
+            onSelectPlace = ::selectResult,
             modifier = modifier,
         )
         return
@@ -831,9 +830,9 @@ internal fun SearchScreen(
                                             },
                                             onRoleTap = { role, existing ->
                                                 if (existing == null) model.search(search.start, role = role)
-                                                else choose(existing.place)
+                                                else pickSaved(existing)
                                             },
-                                            onFavoriteTap = { fav -> choose(fav.place) },
+                                            onFavoriteTap = ::pickSaved,
                                             onOpenSaved = {
                                                 keyboard?.hide()
                                                 model.push(Panel.Saved)
@@ -942,7 +941,7 @@ internal fun SearchScreen(
                             } else {
                                 val visibleResults = preparedResults
                                 val hiddenCount = (shownResults.size - visibleResults.size).coerceAtLeast(0)
-                                val showSeeOnMap = !endpoint && placeDestCount >= 2
+                                val showSeeOnMap = choice?.getBoolean("map") == true
                                 val seeOnMapAbove = showSeeOnMap && results?.category != null
                                 val seeOnMapBelow = showSeeOnMap && results?.category == null
 
@@ -971,11 +970,6 @@ internal fun SearchScreen(
                                             palette = palette,
                                             onRetry = { model.searchAttempt++ },
                                         )
-                                    }
-                                    if (results.swisstopo) {
-                                        item(key = "swisstopo-offer") {
-                                            SwisstopoOffer(swisstopo, palette) { swisstopoAsked++ }
-                                        }
                                     }
                                 }
 
@@ -1029,7 +1023,7 @@ internal fun SearchScreen(
                                             palette = palette,
                                             reducedMotion = reducedMotion,
                                             showTopHairline = idx > 0 || addonTyped != null || suggested.isNotEmpty(),
-                                            onClick = { choose(p.place) },
+                                            onClick = { pickSaved(p) },
                                             onDepartures = {
                                                 keyboard?.hide()
                                                 model.show(p.place)
@@ -1105,14 +1099,7 @@ internal fun SearchScreen(
                                     }
                                 }
 
-                                if (preparedSwisstopo.isNotEmpty()) {
-                                    item(key = "swisstopo-head") {
-                                        SearchSectionHeader(title = tr("From swisstopo"), palette = palette)
-                                    }
-                                    placeRows(preparedSwisstopo) { choose(it.place) }
-                                }
-
-                                val hasPrecedingRows = hasSuggestions || seeOnMapAbove || preparedSwisstopo.isNotEmpty()
+                                val hasPrecedingRows = hasSuggestions || seeOnMapAbove
 
                                 if (visibleResults.isNotEmpty() && hasSuggestions) {
                                     item(key = "results-head") {
@@ -1161,10 +1148,7 @@ internal fun SearchScreen(
                                 }
 
                                 val nothingShown =
-                                    visibleResults.isEmpty() &&
-                                        preparedNearby.isEmpty() &&
-                                        preparedSwisstopo.isEmpty() &&
-                                        !hasSuggestions
+                                    visibleResults.isEmpty() && preparedNearby.isEmpty() && !hasSuggestions
 
                                 if (waiting && nothingShown) {
                                     item(key = "searching-status") {
@@ -1472,86 +1456,4 @@ private fun RecentSectionHeader(
         onAction = onClearAll,
         actionDescription = tr("Clear search history"),
     )
-}
-
-internal sealed interface SwisstopoState {
-    data object Idle : SwisstopoState
-
-    data object Busy : SwisstopoState
-
-    data object Failed : SwisstopoState
-
-    data class Done(val items: List<Place>) : SwisstopoState
-}
-
-/** "Search with swisstopo": privacy notice stated upfront before anything leaves the device. */
-@Composable
-private fun SwisstopoOffer(
-    state: SwisstopoState,
-    palette: SearchPalette,
-    ask: () -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        when (state) {
-            SwisstopoState.Busy ->
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                    color = palette.accentInk,
-                )
-            is SwisstopoState.Done ->
-                if (state.items.isEmpty()) {
-                    Text(
-                        text = tr("swisstopo found nothing for this text."),
-                        fontSize = 13.sp,
-                        color = palette.barSecondary,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            else -> {
-                Row(
-                    modifier =
-                        Modifier.heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .border(1.dp, palette.hair, RoundedCornerShape(999.dp))
-                            .clickable(role = Role.Button, onClick = ask)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    StrokedGlyph(
-                        path = SearchGlyphs.SEARCH,
-                        tint = palette.accentInk,
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.2f,
-                    )
-                    Text(
-                        text =
-                            tr(if (state == SwisstopoState.Failed) "Try swisstopo again" else "Search with swisstopo"),
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.accentInk,
-                    )
-                }
-            }
-        }
-        if (state !is SwisstopoState.Done) {
-            Text(
-                text =
-                    tr(
-                        if (state == SwisstopoState.Failed) "swisstopo did not answer."
-                        else
-                            "Only the text you typed is sent to swisstopo (geo.admin.ch). Not your location, saved places or history.",
-                    ),
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                color = palette.barSecondary,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
 }

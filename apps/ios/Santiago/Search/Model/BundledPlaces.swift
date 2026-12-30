@@ -14,100 +14,31 @@ nonisolated enum BundledPlaces {
         var toiletSpots: [LatLon] = []
     }
 
-    /// Words that only ask for what is near.
-    private static let nearWords: Set<String> = [
-        "closest", "nearest", "near", "nearby", "me", "next", "the", "a", "an", "find", "where", "is", "around", "here",
-        "my",
-        "nachste", "nachster", "nachstes", "nachsten", "in", "der", "die", "das", "nahe", "wo", "ist", "ein", "eine",
-        "mir",
-        "bei", "plus", "proche", "le", "la",
-    ]
+    private struct Query: Encodable {
+        struct Kind: Encodable {
+            var value: MapPlaceCategory
 
-    /// Other words for a kind of place (apps/web/src/map-layers.ts SEARCH_ALIASES).
-    private static let aliases: [String: [String]] = {
-        let table: [(String, String)] = [
-            ("wc loo bathroom restroom washroom lavatory toilette toiletten klo toilettes", "toilet"), (
-                "drogerie",
-                "chemist"
-            ), ("notfall", "emergency"),
-            ("apotheke pharmacie farmacia drugstore", "pharmacy"), ("spital krankenhaus hopital ospedale", "hospital"),
-            (
-                "arzt arztin doktor gp medecin",
-                "doctor"
-            ),
-            ("zahnarzt", "dentist"), ("defi defibrillator", "defibrillator"), ("wasser", "water"), (
-                "brunnen trinkwasser fountain fontaine",
-                "drinking water"
-            ),
-            ("dusche", "shower"), ("bancomat geldautomat cashpoint", "atm"), ("geld", "money"), ("polizei", "police"), (
-                "bibliothek bibliotheque",
-                "library"
-            ),
-            ("postamt", "post office"), ("briefkasten", "post box"), ("wlan wifi internet", "wi fi"), (
-                "supermarkt",
-                "supermarket"
-            ), ("lebensmittel", "grocery"),
-            ("einkaufen", "shop"), ("kirche church mosque moschee synagogue synagoge temple tempel", "worship"), (
-                "spielplatz",
-                "playground"
-            ), ("kita krippe", "daycare"),
-            ("velo fahrrad bicycle cycle", "bike"), ("parkplatz", "parking"), ("parkhaus", "car park"), (
-                "ladestation charger",
-                "charging"
-            ), ("aufzug elevator", "lift"),
-            ("sitzbank", "bench"), ("essen", "food"), ("kaffee coffee", "cafe"), ("beiz", "restaurant"), (
-                "foodsharing",
-                "food sharing"
-            ), ("unterkunft", "stay"),
-            ("billet billett fahrkarte", "ticket"), ("entsorgung altglas", "recycling"), ("hilfe", "help"), (
-                "beratung sozial",
-                "social"
-            ), ("schliessfach", "lockers"),
-        ]
-        var out: [String: [String]] = [:]
-        for (words, means) in table {
-            for w in words
-                .split(separator: " ")
-            {
-                out[Folding.stem(Folding.fold(String(w)))] = Folding.words(means).map(Folding.stem)
+            func encode(to encoder: Encoder) throws {
+                var row = encoder.unkeyedContainer()
+                try row.encode(value.label)
+                try row.encode(value.mapGroup?.label ?? "")
+                try row.encode(value.rank)
             }
         }
-        return out
-    }()
-
-    /// Kinds whose places are named by where they are ("Velo Bahnhof"): not a name to search by.
-    private static let namedByPlace: Set<String> = [
-        "Info stand / kiosk", "Mobile recycling point", "Recycling", "Bike pump", "Bike parking",
-        "Disabled parking", "Taxi rank", "Car sharing", "EV parking", "Tactile paving", "Acoustic crossing signal",
-    ]
-
-    private static func plainWords(_ text: String) -> [String] {
-        Folding.words(text).filter { !nearWords.contains($0) }
-    }
-    private static func kindTokens(_ plain: [String]) -> [String] {
-        plain.flatMap { w in
-            aliases[Folding.stem(w)] ?? [Folding.stem(w)]
-        }
-    }
-    private static func fits(_ tokens: [String], _ label: [String]) -> Bool {
-        tokens.allSatisfy { t in label.contains { $0 == t || (t.utf8.count >= 3 && $0.hasPrefix(t)) } }
+        var text: String, kinds: [Kind]
     }
 
-    /// The words of a kind of place and of its group.
-    private struct KindWords { var label: [String], group: [String] }
-    private static func words(of c: MapPlaceCategory) -> KindWords {
-        KindWords(
-            label: Folding.words(c.label).map(Folding.stem),
-            group: c.mapGroup.map { Folding.words($0.label).map(Folding.stem) } ?? []
-        )
+    private struct Match: Decodable {
+        var plain: [String], cats: [Int], whole: Bool
     }
 
-    /// Whether the text asks for a kind of place the map has.
+    private static func match(_ text: String, kinds: [MapPlaceCategory]) -> Match? {
+        let query = Query(text: text, kinds: kinds.map { Query.Kind(value: $0) })
+        return Rules.ask(.searchIntent, ["map": query])
+    }
+
     static func asksKind(_ text: String, kinds: [MapPlaceCategory]) -> Bool {
-        let plain = plainWords(text)
-        if plain.isEmpty { return false }
-        let tokens = kindTokens(plain)
-        return kinds.contains { c in let w = words(of: c); return fits(tokens, w.label) || fits(tokens, w.group) }
+        match(text, kinds: kinds)?.cats.isEmpty == false
     }
 
     /// A tile's places, made ready for searching once when it comes in: a big town has tens of thousands, and every letter
@@ -123,7 +54,8 @@ nonisolated enum BundledPlaces {
         private let starts: [Int]
 
         init(_ places: [MapPlace]) {
-            entries = places.map { Entry(place: $0, name: $0.row.name.map(Folding.fold) ?? "") }
+            let names = Folding.many(places.map { $0.row.name ?? "" })
+            entries = zip(places, names).map { Entry(place: $0, name: $1) }
             toilets = places.filter { $0.category.group == "toilets" }.map { LatLon(lat: $0.row.lat, lon: $0.row.lon) }
             ofKind = Dictionary(grouping: places.indices) { places[$0].row.cat }
             var bytes: [UInt8] = [], starts: [Int] = []
@@ -177,73 +109,38 @@ nonisolated enum BundledPlaces {
         area: SearchArea? = nil,
         now: OpeningHours.WallClock = .init(AppClock.now)
     ) -> Matches {
-        let plain = plainWords(text)
-        if index.kinds.isEmpty || plain.isEmpty { return Matches() }
-        let tokens = kindTokens(plain), kindWords = index.kinds.map(words)
-        func whole(_ label: [String]) -> Bool {
-            tokens.allSatisfy(label.contains)
+        guard !index.kinds.isEmpty, let query = match(text, kinds: index.kinds),
+              !query.plain.isEmpty else { return Matches() }
+        struct Row: Encodable {
+            var ll: [Double], cat: Int, name: String, access: String?, address: String?
         }
-        var cats = kindWords.indices.filter { fits(tokens, kindWords[$0].label) || fits(tokens, kindWords[$0].group) }
-        // the start of a kind that is a whole word of a place's name ("post" is one, "bar" of "Barbara" is not)
-        if !cats.isEmpty, !cats.contains(where: { whole(kindWords[$0].label) || whole(kindWords[$0].group) }),
-           index.tiles
-               .contains(where: { t in
-                   t.named(plain).contains { Set(plain).isSubset(of: Folding.words(t.entries[$0].name)) }
-               }) { cats = [] }
-        // "restaurant" is the kind of that name; the least of kinds (rank 5) that only share the word stay out
-        func typed(_ label: [String]) -> Bool {
-            label.allSatisfy(tokens.contains)
+        struct Pool: Encodable {
+            var from: [Double], view: [Double]?, plain: [String], whole: Bool
+            var cats: [Int], kinds: [[String]], rows: [Row]
         }
-        if cats
-            .contains(where: {
-                index.kinds[$0].rank < 5 && kindWords[$0].label.count == Set(tokens).count && typed(kindWords[$0].label)
-            })
-        {
-            cats = cats.filter { index.kinds[$0].rank < 5 || typed(kindWords[$0].label) }
+        struct Order: Decodable {
+            var kinds: [[Double]], names: [[Double]], toilets: Bool
         }
-        let wanted = Set(cats)
-        var out = Matches(
-            toilets: !cats.isEmpty && cats.allSatisfy { index.kinds[$0].group == "toilets" },
-            toiletSpots: index.tiles.flatMap(\.toilets)
-        )
-        let customers = !cats.isEmpty && cats.allSatisfy { index.kinds[$0].label == "Customer toilet" }
-        /// A toilet everybody may use, unless a café's was asked for.
-        func forAll(_ p: MapPlace) -> Bool {
-            guard p.category.group == "toilets", let k = p.row.details?.k, k != "permissive" else { return true }
-            return customers && k == "customers"
+        // Only the index lookup is platform specific. Retain tile order for equal distances.
+        var entries: [Tile.Entry] = []
+        for tile in index.tiles {
+            var candidates = Set(tile.named(query.plain))
+            for category in query.cats { candidates.formUnion(tile.ofKind[category] ?? []) }
+            entries += candidates.sorted().map { tile.entries[$0] }
         }
-        func at(_ e: Tile.Entry) -> LatLon {
-            LatLon(lat: e.place.row.lat, lon: e.place.row.lon)
+        let rows = entries.map { e in
+            let r = e.place.row
+            return Row(ll: [r.lon, r.lat], cat: r.cat, name: e.name, access: r.details?.k, address: r.details?.a)
         }
-        var kinds: [(e: Tile.Entry, km: Double)] = [], names: [(e: Tile.Entry, km: Double, starts: Bool)] = []
-        let byName = plain.joined().utf8.count >= 3
-        for t in index.tiles {
-            for i in wanted.flatMap({ t.ofKind[$0] ?? [] }).sorted() where forAll(t.entries[i].place) {
-                let e = t.entries[i], p = at(e)
-                if let area { if area.contains(p) { kinds.append((e, from.km(to: p))) } }
-                else { let km = from.km(to: p); if km <= 10 { kinds.append((e, km)) } }
-            }
-            for i in byName ? t.named(plain) : [] {
-                let e = t.entries[i]
-                if wanted.contains(e.place.row.cat) || e.place.category.group == "transit" || namedByPlace
-                    .contains(e.place.category.label) { continue }
-                if let a = e.place.row.details?.a, Folding.fold(a).hasPrefix(e.name) { continue }
-                let p = at(e)
-                if area?.contains(p) ?? true { names.append((e, from.km(to: p), e.name.hasPrefix(plain[0]))) }
-            }
+        let pool = Pool(from: [from.lon, from.lat], view: area.map { [$0.west, $0.south, $0.east, $0.north] },
+                        plain: query.plain, whole: query.whole, cats: query.cats,
+                        kinds: index.kinds.map { [$0.group, $0.label] }, rows: rows)
+        guard let order: Order = SearchFlow.ask("tiles", pool) else { return Matches() }
+        func row(_ hit: [Double]) -> SearchResult {
+            result(entries[Int(hit[0])].place, km: hit[1], now: now)
         }
-        out.kinds = kinds.stableSorted { $0.km < $1.km }.prefix(area == nil ? 6 : 40).map { result(
-            $0.e.place,
-            km: $0.km,
-            now: now
-        ) }
-        out.names = names.stableSorted { $0.starts != $1.starts ? $0.starts : $0.km < $1.km }
-            .prefix(area == nil ? 5 : 40).map { result(
-                $0.e.place,
-                km: $0.km,
-                now: now
-            ) }
-        return out
+        return Matches(kinds: order.kinds.map(row), names: order.names.map(row), toilets: order.toilets,
+                       toiletSpots: order.toilets ? index.tiles.flatMap(\.toilets) : [])
     }
 
     private static let digit = Rx("[0-9]")
@@ -265,6 +162,7 @@ nonisolated enum BundledPlaces {
         )
         r.subtitle = [p.row.name == nil ? "" : label, Distance.engine(km * 1000), digit.test(street) ? street : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
+        r.destinationPlace = true
         r.category = label
         r.address = x.a ?? ""
         for (key, value) in [(PlaceInfo.openingHours, x.h), (PlaceInfo.phone, x.p), (PlaceInfo.website, x.u)] {

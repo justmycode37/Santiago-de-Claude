@@ -319,7 +319,12 @@ impl Request {
 
     pub(super) fn answer(&self) -> Value {
         if self.kmh <= 0. || self.climb.is_some_and(|v| v <= 0.) {
-            return json!([]);
+            // Times and reach are positional, including when no start can be routed.
+            return match self.op {
+                Operation::Times => Value::Array(vec![Value::Null; self.starts.len()]),
+                Operation::Reach => Value::Array(vec![json!({"km":0., "downKm":0., "lifts":[]}); self.starts.len()]),
+                Operation::Routes | Operation::Stations => json!([]),
+            };
         }
         let limit = self.levels.first().copied().unwrap_or(5);
         match self.op {

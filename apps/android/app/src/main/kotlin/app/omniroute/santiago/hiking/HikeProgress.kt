@@ -17,6 +17,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.journeys.swissZone
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -134,11 +135,11 @@ internal fun hikeProgress(
                 }
                 while (true) {
                     val answer =
-                        Rules.ask("hike", query.put("state", state).put("now", EngineClock.elapsedMs())) as? JSONObject
-                            ?: return@withContext
+                        Rules.ask(RuleName.HIKE, query.put("state", state).put("now", EngineClock.elapsedMs()))
+                            as? JSONObject ?: return@withContext
                     val progress = readProgress(answer, EngineClock.nowMs())
                     withContext(Dispatchers.Main.immediate) {
-                        state = answer.optJSONObject("state")
+                        state = answer.getJSONObject("state")
                         shown = progress
                     }
                     if (progress == null || answer.optBoolean("waiting")) break

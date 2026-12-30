@@ -36,7 +36,7 @@ nonisolated struct ExploreRow: Identifiable, Hashable, Sendable {
             return (a, SportGeo.distM(here, door) / 1000)
         }
         let ski = areas.map { Area(lifts: $0.0.lifts, km: $0.1) }
-        let scores: [Int?] = Rules.ask("explore", ["ski": ski]) ?? []
+        let scores: [Int?] = Rules.ask(.explore, ["ski": ski]) ?? []
         return zip(areas, scores).compactMap { pair, score -> (row: ExploreRow, score: Int)? in
             guard let score else { return nil }
             let (a, km) = pair
@@ -45,7 +45,12 @@ nonisolated struct ExploreRow: Identifiable, Hashable, Sendable {
         .sorted { ($0.score, $0.row.title) < ($1.score, $1.row.title) }.prefix(most).map(\.row)
     }
 
-    /// All of a list that have every word of the search, the nearest first; ski and bike areas also by the towns they are in (`Area.isFound`).
+    private struct Entry: Encodable {
+        var title: String, text = "", km: Double?, accessible = false, category = "", alias = "", towns: [String] = []
+    }
+    private struct Find: Encodable { var topic: String, query: String, free: Bool, rows: [Entry] }
+
+    /// Keep the original catalogue objects for rendering and selection.
     @concurrent
     static func find(
         _ list: ExploreList,
@@ -54,51 +59,39 @@ nonisolated struct ExploreRow: Identifiable, Hashable, Sendable {
         isBarrierFree: Bool = false,
         here: SportPoint
     ) async -> [ExploreRow] {
-        let words = query.split(whereSeparator: \.isWhitespace).map(String.init), plain = Folding.plain(query)
-        func fits(_ texts: String...) -> Bool {
-            words.allSatisfy { w in
-                texts.contains { $0.localizedStandardContains(w) }
+        func km(_ p: SportPoint) -> Double { SportGeo.distM(here, p) / 1000 }
+        func order(_ rows: [Entry]) -> [Int] {
+            let input = Find(topic: list == .skiDay ? "ski" : list.rawValue, query: query, free: isBarrierFree, rows: rows)
+            return Rules.ask(.explore, ["find": input]) ?? []
+        }
+        switch list {
+        case .ski, .skiDay, .mtb:
+            let sport: Sport = list == .mtb ? .mtb : .ski
+            let areas = data.areas(sport)
+            let rows = areas.map { Entry(title: $0.name, km: $0.door.map(km), alias: $0.fullName, towns: $0.towns) }
+            return order(rows).map { i in
+                let a = areas[i]
+                return ExploreRow(id: a.id, title: a.name, line: ExploreText.area(a, sport), km: rows[i].km)
+            }
+        case .hikes:
+            let rows = data.hikes.map { h in
+                Entry(title: h.title, text: [h.name, h.from, h.to].joined(separator: " "),
+                      km: km(h.start), accessible: h.isBarrierFree)
+            }
+            return order(rows).map { i in
+                let h = data.hikes[i]
+                return ExploreRow(id: h.pageID, title: h.title, line: ExploreText.hike(h), km: rows[i].km)
+            }
+        case .trips:
+            let rows = data.trips.map { t in
+                Entry(title: t.name, text: [t.town, ExploreText.place(t.kind)].joined(separator: " "),
+                      km: km(t.at), accessible: t.wheelchair == "yes", category: t.kind)
+            }
+            return order(rows).map { i in
+                let t = data.trips[i]
+                let line = [ExploreText.place(t.kind), t.town].filter { !$0.isEmpty }.joined(separator: " · ")
+                return ExploreRow(id: t.id, title: t.name, line: line, km: rows[i].km, place: t)
             }
         }
-        func km(_ p: SportPoint) -> Double {
-            SportGeo.distM(here, p) / 1000
-        }
-        func areas(_ sport: Sport) -> [ExploreRow] {
-            // (one that no stop is near has no place to measure to, and comes last)
-            data.areas(sport).filter { fits($0.name) || $0.isFound(by: plain) }.map { ExploreRow(
-                id: $0.id,
-                title: $0.name,
-                line: ExploreText.area($0, sport),
-                km: $0.door.map(km)
-            ) }
-        }
-        let categories = list == .trips ? ExploreQuestion.categories(data.trips) : [:]
-        let rows: [ExploreRow] = switch list {
-        case .ski, .skiDay: areas(.ski)
-        case .mtb: areas(.mtb)
-        case .hikes:
-            data.hikes.filter { $0.isBarrierFree == isBarrierFree && fits($0.name, $0.from, $0.to) }
-                .map { ExploreRow(id: $0.pageID, title: $0.title, line: ExploreText.hike($0), km: km($0.start)) }
-        case .trips:
-            // (a park, a bridge or a fountain is no day trip, but can be looked for)
-            data.trips
-                .filter {
-                    (!isBarrierFree || $0.wheelchair == "yes") &&
-                        (!words.isEmpty || categories[$0.kind] != "stroll") &&
-                        fits(
-                            $0.name,
-                            $0.town,
-                            ExploreText.place($0.kind)
-                        )
-                }
-                .map { ExploreRow(
-                    id: $0.id,
-                    title: $0.name,
-                    line: [ExploreText.place($0.kind), $0.town].filter { !$0.isEmpty }.joined(separator: " · "),
-                    km: km($0.at),
-                    place: $0
-                ) }
-        }
-        return rows.sorted { ($0.km ?? .infinity, $0.title) < ($1.km ?? .infinity, $1.title) }
     }
 }

@@ -1,10 +1,17 @@
 package app.omniroute.santiago.search
 
 import android.content.Context
+import app.omniroute.santiago.board.platformKey
 import app.omniroute.santiago.community.searchCommunity
+import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.findStops
+import app.omniroute.santiago.map.platformIndex
 import app.omniroute.santiago.places.openState
 import app.omniroute.santiago.places.swissNow
 import app.omniroute.santiago.storage.metres
@@ -12,6 +19,7 @@ import java.time.LocalDateTime
 import java.util.Locale
 import kante.v1.BBox
 import kante.v1.Coord
+import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.PlaceKind
 import kante.v1.SearchRequest
@@ -19,20 +27,20 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
+import org.json.JSONObject
 
 private val COORD_PAIR_RE = Regex("""^\s*([-+]?\d{1,2}(?:\.\d+)?)\s*[,; ]\s*([-+]?\d{1,3}(?:\.\d+)?)\s*$""")
 private val SWISS_GRID_RE = Regex("""^\s*(\d{6,7}(?:\.\d+)?)\s*[,;/ ]\s*(\d{6,7}(?:\.\d+)?)\s*$""")
-private val PARENS_RE = Regex("\\(.*?\\)")
-private const val CATEGORY_RESULTS_LIMIT = 24
-private const val CATEGORY_AREA_LIMIT = 35
 
 internal data class Category(
     val label: String,
     val words: List<String>,
     val tags: List<String>,
-    val names: Regex? = null,
 ) {
     val id
         get() = tags.joinToString(",")
@@ -48,11 +56,8 @@ internal suspend fun loadCategories(context: Context) =
             val item = json.getJSONObject(it)
             Category(
                     item.getString("label"),
-                    item.getJSONArray("words").texts().map(::foldFast),
+                    item.getJSONArray("words").texts() + item.optJSONArray("aliases").texts(),
                     item.getJSONArray("tags").texts(),
-                    item.optString("names").takeUnless(String::isBlank)?.let { pattern ->
-                        Regex(pattern, RegexOption.IGNORE_CASE)
-                    },
                 )
                 .also { cat -> cat.index() } // pre-warm index off the UI thread during startup
         }
@@ -100,15 +105,13 @@ internal fun swissGrid(text: String): Place? {
     )
 }
 
+internal fun BBox.holds(place: Place): Boolean =
+    place.hasPos() && place.pos.lat in southWest.lat..northEast.lat && place.pos.lon in southWest.lon..northEast.lon
+
 internal data class SearchResults(
     val items: List<Place>,
     /** The engine did not answer: [items] are only what this device has (its stops, its bundled map places). */
     val offline: Boolean = false,
-    /**
-     * While [offline]: the typed text is one swisstopo can answer (an address, town, postcode, mountain, lake), so the
-     * screen offers "Search with swisstopo". Nothing is sent until that is tapped.
-     */
-    val swisstopo: Boolean = false,
     /** The kind of place the text named ("restaurants in Bern", "nächste Apotheke"), when the list is of one. */
     val category: Category? = null,
     /** "restaurants in Bern": the place the list is around. */
@@ -130,19 +133,15 @@ internal object SearchFill {
         place = null
     }
 
-    fun apply(text: String): String {
-        val st = street ?: return text
-        val where = place ?: return text
-        if (!onStreet(text, st)) {
-            clear()
-            return text
-        }
-        return withPlace(text, st, where)
+    /** Capture the street on the UI thread. A late lookup must never clear the next edit's town. */
+    fun snapshot(text: String): Pair<String, String>? {
+        val st = street ?: return null
+        val where = place ?: return null
+        if (onStreet(text, st)) return st to where
+        clear()
+        return null
     }
 }
-
-private fun Category.keeps(place: Place) =
-    place.hasPos() && (names == null || place.category == "Town hall" || names.containsMatchIn(place.name))
 
 /**
  * Open places first, then places with unknown hours; known-closed places are omitted (apps/web/src/places.ts
@@ -150,18 +149,14 @@ private fun Category.keeps(place: Place) =
  */
 internal fun filterOpenFirst(places: List<Place>, now: LocalDateTime): List<Place> {
     if (places.isEmpty()) return places
-    val open = ArrayList<Place>(places.size)
-    val unknown = ArrayList<Place>(places.size)
+    val hits = JSONArray()
     for (p in places) {
         val hours = if (p.hasInfo()) p.info.openingHours else ""
         val state = if (hours.isBlank()) null else openState(hours, now)
-        when (state?.open) {
-            true -> open.add(p)
-            null -> unknown.add(p)
-            false -> Unit
-        }
+        hits.put(JSONObject().put("open", state?.open))
     }
-    return open + unknown
+    val order = Rules.ask(RuleName.RANKING, JSONObject().put("list", "open").put("hits", hits)) as? JSONObject
+    return order?.getJSONArray("hits")?.run { List(length()) { places[getInt(it)] } } ?: places
 }
 
 private fun Place.measuredFrom(origin: Coord): Place =
@@ -177,43 +172,95 @@ private suspend fun ofKind(
     radius: Int = 5000,
     openNow: Boolean = false,
 ): List<Place> {
-    val idx = category.index()
-    val cap = if (area != null) CATEGORY_AREA_LIMIT else CATEGORY_RESULTS_LIMIT
-    // A synthetic name-only map list ("See N places on the map" for "Migros") carries empty tags and the searched name
-    // in words.
-    if (category.tags.isEmpty()) {
-        val nameQuery = text.ifBlank { category.words.firstOrNull().orEmpty() }.trim()
-        if (nameQuery.isEmpty()) return emptyList()
-        val req = SearchRequest.newBuilder().setLimit(30).setQ(nameQuery).build()
-        val raw =
-            client
-                .search(req)
-                .resultsList
-                .filter { it.hasPos() && isPlaceDestination(it) && (area == null || area.holds(it)) }
-                .map { it.measuredFrom(origin) }
-        // A chain can have more branches than the map shows. Select the nearest before cutting the list.
-        val ranked = bestFirst(raw, distanceOnly = true)
-        return (if (openNow) filterOpenFirst(ranked, swissNow()) else ranked).take(cap)
-    }
-    val request =
-        SearchRequest.newBuilder()
-            .setLimit(cap)
-            .addAllTags(category.tags)
-            .setNamed(12)
-            .apply {
-                if (area != null) within = area
-                else {
-                    near = requireNotNull(around)
-                    radiusM = radius
+    val byName = category.tags.isEmpty()
+    val input =
+        JSONObject()
+            .put("text", text.ifBlank { if (byName) category.words.firstOrNull().orEmpty() else category.label })
+            .put("label", category.label.takeUnless { byName })
+            .put("byName", byName)
+            .put("publicMap", around != null)
+            .put("radiusKm", radius / 1000.0)
+            .put("area", area != null)
+    fun plan() = searchFlow("places", input) as? JSONObject
+    val initial = plan() ?: return emptyList()
+    var step = initial.optJSONObject("request")
+    var found = emptyList<Place>()
+    while (step != null) {
+        val req = SearchRequest.newBuilder().setQ(step.getString("q")).setLimit(step.getInt("limit"))
+        if (step.has("tags")) {
+            req.addAllTags(step.getJSONArray("tags").texts()).setNamed(step.getInt("named"))
+            req.near = requireNotNull(around)
+            if (area != null) req.within = area else req.radiusM = step.getInt("radius")
+        }
+        val rows = client.search(req.build()).resultsList
+        val facts = describePlaces(rows, category.label.takeUnless { byName }) ?: return emptyList()
+        found =
+            rows
+                .filterIndexed { i, p ->
+                    val f = facts[i]
+                    p.hasPos() &&
+                        (area == null || area.holds(p)) &&
+                        f.getBoolean("searchable") &&
+                        (!byName || f.getBoolean("place"))
                 }
-                val (withoutOpen, _) = splitOpenNow(text)
-                val (q, _) = stripNear(withoutOpen)
-                if (q.isNotEmpty() && q !in idx.wordSet && q != idx.foldedLabel) this.q = withoutOpen.trim()
+                .map { it.measuredFrom(origin) }
+        if (byName || input.has("named")) break
+        input.put("named", describePlaces(found)?.count { !it.getBoolean("unnamed") } ?: return emptyList())
+        step = plan()?.optJSONObject("request")
+    }
+    val ranked = bestFirst(found, distanceOnly = byName)
+    return (if (openNow) filterOpenFirst(ranked, swissNow()) else ranked).take(initial.getInt("displayLimit"))
+}
+
+/** Only the primary reply contributes ordinary results. A bare sign can also be part of an address. */
+private data class NameMatches(val primary: List<Place>, val stations: List<Place>?)
+
+private suspend fun KanteClient.searchNames(intent: QueryIntent, asked: String): NameMatches = coroutineScope {
+    // Both queries are text-only. Map bounds and distance from a private origin are applied on the device.
+    suspend fun ask(q: String, limit: Int) =
+        search(SearchRequest.newBuilder().setQ(q).setLimit(limit).build()).resultsList
+
+    val plan = requireNotNull(searchPlan(asked))
+    val limit = plan.getInt("limit")
+    val stations =
+        intent.asks.getOrNull(1)?.let { stop ->
+            async {
+                // A slow or failed station lookup must not discard a successful address search.
+                try {
+                    withTimeoutOrNull(plan.getLong("stationMs")) { ask(stop, limit) }.orEmpty()
+                } catch (_: java.io.IOException) {
+                    emptyList()
+                }
             }
-            .build()
-    val ranked = bestFirst(client.search(request).resultsList.filter(category::keeps).map { it.measuredFrom(origin) })
-    val filtered = if (openNow) filterOpenFirst(ranked, swissNow()) else ranked
-    return filtered.take(cap)
+        }
+    NameMatches(ask(asked, limit), stations?.await())
+}
+
+/** Route to the signed edge itself. A station ID would send the user to the whole station instead. */
+private suspend fun platformResult(context: Context, ref: String, candidates: List<Place>, area: BBox?): Place? {
+    val indices =
+        searchFlow("stations", JSONArray(candidates.map { it.kind == PlaceKind.PLACE_KIND_STATION })) as? JSONArray
+            ?: return null
+    val stops = List(indices.length()) { candidates[indices.getInt(it)] }
+    val key = platformKey(ref)
+    for (stop in stops) {
+        val index = platformIndex(context) ?: return null
+        val edge = index.edges(stop.id).firstOrNull { platformKey(index.ref(it)) == key } ?: continue
+        val point = index.at(edge) ?: continue
+        if (area != null && !area.holds(point)) continue
+        val modes = stop.modesList + point.modesList
+        val noun =
+            when {
+                stop.modesCount == 0 -> "Platform"
+                modes.all { it == Mode.MODE_BUS || it == Mode.MODE_TRAM } -> "Bay"
+                modes.all { it == Mode.MODE_BOAT } -> "Pier"
+                else -> "Platform"
+            }
+        // Translate only the fixed label. The station name and platform sign stay on the phone.
+        val label = AppLocalization.translate(noun).let { if (it == noun) noun.lowercase() else it }
+        return coordinatePlace(point.pos, "${point.name}, $label ${index.ref(edge)}", stationModesSummary(point, "en"))
+    }
+    return null
 }
 
 /**
@@ -235,6 +282,7 @@ internal suspend fun lookup(
     here: Coord? = null,
     categories: List<Category> = emptyList(),
     publicMap: Coord? = null, // A map centre independent of GPS and picked places.
+    fill: Pair<String, String>? = null,
 ): SearchResults =
     withContext(Dispatchers.Default) {
         val rawText = query.trim().take(200)
@@ -245,7 +293,7 @@ internal suspend fun lookup(
         val text = if (openNow) cleanedText else rawText
 
         if (category != null) {
-            val cap = if (area != null) CATEGORY_AREA_LIMIT else CATEGORY_RESULTS_LIMIT
+            val cap = 40
             val mapCenter = publicMap.takeIf { here == null }
             val localOnly = category.tags.isNotEmpty() && mapCenter == null
             if (!localOnly)
@@ -281,8 +329,13 @@ internal suspend fun lookup(
                             .search(SearchRequest.newBuilder().setLimit(5).setQ(where).build())
                             .resultsList
                             .filter(Place::hasPos)
-                    val foldedWhere = foldFast(where)
-                    val around = places.firstOrNull { foldFast(it.name) == foldedWhere } ?: places.firstOrNull()
+                    val at =
+                        searchFlow(
+                            "around",
+                            JSONObject().put("text", where).put("names", JSONArray(places.map { it.name })),
+                        )
+                            as? Number
+                    val around = at?.let { places[it.toInt()] }
                     if (around != null) {
                         val items =
                             ofKind(client, kind, around.pos, around.pos, "", null, radius = 2500, openNow = openNow)
@@ -298,55 +351,63 @@ internal suspend fun lookup(
                 }
             }
 
-        val filled = SearchFill.apply(text)
-        val intent = parseQuery(filled)
-        val asked = (intent.platformOf ?: intent.text).ifBlank { text }
-        val address = intent.houseNumber != null
-        val answers =
-            if (offline) emptyList()
+        val filledText = fill?.let { (street, town) -> withPlace(text, street, town) } ?: text
+        val intent = parseQuery(filledText)
+        val asked = intent.text.ifBlank { text }
+        val matches =
+            if (offline) null
             else
                 try {
-                    val request = SearchRequest.newBuilder().setLimit(if (address) 24 else 18).setQ(asked).build()
-                    client
-                        .search(request)
-                        .resultsList
-                        .filter { it.hasPos() && (area == null || area.holds(it)) }
-                        .map { it.measuredFrom(center) }
-                } catch (e: CancellationException) {
-                    throw e
+                    client.searchNames(intent, asked)
                 } catch (_: java.io.IOException) {
                     offline = true
-                    emptyList()
+                    null
                 }
+        val answers =
+            matches
+                ?.primary
+                .orEmpty()
+                .filter { it.hasPos() && (area == null || area.holds(it)) }
+                .map { it.measuredFrom(center) }
         val results = answers.toMutableList()
-        if (
-            asked.isNotBlank() &&
-                !address &&
-                (offline || answers.size < 8 || answers.none { it.kind == PlaceKind.PLACE_KIND_STATION })
-        ) {
+        val extra =
+            searchFlow(
+                "supplement",
+                JSONObject()
+                    .put("text", filledText)
+                    .put("offline", offline)
+                    .put("count", answers.size)
+                    .put("station", answers.any { it.kind == PlaceKind.PLACE_KIND_STATION }),
+            )
+                as? JSONObject
+        if (extra?.getBoolean("stops") == true) {
             for (stop in findStops(context, asked, center)) {
                 if (area != null && !area.holds(stop)) continue
-                if (results.none { sameSearchPlace(it, stop) }) results.add(stop)
+                results.add(stop)
             }
         }
-        if (offline && asked.isNotBlank()) {
+        if (extra?.getBoolean("bundle") == true) {
             // the bundled map places near here whose label, name or address has the words; a kind of place typed
             // ("restaurants", "Apotheke"): only bundled places of that kind
-            val (plain, _) = stripNear(asked)
-            val kind = categories.firstOrNull { plain in it.index().wordSet || it.index().foldedLabel == plain }
+            val kind = matchCategory(categories, asked)
             val bundled =
-                if (kind != null) bundledOfKind(kind, bundledPlaces(context, bundleWord(kind), center, area, 20))
-                else bundledPlaces(context, asked, center, area, 12)
-            for (p in bundled) if (results.none { sameSearchPlace(it, p) }) results.add(p)
+                if (kind != null)
+                    bundledOfKind(kind, bundledPlaces(context, bundleWord(kind), center, area, extra.getInt("limit")))
+                else bundledPlaces(context, asked, center, area, extra.getInt("limit"))
+            results.addAll(bundled)
         }
-        val ranked = rankResults(filled, results, here)
+        val primary = rankResults(intent, results, here)
+        val platform =
+            intent.platform?.let { ref ->
+                platformResult(context, ref, matches?.stations ?: primary, area)?.measuredFrom(center)
+            }
+        val ranked = if (platform == null) primary else listOf(platform) + primary
         val now = swissNow()
         val finalItems = if (openNow) filterOpenFirst(ranked, now) else ranked
         prewarmPlaceFacts(finalItems, now)
         SearchResults(
             finalItems,
             offline,
-            swisstopo = offline && swisstopoCanAnswer(rawText, categories),
             openNow = openNow,
         )
     }
@@ -365,9 +426,6 @@ private suspend fun bundledPlaces(context: Context, text: String, center: Coord,
         emptyList()
     }
 
-/** A bundled place's category as words to compare: "Cash machine (ATM)" → "cash machine". */
-private fun bundleLabel(label: String) = stemPhrase(foldFast(label.replace(PARENS_RE, "")))
-
 /** What the bundle is searched with for a category: its label in the singular ("Restaurants" → "restaurant"). */
 internal fun bundleWord(category: Category) = stemPhrase(category.index().foldedLabel)
 
@@ -378,15 +436,13 @@ internal fun bundleWord(category: Category) = stemPhrase(category.index().folded
  */
 internal fun bundledOfKind(category: Category, places: List<Place>): List<Place> {
     if (places.isEmpty()) return emptyList()
-    val idx = category.index()
-    val names = idx.stemmedNames
-    val customerAsked = idx.asksCustomer
-    return places.filter { p ->
-        if (!p.hasPos() || p.category.isBlank()) return@filter false
-        val label = bundleLabel(p.category)
-        if (label.startsWith("customer ") && !customerAsked) return@filter false
-        label in names || (label.substringAfterLast(' ') in names && label.substringBeforeLast(' ') == "public")
-    }
+    val input =
+        JSONObject()
+            .put("label", category.label)
+            .put("words", JSONArray(category.words))
+            .put("labels", JSONArray(places.map { if (it.hasPos()) it.category else "" }))
+    val indices = searchFlow("bundle", input) as? JSONArray ?: return emptyList()
+    return List(indices.length()) { places[indices.getInt(it)] }
 }
 
 internal fun distanceLabel(metres: Int): String =

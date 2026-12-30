@@ -36,7 +36,7 @@ nonisolated enum SearchKind: String, Codable, Sendable, CaseIterable {
     }
 }
 
-/// Where a result comes from: swisstopo's four sources, the engine's search, a place found online, or a dropped pin.
+/// Result origins include legacy entries in saved places and search history.
 nonisolated enum SearchOrigin: String, Codable, Sendable {
     case address, gazetteer, zipcode, gg25, kante, place, pin
 }
@@ -79,9 +79,7 @@ nonisolated struct SearchResult: Identifiable, Hashable, Sendable {
     var building = false
     /// A place found online: © OpenStreetMap contributors is said under the list.
     var fromOSM = false
-    /// The details (hours, website, photo) of a place are in: from the engine, or looked up at OpenStreetMap.
-    var enriched = false
-    /// OpenStreetMap places after enrichment: how well known it is, the stand-in for a rating.
+    /// The engine's prominence on a scale of 0 to 10.
     var score: Double?
     /// How well known the engine finds it (0 … 100).
     var prominence: Int?
@@ -120,15 +118,12 @@ nonisolated struct SearchResult: Identifiable, Hashable, Sendable {
 
     /// A place (a restaurant, a pharmacy …) rather than a stop, an address or a town: it opens its card, and its
     /// pins go on the map. The engine's places are those with a "poi:" id that are not towns, mountains, lakes or postcodes.
+    var destinationPlace: Bool?
     var isPlace: Bool {
-        origin == .place
-            || (origin == .kante && (kanteID?.hasPrefix("poi:") ?? false) && ![
-                .city,
-                .mountain,
-                .water,
-                .nature,
-                .postcode
-            ].contains(kind))
+        if let destinationPlace { return destinationPlace }
+        let row = SearchFlow.Feature(id: kanteID ?? "", origin: origin.rawValue, kind: kind.rawValue)
+        let facts: [SearchFlow.Description]? = SearchFlow.ask("features", [row])
+        return facts?.first?.place == true
     }
 }
 

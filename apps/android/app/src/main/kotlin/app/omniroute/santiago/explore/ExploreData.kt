@@ -40,14 +40,13 @@ internal data class Destination(
     val wheelchair: String = "",
     val event: CommunityEvent? = null,
     val keywords: String = "",
+    val towns: List<String> = emptyList(),
 ) {
     val key
         get() = id.substringAfter('/')
 
     val hasDoor
         get() = km.isFinite()
-
-    val search by lazy { EventRules.normalise("$name $label $detail $keywords") }
 
     fun place(): Place {
         check(hasDoor)
@@ -213,7 +212,8 @@ internal fun destinations(
                 lon,
                 km,
                 facts,
-                keywords = "${r.getString(1)} ${r.getString(4)}",
+                keywords = r.getString(1),
+                towns = r.getString(4).split(" "),
             )
         }
     }
@@ -236,4 +236,3 @@ internal fun destinations(
             )
         }
 }
-    .sortedBy { it.km }

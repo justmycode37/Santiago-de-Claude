@@ -35,19 +35,11 @@ nonisolated struct LatLon: Hashable, Codable, Sendable {
 nonisolated enum Folding {
     /// Lower case, without accents, ß as ss, spaces collapsed: what two spellings of a name are compared by.
     static func fold(_ s: String) -> String {
-        var out = String.UnicodeScalarView(), space = false
-        func put(_ u: Unicode.Scalar) {
-            if space, !out.isEmpty { out.append(" ") }
-            space = false
-            out.append(u)
-        }
-        // (only the accents of Latin, Greek and Cyrillic go: other scripts' marks are part of their words)
-        for u in s.lowercased().decomposedStringWithCanonicalMapping.unicodeScalars
-            where !(0x300 ... 0x36F).contains(u.value)
-        {
-            if u.properties.isWhitespace { space = true } else if u == "ß" { put("s"); put("s") } else { put(u) }
-        }
-        return String(out)
+        Rules.ask(.searchIntent, ["fold": s]) ?? s.lowercased()
+    }
+
+    static func many(_ values: [String]) -> [String] {
+        Rules.ask(.searchIntent, ["foldMany": values]) ?? values.map { $0.lowercased() }
     }
 
     /// Only its letters and digits: "St. Moritz" and "st moritz", "Hoch-Ybrig" and "Hochybrig" are the same.
@@ -57,22 +49,7 @@ nonisolated enum Folding {
 
     /// The words of a text in any script (letters and digits with their marks, folded).
     static func anyWords(_ s: String) -> [String] {
-        fold(s).unicodeScalars.split { u in
-            switch u.properties.generalCategory {
-            case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .decimalNumber,
-                 .letterNumber, .otherNumber,
-                 .nonspacingMark, .spacingMark, .enclosingMark: return false
-            default: return true
-            }
-        }.map { String(Substring($0)) }
-    }
-
-    /// Whether the text starts with the word, compared by code points: in Devanagari or Thai a word being typed ends in the
-    /// middle of what Swift counts as one character.
-    static func starts(_ text: String,
-                       with word: String) -> Bool
-    {
-        text.unicodeScalars.starts(with: word.unicodeScalars)
+        Rules.ask(.searchIntent, ["words": s]) ?? []
     }
 
     /// The words of a text (Latin letters and digits, folded), as the search compares names.
@@ -82,9 +59,7 @@ nonisolated enum Folding {
 
     /// "pharmacies" → "pharmacy", "toilets" → "toilet": the same word for what is asked for and what is called.
     static func stem(_ w: String) -> String {
-        if w.count > 4 && w.hasSuffix("ies") { return String(w.dropLast(3)) + "y" }
-        if w.count > 3 && w.hasSuffix("s") && !w.hasSuffix("ss") { return String(w.dropLast()) }
-        return w
+        Rules.ask(.searchIntent, ["stem": w]) ?? w
     }
 }
 

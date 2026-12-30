@@ -23,7 +23,9 @@ nonisolated struct HistoryPlace: Codable, Hashable, Sendable {
     /// The engine's id ("st:…" a station): a station is planned to as the station.
     var kanteID: String?
 
-    private enum CodingKeys: String, CodingKey { case given = "title", ownName, sub, kind, origin, lat, lon, kanteID }
+    private enum CodingKeys: String, CodingKey {
+        case given = "title", ownName, sub, kind, origin, ll, kanteID = "kanteId"
+    }
 
     /// (`ownName`: goes before `title`)
     init(
@@ -50,29 +52,35 @@ nonisolated struct HistoryPlace: Codable, Hashable, Sendable {
 
     var position: LatLon { LatLon(lat: lat, lon: lon) }
 
-    static let maxText = 160
-    static let origins = ["address", "gazetteer", "zipcode", "gg25", "kante", "place"]
-
-    /// The place as it is kept: the grey line without what changes, coordinates to about a metre.
-    var rounded: HistoryPlace {
-        var p = self
-        p.sub = HistoryRules.stableSubtitle(sub)
-        p.lat = (lat * 1e5).rounded() / 1e5
-        p.lon = (lon * 1e5).rounded() / 1e5
-        return p
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        given = try c.decode(String.self, forKey: .given)
+        ownName = try c.decodeIfPresent(OwnName.self, forKey: .ownName)
+        sub = try c.decode(String.self, forKey: .sub)
+        kind = try c.decode(String.self, forKey: .kind)
+        origin = try c.decode(String.self, forKey: .origin)
+        var ll = try c.nestedUnkeyedContainer(forKey: .ll)
+        lon = try ll.decode(Double.self)
+        lat = try ll.decode(Double.self)
+        kanteID = try c.decodeIfPresent(String.self, forKey: .kanteID)
     }
 
-    /// The place if it is as a stored place must be, else nil (`origins`: where it may come from).
-    func cleaned(origins allowed: [String] = HistoryPlace.origins) -> HistoryPlace? {
-        guard !given.trimmingCharacters(in: .whitespaces).isEmpty, given.count <= Self.maxText,
-              (ownName?.english.count ?? 0) <= Self.maxText,
-              !kind.isEmpty, kind.count <= 20, kind.allSatisfy({ $0.isASCII && $0.isLowercase && $0.isLetter }),
-              origin.count <= 20, allowed.contains(origin),
-              lat.isFinite, lon.isFinite, abs(lat) <= 90, abs(lon) <= 180 else { return nil }
-        var p = self
-        if sub.count > Self.maxText { p.sub = "" }
-        if let id = kanteID, id.isEmpty || id.count > 80 { p.kanteID = nil } // (the web keeps the place without it too)
-        return p
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(given, forKey: .given)
+        try c.encodeIfPresent(ownName, forKey: .ownName)
+        try c.encode(sub, forKey: .sub)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(origin, forKey: .origin)
+        try c.encode([lon, lat], forKey: .ll)
+        try c.encodeIfPresent(kanteID, forKey: .kanteID)
+    }
+
+    var rounded: HistoryPlace { cleaned(saved: true) ?? self }
+
+    func cleaned(saved: Bool = false) -> HistoryPlace? {
+        struct Clean: Encodable { var p: HistoryPlace, saved: Bool }
+        return Rules.ask(.placeStore, ["clean": Clean(p: self, saved: saved)])
     }
 }
 
@@ -145,13 +153,6 @@ nonisolated struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
         self.item = item; self.id = id; self.t = t; self.s = s
     }
 
-    /// The entry if it is as a stored one must be (an id, a time and a use count that make sense), the item cleaned.
-    var sanitized: HistoryEntry? {
-        guard !id.isEmpty, id.count <= 40, t.isFinite, t > 0, s.isFinite, s > 0 else { return nil }
-        guard let clean = HistoryLog.clean(item) else { return nil }
-        return HistoryEntry(item: clean, id: id, t: t, s: min(s, 1000))
-    }
-
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         item = try HistoryItem(from: decoder)
@@ -167,219 +168,169 @@ nonisolated struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// The rules shared by the search history and the saved places.
+/// Display strings travel only to the on-device rules. The stored names remain language independent.
 nonisolated enum HistoryRules {
-    /// The same place: the same engine id, or (when one of them has none) the same name within 150 m (an address: 30 m).
-    /// Two that are called by the app's words are compared by these: "Memorial" and "Monument" are both "Denkmal" in German.
+    static func names(_ places: [HistoryPlace]) -> [String: String] {
+        var names: [String: String] = [:]
+        for p in places where p.ownName != nil { names[p.keptName] = p.title }
+        return names
+    }
+
     static func samePlace(_ a: HistoryPlace, _ b: HistoryPlace) -> Bool {
-        if a.ownName != nil, b.ownName != nil { return sameKept(a, b) }
-        return same(a, b, a.title, b.title)
+        struct Pair: Encodable { var a, b: HistoryPlace, names: [String: String] }
+        return Rules.ask(.placeStore, ["same": Pair(a: a, b: b, names: names([a, b]))]) ?? false
     }
 
-    /// The same in every language: for what is taken out of the kept places, so that a change of language never does.
-    static func sameKept(_ a: HistoryPlace, _ b: HistoryPlace) -> Bool {
-        same(a, b, a.keptName, b.keptName)
-    }
-
-    private static func same(_ a: HistoryPlace, _ b: HistoryPlace, _ name: String, _ other: String) -> Bool {
-        if let x = a.kanteID, let y = b.kanteID { return x == y }
-        return Folding.fold(name) == Folding.fold(other)
-            && a.position.metres(to: b.position) < (a.origin == "address" || b.origin == "address" ? 30 : 150)
-    }
-
-    /// The grey line without what was true only then and there: "Café · 120 m · ★ 4.5 · Open · Kramgasse 12" → "Café · Kramgasse 12".
     static func stableSubtitle(_ sub: String) -> String {
-        sub.components(separatedBy: " · ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { x in
-            !x.isEmpty
-                && x.range(of: "^\\d+(?:[.,]\\d+)?\\s?k?m$", options: [.regularExpression, .caseInsensitive]) == nil
-                && !x.hasPrefix("★")
-                && x.range(of: "^(open|closed)(\\s+now)?$", options: [.regularExpression, .caseInsensitive]) == nil
-        }.joined(separator: " · ")
+        Rules.ask(.placeStore, ["subtitle": sub])!
     }
 
-    static func words(_ s: String) -> [String] {
-        Folding.anyWords(s)
+    static func newID() -> String {
+        String(UInt64.random(in: .min ... .max), radix: 36)
     }
 
-    /// Every typed word starts a word of the text ("zur hb" → "Zürich HB").
-    static func matches(_ typed: [String], _ text: String) -> Bool {
-        let tw = words(text)
-        return typed.allSatisfy { w in tw.contains { Folding.starts($0, with: w) } }
-    }
+    struct Row: Encodable { var title: String, t: Double?, s: Double? }
 
-    private static var seq = 0
-    /// A short unique id from the time and a counter.
-    static func newID(_ now: Double) -> String {
-        seq = (seq + 1) % 1296
-        let c = String(seq, radix: 36)
-        return String(Int(now), radix: 36) + String(repeating: "0", count: max(0, 2 - c.count)) + c
+    static func select(_ rows: [Row], text: String?, limit: Int, now: Double? = nil) -> [Int] {
+        struct Selection: Encodable { var rows: [Row], text: String?, limit: Int, now: Double? }
+        guard limit > 0 else { return [] }
+        let q = Selection(rows: rows, text: text, limit: limit, now: now)
+        return Rules.ask(.placeStore, ["select": q])!
     }
 }
 
-/// What you searched for: the places you picked, the categories you opened and the trips you planned between two places
-/// you picked (apps/web/src/search-history.ts; docs/search-history.md has the rules). A value type, so the rules can be tested.
-nonisolated struct HistoryLog: Sendable {
-    var entries: [HistoryEntry] = []
+/// Rust owns the entire file. Only an absent key can be encoded as a new, empty store.
+nonisolated enum PlaceFile: Encodable, Equatable, Sendable {
+    case missing, unreadable, text(String)
 
-    /// At most this many entries are kept.
-    static let maxEntries = 40
-    /// The newest this many are never pushed out by older, much-used ones.
-    static let keepNewest = 8
-    /// A use counts half as much after this long (ms).
-    static let halfLife = 30.0 * 24 * 3600e3
-    /// Picking the same thing again within this time does not count as another use (only makes it recent).
-    static let repeatWindow = 15.0 * 60e3
-    /// "Frequent" needs more than one use not long ago: two uses fall below this after 12 days, three after 30.
+    init(_ defaults: UserDefaults, key: String) {
+        guard let value = defaults.object(forKey: key) else { self = .missing; return }
+        guard let data = value as? Data, let raw = String(data: data, encoding: .utf8) else {
+            self = .unreadable
+            return
+        }
+        self = .text(raw)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .missing: try c.encodeNil()
+        case .text(let raw): try c.encode(raw)
+        case .unreadable: throw CocoaError(.fileReadCorruptFile)
+        }
+    }
+
+    func write(_ defaults: UserDefaults, key: String, replacing previous: PlaceFile) -> Bool {
+        guard previous == PlaceFile(defaults, key: key) else { return false }
+        switch self {
+        case .missing: defaults.removeObject(forKey: key)
+        case .text(let raw): defaults.set(Data(raw.utf8), forKey: key)
+        case .unreadable: return false
+        }
+        return true
+    }
+}
+
+nonisolated struct HistoryLog: Sendable {
+    private(set) var entries: [HistoryEntry]
+    private(set) var file: PlaceFile
+    var list: [HistoryEntry] { entries }
+    static let maxEntries = StartupPolicy.maxHistory
+    static let halfLife = StartupPolicy.halfLifeMs
     static let frequentMin = 1.5
 
-    /// How much an entry is used now: its uses, each counting half as much every half-life.
+    private struct Change: Encodable {
+        var op: String
+        var raw: PlaceFile = .missing
+        var enabled = true
+        var id: String?
+        var item: HistoryItem?
+        var now: Double?
+        var p: HistoryPlace?
+        var gone: [HistoryEntry]?
+        var names: [String: String]?
+    }
+
+    private struct Reply: Decodable {
+        var items, gone: [HistoryEntry]
+        var raw: String?
+    }
+
+    init(file: PlaceFile = .missing) {
+        self.file = file
+        entries = []
+        guard file != .missing else { return }
+        let reply: Reply? = Rules.ask(.placeStore, ["history": Change(op: "list", raw: file)])
+        if let reply { entries = reply.items }
+    }
+
     static func score(_ e: HistoryEntry, now: Double) -> Double {
-        e.s * pow(0.5, max(0, now - e.t) / halfLife)
+        Rules.ask(.placeStore, ["score": ["s": e.s, "t": e.t, "now": now]])!
     }
 
-    /// Every kept entry, newest first.
-    var list: [HistoryEntry] {
-        var seen = Set<String>()
-        return entries.filter { seen.insert($0.id).inserted }.sorted { $0.t > $1.t }
-    }
-
-    static func clean(_ item: HistoryItem) -> HistoryItem? {
-        switch item {
-        case .place(let p): return p.rounded.cleaned().map { .place($0) }
-        case .category(var c):
-            guard !c.key.isEmpty, c.key.count <= 80, !c.label.trimmingCharacters(in: .whitespaces).isEmpty,
-                  c.label.count <= HistoryPlace.maxText else { return nil }
-            if let q = c.query, q.isEmpty || q.count > HistoryPlace.maxText { c.query = nil }
-            return .category(c)
-        case .trip(let f, let t):
-            guard let a = f.rounded.cleaned(), let b = t.rounded.cleaned(),
-                  !HistoryRules.samePlace(a, b) else { return nil }
-            return .trip(from: a, to: b)
+    private mutating func apply(_ request: Change) -> [HistoryEntry]? {
+        var q = request
+        q.raw = file
+        if q.item != nil || q.p != nil {
+            func places(_ item: HistoryItem) -> [HistoryPlace] {
+                switch item {
+                case .place(let p): [p]
+                case .trip(let from, let to): [from, to]
+                case .category: []
+                }
+            }
+            var all = entries.flatMap { places($0.item) }
+            if let p = q.p { all.append(p) }
+            if let item = q.item { all += places(item) }
+            q.names = HistoryRules.names(all)
         }
+        guard let reply: Reply = Rules.ask(.placeStore, ["history": q]) else { return nil }
+        file = reply.raw.map(PlaceFile.text) ?? .missing
+        entries = reply.items
+        return reply.gone
     }
 
-    private static func same(_ a: HistoryItem, _ b: HistoryItem) -> Bool {
-        switch (a, b) {
-        case (.place(let x), .place(let y)): return HistoryRules.samePlace(x, y)
-        case (.category(let x), .category(let y)): return x.key == y.key
-        case (.trip(let f1, let t1), .trip(let f2, let t2)): return HistoryRules.samePlace(f1, f2) && HistoryRules
-            .samePlace(
-                t1,
-                t2
-            )
-        default: return false
-        }
-    }
-
-    private static func keepID(_ p: HistoryPlace, _ old: HistoryPlace) -> HistoryPlace {
-        var q = p
-        if q.kanteID == nil { q.kanteID = old.kanteID }
-        return q
-    }
-
-    /// One more use of `item`: it becomes the most recent, and counts once more unless it was used a moment ago. Returns
-    /// whether it is one that is kept (not a dropped pin, nor a trip from a place to itself).
     @discardableResult
     mutating func record(_ item: HistoryItem, now: Double) -> Bool {
-        guard let clean = Self.clean(item) else { return false }
-        var items = list
-        var entry: HistoryEntry
-        if let i = items.firstIndex(where: { Self.same($0.item, clean) }) {
-            let old = items.remove(at: i)
-            // what it is now (a newer name), keeping the engine's id when this source has none
-            let merged: HistoryItem
-            switch (clean, old.item) {
-            case (.place(let p), .place(let o)): merged = .place(Self.keepID(p, o))
-            case (.trip(let f, let t), .trip(let of, let ot)): merged = .trip(
-                    from: Self.keepID(f, of),
-                    to: Self.keepID(t, ot)
-                )
-            default: merged = clean
-            }
-            entry = HistoryEntry(
-                item: merged,
-                id: old.id,
-                t: max(now, old.t),
-                s: Self.score(old, now: now) + (now - old.t < Self.repeatWindow ? 0 : 1)
-            )
-        } else {
-            entry = HistoryEntry(item: clean, id: HistoryRules.newID(now), t: now, s: 1)
-        }
-        items.insert(entry, at: 0)
-        // too many: the least used go, never the newest few
-        while items.count > Self.maxEntries {
-            var worst = -1
-            for j in Self.keepNewest ..< items.count where worst < 0 || Self.score(items[j], now: now) <= Self.score(
-                items[worst],
-                now: now
-            ) { worst = j }
-            items.remove(at: worst)
-        }
-        entries = items
-        return true
+        apply(Change(op: "record", id: HistoryRules.newID(), item: item, now: now)) != nil
     }
 
     typealias Filter = (HistoryEntry) -> Bool
 
-    /// The `n` most recent entries.
     func recent(_ n: Int, filter: Filter = { _ in true }) -> [HistoryEntry] {
-        Array(list.filter(filter).prefix(n))
+        Array(entries.filter(filter).prefix(n))
     }
 
-    /// The `n` most used entries that are used more than once lately, leaving out those already shown (`except`).
+    private func select(_ rows: [HistoryEntry], _ n: Int, _ now: Double, text: String? = nil) -> [HistoryEntry] {
+        let input = rows.map { HistoryRules.Row(title: $0.item.title, t: $0.t, s: $0.s) }
+        return HistoryRules.select(input, text: text, limit: n, now: now).map { rows[$0] }
+    }
+
     func frequent(_ n: Int, except: [HistoryEntry] = [], filter: Filter = { _ in
         true
     }, now: Double) -> [HistoryEntry] {
         let skip = Set(except.map(\.id))
-        return Array(list.filter { filter($0) && !skip.contains($0.id) && Self.score($0, now: now) >= Self.frequentMin }
-            .sorted { a, b in
-                let x = Self.score(a, now: now), y = Self.score(b, now: now)
-                return x != y ? x > y : a.t > b.t
-            }.prefix(n))
+        return select(entries.filter { filter($0) && !skip.contains($0.id) }, n, now)
     }
 
-    /// Entries whose name has every typed word at the start of one of its words ("zur hb", "hb" → "Zürich HB"), most used first.
     func matching(_ typed: String, _ n: Int, filter: Filter = { _ in true }, now: Double) -> [HistoryEntry] {
-        let words = HistoryRules.words(typed)
-        if words.isEmpty { return [] }
-        return Array(list.filter { filter($0) && HistoryRules.matches(words, $0.item.title) }
-            .sorted { a, b in
-                let x = Self.score(a, now: now), y = Self.score(b, now: now)
-                return x != y ? x > y : a.t > b.t
-            }.prefix(n))
+        select(entries.filter(filter), n, now, text: typed)
     }
 
-    /// What was taken out, for `restore`.
     @discardableResult
     mutating func remove(_ id: String) -> [HistoryEntry] {
-        take { $0.id == id }
+        apply(Change(op: "remove", id: id)) ?? []
     }
 
-    /// Every entry that names the place, the trips from and to it too. What was taken out, for `restore`.
     @discardableResult
     mutating func remove(place: HistoryPlace) -> [HistoryEntry] {
-        func isIt(_ p: HistoryPlace) -> Bool {
-            NowTargets.isSame(p, place)
-        }
-        return take { e in
-            switch e.item {
-            case .place(let p): isIt(p)
-            case .trip(let f, let t): isIt(f) || isIt(t)
-            case .category: false
-            }
-        }
+        apply(Change(op: "forget", p: place)) ?? []
     }
 
-    private mutating func take(_ isGone: Filter) -> [HistoryEntry] {
-        let gone = entries.filter(isGone)
-        entries.removeAll(where: isGone)
-        return gone
-    }
-
-    /// Puts back what was taken out, at its old time and with its uses. What was looked for since stays, and is not there twice.
-    mutating func restore(_ gone: [HistoryEntry]) {
-        let back = gone.filter { e in !entries.contains { $0.id == e.id || Self.same($0.item, e.item) } }
-        entries += back
+    @discardableResult
+    mutating func restore(_ gone: [HistoryEntry]) -> Bool {
+        apply(Change(op: "restore", gone: gone)) != nil
     }
 }
 
@@ -400,8 +351,7 @@ final class SearchHistory {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        log = HistoryLog(entries: Stored.read(HistoryEntry.self, defaults: defaults, key: Self.key)
-            .compactMap(\.sanitized))
+        log = HistoryLog(file: PlaceFile(defaults, key: Self.key))
     }
 
     /// The phone's clock: what is kept outlives a simulated time.
@@ -415,8 +365,9 @@ final class SearchHistory {
     }
 
     func record(_ item: HistoryItem, now: Double = SearchHistory.now()) {
-        guard isOn(), log.record(item, now: now) else { return }
-        save()
+        guard isOn() else { return }
+        var updated = log
+        if updated.record(item, now: now) { save(updated) }
     }
 
     func recent(_ n: Int, filter: @escaping HistoryLog.Filter = { _ in true }) -> [HistoryEntry] {
@@ -447,16 +398,20 @@ final class SearchHistory {
     /// Both say what was taken out, for `restore`.
     @discardableResult
     func remove(_ id: String) -> [HistoryEntry] {
-        taken(log.remove(id))
+        var updated = log
+        let gone = updated.remove(id)
+        return taken(gone, updated)
     }
     @discardableResult
     func remove(place: HistoryPlace) -> [HistoryEntry] {
-        taken(log.remove(place: place))
+        var updated = log
+        let gone = updated.remove(place: place)
+        return taken(gone, updated)
     }
 
-    private func taken(_ gone: [HistoryEntry]) -> [HistoryEntry] {
+    private func taken(_ gone: [HistoryEntry], _ updated: HistoryLog) -> [HistoryEntry] {
+        guard !gone.isEmpty, save(updated) else { return [] }
         for e in gone { canComeBack[e.id] = isOn() }
-        save()
         return gone
     }
 
@@ -465,14 +420,14 @@ final class SearchHistory {
     func restore(_ gone: [HistoryEntry]) {
         let back = gone.filter { e in canComeBack[e.id].map { !$0 || isOn() } == true }
         guard !back.isEmpty else { return }
+        var updated = log
+        guard updated.restore(back), save(updated) else { return }
         for e in back { canComeBack[e.id] = nil }
-        log.restore(back)
-        save()
     }
 
     /// Forgets everything.
     func clear() {
-        log.entries = []
+        log = HistoryLog()
         canComeBack = [:]
         defaults.removeObject(forKey: Self.key)
         defaults.removeObject(forKey: Stored.damaged(Self.key))
@@ -482,8 +437,11 @@ final class SearchHistory {
     /// How many entries are kept (also while the switch is off: Settings offers to clear them).
     var count: Int { log.list.count }
 
-    private func save() {
-        Stored.write(log.entries, defaults: defaults, key: Self.key)
+    @discardableResult
+    private func save(_ updated: HistoryLog) -> Bool {
+        guard updated.file.write(defaults, key: Self.key, replacing: log.file) else { return false }
+        log = updated
+        return true
     }
 }
 

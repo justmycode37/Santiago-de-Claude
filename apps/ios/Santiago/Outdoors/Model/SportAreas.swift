@@ -13,9 +13,28 @@ nonisolated enum SportAreas {
 
     /// The areas to try a way in, those that hold its start (within `margin` degrees) first. With a start of your own, only those.
     static func toTry(_ near: [SportArea], start: SportPoint?, you: SportPoint?, margin: Double) -> [SportArea] {
-        guard let begin = start ?? you else { return near }
-        let holding = near.filter { $0.box.contains(begin, margin: margin) }
-        return start != nil ? holding : holding + near.filter { a in !holding.contains { $0 === a } }
+        let order = attempts(near, [], start, you, margin).order
+        return order.map { near[$0] }
+    }
+
+    private struct Attempts: Decodable {
+        let order: [Int]
+        let attempts: Int
+        let fallback: Int?
+        let from: Bool
+    }
+
+    private static func attempts(_ near: [SportArea], _ lost: [SportAreaInfo], _ start: SportPoint?,
+                                 _ you: SportPoint?, _ margin: Double) -> Attempts
+    {
+        struct Areas: Encodable {
+            let near, lost: [[Double]]
+            let start, you: [Double]?
+            let margin: Double
+        }
+        let request = Areas(near: near.map(\.box.trailBounds), lost: lost.map(\.box.trailBounds),
+                            start: start?.trailPoint, you: you?.trailPoint, margin: margin)
+        return Rules.ask(.trails, ["areas": request])!
     }
 
     struct Pick: Sendable {
@@ -35,18 +54,15 @@ nonisolated enum SportAreas {
         margin: Double,
         route: (SportArea, SportPoint) -> [SportRoute]
     ) -> Pick? {
-        guard let fallback = near.first else { return nil }
-        let tries = toTry(near, start: start?.point, you: you, margin: margin)
-        var best = Pick(area: tries.first ?? fallback, from: start, options: [])
-        for (i, a) in tries.enumerated() {
-            let from = start ?? you.flatMap { a.box.contains($0, margin: margin) ? .you($0) : nil }
-            let options = from.map { route(a, $0.point) } ?? []
-            if i == 0 || !options.isEmpty { best = Pick(area: a, from: from, options: options) }
-            if !options.isEmpty { return best }
+        let plan = attempts(near, lost, start?.point, you, margin)
+        let from = start ?? (plan.from ? you.map(SportStart.you) : nil)
+        if let from {
+            for index in plan.order.prefix(plan.attempts) {
+                let options = route(near[index], from.point)
+                if !options.isEmpty { return Pick(area: near[index], from: from, options: options) }
+            }
         }
-        if let begin = start?.point ?? you,
-           lost.contains(where: { $0.box.contains(begin, margin: margin) }) { return nil }
-        return best
+        return plan.fallback.map { Pick(area: near[$0], from: from, options: []) }
     }
 }
 
@@ -88,15 +104,16 @@ nonisolated struct SportAround: Sendable {
     /// - Parameter margin: degrees round an area's box: nobody may ask for a wider one later.
     init(_ list: [SportAreaInfo], loaded: [String: SportArea], _ p: SportPoint, margin: Double, _ sport: Sport) {
         point = p
-        let near = list.filter { $0.box.contains(p, margin: margin) }.enumerated().map { i, a in (
-            info: a,
-            sight: loaded[a.id]?.sight(p, sport),
-            i: i
-        ) }
-        func rank(_ a: (info: SportAreaInfo, sight: SportSight?, i: Int)) -> (Double, Int, Double, Int) {
-            (a.sight?.nearest ?? .infinity, a.info.box.contains(p) ? 0 : 1, a.info.box.size, a.i)
+        struct Area: Encodable { let bounds: [Double]; let distance: Double? }
+        struct Rank: Encodable { let point: [Double]; let areas: [Area] }
+        let near = list.filter { $0.box.contains(p, margin: margin) }.map { a in
+            (info: a, sight: loaded[a.id]?.sight(p, sport))
         }
-        areas = near.sorted { rank($0) < rank($1) }.map { ($0.info, $0.sight) }
+        let request = Rank(point: p.trailPoint, areas: near.map { a in
+            Area(bounds: a.info.box.trailBounds, distance: a.sight.flatMap { $0.nearest.isFinite ? $0.nearest : nil })
+        })
+        let order: [Int] = Rules.ask(.trails, ["rank": request])!
+        areas = order.map { near[$0] }
     }
 
     func at(margin: Double) -> [SportAreaInfo] {

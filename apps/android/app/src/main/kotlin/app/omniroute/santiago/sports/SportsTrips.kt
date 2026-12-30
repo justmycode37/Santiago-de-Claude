@@ -1,9 +1,13 @@
 package app.omniroute.santiago.sports
 
+import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.Rules
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.ceil
 import kotlin.math.floor
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * "Ski down" / "Ride down" and "Ski there" / "Ride there" (apps/web/src/extensions/ski/index.ts, mtb/index.ts,
@@ -21,10 +25,6 @@ object SportsTrips {
 
     /** Skis off and on to the valley stop (bike: loading it on the train), s. */
     const val SKI_DOWN_BUFFER_S = 5 * 60.0
-    const val BIKE_BUFFER_S = 2 * 60.0
-
-    /** Skis on at the top station, s. */
-    const val SKI_THERE_BUFFER_S = 2 * 60.0
 
     /** A walk at the end of the journeys there this short: they get there already (no Ski there worked out), s. */
     const val THERE_WALK_S = 5 * 60.0
@@ -50,17 +50,15 @@ object SportsTrips {
      * lift.
      */
     fun valleyStop(journeys: List<List<Part>>): Stop? {
-        for (j in journeys) {
-            var down: Part? = null
-            for (p in j) {
-                if (p.walk) continue
-                if (!p.cable) break
-                down = p
-            }
-            val at = down?.toAt
-            if (down != null && at != null) return Stop(down.toName, at)
-        }
-        return null
+        val parts =
+            JSONArray(
+                journeys.map { journey ->
+                    JSONArray(journey.map { part -> JSONObject().put("cable", part.cable.takeUnless { part.walk }) })
+                },
+            )
+        val choice = Rules.ask(RuleName.TRAILS, JSONObject().put("cable", parts)) as? JSONObject ?: return null
+        val part = journeys[choice.getInt("index")][choice.getInt("end")]
+        return part.toAt?.let { Stop(part.toName, it) }
     }
 
     /**
@@ -70,7 +68,10 @@ object SportsTrips {
     class Down(val area: AreaInfo, val valley: Stop, val route: Route, val s: Double, val moving: Double)
 
     /** The time on skis or the bike with a buffer, to the whole minute, s. */
-    fun withBuffer(s: Double, buffer: Double) = ceil((s + buffer) / 60) * 60
+    internal fun buffered(seconds: Double, ski: Boolean, down: Boolean): Double {
+        val request = JSONObject().put("seconds", seconds).put("ski", ski).put("down", down)
+        return (Rules.ask(RuleName.TRAILS, JSONObject().put("buffer", request)) as Number).toDouble()
+    }
 
     /**
      * Ski down / Ride down for a trip from `origin` to `dest`: from the area (boxes overlap: any there, nearest first)
@@ -111,7 +112,7 @@ object SportsTrips {
                 info,
                 stop,
                 r,
-                withBuffer(r.s, if (sport == Sport.SKI) SKI_DOWN_BUFFER_S else BIKE_BUFFER_S),
+                buffered(r.s, ski = sport == Sport.SKI, down = true),
                 r.s,
             )
         }
@@ -157,7 +158,7 @@ object SportsTrips {
                 if (out.size == 3) break
                 val r = SkiRouter.options(area, x.at, dest, kmh, w).lastOrNull() ?: continue
                 if (r.legs.none { it.kind == LegKind.TRACK }) continue
-                out.add(Top(info, x.at, r.s, withBuffer(r.s, SKI_THERE_BUFFER_S)))
+                out.add(Top(info, x.at, r.s, buffered(r.s, ski = true, down = false)))
             }
         } else {
             if (ranked.any { it.contains(origin.lon, origin.lat, REACH_M) }) return out
@@ -167,12 +168,11 @@ object SportsTrips {
                 for (x in MtbRouter.stations(area)) {
                     val r = MtbRouter.options(area, x, dest, kmh, climb).lastOrNull() ?: continue
                     if (r.legs.none { it.kind == LegKind.TRACK }) continue
-                    out.add(Top(info, x, r.s, withBuffer(r.s, BIKE_BUFFER_S)))
+                    out.add(Top(info, x, r.s, buffered(r.s, ski = false, down = false)))
                 }
-                if (out.isNotEmpty()) break
             }
         }
-        return out.sortedBy { it.s }.take(3)
+        return out.trailOrder("tops", JSONArray(out.map { it.moving }))
     }
 
     /** A journey to a top station as bestThere() reads it: when its ride ends (ms) and where its last stop is. */
@@ -227,7 +227,7 @@ object SportsTrips {
      */
     fun skiSeason(ms: Long): Boolean {
         val m = Instant.ofEpochMilli(ms).atZone(ZURICH).monthValue
-        return m == 12 || m <= 4
+        return Rules.ask(RuleName.TRAILS, JSONObject().put("season", m)) as Boolean
     }
 
     /** A Swiss date, "2026-12-16": the day a measured stretch counts for. */

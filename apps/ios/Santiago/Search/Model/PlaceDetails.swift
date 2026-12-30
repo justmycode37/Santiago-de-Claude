@@ -1,8 +1,7 @@
 import Foundation
 
 /// What a place's card shows beyond its name: open now and the week's hours, phone, website, what it serves, wheelchair
-/// access, a photo. From what the row already knows, then from OpenStreetMap's tags and Wikidata (the web's details()
-/// in apps/web/src/places.ts). Every part may be empty: the card leaves those out.
+/// access, a photo. Use the local record, leaving unavailable fields empty.
 nonisolated struct PlaceDetails: Sendable, Equatable {
     /// What it is and where, when the engine told it of a place kept by its name only.
     var category = ""
@@ -53,54 +52,10 @@ nonisolated struct PlaceDetails: Sendable, Equatable {
         else if let logo = info[PlaceInfo.logo], !logo.isEmpty { d.photo = logo; d.photoIsLogo = true }
         return d
     }
-
-}
-
-nonisolated extension PlaceSearch {
-    /// A place of the history or the saved ones is kept by its name, its point and perhaps its engine id only; the engine may
-    /// also give a row without its record. A place of the map or online has what is known of it, also when that is nothing.
-    static func isKeptByName(_ p: AppPlace) -> Bool {
-        guard p.kind == .poi else { return false }
-        let info = p.info ?? [:]
-        if info[PlaceInfo.kept] != nil { return true }
-        guard info[PlaceInfo.origin].map({ $0 == SearchOrigin.kante.rawValue }) ?? true else { return false }
-        let about: Set<String> = [PlaceInfo.kind, PlaceInfo.origin, PlaceInfo.address]
-        return info.keys.allSatisfy { about.contains($0) }
-    }
-
-    /// Never resolve a saved card by sending its name or point to search.
-    @concurrent func details(of p: AppPlace) async -> PlaceDetails {
-        var info = p.info ?? [:]
-        let category = p.category ?? "", address = info[PlaceInfo.address] ?? ""
-        if !Self.isKeptByName(p), let id = info[PlaceInfo.osmID], PlaceEnrichment.osmParts(id) != nil {
-            // what the row knew stays; the tags fill what it did not
-            let row = SearchResult(
-                title: p.name,
-                ownName: p.ownName,
-                kind: .other,
-                origin: .place,
-                position: LatLon(lat: p.latitude, lon: p.longitude),
-                osmID: id
-            )
-            if let found = await enrich([row]).first {
-                for key in [
-                    PlaceInfo.openingHours,
-                    PlaceInfo.website,
-                    PlaceInfo.phone,
-                    PlaceInfo.wheelchair,
-                    PlaceInfo.image
-                ] where (info[key] ?? "").isEmpty {
-                    info[key] = found.info[key]
-                }
-            }
-        }
-        var d = PlaceDetails.from(info: info)
-        d.category = category
-        d.address = address
+    static func from(place: AppPlace) -> PlaceDetails {
+        var d = from(info: place.info ?? [:])
+        d.category = place.category ?? ""
+        d.address = place.info?[PlaceInfo.address] ?? ""
         return d
-    }
-
-    func showDetails(of p: AppPlace, show: @MainActor (PlaceDetails) -> Void) async {
-        await show(await details(of: p))
     }
 }

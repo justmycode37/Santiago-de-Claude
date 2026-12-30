@@ -3,9 +3,10 @@ import Foundation
 /// "Bus 10", "S1", "IC 8" typed into the search: the line's vehicles that are on the way nearby (apps/web/src/live.ts `lineQuery`,
 /// `groupLines`; the rows of apps/web/src/app/search-pins.ts).
 nonisolated enum LineSearch {
-    enum Mode: Sendable { case tram, bus, rail, boat }
+    enum Mode: String, Codable, Sendable { case tram, bus, rail, boat }
 
-    struct Query: Equatable, Sendable {
+    struct Query: Codable, Equatable, Sendable {
+        enum CodingKeys: String, CodingKey { case mode, category = "cat", number = "num" }
         var mode: Mode?
         var category: String
         var number: String
@@ -45,60 +46,29 @@ nonisolated enum LineSearch {
         }
     }
 
-    /// Looked for in this box around the middle first, then in the wider one (degrees either way); this many rows at most.
-    static let boxes: [(lon: Double, lat: Double)] = [(0.06, 0.04), (0.3, 0.2)]
-    static let maxRows = 4
+    private static func ask<T: Decodable>(_ event: String, _ input: some Encodable) -> T? {
+        Rules.ask(.searchIntent, ["lines": [event: input]])
+    }
+
+    struct Windows: Decodable {
+        var boxes: [[Double]], limit: Int, delay: Int, refresh: Double, cache: Double
+    }
+
+    static func windows(_ p: LatLon) -> Windows? {
+        ask("windows", [p.lon, p.lat])
+    }
+
+    static var maxRows: Int { windows(LatLon(lat: 0, lon: 0))?.limit ?? 0 }
+
+    private static func box(_ b: [Double]) -> GeoBox {
+        GeoBox(west: b[0], south: b[1], east: b[2], north: b[3])
+    }
 
     static func box(around p: LatLon, _ i: Int) -> GeoBox {
-        GeoBox(
-            west: p.lon - boxes[i].lon,
-            south: p.lat - boxes[i].lat,
-            east: p.lon + boxes[i].lon,
-            north: p.lat + boxes[i].lat
-        )
+        box(windows(p)!.boxes[i])
     }
 
-    // MARK: What is typed
-
-    private static let form = Rx(#"^(?:([a-z-]+)\.?\s+)?([a-z-]*?)\s*-?\s*([0-9]{1,4}[a-z]?)\z"#),
-                       short = Rx(#"^[a-z]{1,4}\z"#)
-    private static let modeWords: [(Rx, Mode?)] = [
-        (Rx(#"^(tram|tramway|strassenbahn|trambahn)\z"#), .tram), (Rx(#"^(bus|autobus|postauto|car|postbus)\z"#), .bus),
-        (Rx(#"^(train|zug|s-?bahn|bahn|treno)\z"#), .rail), (Rx(#"^(boat|ship|schiff|bateau|battello)\z"#), .boat),
-        (Rx(#"^(line|linie|ligne|linea|nr|no|number|nummer)\z"#), nil),
-    ]
-    private static let modeLetters: [String: Mode] = ["t": .tram, "b": .bus]
-
-    /// The line a text names; nil for anything else ("Kramgasse 9", "3011").
-    static func query(_ text: String) -> Query? {
-        guard let m = form.exec(Folding.fold(text)), let number = m[3] else { return nil }
-        let before = m[1], own = m[2] ?? ""
-        let word = modeWords.first { $0.0.test(before ?? own) }
-        if let before, word == nil, !own.isEmpty || !short.test(before) { return nil }
-        var mode = word?.1
-        var category = before != nil && word == nil ? before! : word != nil && before == nil ? "" : own
-        if !category.isEmpty, !short.test(category) { return nil }
-        if let letter = modeLetters[category], mode == nil || mode == letter { (mode, category) = (letter, "") }
-        if category.isEmpty, mode == nil, number.count > 3 { return nil }
-        return Query(mode: mode, category: category, number: withoutZeros(number))
-    }
-
-    // MARK: Lines
-
-    private static func withoutZeros(_ s: String) -> String {
-        let rest = s.drop { $0 == "0" }
-        return rest.first?.isNumber == true ? String(rest) : s.hasSuffix("0") && rest.isEmpty ? "0" : s
-    }
-
-    private static func mode(_ m: Kante_V1_Mode) -> Mode? {
-        switch m {
-        case .tram, .metro: return .tram
-        case .bus, .onDemand: return .bus
-        case .rail: return .rail
-        case .boat: return .boat
-        default: return nil
-        }
-    }
+    static func query(_ text: String) -> Query? { ask("parse", text) }
 
     /// The category and number a line is shown by: its own, or its mode's plain one where its own says another mode.
     static func shown(_ line: Kante_V1_Line) -> (category: String, number: String) {
@@ -119,18 +89,26 @@ nonisolated enum LineSearch {
         return (category, number.isEmpty ? line.name : number)
     }
 
-    private static let plainCategories: Set<String> = ["", "b", "t", "bus", "tram", "nfb", "nft"]
+    private struct Row: Encodable {
+        var key: String, mode: Int, category: String, number: String, name: String
+        var point: [Double]?, trip: String, date: String, sign: String
+        init(_ line: Kante_V1_Line, vehicle: Kante_V1_Vehicle? = nil) {
+            let shown = LineSearch.shown(line)
+            (key, mode, category, number, name) = (LineSearch.key(line), line.mode.rawValue,
+                                                   shown.category, shown.number, line.name)
+            trip = vehicle?.tripID ?? ""
+            date = vehicle?.serviceDate ?? ""
+            sign = vehicle?.headsign ?? ""
+            if let v = vehicle {
+                let p = LatLon((v.hasPoint ? v.point : v.from).coordinate)
+                point = [p.lon, p.lat]
+            }
+        }
+    }
 
     static func matches(_ q: Query, _ line: Kante_V1_Line) -> Bool {
-        if let m = q.mode, mode(line.mode) != m { return false }
-        let s = shown(line), category = Folding.plain(s.category), number = withoutZeros(Folding.plain(s.number)),
-            name = Folding.plain(line.name)
-        if q.category
-            .isEmpty
-        {
-            return number == q.number && (name == q.number || plainCategories.contains(category) || q.mode != nil)
-        }
-        return (category == q.category && number == q.number) || name == q.category + q.number
+        struct Test: Encodable { var q: Query, row: Row }
+        return ask("matches", Test(q: q, row: Row(line))) ?? false
     }
 
     /// What makes two vehicles run on the same line (`Group.id`).
@@ -145,38 +123,27 @@ nonisolated enum LineSearch {
 
     /// The lines the vehicles belong to that the text names, the nearest first.
     static func groups(_ q: Query, _ vehicles: [Kante_V1_Vehicle], from: LatLon) -> [Group] {
-        var found: [String: Group] = [:], order: [String] = []
-        for v in vehicles where v.hasLine && matches(q, v.line) {
-            let key = key(v.line)
-            if found[key] == nil { found[key] = Group(id: key, line: v.line); order.append(key) }
-            found[key]!.vehicles.append(v)
+        struct Input: Encodable { var q: Query, from: [Double], rows: [Row] }
+        struct Result: Decodable { var indices: [Int], headsigns: [String], nearestKm: Double }
+        let source = vehicles.filter(\.hasLine)
+        let input = Input(q: q, from: [from.lon, from.lat], rows: source.map { Row($0.line, vehicle: $0) })
+        let results: [Result] = ask("groups", input) ?? []
+        return results.map { group in
+            let line = source[group.indices[0]].line
+            return Group(id: key(line), line: line, vehicles: group.indices.map { source[$0] },
+                         headsigns: group.headsigns, nearestKm: group.nearestKm)
         }
-        return order.map { key in
-            var g = found[key]!
-            let near = g.vehicles.map { v in (from.km(to: LatLon((v.hasPoint ? v.point : v.from).coordinate)), v) }
-                .stableSorted { $0.0 < $1.0 }
-            g.vehicles = near.map(\.1)
-            g.nearestKm = near[0].0
-            var counts: [(String, Int)] = []
-            for v in g.vehicles where !v.headsign.isEmpty {
-                if let i = counts.firstIndex(where: { $0.0 == v.headsign }) { counts[i].1 += 1 } else { counts.append((
-                    v.headsign,
-                    1
-                )) }
-            }
-            g.headsigns = counts.stableSorted { $0.1 > $1.1 }.prefix(2).map(\.0)
-            return g
-        }.stableSorted { $0.nearestKm < $1.nearestKm }
     }
 
     /// The rows for a text: the lines of that name on the way around `from`, looked for further out when none is near. `ask`
     /// gives the vehicles in a box; nil when they cannot be had.
     static func find(_ q: Query, from: LatLon, ask: (GeoBox) async -> [Kante_V1_Vehicle]?) async -> [Group] {
-        for i in boxes.indices {
-            let box = box(around: from, i)
+        guard let plan = windows(from) else { return [] }
+        for bounds in plan.boxes {
+            let box = Self.box(bounds)
             guard let vehicles = await ask(box) else { return [] }
             let found = groups(q, vehicles, from: from)
-            if !found.isEmpty { return found.prefix(maxRows).map { var g = $0; g.box = box; return g } }
+            if !found.isEmpty { return found.map { var g = $0; g.box = box; return g } }
         }
         return []
     }

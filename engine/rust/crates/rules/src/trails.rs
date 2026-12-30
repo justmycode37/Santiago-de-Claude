@@ -558,6 +558,18 @@ mod tests {
     }
 
     #[test]
+    fn an_unroutable_network_still_answers_each_start() {
+        let mut q = json!({
+            "op":"times", "kmh":0, "starts":[[0,0],[1,1]], "to":[0,0],
+            "levels":[0], "ways":[], "lifts":[]
+        });
+        assert_eq!(network(&q), json!([null, null]));
+        q["op"] = json!("reach");
+        let empty = json!({"km":0., "downKm":0., "lifts":[]});
+        assert_eq!(network(&q), json!([empty, empty]));
+    }
+
+    #[test]
     fn bike_snaps_follow_direction_and_grade_even_on_one_long_segment() {
         let mut q = json!({
             "op":"routes", "kmh":16, "climb":600, "from":[0.005,0], "to":[0.015,0],

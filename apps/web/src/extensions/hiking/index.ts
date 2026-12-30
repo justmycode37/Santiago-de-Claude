@@ -1,3 +1,4 @@
+import { incomingLink } from '../../incoming.ts';
 import * as maplibregl from 'maplibre-gl';
 import { mk } from '../../dom.ts';
 import { h, kBtn } from '../../app/sheet.ts';
@@ -30,7 +31,7 @@ import {
   hikeMinutes,
   joinParts,
   keptGapKm,
-  ownHeights,
+  fileProfile,
   ownKms,
   parseGpx,
   PROFILE_POINTS,
@@ -113,6 +114,7 @@ async function routeHike(featureId: string, signal: AbortSignal): Promise<Hike> 
   const j = await getJson<{
     feature: { geometry: GeoJSON.LineString | GeoJSON.MultiLineString; properties: { label: string } };
   }>(`api/MapServer/${ROUTES}/${encodeURIComponent(featureId)}?geometryFormat=geojson&sr=4326&lang=en`, signal);
+  await loadRules();
   const g = j.feature.geometry,
     points = joinParts((g.type === 'LineString' ? [g.coordinates] : g.coordinates) as LngLat[][]);
   if (points.length < 2) throw new Error('A route without a line: ' + featureId);
@@ -571,6 +573,7 @@ export function activate(ctx: ExtensionContext): void {
     const my = ++pick;
     let gpx: ReturnType<typeof parseGpx> = null;
     try {
+      await loadRules();
       gpx = parseGpx(decodeGpx(new Uint8Array(await f.arrayBuffer())));
     } catch {
       /* unreadable */
@@ -625,7 +628,8 @@ export function activate(ctx: ExtensionContext): void {
     cardNote,
   );
   const stat = (v: string, l: string) => h('div', 'hk-stat', mk('b', null, v), mk('small', null, l));
-  let loadingRules = false;
+  let loadingRules = false,
+    retryProfile = false;
   async function prepareRules() {
     loadingRules = true;
     try {
@@ -635,8 +639,13 @@ export function activate(ctx: ExtensionContext): void {
     } finally {
       loadingRules = false;
     }
-    if (!signal.aborted) noteFix();
+    if (signal.aborted) return;
+    if (retryProfile && shownCard) void loadHeights(shownCard);
+    else noteFix();
   }
+  ctx.listen(window, 'online', () => {
+    if (retryProfile && shownCard && !loadingRules) void prepareRules();
+  });
   function updateWalk(hk: Hike) {
     const fix = hereNow() && takenFix(),
       ask = rulesNow();
@@ -741,13 +750,22 @@ export function activate(ctx: ExtensionContext): void {
     drawStats(hk);
   };
   async function loadHeights(hk: Hike) {
+    retryProfile = false;
     heightsAre = 'loading';
-    const fileHeights = ((hs) => measured(hs, hs.length ? ownKms(hk.points) : []))(ownHeights(hk.points));
-    if (
-      isGpx(hk.id) ||
-      (fileHeights.hs.length && hk.points.filter((p) => p[2] != null).length > hk.points.length * 0.8)
-    )
-      return setHeights(hk, fileHeights);
+    if (!rulesNow()) {
+      drawStats(hk);
+      try {
+        await loadRules();
+      } catch {
+        // Keep distance visible and retry the decision locally when rules become available.
+        if (!signal.aborted && shownCard === hk) retryProfile = true;
+        return;
+      }
+      if (signal.aborted || shownCard !== hk) return;
+    }
+    const { hs, measure } = fileProfile(hk.points, isGpx(hk.id));
+    const fileHeights = measured(hs, hs.length ? ownKms(hk.points) : []);
+    if (!measure) return setHeights(hk, fileHeights);
     drawProfile(hk);
     drawStats(hk);
     const q = hikeAsk.fresh();
@@ -941,7 +959,7 @@ export function activate(ctx: ExtensionContext): void {
     },
   });
   ctx.readAddress(30, (url) => {
-    if (url.hash === '#hikes') return [{ k: 'hikes', part: { h: 'hikes' } }];
+    if (incomingLink(url.hash)?.kind === 'hikes') return [{ k: 'hikes', part: { h: 'hikes' } }];
     const id = hashId(url, '#hike/');
     return id
       ? [

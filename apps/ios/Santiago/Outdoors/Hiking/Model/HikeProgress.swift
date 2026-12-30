@@ -62,7 +62,7 @@ nonisolated struct HikeWalk: Sendable {
     private struct Answer: Decodable {
         struct Climb: Decodable { let up, down: Int; let minutes: Double }
         struct Progress: Decodable {
-            let fraction, left, gone: Double
+            let km, left, gone: Double
             let reverse, arrived: Bool
             let climb: Climb?
         }
@@ -92,19 +92,18 @@ nonisolated struct HikeWalk: Sendable {
             heights: heights,
             speed: walkKmh
         )
-        guard let answer = Rules.ask("hike", question, as: Answer.self) else { return nil }
+        guard let answer = Rules.ask(.hike, question, as: Answer.self) else { return nil }
         state = answer.state
         if answer.waiting == true { return .waiting }
         guard let off = answer.off else { return nil }
         guard let p = answer.progress else { return off ? .off : .unsure }
-        let at = p.fraction * (line.last?[2] ?? 0)
-        if p.arrived { return .arrived(atEnd: !p.reverse, km: at) }
+        if p.arrived { return .arrived(atEnd: !p.reverse, km: p.km) }
         let minutes = p.climb?.minutes
         let there = minutes.map {
             Date(timeIntervalSince1970: ((now.timeIntervalSince1970 + $0 * 60) / 300).rounded(.up) * 300)
         }
         return .underway(.init(
-            at: at,
+            at: p.km,
             isToEnd: !p.reverse,
             isOff: off,
             km: p.left,

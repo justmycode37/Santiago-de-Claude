@@ -1,6 +1,7 @@
-// MapLibre-free DOM elements, icons, and swisstopo parsing for search (used by shell & app).
-import type { PlaceKind } from '../places.ts';
-import type { PlaceInfo } from '../kante-api.ts';
+// MapLibre-free DOM elements and icons for search (used by shell & app).
+import type { SearchIcon, SearchKind, SearchResult } from '../search-result.ts';
+export type * from '../search-result.ts';
+import { flow } from '../search-intent.ts';
 import { lookIs13 } from '../shell/look.ts';
 
 export type TripField = 'from' | 'to';
@@ -9,61 +10,20 @@ export interface FieldSearch {
   field: SearchField;
   text: string;
 }
-export interface SearchIcon {
-  color: string;
-  fg?: string;
-  svg: string;
-}
-export type SearchKind = PlaceKind | 'address' | 'city' | 'postcode' | 'water' | 'place';
-export type SwisstopoOrigin = 'address' | 'gazetteer' | 'zipcode' | 'gg25';
-export type SearchOrigin = SwisstopoOrigin | 'kante' | 'place' | 'pin';
-export type LngLatFirst = readonly [lng: number, lat: number, ...rest: unknown[]];
-export interface SearchResult {
-  title: string;
-  subtitle: string;
-  kind: SearchKind;
-  origin: SearchOrigin;
-  lngLat: LngLat;
-  distance?: number | null;
-  prominence?: number;
-  icon?: SearchIcon;
-  source?: 'osm';
-  kanteId?: string;
-  photo?: string;
-  photoIsLogo?: boolean;
-  info?: PlaceInfo;
-  id?: string;
-  unnamed?: boolean;
-  category?: string;
-  address?: string;
-  openNow?: boolean | null;
-  openText?: string;
-}
 export interface PlaceMatches {
   kinds: SearchResult[];
   names: SearchResult[];
   toilets: boolean;
 }
-export interface SwisstopoLocationAttrs {
-  label?: string;
-  origin: SwisstopoOrigin;
-  lon: number;
-  lat: number;
-  objectclass?: string;
-}
-export interface SwisstopoSearchAnswer {
-  results?: { attrs: SwisstopoLocationAttrs }[];
-}
 export const isPlaceResult = (r: SearchResult) =>
-  r.origin === 'place' ||
-  (r.origin === 'kante' &&
-    !!r.kanteId?.startsWith('poi:') &&
-    !['city', 'mountain', 'water', 'nature', 'postcode'].includes(r.kind));
+  r.destinationPlace ??
+  flow<{ place: boolean }[]>({
+    features: [{ origin: r.origin, kind: r.kind, id: r.kanteId }],
+  })?.[0]?.place === true;
 const el = (id: string) => document.getElementById(id)!;
 export const wrap = el('searchWrap'),
   form = el('searchForm') as HTMLFormElement,
-  list = el('results'),
-  COLLAPSED_COUNT = 3;
+  list = el('results');
 export const FIELDS: SearchField[] = ['from', 'via', 'to'];
 const qBtn = (a: string) =>
   Object.fromEntries(FIELDS.map((f) => [f, form.querySelector<HTMLButtonElement>(`[data-${a}="${f}"]`)!])) as Record<
@@ -126,85 +86,3 @@ export const KIND: Partial<Record<SearchKind, SearchIcon>> & { other: SearchIcon
   ),
   bed: ic('navy', '<path d="M3 19V6M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6"/><circle cx="7" cy="11" r="2"/>'),
 };
-const CANTONS: Record<string, string> = {
-  AG: 'Aargau',
-  AI: 'Appenzell I.Rh.',
-  AR: 'Appenzell A.Rh.',
-  BE: 'Bern',
-  BL: 'Basel-Landschaft',
-  BS: 'Basel-Stadt',
-  FR: 'Fribourg',
-  GE: 'Geneva',
-  GL: 'Glarus',
-  GR: 'Graubünden',
-  JU: 'Jura',
-  LU: 'Lucerne',
-  NE: 'Neuchâtel',
-  NW: 'Nidwalden',
-  OW: 'Obwalden',
-  SG: 'St. Gallen',
-  SH: 'Schaffhausen',
-  SO: 'Solothurn',
-  SZ: 'Schwyz',
-  TG: 'Thurgau',
-  TI: 'Ticino',
-  UR: 'Uri',
-  VD: 'Vaud',
-  VS: 'Valais',
-  ZG: 'Zug',
-  ZH: 'Zurich',
-};
-const stripTags = (s: string) => s.replace(/<[^>]*>/g, '').trim();
-const GAZ_RULES: [RegExp | null, RegExp, SearchKind, string | ((t: string) => string) | null][] = [
-  [null, /local name|field name/, 'nature', 'Area'],
-  [/SIEDLUNG/, /populated|settlement|place|quarter|district/, 'city', 'Place'],
-  [/GEWAESSER/, /lake|pond|reservoir/, 'water', (t) => (/river|stream|brook/.test(t) ? 'River' : 'Lake')],
-  [null, /river|stream|brook|waterfall/, 'water', null],
-  [null, /peak|summit|mountain|hill|pass|viewpoint|ridge|rock|glacier/, 'mountain', null],
-  [null, /\bstation\b|\bstop\b/, 'station', null],
-  [null, /forest|wood|park|meadow|nature/, 'nature', null],
-  [/GEBAEUDE/, /building/, 'building', 'Building'],
-];
-export function parseResult(attrs: SwisstopoLocationAttrs): Pick<SearchResult, 'title' | 'subtitle' | 'kind'> {
-  const label = attrs.label || '',
-    bold = stripTags(label.match(/<b>(.*?)<\/b>/i)?.[1] || '');
-  const canton = label.match(/\(([A-Z]{2})\)/)?.[1] || '',
-    cantonFull = CANTONS[canton] || canton;
-  if (attrs.origin === 'address')
-    return {
-      title: stripTags(label.replace(/<b>.*?<\/b>/i, '')).replace(/\s*#\s*$/, '') || bold,
-      subtitle: bold,
-      kind: 'address',
-    };
-  if (attrs.origin === 'gg25')
-    return {
-      title: bold.replace(/\s*\([A-Z]{2}\)\s*$/, ''),
-      subtitle: ['Municipality', cantonFull].filter(Boolean).join(' · '),
-      kind: 'city',
-    };
-  if (attrs.origin === 'zipcode')
-    return ((m) => ({ title: m[2], subtitle: `Postcode ${m[1]}`.trim(), kind: 'postcode' as const }))(
-      bold.match(/^(\d{4})\s*-\s*(.+)$/) || ['', '', bold],
-    );
-  const italic = stripTags(label.match(/<i>(.*?)<\/i>/i)?.[1] || '')
-      .replace(/\s+/g, ' ')
-      .trim(),
-    t = italic.toLowerCase(),
-    oc = attrs.objectclass || '';
-  const hit = GAZ_RULES.find(([ocRe, tRe]) => (ocRe && ocRe.test(oc)) || tRe.test(t));
-  const kind: SearchKind = hit ? hit[2] : 'other',
-    typeLabel = hit ? (typeof hit[3] === 'function' ? hit[3](t) : (hit[3] ?? italic)) : italic;
-  const munis = (stripTags(label.replace(/^[\s\S]*<\/b>/i, '')).match(/(?:^|\s)-\s([\s\S]*)$/)?.[1] || '')
-    .split(',')
-    .map((x) => x.trim())
-    .filter(Boolean);
-  const where = [
-    ...new Set([
-      munis[0] && munis[0] !== bold ? munis[0] + (munis.length > 1 ? ` +${munis.length - 1}` : '') : '',
-      cantonFull,
-    ]),
-  ]
-    .filter(Boolean)
-    .join(', ');
-  return { title: bold, subtitle: [typeLabel, where].filter(Boolean).join(' · '), kind };
-}

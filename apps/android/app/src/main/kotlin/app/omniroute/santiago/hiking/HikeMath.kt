@@ -1,5 +1,7 @@
 package app.omniroute.santiago.hiking
 
+import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -17,7 +19,6 @@ import kante.v1.PlaceKind
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.asin
-import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -26,6 +27,8 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
 import kotlin.math.sqrt
+import org.json.JSONArray
+import org.json.JSONObject
 
 private const val EARTH_RADIUS_KM = 6371.0
 private const val DEG_TO_RAD = PI / 180.0
@@ -41,8 +44,6 @@ private val LON_ATTR_RE = Regex("""(?:^|\s)lon\s*=\s*["']\s*([-+\d.eE]+)\s*["']"
 private val ELE_NUM_RE = Regex("""^[-+\d.,eE]+$""")
 private val ENTITY_RE = Regex("""&(#x[0-9a-fA-F]+|#\d+|\w+);""")
 private val ROUTE_ID_RE = Regex("""^s:(\d+)\.""")
-private val STRETCH_SEP_RE = Regex("""\s-\s""")
-private val STRETCH_REPLACE_RE = Regex("""\s+-\s+""")
 private val HTML_TAG_RE = Regex("""<[^>]*>""")
 private val FILENAME_UNSAFE_RE = Regex("""[^A-Za-z0-9._-]+""")
 
@@ -617,33 +618,11 @@ fun routeRowOf(featureId: String, rawLabel: String): RouteRow {
  * or `"Track (1)"` stay intact.
  */
 fun splitTitle(label: String): SplitTitle {
-    val t = label.trim()
-    if (!t.endsWith(')')) return SplitTitle(name = t, stretch = "")
-    var depth = 0
-    for (i in t.length - 1 downTo 0) {
-        val ch = t[i]
-        if (ch == ')') {
-            depth++
-        } else if (ch == '(') {
-            depth--
-            if (depth == 0) {
-                val name = t.substring(0, i).trim()
-                val inside = t.substring(i + 1, t.length - 1)
-                return if (name.isNotEmpty() && STRETCH_SEP_RE.containsMatchIn(inside)) {
-                    SplitTitle(name = name, stretch = STRETCH_REPLACE_RE.replace(inside, " – "))
-                } else {
-                    SplitTitle(name = t, stretch = "")
-                }
-            }
-        }
-    }
-    return SplitTitle(name = t, stretch = "")
+    val title = Rules.ask(RuleName.TRAILS, JSONObject().put("title", label)) as JSONObject
+    return SplitTitle(title.getString("name"), title.getString("stretch"))
 }
 
-/**
- * Parse a SchweizMobil route number and tier from its hike id (`"s:2.09"` -> National route 2). Returns `null` for GPX
- * hikes (`"g:..."`) or malformed ids.
- */
+/** The number and kind of a signed route. */
 fun routeSign(id: String): RouteSign? {
     val n = ROUTE_ID_RE.find(id)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: return null
     if (n <= 0) return null
@@ -656,141 +635,61 @@ fun routeSign(id: String): RouteSign? {
     return RouteSign(number = n, kind = kind)
 }
 
-/** Pick at most [max] items evenly, always keeping the first and last element. */
-fun <T> thin(pts: List<T>, max: Int): List<T> {
-    if (max <= 0) return emptyList()
-    if (pts.size <= max) return pts.toList()
-    if (max == 1) return listOf(pts.first())
-    val out = ArrayList<T>(max)
-    val lastIdx = pts.size - 1
-    val denom = (max - 1).toDouble()
-    for (i in 0 until max) {
-        val idx = (i * lastIdx / denom).roundToInt().coerceIn(0, lastIdx)
-        out.add(pts[idx])
+private fun <T> samples(count: Int, max: Int, present: String? = null, take: (Int, Int) -> T): List<T> {
+    val request = JSONObject().put("count", count).put("max", max.coerceAtLeast(0)).put("present", present)
+    val indices = Rules.ask(RuleName.TRAILS, JSONObject().put("thin", request)) as JSONArray
+    return List(indices.length()) { i ->
+        val pair = indices.getJSONArray(i)
+        take(pair.getInt(0), pair.getInt(1))
     }
-    return out
 }
 
-/**
- * Thin hike points to at most [max], inheriting the nearest elevation within half a step when a picked point has no
- * `<ele>` of its own so sparse GPX height gaps never erase height data.
- */
+fun <T> thin(pts: List<T>, max: Int): List<T> =
+    if (pts.size <= max) pts.toList() else samples(pts.size, max) { i, _ -> pts[i] }
+
+/** Only a height presence mask is needed, even for a large import. */
 fun thinHike(pts: List<HikePoint>, max: Int): List<HikePoint> {
     if (pts.size <= max) return pts.toList()
-    if (max <= 1) return pts.take(max.coerceAtLeast(0))
-    val step = (pts.size - 1).toDouble() / (max - 1).toDouble()
-    val reach = ceil(step / 2.0).toInt()
-    val out = ArrayList<HikePoint>(max)
-    for (i in 0 until max) {
-        val j = (i * step).roundToInt().coerceIn(0, pts.lastIndex)
-        var ele: Double? = null
-        var d = 0
-        while (d <= reach && ele == null) {
-            ele = pts.getOrNull(j - d)?.ele ?: pts.getOrNull(j + d)?.ele
-            d++
-        }
-        val base = pts[j]
-        out.add(HikePoint(lon = base.lon, lat = base.lat, ele = ele))
-    }
-    return out
+    val mask = buildString(pts.size) { for (p in pts) append(if (p.ele?.isFinite() == true) '1' else '0') }
+    return samples(pts.size, max, mask) { i, h -> pts[i].copy(ele = pts[h].ele) }
 }
 
-/** Extract a hike's own finite elevations thinned evenly to at most [max] samples. */
-fun ownHeights(pts: List<HikePoint>, max: Int = PROFILE_MAX_POINTS): List<Double> {
-    val present = pts.mapNotNull { it.ele?.takeIf { e -> e.isFinite() } }
-    return thin(present, max)
+internal data class FileProfile(val heights: List<Double>, val measure: Boolean)
+
+internal fun fileProfile(pts: List<HikePoint>, imported: Boolean, max: Int = PROFILE_MAX_POINTS): FileProfile {
+    val heights = pts.map { it.ele?.takeIf(Double::isFinite) }
+    val request = JSONObject().put("heights", JSONArray(heights)).put("imported", imported)
+    val decision = Rules.ask(RuleName.TRAILS, JSONObject().put("profile", request)) as JSONObject
+    val own = if (decision.getBoolean("usable")) thin(heights.filterNotNull(), max) else emptyList()
+    return FileProfile(own, decision.getBoolean("measure"))
 }
 
-/**
- * Join the segments of a GeoJSON MultiLineString into one continuous trail by greedily attaching whichever remaining
- * segment has an endpoint nearest either end of the accumulated path.
- */
+fun ownHeights(pts: List<HikePoint>, max: Int = PROFILE_MAX_POINTS): List<Double> =
+    fileProfile(pts, imported = true, max = max).heights
+
 fun joinParts(parts: List<List<HikePoint>>): List<HikePoint> {
-    val left = parts.filter { it.isNotEmpty() }.toMutableList()
-    if (left.isEmpty()) return emptyList()
-    val out = ArrayDeque<HikePoint>(left.removeAt(0))
-    fun d2(a: HikePoint, b: HikePoint): Double {
-        val dx = a.lon - b.lon
-        val dy = a.lat - b.lat
-        return dx * dx + dy * dy
-    }
-    while (left.isNotEmpty()) {
-        var best = Double.POSITIVE_INFINITY
-        var pick = 0
-        var how = 0
-        val head = out.first()
-        val tail = out.last()
-        for (i in left.indices) {
-            val p = left[i]
-            val a = p.first()
-            val b = p.last()
-            val c0 = d2(tail, a)
-            if (c0 < best) {
-                best = c0
-                pick = i
-                how = 0
-            }
-            val c1 = d2(tail, b)
-            if (c1 < best) {
-                best = c1
-                pick = i
-                how = 1
-            }
-            val c2 = d2(head, b)
-            if (c2 < best) {
-                best = c2
-                pick = i
-                how = 2
-            }
-            val c3 = d2(head, a)
-            if (c3 < best) {
-                best = c3
-                pick = i
-                how = 3
-            }
-        }
-        val p = left.removeAt(pick)
-        when (how) {
-            0 -> out.addAll(p)
-            1 -> for (idx in p.lastIndex downTo 0) out.addLast(p[idx])
-            2 -> for (idx in p.lastIndex downTo 0) out.addFirst(p[idx])
-            else -> for (pt in p) out.addFirst(pt)
+    val lines = parts.filter { it.isNotEmpty() }
+    fun point(p: HikePoint) = JSONArray().put(p.lon).put(p.lat)
+    val ends = JSONArray(lines.map { JSONArray().put(point(it.first())).put(point(it.last())) })
+    val order = Rules.ask(RuleName.TRAILS, JSONObject().put("join", ends)) as JSONArray
+    return buildList {
+        for (i in 0 until order.length()) {
+            val part = order.getJSONObject(i)
+            val line = lines[part.getInt("index")]
+            addAll(if (part.getBoolean("reverse")) line.asReversed() else line)
         }
     }
-    return out.toList()
 }
 
-/** Total metres climbed and descended along [heights], ignoring jitter smaller than [noise] m. */
 fun climb(heights: List<Double>, noise: Double = 3.0): ClimbStats {
-    var up = 0.0
-    var down = 0.0
-    var ref = Double.NaN
-    for (h in heights) {
-        if (!h.isFinite()) continue
-        if (!ref.isFinite()) {
-            ref = h
-            continue
-        }
-        val d = h - ref
-        if (d >= noise) {
-            up += d
-            ref = h
-        } else if (d <= -noise) {
-            down -= d
-            ref = h
-        }
-    }
-    return ClimbStats(up = up.roundToInt(), down = down.roundToInt())
+    val request = JSONObject().put("heights", JSONArray(heights.filter(Double::isFinite))).put("noise", noise)
+    val result = Rules.ask(RuleName.TRAILS, JSONObject().put("climb", request)) as JSONObject
+    return ClimbStats(result.getInt("up"), result.getInt("down"))
 }
 
-/**
- * DIN 33466 walking-time estimate in minutes: 4 km/h horizontal, 300 m/h ascent, 500 m/h descent; the longer of the
- * horizontal and vertical times plus half the shorter.
- */
 fun hikeMinutes(km: Double, up: Int, down: Int): Int {
-    val flat = km / 4.0 * 60.0
-    val steep = (up / 300.0 + down / 500.0) * 60.0
-    return (max(flat, steep) + min(flat, steep) / 2.0).roundToInt()
+    val request = JSONObject().put("km", km).put("up", up).put("down", down)
+    return (Rules.ask(RuleName.TRAILS, JSONObject().put("minutes", request)) as Number).toInt()
 }
 
 /** Format walking duration rounded to the nearest 5 minutes (minimum 5 min), e.g. `"2 h 30 min"`. */
@@ -898,13 +797,6 @@ fun computeHikeStats(distanceKm: Double, heights: List<Double>, heightsStatus: H
         minEle = if (finiteCount > 0) minEle else null,
         maxEle = if (finiteCount > 0) maxEle else null,
     )
-}
-
-/** Whether more than 80% of [points] already carry finite `<ele>` values. */
-fun hasMostlyOwnHeights(points: List<HikePoint>): Boolean {
-    if (points.isEmpty()) return false
-    val count = points.count { it.ele != null && it.ele.isFinite() }
-    return count > points.size * 0.8
 }
 
 /** Convert a selected [hike] into the [MapTrail] list consumed by `SantiagoMap`. */

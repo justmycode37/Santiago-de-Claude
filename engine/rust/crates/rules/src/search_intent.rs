@@ -1,5 +1,6 @@
 //! What the user typed. Preserve the spelling used in engine requests and the search field.
 //! Fold only for comparisons. None of the questions below needs a network or a loaded map.
+mod lines;
 mod workflow;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -10,6 +11,7 @@ use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 #[serde(rename_all = "camelCase")]
 pub enum Question {
     Flow(Box<workflow::Event>),
+    Lines(Box<lines::Request>),
     Fold(String),
     Map {
         text: String,
@@ -59,6 +61,7 @@ impl Question {
     pub fn answer(self) -> Value {
         match self {
             Self::Flow(event) => event.answer(),
+            Self::Lines(request) => request.answer(),
             Self::Map { text, kinds } => map_kinds(&text, &kinds),
             Self::Narrow { text, previous, names } => {
                 let q = fold(&text);

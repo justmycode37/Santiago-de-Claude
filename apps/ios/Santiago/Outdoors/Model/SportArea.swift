@@ -39,34 +39,6 @@ nonisolated struct SportLift: Hashable, Sendable {
     /// Lifts that are also ridden down.
     static let ridesDown: Set<String> = ["gondola", "cable_car", "mixed_lift", "funicular"]
     var ridesDown: Bool { Self.ridesDown.contains(kind) }
-    /// Its name on the map says that it does not run any more: "Téléski du Lac (hors service)".
-    var isOutOfService: Bool { name.map { n in Self.gone.contains(where: n.lowercased().contains) } == true }
-    private static let gone = [
-        "hors service",
-        "hors-service",
-        "ausser betrieb",
-        "außer betrieb",
-        "stillgelegt",
-        "ehemalig",
-        "fuori servizio",
-        "dismesso",
-        "dismessa"
-    ]
-
-    /// Metres a second by the kind of lift.
-    private static let speed: [String: Double] = [
-        "chair_lift": 4, "gondola": 5.5, "cable_car": 8, "mixed_lift": 5, "funicular": 6,
-        "drag_lift": 2.8, "t-bar": 2.8, "j-bar": 2.8, "platter": 2.8, "rope_tow": 2, "magic_carpet": 0.6,
-    ]
-
-    /// A longer ride is a mistake in the map (s).
-    private static let longestS = 7200.0
-
-    /// The ride's time: as mapped, else its length at the kind's usual speed.
-    func rideSeconds(length: Double? = nil) -> Double {
-        if let seconds, seconds > 0, seconds <= Self.longestS { return seconds }
-        return (length ?? SportGeo.lengthM(path)) / (Self.speed[kind] ?? 4)
-    }
 }
 
 /// A run (drawn downhill) or a trail.

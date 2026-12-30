@@ -291,7 +291,7 @@ impl Question {
         }
         let length = self.length.unwrap_or(total - self.gap);
         let left = p.left(total) * length / total;
-        result["progress"] = json!({"fraction":p.km/total, "reverse":p.dir<0, "arrived":p.left(total)<END,
+        result["progress"] = json!({"km":p.km, "fraction":p.km/total, "reverse":p.dir<0, "arrived":p.left(total)<END,
             "left":left, "gone":length-left, "climb":remaining(&self.heights,p,left,self.speed)});
         result
     }
@@ -350,6 +350,7 @@ mod tests {
         let moving = step(start, 0.0045, 0., 201000);
         let p = &moving["progress"];
         assert_eq!(p["reverse"], true);
+        assert!((p["km"].as_f64().unwrap() - 0.5).abs() < 0.001);
         assert!((p["left"].as_f64().unwrap() - 0.5).abs() < 0.001);
         assert_eq!(p["climb"]["down"], 100.);
         assert_eq!(p["climb"]["up"], 0.);

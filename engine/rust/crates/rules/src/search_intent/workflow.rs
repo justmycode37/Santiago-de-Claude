@@ -20,6 +20,7 @@ pub enum Event {
     Begin(Edit),
     Response(Response),
     Select(Selection),
+    Shortcut { text: String, rows: Vec<Shortcut> },
     Origin { center: Point, view: Option<Bounds>, start: Option<Point>, gps: Option<Point>, destination: bool },
     Places(Places),
     Stations(Vec<bool>),
@@ -45,6 +46,8 @@ pub struct Edit {
     fitting: usize,
     category: bool,
     via: bool,
+    // A full results pane holds its height from the first letter.
+    pane: bool,
 }
 
 // The scope is opaque to Rust. It includes the field and any area, role,
@@ -94,6 +97,7 @@ pub struct Selection {
     tap: bool,
     direct: bool,
     labelled: bool,
+    pane: bool,
 }
 
 #[derive(Deserialize)]
@@ -110,12 +114,47 @@ pub struct Places {
     by_name: bool,
 }
 
+/// The installed extensions determine which shortcuts can be opened. A localized label
+/// is still the original row's job. Keep synthetic categories in history by their stable key.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Shortcut {
+    label: String,
+    words: Vec<String>,
+    query: Option<String>,
+    related: bool,
+}
+
+fn shortcut(text: &str, rows: &[Shortcut]) -> Value {
+    let query = super::near_phrase(text).0;
+    let q = super::plain(&query);
+    let length = q.encode_utf16().count();
+    if length < 3 {
+        return Value::Null;
+    }
+    for (index, row) in rows.iter().enumerate() {
+        let exact = fold(&row.label) == q || row.words.iter().any(|w| fold(w) == q);
+        if exact || row.related || (length >= 5 && row.words.iter().any(|w| fold(w).starts_with(&q))) {
+            return json!({"index":index,"exact":exact});
+        }
+    }
+    let Some(hit) = category(text, false) else { return Value::Null };
+    if let Some(index) = rows
+        .iter()
+        .position(|r| r.query.as_deref().and_then(|q| category(q, false)).is_some_and(|c| c.label == hit.label))
+    {
+        return json!({"index":index,"exact":false});
+    }
+    json!({"label":hit.label,"query":query,"key":format!("q:{}",fold(&hit.label))})
+}
+
 impl Event {
     pub fn answer(self) -> Value {
         match self {
             Self::Begin(edit) => edit.begin(),
             Self::Response(reply) => reply.answer(),
             Self::Select(selection) => selection.decide(),
+            Self::Shortcut { text, rows } => shortcut(&text, &rows),
             Self::Origin { center, view, start, gps, destination } => {
                 let chosen = start.filter(|&p| destination && view.is_some_and(|b| inside(p, b)));
                 let fix = gps.filter(|&p| view.map_or_else(|| km(p, center) < 5., |b| inside(p, b)));
@@ -200,7 +239,7 @@ impl Event {
 impl Edit {
     fn begin(self) -> Value {
         let text = self.text.trim();
-        let active = self.category || text.encode_utf16().count() >= 2;
+        let active = self.category || if self.pane { !text.is_empty() } else { text.encode_utf16().count() >= 2 };
         let delay = if self.category {
             0
         } else if self.kept {
@@ -279,7 +318,7 @@ impl Selection {
         } else {
             "choose"
         };
-        json!({"action":action,"map":map && !(to && self.category),"collapsed":if self.labelled { 5 } else { 3 }})
+        json!({"action":action,"map":map && !(to && self.category),"collapsed":if self.pane || self.labelled { 5 } else { 3 }})
     }
 }
 
@@ -304,7 +343,8 @@ impl Places {
         } else if self.label.is_none() && self.named.is_none() && q.encode_utf16().count() >= 2 {
             request = json!({"q":q,"limit":30});
         }
-        json!({"request":request,"label":cat.map(|c|&c.label),"open":open,"timeout":2500})
+        json!({"request":request,"label":cat.map(|c|&c.label),"open":open,"timeout":2500,
+               "displayLimit":if self.area {35} else {24}})
     }
 }
 
@@ -322,6 +362,8 @@ pub struct Feature {
     id: String,
     origin: String,
     kind: String,
+    #[serde(rename = "filterCategory")]
+    filter_category: Option<String>,
 }
 
 const SKIP: &[&str] =
@@ -417,6 +459,17 @@ fn poi_kind(icon: &str, detail: &str) -> &'static str {
     }
 }
 
+static NAME_FILTERS: super::LazyLock<Vec<(&str, regex::Regex)>> = super::LazyLock::new(|| {
+    super::CATEGORIES
+        .iter()
+        .filter_map(|c| {
+            let pattern = c.names.as_deref()?;
+            let matcher = regex::RegexBuilder::new(pattern).case_insensitive(true).build().expect("category names");
+            Some((c.label.as_str(), matcher))
+        })
+        .collect()
+});
+
 impl Feature {
     fn describe(self) -> Value {
         let (key, value) = self.tag.split_once(':').unwrap_or((&self.tag, ""));
@@ -485,8 +538,20 @@ impl Feature {
                 "kante" => self.id.starts_with("poi:") && !geographic,
                 _ => false,
             };
-        json!({"kind":kind,"what":what,"address":address,"serves":serves,"category":category,"place":place,
-               "building":building,"unnamed":unnamed,"searchable":!postcode && !SKIP.contains(&key),
+        let searchable = if let Some(target) = &self.filter_category {
+            self.tag == "amenity:townhall"
+                || self.category == "Town hall"
+                || NAME_FILTERS.iter().all(|(label, names)| target.as_str() != *label || names.is_match(&self.name))
+        } else {
+            !postcode && !SKIP.contains(&key)
+        };
+        let heading = if self.category.is_empty() { what } else { &self.category };
+        let facility = self.origin == "poi"
+            && (matches!(self.icon.as_str(), "toilet" | "toilets" | "wc")
+                || heading.eq_ignore_ascii_case("wc")
+                || heading.to_ascii_lowercase().contains("toilet"));
+        json!({"facility":facility, "kind":kind,"what":what,"address":address,"serves":serves,"category":category,"place":place,
+               "building":building,"unnamed":unnamed,"searchable":searchable,
                "tagKind":tag_kind(value).or_else(||tag_kind(&self.icon)).unwrap_or("other")})
     }
 }
@@ -600,6 +665,10 @@ mod tests {
     #[test]
     fn delays_and_safe_early_selection() {
         assert_eq!(ask(json!({"begin":{"text":" B "}}))["active"], false);
+        assert_eq!(ask(json!({"begin":{"text":" B ","pane":true}}))["active"], true);
+        assert_eq!(ask(json!({"begin":{"text":" ","pane":true}}))["active"], false);
+        assert_eq!(ask(json!({"select":{"pane":true}}))["collapsed"], 5);
+        assert_eq!(ask(json!({"select":{}}))["collapsed"], 3);
         let start = ask(json!({"begin":{"text":"Bern 7","available":true}}));
         assert_eq!(start["intent"]["asks"], json!(["Bern 7", "Bern"]));
         assert_eq!(start["ahead"], 0.);
@@ -626,6 +695,8 @@ mod tests {
         let private = places("pharmacy open now", false, false, None);
         assert!(private["request"].is_null());
         assert_eq!(private["label"], "Pharmacies");
+        assert_eq!(private["displayLimit"], 24);
+        assert_eq!(places("apotheke", true, true, None)["displayLimit"], 35);
         assert_eq!(private["open"], true);
         assert_eq!(places("Kramgasse", false, true, None)["request"], json!({"q":"Kramgasse","limit":30}));
         assert_eq!(places("apotheke", true, false, None)["request"]["radius"], 1500);
@@ -671,7 +742,32 @@ mod tests {
     }
 
     #[test]
+    fn shortcuts_disambiguate_prefixes_and_filter_government_offices() {
+        let select = |text: &str| {
+            ask(json!({"shortcut":{"text":text,"rows":[
+            {"label":"Hikes","words":["wandern"]},{"label":"Pharmacies","query":"pharmacy"}]}}))
+        };
+        assert_eq!(select("wande"), json!({"index":0,"exact":false}));
+        assert_eq!(select("wandern in der Nähe"), json!({"index":0,"exact":true}));
+        assert_eq!(select("apotheke")["index"], 1);
+        assert_eq!(select("dentist")["key"], "q:dentists");
+        assert!(select("wa").is_null());
+        let office = "Town halls & migration offices";
+        let rows = ask(json!({"features":[
+            {"filterCategory":office,"name":"Gemeinde Zürich"},
+            {"filterCategory":office,"name":"Tax office"},
+            {"filterCategory":office,"name":"Rathaus","tag":"amenity:townhall"}
+        ]}));
+        assert_eq!(rows[0]["searchable"], true);
+        assert_eq!(rows[1]["searchable"], false);
+        assert_eq!(rows[2]["searchable"], true);
+    }
+
+    #[test]
     fn row_classification_and_list_filtering() {
+        let toilets = ask(json!({"features":[{"origin":"poi","category":"Public toilet"},{"icon":"wc"}]}));
+        assert_eq!(toilets[0]["facility"], true);
+        assert_eq!(toilets[1]["facility"], false);
         let facts = ask(json!({"features":[
             {"id":"poi:1","origin":"kante","detail":"Café · Bern","cuisine":"Italian, French","icon":"cafe"},
             {"id":"poi:2","origin":"kante","icon":"village"},

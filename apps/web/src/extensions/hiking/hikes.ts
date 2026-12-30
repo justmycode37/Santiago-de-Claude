@@ -1,4 +1,6 @@
+import { rulesNow } from '../../rules.ts';
 import { cumKm, distKm, lengthKm, segAt, type LngLat } from '../../geo.ts';
+const ask = <T>(body: object) => rulesNow()!<T>('trails', body);
 export type HikePoint = [lng: number, lat: number, ele?: number];
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const unescapeXml = (s: string) =>
@@ -82,38 +84,23 @@ export function parseGpx(text: string): { name: string; points: HikePoint[]; gap
   };
 }
 export function splitTitle(label: string): { name: string; stretch: string } {
-  const t = label.trim();
-  if (!t.endsWith(')')) return { name: t, stretch: '' };
-  for (let i = t.length - 1, depth = 0; i >= 0; i--) {
-    if (t[i] === ')') depth++;
-    else if (t[i] === '(' && --depth === 0) {
-      const name = t.slice(0, i).trim(),
-        inside = t.slice(i + 1, -1);
-      return name && /\s-\s/.test(inside)
-        ? { name, stretch: inside.replace(/\s+-\s+/g, ' – ') }
-        : { name: t, stretch: '' };
-    }
-  }
-  return { name: t, stretch: '' };
+  return ask<{ name: string; stretch: string }>({ title: label });
 }
 export const routeSign = (id: string): { n: number; kind: 'National' | 'Regional' | 'Local' } | null =>
   ((n) => (n > 0 ? { n, kind: n < 10 ? 'National' : n < 100 ? 'Regional' : 'Local' } : null))(
     Number(id.match(/^s:(\d+)\./)?.[1]),
   );
+const samples = (count: number, max: number, present?: string) =>
+  ask<[number, number][]>({ thin: { count, max: Math.max(0, max), present } });
 export const thin = <T>(pts: readonly T[], max: number): T[] =>
-  pts.length <= max
-    ? pts.slice()
-    : Array.from({ length: max }, (_, i) => pts[Math.round((i * (pts.length - 1)) / (max - 1))]);
+  pts.length <= max ? pts.slice() : samples(pts.length, max).map(([i]) => pts[i]);
 export function thinHike(pts: readonly HikePoint[], max: number): HikePoint[] {
   if (pts.length <= max) return pts.slice();
-  if (max <= 1) return pts.slice(0, Math.max(max, 0));
-  const step = (pts.length - 1) / (max - 1),
-    reach = Math.ceil(step / 2);
-  return Array.from({ length: max }, (_, i): HikePoint => {
-    const j = Math.round(i * step);
-    let ele: number | undefined;
-    for (let d = 0; d <= reach && ele == null; d++) ele = pts[j - d]?.[2] ?? pts[j + d]?.[2];
-    return ele == null ? [pts[j][0], pts[j][1]] : [pts[j][0], pts[j][1], ele];
+  const mask = pts.map((p) => (Number.isFinite(p[2]) ? '1' : '0')).join('');
+  return samples(pts.length, max, mask).map(([i, h]): HikePoint => {
+    const [x, y] = pts[i],
+      height = pts[h][2];
+    return height == null ? [x, y] : [x, y, height];
   });
 }
 export const PROFILE_POINTS = 300;
@@ -135,44 +122,22 @@ export const ownKms = (pts: readonly HikePoint[]): number[] =>
       cum.filter((_, i) => Number.isFinite(pts[i][2])),
       PROFILE_POINTS,
     ))(cumKm(pts));
-/** A file's own heights; none when they are all the same (planners write 0 for "unknown"). */
-export const ownHeights = (pts: readonly HikePoint[], max = PROFILE_POINTS): number[] =>
-  ((hs) => (hs.some((v) => v !== hs[0]) ? thin(hs, max) : []))(pts.map((p) => p[2] ?? NaN).filter(Number.isFinite));
+export function fileProfile(pts: readonly HikePoint[], imported: boolean, max = PROFILE_POINTS) {
+  const heights = pts.map((p) => p[2] ?? NaN);
+  const { usable, measure } = ask<{ usable: boolean; measure: boolean }>({ profile: { heights, imported } });
+  return { hs: usable ? thin(heights.filter(Number.isFinite), max) : [], measure };
+}
+export const ownHeights = (pts: readonly HikePoint[], max = PROFILE_POINTS) => fileProfile(pts, true, max).hs;
 export function joinParts(parts: readonly (readonly LngLat[])[]): LngLat[] {
-  const left = parts.filter((p) => p.length);
-  if (!left.length) return [];
-  const out: LngLat[] = [...left.shift()!],
-    d2 = (a: LngLat, b: LngLat) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
-  while (left.length) {
-    let best = [Infinity, 0, 0];
-    left.forEach((p, i) =>
-      [d2(out.at(-1)!, p[0]), d2(out.at(-1)!, p.at(-1)!), d2(out[0], p.at(-1)!), d2(out[0], p[0])].forEach((d, k) => {
-        if (d < best[0]) best = [d, i, k];
-      }),
-    );
-    const [p] = left.splice(best[1], 1),
-      seg = best[2] & 1 ? [...p].reverse() : p;
-    best[2] < 2 ? out.push(...seg) : out.unshift(...seg);
-  }
-  return out;
+  const lines = parts.filter((p) => p.length);
+  const order = ask<{ index: number; reverse: boolean }[]>({ join: lines.map((p) => [p[0], p.at(-1)]) });
+  return order.flatMap(({ index, reverse }) => (reverse ? [...lines[index]].reverse() : lines[index]));
 }
 export function climb(heights: readonly number[], noise = 3): { up: number; down: number } {
-  let up = 0,
-    down = 0,
-    ref = NaN;
-  for (const h of heights)
-    if (Number.isFinite(h)) {
-      if (!Number.isFinite(ref)) ref = h;
-      else if (Math.abs(h - ref) >= noise)
-        [up, down, ref] = [up + Math.max(0, h - ref), down + Math.max(0, ref - h), h];
-    }
-  return { up: Math.round(up), down: Math.round(down) };
+  const { up, down } = ask<{ up: number; down: number }>({ climb: { heights, noise } });
+  return { up, down };
 }
-export const hikeMinutes = (km: number, up: number, down: number): number =>
-  ((flat, steep) => Math.round(Math.max(flat, steep) + Math.min(flat, steep) / 2))(
-    km * 15,
-    (up / 300 + down / 500) * 60,
-  );
+export const hikeMinutes = (km: number, up: number, down: number): number => ask({ minutes: { km, up, down } });
 export const formatDuration = (min: number): string =>
   ((m) => ((h, r) => (h ? (r ? `${h} h ${r} min` : `${h} h`) : `${r} min`))(Math.floor(m / 60), m % 60))(
     Math.max(5, Math.round(min / 5) * 5),

@@ -113,7 +113,7 @@ final class SearchStore {
     }
 
     private static func placeSearch(_ engine: LiveSearchEngine) -> PlaceSearch {
-        PlaceSearch(engine: engine, web: .live, memory: AnswerMemory(), pictures: WikidataMemory())
+        PlaceSearch(engine: engine, memory: AnswerMemory())
     }
 
     /// Connects the store to the app: where "here" is, the settings' history switch, the sheet's navigation, the network.
@@ -148,16 +148,11 @@ final class SearchStore {
             watch.cameBack = { [weak self] in
                 guard let engine = self?.engine else { return }
                 engine.wake()
-                Task {
-                    // (what it can do is known first, so that nothing typed goes to the services it replaces)
-                    _ = await Within.seconds(1.5) { await engine.ready() }
-                    self?.sessions.allObjects.forEach { $0.networkCameBack() }
-                }
+                self?.sessions.allObjects.forEach { $0.networkCameBack() }
             }
             connection = watch
         }
         session = makeSession(.to)
-        Task { [engine] in await engine.ready() }
         Task { [weak self] in
             if let pack = await PlatformStore.shared.pack() { self?.platforms = KanteSearch.finder(pack) }
         }
@@ -173,6 +168,15 @@ final class SearchStore {
     /// The words of the app are another language's now: the rows on show are made again with them.
     func languageChanged() {
         sessions.allObjects.forEach { $0.searchAgain() }
+    }
+
+    /// A search deadline can expire while the first timetable is downloading.
+    func engineOpened() {
+        sessions.allObjects.forEach { $0.engineOpened() }
+        if linesFor?.text == typed, foundLines.isEmpty {
+            linesFor = nil
+            lookForLines()
+        }
     }
 
     /// The map's places answer in the search too.
@@ -299,13 +303,20 @@ final class SearchStore {
         if q.isEmpty { return }
         Task { [weak self] in
             guard let self else { return }
-            if let line = lines.first { return choose(line) }
-            if assigning == nil, let c = typedCategory { return open(c) }
+            guard typed == q else { return }
+            let choice = SearchFlow.Selection(assigning: assigning != nil, line: !lines.isEmpty,
+                                              category: typedCategory != nil, waiting: true)
+            switch SearchFlow.select(choice)?.action {
+            case "line": choose(lines[0]); return
+            case "category": open(typedCategory!); return
+            case "wait": break
+            default: return
+            }
             isSubmitting = true
             // (a saved or recent row is taken only when none of the results is that place, so those have to be complete)
-            await session.searchNow { self.savedMatches.isEmpty && self.historyMatches.isEmpty }
+            let accepted = await session.submit { self.savedMatches.isEmpty && self.historyMatches.isEmpty }
             isSubmitting = false
-            guard typed == q else { return }
+            guard accepted, typed == q else { return }
             switch SearchEnter.row(
                 saved: savedMatches,
                 history: historyMatches,
@@ -340,14 +351,15 @@ final class SearchStore {
             foundLines = []
             return
         }
-        if let was = linesFor, was.text == q, now - was.at < 60 { return }
+        let from = context.origin(for: .from)
+        guard let plan = LineSearch.windows(from) else { return }
+        if let was = linesFor, was.text == q, now - was.at < plan.refresh / 1000 { return }
         linesFor = nil
         foundLines = []
-        let from = context.origin(for: .from)
         lineTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(200))
+            try? await Task.sleep(for: .milliseconds(plan.delay))
             if Task.isCancelled { return }
-            let found = await LineSearch.find(line, from: from) { box in await self?.vehicles(in: box, kante) }
+            let found = await LineSearch.find(line, from: from) { box in await self?.vehicles(in: box, kante, cache: plan.cache / 1000) }
             guard let self, !Task.isCancelled, typed == q else { return }
             linesFor = (q, ProcessInfo.processInfo.systemUptime)
             foundLines = found
@@ -355,9 +367,9 @@ final class SearchStore {
     }
 
     /// The vehicles in a box, those of the last 20 seconds again without asking.
-    private func vehicles(in box: GeoBox, _ kante: KanteClient) async -> [Kante_V1_Vehicle]? {
+    private func vehicles(in box: GeoBox, _ kante: KanteClient, cache: Double) async -> [Kante_V1_Vehicle]? {
         let key = box.rounded, now = ProcessInfo.processInfo.systemUptime
-        if let kept = vehicles[key], now - kept.at < 20 { return kept.all }
+        if let kept = vehicles[key], now - kept.at < cache { return kept.all }
         var r = Kante_V1_VehiclesRequest()
         r.bbox = key.bbox
         guard let answer = try? await kante.cachedVehicles(r) else { return nil }
@@ -370,11 +382,17 @@ final class SearchStore {
 
     /// A result picked: Home or Work if one is being set; a place opens its card; a stop, address or town is the trip's
     /// destination.
-    func pick(_ r: SearchResult) {
+    func pick(_ r: SearchResult) { pick(r, direct: false) }
+
+    private func pick(_ r: SearchResult, direct: Bool) {
         app?.detent = .half
         if let role = assigning { assign(role, r.appPlace); return }
         setQuery("")
-        if r.isPlace { select(r) } else { plan(to: r.appPlace) }
+        switch SearchFlow.select(.init(first: true, place: r.isPlace, tap: true, direct: direct))?.action {
+        case "card": select(r)
+        case "choose": plan(to: r.appPlace)
+        default: break
+        }
     }
 
     func pick(history e: HistoryEntry) {
@@ -391,11 +409,7 @@ final class SearchStore {
     }
 
     func pick(saved s: SavedPlace) {
-        let r = s.p.searchResult
-        if let role = assigning { assign(role, r.appPlace); return }
-        setQuery("")
-        // Home and Work are planned at once, a starred place as picking it in the list would
-        if s.role == .fav { pick(r) } else { plan(to: r.appPlace) }
+        pick(s.p.searchResult, direct: s.role != .fav)
     }
 
     private var ends: TripEnds? { app.map { TripEnds(trip: $0, history: history) } }
@@ -491,14 +505,6 @@ final class SearchStore {
         app.open(.place(r.appPlace))
     }
 
-    /// Fills a place's card, and again when more is known.
-    func showDetails(of p: AppPlace, show: @MainActor (PlaceDetails) -> Void) async {
-        await places.showDetails(
-            of: p,
-            show: show
-        )
-    }
-
     // MARK: Opened from outside
 
     /// A place another app shared: planned to where it has a spot, else its text is searched for. False when there is none.
@@ -513,7 +519,7 @@ final class SearchStore {
             setQuery(place.q ?? "")
             return true
         }
-        guard at.inSwitzerland else { flash(Self.onlySwitzerland); return false }
+        guard place.inside else { flash(Self.onlySwitzerland); return false }
         sharedTask = Task { [weak self, places] in
             // (the plan's heading shows the name: it gets a moment to come)
             let known = if let name = place.name { name }

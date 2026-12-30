@@ -30,68 +30,37 @@ nonisolated extension GeoBox {
     }
 }
 
-/// Places by name or kind: the engine's own, and while the server is away those of Photon, OpenStreetMap's API and Wikidata
-/// (apps/web/src/places.ts `PlaceSearch`).
+/// Name, category and reverse lookups use only the on-device engine.
 nonisolated struct PlaceSearch: Sendable {
     var engine: any SearchEngine
-    var web: SearchWeb = .live
     var memory: AnswerMemory
-    var pictures: WikidataMemory
 
     static let attribution = "Places © OpenStreetMap contributors"
-    /// How much further a place without a name of its own counts.
-    static let unnamedM = 250.0
-    static let engineWaitS = 2.5
 
     // MARK: Order
 
     static func nearestFirst(_ list: [SearchResult], from: LatLon) -> [SearchResult] {
-        list.map { ($0, from.metres(to: $0.position) + ($0.unnamed ? unnamedM : 0)) }.stableSorted { $0.1 < $1.1 }
-            .map(\.0)
+        SearchRank.list("nearest", list, from: from)
     }
 
-    /// The nearest `n`, and the nearest `n` with a name of their own: what a category is ranked from.
     static func nearestPool(_ list: [SearchResult], from: LatLon, _ n: Int = 30) -> [SearchResult] {
-        let all = nearestFirst(list, from: from), near = Array(all.prefix(n)), ids = Set(near.map(\.id))
-        return near + all.filter { !$0.unnamed }.prefix(n).filter { !ids.contains($0.id) }
+        SearchRank.list("nearest", list, from: from, limit: n)
     }
 
-    /// Open ones first, then those whose hours are unknown; the closed ones are left out.
     static func openFirst(_ list: [SearchResult]) -> [SearchResult] {
-        list.filter { $0.openNow == true } + list.filter { $0.openNow == nil }
+        SearchRank.list("open", list)
     }
 
-    /// The same place often comes twice (the shop and its building, a node and an area): one per name and spot.
     static func dedupe(_ list: [SearchResult]) -> [SearchResult] {
-        var out: [SearchResult] = [], titles: [String] = []
-        for r in list {
-            let title = Folding.fold(r.title)
-            if let i = out.indices
-                .first(where: { titles[$0] == title && out[$0].position.metres(to: r.position) < 80 })
-            {
-                if out[i].building && !r.building { out[i] = r }
-            } else {
-                out.append(r)
-                titles.append(title)
-            }
-        }
-        return out
+        SearchRank.list("dedupe", list)
     }
 
     // MARK: Words
 
-    private static let openNowRe =
-        Rx(
-            #"(^|\s)(open now|opened now|open right now|jetzt offen|jetzt geoffnet|offen jetzt|geoffnet jetzt|ouvert maintenant|ouvert en ce moment|aperto ora|aperto adesso)(\s|\z)|\s(geoffnet|offen|ouvert|aperto)\z"#
-        )
-
-    /// The text without "open now", and whether it was there ("pharmacy open now" → ("pharmacy", true)).
     static func splitOpenNow(_ text: String) -> (text: String, openNow: Bool) {
-        let f = Folding.fold(text)
-        guard let m = openNowRe.exec(f) else { return (text, false) }
-        let rest = (f[..<m.range.lowerBound] + " " + f[m.range.upperBound...]).split(whereSeparator: \.isWhitespace)
-            .joined(separator: " ")
-        return rest.isEmpty ? (text, false) : (rest, true) // "Offen" alone may be a name
+        struct Split: Decodable { var text: String, open: Bool }
+        let split: Split? = Rules.ask(.searchIntent, ["open": text])
+        return (split?.text ?? text, split?.open ?? false)
     }
 
     /// The grey line of a place: category, distance, open or closed, address.
@@ -101,11 +70,6 @@ nonisolated struct PlaceSearch: Sendable {
         else if let o = r.openNow { open = o ? "Open" : "Closed" }
         return [r.category ?? "", r.distance.map(Distance.place) ?? "", open, r.address ?? ""].filter { !$0.isEmpty }
             .joined(separator: " · ")
-    }
-
-    static func adding(_ extra: String, to kind: String) -> String {
-        extra.isEmpty || kind.lowercased().contains(extra.lowercased(
-        )) ? kind : kind.isEmpty ? extra : "\(kind), \(extra)"
     }
 
     // MARK: The search
@@ -123,189 +87,111 @@ nonisolated struct PlaceSearch: Sendable {
         area: SearchArea? = nil,
         publicMap: Bool = false
     ) async throws -> PlaceAnswer {
-        let (q, openNow) = Self.splitOpenNow(text.trimmingCharacters(in: .whitespacesAndNewlines))
-        if q.utf16.count < 2 { return PlaceAnswer(category: nil, openNow: openNow, results: []) }
-        let cat = PlaceCategory.match(q)
-        if let cat, !publicMap { return PlaceAnswer(category: cat.label, openNow: openNow, results: []) }
-        var list: [SearchResult]?
-        if engine.isAvailable, !engine.isAlone {
-            list = await Within.seconds(Self.engineWaitS) {
-                if let cat { return try? await engineNearby(
-                    cat,
-                    center: center,
-                    origin: origin,
-                    radiusKm: radiusKm,
-                    area: area
-                ) }
-                return try? await engineByName(q, origin: origin)
-            }
+        let query = Lookup(text: text, publicMap: publicMap, radiusKm: radiusKm, area: area != nil)
+        guard let plan: Plan = SearchFlow.ask("places", query) else { throw KanteError(reason: .private) }
+        var answer = PlaceAnswer(category: plan.label, openNow: plan.open, results: [])
+        guard let request = plan.request else { return answer }
+        guard engine.isAvailable else { throw KanteError(reason: .private) }
+        let list = await Within.seconds(plan.timeout / 1000) {
+            try? await self.lookup(query, request: request, category: plan.label, center: center, origin: origin, area: area)
         }
-        try Task.checkCancellation() // (another text by now: nothing more is asked for this one)
-        var found: [SearchResult]
-        if let list { found = list }
-        else if let cat { found = try await photonNearby(
-            cat,
-            center: center,
-            origin: origin,
-            radiusKm: radiusKm,
-            area: area
-        ) } else { found = try await photonByName(q, center: center, origin: origin) }
-        if let area { found.removeAll { !area.contains($0.position) } }
-        for i in found.indices { found[i].subtitle = Self.subtitle(found[i]) }
-        return PlaceAnswer(category: cat?.label, openNow: openNow, results: found)
+        try Task.checkCancellation()
+        guard let list else { throw KanteError(reason: .private) }
+        answer.results = list
+        return answer
     }
 
-    /// Asked in the circle, and once more in a wider one when there are few; an area is asked as it is.
-    private func widening(_ radiusKm: Double, area: SearchArea?, enough: ([SearchResult]) -> Int,
-                          _ run: (Double) async throws -> [SearchResult]) async throws -> [SearchResult]
-    {
+    private struct Lookup: Encodable {
+        var text: String, publicMap: Bool, radiusKm: Double, area: Bool, named: Int?
+    }
+    private struct Request: Decodable {
+        var q: String, limit: UInt32, tags: [String]?, named: UInt32?, radius: UInt32?
+    }
+    private struct Plan: Decodable {
+        var label: String?, open: Bool, request: Request?, timeout: Double
+    }
+
+    private func lookup(_ initial: Lookup, request: Request, category: String?, center: LatLon, origin: LatLon?,
+                        area: SearchArea?) async throws -> [SearchResult] {
+        var query = initial
+        var next: Request? = request
         var found: [SearchResult] = []
-        for r in area != nil ? [radiusKm] : [radiusKm, max(radiusKm * 4, 5)] {
+        while let step = next {
             try Task.checkCancellation()
-            found = try await run(r)
-            if enough(found) >= 6 || r >= 25 { break }
+            var req = Kante_V1_SearchRequest()
+            req.q = step.q
+            req.limit = step.limit
+            if let tags = step.tags {
+                req.near = Kante_V1_Coord(center.fixed(3).coordinate)
+                req.tags = tags
+                if let n = step.named { req.named = n }
+                if let area { req.within = area.box.bbox } else if let radius = step.radius { req.radiusM = radius }
+            }
+            let places = try await ask(req)
+            let rows: [SearchResult] = zip(places, SearchFlow.describe(places, category: category)).compactMap { p, f in
+                if !f.searchable { return nil }
+                guard var row = Self.place(p, origin: origin, feature: f),
+                      area?.contains(row.position) != false else { return nil }
+                row.subtitle = Self.subtitle(row)
+                return row
+            }
+            found = Self.dedupe(rows)
+            guard step.tags != nil else { return found }
+            if query.named != nil { break }
+            query.named = found.count { !$0.unnamed }
+            let plan: Plan? = SearchFlow.ask("places", query)
+            next = plan?.request
         }
-        return found
+        return Self.nearestFirst(found, from: origin ?? center)
     }
-
-    // MARK: The engine
 
     private func ask(_ req: Kante_V1_SearchRequest) async throws -> [Kante_V1_Place] {
         let key = "places|" + ((try? req.serializedData().base64EncodedString()) ?? req.q)
         return try await memory.kept(key) { try await engine.search(req, quiet: false).results }
     }
 
-    private static func near(_ p: LatLon) -> Kante_V1_Coord {
-        Kante_V1_Coord(p.fixed(3).coordinate)
-    }
-
-    static func nearbyRequest(_ cat: PlaceCategory, center: LatLon, radiusKm: Double,
-                              area: SearchArea?) -> Kante_V1_SearchRequest
-    {
-        var req = Kante_V1_SearchRequest()
-        req.near = near(center)
-        req.tags = cat.tags
-        req.limit = 40
-        req.named = 40
-        if let area { req.within = area.box.bbox } else { req.radiusM = UInt32((min(radiusKm, 25) * 1000).rounded()) }
-        return req
-    }
-
-    private func engineNearby(
-        _ cat: PlaceCategory,
-        center: LatLon,
-        origin: LatLon?,
-        radiusKm: Double,
-        area: SearchArea?
-    ) async throws -> [SearchResult] {
-        let found = try await widening(radiusKm, area: area, enough: { $0.count { !$0.unnamed } }) { r in
-            let places = try await ask(Self.nearbyRequest(cat, center: center, radiusKm: r, area: area))
-            return Self
-                .dedupe(places.filter { p in
-                    cat.names.map { p.tag == "amenity:townhall" || $0.test(p.name) } ?? true
-                }.compactMap { Self.place(
-                    $0,
-                    origin: origin
-                ) })
-        }
-        return Self.nearestFirst(found, from: origin ?? center)
-    }
-
-    private func engineByName(_ text: String, origin: LatLon?) async throws -> [SearchResult] {
-        var req = Kante_V1_SearchRequest()
-        req.q = text
-        req.limit = 30
-        let places = try await ask(req)
-        return Self.dedupe(places.filter { p in
-            !PhotonSearch.skipKeys.contains(p.tag.components(separatedBy: ":")[0]) && p.category != "Postcode"
-        }.compactMap { Self.place($0, origin: origin) })
-    }
-
-    /// One of the engine's places as a place found online; nil for a stop or an address.
-    static func place(_ p: Kante_V1_Place, origin: LatLon?) -> SearchResult? {
+    /// One of the engine's places as a search row; nil for a stop or an address.
+    static func place(_ p: Kante_V1_Place, origin: LatLon?, feature: SearchFlow.Description? = nil) -> SearchResult? {
         guard p.kind == .poi, !p.name.isEmpty else { return nil }
-        let pos = LatLon(p.pos.coordinate), tag = p.tag.components(separatedBy: ":"), key = tag[0],
-            value = tag.count > 1 ? tag[1] : ""
-        let detail = p.detail.components(separatedBy: " · ")
-        let cuisine = p.info.cuisine.components(separatedBy: ", ")[0]
-        let extra = !cuisine.isEmpty ? cuisine : p.info.stars.isEmpty ? "" : "\(p.info.stars)★ hotel"
-        let what = [p.category, detail[0], PhotonSearch.humanize(value)].first { !$0.isEmpty } ?? ""
+        guard let f = feature ?? SearchFlow.describe([p]).first else { return nil }
+        let pos = LatLon(p.pos.coordinate)
         let open = OpeningHours.openState(p.info.openingHours)
         var r = SearchResult(
             id: p.id,
             title: p.name,
             ownName: OwnName(engine: p.name, category: p.category),
-            kind: PhotonSearch.kind(for: [value, p.icon]),
+            kind: f.tagKind,
             origin: .place,
             position: pos,
             distance: origin.map { $0.metres(to: pos) },
             kanteID: p.id
         )
         r.fromOSM = true
-        r.enriched = true
-        r.building = key == "building"
-        r.category = r.building ? "" : adding(extra, to: what)
-        r.address = detail.dropFirst().joined(separator: " · ")
+        r.destinationPlace = true
+        r.building = f.building
+        r.category = f.category
+        r.address = f.address
         r.info = KanteSearch.info(p.info)
         r.photo = p.info.image.isEmpty ? nil : p.info.image
         r.openNow = open?.open
         r.openText = open?.text ?? ""
         r.score = Double(p.prominence) / 10
         r.prominence = p.hasProminence ? Int(p.prominence) : nil
-        r.unnamed = !p.category.isEmpty && (p.name == p.category || p.name.hasPrefix("\(p.category) ("))
+        r.unnamed = f.unnamed
         return r
-    }
-
-    // MARK: Photon
-
-    private func photon(_ url: URL, origin: LatLon?) async throws -> [SearchResult] {
-        Self
-            .dedupe((try await PhotonSearch.answer(url, web: web, memory: memory).features ?? [])
-                .compactMap { PhotonSearch.place(
-                    $0,
-                    origin: origin
-                ) })
-    }
-
-    private func photonNearby(
-        _ cat: PlaceCategory,
-        center: LatLon,
-        origin: LatLon?,
-        radiusKm: Double,
-        area: SearchArea?
-    ) async throws -> [SearchResult] {
-        let found = try await widening(radiusKm, area: area, enough: \.count) { r in
-            try await photon(
-                PhotonSearch.nearbyURL(cat, center: center, radiusKm: r, language: PhotonSearch.language),
-                origin: origin
-            )
-            .filter { p in cat.names.map { p.category == "Town hall" || $0.test(p.title) } ?? true }
-        }
-        let from = origin ?? center
-        return found.stableSorted { from.metres(to: $0.position) < from.metres(to: $1.position) }
-    }
-
-    private func photonByName(_ text: String, center: LatLon, origin: LatLon?) async throws -> [SearchResult] {
-        let url = PhotonSearch.nameURL(text, language: PhotonSearch.language)
-        return PhotonSearch.rank(try await photon(url, origin: origin), from: origin ?? center)
     }
 
     // MARK: What stands at a point
 
     /// What stands at a point, for a pin on the map: the place it is on, else the nearest address ("Kramgasse 12"), "Near …"
     /// when that is some way off; nil when nothing is known there.
-    @concurrent func reverse(_ at: LatLon, publicMap: Bool = false) async throws -> String? {
+    @concurrent func reverse(_ at: LatLon) async throws -> String? {
         if engine.isAvailable {
             var req = Kante_V1_ReverseRequest()
             req.pos = Kante_V1_Coord(at.coordinate)
             if let p = try? await engine.reverse(req), p.hasDistM { return p.nameAtPoint }
         }
-        guard publicMap else { return nil }
-        return PhotonSearch.reverseTitle(
-            try await PhotonSearch
-                .answer(PhotonSearch.reverseURL(at, language: PhotonSearch.language), web: web, memory: memory),
-            at: at
-        )
+        return nil
     }
 }
 

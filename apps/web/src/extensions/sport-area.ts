@@ -1,3 +1,4 @@
+import { loadRules, rulesNow } from '../rules.ts';
 import { map } from '../app/map.ts';
 import { publicMap } from '../app/search-map.ts';
 import { addMapTap, platformPopup } from '../app/platforms.ts';
@@ -199,11 +200,15 @@ const sound = (c: Journey) =>
   !connBroken(c) &&
   !(c.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION || a.kind === AlertKind.CANCELLED);
 export function firstIn(on: JourneyOptions, at: number, ok: (c: Journey) => boolean = () => true) {
-  const arr = (c: Journey) => (c === on.walk ? at + c.t1 - c.t0 : connEnd(c));
-  const c = [...on.list.filter((x) => x.t0 >= at), ...(on.walk ? [on.walk] : [])]
-    .filter((x) => sound(x) && ok(x))
-    .sort((a, b) => arr(a) - arr(b))[0];
-  return c ? { c, arr: arr(c) } : null;
+  const rows = on.walk ? [...on.list, on.walk] : on.list;
+  const journeys = rows.map((c) => ({
+    departure: c.t0,
+    arrival: connEnd(c),
+    walk: c === on.walk ? c.t1 - c.t0 : undefined,
+    eligible: sound(c) && ok(c),
+  }));
+  const best = rulesNow()!<{ index: number; arrival: number } | null>('trails', { first: { at, journeys } });
+  return best && { c: rows[best.index], arr: best.arrival };
 }
 export function badges(c: Journey): (string | Node)[] {
   const b = c.parts.flatMap((p) => (p.type === 'ride' ? [kBadge(p.line, null, chainIcon(p.line))] : []));
@@ -388,6 +393,8 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   ctx: ExtensionContext,
   cfg: SportConfig<A, R>,
 ): Promise<void> {
+  await loadRules();
+  if (ctx.signal.aborted) return;
   const { id } = cfg,
     ski = id === 'ski',
     sig = ctx.signal,
@@ -543,8 +550,10 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     sameQ(s.thereTrip.query) &&
     sameOrigin(journey.origin, s.thereTrip.origin) &&
     viaKept(s.thereTrip.on);
-  const downS = (sec: number) => Math.ceil((sec + (ski ? 300 : 120)) / 60) * 60,
-    thereS = (sec: number) => Math.ceil((sec + 120) / 60) * 60;
+  const buffered = (seconds: number, down: boolean) =>
+    rulesNow()!<number>('trails', { buffer: { seconds, ski, down } });
+  const downS = (sec: number) => buffered(sec, true),
+    thereS = (sec: number) => buffered(sec, false);
   const optDot = (r: R) =>
     r.legs.some((l) => l.kind === mainKind)
       ? cfg.hardestDot(r)
@@ -1235,10 +1244,8 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
       await pause();
       const tops = await cfg.thereStations(c, loaded, to.lngLat, isGone, pause, sp);
       if (isGone() || !tops.length) return void (!isGone() && m.set(o, null));
-      t.tops = tops
-        .sort((a, b) => a.s - b.s)
-        .slice(0, 3)
-        .map((x) => ({ ll: x.ll, area: x.area }));
+      const indices = rulesNow()!<number[]>('trails', { tops: tops.map((x) => x.s) });
+      t.tops = indices.map((i) => ({ ll: tops[i].ll, area: tops[i].area }));
       await Promise.all(
         t.tops.map(async (x) => {
           const vias = viasOf(journey.via),

@@ -24,9 +24,8 @@ nonisolated struct SearchContext: Sendable {
 
     /// Distances are measured from the trip's start or from you when they are in view, else from the middle of the map.
     func origin(for field: SearchField) -> LatLon {
-        if field == .to, let start, view.contains(start) { return start }
-        if let gps, view.contains(gps) { return gps }
-        return center
+        guard let point = SearchFlow.frame(self, field)?.point else { return center }
+        return LatLon(lat: point[1], lon: point[0])
     }
 
     /// A few kilometres around a point, before there is a map.
@@ -39,7 +38,7 @@ nonisolated struct SearchContext: Sendable {
     static let bern = SearchContext(around: LatLon(lat: 46.948, lon: 7.4474))
 
     /// How far around the middle places are looked for: to the corner of the view, 1 to 10 km.
-    var radiusKm: Double { min(max(hypot((view.east - center.lon) * 76, (view.north - center.lat) * 111), 1), 10) }
+    var radiusKm: Double { SearchFlow.frame(self, .to)?.radiusKm ?? 1 }
 }
 
 /// The places of the map's tiles, as the search needs them (`PlacesStore`; a stand-in in the tests).
@@ -65,7 +64,7 @@ struct SearchEnvironment {
 }
 
 /// One search field being typed in: what is typed, the rows found, and what to say while there are none. Asks the engine
-/// (swisstopo while that does not answer), the places online and those of the map's tiles, and shows each as it comes (apps/web/src/app/search-places.ts `search`,
+/// the places on this device and those of the map's tiles, and shows each as it comes (apps/web/src/app/search-places.ts `search`,
 /// `typeAhead`). The rows a view draws around them (saved, history, categories) are SearchStore's.
 @Observable
 final class SearchSession {
@@ -84,7 +83,7 @@ final class SearchSession {
     /// Every source has answered or failed for the text as typed.
     private(set) var isDone = false
 
-    nonisolated enum Message: Equatable, Sendable {
+    nonisolated enum Message: String, Equatable, Sendable {
         case searching, noResults, noConnection, unavailable
         /// The set of places is not on this device yet (`PlaceSet`).
         case placesComing, placesHeldBack, placesFailed
@@ -103,7 +102,7 @@ final class SearchSession {
     }
 
     /// How many rows are shown at first: fewer than a phone's sheet holds, more of a kind of place.
-    var collapsedCount: Int { placeCategory == nil ? 3 : 5 }
+    var collapsedCount: Int { SearchFlow.select(.init(labelled: placeCategory != nil))?.collapsed ?? 0 }
     var visible: [SearchResult] { isExpanded ? results : Array(results.prefix(collapsedCount)) }
     var hasMore: Bool { results.count > visible.count }
     /// Said above the rows while `isPartial`.
@@ -134,6 +133,13 @@ final class SearchSession {
     @ObservationIgnored private var ahead = Ahead()
     /// To be searched again once the device is online.
     @ObservationIgnored private var waitsForNetwork = false
+    @ObservationIgnored private var openings = 0
+    @ObservationIgnored private var missingEngineRows = false
+    @ObservationIgnored private var canSubmit = false
+
+    func accepts(_ id: Int, _ q: String) -> Bool {
+        SearchFlow.response(.init(ticket: id, current: searchID, scope: q, active: text))?.accept == true
+    }
 
     init(field: SearchField = .to, env: SearchEnvironment) {
         self.field = field
@@ -145,7 +151,7 @@ final class SearchSession {
 
     // MARK: Typing
 
-    static let pauseMs = 200.0, keptPauseMs = 60.0
+    static var pauseMs: Double { SearchFlow.begin(.init(text: ""))?.delay ?? 0 }
 
     /// The field's text changed.
     func type(_ new: String) {
@@ -154,13 +160,14 @@ final class SearchSession {
         text = q
         typing?.cancel()
         waitsForNetwork = false
-        guard q.utf16.count >= 2 else {
+        guard let plan = SearchFlow.begin(.init(text: q, kept: isKept(q))), plan.active else {
             reset()
             return
         }
         isDone = false
         if results.isEmpty { message = .searching }
-        let pause = isKept(q) ? Self.keptPauseMs : Self.pauseMs
+        overtake()
+        let pause = plan.delay
         typing = Task { [weak self] in
             try? await Within.sleep(pause / 1000)
             if !Task.isCancelled { self?.start(q) }
@@ -203,10 +210,16 @@ final class SearchSession {
     /// Enter: returns once there are rows for the text as typed, searching at once, without the pause, when there are none. They
     /// are waited for until every source had its say, or until no other row can become the first one and `enough` says so.
     func searchNow(enough: @escaping () -> Bool = { true }) async {
+        _ = await submit(enough: enough)
+    }
+
+    func submit(enough: @escaping () -> Bool) async -> Bool {
         typing?.cancel()
-        if text.utf16.count < 2 || answeredText == text { return }
+        if SearchFlow.begin(.init(text: text))?.active != true || (isDone && answeredText == text) { return true }
         if running?.text != text { start(text) }
-        guard let task = running?.task else { return }
+        if canSubmit && enough() { return true }
+        guard let task = running?.task else { return false }
+        let id = searchID, q = text
         _ = await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             var waiting: CheckedContinuation<Void, Never>? = c
             func goOn() {
@@ -215,18 +228,27 @@ final class SearchSession {
             certain = { if enough() { goOn() } }
             Task { await task.value; goOn() }
         }
+        return accepts(id, q)
+    }
+
+    /// Retry an unanswered query once after the timetable becomes available.
+    /// Stopped sessions and fields that have since changed cannot be restarted.
+    func engineOpened() {
+        openings += 1
+        guard isDone, missingEngineRows, running?.text == text else { return }
+        again()
     }
 
     /// The device is online again: a search that found no connection, or only what was there without one, runs again.
     func networkCameBack() {
-        guard waitsForNetwork, text.utf16.count >= 2 else { return }
+        guard waitsForNetwork, SearchFlow.begin(.init(text: text))?.active == true else { return }
         waitsForNetwork = false
         start(text)
     }
 
     /// "Try again" after a failure.
     func again() {
-        guard text.utf16.count >= 2 else { return }
+        guard SearchFlow.begin(.init(text: text))?.active == true else { return }
         waitsForNetwork = false
         if results.isEmpty { message = .searching }
         start(text)
@@ -234,13 +256,15 @@ final class SearchSession {
 
     /// The same text once more, where it has rows.
     func searchAgain() {
-        if text.utf16.count >= 2, !results.isEmpty { start(text) }
+        if SearchFlow.begin(.init(text: text))?.active == true, !results.isEmpty { start(text) }
     }
 
     /// The search under way is not wanted any more: it asks for nothing new. (What it has asked for already comes in and is
     /// kept, `AnswerMemory`: a letter deleted, and it is wanted again.)
     private func overtake() {
         searchID += 1
+        canSubmit = false
+        waitsForNetwork = false
         running?.task.cancel()
         parts.forEach { $0.cancel() }
         (running, parts) = (nil, [])
@@ -264,7 +288,6 @@ final class SearchSession {
     /// Whether the stops and addresses for the text are in memory, or on their way.
     private func isKept(_ q: String) -> Bool {
         let remote = remoteText(q)
-        guard engine.isAvailable else { return memory.has(SwisstopoSearch.url(remote).absoluteString) }
         return KanteSearch.keys(remote).allSatisfy(memory.has)
     }
 
@@ -287,10 +310,6 @@ final class SearchSession {
         )
     }
 
-    private func swisstopoRows(_ remote: String) async -> [SearchResult]? {
-        try? await SwisstopoSearch.search(remote, web: env.places.web, memory: memory)
-    }
-
     private func loadTiles(_ box: GeoBox, onlyKept: Bool) async {
         await env.tiles?.load(box, onlyKept: onlyKept)
     }
@@ -306,7 +325,7 @@ final class SearchSession {
     }
     /// The places have come: what was looked for without them is looked for again.
     func placesCame() {
-        if text.utf16.count >= 2, results.isEmpty, message?.isOfPlaces == true { start(text) }
+        if SearchFlow.begin(.init(text: text))?.active == true, results.isEmpty, message?.isOfPlaces == true { start(text) }
     }
     /// The tiles of the map in view (as far as 15 km from its middle, 30 when only the view is searched) and 10 km around it.
     private func loadTiles(_ c: SearchContext, area: Bool) async {
@@ -332,15 +351,17 @@ final class SearchSession {
     private func run(_ q: String, id: Int) async {
         // (a letter typed since makes the rows those of another text, also before the search for it starts)
         func stale() -> Bool {
-            id != searchID || q != text
+            !accepts(id, q)
         }
+        guard let plan = SearchFlow.begin(.init(text: q)) else { return }
+        let openedAtStart = openings
         ahead.asks = 0
         let context = env.context(), origin = context.origin(for: field)
         if let f = filled, !SearchFill.isOn(q, street: f.street) { filled = nil }
         let remote = remoteText(q), a = Answers(), places = env.places
         let began = ProcessInfo.processInfo.systemUptime
         let online = Task {
-            let answer = await Within.seconds(4) { try? await places.search(
+            let answer = await Within.seconds(plan.placesMs / 1000) { try? await places.search(
                 remote,
                 center: context.center,
                 origin: origin,
@@ -367,67 +388,76 @@ final class SearchSession {
         if stale() { return }
         a.sources.kante = kante
         // (the engine has the register of addresses and the names of the national map itself)
-        async let swiss = kante == nil ? swisstopoRows(remote) : []
-        if !a.tilesDone { _ = await Within.seconds(0.3) { await tiles.value; return true } }
-        a.sources.swisstopo = await swiss
+        if !a.tilesDone { _ = await Within.seconds(plan.tiles / 1000) { await tiles.value; return true } }
         if stale() { return }
+        // A load that finishes during the snapshot still needs a fresh match.
+        let hadTiles = a.tilesDone, hadNear = a.nearDone
         a.sources.local = await matches(q, from: origin)
         if stale() { return }
-        let hadNear = a.nearDone
         func show(final: Bool) {
-            publish(q, a, final: final)
+            publish(q, id, a, final: final, opened: openings != openedAtStart)
         }
-        if !a.onlineDone, onlineMs <= 250 {
-            let inTime = await Within.seconds(0.25) { await online.value; return true }
+        if !a.onlineDone, onlineMs <= plan.paint {
+            let inTime = await Within.seconds(plan.paint / 1000) { await online.value; return true }
             if stale() { return }
-            if inTime == nil, !a.onlineDone { onlineMs = max(onlineMs, 251) }
+            if inTime == nil, !a.onlineDone { onlineMs = max(onlineMs, plan.paint + 1) }
         }
         isExpanded = false
-        show(final: a.onlineDone)
-        // what is not in yet joins the list as it comes
-        let late = a.tilesDone ? nil : Task {
-            if !hadNear {
-                await near.value
-                if stale() || a.tilesDone { return }
-                a.sources.local = await matches(q, from: origin)
-                if !stale() { show(final: false) }
-            }
+        if hadTiles && a.onlineDone {
+            show(final: true)
+            return
         }
-        let tilesLate = a.tilesDone ? nil : Task {
+        show(final: false)
+        let late = hadTiles || hadNear ? nil : Task {
+            await near.value
+            if stale() || a.tilesDone { return }
+            let rows = await matches(q, from: origin)
+            if stale() || a.tilesDone { return }
+            a.sources.local = rows
+            show(final: false)
+        }
+        let tilesLate = hadTiles ? nil : Task {
             await tiles.value
             if stale() { return }
             a.sources.local = await matches(q, from: origin)
-            if !stale() { show(final: a.onlineDone) }
+            if !stale(), !a.onlineDone { show(final: false) }
         }
         if !a.onlineDone {
             await online.value
-            if !stale(), tilesLate == nil || a.tilesDone { show(final: true) }
+            if !stale(), !a.tilesDone { show(final: false) }
         }
         await tilesLate?.value
         late?.cancel()
-        if !stale() { isDone = true }
+        if !stale() { show(final: true) }
     }
 
-    private func publish(_ q: String, _ a: Answers, final: Bool) {
+    private func publish(_ q: String, _ id: Int, _ a: Answers, final: Bool, opened: Bool) {
         let gps = env.context().gps
         let all = SearchRank.combine(text: q, a.sources, here: gps)
+        let top = all.results.first
+        let progress = SearchFlow.Progress(
+            engine: a.sources.kante != nil, places: a.sources.online != nil,
+            pending: final ? 0 : 1, offline: !env.isOnline(), rows: all.results.count,
+            engineRows: a.sources.kante?.isEmpty == false, firstPlace: top?.isPlace == true,
+            firstKm: top.flatMap { row in gps?.km(to: row.position) },
+            kindsKnown: a.tilesDone || env.tiles?.kinds.isEmpty == false,
+            kind: !a.sources.local.kinds.isEmpty || all.category != nil, text: remoteText(q),
+            missing: missing(env.context())?.rawValue, opened: opened
+        )
+        guard let state = SearchFlow.response(.init(ticket: id, current: searchID, scope: q,
+                                                   active: text, progress: progress)), state.accept else { return }
         placeCategory = all.category
         results = all.results
-        let answered = a.sources.swisstopo != nil || a.sources.online != nil || a.sources.kante != nil,
-            offline = !env.isOnline()
-        isPartial = final && a.sources.swisstopo == nil && a.sources.kante == nil && !results.isEmpty
-        message = !final || !a.tilesDone ? .searching : offline && results
-            .isEmpty ? .noConnection : answered ? missing(env.context()) ?? .noResults : .unavailable
-        if final, offline, results.isEmpty || isPartial { waitsForNetwork = true }
+        isPartial = state.partial == true
+        message = state.message.flatMap(Message.init(rawValue:))
+        waitsForNetwork = state.retryOnline == true
+        missingEngineRows = state.missingEngine == true
         listed = (q, true)
         answeredText = q
-        // the engine's rows lead the list for a name; a stop, a town or an address on top is what Enter takes, unless it is so far
-        // from you that a nearer row still to come could pass it (`SearchRank.combine`)
-        let kindsKnown = a.tilesDone || env.tiles?.kinds.isEmpty == false
-        if a.sources.kante?.isEmpty == false, let top = results.first, !top.isPlace,
-           gps.map({ $0.km(to: top.position) <= SearchRank.sameNameKm }) ?? true, kindsKnown,
-           a.sources.local.kinds.isEmpty, placeCategory == nil,
-           PlaceCategory.match(PlaceSearch.splitOpenNow(remoteText(q)).text) == nil { certain?() }
+        canSubmit = state.certain == true
+        if canSubmit { certain?() }
+        isDone = state.done == true
+        if state.retryEngine == true { again() }
     }
 
     // MARK: Asking ahead
@@ -435,8 +465,7 @@ final class SearchSession {
     /// While the letters come in, before the pause that starts a search: the rows still fitting stay, and the engine is asked
     /// for the text so far, at most twice between two searches.
     private struct Ahead {
-        static let ms = 120.0, maxMs = 160.0, asks = 2
-        var text = "", timer: Task<Void, Never>?, keyAt = -1000.0, pause = Ahead.ms, asks = 0, isBusy = false
+        var text = "", timer: Task<Void, Never>?, keyAt = -1000.0, pause = 0.0, asks = 0, isBusy = false
     }
 
     private func typeAheadOff() {
@@ -447,33 +476,35 @@ final class SearchSession {
         listed = nil
     }
 
-    private static func fits(_ r: SearchResult, _ words: [String]) -> Bool {
-        let own = Folding.words("\(r.title) \(r.subtitle)")
-        return words.allSatisfy { w in own.contains { $0.hasPrefix(w) } }
-    }
-
     private func typeAhead(_ q: String) {
         ahead.timer?.cancel()
         ahead.text = q
         let now = ProcessInfo.processInfo.systemUptime * 1000, gap = now - ahead.keyAt
         ahead.keyAt = now
-        if gap < 400 { ahead.pause = min(Ahead.maxMs, max(Ahead.ms, gap * 1.3)) }
         var fitting = 0
         if let was = listed {
             if was.text == q { fitting = results.count }
-            else if Folding.fold(q).hasPrefix(Folding.fold(was.text)) {
-                let words = Folding.words(q), before = Folding.words(was.text)
-                fitting = results.count { Self.fits($0, words) }
-                if fitting > 0 {
-                    // (a row that never fitted by its words, a typo or another spelling, stays)
-                    results = results.filter { Self.fits($0, words) || !Self.fits($0, before) }
+            else {
+                struct Input: Encodable { var text: String, previous: String, names: [String] }
+                struct Narrowed: Decodable { var fitting: Int, keep: [Int] }
+                let input = Input(text: q, previous: was.text, names: results.map { "\($0.title) \($0.subtitle)" })
+                let narrowed: Narrowed? = Rules.ask(.searchIntent, ["narrow": input])
+                fitting = narrowed?.fitting ?? 0
+                if let narrowed, fitting > 0 {
+                    results = narrowed.keep.map { results[$0] }
                     listed = (q, false)
                 }
             }
         }
-        if isKept(q) || !engine.isAvailable || ahead.isBusy { return }
-        // (nothing on show fits: the first question goes at once, as on the web, and rows are there a pause earlier; the next one waits)
-        askAhead(after: fitting == 0 && ahead.asks < Ahead.asks - 1 ? 0 : ahead.pause)
+        guard let plan = aheadPlan(q, gap: gap, fitting: fitting) else { return }
+        ahead.pause = plan.pause
+        if let delay = plan.ahead { askAhead(after: delay) }
+    }
+
+    private func aheadPlan(_ q: String, gap: Double = 0, fitting: Int = 0) -> SearchFlow.Plan? {
+        SearchFlow.begin(.init(text: q, kept: isKept(q), available: engine.isAvailable, gap: gap,
+                               pause: ahead.pause > 0 ? ahead.pause : nil, asks: ahead.asks, busy: ahead.isBusy,
+                               fitting: fitting, via: field == .via))
     }
 
     private func askAhead(after ms: Double) {
@@ -485,17 +516,16 @@ final class SearchSession {
 
     private func askAhead() async {
         let q = ahead.text
-        guard q == text, q.utf16.count >= 2, listed?.text != q || listed?.full != true, !isKept(q) else { return }
+        let id = searchID
+        guard accepts(id, q), listed?.text != q || listed?.full != true,
+              let plan = aheadPlan(q), plan.ahead != nil else { return }
         let remote = remoteText(q), origin = env.context().origin(for: field)
-        if !KanteSearch.keys(remote).allSatisfy(memory.has) {
-            if ahead.asks >= Ahead.asks { return }
-            ahead.asks += 1
-        }
+        ahead.asks += 1
         ahead.isBusy = true
         // (not a part of the timer's task: the next letter ends that, the answer is still wanted)
         let rows = await Task { await kanteRows(remote, from: origin, quiet: true) }.value
         ahead.isBusy = false
-        if ahead.text != q {
+        if !accepts(id, q) {
             if !ahead.text.isEmpty { askAhead(after: max(
                 0,
                 ahead.pause - (ProcessInfo.processInfo.systemUptime * 1000 - ahead.keyAt)
@@ -504,11 +534,7 @@ final class SearchSession {
         }
         guard let rows, !rows.isEmpty, q == text, listed?.text != q || listed?.full != true else { return }
         // a kind of place waits for all its sources
-        if PlaceCategory
-            .match(PlaceSearch.splitOpenNow(PlaceCategory.withoutNearPhrase(q)).text) != nil || BundledPlaces.asksKind(
-                q,
-                kinds: env.tiles?.kinds ?? []
-            ) { return }
+        if !plan.preview || BundledPlaces.asksKind(q, kinds: env.tiles?.kinds ?? []) { return }
         placeCategory = nil
         results = SearchRank.combine(text: q, .init(kante: rows), here: env.context().gps).results
         isExpanded = false
@@ -521,9 +547,13 @@ final class SearchSession {
     /// "Search this area": the places for the text in the part of the map in view; nil when something else was searched for
     /// meanwhile. The rows and the kind of place become these, unless there are none.
     func searchArea(_ q: String) async -> (places: [SearchResult], openNow: Bool)? {
-        searchID += 1
+        typing?.cancel()
+        overtake()
+        typeAheadOff()
         let id = searchID, context = env.context(), origin = context.origin(for: field), places = env.places
-        async let online = Within.seconds(4) { try? await places.search(
+        guard let plan = SearchFlow.begin(.init(text: q)) else { return nil }
+        let scope = text
+        async let online = Within.seconds(plan.placesMs / 1000) { try? await places.search(
             q,
             center: context.center,
             origin: origin,
@@ -534,8 +564,8 @@ final class SearchSession {
         async let loaded: Void = loadTiles(context, area: true)
         let (o, k, _) = await (online, kante, loaded)
         let local = await Self.match(q, in: await env.tiles?.searchIndex() ?? .empty, from: origin, area: context.view)
-        if id != searchID { return nil }
-        let all = SearchRank.combine(text: q, .init(swisstopo: nil, online: o, local: local, kante: k))
+        guard accepts(id, scope) else { return nil }
+        let all = SearchRank.combine(text: q, .init(online: o, local: local, kante: k))
         let found = all.results.filter { $0.isPlace && context.view.contains($0.position) }
         if !found.isEmpty { (results, placeCategory, isPartial) = (found, all.category, false) }
         return (found, o?.openNow ?? false)
@@ -556,9 +586,6 @@ final class SearchSession {
         var answered = false
         /// Why there may be more than those found.
         var missing: Message?
-        /// What the best ones were chosen from, for choosing again with `better`.
-        fileprivate var pool: [SearchResult] = []
-        fileprivate var origin: LatLon, view: SearchArea
     }
 
     /// The best places of a category around the middle of the map, or only those in the part of it in view
@@ -567,22 +594,18 @@ final class SearchSession {
         let context = env.context(), origin = context.origin(for: field), q = c.query ?? c.label, places = env.places
         let area = inView ? context.view : nil
         let tiles = Task { await loadTiles(context, area: inView) }
-        let online = await Within.seconds(4) { try? await places.search(
+        guard let plan = SearchFlow.begin(.init(text: q)) else { return CategoryAnswer() }
+        let localAnswer = await Within.seconds(plan.placesMs / 1000) { try? await places.search(
             q,
             center: context.center,
             origin: origin,
             radiusKm: context.radiusKm,
             area: area, publicMap: context.publicMap
         ) }
-        var a = CategoryAnswer(
-            openNow: online?.openNow ?? false,
-            answered: online != nil,
-            origin: origin,
-            view: context.view
-        )
-        a.pool = PlaceSearch.nearestPool(online?.results ?? [], from: origin, 30)
-        if !a.pool.isEmpty {
-            a.places = SearchCategories.best(a.pool, of: c, from: origin, view: a.view)
+        var a = CategoryAnswer(openNow: localAnswer?.openNow ?? false, answered: localAnswer != nil)
+        let pool = PlaceSearch.nearestPool(localAnswer?.results ?? [], from: origin, 30)
+        if !pool.isEmpty {
+            a.places = SearchCategories.best(pool, of: c, from: origin, view: context.view)
         } else {
             await tiles.value
             let local = await Self.match(
@@ -595,11 +618,5 @@ final class SearchSession {
             a.missing = missing(context)
         }
         return a
-    }
-
-    /// Chosen again once the photos, hours and how well known they are have been looked up; nil when nothing needs to be.
-    func better(_ a: CategoryAnswer, of c: SearchCategory) async -> [SearchResult]? {
-        guard !a.pool.isEmpty, env.places.wantsDetails(a.pool) else { return nil }
-        return SearchCategories.best(await env.places.enrich(a.pool), of: c, from: a.origin, view: a.view)
     }
 }

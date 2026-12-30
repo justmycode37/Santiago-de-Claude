@@ -16,14 +16,6 @@ nonisolated struct ExploreData: Sendable {
         var door: SportPoint?
         /// All of its name ("4 Vallées – Verbier/La Tzoumaz/Nendaz/…"), and the towns with a stop in it or what else it is looked for by, `Folding.plain`.
         var fullName = "", towns: [String] = []
-
-        /// Whether it has the text in its name, or is in a town whose name starts with it (Davos: Parsenn, Jakobshorn …), `findAreas` of
-        /// apps/web/src/extensions/ski/day.ts.
-        /// - Parameter text: `Folding.plain`
-        func isFound(by text: String) -> Bool {
-            !text
-                .isEmpty && (fullName.contains(text) || (text.count >= 3 && towns.contains { $0.hasPrefix(text) }))
-        }
     }
 
     /// A signed route, or a stage of one.

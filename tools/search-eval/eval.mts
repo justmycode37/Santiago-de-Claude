@@ -1,20 +1,18 @@
 // Search evaluation: page search, Kante Search, category search (--suite kinds), and reverse geocoding (--suite reverse).
 //   node --experimental-test-module-mocks tools/search-eval/eval.mts [--suite main|li|kinds|reverse] [--kante <url>]
-//     [--fresh] [--record] [--shard k/n] [--photon] [--pace ms] [--parallel n] [--group g,...] [--style s] [--show n]
+//     [--recorded-map] [--fresh] [--record] [--shard k/n] [--photon] [--pace ms] [--parallel n] [--group g,...] [--style s] [--show n]
 //     [--system site|kante] [--judge-out file] [--update-baseline] [--check]
 import fs from 'node:fs';
 import { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { create, fromBinary, fromJson, toBinary, toJson, type DescMessage, type JsonValue } from '@bufbuild/protobuf';
+import { create, fromJson, toJson, type DescMessage, type JsonValue } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import {
   BBoxSchema,
-  MetaSchema,
   PlaceSchema,
   ReverseRequestSchema,
   SearchRequestSchema,
   SearchResponseSchema,
-  type Meta,
 } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
 import { distKm } from '../../apps/web/src/geo.ts';
 import {
@@ -27,7 +25,7 @@ import {
   type SearchRequest,
   type SearchResponse,
 } from '../../apps/web/src/kante-api.ts';
-import type { PhotonAnswer, PlaceSearchResult } from '../../apps/web/src/places.ts';
+import type { PlaceSearchResult } from '../../apps/web/src/places.ts';
 import { fmtDist, platformKey } from '../../apps/web/src/util.ts';
 import {
   ENGINE_URL,
@@ -48,6 +46,8 @@ import {
 } from '../lib.mts';
 
 export type { PlaceSearchResult };
+type PhotonAnswer = { features?: { geometry: { coordinates: LngLat }; properties?: Record<string, string> }[] };
+
 export type PlacesModule = typeof import('../../apps/web/src/places.ts');
 export interface EvalCase {
   id: string;
@@ -99,7 +99,15 @@ const KANTE = o('--kante', LIVE).replace(/\/+$/, ''),
   RECORD = has('--record'),
   CHECK = has('--check');
 const PAGE_SUITE = SUITE === 'main' || SUITE === 'li',
-  PHOTON = has('--photon') || !PAGE_SUITE;
+  PHOTON = PAGE_SUITE && has('--photon');
+if (PHOTON && has('--update-baseline')) throw Error('The historical Photon baselines are read-only.');
+if (PHOTON)
+  console.warn(
+    'Comparing today’s page ranking against the historical Photon baseline. Photon never participates in current search.',
+  );
+if (!PAGE_SUITE) console.warn('The Photon reference is historical and replayed from disk only.');
+if (!RECORD && !FRESH)
+  console.warn('Offline replay uses archived Kante candidates. It does not measure the current index.');
 const GROUP = o('--group'),
   STYLE = o('--style'),
   SHOW = Number(o('--show', '0')),
@@ -149,77 +157,32 @@ const STEM = SUITE === 'main' ? 'answers' : `answers-${SUITE}`,
 const engineStore = IS_LIVE
   ? store
   : makeStore(new URL(`${STEM}.${new URL(KANTE).host.replace(/[^\w.-]/g, '_')}.json.gz`, HERE));
+// Historical page recordings included a synthetic map centre even for name-only
+// searches. This option replays those candidates locally to compare the ranker.
+// It must never change a live request, create a recording or overwrite a baseline.
+const legacyMap = has('--recorded-map');
+if (legacyMap) {
+  if (!PAGE_SUITE || RECORD || FRESH || !IS_LIVE || has('--update-baseline'))
+    throw new Error('--recorded-map only works with offline main and li recordings');
+  console.warn(
+    'Offline ranking comparison using recorded map-biased candidates. Current name searches omit the map centre.',
+  );
+}
 const saveAnswers = () => [store, engineStore].forEach((s) => s.save());
 let missing = 0,
   asked = 0;
 const lacking: string[] = [],
   failures = new Map<string, number>(),
-  used = new Set<string>(),
-  inFlight = new Set<Promise<Answer>>();
+  used = new Set<string>();
 const lack = (key: string) => {
   missing++;
   if (lacking.length < 10) lacking.push(key);
 };
-const pickKeys = <T extends object>(obj: T, keys: string[]) =>
-  Object.fromEntries(keys.filter((k) => k in obj).map((k) => [k, (obj as Record<string, unknown>)[k]]));
-const PHOTON_KEYS =
-  'osm_type osm_id osm_key osm_value name countrycode street housenumber city town village locality district'.split(
-    ' ',
-  );
-const OSM_TAGS =
-  'website contact:website opening_hours phone contact:phone wheelchair image wikimedia_commons wikidata cuisine stars'.split(
-    ' ',
-  );
-function trim(url: string, body: unknown): unknown {
-  const b = body as Record<string, any>;
-  if (url.includes('api3.geo.admin.ch'))
-    return {
-      results: (b.results || []).map((r: any) => ({
-        attrs: pickKeys(r.attrs, ['label', 'origin', 'lon', 'lat', 'objectclass']),
-      })),
-    };
-  if (url.includes('photon.komoot.io'))
-    return {
-      features: (b.features || []).map((f: any) => ({
-        geometry: { coordinates: f.geometry.coordinates },
-        properties: pickKeys(f.properties || {}, PHOTON_KEYS),
-      })),
-    };
-  if (url.includes('api.openstreetmap.org') || url.includes('overpass-api.de'))
-    return {
-      elements: (b.elements || []).map((x: any) => {
-        const tags = x.tags || {},
-          kept = pickKeys(tags, OSM_TAGS) as Record<string, string>;
-        Object.keys(tags)
-          .filter((k) => !(k in kept))
-          .slice(0, 25)
-          .forEach((_, i) => (kept[`_${i}`] = ''));
-        return { type: x.type, id: x.id, tags: kept };
-      }),
-    };
-  return url.includes('www.wikidata.org')
-    ? {
-        entities: Object.fromEntries(
-          Object.entries(b.entities || {}).map(([q, e]: [string, any]) => [
-            q,
-            { claims: pickKeys(e.claims || {}, ['P18', 'P154']) },
-          ]),
-        ),
-      }
-    : body;
-}
 const kanteHost = new URL(KANTE).host,
   nextAt = new Map<string, Promise<void>>(),
   netFetch = globalThis.fetch,
   UA = 'santiago-de-claude-search-eval/1.0';
-const GAP: Record<string, number> = {
-  'photon.komoot.io': Math.max(1500, Number(o('--pace') || 3000)),
-  'api3.geo.admin.ch': 120,
-  [kanteHost]: /^(localhost|127\.|\[::1\])/.test(kanteHost) ? 5 : 120,
-  'api.openstreetmap.org': 1000,
-  'overpass-api.de': 3000,
-  'www.wikidata.org': 6500,
-};
+const GAP: Record<string, number> = { [kanteHost]: Number(o('--pace') || 0) };
 const paced = (host: string, prev = nextAt.get(host) || Promise.resolve()) => {
   nextAt.set(
     host,
@@ -234,51 +197,13 @@ const failHost = (host: string, key: string, suffix = '') => {
   if (n === 5) console.error(`  ${host} has not answered 5 times in a row: not asked again in this run${suffix}`);
   lack(key);
 };
-async function ask(url: string, init?: RequestInit): Promise<Answer> {
-  const host = new URL(url).host;
-  for (let attempt = 0; ; attempt++) {
-    await paced(host);
-    asked++;
-    try {
-      const headers = { ...(init?.headers as Record<string, string> | undefined), 'User-Agent': UA };
-      const res = await netFetch(url, {
-        ...init,
-        headers,
-        signal: AbortSignal.timeout(host === 'photon.komoot.io' ? 60000 : 20000),
-      });
-      if ((res.status === 429 || res.status >= 500) && attempt < 2) throw new Error(`HTTP ${res.status}`);
-      return { s: res.status, b: res.ok ? trim(url, await res.json()) : null };
-    } catch (e) {
-      if (attempt >= 2) return { s: 599, b: null };
-      console.warn(`  ${host}: ${(e as Error).message}, again in ${2 ** attempt * 3} s`);
-      await sleep(2 ** attempt * 3000);
-    }
-  }
-}
+// Historical comparisons read fixtures only. Neither a new query nor a fixture miss
+// may send a search or map position to the former reference services.
 async function replayFetch(input: string | URL, init?: RequestInit) {
-  const url = String(input);
-  if (url.startsWith(`${LIVE}/kante.v1.Engine/`)) return engineFetch(url, init);
-  if (!PHOTON && url.startsWith('https://photon.komoot.io/')) return respond({ s: 599, b: null });
-  const key = init?.body ? `${url} ${init.body}` : url;
-  used.add(key);
-  if (!store.data[key]) {
-    const host = new URL(url).host;
-    if (!RECORD || (failures.get(host) || 0) >= 5) {
-      lack(key);
-      return respond({ s: 599, b: null });
-    }
-    const asking = ask(url, init);
-    inFlight.add(asking);
-    const a = await asking.finally(() => inFlight.delete(asking));
-    if (a.s === 599 || a.s === 429 || a.s >= 500) {
-      failHost(host, key, ' (run --record again later)');
-      return respond(a);
-    }
-    failures.set(host, 0);
-    store.data[key] = a;
-    store.dirty = true;
-  }
-  return respond(store.data[key]);
+  const key = init?.body ? String(input) + ' ' + init.body : String(input);
+  const recorded = store.data[key];
+  if (!recorded) lack(key);
+  return respond(recorded ?? { s: 599, b: null });
 }
 const KINDS_MAP: Record<string, PlaceKind> = {
   station: PlaceKind.STATION,
@@ -356,10 +281,27 @@ async function engineAnswer<S extends DescMessage>(
   }
   return st[key].s === 200 ? of(st[key].b) : null;
 }
-const engineSearch = (q: SearchRequest, digits: number) =>
-  engineAnswer(searchKey(q, digits), SearchResponseSchema, searchOf, () =>
-    engine.search(q),
-  ) as Promise<SearchResponse | null>;
+const engineSearch = (q: SearchRequest, digits: number) => {
+  const key = searchKey(q, digits);
+  if (legacyMap && !engineStore.data[key] && !q.within && (!q.near || q.tags.length)) {
+    const [x, y] = view.at;
+    // The old page looked up some current categories by their original text.
+    // For these replay its exact name candidates, without radius or tag filters.
+    const limit = q.tags.length ? 30 : q.limit;
+    const near = limit === 30 ? coord([+x.toFixed(3), +y.toFixed(3)]) : coord([x, y]);
+    const recorded = (text: string) =>
+      engineStore.data[searchKey(create(SearchRequestSchema, { q: text, near, limit }), digits)];
+    const typed = view.typed;
+    // Earlier stop parsing removed only the first word of a multiword prefix.
+    const firstRemoved = typed.slice(typed.indexOf(' ') + 1);
+    const old =
+      (q.tags.length ? recorded(typed) : recorded(q.q)) ??
+      (q.q && typed.startsWith(q.q + ' ') ? recorded(typed) : undefined) ??
+      (q.q && firstRemoved.endsWith(' ' + q.q) ? recorded(firstRemoved) : undefined);
+    if (old) return Promise.resolve(old.s === 200 ? searchOf(old.b) : null);
+  }
+  return engineAnswer(key, SearchResponseSchema, searchOf, () => engine.search(q)) as Promise<SearchResponse | null>;
+};
 const engineReverse = (pos: LngLat) =>
   engineAnswer(
     `/api/reverse?lat=${pos[1].toFixed(6)}&lon=${pos[0].toFixed(6)}`,
@@ -367,42 +309,12 @@ const engineReverse = (pos: LngLat) =>
     (b) => fromJson(PlaceSchema, (b as { pb: JsonValue }).pb),
     () => engine.reverse(create(ReverseRequestSchema, { pos: coord(pos) })),
   ) as Promise<Place | null>;
-const engineMeta = () =>
-  engineAnswer(
-    '/api/meta',
-    MetaSchema,
-    (b: any) => (b.pb ? fromJson(MetaSchema, b.pb) : create(MetaSchema)),
-    () => engine.getMeta({}),
-  ) as Promise<Meta | null>;
-const frame = (flag: number, b: Uint8Array) =>
-  Buffer.concat([Buffer.from([flag, b.length >>> 24, b.length >>> 16, b.length >>> 8, b.length]), b]);
-async function engineFetch(url: string, init?: RequestInit) {
-  const method = url.slice(`${LIVE}/kante.v1.Engine/`.length),
-    body = new Uint8Array(init?.body as ArrayBuffer | Uint8Array).subarray(5);
-  const h: [DescMessage, () => Promise<unknown>] | undefined =
-    method === 'GetMeta'
-      ? [MetaSchema, engineMeta]
-      : method === 'Search'
-        ? [SearchResponseSchema, () => engineSearch(fromBinary(SearchRequestSchema, body), 4)]
-        : undefined;
-  const m = h ? await h[1]() : null,
-    headers = { 'content-type': 'application/grpc-web+proto' };
-  if (!h || !m)
-    return new Response(null, {
-      status: 200,
-      headers: { ...headers, 'grpc-status': '14', 'grpc-message': 'not recorded' },
-    });
-  return new Response(
-    Buffer.concat([frame(0, toBinary(h[0], m as never)), frame(0x80, Buffer.from('grpc-status: 0\r\n'))]),
-    { status: 200, headers },
-  );
-}
 const [major, minor] = process.versions.node.split('.').map(Number);
 const hasExports = major > 25 || (major === 25 && minor >= 9) || (major === 24 && minor >= 15);
 const mockMod = (spec: string, exports: Record<string, unknown>) =>
   mock.module(spec, (hasExports ? { exports } : { namedExports: exports }) as Parameters<typeof mock.module>[1]);
 const nothing = () => {},
-  view = { at: [7.4474, 46.948] as LngLat, km: 1.5 },
+  view = { at: [7.4474, 46.948] as LngLat, km: 1.5, typed: '' },
   distM = (a: LngLat, b: LngLat) => distKm(a, b) * 1000;
 const bounds = (dLat = view.km / Math.SQRT2 / 111.195, dLng = dLat / Math.cos((view.at[1] * Math.PI) / 180)) => {
   const [w, s, e, n] = [view.at[0] - dLng, view.at[1] - dLat, view.at[0] + dLng, view.at[1] + dLat];
@@ -449,9 +361,15 @@ const loadAround = (
   dLat = km / 111,
   dLng = km / (111 * Math.cos((pt[1] * Math.PI) / 180)),
 ) => loadBox(pt[0] - dLng, pt[1] - dLat, pt[0] + dLng, pt[1] + dLat);
+// Platform signs are normalized by Rust as the index is built.
+const { withRules } = await import('../../apps/web/tests/test-util.mts');
+withRules();
+const rules = await (await import('../../apps/web/src/rules.ts')).loadRules();
+const skipKeys = new Set(rules<string[]>('search-intent', { flow: { skipKeys: true } }));
 const { MAP_LAYERS } = await import(new URL('map-layers.ts', SRC).href),
   PLATFORMS = loadPlatformMap(platformKey, new URL('data/stops/platforms.js', ROOT));
 for (const [file, exp] of Object.entries<Record<string, unknown>>({
+  'search-map.ts': { publicMap: () => true }, // The case supplies a chosen public map, without a location fix.
   'map.ts': { map: { getCenter: () => ({ toArray: () => [...view.at] }), getBounds: bounds } },
   'location.ts': { gpsOn: () => false, userLngLat: null },
   'search-pins.ts': { render: nothing, filled: { field: null, street: '', place: '' } },
@@ -471,6 +389,16 @@ for (const [file, exp] of Object.entries<Record<string, unknown>>({
   'platforms.ts': { PLATFORMS, platformKey },
 }))
   mockMod(new URL(file, APP).href, exp);
+// Inject the recorded session at the same boundary as the app, without creating an HTTP server.
+const api = (await import(new URL('engine.ts', SRC).href)).KANTE;
+Object.assign(api, {
+  available: () => true,
+  search: async (input: SearchRequest) => {
+    const result = await engineSearch(create(SearchRequestSchema, input), 4);
+    if (!result) throw new Error('Missing recorded search');
+    return result;
+  },
+});
 Object.assign(globalThis, {
   window: globalThis,
   APP_CONFIG: {},
@@ -497,22 +425,128 @@ Object.assign(StubMarker.prototype, {
   },
 });
 mockMod('maplibre-gl', { Marker: StubMarker });
-const page: { search(text: string): Promise<void> } = await import(new URL('search-places.ts', APP).href);
+const page: { search(text: string): Promise<void>; clearSearchAnswers(): void } = await import(
+  new URL('search-places.ts', APP).href
+);
 places = await import(new URL('places.ts', SRC).href);
+type OsmTags = Record<string, string | undefined>;
+type WikidataClaims = {
+  entities?: Record<
+    string,
+    { claims?: Record<'P18' | 'P154', { mainsnak?: { datavalue?: { value?: string } } }[] | undefined> }
+  >;
+};
+const OSM_TYPES = { N: 'node', W: 'way', R: 'relation' } as const;
+
+// Replay only the fields the historical reference used for ranking and coverage.
+// These URLs are keys in the archive and never leave this process.
+const oldPictures = new Map<string, boolean>();
+async function recordedDetails(rows: PlaceSearchResult[]) {
+  const byId = new Map<string, OsmTags>();
+  for (const [initial, kind] of Object.entries(OSM_TYPES)) {
+    const ids = rows.filter((r) => r.id.startsWith('osm:' + initial)).map((r) => r.id.slice(5));
+    if (!ids.length) continue;
+    const res = await replayFetch(`https://api.openstreetmap.org/api/0.6/${kind}s.json?${kind}s=${ids.join(',')}`);
+    if (!res.ok) continue;
+    const data = (await res.json()) as { elements?: { id: number; tags?: OsmTags }[] };
+    for (const item of data.elements ?? []) byId.set('osm:' + initial + item.id, item.tags ?? {});
+  }
+  const missing = new Map<string, PlaceSearchResult[]>();
+  for (const row of rows) {
+    const t = byId.get(row.id) ?? {};
+    row.hours = t.opening_hours;
+    row.website = places.firstValue(t.website || t['contact:website']);
+    const image = t.image && /^https?:\/\/.+\.(jpe?g|png|webp)$/i.test(t.image);
+    if (image || /^File:/i.test(t.wikimedia_commons ?? '')) row.photo = 'recorded';
+    if (!row.photo && t.wikidata) {
+      if (!missing.has(t.wikidata)) missing.set(t.wikidata, []);
+      missing.get(t.wikidata)!.push(row);
+    }
+    row.score =
+      (t.wikidata ? 3 : 0) +
+      (row.photo ? 2 : 0) +
+      (row.website ? 1.5 : 0) +
+      (row.hours ? 1 : 0) +
+      (+String(t.stars) || 0) * 0.4 +
+      Math.min(Object.keys(t).length, 25) / 10;
+  }
+  const ids = [...missing.keys()].filter((q) => /^Q\d+$/.test(q) && !oldPictures.has(q)).slice(0, 40);
+  if (ids.length) {
+    const res = await replayFetch(
+      `https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims&format=json&origin=*&ids=${ids.join('|')}`,
+    );
+    if (res.ok) {
+      const data = (await res.json()) as WikidataClaims;
+      for (const q of ids) oldPictures.set(q, !!data.entities?.[q]?.claims?.P18?.[0]?.mainsnak?.datavalue?.value);
+    }
+  }
+  for (const [q, list] of missing)
+    if (oldPictures.get(q))
+      for (const row of list) {
+        row.photo = 'recorded';
+        row.score = (row.score ?? 0) + 2;
+      }
+}
+
+// Decode the retired category reference only in the evaluation harness.
+async function recordedCategory(
+  center: LngLat,
+  cat: PlacesModule['CATEGORIES'][number],
+  km = 1.5,
+): Promise<{ category: string; results: PlaceSearchResult[] }> {
+  const params = new URLSearchParams({
+    lat: center[1].toFixed(3),
+    lon: center[0].toFixed(3),
+    radius: String(Math.min(km, 25)),
+    limit: '40',
+    lang: 'en',
+  });
+  cat.tags.forEach((tag) => params.append('osm_tag', tag));
+  const reply = await replayFetch('https://photon.komoot.io/reverse?' + params);
+  const rows: PlaceSearchResult[] = [];
+  for (const { properties: p, geometry } of ((await reply.json()) as PhotonAnswer)?.features ?? []) {
+    if (
+      !p?.name ||
+      !['CH', 'LI'].includes(p.countrycode) ||
+      skipKeys.has(p.osm_key) ||
+      (p.osm_key === 'railway' && !['station', 'halt'].includes(p.osm_value))
+    )
+      continue;
+    rows.push({
+      title: p.name,
+      id: 'osm:' + p.osm_type + p.osm_id,
+      category: p.osm_value,
+      kind: 'other',
+      building: p.osm_key === 'building',
+      source: 'osm',
+      origin: 'place',
+      address: '',
+      subtitle: '',
+      lngLat: geometry.coordinates,
+      distance: distM(center, geometry.coordinates),
+    });
+  }
+  const indices = rules<{ hits: number[] }>('ranking', {
+    list: 'dedupe',
+    hits: rows.map((r) => ({ title: r.title, ll: r.lngLat, building: r.building })),
+  }).hits;
+  const results = indices
+    .map((i) => rows[i])
+    .filter((r) => !cat.names || r.category === 'townhall' || cat.names.test(r.title));
+  if (results.length < 6 && km === 1.5) return recordedCategory(center, cat, 6);
+  return { category: cat.label, results: results.sort((a, b) => a.distance! - b.distance!) };
+}
+
 const state: { searchState: { field: string; results: (Omit<Row, 'll'> & { lngLat: LngLat })[] } } = await import(
   new URL('state.ts', APP).href
 );
 const fields: { inputs: Record<string, { value?: string }> } = await import(new URL('search.ts', APP).href);
-await ((await import(new URL('engine.ts', SRC).href)) as { KANTE: { ready(): Promise<unknown> } }).KANTE.ready();
 process.on('SIGINT', () => {
   saveAnswers();
   process.exit(130);
 });
 async function finish() {
-  if (RECORD) {
-    await sleep(5000);
-    while (inFlight.size) await Promise.allSettled([...inFlight]);
-  }
+  engine.close();
   if (RECORD && !GROUP && !SHARD) {
     const prune = (st: typeof store, keep: (k: string) => boolean) => {
       for (const k of Object.keys(st.data))
@@ -521,7 +555,7 @@ async function finish() {
           st.dirty = true;
         }
     };
-    if (IS_LIVE) prune(store, (k) => used.has(k) || (!PHOTON && k.startsWith('https://photon.komoot.io/')));
+    if (IS_LIVE) prune(store, (k) => !k.startsWith('/api/') || k === '/api/meta' || used.has(k));
     if (engineStore !== store) prune(engineStore, (k) => used.has(k));
   }
   saveAnswers();
@@ -580,6 +614,9 @@ function suiteGate(
   of: (s: unknown) => number | null,
 ) {
   const saved = fs.existsSync(BASELINE) ? readJson<SuiteBase>(fileURLToPath(BASELINE)) : null;
+  const now = avg(ids.map((id) => of(scores[id])));
+  if ((CHECK || has('--update-baseline')) && metric && now == null)
+    die(`\nNo measurable ${metric} for the selected cases. Check the fixtures and the request permissions.`);
   if (has('--update-baseline')) {
     if (missing || SHARD) die('\n--update-baseline needs the cases all recorded (no --shard)', 2);
     writeBase({
@@ -600,8 +637,7 @@ function suiteGate(
     );
     return 0;
   }
-  const now = avg(ids.map((id) => of(scores[id]))),
-    was = avg(ids.map((id) => of(saved.scores[id])));
+  const was = avg(ids.map((id) => of(saved.scores[id])));
   if (now != null && was != null && now < was - 1e-9)
     die(`\n${metric} fell from ${pct(was)} % (${saved.kante}) to ${pct(now)} %`);
   return 0;
@@ -649,15 +685,12 @@ if (!PAGE_SUITE) {
     const evalKind = async (c: KindCase) => {
       const cat = cats.get(c.label);
       if (!cat) throw new Error(`${c.id}: no category ${c.label} in apps/web/src/places.ts`);
-      const qSearch = (via: 'photon' | 'engine') =>
-        places.PlaceSearch.search(c.query, { center: c.at, origin: c.at, radiusKm: 1.5, via });
-      const answer = await qSearch('photon').catch(() => ({ category: c.label, results: [] }));
-      if (answer.category !== c.label) throw new Error(`${c.id}: "${c.query}" is ${answer.category}, not ${c.label}`);
+      const answer = await recordedCategory(c.at, cat);
       const found = answer.results
         .slice()
         .sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))
         .slice(0, 30);
-      await places.PlaceSearch.enrich(found).catch(() => found);
+      await recordedDetails(found);
       [view.at, view.km] = [c.at, 1.5];
       const vBounds = bounds();
       const rank = (list: PlaceSearchResult[], lim: number) =>
@@ -679,7 +712,12 @@ if (!PAGE_SUITE) {
       let cand: Item[] | null = null,
         candShown: Item[] = [],
         candPool: Item[] = [];
-      const mine = await qSearch('engine').catch(() => null);
+      const mine = await places.PlaceSearch.search(c.query, {
+        center: c.at,
+        origin: c.at,
+        radiusKm: 1.5,
+        publicMap: true,
+      }).catch(() => null);
       if (mine) {
         const nearest = places.nearestPool(mine.results, c.at, 30);
         [cand, candPool, candShown] = [mine.results.map(item), nearest.map(item), rank(nearest, 10).map(item)];
@@ -733,7 +771,7 @@ if (!PAGE_SUITE) {
     printSections(
       116,
       [
-        `\n${''.padEnd(26)} │ the app before (Photon)              │ the app on the engine's Search by tag`,
+        `\n${''.padEnd(26)} │ archived Photon reference            │ Kante Search by tag`,
         `${'group'.padEnd(22)}   n │ empty  mean  photo hours   web │ rec40 rec10  pool near5 empty  mean  photo hours   web`,
       ],
       [
@@ -746,11 +784,11 @@ if (!PAGE_SUITE) {
     const bothRef = sumInfo(kCases.map((c) => scores[c.id].both?.[0]).filter((x): x is Info => !!x));
     const bothCand = sumInfo(kCases.map((c) => scores[c.id].both?.[1]).filter((x): x is Info => !!x));
     console.log(
-      `\nOf the ${bothRef[3]} places both list (the app's 30 nearest that enrich() looked up), ` +
-        `photo / hours / website: before ${fmtInfo(bothRef, ' / ')}, now ${fmtInfo(bothCand, ' / ')}`,
+      `\nOf the ${bothRef[3]} places both list (the nearest 30 in the reference archive), ` +
+        `photo / hours / website: archive ${fmtInfo(bothRef, ' / ')}, Kante ${fmtInfo(bothCand, ' / ')}`,
     );
     const UTILITY = /^(Cash machines|Toilets|Drinking water|Parking|Charging stations|Bike rental|Petrol stations)$/;
-    console.log(`\n${''.padEnd(26)}  unnamed unnamed/5 near5 near5named  pool  first before  first now`);
+    console.log(`\n${''.padEnd(26)}  unnamed unnamed/5 near5 near5named  pool  first archive first Kante`);
     for (const [name, list] of [
       ['utility kinds', kCases.filter((c) => UTILITY.test(c.label))],
       ['other kinds', kCases.filter((c) => !UTILITY.test(c.label))],
@@ -794,7 +832,7 @@ if (!PAGE_SUITE) {
     if (!p) return null;
     const far = distM(at, f.geometry.coordinates);
     const label =
-      (far < 30 && !places.SKIP_KEYS.has(p.osm_key) && p.name) ||
+      (far < 30 && !skipKeys.has(p.osm_key) && p.name) ||
       [p.street, p.housenumber].filter(Boolean).join(' ') ||
       p.name ||
       p.city ||
@@ -829,7 +867,7 @@ if (!PAGE_SUITE) {
     64,
     [
       `\n${''.padEnd(15)} │ agreement   │ says nothing │ names the place`,
-      `${'group'.padEnd(10)}${'n'.padStart(5)} │ exact  same │   app engine │   app engine`,
+      `${'group'.padEnd(10)}${'n'.padStart(5)} │ exact  same │   ref engine │   ref engine`,
     ],
     [[...groupBy(pCases, (c) => c.group)], [['all', pCases]]],
     row,
@@ -839,7 +877,7 @@ if (!PAGE_SUITE) {
     console.log(`\n${odd.length} pins the two label differently:`);
     for (const c of odd)
       console.log(
-        `  ${c.id.padEnd(14)} ${c.at.join(', ')}  app ${JSON.stringify(scores[c.id].ref)}  engine ${JSON.stringify(scores[c.id].cand)}` +
+        `  ${c.id.padEnd(14)} ${c.at.join(', ')}  archived ${JSON.stringify(scores[c.id].ref)}  engine ${JSON.stringify(scores[c.id].cand)}` +
           `${c.poi ? `  (on ${JSON.stringify(c.poi.name)})` : ''}`,
       );
   }
@@ -856,13 +894,14 @@ if (!PAGE_SUITE) {
 const SYSTEMS: Record<SystemName, (c: EvalCase) => Promise<Row[]>> = {
   async site(c) {
     [view.at, view.km, state.searchState.field, fields.inputs.to.value] = [c.at, c.viewKm, 'to', c.q];
-    await page.search(c.q);
-    for (let again = 0; RECORD && again < 3; again++) {
-      const before = asked;
-      while (inFlight.size) await Promise.allSettled([...inFlight]);
-      await page.search(c.q);
-      if (asked === before && !inFlight.size) break;
+    if (legacyMap) {
+      // Production caches name-only answers by text. A recorded candidate set
+      // only belongs to its original view, even for identical store names.
+      page.clearSearchAnswers();
+      places.clearPlaceAnswers();
     }
+    view.typed = c.q;
+    await page.search(c.q);
     return state.searchState.results.map((r) => ({ title: r.title, subtitle: r.subtitle, kind: r.kind, ll: r.lngLat }));
   },
   async kante(c) {
@@ -945,7 +984,7 @@ const macro = (s: SystemName) => sum(byGroup.map(([, cs]) => score(s, cs).top3))
 console.log(
   [
     '\ntop3: the first right answer is in the 3 rows the list shows before "Show more". Δ: top3 since baseline.json.',
-    `The page's search ${PHOTON ? 'with' : 'without'} Photon${PHOTON ? '' : ' (--photon to include it): its place names and kinds of place come mostly from Photon'}.`,
+    'The app uses only local search. This comparison applies the current page ranker to the selected candidates.',
     `Mean of the groups' top3: page ${pct(macro('site'))}, Kante ${pct(macro('kante'))}`,
   ].join('\n'),
 );
@@ -1042,7 +1081,7 @@ if (has('--update-baseline')) {
     ]),
   ) as Baseline['systems'];
   writeBase({
-    note: `Ranks of the first right answer per case (null: not in the first 10), written by eval.mts --update-baseline${PHOTON ? ' --photon' : ''}.`,
+    note: `Ranks of the first right answer per case (null: not in the first 10), written by eval.mts --update-baseline.`,
     photon: PHOTON,
     kante: KANTE,
     systems,

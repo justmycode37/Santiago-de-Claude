@@ -266,8 +266,8 @@ internal fun HikingSheetContent(
     fun loadHeightsFor(hike: Hike) {
         heightsFetchJob?.cancel()
         heights = emptyList()
-        val fileHeights = ownHeights(hike.points, PROFILE_MAX_POINTS)
-        if (hasMostlyOwnHeights(hike.points)) {
+        val (fileHeights, measure) = fileProfile(hike.points, hike.isImported)
+        if (!measure) {
             heights = fileHeights
             heightsStatus = if (fileHeights.size >= 2) HeightsStatus.READY else HeightsStatus.UNAVAILABLE
             return

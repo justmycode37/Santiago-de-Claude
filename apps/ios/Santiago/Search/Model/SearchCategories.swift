@@ -119,37 +119,7 @@ nonisolated enum SearchCategories {
 
     /// What people look for at this time of day (Swiss hour).
     static func order(hour h: Int) -> [String] {
-        if h >= 5 && h < 10 { return [
-            "cafes",
-            "bakeries",
-            "supermarkets",
-            "restaurants",
-            "pharmacies",
-            "parks",
-            "hotels",
-            "museums"
-        ] }
-        if h >= 10 && h < 15 { return [
-            "restaurants",
-            "cafes",
-            "supermarkets",
-            "museums",
-            "parks",
-            "pharmacies",
-            "hotels",
-            "bars"
-        ] }
-        if h >= 15 && h < 21 { return [
-            "restaurants",
-            "supermarkets",
-            "bars",
-            "cafes",
-            "hotels",
-            "pharmacies",
-            "gyms",
-            "museums"
-        ] }
-        return ["bars", "restaurants", "hotels", "atms", "pharmacies", "supermarkets", "cafes", "parks"]
+        Rules.ask(.searchIntent, ["hours": h]) ?? []
     }
 
     /// "For you": the newcomer categories when that is switched on, then what people look for at this time of day.
@@ -173,23 +143,14 @@ nonisolated enum SearchCategories {
     static func forText(_ text: String, events: Bool = true, hiking: Bool = false,
                         skiing: Bool = false) -> SearchCategory?
     {
-        let q = PlaceCategory.strippingNearPhrase(Folding.fold(text))
-        if q.utf16.count < 3 { return nil }
-        for c in all(events: events) + (hiking ? [hikes] : []) + (skiing ? [skiDay] : [])
-            where Folding.fold(c.label) == q || c.words
-            .contains(where: { Folding.fold($0) == q || (q.utf16.count >= 5 && Folding.fold($0).hasPrefix(q)) })
-        {
-            return c
-        }
-        guard let matched = PlaceCategory.match(text) else { return nil }
-        if let ours = all()
-            .first(where: { $0.query.flatMap { PlaceCategory.match($0) }?.label == matched.label }) { return ours }
-        return SearchCategory(
-            key: "q:" + Folding.fold(matched.label),
-            label: matched.label,
-            icon: SearchKind.other.icon,
-            query: PlaceCategory.withoutNearPhrase(text)
-        )
+        struct Row: Encodable { var label: String, words: [String], query: String? }
+        struct Input: Encodable { var text: String, rows: [Row] }
+        struct Match: Decodable { var index: Int?, key: String?, label: String?, query: String? }
+        let offered = all(events: events) + (hiking ? [hikes] : []) + (skiing ? [skiDay] : [])
+        let rows = offered.map { Row(label: $0.label, words: $0.words, query: $0.query) }
+        guard let match: Match = SearchFlow.ask("shortcut", Input(text: text, rows: rows)) else { return nil }
+        if let i = match.index { return offered[i] }
+        return SearchCategory(key: match.key!, label: match.label!, icon: SearchKind.other.icon, query: match.query)
     }
 
     /// A category from the history: ours by key, else what its words name now, else as it was.
@@ -204,19 +165,15 @@ nonisolated enum SearchCategories {
         )
     }
 
-    private static let newcomersOffice = Rx("migra|einwohner|integration|population", ignoringCase: true)
-
-    /// The best places of a category: how well known they are (the engine's prominence, else what OpenStreetMap and Wikidata
-    /// have of them), being near counts a little, out of view against them (apps/web/src/app/categories.ts `loadCategory`).
+    /// The shared ranker weighs the local prominence score, distance and whether the place is in view.
     static func best(_ found: [SearchResult], of c: SearchCategory, from: LatLon, view: SearchArea,
                      _ n: Int = 15) -> [SearchResult]
     {
-        found.map { r -> (SearchResult, Double) in
+        SearchRank.best(found, key: c.key, from: from, view: view).prefix(n).map { r in
             var shown = r
             shown.category = cuisineOr(r.category ?? "")
-            return (shown, (r.score ?? 0) - from.km(to: r.position) * 0.6 - (view.contains(r.position) ? 0 : 3)
-                + (c.key == "offices" && newcomersOffice.test(r.title) ? 4 : 0))
-        }.stableSorted { $0.1 > $1.1 }.prefix(n).map(\.0)
+            return shown
+        }
     }
 
     /// 'Restaurant, italian' → 'Italian': the kind of food says more than the kind of place.

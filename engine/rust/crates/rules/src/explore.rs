@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 #[serde(untagged)]
 pub(super) enum Question {
     Ideas(Outings),
+    Find { find: Catalogue },
     Season { season: usize },
     Categories { categories: Vec<String> },
     Ski { ski: Vec<Area> },
@@ -17,6 +18,7 @@ pub(super) enum Question {
 #[serde(untagged)]
 pub(super) enum Answer<'a> {
     Ideas(Vec<Idea<'a>>),
+    Find(Vec<usize>),
     Season { winter: bool, snow: Option<i32> },
     Categories(Vec<&'static str>),
     Ski(Vec<Option<i32>>),
@@ -28,8 +30,83 @@ impl Question {
             Self::Season { season } => Answer::Season { winter: winter(*season), snow: snow(*season) },
             Self::Categories { categories } => Answer::Categories(categories.iter().map(|c| sort_of(c)).collect()),
             Self::Ski { ski } => Answer::Ski(ski.iter().map(|a| ski_score(a.lifts, guess(a.km))).collect()),
+            Self::Find { find } => Answer::Find(find.order()),
             Self::Ideas(q) => Answer::Ideas(q.choose()),
         }
+    }
+}
+
+/// Catalogue rows keep their platform identity, localized text and opening action.
+#[derive(Deserialize)]
+pub(super) struct Catalogue {
+    topic: Topic,
+    query: String,
+    free: bool,
+    #[serde(default, rename = "includeHidden")]
+    include_hidden: bool,
+    rows: Vec<Entry>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Topic {
+    Ski,
+    Mtb,
+    Hikes,
+    Trips,
+    Events,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Entry {
+    title: String,
+    text: String,
+    km: Option<f64>,
+    accessible: bool,
+    category: String,
+    alias: String,
+    towns: Vec<String>,
+}
+
+impl Catalogue {
+    fn order(&self) -> Vec<usize> {
+        use crate::search_intent::fold;
+        let query = fold(&self.query);
+        let compact = |s: &str| fold(s).chars().filter(char::is_ascii_alphanumeric).collect::<String>();
+        let plain = compact(&query);
+        let mut matches = Vec::new();
+        for (i, row) in self.rows.iter().enumerate() {
+            let eligible = match self.topic {
+                Topic::Hikes => self.free == row.accessible,
+                Topic::Trips => {
+                    (!self.free || row.accessible)
+                        && (self.include_hidden || !query.is_empty() || sort_of(&row.category) != "stroll")
+                }
+                Topic::Ski | Topic::Mtb => !self.free,
+                Topic::Events => true,
+            };
+            if !eligible {
+                continue;
+            }
+            if !query.is_empty() {
+                let text = fold(&format!("{} {}", row.title, row.text));
+                let direct = query.split_whitespace().all(|word| text.contains(word));
+                let area = matches!(self.topic, Topic::Ski | Topic::Mtb)
+                    && !plain.is_empty()
+                    && (compact(&row.alias).contains(&plain)
+                        || (plain.len() >= 3 && row.towns.iter().any(|town| compact(town).starts_with(&plain))));
+                if !direct && !area {
+                    continue;
+                }
+            }
+            matches.push(i);
+        }
+        let distance = |i: usize| self.rows[i].km.unwrap_or(f64::INFINITY);
+        matches.sort_by(|&a, &b| {
+            distance(a).total_cmp(&distance(b)).then_with(|| self.rows[a].title.cmp(&self.rows[b].title))
+        });
+        matches
     }
 }
 
@@ -791,5 +868,31 @@ mod tests {
         assert_eq!(ids(&d, &json!(rows))[..3], ["walk", "5", "ski"]);
         d["kept"] = json!(["1"]);
         assert_eq!(ids(&d, &json!(rows))[..2], ["walk", "1"]);
+    }
+}
+
+#[cfg(test)]
+mod discovery_tests {
+    use serde_json::{json, Value};
+
+    #[test]
+    fn catalogue_uses_towns_access_and_stable_distances() {
+        let find = |topic: &str, query: &str, free: bool, rows: Value| {
+            let q = json!({"explore":{"find":{"topic":topic,"query":query,"free":free,"rows":rows}}});
+            let out: Value = serde_json::from_str(&crate::answer(&q.to_string())).unwrap();
+            out["is"].clone()
+        };
+        let rows = json!([{"title":"Parsenn","towns":["davos"]},{"title":"Rinerhorn","km":3,"towns":["davos"]},
+            {"title":"Hoch – Ybrig","km":3,"alias":"hochybrig"}]);
+        assert_eq!(find("ski", "", false, rows.clone()), json!([2, 1, 0]));
+        assert_eq!(find("ski", "dav", false, rows.clone()), json!([1, 0]));
+        assert_eq!(find("ski", "da", false, rows.clone()), json!([]));
+        assert_eq!(find("ski", "hoch yb", false, rows), json!([2]));
+        let visits =
+            json!([{"title":"Bärenpark","category":"park"},{"title":"Maison","text":"Gruyère","accessible":true}]);
+        assert_eq!(find("trips", "", false, visits.clone()), json!([1]));
+        assert_eq!(find("trips", "baren", false, visits.clone()), json!([0]));
+        assert_eq!(find("trips", "gruyere maison", true, visits.clone()), json!([1]));
+        assert_eq!(find("hikes", "", false, visits), json!([0]));
     }
 }
