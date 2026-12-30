@@ -100,7 +100,6 @@
 5 0 0 apps/ios/Santiago/Live/Model/TripReminders.swift
 10 0 0 apps/ios/Santiago/Live/Model/VehicleMotion.swift
 4 0 0 apps/ios/Santiago/Live/Model/WalkReroute.swift
-1 0 0 apps/ios/Santiago/Map/Model/JourneyMapParts.swift
 3 0 0 apps/ios/Santiago/Map/Model/RailTracks.swift
 2 0 0 apps/ios/Santiago/Map/Model/RideProfile.swift
 2 0 0 apps/ios/Santiago/Map/Model/VehicleBody.swift
