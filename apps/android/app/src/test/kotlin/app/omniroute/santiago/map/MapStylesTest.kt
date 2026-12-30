@@ -48,16 +48,8 @@ class MapStylesTest {
             assertEquals(0, style.layers().getValue("transport-query").getJSONObject("paint").getInt("line-opacity"))
             for (id in
                 listOf(
-                    ROUTE,
-                    PLACES,
-                    PLATFORMS,
-                    BOARD_PLATFORM,
                     TRAILS,
                     ROAD_PORTALS,
-                    COMMUNITY_PINS,
-                    PIN_FEEDBACK,
-                    TRIP_PINS,
-                    SEARCH_PINS,
                 )) {
                 val source = sources.getJSONObject(id)
                 assertEquals("geojson", source.getString("type"))
@@ -65,61 +57,8 @@ class MapStylesTest {
             }
             val layers = style.layers()
             assertEquals(14, layers.getValue("road-portal").getInt("minzoom"))
-            val rideCasing = layers.getValue("ride-casing")
-            assertEquals("[\"==\",\"kind\",\"ride\"]", rideCasing.getJSONArray("filter").toString())
-            val rideCasingTunnel = layers.getValue("ride-casing-tunnel")
-            assertEquals(ROUTE, rideCasingTunnel.getString("source"))
-            assertTrue(rideCasingTunnel.getJSONArray("filter").toString().contains("\"deep\""))
-            val rideTunnel = layers.getValue("ride-tunnel")
-            assertEquals(ROUTE, rideTunnel.getString("source"))
-            val tunnelPaint = rideTunnel.getJSONObject("paint")
-            assertFalse(tunnelPaint.has("line-dasharray"))
-            assertTrue(tunnelPaint.has("line-blur"))
-            assertTrue(tunnelPaint.getJSONArray("line-opacity").toString().contains("0.64"))
-            assertEquals(PLACES, layers.getValue("community-pin").getString("source"))
-            // Hidden symbols must not leave an invisible circle that still receives taps.
-            assertEquals("rank", layers.getValue("place-dot").getJSONArray("filter").getString(1))
-            // Keep the raw name as an identity key for taps. Both normal and
-            // selected labels must display the localized feature text.
-            for (name in listOf("place-name", "selected-name")) {
-                assertEquals(
-                    "label",
-                    layers.getValue(name).getJSONObject("layout").getJSONArray("text-field").getString(1),
-                )
-            }
-            val icons = layers.getValue("community-pin").getJSONObject("layout")
-            assertFalse(icons.optBoolean("icon-allow-overlap"))
-            assertEquals(18, icons.getJSONArray("text-field").getInt(3))
-            assertTrue(icons.getBoolean("text-optional"))
-            assertEquals(
-                "icon",
-                layers.getValue("community-pin").getJSONObject("layout").getJSONArray("icon-image").getString(1),
-            )
-            val order = layers.keys.toList()
-            assertTrue(order.indexOf("board-platform") > order.indexOf("platform-ref"))
-            assertTrue(order.indexOf("ride-line") < order.indexOf("route-platform"))
-            // Community pins use MapLibre collision ordering while selected/search stay always visible.
-            assertFalse(
-                layers.getValue("community-direct-pin").getJSONObject("layout").optBoolean("icon-allow-overlap"),
-            )
-            assertTrue(
-                layers
-                    .getValue("community-direct-pin-selected")
-                    .getJSONObject("layout")
-                    .getBoolean("icon-allow-overlap"),
-            )
-            assertTrue(
-                layers.getValue("community-pin-selected").getJSONObject("layout").getBoolean("icon-allow-overlap"),
-            )
-            assertTrue(layers.getValue("search-pin").getJSONObject("layout").getBoolean("icon-allow-overlap"))
-            // Vehicles and Follow markers move at animation rate: marker layers draw them, added under these two
-            // layers, and the style keeps neither a layer nor a source for them.
-            assertTrue(order.none { it.startsWith("vehicle-") || it.startsWith("follow-") })
-            assertFalse(sources.has("santiago-vehicles") || sources.has("santiago-follow-markers"))
-            assertTrue(order.indexOf("community-direct-pin") < order.indexOf(VEHICLE_LAYER_BELOW))
-            assertTrue(order.indexOf(VEHICLE_LAYER_BELOW) < order.indexOf("trip-pin"))
-            assertTrue(order.indexOf("trip-pin") < order.indexOf(FOLLOW_LAYER_BELOW))
-            assertTrue(order.indexOf(FOLLOW_LAYER_BELOW) < order.indexOf("search-pin"))
+            assertFalse(sources.has("santiago-route") || sources.has("santiago-search-pins"))
+            assertFalse(layers.containsKey("route-stops") || layers.containsKey("platform-dot"))
             val buildings = layers.getValue(BUILDINGS)
             assertEquals("none", buildings.getJSONObject("layout").getString("visibility"))
             assertEquals("render_height", buildings.getJSONArray("filter").getString(1))

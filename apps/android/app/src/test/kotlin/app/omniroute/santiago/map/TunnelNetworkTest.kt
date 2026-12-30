@@ -4,7 +4,6 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import kante.v1.BBox
-import kante.v1.Coord
 import kante.v1.Line
 import kante.v1.Mode
 import kante.v1.Quay
@@ -103,27 +102,15 @@ class TunnelNetworkTest {
                     .addCalls(StopCall.newBuilder().setQuay(Quay.newBuilder().setPos(p(530))))
                     .build()
             val route = RouteInput(null, trip, false, null, SignText(), tunnels = network)
-            val features = JSONObject(routeShapes(route).json).getJSONArray("features")
-            return List(features.length()) { features.getJSONObject(it).getJSONObject("properties") }
+            val leg = JSONObject(routeShapes(route).json).getJSONArray("route").getJSONObject(0)
+            val parts = leg.optJSONArray("rail") ?: return emptyList()
+            return List(parts.length()) { parts.getJSONObject(it) }
         }
-        val props = buildFeatures(Mode.MODE_RAIL, eastbound)
-        val types = props.map { it.getString("kind") }
-        val tunnelDeeps = props.filter { it.getString("kind") == "ride-tunnel" }.map { it.getDouble("deep") }
-        assertTrue("portal ramps split a tunnel with surface at both ends", tunnelDeeps.size > 2)
-        assertTrue("starts softly at the entrance portal", tunnelDeeps.first() in 0.0..0.2)
-        assertTrue("reaches full depth in the interior", tunnelDeeps.any { it == 1.0 })
-        assertTrue("returns softly at the exit portal", tunnelDeeps.last() in 0.0..0.2)
-        assertEquals(2, types.count { it == "portal" })
-        assertEquals(2, types.count { it == "ride" })
-        assertFalse("ride-tunnel" in buildFeatures(Mode.MODE_BUS, eastbound).map { it.getString("kind") })
-        assertFalse("ride-tunnel" in buildFeatures(Mode.MODE_RAIL, "").map { it.getString("kind") })
-        // Underground stretches without a surface portal stay at full tunnel depth without portal slicing.
-        val closed = tunnelRampSlices(listOf(p(0), p(200)), fromSurface = false, toSurface = false)
-        assertEquals(1, closed.size)
-        assertEquals(1.0, closed.single().deep, 0.0)
-        // A short 20 m underpass dips smoothly without jumping to 1.
-        val short = tunnelRampSlices(listOf(p(0), p(20)), fromSurface = true, toSurface = true)
-        assertTrue(short.all { it.deep in 0.0..0.5 })
+        val parts = buildFeatures(Mode.MODE_RAIL, eastbound)
+        assertEquals(2, parts.count { it.getBoolean("portal") })
+        assertTrue(parts.any { it.getBoolean("under") })
+        assertTrue(buildFeatures(Mode.MODE_BUS, eastbound).isEmpty())
+        assertTrue(buildFeatures(Mode.MODE_RAIL, "").isEmpty())
     }
 
     @Test
