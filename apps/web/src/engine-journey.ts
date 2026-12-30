@@ -193,6 +193,12 @@ function rideOf(
     live: legs.map(() => ({ at: 0, fails: 0 })),
   };
 }
+/** `stop` is `call` from now on, for whoever holds it too. */
+function become(stop: StopCall, call: StopCall) {
+  const fields = stop as unknown as Record<string, unknown>;
+  for (const key of Object.keys(fields)) delete fields[key];
+  return Object.assign(stop, call);
+}
 function applyTrip(ride: JourneyRide, n: number, trip: Trip) {
   const leg = ride.legs[n];
   if (!leg || !ride.seqIdx[n]) return;
@@ -208,13 +214,8 @@ function applyTrip(ride: JourneyRide, n: number, trip: Trip) {
   // Keep object identity for views and via markers holding a reference to a stop.
   for (const k of result.inserted) ride.stops.splice(k, 0, {} as StopCall);
   result.stops.forEach((row, k) => {
-    const stop = ride.stops[k];
-    if (row.old == null) {
-      const fields = stop as unknown as Record<string, unknown>;
-      for (const key of Object.keys(fields)) delete fields[key];
-      Object.assign(stop, trip.calls[row.call]);
-    }
-    timed(stop, row);
+    if (row.old == null) become(ride.stops[k], trip.calls[row.call]);
+    timed(ride.stops[k], row);
   });
   ride.seqIdx = seqIndex(ride.legs, result.indices);
 }
@@ -281,7 +282,11 @@ function legOn(ride: JourneyRide, trip: Trip): RideLeg | null {
 function rideOn(ride: JourneyRide, trip: Trip, tripAt: number) {
   const leg = legOn(ride, trip);
   if (!leg) return;
-  Object.assign(ride, rideOf([leg]));
+  const served = ride.stops.filter((c) => !c.skipped),
+    next = rideOf([leg]);
+  // (it stops at the same ones: a via at one of them stays there, as with `applyTrip`)
+  const stops = next.stops.map((c, k) => (served[k] ? become(served[k], c) : c));
+  Object.assign(ride, next, { stops, from: stops[0], to: stops.at(-1)! });
   unsay(ride);
   ride.live[0] = { trip, at: toNow(tripAt), fails: 0 };
   applyTrip(ride, 0, trip);
@@ -795,7 +800,18 @@ function requay(steps: JourneyStep[], changed: () => void) {
   let moved = false;
   steps.forEach((st, i) => {
     if (st.type !== 'ride') return;
-    const way = st.pathIdx ? ridePath(st.s) : null;
+    const way = st.pathIdx ? ridePath(st.s) : null,
+      calls = st.s.stops,
+      was = st.stops,
+      straight = st.path === was; // (a new line, not the old one changed: `cumOf()` keeps its distances)
+    // A stop it makes after all, or one the other vehicle leaves out: each point is of its own stop again. The ends are looked at below.
+    const stops = calls.map((_, k) => (k === 0 ? was[0] : k === calls.length - 1 ? was.at(-1)! : at(st.s, k).ll));
+    if (stops.length !== was.length || stops.some((p, k) => !sameLL(p, was[k]))) {
+      const pathIdx = way?.idx.map((k) => k + 1);
+      Object.assign(st, { stops, stopIdx: calls.map((_, k) => k), pathIdx, _kmFor: undefined });
+      if (straight) st.path = stops;
+      moved = true;
+    }
     if (way && (way.path.length !== st.path.length - 2 || way.path.some((p, k) => !sameLL(p, st.path[k + 1]))))
       [st.path, st.pathIdx, moved] = [[st.path[0], ...way.path, st.path.at(-1)!], way.idx.map((k) => k + 1), true];
     const d = at(st.s, 0),
@@ -829,7 +845,6 @@ function requay(steps: JourneyStep[], changed: () => void) {
         if (to && !next.walked) rewalk.set(next, [a.ll, (rewalk.get(next) || ([null, to] as [null, LngLat]))[1]]);
       }
     }
-    const straight = st.path === st.stops; // (a new line, not the old one changed: `cumOf()` keeps its distances)
     st.stops = [d.ll, ...st.stops.slice(1, -1), a.ll];
     st.path = straight ? st.stops : [d.ll, ...st.path.slice(1, -1), a.ll];
     Object.assign(st, { depAt: d, depLL: d.ll, arrAt: a, arrLL: a.ll });

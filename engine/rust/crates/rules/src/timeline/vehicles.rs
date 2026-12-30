@@ -68,14 +68,18 @@ impl Swap {
         if self.legs != 1 || self.cancelled || same || self.trip.line() != self.was.line() {
             return None;
         }
-        if want.is_empty() || want.iter().any(|id| id.is_empty()) {
-            return None;
-        }
-        calls
-            .windows(want.len())
-            .find(|w| w.iter().zip(&want).all(|((_, s), id)| s.id == **id))
-            .map(|w| Span { first: w[0].0, last: w[w.len() - 1].0 })
+        let ids: Vec<_> = calls.iter().map(|(_, s)| &s.id).collect();
+        let k = same_stops(&want, &ids)?;
+        Some(Span { first: calls[k].0, last: calls[k + want.len() - 1].0 })
     }
+}
+/// Where in the stations a trip serves are all those a ride does, one right after the other. A ride has one to board at
+/// and another to get off at, and each is known. Both the followed trip and the one on show ask here.
+pub(crate) fn same_stops(ride: &[&String], trip: &[&String]) -> Option<usize> {
+    if ride.len() < 2 || ride.iter().any(|id| id.is_empty()) {
+        return None;
+    }
+    trip.windows(ride.len()).position(|w| w == ride)
 }
 
 /// Part of a trip, from the call `from` to the call `to` (by `seq`), and of its drawn path.

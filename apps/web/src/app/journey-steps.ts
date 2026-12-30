@@ -459,8 +459,10 @@ export function buildSteps(conn: Journey, destTitle: string) {
           call = ride.stops[stop];
         return {
           n,
+          // (none: the vehicle they are on now does not stop there)
           get k() {
-            return ride.stops.indexOf(call);
+            const at = ride.stops.indexOf(call);
+            return at < 0 ? undefined : at;
           },
         };
       });
