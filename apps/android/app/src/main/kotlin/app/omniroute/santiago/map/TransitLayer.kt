@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.PointF
 import android.util.Base64
 import android.view.MotionEvent
+import app.omniroute.santiago.i18n.TranslationAssets
+import app.omniroute.santiago.isStation
 import app.omniroute.santiago.journeys.lineColors
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.decodePath
@@ -12,6 +14,8 @@ import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.kante.stationIdOf
 import app.omniroute.santiago.kante.uicOf
 import app.omniroute.santiago.openPublic
+import app.omniroute.santiago.places.kindAndAddress
+import app.omniroute.santiago.places.localizedPlaceKind
 import app.omniroute.santiago.places.localizedPlaceTitle
 import java.io.IOException
 import kante.v1.Coord
@@ -31,36 +35,88 @@ import org.json.JSONObject
 
 private fun Coord.at() = JSONArray().put(lon).put(lat)
 
-private fun MapEngineView.send(key: String, value: Any?) =
-    update("transit.$key", JSONObject().put(key, value ?: JSONObject.NULL).toString())
+/** Languages the engine's names of nameless places may be in. */
+private val KIND_LANGUAGES = listOf("de", "fr", "it")
+
+/** Words for what a place is, the last one in [language]: a caption leaves them out where its sign says as much. */
+internal fun placeKinds(place: Place, language: String): List<String> {
+    if (place.isStation || place.kind == PlaceKind.PLACE_KIND_ADDRESS || place.kind == PlaceKind.PLACE_KIND_COORD)
+        return emptyList()
+    // (a name like "Defibrillator (AED)" is itself a word for a kind)
+    val name = place.name.trim().takeIf { name -> KIND_LANGUAGES.any { localizedPlaceKind(name, it) != name } }
+    return listOf(name.orEmpty(), kindAndAddress(place.name, place.category, place.detail).kind, place.category)
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+        .distinct()
+        .flatMap { kind -> listOf(kind) + (KIND_LANGUAGES + language).map { localizedPlaceKind(kind, it) } }
+}
+
+private fun pinName(place: Place, language: String): String {
+    val name = localizedPlaceTitle(place, language)
+    // (the app's own words, such as "Dropped pin")
+    if (place.kind != PlaceKind.PLACE_KIND_COORD || place.id.isNotBlank()) return name
+    return TranslationAssets.immediateOfflineDictionary(language.lowercase().substringBefore('-').substringBefore('_'))[
+            name.trim()] ?: name
+}
 
 /** Retain original records for actions. Only the map engine knows where a glyph or its label landed. */
-internal class TransitLayer(context: Context, private val scope: CoroutineScope) {
+internal class TransitLayer(
+    context: Context,
+    private val scope: CoroutineScope,
+    private val update: (channel: String, json: String) -> Unit,
+    private val pick: (channel: String, x: Float, y: Float) -> String?,
+) {
     private val assets = context.applicationContext.assets
     private var loading = false
     private var last: MapFrame? = null
-    private var directory: Pair<PlatformSelection?, Set<String>>? = null
+    private var directory: String? = null
+    private var controls: String? = null
     private val targets = mutableMapOf<String, Place>()
     private var drag: String? = null
     private var down = PointF()
     private var moving = false
     private var pressed = false
 
-    fun stops(engine: MapEngineView, frame: MapFrame, hidden: Set<String>) {
-        val key = frame.platform to hidden
-        if (key == directory) return
-        directory = key
+    private fun send(key: String, value: Any?) =
+        update("transit.$key", JSONObject().put(key, value ?: JSONObject.NULL).toString())
+
+    fun stops(frame: MapFrame, hidden: Set<String>) {
         val board = frame.platform
-        engine.send(
-            "stops",
+        val message =
             JSONObject()
                 .put("open", board?.stationId?.let { uicOf(it) ?: it })
                 .put("platform", board?.ref)
-                .put("hidden", JSONArray(hidden)),
-        )
+                .put("hidden", JSONArray(hidden))
+                // (behind a menu, an explorer or while a point is chosen)
+                .put("still", frame.onBaseStop == null)
+        if (message.toString() == directory) return
+        directory = message.toString()
+        send("stops", message)
     }
 
-    fun bind(engine: MapEngineView, frame: MapFrame, hidden: Set<String>) {
+    /** The sheet, the controls and the credits move while the camera stands still. Sizes of the view are in pixels. */
+    fun avoid(frame: MapFrame, width: Int, height: Int, dp: Float, rtl: Boolean) {
+        if (width <= 0 || height <= 0) return
+        val boxes = JSONArray()
+        if (frame.showAttribution) {
+            val wide = if (frame.creditSize.width > 0) frame.creditSize.width / dp else CREDITS_WIDTH
+            val high =
+                if (frame.creditSize.height > 0) frame.creditSize.height / dp
+                else if (frame.hiking) CREDITS_HEIGHT_2 else CREDITS_HEIGHT
+            val left = if (rtl) width / dp - CREDITS_START - wide else CREDITS_START
+            val bottom = height / dp - frame.bottomInset.value
+            boxes.put(JSONArray(listOf(left, bottom - high, left + wide, bottom)))
+        }
+        val message =
+            JSONObject()
+                .put("edges", JSONArray(listOf(0, frame.topInset.value, 0, frame.bottomInset.value)))
+                .put("boxes", boxes)
+        if (message.toString() == controls) return
+        controls = message.toString()
+        send("avoid", message)
+    }
+
+    fun bind(frame: MapFrame, hidden: Set<String>) {
         if (!loading) {
             loading = true
             scope.launch {
@@ -74,17 +130,17 @@ internal class TransitLayer(context: Context, private val scope: CoroutineScope)
                             null
                         }
                     }
-                if (pack != null) engine.send("pack", pack) else loading = false
+                if (pack != null) send("pack", pack) else loading = false
             }
         }
         val old = last
         last = frame
-        stops(engine, frame, hidden)
-        if (old?.reducedMotion != frame.reducedMotion) engine.send("reduced", frame.reducedMotion)
-        if (old?.userLocation != frame.userLocation) engine.send("location", frame.userLocation?.at())
+        stops(frame, hidden)
+        if (old?.reducedMotion != frame.reducedMotion) send("reduced", frame.reducedMotion)
+        if (old?.userLocation != frame.userLocation) send("location", frame.userLocation?.at())
         if (old?.route?.activeLeg != frame.route.activeLeg || old?.follow != frame.follow) {
             val follow = frame.follow?.takeIf { it.journey == frame.route.journey }
-            engine.send(
+            send(
                 "progress",
                 JSONObject()
                     .put("focus", frame.route.activeLeg)
@@ -107,7 +163,7 @@ internal class TransitLayer(context: Context, private val scope: CoroutineScope)
             add("trailStart", frame.hikePins?.start?.pos)
             add("trailEnd", frame.hikePins?.end?.pos)
             add("cursor", frame.hikePins?.cursor)
-            engine.send("endpoints", ends)
+            send("endpoints", ends)
         }
         if (
             old?.places === frame.places &&
@@ -130,37 +186,65 @@ internal class TransitLayer(context: Context, private val scope: CoroutineScope)
                     place.id.startsWith("ev:") -> events
                     else -> places
                 }
-            out.put(
+            val pin =
                 JSONObject()
                     .put("id", id)
                     .put("at", place.pos.at())
-                    .put("name", localizedPlaceTitle(place, frame.language))
+                    .put("name", pinName(place, frame.language))
                     .put("glyph", place.icon)
                     .put(
                         "selected",
                         place == frame.selectedPlace || (place.id.isNotEmpty() && place.id == frame.selectedPlace?.id),
-                    ),
-            )
+                    )
+            if (result) pin.put("kinds", JSONArray(placeKinds(place, frame.language)))
+            out.put(pin)
         }
         frame.places.forEach { append(it, true) }
         frame.communityPins.forEach { append(it, false) }
         frame.selectedPlace?.let { append(it, true) }
-        engine.send("search", search)
-        engine.send("places", places)
-        engine.send("events", events)
+        send("search", search)
+        send("places", places)
+        send("events", events)
     }
 
-    fun hit(engine: MapEngineView, point: PointF) = engine.hit("transit", point.x, point.y)?.let(::JSONObject)
+    private fun hit(point: PointF) = pick("transit", point.x, point.y)?.let(::JSONObject)
 
-    fun select(hit: JSONObject, frame: MapFrame): Boolean {
+    /**
+     * What a tap means. A place that was looked for comes first, then what the finger is right on: a vehicle, then a
+     * mark. Next to them a vehicle still comes before a whole station's mark, which only means the board.
+     */
+    fun tap(
+        at: PointF,
+        frame: MapFrame,
+        vehicle: (exact: Boolean) -> Boolean,
+        sign: () -> Boolean,
+        zoom: () -> Unit,
+    ): Boolean {
+        val hit = hit(at)
+        if (hit?.optString("kind") != "search" && vehicle(true)) return true
+        val isStation = hit?.optBoolean("station") == true
+        if (isStation && (sign() || vehicle(false))) return true
+        if (hit != null) {
+            if (hit.optString("kind") == "zoom") {
+                zoom()
+                return true
+            }
+            if (select(hit, frame)) return true
+        }
+        return !isStation && (sign() || vehicle(false))
+    }
+
+    private fun select(hit: JSONObject, frame: MapFrame): Boolean {
         val id = hit.getString("id")
         val at = hit.getJSONArray("at")
         val point = coord(at.getDouble(1), at.getDouble(0))
         when (hit.getString("kind")) {
             "call",
             "stop" -> {
-                if (hit.getString("kind") == "stop" && hit.isNull("edge") && frame.onBaseStop != null) {
-                    frame.onBaseStop.invoke(id, point)
+                if (hit.optBoolean("station")) {
+                    // (a tap beside an open card only closes it)
+                    if (frame.popup.point != null) return false
+                    (frame.onBaseStop ?: return false).invoke(id, point)
                 } else {
                     val station = if (hit.getString("kind") == "call") id else stationIdOf(id) ?: return false
                     frame.onPlatform(
@@ -183,27 +267,31 @@ internal class TransitLayer(context: Context, private val scope: CoroutineScope)
         return true
     }
 
+    /**
+     * True while a finger holds a pin: the map gets none of it. [handOn] gets the finger back as if it only touched
+     * down now, once a second one makes a pinch of it.
+     */
     fun touch(
-        engine: MapEngineView,
         frame: MapFrame,
         event: MotionEvent,
         slop: Int,
+        handOn: (MotionEvent) -> Unit,
         unproject: (Float, Float) -> Coord?,
     ): Boolean {
         val p = PointF(event.x, event.y)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            val marker = hit(engine, p) ?: return false
+            val marker = hit(p) ?: return false
             if (marker.optBoolean("movable")) {
                 down = p
                 drag = marker.getString("id")
                 moving = false
             } else if (marker.optString("kind") == "search") {
                 pressed = true
-                engine.send("press", marker.getString("id"))
+                send("press", marker.getString("id"))
             }
         } else if (pressed) {
             pressed = false
-            engine.send("press", null)
+            send("press", null)
         }
         val id = drag ?: return false
         val at = unproject(p.x, p.y)
@@ -213,13 +301,23 @@ internal class TransitLayer(context: Context, private val scope: CoroutineScope)
                     frame.onGesture()
                     moving = true
                 }
-                if (moving && at != null) engine.send("drag", JSONObject().put("id", id).put("at", at.at()))
+                if (moving && at != null) send("drag", JSONObject().put("id", id).put("at", at.at()))
             }
-            MotionEvent.ACTION_UP,
-            MotionEvent.ACTION_CANCEL,
             MotionEvent.ACTION_POINTER_DOWN -> {
                 drag = null
-                engine.send("drag", null)
+                send("drag", null)
+                val first = MotionEvent.obtain(event.eventTime, event.eventTime, MotionEvent.ACTION_DOWN, p.x, p.y, 0)
+                try {
+                    handOn(first)
+                } finally {
+                    first.recycle()
+                }
+                return false
+            }
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> {
+                drag = null
+                send("drag", null)
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
                     if (moving && at != null) frame.onPinMove?.invoke(id == "start", at)
                     else if (!moving) (if (id == "start") frame.origin else frame.destination)?.let(frame.onPlace)
@@ -227,6 +325,14 @@ internal class TransitLayer(context: Context, private val scope: CoroutineScope)
             }
         }
         return true
+    }
+
+    private companion object {
+        /** The credits before they are measured, in dp. */
+        const val CREDITS_START = 10f
+        const val CREDITS_WIDTH = 216f
+        const val CREDITS_HEIGHT = 40f
+        const val CREDITS_HEIGHT_2 = 44f
     }
 }
 

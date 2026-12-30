@@ -1,0 +1,288 @@
+package app.omniroute.santiago.map
+
+import android.content.Context
+import android.graphics.PointF
+import android.view.MotionEvent
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.kante.SharedRules
+import app.omniroute.santiago.kante.coord
+import kante.v1.Coord
+import kante.v1.Place
+import kante.v1.PlaceKind
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** What Android does with the engine's answers. Which names show and what a finger reaches is tested in Rust. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], manifest = Config.NONE)
+class TransitLayerTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
+
+    private val said = mutableListOf<Pair<String, JSONObject>>()
+    private val done = mutableListOf<String>()
+    private var hit: String? = null
+    private val layer =
+        TransitLayer(
+            ApplicationProvider.getApplicationContext<Context>(),
+            CoroutineScope(Job().apply { cancel() }),
+            update = { channel, json -> said += channel to JSONObject(json) },
+            pick = { _, _, _ -> hit },
+        )
+    private val bern = coord(46.948, 7.439)
+    private val end = Place.newBuilder().setId("home").setName("Home").setPos(bern).build()
+
+    private fun frame(
+        top: Dp = 0.dp,
+        bottom: Dp = 0.dp,
+        places: List<Place> = emptyList(),
+        language: String = "en",
+        popup: MapPopup = MapPopup(),
+        attribution: Boolean = false,
+        credit: IntSize = IntSize.Zero,
+        hiking: Boolean = false,
+        onBaseStop: ((String, Coord) -> Unit)? = { id, _ -> done += "board $id" },
+    ) =
+        MapFrame(
+            dark = false,
+            satellite = false,
+            origin = null,
+            destination = end,
+            route = RouteInput(null, null, false, null, SignText()),
+            userLocation = null,
+            heading = null,
+            vehicles = emptyList(),
+            places = places,
+            selectedPlace = null,
+            platform = null,
+            camera = null,
+            topInset = top,
+            bottomInset = bottom,
+            trails = emptyList(),
+            vehicleTime = null,
+            rotateGestures = true,
+            buildings = false,
+            hiking = hiking,
+            stations3d = false,
+            relief = false,
+            accuracy = null,
+            error = "",
+            onTap = {},
+            onPlace = { done += "place ${it.id}" },
+            onVehicle = {},
+            onViewport = { _, _ -> },
+            onGesture = { done += "gesture" },
+            onFailure = {},
+            onLongPress = {},
+            onMapReady = {},
+            onCameraChanged = { _, _, _, _ -> },
+            onPlatform = { place, ref -> done += "platform ${place.id} $ref" },
+            onPinMove = { start, _ -> done += "moved $start" },
+            onStationCredits = {},
+            explorer = null,
+            overlay = null,
+            popup = popup,
+            language = language,
+            onBaseStop = onBaseStop,
+            showAttribution = attribution,
+            creditSize = credit,
+        )
+
+    private fun last(channel: String) = said.last { it.first == "transit.$channel" }.second.get(channel)
+
+    private fun mark(kind: String, station: Boolean = false, id: String = "8507000", movable: Boolean = false) =
+        """{"kind":"$kind","id":"$id","at":[7.439,46.948],"name":"Bern","platform":"${if (station) "" else "7"}",""" +
+            """"edge":${if (station) "null" else "3"},"station":$station,"movable":$movable}"""
+
+    /** [near], [on]: a vehicle lies next to the finger, or right under it. */
+    private fun tap(frame: MapFrame = frame(), near: Boolean = false, on: Boolean = false): String {
+        done.clear()
+        val handled =
+            layer.tap(
+                PointF(1f, 1f),
+                frame,
+                vehicle = { exact -> (on || near && !exact).also { if (it) done += "vehicle" } },
+                sign = { false },
+                zoom = { done += "zoom" },
+            )
+        assertEquals(handled, done.isNotEmpty())
+        return done.joinToString()
+    }
+
+    @Test
+    fun aStationOpensNoBoardBehindAMenuAPopupOrAnExplorer() {
+        hit = mark("stop", station = true)
+        assertEquals("board 8507000", tap())
+        assertEquals("", tap(frame(onBaseStop = null)))
+        val popup = MapPopup().apply { show(end) }
+        assertEquals("", tap(frame(popup = popup)))
+        // A platform's own sign and a stop of the journey open as ever.
+        hit = mark("stop")
+        assertTrue(tap(frame(onBaseStop = null, popup = popup)).startsWith("platform"))
+        hit = mark("call")
+        assertEquals("platform 8507000 7", tap(frame(onBaseStop = null)))
+    }
+
+    @Test
+    fun theEngineIsToldThatStationsOpenNothing() {
+        layer.stops(frame(), emptySet())
+        assertFalse((last("stops") as JSONObject).getBoolean("still"))
+        layer.stops(frame(), emptySet())
+        assertEquals(1, said.size)
+        layer.stops(frame(onBaseStop = null), emptySet())
+        assertTrue((last("stops") as JSONObject).getBoolean("still"))
+    }
+
+    @Test
+    fun aVehicleNearbyComesBeforeAStationButNotBeforeAPlatformOrAPin() {
+        hit = mark("stop", station = true)
+        assertEquals("vehicle", tap(near = true))
+        hit = mark("stop")
+        assertTrue(tap(near = true).startsWith("platform"))
+        assertEquals("vehicle", tap(on = true))
+        hit = mark("endpoint", id = "end")
+        assertEquals("place home", tap(near = true))
+        assertEquals("vehicle", tap(on = true))
+        hit = null
+        assertEquals("vehicle", tap(near = true))
+        assertEquals("", tap())
+    }
+
+    @Test
+    fun aPlaceLookedForComesBeforeTheVehicleOnIt() {
+        val cafe = Place.newBuilder().setId("cafe").setName("Rosengarten").setPos(bern).build()
+        val shown = frame(places = listOf(cafe))
+        layer.bind(shown, emptySet())
+        hit = mark("search", id = "cafe")
+        assertEquals("place cafe", tap(shown, on = true))
+        // One that is gone from the list since the last picture opens nothing.
+        layer.bind(frame(), emptySet())
+        assertEquals("", tap())
+    }
+
+    @Test
+    fun twoMarksUnderOneFingerZoomIn() {
+        hit = mark("zoom")
+        assertEquals("zoom", tap(near = true))
+    }
+
+    private fun touch(action: Int, x: Float = 100f, second: Boolean = false): MotionEvent {
+        if (!second) return MotionEvent.obtain(1000, 1100, action, x, 100f, 0)
+        val ids = Array(2) { i -> MotionEvent.PointerProperties().apply { id = i } }
+        val at =
+            Array(2) { i ->
+                MotionEvent.PointerCoords().apply {
+                    this.x = x + 80 * i
+                    y = 100f
+                }
+            }
+        val which = action or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+        return MotionEvent.obtain(1000, 1100, which, 2, ids, at, 0, 0, 1f, 1f, 0, 0, 0, 0)
+    }
+
+    private val handed = mutableListOf<MotionEvent>()
+
+    private fun send(event: MotionEvent) =
+        layer.touch(frame(), event, 8, { handed += MotionEvent.obtain(it) }) { _, _ -> bern }
+
+    @Test
+    fun aSecondFingerOnAHeldPinIsAPinchOfTheMap() {
+        hit = mark("endpoint", id = "end", movable = true)
+        assertTrue(send(touch(MotionEvent.ACTION_DOWN)))
+        assertTrue(send(touch(MotionEvent.ACTION_MOVE, x = 140f)))
+        assertEquals("end", (last("drag") as JSONObject).getString("id"))
+        // The pin goes back, and the map learns of the first finger before the second.
+        assertFalse(send(touch(MotionEvent.ACTION_POINTER_DOWN, x = 140f, second = true)))
+        assertEquals(JSONObject.NULL, last("drag"))
+        assertEquals(listOf(MotionEvent.ACTION_DOWN), handed.map { it.actionMasked })
+        assertEquals(140f, handed.single().x)
+        assertFalse(send(touch(MotionEvent.ACTION_MOVE, x = 150f)))
+        assertFalse(send(touch(MotionEvent.ACTION_UP)))
+        assertEquals(listOf("gesture"), done)
+        assertEquals(1, handed.size)
+    }
+
+    @Test
+    fun aHeldPinMovesAndATappedOneOpens() {
+        hit = mark("endpoint", id = "end", movable = true)
+        send(touch(MotionEvent.ACTION_DOWN))
+        send(touch(MotionEvent.ACTION_MOVE, x = 140f))
+        send(touch(MotionEvent.ACTION_UP, x = 140f))
+        assertEquals(listOf("gesture", "moved false"), done)
+        done.clear()
+        send(touch(MotionEvent.ACTION_DOWN))
+        send(touch(MotionEvent.ACTION_UP, x = 103f))
+        assertEquals(listOf("place home"), done)
+        done.clear()
+        send(touch(MotionEvent.ACTION_DOWN))
+        send(touch(MotionEvent.ACTION_CANCEL))
+        assertTrue(done.isEmpty() && handed.isEmpty())
+    }
+
+    @Test
+    fun aPressedPlaceIsLetGoWhateverComesNext() {
+        hit = mark("search", id = "cafe")
+        for (next in listOf(MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) {
+            assertFalse(send(touch(MotionEvent.ACTION_DOWN)))
+            assertEquals("cafe", last("press"))
+            assertFalse(send(touch(next)))
+            assertEquals(JSONObject.NULL, last("press"))
+        }
+    }
+
+    @Test
+    fun namesKeepClearOfSheetControlsAndCreditsAsTheyMove() {
+        fun avoid(frame: MapFrame, rtl: Boolean = false): JSONObject {
+            layer.avoid(frame, 800, 1600, 2f, rtl)
+            return last("avoid") as JSONObject
+        }
+        fun numbers(o: Any) = o.toString().trim('[', ']').split(",").map { it.toDouble().toInt() }
+        val low = avoid(frame(top = 60.dp, bottom = 100.dp, attribution = true))
+        assertEquals(listOf(0, 60, 0, 100), numbers(low.get("edges")))
+        assertEquals(listOf(10, 660, 226, 700), numbers(low.getJSONArray("boxes").get(0)))
+        val before = said.size
+        avoid(frame(top = 60.dp, bottom = 100.dp, attribution = true))
+        assertEquals(before, said.size)
+        // The sheet moves, the camera does not.
+        val high = avoid(frame(top = 60.dp, bottom = 300.dp, attribution = true, credit = IntSize(300, 60)))
+        assertEquals(listOf(0, 60, 0, 300), numbers(high.get("edges")))
+        assertEquals(listOf(10, 470, 160, 500), numbers(high.getJSONArray("boxes").get(0)))
+        val right = avoid(frame(attribution = true, hiking = true), rtl = true)
+        assertEquals(listOf(174, 756, 390, 800), numbers(right.getJSONArray("boxes").get(0)))
+        assertEquals(0, avoid(frame()).getJSONArray("boxes").length())
+    }
+
+    @Test
+    fun aPlaceSaysWhatItIsInEveryLanguageItsNameMayBeIn() {
+        val wc = Place.newBuilder().setName("Toilets (Stadt Bern)").setCategory("Toilets").setPos(bern)
+        val kinds = placeKinds(wc.build(), "fr")
+        assertTrue(kinds.containsAll(listOf("Toilets", "Toilettes")))
+        assertEquals("Toilettes", kinds.last())
+        val aed = wc.setName("Defibrillator (AED)").setCategory("Defibrillator").build()
+        assertTrue("Defibrillator (AED)" in placeKinds(aed, "en"))
+        val station = wc.setKind(PlaceKind.PLACE_KIND_STATION).build()
+        assertTrue(placeKinds(station, "en").isEmpty())
+        layer.bind(frame(places = listOf(wc.setKind(PlaceKind.PLACE_KIND_POI).build()), language = "de"), emptySet())
+        val pin = (last("search") as JSONArray).getJSONObject(0)
+        assertTrue(pin.getJSONArray("kinds").length() > 0)
+    }
+
+    @Test
+    fun aDroppedPinIsCalledSoInTheAppsLanguage() {
+        val pin = Place.newBuilder().setName("Dropped pin").setKind(PlaceKind.PLACE_KIND_COORD).setPos(bern).build()
+        layer.bind(frame(places = listOf(pin), language = "de"), emptySet())
+        val name = (last("search") as JSONArray).getJSONObject(0).getString("name")
+        assertTrue(name.isNotBlank() && name != "Dropped pin")
+    }
+}

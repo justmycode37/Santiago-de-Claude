@@ -209,7 +209,7 @@ internal class MapSurface(
     private var buildingVersion = -1
     private val frameRate: MapFrameRate?
     private val markers = MapMarkers(context, scope, update = ::showMoving, hit = engine::hit)
-    private val transit = TransitLayer(context, scope)
+    private val transit = TransitLayer(context, scope, engine::update, engine::hit)
     // Liquid glass, the map's last layer. Inert (no renderer, no layer) until a frame brings a glass link.
     private val glass = GlassLayer().apply { onLiveRegionsChanged = { if (!released) invalidate() } }
     // Signs and glass change over a map that stands still without MapLibre drawing it again.
@@ -387,7 +387,8 @@ internal class MapSurface(
         }
         val surface = map
         if (surface != null) viewport(surface.cameraPosition)
-        transit.bind(engine, data, levels.openStations)
+        transit.bind(data, levels.openStations)
+        avoidControls()
         markers.bind(data)
         city?.bind(data.buildings, saver = !allowDem || data.overlay?.focus != null)
         if (stations?.bind(data) == true && surface != null && started) {
@@ -608,7 +609,7 @@ internal class MapSurface(
     }
 
     private fun updateOverlays() {
-        transit.stops(engine, frame, levels.openStations)
+        transit.stops(frame, levels.openStations)
         val loaded = style ?: return
         if (hikingVisible != frame.hiking) {
             hikingVisible = frame.hiking
@@ -978,39 +979,41 @@ internal class MapSurface(
         } else popup.anchor = IntOffset(at.x.roundToInt(), at.y.roundToInt())
     }
 
-    private fun selectFeature(controller: MapLibreMap, at: PointF): Boolean {
-        val hit = transit.hit(engine, at)
-        if (hit?.optString("kind") != "search" && markers.select(at, exact = true)) return true
-        if (hit != null) {
-            if (hit.optString("kind") == "zoom") {
-                keepManualView()
-                frame.onGesture()
-                val focus = android.graphics.Point(at.x.roundToInt(), at.y.roundToInt())
-                val change = org.maplibre.android.camera.CameraUpdateFactory.zoomBy(1.0, focus)
-                if (android.animation.ValueAnimator.areAnimatorsEnabled()) controller.easeCamera(change, 350)
-                else controller.moveCamera(change)
-                return true
-            }
-            if (transit.select(hit, frame)) {
-                positionPopup(controller)
-                return true
-            }
-        }
-        // Only signs of the currently open station floor are provided by the floor renderer.
-        val sign = controller.queryRenderedFeatures(at, *overlayLayers).firstOrNull { it.hasProperty("stationId") }
-        if (sign != null) {
-            val point = sign.geometry() as? Point ?: return false
-            val place =
-                Place.newBuilder()
-                    .setKind(PlaceKind.PLACE_KIND_STATION)
-                    .setId(sign.getStringProperty("stationId"))
-                    .setName(sign.getStringProperty("name").orEmpty())
-                    .setPos(coord(point.latitude(), point.longitude()))
-                    .build()
-            frame.onPlatform(place, sign.getStringProperty("ref").orEmpty())
-            return true
-        }
-        return markers.select(at)
+    private fun avoidControls() = transit.avoid(frame, width, height, dp, layoutDirection == LAYOUT_DIRECTION_RTL)
+
+    private fun selectFeature(controller: MapLibreMap, at: PointF): Boolean =
+        transit
+            .tap(
+                at,
+                frame,
+                vehicle = { exact -> markers.select(at, exact) },
+                sign = { selectSign(controller, at) },
+                zoom = {
+                    keepManualView()
+                    frame.onGesture()
+                    val focus = android.graphics.Point(at.x.roundToInt(), at.y.roundToInt())
+                    val change = org.maplibre.android.camera.CameraUpdateFactory.zoomBy(1.0, focus)
+                    if (android.animation.ValueAnimator.areAnimatorsEnabled()) controller.easeCamera(change, 350)
+                    else controller.moveCamera(change)
+                },
+            )
+            .also { if (it) positionPopup(controller) }
+
+    /** Only signs of the currently open station floor are provided by the floor renderer. */
+    private fun selectSign(controller: MapLibreMap, at: PointF): Boolean {
+        val sign =
+            controller.queryRenderedFeatures(at, *overlayLayers).firstOrNull { it.hasProperty("stationId") }
+                ?: return false
+        val point = sign.geometry() as? Point ?: return false
+        val place =
+            Place.newBuilder()
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .setId(sign.getStringProperty("stationId"))
+                .setName(sign.getStringProperty("name").orEmpty())
+                .setPos(coord(point.latitude(), point.longitude()))
+                .build()
+        frame.onPlatform(place, sign.getStringProperty("ref").orEmpty())
+        return true
     }
 
     // MapLibre confirms a single tap after the double-tap timeout (~300 ms). A visible
@@ -1056,7 +1059,7 @@ internal class MapSurface(
             if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_CANCEL)
                 tapMiss.clear()
             if (vehicleCamera.active || frame.explorer?.active == true) vehicleCamera.touch(ev)
-            if (transit.touch(engine, frame, ev, tapSlop, ::unproject)) return true
+            if (transit.touch(frame, ev, tapSlop, ::startGesture, ::unproject)) return true
             engine.onTouchEvent(ev)
             handledFeature = false
             tiltDetector.onTouchEvent(ev)
@@ -1076,9 +1079,16 @@ internal class MapSurface(
         return super.dispatchTouchEvent(ev)
     }
 
+    private fun startGesture(first: MotionEvent) {
+        engine.onTouchEvent(first)
+        tiltDetector.onTouchEvent(first)
+        super.dispatchTouchEvent(first)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         pictures.size(w, h)
+        avoidControls()
         replay.forget()
         if (w > 0 && h > 0)
             post {

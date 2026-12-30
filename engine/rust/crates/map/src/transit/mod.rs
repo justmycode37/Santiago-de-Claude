@@ -7,10 +7,12 @@ use glam::DVec2;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
+mod caption;
 mod paint;
 mod route;
 mod stops;
 mod tunnel;
+use caption::Tier;
 use paint::{art, Art, Icon, Mark, Rect, Scene};
 use route::{Leg, Progress, Route};
 
@@ -37,6 +39,12 @@ struct Pin {
     selected: bool,
     movable: bool,
     count: usize,
+    /// Words for what it is, in the languages its name may be in; the last one stands in for a name it lacks.
+    kinds: Vec<String>,
+    #[serde(skip)]
+    caption: String,
+    #[serde(skip)]
+    tier: Tier,
     #[serde(skip)]
     art: Art,
     #[serde(skip)]
@@ -47,6 +55,7 @@ fn ready(mut pins: Vec<Pin>) -> Vec<Pin> {
     pins.retain(|p| valid(p.at));
     for p in &mut pins {
         p.art = art(&p.glyph);
+        (p.caption, p.tier) = caption::of(&p.name, &p.kinds);
         p.place = world(p.at);
     }
     pins
@@ -59,6 +68,18 @@ struct Stops {
     open: String,
     platform: String,
     hidden: Vec<String>,
+    /// A station's own mark opens nothing now: a tap goes through to what lies there.
+    still: bool,
+}
+
+/// Where controls of the host lie over the map: no name is written there.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Avoid {
+    /// From the left, the top, the right and the bottom, however the camera is set.
+    edges: [f64; 4],
+    /// Left, top, right, bottom.
+    boxes: Vec<Rect>,
 }
 
 #[derive(Deserialize)]
@@ -79,6 +100,7 @@ enum Update {
     /// A journey is looked at as a whole.
     Quiet(bool),
     Cover(Cover),
+    Avoid(Avoid),
     /// The host draws the lines on a ground of its own.
     Laid(bool),
 }
@@ -107,6 +129,7 @@ pub struct Transit {
     reduced: bool,
     quiet: bool,
     cover: Cover,
+    avoid: Avoid,
     laid: bool,
     hits: Vec<Hit>,
     sides: FxHashMap<String, usize>,
@@ -133,6 +156,10 @@ struct Hit {
 impl Hit {
     fn new(kind: &'static str, id: &str, at: Point, name: &str) -> Self {
         Self { kind, id: id.into(), at, name: name.into(), spoken: name.into(), ..Self::default() }
+    }
+    /// The mark of a whole station, not of a platform.
+    fn is_station(&self) -> bool {
+        self.kind == "stop" && self.edge.is_none()
     }
     fn distance(&self, p: DVec2) -> f64 {
         self.label.map_or(f64::INFINITY, |r| r.distance(p)).min(self.rect.distance(p))
@@ -215,6 +242,7 @@ impl Transit {
             Update::Reduced(b) => self.reduced = b,
             Update::Quiet(b) => self.quiet = b,
             Update::Cover(c) => self.cover = c,
+            Update::Avoid(a) => self.avoid = a,
             Update::Laid(b) => self.laid = b,
         }
         true
@@ -336,13 +364,14 @@ impl Transit {
                 mark.hit = Some(hit);
                 mark.selected = active;
                 if named {
-                    mark.label(&pin.name, if active || kind == "endpoint" { 14. } else { 12. });
+                    mark.label(&pin.caption, if active || kind == "endpoint" { 14. } else { 12. });
+                    (mark.tier, mark.glyph) = (pin.tier, &pin.glyph);
                 }
                 scene.marks.push(mark);
             }
         }
         self.selected = chosen;
-        self.hits = scene.draw(pen, &mut self.sides);
+        self.hits = scene.draw(pen, &mut self.sides, &self.avoid);
         animating
     }
 
@@ -355,7 +384,7 @@ impl Transit {
             .hits
             .iter()
             // (it is there to be read, not to be tapped)
-            .filter(|h| h.kind != "change")
+            .filter(|h| h.kind != "change" && !(self.filter.still && h.is_station()))
             .filter_map(|h| {
                 let d = h.distance(p);
                 (d <= if h.movable { 15. } else { 12. }).then_some((h, d, h.rect.center().distance(p)))
@@ -371,6 +400,8 @@ impl Transit {
             });
         let mut hit = serde_json::to_value(h).ok()?;
         hit["distance"] = d.into();
+        // (what drives by there may come before it)
+        hit["station"] = h.is_station().into();
         if ambiguous {
             hit["kind"] = "zoom".into();
         }
