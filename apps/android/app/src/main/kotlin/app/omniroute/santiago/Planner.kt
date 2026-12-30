@@ -130,8 +130,6 @@ internal sealed interface Panel {
 
     data object Addons : Panel
 
-    data object Menu : Panel
-
     data object Stations3d : Panel
 
     data object Intro : Panel
@@ -282,7 +280,10 @@ constructor(
 
     private fun viaOmitted(request: PlanRequest) {
         val name = request.getVia(0).place.name.ifBlank { AppLocalization.translate("Via stop") }
-        val reason = AppLocalization.translate("is too close to the start or destination to route through it. Planned without it this time.")
+        val reason =
+            AppLocalization.translate(
+                "is too close to the start or destination to route through it. Planned without it this time.",
+            )
         tell("$name $reason")
     }
 
@@ -439,7 +440,7 @@ constructor(
                 Panel.Nearby,
                 Panel.Onboard,
                 Panel.FollowRide -> true
-                Panel.Details -> joinPreview != null || active?.let(::publicSelection) != true
+                Panel.Details -> active?.let { publicSelection(it) } != true
                 Panel.Results -> !publicRequest
                 else -> false
             }
@@ -745,7 +746,7 @@ constructor(
                     state.arriveBy,
                 )
             else null
-        var allowed = state.publicRequest && publicEnds && vias.all(::publicVia)
+        var allowed = provenance().resume(state.publicRequest, vias)
         if (allowed && state.hasRequest()) {
             allowed =
                 JourneyQuery(
@@ -992,73 +993,42 @@ constructor(
 
     private var outingReturn: OutingReturn? = null
 
-    // A derived endpoint (e.g. a ski valley found from GPS) stays private through retries and reversal.
-    private data class TripEnds(val from: Place?, val to: Place?, val publicTrip: Boolean)
-
     private var tripEnds: TripEnds? = null
     private val endpointAccess: Boolean?
-        get() = tripEnds?.let {
-            when {
-                origin == it.from && destination == it.to || origin == it.to && destination == it.from -> it.publicTrip
-                !it.publicTrip &&
-                    (origin == it.from || origin == it.to || destination == it.from || destination == it.to) -> false
-                else -> null
-            }
+        get() = tripEnds?.boundTo(origin, destination)
+
+    private fun provenance() =
+        CatalogueSelection(origin, destination, destination?.let(::viasTo).orEmpty(), endpointAccess) { point ->
+            library.places.any { samePlace(it.place, point) || point.hasPos() && it.place.pos == point.pos }
         }
 
-    private fun publicEnd(place: Place?): Boolean =
-        place != null &&
-            (place.id.startsWith("st:") ||
-                place.id.startsWith("pl:") ||
-                place.id.startsWith("sports:") && ":point:" !in place.id) &&
-            library.places.none { samePlace(it.place, place) || place.hasPos() && it.place.pos == place.pos }
+    private fun publicSelection(journey: Journey, effect: Effect.Follow? = null): Boolean =
+        provenance()
+            .journey(
+                granted = publicRequest,
+                current = plannedFrom == origin && plannedTo == destination,
+                held = joinPreview != null || previousConnection != null,
+                listed = plan?.let { journey in it.journeysList || it.hasWalkOnly() && it.walkOnly == journey } == true,
+                vias = journey.viaList,
+                follow = effect?.let { (it.journey === active) to (it.from == plannedFrom && it.to == plannedTo) },
+            )
 
-    private fun publicVia(via: Via): Boolean {
-        val ref = via.place
-        if (!ref.id.startsWith("st:")) return false
-        val stop = Place.newBuilder().setId(ref.id).setName(ref.name)
-        if (ref.hasPos()) stop.pos = ref.pos
-        return publicEnd(stop.build())
-    }
-
-    private val publicEnds: Boolean
-        get() =
-            endpointAccess != false &&
-                publicEnd(origin) &&
-                publicEnd(destination) &&
-                destination?.let(::viasTo).orEmpty().all(::publicVia)
-
-    // Matching ride IDs alone can also identify a private journey with a different access walk.
-    private fun publicSelection(journey: Journey): Boolean =
-        publicRequest &&
-            publicEnds &&
-            plannedFrom == origin &&
-            plannedTo == destination &&
-            journey.viaList.all(::publicVia) &&
-            plan?.let { journey in it.journeysList || it.hasWalkOnly() && it.walkOnly == journey } == true
-
-    /** A bell for the journey on show is refreshed as this journey is: with the original file access policy. */
     val publicReminder: Boolean
-        get() = joinPreview == null && previousConnection == null && active?.let(::publicSelection) == true
+        get() = active?.let { publicSelection(it) } == true
 
-    // Permissions can return after the selection changed or a join preview closed.
-    fun publicFollow(effect: Effect.Follow): Boolean =
-        joinPreview == null &&
-            previousConnection == null &&
-            effect.journey === active &&
-            effect.from == plannedFrom &&
-            effect.to == plannedTo &&
-            publicSelection(effect.journey)
+    fun publicFollow(effect: Effect.Follow): Boolean = publicSelection(effect.journey, effect)
 
     val publicSportsTrip: Boolean
         get() =
-            publicRequest &&
-                publicEnds &&
-                lastRequest?.let {
-                    it.viaCount == 0 &&
-                        it.from == origin?.publicOriginRef() &&
-                        it.to == destination?.asRef()?.stationIdOnly()
-                } == true
+            lastRequest?.let {
+                provenance()
+                    .sports(
+                        granted = publicRequest,
+                        matches =
+                            it.from == origin?.publicOriginRef() && it.to == destination?.asRef()?.stationIdOnly(),
+                        direct = it.viaCount == 0,
+                    )
+            } == true
 
     fun sportDirections(place: Place) {
         val sport = panel as? Panel.Addon ?: return
@@ -1101,7 +1071,7 @@ constructor(
         routeSince = networkReturns
         plannedFrom = trip.from
         plannedTo = trip.to
-        planFlow.restore(trip.result, trip.publicTrip && publicEnds && trip.request.viaList.all(::publicVia))
+        planFlow.restore(trip.result, provenance().resume(trip.publicTrip, trip.request.viaList))
         lastRequest = trip.request
         travelOptions = trip.request.options
         plannedPreferences = routingPreferences()
@@ -1914,12 +1884,14 @@ constructor(
                 }
         // Only an existing public plan can authorize the same query. A join or a detected vehicle stays local.
         val publicTrip =
-            sameRoute &&
-                publicRequest &&
-                from == origin &&
-                to == destination &&
-                journey.viaList == viasTo(to) &&
-                plan?.lists(journey) == true
+            provenance()
+                .journey(
+                    granted = publicRequest,
+                    current = sameRoute && from == origin && to == destination && journey.viaList == viasTo(to),
+                    held = joinPreview != null || previousConnection != null,
+                    listed = plan?.lists(journey) == true,
+                    vias = journey.viaList,
+                )
         return GuidanceQuery(from?.takeUnless { it.isLiveStart() }, to, journey.viaList, publicTrip)
     }
 
@@ -1948,7 +1920,7 @@ constructor(
     }
 
     fun openTerrain() {
-        if (panel == Panel.Menu || panel == Panel.Settings) back()
+        if (panel == Panel.Settings) back()
         gesture()
         terrainOpen = true
     }
@@ -1987,7 +1959,7 @@ constructor(
             locate(Locate.PlanStart(fallback))
             return
         }
-        val cacheOnly = ride != null || !publicEnds || retry && !publicRequest
+        val cacheOnly = !provenance().query(ride != null, retry, publicRequest)
         val prefs = routePreferences
         val options = custom ?: prefs.options()
         val request =
@@ -2050,8 +2022,7 @@ constructor(
                 val result = local?.whenReady(onWait = { loadingTimetable = true }) { ask() } ?: ask()
                 ensureActive()
                 val rows = owner.complete(ticket, result, arriveBy = request.arriveBy) ?: return@launch
-                if (query.leftOut)
-                    viaOmitted(request)
+                if (query.leftOut) viaOmitted(request)
                 val chosen = rows.shared
                 if (shared != null) tellChanges(shared, chosen, result)
                 plannedFrom = from ?: result.from
@@ -2095,7 +2066,7 @@ constructor(
         val query =
             JourneyQuery(
                 request.toBuilder().setPage(cursor).build(),
-                cacheOnly = !publicRequest || !publicEnds || !request.viaList.all(::publicVia),
+                cacheOnly = !provenance().resume(publicRequest, request.viaList),
                 source = planSource,
                 lessOutside = routePreferences.lessOutside,
                 shown = current.choice,
@@ -2122,8 +2093,7 @@ constructor(
                             coverage
                         },
                     ) ?: return@launch
-                if (query.leftOut)
-                    viaOmitted(request)
+                if (query.leftOut) viaOmitted(request)
                 setSchedule(page.plan)
                 active = page.selected
                 page.boundary?.let { day ->

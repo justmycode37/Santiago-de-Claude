@@ -16,8 +16,24 @@ nonisolated struct JourneyEnd: Hashable, Codable, Sendable {
     var isPublicStation = false
     private enum CodingKeys: String, CodingKey { case title, subtitle, latitude, longitude, kanteID }
 
+    private struct StationEvidence: Encodable {
+        var id: String, attested: Bool
+        let saved = false
+        init(_ place: JourneyEnd) {
+            id = place.kanteID ?? ""
+            attested = place.isPublicStation
+        }
+    }
+
+    private struct Selection: Encodable {
+        let evidence = "station", intent = "select"
+        var from: StationEvidence, to: StationEvidence
+        let via: [StationEvidence] = []
+    }
+
     func publicStart(to end: JourneyEnd) -> String? {
-        isPublicStation && end.isPublicStation && end.station != nil ? station : nil
+        let selection = Selection(from: StationEvidence(self), to: StationEvidence(end))
+        return Rules.ask(.privacy, ["selection": selection]) == true ? kanteID : nil
     }
 
     init(title: String, subtitle: String? = nil, latitude: Double, longitude: Double, kanteID: String? = nil) {
@@ -268,10 +284,10 @@ nonisolated struct LinkTrip: Codable, Hashable, Sendable {
         struct Read: Encodable { var link: String, now: UInt32 }
         guard let target = IncomingLink.read(url), target.kind == "journey", let link = target.id,
               let trip = Rules.ask(
-            .share,
-            ["read": Read(link: link, now: now.kanteSeconds)],
-            as: LinkTrip.self
-        ) else { return nil }
+                  .share,
+                  ["read": Read(link: link, now: now.kanteSeconds)],
+                  as: LinkTrip.self
+              ) else { return nil }
         self = trip
     }
 

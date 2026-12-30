@@ -983,7 +983,8 @@ final class JourneyStore {
                 String(localized: "This engine does not support flexible journeys yet.") : JourneyPlanner
                 .viaRefusal(error)
             let outcome = PlanFlow.Outcome(outside: isOutside, refusal: refusal != nil,
-                                           unavailable: (error as? KanteError)?.canRetry == false, back: back != nil).result
+                                           unavailable: (error as? KanteError)?.canRetry == false, back: back != nil)
+                .result
             if let back, outcome?.restore == true { return goBack(to: back, because: refusal) }
             detour = planned.detour
             if isBackFromDetour(noRoute: false) { return }
@@ -1980,7 +1981,7 @@ final class JourneyStore {
     /// IDs and ride keys can be reused by a private plan. Only the current public answer grants access.
     struct PublicAccess: Encodable {
         var publicPlan: Bool, current: Bool, held: Bool
-        var allowsFormation: Bool { publicPlan && current && !held }
+        var allowsFormation: Bool { Rules.ask(.privacy, ["access": self]) == true }
     }
 
     func publicAccess(_ j: Journey) -> PublicAccess {

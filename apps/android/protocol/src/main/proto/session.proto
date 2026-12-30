@@ -56,7 +56,8 @@ message SessionPage {
     SAVED = 7;
     BOARD = 8;
     TRIP = 9;
-    MENU = 10;
+    reserved 10;
+    reserved "MENU";
     PLACE = 11;
     TIME = 12;
     OPTIONS = 13;

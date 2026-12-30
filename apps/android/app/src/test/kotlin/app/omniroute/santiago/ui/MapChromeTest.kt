@@ -51,6 +51,7 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.community.CommunitySheet
 import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.community.communityLayersFlow
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.rendering.glass.GlassMaterial
@@ -87,6 +88,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapChromeTest {
+    @get:org.junit.Rule val placeRules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -424,8 +427,13 @@ class MapChromeTest {
         // Tap Maps while on normal map opens Map layers popover
         ui.onNodeWithContentDescription("Maps").performClick()
         ui.onNodeWithText("Map layers").assertIsDisplayed()
-        ui.onNodeWithText("Live vehicles").assertIsDisplayed().performClick()
-        ui.runOnIdle { assertTrue(model.settings.prefs.liveVehicles) }
+        val vehiclesRow = ui.onNodeWithText("Live vehicles")
+        vehiclesRow.assertIsDisplayed().assert(isToggleable()).assertIsOn()
+        assertEquals("On", vehiclesRow.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+        vehiclesRow.performClick()
+        vehiclesRow.assertIsOff()
+        assertEquals("Off", vehiclesRow.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+        ui.runOnIdle { assertFalse(model.settings.prefs.liveVehicles) }
         ui.onNodeWithText("3D stations when tilted").assertIsDisplayed()
         ui.onNodeWithText("Buildings in 3D").assertIsDisplayed()
         ui.onNodeWithContentDescription("3D terrain").assertIsDisplayed().performClick()
@@ -738,20 +746,6 @@ class MapChromeTest {
     }
 
     @Test
-    fun fallbackMenuSheetLeadsWithNearbyDeparturesAndSaved() {
-        host.get().setContent {
-            SantiagoTheme("en", false) {
-                Menu(model)
-            }
-        }
-        ui.waitForIdle()
-
-        ui.onNodeWithText("Nearby departures").assertIsDisplayed().assert(hasClickAction())
-        ui.onNodeWithText("Saved").assertIsDisplayed().assert(hasClickAction()).performClick()
-        ui.runOnIdle { assertEquals(Panel.Saved, model.panel) }
-    }
-
-    @Test
     fun glassPaletteKeepsLightInkReadableOnDarkGlassEvenOverALightMap() {
         var light: ChromePalette? = null
         host.get().setContent {
@@ -990,23 +984,6 @@ class MapChromeTest {
             }
             ui.waitForIdle()
         }
-    }
-
-    @Test
-    fun menuSheetToggleRowsExposeSwitchStateDescription() {
-        host.get().setContent {
-            SantiagoTheme("en", false) {
-                Menu(model)
-            }
-        }
-        ui.waitForIdle()
-
-        val vehiclesRow = ui.onNodeWithText("Live vehicles")
-        vehiclesRow.assert(isToggleable()).assertIsOff()
-        assertEquals("Off", vehiclesRow.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
-        vehiclesRow.performClick()
-        vehiclesRow.assertIsOn()
-        assertEquals("On", vehiclesRow.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
     }
 
     @Test

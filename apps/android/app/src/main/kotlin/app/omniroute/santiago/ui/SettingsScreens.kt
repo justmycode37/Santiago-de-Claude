@@ -110,12 +110,11 @@ import app.omniroute.santiago.storage.SavedPlace
 import app.omniroute.santiago.storage.addonNames
 import app.omniroute.santiago.storage.paces
 import java.util.Locale
-import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val speedPresetItems: List<Pair<String, Double>> =
+internal val speedPresetItems: List<Pair<String, Double>> =
     listOf(
         "Slow" to paces[0],
         "Relaxed" to paces[1],
@@ -150,8 +149,6 @@ private val transportRows: List<Triple<String, String, String>> =
         Triple("ship", "Boat", WebIcons.Boat),
         Triple("cableway", "Cable car and funicular", WebIcons.Cableway),
     )
-
-private fun nearestPaceIndex(kmh: Double): Int = paces.indices.minByOrNull { abs(paces[it] - kmh) } ?: 2
 
 private fun languageName(code: String): String {
     val locale = Locale.forLanguageTag(languageTagOf(code))
@@ -384,7 +381,7 @@ internal fun SettingsScreen(
             label = "settingsBarClearance",
         )
 
-    val speedIndex = nearestPaceIndex(prefs.walkKmh)
+    val speedIndex = prefs.paceIndex
     val activeLang = currentTranslationSnapshot().language
     val enabledAddonsCount = settings.addons.count { it.value }
     val addonsValue =
@@ -1498,10 +1495,7 @@ internal fun AddonsScreen(model: Planner, modifier: Modifier = Modifier) {
                                     onOpen = {
                                         if (model.stack.any { it == Panel.Intro }) settings.completeIntro()
                                         model.stack.removeAll {
-                                            it == Panel.Intro ||
-                                                it == Panel.Menu ||
-                                                it == Panel.Addons ||
-                                                it == Panel.Settings
+                                            it == Panel.Intro || it == Panel.Addons || it == Panel.Settings
                                         }
                                         model.push(Panel.Addon(id))
                                     },

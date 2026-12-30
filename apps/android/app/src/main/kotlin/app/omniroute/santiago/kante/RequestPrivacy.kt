@@ -1,6 +1,7 @@
 package app.omniroute.santiago.kante
 
 import kante.v1.Coord
+import kante.v1.Place
 import kante.v1.PlaceRef
 import kante.v1.PlanRequest
 import kante.v1.ReverseRequest
@@ -137,4 +138,75 @@ internal fun ReverseRequest.canLoadStationData(): Boolean {
     if (this != ReverseRequest.newBuilder().setStation(station).build()) return false
     val lookup = JSONObject().put("id", station).put("positioned", hasPos())
     return Rules.ask(RuleName.PRIVACY, JSONObject().put("reverse", lookup)) == true
+}
+
+/** Identity comparisons belong to the owner of the original UI objects. No names or coordinates cross this bridge. */
+internal class TripEnds(val from: Place?, val to: Place?, val publicTrip: Boolean) {
+    fun boundTo(start: Place?, end: Place?): Boolean? {
+        val evidence =
+            JSONObject()
+                .put("granted", publicTrip)
+                .put("original", start == from && end == to)
+                .put("reversed", start == to && end == from)
+                .put("retained", start == from || start == to || end == from || end == to)
+        val bound = Rules.ask(RuleName.PRIVACY, JSONObject().put("binding", evidence)) as? Boolean ?: return false
+        return publicTrip.takeIf { bound }
+    }
+}
+
+internal class CatalogueSelection(
+    private val start: Place?,
+    private val end: Place?,
+    private val stops: List<Via>,
+    private val prior: Boolean?,
+    private val saved: (Place) -> Boolean,
+) {
+    private fun fact(place: Place) = JSONObject().put("id", place.id).put("attested", true).put("saved", saved(place))
+
+    private fun fact(via: Via): JSONObject {
+        val ref = via.place
+        val stop = Place.newBuilder().setId(ref.id).setName(ref.name)
+        if (ref.hasPos()) stop.pos = ref.pos
+        return fact(stop.build())
+    }
+
+    private fun ask(use: String, fields: JSONObject, extra: List<Via> = emptyList()): Boolean {
+        val from = start ?: return false
+        val to = end ?: return false
+        // A saved-place lookup also uses the local rules bridge. A failed lookup gives no provenance.
+        return runCatching {
+                val selection =
+                    JSONObject()
+                        .put("evidence", "catalogue")
+                        .put("from", fact(from))
+                        .put("to", fact(to))
+                        .put("via", JSONArray((stops + extra).distinct().map { fact(it) }))
+                        .put("prior", prior)
+                        .put("intent", JSONObject().put(use, fields))
+                Rules.ask(RuleName.PRIVACY, JSONObject().put("selection", selection)) == true
+            }
+            .getOrDefault(false)
+    }
+
+    fun query(onboard: Boolean, retry: Boolean, granted: Boolean): Boolean =
+        ask("query", JSONObject().put("onboard", onboard).put("retry", retry).put("granted", granted))
+
+    fun resume(granted: Boolean, vias: List<Via>): Boolean = ask("resume", JSONObject().put("granted", granted), vias)
+
+    fun journey(
+        granted: Boolean,
+        current: Boolean,
+        held: Boolean,
+        listed: Boolean,
+        vias: List<Via>,
+        follow: Pair<Boolean, Boolean>? = null,
+    ): Boolean {
+        val access = JSONObject().put("publicPlan", granted).put("current", current).put("held", held)
+        val facts = JSONObject().put("access", access).put("listed", listed)
+        if (follow == null) return ask("journey", facts, vias)
+        return ask("follow", facts.put("active", follow.first).put("matches", follow.second), vias)
+    }
+
+    fun sports(granted: Boolean, matches: Boolean, direct: Boolean): Boolean =
+        ask("sports", JSONObject().put("granted", granted).put("matches", matches).put("direct", direct))
 }
