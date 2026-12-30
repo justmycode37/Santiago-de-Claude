@@ -1,27 +1,6 @@
 import CoreLocation
 import Foundation
 
-/// A level has one number in the whole app: the one of OpenStreetMap. The journey planner's platforms and steps have it, and so has SBB's own plan (Zürich HB: platforms 31–34 on −4). The 3D models count
-/// the floors they are built of, so that two underpasses of different depth are two floors; here is what those are called that have another number. Compared at all 235 stations on 27 December 2026:
-/// the planner's platforms and its walks between them against the models' floors (docs/world-levels.md).
-nonisolated enum LevelNumbers {
-    /// Station, floor of its model, number.
-    static let other: [String: [Double: Double]] = [
-        // Löwenstrasse, Museumstrasse; the SZU's platforms, on the second level down as the passages are
-        "zurich": [-5: -4, -4: -3, -3: -2],
-        "burgdorf": [-2: -1],
-        "interlaken-west": [-2: -1],
-        "langenthal": [-3: -1, -2: -1],
-        // (nobody numbers the galleries under the hill: they go on from there)
-        "lugano": [-4: -3, -3: -2, -2: -1],
-    ]
-
-    static func numbered(_ levels: [Station3D.Level], at key: String) -> [Station3D.Level] {
-        guard let other = other[key] else { return levels }
-        return levels.map { l in var l = l; l.number = other[l.id] ?? l.id; return l }
-    }
-}
-
 nonisolated extension [Station3D.Level] {
     /// The number of a floor, or of a place on the stairs between two. The floors are sorted.
     func number(_ l: Double) -> Double {

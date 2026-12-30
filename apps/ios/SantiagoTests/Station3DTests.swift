@@ -87,30 +87,28 @@ final class Station3DTests: XCTestCase {
     }
 
     func testNumbersOfAStation() {
-        XCTAssertTrue(F.isPlausible)
+        XCTAssertTrue(StationScriptPayload.accepts(F))
         // far more than any station has
         var large = F
         large.graph.nodes[0] = .init(4000, -4000, 20)
         large.levels.append(.init(id: 1.5, z: 300, name: "Half a floor up", sh: 2))
         large.graph.edges[0].len = 9000
-        XCTAssertTrue(large.isPlausible)
+        XCTAssertTrue(StationScriptPayload.accepts(large))
         for bad in [Double.nan, .infinity, -.infinity, 1e19] {
             var a = F, b = F, c = F, d = F
             a.graph.nodes[0].x = bad; b.stops[0].level = bad; c.graph.edges[0].len = bad; d.levels[2].z = bad
-            for m in [a, b, c, d] { XCTAssertFalse(m.isPlausible, "\(bad)") }
+            for m in [a, b, c, d] { XCTAssertFalse(StationScriptPayload.accepts(m), "\(bad)") }
         }
         // two floors at one height number have no height between them
         var twice = F
         twice.levels[1].id = -1
-        XCTAssertFalse(twice.isPlausible)
+        XCTAssertFalse(StationScriptPayload.accepts(twice))
         // lines short in their file and long in the grids they are looked up in: a few from end to end touch more cells than ten of the largest stations
-        XCTAssertEqual(Station3D.Bounds.cells(of: [.init(0, 0), .init(12, 6)]), 6)
-        XCTAssertEqual(Station3D.Bounds.cells(of: [.init(0, 0), .init(6, 0), .init(6, 6)], closed: true), 8)
         var across = F
         across.graph.nodes[0] = .init(4000, -4000, 0)
-        XCTAssertTrue(across.isPlausible)
+        XCTAssertTrue(StationScriptPayload.accepts(across))
         across.graph.edges += [across.graph.edges[0], across.graph.edges[0]]
-        XCTAssertFalse(across.isPlausible)
+        XCTAssertFalse(StationScriptPayload.accepts(across))
     }
 
     func testASectorAtNoNodeIsNone() throws {
@@ -410,5 +408,13 @@ final class Station3DTests: XCTestCase {
             XCTAssertNil(p.direction)
             XCTAssertGreaterThanOrEqual(piece.end - piece.start, eye ? 3 : 2.5)
         }
+    }
+}
+
+nonisolated extension StationScriptPayload {
+    /// Exercise the production reader with mutated model and solid records.
+    static func accepts<T: Codable>(_ value: T) -> Bool {
+        guard let bytes = try? JSONEncoder().encode(value) else { return false }
+        return (try? decode(T.self, from: bytes)) != nil
     }
 }

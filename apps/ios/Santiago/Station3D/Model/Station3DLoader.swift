@@ -128,8 +128,7 @@ nonisolated final class Station3DLoader: Sendable {
         await floors.begin(key) { [self] in try? await Station3D.Floor(solid(key)) }
         var model = try await models.value(key) { [self] in
             try await load("\(key).js", key) { data in
-                let m = try StationScriptPayload.decode(Station3D.Model.self, from: data)
-                return m.key == key && m.isPlausible ? m : nil
+                try StationScriptPayload.decode(Station3D.Model.self, from: data, key: key)
             }
         }
         let until = ContinuousClock.now + Self.floorWait
@@ -147,8 +146,7 @@ nonisolated final class Station3DLoader: Sendable {
         if StationLayout.isKey(key) { return try await layout(key).solid }
         return try await solids.value(key) { [self] in
             try await load("\(key).solid.js", key) { data in
-                let s = try StationScriptPayload.decode(Station3D.Solid.self, from: data)
-                return s.key == key && s.isPlausible ? s : nil
+                try StationScriptPayload.decode(Station3D.Solid.self, from: data, key: key)
             }
         }
     }
@@ -158,7 +156,7 @@ nonisolated final class Station3DLoader: Sendable {
         return try await layouts.value(key) { [self] in
             try await load(StationLayout.pack(ofUic: uic), key) { data in
                 let (model, solid) = try StationLayout.decode(data, uic: uic)
-                return model.isPlausible && solid.isPlausible ? Layout(model: model, solid: solid) : nil
+                return Layout(model: model, solid: solid)
             }
         }
     }

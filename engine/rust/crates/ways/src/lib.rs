@@ -2,6 +2,7 @@
 //! The rules crate turns the graph walk into instructions.
 mod change;
 mod ends;
+pub mod file;
 mod floor;
 pub mod identity;
 mod moved;

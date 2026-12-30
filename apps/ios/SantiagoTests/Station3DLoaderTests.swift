@@ -322,7 +322,7 @@ final class Station3DLoaderTests: XCTestCase {
         let (model, solid) = try StationLayout.decode(pack(), uic: "8500016")
         XCTAssertEqual(model.levels.map(\.z), [0, 4.5])
         XCTAssertEqual(solid.connectors.map(\.steps), [26])
-        XCTAssertTrue(model.isPlausible && solid.isPlausible)
+        XCTAssertTrue(StationScriptPayload.accepts(model) && StationScriptPayload.accepts(solid))
         XCTAssertThrowsError(try StationLayout.decode(pack(stairs: "0,1e300"), uic: "8500016"))
         XCTAssertThrowsError(try StationLayout.decode(pack(stairs: "-1e19,0"), uic: "8500016"))
         XCTAssertThrowsError(try StationLayout.decode(pack(levels: "0,1e300"), uic: "8500016"))

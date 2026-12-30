@@ -10,6 +10,7 @@ pub fn application_schema() -> Value {
     let mut schema = application::schema();
     schema["planner"] = plan_flow::schema();
     schema["identity"] = identity::schema();
+    schema["station"] = station::schema();
     schema["feed"] = vehicle_feed::schema();
     schema["live"] = live::schema();
     schema["join"] = join::schema();
@@ -55,6 +56,7 @@ mod sight;
 mod sign_match;
 mod ski_day;
 mod slope;
+mod station;
 mod station_steps;
 mod tracking;
 mod trails;
@@ -106,6 +108,7 @@ enum Question {
     SignMatch(sign_match::Question),
     SkiDay(ski_day::Question),
     Slope(slope::Question),
+    Station(station::Question),
     StationSteps(station_steps::Question),
     Tracking(tracking::Question),
     Trails(trails::Question),
@@ -162,6 +165,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::SignMatch(q)) => Ok(q.answer()),
         Ok(Question::SkiDay(q)) => Ok(q.answer()),
         Ok(Question::Slope(q)) => Ok(q.answer()),
+        Ok(Question::Station(q)) => q.answer(),
         Ok(Question::StationSteps(q)) => Ok(q.answer()),
         Ok(Question::Tracking(q)) => Ok(q.answer()),
         Ok(Question::Trails(q)) => Ok(q.answer()),

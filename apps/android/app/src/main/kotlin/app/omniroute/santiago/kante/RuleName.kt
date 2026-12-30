@@ -41,6 +41,7 @@ internal enum class RuleName(val wire: String) {
     SIGN_MATCH("sign-match"),
     SKI_DAY("ski-day"),
     SLOPE("slope"),
+    STATION("station"),
     STATION_STEPS("station-steps"),
     TRACKING("tracking"),
     TRAILS("trails"),
