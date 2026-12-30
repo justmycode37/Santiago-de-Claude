@@ -1,7 +1,8 @@
 // A station whose levels can be looked at on the map, ready to be drawn: made once from the station's model, in a worker (worker.ts), after the iPhone's LevelScene.swift.
 // Everything is in metres round the model's origin as the map measures them, and over the station's level 0.
 import { platformKey } from '../../station-identity.ts';
-import { MEASURED, offered, placed, Plan } from './plan.ts';
+import { StationRoute, z } from '../../station-route.ts';
+import { offered, Plan } from './plan.ts';
 import { levelMesh, type Floor } from './mesh.ts';
 import { leadOut, type Rail } from './rails.ts';
 import { levelName, signed, signsOf, trainStops, type Sign } from './signs.ts';
@@ -40,8 +41,8 @@ export interface Scene {
   tracks: Float32Array;
   doors: Float32Array;
   street: number | null;
-  /** All the levels the model has, and the places one walks on a floor that shares its number. */
-  levels: { id: number; z: number; number: number; places?: Float32Array }[];
+  /** The ways of a station whose floors have other numbers on its signs than in its model: the rules tell them apart. */
+  survey: StationModel | null;
   /** The level of each platform trains stop at, and where everything else stops. */
   platforms: Record<string, number>;
   others: { mode: string; xy: P; level: number }[];
@@ -49,10 +50,25 @@ export interface Scene {
   stops: string[];
 }
 
+/** (only its ways and floors: the page has no use for the rest) */
+const surveyOf = ({ key, name, origin, bbox, heights, levels, graph }: StationModel): StationModel => ({
+  ...{ key, name, origin, bbox, heights, levels, graph },
+  ...{
+    built: '',
+    attribution: [],
+    uics: [],
+    areas: [],
+    tracks: [],
+    connectors: [],
+    stops: [],
+    entrances: [],
+    pois: [],
+  },
+});
+
 /** @returns null: it has no levels to choose from */
-export function sceneOf(from: StationModel, own: StationSolid, cell?: number): Scene | null {
-  const { model, solid } = placed(from, own),
-    some = offered(solid);
+export function sceneOf(model: StationModel, solid: StationSolid, cell?: number): Scene | null {
+  const some = offered(solid);
   if (!some.length) return null;
   const plan = new Plan(model, solid),
     mesh = levelMesh(plan, some, SCALE, cell);
@@ -80,12 +96,11 @@ export function sceneOf(from: StationModel, own: StationSolid, cell?: number): S
   const rails = solid.tracks.flatMap((t): Rail[] => {
     if (t.kind === 'tram' || t.line.length < 2) return [];
     // (a track lies up to a metre under its platforms)
-    const off = some.map((l) => Math.abs(l.z - 0.5 - t.z)),
-      floor = off.indexOf(Math.min(...off));
-    return off[floor] < 1.6 ? [{ line: t.line.map(on), up: t.z, floor }] : [];
+    const floor = some.findIndex((l) => l.id === t.level);
+    return floor >= 0 && Math.abs(some[floor].z - 0.5 - t.z) < 1.6 ? [{ line: t.line.map(on), up: t.z, floor }] : [];
   });
   const tracks = solid.tracks.flatMap((t) => {
-    if (t.kind === 'tram' || plan.trackLevel(t) < 0) return [];
+    if (t.kind === 'tram' || t.level < 0) return [];
     return t.line.slice(1).flatMap((b, i) => {
       const a = t.line[i],
         n = Math.max(1, Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1]) / 10));
@@ -95,16 +110,7 @@ export function sceneOf(from: StationModel, own: StationSolid, cell?: number): S
       }).flat();
     });
   });
-  const known = plan.levels.map((l) => {
-    const isShared = plan.levels.filter((o) => o.number === l.number).length > 1;
-    return {
-      ...{ id: l.id, z: l.z, number: l.number },
-      ...(isShared && {
-        places: Float32Array.from(model.graph.nodes.filter((n) => n[2] === l.id).flatMap((n) => [...on(n)])),
-      }),
-    };
-  });
-  const z = (l: number) => known.find((k) => k.id === l)?.z ?? 0,
+  const isPlain = plan.levels.every((l) => l.number === l.id),
     trains = trainStops(model),
     platforms: Record<string, number> = {};
   for (const t of trains) platforms[t.ref] ??= t.level;
@@ -121,9 +127,9 @@ export function sceneOf(from: StationModel, own: StationSolid, cell?: number): S
     rails,
     onward: leadOut(rails, (f, p) => floors[f].field.holds(p[0], p[1])),
     tracks: Float32Array.from(tracks),
-    doors: Float32Array.from(model.entrances.flatMap((e) => [...on(e.xy), z(e.level)])),
-    street: MEASURED[solid.key]?.street ?? null,
-    levels: known,
+    doors: Float32Array.from(model.entrances.flatMap((e) => [...on(e.xy), z(solid, e.level)])),
+    street: solid.street ?? null,
+    survey: isPlain ? null : surveyOf(model),
     platforms,
     others: model.stops
       .filter((s) => s.mode !== 'train' || !s.ref)
@@ -160,33 +166,14 @@ export function seaOf(s: Scene, land: (x: number, y: number) => number | undefin
   // (a station under another has land over it: only heights many agree on count)
   return rails.length >= 5 ? most(rails) : most(at(s.doors, 0));
 }
-/** Metres over level 0 of a level of the model, or of a place on the stairs between two. */
-export function upOf(s: Pick<Scene, 'levels'>, l: number): number {
-  const n = s.levels.findIndex((x) => x.id >= l);
-  if (n < 0) return s.levels.at(-1)?.z ?? 0;
-  if (!n || s.levels[n].id === l) return s.levels[n].z;
-  const [a, b] = [s.levels[n - 1], s.levels[n]];
-  return a.z + ((b.z - a.z) * (l - a.id)) / (b.id - a.id);
-}
 /** Which of its floors a level of the model belongs to: the nearest. */
 export const floorOf = (s: Pick<Scene, 'floors'>, l: number): number =>
   s.floors.reduce((best, f, n) => (Math.abs(f.id - l) < Math.abs(s.floors[best].id - l) ? n : best), 0);
-/** The model's level for a level of the journey, which counts them as OpenStreetMap does, at a place on the way. */
-export function levelAt(s: Pick<Scene, 'levels'>, number: number, p: P): number {
-  if (s.levels.every((l) => l.number === l.id)) return number;
-  const whole = (n: number): number => {
-    const same = s.levels.filter((l) => l.number === n);
-    if (same.length < 2) return same[0]?.id ?? n;
-    const off = same.map(({ places = new Float32Array() }) => {
-      let d = Infinity;
-      for (let k = 0; k < places.length; k += 2) d = Math.min(d, Math.hypot(places[k] - p[0], places[k + 1] - p[1]));
-      return d;
-    });
-    return same[off.indexOf(Math.min(...off))]?.id ?? n;
-  };
-  const [low, up] = [Math.floor(number), Math.ceil(number)],
-    a = whole(low);
-  return low === up ? a : a + (whole(up) - a) * (number - low);
+/** The model's levels of places on a way, whose levels a journey counts as the signs do. null: not known. */
+export function levelsAt({ survey }: Pick<Scene, 'survey'>, places: { number: number; at: P }[]): (number | null)[] {
+  if (!survey) return places.map((p) => p.number);
+  const own = places.map(({ number, at }) => ({ number, xy: [at[0] / SCALE[0], at[1] / SCALE[1]] as XY }));
+  return StationRoute.floors(survey, own);
 }
 /** The level of a platform: "41", "41/42", "7 AB". */
 export const platformLevel = (s: Pick<Scene, 'platforms'>, label: string): number | null =>

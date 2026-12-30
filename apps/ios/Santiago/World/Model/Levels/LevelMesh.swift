@@ -54,7 +54,7 @@ nonisolated struct LevelMesh: Sendable {
         let levels = plan.levels.filter { offered.contains($0.id) }
         let tracks = Dictionary(uniqueKeysWithValues: Dictionary(
             grouping: solid.tracks.filter { $0.kind != "tram" && $0.line.count > 1 },
-            by: plan.trackLevel
+            by: \.level
         ).map { l, all in
             // (a tunnel is looked into at its platforms, not all along)
             (

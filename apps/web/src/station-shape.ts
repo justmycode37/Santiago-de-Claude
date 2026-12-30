@@ -21,19 +21,6 @@ export interface StationShape {
   dists: number[];
 }
 
-/** Send just the geometry. Rust selects barriers and matches track heights to levels. */
-export const walkSolid = (s: StationSolid) => ({
-  levels: s.levels.map(({ id, z }) => ({ id, z })),
-  slabs: s.slabs.map(({ level, rings }) => ({ level, rings })),
-  rooms: s.rooms.map(({ level, ring }) => ({ level, ring })),
-  walls: s.walls.map(({ level, line, kind }) => ({ level, line, kind })),
-  tracks: s.tracks.map(({ z, line }) => ({ z, line })),
-  av: {
-    pillars: (s.av?.pillars ?? []).map(({ level, ring }) => ({ level, ring })),
-    walls: (s.av?.walls ?? []).map(({ level, line }) => ({ level, line })),
-  },
-});
-
 // Reject invalid worker replies before caching a drawing for subsequent routes.
 function validShape({ pts, segs, starts, dists }: StationShape, graph: number[]) {
   return (
@@ -88,15 +75,17 @@ function post(ask: Omit<WaysAsk, 'id' | 'rules'>): Promise<WaysAnswer | null> {
     worker!.postMessage({ id, rules: rulesUrl(), ...ask } satisfies WaysAsk);
   });
 }
-/** Asks for a walk's line; null where there is none, and where it cannot be worked out. `model`: what the router's own model is loaded from. */
-export async function askShape(of: object, model: () => object, query: object): Promise<StationShape | null> {
+/** Asks for a walk's line; null where there is none, and where it cannot be worked out. */
+export async function askShape(model: StationModel, solid: StationSolid, query: object): Promise<StationShape | null> {
   if (typeof __WAYS_WORKER__ !== 'string' || typeof Worker !== 'function') return null;
-  const station = numbers.get(of) ?? ++stations;
-  numbers.set(of, station);
+  const station = numbers.get(model) ?? ++stations;
+  numbers.set(model, station);
   try {
-    let a = await post({ station, query, ...(!sent.has(station) && { load: (sent.add(station), model()) }) });
-    // (it keeps the last four stations)
-    if (a?.expired) a = await post({ station, query, load: model() });
+    const a = await post({
+      station,
+      query,
+      ...(!sent.has(station) && { load: (sent.add(station), { model, solid }) }),
+    });
     if (!a?.reply) sent.delete(station);
     const route = (a?.reply as { route?: { shape?: StationShape; dists: number[] } } | undefined)?.route;
     return route?.shape && validShape(route.shape, route.dists) ? route.shape : null;

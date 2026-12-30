@@ -22,6 +22,8 @@ final class Station3DStore {
     private(set) var state = StationSceneController.State()
     private(set) var showsAll = false
     private(set) var sources = ""
+    /// What the station announces for the day of the way (works, closed tracks).
+    private(set) var announcements: [String] = []
     /// The journey has a walk through this layout, found or not.
     private(set) var hasJourneyWalk = false
 
@@ -125,7 +127,10 @@ final class Station3DStore {
             platformEnd = request.to?.isSpot == true && model.layout == nil ? nil : first?.points.last?.xy
             // (light turned to dark meanwhile)
             await c.setLook(self.look)
-            if model.layout == nil { choices = await Self.choices(model, day: request.day) }
+            if model.layout == nil {
+                choices = await Self.choices(model, day: request.day)
+                announcements = await Self.announcements(model, day: request.day)
+            }
             // (closed meanwhile: the trains' tasks would come after `close`, and nobody would end them)
             try Task.checkCancellation()
             phase = .ready
@@ -160,6 +165,7 @@ final class Station3DStore {
     }
     private func level(of end: Station3DPoint, in m: Station3D.Model) -> Double? {
         if let l = end.level { return l }
+        if let n = end.number, let c = end.coordinate { return m.level(numbered: n, at: m.toLocal(c)) }
         guard let ref = end.ref else { return nil }
         let uic = end.uic.flatMap(Station3DCatalog.uic(of:)) ?? end.uic
         return m.stops.first { $0.uic == uic && (ref.isEmpty || $0.ref == ref) }?.level
@@ -184,6 +190,9 @@ final class Station3DStore {
         _ p: StationRouter.Prefs
     ) async -> Station3D.XY? {
         r.platformEnd(in: m, prefs: p)
+    }
+    @concurrent private static func announcements(_ m: Station3D.Model, day: String?) async -> [String] {
+        m.opened?.closures(on: day ?? StationRouter.today()).notices.map(\.text) ?? []
     }
     @concurrent private static func choices(_ m: Station3D.Model,
                                             day: String?) async -> StationChoices
@@ -359,7 +368,8 @@ final class Station3DStore {
               let to = request.to else { return overviewAgain() }
         aimed = doors
         func end(_ p: Station3DPoint, _ d: StationRouter.StopRef?) -> Endpoint {
-            d.map { .stop($0, fallback: p.coordinate.map(model.toLocal), level: p.level) } ?? p.endpoint(in: model)
+            d.map { .stop($0, fallback: p.coordinate.map(model.toLocal), level: p.level, number: p.number) } ?? p
+                .endpoint(in: model)
         }
         guard let r = await Self.way(model, end(from, doors.from), end(to, doors.to), prefs), doors == aimed,
               picked == nil, !exploring else { return overviewAgain() }

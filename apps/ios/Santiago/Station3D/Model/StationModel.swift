@@ -26,7 +26,7 @@ nonisolated enum Station3D {
         var xy: XY { XY(x, y) }
     }
 
-    /// Closed when `from <= day < until`; a missing bound is open-ended. `true` in old models: always closed.
+    /// Closed when `from <= day < until`; a missing bound is open-ended. What is closed on a day the rules say (`StationRules.closures`).
     struct Closure: Codable, Hashable, Sendable {
         var from: String?
         var until: String?
@@ -34,19 +34,6 @@ nonisolated enum Station3D {
 
         init(from: String? = nil, until: String? = nil, note: String? = nil) {
             self.from = from; self.until = until; self.note = note
-        }
-
-        /// Whether it is closed on `day` ("YYYY-MM-DD").
-        func active(on day: String) -> Bool {
-            let f = Closure.validDay(from), u = Closure.validDay(until)
-            return (f == nil || f! <= day) && (u == nil || day < u!)
-        }
-
-        static func validDay(_ s: String?) -> String? {
-            guard let s, s.count >= 10 else { return nil }
-            let d = String(s.prefix(10))
-            let ok = d.enumerated().allSatisfy { i, ch in (i == 4 || i == 7) ? ch == "-" : ch.isASCII && ch.isNumber }
-            return ok ? d : nil
         }
     }
 
@@ -213,6 +200,8 @@ nonisolated enum Station3D {
         var ref: String
         var name: String
         var mount: String
+        /// Which way it faces, degrees from north.
+        var heading: Double?
         init(kind: String, xy: XY, level: Double = 0, ref: String = "", name: String = "", mount: String = "") {
             self.kind = kind; self.xy = xy; self.level = level; self.ref = ref; self.name = name; self.mount = mount
         }
@@ -282,8 +271,12 @@ nonisolated enum Station3D {
         var graph: Graph
         /// min x, min y, max x, max y of the model, in local metres.
         var bbox: SIMD4<Double>
-        /// The floors as they are drawn, for the line of a walk; nil: without its companion, or none could be had.
-        var floor: Floor?
+        /// Metres over the street by level, straight between two rows; the first and the last lie beyond every level.
+        var heights: [[Double]]
+        /// Its companion, whose floors the line of a walk is laid on; nil: none could be had yet.
+        var solid: Solid?
+        /// The station as the rules know it, opened from its files by the loader; nil: it is opened when it is first asked something.
+        var rules: StationRules?
         /// Set on a layout (a station without a model): what is said of how it is drawn.
         var layout: [StationLayout.Note]?
         /// The same in words, in the app's language.
@@ -313,7 +306,8 @@ nonisolated enum Station3D {
                 .props = props
             self.bbox = bbox ?? Model.extent(of: graph.nodes.map(\.xy)); self.layout = layout; self
                 .origin = origin; self.uics = uics
-            self.levels = levels; self.areas = areas; self.tracks = tracks; self.connectors = connectors; self
+            self.levels = levels; heights = Station3D.heights(levels); self.areas = areas; self.tracks = tracks; self
+                .connectors = connectors; self
                 .stops = stops
             self.sectors = sectors; self.sectorSpans = sectorSpans; self.entrances = entrances; pois = []; self
                 .graph = graph
@@ -331,7 +325,7 @@ nonisolated enum Station3D {
         private enum CodingKeys: String, CodingKey {
             case key, name, built, attribution, notices, origin, uics, levels, areas, tracks, connectors, stops,
                  sectors,
-                 sectorSpans, entrances, pois, props, graph, bbox, layout
+                 sectorSpans, entrances, pois, props, graph, bbox, heights, layout
         }
 
         // MARK: Frame and heights
@@ -348,9 +342,11 @@ nonisolated enum Station3D {
             CLLocationCoordinate2D(latitude: origin.y + p.y / Model.ky, longitude: origin.x + p.x / kx)
         }
 
-        /// Metres above level 0 for a level number: piecewise linear through `levels[].z`.
+        /// Metres above level 0 of a level, or of a place on the stairs between two.
         func z(_ level: Double) -> Double {
-            Station3D.height(of: level, levels: levels)
+            let n = max(1, heights.dropFirst().firstIndex { $0[0] >= level } ?? heights.count - 1)
+            let a = heights[n - 1], b = heights[n]
+            return a[1] + (level - a[0]) * (b[1] - a[1]) / (b[0] - a[0])
         }
 
         /// The nearest whole level's entry.
@@ -360,30 +356,23 @@ nonisolated enum Station3D {
             return best
         }
 
-        /// The notices that hold on `day` ("YYYY-MM-DD").
-        func activeNotices(on day: String) -> [Notice] {
-            notices.filter { n in
-                guard !n.text.isEmpty else { return false }
-                if Closure.validDay(n.from) == nil && Closure.validDay(n.until) == nil { return true }
-                return Closure(from: n.from, until: n.until).active(on: day)
-            }
-        }
-
         /// Platform refs ("7", "12") of the train platforms, sorted.
         var platformRefs: [String] {
             Station.refs(stops.filter(\.isTrain).map(\.ref))
         }
     }
+}
 
-    /// Piecewise linear interpolation of a level number through the levels' heights (4.5 m a level without them).
-    static func height(of level: Double, levels: [Level]) -> Double {
-        let lv = levels.filter { $0.id.isFinite && $0.z.isFinite }
-        if lv.isEmpty { return level * 4.5 }
-        if lv.count == 1 { return lv[0].z + (level - lv[0].id) * 4.5 }
-        var i = 0
-        while i < lv.count - 2 && level > lv[i + 1].id { i += 1 }
-        let a = lv[i], b = lv[i + 1]
-        return a.z + (level - a.id) * (b.z - a.z) / (b.id - a.id)
+nonisolated extension Station3D {
+    /// The heights of a station that is made here and not read from a file, which has them (4.5 m a level beyond its floors where it has but one).
+    fileprivate static func heights(_ levels: [Level]) -> [[Double]] {
+        func end(_ at: Double) -> [Double] {
+            guard let near = at < 0 ? levels.first : levels.last else { return [at, at * 4.5] }
+            guard levels.count > 1 else { return [at, near.z + (at - near.id) * 4.5] }
+            let a = at < 0 ? levels[0] : levels[levels.count - 2], b = at < 0 ? levels[1] : near
+            return [at, a.z + (at - a.id) * (b.z - a.z) / (b.id - a.id)]
+        }
+        return [end(-100)] + levels.map { [$0.id, $0.z] } + [end(100)]
     }
 }
 

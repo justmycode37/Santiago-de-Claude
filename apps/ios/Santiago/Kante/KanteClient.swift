@@ -148,45 +148,39 @@ nonisolated final class KanteClient: @unchecked Sendable {
               localOnly: Bool = false) async throws -> Kante_V1_PlanResponse
     {
         let method = !localOnly && r.canFetchPlanFiles(linked: linked) ? "Plan" : EnginePolicy.cachedPlan
-        var answer: Kante_V1_PlanResponse = try await query(method, r, within: EnginePolicy.localPlanS)
-        EngineLevels.put(&answer)
-        return answer
+        return try await query(method, r, within: EnginePolicy.localPlanS)
     }
     func planWalk(_ r: Kante_V1_WalkRequest) async throws -> Kante_V1_Walk {
-        EngineLevels.put(right: try await query(EnginePolicy.cachedWalk, r)) { EngineLevels.put(&$0) }
+        try await query(EnginePolicy.cachedWalk, r)
     }
     func reach(_ r: Kante_V1_ReachRequest) async throws -> Kante_V1_ReachResponse {
         try await query("Reach", r)
     }
     func departures(_ r: Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse {
-        EngineLevels
-            .put(right: try await query("Departures", r)) { EngineLevels.put(&$0) }
+        try await query("Departures", r)
     }
     /// The departures of the stops beside the phone: from the engine on this device, with the same delays and platforms as the server's
     /// (`live/now` holds all of them), and without live data by the timetable (`realtime` says which). Nobody else is asked, whatever comes of it.
     func nearbyDepartures(_ r: Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse {
-        EngineLevels
-            .put(right: try await query(EnginePolicy.cachedDepartures, r, waits: false)) { EngineLevels.put(&$0) }
+        try await query(EnginePolicy.cachedDepartures, r, waits: false)
     }
     func trip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
-        EngineLevels.put(right: try await query("GetTrip", r)) { EngineLevels.put(&$0) }
+        try await query("GetTrip", r)
     }
     /// Trips picked by a position, a join or a followed journey stay on this device.
     func cachedTrip(_ r: Kante_V1_TripRequest, liveOnly: Bool = false) async throws -> Kante_V1_Trip {
-        EngineLevels
-            .put(right: try await query(EnginePolicy.cachedGetTrip, r, liveOnly: liveOnly)) { EngineLevels.put(&$0) }
+        try await query(EnginePolicy.cachedGetTrip, r, liveOnly: liveOnly)
     }
     /// `trip` for a ride whose times are known already.
     func liveTrip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
-        EngineLevels.put(right: try await query("GetTrip", r, liveOnly: true)) { EngineLevels.put(&$0) }
+        try await query("GetTrip", r, liveOnly: true)
     }
     /// These journeys as they run now: their trains, and what each of them says by those (`Journey.asked`).
     func refresh(_ journeys: [Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse {
         let r = Kante_V1_RefreshRequest.with { $0.journeys = journeys }
         // The session can wake a kept timetable for held rides while the phone is locked.
-        var answer: Kante_V1_RefreshResponse = try await query(EnginePolicy.cachedRefresh, r, liveOnly: true)
+        let answer: Kante_V1_RefreshResponse = try await query(EnginePolicy.cachedRefresh, r, liveOnly: true)
         guard answer.realtime else { throw KanteError(reason: .down) }
-        EngineLevels.put(&answer)
         return answer
     }
     func formation(_ r: Kante_V1_FormationRequest) async throws -> Kante_V1_Formation {

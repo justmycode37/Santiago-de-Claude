@@ -19,6 +19,7 @@ import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationFixture
 import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.stations.StationScript
+import app.omniroute.santiago.stations.open
 import java.io.IOException
 import java.time.Instant
 import kante.v1.*
@@ -215,15 +216,16 @@ class StationTransfersTest {
     @Test
     fun aClosedStopKeepsTheEnginePathWithTheStationNotice() = runBlocking {
         val closed =
-            model.copy(
-                stops =
-                    model.stops.map {
-                        if (it.ref == "3")
-                            it.copy(closed = Station3D.Closure(until = "2028-01-01", note = "Platform 3 is closed"))
-                        else it
-                    },
-                graph = model.graph.copy(),
-            )
+            model
+                .copy(
+                    stops =
+                        model.stops.map {
+                            if (it.ref == "3")
+                                it.copy(closed = Station3D.Closure(until = "2028-01-01", note = "Platform 3 is closed"))
+                            else it
+                        },
+                )
+                .open()
         val original = change()
         val result = StationTransfers(keys) { closed }.refine(original, plain)
         assertEquals(original.legsList, result.legsList)
@@ -379,7 +381,7 @@ class StationTransfersTest {
     fun unnumberedBayNeedsAnUnambiguousTimetablePointOnTheRightFloor() = runBlocking {
         val measured = model.stops.single { it.ref == "A" }.let { it.copy(ref = "", at = it.xy) }
         val stops = model.stops.filterNot { it.ref == "A" } + measured
-        val unnumbered = model.copy(stops = stops, graph = model.graph.copy())
+        val unnumbered = model.copy(stops = stops).open()
         val router = StationTransfers(keys) { unnumbered }
         val bay =
             quay("", bus)
@@ -389,9 +391,10 @@ class StationTransfersTest {
                 .setPrecision(QuayPrecision.QUAY_PRECISION_EDGE)
                 .build()
         assertTrue(unnumbered.hasEndpoint(bay))
-        assertEquals(0.0, (bay.stationPoint() as StationPoint.Coordinate).level)
+        assertEquals(0.0, (bay.stationPoint() as StationPoint.Coordinate).number)
         val noFloor = bay.toBuilder().clearLevel().build().stationPoint() as StationPoint.Coordinate
-        assertNull(noFloor.level)
+        assertNull(noFloor.number)
+        assertEquals(bus, noFloor.uic)
         assertEquals(bay.stationName, noFloor.label)
         assertNull(bay.toBuilder().setPrecision(QuayPrecision.QUAY_PRECISION_STATION).build().stationPoint())
         val input = change(b = bay)
@@ -411,7 +414,7 @@ class StationTransfersTest {
             val old = change(b = unknown.build())
             assertSame(old, router.refine(old, plain))
         }
-        val ambiguous = unnumbered.copy(stops = stops + measured.copy(node = 0))
+        val ambiguous = unnumbered.copy(stops = stops + measured.copy(node = 0)).open()
         assertFalse(ambiguous.hasEndpoint(bay))
         assertSame(input, StationTransfers(keys) { ambiguous }.refine(input, plain))
         val relocation = result.toBuilder().setLegs(2, departure(bay.toBuilder().setPos(point(0)).build())).build()
@@ -683,9 +686,9 @@ class StationTransfersTest {
             listOf<suspend (String) -> Station3D.Model?>(
                 { null },
                 { throw IOException() },
-                { model.copy(levels = emptyList()) },
-                { model.copy(levels = model.levels.filterNot { it.id < 0.0 }) },
-                { model.copy(key = "other") },
+                { model.copy(levels = emptyList()).open() },
+                { model.copy(levels = model.levels.filterNot { it.id < 0.0 }).open() },
+                { model.copy(key = "other").open() },
             )) assertSame(original, StationTransfers(keys, load = loader).refine(original, plain))
         assertThrows(CancellationException::class.java) {
             runBlocking { StationTransfers(keys) { throw CancellationException() }.refine(original, plain) }

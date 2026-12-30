@@ -71,7 +71,6 @@ internal class LevelScene(
     /** Offered floors sorted ascending by model floor id (lowest first; UI reverses to uppermost first). */
     val floors: List<LevelFloor>,
     val rails: LevelRails,
-    val numberedFloors: NumberedFloors,
     /** Union local-metre bounds of all offered floors `[minX, minY, maxX, maxY]`. */
     val bounds: DoubleArray,
 ) {
@@ -80,6 +79,15 @@ internal class LevelScene(
     private val planByFloor = HashMap<Double, String>()
 
     fun floor(id: Double): LevelFloor? = floorById[LevelNumbers.normZero(id)]
+
+    /**
+     * The floors of places on a way whose floors are known by the numbers of the signs. Null: not sure which. A place
+     * on the stairs, or on a floor that is not offered, counts to the one beside it.
+     */
+    fun floorIds(places: List<Pair<XY, Double>>): List<Double?> =
+        model.rules.floors(places).map { level ->
+            level?.let { floors.map { f -> f.id }.minBy { f -> abs(f - it) }.takeIf { f -> abs(f - it) <= 0.6 } }
+        }
 
     /** Shortest distance in metres from geographic ([lat], [lon]) to the union floor box (0 when inside). */
     fun distanceM(lat: Double, lon: Double): Double {
@@ -133,9 +141,6 @@ internal class LevelScene(
         get() = floors.sumOf { (it.mesh?.byteSize ?: 0L) + it.field.mask.size + it.field.beside.size }
 
     companion object {
-        /** Minimum total outer-ring slab area (m²) for a floor to be offered in the picker (matches iOS `60 m²`). */
-        const val MIN_FLOOR_AREA_M2 = 60.0
-
         /**
          * Builds a [LevelScene] from [model] and [solid], or returns `null` if the station has fewer than 2 offered
          * floors (single-level stations show no level picker). Without [meshes] for phones that show the flat plan
@@ -151,7 +156,6 @@ internal class LevelScene(
             if (!model.origin.x.isFinite() || !model.origin.y.isFinite()) return null
             if (model.origin.x !in 4.0..13.0 || model.origin.y !in 44.0..49.0) return null
 
-            val areaByLevel = LinkedHashMap<Double, Double>()
             val zByLevel = LinkedHashMap<Double, Double>()
             for (lv in solid.levels) {
                 val id = LevelNumbers.normZero(lv.id)
@@ -162,24 +166,14 @@ internal class LevelScene(
                 if (lv.z.isFinite()) zByLevel.putIfAbsent(id, lv.z)
             }
             for (slab in solid.slabs) {
-                val outer = slab.rings.firstOrNull() ?: continue
-                if (outer.size < 3) continue
-                val id = LevelNumbers.normZero(slab.level)
-                areaByLevel[id] = (areaByLevel[id] ?: 0.0) + abs(LevelField.signedArea(outer))
-                if (slab.z.isFinite()) zByLevel.putIfAbsent(id, slab.z)
+                if (slab.z.isFinite()) zByLevel.putIfAbsent(LevelNumbers.normZero(slab.level), slab.z)
             }
 
-            val offeredIds =
-                areaByLevel.entries
-                    .asSequence()
-                    .filter { it.value >= MIN_FLOOR_AREA_M2 }
-                    .map { it.key }
-                    .sorted()
-                    .toList()
-            if (offeredIds.size < 2) return null
+            val offeredIds = solid.offered.map(LevelNumbers::normZero)
+            if (offeredIds.isEmpty()) return null
 
             val frame = StationFrame(model.origin.x, model.origin.y)
-            val modelNameById = model.levels.associate { LevelNumbers.normZero(it.id) to it.name }
+            val levelById = model.levels.associateBy { LevelNumbers.normZero(it.id) }
 
             val floors = ArrayList<LevelFloor>(offeredIds.size)
             var minX = Double.POSITIVE_INFINITY
@@ -192,7 +186,7 @@ internal class LevelScene(
             for (id in offeredIds) {
                 check()
                 val z = zByLevel[id] ?: model.z(id)
-                val displayId = LevelNumbers.display(model.key, id)
+                val displayId = levelById[id]?.number ?: id
                 val tag = LevelNumbers.tag(displayId)
                 val levelSlabs = solid.slabs.filter { abs(it.level - id) < 0.05 }
                 val levelRooms = solid.rooms.filter { abs(it.level - id) < 0.05 }
@@ -200,7 +194,7 @@ internal class LevelScene(
                 val levelAvWalls = solid.av?.walls?.filter { abs(it.level - id) < 0.05 }.orEmpty()
                 val levelPlatforms =
                     model.areas.filter { abs(it.level - id) < 0.05 && it.kind == Station3D.AreaKind.PLATFORM }
-                val levelTracks = LevelFloorMesh.collectTracks(id, z, model, solid)
+                val levelTracks = LevelFloorMesh.collectTracks(id, model, solid)
 
                 val field =
                     LevelField.build(
@@ -252,7 +246,7 @@ internal class LevelScene(
                         tag = tag,
                         z = z,
                         underground = z < -0.5 || id < -0.05,
-                        modelName = modelNameById[id].orEmpty(),
+                        modelName = levelById[id]?.name.orEmpty(),
                         platformRefs = refs.toList(),
                         field = field,
                         mesh = mesh,
@@ -263,7 +257,6 @@ internal class LevelScene(
             if (!minX.isFinite()) return null
             val bounds = doubleArrayOf(minX, minY, maxX, maxY)
             val rails = LevelRails.build(model, solid, offeredIds, zByLevel, bounds)
-            val numbered = NumberedFloors(model.key, offeredIds, graphNodes = model.graph.nodes)
             val uics = model.uics.filter { it.isNotBlank() }.toSet()
 
             return LevelScene(
@@ -276,7 +269,6 @@ internal class LevelScene(
                 solid = solid,
                 floors = floors,
                 rails = rails,
-                numberedFloors = numbered,
                 bounds = bounds,
             )
         }

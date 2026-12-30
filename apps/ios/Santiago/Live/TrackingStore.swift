@@ -924,7 +924,7 @@ final class TrackingStore {
             while isMine() {
                 // (its floors may come later than the model: a way worked out from then on is laid on them)
                 let t = ProcessInfo.processInfo.systemUptime
-                if model?.floor == nil, t - askedAt >= 10 {
+                if model?.solid == nil, t - askedAt >= 10 {
                     askedAt = t
                     model = (try? await Station3DLoader.shared.model(key)) ?? model
                 }
@@ -975,7 +975,7 @@ final class TrackingStore {
         #if DEBUG
             if let pretendedReading { reading = pretendedReading }
         #endif
-        let floor = NumberedFloors(model, place: { $0 }).floor(onWay, at: model.toLocal(fix.coordinate))
+        let floor = model.level(numbered: onWay, at: model.toLocal(fix.coordinate))
         let (next, news) = await progress.looked(
             .init(
                 fix: fix,

@@ -19,9 +19,6 @@ internal object StationWire {
         val edge: Boolean = false,
         val key: String? = null,
         val level: Double? = null,
-        val mapped: Position? = null,
-        val mappedLevel: Double? = null,
-        val mappedRef: String? = null,
         val outside: Position? = null,
         val position: Position? = null,
         val reference: String? = null,
@@ -33,9 +30,6 @@ internal object StationWire {
             .put("edge", edge)
             .put("key", key?.let { it })
             .put("level", level?.let { it })
-            .put("mapped", mapped?.let { it.write() })
-            .put("mappedLevel", mappedLevel?.let { it })
-            .put("mappedRef", mappedRef?.let { it })
             .put("outside", outside?.let { it.write() })
             .put("position", position?.let { it.write() })
             .put("reference", reference?.let { it })
@@ -78,6 +72,28 @@ internal object StationWire {
             lon = (data.get("lon") as Number).toDouble()
         ) }
     }
+    data class Published(
+        val key: String? = null,
+        val layout: String? = null,
+        val model: String? = null,
+        val solid: String? = null
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("key", key?.let { it })
+            .put("layout", layout?.let { it })
+            .put("model", model?.let { it })
+            .put("solid", solid?.let { it })
+    }
+    data class Spot(
+        val station: Long,
+        val x: Double,
+        val y: Double
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("station", station)
+            .put("x", x)
+            .put("y", y)
+    }
     data class Transfer(
         val change: Boolean = false,
         val chosen: Boolean = false,
@@ -97,7 +113,7 @@ internal object StationWire {
             .put("via", via)
     }
     data class Endpoint(
-        val level: Double? = null,
+        val number: Double? = null,
         val outside: Boolean,
         val position: Position? = null,
         val reference: String? = null,
@@ -107,7 +123,7 @@ internal object StationWire {
         val uic: String? = null
     ) {
         companion object { fun read(data: JSONObject) = Endpoint(
-            level = data.get("level").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
+            number = data.get("number").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
             outside = data.get("outside") as Boolean,
             position = data.get("position").takeUnless { it === JSONObject.NULL }?.let { Position.read(it as JSONObject) },
             reference = data.get("reference").takeUnless { it === JSONObject.NULL }?.let { it as String },
@@ -144,8 +160,9 @@ internal object StationWire {
         ) }
     }
     fun endpoint(input: Evidence): Endpoint? = Rules.ask(RuleName.STATION, JSONObject().put("endpoint", input.write()))?.let { Endpoint.read(it as JSONObject) }
-    fun file(input: Asset): String? = Rules.ask(RuleName.STATION, JSONObject().put("file", input.write()))?.let { it as String }
+    fun file(input: Asset): JSONObject? = Rules.ask(RuleName.STATION, JSONObject().put("file", input.write())) as JSONObject?
     fun link(input: Link): Street? = Rules.ask(RuleName.STATION, JSONObject().put("link", input.write()))?.let { Street.read(it as JSONObject) }
-    fun numbers(input: String): String? = Rules.ask(RuleName.STATION, JSONObject().put("numbers", input))?.let { it as String }
+    fun open(input: Published): Long? = Rules.ask(RuleName.STATION, JSONObject().put("open", input.write()))?.let { (it as Number).toLong() }
+    fun outside(input: Spot): Double? = Rules.ask(RuleName.STATION, JSONObject().put("outside", input.write()))?.let { (it as Number).toDouble() }
     fun transfer(input: Transfer): Selected? = Rules.ask(RuleName.STATION, JSONObject().put("transfer", input.write()))?.let { Selected.read(it as JSONObject) }
 }

@@ -230,11 +230,11 @@ final class Station3DLoaderTests: XCTestCase {
     func testAModelHasItsFloorsWhereTheyCanBeHad() async throws {
         Stub.body = bern
         let bare = try await loader.model("bern")
-        XCTAssertNil(bare.floor)
+        XCTAssertNil(bare.solid)
         await loader.letGo()
         Stub.hasCompanion = true
         let whole = try await loader.model("bern")
-        XCTAssertNotNil(whole.floor)
+        XCTAssertNotNil(whole.solid)
         XCTAssertEqual(try there(), ["bern.js", "bern.solid.js"])
     }
 
@@ -243,7 +243,7 @@ final class Station3DLoaderTests: XCTestCase {
         Stub.body = bern
         Stub.companionHangs = true
         let from = ContinuousClock.now, slow = try await loader.model("bern")
-        XCTAssertNil(slow.floor)
+        XCTAssertNil(slow.solid)
         XCTAssertLessThan(ContinuousClock.now - from, .seconds(6))
         XCTAssertEqual(Stub.requests, 1)
         // (the model itself is kept)

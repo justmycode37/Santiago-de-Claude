@@ -103,7 +103,7 @@ internal class StationAssets(
 
     private fun data(path: String): JSONObject? = optionalAsset {
         val text = read(path) ?: return@optionalAsset null
-        JSONObject(if (path.endsWith(".js")) StationScript.payload(text) else text)
+        if (path.endsWith(".js")) StationScript.payload(text) else JSONObject(text)
     }
 
     fun load(key: String): StationMesh? = optionalAsset {
@@ -114,10 +114,10 @@ internal class StationAssets(
                 val uic = key.removePrefix("rail-")
                 if (layouts == null) return@optionalAsset null
                 val raw = read("stations3d/$layouts/$uic.json") ?: return@optionalAsset null
-                JSONObject(StationScript.payload(raw, Format.LAYOUT, uic)).getJSONObject("solid")
+                StationScript.payload(raw, Format.LAYOUT, uic).getJSONObject("solid")
             } else {
                 val raw = read("stations3d/$key.solid.js") ?: return@optionalAsset null
-                JSONObject(StationScript.payload(raw, Format.SOLID, key))
+                StationScript.payload(raw, Format.SOLID, key)
             }
         val anchor = model.getJSONArray("origin")
         val origin = StationFrame(anchor.getDouble(0), anchor.getDouble(1))

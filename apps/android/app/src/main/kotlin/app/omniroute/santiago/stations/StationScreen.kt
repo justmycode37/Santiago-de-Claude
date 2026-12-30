@@ -225,9 +225,7 @@ fun StationScreen(
         indoor.gps(here.latitude, here.longitude, hereAccuracy, hereTakenMs)
         indoor.recentSigns(pendingSigns, currentDepartures)
     }
-    LaunchedEffect(indoor, state.from) {
-        (state.from as? StationPoint.Platform)?.let { indoor?.journeyStart(it.ref) }
-    }
+    LaunchedEffect(indoor, state.route) { state.route?.let { indoor?.journeyStart(it) } }
     LaunchedEffect(signText, indoor, state.loadError) {
         val text = signText ?: return@LaunchedEffect
         if (indoor != null) {

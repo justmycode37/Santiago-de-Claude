@@ -3,91 +3,17 @@
 import { inRing, segDist, SegmentGrid, type XY } from '../../geom2d.ts';
 import { stationArchitecture, type StationStorey } from '../../station-architecture.ts';
 import { rulesNow } from '../../rules.ts';
-import { areaOf, type P, type Ring } from './field.ts';
+import { z } from '../../station-route.ts';
+import type { P, Ring } from './field.ts';
 
 /** A floor with the number it has on the platforms' signs and in the timetable. */
 export type Level = StationLevel & { number: number };
-type Track = StationSolidTrack & { line: XY[] };
-
 export const numbered = (levels: readonly StationLevel[]): Level[] =>
   levels.map((l) => ({ ...l, number: l.number ?? l.id }));
 
-/** Stations that have a plan but no model, and whose floors' heights are known all the same: of the street above the sea, and of each floor over it, metres.
- *  (Zürich Flughafen: docs/station3d-solid.md. Some of its lifts and stairs end on −3, which is the same floor: a hand lower, so that a height still says which level it is.) */
-export const MEASURED: Record<string, { street: number; floors: Record<number, number> }> = {
-  'rail-8503016': { street: 430.5, floors: { [-3]: -17.6, [-2]: -17.5, [-1]: -6, 0: 0, 0.5: 2.2, 1: 4.5, 2: 9 } },
-};
-/** A plan at its true heights, with the platforms its labels name. All else stays as it is. */
-export function placed(model: StationModel, solid: StationSolid): { model: StationModel; solid: StationSolid } {
-  const own = MEASURED[solid.key];
-  if (!own) return { model, solid };
-  const uic = solid.key.slice(5),
-    nearest = (z: number) => solid.levels.reduce((a, b) => (Math.abs(b.z - z) < Math.abs(a.z - z) ? b : a));
-  const stops: StationStop[] = model.stops.length
-    ? model.stops
-    : solid.labels
-        .filter((l) => l.kind === 'platform')
-        .map((l) => ({
-          uic,
-          ref: l.text,
-          mode: 'train',
-          name: solid.name,
-          level: nearest(l.z).id,
-          xy: [l.x, l.y],
-          node: -1,
-          nodes: [],
-        }));
-  const known = solid.levels
-    .filter((l) => own.floors[l.id] !== undefined)
-    .map((l) => ({ was: l.z, is: own.floors[l.id] }))
-    .sort((a, b) => a.was - b.was);
-  const z = (v: number) => {
-    const n = known.findIndex((k) => k.was >= v);
-    if (n <= 0) return n ? known.at(-1)!.is + v - known.at(-1)!.was : known[0].is + v - known[0].was;
-    const [a, b] = [known[n - 1], known[n]];
-    return a.is + ((b.is - a.is) * (v - a.was)) / (b.was - a.was);
-  };
-  const up = <T extends { z: number }>(some: T[]) => some.map((s) => ({ ...s, z: z(s.z) }));
-  return {
-    model: { ...model, stops, levels: up(model.levels) },
-    solid: {
-      ...solid,
-      levels: up(solid.levels),
-      slabs: up(solid.slabs),
-      walls: up(solid.walls),
-      rooms: up(solid.rooms),
-      labels: up(solid.labels),
-      // (a track lies so far under its platforms in every plan)
-      tracks: solid.tracks.map((t) => ((deep) => ({ ...t, z: z(t.z + deep) - deep }))(t.kind === 'tram' ? 0 : 1.1)),
-      connectors: solid.connectors.map((c) =>
-        c.kind === 'elevator'
-          ? { ...c, zs: c.zs.map(z) }
-          : { ...c, pts: c.pts.map(([x, y, h]): StationSolidXYZ => [x, y, z(h)]) },
-      ),
-    },
-  };
-}
-
-/** Smaller than this a floor is no place to look at, square metres. */
-const LEAST = 60;
-/** The floors one can look at, the lowest first: those the model has a floor of. Fewer than two: there is nothing to choose, and no button. */
-export function offered(solid: StationSolid): Level[] {
-  const some = numbered(solid.levels).filter(
-    (l) =>
-      solid.slabs.reduce((s, b) => s + (b.level === l.id && b.rings.length ? Math.abs(areaOf(b.rings[0])) : 0), 0) >=
-      LEAST,
-  );
-  return some.length > 1 ? some : [];
-}
-
-/** Metres of a height between two floors, or beyond them. */
-export function heightOf(levels: readonly StationLevel[], l: number): number {
-  const n = levels.findIndex((x) => x.id >= l);
-  if (n < 0) return levels.at(-1)?.z ?? 0;
-  if (!n || levels[n].id === l) return levels[n].z;
-  const [a, b] = [levels[n - 1], levels[n]];
-  return a.z + ((b.z - a.z) * (l - a.id)) / (b.id - a.id);
-}
+/** The floors one can look at, the lowest first. None: there is nothing to choose, and no button. */
+export const offered = (solid: StationSolid): Level[] =>
+  numbered(solid.levels).filter((l) => solid.offered.includes(l.id));
 
 const BED = 1.1;
 const grid = (lines: readonly Ring[]) => {
@@ -105,14 +31,12 @@ export class Plan {
   readonly levels: Level[];
   /** Those trains stop at. */
   readonly trackLevels: Set<number>;
-  private readonly bedLevels: Map<number, number>;
   private readonly tracksOn = new Map<number, SegmentGrid>();
   constructor(model: StationModel, solid: StationSolid) {
     this.model = model;
     this.solid = solid;
     this.levels = numbered(solid.levels);
-    this.bedLevels = new Map(this.levels.map((l) => [Math.round((l.z - this.bedDepth(l.id)) * 100), l.id]));
-    this.trackLevels = new Set(solid.tracks.filter((t) => t.kind !== 'tram').map((t) => this.trackLevel(t)));
+    this.trackLevels = new Set(solid.tracks.filter((t) => t.kind !== 'tram').map((t) => t.level));
     const all = () => true;
     this.architecture = stationArchitecture(
       rulesNow()!,
@@ -120,8 +44,7 @@ export class Plan {
       solid,
       [],
       'levels',
-      (id) => heightOf(this.levels, id),
-      (t) => this.trackLevel(t),
+      (id) => z(solid, id),
       all,
       all,
       all,
@@ -130,23 +53,13 @@ export class Plan {
   bedDepth(level: number): number {
     return this.solid.trackBedDepths?.[Math.round(level)] ?? BED;
   }
-  levelAt(z: number): number {
-    return this.levels.reduce((a, b) => (Math.abs(b.z - z) < Math.abs(a.z - z) ? b : a), this.levels[0])?.id ?? 0;
-  }
-  trackLevel(t: StationSolidTrack): number {
-    return t.kind === 'tram'
-      ? this.levelAt(t.z)
-      : (this.bedLevels.get(Math.round(t.z * 100)) ?? this.levelAt(t.z + BED));
-  }
   slabs(level: number): StationSolidSlab[] {
     return this.solid.slabs.filter((s) => s.level === level && s.rings.length);
   }
   tracks(level: number): SegmentGrid {
     return (
       this.tracksOn.get(level) ??
-      this.tracksOn
-        .set(level, grid((this.solid.tracks as Track[]).filter((t) => this.trackLevel(t) === level).map((t) => t.line)))
-        .get(level)!
+      this.tracksOn.set(level, grid(this.solid.tracks.filter((t) => t.level === level).map((t) => t.line))).get(level)!
     );
   }
   isOnFloor(level: number, x: number, y: number): boolean {

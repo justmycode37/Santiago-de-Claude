@@ -4,75 +4,20 @@ import simd
 
 /// Which floors of a station the map offers, and how high above the sea its street is.
 nonisolated enum StationLevels {
-    /// Stations that have a plan but no model (`StationLayout`), and whose floors' heights are known all the same: of the street above the sea, and of each floor over it, metres.
-    /// (Zürich Flughafen: docs/station3d-solid.md. ATLAS has the platforms at 413.0 m and the street at 430.5 m; the hall between them has no floor in the plan.
-    /// Some of its lifts and stairs end on −3, which is the same floor: a hand lower, so that a height still says which level it is.)
-    static let measured: [String: (street: Double, floors: [Double: Double])] = [
-        "rail-8503016": (430.5, [-3: -17.6, -2: -17.5, -1: -6, 0: 0, 0.5: 2.2, 1: 4.5, 2: 9]),
-    ]
+    /// Stations that have a plan but no model (`StationLayout`), and whose floors' heights are known all the same (`measured` in engine/rust/crates/ways/src/file/derived.rs).
+    static let measured: Set<String> = ["rail-8503016"]
 
     /// The model or the plan whose levels the map shows for a station, by its number; nil: neither, or nobody knows how high they lie.
     static func key(uic: String?) -> String? {
         uic.flatMap { u in
             Station3DCatalog.modelKey(for: u) ?? Station3DCatalog.uic(of: u).map(StationLayout.key)
-                .flatMap { measured[$0] == nil ? nil : $0 }
+                .flatMap { measured.contains($0) ? $0 : nil }
         }
     }
 
-    /// A plan at its true heights, with the platforms its labels name. All else stays as it is.
-    static func placed(_ model: Station3D.Model,
-                       _ solid: Station3D.Solid) -> (model: Station3D.Model, solid: Station3D.Solid)
-    {
-        guard let own = measured[solid.key] else { return (model, solid) }
-        var m = model, s = solid
-        if m.stops.isEmpty, let uic = StationLayout.uic(ofKey: solid.key) {
-            m.stops = solid.labels.filter { $0.kind == "platform" }.compactMap { l in
-                solid.levels.min { abs($0.z - l.z) < abs($1.z - l.z) }.map { .init(
-                    uic: uic,
-                    ref: l.text,
-                    level: $0.id,
-                    xy: .init(l.x, l.y),
-                    node: -1
-                ) }
-            }
-        }
-        let known = solid.levels.compactMap { l in own.floors[l.id].map { (was: l.z, is: $0) } }
-            .sorted { $0.was < $1.was }
-        func z(_ v: Double) -> Double {
-            guard let n = known.firstIndex(where: { $0.was >= v })
-            else { return (known.last?.is ?? 0) + v - (known.last?.was ?? 0) }
-            guard n > 0 else { return known[0].is + v - known[0].was }
-            let a = known[n - 1], b = known[n]
-            return a.is + (b.is - a.is) * (v - a.was) / (b.was - a.was)
-        }
-        for i in m.levels.indices { m.levels[i].z = z(m.levels[i].z) }
-        for i in s.levels.indices { s.levels[i].z = z(s.levels[i].z) }
-        for i in s.slabs.indices { s.slabs[i].z = z(s.slabs[i].z) }
-        for i in s.walls.indices { s.walls[i].z = z(s.walls[i].z) }
-        for i in s.rooms.indices { s.rooms[i].z = z(s.rooms[i].z) }
-        for i in s.labels.indices { s.labels[i].z = z(s.labels[i].z) }
-        // (a track lies so far under its platforms in every plan)
-        for i in s.tracks
-            .indices { let deep = s.tracks[i].kind == "tram" ? 0 : 1.1; s.tracks[i].z = z(s.tracks[i].z + deep) - deep }
-        for i in s.connectors.indices {
-            for k in s.connectors[i].pts.indices { s.connectors[i].pts[k].z = z(s.connectors[i].pts[k].z) }
-            s.connectors[i].zs = s.connectors[i].zs.map(z)
-        }
-        return (m, s)
-    }
-
-    /// Smaller than this a floor is no place to look at, square metres.
-    static let least = 60.0
-
-    /// The floors one can look at, the lowest first: those the model has a floor of. Fewer than two: there is nothing to choose, and no button.
+    /// The floors one can look at, the lowest first. None: there is nothing to choose, and no button.
     static func offered(_ solid: Station3D.Solid) -> [Station3D.Level] {
-        let some = solid.levels.sorted { $0.id < $1.id }.filter { l in
-            solid.slabs
-                .reduce(0) { $0 + ($1.level == l.id && !$1.rings.isEmpty ? abs(Triangulation.area($1.rings[0])) : 0)
-                } >=
-                least
-        }
-        return some.count > 1 ? some : []
+        solid.levels.filter { solid.offered.contains($0.id) }.sorted { $0.id < $1.id }
     }
 
     /// Metres above the sea of the model's level 0. The model only knows how far apart its floors are: its tracks are laid on the surveyed rails of the same place. Without any, its doors to the street stand on the land.
@@ -85,7 +30,7 @@ nonisolated enum StationLevels {
         rail: (CLLocationCoordinate2D) -> Double?,
         land: (CLLocationCoordinate2D) -> Double?
     ) -> Double? {
-        if let own = measured[solid.key] { return own.street }
+        if let own = solid.street { return own }
         var some: [Double] = []
         for t in solid.tracks where t.kind != "tram" {
             for (a, b) in zip(t.line, t.line.dropFirst()) {

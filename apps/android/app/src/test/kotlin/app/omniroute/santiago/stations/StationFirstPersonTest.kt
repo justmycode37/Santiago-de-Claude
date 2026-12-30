@@ -26,7 +26,7 @@ class StationFirstPersonTest {
     private val p3 = Endpoint.Stop(StopRef("0000001", "3"))
     private val entrance = Endpoint.Entrance("Station square")
 
-    private fun route(a: Endpoint, b: Endpoint, p: Prefs = prefs) = requireNotNull(StationRouter.route(F, a, b, p))
+    private fun route(a: Endpoint, b: Endpoint, p: Prefs = prefs) = requireNotNull(F.rules.route(a, b, p))
 
     private fun near(a: Double, b: Double, eps: Double = 1e-6) = assertEquals(b, a, eps)
 

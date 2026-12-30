@@ -6,23 +6,9 @@ import { askSensor, compassNow, onCompass, type OrientationLike } from './compas
 import { stationFrame, type Frame } from './geo.ts';
 import { nowMs } from './now.ts';
 import { swissDate } from './swiss-time.ts';
-export interface IndoorLevel {
-  id: number;
-  h: number;
-  sh: number;
-  name: string;
-}
+import { prepare } from './station-route.ts';
+import * as wire from './station-wire.ts';
 export type IndoorLandmarkKind = 'platform' | 'sector' | 'exit' | 'passage' | 'shop' | 'amenity' | 'prop';
-export interface IndoorLandmark {
-  li: number;
-  x: number;
-  y: number;
-  kind: IndoorLandmarkKind;
-  text: string;
-  extra: string;
-  node?: number;
-  group?: string;
-}
 export interface IndoorModelOptions {
   date?: string | null;
 }
@@ -86,8 +72,9 @@ export interface IndoorSighting {
   strength?: number | null;
 }
 export interface IndoorPrior {
-  li?: number | null;
   level?: number | null;
+  /** Anywhere on the platform the place is on: that is all one knows of who got off a train. */
+  along?: boolean;
   x?: number;
   y?: number;
   r?: number;
@@ -133,7 +120,6 @@ export interface IndoorCheckpoint {
   lon?: number | null;
   lat?: number;
   level?: number | null;
-  li?: number;
   mode?: string;
 }
 export interface IndoorLogData {
@@ -205,17 +191,9 @@ export interface IndoorParts {
   Sensors: IndoorCtor<[filter: IndoorFilter, opts?: IndoorSensorsOptions], IndoorSensors>;
   Recorder: IndoorCtor<[meta?: IndoorLogMeta], IndoorRecorder>;
 }
-const KIND: StationEdgeKind[] = ['walk', 'stairs', 'escalator', 'elevator', 'ramp'],
-  KIND_ID = { walk: 0, stairs: 1, escalator: 2, elevator: 3, ramp: 4 };
-const F_INDOOR = 1,
-  F_ONEWAY = 2,
-  F_NOT_STEPFREE = 4,
-  F_OUTDOOR = 8;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v)),
   now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
 const angDiff = (a: number, b: number) => ((a - b + 540) % 360) - 180;
-const isClosed = (c: StationClosure | null | undefined, today?: string | null) =>
-  !!c && (!c.from || c.from <= (today || swissDate(nowMs()))) && (!c.until || (today || swissDate(nowMs())) < c.until);
 const ctor = <A extends unknown[], T extends object>(Cls: new (...a: A) => T) =>
   Object.assign(
     function (...a: A) {
@@ -223,160 +201,22 @@ const ctor = <A extends unknown[], T extends object>(Cls: new (...a: A) => T) =>
     },
     { prototype: Cls.prototype },
   ) as unknown as IndoorCtor<A, T>;
-function landmarksOf(m: StationModel, M: ModelImpl, today: string | null): IndoorLandmark[] {
-  const out: IndoorLandmark[] = [],
-    add = (
-      lv: number,
-      [x, y]: XY,
-      kind: IndoorLandmarkKind,
-      text: string,
-      extra = '',
-      more?: Partial<IndoorLandmark>,
-    ) => out.push({ li: M.floorOf(lv), x, y, kind, text, extra, ...more });
-  const centre = (r: XY[]): XY => {
-    const [a, cx, cy] = r.reduce(
-      ([a, cx, cy], [x, y], i) => {
-        const [px, py] = r[(i || r.length) - 1],
-          f = px * y - x * py;
-        return [a + f, cx + (px + x) * f, cy + (py + y) * f];
-      },
-      [0, 0, 0],
-    );
-    return a ? [cx / (3 * a), cy / (3 * a)] : r[0];
-  };
-  const openStops = (m.stops || []).filter((s) => s.ref && !isClosed(s.closed, today)),
-    signs = (m.props || []).filter((p) => p.kind === 'sector-sign');
-  openStops.forEach((s) => add(s.level, s.xy, 'platform', String(s.ref), s.mode || '', { node: s.node }));
-  signs.forEach((p) =>
-    add(p.level, p.xy, 'sector', `${p.ref}:${String(p.name || '').replace(/[^A-Z]/gi, '')}`, p.mount || ''),
-  );
-  if (!signs.length)
-    (m.sectors || []).forEach((s) =>
-      add(
-        openStops.find((o) => String(o.ref) === String(s.ref))?.level || 0,
-        s.xy,
-        'sector',
-        `${s.ref}:${s.name}`,
-        'centre',
-      ),
-    );
-  (m.entrances || []).forEach((e) => e.name && !isClosed(e.closed, today) && add(e.level, e.xy, 'exit', e.name));
-  (m.areas || []).forEach((a, ai) => {
-    if (!a.name || a.kind === 'platform' || isClosed(a.closed, today)) return;
-    const c = centre(a.ring),
-      kind: IndoorLandmarkKind = a.kind === 'room' ? 'shop' : 'passage',
-      pts: XY[] = [c];
-    if (kind === 'passage')
-      for (const [vx, vy] of a.ring) {
-        const q: XY = [vx + (c[0] - vx) / 3, vy + (c[1] - vy) / 3];
-        if (pts.length < 12 && pts.every((r) => Math.hypot(r[0] - q[0], r[1] - q[1]) >= 25)) pts.push(q);
-      }
-    pts.forEach((q) => add(a.level, q, kind, a.name!, a.kind, { group: `area:${ai}` }));
-  });
-  (m.pois || []).forEach((p) => p.name && add(p.level, p.xy, 'amenity', p.name, p.kind));
-  (m.props || []).forEach(
-    (p) =>
-      ['clock', 'ticket-machine', 'meeting-point'].includes(p.kind) && add(p.level, p.xy, 'prop', p.name || '', p.kind),
-  );
-  return out;
-}
-interface ModelImpl {
-  raw: StationModel;
-  key: string;
-  name: string;
-  uics: string[];
-  origin: LngLat;
-  frame: Frame;
-  levels: IndoorLevel[];
-  levelIndex: Map<number, number>;
-  n: number;
-  x: Float64Array;
-  y: Float64Array;
-  li: Int16Array;
-  z: Float64Array;
-  ne: number;
-  ea: Int32Array;
-  eb: Int32Array;
-  ek: Int8Array;
-  ef: Int8Array;
-  elen: Float64Array;
-  ebear: Float64Array;
-  landmarks: IndoorLandmark[];
-}
+/** A station on a day. The rules have its ways, its floors and what its signs can name. */
 class ModelImpl {
+  readonly raw: StationModel;
+  readonly day: string;
+  private frame: Frame;
   constructor(m: StationModel, opts: IndoorModelOptions = {}) {
-    const levels = m.levels
-      .slice()
-      .sort((a, b) => a.id - b.id)
-      .map((l) => ({ id: l.id, h: l.z, sh: l.sh ?? 0.5, name: l.name || '' }));
-    const today = opts.date || null,
-      nodes = m.graph.nodes,
-      n = nodes.length,
-      edges = m.graph.edges.filter((e) => !isClosed(e.closed, today)),
-      ne = edges.length;
-    Object.assign(this, {
-      raw: m,
-      key: m.key,
-      name: m.name,
-      uics: m.uics || [],
-      origin: m.origin,
-      frame: stationFrame(m.origin),
-      levels,
-      levelIndex: new Map(levels.map((l, i) => [l.id, i])),
-      n,
-      ne,
-      x: new Float64Array(n),
-      y: new Float64Array(n),
-      z: new Float64Array(n),
-      li: new Int16Array(n),
-      ea: new Int32Array(ne),
-      eb: new Int32Array(ne),
-      ek: new Int8Array(ne),
-      ef: new Int8Array(ne),
-      elen: new Float64Array(ne),
-      ebear: new Float64Array(ne),
-    });
-    nodes.forEach(
-      ([x, y, level], i) =>
-        ([this.x[i], this.y[i], this.z[i], this.li[i]] = [x, y, this.zOf(level), this.floorOf(level)]),
-    );
-    edges.forEach((E, e) => {
-      const a = E.a,
-        c = E.b,
-        k = KIND_ID[E.kind] ?? 0,
-        dx = this.x[c] - this.x[a],
-        dy = this.y[c] - this.y[a];
-      const f =
-        (E.outdoor ? F_OUTDOOR : F_INDOOR) |
-        (E.oneway ? F_ONEWAY : 0) |
-        (k === 1 || k === 2 || E.wheelchair === false ? F_NOT_STEPFREE : 0);
-      [this.ea[e], this.eb[e], this.ek[e], this.ef[e], this.elen[e], this.ebear[e]] = [
-        a,
-        c,
-        k,
-        f,
-        Math.max(
-          0.05,
-          k === 3 ? 0.05 : Math.hypot(E.len ?? Math.hypot(dx, dy), k === 1 || k === 4 ? this.z[c] - this.z[a] : 0),
-        ),
-        ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360,
-      ];
-    });
-    this.landmarks = landmarksOf(m, this, today);
+    [this.raw, this.day, this.frame] = [m, opts.date || swissDate(nowMs()), stationFrame(m.origin)];
   }
-  zOf(level: number) {
-    const L = this.levels,
-      i = L.findIndex((l) => level <= l.id),
-      end = i === 0 ? L[0] : L[L.length - 1];
-    return i <= 0
-      ? end.h + (level - end.id) * 4.5
-      : L[i - 1].h + ((L[i].h - L[i - 1].h) * (level - L[i - 1].id)) / (L[i].id - L[i - 1].id);
+  /** Its number at the rules; null: they cannot read it. */
+  get station(): number | null {
+    return prepare(this.raw)?.id ?? null;
   }
-  floorOf(level: number) {
-    return this.levels.reduce((b, l, i) => (Math.abs(l.id - level) < Math.abs(this.levels[b].id - level) ? i : b), 0);
-  }
-  levelId(li: number) {
-    return this.levels[li]?.id ?? null;
+  /** Metres outside of the station. */
+  outside(x: number, y: number): number | null {
+    const [ask, station] = [rulesNow(), this.station];
+    return ask && station ? wire.outside(ask, { station, x, y }) : null;
   }
   toLngLat(x: number, y: number): LngLat {
     return this.frame.toLL(x, y);
@@ -391,6 +231,7 @@ type FilterReply = (IndoorEstimateUnknown | Omit<IndoorEstimateTracking, 'lon' |
 };
 type Snapshot = Record<'e' | 's' | 'd' | 'k' | 'hb' | 'bo' | 'ride' | 'w', number[]>;
 
+const indoor = <T>(question: object) => rulesNow()?.<T>('indoor', question);
 // One native filter per open station. Sensor handles and the local map projection stay here.
 class FilterImpl {
   private id?: number;
@@ -418,7 +259,7 @@ class FilterImpl {
     this.listeners.clear();
     this.last = { state: 'unknown', confident: false };
     this.initialised = false;
-    if (this.id !== undefined) rulesNow()?.('indoor', { close: this.id });
+    if (this.id !== undefined) indoor({ close: this.id });
     this.id = undefined;
   }
 
@@ -426,21 +267,8 @@ class FilterImpl {
     const ask = rulesNow();
     if (!ask || this.closed) return this.last;
     if (this.id === undefined) {
-      const m = this.M;
-      const model = {
-        levels: m.levels.map((l) => [l.id, l.h, l.sh]),
-        nodes: Array.from({ length: m.n }, (_, n) => [m.x[n], m.y[n], m.z[n], m.li[n]]),
-        edges: Array.from({ length: m.ne }, (_, e) => [
-          m.ea[e],
-          m.eb[e],
-          m.ek[e],
-          !!(m.ef[e] & F_ONEWAY),
-          !!(m.ef[e] & F_INDOOR),
-          m.elen[e],
-          m.ebear[e],
-        ]),
-      };
-      const id = ask<number | null>('indoor', { open: { model, options: this.options } });
+      const { station, day } = this.M;
+      const id = station && ask<number | null>('indoor', { open: { station, day, options: this.options } });
       if (id == null) return this.last;
       this.id = id;
     }
@@ -482,20 +310,18 @@ class FilterImpl {
     return this.event('gps', { t, x, y, acc });
   }
   prior(ev: IndoorPrior) {
-    const li = ev.li ?? (ev.level != null ? this.M.levelIndex.get(ev.level) : undefined);
+    const { level, r, along } = ev;
     const [x, y] = ev.lon != null && ev.lat != null ? this.M.fromLngLat(ev.lon, ev.lat) : [ev.x, ev.y];
-    return this.event('prior', { li, x, y, r: ev.r });
+    return this.event('prior', { level, x, y, r, along });
   }
   estimate() {
     return this.last;
   }
   cloud(max = 400): IndoorParticle[] {
-    return this.id === undefined
-      ? []
-      : (rulesNow()?.<IndoorParticle[]>('indoor', { cloud: { id: this.id, max } }) ?? []);
+    return this.id === undefined ? [] : (indoor<IndoorParticle[]>({ cloud: { id: this.id, max } }) ?? []);
   }
   snapshot() {
-    return this.id === undefined ? undefined : rulesNow()?.<Snapshot>('indoor', { snapshot: this.id });
+    return this.id === undefined ? undefined : indoor<Snapshot>({ snapshot: this.id });
   }
 }
 interface SensorsImpl {
@@ -719,13 +545,12 @@ function replay(log: IndoorLog, model: IndoorModel, opts: IndoorReplayOptions = 
                           : null;
       if (type === 'checkpoint' || type === 'truth') {
         const e = f.estimate(),
-          li = d.level != null ? model.levelIndex.get(d.level) : d.li,
           [x, y] = d.lon != null ? model.fromLngLat(d.lon, d.lat!) : [d.x!, d.y!];
         out.checkpoints.push({
           t,
           d: e.state === 'tracking' ? Math.hypot(e.x - x, e.y - y) : null,
-          levelOk: e.li === li,
-          prob: e.levelProbs ? e.levelProbs[model.levelId(li!)!] || 0 : 0,
+          levelOk: e.state === 'tracking' && e.level === d.level,
+          prob: (d.level != null && e.levelProbs?.[d.level]) || 0,
           est: e,
         });
       }
@@ -757,9 +582,6 @@ export const INDOORLOC = {
   Recorder: ctor(RecorderImpl) as IndoorParts['Recorder'],
   replay,
   load,
-  isClosed,
-  KIND,
-  flags: { F_INDOOR, F_ONEWAY, F_NOT_STEPFREE, F_OUTDOOR },
   pushPressure: (hPa: number): boolean =>
     typeof window !== 'undefined' && window.dispatchEvent(new CustomEvent('indoorloc:pressure', { detail: { hPa } })),
 };

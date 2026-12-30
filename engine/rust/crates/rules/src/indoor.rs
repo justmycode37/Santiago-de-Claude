@@ -4,12 +4,14 @@
 mod evidence;
 mod model;
 mod motion;
+mod survey;
 
 use model::{Graph, Model, Place, Position};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
+pub(crate) use survey::Survey;
 
 /// A parked station may be resumed only during the same short visit.
 /// Timers reclaim resources, but suspension can delay a callback past this deadline.
@@ -29,7 +31,8 @@ pub(crate) enum Question {
 
 #[derive(Deserialize)]
 pub(crate) struct Open {
-    model: Graph,
+    station: u64,
+    day: String,
     #[serde(default)]
     options: Options,
 }
@@ -86,7 +89,12 @@ pub(crate) struct Event {
     x: Option<f64>,
     y: Option<f64>,
     li: Option<usize>,
+    /// A level in the place of `li`.
+    level: Option<f64>,
     levels: Option<Vec<usize>>,
+    /// Anywhere on the platform that place is on.
+    #[serde(default)]
+    along: bool,
     r: Option<f64>,
     places: Option<Vec<Place>>,
     length: Option<f64>,
@@ -184,7 +192,9 @@ impl Question {
         };
         match self {
             Self::Open(open) => {
-                let Some(filter) = Filter::new(*open) else { return Value::Null };
+                let Some(station) = crate::ways::get(open.station) else { return Value::Null };
+                let graph = station.survey(&open.day).graph.clone();
+                let Some(filter) = Filter::new(graph, open.options) else { return Value::Null };
                 json!(sessions().insert(filter))
             }
             Self::Retain { elapsed_ms, same_station, limit_ms } => {
@@ -245,8 +255,8 @@ struct Filter {
 }
 
 impl Filter {
-    fn new(Open { model, options }: Open) -> Option<Self> {
-        let model = Model::new(model)?;
+    fn new(graph: Graph, options: Options) -> Option<Self> {
+        let model = Model::new(graph)?;
         let n = options.particles;
         if !(1..=20_000).contains(&n) {
             return None;

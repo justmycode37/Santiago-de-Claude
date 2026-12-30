@@ -49,7 +49,7 @@ class StationLevelsTest {
             model.areas
                 .filter { it.kind == Station3D.AreaKind.ROOM }
                 .map { a -> StationSolid.Room(a.level, model.z(a.level), a.ring, a.name, "shop", 2.4) }
-        val tracks = model.tracks.map { t -> StationSolid.Track(model.z(t.level) - 1.1, t.line, t.kind) }
+        val tracks = model.tracks.map { t -> StationSolid.Track(model.z(t.level) - 1.1, t.line, t.kind, t.level) }
         val solid =
             StationSolid(
                 key = model.key,
@@ -64,41 +64,17 @@ class StationLevelsTest {
                 labels = emptyList(),
                 shell = emptyList(),
                 attribution = emptyList(),
+                offered = listOf(-1.0, 0.0, 1.0),
             )
         return model to solid
     }
 
     @Test
-    fun levelNumbersMatchIosStationExceptionsAndFormatUnicodeMinus() {
-        assertEquals(-4.0, LevelNumbers.display("zurich", -5.0), 1e-6)
-        assertEquals(-3.0, LevelNumbers.display("zurich", -4.0), 1e-6)
-        assertEquals(-2.0, LevelNumbers.display("zurich", -3.0), 1e-6)
-        assertEquals(-1.0, LevelNumbers.display("zurich", -1.0), 1e-6)
-        assertEquals(-1.0, LevelNumbers.display("langenthal", -3.0), 1e-6)
-        assertEquals(-1.0, LevelNumbers.display("langenthal", -2.0), 1e-6)
-        assertEquals(-1.0, LevelNumbers.display("lugano", -2.0), 1e-6)
+    fun levelTagsHaveATypographicMinus() {
         assertEquals("0", LevelNumbers.tag(-0.0))
         assertEquals("−1", LevelNumbers.tag(-1.0))
         assertEquals("−4", LevelNumbers.tag(-4.0))
         assertEquals("0.5", LevelNumbers.tag(0.5))
-    }
-
-    @Test
-    fun numberedFloorsDisambiguatesSharedDisplayLevelsByNearestNode() {
-        val nodes = listOf(XYL(-20.0, 0.0, -3.0), XYL(40.0, 0.0, -2.0), XYL(0.0, 0.0, 0.0))
-        val numbered = NumberedFloors("langenthal", listOf(-3.0, -2.0, 0.0), graphNodes = nodes)
-        assertEquals(-3.0, numbered.floorId(-1.0, XY(-18.0, 1.0))!!, 1e-6)
-        assertEquals(-2.0, numbered.floorId(-1.0, XY(38.0, 0.0))!!, 1e-6)
-        assertEquals(0.0, numbered.floorId(0.0, XY(0.0, 0.0))!!, 1e-6)
-    }
-
-    @Test
-    fun hardbrueckeFixupAppliesOnlyNearHardbruecke() {
-        assertEquals(0.0, HardbrueckeLevels.fixLevel(1.0, 47.38518, 8.51727), 1e-6)
-        assertEquals(1.0, HardbrueckeLevels.fixLevel(2.0, 47.38520, 8.51730), 1e-6)
-        assertEquals(-1.0, HardbrueckeLevels.fixLevel(-1.0, 47.38518, 8.51727), 1e-6)
-        // Bern HB must not be shifted.
-        assertEquals(1.0, HardbrueckeLevels.fixLevel(1.0, 46.9488, 7.4391), 1e-6)
     }
 
     @Test

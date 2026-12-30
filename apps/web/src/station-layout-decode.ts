@@ -15,9 +15,8 @@ const notes = {
 };
 
 export function decodeLayout(rules: Rules, text: string, key: string): { model: StationModel; solid: StationSolid } {
-  const pair: { model: StationModel & { layout: (keyof typeof notes)[] }; solid: StationSolid } = JSON.parse(
-    file(rules, { kind: 'layout', key, text }),
-  );
+  type Pair = { model: StationModel & { layout: (keyof typeof notes)[] }; solid: StationSolid };
+  const pair = file<Pair>(rules, { kind: 'layout', key, text });
   pair.model.layoutNote = pair.model.layout.map((tag) => notes[tag]).join(' · ');
   return pair;
 }
@@ -28,7 +27,7 @@ export function stationFile<T extends 'model' | 'solid'>(
   key: string,
   kind: T,
 ): T extends 'model' ? StationModel : StationSolid {
-  return JSON.parse(file(rules, { kind, key, text }));
+  return file(rules, { kind, key, text });
 }
 
 export async function stationText(url: string, low = false): Promise<string> {

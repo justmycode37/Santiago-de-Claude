@@ -94,7 +94,7 @@ private constructor(
                 for (t in model.tracks) tracks.put(track(t.level, t.line))
                 val fallback = JSONArray()
                 if (model.tracks.none { it.line.size >= 2 }) {
-                    for (t in solid.tracks) fallback.put(track(solid.nearestLevel(t.z + 1.1), t.line))
+                    for (t in solid.tracks) fallback.put(track(t.level, t.line))
                 }
                 val platforms = JSONArray()
                 val surface = JSONArray()

@@ -102,7 +102,7 @@ nonisolated extension StationWorldBuilder {
     private mutating func tracks() {
         let ts = plan.shownTracks
         for t in ts {
-            let tram = t.kind == "tram", lv = plan.trackLevel(t), under = lv < 0 && !tram
+            let tram = t.kind == "tram", lv = t.level, under = lv < 0 && !tram
             let railH: Float = tram ? 0.03 : plan.solid.trackBedDepths[Int(lv.rounded())] != nil ? 0.15 : 0.17
             let ceil = Float(plan.z(lv) + max(Self.trackCeiling, plan.roomHeight(lv) + 0.3))
             func flat(
@@ -163,7 +163,7 @@ nonisolated extension StationWorldBuilder {
         }
         for lv in plan.levels where plan.onLevel(lv.id) && plan.trackLevels.contains(lv.id) {
             let near = plan.tracks(on: lv.id)
-            if lv.id < 0, ts.contains(where: { $0.kind != "tram" && plan.railLevel($0.z) == lv.id }) {
+            if lv.id < 0, ts.contains(where: { $0.kind != "tram" && $0.level == lv.id }) {
                 let h = plan.roomHeight(lv.id)
                 for r in plan.edgeRuns(lv.id, where: { near.isNear($0, within: 4.5) }) { strip(
                     r,

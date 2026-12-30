@@ -23,13 +23,15 @@ nonisolated extension StationRouter {
     enum Endpoint: Hashable, Sendable {
         /// A platform (the whole of it, or the sectors / point it names); `fallback` is used when the model has no
         /// such stop.
-        case stop(StopRef, fallback: XY? = nil, level: Double? = nil)
+        case stop(StopRef, fallback: XY? = nil, level: Double? = nil, number: Double? = nil)
         case node(Int)
         /// Already matched to a walkable edge. Do not project onto a parallel path or another floor again.
         case matched(edge: Int, share: Double)
         case entrance(String)
         /// A free position, on a level when it is known (else outdoor street level is preferred).
         case position(XY, level: Double?)
+        /// A bay without a name: that stop's nearest to a place, no further from it than `tolerance` metres. `number`: that of its floor.
+        case bay(XY, uic: String, tolerance: Double, number: Double?)
     }
 
     /// The journey settings the router reads; the stricter ones imply the others (wheelchair → stepFree → the rest).
@@ -41,6 +43,8 @@ nonisolated extension StationRouter {
         var walkKmh = 4.7
         /// The day closures are evaluated for, "YYYY-MM-DD"; nil = today in Switzerland.
         var day: String?
+        /// Its time counts for a journey: only from the stops that are meant, not from another place near them.
+        var timed = false
         init(stepFree: Bool = false, fewerStairs: Bool = false, noEscalators: Bool = false, wheelchair: Bool = false,
              walkKmh: Double = 4.7, day: String? = nil)
         {
@@ -171,5 +175,33 @@ nonisolated extension StationRouter {
         var best: String
         var sectors: [SectorTime]
         var spreadSeconds: Int
+    }
+}
+
+nonisolated extension StationRouter.Endpoint: Encodable {
+    private enum Key: CodingKey { case node, entrance, stop, xy, level, number, edge, s, uic, tolerance }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Key.self)
+        switch self {
+        case .node(let n): try c.encode(n, forKey: .node)
+        case .matched(let edge, let share):
+            try c.encode(edge, forKey: .edge)
+            try c.encode(share, forKey: .s)
+        case .entrance(let name): try c.encode(name, forKey: .entrance)
+        case .stop(let ref, let xy, let level, let number):
+            try c.encode(ref, forKey: .stop)
+            try c.encodeIfPresent(xy, forKey: .xy)
+            try c.encodeIfPresent(level, forKey: .level)
+            try c.encodeIfPresent(number, forKey: .number)
+        case .position(let xy, let level):
+            try c.encode(xy, forKey: .xy)
+            try c.encodeIfPresent(level, forKey: .level)
+        case .bay(let xy, let uic, let tolerance, let number):
+            try c.encode(xy, forKey: .xy)
+            try c.encode(uic, forKey: .uic)
+            try c.encode(tolerance, forKey: .tolerance)
+            try c.encodeIfPresent(number, forKey: .number)
+        }
     }
 }

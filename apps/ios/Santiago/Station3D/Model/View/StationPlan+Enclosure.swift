@@ -58,7 +58,7 @@ nonisolated extension StationPlan {
                 }.map(\.line)
                 floor.measured = (solid.inside?.walls ?? []).filter { $0.level == id && lineIn($0.line) }.map(\.line)
                 floor.fills = (solid.inside?.fills ?? []).filter { $0.level == id && lineIn($0.ring) }.map(\.ring)
-                floor.tracks = solid.tracks.filter { trackLevel($0) == id }.map(\.line)
+                floor.tracks = solid.tracks.filter { $0.level == id }.map(\.line)
                 for (i, pin) in solid.pins.enumerated() where pin.level == id && isShown(XY(pin.x, pin.y)) {
                     floor.pins.append(.init(i: i, at: XY(pin.x, pin.y)))
                 }

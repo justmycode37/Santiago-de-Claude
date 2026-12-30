@@ -52,11 +52,13 @@ nonisolated extension JourneyStations {
         // (the time for a change moves with every delay, and the way through the station does not depend on it)
         whole.clearLimitS()
         let st = t.steps[i]
+        var prefs = prefs(st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) })
+        prefs.timed = true
         return StationAsk(
             station: ends.key,
             from: ends.from,
             to: ends.to,
-            prefs: prefs(st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) }),
+            prefs: prefs,
             whole: whole,
             toPlace: st.kind == .walk && (st.isFinal || st.via == .to),
             fromPlace: st.prevRide == nil || st.via == .from

@@ -74,7 +74,7 @@ for (const name of ['bern', 'zurich', 'basel']) {
         return d(l) < d(best) ? l : best;
       }).id;
     const build = (detail: 'firstPerson' | 'levels' | 'overview') =>
-      stationArchitecture(rules, m, solid, [], detail, (id) => StationRoute.z(m, id), level, all, all, all);
+      stationArchitecture(rules, m, solid, [], detail, (id) => StationRoute.z(m, id), all, all, all);
     const overview = build('overview'),
       eye = build('firstPerson'),
       levels = build('levels');

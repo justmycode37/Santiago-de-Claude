@@ -95,8 +95,8 @@ class IndoorStation internal constructor(val session: IndoorSession) {
         refresh()
     }
 
-    fun journeyStart(ref: String) {
-        synchronized(lock) { session.journeyStart(ref, now()) }
+    fun journeyStart(route: StationRouter.Route) {
+        synchronized(lock) { session.journeyStart(route, now()) }
         refresh()
     }
 
@@ -141,7 +141,7 @@ fun rememberIndoorStation(model: Station3D.Model?, key: String?, day: String?): 
                 // Take ownership before switching back to Main so cancellation cannot leak a filter.
                 if (loaded == null)
                     withContext(Dispatchers.Default) {
-                        loaded = IndoorSession(IndoorModel.of(model, date))
+                        loaded = IndoorSession(IndoorModel(model, date))
                     }
                 val ready = loaded?.takeIf { it.filter.available } ?: return@repeatOnLifecycle
                 station = IndoorStation(ready).also { it.refresh() }

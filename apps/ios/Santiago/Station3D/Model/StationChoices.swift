@@ -49,10 +49,11 @@ nonisolated struct StationChoices: Sendable {
     private var groups: [Group] = []
 
     init(_ m: Station3D.Model, day: String?) {
-        let day = day ?? StationRouter.today()
-        func open(_ c: Station3D.Closure?) -> Bool {
-            !(c?.active(on: day) ?? false)
+        let closed = m.opened?.closures(on: day) ?? .init()
+        func open<T>(_ all: [T], but closed: Set<Int>) -> [T] {
+            all.indices.filter { !closed.contains($0) }.map { all[$0] }
         }
+        let stops = open(m.stops, but: closed.stops)
         func byText(_ a: String, _ b: String) -> Bool {
             a.localizedStandardCompare(b) == .orderedAscending
         }
@@ -62,8 +63,8 @@ nonisolated struct StationChoices: Sendable {
             for x in items { if let i = at[key(x)] { out[i] = x } else { at[key(x)] = out.count; out.append(x) } }
             return out
         }
-        let exits = unique(m.entrances.filter { !$0.name.isEmpty && open($0.closed) }) { $0.name }
-        let platforms = unique(m.stops.filter { $0.mode == "train" && !$0.ref.isEmpty && open($0.closed) }) { $0.ref }
+        let exits = unique(open(m.entrances, but: closed.entrances).filter { !$0.name.isEmpty }) { $0.name }
+        let platforms = unique(stops.filter { $0.mode == "train" && !$0.ref.isEmpty }) { $0.ref }
             .sorted { byText(
                 $0.ref,
                 $1.ref
@@ -95,7 +96,7 @@ nonisolated struct StationChoices: Sendable {
         }))
 
         var poles: [String: [Station3D.Stop]] = [:], order: [String] = []
-        for s in m.stops where s.mode != "train" && open(s.closed) {
+        for s in stops where s.mode != "train" {
             let k = "\(s.mode)|\(s.ref)|\(s.name)"
             if poles[k] == nil { order.append(k) }
             poles[k, default: []].append(s)

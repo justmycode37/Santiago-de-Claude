@@ -62,8 +62,7 @@ class StationArchitectureTest {
             }};
             """
                 .trimIndent()
-        val model =
-            StationScript.model(org.json.JSONObject(StationScript.payload(script)).getJSONObject("test").toString())
+        val model = StationScript.model(StationScript.payload(script).getJSONObject("test").toString())
         assertEquals("schematic", model.layoutNote)
         // -0.0 must canonicalize to +0.0 so boxed Double Map/Set lookups match 0.0
         val lv0 = model.levels.first { it.id == 0.0 }.id
@@ -118,12 +117,12 @@ class StationArchitectureTest {
             }};
             """
                 .trimIndent()
-        val solid =
-            StationScript.solid(org.json.JSONObject(StationScript.payload(script)).getJSONObject("lay").toString())
+        val solid = StationScript.solid(StationScript.payload(script).getJSONObject("lay").toString())
         assertEquals(0.7, solid.trackBedDepths[-4.0]!!, 1e-9)
         assertEquals(0.9, solid.trackBedDepths[0.0]!!, 1e-9)
         assertEquals(1, solid.shell[0].holes.size) // 2-point degenerate hole dropped
         assertEquals(4, solid.shell[0].holes[0].size)
+        assertEquals(-4.0, solid.tracks[0].level, 0.0) // 0.7 m under its platform
         assertNotNull(solid.av)
         assertEquals(5.4, solid.av!!.pillars[0].top!!, 1e-9)
         assertEquals(0.0.toRawBits(), solid.av!!.pillars[0].level.toRawBits())
@@ -219,11 +218,13 @@ class StationArchitectureTest {
                     -14.9,
                     listOf(XY(0.0, 110.0), XY(40.0, 110.0)),
                     null,
+                    -4.0,
                 ), // custom 0.7 m below -4 (-14.2)
                 StationSolid.Track(
                     -17.1,
                     listOf(XY(0.0, 10.0), XY(40.0, 10.0)),
                     null,
+                    -5.0,
                 ), // default 1.1 m below -5 (-16.0)
                 StationSolid.Track(0.0, listOf(XY(200.0, 10.0), XY(230.0, 10.0)), "tram"), // tram runs on floor 0
             )
@@ -238,9 +239,7 @@ class StationArchitectureTest {
         assertEquals(2.15, arch.roomHeight(-0.5), 1e-6)
         assertEquals(3.4, arch.roomHeight(0.0), 1e-6)
 
-        assertEquals(-4.0, arch.trackLevel(tracks[0]), 1e-9)
-        assertEquals(-5.0, arch.trackLevel(tracks[1]), 1e-9)
-        assertEquals(0.0, arch.trackLevel(tracks[2]), 1e-9)
+        assertEquals(setOf(-4.0, -5.0), arch.trackLevels)
         assertEquals(1.2, arch.slabT(-4.0), 1e-9)
         assertEquals(StationArch.SLAB_T, arch.slabT(0.0), 1e-9)
     }
@@ -761,8 +760,7 @@ class StationArchitectureTest {
         // Route mesh (tube + floorLine)
         val fModel = StationRouterTest.F
         val r =
-            StationRouter.route(
-                fModel,
+            fModel.rules.route(
                 Endpoint.Entrance("Station square"),
                 Endpoint.Stop(StopRef("0000001", "1")),
                 Prefs(day = StationRouterTest.DAY),
@@ -1046,8 +1044,7 @@ class StationArchitectureTest {
                 // to platform 8)
                 val probeRoute =
                     requireNotNull(
-                        StationRouter.route(
-                            model,
+                        model.rules.route(
                             Endpoint.Position(XY(-5.0, 18.0), 0.0),
                             Endpoint.Stop(StopRef("8507000", "8")),
                             Prefs(stepFree = true, day = "2026-12-17"),

@@ -108,6 +108,7 @@ impl Stations {
                 })
                 .as_ref()?;
             let prefs = Prefs {
+                timed: false,
                 day: time::fmt_date(day),
                 walk_kmh: Some(f64::from(profile.speed_mps) * 3.6),
                 wheelchair: profile.wheelchair,

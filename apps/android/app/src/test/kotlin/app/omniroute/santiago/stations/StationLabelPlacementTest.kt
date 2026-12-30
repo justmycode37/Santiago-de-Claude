@@ -121,6 +121,7 @@ class StationLabelPlacementTest {
                 levels = levels,
                 stops = listOf(stop1, stop2, stop3),
                 graph = Station3D.Graph(pts, emptyList()),
+                heights = levels.heights(),
             )
         val solid =
             StationSolid(

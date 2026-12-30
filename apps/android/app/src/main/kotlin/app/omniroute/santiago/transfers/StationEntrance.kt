@@ -18,6 +18,7 @@ import kotlin.math.abs
  */
 internal class StationEntrance
 private constructor(
+    val entrance: Station3D.Entrance,
     val endpoint: StationRouter.Endpoint.Node,
     val section: StreetSection,
 ) {
@@ -60,20 +61,16 @@ private constructor(
                 if (cut <= 0 || cut >= points.lastIndex || cut !in walk.network.from..walk.network.to) continue
                 val floor = walk.getLevels(cut)
                 val at = model.toLocal(points[cut].lat, points[cut].lon)
-                val node =
-                    StationRouter.prepare(model)
-                        .rules
-                        .entrance(
-                            at,
-                            if (floor.hasLevel()) floor.level.toDouble() else null,
-                            day,
-                        ) ?: continue
+                val number = if (floor.hasLevel()) floor.level.toDouble() else null
+                val (entrance, node) =
+                    model.rules.entrance(StationRouter.Endpoint.Position(at, number = number), day) ?: continue
                 val retained = if (incoming) steps.take(i) else steps.drop(i)
                 // Street-only steps carry over. A second indoor section or a
                 // separate change of floor needs its original complete path.
                 if (!forViewer && retained.any { it.kind !in streetKinds }) continue
                 return StationEntrance(
-                    StationRouter.Endpoint.Node(node),
+                    entrance,
+                    node,
                     StreetSection(walk, points, incoming, cut, retained),
                 )
             }

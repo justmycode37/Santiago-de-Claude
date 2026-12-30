@@ -29,6 +29,7 @@ struct LevelStationTests {
             levels: try LevelTests.model("zurich").1.levels.filter { $0.id == 0 || $0.id == -1 }
         )
         s.slabs = [.init(level: 0, z: 0, rings: [[SIMD2(0, 0), SIMD2(40, 0), SIMD2(40, 40), SIMD2(0, 40)]])]
+        s = try StationScriptPayload.decode(Station3D.Solid.self, from: JSONEncoder().encode(s))
         #expect(StationLevels.offered(s).isEmpty)
     }
 
@@ -109,10 +110,7 @@ struct LevelStationTests {
             ("vevey", .bus, 0),
             ("stettbach", .tram, 0)
         ] {
-            let s = try await LevelWordsTests.scene(key), m = StationLevels.placed(
-                try LevelTests.model(key).0,
-                try LevelTests.model(key).1
-            ).model
+            let s = try await LevelWordsTests.scene(key), m = try LevelTests.model(key).0
             let stop = try #require(m.stops.first { $0.mode == mode.rawValue }, "\(key)"), at = m.toCoordinate(stop.xy)
             for label in ["1", "", stop.ref] { #expect(
                 s.level(of: mode, platform: label, at: at) == trains,

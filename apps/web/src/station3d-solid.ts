@@ -514,10 +514,7 @@ export async function open(opts: SolidOptions) {
     zOf = (level: number) => SR.z(model, level);
   const levelOfZ = (z: number) =>
     levels.reduce((best, l) => (Math.abs(l.z - z) < Math.abs(best.z - z) ? l : best), levels[0]).id;
-  const bedDepth = (level: number) => solid.trackBedDepths?.[level] ?? 1.1,
-    bedLevels = new Map(levels.map((l) => [Math.round((l.z - bedDepth(l.id)) * 100), l.id]));
-  const railLevel = (z: number) => bedLevels.get(Math.round(z * 100)) ?? levelOfZ(z + 1.1);
-  const trackLevel = (t: StationSolidTrack) => (t.kind === 'tram' ? levelOfZ(t.z) : railLevel(t.z));
+  const bedDepth = (level: number) => solid.trackBedDepths?.[level] ?? 1.1;
   const V = (x: number, y: number, z: number, lift = 0) => v3(x - cx, z * S + lift, -(y - cy));
   const dropGroup = (g: Grp | null): null => {
     if (g) {
@@ -902,7 +899,7 @@ export async function open(opts: SolidOptions) {
   let idxCache = new Map<string, WallIdx>(),
     boxCache = new Map<number, { ring: XY[]; box: Box4 }[]>();
   let wallIndex = new Map<number, WallIdx>(),
-    tunnelSides: { line: XY[]; z: number; h: number }[] = [];
+    tunnelSides: { line: XY[]; level: number; z: number; h: number }[] = [];
   function setFocus() {
     if (showAll || !route || route.same) return void (focus = null);
     const lv = new Set<number>(),
@@ -930,7 +927,7 @@ export async function open(opts: SolidOptions) {
   const aroundIn = (ring: XY[]) => !focus || ring.some(([x, y]) => inBox4(x, y, focus!.around)),
     slabsAt = (lv: number) => solid.slabs.filter((s) => s.level === lv);
   const slabsIn = (lv: number) => solid.slabs.filter((s) => s.level === lv && lineIn(s.rings[0]));
-  const tracksIn = () => solid.tracks.filter((t) => !(focus && (!onLevel(trackLevel(t)) || !lineIn(t.line))));
+  const tracksIn = () => solid.tracks.filter((t) => !(focus && (!onLevel(t.level) || !lineIn(t.line))));
   const segList = (g: WallIdx | undefined) => (g ? Array.from({ length: g.size }, (_, i) => g.seg(i)) : []);
   const indexWalls = (lines: XY[][], owners?: number[]) => {
     const grid = new SegmentGrid(WCELL);
@@ -977,7 +974,7 @@ export async function open(opts: SolidOptions) {
       ];
     });
   const tracksOn = (level: number) =>
-    cachedIdx('t' + level, () => indexWalls(solid.tracks.filter((t) => trackLevel(t) === level).map((t) => t.line)));
+    cachedIdx('t' + level, () => indexWalls(solid.tracks.filter((t) => t.level === level).map((t) => t.line)));
   const edgesOn = (level: number) =>
     cachedIdx('e' + level, () => indexWalls(slabsAt(level).map((s) => ringLoop(s.rings[0]))));
   const onFloor = (level: number, x: number, y: number) =>
@@ -1042,7 +1039,6 @@ export async function open(opts: SolidOptions) {
       route?.points ?? [],
       pov ? 'firstPerson' : 'overview',
       zOf,
-      trackLevel,
       onLevel,
       lineIn,
       inBox,
@@ -1307,7 +1303,7 @@ export async function open(opts: SolidOptions) {
       beds: number[] = [],
       rails: number[] = [],
       tops: number[] = [],
-      sides: { line: XY[]; z: number; h: number }[] = [];
+      sides: typeof tunnelSides = [];
     const flat = (out: number[], ax: number, az: number, bx: number, bz: number, y: number, w: number) => {
       const L = Math.hypot(bx - ax, bz - az),
         sx = ((-(bz - az) / L) * w) / 2,
@@ -1349,7 +1345,7 @@ export async function open(opts: SolidOptions) {
     const ts = tracksIn();
     for (const t of ts) {
       const tram = t.kind === 'tram',
-        lvId = trackLevel(t),
+        lvId = t.level,
         under = lvId < 0 && !tram;
       const railH = tram ? 0.03 : solid.trackBedDepths?.[lvId] != null ? 0.15 : 0.17,
         ceil = zOf(lvId) * S + Math.max(TRACK_CEIL, roomHeight(lvId) + 0.3);
@@ -1381,13 +1377,13 @@ export async function open(opts: SolidOptions) {
           (mx, my, nx, ny) => !isOpen(mx + nx * sgn * 4.6, my + ny * sgn * 4.6),
           4.5 * sgn,
         ))
-          sides.push({ line, z: t.z, h: ceil - t.z * S });
+          sides.push({ line, level: lvId, z: t.z, h: ceil - t.z * S });
     }
     const drops: Geo[] = [],
       lines: Geo[] = [];
     for (const lv of levels)
       if (onLevel(lv.id)) {
-        if (lv.id < 0 && ts.some((t) => t.kind !== 'tram' && railLevel(t.z) === lv.id)) {
+        if (lv.id < 0 && ts.some((t) => t.kind !== 'tram' && t.level === lv.id)) {
           const h = roomHeight(lv.id),
             runs = edgeRuns(lv.id, (x, y) => nearIdx(tracksOn(lv.id), x, y, 4.5));
           if (runs.length)
@@ -1400,7 +1396,7 @@ export async function open(opts: SolidOptions) {
               ),
             );
         }
-        if (!solid.tracks.some((t) => t.kind !== 'tram' && railLevel(t.z) === lv.id)) continue;
+        if (!solid.tracks.some((t) => t.kind !== 'tram' && t.level === lv.id)) continue;
         for (const run of edgeRuns(lv.id, (x, y) => nearIdx(tracksOn(lv.id), x, y, 3.2)))
           for (let k = 0; k + 1 < run.length; k++) {
             const [ax, ay] = run[k],
@@ -4097,7 +4093,7 @@ export async function open(opts: SolidOptions) {
           (e) => Math.round(model.graph.nodes[e.a][2]) === level && Math.round(model.graph.nodes[e.b][2]) === level,
         )
         .map((e) => [model.graph.nodes[e.a], model.graph.nodes[e.b]]),
-      tunnel: tunnelSides.filter((t) => railLevel(t.z) === level).map((t) => t.line),
+      tunnel: tunnelSides.filter((t) => t.level === level).map((t) => t.line),
       conns: solid.connectors.flatMap((c) =>
         c.kind !== 'elevator' && c.pts.some((p) => levelOfZ(p[2]) === level)
           ? [{ kind: c.kind, pts: c.pts, width: c.width }]

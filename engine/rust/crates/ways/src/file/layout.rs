@@ -97,5 +97,10 @@ pub fn layout(mut pack: Value, uic: &str) -> Result<Value> {
         }
         rows(&mut drawing, "connectors")?.push(c);
     }
-    Ok(json!({"model":model(plan,&key)?,"solid":solid(drawing,&key)?}))
+    let stops = derived::place(uic, &mut plan, &mut drawing);
+    let mut plan = model(plan, &key)?;
+    if let Some(stops) = stops {
+        plan["stops"] = stops;
+    }
+    Ok(json!({"model":plan,"solid":solid(drawing,&key)?}))
 }

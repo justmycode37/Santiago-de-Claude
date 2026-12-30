@@ -29,7 +29,7 @@ class StationRouterTest {
     private val entrance = Endpoint.Entrance("Station square")
 
     private fun route(a: Endpoint, b: Endpoint, p: Prefs = prefs, m: Station3D.Model = F) =
-        assertNotNull(StationRouter.route(m, a, b, p)).let { StationRouter.route(m, a, b, p)!! }
+        assertNotNull(m.rules.route(a, b, p)).let { m.rules.route(a, b, p)!! }
 
     // MARK: Scripts and the model
 
@@ -37,7 +37,7 @@ class StationRouterTest {
     fun payloadOfAnAssignmentScript() {
         val js =
             "// comment = {not this}\n// another\n(window.X = window.X || {})[\"k\"] = {\"a\":\"} = {\",\"b\":[1,{\"c\":\"\\\"}\"}]};\n"
-        val obj = JSONObject(StationScript.payload(js))
+        val obj = StationScript.payload(js)
         assertEquals("} = {", obj["a"])
         assertEquals(2, obj.getJSONArray("b").length())
         assertEquals("\"}", obj.getJSONArray("b").getJSONObject(1).getString("c"))
@@ -45,7 +45,7 @@ class StationRouterTest {
 
     @Test
     fun payloadOfAnIndexScript() {
-        val obj = JSONObject(StationScript.payload("// Generated\nwindow.STATION3D_INDEX = {\"8507000\":\"bern\"};"))
+        val obj = StationScript.payload("// Generated\nwindow.STATION3D_INDEX = {\"8507000\":\"bern\"};")
         assertEquals("bern", obj.getString("8507000"))
         assertTrue(runCatching { StationScript.payload("var x = 3;") }.isFailure)
         assertTrue(runCatching { StationScript.payload("x = {\"a\": 1") }.isFailure)
@@ -74,20 +74,28 @@ class StationRouterTest {
                 listOf(XYL(0.0, 0.0, 0.0), XYL(0.0, 0.0, -1.0), XYL(10.0, 0.0, -1.0)),
                 listOf(Station3D.Edge(0, 1, "elevator"), Station3D.Edge(1, 2)),
             )
-        val rules = StationRules(F.copy(graph = graph, stops = listOf(bay)))
-        val hit = rules.snap(XY(2.0, 0.0), -1.0, DAY)
-        assertEquals(1, hit?.edge)
-        assertEquals(XYL(2.0, 0.0, -1.0), hit?.point)
+        val rules = F.copy(graph = graph, stops = listOf(bay)).open().rules
+        assertEquals(-1.0, rules.path(Endpoint.Position(XY(2.0, 0.0), number = -1.0), DAY))
+        assertNull(rules.path(Endpoint.Position(XY(2.0, 0.0), number = 0.0), DAY))
+        assertNull("nobody has opened a copy", F.copy().rules.path(Endpoint.Position(XY(2.0, 0.0), 0.0), DAY))
     }
 
     @Test
-    fun closureDays() {
-        val c = Station3D.Closure("2026-12-01", "2026-12-14")
-        assertFalse(c.active("2026-11-30"))
-        assertTrue(c.active("2026-12-01"))
-        assertTrue(c.active("2026-12-13"))
-        assertFalse(c.active("2026-12-14"))
-        assertTrue(Station3D.Closure().active("2030-01-01"))
+    fun floorsAreFoundByTheNumbersOnTheSigns() {
+        val dir = requireNotNull(stationsDir())
+        fun station(key: String) = StationScript.model(File(dir, "$key.js").readText(), key)
+        val zurich = station("zurich")
+        assertEquals(-4.0, zurich.levels.single { it.id == -5.0 }.number, 0.0)
+        val here = XY(0.0, 0.0)
+        // Platforms 31 to 34 are on −4 of the signs, which is the model's −5. Its −4 has platforms 41 to 44.
+        assertEquals(listOf(-5.0, -4.0), zurich.rules.floors(listOf(here to -4.0, here to -3.0)))
+        // Three floors of Langenthal have one number. The way that is there tells which.
+        val langenthal = station("langenthal")
+        for (level in listOf(-3.0, -2.0, -1.0)) {
+            val node = langenthal.graph.nodes.first { it.level == level }
+            assertEquals(listOf(level), langenthal.rules.floors(listOf(node.xy to -1.0)))
+        }
+        assertEquals(-17.0, zurich.z(-5.0), 3.0)
     }
 
     // MARK: The catalogue
@@ -175,16 +183,17 @@ class StationRouterTest {
         val edges = List(4) { i -> Station3D.Edge(i, i + 1, if (i == 3) "stairs" else "walk") }
         val model =
             Station3D.Model(
-                key = "hall",
-                name = "Hall",
-                levels = levels,
-                graph = Station3D.Graph(nodes, edges),
-                entrances =
-                    listOf(
-                        Station3D.Entrance("Start", 0.0, nodes.first().xy, 0),
-                        Station3D.Entrance("Finish", 1.0, nodes.last().xy, 4),
-                    ),
-            )
+                    key = "hall",
+                    name = "Hall",
+                    levels = levels,
+                    graph = Station3D.Graph(nodes, edges),
+                    entrances =
+                        listOf(
+                            Station3D.Entrance("Start", 0.0, nodes.first().xy, 0),
+                            Station3D.Entrance("Finish", 1.0, nodes.last().xy, 4),
+                        ),
+                )
+                .open()
         fun ring(x: Double, y: Double, r: Double, t: Double) = listOf(XY(x, y), XY(r, y), XY(r, t), XY(x, t), XY(x, y))
         val rings = listOf(ring(0.0, 0.0, 40.0, 20.0), ring(15.0, 7.0, 25.0, 13.0))
         val solid =
@@ -205,8 +214,8 @@ class StationRouterTest {
         val start = StationPoint.Entrance("Start")
         val finish = StationPoint.Entrance("Finish")
         fun visible(s: StationSolid) =
-            StationViewState.routeBetween(StationCatalog.Loaded(model, s), start, finish, prefs)!!
-        fun plain() = StationRouter.route(model, Endpoint.Entrance("Start"), Endpoint.Entrance("Finish"), prefs)!!
+            StationViewState.routeBetween(StationCatalog.Loaded(model.copy().open(s), s), start, finish, prefs)!!
+        fun plain() = model.rules.route(Endpoint.Entrance("Start"), Endpoint.Entrance("Finish"), prefs)!!
         val graph = plain()
         val drawn = visible(solid)
         assertFalse(graph.isLaid)
@@ -267,7 +276,7 @@ class StationRouterTest {
             assertEquals(
                 ref,
                 10,
-                StationRouter.route(F, entrance, Endpoint.Stop(StopRef("0000001", ref)), prefs)?.nodes?.last(),
+                F.rules.route(entrance, Endpoint.Stop(StopRef("0000001", ref)), prefs)?.nodes?.last(),
             )
         }
         for (ref in listOf("Kante A", "a", "A")) {
@@ -275,9 +284,9 @@ class StationRouterTest {
             assertEquals(1, r.nodes.last())
             assertEquals("Bay A", r.steps.last().text)
         }
-        assertNull(StationRouter.route(F, entrance, Endpoint.Stop(StopRef("0000001", "99")), prefs))
-        assertNull(StationRouter.route(F, Endpoint.Entrance("Nowhere"), p1, prefs))
-        assertNull(StationRouter.route(F, Endpoint.Node(999), p1, prefs))
+        assertNull(F.rules.route(entrance, Endpoint.Stop(StopRef("0000001", "99")), prefs))
+        assertNull(F.rules.route(Endpoint.Entrance("Nowhere"), p1, prefs))
+        assertNull(F.rules.route(Endpoint.Node(999), p1, prefs))
         val same = route(Endpoint.Node(5), Endpoint.Node(5))
         assertTrue(same.same)
         assertEquals(listOf(StepKind.ARRIVE), same.steps.map { it.kind })
@@ -331,8 +340,8 @@ class StationRouterTest {
     @Test
     fun sectorTimes() {
         val st =
-            assertNotNull(StationRouter.sectorTimes(F, p1, entrance, prefs)).let {
-                StationRouter.sectorTimes(F, p1, entrance, prefs)!!
+            assertNotNull(F.rules.sectors(p1, entrance, prefs)).let {
+                F.rules.sectors(p1, entrance, prefs)!!
             }
         assertEquals("B", st.best)
         assertEquals(listOf("A", "B", "C"), st.sectors.map { it.name })
@@ -346,7 +355,7 @@ class StationRouterTest {
         val i = F.graph.edges.indexOfFirst { it.a == 6 && it.b == 10 }
         val edges = F.graph.edges.toMutableList()
         edges[i] = edges[i].copy(closed = Station3D.Closure(until = "2027-01-10"))
-        val m = F.copy(key = "_fixture_closed", graph = F.graph.copy(edges = edges))
+        val m = F.copy(key = "_fixture_closed", graph = F.graph.copy(edges = edges)).open()
         val r = route(p3, p1, m = m)
         val i6 = r.nodes.indexOf(6)
         assertFalse(i6 >= 0 && r.nodes.getOrNull(i6 + 1) == 10)
@@ -430,8 +439,7 @@ class StationRouterTest {
         assertEquals("bern", solid.key)
         assertTrue(solid.slabs.isNotEmpty())
         val r =
-            StationRouter.route(
-                model,
+            model.rules.route(
                 Endpoint.Stop(StopRef("8507000", "7")),
                 Endpoint.Stop(StopRef("8507000", "12")),
                 Prefs(day = DAY),
@@ -439,8 +447,7 @@ class StationRouterTest {
         assertTrue(r.length in 40..600)
         assertEquals(StepKind.ARRIVE, r.steps.last().kind)
         val sf =
-            StationRouter.route(
-                model,
+            model.rules.route(
                 Endpoint.Stop(StopRef("8507000", "7")),
                 Endpoint.Stop(StopRef("8507000", "12")),
                 Prefs(stepFree = true, day = DAY),

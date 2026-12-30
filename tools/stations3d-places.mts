@@ -7,15 +7,16 @@ import { fileURLToPath } from 'node:url';
 import { rulesWasm } from '../apps/web/scripts/rules.mts';
 import { loadRulesFrom, rulesNow } from '../apps/web/src/rules.ts';
 import { decodeLayout, stationFile } from '../apps/web/src/station-layout-decode.ts';
-import { MEASURED, offered, placed } from '../apps/web/src/app/levels/plan.ts';
+import { offered } from '../apps/web/src/app/levels/plan.ts';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../data/stations3d'),
   FILE = path.join(DIR, 'places.json');
 type Place = [key: string, name: string, lng: number, lat: number, reach: number];
 
 const text = (file: string) => fs.readFileSync(path.join(DIR, file), 'utf8');
-function placeOf(model: StationModel, solid: StationSolid): Place[] {
-  const s = placed(model, solid).solid;
+/** Plans whose floors are at measured heights: the others have no levels worth a look. */
+const MEASURED = ['8503016'];
+function placeOf(s: StationSolid): Place[] {
   if (offered(s).length < 2) return [];
   const all = s.slabs.flatMap((b) => b.rings[0] ?? []),
     range = (n: 0 | 1) => {
@@ -39,14 +40,9 @@ function placeOf(model: StationModel, solid: StationSolid): Place[] {
 export function places(): Place[] {
   const rules = rulesNow()!,
     keys = fs.readdirSync(DIR).flatMap((f) => /^(.+)\.solid\.js$/.exec(f)?.[1] ?? []),
-    out = keys.flatMap((k) =>
-      placeOf(stationFile(rules, text(`${k}.js`), k, 'model'), stationFile(rules, text(`${k}.solid.js`), k, 'solid')),
-    );
-  for (const key of Object.keys(MEASURED)) {
-    const uic = key.slice(5),
-      { model, solid } = decodeLayout(rules, text(`layouts/${uic.slice(0, 5)}.json`), uic);
-    out.push(...placeOf(model, solid));
-  }
+    out = keys.flatMap((k) => placeOf(stationFile(rules, text(`${k}.solid.js`), k, 'solid')));
+  for (const uic of MEASURED)
+    out.push(...placeOf(decodeLayout(rules, text(`layouts/${uic.slice(0, 5)}.json`), uic).solid));
   return out.sort((a, b) => a[1].localeCompare(b[1], 'de') || (a[0] < b[0] ? -1 : 1));
 }
 export const placesText = (all = places()) => `[\n${all.map((p) => JSON.stringify(p)).join(',\n')}\n]\n`;

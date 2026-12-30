@@ -31,7 +31,6 @@ nonisolated final class StationPlan: @unchecked Sendable {
     private var slabBoxes: [Double: [(slab: Solid.Slab, box: Plane.Box)]] = [:]
     private var floorsOn: [Int: (floors: [Solid.Slab], shops: [Solid.Room])] = [:]
     private(set) var architecture: [Double: Storey] = [:]
-    private let bedLevels: [Int: Double]
     private(set) var trackLevels: Set<Double> = []
     /// First person: the walls with their doorways, on each floor, and an index of them (tag: the room, -1 a wall, -2 a railing).
     var walls: [Double: SegmentGrid] = [:]
@@ -53,13 +52,6 @@ nonisolated final class StationPlan: @unchecked Sendable {
         self.firstPerson = firstPerson
         stretch = firstPerson ? 1 : Self.stretched
         levels = solid.levels.sorted { $0.id < $1.id }
-        bedLevels = Dictionary(
-            solid.levels.map { (
-                Int((($0.z - (solid.trackBedDepths[Int($0.id.rounded())] ?? 1.1)) * 100).rounded()),
-                $0.id
-            ) },
-            uniquingKeysWith: { _, b in b }
-        )
         centre = XY((model.bbox.x + model.bbox.z) / 2, (model.bbox.y + model.bbox.w) / 2)
         if let route, !route.same, !showAll {
             var lv = Set<Double>()
@@ -71,7 +63,7 @@ nonisolated final class StationPlan: @unchecked Sendable {
             let box = Plane.Box(route.points.map(\.xy))
             focus = Focus(levels: lv, box: box.grown(Self.focusM), around: box.grown(Self.aroundM))
         } else { focus = nil }
-        trackLevels = Set(solid.tracks.filter { $0.kind != "tram" }.map(trackLevel))
+        trackLevels = Set(solid.tracks.filter { $0.kind != "tram" }.map(\.level))
         guard let envelope = envelope(wallsOnly: wallsOnly) else { return }
         architecture = Dictionary(uniqueKeysWithValues: envelope.map { ($0.id, $0) })
         if wallsOnly { return }
@@ -93,12 +85,6 @@ nonisolated final class StationPlan: @unchecked Sendable {
     }
     func bedDepth(_ level: Double) -> Double {
         solid.trackBedDepths[Int(level.rounded())] ?? 1.1
-    }
-    func railLevel(_ z: Double) -> Double {
-        bedLevels[Int((z * 100).rounded())] ?? level(ofHeight: z + 1.1)
-    }
-    func trackLevel(_ t: Solid.Track) -> Double {
-        t.kind == "tram" ? level(ofHeight: t.z) : railLevel(t.z)
     }
     // MARK: - What is shown
 
@@ -123,7 +109,7 @@ nonisolated final class StationPlan: @unchecked Sendable {
     func shownSlabs(at level: Double) -> [Solid.Slab] {
         slabs(at: level).filter { lineIn($0.rings[0]) }
     }
-    var shownTracks: [Solid.Track] { solid.tracks.filter { onLevel(trackLevel($0)) && lineIn($0.line) } }
+    var shownTracks: [Solid.Track] { solid.tracks.filter { onLevel($0.level) && lineIn($0.line) } }
 
     func closedRooms(_ id: Double) -> [Solid.Room] {
         blocks.filter { solid.rooms[$0].level == id }.map { solid.rooms[$0] }
@@ -165,7 +151,7 @@ nonisolated final class StationPlan: @unchecked Sendable {
     func tracks(on level: Double)
         -> SegmentGrid
     {
-        grid("t\(level)") { Self.grid(solid.tracks.filter { trackLevel($0) == level }.map(\.line)) }
+        grid("t\(level)") { Self.grid(solid.tracks.filter { $0.level == level }.map(\.line)) }
     }
     func edges(on level: Double)
         -> SegmentGrid

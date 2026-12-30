@@ -2,6 +2,7 @@
 //! by renderers, but give every consumer the same defaults and checked indices.
 use serde::Deserialize;
 use serde_json::{json, Value};
+mod derived;
 mod layout;
 pub use layout::layout;
 
@@ -30,18 +31,6 @@ pub fn payload(text: &str) -> Result<Value> {
             .ok_or("missing station assignment")?;
     }
     serde_json::from_str(s.trim_end().trim_end_matches(';')).map_err(|_| "invalid station JSON")
-}
-
-/// The numbers on the signs (and in the timetable) can differ from
-/// the distinct floors of the survey. Never merge two floors with one number.
-pub fn numbering() -> Value {
-    json!({
-        "zurich":{"-5":-4,"-4":-3,"-3":-2},
-        "burgdorf":{"-2":-1},
-        "interlaken-west":{"-2":-1},
-        "langenthal":{"-3":-1,"-2":-1},
-        "lugano":{"-4":-3,"-3":-2,"-2":-1}
-    })
 }
 
 fn rows<'a>(v: &'a mut Value, k: &str) -> Result<&'a mut Vec<Value>> {
@@ -186,7 +175,7 @@ fn common(v: &mut Value, key: &str) -> Result<()> {
             return Err("invalid station origin");
         }
     }
-    let numbers = &numbering()[key];
+    let numbers = &crate::numbering()[key];
     let levels = rows(v, "levels")?;
     for l in &mut *levels {
         defaults(l, json!({"name":""}))?;
@@ -314,6 +303,9 @@ pub fn model(mut v: Value, key: &str) -> Result<Value> {
                         for f in ["ref", "mount"] {
                             label(r, f)?
                         }
+                        if !r["heading"].is_null() {
+                            bound(&r["heading"], 360.)?;
+                        }
                     }
                     if matches!(k, "pois" | "props") {
                         label(r, "kind")?;
@@ -359,6 +351,7 @@ pub fn model(mut v: Value, key: &str) -> Result<Value> {
     for m in meshes {
         defaults(m, json!({"name":"","kind":"roof"}))?;
     }
+    derived::heights(&mut v);
     Ok(v)
 }
 
@@ -458,25 +451,11 @@ pub fn solid(mut v: Value, key: &str) -> Result<Value> {
         depths[id.to_string()] = d.clone();
     }
     v["trackBedDepths"] = depths;
+    derived::heights(&mut v);
+    derived::track_levels(&mut v);
+    derived::offered(&mut v);
     Ok(v)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn all_published_stations() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../data/stations3d");
-        for f in std::fs::read_dir(&dir).unwrap() {
-            let path = f.unwrap().path();
-            let name = path.file_name().unwrap().to_str().unwrap();
-            if name == "_fixture.js" || !name.ends_with(".js") || name.contains("index") {
-                continue;
-            }
-            let key = name.split('.').next().unwrap();
-            let raw = payload(&std::fs::read_to_string(&path).unwrap()).unwrap();
-            let read = if name.ends_with(".solid.js") { solid } else { model };
-            read(raw, key).unwrap_or_else(|e| panic!("{name}: {e}"));
-        }
-    }
-}
+mod tests;

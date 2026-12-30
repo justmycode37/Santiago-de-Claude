@@ -27,7 +27,7 @@ nonisolated struct LevelOutline: Sendable {
             }
         walls = (s.walls.filter { $0.level == l.id && $0.kind == "wall" }.map(\.line) + (s.inside?.walls ?? [])
             .filter { $0.level == l.id }.map(\.line)).map(on)
-        tracks = s.tracks.filter { t in t.kind != "tram" && abs(t.z - l.z) < 2 }.map { on($0.line) }
+        tracks = s.tracks.filter { t in t.kind != "tram" && t.level == l.id }.map { on($0.line) }
         stairs = s.connectors
             .filter { $0.kind != "elevator" && $0.pts.count > 1 && $0.pts.contains { abs($0.z - l.z) < 0.6 } }
             .map { c in

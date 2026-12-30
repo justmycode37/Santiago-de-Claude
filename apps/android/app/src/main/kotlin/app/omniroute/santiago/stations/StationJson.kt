@@ -9,7 +9,7 @@ import org.json.JSONObject
 internal object StationScript {
     class Failure(message: String) : Exception(message)
 
-    fun payload(script: String, kind: Format = Format.PAYLOAD, key: String? = null): String =
+    fun payload(script: String, kind: Format = Format.PAYLOAD, key: String? = null): JSONObject =
         StationWire.file(StationWire.Asset(key, kind, script)) ?: throw Failure("Invalid station file")
 
     private fun <T> JSONArray.values(read: JSONArray.(Int) -> T) = List(length()) { read(it) }
@@ -37,11 +37,17 @@ internal object StationScript {
 
     private fun JSONObject.xy() = getJSONArray("xy").xy()
 
-    private fun JSONObject.level() = getDouble("level")
+    private fun JSONObject.level() = Station3D.normZero(getDouble("level"))
 
     private fun JSONObject.levels() =
         rows("levels") {
-            Station3D.Level(getDouble("id"), getDouble("z"), getString("name"), number("sh"))
+            Station3D.Level(
+                Station3D.normZero(getDouble("id")),
+                getDouble("z"),
+                getString("name"),
+                number("sh"),
+                getDouble("number"),
+            )
         }
 
     private fun JSONObject.closed() =
@@ -49,126 +55,134 @@ internal object StationScript {
             Station3D.Closure(text("from"), text("until"), text("note"))
         }
 
-    fun model(script: String, key: String? = null) =
-        with(JSONObject(payload(script, Format.MODEL, key))) {
-            Station3D.Model(
-                key = getString("key"),
-                name = getString("name"),
-                built = getString("built"),
-                attribution = strings("attribution"),
-                notices = rows("notices") { Station3D.Notice(getString("text"), text("from"), text("until")) },
-                origin = getJSONArray("origin").xy(),
-                uics = strings("uics"),
-                levels = levels(),
-                areas =
-                    rows("areas") {
-                        Station3D.Area(
-                            level(),
-                            Station3D.AreaKind.valueOf(getString("kind").uppercase()),
-                            getJSONArray("ring").line(),
-                            rings("holes"),
-                            strings("refs"),
-                            getString("name"),
-                            closed(),
-                        )
-                    },
-                tracks = rows("tracks") { Station3D.Track(level(), line(), text("ref"), text("kind")) },
-                connectors =
-                    rows("connectors") {
-                        Station3D.Connector(
-                            getString("kind"),
-                            getJSONArray("line").values { getJSONArray(it).point() },
-                            getDouble("width"),
-                            text("oneway"),
-                            optJSONArray("xy")?.xy(),
-                            numbers("levels"),
-                            getString("name"),
-                            closed(),
-                        )
-                    },
-                stops =
-                    rows("stops") {
-                        Station3D.Stop(
-                            getString("uic"),
-                            getString("ref"),
-                            getString("mode"),
-                            getString("name"),
-                            level(),
-                            xy(),
-                            getInt("node"),
-                            getJSONArray("nodes").values { getInt(it) },
-                            closed(),
-                            text("note"),
-                            optJSONArray("at")?.xy(),
-                        )
-                    },
-                sectors =
-                    rows("sectors") {
-                        Station3D.Sector(getString("ref"), getString("name"), optJSONArray("xy")?.xy(), integer("node"))
-                    },
-                sectorSpans =
-                    rows("sectorSpans") {
-                        Station3D.SectorSpan(
-                            getString("ref"),
-                            getString("name"),
-                            getJSONArray("a").xy(),
-                            getJSONArray("b").xy(),
-                            optJSONArray("line")?.line(),
-                        )
-                    },
-                entrances =
-                    rows("entrances") {
-                        Station3D.Entrance(getString("name"), level(), xy(), getInt("node"), closed())
-                    },
-                pois = rows("pois") { Station3D.Poi(getString("kind"), getString("name"), level(), xy()) },
-                graph =
-                    getJSONObject("graph").run {
-                        Station3D.Graph(
-                            getJSONArray("nodes").values { getJSONArray(it).point() },
-                            rows("edges") {
-                                Station3D.Edge(
-                                    getInt("a"),
-                                    getInt("b"),
-                                    getString("kind"),
-                                    number("len"),
-                                    getBoolean("oneway"),
-                                    getString("name"),
-                                    getBoolean("outdoor"),
-                                    if (isNull("wheelchair")) null else getBoolean("wheelchair"),
-                                    number("incline"),
-                                    closed(),
-                                    getBoolean("inferred"),
-                                )
-                            },
-                        )
-                    },
-                props =
-                    rows("props") {
-                        Station3D.Prop(
-                            getString("kind"),
-                            xy(),
-                            level(),
-                            text("ref"),
-                            text("name"),
-                            text("mount"),
-                            number("heading"),
-                        )
-                    },
-                shellMesh =
-                    rows("shellMesh") {
-                        Station3D.ShellMesh(
-                            getString("kind"),
-                            numbers("positions").toDoubleArray(),
-                            getJSONArray("indices").values { getInt(it) }.toIntArray(),
-                            getString("name"),
-                        )
-                    },
-                layoutNote = text("layoutNote"),
-            )
-        }
+    /** The station for drawing, and open at the rules, which find the ways over the floors of [solid]. */
+    fun model(script: String, key: String? = null, solid: String? = null): Station3D.Model {
+        val model = payload(script, Format.MODEL, key).model()
+        return model.opened(StationWire.open(StationWire.Published(model = script, solid = solid)))
+    }
+
+    private fun JSONObject.model() =
+        Station3D.Model(
+            key = getString("key"),
+            name = getString("name"),
+            built = getString("built"),
+            attribution = strings("attribution"),
+            notices = rows("notices") { Station3D.Notice(getString("text"), text("from"), text("until")) },
+            origin = getJSONArray("origin").xy(),
+            uics = strings("uics"),
+            levels = levels(),
+            areas =
+                rows("areas") {
+                    Station3D.Area(
+                        level(),
+                        Station3D.AreaKind.valueOf(getString("kind").uppercase()),
+                        getJSONArray("ring").line(),
+                        rings("holes"),
+                        strings("refs"),
+                        getString("name"),
+                        closed(),
+                    )
+                },
+            tracks = rows("tracks") { Station3D.Track(level(), line(), text("ref"), text("kind")) },
+            connectors =
+                rows("connectors") {
+                    Station3D.Connector(
+                        getString("kind"),
+                        getJSONArray("line").values { getJSONArray(it).point() },
+                        getDouble("width"),
+                        text("oneway"),
+                        optJSONArray("xy")?.xy(),
+                        numbers("levels"),
+                        getString("name"),
+                        closed(),
+                    )
+                },
+            stops =
+                rows("stops") {
+                    Station3D.Stop(
+                        getString("uic"),
+                        getString("ref"),
+                        getString("mode"),
+                        getString("name"),
+                        level(),
+                        xy(),
+                        getInt("node"),
+                        getJSONArray("nodes").values { getInt(it) },
+                        closed(),
+                        text("note"),
+                        optJSONArray("at")?.xy(),
+                    )
+                },
+            sectors =
+                rows("sectors") {
+                    Station3D.Sector(getString("ref"), getString("name"), optJSONArray("xy")?.xy(), integer("node"))
+                },
+            sectorSpans =
+                rows("sectorSpans") {
+                    Station3D.SectorSpan(
+                        getString("ref"),
+                        getString("name"),
+                        getJSONArray("a").xy(),
+                        getJSONArray("b").xy(),
+                        optJSONArray("line")?.line(),
+                    )
+                },
+            entrances =
+                rows("entrances") {
+                    Station3D.Entrance(getString("name"), level(), xy(), getInt("node"), closed())
+                },
+            pois = rows("pois") { Station3D.Poi(getString("kind"), getString("name"), level(), xy()) },
+            graph =
+                getJSONObject("graph").run {
+                    Station3D.Graph(
+                        getJSONArray("nodes").values { getJSONArray(it).point() },
+                        rows("edges") {
+                            Station3D.Edge(
+                                getInt("a"),
+                                getInt("b"),
+                                getString("kind"),
+                                number("len"),
+                                getBoolean("oneway"),
+                                getString("name"),
+                                getBoolean("outdoor"),
+                                if (isNull("wheelchair")) null else getBoolean("wheelchair"),
+                                number("incline"),
+                                closed(),
+                                getBoolean("inferred"),
+                            )
+                        },
+                    )
+                },
+            props =
+                rows("props") {
+                    Station3D.Prop(
+                        getString("kind"),
+                        xy(),
+                        level(),
+                        text("ref"),
+                        text("name"),
+                        text("mount"),
+                        number("heading"),
+                    )
+                },
+            shellMesh =
+                rows("shellMesh") {
+                    Station3D.ShellMesh(
+                        getString("kind"),
+                        numbers("positions").toDoubleArray(),
+                        getJSONArray("indices").values { getInt(it) }.toIntArray(),
+                        getString("name"),
+                    )
+                },
+            layoutNote = text("layoutNote"),
+            heights =
+                getJSONArray("heights").values {
+                    getJSONArray(it).run { Station3D.Height(getDouble(0), getDouble(1)) }
+                },
+        )
 
     fun solid(script: String, key: String? = null) =
-        with(JSONObject(payload(script, Format.SOLID, key))) {
+        with(payload(script, Format.SOLID, key)) {
             StationSolid(
                 key = getString("key"),
                 name = getString("name"),
@@ -213,7 +227,7 @@ internal object StationScript {
                             numbers("zs"),
                         )
                     },
-                tracks = rows("tracks") { StationSolid.Track(getDouble("z"), line(), text("kind")) },
+                tracks = rows("tracks") { StationSolid.Track(getDouble("z"), line(), text("kind"), level()) },
                 labels =
                     rows("labels") {
                         StationSolid.Label(
@@ -237,6 +251,7 @@ internal object StationScript {
                         )
                     },
                 attribution = strings("attribution"),
+                offered = numbers("offered"),
                 trackBedDepths =
                     getJSONObject("trackBedDepths").run {
                         keys().asSequence().associate { it.toDouble() to getDouble(it) }

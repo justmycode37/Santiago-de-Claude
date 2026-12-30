@@ -2,7 +2,15 @@
 //   node --experimental-test-module-mocks apps/web/tests/test_look_levels.mts
 import fs from 'node:fs';
 import path from 'node:path';
-import { sceneOf, seaOf, floorOf, levelAt, boardingLevel, platformLevel, type Scene } from '../src/app/levels/scene.ts';
+import {
+  sceneOf,
+  seaOf,
+  floorOf,
+  levelsAt,
+  boardingLevel,
+  platformLevel,
+  type Scene,
+} from '../src/app/levels/scene.ts';
 import { loadRules } from '../src/rules.ts';
 import { decodeLayout, stationFile } from '../src/station-layout-decode.ts';
 import { Field } from '../src/app/levels/field.ts';
@@ -140,8 +148,8 @@ group('Which level a journey is on');
 test('its numbers are those of the signs, its platforms those of the station', () => {
   const s = scene('zurich'),
     l = platformLevel(s, '41/42')!;
-  eq(s.levels.find((x) => x.id === l)?.number, -3);
-  eq(levelAt(s, -3, [0, 0]), l);
+  eq(s.survey!.levels.find((x) => x.id === l)?.number, -3);
+  deepEq(levelsAt(s, [{ number: -3, at: [0, 0] }]), [l]);
   eq(boardingLevel(s, 'train', '33', [0, 0], null), platformLevel(s, '33'));
   eq(boardingLevel(s, 'tram', '1', [9000, 0], null), 0);
 });
@@ -223,7 +231,7 @@ test('a walk of our own station router has the model’s levels already; those o
         )!.end;
     eq(end({ levels, levelsOf: 'zurich' }), of(to).level, `${from} to ${to}`);
     // (the same walk, as the engine tells it: by the numbers of the signs)
-    const signs = levels.map((l) => s.levels.find((x) => x.id === l)?.number ?? l);
+    const signs = levels.map((l) => s.survey!.levels.find((x) => x.id === l)?.number ?? l);
     eq(end({ levels: signs }), of(to).level, `${from} to ${to}, by the signs`);
     deepEq(new Set(levelsOn(s, { levels, levelsOf: 'bern' }, line, at)), new Set([null]));
   }

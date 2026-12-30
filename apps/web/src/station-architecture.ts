@@ -29,7 +29,6 @@ export function stationArchitecture(
   route: XYL[],
   view: 'levels' | 'overview' | 'firstPerson',
   zOf: (level: number) => number,
-  trackLevel: (track: StationSolidTrack) => number,
   onLevel: (id: number) => boolean,
   lineIn: (line: XY[]) => boolean,
   inBox: (x: number, y: number) => boolean,
@@ -37,7 +36,7 @@ export function stationArchitecture(
   const detail = view !== 'overview';
   const node = ([x, y, id]: XYL) => [x, y, id, zOf(id)];
   const levels = solid.levels.map(({ id, z }) => {
-    const track = solid.tracks.filter((t) => trackLevel(t) === id);
+    const track = solid.tracks.filter((t) => t.level === id);
     return {
       id,
       z,

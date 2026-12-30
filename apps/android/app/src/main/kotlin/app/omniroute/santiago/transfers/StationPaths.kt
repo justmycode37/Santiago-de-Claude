@@ -10,8 +10,6 @@ import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.stations.StationRouter.Endpoint
-import app.omniroute.santiago.stations.XYL
-import app.omniroute.santiago.stations.route
 import kante.v1.Coord
 import kante.v1.PlanOptions
 import kante.v1.Stairs
@@ -68,7 +66,7 @@ internal data class StationApproach(
  */
 internal fun Station3D.Model.streetJoin(point: Coord, day: String): Endpoint.Position? {
     val at = toLocal(point.lat, point.lon)
-    return StationRouter.prepare(this).rules.access(at, null, day)?.join
+    return rules.access(Endpoint.Position(at), day)?.join
 }
 
 /**
@@ -79,7 +77,7 @@ internal class StationPaths(
     private val byUic: Map<String, String>,
     private val load: suspend (String) -> Station3D.Model?,
 ) {
-    private data class End(val point: Endpoint, val unnumberedUic: String? = null, val spot: Coord? = null) {
+    private data class End(val point: Endpoint, val spot: Coord? = null) {
         fun inModel(model: Station3D.Model): Endpoint {
             if (point !is Endpoint.Stop || spot == null) return point
             return point.copy(ref = point.ref.copy(at = model.toLocal(spot.lat, spot.lon)))
@@ -136,8 +134,8 @@ internal class StationPaths(
         }
         val model = load(key)?.takeIf { it.key == key } ?: return null
         currentCoroutineContext().ensureActive()
-        val first = start ?: a?.let { model.unnumbered(it) ?: return null }
-        val last = finish ?: b?.let { model.unnumbered(it) ?: return null }
+        val first = start ?: a?.let { model.bay(it) ?: return null }
+        val last = finish ?: b?.let { model.bay(it) ?: return null }
         if (first == last) return null
         if (first != null && last != null) return route(model, Query(key, first, last, prefs))
 
@@ -176,13 +174,13 @@ internal class StationPaths(
         val day = prefs.day ?: StationRouter.today()
         val floor = if (incoming) original.levelsList.firstOrNull() else original.levelsList.lastOrNull()
         val access =
-            StationRouter.prepare(model)
-                .rules
-                .access(
+            model.rules.access(
+                Endpoint.Position(
                     model.toLocal(point.lat, point.lon),
-                    floor?.takeIf { it.hasLevel() }?.level?.toDouble(),
-                    day,
-                ) ?: return warning
+                    number = floor?.takeIf { it.hasLevel() }?.level?.toDouble(),
+                ),
+                day,
+            ) ?: return warning
         val direct = call == null && near && exact && !outer.hasQuay()
         if (direct) {
             access.direct
@@ -230,7 +228,8 @@ internal class StationPaths(
 
     private fun resolve(model: Station3D.Model, query: Query): StationDecision? {
         val route =
-            StationRouter.route(model, query.from.inModel(model), query.to.inModel(model), query.prefs) ?: return null
+            model.rules.route(query.from.inModel(model), query.to.inModel(model), query.prefs.copy(timed = true))
+                ?: return null
         // An incomplete route can end before the actual platform, so read
         // its warning before requiring both graph endpoints to be present.
         val path =
@@ -258,12 +257,7 @@ internal class StationPaths(
                     else -> "The station model has no route without escalators. Check the suggested walk."
                 },
             )
-        if (
-            choice != "walk" ||
-                !query.from.matches(model, route.fromStop, route.points.first()) ||
-                !query.to.matches(model, route.toStop, route.points.last())
-        )
-            return null
+        if (choice != "walk") return null
         val walk = stationWalk(model, route) ?: return null
         val timing =
             when {
@@ -277,32 +271,13 @@ internal class StationPaths(
         return StationPath(walk, notice)
     }
 
-    private fun Station3D.Model.unnumbered(q: StationWire.Endpoint): End? {
-        val bay = StationRouter.prepare(this).rules.boarding(q, viewer = false) ?: return null
-        return End(Endpoint.Position(requireNotNull(bay.at), bay.level), bay.uic)
+    private fun Station3D.Model.bay(q: StationWire.Endpoint): End? {
+        if (!rules.has(q)) return null
+        val at = q.position?.let { toLocal(it.lat, it.lon) } ?: return null
+        return End(Endpoint.Position(at, number = q.number, uic = q.uic, tolerance = q.tolerance))
     }
 
     private fun Endpoint.requiresSector() = this is Endpoint.Stop && !ref.sector.isNullOrBlank()
 
     private fun Coord.near(other: Coord) = abs(lat - other.lat) < 0.01 && abs(lon - other.lon) < 0.015
-
-    // StationRouter also supports an approximate search in the 3D explorer.
-    // For a timed transfer use only a verified platform or a position within
-    // the web planner's 2 m join tolerance, on its actual floor if supplied.
-    private fun End.matches(model: Station3D.Model, stop: Station3D.Stop?, at: XYL): Boolean =
-        when (point) {
-            is Endpoint.Stop ->
-                stop != null &&
-                    stop.uic == point.ref.uic &&
-                    StationRouter.platformKey(stop.ref) == StationRouter.platformKey(point.ref.ref)
-            is Endpoint.Position ->
-                if (unnumberedUic != null)
-                    stop?.uic == unnumberedUic && stop.ref.isEmpty() && stop.at == point.xy && stop.level == point.level
-                else (at.xy - point.xy).length <= 2.0 && point.level?.let { abs(at.level - it) < .01 } == true
-            is Endpoint.Node ->
-                model.graph.nodes.getOrNull(point.index)?.let {
-                    at.level == it.level && (at.xy - it.xy).length < .05
-                } == true
-            else -> false
-        }
 }

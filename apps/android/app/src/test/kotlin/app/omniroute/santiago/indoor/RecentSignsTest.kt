@@ -19,7 +19,7 @@ class RecentSignsTest {
     @get:org.junit.Rule val sharedRules = app.omniroute.santiago.kante.SharedRules.use()
 
     private val raw: Station3D.Model by lazy { StationScript.model(StationFixture.SCRIPT) }
-    private val m: IndoorModel by lazy { IndoorModel.of(raw, "2026-12-16") }
+    private val m: IndoorModel by lazy { IndoorModel(raw, "2026-12-16") }
 
     private val sessions = mutableListOf<IndoorSession>()
 

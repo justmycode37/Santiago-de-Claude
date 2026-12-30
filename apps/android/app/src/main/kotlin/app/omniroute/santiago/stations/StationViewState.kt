@@ -28,8 +28,13 @@ sealed interface StationPoint {
     data class Coordinate(
         val latitude: Double,
         val longitude: Double,
+        /** Of the model; [number]: of the floor's signs. One of them is enough. */
         val level: Double? = null,
         val label: String? = null,
+        val number: Double? = null,
+        /** Of a bay without a number: its stop, and how far (m) from here it may lie. */
+        val uic: String? = null,
+        val tolerance: Double? = null,
     ) : StationPoint
 }
 
@@ -428,10 +433,9 @@ internal class StationViewState(
                     val r = routeBetween(l, a, b, p)
                     val st =
                         if (a is StationPoint.Platform && a.sector == null && r != null) {
-                            runCatching { l.walking.rules.sectors(endpoint(m, a, true), endpoint(m, b, true), p) }
-                                .getOrNull()
+                            runCatching { m.rules.sectors(endpoint(m, a, true), endpoint(m, b, true), p) }.getOrNull()
                                 ?: runCatching {
-                                    l.walking.rules.sectors(endpoint(m, a, false), endpoint(m, b, false), p)
+                                    m.rules.sectors(endpoint(m, a, false), endpoint(m, b, false), p)
                                 }
                                     .getOrNull()
                         } else null
@@ -762,7 +766,13 @@ internal class StationViewState(
                     )
                 is StationPoint.Entrance -> StationRouter.Endpoint.Entrance(p.name)
                 is StationPoint.Coordinate ->
-                    StationRouter.Endpoint.Position(m.toLocal(p.latitude, p.longitude), p.level)
+                    StationRouter.Endpoint.Position(
+                        m.toLocal(p.latitude, p.longitude),
+                        p.level,
+                        p.number,
+                        p.uic,
+                        p.tolerance,
+                    )
             }
 
         /**
@@ -776,8 +786,7 @@ internal class StationViewState(
             p: StationRouter.Prefs,
         ): StationRouter.Route? {
             val m = station.model
-            fun find(withUic: Boolean) =
-                station.walking.rules.route(endpoint(m, a, withUic), endpoint(m, b, withUic), p)
+            fun find(withUic: Boolean) = m.rules.route(endpoint(m, a, withUic), endpoint(m, b, withUic), p, laid = true)
             return find(true) ?: find(false)
         }
     }

@@ -23,6 +23,8 @@ data class StationSolid(
     val labels: List<Label>,
     val shell: List<Shell>,
     val attribution: List<String>,
+    /** The floors one can look at, the lowest first. */
+    val offered: List<Double> = emptyList(),
     /** Platform-to-track-bed distance in metres, by level (where it is not the usual 1.1 m). */
     val trackBedDepths: Map<Double, Double> = emptyMap(),
     /** The cadastral survey's layer, where the canton publishes it (first person). */
@@ -61,8 +63,8 @@ data class StationSolid(
         val zs: List<Double>,
     )
 
-    /** `z`: the height of the track bed. */
-    data class Track(val z: Double, val line: List<XY>, val kind: String?)
+    /** `z`: the height of the track bed; `level`: the floor of its platforms. */
+    data class Track(val z: Double, val line: List<XY>, val kind: String?, val level: Double = 0.0)
 
     /** "platform", "place", "sector", "entrance", "room". */
     data class Label(val kind: String, val text: String, val x: Double, val y: Double, val z: Double, val ref: String?)
@@ -135,8 +137,6 @@ data class StationSolid(
         if (!x0.isFinite()) doubleArrayOf(-100.0, -100.0, 100.0, 100.0, 0.0, 0.0)
         else doubleArrayOf(x0, y0, x1, y1, z0, z1)
     }
-
-    fun nearestLevel(z: Double): Double = Station3D.normZero(levels.minByOrNull { abs(it.z - z) }?.id ?: 0.0)
 }
 
 /**

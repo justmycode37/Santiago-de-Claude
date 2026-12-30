@@ -188,14 +188,7 @@ internal class StationArch(
     /** Track bed below the platforms, by level (normally 1.1 m; Zürich's SZU island 0.7). */
     fun bedDepth(level: Double) = solid.trackBedDepths[Station3D.normZero(level)] ?: 1.1
 
-    private val bedLevels: Map<Long, Double> = levels.associate { Math.round((it.z - bedDepth(it.id)) * 100) to it.id }
-
-    fun railLevel(z: Double): Double = bedLevels[Math.round(z * 100)] ?: levelOfZ(z + 1.1)
-
-    /** The level of a track's platforms (a tram runs on the floor). */
-    fun trackLevel(t: StationSolid.Track): Double = if (t.kind == "tram") levelOfZ(t.z) else railLevel(t.z)
-
-    val trackLevels: Set<Double> = solid.tracks.filter { it.kind != "tram" }.map { trackLevel(it) }.toSet()
+    val trackLevels: Set<Double> = solid.tracks.filter { it.kind != "tram" }.map { it.level }.toSet()
 
     private val idx = HashMap<String, SegGrid>()
 
@@ -203,7 +196,7 @@ internal class StationArch(
     fun tracksOn(level: Double): SegGrid =
         idx.getOrPut("t${Station3D.normZero(level)}") {
             val lv = Station3D.normZero(level)
-            SegGrid(6.0).also { g -> for (t in solid.tracks) if (trackLevel(t) == lv) g.addLine(t.line) }
+            SegGrid(6.0).also { g -> for (t in solid.tracks) if (t.level == lv) g.addLine(t.line) }
         }
 
     /** The floors' outlines of a level, in a grid. */
@@ -779,7 +772,7 @@ internal object StationFirstPersonDress {
         for (t in solid.tracks) {
             if (t.line.size < 2) continue
             val tram = t.kind == "tram"
-            val lv = A.trackLevel(t)
+            val lv = t.level
             val under = lv < 0 && !tram
             val railH = if (tram) 0.03 else if (solid.trackBedDepths[lv] != null) 0.15 else 0.17
             val ceil = A.levelZ(lv) + max(StationArch.TRACK_CEIL, A.roomHeight(lv) + 0.3)
@@ -843,7 +836,7 @@ internal object StationFirstPersonDress {
             m.material(StationMat.PLAIN)
         }
         for (lv in A.levels) {
-            val railTracks = solid.tracks.filter { it.kind != "tram" && A.railLevel(it.z) == lv.id }
+            val railTracks = solid.tracks.filter { it.kind != "tram" && it.level == lv.id }
             if (railTracks.isEmpty()) continue
             val tr = A.tracksOn(lv.id)
             m.levels(lv.id)

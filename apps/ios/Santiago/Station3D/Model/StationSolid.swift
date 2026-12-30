@@ -32,8 +32,8 @@ nonisolated extension Station3D {
             var zs: [Double] = []
         }
 
-        /// `z`: the height of the track bed.
-        struct Track: Codable, Sendable { var z: Double; var line: [XY]; var kind: String? }
+        /// `z`: the height of the track bed; `level`: the floor it runs through.
+        struct Track: Codable, Sendable { var z: Double; var line: [XY]; var kind: String?; var level: Double }
 
         /// "platform", "place", "sector", "entrance", "room".
         struct Label: Codable, Sendable {
@@ -60,6 +60,10 @@ nonisolated extension Station3D {
         var key: String
         var name: String
         var levels: [Level]
+        /// The ids of the floors one can look at, the lowest first; empty where there is nothing to choose.
+        var offered: [Double] = []
+        /// Metres above the sea of level 0, where that is measured and not worked out from its rails.
+        var street: Double?
         var slabs: [Slab] = []
         var walls: [Wall] = []
         var rooms: [Room] = []
@@ -71,39 +75,12 @@ nonisolated extension Station3D {
         var labels: [Label] = []
         var shell: [Shell] = []
         private enum CodingKeys: String, CodingKey {
-            case key, name, levels, slabs, walls, rooms, pins, connectors, tracks, trackBedDepths, labels, shell,
+            case key, name, levels, offered, street, slabs, walls, rooms, pins, connectors, tracks, trackBedDepths,
+                 labels, shell,
                  attribution
             case inside = "av"
         }
         var inside: Inside?
         var attribution: [String] = []
-    }
-}
-
-nonisolated extension Station3D {
-    /// Only the geometry used by the router. Rust selects barriers and matches track heights to levels.
-    struct Floor: Encodable, Sendable {
-        struct Level: Encodable, Sendable { var id: Double, z: Double }
-        struct Slab: Encodable, Sendable { var level: Double, rings: [[XY]] }
-        struct Block: Encodable, Sendable { var level: Double, ring: [XY] }
-        struct Wall: Encodable, Sendable { var level: Double, line: [XY], kind: String? }
-        struct Track: Encodable, Sendable { var z: Double, line: [XY] }
-        struct Inside: Encodable, Sendable { var pillars: [Block], walls: [Wall] }
-
-        let levels: [Level], slabs: [Slab], rooms: [Block], walls: [Wall], tracks: [Track], av: Inside?
-
-        init(_ s: Solid) {
-            levels = s.levels.map { .init(id: $0.id, z: $0.z) }
-            slabs = s.slabs.map { .init(level: $0.level, rings: $0.rings) }
-            rooms = s.rooms.map { .init(level: $0.level, ring: $0.ring) }
-            walls = s.walls.map { .init(level: $0.level, line: $0.line, kind: $0.kind) }
-            tracks = s.tracks.map { .init(z: $0.z, line: $0.line) }
-            av = s.inside.map { inside in
-                Inside(
-                    pillars: inside.pillars.map { .init(level: $0.level, ring: $0.ring) },
-                    walls: inside.walls.map { .init(level: $0.level, line: $0.line, kind: nil) }
-                )
-            }
-        }
     }
 }

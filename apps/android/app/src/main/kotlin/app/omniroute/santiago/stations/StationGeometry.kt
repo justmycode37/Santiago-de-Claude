@@ -905,7 +905,7 @@ object StationGeometry {
         connectors(A, C, main, over, pov, lines)
         // tracks from above: a dark bed and blended steel rails (a tram's rails in the street)
         for (t in solid.tracks) if (t.line.size >= 2) {
-            val lv = A.trackLevel(t)
+            val lv = t.level
             val tram = t.kind == "tram"
             over.levels(lv)
             lines.levels(lv)

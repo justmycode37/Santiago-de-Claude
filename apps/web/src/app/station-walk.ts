@@ -11,7 +11,6 @@ import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { Station3D, stationRouter, type Station3DEndpoint } from '../station3d.ts';
 import { PLATFORMS, startPlatforms } from './platforms.ts';
-import type { JourneyPlatformAt } from '../engine-journey.ts';
 import type { RideEnd, Station3DTrain } from '../train-formation.ts';
 import type { StationWalkPlan } from './routing.ts';
 import { Mode, QuayPrecision, ll, lls, type StopCall } from '../kante-api.ts';
@@ -26,7 +25,7 @@ const s3Key = (stop: StopCall | null | undefined) => (Station3D && stop && Stati
 const bearingOf = (a: LngLat | undefined, b: LngLat | undefined) =>
   a && b && (a[0] !== b[0] || a[1] !== b[1]) ? bearingDeg(a, b) : null;
 const occ = (n?: number) => (n === 1 || n === 2 || n === 3 ? n : null);
-function evidence(call?: StopCall, at?: JourneyPlatformAt | null, outside?: LngLat | null): Evidence {
+function evidence(call?: StopCall, outside?: LngLat | null): Evidence {
   const q = call?.quay;
   return {
     key: s3Key(call),
@@ -34,11 +33,9 @@ function evidence(call?: StopCall, at?: JourneyPlatformAt | null, outside?: LngL
     reference: q?.label,
     sector: q?.sectors,
     edge: q?.precision === QuayPrecision.EDGE,
+    unspecified: q?.precision === QuayPrecision.UNSPECIFIED,
     level: q?.level,
     position: latLon(q?.pos && ll(q.pos)),
-    mappedRef: at?.edge?.ref,
-    mappedLevel: at?.edge?.level,
-    mapped: latLon(at?.ll),
     outside: latLon(outside),
   };
 }
@@ -48,7 +45,9 @@ function selected(end: Endpoint, label?: string): Station3DEndpoint {
     ...(end.reference && { stop: { uic: end.uic, ref: end.reference + (end.sector ?? '') } }),
     ...(p && { ll: [p.lon, p.lat] }),
     ...(end.spot && { spot: true }),
-    ...(end.level != null && { level: end.level }),
+    ...(end.number != null && { number: end.number }),
+    ...(end.tolerance != null && { uic: end.uic, tolerance: end.tolerance }),
+    ...(end.outside && { outside: true }),
     ...(end.outside && label && { label }),
   } as Station3DEndpoint;
 }
@@ -180,8 +179,8 @@ function s3Core(st: JourneyStep, planned = false): Core | null {
     via: !!st.via,
     user: latLon(user),
     destination: latLon(goal),
-    from: evidence(a, st.prevRide?.arrAt, change ? st.points[0] : st.lines[0]?.[0]),
-    to: evidence(b, st.nextRide?.depAt, change ? st.points[1] : st.lines.at(-1)?.at(-1)),
+    from: evidence(a, change ? st.points[0] : st.lines[0]?.[0]),
+    to: evidence(b, change ? st.points[1] : st.lines.at(-1)?.at(-1)),
   });
   if (!choice) return null;
   const startLabel = change
@@ -203,6 +202,7 @@ function s3Core(st: JourneyStep, planned = false): Core | null {
 }
 export const s3Prefs = (st: JourneyStep | null | undefined) => ({
   ...SETTINGS.journey(),
+  timed: true,
   date: st?.t0 ? dateValue(st.t0) : undefined,
 });
 /** The models are fetched at once, but worked through only after `planned` and its line: each holds the page up for some 100 ms. */

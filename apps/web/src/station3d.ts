@@ -145,8 +145,6 @@ const recent = (u: Station3DUser | null) => !u || u.at == null || Date.now() - u
 const PUSH_MS = 250,
   FAR_M = 300,
   GPS_FRESH_MS = 60e3;
-const outside = ({ raw: { bbox: b } }: IndoorModel, x: number, y: number) =>
-  b ? Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3])) : 0;
 function navPush(due = false, makeLive = false) {
   if (makeLive && ses) ses.live = true;
   if (!ses?.filter || !ses.open || !ses.live || away) return;
@@ -200,11 +198,10 @@ function journeyPrior(route: StationRouteResult | null | undefined) {
   const k = `${route.fromStop.uic}:${route.fromStop.ref}`;
   if (k === ses.fromKey) return;
   const est = ses.filter.estimate(),
-    [x, y, level] = route.points[0],
-    li = ses.model!.floorOf(level);
+    [x, y, level] = route.points[0];
   ses.fromKey = k;
-  if (!(est.state === 'tracking' && est.confident && (est.li !== li || Math.hypot(est.x - x, est.y - y) > 80)))
-    ses.filter.prior({ x, y, r: 60, li });
+  if (!(est.state === 'tracking' && est.confident && (est.level !== level || Math.hypot(est.x - x, est.y - y) > 80)))
+    ses.filter.prior({ x, y, level, along: true });
 }
 const startSensors = () =>
   !ses?.open || !ses.filter || ses.sensors || !indoor.loc
@@ -277,10 +274,10 @@ function navSetUser(u: Station3DUser | null, at?: number, replay?: boolean) {
   const [lon, lat] = u.ll,
     [x, y] = ses.model!.fromLngLat(lon, lat),
     wasAway = away,
-    distance = outside(ses.model!, x, y);
+    distance = ses.model!.outside(x, y);
   if (ses.signFix && taken / 1000 < ses.signFix.at) return;
-  ses.signFix = { at: taken / 1000, accuracy: u.accuracy, outside: ses.model!.raw.bbox ? distance : undefined };
-  if ((away = distance - (u.accuracy || 0) > FAR_M)) {
+  ses.signFix = { at: taken / 1000, accuracy: u.accuracy, outside: distance ?? undefined };
+  if ((away = (distance ?? 0) - (u.accuracy || 0) > FAR_M)) {
     admitSigns();
     return Station3D.setUser(u);
   }

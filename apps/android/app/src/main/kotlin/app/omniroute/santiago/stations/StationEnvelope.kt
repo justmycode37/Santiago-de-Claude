@@ -77,7 +77,7 @@ internal fun StationArch.envelope(wallsOnly: Boolean = false): Map<Double, Stati
                     .array { it.line.line() },
             )
             .put("measured", solid.av?.walls.orEmpty().filter { here(it.level) }.array { it.line.line() })
-            .put("tracks", solid.tracks.filter { trackLevel(it) == lv.id }.array { it.line.line() })
+            .put("tracks", solid.tracks.filter { it.level == lv.id }.array { it.line.line() })
             .put(
                 "rooms",
                 solid.rooms

@@ -9,8 +9,8 @@ nonisolated extension StationRouter {
     static func route(_ model: Station3D.Model, from: Endpoint, to: Endpoint, prefs: Prefs = Prefs(),
                       isDrawn: Bool = true) -> Route?
     {
-        let what = isDrawn && model.floor != nil ? "walk" : "route"
-        guard let r = ask(prepare(model), what, from, to, prefs: prefs, directions: true)?.directions
+        let what = isDrawn && model.solid != nil ? "walk" : "route"
+        guard let r = ask(model, what, from, to, prefs: prefs, directions: true)?.directions
         else { return nil }
         return Route(
             points: r.points, nodes: r.nodes, length: r.length, seconds: r.seconds,
@@ -37,7 +37,7 @@ nonisolated extension StationRouter {
     static func plan(_ model: Station3D.Model, _ from: Endpoint, _ to: Endpoint, _ prefs: Prefs,
                      isDrawn: Bool = false) -> Plan?
     {
-        ask(prepare(model), isDrawn && model.floor != nil ? "walk" : "route", from, to, prefs: prefs)?.route
+        ask(model, isDrawn && model.solid != nil ? "walk" : "route", from, to, prefs: prefs)?.route
             .map { Plan(r: $0) }
     }
 
@@ -47,6 +47,6 @@ nonisolated extension StationRouter {
     static func sectorTimes(_ model: Station3D.Model, from: Endpoint, to: Endpoint,
                             prefs: Prefs = Prefs()) -> SectorTimes?
     {
-        ask(prepare(model), "sectors", from, to, prefs: prefs)?.times
+        ask(model, "sectors", from, to, prefs: prefs)?.times
     }
 }

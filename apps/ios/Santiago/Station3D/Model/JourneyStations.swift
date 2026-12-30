@@ -254,22 +254,18 @@ nonisolated struct JourneyStations: Sendable {
         let change = st.kind == .change
         let a = change || st.next == nil ? st.from.map { t.rides[$0].to } : nil
         let b = st.next.map { t.rides[$0].from }
-        func evidence(_ call: Kante_V1_StopCall?, _ point: PlatformPoint?,
-                      _ outside: CLLocationCoordinate2D?) -> StationWire.Evidence
-        {
+        func evidence(_ call: Kante_V1_StopCall?, _ outside: CLLocationCoordinate2D?) -> StationWire.Evidence {
             let q = call?.quay
             return .init(
                 edge: q?.precision == .edge,
                 key: call.flatMap(Self.key),
                 level: q.flatMap { $0.hasLevel ? Double($0.level) : nil },
-                mapped: point.map { StationWire.Position($0.coordinate) },
-                mappedLevel: point?.edge?.level,
-                mappedRef: point?.edge?.ref,
                 outside: outside.map(StationWire.Position.init),
                 position: q.flatMap { $0.hasPos ? StationWire.Position($0.pos.coordinate) : nil },
                 reference: q?.label,
                 sector: q?.sectors,
-                uic: call?.uic
+                uic: call?.uic,
+                unspecified: q?.precision == .unspecified
             )
         }
         let goal = st.via == .to ? t.vias(at: st).first.map {
@@ -277,15 +273,14 @@ nonisolated struct JourneyStations: Sendable {
         } ?? st.end : destination
         guard let choice = StationWire.transfer(.init(
             change: change, chosen: startIsChosen, destination: goal.map(StationWire.Position.init),
-            from: evidence(a, rideStep(st.prevRide)?.arrAt, change ? st.off : st.lines.first?.first),
-            to: evidence(b, rideStep(st.nextRide)?.depAt, change ? st.on : st.lines.last?.last),
+            from: evidence(a, change ? st.off : st.lines.first?.first),
+            to: evidence(b, change ? st.on : st.lines.last?.last),
             user: user.map(StationWire.Position.init), via: st.via != nil
         )) else { return nil }
         func selected(_ end: StationWire.Endpoint, _ label: @autoclosure () -> String?) -> Point {
-            // (a bay without a number is found by its place)
-            Point(uic: end.reference == nil ? nil : end.uic, ref: end.reference.map { $0 + (end.sector ?? "") },
-                  latitude: end.position?.lat, longitude: end.position?.lon, level: end.level,
-                  isSpot: end.spot, label: end.outside ? label() : nil)
+            Point(uic: end.uic, ref: end.reference.map { $0 + (end.sector ?? "") },
+                  latitude: end.position?.lat, longitude: end.position?.lon,
+                  number: end.number, tolerance: end.tolerance, isSpot: end.spot, label: end.outside ? label() : nil)
         }
         func startLabel() -> String? {
             if change { return a?.stopName }

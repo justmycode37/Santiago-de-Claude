@@ -4,6 +4,7 @@ import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.usable
+import app.omniroute.santiago.stations.XY
 import app.omniroute.santiago.tracking.FollowState
 import kante.v1.Coord
 import kante.v1.Mode
@@ -19,7 +20,7 @@ import kotlin.math.min
  *
  * Rules:
  * - On a walk leg inside the active multi-level station: extracts the walk's level runs from `walk.geometry` +
- *   `walk.levelsList` (with [HardbrueckeLevels] fixup and [NumberedFloors] disambiguation), projects the traveller's
+ *   `walk.levelsList` (the rules tell which floor has a number, see [LevelScene.floorIds]), projects the traveller's
  *   current position / progress onto the walk, and advances to the next level once [SHARE] (30%) of a connecting
  *   stair/ramp/lift transition has been covered, requiring [BACK_M] (6 m) back before reverting.
  * - Waiting to board a ride (`!onBoard`): picks the departure platform's level in [LevelScene].
@@ -225,9 +226,10 @@ internal class LevelGuide {
             cumulative: DoubleArray,
             walk: Walk,
         ): List<Run> {
-            val out = ArrayList<Run>()
+            val places = ArrayList<Pair<XY, Double>>()
+            val pieces = ArrayList<Int>()
             for (i in 0 until pts.lastIndex) {
-                val rawLevel =
+                val number =
                     when {
                         i < walk.levelsCount && walk.getLevels(i).hasLevel() -> walk.getLevels(i).level.toDouble()
                         i + 1 < walk.levelsCount && walk.getLevels(i + 1).hasLevel() ->
@@ -236,9 +238,13 @@ internal class LevelGuide {
                     }
                 val midLat = (pts[i].lat + pts[i + 1].lat) * 0.5
                 val midLon = (pts[i].lon + pts[i + 1].lon) * 0.5
-                val fixed = HardbrueckeLevels.fixLevel(rawLevel, midLat, midLon)
-                val local = scene.model.toLocal(midLat, midLon)
-                val floorId = scene.numberedFloors.floorId(fixed, local) ?: continue
+                places.add(scene.model.toLocal(midLat, midLon) to number)
+                pieces.add(i)
+            }
+            val out = ArrayList<Run>()
+            for ((k, floor) in scene.floorIds(places).withIndex()) {
+                val floorId = floor ?: continue
+                val i = pieces[k]
                 val start = cumulative[i]
                 val end = cumulative[i + 1]
                 val last = out.lastOrNull()

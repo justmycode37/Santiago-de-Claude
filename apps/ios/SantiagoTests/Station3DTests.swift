@@ -28,20 +28,23 @@ final class Station3DTests: XCTestCase {
     // MARK: - Scripts and the model
 
     func testPayloadOfAnAssignmentScript() throws {
-        let js = "// comment = {not this}\n// another\n(window.X = window.X || {})[\"k\"] = {\"a\":\"} = {\",\"b\":[1,{\"c\":\"\\\"}\"}]};\n"
-        let data = try StationScriptPayload.payload(of: Data(js.utf8))
-        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        XCTAssertEqual(obj?["a"] as? String, "} = {")
-        XCTAssertEqual((obj?["b"] as? [Any])?.count, 2)
+        let js = "// comment = {not this}\n// another\n(window.X = window.X || {})[\"k\"] = {\"a\":\"} = {\",\"b\":[{\"c\":\"\\\"}\"}]};\n"
+        struct Payload: Decodable, Equatable {
+            struct Inner: Decodable, Equatable { var c: String }
+            var a: String, b: [Inner]
+        }
+        let read = try StationScriptPayload.decode(Payload.self, from: Data(js.utf8))
+        XCTAssertEqual(read, Payload(a: "} = {", b: [.init(c: "\"}")]))
     }
 
     func testPayloadOfAnIndexScript() throws {
         let js = "// Generated\nwindow.STATION3D_INDEX = {\"8507000\":\"bern\"};"
-        let obj = try JSONSerialization
-            .jsonObject(with: StationScriptPayload.payload(of: Data(js.utf8))) as? [String: String]
-        XCTAssertEqual(obj, ["8507000": "bern"])
-        XCTAssertThrowsError(try StationScriptPayload.payload(of: Data("var x = 3;".utf8)))
-        XCTAssertThrowsError(try StationScriptPayload.payload(of: Data("x = {\"a\": 1".utf8)))
+        func read(_ js: String) throws -> [String: String] {
+            try StationScriptPayload.decode([String: String].self, from: Data(js.utf8))
+        }
+        XCTAssertEqual(try read(js), ["8507000": "bern"])
+        XCTAssertThrowsError(try read("var x = 3;"))
+        XCTAssertThrowsError(try read("x = {\"a\": 1"))
     }
 
     func testDrawingRequiresCompletePointAndDistanceIndices() throws {
@@ -131,12 +134,20 @@ final class Station3DTests: XCTestCase {
     }
 
     func testClosureDays() {
-        let c = Station3D.Closure(from: "2026-12-01", until: "2026-12-14")
-        XCTAssertFalse(c.active(on: "2026-11-30"))
-        XCTAssertTrue(c.active(on: "2026-12-01"))
-        XCTAssertTrue(c.active(on: "2026-12-13"))
-        XCTAssertFalse(c.active(on: "2026-12-14"))
-        XCTAssertTrue(Station3D.Closure().active(on: "2030-01-01"))
+        var m = F
+        m.key = "_closure_days"
+        m.stops[0].closed = Station3D.Closure(from: "2026-12-01", until: "2026-12-14")
+        m.entrances[0].closed = Station3D.Closure()
+        m.notices = [.init(text: "Works", from: "2026-12-01", until: "2026-12-14"), .init(text: "Always")]
+        for (day, stops, notices) in [
+            ("2026-11-30", Set<Int>(), ["Always"]), ("2026-12-01", [0], ["Works", "Always"]),
+            ("2026-12-13", [0], ["Works", "Always"]), ("2026-12-14", [], ["Always"]),
+        ] {
+            let c = m.opened?.closures(on: day)
+            XCTAssertEqual(c?.stops, stops, day)
+            XCTAssertEqual(c?.entrances, [0], day)
+            XCTAssertEqual(c?.notices.map(\.text), notices, day)
+        }
     }
 
     // MARK: - The catalogue

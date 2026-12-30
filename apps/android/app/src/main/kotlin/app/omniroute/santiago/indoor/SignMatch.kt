@@ -85,29 +85,6 @@ object SignMatch {
 
     fun parse(text: String): Parse = (ask("parse", text) as JSONObject).reading()
 
-    private fun point(x: Double, y: Double, li: Int) = JSONObject().put("x", x).put("y", y).put("li", li)
-
-    private val stations = java.util.WeakHashMap<IndoorModel, Pair<JSONArray, JSONArray>>()
-
-    private fun station(m: IndoorModel) =
-        synchronized(stations) {
-            stations.getOrPut(m) {
-                fun node(i: Int) = point(m.x[i], m.y[i], m.li[i])
-                val landmarks = JSONArray()
-                for (l in m.landmarks) landmarks.put(
-                    JSONObject()
-                        .put("kind", l.kind.name.lowercase())
-                        .put("text", l.text)
-                        .put("group", l.group)
-                        .put("at", point(l.x, l.y, l.li)),
-                )
-                val access = JSONArray()
-                for (i in m.ek.indices) if (m.ek[i] in IndoorModel.STAIRS..IndoorModel.ELEVATOR)
-                    access.put(JSONArray().put(node(m.ea[i])).put(node(m.eb[i])))
-                landmarks to access
-            }
-        }
-
     private fun JSONObject.observation(): Observation {
         val candidates = getJSONArray("candidates")
         return Observation(
@@ -134,11 +111,10 @@ object SignMatch {
     }
 
     fun match(text: String, m: IndoorModel, departures: List<Departure> = emptyList()): Match {
-        val (landmarks, access) = station(m)
         val result =
             ask("match", text) {
-                put("landmarks", landmarks)
-                put("access", access)
+                put("station", m.station)
+                put("day", m.day)
                 val board = JSONArray()
                 for (d in departures) board.put(
                     JSONObject().put("platform", d.platform).put("to", d.to).put("line", d.line),

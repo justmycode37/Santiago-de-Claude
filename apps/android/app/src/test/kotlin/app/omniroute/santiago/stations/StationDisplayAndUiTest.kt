@@ -71,40 +71,43 @@ class StationDisplayAndUiTest {
     }
 
     private fun bernLikeModel(): Station3D.Model =
-        baseModel.copy(
-            key = "bern",
-            name = "Bern",
-            notices = listOf(Station3D.Notice("Construction in the main underpass: follow the signs on site")),
-            levels =
-                listOf(
-                    Station3D.Level(-2.0, -8.5, "RBS station"),
-                    Station3D.Level(-1.0, -5.0, "Lower level"),
-                    Station3D.Level(0.0, 0.0, "Street level"),
-                    Station3D.Level(1.0, 6.5, "Level 1"),
-                    Station3D.Level(2.0, 8.2, "Level 2"),
-                    Station3D.Level(5.0, 21.6, "University terrace"),
-                ),
-            stops =
-                baseModel.stops +
+        baseModel
+            .copy(
+                key = "bern",
+                name = "Bern",
+                notices = listOf(Station3D.Notice("Construction in the main underpass: follow the signs on site")),
+                levels =
                     listOf(
-                        Station3D.Stop("8507000", "7", "train", "Bern", 0.0, XY(-30.0, 14.0), 12),
-                        Station3D.Stop("8507000", "8", "train", "Bern", 0.0, XY(-40.0, 14.0), 13),
-                        Station3D.Stop("8507000", "23", "train", "Bern RBS", -2.0, XY(32.0, 99.0), 10),
-                        Station3D.Stop("8507000", "24", "train", "Bern RBS", -2.0, XY(32.0, 99.0), 10),
-                        Station3D.Stop("8507001", "W", "bus", "Bern, PostAuto", 2.0, XY(-50.0, 7.7), 1),
-                        Station3D.Stop("8507001", "V", "bus", "Bern, PostAuto", 2.0, XY(-44.8, 11.5), 1),
-                        Station3D.Stop("8507001", "U", "bus", "Bern, PostAuto", 2.0, XY(-39.6, 15.3), 1),
-                        Station3D.Stop("8507001", "T", "bus", "Bern, PostAuto", 2.0, XY(-34.4, 19.1), 1),
-                        Station3D.Stop("8507001", "S", "bus", "Bern, PostAuto", 2.0, XY(-29.2, 23.0), 1),
-                        Station3D.Stop("8507001", "R", "bus", "Bern, PostAuto", 2.0, XY(-23.3, 27.0), 1),
+                        Station3D.Level(-2.0, -8.5, "RBS station"),
+                        Station3D.Level(-1.0, -5.0, "Lower level"),
+                        Station3D.Level(0.0, 0.0, "Street level"),
+                        Station3D.Level(1.0, 6.5, "Level 1"),
+                        Station3D.Level(2.0, 8.2, "Level 2"),
+                        Station3D.Level(5.0, 21.6, "University terrace"),
                     ),
-            entrances =
-                baseModel.entrances +
-                    listOf(
-                        Station3D.Entrance("Generationenhaus (edge F)", 0.0, XY(85.0, -36.14), 0),
-                        Station3D.Entrance("Bahnhofplatz (main hall)", 0.0, XY(0.0, -34.0), 0),
-                    ),
-        )
+                stops =
+                    baseModel.stops +
+                        listOf(
+                            Station3D.Stop("8507000", "7", "train", "Bern", 0.0, XY(-30.0, 14.0), 12),
+                            Station3D.Stop("8507000", "8", "train", "Bern", 0.0, XY(-40.0, 14.0), 13),
+                            Station3D.Stop("8507000", "23", "train", "Bern RBS", -2.0, XY(32.0, 99.0), 10),
+                            Station3D.Stop("8507000", "24", "train", "Bern RBS", -2.0, XY(32.0, 99.0), 10),
+                            Station3D.Stop("8507001", "W", "bus", "Bern, PostAuto", 2.0, XY(-50.0, 7.7), 1),
+                            Station3D.Stop("8507001", "V", "bus", "Bern, PostAuto", 2.0, XY(-44.8, 11.5), 1),
+                            Station3D.Stop("8507001", "U", "bus", "Bern, PostAuto", 2.0, XY(-39.6, 15.3), 1),
+                            Station3D.Stop("8507001", "T", "bus", "Bern, PostAuto", 2.0, XY(-34.4, 19.1), 1),
+                            Station3D.Stop("8507001", "S", "bus", "Bern, PostAuto", 2.0, XY(-29.2, 23.0), 1),
+                            Station3D.Stop("8507001", "R", "bus", "Bern, PostAuto", 2.0, XY(-23.3, 27.0), 1),
+                        ),
+                entrances =
+                    baseModel.entrances +
+                        listOf(
+                            Station3D.Entrance("Generationenhaus (edge F)", 0.0, XY(85.0, -36.14), 0),
+                            Station3D.Entrance("Bahnhofplatz (main hall)", 0.0, XY(0.0, -34.0), 0),
+                        ),
+            )
+            .let { it.copy(heights = it.levels.heights()) }
+            .open()
 
     private fun bernLikeSolid(model: Station3D.Model): StationSolid =
         StationSolid(
@@ -145,8 +148,7 @@ class StationDisplayAndUiTest {
         val solid = bernLikeSolid(model)
         val route =
             requireNotNull(
-                StationRouter.route(
-                    model,
+                model.rules.route(
                     StationRouter.Endpoint.Stop(StationRouter.StopRef("0000001", "3")),
                     StationRouter.Endpoint.Stop(StationRouter.StopRef("8507000", "8")),
                     StationRouter.Prefs(day = StationRouterTest.DAY),
@@ -298,8 +300,7 @@ class StationDisplayAndUiTest {
         val model = bernLikeModel()
         val route =
             requireNotNull(
-                StationRouter.route(
-                    model,
+                model.rules.route(
                     StationRouter.Endpoint.Stop(StationRouter.StopRef("0000001", "3")),
                     StationRouter.Endpoint.Stop(StationRouter.StopRef("8507000", "8")),
                     StationRouter.Prefs(day = StationRouterTest.DAY),
@@ -350,7 +351,7 @@ class StationDisplayAndUiTest {
                 firstPersonOffered = true,
             )
         state.key = "bern"
-        state.loaded = StationCatalog.Loaded(model, solid)
+        state.loaded = StationCatalog.Loaded(model.copy(heights = model.levels.heights()).open(solid), solid)
         state.scene =
             StationScene(
                 MeshData.EMPTY,
@@ -689,7 +690,7 @@ class StationDisplayAndUiTest {
                 firstPersonOffered = true,
             )
         state.key = "bern"
-        state.loaded = StationCatalog.Loaded(model, solid)
+        state.loaded = StationCatalog.Loaded(model.copy(heights = model.levels.heights()).open(solid), solid)
         state.scene = scene
         val coaches =
             (1..8).map { i ->

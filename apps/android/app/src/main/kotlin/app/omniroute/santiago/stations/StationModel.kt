@@ -4,6 +4,7 @@ import app.omniroute.santiago.kante.StationIdentity
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.max
 
 /** A point in a model's local frame, metres (x = east, y = north). */
 data class XY(val x: Double, val y: Double) {
@@ -32,27 +33,22 @@ data class XYL(val x: Double, val y: Double, val level: Double) {
  * and lifts of a station complex, in a local frame in metres around [origin] (x = east, y = north).
  */
 object Station3D {
-    /** Closed when `from <= day < until`; a missing bound is open-ended. `closed: true` (old models): always. */
-    data class Closure(val from: String? = null, val until: String? = null, val note: String? = null) {
-        fun active(day: String): Boolean {
-            val f = validDay(from)
-            val u = validDay(until)
-            return (f == null || f <= day) && (u == null || day < u)
-        }
-
-        companion object {
-            fun validDay(s: String?): String? {
-                if (s == null || s.length < 10) return null
-                val d = s.substring(0, 10)
-                val ok = d.withIndex().all { (i, ch) -> if (i == 4 || i == 7) ch == '-' else ch in '0'..'9' }
-                return if (ok) d else null
-            }
-        }
-    }
+    /** The rules say what is closed on a day ([StationRules.notices]). */
+    data class Closure(val from: String? = null, val until: String? = null, val note: String? = null)
 
     data class Notice(val text: String, val from: String? = null, val until: String? = null)
 
-    data class Level(val id: Double, val z: Double, val name: String, val sh: Double? = null)
+    /** [number]: the floor on the signs and in the timetable. Two floors of the survey can share one. */
+    data class Level(
+        val id: Double,
+        val z: Double,
+        val name: String,
+        val sh: Double? = null,
+        val number: Double = id,
+    )
+
+    /** Metres above level 0. Between two of them it goes straight. */
+    data class Height(val level: Double, val z: Double)
 
     enum class AreaKind {
         PLATFORM,
@@ -193,7 +189,14 @@ object Station3D {
         val props: List<Prop> = emptyList(),
         val shellMesh: List<ShellMesh> = emptyList(),
         val layoutNote: String? = null,
+        val heights: List<Height> = levels.map { Height(it.id, it.z) },
     ) {
+        /** The station as the rules know it. A copy is another station, which they do not know. */
+        internal var rules = StationRules(this, null)
+            private set
+
+        internal fun opened(id: Long?) = apply { rules = StationRules(this, id) }
+
         private val kx: Double
             get() = 111_320.0 * cos(Math.toRadians(origin.y))
 
@@ -203,19 +206,19 @@ object Station3D {
         /** [lat, lng] of a local point. */
         fun toLatLng(p: XY): Pair<Double, Double> = Pair(origin.y + p.y / KY, origin.x + p.x / kx)
 
-        /** Metres above level 0 for a level number: piecewise linear through `levels[].z`. */
-        fun z(level: Double): Double = height(level, levels)
+        /** Metres above level 0 of a level, or between two on the stairs. */
+        fun z(level: Double): Double {
+            if (heights.size < 2) return heights.firstOrNull()?.z ?: 0.0
+            val i = heights.indexOfFirst { it.level >= level }.let { if (it < 0) heights.lastIndex else max(1, it) }
+            val (a, low) = heights[i - 1]
+            val (b, up) = heights[i]
+            return low + (level - a) * (up - low) / (b - a)
+        }
 
         /** The nearest whole level's entry. */
         fun levelInfo(level: Double): Level? {
             val best = levels.minByOrNull { abs(it.id - level) } ?: return null
             return if (abs(best.id - level) < 0.5) best else null
-        }
-
-        fun activeNotices(day: String): List<Notice> = notices.filter { n ->
-            if (n.text.isEmpty()) false
-            else if (Closure.validDay(n.from) == null && Closure.validDay(n.until) == null) true
-            else Closure(n.from, n.until).active(day)
         }
 
         /** Platform refs ("7", "12") of the train platforms, sorted. */
@@ -226,18 +229,6 @@ object Station3D {
 
     internal val TRAIN_MODES = setOf("train", "cable", "cableway", "rack", "funicular")
     private const val KY = 110_540.0
-
-    /** Piecewise linear interpolation of a level number through the levels' heights (4.5 m a level without them). */
-    fun height(level: Double, levels: List<Level>): Double {
-        val lv = levels.filter { it.id.isFinite() && it.z.isFinite() }
-        if (lv.isEmpty()) return level * 4.5
-        if (lv.size == 1) return lv[0].z + (level - lv[0].id) * 4.5
-        var i = 0
-        while (i < lv.size - 2 && level > lv[i + 1].id) i++
-        val a = lv[i]
-        val b = lv[i + 1]
-        return a.z + (level - a.id) * (b.z - a.z) / (b.id - a.id)
-    }
 
     /** Canonicalizes `-0.0` to `0.0` so boxed `Double` level keys compare and hash identically. */
     internal fun normZero(d: Double): Double = if (d == 0.0) 0.0 else d

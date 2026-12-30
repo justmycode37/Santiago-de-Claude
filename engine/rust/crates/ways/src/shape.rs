@@ -302,7 +302,7 @@ impl Station {
     /// from and into what it goes to.
     fn lay(&self, run: &[Point], reach: f64, before: Option<Flat>, after: Option<Flat>) -> Option<Vec<Flat>> {
         let level = run[0][2];
-        let g = self.floors.window(level, run, reach)?;
+        let g = self.floors.get()?.window(level, run, reach)?;
         let (a, b) = (run[0], run[run.len() - 1]);
         let (a, b) = ([a[0], a[1]], [b[0], b[1]]);
         let lead = |p: Flat, dir: Option<Flat>| {
@@ -337,7 +337,7 @@ impl Station {
         Ok(route)
     }
     fn shape(&self, r: &Route) -> Option<Shape> {
-        if self.floors.is_empty() || r.segs.is_empty() || r.pts.len() != r.segs.len() + 1 {
+        if self.floors.get().is_none_or(|f| f.is_empty()) || r.segs.is_empty() || r.pts.len() != r.segs.len() + 1 {
             return None;
         }
         let mut out = Shape { pts: vec![r.pts[0]], ..Shape::default() };

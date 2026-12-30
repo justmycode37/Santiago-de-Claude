@@ -1,17 +1,22 @@
 //! Station file and journey contracts. A host reads the requested public
 //! file, supplies catalog hits and current ride observations, and renders
-//! localised instructions. Neither files nor journey data are retained here.
+//! localised instructions. Only opened stations are kept (`ways/library.rs`),
+//! no journey data.
 use crate::geo::{dist_km, Place};
+use crate::ways::{get, Load, Record};
 use kante_ways::{file, platform_key};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Question {
     File(Asset),
-    Numbers(String),
+    /// Opens a station from its published files and answers its handle.
+    Open(Published),
+    /// Metres outside of an open station.
+    Outside(Spot),
     Endpoint(Evidence),
     Transfer(Box<Transfer>),
     Link(Link),
@@ -26,6 +31,35 @@ enum Format {
     Solid,
     Layout,
 }
+/// The texts of a station's two files, or a pack of layouts and which of them.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Published {
+    model: Option<String>,
+    solid: Option<String>,
+    layout: Option<String>,
+    key: Option<String>,
+}
+impl Published {
+    fn open(self) -> Result<Value, String> {
+        let load = match (self.layout, self.key, self.model) {
+            (Some(layout), Some(key), _) => Load::Layout { layout, key },
+            (_, _, Some(model)) => Load::Station { model: Record::Text(model), solid: self.solid.map(Record::Text) },
+            _ => return Err("no station file".into()),
+        };
+        Ok(load.open()?["id"].take())
+    }
+}
+
+/// A place in the metres of an open station.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Spot {
+    station: u64,
+    x: f64,
+    y: f64,
+}
+
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 pub struct Asset {
@@ -34,16 +68,15 @@ pub struct Asset {
     text: String,
 }
 impl Asset {
-    fn read(self) -> Result<String, &'static str> {
+    fn read(self) -> Result<Value, &'static str> {
         let v = file::payload(&self.text)?;
         let key = self.key.as_deref().or_else(|| v["key"].as_str()).unwrap_or_default().to_owned();
-        let value = match self.kind {
-            Format::Payload => v,
-            Format::Model => file::model(v, &key)?,
-            Format::Solid => file::solid(v, &key)?,
-            Format::Layout => file::layout(v, &key)?,
-        };
-        Ok(value.to_string())
+        match self.kind {
+            Format::Payload => Ok(v),
+            Format::Model => file::model(v, &key),
+            Format::Solid => file::solid(v, &key),
+            Format::Layout => file::layout(v, &key),
+        }
     }
 }
 
@@ -63,18 +96,17 @@ impl Position {
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+/// A stop as the planner tells it, or a place beside the station.
 pub struct Evidence {
     key: Option<String>,
     uic: Option<String>,
     reference: Option<String>,
     sector: Option<String>,
     position: Option<Position>,
+    /// The planner's number for the floor, as it tells it.
     level: Option<f64>,
     edge: bool,
     unspecified: bool,
-    mapped_ref: Option<String>,
-    mapped: Option<Position>,
-    mapped_level: Option<f64>,
     outside: Option<Position>,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -100,8 +132,10 @@ struct Endpoint {
     reference: Option<String>,
     sector: Option<String>,
     position: Option<Position>,
-    level: Option<f64>,
+    /// What signs and the timetable call the floor. Only the model knows which of its floors that is.
+    number: Option<f64>,
     spot: bool,
+    /// Set for a bay without a number: metres from `position` within which it has to lie.
     tolerance: Option<f64>,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -126,7 +160,7 @@ impl Evidence {
                 reference: None,
                 sector: None,
                 position: Some(self.outside?),
-                level: None,
+                number: None,
                 spot: false,
                 tolerance: None,
             });
@@ -136,33 +170,25 @@ impl Evidence {
     fn inside(self) -> Option<Endpoint> {
         let valid = |s: &String| !platform_key(s).is_empty();
         let bay = matches!(self.reference.as_deref().unwrap_or_default().trim(), "" | "-" | "–" | "—");
-        let own = self.reference.filter(valid);
-        // The sectors belong to the timetable's platform, not to a nearby mapped edge.
-        let sector = self.sector.filter(|s| own.is_some() && !s.trim().is_empty());
-        let reference = own.or_else(|| self.mapped_ref.filter(valid));
-        let position = self.mapped.or(self.position);
-        if reference.is_none() && position.is_none() {
-            return None;
-        }
+        let reference = self.reference.filter(valid);
+        let sector = self.sector.filter(|s| reference.is_some() && !s.trim().is_empty());
+        // A bay is known by its place alone. The centre of a station and an unreadable label say nothing of it.
+        let tolerance = match () {
+            () if reference.is_some() => None,
+            () if !bay || self.position.is_none() => return None,
+            () if self.edge => Some(3.),
+            () if self.unspecified => Some(0.25),
+            () => return None,
+        };
         Some(Endpoint {
             outside: false,
             uic: self.uic,
-            tolerance: if reference.is_none() && bay && self.position.is_some() {
-                if self.edge {
-                    Some(3.)
-                } else if self.unspecified {
-                    Some(0.25)
-                } else {
-                    None
-                }
-            } else {
-                None
-            },
-            spot: reference.is_some() && self.edge && position.is_some(),
+            tolerance,
+            spot: reference.is_some() && self.edge && self.position.is_some(),
             reference,
             sector,
-            position,
-            level: self.mapped_level.or(self.level),
+            position: self.position,
+            number: self.level,
         })
     }
 }
@@ -217,8 +243,9 @@ impl Link {
 impl Question {
     pub fn answer(self) -> Result<Value, String> {
         Ok(match self {
-            Self::File(f) => json!(f.read()?),
-            Self::Numbers(key) => json!(file::numbering().get(key).cloned().unwrap_or_else(|| json!({})).to_string()),
+            Self::File(f) => f.read()?,
+            Self::Open(p) => p.open()?,
+            Self::Outside(p) => crate::json(get(p.station).map(|m| m.outside(p.x, p.y))),
             Self::Endpoint(e) => crate::json(e.inside()),
             Self::Transfer(t) => crate::json(t.select()),
             Self::Link(l) => crate::json(l.assemble()),
@@ -229,8 +256,9 @@ impl Question {
 #[cfg(feature = "bindings")]
 pub fn schema() -> Value {
     use schemars::schema_for;
+    use serde_json::json;
     json!({"intent":schema_for!(Question),"actions":{
-        "file":schema_for!(String),"numbers":schema_for!(String),
+        "file":schema_for!(Value),"open":schema_for!(u64),"outside":schema_for!(Option<f64>),
         "endpoint":schema_for!(Option<Endpoint>),"transfer":schema_for!(Option<Selected>),"link":schema_for!(Street)
     }})
 }
@@ -238,6 +266,7 @@ pub fn schema() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     fn ask(v: Value) -> Value {
         serde_json::from_value::<Question>(v).unwrap().answer().unwrap()
     }
@@ -251,7 +280,7 @@ mod tests {
         let pick = |from: &Value, to: &Value| ask(json!({"transfer":{"from":from,"to":to,"change":true}}));
         let platform = json!({"key":"bern","uic":"8507000","reference":"7","position":at(0.)});
         let spot = json!({"key":"bern","uic":"8507000","reference":"8","sector":"A","position":at(0.),"edge":true});
-        let bay = json!({"key":"bern","reference":"–","position":at(0.)});
+        let bay = json!({"key":"bern","reference":"–","position":at(0.),"edge":true});
         let outside = json!({"outside":at(900.)});
         let r = pick(&spot, &platform);
         assert_eq!((&r["key"], &r["from"]["spot"], &r["to"]["spot"]), (&json!("bern"), &json!(true), &json!(false)));
@@ -288,17 +317,16 @@ mod tests {
     }
 
     #[test]
-    fn a_mapped_edge_fills_gaps_and_only_a_located_bay_can_match_without_a_number() {
+    fn only_a_located_bay_can_match_without_a_number() {
         let end = |v: Value| ask(json!({ "endpoint": v }));
-        let mapped = json!({"mappedRef":"3","mapped":at(4.),"mappedLevel":1,"level":0,"sector":"B","position":at(0.)});
-        let e = end(mapped);
-        assert_eq!((&e["reference"], &e["position"], &e["level"]), (&json!("3"), &at(4.), &json!(1.)));
+        let e = end(json!({"reference":"3","level":-1,"sector":" ","position":at(4.)}));
+        assert_eq!((&e["reference"], &e["position"], &e["number"]), (&json!("3"), &at(4.), &json!(-1.)));
         assert!(e["sector"].is_null() && e["tolerance"].is_null());
         assert_eq!(end(json!({"position":at(0.),"edge":true}))["tolerance"], 3.);
-        assert_eq!(end(json!({"position":at(0.),"unspecified":true}))["tolerance"], 0.25);
+        assert_eq!(end(json!({"reference":"-","position":at(0.),"unspecified":true}))["tolerance"], 0.25);
         // A station centre and an unreadable label must never stand in for a bay.
-        assert!(end(json!({"position":at(0.)}))["tolerance"].is_null());
-        assert!(end(json!({"position":at(0.),"edge":true,"reference":"?"}))["tolerance"].is_null());
+        assert!(end(json!({"position":at(0.)})).is_null());
+        assert!(end(json!({"position":at(0.),"edge":true,"reference":"?"})).is_null());
         assert!(end(json!({"edge":true})).is_null());
     }
 
