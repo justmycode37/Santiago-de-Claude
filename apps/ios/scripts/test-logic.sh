@@ -13,6 +13,7 @@ if [ "${1:-}" = "--asan" ]; then
   asan=1; shift
 fi
 here="$(cd "$(dirname "$0")/.." && pwd)"
+node "$here/scripts/generate-proto.mjs"
 strings=0
 node "$here/scripts/check-strings.mjs" || strings=$?
 rust="$(cd "$here/../../engine/rust" && pwd)"

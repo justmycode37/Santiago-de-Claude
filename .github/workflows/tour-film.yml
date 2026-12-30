@@ -24,11 +24,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { ref: "${{ github.ref_name }}" }
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
       - run: mkdir -p "$HOME/film" && echo "TMPDIR=$HOME/film/" >> "$GITHUB_ENV"
       - uses: actions/cache@v6
         with:
           path: ~/film/santiago-logic-*
-          key: tour-film-tool-ARM64-${{ hashFiles('apps/ios/Santiago/**/*.swift', 'apps/ios/SantiagoShared/**/*.swift', 'apps/ios/SantiagoTests/*.swift', 'apps/ios/scripts/test-logic.sh') }}
+          key: tour-film-tool-ARM64-${{ hashFiles('apps/ios/Santiago/**/*.swift', 'apps/ios/SantiagoShared/**/*.swift', 'apps/ios/SantiagoTests/*.swift', 'apps/ios/scripts/test-logic.sh', 'apps/ios/scripts/generate-proto.mjs', 'apps/ios/buf.gen.swift.yaml', 'engine/proto/**', 'apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'package.json') }}
+      - name: Generate Swift messages before substituting the test driver
+        run: node apps/ios/scripts/generate-proto.mjs
       - name: Build
         run: |
           # (the script lays out the package; what it would run cannot run here)
@@ -45,13 +51,17 @@ jobs:
       # (the Macs are often busy for long: what is drawn is the branch as it is once it is this run's turn)
       - uses: actions/checkout@v7
         with: { ref: "${{ github.ref_name }}" }
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
       - run: mkdir -p "$HOME/film" && echo "TMPDIR=$HOME/film/" >> "$GITHUB_ENV"
       # (the tool as it was built from the same sources: a run that only moves a camera builds nothing)
       - id: tool
         uses: actions/cache@v6
         with:
           path: ~/film/santiago-logic-*
-          key: tour-film-tool-ARM64-${{ hashFiles('apps/ios/Santiago/**/*.swift', 'apps/ios/SantiagoShared/**/*.swift', 'apps/ios/SantiagoTests/*.swift', 'apps/ios/scripts/test-logic.sh') }}
+          key: tour-film-tool-ARM64-${{ hashFiles('apps/ios/Santiago/**/*.swift', 'apps/ios/SantiagoShared/**/*.swift', 'apps/ios/SantiagoTests/*.swift', 'apps/ios/scripts/test-logic.sh', 'apps/ios/scripts/generate-proto.mjs', 'apps/ios/buf.gen.swift.yaml', 'engine/proto/**', 'apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'package.json') }}
       - if: steps.tool.outputs.cache-hit != 'true'
         run: time apps/ios/scripts/test-logic.sh --filter TourFilmTests || { tail -60 ~/film/santiago-logic-*/test.log; exit 1; }
       - uses: actions/cache@v6

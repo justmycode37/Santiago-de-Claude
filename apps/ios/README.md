@@ -2,9 +2,11 @@
 
 Santiago uses SwiftUI and MapLibre with swisstopo maps. The shared Rust engine runs on the iPhone. Only service metadata and train formations use the engine’s gRPC-Web API.
 
-Open `Santiago.xcodeproj` in Xcode 26 and run the **Santiago** scheme (iOS 26 or later). The project is generated from
-`project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`xcodegen` in this folder); source folders are
-synced, so new files in `Santiago/` need no project change. Run `scripts/build-engine.sh` before resolving the Xcode project. The app and both extensions require [the Rust library](docs/engine.md) in every configuration.
+Install Xcode 26, [Rust](https://rustup.rs) and Node.js 24 with npm. From `apps/ios`, run
+`scripts/build-engine.sh` before opening `Santiago.xcodeproj`. This generates the Swift messages and builds
+[the Rust library](docs/engine.md) required by the app and both extensions. Run the **Santiago** scheme on
+iOS 26 or later. [XcodeGen](https://github.com/yonaskolb/XcodeGen) regenerates the project from `project.yml`
+with `scripts/dev.sh gen`. Xcode discovers Swift files in the synced source folders automatically.
 
 | Folder | What it is |
 |---|---|
@@ -16,12 +18,23 @@ synced, so new files in `Santiago/` need no project change. Run `scripts/build-e
 | `SantiagoTests` | Unit tests |
 | `docs` | One page per feature: [search](docs/search.md), [journeys](docs/journeys.md), [live tracking](docs/live.md), [settings, language, privacy](docs/settings.md), [add-ons, events, fares](docs/addons.md), [the tour](docs/tour.md), [3D stations](docs/station3d.md), [AR camera](docs/ar.md), [widgets, Siri, sharing, links](docs/outside.md) |
 
-Checks without the iOS Simulator: `scripts/typecheck.sh` compiles the app for it, and `scripts/test-logic.sh` runs
-the unit tests of its logic on the Mac (it needs Rust too). With the
-simulator installed: `xcodebuild -scheme Santiago test`.
+## Building and testing
 
-Regenerate the engine's Swift code after a change to `engine/proto/kante/v1/engine.proto`:
+`scripts/dev.sh build` compiles for the simulator and `scripts/dev.sh test` runs the app tests.
+Without the simulator runtime, `scripts/typecheck.sh` compiles the sources against the simulator SDK
+and `scripts/test-logic.sh` runs the logic tests on macOS.
 
-```bash
-cd engine/proto && ../../node_modules/.bin/buf generate --template ../../apps/ios/buf.gen.swift.yaml
-```
+## Swift messages
+
+The build scripts, type check and logic tests run [the generator](scripts/generate-proto.mjs) before source
+discovery. It converts [the engine schema](../../engine/proto/kante/v1/engine.proto) into
+`Santiago/Kante/Generated/engine.pb.swift`. Git ignores the output. After a schema change, run
+`scripts/build-engine.sh` again before building directly in Xcode. To generate just the messages, run
+`node scripts/generate-proto.mjs`.
+
+Generation runs locally. Buf reads the schema on this machine and invokes `protoc-gen-swift` with
+[the checked-in options](buf.gen.swift.yaml). The script uses the Buf version pinned in the root
+`package.json` from `node_modules`, your PATH or the npm cache. On first use, npm can download that
+version. If the Swift plugin on PATH does not match SwiftProtobuf in `Package.resolved`, the script
+builds the pinned revision in isolation and caches the executable under `~/Library/Caches/Santiago`.
+For an existing custom toolchain, set `PROTOC_GEN_SWIFT` to the executable path to override this pin.

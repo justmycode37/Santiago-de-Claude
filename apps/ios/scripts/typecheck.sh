@@ -4,6 +4,7 @@
 # The full build and the tests are `xcodebuild -scheme Santiago test` in apps/ios/. What belongs to the app is as project.yml has it.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+node "$here/scripts/generate-proto.mjs"
 work="${TMPDIR:-/tmp}/santiago-typecheck-$(echo "$here" | shasum | cut -c1-8)"
 rm -rf "$work/Sources"
 mkdir -p "$work/Sources/App"

@@ -5,6 +5,7 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "postinstall": "npm run proto:ts",
     "dev": "node apps/web/scripts/dev.mts",
     "build": "node apps/web/scripts/build.mts",
     "ar-test": "node tools/ar-test.mts",

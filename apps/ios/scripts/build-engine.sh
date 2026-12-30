@@ -4,6 +4,7 @@
 #   apps/ios/scripts/build-engine.sh [target …]     (aarch64-apple-ios-sim: only for the simulator)
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)" engine="$(cd "$(dirname "$0")/../../../engine/rust" && pwd)" out="$here/KanteEngine" name=KanteEngine.xcframework
+node "$here/scripts/generate-proto.mjs"
 command -v cargo >/dev/null || . "$HOME/.cargo/env"
 export IPHONEOS_DEPLOYMENT_TARGET=26.0
 built="${CARGO_TARGET_DIR:-$engine/target}"

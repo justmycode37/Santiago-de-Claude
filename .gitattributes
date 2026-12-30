@@ -9,7 +9,6 @@ data/map-places/** -text -diff linguist-generated=true
 # Generated bridge heights (tools/build_bridges.py): the same
 data/bridges/** -text -diff linguist-generated=true
 # Code generated from the engine's API schema (engine/proto, `npm run proto`): kept fresh by CI, not reviewed by hand
-apps/web/src/gen/** linguist-generated=true
 engine/tools/pb/** linguist-generated=true
 # The vehicles' lists, checked by their hash (apps/web/tests/test_models.mts): the same line ends everywhere
 data/vehicles3d/*.json -text

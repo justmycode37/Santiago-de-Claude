@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import { kanteClient } from '../../tools/lib.mts';
-import { LocalEngine } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
+import { Engine, LocalEngine, ViaSchema } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
+
+test('generated RPCs expose only metadata and formation and use one via representation', () => {
+  assert.deepEqual(Object.keys(Engine.method).sort(), ['getFormation', 'getMeta']);
+  assert.deepEqual(Object.keys(LocalEngine.method).sort(), [
+    'departures', 'due', 'getTrip', 'identify', 'match', 'plan', 'planWalk', 'reach', 'refresh', 'reverse', 'search', 'vehicles',
+  ]);
+  assert.deepEqual(ViaSchema.fields.map((f) => f.localName), ['stayS', 'place']);
+});
 
 const program = new URL('program/kante_client_bg.wasm', import.meta.url);
 test('Node tools can fetch metadata and formations, but a missing release cannot redirect any local query to HTTP', {

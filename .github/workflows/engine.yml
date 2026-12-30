@@ -6,10 +6,10 @@ name: Engine
 
 on:
   pull_request:
-    paths: ['engine/rust/**', 'data/stations3d/*.js', '!data/stations3d/*.solid.js', '!data/stations3d/solid-index.js', '!data/stations3d/_fixture.js', 'shared/search-*.json', 'shared/ar-cases/**', 'shared/example-trips/**', 'shared/example-fares/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['engine/rust/**', 'data/stations3d/*.js', '!data/stations3d/*.solid.js', '!data/stations3d/solid-index.js', '!data/stations3d/_fixture.js', 'shared/search-*.json', 'shared/ar-cases/**', 'shared/example-trips/**', 'shared/example-fares/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'tools/proto-enums.mts', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   push:
     branches: [main]
-    paths: ['engine/rust/**', 'data/stations3d/*.js', '!data/stations3d/*.solid.js', '!data/stations3d/solid-index.js', '!data/stations3d/_fixture.js', 'shared/search-*.json', 'shared/ar-cases/**', 'shared/example-trips/**', 'shared/example-fares/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['engine/rust/**', 'data/stations3d/*.js', '!data/stations3d/*.solid.js', '!data/stations3d/solid-index.js', '!data/stations3d/_fixture.js', 'shared/search-*.json', 'shared/ar-cases/**', 'shared/example-trips/**', 'shared/example-fares/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'tools/proto-enums.mts', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   workflow_dispatch:
 
 permissions:
@@ -44,12 +44,13 @@ jobs:
           fi
           npx buf breaking engine/proto --against "$base"
       - run: pipx install uv
-      - name: The generated code is the schema's (npm run proto)
+      - name: Check the generated clients against the schema
         run: |
-          npm run proto
-          git add -N apps/web/src/gen engine/tools/pb
-          git diff --exit-code --stat -- apps/web/src/gen engine/tools/pb || {
-            echo "::error::apps/web/src/gen or engine/tools/pb is not what engine/proto makes: run npm run proto and commit it"; exit 1; }
+          node --test engine/client/local.test.mjs
+          npm run proto:py
+          git add -N engine/tools/pb
+          git diff --exit-code --stat -- engine/tools/pb || {
+            echo "::error::Run npm run proto:py and commit the updated Python schema"; exit 1; }
       # the Python client's codec and offline cases, on Debian's protobuf (the host's) and the newest
       - name: The Python client (engine/tools/test_kante_client.py)
         run: |
