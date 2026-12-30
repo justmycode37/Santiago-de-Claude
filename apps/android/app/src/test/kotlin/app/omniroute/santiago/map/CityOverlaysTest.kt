@@ -19,7 +19,7 @@ class CityOverlaysTest {
 
     @Test
     fun aJourneysOpenLinesComeFromTheEngine() {
-        // (as Transit::tell gives them: transit/tests.rs, a_host_learns_which_lines_lie_open_on_the_ground)
+        // (as Transit::tell gives them: transit/tests.rs, a_host_is_told_which_lines_lie_open)
         val open = OpenRoute.parse("""{"width":10.5,"lines":[[7.4,46.9,7.41,46.9],[7.43,46.9,7.44,46.9,7.45,46.91]]}""")
         assertEquals(10.5, open.width, 0.0)
         assertEquals(listOf(4, 6), open.lines.map { it.size })

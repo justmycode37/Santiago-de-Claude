@@ -1,9 +1,8 @@
 package app.omniroute.santiago.map
 
 import app.omniroute.santiago.kante.coord
+import java.util.Base64
 import kante.v1.Coord
-import kante.v1.CoverKind
-import kante.v1.Covered
 import kante.v1.Floor
 import kante.v1.Journey
 import kante.v1.Leg
@@ -15,12 +14,12 @@ import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.Walk
-import kante.v1.WalkDoor
 import kante.v1.WalkPoint
 import kante.v1.WalkStep
 import kante.v1.WalkStepKind
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -45,28 +44,12 @@ class MapGeometryTest {
             )
             .build()
 
-    private fun Shapes.features(kind: String? = null): List<JSONObject> {
-        val array = JSONObject(json).getJSONArray("route")
-        return List(array.length()) { array.getJSONObject(it) }
-            .filter {
-                kind == null || it.optString("kind") == kind
-            }
-    }
+    private fun Shapes.route() = JSONObject(json).getJSONObject("route")
+
+    private fun Shapes.record(name: String): ByteArray? =
+        route().optString(name).takeIf { it.isNotEmpty() }?.let { Base64.getDecoder().decode(it) }
 
     private fun JSONObject.properties() = getJSONObject("properties")
-
-    private fun JSONObject.points() = getJSONArray("path")
-
-    private fun walkRoute(walk: Walk) =
-        routeShapes(
-            RouteInput(
-                Journey.newBuilder().addLegs(Leg.newBuilder().setWalk(walk)).build(),
-                null,
-                false,
-                null,
-                SignText(),
-            ),
-        )
 
     @Test
     fun friendRidesExtendThePreviewBoundsWithoutExposingWalksOrAddingDuplicateStops() {
@@ -92,16 +75,16 @@ class MapGeometryTest {
                 .build()
         val input = RouteInput(mine, null, false, null, SignText(), friend = friend)
         val preview = routeShapes(input)
-        assertEquals(2, preview.features("friend").single().points().length())
-        assertEquals(2, preview.features("ride").single().getJSONArray("calls").length())
+        assertEquals(friend, Journey.parseFrom(preview.record("friend")))
+        assertEquals(mine, Journey.parseFrom(preview.record("journey")))
         assertEquals(47.0, preview.bounds.north, 1e-7)
         val original = routeShapes(input.copy(friend = null))
-        assertTrue(original.features("friend").isEmpty())
+        assertNull(original.record("friend"))
         assertEquals(46.95, original.bounds.north, 1e-7)
     }
 
     @Test
-    fun ridePrefersMatchedPathAndOmitsSkippedStopDots() {
+    fun tripIsHandedOnWholeAndItsMatchedPathSetsTheBounds() {
         val origin = stop("Bern \"West\"\nβ", start)
         val trip =
             Trip.newBuilder()
@@ -111,20 +94,17 @@ class MapGeometryTest {
                 .addCalls(stop("Skipped", coord(46.955, 7.441), true))
                 .addCalls(stop("Arrival", finish))
                 .build()
-        val route = routeShapes(RouteInput(null, trip, false, null, SignText(platform = "Gleis")))
-        val line = route.features("ride").single().points()
-        assertEquals(3, line.length())
-        assertEquals(7.441, line.getJSONArray(1).getDouble(0), 1e-7)
+        val route = routeShapes(RouteInput(null, trip, false, null, SignText()))
+        assertEquals(trip, Trip.parseFrom(route.record("trip")))
+        assertNull(route.record("journey"))
         assertEquals(46.96, route.bounds.north, 1e-7)
-        val calls = route.features("ride").single().getJSONArray("calls")
-        assertEquals(2, calls.length())
-        assertEquals(origin.quay.stationName, calls.getJSONObject(0).getString("name"))
-        assertEquals("Gleis", calls.getJSONObject(0).getString("noun"))
-        assertEquals("9", calls.getJSONObject(0).getString("platform"))
+        // (a stop it skips today is not looked at)
+        val without = trip.toBuilder().setPath("").build()
+        assertEquals(46.95, routeShapes(RouteInput(null, without, false, null, SignText())).bounds.north, 1e-7)
     }
 
     @Test
-    fun absentGeometryFallsBackToStopsAndWalkingConnectorsStayDashed() {
+    fun absentGeometryFallsBackToStopsAndEnds() {
         val journey =
             Journey.newBuilder()
                 .addLegs(
@@ -147,43 +127,9 @@ class MapGeometryTest {
                 )
                 .build()
         val route = routeShapes(RouteInput(journey, null, true, 1, SignText()))
-        assertEquals(2, route.features("ride").single().points().length())
-        assertTrue(route.features("walk").single().getBoolean("approx"))
-    }
-
-    @Test
-    fun coveredRangesDoNotSwallowAdjacentUncoveredEdges() {
-        val route =
-            walkRoute(
-                Walk.newBuilder()
-                    .setGeometry(eastbound)
-                    .setApproxStart(1)
-                    .setApproxEnd(6)
-                    .addCovered(Covered.newBuilder().setFrom(2).setTo(3).setKind(CoverKind.COVER_KIND_UNDERPASS))
-                    .addCovered(Covered.newBuilder().setFrom(3).setTo(5).setKind(CoverKind.COVER_KIND_ARCADE))
-                    .setDoor(WalkDoor.newBuilder().setPos(coord(46.95, 7.447)))
-                    .build(),
-            )
-        val walk = route.features("walk").single()
-        assertEquals(1, walk.getInt("approxStart"))
-        assertEquals(6, walk.getInt("approxEnd"))
-        assertEquals("[[2,3,true],[3,5,false]]", walk.getJSONArray("covered").toString())
-        assertEquals(7.447, walk.getJSONArray("door").getDouble(0), 1e-7)
-    }
-
-    @Test
-    fun belowStreetFloorsAffectBothSlopes() {
-        val route =
-            walkRoute(
-                Walk.newBuilder()
-                    .setGeometry(eastbound)
-                    .addAllLevels(listOf(0, 0, -1, 0).map { Floor.newBuilder().setLevel(it.toFloat()).build() })
-                    .addSteps(WalkStep.newBuilder().setFrom(1).setLevel(0f).setToLevel(-1f))
-                    .build(),
-            )
-        val walk = route.features("walk").single()
-        assertEquals(-1, walk.getJSONArray("levels").getInt(2))
-        assertEquals(-1, walk.getJSONArray("changes").getJSONObject(0).getInt("to"))
+        assertEquals(7.44, route.bounds.west, 1e-7)
+        assertEquals(7.442, route.bounds.east, 1e-7)
+        assertEquals(0, route.route().getJSONArray("raised").length())
     }
 
     private fun profile(knownLevel: Int) =
@@ -215,7 +161,7 @@ class MapGeometryTest {
         assertEquals(-2.5f, slope.vertices[5], 0f)
         assertEquals(-5f, slope.vertices[8], 0f)
         assertTrue(slope.stairs.contentEquals(booleanArrayOf(true, true, false, false)))
-        assertEquals("[[1,5]]", route.features("walk").single().getJSONArray("raised").toString())
+        assertEquals("[[0,[[1,5]]]]", route.route().getJSONArray("raised").toString())
         assertEquals(7.44, route.bounds.west, 1e-7)
         assertEquals(7.447, route.bounds.east, 1e-7)
     }
@@ -232,7 +178,7 @@ class MapGeometryTest {
             )
         for (route in routes) {
             assertTrue(route.walks.isEmpty())
-            assertEquals(-1, route.features("walk").single().getJSONArray("levels").getInt(1))
+            assertEquals(0, route.route().getJSONArray("raised").length())
         }
     }
 

@@ -13,7 +13,7 @@ final class JourneyMapLayer: MapLayer {
     private var parts: JourneyMapParts? { drawing.parts }
     /// What is drawn is the journey they are on.
     private var isFollowed = false
-    /// The rides' tunnels, by their line's id, and the journey they are of.
+    /// The rides' tunnels in the world in 3D, by their line's id, and the journey they are of. (The flat map's engine knows them itself.)
     private var tunnels: [String: [ClosedRange<Double>]] = [:], tunnelled = "", looks = 0, journeyID = ""
     /// How long a ride's line is waited for at most until it is known which tracks it goes on. The survey is read in a tenth of a second; an unoptimised build takes some four.
     private var patience: Task<Void, Never>?
@@ -62,7 +62,7 @@ final class JourneyMapLayer: MapLayer {
     func detach() {
         engine?.transit("route", [TransitLeg]())
         engine?.transit("endpoints", [TransitPin]())
-        (surface, sent) = (nil, [])
+        (surface, sent, said) = (nil, [], nil)
     }
     func cameraSettled(_ viewport: MapViewport) {
         findTunnels()
@@ -172,20 +172,18 @@ final class JourneyMapLayer: MapLayer {
         let waiting = drawing.waiting
         var legs = friend.map { TransitLeg(step: 0, kind: "friend", path: $0) }
         for var l in parts?.legs ?? [] {
-            if l.kind == "ride" {
-                l.waiting = waiting.contains(l.step)
-                let line = parts?.lines.first { $0.step == l.step && $0.kind == .ride }
-                l.tunnels = (line.flatMap { tunnels[$0.id] } ?? []).map { [$0.lowerBound, $0.upperBound] }
-            } else { l.raised = elsewhere(l) }
+            if l.kind == "ride" { l.waiting = waiting.contains(l.step) } else { l.raised = elsewhere(l) }
             legs.append(l)
         }
+        let words = TransitWords()
+        if words != said { said = words; engine?.transit("words", words) }
         if legs != sent { sent = legs; engine?.transit("route", legs) }
         send(progress: isFollowed ? lead.at(CACurrentMediaTime()) : nil)
         sendPins()
         surface?.host.marksChanged()
         tell()
     }
-    private var sent: [TransitLeg] = []
+    private var sent: [TransitLeg] = [], said: TransitWords?
 
     /// The stretches of a walk on another level of a station than the one looked at: they are not seen.
     private func elsewhere(_ l: TransitLeg) -> [[Int]] {

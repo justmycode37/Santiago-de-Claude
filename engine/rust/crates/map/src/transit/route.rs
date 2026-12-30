@@ -16,65 +16,96 @@ pub(super) struct Progress {
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct Call {
-    at: Point,
-    name: String,
-    id: String,
-    platform: String,
-    noun: String,
+pub(super) struct Call {
+    pub at: Point,
+    pub name: String,
+    pub id: String,
+    pub platform: String,
+    pub noun: Noun,
+}
+/// What the platforms of a line are called.
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Noun {
+    #[default]
+    Platform,
+    Bay,
+    Pier,
 }
 #[derive(Deserialize)]
-struct Change {
-    at: Point,
-    from: f64,
-    to: f64,
-    way: String,
-    /// What a screen reader says of it; empty: nothing.
-    #[serde(default)]
-    spoken: String,
+pub(super) struct Change {
+    pub at: Point,
+    pub from: f64,
+    pub to: f64,
+    /// Stairs, escalator, lift or ramp.
+    pub way: String,
     #[serde(skip)]
-    art: paint::Art,
+    pub art: paint::Art,
+}
+pub(super) fn level(number: f64) -> String {
+    (number as f32).to_string().replace('-', "−")
 }
 
 /// A stretch of a ride between two changes of surface and tunnel. A portal is
 /// one that was found; without it the tracks beside may just not be known.
-#[derive(Deserialize)]
 struct Rail {
     path: Vec<Point>,
-    #[serde(default)]
     under: bool,
     /// At its end.
-    #[serde(default)]
     portal: bool,
 }
 
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Leg {
-    step: usize,
-    kind: String,
-    path: Vec<Point>,
-    color: Option<u32>,
-    calls: Vec<Call>,
-    approx: bool,
-    approx_start: Option<usize>,
-    approx_end: Option<usize>,
-    levels: Vec<Option<f64>>,
-    /// Metres over the street at each point, where the floors of a station are drawn at their heights.
-    heights: Vec<f64>,
-    covered: Vec<(usize, usize, bool)>,
-    changes: Vec<Change>,
-    door: Option<Point>,
-    rail: Vec<Rail>,
-    /// The same as shares of the way's length on the map, where a client knows its tunnels so.
-    tunnels: Vec<(f64, f64)>,
+    pub step: usize,
+    /// ride, walk or friend.
+    pub kind: String,
+    /// The planner's record of it. What else is here is then taken from that, but for a path of the host's own.
+    pub ride: Option<trip::Ride>,
+    #[serde(deserialize_with = "trip::record")]
+    pub walk: Option<trip::Walk>,
+    pub path: Vec<Point>,
+    pub color: Option<u32>,
+    pub calls: Vec<Call>,
+    pub approx: bool,
+    pub approx_start: Option<usize>,
+    pub approx_end: Option<usize>,
+    pub levels: Vec<Option<f64>>,
+    /// The levels of the station and their heights in metres, from the lowest, where floors are drawn at their heights.
+    pub storeys: Option<Vec<(f64, f64)>>,
+    pub covered: Vec<(usize, usize, bool)>,
+    pub changes: Vec<Change>,
+    pub door: Option<Point>,
     /// Stretches (first and last point) that a station model draws on their own floors.
-    raised: Vec<(usize, usize)>,
-    done: bool,
-    waiting: bool,
-    detached: bool,
+    pub raised: Vec<(usize, usize)>,
+    pub done: bool,
+    pub waiting: bool,
+    pub detached: bool,
+    /// Metres over the street at each point.
+    #[serde(skip)]
+    pub heights: Vec<f64>,
+    /// What drives there, on a way that is known.
+    #[serde(skip)]
+    pub mode: Option<kante_line::LineMode>,
+    #[serde(skip)]
+    pub on_tracks: bool,
+    /// Where it is in a tunnel, as shares of the way's length on the map.
+    #[serde(skip)]
+    pub tunnels: Vec<(f64, f64)>,
+    /// One is on board already, and stays on board.
+    #[serde(skip)]
+    pub through: bool,
+    #[serde(skip)]
+    pub goes_on: bool,
 }
 
+/// Whether the lines go into their tunnels, or are seen whole where a journey is looked at from far away.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Ground {
+    Tunnels,
+    Whole,
+}
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Style {
     Friend,
@@ -105,7 +136,7 @@ struct Line {
 #[derive(Default)]
 pub(super) struct Route(Vec<Line>);
 
-fn distances(path: &[Point], start: f64) -> Vec<f64> {
+pub(super) fn distances(path: &[Point], start: f64) -> Vec<f64> {
     let mut km = vec![start];
     for p in path.windows(2) {
         km.push(km.last().unwrap() + metres(p[0], p[1]) / 1000.);
@@ -271,20 +302,18 @@ impl Route {
         let mut starts = FxHashMap::default();
         for mut leg in legs {
             leg.calls.retain(|c| valid(c.at));
-            if leg.path.len() > 1 && leg.path.iter().copied().all(valid) {
-                leg.rail.extend(cut(&leg.path, &leg.tunnels));
-            }
-            let (rail, deep, mut under) = tunnels(&leg.rail);
-            if rail.len() > 1 {
-                leg.path = rail;
+            let is_way = leg.path.len() > 1 && leg.path.iter().copied().all(valid);
+            let rail = if is_way { cut(&leg.path, &leg.tunnels) } else { vec![] };
+            let (bored, deep, mut under) = tunnels(&rail);
+            let is_bored = bored.len() > 1;
+            if is_bored {
+                leg.path = bored;
             } else {
                 under.clear();
             }
             if leg.path.len() < 2 || !leg.path.iter().copied().all(valid) {
                 leg.path = leg.calls.iter().map(|c| c.at).collect();
                 leg.approx = true;
-                leg.rail.clear();
-                under.clear();
             }
             if leg.path.len() < 2 {
                 continue;
@@ -297,16 +326,16 @@ impl Route {
             let points = leg.path.iter().map(|p| world(*p)).collect::<Vec<_>>();
             let style = if leg.kind != "ride" {
                 styles(&leg, &km)
-            } else if leg.rail.is_empty() {
-                vec![Style::Ride(0.); km.len() - 1]
-            } else {
+            } else if is_bored {
                 deep
+            } else {
+                vec![Style::Ride(0.); km.len() - 1]
             };
             let mut stops = vec![];
             let mut transfer = None;
             if let (Some(first), Some(last)) = (leg.calls.first(), leg.calls.last()) {
                 if let Some((i, id)) = previous {
-                    if !id.is_empty() && id == first.id {
+                    if !id.is_empty() && id == first.id && !leg.through {
                         transfer = Some(i);
                     }
                 }
@@ -318,11 +347,7 @@ impl Route {
                 }
             }
             leg.changes.iter_mut().for_each(|c| c.art = paint::art(&c.way));
-            let levels = leg
-                .changes
-                .iter()
-                .map(|c| (c.to.to_string().replace('-', "−"), position(c.at, &points, &km, km[0])))
-                .collect();
+            let levels = leg.changes.iter().map(|c| (level(c.to), position(c.at, &points, &km, km[0]))).collect();
             let metre = 1. / (40_075_016.7 * leg.path[0][1].to_radians().cos());
             lines.push(Line {
                 leg,
@@ -371,14 +396,14 @@ impl Route {
 
     /// The stretches of the journey that lie open on the ground, where a host that builds something over it lets them
     /// be seen: longitude, latitude, longitude… of each, and how many points of the screen the widest line takes.
-    pub(super) fn open(&self) -> (f64, Vec<Vec<f64>>) {
+    pub(super) fn open(&self, rides_only: bool) -> (f64, Vec<Vec<f64>>) {
         let mut out: Vec<Vec<f64>> = vec![];
         for line in self.0.iter().filter(|l| !l.leg.waiting) {
             let mut goes_on = false;
             for (pair, style) in line.points.windows(2).zip(&line.style) {
                 let is_open = match style {
                     Style::Ride(deep) => *deep < 0.5,
-                    Style::Walk | Style::Guess => true,
+                    Style::Walk | Style::Guess => !rides_only,
                     Style::Friend | Style::Raised | Style::Covered | Style::Under => false,
                 };
                 if is_open && pair[0] != pair[1] {
@@ -427,7 +452,8 @@ impl Route {
         scene: &mut Scene<'a>,
         progress: &Progress,
         pins: &[Pin],
-        lines: bool,
+        words: &'a Words,
+        lines: Option<Ground>,
     ) {
         for line in &self.0 {
             let l = &line.leg;
@@ -441,26 +467,32 @@ impl Route {
             } else {
                 -1.
             };
-            if lines && !l.waiting {
-                line.paint(v, f, alpha, cut);
+            if let Some(ground) = lines.filter(|_| !l.waiting) {
+                line.paint(v, f, alpha, cut, ground);
             }
             let next = (cut > 0.).then(|| line.stops.iter().position(|p| p.0 > cut + 0.03)).flatten();
             let color = l.color.unwrap_or_else(|| v.accent());
             for (i, (c, &(km, z))) in l.calls.iter().zip(&line.stops).enumerate() {
+                let last = i + 1 == l.calls.len();
+                // (the next leg has the stop where one stays on board)
+                if last && l.goes_on {
+                    continue;
+                }
                 let Some(p) = v.point(c.at) else { continue };
                 let done = past || (i + 1 < l.calls.len() && cut > 0. && km <= cut + 0.03);
-                let end = i == 0 || i + 1 == l.calls.len();
+                let end = last || (i == 0 && !l.through);
                 let change = i == 0 && line.transfer.is_some_and(|s| progress.step.is_none_or(|k| s >= k));
                 let hit = || {
                     let mut h = Hit::new("call", &c.id, c.at, &c.name);
                     h.platform = c.platform.clone();
                     h
                 };
-                if i == 0 && !done && v.zoom >= 13. && !c.platform.is_empty() {
-                    let mut m = Mark::new(p, Icon::Board(&c.noun, &c.platform), 3);
+                let noun = words.noun(c.noun);
+                if i == 0 && !l.through && !done && v.zoom >= 13. && !c.platform.is_empty() {
+                    let mut m = Mark::new(p, Icon::Board(noun, &c.platform), 3);
                     m.alpha = alpha;
                     let mut h = hit();
-                    h.spoken = format!("{} {}", c.noun, c.platform).trim().into();
+                    h.spoken = format!("{noun} {}", c.platform).trim().into();
                     m.hit = Some(h);
                     scene.marks.push(m);
                 }
@@ -506,9 +538,10 @@ impl Route {
                     if let Some(p) = v.point(c.at) {
                         let mut m = Mark::new(p, Icon::Level(c.to > c.from, label, &c.art), 4);
                         m.alpha = alpha * if *km <= cut { 0.27 } else { 1. };
-                        if !c.spoken.is_empty() {
+                        let spoken = words.change(c);
+                        if !spoken.is_empty() {
                             let mut h = Hit::new("change", &c.way, c.at, "");
-                            h.spoken = c.spoken.clone();
+                            h.spoken = spoken;
                             m.hit = Some(h);
                         }
                         scene.marks.push(m);
@@ -608,7 +641,7 @@ impl Line {
         let ground: Vec<_> = self.points[first..=last].iter().map(|p| v.eye.known(*p)).collect();
         tunnel::Tunnel::new(along, &ground, mouths)
     }
-    fn paint(&self, v: &View<'_>, f: &mut Frame<'_>, alpha: f64, cut: f64) {
+    fn paint(&self, v: &View<'_>, f: &mut Frame<'_>, alpha: f64, cut: f64, ground: Ground) {
         let z = ((v.zoom - 10.) / 7.).clamp(0., 1.);
         let world = v.camera.world();
         let mut chains: Vec<Chain> = vec![];
@@ -618,7 +651,10 @@ impl Line {
         // (worked out once for all the stretches of a tunnel, and only if one is in sight)
         let (mut deep, mut deep_to) = (None, 0);
         for (i, pair) in self.points.windows(2).enumerate() {
-            let style = self.style[i];
+            let style = match self.style[i] {
+                Style::Ride(_) if ground == Ground::Whole => Style::Ride(0.),
+                style => style,
+            };
             let start = self.along[i] * world;
             let len = self.along[i + 1] * world - start;
             if style == Style::Raised || len <= 0. {
@@ -629,7 +665,7 @@ impl Line {
                 open = false;
                 continue;
             };
-            if v.eye.has_land() && i >= deep_to {
+            if v.eye.has_land() && ground == Ground::Tunnels && i >= deep_to {
                 deep = self.tunnel(v, i);
                 deep_to =
                     self.under.iter().map(|u| if u.0 <= i { u.1 } else { u.0 }).find(|&e| e > i).unwrap_or(usize::MAX);

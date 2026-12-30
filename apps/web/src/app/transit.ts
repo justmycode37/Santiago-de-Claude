@@ -29,6 +29,15 @@ export const transitHit = ({ x, y }: Point): TransitHit | null =>
 /** What the last frame shows. */
 const allShown = () => JSON.parse(engine.hit('transit', -1, -1) ?? '[]') as TransitHit[];
 
+/** Where the rides of the route lie open on the ground, not in a tunnel; null until the engine is there. */
+export function openRides(): LngLat[][] | null {
+  const told = engine.hit('transit.rides', 0, 0);
+  if (!told) return null;
+  return (JSON.parse(told) as { lines: number[][] }).lines.map((l) =>
+    Array.from({ length: l.length / 2 }, (_, i): LngLat => [l[2 * i], l[2 * i + 1]]),
+  );
+}
+
 /** What a tap opens, told by whoever sent the record. */
 export const transitTaps: Partial<Record<TransitKind, (hit: TransitHit) => void>> = {};
 

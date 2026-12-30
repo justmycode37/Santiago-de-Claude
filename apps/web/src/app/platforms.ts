@@ -1,3 +1,4 @@
+import { uicOf } from '../station-identity.ts';
 import { incomingLink } from '../incoming.ts';
 import { mapSpace } from './map-space.ts';
 import { publicPoint } from '../public-points.ts';
@@ -522,8 +523,9 @@ export function start() {
   transitTaps.stop = ({ id, edge }) =>
     edge === null ? void openBoardById(id) : void openPlatform({ properties: { id, i: edge } });
   // (a stop of the trip: its platform's departures)
-  transitTaps.call = ({ id, platform }) => {
-    const i = PLATFORMS.get(id)?.edges.findIndex((e) => e.key === platformKey(platform)) ?? -1;
+  transitTaps.call = ({ id: station, platform }) => {
+    const id = uicOf(station) || station,
+      i = PLATFORMS.get(id)?.edges.findIndex((e) => e.key === platformKey(platform)) ?? -1;
     void (i < 0 ? openBoardById(id) : openPlatform({ properties: { id, i } }));
   };
   SLOTS.onChange(

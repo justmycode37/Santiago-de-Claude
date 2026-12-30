@@ -67,8 +67,7 @@ export const ROAD_HALF: Record<string, number> = {
   footway: 1.2,
 };
 export const ROAD_CLASSES = new Set(Object.keys(ROAD_HALF)),
-  RAIL_CLASSES = new Set(['rail', 'transit']),
-  FILL_KM = 3;
+  RAIL_CLASSES = new Set(['rail', 'transit']);
 export class DrawnLines {
   private cells = new Map<number, number[]>();
   private segs: Seg[] = [];
@@ -197,65 +196,7 @@ export function railTunnels(raw: LngLat[], lines: DrawnLines) {
   const { cum, picked, complete } = match(raw, lines, true);
   return { cum, tunnel: Uint8Array.from(picked, (c) => c?.lvl ?? 0), complete };
 }
-export function railPortals(tracks: TileLine[]): LngLat[] {
-  const open = new Map<number, LngLat[]>(),
-    ends = (t: TileLine) => [t.pts[0], t.pts[t.pts.length - 1]];
-  tracks.forEach((t) => !t.tunnel && ends(t).forEach((p) => pushCell(open, cellOf(p), p)));
-  return tracks
-    .filter((t) => t.tunnel)
-    .flatMap((t) => ends(t).filter((p) => nearCells(open, p, (q) => distKm(p, q) < 0.001)));
-}
-export function rideTunnelParts(
-  path: LngLat[],
-  lines: Pick<DrawnLines, 'covers' | 'near'>,
-  box: number[],
-  portals: LngLat[],
-  snapM = RAIL_SNAP_M,
-) {
-  const parts: { coords: LngLat[]; under: boolean; portal: boolean; unknown?: boolean }[] = [];
-  if (!path.length) return parts;
-  let part: (typeof parts)[number] = { coords: [path[0]], under: false, portal: false, unknown: true };
-  const change = (at: LngLat, under: boolean, portal: boolean) => {
-    if (part.under === under) return;
-    if (part.coords.length > 1 || part.coords[0][0] !== at[0] || part.coords[0][1] !== at[1])
-      parts.push({ ...part, coords: [...part.coords, at] });
-    part = under ? { coords: [at], under, portal } : { coords: [at], under, portal, unknown: true };
-  };
-  const inView = (a: LngLat, b: LngLat) =>
-    Math.max(a[0], b[0]) >= box[0] &&
-    Math.min(a[0], b[0]) <= box[2] &&
-    Math.max(a[1], b[1]) >= box[1] &&
-    Math.min(a[1], b[1]) <= box[3];
-  for (let i = 1; i < path.length; )
-    if (!inView(path[i - 1], path[i])) {
-      change(path[i - 1], false, false);
-      part.coords.push(path[i++]);
-    } else {
-      const first = i - 1;
-      while (i < path.length && inView(path[i - 1], path[i])) i++;
-      const { pts, cand, picked } = match(path.slice(first, i), lines, true, snapM),
-        open = (j: number) => cand[j].some((c) => c.lvl !== 1);
-      const flags = picked.map((c) => (c ? c.lvl === 1 : undefined));
-      for (let j = 1, e = 1; j < flags.length; j = e + 1) {
-        for (e = j; e < flags.length && flags[e] == null && !open(e); ) e++;
-        if (e > j && e < flags.length && flags[j - 1] && flags[e] && (e - j) * STEP_M <= FILL_KM * 1000)
-          flags.fill(true, j, e);
-      }
-      for (let j = 0, prev: boolean | undefined, vertex = first; j < pts.length; prev = flags[j++]) {
-        const flag = flags[j],
-          q = pts[j],
-          at = lerpLL(j ? pts[j - 1] : q, q, 0.5);
-        if (part.under !== !!flag)
-          change(at, !!flag, prev != null && flag != null && portals.some((p) => distKm(p, at) < 0.009));
-        if (flag === false || open(j)) delete part.unknown;
-        if (q === path[vertex] && vertex++ > first) part.coords.push(q);
-      }
-    }
-  return (part.coords.length > 1 ? [...parts, part] : parts).map((p) =>
-    p.under || !p.unknown ? { coords: p.coords, under: p.under, portal: p.portal } : p,
-  );
-}
-function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: boolean, railSnapM = RAIL_SNAP_M) {
+function match(raw: LngLat[], lines: DrawnLines, rail: boolean) {
   const kx = kxAt(raw[0][1]),
     pts: LngLat[] = [raw[0]],
     cum = [0];
@@ -270,8 +211,7 @@ function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: 
   });
   const n = pts.length,
     nx = new Float64Array(n),
-    ny = new Float64Array(n),
-    scale = rail ? RAIL_SNAP_M / railSnapM : 1;
+    ny = new Float64Array(n);
   let complete = true;
   const cand = pts.map((q, k) => {
     const p0 = pts[Math.max(0, k - 1)],
@@ -285,7 +225,7 @@ function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: 
       if (complete && (k % 20 === 0 || k === n - 1) && !lines.covers(q)) complete = false;
       lines.near(q, (ax, ay, bx, by, half, fl) => {
         const r = !half === rail ? segOffset(q, ax, ay, bx, by, kx, dx, dy, dl, MIN_COS) : null;
-        if (!r || r.d > (rail ? railSnapM : SNAP_M)) return;
+        if (!r || r.d > (rail ? RAIL_SNAP_M : SNAP_M)) return;
         const item: Cand = {
           o: r.ex * nx[k] + r.ey * ny[k],
           lane: fl & 2 || !half ? 0 : clamp(half - 1.525, 0, 1),
@@ -302,7 +242,7 @@ function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: 
   const from: Int8Array[] = [],
     picked: (Cand | undefined)[] = new Array(n);
   let prev = Float64Array.from({ length: cand[0].length + 1 }, (_, j) =>
-    cand[0][j] ? 0.5 * Math.abs(cand[0][j].o) * scale : NONE_COST,
+    cand[0][j] ? 0.5 * Math.abs(cand[0][j].o) : NONE_COST,
   );
   for (let k = 1; k < n; k++) {
     const ck = cand[k],
@@ -312,11 +252,11 @@ function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: 
       f = new Int8Array(m);
     for (let j = 0; j < m; j++) {
       const cj = ck[j],
-        oj = cj ? cj.o * scale : 0,
+        oj = cj ? cj.o : 0,
         lj = cj?.lvl ?? 0;
       for (let i = 0; i < prev.length; i++) {
         const ci = cp[i],
-          jump = Math.abs(oj - (ci ? ci.o * scale : 0)),
+          jump = Math.abs(oj - (ci ? ci.o : 0)),
           li = ci?.lvl ?? 0;
         const x =
           prev[i] +
@@ -325,13 +265,13 @@ function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: 
           (!rail || lj === li ? 0 : lj === 1 || li === 1 ? LEVEL : BRIDGE_LEVEL);
         if (x < cur[j]) [cur[j], f[j]] = [x, i];
       }
-      cur[j] += cj ? 0.5 * Math.abs(cj.o) * scale : NONE_COST;
+      cur[j] += cj ? 0.5 * Math.abs(cj.o) : NONE_COST;
     }
     [prev, from[k]] = [cur, f];
   }
   let j = prev.reduce((b, v, i) => (v < prev[b] ? i : b), 0);
   for (let k = n - 1; k >= 0; k--) [picked[k], j] = [cand[k][j], k ? from[k][j] : 0];
-  return { pts, cum, nx, ny, kx, cand, picked, complete };
+  return { pts, cum, nx, ny, kx, picked, complete };
 }
 type Pt2 = [number, number];
 const utf8 = new TextDecoder(),

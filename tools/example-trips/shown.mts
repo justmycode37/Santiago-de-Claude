@@ -207,6 +207,7 @@ const S: { journey: Record<string, unknown>; tracking: { track: object | null; g
 const JS: {
   buildSteps(c: Conn, title: string): object[];
   applyLiveTimes(steps: object[]): void;
+  routeLegs(steps: object[]): object[];
   dayLabel(ms: number): string;
 } = await loadMod('journey-steps.ts');
 const NOTES: { isOff?: unknown; hearTrip?: unknown } = await loadMod('journey-notes.ts');
@@ -579,6 +580,17 @@ export async function shown(x: Example, s: Stored, renderBeforeNews = false): Pr
     first: o.best === o.walk ? 'on foot' : o.list.indexOf(o.best) + 1,
     opened: { trip: which, ...opened(x, c, steps, o) },
   };
+}
+/** The examples whose opened trip the map's engine draws from what the website, Android and the iPhone tell it, the same way (engine/rust/crates/map/src/transit/tests.rs). */
+export const MAPPED = ['stay-on-board', 'walk-then-three-changes', 'long-walk-at-end'];
+export const mapFile = (name: string) => path.join(FOLDER, '..', 'fixtures', 'map-routes', `${name}.json`);
+/** The route the website gives that engine. */
+export async function mapRoute(name: string): Promise<string> {
+  await shown(read(name), stored(name));
+  // (the look everyone has leaves the colours to the engine)
+  return (
+    JSON.stringify({ route: JS.routeLegs(S.journey.steps as object[]).map((l) => ({ ...l, color: undefined })) }) + '\n'
+  );
 }
 /** Of `time`, for a file: "2027-01-12 07:55". */
 export const written = (ms: number) => ((p) => `${p.date} ${p.time}`)(swissParts(ms));
