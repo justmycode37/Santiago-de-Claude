@@ -3,7 +3,9 @@ package app.omniroute.santiago.tracking
 import app.omniroute.santiago.journeys.endsWithSteps
 import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.transfers
+import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.kante.StartupPolicy
+import app.omniroute.santiago.live.livePoll
 import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.WalkKind
 import org.json.JSONObject
@@ -102,6 +104,13 @@ internal fun describe(
     val notices = (0 until flags.length()).mapTo(HashSet()) { FollowNotice.valueOf(flags.getString(it)) }
     if (!arrived && x.otherVehicle && x.rideOffer == null) notices += FollowNotice.OTHER_VEHICLE
 
+    val notice =
+        LiveWire.poll(
+                m.journey
+                    .livePoll(now, liveAtMs = x.liveAt, startMs = m.first ?: now, endMs = m.end ?: now)
+                    .copy(followed = true, offline = x.offline, arrived = arrived),
+            )
+            ?.notice
     return FollowState(
         journey = m.journey,
         legIndex = i,
@@ -132,8 +141,8 @@ internal fun describe(
                 ?.let { shownArrivalMs(m, it) },
         walk = guidance,
         liveAtMs = x.liveAt,
-        liveStale = x.offline || (x.liveAt != null && now - x.liveAt > 75_000),
-        offline = x.offline,
+        liveStale = notice == LiveWire.Notice.STALE || notice == LiveWire.Notice.OFFLINE,
+        offline = notice == LiveWire.Notice.OFFLINE,
         notices = notices,
         startedAtMs = x.startedAt,
         rideOffer = if (arrived) null else x.rideOffer,

@@ -1,3 +1,4 @@
+import { STARTUP } from '../startup-policy.ts';
 import * as maplibregl from 'maplibre-gl';
 import { KANTE } from '../engine.ts';
 import { foregroundPlan, planDecision } from '../plan-flow.ts';
@@ -1178,7 +1179,10 @@ export async function startJourney(
   if (!replanned && !journey.origin)
     waitFix ? setTimeout(() => !stale() && !journey.origin && flyTo(r.lngLat, 14), LOOK_THERE_MS) : flyTo(r.lngLat, 14);
   [journey.progressTimer, journey.liveTimer].forEach(clearInterval);
-  Object.assign(journey, { progressTimer: setInterval(tick, 5000), liveTimer: setInterval(livePoll, 30000) });
+  Object.assign(journey, {
+    progressTimer: setInterval(tick, 5000),
+    liveTimer: setInterval(livePoll, STARTUP.journeyPollS * 1000),
+  });
   vehStop();
   if (waitFix) {
     setMsg('Finding where you are…');

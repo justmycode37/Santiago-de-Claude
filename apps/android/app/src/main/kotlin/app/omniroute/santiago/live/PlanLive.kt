@@ -6,6 +6,9 @@ import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.rideKey
 import app.omniroute.santiago.journeys.sameAs
 import app.omniroute.santiago.journeys.saying
+import app.omniroute.santiago.kante.JoinWire
+import app.omniroute.santiago.kante.LiveWire
+import app.omniroute.santiago.kante.StartupPolicy
 import app.omniroute.santiago.map.hasLiveForecast
 import app.omniroute.santiago.tracking.LiveTrip
 import app.omniroute.santiago.tracking.applyTrips
@@ -20,26 +23,13 @@ import kante.v1.JourneySaid
 import kante.v1.PlanOptions
 import kante.v1.PlanResponse
 import kante.v1.RefreshResponse
-import kante.v1.RideLeg
 import kante.v1.WalkKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** A request may be of so many legs. */
-private const val MAX_LEGS = 100
-
-/** It was there already when it was heard of last ([seen], as the engine has it): nothing new is expected of it. */
-internal fun RideLeg.isOver(seen: Map<String, Long>): Boolean {
-    val at = seen[key] ?: return false
-    return (to.arrival ?: return false) + 120 <= at
-}
-
-/**
- * On, or in half an hour, with a ride that is not over: the others say what they said. By the times known last, which
- * may be old ones: a train can have become late since.
- */
+/** Refresh requires the entire held journey when any of its rides is due. */
 internal fun Journey.isOpen(now: Long, seen: Map<String, Long>): Boolean =
-    now in dep.toLong() - 1800..arr.toLong() + 1800 && legsList.any { it.hasRide() && !it.ride.isOver(seen) }
+    !LiveWire.poll(livePoll(now * 1000L, seen))?.due.isNullOrEmpty()
 
 /** [answered]: with live data. Null: nothing was to be asked. */
 internal data class LiveResult(val plan: PlanResponse?, val selected: Journey, val answered: Boolean?)
@@ -81,16 +71,10 @@ internal suspend fun askRefresh(
     nowMs: Long,
     ask: suspend (List<HeldJourney>) -> RefreshResponse,
 ): Refreshed {
-    val questions = mutableListOf<MutableList<Journey>>()
-    var legs = 0
-    for (journey in journeys) {
-        legs += journey.legsCount
-        if (questions.isEmpty() || legs > MAX_LEGS) {
-            questions += mutableListOf<Journey>()
-            legs = journey.legsCount
-        }
-        questions.last() += journey
-    }
+    val batches =
+        JoinWire.batches(JoinWire.Batches(journeys.map { it.legsCount }))
+            ?: throw IOException("Cannot schedule journey refresh")
+    val questions = batches.map { batch -> batch.map(journeys::get) }
     val answers = buildList {
         for (some in questions) try {
             add(ask(some.map { it.asHeld(seen) }))
@@ -132,7 +116,7 @@ internal class PlanLive(
         last?.let { (answer, at) ->
             if (
                 !force &&
-                    nowMs - at in 0L until 23_000L &&
+                    nowMs - at in 0L until StartupPolicy.journeyPollS * 1000L &&
                     journeys.all { it.rideKey() in answer.said && answer.freshFor(it, nowMs) }
             )
                 return answer

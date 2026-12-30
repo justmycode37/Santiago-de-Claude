@@ -14,9 +14,12 @@ import app.omniroute.santiago.journeys.saying
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.KanteException
+import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.kante.OwnEngine
 import app.omniroute.santiago.live.askRefresh
-import app.omniroute.santiago.live.isOver
+import app.omniroute.santiago.live.delayMs
+import app.omniroute.santiago.live.livePoll
+import app.omniroute.santiago.live.lowPower
 import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.live.withFirstWalkMoved
 import app.omniroute.santiago.transfers.directionsUnavailable
@@ -1147,32 +1150,35 @@ object Follow {
                     val now = timetableNow()
                     val first = model.first ?: now
                     val end = model.end ?: first
+                    val poll =
+                        journey
+                            .livePoll(now, seen, startMs = first, endMs = end)
+                            .copy(
+                                followed = true,
+                                arrived = arrivedAt != null,
+                                offline = unavailable,
+                                lowPower = app.lowPower(),
+                            )
+                    val next = LiveWire.poll(poll) ?: return@collectLatest
                     if (
-                        now > end + 30 * 60_000 ||
+                        (!next.active && now >= end) ||
                             (arrivedAt?.let { EngineClock.elapsedMs() - it > 10 * 60_000 } == true)
                     ) {
                         Follow.stop(app)
                         return@collectLatest
                     }
-                    if (!model.live(now)) {
-                        delay(min(5 * 60_000L, max(30_000L, first - 30 * 60_000 - now)))
+                    if (!connected || !serviceOn && !visible || next.due.isEmpty()) {
+                        delay(next.delayMs())
                         continue
                     }
-                    if (!connected || !serviceOn && !visible) {
-                        delay(30_000)
-                        continue
-                    }
-                    val ok = refresh(now)
-                    delay(if (ok) 30_000 else 60_000)
+                    val after =
+                        if (refresh(now)) next else LiveWire.poll(poll.copy(failed = true)) ?: return@collectLatest
+                    delay(after.delayMs())
                 }
             }
 
-        /** The whole trip with one question, while a ride is still to come (within the next 90 min) or under way. */
+        /** Refresh returns an assessment for the full journey, including changes between its rides. */
         private suspend fun refresh(now: Long): Boolean {
-            if (model.rides.none { r -> !r.leg.isOver(seen) && (r.t0 ?: 0) - 90 * 60_000 <= now }) {
-                recompute()
-                return true
-            }
             val answer =
                 try {
                     val client = kante()

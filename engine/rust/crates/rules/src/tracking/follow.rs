@@ -287,7 +287,7 @@ impl<'a> Trip<'a> {
         let first = input.steps.iter().find_map(|s| s.t0);
         let end = input.end.or_else(|| input.steps.iter().rev().find_map(|s| s.t1)).or(first);
         let live = first.zip(end).is_some_and(|(a, b)| {
-            input.now >= a.min(input.planned.unwrap_or(a)) - 1_800_000. && input.now <= b + 1_800_000.
+            crate::live::active(input.now / 1000., a.min(input.planned.unwrap_or(a)) / 1000., b / 1000.)
         });
         let clock = travel::Clock {
             now: input.now,

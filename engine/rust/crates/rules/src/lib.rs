@@ -9,6 +9,7 @@ mod application;
 pub fn application_schema() -> Value {
     let mut schema = application::schema();
     schema["planner"] = plan_flow::schema();
+    schema["live"] = live::schema();
     schema["join"] = join::schema();
     schema
 }
@@ -29,6 +30,7 @@ mod incoming;
 mod indoor;
 mod join;
 mod journey;
+mod live;
 use kante_line as line;
 mod motion;
 mod now;
@@ -80,6 +82,7 @@ enum Question {
     Incoming(incoming::Question),
     Indoor(indoor::Question),
     Join(join::Question),
+    Live(live::Question),
     Journey(journey::Question),
     Line(line::Question),
     Motion(motion::Question),
@@ -134,6 +137,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Identity(q)) => Ok(q.answer()),
         Ok(Question::Incoming(q)) => Ok(q.answer()),
         Ok(Question::Indoor(q)) => Ok(q.answer()),
+        Ok(Question::Live(q)) => Ok(live::answer(q)),
         Ok(Question::Join(q)) => Ok(join::answer(q)),
         Ok(Question::Journey(q)) => Ok(q.answer()),
         Ok(Question::Line(q)) => Ok(q.answer()),

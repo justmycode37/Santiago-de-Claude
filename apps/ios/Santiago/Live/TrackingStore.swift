@@ -644,7 +644,6 @@ final class TrackingStore {
     }
     /// (while they are asked for the page waits with saying so, but what it says stays until they have come)
     private func staleTimes(_ f: TripFollower, now: Double) -> StaleTimes? {
-        guard f.track?.arrived != true else { return nil }
         var isOffline = network.isOffline(at: EngineClock.instant)
         #if DEBUG
             if isPretendingOffline { isOffline = true }
@@ -652,7 +651,8 @@ final class TrackingStore {
         return f.trip.stale(
             now: Date(timeIntervalSince1970: now),
             offline: isOffline,
-            asking: stale == nil && tasks.isRunning("trips")
+            asking: stale == nil && tasks.isRunning("trips"),
+            arrived: f.track?.arrived == true
         ).map { StaleTimes(text: $0, isOffline: isOffline) }
     }
     private func set<V: Equatable>(_ key: ReferenceWritableKeyPath<TrackingStore, V>, _ v: V) {
@@ -756,18 +756,23 @@ final class TrackingStore {
 
     private func poll() {
         guard let f = follower, !tasks.isRunning("trips") else { return }
-        nextPoll = EngineClock.instant + .seconds(JourneyTimeline.pollS)
-        network.asked(at: EngineClock.instant)
+        let started = EngineClock.instant, at = now
+        network.asked(at: started)
         let refresh = engine.cachedRefresh
-        let at = now
-        guard let q = f.trip.question(now: at, isFollowed: true) else { askedAt = at; return }
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        guard let q = f.trip.question(now: at, isFollowed: true) else {
+            askedAt = at
+            nextPoll = started + .seconds(f.trip.pollDelay(now: at, failed: false, lowPower: lowPower, followed: true))
+            return
+        }
         run("trips") { [weak self] isMine in
             let answer = try? await refresh([q.journey])
             guard isMine(), let self, follower != nil else { return }
             askedAt = at
             if answer != nil { network.answered() }
             // (by when it was asked for: the phone may have slept until the answer came, and then it asks again at once)
-            if now - at > JourneyTimeline.pollS { nextPoll = nil }
+            let delay = follower!.trip.pollDelay(now: at, failed: answer == nil, lowPower: lowPower, followed: true)
+            nextPoll = now - at > delay ? nil : started + .seconds(delay)
             _ = follower!.took(answer, to: q, at: at, now: now)
             follower!.correct(isSeen: live.own.isSeen, now: now) { self.live.own.times(of: $0) }
             update(isNews: true)

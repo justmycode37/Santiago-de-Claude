@@ -18,8 +18,11 @@ const swift = 'apps/ios/Santiago/Kante/';
 const generated = new Set([
   web + 'plan-wire.ts',
   web + 'join-wire.ts',
+  web + 'live-wire.ts',
   ...[swift, kotlin].flatMap((dir) =>
-    ['JoinWire', 'PlanWire', 'AppWire', 'RuleName'].map((n) => dir + n + (dir === swift ? '.swift' : '.kt')),
+    ['LiveWire', 'JoinWire', 'PlanWire', 'AppWire', 'RuleName'].map(
+      (n) => dir + n + (dir === swift ? '.swift' : '.kt'),
+    ),
   ),
 ]);
 function production(file: string) {

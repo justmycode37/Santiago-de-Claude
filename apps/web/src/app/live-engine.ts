@@ -5,6 +5,8 @@ import {
   applyLiveTimes,
   fmtTime,
   isRide,
+  journeyStart,
+  journeyEnd,
   lateMin,
   lineLabel,
   liveMs,
@@ -14,7 +16,7 @@ import {
   viaStep,
 } from './journey-steps.ts';
 import { viasOf } from '../shared-journey.ts';
-import { tripLive } from './tracking.ts';
+import * as LiveWire from '../live-wire.ts';
 import { platformOf, platformWord, vehUpdate } from './live-vehicles.ts';
 import { queueSheet, renderHead, renderSheet } from './sheet-content.ts';
 import { askWithMap, updatePillTimes, updateProgress } from './pill.ts';
@@ -35,17 +37,12 @@ const MODE_NAME: Record<string, string> = { tram: 'Tram', bus: 'Bus', boat: 'Boa
 let saidFor: Journey | null = null,
   polling = 0,
   kanteRetryTimer: number | null = null;
-interface SpokenChanges {
-  state: unknown[];
-  news: { ride: number; kind: 'cancelled' | 'from' | 'to' | 'platform' | 'timing' }[];
-}
-let spokenState: unknown[] | undefined;
+const liveRules = () => rulesNow()!;
+let spokenState: LiveWire.Memory[] | undefined;
 const rideName = (s: JourneyRide, m = modeOf(s.line.category)) =>
   (m === 'train' ? '' : `${MODE_NAME[m] || 'Bus'} `) + lineLabel(s.line);
 const rides = (conn = journey.conn!) => conn.parts.filter(isRide);
-/** When it gets there, and the latest time known to be true of that: an arrival past now may have moved since its last answer (the phone locked or offline). */
-const arrOf = (s: JourneyRide) => liveMs(s.to, 'arr') || 0,
-  knownAt = (s: JourneyRide, n: number, now: number) => Math.min(now, s.live[n].at);
+const arrOf = (s: JourneyRide) => liveMs(s.to, 'arr') || 0;
 /** The same of one of its trains: with a train change one sits through, each ends where the next begins. */
 const legEnd = (s: JourneyRide, n: number) => {
   const to = s.legs[n].to!,
@@ -54,22 +51,41 @@ const legEnd = (s: JourneyRide, n: number) => {
 };
 const isLiveTrip = (trip: NonNullable<JourneyRide['live'][number]['trip']>) =>
   KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(trip));
-function spokenChanges(rows: JourneyRide[], state?: unknown[]) {
-  return rulesNow()!<SpokenChanges>('journey', {
-    news: {
-      now: nowMs(),
-      state,
-      rides: rows.map((s) => ({
-        dep: liveMs(s.from, 'dep'),
-        arr: liveMs(s.to, 'arr'),
-        late: lateMin(s.from, 'dep'),
-        platform: platformOf(s.from),
-        cancelled: isOff(s),
-        aboard: ridden.has(s),
-        skipFrom: saidOf(s)?.board?.leftOut,
-        skipTo: saidOf(s)?.alight?.leftOut,
-      })),
-    },
+const liveLegs = () => rides().flatMap((s) => s.live.map((k, n) => ({ s, n, k })));
+function schedule(now: number, legs: ReturnType<typeof liveLegs>, failed = false) {
+  return LiveWire.poll(liveRules(), {
+    now: now / 1000,
+    failed,
+    start: journeyStart() / 1000,
+    end: journeyEnd() / 1000,
+    followed: document.body.classList.contains('following'),
+    arrived: tracking.track?.arrived,
+    offline: navigator.onLine === false,
+    asking: polling > 0,
+    timetableOnly: KANTE?.timetableOnly?.(),
+    legs: legs.map(({ s, n, k }) => ({
+      end: legEnd(s, n) / 1000,
+      rideEnd: arrOf(s) / 1000,
+      at: k.at ? k.at / 1000 : null,
+      live: !!k.trip && isLiveTrip(k.trip),
+      plannedLive: s.stops.some((c) => c.live),
+    })),
+  });
+}
+function spokenChanges(rows: JourneyRide[], state?: LiveWire.Memory[]) {
+  return LiveWire.news(liveRules(), {
+    now: nowMs(),
+    state,
+    rides: rows.map((s) => ({
+      dep: liveMs(s.from, 'dep'),
+      arr: liveMs(s.to, 'arr'),
+      late: lateMin(s.from, 'dep'),
+      platform: platformOf(s.from),
+      cancelled: isOff(s),
+      aboard: ridden.has(s),
+      skipFrom: saidOf(s)?.board?.leftOut,
+      skipTo: saidOf(s)?.alight?.leftOut,
+    })),
   });
 }
 
@@ -175,21 +191,18 @@ let asking: { id: number; on: JourneyRide['live'] } | null = null;
 /** Brings the open trip up to date with one question: the engine answers with its trains and with what the trip says by them. */
 export async function livePoll() {
   if (!document.hidden) void askWithMap();
-  if (
-    !journey.conn ||
-    (document.hidden && !document.body.classList.contains('following')) ||
-    !tripLive() ||
-    !KANTE?.base
-  )
-    return;
+  if (!journey.conn || (document.hidden && !document.body.classList.contains('following')) || !KANTE?.base) return;
   const id = journey.req,
     conn = journey.conn,
     on = () => rides(conn).flatMap((s) => s.live),
     were = on(),
-    same = (q: typeof asking) => q?.id === journey.req && on().every((k, n) => k === q.on[n]);
-  const todo = rides()
-    .flatMap((s) => s.live.map((k, n) => ({ s, n, k })))
-    .filter(({ s, n }) => legEnd(s, n) > knownAt(s, n, nowMs()) - 120000);
+    same = (q: typeof asking) =>
+      journey.conn === conn &&
+      q?.id === journey.req &&
+      were.length === q.on.length &&
+      on().every((k, n) => k === q.on[n]);
+  const legs = liveLegs(),
+    todo = schedule(nowMs(), legs).due.map((i) => legs[i]);
   if (!todo.length || same(asking)) return;
   const question = held(conn),
     mine = (asking = { id, on: were });
@@ -203,6 +216,10 @@ export async function livePoll() {
   if (!same(mine)) return; // (another trip is open by now, or they are on another vehicle: that has been asked for)
   const before = liveSig(),
     now = nowMs();
+  if (journey.liveTimer != null) {
+    clearInterval(journey.liveTimer);
+    journey.liveTimer = setInterval(livePoll, schedule(now, [], !answer).delayS * 1000);
+  }
   for (const { s, n, k } of todo) {
     if (KanteJourney.take(s, n, answer, now)) continue;
     if (answer?.realtime && legEnd(s, n) < now)
@@ -252,20 +269,15 @@ function showLive(before: string) {
   }
 }
 export function liveStale(now: number): string | null {
-  const offline = navigator.onLine === false;
-  if (!journey.conn || !tripLive(now) || tracking.track?.arrived || (!offline && polling)) return null;
-  if (KANTE?.timetableOnly?.()) return offline ? 'Offline · check times at the stop' : 'Live times unavailable';
-  const at = Math.max(
-    0,
-    ...rides().flatMap((s) =>
-      s.live.filter((k, n) => k.trip && isLiveTrip(k.trip) && legEnd(s, n) > knownAt(s, n, now)).map((k) => k.at),
-    ),
-  );
-  return at && (offline || now - at >= 75000)
-    ? offline
-      ? 'Offline · check times at the stop'
-      : 'Live times unavailable'
-    : null;
+  if (!journey.conn) return null;
+  switch (schedule(now, liveLegs()).notice) {
+    case 'none':
+      return null;
+    case 'offline':
+      return 'Offline · check times at the stop';
+    case 'stale':
+      return 'Live times unavailable';
+  }
 }
 export function start() {
   kanteConnect();

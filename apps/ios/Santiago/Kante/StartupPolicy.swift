@@ -42,6 +42,8 @@ nonisolated enum StartupPolicy {
     }
     static let halfLifeMs = 2592000000.0
     static let indoorRetentionMs = 600000
+    static let journeyPollS = 30
+    static let journeyStillS = 21600
     static let keepAfterS = 7200
     static let keepPlanDistanceM = 1000
     static let maxExtra = 15

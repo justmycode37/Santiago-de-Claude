@@ -2,11 +2,13 @@
 //! journey. Only the inputs cross the bridge, never localized text or station names.
 use kante_ways::identity::{platform_changed, platform_key};
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use serde_json::{json, Value};
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Poll {
+pub struct News {
     /// Milliseconds on the same clock as dep and arr.
     now: f64,
     state: Option<Vec<Memory>>,
@@ -16,6 +18,7 @@ pub struct Poll {
     off_said: bool,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Ride {
@@ -29,6 +32,7 @@ struct Ride {
     skip_to: bool,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize, Serialize, Copy, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 enum Stop {
@@ -36,6 +40,7 @@ enum Stop {
     To,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize, Serialize)]
 struct Memory {
     late: i32,
@@ -44,8 +49,31 @@ struct Memory {
     skip: Option<Stop>,
 }
 
-impl Poll {
-    pub(super) fn answer(self) -> Value {
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Kind {
+    Cancelled,
+    From,
+    To,
+    Platform,
+    Timing,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+struct Change {
+    ride: usize,
+    kind: Kind,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+pub struct Changes {
+    state: Vec<Memory>,
+    news: Vec<Change>,
+}
+
+impl News {
+    pub(super) fn answer(self) -> Changes {
         // A changed itinerary has no meaningful previous baseline.
         let mut previous = self.state.filter(|s| s.len() == self.rides.len()).unwrap_or_default().into_iter();
         let mut state = Vec::with_capacity(self.rides.len());
@@ -60,27 +88,27 @@ impl Poll {
                 let alighting = skip == Some(Stop::To) && last.skip != skip && r.arr.is_some_and(|a| a > self.now);
                 if r.dep.is_some_and(|dep| dep >= self.now - 60_000.) || alighting {
                     current.late = last.late;
-                    let mut emit = |kind: &str| news.push(json!({"ride":ride, "kind":kind}));
+                    let mut emit = |kind| news.push(Change { ride, kind });
                     if r.cancelled {
                         if !last.cancelled && !self.off_said {
-                            emit("cancelled");
+                            emit(Kind::Cancelled);
                         }
                     } else if let Some(stop) = skip {
                         if last.skip != skip && !self.off_said {
                             emit(match stop {
-                                Stop::From => "from",
-                                Stop::To => "to",
+                                Stop::From => Kind::From,
+                                Stop::To => Kind::To,
                             });
                         }
                     } else {
                         if let (Some(was), Some(now)) = (&last.platform, &current.platform) {
                             if platform_changed(was, now) {
-                                emit("platform");
+                                emit(Kind::Platform);
                             }
                         }
                         // Small shifts accumulate against the last spoken delay.
                         if last.late.abs_diff(r.late) >= 2 {
-                            emit("timing");
+                            emit(Kind::Timing);
                             current.late = r.late;
                         }
                     }
@@ -91,7 +119,7 @@ impl Poll {
             }
             state.push(current);
         }
-        json!({"state":state, "news":news})
+        Changes { state, news }
     }
 }
 
@@ -99,9 +127,9 @@ impl Poll {
 mod tests {
     use super::*;
     fn poll(state: &mut Value, rides: Value, off_said: bool) -> Vec<String> {
-        let query: Poll =
+        let query: News =
             serde_json::from_value(json!({"state":state,"now":100000,"rides":rides,"offSaid":off_said})).unwrap();
-        let result = query.answer();
+        let result = crate::json(query.answer());
         *state = result["state"].clone();
         result["news"]
             .as_array()

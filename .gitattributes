@@ -38,5 +38,8 @@ apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/PlanWire.kt lingui
 apps/ios/Santiago/Kante/PlanWire.swift linguist-generated=true
 apps/web/src/plan-wire.ts linguist-generated=true
 apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/JoinWire.kt linguist-generated=true
+apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/LiveWire.kt linguist-generated=true
 apps/ios/Santiago/Kante/JoinWire.swift linguist-generated=true
+apps/ios/Santiago/Kante/LiveWire.swift linguist-generated=true
 apps/web/src/join-wire.ts linguist-generated=true
+apps/web/src/live-wire.ts linguist-generated=true

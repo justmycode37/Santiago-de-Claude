@@ -26,10 +26,6 @@ pub enum Question {
         speed: Option<f64>,
         following: bool,
     },
-    Awaited {
-        start: f64,
-        now: f64,
-    },
     Timing {
         leave: Leave,
         now: f64,
@@ -68,8 +64,6 @@ impl Question {
                     || speed.is_some_and(|s| s > RIDING_MPS)
                     || destination.is_some_and(|m| m < HOME_METRES || following)
             ),
-            // Ask at most five minutes apart, every 30 seconds in the live window.
-            Self::Awaited { start, now } => json!((start - 1800.0 - now).clamp(30.0, 300.0)),
             Self::Timing { leave, now } => json!({
                 "comes": leave.comes(), "fire": leave.comes().max(now), "ends": leave.ends(),
                 "moving": leave.moving(now), "waiting": !leave.auto && now < leave.ends(),
@@ -604,9 +598,6 @@ mod tests {
         assert_eq!(ask(json!({"quiet":{"metres":800,"following":false,"speed":6}})), true);
         let home = ask(json!({"home":{"leave":2000,"ride":2100,"now":1400,"moved":300}}));
         assert_eq!(home["start"], 1700.0);
-        for (start, wait) in [(10_000, 300.0), (2000, 200.0), (1801, 30.0), (0, 30.0)] {
-            assert_eq!(ask(json!({"awaited":{"start":start,"now":0}})), wait);
-        }
     }
 
     #[test]

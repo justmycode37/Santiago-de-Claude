@@ -245,6 +245,7 @@ pub fn startup_policy() -> Value {
         "paces":PACES,
         "sessions":super::transport::startup_sessions(),
         "indoorRetentionMs":super::indoor::RETENTION_MS,
+        "journeyPollS":super::live::POLL_S, "journeyStillS":super::live::STILL_S,
         "boardGraceS":super::board::snapshot::STAYS as u32,
         "boardKeepS":super::board::snapshot::KEEP as u32,
         "boardMaxNearby":super::board::snapshot::MAX_NEARBY,

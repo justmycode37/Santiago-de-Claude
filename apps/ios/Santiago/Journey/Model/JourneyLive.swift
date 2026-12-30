@@ -38,15 +38,47 @@ nonisolated extension Kante_V1_Trip {
 nonisolated extension JourneyTimeline {
     // MARK: Asking
 
-    static let pollS = 30.0
-    /// The live times matter from half an hour before the start to half an hour after the end.
-    func isLiveTime(now: Double) -> Bool {
-        now > start - 1800 && now < end + 1800
+    static let pollS = Double(StartupPolicy.journeyPollS)
+
+    /// All times use Unix seconds. The schedule uses the end of each individual leg for
+    /// refreshing it, and the end of its through ride for the notice on the sheet.
+    private func liveSchedule(
+        now: Double, early: Bool = false, followed: Bool = false,
+        offline: Bool = false, asking: Bool = false, arrived: Bool = false,
+        failed: Bool = false, lowPower: Bool = false, includeLegs: Bool = false
+    ) -> LiveWire.Schedule? {
+        var legs: [LiveWire.Leg] = []
+        if includeLegs {
+            for r in rides {
+                let planned = r.stops.contains(where: \.live), rideEnd = r.to.live(arrival: true) ?? 0
+                for n in r.legs.indices {
+                    let live = r.live[n]
+                    legs.append(LiveWire.Leg(
+                        at: live.at.timeIntervalSince1970,
+                        end: legEnd(r, n),
+                        live: live.trip?.isLive == true,
+                        plannedLive: planned,
+                        rideEnd: rideEnd
+                    ))
+                }
+            }
+        }
+        return LiveWire.poll(.init(
+            arrived: arrived, asking: asking, early: early, end: end, failed: failed,
+            followed: followed, legs: legs, lowPower: lowPower, now: now, offline: offline, start: start
+        ))
     }
 
-    /// When a journey with a reminder is asked for again, in seconds: early on at the latest as its live times begin to matter.
-    func awaitedS(now: Double) -> Double {
-        Rules.ask(.reminders, ["awaited": ["start": start, "now": now]]) ?? Self.pollS
+    func isLiveTime(now: Double) -> Bool {
+        liveSchedule(now: now)?.active == true
+    }
+
+    func pollDelay(now: Double, failed: Bool, lowPower: Bool, followed: Bool = false) -> Double {
+        liveSchedule(now: now, followed: followed, failed: failed, lowPower: lowPower)?.delayS ?? Self.pollS
+    }
+
+    func awaitedS(now: Double, failed: Bool = false, lowPower: Bool = false) -> Double {
+        liveSchedule(now: now, early: true, failed: failed, lowPower: lowPower)?.delayS ?? Self.pollS
     }
 
     struct LiveAsk: Hashable, Sendable { var ride: Int; var leg: Int; var trip: String; var date: String }
@@ -59,9 +91,13 @@ nonisolated extension JourneyTimeline {
     }
     /// All of it, whenever it runs.
     var wholeQuestion: LiveQuestion {
-        LiveQuestion(journey: journey.asked(), asks: rides.enumerated().flatMap { i, r in
+        LiveQuestion(journey: journey.asked(), asks: allAsks)
+    }
+
+    private var allAsks: [LiveAsk] {
+        rides.enumerated().flatMap { i, r in
             r.legs.enumerated().map { LiveAsk(ride: i, leg: $0, trip: $1.tripID, date: $1.serviceDate) }
-        })
+        }
     }
     /// When leg `n` of a ride gets there: with a train change one sits through, each ends where the next begins.
     private func legEnd(_ r: JourneyRide, _ n: Int) -> Double {
@@ -75,24 +111,13 @@ nonisolated extension JourneyTimeline {
         let to = r.legs[n].to
         return (r.live[n].told?.calls.first { $0.seq == to.seq } ?? to).live(arrival: true) ?? 0
     }
-    /// The trips to ask for again: of the rides that are not over for two minutes yet, and of those that should be over by what was heard last, but
-    /// not two minutes after that. They may have become later since: the phone was locked, in a tunnel, or the app closed. For some hours: later no
-    /// train is still on its way.
-    /// - Parameters:
-    ///   - isEarly: also long before the start
-    ///   - isFollowed: they are on it: also more than half an hour after its end
+    /// The schedule returns indices in the same ride and leg order as the held journey.
     func toAsk(now: Double, isEarly: Bool = false, isFollowed: Bool = false) -> [LiveAsk] {
-        guard isLiveTime(now: now) || (isEarly && now < start) || (isFollowed && now >= end) else { return [] }
-        return rides.enumerated().flatMap { i, r in
-            r.legs.enumerated().compactMap { n, leg in
-                let there = legEnd(r, n), known = min(now, r.live[n].at.timeIntervalSince1970)
-                guard there > known - 120, now - there < Self.stillS else { return nil }
-                return LiveAsk(ride: i, leg: n, trip: leg.tripID, date: leg.serviceDate)
-            }
-        }
+        guard let poll = liveSchedule(now: now, early: isEarly, followed: isFollowed, includeLegs: true)
+        else { return [] }
+        let asks = allAsks
+        return poll.due.map { asks[$0] }
     }
-    /// So long after it should be there a ride may still be under way, for all that is known.
-    static let stillS = 6 * 3600.0
 
     /// Writes the engine's answer to `q` on it (nil: none came); `requay` and `applyLiveTimes` follow. With several journeys in one question `n` is this one's
     /// place there. What was asked for a ride they are not on any more is not for the one in its place.
@@ -122,26 +147,15 @@ nonisolated extension JourneyTimeline {
         rides.indices.contains(n) && rides[n].live.allSatisfy { $0.trip != nil }
     }
 
-    /// Set where the live times shown are old: nothing came for 75 s, or the phone is offline. Those of a ride count until it was heard after its
-    /// arrival: until then it may be later than it says.
-    func stale(now: Date, offline: Bool, asking: Bool = false) -> String? {
-        let t = now.timeIntervalSince1970
-        guard isLiveTime(now: t), offline || !asking else { return nil }
-        func there(_ r: JourneyRide) -> Double {
-            r.to.live(arrival: true) ?? 0
+    func stale(now: Date, offline: Bool, asking: Bool = false, arrived: Bool = false) -> String? {
+        guard let poll = liveSchedule(
+            now: now.timeIntervalSince1970, offline: offline, asking: asking, arrived: arrived, includeLegs: true
+        ) else { return nil }
+        switch poll.notice {
+        case .none: return nil
+        case .offline: return String(localized: "Offline · check times at the stop")
+        case .stale: return String(localized: "Live times unavailable")
         }
-        let at = rides.flatMap { r in r.live.filter { $0.trip?.isLive == true && there(r) > min(
-            t,
-            $0.at.timeIntervalSince1970
-        ) } }.map(\.at).max()
-        // (the plan's own times may be live too, before any trip was asked for)
-        if offline {
-            return at != nil || rides
-                .contains { there($0) > t && $0.stops.contains(where: \.live) } ?
-                String(localized: "Offline · check times at the stop") : nil
-        }
-        guard let at, now.timeIntervalSince(at) >= 75 else { return nil }
-        return String(localized: "Live times unavailable")
     }
 
     // MARK: Walks
@@ -302,39 +316,20 @@ nonisolated extension JourneyTimeline {
 
 /// What changed on the rides since it was last said, for VoiceOver.
 nonisolated struct LiveNews: Sendable {
-    private struct Memory: Codable, Sendable {
-        let late: Int, platform: String?, cancelled: Bool, skip: String?
+    private var state: [LiveWire.Memory]?
+
+    private static func row(_ ride: JourneyRide, aboard: Bool) -> LiveWire.Ride {
+        .init(
+            aboard: aboard,
+            arr: ride.to.live(arrival: true).map { $0 * 1000 },
+            cancelled: ride.cancelled,
+            dep: ride.from.live(arrival: false).map { $0 * 1000 },
+            late: ride.from.lateMinutes(arrival: false),
+            platform: QuayText.label(ride.from),
+            skipFrom: ride.said?.board.leftOut == true,
+            skipTo: ride.said?.alight.leftOut == true
+        )
     }
-
-    private struct Row: Encodable {
-        let late: Int, platform: String?, cancelled: Bool, aboard: Bool, skipFrom: Bool, skipTo: Bool
-        let dep, arr: Double?
-
-        init(_ ride: JourneyRide, aboard: Bool) {
-            self.aboard = aboard
-            late = ride.from.lateMinutes(arrival: false)
-            platform = QuayText.label(ride.from)
-            cancelled = ride.cancelled
-            skipFrom = ride.said?.board.leftOut == true
-            skipTo = ride.said?.alight.leftOut == true
-            dep = ride.from.live(arrival: false).map { $0 * 1000 }
-            arr = ride.to.live(arrival: true).map { $0 * 1000 }
-        }
-    }
-
-    private struct Poll: Encodable {
-        let now: Double, state: [Memory]?, rides: [Row], offSaid: Bool
-    }
-
-    private struct Changes: Decodable {
-        struct Change: Decodable {
-            enum Kind: String, Decodable { case cancelled, from, to, platform, timing }
-            let ride: Int, kind: Kind
-        }
-        let state: [Memory], news: [Change]
-    }
-
-    private var state: [Memory]?
 
     static func name(_ line: ShownLine) -> String {
         switch line.mode {
@@ -348,8 +343,7 @@ nonisolated struct LiveNews: Sendable {
 
     /// The journey as it is on show now: nothing of it is news.
     init(_ rides: [JourneyRide]) {
-        let poll = Poll(now: 0, state: nil, rides: rides.map { Row($0, aboard: false) }, offSaid: false)
-        state = Rules.ask(.journey, ["news": poll], as: Changes.self)?.state
+        state = LiveWire.news(.init(now: 0, rides: rides.map { Self.row($0, aboard: false) }))?.state
     }
 
     /// The news of the rides as they are now; `aboard`: whether the traveller is on ride `n`; `isOffSaid`: a notification says which ride is
@@ -360,9 +354,9 @@ nonisolated struct LiveNews: Sendable {
         isOffSaid: Bool = false,
         aboard: (Int) -> Bool = { _ in false }
     ) -> [String] {
-        let rows = rides.enumerated().map { Row($0.element, aboard: aboard($0.offset)) }
-        let poll = Poll(now: now.timeIntervalSince1970 * 1000, state: state, rides: rows, offSaid: isOffSaid)
-        guard let changes: Changes = Rules.ask(.journey, ["news": poll]) else {
+        let rows = rides.enumerated().map { Self.row($0.element, aboard: aboard($0.offset)) }
+        let poll = LiveWire.News(now: now.timeIntervalSince1970 * 1000, offSaid: isOffSaid, rides: rows, state: state)
+        guard let changes = LiveWire.news(poll) else {
             state = nil
             return []
         }

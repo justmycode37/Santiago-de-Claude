@@ -31,6 +31,7 @@ import app.omniroute.santiago.journeys.stationIdOnly
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.live.PlanLive
+import app.omniroute.santiago.live.livePoll
 import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.live.runLocalVehicleLoop
 import app.omniroute.santiago.map.*
@@ -761,8 +762,7 @@ constructor(
                     if (state.hasRoutingPreferences()) state.routingPreferences to state.lessOutside
                     else routingPreferences()
                 highlightedLeg = state.focusedLeg.takeIf { state.hasFocusedLeg() && it in 0 until selection.legsCount }
-                if (System.currentTimeMillis() - lastRefreshMs > 75_000L && selection.legsList.any { it.hasRide() })
-                    liveStaleAt = lastRefreshMs
+                updateLiveNotice()
             }
         }
         if (returningPanels != null) {
@@ -2117,6 +2117,15 @@ constructor(
         liveStaleAt = null
     }
 
+    internal fun livePoll(now: Long = System.currentTimeMillis()): LiveWire.Poll? =
+        active?.livePoll(EngineClock.fromPhone(now), liveAtMs = EngineClock.fromPhone(lastRefreshMs))
+
+    internal fun updateLiveNotice(now: Long = System.currentTimeMillis(), offline: Boolean = false) {
+        val poll = livePoll(now) ?: return
+        val notice = LiveWire.poll(poll.copy(offline = offline))?.notice
+        liveStaleAt = lastRefreshMs.takeIf { notice == LiveWire.Notice.STALE || notice == LiveWire.Notice.OFFLINE }
+    }
+
     private fun restrictPlan() {
         if (!publicRequest) return
         planFlow.revoke()
@@ -2180,7 +2189,7 @@ constructor(
         if (result.answered) {
             lastRefreshMs = now
             liveStaleAt = null
-        } else if (now - lastRefreshMs > 75_000L) liveStaleAt = lastRefreshMs
+        } else updateLiveNotice(now)
         highlightedLeg?.let { index ->
             val old = selected.legsList.getOrNull(index)
             val new = result.selected.legsList.getOrNull(index)

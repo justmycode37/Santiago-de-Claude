@@ -235,9 +235,12 @@ const COPIES: Copy[] = [
       'apps/web/src/join-wire.ts',
       'apps/ios/Santiago/Kante/JoinWire.swift',
       'apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/JoinWire.kt',
+      'apps/web/src/live-wire.ts',
+      'apps/ios/Santiago/Kante/LiveWire.swift',
+      'apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/LiveWire.kt',
     ],
     render: () => {
-      const { models, planner, join, ...application } = JSON.parse(
+      const { models, planner, join, live, ...application } = JSON.parse(
         execFileSync(
           'cargo',
           ['run', '--quiet', '--locked', '-p', 'kante-rules', '--features', 'bindings', '--example', 'bindings'],
@@ -249,6 +252,7 @@ const COPIES: Copy[] = [
         ...renderModels(models, renderRuleNames()),
         ...renderWorkflow(planner),
         ...renderWorkflow(join, 'join', 'JoinWire'),
+        ...renderWorkflow(live, 'live', 'LiveWire'),
       ];
     },
   },

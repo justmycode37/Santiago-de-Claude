@@ -44,6 +44,8 @@ internal object StartupPolicy {
     }
     const val halfLifeMs = 2592000000L
     const val indoorRetentionMs = 600000
+    const val journeyPollS = 30
+    const val journeyStillS = 21600
     const val keepAfterS = 7200
     const val keepPlanDistanceM = 1000
     const val maxExtra = 15

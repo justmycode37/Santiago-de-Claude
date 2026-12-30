@@ -45,6 +45,8 @@ export const STARTUP = {
   },
   "halfLifeMs": 2592000000,
   "indoorRetentionMs": 600000,
+  "journeyPollS": 30,
+  "journeyStillS": 21600,
   "keepAfterS": 7200,
   "keepPlanDistanceM": 1000,
   "maxExtra": 15,

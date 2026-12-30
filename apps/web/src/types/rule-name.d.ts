@@ -17,6 +17,7 @@ export type RuleName =
   | 'join'
   | 'journey'
   | 'line'
+  | 'live'
   | 'motion'
   | 'now'
   | 'own'

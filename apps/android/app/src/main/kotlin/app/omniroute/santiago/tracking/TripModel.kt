@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -164,11 +165,10 @@ internal class TripModel(val journey: Journey, val steps: List<Step>, val versio
                 null -> null
             }
 
-    /** The trip is under way (or about to be): from 30 min before it starts to 30 min after it ends. */
     fun live(now: Long): Boolean {
-        val a = first ?: return false
-        val z = end ?: a
-        return now >= a - 30 * 60_000 && now <= z + 30 * 60_000
+        val start = first ?: return false
+        val poll = LiveWire.Poll(now = now / 1000.0, start = start / 1000.0, end = (end ?: start) / 1000.0)
+        return LiveWire.poll(poll)?.active == true
     }
 }
 

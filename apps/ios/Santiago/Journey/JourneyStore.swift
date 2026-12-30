@@ -1278,7 +1278,7 @@ final class JourneyStore {
         timeline?.stale(now: now(), offline: offline, asking: asking)
     }
 
-    /// Asks for the trips of the journey on show every half a minute while the sheet shows journeys.
+    /// Poll only while the sheet shows journeys. Stop or switch tasks when the selection changes.
     private func startLive() {
         guard let j = selected, let t = timelines[j.id] else { return stopLive() }
         if liveID == j.id, liveTask != nil { return }
@@ -1287,9 +1287,10 @@ final class JourneyStore {
         news = LiveNews(t.rides)
         walks = beside.removeValue(forKey: j.id) ?? WalkWatch(t)
         liveTask = Task { [weak self] in
-            while !Task.isCancelled {
-                if self?.isOnShow == true { await self?.poll() }
-                try? await Task.sleep(for: .seconds(JourneyTimeline.pollS))
+            while !Task.isCancelled, self != nil {
+                var delay = JourneyTimeline.pollS
+                if let self, self.isOnShow { delay = await self.refreshSelected() }
+                try? await Task.sleep(for: .seconds(delay))
             }
         }
     }
@@ -1343,16 +1344,26 @@ final class JourneyStore {
 
     /// Asks once for the trips of the journey on show and puts them on it. The walks that they move are routed again beside it (`walked`).
     func poll() async {
+        _ = await refreshSelected()
+    }
+
+    private func refreshSelected() async -> Double {
         askWithMap()
-        guard !asking, let id = liveID, id != followedNow, let t = timelines[id] else { return }
+        guard !asking, let id = liveID, id != followedNow, let t = timelines[id] else { return JourneyTimeline.pollS }
         askGuesses(t)
-        guard let q = t.question(now: now().timeIntervalSince1970) else { return }
+        let time = now().timeIntervalSince1970
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        guard let q = t.question(now: time) else {
+            return t.pollDelay(now: time, failed: false, lowPower: lowPower)
+        }
         asking = true
         let round = liveRound, answer = try? await engine.cachedRefresh([q.journey])
         // (another journey is on show by now, and has its own round)
-        guard round == liveRound, timelines[id] != nil else { return }
+        guard round == liveRound, timelines[id] != nil else { return JourneyTimeline.pollS }
         asking = false
-        take(answer, to: q, for: id, at: now())
+        let at = now()
+        take(answer, to: q, for: id, at: at)
+        return t.pollDelay(now: at.timeIntervalSince1970, failed: answer == nil, lowPower: lowPower)
     }
     private var followedNow: String? { followedID.map { aliases[$0] ?? $0 } }
     func isFollowed(_ j: Journey) -> Bool {
@@ -1366,10 +1377,13 @@ final class JourneyStore {
     func keepAwaited(_ l: TripReminders.Leave, while isAwaited: () -> Bool) async {
         guard isAwaited() else { return }
         await startAwaiting(l)
-        while !Task.isCancelled, isAwaited(), let a = awaited {
-            await pollAwaited()
-            let wait = a.timeline
-                .awaitedS(now: now().timeIntervalSince1970) * (ProcessInfo.processInfo.isLowPowerModeEnabled ? 2 : 1)
+        while !Task.isCancelled, isAwaited(), awaited != nil {
+            let succeeded = await pollAwaited()
+            guard let a = awaited, !Task.isCancelled else { return }
+            let wait = a.timeline.awaitedS(
+                now: now().timeIntervalSince1970, failed: !succeeded,
+                lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled
+            )
             try? await Task.sleep(for: .seconds(wait * awaitedPace))
         }
     }
@@ -1417,12 +1431,13 @@ final class JourneyStore {
     }
 
     /// Asks once for the times of that journey. (While its page is looked at that does it, `take`.)
-    func pollAwaited() async {
-        guard let a = awaited else { return }
+    /// Returns false only when an attempted refresh failed.
+    private func pollAwaited() async -> Bool {
+        guard let a = awaited else { return true }
         let t = now().timeIntervalSince1970
         if let id = liveID, isOnShow, let own = timelines[id], a.isSame(as: own),
-           a.canUse(own), own.isLiveTime(now: t) { return }
-        guard let q = a.timeline.question(now: t, isEarly: true) else { return }
+           a.canUse(own), own.isLiveTime(now: t) { return true }
+        guard let q = a.timeline.question(now: t, isEarly: true) else { return true }
         // (the list has it too)
         let others = timelines.filter {
             $0.key != followedNow && a.hasRides(of: $0.value) && a.canUse($0.value)
@@ -1432,12 +1447,13 @@ final class JourneyStore {
         let at = now()
         guard !Task.isCancelled, awaited?.trip == a.trip, awaited?.fromPublicPlan == a.fromPublicPlan,
               awaited?.timeline.journey.held == a.timeline.journey.held,
-              awaited?.hasRides(of: a.timeline) == true else { return }
+              awaited?.hasRides(of: a.timeline) == true else { return true }
         awaited?.take(answer, to: q, at: at)
         for (n, o) in others.enumerated() where o.id != followedNow {
             guard timelines[o.id]?.journey.asked() == o.q.journey else { continue }
             take(answer, to: o.q, n + 1, for: o.id, at: at)
         }
+        return answer != nil
     }
 
     /// Puts the answer on a journey of the page, the `n`th of the question: the news of the chosen one are said while it is looked at, and its walks routed

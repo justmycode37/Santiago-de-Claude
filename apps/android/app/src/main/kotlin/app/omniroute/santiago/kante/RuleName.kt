@@ -21,6 +21,7 @@ internal enum class RuleName(val wire: String) {
     JOIN("join"),
     JOURNEY("journey"),
     LINE("line"),
+    LIVE("live"),
     MOTION("motion"),
     NOW("now"),
     OWN("own"),

@@ -6,15 +6,12 @@ import app.omniroute.santiago.journeys.minutesFromSchedule
 import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.sameAs
 import app.omniroute.santiago.journeys.shownLine
-import app.omniroute.santiago.kante.RuleName
-import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.LiveWire
 import kante.v1.Journey
 import kante.v1.Line
 import kante.v1.Quay
 import kante.v1.QuayNoun
 import kante.v1.StopCall
-import org.json.JSONArray
-import org.json.JSONObject
 
 /** The kind of vehicle as it is said ("Tram 7"); a train is said by its label alone ("S44", "IC 5"). */
 internal enum class RideKind(val word: String?) {
@@ -80,7 +77,7 @@ internal fun platformNounOf(quay: Quay, kind: RideKind): PlatformNoun =
 /** One Rust announcement snapshot for the open or followed journey. */
 internal class LiveRideTracker(private val nowMs: () -> Long) {
     private var tracked: Journey? = null
-    private var state: JSONArray? = null
+    private var state: List<LiveWire.Memory>? = null
 
     fun reset() {
         tracked = null
@@ -93,15 +90,16 @@ internal class LiveRideTracker(private val nowMs: () -> Long) {
     }
 
     private fun Part.Ride.snapshot() =
-        JSONObject()
-            .put("late", lateMinutes(from))
-            .put("platform", platformOf(from))
-            .put("cancelled", cancelled)
-            .put("aboard", first.onboard)
-            .put("skipFrom", from.skipped)
-            .put("skipTo", to.skipped)
-            .put("dep", from.expectedDepartureMs())
-            .put("arr", if (to.hasArr()) Integer.toUnsignedLong(to.arr) * 1000L else null)
+        LiveWire.Ride(
+            late = lateMinutes(from),
+            platform = platformOf(from),
+            cancelled = cancelled,
+            aboard = first.onboard,
+            skipFrom = from.skipped,
+            skipTo = to.skipped,
+            dep = from.expectedDepartureMs()?.toDouble(),
+            arr = if (to.hasArr()) Integer.toUnsignedLong(to.arr) * 1000.0 else null,
+        )
 
     fun update(journey: Journey?): List<LiveChange> {
         if (journey == null) {
@@ -109,28 +107,28 @@ internal class LiveRideTracker(private val nowMs: () -> Long) {
             return emptyList()
         }
         val rides = journey.parts().filterIsInstance<Part.Ride>()
-        val poll =
-            JSONObject()
-                .put("now", nowMs())
-                .put("state", state?.takeIf { journey.sameAs(tracked) })
-                .put("rides", JSONArray(rides.map { it.snapshot() }))
-        val answer = Rules.ask(RuleName.JOURNEY, JSONObject().put("news", poll)) as? JSONObject
+        val answer =
+            LiveWire.news(
+                LiveWire.News(
+                    now = nowMs().toDouble(),
+                    state = state?.takeIf { journey.sameAs(tracked) },
+                    rides = rides.map { it.snapshot() },
+                ),
+            )
         tracked = journey
-        state = answer?.getJSONArray("state")
-        val news = answer?.getJSONArray("news") ?: return emptyList()
-        return List(news.length()) { index ->
-            val change = news.getJSONObject(index)
-            val ride = rides[change.getInt("ride")]
+        state = answer?.state
+        return answer?.news.orEmpty().map { change ->
+            val ride = rides[change.ride]
             val kind = rideKindOf(ride.first.line)
             val name = RideRef(kind, lineLabel(ride.first.line))
-            when (change.getString("kind")) {
-                "cancelled" -> LiveChange.Cancelled(name)
-                "from" -> LiveChange.StopSkipped(name, ride.from.quay.stationName)
-                "to" -> LiveChange.StopSkipped(name, ride.to.quay.stationName)
-                "platform" ->
+            when (change.kind) {
+                LiveWire.Kind.CANCELLED -> LiveChange.Cancelled(name)
+                LiveWire.Kind.FROM -> LiveChange.StopSkipped(name, ride.from.quay.stationName)
+                LiveWire.Kind.TO -> LiveChange.StopSkipped(name, ride.to.quay.stationName)
+                LiveWire.Kind.PLATFORM ->
                     LiveChange.PlatformChanged(name, platformNounOf(ride.from.quay, kind), platformOf(ride.from))
-                "timing" -> LiveChange.Timing(name, lateMinutes(ride.from), ride.from.expectedDepartureMs()!!)
-                else -> error("Unknown live change")
+                LiveWire.Kind.TIMING ->
+                    LiveChange.Timing(name, lateMinutes(ride.from), ride.from.expectedDepartureMs()!!)
             }
         }
     }

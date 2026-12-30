@@ -1,5 +1,7 @@
 package app.omniroute.santiago.live
 
+import app.omniroute.santiago.kante.LiveWire
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.map.runExplorerTripPolling
 import java.io.IOException
 import kante.v1.Position
@@ -17,6 +19,8 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RefreshVisiblePlanTest {
+    @get:org.junit.Rule val rules = SharedRules.use()
+
     @Test
     fun visiblePlanSkipsOfflineMinuteAndBacksOffOnFailures() = runTest {
         val online = MutableStateFlow(false)
@@ -24,7 +28,7 @@ class RefreshVisiblePlanTest {
         var succeed = true
 
         val job = launch {
-            runVisiblePlanRefresh(online, randomUnit = { 0.5 }) { force ->
+            runVisiblePlanRefresh(online, poll = { LiveWire.Poll(now = 100.0, start = 0.0, end = 200.0) }) { force ->
                 calls += force
                 succeed
             }
@@ -43,13 +47,15 @@ class RefreshVisiblePlanTest {
         runCurrent()
         assertEquals(listOf(true, false, false), calls)
 
-        // Outage backs off 30 s -> 60 s -> 120 s instead of hammering every 30 s.
+        // The next scheduled poll fails. Subsequent attempts use the shared one-minute interval.
         succeed = false
         calls.clear()
-        advanceTimeBy(180_000L)
+        advanceTimeBy(89_999L)
         runCurrent()
-        // Calls at +30s (wait 30s), +60s (wait 60s), +120s (wait 120s) -> 3 cycles in 3 min (was 6).
-        assertEquals(3, calls.size)
+        assertEquals(1, calls.size)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(2, calls.size)
         job.cancel()
     }
 

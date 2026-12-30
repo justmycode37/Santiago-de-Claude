@@ -17,6 +17,7 @@ nonisolated enum RuleName: String, Sendable {
     case join = "join"
     case journey = "journey"
     case line = "line"
+    case live = "live"
     case motion = "motion"
     case now = "now"
     case own = "own"
