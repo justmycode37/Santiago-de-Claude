@@ -5795,7 +5795,7 @@ body.following.ride-note-on.pace-note-on .follow-card {
 }
 .ev-body {
   display: grid;
-  grid-template-rows: 2fr 1fr;
+  grid-template-rows: minmax(0, 1fr) minmax(62px, auto);
   height: 186px;
   width: 100%;
   padding: 0;

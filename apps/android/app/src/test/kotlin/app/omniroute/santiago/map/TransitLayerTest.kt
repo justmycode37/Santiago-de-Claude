@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.tracking.FollowState
 import kante.v1.Coord
 import kante.v1.Journey
 import kante.v1.Leg
@@ -61,6 +62,8 @@ class TransitLayerTest {
         hiking: Boolean = false,
         onBaseStop: ((String, Coord) -> Unit)? = { id, _ -> done += "board $id" },
         journey: Journey? = null,
+        vias: List<Via> = emptyList(),
+        follow: FollowState? = null,
     ) =
         MapFrame(
             dark = false,
@@ -96,7 +99,9 @@ class TransitLayerTest {
             onMapReady = {},
             onCameraChanged = { _, _, _, _ -> },
             onPlatform = { place, ref -> done += "platform ${place.id} $ref" },
-            onPinMove = { start, _ -> done += "moved $start" },
+            onPinMove = { pin, _ -> done += "moved $pin" },
+            vias = vias,
+            follow = follow,
             onStationCredits = {},
             explorer = null,
             overlay = null,
@@ -201,8 +206,8 @@ class TransitLayerTest {
 
     private val handed = mutableListOf<MotionEvent>()
 
-    private fun send(event: MotionEvent) =
-        layer.touch(frame(), event, 8, { handed += MotionEvent.obtain(it) }) { _, _ -> bern }
+    private fun send(event: MotionEvent, frame: MapFrame = frame()) =
+        layer.touch(frame, event, 8, { handed += MotionEvent.obtain(it) }) { _, _ -> bern }
 
     @Test
     fun aSecondFingerOnAHeldPinIsAPinchOfTheMap() {
@@ -227,7 +232,7 @@ class TransitLayerTest {
         send(touch(MotionEvent.ACTION_DOWN))
         send(touch(MotionEvent.ACTION_MOVE, x = 140f))
         send(touch(MotionEvent.ACTION_UP, x = 140f))
-        assertEquals(listOf("gesture", "moved false"), done)
+        assertEquals(listOf("gesture", "moved End"), done)
         done.clear()
         send(touch(MotionEvent.ACTION_DOWN))
         send(touch(MotionEvent.ACTION_UP, x = 103f))
@@ -256,10 +261,41 @@ class TransitLayerTest {
         val said = (0 until pins.length()).map { pins.getJSONObject(it) }.associate { it.getString("id") to it }
         assertEquals(setOf("end", "via1"), said.keys)
         assertEquals("Spiez", said.getValue("via1").getString("spoken"))
-        assertFalse(said.getValue("via1").getBoolean("movable"))
+        assertTrue(said.getValue("via1").getBoolean("movable"))
         assertEquals("Destination: Home", said.getValue("end").getString("spoken"))
         hit = mark("endpoint", id = "via1")
         assertEquals("place st:c", tap(shown))
+        // Held and moved it is that place on the way, held and let go it opens as with a tap.
+        hit = mark("endpoint", id = "via1", movable = true)
+        done.clear()
+        send(touch(MotionEvent.ACTION_DOWN), shown)
+        send(touch(MotionEvent.ACTION_MOVE, x = 140f), shown)
+        send(touch(MotionEvent.ACTION_UP, x = 140f), shown)
+        assertEquals(listOf("gesture", "moved Via(index=1)"), done)
+        done.clear()
+        send(touch(MotionEvent.ACTION_DOWN), shown)
+        send(touch(MotionEvent.ACTION_UP), shown)
+        assertEquals(listOf("place st:c"), done)
+    }
+
+    @Test
+    fun aViaStaysWhereItWasPutWhileNoJourneyGoesThere() {
+        val via = Via.newBuilder().setPlace(PlaceRef.newBuilder().setName("Dropped pin").setPos(bern)).build()
+        fun movable(frame: MapFrame): Map<String, Boolean> {
+            layer.bind(frame, emptySet())
+            val pins = last("endpoints") as JSONArray
+            return (0 until pins.length())
+                .map { pins.getJSONObject(it) }
+                .associate { it.getString("id") to it.getBoolean("movable") }
+        }
+        assertEquals(mapOf("end" to true, "via0" to true), movable(frame(vias = listOf(via))))
+        assertEquals(mapOf("end" to true), movable(frame()))
+        // Those of the journey count once there is one, and under way they stay where they are.
+        val journey = Journey.newBuilder().addVia(via).addVia(via).build()
+        val follow = FollowState(journey, 0, null, null)
+        assertEquals(setOf("end", "via0", "via1"), movable(frame(journey = journey, vias = listOf(via))).keys)
+        val under = movable(frame(journey = journey, follow = follow))
+        assertEquals(mapOf("end" to true, "via0" to false, "via1" to false), under)
     }
 
     @Test

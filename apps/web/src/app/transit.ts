@@ -170,20 +170,33 @@ export function speakPins() {
   );
 }
 
-/** The credits and the clock lie over the map: it writes no names under them. */
-const feet = [...document.querySelectorAll<HTMLElement>('.map-foot > *')];
-let avoided = '';
-function avoid() {
-  const { left, top } = map.getCanvas().getBoundingClientRect(),
-    boxes = feet.flatMap((el) => {
-      const r = el.getBoundingClientRect();
-      return r.width && el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false
-        ? [[r.left - left, r.top - top, r.right - left, r.bottom - top]]
-        : [];
-    }),
+/** The credits and the clock lie over the map, and what an add-on puts there: it writes no names under them. */
+type Box = [left: number, top: number, right: number, bottom: number];
+const feet = [...document.querySelectorAll<HTMLElement>('.map-foot > *')],
+  covers = new Map<string, () => Box[]>();
+let avoided = '[]',
+  still: Box[] = [];
+/** `boxes`: where in the view something of the owner's lies now that moves with the map; null: nothing any more. */
+export function keepNamesClear(owner: string, boxes: (() => Box[]) | null) {
+  if (boxes) covers.set(owner, boxes);
+  else if (!covers.delete(owner)) return;
+  sendAvoided();
+}
+function sendAvoided() {
+  const boxes = [...still, ...[...covers.values()].flatMap((of) => of())],
     now = JSON.stringify(boxes);
   if (now !== avoided) transit('avoid', { boxes });
   avoided = now;
+}
+function avoid() {
+  const { left, top } = map.getCanvas().getBoundingClientRect();
+  still = feet.flatMap((el) => {
+    const r = el.getBoundingClientRect();
+    return r.width && el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false
+      ? [[r.left - left, r.top - top, r.right - left, r.bottom - top] as Box]
+      : [];
+  });
+  sendAvoided();
 }
 
 export function start(grabbed: () => void) {
@@ -191,6 +204,7 @@ export function start(grabbed: () => void) {
   listen(grabbed);
   map.on('moveend', speakPins);
   for (const event of ['moveend', 'resize', 'idle'] as const) map.on(event, avoid);
+  map.on('move', () => covers.size && sendAvoided());
   // (they go once they were read, and with the page that is open)
   for (const el of feet) el.addEventListener('transitionend', avoid);
   new MutationObserver(avoid).observe(document.documentElement, { attributes: true });

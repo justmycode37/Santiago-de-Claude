@@ -2495,6 +2495,8 @@ const evListing = (id: string, more: Partial<EventListing>): EventListing => ({
   ...more,
 });
 interface EventsMod {
+  updateCards(): void;
+  setEventsAtPin(features: { properties: { id: string } }[]): void;
   visibleEvents(): { properties: { id: string } }[];
   mountEventPage(ctx: object): void;
   openEvent(id: string): void;
@@ -2513,8 +2515,16 @@ async function withEvents(
     calls: unknown[][];
     el(id: string): Record<string, unknown>;
     tap(id: string): void;
+    /** What the map's engine was told last, by its key; what a tap on a mark opens. */
+    told: Map<string, unknown>;
+    marks: Record<string, (hit: { id: string }) => void>;
+    /** The cards on the map, by the words on them. */
+    cards(): string[];
   }) => Promise<void>,
 ) {
+  const told = new Map<string, unknown>(),
+    marks: Record<string, (hit: { id: string }) => void> = {},
+    shown = new Set<{ element: { words: string } }>();
   const prefs = { tags: [] as string[], newcomer: false },
     search = { tripStart: null as object | null, category: null },
     clock = { ms: Date.now() },
@@ -2550,10 +2560,68 @@ async function withEvents(
     };
   await withMocks(
     [
-      ['maplibre-gl', { Marker: class {} }, 'pkg'],
-      ['sheet.ts', { h: nothing }],
-      ['map.ts', { map: {} }],
+      [
+        'maplibre-gl',
+        {
+          Marker: class {
+            element: { words: string };
+            constructor(o: { element: { words: string } }) {
+              this.element = o.element;
+            }
+            at: LngLat = [0, 0];
+            setLngLat(at: LngLat) {
+              this.at = at;
+              return this;
+            }
+            getLngLat = () => this.at;
+            getElement = () => this.element;
+            addTo() {
+              shown.add(this);
+              return this;
+            }
+            remove = () => void shown.delete(this);
+          },
+        },
+        'pkg',
+      ],
+      [
+        'sheet.ts',
+        {
+          h: (_tag: string, _class: string | null, ...inside: (string | { words: string } | false)[]) => ({
+            words: inside
+              .map((x) => (x ? (typeof x === 'string' ? x : x.words) : ''))
+              .filter(Boolean)
+              .join(' | '),
+            offsetHeight: 196,
+            classList: { add: nothing },
+            addEventListener: nothing,
+          }),
+        },
+      ],
+      [
+        'map.ts',
+        {
+          map: {
+            getZoom: () => 15,
+            getMaxZoom: () => 20,
+            getContainer: () => ({ clientWidth: 1000, clientHeight: 800 }),
+            // (a thousandth of a degree is a point)
+            project: ([lng, lat]: LngLat) => ({ x: (lng - 8) * 1000, y: (48 - lat) * 1000 }),
+            on: nothing,
+          },
+        },
+      ],
       ['state.ts', { journey: {}, searchState: search }],
+      ['journey-steps.ts', { inWords: (word: string) => word }],
+      [
+        'transit.ts',
+        {
+          transit: (key: string, value: unknown) => told.set(key, value),
+          transitTaps: marks,
+          speakPins: nothing,
+          keepNamesClear: (_: string, boxes: (() => number[][]) | null) => told.set('clear', boxes?.() ?? []),
+        },
+      ],
       [
         'location.ts',
         {
@@ -2568,7 +2636,7 @@ async function withEvents(
       ],
       ['trip-ends.ts', { blurSearch: nothing, showDestinationJourney: said('plan') }],
       ['platforms.ts', { closeBoard: nothing }],
-      ['overlays.ts', { overlayGroups: () => [], OVERLAY_MIN_ZOOM: 12, setMenu: nothing }],
+      ['overlays.ts', { overlayGroups: () => ['events'], OVERLAY_MIN_ZOOM: 12, setMenu: nothing }],
       ['categories.ts', { exitCategory: nothing }],
       ['search-places.ts', { searchOrigin: nothing }],
       ['extensions/host.ts', { hashId: nothing, mapOn: nothing, section: nothing, switchRow: nothing }, SRC_URL],
@@ -2585,6 +2653,8 @@ async function withEvents(
         {
           window: { isSecureContext: true, COMMUNITY_PROGRAMMES: list },
           document: { createElement: () => ({ firstElementChild: page }), getElementById: () => ({ before: nothing }) },
+          getComputedStyle: () => ({ getPropertyValue: () => '60px' }),
+          Option: class {},
         },
         async () => {
           const EV: EventsMod = await loadMod(`events/index.ts?${++eventsLoaded}`, EXT_URL); // a fresh one, bound to these stubs
@@ -2594,7 +2664,18 @@ async function withEvents(
             readAddress: nothing,
             layer: () => ({ open: nothing, close: nothing, closed: nothing }),
           });
-          await fn({ EV, prefs, search, clock, calls, el, tap: (id) => taps.get(id)!() });
+          await fn({
+            EV,
+            prefs,
+            search,
+            clock,
+            calls,
+            el,
+            tap: (id) => taps.get(id)!(),
+            told,
+            marks,
+            cards: () => [...shown].map((m) => m.element.words),
+          });
         },
       ),
   );
@@ -2621,6 +2702,50 @@ await testAsync('which events show for the options turned on', async () => {
         [seen(['women']), seen(['newcomers', 'language'], true), seen(['free-food']), seen([])],
         ['wom', 'wom,lang', 'meal', 'meal,plain'],
       );
+    },
+  );
+});
+
+await testAsync('a venue without room for its card is a pin of the map', async () => {
+  const at = (x: number, y: number): LngLat => [8 + x / 1000, 48 - y / 1000];
+  await withEvents(
+    [
+      evListing('a1', { coordinates: at(800, 200), when: 'Mondays' }),
+      evListing('a2', { coordinates: at(800, 200), when: 'Fridays' }),
+      evListing('a3', { coordinates: at(800, 200) }),
+      evListing('behind', { coordinates: at(810, 140) }),
+      evListing('beside', { coordinates: at(900, 180), cat: 'food' }),
+      evListing('beside2', { coordinates: at(900, 180) }),
+      evListing('crowded', { coordinates: at(920, 170) }),
+      evListing('edge', { coordinates: at(20, 300) }),
+      evListing('away', { coordinates: at(1200, 300) }),
+    ],
+    async ({ EV, prefs, told, marks, cards, el }) => {
+      type Pin = { id: string; count: number; selected: boolean; spoken: string; glyph: string };
+      const pins = () => told.get('events') as Pin[],
+        mine = ({ id }: Pin) => /^(a\d|behind|beside|crowded|edge|away)/.test(id);
+      EV.updateCards();
+      assert(cards().includes('a1 | Mondays | +2 more events'), cards().join('; '));
+      assert(!cards().some((c) => /beside|crowded|edge|away/.test(c)), 'one card has the room');
+      eq(
+        pins()
+          .filter(mine)
+          .map((p) => [p.id, p.count, p.selected, p.spoken]),
+        [
+          ['beside', 2, false, 'beside, +1 more event'],
+          ['edge', 1, false, 'edge'],
+        ],
+      );
+      assert(/^<path d="M7 3v7/.test(pins().find((p) => p.id === 'beside')!.glyph), 'the sign of its kind');
+      assert(
+        (told.get('clear') as number[][]).some((b) => b.map(Math.round).join() === '725,4,875,200'),
+        'no names under a card',
+      );
+      marks.event({ id: 'beside' });
+      eq([el('evTitle').textContent, pins().find((p) => p.id === 'beside')!.selected], ['beside', true]);
+      prefs.tags = ['women'];
+      EV.updateCards();
+      eq([pins().filter(mine).length, cards().filter((c) => c.startsWith('a1')).length], [0, 0]);
     },
   );
 });
