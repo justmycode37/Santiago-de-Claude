@@ -515,7 +515,9 @@ PY
     fi
     started=$(date +%s)
     # (the default settings, "{}", whatever the last scene left there: another language, for one)
-    pid=$(SIMCTL_CHILD_SANTIAGO_SCENE="$scene" xcrun simctl launch --terminate-running-process "$id" $bundle \
+    said="$dd/said-$SLOT.txt"
+    rm -f "$said"
+    pid=$(SIMCTL_CHILD_SANTIAGO_SCENE="$scene" xcrun simctl launch --terminate-running-process --stderr="$said" "$id" $bundle \
       -santiago.onboarded YES -santiago.settings.v1 '<7b7d>' -AppleLanguages "($lang)" ${args[@]+"${args[@]}"} | awk '{print $2}')
     [ -n "$pid" ] || exit 1
     sleep "$wait"
@@ -546,17 +548,19 @@ PY
     fi
     if ! kill -0 "$pid" 2>/dev/null; then # crashed: what the system says of it
       echo "THE APP CRASHED" >&2
-      sleep 3
-      ips=$(ls -t ~/Library/Logs/DiagnosticReports/Santiago-*.ips 2>/dev/null | head -1)
-      # (an older one is of another start; without one of its own the app was ended from outside)
-      [ -z "$ips" ] || [ "$(stat -f %m "$ips")" -ge "$started" ] || {
-        ips=
-        echo "no report of it: it did not crash by itself, something ended it" >&2
-      }
+      tail -20 "$said" >&2 2>/dev/null
+      # (a slow Mac takes most of a minute to write it; an older one is of another start)
+      for _ in $(seq 30); do
+        ips=$(ls -t ~/Library/Logs/DiagnosticReports/Santiago-*.ips 2>/dev/null | head -1)
+        [ -z "$ips" ] || [ "$(stat -f %m "$ips")" -ge "$started" ] || ips=
+        [ -z "$ips" ] || break
+        sleep 2
+      done
+      [ -n "$ips" ] || echo "no report of it: it did not crash by itself, something ended it" >&2
       [ -n "$ips" ] && python3 -c 'import json,sys
 b=json.loads(open(sys.argv[1]).read().split("\n",1)[1]); print(b.get("exception"),b.get("asi"))
 t=b["threads"][b.get("faultingThread",0)]
-for f in t["frames"][:14]: print("  ",b["usedImages"][f["imageIndex"]].get("name"),f.get("symbol"),f.get("sourceFile",""),f.get("sourceLine",""))' "$ips" >&2
+for f in (b.get("lastExceptionBacktrace") or t["frames"])[:20]: print("  ",b["usedImages"][f["imageIndex"]].get("name"),f.get("symbol"),f.get("sourceFile",""),f.get("sourceLine",""))' "$ips" >&2
     fi
     [ -n "$film" ] || { xcrun simctl io "$id" screenshot "$out" >/dev/null 2>&1 && { [ -n "$full" ] || sips -Z 1300 "$out" >/dev/null; } && echo "$out"; }
     if [ -e "$(xcrun simctl get_app_container "$id" $bundle data 2>/dev/null)/tmp/covered" ]; then # (DebugScene notes it)
