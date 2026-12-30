@@ -184,7 +184,7 @@ nonisolated struct JourneyRide: Sendable {
         {
             let path = Polyline.decode(way)
             guard let cut = TimelineWire.cut(.init(
-                calls: calls.map(\.seq), from: leg.from.seq, pathAt: pathAt.map(Int.init), points: path.count,
+                calls: calls.map(\.seq), from: leg.from.seq, pathAt: pathAt, points: path.count,
                 stops: Array(seqIndex[n].keys), to: leg.to.seq
             )), let track = cut.track else { return nil }
             let at = Dictionary(zip(calls[cut.first ... cut.last].map(\.seq), track.pathAt)) { a, _ in a }

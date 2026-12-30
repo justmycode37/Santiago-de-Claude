@@ -87,10 +87,10 @@ internal object TimelineWire {
     data class Cut(
         val calls: List<Long> = emptyList(),
         val from: Long = 0,
-        val pathAt: List<Int> = emptyList(),
+        val pathAt: List<Long> = emptyList(),
         val points: Int = 0,
         val stops: List<Long> = emptyList(),
-        val straightHops: List<Int> = emptyList(),
+        val straightHops: List<Long> = emptyList(),
         val to: Long = 0
     ) {
         fun write(): JSONObject = JSONObject()
