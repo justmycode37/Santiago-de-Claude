@@ -82,7 +82,9 @@ nonisolated struct RideWatch: Sendable {
         }
     }
     struct Event: Encodable {
-        var kind: String, state: String?, id: Int?, key: String?, active: Bool?, available: Bool?
+        // (declared with it, those after it would have to be given each time)
+        var kind: String
+        var state: String?, id: Int?, key: String?, active: Bool?, available: Bool?
         var rides: [Ride]?, runs: [Run]?, since: Double?, ok: Bool?, end: Double?, way: Way?
         var down: Bool?
     }
