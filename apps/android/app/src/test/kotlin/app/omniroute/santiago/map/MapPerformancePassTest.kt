@@ -373,10 +373,10 @@ class MapPerformancePassTest {
         view.bind(frameFor(topInset = 120.dp, bottomInset = 96.dp))
         assertFalse(view.hasCachedVisibleBoundsForTest)
 
-        // Style detach and release invalidate cleanly.
+        // Another style and release invalidate cleanly.
         view.resolveVisibleBoundsForTest(originLat, originLon, 16.0, 0.0, 0.0, null) { box1 }
         assertTrue(view.hasCachedVisibleBoundsForTest)
-        view.attachStyle(null, dark = false)
+        view.styleChanged()
         assertFalse(view.hasCachedVisibleBoundsForTest)
 
         view.resolveVisibleBoundsForTest(originLat, originLon, 16.0, 0.0, 0.0, null) { box1 }
