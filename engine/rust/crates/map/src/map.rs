@@ -46,6 +46,8 @@ enum Need {
     SpriteIndex,
     SpriteImage,
     Letters(Range),
+    /// A file of the app's, for its layers.
+    File(String),
 }
 
 enum Slot {
@@ -124,6 +126,7 @@ pub struct Map {
     sprite_files: [Option<Vec<u8>>; 2],
     pub layers: crate::layers::Layers,
     scene: crate::layers::Scene,
+    art: crate::art::Art,
     obstacles: Vec<[f64; 6]>,
     reserved: Vec<[f64; 4]>,
     names: Names,
@@ -188,6 +191,7 @@ impl Map {
             sprite_files: [None, None],
             layers: crate::layers::standard(),
             scene: Default::default(),
+            art: Default::default(),
             obstacles: vec![],
             reserved: vec![],
             names: Names::default(),
@@ -240,7 +244,8 @@ impl Map {
     pub fn set_style(&mut self, style: &str) -> Result<(), Unknown> {
         self.style = Arc::new(Style::read(style)?);
         self.stamp += 1;
-        let gone: Vec<u32> = self.needs.keys().copied().collect();
+        let of_style = |(id, need): (&u32, &Need)| (!matches!(need, Need::File(_))).then_some(*id);
+        let gone: Vec<u32> = self.needs.iter().filter_map(of_style).collect();
         gone.into_iter().for_each(|id| self.drop_need(id));
         self.tiles.clear();
         self.failed.clear();
@@ -272,6 +277,8 @@ impl Map {
         if let Some(gpu) = &mut self.upper {
             gpu.sprite(&self.sprite);
             gpu.letters(&self.letters.pixels, [0, SHEET]);
+            // (their pixels are not kept: they are asked for again as they are seen)
+            self.art.forget();
         }
     }
 
@@ -328,6 +335,7 @@ impl Map {
                     .replace("{fontstack}", &font.replace(' ', "%20"))
                     .replace("{range}", &format!("{from}-{}", from + 255))
             }
+            Need::File(address) => address.clone(),
         };
         self.next += 1;
         self.needs.insert(self.next, need.clone());
@@ -376,6 +384,11 @@ impl Map {
                         files,
                         what: What::Ground,
                     });
+                }
+            }
+            Need::File(address) => {
+                for (_, layer) in &mut self.layers {
+                    layer.file(&address, file.as_deref(), &mut self.art, self.now);
                 }
             }
             Need::SpriteIndex => self.sprite_files[0] = Some(file.unwrap_or_default()),
@@ -573,6 +586,7 @@ impl Map {
         let eye = Eye::new(&camera, is_on_land.then_some(&land));
         self.scene.below.clear();
         self.scene.quads.clear();
+        self.scene.top.clear();
         self.scene.taken.clear();
         self.scene.first.clear();
         let was_quiet = std::mem::take(&mut self.scene.quiet);
@@ -581,6 +595,7 @@ impl Map {
                 self.scene.taken.push([at.x + l, at.y + t, at.x + r, at.y + b]);
             }
         }
+        let mut files = vec![];
         let mut moves = false;
         for (_, layer) in &mut self.layers {
             // (each begins above the names)
@@ -593,11 +608,18 @@ impl Map {
                 dark: self.style.ground[1] < 0.5,
                 scene: &mut self.scene,
                 letters: &mut self.letters,
+                art: &self.art,
+                files: &mut files,
             };
             moves |= layer.draw(&mut frame);
         }
         let quiet = self.scene.quiet;
         self.signs_changed |= self.scene.taken != self.reserved || quiet != was_quiet;
+        files.into_iter().for_each(|f| self.need(Need::File(f)));
+        for gpu in [Some(&mut self.gpu), self.upper.as_mut()].into_iter().flatten() {
+            gpu.art(&self.art.fresh);
+        }
+        self.art.fresh.clear();
         moves |= self.signs(&eye, &shown);
         self.land = land;
 
@@ -635,7 +657,7 @@ impl Map {
         let shade = Shade::of(self.style.ground[1] < 0.5);
         let mut quads: Vec<&[Quad]> = vec![&self.scene.below];
         if self.upper.is_none() {
-            quads.extend([&self.quads[..], &self.scene.quads]);
+            quads.extend([&self.quads[..], &self.scene.quads, &self.scene.top]);
         }
         let mut picture = Picture {
             colour: self.style.ground,
@@ -700,7 +722,7 @@ impl Map {
     pub fn draw_upper(&mut self, to: &wgpu::TextureView, pixels: [u32; 2]) {
         let frame = self.sizes();
         let Some(gpu) = &mut self.upper else { return };
-        let quads = vec![&self.quads[..], &self.scene.quads];
+        let quads = vec![&self.quads[..], &self.scene.quads, &self.scene.top];
         gpu.draw(to, pixels, &Picture { frame, quads, ..Default::default() });
     }
 

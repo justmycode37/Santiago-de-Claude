@@ -50,6 +50,29 @@ tile ──┘  areas and lines to triangles   ─→ │ one draw a tile
 
 **Fingers** ([`touch.rs`](../engine/rust/crates/map/src/touch.rs)): one moves the map, two zoom, turn and tilt it. Two taps tilt it, or go nearer where the map lies flat. What a finger holds stays under it. All moves of the camera go through one spring, so nothing jumps when one move takes over from another.
 
+## Vehicles
+
+[`vehicles.rs`](../engine/rust/crates/map/src/vehicles.rs) draws all vehicles, with their badges and signs, and the ride that is followed. It is a layer on two channels: `vehicles` has the fleet, `follow` the badge of the ride, its estimated dot and the position. A host sends a new picture when something moved, not when the camera did, and draws nothing of it itself.
+
+| The host says, as JSON | The engine decides |
+| --- | --- |
+| Of each vehicle (`rows`): place, mode, line, colours, destination, whether its data is live, and where each car lies (`cars`, rear first, from the shared `vehicle_map`) with its tunnel and level. How high it stands (`z`, `heights`), only where the host knows a bridge or a tunnel | On what land all others stand, and which are behind a hill; from which zoom on it is a mark, a body or a body with doors, and how large and how strong |
+| Which one is open, followed or carried (`open`, `focus`, `carried`), and whether the others step back (`aside`) | What fades, and over how many tenths of a second |
+| Whether more contrast or less motion was asked for (`strong`, `reduced`) | Outlines and rims of badges |
+| How much of the bodies the terrain's own pass draws (`terrain`, 0 to 1) | The rest of them |
+| Where the host's own station names lie (`taken`). A layer in Rust says it with `Frame::reserve_first`, and is drawn before the vehicles | Where along its train each badge has room, and which destinations are written. The ground's names leave them free |
+| Where the operators' vehicles are (`art`) | Which files are read, and when again |
+
+`rows` with `marker` are drawn as a mark at every zoom. A field that is left out has its natural value.
+
+- **Bodies** ([`body.rs`](../engine/rust/crates/map/src/vehicles/body.rs)) are in metres until they are projected. With `art` a roof is the operator's own picture, from the same `.svm` files as in 3D; until all of a train's files are there it is a plain shape in its line's colour. What is in a tunnel is paler and lies under all others.
+- **Badges** ([`signs.rs`](../engine/rust/crates/map/src/vehicles/signs.rs)) keep their place while they can. The open one always has room.
+- **Taps.** `hit("vehicles", x, y)` gives what is within 22 points, the nearest first, by the very shapes of the last frame. `hit("vehicles", -1, -1)` gives all that is drawn with its bounds, for screen readers.
+
+A new platform needs a `VehicleSource` of its own (the shared rules say where each car is), these two channels, and what it says to a screen reader.
+
+**Not here yet:** the bodies in the apps' 3D terrain. Each app's terrain renderer still draws them itself and says so with `terrain`; the Android one draws its own badges, too.
+
 ## Hosts
 
 | | Host | How it draws |
@@ -77,6 +100,6 @@ cargo run -p kante-map --example picture -- ../../apps/ios/Santiago/Resources/Da
 1. Both on real phones, Android with Vulkan and with OpenGL ES. So far they have run only in the simulator and the emulator, and nobody has moved the map on iOS yet.
 2. The apps' own layers (stops, lines, pins, position) drawn by the engine.
 3. The apps' map moves over and MapLibre goes, in one step for each app. It does not stay as a second way.
-4. Terrain, then buildings and bridges, then stations and vehicles, each in place of the three renderers that draw it today.
+4. Terrain, then buildings and bridges, then stations and the vehicles in 3D, each in place of the three renderers that draw it today.
 5. The style's making. Today [the web](../apps/web/src/app/map13-ground.ts) and [Android](../apps/android/app/src/main/kotlin/app/omniroute/santiago/map/MapStyles.kt) each derive it from swisstopo's when they start, and iOS has it as files.
 6. Aerial pictures: the satellite style's raster layers are left out so far.

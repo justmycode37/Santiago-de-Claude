@@ -1,5 +1,6 @@
 use super::*;
 use crate::{
+    art::Art,
     layers::{Frame, Layer},
     letters::Letters,
 };
@@ -26,6 +27,8 @@ fn frame(layer: &mut Transit, z: f64, now: f64) -> (usize, bool) {
         ratio: 2.,
         letters: &mut letters,
         scene: &mut scene,
+        art: &Art::default(),
+        files: &mut vec![],
     });
     assert!(scene.taken.iter().flatten().all(|p| p.is_finite()));
     (scene.below.len() + scene.quads.len(), animate)
@@ -250,7 +253,19 @@ fn lines_lie_on_the_ground_and_marks_stand_over_it() {
     let (mut letters, mut scene) = (Letters::new(), crate::layers::Scene::default());
     let eye = Eye::new(&c, None);
     let (camera, letters, scene_) = (&c, &mut letters, &mut scene);
-    t.draw(&mut Frame { camera, eye, below: false, now: 0., dark: false, ratio: 2., letters, scene: scene_ });
+    let (art, files, scene_) = (&Art::default(), &mut vec![], scene_);
+    t.draw(&mut Frame {
+        camera,
+        eye,
+        below: false,
+        now: 0.,
+        dark: false,
+        ratio: 2.,
+        letters,
+        scene: scene_,
+        art,
+        files,
+    });
     assert!(!scene.below.is_empty() && !scene.quads.is_empty() && scene.quiet);
     // (24 m are 29.4 points here)
     let [l, u, r, d] = scene.taken[0];

@@ -1,6 +1,5 @@
 //! One picture of the map, without a screen: `picture <style.json> <out.png> <lon> <lat> <zoom> [bearing pitch] [w h
-//! ratio] [cache folder] [layers]`. What it fetches it keeps in the folder, so a second run needs no network. The last is a
-//! file of what a host would send: in each line a channel, a space and its JSON.
+//! ratio] [cache folder] [channel=data.json …]`. What it fetches it keeps in the folder, so a second run needs no network.
 use kante_map::{mercator, wanted, Answer, Ask, Camera, Gpu, Map};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -45,9 +44,9 @@ fn main() {
         map.update("land", "true");
         map.touch.set_tilt(Some(kante_map::Tilt { chosen: camera.pitch, from: camera.zoom.min(14.) }));
     }
-    for line in args.get(11).map(|f| std::fs::read_to_string(f).unwrap()).unwrap_or_default().lines() {
-        let (channel, json) = line.split_once(' ').expect("a channel and its JSON");
-        assert!(map.update(channel, json), "{channel} is refused");
+    for layer in args.iter().skip(11) {
+        let (channel, file) = layer.split_once('=').expect("channel=file");
+        assert!(map.update(channel, &std::fs::read_to_string(file).expect("the layer's data")), "{channel}");
     }
     let (mut now, mut built, mut tiles) = (0., 0., 0);
     for turn in 0.. {

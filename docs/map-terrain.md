@@ -21,12 +21,8 @@ under the names. Extrusions give way only where surveyed cells stand on every si
 only after those cells are drawn. Flat, the layer draws nothing. Without OpenGL ES 3 the
 map keeps the extrusions.
 
-The live vehicles and the position marker are drawn in that frame too (`map/MarkerLayer.kt`,
-`rendering/MarkerRenderer.kt`), flat and tilted. They are laid out anew for every frame with
-its camera, so no map source changes while they move, and the map is redrawn only when one
-of them moved by a step. A vehicle's destination is drawn once into a picture in the system's
-font, not with the map's letters. Where the layer host is missing, a view over the map draws
-the same markers.
+The live vehicles and the position marker are drawn by [the map's engine](map-engine.md#vehicles), flat and
+tilted. `map/MapMarkers.kt` tells it where they are when one of them moved.
 
 For elevation and bridges, open **More → Views → 3D terrain**, or choose **3D terrain**
 under **Maps** on the optional bar. The viewer starts at the current map camera, journey
@@ -401,37 +397,20 @@ only (`journey-map.ts tiltRoute`; the ride's casing has a layer of its own under
 
 ## The live vehicles in 3D (`apps/web/src/app/vehicle-3d.ts`)
 
-Flat, each vehicle is drawn as seen from above (`live-vehicles.ts`). Tilted (past 3°, from zoom 15), each carriage is
-a body standing on the land:
+Flat and tilted, [the map's engine](map-engine.md#vehicles) draws each carriage as a body that stands on the land. `live-vehicles.ts`
+tells it where they are, `vehicle-3d.ts` how high:
 
-- **Its size:** as long and wide as the vehicle; 3.1 m high for a bus, 3.4 for a tram, 4.1 for a train. Where the
-  flat map draws a vehicle wider than it is (to be seen), the body is as much higher, up to twice.
-- **Its shape:** not a box, but as it is built: a rounded cross-section (the sides drawn in a little towards the roof
-  and rounded into it, a band of windows along them) carried along each carriage, and at a cab a nose, narrower and
-  lower at its tip, so the windscreen is raked back: a train's 2.6 m long and streamlined, a tram's 1.1 m, a bus's
-  nearly upright. Coupled ends are plain. It is lit by where each part faces (the light from the north-west, above),
-  and outlined only round its shape, not along its panels.
 - **On the land:** its floor at the ground's height at its back and at its front, so it leans with a slope.
 - **In a tunnel:** at the tunnel's depth (as above, from the tunnel flags of its way, per carriage end), seen through
-  the ground, paler, its edges dashed. Below zoom 15 its pictogram is there too.
+  the ground, paler.
 - **On a bridge:** at the deck's height (the base map's `brunnel: bridge` on the tracks and roads its way is matched
   to, from its zoom-14 tiles): linear between the ground at its ends on solid ground; an end at a tunnel mouth is
   ignored (the coarse terrain reads the cliff over the portal) and the solid end's height carried across flat;
   tunnels at both ends: the lower end. A tunnel's mouth at a bridge starts at the deck's height, so a train goes from
   the viaduct into the tunnel without a step. Where the bridge is drawn in 3D (below), its deck is the one
   used (with its measured heights where known), so the train runs on it, and rises with it as it rises.
-- **How it is drawn:** on the same canvas as the flat vehicles, every frame while any moves visibly, with MapLibre's own matrix from a point
-  and its height to the screen (the one `map.project()` uses): exactly where the map draws the land, and nothing
-  makes the map draw again. Only the faces that face the camera, the furthest carriages first, the faces of one
-  light in one fill. By its size on the screen: from 40 px long the fine cross-section (13 points), from 10 px a
-  coarse one (8), shorter a plain shape in its colour (a tilted view reaches the horizon, with many far off).
-- **Taps, badges, following:** a carriage's roof and sides are its tap area; its badge sits on its roof; the vehicle
-  followed is where its middle carriage is on the map.
-- **Cost:** 120 carriages (half far off, half mid-way) take about 0.6 ms a frame in headless Chromium (3.2 ms with
-  the CPU slowed 4×); a few elevation lookups per carriage (about a microsecond each); a tunnel's heights are kept per
-  run of its way and worked out again every 2 s.
 
-Not yet: the land hiding a vehicle behind a hill (it hides the bridges: below).
+A hill hides a vehicle behind it, but not one on a bridge or in a tunnel.
 
 ### Bridges (`apps/web/src/app/bridge-layer.ts`, `apps/web/src/bridge-decks.ts`)
 

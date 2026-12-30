@@ -225,6 +225,10 @@ impl<'a> Mark<'a> {
         self.name = name.split_whitespace().collect::<Vec<_>>().join(" ");
         self.size = size;
     }
+    /// An end of the trip or a place looked for: it stands over what drives by.
+    fn is_pin(&self) -> bool {
+        matches!(self.icon, Icon::Pin(_) | Icon::Found(_))
+    }
     fn bounds(&self, v: &View<'_>, f: &mut Frame<'_>) -> Rect {
         let mut p = self.p;
         let z = v.zoom;
@@ -390,7 +394,12 @@ impl<'a> Scene<'a> {
             shown.push((m, rect));
         }
         for (m, rect) in shown.iter().rev() {
+            let from = f.scene.quads.len();
             m.paint(f, v, *rect);
+            if m.is_pin() {
+                let pin = f.scene.quads.drain(from..);
+                f.scene.top.extend(pin);
+            }
         }
         let mut hits = vec![];
         let mut next = FxHashMap::default();

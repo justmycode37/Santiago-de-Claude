@@ -99,6 +99,19 @@ final class TrafficModels {
         return url.flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }
     }
 
+    /// The address of the folder the files are in, for the map, which reads their views from above.
+    nonisolated static let folder: String? = {
+        #if DEBUG
+            if let r = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"] {
+                return URL(fileURLWithPath: r).deletingLastPathComponent()
+                    .appending(path: "Vehicles", directoryHint: .isDirectory).absoluteString
+            }
+        #endif
+        let list = Bundle.main.url(forResource: "vehicles", withExtension: "json", subdirectory: "Vehicles")
+            ?? Bundle.main.url(forResource: "vehicles", withExtension: "json")
+        return list?.deletingLastPathComponent().absoluteString
+    }()
+
     func build(_ gpu: WorldGPU, roster: VehicleRoster?) {
         let d = MTLTextureDescriptor()
         (d.textureType, d.pixelFormat, d.usage) = (.type2DArray, .rgba8Unorm, .shaderRead)

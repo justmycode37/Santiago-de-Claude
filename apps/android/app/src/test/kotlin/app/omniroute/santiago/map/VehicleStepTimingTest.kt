@@ -19,7 +19,6 @@ import kante.v1.Onward
 import kante.v1.Vehicle
 import kotlin.coroutines.CoroutineContext
 import kotlin.math.cos
-import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -30,7 +29,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,7 +37,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Regression tests for vehicle step pacing and the quarter-pixel publish gate. */
+/** When vehicles are looked at again, and when the map hears of it. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -73,12 +71,6 @@ class VehicleStepTimingTest {
 
     private val tram9: Line =
         Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("9").setOperator("BERNMOBIL").build()
-
-    @Before
-    fun setUp() {
-        VehicleGlyphCache.configure(lowMemory = false)
-        VehicleGlyphCache.trim()
-    }
 
     @After
     fun tearDown() {
@@ -151,15 +143,17 @@ class VehicleStepTimingTest {
             overlay = null,
         )
 
+    private val handed = ArrayList<String>()
+
     private fun createMarkers(): MapMarkers =
         MapMarkers(
                 context = context,
                 scope = scope,
-                allowMeshes = false,
                 work = work,
                 clockMs = { nowMs },
                 engineClockS = { engineNowS },
                 platforms = { null },
+                update = { channel, json -> if (channel == "vehicles") handed.add(json) },
             )
             .apply {
                 layout(0, 0, 640, 640)
@@ -193,14 +187,11 @@ class VehicleStepTimingTest {
                 .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_OBSERVED))
                 .build()
         val drawing = VehicleDrawing(listOf(VehicleMotion(standing, 100, receivedAt = nowMs)), nowMs)
-        val scene = MarkerScene()
-        scene.begin(originLon, originLat, dark = false, atlasGeneration = 0)
-        val sprites = VehicleBenchFixture.WarmSprites()
 
         // Visible standing vehicle waits for its onward departure in 15 s (not 33 ms).
         val visBox =
             BBox.newBuilder().setSouthWest(atMetres(-300.0, -300.0)).setNorthEast(atMetres(300.0, 300.0)).build()
-        val visStep = drawing.step(scene, sprites, visBox, 16.0, 2f, 2f, false, null, nowMs, engineNowS)
+        val visStep = drawing.step(visBox, 16.0, null, nowMs, engineNowS)
         assertFalse(visStep.hasVisibleMoving)
         val visDelay =
             vehicleUpdateDelayMs(
@@ -219,7 +210,7 @@ class VehicleStepTimingTest {
         // All active vehicles off-screen -> step stops completely (-1L).
         val awayBox =
             BBox.newBuilder().setSouthWest(atMetres(5_000.0, 5_000.0)).setNorthEast(atMetres(5_600.0, 5_600.0)).build()
-        val awayStep = drawing.step(scene, sprites, awayBox, 16.0, 2f, 2f, false, null, nowMs, engineNowS)
+        val awayStep = drawing.step(awayBox, 16.0, null, nowMs, engineNowS)
         assertFalse(awayStep.hasVisibleVehicles)
         assertTrue(awayStep.hasAnyActiveVehicles)
         val awayDelay =
@@ -249,19 +240,7 @@ class VehicleStepTimingTest {
                 .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_STALE))
                 .build()
         val idleDrawing = VehicleDrawing(listOf(VehicleMotion(idleOnly, 100, receivedAt = nowMs)), nowMs)
-        val idleStep =
-            idleDrawing.step(
-                scene,
-                sprites,
-                visBox,
-                16.0,
-                2f,
-                2f,
-                false,
-                null,
-                nowMs + VEHICLE_EXPIRE_MS - 1_000L,
-                engineNowS + 119.0,
-            )
+        val idleStep = idleDrawing.step(visBox, 16.0, null, nowMs + VEHICLE_EXPIRE_MS - 1_000L, engineNowS + 119.0)
         assertFalse(idleStep.hasVisibleMoving)
         assertEquals(
             1_000L,
@@ -280,97 +259,26 @@ class VehicleStepTimingTest {
     }
 
     @Test
-    fun differsVisiblyIgnoresSubThresholdMotionButFlagsMetadataOrLargerMoves() {
-        val a =
-            MarkerScene().apply {
-                begin(originLon, originLat, dark = false, atlasGeneration = 1)
-                badge(10.0, 20.0, 1f, 1f, 0, 1, -1, false)
-            }
-        val tiny =
-            MarkerScene().apply {
-                begin(originLon, originLat, dark = false, atlasGeneration = 1)
-                badge(10.2, 20.1, 1f, 1f, 0, 1, -1, false)
-            }
-        assertFalse(tiny.differsVisibly(a, 0.25f))
-        assertTrue(tiny.differsVisibly(a, 0.20f))
-
-        val recolored =
-            MarkerScene().apply {
-                begin(originLon, originLat, dark = false, atlasGeneration = 1)
-                badge(10.0, 20.0, 0.5f, 1f, 0, 1, -1, false)
-            }
-        assertTrue(recolored.differsVisibly(a, 100f))
-
-        val nanPos =
-            MarkerScene().apply {
-                begin(originLon, originLat, dark = false, atlasGeneration = 1)
-                badge(Double.NaN, 20.0, 1f, 1f, 0, 1, -1, false)
-            }
-        assertTrue(nanPos.differsVisibly(a, 100f))
-
-        val newGen =
-            MarkerScene().apply {
-                begin(originLon, originLat, dark = false, atlasGeneration = 2)
-                badge(10.0, 20.0, 1f, 1f, 0, 1, -1, false)
-            }
-        assertTrue(newGen.differsVisibly(a, 100f))
-    }
-
-    @Test
-    fun subQuarterPixelTickDoesNotPublishUntilAccumulatedDriftReachesThreshold() {
-        val start = atMetres(-100.0, 0.0)
-        val end = atMetres(100.0, 0.0)
-        // 200 m over 2000 s = 0.10 m/s true speed (~0.147 Mercator m/s at Bern).
-        val creeping =
+    fun anUnchangedFleetIsNotHandedToTheMapAgain() {
+        val stands =
             Vehicle.newBuilder()
-                .setTripId("creep")
+                .setTripId("stands")
                 .setServiceDate("2026-12-22")
                 .setLine(tram9)
-                .setFrom(start)
-                .setTo(end)
-                .setDep(0)
-                .setArr(2_000)
-                .setNextSeq(2)
-                .setFrac(0.5f)
-                .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)))
+                .setPoint(atMetres(0.0, 0.0))
                 .setLive(LiveState.LIVE_STATE_OBSERVED)
-                .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_OBSERVED))
                 .build()
-
         val view = createMarkers()
-        val dp = context.resources.displayMetrics.density
-        val zoom = 16.0
-        val pxPerM = (dp * 2.0.pow(zoom) / 78271.51696 / cos(Math.toRadians(originLat))).toFloat()
-
-        nowMs = 10_000L
-        engineNowS = 1_000.0
-        view.viewportCenterOverride = originLat to originLon
-        view.bind(frameFor(listOf(creeping), vehicleTime = 1_000))
+        view.bind(frameFor(listOf(stands), vehicleTime = 1_000))
         work.drain()
-        view.stepFleetForTest(originLat, originLon, zoom = zoom, pxPerMetre = pxPerM)
-
-        val publishedX0 = view.currentVehicleScene.badgeF[0]
-        val skipped0 = view.skippedVehiclePublishesForTest
-
-        // Advance 500 ms -> 0.05 m goal (~0.173 m glided = 0.253 Mercator m < 0.299 m = 0.25 px at dp=1). Must skip
-        // publish!
-        nowMs = 10_500L
-        engineNowS = 1_000.5
-        view.stepTickForTest()
-        assertEquals(skipped0 + 1, view.skippedVehiclePublishesForTest)
-        assertEquals(publishedX0, view.currentVehicleScene.badgeF[0], 0f)
-
-        // Advance engine clock by 5 s (0.50 m true = 0.73 Mercator m > 0.25 px) so glide crosses threshold and
-        // publishes.
-        nowMs = 11_000L
-        engineNowS = 1_005.0
-        val delay = view.stepTickForTest()
-        val after = view.currentVehicleScene.badgeF[0]
-        assertTrue(
-            "accumulated >= 0.25 px drift must publish (dp=$dp, zoom=$zoom, delay=$delay, skipped=$skipped0->${view.skippedVehiclePublishesForTest}, x0=$publishedX0, now=$after)",
-            after > publishedX0 + 0.1f,
-        )
+        view.stepFleetForTest(originLat, originLon, zoom = 16.0, pxPerMetre = 2f)
+        assertTrue(handed.isNotEmpty())
+        val before = handed.size
+        nowMs += 1_000L
+        view.stepFleetForTest(originLat, originLon, zoom = 16.0, pxPerMetre = 2f)
+        assertEquals(before, handed.size)
         view.release()
+        assertEquals("{}", handed.last())
     }
 
     /**
@@ -398,24 +306,9 @@ class VehicleStepTimingTest {
     private fun box(halfM: Double): BBox =
         BBox.newBuilder().setSouthWest(atMetres(-halfM, -halfM)).setNorthEast(atMetres(halfM, halfM)).build()
 
-    private fun stepOf(vehicles: List<Vehicle>, view: BBox, edgeMarginM: Double, open: BBox? = view): VehicleStep {
-        val scene = MarkerScene().apply { begin(originLon, originLat, dark = false, atlasGeneration = 0) }
-        return VehicleDrawing(vehicles.map { VehicleMotion(it, 1_000, receivedAt = nowMs) }, nowMs)
-            .step(
-                scene,
-                VehicleBenchFixture.WarmSprites(),
-                view,
-                17.5,
-                4f,
-                2f,
-                false,
-                null,
-                nowMs,
-                1_000.0,
-                edgeMarginM = edgeMarginM,
-                openBounds = open,
-            )
-    }
+    private fun stepOf(vehicles: List<Vehicle>, view: BBox, edgeMarginM: Double, open: BBox? = view): VehicleStep =
+        VehicleDrawing(vehicles.map { VehicleMotion(it, 1_000, receivedAt = nowMs) }, nowMs)
+            .step(view, 17.5, null, nowMs, 1_000.0, edgeMarginM = edgeMarginM, openBounds = open)
 
     private fun delayOf(step: VehicleStep): Long =
         vehicleUpdateDelayMs(
@@ -494,43 +387,6 @@ class VehicleStepTimingTest {
     }
 
     @Test
-    fun whatMovesOutsideTheLimitIsNoReasonForAFrame() {
-        fun scene(limited: Boolean, x: Double, carX: Double = 500.0) =
-            MarkerScene().apply {
-                begin(originLon, originLat, dark = false, atlasGeneration = 1)
-                if (limited) limit(-100.0, -100.0, 100.0, 100.0)
-                badge(x, 0.0, 1f, 1f, 0, 1, -1, false)
-                disc(x, 0.0, 1f, 1, 2)
-                bellows(x, 0.0, x + 2, 0.0, 1f)
-                car(4, 3f, 1f, 1f, 1, 2, under = false)
-                corner(0, carX, 0.0)
-                corner(1, carX + 30, 0.0)
-                corner(2, carX + 30, 3.0)
-                corner(3, carX, 3.0)
-            }
-        assertTrue("no limit: every move counts", scene(false, 160.0).differsVisibly(scene(false, 150.0), 0.25f))
-        assertFalse("outside then and now", scene(true, 160.0).differsVisibly(scene(false, 150.0), 0.25f))
-        assertTrue("comes in", scene(true, 99.0).differsVisibly(scene(false, 150.0), 0.25f))
-        assertTrue("leaves", scene(true, 150.0).differsVisibly(scene(false, 99.0), 0.25f))
-        assertTrue("passes through between two steps", scene(true, 150.0).differsVisibly(scene(false, -150.0), 0.25f))
-        assertFalse(
-            "a coach outside",
-            scene(true, 150.0, carX = 210.0).differsVisibly(scene(false, 150.0, carX = 200.0), 0.25f),
-        )
-        assertTrue(
-            "a coach over the edge",
-            scene(true, 150.0, carX = 80.0).differsVisibly(scene(false, 150.0, carX = 75.0), 0.25f),
-        )
-        assertTrue(
-            "a coach across it, no corner inside",
-            scene(true, 150.0, carX = -115.0).let { now ->
-                now.differsVisibly(scene(false, 150.0, carX = -125.0), 0.25f)
-            },
-        )
-        assertTrue("no number", scene(true, Double.NaN).differsVisibly(scene(false, 150.0), 0.25f))
-    }
-
-    @Test
     fun whatMovedUnseenTakesItsPlaceAsSoonAsTheCameraMoves() {
         val view = createMarkers()
         val zoom = 17.5
@@ -541,22 +397,22 @@ class VehicleStepTimingTest {
         view.bind(frameFor(listOf(running("out", tram9, centreM = -230.0, speed = 8.0)), vehicleTime = 1_000))
         work.drain()
         view.stepFleetForTest(originLat, originLon, zoom = zoom, pxPerMetre = pxPerM, visibleBounds = box(100.0))
-        val before = view.currentVehicleScene.badgeF[0]
+        fun east() = VehiclePicture(view.currentVehicleScene).east("out", originLat, originLon)
+        val before = east()
 
         view.cameraRests = true
         nowMs += 1_000L
         engineNowS += 1.0
         val delay =
             view.stepFleetForTest(originLat, originLon, zoom = zoom, pxPerMetre = pxPerM, visibleBounds = box(100.0))
-        assertEquals("nothing on the screen changed", before, view.currentVehicleScene.badgeF[0], 0f)
         assertTrue("delay $delay", delay >= 500L)
 
         view.onCameraMove()
         assertFalse(view.cameraRests)
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(
-            "moved ${view.currentVehicleScene.badgeF[0] - before}",
-            view.currentVehicleScene.badgeF[0] - before > 4f,
+            "moved ${east() - before}",
+            east() - before > 4.0,
         )
         view.release()
     }

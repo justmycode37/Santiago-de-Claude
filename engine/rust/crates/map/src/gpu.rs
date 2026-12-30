@@ -23,6 +23,7 @@ pub struct Gpu {
     looks: wgpu::Texture,
     sprite: wgpu::Texture,
     letters: wgpu::Texture,
+    art: wgpu::Texture,
     smooth: wgpu::Sampler,
     bound: wgpu::BindGroup,
     each: wgpu::BindGroupLayout,
@@ -218,6 +219,7 @@ impl Gpu {
                 picture(2, fragment, true),
                 picture(3, fragment, true),
                 sampler(4),
+                picture(5, fragment, true),
             ],
         );
         let each = layout("tile", &[uniform(0, true, size_of::<Tile>() as u64)]);
@@ -239,6 +241,8 @@ impl Gpu {
         let looks = texture(&device, "looks", [TABLE_WIDTH as u32, look_lines], wgpu::TextureFormat::Rgba32Float);
         let sprite = texture(&device, "sprite", [1, 1], wgpu::TextureFormat::Rgba8Unorm);
         let letters = texture(&device, "letters", [sheet, sheet], wgpu::TextureFormat::R8Unorm);
+        // (as large as it is once there is something to put in it)
+        let art = texture(&device, "art", [1, 1], wgpu::TextureFormat::Rgba8Unorm);
         let linear = |anisotropy_clamp| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 mag_filter: wgpu::FilterMode::Linear,
@@ -249,7 +253,7 @@ impl Gpu {
             })
         };
         let (smooth, slanted) = (linear(1), linear(4));
-        let bound = bind(&device, &shared, &frame, [&looks, &sprite, &letters], &smooth);
+        let bound = bind(&device, &shared, &frame, [&looks, &sprite, &letters, &art], &smooth);
         let tiles_bound = bind_tiles(&device, &each, &tiles);
         Self {
             device,
@@ -264,6 +268,7 @@ impl Gpu {
             looks,
             sprite,
             letters,
+            art,
             smooth,
             bound,
             each,
@@ -364,12 +369,12 @@ impl Gpu {
         }
     }
 
-    fn write(&self, to: &wgpu::Texture, line: u32, size: [u32; 2], bytes: &[u8], pixel: u32) {
+    fn write(&self, to: &wgpu::Texture, [x, y]: [u32; 2], size: [u32; 2], bytes: &[u8], pixel: u32) {
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: to,
                 mip_level: 0,
-                origin: wgpu::Origin3d { x: 0, y: line, z: 0 },
+                origin: wgpu::Origin3d { x, y, z: 0 },
                 aspect: wgpu::TextureAspect::All,
             },
             bytes,
@@ -389,26 +394,41 @@ impl Gpu {
             return;
         }
         rows.resize(lines * to_line, Row::default());
-        self.write(&self.looks, 0, [TABLE_WIDTH as u32, lines as u32], bytemuck::cast_slice(rows), 16);
+        self.write(&self.looks, [0; 2], [TABLE_WIDTH as u32, lines as u32], bytemuck::cast_slice(rows), 16);
     }
 
     pub fn letters(&self, pixels: &[u8], lines: [u32; 2]) {
         let side = crate::letters::SHEET;
         let [from, to] = lines;
         let bytes = &pixels[(from * side) as usize..(to * side) as usize];
-        self.write(&self.letters, from, [side, to - from], bytes, 1);
+        self.write(&self.letters, [0, from], [side, to - from], bytes, 1);
     }
 
     pub fn sprite(&mut self, sprite: &Sprite) {
         self.sprite = texture(&self.device, "sprite", sprite.size, wgpu::TextureFormat::Rgba8Unorm);
-        self.write(&self.sprite, 0, sprite.size, &sprite.pixels, 4);
-        let pictures = [&self.looks, &self.sprite, &self.letters];
+        self.write(&self.sprite, [0; 2], sprite.size, &sprite.pixels, 4);
+        self.rebind();
+    }
+
+    fn rebind(&mut self) {
+        let pictures = [&self.looks, &self.sprite, &self.letters, &self.art];
         self.bound = bind(&self.device, &self.shared, &self.frame, pictures, &self.smooth);
+    }
+
+    pub fn art(&mut self, fresh: &[([u32; 2], crate::art::Pixels)]) {
+        if !fresh.is_empty() && self.art.width() == 1 {
+            let side = [crate::art::SIDE; 2];
+            self.art = texture(&self.device, "art", side, wgpu::TextureFormat::Rgba8Unorm);
+            self.rebind();
+        }
+        for (at, p) in fresh {
+            self.write(&self.art, *at, p.size, &p.rgba, 4);
+        }
     }
 
     pub fn photo(&self, rgba: &[u8]) -> wgpu::BindGroup {
         let image = texture(&self.device, "aerial", [256; 2], wgpu::TextureFormat::Rgba8Unorm);
-        self.write(&image, 0, [256; 2], rgba, 4);
+        self.write(&image, [0; 2], [256; 2], rgba, 4);
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("aerial"),
             layout: &self.photos,
@@ -433,7 +453,7 @@ impl Gpu {
     pub fn slopes(&self, pixels: &[u8]) -> wgpu::BindGroup {
         let size = [SIDE as u32; 2];
         let image = texture(&self.device, "slopes", size, wgpu::TextureFormat::Rgba8Unorm);
-        self.write(&image, 0, size, pixels, 4);
+        self.write(&image, [0; 2], size, pixels, 4);
         self.bind_laid(&image.create_view(&Default::default()))
     }
     fn land_mesh(&self, corners: &[[f32; 3]]) -> wgpu::Buffer {
@@ -653,7 +673,7 @@ fn bind(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     frame: &wgpu::Buffer,
-    pictures: [&wgpu::Texture; 3],
+    pictures: [&wgpu::Texture; 4],
     smooth: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
     let views = pictures.map(|t| t.create_view(&Default::default()));
@@ -661,7 +681,7 @@ fn bind(
     entries.extend(
         views
             .iter()
-            .zip(1..)
+            .zip([1, 2, 3, 5])
             .map(|(v, binding)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }),
     );
     entries.push(wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(smooth) });

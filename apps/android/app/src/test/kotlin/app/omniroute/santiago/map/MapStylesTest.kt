@@ -59,6 +59,9 @@ class MapStylesTest {
             assertEquals(14, layers.getValue("road-portal").getInt("minzoom"))
             assertFalse(sources.has("santiago-route") || sources.has("santiago-search-pins"))
             assertFalse(layers.containsKey("route-stops") || layers.containsKey("platform-dot"))
+            // The Rust map draws vehicles and Follow markers: the style keeps neither a layer nor a source for them.
+            assertTrue(layers.keys.none { it.startsWith("vehicle-") || it.startsWith("follow-") })
+            assertFalse(sources.has("santiago-vehicles") || sources.has("santiago-follow-markers"))
             val buildings = layers.getValue(BUILDINGS)
             assertEquals("none", buildings.getJSONObject("layout").getString("visibility"))
             assertEquals("render_height", buildings.getJSONArray("filter").getString(1))

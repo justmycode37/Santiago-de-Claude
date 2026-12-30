@@ -34,6 +34,9 @@ struct Tile
 [[vk::binding(2, 0)]] Texture2D<float4> sprite;
 [[vk::binding(3, 0)]] Texture2D<float4> letters;
 [[vk::binding(4, 0)]] SamplerState smooth;
+[[vk::binding(5, 0)]] Texture2D<float4> art;
+/// Pixels of its side (art.rs, `SIDE`).
+static const float ART = 2048;
 [[vk::binding(0, 1)]] ConstantBuffer<Tile> tile;
 
 // ---------- The ground ----------
@@ -145,7 +148,8 @@ struct SignVertex
     [[vk::location(3)]] uint4 picture : PICTURE;
     /// Not premultiplied.
     [[vk::location(4)]] float4 colour : COLOUR;
-    /// Where the edge of the letter is in its distances, how soft it is; below 0: a picture of the sprite as it is.
+    /// Where the edge of the letter is in its distances, how soft it is; -1: a picture of the sprite as it is; -2: a plain triangle and -3: a
+    /// parallelogram with a picture of the app's (art.rs), whose first corners are `middle`, `half` and `turn`.
     [[vk::location(5)]] float2 edge : EDGE;
 };
 
@@ -164,10 +168,11 @@ SignPixel signVertex(SignVertex s, uint corner : SV_VertexID)
     float2 at = (c * 2 - 1) * s.half;
     at = s.middle + float2(at.x * s.turn.x - at.y * s.turn.y, at.x * s.turn.y + at.y * s.turn.x);
     // Solid app triangles share this strip so text and artwork keep their order.
-    if (s.edge.x == -2) at = corner == 0 ? s.middle : (corner == 1 ? s.half : s.turn);
+    if (s.edge.x <= -2) at = corner == 0 ? s.middle : (corner == 1 ? s.half : s.turn);
+    if (s.edge.x == -3 && corner == 3) at = s.half + s.turn - s.middle;
     SignPixel o;
     o.position = float4(at.x / frame.size.x * 2 - 1, 1 - at.y / frame.size.y * 2, 0, 1);
-    float2 sheet = s.edge.x < 0 ? frame.sprite : frame.letters;
+    float2 sheet = s.edge.x == -3 ? float2(ART) : (s.edge.x < 0 ? frame.sprite : frame.letters);
     o.uv = (float2(s.picture.xy) + c * float2(s.picture.zw)) / sheet;
     o.colour = s.colour;
     o.edge = s.edge;
@@ -178,6 +183,7 @@ SignPixel signVertex(SignVertex s, uint corner : SV_VertexID)
 float4 signFragment(SignPixel p) : SV_Target
 {
     if (p.edge.x == -2) return float4(p.colour.rgb * p.colour.a, p.colour.a);
+    if (p.edge.x == -3) return art.SampleLevel(smooth, p.uv, 0) * p.colour.a;
     float4 picture = sprite.SampleLevel(smooth, p.uv, 0);
     float far = letters.SampleLevel(smooth, p.uv, 0).r;
     if (p.edge.x < 0) return picture * p.colour.a;
