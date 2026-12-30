@@ -212,6 +212,13 @@ internal class MapSurface(
     private val frameRate: MapFrameRate?
     private val markers = MapMarkers(context, scope, update = ::showMoving, hit = engine::hit)
     private val transit = TransitLayer(context, scope, engine::update, engine::hit)
+    private val reader =
+        MarkReader(
+            context,
+            shown = { if (released) null else transit.shown() },
+            opens = { transit.opens(it, frame) },
+            open = { transit.open(it, frame) },
+        )
     // Liquid glass, the map's last layer. Inert (no renderer, no layer) until a frame brings a glass link.
     private val glass = GlassLayer().apply { onLiveRegionsChanged = { if (!released) invalidate() } }
     // Signs and glass change over a map that stands still without MapLibre drawing it again.
@@ -327,6 +334,7 @@ internal class MapSurface(
         stations?.scene = city
         levels.city = city
         levels.markers = markers
+        addView(reader, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(markers, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         mapView.onCreate(null)
         mapView.addOnDidFailLoadingMapListener {
@@ -407,6 +415,7 @@ internal class MapSurface(
         updateVehicleCamera(changedTarget)
         if (fleetChanged) refreshTunnels()
         if (mapIdle && hills.waiting) post(readHill)
+        reader.changesSoon()
     }
 
     fun updateHeading(heading: Float?) {
@@ -615,6 +624,7 @@ internal class MapSurface(
 
     private fun updateOverlays() {
         transit.stops(frame, levels.openStations)
+        transit.cover(levels.covered(), LevelLayer.COVER_M)
         val loaded = style ?: return
         if (hikingVisible != frame.hiking) {
             hikingVisible = frame.hiking
@@ -931,6 +941,7 @@ internal class MapSurface(
             frame.onViewport(box, position.zoom)
         }
         frame.onCameraChanged(center.coord(), position.zoom, position.bearing, position.tilt)
+        reader.changed()
     }
 
     fun unproject(x: Float, y: Float): Coord? {

@@ -967,7 +967,9 @@ const doneLen = (stepIdx: number) => {
     });
     // (straight through its stops: the engine is not told that this is the way)
     eq((JS.routeLegs([{ ...ridden, path: ridden.stops }]) as RouteLeg[])[0].path, undefined);
-    deepEq(JS.mapWords(), { platform: 'Platform', bay: 'Bay', pier: 'Pier' });
+    const words = JS.mapWords();
+    deepEq([words.platform, words.bay, words.pier, words.lift], ['Platform', 'Bay', 'Pier', 'Lift']);
+    deepEq([words.up, words.down], ['{way}, up to level {level}', '{way}, down to level {level}']);
     const st11 = gWalk(legG({ approxStart: 1 }));
     S.journey.steps = [
       { type: 'ride', s: { line: { category: 'S' } }, path: [off(GG[0], -1000, 0), off(GG[0], -1000, 100)], t0: null },

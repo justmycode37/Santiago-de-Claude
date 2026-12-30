@@ -8,7 +8,7 @@ import { pinTap } from './pins.ts';
 import { prefetchPlaces } from './map-places.ts';
 import { showStops, transit, transitHit, transitTaps } from './transit.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { fmtTime, icon } from './journey-steps.ts';
+import { fmtTime, icon, mapWords } from './journey-steps.ts';
 import { lateMark, mk } from '../dom.ts';
 import { platformKey } from '../util.ts';
 import { badge, levelShort, nounOf } from './live-vehicles.ts';
@@ -88,6 +88,7 @@ const base64 = (file: ArrayBuffer) => {
 const edgeCentre = (edges: { ll: LngLat }[]): LngLat =>
   edges.reduce<LngLat>((s, e) => [s[0] + e.ll[0] / edges.length, s[1] + e.ll[1] / edges.length], [0, 0]);
 onPlatformsLoaded((file) => {
+  transit('words', mapWords());
   transit('pack', base64(file));
   prefetchPlaces();
 });

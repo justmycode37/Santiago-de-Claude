@@ -921,7 +921,7 @@ export function keepShown() {
     if (start) {
       searchState.tripStart = start;
       setField('from', start.title);
-      startMarker.show(start.lngLat);
+      startMarker.show(start.lngLat, start.title);
     }
     updateWhenChip();
     drawJourney();

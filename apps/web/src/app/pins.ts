@@ -10,6 +10,7 @@ import {
   blurSearch,
   closeEmptyVia,
   closeSearch,
+  moveVia,
   pointOf,
   putVia,
   setPlanOpen,
@@ -279,4 +280,9 @@ export function start() {
   startTransit(() => (tick(), clearPins()));
   onEndMoved('start', (to) => void dropPin('from', to));
   onEndMoved('end', (to) => void dropPin('to', to));
+  for (let i = 0; i < MAX_VIAS; i++)
+    onEndMoved(`via${i}`, (lngLat) => {
+      if (!inSwitzerland(lngLat)) showToast('Pins can only be placed in Switzerland.');
+      else moveVia(i, { title: 'Dropped pin', subtitle: '', origin: 'pin', lngLat });
+    });
 }

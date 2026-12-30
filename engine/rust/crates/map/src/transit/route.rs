@@ -293,6 +293,16 @@ fn styles(l: &Leg, km: &[f64]) -> Vec<Style> {
         .collect()
 }
 impl Route {
+    /// Whether it is looked at as a whole at a zoom, so that the map steps back: all of it or one of its rides, or a walk
+    /// from far away. A line without its stops is no more than a hint of a way.
+    pub(super) fn is_seen_whole(&self, progress: &Progress, zoom: f64) -> bool {
+        let is_ride = |l: &Line| l.leg.kind == "ride" && !l.leg.calls.is_empty();
+        let near = match progress.focus.or(progress.step) {
+            Some(step) if !self.0.iter().any(|l| l.leg.step == step && is_ride(l)) => 12.,
+            _ => 16.5,
+        };
+        zoom < near && self.0.iter().any(is_ride)
+    }
     pub(super) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

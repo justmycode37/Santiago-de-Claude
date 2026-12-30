@@ -422,8 +422,23 @@ final class MapHost: NSObject {
         guard !isClosed, !creditDismissed else { return }
         creditDismissed = true
         view.credit.isHidden = true
+        sendAvoided()
         updateCreditTimer()
         // Let the next ordinary label layout reclaim the space without interrupting the first drag.
+    }
+
+    /// Where the engine writes no names: under the sheet, the bar and who the map is from.
+    private struct Avoided: Encodable, Equatable { var edges: [Double], boxes: [[Double]] }
+    private var avoided: Avoided?
+    private func sendAvoided() {
+        let r = seenRect, size = view.bounds.size, c = view.credit.frame
+        let now = Avoided(
+            edges: [r.minX, r.minY, size.width - r.maxX, size.height - r.maxY].map { max(0, Double($0)) },
+            boxes: view.credit.isHidden ? [] : [[c.minX, c.minY, c.maxX, c.maxY].map { Double($0) }]
+        )
+        guard now != avoided else { return }
+        avoided = now
+        view.engine.transit("avoid", now)
     }
 
     func placeCredit() {
@@ -431,6 +446,7 @@ final class MapHost: NSObject {
         let before = view.credit.frame, wasHidden = view.credit.isHidden
         view.credit.frame.origin = CGPoint(x: r.minX + 16, y: r.maxY - size.height - 4)
         view.credit.isHidden = creditDismissed || r.height < size.height + 8
+        sendAvoided()
         updateCreditTimer()
         view.handle.frame = r
         guard isReady, view.credit.frame != before || view.credit.isHidden != wasHidden else { return }

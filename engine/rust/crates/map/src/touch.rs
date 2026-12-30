@@ -538,6 +538,14 @@ impl Touch {
         }
     }
 
+    /// Where the only finger lies that has not moved the map.
+    pub fn resting(&self) -> Option<DVec2> {
+        match self.doing {
+            Doing::Tap { at, .. } if !self.fingers.is_empty() => Some(at),
+            _ => None,
+        }
+    }
+
     /// A finger or a button goes down. - `turns`: with the button that turns the map
     pub fn down(&mut self, camera: &Camera, id: i64, at: DVec2, now: f64, turns: bool) {
         self.clock = now;

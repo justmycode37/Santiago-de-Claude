@@ -1,35 +1,32 @@
 import { MAP_BOUNDS, map } from './map.ts';
 import { mapWords, routeLegs, type JourneyRideStep, type JourneyStep, type MapLeg } from './journey-steps.ts';
 import { journey, tracking } from './state.ts';
-import { openRides, transit } from './transit.ts';
+import { isQuiet, openRides, transit } from './transit.ts';
 import { s3Plan } from './station-walk.ts';
 import { SETTINGS } from '../settings.ts';
 export const [journeyEl, jHead, jBody, jFoot, jHandle] = ['journey', 'jHead', 'jBody', 'jFoot', 'jHandle'].map(
   (id) => document.getElementById(id)!,
 );
 const S = { listening: false, active: false };
-let hasRides = false;
+/** The journey is looked at as a whole, as the engine has it: houses, trees and what is dug in the ground go too. */
 export let transitView = false;
 function updateTransitView() {
-  const step = journey.steps[journey.step],
-    next = hasRides && map.getZoom() < (journey.overview || step?.type === 'ride' ? 16.5 : 12);
-  if (transitView === next) return false;
+  const next = isQuiet();
+  if (transitView === next) return;
   transitView = next;
-  transit('quiet', next);
   if (map.style?._loaded) map.setGlobalStateProperty('transit', next);
-  return true;
 }
 export const friendPaths = (): LngLat[][] => (journey.join && !journey.join.asking ? journey.join.paths : []);
 
 export const startPin = (you: LngLat | null) => transit('location', you);
 export function refreshRouteHighlight() {
-  updateTransitView();
   const p = tracking.hooks?.journeyProgress?.();
   transit('progress', {
     step: p?.i,
     km: p?.walkedKmIn ?? p?.kmIn ?? 0,
     focus: journey.overview ? undefined : journey.step,
   });
+  updateTransitView();
 }
 /** The station's own levels; none: the engine takes storeys of one height. */
 function storeysOf(st: JourneyStep): [level: number, z: number][] {
@@ -63,8 +60,6 @@ export function previewRoute(steps: JourneyStep[]) {
   );
 }
 export function setRoute(steps: JourneyStep[]) {
-  hasRides = steps.some((s) => s.type === 'ride');
-  updateTransitView();
   legs = routeLegs(steps, SETTINGS.prefs().stations3dMap ? storeysOf : undefined);
   above = null;
   whole = legs.map((l) => l.path ?? (steps[l.step] as JourneyRideStep).stops);
@@ -80,7 +75,8 @@ export function setRoute(steps: JourneyStep[]) {
   if (!S.listening) {
     S.listening = true;
     SETTINGS.onChange((patch) => 'stations3dMap' in patch && S.active && setRoute(journey.steps));
-    map.on('zoomend', updateTransitView);
+    // ('idle': also once the engine is there)
+    for (const event of ['zoomend', 'idle'] as const) map.on(event, updateTransitView);
   }
   sendRoute([
     ...legs,

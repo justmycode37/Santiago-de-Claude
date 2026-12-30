@@ -678,6 +678,8 @@ impl Map {
                 below: false,
                 ratio: self.ratio,
                 now: self.now,
+                calm: self.touch.calm,
+                finger: self.touch.resting(),
                 dark: self.style.ground[1] < 0.5,
                 tiles: &self.tiles,
                 scene: &mut self.scene,

@@ -20,12 +20,17 @@ fn frame(layer: &mut Transit, z: f64, now: f64) -> (usize, bool) {
     (scene.below.len() + scene.quads.len() + scene.top.len(), animate)
 }
 fn picture(layer: &mut Transit, camera: &Camera, now: f64) -> (crate::layers::Scene, bool) {
+    touched(layer, camera, now, None)
+}
+fn touched(layer: &mut Transit, camera: &Camera, now: f64, finger: Option<DVec2>) -> (crate::layers::Scene, bool) {
     let mut scene = crate::layers::Scene::default();
     let animate = layer.draw(&mut Frame {
         camera,
         eye: Eye::new(camera, None),
         below: false,
         now,
+        calm: false,
+        finger,
         dark: false,
         ratio: 2.,
         letters: &mut Letters::new(),
@@ -50,7 +55,10 @@ fn platform_file_uses_original_edge_indices_and_holds_detail() {
     assert_eq!(frame(&mut t, 8., 0.), (0, false));
     frame(&mut t, 12., 1.);
     assert!(t.hits.iter().any(|h| h.name == "Bern" && h.edge.is_none()));
+    update(&mut t, json!({"words":{"platform":"Gleis"}}));
     frame(&mut t, 17., 2.);
+    let platform = t.hits.iter().find(|h| h.name == "Bern" && !h.platform.is_empty()).unwrap();
+    assert_eq!(platform.spoken, format!("Bern, Gleis {}", platform.platform));
     let station = t.stops.iter().find(|s| s.name == "Bern").unwrap();
     assert!(t.hits.iter().any(|h| h.id == station.id && h.edge.is_some_and(|i| station.edges[i].0 == h.at)));
     frame(&mut t, 16.95, 3.);
@@ -280,7 +288,6 @@ fn lines_lie_on_the_ground_and_marks_stand_over_it() {
         json!({"route":[{"step":0,"kind":"ride","path":[[7.438,46.948],[7.442,46.948]],
             "calls":[{"at":[7.439,46.948],"name":"Bern","id":"1"},{"at":[7.441,46.948],"name":"Thun","id":"2"}]}]}),
     );
-    update(&mut t, json!({"quiet":true}));
     update(&mut t, json!({"cover":{"at":[[7.44,46.948]],"side":24}}));
     let c = Camera {
         middle: world([7.44, 46.948]),
@@ -613,4 +620,55 @@ fn a_host_is_told_which_lines_lie_open() {
     };
     assert!(rides.iter().map(km).sum::<f64>() < route::distances(&path, 0.).last().unwrap() * 0.7);
     assert!(t.tell("nothing").is_none());
+}
+#[test]
+fn a_journey_seen_as_a_whole_is_quiet() {
+    let ride = json!({"step":0,"kind":"ride","path":[[7.438,46.948],[7.442,46.948]],
+        "calls":[{"at":[7.439,46.948],"name":"Bern","id":"1"},{"at":[7.441,46.948],"name":"Thun","id":"2"}]});
+    let walk = json!({"step":1,"kind":"walk","path":[[7.442,46.948],[7.443,46.948]]});
+    let mut t = Transit::default();
+    let mut quiet = |route: Value, progress: Value, z: f64| {
+        update(&mut t, json!({ "route": route }));
+        update(&mut t, json!({ "progress": progress }));
+        frame(&mut t, z, 0.);
+        t.tell("quiet").unwrap() == "true"
+    };
+    let both = json!([ride, walk]);
+    assert!(quiet(both.clone(), json!({}), 16.4));
+    assert!(!quiet(both.clone(), json!({}), 16.6));
+    assert!(quiet(both.clone(), json!({"focus":0}), 16.4));
+    assert!(!quiet(both.clone(), json!({"focus":1}), 12.1));
+    assert!(quiet(both.clone(), json!({"focus":1}), 11.9));
+    // (on the way it is the step one is on)
+    assert!(!quiet(both.clone(), json!({"step":1}), 14.));
+    assert!(quiet(both.clone(), json!({"step":1,"focus":0}), 14.));
+    assert!(!quiet(json!([walk]), json!({}), 10.));
+    // Only the hint of a way.
+    let mut bare = ride.clone();
+    bare["calls"] = json!([]);
+    assert!(!quiet(json!([bare]), json!({}), 10.));
+    assert!(!quiet(json!([]), json!({}), 10.));
+}
+#[test]
+fn a_pin_of_a_search_answers_a_finger_on_it() {
+    let mut t = Transit::default();
+    update(&mut t, json!({"search":[{"id":"cafe","at":[7.44,46.948],"glyph":"cafe"}]}));
+    let c = Camera {
+        middle: world([7.44, 46.948]),
+        zoom: 15.,
+        bearing: 0.,
+        pitch: 0.,
+        size: DVec2::new(390., 800.),
+        covered: [0.; 4],
+    };
+    picture(&mut t, &c, 0.);
+    let at = t.hits[0].rect.center();
+    touched(&mut t, &c, 1., Some(at));
+    assert_eq!(t.held.as_deref(), Some("cafe"));
+    touched(&mut t, &c, 2., Some(at));
+    assert_eq!(t.held.as_deref(), Some("cafe"));
+    touched(&mut t, &c, 3., None);
+    assert_eq!(t.held, None);
+    touched(&mut t, &c, 4., Some(DVec2::new(10., 10.)));
+    assert_eq!(t.held, None);
 }
