@@ -441,20 +441,17 @@
   background: var(--l-fill);
 }
 
+/* Fade within the list's bottom padding. Rows must disappear before the rounded search strip. */
+:root[data-look][data-page="now"] .look-edge.foot {
+  height: calc(var(--l-foot) + var(--l-tabs) + 88px);
+  background: var(--l-page);
+  -webkit-mask-image: linear-gradient(transparent, #000 24px);
+  mask-image: linear-gradient(transparent, #000 24px);
+}
+
 @media (min-width: 700px) and (max-width: 999.98px) {
   :root[data-look] :is(.now-above, .now-below) {
     grid-template-columns: 1fr 1fr;
-  }
-  /* (the strip is narrower than the rows here: they are gone before they reach it) */
-  :root[data-look][data-page="now"] .look-edge.foot {
-    height: calc(var(--l-foot) + var(--l-tabs) + 104px);
-    background: linear-gradient(
-      var(--l-page-0),
-      color-mix(in srgb, var(--l-page) 70%, transparent) 16%,
-      var(--l-page) 32%
-    );
-    -webkit-mask-image: linear-gradient(transparent, #000 30%);
-    mask-image: linear-gradient(transparent, #000 30%);
   }
 }
 @media (prefers-reduced-motion: reduce) {
