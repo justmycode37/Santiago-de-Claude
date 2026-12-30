@@ -22,9 +22,11 @@ import app.omniroute.santiago.canNotify
 import app.omniroute.santiago.isReminderSet
 import app.omniroute.santiago.journeys.JourneyActions
 import app.omniroute.santiago.journeys.JourneyDetails
+import app.omniroute.santiago.journeys.distinct
 import app.omniroute.santiago.journeys.duration
 import app.omniroute.santiago.journeys.phrase
 import app.omniroute.santiago.journeys.swissTime
+import app.omniroute.santiago.kante.asRef
 import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.bookmarkFor
 import app.omniroute.santiago.storage.SavedTrip
@@ -90,6 +92,14 @@ internal fun NowDetails(model: Planner, selection: NowSelection, close: () -> Un
     }
 }
 
+/** The names of a trip's places in order, none that comes right after itself. */
+@Composable
+internal fun SharedTrip.placeNames(): String {
+    val ends = listOf(from, to).map { it.asRef().toBuilder().setName(it.displayName()).build() }
+    val places = listOf(ends[0]) + vias.map { it.place } + ends[1]
+    return distinct(places).joinToString(" → ") { places[it].name }
+}
+
 @Composable
 internal fun WrittenDetails(saved: SavedTrip, openShared: (SharedTrip) -> Unit, close: () -> Unit) {
     val trip = saved.trip
@@ -97,10 +107,9 @@ internal fun WrittenDetails(saved: SavedTrip, openShared: (SharedTrip) -> Unit, 
         Surface {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                 TopBar(tr("Saved journeys"), close)
-                Text(trip.from.displayName() + " → " + trip.to.displayName())
-                for (via in trip.vias) {
-                    val stay = if (via.stayS > 0) " · " + phrase("Stay {1}", duration(via.stayS)) else ""
-                    Text(tr("Via") + " " + via.place.name + stay)
+                Text(trip.placeNames())
+                for (via in trip.vias.filter { it.stayS > 0 }) {
+                    Text(tr("Via") + " " + via.place.name + " · " + phrase("Stay {1}", duration(via.stayS)))
                 }
                 Text(trip.description.orEmpty().ifBlank { swissTime(saved.dep) + " – " + swissTime(saved.arr) })
                 Text(tr("No live data for this trip"), Modifier.padding(top = 12.dp))

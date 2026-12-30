@@ -37,9 +37,9 @@ const SAME_M: f64 = 25.;
 #[derive(Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase", default)]
 pub(super) struct End {
-    title: String,
-    id: String,
-    point: Option<Point>,
+    pub(super) title: String,
+    pub(super) id: String,
+    pub(super) point: Option<Point>,
 }
 
 impl End {
@@ -121,8 +121,8 @@ pub(super) enum Row {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Host {
-    row: Row,
-    step: usize,
+    pub(super) row: Row,
+    pub(super) step: usize,
 }
 
 /// None where the via has a row of its own (reached on foot) or the ride goes through it.

@@ -1,8 +1,8 @@
 package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.journeys.Part
+import app.omniroute.santiago.journeys.course
 import app.omniroute.santiago.journeys.parts
-import app.omniroute.santiago.journeys.schedule
 import app.omniroute.santiago.journeys.updated
 import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.kante.decodePath
@@ -130,6 +130,8 @@ internal class FootStep(
     val nextRide: Int?,
     val final: Boolean,
     val etaMs: Long?,
+    /** It leaves no time for the next ride. */
+    val missed: Boolean,
 ) : Step()
 
 internal class TripModel(val journey: Journey, val steps: List<Step>, val version: Int) {
@@ -218,7 +220,7 @@ internal fun rideGoneMeasured(r: RideStep): Boolean {
 
 internal fun hasForecast(c: StopCall): Boolean = c.live
 
-private fun rideStep(i: Int, leg: RideLeg, live: LiveTrip?, decode: (String) -> List<LL>): RideStep {
+internal fun rideStep(i: Int, leg: RideLeg, live: LiveTrip?, decode: (String) -> List<LL>): RideStep {
     val stops = listOf(leg.from) + leg.intermediateList + listOf(leg.to)
     val path = if (leg.path.isNotEmpty()) decode(leg.path) else emptyList()
     val hasWay = path.size > 1 && leg.pathAtCount == stops.size && leg.pathAtList.all { it in path.indices }
@@ -250,7 +252,7 @@ internal fun buildModel(
     val legs = journey.legsList
     val rides = arrayOfNulls<RideStep>(legs.size)
     legs.forEachIndexed { i, l -> if (l.hasRide()) rides[i] = rideStep(i, l.ride, trips[l.ride.key], decode) }
-    val schedule = journey.schedule { reroutes[it]?.etaMs }
+    val schedule = journey.course(setOut = true, etas = reroutes.mapValues { it.value.etaMs })?.legs.orEmpty()
     val steps = legs.mapIndexed { i, l ->
         rides[i]
             ?: run {
@@ -279,7 +281,7 @@ internal fun buildModel(
                 val t0 = timing?.start?.times(1000)?.toLong() ?: secs(w.dep)
                 val t1 = timing?.until?.times(1000)?.toLong() ?: secs(w.arr)
                 val eta = timing?.eta?.times(1000)?.toLong()
-                val walkMs = ((eta ?: timing?.finish?.times(1000)?.toLong() ?: t1) - t0).coerceAtLeast(0)
+                val walkMs = ((timing?.finish?.times(1000)?.toLong() ?: t1) - t0).coerceAtLeast(0)
                 val routed = !w.approximate && own.size > 1 && (w.hasNetwork() || w.geometry.isNotEmpty())
                 FootStep(
                     index = i,
@@ -295,6 +297,7 @@ internal fun buildModel(
                     nextRide = timing?.next,
                     final = timing?.finalWalk == true,
                     etaMs = eta,
+                    missed = timing?.missed == true,
                 )
             }
     }

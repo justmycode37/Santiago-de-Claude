@@ -470,7 +470,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
         }
     }
     val parts = remember(journey) { journey.parts() }
-    val changes = remember(parts) { transfers(parts) }
+    val changes = remember(journey) { journey.transfers() }
     val cannotStart = remember(journey, changes, now) { journeyCannotStartReason(journey, changes, now) }
     val ended = cannotStart == JourneyCannotStartReason.ENDED
     val ridesEmpty = remember(parts) { parts.none { it is Part.Ride } }

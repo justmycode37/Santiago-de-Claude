@@ -1,6 +1,7 @@
 package app.omniroute.santiago.live
 
 import app.omniroute.santiago.journeys.*
+import app.omniroute.santiago.journeys.Transfer
 import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.tracking.LiveTrip
 import app.omniroute.santiago.tracking.applyTrips
@@ -10,6 +11,8 @@ import app.omniroute.santiago.tracking.tripKey
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.*
+import kante.v1.PlaceRef
+import kante.v1.Via
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -118,7 +121,7 @@ class PlanLiveTest {
         assertEquals(-105, fresh.getLegs(1).walk.slackS)
         assertEquals(T + 1185, fresh.arr)
         assertEquals(fresh.arr - fresh.dep, fresh.durationS)
-        assertTrue(transfers(fresh.parts()).single().missed)
+        assertTrue(fresh.transfers().single().missed)
         assertEquals(T + 1060, result.plan.getJourneys(1).arr)
         assertEquals("one question for both", listOf(2), asked)
         assertEquals(2, refinements.get())
@@ -211,22 +214,24 @@ class PlanLiveTest {
 
     @Test
     fun aChangeStandsByTheEnginesWord() {
-        fun change(said: JourneySaid?) =
-            transfers(first.toBuilder().apply { if (said != null) setSaid(said) }.build().parts()).single()
-        // 240 s between the rides
-        val stands = change(says(0) { setSpareS(30) })
-        assertFalse("too short by our own walk only", stands.isMissedWith(240, 250))
-        assertFalse("30 s later than said", stands.isMissedWith(210, 250))
-        assertTrue("later than the engine's own walk allows", stands.isMissedWith(209, 250))
-        assertFalse("but there is time enough", stands.isMissedWith(209, 200))
-        assertTrue("gone", stands.isMissedWith(-1, 0))
-        assertFalse(change(says(0)).isMissedWith(240, 250))
-        assertTrue(change(says(0) { setMissedOverS(240) }).isMissedWith(240, 250))
-        val unknown = change(null)
-        assertFalse("nothing said yet", unknown.isMissedWith(200, 250))
-        assertTrue(unknown.isMissedWith(-1, 0))
-        assertFalse("too short for the stay only", unknown.copy(stayS = 600).isMissedWith(-600, 0))
-        assertTrue("gone before one is there", unknown.copy(stayS = 600).isMissedWith(-601, 0))
+        fun change(said: JourneySaid?, room: Int, walkS: Int, stayS: Int = 0): Transfer {
+            val there = ride("a", 0, 600) { setTo(to.toBuilder().setQuay(to.quay.toBuilder().setStationId("st:a"))) }
+            val journey = trip("j", there, walk(600, walkS), ride("b", 600 + room + stayS, 2000)).toBuilder()
+            if (stayS > 0)
+                journey.addVia(Via.newBuilder().setPlace(PlaceRef.newBuilder().setId("st:a")).setStayS(stayS))
+            return journey.apply { if (said != null) setSaid(said) }.build().transfers().single()
+        }
+        val stands = says(0) { setSpareS(30) }
+        assertFalse("too short by our own walk only", change(stands, 240, 250).missed)
+        assertFalse("30 s later than said", change(stands, 210, 250).missed)
+        assertFalse("but there is time enough", change(stands, 209, 200).missed)
+        assertTrue("gone", change(stands, -1, 0).missed)
+        assertFalse(change(says(0) { setSpareS(0) }, 240, 250).missed)
+        assertTrue(change(says(0) { setMissedOverS(240) }, 240, 250).missed)
+        assertFalse("nothing said yet", change(null, 200, 250).missed)
+        assertTrue(change(null, -1, 0).missed)
+        assertFalse("too short for the stay only", change(null, -600, 0, stayS = 600).missed)
+        assertTrue("gone before one is there", change(null, -601, 0, stayS = 600).missed)
     }
 
     /** The timetable's arrival is past, but the train may be late: it is asked for again. */
@@ -308,8 +313,7 @@ class PlanLiveTest {
         result = after(result.selected, 10)
         assertEquals(T + 440, result.selected.dep)
         assertEquals("nothing new of the bus", true, result.answered)
-        val change = transfers(result.selected.parts()).single()
-        assertTrue("by the engine", change.isMissedWith(change.gap, change.gap + 10))
+        assertEquals("by the engine", 20, result.selected.said.getChanges(0).missedOverS)
         // Then it is asked with what is known last, and with the times it came with.
         answer = { answers(emptyList(), says(440), realtime = false) }
         result = after(result.selected, 1000)

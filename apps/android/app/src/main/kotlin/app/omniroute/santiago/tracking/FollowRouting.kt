@@ -1,6 +1,12 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.journeys.asked
+import app.omniroute.santiago.journeys.viasAhead
+import app.omniroute.santiago.journeys.withoutLabels
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.TimelineWire
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
 import java.util.Base64
 import kante.v1.Choose
 import kante.v1.Journey
@@ -11,6 +17,7 @@ import kante.v1.PlanRequest
 import kante.v1.PlanResponse
 import kante.v1.Trip
 import kante.v1.VehiclesRequest
+import kante.v1.Via
 import kante.v1.WalkRequest
 
 /**
@@ -35,9 +42,11 @@ internal class FollowRouting(val options: PlanOptions) {
         trip: Trip,
         match: RideDetect.Match,
         now: Long,
+        state: FollowState?,
     ): PlanResponse? {
-        val request = fromVehicle(journey, trip, match.nextSeq, now, match.lastSeq) ?: return null
-        return client.cachedPlan(request)
+        val vias = state?.viasAhead(now) ?: journey.viaList
+        val request = fromVehicle(journey, trip, match.nextSeq, now, match.lastSeq, vias) ?: return null
+        return client.cachedPlan(request.withoutLabels()).asked(vias)
     }
 
     suspend fun detour(client: KanteClient, ask: WalkRerouter.Ask, now: Long) = client.cachedWalk(walk(ask, now))
@@ -45,7 +54,7 @@ internal class FollowRouting(val options: PlanOptions) {
     // Store the message itself. Optional false/zero and repeated fields are meaningful to Kante.
     fun encode(): String = Base64.getEncoder().encodeToString(options.toByteArray())
 
-    private fun plan(journey: Journey, now: Long): PlanRequest.Builder? {
+    private fun plan(journey: Journey, now: Long, vias: List<Via>): PlanRequest.Builder? {
         val last = journey.legsList.lastOrNull() ?: return null
         val destination = PlaceRef.newBuilder()
         when {
@@ -60,12 +69,16 @@ internal class FollowRouting(val options: PlanOptions) {
             }
             else -> return null
         }
-        return PlanRequest.newBuilder().setTo(destination).setTime((now / 1000).toInt()).setOptions(options)
+        return PlanRequest.newBuilder()
+            .setTo(destination)
+            .addAllVia(vias)
+            .setTime((now / 1000).toInt())
+            .setOptions(options)
     }
 
     /** From [start], else from where the timetable places them. */
     fun replan(state: FollowState, start: PlanStart?, now: Long): PlanRequest? {
-        val b = plan(state.journey, now) ?: return null
+        val b = plan(state.journey, now, state.viasAhead(now)) ?: return null
         when (start) {
             is PlanStart.Aboard -> b.setOnboard(start.vehicle)
             is PlanStart.At -> b.setFrom(start.place)
@@ -75,8 +88,15 @@ internal class FollowRouting(val options: PlanOptions) {
     }
 
     /** [lastSeq]: the call passed last. What gets off by then is no way on. */
-    fun fromVehicle(journey: Journey, trip: Trip, nextSeq: Int?, now: Long, lastSeq: Int): PlanRequest? =
-        plan(journey, now)
+    fun fromVehicle(
+        journey: Journey,
+        trip: Trip,
+        nextSeq: Int?,
+        now: Long,
+        lastSeq: Int,
+        vias: List<Via> = journey.viaList,
+    ): PlanRequest? =
+        plan(journey, now, vias)
             ?.setOnboard(
                 OnboardRef.newBuilder().setTripId(trip.tripId).setServiceDate(trip.serviceDate).apply {
                     // A delayed response can name a stop already passed. Omit the hint and let Kante
@@ -107,4 +127,23 @@ internal class FollowRouting(val options: PlanOptions) {
             runCatching { PlanOptions.parseFrom(Base64.getDecoder().decode(it)) }.getOrNull()
         }
     }
+}
+
+/** The places still to go through from where they are. */
+private fun FollowState.viasAhead(now: Long): List<Via> {
+    if (journey.viaCount == 0) return emptyList()
+    val ride =
+        journey.legsList
+            .getOrNull(legIndex)
+            ?.takeIf { it.hasRide() }
+            ?.let { rideStep(legIndex, it.ride, null, ::decodeLL) }
+    val place =
+        TimelineWire.Whereabouts(
+            here = position?.takeIf { gps }?.let { TimelineWire.Point(it.lat, it.lon) },
+            kmIn = legProgress * (ride?.lengthKm ?: 0.0),
+            leg = legIndex,
+            movedOff = onBoard,
+            stopKm = ride?.stopKm?.asList().orEmpty(),
+        )
+    return journey.viasAhead(place, now)
 }

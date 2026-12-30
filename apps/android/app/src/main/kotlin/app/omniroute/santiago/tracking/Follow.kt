@@ -999,7 +999,7 @@ object Follow {
                 val j =
                     try {
                         trip
-                            ?.let { snapshot.alternative(kante(), journey, it, p.match, now) }
+                            ?.let { snapshot.alternative(kante(), journey, it, p.match, now, prev) }
                             ?.let {
                                 OnboardJourney.pick(refineTransfers(app, it, snapshot.options), trip, p.match.lastSeq)
                             }

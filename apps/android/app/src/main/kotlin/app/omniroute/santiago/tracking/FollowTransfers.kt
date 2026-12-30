@@ -5,6 +5,7 @@ import app.omniroute.santiago.transfers.StationPath
 import app.omniroute.santiago.transfers.TimedWalk
 import app.omniroute.santiago.transfers.changed
 import app.omniroute.santiago.transfers.directionsUnavailable
+import app.omniroute.santiago.transfers.movedBy
 import app.omniroute.santiago.transfers.retimed
 import app.omniroute.santiago.transfers.timed
 import kante.v1.Journey
@@ -34,8 +35,8 @@ internal object FollowTransfers {
                 WalkKind.WALK_KIND_EGRESS -> if (before == null || after != null) continue
                 else -> continue
             }
+            w.movedBy(before, after) ?: continue
             val start = before.takeUnless { w.from.hasPos() && !w.from.hasQuay() }
-            if (!w.from.changed(start) && !w.to.changed(after)) continue
             val unknown = Walk.newBuilder().setApproximate(true).setDurationS(w.durationS.coerceAtLeast(0)).build()
             val hidden = StationPath(unknown, PLATFORM_CHANGED).timed(w, start, after, options) ?: continue
             changes[i] = hidden

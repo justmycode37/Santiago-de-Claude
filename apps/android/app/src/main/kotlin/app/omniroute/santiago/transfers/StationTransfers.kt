@@ -6,8 +6,7 @@ import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.held
 import app.omniroute.santiago.journeys.saidChanges
 import app.omniroute.santiago.kante.KanteClient
-import app.omniroute.santiago.kante.RuleName
-import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.TimelineWire as Wire
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.stations.Station3D
@@ -28,8 +27,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * Route before ranking the rows so that a walk to the lift counts against the same departure and change margin as in
@@ -169,9 +166,8 @@ internal class StationTransfers(
         // with a new start partway through this walk. Keep it from there.
         val underway = before != null && original.from.hasPos() && !original.from.hasQuay()
         val start = before?.arrival ?: original.dep
-        val from = if (underway) Revision.SAME else original.from.revision(before)
-        val to = original.to.revision(after)
-        val moved = from != Revision.SAME || to != Revision.SAME
+        val again = original.movedBy(before, after)
+        val moved = again != null
         val canRequest = streets != null && (!streets.liveOnly || moved)
         val path =
             if (underway) null
@@ -204,13 +200,12 @@ internal class StationTransfers(
                     }
             }
         }
-        if (moved) {
+        if (again != null) {
             // A straight line between new end points is only a hint. Never
             // advise the old stairs, platform or arrival time as a known fact.
             val unknown =
                 Walk.newBuilder().setApproximate(true).setDurationS(original.durationS.coerceAtLeast(0)).build()
-            val renamed = from == Revision.PLATFORM || to == Revision.PLATFORM
-            return StationPath(unknown, if (renamed) PLATFORM_CHANGED else (path as? StationWarning)?.text)
+            return StationPath(unknown, if (again.platform) PLATFORM_CHANGED else (path as? StationWarning)?.text)
                 .timed(original, before.takeUnless { underway }, after, options, change)
         }
         val warning = (path as? StationWarning)?.text
@@ -236,41 +231,51 @@ internal class StationTransfers(
     }
 }
 
-private enum class Revision {
-    SAME,
-    REFRESH,
-    PLATFORM,
+/** This walk where the shared rules want it routed again, because of where the rides beside it stop now. */
+internal fun Walk.movedBy(before: StopCall?, after: StopCall?): Wire.Rewalk? {
+    val foot =
+        Wire.Link(
+            kind = if (kind == WalkKind.WALK_KIND_TRANSFER) Wire.Kind.CHANGE else Wire.Kind.WALK,
+            // The GPS rerouter replaces the platform it began at by a place on the way.
+            walked = before != null && from.hasPos() && !from.hasQuay(),
+        )
+    val steps =
+        listOf(
+            Wire.Link(kind = Wire.Kind.RIDE, alight = before?.let(from::halt)),
+            foot,
+            Wire.Link(kind = Wire.Kind.RIDE, board = after?.let(to::halt)),
+        )
+    return Wire.moved(Wire.Moved(steps))?.walks?.firstOrNull()
 }
 
-internal fun WalkPoint.changed(call: StopCall?): Boolean = revision(call) != Revision.SAME
+/** Does it lead to another place than the one [call] is at now? */
+internal fun WalkPoint.changed(call: StopCall?): Boolean {
+    val halt = halt(call ?: return false)
+    val ride = Wire.Link(kind = Wire.Kind.RIDE, board = halt)
+    return Wire.moved(Wire.Moved(listOf(ride)))?.rides?.isNotEmpty() ?: (halt.was != halt.now)
+}
 
-private fun WalkPoint.revision(call: StopCall?): Revision {
-    if (call == null) return Revision.SAME
+private fun WalkPoint.halt(call: StopCall): Wire.Halt {
     // A walk without its own quay can still carry turn-by-turn directions
     // to the timetabled platform. Trust an explicit change on the ride.
-    if (!hasQuay() && !call.hasPlannedLabel()) return Revision.SAME
-    fun Quay.endpoint() =
-        JSONObject()
-            .put("label", label)
-            .put("stationId", stationId)
-            .put("id", id)
-            .put("sloid", sloid)
-            .put("sectors", sectors)
-            .apply {
-                if (hasLevel()) put("level", level.toDouble())
-                if (hasPos() && precision == QuayPrecision.QUAY_PRECISION_EDGE)
-                    put("pos", JSONArray().put(pos.lat).put(pos.lon))
-            }
-    val was = if (hasQuay()) quay.endpoint() else JSONObject().put("label", call.plannedLabel)
-    val now = if (hasQuay()) call.quay.endpoint() else JSONObject().put("label", call.quay.label)
-    val pair = JSONObject().put("was", was).put("now", now)
-    return when (Rules.ask(RuleName.WAYS, JSONObject().put("revision", pair))) {
-        "same" -> Revision.SAME
-        "refresh" -> Revision.REFRESH
-        "platform" -> Revision.PLATFORM
-        else -> if (was.toString() == now.toString()) Revision.SAME else Revision.REFRESH
+    if (!hasQuay()) {
+        val now = Wire.Platform(label = call.quay.label)
+        return Wire.Halt(now = now, was = if (call.hasPlannedLabel()) Wire.Platform(label = call.plannedLabel) else now)
     }
+    // (without the points: a walk's own directions name its platform, so another one at the same place is news, too)
+    return Wire.Halt(now = call.quay.platform(), was = quay.platform())
 }
+
+private fun Quay.platform() =
+    Wire.Platform(
+        id = id,
+        label = label,
+        level = if (hasLevel()) level.toDouble() else null,
+        pos = if (hasPos() && precision == QuayPrecision.QUAY_PRECISION_EDGE) Wire.Point(pos.lat, pos.lon) else null,
+        sectors = sectors,
+        sloid = sloid,
+        stationId = stationId,
+    )
 
 internal const val PLATFORM_CHANGED = "Platform changed. Check the station signs for the new walking route."
 

@@ -10,6 +10,7 @@ import kante.v1.PlaceRef
 import kante.v1.PlanOptions
 import kante.v1.Stairs
 import kante.v1.Trip
+import kante.v1.Via
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
@@ -116,6 +117,24 @@ class FollowRoutingTest {
         assertFalse(routing.fromVehicle(journey, trip, 5, now + 400_000, 4)!!.onboard.hasNextSeq())
         val skipped = trip.toBuilder().setCalls(0, trip.getCalls(0).toBuilder().setSkipped(true)).build()
         assertFalse(routing.fromVehicle(journey, skipped, 5, now, 4)!!.onboard.hasNextSeq())
+    }
+
+    /** A new way there still goes by the places they have not been to yet. */
+    @Test
+    fun aNewPlanKeepsThePlacesStillAhead() {
+        fun via(station: String, stay: Int = 0) =
+            Via.newBuilder().setPlace(PlaceRef.newBuilder().setId(station)).setStayS(stay).build()
+        val home = TestTrips.dest.coord()
+        val end = Via.newBuilder().setPlace(PlaceRef.newBuilder().setPos(home).setName("Lunch")).build()
+        val through = journey.toBuilder().addVia(via("st:Beta")).addVia(via("st:Gamma", 600)).addVia(end).build()
+        fun asked(at: FollowState, t: Long) = routing.replan(at.copy(journey = through), null, t)!!.viaList
+        val before = state.copy(legIndex = 1, onBoard = true, legProgress = .2f)
+        assertEquals(through.viaList, asked(before, now))
+        assertEquals("one rode through it", through.viaList.drop(1), asked(before.copy(legProgress = .8f), now))
+        val trip = Trip.newBuilder().setTripId("other").setServiceDate("20270115").addCalls(TestTrips.ride().to).build()
+        val other = routing.fromVehicle(through, trip, 5, now, 4, through.viaList.drop(1))!!
+        assertEquals(through.viaList.drop(1), other.viaList)
+        assertEquals(0, routing.replan(state, null, now)!!.viaCount)
     }
 
     @Test

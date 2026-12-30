@@ -54,7 +54,6 @@
 1 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/tracking/Tracker.kt
 1 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/tracking/WalkReroute.kt
 4 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/transfers/StationPaths.kt
-1 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/transfers/StationTransfers.kt
 1 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/transfers/StreetRouting.kt
 1 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/transfers/TransferTiming.kt
 1 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/widget/WidgetSnapshots.kt

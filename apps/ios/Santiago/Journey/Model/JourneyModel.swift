@@ -271,7 +271,15 @@ nonisolated struct WalkEndpoint: Encodable, Hashable, Sendable {
     }
 }
 
+nonisolated extension WalkEndpoint {
+    var platform: TimelineWire.Platform {
+        .init(id: id, label: label, level: level.map(Double.init), pos: pos.map { .init(lat: $0[0], lon: $0[1]) },
+              sectors: sectors, sloid: sloid, stationId: stationId)
+    }
+}
+
 nonisolated extension CLLocationCoordinate2D {
+    var timelinePoint: TimelineWire.Point { .init(lat: latitude, lon: longitude) }
     func isSame(as o: CLLocationCoordinate2D) -> Bool {
         latitude == o.latitude && longitude == o.longitude
     }
