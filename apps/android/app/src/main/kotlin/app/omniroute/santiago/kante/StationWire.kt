@@ -26,7 +26,8 @@ internal object StationWire {
         val position: Position? = null,
         val reference: String? = null,
         val sector: String? = null,
-        val uic: String? = null
+        val uic: String? = null,
+        val unspecified: Boolean = false
     ) {
         fun write(): JSONObject = JSONObject()
             .put("edge", edge)
@@ -40,6 +41,7 @@ internal object StationWire {
             .put("reference", reference?.let { it })
             .put("sector", sector?.let { it })
             .put("uic", uic?.let { it })
+            .put("unspecified", unspecified)
     }
     enum class Format(val wire: String) {
         PAYLOAD("payload"),
@@ -94,17 +96,6 @@ internal object StationWire {
             .put("user", user?.let { it.write() })
             .put("via", via)
     }
-    data class Street(
-        val exact: Boolean,
-        val join: Boolean,
-        val outer: Position
-    ) {
-        companion object { fun read(data: JSONObject) = Street(
-            exact = data.get("exact") as Boolean,
-            join = data.get("join") as Boolean,
-            outer = Position.read(data.get("outer") as JSONObject)
-        ) }
-    }
     data class Endpoint(
         val level: Double? = null,
         val outside: Boolean,
@@ -112,6 +103,7 @@ internal object StationWire {
         val reference: String? = null,
         val sector: String? = null,
         val spot: Boolean,
+        val tolerance: Double? = null,
         val uic: String? = null
     ) {
         companion object { fun read(data: JSONObject) = Endpoint(
@@ -121,7 +113,19 @@ internal object StationWire {
             reference = data.get("reference").takeUnless { it === JSONObject.NULL }?.let { it as String },
             sector = data.get("sector").takeUnless { it === JSONObject.NULL }?.let { it as String },
             spot = data.get("spot") as Boolean,
+            tolerance = data.get("tolerance").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
             uic = data.get("uic").takeUnless { it === JSONObject.NULL }?.let { it as String }
+        ) }
+    }
+    data class Street(
+        val exact: Boolean,
+        val join: Boolean,
+        val outer: Position
+    ) {
+        companion object { fun read(data: JSONObject) = Street(
+            exact = data.get("exact") as Boolean,
+            join = data.get("join") as Boolean,
+            outer = Position.read(data.get("outer") as JSONObject)
         ) }
     }
     data class Selected(
@@ -139,8 +143,9 @@ internal object StationWire {
             wayIn = data.get("wayIn") as Boolean
         ) }
     }
+    fun endpoint(input: Evidence): Endpoint? = Rules.ask(RuleName.STATION, JSONObject().put("endpoint", input.write()))?.let { Endpoint.read(it as JSONObject) }
     fun file(input: Asset): String? = Rules.ask(RuleName.STATION, JSONObject().put("file", input.write()))?.let { it as String }
     fun link(input: Link): Street? = Rules.ask(RuleName.STATION, JSONObject().put("link", input.write()))?.let { Street.read(it as JSONObject) }
-    fun numbers(input: Boolean): String? = Rules.ask(RuleName.STATION, JSONObject().put("numbers", input))?.let { it as String }
+    fun numbers(input: String): String? = Rules.ask(RuleName.STATION, JSONObject().put("numbers", input))?.let { it as String }
     fun transfer(input: Transfer): Selected? = Rules.ask(RuleName.STATION, JSONObject().put("transfer", input.write()))?.let { Selected.read(it as JSONObject) }
 }

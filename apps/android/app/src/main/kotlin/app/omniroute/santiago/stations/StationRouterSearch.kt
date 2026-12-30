@@ -2,6 +2,7 @@ package app.omniroute.santiago.stations
 
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.StationWire
 import app.omniroute.santiago.stations.StationRouter.ClosureInfo
 import app.omniroute.santiago.stations.StationRouter.End
 import app.omniroute.santiago.stations.StationRouter.Endpoint
@@ -243,7 +244,10 @@ internal class StationRules(private val model: Station3D.Model, private val soli
     }
 
     @Synchronized
-    private fun ask(what: String, from: Endpoint, to: Endpoint?, p: Prefs): JSONObject? {
+    private fun ask(what: String, from: Endpoint, to: Endpoint?, p: Prefs): JSONObject? = ask(what, from.json(), to, p)
+
+    @Synchronized
+    private fun ask(what: String, from: JSONObject, to: Endpoint?, p: Prefs): JSONObject? {
         if (id == null) load()
         val prefs =
             JSONObject()
@@ -253,7 +257,7 @@ internal class StationRules(private val model: Station3D.Model, private val soli
                 .put("fewerStairs", p.fewerStairs)
                 .put("noEscalators", p.noEscalators)
                 .put("walkKmh", p.walkKmh.takeIf { it.isFinite() })
-        val q = JSONObject().put("what", what).put("from", from.json()).put("to", to?.json()).put("prefs", prefs)
+        val q = JSONObject().put("what", what).put("from", from).put("to", to?.json()).put("prefs", prefs)
         fun run(): JSONObject? {
             val key = id ?: return null
             val directions = what == "route" || what == "walk"
@@ -274,6 +278,34 @@ internal class StationRules(private val model: Station3D.Model, private val soli
         } catch (_: JSONException) {
             null
         }
+    }
+
+    fun boarding(end: StationWire.Endpoint, viewer: Boolean): Station3D.Stop? {
+        val point = end.position?.let { model.toLocal(it.lat, it.lon) }
+        val query =
+            JSONObject()
+                .put("uic", end.uic)
+                .put("ref", end.reference.orEmpty())
+                .put("level", end.level)
+                .put("xy", point?.json())
+                .put("tolerance", end.tolerance)
+                .put("viewer", viewer)
+        return ask("boarding", query, null, Prefs())?.index("stop")?.let(model.stops::getOrNull)
+    }
+
+    fun entrance(xy: XY, level: Double?, day: String) =
+        ask("entrance", Endpoint.Position(xy, level), null, Prefs(day = day))?.index("node")
+
+    data class Access(val direct: Endpoint?, val join: Endpoint.Position?, val doors: List<Int>)
+
+    fun access(xy: XY, level: Double?, day: String): Access? {
+        val r =
+            ask("access", Endpoint.Position(xy, level), null, Prefs(day = day))?.optJSONObject("access") ?: return null
+        val direct =
+            r.index("node")?.let { Endpoint.Node(it) }
+                ?: if (r.isNull("level")) null else Endpoint.Position(xy, r.getDouble("level"))
+        val join = r.optJSONArray("join")?.point()?.let { Endpoint.Position(it.xy, it.level) }
+        return Access(direct, join, r.getJSONArray("doors").items { getInt(it) })
     }
 
     fun snap(xy: XY, level: Double?, day: String) =

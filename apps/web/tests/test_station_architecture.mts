@@ -1,7 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { stationArchitecture, stationPolygon, type StationFace } from '../src/station-architecture.ts';
 import { StationRoute } from '../src/station-route.ts';
 import { loadRules } from '../src/rules.ts';
-import { assert, eq, deepEq, finish, loadStation, test, testAsync, withRules } from './test-util.mts';
+import { ROOT, assert, eq, deepEq, finish, loadStation, test, testAsync, withRules } from './test-util.mts';
 
 withRules();
 await testAsync('levels worker can load its own rules without the page or a base URL', async () => {
@@ -9,24 +11,26 @@ await testAsync('levels worker can load its own rules without the page or a base
     __RULES__?: string;
     onmessage: (message: object) => Promise<void>;
     postMessage: (answer: { error?: string; scene?: { indices: Uint32Array } }) => void;
-    importScripts: (...files: string[]) => void;
   };
   const wasm = host.__RULES__!;
   delete host.__RULES__;
   try {
     await import(new URL('../src/app/levels/worker.ts', import.meta.url).href);
-    host.importScripts = (...files) => {
-      for (const file of files) loadStation(file, 'baden');
-    };
+    const file = (name: string) =>
+      `data:text/javascript;base64,${fs.readFileSync(path.join(ROOT, 'data/stations3d', name)).toString('base64')}`;
     let triangles = 0,
       issue = '';
     host.postMessage = ({ scene, error }) => {
       issue = error ?? '';
       triangles = scene?.indices.length ?? 0;
     };
-    await host.onmessage({ data: { id: 1, key: 'baden', rules: wasm, urls: ['baden.js', 'baden.solid.js'] } });
+    const urls = [file('baden.js'), file('baden.solid.js')];
+    await host.onmessage({ data: { id: 1, key: 'baden', rules: wasm, urls } });
     eq(issue, '');
     assert(triangles > 0);
+    // Another station's survey is refused, not drawn under the wrong name.
+    await host.onmessage({ data: { id: 2, key: 'bern', rules: wasm, urls } });
+    assert(issue.includes('wrong station key') && !triangles, issue);
   } finally {
     host.__RULES__ = wasm;
   }

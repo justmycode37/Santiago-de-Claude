@@ -56,7 +56,13 @@ struct LevelNumberTests {
     }
 
     /// From the number back to the floor: also where two have the same, by where one walks.
-    @Test(arguments: ["zurich", "burgdorf", "langenthal", "lugano", "interlaken-west"]) func theWayBack(_ key: String) throws {
+    @Test(arguments: [
+        "zurich",
+        "burgdorf",
+        "langenthal",
+        "lugano",
+        "interlaken-west"
+    ]) func theWayBack(_ key: String) throws {
         let m = try LevelTests.model(key).0, back = NumberedFloors(m) { $0 }
         #expect(!back.isPlain)
         #expect(m.levels.map(\.number) == m.levels.map(\.number).sorted(), "none over one that lies higher")

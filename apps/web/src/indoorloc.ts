@@ -1,5 +1,6 @@
 // Indoor particle-filter positioning on station 3D walking graphs (Model, Filter, Sensors, Recorder).
 import { rulesNow } from './rules.ts';
+import { readStation } from './station-data.ts';
 import { SIGNLOC } from './signloc.ts';
 import { askSensor, compassNow, onCompass, type OrientationLike } from './compass.ts';
 import { stationFrame, type Frame } from './geo.ts';
@@ -744,14 +745,9 @@ function load(
     make = (m: StationModel | null | undefined) => (m ? new ModelImpl(m) : null);
   if (W.STATION3D?.[key] || loadData)
     return (W.STATION3D?.[key] ? Promise.resolve(W.STATION3D[key]) : loadData!(key)).then(make);
-  return new Promise((resolve) =>
-    document.head.appendChild(
-      Object.assign(document.createElement('script'), {
-        src: `${base}${key}.js`,
-        onload: () => resolve(make(W.STATION3D?.[key])),
-        onerror: () => resolve(null),
-      }),
-    ),
+  return readStation(key, 'model', `${base}${key}.js`).then(
+    () => make(W.STATION3D?.[key]),
+    () => null,
   );
 }
 export const INDOORLOC = {

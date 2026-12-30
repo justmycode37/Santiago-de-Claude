@@ -20,7 +20,7 @@ class StationRouterTest {
 
     companion object {
         const val DAY = "2026-12-08"
-        val F: Station3D.Model by lazy { Station3D.parseModel(StationScript.parse(StationFixture.SCRIPT)) }
+        val F: Station3D.Model by lazy { StationScript.model(StationFixture.SCRIPT) }
     }
 
     private val prefs = Prefs(day = DAY)
@@ -37,19 +37,18 @@ class StationRouterTest {
     fun payloadOfAnAssignmentScript() {
         val js =
             "// comment = {not this}\n// another\n(window.X = window.X || {})[\"k\"] = {\"a\":\"} = {\",\"b\":[1,{\"c\":\"\\\"}\"}]};\n"
-        val obj = Json.parse(StationScript.payload(js)).obj()!!
+        val obj = JSONObject(StationScript.payload(js))
         assertEquals("} = {", obj["a"])
-        assertEquals(2, obj["b"].list().size)
-        assertEquals("\"}", obj["b"].list()[1].obj()!!["c"])
+        assertEquals(2, obj.getJSONArray("b").length())
+        assertEquals("\"}", obj.getJSONArray("b").getJSONObject(1).getString("c"))
     }
 
     @Test
     fun payloadOfAnIndexScript() {
-        val obj = StationScript.parse("// Generated\nwindow.STATION3D_INDEX = {\"8507000\":\"bern\"};").obj()
-        assertEquals(mapOf("8507000" to "bern"), obj)
+        val obj = JSONObject(StationScript.payload("// Generated\nwindow.STATION3D_INDEX = {\"8507000\":\"bern\"};"))
+        assertEquals("bern", obj.getString("8507000"))
         assertTrue(runCatching { StationScript.payload("var x = 3;") }.isFailure)
         assertTrue(runCatching { StationScript.payload("x = {\"a\": 1") }.isFailure)
-        assertEquals(listOf(1.5, -2e3, "é\n"), Json.parse("[1.5, -2e3, \"\\u00e9\\n\"]"))
     }
 
     @Test
@@ -425,8 +424,8 @@ class StationRouterTest {
     fun bernParsesAndRoutes() {
         val dir = stationsDir()
         assumeTrue("stations3d/bern.js not found", dir != null)
-        val model = Station3D.parseModel(StationScript.parse(File(dir, "bern.js").readText()))
-        val solid = StationSolid.parse(StationScript.parse(File(dir, "bern.solid.js").readText()))
+        val model = StationScript.model(File(dir, "bern.js").readText())
+        val solid = StationScript.solid(File(dir, "bern.solid.js").readText())
         assertEquals("bern", model.key)
         assertEquals("bern", solid.key)
         assertTrue(solid.slabs.isNotEmpty())

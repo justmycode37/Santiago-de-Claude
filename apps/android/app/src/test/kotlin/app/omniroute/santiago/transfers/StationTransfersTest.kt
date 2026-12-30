@@ -31,7 +31,7 @@ import org.junit.Test
 class StationTransfersTest {
     @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
 
-    private val model = Station3D.parseModel(StationScript.parse(StationFixture.SCRIPT))
+    private val model = StationScript.model(StationFixture.SCRIPT)
     private val plain = PlanOptions.getDefaultInstance()
     private val stepFree = PlanOptions.newBuilder().setStairs(Stairs.STAIRS_NEVER).setTransferMarginS(60).build()
     private val rail = "0000001"

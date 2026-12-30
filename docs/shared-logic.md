@@ -18,6 +18,7 @@ The three apps share a Rust query engine and application rules. Native apps link
 | [Fares](../engine/rust/crates/rules/src/fares.rs) | Quotes, fare periods, ledger rows, caps and deletion instructions | Published rates, local records, currency and dates for display |
 | [Rail geometry](../engine/rust/crates/rules/src/railway.rs) and [map scenes](../engine/rust/crates/rules/src/scene.rs) | Track graphs and matching, profiles, building and bridge geometry, terrain meshes and indexing | Map files, native map projection, renderer coordinates, GPU resources and view-dependent detail |
 | [Map engine](map-engine.md) | Every pixel of the map: style, tiles, names, camera and gestures (the apps move over to it step by step) | A surface, fingers, files, the time of the next frame |
+| [Station files](../engine/rust/crates/ways/src/file.rs) and [transfer endpoints](../engine/rust/crates/rules/src/station.rs) | Reading surveys, 3D companions and compact layouts, defaults, bounds, floor numbers, which graph a transfer uses, platform or bay matching, doors and street links | The file's text, model keys, timetable and map-edge observations, caches, typed drawing records, localized labels |
 | [Station architecture](../engine/rust/crates/rules/src/architecture.rs) and [directions](../engine/rust/crates/rules/src/station_steps.rs) | Wall openings, floor meshes, route geometry, instruction boundaries and station progress | Original surveys, visible levels, camera, textures and localized instructions |
 | [Reminders](../engine/rust/crates/rules/src/reminders.rs), [motion](../engine/rust/crates/rules/src/motion.rs) and [tracking](../engine/rust/crates/rules/src/tracking.rs) | When to alert, snooze, move or cancel, GPS filtering, jumps, arrival, off-route recovery and revised walking time | Sensors, live snapshots, background grants, alarms, notification delivery |
 | [Vehicles](../engine/rust/crates/rules/src/vehicle_map.rs) and [camera](../engine/rust/crates/sight/src/) | Position sampling, interpolation, nearest vehicles, per-camera sign history, side-of-road evidence and boarding decisions | Capture, OCR, native rendering, surveyed runs, display cadence |
@@ -25,6 +26,14 @@ The three apps share a Rust query engine and application rules. Native apps link
 | [Outdoor trips](../engine/rust/crates/rules/src/trails.rs) and [Explore](../engine/rust/crates/rules/src/explore.rs) | Profiles, network construction, lift availability, travel times, grade limits, graph search, opening hours, holiday uncertainty, daylight and visit ranking | Area data, local GPX reading, location and map overlays |
 
 The [Rust registry](../engine/rust/crates/rules/src/lib.rs), [transport policy](../engine/rust/crates/rules/src/transport.rs) and [preferences](../engine/rust/crates/rules/src/preferences.rs) supply names, local-only method lists, deadlines and defaults. Run `node tools/shared.mts` to regenerate the clients. `npm run check` fails on stale output.
+
+### Station files and transfers
+
+A host reads a station file as text and passes it to the `station` rule with its format: `model`, `solid`, `layout` (one station of a compact pack) or `payload` (an index script). Rust strips the script assignment without evaluating it, applies defaults, checks every index and coordinate and returns one canonical JSON record. A file that fails the check is refused as a whole. The apps only map the record to their own drawing types. In Swift these are `Codable`.
+
+For a transfer the host sends what it observed at each end: the timetable platform, the mapped edge, the position and its precision, and the street point outside. Rust picks the station graph and both endpoints. Bays without a number, open doors and the point where a street joins the walkway are matched by the [loaded station](../engine/rust/crates/ways/src/access.rs). The host still asks its local engine for the street part and says it in words.
+
+A new platform needs a file reader, the generated `StationWire` client and drawing types. It does not need a parser, a table of floor numbers or endpoint rules.
 
 ### Crossing the boundary
 

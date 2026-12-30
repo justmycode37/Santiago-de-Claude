@@ -71,7 +71,8 @@ nonisolated extension Station3D {
         var labels: [Label] = []
         var shell: [Shell] = []
         private enum CodingKeys: String, CodingKey {
-            case key, name, levels, slabs, walls, rooms, pins, connectors, tracks, trackBedDepths, labels, shell, attribution
+            case key, name, levels, slabs, walls, rooms, pins, connectors, tracks, trackBedDepths, labels, shell,
+                 attribution
             case inside = "av"
         }
         var inside: Inside?

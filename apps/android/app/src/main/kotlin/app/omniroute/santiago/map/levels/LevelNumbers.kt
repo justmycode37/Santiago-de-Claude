@@ -1,33 +1,28 @@
 package app.omniroute.santiago.map.levels
 
+import app.omniroute.santiago.kante.StationWire
 import app.omniroute.santiago.stations.XY
 import app.omniroute.santiago.stations.XYL
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.round
+import org.json.JSONObject
 
-/**
- * Station floor numbering rules matching iOS `LevelNumbers.swift` and `EngineLevels.swift`.
- *
- * Some Swiss stations number their model floors differently from OpenStreetMap / SBB signage (for example Zürich HB's
- * underground passages and Löwenstrasse / Museumstrasse levels). Keeping these tables pure and local lets the level
- * picker, signs, and followed-journey guide agree without touching the routing engine.
- */
+/** The timetable and the signs may use another number for a surveyed floor. */
 internal object LevelNumbers {
-    /** Model floor id -> displayed OSM/SBB floor number, for stations where the two differ. */
-    private val other: Map<String, Map<Double, Double>> =
-        mapOf(
-            "zurich" to mapOf(-5.0 to -4.0, -4.0 to -3.0, -3.0 to -2.0),
-            "burgdorf" to mapOf(-2.0 to -1.0),
-            "interlaken-west" to mapOf(-2.0 to -1.0),
-            "langenthal" to mapOf(-3.0 to -1.0, -2.0 to -1.0),
-            "lugano" to mapOf(-4.0 to -3.0, -3.0 to -2.0, -2.0 to -1.0),
-        )
+    private val numbers = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
 
-    /** Display number for a model floor id at [stationKey]. */
-    fun display(stationKey: String, floorId: Double): Double =
-        normZero(other[stationKey]?.get(normZero(floorId)) ?: floorId)
+    fun display(stationKey: String, floorId: Double): Double {
+        val id = normZero(floorId)
+        if (id % 1.0 != 0.0) return id
+        // Without the module there is no parsed station either. Ask again once it is back.
+        val other =
+            numbers[stationKey]
+                ?: StationWire.numbers(stationKey)?.let(::JSONObject)?.also { numbers[stationKey] = it }
+                ?: return id
+        return other.optDouble(id.toInt().toString(), id)
+    }
 
     /** Short floor tag for the picker button and badges ("0", "−1", "0.5"), using a typographic minus sign. */
     fun tag(level: Double): String {

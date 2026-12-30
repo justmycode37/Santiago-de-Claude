@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sceneOf, seaOf, floorOf, levelAt, boardingLevel, platformLevel, type Scene } from '../src/app/levels/scene.ts';
 import { loadRules } from '../src/rules.ts';
-import { decodeLayout } from '../src/station-layout-decode.ts';
+import { decodeLayout, stationFile } from '../src/station-layout-decode.ts';
 import { Field } from '../src/app/levels/field.ts';
 import { Rails, Sight, type Sighted } from '../src/app/levels/rails.ts';
 import { isOff, rimOf } from '../src/app/levels/rim.ts';
@@ -22,21 +22,16 @@ import { ROOT, assert, deepEq, eq, finish, group, loadStation, test, withRules }
 
 // (the station router reckons with the shared rules)
 withRules();
-await loadRules();
+const rules = await loadRules();
 const DATA = path.join(import.meta.dirname, '../../../data/stations3d'),
-  text = (f: string) => fs.readFileSync(path.join(DATA, f), 'utf8'),
-  read = <T,>(f: string) =>
-    ((t) =>
-      JSON.parse(
-        t
-          .slice(t.indexOf(']') + 1)
-          .replace(/^\s*=\s*/, '')
-          .replace(/;\s*$/, ''),
-      ) as T)(text(f)); // prettier-ignore
+  text = (f: string) => fs.readFileSync(path.join(DATA, f), 'utf8');
 const station = (key: string): { model: StationModel; solid: StationSolid } =>
   key.startsWith('rail-')
-    ? decodeLayout(JSON.parse(text(`layouts/${key.slice(5, 10)}.json`)), key.slice(5))
-    : { model: read<StationModel>(`${key}.js`), solid: read<StationSolid>(`${key}.solid.js`) };
+    ? decodeLayout(rules, text(`layouts/${key.slice(5, 10)}.json`), key.slice(5))
+    : {
+        model: stationFile(rules, text(`${key}.js`), key, 'model'),
+        solid: stationFile(rules, text(`${key}.solid.js`), key, 'solid'),
+      };
 const made = new Map<string, Scene>();
 /** (the large stations a little coarser: the test is as sharp, and quicker) */
 function scene(key: string, cell = 2): Scene {

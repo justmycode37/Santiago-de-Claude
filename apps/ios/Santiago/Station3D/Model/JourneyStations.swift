@@ -17,7 +17,7 @@ nonisolated struct JourneyStations: Sendable {
     /// Where the trip goes.
     var destination: CLLocationCoordinate2D?
 
-    static let nearKm = 0.5, platformNearKm = 0.8
+    static let platformNearKm = 0.8
 
     init(
         _ t: JourneyTimeline?,
@@ -240,28 +240,6 @@ nonisolated struct JourneyStations: Sendable {
         var alight: Bool, board: Bool
     }
 
-    private struct End: Encodable {
-        var key: String?
-        var platform: Bool, position: Bool, edge: Bool, outside: Bool
-    }
-    private struct Selection: Decodable {
-        enum Source: String, Decodable { case outside, position, platform, spot }
-        var key: String, from: Source, to: Source
-    }
-
-    private func at(_ c: CLLocationCoordinate2D, _ label: String?) -> Point {
-        .coordinate(
-            latitude: c.latitude,
-            longitude: c.longitude,
-            label: label
-        )
-    }
-    private func end(_ c: Kante_V1_StopCall, _ p: PlatformPoint?) -> Point {
-        let ref = QuayText.label(c) ?? p?.edge?.ref ?? "",
-            pos = p?.coordinate ?? (c.quay.hasPos ? c.quay.pos.coordinate : nil), level = p?.edge?.level
-        if ref.isEmpty { return Point(latitude: pos?.latitude, longitude: pos?.longitude, level: level) }
-        return Point.platform(uic: c.uic, ref: ref, at: pos, level: level)
-    }
     private func rideStep(_ n: Int?) -> JourneyStep? {
         n.flatMap { n in
             timeline?.steps.first { $0.kind == .ride && $0.ride == n }
@@ -276,38 +254,51 @@ nonisolated struct JourneyStations: Sendable {
         let change = st.kind == .change
         let a = change || st.next == nil ? st.from.map { t.rides[$0].to } : nil
         let b = st.next.map { t.rides[$0].from }
-        let off = a.map { end($0, rideStep(st.prevRide)?.arrAt) }
-        let on = b.map { end($0, rideStep(st.nextRide)?.depAt) }
-        let here = startIsChosen || st.via != nil ? nil : user
-        let start = change ? st.off : here ?? st.lines.first?.first
-        let goal = change ? st.on : (st.via == .to ? t.vias(at: st).first.map {
-            CLLocationCoordinate2D(latitude: $0.place.latitude, longitude: $0.place.longitude)
-        } ?? st.end : destination) ?? st.lines.last?.last
-        func facts(_ call: Kante_V1_StopCall?, _ p: Point?, _ outside: CLLocationCoordinate2D?) -> End {
-            End(key: call.flatMap(Self.key), platform: p?.ref != nil, position: p?.coordinate != nil,
-                edge: call?.quay.precision == .edge, outside: outside != nil)
-        }
-        let ends = ["from": facts(a, off, start), "to": facts(b, on, goal)]
-        guard let choice = Rules.ask(.ways, ["transfer": ends], as: Selection.self) else { return nil }
-        func selected(_ source: Selection.Source, _ point: Point?, _ outside: CLLocationCoordinate2D?,
-                      _ label: @autoclosure () -> String?) -> Point?
+        func evidence(_ call: Kante_V1_StopCall?, _ point: PlatformPoint?,
+                      _ outside: CLLocationCoordinate2D?) -> StationWire.Evidence
         {
-            if source == .outside { return outside.map { at($0, label()) } }
-            guard var point else { return nil }
-            point.isSpot = source == .spot
-            return point
+            let q = call?.quay
+            return .init(
+                edge: q?.precision == .edge,
+                key: call.flatMap(Self.key),
+                level: q.flatMap { $0.hasLevel ? Double($0.level) : nil },
+                mapped: point.map { StationWire.Position($0.coordinate) },
+                mappedLevel: point?.edge?.level,
+                mappedRef: point?.edge?.ref,
+                outside: outside.map(StationWire.Position.init),
+                position: q.flatMap { $0.hasPos ? StationWire.Position($0.pos.coordinate) : nil },
+                reference: q?.label,
+                sector: q?.sectors,
+                uic: call?.uic
+            )
+        }
+        let goal = st.via == .to ? t.vias(at: st).first.map {
+            CLLocationCoordinate2D(latitude: $0.place.latitude, longitude: $0.place.longitude)
+        } ?? st.end : destination
+        guard let choice = StationWire.transfer(.init(
+            change: change, chosen: startIsChosen, destination: goal.map(StationWire.Position.init),
+            from: evidence(a, rideStep(st.prevRide)?.arrAt, change ? st.off : st.lines.first?.first),
+            to: evidence(b, rideStep(st.nextRide)?.depAt, change ? st.on : st.lines.last?.last),
+            user: user.map(StationWire.Position.init), via: st.via != nil
+        )) else { return nil }
+        func selected(_ end: StationWire.Endpoint, _ label: @autoclosure () -> String?) -> Point {
+            // (a bay without a number is found by its place)
+            Point(uic: end.reference == nil ? nil : end.uic, ref: end.reference.map { $0 + (end.sector ?? "") },
+                  latitude: end.position?.lat, longitude: end.position?.lon, level: end.level,
+                  isSpot: end.spot, label: end.outside ? label() : nil)
         }
         func startLabel() -> String? {
             if change { return a?.stopName }
-            if let start, let to = on?.coordinate,
-               km(start, to) > Self.nearKm { return String(localized: "the way in") }
-            if here != nil { return nil }
+            if choice.wayIn { return String(localized: "the way in") }
+            if choice.here { return nil }
             if st.via != nil { return t.vias(at: st).first?.place.title ?? String(localized: "Via") }
             return String(localized: "the start")
         }
-        guard let from = selected(choice.from, off, start, startLabel()),
-              let to = selected(choice.to, on, goal, change ? b?.stopName : st.toName) else { return nil }
-        return Core(key: choice.key, from: from, to: to, alight: choice.from != .outside, board: choice.to != .outside)
+        return Core(
+            key: choice.key, from: selected(choice.from, startLabel()),
+            to: selected(choice.to, change ? b?.stopName : st.toName),
+            alight: !choice.from.outside, board: !choice.to.outside
+        )
     }
 
     // MARK: - Trains
@@ -431,5 +422,11 @@ nonisolated struct JourneyStations: Sendable {
         j = i
         while isChange(j + 1), isTrain(j + 2) { j += 2; out.append(j) }
         return out
+    }
+}
+
+nonisolated extension StationWire.Position {
+    init(_ p: CLLocationCoordinate2D) {
+        self.init(lat: p.latitude, lon: p.longitude)
     }
 }

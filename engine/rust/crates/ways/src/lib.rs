@@ -1,5 +1,6 @@
 //! Indoor station walks. Coordinates are local metres and level numbers.
 //! The rules crate turns the graph walk into instructions.
+mod access;
 mod change;
 mod ends;
 pub mod file;

@@ -242,24 +242,23 @@ object StationRouter {
         var platKeys: Array<List<String>?> = arrayOfNulls(model.graph.edges.size)
     }
 
-    private val prepCache = LinkedHashMap<String, Prepared>()
+    private val prepCache = java.util.IdentityHashMap<Station3D.Model, Prepared>()
 
     internal fun clearCache() {
         synchronized(prepCache) { prepCache.clear() }
     }
 
     internal fun prepare(model: Station3D.Model): Prepared {
-        val id =
-            "${model.key}|${model.built}|${model.graph.nodes.size}|${model.graph.edges.size}|${System.identityHashCode(model.graph)}"
+        // A new survey can change stops or doors while retaining the walking graph.
         synchronized(prepCache) {
-            prepCache[id]?.let {
+            prepCache[model]?.let {
                 return it
             }
         }
         val p = build(model)
         synchronized(prepCache) {
             if (prepCache.size > 12) prepCache.clear()
-            prepCache[id] = p
+            prepCache[model] = p
         }
         return p
     }

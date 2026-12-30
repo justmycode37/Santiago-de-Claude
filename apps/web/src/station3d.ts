@@ -5,6 +5,7 @@ import { sensorNeedsAsking } from './compass.ts';
 import { STARTUP } from './startup-policy.ts';
 import { nowMs } from './now.ts';
 import { swissDate } from './swiss-time.ts';
+import { loadScript, readStation } from './station-data.ts';
 import { isRailLayout } from './station-layout.ts';
 import { loadRules, rulesNow } from './rules.ts';
 import { pendingReadings, repeatSign, type SignFix } from './sight.ts';
@@ -89,29 +90,11 @@ interface NavSession {
   signFix?: SignFix;
   far?: number | null;
 }
-const scripts = new Map<string, Promise<void>>(),
-  listeners: Heard[] = [];
+const listeners: Heard[] = [];
 const fail = (msg: string): never => {
   throw new Error(msg);
 };
 const retryable = <T>(p: Promise<T>, clear: () => void) => p.catch((e) => Promise.reject((clear(), e)));
-export function loadScript(src: string, low?: boolean): Promise<void> {
-  if (!scripts.has(src))
-    scripts.set(
-      src,
-      new Promise<void>((resolve, reject) => {
-        const s = Object.assign(document.createElement('script'), {
-          src,
-          async: true,
-          onload: () => resolve(),
-          ...(low ? { fetchPriority: 'low' } : {}),
-        });
-        s.onerror = () => (scripts.delete(src), s.remove(), reject(new Error('Could not load ' + src)));
-        document.head.appendChild(s);
-      }),
-    );
-  return scripts.get(src)!;
-}
 let indexP: Promise<void> | null = null,
   view: typeof StationView | null = null,
   router: typeof StationRoute | null = null;
@@ -140,7 +123,7 @@ export const hasSolid = (key: string) => !!window.STATION3D_SOLID_INDEX?.[key];
 export async function loadSolid(key: string): Promise<StationSolid> {
   if (!window.STATION3D_SOLID?.[key]) {
     await readySolid();
-    await loadScript((window.STATION3D_SOLID_INDEX?.[key] || fail('No solid model for ' + key)).file);
+    await readStation(key, 'solid', window.STATION3D_SOLID_INDEX?.[key]?.file || fail('No solid model for ' + key));
   }
   return window.STATION3D_SOLID?.[key] || fail('Missing solid model for ' + key);
 }
@@ -533,7 +516,10 @@ export const Station3D = {
     !/^[a-z0-9-]+$/.test(String(key))
       ? Promise.resolve(null)
       : ((have) =>
-          Promise.all([have() ? null : loadScript(`stations3d/${key}.js`, low), router ? null : loadRouter()]).then(
+          Promise.all([
+            have() ? null : readStation(key, 'model', `stations3d/${key}.js`, low),
+            router ? null : loadRouter(),
+          ]).then(
             () => (have() && router ? have()! : null),
             () => null,
           ))(() => window.STATION3D?.[key]),

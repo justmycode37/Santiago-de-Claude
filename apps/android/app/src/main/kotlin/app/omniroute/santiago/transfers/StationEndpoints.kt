@@ -3,6 +3,7 @@ package app.omniroute.santiago.transfers
 import android.content.Context
 import app.omniroute.santiago.journeys.swissDate
 import app.omniroute.santiago.kante.StationIdentity
+import app.omniroute.santiago.kante.StationWire
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -22,73 +23,35 @@ import kotlinx.coroutines.withContext
 
 internal fun Quay.stationUic() = StationIdentity.uic(stationId, sloid, id)
 
-internal fun Quay.stationRef(): StationRouter.StopRef? {
-    val uic = stationUic() ?: return null
-    if (StationRouter.platformKey(label).isEmpty()) return null
-    return StationRouter.StopRef(uic, label, sectors.takeIf { it.isNotBlank() })
-}
-
-private fun Quay.bayTolerance(): Double? {
-    if (!hasPos() || label.trim() !in setOf("", "-", "–", "—")) return null
-    return when (precision) {
-        QuayPrecision.QUAY_PRECISION_EDGE -> 3.0
-        QuayPrecision.QUAY_PRECISION_UNSPECIFIED -> .25
-        else -> null
-    }
-}
-
-/**
- * Many bus bays have no number. Use the surveyed timetable point (`at`) as in the station router. The graph node itself
- * may be some distance away on the pavement. Never substitute a station centroid.
- */
-internal fun Station3D.Model.unnumberedStop(q: Quay): Station3D.Stop? {
-    val tolerance = q.bayTolerance() ?: return null
-    val uic = q.stationUic() ?: return null
-    val point = toLocal(q.pos.lat, q.pos.lon)
-    return stops.singleOrNull {
-        it.uic == uic &&
-            it.ref.isEmpty() &&
-            it.at != null &&
-            (it.at - point).length <= tolerance &&
-            (!q.hasLevel() || abs(q.level - it.level) < .01)
-    }
-}
-
-/**
- * Pass each end separately to the 3D viewer. Two different stops can share a concourse, but their platform labels are
- * only unique per UIC.
- */
-fun Quay.stationPoint(): StationPoint? {
-    stationRef()?.let {
-        return StationPoint.Platform(it.ref, it.uic, it.sector)
-    }
-    if (stationUic() == null || bayTolerance() == null || stationName.isBlank()) return null
-    return StationPoint.Coordinate(
-        pos.lat,
-        pos.lon,
-        level.takeIf { hasLevel() && it.isFinite() }?.toDouble(),
-        label = stationName,
+internal fun Quay.evidence(key: String? = null, outside: StationWire.Position? = null) =
+    StationWire.Evidence(
+        key = key,
+        uic = stationUic(),
+        reference = label,
+        sector = sectors,
+        edge = precision == QuayPrecision.QUAY_PRECISION_EDGE,
+        unspecified = precision == QuayPrecision.QUAY_PRECISION_UNSPECIFIED,
+        position = if (hasPos()) StationWire.Position(pos.lat, pos.lon) else null,
+        level = if (hasLevel()) level.toDouble() else null,
+        outside = outside,
     )
+
+fun Quay.stationPoint(): StationPoint? {
+    val end = StationWire.endpoint(evidence()) ?: return null
+    val uic = end.uic ?: return null
+    end.reference?.let {
+        return StationPoint.Platform(it, uic, end.sector)
+    }
+    if (end.tolerance == null || stationName.isBlank()) return null
+    val point = end.position ?: return null
+    return StationPoint.Coordinate(point.lat, point.lon, end.level, label = stationName)
 }
 
-internal fun Station3D.Model.hasEndpoint(q: Quay): Boolean =
-    when (val point = q.stationPoint()) {
-        is StationPoint.Platform -> {
-            val key = StationRouter.platformKey(point.ref)
-            stops.any { it.uic == point.uic && StationRouter.platformKey(it.ref) == key }
-        }
-        is StationPoint.Coordinate -> {
-            val stop = unnumberedStop(q)
-            val at = toLocal(point.latitude, point.longitude)
-            // The viewer takes a coordinate without a UIC, so check also for
-            // nearby bays belonging to another stop before opening the route.
-            stop != null &&
-                stops.singleOrNull {
-                    it.ref.isEmpty() && it.at != null && (it.at - at).length <= 3.0
-                } == stop
-        }
-        else -> false
-    }
+internal fun Station3D.Model.hasEndpoint(q: Quay): Boolean {
+    val end = StationWire.endpoint(q.evidence()) ?: return false
+    if (end.reference == null && q.stationName.isBlank()) return false
+    return StationRouter.prepare(this).rules.boarding(end, viewer = true) != null
+}
 
 internal suspend fun canViewTransfer(context: Context, a: Quay, b: Quay): Boolean =
     withContext(Dispatchers.Default) {

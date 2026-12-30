@@ -15,6 +15,12 @@ export const EARTH_R_M = 6371000,
   EQUATOR_M = 40075016.686,
   STATION_M_PER_DEG = { lng: 111320, lat: 110540 } as const;
 export const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+/** A place as the shared rules take it. */
+export function latLon(p: LngLat): { lat: number; lon: number };
+export function latLon(p?: LngLat | null): { lat: number; lon: number } | undefined;
+export function latLon(p?: LngLat | null) {
+  return p ? { lat: p[1], lon: p[0] } : undefined;
+}
 export const lerpLL = (a: Ll, b: Ll, t: number): LngLat => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 export const kxAt = (lat: number) => M_PER_DEG * Math.cos(lat * RAD);
 export const distM = (a: Ll, b: Ll) => Math.hypot((b[0] - a[0]) * kxAt((a[1] + b[1]) / 2), (b[1] - a[1]) * M_PER_DEG);

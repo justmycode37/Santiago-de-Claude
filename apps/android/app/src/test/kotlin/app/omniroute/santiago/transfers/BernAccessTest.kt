@@ -56,7 +56,7 @@ class BernAccessTest {
             generateSequence(File("").absoluteFile) { it.parentFile }
                 .map { File(it, "data/stations3d/bern.js") }
                 .first { it.isFile }
-        Station3D.parseModel(StationScript.parse(file.readText()))
+        StationScript.model(file.readText())
     }
 
     // Recorded public path for the street part. Omit names and changing timetable fields.

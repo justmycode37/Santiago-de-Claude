@@ -16,7 +16,6 @@ import { load, reloadNote } from './lazy.ts';
 import {
   Station3D,
   hasSolid,
-  loadScript,
   loadSolid,
   readySolid as ready,
   type Station3DEndpoint,
@@ -179,10 +178,7 @@ const loadRenderer = (): Promise<SolidModule> =>
 const loadStation = (key: string): Promise<void> =>
   isRailLayout(key)
     ? loadRailLayout(key)
-    : Promise.all([
-        loadSolid(key),
-        ...(!window.STATION3D?.[key] ? [loadScript('stations3d/' + key + '.js')] : []),
-      ]).then(() => {
+    : Promise.all([loadSolid(key), Station3D.loadData(key)]).then(() => {
         if (!window.STATION3D?.[key] || !window.STATION3D_SOLID?.[key]) throw new Error('No 3D model for ' + key);
       });
 const webgl = (): boolean => {

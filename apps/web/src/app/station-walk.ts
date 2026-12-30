@@ -4,9 +4,9 @@ import { trainSplit } from '../train-split.ts';
 import { userLngLat } from './location.ts';
 import { lineDrawn } from './quick-line.ts';
 import { stopName, stopUic, viasAt, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
-import { platformOf } from './live-vehicles.ts';
+import { transfer, type Endpoint, type Evidence } from '../station-wire.ts';
 import { dateValue } from './trip-ends.ts';
-import { bearingDeg, distKm, pathBearing } from '../geo.ts';
+import { bearingDeg, distKm, latLon, pathBearing } from '../geo.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { Station3D, stationRouter, type Station3DEndpoint } from '../station3d.ts';
@@ -26,19 +26,32 @@ const s3Key = (stop: StopCall | null | undefined) => (Station3D && stop && Stati
 const bearingOf = (a: LngLat | undefined, b: LngLat | undefined) =>
   a && b && (a[0] !== b[0] || a[1] !== b[1]) ? bearingDeg(a, b) : null;
 const occ = (n?: number) => (n === 1 || n === 2 || n === 3 ? n : null);
-const s3End = (
-  stop: StopCall,
-  at: JourneyPlatformAt | null | undefined,
-  edge = at?.edge,
-  raw = platformOf(stop),
-  ref = raw !== '–' ? raw : edge?.ref || '',
-  pos = at?.ll || (stop.quay?.pos ? ll(stop.quay.pos) : null),
-) =>
-  ({
-    ...(ref ? { stop: { uic: stopUic(stop), ref } } : {}),
-    ...(pos ? { ll: pos } : {}),
-    ...(edge?.level != null ? { level: edge.level } : {}),
-  }) as Station3DEndpoint;
+function evidence(call?: StopCall, at?: JourneyPlatformAt | null, outside?: LngLat | null): Evidence {
+  const q = call?.quay;
+  return {
+    key: s3Key(call),
+    uic: call && stopUic(call),
+    reference: q?.label,
+    sector: q?.sectors,
+    edge: q?.precision === QuayPrecision.EDGE,
+    level: q?.level,
+    position: latLon(q?.pos && ll(q.pos)),
+    mappedRef: at?.edge?.ref,
+    mappedLevel: at?.edge?.level,
+    mapped: latLon(at?.ll),
+    outside: latLon(outside),
+  };
+}
+function selected(end: Endpoint, label?: string): Station3DEndpoint {
+  const p = end.position;
+  return {
+    ...(end.reference && { stop: { uic: end.uic, ref: end.reference + (end.sector ?? '') } }),
+    ...(p && { ll: [p.lon, p.lat] }),
+    ...(end.spot && { spot: true }),
+    ...(end.level != null && { level: end.level }),
+    ...(end.outside && label && { label }),
+  } as Station3DEndpoint;
+}
 function trainChain(ride: JourneyRideStep): JourneyRideStep[] {
   const steps = journey.steps,
     i = steps.indexOf(ride),
@@ -139,8 +152,6 @@ function s3Ride(
   train.chain = chain && chain.length > 1 && chain.every(Boolean) ? (chain as Station3DTrain[]) : null;
   return train;
 }
-type Source = 'outside' | 'position' | 'platform' | 'spot';
-type Selection = { key: string; from: Source; to: Source };
 type Core = StationWalkPlan & { boarding: boolean; alighting: boolean };
 
 export function s3Plan(st: JourneyStep, planned = false): StationWalkPlan | null {
@@ -158,47 +169,37 @@ function s3Core(st: JourneyStep, planned = false): Core | null {
   const change = st.type === 'change',
     a = change ? st.prev.to : st.next ? undefined : st.from?.to,
     b = st.next?.from,
-    off = a && s3End(a, st.prevRide?.arrAt),
-    on = b && s3End(b, st.nextRide?.depAt),
     origin = planned && st.engineWalks?.[0]?.from?.pos,
-    here = searchState.tripStart || st.via ? null : planned ? (origin ? ll(origin) : null) : userLngLat,
-    start = change ? st.points[0] : here || st.lines[0]?.[0],
-    goal = change
-      ? st.points[1]
-      : (st.via === 'to' ? viasAt(st)[0]?.lngLat || st.toLL : journey.dest?.lngLat) || st.lines.at(-1)?.at(-1);
-  const facts = (call: StopCall | undefined, point: Station3DEndpoint | undefined, outside?: LngLat | null) => ({
-    key: s3Key(call),
-    platform: !!point?.stop,
-    position: !!point?.ll,
-    edge: call?.quay?.precision === QuayPrecision.EDGE,
-    outside: !!outside,
-  });
-  const choice = rulesNow()?.<Selection | null>('ways', {
-    transfer: { from: facts(a, off, start), to: facts(b, on, goal) },
+    user = planned ? (origin ? ll(origin) : null) : userLngLat,
+    goal = st.via === 'to' ? viasAt(st)[0]?.lngLat || st.toLL : journey.dest?.lngLat;
+  const rules = rulesNow();
+  if (!rules) return null;
+  const choice = transfer(rules, {
+    change,
+    chosen: !!searchState.tripStart,
+    via: !!st.via,
+    user: latLon(user),
+    destination: latLon(goal),
+    from: evidence(a, st.prevRide?.arrAt, change ? st.points[0] : st.lines[0]?.[0]),
+    to: evidence(b, st.nextRide?.depAt, change ? st.points[1] : st.lines.at(-1)?.at(-1)),
   });
   if (!choice) return null;
-  function selected(
-    source: Source,
-    point: Station3DEndpoint | undefined,
-    ll: LngLat | null | undefined,
-    label?: string,
-  ) {
-    if (source === 'outside') return ll ? { ll, ...(label && { label }) } : null;
-    return source === 'spot' && point?.stop ? { ...point, spot: true } : point;
-  }
   const startLabel = change
     ? stopName(st.prev.to)
-    : start && on?.ll && distKm(start, on.ll) > S3_NEAR_KM
+    : choice.wayIn
       ? 'the way in'
-      : here
+      : choice.here
         ? undefined
         : st.via
           ? viasAt(st)[0]?.title || 'Via'
           : 'the start';
-  const from = selected(choice.from, off, start, startLabel),
-    to = selected(choice.to, on, goal, change ? stopName(st.next.from) : st.toName);
-  if (!from || !to) return null;
-  return { key: choice.key, from, to, boarding: choice.to !== 'outside', alighting: choice.from !== 'outside' };
+  return {
+    key: choice.key,
+    from: selected(choice.from, startLabel),
+    to: selected(choice.to, change ? stopName(st.next.from) : st.toName),
+    boarding: !choice.to.outside,
+    alighting: !choice.from.outside,
+  };
 }
 export const s3Prefs = (st: JourneyStep | null | undefined) => ({
   ...SETTINGS.journey(),

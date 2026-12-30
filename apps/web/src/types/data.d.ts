@@ -109,6 +109,7 @@ interface StationNotice {
   until?: string;
 }
 interface StationLevel {
+  number?: number;
   id: number;
   z: number;
   name: string;
@@ -329,4 +330,3 @@ interface StationSolid {
   av?: StationSolidAv;
 }
 declare var STATION3D_SOLID: Record<string, StationSolid> | undefined;
-declare var SOLID_READY: Promise<string>;

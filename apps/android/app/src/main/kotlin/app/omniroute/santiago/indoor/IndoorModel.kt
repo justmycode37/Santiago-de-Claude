@@ -2,12 +2,6 @@ package app.omniroute.santiago.indoor
 
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.XY
-import app.omniroute.santiago.stations.list
-import app.omniroute.santiago.stations.loose
-import app.omniroute.santiago.stations.num
-import app.omniroute.santiago.stations.obj
-import app.omniroute.santiago.stations.str
-import app.omniroute.santiago.stations.xy
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -18,10 +12,9 @@ import kotlin.math.max
  * indexes the walkable graph and projects positions onto paths.
  *
  * Heights come only from the model's `levels[].z` (piecewise linear, as `Station3D.height`); nothing here guesses a
- * height or depth the model does not give. The web model's per-level height uncertainty (`sh`) is not in the Android
- * model, so every level gets the web default of ±0.5 m.
+ * height or depth the model does not give. Missing height uncertainty defaults to ±0.5 m.
  */
-class IndoorModel private constructor(val raw: Station3D.Model, day: String, props: List<Prop>) {
+class IndoorModel private constructor(val raw: Station3D.Model, day: String) {
     /** A floor: OSM level id, metres above level 0 (from the model), ± metres, name. */
     data class Level(val id: Double, val h: Double, val sh: Double, val name: String)
 
@@ -47,21 +40,11 @@ class IndoorModel private constructor(val raw: Station3D.Model, day: String, pro
         val group: String? = null,
     )
 
-    /** A `props` entry of the model script (sector signs, clocks, ticket machines, meeting points). */
-    data class Prop(
-        val kind: String,
-        val xy: XY,
-        val level: Double,
-        val ref: String = "",
-        val name: String = "",
-        val mount: String = "",
-    )
-
     val key: String = raw.key
     val levels: List<Level> =
         raw.levels
             .sortedBy { it.id }
-            .map { Level(it.id, it.z, 0.5, it.name) }
+            .map { Level(it.id, it.z, it.sh ?: 0.5, it.name) }
             .ifEmpty { listOf(Level(0.0, 0.0, 0.5, "")) }
 
     val n: Int = raw.graph.nodes.size
@@ -119,7 +102,7 @@ class IndoorModel private constructor(val raw: Station3D.Model, day: String, pro
             ebear[e] = (Math.toDegrees(atan2(dx, dy)) + 360.0) % 360.0
         }
         bbox = if (n == 0) doubleArrayOf(0.0, 0.0, 0.0, 0.0) else doubleArrayOf(x.min(), y.min(), x.max(), y.max())
-        landmarks = landmarksOf(day, props)
+        landmarks = landmarksOf(day, raw.props)
     }
 
     /**
@@ -146,7 +129,7 @@ class IndoorModel private constructor(val raw: Station3D.Model, day: String, pro
         hypot(max(max(bbox[0] - px, 0.0), px - bbox[2]), max(max(bbox[1] - py, 0.0), py - bbox[3]))
 
     // What a sign can name, each on its floor (as landmarksOf in indoorloc.ts)
-    private fun landmarksOf(day: String, props: List<Prop>): List<Landmark> {
+    private fun landmarksOf(day: String, props: List<Station3D.Prop>): List<Landmark> {
         val res = ArrayList<Landmark>()
         val m = raw
         val stopLevel = HashMap<String, Double>()
@@ -162,8 +145,8 @@ class IndoorModel private constructor(val raw: Station3D.Model, day: String, pro
                 p.xy.x,
                 p.xy.y,
                 LandmarkKind.SECTOR,
-                "${p.ref}:${p.name.filter { it.isLetter() && it.code < 128 }}",
-                p.mount,
+                "${p.ref.orEmpty()}:${p.name.orEmpty().filter { it.isLetter() && it.code < 128 }}",
+                p.mount.orEmpty(),
             ),
         )
         if (signs.isEmpty())
@@ -209,7 +192,7 @@ class IndoorModel private constructor(val raw: Station3D.Model, day: String, pro
         for (p in m.pois) if (p.name.isNotEmpty())
             res.add(Landmark(floorOf(p.level), p.xy.x, p.xy.y, LandmarkKind.AMENITY, p.name, p.kind))
         for (p in props) if (p.kind == "clock" || p.kind == "ticket-machine" || p.kind == "meeting-point")
-            res.add(Landmark(floorOf(p.level), p.xy.x, p.xy.y, LandmarkKind.PROP, p.name, p.kind))
+            res.add(Landmark(floorOf(p.level), p.xy.x, p.xy.y, LandmarkKind.PROP, p.name.orEmpty(), p.kind))
         return res
     }
 
@@ -226,30 +209,7 @@ class IndoorModel private constructor(val raw: Station3D.Model, day: String, pro
         const val F_NOT_STEPFREE = 4
         const val F_OUTDOOR = 8
 
-        /**
-         * The model for the filter; [props] from [propsOf] (sector signs: their mounted positions, else sector centres
-         * are used).
-         */
-        fun of(model: Station3D.Model, day: String, props: List<Prop> = emptyList()): IndoorModel =
-            IndoorModel(model, day, props)
-
-        /** The `props` of a parsed model script (`StationScript.parse`), which `Station3D.Model` does not keep. */
-        fun propsOf(v: Any?): List<Prop> =
-            v.obj()
-                ?.get("props")
-                .list()
-                .mapNotNull { it.obj() }
-                .mapNotNull { p ->
-                    val xy = p["xy"].xy() ?: return@mapNotNull null
-                    Prop(
-                        p.str("kind") ?: "",
-                        xy,
-                        p.num("level") ?: 0.0,
-                        p.loose("ref") ?: "",
-                        p.loose("name") ?: "",
-                        p.str("mount") ?: "",
-                    )
-                }
+        fun of(model: Station3D.Model, day: String): IndoorModel = IndoorModel(model, day)
 
         internal fun centre(ring: List<XY>): XY {
             var a = 0.0

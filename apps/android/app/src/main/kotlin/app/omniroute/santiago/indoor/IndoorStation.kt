@@ -1,6 +1,5 @@
 package app.omniroute.santiago.indoor
 
-import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -37,9 +36,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.omniroute.santiago.stations.Station3D
-import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.stations.StationRouter
-import app.omniroute.santiago.stations.StationScript
 import app.omniroute.santiago.ui.tr
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -121,34 +118,6 @@ class IndoorStation internal constructor(val session: IndoorSession) {
         synchronized(lock) { session.gap(now(), dtMs) }
         refresh()
     }
-
-    companion object {
-        private val propsCache = LinkedHashMap<String, List<IndoorModel.Prop>>()
-
-        /** The model script's `props` (sector signs): `Station3D.Model` does not keep them. Empty when unreadable. */
-        internal fun props(context: Context, key: String): List<IndoorModel.Prop> {
-            synchronized(propsCache) { propsCache[key] }
-                ?.let {
-                    return it
-                }
-            var res = emptyList<IndoorModel.Prop>()
-            for (dir in StationCatalog.assetDirs) {
-                val text =
-                    try {
-                        context.assets.open("$dir/$key.js").use { it.readBytes().toString(Charsets.UTF_8) }
-                    } catch (_: java.io.IOException) {
-                        continue
-                    }
-                res = runCatching { IndoorModel.propsOf(StationScript.parse(text)) }.getOrDefault(emptyList())
-                break
-            }
-            synchronized(propsCache) {
-                propsCache[key] = res
-                while (propsCache.size > 3) propsCache.remove(propsCache.keys.first())
-            }
-            return res
-        }
-    }
 }
 
 /**
@@ -172,8 +141,7 @@ fun rememberIndoorStation(model: Station3D.Model?, key: String?, day: String?): 
                 // Take ownership before switching back to Main so cancellation cannot leak a filter.
                 if (loaded == null)
                     withContext(Dispatchers.Default) {
-                        val props = IndoorStation.props(context, key)
-                        loaded = IndoorSession(IndoorModel.of(model, date, props))
+                        loaded = IndoorSession(IndoorModel.of(model, date))
                     }
                 val ready = loaded?.takeIf { it.filter.available } ?: return@repeatOnLifecycle
                 station = IndoorStation(ready).also { it.refresh() }

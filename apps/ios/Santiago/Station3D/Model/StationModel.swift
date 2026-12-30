@@ -36,7 +36,6 @@ nonisolated enum Station3D {
             self.from = from; self.until = until; self.note = note
         }
 
-
         /// Whether it is closed on `day` ("YYYY-MM-DD").
         func active(on day: String) -> Bool {
             let f = Closure.validDay(from), u = Closure.validDay(until)
@@ -319,7 +318,6 @@ nonisolated enum Station3D {
             self.sectors = sectors; self.sectorSpans = sectorSpans; self.entrances = entrances; pois = []; self
                 .graph = graph
         }
-
 
         private static func extent(of pts: [XY]) -> SIMD4<Double> {
             guard let f = pts.first else { return SIMD4(-50, -50, 50, 50) }

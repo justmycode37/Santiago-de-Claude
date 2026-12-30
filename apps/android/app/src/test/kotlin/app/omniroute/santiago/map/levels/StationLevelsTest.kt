@@ -40,8 +40,7 @@ class StationLevelsTest {
     @get:org.junit.Rule val identityRules = app.omniroute.santiago.kante.SharedRules.use()
 
     private fun fixtureModelAndSolid(): Pair<Station3D.Model, StationSolid> {
-        val parsed = StationScript.parse(StationFixture.SCRIPT)
-        val model = Station3D.parseModel(parsed)
+        val model = StationScript.model(StationFixture.SCRIPT)
         val slabs =
             model.areas
                 .filter { it.kind == Station3D.AreaKind.FLOOR || it.kind == Station3D.AreaKind.PLATFORM }

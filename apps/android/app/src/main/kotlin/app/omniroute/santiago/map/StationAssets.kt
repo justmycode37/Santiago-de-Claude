@@ -1,6 +1,7 @@
 package app.omniroute.santiago.map
 
 import android.content.res.AssetManager
+import app.omniroute.santiago.kante.StationWire.Format
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.stations.StationScript
@@ -112,9 +113,12 @@ internal class StationAssets(
             if (rail) {
                 val uic = key.removePrefix("rail-")
                 if (layouts == null) return@optionalAsset null
-                data("stations3d/$layouts/$uic.json")?.getJSONObject("stations")?.getJSONObject(uic)
-            } else data("stations3d/$key.solid.js")
-        if (model == null) return@optionalAsset null
+                val raw = read("stations3d/$layouts/$uic.json") ?: return@optionalAsset null
+                JSONObject(StationScript.payload(raw, Format.LAYOUT, uic)).getJSONObject("solid")
+            } else {
+                val raw = read("stations3d/$key.solid.js") ?: return@optionalAsset null
+                JSONObject(StationScript.payload(raw, Format.SOLID, key))
+            }
         val anchor = model.getJSONArray("origin")
         val origin = StationFrame(anchor.getDouble(0), anchor.getDouble(1))
         require(origin.longitude in 4.0..13.0 && origin.latitude in 44.0..49.0)

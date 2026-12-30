@@ -25,7 +25,7 @@ import org.junit.Test
 class IndoorTest {
     @get:org.junit.Rule val sharedRules = app.omniroute.santiago.kante.SharedRules.use()
 
-    private val raw: Station3D.Model by lazy { Station3D.parseModel(StationScript.parse(StationFixture.SCRIPT)) }
+    private val raw: Station3D.Model by lazy { StationScript.model(StationFixture.SCRIPT) }
     private val m: IndoorModel by lazy { IndoorModel.of(raw, "2026-12-16") }
 
     private val sessions = mutableListOf<java.io.Closeable>()
@@ -181,6 +181,7 @@ class IndoorTest {
 
     @Test
     fun missingModuleNeverPlacesYou() {
+        assertTrue(m.levels.isNotEmpty()) // The survey was loaded while the module was still available.
         val original = Rules.forTests
         try {
             Rules.forTests = { null }

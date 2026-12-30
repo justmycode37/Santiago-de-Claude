@@ -37,12 +37,12 @@ nonisolated enum StationLayout {
         }
     }
 
+    private struct Pair: Decodable {
+        var model: Station3D.Model
+        var solid: Station3D.Solid
+    }
     static func decode(_ data: Data, uic: String) throws -> (Station3D.Model, Station3D.Solid) {
-        struct Layout: Decodable {
-            var model: Station3D.Model
-            var solid: Station3D.Solid
-        }
-        let layout = try StationScriptPayload.decode(Layout.self, from: data, key: uic, kind: .layout)
+        let layout = try StationScriptPayload.decode(Pair.self, from: data, key: uic, kind: .layout)
         return (layout.model, layout.solid)
     }
 }

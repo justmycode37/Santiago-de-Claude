@@ -38,6 +38,7 @@ class StationArchitectureTest {
             window.STATION3D = {"test": {
               "key": "test",
               "name": "Test HB",
+              "origin": [7.5, 47],
               "layoutNote": "schematic",
               "levels": [{"id": -0.0, "z": 0.0, "name": "Ground"}, {"id": -1, "z": -4.8, "name": "Passage"}],
               "graph": {
@@ -61,8 +62,8 @@ class StationArchitectureTest {
             }};
             """
                 .trimIndent()
-        val parsed = StationScript.parse(script).obj()!!["test"]
-        val model = Station3D.parseModel(parsed)
+        val model =
+            StationScript.model(org.json.JSONObject(StationScript.payload(script)).getJSONObject("test").toString())
         assertEquals("schematic", model.layoutNote)
         // -0.0 must canonicalize to +0.0 so boxed Double Map/Set lookups match 0.0
         val lv0 = model.levels.first { it.id == 0.0 }.id
@@ -117,7 +118,8 @@ class StationArchitectureTest {
             }};
             """
                 .trimIndent()
-        val solid = StationSolid.parse(StationScript.parse(script).obj()!!["lay"])
+        val solid =
+            StationScript.solid(org.json.JSONObject(StationScript.payload(script)).getJSONObject("lay").toString())
         assertEquals(0.7, solid.trackBedDepths[-4.0]!!, 1e-9)
         assertEquals(0.9, solid.trackBedDepths[0.0]!!, 1e-9)
         assertEquals(1, solid.shell[0].holes.size) // 2-point degenerate hole dropped
@@ -1009,8 +1011,8 @@ class StationArchitectureTest {
             val jsFile = File(dir, "$key.js")
             val solidFile = File(dir, "$key.solid.js")
             if (!jsFile.isFile || !solidFile.isFile) continue
-            val model = Station3D.parseModel(StationScript.parse(jsFile.readText()))
-            val solid = StationSolid.parse(StationScript.parse(solidFile.readText()))
+            val model = StationScript.model(jsFile.readText())
+            val solid = StationScript.solid(solidFile.readText())
             if (key == "bern") {
                 assertTrue("Bern must parse swissBUILDINGS3D shellMesh entries", model.shellMesh.isNotEmpty())
             }

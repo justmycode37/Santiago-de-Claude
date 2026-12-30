@@ -1,7 +1,7 @@
 // A station whose levels can be looked at on the map, ready to be drawn: made once from the station's model, in a worker (worker.ts), after the iPhone's LevelScene.swift.
 // Everything is in metres round the model's origin as the map measures them, and over the station's level 0.
 import { platformKey } from '../../station-identity.ts';
-import { LEVEL_NUMBERS, MEASURED, offered, placed, Plan } from './plan.ts';
+import { MEASURED, offered, placed, Plan } from './plan.ts';
 import { levelMesh, type Floor } from './mesh.ts';
 import { leadOut, type Rail } from './rails.ts';
 import { levelName, signed, signsOf, trainStops, type Sign } from './signs.ts';
@@ -131,7 +131,6 @@ export function sceneOf(from: StationModel, own: StationSolid, cell?: number): S
     stops: [...new Set(model.stops.filter((s) => s.mode === 'train').map((s) => s.uic))],
   };
 }
-export const isNumbered = (key: string) => key in LEVEL_NUMBERS;
 type XY = [number, number];
 
 // Asked on the page

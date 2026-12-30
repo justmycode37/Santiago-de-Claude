@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 #[serde(rename_all = "camelCase")]
 pub enum Question {
     File(Asset),
-    Numbers(bool),
+    Numbers(String),
+    Endpoint(Evidence),
     Transfer(Box<Transfer>),
     Link(Link),
 }
@@ -62,7 +63,7 @@ impl Position {
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-struct Evidence {
+pub struct Evidence {
     key: Option<String>,
     uic: Option<String>,
     reference: Option<String>,
@@ -70,6 +71,7 @@ struct Evidence {
     position: Option<Position>,
     level: Option<f64>,
     edge: bool,
+    unspecified: bool,
     mapped_ref: Option<String>,
     mapped: Option<Position>,
     mapped_level: Option<f64>,
@@ -100,6 +102,7 @@ struct Endpoint {
     position: Option<Position>,
     level: Option<f64>,
     spot: bool,
+    tolerance: Option<f64>,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
@@ -125,10 +128,18 @@ impl Evidence {
                 position: Some(self.outside?),
                 level: None,
                 spot: false,
+                tolerance: None,
             });
         }
+        self.inside()
+    }
+    fn inside(self) -> Option<Endpoint> {
         let valid = |s: &String| !platform_key(s).is_empty();
-        let reference = self.reference.filter(valid).or_else(|| self.mapped_ref.filter(valid));
+        let bay = matches!(self.reference.as_deref().unwrap_or_default().trim(), "" | "-" | "–" | "—");
+        let own = self.reference.filter(valid);
+        // The sectors belong to the timetable's platform, not to a nearby mapped edge.
+        let sector = self.sector.filter(|s| own.is_some() && !s.trim().is_empty());
+        let reference = own.or_else(|| self.mapped_ref.filter(valid));
         let position = self.mapped.or(self.position);
         if reference.is_none() && position.is_none() {
             return None;
@@ -136,9 +147,20 @@ impl Evidence {
         Some(Endpoint {
             outside: false,
             uic: self.uic,
+            tolerance: if reference.is_none() && bay && self.position.is_some() {
+                if self.edge {
+                    Some(3.)
+                } else if self.unspecified {
+                    Some(0.25)
+                } else {
+                    None
+                }
+            } else {
+                None
+            },
             spot: reference.is_some() && self.edge && position.is_some(),
             reference,
-            sector: self.sector.filter(|s| !s.trim().is_empty()),
+            sector,
             position,
             level: self.mapped_level.or(self.level),
         })
@@ -196,7 +218,8 @@ impl Question {
     pub fn answer(self) -> Result<Value, String> {
         Ok(match self {
             Self::File(f) => json!(f.read()?),
-            Self::Numbers(all) => json!(if all { file::numbering() } else { json!({}) }.to_string()),
+            Self::Numbers(key) => json!(file::numbering().get(key).cloned().unwrap_or_else(|| json!({})).to_string()),
+            Self::Endpoint(e) => crate::json(e.inside()),
             Self::Transfer(t) => crate::json(t.select()),
             Self::Link(l) => crate::json(l.assemble()),
         })
@@ -208,6 +231,90 @@ pub fn schema() -> Value {
     use schemars::schema_for;
     json!({"intent":schema_for!(Question),"actions":{
         "file":schema_for!(String),"numbers":schema_for!(String),
-        "transfer":schema_for!(Option<Selected>),"link":schema_for!(Street)
+        "endpoint":schema_for!(Option<Endpoint>),"transfer":schema_for!(Option<Selected>),"link":schema_for!(Street)
     }})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn ask(v: Value) -> Value {
+        serde_json::from_value::<Question>(v).unwrap().answer().unwrap()
+    }
+    const BERN: [f64; 2] = [46.9488, 7.4391];
+    fn at(metres: f64) -> Value {
+        json!({"lat": BERN[0] + metres / 111_195., "lon": BERN[1]})
+    }
+
+    #[test]
+    fn a_transfer_uses_one_graph_and_only_edge_positions_pin_a_platform() {
+        let pick = |from: &Value, to: &Value| ask(json!({"transfer":{"from":from,"to":to,"change":true}}));
+        let platform = json!({"key":"bern","uic":"8507000","reference":"7","position":at(0.)});
+        let spot = json!({"key":"bern","uic":"8507000","reference":"8","sector":"A","position":at(0.),"edge":true});
+        let bay = json!({"key":"bern","reference":"–","position":at(0.)});
+        let outside = json!({"outside":at(900.)});
+        let r = pick(&spot, &platform);
+        assert_eq!((&r["key"], &r["from"]["spot"], &r["to"]["spot"]), (&json!("bern"), &json!(true), &json!(false)));
+        assert_eq!((&r["from"]["reference"], &r["from"]["sector"]), (&json!("8"), &json!("A")));
+        let r = pick(&outside, &bay);
+        assert_eq!((&r["from"]["outside"], &r["to"]["outside"]), (&json!(true), &json!(false)));
+        assert_eq!((&r["from"]["position"], &r["to"]["reference"]), (&at(900.), &Value::Null));
+        // The graph used to board wins. The other stop is then only a street point.
+        let tram = json!({"key":"tram","reference":"1","outside":at(300.)});
+        let r = pick(&tram, &spot);
+        assert_eq!(
+            (&r["key"], &r["from"]["outside"], &r["from"]["reference"]),
+            (&json!("bern"), &json!(true), &Value::Null)
+        );
+        assert!(pick(&platform, &json!({"key":"tram","reference":"1"})).is_null());
+        assert!(pick(&outside, &outside).is_null());
+        assert!(pick(&outside, &json!({"key":"bern"})).is_null());
+    }
+
+    #[test]
+    fn a_walk_starts_with_the_user_unless_a_start_was_chosen() {
+        let go = |more: Value| {
+            let mut t = json!({"user":at(700.),"destination":at(-50.),
+                "from":{"outside":at(100.)},"to":{"key":"bern","reference":"7","position":at(0.)}});
+            t.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            let r = ask(json!({ "transfer": t }));
+            (r["from"]["position"].clone(), r["here"] == true, r["wayIn"] == true)
+        };
+        assert_eq!(go(json!({})), (at(700.), true, true));
+        assert_eq!(go(json!({"user":at(400.)})), (at(400.), true, false));
+        assert_eq!(go(json!({"chosen":true})), (at(100.), false, false));
+        assert_eq!(go(json!({"via":true})), (at(100.), false, false));
+        assert_eq!(go(json!({"change":true})), (at(100.), false, false));
+    }
+
+    #[test]
+    fn a_mapped_edge_fills_gaps_and_only_a_located_bay_can_match_without_a_number() {
+        let end = |v: Value| ask(json!({ "endpoint": v }));
+        let mapped = json!({"mappedRef":"3","mapped":at(4.),"mappedLevel":1,"level":0,"sector":"B","position":at(0.)});
+        let e = end(mapped);
+        assert_eq!((&e["reference"], &e["position"], &e["level"]), (&json!("3"), &at(4.), &json!(1.)));
+        assert!(e["sector"].is_null() && e["tolerance"].is_null());
+        assert_eq!(end(json!({"position":at(0.),"edge":true}))["tolerance"], 3.);
+        assert_eq!(end(json!({"position":at(0.),"unspecified":true}))["tolerance"], 0.25);
+        // A station centre and an unreadable label must never stand in for a bay.
+        assert!(end(json!({"position":at(0.)}))["tolerance"].is_null());
+        assert!(end(json!({"position":at(0.),"edge":true,"reference":"?"}))["tolerance"].is_null());
+        assert!(end(json!({"edge":true})).is_null());
+    }
+
+    #[test]
+    fn links_keep_doors_and_do_not_double_back_to_old_platforms() {
+        let link = |platform, place, before, edge: f64, ride: Option<f64>| {
+            let r = ask(json!({"link":{"platform":platform,"place":place,"before":before,
+                "engine":at(0.),"edge":at(edge),"ride":ride.map(at)}}));
+            (r["join"] == true, r["exact"] == true)
+        };
+        assert_eq!(link(false, false, true, 2.1, Some(4.9)), (true, false));
+        assert_eq!(link(false, false, true, 6.1, Some(5.1)), (false, true));
+        assert_eq!(link(false, false, true, 1.9, None), (false, false));
+        // The last link of a trip can carry only the door. The first one cannot.
+        assert_eq!(link(false, true, false, 0., Some(20.)), (true, false));
+        assert_eq!(link(false, true, true, 0., Some(20.)), (false, false));
+        assert_eq!(link(true, true, false, 20., None), (false, false));
+    }
 }

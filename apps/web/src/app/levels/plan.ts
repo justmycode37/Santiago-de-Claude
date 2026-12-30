@@ -5,23 +5,12 @@ import { stationArchitecture, type StationStorey } from '../../station-architect
 import { rulesNow } from '../../rules.ts';
 import { areaOf, type P, type Ring } from './field.ts';
 
-/** A floor with the number it has on the platforms' signs and in the timetable (`LEVEL_NUMBERS`). */
+/** A floor with the number it has on the platforms' signs and in the timetable. */
 export type Level = StationLevel & { number: number };
 type Track = StationSolidTrack & { line: XY[] };
 
-/** A level has one number in the whole app: the one of OpenStreetMap, which the journey planner's platforms and steps have too. The models count the floors they are built of; here is what those are
- *  called that have another number. The same as the iPhone's LevelNumbers.swift. */
-export const LEVEL_NUMBERS: Record<string, Record<number, number>> = {
-  // Löwenstrasse, Museumstrasse; the SZU's platforms, on the second level down as the passages are
-  zurich: { [-5]: -4, [-4]: -3, [-3]: -2 },
-  burgdorf: { [-2]: -1 },
-  'interlaken-west': { [-2]: -1 },
-  langenthal: { [-3]: -1, [-2]: -1 },
-  // (nobody numbers the galleries under the hill: they go on from there)
-  lugano: { [-4]: -3, [-3]: -2, [-2]: -1 },
-};
-export const numbered = (key: string, levels: readonly StationLevel[]): Level[] =>
-  [...levels].sort((a, b) => a.id - b.id).map((l) => ({ ...l, number: LEVEL_NUMBERS[key]?.[l.id] ?? l.id }));
+export const numbered = (levels: readonly StationLevel[]): Level[] =>
+  levels.map((l) => ({ ...l, number: l.number ?? l.id }));
 
 /** Stations that have a plan but no model, and whose floors' heights are known all the same: of the street above the sea, and of each floor over it, metres.
  *  (Zürich Flughafen: docs/station3d-solid.md. Some of its lifts and stairs end on −3, which is the same floor: a hand lower, so that a height still says which level it is.) */
@@ -83,7 +72,7 @@ export function placed(model: StationModel, solid: StationSolid): { model: Stati
 const LEAST = 60;
 /** The floors one can look at, the lowest first: those the model has a floor of. Fewer than two: there is nothing to choose, and no button. */
 export function offered(solid: StationSolid): Level[] {
-  const some = numbered(solid.key, solid.levels).filter(
+  const some = numbered(solid.levels).filter(
     (l) =>
       solid.slabs.reduce((s, b) => s + (b.level === l.id && b.rings.length ? Math.abs(areaOf(b.rings[0])) : 0), 0) >=
       LEAST,
@@ -121,7 +110,7 @@ export class Plan {
   constructor(model: StationModel, solid: StationSolid) {
     this.model = model;
     this.solid = solid;
-    this.levels = numbered(solid.key, solid.levels);
+    this.levels = numbered(solid.levels);
     this.bedLevels = new Map(this.levels.map((l) => [Math.round((l.z - this.bedDepth(l.id)) * 100), l.id]));
     this.trackLevels = new Set(solid.tracks.filter((t) => t.kind !== 'tram').map((t) => this.trackLevel(t)));
     const all = () => true;

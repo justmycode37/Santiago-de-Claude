@@ -1,13 +1,13 @@
 // Indoor router, rail layout loader, journey walk clipper, and place-word splitter for 3D stations (DOM-free at load).
 import { platformKey } from './station-identity.ts';
-import { rulesNow } from './rules.ts';
+import { loadRules, rulesNow } from './rules.ts';
 import { nowMs } from './now.ts';
 import { swissDate } from './swiss-time.ts';
 import { stationFrame, type Frame } from './geo.ts';
 import { cumLength, segAt } from './geom2d.ts';
 import { isRailLayout } from './station-layout.ts';
 import { askShape, walkSolid, type StationShape } from './station-shape.ts';
-import { decodeLayout, type LayoutPack } from './station-layout-decode.ts';
+import { decodeLayout, stationText } from './station-layout-decode.ts';
 export type StationRouteXY = XY | XYL;
 export type StationRouteDate = string | Date;
 export interface StationRouteStopRef {
@@ -536,7 +536,7 @@ export const StationRoute = {
 // ---------- Rail layout loader ----------
 declare const __STATION_LAYOUTS__: string | undefined;
 const LAYOUTS = typeof __STATION_LAYOUTS__ === 'string' ? __STATION_LAYOUTS__ : 'stations3d/layouts',
-  layoutPacks = new Map<string, Promise<LayoutPack>>();
+  layoutPacks = new Map<string, Promise<string>>();
 type StationStore = { STATION3D?: Record<string, StationModel>; STATION3D_SOLID?: Record<string, StationSolid> };
 const stationWin = () => ((g) => g.window || g)(globalThis as unknown as StationStore & { window?: StationStore });
 export async function loadRailLayout(key: string) {
@@ -549,18 +549,14 @@ export async function loadRailLayout(key: string) {
     layoutPacks
       .set(
         uic,
-        fetch(`${LAYOUTS}/${uic}.json`)
-          .then((r) => {
-            if (!r.ok) throw new Error('Could not load the station layout');
-            return r.json() as Promise<LayoutPack>;
-          })
-          .catch((e) => {
-            layoutPacks.delete(uic);
-            throw e;
-          }),
+        stationText(`${LAYOUTS}/${uic}.json`).catch((e) => {
+          layoutPacks.delete(uic);
+          throw e;
+        }),
       )
       .get(uic)!;
-  const { model, solid } = decodeLayout(await req, uic);
+  const [rules, text] = await Promise.all([loadRules(), req]);
+  const { model, solid } = decodeLayout(rules, text, uic);
   (win.STATION3D ||= {})[key] = model;
   (win.STATION3D_SOLID ||= {})[key] = solid;
 }

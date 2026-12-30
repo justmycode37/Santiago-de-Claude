@@ -11,9 +11,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Question {
-    Transfer(transfer::Transfer),
     Path(transfer::Path),
-    Street(transfer::Street),
     Reroute(transfer::Reroute),
     Indoor(transfer::Indoor),
     Change(Change),
@@ -56,9 +54,7 @@ pub(super) fn get(id: u64) -> Option<Arc<Model>> {
 
 pub fn answer(q: Question) -> Result<Value, String> {
     match q {
-        Question::Transfer(t) => Ok(super::json(t.select())),
         Question::Path(p) => Ok(json!(p.choice())),
-        Question::Street(s) => Ok(s.link()),
         Question::Reroute(r) => Ok(r.request()),
         Question::Indoor(i) => Ok(i.next()),
         Question::Change(c) => Ok(super::json(c.timing())),
@@ -88,6 +84,9 @@ pub fn answer(q: Question) -> Result<Value, String> {
                     Ok(r) => json!({"route":r}),
                     Err(reason) => json!({"fail":reason}),
                 },
+                "boarding" => json!({"stop":station.boarding(&from)}),
+                "entrance" => json!({"node":station.entrance_at(&from,&prefs.day)}),
+                "access" => json!({"access":station.access(&from,&prefs.day)}),
                 "resolve" => json!({"ends":station.resolve(&from,&prefs.day)}),
                 "snap" => json!({"hit":station.snap_to_graph(&from,&prefs.day)}),
                 "sectors" => json!({"times":station.sector_times(&from,&to,&prefs)}),
@@ -109,23 +108,6 @@ mod tests {
     }
 
     #[test]
-    fn transfer_selects_one_graph_and_only_edge_positions_pin_a_platform() {
-        let pick = |from: Value, to: Value| ask(json!({"transfer": {"from":from, "to":to}}));
-        let platform = json!({"key":"bern", "platform":true, "position":true});
-        let spot = json!({"key":"bern", "platform":true, "position":true, "edge":true});
-        let bay = json!({"key":"bern", "position":true});
-        let outside = json!({"outside":true});
-        assert_eq!(pick(spot.clone(), platform.clone()), json!({"key":"bern","from":"spot","to":"platform"}));
-        assert_eq!(pick(outside.clone(), bay.clone()), json!({"key":"bern","from":"outside","to":"position"}));
-        assert_eq!(pick(bay, outside.clone()), json!({"key":"bern","from":"position","to":"outside"}));
-        let other = json!({"key":"tram","platform":true,"outside":true});
-        assert_eq!(pick(other, spot), json!({"key":"bern","from":"outside","to":"spot"}));
-        assert!(pick(platform, json!({"key":"tram","platform":true})).is_null());
-        assert!(pick(outside.clone(), outside.clone()).is_null());
-        assert!(pick(outside, json!({"key":"bern"})).is_null());
-    }
-
-    #[test]
     fn partial_routes_and_unreported_barriers_do_not_replace_directions() {
         let path = |blocked, same, points, relaxed, notice| {
             ask(json!({"path": {
@@ -138,20 +120,6 @@ mod tests {
         assert_eq!(path(false, true, 2, false, false), "empty");
         assert_eq!(path(false, false, 1, false, false), "empty");
         assert_eq!(path(false, false, 2, false, false), "walk");
-    }
-
-    #[test]
-    fn links_keep_doors_and_do_not_double_back_to_old_platforms() {
-        let link = |platform, gap, place, offset| {
-            ask(json!({"street":{
-                "platform":platform,"gapM":gap,"toPlace":place,"offsetM":offset,"rideGapM":1.
-            }}))
-        };
-        assert_eq!(link(false, 2., false, 5.), json!({"join":true,"exact":false}));
-        assert_eq!(link(false, 12., false, 5.01), json!({"join":false,"exact":true}));
-        assert_eq!(link(false, 1.99, false, 0.)["join"], false);
-        assert_eq!(link(false, 0., true, 0.)["join"], true);
-        assert_eq!(link(true, 20., true, 0.)["join"], false);
     }
 
     #[test]
