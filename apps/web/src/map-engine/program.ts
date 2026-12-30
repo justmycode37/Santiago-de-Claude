@@ -9,7 +9,8 @@ export interface TileJob {
   z: number;
   x: number;
   y: number;
-  photo: boolean;
+  /** The ground, a photo, or the land's heights: the worker hands it on. */
+  what: number;
   files: (Uint8Array<ArrayBuffer> | null)[];
 }
 
@@ -32,10 +33,13 @@ export interface WebMap {
     rest: Uint8Array,
   ): void;
   pointer(kind: 0 | 1 | 2 | 3, id: number, x: number, y: number, now: number, turns: boolean): void;
-  wheel(x: number, y: number, by: number): void;
+  wheel(x: number, y: number, dx: number, dy: number, now: number, turns: boolean): void;
   camera(): Float64Array;
+  /** Metres above the sea of the ground the camera turns about; 0 while the map is flat. */
+  elevation(): number;
   go(view: Float64Array, takes: number): void;
   tilt(on: boolean): void;
+  lies(zoom: number): number;
   calm(on: boolean): void;
   events(): Fingers[];
   whole(): boolean;
@@ -44,7 +48,7 @@ export interface WebMap {
 }
 
 export interface WebTiles {
-  build(z: number, x: number, y: number, files: (Uint8Array | null)[], photo: boolean): Uint8Array<ArrayBuffer>[];
+  build(z: number, x: number, y: number, files: (Uint8Array | null)[], what: number): Uint8Array<ArrayBuffer>[];
   free(): void;
 }
 
@@ -53,6 +57,7 @@ export interface Program {
   WebMap: {
     start(
       canvas: HTMLCanvasElement,
+      upper: HTMLCanvasElement | undefined,
       style: string,
       view: Float64Array,
       width: number,

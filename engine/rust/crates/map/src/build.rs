@@ -1,7 +1,7 @@
 //! From the files of a tile to what is drawn of it. It needs nothing but the style, so it runs wherever there is time: on
 //! threads of the phone, in a worker of the browser.
 use crate::camera::TileId;
-use crate::look::{Look, LookKind};
+use crate::look::{Look, LookKind, Solid};
 use crate::mesh::{Mesh, Vertex};
 use crate::rule::{Asked, Bits, Rule, Value};
 use crate::style::{Paint, Placement, SignLook, Style};
@@ -15,6 +15,8 @@ use std::sync::Arc;
 pub struct Run {
     pub least: f32,
     pub most: f32,
+    /// It lies over the land's relief, not under it.
+    pub over: bool,
     pub from: u32,
     pub to: u32,
 }
@@ -46,9 +48,24 @@ pub struct SignKind {
     pub look: SignLook,
 }
 
+/// What of a tile a job makes: its areas, lines and signs; the pixels of a picture from the air; the metres of its land.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum What {
+    Ground,
+    Photo,
+    Land,
+}
+impl From<u8> for What {
+    fn from(n: u8) -> Self {
+        [Self::Ground, Self::Photo, Self::Land][usize::from(n.min(2))]
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 pub struct Built {
-    pub photo: Option<Vec<u8>>,
+    /// Of a photo or the land; empty: the file could not be read.
+    pub raw: Option<(What, Vec<u8>)>,
     #[serde(skip)]
     pub vertices: Vec<Vertex>,
     #[serde(skip)]
@@ -95,6 +112,18 @@ impl<T: Eq + std::hash::Hash + Clone> Numbers<T> {
     }
 }
 
+/// - `files`: of the ground one for each source, else the one there is
+pub fn make(what: What, style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
+    let file = files.first().and_then(Option::as_deref);
+    let raw = match what {
+        What::Ground => return build(style, id, files),
+        What::Photo => file.and_then(crate::photo::decode),
+        What::Land => file.and_then(|f| crate::land::decode(f, id)),
+    };
+    let raw = raw.unwrap_or_default();
+    Built { raw: Some((what, raw)), ..Default::default() }
+}
+
 /// - `files`: one for each source of the style, `None` where it has nothing there. A damaged one counts as none.
 pub fn build(style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
     let sources: Vec<Vec<tile::Layer>> = files
@@ -132,8 +161,10 @@ pub fn build(style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
                 continue;
             }
             let s = |r: &Rule| r.settle(&seen);
+            let is_line = matches!(layer.paint, Paint::Line { .. });
+            let solid = Solid::of(&layer.from, is_line, |key| seen.value(key));
             let mut look = |colour, opacity, kind| {
-                let look = Look { least: Bits(layer.least), most: Bits(layer.most), colour, opacity, kind };
+                let look = Look { least: Bits(layer.least), most: Bits(layer.most), colour, opacity, kind, solid };
                 if look.is_never_seen() {
                     None
                 } else {
@@ -220,11 +251,12 @@ pub fn build(style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
         }
         let to = mesh.indices.len() as u32;
         if to > first {
-            runs.push(Run { least: layer.least as f32, most: layer.most as f32, from: first, to });
+            let over = number >= style.relief;
+            runs.push(Run { least: layer.least as f32, most: layer.most as f32, over, from: first, to });
         }
     }
     Built {
-        photo: None,
+        raw: None,
         vertices: mesh.vertices,
         indices: mesh.indices,
         runs,

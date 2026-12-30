@@ -4,14 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { toEcef } from '../src/building-tiles.ts';
-import { GROUND, groundStyle } from '../src/app/map13-ground.ts';
+import { GROUND } from '../src/app/map13-ground.ts';
 import { CALM, HOUSES, Kept, LEAST, WINDOW, isCovered, pacer } from '../src/app/map13-pace.ts';
 import { routeLook } from '../src/app/map13-route.ts';
 import { TONES, sign13 } from '../src/app/map13-signs.ts';
 import { areaSigns13, isStreet, placeProps13, sportLayers13, sportStrength } from '../src/app/map13-sport.ts';
 import { MAP_LAYERS } from '../src/map-layers.ts';
 import { markable, twins } from '../src/app/map13-twins.ts';
-import { USUAL, asideOf, chosenFrom, pitchAt, roomFor } from '../src/app/map13-tilt.ts';
+import { asideOf, roomFor } from '../src/app/map13-tilt.ts';
 import {
   BUSH,
   FINE,
@@ -48,67 +48,13 @@ const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 group('The ground');
 test('has the colours of the iPhone app', () =>
   deepEq(GROUND, JSON.parse(read('apps/ios/Santiago/Resources/Data/Map/ground-colours.json'))));
-const layer = (id: string, type: string, source: string, paint: object, more: object = {}) =>
-  ({ id, type, source: 's', 'source-layer': source, paint, ...more }) as unknown as LayerSpecification;
-const BASE = {
-  version: 8,
-  sources: { s: { type: 'vector', tiles: ['x'] } },
-  layers: [
-    { id: 'background', type: 'background', paint: { 'background-color': '#abcdef' } },
-    layer(
-      'public_transport',
-      'line',
-      'transportation',
-      { 'line-color': '#ff0000' },
-      { filter: ['all', ['in', 'class', 'rail', 'transit']] },
-    ),
-    layer('building', 'fill', 'building', { 'fill-color': '#c0a0ff' }),
-    layer('something_new', 'fill', 'x', { 'fill-color': '#ff0000' }),
-  ],
-} as StyleSpecification;
-test('leaves no colour of its own: no red railways, no lilac houses, and what is new keeps only its light', () => {
-  for (const dark of [false, true]) {
-    const layers = groundStyle(BASE, dark).layers,
-      of = (id: string) => layers.find((l) => l.id === id)!.paint as Record<string, unknown>;
-    eq(of('background')['background-color'], dark ? GROUND.ground[1] : '#f1f1f1', 'light: the colour, a little sunlit');
-    assert(
-      JSON.stringify(of('building')).includes(dark ? GROUND.house[1] : '#e3e3e3') &&
-        !/ff0000|c0a0ff/.test(JSON.stringify(layers)),
-      JSON.stringify(layers),
-    );
-  }
-});
-test('tracks are beds with rails near by; a filter of the old form stays one (the two forms may not be mixed)', () => {
-  const layers = groundStyle(BASE, false).layers,
-    bed = layers.find((l) => l.id === 'public_transport-bed') as { filter?: unknown[] };
-  deepEq(bed.filter, ['all', ['in', 'class', 'rail', 'transit'], ['==', 'class', 'rail']]);
-  assert(['-rails', '-gap', '-other'].every((e) => layers.some((l) => l.id === 'public_transport' + e)));
-});
-test('rock and tunnel opacity follows zoom and theme', () => {
-  const more = [
-    layer('hachure', 'fill', 'hachure', { 'fill-color': '#ff0000', 'fill-opacity': 1 }),
-    layer('tunnel_road', 'line', 'x', { 'line-color': '#ff0000' }),
-  ];
-  for (const dark of [false, true]) {
-    const [rock, tunnel] = ['hachure', 'tunnel_road'].map(
-      (id) =>
-        groundStyle({ ...BASE, layers: [...BASE.layers, ...more] }, dark).layers.find((l) => l.id === id)!
-          .paint as Record<string, unknown[]>,
-    );
-    deepEq(rock['fill-opacity'].slice(3, 9), dark ? [10, 0, 12, 0.1, 15, 0.2] : [10, 0.05, 12, 0.15, 14, 0.25]);
-    deepEq(tunnel['line-opacity'].slice(3), [11, 0.7, 13, 0.5, 15, 0.3, 16.5, 0.2]);
-  }
-});
-test("the shade at the houses' feet lies under them and has one opacity for all of its lines", () => {
-  const layers = groundStyle(BASE, false).layers,
-    at = layers.findIndex((l) => l.id === 'building_shadow'),
-    paint = layers[at].paint as Record<string, unknown>;
-  assert(at >= 0 && layers[at + 1].id === 'building' && 'line-layer-opacity' in paint && !('line-opacity' in paint));
-});
-test('the style that was fetched is left as it is', () => {
-  const before = JSON.stringify(BASE);
-  groundStyle(BASE, true);
-  eq(JSON.stringify(BASE), before);
+test('the native overlay template contains no ground paint or raster map', () => {
+  const template = JSON.parse(read('shared/map-overlays.json')) as StyleSpecification;
+  deepEq(
+    template.layers.map((l) => l.id),
+    ['transport-query'],
+  );
+  eq((template.layers[0].paint as Record<string, unknown>)['line-opacity'], 0);
 });
 test('its stylesheet touches nothing without the switch', () => {
   const css = read('apps/web/styles/map13.css')
@@ -199,11 +145,6 @@ test('platforms, level changes, arrows and pins render for both themes, unknown 
 });
 
 group('How the map lies');
-test('flat over the country, across the land near by, and back to what was chosen', () => {
-  deepEq([pitchAt(8), pitchAt(11.5), pitchAt(14), pitchAt(18)], [0, 0, USUAL, USUAL]);
-  near(chosenFrom(pitchAt(13, 55), 13)!, 55, 1e-9);
-  deepEq([chosenFrom(3, 16), chosenFrom(30, 11.6)], [null, USUAL]);
-});
 test('what fits a flat map is a little further off on a tilted one', () => {
   eq(roomFor(100, 100, 0, 800), 0);
   assert(roomFor(100, 200, 45, 800) < 0);

@@ -12,7 +12,53 @@ pub struct Look {
     pub colour: Rule,
     pub opacity: Rule,
     pub kind: LookKind,
+    pub solid: Solid,
 }
+
+/// What of the flat ground is in the way where the same thing stands on it in 3D.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Solid {
+    #[default]
+    Never,
+    Bridge,
+    /// The edge of a house's plan.
+    House,
+}
+impl Solid {
+    /// The classes of roads and railways whose bridges are built in 3D.
+    pub fn of(from: &str, is_line: bool, value: impl Fn(&str) -> Option<Value>) -> Self {
+        let is =
+            |key: &str, all: &[&str]| value(key).as_ref().and_then(Value::as_text).is_some_and(|v| all.contains(&v));
+        match from {
+            "building" if is_line => Self::House,
+            "transportation" if is("brunnel", &["bridge"]) && is("class", &CLASSES) => Self::Bridge,
+            _ => Self::Never,
+        }
+    }
+    /// How much of it is left. - `bridges`: they stand there; `land`: the map lies on it, with its houses
+    fn left(self, zoom: f64, bridges: bool, land: bool) -> f32 {
+        match self {
+            Self::Bridge if bridges => 0.,
+            Self::House if land => ((15.5 - zoom) * 2.).clamp(0., 1.) as f32,
+            _ => 1.,
+        }
+    }
+}
+const CLASSES: [&str; 13] = [
+    "rail",
+    "transit",
+    "motorway",
+    "trunk",
+    "primary",
+    "secondary",
+    "tertiary",
+    "minor",
+    "service",
+    "busway",
+    "track",
+    "path",
+    "footway",
+];
 
 // (there are some hundreds, all in one list: nothing to gain from a box)
 #[allow(clippy::large_enum_variant)]
@@ -46,12 +92,12 @@ impl Look {
             }
     }
 
-    pub fn row(&self, zoom: f64, sprite: &Sprite) -> Row {
+    pub fn row(&self, zoom: f64, sprite: &Sprite, bridges: bool, land: bool) -> Row {
         let mut row = Row::default();
         if zoom < self.least.0 || zoom >= self.most.0 {
             return row;
         }
-        let opacity = number(&self.opacity, zoom).clamp(0., 1.);
+        let opacity = number(&self.opacity, zoom).clamp(0., 1.) * self.solid.left(zoom, bridges, land);
         let colour = self.colour.at(zoom).as_colour().unwrap_or([0.; 4]);
         row[0] = colour.map(|c| c * opacity);
         // How much larger the ground is than at the whole zoom below: what lies on it as a pattern grows along.

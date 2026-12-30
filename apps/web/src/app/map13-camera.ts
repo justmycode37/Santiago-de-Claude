@@ -1,19 +1,17 @@
 // The new look's camera (?look=13): the map lies tilted wherever it is near enough. For the app's code `pitch: 0` is "how the map lies", as on the iPhone:
-// flat with 3D off, else as map13-tilt.ts has it. Who follows a trip has the camera for itself (follow-cam.ts).
+// flat with 3D off, else as the engine has it (engine/rust/crates/map/src/touch.rs). Who follows a trip has the camera for itself (follow-cam.ts).
 import { LngLat, type CameraOptions } from 'maplibre-gl';
 import type { Ll } from '../geo.ts';
 import { flagKey } from '../store.ts';
-import { followCamOn, onDoubleTap, toggleMapTilt } from './follow-cam.ts';
-import { map } from './map.ts';
-import * as TURN from './map13-turn.ts';
-import { USUAL, asideOf, chosenFrom, pitchAt, roomFor } from './map13-tilt.ts';
+import { followCamOn } from './follow-cam.ts';
+import { engine, map, onTilted } from './map.ts';
+import { asideOf, roomFor } from './map13-tilt.ts';
 const FLAT_KEY = flagKey('look-flat'),
   listeners: (() => void)[] = [];
-let flat = FLAT_KEY.get(),
-  chosen = USUAL;
+let flat = FLAT_KEY.get();
 export const in3D = () => !flat;
 export const on3D = (fn: () => void) => void listeners.push(fn);
-const lies = (zoom: number) => (flat ? 0 : pitchAt(zoom, chosen)),
+const lies = (zoom: number) => engine.lies(zoom),
   calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function setFlat(v: boolean) {
   if (flat === v) return;
@@ -28,8 +26,8 @@ const settle = (ms = 350) => {
     map.easeTo({ pitch: to, duration: calm() ? 0 : ms }, { lies: true, vehicleFollow: true }); // (who follows a vehicle takes any other movement for somebody else's, and ends)
 };
 export function set3D(on: boolean) {
-  chosen = USUAL;
   setFlat(!on);
+  engine.tilt(on);
   settle(500);
 }
 export function start() {
@@ -71,20 +69,9 @@ export function start() {
       { padding: _, absolutePadding: __, maxZoom: ___, offset: ____, ...rest } = options;
     return !to ? map : options.linear ? map.easeTo({ ...rest, ...to }, data) : map.flyTo({ ...rest, ...to }, data);
   };
-  map.touchPitch.disable = () => {}; // (following a trip turns it on and off again: here it is always on)
   map.keyboard.enableRotation(); // (Shift and the arrows turn and tilt it, as two fingers do)
-  TURN.start(map, calm);
-  map.on('pitchend', (e) => {
-    if (!(e as { originalEvent?: Event }).originalEvent || followCamOn()) return;
-    const left = chosenFrom(map.getPitch(), map.getZoom());
-    chosen = left ?? USUAL;
-    setFlat(left === null);
-  });
+  onTilted((on) => !followCamOn() && setFlat(!on));
+  engine.tilt(!flat);
   map.on('moveend', () => setTimeout(settle));
-  // (from far away the map lies flat in 3D too: there a double tap goes nearer)
-  onDoubleTap({
-    tilts: () => followCamOn() || pitchAt(map.getZoom(), USUAL) > 1,
-    tilt: () => (followCamOn() ? toggleMapTilt() : set3D(flat)),
-  });
   map.jumpTo({ pitch: 0 });
 }

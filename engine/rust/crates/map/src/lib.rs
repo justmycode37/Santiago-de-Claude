@@ -5,6 +5,7 @@ mod dark;
 #[cfg(any(target_os = "android", target_vendor = "apple"))]
 pub mod ffi;
 mod gpu;
+mod land;
 pub mod layers;
 mod letters;
 mod look;
@@ -21,9 +22,10 @@ mod touch;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
-pub use build::Built;
+pub use build::{make, Built, What};
 pub use camera::{lon_lat, mercator, Camera, TileId};
 pub use gpu::{wanted, Gpu};
+pub use land::Eye;
 pub use map::{Answer, Ask, Job, Map};
 pub use rule::Unknown;
 pub use screen::Screen;

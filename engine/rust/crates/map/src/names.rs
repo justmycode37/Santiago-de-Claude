@@ -3,12 +3,13 @@
 //! A few times a second it is worked out which signs are seen (`Names::choose`); between that a frame only moves them
 //! (`Names::draw`). They stand upright on the screen, or follow their line, and come and go softly.
 use crate::build::{Place, SignKind};
-use crate::camera::{Camera, TileId};
+use crate::camera::TileId;
+use crate::land::Eye;
 use crate::letters::{Block, Letters, Setting, BORDER, EM};
 use crate::rule::Value;
 use crate::sprite::{Picture, Sprite};
 use crate::tile::{Spot, EXTENT};
-use glam::{DMat4, DVec2};
+use glam::DVec2;
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
@@ -243,12 +244,13 @@ impl Names {
     pub fn choose(
         &mut self,
         sources: &[Source],
-        camera: &Camera,
+        eye: &Eye,
         letters: &mut Letters,
         sprite: &Sprite,
         taken: &[[f64; 4]],
     ) -> bool {
-        let (zoom, clip) = (camera.zoom, camera.clip());
+        let camera = eye.camera;
+        let zoom = camera.zoom;
         let mut room = Taken::new(camera.size);
         for t in taken {
             let (low, high) = (DVec2::new(t[0], t[1]), DVec2::new(t[2], t[3]));
@@ -330,7 +332,7 @@ impl Names {
                     Stand::Spot(p) => *p,
                     Stand::Along(line, share) => along(line, length(line) * share).0,
                 };
-                let Some((at, share)) = camera.see(&clip, place) else { continue };
+                let Some((at, share)) = eye.see(place) else { continue };
                 // (a name whose place is out of the picture may still reach into it; far behind, near the horizon, none is read)
                 let margin = 150.;
                 if at.min_element() < -margin || (at - camera.size).max_element() > margin || share > 3.5 {
@@ -364,7 +366,7 @@ impl Names {
                 let anchor = match (&block, follows) {
                     (Some(b), true) => {
                         let Stand::Along(line, share) = &stand else { continue };
-                        let Some(letters) = follow(line, *share, b, now.scale(), camera, &clip) else { continue };
+                        let Some(letters) = follow(line, *share, b, now.scale(), eye) else { continue };
                         let half = f64::from(now.size) * 0.5;
                         boxes.extend(letters.iter().map(|l| Room(l.0, DVec2::splat(half + now.room))));
                         boxes.iter().all(|b| room.is_free(b)).then_some(anchors[0])
@@ -406,18 +408,18 @@ impl Names {
             // (letters are on their way: what stands stays until then, or it would go and come back)
             return false;
         }
-        self.replace(chosen, camera, &clip);
+        self.replace(chosen, eye);
         is_whole
     }
 
     /// The new ones take over from those that said the same at about the same place.
-    fn replace(&mut self, mut chosen: Vec<Shown>, camera: &Camera, clip: &DMat4) {
+    fn replace(&mut self, mut chosen: Vec<Shown>, eye: &Eye) {
         let at = |s: &Shown| {
             let place = match &s.stand {
                 Stand::Spot(p) => *p,
                 Stand::Along(line, share) => along(line, length(line) * share).0,
             };
-            camera.see(clip, place).map(|p| p.0)
+            eye.spot(place).map(|p| p.0)
         };
         let mut old: FxHashMap<(u16, Arc<str>), Vec<Shown>> = FxHashMap::default();
         for s in self.shown.drain(..) {
@@ -479,10 +481,9 @@ impl Names {
     }
 
     /// The quads of a frame. - Returns: whether something is still coming or going.
-    pub fn draw(&mut self, camera: &Camera, sprite: &Sprite, ratio: f64, at: f64, out: &mut Vec<Quad>) -> bool {
+    pub fn draw(&mut self, eye: &Eye, sprite: &Sprite, ratio: f64, at: f64, out: &mut Vec<Quad>) -> bool {
         let step = self.last.map_or(0., |l| (at - l).clamp(0., 0.1)) / FADE;
         self.last = Some(at);
-        let clip = camera.clip();
         let mut moves = false;
         self.shown.retain_mut(|s| {
             s.share = if s.is_there { (s.share + step).min(1.) } else { s.share - step };
@@ -490,7 +491,7 @@ impl Names {
             s.share > 0. || s.is_there
         });
         for s in &self.shown {
-            s.draw(camera, &clip, sprite, ratio, out);
+            s.draw(eye, sprite, ratio, out);
         }
         moves
     }
@@ -523,7 +524,7 @@ fn anchors(kind: &SignKind, zoom: f64) -> Vec<Anchor> {
     }
 }
 
-fn text_turn(kind: &SignKind, now: &Now, camera: &Camera) -> f64 {
+fn text_turn(kind: &SignKind, now: &Now, camera: &crate::Camera) -> f64 {
     now.turn + if kind.text_turns { -camera.bearing.to_radians() } else { 0. }
 }
 fn turned(p: DVec2, angle: f64) -> DVec2 {
@@ -556,14 +557,7 @@ fn along(line: &[DVec2], mut far: f64) -> (DVec2, DVec2) {
 
 /// Where each letter of a name along a line has its middle, and how it is turned; `None` where the line is too short or
 /// too bent there.
-fn follow(
-    line: &[DVec2],
-    share: f64,
-    block: &Block,
-    scale: f32,
-    camera: &Camera,
-    clip: &DMat4,
-) -> Option<Vec<(DVec2, f64)>> {
+fn follow(line: &[DVec2], share: f64, block: &Block, scale: f32, eye: &Eye) -> Option<Vec<(DVec2, f64)>> {
     let scale = f64::from(scale);
     let half = f64::from(block.size[0]) * scale / 2.;
     // The piece of the line that is needed, on the screen: from the middle both ways.
@@ -578,11 +572,11 @@ fn follow(
         }
         walked += long;
     }
-    let centre = camera.see(clip, along(line, middle).0)?.0;
+    let centre = eye.spot(along(line, middle).0)?.0;
     let reach = |points: &mut dyn Iterator<Item = &DVec2>| {
         let (mut out, mut last, mut far) = (vec![], centre, 0.);
         for p in points {
-            let p = camera.see(clip, *p)?.0;
+            let p = eye.spot(*p)?.0;
             far += p.distance(last);
             last = p;
             out.push(p);
@@ -637,13 +631,14 @@ fn bend(line: &[DVec2], from: f64, to: f64, near: f64) -> f64 {
 }
 
 impl Shown {
-    fn draw(&self, camera: &Camera, clip: &DMat4, sprite: &Sprite, ratio: f64, out: &mut Vec<Quad>) {
+    fn draw(&self, eye: &Eye, sprite: &Sprite, ratio: f64, out: &mut Vec<Quad>) {
+        let camera = eye.camera;
         let zoom = camera.zoom;
         let place = match &self.stand {
             Stand::Spot(p) => *p,
             Stand::Along(line, share) => along(line, length(line) * share).0,
         };
-        let Some((at, share)) = camera.see(clip, place) else { return };
+        let Some((at, share)) = eye.spot(place) else { return };
         let now = Now::of(&self.kind, zoom, sprite).away(share);
         // (what stands upright stands on whole pixels while nothing turns, or its letters are soft)
         let whole = |p: DVec2| (p * ratio).round() / ratio;
@@ -672,7 +667,7 @@ impl Shown {
         let is_line = matches!(self.stand, Stand::Along(..));
         if self.kind.text_turns && is_line {
             let Stand::Along(line, share) = &self.stand else { return };
-            let Some(places) = follow(line, *share, block, scale, camera, clip) else { return };
+            let Some(places) = follow(line, *share, block, scale, eye) else { return };
             // The middle of a line of capitals lies on the line.
             for ((p, angle), l) in places.into_iter().zip(&block.letters) {
                 let up = f64::from(l.y - block.size[1] / 2.) * f64::from(scale);

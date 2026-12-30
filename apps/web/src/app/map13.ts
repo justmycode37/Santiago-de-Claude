@@ -9,7 +9,6 @@ import * as pace from './map13-pace.ts';
 import { routeLook } from './map13-route.ts';
 import { TONES } from './map13-signs.ts';
 import * as twins from './map13-twins.ts';
-export { darkSign, groundStyle, photoStyle } from './map13-ground.ts';
 export { sign13 } from './map13-signs.ts';
 let started = false;
 export function start() {
@@ -19,10 +18,7 @@ export function start() {
   credit.start();
   pace.start(map);
   twins.start(map);
-  map.on('terrain', plans);
   map.on('style.load', ownNames);
-  evenShade();
-  map.on('webglcontextrestored', evenShade);
   map.on('idle', trees);
   levelPlaces.start(map);
 }
@@ -38,36 +34,6 @@ function trees() {
   load(import.meta.url, () => import('./map13-trees.ts'))
     .then(start)
     .catch(failed);
-}
-type Drawing = { currentPass: string; useProgram(name: string, ...rest: unknown[]): unknown };
-type Painter = {
-  context: { gl: WebGL2RenderingContext; blendEquation: { set(v: number): void } };
-  renderLayer(p: Painter, tiles: unknown, layer: { id: string }, at: unknown, d: Drawing): void;
-};
-const even = new WeakSet<object>();
-/** The shade at the houses' feet is many wide soft lines that lie over each other at every corner. There the darkest of them counts, not their sum, which was a grey star.
- * (Should MapLibre change inside, the lines add up again; nothing else happens.) */
-function evenShade() {
-  const p = (map as unknown as { painter?: Painter }).painter,
-    render = p?.renderLayer;
-  if (!p || !render || !p.context?.blendEquation?.set || even.has(p)) return;
-  even.add(p);
-  p.renderLayer = function (painter, tiles, layer, at, d) {
-    if (layer.id !== 'building_shadow' || d?.currentPass !== 'translucent' || typeof d.useProgram !== 'function')
-      return render.call(this, painter, tiles, layer, at, d);
-    const { gl, blendEquation } = painter.context,
-      use = d.useProgram,
-      own = Object.hasOwn(d, 'useProgram');
-    d.useProgram = (name, ...rest) => (
-      blendEquation.set(name === 'layerComposite' ? gl.FUNC_ADD : gl.MAX), use.call(d, name, ...rest)
-    );
-    try {
-      render.call(this, painter, tiles, layer, at, d);
-    } finally {
-      own ? (d.useProgram = use) : delete (d as Partial<Drawing>).useProgram;
-      blendEquation.set(gl.FUNC_ADD);
-    }
-  };
 }
 type Glyphs = {
   entries: Record<string, { glyphs: Record<string, Record<string, unknown>> } | undefined>;
@@ -88,12 +54,6 @@ function ownNames() {
     return { stack, id, variant, glyph: (known[id] ??= await g._drawGlyph!(entry, stack, id)) };
   };
 }
-/** Under houses in 3D their plans have no edge: it would be a grey line round each. */
-const EDGE = ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 0.8],
-  edge = () => (map.getPitch() > 0 ? [...EDGE, 15.5, 0] : EDGE) as never;
-const plans = () => {
-  if (map.getLayer('building_casing')) map.setPaintProperty('building_casing', 'line-opacity', edge());
-};
 /** The last touch to a style that is about to be drawn: the app's own layers in the look's colours and sizes. */
 export function finish(style: StyleSpecification, dark: boolean) {
   const theme = dark ? 'dark' : 'light',
@@ -105,7 +65,6 @@ export function finish(style: StyleSpecification, dark: boolean) {
       Object.assign(l, paint && { paint: { ...l.paint, ...paint } }, layout && { layout: { ...l.layout, ...layout } }))(
       style.layers.find((l) => l.id === id) as LayerSpecification & { paint?: object; layout?: object },
     );
-  set('building_casing', { 'line-opacity': edge() });
   routeLook(style.layers, dark);
   // Platforms, bays and piers: those with a number on a small sheet, the others dots (the circle of a numbered one stays to be tapped, unseen)
   const numbered = ['!=', ['get', 'ref'], ''],

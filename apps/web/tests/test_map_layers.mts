@@ -85,7 +85,7 @@ const map = {
 fakePkg('maplibre-gl', {
   MercatorCoordinate: { fromLngLat: () => ({ x: 0, y: 0, z: 0, meterInMercatorCoordinateUnits: () => 1 }) },
 });
-fakeModule('map.ts', { map, CHECK_STYLES: false, transportSource: () => 'src' });
+fakeModule('map.ts', { map, engine: { update: nothing }, CHECK_STYLES: false, transportSource: () => 'src' });
 fakeModule('terrain.ts', {
   drawnLand: () => null,
   drawnLandVersion: () => 0,
