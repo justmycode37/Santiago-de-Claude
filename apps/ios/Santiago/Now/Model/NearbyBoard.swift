@@ -11,7 +11,7 @@ nonisolated struct NearbyBoard: Sendable {
     var isTimetable = false
 
     /// A departure stays this long after it has left: for who is running, and no longer.
-    static let graceS = 30.0
+    static let graceS = Double(StartupPolicy.boardGraceS)
     /// It is asked for this often, and in Low Power Mode.
     static let everyS = DepartureBoard.refresh().everyMs / 1000
     static let savingS = NowRetry("nearby").view(0, saving: true)?.interval ?? everyS

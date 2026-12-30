@@ -1,3 +1,4 @@
+import { STARTUP } from '../startup-policy.ts';
 // What the page Now says and when it asks, by the iPhone app's rules (Now/Model/ of apps/ios/Santiago). Nothing of the page in here; times are Unix seconds.
 import { distM } from '../geo.ts';
 import { nearbyServices, type BoardDeparture } from '../engine-departures.ts';
@@ -23,7 +24,7 @@ export interface NowOption {
 }
 
 /** Under so many seconds late it can still be reached. */
-export const GRACE_S = 30;
+export const GRACE_S = STARTUP.boardGraceS;
 export const isWalk = (o: NowOption) => !o.line;
 const times = (all: readonly NowOption[]) => all.map((o) => ({ leave: o.leave, arrive: o.arrive, walk: isWalk(o) }));
 interface Choice {
@@ -262,7 +263,7 @@ export interface Answer {
   from: LngLat;
   to: End;
 }
-const KEEP_S = 12 * 3600,
+const KEEP_S = STARTUP.boardKeepS,
   LAST_S = 2 ** 32 - 1,
   MONTH_S = 30 * 86_400;
 const num = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && v >= min && v <= max,

@@ -125,7 +125,8 @@ final class SavedCardStore {
                 let s = c.saved, r = record(s)
                 guard let timeline = r.timeline, !timeline.rides.isEmpty, !s.j.rides.isEmpty else { continue }
                 let due = c.says.isDue(asked: Self.renewed(s, timeline) ? nil : s.checked, tried: r.tried, now: t)
-                guard let ticket = r.retry.begin(at: secs(), due: due, force: all || r.isOwed, online: online) else { continue }
+                guard let ticket = r.retry.begin(at: secs(), due: due, force: all || r.isOwed, online: online)
+                else { continue }
                 tasks[s.id] = (r, ticket)
                 if r.isOwed { wasOwed.insert(s.id) }
                 (r.tried, r.isOwed) = (t, false)

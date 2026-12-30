@@ -115,7 +115,7 @@ struct DeparturesTimeline: AppIntentTimelineProvider {
             between: made.pictures.map(\.now),
             oldS: BoardShown.freshS,
             minutesS: TripNow.countsS
-        ).prefix(max(0, KeptBoard.maxEntries - made.pictures.count))
+        ).prefix(max(0, made.limit - made.pictures.count))
         let all = (made.pictures + turns.map { .init(at: $0.addingTimeInterval(-error), now: $0) })
             .sorted { $0.at < $1.at }
         return Timeline(entries: all.map { entry(settings, made.board, state, $0) }, policy: .after(made.ask))

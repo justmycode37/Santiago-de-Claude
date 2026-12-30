@@ -2,6 +2,7 @@
 // the boards nearby. The cases are those of the iPhone app's NowModelTests, HereLookTests, NearbyBoardTests, MinuteTicksTests and LastWayTests.
 //   node apps/web/tests/test_look_now.mts
 import fs from 'node:fs';
+import { RefreshFlow } from '../src/refresh-flow.ts';
 import path from 'node:path';
 import type { BoardDeparture } from '../src/engine-departures.ts';
 import { SAVED_PLACES, type SavedPlace } from '../src/saved-places.ts';
@@ -59,9 +60,13 @@ import {
   memStorage,
   test,
   testAsync,
+  withRules,
   withMocks,
   sayer,
 } from './test-util.mts';
+
+withRules();
+await (await import('../src/rules.ts')).loadRules();
 
 const bern: LngLat = [7.439, 46.949],
   now = 1_766_484_000_000;
@@ -94,14 +99,14 @@ const pinOf = (t: NowTarget): NowPin => ({ kind: t.kind, ...(t.kind === 'route' 
 const cards = ({
   pins = [],
   saved = SAVED,
-  taken,
+  journeys,
   history = [],
   from = bern,
   hour = 9,
 }: {
   pins?: NowTarget[];
   saved?: SavedPlace[];
-  taken?: (p: HistoryPlace) => boolean;
+  journeys?: HistoryPlace[];
   history?: HistoryEntry[];
   from?: LngLat;
   hour?: number;
@@ -109,7 +114,7 @@ const cards = ({
   targets({
     pins: pins.map(pinOf),
     saved,
-    taken,
+    journeys,
     history,
     here: from,
     hour,
@@ -136,20 +141,21 @@ test('work first in the morning, home first later; none for where you are, not a
 });
 test('what is searched most; at the end of a route the way back; none for where a saved journey goes, but Home, Work and what is pinned stay', () => {
   const history = [entry('1', at(thun), 5), entry('2', { k: 'j', from: here, to: zurich }, 9)],
-    taken = (p: HistoryPlace) => p.title === zurich.title;
+    journeys = [zurich];
   deepEq(ids(cards({ history })), ['work', 'home', 'route:st:Zürich HB', 'route:st:Thun']);
   deepEq(
     cards({ saved: [], history: [history[1]], from: zurich.ll }).map((c) => c.to.title),
     ['Bern'],
   );
-  deepEq(ids(cards({ history, taken })), ['work', 'home', 'route:st:Thun']);
-  deepEq(ids(cards({ history, taken, pins: [route(zurich)] })), [
+  deepEq(ids(cards({ history, journeys })), ['work', 'home', 'route:st:Thun']);
+  deepEq(ids(cards({ history, journeys, pins: [route(zurich)] })), [
     'route:st:Zürich HB',
     'work',
     'home',
     'route:st:Thun',
   ]);
-  deepEq(ids(cards({ taken: () => true })), ['work', 'home']);
+  deepEq(cards({ history, journeys, pins: [route(zurich)] })[0].source, { of: 'history', id: '2' });
+  deepEq(ids(cards({ journeys: [work, home] })), ['work', 'home']);
 });
 test('once is not usual, a category is no place, and a route of this time of day goes first', () => {
   eq(
@@ -276,8 +282,8 @@ test('kept in their order, the last one first; Undo puts one back in its place, 
     );
   }));
 test('Remove takes away what a card was made of, and Undo brings it back', () =>
-  stored(() => {
-    SAVED_PLACES.KEY.set(SAVED);
+  stored((s) => {
+    s.setItem(SAVED_PLACES.KEY.name, JSON.stringify({ v: 1, items: SAVED }));
     const back = takeAway(homeCard);
     deepEq(
       SAVED_PLACES.list().map((e) => e.id),
@@ -298,7 +304,7 @@ test('Remove takes away what a card was made of, and Undo brings it back', () =>
       entry('1', at(thun), 5, 2),
       entry('3', at(zurich), 5, 3),
     ];
-    SEARCH_HISTORY.KEY.set(history);
+    s.setItem(SEARCH_HISTORY.KEY.name, JSON.stringify({ v: 1, items: history }));
     const undo = takeAway(route(thun));
     deepEq(
       SEARCH_HISTORY.list().map((e) => e.id),
@@ -361,6 +367,10 @@ test('the first to arrive of those that can be reached, and of two together the 
   deepEq(
     [0, 320, 340, 700].map((t) => nextOption(all, t)?.leave),
     [300, 300, 600, undefined],
+  );
+  deepEq(
+    [330, 330.05].map((t) => nextOption(all, t)?.i),
+    [2, 3],
   );
   eq(nextOption(all, 340)?.i, 3);
 });
@@ -688,6 +698,56 @@ await testAsync('while it is on its way it is not due, and only the newest quest
   deepEq([await old, q.isFailing('a'), q.next(['a'])], [null, false, Infinity]);
 });
 
+await testAsync('a cancelled or forgotten card cannot save an answer after the same key is reused', async () => {
+  let release!: () => void, signal!: AbortSignal;
+  const q = questions({ secs: () => 50, passes: () => true });
+  const pending = () =>
+    q.ask(
+      'home',
+      (s) => {
+        signal = s;
+        return new Promise<string>((done) => {
+          release = () => done('old');
+        });
+      },
+      () => true,
+    );
+  const old = pending();
+  assert(!q.due('home', true, true));
+  q.forget('home');
+  assert(signal.aborted);
+  deepEq(
+    await q.ask(
+      'home',
+      async () => 'new',
+      () => false,
+    ),
+    { answer: 'new', store: false },
+  );
+  release();
+  eq(await old, null);
+  const left = pending();
+  deepEq(q.cancel(), ['home']);
+  assert(signal.aborted);
+  release();
+  eq(await left, null);
+  assert(!q.isFailing('home'));
+  assert(!q.due('home', true, false));
+  assert(q.due('home', true, true));
+});
+test('a local departure board refreshes offline, keeps old data on failure and wakes on reconnect', () => {
+  let now = 1;
+  const slot = new RefreshFlow('board', () => now);
+  assert(!slot.start({ hidden: true, force: true }));
+  const first = slot.start({ offline: true })!;
+  assert(first.finish(true, { allowStore: true })?.store);
+  now = 30;
+  eq(slot.view()?.wait, 1);
+  now = 31;
+  const failure = slot.start({ offline: true })!.finish(false, { allowStore: true });
+  assert(failure?.stale && !failure.store);
+  eq(slot.view({ reconnect: true })?.wait, 0);
+});
 group('From here, and the clock');
 const T0 = 1_766_484_000,
   dep = (i: number, min: number) =>
@@ -703,6 +763,18 @@ const T0 = 1_766_484_000,
       shown: { category: 'S', number: '3' },
     }) as unknown as BoardDeparture;
 const board = (...minutes: number[]): NearbyBoard => ({ departures: minutes.map((m, i) => dep(i, m)), at: T0 });
+test('nearby boards retain the same 48 departures and half-minute grace as mobile', () => {
+  const stop = { id: 'a', name: 'Bern', ll: [7.44, 46.95] as LngLat };
+  const sample = board(...Array.from({ length: 52 }, (_, i) => 50 - i), -0.5);
+  const from = (now: number) => boardsToKeep([stop], () => sample, now).stops[0].departures;
+  const kept = from(T0);
+  eq(kept.length, 48);
+  eq(kept[0].time, (T0 - 30) * 1000);
+  eq(kept[47].time, (T0 + 46 * 60) * 1000);
+  eq(from(T0 + 0.001)[0].time, T0 * 1000);
+  assert(kept.every((row) => !row.live));
+  assert(sample.departures.every((row) => row.live));
+});
 const onBoard = (b: NearbyBoard | null, after = 0, failed = false) => {
   const s = boardShown(b, failed, T0 + after);
   return s.is === 'departures'

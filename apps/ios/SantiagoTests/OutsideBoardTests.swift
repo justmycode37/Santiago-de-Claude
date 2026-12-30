@@ -4,8 +4,12 @@ import SwiftProtobuf
 import Testing
 @testable import Santiago
 
-/// The widgets' own reader of the engine's answer against the generated messages and the app's board, and when a widget asks again.
+/// The widget snapshot preserves the app’s departure board and expires old entries.
 struct OutsideBoardTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     private static let t0: UInt32 = 1_800_000_000
     private var now: Date { Date(timeIntervalSince1970: TimeInterval(Self.t0)) }
 
@@ -73,31 +77,8 @@ struct OutsideBoardTests {
         }
     }
 
-    private func body(_ message: Data, trailers: String = "grpc-status: 0\r\n") -> Data {
-        func frame(_ flag: UInt8,
-                   _ d: Data) -> Data
-        {
-            Data([flag]) + withUnsafeBytes(of: UInt32(d.count).bigEndian) { Data($0) } + d
-        }
-        return frame(0, message) + frame(0x80, Data(trailers.utf8))
-    }
-    private func response(
-        _ status: Int = 200,
-        _ headers: [String: String] = ["Content-Type": "application/grpc-web+proto"]
-    ) -> URLResponse {
-        HTTPURLResponse(
-            url: URL(string: OwnServer.address)!,
-            statusCode: status,
-            httpVersion: nil,
-            headerFields: headers
-        )!
-    }
-
-    @Test func itReadsWhatTheAppReads() throws {
-        let app = DepartureBoard.board(answer), mine = try OutsideBoard.read(
-            body(try answer.serializedData()),
-            response()
-        )
+    @Test func theAppSharesItsBoardWithWidgets() {
+        let app = DepartureBoard.board(answer), mine = OutsideBoard.departures(answer)
         #expect(app.count == 15 && mine.count == app.count)
         for (a, m) in zip(app, mine) {
             #expect(m.dep == a.api.dep && m.line.label == a.line.label && m.line == a.line, "\(m) \(a.line)")
@@ -110,62 +91,13 @@ struct OutsideBoardTests {
         }
     }
 
-    @Test func itAsksWhatTheAppAsks() throws {
-        let r = try #require(OutsideBoard.request(station: "st:Parentch:1:sloid:7000", engine: OwnServer.address)),
-            b = [UInt8](try #require(r.httpBody))
-        #expect(r.url?.absoluteString == "\(OwnServer.address)/kante.v1.Engine/Departures" && r
-            .httpMethod == "POST")
-        #expect(b[0] == 0 && Int(b[4]) == b.count - 5)
-        let m = try Kante_V1_DeparturesRequest(serializedBytes: Data(b[5...]))
-        #expect(m.station == "st:Parentch:1:sloid:7000" && m.limit == 200)
-        #expect(OutsideBoard.request(station: "a", engine: "") == nil && OutsideBoard.request(
-            station: "a",
-            engine: "ftp://x.ch"
-        ) == nil)
-        #expect(OwnServer.address == KanteClient.defaultURL.absoluteString)
-    }
-
-    @Test func aBrokenAnswerIsNone() throws {
-        let whole = body(try answer.serializedData())
-        for n in [0, 3, 40, whole.count - 30, whole.count - 1] {
-            #expect(throws: (any Error).self) { try OutsideBoard.read(
-                whole.prefix(n),
-                response()
-            ) }
-        }
-        #expect(throws: (any Error).self) { try OutsideBoard.read(whole, response(502)) }
-        #expect(throws: (any Error).self) { try OutsideBoard.read(
-            Data("<html>".utf8),
-            response(200, ["Content-Type": "text/html"])
-        ) }
-        #expect(throws: OutsideBoardError.unknownStop) { try OutsideBoard.read(
-            Data(),
-            response(200, ["grpc-status": "5"])
-        ) }
-        #expect(throws: OutsideBoardError.unknownStop) { try OutsideBoard.read(
-            body(Data(), trailers: "grpc-status:3\r\n"),
-            response()
-        ) }
-        #expect(throws: OutsideBoardError.noAnswer("grpc-status 8")) { try OutsideBoard.read(
-            body(Data(), trailers: "grpc-status: 8\r\n"),
-            response()
-        ) }
-        // (any bytes at all: an error or an answer, never a crash or a loop)
-        var r = SystemRandomNumberGenerator()
-        for _ in 0 ..< 2000 {
-            var bytes = [UInt8](try answer.serializedData())
-            for _ in 0 ..< 4 { bytes[Int.random(in: 0 ..< bytes.count, using: &r)] = .random(in: 0 ... 255, using: &r) }
-            _ = try? OutsideBoard.departures(bytes[...])
-        }
-    }
-
     @Test func aStopByItselfIsAskedForByItsOtherId() async throws {
-        let stop = OutsideStop(uic: "8507000", name: "Bern"), good = body(try answer.serializedData()), ok = response()
+        let stop = OutsideStop(uic: "8507000", name: "Bern"), good = answer
         nonisolated(unsafe) var asked: [String] = []
-        let r = await OutsideBoard.load(stop, engine: OwnServer.address) { q in
-            let id = try Kante_V1_DeparturesRequest(serializedBytes: q.httpBody!.dropFirst(5)).station
+        let r = await OutsideBoard.load(stop) { id in
             asked.append(id)
-            return id.contains("Parent") ? (body(Data(), trailers: "grpc-status: 3\r\n"), ok) : (good, ok)
+            if id.contains("Parent") { throw KanteError.status(KanteError.notFound, message: "missing") }
+            return good
         }
         #expect(asked == ["st:Parentch:1:sloid:7000", "st:ch:1:sloid:7000"] && (try? r.get().count) == 15)
         #expect(stop.stations.first == Station.id(uic: "8507000") && OutsideStop(uic: "8000105", name: "Frankfurt")
@@ -207,9 +139,9 @@ struct OutsideBoardTests {
             (0 ..< 60).map { Double($0) * 11 }
         ]
         for minutes in boards {
-            let (board, dates) = KeptBoard(departures: minutes.map { departure($0) }, at: now, tried: now)
+            let (board, dates, _, _) = KeptBoard(departures: minutes.map { departure($0) }, at: now, tried: now)
                 .ahead(from: now)
-            #expect(dates.first == now && dates.count > 1 && dates.count <= KeptBoard.maxEntries)
+            #expect(dates.first == now && dates.count > 1 && dates.count <= 60)
             #expect(zip(dates, dates.dropFirst()).allSatisfy { $1.timeIntervalSince($0) >= 60 })
             #expect(
                 board.upcoming(dates.last!).isEmpty && board.empty(.own) == OutsideWords.own.ranOut,
@@ -219,7 +151,7 @@ struct OutsideBoardTests {
                 #expect(!board.upcoming(from).isEmpty, "nothing is shown as run out while something is left")
                 #expect(board.upcoming(from)
                     .allSatisfy {
-                        to.timeIntervalSince($0.date) <= KeptBoard.staysS + 61 || board.upcoming(to).contains($0)
+                        to.timeIntervalSince($0.date) <= 30 + 61 || board.upcoming(to).contains($0)
                     })
             }
         }
@@ -339,38 +271,6 @@ struct OutsideBoardTests {
             if OutsideClock.isNight(at) { night += 1 }
         }
         #expect((40 ... 70).contains(asks) && night <= 7, "\(asks), by night \(night)")
-    }
-
-    @Test func aHugeAnswerIsGivenUp() async throws {
-        func bytes(_ n: Int)
-            -> AsyncStream<UInt8>
-        {
-            var left = n; return AsyncStream { left -= 1; return left >= 0 ? 7 : nil }
-        }
-        #expect(try await OutsideBoard.whole(bytes(5000), expected: -1).count == 5000)
-        await #expect(throws: (any Error).self) { try await OutsideBoard.whole(
-            bytes(10),
-            expected: Int64(OutsideBoard.maxBytes) + 1
-        ) }
-        await #expect(throws: (any Error).self) { try await OutsideBoard.whole(bytes(.max), expected: -1) }
-    }
-
-    /// One end for all of it: a body that goes on dripping is given up, too.
-    @Test func whatTakesTooLongIsGivenUp() async throws {
-        let start = ContinuousClock.now
-        await #expect(throws: URLError.self) {
-            try await OutsideLine.until(start + .milliseconds(100)) { () async throws -> Int in
-                while true { try await Task.sleep(for: .milliseconds(10)) }
-            }
-        }
-        #expect(start.duration(to: .now) < .seconds(5))
-        #expect(try await OutsideLine.until(.now + .seconds(20)) { 7 } == 7)
-        #expect(start.duration(to: .now) < .seconds(10), "it does not wait for the end")
-        await #expect(throws: OutsideBoardError.unknownStop) {
-            try await OutsideLine.until(.now + .seconds(20)) { () async throws -> Int in
-                throw OutsideBoardError.unknownStop
-            }
-        }
     }
 
     @Test func aDepartureInOneSentence() {

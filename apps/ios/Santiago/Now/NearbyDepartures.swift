@@ -273,7 +273,8 @@ final class NearbyDepartures {
             await refresh(finder, location, directory: directory(), after: after)
             // (live data may come at any moment: it is looked for sooner, all on this device)
             after = requestFlow.view(secs(), saving: ProcessInfo.processInfo.isLowPowerModeEnabled,
-                                     timetable: stops.contains { kept[$0.id]?.isTimetable == true })?.interval ?? Self.every
+                                     timetable: stops.contains { kept[$0.id]?.isTimetable == true })?.interval ?? Self
+                .every
             await rest(isStarted ? NowRetry.pause(stops.map(\.retry), at: secs(), most: left(of: after)) : HereLook
                 .pauseS(finder.place))
             await askMissing()
@@ -327,8 +328,9 @@ final class NearbyDepartures {
         let here = CLLocation(latitude: c.latitude, longitude: c.longitude)
         let distance = anchor.map { here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) }
         guard let start = requestFlow.nearby(at: secs(), distance: distance,
-                                            precisionChanged: (within == nil) != (circle == nil),
-                                            force: force || after <= 0, interval: after), start.accepted else { return }
+                                             precisionChanged: (within == nil) != (circle == nil),
+                                             force: force || after <= 0, interval: after),
+            start.accepted else { return }
         let request = start.state.ticket
         let was = (anchor, circle)
         (anchor, circle) = (c, within)
@@ -357,7 +359,9 @@ final class NearbyDepartures {
         // (only these are kept, as of the first of them: a stop without an answer now would be said to be as new as the others)
         let (answers, since) = await askFor(near, request)
         if let result = requestFlow.finish(request, at: secs(), cancelled: Task.isCancelled,
-                                           allowStore: generation == NearbyKept.generation(of: defaults)), result.accepted {
+                                           allowStore: generation == NearbyKept.generation(of: defaults)),
+            result.accepted
+        {
             if let since, result.store {
                 unkept = Unkept(
                     answers: stops.compactMap { s in answers[s.id].map { (stop: s.stop, answer: $0) } },

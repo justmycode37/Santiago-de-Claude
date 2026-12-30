@@ -23,7 +23,7 @@ nonisolated struct NearbyKept: Codable, Sendable {
     /// Older ones are not shown, and go from the device as the app is opened (`current`).
     static let maxS = NowKept.maxS
     /// Of each stop.
-    static let maxDepartures = 48
+    static let maxDepartures = StartupPolicy.boardMaxNearby
 
     /// Another one after each `forget`: what was asked for before is not written any more.
     @MainActor static func generation(of defaults: UserDefaults = .standard) -> Int {
@@ -47,14 +47,13 @@ nonisolated struct NearbyKept: Codable, Sendable {
 
     /// The next departures of an answer, with the platforms they leave from.
     static func pack(_ response: Kante_V1_DeparturesResponse, now: Double) -> Data? {
-        let cutoff = now - NearbyBoard.graceS
-        let list = response.departures
-            .filter { Double($0.dep) >= cutoff }
-            .sorted { $0.dep < $1.dep }
-            .prefix(maxDepartures)
+        struct Kept: Encodable { let times: [UInt32], at: Double, now: Double }
+        let query = Kept(times: response.departures.map(\.dep), at: now, now: now)
+        let indices = Rules.ask(.board, ["kept": query], as: [Int].self)!
+        let list = indices.map { response.departures[$0] }
         guard !list.isEmpty else { return nil }
         var trimmed = Kante_V1_DeparturesResponse()
-        trimmed.departures = Array(list)
+        trimmed.departures = list
         let usedQuays = Set(list.compactMap { $0.quayID.isEmpty ? nil : $0.quayID })
         if !usedQuays.isEmpty {
             trimmed.quays = response.quays.filter { usedQuays.contains($0.id) }

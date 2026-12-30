@@ -1,6 +1,5 @@
 package app.omniroute.santiago.widget
 
-import app.omniroute.santiago.widget.WidgetText.Phase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,21 +21,13 @@ class WidgetTextTest {
     }
 
     @Test
-    fun englishIsWordForWordWhatTheWidgetAlwaysSaid() {
+    fun englishSnapshotAndSpokenRows() {
         val t = WidgetText.of("en")
-        assertEquals("Updating…", t.updating())
-        assertEquals("Loading departures…", t.loading())
         assertEquals("Open a stop’s departures in Santiago first: this then shows them.", t.noStop())
-        assertEquals("No departures in the next hours.", t.noDepartures())
-        assertEquals("Departures could not be loaded.", t.couldNotLoad())
         assertEquals("At 05:02", t.at("05:02"))
-        assertEquals("No connection", t.status(Phase.FAILED, ""))
-        assertEquals("No connection · as at 05:02", t.status(Phase.FAILED, "05:02"))
-        assertEquals("Not known to the engine", t.status(Phase.REFUSED, ""))
-        assertEquals("Santiago’s engine has no departures for this stop.", t.empty(Phase.REFUSED))
         assertEquals("Cancelled", t.cancelledNote())
         assertEquals("+5′", t.lateNote(5))
-        assertEquals("Ask for the departures again", t.refresh())
+        assertEquals("Tap for current departures", t.openBoard())
         assertEquals("Departures", t.departures())
         assertEquals(
             "05:02, S7 to Thun, 5 min late, 12 not 11",
@@ -51,41 +42,10 @@ class WidgetTextTest {
         for (lang in listOf("de", "fr", "it")) {
             val t = WidgetText.of(lang)
             val en = WidgetText.of("en")
-            assertEquals(lang, t.language)
-            val all =
-                listOf(
-                    t.updating(),
-                    t.loading(),
-                    t.noStop(),
-                    t.noDepartures(),
-                    t.couldNotLoad(),
-                    t.refresh(),
-                    t.departures(),
-                    t.cancelledNote(),
-                    t.at("05:02"),
-                    t.status(Phase.FAILED, ""),
-                    t.status(Phase.FAILED, "05:02"),
-                    t.status(Phase.REFUSED, ""),
-                    t.empty(Phase.REFUSED),
-                    t.refreshWithTime("05:02"),
-                )
-            val english =
-                listOf(
-                    en.updating(),
-                    en.loading(),
-                    en.noStop(),
-                    en.noDepartures(),
-                    en.couldNotLoad(),
-                    en.refresh(),
-                    en.departures(),
-                    en.cancelledNote(),
-                    en.at("05:02"),
-                    en.status(Phase.FAILED, ""),
-                    en.status(Phase.FAILED, "05:02"),
-                    en.status(Phase.REFUSED, ""),
-                    en.empty(Phase.REFUSED),
-                    en.refreshWithTime("05:02"),
-                )
+            fun labels(words: WidgetText.Texts) =
+                listOf(words.noStop(), words.openBoard(), words.departures(), words.cancelledNote(), words.at("05:02"))
+            val all = labels(t)
+            val english = labels(en)
             for ((i, word) in all.withIndex()) {
                 assertTrue("$lang #$i is empty", word.isNotBlank())
                 assertFalse("$lang #$i still English: $word", word == english[i])
@@ -93,7 +53,6 @@ class WidgetTextTest {
             }
             // the times and names go in as they came
             assertTrue(t.at("05:02").endsWith("05:02"))
-            assertTrue(t.status(Phase.FAILED, "05:02").endsWith("05:02"))
             val said = t.spoken("05:02", "S 7", "Zürich HB {1} %s", false, 3, "Gleis 12 A–C", "Gleis 11", true)
             assertTrue(said, said.startsWith("05:02, S 7 "))
             assertTrue(said, said.contains("Zürich HB {1} %s"))
@@ -107,7 +66,6 @@ class WidgetTextTest {
     fun germanReadsWell() {
         val t = WidgetText.of("de")
         assertEquals("Stand 05:02", t.at("05:02"))
-        assertEquals("Keine Verbindung · Stand 05:02", t.status(Phase.FAILED, "05:02"))
         assertEquals("Fällt aus", t.cancelledNote())
         assertEquals(
             "05:02, S7 nach Thun, 1 Minute Verspätung, 12 statt 11",
@@ -134,19 +92,6 @@ class WidgetTextTest {
             ita.spoken("05:02", "S7", "Thun", false, 4, "12", "11", true),
         )
         assertEquals("Soppresso", ita.cancelledNote())
-    }
-
-    @Test
-    fun phaseComesFromTheKindOrFromWhatAnOlderAppKept() {
-        assertEquals(Phase.REFUSED, Phase.of("refused", null, 0, 0))
-        assertEquals(Phase.FAILED, Phase.of("fail", "At 05:02", 5, 0))
-        assertEquals(Phase.OK, Phase.of("ok", "No connection", 5, 3))
-        // an older app kept the words only
-        assertEquals(Phase.REFUSED, Phase.of(null, "Not known to the engine", 0, 1))
-        assertEquals(Phase.FAILED, Phase.of(null, "No connection", 100, 2))
-        assertEquals(Phase.OK, Phase.of(null, "At 05:02", 100, 0))
-        assertEquals(Phase.LOADING, Phase.of(null, null, 0, 0))
-        assertEquals(Phase.LOADING, Phase.of("nonsense", null, 0, 0))
     }
 
     @Test

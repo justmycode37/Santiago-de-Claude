@@ -1,6 +1,7 @@
 //! Station boards. Times are Unix seconds unless marked ms. Return indices so the
 //! original protobuf rows, formatting and actions can stay with their caller.
 mod flow;
+pub(crate) mod snapshot;
 use crate::geo::{dist_m, Place};
 use kante_ways::identity::{platform_changed, platform_key};
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,13 @@ const RECENT_MS: f64 = 60_000.0;
 #[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Question {
     Flow(flow::Flow),
+    Snapshot(snapshot::Snapshot),
+    Kept {
+        times: Vec<f64>,
+        at: f64,
+        now: f64,
+    },
+    Delay([u32; 2]),
     Hint {
         hint: String,
         quays: Vec<HintQuay>,
@@ -87,6 +95,9 @@ impl Question {
     pub fn answer(self) -> Value {
         match self {
             Self::Flow(q) => q.answer(),
+            Self::Snapshot(q) => q.answer(),
+            Self::Kept { times, at, now } => snapshot::nearby(times, at, now),
+            Self::Delay([dep, aimed]) => json!(snapshot::delay(dep, aimed)),
             Self::Hint { hint, quays } => json!(platform_hint(hint.trim(), &quays)),
             Self::Edges { points, quays } => edges(&points, &quays),
             Self::Order { rows, selected, now, all } => order(&rows, selected, now, all),

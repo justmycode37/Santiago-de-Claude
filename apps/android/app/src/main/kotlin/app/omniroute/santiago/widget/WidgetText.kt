@@ -62,49 +62,12 @@ object WidgetText {
             else -> EN
         }
 
-    /**
-     * Where the widget is in its life, kept as a code in its own prefs ("kind.<id>") so a change of language can say it
-     * again.
-     */
-    enum class Phase(val code: String) {
-        LOADING("loading"),
-        OK("ok"),
-        FAILED("fail"),
-        REFUSED("refused");
-
-        companion object {
-            /**
-             * The phase of a widget from what BoardWidget kept: its own `kind`, or (a widget last drawn by an older
-             * app, which kept only the words) its words, failures and time of last answer.
-             */
-            @JvmStatic
-            fun of(kind: String?, said: String?, at: Long, fails: Int): Phase {
-                entries
-                    .firstOrNull { it.code == kind }
-                    ?.let {
-                        return it
-                    }
-                if (said == "Not known to the engine") return REFUSED
-                if (fails > 0) return FAILED
-                return if (at > 0) OK else LOADING
-            }
-        }
-    }
-
     /** One language's words. Methods take what is shown verbatim (times, names) and put words around it. */
     class Texts
     internal constructor(
-        val language: String,
-        private val updating: String,
-        private val loading: String,
+        private val openBoard: String,
         private val noStop: String,
-        private val noDepartures: String,
-        private val couldNotLoad: String,
-        private val notKnown: String,
-        private val notKnownLong: String,
         private val atWord: String,
-        private val noConnection: String,
-        private val asAt: String,
         private val cancelled: String,
         private val cancelledSpoken: String,
         private val to: String,
@@ -112,45 +75,16 @@ object WidgetText {
         private val lateMany: String,
         private val lateOne: String,
         private val departures: String,
-        private val refresh: String,
-        private val refreshWhen: String,
     ) {
         /** The widget's name (its title before it has a stop), also the fallback for a stop without a name. */
         fun departures(): String = departures
 
-        fun updating(): String = updating
-
-        fun loading(): String = loading
-
         fun noStop(): String = noStop
 
-        fun noDepartures(): String = noDepartures
-
-        fun couldNotLoad(): String = couldNotLoad
-
-        /** Spoken label of the ↻ button. */
-        fun refresh(): String = refresh
+        fun openBoard(): String = openBoard
 
         /** "At 05:02": when the departures were asked for ([time] is Swiss time, as the page shows it). */
         fun at(time: String): String = "$atWord $time"
-
-        /** The status line of a widget in [phase] ([time]: when it last had an answer, "" when never). */
-        fun status(phase: Phase, time: String): String =
-            when (phase) {
-                Phase.LOADING -> updating
-                Phase.OK -> at(time)
-                Phase.FAILED -> if (time.isEmpty()) noConnection else "$noConnection · $asAt $time"
-                Phase.REFUSED -> notKnown
-            }
-
-        /** What the widget says where its departures would be, or null when it shows departures instead ([hasRows]). */
-        fun empty(phase: Phase): String =
-            when (phase) {
-                Phase.LOADING -> loading
-                Phase.OK -> noDepartures
-                Phase.FAILED -> couldNotLoad
-                Phase.REFUSED -> notKnownLong
-            }
 
         /** "Cancelled", as the note beside a departure reads. */
         fun cancelledNote(): String = cancelled
@@ -181,24 +115,13 @@ object WidgetText {
             }
             return sb.toString()
         }
-
-        /** The refresh button's label with its last answer's time, for a screen reader ("" time: just [refresh]). */
-        fun refreshWithTime(time: String): String = if (time.isEmpty()) refresh else "$refresh, $refreshWhen $time"
     }
 
     private val EN =
         Texts(
-            language = "en",
-            updating = "Updating…",
-            loading = "Loading departures…",
+            openBoard = "Tap for current departures",
             noStop = "Open a stop’s departures in Santiago first: this then shows them.",
-            noDepartures = "No departures in the next hours.",
-            couldNotLoad = "Departures could not be loaded.",
-            notKnown = "Not known to the engine",
-            notKnownLong = "Santiago’s engine has no departures for this stop.",
             atWord = "At",
-            noConnection = "No connection",
-            asAt = "as at",
             cancelled = "Cancelled",
             cancelledSpoken = "cancelled",
             to = "to",
@@ -206,23 +129,13 @@ object WidgetText {
             lateMany = " min late",
             lateOne = "1 min late",
             departures = "Departures",
-            refresh = "Ask for the departures again",
-            refreshWhen = "last asked at",
         )
 
     private val DE =
         Texts(
-            language = "de",
-            updating = "Wird aktualisiert…",
-            loading = "Abfahrten werden geladen…",
+            openBoard = "Für aktuelle Abfahrten antippen",
             noStop = "Öffne zuerst die Abfahrten einer Haltestelle in Santiago: Sie erscheinen dann hier.",
-            noDepartures = "Keine Abfahrten in den nächsten Stunden.",
-            couldNotLoad = "Abfahrten konnten nicht geladen werden.",
-            notKnown = "Dem Dienst unbekannt",
-            notKnownLong = "Der Dienst von Santiago hat keine Abfahrten für diese Haltestelle.",
             atWord = "Stand",
-            noConnection = "Keine Verbindung",
-            asAt = "Stand",
             cancelled = "Fällt aus",
             cancelledSpoken = "fällt aus",
             to = "nach",
@@ -230,23 +143,13 @@ object WidgetText {
             lateMany = " Minuten Verspätung",
             lateOne = "1 Minute Verspätung",
             departures = "Abfahrten",
-            refresh = "Abfahrten erneut abfragen",
-            refreshWhen = "zuletzt abgefragt um",
         )
 
     private val FR =
         Texts(
-            language = "fr",
-            updating = "Actualisation…",
-            loading = "Chargement des départs…",
+            openBoard = "Touchez pour voir les prochains départs",
             noStop = "Ouvrez d’abord les départs d’un arrêt dans Santiago : ils s’afficheront ici.",
-            noDepartures = "Aucun départ dans les prochaines heures.",
-            couldNotLoad = "Impossible de charger les départs.",
-            notKnown = "Inconnu du service",
-            notKnownLong = "Le service de Santiago n’a pas de départs pour cet arrêt.",
             atWord = "À",
-            noConnection = "Pas de connexion",
-            asAt = "à",
             cancelled = "Supprimé",
             cancelledSpoken = "supprimé",
             to = "vers",
@@ -254,23 +157,13 @@ object WidgetText {
             lateMany = " minutes de retard",
             lateOne = "1 minute de retard",
             departures = "Départs",
-            refresh = "Redemander les départs",
-            refreshWhen = "dernière demande à",
         )
 
     private val IT =
         Texts(
-            language = "it",
-            updating = "Aggiornamento…",
-            loading = "Caricamento delle partenze…",
+            openBoard = "Tocca per vedere le prossime partenze",
             noStop = "Apri prima le partenze di una fermata in Santiago: le vedrai qui.",
-            noDepartures = "Nessuna partenza nelle prossime ore.",
-            couldNotLoad = "Impossibile caricare le partenze.",
-            notKnown = "Sconosciuta al servizio",
-            notKnownLong = "Il servizio di Santiago non ha partenze per questa fermata.",
             atWord = "Alle",
-            noConnection = "Nessuna connessione",
-            asAt = "alle",
             cancelled = "Soppresso",
             cancelledSpoken = "soppresso",
             to = "per",
@@ -278,7 +171,5 @@ object WidgetText {
             lateMany = " minuti di ritardo",
             lateOne = "1 minuto di ritardo",
             departures = "Partenze",
-            refresh = "Richiedi di nuovo le partenze",
-            refreshWhen = "ultima richiesta alle",
         )
 }

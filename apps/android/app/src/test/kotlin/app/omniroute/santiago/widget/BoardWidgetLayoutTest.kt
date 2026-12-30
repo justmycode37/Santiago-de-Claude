@@ -13,6 +13,7 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.BoardWidget
 import app.omniroute.santiago.R
+import app.omniroute.santiago.kante.SharedRules
 import java.io.File
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -35,14 +36,15 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class BoardWidgetLayoutTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
+
     private val app: Context
         get() = ApplicationProvider.getApplicationContext()
 
     private val mgr: AppWidgetManager
         get() = AppWidgetManager.getInstance(app)
 
-    private val stop =
-        """{"engine":"https://engine.example","station":"Parent8507000","id":"8507000","name":"Bern Hauptbahnhof"}"""
+    private val stop = """{"id":"8507000","name":"Bern Hauptbahnhof"}"""
     private val id = 23
     private val widgetW = 300 // dp: a 4x3 widget
     private val widgetH = 220
@@ -62,8 +64,6 @@ class BoardWidgetLayoutTest {
             .putString("stop.$id", stop)
             .putString("data.$id", data)
             .putLong("at.$id", 1_700_000_000_000L)
-            .putInt("fail.$id", 0)
-            .putString("kind.$id", "ok")
             .commit()
     }
 

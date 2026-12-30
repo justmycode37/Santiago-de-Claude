@@ -29,7 +29,9 @@ nonisolated struct NowRetry: Equatable, Sendable {
     private let kind: String
     private var state: State?
 
-    init(_ kind: String = "now") { self.kind = kind }
+    init(_ kind: String = "now") {
+        self.kind = kind
+    }
 
     private mutating func send(_ input: Input) -> Reading? {
         guard let answer: Reading = Rules.ask(.board, ["flow": input]) else { return nil }
@@ -38,14 +40,16 @@ nonisolated struct NowRetry: Equatable, Sendable {
     }
 
     func view(_ secs: Double, online: Bool = true, interval: Double? = nil, back: Bool = false,
-              missing: Bool = false, saving: Bool = false, timetable: Bool = false) -> Reading? {
+              missing: Bool = false, saving: Bool = false, timetable: Bool = false) -> Reading?
+    {
         let query = Input(event: "view", kind: kind, now: secs, state: state, interval: interval, back: back,
                           missing: missing, saving: saving, timetable: timetable, offline: !online)
         return Rules.ask(.board, ["flow": query])
     }
 
     mutating func nearby(at secs: Double, distance: Double?, precisionChanged: Bool, force: Bool,
-                         interval: Double) -> Reading? {
+                         interval: Double) -> Reading?
+    {
         let input = Input(event: "start", kind: kind, now: secs, state: state, interval: interval,
                           distance: distance, precisionChanged: precisionChanged, force: force)
         return send(input)
@@ -55,15 +59,22 @@ nonisolated struct NowRetry: Equatable, Sendable {
         _ = send(Input(event: "forget", kind: kind, now: secs, state: state))
     }
 
-    func owns(_ ticket: UInt32) -> Bool { pending && state?.ticket == ticket }
+    func owns(_ ticket: UInt32) -> Bool {
+        pending && state?.ticket == ticket
+    }
     var ticket: UInt32 { state?.ticket ?? 0 }
     var pending: Bool { state?.pending == true }
     var isFailing: Bool { (state?.failed ?? 0) > 0 }
-    func isSaid(isOnline: Bool = true) -> Bool { view(Self.clock(), online: isOnline)?.said == true }
-    func isDue(_ secs: Double) -> Bool { view(secs)?.retryIn == 0 }
+    func isSaid(isOnline: Bool = true) -> Bool {
+        view(Self.clock(), online: isOnline)?.said == true
+    }
+    func isDue(_ secs: Double) -> Bool {
+        view(secs)?.retryIn == 0
+    }
 
     mutating func begin(at secs: Double, due: Bool? = nil, force: Bool = false, online: Bool = true,
-                        interval: Double? = nil) -> UInt32? {
+                        interval: Double? = nil) -> UInt32?
+    {
         let input = Input(event: "start", kind: kind, now: secs, state: state,
                           interval: interval, due: due, force: force, offline: !online)
         guard let answer = send(input), answer.accepted else { return nil }
@@ -72,7 +83,8 @@ nonisolated struct NowRetry: Equatable, Sendable {
 
     @discardableResult
     mutating func finish(_ ticket: UInt32, at secs: Double, error: (any Error)? = nil, cancelled: Bool = false,
-                         kept: Bool? = nil, allowStore: Bool = false, interval: Double? = nil) -> Reading? {
+                         kept: Bool? = nil, allowStore: Bool = false, interval: Double? = nil) -> Reading?
+    {
         let failure = error as? KanteError
         let action = cancelled || error is CancellationError ? "cancel" : error == nil ? "success" : "failure"
         let query = Input(event: action, kind: kind, now: secs, state: state, ticket: ticket, interval: interval,
@@ -90,5 +102,7 @@ nonisolated struct NowRetry: Equatable, Sendable {
     }
 
     private static let start = ContinuousClock.now
-    static func clock() -> Double { start.duration(to: .now) / .seconds(1) }
+    static func clock() -> Double {
+        start.duration(to: .now) / .seconds(1)
+    }
 }

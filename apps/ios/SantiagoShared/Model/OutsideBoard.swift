@@ -44,7 +44,7 @@ nonisolated struct OutsideDeparture: Codable, Hashable, Sendable {
 
 nonisolated enum OutsideClock {
     static func delay(_ expected: UInt32, _ planned: UInt32) -> Int {
-        Int(expected / 60) - Int(planned / 60)
+        Rules.ask(.board, ["delay": [expected, planned]], as: Int.self)!
     }
     private static let format: DateFormatter = {
         let f = DateFormatter()
@@ -83,7 +83,7 @@ nonisolated struct KeptBoard: Codable, Equatable, Sendable {
         switch answer {
         case .success(let d):
             var b = KeptBoard(
-                departures: d.filter { $0.date < now.addingTimeInterval(Self.keepsS) },
+                departures: snapshot(now, rows: d).keep.map { d[$0] },
                 at: now,
                 tried: now
             )
@@ -102,15 +102,36 @@ nonisolated struct KeptBoard: Codable, Equatable, Sendable {
             return b
         }
     }
-    /// What leaves later is not kept.
-    static let keepsS = 12 * 3600.0
-
-    /// Those not gone yet, soonest first; one leaving now stays half a minute.
-    func upcoming(_ now: Date) -> [OutsideDeparture] {
-        departures
-            .filter { $0.date >= now.addingTimeInterval(-Self.staysS) }.sorted { $0.dep < $1.dep }
+    private struct Snapshot: Decodable {
+        struct Row: Decodable { let index: Int }
+        let rows: [Row]
+        let keep: [Int]
+        let dates: [Double]
+        let next: Double
+        let listed: Int
+        let limit: Int
     }
-    static let staysS = 30.0
+
+    private func snapshot(_ now: Date, rows: [OutsideDeparture]? = nil) -> Snapshot {
+        struct Departure: Encodable {
+            let dep, aimed: UInt32
+            let live: Bool
+        }
+        struct Input: Encodable {
+            let now: Double
+            let rows: [Departure]
+            let night, unknown: Bool
+            let fails, same: Int
+        }
+        let input = Input(now: now.timeIntervalSince1970, rows: (rows ?? departures).map {
+            Departure(dep: $0.dep, aimed: $0.aimed, live: $0.live)
+        }, night: OutsideClock.isNight(now), unknown: isUnknown, fails: fails, same: same)
+        return Rules.ask(.board, ["snapshot": input], as: Snapshot.self)!
+    }
+
+    func upcoming(_ now: Date) -> [OutsideDeparture] {
+        snapshot(now).rows.map { departures[$0.index] }
+    }
 
     // MARK: What it says
 
@@ -129,43 +150,19 @@ nonisolated struct KeptBoard: Codable, Equatable, Sendable {
 
     // MARK: When
 
-    /// The most pictures made ahead, and how far they are apart at least: an hour or more, long after the next ask should have come.
-    static let maxEntries = 60, apartS = 60.0
-
-    /// When the picture changes by itself: now, and each time a departure has gone (within a minute). However late iOS lets the widget ask
-    /// again, none that has gone stays: the board that comes with the dates lists only those that go before the last of them, so that nothing
-    /// is left in the last picture ("Tap for new departures.").
-    func ahead(from now: Date) -> (board: KeptBoard, dates: [Date]) {
-        var dates = [now], listed: [OutsideDeparture] = []
-        for d in upcoming(now) {
-            let gone = d.date.addingTimeInterval(Self.staysS + 1), last = dates.last ?? now
-            if gone > last {
-                if dates.count == Self.maxEntries { break }
-                dates.append(max(gone, last.addingTimeInterval(Self.apartS)))
-            }
-            listed.append(d)
-        }
+    /// Rust supplies the departures that fit this timeline and a final frame after the last one leaves.
+    func ahead(from now: Date) -> (board: KeptBoard, dates: [Date], next: Date, limit: Int) {
+        let result = snapshot(now)
         var board = self
-        if !listed.isEmpty { board.departures = listed }
-        return (board, dates)
+        if result.listed > 0 {
+            board.departures = result.rows.prefix(result.listed).map { departures[$0.index] }
+        }
+        return (board, result.dates.map { Date(timeIntervalSince1970: $0) },
+                Date(timeIntervalSince1970: result.next), result.limit)
     }
 
-    /// When to ask again. iOS gives a widget some 40 to 70 asks a day, so: every 20 minutes while delays are known, else every half an hour,
-    /// ten minutes later each time nothing was new, and once an hour at night, but sooner where the list ends before. Half an hour before the
-    /// first departure where that is a while away, at the latest after three hours; after a failure in 5, 10, 20, 30 minutes.
     func nextAsk(_ now: Date) -> Date {
-        if isUnknown { return now.addingTimeInterval(6 * 3600) }
-        if fails > 0 { return now.addingTimeInterval(min(5 * pow(2, Double(min(fails, 4) - 1)), 30) * 60) }
-        let next = upcoming(now), hour = 3600.0
-        guard let first = next.first, let last = next.last else { return now.addingTimeInterval(hour) }
-        let least = next.contains(where: \.live) ? 20 * 60.0 : 30 * 60
-        let every = OutsideClock.isNight(now) ? hour : min(least + Double(same) * 600, hour)
-        let ends = last.date.timeIntervalSince(now) + Self.staysS
-        return now.addingTimeInterval(max(
-            least,
-            min(every, ends),
-            min(first.date.timeIntervalSince(now) - 1800, 3 * hour)
-        ))
+        Date(timeIntervalSince1970: snapshot(now).next)
     }
 }
 
