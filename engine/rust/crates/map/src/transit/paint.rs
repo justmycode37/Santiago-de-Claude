@@ -148,7 +148,7 @@ fn drop(f: &mut Frame<'_>, tip: DVec2, head: DVec2, r: f64, c: Colour) {
     disc(f, head, r, c);
 }
 
-#[derive(Clone, Copy, Default, Serialize, Debug)]
+#[derive(Clone, Copy, Default, Serialize, Deserialize, Debug)]
 pub(super) struct Rect([f64; 4]);
 impl Rect {
     fn new(p: DVec2, h: DVec2) -> Self {
@@ -202,6 +202,9 @@ pub(super) struct Mark<'a> {
     /// A railway station's.
     pub rail: bool,
     pub hit: Option<Hit>,
+    pub tier: Tier,
+    /// Which sign it has: many of the same kind need no word for it.
+    pub glyph: &'a str,
     name: String,
     size: f32,
 }
@@ -217,6 +220,8 @@ impl<'a> Mark<'a> {
             alpha: 1.,
             rail: false,
             hit: None,
+            tier: Tier::Real,
+            glyph: "",
             name: String::new(),
             size: 12.,
         }
@@ -368,14 +373,18 @@ impl<'a> Scene<'a> {
     pub(super) fn new(view: &'a View<'a>) -> Self {
         Self { view, marks: vec![] }
     }
-    pub(super) fn draw(mut self, f: &mut Frame<'_>, sides: &mut FxHashMap<String, usize>) -> Vec<Hit> {
+    pub(super) fn draw(mut self, f: &mut Frame<'_>, sides: &mut FxHashMap<String, usize>, avoid: &Avoid) -> Vec<Hit> {
         let v = self.view;
         self.marks.sort_by_key(|m| (m.priority, m.order));
         let mut taken = vec![];
         let mut shown = vec![];
         // Reserve icons first, then try each name on all four sides. Nothing
         // behind the sheet should block a visible name on its other side.
-        let [l, t, r, b] = v.camera.covered;
+        let mut same = FxHashMap::default();
+        for m in self.marks.iter().filter(|m| m.tier == Tier::Kind) {
+            *same.entry(m.glyph).or_insert(0) += 1;
+        }
+        let [l, t, r, b]: [f64; 4] = std::array::from_fn(|i| v.camera.covered[i].max(avoid.edges[i]));
         let safe = Rect([l, t, v.camera.size.x - r, v.camera.size.y - b]);
         for mut m in self.marks {
             let rect = m.bounds(v, f);
@@ -401,51 +410,48 @@ impl<'a> Scene<'a> {
                 f.scene.top.extend(pin);
             }
         }
-        let mut hits = vec![];
         let mut next = FxHashMap::default();
-        for (mut m, rect) in shown {
-            if !m.name.is_empty() {
-                let id = m.hit.as_ref().map_or_else(|| m.name.clone(), |h| format!("{}:{}:{:?}", h.kind, h.id, h.edge));
-                let (name, size) = wrap(f, &m.name, m.size);
-                let h = size / 2. + 2.;
-                let off = rect.half() + h + 2.;
-                let candidates = [DVec2::Y, DVec2::X, DVec2::NEG_X, DVec2::NEG_Y];
-                let order = if matches!(m.icon, Icon::Stop(..)) { [1, 0, 2, 3] } else { [0, 1, 2, 3] };
-                for i in sides.get(&id).copied().into_iter().chain(order) {
-                    let label = Rect::new(rect.center() + off * candidates[i], h);
-                    if !label.inside(safe) || taken.iter().any(|&x| label.meets(x)) {
-                        continue;
-                    }
-                    let colour = if matches!(m.icon, Icon::Stop(..) | Icon::Edge(_)) {
-                        v.accent()
-                    } else if v.dark {
-                        0xffffff
-                    } else {
-                        0x151515
-                    };
-                    f.text(
-                        xy(label.center()),
-                        &name,
-                        m.size,
-                        rgba(colour, m.alpha),
-                        rgba(v.paper(), m.alpha * 0.9),
-                        2.,
-                    );
-                    if let Some(hit) = &mut m.hit {
-                        hit.label = Some(label);
-                    }
-                    if m.rail {
-                        f.reserve_name(label.0.map(|x| x as f32));
-                    }
-                    taken.push(label);
-                    next.insert(id, i);
-                    break;
-                }
+        // Names of their own come before words for a kind.
+        let mut order: Vec<_> = (0..shown.len()).collect();
+        order.sort_by_key(|&i| (shown[i].0.priority, shown[i].0.tier));
+        for i in order {
+            let (m, rect) = &mut shown[i];
+            let crowded = m.tier == Tier::Kind && same.get(m.glyph).is_some_and(|&n| n > 2);
+            if m.name.is_empty() || (crowded && !m.selected) {
+                continue;
             }
-            if let Some(hit) = m.hit {
-                hits.push(hit);
+            let id = m.hit.as_ref().map_or_else(|| m.name.clone(), |h| format!("{}:{}:{:?}", h.kind, h.id, h.edge));
+            let (name, size) = wrap(f, &m.name, m.size);
+            let h = size / 2. + 2.;
+            let off = rect.half() + h + 2.;
+            let sides_of = [DVec2::Y, DVec2::X, DVec2::NEG_X, DVec2::NEG_Y];
+            let order = if matches!(m.icon, Icon::Stop(..)) { [1, 0, 2, 3] } else { [0, 1, 2, 3] };
+            let fits = |side: usize| {
+                let label = Rect::new(rect.center() + off * sides_of[side], h);
+                (label.inside(safe) && !avoid.boxes.iter().any(|&x| label.meets(x))).then_some((side, label))
+            };
+            let candidates = || sides.get(&id).copied().into_iter().chain(order).filter_map(fits);
+            let free = candidates().find(|(_, label)| !taken.iter().any(|&x| label.meets(x)));
+            // (what is chosen says its name, even over its neighbours)
+            let Some((side, label)) = free.or_else(|| candidates().next().filter(|_| m.selected)) else { continue };
+            let colour = if matches!(m.icon, Icon::Stop(..) | Icon::Edge(_)) {
+                v.accent()
+            } else if v.dark {
+                0xffffff
+            } else {
+                0x151515
+            };
+            f.text(xy(label.center()), &name, m.size, rgba(colour, m.alpha), rgba(v.paper(), m.alpha * 0.9), 2.);
+            if let Some(hit) = &mut m.hit {
+                hit.label = Some(label);
             }
+            if m.rail {
+                f.reserve_name(label.0.map(|x| x as f32));
+            }
+            taken.push(label);
+            next.insert(id, side);
         }
+        let hits = shown.into_iter().filter_map(|(m, _)| m.hit).collect();
         *sides = next;
         for rect in taken {
             f.reserve(rect.0.map(|x| x as f32));

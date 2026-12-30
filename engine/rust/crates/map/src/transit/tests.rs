@@ -264,3 +264,97 @@ fn lines_lie_on_the_ground_and_marks_stand_over_it() {
     let (scene, _) = picture(&mut t, &c, 1.);
     assert!(scene.below.is_empty() && !scene.quads.is_empty());
 }
+fn labelled(t: &Transit) -> Vec<&str> {
+    t.hits.iter().filter(|h| h.label.is_some()).map(|h| h.id.as_str()).collect()
+}
+#[test]
+fn a_caption_says_whose_it_is_and_never_cuts_a_name() {
+    let kinds = ["Toilets", "Toilettes", "Toiletten"].map(String::from);
+    let of = |name: &str| caption::of(name, &kinds);
+    assert_eq!(of("Toilets (Stadt Bern)"), ("Stadt Bern".into(), Tier::Operator));
+    assert_eq!(of("toilettes (Ville (Nord))"), ("Ville (Nord)".into(), Tier::Operator));
+    assert_eq!(of("TOILETS"), ("TOILETS".into(), Tier::Kind));
+    assert_eq!(of(" "), ("Toiletten".into(), Tier::Kind));
+    for name in ["Toilets (A) (B)", "Toilets ()", "Toilets Bern", "Park (Zürich)", "Tö (x)"] {
+        assert_eq!(of(name), (name.into(), Tier::Real));
+    }
+    assert_eq!(caption::of("Rose (Bar)", &[]), ("Rose (Bar)".into(), Tier::Real));
+    assert_eq!(caption::of("A \n B", &[]).0, "A B");
+}
+#[test]
+fn a_word_for_a_kind_gives_way_to_names_and_goes_where_many_are_alike() {
+    let mut t = Transit::default();
+    let pin = |id: &str, lon: f64, name: &str| json!({"id":id,"at":[lon,46.948],"name":name,"glyph":"wc","kinds":["Toilets"]});
+    // Alone or as a pair they may say what they are.
+    update(&mut t, json!({"search":[pin("a", 7.438, "Toilets"), pin("b", 7.442, "")]}));
+    frame(&mut t, 16., 0.);
+    assert_eq!(labelled(&t), ["a", "b"]);
+    let mut many = vec![pin("a", 7.438, "Toilets"), pin("b", 7.442, ""), pin("c", 7.44, "Toilets")];
+    many.push(pin("d", 7.441, "Toilets (Stadt Bern)"));
+    update(&mut t, json!({"search":many}));
+    frame(&mut t, 16., 0.);
+    assert_eq!(t.hits.len(), 4);
+    assert_eq!(labelled(&t), ["d"]);
+    // The chosen one says it all the same.
+    many[0]["selected"] = true.into();
+    update(&mut t, json!({"search":many}));
+    frame(&mut t, 16., 5.);
+    assert_eq!(labelled(&t), ["a", "d"]);
+    // Between the two there is room for one word: a name comes first, though its pin is the later one.
+    let pair = |first: &str| {
+        let mut t = Transit::default();
+        let at = |id: &str, lat: f64, name: &str| json!({"id":id,"at":[7.44,lat],"name":name,"glyph":"wc","kinds":["Toilets"]});
+        update(&mut t, json!({"search":[at("first", 46.948, first), at("second", 46.9474, "Rosengarten")]}));
+        frame(&mut t, 16., 0.);
+        let [upper, lower] = [0, 1].map(|i| t.hits[i].rect.center().y);
+        update(&mut t, json!({"avoid":{"boxes":[[0,0,390,upper + 18.],[0,lower - 18.,390,800]]}}));
+        frame(&mut t, 16., 0.);
+        labelled(&t).join(" ")
+    };
+    assert_eq!(pair("Marzili"), "first");
+    assert_eq!(pair("Toilets"), "second");
+}
+#[test]
+fn names_keep_clear_of_what_lies_over_the_map_while_pins_stay() {
+    let mut t = Transit::default();
+    update(&mut t, json!({"search":[{"id":"a","at":[7.44,46.948],"name":"Rosengarten"}]}));
+    let label = |t: &mut Transit| {
+        frame(t, 16., 0.);
+        assert_eq!(t.hits.len(), 1);
+        serde_json::to_value(t.hits[0].label).ok().and_then(|v| serde_json::from_value::<[f64; 4]>(v).ok())
+    };
+    let below = label(&mut t).unwrap();
+    // The sheet moves up while the camera stands: the name goes to the other side, then away.
+    update(&mut t, json!({"avoid":{"edges":[0, 0, 0, 800. - below[1] - 1.]}}));
+    let other = label(&mut t).unwrap();
+    assert!(other[3] <= below[1] + 1.);
+    update(&mut t, json!({"avoid":{"edges":[0, 0, 0, 560]}}));
+    assert_eq!(label(&mut t), None);
+    assert!(t.hit(t.hits[0].rect.center()).is_some());
+    // A box in a corner, as the credits.
+    update(&mut t, json!({"avoid":{"boxes":[below]}}));
+    let beside = label(&mut t).unwrap();
+    assert!(beside[0] >= below[2] - 2. || beside[2] <= below[0] + 2. || beside[3] <= below[1] + 2.);
+    update(&mut t, json!({"avoid":{}}));
+    // (it stays on the side it had)
+    assert_eq!(label(&mut t).unwrap(), beside);
+}
+#[test]
+fn a_station_that_opens_nothing_leaves_the_tap_to_what_lies_there() {
+    let mut t = Transit::default();
+    let data = include_bytes!("../../../../../../apps/ios/Santiago/Resources/Data/Stops/platforms.bin");
+    update(&mut t, json!({"pack":STANDARD.encode(data)}));
+    let tap =
+        |t: &Transit, i: usize| t.hit(t.hits[i].rect.center()).map(|h| serde_json::from_str::<Value>(&h).unwrap());
+    frame(&mut t, 13., 0.);
+    let i = t.hits.iter().position(Hit::is_station).unwrap();
+    assert_eq!(tap(&t, i).unwrap()["station"], true);
+    update(&mut t, json!({"stops":{"still":true}}));
+    frame(&mut t, 13., 1.);
+    // It is still there to be seen and read out.
+    assert!(t.hits.iter().any(Hit::is_station) && tap(&t, i).is_none());
+    // Its platforms open as before.
+    frame(&mut t, 17., 2.);
+    let i = t.hits.iter().position(|h| h.edge.is_some()).unwrap();
+    assert_eq!(tap(&t, i).unwrap()["station"], false);
+}
