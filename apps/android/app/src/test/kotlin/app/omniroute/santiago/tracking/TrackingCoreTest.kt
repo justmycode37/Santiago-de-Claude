@@ -255,7 +255,7 @@ class DescribeTest {
                 kante.v1.Leg.newBuilder()
                     .setRide(TestTrips.ride(depOffset = 600L + room).toBuilder().setTripId("trip-11")),
             )
-            j.addVia(kante.v1.Via.newBuilder().setStation(station).setStayS(stay))
+            j.addVia(kante.v1.Via.newBuilder().setPlace(kante.v1.PlaceRef.newBuilder().setId(station)).setStayS(stay))
             val mm = TestTrips.model(j.build().changesSaid(stands))
             assertEquals(
                 "the same as in the trip",

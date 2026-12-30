@@ -711,7 +711,7 @@ mod tests {
     }
 
     fn through_b(when: i64, stays: &[u32]) -> pb::PlanRequest {
-        let via = stays.iter().map(|&stay_s| pb::Via { place: st_ref("b"), stay_s, ..Default::default() }).collect();
+        let via = stays.iter().map(|&stay_s| pb::Via { place: st_ref("b"), stay_s }).collect();
         pb::PlanRequest {
             start: Some(pb::plan_request::Start::From(st_ref("st").unwrap())),
             to: st_ref("c"),
@@ -768,7 +768,7 @@ mod tests {
         let s = svc_of(|_| {});
         let feats = s.get_meta(Request::new(pb::MetaRequest {})).await.unwrap().into_inner().features;
         assert!(feats.iter().any(|f| f == "via") && feats.iter().any(|f| f == "via_place"));
-        let via = |station: &str, stay_s: u32| pb::Via { station: station.into(), stay_s, place: None };
+        let via = |station: &str, stay_s| pb::Via { place: st_ref(station), stay_s };
         let plan = |to: Option<pb::PlaceRef>, via: Vec<pb::Via>| {
             Request::new(pb::PlanRequest {
                 start: Some(pb::plan_request::Start::From(place(46.949, 7.439).unwrap())),
@@ -780,12 +780,11 @@ mod tests {
         let code = |r: Result<Response<pb::PlanResponse>, Status>| r.err().map(|e| e.code());
         let to_st = st_ref("st");
         for (to, v) in [
-            (place(46.95, 7.44), vec![via("st:st", 0); 4]),
-            (place(46.95, 7.44), vec![via("st:st", 12 * 3600 + 1)]),
-            (place(46.95, 7.44), vec![via("st:st", 6 * 3600), via("st:st", 6 * 3600 + 1)]),
-            (place(46.95, 7.44), vec![via("8507000", 0)]),
-            (place(46.95, 7.44), vec![via("st:nope", 0)]),
-            (to_st.clone(), vec![via("st:st", 0)]),
+            (place(46.95, 7.44), vec![via("st", 0); 4]),
+            (place(46.95, 7.44), vec![via("st", 12 * 3600 + 1)]),
+            (place(46.95, 7.44), vec![via("st", 6 * 3600), via("st", 6 * 3600 + 1)]),
+            (place(46.95, 7.44), vec![via("nope", 0)]),
+            (to_st.clone(), vec![via("st", 0)]),
         ] {
             let e = s.plan(plan(to, v.clone())).await.err();
             assert!(
@@ -793,16 +792,16 @@ mod tests {
                 "{v:?}"
             );
         }
-        assert_eq!(code(s.plan(plan(place(46.95, 7.44), vec![via("st:st", 4 * 3600); 3])).await), None);
-        let at_p = |p: Option<pb::PlaceRef>, station: &str| pb::Via { station: station.into(), stay_s: 600, place: p };
-        assert_eq!(
-            code(s.plan(plan(place(46.95, 7.44), vec![at_p(place(46.96, 7.45), ""), at_p(to_st, "8507000")])).await),
-            None
-        );
+        assert_eq!(code(s.plan(plan(place(46.95, 7.44), vec![via("st", 4 * 3600); 3])).await), None);
+        let at_p = |place| pb::Via { place, stay_s: 600 };
+        assert_eq!(code(s.plan(plan(place(46.95, 7.44), vec![at_p(place(46.96, 7.45)), at_p(to_st)])).await), None);
+        let missing = s.plan(plan(place(46.95, 7.44), vec![at_p(None)])).await.unwrap_err();
+        assert_eq!(missing.code(), tonic::Code::InvalidArgument);
+        assert_eq!(missing.message(), "via.place is required");
         for v in [
-            at_p(place(46.95002, 7.44002), "st:st"),
-            at_p(Some(pb::PlaceRef::default()), "st:st"),
-            at_p(place(0.0, 0.0), ""),
+            at_p(Some(pb::PlaceRef { id: Some("8507000".into()), ..Default::default() })),
+            at_p(Some(pb::PlaceRef::default())),
+            at_p(place(0.0, 0.0)),
         ] {
             assert_eq!(
                 code(s.plan(plan(place(46.95, 7.44), vec![v.clone()])).await),
@@ -873,7 +872,7 @@ mod tests {
         assert!(c.level() == pb::ChangeLevel::Ok && c.missed_over_s.is_some());
         assert_eq!(c.spare_s, left(&r.journeys[0], 0));
         // A stay there, at the stop before, and at both, counts once each.
-        let at_b = |stay_s| pb::Via { place: st_ref("b"), stay_s, ..Default::default() };
+        let at_b = |stay_s| pb::Via { place: st_ref("b"), stay_s };
         let at_hut = |stay_s| pb::Via { stay_s, ..hut.clone() };
         for (via, stay) in [
             (vec![at_hut(240)], 240),
@@ -895,7 +894,7 @@ mod tests {
                 start: Some(pb::plan_request::Start::From(st_ref("st").unwrap())),
                 to: st_ref("c"),
                 time: Some(time::to_unix(today, 9 * 3600 + 50 * 60) as u32),
-                via: vec![pb::Via { place: st_ref("b"), stay_s: 29 * 60, ..Default::default() }],
+                via: vec![pb::Via { place: st_ref("b"), stay_s: 29 * 60 }],
                 options: Some(pb::PlanOptions { transfer_margin_s: Some(0), ..Default::default() }),
                 ..Default::default()
             }))
@@ -926,7 +925,6 @@ mod tests {
                 ..Default::default()
             }),
             stay_s: 120,
-            ..Default::default()
         };
         let r = s
             .plan(Request::new(pb::PlanRequest {
@@ -935,8 +933,8 @@ mod tests {
                 time: Some(time::to_unix(today, 9 * 3600) as u32),
                 via: vec![
                     hut2,
-                    pb::Via { place: st_ref("b"), stay_s: 300, ..Default::default() },
-                    pb::Via { place: st_ref("b"), stay_s: 60, ..Default::default() },
+                    pb::Via { place: st_ref("b"), stay_s: 300 },
+                    pb::Via { place: st_ref("b"), stay_s: 60 },
                 ],
                 ..Default::default()
             }))
@@ -974,7 +972,6 @@ mod tests {
                 ..Default::default()
             }),
             stay_s: 600,
-            ..Default::default()
         };
         let r = s
             .plan(Request::new(pb::PlanRequest {
@@ -1091,8 +1088,7 @@ mod tests {
             );
         }
         for (stays, want_extra) in [(&[300u32][..], 300), (&[300, 60][..], 360)] {
-            let via: Vec<_> =
-                stays.iter().map(|&stay_s| pb::Via { place: st_ref("b"), stay_s, ..Default::default() }).collect();
+            let via: Vec<_> = stays.iter().map(|&stay_s| pb::Via { place: st_ref("b"), stay_s }).collect();
             let req = pb::PlanRequest {
                 start: Some(pb::plan_request::Start::From(st_ref("st").unwrap())),
                 to: st_ref("c"),
@@ -1131,8 +1127,8 @@ mod tests {
 
         let s_near = bern_b_c_then([540, 555, 615, 630], [2, 2], |_| {});
         let (one, two) = (
-            pb::Via { place: place(47.0605, 7.439), stay_s: 300, ..Default::default() },
-            pb::Via { place: place(47.061, 7.439), stay_s: 300, ..Default::default() },
+            pb::Via { place: place(47.0605, 7.439), stay_s: 300 },
+            pb::Via { place: place(47.061, 7.439), stay_s: 300 },
         );
         let req_n = |via: Vec<pb::Via>| pb::PlanRequest { via, ..through_b(time::to_unix(today, 8 * 3600), &[]) };
         for v in [vec![one.clone()], vec![two.clone()]] {
@@ -1225,7 +1221,6 @@ mod tests {
                 ..Default::default()
             }),
             stay_s: 12 * 3600,
-            ..Default::default()
         };
         let by = time::to_unix(today + 2, 30 * 60) as u32;
         let r = s
@@ -1567,7 +1562,7 @@ mod tests {
         let mut req = through_b(time::to_unix(today, 590 * 60), &[]);
         let place = |lat| Some(pb::PlaceRef { pos: Some(wire::coord([7.439, lat])), ..Default::default() });
         req.to = place(47.183);
-        req.via = vec![pb::Via { place: st_ref("c"), stay_s: 600, ..Default::default() }];
+        req.via = vec![pb::Via { place: st_ref("c"), stay_s: 600 }];
         req.choose = Some(pb::Choose { wanted: Some(pb::Wanted { rides: sent.clone() }), ..Default::default() });
         let r = s.plan(Request::new(req)).await.unwrap().into_inner();
         let id = r.choice.unwrap().wanted;
@@ -1580,7 +1575,7 @@ mod tests {
             (tt.stops[2].pos, tt.stations[2].pos) = (pos, pos);
         });
         let mut req = through_b(time::to_unix(today, 590 * 60), &[]);
-        req.via = vec![pb::Via { place: place(47.0702), stay_s: 300, ..Default::default() }];
+        req.via = vec![pb::Via { place: place(47.0702), stay_s: 300 }];
         req.options = Some(pb::PlanOptions { max_walk_min: Some(1.0), ..Default::default() });
         let rides = format!("st:st|{}|st:b|1", at(600));
         req.choose = Some(pb::Choose { wanted: Some(pb::Wanted { rides }), ..Default::default() });

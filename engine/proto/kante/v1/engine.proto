@@ -717,7 +717,8 @@ message Offer {
   uint32 outside_ms = 8;
 }
 message Via {
-  string station = 1;
+  reserved 1;
+  reserved "station";
   uint32 stay_s = 2;
   PlaceRef place = 3;
 }

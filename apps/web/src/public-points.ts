@@ -60,14 +60,14 @@ function hasUnknownFields(value: unknown): boolean {
   if ('$unknown' in value && value.$unknown) return true;
   return Object.values(value).some(hasUnknownFields);
 }
-function facts(p: Place | undefined, legacy = false) {
+function facts(p: Place | undefined) {
   if (!p) return null;
   const positioned = p.pos != null;
   return {
     id: p.id ?? '',
     exact: p.exact ?? false,
     positioned,
-    extra: legacy || p.name != null || p.heading != null || p.quay != null,
+    extra: p.name != null || p.heading != null || p.quay != null,
   };
 }
 
@@ -84,7 +84,7 @@ export async function publicPlan(req: Plan): Promise<Plan | null> {
       source: stationLinks.has(from) ? 'link' : places.some((p) => p?.pos != null) ? 'directory' : 'stations',
       from: facts(from),
       to: facts(req.to),
-      via: (req.via ?? []).map((v) => facts(v.place, !!v.station)),
+      via: (req.via ?? []).map((v) => facts(v.place)),
       wanted: req.choose?.wanted != null,
     };
     const snapshot = structuredClone(req);

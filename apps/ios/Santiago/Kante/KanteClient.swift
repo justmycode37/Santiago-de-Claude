@@ -404,12 +404,12 @@ nonisolated extension Kante_V1_PlanRequest {
         struct Plan: Encodable {
             var source: String, from: Endpoint, to: Endpoint, via: [Endpoint], wanted: Bool
         }
-        func point(_ p: Kante_V1_PlaceRef, legacy: Bool = false) -> Endpoint {
+        func point(_ p: Kante_V1_PlaceRef, extraFields: Bool = false) -> Endpoint {
             Endpoint(id: p.id, exact: p.exact, positioned: p.hasPos,
-                     extra: legacy || p.hasName || p.hasHeading || p.hasQuay || p.unknownFields != empty
+                     extra: extraFields || p.hasName || p.hasHeading || p.hasQuay || p.unknownFields != empty
                          || p.pos.unknownFields != empty)
         }
-        let stops = via.map { point($0.place, legacy: !$0.station.isEmpty || $0.unknownFields != empty) }
+        let stops = via.map { point($0.place, extraFields: $0.unknownFields != empty) }
         let plan = Plan(source: grant.rawValue, from: point(from), to: point(to),
                         via: stops, wanted: choose.hasWanted)
         return Rules.ask(.privacy, ["plan": plan]) == true

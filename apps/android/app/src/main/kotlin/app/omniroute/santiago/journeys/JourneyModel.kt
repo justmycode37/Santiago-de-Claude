@@ -234,7 +234,7 @@ private fun Journey.withVias(parts: List<Part>): List<Part> {
     val out = parts.toMutableList()
     var from = 0
     for (v in viaList) {
-        val station = v.station.ifEmpty { v.place.id }
+        val station = v.place.id
         fun StopCall.isThere() = station.startsWith("st:") && !skipped && quay.stationId == station
         for (i in from..out.lastIndex) {
             val ride = out[i] as? Part.Ride ?: continue

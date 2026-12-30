@@ -209,6 +209,25 @@ class KanteClientTest {
     }
 
     @Test
+    fun savedPlacesAndReversedPrivateTripsNeverAcquireDirectoryPermission() {
+        fun point(id: String) = kante.v1.Place.newBuilder().setId(id).build()
+        val a = point("st:a")
+        val b = point("st:b")
+        val c = point("pl:c")
+        val privateEnds = TripEnds(a, b, false)
+        assertEquals(false, privateEnds.boundTo(b, a))
+        assertEquals(false, privateEnds.boundTo(c, b))
+        assertNull(TripEnds(a, b, true).boundTo(c, b))
+        fun fresh(prior: Boolean?, saved: kante.v1.Place? = null) =
+            CatalogueSelection(b, a, emptyList(), prior) { it == saved }.query(false, false, false)
+        assertTrue(fresh(null))
+        assertFalse(fresh(privateEnds.boundTo(b, a)))
+        assertFalse(fresh(null, a))
+        assertFalse(fresh(null, b))
+        assertFalse(CatalogueSelection(a, b, emptyList(), null) { error("unavailable") }.resume(true, emptyList()))
+    }
+
+    @Test
     fun matchingPublicGrantsUseTheSameEligibilityOnEveryPlatform() {
         val cases = JSONArray(File(checkNotNull(repoRoot()), "shared/plan-privacy.json").readText())
         fun point(p: JSONObject) =
@@ -260,12 +279,18 @@ class KanteClientTest {
                 )
                 .build()
         assertNotNull(PublicPlan.check(base, PlanSource.STATIONS))
+        val via = Via.newBuilder().setPlace(PlaceRef.newBuilder().setId("st:Spiez")).build()
+        assertNotNull(PublicPlan.check(base.toBuilder().addVia(via).build(), PlanSource.STATIONS))
+        val retiredField = byteArrayOf(0x0a, 4) + "home".toByteArray()
         val offer = Offer.parseFrom(base.choose.shown.getOffers(0).toByteArray() + unknown)
         val shown = base.choose.shown.toBuilder().setOffers(0, offer)
         val coordinate = Coord.parseFrom(coord(47.0, 8.0).toByteArray() + unknown)
         for (changed in
             listOf(
                 PlanRequest.parseFrom(base.toByteArray() + unknown),
+                base.toBuilder().addVia(Via.getDefaultInstance()).build(),
+                base.toBuilder().addVia(Via.parseFrom(retiredField)).build(),
+                base.toBuilder().addVia(Via.parseFrom(via.toByteArray() + retiredField)).build(),
                 base.toBuilder().setOptions(PlanOptions.parseFrom(base.options.toByteArray() + unknown)).build(),
                 base.toBuilder().setChoose(base.choose.toBuilder().setShown(shown)).build(),
                 base.toBuilder().setTo(PlaceRef.newBuilder().setPos(coordinate)).build(),
@@ -293,7 +318,7 @@ class KanteClientTest {
             client.planJourneys(p, cacheOnly = false, wanted = wanted)
         failure(14) { ask(request.toBuilder().setFrom(station).build()) }
         failure(14) { ask(request.toBuilder().setTo(station.toBuilder().setPos(coord(47.0, 8.0))).build()) }
-        failure(14) { ask(request.toBuilder().setVia(1, via.toBuilder().setStation("home")).build()) }
+        failure(14) { ask(request.toBuilder().setVia(1, via.toBuilder().clearPlace()).build()) }
         failure(14) {
             ask(request.toBuilder().setVia(0, via.toBuilder().setPlace(station.toBuilder().setHeading(0f))).build())
         }

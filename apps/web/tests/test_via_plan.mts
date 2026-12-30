@@ -223,19 +223,19 @@ type End = { id?: string; pos?: { latE7: number; lonE7: number } };
 type PlanBody = {
   start?: { case: string; value: End };
   to?: End;
-  via?: { place?: object; station?: string; stayS: number }[];
+  via?: { place?: object; stayS: number }[];
   time?: number;
   arriveBy?: boolean;
   page?: string;
   choose?: { wanted?: { rides: string } };
 };
-function atEnd(b: { via?: { place?: End; station?: string }[]; to?: End; start?: { case?: string; value?: End } }) {
+function atEnd(b: { via?: { place?: End }[]; to?: End; start?: { case?: string; value?: End } }) {
   const v = b.via?.[0];
   if (!v) return false;
   const ll = (p: End): [number, number] | null =>
     (p.id && STATIONS.get(p.id)) || (p.pos ? [p.pos.lonE7 / 1e7, p.pos.latE7 / 1e7] : null);
   const st = (p: End) => (p.id?.startsWith('st:') ? p.id : undefined),
-    vs = v.place ? st(v.place) : v.station,
+    vs = v.place ? st(v.place) : undefined,
     vll = v.place ? ll(v.place) : null;
   const ends = [b.to, b.start?.case === 'from' ? b.start.value : undefined].filter((e): e is End => !!e);
   return ends.some((e) =>
@@ -1078,7 +1078,7 @@ group('6-12: Shared/saved links, via left out, nearby ends & setVia');
   await settle();
   const o10 = S.journey.options as unknown as { list: { dep: number }[]; earlier: boolean } | null,
     v10 = bodies.at(-1)?.via?.[0];
-  const st10 = v10?.station === 'st:q' || (v10?.place as { id?: string } | undefined)?.id === 'st:q';
+  const st10 = (v10?.place as { id?: string } | undefined)?.id === 'st:q';
   check(
     !!o10 && o10.list.length === 2 && o10.earlier && v10?.stayS === 900 && st10,
     '10. at via station offers all rides',

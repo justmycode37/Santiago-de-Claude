@@ -128,7 +128,7 @@ export function cases(stations, base, n, seed = 1, days = 7) {
           time: time(),
           arriveBy: r() < 0.25,
           options: options(),
-          via: r() < 0.15 ? [{ station: pick(stations).id, stayS: pick([0, 600, 3600]) }] : [],
+          via: r() < 0.15 ? [{ place: { id: pick(stations).id }, stayS: pick([0, 600, 3600]) }] : [],
           choose: r() < 0.5 ? { lessOutside: r() < 0.6 } : undefined,
         },
       ]);

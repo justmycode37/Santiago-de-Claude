@@ -23,7 +23,7 @@ internal class PublicPlan private constructor(val request: PlanRequest) {
             if (!request.hasFrom() || !request.hasTo() || !request.hasKnownPayload()) return null
             val via = JSONArray()
             for (v in request.viaList) {
-                // A legacy station name and unknown via fields both stay local.
+                // Compare the full envelope so missing places and unknown fields stay local.
                 val known = Via.newBuilder().setPlace(v.place).setStayS(v.stayS).build()
                 via.put(v.place.facts(v != known))
             }
@@ -38,7 +38,7 @@ internal class PublicPlan private constructor(val request: PlanRequest) {
             else null
         }
 
-        private fun PlaceRef.facts(legacy: Boolean = false): JSONObject {
+        private fun PlaceRef.facts(extra: Boolean = false): JSONObject {
             // Whitelist fields, including presence, so new fields fail closed in protobuf-lite too.
             val known = PlaceRef.newBuilder().setExact(exact)
             if (hasId()) known.id = id
@@ -47,7 +47,7 @@ internal class PublicPlan private constructor(val request: PlanRequest) {
                 .put("id", id)
                 .put("exact", exact)
                 .put("positioned", hasPos())
-                .put("extra", legacy || known.build() != this)
+                .put("extra", extra || known.build() != this)
         }
     }
 }

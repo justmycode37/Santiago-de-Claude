@@ -2743,11 +2743,6 @@ export declare const OfferSchema: GenMessage<Offer>;
  */
 export declare type Via = Message<"kante.v1.Via"> & {
   /**
-   * @generated from field: string station = 1;
-   */
-  station: string;
-
-  /**
    * @generated from field: uint32 stay_s = 2;
    */
   stayS: number;

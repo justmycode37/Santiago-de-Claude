@@ -4487,8 +4487,6 @@ public nonisolated struct Kante_V1_Via: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var station: String = String()
-
   public var stayS: UInt32 = 0
 
   public var place: Kante_V1_PlaceRef {
@@ -8118,7 +8116,7 @@ nonisolated extension Kante_V1_HeldLeg: SwiftProtobuf.Message, SwiftProtobuf._Me
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .ride(let m) = current {v = m; self.kind = nil}
+          if case .ride(let m) = current {v = m}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -8131,7 +8129,7 @@ nonisolated extension Kante_V1_HeldLeg: SwiftProtobuf.Message, SwiftProtobuf._Me
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .walk(let m) = current {v = m; self.kind = nil}
+          if case .walk(let m) = current {v = m}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -9139,7 +9137,7 @@ nonisolated extension Kante_V1_DueRequest: SwiftProtobuf.Message, SwiftProtobuf.
         var hadOneofValue = false
         if let current = self.at {
           hadOneofValue = true
-          if case .near(let m) = current {v = m; self.at = nil}
+          if case .near(let m) = current {v = m}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -10316,7 +10314,7 @@ nonisolated extension Kante_V1_PlanRequest: SwiftProtobuf.Message, SwiftProtobuf
           var hadOneofValue = false
           if let current = _storage._start {
             hadOneofValue = true
-            if case .from(let m) = current {v = m; _storage._start = nil}
+            if case .from(let m) = current {v = m}
           }
           try decoder.decodeSingularMessageField(value: &v)
           if let v = v {
@@ -10329,7 +10327,7 @@ nonisolated extension Kante_V1_PlanRequest: SwiftProtobuf.Message, SwiftProtobuf
           var hadOneofValue = false
           if let current = _storage._start {
             hadOneofValue = true
-            if case .onboard(let m) = current {v = m; _storage._start = nil}
+            if case .onboard(let m) = current {v = m}
           }
           try decoder.decodeSingularMessageField(value: &v)
           if let v = v {
@@ -10688,7 +10686,7 @@ nonisolated extension Kante_V1_Offer: SwiftProtobuf.Message, SwiftProtobuf._Mess
 
 nonisolated extension Kante_V1_Via: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Via"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}station\0\u{3}stay_s\0\u{1}place\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{4}\u{2}stay_s\0\u{1}place\0\u{b}station\0\u{c}\u{1}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10696,7 +10694,6 @@ nonisolated extension Kante_V1_Via: SwiftProtobuf.Message, SwiftProtobuf._Messag
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.station) }()
       case 2: try { try decoder.decodeSingularUInt32Field(value: &self.stayS) }()
       case 3: try { try decoder.decodeSingularMessageField(value: &self._place) }()
       default: break
@@ -10709,9 +10706,6 @@ nonisolated extension Kante_V1_Via: SwiftProtobuf.Message, SwiftProtobuf._Messag
     // allocates stack space for every if/case branch local when no optimizations
     // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
     // https://github.com/apple/swift-protobuf/issues/1182
-    if !self.station.isEmpty {
-      try visitor.visitSingularStringField(value: self.station, fieldNumber: 1)
-    }
     if self.stayS != 0 {
       try visitor.visitSingularUInt32Field(value: self.stayS, fieldNumber: 2)
     }
@@ -10722,7 +10716,6 @@ nonisolated extension Kante_V1_Via: SwiftProtobuf.Message, SwiftProtobuf._Messag
   }
 
   public static func ==(lhs: Kante_V1_Via, rhs: Kante_V1_Via) -> Bool {
-    if lhs.station != rhs.station {return false}
     if lhs.stayS != rhs.stayS {return false}
     if lhs._place != rhs._place {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -11451,7 +11444,7 @@ nonisolated extension Kante_V1_Leg: SwiftProtobuf.Message, SwiftProtobuf._Messag
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .ride(let m) = current {v = m; self.kind = nil}
+          if case .ride(let m) = current {v = m}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -11464,7 +11457,7 @@ nonisolated extension Kante_V1_Leg: SwiftProtobuf.Message, SwiftProtobuf._Messag
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .walk(let m) = current {v = m; self.kind = nil}
+          if case .walk(let m) = current {v = m}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -11784,7 +11777,7 @@ nonisolated extension Kante_V1_OtherWay: SwiftProtobuf.Message, SwiftProtobuf._M
         var hadOneofValue = false
         if let current = self.way {
           hadOneofValue = true
-          if case .ride(let m) = current {v = m; self.way = nil}
+          if case .ride(let m) = current {v = m}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -11797,7 +11790,7 @@ nonisolated extension Kante_V1_OtherWay: SwiftProtobuf.Message, SwiftProtobuf._M
         var hadOneofValue = false
         if let current = self.way {
           hadOneofValue = true
-          if case .stay(let m) = current {v = m; self.way = nil}
+          if case .stay(let m) = current {v = m}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -11810,7 +11803,7 @@ nonisolated extension Kante_V1_OtherWay: SwiftProtobuf.Message, SwiftProtobuf._M
         var hadOneofValue = false
         if let current = self.way {
           hadOneofValue = true
-          if case .walk(let m) = current {v = m; self.way = nil}
+          if case .walk(let m) = current {v = m}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {

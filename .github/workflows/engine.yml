@@ -37,7 +37,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/base"
           git archive FETCH_HEAD engine/proto | tar -x -C "$RUNNER_TEMP/base"
           base="$RUNNER_TEMP/base/engine/proto"
-          # Only this exact pre-split schema has the approved service moves.
+          # Limit the service split and retirement of Via.station to the original schema.
           # Buf still checks every retained method signature and message field.
           if [[ $(git rev-parse FETCH_HEAD:engine/proto/kante/v1/engine.proto) == 774a9fc8525f84e9ce0313600227258f9e6ab47a ]]; then
             patch -d "$base" -p3 < .github/engine-service-split.patch

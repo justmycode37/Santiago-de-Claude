@@ -57,7 +57,7 @@ final class KanteClientTests: XCTestCase {
         request.via[1].place.heading = 0
         XCTAssertFalse(request.canFetchPlanFiles(linked: true))
         request.via[1].place.clearHeading()
-        request.via[0].station = "home"
+        request.via[0] = try Kante_V1_Via(serializedBytes: request.via[0].serializedData() + Data([0x0A, 1, 65]))
         XCTAssertFalse(request.canFetchPlanFiles(linked: true))
         request.via = []
         request.to = try Kante_V1_PlaceRef(serializedBytes: request.to.serializedData() + Data([0x78, 1]))

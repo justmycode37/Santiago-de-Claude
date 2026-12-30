@@ -28,7 +28,7 @@ pub struct Point {
     id: String,
     exact: bool,
     positioned: bool,
-    /// Names, headings, quays, legacy via labels or unrecognized data.
+    /// Names, headings, quays, unrecognized via fields or other extra data.
     extra: bool,
 }
 

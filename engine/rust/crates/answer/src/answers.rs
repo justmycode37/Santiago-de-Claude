@@ -403,11 +403,11 @@ pub struct Plan {
 
 impl Plan {
     pub fn asked(app: &App, mut req: pb::PlanRequest) -> Result<Plan, Status> {
+        if req.via.iter().any(|v| v.place.is_none()) {
+            return Err(Status::invalid_argument("via.place is required"));
+        }
         let stays: u64 = req.via.iter().map(|v| u64::from(v.stay_s)).sum();
-        if req.via.len() > kante_raptor::MAX_VIA
-            || req.via.iter().any(|v| v.place.is_none() && !v.station.starts_with("st:"))
-            || stays > u64::from(crate::plan::MAX_VIA_STAY_S)
-        {
+        if req.via.len() > kante_raptor::MAX_VIA || stays > u64::from(crate::plan::MAX_VIA_STAY_S) {
             return Err(Status::invalid_argument(format!(
                 "via: at most {} places (a place, or a station st:…), stayed at for at most {} s together",
                 kante_raptor::MAX_VIA,
