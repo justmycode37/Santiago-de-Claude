@@ -83,4 +83,5 @@ export function setRoute(steps: JourneyStep[]) {
     ...(legs.length ? friendPaths().map((path): MapLeg => ({ kind: 'friend', step: 0, path })) : []),
   ]);
   refreshRouteHighlight();
+  globalThis.dispatchEvent?.(new Event('app:route-drawn'));
 }

@@ -54,3 +54,4 @@ apps/web/src/feed-wire.ts linguist-generated=true
 apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/TimelineWire.kt linguist-generated=true
 apps/ios/Santiago/Kante/TimelineWire.swift linguist-generated=true
 apps/web/src/timeline-wire.ts linguist-generated=true
+apps/web/src/mapfiles-wire.ts linguist-generated=true

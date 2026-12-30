@@ -1,4 +1,4 @@
-//! Which of the map's files stay on the phone, for tunnels, mountains and abroad, and which go when the app may not know
+//! Which of the map's files stay on the device, for tunnels, mountains and abroad, and which go when the app may not know
 //! any more where somebody is. The host has the disk, the network and the permission; it asks here for each file.
 //!
 //! A file lies on a shelf, a folder of the host's. What was loaded while the app may know the place says where somebody

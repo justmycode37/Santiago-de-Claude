@@ -1,5 +1,7 @@
 package app.omniroute.santiago.map
 
+import app.omniroute.santiago.kante.MapFilesWire
+import app.omniroute.santiago.kante.MapFilesWire.Shelf
 import app.omniroute.santiago.kante.SharedRules
 import java.io.File
 import java.io.IOException
@@ -54,7 +56,9 @@ class MapFilesTest {
             .build()
     private val files by lazy { open() }
 
-    private fun open() = MapFiles(root, { located }, network) { time }
+    @Volatile private var othersForgot = 0
+
+    private fun open() = MapFiles(root, { located }, network, { othersForgot++ }) { time }
 
     private fun get(address: String, from: MapFiles = files): Pair<Int, String> =
         from.client.newCall(Request.Builder().url(address).build()).execute().use { it.code to it.body!!.string() }
@@ -148,6 +152,75 @@ class MapFilesTest {
         File(root, "new-1").writeText("half")
         open().flushForTests()
         assertEquals(emptyList<String>(), root.list()!!.toList())
+    }
+
+    @Test
+    fun whatOthersKeepOfTheMapGoesWithThePositionAlone() {
+        located = false
+        repeat(2) { files.forget() }
+        files.flushForTests()
+        assertEquals("what is from before there were shelves", 1, othersForgot)
+        get(BERN)
+        files.forget()
+        files.flushForTests()
+        assertEquals(1, othersForgot)
+        located = true
+        get(ZURICH)
+        files.forget()
+        files.flushForTests()
+        assertEquals(2, othersForgot)
+    }
+
+    private fun wanted(vararg addresses: String) = addresses.map {
+        MapFilesWire.Wanted(it, MapFilesWire.file(MapFilesWire.File(it, true))!!.name)
+    }
+
+    /** The map reads the very files that were loaded ahead. */
+    @Test
+    fun theMapRoundThemIsThereWhereItWasNeverSeen() {
+        val here = MapFilesWire.Place(at = MapFilesWire.Point(46.9488, 7.4391), now = 0.0)
+        val round = MapFilesWire.place(here)!!.files!!
+        assertTrue(files.keep(round, Shelf.PLACE) { true })
+        assertEquals(round.size, asked.size)
+        assertEquals(round.map { it.name }.sorted(), shelf("place").sorted())
+        assertTrue("it is all there", files.keep(round, Shelf.PLACE) { true } && asked.size == round.size)
+        isOnline = false
+        for (w in round) assertEquals(200, get(w.address).first)
+        located = false
+        files.forget()
+        files.flushForTests()
+        assertTrue(root.walk().none { it.isFile })
+    }
+
+    @Test
+    fun aJourneyStaysWhenThePositionIsForgottenAndGivesWayToTheNext() {
+        get(BERN)
+        assertTrue(files.keep(wanted(BERN), Shelf.JOURNEY) { true })
+        assertEquals("it was there already", 1, asked.size)
+        files.forget()
+        files.flushForTests()
+        assertEquals("tile 1", get(BERN).second)
+        assertTrue(files.keep(wanted(ZURICH), Shelf.JOURNEY) { true })
+        assertEquals(wanted(ZURICH).map { it.name }, shelf("journey"))
+        assertEquals(wanted(BERN).map { it.name }, shelf("located"))
+        isOnline = false
+        assertFalse("without a network the last one stays", files.keep(wanted(FONT), Shelf.JOURNEY) { true })
+        assertFalse("nor for one that is not wanted", files.keep(wanted(BERN), Shelf.JOURNEY) { false })
+        assertEquals(wanted(ZURICH).map { it.name }, shelf("journey"))
+    }
+
+    @Test
+    fun aPlaceThatWasOnItsWayWhenItIsForgottenDoesNotCome() {
+        hold = CountDownLatch(1)
+        var isDone = true
+        val load = thread { isDone = files.keep(wanted(BERN, ZURICH), Shelf.PLACE) { true } }
+        until { asked.size == 1 }
+        files.forget()
+        files.flushForTests()
+        hold!!.countDown()
+        load.join(5_000)
+        assertFalse(isDone)
+        assertTrue(shelf("place").isEmpty())
     }
 
     @Test

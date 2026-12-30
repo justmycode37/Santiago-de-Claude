@@ -7,14 +7,13 @@ export const workflows = [
   ['live', 'live', 'Live'],
   ['identity', 'identity', 'Identity'],
   ['feed', 'vehicle-feed', 'Feed'],
-  // (the phones alone: a browser keeps the map's files itself)
-  ['map-files', 'map-files', 'MapFiles', 'phones'],
-].map(([schema, rule, name, only]) => ({
+  ['map-files', 'map-files', 'MapFiles'],
+].map(([schema, rule, name]) => ({
   schema,
   rule,
   namespace: name + 'Wire',
   files: [
-    ...(only ? [] : ['apps/web/src/' + name.toLowerCase() + '-wire.ts']),
+    'apps/web/src/' + name.toLowerCase() + '-wire.ts',
     'apps/ios/Santiago/Kante/' + name + 'Wire.swift',
     'apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/' + name + 'Wire.kt',
   ],

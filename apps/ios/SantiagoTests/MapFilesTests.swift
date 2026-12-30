@@ -121,6 +121,41 @@ nonisolated struct MapFilesTests {
         #expect(await text(files, bern) == nil)
     }
 
+    /// The world in 3D keeps the same tiles decoded, in a folder of its own.
+    @Test func whatOthersMadeOfTheFilesGoesWithThePositionAlone() async throws {
+        defer { clean() }
+        let other = root.appending(path: "../World-\(UUID().uuidString)").standardizedFileURL
+        defer { try? FileManager.default.removeItem(at: other) }
+        let files = MapFiles(
+            root: root,
+            others: [other],
+            now: { [net] in net.now },
+            web: { [net] in try await net.answer($0, $1) }
+        )
+        func make() throws {
+            try FileManager.default.createDirectory(
+                at: other.appending(path: "base-1"),
+                withIntermediateDirectories: true
+            )
+            try Data("a tile".utf8).write(to: other.appending(path: "base-1/14-8530-5765"))
+        }
+        func isThere() -> Bool {
+            FileManager.default.fileExists(atPath: other.path)
+        }
+        try make()
+        files.forget()
+        #expect(!isThere(), "it is from before there were shelves")
+        files.sweep()
+        #expect(files.gone.allSatisfy { shelf($0).isEmpty })
+        files.cleared(files.gone)
+        try make()
+        files.forget()
+        #expect(isThere(), "nothing tells of a position")
+        files.located()
+        files.forget()
+        #expect(!isThere())
+    }
+
     @Test func whatIsOnItsWayWhenItIsForgottenIsShownButNotKept() async throws {
         defer { clean() }
         let files = open()

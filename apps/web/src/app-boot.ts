@@ -27,6 +27,7 @@ import * as vehicleFollow from './app/vehicle-follow.ts';
 import * as savedPlaces from './app/saved-places-ui.ts';
 import { openRecent } from './app/search-history-ui.ts';
 import * as journeyActions from './app/journey-actions.ts';
+import * as mapKeep from './app/map-keep.ts';
 import { sharedIn, sharedPlace, withoutShare, type Shared } from './shared-journey.ts';
 import * as home from './app/home.ts';
 import { LAYERS_OF_13, LAYERS_OF_OLD } from './shell/look.ts';
@@ -324,6 +325,7 @@ export function bootApp(look13: boolean, swNewer = false) {
     () => [ownVehicle, ownRide].forEach((m) => m.start()),
     startSubpagesLazy,
     () => nowForget.start(SETTINGS),
+    () => mapKeep.start(),
   ].forEach((fn) => fn());
   startExtensions(overlays.firstView);
   overlays.firstView.then(() => {

@@ -6,6 +6,7 @@ import app.omniroute.santiago.kante.MapFilesWire
 import app.omniroute.santiago.kante.MapFilesWire.Shelf
 import app.omniroute.santiago.network.SharedHttp
 import app.omniroute.santiago.system.hasLocation
+import app.omniroute.santiago.terrain.TerrainNet
 import java.io.File
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -41,10 +42,17 @@ internal class MapFiles(
     private val root: File,
     private val isLocated: () -> Boolean,
     network: OkHttpClient = SharedHttp.client,
+    /**
+     * Forgets what others keep of these files. Called with what tells of a place, and once more if that was cut off.
+     */
+    private val others: () -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     /** Another try for a file that is there, but old. */
     private object Again
+
+    /** Asked for before the map does, for a shelf of its own. */
+    private class Ahead(val shelf: Shelf, val since: Int)
 
     private val io = Executors.newSingleThreadExecutor { Thread(it, "map-files").apply { isDaemon = true } }
     private val policy by lazy { MapFilesWire.policy(MapFilesWire.Access(located = true)) }
@@ -75,11 +83,13 @@ internal class MapFiles(
 
     private fun answer(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        val since = forgotten
-        val kept =
+        val ahead = request.tag(Ahead::class.java)
+        val since = ahead?.since ?: forgotten
+        val file =
             if (request.method != "GET") null
             else MapFilesWire.file(MapFilesWire.File(request.url.toString(), isLocated()))
-        if (kept == null) return chain.proceed(request)
+        if (file == null) return chain.proceed(request)
+        val kept = if (ahead == null) file else file.copy(shelf = ahead.shelf)
         val isAgain = request.tag(Again::class.java) != null
         while (true) {
             if (!isAgain)
@@ -176,6 +186,53 @@ internal class MapFiles(
         }
     }
 
+    /**
+     * All of these are to lie on a shelf of their own, and nothing else there. One after the other: the service is for
+     * everybody.
+     *
+     * @return false: not all of them could be had, or they are not wanted any more
+     */
+    fun keep(wanted: List<MapFilesWire.Wanted>, shelf: Shelf, isWanted: () -> Boolean): Boolean {
+        val since = forgotten
+        val folder = File(root, shelf.wire)
+        for (w in wanted) {
+            if (File(folder, w.name).exists()) continue
+            if (!isWanted()) return false
+            if (find(w.name) == null) {
+                val ask = Request.Builder().url(w.address).tag(Ahead::class.java, Ahead(shelf, since)).build()
+                val code =
+                    try {
+                        client.newCall(ask).execute().use { it.code }
+                    } catch (_: IOException) {
+                        return false
+                    }
+                if (code >= 500 || code == TOO_MANY) return false
+            }
+            // (it was there for another reason, or came for one)
+            if (!File(folder, w.name).exists())
+                find(w.name)?.let { found ->
+                    val bytes =
+                        try {
+                            found.readBytes()
+                        } catch (_: IOException) {
+                            return false // (it went just now)
+                        }
+                    keep(shelf.wire, w.name, bytes, since)
+                }
+        }
+        if (!isWanted()) return false
+        val names = wanted.mapTo(HashSet()) { it.name }
+        synchronized(shelves) {
+            if (since != forgotten && shelf in told) return false
+            val leftovers = MapFilesWire.policy(MapFilesWire.Access(isLocated()))?.leftovers
+            val to = leftovers?.let { File(root, it.wire).apply { mkdirs() } }
+            folder
+                .listFiles { f -> f.name !in names }
+                ?.forEach { if (to == null || !it.renameTo(File(to, it.name))) it.delete() }
+        }
+        return true
+    }
+
     private fun trim() {
         val held =
             policy?.shelves.orEmpty().flatMap { shelf ->
@@ -195,7 +252,8 @@ internal class MapFiles(
      */
     fun forget() {
         io.execute {
-            if (!root.exists()) return@execute
+            // (before there were shelves, the others kept something already)
+            if (!root.exists() && root.mkdirs()) others()
             synchronized(shelves) {
                 forgotten++
                 for (shelf in told) {
@@ -209,7 +267,10 @@ internal class MapFiles(
     }
 
     private fun sweep() {
-        root.listFiles { f -> f.name.startsWith(GONE) }?.forEach(File::deleteRecursively)
+        val gone = root.listFiles { f -> f.name.startsWith(GONE) }.orEmpty()
+        if (gone.isEmpty()) return
+        others()
+        gone.forEach(File::deleteRecursively)
     }
 
     /** Waits until what was to be done with the shelves is done. */
@@ -224,6 +285,7 @@ internal class MapFiles(
         private const val OK = 200
         private const val NO_CONTENT = 204
         private const val NOT_MODIFIED = 304
+        private const val TOO_MANY = 429
 
         @Volatile private var instance: MapFiles? = null
 
@@ -233,7 +295,12 @@ internal class MapFiles(
                 ?: synchronized(this) {
                     instance
                         ?: context.applicationContext.let { app ->
-                            MapFiles(File(app.noBackupFilesDir, "map-files"), app::hasLocation).also { instance = it }
+                            MapFiles(
+                                    root = File(app.noBackupFilesDir, "map-files"),
+                                    isLocated = app::hasLocation,
+                                    others = { TerrainNet.forget(app.cacheDir) },
+                                )
+                                .also { instance = it }
                         }
                 }
 
