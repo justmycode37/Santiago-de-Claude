@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "apps/android/**"
+      - ".github/client-key.sh"
       - "engine/proto/**"
       - "engine/rust/**"
       - "apps/ios/KanteEngine/include/**"
@@ -52,7 +53,87 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Debug and release link the same Rust static libraries. Build each ABI once,
+  # in parallel with the other ABIs and the offline assets.
+  engine:
+    name: Android engine (${{ matrix.abi }})
+    if: ${{ !inputs.steps }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a, x86_64]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github
+            apps/android/tools
+            engine/rust
+            engine/proto
+            data/stations3d
+            shared
+      - id: inputs
+        run: echo "key=$(bash .github/client-key.sh apps/android/tools/build-engine.sh)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: library
+        with:
+          path: apps/android/engine/${{ matrix.abi }}/libkante_client.a
+          key: android-${{ matrix.abi }}-${{ steps.inputs.outputs.key }}
+      - if: steps.library.outputs.cache-hit != 'true'
+        run: apps/android/tools/build-engine.sh ${{ matrix.abi }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-engine-${{ matrix.abi }}
+          # Keep the ABI directory so CMake can link by ANDROID_ABI.
+          path: apps/android/engine/
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 3
+          overwrite: true
+
+  assets:
+    name: Android assets
+    if: ${{ !inputs.steps }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/android/package-lock.json
+      - run: npm ci && npm ci --prefix apps/android
+      - id: models
+        run: echo "key=$(node apps/web/scripts/models.mts --key)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: node_modules/.cache/hf-models
+          key: hf-models-${{ steps.models.outputs.key }}
+      - name: Prepare offline assets
+        run: npm run assets --prefix apps/android
+      - name: Check assets and translations
+        run: |
+          node apps/android/tools/audit-native-i18n.mjs --strict
+          node apps/android/tools/translation-keys.mjs --self-test
+          node apps/android/tools/test-assets.mjs
+      # Ship thousands of small files as a single entry, including the model notices.
+      - run: tar -C apps/android -cf "$RUNNER_TEMP/assets.tar" app/build/santiagoAssets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-assets
+          path: ${{ runner.temp }}/assets.tar
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 3
+          overwrite: true
+
   app:
+    needs: [engine, assets]
     name: ${{ matrix.name }}
     if: ${{ !inputs.steps }}
     runs-on: ubuntu-latest
@@ -67,34 +148,22 @@ jobs:
             tasks: :app:assembleRelease
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            apps/android/package-lock.json
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
           cache: gradle
-      - run: npm ci && npm ci --prefix apps/android
-      - name: Prepare offline assets
-        run: npm run assets --prefix apps/android
-      - name: The engine for the phone
-        run: apps/android/tools/build-engine.sh
-      - name: Check assets and translations
-        if: matrix.name == 'Android tests'
-        run: |
-          node apps/android/tools/audit-native-i18n.mjs --strict
-          node apps/android/tools/translation-keys.mjs --self-test
-          node apps/android/tools/test-assets.mjs
-      # (kante/SharedRules.kt asks it in the tests, and would build it itself)
-      - name: The rules all apps share
-        if: matrix.name == 'Android tests'
-        working-directory: engine/rust
-        run: cargo build --locked -p kante-rules --example door
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: android-engine-*
+          merge-multiple: true
+          path: apps/android/engine
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-assets
+          path: ${{ runner.temp }}
+      - run: tar -C apps/android -xf "$RUNNER_TEMP/assets.tar"
+      # Gradle's buildTestRules builds the host rules executable before the JVM tests.
       - name: ${{ matrix.name }}
         working-directory: apps/android
         run: bash gradlew --no-daemon --continue ${{ matrix.tasks }}
@@ -157,6 +226,7 @@ jobs:
           (yes || true) | sdkmanager --install emulator platform-tools "$image" > /dev/null
           echo no | avdmanager create avd --force -n phone -k "$image" -d pixel_6
           nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 -gpu swiftshader_indirect > emulator.txt 2>&1 &
+          # shellcheck disable=SC2016 # getprop runs in the emulator.
           timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           adb install -r apps/android/app/build/outputs/apk/debug/*.apk
           python3 apps/android/tools/pictures.py shots "$STEPS"
