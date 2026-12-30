@@ -10,9 +10,7 @@ class CityOverlaysTest {
         """
         {"type":"FeatureCollection","features":[
           {"type":"Feature","properties":{"kind":"ride","color":"#ff0000"},"geometry":{"type":"LineString","coordinates":[[8.5400,47.3780],[8.5420,47.3790],[8.5450,47.3800]]}},
-          {"type":"Feature","properties":{"kind":"ride-tunnel"},"geometry":{"type":"LineString","coordinates":[[8.5,47.3],[8.6,47.4]]}},
           {"type":"Feature","properties":{"kind":"walk"},"geometry":{"type":"MultiLineString","coordinates":[[[8.5401,47.3781],[8.5402,47.3782]],[[8.5403,47.3783],[8.5404,47.3784]]]}},
-          {"type":"Feature","properties":{"kind":"underpass"},"geometry":{"type":"LineString","coordinates":[[8.54,47.37],[8.55,47.38]]}},
           {"type":"Feature","properties":{"kind":"stop"},"geometry":{"type":"Point","coordinates":[8.54,47.378]}},
           {"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[9.0,47.0],[9.001,47.001]]}}
         ]}
@@ -20,9 +18,23 @@ class CityOverlaysTest {
             .trimIndent()
 
     @Test
-    fun theRouteLinesOnTheGroundAreKept() {
+    fun aJourneysOpenLinesComeFromTheEngine() {
+        // (as Transit::tell gives them: transit/tests.rs, a_host_learns_which_lines_lie_open_on_the_ground)
+        val open = OpenRoute.parse("""{"width":10.5,"lines":[[7.4,46.9,7.41,46.9],[7.43,46.9,7.44,46.9,7.45,46.91]]}""")
+        assertEquals(10.5, open.width, 0.0)
+        assertEquals(listOf(4, 6), open.lines.map { it.size })
+        assertEquals(46.91, open.lines[1][5], 0.0)
+        val origin = CityOrigin(7.43, 46.9)
+        assertEquals(3 * 4, CityRoute.segments(open.lines, origin, 5_000.0).size)
+        for (nothing in listOf(null, "", "[]", """{"width":1}""", """{"width":9,"lines":[]}""")) assertTrue(
+            OpenRoute.parse(nothing).lines.isEmpty(),
+        )
+    }
+
+    @Test
+    fun theLinesOfAFileAreKept() {
         val lines = CityRoute.parse(route)
-        // ride, the walk's two lines, and the trail without a kind; not the tunnel, the underpass nor the stop.
+        // (not the stop, which is a point)
         assertEquals(4, lines.size)
         assertEquals(6, lines[0].size)
         assertEquals(8.5400, lines[0][0], 0.0)

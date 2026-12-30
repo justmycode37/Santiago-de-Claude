@@ -150,6 +150,9 @@ pub struct Map {
     gpu: Gpu,
     /// A second surface, over what the host draws on the ground: the signs are on it.
     upper: Option<Gpu>,
+    /// What the ground was drawn from last, and whether that was something else than in the frame before.
+    ground: Option<u64>,
+    ground_changed: bool,
     frame: u64,
     now: f64,
 }
@@ -214,6 +217,8 @@ impl Map {
             built: vec![],
             gpu,
             upper: None,
+            ground: None,
+            ground_changed: true,
             frame: 0,
             now: 0.,
         })
@@ -251,7 +256,11 @@ impl Map {
     }
 
     pub fn hit(&mut self, channel: &str, at: glam::DVec2) -> Option<String> {
-        crate::layers::find(&mut self.layers, channel)?.hit(at)
+        let layer = crate::layers::find(&mut self.layers, channel)?;
+        match channel.split_once('.') {
+            Some((_, part)) => layer.tell(part),
+            None => layer.hit(at),
+        }
     }
 
     pub fn set_style(&mut self, style: &str) -> Result<(), Unknown> {
@@ -675,6 +684,19 @@ impl Map {
         self.stale &= is_on_land && !is_hidden;
         moves |= self.stale;
 
+        // (the pictures of the land's cells have too many reasons to change: there each frame counts as another)
+        let ground = (!is_on_land).then(|| {
+            let mut h = FxHasher::default();
+            let place = [camera.middle.x, camera.middle.y, camera.zoom, camera.bearing, camera.pitch];
+            place.map(f64::to_bits).hash(&mut h);
+            (camera.size.to_array().map(f64::to_bits), camera.covered.map(f64::to_bits), pixels).hash(&mut h);
+            (self.stamp, self.sprite.is_here, self.look_list.len(), quiet, is_hidden, &shown, &selected).hash(&mut h);
+            bytemuck::cast_slice::<Quad, u8>(&self.scene.below).hash(&mut h);
+            h.finish()
+        });
+        self.ground_changed = ground.is_none() || ground != self.ground;
+        self.ground = ground;
+
         let shade = Shade::of(self.style.ground[1] < 0.5);
         let has_upper = self.upper.is_some();
         let mut quads: Vec<&[Quad]> = vec![];
@@ -743,6 +765,12 @@ impl Map {
         }
         self.gpu.draw(to, pixels, &picture);
         moves
+    }
+
+    /// Whether the ground of the last frame looks unlike that of the frame before. If not, only the signs on their own
+    /// surface can have moved, and a host may keep what it has drawn of the ground and over it.
+    pub fn ground_changed(&self) -> bool {
+        self.ground_changed
     }
 
     /// The signs of the frame `draw` drew last, on their own surface.

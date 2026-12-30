@@ -264,3 +264,29 @@ fn lines_lie_on_the_ground_and_marks_stand_over_it() {
     let (scene, _) = picture(&mut t, &c, 1.);
     assert!(scene.below.is_empty() && !scene.quads.is_empty());
 }
+#[test]
+fn a_host_learns_which_lines_lie_open_on_the_ground() {
+    let mut t = Transit::default();
+    let lines = |t: &Transit| serde_json::from_str::<Value>(&t.tell("lines").unwrap()).unwrap()["lines"].clone();
+    assert_eq!((lines(&t), t.tell("else")), (json!([]), None));
+    update(
+        &mut t,
+        json!({"route":[
+            {"step":0,"kind":"friend","path":[[7.3,46.9],[7.31,46.9]]},
+            {"step":0,"kind":"ride","path":[[7.4,46.9],[7.44,46.9]],"rail":[
+                {"path":[[7.4,46.9],[7.41,46.9]],"portal":true},
+                {"path":[[7.41,46.9],[7.43,46.9]],"under":true,"portal":true},
+                {"path":[[7.43,46.9],[7.44,46.9]]}]},
+            {"step":1,"kind":"walk","path":[[7.45,46.9],[7.451,46.9],[7.452,46.9],[7.453,46.9],[7.454,46.9]],
+                "covered":[[1,2,false],[2,3,true]]},
+            {"step":2,"kind":"walk","approx":true,"path":[[7.46,46.9],[7.461,46.9]]}]}),
+    );
+    let found = lines(&t);
+    let ends: Vec<_> = (found.as_array().unwrap().iter())
+        .map(|l| l.as_array().unwrap().iter().step_by(2).map(|x| x.as_f64().unwrap()).collect::<Vec<_>>())
+        .map(|l| [l[0], l[l.len() - 1]].map(|x| (x * 1000.).round() / 1000.))
+        .collect();
+    // Not the friend's way, the tunnel, nor what is covered; a little way into the tunnel the line is still strong.
+    assert_eq!(ends, [[7.4, 7.41], [7.43, 7.44], [7.45, 7.451], [7.453, 7.454], [7.46, 7.461]]);
+    assert!(found[0].as_array().unwrap().iter().skip(1).step_by(2).all(|y| (y.as_f64().unwrap() - 46.9).abs() < 1e-9));
+}

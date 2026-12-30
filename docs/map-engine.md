@@ -2,7 +2,7 @@
 
 One engine in Rust draws the map of all three apps: [`engine/rust/crates/map`](../engine/rust/crates/map/src/lib.rs). It owns every pixel. A platform gives it a surface, fingers, files and the time, and draws nothing of the map itself.
 
-**State.** The engine draws the ground, its land, its aerial pictures and its names in all three apps, and moves the map. What is not in Rust yet (houses, bridges, stations, the iPhone's world) is still drawn by MapLibre's custom layers on a clear surface over it, from the engine's camera. That surface has no ground of its own: [what is left](#what-is-left).
+**State.** The engine draws the ground, its land, its aerial pictures and its names in all three apps, and moves the map. What is not in Rust yet (houses, bridges, stations, the iPhone's world) is still drawn by MapLibre's custom layers, from the engine's camera and without a ground of their own: [what is left](#what-is-left). On the web and iOS they are on a clear surface over the engine's; on Android the engine's pictures are laid into MapLibre's frame ([why](#in-maplibres-frame)).
 
 ## Rules
 
@@ -86,7 +86,27 @@ Where the host draws 3D things on the ground, names and marks must not go under 
 2. what the host draws
 3. the names, then what layers draw with `frame.below = false`
 
-With one surface, 1 and 3 follow each other on it. The web and iOS have two; Android has one.
+With one surface, 1 and 3 follow each other on it. All three apps have two.
+
+`kante_map_ground_changed` says whether the last frame changed the lower one or only the signs.
+
+### In MapLibre's frame
+
+Android's glass bends what is in the framebuffer it is drawn into, so the whole map has to be in one. The engine draws both surfaces off the screen (`SurfaceTexture`), and [`EnginePictures.kt`](../apps/android/app/src/main/kotlin/app/omniroute/santiago/map/EnginePictures.kt) lays them with custom layers of MapLibre's style. From the lowest:
+
+| Style layer | |
+| --- | --- |
+| `santiago-engine-ground` | the engine's lower surface |
+| MapLibre's own | relief, the floors of a station, blocks, hiking routes, mouths of tunnels |
+| `santiago-engine-route` | the lower surface once more, only along the open lines of the journey, so that none of those hides it |
+| `santiago-city` | the buildings, see-through over these lines; then the signs on a station's floors |
+| `santiago-still-map` | nothing: here the still map is copied ([why](android-performance.md#the-map-at-rest)) |
+| `santiago-engine-signs` | the engine's upper surface |
+| `santiago-liquid-glass` | the glass |
+
+- **One picture at a time.** The engine draws the next one when the last was `taken`, so none is dropped and it never runs ahead of MapLibre.
+- **Ground and camera change together.** A picture with another ground is let in between two frames of MapLibre's, after its camera was set to the engine's. Otherwise buildings would swim over the ground. One with other signs alone goes into any frame.
+- **The order is the style's.** A new layer that lies on the ground goes under `santiago-engine-route`, one that stands on it between that and `santiago-still-map`. Nothing goes over the signs but the glass.
 
 ### The traveller's layer
 
@@ -108,7 +128,7 @@ A host sends records, each under its own key, `transit.<key>` with `{"<key>": â€
 | `cover` | `{at, side}`: squares of the ground, in metres, where the map writes no names |
 | `laid` | The host draws the journey's line on a ground of its own (the iPhone's world) |
 
-`hit('transit', x, y)` is what a finger means: its `kind` (`stop`, `call`, `search`, `place`, `event`, `endpoint`, or `zoom` where that cannot be told), `id` and more. `hit('transit', -1, -1)` is all the last frame shows, with what a screen reader says and where. So a host is left with the records, what a tap opens, the finger that drags a pin, and its system's screen reader.
+`hit('transit', x, y)` is what a finger means: its `kind` (`stop`, `call`, `search`, `place`, `event`, `endpoint`, or `zoom` where that cannot be told), `id` and more. `hit('transit', -1, -1)` is all the last frame shows, with what a screen reader says and where. `hit('transit.lines', 0, 0)` is `{width, lines}`: the lines of the journey that lie open on the ground (`[lon, lat, lon, lat, â€¦]` each, without tunnels, covered ways and friends) and the widest one's width in points. A host whose buildings would hide them lets them be seen there. So a host is left with the records, what a tap opens, the finger that drags a pin, and its system's screen reader.
 
 On the land, lines follow it and shine through a hill before them; a walk goes up and down its stairs, and a tunnel runs as deep as a railway's would ([`tunnel.rs`](../engine/rust/crates/map/src/transit/tunnel.rs)).
 
@@ -140,7 +160,7 @@ A new platform needs a `VehicleSource` of its own (the shared rules say where ea
 | | Host | How it draws |
 | --- | --- | --- |
 | Web | [`map-engine.ts`](../apps/web/src/map-engine/map-engine.ts), [`tiles-worker.ts`](../apps/web/src/map-engine/tiles-worker.ts) | On the page's thread; two workers build the tiles |
-| Android | [`MapEngineView.kt`](../apps/android/app/src/main/kotlin/app/omniroute/santiago/map/MapEngineView.kt) | On a thread of its own; two threads of the engine build the tiles |
+| Android | [`MapEngineView.kt`](../apps/android/app/src/main/kotlin/app/omniroute/santiago/map/MapEngineView.kt) | On a thread of its own, [into MapLibre's frame](#in-maplibres-frame); two threads of the engine build the tiles |
 | iOS | [`MapEngineView.swift`](../apps/ios/Santiago/Map/MapEngineView.swift) | On the main thread, through [`kante_map.h`](../apps/ios/KanteEngine/include/kante_map.h) like Android; two threads of the engine build the tiles |
 
 Every host does the same: it calls `frame` when it was asked to, fetches what the engine asks for, and hands over fingers and answers. The phones have the engine in the one Rust library they link (`kante-client`).
@@ -164,7 +184,7 @@ MapLibre is still in each app for its custom layers. What it is asked for:
 | | |
 | --- | --- |
 | Web | Houses, trees, bridges, what is dug into the ground, landmarks, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
-| Android | The layers over the map and the taps on them. Its terrain viewer is a renderer of its own |
+| Android | The surface on the screen, the layers between the engine's ground and its signs, and the taps on them. Its terrain viewer is a renderer of its own |
 | iOS | The world in 3D, which is one custom layer with its own ground and names |
 
 1. Buildings and bridges, then stations and the vehicles' bodies in 3D, in Rust, in place of the three renderers that draw them today. With the last of them MapLibre goes.

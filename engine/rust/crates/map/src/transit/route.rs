@@ -1,6 +1,7 @@
 //! Route construction runs when the itinerary changes. Advancing a follower
 //! only moves a cut along measured geometry. It never rebuilds the journey.
 use super::*;
+use crate::camera::lon_lat;
 use crate::layers::Frame;
 use paint::{disc, rgba, ribbon, stroke};
 
@@ -368,6 +369,32 @@ impl Route {
         self.0[line].style.iter().filter_map(|s| if let Style::Ride(d) = s { Some(*d) } else { None }).collect()
     }
 
+    /// The stretches of the journey that lie open on the ground, where a host that builds something over it lets them
+    /// be seen: longitude, latitude, longitude… of each, and how many points of the screen the widest line takes.
+    pub(super) fn open(&self) -> (f64, Vec<Vec<f64>>) {
+        let mut out: Vec<Vec<f64>> = vec![];
+        for line in self.0.iter().filter(|l| !l.leg.waiting) {
+            let mut goes_on = false;
+            for (pair, style) in line.points.windows(2).zip(&line.style) {
+                let is_open = match style {
+                    Style::Ride(deep) => *deep < 0.5,
+                    Style::Walk | Style::Guess => true,
+                    Style::Friend | Style::Raised | Style::Covered | Style::Under => false,
+                };
+                if is_open && pair[0] != pair[1] {
+                    if !goes_on {
+                        out.push(lon_lat(pair[0]).to_vec());
+                    }
+                    if let Some(last) = out.last_mut() {
+                        last.extend(lon_lat(pair[1]));
+                    }
+                }
+                goes_on = is_open && (goes_on || pair[0] != pair[1]);
+            }
+        }
+        ((EDGE + WIDER) * NEAREST, out)
+    }
+
     /// Where a walk begins the trip.
     pub(super) fn start(&self) -> Option<Point> {
         self.0.iter().map(|l| &l.leg).find(|l| l.kind != "friend").filter(|l| l.kind == "walk").map(|l| l.path[0])
@@ -532,6 +559,11 @@ fn sighted(v: &View<'_>, a: DVec2, b: DVec2) -> Option<(f64, f64)> {
 const STAIR: f64 = 1.65;
 /// Points of the screen between two places where a line asks for the height of the land.
 const STEP: f64 = 16.;
+/// How wide a ride's line is with its edge, and how much wider when seen from near by.
+const EDGE: f64 = 9.;
+const WIDER: f64 = 1.5;
+/// Lines before the middle of a tilted map are so many times as wide.
+const NEAREST: f64 = 1.4;
 /// How much of a line is seen through a hill.
 const BEHIND: f64 = 0.35;
 /// Points of the screen, their nearness and the look of each stretch between them.
@@ -614,7 +646,7 @@ impl Line {
                     None => low + (high - low) * t,
                 };
                 let (p, far) = v.look_up(place, up)?;
-                Some((p, far.recip().clamp(0.5, 1.4)))
+                Some((p, far.recip().clamp(0.5, NEAREST)))
             };
             let at = ((cut - from) / (to - from).max(1e-12)).clamp(lo, hi);
             for (u, w, opacity) in [(lo, at, 0.27), (at, hi, 1.)] {
@@ -699,9 +731,10 @@ impl Line {
         let color = self.leg.color.unwrap_or_else(|| v.accent());
         let edge = kante_line::route(color, true);
         // The whole edge first: at a bend it must not lie over the colour. Deep in a tunnel there is none.
-        for (paint, width, deep) in
-            [(if v.dark { edge.dark } else { edge.light }, 9. + 1.5 * z, 1.), (Some(color), 6.5 + 1.5 * z, 0.64)]
-        {
+        for (paint, width, deep) in [
+            (if v.dark { edge.dark } else { edge.light }, EDGE + WIDER * z, 1.),
+            (Some(color), EDGE - 2.5 + WIDER * z, 0.64),
+        ] {
             let Some(rgb) = paint else { continue };
             for chain in &chains {
                 let colours = chain.looks.iter().map(|l| rgba(rgb, l.0 * (1. - deep * l.1))).collect::<Vec<_>>();
