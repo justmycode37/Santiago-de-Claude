@@ -34,7 +34,7 @@ import {
   type VehicleCar,
   type VehicleIndex,
 } from './model-format.ts';
-import { Rooms, Tunnels, coachesOf, drawnWidth, round, type Coach, type Traffic } from './traffic.ts';
+import { Tunnels, coachesOf, drawnWidth, round, type Coach, type Traffic } from './traffic.ts';
 import type { Deck, ModelAnswer, ModelAsk } from './models-worker.ts';
 import * as GL from './model-shaders.ts';
 import { Reach, mixture } from './model-levels.ts';
@@ -1101,7 +1101,7 @@ const layers: maplibregl.CustomLayerInterface[] = [
 ];
 /** How much of their height vehicles have at this tilt. */
 export const riseAt = (pitch: number) => ramp(pitch, 3, 16);
-export { drawnLand, MeetingLayout, Rooms, Tunnels, coachesOf, drawnWidth, round };
+export { drawnLand, MeetingLayout, Tunnels, coachesOf, drawnWidth, round };
 /** Whether the vehicles are this layer's to draw. */
 export const canDraw = () => !S.broken && !!S.box && !!map.getLayer(VEHICLES);
 /** Names that lie on the ground (map-style.ts), the lowest ones: vehicles drive over them. */

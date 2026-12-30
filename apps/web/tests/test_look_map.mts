@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { toEcef } from '../src/building-tiles.ts';
 import { GROUND } from '../src/app/map13-ground.ts';
-import { CALM, HOUSES, Kept, LEAST, WINDOW, isCovered, pacer } from '../src/app/map13-pace.ts';
+import { CALM, HOUSES, LEAST, WINDOW, isCovered, pacer } from '../src/app/map13-pace.ts';
 import { routeLook } from '../src/app/map13-route.ts';
 import { TONES, sign13 } from '../src/app/map13-signs.ts';
 import { areaSigns13, isStreet, placeProps13, sportLayers13, sportStrength } from '../src/app/map13-sport.ts';
@@ -189,13 +189,6 @@ test('a phone that saves power has 30 pictures a second and is not slow; one tha
   const slow = pacer();
   run(slow, 33.4, WINDOW);
   eq(slow.level(), 1, 'on a screen that could do 60');
-});
-test('"no roof here" is kept for a second while tiles are missing, else for good', () => {
-  const k = new Kept();
-  eq(k.get('a', 0), undefined);
-  deepEq([k.set('a', false, false, 0), k.get('a', 999), k.get('a', 1000)], [false, false, undefined]);
-  k.set('a', true, true, 1000);
-  eq(k.get('a', 1e9), true);
 });
 test('fewer houses with each level, all of them without the switch', () => {
   eq(HOUSES[0], 1);

@@ -6,7 +6,7 @@ import { Fleet, lineNumber, type FleetCar, type FleetTable } from '../src/app/fl
 import { Reach, mixture } from '../src/app/model-levels.ts';
 import { landmarkShape, openLandmark, type LandmarkIndex, type Shape } from '../src/app/model-format.ts';
 import { deckOf } from '../src/app/models-worker.ts';
-import { Rooms, Tunnels, coachesOf, drawnWidth, round, type Sought } from '../src/app/traffic.ts';
+import { Tunnels, coachesOf, drawnWidth, round } from '../src/app/traffic.ts';
 import { CAB_FRONT, CAB_REAR, MODEL, TAIL } from '../src/app/model-shaders.ts';
 import { MeetingLayout } from '../src/app/vehicle-meet.ts';
 import { Track } from '../src/app/vehicle-track.ts';
@@ -164,39 +164,7 @@ test('it goes into a tunnel softly', () => {
   eq((at(300, true), at(600, true)), 1);
 });
 
-group('Badges');
-const badge = (key: string, x: number, more: Partial<Sought> = {}): Sought => ({
-  key,
-  marked: false,
-  spots: [{ x, y: 100 }],
-  size: [30, 20],
-  sign: null,
-  ...more,
-});
-const boxes = (all: Sought[], out: ReturnType<Rooms['make']>) =>
-  all
-    .filter((v) => out.get(v.key)!.there > 0)
-    .map((v) => {
-      const p = out.get(v.key)!;
-      return [p.x - v.size[0] / 2, p.y - v.size[1], p.x + v.size[0] / 2, p.y];
-    });
-test('of two in one place one gives way, never the one that is followed; on a long train it moves along it', () => {
-  const r = new Rooms(),
-    two = [badge('a', 100), badge('b', 105, { marked: true })],
-    out = r.make(two, [], 0);
-  deepEq([out.get('a')!.there, out.get('b')!.there], [0, 1]);
-  const long = [badge('a', 100), badge('b', 0, { spots: [0, 1, 2, 3, 4].map((i) => ({ x: 20 + i * 40, y: 100 })) })],
-    [p, q] = boxes(long, new Rooms().make(long, [], 0));
-  assert(p && q && (p[2] <= q[0] || q[2] <= p[0]), JSON.stringify([p, q]));
-});
-test('it says where it goes only where there is room beside the other badges', () => {
-  const sign: [number, number] = [90, 14],
-    alone = [badge('a', 100, { sign })],
-    full = [badge('a', 100, { sign }), badge('b', 135, { spots: [{ x: 135, y: 82 }] })];
-  assert(new Rooms().make(alone, [], 0).get('a')!.signed);
-  assert(!new Rooms().make(full, [], 0).get('a')!.signed);
-});
-
+// Shared badge collisions and room transitions are exercised in kante-map vehicles/tests.rs.
 group("Out of each other's way");
 const track = (line: [number, number][], body: number) => Track.of(line, body, 3)!;
 test('two tracks beside each other do not meet, one that comes into the other does, where it really is', () => {
