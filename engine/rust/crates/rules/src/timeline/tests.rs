@@ -208,6 +208,9 @@ fn another_vehicle_of_the_line_with_the_same_stops() {
         ("trip", line("b", "4")),
         ("stops", stops(&["st:b", ""])),
         ("stops", stops(&["st:b", "st:d"])),
+        ("stops", stops(&["st:b"])),
+        ("stops", stops(&[])),
+        ("calls", stops(&["st:b"])),
     ] {
         let mut other = q.clone();
         other[key] = value;
