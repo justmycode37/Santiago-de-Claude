@@ -97,7 +97,7 @@
             link?.isPaused = false
         }
 
-        private func frame(at now: Double) {
+        private func step(to now: Double) {
             guard let map else { return }
             link?.isPaused = !kante_map_frame(map, now)
             fetch()
