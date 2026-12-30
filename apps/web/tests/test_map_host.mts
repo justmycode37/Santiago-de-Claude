@@ -157,7 +157,7 @@ test("a hand ends the app's movement, and a movement of the app that of a hand",
   how.onFingers(['taken', 'drags']);
   frame([8.51, 46.6, 12, 0, 0], true);
   frame([8.52, 46.6, 12, 0, 0], true);
-  eq(news(), 'movestart far, moveend far, dragstart*, movestart*');
+  eq(news(), 'movestart far, moveend far, movestart*, dragstart*');
   camera.easeTo({ zoom: 13 }, { tag: 'mine' });
   eq(news(), 'moveend*, movestart mine');
   frame([8.52, 46.6, 13, 0, 0], false);
@@ -168,7 +168,10 @@ test("a hand ends the app's movement, and a movement of the app that of a hand",
 test('it goes along with something, and what covered the map before does so again', () => {
   const [bottom, padding, ride] = [at.pad.bottom, { left: 0, top: 90, right: 0, bottom: 420 }, { tag: 'ride' }];
   host.follow({ center: [8.6, 46.6], padding, seconds: 0.9 }, ride);
-  deepEq(last(), ['follow', { at: [8.6, 46.6], zoom: undefined, covered: [0, 90, 0, 420], seconds: 0.9 }]);
+  deepEq(last(), [
+    'follow',
+    { at: [8.6, 46.6], zoom: undefined, bearing: undefined, covered: [0, 90, 0, 420], seconds: 0.9 },
+  ]);
   engine.put([8.55, 46.6, 13, 0, 0], [0, 40, 0, 400]);
   engine.moves = true;
   how.onFrame(true);
