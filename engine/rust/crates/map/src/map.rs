@@ -101,6 +101,7 @@ pub struct Map {
     sprite_files: [Option<Vec<u8>>; 2],
     pub layers: crate::layers::Layers,
     scene: crate::layers::Scene,
+    obstacles: Vec<[f64; 6]>,
     reserved: Vec<[f64; 4]>,
     names: Names,
     /// When the signs were last chosen, for which camera, and whether something has changed since.
@@ -149,6 +150,7 @@ impl Map {
             sprite_files: [None, None],
             layers: crate::layers::standard(),
             scene: Default::default(),
+            obstacles: vec![],
             reserved: vec![],
             names: Names::default(),
             chosen: None,
@@ -168,6 +170,11 @@ impl Map {
     }
 
     pub fn update(&mut self, channel: &str, json: &str) -> bool {
+        if channel == "obstacles" {
+            let Ok(obstacles) = serde_json::from_str(json) else { return false };
+            self.obstacles = obstacles;
+            return true;
+        }
         if channel == "viewport" {
             let Ok((edges, rotate)) = serde_json::from_str::<([f64; 4], bool)>(json) else { return false };
             self.camera.covered = edges;
@@ -462,6 +469,12 @@ impl Map {
 
         self.scene.quads.clear();
         self.scene.taken.clear();
+        let clip = camera.clip();
+        for &[lon, lat, l, t, r, b] in &self.obstacles {
+            if let Some((at, _)) = camera.see(&clip, crate::mercator(lon, lat)) {
+                self.scene.taken.push([at.x + l, at.y + t, at.x + r, at.y + b]);
+            }
+        }
         let mut overlay = crate::layers::Frame {
             camera: &camera,
             ratio: self.ratio,

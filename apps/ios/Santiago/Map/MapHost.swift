@@ -1,4 +1,5 @@
 import CoreLocation
+import KanteEngine
 import MapKit
 import MapLibre
 import Metal
@@ -60,8 +61,34 @@ final class MapHost: NSObject {
             metresPerPoint: 1
         )
         ground = MapStyle(theme)
-        view = MapCanvasView()
+        view = MapCanvasView(style: ground, look: KanteMapView(
+            lon: frame.center.longitude, lat: frame.center.latitude, zoom: frame.zoom, bearing: 0, pitch: 0
+        ))
         super.init()
+        view.engine.onLook = { [weak self] v in
+            self?.mirror(Camera(center: CLLocationCoordinate2D(latitude: v.lat, longitude: v.lon),
+                                zoom: v.zoom, heading: v.bearing, pitch: v.pitch))
+        }
+        view.engine.onTilt = { [weak self] on in
+            if let self, self.model.in3D != on { self.model.in3D = on }
+        }
+        view.engine.onReady = { [weak self] in
+            guard let self else { return }
+            isDrawn = true
+            view.mapWasWhole = true
+            if world?.isBare != true { view.lift() }
+        }
+        view.engine.onPicture = { [weak self] tile, result in
+            guard let self else { return }
+            let now = CACurrentMediaTime()
+            let check = pictures.withLock { w in
+                guard let result else { return w.asked(tile, at: now) }
+                if !result { return w.failed(tile, at: now) }
+                w.came(tile, at: now, fromNetwork: true)
+                return false
+            }
+            if check { lookForPictures() }
+        }
         configure()
         view.cover(ground.ground)
         view.onWindowChange = { [weak self] in self?.updateCreditTimer() }
@@ -141,7 +168,7 @@ final class MapHost: NSObject {
     /// (`MapModel.isMadeInSteps`). Who opens it meanwhile has all that is left at once (`hurry`).
     private var steps: Task<Void, Never>?
     private var hasStyle = false
-    /// Nothing is drawn yet: it is another step's turn, or its programs are still being made on another thread (`MapWarmUp.prepare`).
+    /// The style has not been installed yet.
     private var waitsToDraw = false
     /// The app went to the background in the middle of it: `cameBack` goes on.
     private var isLeftOff = false
@@ -154,7 +181,8 @@ final class MapHost: NSObject {
     private func giveStyle() {
         guard !hasStyle else { return }
         (hasStyle, isDrawn) = (true, false)
-        map.styleJSON = ground.json
+        view.engine.show(style: ground.rawValue)
+        map.styleJSON = MapStyle.overlays
     }
 
     private func makeInSteps() {
@@ -166,10 +194,6 @@ final class MapHost: NSObject {
             guard let self, goesOn else { return }
             giveStyle()
             await Self.turn(isCalm: model.isAway)
-            // (drawn before its programs are there, the map would have them made on this thread. Nobody waits for it here: 5 s at most)
-            for _ in 0 ..< 100 where waitsToDraw && MapWarmUp.isPreparing {
-                guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return }
-            }
             guard goesOn else { return }
             waitsToDraw = false
             hideOrShow()
@@ -427,6 +451,14 @@ final class MapHost: NSObject {
     /// Every move of the camera that is not a finger's ends here.
     private func send(_ c: Camera, duration: TimeInterval = 0) {
         guard c.isValid else { return }
+        view.engine.viewport(map.contentInset, rotate: model.turns)
+        view.engine.go(to: KanteMapView(lon: c.center.longitude, lat: c.center.latitude, zoom: c.zoom,
+                                        bearing: c.heading, pitch: c.pitch), in: duration)
+        if duration == 0 { mirror(c) }
+    }
+
+    /// Native custom layers still consume an MLN camera and projection.
+    private func mirror(_ c: Camera) {
         let size = map.bounds.size
         let to = MLNMapCamera(
             lookingAtCenter: c.center,
@@ -434,11 +466,11 @@ final class MapHost: NSObject {
             pitch: c.pitch,
             heading: c.heading
         )
-        if duration > 0 { map.fly(to: to, withDuration: duration, completionHandler: nil) } else { map.setCamera(
+        map.setCamera(
             to,
             withDuration: 0,
             animationTimingFunction: nil
-        ) }
+        )
     }
 
     private func place(_ c: Camera, over: CLLocationCoordinate2D? = nil) {
@@ -483,7 +515,9 @@ final class MapHost: NSObject {
         /// As if fingers had the map: for the tests, where there are none.
         var debugHeld = false
         func debugLean() {
-            lean()
+            guard model.in3D else { return }
+            let zoom = map.zoomLevel
+            send(Camera(center: map.centerCoordinate, zoom: zoom, heading: map.direction, pitch: lie(at: zoom + needs)))
         }
         func debugTilted() {
             tilted()
@@ -1102,15 +1136,6 @@ final class MapHost: NSObject {
         )
     }
 
-    /// Fingers zoom: the map lies down on the way out to the country, and rises again on the way in.
-    private func lean() {
-        guard model.in3D, !said.contains(.pitch) else { return }
-        // (out of the way of a mountain it lies as its chosen zoom has it: the first touch would lay it down else)
-        let zoom = map.zoomLevel, to = lie(at: zoom + needs)
-        guard abs(to - map.camera.pitch) > 0.3 else { return }
-        send(Camera(center: map.centerCoordinate, zoom: zoom, heading: map.direction, pitch: to))
-    }
-
     /// The map is at rest, but not as it should lie there (it went on zooming after the fingers).
     private func lieDown() {
         if chosenZoom >= MapTilt.full { tilt.from = MapTilt.full }
@@ -1246,13 +1271,10 @@ final class MapHost: NSObject {
             isDrawn = false
             pictures.withLock { $0 = PictureWatch() }
             view.cover(hasStyle ? nil : ground.ground)
-            style = nil
-            shapes.forEach { $0.forget() }
-            if hasStyle { map.styleJSON = ground.json }
-        } else {
-            shapes.forEach { $0.style(theme) }
-            drawFlowing()
+            if hasStyle { view.engine.show(style: ground.rawValue) }
         }
+        shapes.forEach { $0.style(theme) }
+        drawFlowing()
         for s in surfaces { for a in s.markers.values { a.view?.update(
             theme: theme,
             heading: frame.heading,
@@ -1263,8 +1285,6 @@ final class MapHost: NSObject {
         wakeForPicture()
     }
 
-    let warmUp = MapWarmUp()
-    private var warmed = false
     /// All that belongs to the picture where the map is has been drawn once. (The tests, which have no window, say so themselves.)
     var isDrawn = false
 
@@ -1341,7 +1361,7 @@ final class MapHost: NSObject {
     private var sleeps = false
     private func hideOrShow() {
         let rests = sleeps || waitsToDraw || model.isBehind && model.isAway, now = rests || isScrolled
-        if map.isHidden != now { map.isHidden = now }
+        if map.isHidden != now { map.isHidden = now; view.engine.isHidden = now }
         let isDrawnBehind = !rests && !isClosed && model.away == .page
         if model.isDrawnBehind != isDrawnBehind { model.isDrawnBehind = isDrawnBehind }
     }
@@ -1478,7 +1498,7 @@ final class MapHost: NSObject {
     }
 
     func optionsChanged() {
-        map.isRotateEnabled = model.turns
+        view.engine.viewport(map.contentInset, rotate: model.turns)
     }
 
     private func styleLoaded(_ s: MLNStyle) {
@@ -1486,7 +1506,6 @@ final class MapHost: NSObject {
         (hidden, namesAside) = ([], false)
         for p in shapes { enter(p) }
         drawFlowing()
-        room.again(in: s)
         if let world { enter(world, s) }
         if !showsFlat || !showsFlatNames { hideFlat() }
     }
@@ -2076,7 +2095,7 @@ final class MapHost: NSObject {
                     area: CGRect(x: -c.width / 2, y: -c.height / 2, width: c.width, height: c.height)
                 ))
             }
-            room.take(taken, in: style)
+            room.take(taken, in: view.engine)
         }
         // (the flat map has its own names)
         if let world, frame.pitch > 0 {
@@ -2238,6 +2257,7 @@ final class MapHost: NSObject {
         )
         project = MapProjection(round: c, reach: 60 * mpp, lens: lens) { map.convert($0, toPointTo: map) }
         projectEdges = map.contentInset
+        view.engine.viewport(map.contentInset, rotate: model.turns)
     }
 
     /// MapLibre's lens sees 0.6435 rad of the map's height.
@@ -2524,7 +2544,6 @@ final class MapHost: NSObject {
     @objc private func pinched() {
         if pinch.state == .began { said.remove(.zoom) }
         if pinch.state == .changed, abs(log2(max(pinch.scale, 0.01))) > 0.08 { say(.zoom) }
-        if pinch.state == .changed { lean() }
     }
 
     @objc private func turned() {
@@ -2538,7 +2557,7 @@ final class MapHost: NSObject {
     }
 
     @objc private func tappedTwice() {
-        tiltByTaps()
+        if along != nil { tiltByTaps() }
     }
     /// A tap with two fingers. MapLibre zooms by it itself, but not while the camera goes along with something: every frame would undo it.
     @objc private func tappedWithTwo() {
@@ -2623,6 +2642,7 @@ final class MapHost: NSObject {
         }
         guard let best else { return false }
         let still = ((map.gestureRecognizers ?? []) + [pan, pinch, turn]).filter(\.isEnabled)
+        view.engine.cancelFingers()
         still.forEach { $0.isEnabled = false }
         held = Held(
             marker: best.marker,
@@ -2765,18 +2785,11 @@ extension MapHost: MLNMapViewDelegate {
         // (under a world that hides it the flat map is whole at once, wherever it is: the world's ground has to be there as well. When that comes
         // the flat map may be at work again under it, and nobody sees that: once whole is enough)
         if view.curtain != nil {
-            if fullyRendered { view.mapWasWhole = true }
+            if fullyRendered, isDrawn { view.mapWasWhole = true }
             if view.mapWasWhole, world?.isBare != true { view.lift() }
         }
-        guard fullyRendered else { return }
-        isDrawn = true
+        guard fullyRendered, isDrawn else { return }
         WorldStages.reach("map whole")
-        if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
-    }
-    func mapView(_ mapView: MLNMapView,
-                 didFailToLoadImage imageName: String) -> UIImage?
-    {
-        MapPictures.image(imageName)
     }
     /// (some of it did not come: better what there is than nothing)
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: any Error) {
@@ -2797,19 +2810,6 @@ extension MapHost: MLNMapViewDelegate {
         #if DEBUG
             TileCount.now.withLock { $0[operation.rawValue, default: 0] += 1 }
         #endif
-        guard sourceID == MapStyle.pictures else { return }
-        let tile = PictureWatch.Tile(x: x, y: y, z: z), now = CACurrentMediaTime()
-        let isToLook = pictures.withLock { w in
-            switch operation {
-            case .loadFromCache, .loadFromNetwork:
-                w.came(tile, at: now, fromNetwork: operation == .loadFromNetwork)
-                return false
-            case .requestedFromNetwork: return w.asked(tile, at: now)
-            case .error: return w.failed(tile, at: now)
-            default: return false
-            }
-        }
-        if isToLook { Task { @MainActor [weak self] in self?.lookForPictures() } }
     }
 
     /// In a while: whether one has come.
