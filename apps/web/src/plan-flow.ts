@@ -14,10 +14,13 @@ import {
 } from './plan-wire.ts';
 
 type Ticket = { id: number; remote: boolean; epoch: object; signal: AbortSignal };
-export function planDecision<A extends Action>(action: A) {
+export function journeyRules() {
   const rules = rulesNow();
   if (!rules) throw new Error('Journey rules unavailable');
-  return decide(rules, action);
+  return rules;
+}
+export function planDecision<A extends Action>(action: A) {
+  return decide(journeyRules(), action);
 }
 export class PlanFlow {
   private state?: State;

@@ -24,6 +24,8 @@ nonisolated struct SheetContext: Sendable {
     var meeting: Meeting?
     /// The trip's own times where an add-on covers its start or its end.
     var span = TripSpan()
+    /// Where the vias are, as `items` finds them.
+    var vias: [JourneyTimeline.ViaVisit] = []
 }
 
 /// When a trip starts or ends with an add-on's part ("Ski down to Furi"); nil: as its journey does.
@@ -513,7 +515,8 @@ nonisolated extension JourneyTimeline {
                 board: works && board != here ? board : nil,
                 spare: gone || (s.planned && warning != nil) ? nil : JourneyNotes.spareText(Int(s.spareS)),
                 isEnd: last && ends,
-                via: s.alight.seq == planned.alight.seq ? viaMark(.alight(st.from!)) ?? viaMark(.board(st.next!)) : nil
+                via: s.alight.seq == planned.alight.seq ? viaMark(.alight(st.from!), c.vias) ??
+                    viaMark(.board(st.next!), c.vias) : nil
             ))
         }
         var rows: [LadderItem.Row] = []
@@ -648,21 +651,17 @@ nonisolated extension JourneyTimeline {
         let aboard = c.onboard && n == 0, q = QuayInfo(r, arrival: false), split = TrainSplit(legs: r.legs)
         // where the vehicle goes on as another line
         struct Turn { var k: Int; var line: ShownLine; var to: String; var splits: Bool }
-        let turns = r.legs.indices.dropFirst().compactMap { k -> Turn? in
-            let line = ShownLine(r.legs[k].line, to: r.legs[k].headsign), was = r.legs[k - 1]
-            guard line.label != ShownLine(was.line, to: was.headsign).label || r.legs[k].headsign != was.headsign
-            else { return nil }
-            return Turn(
+        let turns = r.turns.map { k in
+            Turn(
                 k: r.seqIndex[k][r.legs[k].from.seq] ?? -1,
-                line: line,
+                line: ShownLine(r.legs[k].line, to: r.legs[k].headsign),
                 to: r.legs[k].headsign,
                 splits: split?.next == k
             )
         }
         let shown = turns.filter { $0.k >= lo && $0.k < hi }, onward = turns.filter { $0.k < lo || $0.k >= hi }
         // the vias it goes through while they stay on
-        let viaKs = (via?.all ?? []).compactMap { v in spot(v.number).flatMap { $0.i == i ? $0.stop : nil } }
-            .filter { $0 > 0 && $0 < stops.count - 1 }
+        let viaKs = c.vias.compactMap { v in v.spot.flatMap { $0.i == i && $0.seated ? $0.stop : nil } }
         func part(_ m: Int) -> RideItem.Part {
             let turn = m > 0 ? shown[m - 1] : nil, a = turn.map { $0.k + 1 } ?? lo,
                 b = m < shown.count ? shown[m].k : hi
@@ -753,7 +752,7 @@ nonisolated extension JourneyTimeline {
                 .urgent ? String(localized: "Where to board") : nil,
             otherWays: boarding ? otherWays(i) : nil,
             alight: after.isEmpty ? (SheetTime(r.to, arrival: true), r.to.stopName, QuayInfo(r, arrival: true)) : nil,
-            boardVia: viaMark(.board(n)), alightVia: viaMark(.alight(n))
+            boardVia: viaMark(.board(n), c.vias), alightVia: viaMark(.alight(n), c.vias)
         )
     }
 
@@ -761,32 +760,25 @@ nonisolated extension JourneyTimeline {
 
     /// The journey from top to bottom; `open`: the changes whose other stops are unfolded (by their step).
     func items(_ c: SheetContext, open: Set<Int> = []) -> [SheetItem] {
-        var out: [SheetItem] = []
+        var out: [SheetItem] = [], c = c
+        c.vias = viaVisits(origin: c.origin, now: c.now)
         if let first = steps.first, first.kind == .walk { out.append(.place(.init(
             kind: .from,
             clock: clock(first.t0),
             name: JourneyEnd.shown(c.origin),
-            note: viaMark(.start, origin: c.origin)
+            note: viaMark(.start, c.vias)
         ))) }
         // (one where they get on or off, start or end anyway is said on that row)
-        let vias = (via?.all ?? []).filter { viaHost($0.number, origin: c.origin) == nil }.map { (
-            via: $0,
-            spot: spot($0.number),
-            arrival: viaArrival($0.number, now: c.now)
-        ) }
+        let vias = c.vias.filter { $0.spot?.host == nil }
         for (i, st) in steps.enumerated() where st.kind != .arrive {
             /// The rows of the vias before this step, or after it.
             func rows(after: Bool) -> [SheetItem] {
                 vias.compactMap { v in
                     guard let spot = v.spot, spot.i == i else { return nil }
-                    let side: Bool? = if let walk = spot.walk { walk == .to }
-                    else if st.kind == .change { !isOnGettingOff(st, v.via) }
-                    else if spot.stop == 0 { false }
-                    else if spot.stop == rides[st.ride!].stops.count - 1 { true } else { nil }
-                    guard side == after else { return nil }
+                    guard spot.rowAfter == after else { return nil }
                     return .place(.init(
                         kind: .via,
-                        clock: clock(v.arrival?.t ?? (after ? st.t1 : st.t0)),
+                        clock: clock(spot.arrival ?? (after ? st.t1 : st.t0)),
                         name: v.via.place.title,
                         note: v.via
                             .stayS > 0 ? String(localized: "Via · stay at least \(dur(Double(v.via.stayS)))") :
@@ -810,7 +802,7 @@ nonisolated extension JourneyTimeline {
             kind: .to,
             clock: clock(end),
             name: JourneyEnd.shown(destination),
-            note: viaMark(.end)
+            note: viaMark(.end, c.vias)
         ))) }
         return out
     }

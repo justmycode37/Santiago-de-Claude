@@ -42,10 +42,8 @@ import {
   spareOf,
   startOf,
   stopName,
-  viaArrival,
   viaMark,
   viaSpareOf,
-  viaStep,
   type JourneyChangeStep,
   type JourneyDirection,
   type JourneyRideStep,
@@ -56,7 +54,7 @@ import {
 } from './journey-steps.ts';
 import { viasOf } from '../shared-journey.ts';
 import { saidChange, saidLate } from '../said.ts';
-import { viaHost, type ViaHost } from './via-host.ts';
+import { viaVisit, type ViaHost } from './via-host.ts';
 import { liveParts, replan, scheduleProgress, waitingToBoard } from './live-line.ts';
 import { announce, buzzAtStop, focusOn, type Said } from '../announce.ts';
 import { livePoll, liveStale, sayTripState } from './live-engine.ts';
@@ -1576,14 +1574,19 @@ export const placeRow = (
   );
 /** "Via · Stay 30 min", under the name of a stop that is on the way anyway. */
 function viaLine(...hosts: ViaHost[]) {
-  const here = journey.conn?.viaLeftOut
-      ? []
-      : viasOf(journey.via).filter((v) => ((at) => !!at && hosts.includes(at))(hostOf(v))),
+  const here = viaVisits()
+      .filter(({ at }) => at?.host && hosts.includes(at.host))
+      .map((v) => v.via),
     stay = here.reduce((s, v) => s + v.stayS, 0);
   return here.length ? sm('tl-via', sp(null, 'Via'), stay ? [' · ', sp(null, `Stay ${kDur(stay)}`)] : null) : null;
 }
-const hostOf = (via: JourneyVia) => viaHost(journey.steps, via, journey.from, journey.dest?.title);
-const viaAt = (via: JourneyVia) => viaStep(journey.steps, via.kanteId, viasOf(via).length);
+const viaVisits = () =>
+  journey.conn?.viaLeftOut
+    ? []
+    : viasOf(journey.via).map((via) => ({
+        via,
+        at: viaVisit(journey.steps, via, journey.from, journey.dest?.title),
+      }));
 function spareLine({ s, level, extra, short, est, text }: ReturnType<typeof spareOf>) {
   if (level == null) return null;
   const note = short ? ` — less than your ${extra} min extra change time` : est ? ' — the walk is estimated' : '';
@@ -2002,7 +2005,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
     to: l.headsign,
   }));
   const viaKs = viasOf(journey.via).flatMap((v) =>
-    ((vs) => (vs && vs.i === i && vs.k && vs.k < list.length - 1 ? [vs.k] : []))(viaAt(v)),
+    ((at) => (at?.i === i && at.seated ? [at.stop!] : []))(viaVisit(journey.steps, v)),
   );
   const shown = turns.filter((t) => t.k >= lo && t.k < hi),
     goesOn = turns.filter((t) => !shown.includes(t));
@@ -2229,15 +2232,10 @@ function buildBody() {
   const back = wayBack();
   if (back?.late) frag.append(notice('', `You arrive after the last way home from there (${fmtTime(back.t)}).`));
   const conn = journey.conn,
-    vias = (conn.viaLeftOut ? [] : viasOf(journey.via)).map((via) => ({
-      via,
-      vs: viaAt(via),
-      own: !hostOf(via),
-      va: viaArrival(journey.steps, via.kanteId, via.stayS, undefined, undefined, viasOf(via).length),
-    })),
+    vias = viaVisits(),
     tl = h('ol', 'tl');
-  for (const { via, vs } of vias)
-    if (!vs) frag.append(notice('', 'No longer goes through ', h('b', 'stop-name', via.title)));
+  for (const { via, at } of vias)
+    if (!at) frag.append(notice('', 'No longer goes through ', h('b', 'stop-name', via.title)));
   const ends = (at: 'start' | 'end') =>
     SLOTS.render('journey.ends', (rows) =>
       rows({ conn, at, time: at === 'start' ? journeyStart() : journeyEnd() }),
@@ -2247,39 +2245,18 @@ function buildBody() {
     journey.steps[0]?.type === 'walk' ? placeRow(journey.steps[0].t0, journey.from, 'from', viaLine('start')) : '',
   );
   journey.steps.forEach((st, i) => {
-    const viaRows = (at: 'before' | 'after') =>
+    // (one on a stop's own row has none)
+    const viaRows = (after: boolean) =>
       vias
-        .filter((v) => v.own)
-        .flatMap(({ via, vs, va }) => {
-          // (one on a stop's own row has none)
-          const walkedTo = st.type === 'change' && !!st.walkMin && st.prev.to?.quay?.stationId !== via.kanteId;
-          const end =
-            !vs || vs.i !== i
-              ? null
-              : vs.walk
-                ? vs.walk === 'to'
-                  ? 'after'
-                  : 'before'
-                : vs.k == null
-                  ? walkedTo
-                    ? 'after'
-                    : 'before'
-                  : vs.k === 0
-                    ? 'before'
-                    : st.type === 'ride' && vs.k === st.s.stops.length - 1
-                      ? 'after'
-                      : null;
-          return end === at
-            ? [
-                placeRow(
-                  va ? va.t : end === 'after' ? st.t1 : st.t0,
-                  via.title,
-                  'via',
-                  via.stayS ? `Via · stay at least ${kDur(via.stayS)}` : 'Via',
-                ),
-              ]
-            : [];
-        });
+        .filter(({ at }) => at && at.i === i && !at.host && at.rowAfter === after)
+        .map(({ via, at }) =>
+          placeRow(
+            at!.arrival == null ? (after ? st.t1 : st.t0) : at!.arrival * 1000,
+            via.title,
+            'via',
+            via.stayS ? `Via · stay at least ${kDur(via.stayS)}` : 'Via',
+          ),
+        );
     const row =
       st.type === 'ride'
         ? rideBlock(st, i)
@@ -2289,7 +2266,7 @@ function buildBody() {
             ? walkBlock(st, i)
             : null;
     if (row && TRIP.look) row.dataset.at = String(i);
-    tl.append(...viaRows('before'), row ?? '', ...viaRows('after'));
+    tl.append(...viaRows(false), row ?? '', ...viaRows(true));
   });
   const last = journey.steps.findLast((st) => st.type !== 'arrive');
   if (last?.type === 'walk' && last.final)

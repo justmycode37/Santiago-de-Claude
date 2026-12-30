@@ -1,6 +1,8 @@
 package app.omniroute.santiago.fares
 
+import app.omniroute.santiago.journeys.Part
 import app.omniroute.santiago.journeys.lineLabel
+import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.StationIdentity
@@ -15,7 +17,6 @@ import java.util.Locale
 import kante.v1.Journey
 import kante.v1.Place
 import kante.v1.PlaceKind
-import kante.v1.RideLeg
 import kante.v1.StopCall
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
@@ -264,18 +265,7 @@ internal fun extractJourneyTrip(
     from: Place? = null,
     to: Place? = null,
 ): ExtractedJourneyTrip? {
-    val groupedRides = mutableListOf<MutableList<RideLeg>>()
-    var i = 0
-    while (i < journey.legsCount) {
-        val leg = journey.getLegs(i++)
-        if (leg.hasRide()) {
-            val group = mutableListOf(leg.ride)
-            while (i < journey.legsCount && journey.getLegs(i).hasRide() && journey.getLegs(i).ride.stayOnBoard) {
-                group.add(journey.getLegs(i++).ride)
-            }
-            groupedRides.add(group)
-        }
-    }
+    val groupedRides = journey.parts().filterIsInstance<Part.Ride>().map { it.legs }
     if (groupedRides.isEmpty()) return null
 
     val firstCall = groupedRides.first().first().from

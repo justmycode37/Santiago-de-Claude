@@ -27,7 +27,7 @@ final class JourneyPlanningTests: XCTestCase {
         XCTAssertEqual(ride.stops[1].expectedArr, Fx.at(30))
         XCTAssertEqual(ride.stops[1].timetabledArr, Fx.at(28))
         XCTAssertEqual(ride.stops[1].expectedDep, Fx.at(34))
-        XCTAssertEqual(ride.continuations.count, 1)
+        XCTAssertEqual(ride.turns, [1])
         XCTAssertEqual(JourneyNotes.continuesText(ride), ["Stay on board, it goes on as IC 9 → Luzern"])
     }
 

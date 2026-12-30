@@ -1,10 +1,13 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.journeys.Part
+import app.omniroute.santiago.journeys.parts
+import app.omniroute.santiago.journeys.schedule
+import app.omniroute.santiago.journeys.updated
 import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
-import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.Coord
 import kante.v1.Journey
 import kante.v1.Leg
@@ -14,7 +17,6 @@ import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.Walk
-import kante.v1.WalkKind
 import kotlin.math.max
 import kotlin.math.min
 
@@ -49,9 +51,8 @@ internal val RideLeg.key
 
 /** A through train can acquire a new trip id while you stay in your seat. Only its last leg is an exit. */
 internal fun Journey.exitIndex(start: Int): Int {
-    var i = start
-    while (i + 1 < legsCount && getLegs(i + 1).hasRide() && getLegs(i + 1).ride.stayOnBoard) i++
-    return i
+    val ride = parts().filterIsInstance<Part.Ride>().find { start in it.index until it.index + it.legs.size }
+    return ride?.let { it.index + it.legs.lastIndex } ?: start
 }
 
 /** Can this sequence still be boarded and exited? An intermediate through stop is not an exit. */
@@ -175,16 +176,7 @@ internal class TripModel(val journey: Journey, val steps: List<Step>, val versio
 /** Writes a trip's answer into the ride's stop calls (times, boarding point, skipped), by seq. */
 internal fun applyTrip(leg: RideLeg, trip: Trip): RideLeg {
     if (trip.tripId != leg.tripId || trip.serviceDate != leg.serviceDate) return leg
-    val bySeq = trip.callsList.associateBy { it.seq }
-    fun fresh(c: StopCall) = bySeq[c.seq] ?: c
-    return leg.toBuilder()
-        .setFrom(fresh(leg.from))
-        .setTo(fresh(leg.to))
-        .clearIntermediate()
-        .addAllIntermediate(leg.intermediateList.map(::fresh))
-        .setCancelled(trip.cancelled)
-        .setLive(trip.live)
-        .build()
+    return leg.updated(trip)
 }
 
 /**
@@ -277,6 +269,7 @@ internal fun buildModel(
     val legs = journey.legsList
     val rides = arrayOfNulls<RideStep>(legs.size)
     legs.forEachIndexed { i, l -> if (l.hasRide()) rides[i] = rideStep(i, l.ride, trips[l.ride.key], decode) }
+    val schedule = journey.schedule { reroutes[it]?.etaMs }
     val steps = legs.mapIndexed { i, l ->
         rides[i]
             ?: run {
@@ -301,39 +294,11 @@ internal fun buildModel(
                             guessed += cum[o + max(0, w.approxEnd)]..cum[z]
                     }
                 }
-                val prev = (i - 1 downTo 0).firstNotNullOfOrNull { rides[it] }
-                val next = (i + 1 until legs.size).firstNotNullOfOrNull { rides[it] }
-                val durMs = max(0, w.durationS).toLong() * 1000
-                val plannedDep = secs(w.dep)
-                val t0: Long
-                var t1: Long
-                when {
-                    prev != null && prev.t1 != null -> {
-                        // (on from a place on the way: after the stay there)
-                        val free =
-                            when {
-                                w.kind != WalkKind.WALK_KIND_FROM_VIA -> 0
-                                next == null && journey.said.hasFreeAt() -> journey.said.freeAt
-                                else -> w.dep
-                            }
-                        t0 = max(prev.t1!!, secs(free))
-                        t1 = t0 + durMs
-                    }
-                    // Once under way: a delay can shrink again. Wait for the ride at the platform.
-                    next != null -> {
-                        t0 = plannedDep
-                        t1 = t0 + durMs
-                    }
-                    else -> {
-                        t0 = plannedDep
-                        t1 = secs(w.arr).takeIf { it > 0 } ?: (t0 + durMs)
-                    }
-                }
-                val eta = re?.etaMs?.takeUnless { w.directionsUnavailable }
-                if (eta != null) t1 = max(t0, eta)
-                val walkMs = t1 - t0
-                // at a change you wait on the platform until the next ride leaves
-                if (prev != null && next != null) next.t0?.let { t1 = max(t1, it) }
+                val timing = schedule.getOrNull(i)
+                val t0 = timing?.start?.times(1000)?.toLong() ?: secs(w.dep)
+                val t1 = timing?.until?.times(1000)?.toLong() ?: secs(w.arr)
+                val eta = timing?.eta?.times(1000)?.toLong()
+                val walkMs = ((eta ?: timing?.finish?.times(1000)?.toLong() ?: t1) - t0).coerceAtLeast(0)
                 val routed = !w.approximate && own.size > 1 && (w.hasNetwork() || w.geometry.isNotEmpty())
                 FootStep(
                     index = i,
@@ -346,12 +311,8 @@ internal fun buildModel(
                     t0 = t0,
                     t1 = t1,
                     walkMs = walkMs,
-                    nextRide = next?.index,
-                    final =
-                        next == null &&
-                            (w.kind == WalkKind.WALK_KIND_EGRESS ||
-                                w.kind == WalkKind.WALK_KIND_DIRECT ||
-                                prev != null),
+                    nextRide = timing?.next,
+                    final = timing?.finalWalk == true,
                     etaMs = eta,
                 )
             }

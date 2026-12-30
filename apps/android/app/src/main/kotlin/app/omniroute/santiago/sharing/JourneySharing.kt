@@ -2,8 +2,10 @@ package app.omniroute.santiago.sharing
 
 import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.SITE
+import app.omniroute.santiago.journeys.Part
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.lineLabel
+import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.KanteClient
@@ -334,17 +336,13 @@ private fun withoutDistance(subtitle: String): String? =
     subtitle.split(" · ").filterNot { DISTANCE_SEGMENT_RE.matches(it.trim()) }.joinToString(" · ").ifEmpty { null }
 
 private fun describe(journey: Journey, dep: Int, arr: Int): String {
-    val rides = mutableListOf<MutableList<RideLeg>>()
-    for (leg in journey.legsList) {
-        if (!leg.hasRide()) continue
-        if (leg.ride.stayOnBoard && rides.isNotEmpty()) rides.last() += leg.ride else rides += mutableListOf(leg.ride)
-    }
-    val lines = rides.joinToString(" → ") { lineLabel(it.first().line) }.ifEmpty { "On foot" }
+    val rides = journey.parts().filterIsInstance<Part.Ride>()
+    val lines = rides.joinToString(" → ") { lineLabel(it.first.line) }.ifEmpty { "On foot" }
     val each = rides.map {
-        val (from, to) = it.first().from to it.last().to
+        val (from, to) = it.from to it.to
         "${swissTime(from.departure)} ${from.quay.stationName} → " +
             "${swissTime(if (to.hasArr()) to.arr else to.aimedArr)} ${to.quay.stationName} · " +
-            lineLabel(it.first().line)
+            lineLabel(it.first.line)
     }
     return (listOf("${swissTime(dep)} – ${swissTime(arr)} · $lines") + each).joinToString("\n")
 }

@@ -38,6 +38,7 @@ nonisolated enum RuleName: String, Sendable {
     case skiDay = "ski-day"
     case slope = "slope"
     case stationSteps = "station-steps"
+    case timeline = "timeline"
     case tracking = "tracking"
     case trails = "trails"
     case vehicleFeed = "vehicle-feed"

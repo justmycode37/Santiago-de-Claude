@@ -3,6 +3,7 @@
 export const workflows = [
   ['planner', 'plan-flow', 'Plan'],
   ['join', 'join', 'Join'],
+  ['timeline', 'timeline', 'Timeline'],
   ['live', 'live', 'Live'],
   ['identity', 'identity', 'Identity'],
   ['feed', 'vehicle-feed', 'Feed'],

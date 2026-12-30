@@ -38,6 +38,7 @@ export type RuleName =
   | 'ski-day'
   | 'slope'
   | 'station-steps'
+  | 'timeline'
   | 'tracking'
   | 'trails'
   | 'vehicle-feed'

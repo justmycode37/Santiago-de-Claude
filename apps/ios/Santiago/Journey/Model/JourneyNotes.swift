@@ -183,10 +183,10 @@ nonisolated enum JourneyNotes {
 
     /// "Stay on board, it goes on as [S5] → Neuchâtel" for each leg the vehicle goes on as another line or place.
     static func continuesText(_ ride: JourneyRide) -> [String] {
-        ride.continuations
-            .map {
-                "\(String(localized: "Stay on board, it goes on as")) \(ShownLine($0.line, to: $0.headsign).label) → \($0.headsign)"
-            }
+        ride.turns.map { n in
+            let leg = ride.legs[n], line = ShownLine(leg.line, to: leg.headsign)
+            return "\(String(localized: "Stay on board, it goes on as")) \(line.label) → \(leg.headsign)"
+        }
     }
 
     // MARK: The leeway (apps/web/src/app/leeway.ts)
