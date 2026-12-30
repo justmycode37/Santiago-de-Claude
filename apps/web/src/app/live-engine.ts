@@ -1,4 +1,4 @@
-import { platformChanged } from '../station-identity.ts';
+import { rulesNow } from '../rules.ts';
 import { foregroundPlan } from '../plan-flow.ts';
 // Live journey polling from Kante, staleness reporting, and screen-reader change announcements.
 import {
@@ -28,14 +28,18 @@ import { hear, held, saidChange, saidLeaveBy, saidOf, saidWith } from '../said.t
 import { nowMs } from '../now.ts';
 import type { Trip } from '../kante-api.ts';
 import { isOff } from './journey-notes.ts';
-import { skippedStop } from './ride-trouble.ts';
+import { ridden } from './ride-trouble.ts';
 import { correctTimes } from './own-ride.ts';
 
 const MODE_NAME: Record<string, string> = { tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };
 let saidFor: Journey | null = null,
   polling = 0,
   kanteRetryTimer: number | null = null;
-const said: { late: number; plat: string; cancelled: boolean; skip: 'from' | 'to' | null }[] = [];
+interface SpokenChanges {
+  state: unknown[];
+  news: { ride: number; kind: 'cancelled' | 'from' | 'to' | 'platform' | 'timing' }[];
+}
+let spokenState: unknown[] | undefined;
 const rideName = (s: JourneyRide, m = modeOf(s.line.category)) =>
   (m === 'train' ? '' : `${MODE_NAME[m] || 'Bus'} `) + lineLabel(s.line);
 const rides = (conn = journey.conn!) => conn.parts.filter(isRide);
@@ -50,55 +54,63 @@ const legEnd = (s: JourneyRide, n: number) => {
 };
 const isLiveTrip = (trip: NonNullable<JourneyRide['live'][number]['trip']>) =>
   KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(trip));
-export const seeLive = (conn: Journey) => (
-  conn !== saidFor && ([saidFor, said.length] = [conn, 0]),
-  rides(conn).forEach(
-    (s, i) =>
-      (said[i] ??= {
+function spokenChanges(rows: JourneyRide[], state?: unknown[]) {
+  return rulesNow()!<SpokenChanges>('journey', {
+    news: {
+      now: nowMs(),
+      state,
+      rides: rows.map((s) => ({
+        dep: liveMs(s.from, 'dep'),
+        arr: liveMs(s.to, 'arr'),
         late: lateMin(s.from, 'dep'),
-        plat: platformOf(s.from),
+        platform: platformOf(s.from),
         cancelled: isOff(s),
-        skip: skippedStop(s),
-      }),
-  )
-);
+        aboard: ridden.has(s),
+        skipFrom: saidOf(s)?.board?.leftOut,
+        skipTo: saidOf(s)?.alight?.leftOut,
+      })),
+    },
+  });
+}
+
+export function seeLive(conn: Journey) {
+  if (conn === saidFor) return;
+  saidFor = conn;
+  spokenState = spokenChanges(rides(conn)).state;
+}
+
 export function sayLiveChanges(conn: Journey) {
   if (conn !== saidFor) return;
-  const now = nowMs(),
+  const rows = rides(conn),
+    result = spokenChanges(rows, spokenState),
     news: Said[][] = [],
     flat = (n: readonly Said[]) => n.map((p) => (typeof p === 'string' ? p : p.asIs)).join(' ');
-  rides(conn).forEach((s, i) => {
-    const last = said[i];
-    if (!last) return;
-    const dep = liveMs(s.from, 'dep'),
-      late = lateMin(s.from, 'dep'),
-      plat = platformOf(s.from);
-    const off = isOff(s),
-      skip = skippedStop(s);
-    const riding = skip === 'to' && last.skip !== 'to' && (liveMs(s.to, 'arr') ?? 0) > now; // (your stop to get off, left out while you ride)
-    if ((dep == null || dep < now - 60000) && !riding) return void (said[i] = { late, plat, cancelled: off, skip });
-    const name = rideName(s);
-    if (off && !last.cancelled) news.push([`${name} is cancelled.`]);
-    else if (!off && skip)
-      skip !== last.skip && news.push([`${name} no longer stops at`, { asIs: `${stopName(s[skip])}.` }]);
-    else if (!off && dep != null) {
-      if (platformChanged(last.plat, plat))
-        news.push([`${name} now leaves from ${platformWord(s.line).toLowerCase()} ${plat}.`]);
-      if (Math.abs(late - last.late) >= 2) {
-        const verb =
-          late >= 1
+  spokenState = result.state;
+  for (const { ride, kind } of result.news) {
+    const s = rows[ride], name = rideName(s);
+    switch (kind) {
+      case 'cancelled':
+        news.push([`${name} is cancelled.`]);
+        break;
+      case 'from':
+      case 'to':
+        news.push([`${name} no longer stops at`, { asIs: `${stopName(s[kind])}.` }]);
+        break;
+      case 'platform':
+        news.push([`${name} now leaves from ${platformWord(s.line).toLowerCase()} ${platformOf(s.from)}.`]);
+        break;
+      case 'timing': {
+        const late = lateMin(s.from, 'dep'),
+          verb = late >= 1
             ? `is ${late} min late, leaves`
             : late <= -1
               ? `leaves ${-late} min early,`
               : 'is on time again, leaves';
-        news.push([`${name} ${verb} at ${fmtTime(dep)}.`]);
-        last.late = late;
+        news.push([`${name} ${verb} at ${fmtTime(liveMs(s.from, 'dep')!)}.`]);
+        break;
       }
     }
-    if (plat !== '–') last.plat = plat;
-    last.cancelled = off;
-    last.skip = skip;
-  });
+  }
   if (!news.length || journey.list || document.hidden) return;
   // (one announcement replaces the one before: the header's line said by this same poll goes first, not lost)
   const line = conn === tripFor && Date.now() - tripLineAt < 100 ? tripLine : [],

@@ -1,5 +1,6 @@
 //! Shared journey row and detail state. Hosts keep names and formatting.
 //! No user location is required for a timetable estimate.
+mod news;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -7,6 +8,7 @@ use serde_json::{json, Value};
 #[serde(rename_all = "camelCase")]
 pub enum Question {
     Summary(Summary),
+    News(news::Poll),
     /// Boarding evidence in journey order, once per ride, after grouping through trains.
     Access(Vec<Boarding>),
     Departure {
@@ -159,6 +161,7 @@ impl Question {
     pub fn answer(self) -> Value {
         match self {
             Self::Summary(query) => summary(query),
+            Self::News(poll) => poll.answer(),
             Self::Access(rides) => super::json(boarding_notice(&rides)),
             Self::Departure { seconds, aboard, cancelled, blocked, unavailable } => {
                 let (kind, duration) = if cancelled {

@@ -15,6 +15,7 @@ class LiveAnnouncementTextTest {
         LiveAnnouncementText.say(
             listOf(
                 LiveChange.Cancelled(tram),
+                LiveChange.StopSkipped(train, "Bern"),
                 LiveChange.PlatformChanged(train, PlatformNoun.PLATFORM, "3"),
                 LiveChange.PlatformChanged(tram, PlatformNoun.STAND, "B"),
                 LiveChange.PlatformChanged(RideRef(RideKind.BOAT, "BAT 3"), PlatformNoun.PIER, "2"),

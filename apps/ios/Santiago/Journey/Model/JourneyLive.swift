@@ -302,8 +302,39 @@ nonisolated extension JourneyTimeline {
 
 /// What changed on the rides since it was last said, for VoiceOver.
 nonisolated struct LiveNews: Sendable {
-    private struct Said: Sendable { var late: Int; var platform: String?; var cancelled: Bool; var skip: RideTrouble? }
-    private var said: [Said]
+    private struct Memory: Codable, Sendable {
+        let late: Int, platform: String?, cancelled: Bool, skip: String?
+    }
+
+    private struct Row: Encodable {
+        let late: Int, platform: String?, cancelled: Bool, aboard: Bool, skipFrom: Bool, skipTo: Bool
+        let dep, arr: Double?
+
+        init(_ ride: JourneyRide, aboard: Bool) {
+            self.aboard = aboard
+            late = ride.from.lateMinutes(arrival: false)
+            platform = QuayText.label(ride.from)
+            cancelled = ride.cancelled
+            skipFrom = ride.said?.board.leftOut == true
+            skipTo = ride.said?.alight.leftOut == true
+            dep = ride.from.live(arrival: false).map { $0 * 1000 }
+            arr = ride.to.live(arrival: true).map { $0 * 1000 }
+        }
+    }
+
+    private struct Poll: Encodable {
+        let now: Double, state: [Memory]?, rides: [Row], offSaid: Bool
+    }
+
+    private struct Changes: Decodable {
+        struct Change: Decodable {
+            enum Kind: String, Decodable { case cancelled, from, to, platform, timing }
+            let ride: Int, kind: Kind
+        }
+        let state: [Memory], news: [Change]
+    }
+
+    private var state: [Memory]?
 
     static func name(_ line: ShownLine) -> String {
         switch line.mode {
@@ -317,10 +348,8 @@ nonisolated struct LiveNews: Sendable {
 
     /// The journey as it is on show now: nothing of it is news.
     init(_ rides: [JourneyRide]) {
-        said = rides.map { r in
-            Said(late: r.from.lateMinutes(arrival: false), platform: QuayText.label(r.from),
-                 cancelled: r.cancelled, skip: r.skippedStop(aboard: false))
-        }
+        let poll = Poll(now: 0, state: nil, rides: rides.map { Row($0, aboard: false) }, offSaid: false)
+        state = Rules.ask(.journey, ["news": poll], as: Changes.self)?.state
     }
 
     /// The news of the rides as they are now; `aboard`: whether the traveller is on ride `n`; `isOffSaid`: a notification says which ride is
@@ -331,50 +360,27 @@ nonisolated struct LiveNews: Sendable {
         isOffSaid: Bool = false,
         aboard: (Int) -> Bool = { _ in false }
     ) -> [String] {
-        guard rides.count == said.count else { self = LiveNews(rides); return [] }
-        var news: [String] = []
-        let t = now.timeIntervalSince1970
-        for (i, r) in rides.enumerated() {
-            let last = said[i], dep = r.from.live(arrival: false), late = r.from.lateMinutes(arrival: false),
-                platform = QuayText.label(r.from)
-            let off = r.cancelled, skip = r.skippedStop(aboard: aboard(i))
-            // (your stop to get off, left out while you ride)
-            let riding = skip == .to && last.skip != .to && (r.to.live(arrival: true) ?? 0) > t
-            if (dep == nil || dep! < t - 60) && !riding { said[i] = Said(
-                late: late,
-                platform: platform,
-                cancelled: off,
-                skip: skip
-            ); continue }
-            let name = Self.name(r.line)
-            if off { if !last.cancelled, !isOffSaid { news.append(String(localized: "\(name) is cancelled.")) } }
-            else if let skip { if skip != last.skip,
-                                  !isOffSaid
-                {
-                    news
-                        .append(
-                            String(
-                                localized: "\(name) no longer stops at \((skip == .from ? r.from : r.to).stopName)."
-                            )
-                        )
-                }
-            } else if let dep {
-                if let platform, let was = last.platform, Station.changed(from: was, to: platform) { news.append(QuayText.Kind(r.line).nowLeaves(
-                    name,
-                    from: platform
-                )) }
-                if abs(late - last.late) >= 2 {
-                    let at = SwissTime.clock(UInt32(dep))
-                    news.append(late >= 1 ? String(localized: "\(name) is \(late) min late, leaves at \(at).")
-                        : late <= -1 ? String(localized: "\(name) leaves \(-late) min early, at \(at).") :
-                        String(localized: "\(name) is on time again, leaves at \(at)."))
-                    said[i].late = late
-                }
-            }
-            if let platform { said[i].platform = platform }
-            said[i].cancelled = off
-            said[i].skip = skip
+        let rows = rides.enumerated().map { Row($0.element, aboard: aboard($0.offset)) }
+        let poll = Poll(now: now.timeIntervalSince1970 * 1000, state: state, rides: rows, offSaid: isOffSaid)
+        guard let changes: Changes = Rules.ask(.journey, ["news": poll]) else {
+            state = nil
+            return []
         }
-        return news
+        state = changes.state
+        return changes.news.map { change in
+            let r = rides[change.ride], row = rows[change.ride], name = Self.name(r.line)
+            switch change.kind {
+            case .cancelled: return String(localized: "\(name) is cancelled.")
+            case .from, .to:
+                let stop = change.kind == .from ? r.from : r.to
+                return String(localized: "\(name) no longer stops at \(stop.stopName).")
+            case .platform: return QuayText.Kind(r.line).nowLeaves(name, from: row.platform!)
+            case .timing:
+                let late = row.late, at = SwissTime.clock(UInt32(row.dep! / 1000))
+                return late >= 1 ? String(localized: "\(name) is \(late) min late, leaves at \(at).")
+                    : late <= -1 ? String(localized: "\(name) leaves \(-late) min early, at \(at).") :
+                    String(localized: "\(name) is on time again, leaves at \(at).")
+            }
+        }
     }
 }

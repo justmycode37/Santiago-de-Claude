@@ -10,6 +10,7 @@ import app.omniroute.santiago.tracking.FollowText
  */
 internal object LiveAnnouncementText {
     const val CANCELLED = "{1} is cancelled."
+    const val SKIPPED = "{1} no longer stops at {2}"
     const val PLATFORM = "{1} now leaves from platform {2}."
     const val STAND = "{1} now leaves from stand {2}."
     const val PIER = "{1} now leaves from pier {2}."
@@ -19,7 +20,7 @@ internal object LiveAnnouncementText {
 
     /** Every English literal [say] translates. */
     val WORDS: List<String> =
-        listOf(CANCELLED, PLATFORM, STAND, PIER, LATE, EARLY, ON_TIME) + RideKind.entries.mapNotNull { it.word }
+        listOf(CANCELLED, SKIPPED, PLATFORM, STAND, PIER, LATE, EARLY, ON_TIME) + RideKind.entries.mapNotNull { it.word }
 
     private fun name(ride: RideRef, translate: (String) -> String): String =
         ride.kind.word?.let { "${translate(it)} ${ride.label}" } ?: ride.label
@@ -28,6 +29,7 @@ internal object LiveAnnouncementText {
         val name = name(change.ride, translate)
         return when (change) {
             is LiveChange.Cancelled -> TranslateRules.formatTemplate(CANCELLED, translate, name)
+            is LiveChange.StopSkipped -> TranslateRules.formatTemplate(SKIPPED, translate, name, change.station) + "."
             is LiveChange.PlatformChanged ->
                 TranslateRules.formatTemplate(
                     when (change.noun) {

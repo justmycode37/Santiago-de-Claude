@@ -15,6 +15,8 @@ import org.junit.Test
 
 /** The rules of src/app/live-say.ts: what is worth saying, and only once. */
 class LiveRideTrackerTest {
+    @get:org.junit.Rule val identityRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private var now = NOW
     private val tracker = LiveRideTracker { now }
     private val busRef = RideRef(RideKind.BUS, "10")
@@ -69,6 +71,7 @@ class LiveRideTrackerTest {
     @Test
     fun aPlatformChangeIsSaidWithItsSectorsAndNamedByWhatTheStopHas() {
         tracker.update(one(call(1, 600, label = "7")))
+        assertTrue(tracker.update(one(call(1, 600, label = "Track 7", sectors = "BC"))).isEmpty())
         val news = tracker.update(one(call(1, 600, label = "9", sectors = "AB")))
         assertEquals(listOf(LiveChange.PlatformChanged(busRef, PlatformNoun.STAND, "9AB")), news)
         assertEquals("Bus 10 now leaves from stand 9AB.", say(news))
@@ -100,6 +103,19 @@ class LiveRideTrackerTest {
         assertTrue(tracker.update(one(call(1, 600, label = ""))).isEmpty()) // no longer named: no change
         assertTrue(tracker.update(one(call(1, 600, label = "7"))).isEmpty()) // and named the same again: none either
         assertEquals(1, tracker.update(one(call(1, 600, label = "8"))).size)
+    }
+
+    @Test
+    fun aSkippedStopIsAnnouncedOnceEvenAfterBoardingForTheDestination() {
+        val trip = ride()
+        tracker.update(journey(trip))
+        val fromSkipped = trip.toBuilder().setFrom(trip.from.toBuilder().setSkipped(true)).build()
+        assertEquals("Bus 10 no longer stops at Bern.", say(tracker.update(journey(fromSkipped))))
+        assertTrue(tracker.update(journey(fromSkipped)).isEmpty())
+        now = depMs + 120_000
+        val toSkipped = trip.toBuilder().setTo(trip.to.toBuilder().setSkipped(true)).build()
+        assertEquals("Bus 10 no longer stops at Zürich.", say(tracker.update(journey(toSkipped))))
+        assertTrue(tracker.update(journey(toSkipped)).isEmpty())
     }
 
     @Test
