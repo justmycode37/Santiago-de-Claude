@@ -18,8 +18,10 @@ const swift = 'apps/ios/Santiago/Kante/';
 // comment, directory name or naming convention alone cannot exempt a new file.
 const generated = new Set([
   ...workflows.flatMap((w) => w.files),
-  swift + 'AppWire.swift', swift + 'RuleName.swift',
-  kotlin + 'AppWire.kt', kotlin + 'RuleName.kt',
+  swift + 'AppWire.swift',
+  swift + 'RuleName.swift',
+  kotlin + 'AppWire.kt',
+  kotlin + 'RuleName.kt',
 ]);
 function production(file: string) {
   return (

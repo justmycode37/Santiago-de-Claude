@@ -26,7 +26,7 @@ directions, transit data and station features count.
 | Delays, live platform changes | ✅ the walk moves to the new platform | ✅ | ? in Switzerland | ✅ (reports of wrong platforms) |
 | Cancellations | ◐ marked, with Replan | ? | ✅ also "likely cancelled" from its own analysis | ? |
 | Network disruptions and service alerts | ❌ only alerts about your own journey | ✅ incident overview for the ZVV area | ✅ per line, subscribable, detours drawn | ✅ |
-| Live vehicles on the map | ◐ placed from stop times (Switzerland has no GPS feed), off by default | ? | ✅ incl. riders' own positions | ◐ Switzerland ? |
+| Live vehicles on the map | ◐ placed from stop times (Switzerland has no GPS feed), on by default | ? | ✅ incl. riders' own positions | ◐ Switzerland ? |
 | Crowding | ◐ per-train forecast, shown only in the 3D station view | ? | ✅ rider reports + prediction (Switzerland ?) | ✅ prediction + rider reports (Switzerland ?) |
 | Coach order / where to stand | ◐ in the 3D station view; needs the formation key | ? | ❌ | ❌ (one pilot in New York) |
 | **Stops and lines** | | | | |

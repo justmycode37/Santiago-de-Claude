@@ -1,8 +1,8 @@
 # How the native app is built
 
-Santiago for iPhone, written in Swift for iOS 26: SwiftUI, MapLibre, SceneKit, ARKit, Vision, Core ML, ActivityKit and
-WidgetKit, over the team's Kante engine. There is no web view. The web app (`apps/web/src/`, `docs/`) is the specification: the
-same features, words, numbers and thresholds, shown the way an Apple app would show them.
+Santiago for iOS 26 uses SwiftUI, MapLibre, SceneKit, ARKit, Vision, Core ML, ActivityKit and WidgetKit.
+The [shared Rust client](engine.md) runs on the phone. Swift adapts its results to Apple APIs and manages
+storage, device sensors, file downloads and UI lifecycles. The web and Android apps use the same client.
 
 ## Parts
 
@@ -117,10 +117,9 @@ scripts/mac-tests.sh                 # before a merge, if you have a Mac: the pu
 scripts/mac-tests.sh main            # after it: finish the full set, including the slower checks
 ```
 
-Without a Mac, none of this is needed for a merge ([rule 8](../../../docs/repository.md#the-rules)): GitHub runs the iPhone tests of a pull request, and
-its merge does not wait for that queue.
+GitHub runs the iPhone tests on macOS for pull requests that affect the app or shared engine.
 
-With one, `mac-tests.sh` runs all of them: no scripts of one's own beside it, and no files copied there. It takes one commit at
+On a Mac, `mac-tests.sh` runs the suite. It takes one commit at
 a time, fetched from GitHub, and ends with `PASSED`, `FAILED` or `STOPPED` and the reason. `mac-tests.sh status` shows the line.
 Queue the combined branch once it is ready. A newer commit replaces its own branch's ticket. Other branches wait their turn,
 including when the full run is under way. The worker picks up script updates between jobs.

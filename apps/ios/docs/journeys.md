@@ -72,10 +72,10 @@ The model, by what it answers:
 - `app.journeys.selected` / `journey(id:)` for the tracking screen (`SheetRoute.tracking(id)` carries the journey's id; ids
   that change when live times move still resolve, see `aliases` in the store).
 - `app.journeys.timeline` / `timelines[id]`: the journey as steps with the times, platforms and walks as they are now. The store asks
-  `Refresh` every 30 s for the journey on show while the trip is what was opened last on the page on show, with neither the search nor a cover over it,
+  `CachedRefresh` every 30 s for the journey on show while the trip is what was opened last on the page on show, with neither the search nor a cover over it,
   and the app is active (`isOpen`; a trip that is followed goes on asking, and so does one with a reminder to leave, `keepAwaited`, [live.md](live.md)),
   at once where a journey's screen or the list is made anew, and routes a walk again
-  (`PlanWalk`) when its platform or its time to change moves.
+  (`CachedWalk`) when its platform or its time to change moves.
 - `open(link:)` for any link of a [shared journey](../../../docs/shared-trips.md): the rules read it (`LinkTrip`), `Reverse` names its places, and one plan with the names of its rides
   (`Kante_V1_RideLeg.key`, `Journey.ridesKey`) shows it again, whatever the time. `open(saved:)` for a saved one and `reopen` for one that was followed do the same. What has changed (`choice.changes`) is said.
   `share(_:)` needs no network. `joinTrip()` / `leaveJoin()`.
@@ -166,14 +166,16 @@ Swapping works with one end empty: the destination becomes the start, and where 
 Lengths of time are `SwissTime.minutes`, `shortDuration` and `exactDuration`: in the language of the app, not the phone's ("1 Std. 05 min", "1 س 05 د").
 Beside its two times a length is the difference of the minutes they show (`shortDuration(from:to:)`), so that it always adds up.
 
-## Refusals and fallbacks (as on the web)
+## Missing data and refused requests
 
 - A **refused** plan is an answer: OUT_OF_RANGE says which days the timetable covers (`notCovered`) and is not asked again, any other
   code is "no connection". Only `.down` and `.off` are failures with "Try again".
 - Past the timetable's edge a page comes back empty and without a token: the list then ends, with "No later journeys: the timetable ends
   on …" where that is why. A page that fails or is refused is said in `notice`, and can be asked for again.
-- `transport.opendata.ch` answers for three things only: the coaches of a train (where the engine has none for this stop,
-  whatever its reason), how full a train is (where the engine has no figure), and fares. Journeys and boards never fall back to it.
+- For a journey in the current public plan, `GetFormation` receives an operator, train number and date.
+  The journey strip and 3D station view share the answer. If the service has no coaches for this stop,
+  the app can still show timetable sectors and the local occupancy forecast. Missing forecasts stay unknown.
+- `transport.opendata.ch` provides ticket quotes for public plans. Personal trips do not request fares or coach orders.
 
 ## Words
 
@@ -186,7 +188,7 @@ is a tap away. Names that stand for a place in stored trips ("Your location", "M
 
 ## Where it differs from the web app
 
-- **Line colours** are the operators' own (the web's table, `journey-line-colors.json`) on badges and on the map. A line the table
+- **Line colours** are the operators' own (the shared Rust palette, `kante-line`) on badges and on the map. A line the table
   does not have is petrol, whatever its kind (the web: rose or navy). Walks are grey dots.
 - **Native additions**: "Add to calendar" (the system's own page, no permission needed), a word on the row where a train will be
   very full (how full each ride is stands with the ride), platform chips on a stop's board.
@@ -202,8 +204,8 @@ is a tap away. Names that stand for a place in stored trips ("Your location", "M
 
 ## Data and scripts
 
-`apps/ios/scripts/build-journey-data.mjs` turns the web app's `line-color-data.ts` and `data/stations3d/index.js` into the JSON
-under `Resources/Data/Journey/` (about 50 kB). Run it again when those change.
+Run `apps/ios/scripts/build-journey-data.mjs` after changing `data/stations3d/index.js`.
+The Rust library embeds the [line colours](../../../docs/line-colours.md) for all clients.
 
 ## Scenes
 

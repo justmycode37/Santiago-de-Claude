@@ -35,11 +35,11 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.RELOCATED_ATTRIBUTION_TAG
 import app.omniroute.santiago.Santiago
+import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
-import app.omniroute.santiago.kante.CachedPlanSession
-import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.map.HIKING_CREDIT
 import app.omniroute.santiago.map.MapAttribution
@@ -166,19 +166,22 @@ class MapControlsAndAttributionLayoutTest {
 
     // Only the test controls the warning. Neither viewport mode can publish
     // an asynchronous success or error between layout assertions.
-    private val session = CachedPlanSession(LocalEngine.Answer.None).apply {
-        pending = setOf("Vehicles", "CachedVehicles")
-    }
-
-    private fun offlineApi(): KanteClient = localClient(session) { method, bytes ->
-        when (val name = method) {
-            "Departures" -> departuresReply()
-            "GetTrip" -> {
-                if (TripRequest.parseFrom(bytes).id == "tram-A") tramTrip() else throw IOException("Trip unavailable")
-            }
-            else -> throw IOException("Offline test has no fixture for $name")
+    private val session =
+        CachedPlanSession(LocalEngine.Answer.None).apply {
+            pending = setOf("Vehicles", "CachedVehicles")
         }
-    }
+
+    private fun offlineApi(): KanteClient =
+        localClient(session) { method, bytes ->
+            when (val name = method) {
+                "Departures" -> departuresReply()
+                "GetTrip" -> {
+                    if (TripRequest.parseFrom(bytes).id == "tram-A") tramTrip()
+                    else throw IOException("Trip unavailable")
+                }
+                else -> throw IOException("Offline test has no fixture for $name")
+            }
+        }
 
     @Before
     fun setup() {

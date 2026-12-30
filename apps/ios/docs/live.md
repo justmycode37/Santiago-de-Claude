@@ -142,7 +142,7 @@ In the background the app gets time only through location updates, so whatever h
 
 - **Time to leave** (the bell on a journey): one minute before. It moves with the live times while the app is in front, wherever in it they are: as long as one is set
   that has not come yet, `LiveStores` has that one journey asked for every 5 minutes, and from half an hour before its start on every 30 s; half as often in Low Power Mode
-  (`JourneyStore.keepAwaited`; a followed one has its times from the tracking). The engine on the phone is asked; where it cannot answer, the server is, but only for a journey between two stops picked in the search (`allowsPublicRefresh`). The reminder has **its own journey** for this (`JourneyStore.awaited`), apart from the list and
+  (`JourneyStore.keepAwaited`; a followed one has its times from the tracking). The app uses one local `CachedRefresh` request and keeps the last known times if it fails. The reminder has **its own journey** for this (`JourneyStore.awaited`), apart from the list and
   from what is open: those are gone once they are back on Now, on another trip, or planned again without the cancelled train. A new plan of the same rides on the page moves it (its walks and planned times, with the live times already heard). It is kept on the device with the reminder
   (`KeptJourney`) and made again from that after a start; until the engine has answered, what the reminder knew stays. Where a ride is cancelled or their stop left out **that is said at once**, while there is time for another train, and once (`santiago.off`, a banner too while
   the app is in front, and then the only one to say it, VoiceOver too; a tap opens the journey with "Next at 04:08", also after the app was ended and though the planner has it no
@@ -281,6 +281,7 @@ below it). It is fed with the fixes the app gets anyway (`GpsMode`) and the vehi
 | `OwnTracker` | From the one to the other, and out of it again |
 | `OwnPlan`, `OwnPlace` | The followed journey's ride for the map, and its times put right; from metres back to a place on a hop |
 
+- **Vehicle data** comes from local snapshots. Shared Rust rules select public or cache-only queries and set the next poll time. The app cancels superseded requests and discards replies from earlier generations.
 - **Asked for** are, while they go somewhere, also the vehicles 3.5 km round the map's view: a fast train that is 40 s late is 2 km further on by the engine's times, and was in no answer. Once it is known it stays on the map without an answer, too.
 - **Which one**: each vehicle near them has one number, the logarithm of how much likelier it is that they are in it than in none. It is the sum of three: its **place** (how far beside its way they are on average, against a road or another track there), its **times** (most are nearly in time, some late, few
   early, and none leaves a stop before its time; what it was held for on the open line does not count against it) and its **stops** (where they stood when it was at one, each time at the same place in it; those it went through; halts elsewhere). The ride of their journey has 3 more, the one they are in 2 more. The one that has at least 4, and 2 more than

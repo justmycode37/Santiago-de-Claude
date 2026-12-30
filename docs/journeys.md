@@ -1,37 +1,29 @@
 # Journeys, departures and live data
 
-Everything the app knows about public transport comes from the team's Kante engine (`engine/`, hosted at
-the address in `shared/server.json`; its API is protobuf, [`engine/proto/kante/v1/engine.proto`](../engine/proto/kante/v1/engine.proto),
-explained in [`engine/docs/LIVE-API.md`](../engine/docs/LIVE-API.md); the app's types are generated from it into `apps/web/src/gen/`). There is no second timetable behind it: when the engine is
-switched off or cannot be reached, the app says so where a journey or a departure board would be, and the map,
-search, events and places go on working.
+The [Kante client](../engine/client/README.md) runs Rust in a browser worker. It loads the timetable,
+relevant index and map files, and live overlays. It computes journeys, walks, departures, searches and
+vehicle snapshots on the device. If the worker or its data are unavailable, the page can still show map
+matches and stored results. It never resends a query to a server.
 
 ## The engine's client: `apps/web/src/engine.ts` (`KANTE`)
 
-The one place that knows where the engine is and whether it is up.
+The [protobuf schema](../engine/proto/kante/v1/engine.proto) generates two service descriptors.
+`LocalEngine` uses the worker. `Engine` has two gRPC-Web methods, `GetMeta` for timetable dates
+and live status and `GetFormation` for train information. Only those two use a network transport.
 
-- **Address.** `APP_CONFIG.kanteUrl` in `config.js` (`''` switches the engine off), else our server (`shared/server.json`).
-  `?engine=off` or `?kante=off` in the page address switches it off; `?kante=<url>` points the page at an engine on
-  this machine (`localhost`, `127.x`, `[::1]`). Any other `?kante=<url>` is ignored (and logged): the engine learns
-  where the traveller is and where they are going, so a link may not choose who receives that.
-- **In the browser.** Where the server has the files for it, the same engine runs in a worker and answers first
-  (`apps/web/src/engine-rpc.ts`, [`engine/client/README.md`](../engine/client/README.md)); not with `?engine=server`.
-- **Calls.** gRPC-Web (Connect, binary), each through `call()` with the generated request and answer messages.
-- **Availability.** A failed request (no answer, too slow — the timeout covers the body too —, UNAVAILABLE,
-  RESOURCE_EXHAUSTED, INTERNAL, UNKNOWN …) marks the engine down; any answer, a refusal included, marks it up. Nothing is held back while it is down: each
-  caller asks at its own pace (live trips every 30 s, vehicles every 15 s, Scan every 15 s, the meta every 30 s while
-  it is not known), so every attempt is a real request.
-  A time limit that fires late means that the page stood still: an answer that came meanwhile gets a second to be read (`limit()`).
-- **The same version.** The engine is of the same version as the app, so the app asks for whatever it needs and does not look at what the
-  engine can do. `GetMeta` says how long the timetable goes and how the live data is.
-- **Errors.** Every call returns the engine's answer (a message of `apps/web/src/gen/`) or throws a `KanteError` whose
-  `reason` is `off`, `down` or `refused`, with the gRPC `code`. Only the statuses that say no to the request
-  (INVALID_ARGUMENT, NOT_FOUND, FAILED_PRECONDITION and the like: no route, unknown station, no further page) are
-  `refused`; only a refusal
-  is taken as "none" (no journey, no departures, no earlier or later page). `KANTE.failure(e)` reads it.
-  The one exception: `Plan` for a day the engine's timetable does not have is OUT_OF_RANGE, and the trip's sheet says
-  so ("The timetable for Thu 17 Dec isn't available yet — it covers trips until Sat 12 Dec.", by the meta's
-  `validFrom` / `validTo`) instead of "No public transport connection found".
+- `APP_CONFIG.kanteUrl` chooses the data origin. The default comes from `shared/server.json`.
+  `?kante=<url>` can select a loopback address on the current machine. An empty configured URL,
+  `?engine=off` or `?kante=off` disables the engine.
+- A local plan has up to 60 seconds to open the session and a separate 60 seconds for the query.
+  Other queries normally allow 15 seconds to open and 10 seconds to answer. An explicit shorter
+  deadline or cancellation still applies. Expired questions are removed before a worker can replay them.
+- Permission for a public trip allows the local engine to download missing geographic files. Private
+  journeys can use only the geographic files already stored. A failed check stays private, including
+  on retries, paging and refresh.
+- `KANTE.failure(e)` distinguishes `off`, `down`, `private` and `refused`. A missing session or
+  geographic file is different from a valid search with no matches. A timetable date outside the
+  available range is reported using `validFrom` and `validTo` from metadata. Cached metadata is
+  usable offline with its live status cleared.
 
 ## The journey model: `apps/web/src/engine-journey.ts` (`KanteJourney`)
 
@@ -184,8 +176,7 @@ end. That request is asked again without it (`ask()` in `apps/web/src/engine-jou
 (`Journey.viaLeftOut`: no via in their timeline), and the app says so; the via stays, and every other request
 (Earlier, Later, the next plan) asks through it again. With several vias none is left out:
 nothing is planned, and the app says which rule it is (`viaRefusal()`): one is too close to an end, or two places in a
-row are within walking distance of each other, which the engine wants as one via with a stay for both. Such a plan may
-take 30 s, twice as long as another, before it counts as too slow (`KANTE.plan()`).
+row are within walking distance of each other, which the engine wants as one via with a stay for both. Plans with several vias use the same local deadline as any other plan.
 
 The via is any place: its row searches as the
 destination's does (stations, stops, addresses, places), and its pin can be dragged or tapped onto the map, or "Via
@@ -403,10 +394,10 @@ until then (`tripLive()` in `apps/web/src/app/tracking.ts`).
 When the live times stop coming (no connection in a tunnel, or the engine not answering), the header of a trip you
 follow, or of a ride under way, says since when its times are: "No connection · last live update 09:28" as soon as
 the phone is offline, or "Last live update 09:28" once the newest answer is over 75 s old (two missed). The trip's
-notification on the lock screen (Android) says the same after its line. Back online, the trips are asked again at
-once (`liveStale()`), and so is the engine's feature list when the page started offline and has not got it yet (the
-vehicles, the live stream and the "on another vehicle" check wait for it, so they are drawn as it arrives, not 30 s
-later: `apps/web/tests/test_app_journey.mts`).
+notification on the lock screen (Android) says the same after its line. Back online, the app retries the open trip and any missing metadata.
+Vehicle snapshots and nearby-ride checks can start independently of metadata. Rust schedules one
+snapshot at a time and retries empty or failed reads. A private view uses `CachedVehicles` and
+a public view can use `Vehicles`. Both require live data, as does `Refresh`.
 
 A journey's live times never go back: the engine drops live times that cannot be true (a vehicle logged onto the
 wrong run, a frozen clock) and keeps every trip's times running forward
@@ -414,7 +405,7 @@ wrong run, a frozen clock) and keeps every trip's times running forward
 journey whose times would go back all the same (`runs_forward()` in `engine/rust/crates/answer/src/plan.rs`).
 
 `apps/web/src/live.ts` (`KANTE_LIVE`) holds the pure helpers this uses, and that the live vehicles on the map
-(`live-vehicles.ts`, `StreamVehicles` or `Vehicles`) use: positions moved on in time, km along the drawn ride,
+(`live-vehicles.ts`, `Vehicles` or `CachedVehicles`) use: positions moved on in time, km along the drawn ride,
 the honest wording of how a position was worked out, and the bounding boxes. Where each vehicle on the map is drawn,
 frame by frame, is `apps/web/src/live.ts` (its body as rigid carriages, kept behind the one in front without ever going
 back); buses are laid onto the roads the base map draws (`apps/web/src/live-lines.ts`, from the base map's own tiles read by
@@ -623,10 +614,10 @@ map, at any zoom, and the card lists the nearest to follow one, or "Follow the n
 position: the nearest whose next stop is nearer you than the stop it left, within 2 km of you; otherwise "the
 nearest", measured from you or the middle of the map). A vehicle tapped on the map offers "Follow" on its card.
 
-A departure tapped on a stop's board follows its vehicle too, outside a journey. Live vehicles are off in Settings
-by default, so while the map shows none the live layer asks for that one vehicle only (`followOnly()`, mode
-`trip:<key>`), around the map and where its trip's answer says it is, and draws it at any zoom. Before, it was never
-asked for, and the camera followed the trip's `GetTrip` place with nothing drawn there. Stopping ends that stream.
+A departure tapped on a stop's board follows its vehicle too, outside a journey. When the user switches off the
+map overlay, `followOnly()` can still show a vehicle explicitly chosen on a board. It asks for a local
+snapshot around the map and the known position of the trip, then draws that vehicle at any zoom.
+Stopping ends polling for that vehicle.
 During a journey, whose vehicles alone are asked for, the one followed from a board is kept as well.
 Where the live layer still does not draw it, a dimmed marker (`showPlaced()`, the ride marker's look, line badge
 and mode) sits where its times place it, so the camera never follows an empty map. A journey's ride under way

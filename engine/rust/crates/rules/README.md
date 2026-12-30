@@ -7,7 +7,14 @@ and [the local query session](../../../client/README.md).
 
 | Question | What the caller keeps |
 | --- | --- |
+| `application` | Send an event and the window’s state. Dispatch effects in order through the generated AppWire types. Browser history stores the actual page payloads. |
+| `architecture` and `scene` | Supply the survey and visible geometry. Render the returned walls, surfaces, terrain, buildings and bridges. |
+| `identity` and `station-steps` | Provide platform and station identifiers and route geometry. Render instructions in the selected language. |
+| `railway` | Keep the track graph handle and discard it when the version changes. |
+| `incoming` | Supply the incoming link and execute the decoded intent. |
 | `plan-flow` | Echo the opaque planner state and the matching request ID on completion. Retain the actual request, cursors and cancellation handles in the host. A new request supersedes older replies. |
+| `live` | Keep the original legs in order. Poll times are seconds and announcement samples are milliseconds. Retain the returned announcement state per journey. |
+| `join` | Supply feeder options and the trip being joined. Rust chooses stops, groups refresh requests and ranks feasible combinations. |
 | `board` | Keep the input rows for the returned indices and cancellation memory per station. Times are seconds unless marked `ms`. |
 | `formation` | Supply upstream vehicle data, platform sectors and interchange evidence. The host renders the parsed coaches, splits and ranked doors. |
 | `search-intent` | Use the returned queries and categories in order. Hosts supply current Swiss time and the source of the map selection. |
@@ -25,7 +32,7 @@ and [the local query session](../../../client/README.md).
 | `explore` | Send raw `hours` per trip row, civil days since 1970 and travel estimates. Rust checks seasonal schedules, visit duration and daylight before ranking. |
 | `journey` | For a summary, send local calendar day numbers, arrival and departure seconds at each change, any requested stopover, boarding sectors and walk warnings. For live state, send seconds until departure, ordered ride times for progress, or boarding access codes for the row or a single ride. A confirmed boarding says nothing about the path to the platform. Display names remain on the host. |
 | `boarding` | One state per trip. Send it back with each fix, or without one as time goes on. It says whether they already stand where the next ride is boarded. |
-| `preferences` | On display reset, preserve history opt-out and revoke fare tracking. The vehicle overlay starts on. Only legacy iOS settings need the choice marker. Send the raw travel switches, walking pace in km/h, limits in minutes and mode names. Store only normalized pace, limits, hill choice and selected modes. Keep implied accessibility values out of storage. The returned `options` use the protocol's enum values, metres per second and seconds of transfer margin. |
+| `preferences` | On display reset, preserve history opt-out and revoke fare tracking. The vehicle overlay starts on. Send the raw travel switches, walking pace in km/h, limits in minutes and mode names. Store only normalized pace, limits, hill choice and selected modes. Keep implied accessibility values out of storage. The returned `options` use the protocol's enum values, metres per second and seconds of transfer margin. |
 | `ranking` | The original public, saved and recent rows. Rust returns their indices in display order. |
 | `ride` | Match and rank local trips against recent fixes. Keep the candidate order when reading indices and return the previous confirmation with the next fix. |
 | `guidance` | One state per walk. Send it back with each fix or reply, with the step and version that produced the event. |
@@ -38,12 +45,7 @@ and [the local query session](../../../client/README.md).
 
 These calls are local. The apps must keep the inputs out of transport requests as well.
 
-A question goes in as JSON and names its crate, `{"fares":{"advise":{…}}}`. The answer comes out as JSON: `{"is":…}`, or `{"wrong":"why"}` for a question nobody can read.
-
-| Who | Asks through |
-| --- | --- |
-| Website | `apps/web/src/rules.ts`: `const ask = await loadRules()`, then `ask('fares', { advise: … })` at once. A file of its own (`rules-<hash>.wasm`), loaded when it is first needed; the site's build makes it (`apps/web/scripts/rules.mts`: `rustup target add wasm32-unknown-unknown`) |
-| iPhone, Android | the engine's library they have (`crates/client/src/ffi.rs`, `kante_rules`; `Rules.swift`, `Rules.kt`), at any time, with no session |
+Use the [generated workflow clients](../../../../tools/workflow-bindings.mts) for planning, joining trips, live updates, vehicle polling and station identity. Their JSON transport runs in the local WebAssembly module or the phone’s linked Rust library. The browser builds that module with `apps/web/scripts/rules.mts`. The separate query worker omits its exports.
 
 ## Keeping the clients aligned
 
@@ -51,7 +53,7 @@ The Rust [question enum](src/lib.rs) defines the public rule names. [Transport p
 defines deadlines in milliseconds and the allowlist of session-only operation names. The
 [startup example](examples/startup_policy.rs) emits settings, retention limits and local session policies. Run `node tools/shared.mts`
 from the repository root after changing any of these. It requires Cargo and the locked Rust dependencies. The web, Swift and Kotlin bindings can use this information before
-the timetable opens. `npm run check` detects stale generated files. The payloads still use JSON, so a change
+the timetable opens. `npm run check` detects stale generated files. The [binding generator](../../../../tools/application-bindings.mts) uses the Rust schema for application events and replies. Many other payloads still use hand-written JSON adapters, so a change
 to an optional field, coordinate order or unit needs coverage through the host adapters.
 
 Keep the rules module independent of timetable data. Pass small state values back with the next event where possible.

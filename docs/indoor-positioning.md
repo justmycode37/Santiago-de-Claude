@@ -12,10 +12,15 @@ which drew it as a dot, was removed in November 2026, and with it its developmen
 
 | File | What |
 | --- | --- |
-| `indoorloc.ts` | The filter (`INDOORLOC`): station model as a graph, particle filter, browser sensors, recorder, replay |
+| [Rust filter](../engine/rust/crates/rules/src/indoor.rs) | Shared particle state, movement, evidence, recovery and floor probabilities |
+| [Sign matching](../engine/rust/crates/rules/src/sign_match.rs) | Interprets OCR against the station’s landmarks and departure data |
+| [Camera history](../engine/rust/crates/sight/src/history.rs) | Screens evidence by age, source, proximity and repetition |
+| `indoorloc.ts` | Browser sensors, local graph and coordinate adapter, session lifetime, recorder and replay |
 | `signloc.ts` | Signs as evidence (`SIGNLOC`): "Gleis 7 Sektor C", "Gleise 1–6 →", exits, named underpasses, shops |
 | `station3d.ts` | Glue (`INDOORNAV`): runs the filter while a station is open in 3D, feeds `Station3D.setUser` |
 | `tools/sim_indoorloc.cts` | Simulated walks through a model with realistic sensor noise; scores and a regression check |
+
+Each open station has its own Rust session. Opening a session supplies levels, nodes and edges once. Later calls send the session ID and a reading in station-local metres and seconds. The same filter runs inside both native apps and in browser WebAssembly. Closing a session releases its graph, particles and evidence. An expired handle gives an unknown position.
 
 ## How it works
 
@@ -59,24 +64,26 @@ Robustness built in (found by failing simulations and by two independent code re
 
 ## Results (simulation, Bern model)
 
-`node tools/sim_indoorloc.cts` walks 15 scenarios × 8 runs through the Bern model on routes of `station-route.ts`:
+`node tools/sim_indoorloc.cts` walks 18 scenarios × 8 runs through the Bern model on routes of `station-route.ts`:
 Bahnhofplatz → RBS platform 21 (level −2) by stairs and by lift, → platform 7 through the underpass, platform 7 → 21,
 21 → the bus terminal on the Welle (level 2), lost with only signs, phone in pocket, strong magnetic disturbance.
 
-| | right floor (whole walk) | floor change followed after (median) | confident and wrong | position error (median / 90 %) |
+The browser simulation exercises the production WebAssembly filter. It counts a step per 0.34 m along a stair flight and per 0.70 m on the flat, with simulated variation. The reported stride remains 0.70 m, so the filter must account for the stairs using the map. The live filter limits a stair step to 0.36 m and uses a pressure uncertainty of 0.7 m. The historical simulator counted full strides everywhere. Use `--legacy-stride` to reproduce its readings and its previous uncapped stride and 1.2 m pressure settings. Both runs use the same regression thresholds and run under `npm test`.
+
+| Simulated walk | Right floor over whole walk | Median floor change lag | Confident and wrong away from transitions | Median and 90th percentile position error on correct floor |
 | --- | --- | --- | --- | --- |
-| Main walks, with barometer | 97–99 % | 1–2 s | 0 % | 0.4–0.8 m / 1–5 m |
-| Main walks, browser only (no barometer) | 91–98 % | 1–13 s | 0 % | 0.4–0.7 m / 1–5 m |
-| Lost underground, reads one sector sign | 95 % | 1 s | 0 % | 0.8 / 15 m |
-| Phone in pocket (no heading) | 91 % | 7 s | 0.1 % | 20 / 72 m |
-| Compass only, no gyro (worst case) | 63 % | 2 s | 4.7 % | 31 / 65 m |
-| Stress: everything a bit off at once (below) | 93–98 % | 0–4 s | 0–1.4 % | 1–4 m / 4–18 m |
+| Main walks with barometer | 98–99 % | 0–2 s | 0 % | 0.5–0.7 m / 1.2–9.1 m |
+| Main walks without barometer | 93–99 % | 0–7 s | 0 % | 0.5–0.8 m / 1.3–8.0 m |
+| Lost underground with signs | 96 % | 0 s | 0 % | 1.5 / 16.7 m |
+| Phone in pocket | 95 % | 5 s | 0 % | 18.5 / 70.9 m |
+| Magnetically disturbed compass without gyro | 64 % | 10 s | 7.0 % | 31.2 / 71.2 m |
+| Stress scenarios | 95–98 % | 0–2 s | 0–1.7 % | 1.1–3.7 m / 3.5–18.6 m |
 
 The stress scenarios use escalator and lift speeds the filter does not assume, level heights off by up to ±1 m,
 compass offsets of 25° for a minute at a time, 5 % missed and 5 % phantom steps, indoor GPS fixes that claim 12 m
 but are 60 m off (10 %), and sector letters misread one time in three.
 
-**These numbers test the logic, not the world.** The noise models (compass bias 12°, step length ±8 %, GPS 6–10 m
+**These are simulations.** The noise models (compass bias 12°, step length ±8 %, GPS 6–10 m
 outdoors and 25–55 m biased indoors, pressure noise 0.03 hPa) are assumptions. Real walks will be worse, the
 barometer likely matters more than here (the simulated heading is too kind), and the only way to know is to record
 real walks (below). Steps and headings in the simulation come from the route geometry with modelled noise; the
@@ -100,8 +107,10 @@ can be made in the app itself, from the browser's console (remote debugging):
    and replay it: `node tools/sim_indoorloc.cts --replay walk.json [--key bern]` prints the error at every checkpoint.
 
 In the app nothing is needed: opening a station in 3D starts it (iOS: the first tap in the 3D view asks for motion
-access). The station session outlives the 3D view by 10 minutes, so you can close it, read a sign with Scan (which
-counts), and open it again where you are. GPS fixes more than 300 m outside the model are passed on unchanged, and
+access). The app can keep a station filter in memory for up to ten minutes after the view closes.
+Rust checks elapsed time and the station match before reuse. A new station day also invalidates the filter.
+Android drops a parked filter when the activity stops. On the web, a sign read with Scan can still inform the
+position when you reopen the same station. GPS fixes more than 300 m outside the model are passed on unchanged, and
 the journey's starting platform is only assumed when GPS does not say otherwise. The journey's start alone never
 counts as a position (the trip may be tomorrow, or location may be off): the estimate is handed to the view only
 once a recent GPS fix near the station, a sign or the traveller's own "I am here" says they are there
