@@ -46,6 +46,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.gestures.MoveGestureDetector
@@ -56,8 +58,6 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
-import org.maplibre.android.camera.CameraPosition
-import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.FillExtrusionLayer
 import org.maplibre.android.style.layers.Property
@@ -117,20 +117,21 @@ internal class MapSurface(
     private val initial = camera.initial(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
     private var lastOverlay: CameraPosition? = null
     private var lastViewportOptions = ""
-    internal val engine = MapEngineView(
-        context,
-        frame.theme.styleName,
-        initial.engineLook(),
-        onGesture = {
-            if (!released) {
-                keepManualView()
-                vehicleCamera.moved(frame.explorer, rotated = false)
-                frame.onGesture()
-            }
-        },
-        onFailure = { if (!released) frame.onFailure(frame.error) },
-        onLook = ::moveOverlays,
-    )
+    internal val engine =
+        MapEngineView(
+            context,
+            frame.theme.styleName,
+            initial.engineLook(),
+            onGesture = {
+                if (!released) {
+                    keepManualView()
+                    vehicleCamera.moved(frame.explorer, rotated = false)
+                    frame.onGesture()
+                }
+            },
+            onFailure = { if (!released) frame.onFailure(frame.error) },
+            onLook = ::moveOverlays,
+        )
 
     private fun CameraPosition.engineLook(): MapEngineLook {
         val center = requireNotNull(target)
@@ -151,8 +152,13 @@ internal class MapSurface(
         if (released) return
         val current = controller.cameraPosition
         if (current.engineLook() == look) return
-        val next = CameraPosition.Builder(current)
-            .target(LatLng(look.lat, look.lon)).zoom(look.zoom).bearing(look.bearing).tilt(look.pitch).build()
+        val next =
+            CameraPosition.Builder(current)
+                .target(LatLng(look.lat, look.lon))
+                .zoom(look.zoom)
+                .bearing(look.bearing)
+                .tilt(look.pitch)
+                .build()
         controller.moveCamera(CameraUpdateFactory.newCameraPosition(next))
         lastOverlay = controller.cameraPosition
     }
@@ -1347,7 +1353,6 @@ internal class MapSurface(
                         if (!handledFeature) tapMiss.record(e.x, e.y, e.eventTime)
                         return handledFeature
                     }
-
                 },
             )
             .apply { setIsLongpressEnabled(false) }
