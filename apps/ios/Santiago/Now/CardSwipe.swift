@@ -20,7 +20,9 @@ final class CardSwipe {
     /// button then. VoiceOver and a keyboard have no finger.)
     var isDragged: Bool { hasMoved && TouchWatch.isHere }
 
-    func fingerDown() {
+    /// - Parameter goesAtOnce: the card's, said each time: one that is back with "Undo" may not have been measured anew (`rules`)
+    func fingerDown(goesAtOnce: Bool) {
+        rules.goesAtOnce = goesAtOnce
         (start, turn) = (x, HapticPoint(turn.at, slack: turn.slack, isPast: false))
         Haptics.prepare(.snap)
     }
@@ -177,6 +179,7 @@ struct SwipeCard: ViewModifier {
                 swipe: swipe,
                 menu: app.menu,
                 isRightToLeft: direction == .rightToLeft,
+                goesAtOnce: goesAtOnce,
                 begins: { swipes.close(swipe, still: still) }
             ) { rest in
                 switch rest {
@@ -290,6 +293,7 @@ private struct CardPan: UIGestureRecognizerRepresentable {
     let swipe: CardSwipe
     let menu: MenuState
     let isRightToLeft: Bool
+    let goesAtOnce: Bool
     let begins: () -> Void
     let ends: (SwipeRules.Rest) -> Void
 
@@ -324,7 +328,7 @@ private struct CardPan: UIGestureRecognizerRepresentable {
         case .began:
             let dx = SwipeRules.beyondTap(pan.translation(in: pan.view).x)
             pan.setTranslation(CGPoint(x: dx, y: 0), in: pan.view)
-            swipe.fingerDown()
+            swipe.fingerDown(goesAtOnce: goesAtOnce)
             begins()
             fallthrough
         case .changed: swipe.finger(moved: pan.translation(in: pan.view).x * way)

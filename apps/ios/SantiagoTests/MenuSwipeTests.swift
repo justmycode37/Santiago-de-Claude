@@ -102,6 +102,13 @@ final class MenuSwipeTests: XCTestCase {
         XCTAssertFalse(new === old)
         XCTAssertFalse(new.isLeaving)
         XCTAssertEqual(new.x, 0)
+        new.fingerDown(goesAtOnce: false)
+        new.finger(moved: -300)
+        XCTAssertEqual(
+            new.fingerUp(speed: 0),
+            .open,
+            "a saved address goes only with the bin, also before it is measured"
+        )
     }
 
     func testTheTabsKeepTheFinger() {
