@@ -17,7 +17,7 @@ pub(super) struct Fix {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Motion {
     disp_m: f64,
-    speed: f64,
+    pub speed: f64,
     span_ms: f64,
 }
 

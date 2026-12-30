@@ -51,7 +51,6 @@ nonisolated struct RideRanking: Decodable, Sendable {
 
 /// Ride detection runs entirely on the phone. Fixes and the clock use milliseconds, stop times use seconds.
 nonisolated enum RideDetect {
-    struct Seen: Codable, Sendable { var key: String, at: Double, n: Int }
     struct Motion: Decodable, Sendable { var dispM: Double, speed: Double, spanMs: Double }
     struct Decision: Decodable, Sendable {
         enum Kind: String, Decodable, Sendable { case none, still, unsure, planned, ride }
@@ -61,7 +60,7 @@ nonisolated enum RideDetect {
     }
     struct Detection: Decodable, Sendable {
         var indices: [Int], heading: Double?, motion: Motion?
-        var local: Decision, decision: Decision, seen: Seen?, sure: Bool
+        var decision: Decision
     }
     struct Snapshot: Decodable, Sendable {
         var match: RideMatch
@@ -80,12 +79,13 @@ nonisolated enum RideDetect {
     }
     private struct Question: Encodable {
         var ask: String, fixes: [Fix], now: Double, cands: [Candidate]
-        var dest: [Double]?, seen: Seen?, fixAt: Double?, crowded: Bool?
+        var dest: [Double]?, crowded: Bool?, watch: RideWatch.Event?, pick: NearVehicles.Search?
     }
 
-    private static func ask<T: Decodable>(
+    static func ask<T: Decodable>(
         _ ask: String, _ fixes: [LiveFix], _ cands: [RideCandidate], _ now: Double,
-        dest: CLLocationCoordinate2D? = nil, seen: Seen? = nil, fixAt: Double? = nil, crowded: Bool? = nil
+        dest: CLLocationCoordinate2D? = nil, crowded: Bool? = nil, watch: RideWatch.Event? = nil,
+        pick: NearVehicles.Search? = nil
     ) -> T? {
         Rules.ask(.ride, Question(
             ask: ask,
@@ -99,14 +99,12 @@ nonisolated enum RideDetect {
             now: now,
             cands: cands.map { Candidate(key: $0.key, planned: $0.planned, live: $0.live,
                                          path: $0.path.points.map(ll), stops: $0.stops) },
-            dest: dest.map(ll), seen: seen, fixAt: fixAt, crowded: crowded
+            dest: dest.map(ll), crowded: crowded, watch: watch, pick: pick
         ))
     }
 
-    static func detect(_ fixes: [LiveFix], _ cands: [RideCandidate] = [], now: Double, seen: Seen? = nil,
-                       fixAt: Double? = nil, crowded: Bool = false) -> Detection?
-    {
-        ask("detect", fixes, cands, now, seen: seen, fixAt: fixAt, crowded: crowded)
+    static func detect(_ fixes: [LiveFix], _ cands: [RideCandidate] = [], now: Double) -> Detection? {
+        ask("detect", fixes, cands, now)
     }
 
     static func rank(_ fixes: [LiveFix], _ cands: [RideCandidate], now: Double,

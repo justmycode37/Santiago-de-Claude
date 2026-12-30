@@ -37,16 +37,6 @@ internal object RideDetect {
         data class Ride(val cand: Candidate, val match: Match) : Decision()
     }
 
-    data class Seen(val key: String, val at: Long, val n: Int)
-
-    data class Detection(
-        val window: List<Fix>,
-        val heading: Double?,
-        val decision: Decision,
-        val seen: Seen?,
-        val sure: Boolean,
-    )
-
     private fun LL.point() = JSONArray().put(lon).put(lat)
 
     private fun Fix.json() =
@@ -77,37 +67,35 @@ internal object RideDetect {
             getDouble("km"),
         )
 
-    /** No result when stationary or when this phone has no rules library. */
-    fun detect(fixes: List<Fix>, cands: List<Candidate>, now: Long, seen: Seen?, crowded: Boolean): Detection? {
-        if (!Rules.isThere) return null
-        val question =
+    private fun dispatch(question: JSONObject) = Rules.ask(RuleName.RIDE, question) as? JSONObject
+
+    fun pick(search: JSONObject) = dispatch(JSONObject().put("ask", "pick").put("now", 0).put("pick", search))
+
+    fun watch(
+        event: JSONObject,
+        now: Long,
+        fixes: List<Fix> = emptyList(),
+        cands: List<Candidate> = emptyList(),
+        crowded: Boolean = false,
+    ) =
+        dispatch(
             JSONObject()
-                .put("ask", "detect")
+                .put("ask", "watch")
+                .put("now", now)
+                .put("watch", event)
                 .put("fixes", JSONArray(fixes.map { it.json() }))
-                .put("now", now.toDouble())
                 .put("cands", JSONArray(cands.map { it.json() }))
-                .put("crowded", crowded)
-                .put("seen", seen?.let { JSONObject().put("key", it.key).put("at", it.at.toDouble()).put("n", it.n) })
-        val answer = Rules.ask(RuleName.RIDE, question) as? JSONObject ?: return null
-        val d = answer.getJSONObject("decision")
-        val decision =
-            when (d.getString("kind")) {
-                "planned" -> Decision.Planned(d.getBoolean("strong"))
-                "none" -> Decision.None
-                "unsure" -> Decision.Unsure
-                // A planned leg and its longer, complete trip can share the same key.
-                "ride" -> Decision.Ride(cands[d.getInt("index")], d.getJSONObject("match").match())
-                else -> return null
-            }
-        val indices = answer.getJSONArray("indices")
-        return Detection(
-            (0 until indices.length()).map { fixes[indices.getInt(it)] },
-            if (answer.isNull("heading")) null else answer.getDouble("heading"),
-            decision,
-            answer.optJSONObject("seen")?.let { Seen(it.getString("key"), it.getLong("at"), it.getInt("n")) },
-            answer.getBoolean("sure"),
+                .put("crowded", crowded),
         )
-    }
+
+    fun decision(d: JSONObject, cands: List<Candidate>): Decision? =
+        when (d.getString("kind")) {
+            "planned" -> Decision.Planned(d.getBoolean("strong"))
+            "none" -> Decision.None
+            "unsure" -> Decision.Unsure
+            "ride" -> Decision.Ride(cands[d.getInt("index")], d.getJSONObject("match").match())
+            else -> null
+        }
 
     /** The journey's rides as candidates. */
     fun candidates(m: TripModel): List<Candidate> =

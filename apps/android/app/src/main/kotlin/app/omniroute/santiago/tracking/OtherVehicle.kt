@@ -7,14 +7,10 @@ import kante.v1.Trip
 import kante.v1.Vehicle
 import kotlin.math.max
 import kotlin.math.min
+import org.json.JSONArray
+import org.json.JSONObject
 
-/**
- * The vehicles around you that may be the one you are on, as candidates for RideDetect: the port of nearTrips() and
- * candidateOf() in apps/web/src/app/pill.ts. Vehicles answers with every vehicle in a box; their positions are worked
- * out from live stop times, so a fast one can be a kilometre off where it really is. They are therefore picked by how
- * near you are to its way (the hop it is on, the one after and the one before), going your way, not by where they are
- * drawn. Pure.
- */
+/** Execute the local trip lookups selected by the shared ride rules. */
 internal object NearbyTrips {
     /** A vehicle picked: its trip, metres from you to its way, and the way it goes (deg). */
     data class Pick(val tripId: String, val serviceDate: String, val d: Double, val heading: Double?)
@@ -34,55 +30,44 @@ internal object NearbyTrips {
         return BBox.newBuilder().setSouthWest(sw.coord()).setNorthEast(ne.coord()).build()
     }
 
-    // metres from p to a vehicle's way between two stops: its encoded path (precision 5) where it has one, else the
-    // straight line
-    private fun toHop(p: LL, a: LL, b: LL, path: String?): Double {
-        var cs = listOf(a, b)
-        if (!path.isNullOrEmpty())
-            runCatching { decodeLL(path, 5) }.getOrNull()?.takeIf { it.size > 1 }?.let { cs = it }
-        return Geo.projectOnto(cs, Geo.cumKm(cs), p)?.d ?: Double.POSITIVE_INFINITY
-    }
-
-    /**
-     * The trips of the vehicles around `here` that may be the one you are on, best (nearest its way) first. `heading`:
-     * the way you go, when the fixes tell it (vehicles going another way than that are left out); `max`: how many to
-     * ask for. Extra journeys (not in the timetable) cannot be planned from on board and are left out.
-     */
     fun picks(here: LL, heading: Double?, vehicles: List<Vehicle>, max: Int): Picked {
-        val all =
-            vehicles
-                .filter { !it.extra && it.hasFrom() && it.hasTo() }
-                .map { v ->
-                    val from = v.from.ll()
-                    val to = v.to.ll()
-                    val onTo = if (v.hasOnward() && v.onward.hasTo()) v.onward.to.ll() else null
-                    val d =
-                        listOfNotNull(
-                                toHop(here, from, to, v.way.takeIf { v.hasWay() && it.hasPath() }?.path),
-                                onTo?.let {
-                                    toHop(here, to, it, v.onward.way.takeIf { v.onward.hasWay() && it.hasPath() }?.path)
-                                },
-                                if (v.hasBehind() && v.behind.hasPath()) toHop(here, from, from, v.behind.path)
-                                else null,
-                                if (v.hasPoint()) Geo.distM(here, v.point.ll()) else null,
-                            )
-                            .minOrNull() ?: Double.POSITIVE_INFINITY
-                    val standing = from == to
-                    val hd: Double? =
-                        when {
-                            v.hasHeading() -> v.heading.toDouble()
-                            standing -> onTo?.let { Geo.bearingDeg(to, it) }
-                            else -> Geo.bearingDeg(from, to)
-                        }
-                    Triple(v, d, hd)
-                }
-        val ok =
-            all.filter { (_, d, hd) ->
-                    d <= NEAR_WAY_M && (heading == null || hd == null || Geo.turnDeg(hd, heading) <= MAX_TURN)
-                }
-                .sortedBy { it.second }
-        val picks = ok.take(max).map { (v, d, hd) -> Pick(v.tripId, v.serviceDate, d, hd) }
-        return Picked(picks, crowded = ok.count { it.second <= 150 } > max)
+        fun point(p: LL) = JSONArray().put(p.lon).put(p.lat)
+        val rows = vehicles.filter { it.hasFrom() && it.hasTo() }
+        val facts = rows.map { v ->
+            JSONObject()
+                .put("key", tripKey(v.tripId, v.serviceDate))
+                .put("extra", v.extra)
+                .put("from", point(v.from.ll()))
+                .put("to", point(v.to.ll()))
+                .put("point", if (v.hasPoint()) point(v.point.ll()) else null)
+                .put("next", if (v.onward.hasTo()) point(v.onward.to.ll()) else null)
+                .put("heading", if (v.hasHeading()) v.heading else null)
+                .put("path", v.way.path)
+                .put("onward", v.onward.way.path)
+                .put("behind", v.behind.path)
+        }
+        val out =
+            RideDetect.pick(
+                JSONObject()
+                    .put("here", point(here))
+                    .put("heading", heading)
+                    .put("vehicles", JSONArray(facts))
+                    .put("limit", max),
+            ) ?: return Picked(emptyList(), false)
+        val picks = out.getJSONArray("picks")
+        return Picked(
+            List(picks.length()) {
+                val row = picks.getJSONObject(it)
+                val v = rows[row.getInt("index")]
+                Pick(
+                    v.tripId,
+                    v.serviceDate,
+                    row.getDouble("d"),
+                    if (row.isNull("heading")) null else row.getDouble("heading"),
+                )
+            },
+            out.getBoolean("crowded"),
+        )
     }
 
     /**
@@ -127,72 +112,96 @@ internal object NearbyTrips {
             stops = stops,
         )
     }
-
-    /** A vehicle whose way passes within this far of you (m), and may go up to this many degrees from your way. */
-    const val NEAR_WAY_M = 400.0
-    const val MAX_TURN = 100.0
 }
 
-/** Alternates to the journey: "Looks like you are on the 10: update route?" */
+/**
+ * "Looks like you are on the 10: update route?" The shared session decides. This holds its state and turns the trips
+ * into its questions.
+ */
 internal class OtherVehicleDetector {
-    /** What check() found. */
+    data class Look(val id: Long, val center: LL, val heading: Double?, val half: Double)
+
+    data class Proposal(val id: Long, val cand: RideDetect.Candidate, val match: RideDetect.Match)
+
     data class Check(
-        val detection: RideDetect.Detection? = null,
-        /** The trip named twice in a row, not dismissed, not one the engine had no sensible journey from. */
+        val decision: RideDetect.Decision? = null,
         val proposal: Proposal? = null,
-        /** Something fits (or may): keep looking around often; false: look less often. */
         val hit: Boolean = false,
+        val look: Look? = null,
     ) {
-        val moving = detection != null
-        val decision = detection?.decision
+        val moving = decision != null
         val settled = decision is RideDetect.Decision.Planned && decision.strong
     }
 
-    data class Proposal(val cand: RideDetect.Candidate, val match: RideDetect.Match)
+    private var state: String? = null
+    private var ticket: Long? = null
+    var other = false
+        private set
 
-    private var lastAt = 0L
-    private var last = Check()
-    private val dismissed = HashSet<String>()
-    private val failed = HashMap<String, Long>()
+    var held: Long? = null
+        private set
 
-    /** Forget what was seen (a new trip, or the fixes were lost). */
+    private fun event(kind: String) = JSONObject().put("kind", kind).put("state", state)
+
+    private fun send(
+        e: JSONObject,
+        now: Long = held ?: 0,
+        fixes: List<Fix> = emptyList(),
+        cands: List<RideDetect.Candidate> = emptyList(),
+        crowded: Boolean = false,
+    ) =
+        RideDetect.watch(e, now, fixes, cands, crowded)?.also {
+            state = it.getString("state")
+            ticket = if (it.isNull("offer")) null else it.getLong("offer")
+            held = if (it.isNull("heldAt")) null else it.getLong("heldAt")
+            other = it.getBoolean("other")
+        }
+
     fun reset() {
-        clockChanged()
-        dismissed.clear()
+        state = null
+        send(event("tick"))
     }
 
-    /** Observation timestamps belonged to the old clock. User dismissals remain intentional. */
     fun clockChanged() {
-        lastAt = 0
-        last = Check()
-        failed.clear()
+        send(event("clock"))
     }
 
-    /** You said no: leave that vehicle alone for the rest of the trip. */
-    fun dismiss(key: String) {
-        dismissed += key
-    }
-
-    /** The engine had no sensible journey from that trip: not again until `until` (ms). */
-    fun failed(key: String, until: Long) {
-        failed[key] = until
-    }
-
-    /** The same trip may now yield a different journey. Keep vehicles you explicitly declined muted. */
     fun routingChanged() {
-        failed.clear()
+        send(event("routing"))
     }
 
-    fun blocked(key: String, now: Long) = key in dismissed || (failed[key] ?: 0) > now
+    /** No lookup or plan is under way any more. */
+    fun pause() {
+        send(event("suspend"))
+    }
 
-    /** Whether `key` is a vehicle that was named, then dismissed. */
-    fun isDismissed(key: String) = key in dismissed
+    fun dismiss(key: String) {
+        send(event("dismiss").put("key", key))
+    }
 
-    /**
-     * Which vehicle are you on? `fixes`: the phone's own fixes (not the filtered ones), `planned`: the journey's own
-     * rides, `near`: the trips of the vehicles around you (`nearOk`: they were asked for and the answer is in;
-     * `crowded`: too many to tell). Only offer a confirmed trip once per new fix.
-     */
+    fun tick(now: Long) {
+        send(event("tick"), now)
+    }
+
+    fun take(now: Long): Boolean =
+        ticket?.let {
+            send(event("take").put("id", it), now)?.getBoolean("switch")
+        } == true
+
+    fun looked(id: Long, ok: Boolean, now: Long) =
+        send(event("looked").put("id", id).put("ok", ok), now)?.getBoolean("accepted") == true
+
+    fun planned(id: Long, j: Journey?, end: Long?, now: Long, active: Boolean, down: Boolean): Boolean {
+        val e =
+            event("planned")
+                .put("id", id)
+                .put("active", active)
+                .put("end", end)
+                .put("way", j?.let { way(it) })
+                .put("down", down)
+        return send(e, now) != null && ticket == id
+    }
+
     fun check(
         fixes: List<Fix>,
         planned: List<RideDetect.Candidate>,
@@ -200,67 +209,54 @@ internal class OtherVehicleDetector {
         nearOk: Boolean,
         crowded: Boolean,
         now: Long,
+        active: Boolean = true,
+        available: Boolean = false,
     ): Check {
-        // A planned journey only covers the portion where you meant to ride. Its complete live trip
-        // can still explain later fixes if you stayed on past your stop. A through train changing its
-        // trip id is a planned continuation, so that boundary must not prompt an alternative.
-        val plannedKeys = planned.associateBy { it.key }
-        val others =
-            if (nearOk)
-                near.filter { candidate ->
-                    val mine = plannedKeys[candidate.key] ?: return@filter true
-                    !mine.continues &&
-                        (candidate.stops.lastOrNull()?.seq ?: 0) > (mine.stops.lastOrNull()?.seq ?: Int.MAX_VALUE)
-                }
-            else emptyList()
-        val detection =
-            RideDetect.detect(fixes, planned + others, now, last.detection?.seen, nearOk && crowded)
-                ?: return Check().also { last = it }
-        val at = detection.window.last().t
-        if (at <= lastAt) return last // a timer tick, no new fix
-        lastAt = at
-        val d = detection.decision
-        val hit = d is RideDetect.Decision.Unsure || (d is RideDetect.Decision.Ride && !blocked(d.cand.key, now))
-        val proposal =
-            if (detection.sure && d is RideDetect.Decision.Ride && !blocked(d.cand.key, now)) {
-                val intendedExit = plannedKeys[d.cand.key]?.stops?.lastOrNull()?.seq
-                if (intendedExit == null || (d.match.lastSeq >= intendedExit && d.match.nextSeq != null))
-                    Proposal(d.cand, d.match)
-                else null
-            } else null
-        return Check(detection, proposal, hit).also {
-            last = it.copy(proposal = null)
+        val cands = if (nearOk) planned + near else planned
+        val rides = planned.map {
+            JSONObject()
+                .put("keys", JSONArray().put(it.key))
+                .put("continues", it.continues)
+                .put("exit", it.stops.lastOrNull()?.seq ?: Int.MAX_VALUE)
         }
+        val e =
+            event("observe")
+                .put("direct", true)
+                .put("rides", JSONArray(rides))
+                .put("active", active)
+                .put("available", available)
+        val out = send(e, now, fixes, cands, nearOk && crowded) ?: return Check()
+        val d = out.optJSONObject("decision")?.let { RideDetect.decision(it, cands) }
+        val proposal =
+            if (d is RideDetect.Decision.Ride && !out.isNull("plan")) Proposal(out.getLong("plan"), d.cand, d.match)
+            else null
+        val look =
+            out.optJSONObject("look")?.let {
+                val p = it.getJSONArray("center")
+                Look(
+                    it.getLong("id"),
+                    LL(p.getDouble(1), p.getDouble(0)),
+                    if (it.isNull("heading")) null else it.getDouble("heading"),
+                    it.getDouble("half"),
+                )
+            }
+        return Check(d, proposal, out.getBoolean("hit"), look)
     }
 
     companion object {
-        /**
-         * A sensible way there from on board: it gets there no more than half an hour after the journey followed would
-         * (or after now, when that one can no longer be made), and it does not have you get off at the next stop only
-         * to ride back past where you were (the vehicle goes the wrong way; a change at the next stop onto a train that
-         * goes on elsewhere is fine). Staying on a planned trip past its stop is always sensible: getting off and going
-         * back is just what to do.
-         */
-        fun sensible(
-            j: Journey,
-            m: RideDetect.Match,
-            key: String,
-            plannedKeys: Set<String>,
-            endMs: Long?,
-            now: Long,
-        ): Boolean {
-            if (secs(j.arr) > max(endMs ?: now, now) + 30 * 60_000) return false
+        private fun way(j: Journey): JSONObject {
             val rides = j.legsList.filter { it.hasRide() }.map { it.ride }
-            val first = rides.firstOrNull() ?: return false
-            if (key in plannedKeys) return true
-            val was = if (first.from.quay.hasPos()) first.from.quay.pos.ll() else return true
-            val back =
-                rides.size > 1 &&
-                    (m.nextSeq == null || first.to.seq <= m.nextSeq) &&
-                    (listOf(rides[1].from) + rides[1].intermediateList + rides[1].to).any {
-                        it.quay.hasPos() && Geo.distM(it.quay.pos.ll(), was) < 200
-                    }
-            return !back
+            val first = rides.firstOrNull()
+            val second = rides.getOrNull(1)
+            fun point(c: kante.v1.StopCall) =
+                c.quay.takeIf { it.hasPos() }?.pos?.ll()?.let { JSONArray().put(it.lon).put(it.lat) }
+            val onward = second?.let { listOf(it.from) + it.intermediateList + it.to }.orEmpty()
+            return JSONObject()
+                .put("arrival", secs(j.arr))
+                .put("exit", first?.to?.seq)
+                .put("through", second?.stayOnBoard == true)
+                .put("from", first?.let { point(it.from) })
+                .put("onward", JSONArray(onward.mapNotNull(::point)))
         }
 
         /** The journey of a plan from on board to take: the earliest arrival of those that have a ride. */

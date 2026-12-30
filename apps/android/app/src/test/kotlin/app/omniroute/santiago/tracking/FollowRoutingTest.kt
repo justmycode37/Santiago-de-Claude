@@ -19,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FollowRoutingTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
     private val now = (TestTrips.T + 640) * 1000
     private val options =
         PlanOptions.newBuilder()
@@ -135,15 +136,5 @@ class FollowRoutingTest {
         assertNotSame(routing, next)
         assertNotSame(routing, next.updated(options))
         assertEquals(1.5f, next.replan(state, null, now)!!.options.walkSpeed, 0f)
-    }
-
-    @Test
-    fun changeForgetsPriorPlanningFailuresButKeepsExplicitDismissals() {
-        val detector = OtherVehicleDetector()
-        detector.failed("retry", now + 120_000)
-        detector.dismiss("declined")
-        detector.routingChanged()
-        assertFalse(detector.blocked("retry", now))
-        assertTrue(detector.blocked("declined", now))
     }
 }

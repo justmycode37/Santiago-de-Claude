@@ -11,8 +11,9 @@ import app.omniroute.santiago.kante.lon
 import kante.v1.Coord
 import kante.v1.Journey
 import kante.v1.Leg
+import kante.v1.LiveState
 import kante.v1.ObservedKind
-import kante.v1.PositionState
+import kante.v1.Position
 import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Trip
@@ -219,39 +220,19 @@ internal fun hasForecast(c: StopCall): Boolean = c.live
 
 private fun rideStep(i: Int, leg: RideLeg, live: LiveTrip?, decode: (String) -> List<LL>): RideStep {
     val stops = listOf(leg.from) + leg.intermediateList + listOf(leg.to)
-    var line = if (leg.path.isNotEmpty()) decode(leg.path) else emptyList()
-    val fromPath = line.size >= 2
-    if (!fromPath) line = decode(leg.geometry)
-    if (line.size < 2) line = stops.filter { it.quay.hasPos() }.map { it.quay.pos.ll() }
+    val path = if (leg.path.isNotEmpty()) decode(leg.path) else emptyList()
+    val hasWay = path.size > 1 && leg.pathAtCount == stops.size && leg.pathAtList.all { it in path.indices }
+    val line = if (hasWay) path else stops.places()
     val cum = Geo.cumKm(line)
-    val kms = DoubleArray(stops.size)
-    if (fromPath && leg.pathAtCount == stops.size && leg.pathAtList.all { it in line.indices }) {
-        leg.pathAtList.forEachIndexed { k, v -> kms[k] = cum[v] }
-    } else {
-        var j0 = 0
-        stops.forEachIndexed { k, s ->
-            if (!s.quay.hasPos() || line.size < 2) {
-                kms[k] = if (k == 0) 0.0 else cum.lastOrNull() ?: 0.0
-                return@forEachIndexed
-            }
-            val p = s.quay.pos.ll()
-            var bestD = Double.MAX_VALUE
-            var bestJ = j0
-            var bestKm = cum.last()
-            for (j in j0 until line.size - 1) {
-                val q = Geo.projectOnSeg(p, line[j], line[j + 1])
-                if (q.d < bestD) {
-                    bestD = q.d
-                    bestJ = j
-                    bestKm = cum[j] + q.t * (cum[j + 1] - cum[j])
-                }
-                if (q.d < 40) break // the line runs through every stop: the first pass, not a later one nearby
-            }
-            j0 = bestJ
-            kms[k] = bestKm
-        }
-    }
+    val kms = DoubleArray(stops.size) { k -> cum.getOrNull(if (hasWay) leg.getPathAt(k) else k) ?: 0.0 }
     return RideStep(i, leg, stops, line, cum, kms, live)
+}
+
+/** One point for each stop. One whose place is not known counts as where the last one is. */
+private fun List<StopCall>.places(): List<LL> {
+    val known = map { c -> c.quay.takeIf { it.hasPos() }?.pos?.ll() }
+    var last = known.firstNotNullOfOrNull { it } ?: return emptyList()
+    return known.map { p -> (p ?: last).also { last = it } }
 }
 
 /**
@@ -320,54 +301,59 @@ internal fun buildModel(
     return TripModel(journey, steps, version)
 }
 
-/**
- * Where a ride's vehicle is (km along the ride's line) at `now`: by the engine's position when it is fresh and on this
- * ride, else from the ride's live stop times. null when it is not on this part of its route.
- */
-internal fun vehicleKm(r: RideStep, now: Long): Double? = engineKm(r, now) ?: timedKm(r, now)
+private val Trip.isLive
+    get() =
+        liveInfo.state == LiveState.LIVE_STATE_OBSERVED || liveInfo.state == LiveState.LIVE_STATE_PREDICTED
 
-private fun engineKm(r: RideStep, now: Long): Double? {
-    val live = r.live ?: return null
-    if (now - live.at > 180_000) return null
-    val pos = live.trip.position ?: return null
-    val idx = r.stops.withIndex().associate { (k, c) -> c.seq to k }
-    return when (pos.state) {
-        PositionState.POSITION_STATE_AT -> {
-            val k = idx[pos.seq] ?: return null
-            // its departure has passed: the times know better where it is now
-            if (pos.hasDep() && now > secs(pos.dep) + 30_000) null else r.stopKm[k]
-        }
-        PositionState.POSITION_STATE_BETWEEN -> {
-            val a = idx[pos.seq] ?: return null
-            val b = idx[if (pos.hasNextSeq()) pos.nextSeq else pos.seq + 1] ?: return null
-            val frac =
-                if (pos.hasDep() && pos.hasArr() && pos.arr != pos.dep) {
-                    val f = (now - secs(pos.dep)).toDouble() / (secs(pos.arr) - secs(pos.dep))
-                    if (f > 1.05) return null // got there since: by the times
-                    f.coerceIn(0.0, 1.0)
-                } else pos.frac.toDouble().coerceIn(0.0, 1.0)
-            r.stopKm[a] + (r.stopKm[b] - r.stopKm[a]) * frac
-        }
-        else -> null
-    }
-}
+private fun Position.input() =
+    LiveWire.Position(
+        state = stateValue,
+        seq = seq,
+        nextSeq = if (hasNextSeq()) nextSeq else null,
+        frac = frac.toDouble(),
+        dep = if (hasDep()) secs(dep) / 1000.0 else null,
+        arr = if (hasArr()) secs(arr) / 1000.0 else null,
+        t = secs(t) / 1000.0,
+        motion =
+            way.takeIf { it.hasMotion() }?.motion?.let {
+                LiveWire.HopMotion(
+                    accel = it.accel.toDouble(),
+                    brake = it.brake.toDouble(),
+                    cruise = it.cruise.toDouble(),
+                    lenM = it.lenM.toDouble(),
+                )
+            },
+    )
 
-/** From its live stop times: at a stop while it is due there, else between two in proportion to time. */
-internal fun timedKm(r: RideStep, now: Long): Double? {
-    data class T(val km: Double, val a: Long, val d: Long)
-    val pts =
-        r.stops.mapIndexedNotNull { m, c ->
-            if (c.skipped) return@mapIndexedNotNull null
-            val a = c.arrMs() ?: c.depMs() ?: return@mapIndexedNotNull null
-            val d = c.depMs() ?: a
-            T(r.stopKm[m], a, d)
+/** Where a ride's vehicle is, km along the ride's line. null: it is not on this part of its trip. */
+internal fun vehicleKm(r: RideStep, now: Long): Double? {
+    val at = r.stops.withIndex().associate { (k, c) -> c.seq to k }
+    val run =
+        r.live?.takeIf { it.trip.hasPosition() }?.let { live ->
+            LiveWire.Run(
+                first = 0,
+                age = (now - live.at) / 1000.0,
+                live = live.trip.isLive,
+                position = live.trip.position.input(),
+                calls =
+                    live.trip.callsList.map { c ->
+                        LiveWire.Passing(
+                            seq = c.seq,
+                            arr = c.arrMs()?.div(1000.0),
+                            dep = c.depMs()?.div(1000.0),
+                            skipped = c.skipped,
+                            stop = at[c.seq],
+                        )
+                    },
+            )
         }
-    if (pts.size < 2 || now < pts.first().d || now > pts.last().a) return null
-    for (n in 0 until pts.size - 1) {
-        val p = pts[n]
-        val q = pts[n + 1]
-        if (now <= p.d) return p.km
-        if (now < q.a) return p.km + (q.km - p.km) * ((now - p.d).toDouble() / max(1L, q.a - p.d))
+    val stops = r.stops.mapIndexed { k, c ->
+        LiveWire.Halt(
+            km = r.stopKm[k],
+            arr = c.arrMs()?.div(1000.0),
+            dep = c.depMs()?.div(1000.0),
+            skipped = c.skipped,
+        )
     }
-    return pts.last().km
+    return LiveWire.vehicle(LiveWire.Vehicle(now = now / 1000.0, stops = stops, legs = listOfNotNull(run)))?.km
 }

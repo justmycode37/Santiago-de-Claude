@@ -105,6 +105,7 @@ private fun TripModel.stepInputs(now: Long, reroutes: Map<Int, Reroute>) =
                 is FootStep ->
                     row.put("walkMs", step.walkMs)
                         .put("routed", step.routed)
+                        .put("change", step.walk.kind == kante.v1.WalkKind.WALK_KIND_TRANSFER)
                         .put("finalWalk", step.final)
                         .put("next", step.nextRide)
                         .put("to", step.line.lastOrNull()?.wire())
@@ -228,7 +229,7 @@ internal class Tracker {
                 .put("startsElsewhere", true)
                 .put("recent", JSONArray(recent.map { it.sensorFix() }))
                 .put("vehicle", vehicle)
-                .put("reroute", rerouter?.input())
+                .put("reroute", rerouter?.input(marginS))
         if (restored && !arrivedForGood || restored && state == null)
             q.put("restore", JSONObject().put("arrived", true))
         if (fix != null && raw != null && fix.validSensorReading() && raw.validSensorReading()) {
@@ -256,7 +257,7 @@ internal class Tracker {
         track = out.optJSONObject("track")?.track()
         arrivedForGood = out.getBoolean("permanent")
         passed = out.intOrNull("passed") ?: -1
-        rerouter?.accept(effects?.optJSONObject("walk"), m, track, fix, raw, now, marginS)
+        rerouter?.accept(effects?.optJSONObject("walk"), m, track, fix, raw, now)
         return track
     }
 }

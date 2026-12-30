@@ -151,6 +151,27 @@ final class LiveRideWatchTests: XCTestCase {
         XCTAssertNil(w.offer)
     }
 
+    func testAnAcceptedOfferIsPlannedAfreshAndTakenOnce() throws {
+        var m = town(), w = RideWatch()
+        let way = onward(arrives: dep + 900)
+        _ = ride(&m, &w, to: 45, found: [other()], journey: way)
+        let now = dep + 90, o = try XCTUnwrap(w.take(now: now))
+        XCTAssertNil(w.offer)
+        XCTAssertNil(w.take(now: now))
+        let fresh = try XCTUnwrap(w.refresh(o, now: now))
+        XCTAssertNil(w.refresh(o, now: now))
+        XCTAssertNil(w.planned(o.proposal, way, on: m.f, now: now), "an earlier answer")
+        XCTAssertEqual(w.planned(fresh, way, on: m.f, now: now), true)
+        XCTAssertNil(w.planned(fresh, way, on: m.f, now: now))
+    }
+
+    func testTheFixesFromBeforeTheTripDoNotCount() {
+        var m = town(), old = RideWatch()
+        _ = ride(&m, &old, to: 30, found: [other()], journey: nil)
+        var w = RideWatch(after: m.f.recent)
+        XCTAssertNil(w.check(m.f, isHidden: false, now: dep + 58))
+    }
+
     func testNothingIsOfferedThatMakesNoSense() {
         for j in [nil, onward(arrives: dep + 5000), onward(arrives: dep + 900, back: true)] {
             var m = town(), w = RideWatch()

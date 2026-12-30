@@ -86,10 +86,10 @@ class TripModelTest {
     @Test
     fun vehicleByTheTimes() {
         val r = TestTrips.model().steps[1] as RideStep
-        assertNull(timedKm(r, (T + 200) * 1000))
-        assertEquals(0.0, timedKm(r, (T + 300) * 1000)!!, 1e-9)
-        assertEquals(0.759, timedKm(r, (T + 450) * 1000)!!, 0.01)
-        assertEquals(1.518, timedKm(r, (T + 610) * 1000)!!, 0.01) // standing at Beta
+        assertNull(vehicleKm(r, (T + 200) * 1000))
+        assertEquals(0.0, vehicleKm(r, (T + 300) * 1000)!!, 1e-9)
+        assertEquals(0.759, vehicleKm(r, (T + 450) * 1000)!!, 0.01)
+        assertEquals(1.518, vehicleKm(r, (T + 610) * 1000)!!, 0.01) // standing at Beta
     }
 }
 

@@ -1,5 +1,7 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.journeys.Part
+import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.kante.StationIdentity
 
 /** One notification for all outstanding platform changes, withdrawals and cancellations, in trip order. */
@@ -36,10 +38,10 @@ internal class RideChanges {
         val lines = ArrayList<String>()
         var until = 0L
         var title = "Platform changed"
-        for (ride in model.rides) {
-            val i = ride.index
-            if (ride.leg.stayOnBoard && model.steps.getOrNull(i - 1) is RideStep) continue
-            val end = model.journey.exitIndex(i)
+        for (part in model.journey.parts().filterIsInstance<Part.Ride>()) {
+            val legs = part.legs.indices.map { model.steps[part.index + it] as RideStep }
+            val ride = legs.first()
+            val end = legs.last().index
             val key = ride.leg.key + "|" + ride.leg.from.seq
             present += key
             val previous = seen[key]
@@ -47,8 +49,8 @@ internal class RideChanges {
             val label = q.label.ifBlank { previous?.platform.orEmpty() }
             val issue =
                 when {
-                    (i..end).any { (model.steps[it] as RideStep).cancelled } -> Issue.CANCELLED
-                    (i..end).any { model.skipsEndpoint(model.steps[it] as RideStep) } -> Issue.SKIPPED
+                    legs.any { it.cancelled } -> Issue.CANCELLED
+                    legs.any { model.skipsEndpoint(it) } -> Issue.SKIPPED
                     else -> null
                 }
             seen[key] = Seen(label, issue)

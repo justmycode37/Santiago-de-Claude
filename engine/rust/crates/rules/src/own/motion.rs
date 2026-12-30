@@ -29,6 +29,7 @@ impl Mode {
 }
 
 /// How one moves on a hop: speeding up at `accel` to `cruise`, running at it, braking at `brake` into the stop; `len_m`: the hop's length on its way.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HopMotion {
