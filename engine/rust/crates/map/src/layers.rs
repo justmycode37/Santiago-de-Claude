@@ -1,5 +1,6 @@
 //! App layers belong to one map and survive style changes. Hosts send data and pick results.
 //! Coordinates and font sizes are logical points, colours are straight RGBA bytes.
+use crate::art::Art;
 use crate::land::Eye;
 use crate::letters::{Block, Letters, Setting, EM};
 use crate::names::Quad;
@@ -12,12 +13,17 @@ pub trait Layer: Send {
     /// Returns true while another frame is needed.
     fn draw(&mut self, frame: &mut Frame<'_>) -> bool;
     fn hit(&self, point: DVec2) -> Option<String>;
+    /// A file asked for with `Frame::ask`; nothing: there is none. A layer keeps what it needs, or adds its pictures.
+    fn file(&mut self, _address: &str, _file: Option<&[u8]>, _art: &mut Art, _now: f64) {}
 }
 
 pub type Layers = Vec<(&'static str, Box<dyn Layer>)>;
 
 pub fn standard() -> Layers {
-    vec![]
+    vec![
+        ("vehicles", Box::<crate::vehicles::Vehicles>::default()),
+        ("follow", Box::<crate::vehicles::Vehicles>::default()),
+    ]
 }
 
 /// Each independent stream can have its own snapshot, e.g. transit.route and transit.stops.
@@ -33,6 +39,8 @@ pub(crate) struct Scene {
     pub below: Vec<Quad>,
     pub quads: Vec<Quad>,
     pub taken: Vec<[f64; 4]>,
+    /// What the moving badges leave free, too.
+    pub first: Vec<[f32; 4]>,
 }
 
 impl Scene {
@@ -57,6 +65,8 @@ pub struct Frame<'a> {
     pub dark: bool,
     pub(crate) letters: &'a mut Letters,
     pub(crate) scene: &'a mut Scene,
+    pub art: &'a Art,
+    pub(crate) files: &'a mut Vec<String>,
 }
 
 impl Frame<'_> {
@@ -73,9 +83,29 @@ impl Frame<'_> {
         self.scene.quads(self.below).push(Quad::triangle(points, colour));
     }
 
+    /// A picture of the art as a parallelogram: where its top left, top right and bottom left corners are.
+    pub fn picture(&mut self, name: &str, corners: [[f32; 2]; 3], alpha: u8) {
+        let [a, b, _] = corners;
+        let wide = (b[0] - a[0]).hypot(b[1] - a[1]) * self.ratio as f32;
+        if let Some(at) = self.art.find(name, wide) {
+            self.scene.quads(self.below).push(Quad::picture(corners, at, alpha));
+        }
+    }
+
+    /// Have the host fetch a file. It comes to `Layer::file`, and may be asked for in every frame until then.
+    pub fn ask(&mut self, address: String) {
+        self.files.push(address);
+    }
+
     /// Reserve a rectangle (left, top, right, bottom) before ground labels compete.
     pub fn reserve(&mut self, rect: [f32; 4]) {
         self.scene.taken.push(rect.map(f64::from));
+    }
+
+    /// The same of a railway station's name: later layers' badges leave it free, as one is to read where one is.
+    pub fn reserve_first(&mut self, rect: [f32; 4]) {
+        self.reserve(rect);
+        self.scene.first.push(rect);
     }
 
     fn prepare(&mut self, text: &str) {

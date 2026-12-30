@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use unicode_normalization::UnicodeNormalization;
 
 mod palette;
-pub use palette::{colors, contrast, Paint, Palette, RouteEdges};
+pub use palette::{colors, contrast, outline, rim, strong_edge, Paint, Palette, RouteEdges};
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -169,9 +169,7 @@ impl Question {
             Self::Paint(p) => json!(p.resolve()),
             Self::Contrast([a, b]) => json!(contrast(a, b)),
             Self::Outline { color, fg, dark } => json!(palette::outline(color, fg, dark)),
-            Self::StrongEdge { bg, color, fg, dark } => json!((contrast(bg, if dark { 0x333333 } else { 0xffffff })
-                < 3.)
-                .then(|| palette::outline(color, fg, dark))),
+            Self::StrongEdge { bg, color, fg, dark } => json!(palette::strong_edge(bg, color, fg, dark)),
             Self::Route { color, subtle } => json!(palette::route(color, subtle)),
             Self::Rim { bg, fg, extra, dark } => json!(palette::rim(bg, fg, extra, dark)),
         }

@@ -31,6 +31,9 @@ impl Quad {
     pub(crate) fn triangle([middle, half, turn]: [[f32; 2]; 3], colour: [u8; 4]) -> Self {
         Self { middle, half, turn, colour, picture: [0; 4], edge: [-2., 0.] }
     }
+    pub(crate) fn picture([middle, half, turn]: [[f32; 2]; 3], at: [u16; 4], alpha: u8) -> Self {
+        Self { middle, half, turn, colour: [255, 255, 255, alpha], picture: at, edge: [-3., 0.] }
+    }
 }
 
 /// The signs of a tile that is in sight.

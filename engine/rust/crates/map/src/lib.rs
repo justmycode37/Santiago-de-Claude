@@ -1,4 +1,5 @@
 //! The map of every platform: one engine that owns each of its pixels (docs/map-engine.md).
+mod art;
 mod build;
 mod camera;
 mod dark;
@@ -19,6 +20,7 @@ mod sprite;
 mod style;
 mod tile;
 mod touch;
+pub mod vehicles;
 #[cfg(target_arch = "wasm32")]
 mod web;
 

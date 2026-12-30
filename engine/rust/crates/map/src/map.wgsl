@@ -38,6 +38,8 @@ struct Frame_std140_0
 
 @binding(1) @group(2) var slanted_0 : sampler;
 
+@binding(5) @group(0) var art_0 : texture_2d<f32>;
+
 @binding(3) @group(0) var letters_1 : texture_2d<f32>;
 
 struct Look_0
@@ -409,7 +411,7 @@ fn signVertex( _S35 : vertexInput_3, @builtin(vertex_index) corner_1 : u32) -> S
     var _S40 : vec2<f32> = _S35.middle_1 + vec2<f32>(_S36 * _S37 - _S38 * _S39, _S36 * _S39 + _S38 * _S37);
     var _S41 : f32 = _S35.edge_1.x;
     var at_4 : vec2<f32>;
-    if(_S41 == -2.0f)
+    if((_S41 <= -2.0f))
     {
         if(corner_1 == u32(0))
         {
@@ -431,16 +433,38 @@ fn signVertex( _S35 : vertexInput_3, @builtin(vertex_index) corner_1 : u32) -> S
     {
         at_4 = _S40;
     }
-    var o_1 : SignPixel_0;
-    o_1.position_7 = vec4<f32>(at_4.x / frame_0.size_0.x * 2.0f - 1.0f, 1.0f - at_4.y / frame_0.size_0.y * 2.0f, 0.0f, 1.0f);
-    var sheet_0 : vec2<f32>;
-    if((_S41 < 0.0f))
+    var _S42 : bool = _S41 == -3.0f;
+    var _S43 : bool;
+    if(_S42)
     {
-        sheet_0 = frame_0.sprite_0;
+        _S43 = corner_1 == u32(3);
     }
     else
     {
-        sheet_0 = frame_0.letters_0;
+        _S43 = false;
+    }
+    if(_S43)
+    {
+        at_4 = _S35.half_1 + _S35.turn_0 - _S35.middle_1;
+    }
+    var o_1 : SignPixel_0;
+    o_1.position_7 = vec4<f32>(at_4.x / frame_0.size_0.x * 2.0f - 1.0f, 1.0f - at_4.y / frame_0.size_0.y * 2.0f, 0.0f, 1.0f);
+    var sheet_0 : vec2<f32>;
+    if(_S42)
+    {
+        sheet_0 = vec2<f32>(2048.0f);
+    }
+    else
+    {
+        if((_S41 < 0.0f))
+        {
+            at_4 = frame_0.sprite_0;
+        }
+        else
+        {
+            at_4 = frame_0.letters_0;
+        }
+        sheet_0 = at_4;
     }
     o_1.uv_6 = (vec2<f32>(_S35.picture_0.xy) + c_1 * vec2<f32>(_S35.picture_0.zw)) / sheet_0;
     o_1.colour_4 = _S35.colour_5;
@@ -461,25 +485,30 @@ struct pixelInput_4
 };
 
 @fragment
-fn signFragment( _S42 : pixelInput_4, @builtin(position) position_8 : vec4<f32>) -> pixelOutput_4
+fn signFragment( _S44 : pixelInput_4, @builtin(position) position_8 : vec4<f32>) -> pixelOutput_4
 {
-    var _S43 : f32 = _S42.edge_2.x;
-    if(_S43 == -2.0f)
+    var _S45 : f32 = _S44.edge_2.x;
+    if(_S45 == -2.0f)
     {
-        var _S44 : f32 = _S42.colour_6.w;
-        var _S45 : pixelOutput_4 = pixelOutput_4( vec4<f32>(_S42.colour_6.xyz * vec3<f32>(_S44), _S44) );
-        return _S45;
+        var _S46 : f32 = _S44.colour_6.w;
+        var _S47 : pixelOutput_4 = pixelOutput_4( vec4<f32>(_S44.colour_6.xyz * vec3<f32>(_S46), _S46) );
+        return _S47;
     }
-    var picture_1 : vec4<f32> = (textureSampleLevel((sprite_1), (smooth_0), (_S42.uv_7), (0.0f)));
-    var far_1 : f32 = (textureSampleLevel((letters_1), (smooth_0), (_S42.uv_7), (0.0f))).x;
-    if((_S43 < 0.0f))
+    if(_S45 == -3.0f)
     {
-        var _S46 : pixelOutput_4 = pixelOutput_4( picture_1 * vec4<f32>(_S42.colour_6.w) );
-        return _S46;
+        var _S48 : pixelOutput_4 = pixelOutput_4( (textureSampleLevel((art_0), (smooth_0), (_S44.uv_7), (0.0f))) * vec4<f32>(_S44.colour_6.w) );
+        return _S48;
     }
-    var _S47 : f32 = _S42.edge_2.y;
-    var share_2 : f32 = smoothstep(_S43 - _S47, _S43 + _S47, far_1) * _S42.colour_6.w;
-    var _S48 : pixelOutput_4 = pixelOutput_4( vec4<f32>(_S42.colour_6.xyz * vec3<f32>(share_2), share_2) );
-    return _S48;
+    var picture_1 : vec4<f32> = (textureSampleLevel((sprite_1), (smooth_0), (_S44.uv_7), (0.0f)));
+    var far_1 : f32 = (textureSampleLevel((letters_1), (smooth_0), (_S44.uv_7), (0.0f))).x;
+    if((_S45 < 0.0f))
+    {
+        var _S49 : pixelOutput_4 = pixelOutput_4( picture_1 * vec4<f32>(_S44.colour_6.w) );
+        return _S49;
+    }
+    var _S50 : f32 = _S44.edge_2.y;
+    var share_2 : f32 = smoothstep(_S45 - _S50, _S45 + _S50, far_1) * _S44.colour_6.w;
+    var _S51 : pixelOutput_4 = pixelOutput_4( vec4<f32>(_S44.colour_6.xyz * vec3<f32>(share_2), share_2) );
+    return _S51;
 }
 

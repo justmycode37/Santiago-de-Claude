@@ -66,8 +66,20 @@ fn on_ground(c: u32, fg: u32, ground: u32, to: u32, enough: f64, target: f64) ->
     }
     (1..10).map(|i| mix(c, to, f64::from(i) / 10.)).find(|v| contrast(*v, ground) >= target).unwrap_or(to)
 }
-pub(super) fn outline(color: u32, fg: u32, dark: bool) -> u32 {
-    on_ground(color, fg, if dark { 0x333333 } else { WHITE }, if dark { LIGHT } else { INK }, 3., 3.)
+fn ground(dark: bool) -> u32 {
+    if dark {
+        0x333333
+    } else {
+        WHITE
+    }
+}
+/// A line's colour where it has to stand out: the outline of a badge with more contrast.
+pub fn outline(color: u32, fg: u32, dark: bool) -> u32 {
+    on_ground(color, fg, ground(dark), if dark { LIGHT } else { INK }, 3., 3.)
+}
+/// Round a badge that would not stand out by itself; nothing: it does.
+pub fn strong_edge(bg: u32, color: u32, fg: u32, dark: bool) -> Option<u32> {
+    (contrast(bg, ground(dark)) < 3.).then(|| outline(color, fg, dark))
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize, Debug)]
@@ -91,7 +103,8 @@ pub(super) fn route(color: u32, subtle: bool) -> RouteEdges {
     }
 }
 
-pub(super) fn rim(bg: u32, fg: u32, extra: bool, dark: bool) -> u32 {
+/// Round a badge on the map: paper, or its text's colour where the badge is as light.
+pub fn rim(bg: u32, fg: u32, extra: bool, dark: bool) -> u32 {
     let plain = if dark { 0x0b0d10 } else { WHITE };
     if extra {
         0xffd34b

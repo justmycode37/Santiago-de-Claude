@@ -46,6 +46,8 @@ enum Need {
     SpriteIndex,
     SpriteImage,
     Letters(Range),
+    /// A file of the app's, for its layers.
+    File(String),
 }
 
 enum Slot {
@@ -124,6 +126,7 @@ pub struct Map {
     sprite_files: [Option<Vec<u8>>; 2],
     pub layers: crate::layers::Layers,
     scene: crate::layers::Scene,
+    art: crate::art::Art,
     obstacles: Vec<[f64; 6]>,
     reserved: Vec<[f64; 4]>,
     names: Names,
@@ -188,6 +191,7 @@ impl Map {
             sprite_files: [None, None],
             layers: crate::layers::standard(),
             scene: Default::default(),
+            art: Default::default(),
             obstacles: vec![],
             reserved: vec![],
             names: Names::default(),
@@ -240,7 +244,8 @@ impl Map {
     pub fn set_style(&mut self, style: &str) -> Result<(), Unknown> {
         self.style = Arc::new(Style::read(style)?);
         self.stamp += 1;
-        let gone: Vec<u32> = self.needs.keys().copied().collect();
+        let of_style = |(id, need): (&u32, &Need)| (!matches!(need, Need::File(_))).then_some(*id);
+        let gone: Vec<u32> = self.needs.iter().filter_map(of_style).collect();
         gone.into_iter().for_each(|id| self.drop_need(id));
         self.tiles.clear();
         self.failed.clear();
@@ -272,6 +277,8 @@ impl Map {
         if let Some(gpu) = &mut self.upper {
             gpu.sprite(&self.sprite);
             gpu.letters(&self.letters.pixels, [0, SHEET]);
+            // (their pixels are not kept: they are asked for again as they are seen)
+            self.art.forget();
         }
     }
 
@@ -328,6 +335,7 @@ impl Map {
                     .replace("{fontstack}", &font.replace(' ', "%20"))
                     .replace("{range}", &format!("{from}-{}", from + 255))
             }
+            Need::File(address) => address.clone(),
         };
         self.next += 1;
         self.needs.insert(self.next, need.clone());
@@ -376,6 +384,11 @@ impl Map {
                         files,
                         what: What::Ground,
                     });
+                }
+            }
+            Need::File(address) => {
+                for (_, layer) in &mut self.layers {
+                    layer.file(&address, file.as_deref(), &mut self.art, self.now);
                 }
             }
             Need::SpriteIndex => self.sprite_files[0] = Some(file.unwrap_or_default()),
@@ -574,11 +587,13 @@ impl Map {
         self.scene.below.clear();
         self.scene.quads.clear();
         self.scene.taken.clear();
+        self.scene.first.clear();
         for &[lon, lat, l, t, r, b] in &self.obstacles {
             if let Some((at, _)) = eye.spot(crate::mercator(lon, lat)) {
                 self.scene.taken.push([at.x + l, at.y + t, at.x + r, at.y + b]);
             }
         }
+        let mut files = vec![];
         let mut moves = false;
         for (_, layer) in &mut self.layers {
             // (each begins above the names)
@@ -591,9 +606,16 @@ impl Map {
                 dark: self.style.ground[1] < 0.5,
                 scene: &mut self.scene,
                 letters: &mut self.letters,
+                art: &self.art,
+                files: &mut files,
             };
             moves |= layer.draw(&mut frame);
         }
+        files.into_iter().for_each(|f| self.need(Need::File(f)));
+        for gpu in [Some(&mut self.gpu), self.upper.as_mut()].into_iter().flatten() {
+            gpu.art(&self.art.fresh);
+        }
+        self.art.fresh.clear();
         self.signs_changed |= self.scene.taken != self.reserved;
         moves |= self.signs(&eye, &shown);
         self.land = land;
