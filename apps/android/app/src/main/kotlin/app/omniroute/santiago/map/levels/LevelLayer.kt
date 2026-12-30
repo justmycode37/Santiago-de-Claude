@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
+import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.CityLayer
@@ -121,6 +122,8 @@ internal class LevelLayer(
     private var pitShown: Boolean = false
     private var cutFloor: LevelFloor? = null
     private var cutMask: MultiPolygon? = null
+    private var coveredFloor: LevelFloor? = null
+    private var covered: List<Coord> = emptyList()
     private var lastZoom: Double = 0.0
     private var lastCenter: Coord? = null
     private var lastLanguage: String = "en"
@@ -149,6 +152,21 @@ internal class LevelLayer(
             cutFloor = floor
         }
         return cutMask
+    }
+
+    /** Squares of the ground, [COVER_M] metres long, where the open level has signs of its own instead of the map's. */
+    fun covered(): List<Coord> {
+        val scene = activeScene ?: return emptyList()
+        val floor = activeFloor ?: return emptyList()
+        if (coveredFloor !== floor) {
+            covered =
+                floor.field.squares(COVER_M).map { p ->
+                    val (lat, lon) = scene.model.toLatLng(p)
+                    coord(lat, lon)
+                }
+            coveredFloor = floor
+        }
+        return covered
     }
 
     private fun cutMaskOf(scene: LevelScene, floor: LevelFloor): MultiPolygon? {
@@ -463,6 +481,8 @@ internal class LevelLayer(
     private data class HandPick(val station: String, val floorId: Double?)
 
     companion object {
+        const val COVER_M = 24.0
+
         /** Outlives the layer: a change between day and night builds the whole screen anew. */
         private var handPick: HandPick? = null
 

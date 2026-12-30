@@ -88,7 +88,7 @@ Where the host draws 3D things on the ground, names and marks must not go under 
 
 With one surface, 1 and 3 follow each other on it. All three apps have two.
 
-`kante_map_ground_changed` says whether the last frame changed the lower one or only the signs.
+`kante_map_ground_changed` says whether the last frame changed the lower one or only the signs. Only a host that lays both into a frame of its own needs it: on the web and iOS the system puts the surfaces together, and what lies between them is not drawn again.
 
 ### In MapLibre's frame
 
@@ -126,7 +126,7 @@ A host sends records, each under its own key, `transit.<key>` with `{"<key>": â€
 | `location` | Where they are: at the start it has no pin |
 | `drag`, `press` | What a finger holds or lies on |
 | `reduced`, `quiet` | Less motion; a journey is looked at as a whole: its lines have no tunnels, and the map leaves out its names |
-| `cover` | `{at, side}`: squares of the ground, in metres, where the map writes no names |
+| `cover` | `{at, side}`: squares of the ground, in metres, where the map writes no names: the web and Android send those over an open station level, which has signs of its own |
 | `avoid` | `{edges, boxes}`: how far from each side of the view, and in which boxes of it, controls lie over the map: no name is written there. It moves with a sheet while the camera stands |
 | `laid` | The host draws the journey's line on a ground of its own (the iPhone's world) |
 

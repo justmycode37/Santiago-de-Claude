@@ -264,6 +264,20 @@ class TransitLayerTest {
     }
 
     @Test
+    fun theGroundUnderAnOpenLevelIsToldOnceAndGivenBack() {
+        layer.cover(emptyList(), 24.0)
+        assertTrue(said.isEmpty())
+        val squares = listOf(bern, coord(46.949, 7.44))
+        repeat(3) { layer.cover(squares, 24.0) }
+        assertEquals(1, said.size)
+        val cover = last("cover") as JSONObject
+        assertEquals("[[7.439,46.948],[7.44,46.949]]", cover.getJSONArray("at").toString())
+        assertEquals(24, cover.getInt("side"))
+        layer.cover(emptyList(), 24.0)
+        assertEquals(0, (last("cover") as JSONObject).getJSONArray("at").length())
+    }
+
+    @Test
     fun aPlaceSaysWhatItIsInEveryLanguageItsNameMayBeIn() {
         val wc = Place.newBuilder().setName("Toilets (Stadt Bern)").setCategory("Toilets").setPos(bern)
         val kinds = placeKinds(wc.build(), "fr")

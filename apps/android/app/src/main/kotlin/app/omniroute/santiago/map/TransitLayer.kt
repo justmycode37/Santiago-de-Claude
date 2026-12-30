@@ -69,6 +69,7 @@ internal class TransitLayer(
     private var last: MapFrame? = null
     private var directory: String? = null
     private var controls: String? = null
+    private var covered = emptyList<Coord>()
     private val targets = mutableMapOf<String, Place>()
     private var drag: String? = null
     private var down = PointF()
@@ -90,6 +91,13 @@ internal class TransitLayer(
         if (message.toString() == directory) return
         directory = message.toString()
         send("stops", message)
+    }
+
+    /** Squares of the ground, [side] metres long, with signs of the app's own: the map writes no names there. */
+    fun cover(at: List<Coord>, side: Double) {
+        if (at === covered || (at.isEmpty() && covered.isEmpty())) return
+        covered = at
+        send("cover", JSONObject().put("at", JSONArray(at.map { it.at() })).put("side", side))
     }
 
     /** The sheet, the controls and the credits move while the camera stands still. Sizes of the view are in pixels. */

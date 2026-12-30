@@ -610,6 +610,7 @@ internal class MapSurface(
 
     private fun updateOverlays() {
         transit.stops(frame, levels.openStations)
+        transit.cover(levels.covered(), LevelLayer.COVER_M)
         val loaded = style ?: return
         if (hikingVisible != frame.hiking) {
             hikingVisible = frame.hiking
