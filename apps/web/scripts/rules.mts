@@ -8,6 +8,8 @@ const RUST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
   TARGET = 'wasm32-unknown-unknown';
 /** The file, made by the Rust that is installed. */
 export function rulesWasm(): string {
+  // CI supplies the same immutable artifact to the release build and the tests.
+  if (process.env.SANTIAGO_RULES_WASM) return path.resolve(process.env.SANTIAGO_RULES_WASM);
   const how = [
     'rustc',
     '--quiet',

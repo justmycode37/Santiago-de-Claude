@@ -17,9 +17,59 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: web-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
-  build:
+  wasm:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Identify compiler and tracked build inputs
+        id: inputs
+        run: |
+          echo "bindgen=$(engine/client/build.sh --wants)" >> "$GITHUB_OUTPUT"
+          echo "key=$(bash .github/client-key.sh engine/client apps/web/scripts/rules.mts)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: program
+        with:
+          path: engine/client/program
+          key: web-wasm-${{ steps.inputs.outputs.key }}
+      - uses: actions/cache@v6
+        id: bindgen
+        if: steps.program.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-${{ steps.inputs.outputs.bindgen }}
+      - name: Install the matching WebAssembly tool
+        if: steps.program.outputs.cache-hit != 'true' && steps.bindgen.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --bin wasm-bindgen --locked --version "=$(engine/client/build.sh --wants)"
+      - name: Build the local engine and standalone rules
+        if: steps.program.outputs.cache-hit != 'true'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          engine/client/build.sh
+          node --input-type=module -e '
+            import { copyFileSync } from "node:fs";
+            import { rulesWasm } from "./apps/web/scripts/rules.mts";
+            copyFileSync(rulesWasm(), "engine/client/program/rules.wasm");'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-wasm
+          path: engine/client/program
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+  build:
+    needs: wasm
+    runs-on: ubuntu-latest
+    env:
+      SANTIAGO_RULES_WASM: engine/client/program/rules.wasm
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -38,24 +88,10 @@ jobs:
           path: node_modules/.cache/hf-models
           key: hf-models-${{ steps.models.outputs.key }}
 
-      # The engine's program for the browser (engine/client/README.md).
-      - uses: actions/cache@v6
-        id: program
+      - uses: actions/download-artifact@v4
         with:
+          name: web-wasm
           path: engine/client/program
-          key: engine-program-${{ hashFiles('engine/rust/**/*.rs', 'engine/rust/crates/**/*.json', 'engine/rust/**/Cargo.toml', 'engine/rust/Cargo.lock', 'engine/proto/**', 'engine/client/build.sh', 'shared/search-*.json', 'data/stations3d/*.js') }}
-      - name: Build the engine for the browser
-        if: steps.program.outputs.cache-hit != 'true'
-        run: |
-          rustup target add wasm32-unknown-unknown
-          cargo install wasm-bindgen-cli --locked --version "$(engine/client/build.sh --wants)"
-          engine/client/build.sh
-      - name: Verify local query routing in WebAssembly
-        run: node --test engine/client/local.test.mjs
-
-      # The build makes the rules the website shares with the phones (engine/rust/crates/rules)
-      - run: rustup target add wasm32-unknown-unknown
-
       # apps/web/src/ → the page's bundle (main.js, chunks/) and its other scripts, plus the files served as they are (apps/web/scripts/build.mts)
       - name: Build the site
         run: node apps/web/scripts/build.mts --release --no-config # (no config.js is published: the pages name none)
@@ -72,7 +108,10 @@ jobs:
           path: apps/web/dist
 
   check:
+    needs: wasm
     runs-on: ubuntu-latest
+    env:
+      SANTIAGO_RULES_WASM: engine/client/program/rules.wasm
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -80,11 +119,14 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Build the local client for tests
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-wasm
+          path: engine/client/program
+      - name: Verify generated RPCs and local query routing in the shipped WebAssembly
         run: |
-          rustup target add wasm32-unknown-unknown
-          cargo install wasm-bindgen-cli --locked --version "$(engine/client/build.sh --wants)"
-          engine/client/build.sh
+          test -s engine/client/program/kante_client_bg.wasm
+          node --test engine/client/local.test.mjs
       - name: Types
         run: npm run check
       - name: Tests

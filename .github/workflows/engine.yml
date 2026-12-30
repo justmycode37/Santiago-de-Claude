@@ -1,7 +1,5 @@
-# The engine (engine/rust) and its API's schema (engine/proto): on pull requests and pushes to main that touch them,
-# the schema lints and breaks no client, the code generated from it (apps/web/src/gen, engine/tools/pb: `npm run proto`) is
-# what the schema makes, the Python client (engine/tools/kante_client.py) and the deploy's guards (deploy/test_deploy.sh, deploy/test_server.sh)
-# pass their tests, the engine builds, its tests pass and clippy runs. (The engine is deployed by its own server, deploy/deploy.sh, not from here.)
+# Rust tests include the generated binding contracts. The web workflow exercises the
+# generated TypeScript client against the same WebAssembly used by the production build.
 name: Engine
 
 on:
@@ -14,6 +12,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: engine-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   schema:
@@ -44,9 +46,8 @@ jobs:
           fi
           npx buf breaking engine/proto --against "$base"
       - run: pipx install uv
-      - name: Check the generated clients against the schema
+      - name: Check the generated Python client against the schema
         run: |
-          node --test engine/client/local.test.mjs
           npm run proto:py
           git add -N engine/tools/pb
           git diff --exit-code --stat -- engine/tools/pb || {
@@ -75,11 +76,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: engine/rust
-      - name: Tests
-        run: cargo test --workspace --locked
-      - name: Generated workflow contracts
-        run: cargo test -p kante-rules --features bindings --locked
-      - name: Clippy
+      - name: Workspace tests including generated workflow contracts
+        run: cargo test --workspace --locked --features kante-rules/bindings
+      - name: Check the default feature set with Clippy
         run: cargo clippy --workspace --locked
       # (what the camera saw is matched inside every app, and so are the small rules, also where the engine itself does not run)
       - name: The AR matching and the small rules build for the browser, iPhone and Android
