@@ -19,7 +19,22 @@ import {
 import { renderSatellite } from '../src/map-style.ts';
 import { firstTiles, styleFiles } from '../src/tilejson.ts';
 import { pictureShift, readPicture, type MapPicture } from '../src/map-picture-format.ts';
-import { assert, deepEq, eq, fakeClassList, finish, group, test, testAsync, tick, withGlobals } from './test-util.mts';
+import {
+  assert,
+  deepEq,
+  eq,
+  fakeClassList,
+  finish,
+  group,
+  test,
+  testAsync,
+  tick,
+  withRules,
+  withGlobals,
+} from './test-util.mts';
+
+withRules();
+await (await import('../src/rules.ts')).loadRules();
 
 group('History layers & stack');
 test('what a tab kept from the other look opens without the layers only that one has', () => {

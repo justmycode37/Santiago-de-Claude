@@ -25,6 +25,7 @@ import {
   testAsync,
   tick,
   withGlobals,
+  withRules,
   withMocks,
   type MockSpec,
 } from './test-util.mts';
@@ -34,6 +35,9 @@ const all = (dir: string): string[] =>
   fs
     .readdirSync(path.join(WEB, dir), { withFileTypes: true })
     .flatMap((e) => (e.isDirectory() ? all(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []));
+
+withRules();
+await (await import('../src/rules.ts')).loadRules();
 
 group('Beside the app');
 test('without the switch nothing of it is there: the seam is empty, and only the shell loads the page', () => {
