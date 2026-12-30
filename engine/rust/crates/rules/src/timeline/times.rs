@@ -419,7 +419,8 @@ impl Connection {
         let end = self.end.filter(|_| after);
         let there = end.map(|t| s.walked_to(before, arr, t.min(s.got.unwrap_or(f64::INFINITY))));
         let by_times = s.eta.is_none() && (!after || end == s.t1 && there == end);
-        let planned = by_times && self.engine_s.is_some() && s.walk_s == self.engine_s;
+        // (nothing measured in place of what the engine went by, also where it has no walk)
+        let planned = by_times && s.walk_s == self.engine_s;
         if let Some(c) = self.said.as_ref().filter(|c| planned && later == 0. && c.spare_s.is_some()) {
             out.spare = c.station_spare.or(c.spare_s);
             out.level = match c.level {

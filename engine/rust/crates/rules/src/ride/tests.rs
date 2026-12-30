@@ -499,6 +499,11 @@ fn another_run_of_the_planned_line_replaces_it_and_plans_on_only_before_the_last
         other[key] = value;
         assert!(swap(&other, json!([mine])).is_none(), "{other}");
     }
+    for stations in [json!(["x"]), json!(["x", "", "z"])] {
+        let mut ride = mine.clone();
+        ride["stations"] = stations;
+        assert!(swap(&run, json!([ride])).is_none(), "{ride}");
+    }
     let mut own = mine.clone();
     own["keys"] = json!(["a"]);
     assert!(swap(&run, json!([own])).is_none(), "the planned one itself");

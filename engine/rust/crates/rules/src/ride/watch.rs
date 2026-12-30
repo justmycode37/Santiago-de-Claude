@@ -94,19 +94,12 @@ impl Run {
             return None;
         }
         rides.iter().enumerate().find_map(|(i, r)| {
-            let n = r.stations.len();
-            if r.got
-                || r.keys.len() != 1
-                || r.continues
-                || r.line.as_ref() != Some(&self.line)
-                || n < 2
-                || r.stations.iter().any(String::is_empty)
-            {
+            if r.got || r.keys.len() != 1 || r.continues || r.line.as_ref() != Some(&self.line) {
                 return None;
             }
             let trip: Vec<_> = self.calls.iter().map(|c| &c.station).collect();
             let a = same_stops(&r.stations.iter().collect::<Vec<_>>(), &trip)?;
-            (last >= self.calls[a].seq && next? <= self.calls[a + n - 1].seq).then_some((i, a))
+            (last >= self.calls[a].seq && next? <= self.calls[a + r.stations.len() - 1].seq).then_some((i, a))
         })
     }
 }
