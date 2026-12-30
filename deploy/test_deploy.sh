@@ -76,6 +76,8 @@ fk_case() {
   return 0
 }
 F_ALL=match,due,walks-abroad,search-pictures
+fk_case "$F_ALL,stream" "" "" "echo features=$F_ALL" 0 "retired vehicle streaming no longer gates releases"
+fk_case "match,stream,station-graphs" "" "" "echo features=match" 1 "retiring streaming still requires station routing"
 fk_case "match,station-graphs" "" "" "echo features=match" 1 \
   "station routing cannot silently disappear" \
   "ERROR: 0123456 lacks features the running engine lists: station-graphs. Not switching"
@@ -123,7 +125,6 @@ if [[ -L $ROOT/current ]]; then
     sleep() { :; }
     systemctl() { echo 3; }
     meta() { printf '%s\n' trips=5 "valid_from=$from" valid_to=2099-12-31 "commit=$runs"; }
-    engine_search() { echo results=1; }
     curl() { [[ $* == *release.json ]] && echo "$manifest" || [[ $* == */client/0a1b/base.bin ]]; }
   }
   is_healthy() {
@@ -135,7 +136,7 @@ if [[ -L $ROOT/current ]]; then
   check "not healthy: its timetable has not begun" eval '! is_healthy 2099-01-01'
   check "not healthy: no list of files" eval '! is_healthy "" "" ""'
   check "not healthy: the list names files that are not there" eval '! is_healthy "" "" "{\"release\":\"0a1c\"}"'
-  unset -f sleep systemctl meta engine_search curl
+  unset -f sleep systemctl meta curl
   rm -rf "$ROOT/current" "$ROOT/releases/now"
 else
   echo "skip  healthy: no symlinks here"

@@ -14,14 +14,11 @@ use std::time::Instant;
 
 /// What answers are made from (`data`), with the server's own affairs around it.
 pub struct App {
+    pub metadata: crate::pb::Meta,
     pub data: Arc<kante_answer::App>,
     pub feeds: Mutex<crate::live::Feeds>,
     pub live_tx: tokio::sync::watch::Sender<u64>,
-    pub shutdown: tokio::sync::watch::Sender<bool>,
-    pub heavy: Arc<tokio::sync::Semaphore>,
-    pub due_slots: Arc<tokio::sync::Semaphore>,
-    pub plan_slots: Arc<tokio::sync::Semaphore>,
-    pub streams: std::sync::atomic::AtomicUsize,
+    pub preview_slots: Arc<tokio::sync::Semaphore>,
     pub data_dir: PathBuf,
     /// The timetable's train numbers, made at the first formation asked for.
     pub train_numbers: std::sync::OnceLock<crate::formation::TrainNumbers>,
@@ -30,20 +27,6 @@ impl std::ops::Deref for App {
     type Target = kante_answer::App;
     fn deref(&self) -> &kante_answer::App {
         &self.data
-    }
-}
-
-fn per_core() -> Arc<tokio::sync::Semaphore> {
-    Arc::new(tokio::sync::Semaphore::new(std::thread::available_parallelism().map_or(4, |n| n.get())))
-}
-fn plan_slots() -> Arc<tokio::sync::Semaphore> {
-    match std::env::var("KANTE_PLAN_SLOTS").ok().map(|v| (v.trim().parse::<usize>(), v)) {
-        Some((Ok(n), _)) if n > 0 => Arc::new(tokio::sync::Semaphore::new(n)),
-        Some((_, v)) => {
-            eprintln!("KANTE_PLAN_SLOTS={v:?} is not a number above 0; one per core");
-            per_core()
-        }
-        None => per_core(),
     }
 }
 
@@ -93,17 +76,48 @@ fn fit<T>(v: Option<T>, ok: impl FnOnce(&T) -> bool, msg: &str) -> Option<T> {
 impl App {
     pub fn of(data: kante_answer::App, data_dir: PathBuf) -> App {
         App {
+            metadata: crate::grpc::metadata(&data),
             data: Arc::new(data),
             feeds: Default::default(),
             live_tx: tokio::sync::watch::channel(0).0,
-            shutdown: tokio::sync::watch::channel(false).0,
-            heavy: Arc::new(tokio::sync::Semaphore::new(4)),
-            due_slots: per_core(),
-            plan_slots: plan_slots(),
-            streams: Default::default(),
+            preview_slots: Arc::new(tokio::sync::Semaphore::new(2)),
             data_dir,
             train_numbers: Default::default(),
         }
+    }
+
+    /// Only the packer needs search, door, footpath and street indexes.
+    pub fn serving(data_dir: &Path) -> Result<App> {
+        use prost::Message;
+        let dir = data_dir.join("client");
+        let release: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(dir.join("release.json")).context("missing client release, run kante client")?,
+        )?;
+        let id = release["release"]
+            .as_str()
+            .filter(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .context("invalid client release id")?;
+        let files = dir.join(id);
+        anyhow::ensure!(
+            release["format"] == kante_client::FORMAT && files.join("base.bin").is_file(),
+            "invalid or incomplete client release"
+        );
+        let tt = io::load::<Timetable>(&data_dir.join("built").join(manifest::TIMETABLE), TIMETABLE_SCHEMA)?;
+        anyhow::ensure!(
+            release["trips"] == format!("{:016x}", tt.trips_fingerprint()),
+            "client release and live timetable differ"
+        );
+        let meta = crate::pb::Meta::decode(
+            std::fs::read(files.join("meta.pb")).context("missing packed client metadata")?.as_slice(),
+        )?;
+        anyhow::ensure!(
+            meta.feed_version == tt.feed_version
+                && meta.counts.as_ref().is_some_and(|c| c.trips as usize == tt.trips.len()),
+            "client metadata and timetable differ"
+        );
+        let mut app = Self::of(kante_answer::App::bare(tt), data_dir.to_path_buf());
+        app.metadata = meta;
+        Ok(app)
     }
 
     pub fn load(data_dir: &Path) -> Result<App> {
@@ -136,14 +150,9 @@ impl App {
             || {
                 join2(
                     || {
-                        let gp = [manifest::WALKGRAPH, "walkgraph-bern.bin"]
-                            .iter()
-                            .map(|f| built.join(f))
-                            .find(|p| p.exists());
+                        let gp = built.join(manifest::WALKGRAPH);
                         (
-                            gp.and_then(|p| {
-                                load_opt(true, "walk graph", || io::load::<WalkGraph>(&p, WALKGRAPH_SCHEMA))
-                            }),
+                            load_opt(gp.is_file(), "walk graph", || io::load::<WalkGraph>(&gp, WALKGRAPH_SCHEMA)),
                             load_opt(links_ok, "links", || {
                                 io::load::<LinkData>(&built.join(manifest::LINKS), LINKS_SCHEMA)
                             }),
@@ -262,13 +271,6 @@ impl App {
 
         let maps_heap = kante_core::mem::heap();
         let mut app = kante_answer::App::new(tt, router, true);
-        let stations = data_dir.join("stations3d");
-        app.stations = load_opt(stations.is_dir(), "station index", || {
-            let index = std::fs::read_to_string(stations.join("index.js"))?;
-            kante_answer::stations::Stations::new(&index, move |key| {
-                Ok(std::fs::read_to_string(stations.join(format!("{key}.js")))?)
-            })
-        });
         app.walks_abroad = walk.is_some() && m.built_with(manifest::WALKGRAPH, manifest::BORDER, ".osm.pbf");
         (app.walk, app.links, app.fp_normal, app.fp_step_free, app.fp_few) =
             (walk, stop_links, fp_normal, fp_step_free, fp_few);
@@ -301,5 +303,57 @@ impl App {
 
     pub fn bump_live(&self) {
         self.live_tx.send_modify(|v| *v += 1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prost::Message;
+    use std::fs;
+
+    #[test]
+    fn serving_requires_matching_packed_files_and_skips_query_indexes() {
+        let root = std::env::temp_dir().join(format!(
+            "kante-serving-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let built = root.join("built");
+        let dir = root.join("client");
+        let id = "00000000000000ab";
+        let files = dir.join(id);
+        fs::create_dir_all(&built).unwrap();
+        fs::create_dir_all(&files).unwrap();
+        let tt = Timetable { stop_pattern_off: vec![0].into(), feed_version: "test".into(), ..Default::default() };
+        io::save(&built.join(manifest::TIMETABLE), TIMETABLE_SCHEMA, &tt).unwrap();
+        let release = |trips: &str| {
+            let body = serde_json::json!({"release":id, "format":kante_client::FORMAT,"trips":trips});
+            fs::write(dir.join("release.json"), body.to_string()).unwrap();
+        };
+        let check = |why: &str| {
+            let err = App::serving(&root).err().expect("accepted an incomplete release");
+            assert!(err.to_string().contains(why), "{err:#}");
+        };
+        let fingerprint = format!("{:016x}", tt.trips_fingerprint());
+        let mut meta = crate::grpc::metadata(&kante_answer::App::bare(tt));
+        check("missing client release");
+        release("different");
+        check("incomplete");
+        fs::write(files.join("base.bin"), b"packed").unwrap();
+        check("live timetable differ");
+        release(&fingerprint);
+        check("missing packed client metadata");
+        meta.feed_version = "stale".into();
+        fs::write(files.join("meta.pb"), meta.encode_to_vec()).unwrap();
+        check("metadata and timetable differ");
+        meta.feed_version = "test".into();
+        meta.counts.as_mut().unwrap().walk_edges = 321;
+        fs::write(files.join("meta.pb"), meta.encode_to_vec()).unwrap();
+        let app = App::serving(&root).unwrap();
+        assert!(app.search.is_none() && app.walk.is_none() && app.doors.is_none() && app.links.is_none());
+        assert_eq!(app.metadata, meta);
+        drop(app);
+        fs::remove_dir_all(root).unwrap();
     }
 }

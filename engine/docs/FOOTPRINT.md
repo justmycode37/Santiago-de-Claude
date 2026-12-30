@@ -1,5 +1,7 @@
 # Footprint: memory and disk
 
+> Historical measurements of the retired server planner. The current server no longer loads the query indexes or executes plans. Re-measure with a freshly packed release before sizing the service.
+
 What the engine takes for Switzerland (with Liechtenstein and the parts of the countries around), how that was
 measured, and what was changed to bring it down without changing any answer. Data of December 2026 (timetable,
 map and building register of the same day for both engines), measured on Thursday 10 December 2026.

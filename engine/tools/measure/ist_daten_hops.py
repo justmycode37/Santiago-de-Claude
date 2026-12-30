@@ -590,7 +590,7 @@ def measured(cache, day, keys_):
 
 def run_archive(argv):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from kante_client import Engine, coord, pb, word
+    from kante_client import Engine
 
     _, a = parse_args(
         argv,
@@ -606,7 +606,14 @@ def run_archive(argv):
     )
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     os.makedirs(a.dir, exist_ok=True)
-    kante, live_states = Engine(a.engine, timeout=60), (pb.LIVE_STATE_OBSERVED, pb.LIVE_STATE_PREDICTED)
+    with Engine(a.engine, timeout=60) as kante:
+        archive(a, kante)
+
+
+def archive(a, kante):
+    from kante_client import coord, pb, word
+
+    live_states = (pb.LIVE_STATE_OBSERVED, pb.LIVE_STATE_PREDICTED)
     cut = lambda d: {
         **{
             k: v

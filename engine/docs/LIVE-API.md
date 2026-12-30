@@ -2,10 +2,7 @@
 
 How the engine tells where vehicles are, how sure it is, and what the app and the camera can ask it.
 
-The engine's API is protobuf: `../proto/kante/v1/engine.proto` is the contract (every call, request and answer, and
-the conventions for times, ids and errors), served over gRPC and gRPC-Web (`https://<engine>/kante.v1.Engine/<Call>`)
-on the same address as the app's files. `../proto/README.md` says how to generate code from it and how to try a call
-by hand (`buf curl`). This page explains what the live parts of the answers mean; field names are the proto's
+The [protobuf contract](../proto/kante/v1/engine.proto) describes all methods. Only metadata and train formations are served over gRPC and gRPC-Web. The device computes the answers described below from its local timetable and common live overlays. This page explains what the live parts of the answers mean; field names are the proto's
 (`live_info`, `next_seq`), which the generated code turns into `liveInfo`, `nextSeq` in TypeScript. Enum values are
 written here without their prefix (`OBSERVED` for `LIVE_STATE_OBSERVED`). Errors are gRPC statuses, as the proto's
 header lists them. A position (`Coord`) is `lat_e7`/`lon_e7`, degrees × 10⁷; a path is a Google encoded polyline, at
@@ -15,8 +12,7 @@ Switzerland publishes no live GPS positions of vehicles. Every position here is 
 measured ones where a vehicle has already been, the operators' forecasts for the rest, the timetable
 where there is no live data. `live_info` says which, so a page never shows an estimate as a fact.
 
-`GetMeta` lists in `features` which of the parts below this engine has (`match`, `due`, `stream`,
-`extras`, `gtfs-rt`). A page checks it and falls back to what it did before when one is missing. `commit` names
+`GetMeta` reports capabilities and the state of the live feeds. `commit` names
 the commit the engine was built from (absent for a build that was not given `KANTE_COMMIT`), `release` the folder its
 executable is in (for a deployed engine, the release; the same commit can be built into several).
 
@@ -107,7 +103,7 @@ in use `realtime.updated_at` is absent and `Departures` answers `realtime: false
 
 ## `LiveInfo`: how sure a trip's times are
 
-On `GetTrip`, `Vehicles`, `Due`, `Identify` and `StreamVehicles`.
+On `GetTrip`, `Vehicles`, `Due`, `Identify`.
 
 ```text
 live_info {
@@ -131,8 +127,7 @@ live_info {
 ## `Refresh` (`journeys`, `t`)
 
 Every trip of the journeys asked for once, as `GetTrip` answers it, and what each journey says by them (`JourneySaid`). At most 100 legs at once. For a
-trip that is unknown, what the app knows of it last stands; the engine on a device answers "not found" instead, so that the server is asked. All by one state of the live
-data. See [docs/journeys.md](../../docs/journeys.md), "A trip that is open".
+trip that is unknown or whose stop sequence has changed, the last observation stands. Every matched ride uses the same snapshot of the live data. See [docs/journeys.md](../../docs/journeys.md), "A trip that is open".
 
 ## `GetTrip` (`id`, `date`, `t`)
 
@@ -499,14 +494,3 @@ its arrival time a few metres away, timetable data, 21 Nov 2026):
 
 The script, `archive/livemap/measure/identify_sim.py`, is kept as a record: it asked the old JSON API, which the
 engine no longer serves.
-
-## `StreamVehicles` (`bbox`) — vehicles as a server stream
-
-A server-streaming call: a `VehiclesResponse`, the same answer as `Vehicles` for now, sent at once, whenever the live
-data changes, and when 15 s have passed without one (which also keeps proxies from closing the connection; the
-answer is worked out then, so two can be a little more than 15 s apart). At most 200 streams are
-open at once; beyond that the call ends with RESOURCE_EXHAUSTED and a page should ask `Vehicles` instead. Streams end
-when the engine shuts down. Each message is complete, so nothing needs to be pieced together; a client opens the
-stream again when it ends. The app (`apps/web/src/app/live-vehicles.ts`) does so after 2 s, doubling the wait up to a minute
-while it keeps failing, asks `Vehicles` every 15 s from the moment it fails until the stream answers again, and
-treats 40 s without a message as a stream that has died.

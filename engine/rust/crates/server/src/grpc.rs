@@ -1,12 +1,11 @@
 //! gRPC / gRPC-Web service (`engine/proto/kante/v1/engine.proto`), and its codec.
 
 use crate::state::App;
-use crate::{formation, liveapi, pb, wire};
+use crate::{formation, pb, wire};
 use axum::http::StatusCode;
 use engine_server::Engine;
-use kante_answer::{answers, Finite};
+use kante_answer::Finite;
 use kante_core::time;
-use std::pin::Pin;
 use std::sync::Arc;
 use tonic::{Request, Response, Status};
 
@@ -25,11 +24,10 @@ fn release() -> Option<String> {
     RELEASE.get_or_init(|| std::env::current_exe().ok()?.parent()?.file_name()?.to_str().map(str::to_string)).clone()
 }
 
-pub fn features(app: &App) -> Vec<&'static str> {
+fn features(app: &kante_answer::App) -> Vec<&'static str> {
     let mut f = vec![
         "match",
         "due",
-        "stream",
         "extras",
         "gtfs-rt",
         "identify",
@@ -63,6 +61,35 @@ pub fn features(app: &App) -> Vec<&'static str> {
     f
 }
 
+/// Derived when publishing the files. Serving metadata needs no query indexes.
+pub fn metadata(app: &kante_answer::App) -> pb::Meta {
+    let (tt, b) = (&app.tt, &app.walk_bbox);
+    pb::Meta {
+        feed_version: tt.feed_version.clone(),
+        valid_from: time::fmt_date(tt.start_date),
+        valid_to: time::fmt_date(tt.end_date()),
+        walk_bbox: Some(pb::BBox { south_west: Some(wire::ll_of(b.min)), north_east: Some(wire::ll_of(b.max)) }),
+        realtime: None,
+        features: features(app).into_iter().map(str::to_string).collect(),
+        counts: Some(pb::Counts {
+            stations: tt.stations.len() as u32,
+            quays: tt.stops.len() as u32,
+            trips: tt.trips.len() as u32,
+            walk_edges: app.walk.as_ref().map_or(0, |w| w.graph().edges.len() as u32),
+            doors: app.doors.as_ref().map_or(0, |d| d.doors.doors.len() as u32),
+            register_doors: app.doors.as_ref().map_or(0, |d| d.register_doors as u32),
+            sloped_edges: app.walk.as_ref().map_or(0, |w| w.graph().slopes.sloped_count() as u32),
+        }),
+        attribution: vec![
+            "Timetable and real-time data: opentransportdata.swiss".into(),
+            "Walking network: © OpenStreetMap contributors (ODbL)".into(),
+            "Base map and heights: © swisstopo".into(),
+        ],
+        commit: None,
+        release: None,
+    }
+}
+
 pub struct Service {
     app: Arc<App>,
 }
@@ -80,36 +107,6 @@ pub fn status_of(status: StatusCode, msg: impl Into<String>) -> Status {
         502..=504 => Status::unavailable(msg),
         _ => Status::internal(msg),
     }
-}
-
-fn refused(s: kante_answer::Status) -> Status {
-    use kante_answer::status::Code;
-    match s.code {
-        Code::InvalidArgument => Status::invalid_argument(s.message),
-        Code::NotFound => Status::not_found(s.message),
-        Code::OutOfRange => Status::out_of_range(s.message),
-    }
-}
-/// Does the work once it is its turn, on a thread that may take its time.
-async fn heavy_ok<T: Send + 'static>(
-    slots: &Arc<tokio::sync::Semaphore>,
-    app: &App,
-    f: impl FnOnce(&kante_answer::App) -> T + Send + 'static,
-) -> Result<Response<T>, Status> {
-    let app = app.data.clone();
-    liveapi::run_heavy(slots, move || f(&app)).await.map(Response::new).ok_or_else(|| Status::unavailable("try again"))
-}
-async fn heavy_res<T: Send + 'static>(
-    slots: &Arc<tokio::sync::Semaphore>,
-    app: &App,
-    f: impl FnOnce(&kante_answer::App) -> Result<T, kante_answer::Status> + Send + 'static,
-) -> Result<Response<T>, Status> {
-    let app = app.data.clone();
-    liveapi::run_heavy(slots, move || f(&app))
-        .await
-        .ok_or_else(|| Status::internal("the request failed"))?
-        .map(Response::new)
-        .map_err(refused)
 }
 
 pub struct Codec<T, U>(tonic_prost::ProstCodec<T, U>);
@@ -148,87 +145,22 @@ impl<U: prost::Message + Default + Finite> tonic::codec::Decoder for Decoder<U> 
     }
 }
 
-type VehicleStream = Pin<Box<dyn futures_util::Stream<Item = Result<pb::VehiclesResponse, Status>> + Send>>;
+pub fn live_metadata(app: &App) -> pb::Meta {
+    let mut meta = app.metadata.clone();
+    meta.realtime = Some(app.live.read().meta.clone());
+    meta.commit = BUILD_COMMIT.map(str::to_string);
+    meta.release = release();
+    meta.features.retain(|s| s != "occupancy");
+    if app.occupancy.read().loaded() {
+        meta.features.push("occupancy".into());
+    }
+    meta
+}
 
 #[tonic::async_trait]
 impl Engine for Service {
     async fn get_meta(&self, _: Request<pb::MetaRequest>) -> Result<Response<pb::Meta>, Status> {
-        let (tt, b) = (&self.app.tt, &self.app.walk_bbox);
-        Ok(Response::new(pb::Meta {
-            feed_version: tt.feed_version.clone(),
-            valid_from: time::fmt_date(tt.start_date),
-            valid_to: time::fmt_date(tt.end_date()),
-            walk_bbox: Some(pb::BBox { south_west: Some(wire::ll_of(b.min)), north_east: Some(wire::ll_of(b.max)) }),
-            realtime: Some(self.app.live.read().meta.clone()),
-            features: features(&self.app).into_iter().map(str::to_string).collect(),
-            counts: Some(pb::Counts {
-                stations: tt.stations.len() as u32,
-                quays: tt.stops.len() as u32,
-                trips: tt.trips.len() as u32,
-                walk_edges: self.app.walk.as_ref().map_or(0, |w| w.graph().edges.len() as u32),
-                doors: self.app.doors.as_ref().map_or(0, |d| d.doors.doors.len() as u32),
-                register_doors: self.app.doors.as_ref().map_or(0, |d| d.register_doors as u32),
-                sloped_edges: self.app.walk.as_ref().map_or(0, |w| w.graph().slopes.sloped_count() as u32),
-            }),
-            attribution: vec![
-                "Timetable and real-time data: opentransportdata.swiss".into(),
-                "Walking network: © OpenStreetMap contributors (ODbL)".into(),
-                "Base map and heights: © swisstopo".into(),
-            ],
-            commit: BUILD_COMMIT.map(str::to_string),
-            release: release(),
-        }))
-    }
-
-    async fn search(&self, r: Request<pb::SearchRequest>) -> Result<Response<pb::SearchResponse>, Status> {
-        answers::search(&self.app, r.into_inner()).map(Response::new).map_err(refused)
-    }
-
-    async fn reverse(&self, r: Request<pb::ReverseRequest>) -> Result<Response<pb::Place>, Status> {
-        answers::reverse(&self.app, r.into_inner()).map(Response::new).map_err(refused)
-    }
-
-    async fn plan(&self, r: Request<pb::PlanRequest>) -> Result<Response<pb::PlanResponse>, Status> {
-        let plan = Arc::new(answers::Plan::asked(&self.app, r.into_inner()).map_err(refused)?);
-        let (a, b) = (plan.clone(), plan.clone());
-        // (if it fails, the list is only shorter)
-        let besides = async {
-            if !plan.has_second() {
-                return Ok(Vec::new());
-            }
-            Ok(heavy_ok(&self.app.plan_slots, &self.app, move |app| b.second(app))
-                .await
-                .map(Response::into_inner)
-                .unwrap_or_default())
-        };
-        let (res, besides) =
-            tokio::try_join!(heavy_res(&self.app.plan_slots, &self.app, move |app| a.trips(app)), besides)?;
-        Ok(Response::new(plan.answer(res.into_inner(), besides)))
-    }
-
-    async fn plan_walk(&self, r: Request<pb::WalkRequest>) -> Result<Response<pb::Walk>, Status> {
-        let work = answers::plan_walk(&self.app, r.into_inner()).map_err(refused)?;
-        heavy_res(&self.app.plan_slots, &self.app, work).await
-    }
-
-    async fn reach(&self, r: Request<pb::ReachRequest>) -> Result<Response<pb::ReachResponse>, Status> {
-        let work = answers::reach(&self.app, r.into_inner()).map_err(refused)?;
-        heavy_res(&self.app.plan_slots, &self.app, work).await
-    }
-
-    async fn departures(&self, r: Request<pb::DeparturesRequest>) -> Result<Response<pb::DeparturesResponse>, Status> {
-        let work = answers::departures(&self.app, r.into_inner()).map_err(refused)?;
-        heavy_ok(&self.app.due_slots, &self.app, work).await
-    }
-
-    async fn get_trip(&self, r: Request<pb::TripRequest>) -> Result<Response<pb::Trip>, Status> {
-        let r = r.into_inner();
-        heavy_res(&self.app.due_slots, &self.app, move |app| answers::get_trip(app, r)).await
-    }
-
-    async fn refresh(&self, r: Request<pb::RefreshRequest>) -> Result<Response<pb::RefreshResponse>, Status> {
-        let work = answers::refresh(&self.app, r.into_inner(), false).map_err(refused)?;
-        heavy_res(&self.app.due_slots, &self.app, work).await
+        Ok(Response::new(live_metadata(&self.app)))
     }
 
     async fn get_formation(&self, r: Request<pb::FormationRequest>) -> Result<Response<pb::Formation>, Status> {
@@ -246,44 +178,95 @@ impl Engine for Service {
             Err((status, msg)) => Err(status_of(status, msg)),
         }
     }
-
-    async fn vehicles(&self, r: Request<pb::VehiclesRequest>) -> Result<Response<pb::VehiclesResponse>, Status> {
-        let work = answers::vehicles(&self.app, r.into_inner()).map_err(refused)?;
-        heavy_ok(&self.app.heavy, &self.app, work).await
-    }
-
-    type StreamVehiclesStream = VehicleStream;
-
-    async fn stream_vehicles(&self, r: Request<pb::StreamVehiclesRequest>) -> Result<Response<VehicleStream>, Status> {
-        use futures_util::StreamExt;
-        let bbox = answers::vehicle_box(r.into_inner().bbox).map_err(refused)?;
-        let slot = liveapi::StreamSlot::take(&self.app)
-            .ok_or_else(|| Status::resource_exhausted("too many open streams; ask Vehicles"))?;
-        let mut res = Response::new(Box::pin(liveapi::stream(self.app.clone(), bbox, slot).map(Ok)) as VehicleStream);
-        res.metadata_mut().insert("x-accel-buffering", tonic::metadata::MetadataValue::from_static("no"));
-        Ok(res)
-    }
-
-    async fn due(&self, r: Request<pb::DueRequest>) -> Result<Response<pb::DueResponse>, Status> {
-        let work = answers::due(&self.app, r.into_inner()).map_err(refused)?;
-        heavy_ok(&self.app.due_slots, &self.app, work).await
-    }
-
-    async fn identify(&self, r: Request<pb::IdentifyRequest>) -> Result<Response<pb::IdentifyResponse>, Status> {
-        let work = answers::identify(&self.app, r.into_inner()).map_err(refused)?;
-        heavy_ok(&self.app.heavy, &self.app, work).await
-    }
-
-    async fn r#match(&self, r: Request<pb::MatchRequest>) -> Result<Response<pb::MatchResponse>, Status> {
-        let work = answers::match_trip(&self.app, r.into_inner()).map_err(refused)?;
-        heavy_ok(&self.app.due_slots, &self.app, work).await
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kante_answer::moment::now_unix;
+    use kante_answer::{answers, moment::now_unix};
+    // Exercise the shared answer library directly. These fixtures are not endpoints.
+    fn refused(s: kante_answer::Status) -> Status {
+        use kante_answer::status::Code;
+        match s.code {
+            Code::InvalidArgument => Status::invalid_argument(s.message),
+            Code::NotFound => Status::not_found(s.message),
+            Code::OutOfRange => Status::out_of_range(s.message),
+        }
+    }
+
+    impl Service {
+        async fn plan(&self, r: Request<pb::PlanRequest>) -> Result<Response<pb::PlanResponse>, Status> {
+            let plan = answers::Plan::asked(&self.app, r.into_inner()).map_err(refused)?;
+            plan.whole(&self.app).map(Response::new).map_err(refused)
+        }
+        async fn reverse(&self, r: Request<pb::ReverseRequest>) -> Result<Response<pb::Place>, Status> {
+            answers::reverse(&self.app, r.into_inner()).map(Response::new).map_err(refused)
+        }
+        async fn get_trip(&self, r: Request<pb::TripRequest>) -> Result<Response<pb::Trip>, Status> {
+            answers::get_trip(&self.app, r.into_inner()).map(Response::new).map_err(refused)
+        }
+        async fn refresh(&self, r: Request<pb::RefreshRequest>) -> Result<Response<pb::RefreshResponse>, Status> {
+            answers::refresh(&self.app, r.into_inner()).map_err(refused)?(&self.app).map(Response::new).map_err(refused)
+        }
+        async fn plan_walk(&self, r: Request<pb::WalkRequest>) -> Result<Response<pb::Walk>, Status> {
+            answers::plan_walk(&self.app, r.into_inner()).map_err(refused)?(&self.app)
+                .map(Response::new)
+                .map_err(refused)
+        }
+        async fn departures(
+            &self,
+            r: Request<pb::DeparturesRequest>,
+        ) -> Result<Response<pb::DeparturesResponse>, Status> {
+            Ok(Response::new(answers::departures(&self.app, r.into_inner()).map_err(refused)?(&self.app)))
+        }
+        async fn vehicles(&self, r: Request<pb::VehiclesRequest>) -> Result<Response<pb::VehiclesResponse>, Status> {
+            Ok(Response::new(answers::vehicles(&self.app, r.into_inner()).map_err(refused)?(&self.app)))
+        }
+        async fn r#match(&self, r: Request<pb::MatchRequest>) -> Result<Response<pb::MatchResponse>, Status> {
+            Ok(Response::new(answers::match_trip(&self.app, r.into_inner()).map_err(refused)?(&self.app)))
+        }
+        async fn due(&self, r: Request<pb::DueRequest>) -> Result<Response<pb::DueResponse>, Status> {
+            Ok(Response::new(answers::due(&self.app, r.into_inner()).map_err(refused)?(&self.app)))
+        }
+        async fn identify(&self, r: Request<pb::IdentifyRequest>) -> Result<Response<pb::IdentifyResponse>, Status> {
+            Ok(Response::new(answers::identify(&self.app, r.into_inner()).map_err(refused)?(&self.app)))
+        }
+    }
+
+    #[tokio::test]
+    async fn local_methods_are_absent_even_for_old_clients() {
+        use tower::ServiceExt;
+        let router = tonic::service::Routes::new(service(svc_of(|_| {}).app)).into_axum_router();
+        for name in [
+            "Search",
+            "Reverse",
+            "Plan",
+            "PlanWalk",
+            "Reach",
+            "Departures",
+            "GetTrip",
+            "Refresh",
+            "Vehicles",
+            "StreamVehicles",
+            "Due",
+            "Identify",
+            "Match",
+        ] {
+            for service in ["Engine", "LocalEngine"] {
+                let req = axum::http::Request::post(format!("/kante.v1.{service}/{name}"))
+                    .header("content-type", "application/grpc")
+                    .body(axum::body::Body::from(vec![0_u8; 5]))
+                    .unwrap();
+                let response = router.clone().oneshot(req).await.unwrap();
+                assert!(
+                    response.status() == StatusCode::NOT_FOUND
+                        || response.headers().get("grpc-status").is_some_and(|v| v == "12"),
+                    "{service}.{name}"
+                );
+            }
+        }
+    }
+
     use kante_answer::{answers::onboard_of, moment::Moment};
     use kante_core::geo::LatLon;
     use kante_core::time::{self, Date};
@@ -383,7 +366,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn departures_time_range_top_up_and_slots() {
+    async fn departures_time_range_and_top_up() {
         use pb::departures_request::At;
         let s = svc_of(|_| {});
         let dep = |at: At, time: Option<u32>, top_up: Option<u32>| {
@@ -409,41 +392,8 @@ mod tests {
             .iter()
             .any(|f| f == "departures-top-up"));
 
-        let slots = s.app.due_slots.clone();
-        let all = slots.clone().acquire_many_owned(slots.available_permits() as u32).await.unwrap();
-        let dep0 = || dep(At::Station("st".into()), None, None);
-        let matched =
-            || Request::new(pb::MatchRequest { from: "st:st".into(), dep: now_unix() as u32, ..Default::default() });
-        let wait = std::time::Duration::from_millis(100);
-        assert!(
-            tokio::time::timeout(wait, s.departures(dep0())).await.is_err()
-                && tokio::time::timeout(wait, s.r#match(matched())).await.is_err()
-        );
-        for at in [Some(At::Station("nope".into())), Some(At::Quay("nope".into())), None] {
-            let r = tokio::time::timeout(
-                wait,
-                s.departures(Request::new(pb::DeparturesRequest { at, ..Default::default() })),
-            )
-            .await
-            .unwrap();
-            assert_eq!(r.err().map(|e| e.code()), Some(tonic::Code::InvalidArgument));
-        }
-        let r = tokio::time::timeout(
-            wait,
-            s.r#match(Request::new(pb::MatchRequest {
-                from: "nope".into(),
-                dep: now_unix() as u32,
-                ..Default::default()
-            })),
-        )
-        .await
-        .unwrap();
-        assert_eq!(r.err().map(|e| e.code()), Some(tonic::Code::InvalidArgument));
-        drop(all);
-        assert!(s.departures(dep0()).await.is_ok() && s.r#match(matched()).await.is_ok());
-        slots.close();
-        assert_eq!(s.departures(dep0()).await.err().map(|e| e.code()), Some(tonic::Code::Unavailable));
-        assert_eq!(s.r#match(matched()).await.err().map(|e| e.code()), Some(tonic::Code::Unavailable));
+        let invalid = Request::new(pb::DeparturesRequest { at: None, ..Default::default() });
+        assert_eq!(s.departures(invalid).await.unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 
     #[tokio::test]
@@ -1236,18 +1186,17 @@ mod tests {
             r.service_date = r.service_date.replace('-', "");
         }
         let unsaid = pb::HeldJourney { said: None, ..held.clone() };
-        // (the engine on a phone leaves that to the server)
         let here = |j: &pb::HeldJourney| {
             let r = pb::RefreshRequest { journeys: vec![j.clone()], t: None };
-            answers::refresh(&s.app, r, true).unwrap()(&s.app.data)
+            answers::refresh(&s.app, r).unwrap()(&s.app.data)
         };
-        assert_eq!(here(&gone).unwrap_err().code, kante_answer::status::Code::NotFound);
+        assert_eq!(here(&gone).unwrap().trips.len(), 1);
         assert_eq!(here(&held).unwrap().trips.len(), 2);
         let mut further = held.clone();
         if let Some(pb::held_leg::Kind::Ride(r)) = &mut further.legs.last_mut().unwrap().kind {
             r.to_seq = 99;
         }
-        assert_eq!(here(&further).unwrap_err().code, kante_answer::status::Code::NotFound);
+        assert_eq!(here(&further).unwrap().said.len(), 1);
         let now = s.refresh(ask(vec![held.clone(), gone, again, unsaid])).await.unwrap().into_inner();
         assert!(now.realtime && now.trips.len() == 2 && now.said.len() == 4);
         assert_eq!((&now.said[1], &now.said[2]), (&now.said[0], &now.said[0]));
@@ -1557,7 +1506,7 @@ mod tests {
             let wanted = Some(pb::Wanted { rides: sent.clone() });
             (req.arrive_by, req.choose) = (arrive_by, Some(pb::Choose { wanted, ..Default::default() }));
             let plan = kante_answer::answers::Plan::asked(&s.app, req).unwrap();
-            let r = plan.answer(plan.trips(&s.app).unwrap(), Vec::new());
+            let r = plan.whole(&s.app).unwrap();
             let choice = r.choice.unwrap();
             let trips = |j: &pb::Journey| {
                 let ride = |l: &pb::Leg| match l.kind.as_ref()? {

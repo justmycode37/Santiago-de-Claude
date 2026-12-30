@@ -622,6 +622,63 @@ fn proximity_bbox_resolve_reverse_cache_and_edge_cases() {
             && SearchIndex::default().reverse(bern).is_none()
     );
 }
+fn category_tiles(ix: &SearchIndex) -> (kante_search::near::NearPlaces, std::sync::Arc<kante_core::Ground>) {
+    let catalog = ix.near(|_, _| Ok(())).unwrap();
+    let mut data = Vec::new();
+    ix.kinds(&catalog, |name, tile| {
+        data.push((name.to_owned(), tile));
+        Ok(())
+    })
+    .unwrap();
+    let ground = std::sync::Arc::new(kante_core::Ground::new([]));
+    let mut places = kante_search::near::NearPlaces::new(catalog, ground.clone());
+    for (name, tile) in data.into_iter().rev() {
+        places.add_kinds(&name, tile).unwrap();
+    }
+    (places, ground)
+}
+
+#[test]
+fn category_tiles_match_the_whole_index_including_extra_tags_and_unnamed_places() {
+    let (ix, bern) = (world(), ll(BERN.0, BERN.1));
+    let (local, ground) = category_tiles(&ix);
+    for tags in [
+        &["amenity:restaurant"][..],
+        &["tourism:hotel"],
+        &["amenity:pharmacy", "shop:chemist"],
+        &["amenity:atm", "amenity:toilets"],
+        &["amenity:parking"],
+        &["tourism:hotel", "amenity:restaurant", "tourism:hotel"],
+    ] {
+        for within in [None, Some(BBox::around(bern, 480.0))] {
+            for q in ["", "ubs", "pizza", "pizz", "da", "noyer", "japanisch", "nothing"] {
+                for (limit, named) in [(1, 0), (2, 5), (10, 0)] {
+                    let full = ix.search_tags_named(tags, q, bern, within, 1500., limit, named);
+                    let tiled = local.search_tags_named(tags, q, bern, within, 1500., limit, named);
+                    assert_eq!(tiled, full, "{tags:?} {q} {within:?}");
+                    assert!(ground.take().is_empty());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_wide_category_search_declines_before_asking_for_tiles() {
+    let mut raw = RawData::default();
+    for n in 1..=14 {
+        raw.add_poi("Foo", "", "Cafe", 20, CLASS_POI, "", "", ll(46.0 + n as f64 * 0.06, 7.5), n);
+        raw.add_poi_tags("amenity:cafe", 1);
+    }
+    let ix = build_from_raw(&Timetable::default(), &raw);
+    let catalog = ix.near(|_, _| Ok(())).unwrap();
+    let ground = std::sync::Arc::new(kante_core::Ground::new([]));
+    let local = kante_search::near::NearPlaces::new(catalog, ground.clone());
+    let wide = BBox::from_deg(45.9, 7., 47.0, 8.);
+    assert!(local.search_tags_named(&["amenity:cafe"], "", ll(46.3, 7.5), Some(wide), 1500., 10, 0).is_empty());
+    assert_eq!(ground.take(), [kante_search::near::OUTSIDE_COVERAGE]);
+}
+
 #[test]
 fn cuisines_details_tags_prominence_and_east_world() {
     let (ix, bern, zurich) = (world(), ll(BERN.0, BERN.1), ll(ZURICH.0, ZURICH.1));
@@ -849,6 +906,9 @@ fn special_scenarios() {
     );
     let ix = build_from_raw(&tt, &raw);
     let atm = |limit, named| ix.search_tags_named(&["amenity:atm"], "", bern, None, 1500.0, limit, named);
+    let (tiles, ground) = category_tiles(&ix);
+    assert_eq!(tiles.search_tags_named(&["amenity:atm"], "", bern, None, 1500., 3, 2), atm(3, 2));
+    assert!(ground.take().is_empty());
     assert!(
         atm(3, 0).len() == 3
             && atm(3, 0).iter().all(|h| h.name == "Cash machine")

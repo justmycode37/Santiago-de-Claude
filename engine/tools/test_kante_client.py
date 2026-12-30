@@ -1,6 +1,7 @@
 """Offline tests for kante_client.py and forecast_error.py: python3 -I engine/tools/test_kante_client.py"""
 
-import io, json, struct, sys
+import base64, io, json, os, struct, sys, tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -28,7 +29,7 @@ frame = lambda flag, body: struct.pack(">BI", flag, len(body)) + body
 
 def check_err(body, headers, cls, code, what, msg=None):
     try:
-        list(K.Engine._answers(Answer(body, headers), cls))
+        K.Engine._answer(Answer(body, headers), cls)
         check(False, what)
     except K.KanteError as e:
         check(e.code == code and (msg is None or e.message == msg), what)
@@ -95,11 +96,7 @@ for ok, what in (
     (K.as_dict(pb.HopWay(path="_p~iF~ps|U"))["path"] == [{"lat": 38.5, "lon": -120.2}], "a hop's way at precision 5"),
     ("path" not in K.as_dict(pb.HopWay()), "a hop without a way has no path (not an empty one)"),
     (K.as_dict(pb.HopWay(path=""))["path"] == [], "a hop's way sent empty is an empty path"),
-    (
-        list(K.Engine._answers(Answer(b"", {"grpc-status": "0"}), pb.VehiclesResponse)) == [],
-        "trailers-only OK: no answers, no error",
-    ),
-    ([a.valid_to for a in K.Engine._answers(Answer(body, {}), pb.Meta)] == ["x"], "a message, then the trailers"),
+    (K.Engine._answer(Answer(body, {}), pb.Meta).valid_to == "x", "a message, then the trailers"),
     (t.line.mode == 0 and t.calls[0].aimed_arr == 10, "forecast_error: an old trip without a mode"),
 ):
     check(ok, what)
@@ -111,6 +108,109 @@ check_err(
     "a trailers-only error is raised",
     "no such",
 )
-check_err(frame(1, b""), {}, pb.Meta, "INTERNAL", "a compressed frame is refused")
+check_err(frame(1, b""), {}, pb.Meta, "DATA_LOSS", "a compressed frame is refused")
+check_err(b"", {"grpc-status": "0"}, pb.Meta, "DATA_LOSS", "a unary request requires a message")
+check_err(frame(0, b"") + body, {}, pb.Meta, "DATA_LOSS", "a duplicate unary result is rejected")
+check_err(body + frame(0, b""), {}, pb.Meta, "DATA_LOSS", "a message after the trailers is rejected")
+check_err(frame(0, b"") + frame(128, b"grpc-status: 5"), {}, pb.Meta, "NOT_FOUND", "final errors win")
+
+
+def expect_error(code, call):
+    try:
+        call()
+    except K.KanteError as e:
+        check(e.code == code, f"expected {code}, got {e.code}")
+    else:
+        check(False, f"missing {code}")
+
+
+# Run the real Node pipe and local session adapter with a fixture in place of the generated WASM
+# bindings. The schema check runs before WASM is built. Fail on any Python or Node HTTP attempt.
+with tempfile.TemporaryDirectory() as tmp:
+    folder = Path(tmp)
+    (folder / "package.json").write_text('{"type":"module"}')
+    (folder / "kante_client_bg.wasm").touch()
+    (folder / "kante_client.js").write_text(r"""
+import { appendFileSync, existsSync } from 'node:fs';
+const record = (row) => appendFileSync(new URL('./calls', import.meta.url), JSON.stringify(row) + '\n');
+export default () => ({ memory: { buffer: new Uint8Array() } });
+export class Session {
+    front() { this.reply = { kind: existsSync(new URL('./fail', import.meta.url)) ? 'closed' : 'open' }; }
+    ask(id, method, bytes, alone) {
+        const body = Buffer.from(bytes);
+        record([method, body.toString('base64'), alone]);
+        const status = body.subarray(2).toString();
+        if (status === 'timeout') return;
+        if (status === 'exit') process.exit(1);
+        this.reply = ['NotFound', 'InvalidArgument', 'OutOfRange'].includes(status)
+            ? { id, kind: 'refused', code: status, text: 'fixture' }
+            : status === 'none' ? { id, kind: 'none' }
+            : { id, kind: 'done', data: status === 'bad' ? Uint8Array.of(255) : new Uint8Array() };
+    }
+    next() {
+        const task = this.reply ?? { kind: 'wait' };
+        this.reply = null;
+        return { ...task, free() {} };
+    }
+    free() { record('closed'); }
+}
+""")
+    guard = folder / "no-http.mjs"
+    guard.write_text("globalThis.fetch = () => process.exit(91);")
+    source = f"https://example.invalid,{folder}"
+    with (
+        patch.dict(os.environ, {"NODE_OPTIONS": f"--import={guard.as_uri()}"}),
+        patch("urllib.request.urlopen", side_effect=AssertionError("unexpected HTTP")),
+        K.Engine(source, timeout=5) as engine,
+    ):
+        expected = []
+        for method in K.LOCAL.methods:
+            request = getattr(pb, method.input_type.name)()
+            reply = getattr(engine, K._snake(method.name))(request)
+            expected.append([method.name, "", True])
+            check(reply.DESCRIPTOR is method.output_type, f"{method.name} uses the local worker")
+        engine.ask("Search", {"q": "Bern"})
+        query_bytes = pb.SearchRequest(q="Bern").SerializeToString()
+        expected.append(["Search", base64.b64encode(query_bytes).decode(), True])
+        records = folder / "calls"
+        check([json.loads(line) for line in records.read_text().splitlines()] == expected, "method names and requests")
+        for text, code in (
+            ("NotFound", "NOT_FOUND"),
+            ("InvalidArgument", "INVALID_ARGUMENT"),
+            ("OutOfRange", "OUT_OF_RANGE"),
+            ("none", "UNAVAILABLE"),
+            ("bad", "DATA_LOSS"),
+        ):
+            expect_error(code, lambda: engine.search(q=text))
+        expect_error("UNIMPLEMENTED", lambda: engine.ask("Unknown", {}))
+        expect_error("INVALID_ARGUMENT", lambda: engine.get_meta(pb.SearchRequest(q="Bern")))
+        worker = engine._worker
+        with engine._lock:
+            expect_error("DEADLINE_EXCEEDED", lambda: engine.ask("Search", {}, timeout=0.01))
+        check(worker.poll() is None, "a queued timeout cannot terminate another request")
+        expect_error("DEADLINE_EXCEEDED", lambda: engine.ask("Search", {"q": "timeout"}, timeout=0.2))
+        check(worker.poll() is not None and worker.stdout.closed, "deadline reaps the process and closes the pipe")
+        expect_error("UNAVAILABLE", lambda: engine.search(q="exit"))
+        check(engine._worker is None, "failed session is discarded")
+        with patch("subprocess.Popen", side_effect=FileNotFoundError):
+            expect_error("UNAVAILABLE", lambda: engine.search(q="missing"))
+        (folder / "fail").touch()
+        expect_error("UNAVAILABLE", lambda: engine.search(q="missing release"))
+        check(engine._worker is None, "failed startup closes the input pipe")
+        (folder / "fail").unlink()
+        check(engine.search(q="retry") == pb.SearchResponse(), "retry starts a fresh local session")
+        worker = engine._worker
+    check(worker.poll() == 0 and worker.stdout.closed and records.read_text().endswith('"closed"\n'), "clean shutdown")
+
+with K.Engine("https://example.invalid") as engine, patch("urllib.request.urlopen") as send:
+    for method in K.SERVICE.methods:
+        send.return_value = Answer(frame(0, b"") + frame(128, b"grpc-status: 0"), {})
+        getattr(engine, K._snake(method.name))()
+    check(
+        sorted(c.args[0].full_url for c in send.call_args_list)
+        == ["https://example.invalid/kante.v1.Engine/" + name for name in ("GetFormation", "GetMeta")]
+        and engine._worker is None,
+        "metadata and coach formations are the only remote methods",
+    )
 print(f"\n{'all ok' if not failed else f'{failed} failed'}")
 sys.exit(1 if failed else 0)

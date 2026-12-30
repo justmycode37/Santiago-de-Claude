@@ -15,7 +15,8 @@ use std::sync::{
 pub fn pack(
     app: &kante_answer::App,
     links: &LinkData,
-    index: Option<&kante_search::SearchIndex>,
+    index: &kante_search::SearchIndex,
+    metadata: &kante_answer::pb::Meta,
     stamp: u64,
     out: &Path,
 ) -> Result<()> {
@@ -25,6 +26,9 @@ pub fn pack(
     // Of the data, not of the moment: the same data makes the same files.
     let release = [
         crate::FORMAT.into(),
+        // Include every index revision in the immutable file URLs.
+        0x6b696e647301, // kinds v1
+        0x7479706501,   // typeahead v1
         stamp,
         links.graph,
         links.slopes,
@@ -55,38 +59,32 @@ pub fn pack(
     for (name, paths) in [("few", &app.fp_few), ("step-free", &app.fp_step_free)] {
         save(&format!("footpaths/{name}"), file::write(release, |w| base::put_footpaths(w, paths))?)?;
     }
-    let shapes = app.shapes.as_ref();
-    if let Some(s) = shapes {
-        s.blocks()
-            .enumerate()
-            .collect::<Vec<_>>()
-            .par_iter()
-            .try_for_each(|(i, b)| save(&format!("shapes/{i}"), file::write_one(release, b)?))?;
+    let shapes = app.shapes.as_ref().context("no shapes")?;
+    shapes
+        .blocks()
+        .enumerate()
+        .collect::<Vec<_>>()
+        .par_iter()
+        .try_for_each(|(i, b)| save(&format!("shapes/{i}"), file::write_one(release, b)?))?;
+    let queue = Mutex::new(Vec::new());
+    let near = index.near(|name, near| {
+        queue.lock().unwrap().push((name.to_owned(), file::write_one(release, near)?));
+        Ok(())
+    })?;
+    for (name, data) in queue.into_inner().unwrap() {
+        save(&name, data)?;
     }
-    let near = index
-        .map(|ix| {
-            let queue = Mutex::new(Vec::new());
-            let c = ix.near(|name, near| {
-                queue.lock().unwrap().push((name.to_owned(), file::write_one(release, near)?));
-                Ok(())
-            })?;
-            for (name, data) in queue.into_inner().unwrap() {
-                save(&name, data)?;
-            }
-            anyhow::Ok(c)
-        })
-        .transpose()?;
-    let text = index
-        .map(|ix| ix.shards(tt, |key, shard| save(&format!("search/{key}"), file::write_one(release, shard)?)))
-        .transpose()?;
+    index.kinds(&near, |name, tile| save(name, file::write_one(release, &tile)?))?;
+    let mut text = index.shards(tt, |key, shard| save(&format!("search/{key}"), file::write_one(release, shard)?))?;
+    crate::suggest::build(app, index, &mut text, |name, page| save(name, file::write_one(release, page)?))?;
     let map = base::Map {
         cells,
         lifts: walk.lifts(),
         walk_bbox: app.walk_bbox,
         walks_abroad: app.walks_abroad,
         trips,
-        near,
-        text,
+        near: Some(near),
+        text: Some(text),
     };
     save(
         "base",
@@ -95,7 +93,7 @@ pub fn pack(
             base::put_timetable(w, tt)?;
             base::put_links(w, links)?;
             base::put_footpaths(w, &app.fp_normal)?;
-            base::put_shapes(w, shapes.unwrap_or(&Default::default()))
+            base::put_shapes(w, shapes)
         })?,
     )?;
     let total = AtomicU64::new(0);
@@ -104,8 +102,11 @@ pub fn pack(
         eprintln!("{name:>10}: {n:>6} files, {:>7.1} MB", bytes as f64 / 1e6);
     }
     let release = format!("{release:016x}");
-    std::fs::write(out.join("release.json"), format!("{{\"format\":{},\"release\":\"{release}\",\"trips\":\"{trips:016x}\",\"feed\":{:?},\"from\":\"{}\",\"to\":\"{}\"}}\n",
+    std::fs::write(dir.join("meta.pb"), prost::Message::encode_to_vec(metadata))?;
+    let staging = out.join("release.json.part");
+    std::fs::write(&staging, format!("{{\"format\":{},\"release\":\"{release}\",\"trips\":\"{trips:016x}\",\"feed\":{:?},\"from\":\"{}\",\"to\":\"{}\"}}\n",
         crate::FORMAT, tt.feed_version, time::fmt_date(tt.start_date), time::fmt_date(tt.end_date())))?;
+    std::fs::rename(staging, out.join("release.json"))?;
     eprintln!("release {release}, {:.1} MB", total.load(Relaxed) as f64 / 1e6);
     Ok(())
 }

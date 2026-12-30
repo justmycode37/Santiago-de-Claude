@@ -7,9 +7,8 @@ for _ in $(seq 1 ${KANTE_CHECK_TRIES:-80}); do
   meta=$(./kante probe --url "$url" --meta 2>/dev/null)
   trips=$(field trips <<<"$meta") doors=$(field doors <<<"$meta") slopes=$(field sloped_edges <<<"$meta")
   if [[ $(field commit <<<"$meta") == "$want" ]] && ((${trips:-0} > 0 && ${doors:-0} > 0 && ${slopes:-0} > 0)) && field features <<<"$meta" | grep -q search-tags; then
-    found=$(./kante probe --url "$url" --search Bern 2>/dev/null | field results)
     files=$(curl -fsS -m 5 "$url/client/release.json" | sed -n 's/.*"release":"\([0-9a-f]*\)".*/\1/p')
-    ((${found:-0} > 0)) && [[ -n $files ]] && curl -fsSI -m 5 -o /dev/null "$url/client/$files/base.bin" && exit 0
+    [[ -n $files ]] && curl -fsSI -m 5 -o /dev/null "$url/client/$files/base.bin" && exit 0
   fi
   sleep 2
 done

@@ -2112,7 +2112,13 @@ pub(crate) mod net {
                 (None, Some(n)) => rough.insert(e.a, n).is_none(),
                 _ => false,
             };
-            while chain.iter().fold(false, |more, e| spread(&mut rough, e) || more) {}
+            let mut changed = true;
+            while changed {
+                changed = false;
+                for edge in chain.iter() {
+                    changed |= spread(&mut rough, edge);
+                }
+            }
             let next: Vec<_> = g
                 .edges
                 .iter()

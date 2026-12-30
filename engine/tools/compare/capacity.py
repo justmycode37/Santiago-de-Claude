@@ -1,57 +1,22 @@
 #!/usr/bin/env python3
-"""One steady rate against a local Kante server, with 100 simulated clients."""
+"""Steady request load against one local Kante session."""
 
 import argparse
-import io
 import json
 import random
-import struct
 import sys
-import threading
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
-from http.client import HTTPConnection, HTTPException
 from math import ceil
 from pathlib import Path
 from time import perf_counter, sleep
 
-from google.protobuf.message import DecodeError
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from kante_client import AGENT, SERVICE, Engine, KanteError, message, pb
+from kante_client import Engine, KanteError, message, pb
 
 MIX = ['Plan'] * 2 + ['Search'] * 8 + ['Departures'] * 5 + ['Refresh'] * 5
 DEADLINE = 5
-LOCAL = threading.local()
-
-
-def connect(port):
-    LOCAL.conn = HTTPConnection('127.0.0.1', port, timeout=DEADLINE)
-
-
-def ask(method, request, index):
-    data = request.SerializeToString()
-    headers = {
-        'Content-Type': 'application/grpc-web+proto',
-        'X-Grpc-Web': '1',
-        'User-Agent': AGENT,
-        'X-Forwarded-For': f'192.0.2.{1 + index % 100}',
-    }
-    conn = LOCAL.conn
-    try:
-        conn.request('POST', f'/kante.v1.Engine/{method}', struct.pack('>BI', 0, len(data)) + data, headers)
-        with conn.getresponse() as response:
-            # Drain the HTTP body (including chunk framing) before reusing the connection.
-            body = io.BytesIO(response.read())
-            body.headers = response.headers
-            if response.status != 200 and 'grpc-status' not in response.headers:
-                raise KanteError(f'HTTP_{response.status}')
-    except (OSError, HTTPException) as e:
-        conn.close()
-        raise KanteError(type(e).__name__) from e
-    cls = getattr(pb, SERVICE.methods_by_name[method].output_type.name)
-    return Engine._first(Engine._answers(body, cls), method)
 
 
 def hold(journey):
@@ -80,7 +45,8 @@ def hold(journey):
     return pb.RefreshRequest(journeys=[held], t=journey.dep)
 
 
-def fixtures(meta, rng):
+def fixtures(engine, rng):
+    meta = engine.get_meta()
     if meta.realtime.enabled:
         sys.exit('Use a separate local engine without live feeds')
     # Preserve the Thursday sample, moving by whole weeks for newer timetables.
@@ -110,7 +76,7 @@ def fixtures(meta, rng):
         for req in rng.sample(candidates[method], 100):
             setup[method] += 1
             try:
-                answer = ask(method, req, setup[method])
+                answer = engine.call(method, req)
             except KanteError as e:
                 if e.code not in ('INVALID_ARGUMENT', 'NOT_FOUND'):
                     raise
@@ -135,13 +101,13 @@ def fixtures(meta, rng):
     }
 
 
-def measure(method, request, index, due):
+def measure(engine, method, request, due):
     lag = perf_counter() - due
     error = plan_ms = None
     try:
         if lag >= DEADLINE:
             raise KanteError('EXPIRED_BEFORE_SEND')
-        result = ask(method, request, index)
+        result = engine.call(method, request, timeout=DEADLINE - lag)
         if method == 'Plan':
             if not result.journeys:
                 raise KanteError('EMPTY_PLAN')
@@ -161,8 +127,6 @@ def measure(method, request, index, due):
                 raise KanteError('INVALID_REFRESH')
     except KanteError as e:
         error = e.code
-    except DecodeError:
-        error = 'DECODE_ERROR'
     return perf_counter() - due, lag, error, plan_ms
 
 
@@ -183,14 +147,14 @@ def summary(rows):
         **({'plan_took_p95_ms': p95(plans), 'outside_plan_p95_ms': p95(outside)} if plans else {}),
         'errors': sum(errors.values()),
         'codes': errors,
-        'deadlines': sum(t >= DEADLINE or code in ('TimeoutError', 'DEADLINE_EXCEEDED') for t, _, code, _ in rows),
+        'deadlines': sum(t >= DEADLINE or code == 'DEADLINE_EXCEEDED' for t, _, code, _ in rows),
     }
 
 
-def run(args, requests):
+def run(engine, args, requests):
     warmup = 5 * args.rate
     samples = defaultdict(list)
-    with ThreadPoolExecutor(64, initializer=connect, initargs=(args.port,)) as pool:
+    with ThreadPoolExecutor(64) as pool:
         start = perf_counter()
         for i in range(warmup + args.rate * args.duration):
             # Restart the seeded sequence at the measurement boundary without draining the warm-up.
@@ -205,7 +169,7 @@ def run(args, requests):
             if (delay := due - perf_counter()) > 0:
                 sleep(delay)
             key = 'warmup' if i < warmup else method
-            samples[key].append(pool.submit(measure, method, request, i, due))
+            samples[key].append(pool.submit(measure, engine, method, request, due))
     return {k: summary([f.result() for f in jobs]) for k, jobs in samples.items()}
 
 
@@ -220,14 +184,12 @@ def main():
         parser.error('expected port 1–65535, rate 1–1000 and duration 1–60')
     if args.rate * args.duration % len(MIX):
         parser.error('rate × duration must be a multiple of 20 for the exact mix')
-    connect(args.port)
-    try:
-        requests, setup = fixtures(ask('GetMeta', pb.MetaRequest(), 0), random.Random(args.seed))
-    except KanteError as e:
-        sys.exit(f'Setup failed: {e}')
-    finally:
-        LOCAL.conn.close()
-    results = run(args, requests)
+    with Engine(f'http://127.0.0.1:{args.port}', timeout=DEADLINE) as engine:
+        try:
+            requests, setup = fixtures(engine, random.Random(args.seed))
+        except KanteError as e:
+            sys.exit(f'Setup failed: {e}')
+        results = run(engine, args, requests)
     measured = sum(stats['count'] for name, stats in results.items() if name != 'warmup')
     print(json.dumps(dict(**vars(args), deadline_s=DEADLINE, setup=setup, measured=measured, **results), indent=2))
 

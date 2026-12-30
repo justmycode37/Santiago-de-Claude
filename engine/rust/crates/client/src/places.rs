@@ -15,6 +15,7 @@ pub struct Text {
     parts: HashMap<u32, Vec<u8>>,
     now: Option<(Vec<u32>, LocalIndex)>,
     release: u64,
+    suggestions: crate::suggest::Cache,
 }
 #[derive(Default)]
 pub struct Parts {
@@ -32,12 +33,28 @@ impl Local {
     pub fn new(near: Option<NearCatalog>, text: Option<Catalog>, ground: Arc<Ground>, release: u64) -> Local {
         let near = near.map(|c| NearPlaces::new(c, ground.clone()));
         let sources = near.as_ref().map(|n| n.sources().to_vec()).unwrap_or_default();
-        let text = text.map(|catalog| Text { catalog, parts: HashMap::new(), now: None, release });
+        let text = text.map(|catalog| Text {
+            catalog,
+            parts: HashMap::new(),
+            now: None,
+            release,
+            suggestions: Default::default(),
+        });
         Local { parts: Arc::new(RwLock::new(Parts { near, text })), sources: Arc::new(sources), ground }
+    }
+    pub fn suggest(&self, req: kante_answer::pb::SearchRequest) -> anyhow::Result<crate::Answer> {
+        let parts = self.parts.read().unwrap();
+        let Some(text) = &parts.text else { return Ok(crate::suggest::miss()) };
+        text.suggestions.answer(&text.catalog, req)
     }
     pub fn add(&self, file: &str, data: &[u8], release: u64) -> anyhow::Result<()> {
         let mut p = self.parts.write().unwrap();
+        if file.starts_with("suggest/") {
+            let text = p.text.as_mut().ok_or_else(|| anyhow::anyhow!("no text catalog"))?;
+            return text.suggestions.add(file, file::read_one(data, release)?, &text.catalog);
+        }
         match (file.strip_prefix("search/").and_then(|k| k.parse().ok()), p.near.as_mut()) {
+            (None, Some(near)) if file.starts_with("kinds/") => near.add_kinds(file, file::read_one(data, release)?)?,
             (None, Some(near)) => near.add(file, file::read_one(data, release)?),
             (Some(key), _) => {
                 if let Some(t) = &mut p.text {
@@ -51,8 +68,13 @@ impl Local {
     }
     /// The names of the last search, put together: quickly done again.
     pub fn rest(&self) {
-        if let Some(t) = &mut self.parts.write().unwrap().text {
+        let mut parts = self.parts.write().unwrap();
+        if let Some(near) = &mut parts.near {
+            near.rest_kinds();
+        }
+        if let Some(t) = &mut parts.text {
             t.now = None;
+            t.suggestions = Default::default();
         }
     }
     /// Between two questions.
@@ -86,22 +108,27 @@ impl Places for Local {
                 .collect::<anyhow::Result<Vec<_>>>();
             t.now = parts.and_then(|parts| t.catalog.assemble(parts)).ok().map(|ix| (keys, ix));
             if t.now.is_none() {
-                self.ground.want(kante_search::near::ELSEWHERE.into());
+                self.ground.want(kante_search::near::OUTSIDE_COVERAGE.into());
             }
         }
         t.now.as_ref().map(|n| n.1.search(q, near, within, limit)).unwrap_or_default()
     }
     fn search_tags_named(
         &self,
-        _: &[&str],
-        _: &str,
-        _: LatLon,
-        _: Option<BBox>,
-        _: f32,
-        _: usize,
-        _: usize,
+        tags: &[&str],
+        q: &str,
+        near: LatLon,
+        within: Option<BBox>,
+        radius_m: f32,
+        limit: usize,
+        named: usize,
     ) -> Vec<Hit> {
-        Vec::new()
+        let parts = self.parts.read().unwrap();
+        let Some(index) = &parts.near else {
+            self.ground.want(kante_search::near::OUTSIDE_COVERAGE.into());
+            return Vec::new();
+        };
+        index.search_tags_named(tags, q, near, within, radius_m, limit, named)
     }
     fn resolve(&self, id: &str, near: Option<LatLon>) -> Option<Hit> {
         self.parts.read().unwrap().near.as_ref()?.resolve(id, near)
@@ -110,7 +137,8 @@ impl Places for Local {
         self.parts.read().unwrap().near.as_ref()?.reverse(pos)
     }
     fn has_tags(&self) -> bool {
-        false
+        // A missing optional tile is a miss. Never return a partial list.
+        true
     }
     fn sources(&self) -> &[String] {
         &self.sources

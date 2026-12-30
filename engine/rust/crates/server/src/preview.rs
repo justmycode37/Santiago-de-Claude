@@ -163,7 +163,7 @@ fn picture_for(app: &App, key: &str) -> Option<Vec<u8>> {
 }
 
 async fn page(State(app): State<Arc<App>>, Path(key): Path<String>) -> Response {
-    let slots = app.plan_slots.clone();
+    let slots = app.preview_slots.clone();
     if let Some(key) = key.strip_suffix(".png").map(str::to_owned) {
         return match crate::liveapi::run_heavy(&slots, move || picture_for(&app, &key)).await {
             Some(Some(png)) => {

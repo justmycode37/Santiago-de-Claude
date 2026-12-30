@@ -1,12 +1,10 @@
-// node delays.mjs URL OUT [hours] [seed]: a SIRI-ET feed of made-up delays, cancellations, skipped stops, changed platforms
-// and extra trips for the day the comparisons ask about, from the timetable of the engine at URL. For KANTE_RT_FILE.
-import { createClient } from '@connectrpc/connect';
-import { createGrpcWebTransport } from '@connectrpc/connect-web';
+// node delays.mjs FILES[,WASM[,LIVE]] OUT [hours] [seed]
+// A synthetic SIRI-ET overlay from local timetable queries, for KANTE_RT_FILE.
+import { client } from './local.mjs';
 import { writeFile } from 'node:fs/promises';
-import { Engine } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
 import { rng, TOWNS } from './cases.mjs';
-const [url, out, hours = '20', seed = '1'] = process.argv.slice(2);
-const c = createClient(Engine, createGrpcWebTransport({ baseUrl: url, useBinaryFormat: true }));
+const [source, out, hours = '20', seed = '1'] = process.argv.slice(2);
+const c = client(source);
 const r = rng(+seed),
   base = Date.parse(`${process.env.DAY ?? '2027-01-11'}T00:00:00+01:00`) / 1000;
 const pool = async (list, f) => {
@@ -97,3 +95,4 @@ await writeFile(
   `<Siri><ServiceDelivery><ResponseTimestamp>${iso(now)}</ResponseTimestamp>${parts.sort().join('')}</ServiceDelivery></Siri>`,
 );
 console.log(keys.length, 'trips', JSON.stringify(kinds));
+c.close();

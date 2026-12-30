@@ -18,22 +18,10 @@ fn late_min(live: bool, at: Option<u32>, aimed: Option<u32>) -> Option<i32> {
     i32::try_from(i64::from(at / 60) - i64::from(aimed / 60)).ok()
 }
 
-/// The platform without its sectors and without a word before it: "Gleis 7AB" is "7".
-fn platform_key(label: &str) -> String {
-    const WORDS: [&str; 8] = ["GLEIS", "GL.", "KANTE", "QUAI", "VOIE", "BINARIO", "STEG", "PERRON"];
-    let label = label.trim().to_uppercase();
-    let label = WORDS.iter().find_map(|w| label.strip_prefix(w)).unwrap_or(&label).trim();
-    let digits = label.len() - label.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    if digits > 0 {
-        return label[..digits].to_string();
-    }
-    label.chars().filter(char::is_ascii_alphanumeric).collect()
-}
-
 fn moved_from(c: &pb::StopCall) -> Option<String> {
     let was = c.planned_label.as_ref().filter(|p| !p.is_empty())?;
     let now = c.quay.as_ref().map_or("", |q| q.label.as_str());
-    (platform_key(was) != platform_key(now)).then(|| was.clone())
+    kante_ways::identity::platform_changed(was, now).then(|| was.clone())
 }
 
 /// `known`: the ride runs. Of one that does not, a stop has nothing to say.
@@ -498,8 +486,8 @@ mod tests {
         assert_eq!(level(&from("4", "7")), Missed);
         assert_eq!(level(&from("4AB", "4CD")), Tight);
         assert_eq!(level(&from("", "7")), Tight, "none was planned");
-        assert_eq!(platform_key("Gleis 7 AB"), "7");
-        assert_eq!(platform_key("Kante b"), "B");
+        assert_eq!(kante_ways::platform_key("Gleis 7 AB"), "7");
+        assert_eq!(kante_ways::platform_key("Kante b"), "B");
     }
 
     #[test]

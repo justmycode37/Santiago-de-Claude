@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Unified Kante evaluation CLI: diff | audit | same | requests | fastest | regressions | outside | refwalks."""
 
-import argparse, bisect, concurrent.futures as cf, csv, datetime as dt, functools, glob, gzip, http.client, importlib.util
-import io, json, math, os, random, re, statistics, struct, subprocess, sys, threading, time, unicodedata, urllib.parse, urllib.request, zipfile, zoneinfo
+import argparse, bisect, concurrent.futures as cf, csv, datetime as dt, functools, glob, gzip, importlib.util
+import io, json, math, os, random, re, statistics, subprocess, sys, threading, time, unicodedata, urllib.parse, urllib.request, zipfile, zoneinfo
 from collections import Counter, defaultdict
+from contextlib import ExitStack
 from multiprocessing import Pool
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from kante_client import AGENT, SERVICE, Engine, KanteError, as_dict, flat_walk, lonlat, message, pb, to_json  # noqa: E402
+from kante_client import METHODS, Engine, KanteError, flat_walk, lonlat  # noqa: E402
 
 LIMITS, DAY0, DAY_SAME = [5, 10, 20], 1795474800, 1796857200
 PROFILES = {
@@ -98,12 +99,22 @@ zurich_ts = lambda s: int(dt.datetime.fromisoformat(s).replace(tzinfo=zoneinfo.Z
 zurich_hm = lambda t: dt.datetime.fromtimestamp(t, zoneinfo.ZoneInfo('Europe/Zurich')).strftime('%a %H:%M')
 
 
+ENGINE_LOCK = threading.Lock()
+
+
+def engine_for(base):
+    with ENGINE_LOCK:
+        if base not in ENGINES:
+            ENGINES[base] = Engine(base)
+        return ENGINES[base]
+
+
 def post(base, method, body, timeout=60):
-    kante, t = ENGINES.setdefault(base, Engine(base)), time.perf_counter()
+    kante, t = engine_for(base), time.perf_counter()
     try:
         return 'OK', kante.ask(method, body, timeout), time.perf_counter() - t
     except Exception as e:
-        code = (0 if e.code == 'UNAVAILABLE' else e.code) if isinstance(e, KanteError) else 0
+        code = e.code if isinstance(e, KanteError) else 'UNKNOWN'
         msg = str(e) if isinstance(e, KanteError) else f'{type(e).__name__}: {e}'
         return code, {'error': msg[:300]}, time.perf_counter() - t
 
@@ -114,10 +125,15 @@ ask_both = lambda a, b, method, body, to=60: [post_ans(e, method, body, to)[0] f
 
 def pool_map(pool, fn, items, log_every=20000):
     out, futs = [None] * len(items), {pool.submit(fn, it): i for i, it in enumerate(items)}
-    for n, f in enumerate(cf.as_completed(futs)):
-        out[futs[f]] = f.result()
-        if log_every and n % log_every == log_every - 1:
-            print(f'  {n + 1}/{len(items)}', file=sys.stderr)
+    try:
+        for n, f in enumerate(cf.as_completed(futs)):
+            out[futs[f]] = f.result()
+            if log_every and n % log_every == log_every - 1:
+                print(f'  {n + 1}/{len(items)}', file=sys.stderr)
+    except BaseException:
+        for f in futs:
+            f.cancel()
+        raise
     return out
 
 
@@ -391,9 +407,15 @@ def _plan_summary(args, S, jobs, res):
 
 
 def cmd_diff(args):
+    with ExitStack() as resources:
+        return run_diff(args, resources)
+
+
+def run_diff(args, resources):
     out, S, only = Path(args.out), rjson(args.samples), set(args.only.split(','))
     out.mkdir(parents=True, exist_ok=True)
-    pts, wls, trs, pool = S['points'], S['walks'], S['trips'], cf.ThreadPoolExecutor(args.threads)
+    pts, wls, trs = S['points'], S['walks'], S['trips']
+    pool = resources.enter_context(cf.ThreadPoolExecutor(args.threads))
     summary, both = {'samples': Counter(p['kind'] for p in pts)}, lambda m, b, to=60: ask_both(args.a, args.b, m, b, to)
 
     def run_sec(name, jobs, fn, row_fn):
@@ -433,7 +455,8 @@ def cmd_diff(args):
         )
         summary['plans'] = _plan_summary(args, S, jobs, res)
     if 'cost' in only:
-        cp, ms_p = cf.ThreadPoolExecutor(4), lambda xs: [round(pct(xs, 50) * 1e3, 1), round(pct(xs, 95) * 1e3, 1)]
+        cp = resources.enter_context(cf.ThreadPoolExecutor(4))
+        ms_p = lambda xs: [round(pct(xs, 50) * 1e3, 1), round(pct(xs, 95) * 1e3, 1)]
         wr = [{'from': place(w['from']), 'to': place(w['to'])} for w in wls[:2000]]
         pr = [{'from': place(t['from']), 'to': place(t['to']), 'time': DAY0 + 8 * 3600} for t in trs[:400]]
         timed = lambda e, m, rs, to=60: ms_p([x[1] for x in pool_map(cp, lambda b: post_ans(e, m, b, to), rs)])
@@ -457,8 +480,13 @@ AUDIT_NAMES = {
 
 
 def cmd_audit(args):
+    with cf.ThreadPoolExecutor(args.threads) as pool:
+        return run_audit(args, pool)
+
+
+def run_audit(args, pool):
     eng, found, seen, lock, no_stop = args.engine.rstrip('/'), defaultdict(list), {}, threading.Lock(), [0]
-    pool, to = cf.ThreadPoolExecutor(args.threads), args.timeout
+    to = args.timeout
     wkey = lambda p, w: (p, w.get('kind'), json.dumps(w.get('geometry')))
     guessed = lambda w: w.get('approxStart') is not None or w.get('approxEnd') is not None
     unsure = lambda al, leg: any(
@@ -590,11 +618,10 @@ def cmd_audit(args):
         out_ = [v for v in vs if len(seen_) < n and (k := fk(v)) not in seen_ and not seen_.add(k)]
         return out_ + [v for v in vs if v not in out_][: n - len(out_)]
 
-    curl = lambda v: (
-        f"npx -y @bufbuild/buf@1.76.0 curl --schema engine/proto --protocol grpcweb -d "
-        f"'{to_json(message(getattr(pb, m.input_type.name), v['body']), indent=None)}' {eng}/kante.v1.Engine/{v['endpoint']}"
-        if (m := SERVICE.methods_by_name.get(v['endpoint']))
-        else '(no request to replay)'
+    replay = lambda v: (
+        json.dumps({"method": v["endpoint"], "body": v["body"]}, ensure_ascii=False)
+        if v["endpoint"] in METHODS
+        else "(no request to replay)"
     )
     out, t0 = Path(args.out or f'audit-{args.seed}'), time.time()
     out.mkdir(parents=True, exist_ok=True)
@@ -699,7 +726,7 @@ def cmd_audit(args):
                         *(
                             f"   - {v['what']}"
                             + (f" (in {v['answers']} answers)" if v['answers'] > 1 else '')
-                            + f"\n     {curl(v)}"
+                            + f"\n     {replay(v)}"
                             for v in examples(vs)
                         ),
                     )
@@ -711,46 +738,17 @@ def cmd_audit(args):
     sys.exit(1 if any(counts.values()) else 0)
 
 
-_CONNS = threading.local()
-
-
 def _same_call(base, method, body):
-    m = SERVICE.methods_by_name[method]
-    frame = struct.pack('>BI', 0, len(d := message(getattr(pb, m.input_type.name), body).SerializeToString())) + d
-    hdrs = {
-        'Content-Type': 'application/grpc-web+proto',
-        'X-Grpc-Web': '1',
-        'Accept': 'application/grpc-web+proto',
-        'User-Agent': AGENT,
-    }
-    cs = _CONNS.__dict__.setdefault('c', {})
-    for attempt in range(2):
-        try:
-            if base not in cs:
-                u = urllib.parse.urlsplit(base)
-                cs[base] = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=300)
-            t = time.perf_counter()
-            cs[base].request('POST', f'/kante.v1.Engine/{method}', frame, hdrs)
-            r = cs[base].getresponse()
-            raw, secs = r.read(), time.perf_counter() - t
-            break
-        except (http.client.HTTPException, OSError) as e:
-            if old := cs.pop(base, None):
-                old.close()
-            if attempt:
-                return {'error': f'UNAVAILABLE: {e}'}, 0.0
-    hdr = {k.lower(): v for k, v in r.getheaders()}
-    if r.status != 200 and 'grpc-status' not in hdr:
-        return {'error': f'UNAVAILABLE: HTTP {r.status}'}, secs
+    engine = engine_for(base)
+    start = time.perf_counter()
     try:
-        return as_dict(
-            Engine._first(
-                Engine._answers(type('R', (io.BytesIO,), {'headers': hdr})(raw), getattr(pb, m.output_type.name)),
-                method,
-            )
-        ), secs
+        result = engine.ask(method, body, timeout=300)
     except KanteError as e:
-        return {'error': str(e)}, secs
+        # Identical startup failures, timeouts or unreadable replies do not establish parity.
+        if e.code not in ('INVALID_ARGUMENT', 'NOT_FOUND', 'FAILED_PRECONDITION', 'OUT_OF_RANGE'):
+            raise
+        result = {'error': str(e)}
+    return result, time.perf_counter() - start
 
 
 def _diff(a, b, path='', out=None):
@@ -1178,7 +1176,7 @@ def cmd_fastest(args):
     def ask_engine(q, at=None):
         ref, t0 = (lambda e: {'pos': pos_of(e)} if q.get('points') else {'id': e['kid']}), time.time()
         try:
-            d = Engine(args.engine, agent='kante-fastest').ask(
+            d = engine_for(args.engine).ask(
                 'Plan',
                 {'from': ref(q['from']), 'to': ref(q['to']), 'time': at or zurich_ts(q['when']), 'options': options},
             )
@@ -1749,7 +1747,7 @@ def cmd_sample(a):
     cache = Path(a.out).with_suffix('.addresses.json.gz')
     addr = rjson(cache) if cache.exists() else (wjson(cache, v := load_addresses(a.data)), v)[1]
     print({c: {k: len(v) for k, v in d.items()} for c, d in addr.items()}, file=sys.stderr)
-    trips, engine = sample_trips(addr, a.trips, a.days.split(','), random.Random(a.seed)), Engine(a.engine)
+    trips, engine = sample_trips(addr, a.trips, a.days.split(','), random.Random(a.seed)), engine_for(a.engine)
     with gzip.open(a.out, 'wt') as out, cf.ThreadPoolExecutor(a.workers) as ex:
         for done, rec in enumerate(ex.map(lambda t: plan_trip(engine, t), trips), 1):
             out.write(json.dumps(rec, separators=(',', ':')) + '\n')
@@ -2640,6 +2638,17 @@ def cmd_score(args):
 
 
 def main():
+    try:
+        dispatch()
+    except KanteError as e:
+        sys.exit(str(e))
+    finally:
+        for engine in ENGINES.values():
+            engine.close()
+        ENGINES.clear()
+
+
+def dispatch():
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest='cmd', required=True)
 

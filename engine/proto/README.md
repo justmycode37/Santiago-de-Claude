@@ -3,7 +3,7 @@
 The engine's API, as one schema: [`kante/v1/engine.proto`](kante/v1/engine.proto). It is the source of truth for every
 call the app and the scripts make to the engine; its header says the conventions (times, coordinates, errors).
 
-The engine serves it over gRPC and gRPC-Web (for browsers) on its one port, beside the app's files.
+Only `Engine.GetMeta` and `Engine.GetFormation` are registered with gRPC and gRPC-Web. `LocalEngine` describes the in-process methods for native and WebAssembly adapters. Registering a network route for any of them would expose private queries. The server test exercises both service paths.
 
 ## Code from the schema
 
@@ -16,10 +16,7 @@ The engine serves it over gRPC and gRPC-Web (for browsers) on its one port, besi
 `npm run proto` makes both checked-in sets. Change the schema, run it, and commit what it changed: CI
 (`.github/workflows/engine.yml`) fails when the checked-in code is not what the schema makes.
 
-The app calls the engine through `apps/web/src/engine.ts` (Connect, gRPC-Web, binary), with the types re-exported and the
-app's helpers in `apps/web/src/kante-api.ts`. The Python scripts call it through
-[`engine/tools/kante_client.py`](../tools/kante_client.py) (gRPC-Web over the standard library; the messages, or a
-dict view for scripts that keep answers as JSON).
+The browser runs queries in a WebAssembly worker. [Python tools](../tools/kante_client.py) run a local Node process using the same program. Build it with `engine/client/build.sh`. Supply the current packed client directory or its site origin. Local requests can fetch release files and live overlays. Query protobufs stay in the local process or its pipe.
 
 ## Checks
 
@@ -31,6 +28,6 @@ To try a call by hand against a running engine:
 
 ```sh
 npx -y @bufbuild/buf@1.76.0 curl --schema engine/proto --protocol grpcweb \
-  -d '{"q":"Bern"}' http://127.0.0.1:8080/kante.v1.Engine/Search
+  -d '{}' http://127.0.0.1:8080/kante.v1.Engine/GetMeta
 kante probe --url http://127.0.0.1:8080 --meta      # what deploy/ reads: key=value lines
 ```

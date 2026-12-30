@@ -18,17 +18,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// What an asker has saved up at most, and gets back every second. A question costs 1, one that has to search for ways 5, a file 0.1
+/// What an asker has saved up at most, and gets back every second. A question costs 1, a formation request 5, a file 0.1
 /// and 1 more for every MB.
 const MOST: f64 = 900.0;
 const A_SECOND: f64 = 20.0;
 /// The same for what is asked of somebody else in turn (the formations): there are 18 000 a day for everybody.
 const MOST_OUT: f64 = 30.0;
 const A_SECOND_OUT: f64 = 1.0 / 6.0;
-/// Being answered at once, until the last byte is with them: questions, files, open streams. Of one asker (an app fetches 24 files at
+/// Being answered at once, until the last byte is with them: questions and files. Of one asker (an app fetches 24 files at
 /// a time, and several people may be behind one address) and of all.
-const AT_ONCE: [usize; 3] = [24, 64, 16];
-const ALL_AT_ONCE: [usize; 3] = [256, 512, 200];
+const AT_ONCE: [usize; 2] = [24, 64];
+const ALL_AT_ONCE: [usize; 2] = [256, 512];
 /// So many askers are remembered; then those who have everything back are forgotten, and if that is not enough, all who wait for nothing.
 const ASKERS: usize = 10_000;
 /// Until an answer begins, its question having come in: a question that comes in drop by drop is not waited for.
@@ -38,13 +38,12 @@ const ANSWER: Duration = Duration::from_secs(60);
 enum Kind {
     Question,
     File,
-    Stream,
 }
 struct Asker {
     left: f64,
     out: f64,
     at: Instant,
-    now: [usize; 3],
+    now: [usize; 2],
 }
 impl Asker {
     fn refill(&mut self, at: Instant) {
@@ -55,13 +54,13 @@ impl Asker {
     }
     fn is_back(&self, at: Instant) -> bool {
         let s = at.saturating_duration_since(self.at).as_secs_f64();
-        self.now == [0; 3] && self.left + s * A_SECOND >= MOST && self.out + s * A_SECOND_OUT >= MOST_OUT
+        self.now == [0; 2] && self.left + s * A_SECOND >= MOST && self.out + s * A_SECOND_OUT >= MOST_OUT
     }
 }
 #[derive(Default)]
 struct Book {
     askers: FxHashMap<String, Asker>,
-    now: [usize; 3],
+    now: [usize; 2],
 }
 #[derive(Clone, Default)]
 pub struct Limits(Arc<Mutex<Book>>);
@@ -116,7 +115,7 @@ pub fn asker(headers: &HeaderMap) -> Option<String> {
 
 fn cost(path: &str) -> f64 {
     match path.rsplit('/').next().unwrap_or("") {
-        "Plan" | "PlanWalk" | "Reach" => 5.0,
+        "GetFormation" => 5.0,
         _ if is_file(path) => 0.1,
         _ => 1.0,
     }
@@ -124,7 +123,6 @@ fn cost(path: &str) -> f64 {
 
 fn kind(path: &str) -> Kind {
     match path.rsplit('/').next().unwrap_or("") {
-        "StreamVehicles" => Kind::Stream,
         _ if is_file(path) => Kind::File,
         _ => Kind::Question,
     }
@@ -139,11 +137,11 @@ impl Limits {
         if b.askers.len() >= ASKERS && !b.askers.contains_key(&who) {
             b.askers.retain(|_, a| !a.is_back(at));
             if b.askers.len() >= ASKERS {
-                b.askers.retain(|_, a| a.now != [0; 3]);
+                b.askers.retain(|_, a| a.now != [0; 2]);
             }
         }
         let all = b.now[kind as usize];
-        let a = b.askers.entry(who.clone()).or_insert(Asker { left: MOST, out: MOST_OUT, at, now: [0; 3] });
+        let a = b.askers.entry(who.clone()).or_insert(Asker { left: MOST, out: MOST_OUT, at, now: [0; 2] });
         a.refill(at);
         if a.left < cost || a.now[kind as usize] >= AT_ONCE[kind as usize] || all >= ALL_AT_ONCE[kind as usize] {
             return None;
@@ -205,9 +203,8 @@ pub async fn pages(State(limits): State<Limits>, req: Request, next: Next) -> Re
 mod tests {
     use super::*;
 
-    const PLAN: &str = "/kante.v1.Engine/Plan";
-    const SEARCH: &str = "/kante.v1.Engine/Search";
-    const STREAM: &str = "/kante.v1.Engine/StreamVehicles";
+    const FORMATION: &str = "/kante.v1.Engine/GetFormation";
+    const META: &str = "/kante.v1.Engine/GetMeta";
     const FILE: &str = "/client/x/ground/1.bin";
 
     fn from(lines: &[&str]) -> Option<String> {
@@ -232,7 +229,7 @@ mod tests {
     #[test]
     fn what_is_spent_comes_back_and_nobody_else_pays_for_it() {
         let (l, t0) = (Limits::default(), Instant::now());
-        let ask = |who: &str, t: Instant| l.turn(who.into(), PLAN, t).is_some();
+        let ask = |who: &str, t: Instant| l.turn(who.into(), FORMATION, t).is_some();
         assert!((0..180).all(|_| ask("a", t0)));
         assert!(!ask("a", t0) && ask("b", t0));
         assert!(ask("a", t0 + Duration::from_millis(250)) && !ask("a", t0 + Duration::from_millis(250)));
@@ -248,7 +245,7 @@ mod tests {
         use tower::ServiceExt;
         let limits = Limits::default();
         let app = Router::new()
-            .route("/kante.v1.Engine/Plan", any(|| async { "" }))
+            .route("/kante.v1.Engine/GetFormation", any(|| async { "" }))
             .layer(from_fn_with_state(limits.clone(), questions))
             .layer(tonic_web::GrpcWebLayer::new())
             .merge(Router::new().route("/page/x", any(|| async { "" })).layer(from_fn_with_state(limits, pages)));
@@ -260,13 +257,13 @@ mod tests {
             app.clone().oneshot(req.body(Body::empty()).unwrap())
         };
         for _ in 0..180 {
-            let res = ask("/kante.v1.Engine/Plan", Some("1.2.3.4")).await.unwrap();
+            let res = ask("/kante.v1.Engine/GetFormation", Some("1.2.3.4")).await.unwrap();
             assert!(res.headers().get("grpc-status").is_none());
         }
         // (a little comes back while the test runs)
         let mut last = (StatusCode::OK, None);
         for _ in 0..50 {
-            let res = ask("/kante.v1.Engine/Plan", Some("1.2.3.4")).await.unwrap();
+            let res = ask("/kante.v1.Engine/GetFormation", Some("1.2.3.4")).await.unwrap();
             last = (res.status(), res.headers().get("grpc-status").map(|s| s.to_str().unwrap().to_string()));
         }
         assert_eq!(last, (StatusCode::OK, Some("8".into())));
@@ -277,7 +274,7 @@ mod tests {
         assert_eq!(page, StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(ask("/page/x", Some("1.2.3.5")).await.unwrap().status(), StatusCode::OK);
         for _ in 0..200 {
-            let res = ask("/kante.v1.Engine/Plan", None).await.unwrap();
+            let res = ask("/kante.v1.Engine/GetFormation", None).await.unwrap();
             assert!(res.headers().get("grpc-status").is_none());
         }
     }
@@ -285,36 +282,36 @@ mod tests {
     #[test]
     fn only_so_many_at_once() {
         let (l, t0) = (Limits::default(), Instant::now());
-        let ask = |who: String| l.turn(who, SEARCH, t0);
+        let ask = |who: String| l.turn(who, META, t0);
         let mut held: Vec<_> = (0..AT_ONCE[0]).map(|_| ask("a".into()).unwrap()).collect();
         assert!(ask("a".into()).is_none());
         // Files and streams have room of their own.
-        assert!(l.turn("a".into(), FILE, t0).is_some() && l.turn("a".into(), STREAM, t0).is_some());
+        assert!(l.turn("a".into(), FILE, t0).is_some());
         held.pop();
         held.push(ask("a".into()).unwrap());
         held.extend((AT_ONCE[0]..ALL_AT_ONCE[0]).map(|i| ask(i.to_string()).unwrap()));
         assert!(ask("z".into()).is_none());
         held.clear();
-        assert!(ask("z".into()).is_some() && l.0.lock().now == [0; 3]);
+        assert!(ask("z".into()).is_some() && l.0.lock().now == [0; 2]);
     }
 
     #[test]
     fn askers_are_forgotten_once_they_have_everything_back() {
         let (l, t0) = (Limits::default(), Instant::now());
-        (0..ASKERS).for_each(|i| drop(l.turn(i.to_string(), PLAN, t0)));
-        assert!(l.turn("new".into(), SEARCH, t0 + Duration::from_secs(1)).is_some());
+        (0..ASKERS).for_each(|i| drop(l.turn(i.to_string(), FORMATION, t0)));
+        assert!(l.turn("new".into(), META, t0 + Duration::from_secs(1)).is_some());
         assert_eq!(l.0.lock().askers.len(), 1);
         // So many addresses at once shut nobody out: those who wait for nothing are forgotten all the same.
-        let held = l.turn("held".into(), PLAN, t0);
-        (0..ASKERS).for_each(|i| drop(l.turn(i.to_string(), PLAN, t0)));
-        assert!(l.turn("newer".into(), SEARCH, t0).is_some() && l.0.lock().askers.contains_key("held"));
+        let held = l.turn("held".into(), FORMATION, t0);
+        (0..ASKERS).for_each(|i| drop(l.turn(i.to_string(), FORMATION, t0)));
+        assert!(l.turn("newer".into(), META, t0).is_some() && l.0.lock().askers.contains_key("held"));
         drop(held);
     }
 
     #[test]
     fn nobody_uses_up_what_others_answer_for_us() {
         let (l, t0) = (Limits::default(), Instant::now());
-        drop((l.turn("a".into(), SEARCH, t0), l.turn("b".into(), SEARCH, t0)));
+        drop((l.turn("a".into(), META, t0), l.turn("b".into(), META, t0)));
         assert_eq!((0..50).filter(|_| l.out("a", t0)).count(), 30);
         assert!(l.out("b", t0) && !l.out("a", t0 + Duration::from_secs(5)) && l.out("a", t0 + Duration::from_secs(7)));
         // In a whole day not all there are.
@@ -328,29 +325,29 @@ mod tests {
         let limits = Limits::default();
         let app = Router::new()
             .route(
-                STREAM,
+                FILE,
                 any(|| async { Body::from_stream(futures_util::stream::pending::<Result<Bytes, axum::Error>>()) }),
             )
-            .route(SEARCH, any(|body: Bytes| async { body }))
+            .route(META, any(|body: Bytes| async { body }))
             .layer(from_fn_with_state(limits.clone(), questions));
         let ask = |path: &str, body: Body| {
             app.clone().oneshot(Request::post(path).header("x-forwarded-for", "1.2.3.4").body(body).unwrap())
         };
         let mut open = vec![];
-        for _ in 0..AT_ONCE[2] {
-            open.push(ask(STREAM, Body::empty()).await.unwrap());
+        for _ in 0..AT_ONCE[1] {
+            open.push(ask(FILE, Body::empty()).await.unwrap());
         }
         let status = |r: &Response| r.headers().get("grpc-status").map(|s| s.to_str().unwrap().to_string());
         assert!(open.iter().all(|r| status(r).is_none()));
-        assert_eq!(status(&ask(STREAM, Body::empty()).await.unwrap()).as_deref(), Some("8"));
-        assert!(status(&ask(SEARCH, Body::empty()).await.unwrap()).is_none());
+        assert_eq!(status(&ask(FILE, Body::empty()).await.unwrap()).as_deref(), Some("8"));
+        assert!(status(&ask(META, Body::empty()).await.unwrap()).is_none());
         open.pop();
-        assert!(status(&ask(STREAM, Body::empty()).await.unwrap()).is_none());
+        assert!(status(&ask(FILE, Body::empty()).await.unwrap()).is_none());
         // One that never comes in whole is not waited for.
         tokio::time::pause();
         let never = Body::from_stream(futures_util::stream::pending::<Result<Bytes, axum::Error>>());
-        assert_eq!(status(&ask(SEARCH, never).await.unwrap()).as_deref(), Some("4"));
+        assert_eq!(status(&ask(META, never).await.unwrap()).as_deref(), Some("4"));
         drop(open);
-        assert_eq!(limits.0.lock().now, [0; 3]);
+        assert_eq!(limits.0.lock().now, [0; 2]);
     }
 }

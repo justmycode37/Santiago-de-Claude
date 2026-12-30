@@ -156,6 +156,17 @@ export function cases(stations, base, n, seed = 1, days = 7) {
       ]);
     else if (k < 17) out.push(['reach', { from: place(), options: options() }]);
     else if (k < 18) out.push(['reverse', { pos: near(s.pos, 2500) }]);
+    else if (i % 40 === 18)
+      out.push([
+        'search',
+        {
+          near: s.pos,
+          tags: pick([['amenity:restaurant'], ['amenity:atm', 'amenity:bank'], ['tourism:hotel']]),
+          radiusM: 1500,
+          limit: 10,
+          named: 5,
+        },
+      ]);
     else if (k < 19) out.push(['search', { q: s.name.slice(0, 2 + Math.floor(r() * 8)), near: s.pos, limit: 10 }]);
     else out.push(['due', { at: { case: 'station', value: s.id }, t: time() }]);
   }

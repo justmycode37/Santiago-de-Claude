@@ -5,11 +5,7 @@ commit `48937e8`). It plans door-to-door trips on the national timetable with it
 network, ties every departure to the exact bus bay, tram edge or platform, and applies live delays from
 opentransportdata.swiss.
 
-The app in this repository plans its journeys and reads its departure boards and live data here: it plans with
-`Plan`, follows each ride's trip (`GetTrip`) and shows the vehicles around you (`StreamVehicles`); `Match`
-is for pages that plan elsewhere. The archived live map prototype (`archive/livemap/`) used it too. What the live answers say and how sure they are:
-[docs/LIVE-API.md](docs/LIVE-API.md). `deploy/` hosts it and redeploys it when `main` changes; the hosted
-engine is at the address in [`shared/server.json`](../shared/server.json).
+The apps plan, search, read departure boards and locate vehicles locally. The server at [the configured origin](../shared/server.json) supplies packed data files and live overlays. It answers metadata and train formation RPCs. [Live data](docs/LIVE-API.md) explains the estimates and their limits.
 
 | Path | What |
 |---|---|
@@ -31,7 +27,9 @@ scripts/fetch-data.sh --elevation                       # optional: hills (witho
 (cd rust && cargo build --release -p kante-server)
 scripts/fetch-data.sh --border                          # optional: Liechtenstein and the countries around, cut by the binary (docs/CROSS-BORDER.md)
 scripts/fetch-data.sh --wikidata                        # optional: photos and logos for search results (slow: ~50 min)
-rust/target/release/kante build --data data           # run in the checkout for data/stations3d and the raw inputs
+rust/target/release/kante build --data data           # raw inputs in data, station graphs embedded at compile time
+rust/target/release/kante client --data data --out data/client
+client/build.sh                                      # WebAssembly for the site and CLI tools
 rust/target/release/kante serve --data data --port 8080 --app none
 scripts/plan.py "Zürich HB" "Ostermundigen, Rüti" 2026-11-23T08:00 steps=1
 ```
@@ -42,7 +40,7 @@ updated app from a failed download ([docs/extensions.md](../docs/extensions.md#t
 
 ## API
 
-Protobuf over gRPC and gRPC-Web: [proto/kante/v1/engine.proto](proto/kante/v1/engine.proto) is the contract, and
+The network and local clients share protobuf. [proto/kante/v1/engine.proto](proto/kante/v1/engine.proto) is the contract, and
 [proto/README.md](proto/README.md) says how to generate code from it and try a call. Any website may call it (CORS
 is open). What `Search` finds and returns (places with their icon, cuisine, hours and photo) is in
 [docs/SEARCH.md](docs/SEARCH.md).

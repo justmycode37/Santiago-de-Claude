@@ -1,6 +1,8 @@
 //! What is where, in squares: the name of a point of the map, and places by their id, without the whole index.
 use super::*;
+mod kinds;
 use kante_core::Ground;
+pub use kinds::Kinds;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -145,6 +147,7 @@ impl SearchIndex {
 pub struct NearPlaces {
     catalog: NearCatalog,
     have: FxHashMap<Cell, Near>,
+    kinds: FxHashMap<Cell, Kinds>,
     order: Vec<Cell>,
     ground: Arc<Ground>,
 }
@@ -152,7 +155,7 @@ const KEPT: usize = 10;
 
 impl NearPlaces {
     pub fn new(catalog: NearCatalog, ground: Arc<Ground>) -> Self {
-        NearPlaces { catalog, have: Default::default(), order: Vec::new(), ground }
+        NearPlaces { catalog, kinds: Default::default(), have: Default::default(), order: Vec::new(), ground }
     }
     pub fn sources(&self) -> &[String] {
         &self.catalog.sources
@@ -166,6 +169,10 @@ impl NearPlaces {
     }
     /// Between two questions: keeps the squares added last.
     pub fn trim(&mut self) {
+        // Never evict a partial set between rounds of the same query.
+        if self.kinds.len() > KEPT {
+            self.kinds.clear();
+        }
         for c in self.order.drain(..self.order.len().saturating_sub(KEPT)) {
             self.have.remove(&c);
         }
@@ -189,7 +196,7 @@ impl NearPlaces {
     /// `near`: where the place was when its id was given out.
     pub fn resolve(&self, id: &str, near: Option<LatLon>) -> Option<Hit> {
         let Some(near) = near else {
-            self.ground.want(ELSEWHERE.into());
+            self.ground.want(OUTSIDE_COVERAGE.into());
             return None;
         };
         let cells = self.around(&BBox { min: near, max: near })?;
@@ -198,7 +205,7 @@ impl NearPlaces {
             .flat_map(|n| n.houses.iter().chain(&n.streets).chain(n.places.iter().map(|p| &p.0)).chain(&n.extras))
             .find(|r| r.id == id);
         if row.is_none() {
-            self.ground.want(ELSEWHERE.into());
+            self.ground.want(OUTSIDE_COVERAGE.into());
         }
         row.map(|r| r.hit(0.0))
     }
@@ -273,5 +280,5 @@ impl NearPlaces {
         best.map(|(r, _)| r.hit(nr.dist(r.pos.lat, r.pos.lon)))
     }
 }
-/// Wanted where only the server can tell.
-pub const ELSEWHERE: &str = "server";
+/// Terminal result when no local tile can supply this answer.
+pub const OUTSIDE_COVERAGE: &str = "!outside-coverage";

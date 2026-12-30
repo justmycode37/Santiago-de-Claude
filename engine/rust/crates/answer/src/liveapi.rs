@@ -1,4 +1,4 @@
-//! Live endpoints: vehicle positions, `Due`, `Match`, `Vehicles`, `StreamVehicles`, and `Run` helpers.
+//! Live endpoints: vehicle positions, `Due`, `Match`, `Vehicles`, and `Run` helpers.
 
 use crate::moment::now_unix;
 use crate::state::App;
@@ -945,7 +945,7 @@ pub fn station_of(app: &App, id: &str) -> Option<StationIdx> {
     keys.iter().find_map(|k| app.station_by_id(k))
 }
 
-// ------------------------------------------------------------------ Vehicles & StreamVehicles
+// ------------------------------------------------------------------ Vehicles
 
 #[allow(clippy::too_many_arguments)]
 fn vehicle_of(

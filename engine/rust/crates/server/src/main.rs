@@ -35,7 +35,7 @@ const USAGE: &str = concat!(
     "usage:\n",
     "  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n",
     "  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR]\n",
-    "  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n",
+    "  kante probe [--url http://127.0.0.1:8080] --meta\n",
     "  kante features [--data DIR]\n",
     "  kante client --out DIR [--data DIR]\n",
     "  kante wikidata-wanted [--data DIR] [--pbf FILE]",
@@ -61,9 +61,9 @@ fn main() -> Result<()> {
 }
 
 fn features(args: &Args) -> Result<()> {
-    let app = state::App::load(&data_dir(args))?;
+    let app = state::App::serving(&data_dir(args))?;
     occupancy::load_now(&app);
-    println!("features={}", grpc::features(&app).join(","));
+    println!("features={}", grpc::live_metadata(&app).features.join(","));
     Ok(())
 }
 
@@ -72,13 +72,23 @@ fn client(args: &Args) -> Result<()> {
     let (data, out) = (data_dir(args), PathBuf::from(args.get("out").context("--out DIR")?));
     let app = state::App::load(&data)?;
     let links = kante_core::io::load::<kante_core::LinkData>(&data.join("built/links.bin"), kante_core::LINKS_SCHEMA)?;
-    let index = kante_search::load(&data.join("built/search.bin"))?;
-    let mut stamp = kante_core::util::Fnv(0xcbf2_9ce4_8422_2325);
-    stamp.bytes(&std::fs::read(data.join("built/search.bin"))?);
-    if app.links.is_none() || app.search.is_none() || app.doors.is_none() || app.shapes.is_none() {
+    let index = app.search.as_ref().and_then(|s| s.full_index()).context("missing full search index")?;
+    // The national index is already resident. Fingerprint the file in bounded chunks.
+    use std::io::Read;
+    let mut file = std::fs::File::open(data.join("built/search.bin"))?;
+    let mut block = vec![0; 256 * 1024];
+    let mut stamp = kante_core::util::Fnv::new();
+    loop {
+        let n = file.read(&mut block)?;
+        if n == 0 {
+            break;
+        }
+        stamp.bytes(&block[..n]);
+    }
+    if app.links.is_none() || app.doors.is_none() || app.shapes.is_none() {
         bail!("not all of the data is there");
     }
-    kante_client::pack::pack(&app, &links, Some(&index), stamp.0, &out)
+    kante_client::pack::pack(&app, &links, index, &app.metadata, stamp.0, &out)
 }
 
 fn wikidata_wanted(args: &Args) -> Result<()> {
@@ -102,11 +112,10 @@ fn wikidata_wanted(args: &Args) -> Result<()> {
 
 fn serve(args: &Args) -> Result<()> {
     let data = data_dir(args);
-    let app = Arc::new(state::App::load(&data)?);
+    let app = Arc::new(state::App::serving(&data)?);
     live::start(app.clone());
     profiles::start(app.clone());
     occupancy::start(app.clone());
-    warm::start(app.clone());
     std::thread::spawn(|| loop {
         std::thread::sleep(Duration::from_secs(10));
         if kante_core::pool::trim(Duration::from_secs(60)) > 0 {
@@ -128,7 +137,6 @@ fn serve(args: &Args) -> Result<()> {
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     rt.block_on(async move {
         use tower_http::{compression::CompressionLayer, services::ServeDir};
-        let stopping = app.shutdown.clone();
         let limits = limits::Limits::default();
         let grpc_routes = tonic::service::Routes::new(grpc::service(app.clone()))
             .into_axum_router()
@@ -166,7 +174,6 @@ fn serve(args: &Args) -> Result<()> {
         axum::serve(listener, router)
             .with_graceful_shutdown(async move {
                 let _ = tokio::signal::ctrl_c().await;
-                stopping.send_replace(true);
             })
             .await?;
         Ok(())
@@ -230,12 +237,8 @@ mod probe {
             for (k, v) in meta_lines(&call(&url, "GetMeta", &pb::MetaRequest {}, 5)?) {
                 println!("{k}={v}");
             }
-        } else if let Some(q) = args.get("search") {
-            let r: pb::SearchResponse =
-                call(&url, "Search", &pb::SearchRequest { q: q.to_string(), ..Default::default() }, 10)?;
-            println!("results={}", r.results.len());
         } else {
-            bail!("kante probe [--url URL] --meta | --search QUERY");
+            bail!("kante probe [--url URL] --meta");
         }
         Ok(())
     }
@@ -312,104 +315,6 @@ mod probe {
             rest = &rest[5 + len..];
         }
         Ok((data, trailers))
-    }
-}
-
-// ------------------------------------------------------------------ warm cache
-
-mod warm {
-    use crate::state::App;
-    use kante_answer::{
-        moment::Moment,
-        plan::{far_reach, longest_walk, profile_from},
-        state::Endpoint,
-        wire,
-    };
-    use kante_core::{StationIdx, WalkProfile};
-    use std::sync::Arc;
-    use std::time::{Duration, Instant};
-
-    const STATIONS: usize = 40;
-    const MOST: usize = 500;
-    const EVERY: Duration = Duration::from_secs(10 * 60);
-
-    pub(super) fn app_options() -> wire::PlanOptions {
-        wire::PlanOptions { walk_speed: 1.306, ..Default::default() }
-    }
-
-    fn busiest(app: &App, n: usize) -> Vec<StationIdx> {
-        let mut st: Vec<StationIdx> = (0..app.tt.stations.len() as StationIdx).collect();
-        st.sort_by_key(|&s| (std::cmp::Reverse(app.tt.stations[s as usize].weight), s));
-        st.truncate(n);
-        st
-    }
-
-    pub(super) fn start_at(app: &App, st: StationIdx) -> Option<Endpoint> {
-        let c = app.station_place(st).pos?;
-        app.resolve(&wire::PlaceRef { lat: Some(c.lat()), lon: Some(c.lon()), ..Default::default() }).ok()
-    }
-
-    fn slot(app: &App) -> Option<tokio::sync::OwnedSemaphorePermit> {
-        loop {
-            match app.plan_slots.clone().try_acquire_owned() {
-                Ok(p) => return Some(p),
-                Err(tokio::sync::TryAcquireError::NoPermits) => std::thread::sleep(Duration::from_millis(20)),
-                Err(tokio::sync::TryAcquireError::Closed) => return None,
-            }
-        }
-    }
-
-    pub fn warm(app: &App, stations: &[StationIdx], at: Moment) -> usize {
-        let opt = app_options();
-        let (profile, reach) = (WalkProfile { at: Some(at.walk_time()), ..profile_from(&opt) }, longest_walk(&opt));
-        let (far, mut n) = (far_reach(false, &profile, reach, reach), 0);
-        for &st in stations {
-            let (station, point) = (app.station_end(st), start_at(app, st));
-            for (ep, to_here) in [(Some(&station), true), (Some(&station), false), (point.as_ref(), false)] {
-                let Some(ep) = ep else { continue };
-                let Some(_slot) = slot(app) else { return n };
-                n += app.warm_pair(ep, &profile, reach, far, to_here);
-            }
-        }
-        n
-    }
-
-    pub fn start(app: Arc<App>) {
-        let n = std::env::var("KANTE_WARM_STATIONS").ok().map_or(STATIONS, |v| {
-            v.trim().parse().unwrap_or_else(|_| {
-                eprintln!("warm: KANTE_WARM_STATIONS={v:?} is not a number; {STATIONS} stations");
-                STATIONS
-            })
-        });
-        if n > MOST {
-            eprintln!("warm: KANTE_WARM_STATIONS={n} is more than {MOST}; {MOST} stations");
-        }
-        let n = n.min(MOST);
-        if n == 0 || app.walk.is_none() {
-            return;
-        }
-        let stations = busiest(&app, n);
-        if let Err(e) = std::thread::Builder::new().name("warm".into()).spawn(move || loop {
-            let t0 = Instant::now();
-            let searched =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| warm(&app, &stations, Moment::now())))
-                    .unwrap_or_else(|_| {
-                        eprintln!("warm: a search panicked; again in {} minutes", EVERY.as_secs() / 60);
-                        0
-                    });
-            if searched > 0 {
-                let (kept, bytes) = app.reaches.lock().warm_size();
-                eprintln!(
-                    "warm: {searched} stop searches of {} stations in {:.1} s ({kept} kept, about {} kB)",
-                    stations.len(),
-                    t0.elapsed().as_secs_f64(),
-                    bytes / 1024
-                );
-            }
-            std::thread::sleep(EVERY);
-        }) {
-            eprintln!("warm: no thread: {e}");
-        }
     }
 }
 
@@ -493,35 +398,5 @@ mod tests {
             ("2026-12-12".into(), "5".into(), "1".into(), "a b".into())
         );
         assert_eq!(get("features"), "match,walks-abroad");
-    }
-
-    #[test]
-    fn warm_settings_and_station_start() {
-        use kante_core::{geo::LatLon, *};
-        let opt = warm::app_options();
-        let (p, reach) = (kante_answer::plan::profile_from(&opt), kante_answer::plan::longest_walk(&opt));
-        assert!((p.speed_mps - 1.306).abs() < 1e-6 && p.escalators && !p.wheelchair && !p.is_step_free());
-        assert_eq!((reach, kante_answer::plan::far_reach(false, &p, reach, reach)), (1200, 2400));
-
-        let pos = LatLon::from_deg(46.949_076_5, 7.439_123_4);
-        let tt = Timetable {
-            strings: [""].into_iter().collect(),
-            stations: vec![Station {
-                gtfs_id: "st".into(),
-                name: "Bern".into(),
-                pos,
-                didok: 0,
-                stops: vec![],
-                weight: 1,
-                modes: 0,
-            }],
-            stop_pattern_off: vec![0].into(),
-            ..Timetable::default()
-        };
-        let app = state::App::bare(tt);
-        let from: wire::PlaceRef = pb::PlaceRef { pos: app.station_place(0).pos, ..Default::default() }.into();
-        let (asked, warmed) = (app.resolve(&from).unwrap(), warm::start_at(&app, 0).unwrap());
-        assert_eq!((warmed.pos, warmed.station, &warmed.place.name), (asked.pos, asked.station, &asked.place.name));
-        assert!(warmed.pos == pos && warmed.station.is_none());
     }
 }

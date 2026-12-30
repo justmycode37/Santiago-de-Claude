@@ -4,14 +4,8 @@ use pb::leg::Kind;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(super) fn models() -> (Stations, Arc<AtomicUsize>) {
-    let reads = Arc::new(AtomicUsize::new(0));
-    let count = reads.clone();
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../data/stations3d");
-    let stations = Stations::new(&std::fs::read_to_string(dir.join("index.js")).unwrap(), move |key| {
-        count.fetch_add(1, Ordering::Relaxed);
-        Ok(std::fs::read_to_string(dir.join(format!("{key}.js")))?)
-    })
-    .unwrap();
+    let stations = Stations::default();
+    let reads = stations.reads.clone();
     (stations, reads)
 }
 

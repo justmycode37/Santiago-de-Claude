@@ -54,7 +54,8 @@ refused() {
 
 # (links are left out: they lead to what is this machine's own; and downloads under way. The dates go along: by them the
 # engine knows its prepared files, and one with another date is a new file there, not a new date on the running release's.)
-copy() { rsync -rt --exclude="*.part*" --exclude=/data/{raw,secrets,state,occupancy,profiles} --no-links --no-specials --no-devices --delete --compress --compress-choice=zstd --compress-level=1 --timeout=120 -e "$SSH" "$FROM/$1/" "$server:$2/"; }
+# Only live feed matching uses a build artifact at runtime. The query indexes stay with the packer.
+copy() { rsync -rt --include=/data/built/timetable.bin --exclude='/data/built/*' --exclude="*.part*" --exclude=/data/{raw,secrets,state,occupancy,profiles} --no-links --no-specials --no-devices --delete --compress --compress-choice=zstd --compress-level=1 --timeout=120 -e "$SSH" "$FROM/$1/" "$server:$2/"; }
 $SSH "$server" begin || refused "$?" begin
 if new data "$data"; then
   copy occupancy occupancy

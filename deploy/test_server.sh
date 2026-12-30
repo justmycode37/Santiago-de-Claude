@@ -54,12 +54,13 @@ release() { # <name> [file…]: as deploy.sh leaves one
   mkdir -p "$d"/data/{built,client/ab}
   echo program >"$d/kante" && chmod +x "$d/kante"
   echo "${1##*-}000" >"$d/COMMIT"
-  echo same >"$d/data/built/same.bin" && touch -d 2027-01-01 "$d/data/built/same.bin"
-  echo same >"$d/data/built/dated.bin"
-  echo "$1" >"$d/data/built/new.bin"
+  echo same >"$d/data/client/ab/base.bin" && touch -d 2027-01-01 "$d/data/client/ab/base.bin"
+  echo same >"$d/data/client/ab/meta.pb"
+  echo index >"$d/data/built/search.bin"
+  echo "$1" >"$d/data/built/timetable.bin"
   for f in occupancy secrets raw; do ln -s "$tmp/from/$f" "$d/data/$f"; done
   for f in "${@:2}"; do touch "$d/$f"; done
-  touch -d "${1:0:8} 01:02:03.456789012" "$d"/{kante,COMMIT} "$d/data/built/"{dated,new}.bin
+  touch -d "${1:0:8} 01:02:03.456789012" "$d"/{kante,COMMIT} "$d/data/client/ab/meta.pb" "$d/data/built/timetable.bin"
   ln -sfn "$d" "$tmp/from/current"
 }
 send() { bash host/send.sh >"$tmp/out" 2>&1; }
@@ -94,13 +95,14 @@ check "and runs" runs $B
 check "it was tried first, beside the running one" [ "$(sed -n 2p "$tmp/did")" == "start next releases/$B" ]
 check "keys that lie in it are not taken" [ "$(cat "$tmp/server/current/data/secrets/otd.json")" == own ]
 check "nor half a download" [ ! -e "$tmp/server/occupancy/occupancy.zip.part.x" ]
-check "what is the same is stored once" [ "$tmp/server/releases/$A/data/built/same.bin" -ef "$tmp/server/releases/$B/data/built/same.bin" ]
-dated() { [[ $(stat -c %y "$tmp/server/releases/$1/data/built/dated.bin") == "${1:0:4}-${1:4:2}-${1:6:2} 01:02:03.456789012"* ]]; }
+check "only the live timetable leaves the build cache" [ "$(ls "$tmp/server/current/data/built")" == timetable.bin ]
+check "what is the same is stored once" [ "$tmp/server/releases/$A/data/client/ab/base.bin" -ef "$tmp/server/releases/$B/data/client/ab/base.bin" ]
+dated() { [[ $(stat -c %y "$tmp/server/releases/$1/data/client/ab/meta.pb") == "${1:0:4}-${1:4:2}-${1:6:2} 01:02:03.456789012"* ]]; }
 check "each release has its own files' dates, to the last digit" eval "dated $A && dated $B"
-check "the one before is as it was" [ "$(cat "$tmp/server/releases/$A/data/built/new.bin")" == $A ]
+check "the one before is as it was" [ "$(cat "$tmp/server/releases/$A/data/built/timetable.bin")" == $A ]
 
 release $C bad
-chmod 600 "$tmp/from/releases/$C/data/built/same.bin"
+chmod 600 "$tmp/from/releases/$C/data/client/ab/base.bin"
 check "one that does not start is refused" bash -c '! bash host/send.sh >/dev/null 2>&1'
 check "it is not recorded as delivered" grep -qx "$B" "$tmp/state/release"
 check "the server remembers the refusal" test -e "$tmp/server/refused"

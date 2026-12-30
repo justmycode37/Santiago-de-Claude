@@ -30,7 +30,7 @@ macro_rules! impl_finite {
 }
 impl_finite!(
     none: MetaRequest, SearchRequest, ReverseRequest, DeparturesRequest, TripRequest,
-    FormationRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, RefreshRequest
+    FormationRequest, VehiclesRequest, MatchRequest, RefreshRequest
 );
 impl_finite! {
     PlanOptions { f: [walk_speed, max_walk_min] }
@@ -165,14 +165,13 @@ mod tests {
             TripRequest,
             FormationRequest,
             VehiclesRequest,
-            StreamVehiclesRequest,
             DueRequest,
             IdentifyRequest,
             MatchRequest,
             RefreshRequest
         );
         let mut checked = 0;
-        for method in &file.service[0].method {
+        for method in file.service.iter().flat_map(|s| &s.method) {
             let input = method.input_type();
             let short = input.rsplit('.').next().unwrap();
             let decode = by_type

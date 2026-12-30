@@ -1,47 +1,14 @@
-# The engine in the browser
+# The Rust client
 
-The server's own answering code (`kante-answer`), compiled to WebAssembly, answers in a worker of the web app. It loads
-the country's timetable once and only those squares of the map that a question needs, and takes the delays from the
-server. Its answers are the server's (`two.mjs` compares them field by field), but for
-`Search`, which finds a little less by name (short or misspelt words) and nothing by kind; it is the server's while there is one.
+Android and iOS link the native library. The browser and Node tools run the Rust engine compiled to WebAssembly. All three apps run transit queries in a [session](../rust/crates/client/src/session.rs). Only metadata and train formations have network RPCs.
 
-It is used wherever there is room for it: not on devices with under 4 GB of memory or where the page ended twice in a
-week with it open, on slow connections or with data saving. `?engine=browser` and `?engine=server` decide for a visit,
-`kanteInBrowser: false` in `config.js` switches it off for everybody. It needs both of:
-
-- the program in the site: `engine/client/build.sh` before `npm run build` (`pages.yml` does so);
-- its files on the engine's server: `kante client --data DATA --out DATA/client` (`deploy.sh` does it for every release), 0.8 GB for each release.
-
-Without either of them every question goes to the server, as always.
+Build the browser program with `engine/client/build.sh` before building the site. The server needs files written by `kante client --data DATA --out DATA/client` after `kante build`. The packer writes immutable files and metadata before publishing `release.json`. A program accepts only its own format. When upgrading to format 3, make sure users can download a new timetable.
 
 ## Who answers
 
-The [shared Rust rule](../rust/crates/rules/src/sides.rs) chooses when to ask each side. The apps keep the
-requests and answers, run timers and cancel outstanding work. The rule needs the method, number of waypoints,
-availability and outcome of each attempt. It never sees coordinates or saved places.
+The host supplies file reads, timers and cancellation. Rust checks the release, opens the timetable, queues requests and applies the live feed. If startup fails, the UI reports a local loading or availability error. A plan has a longer opening and computation budget than an ordinary query. The [shared limits](../rust/crates/rules/src/transport.rs) also define which methods support restricted file reads.
 
-| Question | When the server is available |
-| --- | --- |
-| Ordinary `Plan` | Start on the server. After 343 ms start a local plan with live data too. Allow a timetable answer after 7 s. |
-| `Plan` through one or more places | Start on the server. Allow a local answer after 12 s for one waypoint or 22 s for more. |
-| `Search` | Give the server 700 ms for its wider vocabulary, then try locally. A slow search alone never puts the app offline. |
-| `PlanWalk`, `Reach`, `Departures`, `GetTrip`, `Refresh`, `Reverse` | Start both. Allow a timetable answer after 3.5 s, or 1.2 s for `Reverse`. |
-| Vehicles, formations and other server methods | Ask the server only. |
-
-An app that has just been started, perhaps by a link, opens its engine a few seconds later. When the server cannot be
-reached before that, the engine is opened at once and the question waits for it, 15 s at most.
-
-In [30 phone measurements](../../apps/android/docs/engine.md#measured) on the same network, the server won every plan and
-answered 90% within 343 ms. Giving it that time avoids fetching and rebuilding a walking graph for a plan
-that already has an answer. The search deadline follows the existing phone typing budget.
-
-A failed connection lets the device try the timetable immediately. For 30 seconds the device starts first
-and the server joins after half the normal wait or a local miss. A successful server request or a restored
-connection clears that preference. A busy server remains eligible for the next request.
-
-The first usable answer wins. A refusal on one side still leaves the other side a chance. A known delay
-and a live refresh always need live data. A timetable answer cannot replace them. Without a connection,
-the device needs the relevant map files already in storage.
+The [vehicle rule](../rust/crates/rules/src/vehicle_feed.rs) schedules snapshot queries. Vehicle views and ride refreshes require live data. The planner uses the station graphs embedded in the client when checking transfer times.
 
 Personal questions use the local session. It can reopen the stored timetable and ask for the same live feed and
 profiles as everyone else. It reads geographic files only from storage, and what is missing there changes nothing in what
@@ -78,8 +45,7 @@ over. The app is not told "closed" then, only "open" once more. Otherwise it is 
 
 ### Live data
 
-`CachedDepartures`, `CachedGetTrip` and `CachedRefresh` wait up to 4.5 s for live data that is on its way, and renew what is older than 25 s. Then they are
-answered by the timetable alone, and say why (`KANTE_SAID`, `Task` "done"):
+`CachedDepartures`, `CachedGetTrip` and `CachedRefresh` wait up to 4.5 s for live data that is on its way, and renew what is older than 25 s. Only departure boards and trip details may then use the timetable alone. These answers identify their source (`KANTE_SAID`, `Task` "done"):
 
 | | Library, `code` | WebAssembly |
 | --- | --- | --- |
@@ -126,6 +92,7 @@ first place in the list of a search (`apps/web/src/app/ahead.ts`).
 | `release.json` | format, release and feed; asked for at the start and every half hour |
 | `<release>/base.bin` | timetable, links, footpaths, 14 MB, loaded once for each release |
 | `<release>/ground/…`, `near/…`, `search/…`, `footpaths/…`, `shapes/…` | squares and shards, 2 to 3 MB for a new trip |
+| `<release>/kinds/{y}_{x}.bin` | optional category squares on newer releases, fetched on demand |
 | `/live/now`, `/live/profiles`, `/live/occupancy/<day>` | from the running server: delays, learned times, forecast |
 
 One set of files is the same for everybody (`Engine::set`: 68 files, 17 MB): the footpaths without stairs and with few, then the lines
@@ -133,14 +100,21 @@ One set of files is the same for everybody (`Engine::set`: 68 files, 17 MB): the
 until the next release. When all of it is there the note says `"set":true` and it is not looked at again. Where one of these files is
 gone after all (the system clears what apps keep), all of the set is asked for once more in a session, and the app takes from its storage what is still there.
 
-Not in it: places by kind (`Search` with `tags`), which only the server's index has. For them `kante client` would have to write one more file for each
-release, `kinds.bin` with id, name, kinds and position of every such place, which then goes at the end of the set.
+[Suggestion pages](../rust/crates/client/src/suggest.rs) are optional. The packer uses station names and
+weights to select up to 16,384 names and prefixes, without using passenger history. It asks the full search
+index for the exact 10 and 18 result lists separately. Pages hold up to 64 keys. The client keeps four decoded
+pages and reuses resident answers when offline. A request with a location bias, a bounding box, tags or another
+limit cannot use these pages. A missing page causes a local shard lookup. Requests for numbered pages omit raw search text, but
+a party with the catalog could infer a group of possible prefixes.
+
+The [category tiles](../rust/crates/search/src/near/kinds.rs) are separate from that automatic download.
+They include secondary tags, unnamed places and searchable words. Their URLs reveal a geographic square. They
+carry no query text or selected tag. Only a public map selection may initiate this lookup. At most 12 catalog
+squares may be involved. Every required square must be present before the device can answer, even an empty one.
+A missing file or larger area ends the query without returning a partial list.
 
 The files are kept in Cache Storage (`docs/storage.md`) until the next release. A change to what is in them needs
 `FORMAT` in `client/src/lib.rs` to go up by one: a program that finds files of another format does not start.
-
-Measured on a desktop, for journeys between places all over the country: 0.25 s (90 %: 0.6 s) in two rounds of loading
-once both ends are prepared, else 0.3 s and four rounds, against 0.1 to 0.2 s on the server.
 
 ## Memory
 
@@ -153,8 +127,8 @@ once both ends are prepared, else 0.3 s and four rounds, against 0.1 to 0.2 s on
 - `rest` gives back what only makes a next question quicker: the searches' working memory, squares beyond the last places, lines of rides. The worker
   calls it 5 s after the last question.
 - A browser never takes memory back from a program. When it has grown beyond 300 MB and nothing was asked for a minute, the
-  worker ends and another one takes its place, from the files that are kept (half a second). What is asked meanwhile waits for it, with the server beside it.
-- A question that needs more than 300,000 ways of the map (one trip in a hundred, mostly right across two cities) is left to the server.
+  worker ends and another one takes its place, from the files that are kept (half a second). What is asked meanwhile waits for it, within its deadline.
+- A question that needs more than 300,000 ways of the map (one trip in a hundred, mostly right across two cities) reaches the local memory limit.
 - `Engine::in_folder` (the phones') keeps what is unpacked of the timetable in `base.kept` and maps it into memory, where it does not count as
   the app's own. A browser has nothing of the kind.
 
@@ -173,7 +147,7 @@ cargo install wasm-bindgen-cli --locked --version "$(engine/client/build.sh --wa
 engine/client/build.sh                                   # → engine/client/program/ (not in git)
 kante client --data engine/data --out engine/data/client  # after `kante build`
 kante serve --data engine/data
-node engine/client/two.mjs …                             # compares a server with the files (see its first lines)
+node engine/client/two.mjs …                             # compares two local releases (see its first lines)
 ```
 
 `delays.mjs` writes a feed with made-up delays, cancellations, platforms and extra trains to compare with.

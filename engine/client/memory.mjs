@@ -9,15 +9,13 @@ const [files, wasm, questions, live] = process.argv.slice(2),
   asked = readFileSync(questions, 'utf8')
     .split('\n')
     .map((l) => l.split(' '))
-    .filter(([m]) => m && m !== 'Due');
+    .filter(([m]) => m);
 console.log(`open: ${engine.mb()} MB`);
-let elsewhere = 0;
 for (const [n, [method, hex]] of asked.entries()) {
   const t = performance.now(),
     a = await engine.ask(method, Buffer.from(hex, 'hex'));
   if (method === 'Plan') trips.push(performance.now() - t);
-  if (a.servers) elsewhere++;
-  else if (!a.done && !a.code) console.log(method, a);
+  if (!a.done && !a.code) console.log(method, a);
   if (n % 10 === 9) await engine.pause(6000);
   if (n % 20 === 19) console.log(`${n + 1} questions: ${engine.mb()} MB`);
 }
@@ -25,5 +23,5 @@ engine.close();
 trips.sort((a, b) => a - b);
 const within = (p) => trips[Math.floor(trips.length * p)]?.toFixed(0);
 console.log(
-  `${asked.length} questions, ${elsewhere} for the server: ${engine.mb()} MB; half of the trips within ${within(0.5)} ms, 90 % within ${within(0.9)} ms`,
+  `${asked.length} questions: ${engine.mb()} MB; half of the trips within ${within(0.5)} ms, 90 % within ${within(0.9)} ms`,
 );

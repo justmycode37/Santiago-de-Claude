@@ -856,6 +856,7 @@ dependencies = [
  "rayon",
  "rustc-hash",
  "serde",
+ "serde_json",
  "wasm-bindgen",
 ]
 

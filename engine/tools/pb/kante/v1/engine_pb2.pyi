@@ -1490,12 +1490,6 @@ class StopCall(_message.Message):
     skipped: bool
     def __init__(self, seq: _Optional[int] = ..., quay: _Optional[_Union[Quay, _Mapping]] = ..., arr: _Optional[int] = ..., dep: _Optional[int] = ..., aimed_arr: _Optional[int] = ..., aimed_dep: _Optional[int] = ..., planned_label: _Optional[str] = ..., skipped: bool = ..., on_request: bool = ..., live: bool = ..., occupancy: _Optional[_Union[Occupancy, _Mapping]] = ...) -> None: ...
 
-class StreamVehiclesRequest(_message.Message):
-    __slots__ = ["bbox"]
-    BBOX_FIELD_NUMBER: _ClassVar[int]
-    bbox: BBox
-    def __init__(self, bbox: _Optional[_Union[BBox, _Mapping]] = ...) -> None: ...
-
 class Trip(_message.Message):
     __slots__ = ["calls", "cancelled", "extra", "from_seq", "geometry", "headsign", "headway_s", "line", "live", "live_info", "number", "path", "path_at", "position", "service_date", "straight_hops", "to_seq", "trip_id"]
     CALLS_FIELD_NUMBER: _ClassVar[int]

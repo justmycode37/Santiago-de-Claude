@@ -38,8 +38,8 @@ const SET_AT_ONCE: usize = 4;
 const NO_SET: i64 = 15_000;
 const SET_AT_MOST: usize = 2;
 /// A question that only takes what is kept waits so long for the timetable, or for a file of the set: a trip, and any other.
-const TRIP_WAITS: i64 = 55_000;
-const WAITS: i64 = 8_000;
+const TRIP_WAITS: i64 = kante_rules::transport::WAIT_TRIP_FILES_MS as i64;
+const WAITS: i64 = kante_rules::transport::WAIT_FILES_MS as i64;
 const ROUNDS: usize = 40;
 /// Nobody asked for so long: it gives back what it can, then all.
 const REST: i64 = 5_000;
@@ -60,18 +60,10 @@ const NEVER: i64 = i64::MIN / 2;
 // A fix, a saved place or the first search result can select a revealing piece of the map.
 pub(super) fn cached_method(method: &str) -> Option<&str> {
     match method {
-        "CachedPlan" | BARE => Some(TRIP),
-        "CachedWalk" => Some("PlanWalk"),
-        "CachedVehicles" => Some("Vehicles"),
-        REFRESH | UNSEEN => Some("Refresh"),
-        "CachedDue" => Some("Due"),
-        "CachedMatch" => Some("Match"),
-        "CachedGetTrip" => Some("GetTrip"),
-        "CachedDepartures" => Some("Departures"),
-        "CachedIdentify" => Some("Identify"),
-        "CachedReverse" => Some("Reverse"),
+        BARE => Some(TRIP),
+        UNSEEN => Some("Refresh"),
         PREPARE => Some(PREPARE),
-        _ => None,
+        _ => kante_rules::transport::session_method(method),
     }
 }
 
@@ -127,8 +119,6 @@ pub enum Said {
     PathsLater,
     /// They are missing, and are not being loaded now: that failed, or there is no room for them. `Do::Paths` says when they are there.
     PathsHeld,
-    /// Only the server can answer this.
-    Servers,
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -192,9 +182,10 @@ struct Question {
     id: u64,
     method: String,
     request: Vec<u8>,
-    /// The server does not answer: by the timetable alone where there is no live data.
+    /// A timetable answer is permitted when the live feed is absent.
     alone: bool,
     /// Nor is there all of the map that it takes: the next round is without.
+    shards: bool,
     rough: bool,
     /// The lines are not there yet: it goes without.
     bare: bool,
@@ -231,6 +222,7 @@ impl Question {
             method: method.into(),
             request,
             alone: true,
+            shards: false,
             rough: false,
             bare: false,
             awaits: None,
@@ -340,7 +332,7 @@ pub struct Session<S: Source> {
     ids: u64,
     line: VecDeque<Question>,
     work: Option<Question>,
-    /// A trip nobody waits for any more (the server was quicker): what it needs is still loaded when there is nothing else to do, for the time without the server.
+    /// A trip nobody waits for any more (its caller cancelled): what it needs is still loaded when there is nothing else to do, for the time without the server.
     left: Option<Vec<u8>>,
     set: Option<Set>,
     paths: Option<Paths>,
@@ -373,23 +365,25 @@ fn is_release(name: &str) -> bool {
 }
 /// Noted where all of the set was loaded.
 const WHOLE: &str = "\"set\":true";
-/// Of the server's `client/release.json`, or of what was noted.
-fn read_release(json: &[u8]) -> Option<(u32, String)> {
-    let json = std::str::from_utf8(json).ok()?;
-    let value = |key: &str| {
-        let rest = json.split_once(&format!("\"{key}\""))?.1;
-        Some(rest.trim_start().strip_prefix(':')?.trim_start())
-    };
-    let format = value("format")?;
-    let format = &format[..format.find(|c: char| !c.is_ascii_digit())?];
-    Some((format.parse().ok()?, value("release")?.strip_prefix('"')?.split_once('"')?.0.into()))
+/// The same release header is stored with the cached timetable.
+#[derive(serde::Deserialize)]
+struct Release {
+    format: u32,
+    release: String,
+    #[serde(default)]
+    set: bool,
+}
+
+fn read_release(json: &[u8]) -> Option<Release> {
+    serde_json::from_slice(json).ok()
 }
 
 impl<S: Source> Session<S> {
     /// `noted`: what `Do::Note` said another time. `again`: in the place of another one that has just ended, whose files are there: it can be asked at once.
     pub fn new(source: S, rules: Rules, noted: Option<&[u8]>, again: bool, now: i64) -> Self {
-        let is_whole = noted.is_some_and(|n| String::from_utf8_lossy(n).contains(WHOLE));
-        let noted = noted.and_then(read_release).filter(|r| r.0 == rules.format && is_release(&r.1)).map(|r| r.1);
+        let header = noted.and_then(read_release).filter(|r| r.format == rules.format && is_release(&r.release));
+        let is_whole = header.as_ref().is_some_and(|r| r.set);
+        let noted = header.map(|r| r.release);
         let is_there = again && noted.is_some();
         let whole = noted.clone().filter(|_| is_whole);
         Session {
@@ -537,15 +531,19 @@ impl<S: Source> Session<S> {
             if self.core.is_some() {
                 self.want_live();
             }
-        } else if self.state == State::Closed && !(alone && self.is_at_it()) {
+        } else if self.state == State::Closed {
             self.again(false, now);
-            return self.out.push_back(Do::Answer(id, Said::None));
+            if !alone || !(self.is_at_it() || self.is_checking()) {
+                return self.out.push_back(Do::Answer(id, Said::None));
+            }
         } else {
             self.nothing_ahead();
             if now - self.checked > CHECK {
                 self.check();
             }
-            self.want_live();
+            if method != "Search" {
+                self.want_live();
+            }
             if method == TRIP && self.left.as_ref() == Some(&request) {
                 self.left = None;
             }
@@ -555,6 +553,7 @@ impl<S: Source> Session<S> {
             method: method.into(),
             request,
             alone: alone || cached,
+            shards: false,
             rough: false,
             bare: false,
             awaits: None,
@@ -664,7 +663,7 @@ impl<S: Source> Session<S> {
                 _ => {}
             },
             For::Set(release, n) => self.got_of_set(release, n, status),
-            For::Kept(_) if self.current_method().and_then(cached_method).is_none() => return,
+            For::Kept(_) if self.current_method().and_then(cached_method).is_none() => (),
             For::File(path) | For::Kept(path) => {
                 let is_ours = |name: &str| self.path(name) == path;
                 let Some(n) =
@@ -682,7 +681,8 @@ impl<S: Source> Session<S> {
                         if is_live {
                             // (whether there is any live data still is found out before the next question)
                             self.live.came = NEVER;
-                        } else if status == 404 {
+                        } else if status == 404 && !path.contains("/kinds/") && !path.contains("/suggest/") {
+                            // Older releases lack the optional category layer.
                             self.hint();
                         }
                         self.log(&format!("A file did not come ({status})"));
@@ -896,7 +896,7 @@ impl<S: Source> Session<S> {
         }
         // (what is no release is the page of a network that wants a sign-in)
         let next = match (status, read_release(data)) {
-            (200, Some(r)) => r,
+            (200, Some(r)) => (r.format, r.release),
             (404, _) => (0, String::new()),
             _ => {
                 if self.state == State::Closed {
@@ -1163,7 +1163,9 @@ impl<S: Source> Session<S> {
                 n += 1;
                 continue;
             }
-            if !self.is_live_fresh() {
+            // Place indexes are fixed for a release. A delayed vehicle feed
+            // must not delay a local category or name lookup.
+            if self.line[n].method != "Search" && !self.is_live_fresh() {
                 if self.line[n].method != PREPARE {
                     self.want_live();
                 }
@@ -1172,7 +1174,8 @@ impl<S: Source> Session<S> {
                     n += 1;
                     continue;
                 }
-                if !q.alone {
+                let method = cached_method(&q.method).unwrap_or(&q.method);
+                if !q.alone || kante_rules::transport::requires_live(method) {
                     let q = self.line.remove(n).unwrap();
                     self.out.push_back(Do::Answer(q.id, Said::None));
                     self.leave(q.method, q.request);
@@ -1408,6 +1411,13 @@ impl<S: Source> Session<S> {
     /// The map that a trip takes cannot be had, or is not fetched for it: it is asked for without.
     fn goes_without(&mut self) -> bool {
         let Some(q) = self.work.as_mut() else { return false };
+        // The optional exact page is the first stage of the same local
+        // search. A missing page must not lose the original text query.
+        if q.method == "Search" && !q.shards && q.alone {
+            q.shards = true;
+            q.files.clear();
+            return true;
+        }
         if q.rough || !q.alone || q.ahead || cached_method(&q.method).unwrap_or(&q.method) != TRIP {
             return false;
         }
@@ -1439,7 +1449,7 @@ impl<S: Source> Session<S> {
                     if !is_of_now(&name) {
                         self.out.push_back(Do::Drop(self.path(&name)));
                     }
-                    if cached && self.goes_without() {
+                    if (cached || name.starts_with("suggest/")) && self.goes_without() {
                         return;
                     }
                     return self.answer_work(Said::None);
@@ -1458,7 +1468,10 @@ impl<S: Source> Session<S> {
             return self.answer_work(said);
         }
         let is_unseen = q.method == REFRESH && self.visibility == Visibility::Background;
-        let method = match &q.method {
+        let suggest = q.method == "Search" && !q.shards;
+        let method = match q.method.as_str() {
+            // Try an exact packed result before consulting local text shards.
+            _ if suggest => crate::suggest::METHOD,
             _ if is_unseen => UNSEEN,
             _ if cached && q.bare => BARE,
             m => m,
@@ -1468,15 +1481,11 @@ impl<S: Source> Session<S> {
             Ok(Answer::Done(data)) => Said::Done { data, live, late },
             Ok(Answer::Refused(s)) => Said::Refused { code: s.code, message: s.message },
             Ok(Answer::Wants(_)) if q.method == PREPARE => Said::None,
-            Ok(Answer::Wants(names)) if names.iter().any(|n| n == kante_search::near::ELSEWHERE) => {
+            Ok(Answer::Wants(names)) if names.iter().any(|n| n == kante_search::near::OUTSIDE_COVERAGE) => {
                 if self.goes_without() {
                     return;
                 }
-                if cached {
-                    Said::None
-                } else {
-                    Said::Servers
-                }
+                Said::None
             }
             Ok(Answer::Wants(names)) if q.rounds < ROUNDS && names.iter().all(|n| is_name(n)) => {
                 q.rounds += 1;

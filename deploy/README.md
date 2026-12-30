@@ -24,10 +24,10 @@ the team's own, and two machines share the work:
 How a release gets from the one to the other (`bash deploy/test_server.sh` checks it without either):
 
 1. `host/send.sh` looks every minute whether the release that runs on the building machine has proved itself and is not
-   on the server yet. It sends only what differs, without the live-data keys. A new occupancy forecast or new travel
+   on the server yet. It sends only what differs, without the live-data keys. The only file sent from the build cache is `timetable.bin`. Search, walking, shape and doorway indexes stay with the packer. A new occupancy forecast or new travel
    times go over the same way, without a new release.
 2. `server/receive.sh` starts it there as a trial beside the running one (`kante@next`, port 8479, no live data).
-   Started means that it answers, with its timetable, its search and the files for the apps (`server/check.sh`).
+   Startup checks the timetable, packed metadata and client files (`server/check.sh`).
 3. Only then the server switches to it (`kante@current`, some seconds without an answer), and goes back to the one before
    when it does not answer. After a power cut in the middle of a switch the server starts with the one before
    (`server/kante-back.service`).
@@ -53,12 +53,11 @@ What keeps the server's other work and the home network safe:
   only. What is built from `main` cannot reach the key, nor can what copies the releases: only an agent has it
   (`host/kante-send-agent.service`).
 - **What is on `main` runs there**, and can read the keys to the live data.
-- **Too many questions** of one asker are refused (`limits.rs`): about 180 trips at once, then four a second; 24 questions,
-  64 files and 16 streams at the same time, each until its last byte is through; 30 train formations not asked for
+- **Too many questions** of one asker are refused (`limits.rs`): 24 concurrent RPCs and 64 concurrent files, each until its last byte is through; 30 train formations not asked for
   before, then ten a minute; no question over 64 kB. Who asks is the last address in `X-Forwarded-For`, which the proxy
   in front writes. A question without it comes from this machine and is not counted: nothing else may lead to the port.
 - **More than about 300 questions in the same instant** (measured from outside, all askers together, while the server ran
-  in WSL): Tailscale answers some with 502 before they reach the engine. The apps then answer by themselves.
+  in WSL): Tailscale answers some with 502 before they reach the engine. A cold client may have to retry downloading its timetable.
 - **Many new connections at once** wait at Tailscale's entrance too: of 200 from one computer, 60 at a time, a quarter did
   not get through within 15 seconds, the same on both machines (28 Dec 2026). An app needs one or two and keeps them.
 
@@ -197,11 +196,10 @@ station routing graphs (`data/stations3d`) triggers a build.
 5. checks that the engine answers, has a timetable and can search. If not, it goes back to the release
    before.
 
-During step 2, `kante build` checks each graph named in the checkout's station index with the same reader the
-engine uses for journeys. A missing or invalid graph stops the build and the error names its file. The release
-gets the index and each distinct graph once in `data/stations3d`. Drawing meshes and fixtures stay out.
-The new binary does this even when the deploy started with an older script. At startup the server reads only
-the index and loads graphs as journeys need them.
+The Rust build embeds each distinct routing model named by the station index. A missing file fails compilation.
+During step 2, `kante build` also validates every embedded graph with the journey planner's reader. The server,
+phones and browser use the same bundle for a given commit. At runtime they expand models on demand. No separate
+station directory is needed in the release. Rebuild the binary to update the graphs.
 
 ### Features
 

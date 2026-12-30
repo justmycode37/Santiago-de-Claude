@@ -16,7 +16,7 @@ mod own;
 mod ranking;
 mod ride;
 mod share;
-mod sides;
+pub mod transport;
 mod sight;
 mod ski_day;
 mod slope;
@@ -40,7 +40,6 @@ enum Question {
     Ranking(ranking::Question),
     Ride(ride::Question),
     Share(share::Question),
-    Sides(sides::Question),
     Sight(sight::Question),
     SkiDay(ski_day::Question),
     Slope(slope::Question),
@@ -61,7 +60,6 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Ranking(q)) => Ok(json(q.rank())),
         Ok(Question::Ride(q)) => Ok(q.answer()),
         Ok(Question::Share(q)) => Ok(share::answer(q)),
-        Ok(Question::Sides(q)) => Ok(json(q.next())),
         Ok(Question::Sight(q)) => sight::answer(q),
         Ok(Question::SkiDay(q)) => Ok(q.answer()),
         Ok(Question::Slope(q)) => Ok(q.answer()),

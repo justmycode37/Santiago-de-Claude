@@ -1547,22 +1547,6 @@ export declare type VehiclesRequest = Message<"kante.v1.VehiclesRequest"> & {
 export declare const VehiclesRequestSchema: GenMessage<VehiclesRequest>;
 
 /**
- * @generated from message kante.v1.StreamVehiclesRequest
- */
-export declare type StreamVehiclesRequest = Message<"kante.v1.StreamVehiclesRequest"> & {
-  /**
-   * @generated from field: kante.v1.BBox bbox = 1;
-   */
-  bbox?: BBox | undefined;
-};
-
-/**
- * Describes the message kante.v1.StreamVehiclesRequest.
- * Use `create(StreamVehiclesRequestSchema)` to create a new message.
- */
-export declare const StreamVehiclesRequestSchema: GenMessage<StreamVehiclesRequest>;
-
-/**
  * @generated from message kante.v1.VehiclesResponse
  */
 export declare type VehiclesResponse = Message<"kante.v1.VehiclesResponse"> & {
@@ -5433,6 +5417,8 @@ export enum Feed {
 export declare const FeedSchema: GenEnum<Feed>;
 
 /**
+ * The only service registered on the network.
+ *
  * @generated from service kante.v1.Engine
  */
 export declare const Engine: GenService<{
@@ -5445,70 +5431,6 @@ export declare const Engine: GenService<{
     output: typeof MetaSchema;
   },
   /**
-   * @generated from rpc kante.v1.Engine.Search
-   */
-  search: {
-    methodKind: "unary";
-    input: typeof SearchRequestSchema;
-    output: typeof SearchResponseSchema;
-  },
-  /**
-   * @generated from rpc kante.v1.Engine.Reverse
-   */
-  reverse: {
-    methodKind: "unary";
-    input: typeof ReverseRequestSchema;
-    output: typeof PlaceSchema;
-  },
-  /**
-   * @generated from rpc kante.v1.Engine.Plan
-   */
-  plan: {
-    methodKind: "unary";
-    input: typeof PlanRequestSchema;
-    output: typeof PlanResponseSchema;
-  },
-  /**
-   * @generated from rpc kante.v1.Engine.PlanWalk
-   */
-  planWalk: {
-    methodKind: "unary";
-    input: typeof WalkRequestSchema;
-    output: typeof WalkSchema;
-  },
-  /**
-   * @generated from rpc kante.v1.Engine.Reach
-   */
-  reach: {
-    methodKind: "unary";
-    input: typeof ReachRequestSchema;
-    output: typeof ReachResponseSchema;
-  },
-  /**
-   * @generated from rpc kante.v1.Engine.Departures
-   */
-  departures: {
-    methodKind: "unary";
-    input: typeof DeparturesRequestSchema;
-    output: typeof DeparturesResponseSchema;
-  },
-  /**
-   * @generated from rpc kante.v1.Engine.GetTrip
-   */
-  getTrip: {
-    methodKind: "unary";
-    input: typeof TripRequestSchema;
-    output: typeof TripSchema;
-  },
-  /**
-   * @generated from rpc kante.v1.Engine.Refresh
-   */
-  refresh: {
-    methodKind: "unary";
-    input: typeof RefreshRequestSchema;
-    output: typeof RefreshResponseSchema;
-  },
-  /**
    * @generated from rpc kante.v1.Engine.GetFormation
    */
   getFormation: {
@@ -5516,8 +5438,80 @@ export declare const Engine: GenService<{
     input: typeof FormationRequestSchema;
     output: typeof FormationSchema;
   },
+}>;
+
+/**
+ * Type descriptors for in-process Rust calls. Never register this service.
+ *
+ * @generated from service kante.v1.LocalEngine
+ */
+export declare const LocalEngine: GenService<{
   /**
-   * @generated from rpc kante.v1.Engine.Vehicles
+   * @generated from rpc kante.v1.LocalEngine.Search
+   */
+  search: {
+    methodKind: "unary";
+    input: typeof SearchRequestSchema;
+    output: typeof SearchResponseSchema;
+  },
+  /**
+   * @generated from rpc kante.v1.LocalEngine.Reverse
+   */
+  reverse: {
+    methodKind: "unary";
+    input: typeof ReverseRequestSchema;
+    output: typeof PlaceSchema;
+  },
+  /**
+   * @generated from rpc kante.v1.LocalEngine.Plan
+   */
+  plan: {
+    methodKind: "unary";
+    input: typeof PlanRequestSchema;
+    output: typeof PlanResponseSchema;
+  },
+  /**
+   * @generated from rpc kante.v1.LocalEngine.PlanWalk
+   */
+  planWalk: {
+    methodKind: "unary";
+    input: typeof WalkRequestSchema;
+    output: typeof WalkSchema;
+  },
+  /**
+   * @generated from rpc kante.v1.LocalEngine.Reach
+   */
+  reach: {
+    methodKind: "unary";
+    input: typeof ReachRequestSchema;
+    output: typeof ReachResponseSchema;
+  },
+  /**
+   * @generated from rpc kante.v1.LocalEngine.Departures
+   */
+  departures: {
+    methodKind: "unary";
+    input: typeof DeparturesRequestSchema;
+    output: typeof DeparturesResponseSchema;
+  },
+  /**
+   * @generated from rpc kante.v1.LocalEngine.GetTrip
+   */
+  getTrip: {
+    methodKind: "unary";
+    input: typeof TripRequestSchema;
+    output: typeof TripSchema;
+  },
+  /**
+   * @generated from rpc kante.v1.LocalEngine.Refresh
+   */
+  refresh: {
+    methodKind: "unary";
+    input: typeof RefreshRequestSchema;
+    output: typeof RefreshResponseSchema;
+  },
+  /**
+   * @generated from rpc kante.v1.LocalEngine.Vehicles
    */
   vehicles: {
     methodKind: "unary";
@@ -5525,15 +5519,7 @@ export declare const Engine: GenService<{
     output: typeof VehiclesResponseSchema;
   },
   /**
-   * @generated from rpc kante.v1.Engine.StreamVehicles
-   */
-  streamVehicles: {
-    methodKind: "server_streaming";
-    input: typeof StreamVehiclesRequestSchema;
-    output: typeof VehiclesResponseSchema;
-  },
-  /**
-   * @generated from rpc kante.v1.Engine.Due
+   * @generated from rpc kante.v1.LocalEngine.Due
    */
   due: {
     methodKind: "unary";
@@ -5541,7 +5527,7 @@ export declare const Engine: GenService<{
     output: typeof DueResponseSchema;
   },
   /**
-   * @generated from rpc kante.v1.Engine.Identify
+   * @generated from rpc kante.v1.LocalEngine.Identify
    */
   identify: {
     methodKind: "unary";
@@ -5549,7 +5535,7 @@ export declare const Engine: GenService<{
     output: typeof IdentifyResponseSchema;
   },
   /**
-   * @generated from rpc kante.v1.Engine.Match
+   * @generated from rpc kante.v1.LocalEngine.Match
    */
   match: {
     methodKind: "unary";
