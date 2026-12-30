@@ -1,6 +1,5 @@
 package app.omniroute.santiago.search
 
-import app.omniroute.santiago.community.EventRules
 import java.time.Instant
 import java.time.ZoneId
 import org.json.JSONArray
@@ -31,7 +30,6 @@ internal sealed interface ExploreItem {
         override val label: String,
         val addon: String,
         val subtitle: String,
-        val words: List<String>,
         override val newcomer: Boolean = false,
     ) : ExploreItem {
         override val key
@@ -46,49 +44,10 @@ internal val LANGUAGE_COURSES =
         "Language courses",
         "events",
         "Show them on the map",
-        listOf(
-                "language course",
-                "language courses",
-                "language cafe",
-                "german course",
-                "german courses",
-                "learn german",
-                "learn french",
-                "deutschkurs",
-                "deutschkurse",
-                "sprachkurs",
-                "sprachkurse",
-                "cours de francais",
-                "corso di italiano",
-                "integration course",
-            )
-            .map(::foldFast),
         newcomer = true,
     )
 
-internal val HIKES =
-    ExploreItem.Addon(
-        "hikes",
-        "Hikes",
-        "hiking",
-        "Hiking routes and your GPX tracks",
-        listOf(
-                "hike",
-                "hikes",
-                "hiking",
-                "wandern",
-                "wanderung",
-                "wanderungen",
-                "wanderweg",
-                "randonnee",
-                "randonnees",
-                "escursione",
-                "escursioni",
-                "trail",
-                "gpx",
-            )
-            .map(::foldFast),
-    )
+internal val HIKES = ExploreItem.Addon("hikes", "Hikes", "hiking", "Hiking routes and your GPX tracks")
 
 /**
  * The add-on categories of the add-ons switched on (keys of Settings › Add-ons), the newcomers' first, as on the web.
@@ -172,22 +131,13 @@ internal fun categoriesForYou(
     return ForYou(first, rest)
 }
 
-/** Only enabled add-ons are available to the shared shortcut matcher. */
-private fun shortcut(items: List<ExploreItem.Addon>, text: String): JSONObject? {
-    val rows = items.map { item ->
-        JSONObject()
-            .put("label", item.label)
-            .put("words", JSONArray(item.words))
-            .put("related", item == LANGUAGE_COURSES && EventRules.isLanguageQuery(text))
-    }
-    return searchFlow("shortcut", JSONObject().put("text", text).put("rows", JSONArray(rows))) as? JSONObject
-}
+internal data class AddonMatch(val item: ExploreItem.Addon, val exact: Boolean)
 
-internal fun addonForText(addons: Map<String, Boolean>, text: String): ExploreItem.Addon? {
+internal fun addonForText(addons: Map<String, Boolean>, text: String): AddonMatch? {
     val items = addonCategories(addons)
-    val hit = shortcut(items, text) ?: return null
-    return if (hit.has("index")) items[hit.getInt("index")] else null
+    val rows = items.map { JSONObject().put("key", it.id).put("label", it.label) }
+    val input = JSONObject().put("text", text).put("rows", JSONArray(rows))
+    val hit = searchFlow("shortcut", input) as? JSONObject ?: return null
+    if (!hit.has("index")) return null // A synthetic category belongs to the regular place list.
+    return AddonMatch(items[hit.getInt("index")], hit.getBoolean("exact"))
 }
-
-internal fun ExploreItem.Addon.namedBy(text: String): Boolean =
-    shortcut(listOf(this), text)?.optBoolean("exact") == true

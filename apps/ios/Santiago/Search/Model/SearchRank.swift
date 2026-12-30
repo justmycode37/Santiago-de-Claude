@@ -3,13 +3,13 @@ import Foundation
 /// Indices into the original arrays keep each row's translated name, details and action intact.
 nonisolated enum SearchRank {
     private struct Row: Encodable {
-        var detail = "", outside = false, building = false
+        var detail = "", building = false
         var open: Bool?
         var title: String
         var id: String?, ll: [Double]?
         var kind = "", alias = "", role = "", source = "engine"
         var score = 0.0
-        var km: Double?, distance: Double?, prominence: Int?
+        var distance: Double?, prominence: Int?
         var unnamed = false, place = false
 
         init(_ title: String, _ p: HistoryPlace? = nil) {
@@ -17,10 +17,9 @@ nonisolated enum SearchRank {
             if let p { id = p.kanteID; ll = [p.lon, p.lat]; kind = p.origin == "address" ? "address" : p.kind }
         }
 
-        init(_ r: SearchResult, source: String = "engine", here: LatLon? = nil) {
+        init(_ r: SearchResult, source: String = "engine") {
             self.init(r.title, r.historyPlace)
             self.source = source
-            km = here?.km(to: r.position)
             distance = r.distance
             prominence = r.prominence
             unnamed = r.unnamed
@@ -34,6 +33,7 @@ nonisolated enum SearchRank {
         var category = false, stops = false
         var category_label: String?, toilet_spots: [[Double]] = []
         var best: String?, list: String?, limit: Int?
+        var here: [Double]?, view: [Double]?
     }
 
     private struct Order: Decodable { var hits: [Int], saved: [Int], recent: [Int], category_label: String? }
@@ -54,25 +54,30 @@ nonisolated enum SearchRank {
             var row = Row(r.title)
             row.id = r.id
             row.ll = [r.position.lon, r.position.lat]
-            row.distance = from?.metres(to: r.position)
             row.unnamed = r.unnamed
             row.building = r.building
             row.open = r.openNow
             return row
         }
-        let order: Order = Rules.ask(.ranking, Question(text: "", hits: hits, list: mode, limit: limit))!
+        let order: Order = Rules.ask(.ranking, Question(text: "", hits: hits, list: mode, limit: limit,
+                                                        here: from.map { [$0.lon, $0.lat] }))!
         return order.hits.map { rows[$0] }
     }
 
-    static func best(_ rows: [SearchResult], key: String, from: LatLon, view: SearchArea) -> [SearchResult] {
+    static func best(_ rows: [SearchResult], key: String, from: LatLon, view: SearchArea,
+                     limit: Int?) -> [SearchResult]
+    {
         let hits = rows.map { r in
             var row = Row(r.title)
             row.score = r.score ?? 0
-            row.km = from.km(to: r.position)
-            row.outside = !view.contains(r.position)
+            row.id = r.id
+            row.ll = [r.position.lon, r.position.lat]
+            row.unnamed = r.unnamed
             return row
         }
-        let order: Order = Rules.ask(.ranking, Question(text: "", hits: hits, best: key))!
+        let order: Order = Rules.ask(.ranking, Question(text: "", hits: hits, best: key, limit: limit,
+                                                        here: [from.lon, from.lat],
+                                                        view: [view.west, view.south, view.east, view.north]))!
         return order.hits.map { rows[$0] }
     }
 
@@ -115,10 +120,11 @@ nonisolated enum SearchRank {
         let groups = [("engine", sources.kante ?? []), ("kind", local.kinds), ("online", found),
                       ("name", local.names)]
         let rows = groups.flatMap { $0.1 }
-        let hits = groups.flatMap { source, list in list.map { Row($0, source: source, here: here) } }
+        let hits = groups.flatMap { source, list in list.map { Row($0, source: source) } }
         let question = Question(text: text, hits: hits, category: !local.kinds.isEmpty,
                                 category_label: sources.online?.category,
-                                toilet_spots: local.toilets ? local.toiletSpots.map { [$0.lon, $0.lat] } : [])
+                                toilet_spots: local.toilets ? local.toiletSpots.map { [$0.lon, $0.lat] } : [],
+                                here: here.map { [$0.lon, $0.lat] })
         let order: Order = Rules.ask(.ranking, question)!
         return Combined(results: order.hits.map { rows[$0] }, category: order.category_label)
     }

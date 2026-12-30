@@ -16,8 +16,6 @@ nonisolated struct SearchCategory: Identifiable, Hashable, Sendable {
     /// The ski areas, to plan a ski day in one, while the ski add-on is on.
     var opensSkiDay = false
     var subtitle: String?
-    /// Typed words that pick it besides its name.
-    var words: [String] = []
 
     var id: String { key }
 }
@@ -40,13 +38,7 @@ nonisolated enum SearchCategories {
     /// For newcomers: the offices they deal with, and the language courses (the community events).
     static let newcomer: [SearchCategory] = [
         .init(key: "language", label: "Language courses", icon: .init(symbol: "character.book.closed"), newcomer: true,
-              opensEvents: true, subtitle: "Show them on the map", words: [
-                  "language course", "language courses", "language cafe", "german course", "german courses",
-                  "learn german",
-                  "learn french",
-                  "deutschkurs", "deutschkurse", "sprachkurs", "sprachkurse", "cours de francais", "corso di italiano",
-                  "integration course"
-              ]),
+              opensEvents: true, subtitle: "Show them on the map"),
         .init(
             key: "offices",
             label: "Town halls & migration",
@@ -62,19 +54,7 @@ nonisolated enum SearchCategories {
         label: "Hikes",
         icon: .init(symbol: "figure.hiking"),
         opensHikes: true,
-        subtitle: "Hiking routes and your GPX tracks",
-        words: [
-            "hike",
-            "hikes",
-            "hiking",
-            "wandern",
-            "wanderung",
-            "wanderweg",
-            "randonnée",
-            "escursione",
-            "trail",
-            "gpx"
-        ]
+        subtitle: "Hiking routes and your GPX tracks"
     )
 
     /// The ski add-on's (apps/web/src/extensions/ski/day-sheet.ts).
@@ -83,27 +63,7 @@ nonisolated enum SearchCategories {
         label: "Ski day",
         icon: .init(symbol: "figure.skiing.downhill"),
         opensSkiDay: true,
-        subtitle: "Where to go up, when to leave, the last way home",
-        words: [
-            "ski",
-            "skiing",
-            "ski area",
-            "ski areas",
-            "ski resort",
-            "snowboard",
-            "skitag",
-            "skigebiet",
-            "skigebiete",
-            "skifahren",
-            "piste",
-            "pistes",
-            "journée de ski",
-            "domaine skiable",
-            "giornata sugli sci",
-            "comprensorio sciistico",
-            "sci",
-            "sciare"
-        ]
+        subtitle: "Where to go up, when to leave, the last way home"
     )
 
     /// `events`: the add-on "Community events" is on; the language courses are its category.
@@ -143,11 +103,11 @@ nonisolated enum SearchCategories {
     static func forText(_ text: String, events: Bool = true, hiking: Bool = false,
                         skiing: Bool = false) -> SearchCategory?
     {
-        struct Row: Encodable { var label: String, words: [String], query: String? }
+        struct Row: Encodable { var key: String, label: String, query: String? }
         struct Input: Encodable { var text: String, rows: [Row] }
         struct Match: Decodable { var index: Int?, key: String?, label: String?, query: String? }
         let offered = all(events: events) + (hiking ? [hikes] : []) + (skiing ? [skiDay] : [])
-        let rows = offered.map { Row(label: $0.label, words: $0.words, query: $0.query) }
+        let rows = offered.map { Row(key: $0.key, label: $0.label, query: $0.query) }
         guard let match: Match = SearchFlow.ask("shortcut", Input(text: text, rows: rows)) else { return nil }
         if let i = match.index { return offered[i] }
         return SearchCategory(key: match.key!, label: match.label!, icon: SearchKind.other.icon, query: match.query)
@@ -167,9 +127,9 @@ nonisolated enum SearchCategories {
 
     /// The shared ranker weighs the local prominence score, distance and whether the place is in view.
     static func best(_ found: [SearchResult], of c: SearchCategory, from: LatLon, view: SearchArea,
-                     _ n: Int = 15) -> [SearchResult]
+                     _ n: Int? = nil) -> [SearchResult]
     {
-        SearchRank.best(found, key: c.key, from: from, view: view).prefix(n).map { r in
+        SearchRank.best(found, key: c.key, from: from, view: view, limit: n).map { r in
             var shown = r
             shown.category = cuisineOr(r.category ?? "")
             return shown

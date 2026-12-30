@@ -6,11 +6,11 @@ use super::{category, fold, json, parse, split_open, words, Deserialize, Value};
 type Point = [f64; 2];
 type Bounds = [f64; 4];
 
-fn inside([x, y]: Point, [w, s, e, n]: Bounds) -> bool {
+pub(crate) fn inside([x, y]: Point, [w, s, e, n]: Bounds) -> bool {
     x >= w && x <= e && y >= s && y <= n
 }
 
-fn km([x, y]: Point, [u, v]: Point) -> f64 {
+pub(crate) fn km([x, y]: Point, [u, v]: Point) -> f64 {
     crate::geo::dist_km([y, x].into(), [v, u].into())
 }
 
@@ -119,10 +119,71 @@ pub struct Places {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct Shortcut {
+    key: String,
     label: String,
-    words: Vec<String>,
     query: Option<String>,
-    related: bool,
+    words: Vec<String>,
+}
+
+// Keep the aliases folded. Only shortcuts offered by this device are candidates.
+impl Shortcut {
+    fn aliases(&self) -> &'static [&'static str] {
+        match self.key.as_str() {
+            "language" => &[
+                "language course",
+                "language courses",
+                "language cafe",
+                "german course",
+                "german courses",
+                "learn german",
+                "learn french",
+                "deutschkurs",
+                "deutschkurse",
+                "sprachkurs",
+                "sprachkurse",
+                "cours de francais",
+                "corso di italiano",
+                "integration course",
+            ],
+            "hikes" => &[
+                "hike",
+                "hikes",
+                "hiking",
+                "wandern",
+                "wanderung",
+                "wanderungen",
+                "wanderweg",
+                "randonnee",
+                "randonnees",
+                "escursione",
+                "escursioni",
+                "trail",
+                "gpx",
+            ],
+            "skiday" => &[
+                "ski",
+                "skiing",
+                "ski day",
+                "ski area",
+                "ski areas",
+                "ski resort",
+                "snowboard",
+                "skitag",
+                "skigebiet",
+                "skigebiete",
+                "skifahren",
+                "piste",
+                "pistes",
+                "journee de ski",
+                "domaine skiable",
+                "giornata sugli sci",
+                "comprensorio sciistico",
+                "sci",
+                "sciare",
+            ],
+            _ => &[],
+        }
+    }
 }
 
 fn shortcut(text: &str, rows: &[Shortcut]) -> Value {
@@ -133,8 +194,11 @@ fn shortcut(text: &str, rows: &[Shortcut]) -> Value {
         return Value::Null;
     }
     for (index, row) in rows.iter().enumerate() {
-        let exact = fold(&row.label) == q || row.words.iter().any(|w| fold(w) == q);
-        if exact || row.related || (length >= 5 && row.words.iter().any(|w| fold(w).starts_with(&q))) {
+        let aliases = row.aliases();
+        let exact = fold(&row.label) == q || aliases.contains(&q.as_str()) || row.words.iter().any(|w| fold(w) == q);
+        let prefix = length >= 5
+            && (aliases.iter().any(|w| w.starts_with(&q)) || row.words.iter().any(|w| fold(w).starts_with(&q)));
+        if exact || prefix {
             return json!({"index":index,"exact":exact});
         }
     }
@@ -742,10 +806,27 @@ mod tests {
     }
 
     #[test]
+    fn addon_words_are_local_to_the_enabled_shortcuts() {
+        for (key, text) in [
+            ("hikes", "Randonnées"),
+            ("language", "Cours de français"),
+            ("skiday", "Giornata sugli sci"),
+            ("skiday", "Journée de ski"),
+            ("skiday", "Skigebiete"),
+        ] {
+            let offered = json!([{"key":"other"},{"key":key}]);
+            assert_eq!(ask(json!({"shortcut":{"text":text,"rows":offered}})), json!({"index":1,"exact":true}));
+            assert!(ask(json!({"shortcut":{"text":text,"rows":[{"key":"other"}]}}))["index"].is_null());
+        }
+        let extra = json!([{"key":"custom","words":["Curaçao"]}]);
+        assert_eq!(ask(json!({"shortcut":{"text":"Curacao","rows":extra}}))["exact"], true);
+    }
+
+    #[test]
     fn shortcuts_disambiguate_prefixes_and_filter_government_offices() {
         let select = |text: &str| {
             ask(json!({"shortcut":{"text":text,"rows":[
-            {"label":"Hikes","words":["wandern"]},{"label":"Pharmacies","query":"pharmacy"}]}}))
+            {"key":"hikes","label":"Hikes"},{"label":"Pharmacies","query":"pharmacy"}]}}))
         };
         assert_eq!(select("wande"), json!({"index":0,"exact":false}));
         assert_eq!(select("wandern in der Nähe"), json!({"index":0,"exact":true}));

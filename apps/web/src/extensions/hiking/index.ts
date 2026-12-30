@@ -984,7 +984,6 @@ export function activate(ctx: ExtensionContext): void {
     label: 'Hikes',
     subtitle: 'Hiking routes and your GPX tracks',
     icon: { color: 'var(--sun)', fg: '#344D77', svg: `<path d="${GLYPH}"/>` },
-    words: ['hike', 'hikes', 'hiking', 'wandern', 'wanderung', 'wanderweg', 'randonnée', 'escursione', 'trail', 'gpx'],
     enter() {
       exitCategory();
       const kept = shown;

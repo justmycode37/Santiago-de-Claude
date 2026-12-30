@@ -604,8 +604,7 @@ final class SearchSession {
             area: area, publicMap: context.publicMap
         ) }
         var a = CategoryAnswer(openNow: localAnswer?.openNow ?? false, answered: localAnswer != nil)
-        let pool = PlaceSearch.nearestPool(localAnswer?.results ?? [], from: origin, 30)
-        if !pool.isEmpty {
+        if let pool = localAnswer?.results, !pool.isEmpty {
             a.places = SearchCategories.best(pool, of: c, from: origin, view: context.view)
         } else {
             await tiles.value

@@ -805,19 +805,6 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     label: 'Ski day',
     subtitle: 'Where to go up, when to leave, the last way home',
     icon: { color: 'var(--navy)', svg: ICON },
-    words: [
-      'ski',
-      'skiing',
-      'ski day',
-      'ski area',
-      'skigebiet',
-      'skifahren',
-      'skitag',
-      'snowboard',
-      'piste',
-      'domaine skiable',
-      'sciare',
-    ],
     enter() {
       exitCategory();
       from = searchState.tripStart;

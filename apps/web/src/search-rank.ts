@@ -3,7 +3,6 @@ import { rulesNow } from './rules.ts';
 import type { SearchResult } from './search-result.ts';
 import type { SavedPlace } from './saved-places.ts';
 import { entryTitle, score, type HistoryEntry, type HistoryPlace } from './search-history.ts';
-import { distKm } from './geo.ts';
 
 interface Order {
   hits: number[];
@@ -52,13 +51,12 @@ export function combined(
       ...hit(r),
       source,
       place: isPlace(r),
-      km: here && distKm(here, r.lngLat),
       distance: r.distance,
       prominence: r.prominence,
       unnamed: r.unnamed,
     })),
   );
-  const order = ask<Order>('ranking', { text, hits, category, category_label: label, toilet_spots: toiletSpots });
+  const order = ask<Order>('ranking', { text, here, hits, category, category_label: label, toilet_spots: toiletSpots });
   return { results: order.hits.map((i) => results[i]), category: order.category_label ?? null };
 }
 

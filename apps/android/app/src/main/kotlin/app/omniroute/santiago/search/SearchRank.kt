@@ -7,7 +7,6 @@ import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.storage.Recent
 import app.omniroute.santiago.storage.SavedPlace
-import app.omniroute.santiago.storage.metres
 import java.util.concurrent.ConcurrentHashMap
 import kante.v1.Coord
 import kante.v1.Place
@@ -138,15 +137,12 @@ internal fun nameFits(text: String, names: List<String>): List<Int> {
 
 internal fun nameFit(name: String, text: String): Int = nameFits(text, listOf(name)).first()
 
-private fun Place.rankRow(here: Coord? = null, distanceOnly: Boolean = false, feature: JSONObject): JSONObject =
+private fun Place.rankRow(distanceOnly: Boolean = false, feature: JSONObject): JSONObject =
     JSONObject().apply {
         put("title", name)
         put("detail", detail)
         put("id", id)
-        if (hasPos()) {
-            put("ll", JSONArray().put(pos.lon).put(pos.lat))
-            if (here != null) put("km", metres(here, pos) / 1000.0)
-        }
+        if (hasPos()) put("ll", JSONArray().put(pos.lon).put(pos.lat))
         if (this@rankRow.isStation) put("kind", "station")
         if (kind == PlaceKind.PLACE_KIND_ADDRESS) put("kind", "address")
         if (hasDistM()) put("distance", distM)
@@ -178,7 +174,8 @@ private fun ordered(
         JSONObject()
             .put("category", intent == null)
             .put("distinct", true)
-            .put("hits", JSONArray(places.mapIndexed { i, p -> p.rankRow(here, distanceOnly, features[i]) }))
+            .put("here", here?.let { JSONArray().put(it.lon).put(it.lat) })
+            .put("hits", JSONArray(places.mapIndexed { i, p -> p.rankRow(distanceOnly, features[i]) }))
     if (intent != null)
         question
             .put("text", intent.text)

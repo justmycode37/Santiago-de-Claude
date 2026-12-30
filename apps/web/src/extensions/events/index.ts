@@ -515,22 +515,6 @@ const languageCourses: EventCategory = eventCategory({
     if (!near.length) return void showToast(`No ${languageCourses.label.toLowerCase()} found.`);
     map.flyTo({ center: near[0][0].geometry.coordinates, zoom: Math.max(map.getZoom(), 14), speed: 1.4 });
   },
-  words: [
-    'language course',
-    'language courses',
-    'language cafe',
-    'german course',
-    'german courses',
-    'learn german',
-    'learn french',
-    'deutschkurs',
-    'deutschkurse',
-    'sprachkurs',
-    'sprachkurse',
-    'cours de francais',
-    'corso di italiano',
-    'integration course',
-  ],
 });
 const ROWS = [
   {

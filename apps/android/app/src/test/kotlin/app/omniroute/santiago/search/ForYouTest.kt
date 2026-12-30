@@ -95,15 +95,13 @@ class ForYouTest {
 
     @Test
     fun typingWandernOrDeutschkursNamesTheAddOn() {
-        assertEquals(HIKES, addonForText(both, "wandern"))
-        assertEquals(HIKES, addonForText(both, "Randonnée"))
-        assertEquals(HIKES, addonForText(both, "wande"))
-        assertEquals(LANGUAGE_COURSES, addonForText(both, "Deutschkurs"))
-        assertEquals(LANGUAGE_COURSES, addonForText(both, "sprachkurse in der Nähe"))
-        assertEquals(LANGUAGE_COURSES, addonForText(both, "language courses"))
-        assertTrue(HIKES.namedBy("Wandern"))
-        assertFalse(HIKES.namedBy("wande"))
-        assertTrue(LANGUAGE_COURSES.namedBy("deutschkurs"))
+        for (text in listOf("wandern", "Randonnée", "escursioni")) {
+            assertEquals(AddonMatch(HIKES, true), addonForText(both, text))
+        }
+        assertEquals(AddonMatch(HIKES, false), addonForText(both, "wande"))
+        for (text in listOf("Deutschkurs", "sprachkurse in der Nähe", "language courses")) {
+            assertEquals(AddonMatch(LANGUAGE_COURSES, true), addonForText(both, text))
+        }
     }
 
     @Test

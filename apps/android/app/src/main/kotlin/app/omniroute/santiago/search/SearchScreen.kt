@@ -250,10 +250,12 @@ internal fun SearchScreen(
             else suggestCategories(model.categories, query)
         }
 
-    val addonTyped =
+    val addonMatch =
         remember(addons, query, cat, endpoint) {
-            if (cat != null || endpoint || query.length < 3) null else addonForText(addons, query)
+            if (cat != null || endpoint) null else addonForText(addons, query)
         }
+
+    val addonTyped = addonMatch?.item
 
     // Compute categories only when the empty search home is actually visible, never when opening a category sheet.
     val hour = remember(empty) { if (empty) swissHour(System.currentTimeMillis()) else 12 }
@@ -322,7 +324,7 @@ internal fun SearchScreen(
 
     val destinations = remember(shownResults) { describePlaces(shownResults).map { it.getBoolean("place") } }
     val placeDestCount = destinations.count { it }
-    val exactAddon = addonTyped?.takeIf { it.namedBy(query) }
+    val exactAddon = addonMatch?.takeIf { it.exact }?.item
     val choice =
         remember(
             search,

@@ -7,11 +7,10 @@ import { rulesNow } from '../rules.ts';
 import { searchOrigin, loadPlaces, searchPlaces, searchPlacesOnline } from './search-places.ts';
 import { areaChip, clearPlacePins, loadPlaceSheet, onTap } from './search-pins.ts';
 import { closeSearch, setField } from './trip-ends.ts';
-import { distKm } from '../geo.ts';
 import { endJourney } from './routing.ts';
 import { rememberCategory } from './search-history-ui.ts';
 import { journey, popup, searchState } from './state.ts';
-import { nearestPool, type PlaceBbox } from '../places.ts';
+import type { PlaceBbox } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { LAYERS } from '../layers.ts';
@@ -65,7 +64,7 @@ function categoriesForYou(): SearchCategory[] {
 }
 export function categoryForText(text: string): SearchCategory | null {
   const offered = allCategories();
-  const rows = offered.map(({ label, words, query }) => ({ label, words, query }));
+  const rows = offered.map(({ key, label, words, query }) => ({ key, label, words, query }));
   type Match = { index: number } | { label: string; key: string; query: string };
   const match = flow<Match | null>({ shortcut: { text, rows } });
   if (!match) return null;
@@ -190,38 +189,45 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   const stale = () => !response(id, categoryReq, c.key, searchState.category?.key ?? null)?.accept;
   if (stale() || !mod) return void (!stale() && !areaOnly && clearPlacePins());
   const from = searchOrigin(),
-    found = nearestPool(online ? online.results : [], from, 30);
+    found = online?.results ?? [];
   const rank = (): SearchResult[] => {
     if (!found.length) return searchPlaces(c.query!, true).kinds.slice(0, 15);
     const hits = found.map((p) => ({
       title: p.title,
       score: p.score ?? 0,
-      km: distKm(from, p.lngLat),
-      outside: !view.contains(p.lngLat),
-    }));
-    const order = rulesNow()?.<{ hits: number[] }>('ranking', { best: c.key, hits });
-    const rows = order ? order.hits.map((i) => found[i]) : found;
-    return rows.slice(0, 15).map((p) => ({
-      title: p.title,
-      subtitle: p.subtitle,
-      kind: p.kind,
-      origin: 'place' as const,
-      lngLat: p.lngLat,
-      distance: p.distance,
-      source: p.source,
+      ll: p.lngLat,
       id: p.id,
-      category: cuisineOr(p.category),
-      address: p.address,
-      openNow: p.openNow,
-      openText: p.openText,
-      photo: p.photo || undefined,
-      info: {
-        ...p.info,
-        openingHours: p.hours || undefined,
-        website: p.website || undefined,
-        phone: p.phone || undefined,
-      },
+      unnamed: p.unnamed,
     }));
+    const order = rulesNow()!<{ hits: number[] }>('ranking', {
+      best: c.key,
+      here: from,
+      view: [view.getWest(), view.getSouth(), view.getEast(), view.getNorth()],
+      hits,
+    });
+    return order.hits
+      .map((i) => found[i])
+      .map((p) => ({
+        title: p.title,
+        subtitle: p.subtitle,
+        kind: p.kind,
+        origin: 'place' as const,
+        lngLat: p.lngLat,
+        distance: p.distance,
+        source: p.source,
+        id: p.id,
+        category: cuisineOr(p.category),
+        address: p.address,
+        openNow: p.openNow,
+        openText: p.openText,
+        photo: p.photo || undefined,
+        info: {
+          ...p.info,
+          openingHours: p.hours || undefined,
+          website: p.website || undefined,
+          phone: p.phone || undefined,
+        },
+      }));
   };
   const places = rank();
   if (!places.length) {
