@@ -16,6 +16,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class BuildingSourceTest {
+    @get:org.junit.Rule val sceneRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val root = """{"root":{"children":[{"content":{"uri":"r/sb3_0/tileset.json"}}]}}"""
     private val ts =
         """{"root":{"boundingVolume":{"region":[0.1124855278350822,0.7996693598163742,0.1688218613180878,0.8342953819889662]}}}"""

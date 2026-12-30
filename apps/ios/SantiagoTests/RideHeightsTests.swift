@@ -9,6 +9,10 @@ import Testing
 /// Real rides of 24 December 2026 (the engine's ways) over the real land (swisstopo's finest mesh under them, `Fixtures/ride-heights.json`), with the app's own tracks, bridges and stations:
 /// a train is one smooth line from the open track down the ramp, through the tunnel and up again.
 nonisolated struct RideHeightsTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     struct Fixture: Decodable {
         struct Ride: Decodable { var name: String, mode: Int, ways: [Int], now: Int }
         struct Way: Decodable { var path: String, land: String }
@@ -1019,6 +1023,10 @@ nonisolated struct RideHeightsTests {
 
 /// The store of the ways that are ridden on, over a land of the test's own.
 struct WorldRidesTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     private final class World: RideWorld {
         var ridesVersion = SIMD3(1, 0, 0), what = RideUnder(land: [TileKey(14, 0, 0)]), sea = 500.0
         /// How much it climbs to the east, metres a metre.

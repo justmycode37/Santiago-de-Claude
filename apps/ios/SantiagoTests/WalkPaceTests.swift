@@ -4,6 +4,10 @@ import XCTest
 // LOGIC_TEST
 
 final class WalkPaceTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     /// Fixes every 3 s along a straight line at `speed` m/s, for `seconds`.
     private func fixes(speed: Double, seconds: Double, accuracy: Double = 8, start: Double = 0) -> [PaceFix] {
         let mPerDegree = 111_195.0

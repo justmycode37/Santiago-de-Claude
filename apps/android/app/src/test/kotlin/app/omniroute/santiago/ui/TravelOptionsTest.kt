@@ -33,6 +33,7 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.storage.Preferences
 import kante.v1.Mode
@@ -55,6 +56,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class TravelOptionsTest {
+    @get:org.junit.Rule val preferenceRules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>

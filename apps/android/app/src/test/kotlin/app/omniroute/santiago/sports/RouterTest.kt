@@ -1,10 +1,12 @@
 package app.omniroute.santiago.sports
 
+import app.omniroute.santiago.kante.SharedRules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -34,6 +36,8 @@ private fun skiArea(): Area =
     )
 
 class SkiRouterTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val base = LngLat(7.000, 46.000)
     private val top = LngLat(7.000, 46.010)
 
@@ -137,7 +141,24 @@ class SkiRouterTest {
 }
 
 class MtbRouterTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val steady = MtbRouter.Prefs(16.0, 600.0, 2)
+
+    @Test
+    fun allGradeLimitsKeepTheOriginalParallelEdgeAndUnreachableVerticesStayUnreachable() {
+        val tracks =
+            listOf(3, 1, 1).map { grade ->
+                Track("Line", "", grade, "track", true, false, line(7.0, 46.0, 7.0, 46.01))
+            }
+        val area = Area(Sport.BIKE, "Test", 7.0, 46.0, 7.0, 46.01, emptyList(), tracks, emptyList())
+        val from = LngLat(7.0, 46.0)
+        val to = LngLat(7.0, 46.01)
+        val paths = sportPaths(area, from, to, listOf(0, 1, 3), 16.0, false, climb = 600.0)
+        assertEquals(listOf(1, 1), paths.map { path -> path.edges.single { it.f >= 0 }.f })
+        val times = timesTo(skiArea(), listOf(LngLat(10.0, 45.0)), to, SkiRouter.Prefs())
+        assertEquals(listOf(Double.POSITIVE_INFINITY), times.toList())
+    }
 
     @Test
     fun theSpeedModelMatchesTheDocumentedExamples() {
@@ -214,7 +235,7 @@ class MtbRouterTest {
         val top = LngLat(7.000, 46.010)
         val up = MtbRouter.route(area, base, top, steady)!!
         assertEquals(listOf(LegKind.LIFT), up.legs.map { it.kind })
-        assertEquals(360.0 + MtbRouter.LIFT_WAIT_S, up.s, 1.0)
+        assertEquals(360.0 + 240.0, up.s, 1.0)
         val down = MtbRouter.options(area, top, base, 16.0, 600.0, noLiftDown = true)
         assertTrue(down.isNotEmpty())
         val easy = down.first()

@@ -44,7 +44,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import app.omniroute.santiago.journeys.LineColors
+import app.omniroute.santiago.journeys.colorsOf
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.ui.LocalReducedMotion
@@ -87,6 +87,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BoardUiAndMotionTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
 
@@ -141,15 +143,15 @@ class BoardUiAndMotionTest {
 
     @Test
     fun badgeEdgeContrastMatchesWebLineColorRules() {
-        val whiteBus = LineColors(bg = "#FFFFFF", fg = "#14161A", line = "#14161A", dline = "#FFFFFF")
+        val whiteBus = colorsOf(0xFFFFFF)
         assertNotNull(boardBadgeEdgeColor(whiteBus, isDark = false))
         assertNull(boardBadgeEdgeColor(whiteBus, isDark = true))
 
-        val darkLine = LineColors(bg = "#181A1F", fg = "#FFFFFF", line = "#181A1F", dline = "#F2F3F5")
+        val darkLine = colorsOf(0x181A1F)
         assertNull(boardBadgeEdgeColor(darkLine, isDark = false))
         assertNotNull(boardBadgeEdgeColor(darkLine, isDark = true))
 
-        val sbbRed = LineColors(bg = "#EB0000", fg = "#FFFFFF", line = "#EB0000", dline = "#EB0000")
+        val sbbRed = colorsOf(0xEB0000)
         assertNull(boardBadgeEdgeColor(sbbRed, isDark = false))
         assertNull(boardBadgeEdgeColor(sbbRed, isDark = true))
 
@@ -298,9 +300,8 @@ class BoardUiAndMotionTest {
     }
 
     @Test
-    fun trainFormationCardHandlesLoadingFailedCompactCrowdRetryAndQuietEmptyStates() {
+    fun trainFormationCardRetriesOnlyTheFormationFailure() {
         var formationRetries = 0
-        var crowdRetries = 0
         show(dark = true) {
             TrainFormationCard(
                 formationState = FormationLoadState.Loading(),
@@ -332,7 +333,7 @@ class BoardUiAndMotionTest {
             )
             TrainFormationCard(
                 formationState = FormationLoadState.Unavailable(FormationMissing.NONE),
-                stopView = StopFormationView(null, null, emptyList(), FormationMissing.NONE),
+                stopView = StopFormationView(null, null, listOf("A"), FormationMissing.NONE),
                 selectedStopName = null,
                 selectableStops = emptyList(),
                 selectedStopSeq = null,
@@ -344,8 +345,6 @@ class BoardUiAndMotionTest {
                 onToggleWheelchair = {},
                 onRetry = {},
                 compact = true,
-                crowdFailed = true,
-                onRetryCrowd = { crowdRetries++ },
             )
             TrainFormationCard(
                 formationState = FormationLoadState.Unavailable(FormationMissing.OPERATOR),
@@ -365,16 +364,14 @@ class BoardUiAndMotionTest {
 
         ui.onNodeWithText("Loading coach order…").assertExists()
         ui.onNodeWithText("Coach order couldn’t be loaded").assertExists()
-        ui.onNodeWithText("Crowding couldn’t be loaded").assertExists()
         ui.onNodeWithText("No coach order or crowding forecast is published for this train").assertExists()
 
+        ui.onAllNodesWithText("No crowding forecast for this train").assertCountEquals(2)
         val retryButtons = ui.onAllNodesWithText("Try again")
-        retryButtons.assertCountEquals(2)
+        retryButtons.assertCountEquals(1)
         retryButtons[0].performClick()
-        retryButtons[1].performClick()
         ui.runOnIdle {
             assertEquals(1, formationRetries)
-            assertEquals(1, crowdRetries)
         }
     }
 
@@ -873,7 +870,6 @@ class BoardUiAndMotionTest {
         show(dark = false, reducedMotion = true) {
             internalTripSheet(
                 dataSource = fakeSource,
-                publicSource = null,
                 request = activeRequest,
                 onClose = {},
                 onStation = {},
@@ -1189,7 +1185,7 @@ class BoardUiAndMotionTest {
     }
 
     @Test
-    fun boardSheetRefreshesImmediatelyOnReconnectAfterOfflinePollWasSkipped() {
+    fun boardSheetUsesLocalTimetableInATunnelAndKeepsFreshRowsOnReconnect() {
         val baseNowMs = System.currentTimeMillis()
         var fakeNowMs = baseNowMs
         val baseSec = EngineClock.fromPhone(baseNowMs) / 1000L
@@ -1244,20 +1240,20 @@ class BoardUiAndMotionTest {
 
         ui.runOnIdle { assertEquals(1, requests) }
 
-        // Enter a tunnel and stay offline past the 30 s refresh interval: resilient polling skips while offline.
+        // The local engine can still supply the next departures in a tunnel.
         online.value = false
         ui.waitForIdle()
         fakeNowMs = baseNowMs + BOARD_REFRESH_MS + 1_000L
         ui.mainClock.advanceTimeBy(BOARD_REFRESH_MS + 1_000L)
         ui.waitForIdle()
-        ui.runOnIdle { assertEquals(1, requests) }
+        ui.runOnIdle { assertEquals(2, requests) }
 
-        // Reconnect 4 s later while resilient polling is asleep for another ~26 s: must refresh immediately.
+        // Reconnecting four seconds later should keep the fresh answer.
         fakeNowMs = baseNowMs + BOARD_REFRESH_MS + 5_000L
         online.value = true
         ui.waitForIdle()
         ui.runOnIdle {
-            assertEquals("Expected immediate refresh on reconnect after skipped offline poll", 2, requests)
+            assertEquals("A fresh local answer stays current", 2, requests)
         }
     }
 
@@ -1315,7 +1311,6 @@ class BoardUiAndMotionTest {
         show(dark = false, reducedMotion = true) {
             internalTripSheet(
                 dataSource = source,
-                publicSource = null,
                 request = req,
                 networkOnline = online,
                 clockMs = { fakeNowMs },

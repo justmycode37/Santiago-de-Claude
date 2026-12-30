@@ -89,3 +89,23 @@ final class SeasonalHoursTests: XCTestCase {
         }
     }
 }
+
+private nonisolated enum SeasonalHours {
+    private struct Query: Encodable {
+        var values: [String: String]
+        var now: OpeningHours.WallClock
+    }
+
+    static func weeks(_ values: [String: String], on day: OpeningHours.WallClock) -> [String: String] {
+        Rules.ask(.hours, ["weeks": Query(values: values, now: day)]) ?? [:]
+    }
+
+    /// An absent key is uncertain. An empty list means explicitly closed.
+    static func intervals(_ values: [String: String], on day: OpeningHours.WallClock) -> [String: [[Int]]] {
+        Rules.ask(.hours, ["intervals": Query(values: values, now: day)]) ?? [:]
+    }
+
+    static func intervals(_ value: String, on day: OpeningHours.WallClock) -> [[Int]]? {
+        intervals(["place": value], on: day)["place"]
+    }
+}

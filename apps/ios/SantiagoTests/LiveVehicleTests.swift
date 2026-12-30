@@ -5,6 +5,10 @@ import XCTest
 
 /// Where a ridden vehicle is, which vehicles are near, what a vehicle's card says, and which way the map turns.
 final class LiveVehicleTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private typealias T = Town
     private func at(_ e: Double, _ n: Double) -> CLLocationCoordinate2D {
         Town.at(e, n)

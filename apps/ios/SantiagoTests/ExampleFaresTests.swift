@@ -24,7 +24,12 @@ final class ExampleFaresTests: XCTestCase {
                 x["profile"]
             )
             // (as it is kept, and as the store has it)
-            for profile in [profile, profile.cleaned()] {
+            let suite = "santiago.tests.\(UUID().uuidString)", d = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { d.removePersistentDomain(forName: suite) }
+            let store = FareStore(defaults: d)
+            store.keeping = { true }
+            XCTAssertTrue(store.setProfile(profile))
+            for profile in [profile, store.profile] {
                 XCTAssertEqual(
                     try FareRecommender.recommend(from: trips, profile: profile, now: now(x)),
                     advice,

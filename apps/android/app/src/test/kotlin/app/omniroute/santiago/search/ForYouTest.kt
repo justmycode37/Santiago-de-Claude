@@ -5,6 +5,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ForYouTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
+
     private fun category(label: String, vararg words: String) =
         Category(label, words.map(::folded), listOf("tag:" + folded(label)))
 

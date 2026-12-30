@@ -2,6 +2,7 @@ package app.omniroute.santiago.storage
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import kante.v1.Place
 import kante.v1.PlaceKind
@@ -18,6 +19,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class LibraryHistoryUndoTest {
+    @get:org.junit.Rule val placeRules = SharedRules.use()
+
     private val app: Context
         get() = ApplicationProvider.getApplicationContext()
 

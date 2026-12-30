@@ -102,7 +102,7 @@ class GeneratedPublicAssetsTest {
         val assets = ApplicationProvider.getApplicationContext<Context>().assets
         // A test APK may list the files below a directory instead of the directory.
         val packaged = assets.list("public").orEmpty().map { it.substringBefore('/') }.distinct().sorted()
-        val rootFiles = listOf("public-files.json", "languages.json", "categories.json", "line-colors.json")
+        val rootFiles = listOf("public-files.json", "languages.json", "categories.json")
         assumeTrue(
             "Generate the Android assets for this check",
             packaged.isNotEmpty() || rootFiles.any { runCatching { assets.open(it).close() }.isSuccess },

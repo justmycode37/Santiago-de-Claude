@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.storage.GlassAppearance
 import app.omniroute.santiago.storage.GlassTone
 import app.omniroute.santiago.storage.NativeStorage
@@ -32,6 +33,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class GlassAppearanceProviderTest {
+    @get:org.junit.Rule val preferenceRules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>

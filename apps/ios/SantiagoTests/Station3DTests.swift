@@ -44,6 +44,33 @@ final class Station3DTests: XCTestCase {
         XCTAssertThrowsError(try StationScriptPayload.payload(of: Data("x = {\"a\": 1".utf8)))
     }
 
+    func testDrawingRequiresCompletePointAndDistanceIndices() throws {
+        let pts = [[0, 0, 0], [1, 0, 0]]
+        let line: [String: Any] = ["pts": pts, "segs": [0], "starts": [0, 1], "dists": [0, 1]]
+        func decode(_ drawing: Any?) throws -> StationRouter.Walked {
+            let segment: [String: Any] = [
+                "kind": "walk", "edge": 0, "len": 1, "hlen": 1, "time": 1, "dz": 0,
+                "l0": 0, "l1": 0, "outdoor": false, "warn": false
+            ]
+            var payload: [String: Any] = [
+                "length": 1, "seconds": 1, "closures": [], "relaxed": [], "dists": [0, 1],
+                "incomplete": false, "through": false, "blocked": false, "pts": pts,
+                "segs": [segment], "nodes": [0, 1], "used": 0
+            ]
+            payload["shape"] = drawing
+            let data = try JSONSerialization.data(withJSONObject: payload)
+            return try JSONDecoder().decode(StationRouter.Walked.self, from: data)
+        }
+        XCTAssertNil(try decode(nil).shape)
+        for key in line.keys {
+            var incomplete = line
+            incomplete.removeValue(forKey: key)
+            XCTAssertThrowsError(try decode(incomplete))
+        }
+        XCTAssertThrowsError(try decode("invalid"))
+        XCTAssertEqual(try decode(line).shape?.starts, [0, 1])
+    }
+
     func testModelDecodes() {
         XCTAssertEqual(F.key, "_fixture")
         XCTAssertEqual(F.levels.map(\.id), [-1, 0, 1])

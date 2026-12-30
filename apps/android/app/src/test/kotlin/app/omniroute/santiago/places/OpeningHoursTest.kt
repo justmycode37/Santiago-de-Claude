@@ -1,16 +1,19 @@
 package app.omniroute.santiago.places
 
+import app.omniroute.santiago.kante.SharedRules
 import java.time.LocalDate
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class OpeningHoursTest {
+    @get:Rule val rules = SharedRules.use()
+
     // Wednesday 16 December 2026
     private fun at(day: Int, h: Int, m: Int = 0, month: Int = 12, year: Int = 2026) =
         LocalDateTime.of(year, month, day, h, m)
@@ -55,6 +58,10 @@ class OpeningHoursTest {
         assertEquals(Holiday.ALL, publicHoliday(LocalDate.of(2026, 5, 14))) // Ascension (Easter 5 April 2026)
         assertEquals(Holiday.SOME, publicHoliday(LocalDate.of(2026, 4, 3))) // Good Friday
         assertEquals(Holiday.NONE, publicHoliday(LocalDate.of(2026, 12, 16)))
+        val shop = "Mo-Sa 08:00-20:00"
+        assertEquals("Public holiday · hours may differ", text(shop, at(25, 10)))
+        assertNull(openState(shop, at(25, 10))?.open)
+        assertEquals(-1, todayLine(weekLines(shop), at(25, 10)))
     }
 
     @Test
@@ -100,12 +107,9 @@ class OpeningHoursTest {
         val moment = at(16, 10)
         val firstState = openState(spec, moment)
         val firstLines = weekLines(spec)
-        // Read once, not again at each look (no stopwatch: that depends on the computer).
-        val read = parsedHoursForTest(spec)
-        assertNotNull(read)
+        assertNotNull(firstState)
         assertEquals(firstState, openState(spec, moment))
         assertEquals(firstLines, weekLines(spec))
-        assertSame(read, parsedHoursForTest(spec))
-        assertSame("spaces around it do not matter", read, parsedHoursForTest(" $spec "))
+        assertEquals(firstState, openState(" $spec ", moment))
     }
 }

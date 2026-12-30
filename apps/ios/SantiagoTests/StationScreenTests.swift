@@ -326,9 +326,9 @@ final class StationScreenTests: XCTestCase {
         r.plan = CoachPlan(missing: .travelClass); r.target = []
         XCTAssertEqual(say(1).lead, "No coach to suggest")
         XCTAssertEqual(say(1).text, "No open 1st class coach is listed for this train. The way leads to the platform.")
-        r.plan = nil; r.shown = TrainShown(train: r.train, sectors: ["A", "D"], missing: .pending)
+        r.plan = nil; r.shown = TrainShown(train: r.train, sectors: ["A", "D"], missing: .nokey)
         XCTAssertEqual(say().lead, "Stops in sectors A–D")
-        XCTAssertEqual(say().text, "The order of its coaches is published about three hours before it starts.")
+        XCTAssertEqual(say().text, "The order of its coaches isn’t available right now.")
         r.train.section = "Brig"
         XCTAssertEqual(say().lead,
                        "Board the section for Brig"); XCTAssertTrue(say().text.hasPrefix("Stops in sectors A–D. "))
@@ -447,6 +447,36 @@ final class StationScreenTests: XCTestCase {
             now: 30
         )
         XCTAssertNotNil(a); XCTAssertNil(b, "the same sign a moment ago"); XCTAssertNotNil(c)
+    }
+
+    func testQueuedSignsNeedAFreshNearbyFix() async {
+        let here = model.toCoordinate(XY(0, -34)), far = model.toCoordinate(XY(900, 0))
+        for scenario in ["absent", "stale", "inaccurate", "left", "near"] {
+            let s = IndoorSession(model, day: "2026-12-08")
+            await s.enqueueSign("Gleis 1", at: 100, now: 101)
+            let live = await s.live
+            XCTAssertFalse(live)
+            if scenario == "left" {
+                await s.gps(
+                    latitude: far.latitude,
+                    longitude: far.longitude,
+                    accuracy: 6,
+                    course: nil,
+                    at: 102,
+                    now: 102
+                )
+            }
+            if scenario != "absent" {
+                await s.gps(
+                    latitude: here.latitude, longitude: here.longitude, accuracy: scenario == "inaccurate" ? 60 : 6,
+                    course: nil, at: scenario == "stale" ? 70 : 104, now: 104
+                )
+            }
+            // Only a queued reading that counted can suppress the next direct read.
+            let repeated = await s.sign("Gleis 1", now: 106) == nil
+            XCTAssertEqual(repeated, scenario == "near", scenario)
+            await s.close()
+        }
     }
 
     /// A model without floors: the position is shown as it comes.

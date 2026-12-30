@@ -17,6 +17,8 @@ import org.junit.Test
  * The deck heights vehicles read from the drawn bridges ([DeckIndex]): the web's matching rules, the mesh's own deck.
  */
 class DeckIndexTest {
+    @get:org.junit.Rule val sceneRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val lon0 = 8.0
     private val lat0 = 47.0
     private val kx = cos(lat0 * PI / 180) * M_PER_DEG

@@ -8,6 +8,10 @@ import Testing
 
 /// The mouths of tunnels: their file, the land that opens for them, and what is built of them.
 struct TunnelTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     static let whole: TunnelIndex? = (try? RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/tunnels.bin"))
         .flatMap(TunnelFile.init).map(TunnelIndex.init)
 
@@ -1395,7 +1399,7 @@ struct TunnelTests {
         let raw = try LandMesh(QuantizedMesh(data), key)
         var points = raw.points
         for i in points.indices { points[i].lean = SIMD2(east(Double(points[i].x & 0x7fff) / 32767) < 3 ? 0 : -120, 0) }
-        let land = LandMesh(
+        let land = try LandMesh(
             low: raw.low,
             range: raw.range,
             Array(points[..<(points.firstIndex { $0.x & LandMesh.hang != 0 } ?? points.count)]),
@@ -1492,7 +1496,7 @@ struct TunnelTests {
                 SIMD2(0, n < 1 ? -Float(climb) : -0.95),
                 wall: 0
             ) }
-            let land = LandMesh(
+            let land = try LandMesh(
                 low: raw.low,
                 range: raw.range,
                 Array(points[..<(points.firstIndex { $0.x & LandMesh.hang != 0 } ?? points.count)]),

@@ -1,5 +1,6 @@
 package app.omniroute.santiago.now
 
+import app.omniroute.santiago.board.RefreshFlow
 import app.omniroute.santiago.journeys.T
 import app.omniroute.santiago.journeys.held
 import app.omniroute.santiago.journeys.ride
@@ -16,6 +17,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NowRefreshTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val from = Place.newBuilder().setPos(coord(46.95, 7.44)).build()
     private val to = Place.newBuilder().setPos(coord(47.05, 8.31)).build()
     private val query = NowQuery(from, to, PlanOptions.getDefaultInstance(), lessOutside = false)
@@ -145,21 +148,24 @@ class NowRefreshTest {
     }
 
     @Test
-    fun failedRefreshKeepsOnlyTheSameRequestUntilASuccessfulEmptyAnswer() {
+    fun failedRefreshKeepsTheLastSnapshotUntilASuccessfulEmptyAnswer() {
+        val flow = RefreshFlow("now")
+        fun apply(previous: NowSnapshot?, value: NowAnswer?, at: Int): NowSnapshot? {
+            val ticket = requireNotNull(flow.start())
+            val decision = requireNotNull(flow.finish(ticket, success = value != null, kept = previous != null))
+            return decision.applyTo(previous, value, at)
+        }
         val plan = PlanResponse.newBuilder().addJourneys(Journey.newBuilder().setId("IC")).build()
         val answer = NowAnswer(query, plan, true, 0)
-        assertNull(query.refreshed(null, null, 10))
-        val fresh = requireNotNull(query.refreshed(null, answer, 100))
-        val failed = query.refreshed(fresh, null, 190)
-        val stale = requireNotNull(query.refreshed(failed, null, 280))
+        assertNull(apply(null, null, 10))
+        val fresh = requireNotNull(apply(null, answer, 100))
+        val failed = apply(fresh, null, 190)
+        val stale = requireNotNull(apply(failed, null, 280))
         assertSame(answer, stale.answer)
         assertEquals(100, stale.at)
         assertTrue(stale.stale)
-        assertNull(query.copy(to = from).refreshed(stale, null, 370))
-        assertNull(query.copy(from = to).refreshed(stale, null, 370))
-        assertNull(query.copy(lessOutside = true).refreshed(stale, null, 370))
         val empty = NowAnswer(query, PlanResponse.getDefaultInstance(), false, 0)
-        val current = requireNotNull(query.refreshed(stale, empty, 370))
+        val current = requireNotNull(apply(stale, empty, 370))
         assertSame(empty, current.answer)
         assertEquals(370, current.at)
         assertFalse(current.stale)

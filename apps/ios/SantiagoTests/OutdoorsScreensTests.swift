@@ -5,6 +5,10 @@ import XCTest
 
 /// What the outdoor screens and their map layers show: figures, names, signs, files.
 final class OutdoorsScreensTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private let a = Out.p(8, 46), b = Out.p(8, 46.01), c = Out.p(8, 46.02)
 
     func testTheMiddleOfALine() {

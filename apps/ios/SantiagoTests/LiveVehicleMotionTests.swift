@@ -4,6 +4,10 @@ import XCTest
 @testable import Santiago
 
 final class LiveVehicleMotionTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private let a = CLLocationCoordinate2D(latitude: 46.9480, longitude: 7.4400)
     private var b: CLLocationCoordinate2D { LiveGeo.offset(a, east: 0, north: 1000) } // 1 km north
     private var c: CLLocationCoordinate2D { LiveGeo.offset(b, east: 1000, north: 0) } // then 1 km east

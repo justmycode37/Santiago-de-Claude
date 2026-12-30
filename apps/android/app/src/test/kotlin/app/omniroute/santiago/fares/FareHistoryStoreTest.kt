@@ -26,7 +26,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class FareHistoryStoreTest {
-    @get:Rule val rules = FakeRules()
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
 
     private class FakeSharedPreferences : SharedPreferences {
         val data = LinkedHashMap<String, Any?>()
@@ -297,14 +297,7 @@ class FareHistoryStoreTest {
         )
         assertEquals(2, store.list().size)
 
-        // the last price of a way is asked with all the trips kept
-        rules.answers["last-paid"] = JSONObject().put("fare", 56).put("date", "2026-12-14")
-        assertEquals(RouteSavedFare(56.0, null, "2026-12-14"), store.routeFare("bern", "ZÜRICH HB", now))
-        val asked = rules.asked.single().second
-        assertEquals("bern", asked.getString("from"))
-        assertEquals("ZÜRICH HB", asked.getString("to"))
-        assertEquals(now, asked.getLong("now"))
-        assertEquals(2, asked.getJSONArray("trips").length())
+        assertEquals(RouteSavedFare(56.0, 28.0, "2026-12-14"), store.routeFare("bern", "ZÜRICH HB", now))
 
         // Delete one trip
         val firstId = store.list().first().id
@@ -319,13 +312,12 @@ class FareHistoryStoreTest {
     }
 
     @Test
-    fun canonicalizesLegacyOffsetTripIdsAndKeepsTheProfileAsSaid() {
+    fun readsOffsetTripIdsAndCleansTheProfile() {
         // Same instant written as +0100 vs .000Z must produce identical canonical IDs
         val legacyId =
             """["Bern","Zürich HB","2026-11-23T12:31:00+0100",[["IC 8","Bern","Zürich HB","2026-11-23T12:31:00+0100"]]]"""
         val modernId =
-            """["Bern","Zürich HB","2026-11-23T11:31:00.000Z",[["IC 8","Bern","Zürich HB","2026-11-23T11:31:00.000Z"]]]"""
-        assertEquals(modernId, canonicalizeSavedTripId(legacyId))
+            "Bern|Zürich HB|2026-11-23T11:31:00.000Z|IC 8,Bern,Zürich HB,${Instant.parse("2026-11-23T11:31:00Z").epochSecond}"
 
         val backing = InMemoryFareStore()
         // Legacy record without separate `departure` field gets `departure` derived from `id`
@@ -348,12 +340,12 @@ class FareHistoryStoreTest {
         assertEquals("2026-11-23T11:31:00.000Z", loaded.departure)
         assertEquals(56.0, loaded.fare!!, 0.001)
 
-        // The profile stays as it was said: which values count is for the rules. Of another kind they are not said.
+        // A GA takes precedence, and unusable prices and ages are omitted.
         val said = PricingProfile(age = 12, months = 15, hasHalfFare = true, hasGA = true, saver = SaverQuotes(0.0))
         assertTrue(store.saveProfile(said))
-        assertEquals(said, store.profile())
+        assertEquals(PricingProfile(hasHalfFare = false, hasGA = true, card = Travelcard.GA), store.profile())
         assertTrue(store.setHalfFare(false))
-        assertEquals(said.copy(hasHalfFare = false), store.profile())
+        assertEquals(PricingProfile(hasHalfFare = false, card = Travelcard.NONE), store.profile())
         backing.putString(PROFILE_STORAGE_KEY, """{"age":"old","months":1.5,"covered":1,"allUnder25":true}""")
         assertEquals(PricingProfile(allUnder25 = true), store.profile())
         assertNull(store.profile().card)

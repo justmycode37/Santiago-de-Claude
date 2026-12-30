@@ -5,6 +5,10 @@ import XCTest
 
 /// Which walks, changes and platforms of a journey have a station view, and with which ends and trains (station-walk.ts).
 final class JourneyStationsTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391), zurich = CLLocationCoordinate2D(
         latitude: 47.378,
         longitude: 8.5403

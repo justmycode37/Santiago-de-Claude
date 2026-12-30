@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.ui.glass.GlassEntry
 import app.omniroute.santiago.ui.glass.GlassHost
@@ -67,6 +68,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GlassExitCoverTest {
+    @get:org.junit.Rule val preferenceRules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>

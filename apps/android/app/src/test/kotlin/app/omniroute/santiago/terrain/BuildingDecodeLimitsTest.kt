@@ -22,6 +22,8 @@ import org.junit.Test
  * apps/android/build/buildings-extra/data (with draco3d's decoding of each, *.ref.json).
  */
 class BuildingDecodeLimitsTest {
+    @get:org.junit.Rule val sceneRules = app.omniroute.santiago.kante.SharedRules.use()
+
     // ---------- inputs
 
     private fun findUp(vararg rel: String): File? {

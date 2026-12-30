@@ -15,6 +15,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TerrainStopsTest {
+    @get:org.junit.Rule val sceneRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val frame = WorldFrame(46.9488, 7.4391)
     private val valleyM = 540.0
 

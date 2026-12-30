@@ -3,6 +3,10 @@ import XCTest
 @testable import Santiago
 
 final class JourneyActionsTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     /// Bern → Zürich HB, leaving 12:05 Swiss time on 2026-12-08, as timetabled (running 4 min late).
     private var journey: Journey {
         Journey(Fx.direct("j", dep: 5, late: 4))

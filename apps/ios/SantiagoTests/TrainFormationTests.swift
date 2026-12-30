@@ -4,6 +4,10 @@ import XCTest
 
 /// Formations, the choice of coaches and where the answers come from (apps/web/tests/test_page_formation.mts of the web app).
 final class TrainFormationTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private typealias F = TrainFormation
     private let bern = "8507000", olten = "8500218", zurich = "8503000", basel = "8500010", thun = "8507100", spiez = "8507483"
 
@@ -266,47 +270,6 @@ final class TrainFormationTests: XCTestCase {
                        ])
     }
 
-    private static let trip = #"""
-    {"status":"available","stops":[
-     {"station":{"id":"8507493"},"destinations":[{"id":"8500010","name":"Basel SBB","fromPosition":1,"toPosition":4}],"coaches":[
-      {"position":1,"sector":"A","number":null,"type":"locomotive","classes":[],"offers":[],"closed":false},
-      {"position":2,"sector":"B","number":"1","type":"coach","classes":[1],"offers":["wheelchair","business"],"closed":false},
-      {"position":3,"sector":"C","number":"2","type":"coach","classes":[2],"offers":[],"closed":false},
-      {"position":4,"sector":"D","number":"3","type":"family","classes":[2],"offers":[],"closed":false}]},
-     {"station":{"id":"8507000"},"coaches":[
-      {"position":1,"sector":"A","number":"3","type":"family","classes":[2]},{"position":2,"sector":"B","number":"2","type":"coach","classes":[2]},
-      {"position":3,"sector":"C","number":"1","type":"coach","classes":[1],"offers":["wheelchair"]},{"position":4,"sector":"D","number":null,"type":"locomotive","classes":[]},
-      {"position":5,"sector":"E","number":"9","type":"parked","classes":[]}],
-      "destinations":[{"id":"8500010","name":"Basel SBB","fromPosition":1,"toPosition":3},{"id":"8501609","name":"Brig","fromPosition":4,"toPosition":5}]},
-     {"station":{"id":"8500010"},"coaches":[{"position":1,"sector":"D","number":"3","type":"family","classes":[2]},{"position":2,"sector":"C","number":"2","type":"coach","classes":[2]},
-      {"position":3,"sector":"B","number":"1","type":"coach","classes":[1]}]}]}
-    """#
-
-    func testFormationByTrip() throws {
-        let stops = try JSONDecoder().decode(F.TripAnswer.self, from: Data(Self.trip.utf8)).stops
-        let a = try XCTUnwrap(F.coaches(trip: stops, at: "8507493", toUic: basel)), b = try XCTUnwrap(F.coaches(
-            trip: stops,
-            at: bern,
-            toUic: basel
-        ))
-        XCTAssertEqual(
-            a.map { "\($0.pos)\($0.sectors.joined())\($0.classes?.rawValue ?? 0)\($0.kind.rawValue.prefix(1))" },
-            ["1A0l", "2B1c", "3C2c", "4D2c"]
-        )
-        XCTAssertEqual(a.map(\.reaches), [true, true, true, true])
-        XCTAssertEqual(a.map(\.id), ["pos:1@8507493", "no:1", "no:2", "no:3"])
-        XCTAssertTrue(a[1].wheelchair && a[1].business && a[3].family && a[0].length == 18.5 && a[1].length == 26.5)
-        XCTAssertEqual(b.map(\.id), ["no:3", "no:2", "no:1", "pos:4@8507000", "no:9"])
-        XCTAssertEqual(b.map(\.reaches), [true, true, true, nil, false])
-        XCTAssertEqual(b.map(\.goesTo), ["Basel SBB", "Basel SBB", "Basel SBB", "Brig", "Brig"])
-        XCTAssertTrue(b[4].closed && b[4].kind == .other)
-        XCTAssertEqual(F.coachesFor(b, travelClass: 1, wheelchair: false).picks, [2])
-        XCTAssertEqual(F.coaches(trip: stops, at: bern, toUic: "8501609")?.map(\.reaches), [nil, nil, nil, true, true])
-        XCTAssertEqual(F.coaches(trip: stops, at: bern, toUic: "8509000")?.map(\.reaches), [nil, nil, nil, nil, nil])
-        XCTAssertNil(F.coaches(trip: stops, at: zurich))
-        XCTAssertNil(F.coaches(trip: nil, at: bern))
-    }
-
     func testCoachesThatSuit() throws {
         let plain = try XCTUnwrap(F.coaches(answer(), at: bern)).map { c in var c = c; c.goesTo = nil; return c }
         func pos(_ cs: [TrainCoach], _ cls: Int, _ w: Bool = false) -> [Int] {
@@ -374,27 +337,12 @@ final class TrainFormationTests: XCTestCase {
         private var time = Date(timeIntervalSince1970: 1_797_000_000 - 3600)
         var now: Date { get { lock.withLock { time } } set { lock.withLock { time = newValue } } }
     }
-    nonisolated private final class Web: @unchecked Sendable {
-        private let lock = NSLock()
-        private(set) var asked: [URL] = []
-        var answers: [String: (String, Int)] = [:]
-        func get(_ url: URL) throws -> (Data, Int) {
-            try lock.withLock {
-                asked.append(url)
-                guard let a = answers[url.lastPathComponent] else { throw URLError(.notConnectedToInternet) }
-                return (Data(a.0.utf8), a.1)
-            }
-        }
-    }
-    private let engine = Engine(), web = Web(), clock = Clock()
+    private let engine = Engine(), clock = Clock()
     private func store() -> TrainFormationStore {
-        TrainFormationStore(
-            engine: engine,
-            now: { [clock] in clock.now },
-            get: { [web] in try web.get($0) }
-        )
+        TrainFormationStore(engine: engine, now: { [clock] in clock.now })
     }
-    private func train(_ number: String, operator op: String = "SBB", trip: String? = nil,
+
+    private func train(_ number: String, operator op: String = "SBB",
                        to: String? = nil) -> StationTrain
     {
         StationTrain(
@@ -403,8 +351,8 @@ final class TrainFormationTests: XCTestCase {
             role: .board,
             board: .init(uic: bern, ref: "7", sectors: "A-D"),
             alight: .init(uic: to ?? olten, ref: "7"),
+            fromPublicPlan: true,
             number: number,
-            trip: trip,
             operatorName: op,
             line: "IC8",
             day: "2026-12-10",
@@ -412,71 +360,38 @@ final class TrainFormationTests: XCTestCase {
         )
     }
 
-    func testOccupancyFromTheEngineElseTheStationBoard() async throws {
-        let at = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: 1_797_000_000))
-        web.answers["stationboard"] = (
-            #"{"stationboard":[{"name":"20900","stop":{"departure":"\#(at)","prognosis":{"capacity1st":1,"capacity2nd":3}}}]}"#,
-            200
-        )
-        var known = train("900", operator: "Unknown Railway")
-        known.occupancy = TrainCrowd(first: 2)
+    func testOnlyTheJourneySuppliesCrowdingEvenWithoutAFormation() async {
         let s = store()
-        let a = await s.load(known)
-        XCTAssertEqual(a.crowd, TrainCrowd(first: 2))
-        XCTAssertEqual(a.missing, .operatorUnknown)
-        XCTAssertEqual(a.sectors, ["A", "B", "C", "D"])
-        XCTAssertTrue(web.asked.isEmpty)
-        let b = await s.load(train("20900", operator: "Unknown Railway"))
-        XCTAssertEqual(b.crowd, TrainCrowd(first: 1, second: 3, fromBoard: true))
-        XCTAssertEqual(web.asked.count, 1)
-        let q = try XCTUnwrap(web.asked[0].query(percentEncoded: false))
-        XCTAssertTrue(q.contains("id=8507000&datetime=2026-12-11 "), q)
-        let none = await s.load(train("4711", operator: "Unknown Railway"))
-        XCTAssertNil(none.crowd)
-        web.answers = [:]
-        let down = await s.load(train("4712", operator: "Unknown Railway"))
-        XCTAssertTrue(down.retry)
+        var t = train("")
+        t.occupancy = TrainCrowd(first: 2, second: 1)
+        let a = await s.load(t)
+        XCTAssertEqual(a.crowd, t.occupancy)
+        XCTAssertFalse(a.retry)
+        t.occupancy = nil
+        let b = await s.load(t)
+        XCTAssertNil(b.crowd)
+        XCTAssertFalse(b.retry)
+        XCTAssertEqual(engine.asked, 0)
     }
 
-    /// A train without a number is found on the board by its line, platform and minute; without all three nothing is guessed.
-    func testCrowdingOfATrainWithoutANumber() async throws {
-        let at = Date(timeIntervalSince1970: 1_797_000_000), time = ISO8601DateFormatter().string(from: at)
-        func entry(_ category: String, _ line: String, _ platform: String, _ level: Int) -> String {
-            #"{"name":"20900","category":"\#(category)","number":"\#(line)","stop":{"departure":"\#(time)","platform":"\#(platform)","prognosis":{"capacity2nd":\#(level)}}}"#
-        }
-        web.answers["stationboard"] = (
-            "{\"stationboard\":[\(entry("IC", "6", "7", 1)),\(entry("IC", "8", "4", 2)),\(entry("IC", "8", "7!", 3))]}",
-            200
-        )
-        let s = store(), bern = bern
-        func crowd(_ line: String, _ platform: String, number: String = "", later: Double = 0) async throws -> Int? {
-            try await s.crowd(
-                uic: bern,
-                number: number,
-                line: line,
-                platform: platform,
-                departure: at.addingTimeInterval(later)
-            )?.second
-        }
-        let here = try await crowd("IC8", "7AB"), other = try await crowd("IC 8", "4")
-        XCTAssertEqual(here, 3); XCTAssertEqual(other, 2)
-        let nowhere = try await crowd("IC8", ""), noLine = try await crowd("", "7"), later = try await crowd(
-            "IC8",
-            "7",
-            later: 120
-        )
-        XCTAssertNil(nowhere); XCTAssertNil(noLine); XCTAssertNil(later)
-        let numbered = try await crowd("IC8", "7", number: "4711")
-        XCTAssertNil(numbered, "a number that is not on the board is another train")
-
-        // two of one line in the same minute: each its own answer
-        func shown(_ platform: String) async -> Int? {
-            var t = train("", operator: "Unknown Railway")
-            (t.board.ref, t.departure) = (platform, at.timeIntervalSince1970)
-            return await s.load(t).crowd?.second
-        }
-        let seven = await shown("7"), four = await shown("4")
-        XCTAssertEqual(seven, 3); XCTAssertEqual(four, 2)
+    func testPrivateJourneysCannotStartOrReuseFormationLookups() async throws {
+        let s = store()
+        engine.answer = .success(answer())
+        var t = train("1")
+        t.fromPublicPlan = false
+        t.occupancy = TrainCrowd(first: nil, second: 3)
+        let a = await s.load(t)
+        XCTAssertEqual(a.missing, .nokey)
+        XCTAssertNil(a.coaches)
+        XCTAssertEqual(a.crowd, t.occupancy)
+        XCTAssertFalse(a.retry)
+        XCTAssertEqual(engine.asked, 0)
+        _ = await s.load(train("1"))
+        let b = await s.load(t)
+        let c = await s.load(t, fresh: true)
+        XCTAssertNil(b.coaches)
+        XCTAssertNil(c.coaches)
+        XCTAssertEqual(engine.asked, 1)
     }
 
     // MARK: - How long and how many answers are kept
@@ -568,29 +483,31 @@ final class TrainFormationTests: XCTestCase {
         XCTAssertEqual(engine.asked, 2)
     }
 
-    func testFormationFromTheEngineElseByTrip() async {
+    func testFormationComesOnlyFromTheEngine() async {
         engine.answer = .success(answer())
         let s = store()
-        let a = await s.load(train("1", trip: "ojp:1"))
+        let a = await s.load(train("1"))
         XCTAssertEqual(a.coaches?.count, 6)
         XCTAssertNil(a.missing)
-        XCTAssertFalse(web.asked.contains { $0.lastPathComponent == "formation" })
         _ = await s.formation(of: train("1"))
         XCTAssertEqual(engine.asked, 1)
         clock.now += 181
         _ = await s.formation(of: train("1"))
         XCTAssertEqual(engine.asked, 2)
 
-        // the engine has none: transport.opendata.ch by the trip's id
         engine.answer = .failure(KanteError.status(KanteError.notFound, message: nil))
-        web.answers["formation"] = (Self.trip, 200)
-        let b = await s.load(train("2", trip: "ch:1:sjyid:1+2", to: basel))
-        XCTAssertEqual(b.coaches?.count, 5)
-        XCTAssertTrue(web.asked.contains { $0.absoluteString.contains("sjyid:1%2B2") }, "a plus sign stays one")
-        // no trip known: says that there is none
-        let c = await s.load(train("3"))
+        let b = await s.load(train("2"))
+        XCTAssertEqual(b.missing, .noFormation)
+        XCTAssertNil(b.coaches)
+        XCTAssertFalse(b.retry)
+
+        engine.answer = .success(answer())
+        var away = train("3")
+        away.board.uic = zurich
+        let c = await s.load(away)
         XCTAssertEqual(c.missing, .noFormation)
-        XCTAssertFalse(c.missing == .failed)
+        XCTAssertNil(c.coaches)
+        XCTAssertFalse(c.retry)
     }
 
     func testWhyThereIsNoFormation() async {
@@ -604,69 +521,37 @@ final class TrainFormationTests: XCTestCase {
         m = await missing(train("11"))
         XCTAssertEqual(m, .nokey)
         engine.answer = .failure(KanteError.status(KanteError.notFound, message: nil))
-        // published at 16:08 for a train that leaves at 15:40: the feed's six hours too late
-        let dep = ISO8601DateFormatter().date(from: "2026-12-11T13:08:00+01:00")!
-        web.answers["formation"] = (#"{"status":"pending","availableFrom":"2026-12-11T16:08:00+0100"}"#, 200)
-        clock.now = dep.addingTimeInterval(-4 * 3600)
-        var t = train("12", trip: "x")
-        t.departure = dep.timeIntervalSince1970
-        let p = await s.load(t)
-        XCTAssertEqual(p.missing, .pending)
-        XCTAssertEqual(p.availableFrom, dep.addingTimeInterval(-3 * 3600))
-        web.answers["formation"] = (#"{"status":"unsupported"}"#, 200)
-        m = await missing(train("13", operator: "Nowhere Rail", trip: "y"))
-        XCTAssertEqual(m, .operatorUnknown)
-        web.answers["formation"] = ("", 404)
-        m = await missing(train("14", trip: "z"))
+        m = await missing(train("12"))
         XCTAssertEqual(m, .noFormation)
+        m = await missing(train("13", operator: "Nowhere Rail"))
+        XCTAssertEqual(m, .operatorUnknown)
         var tram = train("15")
         tram.mode = .tram
         m = await missing(tram)
         XCTAssertEqual(m, .operatorUnknown)
     }
 
-    func testWhenAFormationIsPublished() {
-        let dep = TrainFormationStore.parse("2026-12-11T13:08:00+01:00")!.timeIntervalSince1970
-        func from(_ s: String?, _ d: Double?) -> Date? {
-            TrainFormationStore.publishedFrom(
-                TrainFormationStore.parse(s),
-                departure: d
-            )
-        }
-        func at(_ h: String) -> Date? {
-            TrainFormationStore.parse("2026-12-11T\(h):08:00+0100")
-        }
-        XCTAssertEqual(from("2026-12-11T16:08:00+0100", dep), at("10"))
-        XCTAssertEqual(from("2026-12-11T10:08:00+0100", dep), at("10"))
-        XCTAssertEqual(from("2026-12-11T16:08:00+0100", nil), at("16"))
-        XCTAssertNil(from("2026-12-11T23:00:00+0100", dep))
-        XCTAssertNil(from(nil, dep))
-        XCTAssertNil(from("nonsense", dep))
-    }
-
     // MARK: - Trains that divide
 
-    private func divided(_ goals: String) throws -> [TrainCoach]? {
-        let json = #"{"status":"available","stops":[{"station":{"id":"8507000"},"coaches":[{"position":1,"sector":"A","type":"coach","classes":[2]},{"position":2,"sector":"B","type":"coach","classes":[2]},{"position":3,"sector":"B","type":"coach","classes":[2]},{"position":4,"sector":"C","type":"coach","classes":[2]}],"destinations":[\#(goals)]}]}"#
+    private func divided(withGoals: Bool) -> [TrainCoach]? {
+        var formation = Kante_V1_Formation()
+        if withGoals {
+            formation.stops = stops([(bern, [(1, 2, "Zweisimmen"), (3, 4, "Domodossola")])])
+        }
+        formation.vehicles = ["A", "B", "B", "C"].enumerated().map { i, sector in
+            vehicle(UInt32(i + 1), [(bern, sector)]) { $0.seatsSecond = 40 }
+        }
         var t = train("1083")
         t.section = "Domodossola (I)"
         t.through = false
-        return TrainFormationStore.coaches(
-            .init(trip: try JSONDecoder().decode(F.TripAnswer.self, from: Data(json.utf8)).stops),
-            at: t
-        ).coaches
+        return TrainFormationStore.coaches(.init(formation: formation), at: t).coaches
     }
 
     func testThePartOfADividingTrain() throws {
-        let known =
-            try XCTUnwrap(
-                divided(
-                    #"{"fromPosition":1,"toPosition":2,"name":"Zweisimmen"},{"fromPosition":3,"toPosition":4,"name":"Domodossola"}"#
-                )
-            )
+        let known = try XCTUnwrap(divided(withGoals: true))
         XCTAssertEqual(F.coachesFor(known, travelClass: 2, wheelchair: false).picks, [2, 3])
         XCTAssertEqual(F.sectionSectors(known), ["C"], "not the sector both parts stand in")
-        let unknown = try XCTUnwrap(divided(""))
+        let unknown = try XCTUnwrap(divided(withGoals: false))
         XCTAssertEqual(F.coachesFor(unknown, travelClass: 2, wheelchair: false).missing, .portion)
         XCTAssertEqual(F.sectionSectors(unknown), [])
     }

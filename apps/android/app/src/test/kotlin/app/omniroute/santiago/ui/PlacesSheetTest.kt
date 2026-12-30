@@ -39,6 +39,7 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -70,6 +71,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class PlacesSheetTest {
+    @get:Rule val placeRules = SharedRules.use()
     @get:Rule val ui = createEmptyComposeRule()
 
     private var host: ActivityController<ComponentActivity>? = null

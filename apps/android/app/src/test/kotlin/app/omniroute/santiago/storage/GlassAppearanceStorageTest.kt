@@ -2,6 +2,7 @@ package app.omniroute.santiago.storage
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.kante.SharedRules
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +17,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class GlassAppearanceStorageTest {
+    @get:org.junit.Rule val preferenceRules = SharedRules.use()
+
     private val app: Context
         get() = ApplicationProvider.getApplicationContext()
 

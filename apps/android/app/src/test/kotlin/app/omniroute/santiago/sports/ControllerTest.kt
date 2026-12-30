@@ -1,5 +1,6 @@
 package app.omniroute.santiago.sports
 
+import app.omniroute.santiago.kante.SharedRules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -11,6 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 private const val LIST =
@@ -23,6 +25,8 @@ private const val AREA =
 private const val LINKS = """{"testhorn":{"url":"https://example.org/piste.jpg","w":10,"h":10,"p":[]}}"""
 
 class ControllerTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val files = mapOf("ski/areas.json" to LIST, "ski/testhorn.json" to AREA, "ski/maps.json" to LINKS)
     private val reads = ArrayList<String>()
     private val repo =

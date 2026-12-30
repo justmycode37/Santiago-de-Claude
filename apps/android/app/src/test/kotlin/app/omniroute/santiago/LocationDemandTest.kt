@@ -10,11 +10,36 @@ import org.junit.Test
 class LocationDemandTest {
     @get:org.junit.Rule val sharedRules = app.omniroute.santiago.kante.SharedRules.use()
 
-    private fun needsForegroundCompass(panel:Panel?, mode:PositionMode, hasFix:Boolean, point:kante.v1.Coord?,
-        bounds:BBox?, lock:Boolean, forward:Boolean, terrain:Boolean,
-        sheetCoversMap:Boolean=false,cameraHasSensor:Boolean=true) =
-        positionSubscription(panel,mode != PositionMode.OFF,false,false,false,false,false,
-            lock,hasFix,point,bounds,terrain,sheetCoversMap,forward,cameraHasSensor).second
+    private fun needsForegroundCompass(
+        panel: Panel?,
+        mode: PositionMode,
+        hasFix: Boolean,
+        point: kante.v1.Coord?,
+        bounds: BBox?,
+        lock: Boolean,
+        forward: Boolean,
+        terrain: Boolean,
+        sheetCoversMap: Boolean = false,
+        cameraHasSensor: Boolean = true,
+    ) =
+        positionSubscription(
+                panel,
+                mode != PositionMode.OFF,
+                false,
+                false,
+                false,
+                false,
+                false,
+                lock,
+                hasFix,
+                point,
+                bounds,
+                terrain,
+                sheetCoversMap,
+                forward,
+                cameraHasSensor,
+            )
+            .second
 
     private val bern = coord(46.948, 7.447)
     private val bernBox = BBox.newBuilder().setSouthWest(coord(46.90, 7.40)).setNorthEast(coord(47.00, 7.50)).build()
@@ -46,20 +71,21 @@ class LocationDemandTest {
         sheetCoversMap: Boolean = false,
     ) =
         positionSubscription(
-            panel,
-            ready,
-            following,
-            locating,
-            measuring,
-            picking,
-            category,
-            lock,
-            hasFix,
-            fixPoint,
-            bounds,
-            terrainOpen,
-            sheetCoversMap,
-        ).first
+                panel,
+                ready,
+                following,
+                locating,
+                measuring,
+                picking,
+                category,
+                lock,
+                hasFix,
+                fixPoint,
+                bounds,
+                terrainOpen,
+                sheetCoversMap,
+            )
+            .first
 
     @Test
     fun settingsAndFormsAreIdleUnlessARealConsumerIsActive() {

@@ -4,6 +4,10 @@ import XCTest
 
 /// Which places the Now page has a card for, and which connection a card shows.
 final class NowModelTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private let bern = LatLon(lat: 46.9490, lon: 7.4390), now = 1_766_484_000_000.0
     private static func place(_ name: String, _ lat: Double, _ lon: Double) -> HistoryPlace {
         HistoryPlace(title: name, sub: "", kind: "station", origin: "kante", lat: lat, lon: lon, kanteID: "st:\(name)")
@@ -288,6 +292,8 @@ final class NowModelTests: XCTestCase {
         let all = [option(100, 900), option(200, 800), option(300, 800), option(600, 1500)]
         XCTAssertEqual(NowOption.next(all, now: 0)?.leave, 300, "together there: the later start")
         XCTAssertEqual(NowOption.next(all, now: 320)?.leave, 300, "half a minute late still makes it")
+        XCTAssertEqual(NowOption.next(all, now: 330)?.leave, 300)
+        XCTAssertEqual(NowOption.next(all, now: 330.05)?.leave, 600)
         XCTAssertEqual(NowOption.next(all, now: 340)?.leave, 600)
         XCTAssertNil(NowOption.next(all, now: 700))
     }
@@ -380,6 +386,22 @@ final class NowModelTests: XCTestCase {
     }
 
     // MARK: No answer
+
+    func testADeletedCardAndAnOlderRefreshCannotPublish() throws {
+        var flow = NowRetry()
+        let old = try XCTUnwrap(flow.begin(at: 0))
+        XCTAssertNil(flow.begin(at: 1))
+        let latest = try XCTUnwrap(flow.begin(at: 2, force: true))
+        XCTAssertFalse(try XCTUnwrap(flow.finish(old, at: 3, allowStore: true)).store)
+        let current = try XCTUnwrap(flow.finish(latest, at: 4, allowStore: false))
+        XCTAssertTrue(current.replace)
+        XCTAssertFalse(current.store)
+        let leaving = try XCTUnwrap(flow.begin(at: 5, force: true))
+        flow.finish(leaving, at: 5, cancelled: true)
+        XCTAssertFalse(try XCTUnwrap(flow.finish(leaving, at: 6, allowStore: true)).accepted)
+        XCTAssertNil(flow.begin(at: 7, online: false))
+        XCTAssertNotNil(flow.begin(at: 7))
+    }
 
     func testAMissedAnswerIsAskedForTwiceMoreAndSaidTheSecondTime() {
         var r = NowRetry()

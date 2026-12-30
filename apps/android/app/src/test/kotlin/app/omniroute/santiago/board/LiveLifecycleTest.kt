@@ -13,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -30,6 +31,8 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LiveLifecycleTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val dispatcher = StandardTestDispatcher()
 
     private class Owner : LifecycleOwner {
@@ -45,6 +48,26 @@ class LiveLifecycleTest {
     private fun TestScope.now() = testScheduler.currentTime
 
     @Test
+    fun aSupersededOrCancelledCallCannotPublishOrDelayTheNextVisibleCall() {
+        var ms = 1_000L
+        val card = RefreshFlow("now") { ms }
+        val old = requireNotNull(card.start())
+        val latest = requireNotNull(card.start())
+        assertEquals(null, card.finish(old, success = true, allowStore = true))
+        assertFalse(requireNotNull(card.finish(latest, success = true, allowStore = false)).store)
+        val missed = requireNotNull(card.start())
+        assertFalse(requireNotNull(card.finish(missed, success = false)).said)
+        ms += 1_000L
+        assertEquals(1_000L, card.view()?.waitMs)
+        assertEquals(null, card.view(offline = true)?.waitMs)
+        assertEquals(0L, card.view(reconnect = true)?.waitMs)
+        val cancelled = requireNotNull(card.start())
+        assertTrue(card.cancel(cancelled))
+        assertEquals(null, card.finish(cancelled, success = true, allowStore = true))
+        assertEquals(0L, card.view()?.waitMs)
+    }
+
+    @Test
     fun pollDelayIsTheRestOfTheIntervalOrZeroWhenStale() {
         assertEquals(30_000L, livePollDelayMs(null, 100_000L, 30_000L))
         assertEquals(20_000L, livePollDelayMs(90_000L, 100_000L, 30_000L))
@@ -53,17 +76,35 @@ class LiveLifecycleTest {
         assertEquals(30_000L, livePollDelayMs(200_000L, 100_000L, 30_000L))
     }
 
+    private fun TestScope.loadedBoard() =
+        RefreshFlow("board") { now() }
+            .apply {
+                finish(requireNotNull(start()), success = true)
+            }
+
+    private suspend fun RefreshFlow.pollBoard(load: suspend () -> Boolean) {
+        while (true) {
+            delay(requireNotNull(view()?.waitMs))
+            val id = requireNotNull(start())
+            try {
+                finish(id, success = load())
+            } finally {
+                cancel(id)
+            }
+        }
+    }
+
     @Test
     fun pollsStopWhenStoppedAndResumeAtOnceOnlyIfStale() =
         runTest(dispatcher) {
             val owner = Owner()
-            var lastLoaded: Long? = now()
+            val board = loadedBoard()
             val polls = mutableListOf<Long>()
             val job = launch {
                 owner.whileStarted {
-                    runLivePolling(BOARD_REFRESH_MS, { now() }, { lastLoaded }) {
+                    board.pollBoard {
                         polls += now()
-                        lastLoaded = now()
+                        true
                     }
                 }
             }
@@ -107,9 +148,15 @@ class LiveLifecycleTest {
         runTest(dispatcher) {
             val owner = Owner()
             var polls = 0
+            val board = loadedBoard()
             advanceTimeBy(BOARD_REFRESH_MS) // The test clock starts at zero, as does the cached answer.
             val job = launch {
-                owner.whileStarted { runLivePolling(30_000L, { now() }, { 0L }) { polls++ } }
+                owner.whileStarted {
+                    board.pollBoard {
+                        polls++
+                        false
+                    }
+                }
             }
             owner.registry.currentState = Lifecycle.State.STARTED
             runCurrent()
@@ -127,6 +174,7 @@ class LiveLifecycleTest {
             var state = BoardUiState(isLoading = false, allRows = listOf(row()), lastLoadedMs = 0L)
             val gate = CompletableDeferred<Unit>()
             var loads = 0
+            val board = loadedBoard()
             advanceTimeBy(BOARD_REFRESH_MS) // The cached rows must already be due for refresh.
             suspend fun load() { // the shape of BoardSheet.loadBoard(silent = true)
                 state = state.copy(isRefreshing = true)
@@ -141,8 +189,9 @@ class LiveLifecycleTest {
             }
             val job = launch {
                 owner.whileStarted {
-                    runLivePolling(BOARD_REFRESH_MS, { now() }, { state.lastLoadedMs }) {
-                        if (!state.isLoading && !state.isRefreshing && state.error == null) load()
+                    board.pollBoard {
+                        load()
+                        true
                     }
                 }
             }
@@ -201,15 +250,11 @@ class LiveLifecycleTest {
             val job = launch { // the shape of TripSheet's formation effect
                 owner.whileStarted {
                     if (done == "k") return@whileStarted
-                    loadFormationWithFallback(
+                    loadFormationWithRetries(
                         dataSource = source,
                         operator = "Schweizerische Bundesbahnen SBB",
                         serviceDate = "2026-12-16",
                         trainNumber = "1083",
-                        tripId = null,
-                        uic = null,
-                        depSec = null,
-                        publicSource = null,
                         cache = FormationCache(),
                         clockMs = { now() },
                         onState = { states += it },

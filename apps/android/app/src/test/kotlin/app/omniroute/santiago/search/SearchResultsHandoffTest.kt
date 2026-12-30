@@ -36,8 +36,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
-import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.live.WatchNetworkReturns
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.ui.LocalGlassLight
@@ -64,11 +64,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -175,49 +170,24 @@ class SearchResultsHandoffTest {
 
     private fun gate(query: String) = gates.getOrPut(query) { Gate() }
 
-    private fun gatedClient() =
-        KanteClient(
-            http =
-                OkHttpClient.Builder()
-                    .addInterceptor { chain ->
-                        val request = chain.request()
-                        val raw = Buffer()
-                        request.body!!.writeTo(raw)
-                        raw.skip(5)
-                        val query = SearchRequest.parseFrom(raw.readByteArray()).q
-                        gate(query).asked.countDown()
-                        if (!gate(query).answer.await(60, TimeUnit.SECONDS)) throw IOException("Never answered")
-                        if (query == DOWN) throw IOException("No network")
-                        val body =
-                            SearchResponse.newBuilder()
-                                .addAllResults(
-                                    ANSWERS[query].orEmpty().mapIndexed { n, name ->
-                                        Place.newBuilder()
-                                            .setName(name)
-                                            .setId("st:$name")
-                                            .setKind(PlaceKind.PLACE_KIND_STATION)
-                                            .setPos(coord(47.4 + n * .01, 8.5))
-                                            .build()
-                                    },
-                                )
-                                .build()
-                        val frame = Buffer()
-                        fun emit(flag: Int, data: ByteArray) {
-                            frame.writeByte(flag).writeInt(data.size).write(data)
-                        }
-                        emit(0, body.toByteArray())
-                        emit(128, "grpc-status: 0\r\n".toByteArray())
-                        Response.Builder()
-                            .request(request)
-                            .protocol(Protocol.HTTP_2)
-                            .code(200)
-                            .message("OK")
-                            .header("Content-Type", "application/grpc-web+proto")
-                            .body(frame.readByteArray().toResponseBody())
-                            .build()
-                    }
-                    .build(),
-        )
+    private fun gatedClient() = localClient { _, bytes ->
+        val query = SearchRequest.parseFrom(bytes).q
+        gate(query).asked.countDown()
+        if (!gate(query).answer.await(60, TimeUnit.SECONDS)) throw IOException("Never answered")
+        if (query == DOWN) throw IOException("No network")
+        SearchResponse.newBuilder()
+            .addAllResults(
+                ANSWERS[query].orEmpty().mapIndexed { n, name ->
+                    Place.newBuilder()
+                        .setName(name)
+                        .setId("st:$name")
+                        .setKind(PlaceKind.PLACE_KIND_STATION)
+                        .setPos(coord(47.4 + n * .01, 8.5))
+                        .build()
+                },
+            )
+            .build()
+    }
 
     @Before
     fun setup() {

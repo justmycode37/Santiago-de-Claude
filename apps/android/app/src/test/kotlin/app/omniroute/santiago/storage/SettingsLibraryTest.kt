@@ -14,6 +14,8 @@ import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.journeys.walk
 import app.omniroute.santiago.kante.KanteException
+import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.now.NowAnswer
 import app.omniroute.santiago.now.NowQuery
@@ -42,10 +44,13 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SettingsLibraryTest {
+    @get:org.junit.Rule val rules = SharedRules.use()
+
     private val app: Context
         get() = ApplicationProvider.getApplicationContext()
 
-    private val places = """{"v":1,"items":[{"id":"h1","role":"home","t":1,"p":{"title":"Home","ll":[7.44,46.95]}}]}"""
+    private val places =
+        """{"v":1,"items":[{"id":"h1","role":"home","t":1,"p":{"title":"Home","sub":"","kind":"station","origin":"kante","ll":[7.44,46.95]}}]}"""
 
     @Test
     fun resetKeepsLibraryLanguageIntroAndAddonsButClearsSettings() {
@@ -71,6 +76,23 @@ class SettingsLibraryTest {
         assertEquals(mapOf("ski" to true), reloaded.addons)
         assertEquals(Preferences(), reloaded.prefs)
         assertEquals(1, Library(db).apply { load() }.places.size)
+    }
+
+    @Test
+    fun resetPreservesTheSearchOptOutAndNeverEnablesTrackingFromMalformedValues() {
+        val db = NativeStorage(app)
+        db["app-settings"] = """{"searchHistory":"false","fareTracking":"true","alightBuzz":false}"""
+        db["theme"] = "unrecognized"
+        val settings = Settings(db).apply { load() }
+        assertFalse(settings.prefs.searchHistory)
+        assertFalse(settings.prefs.fareTracking)
+        assertFalse(settings.prefs.alightBuzz)
+        assertEquals("system", settings.theme)
+        settings.update(settings.prefs.copy(fareTracking = true, women = true))
+        settings.reset()
+        assertEquals(Preferences(searchHistory = false), Settings(db).apply { load() }.prefs)
+        settings.update(settings.prefs.copy(searchHistory = true))
+        assertTrue(Settings(db).apply { load() }.prefs.searchHistory)
     }
 
     @Test
@@ -101,12 +123,17 @@ class SettingsLibraryTest {
         )
 
     @Test
-    fun journeysUnderTheOldNamesOfTheirRidesAreDroppedAndTheOthersStay() {
+    fun unreadableJourneysStayHiddenAndSurviveAnUnrelatedEdit() {
         val db = NativeStorage(app)
         val now = (System.currentTimeMillis() / 1000).toInt()
         val trip = kept("Bern", "Biel", now + 60, "st:1|${now + 60}|st:2|IC1")
         fun entry(id: String, j: JSONObject) =
-            JSONObject().put("id", id).put("j", j).put("dep", now + 60).put("arr", now + 3600)
+            JSONObject()
+                .put("id", id)
+                .put("t", System.currentTimeMillis())
+                .put("j", j)
+                .put("dep", now + 60)
+                .put("arr", now + 3600)
         val old = trip.json().put("rides", "1.TA.91-8-B-j26-1.1.H|2026-12-28|3|5")
         val items = listOf(entry("old", old), entry("other", JSONObject().put("format", 9)), entry("new", trip.json()))
         db["saved-journeys-v1"] = JSONObject().put("v", 1).put("items", org.json.JSONArray(items)).toString()
@@ -119,8 +146,34 @@ class SettingsLibraryTest {
         val opened = trip.copy(from = trip.from.toBuilder().setDetail("Bern").build())
         library.renewTrip(opened, moved, now + 180, now + 3700)
         assertEquals(moved, Library(db).apply { load() }.trips.single().trip)
-        assertEquals(1, db.json("saved-journeys-v1").getJSONArray("items").length())
+        assertEquals(3, db.json("saved-journeys-v1").getJSONArray("items").length())
         assertNull(library.findTrip(trip))
+    }
+
+    @Test
+    fun savedTripDeduplicationUsesTheActualDestinationAndKeepsTheFirstCurrentCopy() {
+        val db = NativeStorage(app)
+        val now = (System.currentTimeMillis() / 1000).toInt()
+        val original = kept("Bern", "Biel", now, "st:1|100|st:2|IC1")
+        val trip = original.copy(to = original.to.toBuilder().setId("st:2").build())
+        fun row(id: String) =
+            JSONObject()
+                .put("id", id)
+                .put("t", System.currentTimeMillis())
+                .put("j", trip.json())
+                .put("dep", now)
+                .put("arr", now + 60)
+        val rows = org.json.JSONArray().put(row("obsolete").apply { remove("t") }).put(row("first")).put(row("second"))
+        db["saved-journeys-v1"] = JSONObject().put("v", 1).put("items", rows).toString()
+        val library = Library(db).apply { load() }
+        assertEquals("first", library.trips.single().id)
+        assertFalse(library.saveTrip(trip, now, now + 60))
+        val moved = trip.copy(to = trip.to.toBuilder().setPos(coord(47.2, 7.1)).build())
+        assertNull(library.findTrip(moved))
+        assertTrue(library.saveTrip(moved, now, now + 60))
+        library.renewTrip(trip, moved, now, now + 60)
+        assertEquals("first", library.findTrip(trip)?.id)
+        assertEquals(2, Library(db).apply { load() }.trips.size)
     }
 
     @Test
@@ -152,6 +205,56 @@ class SettingsLibraryTest {
         assertEquals(saved.id, reloaded.findTrip(moved)?.id)
         assertEquals(moved, reloaded.findTrip(moved)?.trip)
         assertEquals(direct, reloaded.findTrip(direct)?.trip)
+    }
+
+    @Test
+    fun removingOneTripNeverDropsAHiddenBookmarkOrItsCard() = runBlocking {
+        val now = (System.currentTimeMillis() / 1000).toInt()
+        val db = NativeStorage(app)
+        val library = Library(db)
+        val record = kept("Bern", "Biel", now, "st:1|100|st:2|IC1")
+        assertTrue(library.saveTrip(record, now, now + 1200, trip("one", ride("train", 60, 1200))))
+        val saved = library.trips.single()
+        val door = checkNotNull(Rules.forTests)
+        for (broken in listOf(false, true)) {
+            val later = now + 259200
+            val other = kept("Bern", "Basel", later, "st:1|$later|st:3|IC3")
+            assertTrue(library.saveTrip(other, later, later + 1200))
+            val laterId = library.trips.last().id
+            if (broken) {
+                val before = db["saved-journeys-v1"]
+                try {
+                    Rules.forTests = { "truncated" }
+                    library.refreshTrips((now + 172800L) * 1000)
+                    library.removeTrip(laterId)
+                    assertEquals(2, library.trips.size)
+                    assertEquals(before, db["saved-journeys-v1"])
+                } finally {
+                    Rules.forTests = door
+                }
+            }
+            library.refreshTrips((now + 172800L) * 1000)
+            assertEquals(laterId, library.trips.single().id)
+            library.removeTrip(laterId)
+            assertTrue(library.trips.isEmpty())
+            library.load()
+            assertEquals(saved.id, library.trips.single().id)
+            assertNotNull(library.card(saved))
+        }
+    }
+
+    @Test
+    fun correctingTheClockRestoresTheOfflineCardAsWellAsTheBookmark() = runBlocking {
+        val now = (System.currentTimeMillis() / 1000).toInt()
+        val library = Library(NativeStorage(app))
+        val record = kept("Bern", "Biel", now, "st:1|100|st:2|IC1")
+        assertTrue(library.saveTrip(record, now, now + 1200, trip("one", ride("train", 60, 1200))))
+        val saved = library.trips.single()
+        library.refreshTrips((now + 172800L) * 1000)
+        assertTrue(library.trips.isEmpty())
+        library.refreshTrips(now * 1000L)
+        assertEquals(saved.id, library.trips.single().id)
+        assertNotNull(library.card(saved))
     }
 
     @Test
@@ -344,5 +447,70 @@ class SettingsLibraryTest {
             ),
             CommunitySettings(PrefsValues(app)).filters(),
         )
+    }
+}
+
+class PlanningPreferencesTest {
+    @get:org.junit.Rule val rules = SharedRules.use()
+
+    @Test
+    fun decodedSettingsReuseTheirRustAnswerAndNeverPlanWithoutIt() {
+        val door = checkNotNull(Rules.forTests)
+        val choices =
+            (0 until 128).flatMap { mask ->
+                fun bit(n: Int) = mask and (1 shl n) != 0
+                (paces + 5.2).map { speed ->
+                    Preferences(
+                        walkKmh = speed,
+                        stepFree = bit(0),
+                        wheelchair = bit(1),
+                        fewerStairs = bit(2),
+                        noEscalators = bit(3),
+                        avoidHills = bit(4),
+                        ignoreHills = bit(5),
+                        flatterChanges = bit(6),
+                        extraChangeMin = if (bit(0)) 4 else 16,
+                        maxWalkMin = if (bit(1)) 30 else 70,
+                        modes = linkedSetOf("bus", "train"),
+                    )
+                }
+            }
+        val expected = choices.map { it.copy().options() }
+        try {
+            Rules.forTests = { "truncated" }
+            assertThrows(IllegalStateException::class.java) { choices.first().options() }
+            var reads = 0
+            Rules.forTests = {
+                reads++
+                door(it)
+            }
+            repeat(2) { assertEquals(expected, choices.map { it.options() }) }
+            assertEquals(choices.size, reads)
+        } finally {
+            Rules.forTests = door
+        }
+    }
+
+    @Test
+    fun rawChoicesSurviveImpliedAccessibilityAndModesFollowCanonicalOrder() {
+        val p =
+            Preferences.read(
+                JSONObject(
+                    """{"walkKmh":5.2,"ignoreHills":true,"wheelchair":true,"modes":["bus","train","bus","gone"],"extraChangeMin":16,"maxWalkMin":70}""",
+                ),
+            )
+        assertEquals(5.5, p.walkKmh, 0.001)
+        assertFalse(p.stepFree || p.noEscalators || p.fewerStairs)
+        assertTrue(p.needsStepFree)
+        assertEquals(p, Preferences.read(p.encode()))
+        val plan = p.options()
+        assertEquals(listOf(1, 8, 3, 10, 11), plan.modesValueList)
+        assertEquals(1.528f, plan.walkSpeed, 0.0001f)
+        assertEquals(60, plan.transferMarginS)
+        assertEquals(20f, plan.maxWalkMin, 0f)
+        assertFalse(plan.escalators || plan.flatterChanges)
+        val reset = p.copy(wheelchair = false).options()
+        assertTrue(reset.escalators)
+        assertEquals(0, reset.transferMarginS)
     }
 }

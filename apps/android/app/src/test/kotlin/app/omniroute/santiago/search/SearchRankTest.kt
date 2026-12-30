@@ -108,16 +108,17 @@ class SearchRankTest {
         val full = parseQuery("Bahnhofstrasse 10, 8001 Zürich")
         assertEquals("10", full.houseNumber)
         assertEquals("8001", full.postcode)
-        assertEquals("Bahnhofstrasse 10 8001 Zürich", full.text)
+        assertEquals("Bahnhofstrasse 10, 8001 Zürich", full.text)
         assertNull(parseQuery("Rue du 1 Mai").houseNumber)
         assertNull(parseQuery("Zürich HB").houseNumber)
         val platform = parseQuery("Bern Gleis 7")
-        assertEquals("bern", platform.platformOf)
+        assertEquals(listOf("Bern"), platform.asks)
+        assertEquals(listOf("Bern 7", "Bern"), parseQuery("Bern 7").asks)
         assertEquals("7", platform.platform)
         assertNull(platform.houseNumber)
         val stop = parseQuery("Haltestelle Zytglogge")
         assertTrue(stop.stop)
-        assertEquals("zytglogge", stop.text)
+        assertEquals("Zytglogge", stop.text)
         assertFalse(parseQuery("Bern").stop)
         assertEquals("Ber", parseQuery("Ber").text)
     }
@@ -140,19 +141,19 @@ class SearchRankTest {
     fun theStationNamedAsTypedLeadsAndAFarNameIsPulledDown() {
         val bern = place("Bern", PlaceKind.PLACE_KIND_STATION, 46.9487, 7.4392, "st:7000")
         val poi = place("Bern Bärengraben", PlaceKind.PLACE_KIND_POI, 46.948, 7.459, "poi:1")
-        assertEquals(listOf(bern, poi), rankResults("Bern", listOf(poi, bern), zurich))
+        assertEquals(listOf(bern, poi), rankResults(parseQuery("Bern"), listOf(poi, bern), zurich))
         val village = place("Bellevue", PlaceKind.PLACE_KIND_POI, 46.257, 6.155, "poi:2", "Village · 1293")
         val stop = place("Zürich, Bellevue", PlaceKind.PLACE_KIND_STATION, 47.3667, 8.5450, "st:8576")
-        assertEquals(listOf(stop, village), rankResults("Bellevue", listOf(village, stop), zurich))
+        assertEquals(listOf(stop, village), rankResults(parseQuery("Bellevue"), listOf(village, stop), zurich))
         // without a GPS position nothing is pulled
-        assertEquals(listOf(village, stop), rankResults("Bellevue", listOf(village, stop), null))
+        assertEquals(listOf(village, stop), rankResults(parseQuery("Bellevue"), listOf(village, stop), null))
     }
 
     @Test
     fun theHouseNumberTypedLeadsItsStreet() {
         val one = place("Kramgasse 1", PlaceKind.PLACE_KIND_ADDRESS, 46.9478, 7.4500, "addr:1")
         val twelve = place("Kramgasse 12", PlaceKind.PLACE_KIND_ADDRESS, 46.9479, 7.4510, "addr:12")
-        assertEquals(listOf(twelve, one), rankResults("Kramgasse 12", listOf(one, twelve), null))
+        assertEquals(listOf(twelve, one), rankResults(parseQuery("Kramgasse 12"), listOf(one, twelve), null))
     }
 
     @Test
@@ -161,17 +162,13 @@ class SearchRankTest {
         val b = place("Engelberg", PlaceKind.PLACE_KIND_POI, 46.83, 8.41, "poi:b", "Village · 6390")
         val shop = place("Coop", PlaceKind.PLACE_KIND_POI, 46.82, 8.40, "poi:c", "Supermarket · Dorfstrasse")
         val shop2 = place("Coop", PlaceKind.PLACE_KIND_POI, 46.83, 8.41, "poi:d", "Supermarket · Dorfstrasse")
-        assertEquals(listOf(a, shop, shop2), rankResults("x", listOf(a, b, shop, shop2, shop), null))
+        assertEquals(listOf(a, shop, shop2), rankResults(parseQuery("x"), listOf(a, b, shop, shop2, shop), null))
     }
 
     @Test
-    fun noRulesKeepsSourceRowsAndDoesNotGuessSuggestions() {
+    fun aSearchCannotStartWithoutAnEnginePlan() {
         Rules.forTests = { null }
-        val flat = place("Kramgasse 12", PlaceKind.PLACE_KIND_ADDRESS, 46.9479, 7.4510, "addr:12")
-        val rows = listOf(flat, flat)
-        assertSame(rows, bestFirst(rows))
-        val saved = SavedPlace("h", flat, "home", "", 0)
-        assertTrue(suggestions("Kram", emptyList(), listOf(saved), emptyList(), 0).first.isEmpty())
+        assertNull(searchPlan("Kramgasse 12"))
     }
 
     @Test

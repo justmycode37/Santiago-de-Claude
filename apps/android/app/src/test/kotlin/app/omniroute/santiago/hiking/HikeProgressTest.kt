@@ -1,12 +1,16 @@
 package app.omniroute.santiago.hiking
 
+import app.omniroute.santiago.kante.SharedRules
 import java.time.Instant
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
 
 class HikeProgressTest {
+    @get:Rule val rules = SharedRules.use()
+
     @Test
     fun gpxKeepsTheDistanceOfEachHeightRatherThanItsSampleNumber() {
         val points =

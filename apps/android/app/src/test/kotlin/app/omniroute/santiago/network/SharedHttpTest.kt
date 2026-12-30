@@ -1,6 +1,5 @@
 package app.omniroute.santiago.network
 
-import app.omniroute.santiago.board.OpendataTrainSource
 import app.omniroute.santiago.fares.PublicFareLookup
 import app.omniroute.santiago.hiking.SwisstopoHikingApi
 import app.omniroute.santiago.i18n.GoogleTranslateClient
@@ -29,7 +28,6 @@ class SharedHttpTest {
         val clients =
             listOf(
                 extractClient(KanteClient()),
-                extractClient(OpendataTrainSource()),
                 extractClient(PublicFareLookup()),
                 extractClient(SwisstopoHikingApi()),
                 GoogleTranslateClient.defaultOkHttpClient(),

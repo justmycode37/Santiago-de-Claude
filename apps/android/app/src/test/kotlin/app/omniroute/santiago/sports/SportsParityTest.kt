@@ -1,5 +1,6 @@
 package app.omniroute.santiago.sports
 
+import app.omniroute.santiago.kante.SharedRules
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +14,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -84,6 +86,8 @@ class PisteMapTest {
 }
 
 class SkiDownThereTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val saas by lazy { parseArea(Sport.SKI, real("ski/saas-fee.json"))!! }
     private val felskinnTop = LngLat(7.91612, 46.06893)
     private val village = LngLat(7.92817, 46.10606)
@@ -226,6 +230,8 @@ class SkiDownThereTest {
 }
 
 class OverlapTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val a = AreaInfo("a", "A", 6.99, 45.99, 7.02, 46.02)
     private val b = AreaInfo("b", "B", 7.00, 46.00, 7.05, 46.05)
 
@@ -310,6 +316,8 @@ class OverlapTest {
 }
 
 class SpeedTrackingTest {
+    @get:Rule val rules = SharedRules.use()
+
     /** Fixes every second down `t` at `kmh`, from `t0` ms. */
     private fun down(line: Line, kmh: Double, t0: Long, acc: Double = 5.0): List<SportsFix> {
         val out = ArrayList<SportsFix>()

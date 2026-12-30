@@ -21,6 +21,8 @@ import org.junit.Test
  * transitions.
  */
 class StationCoachAndFlyTest {
+    @get:org.junit.Rule val formationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val F
         get() = StationRouterTest.F
 

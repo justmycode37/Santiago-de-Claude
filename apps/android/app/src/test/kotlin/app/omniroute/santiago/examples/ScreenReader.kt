@@ -20,7 +20,12 @@ internal fun SemanticsNode.seen(): List<Seen> {
     // (what is written on a badge or a platform is in what is said of it)
     own?.singleOrNull()
         ?.takeIf { it.said }
-        ?.let { o -> if (below.all { it.text.removePrefix("Pl. ") in o.text }) below = emptyList() }
+        ?.let { o ->
+            // "Pl. 13 D–F" is spoken as "Platform 13, Sectors D–F".
+            // Compare the complete visible number and sector range together.
+            val spoken = o.text.replace(", Sectors ", " ").replace(", Sector ", " ")
+            if (below.all { it.text.removePrefix("Pl. ") in spoken }) below = emptyList()
+        }
     return own.orEmpty().filter { it.text.isNotEmpty() } + below
 }
 
@@ -37,7 +42,7 @@ private val span = Regex("""(\d\d:\d\d) – (\d\d:\d\d)""")
 private val length = Regex("""\d+ min|\d+ h( \d\d min)?|\d+ s|1 min \d+ s""")
 private val far = Regex("""\d+ m|\d+[.,]\d km""")
 private val delay = Regex("""(\d+) minutes? (late|early)""")
-private val platform = Regex("""((?:Platform|Bay|Pier) .+?)(?:, changed from (.+))?""")
+private val platform = Regex("""((?:Platform|Bay|Pier) .+?)(?:, Sectors? (.+?))?(?:, changed from (.+))?""")
 private val changes =
     Regex(
         """(?:(Tight connection|Missed connection) · )?(Direct|\d+ changes?|(?:\d.* · )?On foot)(?: · (?!Board)(.+?))?(?: · Board (\d\d:\d\d))?""",
@@ -90,15 +95,20 @@ internal class Reader(seen: List<Seen>) {
     fun MutableMap<String, Any?>.platform() {
         val m = platform.matchEntire(said(platform) ?: return)!!
         put("platform", m.groupValues[1])
-        m.groupValues[2].takeIf { it.isNotEmpty() }?.let { put("was", it) }
+        m.groupValues[2].takeIf { it.isNotEmpty() }?.let { put("sectors", it) }
+        m.groupValues[3].takeIf { it.isNotEmpty() }?.let { put("was", it) }
     }
 
     fun chain(): List<String> = buildList {
         while (next?.said == true && !platform.matches(next!!.text) && !delay.matches(next!!.text)) {
             val it = take().text
             add(
-                if (it.startsWith("Walk ")) "walk " + it.removePrefix("Walk ").removeSuffix(" min")
-                else if (it.startsWith("Via ")) "via " + it.removePrefix("Via ") else badge(it),
+                if (it.startsWith("Walk ")) {
+                    val warning = ", Longer than your maximum walk"
+                    "walk " +
+                        it.removePrefix("Walk ").removeSuffix(warning).removeSuffix(" min") +
+                        if (it.endsWith(warning)) " (too long)" else ""
+                } else if (it.startsWith("Via ")) "via " + it.removePrefix("Via ") else badge(it),
             )
         }
     }
@@ -145,6 +155,7 @@ internal fun Reader.card(): Map<String, Any?> = shape {
 /** The trip opened, from its first line to its last. */
 internal fun Reader.opened(): Map<String, Any?> = shape {
     if (!word("All journeys")) fail("the way back to the list is expected")
+    put("day", written(Regex("""Tomorrow|Yesterday|[A-Za-z]+ \d+ [A-Za-z]+(?: \d{4})?""")))
     val (leaves, arrives) = span.matchEntire(must("from when to when", span))!!.destructured
     put("leaves", leaves)
     put("arrives", arrives)

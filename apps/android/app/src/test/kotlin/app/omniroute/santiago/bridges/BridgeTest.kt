@@ -18,6 +18,8 @@ import org.junit.Test
 
 /** The measured bridges (the repository's real bridges/ files), their decks and shapes. */
 class BridgeTest {
+    @get:org.junit.Rule val sceneRules = app.omniroute.santiago.kante.SharedRules.use()
+
     /** The repository's bridges/ (built by tools/build_bridges.py), found from wherever the tests run. */
     private val data: File? =
         generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }

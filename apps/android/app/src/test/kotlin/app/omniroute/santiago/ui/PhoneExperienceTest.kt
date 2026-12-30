@@ -49,6 +49,7 @@ import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.storage.GlassTone
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.ui.glass.GlassDayColors
@@ -83,6 +84,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PhoneExperienceTest {
+    @get:org.junit.Rule val rules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
@@ -104,7 +107,7 @@ class PhoneExperienceTest {
         model =
             Planner(
                 activity.application,
-                PhoneExperienceFixtures.offlineClient(planRequests, runBlocking { cache.sides(activity.cacheDir) }),
+                PhoneExperienceFixtures.offlineClient(planRequests, cache),
             )
         model.ready = true
         model.settings.completeIntro()

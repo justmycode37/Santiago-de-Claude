@@ -217,6 +217,23 @@ final class JourneyStepsTests: XCTestCase {
 
     // MARK: Platforms
 
+    func testSameCoordinatesDoNotValidateTheOldPlatformWalk() {
+        let j = twoRides()
+        var l = JourneyTimeline(j, destination: "Home")
+        l.apply(trip(j, 1) { $0[0].quay.label = "9" }, ride: 1, leg: 0, at: Date())
+        XCTAssertEqual(l.requay(), [2])
+        XCTAssertTrue(l.steps[2].awaitingPlatformWalk)
+        XCTAssertTrue(l.spare(at: 2)?.estimated == true)
+        XCTAssertNil(l.requay())
+        l.rewalked(2, nil, speed: 1.3)
+        XCTAssertTrue(l.steps[2].awaitingPlatformWalk)
+        let path = Fx.walk(.transfer, dep: Fx.at(40), arr: Fx.at(45),
+                           geometry: Polyline.encode([north(5000), north(5200)]))
+        l.rewalked(2, path.walk, speed: 1.3)
+        XCTAssertFalse(l.steps[2].awaitingPlatformWalk)
+        XCTAssertTrue(l.spare(at: 2)?.estimated == false)
+    }
+
     func testAMovedPlatformGivesNewEndsAndAWalkToRouteAgain() {
         let j = twoRides()
         var l = JourneyTimeline(j, destination: "Home")

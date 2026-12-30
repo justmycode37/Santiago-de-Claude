@@ -1,5 +1,6 @@
 package app.omniroute.santiago.sports
 
+import app.omniroute.santiago.kante.SharedRules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -12,6 +13,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 private const val PA_SKI_LIST =
@@ -35,6 +37,8 @@ private fun at(lon: Double, lat: Double) = LngLat(lon, lat)
  * apps/web/src/extensions/ski, mtb index.ts).
  */
 class PlaceActionsTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val skiAreas = parseAreaList(PA_SKI_LIST)
     private val skiLoaded = mapOf("testhorn" to parseArea(Sport.SKI, PA_SKI_AREA)!!)
     private val bikeAreas = parseAreaList(PA_BIKE_LIST)

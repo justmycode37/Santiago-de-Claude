@@ -4,6 +4,10 @@ import XCTest
 
 /// Ski down, Ski there and the same by bike: which journeys they fit, their times and their words.
 final class OutdoorsTripTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     func testWhatADetourCovers() {
         func place(_ name: String) -> AppPlace {
             AppPlace(

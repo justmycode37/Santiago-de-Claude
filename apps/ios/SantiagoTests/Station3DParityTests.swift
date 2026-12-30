@@ -349,7 +349,8 @@ final class Station3DParityTests: XCTestCase {
     func testIndoorPosition() throws {
         let model = IndoorModel(try Self.model("bern"), day: "2026-12-08"), signs = SignLocator(model)
         for c in try cases("indoor") {
-            let f = IndoorFilter(model, .init(seed: 5)), id = c["id"] as! String
+            // The frozen web replay used the pre-convergence pressure uncertainty and full stair strides.
+            let f = IndoorFilter(model, .init(baroSigma: 1.2, stairsStep: 0, seed: 5)), id = c["id"] as! String
             if let p = c["prior"] as? JSON { f.prior(
                 li: p["li"] as? Int,
                 x: number(p["x"]),
@@ -363,7 +364,7 @@ final class Station3DParityTests: XCTestCase {
                 case "s": let h = number(e[2]); f.step(t: t, length: 0.7, heading: h, headingSigma: h == nil ? nil : 30)
                 case "p": f.pressure(t: t, hPa: number(e[2])!)
                 case "g": f.gps(t: t, x: number(e[2])!, y: number(e[3])!, accuracy: number(e[4]))
-                case "l": SignLocator.apply(signs.match(e[2] as! String), to: f, t: t)
+                case "l": SignLocator.apply(try XCTUnwrap(signs.match(e[2] as! String)), to: f, t: t)
                 default: f.tick(t)
                 }
                 guard t >= next, let got = f.estimate() else { continue }
@@ -379,10 +380,53 @@ final class Station3DParityTests: XCTestCase {
         }
     }
 
+    func testClosedIndoorFilterRejectsLateMeasurements() throws {
+        let model = IndoorModel(try Self.model("bern"), day: "2026-12-08")
+        let filter = IndoorFilter(model, .init(particles: 64, seed: 3))
+        XCTAssertNotNil(filter.prior(li: 0))
+        XCTAssertEqual(filter.guesses.count, 64)
+        filter.close()
+        filter.close()
+        XCTAssertNil(filter.gps(t: 1, x: 0, y: 0, accuracy: 5))
+        XCTAssertNil(filter.last)
+        XCTAssertFalse(filter.knowsHeight)
+        XCTAssertTrue(filter.guesses.isEmpty)
+    }
+
+    #if !canImport(KanteEngine)
+        func testMissingIndoorFilterCanRecoverFromANewPrior() throws {
+            let model = IndoorModel(try Self.model("bern"), day: "2026-12-08")
+            let filter = Rules.$isShut.withValue(true) {
+                let f = IndoorFilter(model, .init(particles: 64, seed: 3))
+                XCTAssertNil(f.start())
+                XCTAssertFalse(f.available)
+                XCTAssertNil(SignLocator(model).match("Gleis 1"))
+                return f
+            }
+            XCTAssertNotNil(filter.prior(li: 0))
+            XCTAssertTrue(filter.available)
+            Rules.$isShut.withValue(true) {
+                XCTAssertNil(filter.tick(10))
+                XCTAssertNil(filter.last)
+                XCTAssertTrue(filter.guesses.isEmpty)
+            }
+            XCTAssertNotNil(filter.prior(li: 0))
+        }
+    #endif
+
+    func testSignRangesAndOCRSimilarity() {
+        XCTAssertEqual(SignLocator.read("Gleise 1 – 8 →").ranges, [1 ... 8])
+        XCTAssertEqual(SignLocator.read("Settori A-C").sectors, ["A", "B", "C"])
+        XCTAssertEqual(SignLocator.normal("Zürich HB — G|eis ３!"), "zurich hb gleis 3")
+        let sign = SignLocator.read("Statlon square")
+        XCTAssertEqual(SignLocator.score(sign.text, sign.words, "Station square (north)"), 1 - 1.0 / 14,
+                       accuracy: 0.00001)
+    }
+
     func testSigns() throws {
         let signs = SignLocator(IndoorModel(try Self.model("bern"), day: "2026-12-08"))
         for c in try cases("signs") {
-            let text = c["text"] as! String, m = signs.match(text), want = c["obs"] as! [[Any]]
+            let text = c["text"] as! String, m = try XCTUnwrap(signs.match(text)), want = c["obs"] as! [[Any]]
             XCTAssertEqual(m.explain, c["explain"] as? String, text)
             guard m.observations.count == want.count
             else { XCTFail("\(text): \(m.observations.map(\.label))"); continue }

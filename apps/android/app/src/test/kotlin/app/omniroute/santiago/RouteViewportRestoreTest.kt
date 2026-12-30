@@ -15,7 +15,9 @@ import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.map.Bounds
 import app.omniroute.santiago.map.CameraState
 import app.omniroute.santiago.map.shouldReleaseRouteFit
@@ -26,7 +28,6 @@ import app.omniroute.santiago.storage.Preferences
 import app.omniroute.santiago.storage.TaskStore
 import app.omniroute.santiago.storage.savePage
 import app.omniroute.santiago.system.Fix
-import com.google.protobuf.MessageLite
 import java.io.IOException
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
@@ -43,11 +44,6 @@ import kante.v1.Trip
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -66,6 +62,7 @@ import santiago.android.v1.SessionSnapshot
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class RouteViewportRestoreTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
     private val app: Application
         get() = ApplicationProvider.getApplicationContext()
 
@@ -125,58 +122,32 @@ class RouteViewportRestoreTest {
         LocalEngine.Answer.Done(journeyOffer(bern, to).toByteArray(), false)
     }
 
-    private val sides by lazy { runBlocking { cached.sides(app.cacheDir) } }
-
-    private fun offlineClient(): KanteClient =
-        KanteClient(
-            sides = sides,
-            http =
-                OkHttpClient.Builder()
-                    .addInterceptor { chain ->
-                        val req = chain.request()
-                        val body: MessageLite =
-                            when (val name = req.url.pathSegments.last()) {
-                                "Plan" -> {
-                                    val raw = Buffer()
-                                    req.body!!.writeTo(raw)
-                                    raw.skip(5)
-                                    val parsed = PlanRequest.parseFrom(raw.readByteArray())
-                                    sent.add(parsed)
-                                    if (returnEmptyPlan.get()) {
-                                        PlanResponse.newBuilder().setFrom(bern).setTo(zurich).build()
-                                    } else {
-                                        val dest =
-                                            when (parsed.to.id) {
-                                                basel.id -> basel
-                                                bern.id -> bern
-                                                else -> zurich
-                                            }
-                                        val start = if (parsed.from.pos == zurich.pos) zurich else bern
-                                        journeyOffer(start, dest, id = "${start.name}-${dest.name}")
-                                    }
-                                }
-                                else -> throw IOException("No fixture for $name")
+    private val offlineClient by lazy {
+        localClient(cached) { method, bytes ->
+            when (val name = method) {
+                "Plan" -> {
+                    val parsed = PlanRequest.parseFrom(bytes)
+                    sent.add(parsed)
+                    if (returnEmptyPlan.get()) {
+                        PlanResponse.newBuilder().setFrom(bern).setTo(zurich).build()
+                    } else {
+                        val dest =
+                            when (parsed.to.id) {
+                                basel.id -> basel
+                                bern.id -> bern
+                                else -> zurich
                             }
-                        val frame = Buffer()
-                        fun emit(flag: Int, data: ByteArray) {
-                            frame.writeByte(flag).writeInt(data.size).write(data)
-                        }
-                        emit(0, body.toByteArray())
-                        emit(128, "grpc-status: 0\r\n".toByteArray())
-                        Response.Builder()
-                            .request(req)
-                            .protocol(Protocol.HTTP_2)
-                            .code(200)
-                            .message("OK")
-                            .header("Content-Type", "application/grpc-web+proto")
-                            .body(frame.readByteArray().toResponseBody())
-                            .build()
+                        val start = if (parsed.from.pos == zurich.pos) zurich else bern
+                        journeyOffer(start, dest, id = "${start.name}-${dest.name}")
                     }
-                    .build(),
-        )
+                }
+                else -> throw IOException("No fixture for $name")
+            }
+        }
+    }
 
     private fun newPlanner(): Planner =
-        Planner(app, offlineClient()).apply {
+        Planner(app, offlineClient).apply {
             ready = true
             settings.completeIntro()
         }
@@ -416,7 +387,7 @@ class RouteViewportRestoreTest {
     @Test
     fun initializedStartPointAndCrossBorderViewportsRestoreWithoutClamping() {
         seedStorage(mapOf("onboarding" to "done", "lastLocation" to "[7.4474,46.948]"))
-        val started = Planner(app, offlineClient())
+        val started = Planner(app, offlineClient)
         runBlocking { started.initialize(app) }
         assertTrue(started.ready)
         assertEquals(15.0, started.zoom, 0.0)
@@ -424,7 +395,8 @@ class RouteViewportRestoreTest {
         started.library.remember(zurich, bern)
         started.startFromHistory(started.library.recents.single())
         awaitPlanDone(started)
-        assertTrue("History must never go over HTTP", sent.isEmpty())
+        assertTrue("History must use the cache-only plan", sent.isEmpty())
+        assertTrue("History must never go over HTTP", "Plan" !in cached.remoteCalls)
         assertEquals(zurich.id, cached.queries.single().to.id)
         started.details(requireNotNull(started.active))
         started.closeResults()
@@ -685,7 +657,7 @@ class RouteViewportRestoreTest {
     fun noKnownPriorCameraProcessRestoreUnhandledStackAndHikingKeepFallbacks() {
         // 1. Cold launch without saved startPoint or observed map idle (e.g. cold shared link).
         seedStorage(mapOf("onboarding" to "done"))
-        val cold = Planner(app, offlineClient())
+        val cold = Planner(app, offlineClient)
         runBlocking { cold.initialize(app) }
         cold.openShared(buildShare(bern, zurich, journeyOffer().journeysList.single()))
         awaitPlanDone(cold)
@@ -725,7 +697,7 @@ class RouteViewportRestoreTest {
                 .build()
         runBlocking { store.schedule(savedRoute).join() }
 
-        val restored = Planner(app, offlineClient())
+        val restored = Planner(app, offlineClient)
         runBlocking { restored.initialize(app, restoreKey = store.key) }
         assertEquals(Panel.Results, restored.panel)
         assertNull(restored.routeReturnViewport)

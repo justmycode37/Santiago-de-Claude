@@ -17,7 +17,9 @@ private extension PagePaths {
 }
 
 struct PagePathsTests {
-    init() throws { try RulesDoor.open() }
+    init() throws {
+        try RulesDoor.open()
+    }
 
     @Test func whatNeedsTheMapGoesThere() {
         var p = PagePaths<String>()

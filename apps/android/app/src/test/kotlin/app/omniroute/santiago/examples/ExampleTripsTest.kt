@@ -63,6 +63,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ExampleTripsTest {
     @get:Rule val ui = createEmptyComposeRule()
+    @get:Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
     private lateinit var host: ActivityController<ComponentActivity>
 
     private var reply: LocalEngine.Answer = LocalEngine.Answer.None
@@ -100,7 +101,7 @@ class ExampleTripsTest {
                         return@mapNotNull "${x.name}: ${e.message}"
                     }
                 File(out, "${x.name}.json").writeText((json(shown) as JSONObject).toString(1))
-                differences(x.shows(ExampleTrip.known), shown)
+                differences(x.shows(), shown)
                     .takeIf { it.isNotEmpty() }
                     ?.let { d -> "${x.name} (must show | shows):\n" + d.joinToString("\n") { "  $it" } }
             }
@@ -112,10 +113,12 @@ class ExampleTripsTest {
 
     @Test
     fun aChangeIsNoticed() {
-        val must = ExampleTrip.all.first { it.name == "one-change" }.shows(ExampleTrip.known)
-        val shows = ExampleTrip.all.first { it.name == "one-change" }.shows(ExampleTrip.known)
-        at(shows, "trips.0.leaves".split('.')) { "08:11" }
-        at(shows, "opened.steps.3.spare".split('.')) { null }
+        val example = ExampleTrip.all.first { it.name == "one-change" }
+        val must = example.shows()
+        val changed = JSONObject(example.json.getJSONObject("shows").toString())
+        changed.getJSONArray("trips").getJSONObject(0).put("leaves", "08:11")
+        changed.getJSONObject("opened").getJSONArray("steps").getJSONObject(3).remove("spare")
+        val shows = plain(changed)
         assertEquals(
             listOf("trips.0.leaves: 08:10 | 08:11", "opened.steps.3.spare: 8 min to spare | nothing"),
             differences(must, shows),
@@ -230,6 +233,7 @@ class ExampleTripsTest {
                     transferMarginS = margin,
                     stepFree = prefs.needsStepFree,
                     lessOutside = prefs.lessOutside,
+                    maxWalkMin = prefs.maxWalkMin,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

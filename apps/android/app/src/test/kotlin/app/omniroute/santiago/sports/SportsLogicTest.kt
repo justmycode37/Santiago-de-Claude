@@ -1,5 +1,6 @@
 package app.omniroute.santiago.sports
 
+import app.omniroute.santiago.kante.SharedRules
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.runBlocking
@@ -8,6 +9,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 private const val SKI_FILE =
@@ -91,6 +93,8 @@ class SportsDataTest {
 }
 
 class SportsSearchTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val areas =
         listOf(
             AreaInfo("davos", "Davos Parsenn/Weissfluh", 9.7, 46.7, 9.9, 46.9),

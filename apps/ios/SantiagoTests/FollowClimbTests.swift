@@ -8,6 +8,10 @@ import Testing
 
 /// The camera goes along with something that climbs: what `MapHost` asks of the dolly, the world's anchor and the land, in its order, frame by frame.
 nonisolated struct FollowClimbTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     /// A real ride with its heights (`RideHeightsTests`) over real land: the finest under the way, the app's own overview beside it.
     struct Climb: Sendable {
         let places: [CLLocationCoordinate2D], sea: [Double], near: RideHeightsTests.Land, far: BridgeLand

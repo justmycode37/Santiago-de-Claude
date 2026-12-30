@@ -8,10 +8,11 @@ import app.omniroute.santiago.Locate
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.kante.CachedPlanSession
-import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.search.coordinatePlace
 import app.omniroute.santiago.system.Fix
@@ -19,7 +20,6 @@ import app.omniroute.santiago.tracking.FollowState
 import app.omniroute.santiago.ui.openJourneyOptions
 import app.omniroute.santiago.ui.openJourneyTime
 import app.omniroute.santiago.ui.replanJourneyPreservingConstraints
-import com.google.protobuf.MessageLite
 import java.util.concurrent.CopyOnWriteArrayList
 import kante.v1.Journey
 import kante.v1.OnboardRef
@@ -28,12 +28,6 @@ import kante.v1.PlaceKind
 import kante.v1.PlaceRef
 import kante.v1.PlanRequest
 import kante.v1.WalkKind
-import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,6 +52,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class JourneyRecoveryTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
 
@@ -91,40 +86,15 @@ class JourneyRecoveryTest {
             LocalEngine.Answer.Done(reply.toByteArray(), false)
         }
         val client =
-            KanteClient(
-                sides = runBlocking { cache.sides(host.get().cacheDir) },
-                http =
-                    OkHttpClient.Builder()
-                        .addInterceptor { chain ->
-                            val req = chain.request()
-                            val body: MessageLite =
-                                when (req.url.pathSegments.last()) {
-                                    "Plan" -> {
-                                        val b = Buffer()
-                                        req.body!!.writeTo(b)
-                                        b.skip(5)
-                                        requests += PlanCall(PlanRequest.parseFrom(b.readByteArray()), cached = false)
-                                        reply
-                                    }
-                                    else -> throw java.io.IOException("Unexpected RPC")
-                                }
-                            val frame = Buffer()
-                            frame.writeByte(0).writeInt(body.toByteArray().size).write(body.toByteArray())
-                            frame
-                                .writeByte(128)
-                                .writeInt("grpc-status: 0\r\n".length)
-                                .write("grpc-status: 0\r\n".toByteArray())
-                            Response.Builder()
-                                .request(req)
-                                .protocol(Protocol.HTTP_2)
-                                .code(200)
-                                .message("OK")
-                                .header("Content-Type", "application/grpc-web+proto")
-                                .body(frame.readByteArray().toResponseBody())
-                                .build()
-                        }
-                        .build(),
-            )
+            localClient(cache) { method, bytes ->
+                when (method) {
+                    "Plan" -> {
+                        requests += PlanCall(PlanRequest.parseFrom(bytes), cached = false)
+                        reply
+                    }
+                    else -> throw java.io.IOException("Unexpected RPC")
+                }
+            }
         return Planner(host.get().application, client).also { it.ready = true }
     }
 
@@ -812,6 +782,7 @@ class JourneyRecoveryTest {
 }
 
 class JourneyDirectWalkRecoveryTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
     private val now = T.toLong()
     private val cancelled = trip("cancelled", ride("c1", 600, 1800) { setCancelled(true) })
 

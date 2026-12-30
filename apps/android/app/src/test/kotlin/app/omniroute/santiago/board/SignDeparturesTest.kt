@@ -12,6 +12,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SignDeparturesTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val nowSec = 1_000_000L
     private val nowMs = 5_000_000L
 

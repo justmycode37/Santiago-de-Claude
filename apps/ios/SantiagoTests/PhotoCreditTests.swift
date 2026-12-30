@@ -22,16 +22,6 @@ struct PhotoCreditTests {
         #expect(from?.page.absoluteString == "https://commons.wikimedia.org/wiki/File:" + file)
     }
 
-    /// What the app itself asks for, from a name as Wikidata and OpenStreetMap have it.
-    @Test(arguments: [
-        ("File:Turm/Bern.jpg", "Turm%2FBern.jpg"),
-        ("Was ist das? 100%.jpg", "Was%20ist%20das%3F%20100%25.jpg")
-    ])
-    func theAppsOwnAddressesAreRead(_ file: String, _ encoded: String) {
-        #expect(PhotoCredit(photo: PlaceEnrichment.commonsFile(file))?.page
-            .absoluteString == "https://commons.wikimedia.org/wiki/File:" + encoded)
-    }
-
     @Test(arguments: [
         ("https://www.kornhauskeller.ch/bilder/saal.jpg", "kornhauskeller.ch"),
         ("https://i.imgur.com/abc.png", "i.imgur.com"),

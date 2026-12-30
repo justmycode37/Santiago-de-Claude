@@ -5,11 +5,13 @@ import android.net.Uri
 import app.omniroute.santiago.community.repoRoot
 import app.omniroute.santiago.incoming.appFragment
 import app.omniroute.santiago.kante.ENGINE
+import app.omniroute.santiago.kante.SharedRules
 import java.io.File
 import java.net.URI
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -20,6 +22,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class ServerAddressTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val app = RuntimeEnvironment.getApplication()
 
     private fun opens(link: String) =

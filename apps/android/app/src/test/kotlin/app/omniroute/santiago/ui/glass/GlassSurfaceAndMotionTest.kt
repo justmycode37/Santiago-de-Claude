@@ -43,6 +43,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.community.PrefsValues
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.ui.BAR_CURSOR_TAG
 import app.omniroute.santiago.ui.BAR_SURFACE_TAG
@@ -84,6 +85,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GlassSurfaceAndMotionTest {
+    @get:org.junit.Rule val preferenceRules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
@@ -615,6 +618,8 @@ class GlassSurfaceAndMotionTest {
         ui.waitForIdle()
         assertSame("liquidGlassSurface must return unmodified Modifier when preference is off", base, disabledResult)
 
+        // Exercise the off-to-on state change independently of the first-use preference.
+        ui.runOnIdle { model.settings.update(model.settings.prefs.copy(liveVehicles = false)) }
         // Opt-in Liquid Glass on light theme keeps 60dp bar fit and proper Switch semantics on popover rows
         host.get().setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {

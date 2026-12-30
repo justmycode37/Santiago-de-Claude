@@ -3,6 +3,40 @@ import XCTest
 // LOGIC_TEST
 
 final class SettingsTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
+    func testRustPlanPreservesIndependentSwitchesAndExpandsModesInStableOrder() throws {
+        var s = Settings.read(try JSONDecoder().decode(
+            [String: Settings.Field].self,
+            from: Data(#"{"walkKmh":5.2,"ignoreHills":true,"wheelchair":true,"modes":["bus","train","bus","gone"],"extraChangeMin":16,"maxWalkMin":70}"#
+                .utf8)
+        ))
+        XCTAssertEqual(s.walkKmh, 5.5)
+        XCTAssertFalse(s.stepFree || s.noEscalators || s.fewerStairs)
+        XCTAssertTrue(s.effective.stepFree)
+        XCTAssertEqual(s, try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(s)))
+        let p = s.planOptions
+        XCTAssertEqual(p.modes, [.rail, .rack, .bus, .onDemand, .other])
+        XCTAssertEqual(p.walkSpeed, 1.528, accuracy: 0.0001)
+        XCTAssertEqual(p.transferMarginS, 60)
+        XCTAssertEqual(p.maxWalkMin, 20)
+        XCTAssertFalse(p.escalators || p.flatterChanges)
+        s.wheelchair = false
+        XCTAssertTrue(s.planOptions.escalators)
+        XCTAssertEqual(s.planOptions.transferMarginS, 0)
+    }
+
+    func testMalformedFieldsDoNotEraseOtherRestrictionsOrOptOuts() throws {
+        let stored = Data(#"{"walkKmh":3.5,"wheelchair":true,"modes":["bus","train","unknown"],"avoidHills":true,"ignoreHills":true,"searchHistory":null}"#
+            .utf8)
+        let settings = Settings.read(try JSONDecoder().decode([String: Settings.Field].self, from: stored))
+        XCTAssertEqual(settings.walkKmh, 3)
+        XCTAssertTrue(settings.effective.stepFree && settings.effective.noEscalators)
+        XCTAssertFalse(settings.ignoreHills || settings.searchHistory)
+    }
+
     private func defaults() -> UserDefaults {
         let name = "santiago.tests.\(UUID().uuidString)"
         let d = UserDefaults(suiteName: name)!
@@ -24,15 +58,35 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(again.settings.language, "de")
     }
 
-    func testWhatCannotBeReadGivesTheDefaults() {
+    func testUnreadableSettingsCannotEnableHistoryOrLiveVehicles() {
         let d = defaults()
         d.set(Data("{not json".utf8), forKey: SettingsStore.key)
         let store = SettingsStore(defaults: d), aside = Stored.damaged(SettingsStore.key)
-        XCTAssertEqual(store.settings, Settings())
+        XCTAssertFalse(store.settings.searchHistory || store.settings.liveVehicles)
         // and is put aside before a change takes its place
         store.settings.wheelchair = true
         XCTAssertEqual(d.data(forKey: aside), Data("{not json".utf8))
         XCTAssertTrue(SettingsStore(defaults: d).settings.wheelchair)
+    }
+
+    func testResetRetainsHistoryOptOutAndLanguageWithoutGrantingTracking() {
+        let d = defaults()
+        d.set(Data(#"{"searchHistory":"false","fareTracking":"true","appearance":"old","language":"de"}"#.utf8),
+              forKey: SettingsStore.key)
+        let store = SettingsStore(defaults: d)
+        XCTAssertFalse(store.settings.searchHistory)
+        XCTAssertFalse(store.settings.fareTracking)
+        XCTAssertEqual(store.settings.appearance, "system")
+        store.settings.fareTracking = true
+        store.settings.women = true
+        store.settings.liveVehicles = false
+        store.reset()
+        var expected = Settings()
+        expected.language = "de"
+        expected.searchHistory = false
+        XCTAssertEqual(SettingsStore(defaults: d).settings, expected)
+        store.settings.searchHistory = true
+        XCTAssertTrue(SettingsStore(defaults: d).settings.searchHistory)
     }
 
     func testOneValueThatCannotBeReadLeavesTheOthers() {
@@ -50,10 +104,10 @@ final class SettingsTests: XCTestCase {
     }
 
     func testUnknownAndMissingFieldsKeepTheirDefaults() throws {
-        let s = try JSONDecoder().decode(
-            Settings.self,
+        let s = Settings.read(try JSONDecoder().decode(
+            [String: Settings.Field].self,
             from: Data(#"{"walkKmh":4.9,"extraChangeMin":99,"somethingNew":1}"#.utf8)
-        )
+        ))
         XCTAssertEqual(s.walkKmh, 4.7) // snaps to the nearest of the five speeds
         XCTAssertEqual(s.extraChangeMin, 0) // out of its range: the default
         XCTAssertTrue(s.flatterChanges)
@@ -62,7 +116,7 @@ final class SettingsTests: XCTestCase {
 
     func testWhatWasSavedIsCleaned() throws {
         func read(_ json: String) throws -> Settings {
-            try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
+            Settings.read(try JSONDecoder().decode([String: Settings.Field].self, from: Data(json.utf8)))
         }
         let s =
             try read(
@@ -72,14 +126,17 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(s.maxWalkMin, 20)
         XCTAssertEqual(s.modes, [.bus])
         XCTAssertEqual(Set(s.mapHidden), ["food", "toilets"])
-        XCTAssertTrue(s.liveVehicles)
+        XCTAssertFalse(s.liveVehicles)
         XCTAssertNil(try read(#"{"modes":[]}"#).modes)
         XCTAssertNil(try read(#"{"modes":["train","tram","bus","ship","cableway"]}"#).modes)
         XCTAssertEqual(try read(#"{"mapHidden":[]}"#).mapHidden, [])
+        let mixed = try read(#"{"mapHidden":["water",null,7,"events","water"],"modes":[false,"bus"]}"#)
+        XCTAssertEqual(mixed.mapHidden, ["events", "water"])
+        XCTAssertEqual(mixed.modes, [.bus])
         XCTAssertEqual(try read(#"{"extraChangeMin":15,"maxWalkMin":5}"#).extraChangeMin, 15)
     }
 
-    func testTheDefaultsAreTheWebsButForTheVehicles() {
+    func testDefaultsMatchTheSharedStartupPolicy() {
         let s = Settings()
         XCTAssertTrue(s.liveVehicles)
         XCTAssertTrue(s.flatterChanges && s.map3d && s.twoFingerTurn && s.alightBuzz && s.tripNotice && s.haptics && s
@@ -92,23 +149,18 @@ final class SettingsTests: XCTestCase {
             .language == nil)
     }
 
-    /// Up to version 5 they were off at first, and every saved setting stored that: whoever comes from there has them on once. Off by choice stays off.
-    func testTheVehiclesAreOnUntilSomebodyTurnsThemOff() {
+    func testAnExplicitVehicleChoiceSurvivesUnrelatedChanges() {
         let d = defaults()
-        d.set(Data(#"{"liveVehicles":false,"wheelchair":true}"#.utf8), forKey: SettingsStore.key)
+        d.set(Data(#"{"liveVehicles":false,"wheelchair":true,"extraChangeMin":2}"#.utf8), forKey: SettingsStore.key)
         let store = SettingsStore(defaults: d)
-        XCTAssertTrue(store.settings.liveVehicles && store.settings.wheelchair)
-        store.settings.liveVehicles = false
-        XCTAssertFalse(SettingsStore(defaults: d).settings.liveVehicles)
+        XCTAssertFalse(store.settings.liveVehicles)
+        XCTAssertTrue(store.settings.wheelchair)
+        store.settings.wheelchair = false
+        let saved = SettingsStore(defaults: d).settings
+        XCTAssertFalse(saved.liveVehicles)
+        XCTAssertEqual(saved.extraChangeMin, 2)
         store.settings.liveVehicles = true
         XCTAssertTrue(SettingsStore(defaults: d).settings.liveVehicles)
-        // (only a yes says that it was chosen)
-        for no in ["false", "null", "7"] {
-            d.set(Data("{\"liveVehicles\":false,\"liveIsChosen\":\(no)}".utf8), forKey: SettingsStore.key)
-            XCTAssertTrue(SettingsStore(defaults: d).settings.liveVehicles, no)
-        }
-        d.set(Data(#"{"liveVehicles":false,"liveIsChosen":true}"#.utf8), forKey: SettingsStore.key)
-        XCTAssertFalse(SettingsStore(defaults: d).settings.liveVehicles)
     }
 
     func testFirstLayersAreEventsToiletsAndWater() {

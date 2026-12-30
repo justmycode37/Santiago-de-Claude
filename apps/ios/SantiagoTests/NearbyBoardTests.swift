@@ -4,6 +4,10 @@ import XCTest
 
 /// What the page shows of a stop's board as time goes by: nothing that has left, and nothing old as if it were live.
 final class NearbyBoardTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private let read = Date(kante: Fx.noon)
 
     /// Without the timetable on this device no stop near you has departures: the page says so once, above, and no stop offers to try again.

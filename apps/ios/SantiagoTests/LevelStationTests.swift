@@ -7,6 +7,9 @@ import Testing
 
 /// The levels of the real stations: which are offered, what is opened for them, and what goes on them (docs/world-levels.md).
 struct LevelStationTests {
+    init() throws {
+        try RulesDoor.open()
+    }
 
     @Test(arguments: [
         ("zurich", [-5.0, -4, -3, -2, -1, 0]),

@@ -16,6 +16,8 @@ import org.junit.Test
  * a coach, and a camera that fills the view.
  */
 class StationTrainFocusTest {
+    @get:org.junit.Rule val formationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val F
         get() = StationRouterTest.F
 

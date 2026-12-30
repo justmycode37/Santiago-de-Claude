@@ -59,21 +59,6 @@ struct OutsideJourneyTests {
 
     // MARK: The engine's answer
 
-    private func body(_ message: Data) -> Data {
-        func frame(_ flag: UInt8,
-                   _ d: Data) -> Data
-        {
-            Data([flag]) + withUnsafeBytes(of: UInt32(d.count).bigEndian) { Data($0) } + d
-        }
-        return frame(0, message) + frame(0x80, Data("grpc-status: 0\r\n".utf8))
-    }
-    private let ok = HTTPURLResponse(
-        url: URL(string: OwnServer.address)!,
-        statusCode: 200,
-        httpVersion: nil,
-        headerFields: ["Content-Type": "application/grpc-web+proto"]
-    )!
-
     @Test func itReadsATripAsTheAppDoes() throws {
         let lines = [
             Fx.line("S3", category: "S", mode: .rail),
@@ -119,10 +104,7 @@ struct OutsideJourneyTests {
                 let leg = Fx.ride("t", line: line, headsign: trip.headsign, from: trip.calls[1],
                                   to: trip.calls[3], cancelled: trip.cancelled)
                 let t = JourneyTimeline(Journey(Fx.journey("t", [leg])), destination: "Uster")
-                let app = SavedRide(t.rides[0], in: t), m = try #require(try OutsideTrip.ride(
-                    [UInt8](trip.serializedData())[...],
-                    mine
-                ))
+                let app = SavedRide(t.rides[0], in: t), m = try #require(OutsideTrip.ride(trip, mine))
                 #expect(
                     [m.label, m.from, m.to, m.category] == [app.label, app.from, app.to, app.category],
                     "\(n) \(state)"
@@ -146,7 +128,7 @@ struct OutsideJourneyTests {
             $0.calls = [Fx.call(2, "Bern", dep: Fx.at(1))]
         }
         #expect(
-            try OutsideTrip.ride([UInt8](without.serializedData())[...], mine) == nil,
+            OutsideTrip.ride(without, mine) == nil,
             "it does not make the two stops"
         )
     }
@@ -161,18 +143,9 @@ struct OutsideJourneyTests {
             ]
         }
         nonisolated(unsafe) var asked: [String] = []
-        let answer = body(try trip.serializedData()), ok = ok
-        let unknown = HTTPURLResponse(
-            url: ok.url!,
-            statusCode: 200,
-            httpVersion: nil,
-            headerFields: ["grpc-status": "5"]
-        )!
-        let got = try await OutsideTrip.load(journey(), engine: OwnServer.address) { q in
-            #expect(q.url?.absoluteString == "\(OwnServer.address)/kante.v1.Engine/GetTrip")
-            let t = try Kante_V1_TripRequest(serializedBytes: q.httpBody!.dropFirst(5))
-            asked.append(t.id)
-            return t.id == "st:S3" ? (answer, ok) : (Data(), unknown)
+        let got = try await OutsideTrip.load(journey()) { key in
+            asked.append(key)
+            return key == "st:S3" ? trip : nil
         }
         #expect(asked == ["st:S3", "st:IC 8"])
         #expect(got.count == 2 && got[0]?.late == 2 && got[1] == nil)
@@ -198,10 +171,10 @@ struct OutsideJourneyTests {
     /// Without a network it goes on with what it has, asks again soon, and a second widget does not ask at once for the same.
     @Test func whatFailedLeavesWhatWasKnown() async throws {
         let s = store(),
-            gone: (URLRequest) async throws -> (Data, URLResponse) = { _ in throw URLError(.notConnectedToInternet) }
+            gone: OutsideTrip.Lookup = { _ in throw URLError(.notConnectedToInternet) }
         #expect(s.tell([journey()]) && !s.tell([journey()]))
         s.keep(OutsideHeard(rides: [journey(by: 3).rides[0], nil], at: at(-20), tried: at(-20)), of: "a")
-        let heard = await OutsideTrip.ask(s, now: at(0), send: gone)
+        let heard = await OutsideTrip.ask(s, now: at(0), lookup: gone)
         let h = try #require(heard["a"])
         #expect(h.fails == 1 && h.at == at(-20) && h.tried == at(0))
         #expect(h.rides.first??.dep == at(23))
@@ -344,7 +317,7 @@ struct OutsideJourneyTests {
             t.calls = [Fx.call(1, "Münchenbuchsee", dep: Fx.at(20)), Fx.call(5, "Bern", arr: Fx.at(34))]
             for i in t.calls.indices { t.calls[i].skipped = true }
         }
-        let read = try #require(try OutsideTrip.ride([UInt8](trip.serializedData())[...], "st:S3"))
+        let read = try #require(OutsideTrip.ride(trip, "st:S3"))
         #expect(read.trouble == .from && read.skipsBoth == true && read.off == .from)
         let heard = OutsideHeard(rides: [read, nil], at: at(22), tried: at(22))
         #expect(says(25, journey().with(heard)).title == "S3 no longer stops at Münchenbuchsee")
@@ -364,8 +337,8 @@ struct OutsideJourneyTests {
 
     /// An answer with the timetable alone says nothing about a ride that was off, nor is anything newer for it; one with live data does.
     @Test func onlyLiveDataTakesACancellationAway() async throws {
-        func answer(_ state: Kante_V1_LiveState?, _ dep: Int, _ arr: Int) throws -> Data {
-            body(try Kante_V1_Trip.with { t in
+        func answer(_ state: Kante_V1_LiveState?, _ dep: Int, _ arr: Int) -> Kante_V1_Trip {
+            Kante_V1_Trip.with { t in
                 (t.line, t.headsign) = (Fx.line("S3", category: "S", mode: .rail), "Belp")
                 (t.fromSeq, t.toSeq) = (1, 5)
                 t.calls = [
@@ -373,14 +346,14 @@ struct OutsideJourneyTests {
                     Fx.call(5, "Bern", arr: Fx.at(arr), aimedArr: Fx.at(arr))
                 ]
                 if let state { t.liveInfo.state = state }
-            }.serializedData())
+            }
         }
-        let off = journey(first: { $0.trouble = .cancelled }), ok = ok
+        let off = journey(first: { $0.trouble = .cancelled })
         let states: [(Kante_V1_LiveState?, Bool)] = [
             (nil, false), (.timetable, false), (.stale, false), (.observed, true), (.predicted, true)
         ]
         for (state, runs) in states {
-            let first = try answer(state, 20, 34), second = try answer(state, 43, 99)
+            let first = answer(state, 20, 34), second = answer(state, 43, 99)
             // the widget had heard it, or the app had
             for isApps in [false, true] {
                 let s = store()
@@ -388,10 +361,7 @@ struct OutsideJourneyTests {
                 if isApps { told.asOf = at(-10) }
                 s.tell([told])
                 if !isApps { s.keep(OutsideHeard(rides: off.rides, at: at(-10), tried: at(-10)), of: "a") }
-                let heard = await OutsideTrip.ask(s, now: at(5)) { q in
-                    let t = try Kante_V1_TripRequest(serializedBytes: q.httpBody!.dropFirst(5))
-                    return (t.id == "st:S3" ? first : second, ok)
-                }
+                let heard = await OutsideTrip.ask(s, now: at(5)) { $0 == "st:S3" ? first : second }
                 let j = told.with(heard["a"])
                 #expect((says(6, j).tone == .trouble) == !runs, "\(String(describing: state)) \(isApps)")
                 #expect(j.asOf == (runs ? at(5) : at(-10)), "\(String(describing: state)) \(isApps)")
@@ -464,15 +434,10 @@ struct OutsideJourneyTests {
     }
 
     @Test func anAnswerWithoutTheRideLeavesItCancelled() async throws {
-        let s = store(), off = journey(first: { $0.trouble = .cancelled }), unknown = HTTPURLResponse(
-            url: ok.url!,
-            statusCode: 200,
-            httpVersion: nil,
-            headerFields: ["grpc-status": "5"]
-        )!
+        let s = store(), off = journey(first: { $0.trouble = .cancelled })
         s.tell([journey()])
         s.keep(OutsideHeard(rides: off.rides, at: at(5), tried: at(5)), of: "a")
-        let heard = await OutsideTrip.ask(s, now: at(22)) { _ in (Data(), unknown) }
+        let heard = await OutsideTrip.ask(s, now: at(22)) { _ in nil }
         let h = try #require(heard["a"])
         #expect(h.at == at(5) && h.tried == at(22) && h.fails == 0)
         #expect(says(25, journey().with(h)).title == "S3 is cancelled")
@@ -488,20 +453,11 @@ struct OutsideJourneyTests {
                 Fx.call(5, "Zürich HB", arr: Fx.at(102), aimedArr: Fx.at(99), live: true)
             ]
         }
-        let answer = body(try trip.serializedData()), ok = ok, unknown = HTTPURLResponse(
-            url: ok.url!,
-            statusCode: 200,
-            httpVersion: nil,
-            headerFields: ["grpc-status": "5"]
-        )!
         func asked(_ m: Double, _ before: OutsideHeard?) async throws -> OutsideJourney {
             let s = store()
             s.tell([journey()])
             if let before { s.keep(before, of: "a") }
-            let heard = await OutsideTrip.ask(s, now: at(m)) { q in
-                let t = try Kante_V1_TripRequest(serializedBytes: q.httpBody!.dropFirst(5))
-                return t.id == "st:IC 8" ? (answer, ok) : (Data(), unknown)
-            }
+            let heard = await OutsideTrip.ask(s, now: at(m)) { $0 == "st:IC 8" ? trip : nil }
             return journey().with(try #require(heard["a"]))
         }
         let before = OutsideHeard(rides: journey().rides, at: at(-25), tried: at(-25))
@@ -680,10 +636,6 @@ struct OutsideJourneyTests {
         for (i, ride) in j.rides.enumerated() {
             let key = try #require(ride.ask)
             #expect(key == legs[i + 1].ride.key)
-            let body = try #require(OutsideTrip.request(key, engine: OwnServer.address)?.httpBody)
-            let request = try Kante_V1_TripRequest(serializedBytes: body.dropFirst(5))
-            let expected = Kante_V1_TripRequest.with { $0.id = key }
-            #expect(request == expected)
         }
         var invalid = legs
         invalid[1].ride.to.quay.stationID = "home"
@@ -757,6 +709,7 @@ struct OutsideJourneyTests {
     }
 
     @Test func whenToLeaveIsWhatTheCardSays() throws {
+        try RulesDoor.open()
         let options = [option(5, 40), option(20, 55), option(8, 40)], ways = OutsideWays(
             ways: options.compactMap { OutsideWay($0) },
             asked: noon

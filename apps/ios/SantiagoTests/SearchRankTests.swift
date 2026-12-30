@@ -42,15 +42,9 @@ final class SearchRankTests: XCTestCase {
     }
 
     #if !os(iOS)
-        func testWithoutRulesTheSourcesKeepTheirRows() {
-            let far = place("Rose", near(1), metres: 1000), close = place("Rose", near(0.99), metres: 990)
-            let online = PlaceAnswer(category: "Pharmacies", openNow: false, results: [close])
-            let recent = HistoryEntry(item: .place(close.historyPlace), id: "r", t: 1, s: 2)
+        func testAQueryNeedsTheSharedSearchPlan() {
             Rules.$isShut.withValue(true) {
-                let all = SearchRank.combine(text: "pharmacy", .init(online: online, kante: [far]))
-                XCTAssertEqual(all.results.map(\.distance), [1000, 990])
-                XCTAssertTrue(SearchRank.suggestions("rose", results: [], saved: [], recent: [recent], now: 2).recent
-                    .isEmpty)
+                XCTAssertNil(SearchFlow.begin(.init(text: "pharmacy")))
             }
         }
     #endif
@@ -58,11 +52,11 @@ final class SearchRankTests: XCTestCase {
     func testTheEngineLeadsAndTwinsAreLeftOut() {
         var kante = r("Bern", bern, kind: .station, origin: .kante)
         kante.kanteID = "st:1"
-        let swiss = [
+        let names = [
             r("Bern", near(0.05), kind: .city, origin: .gg25),
             r("Bernstrasse", near(5), kind: .address, origin: .address)
         ]
-        let list = SearchRank.combine(text: "bern", .init(swisstopo: swiss, online: nil, kante: [kante])).results
+        let list = SearchRank.combine(text: "bern", .init(local: .init(names: names), kante: [kante])).results
         XCTAssertEqual(order(list), "Bern, Bernstrasse")
         XCTAssertEqual(list.first?.kanteID, "st:1")
     }
@@ -77,7 +71,7 @@ final class SearchRankTests: XCTestCase {
             openNow: false,
             results: [place("Amavita", near(0.1), metres: 100), place("Sun Store", near(0.9), metres: 900)]
         )
-        let list = SearchRank.combine(text: "apotheke", .init(swisstopo: nil, online: online, kante: [station, k]))
+        let list = SearchRank.combine(text: "apotheke", .init(online: online, kante: [station, k]))
             .results
         XCTAssertEqual(order(list), "Amavita, Apotheke Rose, Sun Store, Bern Bahnhof")
     }
@@ -90,7 +84,7 @@ final class SearchRankTests: XCTestCase {
             openNow: false,
             results: [place("Trattoria", near(0.1), metres: 100)]
         )
-        let list = SearchRank.combine(text: "restaurant", .init(swisstopo: nil, online: online, kante: [k])).results
+        let list = SearchRank.combine(text: "restaurant", .init(online: online, kante: [k])).results
         XCTAssertEqual(list.count, 1)
         XCTAssertEqual(list.first?.kanteID, "poi:9")
     }

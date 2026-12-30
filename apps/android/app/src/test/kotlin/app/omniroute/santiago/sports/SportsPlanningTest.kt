@@ -1,15 +1,13 @@
 package app.omniroute.santiago.sports
 
 import app.omniroute.santiago.kante.*
+import app.omniroute.santiago.kante.localClient
 import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalTime
 import kante.v1.*
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
-import okio.Buffer
 import org.json.JSONArray
-import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -17,17 +15,15 @@ import org.junit.rules.TemporaryFolder
 
 class SportsPlanningTest {
     @get:Rule val folder = TemporaryFolder()
+    @get:Rule val rules = SharedRules.use()
     private val sent = mutableListOf<PlanRequest>()
-    private val http =
-        OkHttpClient.Builder()
-            .addInterceptor { chain ->
-                val buffer = Buffer()
-                chain.request().body!!.writeTo(buffer)
-                buffer.skip(5)
-                sent += PlanRequest.parseFrom(buffer.readByteArray())
-                throw IOException("synthetic transport")
-            }
-            .build()
+
+    private fun publicClient() = localClient { method, request ->
+        check(method == "Plan")
+        sent += PlanRequest.parseFrom(request)
+        throw IOException("No local route")
+    }
+
     private val station = Place.newBuilder().setName("Private alias").setId("st:1").setPos(coord(47.1, 8.2)).build()
     private val draft = SkiDayDraft(LocalDate.now().plusDays(2), LocalTime.NOON, station)
     private val area =
@@ -36,13 +32,10 @@ class SportsPlanningTest {
             """{"b":[7,46,8,47],"lifts":[{"n":"Base","c":[[7.1,46.1],[7.1,46.2]]}]}""",
         )!!
 
-    @After
-    fun finish() {
-        Rules.forTests = null
-    }
-
     private suspend fun compare(client: KanteClient, start: SkiDayDraft): DayComparison {
-        Rules.forTests = { """{"is":[{"lift":0}]}""" }
+        SharedRules.use()
+        val real = checkNotNull(Rules.forTests)
+        Rules.forTests = { if (!it.contains("\"ski-day\"")) real(it) else """{"is":[{"lift":0}]}""" }
         return compareValleys(
             null,
             SkiDayHost(client, PlanOptions.getDefaultInstance(), true, station) {},
@@ -54,7 +47,7 @@ class SportsPlanningTest {
 
     @Test
     fun inheritedStationAndGpsStayLocalEvenOnRetryButChoosingTheSameStationCanAsk() = runBlocking {
-        val client = KanteClient("https://example.invalid", http)
+        val client = publicClient()
         assertTrue(compare(client, draft).partial)
         assertTrue(compare(client, draft.copy(soonest = true)).partial)
         assertTrue(compare(client, draft.copy(from = station.toBuilder().clearId().build())).partial)
@@ -81,8 +74,11 @@ class SportsPlanningTest {
         // Switch the current origin while the old selection is open.
         val host = SkiDayHost(client, trip.request.options, true, null) {}
         var page = 0
-        Rules.forTests = {
-            if (page++ == 0) """{"is":{"earlier":true}}""" else """{"is":{"index":0}}"""
+        SharedRules.use()
+        val shared = checkNotNull(Rules.forTests)
+        Rules.forTests = { request ->
+            if (!request.contains("\"ski-day\"")) shared(request)
+            else if (page++ == 0) """{"is":{"earlier":true}}""" else """{"is":{"index":0}}"""
         }
         val home = skiHome(null, host, draft.day, selected).last!!
         assertFalse(home.publicTrip)
@@ -98,7 +94,7 @@ class SportsPlanningTest {
 
     @Test
     fun replacingThePrivateOriginWithAValleyDoesNotAllowFallback() = runBlocking {
-        val engine = CachedPlanSession(LocalEngine.Answer.Servers)
+        val engine = CachedPlanSession(LocalEngine.Answer.None)
         val client = client(engine)
         val start = station.asOriginRef()
         val valley = PlaceRef.newBuilder().setPos(coord(46.5, 7.6)).build()
@@ -110,12 +106,16 @@ class SportsPlanningTest {
         }
         assertEquals(listOf(valley, start), engine.queries.map { it.from })
         assertTrue(sent.isEmpty())
-        val public = KanteClient("https://example.invalid", http)
+        val public = publicClient()
         runCatching { public.sportsAlternative(request, true, valley, top, 123) }
         assertEquals(valley, sent.single().from)
         assertEquals(123, sent.single().time)
     }
 
     private suspend fun client(session: CachedPlanSession): KanteClient =
-        KanteClient("https://example.invalid", http, session.sides(folder.root))
+        localClient(session) { method, request ->
+            check(method == "Plan")
+            sent += PlanRequest.parseFrom(request)
+            throw IOException("No local route")
+        }
 }

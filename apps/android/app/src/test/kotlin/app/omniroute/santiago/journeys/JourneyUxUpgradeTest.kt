@@ -44,12 +44,12 @@ import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.kante.EngineClock
-import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.ui.LocalReducedMotion
 import app.omniroute.santiago.ui.SantiagoTheme
 import app.omniroute.santiago.ui.replanJourneyPreservingConstraints
-import com.google.protobuf.MessageLite
 import java.util.concurrent.CopyOnWriteArrayList
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
@@ -69,11 +69,6 @@ import kante.v1.Walk
 import kante.v1.WalkKind
 import kante.v1.WalkStep
 import kante.v1.WalkStepKind
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -95,6 +90,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class JourneyUxUpgradeTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
 
@@ -553,40 +549,15 @@ class JourneyUxUpgradeTest {
                 .build()
                 .chosen()
 
-        val client =
-            KanteClient(
-                http =
-                    OkHttpClient.Builder()
-                        .addInterceptor { chain ->
-                            val req = chain.request()
-                            val body: MessageLite =
-                                when (req.url.pathSegments.last()) {
-                                    "Plan" -> {
-                                        val b = Buffer()
-                                        req.body!!.writeTo(b)
-                                        b.skip(5)
-                                        requests += PlanRequest.parseFrom(b.readByteArray())
-                                        freshReply
-                                    }
-                                    else -> throw java.io.IOException("Unexpected RPC")
-                                }
-                            val frame = Buffer()
-                            frame.writeByte(0).writeInt(body.toByteArray().size).write(body.toByteArray())
-                            frame
-                                .writeByte(128)
-                                .writeInt("grpc-status: 0\r\n".length)
-                                .write("grpc-status: 0\r\n".toByteArray())
-                            Response.Builder()
-                                .request(req)
-                                .protocol(Protocol.HTTP_2)
-                                .code(200)
-                                .message("OK")
-                                .header("Content-Type", "application/grpc-web+proto")
-                                .body(frame.readByteArray().toResponseBody())
-                                .build()
-                        }
-                        .build(),
-            )
+        val client = localClient { method, bytes ->
+            when (method) {
+                "Plan" -> {
+                    requests += PlanRequest.parseFrom(bytes)
+                    freshReply
+                }
+                else -> throw java.io.IOException("Unexpected RPC")
+            }
+        }
 
         val model = Planner(host.get().application, client)
         model.ready = true
@@ -859,40 +830,15 @@ class JourneyUxUpgradeTest {
                 .build()
                 .chosen()
 
-        val client =
-            KanteClient(
-                http =
-                    OkHttpClient.Builder()
-                        .addInterceptor { chain ->
-                            val req = chain.request()
-                            val body: MessageLite =
-                                when (req.url.pathSegments.last()) {
-                                    "Plan" -> {
-                                        val b = Buffer()
-                                        req.body!!.writeTo(b)
-                                        b.skip(5)
-                                        requests += PlanRequest.parseFrom(b.readByteArray())
-                                        reply
-                                    }
-                                    else -> throw java.io.IOException("Unexpected RPC")
-                                }
-                            val frame = Buffer()
-                            frame.writeByte(0).writeInt(body.toByteArray().size).write(body.toByteArray())
-                            frame
-                                .writeByte(128)
-                                .writeInt("grpc-status: 0\r\n".length)
-                                .write("grpc-status: 0\r\n".toByteArray())
-                            Response.Builder()
-                                .request(req)
-                                .protocol(Protocol.HTTP_2)
-                                .code(200)
-                                .message("OK")
-                                .header("Content-Type", "application/grpc-web+proto")
-                                .body(frame.readByteArray().toResponseBody())
-                                .build()
-                        }
-                        .build(),
-            )
+        val client = localClient { method, bytes ->
+            when (method) {
+                "Plan" -> {
+                    requests += PlanRequest.parseFrom(bytes)
+                    reply
+                }
+                else -> throw java.io.IOException("Unexpected RPC")
+            }
+        }
 
         val model = Planner(host.get().application, client)
         model.ready = true

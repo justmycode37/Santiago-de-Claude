@@ -9,6 +9,8 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class TerrainGeoTest {
+    @get:org.junit.Rule val sceneRules = app.omniroute.santiago.kante.SharedRules.use()
+
     @Test
     fun distancesRoundInsteadOfDroppingNearlyAKilometre() {
         assertEquals("15 km", TerrainScale.distanceLabel(14999.9))
@@ -84,10 +86,12 @@ class TerrainGeoTest {
 
     @Test
     fun terrariumDecodesKnownHeights() {
-        assertEquals(0.0, Terrarium.height(terrarium(0.0)), 1e-9)
-        assertEquals(1000.0, Terrarium.height(0xFF83E800.toInt()), 1e-9)
-        assertEquals(4634.5, Terrarium.height(terrarium(4634.5)), 1 / 256.0)
-        assertEquals(-12.25, Terrarium.height(terrarium(-12.25)), 1 / 256.0)
+        fun height(pixel: Int) = Terrarium.decode(TileXY(0, 0, 0), IntArray(4) { pixel }, 2, 2, 2).heights[0].toDouble()
+
+        assertEquals(0.0, height(terrarium(0.0)), 1e-9)
+        assertEquals(1000.0, height(0xFF83E800.toInt()), 1e-9)
+        assertEquals(4634.5, height(terrarium(4634.5)), 1 / 256.0)
+        assertEquals(-12.25, height(terrarium(-12.25)), 1 / 256.0)
     }
 
     @Test

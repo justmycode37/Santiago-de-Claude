@@ -4,6 +4,10 @@ import XCTest
 @testable import Santiago
 
 final class PlacesTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private let indexJSON = """
     {"generated":"2026-11-27T23:51:35.144Z","version":"v1","about":"x","sources":["OpenStreetMap","Stadt Bern"],
      "cats":[["toilets","wc",2,"Public toilet"],["water","drop",3,"Drinking water"],["rest","bench",5,"Bench"],["transit","sign",5,"Platform sector sign"]],
@@ -407,7 +411,7 @@ final class PlacesTests: XCTestCase {
         let signs = MapGroup.allCases.map { PlaceGlyph.symbol($0.glyph) } + [PlaceGlyph.symbol("star")] + KanteSearch
             .engineIcons.values.map(\.symbol) + SearchKind.allCases.map(\.icon.symbol)
         XCTAssertEqual(signs.filter { $0.hasPrefix("star") }, [])
-        XCTAssertEqual(KanteSearch.engineIcon("sight").icon?.symbol, "binoculars")
+        XCTAssertEqual(KanteSearch.engineIcons["sight"]?.symbol, "binoculars")
     }
 
     /// "Events and places" is on and none is there: why, one reason at a time.

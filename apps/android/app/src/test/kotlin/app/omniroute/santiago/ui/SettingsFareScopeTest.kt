@@ -45,6 +45,7 @@ private const val HALF_FARE = "Half Fare Travelcard"
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class SettingsFareScopeTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
     @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>

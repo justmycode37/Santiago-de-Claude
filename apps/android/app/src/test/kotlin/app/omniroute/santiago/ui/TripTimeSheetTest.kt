@@ -40,6 +40,7 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.TimetableWindow
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.search.coordinatePlace
 import java.time.Instant
@@ -65,6 +66,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class TripTimeSheetTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
 
     private var host: ActivityController<ComponentActivity>? = null

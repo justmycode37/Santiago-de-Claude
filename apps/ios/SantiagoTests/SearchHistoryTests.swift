@@ -5,6 +5,10 @@ import XCTest
 /// "search-history, saved-places, saved-journeys & recent-shortcuts" of apps/web/tests/test_places_storage.mts, on the Swift port.
 @MainActor
 final class SearchHistoryTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     let min = 60e3, day = 24 * 3600e3
     let t0 = 1_795_000_000_000.0 // a time in November 2026 (ms)
 
@@ -162,10 +166,9 @@ final class SearchHistoryTests: XCTestCase {
         let item = try XCTUnwrap((json["items"] as? [[String: Any]])?.first)
         let p = try XCTUnwrap(item["p"] as? [String: Any])
         XCTAssertEqual(p["sub"] as? String, "Café · Kramgasse 12", "no distance, rating or open now")
-        XCTAssertEqual(p["lon"] as? Double, 7.45123)
-        XCTAssertEqual(p["lat"] as? Double, 46.94765)
+        XCTAssertEqual(p["ll"] as? [Double], [7.45123, 46.94765])
         XCTAssertEqual(Set(item.keys), ["id", "k", "p", "s", "t"])
-        XCTAssertEqual(Set(p.keys), ["kind", "lat", "lon", "origin", "sub", "title"])
+        XCTAssertEqual(Set(p.keys), ["kind", "ll", "origin", "sub", "title"])
         // it reads back
         XCTAssertEqual(SearchHistory(defaults: d).count, 1)
         // a pin is not a search, and a trip from a place to itself is not kept
@@ -175,25 +178,24 @@ final class SearchHistoryTests: XCTestCase {
         XCTAssertEqual(HistoryRules.stableSubtitle("Restaurant, italian · 1.2 km · Closed"), "Restaurant, italian")
     }
 
-    func testWhatCannotBeReadIsPutAside() {
-        let d = defaults(), broken = Data("{ not a list".utf8)
-        d.set(broken, forKey: SavedPlaces.key)
-        let s = SavedPlaces(defaults: d)
-        XCTAssertEqual(s.count, 0)
-        s.addFav(HistoryPlace(title: "Zoo", sub: "", kind: "other", origin: "kante", lat: 47, lon: 8, kanteID: nil))
-        XCTAssertEqual(SavedPlaces(defaults: d).count, 1)
-        XCTAssertEqual(
-            d.data(forKey: Stored.damaged(SavedPlaces.key)),
-            broken,
-            "still there after the next one was saved"
-        )
-        d.set(broken, forKey: SearchHistory.key)
-        let h = SearchHistory(defaults: d)
-        var cleared = 0
-        h.whenCleared = { cleared += 1 }
-        h.clear()
-        XCTAssertNil(d.data(forKey: Stored.damaged(SearchHistory.key)), "clearing the history clears all of it")
-        XCTAssertEqual(cleared, 1)
+    func testInvalidOrReplacedFilesAreNeverOverwritten() {
+        for broken in [Data("{".utf8), Data([0xff]), Data(#"{"v":2,"items":[]}"#.utf8)] {
+            let d = defaults()
+            let stale = SavedPlaces(defaults: d)
+            d.set(broken, forKey: SavedPlaces.key)
+            XCTAssertFalse(stale.addFav(zurich))
+            XCTAssertFalse(SavedPlaces(defaults: d).addFav(zurich))
+            XCTAssertEqual(d.data(forKey: SavedPlaces.key), broken)
+            d.set(broken, forKey: SearchHistory.key)
+            let h = SearchHistory(defaults: d)
+            h.record(place: zurich)
+            XCTAssertEqual(d.data(forKey: SearchHistory.key), broken)
+            var cleared = 0
+            h.whenCleared = { cleared += 1 }
+            h.clear()
+            XCTAssertNil(d.object(forKey: SearchHistory.key))
+            XCTAssertEqual(cleared, 1)
+        }
     }
 
     func testFindFollowsEveryChange() {
@@ -240,8 +242,8 @@ final class SearchHistoryTests: XCTestCase {
         let d = defaults()
         let bad = """
         {"v":1,"items":[
-         {"id":"a","t":1795000000000,"s":1,"k":"p","p":{"title":"Good","sub":"","kind":"cafe","origin":"place","lat":46,"lon":7}},
-         {"id":"b","t":1795000000000,"s":1,"k":"p","p":{"title":"Bad kind","sub":"","kind":"<img src=x>","origin":"place","lat":46,"lon":7}},
+         {"id":"a","t":1795000000000,"s":1,"k":"p","p":{"title":"Good","sub":"","kind":"cafe","origin":"place","ll":[7,46]}},
+         {"id":"b","t":1795000000000,"s":1,"k":"p","p":{"title":"Bad kind","sub":"","kind":"<img src=x>","origin":"place","ll":[7,46]}},
          {"id":"c","t":1795000000000,"s":1,"k":"p","p":{"title":"No coords","sub":"","kind":"cafe","origin":"place"}},
          {"id":"d","t":1795000000000,"s":-1,"k":"c","key":"bars","label":"Bars"},
          {"id":"e","t":"x","s":1,"k":"c","key":"bars","label":"Bars"},
@@ -251,12 +253,15 @@ final class SearchHistoryTests: XCTestCase {
         """
         d.set(Data(bad.utf8), forKey: SearchHistory.key)
         let h = SearchHistory(defaults: d)
-        XCTAssertEqual(titles(h.recent(10)), "Good")
+        XCTAssertTrue(h.recent(10).isEmpty)
+        h.record(place: zurich)
+        XCTAssertEqual(d.data(forKey: SearchHistory.key), Data(bad.utf8))
         d.set(Data("{not json".utf8), forKey: SearchHistory.key)
         let h2 = SearchHistory(defaults: d)
         XCTAssertEqual(h2.count, 0)
         h2.record(place: place("After", (7, 46)), now: t0)
-        XCTAssertEqual(h2.count, 1)
+        XCTAssertEqual(h2.count, 0)
+        XCTAssertEqual(d.data(forKey: SearchHistory.key), Data("{not json".utf8))
     }
 
     func testTheSwitch() {
@@ -447,8 +452,8 @@ final class SearchHistoryTests: XCTestCase {
         XCTAssertEqual(back, s.list[1])
         var wrong = back
         (wrong.icon, wrong.pos) = ("not.a.symbol", -1)
-        XCTAssertNil(wrong.sanitized?.icon)
-        XCTAssertNil(wrong.sanitized?.pos)
+        var empty = SavedLog()
+        XCTAssertFalse(empty.restore(wrong))
     }
 
     func testWhatWasRemovedComesBackAsItWas() {
@@ -587,19 +592,16 @@ final class SearchHistoryTests: XCTestCase {
 
     func testStoredSavedPlacesThatAreNotRight() {
         let d = defaults()
-        let k = #"{"title":"Kramgasse 12","sub":"","kind":"address","origin":"address","lat":46.9478,"lon":7.4512}"#
-        let o = #"{"title":"Wankdorf City","sub":"","kind":"station","origin":"kante","lat":46.9681,"lon":7.4648}"#
-        let c = #"{"title":"Café Fédéral","sub":"","kind":"cafe","origin":"place","lat":46.9467,"lon":7.4440}"#
-        d.set(Data("""
-        {"v":1,"items":[{"id":"a","role":"home","t":1,"p":\(k)},{"id":"b","role":"home","t":1,"p":\(o)},{"id":"c","role":"fav","t":1,"p":\(c.replacingOccurrences(of: "\"cafe\"", with: "\"<img>\""))},
-         {"id":"d","role":"boss","t":1,"p":\(c)},{"id":"e","role":"fav","t":"x","p":\(c)},{"id":"a","role":"fav","t":1,"p":\(o)},
-         {"id":"f","role":"fav","t":1,"p":\(k)},{"id":"g","role":"fav","t":1,"star":5,"p":\(c),"name":"\(String(repeating: "x", count: 500))"},null,7]}
-        """.utf8), forKey: SavedPlaces.key)
+        let old = #"{"title":"Kramgasse 12","sub":"","kind":"address","origin":"address","lat":46.9478,"lon":7.4512}"#
+        let good = #"{"title":"Wankdorf City","sub":"","kind":"station","origin":"kante","ll":[7.4648,46.9681]}"#
+        let raw = Data("""
+        {"v":1,"items":[{"id":"a","role":"home","t":1,"p":\(old)},{"id":"b","role":"work","t":1,"p":\(good)}]}
+        """.utf8)
+        d.set(raw, forKey: SavedPlaces.key)
         let s = SavedPlaces(defaults: d)
-        XCTAssertEqual(names(s.log), "home:Kramgasse 12, fav:Café Fédéral")
-        XCTAssertNil(s.list.last?.star)
-        d.set(Data("{not json".utf8), forKey: SavedPlaces.key)
-        XCTAssertEqual(SavedPlaces(defaults: d).count, 0)
+        XCTAssertTrue(s.list.isEmpty)
+        XCTAssertFalse(s.addFav(cafe))
+        XCTAssertEqual(d.data(forKey: SavedPlaces.key), raw)
     }
 
     // MARK: The timetable's offers

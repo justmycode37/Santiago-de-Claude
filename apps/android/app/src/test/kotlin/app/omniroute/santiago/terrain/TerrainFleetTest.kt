@@ -3,6 +3,7 @@ package app.omniroute.santiago.terrain
 import app.omniroute.santiago.bridges.DeckIndex
 import app.omniroute.santiago.bridges.DeckProfile
 import app.omniroute.santiago.bridges.RealBridge
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.map.TransportLine
 import app.omniroute.santiago.map.TunnelNetwork
@@ -22,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TerrainFleetTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
     private val frame = WorldFrame(47.37, 8.54)
     private val ground = 400.0
 

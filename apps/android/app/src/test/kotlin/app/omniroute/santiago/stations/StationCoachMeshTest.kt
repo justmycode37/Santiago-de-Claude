@@ -10,6 +10,8 @@ import org.junit.Test
 
 /** Focused geometry and efficiency invariants for [StationCoachMesh]. */
 class StationCoachMeshTest {
+    @get:org.junit.Rule val formationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val F
         get() = StationRouterTest.F
 

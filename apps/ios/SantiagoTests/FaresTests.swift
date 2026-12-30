@@ -2,7 +2,20 @@ import XCTest
 @testable import Santiago
 // LOGIC_TEST
 
+private extension FareStore {
+    @discardableResult
+    func confirm(from: String, to: String, departure: Date, fare: Double?, halfFare: Double?) -> Outcome {
+        let at = SwissDate.iso(departure)
+        let trip = FareSubject(from: from, to: to, departure: at, rides: [["IC", from, to, at]])
+        return confirm(trip, fare: fare, halfFare: halfFare)
+    }
+}
+
 final class FaresTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     /// A Tuesday, noon Swiss time.
     private var now: Date { EventDates.iso("2026-12-08T12:00:00+01:00")! }
 
@@ -10,7 +23,7 @@ final class FaresTests: XCTestCase {
         let name = "santiago.tests.\(UUID().uuidString)"
         let d = UserDefaults(suiteName: name)!
         d.removePersistentDomain(forName: name)
-        let s = FareStore(defaults: d)
+        let s = FareStore(defaults: d, tools: true)
         s.keeping = { keeping }
         return s
     }
@@ -177,16 +190,21 @@ final class FaresTests: XCTestCase {
 
     /// The app of the App Store over a build for developing.
     func testDummyTripsAreLeftOutWithoutTheTools() {
-        let own = FareTrip(id: "own", from: "Bern", to: "Thun", date: "2026-12-07"),
-            all = FareStore.dummyTrips(now: now) + [own]
-        XCTAssertEqual(all.filter { FareStore.counts($0, tools: false) }, [own])
-        XCTAssertEqual(all.filter { FareStore.counts($0, tools: true) }, all)
+        let defaults = UserDefaults(suiteName: "santiago.tests.\(UUID().uuidString)")!
+        let debug = FareStore(defaults: defaults, tools: true)
+        debug.keeping = { true }
+        debug.confirm(from: "Bern", to: "Thun", departure: now, fare: 10, halfFare: nil)
+        debug.setDummy(true, now: now)
+        XCTAssertEqual(FareStore(defaults: defaults, tools: false).trips.map(\.to), ["Thun"])
+        XCTAssertEqual(FareStore(defaults: defaults, tools: true).trips, debug.trips)
     }
 
     func testProfileCleaning() {
         var p = FareProfile()
         p.age = 12; p.months = 13; p.groupSize = 2; p.saver = .init(full: 0, half: -3)
-        let c = p.cleaned()
+        let ledger = store()
+        XCTAssertTrue(ledger.setProfile(p))
+        let c = ledger.profile
         XCTAssertNil(c.age); XCTAssertNil(c.months); XCTAssertEqual(c.groupSize, 2); XCTAssertNil(c.saver)
     }
 

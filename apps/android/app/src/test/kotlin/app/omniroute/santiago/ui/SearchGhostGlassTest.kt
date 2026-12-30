@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.rendering.glass.GlassStyle
 import app.omniroute.santiago.search.SearchScreen
@@ -79,6 +80,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SearchGhostGlassTest {
+    @get:org.junit.Rule val sharedRules = SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>

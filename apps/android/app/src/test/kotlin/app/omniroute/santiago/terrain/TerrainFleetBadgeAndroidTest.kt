@@ -26,6 +26,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TerrainFleetBadgeAndroidTest {
+    @get:org.junit.Rule val sceneRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val frame = WorldFrame(46.9488, 7.4391)
     private val ground = 540.0
 

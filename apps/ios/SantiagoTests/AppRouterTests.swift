@@ -8,16 +8,12 @@ final class AppRouterTests: XCTestCase {
                 router: AppRouter!
 
     override func setUp() async throws {
+        try RulesDoor.open()
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
         search = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
-                             places: PlaceSearch(
-                                 engine: FakeEngine(),
-                                 web: FakeWeb().web,
-                                 memory: AnswerMemory(),
-                                 pictures: WikidataMemory()
-                             ))
+                             places: PlaceSearch(engine: FakeEngine(), memory: AnswerMemory()))
         search.attach(app)
         addons = Addons(defaults: defaults, existingDevice: false)
         outdoors = Outdoors(

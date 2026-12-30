@@ -5,6 +5,10 @@ import Testing
 
 /// After a restart of the iPhone, before the first unlock: nothing that is kept is read or written, and the same process goes on with it later.
 struct FirstUnlockTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     private nonisolated final class Lock: KeptLock, @unchecked Sendable {
         var state: KeptState
         var isReal = true
@@ -48,13 +52,9 @@ struct FirstUnlockTests {
         )
         p.addons.install(.events)
         p.fares.keeping = { true }
-        p.fares.confirm(
-            from: "Bern",
-            to: "Thun",
-            departure: Date(timeIntervalSince1970: 1_800_000_000),
-            fare: 10,
-            halfFare: 5
-        )
+        let at = SwissDate.iso(Date(timeIntervalSince1970: 1_800_000_000))
+        let trip = FareSubject(from: "Bern", to: "Thun", departure: at, rides: [["IC", "Bern", "Thun", at]])
+        p.fares.confirm(trip, fare: 10, halfFare: 5)
         return d
     }
     private static let keys = [SettingsStore.key, SavedPlaces.key, Addons.key, FareStore.tripsKey]

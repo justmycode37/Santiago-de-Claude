@@ -5,10 +5,9 @@ import XCTest
 /// A search as it is typed (`search`, `typeAhead` and the messages of apps/web/src/app/search-places.ts).
 final class SearchSessionTests: XCTestCase {
     let here = LatLon(lat: 46.948, lon: 7.4474)
-    let engine = FakeEngine(), web = FakeWeb(), tiles = FakeTiles()
+    let engine = FakeEngine(), tiles = FakeTiles()
     let clock = StoppedClock()
     var online = true, start: LatLon?
-    private static let swiss = #"{"results":[{"attrs":{"label":"Kramgasse 12 <b>3011 Bern</b>","origin":"address","lon":7.4491,"lat":46.9479}}]}"#
 
     func session(_ field: SearchField = .to) -> SearchSession {
         let area = SearchArea(
@@ -18,7 +17,7 @@ final class SearchSessionTests: XCTestCase {
             north: here.lat + 0.01
         )
         return SearchSession(field: field, env: .init(
-            places: PlaceSearch(engine: engine, web: web.web, memory: AnswerMemory(), pictures: WikidataMemory()),
+            places: PlaceSearch(engine: engine, memory: AnswerMemory()),
             tiles: tiles,
             context: { [here] in SearchContext(gps: nil, center: here, view: area, start: self.start, byHand: true) },
             isOnline: { self.online }
@@ -41,7 +40,6 @@ final class SearchSessionTests: XCTestCase {
             ) },
             enginePlace("poi:3", "Kramgasse Bar", "Bar · Kramgasse 4, Bern", lon: 7.449)
         ] : [] }
-        web.answers = [("api3.geo.admin.ch", Self.swiss), ("photon.komoot.io", #"{"features":[]}"#)]
     }
 
     func testTheRowsOfAllSources() async {
@@ -104,11 +102,6 @@ final class SearchSessionTests: XCTestCase {
         await gate.open()
         await aMoment()
         XCTAssertEqual(s.results.map(\.title), ["Bern"])
-        XCTAssertEqual(
-            web.asked,
-            [],
-            "swisstopo and Photon stand in for the engine, but nobody wants the rows of \"ber\" any more"
-        )
     }
 
     /// The engine's places by name (30 are asked for) wait for `gate`; its rows come at once.
@@ -172,7 +165,7 @@ final class SearchSessionTests: XCTestCase {
             north: here.lat + 0.01
         )
         let s = SearchSession(env: .init(
-            places: PlaceSearch(engine: engine, web: web.web, memory: AnswerMemory(), pictures: WikidataMemory()),
+            places: PlaceSearch(engine: engine, memory: AnswerMemory()),
             tiles: tiles,
             context: { [here] in SearchContext(gps: here, center: here, view: area, byHand: true) }
         ))
@@ -190,7 +183,6 @@ final class SearchSessionTests: XCTestCase {
     }
 
     func testNothingFound() async {
-        web.answers = [("api3.geo.admin.ch", #"{"results":[]}"#), ("photon.komoot.io", #"{"features":[]}"#)]
         let s = session()
         await search(s, "qwertz")
         XCTAssertEqual(s.message?.text, "No results")
@@ -231,15 +223,28 @@ final class SearchSessionTests: XCTestCase {
         XCTAssertEqual(best.missing, .placesComing)
     }
 
+    func testOpeningTheTimetableRetriesOnlyTheCurrentUnansweredSearch() async {
+        engine.isDown = true
+        let stopped = session(), active = session()
+        await search(stopped, "kramg")
+        stopped.stop()
+        await search(active, "kramgasse")
+        XCTAssertEqual(active.message, .unavailable)
+        engine.isDown = false
+        stopped.engineOpened()
+        active.engineOpened()
+        await eventually { active.isDone }
+        XCTAssertEqual(active.results.first?.title, "Kramgasse")
+        XCTAssertTrue(stopped.results.isEmpty)
+        XCTAssertTrue(engine.asked.allSatisfy { $0.q == "kramgasse" })
+    }
+
     func testNoConnectionAndAgainOnceOnline() async {
         (online, engine.isDown) = (false, true)
-        let answers = web.answers
-        web.answers = []
         let s = session()
         await search(s, "kramgasse")
         XCTAssertEqual(s.message?.text, "No connection. The search works again once you’re online.")
         (online, engine.isDown) = (true, false)
-        web.answers = answers
         s.networkCameBack()
         await eventually { s.isDone }
         XCTAssertEqual(s.results.count, 2)
@@ -259,7 +264,6 @@ final class SearchSessionTests: XCTestCase {
 
     func testOnlyThePlacesOfTheMap() async {
         (online, engine.isDown) = (false, true)
-        web.answers = []
         tiles.kinds = [.init(group: "water", glyph: "drop", rank: 2, label: "Drinking water")]
         tiles.add("Kramgassbrunnen", 0, here)
         let s = session()
@@ -274,13 +278,11 @@ final class SearchSessionTests: XCTestCase {
 
     func testServicesThatFail() async {
         engine.isDown = true
-        web.answers = []
         let s = session()
         await search(s, "kramgasse")
         XCTAssertEqual(s.message?.text, "Search unavailable")
         // "Try again", with everything back
         engine.isDown = false
-        web.answers = [("api3.geo.admin.ch", Self.swiss), ("photon.komoot.io", #"{"features":[]}"#)]
         await s.searchNow { false }
         XCTAssertTrue(s.results.isEmpty, "Enter waits for a search that has answered already")
         s.again()
@@ -310,14 +312,14 @@ final class SearchSessionTests: XCTestCase {
         XCTAssertTrue(engine.asked.contains { $0.q == "Kramgasse 3 3011 Bern" })
     }
 
-    func testSwisstopoIsAskedOnlyWhenTheEngineDoesNotAnswer() async {
+    func testAddressesNeverLeaveTheDeviceWhenTheEngineDoesNotAnswer() async {
         let s = session()
         await search(s, "kramgasse")
         XCTAssertTrue(engine.asked.allSatisfy { !$0.hasNear && !$0.hasWithin })
-        XCTAssertFalse(web.has("geo.admin"))
         engine.isDown = true
         await search(s, "kramgasse 1")
-        XCTAssertTrue(web.has("geo.admin"))
+        XCTAssertTrue(s.results.isEmpty)
+        XCTAssertEqual(s.message, .unavailable)
     }
 
     func testAskedAheadWhileTyping() async {
@@ -366,15 +368,12 @@ final class SearchSessionTests: XCTestCase {
     func testACategoryWithoutAnAnswerIsThatOfTheMap() async throws {
         let toilets = SearchCategory(key: "q:toilets", label: "Toilets", icon: SearchKind.toilet.icon, query: "toilets")
         engine.isDown = true
-        web.answers = []
         tiles.kinds = [.init(group: "toilets", glyph: "wc", rank: 1, label: "Toilet")]
         tiles.add("Far", 0, LatLon(lat: 46.9515, lon: 7.4474))
         tiles.add("Near", 0, LatLon(lat: 46.9485, lon: 7.4474))
         let s = session(), a = await s.best(of: toilets, inView: false)
         XCTAssertFalse(a.answered)
         XCTAssertEqual(a.places.map(\.title), ["Near", "Far"])
-        let better = await s.better(a, of: toilets)
-        XCTAssertNil(better)
         tiles.places = []
         let none = await s.best(of: toilets, inView: false)
         XCTAssertTrue(none.places.isEmpty)

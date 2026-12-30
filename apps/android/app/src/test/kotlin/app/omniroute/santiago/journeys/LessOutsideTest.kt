@@ -14,6 +14,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LessOutsideTest {
+    @get:org.junit.Rule val sharedRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private fun Journey.waiting(secs: Double, vararg waits: OutsideWait.Builder) =
         toBuilder().setOutside(Outside.newBuilder().setSecs(secs).addAllWaits(waits.map { it.build() })).build()
 

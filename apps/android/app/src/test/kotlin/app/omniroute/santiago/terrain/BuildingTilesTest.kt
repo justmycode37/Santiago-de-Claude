@@ -19,6 +19,8 @@ import org.junit.Test
  * (Zürich, 2 Draco meshes; the expected numbers are Google's draco3d decoding the same bytes, as the web app does).
  */
 class BuildingTilesTest {
+    @get:org.junit.Rule val sceneRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private fun fixture(): ByteArray? {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {

@@ -107,7 +107,7 @@ final class LiveSessionTests: XCTestCase {
         func ask(_ id: UInt64, _ method: String, _ request: Data, alone: Bool, _ now: Int64) {
             let answer: Data?
             switch method {
-            case "CachedPlan":
+            case "Plan", "CachedPlan":
                 guard let r = try? Kante_V1_PlanRequest(serializedBytes: request) else {
                     return tasks.append(.said(id, .none))
                 }
@@ -116,7 +116,7 @@ final class LiveSessionTests: XCTestCase {
                 answer = try? Fx.chosen(
                     .with { $0.journeys = Wire.knowsNoWay ? [] : [Wire.journey] }, for: r
                 ).serializedData()
-            case "CachedGetTrip":
+            case "GetTrip", "CachedGetTrip":
                 answer = try? Wire.trip?.serializedData()
             case "CachedRefresh":
                 answer = Wire.trip.flatMap { t in
@@ -124,7 +124,7 @@ final class LiveSessionTests: XCTestCase {
                         try? SaidStandIn.refresh($0.journeys, [t]).serializedData()
                     }
                 }
-            case "CachedVehicles":
+            case "Vehicles", "CachedVehicles":
                 guard let b = (try? Kante_V1_VehiclesRequest(serializedBytes: request))?.bbox else {
                     return tasks.append(.said(id, .none))
                 }
@@ -146,7 +146,7 @@ final class LiveSessionTests: XCTestCase {
         func got(_ id: UInt64, _ file: EngineFile, _ now: Int64) {}
     }
 
-    /// These journeys have private ends. Only public ride data should come over the wire.
+    /// Even public journeys use only the device session.
     private nonisolated final class Wire: URLProtocol {
         nonisolated(unsafe) static var journey = Kante_V1_Journey() // (set before anything is asked)
         nonisolated(unsafe) static var trip: Kante_V1_Trip? // (nil: no internet for that either)
@@ -164,56 +164,10 @@ final class LiveSessionTests: XCTestCase {
             request
         }
         override func stopLoading() {}
-        private var sent: Data {
-            guard let s = request.httpBodyStream
-            else { return request.httpBody.map { Data($0.dropFirst(5)) } ?? Data() }
-            var all = Data(), part = [UInt8](repeating: 0, count: 4096)
-            s.open()
-            defer { s.close() }
-            while case let n = s.read(&part, maxLength: part.count), n > 0 { all.append(contentsOf: part[..<n]) }
-            return Data(all.dropFirst(5))
-        }
         override func startLoading() {
-            if request.url?.host() == "public.engine.test", request.url?.lastPathComponent == "Plan",
-               let r = try? Kante_V1_PlanRequest(serializedBytes: sent), r.stationsOnly, !r.choose.hasWanted
-            {
-                return reply(try? Fx.chosen(.with { $0.journeys = [Self.journey] }, for: r).serializedData())
-            }
-            var privateCalls = ["Plan", "PlanWalk", "Vehicles", "StreamVehicles", "Due", "Identify", "Reverse"]
-            if request.url?.host() != "public.engine.test" { privateCalls += ["Refresh", "GetTrip"] }
-            if let method = request.url?.lastPathComponent,
-               method.hasPrefix("Cached") || privateCalls.contains(method)
-            {
-                XCTFail("Private journey request reached the wire: \(method)")
-            }
-            let answer: Data? = switch request.url?.lastPathComponent {
-            case "GetTrip": try? Self.trip?.serializedData()
-            case "Refresh": Self.trip.flatMap { t in
-                    (try? Kante_V1_RefreshRequest(serializedBytes: sent)).flatMap {
-                        try? SaidStandIn.refresh($0.journeys, [t]).serializedData()
-                    }
-                }
-            default: nil
-            }
-            reply(answer)
-        }
-        private func reply(_ answer: Data?) {
-            guard let answer else {
-                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
-                return
-            }
-            func frame(_ flag: UInt8,
-                       _ d: Data) -> Data
-            {
-                Data([flag]) + withUnsafeBytes(of: UInt32(d.count).bigEndian) { Data($0) } + d
-            }
-            client?.urlProtocol(
-                self,
-                didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
-                cacheStoragePolicy: .notAllowed
-            )
-            client?.urlProtocol(self, didLoad: frame(0, answer) + frame(0x80, Data("grpc-status: 0\r\n".utf8)))
-            client?.urlProtocolDidFinishLoading(self)
+            let method = request.url?.lastPathComponent ?? ""
+            if method != "GetMeta", method != "GetFormation" { XCTFail("Local request reached the wire: \(method)") }
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
         }
     }
 
@@ -228,6 +182,7 @@ final class LiveSessionTests: XCTestCase {
     private var device: LocalEngine!
 
     override func setUp() async throws {
+        try RulesDoor.open()
         now = AppClock.now.timeIntervalSince1970
         device = LocalEngine(.init(
             server: URL(string: "https://engine.test")!,
@@ -290,7 +245,7 @@ final class LiveSessionTests: XCTestCase {
     ) {
         let rides = rides!, clock = EngineClock()
         reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
-        var engine = JourneyEngine(
+        let engine = JourneyEngine(
             known: { nil },
             ready: { nil },
             plan: { _ in throw KanteError(reason: .down) },
@@ -300,10 +255,6 @@ final class LiveSessionTests: XCTestCase {
                 }; return await rides.trip(r)
             }
         )
-        engine.publicRefresh = { _ in
-            XCTFail("A followed journey requested an online refresh")
-            throw KanteError(reason: .private)
-        }
         tracking = TrackingStore(
             app: app,
             live: LiveVehiclesStore(app: app, clock: clock),
@@ -398,20 +349,20 @@ final class LiveSessionTests: XCTestCase {
     }
 
     func testHeldRidesStillGetLiveTimesWhenThePhoneClosesTheEngine() async throws {
-        let engine = JourneyEngine(client(publicRides: true))
+        let engine = JourneyEngine(wired)
         let held = Kante_V1_HeldJourney(journey("a", in: 10, walk: 100).legs)
         await device.isInFront(false)
         await until("engine closed") { self.device.state == .closed }
         Wire.trip = .with { $0.tripID = "trip-a"; $0.cancelled = true }
         defer { Wire.trip = nil }
-        let answer = try await engine.publicRefresh([held])
+        let answer = try await engine.cachedRefresh([held])
         XCTAssertTrue(answer.realtime)
         XCTAssertEqual(answer.trips.first?.cancelled, true)
     }
 
     private func publicPlan() async throws {
         Wire.journey = journey("a", in: 10)
-        app = AppModel(settings: SettingsStore(defaults: defaults), kante: client(publicRides: true),
+        app = AppModel(settings: SettingsStore(defaults: defaults), kante: wired,
                        stations: StationWalks { _ in throw KanteError(reason: .off) })
         app.map.opened()
         fromHereToZug()
@@ -452,7 +403,7 @@ final class LiveSessionTests: XCTestCase {
     func testPrivateTrackingCannotInheritThePublicSearchWithTheSameID() async throws {
         try await publicPlan()
         list("a", in: 10, walk: 100)
-        restart() // Fails on any public refresh.
+        restart()
         await rides.open()
         tracking.start(journeyID: "a")
         await until("the private ride is asked for locally") { await rides.asked.contains("trip-a") }
@@ -1638,12 +1589,7 @@ final class LiveSessionTests: XCTestCase {
 
     private func search() -> SearchStore {
         let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
-                            places: PlaceSearch(
-                                engine: FakeEngine(),
-                                web: FakeWeb().web,
-                                memory: AnswerMemory(),
-                                pictures: WikidataMemory()
-                            ))
+                            places: PlaceSearch(engine: FakeEngine(), memory: AnswerMemory()))
         s.attach(app)
         return s
     }
@@ -2465,7 +2411,7 @@ final class LiveSessionTests: XCTestCase {
         app.map.setCamera(center: Town.at(0, 3000), zoom: 15, duration: 0)
         screen.addSubview(host.view)
         screen.layoutIfNeeded()
-        let vehicles = LiveVehiclesStore(app: app, kante: client(publicRides: true)), key = "trip|2026-12-08"
+        let vehicles = LiveVehiclesStore(app: app, kante: wired), key = "trip|2026-12-08"
         func east() -> Double {
             Town.en(host.frame.center).e
         }
@@ -3640,12 +3586,11 @@ final class LiveSessionTests: XCTestCase {
         return window
     }
 
-    private var wired: KanteClient { client(publicRides: false) }
-    private func client(publicRides: Bool) -> KanteClient {
-        let wired = URLSessionConfiguration.ephemeral
-        wired.protocolClasses = [Wire.self]
-        let host = publicRides ? "https://public.engine.test" : "https://engine.test"
-        return KanteClient(baseURL: URL(string: host)!, session: URLSession(configuration: wired), local: device)
+    private var wired: KanteClient {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [Wire.self]
+        return KanteClient(baseURL: URL(string: "https://engine.test")!, session: URLSession(configuration: config),
+                           local: device)
     }
     /// An app that asks its engine over the `Wire`.
     private func wire() {

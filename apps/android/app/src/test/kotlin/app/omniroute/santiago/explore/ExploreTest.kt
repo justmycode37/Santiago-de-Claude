@@ -6,10 +6,13 @@ import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.places.visitIntervals
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -198,10 +201,14 @@ class ExploreTest {
     }
 
     @Test
-    fun withoutTheNativeLibraryTheLocalListsStillWork() {
+    fun missingRulesLeaveTheCatalogueIntactWithoutGuessingResults() {
         Rules.forTests = { null }
         val data = catalogue(emptyMap())
         assertNull(data.ideas(LocalDateTime.parse("2026-12-28T10:00")))
-        assertEquals("Naturama", data.list(Topic.Trips, "Naturama").single().name)
+        assertTrue(data.rows.any { it.name == "Naturama" })
+        assertTrue(data.list(Topic.Trips, "Naturama").isEmpty())
     }
 }
+
+private fun openingIntervals(hours: String, date: LocalDate): JSONArray? =
+    visitIntervals(JSONObject().put("place", hours), date)?.optJSONArray("place")

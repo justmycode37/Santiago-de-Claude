@@ -419,11 +419,26 @@ struct SourcesTests {
         return found
     }
 
+    /// Searching and opening a place cannot trigger a second lookup with another provider.
+    @Test func searchAndTrainServicesOnlyUseTheirDedicatedEndpoints() throws {
+        try #require(Self.app.count > 100)
+        for file in Self.app + Self.outside {
+            for line in file.lines
+                where line.contains("://") && !line.trimmingCharacters(in: .whitespaces).hasPrefix("//")
+            {
+                #expect(!line.contains("api.openstreetmap.org") && !line.contains("www.wikidata.org/w/api.php"))
+                if line.contains("transport.opendata.ch/v1/") {
+                    #expect(file.name == "FareQuote.swift")
+                }
+            }
+        }
+    }
+
     /// Every website the code or a style of the map names is on the privacy page, or on its list of plain links.
     @Test func thePrivacyPageNamesEveryHost() throws {
         try #require(Self.app.count > 100 && Self.outside.count > 5)
         let address = try Regex(#"(?:https?|wss?)://([A-Za-z0-9.-]+\.[a-z]{2,})"#)
-        let told = Set([PrivacyNotice.server] + (PrivacyNotice.others + PrivacyNotice.fallbacks)
+        let told = Set([PrivacyNotice.server] + PrivacyNotice.others
             .flatMap(\.domains) + PrivacyNotice.links)
         var named: Set<String> = []
         for s in Self.app + Self.outside + Self.mapStyles {

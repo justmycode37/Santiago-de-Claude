@@ -232,6 +232,18 @@ final class JourneyNotesTests: XCTestCase {
         XCTAssertNil(JourneyNotes.access(.unspecified))
     }
 
+    func testWarnAboutTheMostUrgentBoardingStillNeeded() {
+        var rides = change(spare: 90).rides
+        rides[1].stops[0].quay.access = .notAccessible
+        XCTAssertEqual(JourneyNotes.boardingNotice(rides)?.text, "Not wheelchair accessible · M")
+        XCTAssertEqual(JourneyNotes.boardingNotice(rides)?.severe, true)
+        rides[1].stops[0].skipped = true
+        XCTAssertEqual(JourneyNotes.boardingNotice(rides)?.text, "Step-free boarding not confirmed · A")
+        XCTAssertEqual(JourneyNotes.boardingNotice(rides)?.unknown, true)
+        rides[0].stops[0].quay.access = .autonomous
+        XCTAssertNil(JourneyNotes.boardingNotice(rides))
+    }
+
     func testHeadwayText() {
         var leg = Fx.ride(
             "t",

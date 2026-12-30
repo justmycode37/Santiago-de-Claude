@@ -7,6 +7,10 @@ import Testing
 
 /// What hangs on the ropes: where on them a ride is, how high a journey's line is, and that no tree is in the way.
 struct CablewayRideTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     private static let frame = CablewayTests.frame
     private static func at(_ x: Double, _ y: Double) -> CLLocationCoordinate2D {
         frame.place(SIMD2(x, y))

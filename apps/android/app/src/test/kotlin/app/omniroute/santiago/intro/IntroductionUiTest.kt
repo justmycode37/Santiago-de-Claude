@@ -47,6 +47,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class IntroductionUiTest {
+    @get:org.junit.Rule val applicationRules = app.omniroute.santiago.kante.SharedRules.use()
     @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>

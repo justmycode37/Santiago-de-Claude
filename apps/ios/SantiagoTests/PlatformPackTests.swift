@@ -4,6 +4,10 @@ import XCTest
 @testable import Santiago
 
 final class PlatformPackTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private static let pack: PlatformPack? = {
         let dir = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
             ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -60,9 +64,24 @@ final class PlatformPackTests: XCTestCase {
     }
 
     func testPlatformKey() {
+        for label in ["Platform 7", "Track 7", "Voie 7 secteur B", "Binario 7A-D"] {
+            XCTAssertEqual(PlatformPack.platformKey(label), "7")
+            XCTAssertEqual(StationRouter.platformKey(label), "7")
+            XCTAssertEqual(QuayText.key(label), "7")
+        }
+        XCTAssertTrue(Station.samePlatform("Track 7", "Gleis 7B"))
+        XCTAssertFalse(Station.samePlatform("41/42", "41"))
+        XCTAssertEqual(Station.refs(["Track 7", "Gleis 2", "Voie 7A"]), ["2", "7"])
+        var quay = Kante_V1_Quay()
+        quay.label = "Voie 7A"; quay.sectors = "BC"
+        XCTAssertEqual(QuayText.split(quay).sectors, "B–C")
+        XCTAssertEqual(PlatformPack.uic("ch:1:sloid:7000:3:7"), 8_507_000)
+        XCTAssertEqual(QuayText.split("Track 7 sectors A-D").sectors, "A–D")
+        XCTAssertEqual(Station.id(uic: "8503088"), "st:Parentch:1:sloid:3000")
+
         XCTAssertEqual(
             ["Gleis 7", "7A-D", "Kante H", "K 1", "gl. 12", "Quai", "", nil].map(PlatformPack.platformKey),
-            ["7", "7", "H", "K1", "12", "", "", ""]
+            ["7", "7", "H", "K1", "12", "QUAI", "", ""]
         )
     }
 }

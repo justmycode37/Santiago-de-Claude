@@ -6,6 +6,10 @@ import XCTest
 /// The categories, the conversions between a result, an `AppPlace` and a kept place, and a card's details.
 @MainActor
 final class SearchBridgeTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     func testCategoriesByTimeOfDay() {
         func keys(_ hour: Int) -> [String] {
             SearchCategories.order(hour: hour)

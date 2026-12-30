@@ -12,6 +12,10 @@ import Testing
 /// The operators' own vehicles: their files, which of them runs where, and how the world draws them.
 /// (All files are read and unpacked here: that is not to keep the main thread from the tests that wait for a frame.)
 nonisolated struct VehicleRosterTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     static let folder = (ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
         .map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
         ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Santiago/Resources"))

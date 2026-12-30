@@ -14,10 +14,10 @@ import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.journeys.walk
 import app.omniroute.santiago.kante.EngineFile
 import app.omniroute.santiago.kante.EngineSession
-import app.omniroute.santiago.kante.EngineSides
 import app.omniroute.santiago.kante.EngineTask
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.viaOf
@@ -31,6 +31,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -41,6 +42,8 @@ import org.robolectric.shadows.ShadowAlarmManager
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DepartureReminderTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val app: Application
         get() = ApplicationProvider.getApplicationContext()
 
@@ -435,7 +438,7 @@ class DepartureReminderTest {
             local.isInFront(true)
             val deadline = System.currentTimeMillis() + 2_000L
             while (!local.isReady && System.currentTimeMillis() < deadline) Thread.sleep(10)
-            val client = KanteClient(sides = EngineSides(local))
+            val client = KanteClient(local = local)
 
             val outcome = app.refreshKeptDeparture(client, notifyIfCancelled = true)
             assertEquals(DepartureRefreshOutcome.RESCHEDULED, outcome)

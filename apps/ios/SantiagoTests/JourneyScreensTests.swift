@@ -6,6 +6,10 @@ import XCTest
 /// What the journey screens work out for themselves: rows in words, the scale of the meetings, the time asked for, a step's
 /// place on the map, the calendar entry, crowding, and which departures a board lists.
 final class JourneyScreensTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private let bern = "st:Parentch:1:sloid:7000", olten = "st:Parentch:1:sloid:218", zurich = "st:Parentch:1:sloid:3000"
     private func north(_ metres: Double) -> CLLocationCoordinate2D {
         .init(
