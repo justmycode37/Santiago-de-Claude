@@ -162,13 +162,9 @@ export function vehicleState(st: JourneyRideStep, now: number): VehicleState | n
     });
   if (!place) return null;
   const name = (m: number | null) => (m == null ? null : stopName(s.stops[shown[m]]));
-  return {
-    km: place.km,
-    at: name(place.at),
-    from: name(place.from),
-    to: name(place.to),
-    ...(place.engine && { engine: place.engine, tNow, trip: s.live[place.leg].trip! }),
-  };
+  const { km, engine } = place,
+    shownAt = { km, at: name(place.at), from: name(place.from), to: name(place.to) };
+  return engine ? { ...shownAt, engine, tNow, trip: s.live[place.leg].trip! } : shownAt;
 }
 const timeProgress = (now = nowMs()): TimedPlace | null => trackingView(now)?.clock ?? null;
 export const tripLive = (now = nowMs()) => trackingView(now)?.live === true;

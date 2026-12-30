@@ -8,8 +8,8 @@ mod times;
 mod vehicles;
 use ends::*;
 use times::*;
-use vehicles::*;
 pub(crate) use vehicles::same_stops;
+use vehicles::*;
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]

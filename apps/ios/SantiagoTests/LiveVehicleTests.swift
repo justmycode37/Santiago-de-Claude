@@ -59,9 +59,15 @@ final class LiveVehicleTests: XCTestCase {
             1,
             "never past the next stop"
         )
-        let place = try XCTUnwrap(TripVehicle.rideKm(a, ride: ride(), leg: 0, kms: kms))
+        var r = ride(), live = trip(ride())
+        live.position = p
+        (r.live[0].trip, r.live[0].at) = (live, Date(timeIntervalSince1970: t0 + 100))
+        let place = try XCTUnwrap(TripVehicle.place(r, kms: kms, now: t0 + 150))
+        XCTAssertTrue(place.isMeasured)
         XCTAssertEqual(place.km, 0.5, accuracy: 0.02)
         XCTAssertEqual([place.from, place.to], ["Bern, Bahnhof", "Bern, Zytglogge"])
+        r.live[0].at = Date(timeIntervalSince1970: t0 + 49)
+        XCTAssertFalse(try XCTUnwrap(TripVehicle.place(r, kms: kms, now: t0 + 150)).isMeasured, "too old to go by")
     }
 
     func testStillAtItsStopPastTheDepartureItIsMovedOn() throws {
@@ -77,8 +83,8 @@ final class LiveVehicleTests: XCTestCase {
 
     func testWithoutAPositionItsStopTimesPlaceIt() throws {
         let r = ride(), a = try XCTUnwrap(TripVehicle.place(r, kms: kms, now: t0 + 150))
-        XCTAssertNil(a.position)
-        XCTAssertEqual(a.place.km, 0.5, accuracy: 0.01)
+        XCTAssertFalse(a.isMeasured)
+        XCTAssertEqual(a.km, 0.5, accuracy: 0.01)
         XCTAssertNil(TripVehicle.place(r, kms: kms, now: t0 - 5))
         XCTAssertNil(TripVehicle.place(r, kms: kms, now: t0 + 700))
     }

@@ -84,7 +84,7 @@ nonisolated struct RideWatch: Sendable {
     struct Event: Encodable {
         var kind: String, state: String?, id: Int?, key: String?, active: Bool?, available: Bool?
         var rides: [Ride]?, runs: [Run]?, since: Double?, ok: Bool?, end: Double?, way: Way?
-        var down: Bool?, run: Run?, last: Int?, next: Int?
+        var down: Bool?
     }
     private struct Output: Decodable {
         struct Box: Decodable { var id: Int, center: [Double], heading: Double?, half: Double }
@@ -188,16 +188,6 @@ nonisolated struct RideWatch: Sendable {
     mutating func replanned() {
         send(Event(kind: "replan"))
         (near, crowded, taken) = ([], false, nil)
-    }
-
-    static func equivalent(_ trip: Kante_V1_Trip, rides: [Ride], match: RideMatch? = nil) -> [Int]? {
-        let e = Event(kind: "equivalent", rides: rides, run: Run(trip), last: match?.lastSeq, next: match?.nextSeq)
-        let out: Output? = RideDetect.ask("watch", [], [], 0, watch: e)
-        return out?.replace
-    }
-
-    static func ride(on trip: Kante_V1_Trip, _ m: RideMatch, _ f: TripFollower) -> Int? {
-        equivalent(trip, rides: rides(f), match: m)?.first
     }
 
     /// The rides of the journey, as candidates.
