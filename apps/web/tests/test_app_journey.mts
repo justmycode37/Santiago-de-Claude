@@ -916,7 +916,8 @@ await testAsync('live-engine say, journey-actions copy, journey-map records & sk
     ridden = path.slice(1);
   const sent: Record<string, unknown[]> = {},
     zoomed: (() => void)[] = [];
-  let zoom = 17,
+  const shownWhole: boolean[] = [];
+  let quiet = false,
     open: LngLat[][] | null = null;
   const steps = [{ type: 'walk' }, { type: 'ride', path, stops: [] }],
     legs = [
@@ -931,8 +932,9 @@ await testAsync('live-engine say, journey-actions copy, journey-map records & sk
           {
             map: {
               setMaxBounds: nothing,
-              getZoom: () => zoom,
               on: (e: string, fn: () => void) => void (e === 'zoomend' && zoomed.push(fn)),
+              style: { _loaded: true },
+              setGlobalStateProperty: (_: string, now: boolean) => void shownWhole.push(now),
             },
             MAP_BOUNDS: [],
           },
@@ -944,7 +946,11 @@ await testAsync('live-engine say, journey-actions copy, journey-map records & sk
         ],
         [
           'transit.ts',
-          { transit: (key: string, value: unknown) => void (sent[key] ??= []).push(value), openRides: () => open },
+          {
+            transit: (key: string, value: unknown) => void (sent[key] ??= []).push(value),
+            openRides: () => open,
+            isQuiet: () => quiet,
+          },
         ],
         ['station-walk.ts', { s3Plan: () => null }],
         ['settings.ts', { SETTINGS: { prefs: () => ({ stations3dMap: true }), onChange: () => 0 } }, SRC_URL],
@@ -958,10 +964,10 @@ await testAsync('live-engine say, journey-actions copy, journey-map records & sk
         open = [ridden];
         deepEq(ROUTE.paths, [walk, ridden]);
         eq(ROUTE.paths, ROUTE.paths);
-        // From further away the tunnels are the engine's to hide: the route is not told again.
-        zoom = 13;
+        // From further away the engine shows it as a whole, and the app's own houses go: the route is not told again.
+        quiet = true;
         zoomed.forEach((fn) => fn());
-        deepEq([sent.quiet, sent.route.length], [[true], 1]);
+        deepEq([shownWhole, sent.route.length], [[true], 1]);
         previewRoute(steps);
         deepEq((sent.route.at(-1) as typeof legs)[1].ride, { legs: [], stops: [] });
         setRoute([]);
@@ -1284,6 +1290,7 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
   await withGlobals({ document: any, window: any, HTMLElement: class {}, ResizeObserver: any }, () =>
     withMocks(
       [
+        ['transit.ts', { transitTaps: {} }],
         ['map.ts', stub(['map'])],
         ['theme.ts', stub(['root']), SRC_URL],
         ['overlays.ts', stub(['setMenu'])],
@@ -1406,102 +1413,128 @@ await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', asyn
     isOpen = () => false;
   }
   let adding = false;
-  const put: boolean[] = [];
-  await withGlobals({ document: { getElementById: fakeEl, createElement: fakeEl, body: fakeEl() } }, () =>
-    withMocks(
-      [
-        ['maplibre-gl', { Popup }, 'pkg'],
-        ['map.ts', { map: {} }],
-        ['walk-pace.ts', { WALK_PACE: { drawing: () => false } }, SRC_URL],
-        ['overlays.ts', { setMenu: nothing }],
-        ['toast.ts', { showToast: nothing }, SRC_URL],
-        ['location.ts', { inSwitzerland: () => true }],
+  const put: boolean[] = [],
+    went: [number, LngLat][] = [],
+    moved: Record<string, (ll: LngLat) => void> = {};
+  await withGlobals(
+    { document: { getElementById: fakeEl, createElement: fakeEl, body: fakeEl(), addEventListener: nothing } },
+    () =>
+      withMocks(
         [
-          'search.ts',
-          {
-            PIN_ART: () => '',
-            form: fakeEl(),
-            inputs: {},
-            toks: { from: fakeEl(), via: fakeEl(), to: fakeEl() },
-          },
-        ],
-        ['transit.ts', { holdsPin: () => false, onEndMoved: nothing, start: nothing }],
-        ['platforms.ts', { platformPopup: new Popup() }],
-        ['journey-map.ts', { journeyEl: fakeEl() }],
-        [
-          'trip-ends.ts',
-          stub(
-            ['blurSearch', 'closeSearch', 'setField', 'setPlanOpen', 'setStart', 'showDestinationJourney', 'showVias'],
+          ['maplibre-gl', { Popup }, 'pkg'],
+          ['map.ts', { map: { on: nothing } }],
+          ['walk-pace.ts', { WALK_PACE: { drawing: () => false } }, SRC_URL],
+          ['overlays.ts', { setMenu: nothing }],
+          ['toast.ts', { showToast: nothing }, SRC_URL],
+          ['location.ts', { inSwitzerland: () => true }],
+          [
+            'search.ts',
             {
-              closeEmptyVia: () => void (adding = false),
-              pointOf: () => (adding ? null : (journey as { via?: object }).via),
-              putVia: (_v: unknown, more: boolean) => put.push(more),
+              PIN_ART: () => '',
+              form: fakeEl(),
+              inputs: {},
+              toks: { from: fakeEl(), via: fakeEl(), to: fakeEl() },
             },
-          ),
-        ],
-        ['sheet.ts', { setDetent: nothing, sheetDetent: 'mid' }],
-        ['sheet-content.ts', { renderSheet: nothing }],
-        ['state.ts', { journey, searchState: {} }],
-        ['journey-steps.ts', { viasAt: () => [] }],
-        ['engine.ts', { KANTE: { has: (f: string) => f === 'via_place' } }, SRC_URL],
-        ['places.ts', { PlaceSearch: null }, SRC_URL],
-        ['dom.ts', { mk: fakeEl }, SRC_URL],
-        ['layers.ts', { LAYERS: { kind: () => ({ open: nothing, closed: nothing }) }, popupLayer: nothing }, SRC_URL],
-        [
-          'extensions/slots.ts',
-          {
-            SLOTS: {
-              render: (_s: string, call: (fn: (ll: LngLat) => Item[] | null) => Item[] | null) =>
-                addons.map(call).filter((x): x is Item[] => !!x),
+          ],
+          [
+            'transit.ts',
+            {
+              holdsPin: () => false,
+              onEndMoved: (id: string, fn: (ll: LngLat) => void) => void (moved[id] = fn),
+              start: nothing,
             },
-          },
-          SRC_URL,
+          ],
+          ['platforms.ts', { platformPopup: new Popup() }],
+          ['journey-map.ts', { journeyEl: fakeEl() }],
+          [
+            'trip-ends.ts',
+            stub(
+              [
+                'blurSearch',
+                'closeSearch',
+                'setField',
+                'setPlanOpen',
+                'setStart',
+                'showDestinationJourney',
+                'showVias',
+              ],
+              {
+                closeEmptyVia: () => void (adding = false),
+                pointOf: () => (adding ? null : (journey as { via?: object }).via),
+                putVia: (_v: unknown, more: boolean) => put.push(more),
+                moveVia: (i: number, v: { lngLat: LngLat }) => void went.push([i, v.lngLat]),
+              },
+            ),
+          ],
+          ['sheet.ts', { setDetent: nothing, sheetDetent: 'mid' }],
+          ['sheet-content.ts', { renderSheet: nothing }],
+          ['state.ts', { journey, searchState: {} }],
+          ['journey-steps.ts', { viasAt: () => [] }],
+          ['engine.ts', { KANTE: { has: (f: string) => f === 'via_place' } }, SRC_URL],
+          ['places.ts', { PlaceSearch: null }, SRC_URL],
+          ['dom.ts', { mk: fakeEl }, SRC_URL],
+          ['layers.ts', { LAYERS: { kind: () => ({ open: nothing, closed: nothing }) }, popupLayer: nothing }, SRC_URL],
+          [
+            'extensions/slots.ts',
+            {
+              SLOTS: {
+                onChange: nothing,
+                render: (_s: string, call: (fn: (ll: LngLat) => Item[] | null) => Item[] | null) =>
+                  addons.map(call).filter((x): x is Item[] => !!x),
+              },
+            },
+            SRC_URL,
+          ],
+          ['announce.ts', { tick: nothing }, SRC_URL],
         ],
-        ['announce.ts', { tick: nothing }, SRC_URL],
-      ],
-      async () => {
-        const { pinMenuItems, armPin, pinTap } = await import(new URL('pins.ts?pin', APP_URL).href);
-        const labels = () => (pinMenuItems([8.0, 46.01]) as Item[]).map((x) => x.label).join(' · ');
-        const ski = () => [
-          { label: 'Start here', pin: 'from', run: nothing },
-          { label: 'Ski here', pin: 'to', run: nothing },
-        ];
-        const mtb = () => [
-          { label: 'Ride from here', pin: 'from', run: nothing },
-          { label: 'Ride here', pin: 'to', run: nothing },
-        ];
-        journey.dest = { title: 'Hut', lngLat: [8.01, 46.0] };
-        eq(labels(), 'From here · Via here · To here');
-        for (const [list, want] of [
-          [[ski], 'From here · Via here · To here · Start here · Ski here'],
-          [[mtb], 'From here · Via here · To here · Ride from here · Ride here'],
-          [[ski, mtb], 'From here · Via here · To here · Start here · Ski here · Ride from here · Ride here'],
-          [[() => null, () => []], 'From here · Via here · To here'],
-        ] as [typeof addons, string][]) {
-          addons = list;
-          eq(labels(), want);
-        }
-        const v = { title: 'V', lngLat: [8, 46], stayS: 0 };
-        addons = [];
-        for (const [next, want] of [
-          [undefined, 'From here · Via here · To here'],
-          [{ ...v, next: { ...v, next: v } }, 'From here · To here'],
-        ] as const) {
-          Object.assign(journey, { via: next });
-          eq(labels(), want, 'three vias at most');
-        }
-        Object.assign(journey, { via: v });
-        for (adding of [true, false]) {
-          armPin('via');
-          pinTap([8.0, 46.01]);
-        }
-        eq(put.join(), 'true,false', 'a tap on the map sets one more via, or moves the only one');
-        Object.assign(journey, { via: null });
-        journey.dest = null;
-        addons = [ski];
-        eq(labels(), 'From here · To here · Start here · Ski here');
-      },
-    ),
+        async () => {
+          const { pinMenuItems, armPin, pinTap, start } = await import(new URL('pins.ts?pin', APP_URL).href);
+          const labels = () => (pinMenuItems([8.0, 46.01]) as Item[]).map((x) => x.label).join(' · ');
+          const ski = () => [
+            { label: 'Start here', pin: 'from', run: nothing },
+            { label: 'Ski here', pin: 'to', run: nothing },
+          ];
+          const mtb = () => [
+            { label: 'Ride from here', pin: 'from', run: nothing },
+            { label: 'Ride here', pin: 'to', run: nothing },
+          ];
+          journey.dest = { title: 'Hut', lngLat: [8.01, 46.0] };
+          eq(labels(), 'From here · Via here · To here');
+          for (const [list, want] of [
+            [[ski], 'From here · Via here · To here · Start here · Ski here'],
+            [[mtb], 'From here · Via here · To here · Ride from here · Ride here'],
+            [[ski, mtb], 'From here · Via here · To here · Start here · Ski here · Ride from here · Ride here'],
+            [[() => null, () => []], 'From here · Via here · To here'],
+          ] as [typeof addons, string][]) {
+            addons = list;
+            eq(labels(), want);
+          }
+          const v = { title: 'V', lngLat: [8, 46], stayS: 0 };
+          addons = [];
+          for (const [next, want] of [
+            [undefined, 'From here · Via here · To here'],
+            [{ ...v, next: { ...v, next: v } }, 'From here · To here'],
+          ] as const) {
+            Object.assign(journey, { via: next });
+            eq(labels(), want, 'three vias at most');
+          }
+          // Both ends and every via can be dragged on the map.
+          start();
+          deepEq(Object.keys(moved), ['start', 'end', 'via0', 'via1', 'via2']);
+          moved.via1([8.1, 46.1]);
+          deepEq(went, [[1, [8.1, 46.1]]]);
+          Object.assign(journey, { via: v });
+          for (adding of [true, false]) {
+            armPin('via');
+            pinTap([8.0, 46.01]);
+          }
+          eq(put.join(), 'true,false', 'a tap on the map sets one more via, or moves the only one');
+          Object.assign(journey, { via: null });
+          journey.dest = null;
+          addons = [ski];
+          eq(labels(), 'From here · To here · Start here · Ski here');
+        },
+      ),
   );
 });
 

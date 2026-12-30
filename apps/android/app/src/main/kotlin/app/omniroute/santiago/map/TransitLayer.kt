@@ -3,6 +3,7 @@ package app.omniroute.santiago.map
 import android.content.Context
 import android.graphics.PointF
 import android.view.MotionEvent
+import app.omniroute.santiago.community.eventCount
 import app.omniroute.santiago.i18n.TranslationAssets
 import app.omniroute.santiago.isStation
 import app.omniroute.santiago.kante.coord
@@ -19,6 +20,7 @@ import com.google.protobuf.MessageLite
 import java.io.IOException
 import java.util.Base64
 import kante.v1.Coord
+import kante.v1.Journey
 import kante.v1.Place
 import kante.v1.PlaceKind
 import kante.v1.RideLeg
@@ -57,6 +59,32 @@ private fun pinName(place: Place, language: String): String {
             name.trim()] ?: name
 }
 
+/** The places a journey was asked to go through, but where a ride begins or ends: that stop has its own mark. */
+internal fun viaPins(journey: Journey?): Map<String, Place> {
+    val stops =
+        journey
+            ?.legsList
+            .orEmpty()
+            .filter { it.hasRide() }
+            .flatMap { listOf(it.ride.from, it.ride.to) }
+            .mapTo(mutableSetOf()) { it.quay.stationId }
+    return journey
+        ?.viaList
+        .orEmpty()
+        .withIndex()
+        .filter { (_, via) -> via.place.hasPos() && via.place.id !in stops }
+        .associate { (i, via) ->
+            val kind = if (via.place.id.startsWith("st:")) PlaceKind.PLACE_KIND_STATION else PlaceKind.PLACE_KIND_COORD
+            "via$i" to
+                Place.newBuilder()
+                    .setId(via.place.id)
+                    .setName(via.place.name)
+                    .setKind(kind)
+                    .setPos(via.place.pos)
+                    .build()
+        }
+}
+
 /** Retain original records for actions. Only the map engine knows where a glyph or its label landed. */
 internal class TransitLayer(
     context: Context,
@@ -71,10 +99,10 @@ internal class TransitLayer(
     private var controls: String? = null
     private var covered = emptyList<Coord>()
     private val targets = mutableMapOf<String, Place>()
+    private var vias = emptyMap<String, Place>()
     private var drag: String? = null
     private var down = PointF()
     private var moving = false
-    private var pressed = false
 
     private fun send(key: String, value: Any?) =
         update("transit.$key", JSONObject().put(key, value ?: JSONObject.NULL).toString())
@@ -147,7 +175,16 @@ internal class TransitLayer(
         if (old?.route?.labels != words)
             send(
                 "words",
-                JSONObject().put("platform", words.platform).put("bay", words.bay).put("pier", words.pier),
+                JSONObject()
+                    .put("platform", words.platform)
+                    .put("bay", words.bay)
+                    .put("pier", words.pier)
+                    .put("stairs", words.stairs)
+                    .put("escalator", words.escalator)
+                    .put("lift", words.lift)
+                    .put("ramp", words.ramp)
+                    .put("up", "{way}, " + words.up.replace("{1}", "{level}"))
+                    .put("down", "{way}, " + words.down.replace("{1}", "{level}")),
             )
         if (old?.userLocation != frame.userLocation) send("location", frame.userLocation?.at())
         if (old?.route?.activeLeg != frame.route.activeLeg || old?.follow != frame.follow) {
@@ -164,16 +201,27 @@ internal class TransitLayer(
             old?.origin != frame.origin ||
                 old?.destination != frame.destination ||
                 old?.hikePins != frame.hikePins ||
+                old?.route?.journey !== frame.route.journey ||
+                old?.route?.labels != words ||
                 (old?.onPinMove == null) != (frame.onPinMove == null)
         ) {
             val ends = JSONArray()
-            fun add(id: String, point: Coord?, move: Boolean = false) {
-                if (point != null) ends.put(JSONObject().put("id", id).put("at", point.at()).put("movable", move))
+            fun add(id: String, point: Coord?, spoken: String = "", move: Boolean = false) {
+                if (point != null)
+                    ends.put(
+                        JSONObject().put("id", id).put("at", point.at()).put("spoken", spoken).put("movable", move),
+                    )
             }
-            add("start", frame.origin?.pos, frame.onPinMove != null)
-            add("end", frame.destination?.pos, frame.onPinMove != null)
-            add("trailStart", frame.hikePins?.start?.pos)
-            add("trailEnd", frame.hikePins?.end?.pos)
+            fun said(role: String, place: Place?) =
+                listOf(role, place?.let { pinName(it, frame.language) }.orEmpty())
+                    .filter { it.isNotBlank() }
+                    .joinToString(": ")
+            add("start", frame.origin?.pos, said(words.start, frame.origin), frame.onPinMove != null)
+            add("end", frame.destination?.pos, said(words.destination, frame.destination), frame.onPinMove != null)
+            vias = viaPins(frame.route.journey)
+            vias.forEach { (id, place) -> add(id, place.pos, pinName(place, frame.language)) }
+            add("trailStart", frame.hikePins?.start?.pos, said(words.start, frame.hikePins?.start))
+            add("trailEnd", frame.hikePins?.end?.pos, said(words.destination, frame.hikePins?.end))
             add("cursor", frame.hikePins?.cursor)
             send("endpoints", ends)
         }
@@ -208,7 +256,8 @@ internal class TransitLayer(
                         "selected",
                         place == frame.selectedPlace || (place.id.isNotEmpty() && place.id == frame.selectedPlace?.id),
                     )
-            if (result) pin.put("kinds", JSONArray(placeKinds(place, frame.language)))
+            if (out === events) pin.put("count", eventCount(place))
+            else pin.put("kinds", JSONArray(placeKinds(place, frame.language)))
             out.put(pin)
         }
         frame.places.forEach { append(it, true) }
@@ -218,6 +267,34 @@ internal class TransitLayer(
         send("places", places)
         send("events", events)
     }
+
+    /** All the last frame shows, for TalkBack. */
+    fun shown(): String? = pick("transit", -1f, -1f)
+
+    /** Whether [open] would do something. */
+    fun opens(hit: JSONObject, frame: MapFrame): Boolean {
+        val id = hit.optString("id")
+        return when (hit.optString("kind")) {
+            "call" -> true
+            "stop" -> hit.has("edge") && !hit.isNull("edge") || frame.onBaseStop != null
+            "endpoint" -> endpoint(id, frame) != null
+            "search",
+            "place",
+            "event" -> id in targets
+            else -> false
+        }
+    }
+
+    /** TalkBack taps on one of [shown]. */
+    fun open(hit: JSONObject, frame: MapFrame): Boolean =
+        opens(hit, frame) && select(hit.put("station", hit.optString("kind") == "stop" && hit.isNull("edge")), frame)
+
+    private fun endpoint(id: String, frame: MapFrame): Place? =
+        when (id) {
+            "start" -> frame.origin
+            "end" -> frame.destination
+            else -> vias[id]
+        }
 
     private fun hit(point: PointF) = pick("transit", point.x, point.y)?.let(::JSONObject)
 
@@ -270,10 +347,7 @@ internal class TransitLayer(
                     )
                 }
             }
-            "endpoint" ->
-                frame.onPlace(
-                    (if (id == "start") frame.origin else if (id == "end") frame.destination else null) ?: return false,
-                )
+            "endpoint" -> frame.onPlace(endpoint(id, frame) ?: return false)
             else -> frame.onPlace(targets[id]?.takeIf { it.pos == point } ?: return false)
         }
         return true
@@ -297,13 +371,7 @@ internal class TransitLayer(
                 down = p
                 drag = marker.getString("id")
                 moving = false
-            } else if (marker.optString("kind") == "search") {
-                pressed = true
-                send("press", marker.getString("id"))
             }
-        } else if (pressed) {
-            pressed = false
-            send("press", null)
         }
         val id = drag ?: return false
         val at = unproject(p.x, p.y)

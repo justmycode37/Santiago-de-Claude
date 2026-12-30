@@ -124,15 +124,29 @@ A host sends records, each under its own key, `transit.<key>` with `{"<key>": �
 | `words` | What the map writes and says in the app's language: `platform`, `bay`, `pier`; `stairs`, `escalator`, `lift`, `ramp`, and `up` and `down` with `{way}` and `{level}` in them, for a screen reader |
 | `progress` | `{step, km or fraction, focus}`: how far the traveller is, and which step is looked at |
 | `location` | Where they are: at the start it has no pin |
-| `drag`, `press` | What a finger holds or lies on |
-| `reduced`, `quiet` | Less motion; a journey is looked at as a whole: its lines have no tunnels, and the map leaves out its names |
+| `drag`, `press` | What a finger holds; a pin that something beside the map points at, such as a row of a list. The pin under a finger on the map answers by itself |
+| `reduced` | A setting of the app's own asks for less motion. The device's (`kante_map_calm`) counts anyway |
 | `cover` | `{at, side}`: squares of the ground, in metres, where the map writes no names: the web and Android send those over an open station level, which has signs of its own |
 | `avoid` | `{edges, boxes}`: how far from each side of the view, and in which boxes of it, controls lie over the map: no name is written there. It moves with a sheet while the camera stands |
 | `laid` | The host draws the journey's line on a ground of its own (the iPhone's world) |
 
-`hit('transit', x, y)` is what a finger means: its `kind` (`stop`, `call`, `search`, `place`, `event`, `endpoint`, or `zoom` where that cannot be told), `id` and more; `station` says that it is a whole station, before which a vehicle nearby may come. `hit('transit', -1, -1)` is all the last frame shows, with what a screen reader says and where. `hit('transit.lines', 0, 0)` gives the stretches of the journey that lie open on the ground (`lines`, each `[longitude, latitude, …]`) and how wide the widest line gets (`width`), for a host that builds houses over it; `transit.rides` only those of its rides.
+`hit('transit', x, y)` is what a finger means: its `kind` (`stop`, `call`, `search`, `place`, `event`, `endpoint`, or `zoom` where that cannot be told), `id` and more; `station` says that it is a whole station, before which a vehicle nearby may come. `hit('transit', -1, -1)` is all the last frame shows, with what a screen reader says and where. `hit('transit.lines', 0, 0)` gives the stretches of the journey that lie open on the ground (`lines`, each `[longitude, latitude, …]`) and how wide the widest line gets (`width`), for a host that builds houses over it; `transit.rides` only those of its rides. `hit('transit.quiet', 0, 0)` says whether the journey is seen as a whole now.
+
+**Seen as a whole.** While a journey or one of its rides is looked at below zoom 16.5, or a walk of it below 12, the map steps back: it leaves out its names, and the lines have no tunnels. The engine decides that on every platform; the way of a single vehicle and a line without stops do not count.
 
 So a host is left with the records, what a tap opens, the finger that drags a pin, and its system's screen reader.
+
+What each host sends and does with it:
+
+| | iPhone | Android | Web |
+| --- | --- | --- | --- |
+| Stops, search, places | yes | yes | yes |
+| Events | venues with their number | venues with their number | photo cards of its own (HTML) |
+| `kinds` | search, places | search, places | search, places |
+| Pins that can be dragged | start, vias, end | start, end (vias come only with a shared trip and stay) | start, vias, end |
+| `avoid` | sheet, bars, credit | sheet, bars, credits | credits, clock (the sheet through `viewport`) |
+| `cover` | an open level | an open level | an open level |
+| Screen reader | every mark | every mark | every mark; the keyboard stops at search results |
 
 **The route** is one of two:
 

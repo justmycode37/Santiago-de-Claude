@@ -10,8 +10,15 @@ import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import kante.v1.Coord
+import kante.v1.Journey
+import kante.v1.Leg
 import kante.v1.Place
 import kante.v1.PlaceKind
+import kante.v1.PlaceRef
+import kante.v1.Quay
+import kante.v1.RideLeg
+import kante.v1.StopCall
+import kante.v1.Via
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import org.json.JSONArray
@@ -53,13 +60,14 @@ class TransitLayerTest {
         credit: IntSize = IntSize.Zero,
         hiking: Boolean = false,
         onBaseStop: ((String, Coord) -> Unit)? = { id, _ -> done += "board $id" },
+        journey: Journey? = null,
     ) =
         MapFrame(
             dark = false,
             satellite = false,
             origin = null,
             destination = end,
-            route = RouteInput(null, null, false, null, SignText()),
+            route = RouteInput(journey, null, false, null, SignText()),
             userLocation = null,
             heading = null,
             vehicles = emptyList(),
@@ -231,14 +239,43 @@ class TransitLayerTest {
     }
 
     @Test
-    fun aPressedPlaceIsLetGoWhateverComesNext() {
-        hit = mark("search", id = "cafe")
-        for (next in listOf(MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) {
-            assertFalse(send(touch(MotionEvent.ACTION_DOWN)))
-            assertEquals("cafe", last("press"))
-            assertFalse(send(touch(next)))
-            assertEquals(JSONObject.NULL, last("press"))
-        }
+    fun aJourneysViasHavePinsButWhereARideStops() {
+        fun via(id: String, name: String) =
+            Via.newBuilder().setPlace(PlaceRef.newBuilder().setId(id).setName(name).setPos(bern))
+        fun call(id: String) = StopCall.newBuilder().setQuay(Quay.newBuilder().setStationId(id))
+        val ride = RideLeg.newBuilder().setFrom(call("st:a")).setTo(call("st:b"))
+        val journey =
+            Journey.newBuilder()
+                .addLegs(Leg.newBuilder().setRide(ride))
+                .addVia(via("st:b", "Thun"))
+                .addVia(via("st:c", "Spiez"))
+                .build()
+        val shown = frame(journey = journey)
+        layer.bind(shown, emptySet())
+        val pins = last("endpoints") as JSONArray
+        val said = (0 until pins.length()).map { pins.getJSONObject(it) }.associate { it.getString("id") to it }
+        assertEquals(setOf("end", "via1"), said.keys)
+        assertEquals("Spiez", said.getValue("via1").getString("spoken"))
+        assertFalse(said.getValue("via1").getBoolean("movable"))
+        assertEquals("Destination: Home", said.getValue("end").getString("spoken"))
+        hit = mark("endpoint", id = "via1")
+        assertEquals("place st:c", tap(shown))
+    }
+
+    @Test
+    fun aScreenReaderHearsOfStairsAndOpensWhatATapOpens() {
+        layer.bind(frame(), emptySet())
+        val words = last("words") as JSONObject
+        assertEquals("Lift", words.getString("lift"))
+        assertEquals("{way}, up to level {level}", words.getString("up"))
+        done.clear()
+        val station = JSONObject(mark("stop", station = true)).apply { remove("station") }
+        assertTrue(layer.open(station, frame()))
+        assertEquals(listOf("board 8507000"), done)
+        assertFalse(layer.opens(station, frame(onBaseStop = null)))
+        assertTrue(layer.opens(JSONObject(mark("stop")), frame(onBaseStop = null)))
+        assertFalse(layer.opens(JSONObject(mark("change")), frame()))
+        assertFalse(layer.opens(JSONObject(mark("search", id = "gone")), frame()))
     }
 
     @Test

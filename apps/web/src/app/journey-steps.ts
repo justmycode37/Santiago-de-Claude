@@ -808,7 +808,7 @@ export function levelChange(
 }
 export const colorsOnMap = (color: string) => routeColors(color, lookIs13());
 /** A word drawn on the map, where nothing translates it afterwards (the new look). */
-const inWords = (word: string) => {
+export const inWords = (word: string) => {
   let said = word;
   if (lookIs13())
     window.APP_LANG?.say(word, (t) => {
@@ -821,8 +821,18 @@ export const routedSpan = (
   n: number,
   a = w.approxTo != null && w.approxTo < n - 1 ? w.approxTo : 0,
 ): [number, number] => [a, w.approxFrom != null && w.approxFrom >= a ? w.approxFrom : n - 1];
-/** What the map writes beside a platform. */
-export const mapWords = () => ({ platform: inWords('Platform'), bay: inWords('Bay'), pier: inWords('Pier') });
+/** What the map writes beside a platform, and what a screen reader says where a walk changes its level. */
+export const mapWords = () => ({
+  platform: inWords('Platform'),
+  bay: inWords('Bay'),
+  pier: inWords('Pier'),
+  stairs: inWords('Stairs'),
+  escalator: inWords('Escalator'),
+  lift: inWords('Lift'),
+  ramp: inWords('Ramp'),
+  up: '{way}, ' + inWords('up to level {a}').replace('{a}', '{level}'),
+  down: '{way}, ' + inWords('down to level {a}').replace('{a}', '{level}'),
+});
 /** A leg of the journey for the map's engine (engine/rust/crates/map/src/transit): a ride is told as the planner's own records. */
 export interface MapLeg {
   step: number;

@@ -20,7 +20,7 @@ import { map } from './map.ts';
 import { speakPins, transit, transitTaps } from './transit.ts';
 import { MODE_NAME, h, kBadge } from './sheet.ts';
 import { fmtDist } from '../util.ts';
-import { lineLabel, modeOf } from './journey-steps.ts';
+import { inWords, lineLabel, modeOf } from './journey-steps.ts';
 import { showLine } from './vehicle-follow.ts';
 import { journey, placeView, searchState } from './state.ts';
 import { KANTE } from '../engine.ts';
@@ -88,6 +88,7 @@ function sendPins() {
       at: r.lngLat,
       name: r.title,
       spoken: `${r.title}, ${r.subtitle}`,
+      kinds: r.category ? [r.category, inWords(r.category)] : [],
       glyph: (r.icon || KIND[r.kind] || KIND.other).svg,
       selected: r === chosen,
     })),

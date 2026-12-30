@@ -71,6 +71,10 @@ pub struct Frame<'a> {
     /// ground in 3D (docs/map-engine.md, "Two surfaces"). Else it stands over all of that.
     pub below: bool,
     pub now: f64,
+    /// Less motion was asked for.
+    pub calm: bool,
+    /// Where a finger lies that has not moved the map.
+    pub finger: Option<DVec2>,
     pub ratio: f64,
     pub dark: bool,
     pub(crate) letters: &'a mut Letters,
