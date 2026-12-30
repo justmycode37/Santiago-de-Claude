@@ -1,13 +1,6 @@
 // Map view switching (map/satellite), transit global state, overlays, menu controls, and canvas sprites.
-import { map } from './map.ts';
-import {
-  SATELLITE_STYLE_URL,
-  STYLES,
-  STYLE_URL,
-  makeDarkStyle,
-  renderSatellite,
-  roadNumberPlate,
-} from '../map-style.ts';
+import { engine, map } from './map.ts';
+import { SATELLITE_STYLE_URL, STYLES, STYLE_URL, renderSatellite } from '../map-style.ts';
 import { fetchStyleWithTiles } from '../tilejson.ts';
 import { currentTheme, onThemeChange, pageBg, root, setTheme, themeChoice, themeMeta, type Theme } from '../theme.ts';
 import { defineKey, flagKey } from '../store.ts';
@@ -71,8 +64,6 @@ const VIEW_KEY = defineKey<MapView>('mapView', {
 });
 const ON_KEY = flagKey('eventsOn'),
   GROUP_ORDER = MAP_LAYERS.GROUPS.map((g) => g.key);
-const TRANSIT_HIDE =
-  /^(building|boundary|contour|hillshade|scree|hachure|public_transport|.*_public_transport|construct|landuse|pattern_landcover)/;
 export let mapView: MapView = VIEW_KEY.get();
 const S = {
   displayView: mapView,
@@ -112,17 +103,12 @@ function loadNormal(): Promise<void> {
     fresh = () => fetchStyleWithTiles(STYLE_URL);
   window.EARLY_STYLE = undefined;
   return (S.normLoad ||= Promise.all([early ? early.catch(fresh) : fresh(), loadLook()])
-    .then(
-      ([s]) =>
-        void ([STYLES.light, STYLES.dark] = own13
-          ? [own13.groundStyle(s, false), own13.groundStyle(s, true)]
-          : [s, makeDarkStyle(s)]),
-    )
+    .then(([s]) => void ([STYLES.light, STYLES.dark] = [s, { ...s, name: 'dark' }]))
     .catch(clearOnFail('normLoad')));
 }
 const loadSatellite = (): Promise<maplibregl.StyleSpecification> =>
   (S.satLoad ||= Promise.all([fetchStyleWithTiles(SATELLITE_STYLE_URL), loadLook()])
-    .then(([st]) => (S.satStyle = own13?.photoStyle(st) ?? st))
+    .then(([st]) => (S.satStyle = st))
     .catch(clearOnFail('satLoad')));
 const showView = () => (
   (root.dataset.mapView = mapView),
@@ -138,18 +124,14 @@ const wanted = (): typeof S.shown =>
 function styleNow(): maplibregl.StyleSpecification | null {
   const want = wanted();
   if (!want) return null;
-  const { base, theme } = want,
-    style = structuredClone(base);
+  const style = structuredClone(want.base);
   style.state = { ...style.state, transit: { default: transitView } };
-  for (const l of style.layers)
-    if (l.layout?.visibility !== 'none' && (l.type === 'symbol' || TRANSIT_HIDE.test(l.id)))
-      l.layout = { ...l.layout, visibility: ['case', ['global-state', 'transit'], 'none', 'visible'] };
-  own13?.finish(style, theme === 'dark');
-  return (terrainStyle(style, theme === 'dark', base === S.satStyle), style);
+  return (terrainStyle(style), style);
 }
 const applyMapTheme = (diff: boolean) =>
   ((want, style) => {
     if (!style) return;
+    engine.setStyle(want?.base === S.satStyle ? 'satellite' : want!.theme);
     map.setStyle(style, { diff: diff && !!S.shown });
     S.shown = want;
     if (S.late) (S.late = false), map.once('idle', restoreOverlays);
@@ -186,7 +168,7 @@ function revealSatellite() {
   if (S.displayView === 'satellite' && S.satStyle && S.shown?.base === S.satStyle) return Promise.resolve();
   const controller = new AbortController();
   satClass(true);
-  const ready = renderSatellite(map, loadSatellite, () => drawIfChanged('satellite'), controller.signal)
+  const ready = renderSatellite(map, loadSatellite, () => drawIfChanged('satellite'), controller.signal, engine)
     .catch((e: unknown) => (!controller.signal.aborted && drawIfChanged('map'), Promise.reject(e)))
     .finally(() => S.satRender?.controller === controller && ((S.satRender = null), satClass(false)));
   return (S.satRender = { controller, ready }).ready;
@@ -416,10 +398,7 @@ const drawCanvasSprite = (id: string, p = id.split('|'), dark = p[p.length - 1] 
 const canvases = new Map<string, Sprite | null>();
 export function spriteImage(id: string): Sprite | null {
   if (canvases.has(id)) return canvases.get(id)!;
-  const rn = id.startsWith('rn|') ? roadNumberPlate(id) : null;
-  const out = rn
-    ? { img: makeSprite(rn.data.width, rn.data.height, (c) => c.putImageData(rn.data, 0, 0), 1).img, ratio: rn.ratio }
-    : drawCanvasSprite(id);
+  const out = drawCanvasSprite(id);
   if (canvases.size > 500) canvases.clear();
   return canvases.set(id, out).get(id)!;
 }
@@ -556,14 +535,9 @@ export function start() {
       void (
         !map.hasImage(id) &&
         ((img) => img && map.addImage(id, img.data, { pixelRatio: img.ratio }))(
-          id.startsWith('rn|')
-            ? roadNumberPlate(id)
-            : id.startsWith('dark|')
-              ? (own13?.darkSign(id.slice(5)) ?? null)
-              : ((s) =>
-                  s && { data: s.img.getContext('2d')!.getImageData(0, 0, s.img.width, s.img.height), ratio: s.ratio })(
-                  drawCanvasSprite(id),
-                ),
+          ((s) => s && { data: s.img.getContext('2d')!.getImageData(0, 0, s.img.width, s.img.height), ratio: s.ratio })(
+            drawCanvasSprite(id),
+          ),
         )
       ),
   );

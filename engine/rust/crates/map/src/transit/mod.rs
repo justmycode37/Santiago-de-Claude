@@ -1,8 +1,9 @@
 //! The traveller's map. Each message replaces one independently changing input.
 //! Coordinates in files and messages are longitude, latitude. Layout, picking and
 //! the pen all use logical screen points, including on high density surfaces.
+use crate::land::Eye;
 use crate::{mercator, Camera};
-use glam::{DMat4, DVec2};
+use glam::DVec2;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
@@ -74,6 +75,17 @@ enum Update {
     Drag(Option<Pin>),
     Press(Option<String>),
     Reduced(bool),
+    /// A journey is looked at as a whole.
+    Quiet(bool),
+    Cover(Cover),
+}
+
+/// Squares of the ground where something of the host's lies: the map writes no names there.
+#[derive(Default, Deserialize)]
+struct Cover {
+    at: Vec<Point>,
+    /// Metres.
+    side: f64,
 }
 
 #[derive(Default)]
@@ -90,6 +102,8 @@ pub struct Transit {
     drag: Option<Pin>,
     press: Option<String>,
     reduced: bool,
+    quiet: bool,
+    cover: Cover,
     hits: Vec<Hit>,
     sides: FxHashMap<String, usize>,
     last: Option<(f64, DVec2)>,
@@ -123,7 +137,7 @@ impl Hit {
 
 struct View<'a> {
     camera: &'a Camera,
-    clip: DMat4,
+    eye: Eye<'a>,
     zoom: f64,
     dark: bool,
     /// The box of the ground in sight.
@@ -133,22 +147,16 @@ struct View<'a> {
 impl View<'_> {
     /// On the screen, and how far away it is (1: as the middle).
     fn look(&self, p: DVec2) -> Option<(DVec2, f64)> {
-        self.camera.see(&self.clip, p)
+        self.eye.spot(p)
     }
     /// The same, so high over the ground, in the measure of the world. Seen from straight above all is flat.
     fn look_up(&self, p: DVec2, high: f64) -> Option<(DVec2, f64)> {
         let up = high * ((self.camera.pitch - 3.) / 9.).clamp(0., 1.);
-        if up == 0. {
-            return self.look(p);
-        }
-        let world = self.camera.world();
-        let at = self.clip * ((p - self.camera.middle) * world).extend(up * world).extend(1.);
-        let far = at.w / self.camera.far();
-        let on = DVec2::new(at.x, -at.y) / at.w;
-        (far > 0.02).then(|| ((on + 1.) / 2. * self.camera.size, far))
+        self.eye.over(p, up * self.camera.world())
     }
+    /// Where something stands on the ground, unless a hill hides it.
     fn see(&self, p: DVec2) -> Option<DVec2> {
-        self.look(p).map(|v| v.0)
+        self.look(p).map(|v| v.0).filter(|&q| self.visible(q) && !self.eye.is_hidden(p))
     }
     fn visible(&self, p: DVec2) -> bool {
         p.cmpge(DVec2::splat(-24.)).all() && p.cmple(self.camera.size + 24.).all()
@@ -157,7 +165,7 @@ impl View<'_> {
         if !valid(at) {
             return None;
         }
-        self.see(world(at)).filter(|&p| self.visible(p))
+        self.see(world(at))
     }
     fn accent(&self) -> u32 {
         if self.dark {
@@ -201,6 +209,8 @@ impl Transit {
             Update::Drag(p) => self.drag = p.and_then(|p| ready(vec![p]).pop()),
             Update::Press(p) => self.press = p,
             Update::Reduced(b) => self.reduced = b,
+            Update::Quiet(b) => self.quiet = b,
+            Update::Cover(c) => self.cover = c,
         }
         true
     }
@@ -220,9 +230,21 @@ impl Transit {
         let pad = 30. / camera.world();
         let low = sight.into_iter().fold(DVec2::INFINITY, DVec2::min) - pad;
         let high = sight.into_iter().fold(DVec2::NEG_INFINITY, DVec2::max) + pad;
-        let v = View { camera, clip: camera.clip(), zoom: self.zoom, dark, low, high };
+        let v = View { camera, eye: pen.eye, zoom: self.zoom, dark, low, high };
+        pen.scene.quiet = self.quiet;
+        for &at in &self.cover.at {
+            // (a square that is seen from the side is taken as if from above: rather a name too few)
+            let half = self.cover.side / 2. * camera.world() / (40_075_016.7 * at[1].to_radians().cos());
+            if let Some((p, far)) = v.look(world(at)) {
+                let half = half / far;
+                pen.reserve([p.x - half, p.y - half, p.x + half, p.y + half].map(|x| x as f32));
+            }
+        }
         let mut scene = Scene::new(&v);
+        // (its lines lie on the ground, under the names and what the host builds there)
+        pen.below = true;
         self.route.draw(&v, pen, &mut scene, &self.progress, &self.endpoints);
+        pen.below = false;
         // (your own dot is mark enough while you stand at the start)
         let own = |at: Point| self.location.is_some_and(|q| metres(q, at) <= 60.);
         if let Some(at) = self.route.start().filter(|&at| !own(at) && self.endpoints.iter().all(|p| p.id != "start")) {
@@ -242,7 +264,9 @@ impl Transit {
                 if place.cmplt(v.low).any() || place.cmpgt(v.high).any() {
                     continue;
                 }
-                let Some(p) = v.see(place).filter(|&p| v.visible(p)) else { continue };
+                // (what a finger holds is there behind a hill too)
+                let spot = if drag.is_some() { v.look(place).map(|p| p.0) } else { v.see(place) };
+                let Some(p) = spot else { continue };
                 let mut hit = Hit::new(kind, &pin.id, at, &pin.name);
                 hit.movable = pin.movable;
                 if !pin.spoken.is_empty() {

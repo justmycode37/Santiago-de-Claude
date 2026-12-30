@@ -157,8 +157,7 @@ pub(super) fn show<'a>(v: &View<'_>, stations: &'a [Station], filter: &Stops, ro
             _ => 14.,
         };
         let center = v.see(world(station.at));
-        let free =
-            center.is_some_and(|p| v.visible(p) && (open || taken.iter().all(|&(q, r)| p.distance(q) >= room.min(r))));
+        let free = center.is_some_and(|p| open || taken.iter().all(|&(q, r)| p.distance(q) >= room.min(r)));
         let mut sign = free && all;
         let size = if station.rail { 13. } else { 11. };
         let before = scene.marks.len();

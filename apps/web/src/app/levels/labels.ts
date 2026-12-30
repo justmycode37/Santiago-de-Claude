@@ -2,7 +2,6 @@
 // the land only, so these are pictures in a WebGL layer of their own. And what the map writes on the land there is out of the way as long as one looks under it.
 import { platformKey } from '../../station-identity.ts';
 import type * as maplibregl from 'maplibre-gl';
-import type { GeoJSONSource } from 'maplibre-gl';
 import { currentTheme } from '../../theme.ts';
 import { makeBuf, program, setUniforms, type Program } from '../buildings.ts';
 import { FONT, TONES, sign13 } from '../map13-signs.ts';
@@ -10,14 +9,12 @@ import { map } from '../map.ts';
 import { PLATFORMS } from '../platform-store.ts';
 import { addMapTap, openPlatform } from '../platforms.ts';
 import type { P } from './field.ts';
-import { showStops } from '../transit.ts';
+import { showStops, transit } from '../transit.ts';
 import * as pit from './pit.ts';
 import type { Scene } from './scene.ts';
 import type { Sign, SignKind } from './signs.ts';
 
-const LAYER = 'levels-signs',
-  BLOCK = 'levels-names',
-  NOTHING = 'levels-nothing';
+const LAYER = 'levels-signs';
 /** From this zoom on each side of an island has its own number. */
 const EDGES = 18;
 /** From which zoom it is read, which one stays where two would lie on each other (the lower), and its words' size, points, and weight. */
@@ -324,52 +321,24 @@ const layer: maplibregl.CustomLayerInterface = {
 
 // The map's own names
 
-/** So many metres apart lie the pictures of nothing that keep the place free of names: the map gives way to what is above. */
+/** So many metres long are the squares of the open land where the map writes no names: it gives way to what is above. */
 const STEP = 24;
-/** What is covered; null: nobody knows, the map's style is another. */
-let covered: string | null = '';
+let covered = '';
 /** Names and numbers on the land where it is open are out of the way. */
 function cover() {
   const now = pit.shown(),
     key = now ? `${now.scene.key}/${now.scene.floors[now.floor].field}` : '';
-  try {
-    const source = map.getSource<GeoJSONSource>(BLOCK),
-      isThere = !!source && !!map.getLayer(BLOCK);
-    if (key === covered && (isThere || !key)) return;
-    if (!key && !isThere) return void (covered = '');
-    if (!map.style?._loaded) return;
-    const points: LngLat[] = [],
-      field = now && pit.fieldOf(now.scene, now.floor);
-    if (now && field) {
-      const [x0, y0] = field.corner,
-        [w, h] = field.size;
-      for (let y = y0; y < y0 + h; y += STEP)
-        for (let x = x0; x < x0 + w; x += STEP) if (field.holds(x, y)) points.push(pit.placeOf(now.scene, [x, y]));
-    }
-    const data = {
-      type: 'Feature' as const,
-      properties: {},
-      geometry: { type: 'MultiPoint' as const, coordinates: points },
-    };
-    if (source) source.setData(data);
-    else map.addSource(BLOCK, { type: 'geojson', data });
-    if (!map.hasImage(NOTHING)) map.addImage(NOTHING, { width: 32, height: 32, data: new Uint8Array(32 * 32 * 4) });
-    if (!map.getLayer(BLOCK)) {
-      const px = (z: number) => (STEP / ((40075016.686 * Math.cos((47 * Math.PI) / 180)) / (512 * 2 ** z)) / 32) * 1.05;
-      map.addLayer({
-        id: BLOCK,
-        type: 'symbol',
-        source: BLOCK,
-        layout: {
-          'icon-image': NOTHING,
-          'icon-allow-overlap': true,
-          'icon-padding': 0,
-          'icon-size': ['interpolate', ['exponential', 2], ['zoom'], 15, px(15), 22, px(22)],
-        },
-      });
-    }
-    covered = key;
-  } catch {}
+  if (key === covered) return;
+  covered = key;
+  const at: LngLat[] = [],
+    field = now && pit.fieldOf(now.scene, now.floor);
+  if (now && field) {
+    const [x0, y0] = field.corner,
+      [w, h] = field.size;
+    for (let y = y0; y < y0 + h; y += STEP)
+      for (let x = x0; x < x0 + w; x += STEP) if (field.holds(x, y)) at.push(pit.placeOf(now.scene, [x, y]));
+  }
+  transit('cover', { at, side: STEP });
 }
 /** The open level has signs of its own for the station's stops. */
 let own: string[] = [];
@@ -407,6 +376,6 @@ export function start() {
   const both = () => (cover(), giveWay(), addLayers());
   pit.onShown(both);
   map.on('styledata', both);
-  map.on('style.load', () => ((covered = null), both()));
+  map.on('style.load', both);
   addMapTap(tap);
 }

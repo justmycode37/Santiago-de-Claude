@@ -345,11 +345,12 @@ impl Route {
         self.0.iter().map(|l| &l.leg).find(|l| l.kind != "friend").filter(|l| l.kind == "walk").map(|l| l.path[0])
     }
     /// The end of a ride that a pin of the trip stands for: a station's may be far from the platform.
-    fn pinned(&self, l: &Leg, at: Point, pins: &[Pin]) -> bool {
-        let last = self.0.iter().all(|o| o.leg.step <= l.step);
+    fn pinned(&self, l: &Leg, i: usize, pins: &[Pin]) -> bool {
+        let (first, at) = (i == 0, l.calls[i].at);
+        let last = i + 1 == l.calls.len() && self.0.iter().all(|o| o.leg.step <= l.step);
         pins.iter().any(|p| {
             let far = match p.id.as_str() {
-                "start" => l.step == 0,
+                "start" => first && l.step == 0,
                 "end" => last,
                 id if id.starts_with("via") => true,
                 _ => return false,
@@ -411,11 +412,8 @@ impl Route {
                 if v.zoom < z && !is_next {
                     continue;
                 }
-                let icon = if end && self.pinned(l, c.at, pins) {
-                    Icon::Name
-                } else {
-                    Icon::Ride(color, end, change && !done)
-                };
+                let icon =
+                    if end && self.pinned(l, i, pins) { Icon::Name } else { Icon::Ride(color, end, change && !done) };
                 let mut m = Mark::new(p, icon, if end || is_next { 4 } else { 5 });
                 m.alpha = alpha * if done { 0.27 } else { 1. };
                 m.hit = Some(hit());
@@ -481,7 +479,7 @@ fn sighted(v: &View<'_>, a: DVec2, b: DVec2) -> Option<(f64, f64)> {
             hi = hi.min(p.max(q));
         }
     }
-    let before = |t| v.see(a.lerp(b, t)).is_some();
+    let before = |t| v.look(a.lerp(b, t)).is_some();
     if lo >= hi || !(before(lo) || before(hi)) {
         return None;
     }
@@ -503,6 +501,10 @@ fn sighted(v: &View<'_>, a: DVec2, b: DVec2) -> Option<(f64, f64)> {
 
 /// A real stair goes 1.65 m along for each metre up.
 const STAIR: f64 = 1.65;
+/// Points of the screen between two places where a line asks for the height of the land.
+const STEP: f64 = 16.;
+/// How much of a line is seen through a hill.
+const BEHIND: f64 = 0.35;
 /// Points of the screen, their nearness and the look of each stretch between them.
 #[derive(Default)]
 struct Chain {
@@ -543,6 +545,7 @@ impl Line {
         let world = v.camera.world();
         let mut chains: Vec<Chain> = vec![];
         let mut open = false;
+        let (mut tested, mut behind) = (f64::NEG_INFINITY, false);
         let mut arrows = vec![];
         for (i, pair) in self.points.windows(2).enumerate() {
             let style = self.style[i];
@@ -572,16 +575,31 @@ impl Line {
                     continue;
                 };
                 let strength = alpha * opacity;
+                // A long stretch follows the land it lies on, in steps as short as the squares of its mesh look.
+                let parts =
+                    if v.eye.has_land() { ((w - u) * len / STEP * a.1.max(b.1)).ceil().clamp(1., 96.) } else { 1. };
+                let place = |part: f64| u + (w - u) * part / parts;
+                let ends = (1..=parts as usize).map(|n| place(n as f64));
                 if let Style::Ride(deep) = style {
-                    let look = (strength, deep);
                     if !open || u > 0. && u == lo {
                         chains.push(Chain { points: vec![a], looks: vec![] });
+                        tested = f64::NEG_INFINITY;
                     }
                     let chain = chains.last_mut().unwrap();
-                    // (thousands of points of a long line fall into the same few pixels)
-                    if chain.looks.last() != Some(&look) || chain.points.last().unwrap().0.distance(b.0) > 0.7 {
-                        chain.points.push(b);
-                        chain.looks.push(look);
+                    for t in ends {
+                        let Some(b) = on(t) else { continue };
+                        // Behind a hill it shines through. (That costs a look along the way to the eye: not for every point.)
+                        let along = start + len * t;
+                        if v.eye.has_land() && (along - tested) * b.1 >= STEP {
+                            tested = along;
+                            behind = v.eye.is_hidden(pair[0].lerp(pair[1], t));
+                        }
+                        let look = (strength * if behind { BEHIND } else { 1. }, deep);
+                        // (thousands of points of a long line fall into the same few pixels)
+                        if chain.looks.last() != Some(&look) || chain.points.last().unwrap().0.distance(b.0) > 0.7 {
+                            chain.points.push(b);
+                            chain.looks.push(look);
+                        }
                     }
                     open = w == 1. || w < hi;
                     continue;
@@ -589,7 +607,8 @@ impl Line {
                 let each = |period: f64, draw: &mut dyn FnMut((DVec2, f64), f64)| {
                     let mut pos = ((start + len * u) / period - 0.5).ceil().mul_add(period, period / 2.) - start;
                     while pos < len * w {
-                        if let Some(p) = on(pos / len).filter(|p| v.visible(p.0)) {
+                        let is_seen = |_: &_| !v.eye.is_hidden(pair[0].lerp(pair[1], pos / len));
+                        if let Some(p) = on(pos / len).filter(|p| v.visible(p.0)).filter(is_seen) {
                             draw(p, pos / len);
                         }
                         pos += period;
@@ -613,7 +632,11 @@ impl Line {
                 };
                 let c = rgba(v.ink(), strength * fade);
                 if style == Style::Covered && v.zoom >= 15. {
-                    stroke(f, a.0, b.0, 1. + 0.5 * z, rgba(v.ink(), strength * 0.6));
+                    let mut last = a.0;
+                    for p in ends.filter_map(on) {
+                        stroke(f, last, p.0, 1. + 0.5 * z, rgba(v.ink(), strength * 0.6));
+                        last = p.0;
+                    }
                 }
                 each(width * 1.75, &mut |(p, near), _| disc(f, p, width / 2. * near, c));
                 if v.zoom >= 15.5 && style != Style::Guess {

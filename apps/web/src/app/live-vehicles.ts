@@ -5,7 +5,7 @@ import * as maplibregl from 'maplibre-gl';
 import { Station3D, stationRouter } from '../station3d.ts';
 import { clamp, cumKm, distKm, mercX, mercY, metresPerPixel, projectOnto, tileKey, tilesInBox } from '../geo.ts';
 import { mk } from '../dom.ts';
-import { map } from './map.ts';
+import { engine, map } from './map.ts';
 import { publicMap } from './search-map.ts';
 import { PLATFORMS, addMapTap, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { spriteImage, vehicleGlyph } from './overlays.ts';
@@ -549,7 +549,7 @@ const ratio = () => Math.min(window.devicePixelRatio || 1, 2),
 const inRect = (q: Pt, mx: number, my = mx) => q.x > -mx && q.y > -my && q.x < cssW + mx && q.y < cssH + my;
 function canvasReady() {
   if (!vcv) {
-    map.getCanvas().after((vcv = Object.assign(document.createElement('canvas'), { className: 'kveh-canvas' })));
+    engine.top.after((vcv = Object.assign(document.createElement('canvas'), { className: 'kveh-canvas' })));
     vcv.setAttribute('aria-hidden', 'true');
     vctx =
       Object.assign(vcv.style, { position: 'absolute', left: '0', top: '0', pointerEvents: 'none' }) &&

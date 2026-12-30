@@ -715,9 +715,8 @@ A board opened from the search, a link or this chip stays put when your first po
 dragged or zoomed before it came. Tested in the APK (Zürich Stadelhofen; a cold start from the widget's link).
 
 **A stop the base map shows** (a station's red square, a tram or bus stop's icon, or its name) opens its board on a
-tap, at any zoom, before its dots show: the map's `poi` layers give the stop's UIC number as `station_id`
-(`baseStopAt()`, `openBaseStop()` in `apps/web/src/app/platforms.ts`). A number the platform data has not falls back to its
-nearest stop within 150 m; a vehicle under the tap keeps it (its card), and the app's own dots and place icons come
+tap, at any zoom, before its dots show: every stop on the map is the platform data's own, and the map's engine says which one was
+meant (`transitTaps.stop` in `apps/web/src/app/platforms.ts`). A vehicle under the tap keeps it (its card), and the app's own dots and place icons come
 first. Tested in the APK: Zürich HB, Zürich Bus Station, the tram stop Bahnhofstrasse/HB by its name.
 
 **A board closes when a trip's start or destination is picked** from search, the map or an event

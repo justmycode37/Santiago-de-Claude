@@ -244,6 +244,7 @@ function updateTransitView() {
     next = hasRides && map.getZoom() < (journey.overview || step?.type === 'ride' ? 16.5 : 12);
   if (transitView === next) return false;
   transitView = next;
+  transit('quiet', next);
   if (map.style?._loaded) map.setGlobalStateProperty('transit', next);
   return true;
 }

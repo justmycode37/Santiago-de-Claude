@@ -2,7 +2,7 @@
 import { sceneBatch, InvalidScene } from '../rules-door.ts';
 import { loadRules, rulesNow } from '../rules.ts';
 import * as maplibregl from 'maplibre-gl';
-import { map, transportSource } from './map.ts';
+import { engine, map, transportSource } from './map.ts';
 import { overDraped } from './terrain.ts';
 
 import {
@@ -440,73 +440,7 @@ const layer: maplibregl.CustomLayerInterface = {
   prerender: (g) => (setup(g) ? prepare(g) : (frame.length = 0)),
   render: draw,
 };
-const NOT_BRIDGE = [
-  'any',
-  ['<', ['zoom'], BRIDGE_ZOOM],
-  ['!=', ['get', 'brunnel'], 'bridge'],
-  ['!', ['in', ['get', 'class'], ['literal', BRIDGE_CLASSES]]],
-];
-const OURS = JSON.stringify(NOT_BRIDGE);
-let flatHidden: boolean | null = false;
-function isExpression(f: unknown): boolean {
-  if (typeof f === 'boolean') return true;
-  if (!Array.isArray(f) || !f.length) return false;
-  const op = f[0];
-  return op === 'has'
-    ? f.length >= 2 && f[1] !== '$id' && f[1] !== '$type'
-    : op === 'in'
-      ? f.length >= 3 && (typeof f[1] !== 'string' || Array.isArray(f[2]))
-      : op === '!in' || op === '!has' || op === 'none'
-        ? false
-        : ['==', '!=', '>', '>=', '<', '<='].includes(op)
-          ? f.length !== 3 || Array.isArray(f[1]) || Array.isArray(f[2])
-          : op === 'any' || op === 'all'
-            ? f.slice(1).every((x) => typeof x === 'boolean' || isExpression(x))
-            : true;
-}
-function fromOld(f: unknown): unknown {
-  if (!Array.isArray(f)) return f ?? true;
-  if (f.length <= 1) return f[0] !== 'any';
-  const [op, k, ...v] = f as [string, string, ...unknown[]];
-  if (op === 'any' || op === 'all') return [op, ...f.slice(1).map(fromOld)];
-  if (op === 'none') return ['all', ...f.slice(1).map((x) => ['!', fromOld(x)])];
-  const p = k === '$type' ? 'type-' : k === '$id' ? 'id-' : '',
-    a = p ? [] : [k],
-    neg = op[0] === '!',
-    base = neg ? op.slice(1) : op;
-  const expr =
-    base === '='
-      ? [`filter-${p}==`, ...a, v[0]]
-      : ['==', '<', '>', '<=', '>='].includes(base)
-        ? [`filter-${p}${base}`, ...a, v[0]]
-        : base === 'in'
-          ? v.length
-            ? [`filter-${p}${p ? 'in' : 'in-small'}`, ...a, ['literal', v]]
-            : false
-          : base === 'has'
-            ? k === '$type'
-              ? true
-              : [`filter-has${k === '$id' ? '-id' : ''}`, ...a]
-            : true;
-  return neg ? ['!', expr] : expr;
-}
-function hideFlat(hide: boolean) {
-  flatHidden = null;
-  for (const id of map.getLayersOrder()) {
-    const l = map.getLayer(id);
-    if (l?.type !== 'line' || l.sourceLayer !== 'transportation') continue;
-    const f = map.getFilter(id) as unknown[] | null | undefined,
-      ours = Array.isArray(f) && f[0] === 'all' && f.length === 3 && JSON.stringify(f[2]) === OURS;
-    if (hide === ours) continue;
-    const next = hide
-      ? ['all', isExpression(f ?? true) ? (f ?? true) : fromOld(f), NOT_BRIDGE]
-      : f![1] === true
-        ? null
-        : f![1];
-    map.setFilter(id, next as maplibregl.FilterSpecification | null, { validate: false });
-  }
-  flatHidden = hide;
-}
+let flatHidden = false;
 const safely = (fn: () => void) => {
   try {
     fn();
@@ -521,7 +455,7 @@ const syncShown = () =>
   );
 const syncFlat = () =>
   safely(() =>
-    ((hide) => hide !== flatHidden && hideFlat(hide))(
+    ((hide) => hide !== flatHidden && engine.update('bridges', String((flatHidden = hide))))(
       bridgesDrawn() && !!map.getLayer(LAYER) && !!view3D() && map.getZoom() >= BRIDGE_ZOOM - (flatHidden ? 0.5 : 0),
     ),
   );
@@ -534,7 +468,6 @@ const addLayer = () =>
       ? map.addLayer(layer, before)
       : before && order[order.indexOf(before) - 1] !== LAYER && map.moveLayer(LAYER, before);
     syncShown();
-    if (flatHidden) hideFlat(true);
   });
 export function startBridgeLayer() {
   drawBridgesWith(bridgesDrawn, bridgeLift);

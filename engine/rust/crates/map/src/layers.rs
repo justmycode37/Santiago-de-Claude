@@ -1,5 +1,6 @@
 //! App layers belong to one map and survive style changes. Hosts send data and pick results.
 //! Coordinates and font sizes are logical points, colours are straight RGBA bytes.
+use crate::land::Eye;
 use crate::letters::{Block, Letters, Setting, EM};
 use crate::names::Quad;
 use crate::Camera;
@@ -28,14 +29,33 @@ pub(crate) fn find<'a>(layers: &'a mut Layers, channel: &str) -> Option<&'a mut 
 #[derive(Default)]
 pub(crate) struct Scene {
     blocks: FxHashMap<String, Block>,
+    /// What lies on the ground, and what stands over the map's names.
+    pub below: Vec<Quad>,
     pub quads: Vec<Quad>,
     pub taken: Vec<[f64; 4]>,
-    /// The names of railway stations, which go before the signs of the layers drawn after them.
-    pub stations: Vec<[f64; 4]>,
+    /// What the moving badges leave free, too.
+    pub first: Vec<[f32; 4]>,
+    /// A journey is looked at as a whole: the map leaves out its names and what is no help on the way.
+    pub quiet: bool,
+}
+
+impl Scene {
+    fn quads(&mut self, below: bool) -> &mut Vec<Quad> {
+        if below {
+            &mut self.below
+        } else {
+            &mut self.quads
+        }
+    }
 }
 
 pub struct Frame<'a> {
     pub camera: &'a Camera,
+    /// Where places are on the screen, on the land as it is drawn. A copy of it outlives a borrow of the frame.
+    pub eye: Eye<'a>,
+    /// What is drawn from here on lies on the ground: under the map's names, and under what the host draws over the
+    /// ground in 3D (docs/map-engine.md, "Two surfaces"). Else it stands over all of that.
+    pub below: bool,
     pub now: f64,
     pub ratio: f64,
     pub dark: bool,
@@ -44,13 +64,28 @@ pub struct Frame<'a> {
 }
 
 impl Frame<'_> {
+    /// Points of the screen, and how far away it is (1: as the middle); `None` behind the eye or behind a hill.
+    pub fn see(&self, p: DVec2) -> Option<(DVec2, f64)> {
+        self.eye.see(p)
+    }
+    /// Metres above the plane of the map's middle; 0 on the flat map.
+    pub fn height(&self, p: DVec2) -> f64 {
+        self.eye.height(p)
+    }
+
     pub fn triangle(&mut self, points: [[f32; 2]; 3], colour: [u8; 4]) {
-        self.scene.quads.push(Quad::triangle(points, colour));
+        self.scene.quads(self.below).push(Quad::triangle(points, colour));
     }
 
     /// Reserve a rectangle (left, top, right, bottom) before ground labels compete.
     pub fn reserve(&mut self, rect: [f32; 4]) {
         self.scene.taken.push(rect.map(f64::from));
+    }
+
+    /// The same of a railway station's name: later layers' badges leave it free, as one is to read where one is.
+    pub fn reserve_first(&mut self, rect: [f32; 4]) {
+        self.reserve(rect);
+        self.scene.first.push(rect);
     }
 
     fn prepare(&mut self, text: &str) {
@@ -88,6 +123,7 @@ impl Frame<'_> {
             .iter()
             .map(|l| (corner + DVec2::new((l.x * scale).into(), (l.y * scale).into()), 0., l))
             .collect::<Vec<_>>();
-        crate::names::write_letters(&mut self.scene.quads, &letters, scale, self.ratio, colour, halo, width, 0.);
+        let out = if self.below { &mut self.scene.below } else { &mut self.scene.quads };
+        crate::names::write_letters(out, &letters, scale, self.ratio, colour, halo, width, 0.);
     }
 }

@@ -19,6 +19,8 @@ fn frame(layer: &mut Transit, z: f64, now: f64) -> (usize, bool) {
     let mut scene = crate::layers::Scene::default();
     let animate = layer.draw(&mut Frame {
         camera: &camera,
+        eye: Eye::new(&camera, None),
+        below: false,
         now,
         dark: false,
         ratio: 2.,
@@ -26,7 +28,7 @@ fn frame(layer: &mut Transit, z: f64, now: f64) -> (usize, bool) {
         scene: &mut scene,
     });
     assert!(scene.taken.iter().flatten().all(|p| p.is_finite()));
-    (scene.quads.len(), animate)
+    (scene.below.len() + scene.quads.len(), animate)
 }
 fn update(t: &mut Transit, v: Value) {
     assert!(t.update(&v.to_string()));
@@ -221,8 +223,36 @@ fn a_stair_is_as_steep_as_a_real_one_and_flat_from_above() {
     };
     for (pitch, sinks) in [(0., false), (50., true)] {
         let c = camera(pitch);
-        let v = View { clip: c.clip(), camera: &c, zoom: 18., dark: false, low: DVec2::ZERO, high: DVec2::ONE };
+        let v =
+            View { eye: Eye::new(&c, None), camera: &c, zoom: 18., dark: false, low: DVec2::ZERO, high: DVec2::ONE };
         let (flat, deep) = (v.look(c.middle).unwrap().0, v.look_up(c.middle, -4.5 * metre).unwrap().0);
         assert_eq!(deep.y > flat.y + 1., sinks);
     }
+}
+#[test]
+fn lines_lie_on_the_ground_and_marks_stand_over_it() {
+    let mut t = Transit::default();
+    update(
+        &mut t,
+        json!({"route":[{"step":0,"kind":"ride","path":[[7.438,46.948],[7.442,46.948]],
+            "calls":[{"at":[7.439,46.948],"name":"Bern","id":"1"},{"at":[7.441,46.948],"name":"Thun","id":"2"}]}]}),
+    );
+    update(&mut t, json!({"quiet":true}));
+    update(&mut t, json!({"cover":{"at":[[7.44,46.948]],"side":24}}));
+    let c = Camera {
+        middle: world([7.44, 46.948]),
+        zoom: 16.,
+        bearing: 0.,
+        pitch: 0.,
+        size: DVec2::new(390., 800.),
+        covered: [0.; 4],
+    };
+    let (mut letters, mut scene) = (Letters::new(), crate::layers::Scene::default());
+    let eye = Eye::new(&c, None);
+    let (camera, letters, scene_) = (&c, &mut letters, &mut scene);
+    t.draw(&mut Frame { camera, eye, below: false, now: 0., dark: false, ratio: 2., letters, scene: scene_ });
+    assert!(!scene.below.is_empty() && !scene.quads.is_empty() && scene.quiet);
+    // (24 m are 29.4 points here)
+    let [l, u, r, d] = scene.taken[0];
+    assert!((r - l - 29.4).abs() < 0.2 && (l + r - 390.).abs() < 0.1 && (u + d - 800.).abs() < 0.1);
 }

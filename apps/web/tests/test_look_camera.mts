@@ -22,16 +22,19 @@ const map = {
   isMoving: () => at.moving,
   getContainer: () => ({ clientWidth: 390, clientHeight: 844 }),
   getVerticalFieldOfView: () => 36.87,
-  touchPitch: {},
   keyboard: { enableRotation() {} },
   getBearing: () => 0,
   getCanvasContainer: () => ({ addEventListener() {} }),
   on: (type: string, fn: (e: object) => void) => void on.set(type, [...(on.get(type) ?? []), fn]),
 };
 Object.assign(globalThis, { matchMedia: () => ({ matches: false }) });
-fakeModule('map.ts', { map });
-fakeModule('follow-cam.ts', { followCamOn: () => at.camera, onDoubleTap() {}, toggleMapTilt() {} });
-const { set3D, start } = await loadMod('map13-camera.ts');
+// (the engine's own rule is tested where it is: engine/rust/crates/map/src/touch.rs)
+let tilted = true;
+const engine = { tilt: (v: boolean) => (tilted = v), lies: (zoom: number) => (tilted && zoom >= 14 ? 45 : 0) };
+let byFingers: (on: boolean) => void = () => {};
+fakeModule('map.ts', { map, engine, onTilted: (fn: typeof byFingers) => (byFingers = fn) });
+fakeModule('follow-cam.ts', { followCamOn: () => at.camera });
+const { in3D, set3D, start } = await loadMod('map13-camera.ts');
 start();
 const rest = async () => {
     on.get('moveend')!.forEach((fn) => fn({}));
@@ -81,5 +84,16 @@ test("a tilt that is asked for is kept, others' movements and the camera of a tr
   at.camera = true;
   map.easeTo({ zoom: 15 }, OURS);
   assert(!('pitch' in moved.at(-1)!.to));
+});
+test('fingers that lay the map flat turn 3D off, but not while a trip has the camera', () => {
+  reset(16, 45);
+  at.camera = true;
+  byFingers(false);
+  assert(in3D());
+  at.camera = false;
+  byFingers(false);
+  assert(!in3D());
+  byFingers(true);
+  assert(in3D());
 });
 finish('look_camera');

@@ -3,14 +3,18 @@ import table;
 
 struct Frame
 {
-    /// Points of the picture, and pixels a point.
+    /// Points of the picture.
     float2 size;
-    float ratio;
-    /// The distance from the eye to the middle, as `w` of the clip space has it.
-    float middle;
+    /// How strongly the relief is shaded.
+    float relief;
+    float pad;
     /// Pixels of the sprite and of the letters.
     float2 sprite;
     float2 letters;
+    /// The relief's shadow, light and steep ground.
+    float4 shadow;
+    float4 light;
+    float4 steep;
 };
 
 struct Tile
@@ -20,6 +24,9 @@ struct Tile
     float4 part;
     /// Points one unit of the tile takes in the middle of the picture.
     float points;
+    /// Pixels a point, and the distance from the eye to the middle as `w` of the clip space has it.
+    float ratio;
+    float middle;
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> frame;
@@ -74,7 +81,7 @@ GroundPixel groundVertex(GroundVertex v)
     {
         // (half a pixel more, for the edge: more points further away, where a point is smaller)
         float4 at = mul(tile.clip, float4(place, 0, 1));
-        float edge = 0.5 / frame.ratio * max(1, at.w / frame.middle);
+        float edge = 0.5 / tile.ratio * max(1, at.w / tile.middle);
         float wide = half + edge;
         // The offset moves along the line's own normal, which `across.y` gives the side of.
         float side = across.y < 0 ? -1 : 1;
@@ -201,4 +208,57 @@ PhotoPixel photoVertex(PhotoVertex v) {
 [shader("fragment")]
 float4 photoFragment(PhotoPixel p) : SV_Target {
     return photo.SampleLevel(smooth, p.uv, 0);
+}
+
+// ---------- The land ----------
+// Tilted over land with heights, the ground is first drawn flat into a picture of each of its cells, with the relief
+// between its areas and its lines, and the pictures are laid over the cells' meshes.
+[[vk::binding(0, 2)]] Texture2D<float4> laid;
+[[vk::binding(1, 2)]] SamplerState slanted;
+
+struct LandPixel {
+    float4 position : SV_Position;
+    [[vk::location(0)]] float2 uv;
+};
+
+[shader("vertex")]
+LandPixel landVertex([[vk::location(0)]] float3 place : PLACE) {
+    LandPixel p;
+    p.position = mul(tile.clip, float4(place, 1));
+    p.uv = place.xy;
+    return p;
+}
+
+[shader("fragment")]
+float4 landFragment(LandPixel p) : SV_Target {
+    return laid.Sample(slanted, p.uv);
+}
+
+[shader("vertex")]
+LandPixel shadeVertex(uint corner : SV_VertexID) {
+    float2 c = float2(float(corner & 1u), float(corner >> 1u));
+    LandPixel p;
+    p.position = float4(c.x * 2 - 1, 1 - c.y * 2, 0, 1);
+    p.uv = lerp(tile.part.xy, tile.part.zw, c);
+    return p;
+}
+
+static const float PI = 3.14159265;
+/// Where the light comes from, clockwise from the north.
+static const float LIGHT = 335.0 / 180.0 * PI;
+
+/// The relief as MapLibre shades it, `laid` being the slopes (src/land.rs).
+[shader("fragment")]
+float4 shadeFragment(LandPixel p) : SV_Target {
+    float2 rises = (laid.SampleLevel(slanted, p.uv, 0).rg - 0.5) * 8;
+    float slope = atan(1.25 * length(rises));
+    float aspect = rises.x != 0 ? atan2(rises.y, -rises.x) : PI / 2 * (rises.y > 0 ? 1 : -1);
+    float much = frame.relief, all = saturate(much * 2);
+    float base = 1.875 - much * 1.75;
+    float leans = abs(much - 0.5) < 0.001 ? slope : (pow(base, slope) - 1) / (pow(base, PI / 2) - 1) * PI / 2;
+    float4 steep = (1 - cos(leans)) * frame.steep * all;
+    float turned = (aspect + LIGHT + PI) / PI + 0.5;
+    float faces = abs(turned - floor(turned / 2) * 2 - 1);
+    float4 shade = lerp(frame.shadow, frame.light, faces) * sin(leans) * all;
+    return steep * (1 - shade.a) + shade;
 }

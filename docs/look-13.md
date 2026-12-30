@@ -111,20 +111,19 @@ The app's own sheet, engine and steps (`apps/web/src/app/sheet*.ts`) with anothe
 - **Followed**: the trip on one line at the top, below it what to do now, below that the whole journey, which goes along
   until a finger moves it and again half a minute later. The half sheet is the lowest (`trip-heights.ts`).
 - **The foot** (`trip-foot.ts`): one filled button with what to do next, the rest as round ones and under •••.
-- **On the map** (`apps/web/src/app/map13-route.ts`, see The map): rides without a dark outline, walks as grey dots, below the
+- **On the map** (drawn by the engine, see The map): rides without a dark outline, walks as grey dots, below the
   ground too (`xray.ts`); lines without a colour of their own are petrol (`lineColor`).
 - **Sizes** are the iPhone's: 54 px for the time, 40 px for the strip with its middle at 14, a line of 10 px.
 
 ## The map
 
-After the iPhone's map: whitish by day, grey-black by night, in 3D from the start. `map13.ts` starts it and gives the style its
-last touch (`finish`); without the switch none of the `map13-*.ts` files changes anything.
+After the iPhone's map: whitish by day, grey-black by night, in 3D from the start. `map13.ts` starts it; without the switch none of the `map13-*.ts` files changes anything.
 
 - **Ground** (`map13-ground.ts`): swisstopo's tiles in the iPhone's greys, its sizes for names and stops, the houses' soft shade.
   The shade is one layer with one strength (`line-layer-opacity`), and `evenShade()` takes the darkest of its lines where they
   meet; added up they made a grey star at each corner. By day all of it keeps 97 % of its light (`SUNLIT`), as the sun on level ground
   has it there, and rock, tunnels and borders are as quiet as in the iPhone's world (`WORLD`). Names are drawn with the device's own typeface (`ownNames`).
-- **Stops** are swisstopo's points. Of like-named ones within 250 m only one keeps its name (`map13-twins.ts`, a feature state, so no tile is made anew).
+- **Stops, pins, places and the journey's line** are drawn by the map's engine ([map-engine.md](map-engine.md#the-travellers-layer)), the same on every platform.
 - **Signs** (`map13-signs.ts`): places, stops, badges, platforms and pins, in the sizes of the iPhone's `MapDraw.swift`.
 - **The camera** (`map13-tilt.ts`, `map13-camera.ts`): `pitch: 0` in the app's code means "as the map lies": 45° from zoom 14, flat
   up to 11.5. `cameraForBounds` and `fitBounds` make room for the tilt and keep to what the sheet or the column leaves free.
@@ -134,7 +133,6 @@ last touch (`finish`); without the switch none of the `map13-*.ts` files changes
 - **Trees** (`map13-trees.ts`; `map13-tree-file.ts` is without the page): swisstopo's own trees as clay, loaded once the map and
   its first houses stand, fewer and simpler the further away. Not over the satellite map. Unlike the iPhone's, crowns are not moved out of houses.
 - **What is dug into the ground** (`map13-dug.ts`): underpasses, tunnel mouths, retaining walls and quays, from zoom 15.5 (docs/map-terrain.md).
-- **A journey** (`map13-route.ts`): the only drawing of it. No pin at the start while you stand within 60 m of it (`startPin`).
 - **Ski and bike add-ons** (`map13-sport.ts`): small white signs from zoom 13.2, no streets, at 0.35 to 0.45 while a journey lies over them.
   From 8.5 to 12.5 each area is one sign with its name, the larger first and 58 points apart (`areaSigns13`); a tap goes there.
 - **Keys and calm**: on the map the arrows move it, + and - zoom, Shift with the arrows turns and tilts. Scrolling sideways, two fingers

@@ -65,7 +65,11 @@ impl Camera {
 
     /// Points of the screen, and how far away it is (1: as the middle); `None` behind the eye.
     pub fn see(&self, clip: &DMat4, p: DVec2) -> Option<(DVec2, f64)> {
-        let at = *clip * ((p - self.middle) * self.world()).extend(0.).extend(1.);
+        self.on_screen(clip, ((p - self.middle) * self.world()).extend(0.))
+    }
+    /// The same of a point of the world round the middle, points.
+    pub fn on_screen(&self, clip: &DMat4, p: DVec3) -> Option<(DVec2, f64)> {
+        let at = *clip * p.extend(1.);
         let share = at.w / self.far();
         (share > 0.02)
             .then(|| (DVec2::new((at.x / at.w + 1.) / 2. * self.size.x, (1. - at.y / at.w) / 2. * self.size.y), share))
@@ -73,17 +77,17 @@ impl Camera {
 
     /// The place under a point of the screen; over the horizon `None`.
     pub fn place(&self, at: DVec2) -> Option<DVec2> {
-        self.ground(&self.clip().inverse(), at).map(|p| self.middle + p / self.world())
+        self.ground(&self.clip().inverse(), at, 0.).map(|p| self.middle + p / self.world())
     }
 
     /// The ground under a point of the screen, points of the world round the middle.
-    fn ground(&self, back: &DMat4, at: DVec2) -> Option<DVec2> {
+    fn ground(&self, back: &DMat4, at: DVec2, up: f64) -> Option<DVec2> {
         let on = |depth: f64| {
             let p = *back * DVec4::new(at.x / self.size.x * 2. - 1., 1. - at.y / self.size.y * 2., depth, 1.);
             p.truncate() / p.w
         };
         let (near, far) = (on(0.), on(0.9));
-        let t = near.z / (near.z - far.z);
+        let t = (near.z - up) / (near.z - far.z);
         (t > 0. && t.is_finite()).then(|| (near + (far - near) * t).truncate())
     }
 
@@ -94,12 +98,19 @@ impl Camera {
         }
     }
 
-    /// The corners of the ground in sight, at most `REACH` as far as the middle.
-    pub(crate) fn sight(&self) -> [DVec2; 4] {
+    /// Where it is looked from: points of the world round the middle.
+    pub fn eye(&self) -> DVec3 {
+        let (lean, turn, far) = (self.pitch.to_radians(), self.bearing.to_radians(), self.far());
+        (DVec2::new(-turn.sin(), turn.cos()) * far * lean.sin()).extend(far * lean.cos())
+    }
+
+    /// The corners of the ground in sight, at most `REACH` as far as the middle. - `up`: points above the plane
+    fn sight_at(&self, up: f64) -> [DVec2; 4] {
         let back = self.clip().inverse();
         let (w, h) = (self.size.x, self.size.y);
         // The first line from the top that still meets the ground near enough.
-        let near = |x: f64, y: f64| self.ground(&back, DVec2::new(x, y)).filter(|p| p.length() < self.far() * REACH);
+        let near =
+            |x: f64, y: f64| self.ground(&back, DVec2::new(x, y), up).filter(|p| p.length() < self.far() * REACH);
         let (mut low, mut high) = (0., h);
         let top = if near(0., 0.).is_some() && near(w, 0.).is_some() {
             0.
@@ -115,23 +126,29 @@ impl Camera {
             high
         };
         [(0., top), (w, top), (w, h), (0., h)]
-            .map(|(x, y)| self.middle + self.ground(&back, DVec2::new(x, y)).unwrap_or_default() / self.world())
+            .map(|(x, y)| self.middle + self.ground(&back, DVec2::new(x, y), up).unwrap_or_default() / self.world())
+    }
+
+    pub fn sight(&self) -> [DVec2; 4] {
+        self.sight_at(0.)
     }
 
     /// The tiles in sight, the nearest to the middle first: as deep as the zoom says, less far away.
     pub fn tiles(&self, deepest: u8) -> Vec<TileId> {
-        let sight = self.sight();
+        self.tiles_between(deepest, [0.; 2])
+    }
+    /// The same where the ground lies between two heights, points above the plane.
+    pub fn tiles_between(&self, deepest: u8, heights: [f64; 2]) -> Vec<TileId> {
+        let mut sights = vec![self.sight_at(0.)];
+        sights.extend(heights.into_iter().filter(|h| *h != 0.).map(|h| self.sight_at(h)));
         let wanted = self.zoom.floor().clamp(0., f64::from(deepest)) as u8;
-        // (the eye: over the ground that far behind the middle)
-        let lean = self.pitch.to_radians();
         let far = self.far() / self.world();
-        let turn = self.bearing.to_radians();
-        let eye = (self.middle - DVec2::new(turn.sin(), -turn.cos()) * far * lean.sin()).extend(far * lean.cos());
+        let eye = self.eye() / self.world() + self.middle.extend(0.);
         let mut out = vec![];
         let mut open = vec![TileId { z: 0, x: 0, y: 0 }];
         while let Some(t) = open.pop() {
             let (low, side) = t.square();
-            if !meets(&sight, low, side) {
+            if !sights.iter().any(|s| meets(s, low, side)) {
                 continue;
             }
             let near = DVec2::new(eye.x.clamp(low.x, low.x + side), eye.y.clamp(low.y, low.y + side)).extend(0.);
@@ -150,14 +167,6 @@ impl Camera {
         };
         out.sort_by(|a, b| from_middle(a).total_cmp(&from_middle(b)));
         out
-    }
-
-    /// A tile's units in the clip space.
-    pub fn tile(&self, clip: &DMat4, t: TileId) -> DMat4 {
-        let (low, side) = t.square();
-        let at = (low - self.middle) * self.world();
-        let scale = side * self.world() / f64::from(crate::tile::EXTENT);
-        *clip * DMat4::from_translation(at.extend(0.)) * DMat4::from_scale(DVec3::new(scale, scale, 1.))
     }
 }
 /// How far away ground is drawn, in distances to the middle.
@@ -181,6 +190,11 @@ impl TileId {
     }
     pub fn parent(self) -> Option<Self> {
         Some(Self { z: self.z.checked_sub(1)?, x: self.x / 2, y: self.y / 2 })
+    }
+    /// Itself, or what it is a part of at a level.
+    pub fn up_to(self, level: u8) -> Self {
+        let up = self.z.saturating_sub(level);
+        Self { z: self.z - up, x: self.x >> up, y: self.y >> up }
     }
     pub fn is_in(self, o: Self) -> bool {
         self.z >= o.z && (self.x >> (self.z - o.z), self.y >> (self.z - o.z)) == (o.x, o.y)

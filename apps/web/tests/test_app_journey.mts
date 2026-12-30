@@ -2458,6 +2458,7 @@ async function withMapStart(early: Promise<unknown>, fn: (r: ReturnType<typeof r
         withMocks(
           stubsFor('overlays.ts', {
             'map.ts': {
+              engine: { setStyle: nothing },
               map: {
                 setStyle: (s: { name: string; state: object }, o: { diff: boolean }) =>
                   rig.drawn.push([s.name, 'transit' in s.state, o.diff]),
@@ -2470,7 +2471,6 @@ async function withMapStart(early: Promise<unknown>, fn: (r: ReturnType<typeof r
               STYLES: { light: null, dark: null },
               STYLE_URL: 'map',
               SATELLITE_STYLE_URL: 'satellite',
-              makeDarkStyle: () => style('dark'),
             },
             'tilejson.ts': {
               fetchStyleWithTiles: (url: string) => {

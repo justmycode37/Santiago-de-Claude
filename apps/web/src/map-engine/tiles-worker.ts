@@ -24,7 +24,7 @@ async function take(ask: WorkerAsk): Promise<void> {
     tiles = new (await program!).WebTiles(ask.style);
   } else {
     const { stamp, z, x, y, files } = ask.job,
-      parts = tiles?.build(z, x, y, files, ask.job.photo);
+      parts = tiles?.build(z, x, y, files, ask.job.what);
     scope.postMessage(
       { job: { stamp, z, x, y }, parts },
       (parts ?? []).map((p) => p.buffer),

@@ -816,6 +816,7 @@ await testAsync('dev server safety & bundle MapLibre hash sensitivity', async ()
         new Map(),
         {
           lines: 'l.js',
+          tiles: 't.js',
           buildings: 'b.js',
           models: 'm.js',
           levels: 'v.js',

@@ -1,6 +1,7 @@
 //! The map for the browser: a canvas, and a worker that builds the tiles (apps/web/src/map-engine).
 use crate::build::Built;
 use crate::camera::{lon_lat, mercator, Camera, TileId};
+use crate::gpu::Gpu;
 use crate::map::{Answer, Ask, Job, Map};
 use crate::screen::Screen;
 use crate::style::Style;
@@ -14,7 +15,17 @@ use wasm_bindgen::prelude::*;
 pub struct WebMap {
     map: Map,
     screen: Screen,
+    /// The signs, over what the page draws on the ground.
+    upper: Option<Screen>,
     now: f64,
+}
+
+async fn show(canvas: web_sys::HtmlCanvasElement, size: [u32; 2], clear: bool) -> Result<(Screen, Gpu), String> {
+    let mut how = wgpu::InstanceDescriptor::new_without_display_handle();
+    how.backends = wgpu::Backends::GL;
+    let instance = wgpu::Instance::new(how);
+    let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(|e| e.to_string())?;
+    Screen::new(&instance, surface, size, clear).await
 }
 
 fn thing(fields: &[(&str, JsValue)]) -> JsValue {
@@ -29,20 +40,18 @@ fn thing(fields: &[(&str, JsValue)]) -> JsValue {
 #[wasm_bindgen]
 impl WebMap {
     /// - `ratio`: pixels a point; `width` and `height` are points
+    /// - `upper`: a second canvas, for the signs
     pub async fn start(
         canvas: web_sys::HtmlCanvasElement,
+        upper: Option<web_sys::HtmlCanvasElement>,
         style: String,
         camera: Vec<f64>,
         width: f64,
         height: f64,
         ratio: f64,
     ) -> Result<WebMap, JsValue> {
-        let mut how = wgpu::InstanceDescriptor::new_without_display_handle();
-        how.backends = wgpu::Backends::GL;
-        let instance = wgpu::Instance::new(how);
-        let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(|e| e.to_string())?;
         let size = [width, height].map(|v| (v * ratio).round() as u32);
-        let (screen, gpu) = Screen::new(&instance, surface, size).await?;
+        let (screen, gpu) = show(canvas, size, false).await?;
         let mut at = Camera {
             middle: DVec2::ZERO,
             zoom: 0.,
@@ -52,8 +61,16 @@ impl WebMap {
             covered: [0.; 4],
         };
         lay(&mut at, &camera);
-        let map = Map::new(&style, at, ratio, gpu).map_err(|e| format!("{e:?}"))?;
-        Ok(Self { map, screen, now: 0. })
+        let mut map = Map::new(&style, at, ratio, gpu).map_err(|e| format!("{e:?}"))?;
+        let upper = match upper {
+            Some(canvas) => {
+                let (screen, gpu) = show(canvas, size, true).await?;
+                map.set_upper(Some(gpu));
+                Some(screen)
+            }
+            None => None,
+        };
+        Ok(Self { map, screen, upper, now: 0. })
     }
 
     pub fn update(&mut self, channel: &str, json: &str) -> bool {
@@ -65,7 +82,11 @@ impl WebMap {
 
     pub fn resize(&mut self, width: f64, height: f64, ratio: f64) {
         self.map.resize(width, height, ratio);
-        self.screen.resize([width, height].map(|v| (v * ratio).round() as u32));
+        let size = [width, height].map(|v| (v * ratio).round() as u32);
+        self.screen.resize(size);
+        if let Some(upper) = &mut self.upper {
+            upper.resize(size);
+        }
     }
     pub fn style(&mut self, style: &str) -> Result<(), JsValue> {
         Ok(self.map.set_style(style).map_err(|e| format!("{e:?}"))?)
@@ -75,7 +96,14 @@ impl WebMap {
     pub fn frame(&mut self, now: f64) -> bool {
         self.now = now;
         let moves = self.map.step(now);
-        self.screen.draw(&mut self.map) || moves
+        let moves = self.screen.draw(|to, size| self.map.draw(to, size)) || moves;
+        if let Some(upper) = &mut self.upper {
+            upper.draw(|to, size| {
+                self.map.draw_upper(to, size);
+                false
+            });
+        }
+        moves
     }
 
     /// `{id, address}`: to be fetched; without an address: nobody waits for it any more.
@@ -98,13 +126,13 @@ impl WebMap {
 
     /// `{stamp, z, x, y, files}` for the worker (`WebTiles::build`), whose answer comes back in `built`.
     pub fn job(&mut self) -> Option<Object> {
-        let Job { stamp, id, files, photo, .. } = self.map.job()?;
+        let Job { stamp, id, files, what, .. } = self.map.job()?;
         let files: Array =
             files.iter().map(|f| f.as_ref().map_or(JsValue::NULL, |f| Uint8Array::from(&f[..]).into())).collect();
         let numbers = [("stamp", stamp), ("z", id.z.into()), ("x", id.x), ("y", id.y)];
         let mut fields: Vec<(&str, JsValue)> = numbers.map(|(k, v)| (k, v.into())).into();
         fields.push(("files", files.into()));
-        fields.push(("photo", photo.into()));
+        fields.push(("what", (what as u8).into()));
         Some(thing(&fields).unchecked_into())
     }
     #[allow(clippy::too_many_arguments)] // (what crosses to the worker and back is numbers and bytes)
@@ -125,10 +153,16 @@ impl WebMap {
             _ => m.touch.cancel(),
         }
     }
-    pub fn wheel(&mut self, x: f64, y: f64, by: f64) {
-        self.map.touch.wheel(&self.map.camera, DVec2::new(x, y), by);
+    /// - `turns`: a trackpad's swipe, which sideways turns the map
+    #[allow(clippy::too_many_arguments)]
+    pub fn wheel(&mut self, x: f64, y: f64, dx: f64, dy: f64, now: f64, turns: bool) {
+        self.map.touch.wheel(&self.map.camera, DVec2::new(x, y), DVec2::new(dx, dy), turns, now);
     }
 
+    /// Metres above the sea of the ground the camera turns about; 0 while the map is flat.
+    pub fn elevation(&self) -> f64 {
+        self.map.elevation()
+    }
     /// Longitude, latitude, zoom, bearing, pitch.
     pub fn camera(&self) -> Vec<f64> {
         let c = &self.map.camera;
@@ -144,6 +178,10 @@ impl WebMap {
     }
     pub fn tilt(&mut self, on: bool) {
         self.map.touch.set_tilt(on.then(Tilt::default));
+    }
+    /// The pitch the map was chosen to have at a zoom.
+    pub fn lies(&self, zoom: f64) -> f64 {
+        self.map.touch.lies(zoom)
     }
     pub fn calm(&mut self, calm: bool) {
         self.map.touch.calm = calm;
@@ -187,9 +225,9 @@ impl WebTiles {
         Ok(Self(Arc::new(Style::read(style).map_err(|e| format!("{e:?}"))?)))
     }
     /// Three packed parts, for `WebMap::built`.
-    pub fn build(&self, z: u8, x: u32, y: u32, files: Array, photo: bool) -> Array {
+    pub fn build(&self, z: u8, x: u32, y: u32, files: Array, what: u8) -> Array {
         let files = files.iter().map(|f| f.dyn_ref::<Uint8Array>().map(Uint8Array::to_vec)).collect();
-        let job = Job { style: self.0.clone(), stamp: 0, id: TileId { z, x, y }, files, photo };
+        let job = Job { style: self.0.clone(), stamp: 0, id: TileId { z, x, y }, files, what: what.into() };
         job.run().pack().iter().map(|p| JsValue::from(Uint8Array::from(&p[..]))).collect()
     }
 }

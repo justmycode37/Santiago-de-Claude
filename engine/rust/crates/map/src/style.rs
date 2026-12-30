@@ -4,6 +4,8 @@ use crate::rule::{Rule, Unknown, Value};
 use serde_json::Value as Json;
 
 pub struct Style {
+    /// The first layer that lies over the land's relief.
+    pub relief: usize,
     pub photos: Option<crate::photo::Photos>,
     pub layers: Vec<Layer>,
     pub sources: Vec<Source>,
@@ -192,6 +194,7 @@ impl Style {
             });
         }
         let mut out = Self {
+            relief: usize::MAX,
             photos,
             layers: vec![],
             sources,
@@ -201,6 +204,9 @@ impl Style {
         };
         for l in d.get("layers").and_then(Json::as_array).into_iter().flatten() {
             let name = text(l, "id");
+            if name == "landuse_outline" {
+                out.relief = out.layers.len();
+            }
             out.layer(l, &name).map_err(|e| Unknown(format!("{name}: {}", e.0)))?;
         }
         Ok(out)

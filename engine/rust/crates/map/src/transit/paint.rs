@@ -20,7 +20,8 @@ pub(super) fn disc(f: &mut Frame<'_>, p: DVec2, r: f64, c: Colour) {
     plate(f, p, DVec2::splat(r), r, c);
 }
 fn plate(f: &mut Frame<'_>, p: DVec2, half: DVec2, r: f64, c: Colour) {
-    let mut prev = p + half.with_y(half.y - r);
+    // (from the end of the last corner: the right side is a part of the outline too)
+    let mut prev = p + half.with_y(r - half.y);
     let steps = if r <= 3. { 3 } else { 5 };
     for (i, d) in [DVec2::ONE, DVec2::new(-1., 1.), DVec2::NEG_ONE, DVec2::new(1., -1.)].iter().enumerate() {
         let corner = p + *d * (half - r);
@@ -425,7 +426,7 @@ impl<'a> Scene<'a> {
                         hit.label = Some(label);
                     }
                     if m.rail {
-                        f.scene.stations.push(label.0);
+                        f.reserve_first(label.0.map(|x| x as f32));
                     }
                     taken.push(label);
                     next.insert(id, i);
