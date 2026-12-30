@@ -17,6 +17,7 @@ zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
 zune-core = "0.5"
 image-webp = "0.2"
 png = "0.18"
+prost = { version = "0.14", default-features = false, features = ["derive", "std"] }
 rustc-hash.workspace = true
 serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true

@@ -7,7 +7,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Which frames MapLibre has to draw, and which are the kept picture with the glass over it. */
+/** Which frames MapLibre has to draw, and which are the kept picture with the signs and the glass over it. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class MapReplayTest {
@@ -83,6 +83,7 @@ class MapReplayTest {
         val values = DoubleArray(MapLayerFrame.SIZE).also { it[4] = zoom }
         midFrame?.invoke()
         mark.call("onRender", values)
+        replay.signs?.call("onRender", values)
         glass.call("onRender", values)
     }
 
@@ -119,6 +120,28 @@ class MapReplayTest {
             replay.glassChanged()
             assertEquals(again, draw())
         }
+    }
+
+    @Test
+    fun vehiclesOnAStillMapAreDrawnOverTheCopyAndUnderTheGlass() {
+        val told = ArrayList<Int>()
+        var signsPicture = 1
+        replay.signs = layer("signs")
+        replay.signsPicture = { signsPicture }
+        replay.ground = GlassGround { told += it }
+        replay.signsChanged()
+        assertEquals(listOf("map", "take", "signs@16.0", "glass@16.0"), draw())
+        repeat(3) {
+            now += 33
+            signsPicture++
+            replay.signsChanged()
+            assertEquals(listOf("signs@16.0", "glass@16.0"), draw())
+        }
+        // What the glass blurs has changed each time, and does not when only the glass itself does.
+        assertEquals(3, told.toSet().size)
+        replay.glassChanged()
+        draw()
+        assertEquals(told[2], told[3])
     }
 
     @Test

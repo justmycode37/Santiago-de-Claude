@@ -20,12 +20,17 @@ fn frame(layer: &mut Transit, z: f64, now: f64) -> (usize, bool) {
     (scene.below.len() + scene.quads.len() + scene.top.len(), animate)
 }
 fn picture(layer: &mut Transit, camera: &Camera, now: f64) -> (crate::layers::Scene, bool) {
+    touched(layer, camera, now, None)
+}
+fn touched(layer: &mut Transit, camera: &Camera, now: f64, finger: Option<DVec2>) -> (crate::layers::Scene, bool) {
     let mut scene = crate::layers::Scene::default();
     let animate = layer.draw(&mut Frame {
         camera,
         eye: Eye::new(camera, None),
         below: false,
         now,
+        calm: false,
+        finger,
         dark: false,
         ratio: 2.,
         letters: &mut Letters::new(),
@@ -50,7 +55,10 @@ fn platform_file_uses_original_edge_indices_and_holds_detail() {
     assert_eq!(frame(&mut t, 8., 0.), (0, false));
     frame(&mut t, 12., 1.);
     assert!(t.hits.iter().any(|h| h.name == "Bern" && h.edge.is_none()));
+    update(&mut t, json!({"words":{"platform":"Gleis"}}));
     frame(&mut t, 17., 2.);
+    let platform = t.hits.iter().find(|h| h.name == "Bern" && !h.platform.is_empty()).unwrap();
+    assert_eq!(platform.spoken, format!("Bern, Gleis {}", platform.platform));
     let station = t.stops.iter().find(|s| s.name == "Bern").unwrap();
     assert!(t.hits.iter().any(|h| h.id == station.id && h.edge.is_some_and(|i| station.edges[i].0 == h.at)));
     frame(&mut t, 16.95, 3.);
@@ -82,7 +90,7 @@ fn progress_changes_names_and_platform_without_replacing_the_line() {
     update(
         &mut t,
         json!({"route":[{"kind":"ride","step":0,"calls":[
-        {"at":[7.438,46.948],"id":"a","name":"Bern, A","platform":"6","noun":"Gleis"},
+        {"at":[7.438,46.948],"id":"a","name":"Bern, A","platform":"6"},
         {"at":[7.44,46.948],"id":"b","name":"Bern, B"},
         {"at":[7.442,46.948],"id":"c","name":"Bern, C"}]}]}),
     );
@@ -115,41 +123,74 @@ fn visible_walk_work_is_bounded_at_street_level() {
     assert!((2..10000).contains(&quads));
     assert!(!again);
 }
-#[test]
-fn a_tunnel_fades_from_its_portal_and_keeps_its_length() {
-    let a = [7.43, 46.948];
-    let b = [7.44, 46.948];
-    let c = [7.45, 46.948];
-    let route = |portal: bool| {
-        let mut t = Transit::default();
-        update(
-            &mut t,
-            json!({"route":[{"kind":"ride","path":[a,b,c],"color":0xaa0000,"rail":[
-                {"path":[a,b],"portal":portal},{"path":[b,c],"under":true}]}]}),
-        );
-        t.route.deep(0)
-    };
-    // The way in has eight short steps; without a known portal it is one pale stretch.
-    assert_eq!(route(false), [0., 1.]);
-    let deep = route(true);
-    assert_eq!(deep.len(), 10);
-    assert!(deep.windows(2).all(|d| d[0] <= d[1]) && deep[1] < 0.05 && deep[9] == 1.);
+fn bored(path: &[Point], tunnels: &[(f64, f64)]) -> Vec<f64> {
+    let leg = Leg { kind: "ride".into(), path: path.to_vec(), tunnels: tunnels.to_vec(), ..Leg::default() };
+    Route::build(vec![leg]).deep(0)
 }
 #[test]
-fn tunnels_in_shares_of_the_way_are_cut_at_their_mouths() {
-    let route = |tunnels: Value| {
-        let mut t = Transit::default();
-        let path = json!([[7.43, 46.948], [7.44, 46.948], [7.45, 46.948]]);
-        update(&mut t, json!({"route":[{"kind":"ride","path":path,"tunnels":tunnels}]}));
-        t.route.deep(0)
-    };
-    assert_eq!(route(json!([])), [0., 0.]);
+fn a_tunnel_fades_from_its_mouths_and_keeps_its_length() {
+    let path = [[7.43, 46.948], [7.44, 46.948], [7.45, 46.948]];
+    assert_eq!(bored(&path, &[]), [0., 0.]);
     // From end to end no mouth is seen.
-    assert_eq!(route(json!([[0, 1]])), [1., 1.]);
-    let deep = route(json!([[0.25, 0.75]]));
+    assert_eq!(bored(&path, &[(0., 1.)]), [1., 1.]);
+    // The way in has eight short steps.
+    let deep = bored(&path, &[(0.5, 1.)]);
+    assert!(deep.len() >= 10 && deep.windows(2).all(|d| d[0] <= d[1]));
+    assert!(deep[2] < 0.1 && deep.last() == Some(&1.));
+    let deep = bored(&path, &[(0.25, 0.75)]);
     assert_eq!((deep[0], *deep.last().unwrap()), (0., 0.));
     assert!(deep.contains(&1.) && deep.iter().any(|&d| d > 0. && d < 0.05));
-    assert_eq!(route(json!([[0.5, 1]])).last(), Some(&1.));
+}
+/// So many metres to the east and the north of Bern.
+fn off(east: f64, north: f64) -> Point {
+    [7.44 + east / (111_195. * 46.948f64.to_radians().cos()), 46.948 + north / 111_195.]
+}
+#[test]
+fn a_ride_knows_its_tunnels() {
+    use kante_line::LineMode::{Bus, Train, Tram};
+    let at = |m: f64| off(m, 0.);
+    // Under two hills with a gap of a few metres between, and once under a road, which does not count.
+    let rails =
+        Rails::new(&[vec![at(500.), at(1000.)], vec![at(1020.), at(1500.)], vec![at(3000.), at(3020.)]], &[], &[]);
+    let way = [at(0.), at(1700.), at(4000.)];
+    let found = rails.tunnels(&way, Train);
+    assert!(found.len() == 1 && (found[0].0 * 4000. - 500.).abs() < 31. && (found[0].1 * 4000. - 1500.).abs() < 31.);
+    assert!(rails.tunnels(&way, Bus).is_empty() && rails.tunnels(&way, Tram).is_empty());
+    assert!(rails.tunnels(&way[..1], Train).is_empty() && rails.tunnels(&[at(5.), at(5.)], Train).is_empty());
+    // Another track beside it, one that crosses above, and a tram's in the street.
+    let rails = Rails::new(&[vec![at(0.), at(500.)]], &[vec![off(0., 300.), off(500., 300.)]], &[]);
+    assert!(!rails.tunnels(&[off(500., 2.), off(0., 2.)], Train).is_empty());
+    assert!(rails.tunnels(&[off(0., 8.), off(500., 8.)], Train).is_empty());
+    assert!(rails.tunnels(&[off(200., -100.), off(200., 100.)], Train).is_empty());
+    assert!(rails.tunnels(&[off(0., 300.), off(500., 300.)], Train).is_empty());
+    assert!(!rails.tunnels(&[off(0., 300.), off(500., 300.)], Tram).is_empty());
+    // A track in the open over a tunnel: whose way it is shows over the whole stretch, not where the two cross.
+    let above = [off(200., -6.), at(500.), off(800., 6.)];
+    let rails = Rails::new(&[vec![at(0.), at(1000.)]], &[], &[above.to_vec()]);
+    assert!(rails.tunnels(&above, Train).is_empty());
+    assert_eq!(rails.tunnels(&[at(200.), at(800.)], Train), [(0., 1.)]);
+}
+#[test]
+fn trains_in_the_open_over_a_tunnel_are_not_in_it() {
+    let found = |way: &str| Rails::all().tunnels(&trip::decode(way, 1e5), kante_line::LineMode::Train);
+    // The S18 at Stadelhofen, trains into the hall of Zürich HB, the IC5 and the IR35 at Aarau.
+    for way in [
+        "sua`Hshfs@q@fAe@dAWx@a@zBSv@mC`J",
+        "osd`Hogbs@oBvKa@xAeArC[lAa@zB",
+        "osd`Hogbs@oBvKYfAq@lBq@nC_@rB",
+        "ate`H_d~o@zA`Fn@fBz@|B~AvDpBzD",
+        "ete`Hed~o@~AfFjBdFl@zAp@zA|BlE",
+    ] {
+        assert!(found(way).is_empty(), "{way}");
+    }
+    // The S6 at Stadelhofen, the IC5 at Zürich HB, the IC6 at Frutigen.
+    for way in [
+        "}ra`Heffs@_@R_Av@}@fA}@|Ao@~AaB`G]vAaArFgAnHUnA]pA_@hAc@bAc@z@",
+        "m}d`Hccas@j@oCjHaa@",
+        "yvh{G_bum@k@Msp@{M_GyA}FeBcC{@",
+    ] {
+        assert!(!found(way).is_empty(), "{way}");
+    }
 }
 #[test]
 fn boards_and_stairs_are_read_aloud_but_only_boards_are_tapped() {
@@ -158,13 +199,16 @@ fn boards_and_stairs_are_read_aloud_but_only_boards_are_tapped() {
     update(
         &mut t,
         json!({"route":[
-        {"kind":"walk","path":[[7.4395, 46.948], at],"changes":[{"at":[7.4398, 46.948],"from":0,"to":-1,"way":"stairs","spoken":"Stairs down"}]},
+        {"kind":"walk","path":[[7.4395, 46.948], at],"changes":[{"at":[7.4398, 46.948],"from":0,"to":-1,"way":"stairs"}]},
         {"kind":"ride","step":1,"path":[at, [7.45, 46.948]],"calls":[
-            {"at":at,"id":"a","name":"A","platform":"7","noun":"Platform"},{"at":[7.45, 46.948],"id":"b","name":"B"}]}]}),
+            {"at":at,"id":"a","name":"A","platform":"7","noun":"bay"},{"at":[7.45, 46.948],"id":"b","name":"B"}]}]}),
     );
     frame(&mut t, 17., 0.);
-    assert!(t.hits.iter().any(|h| h.kind == "call" && h.spoken == "Platform 7"));
-    let stairs = t.hits.iter().find(|h| h.spoken == "Stairs down").unwrap();
+    assert!(t.hits.iter().any(|h| h.kind == "call" && h.spoken == "7") && t.hits.iter().all(|h| h.kind != "change"));
+    update(&mut t, json!({"words":{"bay":"Bay","stairs":"Stairs","down":"{way} down to level {level}"}}));
+    frame(&mut t, 17., 0.);
+    assert!(t.hits.iter().any(|h| h.kind == "call" && h.spoken == "Bay 7"));
+    let stairs = t.hits.iter().find(|h| h.spoken == "Stairs down to level −1").unwrap();
     assert!(t.hit(stairs.rect.center()).is_none_or(|h| !h.contains("change")));
 }
 #[test]
@@ -214,7 +258,7 @@ fn a_sign_is_a_name_or_a_drawing() {
 fn a_stair_is_as_steep_as_a_real_one_and_flat_from_above() {
     let mut t = Transit::default();
     let path = json!([[7.439, 46.948], [7.44, 46.948], [7.441, 46.948]]);
-    update(&mut t, json!({"route":[{"kind":"walk","path":path,"levels":[0, -1, -1],"heights":[0, -4.5, -4.5]}]}));
+    update(&mut t, json!({"route":[{"kind":"walk","path":path,"levels":[0, -1, -1],"storeys":[]}]}));
     let line = t.route.line(0);
     assert_eq!(line.len(), 5);
     let metre = 1. / (40_075_016.7 * 46.948f64.to_radians().cos());
@@ -244,7 +288,6 @@ fn lines_lie_on_the_ground_and_marks_stand_over_it() {
         json!({"route":[{"step":0,"kind":"ride","path":[[7.438,46.948],[7.442,46.948]],
             "calls":[{"at":[7.439,46.948],"name":"Bern","id":"1"},{"at":[7.441,46.948],"name":"Thun","id":"2"}]}]}),
     );
-    update(&mut t, json!({"quiet":true}));
     update(&mut t, json!({"cover":{"at":[[7.44,46.948]],"side":24}}));
     let c = Camera {
         middle: world([7.44, 46.948]),
@@ -357,4 +400,275 @@ fn a_station_that_opens_nothing_leaves_the_tap_to_what_lies_there() {
     frame(&mut t, 17., 2.);
     let i = t.hits.iter().position(|h| h.edge.is_some()).unwrap();
     assert_eq!(tap(&t, i).unwrap()["station"], false);
+}
+
+/// The fields of a record on the wire that are records or texts themselves.
+fn fields(mut b: &[u8]) -> Vec<(u64, &[u8])> {
+    let mut out = vec![];
+    while !b.is_empty() {
+        let mut varint = || {
+            let n = b.iter().position(|b| b & 128 == 0).unwrap();
+            let v = b[..=n].iter().rev().fold(0u64, |v, b| v << 7 | u64::from(b & 127));
+            b = &b[n + 1..];
+            v
+        };
+        let tag = varint();
+        let long = match tag & 7 {
+            0 => (varint(), 0).1,
+            1 => 8,
+            5 => 4,
+            _ => varint() as usize,
+        };
+        if tag & 7 == 2 {
+            out.push((tag >> 3, &b[..long]));
+        }
+        b = &b[long..];
+    }
+    out
+}
+fn legs(route: Value) -> Vec<Leg> {
+    let Update::Route(told) = serde_json::from_value(json!({ "route": route })).unwrap() else { panic!() };
+    let mut legs = told.legs();
+    Known::default().of(Rails::all(), &mut legs);
+    legs
+}
+/// What of a journey is seen: a line each, whether the vehicle goes on as another trip or not, the metres of its
+/// tunnels and its stops.
+fn seen(route: Value) -> Vec<(String, Vec<(f64, f64)>, Vec<Point>)> {
+    let mut out = vec![];
+    let mut rides = vec![];
+    let legs = legs(route);
+    for l in &legs {
+        if l.kind == "walk" {
+            let last = l.path.len() - 1;
+            let changes: Vec<_> = l.changes.iter().map(|c| (c.at, c.from, c.to, &c.way)).collect();
+            let levels: Vec<_> = l.levels.iter().map(|l| (l.unwrap_or(0.) * 1000.).round()).collect();
+            let ends = (l.approx_start.unwrap_or(0), l.approx_end.unwrap_or(last));
+            let said = format!("{last} {} {ends:?} {levels:?} {:?} {changes:?} {:?}", l.approx, l.covered, l.door);
+            out.push((said, vec![], vec![]));
+            continue;
+        }
+        rides.push(l);
+        if l.goes_on {
+            continue;
+        }
+        let color = rides[0].color.unwrap();
+        assert!(rides.iter().all(|r| r.color == Some(color)));
+        let mut calls: Vec<String> = vec![];
+        let mut at = vec![];
+        let mut tunnels: Vec<(f64, f64)> = vec![];
+        let mut start = 0.;
+        for r in &rides {
+            for c in &r.calls {
+                let call = format!("{} {} {:?}", c.id, c.name, c.noun);
+                if calls.last() != Some(&call) {
+                    calls.push(call);
+                    at.push(c.at);
+                }
+            }
+            let long = route::distances(&r.path, 0.).last().unwrap() * 1000.;
+            tunnels.extend(r.tunnels.iter().map(|t| (start + t.0 * long, start + t.1 * long)));
+            start += long;
+        }
+        // (one that goes from trip to trip is one)
+        let mut joined: Vec<(f64, f64)> = vec![];
+        for t in tunnels {
+            match joined.last_mut() {
+                Some(l) if t.0 - l.1 < 1. => l.1 = t.1,
+                _ => joined.push(t),
+            }
+        }
+        let on = &rides[0].calls[0].platform;
+        out.push((format!("{color:06x} {on} {calls:?}"), joined, at));
+        rides.clear();
+    }
+    out
+}
+#[test]
+fn every_app_tells_the_same_journey() {
+    let mut bored = 0;
+    let shared = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../shared");
+    for name in ["stay-on-board", "walk-then-three-changes", "long-walk-at-end"] {
+        let answer = std::fs::read(format!("{shared}/example-trips/{name}/answer-1.bin")).unwrap();
+        let journey = fields(&answer).into_iter().find(|f| f.0 == 3).unwrap().1;
+        // Android hands on the whole (TransitLayer.kt, `routeShapes`).
+        let android = seen(json!({"journey": STANDARD.encode(journey)}));
+        // The iPhone its parts, where a vehicle that goes on as another trip is one ride (TransitLeg.swift).
+        let mut ios: Vec<Value> = vec![];
+        for (step, (_, part)) in fields(journey).into_iter().filter(|f| f.0 == 8).enumerate() {
+            let (kind, record) = fields(part)[0];
+            let base = STANDARD.encode(record);
+            if kind == 2 {
+                ios.push(json!({"step": step, "kind": "walk", "walk": base, "raised": [], "waiting": false}));
+                continue;
+            }
+            let inside = fields(record);
+            let of = |n| inside.iter().filter(move |f| f.0 == n).map(|f| json!(STANDARD.encode(f.1)));
+            let calls: Vec<_> = of(6).chain(of(8)).chain(of(7)).collect();
+            match ios.last_mut() {
+                Some(l) if l["kind"] == "ride" => {
+                    l["ride"]["legs"].as_array_mut().unwrap().push(json!(base));
+                    l["ride"]["stops"].as_array_mut().unwrap().extend(calls.into_iter().skip(1));
+                }
+                _ => ios.push(json!({"step": step, "kind": "ride", "ride": {"legs": [base], "stops": calls}})),
+            }
+        }
+        let web = std::fs::read_to_string(format!("{shared}/fixtures/map-routes/{name}.json")).unwrap();
+        let web: Value = serde_json::from_str(&web).unwrap();
+        assert!(android.len() > 2 && !android[1].0.contains("[]"), "{name}: {android:#?}");
+        bored += android.iter().map(|a| a.1.len()).sum::<usize>();
+        for (app, told) in [("ios", json!(ios)), ("web", web["route"].clone())] {
+            let told = seen(told);
+            assert_eq!(told.len(), android.len());
+            for (a, b) in told.iter().zip(&android) {
+                assert_eq!(a.0, b.0, "{name}, {app}");
+                // (looked for every 30 m, from where the line begins: the website's at the platform)
+                let near = |(s, t): (&(f64, f64), &(f64, f64))| (s.0 - t.0).abs() < 45. && (s.1 - t.1).abs() < 45.;
+                assert!(a.2.iter().zip(&b.2).all(|(a, b)| metres(*a, *b) < 1.), "{name}, {app}: {a:?} {b:?}");
+                assert!(a.1.len() == b.1.len() && a.1.iter().zip(&b.1).all(near), "{name}, {app}: {a:?} {b:?}");
+            }
+        }
+    }
+    assert!(bored > 6);
+}
+
+#[test]
+fn a_ride_is_read_from_its_record() {
+    let stop = |id: &str, lon: f64, label: &str| {
+        let pos = json!({"lonE7": (lon * 1e7) as i64, "latE7": 469_480_000});
+        json!({"quay":{"stationId":id,"stationName":id,"label":label,"pos":pos}})
+    };
+    let boat = json!({"name":"1","category":"BAT","mode":5});
+    let mut skipped = stop("b", 7.442, "");
+    skipped["skipped"] = true.into();
+    let first = json!({"line":boat,"from":stop("a", 7.44, "7AB"),"intermediate":[skipped, stop("c", 7.443, "")],
+        "to":stop("d", 7.444, ""),"path":"!","geometry":"_e_o"});
+    let next = json!({"line":{"name":"2","category":"T","mode":2},"from":stop("d", 7.444, ""),
+        "to":stop("e", 7.446, "H2"),"stayOnBoard":true});
+    // A way that breaks off is none: it goes through the stops, of which one is left out.
+    let [ride] = &legs(json!([{"ride":{"legs":[first],"stops":[]}}]))[..] else { panic!() };
+    assert_eq!((ride.kind.as_str(), ride.path.len(), ride.calls.len()), ("ride", 3, 3));
+    assert_eq!((ride.calls[0].platform.as_str(), ride.calls[0].noun, ride.mode), ("7", route::Noun::Pier, None));
+    // One stays on board, in one ride or in two.
+    let one = legs(json!([{"ride":{"legs":[first, next],"stops":[]}}]));
+    assert_eq!((one[0].path.len(), one[0].calls.len(), one[0].calls[3].platform.as_str()), (4, 4, "H2"));
+    let two = legs(json!({"journey":{"legs":[{"ride":first},{"ride":next}]}}));
+    assert_eq!([two[0].goes_on, two[0].through, two[1].goes_on, two[1].through], [true, false, false, true]);
+    assert!(two[0].color == two[1].color && two[0].color == one[0].color);
+    let boards = |route: Value| {
+        let mut t = Transit::default();
+        update(&mut t, json!({"route":route}));
+        frame(&mut t, 17., 0.);
+        let mut at: Vec<_> = t.hits.iter().map(|h| (h.id.clone(), h.spoken == h.platform)).collect();
+        at.sort();
+        at
+    };
+    let through = boards(json!({"journey":{"legs":[{"ride":first},{"ride":next}]}}));
+    assert_eq!(through, boards(json!([{"ride":{"legs":[first, next],"stops":[]}}])));
+    // What the host has of its own comes first: another platform, other tracks, its colour.
+    let own = json!([{"ride":{"legs":[first],"stops":[stop("a", 7.44, "8"), stop("d", 7.444, "")]},"color":1,
+        "path":[[7.44, 46.9481],[7.444, 46.9481]]}]);
+    let own = &legs(own)[0];
+    assert_eq!((own.calls.len(), own.calls[0].platform.as_str(), own.color), (2, "8", Some(1)));
+    assert!(own.path[0] == [7.44, 46.9481] && own.mode.is_some());
+    // A whole trip, and nothing at all.
+    let trip = legs(json!({"trip":{"line":boat,"calls":[stop("a", 7.44, ""), stop("d", 7.444, "")]}}));
+    assert_eq!((trip.len(), trip[0].path.len(), trip[0].calls.len()), (1, 2, 2));
+    assert!(legs(json!({"journey":null})).is_empty() && legs(json!([])).is_empty());
+    assert!(!Transit::default().update(r#"{"route":{"journey":"no record"}}"#));
+}
+#[test]
+fn a_walk_is_read_from_its_record() {
+    let at = |lon: f64| json!({"pos":{"lonE7": (lon * 1e7) as i64, "latE7": 469_480_000}});
+    let mut walk = json!({"kind":2,"from":at(7.44),"to":at(7.441),"door":at(7.441)});
+    let read = |walk: &Value| legs(json!({"journey":{"legs":[{"walk":walk}]},"raised":[[0,[[0,1]]]]})).remove(0);
+    let l = read(&walk);
+    assert!(l.approx && l.path.len() == 2 && l.door.is_none() && l.raised == [(0, 1)]);
+    // Its door is where it ends, not where one changes.
+    for kind in [3, 4] {
+        walk["kind"] = kind.into();
+        assert_eq!(read(&walk).door, Some([7.441, 46.948]));
+    }
+    // A stair goes down over its whole length.
+    walk["steps"] = json!([{"kind":5,"level":0,"toLevel":-1,"from":0,"to":2}, {"kind":1,"level":-1,"toLevel":-1}]);
+    let told = json!([{"walk":walk,"path":[[7.44, 46.948],[7.4401, 46.948],[7.4404, 46.948],[7.441, 46.948]],
+        "storeys":[[-1, -5.0],[0, 0.0]]}]);
+    let l = &legs(told)[0];
+    assert!(!l.approx && l.changes.len() == 1 && l.changes[0].way == "stairs");
+    assert!((l.levels[1].unwrap() + 0.25).abs() < 1e-3 && l.levels[2] == Some(-1.) && l.levels[3].is_none());
+    assert!((l.heights[1] + 1.25).abs() < 1e-2 && l.heights[2] == -5. && l.heights[3] == 0.);
+}
+#[test]
+fn a_host_is_told_which_lines_lie_open() {
+    let mut t = Transit::default();
+    let way = "m}d`Hccas@j@oCjHaa@";
+    let path = trip::decode(way, 1e5);
+    let ride = json!({"ride":{"legs":[{"line":{"name":"IC5","category":"IC","mode":1}}],"stops":[]},"path":path});
+    let walk = json!({"kind":"walk","step":1,"path":[[8.5, 47.3],[8.51, 47.3],[8.52, 47.3]],"covered":[[1,2,true]]});
+    update(&mut t, json!({"route":[ride, walk]}));
+    let lines = |t: &Transit, part: &str| {
+        serde_json::from_str::<Value>(&t.tell(part).unwrap()).unwrap()["lines"].as_array().unwrap().clone()
+    };
+    // The train is in its tunnel, and the walk in an underpass from the middle on.
+    let (all, rides) = (lines(&t, "lines"), lines(&t, "rides"));
+    assert_eq!(all.len(), rides.len() + 1);
+    let last: Vec<f64> = serde_json::from_value(all.last().unwrap().clone()).unwrap();
+    assert!(last.len() == 4 && (last[0] - 8.5).abs() < 1e-9 && (last[2] - 8.51).abs() < 1e-9);
+    let km = |l: &Value| {
+        let l: Vec<f64> = serde_json::from_value(l.clone()).unwrap();
+        *route::distances(&l.chunks(2).map(|p| [p[0], p[1]]).collect::<Vec<_>>(), 0.).last().unwrap()
+    };
+    assert!(rides.iter().map(km).sum::<f64>() < route::distances(&path, 0.).last().unwrap() * 0.7);
+    assert!(t.tell("nothing").is_none());
+}
+#[test]
+fn a_journey_seen_as_a_whole_is_quiet() {
+    let ride = json!({"step":0,"kind":"ride","path":[[7.438,46.948],[7.442,46.948]],
+        "calls":[{"at":[7.439,46.948],"name":"Bern","id":"1"},{"at":[7.441,46.948],"name":"Thun","id":"2"}]});
+    let walk = json!({"step":1,"kind":"walk","path":[[7.442,46.948],[7.443,46.948]]});
+    let mut t = Transit::default();
+    let mut quiet = |route: Value, progress: Value, z: f64| {
+        update(&mut t, json!({ "route": route }));
+        update(&mut t, json!({ "progress": progress }));
+        frame(&mut t, z, 0.);
+        t.tell("quiet").unwrap() == "true"
+    };
+    let both = json!([ride, walk]);
+    assert!(quiet(both.clone(), json!({}), 16.4));
+    assert!(!quiet(both.clone(), json!({}), 16.6));
+    assert!(quiet(both.clone(), json!({"focus":0}), 16.4));
+    assert!(!quiet(both.clone(), json!({"focus":1}), 12.1));
+    assert!(quiet(both.clone(), json!({"focus":1}), 11.9));
+    // (on the way it is the step one is on)
+    assert!(!quiet(both.clone(), json!({"step":1}), 14.));
+    assert!(quiet(both.clone(), json!({"step":1,"focus":0}), 14.));
+    assert!(!quiet(json!([walk]), json!({}), 10.));
+    // Only the hint of a way.
+    let mut bare = ride.clone();
+    bare["calls"] = json!([]);
+    assert!(!quiet(json!([bare]), json!({}), 10.));
+    assert!(!quiet(json!([]), json!({}), 10.));
+}
+#[test]
+fn a_pin_of_a_search_answers_a_finger_on_it() {
+    let mut t = Transit::default();
+    update(&mut t, json!({"search":[{"id":"cafe","at":[7.44,46.948],"glyph":"cafe"}]}));
+    let c = Camera {
+        middle: world([7.44, 46.948]),
+        zoom: 15.,
+        bearing: 0.,
+        pitch: 0.,
+        size: DVec2::new(390., 800.),
+        covered: [0.; 4],
+    };
+    picture(&mut t, &c, 0.);
+    let at = t.hits[0].rect.center();
+    touched(&mut t, &c, 1., Some(at));
+    assert_eq!(t.held.as_deref(), Some("cafe"));
+    touched(&mut t, &c, 2., Some(at));
+    assert_eq!(t.held.as_deref(), Some("cafe"));
+    touched(&mut t, &c, 3., None);
+    assert_eq!(t.held, None);
+    touched(&mut t, &c, 4., Some(DVec2::new(10., 10.)));
+    assert_eq!(t.held, None);
 }

@@ -19,6 +19,8 @@ export interface PlaceMark {
   at: LngLat;
   name: string;
   glyph: string;
+  /** What it is, in English. */
+  label: string;
   group: MapGroupKey;
   order: number;
 }
@@ -163,10 +165,10 @@ export function marksOf(key: string): PlaceMark[] {
     marks: PlaceMark[] = [];
   for (let i = first; i < end; i++) {
     const [lon, lat, ci, name] = PLACES!.items[i],
-      [group, glyph, rank] = PLACES!.cats[ci];
+      [group, glyph, rank, label] = PLACES!.cats[ci];
     if (glyph === 'sign') continue;
     const order = rank * 100 + GROUP_ORDER[group] * 2 + (name ? 0 : 1);
-    marks.push({ id: String(i), at: [lon, lat], name: name || '', glyph, group, order });
+    marks.push({ id: String(i), at: [lon, lat], name: name || '', glyph, label, group, order });
   }
   tileMarks.set(key, marks);
   return marks;

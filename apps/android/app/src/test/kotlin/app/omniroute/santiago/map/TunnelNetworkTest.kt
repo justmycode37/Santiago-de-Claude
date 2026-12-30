@@ -4,11 +4,6 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import kante.v1.BBox
-import kante.v1.Line
-import kante.v1.Mode
-import kante.v1.Quay
-import kante.v1.StopCall
-import kante.v1.Trip
 import kotlin.math.cos
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -59,58 +54,18 @@ class TunnelNetworkTest {
     }
 
     @Test
-    fun trainDashesOnlyOnTheAlignedTunnelAndKeepsEveryOriginalVertex() {
-        val lines = listOf(rail(-280, -100, false), rail(-100, 100, true), rail(100, 250, false))
-        val network = TunnelNetwork(box(), 15.0, lines)
-        val path = listOf(p(-240), p(-50), p(50), p(220))
-        val parts = network.ride(path)
-        assertEquals(listOf(false, true, false), parts.map { it.underground })
-        assertEquals(listOf(true, true, false), parts.map { it.portalAtEnd })
-        assertEquals(parts[0].points.last(), parts[1].points.first())
-        assertEquals(parts[1].points.last(), parts[2].points.first())
-        assertEquals(-100.0, (parts[1].points.first().lon - 7.44) * kx, 5.0)
-        assertTrue(path.all { at -> parts.any { at in it.points } })
-        assertTrue(network.ride(listOf(p(0, -100), p(0, 100))).isEmpty())
-        assertTrue(network.onTunnel(doubleArrayOf(46.95, p(-25).lon, 46.95, p(0).lon), 0))
-        assertFalse(network.onTunnel(doubleArrayOf(46.95, p(170).lon, 46.95, p(195).lon), 0))
-    }
-
-    @Test
-    fun parallelOpenRailOrMissingNeighbourPreventsFalsePortal() {
+    fun carriagesAreBelowOnlyOnTheAlignedTunnel() {
+        fun under(network: TunnelNetwork, from: Int, to: Int, north: Int = 0) =
+            network.onTunnel(doubleArrayOf(p(from, north).lat, p(from).lon, p(to, north).lat, p(to).lon), 0)
         val tunnel = rail(-100, 100, true)
-        val nearby = TunnelNetwork(box(), 15.0, listOf(tunnel, rail(-300, 300, false, north = 3)))
-        assertTrue(nearby.ride(listOf(p(-200, 3), p(200, 3))).isEmpty())
-        val clipped = TunnelNetwork(box(), 15.0, listOf(tunnel))
-        val parts = clipped.ride(listOf(p(-200), p(200)))
-        assertTrue(parts.any { it.underground })
-        assertTrue(parts.none { it.portalAtEnd })
-        val tied = TunnelNetwork(box(), 15.0, listOf(tunnel, rail(-100, 100, false)))
-        assertTrue(tied.ride(listOf(p(-200), p(200))).isEmpty())
-    }
-
-    @Test
-    fun onlyRoutedRailLegsUseTheTunnelNetwork() {
-        val tracks = listOf(rail(0, 150, false), rail(150, 350, true), rail(350, 560, false))
-        val network = TunnelNetwork(box(), 16.0, tracks)
-        val eastbound = "_e_o~Z_o_|lC?_pR?_pR?_pR?_pR?_pR?_pR?_pR"
-        fun buildFeatures(mode: Mode, geometry: String): List<JSONObject> {
-            val trip =
-                Trip.newBuilder()
-                    .setLine(Line.newBuilder().setMode(mode).setName("1"))
-                    .setGeometry(geometry)
-                    .addCalls(StopCall.newBuilder().setQuay(Quay.newBuilder().setPos(p(0))))
-                    .addCalls(StopCall.newBuilder().setQuay(Quay.newBuilder().setPos(p(530))))
-                    .build()
-            val route = RouteInput(null, trip, false, null, SignText(), tunnels = network)
-            val leg = JSONObject(routeShapes(route).json).getJSONArray("route").getJSONObject(0)
-            val parts = leg.optJSONArray("rail") ?: return emptyList()
-            return List(parts.length()) { parts.getJSONObject(it) }
-        }
-        val parts = buildFeatures(Mode.MODE_RAIL, eastbound)
-        assertEquals(2, parts.count { it.getBoolean("portal") })
-        assertTrue(parts.any { it.getBoolean("under") })
-        assertTrue(buildFeatures(Mode.MODE_BUS, eastbound).isEmpty())
-        assertTrue(buildFeatures(Mode.MODE_RAIL, "").isEmpty())
+        val network = TunnelNetwork(box(), 15.0, listOf(rail(-280, -100, false), tunnel, rail(100, 250, false)))
+        assertTrue(under(network, -25, 0))
+        assertFalse(under(network, 170, 195))
+        // one that crosses, one on an open track beside it, and one of which both are as near
+        assertFalse(network.onTunnel(doubleArrayOf(p(0, -20).lat, p(0).lon, p(0, 20).lat, p(0).lon), 0))
+        val beside = TunnelNetwork(box(), 15.0, listOf(tunnel, rail(-300, 300, false, north = 3)))
+        assertFalse(under(beside, -20, 20, north = 3))
+        assertFalse(under(TunnelNetwork(box(), 15.0, listOf(tunnel, rail(-100, 100, false))), -20, 20))
     }
 
     @Test

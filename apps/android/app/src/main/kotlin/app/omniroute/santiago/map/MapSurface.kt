@@ -145,7 +145,24 @@ internal class MapSurface(
                     if (state == MapState.HELD_UP) postDelayed(late, PATIENCE_MS)
                 }
             },
+            onPicture = ::showPicture,
         )
+    /** The one place the engine is seen: in the frame of [mapView]. */
+    private val pictures =
+        EnginePictures(dp) { if (!released) frame.onFailure(frame.error) }.also { it.engine = engine }
+
+    /** The engine has drawn: MapLibre's camera is where it looks from ([moveOverlays]). */
+    private fun showPicture(ground: Boolean) {
+        if (released) return
+        if (!ground) {
+            pictures.turn.offer(ground = false)
+            replay.signsChanged()
+            return
+        }
+        // Events run between two frames, so no frame that began with the camera before gets this picture.
+        mapView.queueEvent { pictures.turn.offer(ground = true) }
+        map?.triggerRepaint()
+    }
 
     private fun CameraPosition.engineLook(): MapEngineLook {
         val center = requireNotNull(target)
@@ -182,6 +199,9 @@ internal class MapSurface(
                 .padding(now.covered)
                 .build()
         controller.moveCamera(CameraUpdateFactory.newCameraPosition(next))
+        // The camera has changed and no frame drew it yet: the glass times frames against this.
+        glass.inputMoved()
+        glass.cameraMoved()
     }
 
     /** The camera begins to move, whoever moves it, or it has come to rest: once each, not for every frame between. */
@@ -205,14 +225,23 @@ internal class MapSurface(
     private val allowMeshes = Build.VERSION.SDK_INT >= 29 && !lowMemoryDevice
     private val city = if (allowMeshes) CityLayer(context) else null
     private var buildingVersion = -1
-    private val frameRate = MapFrameRate.of(engine)
+    private val frameRate: MapFrameRate?
     private val markers = MapMarkers(context, scope, update = ::showMoving, hit = ::picked)
     private val transit = TransitLayer(context, scope, engine::update, ::picked)
+    private val reader =
+        MarkReader(
+            context,
+            shown = { then -> engine.read("transit") { then(if (released) null else it) } },
+            opens = { transit.opens(it, frame) },
+            open = { transit.open(it, frame) },
+        )
     // Liquid glass, the map's last layer. Inert (no renderer, no layer) until a frame brings a glass link.
     private val glass = GlassLayer().apply { onLiveRegionsChanged = { if (!released) invalidate() } }
-    // Glass changes over a map that stands still without MapLibre drawing it again.
+    // Signs and glass change over a map that stands still without MapLibre drawing it again.
     private val replay =
         MapReplay().also {
+            it.signs = pictures.signs
+            it.signsPicture = pictures::count
             glass.replay = it
         }
     private val stations =
@@ -297,17 +326,16 @@ internal class MapSurface(
                 .tiltGesturesEnabled(false)
                 .zoomGesturesEnabled(false)
                 .quickZoomGesturesEnabled(false)
-                .textureMode(true)
-                .translucentTextureSurface(true)
                 .compassEnabled(false)
                 .logoEnabled(false)
                 .attributionEnabled(false)
-                .foregroundLoadColor(android.graphics.Color.TRANSPARENT)
+                .foregroundLoadColor(emptyColor())
         mapView = MapView(context, opts)
-        addView(engine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        pictures.background = emptyColor()
         val edges = (initial.padding ?: DoubleArray(4)).joinToString(",") { (it / dp).toString() }
         engine.update("viewport", "[[$edges],$rotates]")
         if (initial.tilt > FLAT) engine.tilt(true)
+        frameRate = MapFrameRate.of(mapView.renderView)
         addView(mapView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         city?.let { layer ->
             layer.onExtrusionsChanged = { if (!released) updateOverlays() }
@@ -321,6 +349,7 @@ internal class MapSurface(
         stations?.scene = city
         levels.city = city
         levels.markers = markers
+        addView(reader, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(markers, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         mapView.onCreate(null)
         mapView.addOnDidFailLoadingMapListener {
@@ -345,6 +374,8 @@ internal class MapSurface(
         context.applicationContext.registerComponentCallbacks(this)
     }
 
+    private fun emptyColor() = if (frame.dark) 0xff151920.toInt() else 0xffeef1f2.toInt()
+
     fun bind(next: Lifecycle, data: MapFrame, mapLabel: String) {
         if (released) return
         // MapLibre exposes its own accessibility node. Label it in the chosen app language.
@@ -356,6 +387,7 @@ internal class MapSurface(
             post { if (!released) frame.explorer?.refreshRide(frame.route.journey) }
         }
         frame = data
+        pictures.background = emptyColor()
         hills.follow(data.follow?.takeIf { data.foreground && !data.covered })
         if (lifecycle !== next) {
             lifecycle?.removeObserver(this)
@@ -401,6 +433,7 @@ internal class MapSurface(
         updateVehicleCamera(changedTarget)
         if (fleetChanged) refreshTunnels()
         if (mapIdle && hills.waiting) post(readHill)
+        reader.changesSoon()
     }
 
     fun updateHeading(heading: Float?) {
@@ -449,8 +482,6 @@ internal class MapSurface(
             }
             true
         }
-        // Sent after the frame that drew the change: keeps glass pacing frosted through motion, no timing.
-        controller.addOnCameraMoveListener { if (!released) glass.cameraMoved() }
         applyTheme()
         applyCamera()
         updateVehicleCamera()
@@ -501,11 +532,15 @@ internal class MapSurface(
                         requested = null
                         loaded.addImage("santiago-road-portal", roadPortalIcon(theme == BaseMap.NIGHT))
                         for ((name, data) in shapes) updateSource(name, data.json)
+                        // The ground under all of it, and the journey where the city looks for it.
+                        pictures.install(loaded)
                         city?.styleLoaded(loaded, theme)
                         levels.styleLoaded(loaded)
                         markers.styleChanged()
                         replay.forget()
                         replay.layer()?.let(loaded::addLayer)
+                        // Names, stops, pins and vehicles stand over everything that is built on the ground.
+                        pictures.installSigns(loaded)
                         // After every other layer, so the glass refracts the overlays and custom layers too.
                         glass.styleLoaded(loaded)
                         updateOverlays()
@@ -569,6 +604,7 @@ internal class MapSurface(
 
     private fun updateOverlays() {
         transit.stops(frame, levels.openStations)
+        transit.cover(levels.covered(), LevelLayer.COVER_M)
         val loaded = style ?: return
         if (hikingVisible != frame.hiking) {
             hikingVisible = frame.hiking
@@ -625,9 +661,7 @@ internal class MapSurface(
         val loaded = style ?: return
         val position = seen ?: return
         val box = position.box
-        val trains =
-            frame.route.needsRails() ||
-                (allowMeshes && position.zoom >= 15 && frame.vehicles.any { it.line.mode.onRails() })
+        val trains = allowMeshes && position.zoom >= 15 && frame.vehicles.any { it.line.mode.onRails() }
         tunnels.update(controller, loaded, box, position.zoom, width, height, trains)
     }
 
@@ -640,13 +674,11 @@ internal class MapSurface(
         if (tracks !== railTunnels) {
             railTunnels = tracks
             markers.tunnels = tracks
-            refreshRoute()
         }
     }
 
     private fun refreshRoute() {
         var route = frame.route
-        if (railTunnels != null && route.needsRails()) route = route.copy(tunnels = railTunnels)
         if (raisedWalks && stationProfiles.isNotEmpty() && route.trip == null && route.journey != null) {
             route = route.copy(profiles = stationProfiles)
         }
@@ -682,10 +714,22 @@ internal class MapSurface(
     private fun updateSource(name: String, data: String) {
         if (name == ROUTE) {
             engine.update("transit.route", if (data == EMPTY_FEATURES) """{"route":[]}""" else data)
+            refreshRouteLines()
             return
         }
         if (name == TRAILS) city?.setLines(name, data.takeUnless { it == EMPTY_FEATURES })
         style?.getSourceAs<GeoJsonSource>(name)?.setGeoJson(data)
+    }
+
+    /** The engine has another journey: what stands on the ground lets the open stretches of it be seen. */
+    private fun refreshRouteLines() {
+        engine.read("transit.lines") { json ->
+            if (released) return@read
+            val open = OpenRoute.parse(json)
+            city?.setRoute(open.lines)
+            pictures.route(open.lines, open.width)
+            map?.triggerRepaint()
+        }
     }
 
     private fun keepManualView() {
@@ -866,6 +910,7 @@ internal class MapSurface(
             frame.onViewport(box, now.zoom)
         }
         frame.onCameraChanged(centre, now.zoom, (now.bearing + 360) % 360, now.pitch)
+        reader.changed()
     }
 
     fun unproject(x: Float, y: Float): Coord? {
@@ -1036,6 +1081,14 @@ internal class MapSurface(
         return super.dispatchTouchEvent(ev)
     }
 
+    /** A mouse's wheel. */
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (released || !engine.onGenericMotionEvent(event)) return super.onGenericMotionEvent(event)
+        keepManualView()
+        frame.onGesture()
+        return true
+    }
+
     private fun startGesture(first: MotionEvent) {
         engine.onTouchEvent(first)
         tiltDetector.onTouchEvent(first)
@@ -1044,6 +1097,7 @@ internal class MapSurface(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        pictures.size(w, h)
         avoidControls()
         replay.forget()
         if (w > 0 && h > 0)
@@ -1143,7 +1197,7 @@ internal class MapSurface(
         resumed = false
         markers.running = false
         replay.running = false
-        // (a gesture this ends may never report the camera idle)
+        // (a gesture this ends may never report the camera at rest)
         replay.moving = false
         // The copy is as large as the screen, and nobody sees it now. The render thread still runs what is queued
         // before
@@ -1160,6 +1214,8 @@ internal class MapSurface(
         if (!started) return
         started = false
         tunnels?.cancel()
+        // MapLibre's context goes now. The last picture is kept for the next one, so the map comes back with it.
+        mapView.queueEvent(pictures::rest)
         mapView.onStop()
         if (!installing) {
             loadingStyle?.cancel()
@@ -1189,8 +1245,8 @@ internal class MapSurface(
         stations?.trim()
         map = null
         style = null
-        engine.close()
         mapView.onDestroy()
+        pictures.release()
     }
 
     private companion object {

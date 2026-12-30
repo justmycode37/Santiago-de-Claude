@@ -9,12 +9,16 @@ use serde::{Deserialize, Serialize};
 
 mod caption;
 mod paint;
+mod rails;
 mod route;
 mod stops;
+mod trip;
 mod tunnel;
 use caption::Tier;
 use paint::{art, Art, Icon, Mark, Rect, Scene};
-use route::{Leg, Progress, Route};
+use rails::{Known, Rails};
+use route::{Ground, Leg, Noun, Progress, Route};
+use trip::{Told, Words};
 
 type Point = [f64; 2];
 fn valid([x, y]: Point) -> bool {
@@ -91,14 +95,14 @@ enum Update {
     Places(Vec<Pin>),
     Events(Vec<Pin>),
     Endpoints(Vec<Pin>),
-    Route(Vec<Leg>),
+    Route(Told),
+    Words(Words),
     Progress(Progress),
     Location(Option<Point>),
     Drag(Option<Pin>),
     Press(Option<String>),
+    /// The app itself was asked for less motion, not the device.
     Reduced(bool),
-    /// A journey is looked at as a whole.
-    Quiet(bool),
     Cover(Cover),
     Avoid(Avoid),
     /// The host draws the lines on a ground of its own.
@@ -122,12 +126,18 @@ pub struct Transit {
     events: Vec<Pin>,
     endpoints: Vec<Pin>,
     route: Route,
+    known: Known,
+    words: Words,
     progress: Progress,
     location: Option<Point>,
     drag: Option<Pin>,
     press: Option<String>,
+    /// Where a finger lies, and on which pin of a search.
+    finger: Option<DVec2>,
+    held: Option<String>,
     reduced: bool,
-    quiet: bool,
+    /// The route is one vehicle's.
+    is_trip: bool,
     cover: Cover,
     avoid: Avoid,
     laid: bool,
@@ -234,18 +244,28 @@ impl Transit {
             Update::Places(p) => self.places = ready(p),
             Update::Events(p) => self.events = ready(p),
             Update::Endpoints(p) => self.endpoints = ready(p),
-            Update::Route(legs) => self.route = Route::build(legs),
+            Update::Route(told) => {
+                self.is_trip = told.is_trip();
+                let mut legs = told.legs();
+                self.known.of(Rails::all(), &mut legs);
+                self.route = Route::build(legs);
+            }
+            Update::Words(w) => self.words = w,
             Update::Progress(p) => self.progress = p,
             Update::Location(p) => self.location = p.filter(|p| valid(*p)),
             Update::Drag(p) => self.drag = p.and_then(|p| ready(vec![p]).pop()),
             Update::Press(p) => self.press = p,
             Update::Reduced(b) => self.reduced = b,
-            Update::Quiet(b) => self.quiet = b,
             Update::Cover(c) => self.cover = c,
             Update::Avoid(a) => self.avoid = a,
             Update::Laid(b) => self.laid = b,
         }
         true
+    }
+
+    /// A journey is looked at as a whole: its lines have no tunnels, and the map leaves out its names.
+    fn is_quiet(&self) -> bool {
+        self.last.is_some() && !self.is_trip && self.route.is_seen_whole(&self.progress, self.zoom)
     }
 
     fn render(&mut self, camera: &Camera, now: f64, dark: bool, pen: &mut crate::layers::Frame<'_>) -> bool {
@@ -264,7 +284,15 @@ impl Transit {
         let low = sight.into_iter().fold(DVec2::INFINITY, DVec2::min) - pad;
         let high = sight.into_iter().fold(DVec2::NEG_INFINITY, DVec2::max) + pad;
         let v = View { camera, eye: pen.eye, zoom: self.zoom, dark, low, high };
-        pen.scene.quiet = self.quiet;
+        let quiet = self.is_quiet();
+        pen.scene.quiet = quiet;
+        let calm = self.reduced || pen.calm;
+        // (what the last frame showed is what the finger went for)
+        if pen.finger != self.finger {
+            self.finger = pen.finger;
+            let on = self.finger.and_then(|p| self.nearest(p)).filter(|(h, ..)| h.kind == "search");
+            self.held = on.map(|(h, ..)| h.id.clone());
+        }
         for &at in &self.cover.at {
             // (a square that is seen from the side is taken as if from above: rather a name too few)
             let half = self.cover.side / 2. * camera.world() / (40_075_016.7 * at[1].to_radians().cos());
@@ -276,21 +304,24 @@ impl Transit {
         let mut scene = Scene::new(&v);
         // (its lines lie on the ground, under the names and what the host builds there)
         pen.below = true;
-        self.route.draw(&v, pen, &mut scene, &self.progress, &self.endpoints, !self.laid);
+        let ground = if quiet { Ground::Whole } else { Ground::Tunnels };
+        let ground = (!self.laid).then_some(ground);
+        self.route.draw(&v, pen, &mut scene, &self.progress, &self.endpoints, &self.words, ground);
         pen.below = false;
         // (your own dot is mark enough while you stand at the start)
         let own = |at: Point| self.location.is_some_and(|q| metres(q, at) <= 60.);
         if let Some(at) = self.route.start().filter(|&at| !own(at) && self.endpoints.iter().all(|p| p.id != "start")) {
             scene.marks.extend(v.point(at).map(|p| Mark::new(p, Icon::Pin(true), 0)));
         }
-        stops::show(&v, &self.stops, &self.filter, !self.route.is_empty(), &mut scene);
+        stops::show(&v, &self.stops, &self.filter, &self.words, !self.route.is_empty(), &mut scene);
         let mut animating = false;
         let mut chosen = None;
         for (kind, pins) in
             [("endpoint", &self.endpoints), ("search", &self.search), ("event", &self.events), ("place", &self.places)]
         {
             for (n, pin) in pins.iter().enumerate() {
-                let active = pin.selected || self.press.as_ref() == Some(&pin.id);
+                let is_held = kind == "search" && self.held.as_ref() == Some(&pin.id);
+                let active = pin.selected || is_held || self.press.as_ref() == Some(&pin.id);
                 let drag = self.drag.as_ref().filter(|d| kind == "endpoint" && d.id == pin.id);
                 let at = drag.map_or(pin.at, |p| p.at);
                 let place = drag.map_or(pin.place, |p| p.place);
@@ -324,7 +355,7 @@ impl Transit {
                             let start = self.selected.as_ref().filter(|(id, _)| id == &pin.id).map_or(now, |s| s.1);
                             chosen = Some((pin.id.clone(), start));
                             let t = (now - start).max(0.);
-                            scale = if self.reduced || t >= 0.4 {
+                            scale = if calm || t >= 0.4 {
                                 1.22
                             } else {
                                 animating = true;
@@ -380,6 +411,19 @@ impl Transit {
         if p == DVec2::splat(-1.) {
             return serde_json::to_string(&self.hits).ok();
         }
+        let (h, d, ambiguous) = self.nearest(p)?;
+        let mut hit = serde_json::to_value(h).ok()?;
+        hit["distance"] = d.into();
+        // (what drives by there may come before it)
+        hit["station"] = h.is_station().into();
+        if ambiguous {
+            hit["kind"] = "zoom".into();
+        }
+        Some(hit.to_string())
+    }
+
+    /// What a finger means, how far it is from that, and whether it could as well be something beside it.
+    fn nearest(&self, p: DVec2) -> Option<(&Hit, f64, bool)> {
         let mut choices = self
             .hits
             .iter()
@@ -398,14 +442,7 @@ impl Transit {
             && choices.iter().skip(1).any(|(other, _, distance)| {
                 (center - distance).abs() < 8. && h.rect.center().distance(other.rect.center()) > 2.
             });
-        let mut hit = serde_json::to_value(h).ok()?;
-        hit["distance"] = d.into();
-        // (what drives by there may come before it)
-        hit["station"] = h.is_station().into();
-        if ambiguous {
-            hit["kind"] = "zoom".into();
-        }
-        Some(hit.to_string())
+        Some((h, d, ambiguous))
     }
 }
 
@@ -418,6 +455,16 @@ impl crate::layers::Layer for Transit {
     }
     fn hit(&self, p: DVec2) -> Option<String> {
         self.pick(p)
+    }
+    fn tell(&self, part: &str) -> Option<String> {
+        let rides_only = match part {
+            "lines" => false,
+            "rides" => true,
+            "quiet" => return Some(self.is_quiet().to_string()),
+            _ => return None,
+        };
+        let (width, lines) = self.route.open(rides_only);
+        Some(serde_json::json!({ "width": width, "lines": lines }).to_string())
     }
 }
 

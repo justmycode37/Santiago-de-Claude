@@ -33,6 +33,9 @@ const char *kante_map_hit(KanteMap *map, const char *channel, double x, double y
 
 // Goes on to `now` and draws. False: nothing moves, and no frame is needed until something is told to the map, or it is `due`.
 bool kante_map_frame(KanteMap *map, double now);
+// After a frame: the ground looks unlike that of the frame before. False: at most the signs moved, so what an app has
+// drawn of the ground and over it can stay (docs/map-engine.md, "Two surfaces").
+bool kante_map_ground_changed(KanteMap *map);
 
 // Until it is 0. 1: `address` is to be fetched for `id` (read it before the next call). 2: nobody waits for `id` any more.
 int32_t kante_map_ask(KanteMap *map, uint32_t *id, const char **address);

@@ -6,21 +6,37 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.doubleOrNull
 
 // ---------- What the detailed buildings must not hide: the journey's route ----------
 // The buildings are drawn over the map's ground and lines, so the route under them would be covered. As on the web
 // (buildings.ts, "see-through where they would hide the journey's route"), the route's lines go into a screen mask
-// each frame: a building's pixels over them are mostly see-through, as if frosted glass. The map's names need none of
-// this: the buildings' layer sits under MapLibre's label layers, which draw every name over them.
+// each frame: a building's pixels over them are mostly see-through, as if frosted glass. The engine says which
+// stretches lie open on the ground (`transit.lines`). The map's names need none of this: they are drawn after the
+// buildings (EnginePictures.SIGNS).
 
-/** The route's (and trails') lines, longitude/latitude pairs each, from the GeoJSON MapSurface gives MapLibre. */
+/** What the engine says of a journey (`transit.lines`): its open lines, and the widest one's width in points. */
+internal class OpenRoute(val width: Double, val lines: List<DoubleArray>) {
+    companion object {
+        fun parse(json: String?): OpenRoute = runCatching {
+            val said = Json.parseToJsonElement(json.orEmpty()) as JsonObject
+            OpenRoute(
+                (said["width"] as JsonPrimitive).double,
+                (said["lines"] as JsonArray).map { line ->
+                    (line as JsonArray).let { DoubleArray(it.size) { i -> (it[i] as JsonPrimitive).double } }
+                },
+            )
+        }
+            .getOrDefault(OpenRoute(0.0, emptyList()))
+    }
+}
+
+/** Lines on the ground, longitude/latitude pairs each: the trails', from the GeoJSON MapSurface gives MapLibre. */
 internal object CityRoute {
     private val json = Json { ignoreUnknownKeys = true }
-    /** Lines on the ground the buildings would hide (not tunnels, underpasses, nor covered walks: under them). */
-    private val drawn = setOf("ride", "walk", "guess")
 
-    /** The lines of a FeatureCollection (null, malformed: none). Features without a kind (trails) all count. */
+    /** The lines of a FeatureCollection (null, malformed: none). */
     fun parse(geojson: String?): List<DoubleArray> {
         if (geojson.isNullOrBlank()) return emptyList()
         val root = runCatching { json.parseToJsonElement(geojson) as? JsonObject }.getOrNull() ?: return emptyList()
@@ -28,8 +44,6 @@ internal object CityRoute {
         val out = ArrayList<DoubleArray>()
         for (f in features) {
             val o = f as? JsonObject ?: continue
-            val kind = ((o["properties"] as? JsonObject)?.get("kind") as? JsonPrimitive)?.contentOrNull
-            if (kind != null && kind !in drawn) continue
             val geometry = o["geometry"] as? JsonObject ?: continue
             val coords = geometry["coordinates"] as? JsonArray ?: continue
             when ((geometry["type"] as? JsonPrimitive)?.contentOrNull) {

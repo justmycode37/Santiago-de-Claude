@@ -128,6 +128,12 @@ pub unsafe extern "C" fn kante_map_error(map: *mut Handle) -> *const c_char {
     h.text.as_ptr()
 }
 /// # Safety
+/// `map` came from `kante_map_new`.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_ground_changed(map: *mut Handle) -> bool {
+    unsafe { with(map, true, |h| h.ground_changed()) }
+}
+/// # Safety
 /// `map` came from `kante_map_new`; `id` can be written.
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_ask(map: *mut Handle, id: *mut u32, address: *mut *const c_char) -> i32 {

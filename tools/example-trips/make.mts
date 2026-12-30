@@ -24,8 +24,11 @@ import { ROOT } from '../../apps/web/tests/test-util.mts';
 import { kanteClient } from '../lib.mts';
 import {
   FOLDER,
+  MAPPED,
   asHeld,
   differences,
+  mapFile,
+  mapRoute,
   names,
   plans,
   read,
@@ -380,6 +383,7 @@ async function draft(todo: string[], accept = false) {
       got = await shown(x, stored(name));
     if (!x.shows || accept) {
       write(name, { ...x, shows: got });
+      if (MAPPED.includes(name)) fs.writeFileSync(mapFile(name), await mapRoute(name));
       console.log(
         `${name}: written down${x.shows ? '' : ' for the first time'}. Read it: is this what every app must show?`,
       );

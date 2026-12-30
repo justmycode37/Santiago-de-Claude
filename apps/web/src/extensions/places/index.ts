@@ -3,6 +3,7 @@ import { platformPopup } from '../../app/platforms.ts';
 import { loadBox, marksOf, tileLoaded } from '../../app/map-places.ts';
 import { overlayGroups, OVERLAY_MIN_ZOOM } from '../../app/overlays.ts';
 import { popup } from '../../app/state.ts';
+import { inWords } from '../../app/journey-steps.ts';
 import { transit } from '../../app/transit.ts';
 import { MAP_LAYERS, type MapGroupKey } from '../../map-layers.ts';
 import { mapOn, type ExtensionContext } from '../host.ts';
@@ -29,7 +30,11 @@ async function showPlacesIfNeeded() {
     tiles
       .flatMap(marksOf)
       .filter((p) => groups.includes(p.group))
-      .sort((p, q) => p.order - q.order),
+      .sort((p, q) => p.order - q.order)
+      .map(({ label, ...p }) => {
+        const said = inWords(label);
+        return { ...p, spoken: p.name || said, kinds: [label, said] };
+      }),
   );
 }
 function hidePlaces() {

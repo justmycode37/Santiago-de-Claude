@@ -338,6 +338,11 @@ impl Host {
         self.live.as_mut()?.map.hit(channel, at)
     }
 
+    /// `Map::ground_changed`; of a map that has begun again: yes.
+    pub fn ground_changed(&self) -> bool {
+        self.live.as_ref().is_none_or(|l| l.map.ground_changed())
+    }
+
     /// Goes on to `now` and draws. - Returns: whether another frame has to follow
     pub fn frame(&mut self, now: f64) -> bool {
         self.now = now;

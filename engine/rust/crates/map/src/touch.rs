@@ -494,6 +494,10 @@ impl Touch {
         }
     }
 
+    /// Reduced motion is asked for: nothing glides on by itself.
+    pub fn is_calm(&self) -> bool {
+        self.calm
+    }
     /// A hand has the map: it moves even while that hand is still.
     pub fn is_held(&self) -> bool {
         !matches!(self.doing, Doing::Nothing | Doing::Tap { .. } | Doing::Two { .. })
@@ -534,6 +538,14 @@ impl Touch {
     fn two(&self) -> Option<[DVec2; 2]> {
         match &self.fingers[..] {
             [a, b, ..] => Some([a.at, b.at]),
+            _ => None,
+        }
+    }
+
+    /// Where the only finger lies that has not moved the map.
+    pub fn resting(&self) -> Option<DVec2> {
+        match self.doing {
+            Doing::Tap { at, .. } if !self.fingers.is_empty() => Some(at),
             _ => None,
         }
     }
