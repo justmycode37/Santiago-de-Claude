@@ -659,7 +659,7 @@ function open(opts: Station3DOpenOptions) {
       floorsRail();
       insets();
       if (!v.route && (from || to)) {
-        const ep = (to || from) as { level?: number | null; stop?: StationRouteStopRef };
+        const ep = (to || from) as { level?: number | null; number?: number; ll?: LngLat; stop?: StationRouteStopRef };
         const lv =
           ep.level ??
           (ep.stop &&
@@ -667,8 +667,11 @@ function open(opts: Station3DOpenOptions) {
               (x) =>
                 String(x.uic) === String(ep.stop!.uic) &&
                 (!ep.stop!.ref || platformKey(x.ref) === platformKey(ep.stop!.ref)),
-            )?.level);
-        if (lv != null) v.floor(Math.round(lv));
+            )?.level) ??
+          (ep.number != null &&
+            ep.ll &&
+            StationRoute.floors(model, [{ xy: StationRoute.toLocal(model, ep.ll), number: ep.number }])[0]);
+        if (typeof lv === 'number') v.floor(Math.round(lv));
       }
       if (
         (!model.layoutNote || v.route) &&
@@ -856,7 +859,7 @@ function renderGuide(
     if (!find || (oneEnd && lv))
       g.append(div('stv-text', oneEnd && lv ? levelText(v, lv.id) : asWritten(v.model.name)));
     if (find) g.append(find);
-    return;
+    return void g.append(...announcements(v));
   }
   const markers = StationRoute.markers(v.model, r);
   const changes = r.steps.filter((_, i) => markers[i].changes);
@@ -931,6 +934,7 @@ function renderGuide(
       chips,
       ...(v.model.layoutNote ? [div('stv-meta', v.model.layoutNote)] : []),
       div('stv-legend', ...LEGEND.map(([c, t]) => el('span', null, el('i', c), t))),
+      ...announcements(v),
     );
     bar.append(startBtn(), ...(!r.same ? [playBtn(false), povBtn(false)] : []));
   } else {
@@ -1038,6 +1042,9 @@ function renderGuide(
       ),
     );
 }
+/** What the station announces for the day of the way (works, closed tracks). */
+const announcements = (v: SolidView) =>
+  StationRoute.closures(v.model, prefs()?.date).notices.map((n) => div('stv-meta', n.text));
 function endName(r: StationRouteResult): string | HTMLElement {
   const s = r.toStop,
     to = cur?.opts.to;
@@ -1057,12 +1064,12 @@ function unpick() {
 function wayPicker(v: SolidView): HTMLElement | null {
   const m = v.model,
     p0 = prefs(),
-    isOpen = <T extends { closed?: StationClosure }>(x: T) => !StationRoute.isClosed(x, p0?.date);
+    closed = StationRoute.closures(m, p0?.date);
   const ents = uniqBy(
-    m.entrances.filter((e) => e.name && isOpen(e)),
+    m.entrances.filter((e, i) => e.name && !closed.entrances.includes(i)),
     (e) => e.name,
   );
-  const stops = m.stops.filter((s) => s.mode === 'train' && s.ref && isOpen(s));
+  const stops = m.stops.filter((s, i) => s.mode === 'train' && s.ref && !closed.stops.includes(i));
   const plats = platformGroups(stops.map((s) => String(s.ref))).map(({ key, indices }) => ({
     ...stops[indices[0]],
     ref: key,
@@ -1154,8 +1161,8 @@ function wayPicker(v: SolidView): HTMLElement | null {
   );
   const poles = new Map<string, StationStop[]>(),
     poleKey = (s: StationStop) => `${s.mode}|${s.ref || ''}|${s.name}`;
-  for (const s of m.stops)
-    if (s.mode !== 'train' && isOpen(s)) poles.set(poleKey(s), [...(poles.get(poleKey(s)) || []), s]);
+  for (const [i, s] of m.stops.entries())
+    if (s.mode !== 'train' && !closed.stops.includes(i)) poles.set(poleKey(s), [...(poles.get(poleKey(s)) || []), s]);
   const others = [...poles.values()].map((g) => g[0]),
     word = (s: StationStop) => (MODE_WORD[s.mode] || 'Stop') + (s.ref ? ' ' + s.ref : '');
   group(
