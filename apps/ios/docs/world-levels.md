@@ -20,7 +20,7 @@ the station from outside), the one the traveller is on (`here`), and whether som
 
 A level has the same number everywhere: in the steps of a journey, in the directions, on the button, in the station's 3D view, in what is
 read out. It is the journey planner's, which is OpenStreetMap's and that of SBB's own plan of Zürich HB (platforms 31 to 34 on −4). The 3D
-models count some stations' levels in another way, because their code wants whole numbers: `LevelNumbers.other` says for each of those which
+models count some stations' levels in another way, because their code wants whole numbers: `numbering()` in `engine/rust/crates/ways/src/file.rs` says for each of those which
 number is shown, and `NumberedFloors` finds the way back from a journey's level to the model's floor. Whoever writes a level asks
 `levels.tag(…)`, never the model's `id`. `LevelNumberTests` holds every platform of every model against what the planner said of it
 (`Fixtures/planner-levels.json`); a new model whose levels differ fails there. At Zürich Hardbrücke the planner itself is one off:
