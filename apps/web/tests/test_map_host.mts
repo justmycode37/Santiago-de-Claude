@@ -21,20 +21,22 @@ let how!: How;
 const asked: unknown[][] = [],
   said: string[] = [];
 /** What the engine would do is given by hand. */
+type Look = { view: View; covered: number[] };
 const engine = {
-  look: undefined as { view: View; covered: number[] } | undefined,
+  look: undefined as Look | undefined,
   moves: false,
   covered: false,
   elevation: 0,
   failed: false,
   takes: 0,
-  travel(view: View, covered: number[] | undefined, way: number, seconds: number, aside: number[]) {
+  travel(view: View, covered: number[] | undefined, way: number, seconds: number, aside: number[]): number {
     asked.push(['travel', view, covered, way, seconds, aside]);
-    if (this.look && !this.takes) this.put(view, covered);
-    return this.takes;
+    if (engine.look && !engine.takes) engine.put(view, covered);
+    return engine.takes;
   },
-  put(view: View, covered = this.look!.covered) {
-    this.look = { view: view.map((v, i) => (Number.isNaN(v) ? this.look!.view[i] : v)), covered };
+  put(view: View, covered?: number[]) {
+    const was: Look | undefined = this.look;
+    this.look = { view: view.map((v, i) => (Number.isNaN(v) ? was!.view[i] : v)), covered: covered ?? was!.covered };
   },
   follow: (to: object | null) => void asked.push(['follow', to]),
   recentre: (covered: number[]) => void asked.push(['recentre', covered]),
@@ -84,7 +86,7 @@ const camera = {
     if (!at.data) fire('movestart', (at.data = data ?? {}));
     put(to);
   },
-  flyTo: (to: To) => put(to),
+  flyTo: (to: To, _data?: Data) => put(to),
   jumpTo(to: To, data?: Data) {
     this.stop();
     fire('movestart', data);
@@ -118,7 +120,7 @@ const map = {
   on: (type: string, fn: () => void) => void on.set(type, [...(on.get(type) ?? []), fn]),
 };
 const { mountGround } = await loadMod('map-engine/production.ts', SRC_URL);
-const host = mountGround(map, 'light'),
+const host = mountGround(map as never, 'light'),
   frame = (view: View, moves: boolean) => (engine.put(view), (engine.moves = moves), how.onFrame(moves)),
   news = () => said.splice(0).join(', '),
   last = () => asked.splice(0).at(-1)!;
