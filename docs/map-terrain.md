@@ -509,5 +509,4 @@ railways or paths) gets a small icon: a tunnel mouth on a round badge, light or 
 The portals are found again from the tiles the map has whenever it settles somewhere new, reading only their road
 tunnels and open railway tracks (reading every road of those classes took 0.1 s with the CPU slowed 4×, a stand-in for a phone).
 
-`node apps/web/tests/test_map_geometry.mts` checks the tunnel
-portals and the walk's stairs.
+`node apps/web/tests/test_map_geometry.mts` checks the tunnel portals.

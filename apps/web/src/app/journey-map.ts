@@ -22,10 +22,8 @@ export const [journeyEl, jHead, jBody, jFoot, jHandle] = ['journey', 'jHead', 'j
 const BASE_SOURCE = 'base_v1.0.0';
 const RAIL_MODES = new Set<Mode | undefined>([Mode.RAIL, Mode.RACK, Mode.TRAM, Mode.METRO, Mode.FUNICULAR]);
 const S = {
-  tilted: false,
   listening: false,
   active: false,
-  hasDepth: false,
   timer: 0,
   lastPaths: [] as LngLat[][],
   lastCoverage: '',

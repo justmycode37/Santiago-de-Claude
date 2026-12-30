@@ -1281,7 +1281,6 @@ final class MapHost: NSObject {
             if hasStyle { view.engine.show(style: ground.rawValue) }
         }
         shapes.forEach { $0.style(theme) }
-        drawFlowing()
         for s in surfaces { for a in s.markers.values { a.view?.update(
             theme: theme,
             heading: frame.heading,
@@ -1512,7 +1511,6 @@ final class MapHost: NSObject {
         style = s
         (hidden, namesAside) = ([], false)
         for p in shapes { enter(p) }
-        drawFlowing()
         if let world { enter(world, s) }
         if !showsFlat || !showsFlatNames { hideFlat() }
     }
