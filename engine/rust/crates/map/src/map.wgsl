@@ -256,11 +256,35 @@ fn signVertex( _S22 : vertexInput_1, @builtin(vertex_index) corner_0 : u32) -> S
     var _S24 : f32 = _S22.turn_0.x;
     var _S25 : f32 = at_3.y;
     var _S26 : f32 = _S22.turn_0.y;
-    var at_4 : vec2<f32> = _S22.middle_1 + vec2<f32>(_S23 * _S24 - _S25 * _S26, _S23 * _S26 + _S25 * _S24);
+    var _S27 : vec2<f32> = _S22.middle_1 + vec2<f32>(_S23 * _S24 - _S25 * _S26, _S23 * _S26 + _S25 * _S24);
+    var _S28 : f32 = _S22.edge_1.x;
+    var at_4 : vec2<f32>;
+    if(_S28 == -2.0f)
+    {
+        if(corner_0 == u32(0))
+        {
+            at_4 = _S22.middle_1;
+        }
+        else
+        {
+            if(corner_0 == u32(1))
+            {
+                at_4 = _S22.half_1;
+            }
+            else
+            {
+                at_4 = _S22.turn_0;
+            }
+        }
+    }
+    else
+    {
+        at_4 = _S27;
+    }
     var o_1 : SignPixel_0;
     o_1.position_2 = vec4<f32>(at_4.x / frame_0.size_0.x * 2.0f - 1.0f, 1.0f - at_4.y / frame_0.size_0.y * 2.0f, 0.0f, 1.0f);
     var sheet_0 : vec2<f32>;
-    if(((_S22.edge_1.x) < 0.0f))
+    if((_S28 < 0.0f))
     {
         sheet_0 = frame_0.sprite_0;
     }
@@ -287,19 +311,25 @@ struct pixelInput_1
 };
 
 @fragment
-fn signFragment( _S27 : pixelInput_1, @builtin(position) position_3 : vec4<f32>) -> pixelOutput_1
+fn signFragment( _S29 : pixelInput_1, @builtin(position) position_3 : vec4<f32>) -> pixelOutput_1
 {
-    var picture_1 : vec4<f32> = (textureSampleLevel((sprite_1), (smooth_0), (_S27.uv_1), (0.0f)));
-    var far_1 : f32 = (textureSampleLevel((letters_1), (smooth_0), (_S27.uv_1), (0.0f))).x;
-    var _S28 : f32 = _S27.edge_2.x;
-    if((_S28 < 0.0f))
+    var _S30 : f32 = _S29.edge_2.x;
+    if(_S30 == -2.0f)
     {
-        var _S29 : pixelOutput_1 = pixelOutput_1( picture_1 * vec4<f32>(_S27.colour_6.w) );
-        return _S29;
+        var _S31 : f32 = _S29.colour_6.w;
+        var _S32 : pixelOutput_1 = pixelOutput_1( vec4<f32>(_S29.colour_6.xyz * vec3<f32>(_S31), _S31) );
+        return _S32;
     }
-    var _S30 : f32 = _S27.edge_2.y;
-    var share_2 : f32 = smoothstep(_S28 - _S30, _S28 + _S30, far_1) * _S27.colour_6.w;
-    var _S31 : pixelOutput_1 = pixelOutput_1( vec4<f32>(_S27.colour_6.xyz * vec3<f32>(share_2), share_2) );
-    return _S31;
+    var picture_1 : vec4<f32> = (textureSampleLevel((sprite_1), (smooth_0), (_S29.uv_1), (0.0f)));
+    var far_1 : f32 = (textureSampleLevel((letters_1), (smooth_0), (_S29.uv_1), (0.0f))).x;
+    if((_S30 < 0.0f))
+    {
+        var _S33 : pixelOutput_1 = pixelOutput_1( picture_1 * vec4<f32>(_S29.colour_6.w) );
+        return _S33;
+    }
+    var _S34 : f32 = _S29.edge_2.y;
+    var share_2 : f32 = smoothstep(_S30 - _S34, _S30 + _S34, far_1) * _S29.colour_6.w;
+    var _S35 : pixelOutput_1 = pixelOutput_1( vec4<f32>(_S29.colour_6.xyz * vec3<f32>(share_2), share_2) );
+    return _S35;
 }
 

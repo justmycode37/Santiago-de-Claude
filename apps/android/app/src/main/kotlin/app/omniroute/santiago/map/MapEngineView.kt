@@ -51,6 +51,7 @@ class MapEngineView(
     // ---- Of the map's thread alone ----
     private var map = 0L
     private var isDue = false
+    private val pending = mutableMapOf<String, String>()
     private val calls = HashMap<Int, Call>()
     private val what = IntArray(2)
     private val place = DoubleArray(2)
@@ -76,6 +77,8 @@ class MapEngineView(
                 map = MapEngineLibrary.open(surface, w, h, density, style, look.numbers())
                 if (map == 0L) return@wait
                 MapEngineLibrary.calm(map, isCalm)
+                pending.forEach { (channel, json) -> MapEngineLibrary.update(map, channel, json.encodeToByteArray()) }
+                pending.clear()
             } else {
                 MapEngineLibrary.resize(map, w, h, density)
                 MapEngineLibrary.showOn(map, surface)
@@ -221,6 +224,19 @@ class MapEngineView(
                 wake()
             }
         }
+    }
+
+    fun update(channel: String, json: String) {
+        draws.post {
+            if (map == 0L) pending[channel] = json
+            else if (MapEngineLibrary.update(map, channel, json.encodeToByteArray())) wake()
+        }
+    }
+
+    fun hit(channel: String, x: Float, y: Float): String? {
+        var result: ByteArray? = null
+        wait { if (map != 0L) result = MapEngineLibrary.hit(map, channel, x / density, y / density) }
+        return result?.decodeToString()
     }
 
     fun show(style: String) = draws.post {

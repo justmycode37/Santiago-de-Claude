@@ -13,6 +13,8 @@ export interface TileJob {
 }
 
 export interface WebMap {
+  update(channel: string, json: string): boolean;
+  hit(channel: string, x: number, y: number): string | undefined;
   resize(width: number, height: number, ratio: number): void;
   style(json: string): void;
   frame(now: number): boolean;

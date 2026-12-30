@@ -24,6 +24,14 @@ pub struct Quad {
     edge: [f32; 2],
 }
 
+impl Quad {
+    /// A solid triangle fits in the same instance buffer as a glyph. The fourth
+    /// corner repeats the third so the strip draws exactly one triangle.
+    pub(crate) fn triangle([middle, half, turn]: [[f32; 2]; 3], colour: [u8; 4]) -> Self {
+        Self { middle, half, turn, colour, picture: [0; 4], edge: [-2., 0.] }
+    }
+}
+
 /// The signs of a tile that is in sight.
 pub struct Source<'a> {
     pub id: TileId,
@@ -691,38 +699,59 @@ impl Shown {
             [byte(r * by), byte(g * by), byte(b * by), byte(a * shown)]
         };
         let (ink, halo) = (ink(&l.colour), ink(&l.halo));
-        // Distances in a letter's picture: 1/8 a pixel of the font file, 0.75 at the edge. As MapLibre has them.
-        const EDGE: f32 = 0.75;
-        let soft = 0.105 / ratio as f32 / scale;
-        let wide = number(&l.halo_width, zoom) * now.by;
-        let blur = number(&l.halo_blur, zoom) * now.by;
-        let mut write = |colour: [u8; 4], edge: [f32; 2]| {
-            if colour[3] == 0 {
-                return;
-            }
-            for (pen, angle, s) in &letters {
-                let [_, _, w, h] = s.letter.at;
-                if w == 0 {
-                    continue;
-                }
-                let by = f64::from(scale * s.scale);
-                let half = DVec2::new(w.into(), h.into()) / 2. * by;
-                let low = DVec2::new((s.letter.left - BORDER).into(), (-s.letter.top - BORDER).into()) * by;
-                out.push(Quad {
-                    middle: (*pen + turned(low + half, *angle)).as_vec2().into(),
-                    half: half.as_vec2().into(),
-                    turn: DVec2::from_angle(*angle).as_vec2().into(),
-                    picture: s.letter.at,
-                    colour,
-                    edge,
-                });
-            }
-        };
-        if wide > 0. {
-            write(halo, [(6. - wide / scale) / 8., (blur * 1.19 / 8.) / scale + soft]);
-        }
-        write(ink, [EDGE, soft]);
+        write_letters(
+            out,
+            &letters,
+            scale,
+            ratio,
+            ink,
+            halo,
+            number(&l.halo_width, zoom) * now.by,
+            number(&l.halo_blur, zoom) * now.by,
+        );
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn write_letters(
+    out: &mut Vec<Quad>,
+    letters: &[(DVec2, f64, &crate::letters::Set)],
+    scale: f32,
+    ratio: f64,
+    ink: [u8; 4],
+    halo: [u8; 4],
+    wide: f32,
+    blur: f32,
+) {
+    // Distances in a letter's picture: 1/8 a pixel of the font file, 0.75 at the edge. As MapLibre has them.
+    const EDGE: f32 = 0.75;
+    let soft = 0.105 / ratio as f32 / scale;
+    let mut write = |colour: [u8; 4], edge: [f32; 2]| {
+        if colour[3] == 0 {
+            return;
+        }
+        for (pen, angle, s) in letters {
+            let [_, _, w, h] = s.letter.at;
+            if w == 0 {
+                continue;
+            }
+            let by = f64::from(scale * s.scale);
+            let half = DVec2::new(w.into(), h.into()) / 2. * by;
+            let low = DVec2::new((s.letter.left - BORDER).into(), (-s.letter.top - BORDER).into()) * by;
+            out.push(Quad {
+                middle: (*pen + turned(low + half, *angle)).as_vec2().into(),
+                half: half.as_vec2().into(),
+                turn: DVec2::from_angle(*angle).as_vec2().into(),
+                picture: s.letter.at,
+                colour,
+                edge,
+            });
+        }
+    };
+    if wide > 0. {
+        write(halo, [(6. - wide / scale) / 8., (blur * 1.19 / 8.) / scale + soft]);
+    }
+    write(ink, [EDGE, soft]);
 }
 
 fn byte(v: f32) -> u8 {

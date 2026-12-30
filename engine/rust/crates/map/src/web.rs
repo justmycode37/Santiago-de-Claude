@@ -56,6 +56,13 @@ impl WebMap {
         Ok(Self { map, screen, now: 0. })
     }
 
+    pub fn update(&mut self, channel: &str, json: &str) -> bool {
+        self.map.update(channel, json)
+    }
+    pub fn hit(&mut self, channel: &str, x: f64, y: f64) -> Option<String> {
+        self.map.hit(channel, DVec2::new(x, y))
+    }
+
     pub fn resize(&mut self, width: f64, height: f64, ratio: f64) {
         self.map.resize(width, height, ratio);
         self.screen.resize([width, height].map(|v| (v * ratio).round() as u32));

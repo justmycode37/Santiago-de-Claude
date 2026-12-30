@@ -5,6 +5,7 @@ mod dark;
 #[cfg(any(target_os = "android", target_vendor = "apple"))]
 pub mod ffi;
 mod gpu;
+pub mod layers;
 mod letters;
 mod look;
 mod map;

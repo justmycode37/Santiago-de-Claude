@@ -89,6 +89,9 @@ pub struct Map {
     letters: Letters,
     sprite: Sprite,
     sprite_files: [Option<Vec<u8>>; 2],
+    pub layers: crate::layers::Layers,
+    scene: crate::layers::Scene,
+    reserved: Vec<[f64; 4]>,
     names: Names,
     /// When the signs were last chosen, for which camera, and whether something has changed since.
     chosen: Option<(f64, Camera)>,
@@ -128,6 +131,9 @@ impl Map {
             letters: Letters::new(),
             sprite: Sprite::default(),
             sprite_files: [None, None],
+            layers: crate::layers::standard(),
+            scene: Default::default(),
+            reserved: vec![],
             names: Names::default(),
             chosen: None,
             signs_changed: false,
@@ -143,6 +149,14 @@ impl Map {
             frame: 0,
             now: 0.,
         })
+    }
+
+    pub fn update(&mut self, channel: &str, json: &str) -> bool {
+        crate::layers::find(&mut self.layers, channel).is_some_and(|l| l.update(json))
+    }
+
+    pub fn hit(&mut self, channel: &str, at: glam::DVec2) -> Option<String> {
+        crate::layers::find(&mut self.layers, channel)?.hit(at)
     }
 
     pub fn set_style(&mut self, style: &str) -> Result<(), Unknown> {
@@ -372,7 +386,23 @@ impl Map {
         }
         self.forget_old();
 
-        let moves = self.signs(&camera, &shown);
+        self.scene.quads.clear();
+        self.scene.taken.clear();
+        let mut overlay = crate::layers::Frame {
+            camera: &camera,
+            ratio: self.ratio,
+            now: self.now,
+            dark: self.style.ground[1] < 0.5,
+            scene: &mut self.scene,
+            letters: &mut self.letters,
+        };
+        let mut moves = false;
+        for (_, layer) in &mut self.layers {
+            moves |= layer.draw(&mut overlay);
+        }
+        self.signs_changed |= self.scene.taken != self.reserved;
+        moves |= self.signs(&camera, &shown);
+        self.quads.extend_from_slice(&self.scene.quads);
         if self.written != Some((camera.zoom, self.look_list.len())) {
             self.written = Some((camera.zoom, self.look_list.len()));
             self.rows.clear();
@@ -437,7 +467,8 @@ impl Map {
                     _ => None,
                 })
                 .collect();
-            self.names.choose(&sources, camera, &mut self.letters, &self.sprite, &[]);
+            self.reserved.clone_from(&self.scene.taken);
+            self.names.choose(&sources, camera, &mut self.letters, &self.sprite, &self.reserved);
             self.chosen = Some((self.now, *camera));
             self.signs_changed = false;
         }

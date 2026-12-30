@@ -14,6 +14,7 @@
         var onLook: (KanteMapView) -> Void = { _ in }
 
         private var map: OpaquePointer?
+        private var pending: [String: String] = [:]
         private var style: String
         private(set) var look: KanteMapView
         private var link: CADisplayLink?
@@ -60,6 +61,8 @@
                     look
                 )
                 hasFailed = map == nil
+                for (channel, json) in pending { _ = kante_map_update(map, channel, json) }
+                pending.removeAll()
                 kante_map_calm(map, UIAccessibility.isReduceMotionEnabled)
             }
             // (now, not with the next frame: until then the old picture would be stretched)
@@ -193,6 +196,16 @@
             let p = touch.preciseLocation(in: self)
             kante_map_finger(map, what, finger, p.x, p.y, touch.timestamp)
             wake()
+        }
+
+        func update(channel: String, json: String) {
+            guard let map else { pending[channel] = json; return }
+            if kante_map_update(map, channel, json) { wake() }
+        }
+
+        func hit(channel: String, at point: CGPoint) -> String? {
+            guard let map, let value = kante_map_hit(map, channel, point.x, point.y) else { return nil }
+            return String(cString: value)
         }
 
         func show(style: String) {

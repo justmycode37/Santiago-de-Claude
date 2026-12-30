@@ -26,6 +26,7 @@ export class MapEngine {
   private canvas!: HTMLCanvasElement;
   private map: WebMap | undefined;
   private program: Program | undefined;
+  private readonly streams = new Map<string, string>();
   private style: string;
   private stamp = 0;
   private view: View;
@@ -84,6 +85,7 @@ export class MapEngine {
     const map = await this.program!.WebMap.start(canvas, this.style, new Float64Array(this.view), w, h, ratio);
     if (this.ended || this.canvas !== canvas) return map.free();
     this.map = map;
+    for (const [channel, json] of this.streams) map.update(channel, json);
     this.listen(canvas);
     map.calm(matchMedia('(prefers-reduced-motion: reduce)').matches);
     this.wake();
@@ -198,6 +200,16 @@ export class MapEngine {
     if (vertices && indices && rest) this.map?.built(job.stamp, job.z, job.x, job.y, vertices, indices, rest);
     this.build();
     this.wake();
+  }
+
+  update(channel: string, json: string): void {
+    // Replay on context restoration, including data received during startup.
+    this.streams.set(channel, json);
+    if (this.map?.update(channel, json)) this.wake();
+  }
+
+  hit(channel: string, x: number, y: number): string | undefined {
+    return this.map?.hit(channel, x, y);
   }
 
   setStyle(style: string): void {

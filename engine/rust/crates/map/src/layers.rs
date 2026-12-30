@@ -1,0 +1,91 @@
+//! App layers belong to one map and survive style changes. Hosts send data and pick results.
+//! Coordinates and font sizes are logical points, colours are straight RGBA bytes.
+use crate::letters::{Block, Letters, Setting, EM};
+use crate::names::Quad;
+use crate::Camera;
+use glam::DVec2;
+use rustc_hash::FxHashMap;
+
+pub trait Layer: Send {
+    fn update(&mut self, json: &str) -> bool;
+    /// Returns true while another frame is needed.
+    fn draw(&mut self, frame: &mut Frame<'_>) -> bool;
+    fn hit(&self, point: DVec2) -> Option<String>;
+}
+
+pub type Layers = Vec<(&'static str, Box<dyn Layer>)>;
+
+pub fn standard() -> Layers {
+    vec![]
+}
+
+/// Each independent stream can have its own snapshot, e.g. transit.route and transit.stops.
+pub(crate) fn find<'a>(layers: &'a mut Layers, channel: &str) -> Option<&'a mut Box<dyn Layer>> {
+    let name = channel.split('.').next()?;
+    layers.iter_mut().find(|(key, _)| *key == name).map(|(_, layer)| layer)
+}
+
+#[derive(Default)]
+pub(crate) struct Scene {
+    blocks: FxHashMap<String, Block>,
+    pub quads: Vec<Quad>,
+    pub taken: Vec<[f64; 4]>,
+}
+
+pub struct Frame<'a> {
+    pub camera: &'a Camera,
+    pub now: f64,
+    pub ratio: f64,
+    pub dark: bool,
+    pub(crate) letters: &'a mut Letters,
+    pub(crate) scene: &'a mut Scene,
+}
+
+impl Frame<'_> {
+    pub fn triangle(&mut self, points: [[f32; 2]; 3], colour: [u8; 4]) {
+        self.scene.quads.push(Quad::triangle(points, colour));
+    }
+
+    /// Reserve a rectangle (left, top, right, bottom) before ground labels compete.
+    pub fn reserve(&mut self, rect: [f32; 4]) {
+        self.scene.taken.push(rect.map(f64::from));
+    }
+
+    fn prepare(&mut self, text: &str) {
+        if self.scene.blocks.contains_key(text) {
+            return;
+        }
+        let how =
+            Setting { font: "Frutiger Neue Condensed Bold".into(), line: 1.05, widest: 0., apart: 0., justify: 0.5 };
+        if let Some(block) = self.letters.set(text, &how) {
+            if self.scene.blocks.len() >= 4096 {
+                self.scene.blocks.clear();
+            }
+            self.scene.blocks.insert(text.to_owned(), block);
+        }
+    }
+
+    pub fn measure(&mut self, text: &str, size: f32) -> [f32; 2] {
+        self.prepare(text);
+        self.scene.blocks.get(text).map_or_else(
+            || [text.chars().count() as f32 * size * 0.55, size],
+            |block| block.size.map(|s| s * size / EM),
+        )
+    }
+
+    pub fn text(&mut self, center: [f32; 2], text: &str, size: f32, colour: [u8; 4], halo: [u8; 4], width: f32) {
+        if size <= 0. || text.is_empty() {
+            return;
+        }
+        self.prepare(text);
+        let Some(block) = self.scene.blocks.get(text) else { return };
+        let scale = size / EM;
+        let corner = DVec2::from(center.map(f64::from)) - DVec2::from(block.size.map(|v| f64::from(v * scale / 2.)));
+        let letters = block
+            .letters
+            .iter()
+            .map(|l| (corner + DVec2::new((l.x * scale).into(), (l.y * scale).into()), 0., l))
+            .collect::<Vec<_>>();
+        crate::names::write_letters(&mut self.scene.quads, &letters, scale, self.ratio, colour, halo, width, 0.);
+    }
+}

@@ -355,6 +355,26 @@ pub unsafe extern "C" fn kante_map_event(map: *mut Handle, x: *mut f64, y: *mut 
     }
 }
 
+/// # Safety
+/// `map` came from `kante_map_new`. Both strings are NUL-terminated UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_update(map: *mut Handle, channel: *const c_char, json: *const c_char) -> bool {
+    unsafe { with(map, false, |h| h.map.update(text(channel), text(json))) }
+}
+
+/// # Safety
+/// As for update. Copy the returned string before the next call on this handle.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_hit(map: *mut Handle, channel: *const c_char, x: f64, y: f64) -> *const c_char {
+    unsafe {
+        with(map, std::ptr::null(), |h| {
+            let Some(json) = h.map.hit(text(channel), DVec2::new(x, y)) else { return std::ptr::null() };
+            h.address = CString::new(json).unwrap_or_default();
+            h.address.as_ptr()
+        })
+    }
+}
+
 /// What goes wrong is said where the system keeps what its apps say.
 fn speak() {
     struct System;

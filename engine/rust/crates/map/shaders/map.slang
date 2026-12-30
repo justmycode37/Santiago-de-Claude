@@ -156,6 +156,8 @@ SignPixel signVertex(SignVertex s, uint corner : SV_VertexID)
     float2 c = float2(float(corner & 1u), float(corner >> 1u));
     float2 at = (c * 2 - 1) * s.half;
     at = s.middle + float2(at.x * s.turn.x - at.y * s.turn.y, at.x * s.turn.y + at.y * s.turn.x);
+    // Solid app triangles share this strip so text and artwork keep their order.
+    if (s.edge.x == -2) at = corner == 0 ? s.middle : (corner == 1 ? s.half : s.turn);
     SignPixel o;
     o.position = float4(at.x / frame.size.x * 2 - 1, 1 - at.y / frame.size.y * 2, 0, 1);
     float2 sheet = s.edge.x < 0 ? frame.sprite : frame.letters;
@@ -168,6 +170,7 @@ SignPixel signVertex(SignVertex s, uint corner : SV_VertexID)
 [shader("fragment")]
 float4 signFragment(SignPixel p) : SV_Target
 {
+    if (p.edge.x == -2) return float4(p.colour.rgb * p.colour.a, p.colour.a);
     float4 picture = sprite.SampleLevel(smooth, p.uv, 0);
     float far = letters.SampleLevel(smooth, p.uv, 0).r;
     if (p.edge.x < 0) return picture * p.colour.a;
