@@ -288,30 +288,6 @@ impl WebMap {
     }
 }
 
-/// For the page as long as it does not lead the camera with `travel` and read `now` yet.
-#[wasm_bindgen]
-impl WebMap {
-    /// Longitude, latitude, zoom, bearing, pitch.
-    pub fn camera(&self) -> Vec<f64> {
-        let Now { lon, lat, zoom, bearing, pitch, .. } = self.at();
-        vec![lon, lat, zoom, bearing, pitch]
-    }
-    /// Metres above the sea of the ground the camera turns about; 0 while the map is flat.
-    pub fn elevation(&self) -> f64 {
-        self.map.elevation()
-    }
-    /// - `takes`: seconds; 0: at once
-    pub fn go(&mut self, camera: &[f64], takes: f64) {
-        let m = &mut self.map;
-        let to = lay(&m.camera, camera, |z| m.touch.lies(z));
-        m.touch.pose(&mut m.camera, to, takes);
-    }
-    /// All that is in sight is drawn as it stays.
-    pub fn whole(&self) -> bool {
-        self.map.is_whole()
-    }
-}
-
 fn edges(e: &[f64]) -> Option<[f64; 4]> {
     e.try_into().ok().filter(|e: &[f64; 4]| e.iter().all(|v| v.is_finite()))
 }
