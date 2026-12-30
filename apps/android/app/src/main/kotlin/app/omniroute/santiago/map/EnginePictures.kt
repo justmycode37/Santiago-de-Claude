@@ -408,7 +408,7 @@ internal class EnginePictures(private val density: Float, private val onFailed: 
                 old != null && old.serves(frame.longitude, frame.latitude, frame.zoom, max(frame.width, frame.height))
             if (!fits || laid !== now) {
                 val next =
-                    if (fits) old!!
+                    if (fits) old
                     else RouteCut.at(frame.longitude, frame.latitude, frame.zoom, max(frame.width, frame.height))
                 cut = next
                 laid = now
