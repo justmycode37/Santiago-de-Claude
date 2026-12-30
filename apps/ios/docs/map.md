@@ -20,9 +20,9 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapStyle.swift` | The ground's styles, `Resources/Data/Map/ground-*.json` |
 | `MapWorld.swift` | What the world in 3D (`map-3d.md`) is to the map |
 | `MapPictures.swift`, `NameRoom.swift` | Pictures the style asks for that are ours; the room our names take from swisstopo's |
-| `MapKeep.swift` | What is kept for where there is no network |
+| `MapKeep.swift`, `Model/MapFiles.swift` | What is kept for where there is no network |
 | `WhereYouAre.swift` | The traveller's dot |
-| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `JourneyMapDrawing`, `TransitLeg`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
+| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapFiles`, `JourneyMapParts`, `JourneyMapDrawing`, `TransitLeg`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
 | `StopStore.swift` | The stops of the timetable, `app.stops` |
 | `Layers/` | `TransitLayer`: stops, places, events and search pins as the engine gets them; the journey; levels; live vehicles |
 
@@ -414,9 +414,11 @@ colours are ours. A new layer of theirs stops the script until it has been given
 
 ## Offline
 
-Tiles, fonts and signs seen lately stay on the phone (300 MB). `MapKeep` adds two small packs: 2.5 km round where the traveller is, and the
+Tiles, fonts and signs seen lately stay on the phone (300 MB), and the map reads them there ([what is kept and what is forgotten](../../../docs/map-engine.md#offline)).
+`MapKeep` loads two small parts ahead: 2.5 km round where the traveller is, and the
 journey that is followed (from near where one walks, boards and gets off, the rides up to zoom 12). Not in Low Data Mode, and round
-the traveller not on a ride, nor at the stops of one (`MapKept.Stay`): a train would fetch some 20 MB on its way. They hold a few dozen tiles each:
+the traveller not on a ride, nor at the stops of one (`Stay` in `map_files.rs`): a train would fetch some 20 MB on its way. MapLibre keeps
+only the pictures of its own layers, like hiking routes (50 MB). The two parts hold a few dozen tiles each:
 [swisstopo's terms](https://www.geo.admin.ch/en/general-terms-of-use-fsdi) ask for fair use of the service ("an average of 20,000 users per
 day … corresponds to fair use") and that whole datasets for offline use come from the download service. Use is free, also commercially, with the
 source named; "©swisstopo" is [enough](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices).
@@ -425,7 +427,7 @@ source named; "©swisstopo" is [enough](https://www.swisstopo.admin.ch/en/terms-
 
 A dot in the accent, a cone for the way the phone points, and round it how far off it may be. The locate button goes through off, in the middle, and turned
 the way you face. The compass is there while the map is turned; a tap puts north up. Near a big station a button under them opens its levels ([world-levels.md](world-levels.md)). The map opens where you were last; without the permission
-that place is forgotten, with the map kept round it (`MapKeep.forgetPlace`), and the dot goes.
+that place is forgotten, with the map kept round it and all of it that was seen while the app knew the position (`MapKeep.forgetPlace`), and the dot goes.
 
 ## Pictures and measuring
 

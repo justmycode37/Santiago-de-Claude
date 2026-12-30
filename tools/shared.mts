@@ -239,8 +239,9 @@ const COPIES: Copy[] = [
           { cwd: at('engine/rust'), encoding: 'utf8' },
         ),
       );
-      const bindings = workflows.flatMap(({ schema, rule, namespace }) => {
-        const result = renderWorkflow(application[schema], rule, namespace);
+      const bindings = workflows.flatMap(({ schema, rule, namespace, files }) => {
+        // (the last ones are the phones')
+        const result = renderWorkflow(application[schema], rule, namespace).slice(-files.length);
         delete application[schema];
         return result;
       });

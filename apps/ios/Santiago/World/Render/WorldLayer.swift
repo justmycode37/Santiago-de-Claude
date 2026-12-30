@@ -147,10 +147,12 @@ final class SightLayer: MLNCustomStyleLayer {
             // (`-santiago.map.slow 1.5`: each answer of the network comes so many seconds later)
             let late = UserDefaults.standard.double(forKey: "santiago.map.slow")
             let door = late > 0 ?
-                WorldDoor { url in try await Task.sleep(for: .seconds(late)); return try await TileFeed.web(url) } :
-                WorldDoor()
+                WorldDoor { url in
+                    try await Task.sleep(for: .seconds(late)); return try await MapFiles.shared.file(url)
+                } :
+                WorldDoor(MapFiles.shared.file)
         #else
-            let door = WorldDoor()
+            let door = WorldDoor(MapFiles.shared.file)
         #endif
         guard let device, let r = WorldRenderer(device: device, feed: TileFeed(fetch: door.fetch)) else { return nil }
         // (the map may not be in a window yet)

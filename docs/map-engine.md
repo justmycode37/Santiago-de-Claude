@@ -143,7 +143,24 @@ A new platform needs a `VehicleSource` of its own (the shared rules say where ea
 | Android | [`MapEngineView.kt`](../apps/android/app/src/main/kotlin/app/omniroute/santiago/map/MapEngineView.kt) | On a thread of its own; two threads of the engine build the tiles |
 | iOS | [`MapEngineView.swift`](../apps/ios/Santiago/Map/MapEngineView.swift) | On the main thread, through [`kante_map.h`](../apps/ios/KanteEngine/include/kante_map.h) like Android; two threads of the engine build the tiles |
 
-Every host does the same: it calls `frame` when it was asked to, fetches what the engine asks for, and hands over fingers and answers. The phones have the engine in the one Rust library they link (`kante-client`).
+Every host does the same: it calls `frame` when it was asked to, fetches what the engine asks for ([Offline](#offline)), and hands over fingers and answers. The phones have the engine in the one Rust library they link (`kante-client`).
+
+## Offline
+
+The engine asks for files by address, and a host answers from the phone where it can. What is kept, where and for how long is decided in [`map_files.rs`](../engine/rust/crates/rules/src/map_files.rs) for both phones. A host has the disk, the network and the permission:
+
+| | Store | Folder |
+| --- | --- | --- |
+| Android | [`MapFiles.kt`](../apps/android/app/src/main/kotlin/app/omniroute/santiago/map/MapFiles.kt) | `noBackupFilesDir/map-files` |
+| iOS | [`MapFiles.swift`](../apps/ios/Santiago/Map/Model/MapFiles.swift) | `Application Support/MapFiles`, in no backup, not to be read while the phone is locked |
+
+- **One door.** All that loads the map's files goes through the store: the engine, on Android MapLibre's layers too, on iOS the world in 3D. What is there is not loaded again, and what two ask for at once is loaded once.
+- **There is there.** A file is the answer however old it is. After a week (fonts and signs: a month) it is asked for again behind it, with `If-Modified-Since`. "There is no such tile" is kept too: a tile is built once all of its files have an answer.
+- **Shelves.** What was loaded while the app may know the position tells where somebody was, so it lies on shelves of its own: `place` and `located`. Without the permission both go as a whole: they are renamed at once and then deleted, at the next start if the app ended before. What is on its way at that moment is shown and not kept. `common`, `seen` and `journey` stay.
+- **Ahead of time** (iOS so far): the map round the traveller, and along the journey that is followed. The same questions, `place` and `journey`, serve every platform.
+- **Room.** 300 MB, the oldest first. What a place or a journey needs is not trimmed.
+
+A new platform needs a folder, a door to the network, and a call when the permission is gone.
 
 ## Trying it
 

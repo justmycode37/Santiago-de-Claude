@@ -22,6 +22,7 @@ internal enum class RuleName(val wire: String) {
     JOURNEY("journey"),
     LINE("line"),
     LIVE("live"),
+    MAP_FILES("map-files"),
     MOTION("motion"),
     NOW("now"),
     OWN("own"),

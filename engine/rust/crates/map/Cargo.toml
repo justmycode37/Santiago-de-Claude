@@ -40,4 +40,5 @@ web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
 pollster = "0.4"
 
 [dev-dependencies]
+kante-rules.workspace = true
 pollster = "0.4"

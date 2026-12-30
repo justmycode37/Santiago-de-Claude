@@ -11,7 +11,6 @@ import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import app.omniroute.santiago.network.SharedHttp
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -49,6 +48,7 @@ class MapEngineView(
     private val density = resources.displayMetrics.density.toDouble()
     private val thread = HandlerThread("map").apply { start() }
     private val draws = Handler(thread.looper)
+    private val files by lazy { MapFiles.of(context) }
 
     // ---- Of the map's thread alone ----
     private var map = 0L
@@ -173,7 +173,7 @@ class MapEngineView(
     }
 
     private fun load(id: Int, address: String) {
-        val call = SharedHttp.client.newCall(Request.Builder().url(address).build())
+        val call = files.client.newCall(Request.Builder().url(address).build())
         calls[id] = call
         call.enqueue(
             object : Callback {

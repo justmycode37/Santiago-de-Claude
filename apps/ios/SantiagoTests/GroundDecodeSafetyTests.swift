@@ -11,7 +11,7 @@ import Testing
 @MainActor struct GroundDecodeSafetyTests {
     /// MapLibre has WebKit read each credit of a style's sources on the main thread, for pictures that show none: the app stood still for it.
     @Test func noSourceOfAStyleCarriesACredit() throws {
-        for name in ["ground-light", "ground-dark", "ground-kept", "ground-satellite"] {
+        for name in ["ground-light", "ground-dark", "ground-satellite"] {
             let data = try Data(contentsOf: RepoFiles.root
                 .appending(path: "apps/ios/Santiago/Resources/Data/Map/\(name).json"))
             let sources =

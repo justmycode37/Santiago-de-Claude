@@ -1170,6 +1170,7 @@ dependencies = [
  "image-webp",
  "js-sys",
  "kante-line",
+ "kante-rules",
  "kurbo",
  "log",
  "png",
