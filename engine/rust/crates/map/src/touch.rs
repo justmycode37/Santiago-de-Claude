@@ -494,6 +494,10 @@ impl Touch {
         }
     }
 
+    /// Reduced motion is asked for: nothing glides on by itself.
+    pub fn is_calm(&self) -> bool {
+        self.calm
+    }
     /// A hand has the map: it moves even while that hand is still.
     pub fn is_held(&self) -> bool {
         !matches!(self.doing, Doing::Nothing | Doing::Tap { .. } | Doing::Two { .. })

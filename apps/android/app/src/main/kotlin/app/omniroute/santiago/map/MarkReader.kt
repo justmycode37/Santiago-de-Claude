@@ -20,8 +20,8 @@ import org.json.JSONObject
  */
 internal class MarkReader(
     context: Context,
-    /** All the engine shows, the most important first. */
-    private val shown: () -> String?,
+    /** Asks for all the engine shows, the most important first. It draws on another thread: the answer comes later. */
+    private val shown: (then: (String?) -> Unit) -> Unit,
     /** Whether a tap on it opens something now. */
     private val opens: (JSONObject) -> Boolean,
     private val open: (JSONObject) -> Boolean,
@@ -33,12 +33,13 @@ internal class MarkReader(
     private val numbers = mutableMapOf<String, Int>()
     private var last = 0
     private var marks = emptyList<Mark>()
+    private var isAsking = false
     private val later = Runnable(::changed)
 
     private val helper =
         object : ExploreByTouchHelper(this) {
             override fun getVirtualViewAt(x: Float, y: Float): Int {
-                if (marks.isEmpty()) read()
+                if (marks.isEmpty()) changed()
                 // (beside them the finger is on the map itself)
                 return marks
                     .filter { it.area.contains(x.roundToInt(), y.roundToInt()) }
@@ -47,7 +48,7 @@ internal class MarkReader(
             }
 
             override fun getVisibleVirtualViews(ids: MutableList<Int>) {
-                read()
+                if (marks.isEmpty()) changed()
                 marks.mapTo(ids) { it.id }
             }
 
@@ -77,7 +78,14 @@ internal class MarkReader(
 
     /** The map stands still, or something else is on it. */
     fun changed() {
-        if (isRead) helper.invalidateRoot()
+        if (!isRead || isAsking) return
+        isAsking = true
+        shown { all ->
+            isAsking = false
+            val before = marks
+            read(all)
+            if (before.isNotEmpty() || marks.isNotEmpty()) helper.invalidateRoot()
+        }
     }
 
     /** The same once the engine has drawn what it was just told. */
@@ -86,8 +94,8 @@ internal class MarkReader(
         if (isRead) postDelayed(later, FRAME_MS)
     }
 
-    private fun read() {
-        val all = shown()?.let(::JSONArray) ?: JSONArray()
+    private fun read(shown: String?) {
+        val all = shown?.let(::JSONArray) ?: JSONArray()
         val keys = mutableSetOf<String>()
         marks =
             (0 until all.length()).mapNotNull { i ->

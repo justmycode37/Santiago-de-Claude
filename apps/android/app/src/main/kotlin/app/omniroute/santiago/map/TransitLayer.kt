@@ -268,9 +268,6 @@ internal class TransitLayer(
         send("events", events)
     }
 
-    /** All the last frame shows, for TalkBack. */
-    fun shown(): String? = pick("transit", -1f, -1f)
-
     /** Whether [open] would do something. */
     fun opens(hit: JSONObject, frame: MapFrame): Boolean {
         val id = hit.optString("id")

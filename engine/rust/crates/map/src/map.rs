@@ -678,7 +678,7 @@ impl Map {
                 below: false,
                 ratio: self.ratio,
                 now: self.now,
-                calm: self.touch.calm,
+                calm: self.touch.is_calm(),
                 finger: self.touch.resting(),
                 dark: self.style.ground[1] < 0.5,
                 tiles: &self.tiles,

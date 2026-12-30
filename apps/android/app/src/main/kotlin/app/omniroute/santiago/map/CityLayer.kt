@@ -49,20 +49,14 @@ private const val TAG = "CityLayer"
  * cannot lag behind the ground it stands on, and the map's names are drawn over it by the layers above.
  *
  * Wiring (MapSurface): [attach] the MapView once; set [map] in connect(); call [styleLoaded] for every style MapLibre
- * loads (a style owns its layers), [bind] from bind(), [onCameraIdle] from idle(), [setLines] where the trails' GeoJSON
- * is handed to MapLibre, [setRoute] when the engine has another journey, [setStations] from onStations, [resume],
- * [pause], [trim] and [release] with the map's own. Use [extrusionFilter] for the block extrusions' filter, applied
- * again when [onExtrusionsChanged] fires; if [onUnsupported] fires nothing detailed is drawn and the blocks stay as
- * they are.
+ * loads (a style owns its layers), [bind] from bind(), [onCameraMoves] and [onCameraIdle] as it does, [setLines] where
+ * the trails' GeoJSON is handed to MapLibre, [setRoute] when the engine has another journey, [setStations] from
+ * onStations, [resume], [pause], [trim] and [release] with the map's own. Use [extrusionFilter] for the block
+ * extrusions' filter, applied again when [onExtrusionsChanged] fires; if [onUnsupported] fires nothing detailed is
+ * drawn and the blocks stay as they are.
  */
 internal class CityLayer(context: Context) {
     var map: MapLibreMap? = null
-        set(value) {
-            field = value
-            // (a gesture or an animation begins; MapSurface tells when it rests)
-            value?.addOnCameraMoveStartedListener { moving = true }
-            value?.addOnCameraIdleListener { onCameraIdle() }
-        }
 
     /** This GPU cannot draw the buildings (told once, on the main thread): keep the block extrusions. */
     var onUnsupported: (() -> Unit)? = null
@@ -214,6 +208,10 @@ internal class CityLayer(context: Context) {
             Log.w(TAG, "The layer could not be added", e)
             unsupported()
         }
+    }
+
+    fun onCameraMoves() {
+        moving = true
     }
 
     /** The camera rests: the extrusions step aside for what stands. */
