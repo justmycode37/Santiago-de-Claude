@@ -325,6 +325,8 @@ impl Transit {
         let mut choices = self
             .hits
             .iter()
+            // (it is there to be read, not to be tapped)
+            .filter(|h| h.kind != "change")
             .filter_map(|h| {
                 let d = h.distance(p);
                 (d <= if h.movable { 15. } else { 12. }).then_some((h, d, h.rect.center().distance(p)))

@@ -469,6 +469,7 @@ impl Map {
 
         self.scene.quads.clear();
         self.scene.taken.clear();
+        self.scene.stations.clear();
         let clip = camera.clip();
         for &[lon, lat, l, t, r, b] in &self.obstacles {
             if let Some((at, _)) = camera.see(&clip, crate::mercator(lon, lat)) {

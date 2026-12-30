@@ -127,6 +127,38 @@ fn a_tunnel_fades_from_its_portal_and_keeps_its_length() {
     assert!(deep.windows(2).all(|d| d[0] <= d[1]) && deep[1] < 0.05 && deep[9] == 1.);
 }
 #[test]
+fn tunnels_in_shares_of_the_way_are_cut_at_their_mouths() {
+    let route = |tunnels: Value| {
+        let mut t = Transit::default();
+        let path = json!([[7.43, 46.948], [7.44, 46.948], [7.45, 46.948]]);
+        update(&mut t, json!({"route":[{"kind":"ride","path":path,"tunnels":tunnels}]}));
+        t.route.deep(0)
+    };
+    assert_eq!(route(json!([])), [0., 0.]);
+    // From end to end no mouth is seen.
+    assert_eq!(route(json!([[0, 1]])), [1., 1.]);
+    let deep = route(json!([[0.25, 0.75]]));
+    assert_eq!((deep[0], *deep.last().unwrap()), (0., 0.));
+    assert!(deep.contains(&1.) && deep.iter().any(|&d| d > 0. && d < 0.05));
+    assert_eq!(route(json!([[0.5, 1]])).last(), Some(&1.));
+}
+#[test]
+fn boards_and_stairs_are_read_aloud_but_only_boards_are_tapped() {
+    let mut t = Transit::default();
+    let at = [7.44, 46.948];
+    update(
+        &mut t,
+        json!({"route":[
+        {"kind":"walk","path":[[7.4395, 46.948], at],"changes":[{"at":[7.4398, 46.948],"from":0,"to":-1,"way":"stairs","spoken":"Stairs down"}]},
+        {"kind":"ride","step":1,"path":[at, [7.45, 46.948]],"calls":[
+            {"at":at,"id":"a","name":"A","platform":"7","noun":"Platform"},{"at":[7.45, 46.948],"id":"b","name":"B"}]}]}),
+    );
+    frame(&mut t, 17., 0.);
+    assert!(t.hits.iter().any(|h| h.kind == "call" && h.spoken == "Platform 7"));
+    let stairs = t.hits.iter().find(|h| h.spoken == "Stairs down").unwrap();
+    assert!(t.hit(stairs.rect.center()).is_none_or(|h| !h.contains("change")));
+}
+#[test]
 fn a_walk_on_the_floors_of_a_station_model_is_left_to_it() {
     let quads = |raised: Value| {
         let mut t = Transit::default();

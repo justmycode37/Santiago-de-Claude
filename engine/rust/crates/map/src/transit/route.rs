@@ -28,6 +28,9 @@ struct Change {
     from: f64,
     to: f64,
     way: String,
+    /// What a screen reader says of it; empty: nothing.
+    #[serde(default)]
+    spoken: String,
     #[serde(skip)]
     art: paint::Art,
 }
@@ -62,6 +65,8 @@ pub(super) struct Leg {
     changes: Vec<Change>,
     door: Option<Point>,
     rail: Vec<Rail>,
+    /// The same as shares of the way's length on the map, where a client knows its tunnels so.
+    tunnels: Vec<(f64, f64)>,
     /// Stretches (first and last point) that a station model draws on their own floors.
     raised: Vec<(usize, usize)>,
     done: bool,
@@ -165,6 +170,45 @@ fn tunnels(rail: &[Rail]) -> (Vec<Point>, Vec<Style>) {
     }
     (path, style)
 }
+/// A way with its tunnels in shares of its length, cut at their mouths. Where it only starts or ends below there is no portal.
+fn cut(path: &[Point], shares: &[(f64, f64)]) -> Vec<Rail> {
+    let points = path.iter().map(|p| world(*p)).collect::<Vec<_>>();
+    let mut along = vec![0.];
+    for p in points.windows(2) {
+        along.push(along.last().unwrap() + p[0].distance(p[1]));
+    }
+    let all = *along.last().unwrap();
+    if all <= 0. || shares.is_empty() {
+        return vec![];
+    }
+    let piece = |from: f64, to: f64| {
+        let at = |share: f64| {
+            let d = share * all;
+            let i = along.partition_point(|&a| a < d).clamp(1, path.len() - 1);
+            let t = ((d - along[i - 1]) / (along[i] - along[i - 1]).max(1e-15)).clamp(0., 1.);
+            DVec2::from(path[i - 1]).lerp(DVec2::from(path[i]), t).to_array()
+        };
+        let inner = path.iter().zip(&along).filter(|&(_, &a)| a > from * all && a < to * all).map(|(p, _)| *p);
+        std::iter::once(at(from)).chain(inner).chain([at(to)]).collect::<Vec<_>>()
+    };
+    let mut out: Vec<Rail> = vec![];
+    let mut done = 0.;
+    for &(from, to) in shares {
+        let (from, to) = (from.clamp(done, 1.), to.min(1.));
+        if to <= from {
+            continue;
+        }
+        if from > done {
+            out.push(Rail { path: piece(done, from), under: false, portal: true });
+        }
+        out.push(Rail { path: piece(from, to), under: true, portal: to < 1. });
+        done = to;
+    }
+    if done < 1. {
+        out.push(Rail { path: piece(done, 1.), under: false, portal: false });
+    }
+    out
+}
 fn show_at(calls: &[Call], i: usize) -> f64 {
     let last = calls.len() - 1;
     let p = calls[i].at;
@@ -214,6 +258,9 @@ impl Route {
         let mut starts = FxHashMap::default();
         for mut leg in legs {
             leg.calls.retain(|c| valid(c.at));
+            if leg.path.len() > 1 && leg.path.iter().copied().all(valid) {
+                leg.rail.extend(cut(&leg.path, &leg.tunnels));
+            }
             let (rail, deep) = tunnels(&leg.rail);
             if rail.len() > 1 {
                 leg.path = rail;
@@ -355,7 +402,9 @@ impl Route {
                 if i == 0 && !done && v.zoom >= 13. && !c.platform.is_empty() {
                     let mut m = Mark::new(p, Icon::Board(&c.noun, &c.platform), 3);
                     m.alpha = alpha;
-                    m.hit = Some(hit());
+                    let mut h = hit();
+                    h.spoken = format!("{} {}", c.noun, c.platform).trim().into();
+                    m.hit = Some(h);
                     scene.marks.push(m);
                 }
                 let is_next = next == Some(i);
@@ -403,6 +452,11 @@ impl Route {
                     if let Some(p) = v.point(c.at) {
                         let mut m = Mark::new(p, Icon::Level(c.to > c.from, label, &c.art), 4);
                         m.alpha = alpha * if *km <= cut { 0.27 } else { 1. };
+                        if !c.spoken.is_empty() {
+                            let mut h = Hit::new("change", &c.way, c.at, "");
+                            h.spoken = c.spoken.clone();
+                            m.hit = Some(h);
+                        }
                         scene.marks.push(m);
                     }
                 }

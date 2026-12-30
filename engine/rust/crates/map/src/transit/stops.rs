@@ -189,12 +189,14 @@ pub(super) fn show<'a>(v: &View<'_>, stations: &'a [Station], filter: &Stops, ro
             }
             if let Some(i) = closest.filter(|_| !sign && all && named) {
                 scene.marks[i].label(&station.name, size);
+                scene.marks[i].rail = station.rail;
             }
         }
         if let Some(p) = center.filter(|_| sign) {
             taken.push((p, room));
             let mut m = Mark::new(p, Icon::Stop(station.rail, named), if open { 2 } else { 7 });
             m.selected = open;
+            m.rail = station.rail;
             m.hit = Some(Hit::new("stop", &station.id, station.at, &station.name));
             if named {
                 m.label(&station.name, size);

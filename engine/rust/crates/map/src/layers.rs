@@ -30,6 +30,8 @@ pub(crate) struct Scene {
     blocks: FxHashMap<String, Block>,
     pub quads: Vec<Quad>,
     pub taken: Vec<[f64; 4]>,
+    /// The names of railway stations, which go before the signs of the layers drawn after them.
+    pub stations: Vec<[f64; 4]>,
 }
 
 pub struct Frame<'a> {

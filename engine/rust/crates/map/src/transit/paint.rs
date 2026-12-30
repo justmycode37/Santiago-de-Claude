@@ -198,6 +198,8 @@ pub(super) struct Mark<'a> {
     pub selected: bool,
     pub scale: f64,
     pub alpha: f64,
+    /// A railway station's.
+    pub rail: bool,
     pub hit: Option<Hit>,
     name: String,
     size: f32,
@@ -212,6 +214,7 @@ impl<'a> Mark<'a> {
             selected: false,
             scale: 1.,
             alpha: 1.,
+            rail: false,
             hit: None,
             name: String::new(),
             size: 12.,
@@ -420,6 +423,9 @@ impl<'a> Scene<'a> {
                     );
                     if let Some(hit) = &mut m.hit {
                         hit.label = Some(label);
+                    }
+                    if m.rail {
+                        f.scene.stations.push(label.0);
                     }
                     taken.push(label);
                     next.insert(id, i);
