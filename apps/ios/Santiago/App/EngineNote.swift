@@ -18,7 +18,7 @@ struct EngineProgress: View {
     }
 }
 
-/// In place of the journeys: why this device cannot plan now, what helps, and what is still possible.
+/// In place of the journeys: why this device cannot plan now and what helps.
 struct EngineNote: View {
     let stand: EngineStand
     @Environment(AppModel.self) private var app
@@ -29,7 +29,7 @@ struct EngineNote: View {
         } else if let text = stand.text {
             SheetNote(
                 verbatim: text,
-                detail: stand.stillWorks.map { Text(verbatim: $0) },
+                detail: stand.lacks.map { Text(verbatim: $0) },
                 symbol: stand.symbol
             ) {
                 if let button = stand

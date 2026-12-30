@@ -135,7 +135,7 @@ nonisolated enum SportGraph {
 
     static func times(_ area: SportArea, starts: [SportPoint], to: SportPoint, _ prefs: SkiPrefs) -> [Double] {
         let times: [Double?] = ask("times", area, to: to, levels: [prefs.max.rawValue], kmh: prefs.kmh,
-                                    noDown: prefs.skisDown, waits: prefs.waits, starts: starts)
+                                   noDown: prefs.skisDown, waits: prefs.waits, starts: starts)
         return times.map { $0 ?? .infinity }
     }
 

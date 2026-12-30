@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The departures widget (BoardWidget.java). 30 min: the system's own update, a backstop; the widget asks again
-     itself once its first departure has left, while the phone is in use (an alarm that does not wake it). -->
+<!-- Android redraws the saved board every 30 minutes. A non-waking alarm removes expired rows sooner. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="250dp" android:minHeight="160dp"
     android:targetCellWidth="4" android:targetCellHeight="3"

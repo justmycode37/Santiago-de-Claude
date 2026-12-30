@@ -31,7 +31,8 @@ final class SavedJourneyStore {
             return next.remove(id: e.id, now: now) && save(next) ? nil : SavedJourneyLog.Message.failed
         }
         guard next.add(d.journey, dep: d.dep, arr: d.arr, now: now, plan: d.plan) else {
-            return log.list(now: now).count >= SavedJourneyLog.max ? SavedJourneyLog.Message.full : SavedJourneyLog.Message.failed
+            return log.list(now: now).count >= SavedJourneyLog.max ? SavedJourneyLog.Message.full : SavedJourneyLog
+                .Message.failed
         }
         return save(next) ? SavedJourneyLog.Message.saved : SavedJourneyLog.Message.failed
     }
@@ -65,7 +66,8 @@ final class SavedJourneyStore {
     private func save(_ next: SavedJourneyLog) -> Bool {
         let key = SavedJourneyLog.key
         guard defaults.data(forKey: key) == source,
-              source != nil || defaults.object(forKey: key) == nil, let data = next.data else {
+              source != nil || defaults.object(forKey: key) == nil, let data = next.data
+        else {
             source = defaults.data(forKey: key)
             log = SavedJourneyLog.read(defaults)
             return false

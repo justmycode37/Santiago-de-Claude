@@ -880,8 +880,7 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
     val samePlatform = sameStation && StationIdentity.same(before.label, after.label)
     val fromSectors = StationIdentity.sectors(before.label, before.sectors)
     val toSectors = StationIdentity.sectors(after.label, after.sectors)
-    val sectorChange =
-        samePlatform && fromSectors.isNotBlank() && toSectors.isNotBlank() && fromSectors != toSectors
+    val sectorChange = samePlatform && fromSectors.isNotBlank() && toSectors.isNotBlank() && fromSectors != toSectors
     val samePoint =
         !change.missingPath && samePlatform && before.id.isNotEmpty() && before.id == after.id && !sectorChange
     val spareUi = if (!change.missingPath) rememberTransferSpare(change, transferMarginS) else null
@@ -938,8 +937,7 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
                 }
             }
         }
-    val showPlatformPair =
-        sameStation && StationIdentity.changed(before.label, after.label)
+    val showPlatformPair = sameStation && StationIdentity.changed(before.label, after.label)
     val subMeta =
         listOfNotNull(
                 if (!showPlatformPair && sameStation && before.label.isNotEmpty() && after.label.isNotEmpty()) {

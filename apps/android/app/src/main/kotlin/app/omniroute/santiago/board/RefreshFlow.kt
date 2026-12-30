@@ -6,9 +6,13 @@ import kotlin.math.ceil
 import org.json.JSONObject
 
 /** One request per visible card or board. The Rust state stays opaque between events. */
-internal class RefreshFlow(private val kind: String, private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 }) {
+internal class RefreshFlow(
+    private val kind: String,
+    private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 },
+) {
     private var state: JSONObject? = null
-    val ticket: Long get() = state?.getLong("ticket") ?: 0L
+    val ticket: Long
+        get() = state?.getLong("ticket") ?: 0L
 
     internal class Reading(private val answer: JSONObject) {
         val accepted = answer.getBoolean("accepted")
@@ -45,7 +49,8 @@ internal class RefreshFlow(private val kind: String, private val clockMs: () -> 
         refused: Boolean = false,
     ): Reading? =
         send(
-            if (success) "success" else "failure",
-            JSONObject().put("ticket", id).put("kept", kept).put("allowStore", allowStore).put("refused", refused),
-        )?.takeIf { it.accepted }
+                if (success) "success" else "failure",
+                JSONObject().put("ticket", id).put("kept", kept).put("allowStore", allowStore).put("refused", refused),
+            )
+            ?.takeIf { it.accepted }
 }

@@ -59,9 +59,16 @@ nonisolated struct ExploreRow: Identifiable, Hashable, Sendable {
         isBarrierFree: Bool = false,
         here: SportPoint
     ) async -> [ExploreRow] {
-        func km(_ p: SportPoint) -> Double { SportGeo.distM(here, p) / 1000 }
+        func km(_ p: SportPoint) -> Double {
+            SportGeo.distM(here, p) / 1000
+        }
         func order(_ rows: [Entry]) -> [Int] {
-            let input = Find(topic: list == .skiDay ? "ski" : list.rawValue, query: query, free: isBarrierFree, rows: rows)
+            let input = Find(
+                topic: list == .skiDay ? "ski" : list.rawValue,
+                query: query,
+                free: isBarrierFree,
+                rows: rows
+            )
             return Rules.ask(.explore, ["find": input]) ?? []
         }
         switch list {

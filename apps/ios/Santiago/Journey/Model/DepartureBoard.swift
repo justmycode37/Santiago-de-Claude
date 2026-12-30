@@ -91,17 +91,8 @@ nonisolated enum DepartureBoard {
         let operators = LineOperators(indices.map { departures[$0].line })
         return indices.map { index in
             let d = departures[index]
-            // (a category the badges would take for another mode becomes a plain one of the right mode)
-            let own = d.line.category, cat = LineColors.shownCategory(d.line.mode, own.uppercased()),
-                name = d.line.name
-            // "S7" → S + 7 and "IC1" → IC + 1; a train without a line number goes by its train number ("IC 1345").
-            // Bus and tram lines keep their name ("101", "M80").
-            let road = d.line.mode == .bus || d.line.mode == .tram
-            let rest = !road && !cat.isEmpty && cat == own.uppercased() && name.uppercased()
-                .hasPrefix(cat.uppercased())
-                ? String(name.dropFirst(cat.count)).trimmingCharacters(in: .whitespaces) : name
-            let number = !rest.isEmpty ? rest : (road ? "" : (d.hasNumber ? d.number : ""))
-            let line = ShownLine(category: cat, number: number, operator: operators.of(d.line), to: d.headsign)
+            let line = ShownLine(d.line, to: d.headsign, board: d.hasNumber ? d.number : "",
+                                 operator: operators.of(d.line))
             let quay = quays[d.quayID]
             var platform: String?
             if let q = quay, !q.label.isEmpty,
@@ -287,8 +278,9 @@ actor DepartureBoardLoader {
             DepartureBoard.refresh(age: t.timeIntervalSince(at)).recent
         }
         let known: [BoardDeparture], at: Date
-        if let b = boards[key(station, edges)], fresh(b.at) { (known, at) = (b.board, b.at) } else if let s = stops[station],
-                                                                                        fresh(s.at)
+        if let b = boards[key(station, edges)],
+           fresh(b.at) { (known, at) = (b.board, b.at) } else if let s = stops[station],
+                                                              fresh(s.at)
         {
             at = s.at
             known = DepartureBoard.board(

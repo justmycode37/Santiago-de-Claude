@@ -269,8 +269,7 @@ internal class Library(
         saved("rename") { put("id", id).put("name", text) }
     }
 
-    fun findTrip(trip: SharedTrip): SavedTrip? =
-        storage.book("find", shownAt) { put("trip", trip.json()) }?.selected
+    fun findTrip(trip: SharedTrip): SavedTrip? = storage.book("find", shownAt) { put("trip", trip.json()) }?.selected
 
     fun saveTrip(trip: SharedTrip, dep: Int, arr: Int, journey: Journey? = null): Boolean {
         val saved = SavedTrip(newId(), trip, dep, arr, System.currentTimeMillis())
@@ -283,11 +282,12 @@ internal class Library(
     fun renewTrip(old: SharedTrip, now: SharedTrip, dep: Int, arr: Int, journey: Journey? = null) {
         val saved =
             book("renew") {
-                put("trip", old.json())
-                put("replacement", now.json())
-                put("dep", dep)
-                put("arr", arr)
-            }?.selected ?: return
+                    put("trip", old.json())
+                    put("replacement", now.json())
+                    put("dep", dep)
+                    put("arr", arr)
+                }
+                ?.selected ?: return
         storage.cards.write(saved, journey?.let { saved.snapshot(it, EngineClock.nowS()) })
     }
 
@@ -296,9 +296,10 @@ internal class Library(
     fun updateCard(saved: SavedTrip, card: SavedCard?) {
         val current =
             book("update") {
-                put("before", saved.record())
-                put("item", saved.record().put("arr", card?.journey?.said?.arrive ?: saved.arr))
-            }?.selected ?: return
+                    put("before", saved.record())
+                    put("item", saved.record().put("arr", card?.journey?.said?.arrive ?: saved.arr))
+                }
+                ?.selected ?: return
         storage.cards.write(current, card)
     }
 

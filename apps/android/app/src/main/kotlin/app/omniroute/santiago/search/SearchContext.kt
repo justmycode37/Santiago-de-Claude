@@ -83,7 +83,7 @@ internal fun searchOrigin(
             .put("gps", gps?.takeIf { it.inSwitzerland() }?.point())
             .put("start", origin?.takeIf { it.hasPos() }?.pos?.point())
             .put("destination", pickingDestination)
-    val point = (searchFlow("origin", input) as? JSONObject)?.getJSONArray("point") ?: return center
+    val point = (searchFlow("origin", input) as JSONObject).getJSONArray("point")
     return coord(point.getDouble(1), point.getDouble(0))
 }
 

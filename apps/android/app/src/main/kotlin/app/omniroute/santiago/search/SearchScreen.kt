@@ -320,7 +320,7 @@ internal fun SearchScreen(
             if (nearby.isEmpty()) emptyList() else distinctPlaces(nearby, shownResults + saved.map { it.place })
         }
 
-    val destinations = remember(shownResults) { describePlaces(shownResults)?.map { it.getBoolean("place") }.orEmpty() }
+    val destinations = remember(shownResults) { describePlaces(shownResults).map { it.getBoolean("place") } }
     val placeDestCount = destinations.count { it }
     val exactAddon = addonTyped?.takeIf { it.namedBy(query) }
     val choice =

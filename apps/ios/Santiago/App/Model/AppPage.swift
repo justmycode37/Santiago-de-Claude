@@ -50,7 +50,9 @@ nonisolated struct PagePaths<Route: Hashable>: Equatable {
         for page in AppPage.allCases { self[page].removeAll(where: gone) }
     }
 
-    mutating func clear() { stacks = [:] }
+    mutating func clear() {
+        stacks = [:]
+    }
 
     func isLeft(in now: PagePaths, _ isIt: (Route) -> Bool) -> Bool {
         everywhere.contains(where: isIt) && !now.everywhere.contains(where: isIt)

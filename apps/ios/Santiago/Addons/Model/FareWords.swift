@@ -21,10 +21,9 @@ extension FareOffer {
     }
 
     var detail: String {
-        let price = price ?? 0, months = months ?? 1
         switch kind {
         case .tickets, .buyHalfFare:
-            let counts = counts ?? []
+            let counts = counts!
             return [counts.map { "\($0.count) × \($0.offer.words)" }.joined(separator: ", ") + ".",
                     card.map { String(localized: "Includes CHF \($0) for the annual Half Fare Travelcard.") },
                     counts.contains { $0.offer == .saverDay } ?
@@ -33,12 +32,15 @@ extension FareOffer {
                         String(localized: "Missing discounted fares are estimated at 50% of the full fare.") : nil]
                 .compactMap(\.self).joined(separator: " ")
         case .oneMonthGA:
+            let price = price!
             return String(localized: "CHF \(price) per month of travel, purchased separately for each month.")
         case .annualGA:
+            let months = months!
             return months == 1 ?
                 String(localized: "Full year paid upfront, including the one month of travel compared here.")
                 : String(localized: "Full year paid upfront, including the \(months) months of travel compared here.")
         case .monthlyGA:
+            let price = price!, months = months!
             return String(
                 localized: "CHF \(price) per month for \(months) months. Six-month minimum term. Check SBB’s cancellation deadline."
             )

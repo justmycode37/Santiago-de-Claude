@@ -43,7 +43,7 @@ internal object PrivacyNotice {
                 domains =
                     listOf("vectortiles.geo.admin.ch", "wmts.geo.admin.ch", "3d.geo.admin.ch", "api3.geo.admin.ch"),
                 description =
-                    "Draws the map. It gets the parts you look at, in 3D also for the land and buildings there. With the Hiking add-on: the hikes you search for, and the path of a hike you open, one of your own too, for its height profile. If our server does not answer and you tap “Search with swisstopo”: what you typed.",
+                    "Draws the map. It gets the parts you look at, in 3D also for the land and buildings there. With the Hiking add-on: the hikes you search for, and the path of a hike you open, one of your own too, for its height profile.",
             ),
             PrivacyHost(
                 name = "Mapterhorn",
@@ -54,8 +54,7 @@ internal object PrivacyNotice {
             PrivacyHost(
                 name = "Opendata.ch",
                 domains = listOf("transport.opendata.ch"),
-                description =
-                    "Gets the stations and times of a journey you open, for its ticket price. Where our server does not know a train’s coaches, it also gets which train you look at and the day; where it does not know how full the train is, your boarding station and departure time.",
+                description = "Gets the stations and times of a journey you open, for its ticket price.",
             ),
             PrivacyHost(
                 name = "Google Translate",
@@ -118,13 +117,13 @@ internal fun PrivacyScreen(model: Planner, modifier: Modifier = Modifier) {
                     Group {
                         PrivacyParagraph(
                             tr(
-                                "Your position and the addresses you plan with. This device has the timetable and works out by itself: journeys from where you are, or from or to an address or a saved place, walks, when to leave for Home and Work, the last way home, how long it takes to the places in Explore, another way when you miss a train, and which vehicle you are on.",
+                                "Your device processes your position, searches, journeys, walks, departures and live vehicle locations.",
                             ),
                         )
                         SettingsRowDivider()
                         PrivacyParagraph(
                             tr(
-                                "Your settings and language. When you plan between two stops, the walking and accessibility settings are also sent, as listed below.",
+                                "Your language, walking speed, accessibility choices and other journey settings.",
                             ),
                         )
                         SettingsRowDivider()
@@ -148,7 +147,7 @@ internal fun PrivacyScreen(model: Planner, modifier: Modifier = Modifier) {
                         SettingsRowDivider()
                         PrivacyParagraph(
                             tr(
-                                "The measurements behind “Adjust to how I walk”, while it is on. The walking speed they set is sent like any walking speed.",
+                                "The measurements used by “Adjust to how I walk” while it is on.",
                             ),
                         )
                         SettingsRowDivider()
@@ -198,52 +197,26 @@ internal fun PrivacyScreen(model: Planner, modifier: Modifier = Modifier) {
                     Group {
                         PrivacyParagraph(
                             phrase(
-                                "Search, journeys between two stops, delays and departures come from our own server, {1}. It is reached through Tailscale, which passes the requests on and cannot read them. Your position is not sent to it. The server gets:",
+                                "Your device requests data files and version information from {1} through Tailscale. Your searches, routes and map views are processed on this device.",
                                 PrivacyNotice.serverHost,
                             ),
                         )
                         SettingsRowDivider()
                         PrivacyParagraph(
                             tr(
-                                "What you type in the search, as you type it. If you look for a kind of place on a map you have moved yourself, while the app does not know where you are, also the middle of that map.",
+                                "The app downloads the nationwide timetable, delays and station data. A journey you follow or a reminder can refresh delays in the background.",
                             ),
                         )
                         SettingsRowDivider()
                         PrivacyParagraph(
                             tr(
-                                "When you plan between two stops that you picked in the search: these stops, those on the way and the time. While such a journey is shown or followed, also its trains, for their delays.",
+                                "For some public lookups, the app downloads additional files for an area. The server can infer the area from the files requested. Personal requests use only data already on your device.",
                             ),
                         )
                         SettingsRowDivider()
                         PrivacyParagraph(
                             tr(
-                                "With such a plan, the settings it is made with: walking speed, stairs, escalators and wheelchair access, hills, extra change time, the longest walk and the transport types.",
-                            ),
-                        )
-                        SettingsRowDivider()
-                        PrivacyParagraph(
-                            tr(
-                                "The part of the map you are looking at, for the live vehicles, but only if you have moved the map yourself, no journey is chosen and the app does not know where you are. Otherwise this device works out itself where the vehicles are.",
-                            ),
-                        )
-                        SettingsRowDivider()
-                        PrivacyParagraph(
-                            tr(
-                                "The stops whose departures you open, and the vehicles and trains you tap, also for the order of their coaches. Not for stops that the app found by your position: for these it uses what it has loaded.",
-                            ),
-                        )
-                        SettingsRowDivider()
-                        PrivacyParagraph(
-                            phrase(
-                                "While the app is open, it loads the timetable, the delays, the lines and where the stairs are for all Switzerland: the same files for everybody. Of the map of footpaths itself it loads only the parts for journeys between two stops that you picked, in squares {1} to {2} km wide. They stay on this device until Android needs the space or the app is deleted.",
-                                1,
-                                8,
-                            ),
-                        )
-                        SettingsRowDivider()
-                        PrivacyParagraph(
-                            tr(
-                                "Also while the app is closed: the stop of a departures widget, and the trains of a journey you set a reminder for, if you planned it between two stops that you picked.",
+                                "For the order of train coaches, the app can send the operator, train number and date.",
                             ),
                         )
                         SettingsRowDivider()
@@ -265,7 +238,7 @@ internal fun PrivacyScreen(model: Planner, modifier: Modifier = Modifier) {
                     Group {
                         PrivacyParagraph(
                             tr(
-                                "A shared journey is its link and nothing else: our server keeps nothing of it. The link says where the journey starts and ends, the stops you added on the way, and its rides with their times. Anyone who has the link can see it. Whoever opens it may ask our server for its stops and trains.",
+                                "A shared journey is its link and nothing else: our server keeps nothing of it. The link says where the journey starts and ends, the stops you added on the way, and its rides with their times. Anyone who has the link can see it.",
                             ),
                         )
                         SettingsRowDivider()

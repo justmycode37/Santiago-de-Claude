@@ -1,5 +1,6 @@
 package app.omniroute.santiago.fares
 
+import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.StationIdentity
@@ -12,8 +13,6 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kante.v1.Journey
-import kante.v1.Line
-import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.PlaceKind
 import kante.v1.RideLeg
@@ -199,72 +198,6 @@ internal fun stopUic(call: StopCall?): String? {
     return StationIdentity.uic(call.quay.stationId, call.quay.sloid, call.quay.id)
 }
 
-private val longDistanceCategories =
-    setOf(
-        "IC",
-        "ICE",
-        "ICN",
-        "EC",
-        "IR",
-        "RJ",
-        "RJX",
-        "TGV",
-        "NJ",
-        "EN",
-        "PE",
-        "GEX",
-        "BEX",
-        "VAE",
-        "EXT",
-    )
-private val fastRegionalCategories = setOf("RE", "IRE", "RB", "TER")
-private val railCategories = longDistanceCategories + fastRegionalCategories + setOf("S", "SN", "R")
-private val tramCategories = setOf("T", "TRAM", "M")
-private val boatCategories = setOf("BAT", "FAE", "BAV")
-private val cableCategories = setOf("FUN", "PB", "GB", "SL", "LB", "ASC")
-private val unprefixedCategories = setOf("T", "TRAM", "B", "BUS")
-private val leadingZeros = Regex("^0+(?=\\d)")
-private val hasAlphanumeric = Regex("[A-Za-z0-9]")
-
-internal fun fareLineLabel(line: Line): String {
-    val rawCat = line.category.uppercase(Locale.ROOT)
-    val rawName = line.name.trim()
-    val fallback =
-        when (line.mode) {
-            Mode.MODE_RAIL,
-            Mode.MODE_RACK -> if (rawCat !in railCategories) "R" else null
-            Mode.MODE_TRAM,
-            Mode.MODE_METRO -> if (rawCat !in tramCategories) "T" else null
-            Mode.MODE_BOAT -> if (rawCat !in boatCategories) "BAT" else null
-            Mode.MODE_CABLEWAY,
-            Mode.MODE_FUNICULAR,
-            Mode.MODE_LIFT -> if (rawCat !in cableCategories) "FUN" else null
-            else ->
-                if (
-                    rawCat in railCategories ||
-                        rawCat in tramCategories ||
-                        rawCat in boatCategories ||
-                        rawCat in cableCategories
-                )
-                    "B"
-                else null
-        }
-    val numberPart =
-        if (fallback == null && rawName.startsWith(rawCat, ignoreCase = true)) {
-            rawName.drop(rawCat.length).trim()
-        } else {
-            rawName
-        }
-    val category = fallback ?: rawCat
-    val number = numberPart.replace(leadingZeros, "")
-    return when {
-        !hasAlphanumeric.containsMatchIn(number) -> category.ifEmpty { "B" }
-        category in unprefixedCategories || category.isEmpty() -> number
-        category == "S" || category == "SN" -> category + number
-        else -> "$category $number"
-    }
-}
-
 internal fun StopCall.timetabledDepSec(): Long? =
     when {
         hasAimedDep() -> aimedDep.toLong()
@@ -363,7 +296,7 @@ internal fun extractJourneyTrip(
         val rideTo = stopStationName(last.to) ?: destinationStation
         val rideDep = first.from.timetabledDepSec()?.let { toCanonicalIsoUtc(it * 1000L) }
         FareRideSummary(
-            line = fareLineLabel(first.line),
+            line = lineLabel(first.line),
             from = rideFrom,
             to = rideTo,
             departureIso = rideDep,

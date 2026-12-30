@@ -41,7 +41,8 @@ private fun Journey.layout(input: JSONObject): JSONObject? {
             else -> return null
         }
     }
-    input.put("legs", legs)
+    input
+        .put("legs", legs)
         .put("held", JSONArray(held.legsList.map { it.hasRide() }))
         .put("ranges", JSONArray(said.ridesList.map { JSONArray(listOf(it.firstLeg, it.lastLeg)) }))
     return Rules.ask(RuleName.SAVED_TRIPS, JSONObject().put("layout", input)) as? JSONObject

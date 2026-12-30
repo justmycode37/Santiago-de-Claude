@@ -281,8 +281,11 @@ internal class BoardSessionController(
     private var platformHintPending: Boolean = !initialPlatform.isNullOrBlank()
     private val primary = RefreshFlow("board", clockMs)
     private val later = RefreshFlow("board", clockMs)
-    private val primaryGen get() = primary.ticket
+    private val primaryGen
+        get() = primary.ticket
+
     private var changed by mutableStateOf(0L)
+
     fun schedule(): Pair<Long, Long?> = changed to primary.view()?.waitMs
 
     /** The [primaryGen] of the request whose answer set the board last. */

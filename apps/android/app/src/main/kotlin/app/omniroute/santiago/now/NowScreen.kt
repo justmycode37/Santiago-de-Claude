@@ -378,34 +378,36 @@ private class NowSession(
         val latestSuccess by rememberUpdatedState(success)
         val latestRefused by rememberUpdatedState(refused)
         val latestPublish by rememberUpdatedState(publish)
-        if (visible) LaunchedEffect(flow, interval, online) {
-            var reconnect = online
-            while (true) {
-                val wait = flow.view(interval, offline = !online, reconnect = reconnect)?.waitMs ?: return@LaunchedEffect
-                reconnect = false
-                delay(wait)
-                val id = flow.start() ?: return@LaunchedEffect
-                val apply = latestPublish
-                val accepted = latestSuccess
-                val terminal = latestRefused
-                try {
-                    val value = latestLoad()
-                    currentCoroutineContext().ensureActive()
-                    val result =
-                        flow.finish(
-                            id,
-                            success = accepted(value),
-                            kept = latestKept,
-                            refused = terminal(value),
-                            allowStore = kind == "saved" || keepCache,
-                        ) ?: return@LaunchedEffect
-                    apply(value, result)
-                    shown = result.replace || result.said
-                } finally {
-                    flow.cancel(id)
+        if (visible)
+            LaunchedEffect(flow, interval, online) {
+                var reconnect = online
+                while (true) {
+                    val wait =
+                        flow.view(interval, offline = !online, reconnect = reconnect)?.waitMs ?: return@LaunchedEffect
+                    reconnect = false
+                    delay(wait)
+                    val id = flow.start() ?: return@LaunchedEffect
+                    val apply = latestPublish
+                    val accepted = latestSuccess
+                    val terminal = latestRefused
+                    try {
+                        val value = latestLoad()
+                        currentCoroutineContext().ensureActive()
+                        val result =
+                            flow.finish(
+                                id,
+                                success = accepted(value),
+                                kept = latestKept,
+                                refused = terminal(value),
+                                allowStore = kind == "saved" || keepCache,
+                            ) ?: return@LaunchedEffect
+                        apply(value, result)
+                        shown = result.replace || result.said
+                    } finally {
+                        flow.cancel(id)
+                    }
                 }
             }
-        }
         return shown
     }
 
@@ -472,7 +474,13 @@ private class NowSession(
         if (!tried && snapshot == null) return null
         val effectiveReason = if (reason != LocalEngine.ClosedReason.None) reason else closedReason
         val waiting = notReady && effectiveReason == LocalEngine.ClosedReason.None
-        return Result(reading, answer?.live == true, snapshot?.takeIf { it.stale || !online }?.at, waiting, effectiveReason)
+        return Result(
+            reading,
+            answer?.live == true,
+            snapshot?.takeIf { it.stale || !online }?.at,
+            waiting,
+            effectiveReason,
+        )
     }
 }
 

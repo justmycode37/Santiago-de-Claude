@@ -3,11 +3,14 @@ package app.omniroute.santiago.sharing
 import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.SITE
 import app.omniroute.santiago.journeys.departure
+import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.KanteException
+import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.StationIdentity
 import app.omniroute.santiago.kante.asRef
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
@@ -21,8 +24,6 @@ import java.util.Locale
 import kante.v1.Coord
 import kante.v1.Journey
 import kante.v1.Leg
-import kante.v1.Line
-import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.PlaceKind
 import kante.v1.ReverseRequest
@@ -34,7 +35,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 
 private const val SBB_OFFER_URL = "https://www.sbb.ch/en/offer?"
@@ -45,45 +45,8 @@ private val SWISS_TICKET_TIME: DateTimeFormatter =
     DateTimeFormatter.ofPattern("HH_mm", Locale.ROOT).withZone(SWISS_ZONE)
 
 private val DISTANCE_SEGMENT_RE = Regex("^\\d+(?:[.,'’]\\d+)*[\\s\\u00A0\\u202F]?k?m$")
-private val SWISS_STATION_SLOID_RE = Regex("^st:(?:Parent)?ch:1:sloid:(\\d{1,5})$")
-private val SWISS_QUAY_SLOID_RE = Regex("^ch:1:sloid:(\\d{1,5})(?::.*)?$")
-private val SBB_SEVEN_DIGIT_RE = Regex("^(?:st:)?0?(\\d{7})$")
 private val STOP_RESERVED_RE = Regex("[_~]")
 private val CONTROL_CHARS_RE = Regex("[\\u0000-\\u001F\\u007F]+")
-private val RIDES_RE = Regex("(?:(?:^| )st:[^| ]+\\|\\d{1,10}\\|st:[^| ]+\\|[^| ]*)*")
-
-private val RAILWAY_CATEGORIES =
-    setOf(
-        "IC",
-        "ICE",
-        "ICN",
-        "IR",
-        "IRE",
-        "EC",
-        "EN",
-        "EXT",
-        "NJ",
-        "RE",
-        "R",
-        "RB",
-        "S",
-        "SN",
-        "PE",
-        "TGV",
-        "RJ",
-        "RJX",
-        "GEX",
-        "BEX",
-        "VAE",
-        "TER",
-    )
-private val TRAM_CATEGORIES = setOf("T", "TRAM", "M")
-private val BOAT_CATEGORIES = setOf("BAT", "FAE", "BAV")
-private val CABLE_CATEGORIES = setOf("FUN", "PB", "GB", "SL", "LB", "ASC")
-private val UNPREFIXED_CATEGORIES = setOf("B", "T", "BUS", "TRAM")
-private val RAIL_SPACED_CATEGORIES = setOf("R", "RE", "IR", "IC", "EC", "ICE")
-private val LEADING_ZERO_RE = Regex("^0+(?=\\d)")
-private val HAS_ALNUM_RE = Regex("[A-Za-z0-9]")
 
 /** A trip to show again, that somebody sent or kept (docs/shared-trips.md). */
 internal data class SharedTrip(
@@ -168,6 +131,10 @@ private fun Place.Builder.kindOfId(): Place.Builder = apply {
     }
 }
 
+private fun StopCall.isBehind(via: Via, walks: List<Leg>) =
+    (via.place.hasId() && via.place.id == quay.stationId) ||
+        walks.any { it.walk.kind == WalkKind.WALK_KIND_TO_VIA || it.walk.kind == WalkKind.WALK_KIND_FROM_VIA }
+
 /** The saved copy can start at a different time from the route the user shares or follows. */
 internal data class JourneyBookmark(val trip: SharedTrip, val dep: Int, val arr: Int)
 
@@ -178,21 +145,42 @@ internal data class JourneyBookmark(val trip: SharedTrip, val dep: Int, val arr:
  */
 internal fun bookmarkFor(trip: SharedTrip, journey: Journey): JourneyBookmark? {
     if (trip.rides.isNullOrBlank()) return null
-    fun said(dep: Int) = describe(journey, dep, journey.shownArr)
-    if (!trip.from.isSenders()) {
-        return JourneyBookmark(trip.copy(description = said(journey.dep)), journey.dep, journey.shownArr)
+    val first = journey.legsList.indexOfFirst { it.hasRide() }
+    val call = journey.legsList.getOrNull(first)?.ride?.from
+    val walk = journey.legsList.getOrNull(first - 1)?.walk?.to?.takeIf { it.hasPos() }
+    val board = call?.let {
+        val access = journey.legsList.take(first)
+        if (trip.vias.any { via -> it.isBehind(via, access) }) null else stop(it, walk?.pos)
     }
-    val index = journey.legsList.indexOfFirst { it.hasRide() }
-    val call = journey.getLegs(index).ride.from
-    val walk = journey.legsList.getOrNull(index - 1)?.walk?.to?.takeIf { it.hasPos() }
-    val from = stop(call, walk?.pos) ?: return null
-    val departure = call.departure ?: return null
-    // Leave the engine a minute to board, even if the forecast is later.
-    val planned = if (call.hasAimedDep()) call.aimedDep else departure
+    val draft =
+        JSONObject()
+            .put("startTitle", trip.from.name)
+            .put("at", trip.at)
+            .put("arriveBy", trip.arriveBy)
+            .put("dep", journey.dep)
+            .put("arr", journey.shownArr)
+    if (board != null && call?.departure != null) {
+        draft.put(
+            "board",
+            JSONObject()
+                .put("title", board.name)
+                .put("lat", board.pos.lat)
+                .put("lon", board.pos.lon)
+                .put("dep", call.departure)
+                .put("planned", if (call.hasAimedDep()) call.aimedDep else null),
+        )
+    }
+    val saved = Rules.ask(RuleName.SAVED_TRIPS, JSONObject().put("draft", draft)) as? JSONObject ?: return null
+    val dep = saved.getInt("dep")
+    val arr = saved.getInt("arr")
     return JourneyBookmark(
-        trip.copy(from = from, at = if (trip.arriveBy) trip.at else planned - 60, description = said(departure)),
-        departure,
-        journey.shownArr,
+        trip.copy(
+            from = if (saved.getBoolean("station")) requireNotNull(board) else trip.from,
+            at = saved.getInt("at"),
+            description = describe(journey, dep, arr),
+        ),
+        dep,
+        arr,
     )
 }
 
@@ -204,9 +192,6 @@ internal data class SentTrip(val description: String, val link: String?)
  * goes by on the walk there or at that stop: the rides are the same. Likewise at the end. No server is asked.
  */
 internal fun sentTrip(trip: SharedTrip, journey: Journey): SentTrip {
-    fun StopCall.isBehind(via: Via, walks: List<Leg>) =
-        (via.place.hasId() && via.place.id == quay.stationId) ||
-            walks.any { it.walk.kind == WalkKind.WALK_KIND_TO_VIA || it.walk.kind == WalkKind.WALK_KIND_FROM_VIA }
     val legs = journey.legsList
     val vias = trip.vias.toMutableList()
     val first = legs.firstOrNull { it.hasRide() }?.ride?.from?.takeIf { trip.from.isSenders() }
@@ -241,13 +226,15 @@ private fun SharedTrip.link(): String? {
             .put("via", JSONArray(vias.map { end(it.place.id, it.place.pos).put("stay", it.stayS) }))
             .put("rides", rides)
             .put("at", Integer.toUnsignedLong(at))
-    val path = Rules.ask("share", JSONObject().put("send", JSONObject().put("trip", trip))) as? String ?: return null
+    val path =
+        Rules.ask(RuleName.SHARE, JSONObject().put("send", JSONObject().put("trip", trip))) as? String ?: return null
     return (if (path.startsWith("/")) BuildConfig.SHARE_SERVER else SITE) + path
 }
 
 /** What a link says, by what comes after its "#"; null: it is none of ours, or not whole any more. */
 internal fun readShareLink(fragment: String, nowS: Int): JSONObject? =
-    Rules.ask("share", JSONObject().put("read", JSONObject().put("link", fragment).put("now", nowS))) as? JSONObject
+    Rules.ask(RuleName.SHARE, JSONObject().put("read", JSONObject().put("link", fragment).put("now", nowS)))
+        as? JSONObject
 
 /** A link needs its stations resolved. Coordinates already specify a place, even without a local label. */
 internal suspend fun KanteClient.sharedTrip(said: JSONObject): SharedTrip? = coroutineScope {
@@ -313,29 +300,31 @@ internal fun SharedTrip.json(): JSONObject {
         .put("description", description)
 }
 
-/** What [json] wrote; null for anything else, such as rides under the names of before December 2026. */
+/** A standalone JSON record from a departure reminder is external input. */
 internal fun readTrip(json: JSONObject): SharedTrip? =
-    try {
-        val vias = generateSequence(json.optJSONObject("via")) { it.optJSONObject("next") }
-        SharedTrip(
-            readEnd(json.getJSONObject("from")),
-            readEnd(json.getJSONObject("to")),
-            json.getLong("at").toInt(),
-            json.getString("rides").takeIf(RIDES_RE::matches) ?: throw JSONException("rides"),
-            vias.map { viaOf(readEnd(it), it.getInt("stayS")) }.toList(),
-            json.getString("mode") == "arr",
-            json.optString("description").ifEmpty { null },
-        )
-    } catch (_: JSONException) {
-        null
-    }
+    (Rules.ask(RuleName.SAVED_TRIPS, JSONObject().put("decode", json)) as? JSONObject)?.let(::decodeSavedTrip)
+
+internal fun decodeSavedTrip(json: JSONObject): SharedTrip {
+    val vias = generateSequence(json.optJSONObject("via")) { it.optJSONObject("next") }
+    return SharedTrip(
+        readEnd(json.getJSONObject("from")),
+        readEnd(json.getJSONObject("to")),
+        json.getLong("at").toInt(),
+        json.getString("rides"),
+        vias.map { viaOf(readEnd(it), it.getInt("stayS")) }.toList(),
+        json.getString("mode") == "arr",
+        json.optString("description").ifEmpty { null },
+    )
+}
 
 private fun readEnd(json: JSONObject): Place {
     val at = json.getJSONArray("lngLat")
-    val (lon, lat) = at.getDouble(0) to at.getDouble(1)
-    val name = json.getString("title")
-    if (name.isBlank() || lat !in -90.0..90.0 || lon !in -180.0..180.0) throw JSONException("place")
-    val place = Place.newBuilder().setName(name).setPos(coord(lat, lon)).setId(json.optString("kanteId")).kindOfId()
+    val place =
+        Place.newBuilder()
+            .setName(json.getString("title"))
+            .setPos(coord(at.getDouble(1), at.getDouble(0)))
+            .setId(json.optString("kanteId"))
+            .kindOfId()
     withoutDistance(json.optString("subtitle"))?.let(place::setDetail)
     return place.build()
 }
@@ -350,12 +339,12 @@ private fun describe(journey: Journey, dep: Int, arr: Int): String {
         if (!leg.hasRide()) continue
         if (leg.ride.stayOnBoard && rides.isNotEmpty()) rides.last() += leg.ride else rides += mutableListOf(leg.ride)
     }
-    val lines = rides.joinToString(" → ") { formatRideLineLabel(it.first().line) }.ifEmpty { "On foot" }
+    val lines = rides.joinToString(" → ") { lineLabel(it.first().line) }.ifEmpty { "On foot" }
     val each = rides.map {
         val (from, to) = it.first().from to it.last().to
         "${swissTime(from.departure)} ${from.quay.stationName} → " +
             "${swissTime(if (to.hasArr()) to.arr else to.aimedArr)} ${to.quay.stationName} · " +
-            formatRideLineLabel(it.first().line)
+            lineLabel(it.first().line)
     }
     return (listOf("${swissTime(dep)} – ${swissTime(arr)} · $lines") + each).joinToString("\n")
 }
@@ -419,89 +408,15 @@ fun ticketUrl(from: Place, to: Place, journey: Journey): String {
     }
 }
 
-/** Matches `lineOf()` in `apps/web/src/engine-journey.ts` + `lineLabel()` in `apps/web/src/app/journey-steps.ts`. */
-private fun formatRideLineLabel(line: Line): String {
-    val appMode =
-        when (line.mode) {
-            Mode.MODE_RAIL,
-            Mode.MODE_RACK -> "train"
-            Mode.MODE_TRAM,
-            Mode.MODE_METRO -> "tram"
-            Mode.MODE_BOAT -> "boat"
-            Mode.MODE_FUNICULAR,
-            Mode.MODE_CABLEWAY,
-            Mode.MODE_LIFT -> "cable"
-            else -> "bus"
-        }
-    val rawName = line.name.trim()
-    var category = line.category.uppercase(Locale.ROOT)
-    var number =
-        if (category.isNotEmpty() && rawName.startsWith(category, ignoreCase = true)) {
-            rawName.drop(category.length).trim()
-        } else {
-            rawName
-        }
-    val catMode =
-        when {
-            category in RAILWAY_CATEGORIES -> "train"
-            category in TRAM_CATEGORIES -> "tram"
-            category in BOAT_CATEGORIES -> "boat"
-            category in CABLE_CATEGORIES -> "cable"
-            else -> "bus"
-        }
-    if (catMode != appMode) {
-        category =
-            when (appMode) {
-                "train" -> "R"
-                "tram" -> "T"
-                "boat" -> "BAT"
-                "cable" -> "FUN"
-                else -> "B"
-            }
-        number = rawName
-    }
-    val cleanNumber =
-        if (HAS_ALNUM_RE.containsMatchIn(number)) {
-            number.replace(LEADING_ZERO_RE, "")
-        } else {
-            ""
-        }
-    if (cleanNumber.isEmpty()) return category
-    if (category == "S" || category == "SN") return category + cleanNumber
-    if (category in RAIL_SPACED_CATEGORIES) return "$category $cleanNumber"
-    if (category in UNPREFIXED_CATEGORIES) return cleanNumber
-    return if (category.isNotEmpty()) "$category $cleanNumber" else cleanNumber
-}
-
 private fun stopCallName(call: StopCall): String = if (call.hasQuay()) call.quay.stationName else ""
 
 private fun sbbStopIdOf(call: StopCall): String? {
     if (!call.hasQuay()) return null
     val quay = call.quay
-    if (quay.stationId.isNotEmpty()) {
-        return sbbStopIdFromRaw(quay.stationId)
-    }
-    if (quay.sloid.isNotEmpty()) {
-        SWISS_QUAY_SLOID_RE.matchEntire(quay.sloid.trim())?.let { m ->
-            val num = m.groupValues[1].toIntOrNull() ?: return null
-            return (8_500_000 + num).toString()
-        }
-    }
-    return null
+    return StationIdentity.uic(quay.stationId, quay.sloid, quay.id)
 }
 
-private fun sbbStopIdFromRaw(rawId: String): String? {
-    val trimmed = rawId.trim()
-    if (trimmed.isEmpty()) return null
-    SWISS_STATION_SLOID_RE.matchEntire(trimmed)?.let { m ->
-        val num = m.groupValues[1].toIntOrNull() ?: return null
-        return (8_500_000 + num).toString()
-    }
-    SBB_SEVEN_DIGIT_RE.matchEntire(trimmed)?.let { m ->
-        return m.groupValues[1]
-    }
-    return null
-}
+private fun sbbStopIdFromRaw(rawId: String): String? = StationIdentity.uic(rawId)
 
 private fun formatSbbStop(name: String, stopId: String): String = "${name.replace(STOP_RESERVED_RE, " ")}_I$stopId"
 

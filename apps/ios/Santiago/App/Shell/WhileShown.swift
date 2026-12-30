@@ -17,7 +17,7 @@ extension View {
     /// Asks for a stop's board in turns: `open` as one begins, then `ask` at once and every half minute, only while the board is looked at.
     func boardTurns(
         _ turn: BoardTurn,
-        every seconds: Double = 30,
+        every seconds: Double = DepartureBoard.refresh().everyMs / 1000,
         open: @escaping () async -> Void,
         ask: @escaping () async -> Void
     ) -> some View {

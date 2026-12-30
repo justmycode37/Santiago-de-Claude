@@ -254,9 +254,13 @@ final class AppModel {
         }
     }
 
-    func show(_ to: AppPage) { navigate { _ in .select(target: to) } }
+    func show(_ to: AppPage) {
+        navigate { _ in .select(target: to) }
+    }
 
-    func showOnMap() { navigate { _ in .toMap } }
+    func showOnMap() {
+        navigate { _ in .toMap }
+    }
 
     /// Something else takes the map: a tap on it is no longer Home or Work, and with `ofList` the search's list goes from under it.
     func freeMap(ofList: Bool) {
@@ -271,14 +275,18 @@ final class AppModel {
     }
 
     /// The trip over the map is closed: one that came from a page goes on there, any other is over.
-    func closeTrip() { navigate { _ in .returnTrip } }
+    func closeTrip() {
+        navigate { _ in .returnTrip }
+    }
 
     /// The trip may move the map: its list or one of its journeys is on top of the map's sheet. What is opened over them (the guide, a vehicle, a
     /// board, a place) has the map to itself, however they change below it.
     var tripHasMap: Bool { page == .map && showsTrip }
 
     /// (a trip that was open there is over with it, unless it is being followed: `journeyLinks`)
-    func popToRoot() { navigate { _ in .root } }
+    func popToRoot() {
+        navigate { _ in .root }
+    }
 
     /// What had made way for a tap on the map lies over it again, under what was opened since; its trip still goes back to its page.
     func putBack(_ routes: [SheetRoute], tripFrom page: AppPage?) {

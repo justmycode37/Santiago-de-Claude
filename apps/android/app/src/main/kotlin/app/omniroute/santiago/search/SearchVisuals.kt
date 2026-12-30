@@ -728,7 +728,7 @@ private fun computePoiFacts(place: Place, now: LocalDateTime, minuteKey: Long, d
 internal fun prewarmPlaceFacts(places: List<Place>, now: LocalDateTime) {
     if (places.isEmpty()) return
     val mKey = minuteKeyOf(now)
-    val descriptions = describePlaces(places) ?: return
+    val descriptions = describePlaces(places)
     for ((index, place) in places.withIndex()) {
         if (
             !place.isStation && place.kind != PlaceKind.PLACE_KIND_ADDRESS && place.kind != PlaceKind.PLACE_KIND_COORD
@@ -762,7 +762,7 @@ internal fun preparePlaceRows(
                     if (id.isNotBlank() && id !in this) put(id, saved.role)
                 }
             }
-    val descriptions = describePlaces(places) ?: return emptyList()
+    val descriptions = describePlaces(places)
     return places.mapIndexed { index, place ->
         val station = place.isStation
         val dest = descriptions[index].getBoolean("place")

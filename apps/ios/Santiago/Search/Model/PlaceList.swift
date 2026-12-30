@@ -80,7 +80,11 @@ nonisolated struct PlaceList: Equatable, Sendable {
     /// the best result is not a place.
     static func rowText(results: [SearchResult], category: String?, field: SearchField) -> String? {
         let n = results.count(where: \.isPlace)
-        let choice = SearchFlow.Selection(field: String(describing: field), places: n, place: results.first?.isPlace == true)
+        let choice = SearchFlow.Selection(
+            field: String(describing: field),
+            places: n,
+            place: results.first?.isPlace == true
+        )
         guard SearchFlow.select(choice)?.map == true else { return nil }
         if field == .from { return String(localized: "Show \(n) places on the map") }
         return category

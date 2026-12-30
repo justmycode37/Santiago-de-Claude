@@ -278,15 +278,16 @@ internal fun internalBoardSheet(
             }
             // Each request changes the schedule. A user refresh or a reconnect
             // cancels the previous alarm. The worker still has a timetable offline.
-            snapshotFlow { controller.schedule() }.collectLatest { (_, waitMs) ->
-                if (waitMs == null || controller.uiState.error == TIMETABLE_LATER) return@collectLatest
-                delay(waitMs)
-                controller.launchRefresh(
-                    scope = this@whileStarted,
-                    silent = controller.uiState.allRows.isNotEmpty(),
-                    onLoaded = { loadedAt -> nowMs = maxOf(nowMs, loadedAt) },
-                )
-            }
+            snapshotFlow { controller.schedule() }
+                .collectLatest { (_, waitMs) ->
+                    if (waitMs == null || controller.uiState.error == TIMETABLE_LATER) return@collectLatest
+                    delay(waitMs)
+                    controller.launchRefresh(
+                        scope = this@whileStarted,
+                        silent = controller.uiState.allRows.isNotEmpty(),
+                        onLoaded = { loadedAt -> nowMs = maxOf(nowMs, loadedAt) },
+                    )
+                }
         }
     }
 

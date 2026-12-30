@@ -78,7 +78,8 @@ internal fun callSeqForHint(trip: kante.v1.Trip, hint: String?): Int? {
     val uic = uicOf(h)
     return calls
         .firstOrNull { c ->
-            c.hasQuay() && (c.quay.stationId == h || (uic != null && uicOf(c.quay.stationId, c.quay.sloid, c.quay.id) == uic))
+            c.hasQuay() &&
+                (c.quay.stationId == h || (uic != null && uicOf(c.quay.stationId, c.quay.sloid, c.quay.id) == uic))
         }
         ?.seq
 }

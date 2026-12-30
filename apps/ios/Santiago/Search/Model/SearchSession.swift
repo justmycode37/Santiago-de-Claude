@@ -24,7 +24,7 @@ nonisolated struct SearchContext: Sendable {
 
     /// Distances are measured from the trip's start or from you when they are in view, else from the middle of the map.
     func origin(for field: SearchField) -> LatLon {
-        guard let point = SearchFlow.frame(self, field)?.point else { return center }
+        let point = SearchFlow.frame(self, field).point
         return LatLon(lat: point[1], lon: point[0])
     }
 
@@ -38,7 +38,7 @@ nonisolated struct SearchContext: Sendable {
     static let bern = SearchContext(around: LatLon(lat: 46.948, lon: 7.4474))
 
     /// How far around the middle places are looked for: to the corner of the view, 1 to 10 km.
-    var radiusKm: Double { SearchFlow.frame(self, .to)?.radiusKm ?? 1 }
+    var radiusKm: Double { SearchFlow.frame(self, .to).radiusKm }
 }
 
 /// The places of the map's tiles, as the search needs them (`PlacesStore`; a stand-in in the tests).
@@ -325,7 +325,8 @@ final class SearchSession {
     }
     /// The places have come: what was looked for without them is looked for again.
     func placesCame() {
-        if SearchFlow.begin(.init(text: text))?.active == true, results.isEmpty, message?.isOfPlaces == true { start(text) }
+        if SearchFlow.begin(.init(text: text))?.active == true, results.isEmpty,
+           message?.isOfPlaces == true { start(text) }
     }
     /// The tiles of the map in view (as far as 15 km from its middle, 30 when only the view is searched) and 10 km around it.
     private func loadTiles(_ c: SearchContext, area: Bool) async {
@@ -445,7 +446,7 @@ final class SearchSession {
             missing: missing(env.context())?.rawValue, opened: opened
         )
         guard let state = SearchFlow.response(.init(ticket: id, current: searchID, scope: q,
-                                                   active: text, progress: progress)), state.accept else { return }
+                                                    active: text, progress: progress)), state.accept else { return }
         placeCategory = all.category
         results = all.results
         isPartial = state.partial == true

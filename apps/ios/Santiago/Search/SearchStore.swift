@@ -359,7 +359,11 @@ final class SearchStore {
         lineTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(plan.delay))
             if Task.isCancelled { return }
-            let found = await LineSearch.find(line, from: from) { box in await self?.vehicles(in: box, kante, cache: plan.cache / 1000) }
+            let found = await LineSearch.find(line, from: from) { box in await self?.vehicles(
+                in: box,
+                kante,
+                cache: plan.cache / 1000
+            ) }
             guard let self, !Task.isCancelled, typed == q else { return }
             linesFor = (q, ProcessInfo.processInfo.systemUptime)
             foundLines = found
@@ -382,7 +386,9 @@ final class SearchStore {
 
     /// A result picked: Home or Work if one is being set; a place opens its card; a stop, address or town is the trip's
     /// destination.
-    func pick(_ r: SearchResult) { pick(r, direct: false) }
+    func pick(_ r: SearchResult) {
+        pick(r, direct: false)
+    }
 
     private func pick(_ r: SearchResult, direct: Bool) {
         app?.detent = .half

@@ -109,10 +109,11 @@ internal class LiveRideTracker(private val nowMs: () -> Long) {
             return emptyList()
         }
         val rides = journey.parts().filterIsInstance<Part.Ride>()
-        val poll = JSONObject()
-            .put("now", nowMs())
-            .put("state", state?.takeIf { journey.sameAs(tracked) })
-            .put("rides", JSONArray(rides.map { it.snapshot() }))
+        val poll =
+            JSONObject()
+                .put("now", nowMs())
+                .put("state", state?.takeIf { journey.sameAs(tracked) })
+                .put("rides", JSONArray(rides.map { it.snapshot() }))
         val answer = Rules.ask(RuleName.JOURNEY, JSONObject().put("news", poll)) as? JSONObject
         tracked = journey
         state = answer?.getJSONArray("state")
@@ -126,7 +127,8 @@ internal class LiveRideTracker(private val nowMs: () -> Long) {
                 "cancelled" -> LiveChange.Cancelled(name)
                 "from" -> LiveChange.StopSkipped(name, ride.from.quay.stationName)
                 "to" -> LiveChange.StopSkipped(name, ride.to.quay.stationName)
-                "platform" -> LiveChange.PlatformChanged(name, platformNounOf(ride.from.quay, kind), platformOf(ride.from))
+                "platform" ->
+                    LiveChange.PlatformChanged(name, platformNounOf(ride.from.quay, kind), platformOf(ride.from))
                 "timing" -> LiveChange.Timing(name, lateMinutes(ride.from), ride.from.expectedDepartureMs()!!)
                 else -> error("Unknown live change")
             }

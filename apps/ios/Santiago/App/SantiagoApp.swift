@@ -8,8 +8,6 @@ struct SantiagoApp: App {
     private let before: BeforeUnlock?
 
     init() {
-        // (read beside the main thread; whoever needs them before waits for it)
-        Task.detached(priority: .userInitiated) { _ = LineColors.bundled }
         // (the group's too: what the widgets have must not be written over either)
         start = WhenUnlocked(
             AllUnlocked([FirstUnlock.own] + [OutsideStore.shared.lock].compactMap(\.self)),

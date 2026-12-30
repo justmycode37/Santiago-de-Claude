@@ -132,7 +132,7 @@
                 kind: p.kind == .station ? .stop : .poi,
                 kanteID: p.id
             )
-            // (as the search does: a trip between two stations is asked of the server)
+            // Mirror the provenance of a selection made in station search.
             place.isPublicStation = p.id.hasPrefix("st:")
             return place
         }

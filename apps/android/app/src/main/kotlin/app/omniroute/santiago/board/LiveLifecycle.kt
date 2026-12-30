@@ -24,9 +24,9 @@ internal fun livePollDelayMs(lastUpdateMs: Long?, nowMs: Long, intervalMs: Long)
     if (lastUpdateMs == null) intervalMs else (intervalMs - (nowMs - lastUpdateMs)).coerceIn(0L, intervalMs)
 
 /**
- * Trip sheets skip requests while [isOnline] is false (reconnection
- * listeners refresh immediately) and apply exponential backoff with jitter when [poll] returns false on a failed
- * network read. An update from elsewhere (a reconnect, a manual refresh) ends the backoff.
+ * Trip sheets skip requests while [isOnline] is false (reconnection listeners refresh immediately) and apply
+ * exponential backoff with jitter when [poll] returns false on a failed network read. An update from elsewhere (a
+ * reconnect, a manual refresh) ends the backoff.
  */
 internal suspend fun runResilientLivePolling(
     intervalMs: Long,

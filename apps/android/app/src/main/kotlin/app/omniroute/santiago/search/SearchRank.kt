@@ -8,7 +8,6 @@ import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.storage.Recent
 import app.omniroute.santiago.storage.SavedPlace
 import app.omniroute.santiago.storage.metres
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kante.v1.Coord
 import kante.v1.Place
@@ -22,12 +21,11 @@ internal fun searchIntent(key: String, input: Any): Any? =
 
 private fun JSONArray.strings() = List(length()) { getString(it) }
 
-internal fun foldFast(value: String): String = searchIntent("fold", value) as? String ?: value.lowercase(Locale.ROOT)
+internal fun foldFast(value: String): String = searchIntent("fold", value) as String
 
-internal fun tokenizeWords(text: String): List<String> =
-    (searchIntent("words", text) as? JSONArray)?.strings().orEmpty()
+internal fun tokenizeWords(text: String): List<String> = (searchIntent("words", text) as JSONArray).strings()
 
-internal fun stemPhrase(word: String): String = searchIntent("stem", word) as? String ?: word
+internal fun stemPhrase(word: String): String = searchIntent("stem", word) as String
 
 internal data class QueryIntent(
     val asks: List<String>,
@@ -41,17 +39,17 @@ internal data class QueryIntent(
 }
 
 internal fun splitOpenNow(text: String): Pair<String, Boolean> {
-    val result = searchIntent("open", text) as? JSONObject ?: return text to false
+    val result = searchIntent("open", text) as JSONObject
     return result.getString("text") to result.getBoolean("open")
 }
 
 internal fun stripNear(text: String): Pair<String, Boolean> {
-    val result = searchIntent("near", text) as? JSONObject ?: return text to false
+    val result = searchIntent("near", text) as JSONObject
     return result.getString("plain") to result.getBoolean("near")
 }
 
 internal fun parseQuery(raw: String): QueryIntent {
-    val result = searchIntent("parse", raw) as? JSONObject ?: return QueryIntent(listOf(raw))
+    val result = searchIntent("parse", raw) as JSONObject
     fun field(key: String) = if (result.isNull(key)) null else result.getString(key)
     return QueryIntent(
         result.getJSONArray("asks").strings(),
@@ -66,9 +64,9 @@ internal fun parseQuery(raw: String): QueryIntent {
 internal class CategoryIndex(category: Category) {
     private val keys =
         searchIntent("index", JSONObject().put("label", category.label).put("words", JSONArray(category.words)))
-            as? JSONObject
-    val foldedLabel = keys?.getString("label") ?: category.label
-    val wordSet = keys?.getJSONArray("words")?.strings()?.toSet() ?: category.words.toSet()
+            as JSONObject
+    val foldedLabel = keys.getString("label")
+    val wordSet = keys.getJSONArray("words").strings().toSet()
 }
 
 private val categoryIndices = ConcurrentHashMap<Category, CategoryIndex>(64)
@@ -88,7 +86,7 @@ internal fun matchCategory(categories: List<Category>, text: String): Category? 
 }
 
 internal fun suggestCategories(categories: List<Category>, text: String, limit: Int = 2): List<Category> {
-    val suggestions = searchIntent("suggestions", text) as? JSONArray ?: return emptyList()
+    val suggestions = searchIntent("suggestions", text) as JSONArray
     return suggestions.strings().mapNotNull { label -> categories.firstOrNull { it.label == label } }.take(limit)
 }
 
@@ -98,7 +96,7 @@ internal fun categoryInPlace(categories: List<Category>, text: String): Pair<Cat
     return categories.firstOrNull { it.label == result.getString(0) }?.let { it to result.getString(1) }
 }
 
-internal fun describePlaces(rows: List<Place>, filterCategory: String? = null): List<JSONObject>? {
+internal fun describePlaces(rows: List<Place>, filterCategory: String? = null): List<JSONObject> {
     val features = rows.map { p ->
         JSONObject()
             .put("id", p.id)
@@ -113,29 +111,28 @@ internal fun describePlaces(rows: List<Place>, filterCategory: String? = null): 
             .put("stars", p.info.stars)
             .put("origin", if (!p.isStation && p.kind == PlaceKind.PLACE_KIND_POI) "poi" else "")
     }
-    val facts = searchFlow("features", JSONArray(features)) as? JSONArray ?: return null
+    val facts = searchFlow("features", JSONArray(features)) as JSONArray
     return List(facts.length()) { facts.getJSONObject(it) }
 }
 
-internal fun isPlaceDestination(place: Place): Boolean =
-    describePlaces(listOf(place))?.first()?.getBoolean("place") == true
+internal fun isPlaceDestination(place: Place): Boolean = describePlaces(listOf(place)).first().getBoolean("place")
 
 /** Keep original rows, including their action and localized presentation. */
 internal fun sameSearchPlace(a: Place, b: Place): Boolean = distinctPlaces(listOf(a, b)).size == 1
 
 internal fun distinctPlaces(places: List<Place>, excluding: List<Place> = emptyList()): List<Place> {
     val rows = excluding + places
-    val features = describePlaces(rows) ?: return emptyList()
+    val features = describePlaces(rows)
     val hits = JSONArray(rows.mapIndexed { i, place -> place.rankRow(feature = features[i]) })
     val question = JSONObject().put("distinct", true).put("hits", hits)
-    val order = Rules.ask(RuleName.RANKING, question) as? JSONObject ?: return emptyList()
+    val order = Rules.ask(RuleName.RANKING, question) as JSONObject
     val indices = order.getJSONArray("hits")
     return List(indices.length()) { indices.getInt(it) }.filter { it >= excluding.size }.map { rows[it] }
 }
 
 internal fun nameFits(text: String, names: List<String>): List<Int> {
     val request = JSONObject().put("text", text).put("names", JSONArray(names))
-    val fits = searchIntent("fit", request) as? JSONArray ?: return List(names.size) { 3 }
+    val fits = searchIntent("fit", request) as JSONArray
     return List(fits.length()) { fits.getInt(it) }
 }
 
@@ -176,8 +173,7 @@ private fun ordered(
     here: Coord?,
     distanceOnly: Boolean = false,
 ): List<Place> {
-    if (places.size < 2 || !Rules.isThere) return places
-    val features = describePlaces(places) ?: return places
+    val features = describePlaces(places)
     val question =
         JSONObject()
             .put("category", intent == null)
@@ -189,22 +185,21 @@ private fun ordered(
             .put("exact_station", true)
             .put("stops", intent.stop)
             .put("house", intent.houseNumber)
-    val order = Rules.ask(RuleName.RANKING, question) as? JSONObject
-    return order?.rows("hits", places) ?: places
+    val order = Rules.ask(RuleName.RANKING, question) as JSONObject
+    return order.rows("hits", places)
 }
 
 internal fun fillText(title: String, address: Boolean, typed: String): String =
-    searchIntent("fill", JSONObject().put("title", title).put("address", address).put("typed", typed)) as? String
-        ?: typed
+    searchIntent("fill", JSONObject().put("title", title).put("address", address).put("typed", typed)) as String
 
 internal fun placeOf(address: Boolean, detail: String): String? =
     if (address) searchIntent("town", detail) as? String else null
 
 internal fun onStreet(text: String, street: String): Boolean =
-    searchIntent("street", JSONObject().put("text", text).put("street", street)) == true
+    searchIntent("street", JSONObject().put("text", text).put("street", street)) as Boolean
 
 internal fun withPlace(text: String, street: String, place: String): String =
-    searchIntent("street", JSONObject().put("text", text).put("street", street).put("place", place)) as? String ?: text
+    searchIntent("street", JSONObject().put("text", text).put("street", street).put("place", place)) as String
 
 /** Keep the public record, including its saved star, on a match. */
 internal fun suggestions(
@@ -214,12 +209,8 @@ internal fun suggestions(
     recent: List<Recent>,
     now: Long,
 ): Pair<List<SavedPlace>, List<Recent>> {
-    if (text.isBlank() || (saved.isEmpty() && recent.isEmpty()) || !Rules.isThere)
-        return emptyList<SavedPlace>() to emptyList()
     val history = recent.filter { it.origin == null && (it.destination != null || it.category != null) }
-    val descriptions =
-        describePlaces(hits + saved.map { it.place } + history.mapNotNull { it.destination })?.iterator()
-            ?: return emptyList<SavedPlace>() to emptyList()
+    val descriptions = describePlaces(hits + saved.map { it.place } + history.mapNotNull { it.destination }).iterator()
     fun Place.row() = rankRow(feature = descriptions.next())
     val question =
         JSONObject()
@@ -235,6 +226,6 @@ internal fun suggestions(
                     },
                 ),
             )
-    val order = Rules.ask(RuleName.RANKING, question) as? JSONObject ?: return emptyList<SavedPlace>() to emptyList()
+    val order = Rules.ask(RuleName.RANKING, question) as JSONObject
     return order.rows("saved", saved) to order.rows("recent", history)
 }

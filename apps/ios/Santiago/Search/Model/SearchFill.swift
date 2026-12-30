@@ -6,7 +6,7 @@ nonisolated enum SearchFill {
     static func text(title: String, kind: SearchKind, typed: String) -> String {
         struct Fill: Encodable { var title: String, address: Bool, typed: String }
         let fill = Fill(title: title, address: kind == .address, typed: typed)
-        return Rules.ask(.searchIntent, ["fill": fill]) ?? typed
+        return Rules.ask(.searchIntent, ["fill": fill])!
     }
 
     static func place(kind: SearchKind, subtitle: String?) -> String? {
@@ -15,11 +15,11 @@ nonisolated enum SearchFill {
     }
 
     static func isOn(_ text: String, street: String) -> Bool {
-        Rules.ask(.searchIntent, ["street": ["text": text, "street": street]]) ?? false
+        Rules.ask(.searchIntent, ["street": ["text": text, "street": street]])!
     }
 
     static func with(place: String, street: String, text: String) -> String {
-        Rules.ask(.searchIntent, ["street": ["text": text, "street": street, "place": place]]) ?? text
+        Rules.ask(.searchIntent, ["street": ["text": text, "street": street, "place": place]])!
     }
 }
 

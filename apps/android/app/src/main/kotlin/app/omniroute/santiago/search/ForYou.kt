@@ -132,7 +132,7 @@ internal fun swissHour(nowMs: Long): Int = Instant.ofEpochMilli(nowMs).atZone(SW
 
 /** What people look for at this hour, the web's order (categories.ts categoriesForYou()). */
 internal fun timeOfDayOrder(hour: Int): List<String> {
-    val keys = searchIntent("hours", hour) as? JSONArray ?: return emptyList()
+    val keys = searchIntent("hours", hour) as JSONArray
     return List(keys.length()) { keys.getString(it) }
 }
 

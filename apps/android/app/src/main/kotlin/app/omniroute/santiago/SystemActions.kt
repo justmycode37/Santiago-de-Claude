@@ -14,11 +14,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
-import app.omniroute.santiago.kante.ENGINE
+import app.omniroute.santiago.board.BoardUiState
 import app.omniroute.santiago.kante.uicOf
 import app.omniroute.santiago.storage.Recent
 import app.omniroute.santiago.storage.SavedPlace
 import app.omniroute.santiago.storage.samePlace
+import app.omniroute.santiago.widget.WidgetSnapshots
 import kante.v1.Place
 import org.json.JSONObject
 
@@ -65,19 +66,10 @@ internal fun Context.canNotify(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED) && NotificationManagerCompat.from(this).areNotificationsEnabled()
 
-internal fun Context.widgetStop(place: Place): String? {
-    val uic = uicOf(place.id) ?: place.id.takeIf { it.matches(Regex("\\d{7}")) } ?: return null
-    val json =
-        JSONObject()
-            .put("id", uic)
-            .put("station", place.id)
-            .put("name", place.name)
-            .put("mode", place.modesList.firstOrNull()?.name.orEmpty())
-            .put("engine", ENGINE)
-            .toString()
-    if (BoardWidget.checkedStop(json) == null) return null
-    BoardWidget.remember(this, json)
-    BoardWidget.seen(this)
+internal fun Context.widgetStop(place: Place, board: BoardUiState? = null): String? {
+    val uic = uicOf(place.id) ?: return null
+    val json = JSONObject().put("id", uic).put("name", place.name).toString()
+    BoardWidget.remember(this, json, board?.let { WidgetSnapshots.encode(it.allRows) }, board?.lastLoadedMs ?: 0)
     return json
 }
 
@@ -86,6 +78,9 @@ internal fun Context.pinBoard(place: Place): Boolean {
     val manager = AppWidgetManager.getInstance(this)
     if (!manager.isRequestPinAppWidgetSupported) return false
     val intent = Intent(this, BoardWidget::class.java).setAction(BoardWidget.ACTION_PINNED).putExtra("stop", stop)
+    val snapshot = BoardWidget.prefs(this)
+    intent.putExtra("rows", snapshot.getString("last.data", null))
+    intent.putExtra("at", snapshot.getLong("last.at", 0))
     // The launcher adds the new appWidgetId to this explicit receiver intent.
     val callback =
         PendingIntent.getBroadcast(

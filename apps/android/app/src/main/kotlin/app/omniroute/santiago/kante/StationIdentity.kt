@@ -12,7 +12,11 @@ internal object StationIdentity {
 
     private fun platform(label: String?): JSONObject? {
         if (label.isNullOrEmpty()) return null
-        synchronized(platforms) { platforms[label]?.let { return it } }
+        synchronized(platforms) {
+            platforms[label]?.let {
+                return it
+            }
+        }
         val value = ask("platform", label) as? JSONObject ?: return null
         synchronized(platforms) {
             if (platforms.size >= 512) platforms.clear()

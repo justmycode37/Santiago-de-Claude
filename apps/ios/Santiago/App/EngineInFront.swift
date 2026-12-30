@@ -8,24 +8,22 @@ struct EngineInFront: ViewModifier {
     @Environment(\.scenePhase) private var scene
     @State private var ends: EngineEnds?
     @State private var last: CLLocation?
-    /// "No connection to the server" is on the screen.
+    /// A timetable-only result is on the screen.
     @State private var saysAlone = false
-    private var engine: LocalEngine? { app.kante.sides?.local }
-    /// Not before the page has what it starts with.
-    private static let afterS = 3.0
+    private var engine: LocalEngine? { app.kante.local }
     /// So far has one to move for other surroundings (metres); on a ride they are others every minute.
     private static let movedM = 300.0, onFootMps = 3.0
 
     func body(content: Content) -> some View {
-        if let engine, let sides = app.kante.sides {
+        if let engine, let queries = app.kante.queries {
             content
                 .overlay(alignment: .top) { ZStack { if saysAlone { alone } }.animation(.smooth, value: saysAlone) }
                 .task {
-                    for await _ in sides.aloneBegan {
+                    for await _ in queries.aloneBegan {
                         saysAlone = true
                         AccessibilityNotification
                             .Announcement(
-                                String(localized: "No connection to the server: times by the timetable, without delays")
+                                String(localized: "Timetable times without live delays")
                             )
                             .post()
                         try? await Task.sleep(for: .seconds(7))
@@ -35,7 +33,10 @@ struct EngineInFront: ViewModifier {
                 .onChange(of: scene) { mark($1 == .active && engine.state == .open) }
                 .task { for await stand in engine.stands { app.engine.is(stand) } }
                 // (what had to do without it is asked for now; whatever is on show follows `opened` itself)
-                .onChange(of: app.engine.opened) { app.journeys.engineOpened() }
+                .onChange(of: app.engine.opened) {
+                    app.journeys.engineOpened()
+                    search.engineOpened()
+                }
                 .task { for await ways in engine.waysNews { app.engine.waysAre(ways) } }
                 .onChange(of: app.engine.plansAgain) { app.journeys.engineOpened() }
                 .onChange(of: app.engine.asksAgain) { startAgain(engine) }
@@ -76,7 +77,7 @@ struct EngineInFront: ViewModifier {
     }
 
     private var alone: some View {
-        Label("No connection to the server: times by the timetable, without delays", systemImage: "wifi.slash")
+        Label("Timetable times without live delays", systemImage: "clock")
             .font(.subheadline)
             .padding(.horizontal, 16).padding(.vertical, 10)
             .glassEffect(.regular, in: .rect(cornerRadius: 20))
@@ -104,7 +105,6 @@ struct EngineInFront: ViewModifier {
             ends = e
         }
         guard ends?.isTooOften == false else { return await engine.isInFront(false, leftAlone: inFront) }
-        if inFront { await engine.notYet(Self.afterS) }
         if Task.isCancelled { return }
         if !inFront { mark(false) }
         await engine.isInFront(inFront)

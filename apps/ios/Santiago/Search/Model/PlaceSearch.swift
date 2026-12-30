@@ -59,8 +59,8 @@ nonisolated struct PlaceSearch: Sendable {
 
     static func splitOpenNow(_ text: String) -> (text: String, openNow: Bool) {
         struct Split: Decodable { var text: String, open: Bool }
-        let split: Split? = Rules.ask(.searchIntent, ["open": text])
-        return (split?.text ?? text, split?.open ?? false)
+        let split: Split = Rules.ask(.searchIntent, ["open": text])!
+        return (split.text, split.open)
     }
 
     /// The grey line of a place: category, distance, open or closed, address.
@@ -93,7 +93,14 @@ nonisolated struct PlaceSearch: Sendable {
         guard let request = plan.request else { return answer }
         guard engine.isAvailable else { throw KanteError(reason: .private) }
         let list = await Within.seconds(plan.timeout / 1000) {
-            try? await self.lookup(query, request: request, category: plan.label, center: center, origin: origin, area: area)
+            try? await self.lookup(
+                query,
+                request: request,
+                category: plan.label,
+                center: center,
+                origin: origin,
+                area: area
+            )
         }
         try Task.checkCancellation()
         guard let list else { throw KanteError(reason: .private) }
@@ -112,7 +119,8 @@ nonisolated struct PlaceSearch: Sendable {
     }
 
     private func lookup(_ initial: Lookup, request: Request, category: String?, center: LatLon, origin: LatLon?,
-                        area: SearchArea?) async throws -> [SearchResult] {
+                        area: SearchArea?) async throws -> [SearchResult]
+    {
         var query = initial
         var next: Request? = request
         var found: [SearchResult] = []

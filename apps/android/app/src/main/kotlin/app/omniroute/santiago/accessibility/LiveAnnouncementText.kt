@@ -20,7 +20,8 @@ internal object LiveAnnouncementText {
 
     /** Every English literal [say] translates. */
     val WORDS: List<String> =
-        listOf(CANCELLED, SKIPPED, PLATFORM, STAND, PIER, LATE, EARLY, ON_TIME) + RideKind.entries.mapNotNull { it.word }
+        listOf(CANCELLED, SKIPPED, PLATFORM, STAND, PIER, LATE, EARLY, ON_TIME) +
+            RideKind.entries.mapNotNull { it.word }
 
     private fun name(ride: RideRef, translate: (String) -> String): String =
         ride.kind.word?.let { "${translate(it)} ${ride.label}" } ?: ride.label

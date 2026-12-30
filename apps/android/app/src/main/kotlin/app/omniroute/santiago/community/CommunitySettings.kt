@@ -1,6 +1,7 @@
 package app.omniroute.santiago.community
 
 import android.content.Context
+import app.omniroute.santiago.kante.StartupPolicy
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -59,7 +60,7 @@ data class CommunityLayers(val on: Set<String>) {
     fun with(key: String, enabled: Boolean) = CommunityLayers(if (enabled) on + key else on - key)
 
     companion object {
-        val FIRST = CommunityLayers(setOf(EVENTS_GROUP, "toilets", "water"))
+        val FIRST = CommunityLayers(StartupPolicy.visibleLayers.toSet())
     }
 }
 

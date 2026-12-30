@@ -45,8 +45,8 @@ nonisolated enum SearchRank {
             row.kind = p.kind == .station ? "station" : ""
             return row
         }
-        let order: Order? = Rules.ask(.ranking, Question(text: "", hits: hits, stops: stops))
-        return order?.hits.map { places[$0] } ?? []
+        let order: Order = Rules.ask(.ranking, Question(text: "", hits: hits, stops: stops))!
+        return order.hits.map { places[$0] }
     }
 
     static func list(_ mode: String, _ rows: [SearchResult], from: LatLon? = nil, limit: Int? = nil) -> [SearchResult] {
@@ -60,8 +60,8 @@ nonisolated enum SearchRank {
             row.open = r.openNow
             return row
         }
-        let order: Order? = Rules.ask(.ranking, Question(text: "", hits: hits, list: mode, limit: limit))
-        return order?.hits.map { rows[$0] } ?? []
+        let order: Order = Rules.ask(.ranking, Question(text: "", hits: hits, list: mode, limit: limit))!
+        return order.hits.map { rows[$0] }
     }
 
     static func best(_ rows: [SearchResult], key: String, from: LatLon, view: SearchArea) -> [SearchResult] {
@@ -72,8 +72,8 @@ nonisolated enum SearchRank {
             row.outside = !view.contains(r.position)
             return row
         }
-        let order: Order? = Rules.ask(.ranking, Question(text: "", hits: hits, best: key))
-        return order?.hits.map { rows[$0] } ?? []
+        let order: Order = Rules.ask(.ranking, Question(text: "", hits: hits, best: key))!
+        return order.hits.map { rows[$0] }
     }
 
     static func suggestions(_ text: String, results: [SearchResult], saved: [SavedPlace], recent: [HistoryEntry],
@@ -92,7 +92,7 @@ nonisolated enum SearchRank {
             row.score = HistoryLog.score(e, now: now)
             return row
         }
-        guard let order: Order = Rules.ask(.ranking, q) else { return ([], []) }
+        let order: Order = Rules.ask(.ranking, q)!
         return (order.saved.map { saved[$0] }, order.recent.map { recent[$0] })
     }
 
@@ -119,8 +119,8 @@ nonisolated enum SearchRank {
         let question = Question(text: text, hits: hits, category: !local.kinds.isEmpty,
                                 category_label: sources.online?.category,
                                 toilet_spots: local.toilets ? local.toiletSpots.map { [$0.lon, $0.lat] } : [])
-        let order: Order? = Rules.ask(.ranking, question)
-        return Combined(results: order?.hits.map { rows[$0] } ?? [], category: order?.category_label)
+        let order: Order = Rules.ask(.ranking, question)!
+        return Combined(results: order.hits.map { rows[$0] }, category: order.category_label)
     }
 }
 
@@ -140,7 +140,9 @@ nonisolated enum SearchFlow {
         var active: Bool, delay: Double, pause: Double, ahead: Double?, preview: Bool
         var paint: Double, tiles: Double, intent: KanteSearch.Query, limit: UInt32, stationMs: Double, placesMs: Double
     }
-    static func begin(_ edit: Edit) -> Plan? { ask("begin", edit) }
+    static func begin(_ edit: Edit) -> Plan? {
+        ask("begin", edit)
+    }
 
     struct Progress: Encodable {
         var engine: Bool, places: Bool, pending: Int, offline: Bool, rows: Int, engineRows: Bool
@@ -154,14 +156,18 @@ nonisolated enum SearchFlow {
         var accept: Bool, done: Bool?, partial: Bool?, message: String?
         var certain: Bool?, retryOnline: Bool?, missingEngine: Bool?, retryEngine: Bool?
     }
-    static func response(_ reply: Reply) -> Status? { ask("response", reply) }
+    static func response(_ reply: Reply) -> Status? {
+        ask("response", reply)
+    }
 
     struct Selection: Encodable {
         var assigning = false, field = "to", line = false, category = false, saved = false, recent = false
         var waiting = false, places = 0, first = false, place = false, tap = false, direct = false, labelled = false
     }
     struct Action: Decodable { var action: String, map: Bool, collapsed: Int }
-    static func select(_ selection: Selection) -> Action? { ask("select", selection) }
+    static func select(_ selection: Selection) -> Action? {
+        ask("select", selection)
+    }
 
     struct Feature: Encodable {
         var name = "", detail = "", category = "", tag = "", icon = "", cuisine = "", diet = "", stars = ""
@@ -178,18 +184,18 @@ nonisolated enum SearchFlow {
                     cuisine: p.info.cuisine, diet: p.info.diet, stars: p.info.stars, id: p.id, origin: "kante",
                     filterCategory: category)
         }
-        return ask("features", input) ?? []
+        return ask("features", input)!
     }
 
     private struct Origin: Encodable {
         var center: [Double], view: [Double], start: [Double]?, gps: [Double]?, destination: Bool
     }
     struct Frame: Decodable { var point: [Double], radiusKm: Double }
-    static func frame(_ c: SearchContext, _ field: SearchField) -> Frame? {
+    static func frame(_ c: SearchContext, _ field: SearchField) -> Frame {
         let view = c.view
         let input = Origin(center: [c.center.lon, c.center.lat], view: [view.west, view.south, view.east, view.north],
                            start: c.start.map { [$0.lon, $0.lat] }, gps: c.gps.map { [$0.lon, $0.lat] },
                            destination: field == .to)
-        return ask("origin", input)
+        return ask("origin", input)!
     }
 }

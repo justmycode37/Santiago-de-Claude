@@ -72,7 +72,9 @@ nonisolated enum KanteSearch {
     }
 
     /// One of the engine's places as a row.
-    static func result(_ p: Kante_V1_Place, from: LatLon? = nil, feature: SearchFlow.Description? = nil) -> SearchResult {
+    static func result(_ p: Kante_V1_Place, from: LatLon? = nil,
+                       feature: SearchFlow.Description? = nil) -> SearchResult
+    {
         let pos = LatLon(p.pos.coordinate)
         let dist: Double? = p.hasDistM ? Double(p.distM) : from?.metres(to: pos)
         let distText = dist.map(Distance.engine) ?? ""
@@ -133,7 +135,7 @@ nonisolated enum KanteSearch {
     }
 
     static func query(for text: String) -> Query {
-        Rules.ask(.searchIntent, ["parse": text]) ?? Query(asks: [text], stopAsked: false)
+        Rules.ask(.searchIntent, ["parse": text])!
     }
 
     static func onceEach(_ places: [Kante_V1_Place], stops: Bool = false) -> [Kante_V1_Place] {

@@ -3,8 +3,7 @@
     import Foundation
     import os
 
-    /// "engine-bench": trips asked of the engine in the app and of the server, one after the other. Printed are how long each took, whether both say the same, and
-    /// how much memory the app has. (`-santiago.engine.url` with a server that offers its files; nothing else is done in the app meanwhile.)
+    /// Timings and memory of the local engine on sample trips.
     enum EngineScenes {
         static let all: [String: DebugScene.Run] = ["engine-bench": { app, _ in await bench(app) }]
 
@@ -35,17 +34,15 @@
 
         private static func bench(_ app: AppModel) async {
             // Without it: the map as it comes, and then at rest.
-            for s in [2, 8] where app.kante.sides == nil {
+            for s in [2, 8] where app.kante.local == nil {
                 try? await Task.sleep(for: .seconds(s))
                 print("BENCH without the engine: \(memory)")
             }
-            guard let engine = app.kante.sides?.local else { return print("BENCH over: no engine in this build") }
-            try? await Task.sleep(for: .seconds(2.5))
-            print("BENCH not open yet: \(memory)")
-            let start = ContinuousClock.now, server = KanteClient()
+            guard let engine = app.kante.local else { return print("BENCH over: no engine in this build") }
+            let start = ContinuousClock.now
             while !engine.isReady,
                   ContinuousClock.now - start < .seconds(60) { try? await Task.sleep(for: .milliseconds(50)) }
-            print("BENCH ready \(engine.isReady) after \(ms(since: start)) ms (it waits 3 s): \(memory)")
+            print("BENCH ready \(engine.isReady) after \(ms(since: start)) ms: \(memory)")
             func trip(_ t: (String, Double, Double, Double, Double)) -> Kante_V1_PlanRequest {
                 .with {
                     $0.from = .with { $0.pos = Kante_V1_Coord(CLLocationCoordinate2D(latitude: t.1, longitude: t.2)) }
@@ -56,22 +53,14 @@
             for t in trips {
                 let r = trip(t), name = t.0
                 guard let data = try? EngineTime.at(AppClock.shared.simS, r).serializedData() else { continue }
-                var t = ContinuousClock.now
-                let here = await engine.ask("Plan", data, alone: true), hereMs = ms(since: t)
-                t = .now
-                let there = try? await server.plan(r), thereMs = ms(since: t)
+                let began = ContinuousClock.now
+                let here = await engine.ask("Plan", data, alone: true)
+                let elapsed = ms(since: began)
                 var said = "no answer"
                 if case .done(let d, _) = here, let p = try? Kante_V1_PlanResponse(serializedBytes: d) {
-                    let mine = EngineLevels.put(right: p) { EngineLevels.put(&$0) }
-                    said = "\(p.journeys.count) journeys, " +
-                        (there
-                            .map {
-                                $0.journeys == mine
-                                    .journeys ? "the same" :
-                                    "ANOTHER ANSWER: \(mine.journeys.map { "\($0.dep)-\($0.arr)" }) \($0.journeys.map { "\($0.dep)-\($0.arr)" })"
-                            } ?? "no server")
+                    said = "\(p.journeys.count) journeys"
                 }
-                print("BENCH \(name): here \(hereMs) ms, server \(thereMs) ms, \(memory), \(said)")
+                print("BENCH \(name): \(elapsed) ms, \(memory), \(said)")
             }
             try? await Task.sleep(for: .seconds(7))
             print("BENCH in a pause: \(memory)")

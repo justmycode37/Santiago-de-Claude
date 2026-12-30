@@ -155,8 +155,8 @@ internal fun filterOpenFirst(places: List<Place>, now: LocalDateTime): List<Plac
         val state = if (hours.isBlank()) null else openState(hours, now)
         hits.put(JSONObject().put("open", state?.open))
     }
-    val order = Rules.ask(RuleName.RANKING, JSONObject().put("list", "open").put("hits", hits)) as? JSONObject
-    return order?.getJSONArray("hits")?.run { List(length()) { places[getInt(it)] } } ?: places
+    val order = Rules.ask(RuleName.RANKING, JSONObject().put("list", "open").put("hits", hits)) as JSONObject
+    return order.getJSONArray("hits").run { List(length()) { places[getInt(it)] } }
 }
 
 private fun Place.measuredFrom(origin: Coord): Place =
@@ -193,7 +193,7 @@ private suspend fun ofKind(
             if (area != null) req.within = area else req.radiusM = step.getInt("radius")
         }
         val rows = client.search(req.build()).resultsList
-        val facts = describePlaces(rows, category.label.takeUnless { byName }) ?: return emptyList()
+        val facts = describePlaces(rows, category.label.takeUnless { byName })
         found =
             rows
                 .filterIndexed { i, p ->
@@ -205,7 +205,7 @@ private suspend fun ofKind(
                 }
                 .map { it.measuredFrom(origin) }
         if (byName || input.has("named")) break
-        input.put("named", describePlaces(found)?.count { !it.getBoolean("unnamed") } ?: return emptyList())
+        input.put("named", describePlaces(found).count { !it.getBoolean("unnamed") })
         step = plan()?.optJSONObject("request")
     }
     val ranked = bestFirst(found, distanceOnly = byName)
@@ -239,8 +239,7 @@ private suspend fun KanteClient.searchNames(intent: QueryIntent, asked: String):
 /** Route to the signed edge itself. A station ID would send the user to the whole station instead. */
 private suspend fun platformResult(context: Context, ref: String, candidates: List<Place>, area: BBox?): Place? {
     val indices =
-        searchFlow("stations", JSONArray(candidates.map { it.kind == PlaceKind.PLACE_KIND_STATION })) as? JSONArray
-            ?: return null
+        searchFlow("stations", JSONArray(candidates.map { it.kind == PlaceKind.PLACE_KIND_STATION })) as JSONArray
     val stops = List(indices.length()) { candidates[indices.getInt(it)] }
     val key = platformKey(ref)
     for (stop in stops) {
@@ -441,7 +440,7 @@ internal fun bundledOfKind(category: Category, places: List<Place>): List<Place>
             .put("label", category.label)
             .put("words", JSONArray(category.words))
             .put("labels", JSONArray(places.map { if (it.hasPos()) it.category else "" }))
-    val indices = searchFlow("bundle", input) as? JSONArray ?: return emptyList()
+    val indices = searchFlow("bundle", input) as JSONArray
     return List(indices.length()) { places[indices.getInt(it)] }
 }
 

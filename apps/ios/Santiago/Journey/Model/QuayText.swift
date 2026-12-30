@@ -66,7 +66,8 @@ nonisolated enum QuayText {
 
     static func split(_ q: Kante_V1_Quay) -> (num: String, sectors: String) {
         struct Parts: Decodable { let num: String, sectors: String }
-        guard let parts: Parts = Rules.ask(.identity, ["quay": [q.label, q.sectors]]) else { return (q.label, q.sectors) }
+        guard let parts: Parts = Rules.ask(.identity, ["quay": [q.label, q.sectors]])
+        else { return (q.label, q.sectors) }
         return (parts.num, parts.sectors)
     }
 

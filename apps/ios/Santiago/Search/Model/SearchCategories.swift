@@ -119,7 +119,7 @@ nonisolated enum SearchCategories {
 
     /// What people look for at this time of day (Swiss hour).
     static func order(hour h: Int) -> [String] {
-        Rules.ask(.searchIntent, ["hours": h]) ?? []
+        Rules.ask(.searchIntent, ["hours": h])!
     }
 
     /// "For you": the newcomer categories when that is switched on, then what people look for at this time of day.

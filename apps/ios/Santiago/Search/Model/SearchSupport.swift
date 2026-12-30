@@ -35,11 +35,11 @@ nonisolated struct LatLon: Hashable, Codable, Sendable {
 nonisolated enum Folding {
     /// Lower case, without accents, ß as ss, spaces collapsed: what two spellings of a name are compared by.
     static func fold(_ s: String) -> String {
-        Rules.ask(.searchIntent, ["fold": s]) ?? s.lowercased()
+        Rules.ask(.searchIntent, ["fold": s])!
     }
 
     static func many(_ values: [String]) -> [String] {
-        Rules.ask(.searchIntent, ["foldMany": values]) ?? values.map { $0.lowercased() }
+        Rules.ask(.searchIntent, ["foldMany": values])!
     }
 
     /// Only its letters and digits: "St. Moritz" and "st moritz", "Hoch-Ybrig" and "Hochybrig" are the same.
@@ -49,17 +49,12 @@ nonisolated enum Folding {
 
     /// The words of a text in any script (letters and digits with their marks, folded).
     static func anyWords(_ s: String) -> [String] {
-        Rules.ask(.searchIntent, ["words": s]) ?? []
-    }
-
-    /// The words of a text (Latin letters and digits, folded), as the search compares names.
-    static func words(_ s: String) -> [String] {
-        fold(s).split(whereSeparator: { !($0.isASCII && ($0.isLetter || $0.isNumber)) }).map(String.init)
+        Rules.ask(.searchIntent, ["words": s])!
     }
 
     /// "pharmacies" → "pharmacy", "toilets" → "toilet": the same word for what is asked for and what is called.
     static func stem(_ w: String) -> String {
-        Rules.ask(.searchIntent, ["stem": w]) ?? w
+        Rules.ask(.searchIntent, ["stem": w])!
     }
 }
 

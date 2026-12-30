@@ -32,13 +32,13 @@ nonisolated enum BundledPlaces {
         var plain: [String], cats: [Int], whole: Bool
     }
 
-    private static func match(_ text: String, kinds: [MapPlaceCategory]) -> Match? {
+    private static func match(_ text: String, kinds: [MapPlaceCategory]) -> Match {
         let query = Query(text: text, kinds: kinds.map { Query.Kind(value: $0) })
-        return Rules.ask(.searchIntent, ["map": query])
+        return Rules.ask(.searchIntent, ["map": query])!
     }
 
     static func asksKind(_ text: String, kinds: [MapPlaceCategory]) -> Bool {
-        match(text, kinds: kinds)?.cats.isEmpty == false
+        !match(text, kinds: kinds).cats.isEmpty
     }
 
     /// A tile's places, made ready for searching once when it comes in: a big town has tens of thousands, and every letter
@@ -109,8 +109,8 @@ nonisolated enum BundledPlaces {
         area: SearchArea? = nil,
         now: OpeningHours.WallClock = .init(AppClock.now)
     ) -> Matches {
-        guard !index.kinds.isEmpty, let query = match(text, kinds: index.kinds),
-              !query.plain.isEmpty else { return Matches() }
+        let query = match(text, kinds: index.kinds)
+        guard !index.kinds.isEmpty, !query.plain.isEmpty else { return Matches() }
         struct Row: Encodable {
             var ll: [Double], cat: Int, name: String, access: String?, address: String?
         }

@@ -4,15 +4,10 @@ import Foundation
 nonisolated struct PlaceCategory: Decodable, Sendable {
     var label: String
 
-    static func strippingNearPhrase(_ text: String) -> String {
-        struct Near: Decodable { var text: String }
-        let near: Near? = Rules.ask(.searchIntent, ["near": text])
-        return near?.text ?? text
-    }
-
     static func withoutNearPhrase(_ text: String) -> String {
-        let stripped = strippingNearPhrase(text)
-        return stripped.isEmpty ? text : stripped
+        struct Near: Decodable { var text: String }
+        let near: Near = Rules.ask(.searchIntent, ["near": text])!
+        return near.text
     }
 
     static func match(_ text: String, whole: Bool = false) -> PlaceCategory? {
