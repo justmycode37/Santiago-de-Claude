@@ -386,7 +386,7 @@ class MapEngineView(
     }
 
     /**
-     * What a layer has ([channel], as `transit.lines`), or all of its marks that were seen in the last frame
+     * What a layer has ([channel], as `transit`), or all of its marks that were seen in the last frame
      * (`transit`): [answer] gets it on the main thread. Before there is a map it waits; the last question of each
      * counts.
      */

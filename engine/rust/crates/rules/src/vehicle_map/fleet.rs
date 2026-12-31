@@ -1881,8 +1881,6 @@ mod tests {
         let under = |mode: i32, levels: Value| {
             let line = json!([[46., 7.], [46., 7.01], [46., 7.02], [46., 7.03]]);
             let id = ask(json!({"register":{"points":line,"levels":levels}}))[0].clone();
-            let metres = crate::answer(&json!({"tunnels":{"way":{"id":id,"mode":mode}}}).to_string());
-            let metres: Value = serde_json::from_str::<Value>(&metres).unwrap()["is"].take();
             let seen = |f: f64| {
                 let map = Map::new();
                 let mut v = train("a", S6, mode, f);
@@ -1891,12 +1889,12 @@ mod tests {
                 map.step(0., 0.);
                 map.place(0.)["rows"][0]["tunnel"].as_array().map_or(0, |t| t.iter().filter(|v| **v == true).count())
             };
-            (metres.as_array().unwrap().len(), [0.2, 0.5, 0.8].map(seen))
+            [0.2, 0.5, 0.8].map(seen)
         };
-        assert_eq!(under(1, json!([0, 2, 1, 0])), (1, [0, 4, 0]));
-        assert_eq!(under(1, json!([1, 1, 1, 1])), (1, [4, 4, 4]));
-        assert_eq!(under(1, json!([1, 1])), (0, [0, 0, 0]), "of another line");
-        assert_eq!(under(1, json!(null)), (0, [0, 0, 0]));
+        assert_eq!(under(1, json!([0, 2, 1, 0])), [0, 4, 0]);
+        assert_eq!(under(1, json!([1, 1, 1, 1])), [4, 4, 4]);
+        assert_eq!(under(1, json!([1, 1])), [0, 0, 0], "of another line");
+        assert_eq!(under(1, json!(null)), [0, 0, 0]);
     }
     #[test]
     fn one_in_a_tunnel_does_not_wait_for_one_above_it() {

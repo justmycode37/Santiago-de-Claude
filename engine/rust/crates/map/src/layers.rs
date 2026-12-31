@@ -14,7 +14,7 @@ pub trait Layer: wgpu::WasmNotSend {
     /// Returns true while another frame is needed.
     fn draw(&mut self, frame: &mut Frame<'_>) -> bool;
     fn hit(&self, point: DVec2) -> Option<String>;
-    /// What the layer knows besides, as JSON: `part` is what follows the point in a channel (`transit.lines`).
+    /// What the layer knows besides, as JSON: `part` is what follows the point in a channel (`levels.places`).
     fn tell(&self, _part: &str) -> Option<String> {
         None
     }

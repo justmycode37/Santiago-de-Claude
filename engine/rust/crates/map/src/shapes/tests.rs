@@ -167,7 +167,7 @@ fn shapes_lie_on_the_ground_in_their_order() {
     assert!(sheet.map.update("shapes.a", &over(-1)));
     let p = sheet.look();
     assert_eq!(sheet.at(&p, 40, 0), RED);
-    assert!(!sheet.map.ground_changed(), "a map at rest is not drawn anew");
+    assert!(!sheet.map.ground_changed, "a map at rest is not drawn anew");
     // They outlive a style, and go when they are taken away.
     sheet.map.set_style(&STYLE.replace("#ffffff", "#00ff00")).unwrap();
     let p = sheet.look();
@@ -244,7 +244,7 @@ fn what_moves_over_a_still_map_does_not_draw_it_anew() {
             assert!(sheet.map.update("vehicles", &tram.to_string()));
             let p = sheet.look();
             assert!(p != last, "it moves");
-            assert!(!sheet.map.ground_changed(), "{pitch}: and nothing else");
+            assert!(!sheet.map.ground_changed, "{pitch}: and nothing else");
             // Drawn all at once it looks the same.
             sheet.map.ground = None;
             let to = sheet.picture.create_view(&Default::default());

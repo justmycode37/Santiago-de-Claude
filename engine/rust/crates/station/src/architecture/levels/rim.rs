@@ -1,6 +1,6 @@
 //! The cut through the ground round the place one looks into: an even wall from the ground of a floor up to the land,
-//! and on it a smooth rounded edge that lies a hand's breadth over the land. A host asks for it anew when finer land has
-//! come. SC1/132 takes the floor and the land along it as numbers and answers a packet with the corners of `mesh`.
+//! and on it a smooth rounded edge that lies a hand's breadth over the land. It is made
+//! anew when finer land has come.
 use super::mesh::{Corners, Tone};
 use super::*;
 
@@ -14,14 +14,12 @@ const ACROSS: usize = EDGE.len() + 3;
 /// How high the cut must be for a wall, and for all of its edge, metres.
 const LEAST: f64 = 0.25;
 const WHOLE: f64 = 1.2;
-/// The land along it is another one if it differs by more than this, metres.
-const OFF: f64 = 0.12;
 
 fn at(p: Point, inwards: Point, out: f64) -> Point {
     add(p, inwards, -out)
 }
 /// Where the land at a point of a ring is asked for.
-pub(super) fn asked([x, y, nx, ny]: &[f64; 4]) -> [Point; 3] {
+fn asked([x, y, nx, ny]: &[f64; 4]) -> [Point; 3] {
     ASKED.map(|out| at([*x, *y], [*nx, *ny], out))
 }
 
@@ -34,44 +32,6 @@ pub fn of(f: &Storey, land: impl Fn(Point) -> Option<f64>) -> (Vec<u8>, Vec<u32>
         rim.ring(r, &land);
     }
     (rim.corners.0, rim.indices)
-}
-
-pub fn prepare(input: &[u8]) -> Option<Vec<u8>> {
-    let mut input = input.as_chunks::<4>().0.iter();
-    let mut next = || input.next().copied();
-    let (id, top) = (f64::from(f32::from_le_bytes(next()?)), f64::from(f32::from_le_bytes(next()?)));
-    let count = u32::from_le_bytes(next()?);
-    let sizes = (0..count).map(|_| Some(u32::from_le_bytes(next()?) as usize)).collect::<Option<Vec<_>>>()?;
-    let mut number = || Some(f64::from(f32::from_le_bytes(next()?)));
-    let rings = sizes
-        .iter()
-        .map(|&n| (0..n).map(|_| Some([number()?, number()?, number()?, number()?])).collect::<Option<Vec<_>>>())
-        .collect::<Option<Vec<_>>>()?;
-    let mut rim = Rim { id, top, corners: Corners::default(), indices: vec![] };
-    for r in &rings {
-        // (nobody knows the land: it is taken for the street)
-        let land = (0..r.len())
-            .map(|_| Some([number()?, number()?, number()?].map(|h| if h.is_finite() { h } else { 0. })))
-            .collect::<Option<Vec<_>>>()?;
-        rim.ring(r, &land);
-    }
-    if input.next().is_some() {
-        return None;
-    }
-    // (every eighth place is enough to see whether another land makes a difference)
-    let mut first = 0;
-    let watched: Vec<usize> = sizes
-        .iter()
-        .flat_map(|&n| {
-            let from = first;
-            first += n;
-            (from..from + n).step_by(8).map(|i| i * ASKED.len() + 1)
-        })
-        .collect();
-    let mut data = rim.corners.0;
-    let header = json!({"vertices": data.len(), "indices": rim.indices.len(), "watched": watched, "off": OFF});
-    data.extend(rim.indices.into_iter().flat_map(u32::to_le_bytes));
-    Some(viewer::packet(header, &data))
 }
 
 struct Rim {

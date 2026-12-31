@@ -55,7 +55,6 @@ impl Phone {
             covered: [0.; 4],
         };
         let mut map = Map::new("satellite", camera, 2., Gpu::new(device.clone(), queue.clone(), format)).ok()?;
-        map.set_upper(Some(Gpu::for_signs(device.clone(), queue.clone(), format)));
         assert!(map.update("land", "true"));
         map.touch.set_tilt(Some(Tilt { chosen: 45., from: 14. }));
         // 500 metres above the sea, everywhere.

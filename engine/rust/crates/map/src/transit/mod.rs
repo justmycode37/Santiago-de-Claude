@@ -489,13 +489,6 @@ impl crate::layers::Layer for Transit {
     fn hit(&self, p: DVec2) -> Option<String> {
         self.pick(p)
     }
-    fn tell(&self, part: &str) -> Option<String> {
-        if part != "lines" {
-            return None;
-        }
-        let (width, lines) = self.route.open();
-        Some(serde_json::json!({ "width": width, "lines": lines }).to_string())
-    }
 }
 
 #[cfg(test)]

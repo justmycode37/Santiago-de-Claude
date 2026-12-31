@@ -24,7 +24,7 @@ async fn show(canvas: web_sys::HtmlCanvasElement, size: [u32; 2]) -> Result<(Scr
     how.backends = wgpu::Backends::GL;
     let instance = wgpu::Instance::new(how);
     let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(|e| e.to_string())?;
-    Screen::new(&instance, surface, size, false).await
+    Screen::new(&instance, surface, size).await
 }
 
 fn thing(fields: &[(&str, JsValue)]) -> JsValue {

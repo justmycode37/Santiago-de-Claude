@@ -26,8 +26,6 @@ type Done = (u32, TileId, Built);
 struct Live {
     map: Map,
     screen: Screen,
-    /// The signs, over what the app draws on the ground.
-    upper: Option<Screen>,
     instance: wgpu::Instance,
     jobs: Sender<Job>,
     built: Receiver<Done>,
@@ -45,7 +43,7 @@ pub struct Host {
     /// The last of each channel.
     streams: Vec<(String, String)>,
     /// The surface, and the one over it. They live as long as the host shows the map on them.
-    on: [*mut c_void; 2],
+    on: *mut c_void,
     has_failed: bool,
     /// Why there is no map, or was none.
     pub error: String,
@@ -130,26 +128,7 @@ impl Live {
             self.away += 1;
         }
         moves |= self.screen.draw(|to, size| self.map.draw(to, size))?;
-        if let Some(upper) = &mut self.upper {
-            moves |= upper.draw(|to, size| {
-                self.map.draw_upper(to, size);
-                false
-            })?;
-        }
         Ok(moves || self.away > 0)
-    }
-
-    unsafe fn show_above(&mut self, on: *mut c_void) -> Result<(), String> {
-        self.map.set_upper(None);
-        self.upper = None;
-        if !on.is_null() {
-            let surface = unsafe { surface(&self.instance, on) }?;
-            let size = pixels(self.map.camera.size, self.map.ratio);
-            let (screen, gpu) = pollster::block_on(Screen::new(&self.instance, surface, size, true))?;
-            self.map.set_upper(Some(gpu));
-            self.upper = Some(screen);
-        }
-        Ok(())
     }
 }
 
@@ -163,7 +142,7 @@ impl Host {
             ratio,
             style: None,
             streams: vec![],
-            on: [std::ptr::null_mut(); 2],
+            on: std::ptr::null_mut(),
             has_failed: false,
             error: String::new(),
             deaths: vec![],
@@ -232,8 +211,8 @@ impl Host {
         let (screen, gpu) = match blind {
             Some(b) => b,
             None => {
-                let surface = unsafe { surface(&instance, self.on[0]) }?;
-                pollster::block_on(Screen::new(&instance, surface, size, false))?
+                let surface = unsafe { surface(&instance, self.on) }?;
+                pollster::block_on(Screen::new(&instance, surface, size))?
             }
         };
         let mut map = Map::resume(style, self.camera, std::mem::take(&mut self.touch), self.ratio, gpu);
@@ -241,10 +220,9 @@ impl Host {
             map.update(channel, json);
         }
         let (jobs, built) = builders();
-        let mut live = Live { map, screen, upper: None, instance, jobs, built, away: 0 };
-        let above = unsafe { live.show_above(self.on[1]) };
+        let live = Live { map, screen, instance, jobs, built, away: 0 };
         self.live = Some(live);
-        above
+        Ok(())
     }
 
     /// Another surface, or null before the one it has goes away. What had failed is tried again.
@@ -252,7 +230,7 @@ impl Host {
     /// # Safety
     /// `on` is one of this system, and lives until the next call.
     pub unsafe fn show_on(&mut self, on: *mut c_void) -> bool {
-        self.on[0] = on;
+        self.on = on;
         if let Some(live) = &mut self.live {
             live.screen.show_on(None);
         }
@@ -273,21 +251,6 @@ impl Host {
         self.live.is_some()
     }
 
-    /// The signs on a surface of their own over the other, or with the ground again: null.
-    /// # Safety
-    /// As `show_on`.
-    pub unsafe fn show_above(&mut self, on: *mut c_void) -> bool {
-        self.on[1] = on;
-        let Some(live) = &mut self.live else { return true };
-        match unsafe { live.show_above(on) } {
-            Ok(()) => true,
-            Err(e) => {
-                self.die(format!("the map's signs cannot be shown on their own: {e}"));
-                false
-            }
-        }
-    }
-
     pub fn resize(&mut self, points: DVec2, ratio: f64) {
         self.ratio = ratio;
         self.camera.size = points.max(DVec2::ONE);
@@ -295,9 +258,6 @@ impl Host {
             live.map.resize(points.x, points.y, ratio);
             let size = pixels(live.map.camera.size, ratio);
             live.screen.resize(size);
-            if let Some(upper) = &mut live.upper {
-                upper.resize(size);
-            }
         }
     }
 
@@ -350,11 +310,6 @@ impl Host {
         self.live.as_mut()?.map.hit(channel, at)
     }
 
-    /// `Map::ground_changed`; of a map that has begun again: yes.
-    pub fn ground_changed(&self) -> bool {
-        self.live.as_ref().is_none_or(|l| l.map.ground_changed())
-    }
-
     /// Goes on to `now` and draws. - Returns: whether another frame has to follow
     pub fn frame(&mut self, now: f64) -> bool {
         self.now = now;
@@ -398,7 +353,7 @@ impl Host {
         if self.is_blind {
             return true;
         }
-        !self.on[0].is_null()
+        !self.on.is_null()
     }
 
     pub fn now(&self) -> Now {

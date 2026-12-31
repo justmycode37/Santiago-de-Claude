@@ -1,18 +1,11 @@
 //! What of the vehicles, and of what stands on the land, is seen while one looks at a level of a station. A vehicle is
 //! on one level with all of it. One of the level that is looked at stands on its tracks, as clear as above the ground;
 //! one of another level, or of the land, is not in the way where the level is open.
-//!
-//! SC1/133 takes the scene's `sight` and its floors' outlines, and returns a number to ask by. Only the last few are kept: a host
-//! whose number is not known any more gets no answer, and sends them again. SC1/134 (vehicles) and SC1/135 (places) are
-//! asked in every frame and are only numbers. docs/shared-logic.md has their order.
 use super::field::{Field, Grid};
 use super::place::Rail;
 use super::*;
-use std::collections::{BTreeMap, VecDeque};
-use std::sync::{
-    atomic::{AtomicU32, Ordering},
-    Arc, Mutex,
-};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Metres a vehicle may be beside its track, and over or under it.
 const BESIDE: f64 = 4.;
@@ -29,10 +22,8 @@ const TAKES: f64 = 0.45;
 const STEPS: usize = 5;
 /// Metres a stop may be away from a vehicle that has no track among the station's, to say on which level it is.
 const STOP: f64 = 60.;
-/// The open one, the one before, and those of a second map.
-const KEPT: usize = 4;
 
-/// What the scene says of itself for all this; a host hands it back as it is.
+/// What the scene says of itself for all this.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Told {
     pub grid: Grid,
@@ -150,35 +141,6 @@ impl Station {
     }
 }
 
-static OPEN: Mutex<VecDeque<(u32, Arc<Station>)>> = Mutex::new(VecDeque::new());
-static LAST: AtomicU32 = AtomicU32::new(0);
-
-/// SC1/133: the length of `sight`, its text, zeros up to the next four bytes, and the outline of each
-/// floor (its `field` among the `masks`).
-pub fn open(input: &[u8]) -> Option<Vec<u8>> {
-    let mut input = Input(input);
-    let size = input.u32()? as usize;
-    let text = input.take(size)?;
-    input.take(size.next_multiple_of(4) - size)?;
-    let station = Station::new(serde_json::from_slice(text).ok()?, input.0)?;
-    let id = LAST.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
-    let mut open = OPEN.lock().ok()?;
-    if open.len() >= KEPT {
-        open.pop_front();
-    }
-    open.push_back((id, Arc::new(station)));
-    Some(id.to_le_bytes().to_vec())
-}
-fn get(id: u32) -> Option<Arc<Station>> {
-    let mut open = OPEN.lock().ok()?;
-    let at = open.iter().position(|s| s.0 == id)?;
-    // (the one asked for last is the last to go)
-    let own = open.remove(at)?;
-    let station = own.1.clone();
-    open.push_back(own);
-    Some(station)
-}
-
 /// A level of a station as it is looked at.
 #[derive(Clone)]
 pub struct Level {
@@ -195,14 +157,6 @@ pub struct Level {
     pub eye: Option<V3>,
 }
 impl Level {
-    fn read(input: &mut Input, tilted: bool) -> Option<Self> {
-        let (station, floor) = (get(input.u32()?)?, input.u32()? as usize);
-        let [kx, x, ky, y, sea, open, ex, ey, ez] = input.numbers()?;
-        let mut level =
-            Self { station, floor, scale: [kx, ky], zero: [x, y], sea, open: open.clamp(0., 1.), eye: None };
-        level.eye = tilted.then(|| level.place([ex, ey, ez]));
-        (level.floor < level.station.floors.len()).then_some(level)
-    }
     fn place(&self, [x, y, z]: V3) -> V3 {
         [self.zero[0] + x * self.scale[0], self.zero[1] + y * self.scale[1], z - self.sea]
     }
@@ -402,72 +356,6 @@ pub fn seen(levels: &[Level], leaving: bool, v: &Vehicle) -> Seen {
         }
     }
     Seen { on, goal, badge: badge.max(0.), parts: out }
-}
-
-/// SC1/134. The vehicles in a frame of the map, while a level is open or closing.
-pub fn vehicles(input: &[u8]) -> Option<Vec<u8>> {
-    let mut input = Input(input);
-    // 1: heights and an eye are known. 2: no level is looked at any more, the first one is closing.
-    let flags = input.u32()?;
-    let (tilted, leaving) = (flags & 1 > 0, flags & 2 > 0);
-    let [levels, count] = [input.u32()? as usize, input.u32()? as usize];
-    let levels = (0..levels).map(|_| Level::read(&mut input, tilted)).collect::<Option<Vec<_>>>()?;
-    levels.first()?;
-    let mut out = vec![];
-    for _ in 0..count {
-        let (marked, n) = (input.u32()? & 1 > 0, input.u32()? as usize);
-        let [on, since] = [input.f32()?, input.f32()?];
-        let parts = (0..n).map(|_| Part::read(&mut input)).collect::<Option<Vec<_>>>()?;
-        let v = seen(&levels, leaving, &Vehicle { marked, on, since, parts: &parts });
-        out.extend([v.on, v.badge, v.goal]);
-        out.extend(v.parts.iter().flat_map(|p| [p.z[0], p.z[1], p.lifted[0], p.lifted[1], p.there]));
-    }
-    input.0.is_empty().then(|| out.into_iter().flat_map(|v| (v as f32).to_le_bytes()).collect())
-}
-impl Part {
-    fn read(input: &mut Input) -> Option<Self> {
-        let mut place = || Some([input.f32()?, input.f32()?, input.f32()?]);
-        let (a, b) = (place()?, place()?);
-        let bits = input.u32()?;
-        Some(Self { a, b, under: bits & 1 > 0, bar: bits & 2 > 0 })
-    }
-}
-
-/// SC1/135. Whether what stands on the land at some places has to go: the land is open there, or it is between the eye
-/// and the level. A byte each.
-pub fn places(input: &[u8]) -> Option<Vec<u8>> {
-    let mut input = Input(input);
-    let tilted = input.u32()? & 1 > 0;
-    let count = input.u32()?;
-    let level = Level::read(&mut input, tilted)?;
-    let mut hides = || {
-        let p = level.place([input.f32()?, input.f32()?, input.f32()?]);
-        Some(u8::from(level.field().holds([p[0], p[1]]) || level.is_before(p)))
-    };
-    let out = (0..count).map(|_| hides()).collect::<Option<Vec<_>>>()?;
-    input.0.is_empty().then_some(out)
-}
-
-struct Input<'a>(&'a [u8]);
-impl<'a> Input<'a> {
-    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
-        let (own, rest) = self.0.split_at_checked(n)?;
-        self.0 = rest;
-        Some(own)
-    }
-    fn u32(&mut self) -> Option<u32> {
-        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
-    }
-    fn f32(&mut self) -> Option<f64> {
-        Some(f64::from(f32::from_le_bytes(self.take(4)?.try_into().ok()?)))
-    }
-    fn numbers<const N: usize>(&mut self) -> Option<[f64; N]> {
-        let mut out = [0.; N];
-        for v in &mut out {
-            *v = f64::from_le_bytes(self.take(8)?.try_into().ok()?);
-        }
-        Some(out)
-    }
 }
 
 #[cfg(test)]

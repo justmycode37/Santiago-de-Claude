@@ -101,7 +101,7 @@ impl Near {
     }
 }
 
-/// Where everything stops in a station, as a host hands it back.
+/// Where everything stops in a station.
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Standing {
     /// The level of each platform trains stop at.
@@ -120,9 +120,6 @@ impl Standing {
                 .map(|s| (s.mode.clone(), on(s.xy), s.level))
                 .collect(),
         }
-    }
-    pub fn text(&self) -> Result<String, String> {
-        serde_json::to_string(self).map_err(|e| e.to_string())
     }
     /// The level a ride is boarded or left at. A train's is that of its platform; is that not known, the one its walk has
     /// there, or that of all its trains. Any other's is that of the stop nearest to it, if one of its kind is there: on a
@@ -149,27 +146,5 @@ impl Standing {
     fn platform(&self, label: &str) -> Option<f64> {
         let of = |label: &str| self.platforms.iter().find(|p| p.0 == label).map(|p| p.1);
         of(label).or_else(|| of(&kante_ways::platform_key(label)))
-    }
-}
-/// `Standing::board`.
-#[derive(Deserialize)]
-pub(super) struct Board {
-    /// `standing` of the scene.
-    standing: String,
-    /// "train", "tram"…, as the models have it.
-    #[serde(default)]
-    mode: Option<String>,
-    #[serde(default)]
-    platform: String,
-    /// In the map's metres round the station.
-    at: Point,
-    /// The level the walk to it ends on.
-    #[serde(default)]
-    walk: Option<f64>,
-}
-impl Board {
-    pub fn level(&self) -> Result<Option<f64>, String> {
-        let s: Standing = serde_json::from_str(&self.standing).map_err(|e| e.to_string())?;
-        Ok(s.board(self.mode.as_deref(), &self.platform, self.at, self.walk))
     }
 }

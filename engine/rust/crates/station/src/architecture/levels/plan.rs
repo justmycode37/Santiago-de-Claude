@@ -160,12 +160,6 @@ pub(super) struct Poi {
     pub xy: Point,
 }
 #[derive(Deserialize)]
-struct Area {
-    kind: String,
-    level: f64,
-    ring: Line,
-}
-#[derive(Deserialize)]
 #[serde(default)]
 #[derive(Default)]
 pub(super) struct Model {
@@ -176,7 +170,6 @@ pub(super) struct Model {
     pub entrances: Vec<Entrance>,
     pub sectors: Vec<Sector>,
     pub pois: Vec<Poi>,
-    areas: Vec<Area>,
     /// Metres over the street by level.
     heights: Vec<Point>,
 }
@@ -187,9 +180,6 @@ impl Model {
     }
     pub fn trains(&self) -> impl Iterator<Item = (&Stop, &str)> {
         self.stops.iter().filter_map(|s| Some((s, s.train()?)))
-    }
-    pub fn platforms(&self, level: f64) -> impl Iterator<Item = &Line> {
-        self.areas.iter().filter(move |a| a.level == level && a.kind == "platform").map(|a| &a.ring)
     }
 }
 

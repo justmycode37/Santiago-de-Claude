@@ -192,11 +192,9 @@ pub struct Map {
     jobs: Vec<Job>,
     built: Vec<(TileId, Built)>,
     pub(crate) gpu: Gpu,
-    /// A second surface, over what the host draws on the ground: the signs are on it.
-    upper: Option<Gpu>,
     /// What the ground was drawn from last, and whether that was something else than in the frame before.
     pub(crate) ground: Option<u64>,
-    ground_changed: bool,
+    pub(crate) ground_changed: bool,
     frame: u64,
     /// The last one that was drawn.
     drawn: u64,
@@ -286,7 +284,6 @@ impl Map {
             jobs: vec![],
             built: vec![],
             gpu,
-            upper: None,
             ground: None,
             ground_changed: true,
             frame: 0,
@@ -403,19 +400,6 @@ impl Map {
     pub fn resize(&mut self, width: f64, height: f64, ratio: f64) {
         self.camera.size = glam::DVec2::new(width.max(1.), height.max(1.));
         self.ratio = ratio;
-    }
-
-    /// The map gets a second surface for its signs, or gives it up.
-    pub fn set_upper(&mut self, gpu: Option<Gpu>) {
-        self.upper = gpu;
-        if let Some(gpu) = &mut self.upper {
-            // (else it gets it with the other, as soon as it comes)
-            if self.sprite.is_here {
-                gpu.sprite(&self.sprite);
-            }
-            gpu.letters(&self.letters.pixels, [0, SHEET]);
-            // (their pixels are not kept: they are asked for again as they are seen)
-        }
     }
 
     fn deepest(&self) -> u8 {
@@ -610,9 +594,7 @@ impl Map {
                     log::error!("the style's sprite cannot be read: {} and {} bytes", index.len(), image.len());
                     Sprite::none()
                 });
-                for gpu in [Some(&mut self.gpu), self.upper.as_mut()].into_iter().flatten() {
-                    gpu.sprite(&self.sprite);
-                }
+                self.gpu.sprite(&self.sprite);
                 self.written = None;
                 self.signs_changed = true;
             }
@@ -966,9 +948,7 @@ impl Map {
             self.gpu.looks(&mut self.rows);
         }
         if let Some(lines) = self.letters.changed.take() {
-            for gpu in [Some(&self.gpu), self.upper.as_ref()].into_iter().flatten() {
-                gpu.letters(&self.letters.pixels, lines);
-            }
+            self.gpu.letters(&self.letters.pixels, lines);
         }
 
         let selected = selected(&self.photos, &self.aerial);
@@ -1009,8 +989,6 @@ impl Map {
         self.ground = ground;
 
         let shade = Shade::of(self.style.ground[1] < 0.5);
-        let has_upper = self.upper.is_some();
-        let quads = if has_upper { vec![] } else { vec![&self.quads[..], &self.scene.quads, &self.scene.top] };
         let layers = &self.layers;
         let stands = !self.gpu.stage.is_empty();
         let solids = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.solid(pass));
@@ -1020,11 +998,11 @@ impl Map {
             colour: self.alone.as_ref().map_or(self.style.ground, |a| a.sky),
             frame: Frame { shade: shade.colours, relief: shade.at(camera.zoom), ..self.sizes() },
             below: &self.scene.below,
-            quads,
+            quads: vec![&self.quads[..], &self.scene.quads, &self.scene.top],
             solids: stands.then_some(&solids),
             movers: stands.then_some(&movers),
             overs: stands.then_some(&overs),
-            is_still: !self.ground_changed && !has_upper,
+            is_still: !self.ground_changed,
             ..Default::default()
         };
         let (world, zoom) = (camera.world(), camera.zoom as f32);
@@ -1090,20 +1068,6 @@ impl Map {
         }
         self.gpu.draw(to, pixels, &picture);
         moves
-    }
-
-    /// Whether the ground of the last frame, or what stands on it, looks unlike that of the frame before. If not, only the signs on their own
-    /// surface can have moved, and a host may keep what it has drawn of the ground and over it.
-    pub fn ground_changed(&self) -> bool {
-        self.ground_changed
-    }
-
-    /// The signs of the frame `draw` drew last, on their own surface.
-    pub fn draw_upper(&mut self, to: &wgpu::TextureView, pixels: [u32; 2]) {
-        let frame = self.sizes();
-        let Some(gpu) = &mut self.upper else { return };
-        let quads = vec![&self.quads[..], &self.scene.quads, &self.scene.top];
-        gpu.draw(to, pixels, &Picture { frame, quads, ..Default::default() });
     }
 
     fn sizes(&self) -> Frame {
@@ -1312,9 +1276,6 @@ impl Map {
         self.land.tiles.retain(|t, h| h.is_none() || under.contains(t));
         self.layers.iter_mut().for_each(|(_, l)| l.trim());
         self.gpu.trim();
-        if let Some(upper) = &mut self.upper {
-            upper.trim();
-        }
     }
 
     /// Nothing is on its way, and all that can be drawn is.

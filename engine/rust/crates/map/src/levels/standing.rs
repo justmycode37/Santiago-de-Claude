@@ -41,7 +41,7 @@ pub fn read(files: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
         2 => Load::Layout { layout: texts.next()??, key: texts.next()?? },
         _ => Load::Station { model: Record::Text(texts.next()??), solid: Some(Record::Text(texts.next()??)) },
     };
-    let how = How { scale: SCALE, cell: 1., flat: false, surveyed: false };
+    let how = How { scale: SCALE, cell: 1. };
     let levels = Levels::read(load, &how).inspect_err(|e| log::error!("a station's levels: {e}")).ok()??;
     bincode::serialize(&levels).ok()
 }

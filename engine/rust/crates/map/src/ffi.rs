@@ -89,12 +89,6 @@ pub unsafe extern "C" fn kante_map_show_on(map: *mut Handle, on: *mut c_void) ->
     unsafe { with(map, false, |h| h.show_on(on)) }
 }
 /// # Safety
-/// As `kante_map_show_on`; `on` is another one, or null: then the signs are drawn with the ground.
-#[no_mangle]
-pub unsafe extern "C" fn kante_map_show_above(map: *mut Handle, on: *mut c_void) -> bool {
-    unsafe { with(map, false, |h| h.show_above(on)) }
-}
-/// # Safety
 /// `map` came from `kante_map_new`.
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_resize(map: *mut Handle, width: f64, height: f64, ratio: f64) {
@@ -132,12 +126,6 @@ pub unsafe extern "C" fn kante_map_error(map: *mut Handle) -> *const c_char {
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_trim(map: *mut Handle) {
     unsafe { with(map, (), |h| h.trim()) }
-}
-/// # Safety
-/// `map` came from `kante_map_new`.
-#[no_mangle]
-pub unsafe extern "C" fn kante_map_ground_changed(map: *mut Handle) -> bool {
-    unsafe { with(map, true, |h| h.ground_changed()) }
 }
 /// # Safety
 /// `map` came from `kante_map_new`; `id` can be written.

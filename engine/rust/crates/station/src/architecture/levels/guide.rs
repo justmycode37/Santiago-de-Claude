@@ -1,5 +1,5 @@
 //! Which level of a station a map shows: by itself, where the traveller is or is about to be, or by hand. It has no
-//! clock and no sensors of its own, and says the same for the same news. A host keeps `state` as it is.
+//! clock and no sensors of its own, and says the same for the same news.
 use super::*;
 
 /// Stairs, an escalator, a ramp or a lift: metres along the walk, and the levels they join. (A lift goes nowhere: both
@@ -59,18 +59,6 @@ fn snapped(l: f64, floors: &[f64]) -> f64 {
     floors.iter().copied().min_by(|a, b| (a - l).abs().total_cmp(&(b - l).abs())).unwrap_or(l)
 }
 
-/// The level so many metres along a way; on stairs that of their nearer end.
-#[derive(Deserialize)]
-pub(super) struct Along {
-    way: Way,
-    metres: f64,
-}
-impl Along {
-    pub fn level(&self) -> f64 {
-        self.way.after(self.way.changes.iter().filter(|c| self.metres >= (c.from + c.to) / 2.).count())
-    }
-}
-
 /// One line of a walk, in the map's metres round the station.
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -84,19 +72,6 @@ pub struct Part {
     #[serde(default)]
     pub levels_of: Option<String>,
 }
-#[derive(Deserialize)]
-pub(super) struct Walk {
-    /// The station's key.
-    key: String,
-    /// The open station that tells the numbers of its signs from its floors; None: they are the same.
-    #[serde(default)]
-    station: Option<u64>,
-    #[serde(default)]
-    scale: Scale,
-    parts: Vec<Part>,
-    /// Whether each place of all the lines is in the station: on or beside one of its levels.
-    inside: Vec<bool>,
-}
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Here {
     way: Way,
@@ -105,14 +80,6 @@ pub struct Here {
     /// Its last level, if that is at this station.
     #[serde(default)]
     pub end: Option<f64>,
-}
-impl Walk {
-    /// A walk's part in the station. None: it has none there.
-    pub fn here(self) -> Result<Option<Here>, String> {
-        let station = self.station.map(|id| crate::library::get(id).ok_or("unknown station")).transpose()?;
-        let signs = station.and_then(|s| s.graph.signs());
-        Ok(Here::new(&self.parts, &self.inside, &self.key, signs.as_ref().map(|s| (s, self.scale.0))))
-    }
 }
 impl Here {
     /// - `inside`: whether each place of all the lines is in the station, on or beside one of its levels. `signs`: what tells
@@ -178,8 +145,7 @@ impl Play {
     }
 }
 
-#[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
-#[serde(default)]
+#[derive(Default, Clone, PartialEq, Debug)]
 pub struct State {
     /// Chosen by hand; `hand` None: the station as it is seen from outside.
     by_hand: bool,
@@ -197,37 +163,6 @@ pub struct State {
     known: Option<(f64, f64, usize)>,
 }
 
-#[derive(Deserialize)]
-pub(super) struct Go {
-    /// As the last answer had it; empty: a map that has just come to the station.
-    #[serde(default)]
-    state: String,
-    /// The levels one can look at.
-    floors: Vec<f64>,
-    /// None: nothing of the journey is at this station now.
-    play: Option<Play>,
-    /// The level the phone's sensors are sure of.
-    #[serde(default)]
-    indoor: Option<f64>,
-    /// It is that of their place on the station's own ways, which has waited long enough itself.
-    #[serde(default)]
-    matched: bool,
-    /// Seconds, by a clock that only goes on.
-    #[serde(default)]
-    now: f64,
-}
-#[derive(Deserialize)]
-pub(super) struct Choose {
-    #[serde(default)]
-    state: String,
-    level: Option<f64>,
-}
-#[derive(Serialize)]
-pub(super) struct Told {
-    state: String,
-    #[serde(flatten)]
-    shown: Shown,
-}
 #[derive(Serialize, Default, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Shown {
@@ -240,15 +175,6 @@ pub struct Shown {
 }
 
 impl State {
-    fn read(text: &str) -> Result<Self, String> {
-        if text.is_empty() {
-            return Ok(Self::default());
-        }
-        serde_json::from_str(text).map_err(|e| e.to_string())
-    }
-    fn told(&self, shown: Shown) -> Result<Told, String> {
-        Ok(Told { state: serde_json::to_string(self).map_err(|e| e.to_string())?, shown })
-    }
     fn shown(&self) -> Shown {
         let is_there = self.step.as_ref().is_some_and(|s| s.0);
         Shown {
@@ -350,19 +276,4 @@ fn follow(way: &Way, done: usize, m: f64) -> usize {
         done -= 1;
     }
     done
-}
-impl Go {
-    pub fn shown(self) -> Result<Told, String> {
-        let mut state = State::read(&self.state)?;
-        let indoor = self.indoor.map(|l| (l, self.matched));
-        let shown = state.follow(&self.floors, self.play.as_ref(), indoor, self.now);
-        state.told(shown)
-    }
-}
-impl Choose {
-    pub fn shown(self) -> Result<Told, String> {
-        let mut state = State::read(&self.state)?;
-        let shown = state.choose(self.level);
-        state.told(shown)
-    }
 }

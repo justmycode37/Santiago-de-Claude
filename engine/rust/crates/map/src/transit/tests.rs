@@ -640,27 +640,6 @@ fn a_walk_is_read_from_its_record() {
     assert!((l.heights[1] + 1.25).abs() < 1e-2 && l.heights[2] == -5. && l.heights[3] == 0.);
 }
 #[test]
-fn a_host_is_told_which_lines_lie_open() {
-    let mut t = Transit::default();
-    let way = "m}d`Hccas@j@oCjHaa@";
-    let path = trip::decode(way, 1e5);
-    let ride = json!({"ride":{"legs":[{"line":{"name":"IC5","category":"IC","mode":1}}],"stops":[]},"path":path});
-    let walk = json!({"kind":"walk","step":1,"path":[[8.5, 47.3],[8.51, 47.3],[8.52, 47.3]],"covered":[[1,2,true]]});
-    update(&mut t, json!({"route":[ride, walk]}));
-    let told: Value = serde_json::from_str(&t.tell("lines").unwrap()).unwrap();
-    let all = told["lines"].as_array().unwrap();
-    // The train is in its tunnel, and the walk in an underpass from the middle on.
-    let last: Vec<f64> = serde_json::from_value(all.last().unwrap().clone()).unwrap();
-    assert!(last.len() == 4 && (last[0] - 8.5).abs() < 1e-9 && (last[2] - 8.51).abs() < 1e-9);
-    let km = |l: &Value| {
-        let l: Vec<f64> = serde_json::from_value(l.clone()).unwrap();
-        *route::distances(&l.chunks(2).map(|p| [p[0], p[1]]).collect::<Vec<_>>(), 0.).last().unwrap()
-    };
-    let rides = &all[..all.len() - 1];
-    assert!(rides.iter().map(km).sum::<f64>() < route::distances(&path, 0.).last().unwrap() * 0.7);
-    assert!(t.tell("nothing").is_none());
-}
-#[test]
 fn a_journey_seen_as_a_whole_is_quiet() {
     let ride = json!({"step":0,"kind":"ride","path":[[7.438,46.948],[7.442,46.948]],
         "calls":[{"at":[7.439,46.948],"name":"Bern","id":"1"},{"at":[7.441,46.948],"name":"Thun","id":"2"}]});

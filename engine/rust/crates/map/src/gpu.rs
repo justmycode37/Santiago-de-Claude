@@ -288,13 +288,6 @@ pub fn samples(
 impl Gpu {
     /// - `format`: of the picture it draws into; without sRGB, so that colours mix as they do on a web page.
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat) -> Self {
-        Self::with(device, queue, format, LOOK_LINES)
-    }
-    /// For a surface that has signs and no ground, whose looks take most of the memory.
-    pub fn for_signs(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat) -> Self {
-        Self::with(device, queue, format, 1)
-    }
-    fn with(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, look_lines: u32) -> Self {
         // (it ends in a panic as without this, which the host mends)
         device.on_uncaptured_error(std::sync::Arc::new(|e| panic!("{}", told(&e))));
         let shader = device.create_shader_module(wgpu::include_wgsl!("map.wgsl"));
@@ -326,7 +319,7 @@ impl Gpu {
         let tiles = buffer("tiles", STRIDE * 64, wgpu::BufferUsages::UNIFORM);
         let quads = buffer("signs", 4096 * size_of::<Quad>() as u64, wgpu::BufferUsages::VERTEX);
         let sheet = crate::letters::SHEET;
-        let looks = texture(&device, "looks", [TABLE_WIDTH as u32, look_lines], wgpu::TextureFormat::Rgba32Float);
+        let looks = texture(&device, "looks", [TABLE_WIDTH as u32, LOOK_LINES], wgpu::TextureFormat::Rgba32Float);
         let sprite = texture(&device, "sprite", [1, 1], wgpu::TextureFormat::Rgba8Unorm);
         let letters = texture(&device, "letters", [sheet, sheet], wgpu::TextureFormat::R8Unorm);
         let linear = |anisotropy_clamp| {

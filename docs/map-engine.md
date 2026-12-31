@@ -225,7 +225,7 @@ A host sends records, each under its own key, `transit.<key>` with `{"<key>": �
 | `cover` | `{at, side}`: squares of the ground, in metres, where the map writes no names: the web and Android send those over an open station level, which has signs of its own |
 | `avoid` | `{edges, boxes}`: how far from each side of the view, and in which boxes of it, controls lie over the map: no name is written there. It moves with a sheet while the camera stands |
 
-`hit('transit', x, y)` is what a finger means: its `kind` (`stop`, `call`, `search`, `place`, `event`, `endpoint`, or `zoom` where that cannot be told), `id` and more; `station` says that it is a whole station, before which a vehicle nearby may come. `hit('transit', -1, -1)` is all the last frame shows, with what a screen reader says and where. `hit('transit.lines', 0, 0)` gives the stretches of the journey that lie open on the ground (`lines`, each `[longitude, latitude, …]`) and how wide the widest line gets (`width`), for a host that builds houses over it.
+`hit('transit', x, y)` is what a finger means: its `kind` (`stop`, `call`, `search`, `place`, `event`, `endpoint`, or `zoom` where that cannot be told), `id` and more; `station` says that it is a whole station, before which a vehicle nearby may come. `hit('transit', -1, -1)` is all the last frame shows, with what a screen reader says and where.
 
 **Seen as a whole.** While a journey or one of its rides is looked at below zoom 16.5, or a walk of it below 12, the map steps back: it leaves out its names, and the lines have no tunnels. The engine decides that on every platform; the way of a single vehicle and a line without stops do not count.
 
@@ -265,7 +265,7 @@ On the land, lines follow it and shine through a hill before them; a walk goes u
 | Of each vehicle's `make`, which model each part is (`looks`, from the shared rules' `formation`) | When its files are fetched, how it is lit and what hides it |
 | Where the host's own station names lie (`taken`). Those of the layers before this one are known (`frame.names()`) | Where along its train each badge has room, and which destinations are written. The ground's names leave them free |
 
-`rows` with `marker` are drawn as a mark at every zoom. A field that is left out has its natural value. A host that still draws the bodies of the tilted map itself says how much of them (`terrain`, 0 to 1); that goes with the last such host.
+`rows` with `marker` are drawn as a mark at every zoom. A field that is left out has its natural value.
 
 - **Bodies** ([`solid.rs`](../engine/rust/crates/map/src/vehicles/solid.rs), `shaders/vehicles.slang`) are the same solid shapes at every tilt, from zoom 15, in the pass and depth of the land and the houses. Where the parts are and how they are joined says [`kante-coach`](shared-logic.md#coaches-in-space).
 - **Models** ([`model.rs`](../engine/rust/crates/map/src/vehicles/model.rs)) are [`data/vehicles3d`](models-3d.md), asked for as `app:vehicles3d/…` and unpacked where the tiles are built. Until all of a train's files are there it is plain, in its line's colour, and then goes over into the model in a quarter of a second. Files that do not come are asked for again later.
@@ -287,10 +287,6 @@ A new platform needs a `VehicleSource` of its own (the shared rules say where ea
 | `houses` | all of it is there: houses, trees, landmarks, cableways, bridges, what is dug |
 | `much` | how much of it the device can draw in time, up to 1 |
 | `lean` | data or the battery have to last |
-| `gone` | swisstopo's identifiers of buildings in whose place the host has something of its own |
-| `open` | outlines, as lists of `[lon, lat]`, of what the host shows under the ground: no house stands over them |
-
-A host that has nothing of its own sends the first three.
 
 - **Where.** `https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/tileset.json` names two datasets: a newer one for most of the country and an older, coarser one for the rest (Lausanne, Zermatt). Their lists of files are 5 to 11 MB and are never read: the files lie on a regular grid, so the address follows from the place ([`cells.rs`](../engine/rust/crates/house/src/cells.rs)). Where there are no buildings the answer is 403. A host answers that there is no such file, and keeps that like a file. A square that the coarser dataset has is not asked of the finer one.
 - **How many.** Those within 1.1 km of the middle at zoom 16 (0.42 to 1.5 km), in sight and at least 36 points wide, the nearest first: 64 files, 320,000 triangles, 6 on their way at a time. With `lean` 12 files within 300 m. 140 files or 28 MB are kept for the way back.

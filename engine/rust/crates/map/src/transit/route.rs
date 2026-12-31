@@ -1,7 +1,6 @@
 //! Route construction runs when the itinerary changes. Advancing a follower
 //! only moves a cut along measured geometry. It never rebuilds the journey.
 use super::*;
-use crate::camera::lon_lat;
 use crate::layers::Frame;
 use crate::levels::Open;
 use kante_line::LineMode;
@@ -473,32 +472,6 @@ impl Route {
     #[cfg(test)]
     pub(super) fn deep(&self, line: usize) -> Vec<f64> {
         self.0[line].style.iter().filter_map(|s| if let Style::Ride(d) = s { Some(*d) } else { None }).collect()
-    }
-
-    /// The stretches of the journey that lie open on the ground, where a host that builds something over it lets them
-    /// be seen: longitude, latitude, longitude… of each, and how many points of the screen the widest line takes.
-    pub(super) fn open(&self) -> (f64, Vec<Vec<f64>>) {
-        let mut out: Vec<Vec<f64>> = vec![];
-        for line in self.0.iter().filter(|l| !l.leg.waiting) {
-            let mut goes_on = false;
-            for (pair, style) in line.points.windows(2).zip(&line.style) {
-                let is_open = match style {
-                    Style::Ride(deep) => *deep < 0.5,
-                    Style::Walk | Style::Guess => true,
-                    Style::Friend | Style::Raised | Style::Covered | Style::Under => false,
-                };
-                if is_open && pair[0] != pair[1] {
-                    if !goes_on {
-                        out.push(lon_lat(pair[0]).to_vec());
-                    }
-                    if let Some(last) = out.last_mut() {
-                        last.extend(lon_lat(pair[1]));
-                    }
-                }
-                goes_on = is_open && (goes_on || pair[0] != pair[1]);
-            }
-        }
-        ((EDGE + WIDER) * NEAREST, out)
     }
 
     /// Where a walk begins the trip.

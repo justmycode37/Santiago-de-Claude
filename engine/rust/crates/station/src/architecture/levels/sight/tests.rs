@@ -1,32 +1,15 @@
 use super::super::tests::Made;
 use super::*;
-use std::sync::MutexGuard;
 
-/// Only the last few stations are kept, and the tests run side by side: one at a time has its station open.
-static TURN: Mutex<()> = Mutex::new(());
-
-/// A station as a host has it, and the tracks that the rules know of.
+/// A station and the tracks that the rules know of.
 struct Open {
     station: Arc<Station>,
-    id: u32,
-    _turn: MutexGuard<'static, ()>,
 }
 impl Open {
     fn new(key: &str) -> Self {
-        let turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-        let made = Made::new(key);
-        let text = made.head["sight"].as_str().unwrap();
-        let mut input = (text.len() as u32).to_le_bytes().to_vec();
-        input.extend(text.as_bytes());
-        input.resize(4 + text.len().next_multiple_of(4), 0);
-        let masks = &made.data[made.data.len() - made.count("masks")..];
-        let size = ["width", "height"].map(|k| made.head["grid"][k].as_u64().unwrap() as usize);
-        for f in made.floors() {
-            let from = f["field"].as_u64().unwrap() as usize * size[0] * size[1];
-            input.extend(&masks[from..][..size[0] * size[1]]);
-        }
-        let id = u32::from_le_bytes(open(&input).unwrap().try_into().unwrap());
-        Self { station: get(id).unwrap(), id, _turn: turn }
+        let l = Made::new(key).levels;
+        let outlines: Vec<u8> = l.floors.iter().flat_map(|f| &l.masks[f.field - 1]).copied().collect();
+        Self { station: Arc::new(Station::new(l.sight, &outlines).unwrap()) }
     }
     fn floor(&self, level: f64) -> usize {
         self.station.floor_of(level).unwrap()
@@ -44,54 +27,14 @@ impl Open {
         let inside = |w: &Way| (0..w.long() as usize).filter(|&d| self.holds(pit, w.at(d as f64))).count();
         own.map(|t| Way::new(&t.rail)).max_by_key(inside).unwrap()
     }
-    fn ask(&self, level: f64, eye: Option<V3>, leaving: bool, all: &[Asked]) -> Option<Vec<f64>> {
-        let mut input = vec![];
-        for v in [u32::from(eye.is_some()) | u32::from(leaving) << 1, 1, all.len() as u32] {
-            input.extend(v.to_le_bytes());
-        }
-        self.write(level, eye, &mut input);
-        for a in all {
-            input.extend(u32::from(a.marked).to_le_bytes());
-            input.extend((a.parts.len() as u32).to_le_bytes());
-            input.extend([a.on, a.since].iter().flat_map(|v| (*v as f32).to_le_bytes()));
-            for p in a.parts {
-                input.extend(p.a.iter().chain(&p.b).flat_map(|v| (*v as f32).to_le_bytes()));
-                input.extend((u32::from(p.under) | u32::from(p.bar) << 1).to_le_bytes());
-            }
-        }
-        let out = vehicles(&input)?;
-        Some(out.as_chunks::<4>().0.iter().map(|&b| f64::from(f32::from_le_bytes(b))).collect())
-    }
-    fn write(&self, level: f64, eye: Option<V3>, input: &mut Vec<u8>) {
-        input.extend(self.id.to_le_bytes());
-        input.extend((self.floor(level) as u32).to_le_bytes());
-        let [x, y, z] = eye.unwrap_or_default();
-        input.extend([1., 0., 1., 0., 0., 1., x, y, z].iter().flat_map(|v: &f64| v.to_le_bytes()));
-    }
     /// One that nobody has asked for before.
     fn new_one(&self, level: f64, eye: Option<V3>, parts: &[Part]) -> Seen {
-        Seen::new(&self.ask(level, eye, false, &[Asked { marked: false, on: 0., since: -1., parts }]).unwrap())
+        seen(&[self.level(level, eye)], false, &Vehicle { marked: false, on: 0., since: -1., parts })
     }
-}
-struct Asked<'a> {
-    marked: bool,
-    on: f64,
-    since: f64,
-    parts: &'a [Part],
-}
-struct Seen {
-    on: f64,
-    badge: f64,
-    goal: f64,
-    /// Of each part: the heights of its ends, how clear they are, and how much of it is there.
-    parts: Vec<[f64; 5]>,
 }
 impl Seen {
-    fn new(v: &[f64]) -> Self {
-        Self { on: v[0], badge: v[1], goal: v[2], parts: v[3..].as_chunks::<5>().0.to_vec() }
-    }
     fn there(&self) -> Vec<f64> {
-        self.parts.iter().map(|p| p[4]).collect()
+        self.parts.iter().map(|p| p.there).collect()
     }
 }
 
@@ -155,7 +98,7 @@ fn a_train_is_on_the_level_of_its_track() {
         for off in [-1.5, 0., 1.5] {
             let seen = s.new_one(level, HIGH, &one(middle, way.up + off, level < 0.));
             assert_eq!((seen.on, seen.badge), (1., 1.), "{level}, {off} m");
-            let [za, zb, a, b, there] = seen.parts[0];
+            let SeenPart { z: [za, zb], lifted: [a, b], there } = seen.parts[0];
             assert!((za - way.up).abs() < 0.01 && (zb - way.up).abs() < 0.01, "{level}: {za}, {zb}");
             assert_eq!([a, b, there], [1.; 3], "{level}, {off} m");
         }
@@ -243,19 +186,25 @@ fn a_train_comes_into_a_level_as_a_whole() {
             assert!(clear.is_none() || seen.on == 1., "{off}, {x}: it is on its level, and then it is not");
             // (two parts that meet are as high there, and as clear)
             for p in seen.parts.windows(2) {
-                assert!((p[0][0] - p[1][1]).abs() < 0.01 && (p[0][2] - p[1][3]).abs() < 0.01, "{off}, {x}");
+                assert!(
+                    (p[0].z[0] - p[1].z[1]).abs() < 0.01 && (p[0].lifted[0] - p[1].lifted[1]).abs() < 0.01,
+                    "{off}, {x}"
+                );
             }
             for (a, b) in last.iter().flat_map(|l| &l.parts).zip(&seen.parts) {
-                most = most.max((a[0] - b[0]).abs());
+                most = most.max((a.z[0] - b.z[0]).abs());
             }
             last = Some(seen);
         }
         assert!(most < 0.5, "{off}: {most} m at once");
         let seen = s.new_one(-4., HIGH, &way.train_at(Way::MORE + 60., 8, true, up));
-        assert!(seen.parts[0][3] == 1. && seen.parts[7][2] == 0., "clear in the station, and as its tunnel behind it");
+        assert!(
+            seen.parts[0].lifted[1] == 1. && seen.parts[7].lifted[0] == 0.,
+            "clear in the station, and as its tunnel behind it"
+        );
         // on another level it is that one's rim that ends it, and none of it is moved
         let other = s.new_one(0., HIGH, &way.train_at(Way::MORE + 60., 8, true, up));
-        assert!(other.on == 0. && other.parts.iter().all(|p| p[2] == 0. && p[3] == 0.));
+        assert!(other.on == 0. && other.parts.iter().all(|p| p.lifted == [0., 0.]));
     }
 }
 
@@ -265,7 +214,7 @@ fn it_goes_over_from_level_to_level() {
     let way = s.way(-4., -4.);
     let train = way.train(way.long() / 2. + 50., 4, true);
     let go = |on: f64, since: f64, leaving: bool, marked: bool| {
-        Seen::new(&s.ask(-4., HIGH, leaving, &[Asked { marked, on, since, parts: &train }]).unwrap())
+        seen(&[s.level(-4., HIGH)], leaving, &Vehicle { marked, on, since, parts: &train })
     };
     let (mut on, mut steps) = (0., 0);
     while on < 1. {
@@ -291,17 +240,8 @@ fn as_far_as_the_level_is_open() {
     let way = s.way(0., -4.);
     let d = (0..way.long() as usize).map(|d| d as f64).find(|&d| s.level(-4., None).field().at(way.at(d)) > 5.);
     let part = one(way.at(d.unwrap()), way.up, false);
-    let mut input: Vec<u8> = [1u32, 1, 1].iter().flat_map(|v| v.to_le_bytes()).collect();
-    s.write(-4., HIGH, &mut input);
-    let open = input.len() - 32;
-    input[open..open + 8].copy_from_slice(&0.25f64.to_le_bytes());
-    input.extend([0u32, 1].iter().flat_map(|v| v.to_le_bytes()));
-    let numbers = [0., -1.].into_iter().chain(part[0].a).chain(part[0].b);
-    input.extend(numbers.flat_map(|v| (v as f32).to_le_bytes()));
-    input.extend(0u32.to_le_bytes());
-    let out = vehicles(&input).unwrap();
-    let out: Vec<_> = out.as_chunks::<4>().0.iter().map(|&b| f64::from(f32::from_le_bytes(b))).collect();
-    let seen = Seen::new(&out);
+    let level = Level { open: 0.25, ..s.level(-4., HIGH) };
+    let seen = seen(&[level], false, &Vehicle { marked: false, on: 0., since: -1., parts: &part });
     assert_eq!((seen.badge, seen.there()), (0.75, vec![0.75]));
 }
 
@@ -316,20 +256,10 @@ fn what_is_before_the_pit_goes() {
     // from a place beside the pit one looks over the land into it
     let edge = (0..400).map(|d| [middle[0], middle[1] - f64::from(d)]).find(|&p| l.field().at(p) < -5.).unwrap();
     let eye = Some([edge[0], edge[1] - 40., 60.]);
-    let (tram, bush) = (one(edge, ground + 6., false), [edge[0] as f32, edge[1] as f32, ground as f32 + 6.]);
+    let tram = one(edge, ground + 6., false);
     let k = s.level(-4., eye).is_before([edge[0], edge[1], ground + 6.]);
     let seen = s.new_one(-4., eye, &tram);
     assert_eq!(seen.there(), [f64::from(!k)]);
-    let ask = |eye: Option<V3>, places: &[[f32; 3]]| {
-        let mut input: Vec<u8> =
-            [u32::from(eye.is_some()), places.len() as u32].iter().flat_map(|v| v.to_le_bytes()).collect();
-        s.write(-4., eye, &mut input);
-        input.extend(places.iter().flatten().flat_map(|v| v.to_le_bytes()));
-        super::places(&input).unwrap()
-    };
-    let within = [middle[0] as f32, middle[1] as f32, ground as f32];
-    assert_eq!(ask(eye, &[bush, within, [5000., 5000., 0.]]), [u8::from(k), 1, 0]);
-    assert_eq!(ask(None, &[bush, within]), [0, 1]);
     assert!(k, "the place is not before the pit: the test looks from elsewhere");
 }
 
@@ -356,19 +286,4 @@ fn a_bar_is_no_coach() {
     let mut parts = way.train(way.long() / 2., 2, false);
     parts[1].bar = true;
     assert_eq!(s.new_one(0., HIGH, &parts).there(), [1., 0.]);
-}
-
-#[test]
-fn only_what_is_whole_is_answered() {
-    let mut s = Open::new("baden");
-    let way = s.way(0., 0.);
-    let train = way.train(way.long() / 2., 2, false);
-    let ask = |s: &Open| s.ask(0., HIGH, false, &[Asked { marked: false, on: 0., since: 0., parts: &train }]);
-    assert!(ask(&s).is_some());
-    let id = std::mem::replace(&mut s.id, u32::MAX);
-    assert!(ask(&s).is_none(), "nobody knows this number");
-    s.id = id;
-    assert!(vehicles(&[]).is_none() && places(&[]).is_none() && open(&[4, 0, 0, 0, b'n']).is_none());
-    // (none at all is an answer too)
-    assert_eq!(s.ask(0., HIGH, false, &[]), Some(vec![]));
 }

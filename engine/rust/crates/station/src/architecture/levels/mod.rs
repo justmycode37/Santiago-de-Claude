@@ -1,15 +1,11 @@
-//! The levels of a station on a map: one of them at a time, open above, seen through the land. SC1/131 has a UTF-8
-//! command and returns a packet as the station viewer does (`viewer`): JSON, then packed numbers. `rim` (SC1/132) makes
-//! the cut through the land, `sight` (SC1/133 to 135) says what is seen of the vehicles. A host draws what it gets;
-//! which floors there are, what is on them, what is written there and which of them is shown is decided here. Only
-//! `sight` keeps something between two questions.
+//! The levels of a station on a map: one of them at a time, open above, seen through the land. Which floors there are,
+//! what is on them, what is written there and which of them is shown is decided here. `rim` makes the cut through the
+//! land, `sight` says what is seen of the vehicles.
 use super::*;
-use serde_json::json;
 use std::collections::HashMap;
 pub mod field;
 pub mod guide;
 mod mesh;
-mod outline;
 pub mod place;
 mod plan;
 pub mod rim;
@@ -21,90 +17,15 @@ use field::Grid;
 use place::Standing;
 use plan::Plan;
 use signs::{Name, Sign};
-use viewer::packet;
 
-/// From the model's metres (111 320 and 110 540 to a degree: stations3d/SCHEMA.md) to the map's round its origin.
-#[derive(Deserialize)]
-struct Scale(Point);
-impl Default for Scale {
-    /// Those of MapLibre's globe on the web.
-    fn default() -> Self {
-        let degree = std::f64::consts::TAU * 6371008.8 / 360.;
-        Self([degree / 111320., degree / 110540.])
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum Command {
-    Scene(Scene),
-    Sea(place::Sea),
-    Board(place::Board),
-    Near(place::Near),
-    Walk(guide::Walk),
-    Level(guide::Along),
-    Go(Box<guide::Go>),
-    Choose(guide::Choose),
-}
-/// A question that cannot be answered is told why, as `{"wrong": …}`.
-pub fn prepare(input: &[u8]) -> Vec<u8> {
-    answer(input).unwrap_or_else(|wrong| packet(json!({ "wrong": wrong }), &[]))
-}
-fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
-    let result = match serde_json::from_slice(input).map_err(|e| e.to_string())? {
-        Command::Scene(scene) => return scene.build(),
-        Command::Sea(sea) => json!(sea.height()),
-        Command::Board(board) => json!(board.level()?),
-        Command::Near(near) => json!(near.shown()),
-        Command::Walk(walk) => json!(walk.here()?),
-        Command::Level(along) => json!(along.level()),
-        Command::Go(go) => json!(go.shown()?),
-        Command::Choose(choose) => json!(choose.shown()?),
-    };
-    Ok(packet(result, &[]))
-}
-
-/// SC1/131: the levels of a station, for a host that draws them itself.
-#[derive(Deserialize)]
-struct Scene {
-    station: u64,
-    #[serde(default)]
-    scale: Scale,
-    /// Metres between two points of the fields.
-    #[serde(default = "cell")]
-    cell: f64,
-    /// With the levels as plans, for a map that lies flat.
-    #[serde(default)]
-    flat: bool,
-    /// With `tracks` under the ground too, for a host that knows how high surveyed rails lie and not only the land.
-    #[serde(default)]
-    surveyed: bool,
-}
-fn cell() -> f64 {
-    1.
-}
 /// Metres one square is long in which the map writes no names: it gives way to what is above.
 pub const COVER: f64 = 24.;
 
-impl Scene {
-    fn build(self) -> Result<Vec<u8>, String> {
-        let Scale(scale) = self.scale;
-        let (plan, how) =
-            (Plan::open(self.station)?, How { scale, cell: self.cell, flat: self.flat, surveyed: self.surveyed });
-        Ok(match Levels::of(&plan, &how)? {
-            Some(levels) => levels.packet()?,
-            None => packet(Value::Null, &[]),
-        })
-    }
-}
-
-/// How a map wants them: metres of its own for one of the model's, to the east and to the north, metres between two points
-/// of the fields, and what of `Levels` it needs besides.
+/// How a map wants them: metres of its own for one of the model's, to the east and to the north, and metres between two
+/// points of the fields.
 pub struct How {
     pub scale: Point,
     pub cell: f64,
-    pub flat: bool,
-    pub surveyed: bool,
 }
 /// A station whose levels can be looked at, ready to be drawn. Everything is in the map's metres round the model's
 /// origin, and over the station's level 0.
@@ -162,7 +83,6 @@ pub struct Storey {
     pub rings: Vec<Vec<[f64; 4]>>,
     /// The middles of squares of `COVER` metres that lie in its outline.
     pub cover: Vec<Point>,
-    plan: Option<outline::Flat>,
 }
 
 impl Levels {
@@ -207,7 +127,6 @@ impl Levels {
                     near: add(&f.near),
                     under: f.under.clone(),
                     cover: f.field.squares(COVER),
-                    plan: how.flat.then(|| outline::Flat::new(l, plan, &f.field, &own, scale)),
                     rings: own.iter().map(ring).collect(),
                 }
             })
@@ -231,7 +150,7 @@ impl Levels {
         let onward = place::lead_out(&rails, |floor, p| mesh.floors[floor].field.holds(p));
         // Where the station stands on the land: places of its tracks and doors there, metres over level 0.
         let mut tracks: Vec<V3> = vec![];
-        for t in s.tracks.iter().filter(|t| !t.is_tram() && (how.surveyed || t.level >= 0.)) {
+        for t in s.tracks.iter().filter(|t| !t.is_tram() && t.level >= 0.) {
             for w in t.line.windows(2) {
                 let n = (len(sub(w[1], w[0])) / 10.).floor().max(1.);
                 tracks.extend((0..n as usize).map(|k| {
@@ -278,38 +197,6 @@ impl Levels {
     /// Of a station's files, as they are read by `library`.
     pub fn read(load: crate::library::Load, how: &How) -> Result<Option<Self>, String> {
         Self::of(&Plan::open(load.open()?)?, how)
-    }
-    /// SC1/131's answer, for a host that draws them itself.
-    fn packet(self) -> Result<Vec<u8>, String> {
-        let points = || self.floors.iter().flat_map(|f| f.rings.iter().flatten());
-        let rings = points().copied().flatten();
-        let asked = points().flat_map(rim::asked).flatten();
-        let floors: Vec<_> = (self.floors.iter())
-            .map(|f| {
-                json!({"id": f.id, "z": f.z, "number": f.number, "tag": f.tag, "name": f.name, "soil": f.soil, "top": f.top,
-                    "solid": f.solid, "glass": f.glass, "field": f.field, "room": f.room, "near": f.near, "under": f.under,
-                    "rings": f.rings.iter().map(Vec::len).collect::<Vec<_>>(), "cover": f.cover, "plan": f.plan})
-            })
-            .collect();
-        // One picture after the other; the first is empty.
-        let size = self.grid.width * self.grid.height;
-        let header = json!({"key": self.key, "name": self.name, "street": self.street, "floors": floors, "grid": self.grid,
-            "signs": self.signs, "stops": self.stops,
-            "sight": serde_json::to_string(&self.sight).map_err(|e| e.to_string())?,
-            // (the numbers of the signs are those of the model)
-            "plain": self.numbers.is_none(),
-            "standing": self.standing.text()?,
-            // What follows, one after the other, and how many there are of each: bytes, then four bytes each.
-            "vertices": self.vertices.len(), "indices": self.indices.len(), "ringed": points().count(),
-            "tracks": self.tracks.len(), "doors": self.doors.len(), "masks": size * (self.masks.len() + 1)});
-        let mut data = self.vertices.clone();
-        data.extend(self.indices.iter().flat_map(|i| i.to_le_bytes()));
-        let mut floats = |v: &mut dyn Iterator<Item = f64>| data.extend(v.flat_map(|v| (v as f32).to_le_bytes()));
-        floats(&mut rings.into_iter());
-        floats(&mut asked.into_iter());
-        floats(&mut self.tracks.iter().chain(&self.doors).copied().flatten());
-        data.extend(std::iter::repeat_n(0, size).chain(self.masks.iter().flatten().copied()));
-        Ok(packet(header, &data))
     }
 }
 pub type V3 = [f64; 3];

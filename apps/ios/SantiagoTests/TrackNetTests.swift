@@ -215,12 +215,6 @@ nonisolated struct TrackNetTests {
         let beyond = try #require(way.beyond)
         for path in [beyond.start, beyond.end] { #expect(path.line.levels?.count == path.line.points.count) }
 
-        let known = try #require(HopPaths().way(way, .rail)),
-            bored = try #require(TunnelsWire.way(.init(id: UInt32(known.id), mode: Kante_V1_Mode.rail.rawValue))),
-            under = levels.indices.dropFirst().filter { levels[$0] == 1 }
-            .reduce(0.0) { $0 + (line.cum[$1] - line.cum[$1 - 1]) * 1000 }
-        #expect(abs(bored.reduce(0) { $0 + $1[1] - $1[0] } - under) < 0.01)
-
         // The one somebody sits in goes through the shared track and comes back with them.
         let back = try #require(OwnWire.hop(v).vehicle().way)
         #expect(back.path?.line.levels == levels)

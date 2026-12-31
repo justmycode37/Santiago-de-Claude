@@ -4,12 +4,12 @@ use crate::build::What;
 use crate::camera::{lon_lat, mercator, TileId};
 use crate::land::Eye;
 use crate::layers::Layer;
-use crate::scenery::{meets, Told};
+use crate::scenery::Told;
 use crate::world::{ramp, Kind, Pass, Program, Solid, Stage, When, World};
 use glam::{DVec2, DVec3};
 use kante_house::cells::{self, Cell, Dataset};
 use kante_house::mesh::{self, House, HOUSES};
-use kante_house::tile::{self, File};
+use kante_house::tile::File;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Metres from the middle of the map to where they end, at zoom 16; further out it is more, between two bounds.
@@ -44,7 +44,7 @@ struct Block {
     parts: Vec<Part>,
     /// Its west, south, east and north end, metres.
     ends: [f64; 4],
-    /// The elevation tiles its houses stand on, and for how many times the host said what is gone.
+    /// The elevation tiles its houses stand on, and the how manieth thing that stands in place of some.
     stands: Option<([Option<TileId>; 4], u32)>,
     /// The lowest and the highest it reaches, metres above the sea; `None`: the land under it has not come yet.
     span: Option<[f64; 2]>,
@@ -72,12 +72,10 @@ struct Seen {
 #[derive(Default)]
 pub struct Houses {
     told: Told,
-    /// Counts what the host says.
+    /// Counts what other layers say of that.
     version: u32,
-    gone: FxHashSet<u64>,
     /// In whose place another layer has something.
     replaced: crate::world::Replaced,
-    open: Vec<Vec<DVec2>>,
     /// The tilesets, once the first file has named them, and what each says.
     sets: Option<Vec<(String, Option<Option<Dataset>>)>>,
     datasets: Vec<Dataset>,
@@ -149,7 +147,7 @@ impl Block {
         1. / (kante_house::geo::CIRCUMFERENCE * lat.cos())
     }
     /// Puts every house on the ground as it is known now: the lowest of where it meets it.
-    fn stand(&mut self, eye: &Eye, gone: impl Fn(u64, DVec2) -> bool, open: &[Vec<DVec2>], stage: &Stage) {
+    fn stand(&mut self, eye: &Eye, gone: impl Fn(u64, DVec2) -> bool, stage: &Stage) {
         let (metre, middle) = (self.metre(), self.place);
         let there = |[x, y]: [f32; 2]| middle + DVec2::new(x.into(), -f64::from(y)) * metre;
         self.span = None;
@@ -158,7 +156,7 @@ impl Block {
                 let feet = house.feet.map(there);
                 let ground = feet.iter().filter_map(|p| eye.ground(*p)).min_by(f64::total_cmp);
                 let [w, s, e, n] = house.ends;
-                let is_gone = gone(house.key, there([(w + e) / 2., (s + n) / 2.])) || meets(open, &feet);
+                let is_gone = gone(house.key, there([(w + e) / 2., (s + n) / 2.]));
                 *base = ground.filter(|_| !is_gone).map_or(GONE, |g| g as f32);
                 if let Some(g) = ground {
                     let top = g + f64::from(house.height);
@@ -249,11 +247,6 @@ impl Houses {
 impl Layer for Houses {
     fn update(&mut self, json: &str) -> bool {
         let Some(told) = Told::read(json) else { return false };
-        if (&told.gone, &told.open) != (&self.told.gone, &self.told.open) {
-            self.version += 1;
-            self.gone = told.gone.iter().map(|id| tile::key(id)).filter(|k| *k != 0).collect();
-            self.open = told.rings();
-        }
         self.told = told;
         true
     }
@@ -321,12 +314,7 @@ impl Layer for Houses {
             let corners = corners.map(|(x, y)| world.eye.under(b.place + DVec2::new(x, -y) * metre));
             let stands = Some((corners, self.version));
             if b.stands != stands {
-                b.stand(
-                    &world.eye,
-                    |key, middle| self.gone.contains(&key) || self.replaced.has(key, middle),
-                    &self.open,
-                    world.stage,
-                );
+                b.stand(&world.eye, |key, middle| self.replaced.has(key, middle), world.stage);
                 b.stands = stands;
             }
             let Some(walls) = b.walls() else { continue };
