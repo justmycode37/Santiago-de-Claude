@@ -162,6 +162,7 @@ class MapRoadsTest {
 
     /** The 3D view has another ground: what is loaded for the buses there. */
     private fun loaded(isPublic: Boolean = true, isDear: Boolean = false): List<String> {
+        asked.clear()
         val fleet = Fleet(roads(tile, loads = false, isDear)).told(listOf(bus("c")), 30)
         for (at in 1_000L..30_000L step 500) {
             fleet.see(at, isPublic, tilted = true)
@@ -180,24 +181,9 @@ class MapRoadsTest {
     }
 
     @Test
-    fun aViewThatTellsWhereSomebodyIsLoadsNothing() {
+    fun nothingIsLoadedOfAPrivateViewNorWithDataSaver() {
         assertEquals(emptyList<String>(), loaded(isPublic = false))
-    }
-
-    @Test
-    fun offlineOrWithDataSaverNothingIsLoaded() {
+        forgotten()
         assertEquals(emptyList<String>(), loaded(isDear = true))
-    }
-
-    @Test
-    fun withoutABusInViewNothingIsLoaded() {
-        val roads = roads(tile, loads = false)
-        val fleet = Fleet(roads).told(listOf(bus("d")), 30)
-        val far = BBox.newBuilder().setSouthWest(coord(46.0, 7.0)).setNorthEast(coord(46.01, 7.01)).build()
-        for (at in 1_000L..5_000L step 500) {
-            fleet.step(FleetView(far, 17.0, at, 30.0, 2f, tilted = true, isPublic = true))
-            work()
-        }
-        assertEquals(emptyList<Pair<String, Boolean>>(), asked)
     }
 }

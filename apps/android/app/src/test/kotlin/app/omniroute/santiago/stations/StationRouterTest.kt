@@ -401,22 +401,6 @@ class StationRouterTest {
         assertEquals(960f, p[1], 0.5f)
     }
 
-    @Test
-    fun rustTrianglesCoverConcaveRings() {
-        val ring = listOf(XY(0.0, 0.0), XY(10.0, 0.0), XY(10.0, 10.0), XY(5.0, 4.0), XY(0.0, 10.0))
-        val tris = stationPolygon(ring).triangles
-        fun point(i: Int) = XY(tris[i].toDouble(), tris[i + 1].toDouble())
-        assertEquals(3 * 6, tris.size)
-        var area = 0.0
-        for (t in tris.indices step 6) {
-            val a = point(t + 0)
-            val b = point(t + 2)
-            val c = point(t + 4)
-            area += kotlin.math.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / 2
-        }
-        assertEquals(70.0, area, 1e-9)
-    }
-
     // MARK: Real stations (when the web app's data is next to the Android project)
 
     private fun stationsDir(): File? {

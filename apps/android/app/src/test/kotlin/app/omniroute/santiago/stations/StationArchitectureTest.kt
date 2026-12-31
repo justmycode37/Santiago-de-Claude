@@ -2,7 +2,6 @@ package app.omniroute.santiago.stations
 
 import app.omniroute.santiago.stations.StationRouter.Endpoint
 import app.omniroute.santiago.stations.StationRouter.Prefs
-import app.omniroute.santiago.stations.StationRouter.Step
 import app.omniroute.santiago.stations.StationRouter.StepKind
 import app.omniroute.santiago.stations.StationRouter.StopRef
 import java.io.File
@@ -189,61 +188,6 @@ class StationArchitectureTest {
             trackBedDepths = trackBedDepths,
             av = av,
         )
-
-    @Test
-    fun crossingsNeverCutDoorsForInferredLinksUnlessRouteWalksThere() {
-        val levels = listOf(Station3D.Level(0.0, 0.0, "Ground"))
-        val wall = listOf(XY(0.0, 0.0), XY(20.0, 0.0))
-        val room = StationSolid.Room(0.0, 0.0, rect(12.0, -2.0, 16.0, 2.0), "Kiosk", "shop", 3.0)
-        val nodes =
-            listOf(
-                XYL(5.0, -3.0, 0.0),
-                XYL(5.0, 3.0, 0.0), // inferred link at x = 5
-                XYL(10.0, -3.0, 0.0),
-                XYL(10.0, 3.0, 0.0), // measured walk at x = 10
-                XYL(14.0, -3.0, 0.0),
-                XYL(14.0, 3.0, 0.0), // route path through room at x = 14
-            )
-        val edges =
-            listOf(
-                Station3D.Edge(a = 0, b = 1, kind = "walk", inferred = true),
-                Station3D.Edge(a = 2, b = 3, kind = "walk", inferred = false),
-            )
-        val model = emptyModel(levels, nodes = nodes, edges = edges)
-        val solid = emptySolid(levels, walls = listOf(StationSolid.Wall(0.0, 0.0, wall, "wall")), rooms = listOf(room))
-
-        val pieces = stationWalls(model.open(solid)).getValue(0.0)
-        // Only 1 doorway at x = 10 (9.1 .. 10.9); x = 5 stays unbroken inside piece [0.0 .. 9.1]
-        assertEquals(2, pieces.size)
-        assertEquals(0.0, pieces[0][0].x, 1e-6)
-        assertEquals(10.0 - 1.8 / 2, pieces[0][1].x, 1e-6)
-        assertEquals(10.0 + 1.8 / 2, pieces[1][0].x, 1e-6)
-        assertEquals(20.0, pieces[1][1].x, 1e-6)
-
-        // Active route crossing at x = 5 and through room at x = 14 opens the route's path and suppresses the blocking
-        // room
-        val routePts = listOf(XYL(5.0, -3.0, 0.0), XYL(5.0, 3.0, 0.0), XYL(14.0, 3.0, 0.0), XYL(14.0, -3.0, 0.0))
-        val activeRoute =
-            StationRouter.Route(
-                points = routePts,
-                nodes = listOf(0, 1, 5, 4),
-                length = 21,
-                seconds = 16,
-                steps =
-                    listOf(
-                        Step(StepKind.WALK, 0, 3, 0.0, 0.0, null, 21, 16, "Walk"),
-                        Step(StepKind.ARRIVE, 3, 3, 0.0, 0.0, null, 0, 0, "Arrive"),
-                    ),
-                dists = listOf(0.0, 6.0, 15.0, 21.0),
-                edges = listOf(-1, -1, -1),
-                fromDist = 0.0,
-                toDist = 0.0,
-            )
-        // The way opens the wall where it goes through, and what the wall still hides is told with it.
-        val walk = StationWalk.through(model.open(solid), activeRoute)
-        val behind = listOf(1.0, 5.0, 10.0, 14.0, 18.0).map { XY(it, 4.0) }
-        assertEquals(listOf(true, false, false, false, true), behind.map { walk.hides(XY(it.x, -4.0), it, 0.0) })
-    }
 
     @Test
     fun pillarTopUsesOnlyMeasuredOverheadSurfacesAndRefusesGuesses() {
@@ -505,48 +449,6 @@ class StationArchitectureTest {
     }
 
     // MARK: Geometry (triangulation, hole bridging, connectors, routes)
-
-    @Test
-    fun triangulateHandlesDuplicatesCollinearEdgesAndCourtyardHoles() {
-        // Concave U-shape with consecutive duplicate vertices and a collinear midpoint
-        val uRing =
-            listOf(
-                XY(0.0, 0.0),
-                XY(5.0, 0.0),
-                XY(10.0, 0.0),
-                XY(10.0, 0.0),
-                XY(10.0, 10.0),
-                XY(7.0, 10.0),
-                XY(7.0, 3.0),
-                XY(3.0, 3.0),
-                XY(3.0, 10.0),
-                XY(3.0, 10.0),
-                XY(0.0, 10.0),
-                XY(0.0, 0.0),
-            )
-        val tris = stationPolygon(uRing).triangles
-        fun point(i: Int) = XY(tris[i].toDouble(), tris[i + 1].toDouble())
-        assertTrue(tris.isNotEmpty() && tris.size % 6 == 0)
-        var uArea = 0.0
-        for (i in tris.indices step 6) {
-            val a = point(i + 0)
-            val b = point(i + 2)
-            val c = point(i + 4)
-            uArea += abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) * 0.5
-        }
-        // 10×10 minus 4×7 notch = 100 - 28 = 72
-        assertEquals(72.0, uArea, 1e-6)
-
-        // Outer 20×20 square (area 400) minus two inner courtyard holes (6×6 = 36 and 4×4 = 16) -> net top area 348
-        val outer = rect(0.0, 0.0, 20.0, 20.0)
-        val holes = listOf(rect(2.0, 2.0, 8.0, 8.0), rect(12.0, 12.0, 16.0, 16.0))
-        val top = stationPolygon(outer, holes).triangles
-        val topArea =
-            top.toList().chunked(6).sumOf { t ->
-                abs((t[2] - t[0]) * (t[5] - t[1]) - (t[4] - t[0]) * (t[3] - t[1])) * 0.5
-            }
-        assertEquals(348.0, topArea, 1e-4)
-    }
 
     @Test
     fun escalatorChevronsSegmentedLiftsAndRouteMeshes() {

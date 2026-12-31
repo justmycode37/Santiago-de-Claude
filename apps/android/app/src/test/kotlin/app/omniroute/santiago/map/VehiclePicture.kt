@@ -20,12 +20,6 @@ internal class VehiclePicture(val json: JSONObject) {
     fun east(tripId: String, lat: Double, lon: Double): Double =
         (of(tripId).getJSONArray("at").getDouble(1) - lon) * METRES_PER_DEG * cos(Math.toRadians(lat))
 
-    fun cars(tripId: String): Int = of(tripId).optJSONArray("cars")?.length() ?: 0
-
-    /** Which of its cars are in a tunnel; empty if none is. */
-    fun tunnels(tripId: String): List<Boolean> =
-        of(tripId).optJSONArray("tunnel")?.let { List(it.length(), it::getBoolean) }.orEmpty()
-
     /** The answer the map gives for a tap that far east of [lon]: the nearest vehicle, as far off as it stands. */
     fun hit(eastM: Double, lat: Double, lon: Double, withinM: Double = 10.0): String {
         val near = rows.map {

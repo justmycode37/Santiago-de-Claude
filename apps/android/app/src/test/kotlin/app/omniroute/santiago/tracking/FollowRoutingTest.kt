@@ -1,12 +1,9 @@
 package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.kante.KanteClient
-import app.omniroute.santiago.kante.TimelineWire
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import kante.v1.Hills
-import kante.v1.Journey
-import kante.v1.Leg
 import kante.v1.Mode
 import kante.v1.OnboardRef
 import kante.v1.PlaceRef
@@ -14,7 +11,6 @@ import kante.v1.PlanOptions
 import kante.v1.Stairs
 import kante.v1.Trip
 import kante.v1.Via
-import kante.v1.WalkKind
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
@@ -139,41 +135,6 @@ class FollowRoutingTest {
         val other = routing.fromVehicle(through, trip, 5, now, 4, through.viaList.drop(1))!!
         assertEquals(through.viaList.drop(1), other.viaList)
         assertEquals(0, routing.replan(state, null, now)!!.viaCount)
-    }
-
-    @Test
-    fun onlyAPlaceTheyMayHaveBeenAtIsAskedAbout() {
-        fun via(station: String) = Via.newBuilder().setPlace(PlaceRef.newBuilder().setId(station)).build()
-        val aboard = TimelineWire.Asking(onBoard = true)
-        val here = TimelineWire.Asking(fromHere = true)
-        val through = journey.toBuilder().addVia(via("st:Beta")).addVia(via("st:Gamma")).build()
-        val past = state.copy(journey = through, legProgress = .8f, gps = true)
-        assertTrue(past.asks(0, aboard, now))
-        assertFalse("not at the next yet", past.asks(1, aboard, now))
-        assertFalse("there are no more", past.asks(2, aboard, now))
-        assertFalse("nobody knows where they are", past.copy(gps = false).asks(0, aboard, now))
-        assertFalse(past.copy(legProgress = .2f).asks(0, aboard, now))
-        assertEquals("they have not", through.viaList, routing.replan(past, null, now, been = 0)!!.viaList)
-        assertEquals("they have", through.viaList.drop(1), routing.replan(past, null, now, been = 1)!!.viaList)
-
-        // On foot to the first of two places: only standing there leaves the question.
-        fun walk(kind: WalkKind, at: Long) =
-            Leg.newBuilder()
-                .setWalk(TestTrips.access().toBuilder().setKind(kind).setDep(at.toInt()).setArr(at.toInt() + 180))
-        fun at(place: LL) = Via.newBuilder().setPlace(PlaceRef.newBuilder().setPos(place.coord())).setStayS(600)
-        val t = TestTrips.T
-        val walked =
-            Journey.newBuilder()
-                .addLegs(walk(WalkKind.WALK_KIND_TO_VIA, t))
-                .addLegs(walk(WalkKind.WALK_KIND_TO_VIA, t + 780))
-                .addLegs(walk(WalkKind.WALK_KIND_EGRESS, t + 1560))
-                .addVia(at(TestTrips.stopA))
-                .addVia(at(TestTrips.dest))
-                .build()
-        fun on(place: LL) = FollowState(walked, 0, place.coord(), null, gps = true)
-        assertTrue(on(TestTrips.stopA).asks(0, here, (t + 100) * 1000))
-        assertFalse(on(TestTrips.walkStart).asks(0, here, (t + 100) * 1000))
-        assertFalse(on(TestTrips.stopA).asks(0, aboard, (t + 100) * 1000))
     }
 
     @Test

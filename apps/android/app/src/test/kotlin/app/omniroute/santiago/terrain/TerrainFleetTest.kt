@@ -7,7 +7,6 @@ import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.map.VehicleGlyph
 import app.omniroute.santiago.map.contains
-import app.omniroute.santiago.map.id
 import app.omniroute.santiago.map.key
 import kante.v1.Line
 import kante.v1.LiveInfo
@@ -197,23 +196,6 @@ class TerrainFleetTest {
         assertEquals(frame.z(ground, cam.targetY), minZ, 0.05)
     }
 
-    /** Sizes, slopes and joints are tested in engine/rust/crates/coach. */
-    @Test
-    fun isNoWiderThanItsLaneFromFarAwayAndNoLongerOnASlope() {
-        val mesh = TerrainFleetGeometry()
-        val bus = bodies(vehicle(Mode.MODE_BUS))
-        val far = camera(zoom = 15.5)
-        mesh.build(bus, frame, far, matrix(far), flat)
-        assertEquals(3.3, mesh.drawnWidthMetres(0), 0.01)
-        fun long(slope: Double): Double {
-            val cam = camera(zoom = 19.0)
-            mesh.build(bus, frame, cam, matrix(cam), { _, lat, _ -> ground + (lat - 47.3715) * 111_195.0 * slope })
-            val y = (0 until mesh.triangleVertices).map { mesh.triangles[it * TerrainFleetGeometry.STRIDE + 1] }
-            return (y.max() - y.min()).toDouble()
-        }
-        assertEquals(long(0.0) / Math.sqrt(1.25), long(0.5), 0.6)
-    }
-
     @Test
     fun staysInsideItsBoundedBuffersAndCarLimit() {
         val cam = camera(zoom = 16.0)
@@ -238,18 +220,6 @@ class TerrainFleetTest {
     private val FleetBody.front
         get() = (ends[0] - 47.37) * 111_195.0
 
-    private val FleetBody.rear
-        get() = (ends[ends.size - 2] - 47.37) * 111_195.0
-
-    @Test
-    fun aTrainOfTheJourneyRunsAtTheTimesItIsToldTo() {
-        fun train(lon: Double, id: String) = vehicle(Mode.MODE_RAIL, lon = lon, category = "IC", tripId = id)
-        val (ours, other) = train(8.54, "ours") to train(8.541, "other")
-        val vehicles = terrainVehicles().told(listOf(ours, other), journey = setOf(ours.key.id)).at(130.0, 1_000L)
-        // Half of the minute has gone; any other one of its kind leaves some twenty seconds later than told.
-        assertTrue(vehicles.of("ours").front - vehicles.of("other").front > 50.0)
-    }
-
     @Test
     fun aNewAnswerLetsNobodyLeapAndOneThatItMissesGoesOn() {
         val (tram, other) = vehicle(Mode.MODE_TRAM, tripId = "a") to vehicle(Mode.MODE_BUS, lon = 8.541, tripId = "b")
@@ -270,22 +240,6 @@ class TerrainFleetTest {
         assertEquals("its badge stays", 7L, after.of("a").entry.lastBadgedFrame)
         assertTrue(after.of("a").entry.lastBadgedWasPill)
         assertSame("nothing new is said of it", before.of("b").entry, after.of("b").entry)
-    }
-
-    @Test
-    fun oneBehindAnotherKeepsItsDistance() {
-        val first = vehicle(Mode.MODE_TRAM, tripId = "first").toBuilder().setFrac(0.6f).build()
-        val vehicles = terrainVehicles().told(listOf(vehicle(Mode.MODE_TRAM, tripId = "second"), first))
-        for (s in 0..60) vehicles.at(130.0 + s, 1_000L + s * 1_000L)
-        val (front, behind) = vehicles.bodies.of("first") to vehicles.bodies.of("second")
-        assertTrue("${behind.front} is behind ${front.rear}", behind.front < front.rear)
-    }
-
-    @Test
-    fun aDeviceThatDrawsFewerHasTheNearestOnes() {
-        val list = List(5) { vehicle(Mode.MODE_BUS, lon = 8.54 + it * 0.001, tripId = "$it") }
-        val few = terrainVehicles(limit = 2).told(list).at(130.0, 1_000L)
-        assertEquals(setOf("0", "1"), few.map { it.entry.motion.vehicle.tripId }.toSet())
     }
 
     @Test

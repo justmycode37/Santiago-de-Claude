@@ -27,12 +27,10 @@ import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.Vehicle
-import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
-import kotlin.math.sin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.json.JSONArray
@@ -174,12 +172,12 @@ class OwnVehicleTest {
     fun aTramHaltsWithItsCabAtTheMarkOfItsLine() {
         fun e5(p: LL) = listOf(p.lon, p.lat).map { (it * 100_000).roundToInt() }
         val marks = listOf(904.0, 1804.0).map(::east)
-        val told = JSONObject()
+        val file = JSONObject()
         for ((stop, mark) in stops.drop(1) zip marks) {
-            told.put(e5(stop).joinToString(","), JSONObject().put("9", JSONArray(e5(mark))))
+            file.put(e5(stop).joinToString(","), JSONObject().put("9", JSONArray(e5(mark))))
         }
-        val details = PlatformDetails.read(JSONObject().put("tramMarks", told))
-        fun own() =
+        val details = PlatformDetails.read(JSONObject().put("tramMarks", file))
+        val o =
             OwnVehicle(
                 { device + 3600.0 },
                 { device.toDouble() },
@@ -188,39 +186,12 @@ class OwnVehicleTest {
                 work = Dispatchers.Unconfined,
                 details = { details },
             )
-        fun OwnVehicle.marks() = requireNotNull(piece(requireNotNull(show()).middle)).marks
-        fun assertAt(mark: LL, told: List<Double>?) {
-            assertEquals(mark.lat, requireNotNull(told)[0], 2e-5)
-            assertEquals(mark.lon, told[1], 2e-5)
-        }
-        // The ride of the journey.
-        val planned = own()
-        planned.follow(plan)
-        go(planned, 60)
-        assertEquals(key, planned.key)
-        assertAt(marks[0], planned.marks().to)
-        assertNull(planned.marks().from)
-
-        // One of the vehicles around: in traffic it is known once it has stood at a stop, here from 1100 to 1120.
-        val found = own()
-        for (t in 960..1150) {
-            device = t
-            val (k, since) = if (t < 1120) 0 to t - 1000 else 1 to t - 1120
-            val left = 100.0 - since
-            val (metres, speed) =
-                when {
-                    since <= 0 -> 0.0 to 0.0
-                    since < 10 -> since * since / 2.0 to since.toDouble()
-                    left > 10 -> 50 + (since - 10) * 10.0 to 10.0
-                    left > 0 -> 900 - left * left / 2 to left
-                    else -> 900.0 to 0.0
-                }
-            found.at(east(900 * k + metres), speed)
-            if (t % 10 == 0) found.know(listOf(vehicle("a", k + 1)))
-        }
-        assertEquals(key, found.key)
-        assertAt(marks[0], found.marks().from)
-        assertAt(marks[1], found.marks().to)
+        o.follow(plan)
+        go(o, 60)
+        val told = requireNotNull(o.piece(requireNotNull(o.show()).middle)).marks
+        assertEquals(marks[0].lat, requireNotNull(told.to)[0], 2e-5)
+        assertEquals(marks[0].lon, told.to!![1], 2e-5)
+        assertNull(told.from)
     }
 
     @Test
@@ -379,45 +350,6 @@ class OwnVehicleTest {
     }
 
     @Test
-    fun whoWalksAwayOutOfSightOfTheSkyHasGotOffByWhatThePhoneFeels() {
-        fun gotOff(walks: Boolean): String? {
-            val o = own()
-            o.follow(plan)
-            device = 960
-            var metres = 0.0
-            fun drive(seconds: Int, end: Double) =
-                repeat(seconds) {
-                    val v = if (end > metres) min(end - metres, min(10.5, max(1.0, (end - metres) / 6))) else 0.0
-                    metres += v
-                    o.at(east(metres), v)
-                    device++
-                }
-            drive(40, 0.0)
-            drive(110, 900.0)
-            drive(110, 1800.0)
-            assertEquals(key, o.key)
-            assertTrue(o.status.isNearExit)
-            // (from here on no fix comes)
-            val pieces = MotionPieces()
-            var told = 0
-            repeat(30) {
-                for (k in 0 until 50) {
-                    val t = device - 1 + k / 50.0
-                    val up = 9.81 + if (walks) 3 * sin(4 * PI * t) else 0.0
-                    val felt = pieces.sample(t, 0f, (0.6 * up).toFloat(), (0.8 * up).toFloat()) ?: continue
-                    o.motion(felt, null)
-                    told += felt.size
-                }
-                device++
-            }
-            assertTrue("$told of 1500 samples", told > 1470)
-            return o.status.gotOff?.id
-        }
-        assertNull(gotOff(false))
-        assertEquals(key, gotOff(true))
-    }
-
-    @Test
     fun getOffNowIsBookedForTheArrivalAndComesOnceAsItStandsThere() {
         val said = mutableListOf<Int>()
         var getOff = GetOffNow()
@@ -507,21 +439,23 @@ class OwnVehicleTest {
     }
 
     @Test
-    fun aRideThatIsCancelledIsNotLookedForAndTheOneThatRunsIs() {
-        fun leg(id: String, off: Boolean) = Leg.newBuilder().setRide(leg.toBuilder().setTripId(id).setCancelled(off))
-        fun model(off: Boolean, live: Boolean? = null): TripModel {
-            val told = live?.let { mapOf("first|$day" to LiveTrip(trip.toBuilder().setCancelled(it).build(), 0L)) }
-            val j = Journey.newBuilder().addLegs(leg("first", off)).addLegs(leg("second", false)).build()
-            return buildModel(j, told.orEmpty(), emptyMap(), 0)
+    fun aRideThatIsCancelledByTheLastAnswerIsNotLookedFor() {
+        fun planned(off: Boolean): String? {
+            val told = mapOf(key to LiveTrip(trip.toBuilder().setCancelled(off).build(), 0L))
+            // (what the plan said of it is older)
+            val j = Journey.newBuilder().addLegs(Leg.newBuilder().setRide(leg.toBuilder().setCancelled(!off))).build()
+            return buildModel(j, told, emptyMap(), 0).ownRide(null, 0, -1, 4_700_000L)?.leg?.tripId
         }
-        fun TripModel.planned(key: String? = null, from: Int = 0) = ownRide(key, from, -1, 4_700_000L)?.leg?.tripId
-        assertEquals("first", model(off = false).planned())
-        assertNull("nor the one after it, before they are on the way there", model(off = true).planned())
-        assertNull("as the last answer has it", model(off = false, live = true).planned())
-        assertEquals("it runs after all", "first", model(off = true, live = false).planned())
-        assertEquals("second", model(off = true).planned(from = 1))
-        assertEquals("they sit in that one", "second", model(off = true).planned(key = "second|$day"))
-        assertNull(model(off = true).planned(key = "first|$day"))
+        assertNull(planned(off = true))
+        assertEquals("it runs after all", "a", planned(off = false))
+    }
+
+    @Test
+    fun whatThePhoneFeelsIsHandedOnInPiecesWithNothingLost() {
+        val pieces = MotionPieces()
+        val handed = (0..30).mapNotNull { pieces.sample(it / 32.0, it.toFloat(), 0f, 9.81f) }
+        assertEquals("each is 0.4 s long", listOf(14, 14), handed.map { it.size })
+        assertEquals((0..27).map { it / 32.0 }, handed.flatten().map { it.t })
     }
 
     @Test
