@@ -51,6 +51,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.omniroute.santiago.map.levels.LevelPickerState
 import app.omniroute.santiago.tracking.FollowState
+import app.omniroute.santiago.tracking.HillMap
 import app.omniroute.santiago.ui.LocalReducedMotion
 import app.omniroute.santiago.ui.tr
 import kante.v1.BBox
@@ -114,6 +115,9 @@ class SantiagoMapState internal constructor(internal val snapshot: Bundle) {
     internal fun panBy(delta: androidx.compose.ui.geometry.Offset) {
         surface.get()?.panBy(delta.x, delta.y)
     }
+
+    /** What tells whether a walk begins uphill. */
+    internal val hills = HillMap { points, bounds -> surface.get()?.hill(points, bounds) }
 
     // A tap preview belongs to this view, not to the saved route or the layer filter.
     internal val popup = MapPopup()

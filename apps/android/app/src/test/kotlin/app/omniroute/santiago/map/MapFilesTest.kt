@@ -19,9 +19,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -295,19 +293,5 @@ class MapFilesTest {
         const val BERN = "$TILES/14/8530/5765.pbf"
         const val ZURICH = "$TILES/14/8580/5737.pbf"
         const val FONT = "https://vectortiles.geo.admin.ch/fonts/Frutiger%20Neue%20Bold/0-255.pbf"
-    }
-
-    @Test
-    fun whatTheMapJustFailedToLoadIsNotLoadedForTheBuses() {
-        isOnline = false
-        assertThrows(IOException::class.java) { get("$TILES/14/8530/5766.pbf") }
-        isOnline = true
-        assertNull(MapRoads.load(files, "$TILES/14/8530/5766.pbf"))
-        assertEquals(1, asked.size)
-        assertNotNull("another one is", MapRoads.load(files, "$TILES/14/8531/5766.pbf"))
-        time += 20_000
-        assertNotNull(MapRoads.load(files, "$TILES/14/8530/5766.pbf"))
-        assertNotNull("it is there now", MapRoads.load(files, "$TILES/14/8530/5766.pbf"))
-        assertEquals(3, asked.size)
     }
 }

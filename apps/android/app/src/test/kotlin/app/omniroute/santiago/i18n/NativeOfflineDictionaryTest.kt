@@ -190,8 +190,7 @@ class NativeOfflineDictionaryTest {
                         "Itinéraire en gare : le secteur exact du quai n’est pas cartographié. Prévoyez plus de temps sur le quai.",
                         "Percorso in stazione: il settore esatto del binario non è mappato. Prevedi più tempo sulla banchina.",
                     ),
-                // Terrain, opening hours, introduction
-                "Turn to north" to Triple("Nach Norden drehen", "Orienter vers le nord", "Orienta a nord"),
+                // Opening hours, introduction
                 "tomorrow" to Triple("morgen", "demain", "domani"),
                 "Yes, show me" to Triple("Ja, zeig es mir", "Oui, montrez-moi", "Sì, mostramelo"),
             )

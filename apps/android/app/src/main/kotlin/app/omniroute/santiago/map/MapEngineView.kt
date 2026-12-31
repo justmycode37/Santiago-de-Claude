@@ -1,6 +1,7 @@
 package app.omniroute.santiago.map
 
 import android.content.Context
+import android.content.res.AssetManager
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.HandlerThread
@@ -15,7 +16,9 @@ import android.view.Surface
 import app.omniroute.santiago.kante.EngineLibrary
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import java.io.DataInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.CountDownLatch
 import kante.v1.Coord
 import okhttp3.Call
@@ -64,8 +67,8 @@ interface MapEngineEvents {
     fun onState(state: MapState, error: String?) = Unit
 }
 
-/** What came with the app, where the map's engine asks for files by their address. */
-internal const val ASSETS = "asset:/"
+/** A file that comes with the app, or its bytes from one to before another (docs/map-engine.md, "Files of the app"). */
+private val OWN = Regex("app:([^#]+)(?:#(\\d+)-(\\d+))?")
 
 /**
  * The map's engine (docs/map-engine.md) for an Android host. All that is decided about the map is decided in Rust. Here
@@ -264,7 +267,9 @@ class MapEngineView(
     }
 
     private fun load(id: Int, address: String) {
-        if (address.startsWith(ASSETS)) return loadOwn(id, address.removePrefix(ASSETS))
+        OWN.matchEntire(address)?.destructured?.let { (name, from, to) ->
+            return loadOwn(id, name, if (to.isEmpty()) null else from.toLong() until to.toLong())
+        }
         val call = files.client.newCall(Request.Builder().url(address).build())
         calls[id] = call
         call.enqueue(
@@ -286,13 +291,12 @@ class MapEngineView(
         )
     }
 
-    /** A file that came with the app. */
-    private fun loadOwn(id: Int, name: String) {
+    private fun loadOwn(id: Int, name: String, part: LongRange?) {
         val from = map
         files.client.dispatcher.executorService.execute {
             val file =
                 try {
-                    context.assets.open(name).use { it.readBytes() }
+                    context.assets.read(name, part)
                 } catch (_: IOException) {
                     null
                 }
@@ -468,5 +472,30 @@ class MapEngineView(
         const val NOTHING = 204
         const val TOO_MANY = 429
         const val SERVER_FAILS = 500
+    }
+}
+
+/** All of a file, or [part] of it: read where it lies if it is not compressed, as in build.gradle. */
+internal fun AssetManager.read(name: String, part: LongRange?): ByteArray {
+    if (part == null) return open(name).use { it.readBytes() }
+    val bytes = ByteArray((part.last - part.first + 1).toInt())
+    openFd(name).use { file ->
+        if (part.last >= file.length) throw IOException("$name has no $part")
+        file.createInputStream().use {
+            DataInputStream(it).run {
+                skipFully(part.first)
+                readFully(bytes)
+            }
+        }
+    }
+    return bytes
+}
+
+private fun InputStream.skipFully(bytes: Long) {
+    var left = bytes
+    while (left > 0) {
+        val gone = skip(left)
+        if (gone <= 0) throw IOException("It ends before that")
+        left -= gone
     }
 }

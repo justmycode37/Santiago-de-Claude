@@ -35,8 +35,6 @@ internal class Body(data: JSONObject) {
 }
 
 internal object VehicleBodies {
-    /** Where the operators' own vehicles are, for the map's `art`. */
-    const val ART = ASSETS + "vehicles/"
     private val cache = HashMap<Line, Body>()
     private var roster: Int? = null
     private var hasLooked = false
@@ -52,7 +50,7 @@ internal object VehicleBodies {
         hasLooked = true
         val lists =
             try {
-                listOf("vehicles", "fleet").map { open("vehicles/$it.json").bufferedReader().use { r -> r.readText() } }
+                listOf("vehicles", "fleet").map { open("vehicles3d/$it.json").bufferedReader().use { r -> r.readText() } }
             } catch (_: IOException) {
                 return
             }

@@ -29,9 +29,9 @@ const placeTap = new Set(
 const rules = new Map();
 for (const file of inputs) {
   for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
-    // Map, network and protobuf code runs hot here, but library profiles skip most of it.
+    // Network and protobuf code runs hot here, but library profiles skip most of it.
     const match =
-      /^([HSP]*)((?:Lapp\/omniroute\/santiago\/|Lorg\/maplibre\/|Lkante\/|Lsantiago\/|Lokhttp3\/|Lokio\/|Lcom\/google\/protobuf\/)[^;]+;)(?:->([^()]+)(\(.*\).+))?$/.exec(
+      /^([HSP]*)((?:Lapp\/omniroute\/santiago\/|Lkante\/|Lsantiago\/|Lokhttp3\/|Lokio\/|Lcom\/google\/protobuf\/)[^;]+;)(?:->([^()]+)(\(.*\).+))?$/.exec(
         line,
       );
     if (!match) continue;

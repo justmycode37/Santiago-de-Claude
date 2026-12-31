@@ -139,17 +139,6 @@ internal class Fleet(private val roads: MapRoads? = null, private val rails: Rai
         hasOwn = false
     }
 
-    /**
-     * The parts of some in space, in metres round [zero] (engine/rust/crates/coach): one answer for each of [rows],
-     * which say how high the land is under them. [scale]: points a metre. Also for the thread that draws.
-     */
-    @Synchronized
-    fun coaches(zero: Coord, zoom: Double, scale: Double, rows: JSONArray): JSONArray? {
-        if (number == null) return null
-        val stage = JSONObject().put("zero", zero.mapPoint()).put("zoom", zoom).put("scale", scale).put("rows", rows)
-        return ask(JSONObject().put("coaches", stage)) as? JSONArray
-    }
-
     private fun nothing() {
         rows = emptyList()
         scene = JSONObject()
@@ -307,7 +296,6 @@ internal class Fleet(private val roads: MapRoads? = null, private val rails: Rai
                 .put("aside", placesInFocus || focus != null)
                 .put("reduced", view.reducedMotion)
                 .put("strong", view.highContrast)
-                .put("art", VehicleBodies.ART)
         return got.optLong("wait", -1L)
     }
 

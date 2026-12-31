@@ -296,37 +296,13 @@ Could not open file saver. || Die Dateispeicherung konnte nicht geöffnet werden
 Could not open file picker. || Die Dateiauswahl konnte nicht geöffnet werden. || Impossible d’ouvrir le sélecteur de fichiers. || Impossibile aprire il selettore di file.
 """
 
-    /** 3D terrain view, opening hours and place photos. */
-    const val TERRAIN: String =
+    /** The tilted map, opening hours and place photos. */
+    const val OPENING: String =
         """
 # 3D terrain
 3D terrain || 3D-Gelände || Relief en 3D || Terreno 3D
-3D terrain view. Drag to move, pinch to zoom, twist to turn, drag two fingers up or down to tilt. || 3D-Geländeansicht. Zum Verschieben ziehen, zum Zoomen die Finger zusammenziehen, zum Drehen mit zwei Fingern drehen, zum Neigen zwei Finger nach oben oder unten ziehen. || Vue 3D du terrain. Faites glisser pour déplacer, pincez pour zoomer, tournez pour pivoter, faites glisser deux doigts vers le haut ou le bas pour incliner. || Vista 3D del terreno. Trascina per spostare, pizzica per lo zoom, ruota per girare, trascina due dita in su o in giù per inclinare.
-3D view needs OpenGL ES {1}, which this device does not offer. || Die 3D-Ansicht braucht OpenGL ES {1}, das dieses Gerät nicht bietet. || La vue 3D nécessite OpenGL ES {1}, que cet appareil ne prend pas en charge. || La vista 3D richiede OpenGL ES {1}, che questo dispositivo non supporta.
-The 3D terrain view could not start. || Die 3D-Geländeansicht konnte nicht starten. || La vue 3D du terrain n’a pas pu démarrer. || Impossibile avviare la vista 3D del terreno.
-Loading terrain… || Gelände wird geladen… || Chargement du terrain… || Caricamento del terreno…
-Some tiles could not be loaded. || Einige Kacheln konnten nicht geladen werden. || Certaines tuiles n’ont pas pu être chargées. || Alcuni riquadri non sono stati caricati.
-No elevation data here. || Hier gibt es keine Höhendaten. || Aucune donnée d’altitude ici. || Nessun dato altimetrico qui.
-Back to map || Zurück zur Karte || Retour à la carte || Torna alla mappa
-Show the map || Karte zeigen || Afficher la carte || Mostra la mappa
-Show satellite images || Satellitenbilder zeigen || Afficher les images satellite || Mostra le immagini satellitari
-National map || Landeskarte || Carte nationale || Carta nazionale
-SWISSIMAGE aerial images || SWISSIMAGE-Luftbilder || Images aériennes SWISSIMAGE || Immagini aeree SWISSIMAGE
-Show my position || Meinen Standort zeigen || Afficher ma position || Mostra la mia posizione
 Your position || Dein Standort || Votre position || La tua posizione
-You || Du || Vous || Tu
 Show the whole map || Ganze Karte zeigen || Afficher toute la carte || Mostra tutta la mappa
-Show the whole route || Ganze Route zeigen || Afficher tout l’itinéraire || Mostra tutto il percorso
-Orbit || Umkreisen || Tourner autour || Orbita
-Stop orbiting || Umkreisen stoppen || Arrêter de tourner autour || Ferma l’orbita
-Turn to north || Nach Norden drehen || Orienter vers le nord || Orienta a nord
-Tilt || Neigen || Incliner || Inclinare
-Tilt more || Stärker neigen || Incliner davantage || Inclina di più
-Tilt less || Weniger neigen || Incliner moins || Inclina di meno
-Heading || Richtung || Cap || Direzione
-Ground at centre || Höhe in der Mitte || Altitude au centre || Altitudine al centro
-Lowest || Tiefster Punkt || Point le plus bas || Punto più basso
-Highest || Höchster Punkt || Point le plus haut || Punto più alto
 Could not load that route from swisstopo. || Die Route konnte nicht von swisstopo geladen werden. || Impossible de charger cet itinéraire depuis swisstopo. || Impossibile caricare il percorso da swisstopo.
 # Opening hours and place photos ("Closes tomorrow 08:00")
 Opens || Öffnet || Ouvre || Apre

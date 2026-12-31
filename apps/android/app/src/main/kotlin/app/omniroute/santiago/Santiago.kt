@@ -1736,7 +1736,7 @@ private fun MapWorkspace(
                     onAdjust = { if (panel == model.panel) model.sheetFraction = it },
                     pinDrag = pinDrag,
                 ) { current, modifier ->
-                    SheetBody(model, current, follow, modifier)
+                    SheetBody(model, current, follow, modifier, mapState.hills)
                 }
             }
         }
@@ -1771,7 +1771,7 @@ private fun Planner.fitArea(box: BBox) {
 }
 
 @Composable
-private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?, content: Modifier) {
+private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?, content: Modifier, hills: HillMap) {
     val panel = target.panel
     when (panel) {
         Panel.Stations3d -> Stations3dSheet(model, content)
@@ -1780,7 +1780,7 @@ private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?,
         Panel.Time -> Unit // TravelTimeOverlay
         Panel.Results -> ResultsScreen(model, content)
         Panel.Details -> DetailScreen(model, follow, content)
-        Panel.FollowRide -> Guidance(model, follow, content)
+        Panel.FollowRide -> Guidance(model, follow, content, hills)
         is Panel.Info -> PlaceSheet(model, panel.place, content)
         is Panel.Board -> Board(model, panel, content)
         is Panel.TripInfo -> TripInfo(model, panel, content)

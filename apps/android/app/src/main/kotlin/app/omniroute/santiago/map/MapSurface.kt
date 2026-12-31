@@ -21,13 +21,16 @@ import androidx.lifecycle.LifecycleOwner
 import app.omniroute.santiago.map.levels.LevelLayer
 import kante.v1.BBox
 import kante.v1.Coord
+import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -173,7 +176,7 @@ internal class MapSurface(
 
     private val frameRate = MapFrameRate.of(surface)
     private val markers =
-        MapMarkers(context, scope, update = ::showMoving, hit = ::picked, roads = MapRoads.of(context, loads = true))
+        MapMarkers(context, scope, update = ::showMoving, hit = ::picked, roads = MapRoads.of(context))
     private val transit = TransitLayer(context, scope, engine::update, ::picked)
     private val reader =
         MarkReader(
@@ -190,7 +193,7 @@ internal class MapSurface(
             onState = { state -> if (!released) frame.onLevels(state) },
             onCutChanged = { if (!released) tellScenery() },
         )
-    private var scenery: String? = null
+    private val told = HashMap<String, String>()
     private val shapeKeys = mutableMapOf<String, Any>()
     private val shapeJobs = mutableMapOf<String, Job>()
     private val shapes = mutableMapOf<String, Shapes>()
@@ -270,17 +273,17 @@ internal class MapSurface(
     private fun tellScenery() {
         transit.stops(frame, levels.openStations)
         transit.cover(levels.covered(), LevelLayer.COVER_M)
-        val message =
-            JSONObject()
-                .put("houses", frame.buildings)
-                .put("much", if (lowMemoryDevice) LITTLE else 1.0)
-                // (riding along, the houses fly past)
-                .put("lean", savesData || lowMemoryDevice || frame.overlay?.focus != null)
-                .put("open", JSONArray(levels.openGround()))
-                .toString()
-        if (message == scenery) return
-        scenery = message
-        engine.update("scenery", message)
+        val much = if (lowMemoryDevice) LITTLE else 1.0
+        // (riding along, all of it flies past)
+        val lean = savesData || lowMemoryDevice || frame.overlay?.focus != null
+        fun what(name: String, isThere: Boolean) = JSONObject().put(name, isThere).put("much", much).put("lean", lean)
+        send("scenery", what("houses", frame.buildings).put("open", JSONArray(levels.openGround())))
+        send("stations", what("stations", frame.stations3d))
+    }
+
+    private fun send(channel: String, what: JSONObject) {
+        val message = what.toString()
+        if (told.put(channel, message) != message) engine.update(channel, message)
     }
 
     private fun refreshGeometry(data: MapFrame) {
@@ -492,6 +495,19 @@ internal class MapSurface(
     fun unproject(x: Float, y: Float): Coord? {
         if (released || !started || x !in 0f..width.toFloat() || y !in 0f..height.toFloat()) return null
         return seen?.place(x, y)
+    }
+
+    suspend fun hill(points: JSONArray, bounds: JSONArray): JSONObject? {
+        engine.update("hill", JSONObject().put("points", points).put("bounds", bounds).toString())
+        try {
+            while (true) {
+                val told = suspendCancellableCoroutine { engine.read("hill") { said -> if (it.isActive) it.resume(said) } }
+                if (told != null) return JSONObject(told)
+                delay(HILL_MS)
+            }
+        } finally {
+            engine.update("hill", "null")
+        }
     }
 
     fun panBy(dx: Float, dy: Float) {
@@ -737,5 +753,6 @@ internal class MapSurface(
         const val LITTLE = 0.5
         /** So long files may not come before the map says so. */
         const val PATIENCE_MS = 6_000L
+        const val HILL_MS = 400L
     }
 }

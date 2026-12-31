@@ -250,11 +250,9 @@ class FleetTest {
         VehicleBodies.forgetForTests()
         assertNull(look())
         try {
-            VehicleBodies.learn { File(root, "data/vehicles3d/" + it.removePrefix("vehicles/")).inputStream() }
+            VehicleBodies.learn { File(root, "data/vehicles3d/" + it.removePrefix("vehicles3d/")).inputStream() }
             val file = look()!!.getString("model").substringBefore('/')
-            assertTrue(file, File(root, "apps/ios/Santiago/Resources/Vehicles/$file.svm").isFile)
-            val picture = Fleet().told(listOf(polybahn), 100).at(1_000L, 100.0)
-            assertEquals("asset:/vehicles/", picture.json.getString("art"))
+            assertTrue(file, File(root, "data/vehicles3d/$file.bin").isFile)
         } finally {
             VehicleBodies.forgetForTests()
         }

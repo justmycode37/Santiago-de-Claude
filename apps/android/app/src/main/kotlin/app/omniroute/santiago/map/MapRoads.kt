@@ -5,11 +5,9 @@ import android.util.Base64
 import app.omniroute.santiago.kante.RoadsWire
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
-import java.io.IOException
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import okhttp3.Request
 
 /**
  * The map's tiles for the shared rules, which lay buses on the roads in them (engine/rust/crates/rules,
@@ -17,15 +15,8 @@ import okhttp3.Request
  */
 internal class MapRoads(
     private val worker: Executor,
-    /** The map on screen loads these files itself. Else a few are loaded for the buses in view. */
-    private val loads: Boolean,
-    /** Offline, or data is to be saved: nothing is loaded for the buses. */
-    private val isDear: () -> Boolean,
-    /**
-     * A file of the map; empty: there is no such tile; null: it cannot be had. True: it is only looked for on the
-     * phone.
-     */
-    private val file: (String, Boolean) -> ByteArray?,
+    /** A file of the map that is on the phone; empty: there is no such tile; null: it is not here. */
+    private val file: (String) -> ByteArray?,
 ) {
     private val laying = AtomicBoolean()
     private var lookedAt = Long.MIN_VALUE
@@ -51,8 +42,9 @@ internal class MapRoads(
             RoadsWire.View(
                 at = at,
                 clock = view.nowMs / 1000.0,
-                dear = !loads && isDear(),
-                loads = loads,
+                dear = false,
+                // (the map on screen does that: it is drawn from the same files)
+                loads = true,
                 tilted = view.tilted,
                 view = with(bounds) { listOf(southWest.lat, southWest.lon, northEast.lat, northEast.lon) },
                 zoom = view.zoom,
@@ -61,7 +53,7 @@ internal class MapRoads(
     }
 
     private fun bring(wanted: RoadsWire.Wanted, nowMs: Long) {
-        val bytes = file(wanted.address, wanted.local)
+        val bytes = file(wanted.address)
         if (bytes != null) {
             val text = Base64.encodeToString(bytes, Base64.NO_WRAP)
             if (RoadsWire.file(RoadsWire.File(file = text, tile = wanted.tile)) == true) return
@@ -90,23 +82,9 @@ internal class MapRoads(
             Executors.newFixedThreadPool(THREADS) { Thread(it, "map-roads").apply { isDaemon = true } }
         }
 
-        /** With the files the map draws as well: the flat one [loads] them itself, the 3D view has another ground. */
-        fun of(context: Context, loads: Boolean): MapRoads {
+        fun of(context: Context): MapRoads {
             val files by lazy { MapFiles.of(context) }
-            val app = context.applicationContext
-            return MapRoads(threads, loads, { MapKeep.isDear(app) }) { address, isLocal ->
-                if (isLocal) files.here(address) else load(files, address)
-            }
+            return MapRoads(threads) { files.here(it) }
         }
-
-        internal fun load(files: MapFiles, address: String): ByteArray? =
-            try {
-                if (files.hasJustFailed(address)) return null
-                files.client.newCall(Request.Builder().url(address).build()).execute().use {
-                    if (it.isSuccessful) it.body?.bytes() ?: ByteArray(0) else null
-                }
-            } catch (_: IOException) {
-                null
-            }
     }
 }

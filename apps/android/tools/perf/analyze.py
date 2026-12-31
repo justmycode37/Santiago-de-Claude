@@ -96,26 +96,18 @@ def parse_touch_contacts(main_slices: list[Any]) -> list[dict[str, int]]:
 
 
 def identify_threads(threads: list[Any], slices: list[Any], pid: int) -> dict[str, Any]:
-    """Classify app threads into main, RenderThread (HWUI), MapLibre GL, and others."""
+    """Classify app threads into main, RenderThread (HWUI), the map's, and others."""
     by_utid = {t.utid: {"tid": t.tid, "name": t.name or f"tid-{t.tid}"} for t in threads}
     main_utid = next((t.utid for t in threads if t.tid == pid), None)
     rt_utid = next(
         (t.utid for t in threads if (t.name or "") == "RenderThread"),
         None,
     )
-    # MapLibre GL thread: prefer the thread that executes Santiago.replay, then 'RenderThread <digits>' or 'GLThread*',
-    # then non-HWUI thread with the most eglSwapBuffers slices.
-    gl_utid = None
-    for s in slices:
-        if s.name == "Santiago.replay":
-            gl_utid = s.utid
-            break
+    # The map's own thread, on which the engine draws. (In older versions it is MapLibre's: 'RenderThread <digits>' or 'GLThread*'.)
+    names = [(t.utid, t.name or "") for t in threads]
+    gl_utid = next((u for u, n in names if n == "map"), None)
     if gl_utid is None:
-        for t in threads:
-            nm = t.name or ""
-            if re.match(r"^RenderThread \d+$", nm) or nm.startswith("GLThread"):
-                gl_utid = t.utid
-                break
+        gl_utid = next((u for u, n in names if re.match(r"^(RenderThread \d+$|GLThread)", n)), None)
     if gl_utid is None:
         swap_counts: dict[int, int] = {}
         for s in slices:

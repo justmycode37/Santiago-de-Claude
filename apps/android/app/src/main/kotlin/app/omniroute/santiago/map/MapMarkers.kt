@@ -66,7 +66,7 @@ private const val TILTED_REACH = 2.5
 /** In battery saver vehicles move ten times a second at most. */
 private const val SAVER_STEP_MS = 100L
 
-/** Adapts the local feed, platform and terrain samples, accessibility and display timing to the Rust map. */
+/** Adapts the local feed, platforms, accessibility and display timing to the Rust map. */
 internal class MapMarkers(
     context: Context,
     private val scope: CoroutineScope,

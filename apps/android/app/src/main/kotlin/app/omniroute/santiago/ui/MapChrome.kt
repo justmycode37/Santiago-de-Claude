@@ -925,7 +925,7 @@ private fun ViewPickOption(
     }
 }
 
-/** Open measured terrain from either view picker without adding a permanent map control. */
+/** Tilts the map, or lays it flat again, from either view picker without a permanent control on the map. */
 @Composable
 internal fun TerrainViewAction(
     palette: ChromePalette,

@@ -79,6 +79,8 @@ android {
     sourceSets.main.assets.srcDir generatedAssets.get().asFile
     // The styles of the ground, for the map's engine alone (map/MapEngineActivity.kt).
     sourceSets.debug.assets.srcDir '../../ios/Santiago/Resources/Data/Map'
+    // The map's engine reads parts of them (MapEngineView.kt), which takes files that lie in the APK as they are.
+    androidResources.noCompress += ['stations.bin', 'stops.bin']
     packaging {
         // Keep native libraries compressed for direct APK distribution.
         jniLibs.useLegacyPackaging = true
