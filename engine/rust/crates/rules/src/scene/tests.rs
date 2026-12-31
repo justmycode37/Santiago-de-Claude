@@ -264,37 +264,6 @@ fn sparse_deck_index_keeps_ids_unique_across_adjacent_segments() {
 }
 
 #[test]
-fn survey_respects_heading_class_and_minimum_support() {
-    let mut q = batch(15);
-    q.f64(111320.);
-    q.u32(2);
-    for rail in [0, 1] {
-        q.u32(rail);
-        q.u32(rail + 1);
-        q.u32(2);
-        doubles(&mut q, &[8., 47., 100. + rail as f64, 8.002, 47., 110. + rail as f64]);
-    }
-    q.u32(3);
-    for rail in [0, 1] {
-        q.u32(rail);
-        q.u32(3);
-        doubles(&mut q, &[8., 47., 0., 8.001, 47., 70., 8.002, 47., 140.]);
-    }
-    q.u32(1);
-    q.u32(2);
-    doubles(&mut q, &[8., 47., 0., 8., 47.001, 111.]);
-    let out = prepare(&q.0).unwrap();
-    let mut r = Reader(&out);
-    for rail in [0, 1] {
-        assert_eq!(r.u32(), Some(rail + 1));
-        for v in [100., 105., 110.] {
-            assert!((r.f64().unwrap() - v - rail as f64).abs() < 1e-7);
-        }
-    }
-    assert_eq!(r.i32(), Some(-1));
-}
-
-#[test]
 fn deck_profile_keeps_floor_crossings_and_missing_terrain() {
     let mut q = batch(16);
     q.u32(2);

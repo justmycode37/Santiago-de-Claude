@@ -16,7 +16,8 @@ A surface, a clock, fingers, files by address, storage, permissions, and JSON ch
 | Files | Owner |
 |---|---|
 | `gpu.rs map.rs land.rs world.rs camera.rs touch.rs host.rs ffi.rs web.rs build.rs photo.rs`, `shaders/world.slang map.slang`: passes, depth, terrain, light, haze, growth with the tilt, picture overlays, picking, jobs, budget, sky | base map |
-| `houses.rs trees.rs landmarks.rs cableways.rs` and the shaders of these names, `crates/scenery`: swisstopo's buildings, grey blocks where there are none, landmarks, trees, bridges, cableways, road tunnels and what is dug | scenery |
+| `houses.rs trees.rs landmarks.rs cableways.rs` and the shaders of these names, `crates/scenery`: swisstopo's buildings, grey blocks where there are none, landmarks, trees, cableways | scenery |
+| `bridges.rs dug.rs ways.rs cut.rs` and the shaders of these names, `crates/works`: bridges, tunnels and what is dug, how high a way lies, what is left out of land and scenery | works |
 | `levels.rs levels/* stations.rs viewer.rs viewer/*`, `shaders/levels.slang stations.slang viewer.slang`: station models, open levels, plans, signs, the cut through land and scenery; a station by itself | stations |
 | `vehicles.rs vehicles/*`, `shaders/vehicles.slang`: bodies of trains, trams, buses, boats, cabins | vehicles |
 | `transit/*`: stops, pins, lines, ski, bike, hikes, circle | transit |
@@ -32,8 +33,6 @@ pub trait Layer: Send {
     fn solid(&self, stage: Stage, pass: &mut Pass<'_>) {}
     /// What `World::work` was asked to make on another thread.
     fn made(&mut self, key: &str, made: Vec<u8>) {}
-    /// Where something that goes along here stands: metres above the sea of a rail, a deck, a tunnel's floor.
-    fn way(&self, at: DVec2, toward: DVec2, on: Way) -> Option<f64> { None }
     /// Ids of swisstopo's buildings that something of this layer stands in place of now.
     fn replaces(&self) -> &FxHashSet<u64> { &NONE }
     /// The nearest thing of this layer on a line of sight: how far away (metres), and what it is.
@@ -50,7 +49,7 @@ pub enum Stage { Solid, Fading, Decal, Moving, Glass }   // in this order, one p
 - `sees(place, low, high) -> bool`: a box in sight. `far(place) -> f64`: metres from the eye.
 - `ask(address)` -> `Layer::file`; `work(kind, key, bytes)` -> another thread or the browser's worker -> `Layer::made`.
 - `room: usize`: bytes that may still be uploaded in this frame; `triangles: usize`: that may still be drawn.
-- `way(at, toward, on)` and `replaced(id)`: asked of all other layers.
+- `eye.way(at, toward, goes)`: where something that goes along here stands ([exists](map-engine.md#how-high-a-way-lies)); `replaced(id)`: asked of all other layers.
 - `gpu: &Gpu`: `buffer(..)`, `texture(..)`, `pipeline(&Program)`.
 `Program { shader, name, stage, buffers, groups, two_sided }`: name `house` = entry points `houseVertex`, `houseFragment`. Blend, depth, samples and format follow from the stage.
 
