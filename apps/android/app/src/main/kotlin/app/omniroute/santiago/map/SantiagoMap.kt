@@ -133,8 +133,6 @@ class SantiagoMapState internal constructor(internal val snapshot: Bundle) {
         surface.get()?.closeLevelsExpanded()
     }
 
-    internal fun tunnelSnapshot(): TunnelNetwork? = surface.get()?.railTunnels
-
     internal fun unproject(point: androidx.compose.ui.geometry.Offset): Coord? =
         surface.get()?.unproject(point.x, point.y)
 

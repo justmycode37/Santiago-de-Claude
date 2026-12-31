@@ -581,8 +581,8 @@ final class VehicleLayer: MapLayer {
             let d = LiveGeo.xy(v.to, from: v.from)
             guard let sea = world.stand(at: c, toward: SIMD2(d.x, d.y), mode, under: under)?.sea
             else { return .unknown }
-            // (in a tunnel whose rails are not known yet that is the land over it: not up there for the moment until they are)
-            if under, let top = world.land(at: c), abs(sea - top) < 0.5 { return .unknown }
+            // (in a tunnel whose rails are not known yet that is the land over it: not up there for the moment until they are. Of a road's there is none to wait for)
+            if under, RideTrack.runsOnRails(mode), let top = world.land(at: c), abs(sea - top) < 0.5 { return .unknown }
             return .at(sea)
         }
         func lead(_ p: VehicleLayout.Placed) -> WorldLead {

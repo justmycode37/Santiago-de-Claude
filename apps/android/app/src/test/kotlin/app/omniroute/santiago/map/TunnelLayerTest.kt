@@ -11,9 +11,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,7 +33,7 @@ class TunnelLayerTest {
                 .toString(),
         )
 
-    /** The `transportation` of a tile: a railway into its tunnel, a road tunnel, and what neither of them is. */
+    /** The `transportation` of a tile: a road tunnel, a railway into its own, and what neither of them is. */
     private val tile =
         listOf(
             line("rail", null, 46.950, 7.431, 7.436),
@@ -91,37 +88,23 @@ class TunnelLayerTest {
         }
     }
 
-    private fun scan(style: String, zoom: Double, trains: Boolean): Pair<List<Coord>, TunnelNetwork?> = runBlocking {
-        val said = CompletableDeferred<Pair<List<Coord>, TunnelNetwork?>>()
+    private fun scan(style: String, zoom: Double): List<Coord> = runBlocking {
+        val said = CompletableDeferred<List<Coord>>()
         val map = DrawnMap(JSONObject(style), zoom, tile)
-        TunnelLayer(this) { roads, network -> said.complete(roads to network) }.update(box, zoom, trains, map::read)
+        TunnelLayer(this) { said.complete(it) }.update(box, zoom, map::read)
         withTimeout(10_000) { said.await() }
     }
 
-    private fun TunnelNetwork.holds(north: Double, from: Double, to: Double) =
-        onTunnel(doubleArrayOf(north, from, north, to), 0)
-
     @Test
-    fun theShippedStyleTellsOfRailAndRoadTunnelsInEveryTheme() {
-        for (theme in BaseMap.entries) {
-            val (roads, network) = scan(MapStyles.prepare(shipped, theme), zoom = 16.0, trains = true)
-            assertNotNull("no railway tunnels in $theme", network)
-            assertTrue(network!!.holds(46.950, 7.4400, 7.4403))
-            assertFalse("before its mouth", network.holds(46.950, 7.4330, 7.4333))
-            assertFalse("on a bridge", network.holds(46.955, 7.4400, 7.4403))
-            assertEquals("the two mouths of the road in $theme", 2, roads.size)
-            for ((mouth, lon) in roads.sortedBy { it.lon }.zip(listOf(7.436, 7.444))) {
+    fun theShippedStyleTellsOfRoadTunnelsInEveryTheme() {
+        for (theme in BaseMap.entries) for (zoom in listOf(14.2, 16.0)) {
+            val mouths = scan(MapStyles.prepare(shipped, theme), zoom).sortedBy { it.lon }
+            assertEquals("the two mouths of the road in $theme", 2, mouths.size)
+            for ((mouth, lon) in mouths.zip(listOf(7.436, 7.444))) {
                 assertEquals(lon, mouth.lon, 1e-6)
                 assertEquals(46.953, mouth.lat, 1e-6)
             }
         }
-    }
-
-    @Test
-    fun roadSignsNeedNoTrains() {
-        val (roads, network) = scan(MapStyles.prepare(shipped, BaseMap.DAY), zoom = 14.2, trains = false)
-        assertEquals(2, roads.size)
-        assertNull(network)
     }
 
     @Test
@@ -140,9 +123,9 @@ class TunnelLayerTest {
 
     @Test
     fun nothingIsAskedOfAMapThatIsTooFarAway() = runBlocking {
-        val map = DrawnMap(JSONObject(MapStyles.prepare(shipped, BaseMap.DAY)), 13.0, tile)
-        val layer = TunnelLayer(this) { _, _ -> error("nothing was there before") }
-        layer.update(box, 13.0, trains = false, map::read)
+        val map = DrawnMap(JSONObject(MapStyles.prepare(shipped, BaseMap.DAY)), 13.99, tile)
+        val layer = TunnelLayer(this) { error("nothing was there before") }
+        layer.update(box, 13.99, map::read)
         assertTrue(map.asked.isEmpty())
     }
 }

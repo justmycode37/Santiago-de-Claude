@@ -29,6 +29,7 @@ kante-shapes = { path = "crates/shapes" }
 kante-sight = { path = "crates/sight" }
 kante-text = { path = "crates/text" }
 kante-tile = { path = "crates/tile" }
+kante-tunnel = { path = "crates/tunnel" }
 anyhow = "1"
 rayon = "1.12"
 serde = { version = "1", features = ["derive"] }

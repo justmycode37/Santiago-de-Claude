@@ -59,7 +59,6 @@ import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.MapRoads
 import app.omniroute.santiago.map.MapTrail
 import app.omniroute.santiago.map.RailWays
-import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.VehicleBodies
 import app.omniroute.santiago.map.platformIndex
 import app.omniroute.santiago.map.vehicleIds
@@ -154,7 +153,6 @@ internal fun TerrainScreen(
     onBoard: Boolean = false,
     traffic: VehiclesResponse? = null,
     onTrafficBounds: ((BBox?) -> Unit)? = null,
-    tunnels: TunnelNetwork? = null,
     focusTripId: String? = null,
     onStation: ((Place) -> Unit)? = null,
     publicView: Boolean = false,
@@ -274,7 +272,6 @@ internal fun TerrainScreen(
     // scene.
     var ownDot by remember { mutableStateOf<Coord?>(null) }
     val latestTraffic by rememberUpdatedState(traffic)
-    val latestTunnels by rememberUpdatedState(tunnels)
     val latestFocus by rememberUpdatedState(focusTripId)
     val latestRides by rememberUpdatedState(journey?.vehicleIds.orEmpty())
     val latestReduced by rememberUpdatedState(reducedMotion)
@@ -325,7 +322,6 @@ internal fun TerrainScreen(
                                     density,
                                     now,
                                     latestReduced,
-                                    latestTunnels,
                                     isPublic = latestPublic,
                                 ),
                             )

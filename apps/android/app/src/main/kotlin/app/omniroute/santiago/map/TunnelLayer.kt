@@ -21,32 +21,23 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.MultiLineString
 import org.maplibre.geojson.Point
 
-/** What [TunnelLayer] needs of the streets and tracks: those in a tunnel, and the tracks in the open beside them. */
+/** What [TunnelLayer] needs of the streets and tracks: tunnels, and the railway beside whose stairs none begins. */
 internal val TUNNELS_AND_TRACKS: Expression =
     Expression.any(
         Expression.eq(Expression.get("brunnel"), "tunnel"),
-        Expression.match(Expression.get("class"), Expression.literal(false), *tracks()),
+        Expression.eq(Expression.get("class"), "rail"),
     )
 
-private fun tracks() =
-    arrayOf(
-        Expression.stop("rail", Expression.literal(true)),
-        Expression.stop("transit", Expression.literal(true)),
-    )
-
-/** Filtered map queries use Native's spatial index. Never download a second set of tiles. */
+/**
+ * Where road tunnels begin in the streets the map draws. (Which trains and trams are in a tunnel is the shared
+ * fleet's.) Filtered map queries use Native's spatial index. Never download a second set of tiles.
+ */
 internal class TunnelLayer(
     private val scope: CoroutineScope,
-    private val change: (List<Coord>, TunnelNetwork?) -> Unit,
+    private val change: (mouths: List<Coord>) -> Unit,
 ) {
-    private class Scan(val box: BBox, val zoom: Double, val trains: Boolean) {
-        val roads = zoom >= 14
-        val rails = trains && zoom >= 11
-        val active = roads || rails
-
+    private class Scan(val box: BBox, val zoom: Double) {
         fun covers(other: Scan): Boolean {
-            if (roads != other.roads || rails != other.rails) return false
-            if (zoom.toInt().coerceAtMost(14) != other.zoom.toInt().coerceAtMost(14)) return false
             if (abs(zoom - other.zoom) > 0.4) return false
             val x = (box.northEast.lonE7 - box.southWest.lonE7) * 0.18
             val y = (box.northEast.latE7 - box.southWest.latE7) * 0.18
@@ -72,7 +63,7 @@ internal class TunnelLayer(
         cancel()
         if (previous != null) {
             previous = null
-            change(emptyList(), null)
+            change(emptyList())
         }
     }
 
@@ -80,11 +71,10 @@ internal class TunnelLayer(
     fun update(
         box: BBox,
         zoom: Double,
-        trains: Boolean,
         read: (layer: String, filter: Expression) -> List<Feature>,
     ) {
-        val next = Scan(box, zoom, trains)
-        if (!next.active) return clear()
+        if (zoom < 14) return clear()
+        val next = Scan(box, zoom)
         if (previous?.covers(next) == true) return
         // The map is idle again after every redraw, and live vehicles ask for many a second: a query already
         // waiting for this view keeps its turn, or it would be put back for as long as anything moves.
@@ -96,16 +86,16 @@ internal class TunnelLayer(
             // outside the renderer callback. Camera motion cancels the pending query.
             delay(125L)
             val found = read(TRANSPORT_QUERY, TUNNELS_AND_TRACKS)
-            val network =
-                if (found.none { it.isInTunnel() }) null
+            val mouths =
+                if (found.none { it.isInTunnel() }) emptyList()
                 else
                     withContext(Dispatchers.Default) {
                         val lines = ArrayList<TransportLine>()
                         for (item in found) lines.include(item)
-                        TunnelNetwork(box, zoom, lines)
+                        roadTunnelMouths(box, lines)
                     }
             previous = next
-            change(network?.roads.orEmpty(), network?.takeIf { next.rails && it.hasRailTunnels })
+            change(mouths)
         }
     }
 }
@@ -115,7 +105,7 @@ private fun Feature.isInTunnel() = hasProperty("brunnel") && getStringProperty("
 private fun MutableList<TransportLine>.include(feature: Feature) {
     val kind = feature.getStringProperty("class") ?: return
     val tunnel = feature.isInTunnel()
-    if (!tunnel && kind != "rail" && kind != "transit") return
+    if (!tunnel && kind != "rail") return
     fun addLine(points: List<Point>) {
         if (points.size < 2 || points.any { it.latitude() !in 44.0..49.0 || it.longitude() !in 3.0..14.0 }) return
         add(TransportLine(kind, tunnel, points.map { coord(it.latitude(), it.longitude()) }))

@@ -1914,7 +1914,6 @@ private fun MapWorkspace(
                     buildings = prefs.buildings3d,
                     onBoard = guidance?.onBoard == true,
                     traffic = if (live) model.live else null,
-                    tunnels = mapState.tunnelSnapshot(),
                     focusTripId =
                         guidance?.let {
                             it.journey.legsList.getOrNull(it.legIndex)?.takeIf { leg -> leg.hasRide() }?.ride?.tripId

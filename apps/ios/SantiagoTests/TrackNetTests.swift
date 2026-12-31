@@ -202,6 +202,32 @@ nonisolated struct TrackNetTests {
         } }
     }
 
+    /// The S6 comes up out of its tunnel at Stadelhofen: the survey says so for each point, and the shared fleet is told of it, as under a mountain the map's tunnels lie beside the survey's.
+    @Test func aLaidWayKeepsItsTunnels() throws {
+        let w = try #require(Self.world),
+            text = "}ra`Heffs@_@R_Av@}@fA}@|Ao@~AaB`G]vAaArFgAnHUnA]pA_@hAc@bAc@z@",
+            sent = EncodedPath(text).line
+        var v = VehicleHop(from: sent.points[0], to: try #require(sent.points.last), dep: 0, arr: 300, nextSeq: 3,
+                           way: HopWayData(path: text), mode: .rail)
+        v = w.net.lay(v)
+        let way = try #require(v.way), line = try #require(way.path).line, levels = try #require(line.levels)
+        #expect(levels.count == line.points.count && levels.contains(1) && levels.contains(0))
+        let beyond = try #require(way.beyond)
+        for path in [beyond.start, beyond.end] { #expect(path.line.levels?.count == path.line.points.count) }
+
+        let known = try #require(HopPaths().way(way, .rail)),
+            bored = try #require(TunnelsWire.way(.init(id: UInt32(known.id), mode: Kante_V1_Mode.rail.rawValue))),
+            under = levels.indices.dropFirst().filter { levels[$0] == 1 }
+            .reduce(0.0) { $0 + (line.cum[$1] - line.cum[$1 - 1]) * 1000 }
+        #expect(abs(bored.reduce(0) { $0 + $1[1] - $1[0] } - under) < 0.01)
+
+        // The one somebody sits in goes through the shared track and comes back with them.
+        let back = try #require(OwnWire.hop(v).vehicle().way)
+        #expect(back.path?.line.levels == levels)
+        #expect(back.beyond?.start.line.levels == beyond.start.line.levels)
+        #expect(back.beyond?.end.line.levels == beyond.end.line.levels)
+    }
+
     /// Its times and its speed are the engine's: each place is as far along as before, and hardly faster gone over.
     @Test func itIsAsLongAsTheEngines() throws {
         let w = try #require(Self.world)

@@ -269,11 +269,6 @@ const COPIES: Copy[] = [
     to: [`${DATA}/Map/station-buildings.bin`],
     make: () => node('apps/ios/scripts/build-station-buildings.mjs'),
   },
-  ...['rail-tunnels.txt', 'open-tracks.txt'].map((name): Copy => {
-    const from = `shared/${name}`,
-      to = `${DATA}/Map/${name}`;
-    return { from, to: [to], make: () => fs.copyFileSync(at(from), at(to)) };
-  }),
   {
     from: 'data/stops/platforms.js',
     to: [PLATFORMS],

@@ -10,7 +10,7 @@ import { withRules } from '../apps/web/tests/test-util.mts';
 import type { Formation } from '../apps/web/src/gen/kante/v1/engine_pb.js';
 import { tileOf } from '../apps/web/src/geo.ts';
 import type { Vehicle } from '../apps/web/src/kante-api.ts';
-import { DrawnLines, RAIL_CLASSES, railTunnels, tileLines } from '../apps/web/src/live-lines.ts';
+import { DrawnLines, RAIL_CLASSES, railBridges, tileLines } from '../apps/web/src/live-lines.ts';
 import { RoadDesk, RoadsAhead } from '../apps/web/src/roads.ts';
 import {
   KANTE_LIVE,
@@ -101,7 +101,7 @@ async function vehicleReplay(args: string[]) {
       known = false;
     const clock = makeClock({ now: () => perf, perf: () => perf, param: null, fromSwiss });
     KANTE_LIVE.setTramMarks((ll, line) => tramStopMark(marks, ll, line));
-    KANTE_LIVE.setTunneler((pts) => railTunnels(pts, rails));
+    KANTE_LIVE.setRailBridges((pts) => railBridges(pts, rails));
     let see: KanteBbox | null = null;
     const coming: unknown[] = [],
       file = async (address: string) => {

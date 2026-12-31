@@ -4,7 +4,6 @@ import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.tracking.OwnShown
 import java.io.File
-import kante.v1.BBox
 import kante.v1.HopWay
 import kante.v1.Line
 import kante.v1.LiveInfo
@@ -74,10 +73,9 @@ class FleetTest {
         nowMs: Long = 2_000L,
         engineNowS: Double = 100.0,
         zoom: Double = 16.0,
-        tunnels: TunnelNetwork? = null,
         reducedMotion: Boolean = false,
     ): VehiclePicture {
-        wait = step(FleetView(null, zoom, nowMs, engineNowS, 2f, reducedMotion, tunnels = tunnels))
+        wait = step(FleetView(null, zoom, nowMs, engineNowS, 2f, reducedMotion))
         return VehiclePicture(this)
     }
 
@@ -166,15 +164,25 @@ class FleetTest {
 
     @Test
     fun coachesInATunnelAreMarkedOneByOne() {
-        val box = BBox.newBuilder().setSouthWest(atMetres(-200.0, -200.0)).setNorthEast(atMetres(200.0, 200.0)).build()
-        val points = listOf(atMetres(-150.0, 0.0), atMetres(150.0, 0.0))
-        val tunnels = TunnelNetwork(box, 17.0, listOf(TransportLine("rail", tunnel = true, points = points)))
-        val train = vehicle("u1", Mode.MODE_RAIL, "S1", "S", "BLS")
-        val drawing = Fleet().told(listOf(train))
-        assertFalse(drawing.at(zoom = 17.0).tunnels("u1").any { it })
-        val under = drawing.at(zoom = 17.0, tunnels = tunnels)
-        assertTrue(under.tunnels("u1").all { it })
-        assertEquals(under.cars("u1"), under.tunnels("u1").size)
+        // (a railway leaves Bern to the north below the city)
+        fun one(id: String, mode: Mode, eastM: Double = -88.5) =
+            vehicle(id, mode, "S1", "S", "BLS", eastM = eastM, northM = 608.2, heading = 5.25f)
+        val drawing =
+            Fleet()
+                .told(
+                    listOf(
+                        one("under", Mode.MODE_RAIL),
+                        one("street", Mode.MODE_BUS),
+                        one("open", Mode.MODE_RAIL, 60.0),
+                    ),
+                )
+                .at(zoom = 17.0)
+        assertTrue(drawing.tunnels("under").all { it })
+        assertEquals(drawing.cars("under"), drawing.tunnels("under").size)
+        for (id in listOf("street", "open")) {
+            assertTrue(id, drawing.cars(id) > 0)
+            assertEquals(id, emptyList<Boolean>(), drawing.tunnels(id))
+        }
     }
 
     @Test

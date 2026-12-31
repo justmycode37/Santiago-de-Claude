@@ -61,8 +61,6 @@ enum Request {
         line: Line,
         step: f64,
         mode: i32,
-        tunnels: Option<Vec<bool>>,
-        gaps: Option<Vec<bool>>,
     },
     Open {
         files: Vec<String>,
@@ -192,10 +190,10 @@ impl Request {
                         .collect(),
                 )
             }
-            Self::Profile { id, line, step, mode, tunnels, gaps } => {
+            Self::Profile { id, line, step, mode } => {
                 let mut out = profile::Profile::sample(line.checked()?, step)?;
                 if let Some(id) = id {
-                    out.match_heights(graph(id)?.as_ref(), mode, step, tunnels.as_deref(), gaps.as_deref());
+                    out.match_heights(graph(id)?.as_ref(), mode, step, kante_tunnel::Track::of(mode));
                 }
                 json!(out)
             }
@@ -235,8 +233,8 @@ impl Request {
             }
             Self::Match { id, line, mode, start } => json!(graph(id)?.match_line(&line.checked()?, mode, start)),
             Self::Beyond { id, pts } => {
-                let (pts, ends) = graph(id)?.beyond(&pts);
-                json!({"pts":pts,"ends":ends})
+                let rest = graph(id)?.beyond(&pts);
+                json!({"pts":rest.pts,"ends":rest.ends})
             }
             Self::Track { id, platforms: p, stop, parts, side } => {
                 json!(graph(id)?.track(stop, &parts, side, &platforms(p)))

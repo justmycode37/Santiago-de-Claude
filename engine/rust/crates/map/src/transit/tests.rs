@@ -148,27 +148,19 @@ fn off(east: f64, north: f64) -> Point {
 #[test]
 fn a_ride_knows_its_tunnels() {
     use kante_line::LineMode::{Bus, Train, Tram};
+    use kante_tunnel::Rails;
+    use rails::tunnels;
     let at = |m: f64| off(m, 0.);
     // Under two hills with a gap of a few metres between, and once under a road, which does not count.
     let rails =
         Rails::new(&[vec![at(500.), at(1000.)], vec![at(1020.), at(1500.)], vec![at(3000.), at(3020.)]], &[], &[]);
     let way = [at(0.), at(1700.), at(4000.)];
-    let found = rails.tunnels(&way, Train);
+    let found = tunnels(&rails, &way, &[], Train);
     assert!(found.len() == 1 && (found[0].0 * 4000. - 500.).abs() < 31. && (found[0].1 * 4000. - 1500.).abs() < 31.);
-    assert!(rails.tunnels(&way, Bus).is_empty() && rails.tunnels(&way, Tram).is_empty());
-    assert!(rails.tunnels(&way[..1], Train).is_empty() && rails.tunnels(&[at(5.), at(5.)], Train).is_empty());
-    // Another track beside it, one that crosses above, and a tram's in the street.
-    let rails = Rails::new(&[vec![at(0.), at(500.)]], &[vec![off(0., 300.), off(500., 300.)]], &[]);
-    assert!(!rails.tunnels(&[off(500., 2.), off(0., 2.)], Train).is_empty());
-    assert!(rails.tunnels(&[off(0., 8.), off(500., 8.)], Train).is_empty());
-    assert!(rails.tunnels(&[off(200., -100.), off(200., 100.)], Train).is_empty());
-    assert!(rails.tunnels(&[off(0., 300.), off(500., 300.)], Train).is_empty());
-    assert!(!rails.tunnels(&[off(0., 300.), off(500., 300.)], Tram).is_empty());
-    // A track in the open over a tunnel: whose way it is shows over the whole stretch, not where the two cross.
-    let above = [off(200., -6.), at(500.), off(800., 6.)];
-    let rails = Rails::new(&[vec![at(0.), at(1000.)]], &[], &[above.to_vec()]);
-    assert!(rails.tunnels(&above, Train).is_empty());
-    assert_eq!(rails.tunnels(&[at(200.), at(800.)], Train), [(0., 1.)]);
+    assert!(tunnels(&rails, &way, &[], Bus).is_empty() && tunnels(&rails, &way, &[], Tram).is_empty());
+    assert!(
+        tunnels(&rails, &way[..1], &[], Train).is_empty() && tunnels(&rails, &[at(5.), at(5.)], &[], Train).is_empty()
+    );
 }
 /// Followed, a journey learns of another platform on the day, and its train goes another way: each client tells the whole
 /// route anew, and the tunnels are those of the new way.
@@ -211,7 +203,9 @@ fn a_ride_led_over_another_way_has_the_tunnels_of_that_way() {
 }
 #[test]
 fn trains_in_the_open_over_a_tunnel_are_not_in_it() {
-    let found = |way: &str| Rails::all().tunnels(&trip::decode(way, 1e5), kante_line::LineMode::Train);
+    let found = |way: &str| {
+        rails::tunnels(kante_tunnel::Rails::all(), &trip::decode(way, 1e5), &[], kante_line::LineMode::Train)
+    };
     // The S18 at Stadelhofen, trains into the hall of Zürich HB, the IC5 and the IR35 at Aarau.
     for way in [
         "sua`Hshfs@q@fAe@dAWx@a@zBSv@mC`J",
@@ -468,7 +462,7 @@ fn fields(mut b: &[u8]) -> Vec<(u64, &[u8])> {
 fn legs(route: Value) -> Vec<Leg> {
     let Update::Route(told) = serde_json::from_value(json!({ "route": route })).unwrap() else { panic!() };
     let mut legs = told.legs();
-    Known::default().of(Rails::all(), &mut legs);
+    Known::default().of(&mut legs);
     legs
 }
 /// What of a journey is seen: a line each, whether the vehicle goes on as another trip or not, the metres of its
@@ -775,4 +769,13 @@ fn a_host_with_a_ground_of_its_own_lays_the_same_lines() {
     update(&mut t, json!({"route":ride(false)}));
     let l = &laid(&t)["lines"][0];
     assert!(!l["tunnels"].as_array().unwrap().is_empty() && l["to"] == json!(path.len() - 1), "{l}");
+    // On surveyed tracks beside the map's tunnel only whoever laid it there knows where that is.
+    let mut beside = ride(false);
+    beside[0]["path"] = path.iter().map(|p| json!([p[0], p[1] + 0.0004])).collect();
+    update(&mut t, json!({ "route": beside }));
+    assert_eq!(laid(&t)["lines"][0]["tunnels"], json!([]));
+    beside[0]["bores"] = (0..path.len()).map(|i| json!(u8::from(i + 1 == path.len()))).collect();
+    update(&mut t, json!({ "route": beside }));
+    let l = &laid(&t)["lines"][0];
+    assert!(l["tunnels"].as_array().unwrap().len() == 1 && l["tunnels"][0][1].as_f64().unwrap() > 0.999, "{l}");
 }

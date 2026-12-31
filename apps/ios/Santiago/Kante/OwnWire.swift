@@ -188,12 +188,15 @@ nonisolated enum OwnWire {
         var before: Double? = nil
         var cum: [Double]? = nil
         var lead: String? = nil
+        var leadLevels: [Int]? = nil
+        var levels: [Int]? = nil
         var limits: [Int]? = nil
         var passes: Bool
         var points: String
         var rope: [Double]? = nil
         var side: [Double]? = nil
         var tail: String? = nil
+        var tailLevels: [Int]? = nil
     }
     struct Time: Codable, Sendable {
         var arr: Double

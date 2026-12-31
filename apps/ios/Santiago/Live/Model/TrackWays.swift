@@ -85,20 +85,29 @@ nonisolated extension TrackNet {
     }
     private struct LaidWay: Decodable {
         struct ExtensionLines: Decodable {
-            var start: [RailPoint], end: [RailPoint], before: Double?, after: Double?
+            var start: [RailPoint], end: [RailPoint], before: Double?, after: Double?, levels: [[Int]?]
         }
-        var pts: [RailPoint], cum: [Double], sideFrom: RailPoint?, sideTo: RailPoint?, beyond: ExtensionLines?
+        var pts: [RailPoint], cum: [Double], tunnel: [Int]?, sideFrom: RailPoint?, sideTo: RailPoint?,
+            beyond: ExtensionLines?
         func apply(_ source: HopWayData?) -> HopWayData? {
             guard var w = source, let p = w.path else { return source }
             let side = sideFrom == nil && sideTo == nil ? p.side : TrackSide(
                 from: sideFrom.map { TrackSide.Spot($0.coordinate) },
                 to: sideTo.map { TrackSide.Spot($0.coordinate) }
             )
-            w.path = EncodedPath(p.text, side: side, laid: LiveLine(pts.map(\.coordinate), cum: cum))
+            w.path = EncodedPath(p.text, side: side, laid: LiveLine(pts.map(\.coordinate), cum: cum, levels: tunnel))
             w.beyond = beyond.map { b in
                 HopWayData.Beyond(
-                    start: EncodedPath("<" + p.text, side: side, laid: LiveLine(b.start.map(\.coordinate))),
-                    end: EncodedPath(">" + p.text, side: side, laid: LiveLine(b.end.map(\.coordinate))),
+                    start: EncodedPath(
+                        "<" + p.text,
+                        side: side,
+                        laid: LiveLine(b.start.map(\.coordinate), levels: b.levels[0])
+                    ),
+                    end: EncodedPath(
+                        ">" + p.text,
+                        side: side,
+                        laid: LiveLine(b.end.map(\.coordinate), levels: b.levels[1])
+                    ),
                     before: b.before, after: b.after
                 )
             }

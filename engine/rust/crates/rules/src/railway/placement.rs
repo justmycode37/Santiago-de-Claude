@@ -166,6 +166,8 @@ struct Track {
     /// The tracks before it and beyond its end, and how many metres of them there are up to a buffer.
     tail: Option<Arc<Measured>>,
     lead: Option<Arc<Measured>>,
+    /// Of these three, for each point whether what leads to it is in a tunnel (1), on a bridge (2) or neither (0).
+    levels: [Option<Arc<[u8]>>; 3],
     before: Option<f64>,
     after: Option<f64>,
     sides: [Option<Place>; 2],
@@ -192,11 +194,28 @@ impl Track {
         let extra = |pts| Some(places(pts)).filter(|p| p.len() > 1).map(|p| Arc::new(Measured::new(p)));
         let line = Arc::new(Measured { points: places(laid.line.pts), cum: laid.line.cum });
         let sides = [laid.side_from, laid.side_to].map(|p| p.map(Point::geo));
-        let (tail, lead, before, after) =
-            laid.beyond.map_or((None, None, None, None), |b| (extra(b.start), extra(b.end), b.before, b.after));
-        let [start, end] = span;
-        let (key, limits, shape, handles) = (number(text), None, None, None);
-        Self { key, start, end, line, tail, lead, before, after, sides, limits, shape, handles }.shaped()
+        let mut track = Self {
+            key: number(text),
+            start: span[0],
+            end: span[1],
+            line,
+            tail: None,
+            lead: None,
+            levels: [laid.line.tunnel.map(Into::into), None, None],
+            before: None,
+            after: None,
+            sides,
+            limits: None,
+            shape: None,
+            handles: None,
+        };
+        if let Some(b) = laid.beyond {
+            (track.tail, track.lead, track.before, track.after) = (extra(b.start), extra(b.end), b.before, b.after);
+            for (own, there) in track.levels[1..].iter_mut().zip(b.levels) {
+                *own = there.map(Into::into)
+            }
+        }
+        track.shaped()
     }
     fn limited(&self, g: &Graph) -> Limits {
         let pts = self.line.points.iter().map(|&p| point(p)).collect();
@@ -215,10 +234,10 @@ impl Track {
     fn reference(&mut self) -> Reference {
         let lines = [Some(&self.line), self.tail.as_ref(), self.lead.as_ref()];
         let oldest = body::oldest();
-        let handles = self
-            .handles
-            .filter(|ids| ids.iter().flatten().all(|&id| id >= oldest))
-            .unwrap_or_else(|| lines.map(|l| l.map(|l| body::register(l.clone(), None, self.limits.clone()))));
+        let handles = self.handles.filter(|ids| ids.iter().flatten().all(|&id| id >= oldest)).unwrap_or_else(|| {
+            let known = |k: usize| self.levels[k].as_deref().map(<[u8]>::to_vec);
+            [0, 1, 2].map(|k| lines[k].map(|l| body::register(l.clone(), known(k), self.limits.clone())))
+        });
         self.handles = Some(handles);
         let [id, tail, lead] = handles;
         Reference {
@@ -244,8 +263,12 @@ impl Track {
         for p in self.sides {
             side.extend(p.map_or(vec![0.], |p| vec![1., p.lat, p.lon]))
         }
+        let [levels, tail_levels, lead_levels] = self.levels.each_ref().map(|l| l.as_deref().map(<[u8]>::to_vec));
         Survey {
             points: points(&self.line),
+            levels,
+            tail_levels,
+            lead_levels,
             cum: (!is_own).then(|| self.line.cum.clone()),
             rope: None,
             tail: self.tail.as_ref().map(points),
@@ -267,6 +290,7 @@ impl Track {
             line: path.line(),
             tail: None,
             lead: None,
+            levels: [None, None, None],
             before: None,
             after: None,
             sides: [None; 2],
@@ -283,6 +307,7 @@ impl Track {
             _ => line(&s.points),
         };
         (track.tail, track.lead) = (s.tail.as_ref().map(line), s.lead.as_ref().map(line));
+        track.levels = [&s.levels, &s.tail_levels, &s.lead_levels].map(|l| l.as_deref().map(Into::into));
         (track.before, track.after) = (s.before, s.after);
         track.limits.clone_from(&s.limits);
         let mut rest = s.side.iter().flatten().skip(1).copied();

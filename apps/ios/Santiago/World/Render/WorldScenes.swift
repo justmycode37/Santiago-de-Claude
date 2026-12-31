@@ -864,7 +864,6 @@
                 over < 0 ? metres / speed + over : over,
                 dep + metres / speed + speed - 0.5
             )
-            Task { [layout] in layout.tunnels = await RailTunnels.load() }
         }
 
         func place() -> CLLocationCoordinate2D? {

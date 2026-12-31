@@ -18,7 +18,7 @@ import {
   tripPoint,
   type LayoutVehicle,
 } from '../src/live.ts';
-import { DrawnLines, railTunnels, tileLines } from '../src/live-lines.ts';
+import { DrawnLines, railBridges, tileLines } from '../src/live-lines.ts';
 import { RoadsAhead, type RoadView } from '../src/roads.ts';
 import { GpsFilter, speedOf } from '../src/gps-filter.ts';
 import { categoryMode, colorsOf, contrast, lineColorOf, routeColors } from '../src/line-colors.ts';
@@ -27,7 +27,7 @@ const LINE_COLOR_DATA: Record<string, Record<string, string>> = JSON.parse(
   readFileSync(new URL('../../../engine/rust/crates/line/src/line-colors.json', import.meta.url), 'utf8'),
 );
 import { BUZZ, buzzAtStop, buzzDue } from '../src/announce.ts';
-import { distKm, mercX, mercY } from '../src/geo.ts';
+import { cumKm, distKm, mercX, mercY } from '../src/geo.ts';
 import {
   Basis,
   HOP_PRECISION,
@@ -219,6 +219,51 @@ test('an unlocated answer leaves other vehicles in the batch at their own positi
   near(shown['standing|d'].at[1], 7.45, 1e-9);
 });
 
+test("a train's tunnels are the shared rules', and its bridges the map's", () => {
+  // The S6 comes up out of its tunnel at Stadelhofen.
+  const path = '}ra`Heffs@_@R_Av@}@fA}@|Ao@~AaB`G]vAaArFgAnHUnA]pA_@hAc@bAc@z@',
+    pts = KANTE_LIVE.decodePolyline(path),
+    cum = cumKm(pts),
+    total = cum.at(-1)!,
+    train = (frac: number, more: Partial<LayoutVehicle> = {}): LayoutVehicle => ({
+      ...{ tripId: 's6', serviceDate: 'd', t: 0, dep: 0, arr: 1000, nextSeq: 1, frac },
+      ...{ from: C(pts[0]), to: C(pts.at(-1)!), way: { path } as LayoutVehicle['way'] },
+      ...{ line: { mode: Mode.RAIL, name: 'S6', category: 'S', operator: 'SBB' }, ...more },
+    });
+  const at = (frac: number, more = {}) => {
+    const fleet = new VehicleFleet<LayoutVehicle>();
+    fleet.depths = true;
+    // (one that was not measured on this hop goes by its times)
+    return fleet.frame([train(frac, more)], 1000 * frac, 0, { zoom: 17, box: [8.4, 47.3, 8.7, 47.5] }).placed[0];
+  };
+  const km = Array.from({ length: 60 }, (_, i) => (total * i) / 59),
+    flat = { cum: km, tunnel: new Uint8Array(60), complete: true };
+  // (a bridge of the map's over the whole way: where the tunnel is there is none)
+  for (const [find, open] of [
+    [null, null],
+    [() => flat, null],
+    [() => ({ ...flat, tunnel: new Uint8Array(60).fill(2) }), 'bridge'],
+  ] as const) {
+    KANTE_LIVE.setRailBridges(find);
+    let [under, half, out] = [0, 0, 0];
+    for (let i = 1; i < 20; i++) {
+      const P = at(i / 20),
+        n = P.tunnel.filter(Boolean).length;
+      eq(P.tunnel.length, P.cars!.length);
+      n === P.cars!.length ? under++ : n ? half++ : out++;
+      for (const [j, is] of P.tunnel.entries()) {
+        const spots = [P.ends?.[2 * j], P.ends?.[2 * j + 1]];
+        if (is) assert(spots.some((s) => s && !s.bridge));
+        else assert(spots.some((s) => (open ? s?.bridge : !s)));
+      }
+    }
+    assert(under > 0 && half > 0 && out > 0, `${[under, half, out]}`);
+  }
+  KANTE_LIVE.setRailBridges(null);
+  const street = { line: { mode: Mode.BUS, name: '31', category: 'B' } };
+  assert(at(0.8, { tripId: 'bus', ...street }).tunnel.every((x) => !x));
+});
+
 test('tram makes, stop bars, queueing, answers, road snapping, tunnels & MVT tiles', () => {
   const O: LngLat = [7.44, 46.95],
     KX = 111320 * Math.cos((O[1] * Math.PI) / 180),
@@ -357,8 +402,8 @@ test('tram makes, stop bars, queueing, answers, road snapping, tunnels & MVT til
   const piece = (from: number, to: number, t = false, b = false) => rd('rail', [at(from, 1), at(to, 1)], t, b);
   rails.add('t', [piece(-50, 200), piece(200, 400, false, true), piece(400, 600), piece(600, 850, true)]);
   short.add('t', [piece(-50, 100), piece(100, 120, false, true), piece(120, 250)]);
-  const rt = railTunnels([at(0, 0), at(800, 0)], rails),
-    s2 = railTunnels([at(0, 0), at(200, 0)], short);
+  const rt = railBridges([at(0, 0), at(800, 0)], rails),
+    s2 = railBridges([at(0, 0), at(200, 0)], short);
   const lvl = (r: typeof rt, a: number, b: number) =>
     [...r.tunnel].filter((_, k) => r.cum[k] * 1000 > a && r.cum[k] * 1000 < b);
   const mvt = lineTile([
@@ -378,7 +423,7 @@ test('tram makes, stop bars, queueing, answers, road snapping, tunnels & MVT til
       lvl(rt, 220, 380).every((x) => x === 2) &&
       lvl(rt, 0, 180).every((x) => x === 0) &&
       lvl(rt, 420, 580).every((x) => x === 0) &&
-      lvl(rt, 620, 780).every((x) => x === 1) &&
+      lvl(rt, 620, 780).every((x) => x === 0) &&
       lvl(s2, 102, 118).every((x) => x === 2) &&
       ls.length === 1 &&
       ls[0].cls === 'rail' &&

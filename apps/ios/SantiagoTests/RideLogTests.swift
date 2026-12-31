@@ -135,7 +135,10 @@ struct RideLogTests {
 
     /// A train's way as it is laid on its tracks, with how it runs there, is the same again.
     @Test func aWayComesBackAsItWas() throws {
-        let line = LiveLine([.init(latitude: 47, longitude: 8), .init(latitude: 47.05, longitude: 8.01)])
+        let line = LiveLine(
+            [.init(latitude: 47, longitude: 8), .init(latitude: 47.05, longitude: 8.01)],
+            levels: [0, 1]
+        )
         let motion = HopMotion(accel: 0.6, brake: 0.6, cruise: 30, lenM: 5600)
         var way = HopWayData(start: 0.1, end: 0.9, motion: motion)
         let survey = WaySurvey(sea: [], limits: [0, 16, 28])
@@ -160,6 +163,7 @@ struct RideLogTests {
         let back = try #require(all.first?.hop.way)
         #expect(back.motion == way.motion && back.path == way.path && back.path?.side == p
             .side)
+        #expect(back.path?.line.levels == [0, 1])
         #expect(back.beyond == way.beyond && back.start == 0.1 && back.end == 0.9)
         #expect(back.told == nil && back.path?.survey?.limits == survey.limits)
         let told = try #require(all.first?.hop)

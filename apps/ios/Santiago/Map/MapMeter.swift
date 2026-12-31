@@ -123,7 +123,6 @@
                 )
             }
             layout.bodies.stopMark = { quay, _ in LiveGeo.offset(quay, east: 2, north: 2) }
-            Task { [layout] in layout.tunnels = await RailTunnels.load() }
         }
 
         private static func real(_ mode: Kante_V1_Mode, _ n: Int) -> VehicleMake? {

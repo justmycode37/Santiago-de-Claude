@@ -47,6 +47,16 @@ internal fun Vehicle.forecast(): OwnWire.Forecast? {
     )
 }
 
+internal fun Mode.onRails() =
+    when (this) {
+        Mode.MODE_RAIL,
+        Mode.MODE_RACK,
+        Mode.MODE_METRO,
+        Mode.MODE_TRAM,
+        Mode.MODE_FUNICULAR -> true
+        else -> false
+    }
+
 internal const val METRES_PER_DEG = 111195.0
 
 internal fun Coord.mapPoint() = JSONArray().put(lat).put(lon)

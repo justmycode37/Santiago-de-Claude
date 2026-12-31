@@ -2,8 +2,8 @@
 //! which hop each is on, how it glides from one answer to the next, how they keep behind each other, and when it is
 //! worth drawing them again. A host sends each vehicle once an answer and then only the time and what it has in view.
 //!
-//! What stays with the host: fetching, laying a path on the tracks it has (`register`), tunnels and heights at a metre of
-//! those lines, the vehicle a phone is in, and its frames. Buses are laid on the map's roads here (`roads`).
+//! What stays with the host: fetching, laying a path on the tracks it has (`register`), heights at a metre of those lines,
+//! the vehicle a phone is in, and its frames. Buses are laid on the map's roads here (`roads`).
 use super::body::{look, Body, Camera, Plan, Reach, Ride, Way};
 use super::coaches::{Known as Stands, Stage};
 use super::interpolate::Forecast;
@@ -896,7 +896,7 @@ struct Picture {
     /// The line one drives that is drawn on a bridge's deck.
     decks: BTreeMap<String, Vec<Place>>,
     levels: Option<Vec<[Level; 2]>>,
-    /// The host can tell which of two is over the other.
+    /// The host can tell how high two that cross are.
     check: bool,
     /// The host brings the tiles of the map's roads: a bus that was not drawn yet waits a moment for its own.
     roads: bool,
@@ -947,10 +947,13 @@ struct Row<'a> {
     lie: Option<Lie<'a>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     cars: Vec<[Place; 2]>,
+    /// Which of its cars are in a tunnel. None: none of them is.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tunnel: Vec<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     seen: Option<[usize; 2]>,
 }
-/// Metres along its ride, for the host's tunnels and heights.
+/// Metres along its ride, for the host's heights.
 #[derive(Serialize)]
 struct Lie<'a> {
     rear: f64,
@@ -979,6 +982,8 @@ struct Seated {
     right: f64,
     pan: Option<[Place; 2]>,
     metres: f64,
+    /// Its middle is in a tunnel.
+    under: bool,
     ride: Option<Ride>,
 }
 #[derive(Deserialize)]
@@ -1401,6 +1406,7 @@ impl Fleet {
                         aside: l.aside,
                     }),
                     cars: body.map_or(vec![], |b| b.cars.clone()),
+                    tunnel: body.map_or(vec![], Body::tunnel),
                     seen: body.filter(|b| !b.cars.is_empty()).map(|b| b.seen),
                 })
             })
@@ -1479,7 +1485,16 @@ impl Fleet {
         };
         let Some(b) = plan.body(held.back - q.metres, 0., 0., None, false) else {
             let at = mark();
-            return Some(Seated { at, middle: at, toward: at, right: 0., pan: None, metres: 0., ride: None });
+            return Some(Seated {
+                at,
+                middle: at,
+                toward: at,
+                right: 0.,
+                pan: None,
+                metres: 0.,
+                under: false,
+                ride: None,
+            });
         };
         let camera = Camera { at: b.middle, toward: b.toward, right, rope: None, share: 0., pan };
         Some(Seated {
@@ -1489,6 +1504,7 @@ impl Fleet {
             right,
             pan,
             metres: b.rear + plan.len / 2.,
+            under: b.bed.is_under(b.rear + plan.len / 2., [b.middle, b.toward]),
             ride: b.ride,
         })
     }
@@ -1823,8 +1839,87 @@ mod tests {
         let checks = map.ask(json!({"place":q}));
         assert_eq!(checks["checks"][0][0]["id"], "a");
         assert!(checks["rows"].is_null());
-        q["levels"] = json!([[{"under":false,"sea":410.},{"under":false,"sea":420.}]]);
+        q["levels"] = json!([[{"sea":410.},{"sea":420.}]]);
         assert_eq!(map.ask(json!({"place":q}))["rows"][1]["lie"]["back"], 0.);
+    }
+
+    /// One of 100 m that stands `f` of the way along a line of Zürich's, as the engine sent that.
+    fn train(id: &str, path: &str, mode: i32, f: f64) -> Value {
+        let points = crate::geo::decode(path);
+        let [from, to] = [points[0], points[points.len() - 1]];
+        let points: Vec<_> = points.iter().map(|p| [p.lat, p.lon]).collect();
+        json!({"id":id,"mode":mode,"from":from,"to":to,"seq":1,"dep":0,"arr":1000,"anchor":[0,f],"way":way(&points),
+            "make":{"parts":[25.,25.,25.,25.],"width":2.8}})
+    }
+    /// The S6 comes up out of its tunnel at Stadelhofen, and the S18 runs in the open over it.
+    const S6: &str = "}ra`Heffs@_@R_Av@}@fA}@|Ao@~AaB`G]vAaArFgAnHUnA]pA_@hAc@bAc@z@";
+    const S18: &str = "sua`Hshfs@q@fAe@dAWx@a@zBSv@mC`J";
+
+    #[test]
+    fn a_train_knows_which_of_its_cars_are_in_a_tunnel() {
+        let tunnel = |path: &str, mode: i32, f: f64| {
+            let map = Map::new();
+            map.put(json!([train("a", path, mode, f)]));
+            map.step(0., 0.);
+            let row = map.place(0.)["rows"][0].clone();
+            let seat = map.ask(json!({"seat":{"id":"a"}}));
+            let cars: Vec<bool> = row["tunnel"].as_array().map_or(vec![], |t| t.iter().map(|v| v == true).collect());
+            assert!(cars.is_empty() || cars.len() == row["cars"].as_array().unwrap().len());
+            (cars.iter().filter(|c| **c).count(), seat["under"] == true)
+        };
+        let all: Vec<_> = (1..20).map(|i| tunnel(S6, 1, f64::from(i) / 20.)).collect();
+        assert!(all.contains(&(4, true)) && all.contains(&(0, false)), "{all:?}");
+        assert!(all.iter().any(|t| (1..4).contains(&t.0)), "half in and half out: {all:?}");
+        for i in 1..20 {
+            assert_eq!(tunnel(S18, 1, f64::from(i) / 20.), (0, false), "the one in the open");
+            assert_eq!(tunnel(S6, 2, f64::from(i) / 20.), (0, false), "a tram in the street above");
+            assert_eq!(tunnel(S6, 3, f64::from(i) / 20.), (0, false), "a bus");
+        }
+    }
+    #[test]
+    fn a_surveyed_way_knows_its_own_tunnels() {
+        let under = |mode: i32, levels: Value| {
+            let line = json!([[46., 7.], [46., 7.01], [46., 7.02], [46., 7.03]]);
+            let id = ask(json!({"register":{"points":line,"levels":levels}}))[0].clone();
+            let metres = crate::answer(&json!({"tunnels":{"way":{"id":id,"mode":mode}}}).to_string());
+            let metres: Value = serde_json::from_str::<Value>(&metres).unwrap()["is"].take();
+            let seen = |f: f64| {
+                let map = Map::new();
+                let mut v = train("a", S6, mode, f);
+                v["way"] = json!({"id":id,"start":0.,"end":1.});
+                map.put(json!([v]));
+                map.step(0., 0.);
+                map.place(0.)["rows"][0]["tunnel"].as_array().map_or(0, |t| t.iter().filter(|v| **v == true).count())
+            };
+            (metres.as_array().unwrap().len(), [0.2, 0.5, 0.8].map(seen))
+        };
+        assert_eq!(under(1, json!([0, 2, 1, 0])), (1, [0, 4, 0]));
+        assert_eq!(under(1, json!([1, 1, 1, 1])), (1, [4, 4, 4]));
+        assert_eq!(under(1, json!([1, 1])), (0, [0, 0, 0]), "of another line");
+        assert_eq!(under(1, json!(null)), (0, [0, 0, 0]));
+    }
+    #[test]
+    fn one_in_a_tunnel_does_not_wait_for_one_above_it() {
+        let back = |rows: &Value| rows.as_array().unwrap().iter().map(|r| num(&r["lie"]["back"])).sum::<f64>();
+        for f in [0.3, 0.35, 0.4] {
+            let meet = || {
+                let at = crate::geo::Line::new(crate::geo::decode(S6)).at_km(0.731 * f + 0.04).unwrap();
+                let over = [(-300., -200.), (300., 200.)].map(|(x, y)| offset(at, x, y));
+                let map = Map::new();
+                map.put(json!([train("a", S6, 1, f), train("b", &crate::geo::encode(&over), 1, 0.5)]));
+                map.step(0., 0.);
+                map
+            };
+            assert_eq!(back(&meet().place(0.)["rows"]), 0.);
+            // A host that has them at one height knows better.
+            let map = meet();
+            let mut q = json!({"clock":0,"zoom":17,"check":true});
+            assert_eq!(map.ask(json!({"place":q}))["checks"].as_array().unwrap().len(), 1);
+            q["levels"] = json!([[{"sea":410.},{"sea":410.}]]);
+            assert!(back(&map.ask(json!({"place":q}))["rows"]) > 0.);
+            q["levels"] = json!([[{"sea":410.}, {}]]);
+            assert_eq!(back(&meet().ask(json!({"place":q}))["rows"]), 0.);
+        }
     }
 
     #[test]

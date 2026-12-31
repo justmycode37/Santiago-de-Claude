@@ -48,6 +48,7 @@ internal enum class RuleName(val wire: String) {
     TIMELINE("timeline"),
     TRACKING("tracking"),
     TRAILS("trails"),
+    TUNNELS("tunnels"),
     VEHICLE_FEED("vehicle-feed"),
     VEHICLE_MAP("vehicle-map"),
     WAYS("ways"),

@@ -466,16 +466,9 @@ final class LiveSessionTests: XCTestCase {
 
     /// The longest of the first railway tunnels, ridden from end to end: the lines have it.
     func testARidesTunnelsAreFound() async throws {
-        let url = try XCTUnwrap(Bundle.main.url(forResource: "rail-tunnels", withExtension: "txt") ?? Bundle.main.url(
-            forResource: "rail-tunnels",
-            withExtension: "txt",
-            subdirectory: "Data/Map"
-        ))
-        let lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n").prefix(200)
-            .map { Polyline.decode(
-                String($0),
-                precision: 5
-            ) }
+        let lines = String(decoding: try RepoFiles.data("shared/rail-tunnels.txt"), as: UTF8.self)
+            .split(separator: "\n").prefix(200)
+            .map { Polyline.decode(String($0), precision: 5) }
         let way = try XCTUnwrap(lines.max { LiveGeo.lengthKm($0) < LiveGeo.lengthKm($1) }), t = now + 300
         let a = Town.stop(1, "a", "Bern", way[0], at: t, label: "7"), b = Town.stop(
             2,

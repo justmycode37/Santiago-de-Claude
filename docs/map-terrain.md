@@ -324,9 +324,10 @@ heights, over everything because it is the way to go:
 - **Stairs:** a change of level is one clean straight slope, no longer than it needs to be: 1.65 m along the walk per
   metre up or down (a real stair's 17 cm rise on 28 cm treads), centred on where the walk changes level (`measure()`). A sign says which way it goes and to which level.
 
-## How deep a tunnel runs (`apps/web/src/bridge-decks.ts`)
+## How deep a tunnel runs (`engine/rust/crates/tunnel`)
 
-The map's data says where a track is in a tunnel, not how deep. A tunnel's height along it (`tunnelProfile()`):
+The map's data says where a track is in a tunnel, not how deep. One rule ([`depth.rs`](../engine/rust/crates/tunnel/src/depth.rs)) says it for a journey's
+line and for the vehicles, on every app. A tunnel's height along it:
 
 - **No steeper than a railway climbs:** nowhere higher than the ground anywhere along it plus 4 % of the distance
   from there (its envelope). Through a mountain it stays near the valley floors at its ends, straight through,
@@ -335,16 +336,23 @@ The map's data says where a track is in a tunnel, not how deep. A tunnel's heigh
   underground station at the end of a ride, or where the map's tiles end) as high as its envelope lets it.
 - **Under a city:** leaving a mouth it goes down to 12 m under that over 300 m, and keeps at least 8 m of ground
   over it.
+- **Where the mouth is drawn open** (36 m on the iPhone) it stays as high as at the mouth; and where the way before a mouth is
+  not the ground, as on a bridge, it begins at the height of that.
 
-`node apps/web/tests/test_map_geometry.mts` checks it.
+An app knows a way all along (`depth`, on the web `tunnelProfile()`), or only a place in a tunnel (`portals` and `height`): then the rules say before which
+mouths of the whole net it has to look up the height, and the forks lie between those. `cargo test -p kante-tunnel` and
+`node apps/web/tests/test_map_geometry.mts` check it.
 
-## A journey's rides through tunnels (`engine/rust/crates/map/src/transit/tunnel.rs`)
+A vehicle's cars know by themselves which of them are in one (`tunnel` of a row of the fleet): by the tunnels of its way as below, or by the survey's own
+where its way was laid on one (`register` with `levels`).
+
+## A journey's rides through tunnels (`engine/rust/crates/map/src/transit/rails.rs`)
 
 In a tunnel a ride's line is pale: over 40 m behind a mouth it turns from its full colour, and back before the end. Tilted, it runs at the
 tunnel's depth by the rule above, seen through the ground.
 
 - **Which stretches:** where the ride goes along a rail tunnel of `shared/rail-tunnels.txt` (OpenStreetMap), within 4 m and turned from it by less
-  than 35° ([`rails.rs`](../engine/rust/crates/map/src/transit/rails.rs)), at every zoom and for every app alike. Trams and trains apart: a street's trams run over a railway's tunnel.
+  than 35° ([`rails.rs`](../engine/rust/crates/tunnel/src/rails.rs)), at every zoom and for every app alike. Trams and trains apart: a street's trams run over a railway's tunnel.
   A track in the open right over a tunnel (`shared/open-tracks.txt`) is told apart from it over the whole stretch the two share.
 - **One tunnel, not pieces:** less than 40 m of either is none.
 - **Mouths:** where a tunnel begins or ends on the way; the ride's own ends are no mouths.

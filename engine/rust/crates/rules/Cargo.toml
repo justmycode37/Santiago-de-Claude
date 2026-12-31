@@ -12,6 +12,7 @@ form_urlencoded = "1.2"
 regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-perl"] }
 kante-fares.workspace = true
 kante-share.workspace = true
+kante-tunnel.workspace = true
 kante-sight.workspace = true
 kante-tile.workspace = true
 kante-ways.workspace = true

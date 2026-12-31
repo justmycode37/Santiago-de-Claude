@@ -283,7 +283,7 @@ nonisolated enum RideLog {
     private struct Path: Codable {
         var text: String, from: Spot?, to: Spot?, right: Double?, passes: Bool?, isPlain: Bool
         /// Where it lies, and how it is measured where that is not its own length.
-        var laid: String?, cum: [Double]?, loop: [Double]?
+        var laid: String?, cum: [Double]?, loop: [Double]?, levels: [Int]?
         /// How fast trains may go along it (`WaySurvey.limits`).
         var limits: Data?
 
@@ -300,6 +300,7 @@ nonisolated enum RideLog {
             if case let own = LiveLine(l.points).cum,
                zip(own, l.cum).contains(where: { abs($0 - $1) > 1e-6 }) { cum = l.cum }
             loop = l.loop.map { [$0.from, $0.to, $0.middle, $0.length] }
+            levels = l.levels
         }
         var path: EncodedPath {
             var side: TrackSide?
@@ -315,6 +316,7 @@ nonisolated enum RideLog {
             var line = points
                 .map { p in cum.flatMap { $0.count == p.count ? LiveLine(p, cum: $0) : nil } ?? LiveLine(p) }
             if let l = loop, l.count == 4 { line?.loop = .init(from: l[0], to: l[1], middle: l[2], length: l[3]) }
+            line?.levels = levels
             return EncodedPath(
                 text, side: side, laid: line, survey: limits.map { WaySurvey(sea: [], limits: [UInt8]($0)) }
             )

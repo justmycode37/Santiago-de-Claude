@@ -19,6 +19,7 @@ pub fn application_schema() -> Value {
     schema["timeline"] = timeline::schema();
     schema["map-files"] = map_files::schema();
     schema["roads"] = roads::schema();
+    schema["tunnels"] = tunnels::schema();
     schema
 }
 
@@ -68,6 +69,7 @@ mod timeline;
 mod tracking;
 mod trails;
 pub mod transport;
+mod tunnels;
 mod vehicle_feed;
 mod vehicle_map;
 use vehicle_map::roads;
@@ -123,6 +125,7 @@ enum Question {
     Timeline(timeline::Question),
     Tracking(tracking::Question),
     Trails(trails::Question),
+    Tunnels(tunnels::Question),
     VehicleFeed(vehicle_feed::Question),
     VehicleMap(vehicle_map::Question),
     Ways(ways::Question),
@@ -185,6 +188,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::StationSteps(q)) => Ok(q.answer()),
         Ok(Question::Timeline(q)) => Ok(q.answer()),
         Ok(Question::Tracking(q)) => Ok(q.answer()),
+        Ok(Question::Tunnels(q)) => Ok(q.answer()),
         Ok(Question::Trails(q)) => Ok(q.answer()),
         Ok(Question::VehicleFeed(q)) => Ok(q.answer()),
         Ok(Question::VehicleMap(q)) => Ok(q.answer()),

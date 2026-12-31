@@ -12,6 +12,7 @@ export const workflows = [
   ['own', 'own', 'Own'],
   ['roads', 'roads', 'Roads'],
   ['rail', 'railway', 'Rail'],
+  ['tunnels', 'tunnels', 'Tunnels'],
 ].map(([schema, rule, name]) => ({
   schema,
   rule,
