@@ -1,6 +1,6 @@
 // The vehicle the traveller sits in (src/own.ts, with the rules from Rust), on a made-up tram: found, drawn where the phone is, its times, and off it again.
 //   node --experimental-test-module-mocks apps/web/tests/test_own.mts
-import { LiveState, Mode, encodePath, type StopCall, type Trip } from '../src/kante-api.ts';
+import { LiveState, Mode, decodePath, encodePath, type StopCall, type Trip } from '../src/kante-api.ts';
 import type * as wire from '../src/own-wire.ts';
 import {
   C,
@@ -14,6 +14,7 @@ import {
   near,
   quayAt,
   test,
+  testAsync,
   way,
   withRules,
   east,
@@ -218,6 +219,31 @@ test('off at their stop and away on foot: the vehicle lets them go, and says whe
   eq([o.status?.id, o.status?.gotOff?.id, o.status?.gotOff?.seq, o.show()], [null, `a|${DAY}`, 2, null]);
 });
 
+test('off at their stop out of sight of the sky: the steps in what the phone feels tell it', () => {
+  const off = (walks: boolean) => {
+    const o = own(),
+      r = ride();
+    r.legs[0].to = r.legs[0].intermediate.pop()!;
+    o.follow(o.planOf(r, 0, trip(), 40));
+    let metres = 0;
+    for (device = 960; device <= 1100; device++) {
+      const v = Math.min(900 - metres, Math.min(10, Math.max(0, device - 1000)));
+      metres += v;
+      o.fix({ ll: east(ZERO, metres), acc: 6, t: device * 1000, speed: v, course: 90 }, {}, null);
+    }
+    eq([o.status?.id, o.status?.isNearExit], [`a|${DAY}`, true]);
+    for (; device <= 1130; device++)
+      o.felt(
+        Array.from({ length: 50 }, (_, k) => {
+          const t = device - 1 + k / 50;
+          return { t, x: 0, y: 0, z: -9.81 + (walks ? 3 * Math.sin(4 * Math.PI * t) : 0) };
+        }),
+      );
+    return o.status?.gotOff?.id ?? null;
+  };
+  eq([off(false), off(true)], [null, `a|${DAY}`]);
+});
+
 test('off on foot at a stop before theirs: the followed journey is told so', () => {
   const o = own();
   o.follow(o.planOf(ride(), 0, trip(), 40));
@@ -249,6 +275,92 @@ test('off on foot at a stop before theirs: the followed journey is told so', () 
   on = o.following(step);
   eq([o.status?.id, on.early, on.carriedOn, o.status?.gotOff], [null, 0, null, null]);
   assert(on.earlyAt! > 4_600_000 && on.earlyAt! <= (device + 3600) * 1000, `${on.earlyAt}`);
+});
+
+group('On the tracks that were measured');
+/** The worker's answer: the tracks lie so many metres to the north of the line. */
+const north = (rides: [string, wire.Hop][], metres: number): wire.Hop[] =>
+  rides.map(([, h]) => {
+    const pts = decodePath(h.way.path, 5).map((p) => [p[0], p[1] + metres / 111320]);
+    const survey = {
+      ...{ points: encodePath(pts), cum: null, rope: null, tail: null, lead: null, before: null, after: 60 },
+      ...{ side: [0, 1, pts[0][1], pts[0][0], 0], passes: false },
+    };
+    return { ...h, way: { ...h.way, survey } };
+  });
+const settled = () => new Promise((done) => setImmediate(done));
+await testAsync('they are asked for once it goes, and then it is measured and drawn on them', async () => {
+  const o = own(),
+    asked: [boolean, boolean][] = [];
+  let there = false;
+  o.tracks = (rides: [string, wire.Hop][], linked: boolean, isGoing: boolean) => (
+    asked.push([linked, isGoing]), there ? Promise.resolve(north(rides, 6)) : null
+  );
+  o.follow(o.planOf(ride(), 0, trip(), 40));
+  eq(asked, [[true, false]], 'a ride of the journey, and they do not go yet');
+  go(o, 40);
+  eq(asked.at(-1), [true, true], 'that is worth loading them for');
+  const lat = () => (o.show()!.at[0] - ZERO[1]) * 111320;
+  near(lat(), 0, 0.1);
+  there = true;
+  o.tracksCame(1);
+  await settled();
+  near(lat(), 6, 0.1, 'the place in the vehicle');
+  const n = asked.length;
+  o.fix({ ll: east(ZERO, 360), acc: 6, t: device * 1000, speed: 10, course: 90 }, {}, null);
+  eq(asked.length, n, 'not asked for again');
+  const v = { ...hop('a', 1), laidPoint: ZERO },
+    on = o.show()!,
+    { rec } = o.drawn(v, on)!,
+    laid = rec.way!.laid!;
+  near((laid.pts[0][1] - ZERO[1]) * 111320, 6, 0.1);
+  eq([laid.ver, !!laid.shape, laid.beyond!.after, rec.laidPoint], [1, true, 60, null]);
+  near(laid.sideFrom![1], laid.pts[0][1], 1e-6);
+  eq([laid.sideTo, rec.onward!.way!.laid!.ver], [null, 1]);
+  // (the plan is told anew with each answer of the engine: the map knows a line by its points)
+  const late = trip();
+  late.calls[2] = { ...late.calls[2], arr: late.calls[2].arr! + 60 };
+  o.follow(o.planOf(ride(), 0, late, 40));
+  await settled();
+  assert(o.drawn(v, o.show()!)!.rec.way!.laid === laid, 'the same line');
+});
+await testAsync('an answer that comes too late counts no more, and without one it is as it was sent', async () => {
+  const told: { op: string; ids: string[]; laid: boolean }[] = [],
+    waits: ((hops: wire.Hop[] | null) => void)[] = [],
+    o = new OwnVehicle(
+      () => (name: string, q: { track?: wire.Track }) => {
+        const { op, plan, near } = q.track ?? {};
+        if (op === 'plan') told.push({ op, ids: [plan?.id ?? ''], laid: !!plan?.hops[0].way.survey });
+        if (op === 'know') told.push({ op, ids: near!.map((v) => v.id), laid: !!near![0]?.hop.way.survey });
+        return rulesNow()(name, q);
+      },
+      () => ({ engine: 4600, device: 1000 }),
+    );
+  let rides: [string, wire.Hop][] = [];
+  o.tracks = (asked: [string, wire.Hop][]) => ((rides = asked), new Promise((done) => waits.push(done)));
+  const one = o.planOf(ride(), 0, trip(), 40);
+  o.follow(one);
+  o.follow(one);
+  eq([told.length, waits.length], [0, 1], 'asked once');
+  o.follow(null);
+  waits[0](north(rides, 6));
+  await settled();
+  eq(told, [{ op: 'plan', ids: [''], laid: false }], 'no journey is followed any more');
+  o.follow(one);
+  waits[1](null);
+  await settled();
+  eq(told.at(-1), { op: 'plan', ids: [`a|${DAY}`], laid: false });
+  o.fix({ ll: ZERO, acc: 6, t: 1_000_000, speed: 0, course: null }, {}, null);
+  known(o);
+  waits[2](north(rides, 6));
+  await settled();
+  eq([told.at(-1)!.op, told.at(-1)!.laid], ['know', true]);
+  const n = told.length;
+  known(o);
+  o.reset();
+  waits[3](north(rides, 6));
+  await settled();
+  eq(told.length, n, 'where they were counts no more, nor what was round it');
 });
 
 group('Without it all is as before');

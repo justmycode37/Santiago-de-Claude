@@ -232,6 +232,8 @@ function railTileFiles(files: string[]): Map<string, string | Uint8Array> {
   const keys = [...parts.keys()].sort();
   out.set('index.json', JSON.stringify({ z: RAIL_TILE_Z, tiles: keys }));
   out.set('platforms.bin', new Uint8Array(readBin(files[1])));
+  // (all of it in one, for who sits in a train: a tile would say where they are)
+  out.set('all.bin', new Uint8Array(readBin(files[0])));
   for (const key of keys) {
     const payload = encodeRailTileRaw(raw, parts.get(key)!);
     const deflated = zlib.deflateRawSync(payload, { level: 6 });

@@ -239,7 +239,8 @@ internal class OwnVehicle(
                             f.ll.place(),
                             f.bearing?.toDouble(),
                             f.speed?.toDouble(),
-                            t = f.t / 1000.0,
+                            f.speedAccuracy?.toDouble(),
+                            f.t / 1000.0,
                         ),
                     shown =
                         onMap?.shown()?.mapNotNull { (id, p) ->
@@ -303,8 +304,11 @@ internal class OwnVehicle(
         return scope.launch { tell(withContext(work) { rails.own(rides, linked) } ?: sent) }
     }
 
-    fun step(n: Int, up: Double?, atS: Double) {
-        ask(Op.STEP) { it.copy(steps = n.toLong(), up = up?.takeIf(Double::isFinite), t = atS) }
+    /**
+     * What the phone feels near their stop, and how high it is above where that began (m): the rules count the steps.
+     */
+    fun motion(felt: List<OwnWire.Felt>, up: Double?) {
+        ask(Op.MOTION) { it.copy(felt = felt, up = up?.takeIf(Double::isFinite)) }
     }
 
     fun look() {
