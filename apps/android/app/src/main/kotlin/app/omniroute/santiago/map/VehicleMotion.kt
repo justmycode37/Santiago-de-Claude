@@ -1,6 +1,5 @@
 package app.omniroute.santiago.map
 
-import android.graphics.Color
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.lineColors
@@ -224,7 +223,7 @@ internal class VehicleMotion(
             ?.let {
                 return it
             }
-        val colors = listOf(colors.bg, colors.fg, colors.line, colors.dline).map { Color.parseColor(it) and 0xffffff }
+        val colors = listOf(colors.bg, colors.fg, colors.line, colors.dline).map { it.drop(1).toInt(16) }
         val look =
             JSONObject()
                 .put("label", label)
