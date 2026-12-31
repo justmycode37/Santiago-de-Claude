@@ -55,7 +55,6 @@ pub enum Question {
     Meeting([contact::Track; 2]),
     Close(Vec<contact::Track>),
     Register(body::Register),
-    Tunnels(body::Bored),
     Rope([f64; 7]),
     Sample(Schedule),
     Nearby {
@@ -82,7 +81,6 @@ impl Question {
             Self::Meeting(rows) => contact::Track::meeting(rows),
             Self::Close(rows) => contact::Track::close(rows),
             Self::Register(line) => line.open(),
-            Self::Tunnels(line) => line.answer(),
             Self::Rope([f, a, b, x, y, z, t]) => crate::json(body::rope(f, a, b, Some([x, y, z, t]))),
             Self::Nearby { at, known, vehicles } => nearby(at, known, &vehicles),
             Self::Sample(s) => crate::json([s.fraction(s.now), s.share(s.now), s.rate()]),

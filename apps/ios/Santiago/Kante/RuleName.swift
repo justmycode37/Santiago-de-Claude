@@ -44,6 +44,7 @@ nonisolated enum RuleName: String, Sendable {
     case timeline = "timeline"
     case tracking = "tracking"
     case trails = "trails"
+    case tunnels = "tunnels"
     case vehicleFeed = "vehicle-feed"
     case vehicleMap = "vehicle-map"
     case ways = "ways"

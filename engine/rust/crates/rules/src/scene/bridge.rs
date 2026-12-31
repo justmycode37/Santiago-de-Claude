@@ -620,6 +620,19 @@ pub(super) fn shape(input: &mut Reader, out: &mut Writer) -> Option<()> {
         }
         (4, [kind, len, places @ ..]) if !places.is_empty() => out.f64(tower_height(*kind as usize, *len, places)),
         (5, [s, len, a, b, top]) => out.f64(cable_z(*s, *len, *a, *b, *top)),
+        // How deep a way lies in a tunnel, so far along and under that ground (kante-tunnel). A height of 0 is not known.
+        (6, [s, over, mouth_a, mouth_b, way_a, way_b, path @ ..]) if path.len() >= 2 && path.len() % 2 == 0 => {
+            let known = |z: &f64| Some(*z).filter(|z| *z > 0.);
+            let (along, ground) = path.split_at(path.len() / 2);
+            let ends = kante_tunnel::Ends {
+                mouths: [*mouth_a > 0., *mouth_b > 0.],
+                ways: [known(way_a), known(way_b)],
+                open: 0.,
+            };
+            let ground: Vec<_> = ground.iter().map(known).collect();
+            let tunnel = kante_tunnel::Tunnel::new(along.to_vec(), &ground, ends);
+            out.f64(tunnel.map_or(f64::NAN, |t| t.at(*s, known(over))));
+        }
         _ => return None,
     }
     Some(())

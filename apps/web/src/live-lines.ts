@@ -121,9 +121,10 @@ export class DrawnLines {
     return tunnel;
   }
 }
-export function railTunnels(raw: LngLat[], lines: DrawnLines) {
+/** Where a train's way is on a bridge (2). Its tunnels are the shared rules' (engine/rust/crates/tunnel). */
+export function railBridges(raw: LngLat[], lines: DrawnLines) {
   const { cum, picked, complete } = match(raw, lines);
-  return { cum, tunnel: Uint8Array.from(picked, (c) => c?.lvl ?? 0), complete };
+  return { cum, tunnel: Uint8Array.from(picked, (c) => (c?.lvl === 2 ? 2 : 0)), complete };
 }
 function match(raw: LngLat[], lines: DrawnLines) {
   const kx = kxAt(raw[0][1]),

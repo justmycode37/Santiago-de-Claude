@@ -44,6 +44,7 @@ export type RuleName =
   | 'timeline'
   | 'tracking'
   | 'trails'
+  | 'tunnels'
   | 'vehicle-feed'
   | 'vehicle-map'
   | 'ways';

@@ -1,4 +1,4 @@
-import { DrawnLines, railTunnels, RAIL_CLASSES, tileLines } from '../live-lines.ts';
+import { DrawnLines, railBridges, RAIL_CLASSES, tileLines } from '../live-lines.ts';
 import { HOP_PRECISION, decodePath } from '../kante-api.ts';
 import { RoadDesk, type RoadsAnswer, type RoadsAsk } from '../roads.ts';
 import { loadRulesFrom } from '../rules.ts';
@@ -36,7 +36,7 @@ scope.onmessage = ({ data: m }) => {
   }
   if (m.type !== 'lay') return void desk.take(m);
   const raw = decodePath(m.path, HOP_PRECISION),
-    res = raw.length < 2 ? null : railTunnels(raw, rails),
+    res = raw.length < 2 ? null : railBridges(raw, rails),
     cum = Float64Array.from(res?.cum ?? []),
     tunnel = res?.tunnel ?? null;
   scope.postMessage(

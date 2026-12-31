@@ -34,7 +34,7 @@ import {
   type LaidHopWay,
   type LaidOnward,
 } from '../live.ts';
-import { DrawnLines, railTunnels, RAIL_CLASSES, tileLines } from '../live-lines.ts';
+import { DrawnLines, railBridges, RAIL_CLASSES, tileLines } from '../live-lines.ts';
 import { VehicleFleet, coverBox, lengthOf, makeOf, repaintDue, type Make, type Placed } from '../live.ts';
 import { RoadsAhead } from '../roads.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
@@ -127,10 +127,10 @@ function fromWorker(path: string) {
   tunnelled.set(path, 'asked') && worker!.postMessage({ type: 'lay', path, gen: layGen } satisfies LinesAsk);
   return 'pending' as const;
 }
-const setTunneler = () =>
-  KANTE_LIVE.setTunneler(worker ? (_p, path) => fromWorker(path) : (pts) => railTunnels(pts, rails));
-setTunneler();
-/** The roads that buses are laid on: in the tiles of the map, which also say where trains are in a tunnel. */
+const setBridges = () =>
+  KANTE_LIVE.setRailBridges(worker ? (_p, path) => fromWorker(path) : (pts) => railBridges(pts, rails));
+setBridges();
+/** The roads that buses are laid on: in the tiles of the map, which also say where trains are on a bridge. */
 const roads = new RoadsAhead(
   {
     rules: rulesNow,
@@ -218,7 +218,7 @@ if (worker)
         () => railLay.reset(),
         () => ownRails.reset(),
         () => tunnelled.clear(),
-        setTunneler,
+        setBridges,
         () => roads.restart(),
       ].forEach((fn) => fn());
     },

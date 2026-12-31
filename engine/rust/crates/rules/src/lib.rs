@@ -19,6 +19,7 @@ pub fn application_schema() -> Value {
     schema["timeline"] = timeline::schema();
     schema["map-files"] = map_files::schema();
     schema["roads"] = roads::schema();
+    schema["tunnels"] = tunnels::schema();
     schema
 }
 

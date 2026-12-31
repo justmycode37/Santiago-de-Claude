@@ -128,16 +128,9 @@ pub fn oldest() -> usize {
 pub fn told(id: usize) -> Option<Geometry> {
     lookup(id).or_else(|| super::roads::line(id))
 }
-/// Where a line is in tunnels, by its number: for the heights of a host's 3D.
-#[derive(Deserialize)]
-pub struct Bored {
-    id: usize,
-    mode: i32,
-}
-impl Bored {
-    pub fn answer(&self) -> Value {
-        json!(told(self.id).map(|g| g.tunnels(Track::of(self.mode)).to_vec()))
-    }
+/// Where a line is in tunnels, by its number.
+pub fn tunnels(id: usize, track: Option<Track>) -> Option<Vec<[f64; 2]>> {
+    told(id).map(|g| g.tunnels(track).to_vec())
 }
 fn lookup(id: usize) -> Option<Geometry> {
     let cache = LINES.lock().unwrap();
@@ -589,6 +582,8 @@ impl Bed {
             (_, Some(n)) if metres > self.ends[1] => (n, metres - self.ends[1]),
             _ => (now, metres),
         };
+        // (what sticks out over the end of a way that nothing leads on from is where that end is)
+        let m = m.clamp(0., way.line.km() * 1000.);
         way.tunnels(self.track).iter().any(|&[from, to]| from <= m && m <= to)
     }
 }

@@ -1881,7 +1881,8 @@ mod tests {
         let under = |mode: i32, levels: Value| {
             let line = json!([[46., 7.], [46., 7.01], [46., 7.02], [46., 7.03]]);
             let id = ask(json!({"register":{"points":line,"levels":levels}}))[0].clone();
-            let metres = ask(json!({"tunnels":{"id":id,"mode":mode}}));
+            let metres = crate::answer(&json!({"tunnels":{"way":{"id":id,"mode":mode}}}).to_string());
+            let metres: Value = serde_json::from_str::<Value>(&metres).unwrap()["is"].take();
             let seen = |f: f64| {
                 let map = Map::new();
                 let mut v = train("a", S6, mode, f);

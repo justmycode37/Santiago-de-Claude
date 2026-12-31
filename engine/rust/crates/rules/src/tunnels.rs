@@ -1,8 +1,9 @@
 //! What a host asks about rails in tunnels (kante-tunnel) that it draws in a world of its own: the vehicles of the fleet
 //! and the journey's line know theirs by themselves.
 use crate::geo::{Line, Place};
+use crate::vehicle_map::body;
 use kante_tunnel::{Ends, Net, Point, Rails, Track, Tunnel};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 fn point(p: Place) -> Point {
@@ -18,68 +19,131 @@ pub fn is_along([a, b]: [Place; 2], track: Track) -> bool {
     Rails::all().is_along(point(a), point(b), track)
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Question {
-    /// Whether what lies from the one place to the other is along a tunnel, for each pair.
-    Along { mode: i32, parts: Vec<[Place; 2]> },
-    /// The mouths of the tunnel a place is in: where to take the height of the way before them, and the way out there,
-    /// east and north. `tunnel`: a number that stays the same, as does their order.
-    Portals { mode: i32, at: Place },
+    /// Whether what lies from each place to the other of its number is along a tunnel.
+    Along(Along),
+    /// From where to where a way of `vehicle_map`'s `register` is in tunnels, metres; null: it is not kept any more.
+    Way(Way),
+    /// The mouths of the tunnel a place is in; null outside of all.
+    Portals(Spot),
     /// How high the rails lie at a place, by the heights before all of its mouths.
-    Height {
-        mode: i32,
-        at: Place,
-        portals: Vec<f64>,
-        /// The land's over it, where that is known.
-        ground: Option<f64>,
-        /// Metres behind a mouth that the host draws open.
-        #[serde(default)]
-        open: f64,
-    },
+    Height(Height),
     /// The same of a way that is known from one end of the tunnel to the other.
     Depth(Depth),
 }
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
-pub struct Depth {
-    along: Vec<f64>,
-    ground: Vec<Option<f64>>,
-    /// It comes out there.
-    mouths: [bool; 2],
-    /// How high the way before a mouth is, where that is not the ground.
-    #[serde(default)]
-    ways: [Option<f64>; 2],
+pub struct Along {
+    /// `kante.v1.Mode`
+    mode: i32,
+    from: Vec<Place>,
+    to: Vec<Place>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Way {
+    id: u32,
+    mode: i32,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Spot {
+    mode: i32,
+    at: Place,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+struct Mouths {
+    /// Stays the same, as does the order of its mouths.
+    tunnel: u32,
+    portals: Vec<Mouth>,
+}
+/// Where to take the height of the way before a mouth.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+struct Mouth {
+    at: Place,
+    /// The way out there, east and north.
+    toward: Vec<f64>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Height {
+    mode: i32,
+    at: Place,
+    portals: Vec<f64>,
+    /// The land's over it, where that is known.
+    ground: Option<f64>,
+    /// Metres behind a mouth that the host draws open.
     #[serde(default)]
     open: f64,
-    /// So many metres along, and the ground there.
-    at: Vec<(f64, Option<f64>)>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Depth {
+    /// Metres of the way, and the ground there.
+    along: Vec<f64>,
+    ground: Vec<Option<f64>>,
+    /// Whether it comes out at its beginning, and at its end.
+    mouths: Vec<bool>,
+    /// How high the way before those is, where that is not the ground.
+    #[serde(default)]
+    ways: Vec<Option<f64>>,
+    #[serde(default)]
+    open: f64,
+    /// So many metres along, and the ground over each.
+    at: Vec<f64>,
+    over: Vec<Option<f64>>,
 }
 impl Question {
     pub fn answer(self) -> Value {
         match self {
-            Self::Along { mode, parts } => {
+            Self::Along(Along { mode, from, to }) => {
                 let track = Track::of(mode);
-                json!(parts.into_iter().map(|p| track.is_some_and(|t| is_along(p, t))).collect::<Vec<_>>())
+                json!(from
+                    .into_iter()
+                    .zip(to)
+                    .map(|(a, b)| track.is_some_and(|t| is_along([a, b], t)))
+                    .collect::<Vec<_>>())
             }
-            Self::Portals { mode, at } => {
-                let Some((tunnel, portals)) = Track::of(mode).and_then(|t| Net::all(t).portals(point(at))) else {
-                    return Value::Null;
-                };
-                let portals: Vec<_> = portals
-                    .iter()
-                    .map(|p| json!({"at":Place { lat: p.at[1], lon: p.at[0] },"toward":p.toward}))
-                    .collect();
-                json!({"tunnel":tunnel,"portals":portals})
+            Self::Way(Way { id, mode }) => json!(body::tunnels(id as usize, Track::of(mode))),
+            Self::Portals(Spot { mode, at }) => {
+                json!(Track::of(mode).and_then(|t| Net::all(t).portals(point(at))).map(|(tunnel, portals)| Mouths {
+                    tunnel: tunnel as u32,
+                    portals: portals
+                        .iter()
+                        .map(|p| Mouth { at: Place { lat: p.at[1], lon: p.at[0] }, toward: p.toward.to_vec() })
+                        .collect(),
+                }))
             }
-            Self::Height { mode, at, portals, ground, open } => {
+            Self::Height(Height { mode, at, portals, ground, open }) => {
                 json!(Track::of(mode).and_then(|t| Net::all(t).height(point(at), &portals, ground, open)))
             }
-            Self::Depth(Depth { along, ground, mouths, ways, open, at }) => {
-                let tunnel = Tunnel::new(along, &ground, Ends { mouths, ways, open });
-                json!(tunnel.map(|t| at.into_iter().map(|(s, ground)| t.at(s, ground)).collect::<Vec<_>>()))
+            Self::Depth(Depth { along, ground, mouths, ways, open, at, over }) => {
+                let end = |i: usize| mouths.get(i) == Some(&true);
+                let way = |i: usize| ways.get(i).copied().flatten();
+                let ends = Ends { mouths: [end(0), end(1)], ways: [way(0), way(1)], open };
+                json!(Tunnel::new(along, &ground, ends).map(|t| at
+                    .into_iter()
+                    .zip(over)
+                    .map(|(s, ground)| t.at(s, ground))
+                    .collect::<Vec<_>>()))
             }
         }
     }
+}
+
+#[cfg(feature = "bindings")]
+pub fn schema() -> Value {
+    use schemars::schema_for;
+    json!({"intent":schema_for!(Question),"actions":{
+        "along":schema_for!(Vec<bool>),"way":schema_for!(Option<Vec<[f64; 2]>>),
+        "portals":schema_for!(Option<Mouths>),
+        "height":schema_for!(Option<f64>),"depth":schema_for!(Option<Vec<f64>>)
+    }})
 }
 
 #[cfg(test)]
@@ -100,8 +164,8 @@ mod tests {
         let bored = along(&line, Track::Train)[0];
         let place = |m: f64| line.at_km(m / 1000.).unwrap();
         let (at, next) = (place((bored[0] + bored[1]) / 2.), place((bored[0] + bored[1]) / 2. + 10.));
-        assert_eq!(ask(json!({"along":{"mode":1,"parts":[[at, next]]}})), json!([true]));
-        assert_eq!(ask(json!({"along":{"mode":3,"parts":[[at, next]]}})), json!([false]));
+        assert_eq!(ask(json!({"along":{"mode":1,"from":[at],"to":[next]}})), json!([true]));
+        assert_eq!(ask(json!({"along":{"mode":3,"from":[at],"to":[next]}})), json!([false]));
 
         let found = ask(json!({"portals":{"mode":1,"at":at}}));
         let portals = found["portals"].as_array().unwrap_or_else(|| panic!("{found}"));
@@ -124,7 +188,7 @@ mod tests {
     fn a_way_that_is_known_to_both_ends_goes_as_deep() {
         let q = |ground: Value| {
             ask(
-                json!({"depth":{"along":[0, 500, 1000],"ground":ground,"mouths":[true, true],"at":[[0, 500], [500, null]]}}),
+                json!({"depth":{"along":[0, 500, 1000],"ground":ground,"mouths":[true, true],"at":[0, 500],"over":[500, null]}}),
             )
         };
         assert_eq!(q(json!([500, 900, 520])), json!([500., 498.]));
