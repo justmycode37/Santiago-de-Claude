@@ -8,6 +8,8 @@ import app.omniroute.santiago.board.sectorList
 import app.omniroute.santiago.board.uicOf
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.StationWire
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.stations.StationTrain
 import kante.v1.Mode

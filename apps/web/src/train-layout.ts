@@ -10,6 +10,7 @@ import {
   type TrainPickMissing,
 } from './train-formation.ts';
 import { rulesNow } from './rules.ts';
+import { shared } from './station-wire.ts';
 const RETRY_MS = 3e3;
 export interface TrainSector {
   name: string;
@@ -100,6 +101,12 @@ export const usualTrains = (
   ends: { role: UsualTrain['role']; mode: string; ref: string; at: XY }[],
   shown: string[],
 ): UsualTrain[] => (StationRoute.vehicles(model, 'usual', { ends, shown }).layouts ?? []).map((t) => placed(t));
+/** Whether both vehicles of a change stand at the same track or stop. */
+export function sameBerth(alight: Station3DTrain, board: Station3DTrain): boolean {
+  const rules = rulesNow(),
+    berth = ({ mode }: Station3DTrain, { key, uic, ref }: RideEnd) => ({ mode, key, uic: String(uic), ref });
+  return !!rules && shared(rules, { alight: berth(alight, alight.alight), board: berth(board, board.board) });
+}
 const stopAt = (end: Pick<RideEnd, 'uic' | 'ref'>, d: Door): StationRouteEndpoint => ({
   stop: { uic: end.uic, ref: end.ref, at: d.xy, sector: d.sector },
 });

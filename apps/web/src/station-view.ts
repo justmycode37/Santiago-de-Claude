@@ -1,8 +1,6 @@
 import { platformGroups, platformKey, signMatches } from './station-identity.ts';
 import { developerMode } from './dom.ts';
 import { soon } from './station-shape.ts';
-import { shared } from './station-wire.ts';
-import { rulesNow } from './rules.ts';
 import {
   StationRoute,
   levelTag,
@@ -32,6 +30,7 @@ import type { SolidChange, SolidOptions, SolidUserState, SolidView } from './sta
 import {
   planCoach,
   planNearestDoor,
+  sameBerth,
   type CoachPlan,
   type CoachPlanContext,
   type TrainCar,
@@ -1263,13 +1262,8 @@ function startTrains(v: SolidView, opts: Station3DOpenOptions, id: number) {
       hidden: false,
     }));
   const al = trainStates.find((x) => x.train.role === 'alight'),
-    bo = trainStates.find((x) => x.train.role === 'board'),
-    rules = rulesNow();
-  const berth = ({ train: t }: TrainState) => {
-    const { key, uic, ref } = endOf(t);
-    return { mode: t.mode, key, uic: String(uic), ref };
-  };
-  if (al && bo && rules && shared(rules, { alight: berth(al), board: berth(bo) })) trainStates[0].hidden = true;
+    bo = trainStates.find((x) => x.train.role === 'board');
+  if (al && bo && sameBerth(al.train, bo.train)) trainStates[0].hidden = true;
   for (const st of trainStates) draw(v, st);
   overviewAgain(v);
   renderTrain();

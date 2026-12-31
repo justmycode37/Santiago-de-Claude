@@ -1,4 +1,5 @@
 import { rulesNow } from '../rules.ts';
+import type { Rules } from '../rules-door.ts';
 import { sparesData } from '../util.ts';
 import { trainSplit } from '../train-split.ts';
 import { userLngLat } from './location.ts';
@@ -22,6 +23,7 @@ const S3_NEAR_KM = 0.5,
     [Mode.BUS]: 'bus',
   };
 const s3Key = (stop: StopCall | null | undefined) => (Station3D && stop && Station3D.has(stopUic(stop))) || null;
+const asked = <T>(question: (rules: Rules) => T): T | null => ((rules) => (rules ? question(rules) : null))(rulesNow());
 const occ = (n?: number) => (n === 1 || n === 2 || n === 3 ? n : null);
 function evidence(call?: StopCall, outside?: LngLat | null): Evidence {
   const q = call?.quay;
@@ -69,16 +71,15 @@ export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): St
     bc = ride.s.stops[0],
     ac = ride.s.stops.at(-1);
   if (!first || !mode || !bc || !ac) return null;
-  const rules = rulesNow(),
-    rail = mode === 'train';
+  const rail = mode === 'train';
   const faces = ({ path, geometry, straightHops, bearing }: typeof first, hop: number, arriving: boolean) =>
-    rules
-      ? heading(rules, {
-          ...{ path, geometry, arriving, rail },
-          straight: straightHops.includes(hop),
-          bearing: arriving ? null : bearing,
-        })
-      : null;
+    asked((rules) =>
+      heading(rules, {
+        ...{ path, geometry, arriving, rail },
+        straight: straightHops.includes(hop),
+        bearing: arriving ? null : bearing,
+      }),
+    );
   const end = (c: StopCall, pos: LngLat | null, heading: number | null): RideEnd => ({
     uic: stopUic(c),
     ref: c.quay?.label || '',
@@ -173,17 +174,17 @@ function s3Core(st: JourneyStep, planned = false): Core | null {
     origin = planned && st.engineWalks?.[0]?.from?.pos,
     user = planned ? (origin ? ll(origin) : null) : userLngLat,
     goal = st.via === 'to' ? viasAt(st)[0]?.lngLat || st.toLL : journey.dest?.lngLat;
-  const rules = rulesNow();
-  if (!rules) return null;
-  const choice = transfer(rules, {
-    change,
-    chosen: !!searchState.tripStart,
-    via: !!st.via,
-    user: latLon(user),
-    destination: latLon(goal),
-    from: evidence(a, change ? st.points[0] : st.lines[0]?.[0]),
-    to: evidence(b, change ? st.points[1] : st.lines.at(-1)?.at(-1)),
-  });
+  const choice = asked((rules) =>
+    transfer(rules, {
+      change,
+      chosen: !!searchState.tripStart,
+      via: !!st.via,
+      user: latLon(user),
+      destination: latLon(goal),
+      from: evidence(a, change ? st.points[0] : st.lines[0]?.[0]),
+      to: evidence(b, change ? st.points[1] : st.lines.at(-1)?.at(-1)),
+    }),
+  );
   if (!choice) return null;
   const startLabel = change
     ? stopName(st.prev.to)
