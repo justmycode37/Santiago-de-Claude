@@ -1,26 +1,11 @@
 import CoreLocation
 import Foundation
-import KanteEngine
 
 /// What the camera looks at, and how: the middle of the free part.
 nonisolated struct MapShot: Sendable {
     var center: CLLocationCoordinate2D, zoom: Double, heading: Double, pitch: Double
     /// A camera there is. (MapLibre ends the app over a place that is no number.)
     var isValid: Bool { CLLocationCoordinate2DIsValid(center) && zoom.isFinite && heading.isFinite && pitch.isFinite }
-}
-
-extension MapShot {
-    init(_ v: KanteMapView) {
-        self.init(
-            center: CLLocationCoordinate2D(latitude: v.lat, longitude: v.lon),
-            zoom: v.zoom,
-            heading: v.bearing < 0 ? v.bearing + 360 : v.bearing,
-            pitch: v.pitch
-        )
-    }
-    var view: KanteMapView {
-        KanteMapView(lon: center.longitude, lat: center.latitude, zoom: zoom, bearing: heading, pitch: pitch)
-    }
 }
 
 /// What a camera shows in this frame that glides by itself (`MapModel.goAlong(at:by:chosen:with:)`), and what stands in its middle.

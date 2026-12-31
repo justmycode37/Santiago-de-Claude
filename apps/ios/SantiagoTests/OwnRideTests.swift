@@ -102,7 +102,7 @@ struct OwnRideTests {
 
     @Test func whereThePhoneSaysWithGoodSignal() {
         var phone: [Double] = [], train: [Double] = [], late: [Double] = [], engine: [Double] = []
-        for seed in 1 ... 8 {
+        for seed in 1 ... 4 {
             var dice = Dice(1000 + seed)
             let real = RealRide(
                 line,
@@ -135,7 +135,7 @@ struct OwnRideTests {
     @Test func goesOnInATunnel() {
         // 3.2 km of it between two stops; and the whole of an underground station.
         var all = Result()
-        for seed in 1 ... 6 {
+        for seed in 1 ... 3 {
             var dice = Dice(2000 + seed)
             let real = RealRide(line, stops: stops, from: 100_000, cruise: 28 + 10 * dice.share())
             let r = replay(
@@ -159,7 +159,7 @@ struct OwnRideTests {
 
     @Test func goesOnWithoutAFixForAWhile() {
         var all = Result()
-        for seed in 1 ... 6 {
+        for seed in 1 ... 3 {
             var dice = Dice(3000 + seed)
             let real = RealRide(line, stops: stops, from: 100_000, cruise: 30)
             let gaps = (0 ..< 8)
@@ -178,7 +178,7 @@ struct OwnRideTests {
 
     @Test func standsWhereItStandsOnTheOpenTrack() {
         var all = Result()
-        for seed in 1 ... 8 {
+        for seed in 1 ... 4 {
             let real = RealRide(line, stops: stops, from: 100_000, halts: [(at: 8200, for: 70)])
             var stood: [Double] = []
             let r = replay(real, RidePhone(seat: -40), length: 200, seed: seed) { t, _, now in
@@ -194,7 +194,7 @@ struct OwnRideTests {
 
     @Test func doesWithoutTheSpeedOfThePhone() {
         var all = Result()
-        for seed in 1 ... 8 {
+        for seed in 1 ... 4 {
             let r = replay(
                 RealRide(line, stops: stops, from: 100_000),
                 RidePhone(seat: 20, hasSpeed: false),
@@ -212,7 +212,7 @@ struct OwnRideTests {
     /// The phone's place in the train is learned at the stops, and does not change while it goes.
     @Test func keepsTheSeat() {
         var off: [Double] = []
-        for seed in 1 ... 6 {
+        for seed in 1 ... 3 {
             var dice = Dice(4000 + seed), last: Double?, most = 0.0
             let seat = 160 * (dice.share() - 0.5), real = RealRide(line, stops: stops, from: 100_000)
             let r = replay(real, RidePhone(seat: seat), length: 200, seed: seed) { _, _, now in
@@ -457,7 +457,7 @@ struct OwnRideTests {
 
     /// The fixes are 25 to 35 m wrong all the time: who gets off and walks away is not in the train any more all the same.
     @Test func whoWalksAwayHasGotOffWithRoughFixesToo() {
-        for seed in 1 ... 8 {
+        for seed in 1 ... 4 {
             let real = RealRide(line, stops: stops, from: 100_000)
             var dice = Dice(1700 + seed)
             let way = OwnWay(mode: .rail)

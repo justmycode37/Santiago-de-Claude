@@ -140,7 +140,10 @@ import Testing
     // MARK: Memory
 
     /// After a warning only what is in the picture is left: nothing at all where there is no vehicle, however long ago the last one was.
-    @MainActor @Test func whatIsNotInThePictureGoes() async throws {
+    @MainActor @Test(.enabled(
+        if: VehicleRosterTests.hasModels,
+        "this graphics chip cannot read the models"
+    )) func whatIsNotInThePictureGoes() async throws {
         let s = try await Scene(), trains = ["sbb-giruno", "sbb-ic2000-8", "bvb-flexity-long", Self.bus]
         let files = Set(try trains.flatMap { f in
             try #require(s.fleet.make(f)).looks.map { s.fleet.cars[$0.car].file }
@@ -190,7 +193,10 @@ import Testing
     }
 
     /// The pages have so much room and no more: who has not been seen for a while makes room for who comes, and until then nothing is missing.
-    @MainActor @Test func aFullTextureMakesRoom() async throws {
+    @MainActor @Test(.enabled(
+        if: VehicleRosterTests.hasModels,
+        "this graphics chip cannot read the models"
+    )) func aFullTextureMakesRoom() async throws {
         let s = try await Scene()
         s.models.idle = 0.2
         let many = await Self.many(s.fleet, beyond: 12)
@@ -210,7 +216,10 @@ import Testing
     }
 
     /// More kinds in the picture than there is room for, on a map that stands still: those without room stay plain shapes and are read once, not every two seconds, and nobody asks for frames. When others are gone they come.
-    @MainActor @Test func whatHasNoRoomIsReadOnce() async throws {
+    @MainActor @Test(.enabled(
+        if: VehicleRosterTests.hasModels,
+        "this graphics chip cannot read the models"
+    )) func whatHasNoRoomIsReadOnce() async throws {
         let s = try await Scene(), many = await Self.many(s.fleet, beyond: 12)
         s.models.idle = 0.2
         try s.show(files: many[...])
@@ -234,7 +243,10 @@ import Testing
     }
 
     /// The map goes to sleep or gets flat, or the system is short of memory, while a file is being read: nobody waits for it any more, and it takes nothing and asks for nothing.
-    @MainActor @Test(arguments: [false, true]) func whatIsBeingReadIsLeft(isFlat: Bool) async throws {
+    @MainActor @Test(
+        .enabled(if: VehicleRosterTests.hasModels, "this graphics chip cannot read the models"),
+        arguments: [false, true]
+    ) func whatIsBeingReadIsLeft(isFlat: Bool) async throws {
         let s = try await Scene(files: { Thread.sleep(forTimeInterval: 0.3); return VehicleRosterTests.file($0) })
         s.show([try s.coaches(Self.bus)])
         let file = try #require(s.fleet.make(Self.bus)).looks.map { s.fleet.cars[$0.car].file }[0],
@@ -261,7 +273,10 @@ import Testing
     }
 
     /// Nothing is made in a frame: the table goes round in a few buffers, and a page at most is copied.
-    @MainActor @Test func aFrameMakesNothingAndCopiesOnePage() async throws {
+    @MainActor @Test(.enabled(
+        if: VehicleRosterTests.hasModels,
+        "this graphics chip cannot read the models"
+    )) func aFrameMakesNothingAndCopiesOnePage() async throws {
         let s = try await Scene()
         s.show(try ["sbb-giruno", "sbb-ic2000-8", Self.bus].enumerated().map { try s.coaches(
             $1,
@@ -284,7 +299,10 @@ import Testing
     // MARK: When something goes wrong
 
     /// What a lost frame was to copy is read once more; meanwhile the bus is a plain one, and not gone.
-    @MainActor @Test func aLostFrameIsReadOnceMore() async throws {
+    @MainActor @Test(.enabled(
+        if: VehicleRosterTests.hasModels,
+        "this graphics chip cannot read the models"
+    )) func aLostFrameIsReadOnceMore() async throws {
         let s = try await Scene()
         s.show([])
         for _ in 0 ..< 2 { await s.picture.draw(s.camera()) }
@@ -308,7 +326,10 @@ import Testing
     }
 
     /// A file that is not there or is damaged: its vehicles are plain shapes in their line's colour, and nothing asks for frames.
-    @MainActor @Test(arguments: [false, true]) func aBrokenFileIsAPlainShape(isThere: Bool) async throws {
+    @MainActor @Test(
+        .enabled(if: VehicleRosterTests.hasModels, "this graphics chip cannot read the models"),
+        arguments: [false, true]
+    ) func aBrokenFileIsAPlainShape(isThere: Bool) async throws {
         let s = try await Scene(files: { isThere ? VehicleRosterTests.file($0).map { $0.prefix($0.count / 2) } : nil })
         s.show([try s.coaches(Self.bus)])
         let file = try #require(s.fleet.make(Self.bus)).looks.map { s.fleet.cars[$0.car].file }[0]
@@ -326,7 +347,10 @@ import Testing
     }
 
     /// What could not be read once is read again after a while, also when nobody leaves the map; meanwhile its cars stay in their line's colour. A file of something else is not asked for again.
-    @MainActor @Test func aBrokenFileIsTriedAgain() async throws {
+    @MainActor @Test(.enabled(
+        if: VehicleRosterTests.hasModels,
+        "this graphics chip cannot read the models"
+    )) func aBrokenFileIsTriedAgain() async throws {
         final class Disk: Sendable { let gives = Mutex<String?>(nil) }
         let disk = Disk(),
             s = try await Scene(files: { name in
@@ -361,7 +385,10 @@ import Testing
     // MARK: Behind something, and between two shapes
 
     /// One with a model is the same behind a house as in the open, half of it, more with Increase Contrast; and in the open as faint as it is to be.
-    @MainActor @Test(arguments: [false, true]) func behindAHouseAModelIsPale(isDark: Bool) async throws {
+    @MainActor @Test(
+        .enabled(if: VehicleRosterTests.hasModels, "this graphics chip cannot read the models"),
+        arguments: [false, true]
+    ) func behindAHouseAModelIsPale(isDark: Bool) async throws {
         var s = try await Scene()
         let train = "sbb-ic2000-8"
         // (some coaches of it: its engine is out of the picture)
@@ -423,7 +450,10 @@ import Testing
     }
 
     /// Coming nearer it gets its own shape, and then all of it, without a jump: from one frame to the next hardly anything changes, and nothing of the ground shines through.
-    @MainActor @Test func oneShapeTakesThePlaceOfAnother() async throws {
+    @MainActor @Test(.enabled(
+        if: VehicleRosterTests.hasModels,
+        "this graphics chip cannot read the models"
+    )) func oneShapeTakesThePlaceOfAnother() async throws {
         let s = try await Scene(),
             file = try #require(s.fleet.make(Self.bus)).looks.map { s.fleet.cars[$0.car].file }[0]
         s.show([])
@@ -457,7 +487,10 @@ import Testing
     }
 
     /// A cabin that is a plain box hangs on a dark bar, whatever its line's colour is; its model has an arm of its own, and no bar beside it.
-    @MainActor @Test(arguments: [false, true]) func aCabinHangsOnOneBar(isRead: Bool) async throws {
+    @MainActor @Test(
+        .enabled(if: VehicleRosterTests.hasModels, "this graphics chip cannot read the models"),
+        arguments: [false, true]
+    ) func aCabinHangsOnOneBar(isRead: Bool) async throws {
         var s = try await Scene(files: { isRead ? VehicleRosterTests.file($0) : nil })
         let make = try #require(s.fleet.make("neutral-gondola")), file = s.fleet.cars[make.looks[0].car].file
         s.middle = 14
@@ -529,10 +562,13 @@ import Testing
     }
 
     /// A train that leads away from the eye: its first coach is large and its last small. All of it gets its model in the same moment, near or far, and also where the draws or the triangles are used up in the middle of it.
-    @MainActor @Test(arguments: [
-        "sbb-ic2000-8",
-        "sbb-giruno"
-    ]) func aLongTrainIsAllOneThing(name: String) async throws {
+    @MainActor @Test(
+        .enabled(if: VehicleRosterTests.hasModels, "this graphics chip cannot read the models"),
+        arguments: [
+            "sbb-ic2000-8",
+            "sbb-giruno"
+        ]
+    ) func aLongTrainIsAllOneThing(name: String) async throws {
         let s = try await Scene(), make = try #require(s.fleet.make(name)),
             files = Array(Set(make.looks.map { s.fleet.cars[$0.car].file })), n = make.parts.count
         s.show([try s.coaches(name, east: -20)])
@@ -599,7 +635,10 @@ import Testing
     }
 
     /// Where the draws are nearly used up the vehicles make do with what is left, as plain shapes: none is missing.
-    @MainActor @Test func withFewDrawsLeftTheyArePlainer() async throws {
+    @MainActor @Test(.enabled(
+        if: VehicleRosterTests.hasModels,
+        "this graphics chip cannot read the models"
+    )) func withFewDrawsLeftTheyArePlainer() async throws {
         let s = try await Scene(),
             kinds = s.fleet.formations.filter { (s.fleet.make($0)?.length ?? 999) < 40 }.enumerated()
             .filter { $0.offset % 8 == 0 }.prefix(16).map(\.element)

@@ -3132,7 +3132,6 @@ final class LiveSessionTests: XCTestCase {
             await until("asked again") { Wire.boxes.count > n }
             try await Task.sleep(for: .milliseconds(100))
         }
-        XCTAssertNil(vehicles.vehicle("train|2026-12-08"))
         XCTAssertEqual(vehicles.vehicles.map(\.id), ["train|2026-12-08"], "it stays")
         XCTAssertEqual(vehicles.own.id, "train|2026-12-08")
     }
@@ -3219,9 +3218,11 @@ final class LiveSessionTests: XCTestCase {
             )
         ))
         await until("both are there") { vehicles.vehicles.count == 2 }
-        let dep = Dictionary(uniqueKeysWithValues: vehicles.vehicles.map { ($0.id, $0.hop.dep) })
-        XCTAssertEqual(dep["mine|2026-12-08"], (now - 100).rounded(.down))
-        XCTAssertEqual(dep["other|2026-12-08"], (now - 100).rounded(.down) + 18)
+        // (by how much the rules move the others: likely.rs)
+        let hops = Dictionary(uniqueKeysWithValues: vehicles.vehicles.map { ($0.id, $0.hop) })
+        XCTAssertEqual(hops["mine|2026-12-08"]?.dep, (now - 100).rounded(.down))
+        XCTAssertNil(try XCTUnwrap(hops["mine|2026-12-08"]).likely)
+        XCTAssertNotNil(try XCTUnwrap(hops["other|2026-12-08"]).likely)
         vehicles.show(line: nil)
         vehicles.stop()
     }

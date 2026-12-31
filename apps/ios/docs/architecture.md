@@ -111,11 +111,23 @@ photographs it. Every screen a feature adds gets a scene.
 cd apps/ios
 scripts/dev.sh build                 # errors and warnings only; the build must stay free of warnings
 scripts/dev.sh test                  # all unit tests in the simulator
-scripts/test-logic.sh                # the pure logic on the Mac, seconds
+scripts/test-logic.sh                # the pure logic on the Mac; after a change --filter the suites it concerns
+scripts/dev.sh test-all quick        # what needs the app, on several simulators at once
+scripts/test-remote.sh logic         # either of them from a computer that is no Mac (or: app quick)
 scripts/dev.sh shot home /tmp/home.png --dark
 scripts/mac-tests.sh                 # before a merge, if you have a Mac: the pushed commit, tested there
 scripts/mac-tests.sh main            # after it: finish the full set, including the slower checks
 ```
+
+**Nobody waits longer than five minutes for the tests**, each of the two parts. Both deal their suites out to processes or simulators by how long
+each took the last time, and end with `TIMES`, which says so when it was longer, and a `SLOW` line for every suite of 20 seconds and more. Such a one is made
+faster, or its rule is tested where it is, in Rust: rides that took ten minutes here take half a second there
+([own](../../../engine/rust/crates/rules/tests/own/README.md)).
+
+- `SANTIAGO_TEST_PROCESSES`: processes for the logic, else two fewer than the Mac has CPUs.
+- `SANTIAGO_SIMULATORS`: simulators for the rest, else two; four with 10 CPUs and 16 GB.
+- A test never waits for a fixed time where it can wait for what it is about, and one that draws on the map puts it into a window: outside of one the
+  engine draws nothing, and the test waits until it gives up.
 
 GitHub builds one simulator test bundle for all jobs on the same commit. [The test selector](../scripts/ci-tests.py)
 runs seven common interactions plus the affected screens on pull requests. SwiftPM covers the logic suites once.

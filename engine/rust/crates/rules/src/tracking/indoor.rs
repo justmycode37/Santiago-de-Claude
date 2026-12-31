@@ -111,6 +111,11 @@ impl Line {
             .flat_map(|points| points.windows(2).enumerate())
             .filter_map(|(i, pair)| {
                 let (a, b) = (pair[0], pair[1]);
+                // (each of a thousand guesses is held against each piece of the way: most are far from it)
+                let apart = |k: usize| p[k] < a[k].min(b[k]) - near - 1e-6 || p[k] > a[k].max(b[k]) + near + 1e-6;
+                if apart(0) || apart(1) {
+                    return None;
+                }
                 let t = projection(&a, &b, p, Some((a[2], b[2], z)));
                 let d = distance(&[mix(a[0], b[0], t), mix(a[1], b[1], t)], p);
                 let v = (mix(a[2], b[2], t) - z).abs();
@@ -179,6 +184,9 @@ struct Sensor {
     counts: bool,
     pressure: bool,
     height: Option<f64>,
+    /// The session that has the guesses (`indoor::guesses`); without one they are given here.
+    filter: Option<u32>,
+    #[serde(default)]
     guesses: Vec<Point>,
 }
 #[derive(Deserialize)]
@@ -387,7 +395,10 @@ impl Query {
                 .windows(2)
                 .find(|w| w[0][2] != w[1][2] && w[1][3] > self.along - 1.)
                 .is_some_and(|w| w[0][3] - self.along < 4.);
-        let mut gs = r.map_or_else(|| vec![[xy[0], xy[1], h, 1.]], |r| r.guesses.clone());
+        let mut gs = match r {
+            None => vec![[xy[0], xy[1], h, 1.]],
+            Some(r) => r.filter.map_or_else(|| r.guesses.clone(), crate::indoor::guesses),
+        };
         let use_height = self.z.is_some()
             && gs.iter().filter(|p| (p[2] - h).abs() < 1.6).map(|p| p[3]).sum::<f64>()
                 > 0.1 * gs.iter().map(|p| p[3]).sum::<f64>();

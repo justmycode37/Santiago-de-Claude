@@ -322,7 +322,7 @@ The rules are [in Rust](../../../docs/own-vehicle.md), the same for all apps, an
 - **The ride of the journey is always drawn**, from its own trip where no answer has it (`OwnPlan`). From further off the box the vehicles are asked for goes round the ride under way and is widened only as far as the engine answers (`LiveBox.watched`, `LiveBox.isAskable`): with a long second
   ride it had been too large, and no vehicle came at all.
 
-**Replayed** (`OwnRideTests`, `OwnTrackerTests`; the same rides every time, with fixes that are 5 to 12 m off, change slowly in that and come 0.3 to 1.5 s late, and an engine that is wrong by 12 s more or less at each stop). Metres between what is drawn and what is true, on
+**Replayed** (`OwnRideTests`; which vehicle they are in: `engine/rust/crates/rules/tests/own`; the same rides every time, with fixes that are 5 to 12 m off, change slowly in that and come 0.3 to 1.5 s late, and an engine that is wrong by 12 s more or less at each stop). Metres between what is drawn and what is true, on
 28 December 2026, with more rides than the tests have and also on rides that nothing was tuned on:
 
 | | The dot, half of the time / 95 % | The train | By its times alone |
@@ -345,7 +345,7 @@ The train is less exact than the dot: how far from the middle of the platform it
 | A bus | all | 77 / 139 s | 0 |
 | A car behind the bus | – | – | 0 |
 
-**The hard ones** (`OwnHardTests`): what a phone, a drawn line and an engine can do wrong. Twelve rides each; none was taken out of the train they sit in, and none was in a wrong one. Where a ride of a journey and one without differ, both are there (journey · none).
+**The hard ones** (now replayed in Rust, `engine/rust/crates/rules/tests/own`, whose README says how to make all of them): what a phone, a drawn line and an engine can do wrong. Twelve rides each; none was taken out of the train they sit in, and none was in a wrong one. Where a ride of a journey and one without differ, both are there (journey · none).
 
 | | Found, half of them / the last (s) |
 |---|---|
@@ -375,7 +375,7 @@ The train is less exact than the dot: how far from the middle of the platform it
 | …with bad fixes | 0 of 36 |
 
 **Rides drawn at random** (`OwnRides`, `OwnRidesTests`): line, stops, lateness, halts, the train's length, others beside it and behind it, a journey or none, changes, getting off early, the errors of the phone, gaps, all by the number of the ride. The rules were tuned on 1 to 6000; these are 30001 to 33000, on which nothing was tuned, with the rules of version 17 and of version 18 (29 December 2026).
-The first 60 are a test each time; more by hand: `OWN_RIDES=30001-33000 apps/ios/scripts/test-logic.sh --filter manyOfThem`, one with all that was thought of it: `OWN_RIDE=399`; with `OWN_NONE=1` everybody is in a car beside the line. `nothingBreaksIt` feeds nonsense (`OWN_BREAKS=600`). Who changes the rules takes other numbers for the table.
+By hand, for the numbers of the rules (what each ride comes to is tested in Rust): `OWN_RIDES=30001-33000 apps/ios/scripts/test-logic.sh --filter manyOfThem`, one with all that was thought of it: `OWN_RIDE=399`; with `OWN_NONE=1` everybody is in a car beside the line. `nothingBreaksIt` feeds nonsense (`OWN_BREAKS=600`). Who changes the rules takes other numbers for the table.
 
 | 3000 rides, 1364 with a journey, 1342 without, 294 in none | Version 17 | Version 18 |
 |---|---|---|
@@ -408,7 +408,7 @@ Since then the first metres count (`OwnStart`). Others that nothing was tuned on
 
 The same with 6000 more, 40001 to 46000 (all 9000, version 18 → now): never found 1195 → 1171, in a wrong one 104 → 106, taken out of theirs 119 → 140, let go late 153 → 168. Part of the first difference was that one second looks sooner than two: another one than their journey's has to hold for 5.5 s now, not 4. What is left in "taken out" is mostly the trial, which gives up where a vehicle creeps off, and the ride is found again later.
 
-**The departure** (`OwnStartTests`, a hundred of each; from the moment the vehicle moves, half / 90 % of them; their journey is followed and in time):
+**The departure** (`OWN_STARTS=1-100 apps/ios/scripts/test-logic.sh --filter OwnStartTests`, a hundred of each; from the moment the vehicle moves, half / 90 % of them; their journey is followed and in time):
 
 | | Known after | …and metres | The dot went back | The dot's largest leap |
 |---|---|---|---|---|

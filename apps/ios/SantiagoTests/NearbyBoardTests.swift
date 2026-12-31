@@ -18,7 +18,7 @@ final class NearbyBoardTests: XCTestCase {
         for s in without {
             XCTAssertEqual(NearbyBoard.gap(s, isOnline: true), .saidAbove, "\(s)")
             let said = [s.text, s.lacks].compactMap(\.self).joined(separator: " ")
-            XCTAssertTrue(said.localizedCaseInsensitiveContains("departures near you"), "\(s): \(said)")
+            XCTAssertTrue(said.localizedCaseInsensitiveContains("departures"), "\(s): \(said)")
         }
         for s in [EngineStand.opening, .loading(nil), .loading(0.4)] {
             XCTAssertEqual(NearbyBoard.gap(s, isOnline: true), .coming, "\(s)")

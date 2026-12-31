@@ -93,7 +93,8 @@ struct SourcesTests {
             "StationRouterSteps.swift": ["articledOne"], "SignLocator.swift": ["explain"],
             "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"],
             "SavedPlaces.swift": ["name"], // (SearchWords)
-            "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": [
+            "WalkPace.swift": ["span", "needs", "fit", "state"], "DeveloperScreen.swift": ["log", "status"],
+            "MapMeter.swift": [
                 "report",
                 "text"
             ], "MenuMeter.swift": ["leg"], "ExploreMeter.swift": ["leg", "memory"],
@@ -134,7 +135,8 @@ struct SourcesTests {
     @Test func aTextIsLookedUpOnce() throws {
         try #require(Self.app.count > 100)
         for s in Self.app {
-            for (i, line) in s.lines.enumerated() {
+            // (looked at with `contains` first: the expression is slow over the whole app)
+            for (i, line) in s.lines.enumerated() where line.contains("LocalizedStringKey(") {
                 #expect(
                     line
                         .firstMatch(
@@ -402,7 +404,9 @@ struct SourcesTests {
             for name in callers { if let r = line.range(of: name) { add(line[r.upperBound...], i + 1) } }
             if begins,
                line
-                   .contains(#/\b(?:(?:var|func|let) \w*(?:[sS]ymbol|[iI]con)\w*\b|let glyph\b).*(?:String|switch)/#)
+                   .contains(
+                       #/\b(?:(?:var|let) \w*(?:[sS]ymbol|[iI]con)\w*\b|func \w*(?:[sS]ymbol|[iI]con)\w*\b.*->|let glyph\b).*(?:String|switch)/#
+                   )
             {
                 depth = 0
             }

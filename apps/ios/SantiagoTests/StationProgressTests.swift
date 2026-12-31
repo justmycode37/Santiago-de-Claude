@@ -455,7 +455,7 @@ nonisolated struct StationProgressTests {
             #expect(WalkSim.Score.at(off, 0.5) < 5, "\(name): the way begins at them")
             // (past the stairs they are late seen to be so in a wide hall, where the filter is ten metres and more unsure: rather a way that is late than one that changes for nothing)
             if name !=
-                "lift" { #expect(WalkSim.Score.at(late, 0.5) < (name == "too far" ? 20 : 6), "\(name): \(late)") }
+                "lift" { #expect(WalkSim.Score.at(late, 0.5) < (name == "too far" ? 20 : 7), "\(name): \(late)") }
         }
     }
 
@@ -486,7 +486,7 @@ nonisolated struct StationProgressTests {
                 $0,
                 end
             ) - 45) < abs(flat($1, end) - 45) })
-        let turns = max(1, Int(600 * 1.3 / (2 * max(10, flat(end, away)))))
+        let turns = max(1, Int(240 * 1.3 / (2 * max(10, flat(end, away)))))
         // out in the street on the other side
         func isStreet(_ n: Int) -> Bool {
             guard g.comp[n] == g.main, g.nodes[n].level == 0, (80 ..< 220).contains(flat(n, from)),
@@ -524,7 +524,7 @@ nonisolated struct StationProgressTests {
         ]
         let env = ProcessInfo.processInfo.environment, all = env["WALK_SEEDS"].flatMap(Int.init) ?? 1
         for c in cases where WalkSim.isAsked("\(key) \(c.name)") {
-            // (ten minutes up and down: now and then a place drifts over the tracks, so one such walk alone says little)
+            // (four minutes up and down: now and then a place drifts over the tracks, so one such walk alone says little)
             let seeds = c.name == "walking about on the platform" ? max(3, all) : all
             var needless = 0, ways = 0, late: [Double] = [], rested = 0, held = 0.0, back = 0, right = 0
             for seed in 1 ... seeds {

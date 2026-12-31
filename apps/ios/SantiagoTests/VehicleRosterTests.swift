@@ -456,9 +456,12 @@ nonisolated struct VehicleRosterTests {
         return out
     }
 
+    /// (The software one of a virtual Mac cannot: there the app shows plain shapes, and a model would be waited for in vain.)
+    nonisolated static let hasModels = MTLCreateSystemDefaultDevice().map(TrafficModels.fits) == true
+
     /// A yellow bus is grey until its file is there, yellow then, from near and from far away.
     @MainActor @Test(
-        .enabled(if: MTLCreateSystemDefaultDevice() != nil),
+        .enabled(if: hasModels, "this graphics chip cannot read the models"),
         arguments: [false, true]
     ) func aPostbusIsYellow(isDark: Bool) async throws {
         let fleet = try #require(Self.fleet), name = try #require(fleet.names(
@@ -521,7 +524,10 @@ nonisolated struct VehicleRosterTests {
     }
 
     /// Two hundred vehicles in the picture: what a frame of them costs is written down, and stays within the world's bounds.
-    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) func manyAreWithinBounds() async throws {
+    @MainActor @Test(.enabled(
+        if: hasModels,
+        "this graphics chip cannot read the models"
+    )) func manyAreWithinBounds() async throws {
         let fleet = try #require(Self.fleet), part = TrafficPart(roster: { Self.fleet }, files: { Self.file($0) }),
             traffic = Traffic()
         // (as many pixels as a phone has)

@@ -3,20 +3,6 @@ import MapLibre
 import Network
 import UIKit
 
-extension MapFiles {
-    /// The app's. (Not among the caches, which iOS clears when it likes.)
-    nonisolated static let shared = MapFiles(
-        root: .applicationSupportDirectory.appending(path: "MapFiles"),
-        others: [.cachesDirectory.appending(path: "World")] // (the world in 3D keeps its tiles decoded: `TileFeed`)
-    ) { url, since in
-        #if DEBUG
-            if UserDefaults.standard
-                .bool(forKey: "santiago.map.offline") { throw URLError(.notConnectedToInternet) }
-        #endif
-        return try await TileFeed.load(url, since: since)
-    }
-}
-
 /// Hands what the map is to be loaded ahead for to `MapAhead`, for tunnels, mountains and abroad: where the traveller is, and the ways they follow on the phone.
 final class MapKeep {
     private let files = MapFiles.shared, path = NWPathMonitor()

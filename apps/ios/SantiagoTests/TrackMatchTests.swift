@@ -55,7 +55,9 @@ nonisolated struct TrackMatchTests {
                     to
                 )) > 0.9 && (mode == .funicular || !tracks.kind(of: $0.line).contains(.funicular)) }?.away
             }
-            return away(q) == nil ? nil : (km, away(p) ?? 45)
+            guard let its = away(q) else { return nil }
+            // (the engine's own way beside itself: it is asked for once)
+            return (km, LiveGeo.distM(p, q) < 1e-6 ? its : away(p) ?? 45)
         }
     }
 
@@ -65,12 +67,7 @@ nonisolated struct TrackMatchTests {
         #expect(w.ways.count > 30)
         for (name, mode, own, at) in w.ways {
             let l = try #require(w.net.match(own, mode), "\(name)"), now = Self.off(l, own, w.tracks, mode),
-                was = Self.off(
-                    own,
-                    own,
-                    w.tracks,
-                    mode
-                )
+                was = Self.off(own, own, w.tracks, mode, step: 20)
             let worst = try #require(now.max { $0.off < $1.off })
             #expect(
                 worst.off < 0.3,

@@ -173,11 +173,8 @@ nonisolated final class IndoorFilter {
         send(.init(kind: "gap", t: t, dt: dt))
     }
 
-    var guesses: [SIMD4<Double>] {
-        guard initialised, let session,
-              let rows: [[Double]] = Rules.ask(.indoor, ["guesses": session]) else { return [] }
-        return rows.map { SIMD4($0[0], $0[1], $0[2], $0[3]) }
-    }
+    /// What the rules know its guesses by.
+    var guesses: UInt32? { initialised ? session : nil }
 
     @discardableResult
     func estimate() -> IndoorEstimate? {

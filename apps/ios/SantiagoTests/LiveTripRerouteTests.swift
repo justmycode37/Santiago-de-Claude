@@ -63,11 +63,15 @@ final class LiveTripRerouteTests: XCTestCase {
 
     #if !os(iOS)
         func testWithoutLocalRulesNoProgressOrRerouteIsInferred() {
+            // (the journey was made while they were there; the words on the screen are not asked for, which the app has only with them)
+            var f = town().f
             Rules.$isShut.withValue(true) {
-                var m = town()
-                _ = walkOff(&m, upTo: 56)
-                XCTAssertTrue(m.asked.isEmpty)
-                XCTAssertNil(m.f.track)
+                for k in 0 ..< 56 {
+                    let t = NOW + Double(k)
+                    let fix = LiveFix(coordinate: T.at(60, 1.3 * Double(k)), accuracy: 10, time: t * 1000)
+                    XCTAssertNil(f.note(fix, now: t))
+                }
+                XCTAssertNil(f.track)
             }
         }
     #endif

@@ -52,49 +52,41 @@ nonisolated enum Rules {
         }
     #else // (the logic's tests on the Mac go without)
         static let isThere = false
-        /// (the tests put the same rules here: SantiagoTests/RulesDoor.swift; `isShut`: as without them, for one test alone while others run beside it)
-        static let testPipe = Result { () throws -> Pipe in
-            guard let path = ProcessInfo.processInfo.environment["SANTIAGO_RULES_DOOR"],
-                  FileManager.default.isExecutableFile(atPath: path)
-            else {
-                throw CocoaError(.fileNoSuchFile)
-            }
-            return try Pipe(path)
+        /// The same rules, in a library of the tests' own (SantiagoTests/RulesDoor.swift; engine/rust/crates/rules/examples/library.rs).
+        static let testLibrary = Result { () throws -> Library in
+            guard let path = ProcessInfo.processInfo.environment["SANTIAGO_RULES"],
+                  let library = Library(path) else { throw CocoaError(.fileNoSuchFile) }
+            return library
         }
 
-        /// (the program ends when its input does: with the tests)
-        final class Pipe: @unchecked Sendable {
-            private let lock = NSLock(), program = Process(), questions = Foundation.Pipe(),
-                        answers = Foundation.Pipe()
-            private var read = Data()
+        struct Library: Sendable {
+            private typealias Answer = @convention(c) (UnsafePointer<UInt8>?, Int, UnsafeMutablePointer<Int>)
+                -> UnsafeMutablePointer<UInt8>?
+            private typealias Free = @convention(c) (UnsafeMutablePointer<UInt8>, Int) -> Void
+            private let answer: Answer, free: Free
 
-            init(_ path: String) throws {
-                program.executableURL = URL(fileURLWithPath: path)
-                (program.standardInput, program.standardOutput) = (questions, answers)
-                signal(SIGPIPE, SIG_IGN) // (a program that is gone is a failed test, not the end of all of them)
-                try program.run()
+            init?(_ path: String) {
+                guard let library = dlopen(path, RTLD_NOW), let answer = dlsym(library, "rules_answer"),
+                      let free = dlsym(library, "rules_free") else { return nil }
+                self.answer = unsafeBitCast(answer, to: Answer.self)
+                self.free = unsafeBitCast(free, to: Free.self)
             }
-
             func ask(_ question: Data) -> Data? {
-                lock.withLock {
-                    guard (try? questions.fileHandleForWriting.write(contentsOf: question + [10])) != nil
-                    else { return nil }
-                    while true {
-                        if let end = read.firstIndex(of: 10) {
-                            defer { read = Data(read[(end + 1)...]) }
-                            return Data(read[..<end])
-                        }
-                        let more = answers.fileHandleForReading.availableData
-                        if more.isEmpty { return nil }
-                        read += more
-                    }
-                }
+                var n = 0
+                guard let said = question.withUnsafeBytes({ answer(
+                    $0.bindMemory(to: UInt8.self).baseAddress,
+                    $0.count,
+                    &n
+                ) })
+                else { return nil }
+                defer { free(said, n) }
+                return Data(bytes: said, count: n)
             }
         }
-        nonisolated(unsafe) static var opened: (Data) -> Data? = { try? testPipe.get().ask($0) }
+        /// (`isShut`: as without them, for one test alone while others run beside it)
         @TaskLocal static var isShut = false
         fileprivate static func door(_ question: Data) -> Data? {
-            isShut ? nil : opened(question)
+            isShut ? nil : (try? testLibrary.get())?.ask(question)
         }
         /// (SantiagoTests/SaidStandIn.swift)
         nonisolated(unsafe) static var openedSaid: (Data, Data) -> Data? = { _, _ in nil }
@@ -127,12 +119,7 @@ nonisolated struct SceneBatch {
     }
 
     mutating func prepare() -> Bool {
-        #if os(iOS)
-            guard let result = Rules.door(bytes), !result.isEmpty else { return false }
-        #else
-            guard let encoded: String = Rules.ask(.scene, ["buffer": bytes.dropFirst(4).base64EncodedString()]),
-                  let result = Data(base64Encoded: encoded), !result.isEmpty else { return false }
-        #endif
+        guard let result = Rules.door(bytes), !result.isEmpty else { return false }
         bytes = result
         return true
     }

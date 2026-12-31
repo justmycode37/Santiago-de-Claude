@@ -353,7 +353,10 @@ final class JourneyMapLayer: MapLayer {
             for (i, via) in vias { add(.via(i), via.coordinate.pair, name: via.title) }
             add(.to, legs.last?.path.last, name: endName,
                 spoken: moved?.end == .to ? String(localized: "Destination") : "")
-        } else if let moved { add(moved.end, nil) } // (no journeys go there, or not yet: it is there already)
+        } else if let moved { // (no journeys go there, or not yet: it is there already)
+            add(moved.end, nil, spoken: moved.end == .from ? String(localized: "Starting point") :
+                moved.end == .to ? String(localized: "Destination") : "")
+        }
         engine?.transit("endpoints", pins)
     }
 
