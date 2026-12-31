@@ -102,11 +102,14 @@ const searchRoutes = async (text: string, signal: AbortSignal): Promise<RouteRow
   ).results.map((r) => rowOf(r.attrs.featureId, r.attrs.label));
 async function routeHike(featureId: string, signal: AbortSignal): Promise<Hike> {
   const j = await getJson<{
-    feature: { geometry: GeoJSON.LineString | GeoJSON.MultiLineString; properties: { label: string } };
+    feature: {
+      geometry: { type: 'LineString'; coordinates: LngLat[] } | { type: 'MultiLineString'; coordinates: LngLat[][] };
+      properties: { label: string };
+    };
   }>(`api/MapServer/${ROUTES}/${encodeURIComponent(featureId)}?geometryFormat=geojson&sr=4326&lang=en`, signal);
   await loadRules();
   const g = j.feature.geometry,
-    points = joinParts((g.type === 'LineString' ? [g.coordinates] : g.coordinates) as LngLat[][]);
+    points = joinParts(g.type === 'LineString' ? [g.coordinates] : g.coordinates);
   if (points.length < 2) throw new Error('A route without a line: ' + featureId);
   return { ...rowOf(featureId, j.feature.properties.label), points };
 }
