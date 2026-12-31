@@ -488,6 +488,12 @@ impl Shown {
         let k = u * u * (3. - 2. * u);
         Place { lat: left.lat + (self.at.lat - left.lat) * k, lon: left.lon + (self.at.lon - left.lon) * k }
     }
+    /// As far on as `to` on the same hop, but on its own track, if that goes there.
+    fn along(&self, to: &Self) -> Option<Self> {
+        let way = self.leg.way.as_ref()?;
+        let is_on = self.leg.seq == to.leg.seq && (way.start..=way.end).contains(&to.f);
+        is_on.then(|| Self::put(self.leg.clone(), to.f, to.speed))
+    }
     /// Metres from its place within which it lies.
     fn reach(&self, plan: &Plan) -> f64 {
         let ways = [&plan.way, &plan.behind, &plan.ahead];
@@ -656,7 +662,15 @@ pub(super) struct Fleet {
     badges: bool,
     /// The one a phone is in, while it is shown where that has it, and where it fades out from.
     own: Option<String>,
-    fade: Option<(f64, Shown, bool)>,
+    fade: Option<Leaves>,
+}
+/// The one a phone is in fades out here, and in where the phone has it now.
+struct Leaves {
+    since: f64,
+    was: Shown,
+    entry: bool,
+    /// Only its track is another: it goes on along the one it was on until nobody sees it there.
+    goes: bool,
 }
 
 #[derive(Deserialize)]
@@ -949,6 +963,8 @@ impl Fleet {
             let old = v.shown.take();
             let shown = if let Some(o) = q.own.as_ref().filter(|_| is_own) {
                 let leg = Arc::new(o.record.clone().pin()).told();
+                // (one that was not theirs yet has its own way to them)
+                let old = old.map(|s| (s, is(&self.own)));
                 self.own = Some(v.id.clone());
                 leg.map(|leg| Self::ridden(&mut self.fade, o, leg, old, now))
             } else {
@@ -966,24 +982,36 @@ impl Fleet {
         gone
     }
 
-    /// The one a phone is in: where that has it. It makes way for none.
-    fn ridden(fade: &mut Option<(f64, Shown, bool)>, o: &Own, leg: Leg, was: Option<Shown>, now: f64) -> Shown {
+    /// The one a phone is in: where that has it. It makes way for none. `was`: as it was drawn, and whether that was as theirs.
+    fn ridden(fade: &mut Option<Leaves>, o: &Own, leg: Leg, was: Option<(Shown, bool)>, now: f64) -> Shown {
         let mut new = Shown::put(leg, o.f, o.speed);
         let at = new.at;
-        if let Some(was) = was.filter(|w| o.jumped && fade.is_none() && dist_m(w.at, at) > 2.) {
-            *fade = Some((now, was, o.entry))
+        if let Some((was, theirs)) = was.filter(|_| fade.is_none()) {
+            // (its track is known better by now, as `Shown::next` has it for the others)
+            let is_beside = || {
+                let better = Way::replaced(was.leg.way.as_ref(), new.leg.way.as_ref()).is_some_and(|(force, _)| force);
+                theirs && better && was.along(&new).is_some_and(|s| dist_m(s.at, at) > 2.)
+            };
+            let goes = !o.jumped && is_beside();
+            if goes || o.jumped && dist_m(was.at, at) > 2. {
+                *fade = Some(Leaves { since: now, was, entry: o.entry, goes })
+            }
         }
-        let Some((since, old, entry)) = fade else { return new };
-        let c = now - *since;
+        let Some(from) = fade else { return new };
+        let c = now - from.since;
         if !(0. ..CHANGE).contains(&c) {
             *fade = None;
             return new;
         }
         if c < CHANGE / 2. {
-            return Shown { change: Some(c), speed: 0., ..old.clone() };
+            if let Some(on) = from.was.along(&new).filter(|_| from.goes) {
+                from.was = on;
+                return Shown { change: Some(c), ..from.was.clone() };
+            }
+            return Shown { change: Some(c), speed: 0., ..from.was.clone() };
         }
         new.change = Some(c);
-        new.left = (!*entry && dist_m(old.at, at) <= 300.).then_some(old.at);
+        new.left = (!from.entry && dist_m(from.was.at, at) <= 300.).then_some(from.was.at);
         new
     }
 
@@ -1539,6 +1567,60 @@ mod tests {
         assert_eq!(map.ask(json!({"answer":held}))["keep"], json!(["a", "b"]));
         let gone = map.ask(json!({"step":{"now":500,"clock":500}}));
         assert_eq!(gone["gone"], json!(["a"]));
+    }
+
+    #[test]
+    fn the_one_a_phone_is_in_goes_over_to_a_better_track_unseen() {
+        // Its track was measured since, so many metres beside the line it was sent with.
+        let run = |metres: f64, theirs: bool| {
+            let map = Map::new();
+            let mut row = bus("t");
+            row["mode"] = json!(1);
+            map.put(json!([row]));
+            let line = |lat: f64, laid: Value| {
+                let mut w = way(&[[lat, 7.], [lat, 7.01]]);
+                (w["key"], w["laid"]) = (json!(1), laid);
+                w
+            };
+            let (sent, better) = (line(47., Value::Null), line(47. + metres / 111_195., json!([1, 2])));
+            let mut last: Option<(f64, f64, f64, f64)> = None;
+            let (mut changes, mut leap, mut pulled) = (0, 0_f64, 0_f64);
+            for k in 0..120 {
+                let t = f64::from(k) / 60.;
+                let mut record = row.clone();
+                record["way"] = if k < 30 { sent.clone() } else { better.clone() };
+                // (thirty metres a second)
+                let f = 0.2 + t * 30. / 759.;
+                let own = json!({"record":record,"f":f,"speed":30.});
+                let mut step = json!({"now":t,"clock":t});
+                if theirs || k >= 30 {
+                    step["own"] = own
+                }
+                map.ask(json!({"step":step}));
+                let s = map.ask(json!({"shown":["t"]}))["t"].clone();
+                let (at, eye) = (&s["at"], &s["eye"]);
+                let now = (num(&at[0]), num(&at[1]), num(&eye[0]), num(&eye[1]));
+                if let Some(was) = last.filter(|_| theirs) {
+                    let far = |a: (f64, f64), b: (f64, f64)| {
+                        dist_m(Place { lat: a.0, lon: a.1 }, Place { lat: b.0, lon: b.1 })
+                    };
+                    let seen = num(&s["strength"]);
+                    leap = leap.max((far((was.0, was.1), (now.0, now.1)) - 0.6) * seen);
+                    pulled = pulled.max(far((was.2, was.3), (now.2, now.3)) - 0.6)
+                }
+                changes += i32::from(s["change"].is_number());
+                last = Some(now)
+            }
+            let end = last.unwrap();
+            assert!((end.0 - 47. - metres / 111_195.).abs() < 1e-7, "it is on it at the end");
+            (changes, leap, pulled)
+        };
+        let (changes, leap, pulled) = run(9., true);
+        assert!((30..=37).contains(&changes), "{changes} pictures of it fade");
+        assert!(leap < 0.7, "{leap} m to the side while it is seen");
+        assert!(pulled < 1., "{pulled} m of the camera's in one picture");
+        assert_eq!(run(1., true).0, 0, "a metre is nothing to hide");
+        assert_eq!(run(9., false).0, 0, "one they have only just been found in comes to them");
     }
 
     #[test]
