@@ -2,7 +2,7 @@
 
     python3 apps/android/tools/pictures.py shots "open geo:46.949,7.439?z=17; wait 20; tap Close; shot start"
 
-tap: something with these words (its text or what TalkBack says of it), the first that begins with them, once it is there; type; back; wait: seconds;
+tap: something with these words (its text or what TalkBack says of it), the first that begins with them, once it is there; seek: the same, further down a list; type; back; wait: seconds;
 open: a link (geo:47.3519,7.9079?z=17 brings the map there, and past the introduction of a first start); home; app: back into the app; at: latitude and longitude, where the phone is from now on; touch: x y in shares of the screen;
 shot: a picture and what is on the screen in words beside it; dark/light; size: 720x1600 280, or reset for all of the phone's pixels; drag: x0 y0 x1 y1 in shares of the screen.
 A step that finds nothing is said and passed over."""
@@ -39,6 +39,16 @@ def find(words):
     return min(found)[1] if found else None
 
 
+def seek(words, wide, high):
+    for _ in range(8):
+        box = find(words)
+        if box and box[3] < high * 0.9:
+            break
+        adb("shell", "input", "swipe", *(str(int(v)) for v in (wide / 2, high * 0.75, wide / 2, high * 0.4)), "600")
+        time.sleep(1.5)
+    tap(words)
+
+
 def tap(words):
     # (a slow emulator shows it late)
     until = time.time() + 40
@@ -69,6 +79,8 @@ def main(out, steps):
         print(step, flush=True)
         if what == "tap":
             tap(rest)
+        elif what == "seek":
+            seek(rest, wide, high)
         elif what == "type":
             adb("shell", "input", "text", rest.replace(" ", "%s"))
         elif what == "back":
