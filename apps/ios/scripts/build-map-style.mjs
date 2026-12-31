@@ -185,7 +185,7 @@ const ON_PHOTOS = {
   place_country: 'rgba(255,255,250,1)',
 };
 
-// Without a credit in the sources: MapLibre has WebKit read each on the main thread, which stands still meanwhile, and nobody sees it. The app shows its own (Settings).
+// Without a credit in the sources: the app shows its own (Settings).
 async function sourcesOf(style) {
   const sources = {};
   for (const [id, s] of Object.entries(style.sources)) {

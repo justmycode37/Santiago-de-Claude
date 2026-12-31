@@ -228,7 +228,7 @@ struct MapHostTests {
     private struct Start {
         let model: MapModel, host: MapHost, screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874)),
             defaults: UserDefaults
-        var ahead: MapAhead { MapAhead.last(in: defaults) }
+        var ahead: EarlyMap { EarlyMap.last(in: defaults) }
         var map: MapEngineView { host.view.engine }
         /// The engine has begun, and nobody has hidden it.
         var draws: Bool { !map.isHidden }
@@ -245,7 +245,7 @@ struct MapHostTests {
             defaults = UserDefaults(suiteName: "map-host-tests-\(name)")!
             defaults.removePersistentDomain(forName: "map-host-tests-\(name)")
             if used || fell {
-                var a = MapAhead()
+                var a = EarlyMap()
                 a.start(build: MapDiary.app)
                 if used { _ = a.looked() }
                 if fell { _ = a.making(true) }

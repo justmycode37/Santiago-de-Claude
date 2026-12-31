@@ -129,7 +129,7 @@ struct SettingsScreen: View {
                     travelSection($store.settings)
                     displaySection($store.settings)
                     Section {
-                        ForEach(["swisstopo", "OpenStreetMap", "MapLibre Native"], id: \.self) { name in
+                        ForEach(["swisstopo", "OpenStreetMap", "wgpu"], id: \.self) { name in
                             NavigationLink(value: SettingsPlace.acknowledgement(name)) { Text(verbatim: name) }
                         }
                     } header: {

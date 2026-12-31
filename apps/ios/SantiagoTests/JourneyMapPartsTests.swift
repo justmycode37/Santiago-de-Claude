@@ -38,25 +38,6 @@ struct JourneyMapPartsTests {
         return parts
     }
 
-    /// The dot goes down with them, where a level or a roof says so.
-    @Test func aWalkKnowsWhereItIsBelowTheGround() throws {
-        let levels = walk { w in
-            w.levels = ([0, 0, -1, 0, 0] as [Float]).map { l in var f = Kante_V1_Floor(); f.level = l; return f }
-        }
-        let roofs = walk { w in
-            w.covered = [
-                .with { ($0.kind, $0.from, $0.to) = (.arcade, 0, 2) },
-                .with { ($0.kind, $0.from, $0.to) = (.underpass, 2, 3) }
-            ]
-        }
-        let under = try [levels, roofs].map { p in
-            let line = try #require(p.lines.first)
-            return line.coordinates.indices.dropLast().map(line.isUnder)
-        }
-        #expect(under == [[false, true, true, false], [false, false, true, false]])
-        #expect(levels.lines.count == 1 && levels.lines[0].leg == 0 && levels.lines[0].coordinates.count == 5)
-    }
-
     /// The engine gets the walk as the planner has it, and chooses itself what is dots, what a roof, and where the levels change.
     @Test func theEngineGetsAWalkAsItsRecord() throws {
         let p = walk { w in

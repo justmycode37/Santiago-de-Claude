@@ -1,6 +1,6 @@
 import ARKit
+import AVFoundation
 import CoreMotion
-import SceneKit
 import SwiftUI
 import UIKit
 
@@ -14,7 +14,7 @@ struct CameraEvents {
     var onTorchOff: () -> Void = {}
 }
 
-/// ARKit's camera (world tracking aligned with gravity and the compass), full screen, with an arrow that stands in the world: the way to
+/// ARKit's camera (world tracking aligned with gravity and the compass), full screen, with an arrow that lies on the ground: the way to
 /// the boarding point or the door. Hands every picture to `events`, on the main actor.
 struct ARCameraView: UIViewRepresentable {
     /// False: the camera, the tracking and the compass rest.
@@ -32,23 +32,14 @@ struct ARCameraView: UIViewRepresentable {
         Coordinator(events)
     }
 
-    func makeUIView(context: Context) -> ARSCNView {
-        let view = ARSCNView(frame: .zero)
-        view.automaticallyUpdatesLighting = false
-        view.rendersCameraGrain = false
-        view.rendersMotionBlur = false
-        view.preferredFramesPerSecond = 30
-        view.scene = SCNScene()
-        view.scene.rootNode.addChildNode(context.coordinator.arrow)
-        view.isAccessibilityElement = false
-        view.accessibilityElementsHidden = true
-        view.session.delegate = context.coordinator
+    func makeUIView(context: Context) -> ARPicture {
+        let view = ARPicture()
         context.coordinator.view = view
         context.coordinator.set(runs: runs)
         return view
     }
 
-    func updateUIView(_ view: ARSCNView, context: Context) {
+    func updateUIView(_ view: ARPicture, context: Context) {
         context.coordinator.events = events
         context.coordinator.arrowBearing = arrowBearing
         context.coordinator.set(runs: runs)
@@ -57,17 +48,17 @@ struct ARCameraView: UIViewRepresentable {
         context.coordinator.setTorch(torch)
     }
 
-    static func dismantleUIView(_ view: ARSCNView, coordinator: Coordinator) {
+    static func dismantleUIView(_ view: ARPicture, coordinator: Coordinator) {
         coordinator.set(runs: false)
-        view.session.delegate = nil
+        coordinator.session.delegate = nil
     }
 
     final class Coordinator: NSObject, ARSessionDelegate {
-        weak var view: ARSCNView?
+        weak var view: ARPicture?
+        let session = ARSession()
         var events: CameraEvents
         var arrowBearing: Double?
         var northAgain = 0
-        let arrow = WayArrow()
         let compass = CameraCompass()
         private var state: CameraState?
         private var torch = TorchLight()
@@ -77,6 +68,8 @@ struct ARCameraView: UIViewRepresentable {
 
         init(_ events: CameraEvents) {
             self.events = events
+            super.init()
+            session.delegate = self
         }
 
         func set(runs on: Bool) {
@@ -86,8 +79,8 @@ struct ARCameraView: UIViewRepresentable {
             setTorch(false)
             keepTorch()
             compass.stop()
-            view?.session.pause()
-            arrow.isHidden = true // (the next session has another world)
+            session.pause()
+            view?.point(nil) // (the next session has another world)
         }
 
         func run() {
@@ -109,7 +102,7 @@ struct ARCameraView: UIViewRepresentable {
                 area($1),
                 -abs($1.framesPerSecond - 30)
             ) }) { config.videoFormat = best }
-            view?.session.run(config, options: [.resetTracking, .removeExistingAnchors])
+            session.run(config, options: [.resetTracking, .removeExistingAnchors])
         }
 
         /// (Brought about at the next picture.)
@@ -164,6 +157,7 @@ struct ARCameraView: UIViewRepresentable {
             state now: CameraState
         ) {
             guard runs else { return } // (the last one, after the camera was stopped)
+            view?.show(buffer)
             // (a picture has come: the camera itself runs, whatever the tracking still does)
             report(now == .starting ? .live : now)
             // (while ARKit begins its world does not stand yet: as it was held before)
@@ -186,7 +180,10 @@ struct ARCameraView: UIViewRepresentable {
                                            pitch: pitch,
                                            compass: compass.direction?.heading
                                        ), field: held.up.isSideways ? (across, down) : (down, across), up: held.up))
-            arrow.point(arrowBearing, from: transform)
+            view?.point(
+                arrowBearing,
+                seen: CameraLens(transform: transform, intrinsics: intrinsics, resolution: resolution)
+            )
             keepTorch()
         }
 
@@ -281,71 +278,97 @@ final class CameraCompass {
     }
 }
 
-/// Three chevrons lying on the ground ahead, one after the other, pointing the way: the accent as it is on dark (it shows best over a picture), with a white edge.
-final class WayArrow: SCNNode {
-    /// How far ahead the first one lies and how far apart they are, metres.
-    private static let ahead: Float = 1.8, apart: Float = 0.75, down: Float = 1.25
+/// ARKit's pictures as they come, filling the view, and the arrow on the ground over them: the accent as it is on dark (it shows best over a
+/// picture), with a white edge.
+final class ARPicture: UIView {
+    /// (as wide as the view is high: the sensor's picture lies on its side)
+    private let picture = AVSampleBufferDisplayLayer()
+    private let chevrons = (0 ..< GroundArrow.count).map { _ in CAShapeLayer() }
+    private var arrow = GroundArrow()
 
-    override init() {
-        super.init()
-        let path = UIBezierPath()
-        // in metres, the tip at +y; laid flat below, +y becomes ahead (−z)
-        for (i, p) in [(0, 0.28), (0.42, -0.1), (0.42, -0.32), (0, 0.06), (-0.42, -0.32), (-0.42, -0.1)].enumerated() {
-            let q = CGPoint(x: p.0, y: p.1)
-            if i == 0 { path.move(to: q) } else { path.addLine(to: q) }
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+        backgroundColor = .black
+        accessibilityElementsHidden = true
+        picture.videoGravity = .resizeAspectFill
+        layer.addSublayer(picture)
+        let accent = UIColor(Palette.accentInk).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
+        // (the nearest over the others)
+        for (i, c) in chevrons.enumerated().reversed() {
+            c.fillColor = accent.cgColor
+            c.strokeColor = UIColor.white.cgColor
+            c.lineJoin = .round
+            c.opacity = 1 - Float(i) * 0.25
+            c.isHidden = true
+            layer.addSublayer(c)
         }
-        path.close()
-        path.lineJoinStyle = .round
-        func material(_ colour: UIColor) -> SCNMaterial {
-            let m = SCNMaterial()
-            m.diffuse.contents = colour
-            m.lightingModel = .constant
-            return m
-        }
-        let shape = SCNShape(path: path, extrusionDepth: 0.05)
-        shape.chamferRadius = 0.02
-        shape
-            .materials =
-            [material(UIColor(Palette.accentInk).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)))] +
-            Array(
-                repeating: material(.white),
-                count: 4
-            )
-        for i in 0 ..< 3 {
-            let node = SCNNode(geometry: shape)
-            node.eulerAngles.x = -.pi / 2
-            node.position.z = -Float(i) * Self.apart
-            node.opacity = 1 - CGFloat(i) * 0.25
-            addChildNode(node)
-            guard !UIAccessibility.isReduceMotionEnabled else { continue }
-            // a light runs along them, the way to go
-            let glow = SCNAction.sequence([
-                .wait(duration: Double(i) * 0.25),
-                .fadeOpacity(to: 1, duration: 0.25),
-                .fadeOpacity(to: 0.45, duration: 0.55),
-                .wait(duration: 0.9 - Double(i) * 0.25)
-            ])
-            node.runAction(.repeatForever(glow))
-        }
-        isHidden = true
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not used")
     }
 
-    /// Lies ahead of the camera on the way to go, about where the ground is.
-    func point(_ bearing: Double?, from camera: simd_float4x4) {
-        guard let bearing else { isHidden = true; return }
-        let θ = Float(bearing * .pi / 180), p = camera.columns.3
-        let at = SIMD3(p.x + Self.ahead * sin(θ), p.y - Self.down, p.z - Self.ahead * cos(θ))
-        // (eased, so that a fix a few metres off does not make it jump)
-        simdPosition = isHidden ? at : simdPosition + (at - simdPosition) * 0.2
-        simdOrientation = isHidden ? simd_quatf(angle: -θ, axis: SIMD3(0, 1, 0)) : simd_slerp(
-            simdOrientation,
-            simd_quatf(angle: -θ, axis: SIMD3(0, 1, 0)),
-            0.2
-        )
-        isHidden = false
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        still {
+            picture.bounds = CGRect(x: 0, y: 0, width: bounds.height, height: bounds.width)
+            picture.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            picture.setAffineTransform(CGAffineTransform(rotationAngle: .pi / 2))
+        }
+    }
+
+    func show(_ buffer: CVPixelBuffer) {
+        let out = picture.sampleBufferRenderer
+        if out.status == .failed || out.requiresFlushToResumeDecoding { out.flush() }
+        guard out.isReadyForMoreMediaData, let format = try? CMVideoFormatDescription(imageBuffer: buffer),
+              let sample = try? CMSampleBuffer(
+                  imageBuffer: buffer,
+                  formatDescription: format,
+                  sampleTiming: CMSampleTimingInfo(
+                      duration: .invalid,
+                      presentationTimeStamp: CMClock.hostTimeClock.time,
+                      decodeTimeStamp: .invalid
+                  )
+              ) else { return }
+        sample.sampleAttachments[0][.displayImmediately] = true
+        out.enqueue(sample)
+    }
+
+    /// Where the arrow points, degrees from true north; nil hides it.
+    func point(_ bearing: Double?, seen lens: CameraLens? = nil) {
+        let bearing = lens == nil ? nil : bearing
+        if arrow.bearing == nil, bearing != nil { glow() }
+        arrow.point(bearing, from: lens?.transform ?? matrix_identity_float4x4)
+        still {
+            for (i, c) in chevrons.enumerated() {
+                let seen = lens.flatMap { arrow.outline(i, seen: $0, on: bounds.size) }
+                c.isHidden = seen == nil
+                c.path = seen?.path
+                c.lineWidth = seen?.edge ?? 0
+            }
+        }
+    }
+
+    /// A light runs along them, the way to go.
+    private func glow() {
+        for (i, c) in chevrons.enumerated() {
+            c.removeAllAnimations()
+            guard !UIAccessibility.isReduceMotionEnabled else { continue }
+            let light = CAKeyframeAnimation(keyPath: "opacity"), wait = Double(i) * 0.25, all = 1.7
+            light.values = [0.45, 0.45, 1, 0.45, 0.45]
+            light.keyTimes = [0, wait, wait + 0.25, wait + 0.8, all].map { NSNumber(value: $0 / all) }
+            light.duration = all
+            light.repeatCount = .infinity
+            light.isRemovedOnCompletion = false
+            c.add(light, forKey: "glow")
+        }
+    }
+
+    private func still(_ change: () -> Void) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        change()
+        CATransaction.commit()
     }
 }

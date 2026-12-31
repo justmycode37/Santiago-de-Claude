@@ -212,7 +212,7 @@ final class MapModel {
         if start == .off { fall = .ended }
         return wants3D && start != .off
     }
-    @ObservationIgnored private lazy var ahead = MapAhead.last(in: defaults)
+    @ObservationIgnored private lazy var ahead = EarlyMap.last(in: defaults)
     /// The app is in front. (iOS also starts it in the background, for a button or a notice: that is no start without a look at the map.)
     private func begins() {
         guard !hasBegun else { return }
@@ -223,7 +223,7 @@ final class MapModel {
     @ObservationIgnored private var hasBegun = false
     /// Somebody has looked at the map since the app was started.
     @ObservationIgnored private(set) var wasLookedAt = false
-    /// Low Power Mode is on, or the phone is hot: a map in 3D is not made ahead, and a flat one a little later (`MapAhead`).
+    /// Low Power Mode is on, or the phone is hot: a map in 3D is not made ahead, and a flat one a little later (`EarlyMap`).
     static var isSparing: Bool {
         let p = ProcessInfo.processInfo
         return p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical

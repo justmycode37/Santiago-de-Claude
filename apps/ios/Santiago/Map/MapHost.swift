@@ -891,7 +891,7 @@ final class MapHost: NSObject {
     /// The app began on the map. (Not at once: the shell may be about to say that another page is on show.)
     private func looksSoon() {
         Task { [weak self] in
-            try? await Task.sleep(for: Self.afterFirst)
+            try? await Task.sleep(for: .milliseconds(400))
             if let self, !isClosed, !model.isAway, isActive() { model.looksAtMap() }
         }
     }

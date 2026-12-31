@@ -20,7 +20,7 @@ final class MapWatch {
 
     /// The app is not in front: from here on it may be ended at any time, by the system or by hand, and that says nothing.
     var isAway = false { didSet { if isAway { close() } } }
-    /// Another page is in front of the map: 3D is not on the screen, whatever is made for it (`MapAhead` keeps an eye on that).
+    /// Another page is in front of the map: 3D is not on the screen, whatever is made for it (`EarlyMap` keeps an eye on that).
     var isBehind = false { didSet { if isBehind { close() } } }
 
     /// The engine has drawn.
