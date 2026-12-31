@@ -1,5 +1,4 @@
 import { STARTUP } from '../startup-policy.ts';
-import * as maplibregl from 'maplibre-gl';
 import { KANTE } from '../engine.ts';
 import { foregroundPlan, planDecision } from '../plan-flow.ts';
 import { KANTE_LIVE } from '../live.ts';
@@ -105,7 +104,7 @@ import {
   type JourneyOrigin,
   type JourneyVia,
 } from './state.ts';
-import { map, openedOnFallback } from './map.ts';
+import { LIES, map, openedOnFallback, type To } from './map.ts';
 import { refreshOverlays, setMenu } from './overlays.ts';
 import { mapBarSpace } from './map-bar.ts';
 import { SLOTS } from '../extensions/slots.ts';
@@ -157,7 +156,7 @@ const byId = (id: string) => document.getElementById(id)!,
 const tripIsLive = (t: Trip) => KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(t));
 const clearOpen = () => [openDirs, openStops, openWays].forEach((s) => s.clear());
 const ridesOfConn = (c: Journey) => c.parts.filter(isRide);
-const flyTo = (center: LngLat, zoom: number) => map.flyTo({ center, zoom, bearing: 0, pitch: 0, speed: 1.4 });
+const flyTo = (center: LngLat, zoom: number) => map.fly({ center, zoom, bearing: 0, pitch: LIES });
 const setA = <E extends Element>(el: E, attrs: Record<string, string | number>) => (
   Object.entries(attrs).forEach(([k, v]) => el.getAttribute(k) !== String(v) && el.setAttribute(k, String(v))), el
 );
@@ -945,7 +944,7 @@ export function goToStep(i: number, auto?: boolean, keepCamera?: boolean) {
 }
 export function mapPadding() {
   if (bodyCls.contains('home-open') && !bodyCls.contains('journey-mode'))
-    return { top: 0, bottom: 0, left: 0, right: 0, ...map.room };
+    return map.room;
   const hgt = window.innerHeight,
     top = Math.max(56, topUiBottom()) + 40;
   const covered =

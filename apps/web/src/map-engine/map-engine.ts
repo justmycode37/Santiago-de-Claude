@@ -63,13 +63,15 @@ export interface EngineOptions {
   view: View;
   /** Whether fingers, the mouse and the wheel move it. */
   input?: boolean;
+  /** What the app draws itself between the ground and the signs: they then have a canvas of their own after it. */
+  between?: HTMLElement;
 }
 
 declare const __MAP_SCRIPT__: string, __MAP_WASM__: string, __TILES_WORKER__: string;
 declare const __MAP_FILES__: Record<string, string> | undefined;
 const WORKERS = 2;
 /** The sharpest picture a frame is drawn for: more pixels are not seen, and warm the phone. */
-const SHARPEST = 3;
+export const SHARPEST = 3;
 /** So often in a minute the graphics chip may be taken away before that is no accident any more. */
 const LOSSES = 3;
 const CALM = '(prefers-reduced-motion: reduce)';
@@ -95,6 +97,7 @@ export class MapEngine {
   private readonly streams = new Map<string, string>();
   private style: string;
   private stamp = 0;
+  private most = SHARPEST;
   private listeners = new AbortController();
   private view: View;
   private edges: Edges = [0, 0, 0, 0];
@@ -196,7 +199,7 @@ export class MapEngine {
 
   private get size(): [number, number, number] {
     const { clientWidth, clientHeight } = this.face;
-    return [clientWidth || 1, clientHeight || 1, Math.min(devicePixelRatio || 1, SHARPEST)];
+    return [clientWidth || 1, clientHeight || 1, Math.min(devicePixelRatio || 1, this.most)];
   }
 
   /** On a new canvas: at the beginning, and when the browser has taken the graphics chip away. */
@@ -229,7 +232,7 @@ export class MapEngine {
     this.see();
     if (this.how.input) this.listen(this.face);
     for (const c of [canvas, upper])
-      c?.addEventListener('webglcontextlost', (event) => {
+      c?.addEventListener('webglcontextlost', (event: Event) => {
         event.preventDefault();
         if (this.canvas === canvas) this.lost(event);
       });
@@ -300,6 +303,17 @@ export class MapEngine {
         on?.setPointerCapture(id);
         this.down.set(id, null);
       } catch {} // (it is up already)
+  }
+
+  /** Pixels to a point at most: fewer where the device is slow. */
+  get sharpness(): number {
+    return this.most;
+  }
+  set sharpness(most: number) {
+    if (most === this.most) return;
+    const [, , was] = this.size;
+    this.most = most;
+    if (this.size[2] !== was) this.resize();
   }
 
   private resize(): void {
@@ -563,7 +577,8 @@ export class MapEngine {
     this.kept = undefined;
   }
   /** Something else lies over the edges, and the picture stays where it is. */
-  cover(by: Room): void {
+  cover(by: Room, who?: string): void {
+    if (who && !this.leads) this.said = { who };
     if (this.map) this.map.recentre(new Float64Array(edgesOf(by)));
     else {
       const { left, top, right, bottom } = by,
@@ -686,6 +701,7 @@ export class MapEngine {
   copy(ctx: CanvasRenderingContext2D, between?: () => void): void {
     if (this.map) this.draw();
     const { width, height } = ctx.canvas;
+    if (!width || !height) return;
     if (this.map) ctx.drawImage(this.canvas, 0, 0, width, height);
     between?.();
     if (this.map && this.upper) ctx.drawImage(this.upper, 0, 0, width, height);

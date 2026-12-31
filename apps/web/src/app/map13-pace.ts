@@ -1,6 +1,7 @@
 // The new look's one rule for slow frames (?look=13): while the map moves, the time from one picture to the next decides how much is drawn.
 // Too many slow ones: one level less at once. A long calm stretch: one level more, but only once a visit, so that nothing comes and goes.
 // Whoever draws in 3D (houses, trees, vehicles, landmarks) takes its share from `level()` or `onLevel()`; see docs/look-13.md.
+import { SHARPEST, type MapEngine } from '../map-engine/map-engine.ts';
 import { lookIs13 } from '../shell/look.ts';
 export const LEAST = 3,
   SLOW_MS = 28,
@@ -9,7 +10,8 @@ export const LEAST = 3,
   CALM = 600,
   PAUSE_MS = 250,
   BEAT = 1000 / 60,
-  HELD = 34;
+  HELD = 34,
+  BLUNT = 1.5;
 const REST_MS = 1000,
   LATEST_MS = 10_000;
 /** Of the houses' reach and number at each level. */
@@ -75,12 +77,7 @@ const own = pacer(),
   told = new Set<(level: number) => void>();
 export const level = own.level;
 export const onLevel = (fn: (level: number) => void) => (told.add(fn), () => void told.delete(fn));
-type Moving = {
-  on(ev: string, fn: () => void): unknown;
-  isMoving(): boolean;
-  getPixelRatio(): number;
-  setPixelRatio(r: number): void;
-};
+type Moving = Pick<MapEngine, 'hear' | 'moves' | 'sharpness'>;
 /** Measures the map's pictures while it moves. From level 2 on it is drawn with fewer points as well, once it rests. */
 export function start(map: Moving) {
   let last = 0,
@@ -94,7 +91,7 @@ export function start(map: Moving) {
       was = 0,
       least = HELD;
     const step = (t: number) => {
-      if (map.isMoving() || document.hidden) return void (askedAt = -Infinity);
+      if (map.moves || document.hidden) return void (askedAt = -Infinity);
       if (was) least = Math.min(least, t - was);
       was = t;
       if (++n < 9) requestAnimationFrame(step);
@@ -102,15 +99,14 @@ export function start(map: Moving) {
     };
     requestAnimationFrame(step);
   };
-  map.on('render', () => {
+  map.hear('drawn', () => {
     const now = performance.now(),
       before = last;
-    last = map.isMoving() ? now : 0;
+    last = map.moves ? now : 0;
     if (before && last && own.frame(now - before, beat)) told.forEach((fn) => fn(own.level()));
   });
-  map.on('moveend', () => {
+  map.hear('rests', () => {
     listen();
-    const want = Math.min(devicePixelRatio, own.level() >= 2 ? 1.5 : 2);
-    if (map.getPixelRatio() !== want) map.setPixelRatio(want);
+    map.sharpness = own.level() >= 2 ? BLUNT : SHARPEST;
   });
 }

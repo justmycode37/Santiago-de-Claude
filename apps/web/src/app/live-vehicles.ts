@@ -1,11 +1,12 @@
 import * as Feed from '../feed-wire.ts';
 import { STARTUP } from '../startup-policy.ts';
 import { platformKey } from '../station-identity.ts';
-import * as maplibregl from 'maplibre-gl';
+import { Card } from '../map-engine/marks.ts';
 import { Station3D, stationRouter } from '../station3d.ts';
 import { clamp, cumKm, distKm, mercX, mercY, metresPerPixel, projectOnto, tileKey, tilesInBox } from '../geo.ts';
 import { mk } from '../dom.ts';
-import { engine, map, transportSource } from './map.ts';
+import { map as engine } from './map.ts';
+import { overlay as map, transportSource } from './overlay.ts';
 import { PLATFORMS, addMapTap, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { lineColor, lineLabel, lineVars, isRide, type LineLike } from './journey-steps.ts';
 import { cap, compassWord, levelShort, nounOf, platformOf, platformWord, splitPlatform } from './line-ui.ts';
@@ -664,11 +665,13 @@ function vehicleAt(p: Pt) {
   }
   return null;
 }
-const vehPopup = new maplibregl.Popup({ closeButton: false, className: 'pf-pop vh-pop', maxWidth: 'none', offset: 12 });
+const vehPopup = new Card('pf-pop vh-pop', 12);
 popupLayer(vehPopup, 'vehicle-popup');
+// (before platforms.ts opens another for the same tap)
+engine.hear('tap', () => vehPopup.remove());
 /** The one whose card is open: its badge has room first, and says where it goes. */
 let openKey: string | null = null;
-vehPopup.on('close', () => {
+vehPopup.hear('close', () => {
   openKey = null;
   paint();
 });
@@ -735,9 +738,9 @@ export function start() {
             detail.dataset.devOnly = '';
             popup.req++;
             platformPopup.remove();
-            vehPopup
-              .setLngLat(at)
-              .setDOMContent(
+            vehPopup.show(
+                engine,
+                at,
                 h(
                   'div',
                   null,
@@ -768,8 +771,7 @@ export function start() {
                       )
                     : null,
                 ),
-              )
-              .addTo(map);
+              );
             openKey = vehKey(v);
             paint();
           },

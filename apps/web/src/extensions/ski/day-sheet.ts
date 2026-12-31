@@ -1,5 +1,5 @@
 import { incomingLink } from '../../incoming.ts';
-import { map } from '../../app/map.ts';
+import { LIES, NO_ROOM, map } from '../../app/map.ts';
 import { exitCategory } from '../../app/categories.ts';
 import { openSaved, planLayer } from '../../app/journey-nav.ts';
 import { stopName, fmtTime } from '../../app/journey-steps.ts';
@@ -186,7 +186,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     });
   function drawAreas() {
     const q = plain(find.value),
-      here = startAt() ?? (map.getCenter().toArray() as LngLat);
+      here = startAt() ?? (map.center);
     if (q && !rulesNow()) {
       void loadRules().then(
         () => {
@@ -723,12 +723,24 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     settle('mid');
   }
   const fitArea = (a: AreaInfo) =>
-    map.fitBounds(a.b, {
-      padding: wide()
-        ? { top: 90, bottom: 40, left: 460, right: 60 }
-        : { top: topUiBottom() + 16, left: 20, right: 20, bottom: innerHeight * 0.6 + 16 },
-      duration: 700,
-    });
+    map.fly(
+      {
+        ...map.fitting(
+          [
+            [a.b[0], a.b[1]],
+            [a.b[2], a.b[3]],
+          ],
+          {
+            free: wide()
+              ? { top: 90, bottom: 40, left: 460, right: 60 }
+              : { top: topUiBottom() + 16, left: 20, right: 20, bottom: innerHeight * 0.6 + 16 },
+            room: NO_ROOM,
+          },
+        ),
+        pitch: LIES,
+      },
+      700,
+    );
   function showArea(a: AreaInfo) {
     [area, title.textContent, title.translate, back.hidden, sub.hidden, body.scrollTop] = [
       a,

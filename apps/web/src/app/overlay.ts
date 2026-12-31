@@ -13,6 +13,24 @@ maplibregl.setWorkerCount(Math.min(3, Math.max(1, (navigator.hardwareConcurrency
 const isStrong = ((n: Navigator & { deviceMemory?: number }) =>
   (devicePixelRatio || 1) < 2 || ((n.deviceMemory ?? 8) > 4 && (n.hardwareConcurrency ?? 4) >= 4))(navigator);
 export let overlay: maplibregl.Map;
+const BASE = 'base_v1.0.0';
+/** The tiles that rails and roofs are read from. */
+export const overlayStyle = (): maplibregl.StyleSpecification => ({
+  version: 8,
+  sources: {
+    [BASE]: {
+      type: 'vector',
+      tiles: ['https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/{z}/{x}/{y}.pbf'],
+      minzoom: 0,
+      maxzoom: 14,
+      bounds: [3.57, 44.18, 13.66, 48.88],
+    },
+  },
+  layers: [
+    { id: 'transport-query', type: 'line', source: BASE, 'source-layer': 'transportation', paint: { 'line-opacity': 0 } },
+  ],
+});
+export const transportSource = (): string | null => (overlay.getSource(BASE) ? BASE : null);
 
 /** Puts it on the map, whose camera it has from then on. (`overlayBox` is in the page) */
 export function layOver(map: MapEngine): void {

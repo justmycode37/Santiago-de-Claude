@@ -8,7 +8,7 @@ export type Fingers =
   | ['tap', number, number]
   | ['taken', 'drags' | 'zooms' | 'turns' | 'tilts']
   | ['tilted', boolean]
-  | ['starts' | 'rests' | 'released'];
+  | ['starts' | 'rests' | 'released', undefined?];
 /** `travel`: at once, straight there, in a flight, as suits the way, and that only if it is not seen already. */
 export const HOW = { atOnce: 0, glides: 1, flies: 2, suits: 3, reveals: 4 } as const;
 /** Where they are in what `now` gives: the view comes first, then the size (engine/rust/crates/map/src/now.rs). */
@@ -63,6 +63,13 @@ export interface WebMap {
   ): number;
   follow(lon: number, lat: number, zoom: number, bearing: number, covered: Float64Array, seconds: number): void;
   recentre(covered: Float64Array): void;
+  /** What is there is seen so many px further right and down. */
+  pan(dx: number, dy: number, takes: number): void;
+  /** Where a place is on the screen, on the land; none behind the eye. */
+  spot(lon: number, lat: number): Float64Array | undefined;
+  place(x: number, y: number): Float64Array | undefined;
+  /** West, south, east, north. */
+  bounds(): Float64Array;
   fit(
     places: Float64Array,
     free: Float64Array,

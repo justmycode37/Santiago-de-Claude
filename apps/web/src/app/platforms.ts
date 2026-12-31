@@ -1,8 +1,8 @@
 import { uicOf } from '../station-identity.ts';
 import { incomingLink } from '../incoming.ts';
 import { mapSpace } from './map-space.ts';
-import * as maplibregl from 'maplibre-gl';
-import { map } from './map.ts';
+import { Card } from '../map-engine/marks.ts';
+import { LIES, NO_ROOM, map, type Point } from './map.ts';
 import { pinTap } from './pins.ts';
 import { prefetchPlaces } from './map-places.ts';
 import { showStops, transit, transitHit, transitTaps } from './transit.ts';

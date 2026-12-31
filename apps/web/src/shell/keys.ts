@@ -21,7 +21,7 @@ export function keyAct(e: { key: string; metaKey?: boolean; ctrlKey?: boolean; a
 }
 /** Not theirs: a field, a picker, tabs and the map, which have arrows of their own. */
 const OWN = 'input, textarea, select, [contenteditable]',
-  OWN_ARROWS = '[role="radio"], [role="slider"], .maplibregl-canvas, .maplibregl-map';
+  OWN_ARROWS = '[role="radio"], [role="slider"], .map-face';
 const MODAL = 'dialog[open], [aria-modal="true"]:not([hidden], [inert], [aria-hidden="true"])';
 const place = () =>
   tripShown()

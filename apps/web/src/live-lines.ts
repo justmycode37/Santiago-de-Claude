@@ -3,6 +3,8 @@ export interface TileLine {
   cls: string;
   tunnel: boolean;
   bridge: boolean;
+  /** Not on the ground, or steps. */
+  apart: boolean;
   pts: LngLat[];
 }
 type Seg = [ax: number, ay: number, bx: number, by: number, flags: number];
@@ -263,7 +265,7 @@ export function tileLines(
       );
     });
     if (name !== layer) return 1;
-    const tagKeys = [keys.indexOf('class'), keys.indexOf('brunnel')],
+    const tagKeys = ['class', 'brunnel', 'subclass', 'layer'].map((k) => keys.indexOf(k)),
       box: [number, number, number, number] = [0, 0, extent, extent];
     for (const [fs, fe] of feats) {
       let type = 0,
@@ -276,7 +278,12 @@ export function tileLines(
       });
       if (type !== 2 || !gp || !classes.has(String(tv[0] ?? ''))) continue;
       const [gs, ge] = gp as Pt2,
-        props = { cls: String(tv[0]), tunnel: tv[1] === 'tunnel', bridge: tv[1] === 'bridge' },
+        props = {
+          cls: String(tv[0]),
+          tunnel: tv[1] === 'tunnel',
+          bridge: tv[1] === 'bridge',
+          apart: !!tv[1] || tv[2] === 'steps' || !!Number(tv[3]),
+        },
         lines: Pt2[][] = [];
       for (let cx = 0, cy = 0, cur = [] as Pt2[], c = (pos = gs); pos < ge; )
         if (((c = varint()) & 7) !== 7)

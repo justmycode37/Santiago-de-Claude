@@ -6,7 +6,7 @@ import { popup } from '../../app/state.ts';
 import { inWords } from '../../app/journey-steps.ts';
 import { transit } from '../../app/transit.ts';
 import { MAP_LAYERS, type MapGroupKey } from '../../map-layers.ts';
-import { mapOn, type ExtensionContext } from '../host.ts';
+import type { ExtensionContext } from '../host.ts';
 const GROUPS: MapGroupKey[] = MAP_LAYERS.GROUPS.map((g) => g.key).filter((k) => k !== 'events');
 let viewReq = 0,
   shown = '';
@@ -15,11 +15,10 @@ async function showPlacesIfNeeded() {
   const id = ++viewReq,
     groups = placeGroupsShown();
   if (!groups.length) return hidePlaces();
-  if (map.getZoom() < OVERLAY_MIN_ZOOM - 0.5) return;
-  const b = map.getBounds(),
-    w = (b.getEast() - b.getWest()) / 4,
-    h = (b.getNorth() - b.getSouth()) / 4;
-  const keys = await loadBox([b.getWest() - w, b.getSouth() - h, b.getEast() + w, b.getNorth() + h]);
+  if (map.zoom < OVERLAY_MIN_ZOOM - 0.5) return;
+  const [w, s, e, n] = map.bounds,
+    [x, y] = [(e - w) / 4, (n - s) / 4];
+  const keys = await loadBox([w - x, s - y, e + x, n + y]);
   if (id !== viewReq) return;
   const tiles = keys.filter(tileLoaded),
     sig = [...tiles, ...groups].join();
@@ -51,7 +50,7 @@ function updatePlaces() {
 }
 export function activate(ctx: ExtensionContext): void {
   ctx.contribute('map.overlays', { id: 'places', label: 'Places', groups: GROUPS, update: updatePlaces });
-  mapOn(ctx, map, [['moveend', () => void showPlacesIfNeeded()]]);
+  ctx.onDispose(map.hear('rests', () => void showPlacesIfNeeded()));
   ctx.onDispose(() => {
     viewReq++;
     hidePlaces();

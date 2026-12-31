@@ -101,11 +101,10 @@ function placeResult(row: MapPlaceRow, km: number): SearchResult {
   };
 }
 function searchFrame() {
-  const bounds = map.getBounds();
   return flow<{ point: LngLat; radiusKm: number }>({
     origin: {
-      center: map.getCenter().toArray(),
-      view: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()],
+      center: map.center,
+      view: map.bounds,
       start: searchState.tripStart?.lngLat,
       gps: gpsOn() ? userLngLat : null,
       destination: searchState.field === 'to',
@@ -122,7 +121,6 @@ export function searchPlaces(text: string, many?: boolean): PlaceMatches {
   const { plain, whole, cats: matches } = mapQuery(text);
   if (!plain.length) return { kinds: [], names: [], toilets: false };
   // The index supplies only candidate records. Rust applies eligibility and distance limits.
-  const bounds = many ? map.getBounds() : null;
   const wanted = new Set(matches);
   const rows: MapPlaceRow[] = [];
   const candidates = [];
@@ -136,7 +134,7 @@ export function searchPlaces(text: string, many?: boolean): PlaceMatches {
   const out = flow<{ kinds: Hit[]; names: Hit[]; toilets: boolean }>({
     tiles: {
       from: searchOrigin(),
-      view: bounds && [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()],
+      view: many ? map.bounds : null,
       plain,
       whole,
       cats: matches,
@@ -334,7 +332,7 @@ export async function searchKante(text: string): Promise<SearchResult[] | null> 
 }
 export function searchPlacesOnline(text: string, bbox?: PlaceBbox): Promise<PlaceSearchAnswer | null> {
   if (!PlaceSearch || !rulesNow()) return Promise.resolve(null);
-  const center = map.getCenter().toArray(),
+  const center = map.center,
     frame = searchFrame();
   return PlaceSearch.search(text, {
     center,
@@ -408,7 +406,7 @@ export async function search(text: string) {
   ahead.asks = 0;
   if (filled.field === field && !onStreet(text, filled.street)) filled.field = null;
   const remoteText = remoteFor(text, field),
-    center = map.getCenter().toArray();
+    center = map.center;
   let online: PlaceSearchAnswer | null = null,
     kante: SearchResult[] | null = null,
     local: PlaceMatches,

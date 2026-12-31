@@ -2,7 +2,8 @@
 // MapLibre's land has no holes. First the pieces of it that lie over something dug (`lids`), as far as they are seen, are marked in the stencil;
 // then the depth there is set to the farthest; then what lies below is drawn as if there were no land. Three small draws a square, no picture of its own.
 import type * as maplibregl from 'maplibre-gl';
-import { CHECK_STYLES, map } from './map.ts';
+import { CHECK_STYLES } from './map.ts';
+import { overlay as map } from './overlay.ts';
 import { drawnLand, drawnLandVersion } from './terrain.ts';
 import { digsWays } from './vehicle-3d.ts';
 import { ROUTE, transitView } from './journey-map.ts';

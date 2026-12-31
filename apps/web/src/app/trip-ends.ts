@@ -1,5 +1,5 @@
 // Trip origin/via/destination fields, search lifecycle, following transitions, time picker, and wake lock.
-import { map } from './map.ts';
+import { LIES, map } from './map.ts';
 import { setMenu } from './overlays.ts';
 import { fixTime, hereLately, onceHere, userLngLat } from './location.ts';
 import {
@@ -356,7 +356,7 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
       ? startJourney(journey.dest, true)
       : r &&
         fly &&
-        map.flyTo({ center: r.lngLat, zoom: Math.max(map.getZoom(), 15), bearing: 0, pitch: 0, speed: 1.4 }),
+        map.fly({ center: r.lngLat, zoom: Math.max(map.zoom, 15), bearing: 0, pitch: LIES }),
     true
   );
 }
@@ -568,7 +568,7 @@ function swapNow() {
     here = hereLately(),
     was = keptOrigin(journey.origin);
   if (!a && b && !was && !here) return (endJourney(true), setStart(b), inputs.to.focus());
-  const o = planOrigin(b && was, null, here, () => map.getCenter().toArray(), fixTime());
+  const o = planOrigin(b && was, null, here, () => map.center, fixTime());
   const dest = a || { title: o.label, subtitle: '', kind: 'address', origin: 'pin', lngLat: o.ll };
   if (sameEnds(dest, b)) return void refuseSame('to');
   syncStartPoint(b || null);
@@ -743,14 +743,9 @@ export function start() {
   });
   on(viaStay, 'change', () => journey.via && setVia({ ...journey.via, stayS: +viaStay.value }));
   const dismissUi = () => (blurSearch(), setMenu(false));
-  for (const [ev, fn] of [
-    ['movestart', (e: { originalEvent?: unknown }) => (userMove = !!e.originalEvent) && dismissUi()],
-    [
-      'moveend',
-      () => userMove && (pins || (searchState.category && !searchState.category.enter)) && (areaChip.hidden = false),
-    ],
-    ['mousedown', dismissUi],
-    ['touchstart', dismissUi],
-  ] as const)
-    map.on(ev as never, fn as never);
+  map.hear('starts', ({ hand }) => (userMove = !!hand) && dismissUi());
+  map.hear('rests', () => {
+    if (userMove && (pins || (searchState.category && !searchState.category.enter))) areaChip.hidden = false;
+  });
+  on(map.face, 'pointerdown', dismissUi);
 }

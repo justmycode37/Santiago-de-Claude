@@ -151,15 +151,12 @@ interface HillPath extends Footpath {
   floors?: unknown[];
 }
 type Hill = 'up' | 'down';
-export function hillStart(
-  path: HillPath,
-  height: (p: LngLat) => number,
-  streets: () => StreetSegment[],
-): HillCue | null {
+/** Where the land is to be read, and near which streets; none: such a way has no hill to speak of. */
+export function hillPlan(path: HillPath): { points: LngLat[]; checks: LngLat[]; bounds: [LngLat, LngLat] } | null {
   const ask = rulesNow(),
     { coords, levels, approxTo, approxFrom, facts } = path;
   if (!ask || !facts) return null;
-  const plan = ask<{ points: LngLat[]; checks: LngLat[]; bounds: [LngLat, LngLat] } | null>('slope', {
+  return ask('slope', {
     sample: {
       coords,
       levels,
@@ -171,17 +168,14 @@ export function hillStart(
       floors: !!path.floors?.length,
     },
   });
-  if (!plan) return null;
-  const rise = ask<Hill | null>('slope', { rise: plan.points.map((p) => height(p)) });
+}
+/** @param heights of its points
+ * @param streets near it */
+export function hillStart(path: HillPath, heights: number[], streets: StreetSegment[]): HillCue | null {
+  const ask = rulesNow(),
+    plan = hillPlan(path),
+    rise = plan && ask!<Hill | null>('slope', { rise: heights });
   if (!rise) return null;
-  const [[w, s], [e, n]] = plan.bounds,
-    nearby = streets().filter(
-      ({ a, b }) =>
-        Math.min(a[0], b[0]) <= e &&
-        Math.max(a[0], b[0]) >= w &&
-        Math.min(a[1], b[1]) <= n &&
-        Math.max(a[1], b[1]) >= s,
-    ),
-    cue = ask<Hill | null>('slope', { cue: { rise, checks: plan.checks, streets: nearby } });
+  const cue = ask!<Hill | null>('slope', { cue: { rise, checks: plan.checks, streets } });
   return cue === 'up' ? 'Walk uphill' : cue === 'down' ? 'Walk downhill' : null;
 }

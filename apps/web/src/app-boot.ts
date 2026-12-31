@@ -76,7 +76,7 @@ function startMapControls() {
     vehicleFollow.stopFollowing(),
     // (under way the map goes along with the trip: follow-cam.ts)
     document.body.classList.contains('following')
-      ? void map.flyTo({ center: ll, zoom: Math.max(map.getZoom(), 16), padding: pill.mapPadding(), speed: 1.4 })
+      ? void map.fly({ center: ll, zoom: Math.max(map.zoom, 16), room: pill.mapPadding() })
       : hereFollow.begin(ll)
   );
   const centreIfIn = () => ((here) => !!here && !location.isOutside() && (centreOn(here), true))(location.hereNow());
@@ -370,7 +370,7 @@ export function bootApp(look13: boolean, swNewer = false) {
                   .then(() =>
                     ((u) =>
                       platforms
-                        .openNearestBoard(u || (map.getCenter().toArray() as [number, number]))
+                        .openNearestBoard(u || map.center)
                         .then(
                           (ok) =>
                             !ok &&

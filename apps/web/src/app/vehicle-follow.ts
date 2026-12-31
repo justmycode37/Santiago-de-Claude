@@ -47,7 +47,7 @@ type Said = (string | { name: string })[];
 /** Until it is seen in the middle, and how far ahead of it the camera, which comes a little after, is sent: ms. */
 const ARRIVES = 900,
   AHEAD = 210;
-const OURS = { vehicleFollow: true },
+const OURS = 'vehicle',
   cam = {
     first: true,
     nextAt: 0,
@@ -190,7 +190,7 @@ export function closeLine() {
   if (!lineSess) return;
   lineSess = null;
   clearInterval(lineTimer);
-  for (const fn of [stopFollowing, () => vehLine(null), renderCard, dropPadding]) fn();
+  for (const fn of [stopFollowing, () => vehLine(null), renderCard, dropRoom]) fn();
 }
 const followVehicle = (v: {
   tripId: string;

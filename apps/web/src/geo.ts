@@ -44,6 +44,7 @@ export const distKm = (a: Ll, b: Ll) =>
   );
 export const boxAround = (p: Ll, half: number): [w: number, s: number, e: number, n: number] =>
   ((dx, dy) => [p[0] - dx, p[1] - dy, p[0] + dx, p[1] + dy])(half / kxAt(p[1]), half / M_PER_DEG);
+export const inBox = (p: Ll, [w, s, e, n]: readonly number[]) => p[0] >= w && p[0] <= e && p[1] >= s && p[1] <= n;
 export const localFrame = (origin: Ll, lngM = M_PER_DEG, latM = M_PER_DEG): Frame =>
   ((o: [number, number], kx: number) => ({
     origin: o,

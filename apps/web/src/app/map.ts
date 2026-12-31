@@ -13,6 +13,8 @@ export { CH_BOUNDS, LAST_LOCATION_KEY };
 
 const SAVED_LOC = LAST_LOCATION_KEY.get(),
   [lon, lat] = SAVED_LOC || FALLBACK;
+/** The word of a movement in which the map only finds its rest: who follows somebody goes on. */
+export const SETTLES = 'settles';
 export const openedOnFallback = !SAVED_LOC;
 declare const __CHECK_STYLES__: boolean | undefined;
 export const CHECK_STYLES = typeof __CHECK_STYLES__ === 'boolean' && __CHECK_STYLES__;

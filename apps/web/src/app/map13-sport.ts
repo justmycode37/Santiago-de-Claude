@@ -1,10 +1,11 @@
-// The ski and bike add-ons on the new look's map (?look=13), as the iPhone's SportMapLayer has them: their places are the small white signs of all places, from near and
-// never one over the other; a street of a bike area is there only while the add-on's own sheet is open; and all of it steps back while a journey or a way of its own lies over it.
-import type { LayerSpecification } from 'maplibre-gl';
-import { NAMES } from './map13-ground.ts';
+// The ski and bike add-ons on the map, as the iPhone's SportMapLayer has them: their places are the small white signs of all places, from near and never one
+// over the other; a street of a bike area is there only while the add-on's own sheet is open; and all of it steps back while a journey or a way of its own
+// lies over it.
+import { ink, type Shape, type Sign } from './shapes.ts';
 export type SportOver = 'nothing' | 'journey' | 'way';
 const PLACES = 13.2,
   NAMED = 14,
+  FROM = 10,
   GLYPH: Record<string, string> = {
     restaurant: 'fork',
     cafe: 'cup',
@@ -17,17 +18,108 @@ const PLACES = 13.2,
   };
 /** Whose sign stays where two would lie on each other: what there is one of before what there are many of. */
 const FIRST = ['bicycle', 'bicycle_rental', 'bicycle_repair_station', 'alpine_hut', 'restaurant', 'cafe'];
-export const placeProps13 = (kind: string) => ({
-  gl: GLYPH[kind] ?? 'bag',
-  o: (FIRST.indexOf(kind) + 1 || FIRST.length + 1) - 1,
+export const placeSign = (kind: string) => ({
+  glyph: GLYPH[kind] ?? 'bag',
+  order: (FIRST.indexOf(kind) + 1 || FIRST.length + 1) - 1,
 });
 /** Part of a bike area for getting about only: a street, a farm track. A trail is a path, or has a grade or a name that says so. */
 export const isStreet = (t: { k?: string; d?: number; n?: string; r?: string }) =>
   t.d === undefined &&
   !['', 'path', 'bridleway'].includes(t.k ?? '') &&
   !/trail|flow|downhill|pumptrack|bikepark/i.test(t.n || t.r || '');
-const by = (z: number, a: unknown, z1: number, b: unknown) => ['interpolate', ['linear'], ['zoom'], z, a, z1, b],
-  street = (yes: unknown, no: unknown) => ['case', ['==', ['get', 's'], 1], yes, no];
+
+/** A run or a trail. */
+export interface SportWay {
+  line: LngLat[];
+  name: string;
+  /** #rrggbb */
+  colour: string;
+  /** Hard ones are dashed; those without a grade are thin, and streets thinner still. */
+  look: 'plain' | 'hard' | 'thin' | 'street';
+}
+/** How strong each part is; `open`: its own sheet is. */
+export function sportStrength(over: SportOver, open: boolean) {
+  const now = over === 'journey' && open ? 'nothing' : over,
+    lines = { nothing: 1, journey: 0.35, way: 0.25 }[now],
+    signs = now === 'nothing' ? 1 : 0.45,
+    names = now === 'nothing';
+  return {
+    lines,
+    streets: open ? 0.5 * lines : 0,
+    signs,
+    placeNames: now !== 'journey',
+    names,
+    areas: now === 'way' ? 0 : signs,
+  };
+}
+export type Strength = ReturnType<typeof sportStrength>;
+const between = (near: number, far: number): [number, number][] => [
+  [10, far],
+  [15, near],
+];
+export const sportInk = (dark: boolean) => (dark ? '#D1D1D6' : '#2C2C2E');
+export function sportLines(ways: SportWay[], strong: Strength): Shape[] {
+  const looks = {
+    street: { width: between(1, 0.5), alpha: strong.streets, order: 0 },
+    thin: { width: between(2, 0.6), alpha: 0.8 * strong.lines, order: 0 },
+    plain: { width: between(4, 1.2), alpha: strong.lines, order: 1 },
+    hard: { width: between(4, 1.2), alpha: strong.lines, order: 2, dash: [2, 1.2], butt: true },
+  };
+  // (many lines of one look are one shape)
+  const kinds = new Map<string, { look: SportWay['look']; colour: string; lines: LngLat[][] }>();
+  for (const { look, colour, line } of ways) {
+    const key = look + colour,
+      kind = kinds.get(key) ?? { look, colour, lines: [] };
+    kind.lines.push(line);
+    kinds.set(key, kind);
+  }
+  return [...kinds.values()].flatMap(({ look, colour, lines }): Shape[] => {
+    const { alpha, ...how } = looks[look];
+    return alpha ? [{ ...how, lines, stroke: ink(colour, alpha), zooms: [FROM, 99] }] : [];
+  });
+}
+export const liftShape = (line: LngLat[], closed: boolean, strong: Strength, dark: boolean, tap: unknown): Shape => ({
+  lines: [line],
+  stroke: ink(dark ? '#8E8E8E' : '#767676', strong.lines * (closed ? 0.3 : 1)),
+  width: between(2, 0.8),
+  butt: true,
+  zooms: [FROM, 99],
+  order: 3,
+  tap,
+});
+export const lineName = (name: string, along: LngLat[]): Sign => ({ name, along, named: NAMED, zooms: [NAMED, 99] });
+export const placeAt = (id: string, at: LngLat, name: string, kind: string, strong: Strength): Sign => ({
+  ...placeSign(kind),
+  id,
+  at,
+  name: strong.placeNames ? name : '',
+  named: NAMED,
+  zooms: [PLACES, 99],
+  alpha: strong.signs,
+});
+/** A leg of a way across the area: `kind` of the leg, or that it is another way than the one chosen. */
+export function routeShapes(line: LngLat[], kind: string, colour: string, dark: boolean, other?: unknown): Shape[] {
+  const at = { lines: [line] };
+  if (other !== undefined)
+    return [{ ...at, stroke: ink(dark ? '#8e8e93' : '#9a9aa0', 0.8), width: between(8, 4), order: 4, tap: other }];
+  return [
+    { ...at, stroke: ink(dark ? '#0B0D10' : '#FFFFFF'), width: between(10, 5.5), order: 5 },
+    kind === 'lift'
+      ? { ...at, stroke: ink(sportInk(dark)), width: between(5, 2.5), order: 6, dash: [1.5, 1], butt: true }
+      : { ...at, stroke: ink(kind === 'walk' ? '#8e8e93' : colour), width: between(5, 2.5), order: 6 },
+  ];
+}
+export const routeEnd = (dot: LngLat, dark: boolean): Shape => ({
+  dot,
+  radius: [
+    [10, 5],
+    [16, 8],
+  ],
+  fill: ink(dark ? '#F2F3F5' : '#14161A'),
+  stroke: ink(dark ? '#1c1c1e' : '#ffffff'),
+  width: 2.5,
+  order: 7,
+});
 /** From afar an area is one sign with its name: the larger ones first, and none nearer than `gap` points to another (SportAreas.signs). In steps of half a zoom, or they would come and go all the time. */
 export function areaSigns13<A extends { id: string; b: readonly [number, number, number, number] }>(
   areas: readonly A[],
@@ -46,94 +138,7 @@ export function areaSigns13<A extends { id: string; b: readonly [number, number,
       return taken.some((t) => Math.hypot(t[0] - p[0], t[1] - p[1]) < gap) ? [] : (taken.push(p), [{ area, at }]);
     });
 }
-export const AREAS13 = { from: 8.5, to: 12.5 };
-export function sportLayers13(id: string, layers: LayerSpecification[], dark: boolean): LayerSpecification[] {
-  const areas = {
-    id: `${id}-area-signs`,
-    type: 'symbol',
-    source: `${id}-areas`,
-    minzoom: AREAS13.from,
-    maxzoom: AREAS13.to,
-    layout: {
-      'icon-image': `area|${id}|${dark ? 'dark' : 'light'}`,
-      'icon-padding': 0,
-      'symbol-sort-key': ['get', 'o'],
-      'text-field': ['get', 'n'],
-      'text-font': NAMES.medium,
-      'text-size': 12,
-      'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
-      'text-radial-offset': 1.4,
-      'text-justify': 'auto',
-      'text-max-width': 110 / 12,
-      'text-optional': true,
-    },
-  };
-  const ink = dark ? '#D1D1D6' : '#2C2C2E',
-    text = { 'text-color': ink, 'text-halo-color': dark ? '#151515' : '#FFFFFF', 'text-halo-width': 1.5 };
-  return [
-    ...layers.flatMap((l): LayerSpecification[] => {
-      const as = (o: object) => [{ ...l, ...o } as LayerSpecification];
-      switch (l.id) {
-        case `${id}-place-names`:
-          return []; // (each is with its sign)
-        case `${id}-places`:
-          return [
-            {
-              id: l.id,
-              type: 'symbol',
-              source: id,
-              minzoom: PLACES,
-              filter: ['==', ['get', 't'], 'h'],
-              layout: {
-                'icon-image': ['concat', 'pl|', ['get', 'gl'], `|x|${dark ? 'dark' : 'light'}`],
-                'icon-padding': 0,
-                'symbol-sort-key': ['get', 'o'],
-                'text-field': ['step', ['zoom'], '', NAMED, ['get', 'n']],
-                'text-font': NAMES.medium,
-                'text-size': 12,
-                'text-anchor': 'top',
-                'text-offset': [0, 1.05],
-                'text-max-width': 9,
-                'text-optional': true,
-              },
-              paint: text,
-            } as LayerSpecification,
-          ];
-        case `${id}-lifts`:
-          return as({ paint: { ...l.paint, 'line-color': dark ? '#8E8E8E' : '#767676' } });
-        case `${id}-roads`:
-          return as({ paint: { ...l.paint, 'line-width': by(10, street(0.5, 0.6), 15, street(1, 2)) } });
-        case `${id}-line-names`:
-          return as({
-            filter: ['all', ['!=', ['get', 't'], 'h'], ['!=', ['get', 's'], 1]],
-            layout: { ...l.layout, 'text-font': NAMES.medium },
-            paint: text,
-          });
-        default:
-          return [l];
-      }
-    }),
-    { ...areas, paint: text } as LayerSpecification,
-  ];
-}
-/** How strong each of its layers is; `open`: its own sheet is. */
-export function sportStrength(
-  id: string,
-  over: SportOver,
-  open: boolean,
-): [layer: string, prop: string, value: unknown][] {
-  const now = over === 'journey' && open ? 'nothing' : over,
-    lines = { nothing: 1, journey: 0.35, way: 0.25 }[now],
-    signs = now === 'nothing' ? 1 : 0.45,
-    names = now === 'nothing' ? 1 : 0;
-  return [
-    [`${id}-roads`, 'line-opacity', street(open ? 0.5 * lines : 0, 0.8 * lines)],
-    [`${id}-places`, 'icon-opacity', by(PLACES, 0, PLACES + 0.3, signs)],
-    [`${id}-places`, 'text-opacity', now === 'journey' ? 0 : signs],
-    [`${id}-line-names`, 'text-opacity', names],
-    [`${id}-area-signs`, 'icon-opacity', now === 'way' ? 0 : signs],
-    [`${id}-area-signs`, 'text-opacity', names],
-    ...['trails', 'trails-hard', 'pistes'].map((k): [string, string, unknown] => [`${id}-${k}`, 'line-opacity', lines]),
-    [`${id}-lifts`, 'line-opacity', id === 'ski' ? ['*', lines, ['case', ['get', 'x'], 0.3, 1]] : lines],
-  ];
-}
+export const AREAS13: { from: number; to: number } = { from: 8.5, to: 12.5 };
+/** Down a slope, bent forward, a pole behind. */
+export const SKIER =
+  '<path d="M2.5 15.5L20.5 21.8M12.4 9L8 11.4L12.6 14.2L10.6 18.2M12.4 9L15.4 11.6L19 11.6M8 11.4L3.4 9.6"/><circle cx="14.8" cy="4.2" r="1.6"/>';

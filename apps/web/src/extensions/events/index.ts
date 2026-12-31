@@ -1,10 +1,10 @@
-import * as maplibregl from 'maplibre-gl';
 import { h } from '../../app/sheet.ts';
 import { onPosition, onPositionError, requestPosition } from '../../app/location.ts';
 import { blurSearch, showDestinationJourney } from '../../app/trip-ends.ts';
-import { hashId, mapOn, section, switchRow, type ExtensionContext } from '../host.ts';
+import { hashId, section, switchRow, type ExtensionContext } from '../host.ts';
 import type { Layer } from '../../layers.ts';
-import { map } from '../../app/map.ts';
+import { MOST_ZOOM, map, type Point } from '../../app/map.ts';
+import { Mark } from '../../map-engine/marks.ts';
 import { overlayGroups, OVERLAY_MIN_ZOOM, setMenu } from '../../app/overlays.ts';
 import { journey, searchState } from '../../app/state.ts';
 import { SETTINGS } from '../../settings.ts';
@@ -416,9 +416,9 @@ const CATEGORY_CARDS = 6,
   NEWCOMER_TAGS = ['newcomers', 'language'];
 const SUPPORT_TAGS = ['newcomers', 'language', 'free-food', 'blind-low-vision', 'deaf', 'wheelchair', 'adaptive-sport'];
 export const EVENT_MIN_ZOOM = OVERLAY_MIN_ZOOM,
-  eventMarkers = new Map<string, maplibregl.Marker>();
+  eventMarkers = new Map<string, Mark>();
 interface EventVenue {
-  point: maplibregl.Point;
+  point: Point;
   coordinates: LngLat;
   features: EventFeature[];
   /** A card over it lies in the view. */
@@ -475,10 +475,10 @@ export function updateCards() {
     (picked && !catEvents) ||
     (!catEvents && !overlayGroups().includes('events')) ||
     (catEvents && journey.dest) ||
-    map.getZoom() < EVENT_MIN_ZOOM
+    map.zoom < EVENT_MIN_ZOOM
   )
     return clearCards();
-  const { clientWidth, clientHeight } = map.getContainer(),
+  const { width, height } = map,
     topUi = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0;
   const venues = new Map<string, EventVenue>(),
     features = catEvents
@@ -489,24 +489,24 @@ export function updateCards() {
       key = coords.join(',');
     let venue = venues.get(key);
     if (!venue) {
-      const point = map.project(coords),
+      const point = map.spot(coords),
         { x, y } = point;
-      if (x < 0 || x > clientWidth || y < 0 || y > clientHeight + 186) continue;
-      const card = x >= CARD.side && x <= clientWidth - CARD.side && y >= topUi + 70;
+      if (x < 0 || x > width || y < 0 || y > height + 186) continue;
+      const card = x >= CARD.side && x <= width - CARD.side && y >= topUi + 70;
       venues.set(key, (venue = { point, coordinates: coords, features: [], card }));
     }
     venue.features.push(f);
   }
   const candidates = [...venues.values()],
     shown: EventVenue[] = [],
-    next = new Map<string, maplibregl.Marker>();
+    next = new Map<string, Mark>();
   candidates.forEach((v) => v.features.sort(compareEvents));
   candidates.sort((a, b) => compareEvents(a.features[0], b.features[0]));
   const without: EventVenue[] = [];
   for (const v of candidates) {
     const overlap = shown.find((o) => Math.abs(o.point.x - v.point.x) < 158 && Math.abs(o.point.y - v.point.y) < 202);
     if (v.card && !overlap && (!catEvents || shown.length < CATEGORY_CARDS)) shown.push(v);
-    else if (v.card && overlap && map.getZoom() >= map.getMaxZoom() - 0.01) overlap.features.push(...v.features);
+    else if (v.card && overlap && map.zoom >= MOST_ZOOM - 0.01) overlap.features.push(...v.features);
     else without.push(v);
   }
   for (const v of shown) {
@@ -514,22 +514,20 @@ export function updateCards() {
     next.set(
       key,
       eventMarkers.get(key) ??
-        new maplibregl.Marker({ element: makeVenueCard(v.features), anchor: 'bottom' })
-          .setLngLat(v.coordinates)
-          .addTo(map),
+        new Mark(makeVenueCard(v.features), 'foot').show(map, v.coordinates),
     );
     eventMarkers.delete(key);
   }
   eventMarkers.forEach((m) => m.remove());
   eventMarkers.clear();
   next.forEach((m, k) => eventMarkers.set(k, m));
-  const cards = [...next.values()].map((m) => ({ at: m.getLngLat(), up: m.getElement().offsetHeight }));
+  const cards = [...next.values()].map((m) => ({ at: m.at, up: m.element.offsetHeight }));
   keepNamesClear(
     'events',
     cards.length
       ? () =>
           cards.map(({ at, up }) => {
-            const { x, y } = map.project(at);
+            const { x, y } = map.spot(at);
             return [x - CARD.side, y - up, x + CARD.side, y];
           })
       : null,
@@ -584,7 +582,7 @@ const languageCourses: EventCategory = eventCategory({
       .map((f): [EventFeature, number] => [f, distKm(from, f.geometry.coordinates)])
       .sort((a, b) => a[1] - b[1]);
     if (!near.length) return void showToast(`No ${languageCourses.label.toLowerCase()} found.`);
-    map.flyTo({ center: near[0][0].geometry.coordinates, zoom: Math.max(map.getZoom(), 14), speed: 1.4 });
+    map.fly({ center: near[0][0].geometry.coordinates, zoom: Math.max(map.zoom, 14) });
   },
 });
 const ROWS = [
@@ -614,16 +612,9 @@ export function activate(ctx: ExtensionContext): void {
   EVENTS.reset();
   mountEventPage(ctx);
   ctx.contribute('map.overlays', { id: 'events', label: 'Events', groups: ['events'], update: updateCards });
-  mapOn(ctx, map, [
-    ['moveend', updateCards],
-    [
-      'zoom',
-      () => {
-        if (eventMarkers.size && map.getZoom() < EVENT_MIN_ZOOM) updateCards();
-      },
-    ],
-    ['resize', updateCards],
-  ]);
+  ctx.onDispose(map.hear('rests', updateCards));
+  ctx.onDispose(map.hear('resized', updateCards));
+  ctx.onDispose(map.hear('moves', () => eventMarkers.size && map.zoom < EVENT_MIN_ZOOM && updateCards()));
   ctx.onDispose(() => (clearCards(), searchState.category === languageCourses && exitCategory()));
   ctx.contribute('search.categories', languageCourses);
   ctx.contribute('settings.parts', {

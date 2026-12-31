@@ -10,7 +10,7 @@ import { nowMs } from '../now.ts';
 import { distM } from '../geo.ts';
 import { fmtDist, type Detent } from '../util.ts';
 import { SAVED_PLACES } from '../saved-places.ts';
-import { map } from './map.ts';
+import { LIES, NO_ROOM, SETTLES, map } from './map.ts';
 import { homeView } from './state.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { PLATFORMS, nearestStops, openBoardById, startPlatforms } from './platforms.ts';
@@ -180,8 +180,8 @@ export function start() {
   async function refresh(force = false, target?: LngLat) {
     if (!rulesNow() && !(await loadRules().catch(() => null))) return;
     if (!active()) return pause();
-    if (!target && map.isMoving()) return;
-    const ll = target ?? (map.getCenter().toArray() as LngLat),
+    if (!target && map.moves) return;
+    const ll = target ?? (map.center),
       distance = S.anchor ? distM(S.anchor, ll) : undefined;
     const request = flow.start({ force, distance, timetable: timetable() });
     if (!request) return (draw(), schedule());
@@ -236,14 +236,14 @@ export function start() {
     if (!side && S.detent === 'mid' && pos.mid === pos.full) S.detent = 'full';
     const bottom = innerHeight - pos[S.detent],
       pad = { top: 0, left: side ? 444 : 0, right: 0, bottom: side ? 0 : bottom },
-      prev = map.getPadding();
+      prev = map.room;
     saved.inert = list.inert = !side && S.detent === 'low';
     wrap.dataset.detent = side ? 'full' : S.detent;
     grip.setAttribute('aria-expanded', String(S.detent === 'full'));
     grip.setAttribute('aria-label', S.detent === 'full' ? 'Show more of the map' : 'Show nearby departures');
     side ? (wrap.style.transform = '') : (enter ? enterSheet : moveSheet)(wrap, pos[S.detent] - S.fullTop);
     body.style.setProperty('--home-bottom', `${bottom}px`);
-    if (prev.bottom !== pad.bottom || prev.left !== pad.left) map.setPadding(pad);
+    if (prev.bottom !== pad.bottom || prev.left !== pad.left) map.go({ room: pad });
   }
   const settle = (d: Detent) => (
     d !== S.detent && (list.scrollTop = 0),
@@ -288,30 +288,29 @@ export function start() {
         : undefined;
       homeView.returning = false;
       if (center)
-        map.flyTo({
+        map.fly({
           center,
           zoom: S.previous?.zoom ?? 15,
           bearing: S.previous?.bearing ?? 0,
-          pitch: S.previous?.pitch ?? 0,
-          duration: 550,
-        });
+          pitch: S.previous?.pitch ?? LIES,
+        }, 550);
       void refresh(false, center);
     } else {
       pause();
-      const center = map.getCenter().toArray() as LngLat,
-        pad = map.getPadding();
+      const center = map.center,
+        pad = map.room;
       S.previous = {
         center,
-        zoom: map.getZoom(),
-        bearing: map.getBearing(),
-        pitch: map.getPitch(),
+        zoom: map.zoom,
+        bearing: map.bearing,
+        pitch: map.pitch,
         nearMe: !!userLngLat && distM(center, userLngLat) < 100,
       };
       motion.reset();
       wrap.style.transform = wrap.style.transition = '';
       delete wrap.dataset.detent;
       if (pad.left === 444 || pad.bottom === parseFloat(body.style.getPropertyValue('--home-bottom')))
-        map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }, { vehicleFollow: true });
+        map.go({ room: NO_ROOM }, 0, SETTLES);
     }
     layoutTop();
   }
@@ -326,7 +325,7 @@ export function start() {
   ).forEach(([el, a]) => observer.observe(el, { attributes: true, attributeFilter: [a] }));
   new ResizeObserver(() => fit()).observe(wrap);
   addEventListener('resize', () => (sync(), fit()));
-  map.on('moveend', queue);
+  map.hear('rests', queue);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       pause();

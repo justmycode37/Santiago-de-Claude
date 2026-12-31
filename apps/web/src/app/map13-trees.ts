@@ -1,7 +1,8 @@
 // The new look's trees (?look=13): each one swisstopo's laser scan has found, as tall as it is, a soft figure as if of clay, with a soft shade round its foot; after the
 // iPhone's TreePart and TreeShader. Near by only, and less far where pictures come too slowly (map13-pace.ts). See docs/look-13.md.
 import type * as maplibregl from 'maplibre-gl';
-import { CHECK_STYLES, map } from './map.ts';
+import { CHECK_STYLES } from './map.ts';
+import { overlay as map } from './overlay.ts';
 import { drawnLand, drawnLandVersion } from './terrain.ts';
 import {
   LOOKS,

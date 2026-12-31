@@ -33,7 +33,7 @@ export function start(host: HTMLElement) {
   if (SEEN.get()) return;
   whenMap((m) => {
     if (SEEN.get()) return;
-    const box = m.getCanvasContainer(),
+    const box = m.face,
       EVENTS = ['pointerdown', 'wheel'] as const;
     const first = (e: PointerEvent | WheelEvent) => {
       // (on a phone only over the map itself: beside a journey there is no room for it)

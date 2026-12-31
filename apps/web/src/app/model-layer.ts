@@ -1,7 +1,7 @@
 // The new look's real vehicles and landmarks (?look=13) as two WebGL layers of the map, with its depth: houses, roofs, bridges and land hide them pixel by pixel.
 // How they look and when which shape is drawn is the iPhone app's (apps/ios/docs/vehicles.md, landmarks.md; TrafficPart.swift, LandmarkPart.swift). See docs/models-3d.md.
 import type * as maplibregl from 'maplibre-gl';
-import { map } from './map.ts';
+import { overlay as map } from './overlay.ts';
 import { currentTheme } from '../theme.ts';
 import type { Bridge } from '../bridge-decks.ts';
 import { clamp, EQUATOR_M, mercX, mercY, pointAtKm } from '../geo.ts';

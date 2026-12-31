@@ -1,7 +1,7 @@
-import * as maplibregl from 'maplibre-gl';
 import { bindSheet, dismissSheet, enterSheet, h, moveSheet, restoreSheet } from './sheet.ts';
 import type { Detent } from '../util.ts';
 import { mk } from '../dom.ts';
+import { Mark } from '../map-engine/marks.ts';
 import { map } from './map.ts';
 import { KIND, inputs, type SearchIcon, type SearchResult } from './search.ts';
 import { areaChip, choosePlacePin, clearPlacePins, drawPlacePins, pointAtPlacePin } from './search-pins.ts';
@@ -83,7 +83,7 @@ const ps = {
   fullTop: 0,
   listState: null as { list: PlaceList; scroll: number } | null,
   current: null as SearchResult | null,
-  cardMarker: null as maplibregl.Marker | null,
+  cardMarker: null as Mark | null,
   cardExtra: null as { at: Text; nodes: HTMLElement[]; draw: () => HTMLElement[] } | null,
 };
 const wide = () => window.innerWidth >= 700,
@@ -231,7 +231,7 @@ export function showResults(list: PlaceList, fit = true): object {
   ps.listState = { list: { ...list, places }, scroll: 0 };
   drawPins(places, list.text);
   renderList(false);
-  if (fit && places.length && !places.slice(0, 5).some((r) => map.getBounds().contains(r.lngLat)))
+  if (fit && places.length && !places.slice(0, 5).some((r) => map.sees(r.lngLat)))
     requestAnimationFrame(() =>
       fitCoords(
         places.slice(0, 8).map((r) => r.lngLat),
@@ -334,26 +334,13 @@ function setSelected(r: SearchResult | null) {
     { type: 'button' },
   );
   on(b, 'click', (e) => (e.stopPropagation(), !wide() && ps.detent === 'low' && setDetent('mid')));
-  ps.cardMarker = new maplibregl.Marker({
-    element: h('div', 'ev-card place-card ps-mapcard', h('div', 'ev-inner', b)),
-    anchor: 'bottom',
-    offset: [0, -16],
-  })
-    .setLngLat(r.lngLat)
-    .addTo(map);
+  ps.cardMarker = new Mark(h('div', 'ev-card place-card ps-mapcard', h('div', 'ev-inner', b)), 'foot', 16).show(map, r.lngLat);
 }
 function reveal(ll: LngLat) {
   const pad = mapPadding(),
-    p = map.project(ll),
-    c = map.getContainer();
-  if (p.x > pad.left && p.x < c.clientWidth - pad.right && p.y > pad.top + 170 && p.y < c.clientHeight - pad.bottom)
-    return;
-  map.easeTo({
-    center: ll,
-    zoom: Math.max(map.getZoom(), 15.5),
-    padding: { ...pad, top: pad.top + 170 },
-    duration: 600,
-  });
+    p = map.spot(ll);
+  if (p.x > pad.left && p.x < map.width - pad.right && p.y > pad.top + 170 && p.y < map.height - pad.bottom) return;
+  map.go({ center: ll, zoom: Math.max(map.zoom, 15.5), room: { ...pad, top: pad.top + 170 } }, 600);
 }
 export async function showPlace(r: SearchResult, fromList = false) {
   openPanel(fromList ? undefined : r.title);

@@ -2,7 +2,7 @@
 // How they look, what makes way for what and where a finger hits them is in engine/rust/crates/map/src/transit.
 import { map, mapBox } from './map.ts';
 
-export type TransitKind = 'stop' | 'call' | 'search' | 'place' | 'event' | 'endpoint' | 'change' | 'zoom';
+export type TransitKind = 'stop' | 'call' | 'search' | 'place' | 'event' | 'endpoint' | 'change' | 'sign' | 'zoom';
 export interface TransitHit {
   kind: TransitKind;
   id: string;
@@ -41,8 +41,15 @@ export function openRides(): LngLat[][] | null {
 /** Whether the journey is looked at as a whole, so that the map steps back. */
 export const isQuiet = () => map.hit('transit.quiet', 0, 0) === 'true';
 
+/** Whose signs they are goes before the bar of their id (shapes.ts). */
+export const signTaps = new Map<string, (id: string, hit: TransitHit) => void>();
 /** What a tap opens, told by whoever sent the record. */
-export const transitTaps: Partial<Record<TransitKind, (hit: TransitHit) => void>> = {};
+export const transitTaps: Partial<Record<TransitKind, (hit: TransitHit) => void>> = {
+  sign: (hit) => {
+    const bar = hit.id.indexOf('/');
+    signTaps.get(hit.id.slice(0, bar))?.(hit.id.slice(bar + 1), hit);
+  },
+};
 
 const stops = { open: '', platform: '', hidden: [] as string[] };
 /** The open board's stop and platform, and the stops whose platforms stand open as a level of their station. */
