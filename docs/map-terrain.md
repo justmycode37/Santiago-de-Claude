@@ -8,6 +8,10 @@ each end, flat or tilted.
 
 On Android the shared engine draws all of this ([map-engine.md](map-engine.md)). The following sections describe the web renderer.
 
+The ground itself, its land and its relief are the map engine's ([map-engine.md](map-engine.md#land)). MapLibre lies
+over it as a clear surface with the 3D layers. It keeps a terrain of its own so that these stand on the land and hide
+behind it.
+
 ## Terrain and a fast tilt (`apps/web/src/app/terrain.ts`)
 
 - **Elevation:** [Mapterhorn](https://mapterhorn.com/attribution)'s open terrain tiles (Terrarium, WebP, 512 px). In
