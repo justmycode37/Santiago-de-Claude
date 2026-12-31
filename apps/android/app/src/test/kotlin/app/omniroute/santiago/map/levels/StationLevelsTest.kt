@@ -252,11 +252,11 @@ class StationLevelsTest {
         // The badge of the one that is followed says where it is.
         assertEquals(1.0, look(-1.0, track, marked = true).badge, 0.0)
 
-        // A bus on the street over the underpass, and one on the forecourt 17 m beside it, where the land is not open.
+        // A bus on the street over the underpass, and one on the forecourt well beside the opening and its soft edge.
         val street = XY(0.0, -20.0)
         assertTrue(look(0.0, street).standsHere)
         assertEquals(listOf(true), look(-1.0, street).hidden)
-        val forecourt = look(-1.0, XY(-20.0, -40.0))
+        val forecourt = look(-1.0, XY(-32.0, -46.0))
         assertEquals(1.0 to listOf(false), forecourt.badge to forecourt.hidden)
         // One on a street beside the station is not in it, however far the picture of its floors reaches. Each coach of
         // a train is there or not by itself.
