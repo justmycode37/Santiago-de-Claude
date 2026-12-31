@@ -1691,7 +1691,9 @@ private fun BoardingSection(state: StationViewState, b: BoardingCoaches, uic: St
                 ref == null -> trStation("This platform is not in the station's model: the train is not drawn.")
                 b.unplaced -> trStation("The coach order is known, not where the train stops on the platform.")
                 train == null ->
-                    trStation("The station's model has no sectors for this platform: the train is not drawn.")
+                    trStation(
+                        "The station's model has no sectors for this platform: where the train stands is approximate.",
+                    )
                 train.cars.isEmpty() -> trStation("Where the train stops on the platform is not known.")
                 train.offTrack -> trStation("Drawn along the sectors: the track is not in the model here.")
                 else ->

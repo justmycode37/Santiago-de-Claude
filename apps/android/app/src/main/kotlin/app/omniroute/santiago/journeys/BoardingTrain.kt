@@ -4,8 +4,13 @@ import app.omniroute.santiago.board.BoardDataSource
 import app.omniroute.santiago.board.KanteBoardDataSource
 import app.omniroute.santiago.board.hasOccupancyData
 import app.omniroute.santiago.board.isRailLine
+import app.omniroute.santiago.board.sectorList
 import app.omniroute.santiago.board.uicOf
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.StationWire
+import app.omniroute.santiago.stations.StationPoint
+import app.omniroute.santiago.stations.StationTrain
+import kante.v1.Mode
 import kante.v1.Occupancy
 import kante.v1.Quay
 
@@ -83,5 +88,36 @@ internal fun Part.Ride.boardingTrain(): BoardingTrain? {
         sectors = q.sectors,
         occupancy = call.takeIf { it.hasOccupancy() }?.occupancy?.takeIf(::hasOccupancyData),
         quay = q,
+    )
+}
+
+/** The vehicle of this ride in the 3D view of the station where you get on or, [arriving], off. */
+internal fun Part.Ride.inStation(arriving: Boolean): StationTrain.Ride? {
+    val leg = if (arriving) legs.last() else first
+    val quay = (if (arriving) leg.to else leg.from).quay
+    val kind =
+        when (leg.line.mode) {
+            Mode.MODE_RAIL -> "train"
+            Mode.MODE_TRAM -> "tram"
+            Mode.MODE_BUS -> "bus"
+            else -> return null
+        }
+    val hop = if (arriving) leg.intermediateCount else 0
+    val way =
+        StationWire.Ride(
+            arriving = arriving,
+            bearing = if (!arriving && leg.hasBearing()) leg.bearing.toDouble() else null,
+            geometry = leg.geometry,
+            path = leg.path,
+            rail = kind == "train",
+            straight = hop in leg.straightHopsList,
+        )
+    return StationTrain.Ride(
+        kind,
+        quayUic(quay).orEmpty(),
+        quay.label,
+        sectorList(quay.sectors),
+        at = if (quay.hasPos()) StationPoint.Coordinate(quay.pos.lat, quay.pos.lon) else null,
+        heading = StationWire.heading(way),
     )
 }

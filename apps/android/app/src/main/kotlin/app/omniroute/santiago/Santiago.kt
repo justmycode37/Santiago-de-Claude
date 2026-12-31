@@ -970,6 +970,7 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
         signText = sign,
         onSignConsumed = { sign = null },
         boarding = panel.boarding,
+        rides = panel.rides,
         recentSigns = recent,
         departures = board,
         hereAgeMs = fix?.ageMillis,

@@ -74,7 +74,7 @@ final class StationSceneController {
     var bodies: [SCNMaterial] = [], holograms: [SCNMaterial] = [], zones: [SCNMaterial] = []
     var cutaway = StationCutaway(), cutY = StationCutaway.never * 10
     var skins: [VehicleMesh.Skin: CGImage] = [:]
-    var trains: [StationVehicle] = [], ambient: [StationVehicle] = [], given = Set<StationTrain.Role>()
+    var trains: [StationVehicle] = [], ambient: [StationVehicle] = []
     let you = SCNNode(), accuracyDisc = SCNNode(), youArrow = SCNNode(), walker = SCNNode()
     lazy var car = StationLiftCar(look: look)
 
@@ -189,7 +189,7 @@ final class StationSceneController {
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0
         install(b)
-        ambient = StationVehicle.ambient(plan, given: given, shown: trains)
+        ambient = StationVehicle.ambient(plan, shown: trains)
         drawTraffic()
         drawWay()
         fixedLabels = StationLabels.fixed(plan, platform: platform)

@@ -150,7 +150,7 @@ class StationCoachAndFlyTest {
         val t = requireNotNull(StationTrain.layout(F, "1", partial, emptyList()))
         val locoCar = t.cars.first { it.coach?.kind == CoachKind.LOCO }
         val restCar = t.cars.first { it.coach?.kind == CoachKind.RESTAURANT }
-        assertEquals(StationTrain.LOCO_M, locoCar.s1 - locoCar.s0, 1e-6)
+        assertEquals(18.5, locoCar.s1 - locoCar.s0, 1e-6)
         assertTrue(locoCar.noseA && locoCar.noseB)
         assertFalse("dining car must not claim a driving cab", restCar.noseA || restCar.noseB)
 

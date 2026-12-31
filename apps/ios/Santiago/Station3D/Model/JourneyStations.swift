@@ -298,27 +298,6 @@ nonisolated struct JourneyStations: Sendable {
 
     // MARK: - Trains
 
-    /// The way along the first (or last) 40 m of a line, degrees from north.
-    static func bearing(_ line: [CLLocationCoordinate2D], atEnd: Bool, metres m: Double = 40) -> Double? {
-        let p = atEnd ? line.reversed() : line
-        guard let first = p.first else { return nil }
-        var to: CLLocationCoordinate2D?, run = 0.0
-        for (a, b) in zip(p, p.dropFirst()) {
-            let d = GuidanceMath.distance(a, b)
-            if d > 0, run + d >= m {
-                let k = (m - run) / d
-                to = .init(
-                    latitude: a.latitude + (b.latitude - a.latitude) * k,
-                    longitude: a.longitude + (b.longitude - a.longitude) * k
-                )
-                break
-            }
-            run += d; to = b
-        }
-        guard let to, GuidanceMath.distance(first, to) >= 1e-6 else { return nil }
-        return (LiveGeo.bearing(first, to) + (atEnd ? 180 : 0)).truncatingRemainder(dividingBy: 360)
-    }
-
     /// A ride as the coach planning knows it, without the walks at its ends.
     func ride(_ n: Int, _ role: StationTrain.Role) -> StationTrain? {
         guard let t = timeline, t.rides.indices.contains(n), let step = rideStep(n), let first = t.rides[n].legs.first,
@@ -327,24 +306,16 @@ nonisolated struct JourneyStations: Sendable {
         switch first.line
             .mode { case .rail: mode = .train; case .tram: mode = .tram; case .bus: mode = .bus; default: return nil }
         let bc = r.from, ac = r.to
-        var bh = first.straightHops.contains(0) ? nil : Self.bearing(Polyline.decode(first.path), atEnd: false)
-        var ah = last.straightHops.contains(UInt32(last.intermediate.count)) ? nil : Self.bearing(
-            Polyline.decode(last.path),
-            atEnd: true
-        )
-        if mode != .train {
-            func line(_ a: CLLocationCoordinate2D?, _ b: CLLocationCoordinate2D?) -> Double? {
-                a.flatMap { a in
-                    b.flatMap { a.isSame(as: $0) ? nil : LiveGeo.bearing(
-                        a,
-                        $0
-                    ) }
-                }
-            }
-            let g0 = Polyline.decode(first.geometry), g1 = Polyline.decode(last.geometry)
-            bh = bh ?? (first.hasBearing ? Double(first.bearing) : line(g0.first, g0.dropFirst().first))
-            ah = ah ?? line(g1.dropLast().last, g1.last)
+        /// The way it leaves (or arrives), degrees from north.
+        func heading(_ leg: Kante_V1_RideLeg, hop: Int, arriving: Bool) -> Double? {
+            StationWire.heading(.init(
+                arriving: arriving, bearing: !arriving && leg.hasBearing ? Double(leg.bearing) : nil,
+                geometry: leg.geometry, path: leg.path, rail: mode == .train,
+                straight: leg.straightHops.contains(UInt32(hop))
+            ))
         }
+        let bh = heading(first, hop: 0, arriving: false),
+            ah = heading(last, hop: last.intermediate.count, arriving: true)
         func end(_ c: Kante_V1_StopCall, _ p: PlatformPoint?, _ h: Double?) -> StationTrain.End {
             .init(
                 uic: c.uic,

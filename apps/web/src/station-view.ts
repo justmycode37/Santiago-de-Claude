@@ -1,6 +1,8 @@
 import { platformGroups, platformKey, signMatches } from './station-identity.ts';
 import { developerMode } from './dom.ts';
 import { soon } from './station-shape.ts';
+import { shared } from './station-wire.ts';
+import { rulesNow } from './rules.ts';
 import {
   StationRoute,
   loadRailLayout,
@@ -1260,19 +1262,12 @@ function startTrains(v: SolidView, opts: Station3DOpenOptions, id: number) {
     }));
   const al = trainStates.find((x) => x.train.role === 'alight'),
     bo = trainStates.find((x) => x.train.role === 'board'),
-    pk = StationRoute.platformKey;
-  if (
-    al &&
-    bo &&
-    al.train.mode === bo.train.mode &&
-    (al.train.mode === 'train'
-      ? !!al.train.alight.key &&
-        al.train.alight.key === bo.train.board.key &&
-        !!al.train.alight.ref &&
-        pk(al.train.alight.ref) === pk(bo.train.board.ref)
-      : al.train.alight.uic === bo.train.board.uic && pk(al.train.alight.ref) === pk(bo.train.board.ref))
-  )
-    trainStates[0].hidden = true;
+    rules = rulesNow();
+  const berth = ({ train: t }: TrainState) => {
+    const { key, uic, ref } = endOf(t);
+    return { mode: t.mode, key, uic: String(uic), ref };
+  };
+  if (al && bo && rules && shared(rules, { alight: berth(al), board: berth(bo) })) trainStates[0].hidden = true;
   for (const st of trainStates) draw(v, st);
   overviewAgain(v);
   renderTrain();

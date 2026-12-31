@@ -178,6 +178,8 @@ fun StationScreen(
      * the model has no sectors for it, only the coach list is shown.
      */
     boarding: BoardingCoaches? = null,
+    /** The vehicles of your journey here, the one to board first. */
+    rides: List<StationTrain.Ride> = emptyList(),
     /**
      * Confirmed sign readings made shortly before this view ([app.omniroute.santiago.indoor.RecentStationSigns.take]).
      * Only the list handed in when this station opens is used, and only once a fresh, accurate fix puts you at this
@@ -249,7 +251,7 @@ fun StationScreen(
 
     // your train: placed where the model has the platform's sectors; the walk to that platform goes to its sector
     var boardingRouted by remember(stationId, boarding?.platformLabel) { mutableStateOf(false) }
-    LaunchedEffect(state.loaded, boarding) {
+    LaunchedEffect(state.loaded, boarding, rides) {
         val m = state.loaded?.model ?: return@LaunchedEffect
         val b = boarding
         val ref = b?.let { boardingRef(m, it) }
@@ -259,6 +261,18 @@ fun StationScreen(
             } else null
         val trainChanged = state.train != nextTrain
         state.train = nextTrain
+        state.rides =
+            if (b != null && ref != null)
+                listOf(
+                    StationTrain.Ride(
+                        "train",
+                        b.stationUic ?: uic.orEmpty(),
+                        ref,
+                        b.sectors,
+                        b.coaches.map { it.toTrainCoach() },
+                    ),
+                ) + rides
+            else rides
         state.selectedCoach = null
         var routed = false
         if (b != null && ref != null && !boardingRouted) {
@@ -840,13 +854,14 @@ private fun StationViewport(
                 }
             view?.requestRender()
         }
-        LaunchedEffect(state.route, state.train, palette) {
+        LaunchedEffect(state.route, state.train, state.rides, palette) {
             val route = state.route
             val own = state.train
+            val rides = state.rides
             val solid = state.loaded?.solid
             renderer.usual =
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    StationTrain.usual(model, route, own)
+                    StationTrain.others(model, route, own, rides)
                         .map { StationTrain.mesh(model, it, palette, solid = solid) }
                         .takeIf { it.isNotEmpty() }
                         ?.let(MeshData::joined)

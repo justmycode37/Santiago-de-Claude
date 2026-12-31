@@ -42,6 +42,7 @@ import app.omniroute.santiago.board.BoardingCoaches
 import app.omniroute.santiago.i18n.instructionText
 import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.stations.StationRouter
+import app.omniroute.santiago.stations.StationTrain
 import app.omniroute.santiago.tracking.followStopLabel
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
@@ -68,19 +69,18 @@ data class JourneyActions(
     val onStep: ((Int, Int) -> Unit)? = null,
     val onAr: (() -> Unit)? = null,
     val onMore: (() -> Unit)? = null,
-    val onStationWalk: ((Quay, Quay) -> Unit)? = null,
     val onOverview: (() -> Unit)? = null,
     val onFollowVehicle: ((RideLeg) -> Unit)? = null,
-    val onStationRoute: ((String, StationPoint, StationPoint) -> Unit)? = null,
+    val onStationRoute: ((String, StationPoint, StationPoint, List<StationTrain.Ride>) -> Unit)? = null,
     /** Coach order and crowding at each train's boarding stop, inline in the ride. Null: not shown. */
     val boarding: BoardingFormationSource? = null,
     /** Opens the station 3D view at a boarding platform with the coaches the ride's strip shows (null: none known). */
     val onPlatform3D: ((Quay, BoardingCoaches?) -> Unit)? = null,
     /**
-     * Like [onStationWalk], with the coaches of the train boarded after the change (null: none known); used in place of
-     * it when set.
+     * Opens the walk of a change, with the coaches of the train boarded after it (null: none known) and the vehicles at
+     * both ends, the one to board first.
      */
-    val onStationWalkBoarding: ((Quay, Quay, BoardingCoaches?) -> Unit)? = null,
+    val onStationWalk: ((Quay, Quay, BoardingCoaches?, List<StationTrain.Ride>) -> Unit)? = null,
     val stationWalkPrefs: StationRouter.Prefs? = null,
     /** Viable startable alternative already in the current plan when this journey cannot start. */
     val alternative: Journey? = null,

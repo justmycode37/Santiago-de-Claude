@@ -951,7 +951,7 @@ class StationArchitectureTest {
         assertTrue(names.any { it.visualKind == "sector" })
 
         // The usual train stands where the way ends, until the real one is known.
-        val usual = StationTrain.usual(model, way, own = null).first()
+        val usual = StationTrain.others(model, way, own = null, rides = emptyList()).first()
         assertTrue(StationTrain.samePlatform("8", usual.ref))
         assertTrue(usual.cars.sumOf { it.s1 - it.s0 } <= 4 * StationTrain.COACH_M + 1.0)
         val coaches =
@@ -963,7 +963,7 @@ class StationArchitectureTest {
                 )
             }
         val own = requireNotNull(StationTrain.layout(model, "8", coaches, listOf("A", "B", "C", "D")))
-        assertTrue(StationTrain.usual(model, way, own).none { StationTrain.samePlatform("8", it.ref) })
+        assertTrue(StationTrain.others(model, way, own, emptyList()).none { StationTrain.samePlatform("8", it.ref) })
         assertEquals(
             "a train names its own sectors",
             own.sectors.count { it.name.isNotEmpty() },

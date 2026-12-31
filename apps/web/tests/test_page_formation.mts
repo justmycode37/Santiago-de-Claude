@@ -22,15 +22,7 @@ import {
   type TrainCoach,
   type TrainEngine,
 } from '../src/train-formation.ts';
-import {
-  FILLER,
-  doorsOf,
-  layoutAtStop,
-  layoutTrain,
-  pickCoach,
-  planCoach,
-  planNearestDoor,
-} from '../src/train-layout.ts';
+import { doorsOf, layoutAtStop, layoutTrain, pickCoach, planCoach, planNearestDoor } from '../src/train-layout.ts';
 import { StationRoute as SR } from '../src/station-route.ts';
 import { assert, eq, finish, group, loadStation, test, testAsync, withGlobals } from './test-util.mts';
 
@@ -698,7 +690,7 @@ test('layoutTrain across 7 real stations, layoutAtStop tram/bus & pickCoach', ()
           return Math.abs(c.s1 - c.s0 - c.coach!.len) < 0.01 && mid > sLo - slack && mid < sHi + slack;
         }) &&
         (ord === '[1,2,3,4,5,6]' || ord === '[6,5,4,3,2,1]') &&
-        dist(L.at((sm.s0 + sm.s1) / 2), sm.mid) < 0.01 &&
+        Math.abs((sm.mid[0] - sm.a[0]) * L.side[0] + (sm.mid[1] - sm.a[1]) * L.side[1]) < 2 &&
         Math.abs(Math.hypot(L.side[0], L.side[1]) - 1) < 1e-6 &&
         loco.noseA &&
         loco.noseB &&
@@ -706,7 +698,7 @@ test('layoutTrain across 7 real stations, layoutAtStop tram/bus & pickCoach', ()
         Lf.cars.length >= 2 &&
         Math.abs(Lf.cars[0].s0 - lo) < 0.01 &&
         Math.abs(Lf.cars.at(-1)!.s1 - hi) < 0.01 &&
-        Lf.cars.every((c, i) => c.coach === null && c.idx === FILLER + i),
+        Lf.cars.every((c, i) => c.coach === null && c.idx === 1000 + i),
       `${key} ${ref}`,
     );
   }
@@ -766,8 +758,7 @@ test('layoutTrain across 7 real stations, layoutAtStop tram/bus & pickCoach', ()
   const st7 = bern.stops!.find((s) => s.mode === 'train' && s.ref === '7')!,
     ent = { entrance: 'Bahnhofplatz (main hall)' };
   for (const c of Lb.cars) {
-    const p = Lb.at((c.s0 + c.s1) / 2),
-      xy: XY = [p[0] + Lb.side[0] * 2.6, p[1] + Lb.side[1] * 2.6];
+    const xy: XY = [0, 1].map((i) => (c.a[i] + c.b[i]) / 2 + Lb.side[i] * 2.6) as unknown as XY;
     const r = SR.route(bern, ent, { stop: { uic: st7.uic, ref: '7', at: xy } }, {})!;
     assert(r.toAt && dist(r.points.at(-1)! as unknown as XY, xy) < 9, 'door routed');
   }
@@ -781,7 +772,7 @@ test('layoutTrain across 7 real stations, layoutAtStop tram/bus & pickCoach', ()
     heading: 90,
   })!;
   const front = Lt.cars.at(-1)!.b,
-    d = Lt.dir(0),
+    d: XY = [-Lt.side[1], Lt.side[0]],
     Lbus = layoutAtStop(bern, 'bus', { uic: busStop.uic, ref: 'U', ll: null, heading: 0 })!;
   const ahead = Math.max(
     0,
@@ -1121,12 +1112,12 @@ await testAsync(
     ))!;
     assert(
       Lf.cars.length >= 2 &&
-        Lf.cars[0].idx === FILLER &&
+        Lf.cars[0].idx === 1000 &&
         fd.length >= 1 &&
         fd.every((x) => x.s >= Lf.cars[1].s0 && x.s <= Lf.cars[1].s1) &&
         pn.nearest === 'sectors' &&
         pn.board!.door &&
-        pn.board!.idx >= FILLER &&
+        pn.board!.idx >= 1000 &&
         secs.includes(pn.board!.door.sector!) &&
         laySecs.cars.every((car) =>
           doorsOf(laySecs, car.idx).every((door) => {

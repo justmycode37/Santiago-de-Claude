@@ -11,11 +11,10 @@ extension StationSceneController {
                 if v.layout.approx { v.targets = []; v.sector = nil; v.door = nil }
                 trains.append(v)
             }
-            given.insert(role)
         }
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0
-        ambient = StationVehicle.ambient(plan, given: given, shown: trains)
+        ambient = StationVehicle.ambient(plan, shown: trains)
         drawTraffic()
         drawWay()
         SCNTransaction.commit()
