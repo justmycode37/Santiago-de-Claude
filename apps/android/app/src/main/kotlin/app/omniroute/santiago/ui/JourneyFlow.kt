@@ -546,10 +546,11 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             dismissButton = { TextButton(onClick = { replace = false }) { Text(tr("Cancel")) } },
         )
     }
+    val localOnly = exiting || model.localSelection
     val boarding =
         rememberBoardingFormationSource(
             model.client,
-            localOnly = exiting || model.localSelection,
+            localOnly = localOnly,
             wheelchair = prefs.wheelchair,
         )
     // Validate the entrance with the same constraints as the 3D viewer.
@@ -623,10 +624,9 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                 onOverview = NoOp,
                 boarding = boarding,
                 onPlatform3D = if (holder.hasStation3D) ({ _, _ -> }) else null,
-                onStationWalkBoarding = if (holder.hasStation3D) ({ _, _, _ -> }) else null,
                 stationWalkPrefs = stationWalkPrefs,
-                onStationRoute = if (holder.hasStation3D) ({ _, _, _ -> }) else null,
-                onStationWalk = if (holder.hasStation3D) ({ _, _ -> }) else null,
+                onStationRoute = if (holder.hasStation3D) ({ _, _, _, _ -> }) else null,
+                onStationWalk = if (holder.hasStation3D) ({ _, _, _, _ -> }) else null,
                 alternative = viableAlternative,
                 onSelectAlternative = if (viableAlternative != null) ({ _ -> }) else null,
                 onReplan = if (holder.hasReplan) NoOp else null,
@@ -696,9 +696,9 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                             )
                         }
                     else null,
-                onStationWalkBoarding =
+                onStationWalk =
                     if (liveStation3D)
-                        { a, b, train ->
+                        { a, b, train, rides ->
                             model.push(
                                 Panel.Station(
                                     a.stationId,
@@ -709,6 +709,8 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                                     boarding = train,
                                     fromQuay = a,
                                     toQuay = b,
+                                    rides = rides,
+                                    localOnly = localOnly,
                                 ),
                             )
                         }
@@ -716,23 +718,9 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                 stationWalkPrefs = stationWalkPrefs,
                 onStationRoute =
                     if (liveStation3D)
-                        { id, a, b ->
-                            model.push(Panel.Station(id, fromPoint = a, toPoint = b))
-                        }
-                    else null,
-                onStationWalk =
-                    if (liveStation3D)
-                        { a, b ->
+                        { id, a, b, rides ->
                             model.push(
-                                Panel.Station(
-                                    a.stationId,
-                                    a.label,
-                                    b.label,
-                                    a.sectors,
-                                    b.sectors,
-                                    fromQuay = a,
-                                    toQuay = b,
-                                ),
+                                Panel.Station(id, fromPoint = a, toPoint = b, rides = rides, localOnly = localOnly),
                             )
                         }
                     else null,

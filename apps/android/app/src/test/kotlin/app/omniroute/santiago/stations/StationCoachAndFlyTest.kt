@@ -150,7 +150,7 @@ class StationCoachAndFlyTest {
         val t = requireNotNull(StationTrain.layout(F, "1", partial, emptyList()))
         val locoCar = t.cars.first { it.coach?.kind == CoachKind.LOCO }
         val restCar = t.cars.first { it.coach?.kind == CoachKind.RESTAURANT }
-        assertEquals(StationTrain.LOCO_M, locoCar.s1 - locoCar.s0, 1e-6)
+        assertEquals(18.5, locoCar.s1 - locoCar.s0, 1e-6)
         assertTrue(locoCar.noseA && locoCar.noseB)
         assertFalse("dining car must not claim a driving cab", restCar.noseA || restCar.noseB)
 
@@ -162,7 +162,7 @@ class StationCoachAndFlyTest {
 
     @Test
     fun offTrackLayoutKeepsMeshAbovePlatformSurface() {
-        val noTracks = F.copy(tracks = emptyList())
+        val noTracks = F.copy(tracks = emptyList()).open()
         val t =
             requireNotNull(
                 StationTrain.layout(
@@ -182,7 +182,8 @@ class StationCoachAndFlyTest {
 
     @Test
     fun narrowGaugeTrackUsesNarrowSingleDeckProfile() {
-        val narrowModel = F.copy(tracks = F.tracks.map { if (it.ref == "1") it.copy(kind = "narrow_gauge") else it })
+        val narrowModel =
+            F.copy(tracks = F.tracks.map { if (it.ref == "1") it.copy(kind = "narrow_gauge") else it }).open()
         val t =
             requireNotNull(
                 StationTrain.layout(

@@ -33,10 +33,8 @@ import org.maplibre.geojson.Polygon
 @Immutable
 internal data class LevelPickerFloor(
     val id: Double,
-    val displayId: Double,
     val tag: String,
-    val modelName: String,
-    val platformRefs: List<String>,
+    val name: LevelName,
 )
 
 @Immutable
@@ -55,7 +53,7 @@ internal data class LevelPickerState(
     val expanded: Boolean,
 ) {
     val selectedFloor: LevelPickerFloor?
-        get() = selectedId?.let { sel -> floors.firstOrNull { kotlin.math.abs(it.id - sel) < 0.05 } }
+        get() = selectedId?.let { sel -> floors.firstOrNull { it.id == sel } }
 }
 
 /**
@@ -90,7 +88,7 @@ internal data class ActiveLevelFilter(
 /**
  * Map-side coordinator for station levels:
  * - Discovers nearby multi-level stations offline via [LevelPlaces] (zero server requests).
- * - Runs [LevelGuide] on a followed journey to automatically choose the walk/platform floor.
+ * - Asks [LevelGuide] which floor a followed journey opens.
  * - Drives 3D open-pit rendering in [CityLayer] when tilted (and 2D GeoJSON floor plan in [LEVEL_PLAN] when flat or on
  *   low-RAM/API<29 devices), level signs in [LEVEL_SIGNS], generic platform-dot suppression inside the open station,
  *   MapLibre building extrusion cutout, and per-level vehicle filtering in [MapMarkers].
@@ -133,6 +131,7 @@ internal class LevelLayer(
     private var lastHiddenRefs: Set<String> = emptySet()
     private var planVisible: Boolean = false
     private var planSourceJson: String = LevelPlanBuilder.EMPTY_COLLECTION
+    private var signZooms: Map<String, Pair<Double, Double?>> = emptyMap()
     private var signsSourceJson: String = LevelPlanBuilder.EMPTY_COLLECTION
     private var lastPublishedState: LevelPickerState? = null
     private var released: Boolean = false
@@ -160,7 +159,7 @@ internal class LevelLayer(
         val floor = activeFloor ?: return emptyList()
         if (coveredFloor !== floor) {
             covered =
-                floor.field.squares(COVER_M).map { p ->
+                floor.cover.map { p ->
                     val (lat, lon) = scene.model.toLatLng(p)
                     coord(lat, lon)
                 }
@@ -170,7 +169,7 @@ internal class LevelLayer(
     }
 
     private fun cutMaskOf(scene: LevelScene, floor: LevelFloor): MultiPolygon? {
-        val rings = floor.field.outlineRings
+        val rings = floor.outline
         if (rings.isEmpty()) return null
         val polys = ArrayList<Polygon>(rings.size)
         for (ring in rings) {
@@ -214,7 +213,7 @@ internal class LevelLayer(
         lastFollow = follow
         lastHiddenRefs = hiddenPlatformRefs
 
-        if (zoom < LevelPlaces.PREFETCH_ZOOM) {
+        if (!places.near(activeScene, null, center, zoom).asks) {
             loadJob?.cancel()
             places.stop()
             if (activeScene != null) clearActiveScene()
@@ -228,7 +227,8 @@ internal class LevelLayer(
             val candKey = places.nearestCandidate(center.lat, center.lon)
             val candScene = if (candKey != null) places.load(candKey, scope) { read(candKey, it) } else null
             if (released) return@launch
-            val chosenScene = places.pickActive(activeScene, candScene, center, zoom)
+            val near = places.near(activeScene, candScene, center, zoom)
+            val chosenScene = if (near.comes) candScene else activeScene.takeIf { near.stays }
             if (chosenScene !== activeScene) {
                 if (activeScene != null) handPick = null
                 activeScene = chosenScene
@@ -242,12 +242,7 @@ internal class LevelLayer(
                     return@launch
                 }
                 var decision = guide.update(chosenScene, lastFollow)
-                handPick
-                    ?.takeIf { it.station == chosenScene.key }
-                    ?.let {
-                        guide.pickByHand(it.floorId)
-                        decision = guide.update(chosenScene, lastFollow)
-                    }
+                handPick?.takeIf { it.station == chosenScene.key }?.let { decision = guide.pickByHand(it.floorId) }
                 guidedFollow = lastFollow
                 hereId = decision.here
                 byHand = decision.byHand
@@ -304,8 +299,7 @@ internal class LevelLayer(
     fun choose(floorId: Double?) {
         if (released) return
         val scene = activeScene ?: return
-        guide.pickByHand(floorId)
-        val decision = guide.update(scene, lastFollow)
+        val decision = guide.pickByHand(floorId)
         handPick = if (decision.byHand) HandPick(scene.key, floorId) else null
         val nextFloor = decision.chosen?.let(scene::floor)
         val floorChanged = nextFloor?.id != activeFloor?.id
@@ -395,24 +389,17 @@ internal class LevelLayer(
         emitUiState()
     }
 
-    /** The plan and the signs of a large station are long: they are written off the main thread. */
+    /** The signs of a large station are many: they are written off the main thread. */
     private fun loadShapes(scene: LevelScene, floor: LevelFloor) {
         val language = lastLanguage
         val hidden = lastHiddenRefs
         shapesJob = scope.launch {
-            val (plan, signs) =
-                withContext(Dispatchers.Default) {
-                    scene.planGeoJson(floor.id) to
-                        LevelPlanBuilder.signsGeoJson(
-                            stationName = scene.name,
-                            primaryUic = scene.primaryUic,
-                            signs = scene.signs(floor.id, language),
-                            hiddenPlatformRefs = hidden,
-                        )
-                }
+            val signs =
+                withContext(Dispatchers.Default) { LevelPlanBuilder.signsGeoJson(scene, floor, language, hidden) }
             if (released || activeFloor !== floor) return@launch
-            planSourceJson = plan
+            planSourceJson = floor.plan
             signsSourceJson = signs
+            signZooms = LevelPlanBuilder.zooms(floor.signs)
             style?.let(::applyStyleSources)
         }
     }
@@ -431,6 +418,13 @@ internal class LevelLayer(
     private fun applyStyleSources(loaded: Style) {
         loaded.getSourceAs<GeoJsonSource>(LEVEL_PLAN)?.setGeoJson(planSourceJson)
         loaded.getSourceAs<GeoJsonSource>(LEVEL_SIGNS)?.setGeoJson(signsSourceJson)
+        for ((kind, zooms) in signZooms) {
+            for (part in SIGN_PARTS) {
+                val layer = loaded.getLayer("level-sign-$kind$part") ?: continue
+                layer.minZoom = zooms.first.toFloat()
+                zooms.second?.let { layer.maxZoom = it.toFloat() }
+            }
+        }
     }
 
     private fun applyPlanVisibility(loaded: Style) {
@@ -459,10 +453,8 @@ internal class LevelLayer(
                         scene.floors.asReversed().map { f ->
                             LevelPickerFloor(
                                 id = f.id,
-                                displayId = f.displayId,
                                 tag = f.tag,
-                                modelName = f.modelName,
-                                platformRefs = f.platformRefs,
+                                name = f.name,
                             )
                         },
                     selectedId = activeFloor?.id,
@@ -481,12 +473,16 @@ internal class LevelLayer(
     private data class HandPick(val station: String, val floorId: Double?)
 
     companion object {
+        /** As long as the rules' squares are (`COVER`). */
         const val COVER_M = 24.0
 
         /** Outlives the layer: a change between day and night builds the whole screen anew. */
         private var handPick: HandPick? = null
 
         val SIGN_TAP_LAYERS = arrayOf("level-sign-platform-bg", "level-sign-platform-solo-bg", "level-sign-island-bg")
+
+        /** A sign is one layer of the map, or two: what is behind its text, and that. */
+        private val SIGN_PARTS = arrayOf("", "-bg", "-text")
         private val PLAN_LAYERS =
             arrayOf(
                 "level-plan-pit",

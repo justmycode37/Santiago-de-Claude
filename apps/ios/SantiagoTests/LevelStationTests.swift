@@ -18,19 +18,8 @@ struct LevelStationTests {
         ("luzern", [-1, 0, 1]),
         ("lausanne", [-2, -1, 0])
     ])
-    func aStationOffersTheLevelsItHasAFloorOf(_ key: String, _ levels: [Double]) throws {
-        #expect(StationLevels.offered(try LevelTests.model(key).1).map(\.id) == levels)
-    }
-
-    @Test func aStationWithOneFloorOffersNone() throws {
-        var s = Station3D.Solid(
-            key: "t",
-            name: "T",
-            levels: try LevelTests.model("zurich").1.levels.filter { $0.id == 0 || $0.id == -1 }
-        )
-        s.slabs = [.init(level: 0, z: 0, rings: [[SIMD2(0, 0), SIMD2(40, 0), SIMD2(40, 40), SIMD2(0, 40)]])]
-        s = try StationScriptPayload.decode(Station3D.Solid.self, from: JSONEncoder().encode(s))
-        #expect(StationLevels.offered(s).isEmpty)
+    nonisolated func aStationOffersTheLevelsItHasAFloorOf(_ key: String, _ levels: [Double]) async throws {
+        #expect(try await LevelWordsTests.scene(key).levels.map(\.id) == levels)
     }
 
     /// Whatever belongs to a level is in what is opened for it: nothing of it is behind the land, and beside it there is ground to cut.

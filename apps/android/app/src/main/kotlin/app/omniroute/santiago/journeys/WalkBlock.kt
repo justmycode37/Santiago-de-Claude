@@ -415,9 +415,9 @@ internal fun rememberTransferSpare(change: Transfer, transferMarginS: Int): Tran
 internal fun rememberTransfer3DAction(change: Transfer, actions: JourneyActions): (() -> Unit)? {
     val before = change.before.to.quay
     val after = change.after.from.quay
-    val walkBoarding = actions.onStationWalkBoarding
     val boardingCoaches = LocalBoardingStrips.current?.coaches
-    if (change.missingPath || (actions.onStationWalk == null && walkBoarding == null)) return null
+    val open = actions.onStationWalk
+    if (change.missingPath || open == null) return null
     val context = LocalContext.current.applicationContext
     var supported by remember(before, after) { mutableStateOf(false) }
     LaunchedEffect(context, before, after) {
@@ -432,13 +432,18 @@ internal fun rememberTransfer3DAction(change: Transfer, actions: JourneyActions)
     }
     if (!supported) return null
     return {
-        if (walkBoarding != null) walkBoarding(before, after, boardingCoaches?.get(change.after.index))
-        else actions.onStationWalk?.invoke(before, after)
+        val rides = listOfNotNull(change.after.inStation(false), change.before.inStation(true))
+        open(before, after, boardingCoaches?.get(change.after.index), rides)
     }
 }
 
 @Composable
-private fun rememberWalk3DAction(walk: Walk, actions: JourneyActions): (() -> Unit)? {
+private fun rememberWalk3DAction(
+    walk: Walk,
+    previous: Part.Ride?,
+    next: Part.Ride?,
+    actions: JourneyActions,
+): (() -> Unit)? {
     val onRoute = actions.onStationRoute ?: return null
     val context = LocalContext.current.applicationContext
     val prefs = actions.stationWalkPrefs
@@ -454,7 +459,10 @@ private fun rememberWalk3DAction(walk: Walk, actions: JourneyActions): (() -> Un
             }
     }
     val route = section ?: return null
-    return { onRoute(route.id, route.from, route.to) }
+    return {
+        val ride = if (walk.kind == WalkKind.WALK_KIND_EGRESS) previous?.inStation(true) else next?.inStation(false)
+        onRoute(route.id, route.from, route.to, listOfNotNull(ride))
+    }
 }
 
 @Composable
@@ -636,7 +644,7 @@ internal fun WalkBlock(
         if (change != null) {
             rememberTransfer3DAction(change, actions)
         } else if (!transfer && !direct) {
-            rememberWalk3DAction(walk, actions)
+            rememberWalk3DAction(walk, previous, next, actions)
         } else {
             null
         }

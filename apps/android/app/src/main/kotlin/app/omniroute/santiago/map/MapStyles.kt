@@ -28,6 +28,8 @@ internal data class StyleKey(val theme: BaseMap, val dark: Boolean) {
     }
 }
 
+/** swisstopo's streets and tracks, to be asked for: the engine draws them. shared/map-overlays.json */
+internal const val TRANSPORT_QUERY = "transport-query"
 internal const val ROUTE = "santiago-route"
 internal const val TRAILS = "santiago-trails"
 internal const val LEVEL_PLAN = "santiago-level-plan"
@@ -127,6 +129,13 @@ internal object MapStyles {
                 ),
             )
         val merged = style.getJSONArray("layers")
+        // MapLibre Native neither loads nor searches a layer whose opacity is 0 (the web's does both). This little
+        // of it is not seen.
+        for (i in 0 until merged.length()) {
+            val layer = merged.getJSONObject(i)
+            if (layer.getString("id") != TRANSPORT_QUERY) continue
+            layer.put("minzoom", 14).getJSONObject("paint").put("line-opacity", 0.001)
+        }
         if (addRelief) merged.put(reliefLayer(dark))
         merged.append(levelPlanLayers(dark))
         if (sources.has("base_v1.0.0")) merged.put(buildingsLayer(dark))
@@ -204,14 +213,12 @@ internal object MapStyles {
           {"id":"level-plan-track","type":"line","source":"$LEVEL_PLAN","filter":["==","kind","track"],
            "layout":{"visibility":"none","line-cap":"round","line-join":"round"},
            "paint":{"line-color":"$trackCol","line-width":["interpolate",["linear"],["zoom"],15,1.5,18,4.2]}},
-          {"id":"level-plan-stairs","type":"line","source":"$LEVEL_PLAN","filter":["in","kind","stairs","ramp"],
+          {"id":"level-plan-stairs","type":"fill","source":"$LEVEL_PLAN","filter":["in","kind","stairs","ramp"],
            "layout":{"visibility":"none"},
-           "paint":{"line-color":"$stairsCol","line-width":["interpolate",["linear"],["zoom"],16,2.5,19,6],
-                    "line-dasharray":[0.8,0.6]}},
-          {"id":"level-plan-escalator","type":"line","source":"$LEVEL_PLAN","filter":["==","kind","escalator"],
+           "paint":{"fill-color":"$stairsCol"}},
+          {"id":"level-plan-escalator","type":"fill","source":"$LEVEL_PLAN","filter":["==","kind","escalator"],
            "layout":{"visibility":"none"},
-           "paint":{"line-color":"$escCol","line-width":["interpolate",["linear"],["zoom"],16,2.5,19,6],
-                    "line-dasharray":[0.8,0.6]}},
+           "paint":{"fill-color":"$escCol"}},
           {"id":"level-plan-wall","type":"line","source":"$LEVEL_PLAN","filter":["==","kind","wall"],
            "layout":{"visibility":"none","line-cap":"round","line-join":"round"},
            "paint":{"line-color":"$wallCol","line-width":["interpolate",["linear"],["zoom"],16,1.1,19,2.2]}}
@@ -294,6 +301,11 @@ internal object MapStyles {
            "paint":{"text-color":"$ink","text-halo-color":"$paper","text-halo-width":1.8}},
           {"id":"level-sign-shop","type":"symbol","source":"$LEVEL_SIGNS","minzoom":18.4,
            "filter":["==","kind","shop"],
+           "layout":{"text-field":["get","text"],"text-font":["Frutiger Neue Regular"],"text-size":10.5,
+                     "text-max-width":9,"text-padding":4},
+           "paint":{"text-color":"${if (dark) "#d8dce6" else "#3e4652"}","text-halo-color":"$paper","text-halo-width":1.6}},
+          {"id":"level-sign-service","type":"symbol","source":"$LEVEL_SIGNS","minzoom":18.4,
+           "filter":["==","kind","service"],
            "layout":{"text-field":["get","text"],"text-font":["Frutiger Neue Regular"],"text-size":10.5,
                      "text-max-width":9,"text-padding":4},
            "paint":{"text-color":"${if (dark) "#d8dce6" else "#3e4652"}","text-halo-color":"$paper","text-halo-width":1.6}}

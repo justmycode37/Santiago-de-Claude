@@ -1,7 +1,7 @@
 package app.omniroute.santiago.stations
 
-import app.omniroute.santiago.board.formationRule
 import app.omniroute.santiago.kante.StationIdentity
+import app.omniroute.santiago.kante.StationWire
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -10,15 +10,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Where a train stands at a platform of a station model (the web app's train-layout.ts, `layoutTrain` without its
- * `approx` mode): each coach on the track as a stretch from a to b, from the sectors the formation gives each coach and
- * the platform's sectors in the model (its sector spans, else its sector signs).
- *
- * The formation says which sectors a coach is in, not where in them: the coaches are laid end to end at a usual coach
- * length and the whole train is slid along the platform to where it fits their sectors best (least squares on the
- * coaches' sector middles), kept on the platform when it fits. Without coaches, the stretch of the sectors the
- * timetable gives the train is filled with coaches. A platform the model has no sectors for gives no layout: nothing is
- * drawn where it would only be a guess.
+ * The trains, trams and buses of a station model as the shared rules place them: each coach on the track as a stretch
+ * from a to b. Without the platform's sectors in the model a train has no place, only one to draw ([others]).
  */
 object StationTrain {
     enum class CoachKind {
@@ -63,6 +56,32 @@ object StationTrain {
         val doors: List<Door> = emptyList(),
     )
 
+    /**
+     * A vehicle of your journey at its end in this station. [kind]: "train", "tram" or "bus". [heading]: degrees from
+     * north.
+     */
+    data class Ride(
+        val kind: String,
+        val uic: String,
+        val ref: String,
+        val sectors: List<String> = emptyList(),
+        val coaches: List<Coach> = emptyList(),
+        val at: StationPoint.Coordinate? = null,
+        val heading: Double? = null,
+        /** What its published coaches are asked for by. Null: they are not asked for. */
+        val service: Service? = null,
+    )
+
+    /** A train as the formation service knows it, where you get on or, [arriving], off. */
+    data class Service(
+        val operator: String?,
+        val serviceDate: String,
+        val number: String?,
+        val arriving: Boolean,
+        val toUic: String? = null,
+        val section: String? = null,
+    )
+
     data class Layout(
         val ref: String,
         val level: Double,
@@ -74,6 +93,7 @@ object StationTrain {
         val offTrack: Boolean,
         /** The platform's track is narrow gauge (single-deck regional profile and metre-gauge bogies). */
         val narrow: Boolean = false,
+        val kind: String = "train",
     ) {
         /** The middle of the recommended coaches' stretch, or null when none is recommended or placed. */
         val recommendedMid: XY?
@@ -86,12 +106,8 @@ object StationTrain {
             }
     }
 
-    /** A usual coach (IC2000 26.8 m, EW IV 26.4 m) and mainline locomotive (Re 460 18.5 m). */
+    /** A usual coach (IC2000 26.8 m, EW IV 26.4 m). */
     const val COACH_M = 26.5
-    const val LOCO_M = 18.5
-
-    /** So many coaches has a train that only stands for the usual one. */
-    private const val USUAL_COACHES = 4
 
     private fun len(a: XY) = hypot(a.x, a.y)
 
@@ -102,128 +118,107 @@ object StationTrain {
     fun realFloor(model: Station3D.Model, level: Double): Double =
         model.levels.minByOrNull { abs(it.id - level) }?.id ?: level
 
-    /** True when the model has sectors for this platform, so a train can be placed there. */
-    fun hasSectors(model: Station3D.Model, ref: String): Boolean {
-        val key = StationRouter.platformKey(ref)
-        return model.sectorSpans.any { StationRouter.platformKey(it.ref) == key } ||
-            model.sectors.any { StationRouter.platformKey(it.ref) == key && it.xy != null }
-    }
-
     /** The platform's sector names in the model, in order along it. */
     fun sectorNames(model: Station3D.Model, ref: String): List<String> =
         layout(model, ref, null, emptyList())?.sectors?.map { it.name }?.filter { it.isNotEmpty() }.orEmpty()
 
-    private fun XY.json() = JSONArray().put(x).put(y)
-
     private fun JSONObject.xy(field: String) = getJSONArray(field).let { XY(it.getDouble(0), it.getDouble(1)) }
 
-    /**
-     * The renderer retains its coach data and snaps the returned positions to the model's floor controls. [usualAt]: a
-     * train nobody knows more of, standing about there.
-     */
+    private fun <T> JSONObject.each(field: String, read: JSONObject.() -> T) =
+        getJSONArray(field).let { list -> List(list.length()) { list.getJSONObject(it).read() } }
+
+    /** The rules' answer with your coaches in it, on a floor that can be chosen. */
+    private fun JSONObject.placed(model: Station3D.Model, coaches: List<Coach>?): Layout {
+        val kind = getString("kind")
+        return Layout(
+            getString("ref"),
+            realFloor(model, getDouble("level")),
+            each("sectors") {
+                Sector(getString("name"), getDouble("s0"), getDouble("s1"), xy("a"), xy("b"), xy("mid"))
+            },
+            each("cars") {
+                val coach = coaches?.getOrNull(getInt("idx"))
+                Car(
+                    coach,
+                    if (coach == null) -1 else getInt("idx"),
+                    getDouble("s0"),
+                    getDouble("s1"),
+                    xy("a"),
+                    xy("b"),
+                    getBoolean("cabA"),
+                    getBoolean("cabB"),
+                    each("doors") { Door(xy("xy"), xy("inside")) },
+                )
+            },
+            xy("side"),
+            // Without sectors it was laid along the track itself.
+            offTrack = kind == "train" && getBoolean("guessed") && !getBoolean("approx"),
+            narrow = getBoolean("narrow"),
+            kind = kind,
+        )
+    }
+
+    /** [approx]: without sectors in the model it stands along the platform's track. To draw only, never to walk to. */
     fun layout(
         model: Station3D.Model,
         ref: String,
         coaches: List<Coach>?,
         sectors: List<String>,
-        usualAt: XY? = null,
+        approx: Boolean = false,
     ): Layout? {
-        val key = StationRouter.platformKey(ref)
-        fun here(name: String?) = StationRouter.platformKey(name) == key
-        val stop = model.stops.firstOrNull { it.isTrain && here(it.ref) }
-        val level = realFloor(model, stop?.level ?: 0.0)
-        val spans =
-            model.sectorSpans
-                .filter { here(it.ref) }
-                .map { span ->
-                    JSONObject()
-                        .put("name", span.name)
-                        .put("a", span.a.json())
-                        .put("b", span.b.json())
-                        .put("line", span.line?.let { line -> JSONArray(line.map { it.json() }) })
-                }
-        val marks =
-            model.sectors
-                .filter { here(it.ref) && it.xy != null }
-                .map {
-                    JSONObject().put("name", it.name).put("xy", it.xy!!.json())
-                }
-        val tracks =
-            model.tracks.map { t ->
-                JSONObject()
-                    .put("line", JSONArray(t.line.map { it.json() }))
-                    .put("kind", t.kind)
-                    .put("level", realFloor(model, t.level))
-                    .put("tagged", t.ref != null && here(t.ref))
-            }
-        val input =
-            coaches.orEmpty().map { c ->
-                JSONObject()
-                    .put("kind", c.kind.name.lowercase())
-                    .put("number", c.number)
-                    .put("sectors", JSONArray(c.sectors))
-                    .put("len", c.lengthM.takeIf { it.isFinite() })
-            }
-        val request =
+        val list = coaches?.array { c ->
             JSONObject()
-                .put("level", level)
-                .put("spans", JSONArray(spans))
-                .put("marks", JSONArray(marks))
-                .put("tracks", JSONArray(tracks))
-                .put("coaches", JSONArray(input))
-                .put("sectors", JSONArray(sectors))
-        if (usualAt != null) {
-            request.put("approx", true).put("around", usualAt.json()).put("maxLen", USUAL_COACHES * COACH_M)
+                .put("kind", c.kind.name.lowercase())
+                .put("number", c.number)
+                .put("sectors", JSONArray(c.sectors))
+                .put("len", c.lengthM.takeIf { it.isFinite() })
         }
-        val result = formationRule("layout", request) as? JSONObject ?: return null
-        val placed = result.getJSONArray("sectors")
-        val names =
-            List(placed.length()) { i ->
-                val s = placed.getJSONObject(i)
-                Sector(s.getString("name"), s.getDouble("s0"), s.getDouble("s1"), s.xy("a"), s.xy("b"), s.xy("mid"))
-            }
-        val vehicles = result.getJSONArray("cars")
-        val cars =
-            List(vehicles.length()) { i ->
-                val car = vehicles.getJSONObject(i)
-                val idx = car.getInt("idx")
-                val coach = coaches?.getOrNull(idx)
-                Car(
-                    coach,
-                    if (coach == null) -1 else idx,
-                    car.getDouble("s0"),
-                    car.getDouble("s1"),
-                    car.xy("a"),
-                    car.xy("b"),
-                    car.getBoolean("cabA"),
-                    car.getBoolean("cabB"),
-                    car.getJSONArray("doors").let { doors ->
-                        List(doors.length()) { k -> doors.getJSONObject(k).run { Door(xy("xy"), xy("inside")) } }
-                    },
-                )
-            }
-        return Layout(
-            ref,
-            level,
-            names,
-            cars,
-            result.xy("side"),
-            result.getBoolean("guessed"),
-            result.getBoolean("narrow"),
-        )
+        val train =
+            JSONObject().put("ref", ref).put("coaches", list).put("sectors", JSONArray(sectors)).put("approx", approx)
+        return model.rules.vehicles("train", train).firstOrNull()?.placed(model, coaches)
     }
 
-    /** The usual trains at the platforms of a way whose own trains are not known; [own] is the one that is. */
-    fun usual(model: Station3D.Model, route: StationRouter.Route?, own: Layout?): List<Layout> {
-        if (route == null || route.same || route.points.isEmpty()) return emptyList()
+    private fun atStop(model: Station3D.Model, r: Ride): Layout? {
+        val at = r.at?.let { model.toLocal(it.latitude, it.longitude).json() }
+        val stop = JSONObject().put("kind", r.kind).put("uic", r.uic).put("ref", r.ref).put("at", at)
+        return model.rules.vehicles("vehicle", stop.put("heading", r.heading)).firstOrNull()?.placed(model, null)
+    }
+
+    /**
+     * What stands in the station besides [own], the train whose place is known: your [rides], the one to board first,
+     * and the usual trains at the rail ends of a way where none is known.
+     */
+    fun others(model: Station3D.Model, route: StationRouter.Route?, own: Layout?, rides: List<Ride>): List<Layout> {
+        fun berth(r: Ride) = StationWire.Berth(key = model.key, mode = r.kind, ref = r.ref, uic = r.uic)
+        val placed = listOfNotNull(own?.takeIf { it.cars.isNotEmpty() })
         val out = ArrayList<Layout>()
-        for ((stop, at) in listOf(route.toStop to route.points.last(), route.fromStop to route.points.first())) {
-            if (stop == null || !stop.isTrain || stop.ref.isEmpty()) continue
-            if (own != null && stop === route.toStop) continue
-            if ((out + listOfNotNull(own)).any { samePlatform(it.ref, stop.ref) }) continue
-            layout(model, stop.ref, null, emptyList(), usualAt = at.xy)?.takeIf { it.cars.isNotEmpty() }?.let(out::add)
+        for ((i, r) in rides.withIndex()) {
+            if (r.kind == "train" && (placed + out).any { it.kind == "train" && samePlatform(it.ref, r.ref) }) continue
+            if (
+                rides.take(i).any {
+                    StationWire.shared(StationWire.Change(alight = berth(r), board = berth(it))) == true
+                }
+            )
+                continue
+            val t =
+                if (r.kind == "train") layout(model, r.ref, r.coaches, r.sectors, approx = true) else atStop(model, r)
+            t?.takeIf { it.cars.isNotEmpty() }?.let(out::add)
         }
-        return out
+        if (route == null || route.same || route.points.isEmpty()) return out
+        val ends =
+            listOf(
+                Triple("board", route.toStop, route.points.last()),
+                Triple("alight", route.fromStop, route.points.first()),
+            )
+        val stops =
+            ends
+                .filter { it.second != null }
+                .array { (role, stop, at) ->
+                    JSONObject().put("role", role).put("mode", stop!!.mode).put("ref", stop.ref).put("at", at.xy.json())
+                }
+        val shown = JSONArray((placed + out).filter { it.kind == "train" }.map { it.ref })
+        val usual = model.rules.vehicles("usual", JSONObject().put("ends", stops).put("shown", shown))
+        return out + usual.map { it.placed(model, null) }
     }
 
     /**

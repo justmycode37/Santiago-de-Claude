@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -203,6 +204,20 @@ class StationLabelPlacementTest {
         )
     }
 
+    /** Where the shared viewer puts [labels], each as wide as its text is long. */
+    private fun place(
+        state: StationViewState,
+        labels: List<DisplayLabel>,
+        w: Float,
+        h: Float,
+        scale: Float,
+        covered: List<Rect>,
+    ): List<PlacedLabel> {
+        val model = requireNotNull(state.loaded).model
+        val names = StationLabels(labels, model) { Size((it.shownText.length * 7f + 12f) * scale, 20f * scale) }
+        return names.place(requireNotNull(state.labelView(w, h, scale, covered)))
+    }
+
     @Test
     fun bernPlatform2ApproachPlacesTargetPlatformAndStartWhileKeepingBrezelkoenigOffDestination() {
         val (model, solid) = bernPlatform2ApproachModel()
@@ -234,34 +249,28 @@ class StationLabelPlacementTest {
                 route = route,
                 from = from,
                 to = to,
-                focusLevel = null,
-                allFloors = false,
                 frameWhole = false,
-                step = null,
-                playing = false,
                 pov = false,
                 language = "en",
             )
 
-        // 1. Target rail platform wins top priority, is anchored to actual arrival (-16.47, 4.24), and creates no
+        // 1. The target rail platform comes first, is anchored to actual arrival (-16.47, 4.24), and creates no
         // duplicate '1 / 2' pill
         val selectedPlats = ordered.filter { it.visualKind == "platform-selected" }
         assertEquals(1, selectedPlats.size)
         val targetPlat = selectedPlats.single()
         assertEquals("Platform 2", targetPlat.displayText)
-        assertEquals("1 / 2", targetPlat.rawText)
         assertEquals(ordered.first(), targetPlat)
         assertEquals(-16.47, targetPlat.x, 1e-6)
         assertEquals(-4.24, targetPlat.z, 1e-6)
-        assertEquals(ENDPOINT_ROLE_END, targetPlat.endpointRole)
+        assertEquals("end", targetPlat.kind)
 
-        // 2. Actual start Coordinate ('Bahnhofplatz 10d') is prioritized right behind target rail platform
-        val startLabel = ordered.firstOrNull { it.endpointRole == ENDPOINT_ROLE_START }
+        // 2. Actual start Coordinate ('Bahnhofplatz 10d') is named as well
+        val startLabel = ordered.firstOrNull { it.kind == "start" }
         assertNotNull(startLabel)
         assertEquals("Bahnhofplatz 10d", startLabel!!.displayText)
         assertEquals("endpoint-start", startLabel.visualKind)
-        assertTrue(targetPlat.priority > startLabel.priority)
-        assertTrue(startLabel.priority > ordered.first { it.rawText == "3 / 4" }.priority)
+        assertFalse("its own sign is not named twice", ordered.any { it.rawText == "1 / 2" })
 
         // Localized target rail platform wording across DE / FR / IT
         val expectedByLang = mapOf("de" to "Gleis 2", "fr" to "Voie 2", "it" to "Binario 2")
@@ -274,11 +283,7 @@ class StationLabelPlacementTest {
                     route,
                     from,
                     to,
-                    focusLevel = null,
-                    allFloors = false,
                     frameWhole = false,
-                    step = null,
-                    playing = false,
                     pov = false,
                     language = lang,
                 )
@@ -328,38 +333,14 @@ class StationLabelPlacementTest {
                 navBarBottomPx = 48f,
             )
         val cam = framingFor(state, scene, model, IntSize(w.toInt(), h.toInt()), insets)
-        val viewProj = cam.viewProjection(w, h)
+        state.camera = cam
         val obstacles =
             listOf(topStart, topEnd, rightRail, bottomSheet).map {
                 expandObstacleRect(it, Offset.Zero, clearancePx = 18f)
             }
-        val markerZones =
-            buildEndpointMarkerZones(route, model, cam, state.stretch, w, h, bodyPadPx = 18f, haloPadPx = 72f)
-
-        val taken = ArrayList<Rect>()
-        val placed = LinkedHashMap<String, Rect>()
-        for (l in ordered) {
-            val approxW = (l.displayText.length * 22f).coerceAtLeast(110f) + 36f
-            val approxH = 62f
-            val rect =
-                chooseLabelRect(
-                    label = l,
-                    viewProj = viewProj,
-                    stretch = state.stretch,
-                    labelWidthPx = approxW,
-                    labelHeightPx = approxH,
-                    viewportWidthPx = w,
-                    viewportHeightPx = h,
-                    edgePadPx = 18f,
-                    gapPadPx = 9f,
-                    markerGapPx = 18f,
-                    obstacles = obstacles,
-                    taken = taken,
-                    markerZones = markerZones,
-                ) ?: continue
-            taken.add(Rect(rect.left - 9f, rect.top - 9f, rect.right + 9f, rect.bottom + 9f))
-            placed[l.displayText] = rect
-        }
+        val placed = place(state, ordered, w, h, 3f, obstacles).associate { it.label.displayText to it.rect }
+        assertTrue(placed.values.none { r -> obstacles.any { it.overlaps(r) } })
+        assertTrue(placed.values.all { it.left >= 0f && it.right <= w })
 
         assertTrue(
             "Target rail platform 'Platform 2' must be placed in view, got ${placed.keys}",
@@ -395,11 +376,7 @@ class StationLabelPlacementTest {
                 route = route,
                 from = from,
                 to = to,
-                focusLevel = null,
-                allFloors = false,
                 frameWhole = false,
-                step = null,
-                playing = false,
                 pov = false,
                 language = "de",
             )
@@ -408,8 +385,7 @@ class StationLabelPlacementTest {
         assertEquals("Gleis 2 · B", selected[0].displayText)
         assertEquals("Gleis 1 · D", selected[1].displayText)
 
-        // When top header obstacle covers the primary crown of the red destination pin, chooseLabelRect falls back
-        // cleanly
+        // When top header obstacle covers the crown of the red destination pin, its name finds another place at it
         val scene =
             StationScene(
                 MeshData.EMPTY,
@@ -442,23 +418,9 @@ class StationLabelPlacementTest {
                 ),
             )
         val blockingHeader = Rect(0f, 0f, w, crown[1] + 4f)
-        val zones = buildEndpointMarkerZones(route, model, cam, state.stretch, w, h, bodyPadPx = 12f, haloPadPx = 48f)
+        state.camera = cam
         val fallbackRect =
-            chooseLabelRect(
-                label = target,
-                viewProj = vp,
-                stretch = state.stretch,
-                labelWidthPx = 210f,
-                labelHeightPx = 56f,
-                viewportWidthPx = w,
-                viewportHeightPx = h,
-                edgePadPx = 12f,
-                gapPadPx = 6f,
-                markerGapPx = 14f,
-                obstacles = listOf(blockingHeader),
-                taken = emptyList(),
-                markerZones = zones,
-            )
+            place(state, labels, w, h, 2f, listOf(blockingHeader)).firstOrNull { it.label === target }?.rect
         assertNotNull("Expected endpoint fallback placement below blocking top header", fallbackRect)
         assertFalse(fallbackRect!!.overlaps(blockingHeader))
     }
@@ -476,7 +438,9 @@ class StationLabelPlacementTest {
                 firstPersonOffered = true,
             )
         state.key = "bern"
-        state.loaded = StationCatalog.Loaded(StationRouterTest.F, solid)
+        // (published stations have heights, and without them there is no walk)
+        val station = StationRouterTest.F.copy(heights = StationRouterTest.F.levels.heights()).open(solid)
+        state.loaded = StationCatalog.Loaded(station, solid)
         state.scene =
             StationScene(
                 MeshData.EMPTY,

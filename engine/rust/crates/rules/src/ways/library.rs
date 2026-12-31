@@ -2,6 +2,7 @@
 //! graphs of the last few ready. So a handle never expires, and no host has to
 //! send a station twice.
 use crate::architecture::viewer;
+use crate::formation::berth::Berths;
 use crate::indoor::Survey;
 use crate::station_steps::Landmarks;
 use flate2::{read::DeflateDecoder, write::DeflateEncoder, Compression};
@@ -77,6 +78,7 @@ fn unpack(bytes: &[u8]) -> Result<Value, String> {
 pub(crate) struct Model {
     pub graph: Station,
     pub names: Landmarks,
+    pub berths: Berths,
     source: Arc<Source>,
     bounds: Option<[f64; 4]>,
     /// How the station is on the day asked for last.
@@ -89,7 +91,8 @@ impl Model {
         let graph = Station::new(&model)?;
         let names = Landmarks::new(&model, &graph.stop_nodes);
         let bounds = Deserialize::deserialize(&model["bbox"]).ok();
-        Ok(Self { graph, names, source, bounds, survey: Mutex::default(), drawn: OnceLock::new() })
+        let berths = Berths::new(&model);
+        Ok(Self { graph, names, berths, source, bounds, survey: Mutex::default(), drawn: OnceLock::new() })
     }
 
     /// The model and its solid as the file reader answers them, with all that is only drawn.

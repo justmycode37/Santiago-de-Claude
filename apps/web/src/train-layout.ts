@@ -10,14 +10,8 @@ import {
   type TrainPickMissing,
 } from './train-formation.ts';
 import { rulesNow } from './rules.ts';
-import { segAt } from './geom2d.ts';
-import { clamp } from './geo.ts';
-export const FILLER = 1000,
-  DOOR_IN_M = 2.9,
-  NOSE_DOOR_M = 4.4;
-const RETRY_MS = 3e3,
-  pk = StationRoute.platformKey;
-const VEHICLE: Record<'tram' | 'bus', number[]> = { tram: [9, 9, 9, 9], bus: [11, 7] };
+import { shared } from './station-wire.ts';
+const RETRY_MS = 3e3;
 export interface TrainSector {
   name: string;
   s0: number;
@@ -44,18 +38,15 @@ export interface TrainLayout {
   sectors: TrainSector[];
   cars: TrainCar[];
   side: XY;
-  at(s: number): XY;
-  dir(s: number): XY;
   guessed: boolean;
-  approx?: boolean;
-  narrow?: boolean;
+  approx: boolean;
+  narrow: boolean;
 }
 export interface StopPose {
   uic: string;
   ref: string;
   ll: LngLat | null;
   heading: number | null;
-  level?: number | null;
 }
 interface Door {
   s: number;
@@ -84,132 +75,37 @@ export interface CoachPlanContext {
   cls: 1 | 2;
   prefs: StationRoutePrefs | null;
 }
-const sub = (a: XY, b: XY): XY => [a[0] - b[0], a[1] - b[1]],
-  add = (a: XY, b: XY): XY => [a[0] + b[0], a[1] + b[1]];
-const mul = (a: XY, k: number): XY => [a[0] * k, a[1] * k],
-  len = (a: XY) => Math.hypot(a[0], a[1]),
-  unit = (a: XY): XY => mul(a, 1 / (len(a) || 1));
-function closestLine(lines: XY[][], p: XY, within = Infinity) {
-  let best: { q: XY; d: number; end: boolean; i: number; line: XY[] } | null = null;
-  for (const line of lines)
-    for (let i = 0; i < line.length - 1; i++) {
-      const a = line[i],
-        ab = sub(line[i + 1], a),
-        raw = ((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1] || 1e-9);
-      const q = add(a, mul(ab, clamp(raw, 0, 1))),
-        d = len(sub(p, q));
-      if (d < (best ? best.d : within))
-        best = { q, d, end: (i === 0 && raw < 0) || (i === line.length - 2 && raw > 1), i, line };
-    }
-  return best;
-}
+const placed = <L extends TrainLayout>(layout: L, coaches?: TrainCoach[] | null): L => ({
+  ...layout,
+  cars: layout.cars.map((car) => ({ ...car, coach: coaches?.[car.idx] ?? null })),
+});
+/** Without coaches the train fills `sectors`, or `maxLen` of them nearest to `around`. `approx`: to draw only. */
 export function layoutTrain(
   model: StationModel,
   ref: string,
   o: { coaches: TrainCoach[] | null; sectors: string[]; approx?: boolean; around?: XY | null; maxLen?: number },
 ): TrainLayout | null {
-  const key = pk(ref),
-    stop = (model.stops || []).find((s) => s.mode === 'train' && pk(s.ref) === key);
-  const level = stop?.level ?? 0;
-  const data = rulesNow()?.<{
-    edge: XY[];
-    acc: number[];
-    off: XY[];
-    side: XY;
-    sectors: TrainSector[];
-    cars: Omit<TrainCar, 'coach'>[];
-    guessed: boolean;
-    approx: boolean;
-    narrow: boolean;
-  } | null>('formation', {
-    layout: {
-      ...o,
-      coaches: o.coaches ?? [],
-      level,
-      stop: stop?.xy,
-      nodes: (stop?.nodes ?? [])
-        .map((i) => model.graph.nodes[i])
-        .filter(Boolean)
-        .map(([x, y]) => [x, y]),
-      spans: (model.sectorSpans ?? []).filter((s) => pk(s.ref) === key && s.a && s.b),
-      marks: (model.sectors ?? []).filter((s) => pk(s.ref) === key && s.xy),
-      tracks: (model.tracks ?? [])
-        .filter((t) => t.line?.length)
-        .map((t) => ({
-          line: t.line,
-          level: t.level ?? 0,
-          kind: t.kind,
-          tagged: t.ref != null && pk(t.ref) === key,
-        })),
-    },
-  });
-  if (!data) return null;
-  // The renderer interpolates arbitrary points along the fitted track.
-  const { edge, acc, off, side, sectors, guessed, approx, narrow } = data;
-  const at = (s: number, i = segAt(acc, s) - 1, t = (s - acc[i]) / (acc[i + 1] - acc[i] || 1)): XY =>
-    add(add(edge[i], mul(sub(edge[i + 1], edge[i]), t)), add(off[i], mul(sub(off[i + 1], off[i]), clamp(t, 0, 1))));
-  const dir = (s: number): XY => unit(sub(edge[segAt(acc, s)], edge[segAt(acc, s) - 1]));
-  const cars = data.cars.map((car) => ({ ...car, coach: o.coaches?.[car.idx] ?? null }));
-  return { kind: 'train', ref, level, sectors, cars, side, at, dir, guessed, approx, narrow };
+  const { layout } = StationRoute.vehicles(model, 'train', { ref, ...o });
+  return layout ? placed(layout, o.coaches) : null;
 }
 export function layoutAtStop(model: StationModel, kind: 'tram' | 'bus', o: StopPose): TrainLayout | null {
-  const stops = (model.stops || []).filter((s) => String(s.uic) === String(o.uic) && s.mode !== 'train'),
-    loc = o.ll ? StationRoute.toLocal(model, o.ll) : null;
-  const stop =
-      stops.find((s) => o.ref && pk(s.ref) === pk(o.ref)) ||
-      (loc ? stops.sort((a, b) => len(sub(a.xy, loc)) - len(sub(b.xy, loc)))[0] : stops[0]),
-    pole = stop?.xy || loc;
-  if (!pole || o.heading == null) return null;
-  const level = stop?.level ?? o.level ?? 0,
-    h: XY = [Math.sin((o.heading * Math.PI) / 180), Math.cos((o.heading * Math.PI) / 180)];
-  const rails =
-    kind === 'tram'
-      ? (model.tracks || []).filter(
-          (t) => (t.kind === 'tram' || t.kind === 'light_rail') && Math.abs(t.level - level) < 0.6,
-        )
-      : [];
-  const best = closestLine(
-      rails.map((t) => t.line),
-      pole,
-      12,
-    ),
-    d = best ? unit(sub(best.line[best.i + 1], best.line[best.i])) : h;
-  const dir: XY = best && d[0] * h[0] + d[1] * h[1] < 0 ? mul(d, -1) : d,
-    parts = VEHICLE[kind],
-    L = parts.reduce((a, b) => a + b, 0);
-  const proj = (Array.isArray(stop?.nodes) ? stop!.nodes : [])
-    .map((n) => model.graph.nodes[n])
-    .filter(Boolean)
-    .map((p) => (p[0] - pole[0]) * dir[0] + (p[1] - pole[1]) * dir[1]);
-  const front = add(
-    best ? best.q : add(pole, mul([-h[1], h[0]], 1.7)),
-    mul(dir, proj.length > 1 && Math.max(...proj) - Math.min(...proj) >= 10 ? Math.max(...proj) : 0),
-  );
-  const at = (s: number): XY => add(front, mul(dir, s - L));
-  let s = 0;
-  const cars = parts.map(
-    (m, i): TrainCar => ({
-      coach: null,
-      idx: -1,
-      s0: s,
-      s1: s + m,
-      a: at(s),
-      b: at((s += m)),
-      noseA: kind === 'tram' && i === 0,
-      noseB: kind === 'tram' && i === parts.length - 1,
-    }),
-  );
-  return {
-    kind,
-    ref: o.ref,
-    level,
-    sectors: [],
-    cars,
-    side: [dir[1], -dir[0]],
-    at,
-    dir: () => dir,
-    guessed: !best && kind === 'tram',
-  };
+  const { ref, heading } = o,
+    at = o.ll && StationRoute.toLocal(model, o.ll);
+  const { layout } = StationRoute.vehicles(model, 'vehicle', { kind, uic: String(o.uic), ref, at, heading });
+  return layout ? placed(layout) : null;
+}
+export type UsualTrain = TrainLayout & { role: 'board' | 'alight' };
+/** The usual trains at the rail ends of a way, but at the platforms of the trains `shown`. */
+export const usualTrains = (
+  model: StationModel,
+  ends: { role: UsualTrain['role']; mode: string; ref: string; at: XY }[],
+  shown: string[],
+): UsualTrain[] => (StationRoute.vehicles(model, 'usual', { ends, shown }).layouts ?? []).map((t) => placed(t));
+/** Whether both vehicles of a change stand at the same track or stop. */
+export function sameBerth(alight: Station3DTrain, board: Station3DTrain): boolean {
+  const rules = rulesNow(),
+    berth = ({ mode }: Station3DTrain, { key, uic, ref }: RideEnd) => ({ mode, key, uic: String(uic), ref });
+  return !!rules && shared(rules, { alight: berth(alight, alight.alight), board: berth(board, board.board) });
 }
 const stopAt = (end: Pick<RideEnd, 'uic' | 'ref'>, d: Door): StationRouteEndpoint => ({
   stop: { uic: end.uic, ref: end.ref, at: d.xy, sector: d.sector },

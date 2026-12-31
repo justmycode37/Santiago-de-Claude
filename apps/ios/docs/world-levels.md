@@ -28,7 +28,7 @@ the engine puts that right as it answers (`mapped_level`).
 
 ## Which level is shown
 
-`LevelGuide` decides, without knowing the map (tested by itself):
+The shared rules decide, without knowing the map ([The level map](../../../docs/shared-logic.md#the-level-map)); `LevelGuide` keeps what they said last:
 
 - By hand: a tap holds until the traveller leaves the station, taps the level they are on, or the next step begins.
 - On a followed walk: what the phone's own sensors are sure of for two seconds (`IndoorNavigator`), otherwise how far along the
@@ -48,8 +48,8 @@ the engine puts that right as it answers (`mapped_level`).
 
 ## How the world is opened
 
-The tour's model has no heights above the sea. `StationLevels.street` finds them: the model's tracks are laid on the
-surveyed rails of the same place (`stations.bin`), else its doors on the land.
+The tour's model has no heights above the sea. `LevelScene` looks up the surveyed rails of the same place (`stations.bin`) under
+its tracks, and the land at its doors, and the shared rules find its height from them.
 
 Every level has a region (`LevelField`, a distance field of a metre a pixel). Of a level under the street it is one clean outline
 round its floors, stairs and tracks, as if somebody had cut it out of a model; of one at the street or over it, its floors themselves.
@@ -60,7 +60,7 @@ is a pit one looks into: its front edge hides part of the floor, as a real one d
 - A house or a landmark the region reaches under goes whole, not in slices: which those are is worked out when the station comes near
   (`WorldOpening`), a bit for each level. The roofs over the platforms go with the first level.
 - Beside the corridors the ground goes on up to a man's height and is cut open there, as in a plan. Round the region stands an upright
-  cut up to the land (`LevelRim`), darker with its depth. On it lies one smooth rounded edge, a little over the land, whose steps are
+  cut up to the land (`LevelRim`, made by the shared rules for the land there is), darker with its depth. On it lies one smooth rounded edge, a little over the land, whose steps are
   evened out along it.
 - The side of the cut before the floor is drawn last and see-through (`levelFront`), exactly where the land was left out: with the land's own picture, as the eye
   has it there, 80 % at the edge, 66 % further down, and all of it at its foot, so that it goes over into the land without a line. The floor shines
@@ -95,11 +95,11 @@ in the world's own light and tones: a tone a face, no lines.
 - `LevelSight` finds which level a train is on, and stands those of this one on its tracks (`LevelRails`: the
   nearest track, not the height alone, as two stations lie under each other at Zürich HB). A train is on one level as a whole, the one most of its parts have a
   track on. On this one it stays whole, as clear as the level (`Coach.clear`, for each of its ends), while all round it steps back; past the wall it goes on in its own tunnel, coming to
-  that height over 100 m, as the journey's line does. The plan's tracks end before the pit does: each is led straight on to the wall (`LevelRails.lead`), and a train
+  that height over 100 m, as the journey's line does. The plan's tracks end before the pit does: each is led straight on to the wall (`onward` of the shared scene), and a train
   under the ground that has no part on a track yet, or none any more, is on the level of the one it goes to, from 100 m before the wall on. Should it be
   found on another one it goes over in 0.45 s (`LevelStay`).
 - The traveller's dot stands on their level (`MapLevels.height`, [The traveller's dot](map-3d.md#the-travellers-dot)).
-- Islands side by side have their numbers at different places along them (`LevelSignPlaces`), so that none covers another's.
+- Islands side by side have their numbers at different places along them (the shared rules place them), so that none covers another's.
 
 ## On the flat map
 

@@ -1,5 +1,5 @@
 // Indoor router, rail layout loader, journey walk clipper, and place-word splitter for 3D stations (DOM-free at load).
-import { platformKey } from './station-identity.ts';
+import { floorNumber, platformKey } from './station-identity.ts';
 import { loadRules, rulesNow } from './rules.ts';
 import { nowMs } from './now.ts';
 import { swissDate } from './swiss-time.ts';
@@ -8,6 +8,7 @@ import { cumLength } from './geom2d.ts';
 import { isRailLayout } from './station-layout.ts';
 import { askShape, type StationShape } from './station-shape.ts';
 import { decodeLayout, stationText } from './station-layout-decode.ts';
+import type { TrainLayout, UsualTrain } from './train-layout.ts';
 export type StationRouteXY = XY | XYL;
 export type StationRouteDate = string | Date;
 export interface StationRouteStopRef {
@@ -252,7 +253,10 @@ const closures = (model: StationModel, date?: StationRouteDate | null): StationC
   };
 /** The model's floors of places whose floors are known by their numbers. */
 const floors = (model: StationModel, places: Places): (number | null)[] =>
-  ask(model, 'floors', places, null).floors ?? places.map(() => null);
+  ask(model, 'floors', { raw: places }, null).floors ?? places.map(() => null);
+/** Where trains, trams and buses stand (train-layout.ts). */
+const vehicles = (model: StationModel, what: 'train' | 'vehicle' | 'usual', raw: object): Reply =>
+  ask(model, what, { raw }, null);
 type Match = Omit<End, 'stop' | 'entrance'> & { stop?: number; entrance?: number };
 type Directions = Omit<StationRouteResult, 'fromStop' | 'toStop'> & {
   fromStop: number | null;
@@ -266,6 +270,8 @@ type Reply = {
   fail?: StationRouteWhy;
   ends?: Match[];
   times?: StationRouteSectorTimes;
+  layout?: TrainLayout | null;
+  layouts?: UsualTrain[];
 };
 function queryOf(model: StationModel, from: RouteEnd, to: RouteEnd, prefs?: StationRoutePrefs | null) {
   const endpoint = (e: RouteEnd) => {
@@ -281,7 +287,7 @@ type Places = { xy?: XY; number: number }[];
 function ask(
   model: StationModel,
   what: string,
-  from: RouteEnd | Places,
+  from: RouteEnd | { raw: object },
   to: RouteEnd,
   prefs?: StationRoutePrefs | null,
 ): Reply {
@@ -289,7 +295,7 @@ function ask(
   if (!rules || !model?.graph) return { fail: 'unknown-position' };
   const station = prepare(model);
   if (!station) return { fail: 'unknown-position' };
-  const query = Array.isArray(from) ? { from } : queryOf(model, from, to, prefs);
+  const query = from && 'raw' in from ? { from: from.raw } : queryOf(model, from, to, prefs);
   return rules<Reply>(what === 'steps' ? 'station-steps' : 'ways', { ask: { what, ...query, id: station.id } });
 }
 const candidate = (m: StationModel, hit: Match) =>
@@ -492,11 +498,7 @@ function markers(model: StationModel, r: StationRouteResult) {
 export const numberTag = (n: number) =>
   ((r) => (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r))(Math.round(n * 10) / 10);
 /** What the signs in the station call a floor. The survey has ids of its own. */
-export function levelTag(levels: { id: number; number?: number }[], id: number) {
-  const off = (l: { id: number }) => Math.abs(l.id - id),
-    [near] = levels.slice().sort((a, b) => off(a) - off(b));
-  return numberTag(near ? (near.number ?? near.id) + id - near.id : id);
-}
+export const levelTag = (levels: { id: number; number?: number }[], id: number) => numberTag(floorNumber(levels, id));
 const beacon = (ahead: number) => rulesNow()!<number | null>('station-steps', { beacon: ahead });
 function pointAt(r: StationRoutePath, m: number): XYL | null {
   const pts = r.points,
@@ -527,6 +529,7 @@ export const StationRoute = {
   sectorTimes,
   closures,
   floors,
+  vehicles,
   resolve,
   platformKey,
   levelName,

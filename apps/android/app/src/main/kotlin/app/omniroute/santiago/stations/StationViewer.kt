@@ -7,22 +7,22 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
+internal class StationGeometryUnavailable(reason: String = "no answer") :
+    IllegalStateException("The station geometry: $reason")
+
 /**
  * An answer of the shared station viewer (engine/rust/crates/rules/src/architecture/viewer). It lays out the station,
  * its trains and the way, and plays the walk. A question is JSON; the answer is JSON too, with packed numbers after it.
  * Nothing is kept between two questions.
  */
-internal class StationViewer(command: String, payload: Any) {
+internal class StationViewer(command: String, payload: Any, operation: Int = 130) {
     val bytes: ByteBuffer
     val result: Any
 
     init {
         val input = "{\"$command\":$payload}".toByteArray()
-        bytes = Scene.batch(130, input.size) { put(input) } ?: throw StationGeometryUnavailable()
-        val header = ByteArray(bytes.int)
-        bytes.get(header)
-        bytes.position((bytes.position() + 3) and -4)
-        result = JSONTokener(String(header, Charsets.UTF_8)).nextValue()
+        bytes = Scene.batch(operation, input.size) { put(input) } ?: throw StationGeometryUnavailable()
+        result = bytes.header()
         (result as? JSONObject)
             ?.optString("wrong")
             ?.takeIf { it.isNotEmpty() }
@@ -42,6 +42,14 @@ internal class StationViewer(command: String, payload: Any) {
             group.getString("name") to MeshData(bytes.floats(n * MeshData.STRIDE), n)
         }
     }
+}
+
+/** What an answer says of the numbers after it, where this buffer then stands. */
+internal fun ByteBuffer.header(): Any {
+    val text = ByteArray(int)
+    get(text)
+    position((position() + 3) and -4)
+    return JSONTokener(String(text, Charsets.UTF_8)).nextValue()
 }
 
 internal fun XY.pair() = JSONArray().put(x).put(y)
@@ -175,6 +183,9 @@ private fun sceneLabels(rows: JSONArray): List<SceneLabel> =
             -l.getDouble("y"),
             Station3D.normZero(l.getDouble("level")),
             l.optInt("room", -1),
+            l.getInt("priority"),
+            l.getDouble("near"),
+            l.optBoolean("aside"),
         )
     }
 

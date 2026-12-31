@@ -36,6 +36,16 @@ impl Answer {
     }
 }
 
+/// Which places on the street floor somebody sees from another, by the names that stay.
+fn seen_from(station: &Value, [x, y]: [f64; 2], to: &[([f64; 2], Option<usize>)]) -> Vec<bool> {
+    let items: Vec<_> = (to.iter())
+        .map(|&([x, y], room)| json!({"kind": "stops", "at": [x, 1.6, -y], "floor": 0, "room": room, "size": [1, 1]}))
+        .collect();
+    let eye = json!({"at": [x, 1.6, -y], "floor": 0, "station": station});
+    let shown = labels::tests::place(json!({"eye": eye}), items);
+    (0..to.len()).map(|i| shown.iter().any(|l| l.0 == i)).collect()
+}
+
 /// A hall 40 by 12 m with a wall across it that has a doorway between y = 5 and 7, over a platform
 /// with a track, joined by stairs, a lift that is not on the way, a shop and a sign.
 fn station() -> Value {
@@ -147,8 +157,11 @@ fn labels_say_where_they_belong() {
         }
     }
     assert_eq!(is["focus"]["levels"], json!([-1., 0.]));
-    let far = world(json!({"route": {"points": [[500, 0, 0, 0, 0], [510, 0, 0, 0, 10]], "steps": []}})).is;
-    assert_eq!(far["labels"].as_array().unwrap().len(), 0);
+    // A view of all floors at once is told what is away from the way instead.
+    let route = json!({"points": [[500, 0, 0, 0, 0], [510, 0, 0, 0, 10]], "steps": []});
+    assert_eq!(world(json!({"route": route})).is["labels"].as_array().unwrap().len(), 0);
+    let all = world(json!({"route": route, "focused": false, "compact": true})).is;
+    assert!(all["labels"].as_array().unwrap().iter().all(|l| l["aside"] == true));
 }
 
 #[test]
@@ -189,14 +202,14 @@ fn the_walk_goes_through_the_doorway_and_keeps_to_the_stairs() {
 
 #[test]
 fn walls_hide_labels_but_railings_and_their_own_shop_do_not() {
-    let is = world(json!({"pov": true})).is;
-    let walls = is["walls"].as_array().unwrap().iter().find(|l| l[0] == 0.).unwrap()[1].clone();
-    let hidden = |from: [f64; 2], to: Value| ask(json!({"sight": {"from": from, "to": to, "walls": walls}})).is;
+    let id = open(plan(), station());
+    let seen = |from, to: &[([f64; 2], Option<usize>)]| seen_from(&id, from, to);
     // Through the wall, through the doorway, on the wall.
-    assert_eq!(hidden([10., 3.], json!([[30, 2, -1], [30, 8, -1], [20.5, 3, -1]])), json!([true, false, false]));
+    assert_eq!(seen([10., 3.], &[([30., 2.], None), ([30., 8.], None), ([20.5, 3.], None)]), [false, true, true]);
     // The café, from outside, by its own name and as something behind it.
-    assert_eq!(hidden([5., 5.], json!([[5, 11, 0], [5, 11, -1]])), json!([false, true]));
-    assert_eq!(hidden([25., 2.], json!([[35, 2, -1]])), json!([false]));
+    assert_eq!(seen([5., 5.], &[([5., 11.], Some(0))]), [true]);
+    assert_eq!(seen([5., 5.], &[([5., 11.], None)]), [false]);
+    assert_eq!(seen([25., 2.], &[([35., 2.], None)]), [true]);
 }
 
 #[test]
@@ -344,7 +357,7 @@ fn half_floors_are_floors_of_their_own() {
 }
 
 #[test]
-fn a_way_alone_knows_its_walls_whoever_laid_it() {
+fn a_way_alone_is_the_one_in_the_scene_whoever_laid_it() {
     let id = open(plan(), station());
     for laid in [false, true] {
         let mut way = route();
@@ -352,11 +365,6 @@ fn a_way_alone_knows_its_walls_whoever_laid_it() {
         let alone = ask(json!({"world": {"station": id, "route": way, "wayOnly": true}}));
         let eye = at(id.clone(), json!({"pov": true, "focused": false, "route": way}));
         assert_eq!(alone.is["way"], eye.is["way"], "laid {laid}");
-        assert_eq!(alone.is["walls"], eye.is["walls"], "laid {laid}");
-        // It is the wall that hides what is behind it, and shortens the look ahead.
-        let walls = alone.is["walls"].as_array().unwrap().iter().find(|l| l[0] == 0.).unwrap()[1].clone();
-        let sight = json!({"sight": {"from": [10, 3], "to": [[30, 2, -1], [30, 8, -1]], "walls": walls}});
-        assert_eq!(ask(sight).is, json!([true, false]), "laid {laid}");
     }
 }
 
@@ -422,10 +430,7 @@ fn an_edge_to_no_node_opens_no_wall() {
         let load = json!({"ways": {"load": {"model": model, "solid": solid}}});
         serde_json::from_str::<Value>(&crate::answer(&load.to_string())).unwrap()["is"]["id"].clone()
     };
-    let is = ask(json!({"world": {"station": load(&model), "wayOnly": true}})).is;
-    let walls = is["walls"][0][1].clone();
-    let to = json!([[25, 4, -1], [25, 12, -1]]);
-    assert_eq!(ask(json!({"sight": {"from": [15, 4], "to": to, "walls": walls}})).is, json!([false, true]));
+    assert_eq!(seen_from(&load(&model), [15., 4.], &[([25., 4.], None), ([25., 12.], None)]), [true, false]);
     // Without heights nobody knows where its floors are.
     model.as_object_mut().unwrap().remove("heights");
     let wrong = answered(json!({"world": {"station": load(&model), "wayOnly": true}}));

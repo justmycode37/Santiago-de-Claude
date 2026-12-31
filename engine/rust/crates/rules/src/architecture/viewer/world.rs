@@ -70,11 +70,17 @@ impl std::ops::Deref for World {
     }
 }
 /// The floors of the way, and the ground within 40 m of it.
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 struct Focus {
     levels: Vec<f64>,
     #[serde(rename = "box")]
     area: [f64; 4],
+}
+impl Focus {
+    fn reaches(&self, [x, y]: Point, r: f64) -> bool {
+        let [l, b, u, t] = self.area;
+        x >= l - r && x <= u + r && y >= b - r && y <= t + r
+    }
 }
 /// A name in the scene. The host styles and translates it, and may raise its priority.
 #[derive(Serialize)]
@@ -92,6 +98,14 @@ struct Label<'a> {
     near: u16,
     /// The closed room that it stands in, whose walls do not hide it.
     room: Option<usize>,
+}
+/// `aside`: away from the way, which a view of only its surroundings leaves out.
+#[derive(Serialize)]
+struct Named<'a> {
+    #[serde(flatten)]
+    label: Label<'a>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    aside: bool,
 }
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -271,9 +285,7 @@ impl World {
         self.focus.as_ref().is_none_or(|f| f.levels.contains(&self.storey(id)))
     }
     fn near(&self, at: Point, r: f64) -> bool {
-        self.focus.as_ref().is_none_or(|&Focus { area: [l, b, u, t], .. }| {
-            at[0] >= l - r && at[0] <= u + r && at[1] >= b - r && at[1] <= t + r
-        })
+        self.focus.as_ref().is_none_or(|f| f.reaches(at, r))
     }
     fn visible(&self, line: &Line) -> bool {
         self.focus.as_ref().is_none_or(|&Focus { area: [x, y, u, v], .. }| {
@@ -360,26 +372,26 @@ impl World {
     pub fn walls(&self) -> Vec<(f64, Vec<Segment>)> {
         self.plan().walls()
     }
+    /// The obstacles of every floor by its height, for somebody who stands there.
+    pub fn sight(self, route: Route) -> station::Sight {
+        let world = Self { pov: true, route, ..self };
+        let (plan, lifts) = (world.plan(), world.route.lifts());
+        plan.levels.iter().map(|l| (l.z, world.obstacles(l, &plan.storey(l), &lifts))).collect()
+    }
 
     pub fn build(mut self) -> Result<Vec<u8>, String> {
         let missing: Vec<_> = COLOURS.into_iter().filter(|&k| !self.way_only && !self.colors.contains_key(k)).collect();
         if !missing.is_empty() {
             return Err(format!("no colour for {}", missing.join(", ")));
         }
-        self.focus = self.around();
+        let around = self.around();
+        self.focus = around.clone().filter(|_| self.focused);
         let plan = self.plan();
         let mut storeys: Vec<_> = plan.levels.iter().filter(|l| !l.hidden).map(|l| (l, plan.storey(l))).collect();
         let lifts = self.route.lifts();
         let way = self.way(&storeys, &lifts);
-        let mut walls = vec![];
-        if self.pov || self.compact || self.way_only {
-            for (l, storey) in &storeys {
-                let rows = self.obstacles(l, storey, &lifts).into_iter();
-                walls.push((l.id, rows.map(|([[x, y], [u, v]], tag)| (x, y, u, v, tag)).collect::<Vec<_>>()))
-            }
-        }
         if self.way_only {
-            return Ok(packet(json!({"way": way, "walls": walls, "focus": self.focus}), &[]));
+            return Ok(packet(json!({"way": way, "focus": self.focus}), &[]));
         }
         let mut m = Mesh::new(self.compact, self.centre);
         let mut fills = vec![];
@@ -701,9 +713,17 @@ impl World {
                 }
             }
         }
-        Ok(m.finish(
-            json!({"fills": fills, "labels": labels, "walls": walls, "way": way, "focus": self.focus, "box": box3}),
-        ))
+        let labels: Vec<_> = labels
+            .into_iter()
+            .map(|label| {
+                let far = if label.kind == "landmark" { 90. } else { 0. };
+                let aside = around.as_ref().is_some_and(|way| {
+                    !way.reaches([label.x, label.y], far) || far == 0. && !way.levels.contains(&label.level)
+                });
+                Named { label, aside }
+            })
+            .collect();
+        Ok(m.finish(json!({"fills": fills, "labels": labels, "way": way, "focus": self.focus, "box": box3})))
     }
 }
 fn area(r: &Line) -> f64 {
@@ -715,7 +735,7 @@ fn xy3(r: Row) -> Point {
 impl World {
     fn around(&self) -> Option<Focus> {
         let r = &self.route.points;
-        if !self.focused || r.is_empty() {
+        if r.is_empty() {
             return None;
         }
         let [x, y, u, v] = bounds(&r.iter().map(|&p| xy3(p)).collect::<Line>());

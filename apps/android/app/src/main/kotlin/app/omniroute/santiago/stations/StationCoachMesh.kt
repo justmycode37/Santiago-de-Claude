@@ -17,6 +17,7 @@ internal object StationCoachMesh {
         val payload =
             JSONObject()
                 .put("compact", true)
+                .put("kind", t.kind)
                 .put("dark", c.background == StationPalette.DARK.background)
                 .put("route", c.route)
                 .put("level", t.level)

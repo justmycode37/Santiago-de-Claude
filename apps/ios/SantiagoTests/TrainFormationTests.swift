@@ -509,6 +509,57 @@ final class TrainFormationTests: XCTestCase {
         XCTAssertFalse(c.retry)
     }
 
+    func testTheTrainYouGetOffStandsInItsPublishedOrder() async throws {
+        // It turns at Bern: 11, 12 and 13 come in from C to A, and it leaves as 13 and 12.
+        func coach(_ p: UInt32, _ n: UInt32, _ sector: String, _ from: String,
+                   _ to: String) -> Kante_V1_FormationVehicle
+        {
+            vehicle(p, [(bern, sector)], evn: "e\(n)") {
+                $0.number = n; $0.lengthM = 26.4; $0.fromUic = from; $0.toUic = to
+                if n == 11 { $0.seatsFirst = 60 } else { $0.seatsSecond = 90 }
+            }
+        }
+        var turning = Kante_V1_Formation()
+        turning.vehicles = [
+            coach(1, 11, "C", zurich, bern), coach(2, 12, "B", zurich, bern), coach(3, 13, "A", zurich, bern),
+            coach(1, 13, "C", bern, basel), coach(2, 12, "B", bern, basel),
+        ]
+        let file = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("data/stations3d/bern.js")
+        guard let script = try? Data(contentsOf: file) else { throw XCTSkip("needs the checkout's stations3d folder") }
+        let model = try StationScriptPayload.decode(Station3D.Model.self, from: script)
+        /// The numbers of its coaches as they are drawn, from sector A on.
+        func drawn(_ number: String, isPublic: Bool = true) async throws -> [Int?] {
+            var t = train(number, to: bern).with(role: .alight)
+            t.board.uic = zurich; t.alight.sectors = "A-C"; t.fromPublicPlan = isPublic
+            var ride = StationRide(t)
+            ride.shown = await store().load(t)
+            ride.place(in: model)
+            let layout = try XCTUnwrap(ride.layout)
+            let a = try XCTUnwrap(layout.sectors.first { $0.name == "A" })
+            let c = try XCTUnwrap(layout.sectors.first { $0.name == "C" })
+            let cars = layout.cars.map { $0.coach?.number }
+            return a.s0 < c.s0 ? cars : cars.reversed()
+        }
+        engine.answer = .success(turning)
+        let known = try await drawn("20")
+        XCTAssertEqual(known, [13, 12, 11])
+        XCTAssertEqual(F.coaches(turning, at: bern, toUic: basel)?.map(\.number), [13, 12])
+
+        // The typical train stays for a private trip, which is not asked for, and where no order is known.
+        let asked = engine.asked, hidden = try await drawn("20", isPublic: false)
+        XCTAssertEqual(engine.asked, asked)
+        engine.answer = .success(Kante_V1_Formation())
+        let none = try await drawn("21")
+        engine.answer = .failure(URLError(.timedOut))
+        let failed = try await drawn("22")
+        for cars in [hidden, none, failed] {
+            XCTAssertGreaterThanOrEqual(cars.count, 2)
+            XCTAssertTrue(cars.allSatisfy { $0 == nil })
+        }
+    }
+
     func testDisabledFormationServiceDoesNotRetry() async {
         let store = TrainFormationStore(engine: KanteClient(baseURL: nil))
         let answer = await store.load(train("10"))

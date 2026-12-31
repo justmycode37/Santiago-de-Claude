@@ -6,6 +6,7 @@ use serde_json::json;
 use std::f64::consts::{PI, TAU};
 mod camera;
 mod car;
+mod labels;
 mod mesh;
 mod route;
 mod station;
@@ -52,8 +53,7 @@ enum Command {
     Look(walk::Look),
     Frame(camera::Frame),
     Cut(camera::Cut),
-    Sight(camera::Sight),
-    Labels(camera::Labels),
+    Labels(labels::Labels),
 }
 /// A question that cannot be answered is told why, as `{"wrong": …}`. A host must not take that for an empty station.
 pub(crate) fn prepare(input: &[u8]) -> Vec<u8> {
@@ -69,12 +69,11 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
         Command::Look(look) => json!(look.direction()),
         Command::Frame(frame) => json!(frame.best().ok_or("nothing to frame")?),
         Command::Cut(cut) => json!(cut.pieces()),
-        Command::Sight(s) => json!(s.hidden()),
         Command::Labels(labels) => json!(labels.place()),
     };
     Ok(packet(result, &[]))
 }
-fn packet(header: Value, data: &[u8]) -> Vec<u8> {
+pub(super) fn packet(header: Value, data: &[u8]) -> Vec<u8> {
     let mut out = vec![0; 4];
     // (into memory: it cannot fail)
     let _ = serde_json::to_writer(&mut out, &header);

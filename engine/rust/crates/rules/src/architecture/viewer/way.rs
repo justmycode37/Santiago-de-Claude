@@ -11,7 +11,7 @@ const CLEAR: f64 = 0.65;
 const OPEN: f64 = 2.8;
 
 /// A route as every command takes it. Rows are east, north, level, height and metres along the graph.
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, Clone)]
 #[serde(default)]
 pub(super) struct Route {
     pub points: Vec<Row>,
@@ -19,7 +19,7 @@ pub(super) struct Route {
     pub laid: bool,
 }
 pub(super) type Row = [f64; 5];
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub(super) struct Step {
     pub from: usize,
     pub to: usize,

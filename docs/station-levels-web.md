@@ -11,16 +11,16 @@ What it does and how it looks is the iPhone's: [apps/ios/docs/world-levels.md](.
 | One of them is near | `src/app/levels/index.ts` with all it needs, `styles/levels.css`, and the model of that station, which a worker makes into a scene |
 | "Stations in 3D" in the menu | `src/app/levels/list.ts` and the places |
 
-The last two stations stay in memory. One comes at zoom 16 and goes below 15.7, or when the middle of the map is over 120 m from its outline.
+The last two stations stay in memory. One comes at zoom 16 and goes below 15.7, or when the middle of the map is over 120 m from the box round its floors. The shared rules say so (`near`).
 
 ## The files in `apps/web/src/app/levels/`
 
-- `scene.ts` makes the scene in the worker (`worker.ts`), from `plan.ts`, `field.ts`, `mesh.ts`, `signs.ts`; `rim.ts` the edge of the pit on the land.
-- `pit.ts` draws it, with `shaders.ts`; `cut.ts` tells houses, bridges, trees and landmarks where they are open.
+- `scene.ts` asks the shared rules for the scene ([The level map](shared-logic.md#the-level-map)), in the worker (`worker.ts`); `rim.ts` for the edge of the pit on the land. `field.ts` reads the masks.
+- `pit.ts` draws it, with `shaders.ts` and the colours in `tones.ts`; `cut.ts` tells houses, bridges, trees and landmarks where they are open.
 - `labels.ts` writes the signs and keeps the map's names away; `vehicles.ts` and `rails.ts` say which vehicles are seen.
 - `filters.ts` keeps the map's stops out of an open level, and gives the layers their own filters back.
 - `words.ts` says which words of a level's name are ours, to be translated (`shared/i18n`), and which are names. A new model with a new word: `test_look_levels.mts` names it.
-- `guide.ts` chooses the level by the journey (our own station router's walks have the model's levels, all others those of OpenStreetMap: `levelsOf`); `button.ts` is the picker, `list.ts` the list.
+- `guide.ts` tells the shared rules where the journey is, and they choose the level (our own station router's walks have the model's levels, all others those of OpenStreetMap: `levelsOf`); `button.ts` is the picker, `list.ts` the list.
 
 ## The pit
 

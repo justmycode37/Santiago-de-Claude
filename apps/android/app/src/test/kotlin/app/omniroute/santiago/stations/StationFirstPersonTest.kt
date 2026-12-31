@@ -484,7 +484,7 @@ class StationFirstPersonTest {
         val start = c.poseAt(requireNotNull(c.pieceOf(2)).t0)
         val look = StationFirstPerson.turn(StationFirstPerson.Look(1.0, 0.0, 0.0), start.look)
         val probe = XY(start.point.x + look.x * 3.0, start.point.y - look.z * 3.0)
-        assertEquals(listOf(false), walk.hidden(start.point.xy, -1.0, listOf(probe to -1)))
+        assertFalse(walk.hides(start.point.xy, probe, -1.0))
 
         // 3. A jump to the first step stays at its start, one to the recessed turn steps past the doorway jamb
         near(c.poseAt(requireNotNull(c.pieceOf(0)).jump).along, 0.0)
@@ -494,6 +494,6 @@ class StationFirstPersonTest {
             stand.along > foot + 0.8 && stand.along <= foot + 3.6,
         )
         val ahead = c.poseAt(c.timeAtAlong(stand.along + 12.0)).point.xy
-        assertEquals(listOf(false), walk.hidden(stand.point.xy, -1.0, listOf(ahead to -1)))
+        assertFalse(walk.hides(stand.point.xy, ahead, -1.0))
     }
 }

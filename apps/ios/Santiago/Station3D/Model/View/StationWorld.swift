@@ -24,19 +24,8 @@ nonisolated struct StationWorld: Decodable, Sendable {
     }
     /// The floors and the part of them round the way.
     struct Focus: Decodable, Sendable { let levels: Set<Double> }
-    /// What hides a label on a floor: x, y, x, y and what it is.
-    struct Walls: Decodable, Sendable {
-        let level: Double, lines: [[Double]]
-        init(from decoder: any Decoder) throws {
-            var row = try decoder.unkeyedContainer()
-            level = try row.decode(Double.self)
-            lines = try row.decode([[Double]].self)
-        }
-    }
-
     var groups: [StationViewer.Group] = []
     var labels: [Label] = []
-    var walls: [Walls] = []
     var way: Way?
     var focus: Focus?
 }

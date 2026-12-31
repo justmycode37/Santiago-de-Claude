@@ -23,6 +23,15 @@ internal object Rules {
         return if (EngineLibrary.isThere) String(KanteNative.rules(question.toByteArray())) else null
     }
 
+    /** Why there is no answer: in the log, or in what fails in a test on the computer, which has no log. */
+    fun report(tag: String, reason: String) {
+        try {
+            Log.e(tag, reason)
+        } catch (e: RuntimeException) {
+            throw IllegalStateException("$tag: $reason", e)
+        }
+    }
+
     /**
      * What the rules of [crate] answer: a JSONObject, a JSONArray, a text or a number; null for "nothing", and where
      * there is no library.
@@ -36,7 +45,7 @@ internal object Rules {
                 return null
             }
         if (answer.has("wrong")) {
-            Log.e("Rules", answer.optString("wrong"))
+            report("Rules", answer.optString("wrong"))
             return null
         }
         return answer.opt("is")?.takeUnless { it === JSONObject.NULL }

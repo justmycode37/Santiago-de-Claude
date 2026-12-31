@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.journeys.phrase
 import app.omniroute.santiago.kante.ENGINE
+import java.util.Locale
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal data class PrivacyHost(
@@ -26,6 +27,8 @@ internal data class PrivacyHost(
     val domains: List<String>,
     val description: String,
     val translateName: Boolean = false,
+    /** What stands for `{1}` in [description], kilometres: a text to be translated has no digits in it. */
+    val km: Double? = null,
 )
 
 /**
@@ -43,7 +46,8 @@ internal object PrivacyNotice {
                 domains =
                     listOf("vectortiles.geo.admin.ch", "wmts.geo.admin.ch", "3d.geo.admin.ch", "api3.geo.admin.ch"),
                 description =
-                    "Draws the map. It gets the parts you look at, in 3D also for the land and buildings there. For when there is no network it also gets the area up to about 2.5 km around you, and the area along a journey you follow. With the Hiking add-on: the hikes you search for, and the path of a hike you open, one of your own too, for its height profile.",
+                    "Draws the map. It gets the parts you look at, in 3D also for the land and buildings there. For when there is no network it also gets the area up to about {1} km around you, and the area along a journey you follow. With the Hiking add-on: the hikes you search for, and the path of a hike you open, one of your own too, for its height profile.",
+                km = 2.5,
             ),
             PrivacyHost(
                 name = "Mapterhorn",
@@ -322,10 +326,19 @@ private fun PrivacyHostRow(host: PrivacyHost) {
             )
         }
         Text(
-            text = tr(host.description),
+            text =
+                host.km?.let { phrase(host.description, kilometres(it, currentTranslationSnapshot().language)) }
+                    ?: tr(host.description),
             color = colors.barText,
             fontSize = 14.sp,
             lineHeight = 20.sp,
         )
     }
 }
+
+/**
+ * As it is written in that language, whatever the phone is set to: "2.5" in English, "2,5" in German, French and
+ * Italian.
+ */
+internal fun kilometres(km: Double, language: String): String =
+    String.format(Locale.forLanguageTag(language), "%.1f", km)
