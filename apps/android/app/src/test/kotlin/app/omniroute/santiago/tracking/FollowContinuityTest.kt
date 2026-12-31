@@ -206,9 +206,13 @@ class FollowContinuityTest {
                 notifications.cancel(FollowNotifications.GET_OFF_ID)
             }
 
-    /** The engine's clock is so far ahead of the phone's: the trip is looked at anew, as at that time. */
+    /**
+     * The engine's clock is so far ahead of the phone's: the trip is looked at anew, as at that time. (By less than
+     * twenty seconds, or five more than before, it stays as it is.)
+     */
     private fun ahead(seconds: Long) {
         repeat(20) { EngineClock.note(now + seconds * 1000, EngineClock.elapsedMs()) }
+        assertEquals(seconds * 1000.0, EngineClock.offsetMs.value.toDouble(), 1_000.0)
         shadowOf(android.os.Looper.getMainLooper()).idle()
     }
 
@@ -235,7 +239,8 @@ class FollowContinuityTest {
             assertEquals(listOf("Get off now"), read())
             assertTrue(Follow.state.value!!.getOffNow)
             assertTrue(alarms.scheduledAlarms.isEmpty())
-            for (s in listOf(197L, 199L)) ahead(s)
+            // (past the time of the stop too)
+            for (s in listOf(201L, 207L, 240L)) ahead(s)
             for (d in deliveries) FollowAlarm().onReceive(app, d)
             assertEquals("late alarms add nothing", emptyList<String>(), read())
         } finally {
@@ -245,18 +250,24 @@ class FollowContinuityTest {
 
     @Test
     fun switchedOffAsItIsBeingSaidItGoesAtOnceAndDoesNotComeBack() {
-        Follow.start(app, journey(laterSeconds = -895), "Alpha", "Gamma")
-        Follow.serviceStarted()
-        assertEquals("Get off now", getOff.single().notification.extras.getString(Notification.EXTRA_TITLE))
-        assertTrue(Follow.state.value!!.getOffNow)
-        Follow.preferences(true, false, false, app)
-        assertTrue(getOff.isEmpty())
-        assertFalse("nor in the app", Follow.state.value!!.getOffNow)
-        assertTrue(alarms.scheduledAlarms.isEmpty())
-        Follow.preferences(true, true, false, app)
-        assertEquals(emptyList<String>(), read())
-        assertFalse(Follow.state.value!!.getOffNow)
-        assertTrue(alarms.scheduledAlarms.isEmpty())
+        try {
+            Follow.start(app, journey(laterSeconds = -850), "Alpha", "Gamma")
+            Follow.serviceStarted()
+            assertFalse("fifty seconds from there", Follow.state.value!!.getOffNow)
+            ahead(45)
+            assertEquals("Get off now", getOff.single().notification.extras.getString(Notification.EXTRA_TITLE))
+            assertTrue(Follow.state.value!!.getOffNow)
+            Follow.preferences(true, false, false, app)
+            assertTrue(getOff.isEmpty())
+            assertFalse("nor in the app", Follow.state.value!!.getOffNow)
+            assertTrue(alarms.scheduledAlarms.isEmpty())
+            Follow.preferences(true, true, false, app)
+            assertEquals(emptyList<String>(), read())
+            assertFalse(Follow.state.value!!.getOffNow)
+            assertTrue(alarms.scheduledAlarms.isEmpty())
+        } finally {
+            ahead(0)
+        }
     }
 
     @Test
