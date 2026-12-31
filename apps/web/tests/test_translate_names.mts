@@ -140,6 +140,8 @@ export function installSheetMocks(
       },
       lengthOf: nothing,
       makeOf: nothing,
+      forecastOf: nothing,
+      tramMark: nothing,
     },
     '../settings.ts': {
       SETTINGS: { prefs: () => prefs, routing: () => resolveSettings(prefs).options, journey: () => ({}) },

@@ -280,6 +280,8 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
     '../live.ts',
     ['lengthOf', 'makeOf'],
     {
+      forecastOf: () => null,
+      tramMark: () => null,
       KANTE_LIVE: {
         runOrWait: (l: number, w: number) =>
           useRunOrWait
