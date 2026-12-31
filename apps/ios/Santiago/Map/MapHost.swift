@@ -985,7 +985,12 @@ final class MapHost: NSObject {
         liesAgain = true
         guard along != nil else { world?.goAlong(with: .none); settleSoon(); return }
         along = nil
-        guard var d = dolly, !isHeld else { stopDolly(); return }
+        guard var d = dolly, !isHeld else {
+            stopDolly()
+            // (let go before it went on from where fingers had left it: no frame of it is to come that would say so)
+            if !isHeld { world?.goAlong(with: .none); settleSoon() }
+            return
+        }
         d.halt()
         dolly = d
     }
@@ -1532,7 +1537,7 @@ final class MapHost: NSObject {
 
     private func styleLoaded(_ s: MLNStyle) {
         style = s
-        (hidden, namesAside) = ([], false)
+        hidden = []
         for p in shapes { enter(p) }
         if let world { enter(world, s) }
         if !showsFlat || !showsFlatNames { hideFlat() }
@@ -1550,14 +1555,13 @@ final class MapHost: NSObject {
     }
 
     private var worldLayers: [MLNStyleLayer] = []
-    /// Over everything of the map's own but its names: those are seen until the world has written its own.
+    /// Over everything of the map's own.
     private func enter(_ world: MapWorld, _ s: MLNStyle) {
         let top = world.layer()
         worldLayers = [top]
         // (MapLibre ends the app over a second layer of the same name: one that was left behind goes)
         if let old = s.layer(withIdentifier: world.identifier) { s.removeLayer(old) }
-        if let name = s.layers.first(where: { $0 is MLNSymbolStyleLayer }) { s.insertLayer(top, below: name) }
-        else { s.addLayer(top) }
+        s.addLayer(top)
     }
 
     /// Whether the flat map and the layers' shapes are drawn: the world hides them where it covers them.
@@ -1568,43 +1572,24 @@ final class MapHost: NSObject {
     }
     private var hidden: [(layer: MLNStyleLayer, from: Float)] = []
 
-    /// Its names are in its tiles but far beside the map.
-    private var namesAside = false
-
-    /// (by the zoom they begin at, not by whether they are visible: MapLibre would throw their tiles away and read them again.
-    /// But tiles made meanwhile are without what is hidden, and never get it. The names share theirs with the lines: they are hidden only together with
-    /// these, and while the lines are drawn they are put aside, which changes nothing in the tiles)
+    /// (by the zoom they begin at, not by whether they are visible: MapLibre would throw their tiles away and read them again)
     private func hideFlat() {
         view.engine.hide(ground: !showsFlat, names: !showsFlatNames)
         // (the world lays the ways on its own ground)
         view.engine.transit("laid", !showsFlat)
         for p in shapes { p.isHidden = !showsFlat }
         guard let style else { return }
-        func isShown(_ l: MLNStyleLayer) -> Bool {
-            showsFlat || showsFlatNames && l is MLNSymbolStyleLayer
+        if showsFlat {
+            for h in hidden { h.layer.minimumZoomLevel = h.from }
+            hidden = []
+            return
         }
-        if namesAside == showsFlatNames {
-            namesAside = !showsFlatNames
-            for case let l as MLNSymbolStyleLayer in style.layers { Self.put(l, aside: namesAside) }
-        }
-        for h in hidden where isShown(h.layer) { h.layer.minimumZoomLevel = h.from }
-        hidden.removeAll { isShown($0.layer) }
         let others = Set(shapes.flatMap { $0.layers.map(\.identifier) } + [world?.identifier]
             .compactMap(\.self) + hidden.map(\.layer.identifier))
-        for l in style.layers where !isShown(l) && !others.contains(l.identifier) {
+        for l in style.layers where !others.contains(l.identifier) {
             hidden.append((l, l.minimumZoomLevel))
             l.minimumZoomLevel = MapStyle.never
         }
-    }
-
-    private static func put(_ l: MLNSymbolStyleLayer, aside: Bool) {
-        let to = aside ? NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 1e5, dy: 0))) : nil,
-            atOnce = MLNTransition(
-                duration: 0,
-                delay: 0
-            )
-        (l.textTranslationTransition, l.iconTranslationTransition) = (atOnce, atOnce)
-        (l.textTranslation, l.iconTranslation) = (to, to)
     }
 
     func setStops(_ left: MapStops?, by surface: MapSurface) {

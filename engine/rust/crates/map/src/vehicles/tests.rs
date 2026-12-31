@@ -203,6 +203,20 @@ fn from_far_all_are_seen_and_the_followed_one_says_which_it_is() {
     assert_eq!(pic.words, ["IC 1"]);
 }
 
+/// The traveller's dot sits further ahead or behind in it: the badge stands over the dot, and never on it.
+#[test]
+fn the_badge_of_your_own_goes_with_your_seat() {
+    let mut layer = Vehicles::default();
+    let mut pic = Picture::new(18.);
+    for (lon, x) in [(7.4497, 320. - 111.8), (7.45, 320.), (7.4503, 320. + 111.8)] {
+        assert!(layer.update(&json!({"rows":[train("a")],"focus":"a","carried":"a","seat":[46.95, lon]}).to_string()));
+        layer.paint(&mut pic);
+        let badge = layer.targets[0].badge.unwrap();
+        assert!((center(badge).x - x).abs() < 1., "{badge:?}");
+        assert!(badge[3] < 240. - 11. && badge[3] > 240. - 20., "{badge:?}");
+    }
+}
+
 #[test]
 fn badges_leave_station_names_free() {
     let mut layer = Vehicles::default();

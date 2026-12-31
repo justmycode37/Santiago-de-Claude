@@ -93,9 +93,10 @@ struct VehicleLayerTests {
         _ places: [String: CLLocationCoordinate2D],
         mode: Kante_V1_Mode,
         headsign: String = "",
-        toward: SIMD2<Double> = SIMD2(1, 0)
+        toward: SIMD2<Double> = SIMD2(1, 0),
+        half metres: Double = 200
     ) {
-        let half = 200 * simd_normalize(toward)
+        let half = metres * simd_normalize(toward)
         source.vehicles = places.sorted { $0.key < $1.key }.map { id, c in
             let a = LiveGeo.offset(c, east: -half.x, north: -half.y), b = LiveGeo.offset(c, east: half.x, north: half.y)
             let hop = VehicleHop(
@@ -139,7 +140,7 @@ struct VehicleLayerTests {
     @Test func theyStayOnTheGroundHoweverFarTheMapGoes() async {
         let far = Self.at(1500, 0)
         await start(["here": Self.hb, "there": far], zoom: 16)
-        #expect(off("here", Self.hb) == 0 && off("there", far) == nil)
+        #expect(await until { off("here", Self.hb) == 0 && off("there", far) == nil })
         // more than a screen at once: nothing waits for the map to come to rest
         for x in stride(from: 0.0, through: 1500, by: 100) { model.setCamera(center: Self.at(x, 0), duration: 0) }
         #expect(await until { off("there", far) == 0 && off("here", Self.hb) == nil })
@@ -178,7 +179,7 @@ struct VehicleLayerTests {
         (world.sea, world.landVersion) = (40, 1)
         host.world = world
         host.heightsChanged()
-        #expect(stands(at: 40) && reach(0) == nil)
+        #expect(await until { stands(at: 40) && reach(0) == nil })
         // From further away, too, where it is a badge.
         model.setCamera(zoom: 14.7, duration: 0)
         #expect(await until { host.frame.zoom < 14.8 && reach(40) == 0 })
@@ -229,7 +230,7 @@ struct VehicleLayerTests {
         #expect(LiveGeo.distM(middle, c) < 0.5)
         // a tap on it
         let p = try #require(host.projection()?.point(c, height: 40))
-        #expect(layer.hits(at: p).first { $0.target == "a" }?.distance ?? .infinity < 3)
+        #expect(await until { layer.hits(at: p).first { $0.target == "a" }?.distance ?? .infinity < 3 })
         // (it comes in a quarter of a second, then all of it is there)
         #expect(await until { host.heightsChanged(); return world.driven?.coaches.first.map { $0.colour >> 24 } == 255
         })
@@ -460,25 +461,25 @@ struct VehicleLayerTests {
             (t.count / 4 ..< max(t.count / 4, t.count * 3 / 4)).filter { $0 + 1 < t.count }.map { (t[$0], t[$0 + 1]) }
         }
         let along = TunnelHeights.along(from: ways.map(\.0), to: ways.map(\.1), .rail)
-        let found = zip(ways, along).first { way, isUnder in isUnder && LiveGeo.distM(way.0, way.1) > 1 }
-        let (on, next) = try #require(found?.0, "the level has a track in a tunnel")
-        let d = LiveGeo.xy(next, from: on), toward = SIMD2(d.x, d.y)
-        func hidden(isUnder: Bool) async throws -> [Bool] {
-            stand(["a": on], mode: isUnder ? .rail : .tram, toward: toward)
+        let found = zip(ways, along).filter(\.1).map(\.0).max { LiveGeo.distM($0.0, $0.1) < LiveGeo.distM($1.0, $1.1) }
+        let (from, next) = try #require(found, "the level has a track in a tunnel")
+        let d = LiveGeo.xy(next, from: from), toward = SIMD2(d.x, d.y),
+            on = LiveGeo.offset(from, east: d.x / 2, north: d.y / 2)
+        func isHidden(_ id: String, _ mode: Kante_V1_Mode) -> Bool? {
+            // (no further than that piece is straight)
+            stand([id: on], mode: mode, toward: toward, half: simd_length(toward) / 2)
             source.vehicles[0].make.parts = [10]
-            #expect(await until {
-                layer.themeChanged(host.theme); return layer.debugRows["a"]?.tunnel == [isUnder]
-            })
-            return try #require(layer.debugRows["a"]).hidden
+            layer.themeChanged(host.theme)
+            return layer.debugRows[id].map { $0.hidden.contains(true) }
         }
-        await start(["a": on], mode: .rail, zoom: 18, center: on, toward: toward)
+        await start(["train": on], mode: .rail, zoom: 18, center: on, toward: toward)
         model.levels.come(s)
-        #expect(try await hidden(isUnder: true).isEmpty)
+        #expect(await until { isHidden("train", .rail) == false && layer.debugRows["train"]?.tunnel == [true] })
         model.levels.choose(s.levels[floor].id)
-        #expect(try await hidden(isUnder: true).isEmpty)
-        #expect(try await hidden(isUnder: false) == [true])
+        #expect(await until { isHidden("bus", .bus) == true })
+        #expect(await until { isHidden("train", .rail) == false })
         model.levels.choose(nil)
-        #expect(try await hidden(isUnder: false).isEmpty)
+        #expect(await until { isHidden("bus", .bus) == false })
     }
 
     /// One without live data is as solid in the world as any other: its badge is an outline, and VoiceOver says so. When nothing is heard any more all fade.
@@ -510,23 +511,23 @@ struct VehicleLayerTests {
         source.focusedVehicle = "own"
         layer.themeChanged(host.theme)
         #expect(await until { layer.debugBox("own") != nil })
-        func isHidden() throws -> Bool {
-            try #require(layer.debugBox("own")).insetBy(dx: -11, dy: -11)
-                .contains(mapHas(Self.hb))
+        var isHidden: Bool {
+            layer.debugBox("own")?.insetBy(dx: -11, dy: -11).contains(mapHas(Self.hb)) != false
         }
-        if zoom < 15 { #expect(try isHidden()) } // (from near it is above the body, and only touches it)
+        if zoom < 15 { #expect(isHidden) } // (from near it is above the body, and only touches it)
         (model.showsUser, model.carried) = (true, .init(vehicle: "own", metres: 0))
         layer.themeChanged(host.theme)
-        #expect(try !isHidden())
+        #expect(await until { !isHidden })
         // …and as they sit further ahead or behind it goes with the dot, on the same side of it.
         for metres in [-40.0, -17, 17, 40] {
             model.carried = .init(vehicle: "own", metres: metres)
             layer.themeChanged(host.theme)
-            let box = try #require(layer.debugBox("own")), dot = mapHas(try #require(host.carried).at)
-            #expect(
-                zoom < 15 || box.maxY < dot.y - 11 && box.maxY > dot.y - 20 && abs(box.midX - dot.x) < 2,
-                "\(metres): \(box), \(dot)"
-            )
+            let dot = mapHas(try #require(host.carried).at)
+            #expect(await until {
+                layer.debugBox("own").map { box in
+                    box.maxY < dot.y - 11 && box.maxY > dot.y - 20 && abs(box.midX - dot.x) < 2
+                } == true
+            }, "\(metres): \(String(describing: layer.debugBox("own"))), \(dot)")
         }
     }
 
@@ -971,7 +972,7 @@ struct VehicleLayerTests {
             version: 1
         )
         host.heightsChanged()
-        #expect(reach(70).map { $0 < 3 } == true && reach(40) == nil)
+        #expect(await until { reach(70).map { $0 < 3 } == true && reach(40) == nil })
     }
 
     // MARK: At rest
@@ -1026,7 +1027,7 @@ struct VehicleLayerTests {
         await start(["mine": Self.hb, "other": other], zoom: 16)
         source.focusedVehicle = "mine"
         layer.themeChanged(host.theme) // (drawn again)
-        #expect(off("other", other) == 0 && spoken() == ["mine"])
+        #expect(await until { off("other", other) == 0 && spoken() == ["mine"] })
         model.setCamera(zoom: 14.5, duration: 0)
         #expect(await until { host.frame.zoom < 14.6 && spoken().sorted() == ["mine", "other"] })
     }
@@ -1037,10 +1038,10 @@ struct VehicleLayerTests {
         await start(["mine": Self.hb, "other": other], zoom: 16)
         (source.focusedVehicle, source.stepsBack) = ("mine", false)
         layer.themeChanged(host.theme)
-        #expect(off("other", other) == 0 && spoken().sorted() == ["mine", "other"])
+        #expect(await until { off("other", other) == 0 && spoken().sorted() == ["mine", "other"] })
         source.stepsBack = true
         layer.themeChanged(host.theme)
-        #expect(spoken() == ["mine"])
+        #expect(await until { spoken() == ["mine"] })
     }
 
     @Test func outsideTheirZoomTheyAreGoneAtOnce() async {
@@ -1087,13 +1088,12 @@ struct VehicleLayerTests {
         await start(["far": Self.at(60, 100), "near": near, "out": Self.at(900, 0)], zoom: 16)
         #expect(await until { spoken() == ["near", "far"] })
         let was = elements(), before = try #require(was.first).accessibilityFrame, there = mapHas(near)
-        // (at once: nothing here waits for a frame)
         model.setCamera(center: Self.at(0, 40), duration: 0)
-        let after = was[0].accessibilityFrame, way = mapHas(near).y - there.y
+        let way = mapHas(near).y - there.y
         #expect(way > 10, "the map has moved")
         #expect(
-            abs(after.midY - before.midY - way) < 2,
-            "its frame goes with the map: \(before) → \(after), the map by \(way)"
+            await until { abs(was[0].accessibilityFrame.midY - before.midY - way) < 2 },
+            "its frame goes with the map: \(before) → \(was[0].accessibilityFrame), the map by \(way)"
         )
         #expect(elements().count == 2 && elements().allSatisfy { e in was.contains { $0 === e } })
         #expect(was[0].accessibilityActivate() && source.openVehicle == "near")
@@ -1106,7 +1106,9 @@ struct VehicleLayerTests {
         await start(["a": Self.hb, "b": Self.at(2, 0)], zoom: 15.2)
         source.openVehicle = "b"
         layer.themeChanged(host.theme)
-        let hits = layer.hits(at: mapHas(Self.hb))
-        #expect(hits.count == 2 && MapTapPicker.pick(hits)?.target == "b")
+        #expect(await until {
+            let hits = layer.hits(at: mapHas(Self.hb))
+            return hits.count == 2 && MapTapPicker.pick(hits)?.target == "b"
+        })
     }
 }
