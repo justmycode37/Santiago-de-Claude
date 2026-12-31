@@ -439,6 +439,42 @@ test('tram makes, stop bars, queueing, answers, road snapping, tunnels & MVT til
   );
 });
 
+test('a bus told of before the map has its roads is laid on them as they come, and one that is seen keeps its road', () => {
+  const at = (e: number, n: number): LngLat => [7.44 + e / 76000, 46.95 + n / 110540],
+    north = (p?: LngLat) => p && (p[1] - 46.95) * 110540,
+    ends = [at(0, 0), at(3000, 0)],
+    roads = new DrawnLines(),
+    fleet = new VehicleFleet<LayoutVehicle>(),
+    bus = {
+      ...{ tripId: 'early', serviceDate: 'd', t: 0, line: { mode: Mode.BUS, name: '12', category: 'B' } },
+      ...{ from: C(ends[0]), to: C(ends[1]), dep: 0, arr: 300, nextSeq: 1, way: way(encodePath(ends, HOP_PRECISION)) },
+    } as LayoutVehicle,
+    seen = (now: number) =>
+      north(
+        fleet.frame([bus], now, now, { zoom: 17, hides: (v) => !roads.tiles.size || !KANTE_LIVE.isLaid(v) }).placed[0]
+          ?.at,
+      ),
+    comes = (p: LngLat, n: number) => {
+      roads.add(tileKey(p, 14), [
+        { cls: 'secondary', tunnel: false, bridge: false, oneway: false, pts: [at(-50, n), at(3050, n)] },
+      ]);
+      KANTE_LIVE.linesCame();
+      KANTE_LIVE.relayLines();
+    };
+  try {
+    KANTE_LIVE.setLineRefiner((pts) => layRoad(pts, roads));
+    eq(seen(20), undefined, 'not before its road is known');
+    comes(ends[0], 5);
+    const there = seen(21)!;
+    assert(there > 2 && there < 6, `on its road, ${there} m north of its way`);
+    // (its way goes on where the map was not there yet, and now there is another road nearer to it)
+    comes(ends[1], 1);
+    near(seen(22)!, there, 0.01);
+  } finally {
+    KANTE_LIVE.setLineRefiner(null);
+  }
+});
+
 test('the road and rail tiles held: what is in view stays, small pans change nothing, long ones stay bounded', () => {
   const state = new Map<string, number>(),
     M = 1 / 1700; // about a metre, in tiles

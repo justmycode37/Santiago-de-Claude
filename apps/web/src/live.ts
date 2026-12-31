@@ -160,13 +160,19 @@ function register(line: HopLine, path = '') {
   registered.set(info[0], { line, path });
   return info[0];
 }
+/** What a bus is seen on stays as it is: it does not jump aside once more of the map is there. The others are laid again. */
+const holdRoads = (v: KanteVehicleHop) =>
+  onRoad(v) &&
+  [v.way, v.onward?.way, v.behind].forEach((w) => {
+    const line = w?.path && refinedLines.get(w.path);
+    if (line) line.drawn = true;
+  });
 /** A number for a path as the engine sent it, however well that is laid by now. */
 const paths = new Map<string, number>();
 let pathCount = 0;
-function measuredWay(way: LaidHopWay | null | undefined, road: boolean, body: boolean) {
+function measuredWay(way: LaidHopWay | null | undefined, road: boolean) {
   const line = hopWayLine(way, road);
   if (!way?.path || !line) return;
-  if (body) line.drawn = true;
   const id = register(line, way.path);
   if (!id) return;
   const [start, end] = spanOf(way),
@@ -606,14 +612,14 @@ export class VehicleFleet<V extends LayoutVehicle> {
     this.sent = new Map([...this.sent].filter(([k]) => keys.includes(k)));
     this.ask({ keep: keys });
   }
-  private told(v: V, make: Make, body: boolean) {
+  private told(v: V, make: Make) {
     const road = onRoad(v),
       mark = (q?: Coord) => {
         const m = q && v.line.mode === Mode.TRAM && stopMark?.(ll(q), v.line.name ?? '');
         return m ? place(m) : null;
       },
       at = (q?: Coord) => q && place(ll(q)),
-      [way, behind, next] = [v.way, v.behind, v.onward?.way].map((w) => measuredWay(w, road, body)),
+      [way, behind, next] = [v.way, v.behind, v.onward?.way].map((w) => measuredWay(w, road)),
       marks = [mark(v.from), mark(v.to), mark(v.onward?.to)];
     return {
       ways: `${way?.id},${behind?.id},${next?.id},${marks}`,
@@ -651,14 +657,14 @@ export class VehicleFleet<V extends LayoutVehicle> {
       news: object[] = [],
       sent = new Map<string, Sent>(),
       sights: Record<string, number> = {};
-    let own: object | undefined;
+    let own: object | undefined, ridden: V | undefined;
     for (const v of list) {
       const k = VehicleFleet.key(v),
         p = v.point ?? v.from ?? v.to;
       if (!p) continue;
       by.set(k, v);
       const make = this.makes(v, ll(p)),
-        { ways, row } = this.told(v, make, view.zoom >= 15),
+        { ways, row } = this.told(v, make),
         had = this.sent.get(k);
       if (had?.v !== v || had.make !== make || had.ways !== ways) news.push(row());
       sent.set(k, { v, make, ways });
@@ -666,7 +672,8 @@ export class VehicleFleet<V extends LayoutVehicle> {
       const on = this.own(v, ms);
       if (on) {
         const { rec, ...how } = on;
-        own = { record: this.told(rec, make, true).row(), ...how };
+        ridden = rec;
+        own = { record: this.told(rec, make).row(), ...how };
       }
     }
     this.sent = sent;
@@ -719,6 +726,8 @@ export class VehicleFleet<V extends LayoutVehicle> {
         },
       ];
     });
+    if (view.zoom >= 15)
+      for (const { v, k } of placed) holdRoads(ridden && k === VehicleFleet.key(ridden) ? ridden : v);
     return { placed, fastest: got?.fastest ?? 0, gone };
   }
   /** The parts of those that were placed last, round `zero`; `scale`: pixels a metre. `heights`: above the sea, of the rear and the front of each part that is seen, or of the mark; without them the map lies flat. */
