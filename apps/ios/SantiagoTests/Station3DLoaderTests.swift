@@ -195,7 +195,12 @@ final class Station3DLoaderTests: XCTestCase {
         do { _ = try await loader.model("bern"); XCTFail("a portal page is not a station") } catch {}
         Stub.mime = "application/javascript"
         do { _ = try await loader.model("bern"); XCTFail("a portal page is not a station") } catch {}
+        // (nor by the map's engine, which reads the files itself)
+        do { _ = try await loader.file("bern.js"); XCTFail("a portal page is not a station") } catch {}
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("bern.js").path))
+        Stub.body = bern
+        let file = try? await loader.file("bern.js")
+        XCTAssertEqual(file, bern)
     }
 
     /// The made-up station with one of its numbers changed.

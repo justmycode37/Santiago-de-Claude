@@ -1,4 +1,5 @@
 //! A station's levels on the graphics chip, and how one of them comes in for the other.
+use super::Open;
 use crate::cut::{metres_round, Cut, Masks};
 use crate::land::{Eye, ROUND};
 use crate::world::{Kind, Pass, Program, Solid, Stage, When, World};
@@ -52,7 +53,7 @@ pub struct Standing {
     /// Its number among the places.
     pub n: usize,
     /// Without what is on the chip.
-    pub scene: Levels,
+    pub scene: Arc<Levels>,
     pub place: DVec2,
     /// Metres of the world 0…1 there.
     round: f64,
@@ -94,7 +95,7 @@ impl Standing {
             rims: FxHashMap::default(),
             sea: None,
             span: [span[0] - 6., span[1] + 6.],
-            scene,
+            scene: Arc::new(scene),
         })
     }
     /// Metres round its middle.
@@ -290,6 +291,12 @@ impl Pit {
     /// The station and the floor in the picture, or on its way into it.
     pub fn shown(&self) -> Option<(usize, usize)> {
         self.station.zip(self.now)
+    }
+    /// What a journey at the station lies on now.
+    pub fn open(&self, s: &Standing, eye: &Eye) -> Option<Open> {
+        let floor = if self.share() > 0.4 { self.now } else { self.was }?;
+        let (scene, masks) = (s.scene.clone(), s.masks.clone());
+        Some(Open { scene, masks, floor, metres: [s.round, -s.round], sea: s.sea(eye), lift: self.lift })
     }
     /// How far that is there.
     pub fn share(&self) -> f64 {

@@ -46,7 +46,14 @@ nonisolated final class MapFiles: @unchecked Sendable {
 
     /// The file and the service's answer; 204: there is no such tile.
     @concurrent func file(_ url: URL) async throws -> (Data, Int) {
-        if url.scheme == "app" { return Self.own(url.absoluteString).map { ($0, 200) } ?? (Data(), 404) }
+        if url.scheme == "app" {
+            let address = url.absoluteString
+            if let own = Self.own(address) { return (own, 200) }
+            // (the models of the stations come from the web app, and stay on the phone for a while)
+            guard address.hasPrefix(Self.stations) else { return (Data(), 404) }
+            do { return (try await Station3DLoader.shared.file(String(address.dropFirst(Self.stations.count))), 200) }
+            catch Station3DLoader.LoadError.unknownStation { return (Data(), 404) }
+        }
         let (isLocated, since) = lock.withLock { (self.isLocated, forgotten) }
         guard let kept = MapFilesWire.file(.init(address: url.absoluteString, located: isLocated))
         else { return try await web(url, nil) }
@@ -60,6 +67,8 @@ nonisolated final class MapFiles: @unchecked Sendable {
         }
         return Self.answer(found.data)
     }
+
+    private static let stations = "app:stations3d/"
 
     /// A file that came with the app, or its bytes from one to before another: `app:vehicles3d/sbb-ic2000.bin#0-4096`.
     static func own(_ address: String, in app: Bundle = .main) -> Data? {

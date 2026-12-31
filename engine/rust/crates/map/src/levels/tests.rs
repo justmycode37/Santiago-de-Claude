@@ -61,20 +61,50 @@ fn a_level_is_seen_on_the_flat_map_too_and_goes_with_its_station() {
     assert_eq!(town.state_of("levels")["station"], Value::Null);
 }
 
+/// What can be read or tapped on the map.
+fn marks(town: &mut Town) -> Vec<Value> {
+    serde_json::from_str(&town.map.hit("transit", DVec2::splat(-1.)).unwrap()).unwrap()
+}
+
 #[test]
-fn a_platforms_sign_is_tapped() {
+fn a_platforms_sign_is_tapped_and_the_journeys_board_takes_its_place() {
     let Some(mut town) = over(OLTEN, 400) else { return };
+    say(&mut town, "transit.words", json!({"words": {"platform": "Gleis"}}));
     choose(&mut town, "olten", 0);
-    let mut told = vec![];
-    for x in (0..256).step_by(8) {
-        for y in (0..256).step_by(8) {
-            told.extend(town.map.hit("levels", DVec2::new(f64::from(x), f64::from(y))));
-        }
-    }
-    let told: Value = serde_json::from_str(told.first().expect("there is one")).unwrap();
-    assert_eq!(told["stop"], json!("8500218"));
+    let of = |marks: &[Value], platform: &str| -> Vec<Value> {
+        marks.iter().filter(|m| m["platform"] == json!(platform)).cloned().collect()
+    };
+    let all = marks(&mut town);
+    let sign = all.iter().find(|m| m["kind"] == json!("call") && m["platform"] != json!("")).expect("there is one");
+    let platform = sign["platform"].as_str().unwrap().to_owned();
+    assert_eq!((&sign["id"], &sign["spoken"]), (&json!("8500218"), &json!(format!("Gleis {platform}"))));
+    let r: Vec<_> = sign["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    let hit = town.map.hit("transit", DVec2::new((r[0] + r[2]) / 2., (r[1] + r[3]) / 2.)).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&hit).unwrap()["platform"], json!(platform));
+
+    let call = |at: &Value, platform: &str| json!({"at": at, "id": "a", "name": "", "platform": platform});
+    let ride = json!({"step": 0, "kind": "ride", "calls": [call(&sign["at"], &platform), call(&json!([7.95, 47.4]), "")]});
+    say(&mut town, "transit.route", json!({"route": [ride]}));
+    let boards = of(&marks(&mut town), &platform);
+    assert!(!boards.is_empty() && boards.iter().all(|m| m["id"] == json!("a")), "{boards:?}");
+    say(&mut town, "transit.route", json!({"route": []}));
     choose(&mut town, "olten", Value::Null);
-    assert_eq!(town.map.hit("levels", DVec2::new(128., 128.)), None);
+    assert!(of(&marks(&mut town), &platform).is_empty());
+}
+
+#[test]
+fn a_walk_is_seen_on_the_level_it_is_on() {
+    let Some(mut town) = over(OLTEN, 400) else { return };
+    let line: Vec<_> = (0..11).map(|i| json!([7.9078, 47.352 + f64::from(i) * 2e-5])).collect();
+    let walk = |level: f64| json!({"route": [{"step": 0, "kind": "walk", "path": line, "levels": vec![level; 11]}]});
+    // (one is at its start, so there is no pin)
+    say(&mut town, "transit.location", json!({"location": OLTEN}));
+    let bare = choose(&mut town, "olten", -1);
+    let below = say(&mut town, "transit.route", walk(-1.));
+    assert!(others(&bare, &below) > 100);
+    assert_eq!(others(&bare, &say(&mut town, "transit.route", walk(0.))), 0);
+    let above = choose(&mut town, "olten", 0);
+    assert!(others(&above, &say(&mut town, "transit.route", json!({"route": []}))) > 100);
 }
 
 #[test]

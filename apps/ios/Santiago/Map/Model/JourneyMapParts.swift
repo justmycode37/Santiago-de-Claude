@@ -109,8 +109,8 @@ nonisolated struct JourneyMapParts: Sendable {
         // (up to where the new way begins)
         let gone = Way(Array(now.line[...now.behind]))
         if now.behind > 0 {
-            let floors = now.pastLevels.count == now.behind ? now.pastLevels + [now.pastLevels.last ?? 0] : []
-            legs.append(TransitLeg(step: i, path: gone.coordinates, floors: floors))
+            let levels = now.pastLevels.count == now.behind ? now.pastLevels + [now.pastLevels.last ?? 0] : []
+            legs.append(TransitLeg(step: i, path: gone.coordinates, levels: levels))
             add(gone, .walk, step: i, from: 0)
         }
         walk(w, step: i, way: Way(Array(now.line[now.behind...])), from: gone.measure.cum.last ?? 0, isMoved: true)
@@ -130,34 +130,12 @@ nonisolated struct JourneyMapParts: Sendable {
         let path = way.coordinates
         guard path.count > 1 else {
             let ends = [w.from.pos.coordinate, w.to.pos.coordinate].filter { !$0.isZeroCoordinate }
-            legs.append(TransitLeg(w, step: i, way: ends, floors: []))
+            legs.append(TransitLeg(w, step: i, way: ends))
             add(Way(ends), .walk, step: i, from: start)
             return
         }
-        let floors = Self.levels(w, way.measure.cum)
-        legs.append(TransitLeg(w, step: i, way: path, floors: floors, isMoved: isMoved))
+        legs.append(TransitLeg(w, step: i, way: path, isMoved: isMoved))
         add(way, .walk, step: i, from: start)
-    }
-
-    /// The level at each point of a walk: on stairs, by how far along them it is.
-    private static func levels(_ w: Kante_V1_Walk, _ cum: [Double]) -> [Double] {
-        guard w.levels.contains(where: { $0.hasLevel && $0.level != 0 }) || w.steps
-            .contains(where: { $0.hasToLevel && $0.toLevel != 0 }) else { return [] }
-        var last = 0.0
-        var out = cum.indices
-            .map { j in if j < w.levels.count, w.levels[j].hasLevel { last = Double(w.levels[j].level) }; return last }
-        for s in w.steps
-            where s.hasLevel && s.hasToLevel && s.level != s.toLevel && s.from <= s.to && Int(s.to) < out.count
-        {
-            let a = Int(s.from), b = Int(s.to), long = cum[b] - cum[a]
-            for j in a ...
-                b
-            {
-                out[j] = Double(s.level) + Double(s.toLevel - s.level) *
-                    (j == b ? 1 : long > 0 ? (cum[j] - cum[a]) / long : 0)
-            }
-        }
-        return out
     }
 
     // MARK: - Rules

@@ -61,7 +61,7 @@
                     heading: 30
                 )
             },
-            // the list of a station's levels, open beside the map: Zürich HB, or map-levels:lat,lon. (They are made first, in a build for testing for up to 50 s: --wait 60)
+            // the list of a station's levels, open beside the map: Zürich HB, or map-levels:lat,lon.
             "map-levels": { app, at in
                 app.detent = .peek
                 go(

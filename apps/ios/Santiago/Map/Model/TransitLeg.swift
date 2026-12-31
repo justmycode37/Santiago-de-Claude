@@ -17,23 +17,17 @@ nonisolated struct TransitLeg: Encodable, Equatable, Sendable {
     var path: [[Double]] = [], isOwnWay = false
     /// Of one laid on surveyed tracks, for each point whether what leads to it is in a tunnel (1), on a bridge (2) or neither (0): they are not where the map's tunnels are.
     var bores: [Int]?
-    /// Stretches, by their first and last point, on a level of a station that is not the one looked at.
-    var raised: [[Int]] = []
+    /// Of a walk without a record: the station level at each point.
+    var levels: [Double] = []
     /// It is not known yet which tracks it goes on.
     var waiting = false
     /// It starts where the traveller was, not at the ride before.
     var detached = false
-
-    // For the levels of a station and the world in 3D; not the engine's:
-    /// Of a walk: the station level at each point (`JourneyMapParts.Line.levels`).
-    var floors: [Double] = []
-    /// Where a ride stops, and at which platform.
+    /// Where a ride stops, and at which platform. (Not the engine's: it has them of the records.)
     struct Call: Equatable, Sendable { var at: [Double], platform: String }
     var calls: [Call] = []
-    /// What stops there.
-    var mode: LineMode?
 
-    private enum CodingKeys: String, CodingKey { case step, kind, ride, walk, path, bores, raised, waiting, detached }
+    private enum CodingKeys: String, CodingKey { case step, kind, ride, walk, path, bores, levels, waiting, detached }
 
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -45,21 +39,21 @@ nonisolated struct TransitLeg: Encodable, Equatable, Sendable {
             try c.encode(path, forKey: .path)
             try c.encodeIfPresent(bores, forKey: .bores)
         }
-        try c.encode(raised, forKey: .raised)
+        if !levels.isEmpty { try c.encode(levels, forKey: .levels) }
         try c.encode(waiting, forKey: .waiting)
         try c.encode(detached, forKey: .detached)
     }
 
     /// A way of which nothing else is known.
-    init(step: Int, kind: String = "walk", path: [CLLocationCoordinate2D], floors: [Double] = []) {
-        (self.step, self.kind, self.path, self.floors) = (step, kind, path.map(\.pair), floors)
+    init(step: Int, kind: String = "walk", path: [CLLocationCoordinate2D], levels: [Double] = []) {
+        (self.step, self.kind, self.path, self.levels) = (step, kind, path.map(\.pair), levels)
         isOwnWay = true
     }
 
     /// - Parameter isLed: over other tracks than the planner's (`TrackWays`)
     init(_ r: JourneyRide, step: Int, way: [CLLocationCoordinate2D], bores: [Int]? = nil, isLed: Bool) {
         self.init(step: step, kind: "ride", path: way)
-        (isOwnWay, mode, self.bores) = (isLed, r.line.mode, bores)
+        (isOwnWay, self.bores) = (isLed, bores)
         ride = Ride(legs: r.legs.compactMap(Self.record), stops: r.stops.compactMap(Self.record))
         calls = r.stops.filter { !$0.quay.pos.coordinate.isZeroCoordinate }.map { s in
             Call(at: s.quay.pos.coordinate.pair, platform: QuayText.label(s).map { QuayText.split($0).num } ?? "")
@@ -67,8 +61,8 @@ nonisolated struct TransitLeg: Encodable, Equatable, Sendable {
     }
 
     /// - Parameter isMoved: it goes another way than its record says
-    init(_ w: Kante_V1_Walk, step: Int, way: [CLLocationCoordinate2D], floors: [Double], isMoved: Bool = false) {
-        self.init(step: step, path: way, floors: floors)
+    init(_ w: Kante_V1_Walk, step: Int, way: [CLLocationCoordinate2D], isMoved: Bool = false) {
+        self.init(step: step, path: way)
         (isOwnWay, walk) = (isMoved, Self.record(w))
     }
 

@@ -435,9 +435,14 @@ impl Map {
     }
 
     /// Where a place is on the screen, on the land as it is drawn; and whether a hill lies before it, or the ground is open there. `None`: behind the eye.
+    /// (On the level of a station one looks into it is on that floor.)
     pub fn spot(&self, place: DVec2) -> Option<(DVec2, bool)> {
         let eye = self.eye();
-        Some((eye.spot(place)?.0, eye.is_hidden(place) || self.gpu.stage.is_open(place)))
+        if self.gpu.stage.is_open(place) {
+            let on_floor = self.scene.open.as_ref().map(|o| eye.at(place, o.height(o.shown())));
+            return Some((on_floor.unwrap_or_else(|| eye.spot(place))?.0, true));
+        }
+        Some((eye.spot(place)?.0, eye.is_hidden(place)))
     }
     /// The place that is seen at a point of the screen; over the horizon `None`.
     pub fn place(&self, at: DVec2) -> Option<DVec2> {
@@ -888,6 +893,8 @@ impl Map {
         self.scene.taken.clear();
         self.scene.names.clear();
         self.scene.hidden.clear();
+        self.scene.open = None;
+        self.scene.signs.clear();
         let was_quiet = std::mem::take(&mut self.scene.quiet);
         for &[lon, lat, l, t, r, b] in &self.obstacles {
             if let Some((at, _)) = eye.spot(crate::mercator(lon, lat)) {

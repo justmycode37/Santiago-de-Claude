@@ -388,7 +388,7 @@ nonisolated struct StationProgressTests {
         arguments: [("thun", "1", "3"), ("bern", "3", "8"), ("olten", "2", "8"), ("zurich", "7", "12")]
     )
     func theWayFollowsWhoeverGoesAnother(_ key: String, _ a: String, _ b: String) async throws {
-        let m = try LevelWordsTests.model(key).0, sim = WalkSim(m: m), from = try Self.node(m, a, 0.1),
+        let m = try StationFiles.model(key).0, sim = WalkSim(m: m), from = try Self.node(m, a, 0.1),
             to = Station3DPoint.platform(
                 uic: nil,
                 ref: b
@@ -463,7 +463,7 @@ nonisolated struct StationProgressTests {
     // (hundreds of walks: minutes without the optimiser on a slow Mac, so not the 3 minutes every other test has)
     @Test(.timeLimit(.minutes(10)), arguments: [("thun", "1", "3"), ("bern", "3", "8"), ("zurich", "7", "12")])
     func theWayFollowsWithAWorsePhone(_ key: String, _ a: String, _ b: String) async throws {
-        let m = try LevelWordsTests.model(key).0, sim = WalkSim(m: m), g = StationRouter.prepare(m), from = try Self.node(
+        let m = try StationFiles.model(key).0, sim = WalkSim(m: m), g = StationRouter.prepare(m), from = try Self.node(
             m,
             a,
             0.1
@@ -569,7 +569,7 @@ nonisolated struct StationProgressTests {
     /// Between any two platforms the way lies on the floors that are drawn: never in solid ground.
     @Test(arguments: ["thun", "bern", "zurich", "olten", "luzern", "lausanne", "basel", "spiez"])
     func theWayLiesOnTheFloors(_ key: String) throws {
-        let (m, solid) = try LevelWordsTests.model(key), g = StationRouter.prepare(m),
+        let (m, solid) = try StationFiles.model(key), g = StationRouter.prepare(m),
             stops = m.stops.filter { $0.mode == "train" && !$0.ref.isEmpty }
         let flights = Set(m.graph.edges.indices
             .filter { m.graph.edges[$0].kind == "elevator" || g.nodes[g.EA[$0]].level != g.nodes[g.EB[$0]].level }
@@ -617,7 +617,7 @@ nonisolated struct StationProgressTests {
     /// On stairs the level is the next one that they lead to, once: never one they only pass, and never to and fro between the two. The place is theirs all the way.
     @Test(arguments: ["zurich", "luzern", "lausanne", "basel", "bern"])
     func aFlightChangesTheLevelOnce(_ key: String) throws {
-        let m = try LevelWordsTests.model(key).0, stops = m.stops.filter { $0.mode == "train" && !$0.ref.isEmpty },
+        let m = try StationFiles.model(key).0, stops = m.stops.filter { $0.mode == "train" && !$0.ref.isEmpty },
             ids = Set(m.levels.map(\.id))
         var seen: Set<[Double]> = []
         for a in stops { for b in stops where a.id != b.id && seen.count < 4 {
@@ -747,7 +747,7 @@ nonisolated struct StationProgressTests {
         ("bern", "3", "8"),
         ("zurich", "7", "12")
     ]) func whoWalksAboutOnTheirPlatformKeepsTheWay(_ key: String, _ a: String, _ b: String) throws {
-        let m = try LevelWordsTests.model(key).0, start = try Self.node(m, a, 0.1),
+        let m = try StationFiles.model(key).0, start = try Self.node(m, a, 0.1),
             ends = [0.1, 0.5, 0.9].map { try? Self.node(
                 m,
                 b,
@@ -779,7 +779,7 @@ nonisolated struct StationProgressTests {
 
     /// The walk goes on to a place in the town, and they leave the station another way: out there the engine finds the way from where they are.
     @Test(arguments: ["thun", "bern", "olten"]) func whoLeavesByAnotherExitIsLeftToGPS(_ key: String) throws {
-        let m = try LevelWordsTests.model(key).0, g = StationRouter.prepare(m), start = try Self.node(
+        let m = try StationFiles.model(key).0, g = StationRouter.prepare(m), start = try Self.node(
             m,
             key == "olten" ? "2" : "3",
             0.5
@@ -819,7 +819,7 @@ nonisolated struct StationProgressTests {
         ("bern", "3", "8"),
         ("olten", "2", "8")
     ]) func whoStandsIsInNoLift(_ key: String, _ a: String, _ b: String) throws {
-        let m = try LevelWordsTests.model(key).0, g = StationRouter.prepare(m), start = try Self.node(m, a, 0.1),
+        let m = try StationFiles.model(key).0, g = StationRouter.prepare(m), start = try Self.node(m, a, 0.1),
             to = Station3DPoint.platform(
                 uic: nil,
                 ref: b
@@ -863,7 +863,7 @@ nonisolated struct StationProgressTests {
 
     /// The barometer says nothing for a while, after they have gone down where the journey did not say.
     @Test func afterAGapInThePressureTheLevelIsTheirs() throws {
-        let m = try LevelWordsTests.model("thun").0, g = StationRouter.prepare(m), a = try Self.node(m, "1", 0.1),
+        let m = try StationFiles.model("thun").0, g = StationRouter.prepare(m), a = try Self.node(m, "1", 0.1),
             to = Station3DPoint.platform(
                 uic: nil,
                 ref: "3"
@@ -906,7 +906,7 @@ nonisolated struct StationProgressTests {
 
     /// A good fix on the platform is enough to go along the way; a poor one says nothing, and below ground none does.
     @Test func aGoodFixAloneIsEnoughOnThePlatform() throws {
-        let m = try LevelWordsTests.model("thun").0, a = try Self.node(m, "1", 0.1), to = Station3DPoint.platform(
+        let m = try StationFiles.model("thun").0, a = try Self.node(m, "1", 0.1), to = Station3DPoint.platform(
             uic: nil,
             ref: "3"
         ), g = StationRouter.prepare(m), p = g.nodes[a]
@@ -942,7 +942,7 @@ nonisolated struct StationProgressTests {
         ("olten", "2", "8"),
         ("bern", "3", "8")
     ]) func whoWaitsOnTheRightPlatformStaysThereWithFixesAlone(_ key: String, _ a: String, _ b: String) throws {
-        let m = try LevelWordsTests.model(key).0, g = StationRouter.prepare(m), p = g.nodes[try Self.node(m, a, 0.1)],
+        let m = try StationFiles.model(key).0, g = StationRouter.prepare(m), p = g.nodes[try Self.node(m, a, 0.1)],
             c = m.toCoordinate(p.xy)
         let from = Station3DPoint.coordinate(latitude: c.latitude, longitude: c.longitude, level: p.level),
             to = Station3DPoint.platform(
@@ -991,7 +991,7 @@ nonisolated struct StationProgressTests {
 
     /// The engine's walk took the place of the station's: metres along the old way are none of that one's, so the station begins again from where they are.
     @Test func afterAnotherWalkTheStationBeginsAnew() throws {
-        let m = try LevelWordsTests.model("thun").0, a = try Self.node(m, "1", 0.1), g = StationRouter.prepare(m),
+        let m = try StationFiles.model("thun").0, a = try Self.node(m, "1", 0.1), g = StationRouter.prepare(m),
             c = m.toCoordinate(g.nodes[a].xy)
         let from = Station3DPoint.coordinate(latitude: c.latitude, longitude: c.longitude, level: 0),
             to = Station3DPoint.platform(
@@ -1020,7 +1020,7 @@ nonisolated struct StationProgressTests {
 
     /// They say that they are a level below: the way goes on from there at once, near to where they were, also without the sensors, and the journey's old level does not take them back.
     @Test func whoSaysTheirLevelIsThereAtOnce() throws {
-        let m = try LevelWordsTests.model("thun").0, a = try Self.node(m, "1", 0.1), g = StationRouter.prepare(m),
+        let m = try StationFiles.model("thun").0, a = try Self.node(m, "1", 0.1), g = StationRouter.prepare(m),
             c = m.toCoordinate(g.nodes[a].xy), to = Station3DPoint.platform(uic: nil, ref: "3"),
             from = Station3DPoint.coordinate(latitude: c.latitude, longitude: c.longitude, level: 0)
         let r = try #require(StationRouter.route(
@@ -1050,7 +1050,7 @@ nonisolated struct StationProgressTests {
 
     /// Another platform on the way: it goes on from where they are. Behind them is where they went, with its levels.
     @Test func anotherPlatformIsReachedFromWhereTheyAre() throws {
-        let m = try LevelWordsTests.model("thun").0, a = try Self.node(m, "1", 0.1), g = StationRouter.prepare(m),
+        let m = try StationFiles.model("thun").0, a = try Self.node(m, "1", 0.1), g = StationRouter.prepare(m),
             c = m.toCoordinate(g.nodes[a].xy)
         let from = Station3DPoint.coordinate(latitude: c.latitude, longitude: c.longitude, level: 0),
             to = Station3DPoint.platform(

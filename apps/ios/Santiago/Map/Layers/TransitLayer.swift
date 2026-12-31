@@ -76,7 +76,7 @@ final class TransitLayer: MapLayer {
     // MARK: What there is
 
     private struct Stops: Encodable {
-        var mode = "", open = "", platform = "", hidden: [String] = []
+        var mode = "", open = "", platform = ""
         static func mode(_ left: MapStops) -> String {
             switch left { case .all: "all"; case .edges: "edges"; case .none: "none" }
         }
@@ -84,8 +84,6 @@ final class TransitLayer: MapLayer {
 
     private func sendStops() {
         var s = Stops(mode: Stops.mode(app.map.shownStops))
-        // (a station of which one level is looked at has its own signs: `LevelsMapLayer`)
-        if app.map.levels.level != nil { s.hidden = (app.map.levels.scene?.stops ?? []).sorted() }
         if let p = openPlace, p.id.hasPrefix(Self.stop) {
             (s.open, s.platform) = (String(p.id.dropFirst(Self.stop.count)), p.info?["platform"] ?? "")
         }
@@ -183,7 +181,7 @@ final class TransitLayer: MapLayer {
             guard let stop = Int(mark.id).flatMap({ stops?.pack?.stop(uic: $0) }) else { return }
             open(stop.place(edge: mark.edge.flatMap { stop.edges.indices.contains($0) ? stop.edges[$0] : nil }))
         case .call:
-            // (a stop of the journey: the board of its station)
+            // (a stop of the journey, or a platform's sign on an open level: the board of its station)
             guard let stop = Station.uic(of: mark.id).flatMap(Int.init).flatMap({ stops?.pack?.stop(uic: $0) })
             else { return }
             open(stop.place(edge: stop.edges.first { !$0.ref.isEmpty && $0.ref == mark.platform }))
@@ -258,7 +256,7 @@ final class TransitLayer: MapLayer {
 nonisolated struct MapMark: Decodable, Equatable, Sendable {
     enum Kind: String, Decodable, Sendable {
         case stop, call, search, place, event, endpoint
-        /// Stairs, a lift … of a walk.
+        /// Stairs, a lift … of a walk, or what there is to read on a level of a station.
         case change
         /// Several lie too close to each other to tell which one was meant.
         case zoom

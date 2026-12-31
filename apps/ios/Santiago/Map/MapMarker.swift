@@ -76,8 +76,6 @@ struct MapMarker: Identifiable, Equatable {
     var rank: MapTapRank?
     /// What VoiceOver says; nil: the name of one that can be tapped, nothing for another.
     var spoken: String?
-    /// On the level of a station that is looked at.
-    var isOnLevel = false
 
     static func == (a: MapMarker, b: MapMarker) -> Bool {
         a.id == b.id && a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate
@@ -85,8 +83,7 @@ struct MapMarker: Identifiable, Equatable {
             && a.name == b.name && a.nameStyle == b.nameStyle && a.importance == b.importance && a.band == b.band && a
             .order == b.order
             && a.alpha == b.alpha && a.zooms == b.zooms && a.scale == b.scale && a.fade == b.fade && a.selected == b
-            .selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken && a.isOnLevel == b
-            .isOnLevel && a.liesFlat == b.liesFlat && a
+            .selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken && a.liesFlat == b.liesFlat && a
             .isFoot == b.isFoot
     }
 }

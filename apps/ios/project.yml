@@ -37,6 +37,9 @@ targets:
         type: syncedFolder
       - path: SantiagoShare/ShareScreen.swift # (for its scene in App/DebugScene.swift)
         group: SantiagoExtensions
+      - path: ../../data/stations3d/places.json
+        buildPhase: resources
+        group: Data
       - path: ../../data/vehicles3d # (what the map's engine asks for as app:…: docs/map-engine.md)
         type: folder
         buildPhase: resources

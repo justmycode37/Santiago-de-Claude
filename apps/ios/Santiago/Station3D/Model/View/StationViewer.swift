@@ -13,17 +13,14 @@ nonisolated enum StationViewer {
     private struct Wrong: Decodable { let wrong: String }
     static let log = Logger(subsystem: "app.omniroute.santiago", category: "StationViewer")
 
-    /// - Parameter operation: the batch that takes the question; the levels on the map have their own (`LevelRules`)
-    static func request<Output: Decodable>(_ name: String, _ input: some Encodable, as _: Output.Type,
-                                           operation: UInt32 = 130) throws -> (Output, SceneBatch)
+    static func request<Output: Decodable>(_ name: String, _ input: some Encodable, as _: Output.Type) throws -> (Output, SceneBatch)
     {
-        try request(name, json: JSONEncoder().encode(input), as: Output.self, operation: operation)
+        try request(name, json: JSONEncoder().encode(input), as: Output.self)
     }
-    private static func request<Output: Decodable>(_ name: String, json: Data, as _: Output.Type,
-                                                   operation: UInt32 = 130) throws -> (Output, SceneBatch)
+    private static func request<Output: Decodable>(_ name: String, json: Data, as _: Output.Type) throws -> (Output, SceneBatch)
     {
         let data = Data(#"{"\#(name)":"#.utf8) + json + Data("}".utf8)
-        var batch = SceneBatch(operation)
+        var batch = SceneBatch(130)
         batch.append(data)
         guard batch.prepare() else { throw Failure(command: name, reason: "no answer") }
         let header = batch.header()

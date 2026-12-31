@@ -28,6 +28,8 @@ protocol MapLayer: AnyObject {
     func cameraSettled(_ viewport: MapViewport)
     /// Every frame in which the camera moves. Markers and shapes keep their place by themselves.
     func cameraMoved(_ camera: MapCameraFrame)
+    /// The engine has drawn a frame: what it says may be new.
+    func stepped()
     /// Light or dark, map or satellite, text size. Markers and shapes are drawn again by themselves.
     func themeChanged(_ theme: MapTheme)
     /// A tap on a marker (`MapMarker.rank`) or shape (`MapShape.rank`) of this layer.
@@ -53,6 +55,7 @@ extension MapLayer {
     func detach() {}
     func cameraSettled(_ viewport: MapViewport) {}
     func cameraMoved(_ camera: MapCameraFrame) {}
+    func stepped() {}
     func themeChanged(_ theme: MapTheme) {}
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {}
     func moved(_ id: String, to coordinate: CLLocationCoordinate2D) -> Bool {

@@ -149,8 +149,9 @@ final class MapHost: NSObject {
         guard let state = MapState(rawValue: Int(now.state)), [.draws, .whole, .heldUp].contains(state) else { return }
         watch.frame(CACurrentMediaTime(), isMoving: now.isMoving, is3D: now.view.pitch > 0, isWhole: state != .draws,
                     due: view.engine.beat)
-        // (the land comes, and is drawn higher or lower, under a camera that stands still)
-        if frame.pitch > 0, !isMoving { placeMarkers() }
+        for s in surfaces { s.layer?.stepped() }
+        // (the land comes, and is drawn higher or lower, under a camera that stands still; or a level of a station is opened)
+        if frame.pitch > 0 || model.levels.station != nil, !isMoving { placeMarkers() }
         if !model.hasDrawn { model.hasDrawn = true }
         // (files that cannot be had now: better what there is than nothing)
         guard state != .draws else { isWhole = false; return }
@@ -1497,14 +1498,7 @@ final class MapHost: NSObject {
 
     /// A mountain stands before it and it is no more than a sign of the ground; or a level of a station is looked at, and it stands over that.
     private func isOutOfSight(_ a: PlacedMarker, _ isHidden: Bool) -> Bool {
-        if a.marker.band != .user, !a.marker.isOnLevel, model.levels.level != nil,
-           model.levels.covers(a.seenAt) { return true }
-        return isHidden && a.marker.goesBehindLand
-    }
-
-    /// Another level of a station is shown, or none any more.
-    func levelChanged() {
-        placeMarkers()
+        isHidden && a.marker.goesBehindLand
     }
 
     // MARK: Names

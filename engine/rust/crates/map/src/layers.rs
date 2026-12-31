@@ -78,6 +78,11 @@ pub(crate) struct Scene {
     pub names: Vec<[f64; 4]>,
     /// Stops that have signs of their own on what is open.
     pub hidden: Vec<String>,
+    /// The level of a station one looks into, and what there is to read on it, for the layer of the journey.
+    pub open: Option<crate::levels::Open>,
+    pub signs: Vec<crate::transit::Hit>,
+    /// The platforms the journey is still to leave from, as its boards said them last: they are not signed twice.
+    pub boards: Vec<String>,
     /// A journey is looked at as a whole: the map leaves out its names and what is no help on the way.
     pub quiet: bool,
 }

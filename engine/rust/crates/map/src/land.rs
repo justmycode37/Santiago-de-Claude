@@ -228,6 +228,11 @@ impl<'a> Eye<'a> {
     pub fn over(&self, p: DVec2, up: f64) -> Option<(DVec2, f64)> {
         self.camera.on_screen(&self.clip, self.round(p) + DVec3::Z * up)
     }
+    /// The same of what is so many metres above the sea there.
+    pub fn at(&self, p: DVec2, sea: f64) -> Option<(DVec2, f64)> {
+        let at = (p - self.camera.middle) * self.camera.world();
+        self.camera.on_screen(&self.clip, at.extend((sea - self.plane()) * self.metre))
+    }
     /// The same of what is seen: `None` behind a hill too.
     pub fn see(&self, p: DVec2) -> Option<(DVec2, f64)> {
         let spot = self.spot(p)?;

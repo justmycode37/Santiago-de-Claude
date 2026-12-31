@@ -171,12 +171,8 @@ fn a_ride_led_over_another_way_has_the_tunnels_of_that_way() {
             json!({"route":[{"ride":{"legs":[{"line":{"name":"IC5","category":"IC","mode":mode}}],
                 "stops":[{"name":"Aarau","delayS":late}]},"path":path}]}),
         );
-        let laid: Value = serde_json::from_str(&t.tell("laid").unwrap()).unwrap();
-        let line = &laid["lines"][0];
-        assert_eq!(line["to"], json!(path.len() - 1));
-        // (the flat map cuts its line at the same mouths)
         let is_deep = t.route.deep(0).iter().any(|&d| d > 0.);
-        (serde_json::from_value(line["tunnels"].clone()).unwrap(), is_deep)
+        (t.route.tunnels(0).to_vec(), is_deep)
     };
     let way = trip::decode("m}d`Hccas@j@oCjHaa@", 1e5);
     let first = told(&way, 1, 0);
@@ -306,7 +302,7 @@ fn a_stair_is_as_steep_as_a_real_one_and_flat_from_above() {
     for (pitch, sinks) in [(0., false), (50., true)] {
         let c = camera(pitch);
         let v =
-            View { eye: Eye::new(&c, None), camera: &c, zoom: 18., dark: false, low: DVec2::ZERO, high: DVec2::ONE };
+            View { eye: Eye::new(&c, None), camera: &c, zoom: 18., dark: false, open: None, low: DVec2::ZERO, high: DVec2::ONE };
         let (flat, deep) = (v.look(c.middle).unwrap().0, v.look_up(c.middle, -4.5 * metre).unwrap().0);
         assert_eq!(deep.y > flat.y + 1., sinks);
     }
@@ -333,28 +329,6 @@ fn lines_lie_on_the_ground_and_marks_stand_over_it() {
     // (24 m are 29.4 points here)
     let [l, u, r, d] = scene.taken[0];
     assert!((r - l - 29.4).abs() < 0.2 && (l + r - 390.).abs() < 0.1 && (u + d - 800.).abs() < 0.1);
-    // On a ground of the host's it lays the line itself, and the marks stay.
-    update(&mut t, json!({"laid":true}));
-    let (scene, _) = picture(&mut t, &c, 1.);
-    assert!(scene.below.is_empty() && !scene.quads.is_empty());
-}
-/// A host that lays the lines itself still shows which way a walk goes, from near.
-#[test]
-fn a_walk_keeps_its_arrows_on_the_ground_of_a_host() {
-    let mut t = Transit::default();
-    let ride = json!({"kind":"ride","step":0,"path":[[7.436, 46.947], [7.44, 46.947]],"color":0x344d77});
-    let walk = json!({"kind":"walk","step":1,"path":[[7.44, 46.948], [7.444, 46.948]]});
-    let mut lines = |zoom: f64, message: Value| {
-        update(&mut t, message);
-        let size = DVec2::new(390., 800.);
-        let c = Camera { middle: world([7.44, 46.948]), zoom, bearing: 0., pitch: 40., size, covered: [0.; 4] };
-        picture(&mut t, &c, 1.).0.below.len()
-    };
-    let whole = lines(16., json!({ "route": [ride, walk] }));
-    let arrows = lines(16., json!({ "laid": true }));
-    assert!(arrows > 0 && arrows < whole);
-    assert_eq!(lines(15., json!({ "laid": true })), 0);
-    assert_eq!(lines(16., json!({ "route": [ride] })), 0);
 }
 fn labelled(t: &Transit) -> Vec<&str> {
     t.hits.iter().filter(|h| h.label.is_some()).map(|h| h.id.as_str()).collect()
@@ -721,79 +695,18 @@ fn a_pin_of_a_search_answers_a_finger_on_it() {
     touched(&mut t, &c, 4., Some(DVec2::new(10., 10.)));
     assert_eq!(t.held, None);
 }
+/// On surveyed tracks beside the map's tunnel only whoever laid it there knows where that is.
 #[test]
-fn a_host_with_a_ground_of_its_own_lays_the_same_lines() {
-    let at = |m: f64| off(m, 0.);
+fn a_ride_on_surveyed_tracks_is_told_its_tunnels() {
     let mut t = Transit::default();
-    let laid = |t: &Transit| serde_json::from_str::<Value>(&t.tell("laid").unwrap()).unwrap();
-    assert_eq!(laid(&t)["lines"], json!([]));
-    // A friend, then a train that is lit up too little by its yellow, 5 m from the platform; the walk has a guess at
-    // its start, a roof and an underpass, and ends 20 m from the next train.
-    let way: Vec<_> = (0..7).map(|i| at(1005. + 10. * f64::from(i))).collect();
-    let route = json!([
-        {"kind":"friend","path":[at(0.), at(500.)]},
-        {"kind":"ride","step":0,"path":[at(0.), at(400.), at(1000.)],"color":0xfdc300},
-        {"kind":"walk","step":1,"path":way,"approx_start":null,"approxStart":1,"covered":[[2, 3, false], [4, 5, true]],
-            "raised":[[1, 4]]},
-        {"kind":"ride","step":2,"path":[at(1085.), at(2000.)],"color":0x344d77},
-    ]);
-    update(&mut t, json!({ "route": route }));
-    let told = laid(&t);
-    let lines = told["lines"].as_array().unwrap();
-    let said: Vec<_> = lines
-        .iter()
-        .map(|l| {
-            let looks = l["looks"].as_array().unwrap().iter();
-            let looks: Vec<_> = looks.map(|k| (k["part"].as_str().unwrap(), k["strength"].as_f64().unwrap())).collect();
-            (l["leg"].as_u64().unwrap(), l["from"].as_u64().unwrap(), l["to"].as_u64().unwrap(), looks)
-        })
-        .collect();
-    // (what a station model of the flat map would have is here, too: the host has the levels)
-    let expected = [
-        (0, 0, 1, vec![("line", 1.)]),
-        (1, 0, 2, vec![("edge", 1.), ("line", 1.)]),
-        (2, 0, 0, vec![("line", 0.6)]),
-        (2, 0, 1, vec![("line", 0.6)]),
-        (2, 1, 2, vec![("line", 1.)]),
-        (2, 2, 3, vec![("roof", 0.6), ("line", 1.)]),
-        (2, 3, 4, vec![("line", 1.)]),
-        (2, 4, 5, vec![("line", 0.5)]),
-        (2, 5, 6, vec![("line", 1.)]),
-        (3, 0, 1, vec![("line", 1.)]),
-    ];
-    assert_eq!(said, expected);
-    let join: Vec<Point> = serde_json::from_value(lines[2]["join"].clone()).unwrap();
-    assert!(metres(join[0], at(1000.)) < 1e-3 && metres(join[1], at(1005.)) < 1e-3);
-    assert!(lines.iter().filter(|l| !l["join"].is_null()).count() == 1);
-    // Yellow has an edge on the light map only.
-    let edge = &lines[1]["looks"][0];
-    assert!(edge["colors"][0].is_u64() && edge["colors"][1].is_null() && edge["width"][0] == json!([10., 9.]));
-    assert!(lines[4]["looks"][0]["dash"].is_array() && lines[1]["looks"][1]["dash"].is_null());
-    // The step that is looked at is stronger, and the friend's way stays.
-    update(&mut t, json!({"progress":{"focus":2}}));
-    let told = laid(&t);
-    let strong: Vec<_> = [0, 1, 4, 9].map(|i| told["lines"][i]["looks"][0]["strength"].as_f64().unwrap()).into();
-    assert_eq!(strong, [1., 0.4, 0.4, 1.]);
-    // What waits for its tracks is not there yet, and a tunnel is where the flat map has it.
     let path = trip::decode("m}d`Hccas@j@oCjHaa@", 1e5);
-    let ride = |waiting: bool| {
-        json!([{"ride":{"legs":[{"line":{"name":"IC5","category":"IC","mode":1}}],"stops":[]},"path":path,
-            "waiting":waiting}])
-    };
-    update(&mut t, json!({"route":ride(true)}));
-    assert_eq!(laid(&t)["lines"], json!([]));
-    update(&mut t, json!({"route":ride(false)}));
-    let l = &laid(&t)["lines"][0];
-    assert!(!l["tunnels"].as_array().unwrap().is_empty() && l["to"] == json!(path.len() - 1), "{l}");
-    // On surveyed tracks beside the map's tunnel only whoever laid it there knows where that is.
-    let mut beside = ride(false);
-    beside[0]["path"] = path.iter().map(|p| json!([p[0], p[1] + 0.0004])).collect();
+    let mut beside = json!([{"ride":{"legs":[{"line":{"name":"IC5","category":"IC","mode":1}}],"stops":[]},
+        "path":path.iter().map(|p| [p[0], p[1] + 0.0004]).collect::<Vec<_>>()}]);
     update(&mut t, json!({ "route": beside }));
-    assert_eq!(laid(&t)["lines"][0]["tunnels"], json!([]));
+    assert_eq!(t.route.tunnels(0), []);
     beside[0]["bores"] = (0..path.len()).map(|i| json!(u8::from(i + 1 == path.len()))).collect();
     update(&mut t, json!({ "route": beside }));
-    let l = &laid(&t)["lines"][0];
-    assert!(l["tunnels"].as_array().unwrap().len() == 1 && l["tunnels"][0][1].as_f64().unwrap() > 0.999, "{l}");
+    assert!(matches!(t.route.tunnels(0), [(_, to)] if *to > 0.999));
 }
 #[test]
 fn signs_of_the_host_come_with_the_zoom_and_give_way() {

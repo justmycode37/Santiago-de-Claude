@@ -44,11 +44,6 @@ final class JourneyMapLayer: MapLayer {
         surface.observe { [weak self] in self?.read() }
         // (by itself as well: they go on every second, the journey stays)
         surface.observe { [weak self] in self?.advance() }
-        surface.observe { [weak self] in // (by itself: another level of the station)
-            guard let self else { return }
-            _ = app.map.levels.level
-            if parts != nil { draw() }
-        }
         surface.observe { [weak self] in // (read by itself: a new position draws nothing else again)
             guard let self, isShowing, let here = app.location.location?.coordinate else { return }
             engine?.transit("location", here.pair)
@@ -61,9 +56,6 @@ final class JourneyMapLayer: MapLayer {
         engine?.transit("endpoints", [TransitPin]())
         surface?.setLead(nil)
         (surface, sent, said) = (nil, [], nil)
-    }
-    func cameraSettled(_ viewport: MapViewport) {
-        tell()
     }
 
     /// The chosen journey while the sheet shows journeys; the followed one over its own screen, and whatever else the sheet shows.
@@ -140,7 +132,6 @@ final class JourneyMapLayer: MapLayer {
         guard isFollowed, !isAway, !isBehind, let surface else { return }
         lead.go(to: p, now: CACurrentMediaTime())
         surface.linesMoved()
-        tell()
     }
 
     private struct Progress: Encodable { var step: Int?, km: Double?, fraction: Double?, focus: Int? }
@@ -164,7 +155,7 @@ final class JourneyMapLayer: MapLayer {
         let waiting = drawing.waiting
         var legs = friend.map { TransitLeg(step: 0, kind: "friend", path: $0) }
         for var l in parts?.legs ?? [] {
-            if l.kind == "ride" { l.waiting = waiting.contains(l.step) } else { l.raised = elsewhere(l) }
+            if l.kind == "ride" { l.waiting = waiting.contains(l.step) }
             legs.append(l)
         }
         let words = TransitWords()
@@ -172,26 +163,8 @@ final class JourneyMapLayer: MapLayer {
         if legs != sent { sent = legs; engine?.transit("route", legs) }
         send(progress: isFollowed ? lead.at(CACurrentMediaTime()) : nil)
         sendPins()
-        tell()
     }
     private var sent: [TransitLeg] = [], said: TransitWords?
-
-    /// The stretches of a walk on another level of a station than the one looked at: they are not seen.
-    private func elsewhere(_ l: TransitLeg) -> [[Int]] {
-        let levels = app.map.levels
-        guard let scene = levels.scene, levels.level != nil else { return [] }
-        // (a walk of which no levels are known is on the street)
-        let floors = l.floors.count == l.path.count ? l.floors : Array(repeating: 0, count: l.path.count)
-        let isOff = zip(floors, l.path).map { floor, p in
-            let c = CLLocationCoordinate2D(pair: p)
-            return scene.holds(c) && !levels.isOn(scene.level(numbered: floor, at: c))
-        }
-        var out: [[Int]] = []
-        for i in isOff.indices.dropFirst() where isOff[i - 1] && isOff[i] {
-            if out.last?[1] == i - 1 { out[out.count - 1][1] = i } else { out.append([i - 1, i]) }
-        }
-        return out
-    }
 
     /// Its trains go over the points to their platforms, and the line with them: looked up away from the main thread, once for each way.
     private func findTracks() {
@@ -208,24 +181,6 @@ final class JourneyMapLayer: MapLayer {
             draw()
         }
     }
-
-    /// The platforms of the station near by that have a board here (told only when they are others: the levels' own signs are drawn anew for it).
-    private func tell() {
-        var boards: Set<String> = []
-        if let scene = app.map.levels.scene, let parts, (surface?.camera.zoom ?? 0) >= 13 {
-            let p = isFollowed ? tracking.mapProgress : nil
-            for l in parts.legs where l.mode == .train {
-                guard let c = l.calls.first, !c.platform.isEmpty,
-                      p.map({ l.step > $0.step || l.step == $0.step && $0.km <= 0 }) ?? true,
-                      scene.holds(CLLocationCoordinate2D(pair: c.at)) else { continue }
-                boards.insert(c.platform)
-            }
-        }
-        guard boards != told else { return }
-        told = boards
-        app.map.levels.boards = boards
-    }
-    private var told: Set<String> = []
 
     // MARK: Its pins
 

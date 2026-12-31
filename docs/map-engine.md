@@ -179,9 +179,11 @@ They come from `app:stations/stations.bin` and `app:stations/stops.bin`, first t
 | `levels.play` | `{play}`: where on the journey one is: `step`, whether it is `followed`, the `walk` as `[{line, levels?, of?}]` with the `metres` along it, and the `ride` it leads to (`mode`, `platform`, `at`); `null` without a journey |
 | `levels.indoor` | `{indoor}`: `{level, matched}` as the phone's sensors know it |
 
-`hit("levels.state", …)` is what a picker shows: the `station` with its `floors`, uppermost first, the open `level`, the one the traveller is on (`here`), whether it was picked `byHand`, and the stations that could not be loaded (`none`) or are `coming`. A floor's `name` has a `kind`: `platform`, `platforms` and `level` go with a word in the app's language, `place` is a name. `hit("levels.places", …)` is the list of all such stations, `hit("levels", x, y)` the platform whose sign is there.
+`hit("levels.state", …)` is what a picker shows: the `station` with its `floors`, uppermost first, the open `level`, the one the traveller is on (`here`), whether it was picked `byHand`, and the stations that could not be loaded (`none`) or are `coming`. A floor's `name` has a `kind`: `platform`, `platforms` and `level` go with a word in the app's language, `place` is a name. `hit("levels.places", …)` is the list of all such stations. Its signs are among the marks of [the traveller's layer](#the-travellers-layer): a platform's is a `call` with its `platform`, and the others (`change`) are there to be read.
 
-The files are `app:stations3d/places.json`, and of a station near the middle, from zoom 16, `<key>.js`, `<key>.solid.js` and `layouts/<number>.json`. Land, photos, houses, trees and stations stay out of the open box (`light.open`, `isOut` and `isOver` in `world.slang`; `World::open`); the map's names and stops do too. The layer of the vehicles asks it where each coach is (`Vehicles::look`).
+The files are `app:stations3d/places.json`, and of a station near the middle, from zoom 16, `<key>.js`, `<key>.solid.js` and `layouts/<number>.json`. Land, photos, houses, trees and stations stay out of the open box (`light.open`, `isOut` and `isOver` in `world.slang`; `World::open`); the map's names and stops do too, and `kante_map_spot` says of a place there that it is hidden. The layer of the vehicles asks it where each coach is (`Vehicles::look`).
+
+A journey there lies on the floors ([`open.rs`](../engine/rust/crates/map/src/levels/open.rs)): its walk is seen on the open level and on the stairs from it, at their heights, and so are its stops, boards and stairs; what is on another level is left out. A platform that has a board of the journey has no sign besides.
 
 ### Two surfaces
 
@@ -232,9 +234,8 @@ A host sends records, each under its own key, `transit.<key>` with `{"<key>": �
 | `reduced` | A setting of the app's own asks for less motion. The device's (`kante_map_calm`) counts anyway |
 | `cover` | `{at, side}`: squares of the ground, in metres, where the map writes no names: the web and Android send those over an open station level, which has signs of its own |
 | `avoid` | `{edges, boxes}`: how far from each side of the view, and in which boxes of it, controls lie over the map: no name is written there. It moves with a sheet while the camera stands |
-| `laid` | The host lays the journey's lines on a ground of its own (the iPhone's world); it asks for them as below. The arrows along a walk are still the engine's |
 
-`hit('transit', x, y)` is what a finger means: its `kind` (`stop`, `call`, `search`, `place`, `event`, `endpoint`, or `zoom` where that cannot be told), `id` and more; `station` says that it is a whole station, before which a vehicle nearby may come. `hit('transit', -1, -1)` is all the last frame shows, with what a screen reader says and where. `hit('transit.lines', 0, 0)` gives the stretches of the journey that lie open on the ground (`lines`, each `[longitude, latitude, …]`) and how wide the widest line gets (`width`), for a host that builds houses over it; `transit.rides` only those of its rides. `hit('transit.laid', 0, 0)` gives the lines themselves for a host that lays them on its own ground: of each leg the kilometres it goes from and to, where it is in a tunnel, and its strokes with colours, widths, dashes, strength and order; `past` is how strong what lies behind the traveller is. `hit('transit.quiet', 0, 0)` says whether the journey is seen as a whole now.
+`hit('transit', x, y)` is what a finger means: its `kind` (`stop`, `call`, `search`, `place`, `event`, `endpoint`, or `zoom` where that cannot be told), `id` and more; `station` says that it is a whole station, before which a vehicle nearby may come. `hit('transit', -1, -1)` is all the last frame shows, with what a screen reader says and where. `hit('transit.lines', 0, 0)` gives the stretches of the journey that lie open on the ground (`lines`, each `[longitude, latitude, …]`) and how wide the widest line gets (`width`), for a host that builds houses over it; `transit.rides` only those of its rides. `hit('transit.quiet', 0, 0)` says whether the journey is seen as a whole now.
 
 **Seen as a whole.** While a journey or one of its rides is looked at below zoom 16.5, or a walk of it below 12, the map steps back: it leaves out its names, and the lines have no tunnels. The engine decides that on every platform; the way of a single vehicle and a line without stops do not count.
 
@@ -248,9 +249,9 @@ What each host sends and does with it:
 | Events | venues with their number | venues with their number | venues without room for a photo card; the cards are HTML, say how many events are there and keep the pins' names clear (`avoid`) |
 | `kinds` | search, places | search, places | search, places |
 | Pins that can be dragged | start, vias, end; under way not the vias | start, vias, end; under way not the vias | start, vias, end |
-| The journey's lines in 3D | laid on the world's land, as the engine says (`transit.laid`): its Metal depth is not the engine's | the engine's own land | the engine's own land |
+| The journey's lines in 3D | the engine's own land | the engine's own land | the engine's own land |
 | `avoid` | sheet, bars, credit | sheet, bars, credits | credits, clock, event cards (the sheet through `viewport`) |
-| `cover` | an open level | an open level | an open level |
+| `cover` | none | an open level | an open level |
 | Screen reader | every mark | every mark | every mark; the keyboard stops at search results |
 
 **The route** is one of two:

@@ -1,12 +1,16 @@
-import CoreLocation
+import Foundation
 import Observation
 
-/// The levels of the station the map is near: which there are, which one it shows, and whether somebody chose that (docs/world-levels.md). `LevelsMapLayer` brings the station and
-/// says where the traveller is; the button beside the map chooses; the journey's line, its signs and the vehicles go by `level`.
+/// The levels of the station the map is near: which there are, which one it shows, and whether somebody chose that (docs/world-levels.md). The map's engine
+/// decides that and draws it; `LevelsMapLayer` brings its answers and tells it of the journey. The button beside the map chooses.
 @Observable
 final class MapLevels {
-    struct Floor: Identifiable, Equatable, Sendable { var id: Double, tag: String, name: String }
-    struct Station: Equatable, Sendable {
+    nonisolated struct Floor: Identifiable, Equatable, Sendable, Decodable {
+        var id: Double, tag: String
+        private var name: LevelName
+        var said: String { name.said }
+    }
+    nonisolated struct Station: Equatable, Sendable, Decodable {
         var key: String, name: String
         /// The uppermost first, as they lie.
         var floors: [Floor]
@@ -14,6 +18,10 @@ final class MapLevels {
             id.flatMap { id in floors.first { $0.id == id } }
         }
     }
+    /// `levels.state` of the engine.
+    private nonisolated struct State: Decodable { var station: Station?, level: Double?, here: Double?, byHand: Bool }
+    /// `levels.choice`
+    nonisolated struct Choice: Encodable, Equatable { var station: String, level: Double? }
 
     /// nil: the map is at no station that has several.
     private(set) var station: Station?
@@ -25,64 +33,39 @@ final class MapLevels {
     private(set) var isByHand = false
     /// All of them are open under their button: until one is chosen, or a tap on the map.
     var isListed = false
-    /// The platforms the journey has its own boards at here ("41/42"): they are not named twice.
-    var boards: Set<String> = []
-    /// What is drawn of it.
-    @ObservationIgnored private(set) var scene: LevelScene?
-    @ObservationIgnored private var guide = LevelGuide()
-    /// Another level is shown, or another station.
-    @ObservationIgnored var changed: () -> Void = {}
 
-    func come(_ s: LevelScene) {
-        guard s.key != scene?.key else { return }
-        guide = LevelGuide()
-        scene = s
-        station = Station(
-            key: s.key,
-            name: s.name,
-            floors: s.levels.reversed().map { Floor(id: $0.id, tag: $0.tag, name: $0.name) }
-        )
-        tell(always: true)
-    }
+    /// Hears what somebody chose.
+    @ObservationIgnored var chosen: (Choice) -> Void = { _ in }
+    @ObservationIgnored private var last = ""
 
-    func leave() {
-        guard scene != nil else { return }
-        guide = LevelGuide()
-        (scene, station, isListed) = (nil, nil, false)
-        tell(always: true)
-    }
-
-    /// What the traveller does here, and what the phone's sensors are sure of.
-    func go(_ play: LevelGuide.Play?, indoor: Double? = nil, isMatched: Bool = false, now: Double = 0) {
-        guard let scene else { return }
-        guide.go(play, floors: scene.levels.map(\.id), indoor: indoor, isMatched: isMatched, now: now)
-        if here != guide.here { here = guide.here }
-        tell()
+    /// What the engine says after a frame. (Who looks at it hears only what is new.)
+    func take(_ said: String) {
+        guard said != last, let s = try? JSONDecoder().decode(State.self, from: Data(said.utf8)) else { return }
+        last = said
+        if s.station != station { station = s.station }
+        if s.station == nil, isListed { isListed = false }
+        if s.level != level { level = s.level }
+        if s.here != here { here = s.here }
+        if s.byHand != isByHand { isByHand = s.byHand }
     }
 
     /// A tap on a level, or nil for the station from outside.
     func choose(_ l: Double?) {
-        guide.choose(l)
-        tell()
+        if let station { chosen(Choice(station: station.key, level: l)) }
     }
+}
 
-    /// The level that is shown, among those of the scene.
-    var floor: Int? { level.flatMap { l in scene?.levels.firstIndex { $0.id == l } } }
+/// What a level is called in a list: by its platforms, which is what one looks for; else as the station calls it.
+nonisolated struct LevelName: Decodable, Equatable, Sendable {
+    enum Kind: String, Decodable, Sendable { case platform, platforms, place, level }
+    let kind: Kind, text: String
 
-    /// How strongly something on a level of the model is seen: on the one shown fully, on the stairs from it too.
-    func isOn(_ l: Double) -> Bool {
-        level.map { abs($0 - l) < 0.999 } ?? true
-    }
-
-    /// What stands on the land there is not to be seen: one looks at a level under or over it.
-    func covers(_ c: CLLocationCoordinate2D) -> Bool {
-        guard let scene, let floor else { return false }
-        return scene.floors[floor].field.contains(scene.frame.metres(c))
-    }
-    private func tell(always: Bool = false) {
-        let was = level, new = scene == nil ? nil : guide.level
-        if new != was { level = new }
-        if isByHand != guide.isByHand { isByHand = guide.isByHand }
-        if new != was || always { changed() }
+    var said: String {
+        switch kind {
+        case .platform: String(localized: "Platform \(text)")
+        case .platforms: String(localized: "Platforms \(text)")
+        case .level: String(localized: "Level \(text)")
+        case .place: StationRouter.placeName(text)
+        }
     }
 }
