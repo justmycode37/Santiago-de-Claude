@@ -9,19 +9,26 @@ nonisolated struct RideStop: Encodable, Sendable, Equatable {
     var dep: Double?
 }
 
-/// A trip the traveller may be on.
+/// A trip the traveller may be on: a ride of the journey as it is laid out here, or a whole one as the engine answers it (`OnboardModel.candidate`).
 nonisolated struct RideCandidate: Sendable {
     /// `tripID|serviceDate`
     var key: String
-    /// The line as the badges read it ("B 12"): two trips of one line are not told apart by it.
-    var line: String
     /// One of the journey's own rides.
     var planned = false
     /// Its times come from a live feed (else the timetable's: more slack).
     var live = false
     /// Its way on the roads or rails, and its stops along it (in order, km increasing).
-    var path: LiveLine
-    var stops: [RideStop]
+    var path = LiveLine([])
+    var stops: [RideStop] = []
+    /// Where its way and its stops are is worked out in the shared rules.
+    var trip: Whole?
+
+    struct Whole: Encodable, Sendable, Equatable {
+        struct Call: Encodable, Sendable, Equatable {
+            var seq: UInt32, arr: UInt32?, dep: UInt32?, skipped: Bool, station: String, ll: [Double]?
+        }
+        var line: String, cancelled: Bool, path: String, pathAt: [UInt32], calls: [Call]
+    }
 }
 
 /// `match`: how well the fixes fit a trip. `score`: the median seconds between you and its vehicle (lower is better);
@@ -76,6 +83,7 @@ nonisolated enum RideDetect {
     }
     private struct Candidate: Encodable {
         var key: String, planned: Bool, live: Bool, path: [[Double]], stops: [RideStop]
+        var trip: RideCandidate.Whole?
     }
     private struct Question: Encodable {
         var ask: String, fixes: [Fix], now: Double, cands: [Candidate]
@@ -98,7 +106,7 @@ nonisolated enum RideDetect {
             ) },
             now: now,
             cands: cands.map { Candidate(key: $0.key, planned: $0.planned, live: $0.live,
-                                         path: $0.path.points.map(ll), stops: $0.stops) },
+                                         path: $0.path.points.map(ll), stops: $0.stops, trip: $0.trip) },
             dest: dest.map(ll), crowded: crowded, watch: watch, pick: pick
         ))
     }

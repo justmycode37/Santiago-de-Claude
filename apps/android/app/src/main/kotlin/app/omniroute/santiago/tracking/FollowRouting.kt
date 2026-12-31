@@ -10,7 +10,6 @@ import app.omniroute.santiago.kante.lon
 import java.util.Base64
 import kante.v1.Choose
 import kante.v1.Journey
-import kante.v1.OnboardRef
 import kante.v1.PlaceRef
 import kante.v1.PlanOptions
 import kante.v1.PlanRequest
@@ -97,14 +96,7 @@ internal class FollowRouting(val options: PlanOptions) {
         vias: List<Via> = journey.viaList,
     ): PlanRequest? =
         plan(journey, now, vias)
-            ?.setOnboard(
-                OnboardRef.newBuilder().setTripId(trip.tripId).setServiceDate(trip.serviceDate).apply {
-                    // A delayed response can name a stop already passed. Omit the hint and let Kante
-                    // choose the next one whenever its call is missing, skipped or no longer ahead.
-                    val call = trip.callsList.firstOrNull { it.seq == nextSeq && !it.skipped }
-                    if (call != null && (call.arrMs() ?: call.depMs() ?: 0L) >= now - 60_000L) setNextSeq(call.seq)
-                },
-            )
+            ?.setOnboard(onboardRef(trip.tripId, trip.serviceDate, trip.callsList, nextSeq, now))
             ?.setChoose(Choose.newBuilder().setAfterSeq(lastSeq))
             ?.build()
 

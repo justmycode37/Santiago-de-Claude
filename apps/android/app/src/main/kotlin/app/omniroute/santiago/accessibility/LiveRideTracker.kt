@@ -89,19 +89,20 @@ internal class LiveRideTracker(private val nowMs: () -> Long) {
         state = null
     }
 
-    private fun Part.Ride.snapshot() =
+    private fun Part.Ride.snapshot(riding: Set<Int>) =
         LiveWire.Ride(
             late = lateMinutes(from),
             platform = platformOf(from),
             cancelled = cancelled,
-            aboard = first.onboard,
+            aboard = first.onboard || legs.indices.any { index + it in riding },
             skipFrom = from.skipped,
             skipTo = to.skipped,
             dep = from.expectedDepartureMs()?.toDouble(),
             arr = if (to.hasArr()) Integer.toUnsignedLong(to.arr) * 1000.0 else null,
         )
 
-    fun update(journey: Journey?): List<LiveChange> {
+    /** [riding]: the legs they have been on, where the journey is the one followed. */
+    fun update(journey: Journey?, riding: Set<Int> = emptySet()): List<LiveChange> {
         if (journey == null) {
             reset()
             return emptyList()
@@ -112,7 +113,7 @@ internal class LiveRideTracker(private val nowMs: () -> Long) {
                 LiveWire.News(
                     now = nowMs().toDouble(),
                     state = state?.takeIf { journey.sameAs(tracked) },
-                    rides = rides.map { it.snapshot() },
+                    rides = rides.map { it.snapshot(riding) },
                 ),
             )
         tracked = journey

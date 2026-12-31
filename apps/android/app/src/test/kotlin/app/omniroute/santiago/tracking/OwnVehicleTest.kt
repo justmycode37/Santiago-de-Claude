@@ -328,7 +328,7 @@ class OwnVehicleTest {
         val now = (TestTrips.T + 700) * 1000
         assertEquals(1, describe(m, Tracker(), null, now, Extras()).legIndex)
         assertEquals(2, describe(m, Tracker(), null, now, Extras(passed = 1)).legIndex)
-        val tracker = Tracker().apply { passed = 1 }
+        val tracker = Tracker(known = Tracker.Known(passed = 1))
         tracker.update(m, TestTrips.fix(TestTrips.stopC, TestTrips.T + 700), now)
         assertNotEquals(1, tracker.track?.snap?.i)
     }

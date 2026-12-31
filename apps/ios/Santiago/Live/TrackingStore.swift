@@ -351,7 +351,7 @@ final class TrackingStore {
     /// none has come all the while the app was in front. (The answer to a notification comes before the app is.)
     private func newPosition(_ isMine: () -> Bool) async {
         guard let from = isHidden ? .now : seenFrom else { return }
-        while isMine(), let f = follower, f.strayed || f.startAgain(now: now) != nil, !gpsOff,
+        while isMine(), let f = follower, f.strayed || f.trackingView(now: now)?.onward.start != nil, !gpsOff,
               !f.hasPosition(now: now), .now < from + Self.wake { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
@@ -480,7 +480,7 @@ final class TrackingStore {
         leaveStation()
         (riding, firstUnboarded, anotherWayBy, network) = ([], 0, nil, NetworkWatch())
         forgetFocus()
-        (app.journeys.followedID, app.journeys.followedTrip) = (nil, nil)
+        (app.journeys.followedID, app.journeys.followedTrip, app.journeys.followedRiding) = (nil, nil, [])
         app.location.onFix = nil
         app.location.setTracking(.off)
         keepsScreenOn = false
@@ -634,6 +634,7 @@ final class TrackingStore {
         set(\.isArrived, f.track?.arrived == true)
         set(\.stale, staleTimes(f, now: now))
         set(\.riding, f.riding)
+        app.journeys.followedRiding = f.riding
         set(\.firstUnboarded, f.firstUnboarded(now: now))
         set(\.share, (f.share(now: now) * 500).rounded() / 500)
         if drawnVersion != f.version, let planned { (drawnVersion, mapWays, mapFromTraveller) = (

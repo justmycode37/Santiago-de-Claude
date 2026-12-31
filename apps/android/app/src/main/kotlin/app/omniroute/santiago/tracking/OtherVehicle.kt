@@ -31,7 +31,7 @@ internal object NearbyTrips {
     }
 
     fun picks(here: LL, heading: Double?, vehicles: List<Vehicle>, max: Int): Picked {
-        fun point(p: LL) = JSONArray().put(p.lon).put(p.lat)
+        val point = RideDetect::point
         val rows = vehicles.filter { it.hasFrom() && it.hasTo() }
         val facts = rows.map { v ->
             JSONObject()
@@ -71,48 +71,33 @@ internal object NearbyTrips {
     }
 
     /**
-     * A trip of the engine (GetTrip) as a candidate: its way and every stop it stops at today (those it skips left
-     * out), their expected times. null: under two stops, or cancelled.
+     * A trip of the engine (GetTrip) as the ride rules take it. Where its way and its stops are, and whether anybody
+     * can be placed on it at all, is worked out there.
      */
-    fun candidateOf(trip: Trip): RideDetect.Candidate? {
-        val calls = trip.callsList
-        if (calls.size < 2 || trip.cancelled) return null
-        var path =
-            if (trip.path.isNotEmpty()) runCatching { decodeLL(trip.path) }.getOrNull().orEmpty() else emptyList()
-        val kms: DoubleArray
-        if (
-            trip.pathAtCount == calls.size &&
-                path.size > 1 &&
-                trip.pathAtList.all { it in path.indices } &&
-                trip.pathAtList.zipWithNext().all { (a, b) -> a <= b }
-        ) {
-            val cum = Geo.cumKm(path)
-            kms = DoubleArray(calls.size) { cum[trip.getPathAt(it)] }
-        } else {
-            path = calls.filter { it.quay.hasPos() }.map { it.quay.pos.ll() }
-            if (path.size < 2) return null
-            val cum = Geo.cumKm(path)
-            // (a call without a position takes the place before it)
-            var k = 0
-            kms =
-                DoubleArray(calls.size) { i ->
-                    if (calls[i].quay.hasPos()) cum[min(k++, cum.size - 1)]
-                    else if (k > 0) cum[min(k - 1, cum.size - 1)] else 0.0
-                }
-        }
-        val stops = calls.mapIndexedNotNull { i, c ->
-            if (c.skipped) null
-            else RideDetect.Stop(c.seq, kms[i], c.arrMs()?.div(1000), c.depMs()?.div(1000), c.quay.stationId)
-        }
-        if (stops.size < 2) return null
-        return RideDetect.Candidate(
-            tripKey(trip.tripId, trip.serviceDate),
-            planned = false,
-            live = calls.any { it.live },
-            path = path,
-            stops = stops,
-            line = RideDetect.lineKey(trip.line),
-        )
+    fun candidateOf(trip: Trip): JSONObject {
+        fun time(has: Boolean, at: Int) = if (has) Integer.toUnsignedLong(at) else null
+        val calls =
+            trip.callsList.map { c ->
+                JSONObject()
+                    .put("seq", c.seq)
+                    .put("arr", time(c.hasArr(), c.arr))
+                    .put("dep", time(c.hasDep(), c.dep))
+                    .put("skipped", c.skipped)
+                    .put("station", c.quay.stationId)
+                    .put("ll", if (c.quay.hasPos()) RideDetect.point(c.quay.pos.ll()) else null)
+            }
+        return JSONObject()
+            .put("key", tripKey(trip.tripId, trip.serviceDate))
+            .put("live", isLive(if (trip.hasLiveInfo()) trip.liveInfo else null, trip.live))
+            .put(
+                "trip",
+                JSONObject()
+                    .put("line", RideDetect.lineKey(trip.line))
+                    .put("cancelled", trip.cancelled)
+                    .put("path", trip.path)
+                    .put("pathAt", JSONArray(trip.pathAtList))
+                    .put("calls", JSONArray(calls)),
+            )
     }
 }
 
@@ -123,7 +108,7 @@ internal object NearbyTrips {
 internal class OtherVehicleDetector {
     data class Look(val id: Long, val center: LL, val heading: Double?, val half: Double)
 
-    data class Proposal(val id: Long, val cand: RideDetect.Candidate, val match: RideDetect.Match)
+    data class Proposal(val id: Long, val match: RideDetect.Match)
 
     data class Check(
         val decision: RideDetect.Decision? = null,
@@ -153,7 +138,7 @@ internal class OtherVehicleDetector {
         e: JSONObject,
         now: Long = held ?: 0,
         fixes: List<Fix> = emptyList(),
-        cands: List<RideDetect.Candidate> = emptyList(),
+        cands: List<JSONObject> = emptyList(),
         crowded: Boolean = false,
     ) =
         RideDetect.watch(e, now, fixes, cands, crowded)?.also {
@@ -221,14 +206,15 @@ internal class OtherVehicleDetector {
     fun check(
         fixes: List<Fix>,
         planned: List<RideDetect.Candidate>,
-        near: List<RideDetect.Candidate>,
+        near: List<JSONObject>,
         nearOk: Boolean,
         crowded: Boolean,
         now: Long,
         active: Boolean = true,
         available: Boolean = false,
     ): Check {
-        val cands = if (nearOk) planned + near else planned
+        val mine = planned.map { it.json() }
+        val cands = if (nearOk) mine + near else mine
         val rides = planned.map {
             JSONObject()
                 .put("keys", JSONArray().put(it.key))
@@ -238,25 +224,16 @@ internal class OtherVehicleDetector {
                 .put("line", it.line)
                 .put("stations", JSONArray(it.stations))
         }
-        val runs =
-            if (!nearOk) emptyList()
-            else
-                near.map { c ->
-                    val calls = c.stops.map { JSONObject().put("station", it.station).put("seq", it.seq) }
-                    JSONObject().put("key", c.key).put("line", c.line).put("calls", JSONArray(calls))
-                }
         val e =
             event("observe")
                 .put("direct", true)
                 .put("rides", JSONArray(rides))
-                .put("runs", JSONArray(runs))
                 .put("active", active)
                 .put("available", available)
         val out = send(e, now, fixes, cands, nearOk && crowded) ?: return Check()
-        val d = out.optJSONObject("decision")?.let { RideDetect.decision(it, cands) }
+        val d = out.optJSONObject("decision")?.let { RideDetect.decision(it) }
         val proposal =
-            if (d is RideDetect.Decision.Ride && !out.isNull("plan")) Proposal(out.getLong("plan"), d.cand, d.match)
-            else null
+            if (d is RideDetect.Decision.Ride && !out.isNull("plan")) Proposal(out.getLong("plan"), d.match) else null
         val look =
             out.optJSONObject("look")?.let {
                 val p = it.getJSONArray("center")

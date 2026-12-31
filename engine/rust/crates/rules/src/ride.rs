@@ -114,6 +114,7 @@ impl Question {
 
 fn detect<'a>(cands: &'a [Candidate], win: &[Fix], now: f64, crowded: bool) -> (Decision<'a>, Decision<'a>) {
     use Decision::*;
+    let crowded = crowded || cands.iter().any(|c| c.unknown);
     let mut planned = HashSet::new();
     let best = cands
         .iter()

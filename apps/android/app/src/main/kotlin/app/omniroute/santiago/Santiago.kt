@@ -340,7 +340,10 @@ internal fun Santiago(
             else -> null
         }
     if (announcedJourney != null) {
-        app.omniroute.santiago.accessibility.LiveAnnouncements(announcedJourney)
+        app.omniroute.santiago.accessibility.LiveAnnouncements(
+            announcedJourney,
+            follow?.takeIf { it.journey.sameGuidedRoute(announcedJourney) }?.riding.orEmpty(),
+        )
     }
     if (model.joinPreview == null)
         RefreshVisiblePlan(model, follow?.takeIf { it.journey.sameGuidedRoute(model.active) })
