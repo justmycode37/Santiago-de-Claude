@@ -1,6 +1,6 @@
 // An outline of a level as a picture (docs/shared-logic.md): how far each place is from its edge, a byte a cell. The rules make it; here it is only read, for each vehicle in each frame.
 
-export type P = readonly [number, number];
+export type P = readonly [x: number, y: number, ...number[]];
 /** The middle of the first cell, metres round the station, how large a cell is, and how many there are. */
 export interface Grid {
   low: P;

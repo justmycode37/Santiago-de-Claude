@@ -9,7 +9,7 @@ import { currentTheme } from '../../theme.ts';
 import { drawnLand, drawnLandVersion, overDraped, ramp } from '../terrain.ts';
 import { ease, eye, makeBuf, makeVao, placeAt, program, setUniforms, type Program } from '../buildings.ts';
 import { EARTH_M, setCut, type Cut } from './cut.ts';
-import { fieldsOf, type Field } from './field.ts';
+import { fieldsOf, type Field, type P } from './field.ts';
 import { Rails, type Sighted } from './rails.ts';
 import { isOff, rimOf, type Rim } from './rim.ts';
 import { seaOf, type Scene } from './scene.ts';
@@ -102,7 +102,7 @@ export function metresIn(s: Scene, p: readonly [number, number]): [number, numbe
   const k = metre(s);
   return [(mercX(p[0]) - mercX(s.origin[0])) / k, -(mercY(p[1]) - mercY(s.origin[1])) / k];
 }
-export function placeOf(s: Scene, [x, y]: readonly [number, number]): LngLat {
+export function placeOf(s: Scene, [x, y]: P): LngLat {
   const k = metre(s);
   return new maplibregl.MercatorCoordinate(mercX(s.origin[0]) + x * k, mercY(s.origin[1]) - y * k).toLngLat().toArray();
 }

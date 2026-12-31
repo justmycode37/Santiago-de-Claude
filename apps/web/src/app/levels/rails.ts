@@ -19,7 +19,10 @@ const boxed = (r: Rail): Boxed => {
 };
 const away = (r: Rail, p: P) => {
   let d = Infinity;
-  for (let i = 1; i < r.line.length; i++) d = Math.min(d, segDist(...p, ...r.line[i - 1], ...r.line[i]));
+  for (let i = 1; i < r.line.length; i++) {
+    const [[ax, ay], [bx, by]] = [r.line[i - 1], r.line[i]];
+    d = Math.min(d, segDist(p[0], p[1], ax, ay, bx, by));
+  }
   return d;
 };
 const isIn = (r: Boxed, p: P) => p[0] > r.low[0] && p[1] > r.low[1] && p[0] < r.high[0] && p[1] < r.high[1];
