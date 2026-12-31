@@ -153,6 +153,10 @@ private fun Station3D.Model.record(): JSONObject {
             },
         )
         .put(
+            "tracks",
+            tracks.array { row(it.level, "line" to it.line.line(), "ref" to it.ref, "kind" to it.kind) },
+        )
+        .put(
             "connectors",
             connectors.array { c ->
                 JSONObject()

@@ -998,6 +998,19 @@ class StationArchitectureTest {
     }
 
     @Test
+    fun onlyTrainsOnMetreGaugeAreNarrow() {
+        val dir = stationsDir()
+        assumeTrue("stations3d not found", dir != null)
+        for ((key, narrow, wide) in listOf(Triple("chur", "10", "8"), Triple("bern", "21", "7"))) {
+            val model = StationScript.model(File(dir, "$key.js").readText(), key)
+            for ((ref, expected) in listOf(narrow to true, wide to false)) {
+                val train = StationTrain.layout(model, ref, null, emptyList(), approx = true)
+                assertEquals("$key $ref", expected, requireNotNull(train).narrow)
+            }
+        }
+    }
+
+    @Test
     fun aTrainOfBernStandsWhereTheWayEnds() {
         val dir = stationsDir()
         assumeTrue("stations3d not found", dir != null)
