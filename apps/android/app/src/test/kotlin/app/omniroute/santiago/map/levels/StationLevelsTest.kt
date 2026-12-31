@@ -6,7 +6,6 @@ import app.omniroute.santiago.stations.StationFixture
 import app.omniroute.santiago.stations.StationScript
 import app.omniroute.santiago.stations.StationSolid
 import app.omniroute.santiago.stations.XY
-import app.omniroute.santiago.stations.open
 import app.omniroute.santiago.tracking.FollowState
 import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.Floor
@@ -39,35 +38,11 @@ import org.junit.Test
 class StationLevelsTest {
     @get:org.junit.Rule val identityRules = app.omniroute.santiago.kante.SharedRules.use()
 
-    /** Of what the rules have opened, as the app has it. */
+    /** The made-up station with its floors, read from two files as the app reads them. */
     private fun fixtureModelAndSolid(): Pair<Station3D.Model, StationSolid> {
-        val model = StationScript.model(StationFixture.SCRIPT)
-        val slabs =
-            model.areas
-                .filter { it.kind == Station3D.AreaKind.FLOOR || it.kind == Station3D.AreaKind.PLATFORM }
-                .map { a -> StationSolid.Slab(a.level, model.z(a.level), listOf(a.ring) + a.holes) }
-        val rooms =
-            model.areas
-                .filter { it.kind == Station3D.AreaKind.ROOM }
-                .map { a -> StationSolid.Room(a.level, model.z(a.level), a.ring, a.name, "shop", 2.4) }
-        val tracks = model.tracks.map { t -> StationSolid.Track(model.z(t.level) - 1.1, t.line, t.kind, t.level) }
-        val solid =
-            StationSolid(
-                key = model.key,
-                name = model.name,
-                levels = model.levels,
-                slabs = slabs,
-                walls = listOf(StationSolid.Wall(-1.0, -5.0, listOf(XY(-6.0, -30.0), XY(-6.0, 30.0)), "wall")),
-                rooms = rooms,
-                pins = listOf(StationSolid.Pin(-1.0, -5.0, 9.0, 0.0, "Kiosk", "shop")),
-                connectors = emptyList(),
-                tracks = tracks,
-                labels = emptyList(),
-                shell = emptyList(),
-                attribution = emptyList(),
-                offered = listOf(-1.0, 0.0, 1.0),
-            )
-        return model.open(solid) to solid
+        // (a number that stands for a station)
+        val script = StationFixture.SCRIPT.replace("0000001", "8507000")
+        return StationScript.model(script, "_fixture", SOLID) to StationScript.solid(SOLID, "_fixture")
     }
 
     @Test
@@ -117,7 +92,7 @@ class StationLevelsTest {
         assertNull(platforms.rim)
         assertEquals(LevelName("platforms", "1–4"), platforms.name)
         val signs = platforms.signs
-        assertTrue(signs.any { it.isPlatform && it.text == "1" && it.stop == "0000001" })
+        assertTrue(signs.any { it.isPlatform && it.text == "1" && it.stop == "8507000" })
         assertTrue(signs.any { it.kind == "sector" && it.text == "A" })
     }
 
@@ -221,6 +196,13 @@ class StationLevelsTest {
         assertEquals(
             VehicleLevelSight.Hide,
             scene.rails.classify(-1.0, levelMinus1.z, levelMinus1.field, true, Mode.MODE_BUS, busCoords, 1, false),
+        )
+
+        // One on a street beside the station is not in it, however far the picture of its floors reaches.
+        val beside = model.toLatLng(XY(0.0, 50.0)).let { doubleArrayOf(it.first, it.second) }
+        assertEquals(
+            VehicleLevelSight.Outside,
+            scene.rails.classify(-1.0, levelMinus1.z, levelMinus1.field, true, Mode.MODE_BUS, beside, 1, false),
         )
 
         // A train 2 km away must stay Outside.
@@ -470,5 +452,20 @@ class StationLevelsTest {
             lastLng = ilng
         }
         return sb.toString()
+    }
+
+    private companion object {
+        const val SOLID =
+            """
+// Its floors, as tools/station3d_solid.py writes them.
+(window.STATION3D_SOLID = window.STATION3D_SOLID || {})["_fixture"] = {"key":"_fixture","name":"Test station","built":"2026-11-21","attribution":["made up"],
+"levels":[{"id":-1,"z":-5,"name":"Underpass"},{"id":0,"z":0,"name":"Platforms"},{"id":1,"z":6,"name":"Overpass"}],
+"slabs":[{"level":0,"z":0,"rings":[[[-60,10],[60,10],[60,18],[-60,18]]]},{"level":0,"z":0,"rings":[[[-60,-18],[60,-18],[60,-10],[-60,-10]]]},{"level":-1,"z":-5,"rings":[[[-6,-30],[6,-30],[6,30],[-6,30]]]},{"level":1,"z":6,"rings":[[[40,-22],[54,-22],[54,22],[40,22]]]}],
+"walls":[{"level":-1,"z":-5,"line":[[-6,-30],[-6,30]],"kind":"wall"}],
+"rooms":[{"level":-1,"z":-5,"ring":[[6,-4],[12,-4],[12,4],[6,4]],"name":"Kiosk","kind":"shop","height":2.4}],
+"pins":[{"level":-1,"z":-5,"x":9,"y":0,"name":"Kiosk","kind":"shop"}],
+"connectors":[],"labels":[],"shell":[],
+"tracks":[{"z":-1.1,"line":[[-80,22],[80,22]],"kind":"rail","level":0},{"z":-1.1,"line":[[-80,6],[80,6]],"kind":"rail","level":0},{"z":-1.1,"line":[[-80,-6],[80,-6]],"kind":"rail","level":0},{"z":-1.1,"line":[[-80,-22],[80,-22]],"kind":"rail","level":0}]};
+"""
     }
 }

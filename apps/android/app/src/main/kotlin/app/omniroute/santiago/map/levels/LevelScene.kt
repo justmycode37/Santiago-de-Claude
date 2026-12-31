@@ -2,7 +2,6 @@ package app.omniroute.santiago.map.levels
 
 import android.content.Context
 import app.omniroute.santiago.kante.Scene.floats
-import app.omniroute.santiago.kante.StationIdentity
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.Platforms
@@ -219,7 +218,6 @@ internal class LevelScene(
                     )
                 }
             check()
-            val bounds = doubleArrayOf(low.x, low.y, low.x + nx * cell, low.y + ny * cell)
             return LevelScene(
                 key = model.key,
                 name = model.name.ifBlank { solid.name },
@@ -227,9 +225,20 @@ internal class LevelScene(
                 frame = StationFrame(model.origin.x, model.origin.y),
                 floors = floors,
                 mesh = mesh,
-                rails = LevelRails.build(model, solid, floors, bounds),
+                rails = LevelRails.build(model, solid, floors, boxOf(head.getJSONArray("floors").objects())),
                 standing = head.getString("standing"),
             )
+        }
+
+        /** Round the floors themselves and their tracks: west, south, east, north. */
+        private fun boxOf(floors: List<JSONObject>): DoubleArray {
+            val lines = floors.flatMap { f ->
+                val plan = f.getJSONObject("plan")
+                val slabs = plan.getJSONArray("floors").objects().map { it.getJSONArray("rings").getJSONArray(0) }
+                slabs + plan.getJSONArray("rooms").lists() + plan.getJSONArray("tracks").lists()
+            }
+            val all = lines.flatMap { it.lists() }.map { it.xy() }
+            return doubleArrayOf(all.minOf { it.x }, all.minOf { it.y }, all.maxOf { it.x }, all.maxOf { it.y })
         }
 
         private fun signOf(s: JSONObject) =
