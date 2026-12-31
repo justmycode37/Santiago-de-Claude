@@ -41,10 +41,15 @@ export const STATIC_DIRS: Record<string, string> = {
 };
 /** What the map's engine asks for as `app:<address>` and the installed apps have too. */
 const APP_FILES = Object.fromEntries(
-  ['bridges.bin', 'tunnels.bin', 'cableways.bin', 'cableway-feet.txt', 'cableway-halls.txt'].map((f) => [
-    `map/${f}`,
-    `apps/ios/Santiago/Resources/Data/Map/${f}`,
-  ]),
+  [
+    'bridges.bin',
+    'tunnels.bin',
+    'shores.bin',
+    'walls.bin',
+    'cableways.bin',
+    'cableway-feet.txt',
+    'cableway-halls.txt',
+  ].map((f) => [`map/${f}`, `apps/ios/Santiago/Resources/Data/Map/${f}`]),
 );
 /** The files that are served from the top, by address, and where each is here. */
 const topFiles = () =>

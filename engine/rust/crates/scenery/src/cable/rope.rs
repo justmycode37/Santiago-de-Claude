@@ -166,6 +166,8 @@ pub struct Cable {
 /// way that goes there, one metre east and north.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hung {
+    /// The cableway (`Cable::id`).
+    pub line: u32,
     pub place: DVec2,
     pub sea: f64,
     pub toward: DVec2,
@@ -184,9 +186,9 @@ impl Index {
         };
         Self(file.lines.iter().filter_map(one).collect())
     }
-    /// Those in a part of Mercator's square, for what hangs on them: nothing does on a drag lift.
+    /// Those in a part of Mercator's square.
     pub fn within(&self, part: &Rect) -> Self {
-        Self(self.0.iter().filter(|c| c.kind != Kind::Drag && c.rect.meets(part)).cloned().collect())
+        Self(self.0.iter().filter(|c| c.rect.meets(part)).cloned().collect())
     }
 
     /// The rope a cabin is on that goes along at a place: its way on the map may be a straight line or only roughly the
@@ -212,9 +214,40 @@ impl Index {
             let toward = if side < 0. { -way } else { way };
             // (one for goods only where none carries people)
             let far = away + if c.kind == Kind::Goods { 2. * room } else { 0. };
-            Some((far, Hung { place: r.frame.mercator(on.truncate()), sea: on.z, toward }))
+            Some((far, Hung { line: c.id, place: r.frame.mercator(on.truncate()), sea: on.z, toward }))
         };
         self.0.iter().filter_map(one).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, h)| h)
+    }
+
+    /// The cableway another map's line of a lift is: at least three of five places on the line are beside it.
+    /// - `line`: on Mercator's square
+    pub fn lift(&self, line: &[DVec2]) -> Option<&Cable> {
+        const NEAR: f64 = 25.;
+        let long: Vec<f64> = line.windows(2).map(|w| w[0].distance(w[1])).collect();
+        let place = |share: f64| {
+            let mut left = share * long.iter().sum::<f64>();
+            for (w, l) in line.windows(2).zip(&long) {
+                if left <= *l {
+                    return w[0].lerp(w[1], left / l.max(1e-15));
+                }
+                left -= l;
+            }
+            line[line.len() - 1]
+        };
+        let places = [0.1, 0.3, 0.5, 0.7, 0.9].map(place);
+        let one = |c: &'_ Cable| {
+            let (f, near) = (&c.rope.frame, c.rect.wider(NEAR * c.rope.frame.metre));
+            let away = |p: &DVec2| {
+                let is_in = p.cmpge(near.low).all() && p.cmple(near.high).all();
+                is_in.then(|| c.rope.project((*p - f.at) / f.metre * DVec2::new(1., -1.))[1]).filter(|a| *a < NEAR)
+            };
+            let all: Vec<f64> = places.iter().filter_map(away).collect();
+            (all.len(), all.iter().sum::<f64>())
+        };
+        (self.0.iter().filter(|c| c.kind != Kind::Goods).map(|c| (one(c), c)))
+            .filter(|((n, _), _)| *n >= 3)
+            .min_by(|((n, a), _), ((m, b), _)| m.cmp(n).then(a.total_cmp(b)))
+            .map(|(_, c)| c)
     }
 
     /// Where cabins go over a part of the land.

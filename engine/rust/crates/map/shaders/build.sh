@@ -54,6 +54,9 @@ wgsl vehicles \
   -entry boxVertex -stage vertex -entry boxFragment -stage fragment \
   -entry shadeVertex -stage vertex -entry shadeFragment -stage fragment \
   -entry markVertex -stage vertex -entry markFragment -stage fragment
+wgsl dug \
+  -entry dugVertex -stage vertex -entry dugFragment -stage fragment \
+  -entry laidFragment -stage fragment
 for file in "$out"/*.wgsl; do
   name="$(basename "$file")"
   if [ "${1:-}" != --check ]; then

@@ -4,12 +4,18 @@ import world;
 
 /// As crates/scenery has it (`cable::{Beam, Piece}`).
 static const float FINE = 0.02, SLIM = 0.36;
-static const uint NEAR = 128, TALL = 64, THIN = 32;
-static const uint IS_THIN = 1u << 30, IS_MARK = 1u << 29;
+static const uint NEAR = 128, TALL = 64, THIN = 32, OWN = 16;
+static const uint IS_THIN = 1u << 30, IS_MARK = 1u << 29, IS_OWN = 1u << 31, IS_SHUT = 1u << 28;
+/// How much there is of the ropes of a closed lift.
+static const float CLOSED = 0.3;
 /// As src/cableways.rs has it: the share of the way to where a mast ends on which nothing of it fades, metres from which on a
 /// cableway is a line too, and the sides of a round beam.
 static const float SOLIDLY = 0.7, MARKED = 1500;
 static const uint SIDES = 8;
+
+/// How much there is of what gives its place to a line of the host's on the ground: of all, and of what is thin.
+struct Hangs { float4 share; };
+[[vk::binding(0, 1)]] ConstantBuffer<Hangs> hangs;
 
 struct Beam
 {
@@ -50,6 +56,7 @@ Bar barOf(Beam b)
     r.from = h.xy;
     r.to = h.zw;
     r.share = (1 - smoothstep(0.75, 1.0, away / end)) * place.own.w;
+    if ((b.look.y & OWN) != 0) r.share *= isThin ? hangs.share.y : hangs.share.x;
     return r;
 }
 
@@ -169,6 +176,8 @@ Rope ropeVertex([[vk::location(0)]] uint2 corner : CORNER, Piece piece)
     o.share = place.own.w * (isMark
         ? (isWhite ? 0.75 : 0.6) * smoothstep(MARKED, 3 * MARKED, away) * (1 - smoothstep(0.88, 1.0, away / place.own.x))
         : pow(thick / wide, isWhite ? 0.45 : 0.6) * (1 - smoothstep(0.5, 1.0, away / (place.own.y * size))));
+    if ((piece.look & IS_OWN) != 0) o.share *= size < 1 ? hangs.share.y : hangs.share.x;
+    if ((piece.look & IS_SHUT) != 0) o.share *= CLOSED;
     return o;
 }
 [shader("fragment")]
