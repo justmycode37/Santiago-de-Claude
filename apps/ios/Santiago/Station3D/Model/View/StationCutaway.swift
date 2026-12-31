@@ -23,9 +23,8 @@ nonisolated struct StationCutaway: Sendable {
         let ab = SIMD2(p.b.x - p.a.x, p.b.z - p.a.z), ap = SIMD2(x - p.a.x, z - p.a.z), l2 = simd_dot(ab, ab)
         return simd_length(ap - ab * (l2 > 1e-6 ? min(1, max(0, simd_dot(ap, ab) / l2)) : 0))
     }
-    func takes(_ p: V3) -> Bool {
-        pieces.contains { p.y > $0.y && Self.distance(p.x, p.z, $0) < $0.r }
-    }
+    /// In plan, with the radius and the height, for the labels.
+    var rows: [[Float]] { pieces.map { [$0.a.x, $0.a.z, $0.b.x, $0.b.z, $0.r, $0.y] } }
 
     /// The map: `texels` hold (height, metres outside; negative inside) row by row from `origin`, `size` metres a texel.
     struct Map: Sendable {

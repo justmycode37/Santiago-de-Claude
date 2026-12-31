@@ -23,7 +23,7 @@ The three apps share a Rust query engine and application rules. Native apps link
 | [Map engine](map-engine.md) | Every pixel of the map: style, tiles, names, camera and gestures (the apps move over to it step by step) | A surface, fingers, files, the time of the next frame |
 | [Station files](../engine/rust/crates/ways/src/file.rs) and [transfer endpoints](../engine/rust/crates/rules/src/station.rs) | Reading surveys, 3D companions and compact layouts, defaults, bounds, floor numbers, which graph a transfer uses, platform or bay matching, doors and street links | The file's text, model keys, timetable and map-edge observations, caches, typed drawing records, localized labels |
 | [Station architecture](../engine/rust/crates/rules/src/architecture.rs) and [directions](../engine/rust/crates/rules/src/station_steps.rs) | Wall openings, room heights, polygons, instruction boundaries and station progress | Original surveys and localized instructions |
-| [3D station viewer](../engine/rust/crates/rules/src/architecture/viewer/mod.rs) | The whole scene at overview and eye level, trains, lift car, the drawn way, labels with their places and ranks, camera framing, cutaways, sight lines and walk playback | Colours, materials, translated label text, gestures, animation clock and upload to the renderer |
+| [3D station viewer](../engine/rust/crates/rules/src/architecture/viewer/mod.rs) | The whole scene at overview and eye level, trains, lift car, the drawn way, labels, which of them are shown and where, camera framing, cutaways and walk playback | Colours, materials, translated label text and its size, gestures, animation clock and upload to the renderer |
 | [Reminders](../engine/rust/crates/rules/src/reminders.rs), [motion](../engine/rust/crates/rules/src/motion.rs) and [tracking](../engine/rust/crates/rules/src/tracking.rs) | When to alert, snooze, move or cancel, GPS filtering, jumps, arrival, off-route recovery and revised walking time | Sensors, live snapshots, background grants, alarms, notification delivery |
 | [Vehicles](../engine/rust/crates/rules/src/vehicle_map.rs) and [camera](../engine/rust/crates/sight/src/) | Position sampling, interpolation, nearest vehicles, per-camera sign history, side-of-road evidence and boarding decisions | Capture, OCR, native rendering, surveyed runs, display cadence |
 | [The vehicle someone sits in](own-vehicle.md) | Which vehicle it is, its place and their seat in it, its times, when they are off it, the ride of the journey it belongs to and "Get off now" | Fixes, steps, both clocks, vehicles and trips from the local engine, surveyed tracks, drawing and notices |
@@ -187,17 +187,21 @@ A host opens a station with its two files (`ways.load`) and names it by the numb
 
 | Command | Answer |
 | --- | --- |
-| `world` | The station for a way, or whole with `buildings` round it: vertex groups by material, labels, floors in focus, bounding box, the walked line and what blocks sight on each floor |
+| `world` | The station for a way, or whole with `buildings` round it: vertex groups by material, labels, floors in focus, bounding box and the walked line |
 | `route` | The way as drawn: a tube from above, a line on the floor in first person, with one step marked and the last metres into an open coach door |
 | `train`, `car` | A train at its platform and the inside of a lift |
 | `timeline` | When each step starts and ends, and 15 poses a second with where one looks. With `seek`, the time at a distance along the way |
 | `look` | The next view direction: smooth turning, at most 20° up or down, or along the platform |
 | `frame`, `cut` | A camera that fits points into the free part of the screen, and the holes that keep the way visible |
-| `sight`, `labels` | Which labels a wall hides, and which of the rest fit on the screen |
+| `labels` | Which names are shown in the current view, and where |
 
 A vertex has 14 floats: position, normal, sRGB colour with alpha, the levels it belongs to, its material and its height on the wall. Without `compact` four more follow: two texture coordinates, the height at which a floor cut takes it and whether it is solid. `compact` puts both views in one upload for a renderer that stretches heights in its shader, as Android's does. Web and iOS ask for one view at a time.
 
-A new platform uploads the groups, supplies a palette and materials, interpolates between two poses and shows the labels. It needs no station geometry, smoothing, timing or visibility rules. The level map on each phone still draws its own track beds and platform edges.
+`labels` holds the whole [label policy](../engine/rust/crates/rules/src/architecture/viewer/labels.rs): how much each name matters, how many there is room for in each view, from how far one is of use, which floors are named, what a wall hides in first person, and how names keep clear of each other, of the ends of the way and of the app's controls. A host sends the `kind`, `priority`, `near`, `room` and `aside` it got from `world`. It adds its own names as `start`, `end`, `step`, `next`, `coach`, `vehicle`, `stops`, `board` or `picked`, and marks the traveller's own with `chosen`. With them go the camera matrix, the size of the view and the areas its controls cover. If the answer lists names under `measure`, the host measures their text and asks again. It draws `placed` as it is, without filtering or moving anything.
+
+A floor has an internal level and the number its signs show (`levels[].number`). A host shows only the second: platform 31 in Zürich is on −4 of the signs. `identity.floorNumbers` gives it for any level, also for a place on the stairs between two floors.
+
+A new platform uploads the groups, supplies a palette and materials, interpolates between two poses, translates and measures the names, and draws them where it is told. It needs no station geometry, smoothing, timing, ranking or visibility rules. The level map on each phone still draws its own track beds and platform edges.
 
 ## Remaining boundaries and release checks
 

@@ -102,6 +102,8 @@ final class StationSceneController {
 
     // labels
     var fixedLabels: [StationLabel] = [], labels: [StationLabel] = [], labelsStale = true, labelsMoved = true
+    /// The labels for Rust, and the same encoded: they stay while the camera moves.
+    var labelItems: [StationLabels.Item] = [], labelRows: Data?
     var pictures: [StationLabel: LabelPicture] = [:], labelNodes: [StationLabel: LabelNode] = [:]
     var lastTick = 0.0, quiet = false
 

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -188,18 +187,12 @@ class StationDisplayAndUiTest {
                 route = null,
                 from = null,
                 to = StationPoint.Platform("1"),
-                focusLevel = null,
-                allFloors = false,
                 frameWhole = false,
-                step = null,
-                playing = false,
                 pov = false,
                 language = "fr",
-                boardingFloor = 0.0,
             )
-        assertTrue(boarding.all { it.level == 0.0 && it.visualKind != "room" })
-        assertTrue(boarding.any { it.visualKind == "coach-selected" })
-        assertTrue(boarding.any { it.rawText == "1 / 2" })
+        assertEquals("picked", boarding.single { it.visualKind == "coach-selected" }.kind)
+        assertTrue(boarding.single { it.rawText == "1 / 2" }.chosen)
 
         val active =
             prepareDisplayLabels(
@@ -209,38 +202,23 @@ class StationDisplayAndUiTest {
                 route = route,
                 from = StationPoint.Platform("3"),
                 to = StationPoint.Platform("8"),
-                focusLevel = null,
-                allFloors = false,
                 frameWhole = false,
-                step = null,
-                playing = false,
                 pov = false,
                 language = "fr",
             )
 
         val texts = active.map { it.displayText }
-        // Endpoint platforms win top priority and highlight
-        assertEquals("platform-selected", active.first { it.rawText == "7 / 8" }.visualKind)
-        assertEquals("platform-selected", active.first { it.rawText == "3 / 4" }.visualKind)
-        assertTrue(active.indexOfFirst { it.rawText == "7 / 8" } < active.indexOfFirst { it.rawText == "1 / 2" })
+        // Both ends are named at their marks, in place of their signs
+        assertEquals(listOf("end" to "8", "start" to "3"), active.filter { it.isEnd }.map { it.kind to it.rawText })
+        assertTrue(active.filter { it.isEnd }.all { it.visualKind == "platform-selected" })
+        assertTrue(active.none { it.rawText == "7 / 8" || it.rawText == "3 / 4" })
         // Route floors are clearly labeled
         assertTrue("0 · Niveau de la rue" in texts)
         assertTrue("−1 · Niveau inférieur" in texts)
         // Nearby generic place sign is translated in French; shop brand proper noun stays untouched
         assertTrue("Passage souterrain principal" in texts)
         assertTrue("Drinks of the World" in texts)
-        // Level +2 PostAuto bays W..R and distant 78 m Generationenhaus entrance do not clutter the rail walk
-        for (bay in listOf("W", "V", "U", "T", "S", "R")) {
-            assertFalse("unexpected bus bay $bay on active rail route", bay in texts)
-        }
-        assertTrue("nearby entrance stays available", "Near entry" in texts)
-        assertFalse(
-            "distant entrance on unrelated building should be culled",
-            texts.any { it.contains("Generationenhaus") },
-        )
-
-        // Exploring the whole station (`frameWhole = true`) brings back distant entrances translated and keeps bays
-        // secondary
+        // Exploring the whole station (`frameWhole = true`) names the signs themselves
         val whole =
             prepareDisplayLabels(
                 sceneLabels = sceneLabels,
@@ -249,46 +227,17 @@ class StationDisplayAndUiTest {
                 route = route,
                 from = StationPoint.Platform("3"),
                 to = StationPoint.Platform("8"),
-                focusLevel = null,
-                allFloors = true,
                 frameWhole = true,
-                step = null,
-                playing = false,
                 pov = false,
                 language = "fr",
             )
         val gen = whole.firstOrNull { it.rawText == "Generationenhaus (edge F)" }
         assertNotNull(gen)
         assertEquals("Generationenhaus (quai F)", gen!!.displayText)
-        val bayW = whole.first { it.rawText == "W" }
-        val plat12 = whole.first { it.rawText == "1 / 2" }
-        assertEquals("bay", bayW.visualKind)
-        assertTrue("rail platforms must outrank bus bays", plat12.priority > bayW.priority)
-        assertTrue(bayW.maxDistance < 250.0)
-    }
-
-    @Test
-    fun safeInsetsKeepLabelsClearOfZoomButtonsHeaderAndSheet() {
-        val viewportOrigin = Offset(0f, 0f)
-        val rightZoomButtons = expandObstacleRect(Rect(348f, 240f, 402f, 420f), viewportOrigin, clearancePx = 6f)
-        val topHeader = expandObstacleRect(Rect(10f, 10f, 260f, 74f), viewportOrigin, clearancePx = 6f)
-        val bottomSheet = expandObstacleRect(Rect(0f, 560f, 412f, 892f), viewportOrigin, clearancePx = 6f)
-        val obstacles = listOf(topHeader, rightZoomButtons, bottomSheet)
-
-        // Label '23 / 24' projected behind the '+' zoom button is rejected cleanly
-        val underPlusButton = Rect(336f, 252f, 396f, 278f)
-        assertFalse(labelFitsInViewport(underPlusButton, 412f, 892f, edgePadPx = 6f, obstacles = obstacles))
-
-        // Labels overlapping top header, bottom sheet, or screen edge margin are rejected
-        assertFalse(labelFitsInViewport(Rect(40f, 58f, 110f, 82f), 412f, 892f, edgePadPx = 6f, obstacles = obstacles))
-        assertFalse(
-            labelFitsInViewport(Rect(140f, 548f, 210f, 570f), 412f, 892f, edgePadPx = 6f, obstacles = obstacles),
-        )
-        assertFalse(labelFitsInViewport(Rect(2f, 200f, 52f, 224f), 412f, 892f, edgePadPx = 6f, obstacles = obstacles))
-
-        // Label in open 3D canvas space fits cleanly
-        val openCanvasLabel = Rect(140f, 260f, 204f, 286f)
-        assertTrue(labelFitsInViewport(openCanvasLabel, 412f, 892f, edgePadPx = 6f, obstacles = obstacles))
+        assertEquals("bay", whole.first { it.rawText == "W" }.visualKind)
+        assertEquals("platform", whole.first { it.rawText == "1 / 2" }.visualKind)
+        assertEquals(listOf("3 / 4", "7 / 8"), whole.filter { it.chosen }.map { it.displayText })
+        assertTrue(whole.none { it.isEnd })
     }
 
     @Test

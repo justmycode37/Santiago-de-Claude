@@ -242,9 +242,7 @@ class StationArchitectureTest {
         // The way opens the wall where it goes through, and what the wall still hides is told with it.
         val walk = StationWalk.through(model.open(solid), activeRoute)
         val behind = listOf(1.0, 5.0, 10.0, 14.0, 18.0).map { XY(it, 4.0) }
-        val hidden = behind.map { walk.hidden(XY(it.x, -4.0), 0.0, listOf(it to -1)).single() }
-        assertEquals(listOf(true, false, false, false, true), hidden)
-        assertTrue(walk.hidden(XY(0.0, 0.0), 0.0, emptyList()).isEmpty())
+        assertEquals(listOf(true, false, false, false, true), behind.map { walk.hides(XY(it.x, -4.0), it, 0.0) })
     }
 
     @Test
@@ -900,10 +898,9 @@ class StationArchitectureTest {
                     stand.along > d0 + 1.0 && stand.along <= d0 + 3.6,
                 )
                 val ahead = clock.poseAt(clock.timeAtAlong(stand.along + 12.0))
-                assertEquals(
+                assertFalse(
                     "Bern right turn into main underpass must be unobstructed after jump",
-                    listOf(false),
-                    walk.hidden(stand.point.xy, -1.0, listOf(ahead.point.xy to -1)),
+                    walk.hides(stand.point.xy, ahead.point.xy, -1.0),
                 )
                 val povTape = walk.mesh(StationPalette.LIGHT, underStepIdx, stand.along, firstPerson = true)
                 assertMeshInvariants(povTape, "bern.probe12.floorLine")
@@ -922,6 +919,10 @@ class StationArchitectureTest {
         assertEquals("−4 · Löwenstrasse", formatFloorChipLabel(lowest, "en"))
         assertEquals("−4", model.levels.tag(lowest.id))
         assertEquals("−1", model.levels.tag(-1.0))
+        // (on the stairs between two floors the shared rules tell)
+        val floors =
+            listOf(Station3D.Level(-5.0, -16.0, "", number = -4.0), Station3D.Level(-4.0, -12.0, "", number = -3.5))
+        assertEquals("−3.8", floors.tag(-4.6))
         fun stop(ref: String) = StationRouter.Endpoint.Stop(StationRouter.StopRef("8503000", ref))
         val day = StationRouter.Prefs(day = StationRouterTest.DAY)
         val route = requireNotNull(model.rules.route(stop("7"), stop("31"), day))
@@ -943,7 +944,8 @@ class StationArchitectureTest {
         val way =
             requireNotNull(
                 model.rules.route(
-                    Endpoint.Position(XY(-5.0, 18.0), 0.0),
+                    // (past lockers, tickets and toilets: only those within 35 m of the way have a name)
+                    Endpoint.Position(XY(83.0, 63.0), 0.0),
                     Endpoint.Stop(StopRef("8507000", "8")),
                     Prefs(day = "2026-12-17"),
                     laid = true,
@@ -961,11 +963,7 @@ class StationArchitectureTest {
                 route = way,
                 from = null,
                 to = null,
-                focusLevel = null,
-                allFloors = false,
                 frameWhole = false,
-                step = null,
-                playing = false,
                 pov = false,
                 language = "de",
             )
@@ -990,7 +988,7 @@ class StationArchitectureTest {
         assertEquals(
             "a train names its own sectors",
             own.sectors.count { it.name.isNotEmpty() },
-            shown(StationTrain.labels(model, own)).count { it.visualKind == "sector" },
+            shown(StationTrain.labels(model, own)).count { it.visualKind == "sector" && it.chosen },
         )
 
         // The way goes into the nearest door of a coach to board, and to none of a train on another platform.

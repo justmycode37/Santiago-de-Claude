@@ -14,7 +14,7 @@ pub use change::{Change, Limits, Timing};
 pub use ends::End;
 pub use identity::platform_key;
 pub use moved::{Quay, Revision};
-pub use numbers::{mapped_level, numbering};
+pub use numbers::{floor_number, mapped_level, numbering};
 pub use search::{Route, Segment};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
