@@ -934,7 +934,7 @@ final class MapHost: NSObject {
     /// The engine lies flat, or tilted, by fingers. (What was heard may be over by now: it counts what it says itself.)
     private func tilted() {
         let on = view.engine.now.isTilted
-        guard MapModel.has3D, model.in3D != on else { return }
+        guard model.in3D != on else { return }
         model.in3D = on
         Haptics.answer(.snap)
     }
@@ -1702,6 +1702,8 @@ final class MapHost: NSObject {
         MapCost.time("layers") { for s in surfaces { s.layer?.cameraMoved(frame) } }
         linesGo(CACurrentMediaTime(), isLast: false)
         model.moveListeners.send(frame)
+        // (far off on a tilted map all goes its own way: what has room is another in a moment)
+        if frame.pitch > 0 { namesSoon() }
         if abs(frame.zoom - namesZoom) > 0.2, CACurrentMediaTime() - namesAt > 0.2 { placeNames() }
     }
 

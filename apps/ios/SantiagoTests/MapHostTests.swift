@@ -292,7 +292,7 @@ struct MapHostTests {
         s.model.isAway = false
         #expect(s.draws, "but it is there for who opens the map")
         // One that comes to its end behind the page is another thing.
-        let t = Start("made")
+        let t = Start("made", dozes: .milliseconds(400))
         #expect(await until { t.draws })
         #expect(await until { t.model.isAsleep && !t.ahead.isMaking })
         #expect(t.ahead.falls == 0)
