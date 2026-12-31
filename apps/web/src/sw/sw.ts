@@ -309,9 +309,9 @@ async function loadTile(key: string, on: Store, since: number, get: () => Promis
   const kept = answer
     .then((r) => {
       const copy = r.clone();
-      return storable(r, on) || (r.type === 'cors' && nothing.includes(r.status))
-        ? putTile(on, key, copy, since)
-        : undefined;
+      // (where there are no buildings swisstopo says 403)
+      const isNone = nothing.includes(r.status) || (r.status === 403 && [BUILDINGS, BUILDINGS_SEEN].includes(on));
+      return storable(r, on) || (r.type === 'cors' && isNone) ? putTile(on, key, copy, since) : undefined;
     })
     .catch(noop)
     .finally(() => loading.get(key) === mine && loading.delete(key));

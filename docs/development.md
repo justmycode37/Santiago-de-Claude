@@ -40,10 +40,10 @@ The whole repository: [repository.md](repository.md). What the website's build m
 | --- | --- |
 | `apps/web/src/main.ts` and what it imports | `main-<hash>.js` and `chunks/`: the page's script (`index.html` loads it with `<script type="module">`) |
 | `apps/web/src/pages/scan-bench.ts`, `apps/web/src/pages/station3d-solid.page.ts` | `pages/*-<hash>.js`: the scripts of `apps/web/scan-bench.html` and `apps/web/station3d-solid.html`, bundled the same way |
-| `apps/web/src/translate.ts` | `translate-<hash>.js`, a plain script (it runs before maplibre has downloaded) |
-| `node_modules/maplibre-gl/dist/` (the version in `package.json`) | `maplibre-<hash>/`: MapLibre's library, worker, stylesheet and their source maps, named by their content ("The map" below) |
+| `apps/web/src/translate.ts` | `translate-<hash>.js`, a plain script (it runs before the page's script) |
+| `engine/client/map-program/` (made by `engine/client/build-map.sh`) | `kante_map-<hash>.js`, `kante_map_bg-<hash>.wasm`: the map's engine ("The map" below) |
 | `apps/web/src/sw/sw.ts` | `sw.js`, the service worker that keeps the base map on the device (see "The map" below) |
-| `apps/web/src/inline/*.ts`, the other `apps/web/src/pages/*.ts` | written into the pages as plain `<script>`s (theme, first visit, early location and map style; the demo pages) |
+| `apps/web/src/inline/*.ts`, the other `apps/web/src/pages/*.ts` | written into the pages as plain `<script>`s (theme, first visit, early location and map tiles; the demo pages) |
 | `apps/web/src/types/*.d.ts` | nothing: the global types that belong to no module (see below) |
 | `apps/web/*.html` | copied, with each line `<!-- build: src/… -->` replaced by that script |
 | `apps/web/styles/*.css`, the lists in `data/events/`, `apps/web/config.js` | copied to the top of the site; `config.js` only by a local build (a release publishes none; with `--no-config`, as for GitHub Pages, it also leaves its `<script>` out of the pages) |
@@ -104,8 +104,7 @@ does not change would be a round trip at every start, as `config.js` was, a 404 
   (`scriptFailed()`).
 - Without a connection, or with a slow one, the worker answers the page with its last copy (`apps/web/src/sw/sw.ts`). That
   copy is always the page last run online, or there is none: it is kept only together with every file it starts with
-  (its scripts and module preloads, the stations' index scripts, MapLibre's files in `maplibre-<hash>/` and its
-  stylesheet, the new look's files: [look-13.md](look-13.md)), a different page replaces it at once, and one that cannot be kept whole leaves no copy. (A worker before
+  (its scripts and module preloads, the stations' index scripts, the map's engine, the new look's files: [look-13.md](look-13.md)), a different page replaces it at once, and one that cannot be kept whole leaves no copy. (A worker before
   December 2026 stored the stations' index scripts with the named data: the worker moves them to the app's code when it
   needs them, so its copy still starts offline: `inCode()`, `apps/web/tests/test_sw_upgrade.mts`.) The app then starts as on the last visit, with its own build.
   When the server cannot be reached (tried twice, half a second apart, unless the browser knows it is offline), or
@@ -125,8 +124,8 @@ does not change would be a round trip at every start, as `config.js` was, a 404 
   `apps/web/src/inline/updated.ts`: Safari before 16 does not say). A file it asks for later and not in that cache: once the
   server is reached, of the tab's build still, the tab is left to the network; of a newer build, the file is not
   fetched and the tab is told as above. That cache may hold a newer build's file, fetched by a tab of that build: the
-  copy then runs with it, as a page from the browser's cache would. The start files are what the page names (MapLibre's worker among them, by its preload);
-  the app's own workers (`lines-worker-<hash>.js`, `buildings-worker-<hash>.js`, `ppocr-worker-<hash>.js`,
+  copy then runs with it, as a page from the browser's cache would. The start files are what the page names;
+  the app's own workers (`lines-worker-<hash>.js`, `ppocr-worker-<hash>.js`,
   `yolox-worker-<hash>.js`) and the parts loaded later (the 3D view,
   Scan) work offline only if an earlier visit used them, and the worker kept them then. Someone who used the app
   before this worker came has a copy from the second visit after it (the first is still answered by the worker before);
@@ -137,9 +136,9 @@ does not change would be a round trip at every start, as `config.js` was, a 404 
 
 The pages ask no CDN for anything: the libraries they load and the image models are published with the site.
 
-- **Libraries** (`LIBRARIES` in `apps/web/scripts/build.mts`): MapLibre ("The map" below), three.js and onnxruntime-web, of
+- **Libraries** (`LIBRARIES` in `apps/web/scripts/build.mts`): three.js and onnxruntime-web, of
   the versions in `package.json`, are copied from `node_modules` into folders named by their content
-  (`maplibre-<hash>/`, `three-<hash>/`, `ort-<hash>/`). Only the files used: three.js's module and the addons a module
+  (`three-<hash>/`, `ort-<hash>/`). Only the files used: three.js's module and the addons a module
   imports (with what they import); onnxruntime's WebAssembly runtime (`ort.wasm.min.js` and the `.mjs` and `.wasm` it
   loads). The pages' import maps name unpkg's addresses of three.js, which the build checks against the installed
   version and writes as `./three-<hash>/…`; the modules know onnxruntime's folder through esbuild's `define`
@@ -258,8 +257,8 @@ these are their px. Checked on the Android 17 emulator at 130 % and 200 %: the t
 
 ### Remove animations
 
-The website checks `prefers-reduced-motion: reduce` for settings such as Android's "Remove animations". MapLibre then
-jumps instead of flying (its own check, for every `easeTo`/`flyTo` not marked `essential`); the page's CSS turns its
+The website checks `prefers-reduced-motion: reduce` for settings such as Android's "Remove animations". The map then
+jumps instead of flying (`calm`); the page's CSS turns its
 slides into fades or nothing: the menu's buttons fade in and out at their places, the toast and the journey's pill
 appear where they stay, the journey sheet and the settings pages do not slide, the time sheet, the place sheet and an
 event's page fade in, the event cards on the map fade rather than grow, the ring round your position and the
@@ -340,18 +339,17 @@ that part, exported when others read it. `state.ts` touches nothing of the page,
 
 A module that throws as it loads stops every module that loads after it, so none may: what it reads of a plain
 script (the event data, `config.js`, the station index, `translate.js`) may be missing, and is read with a guard.
-A missing data file costs only what it holds. What the page cannot do without is maplibre (no map, as before; the
-page's script imports it) and the page's script itself; without that, the first visit's cover still goes (`apps/web/src/inline/early.ts`).
+A missing data file costs only what it holds. What the page cannot do without is the map's engine and the page's script itself; without that, the first visit's cover still goes (`apps/web/src/inline/early.ts`).
 
 Those two cannot be done without, so the page says so instead of showing a search card over an empty map
 (`apps/web/src/inline/start-guard.ts`, the words in `apps/web/src/start-failure.ts`, the look `.start-failure` in `index.html`):
 
-- **A browser too old**: the app and MapLibre 6 are written with syntax that Safari reads only from 16.4 (lookbehind in
+- **A browser too old**: the app is written with syntax that Safari reads only from 16.4 (lookbehind in
   regular expressions, `static {}` blocks in classes), so an older iPhone cannot read the page's script at all. Tried
   first thing in the `<head>`: a full-screen message (`role="alert"`) to update the system or the browser, without a
   Reload button. Only a `SyntaxError` counts, not a Content-Security-Policy that forbids `new Function`. The build
   writes `start-guard.ts` in ES2015, so that those browsers read it.
-- **No WebGL 2** (MapLibre throws as the map is made: a blocklisted GPU, hardware acceleration off): checked
+- **No WebGL 2** (a blocklisted GPU, hardware acceleration off): checked
   next (the probe's context is given back at once), or, where a picture of the map is kept (`map-picture`: this phone has
   drawn one), only if the page does not start, as the check holds back the first frame. The same kind of message, that the browser cannot draw the map,
   with what to try. For both, `early.ts` then starts nothing (no location prompt, no map
@@ -359,7 +357,7 @@ Those two cannot be done without, so the page says so instead of showing a searc
 - **The page's script did not finish its start-up**: `main.ts` sets `data-started` on `<html>` as the last step of
   its start-up. A module runs before `DOMContentLoaded` (a slow download only delays the event; nothing it imports
   awaits at the top, which `apps/web/tests/test_start_failure.mts` checks), so if it is not set then, the script threw as it
-  started, or it or a file it imports (MapLibre too) did not load: "Something went wrong" with a Reload button. A
+  started, or it or a file it imports did not load: "Something went wrong" with a Reload button. A
   script that did not load goes to `scriptFailed()` (`apps/web/src/inline/updated.ts`) first: while that finds out whether a
   reload brings it (`data-recovering` on `<html>`) nothing is shown, and when it does not reload (offline, already
   reloaded once, the files still fail) it tells the guard (`startGaveUp()`), which shows the message then. Not for the
@@ -377,52 +375,32 @@ script runs before `translate.js`, so these messages do not go through it.
 
 ## The map
 
-MapLibre GL JS 6 is published with the site: the build copies its files of the version in `package.json`
-(`node_modules/maplibre-gl/dist/`: the library, its worker, the stylesheet, their source maps) into a folder named by
-their content, `maplibre-<hash>/`, so they come over the page's own connection, not a second one to a CDN that a phone
-would first have to open (some three round trips before the first byte). The modules
-`import * as maplibregl from 'maplibre-gl'`; the build writes the folder's address into each file of the bundle
-(`localMapLibre()` in `apps/web/scripts/build.mts`: `./maplibre-<hash>/…` from `main-<hash>.js`, `../…` from `chunks/`; no
-import map, which Safari has only from 16.4). `index.html` names unpkg's addresses of that version for the preloads
-and the stylesheet, which the build checks against the installed one and writes as the folder. MapLibre 6 needs WebGL
-2 and, for its syntax, Safari 16.4 (iOS 16.4) or later.
+[The map's engine](map-engine.md) draws it, on one canvas (`apps/web/src/map-engine/`). It is a program of its own beside
+that of the queries: `engine/client/build-map.sh` makes `kante_map.js` and `kante_map_bg.wasm`, and the build publishes both
+named by their content. It needs WebGL 2 and, for the page's syntax, Safari 16.4 (iOS 16.4) or later. `app/map.ts` makes
+the app's one `map`; the introduction makes another for its demo.
 
 The `<head>` starts what the first map needs before the page's script has downloaded (`apps/web/src/inline/early.ts`): the
-location, the style, and MapLibre's worker (preloaded in `index.html`: MapLibre starts it only once the map is made,
-from its address next to the library, which the browser's cache then has). Once MapLibre's own file is in (until then the
-connection is needed for the code), it fetches the tiles of the view the map draws first (where the first location
-fix puts it, at zoom 15, else where the user was last time, at 15, else Bern at 13: `apps/web/src/map-style.ts`), the icon
-sheet and the fonts of the labels (`apps/web/src/tilejson.ts`). These requests are the same as MapLibre's, so its own are
-answered from the browser's cache, or join them while they are on their way. Safari, and every browser on an iPhone,
-does not join a download on its way but downloads the file again, so there only the fonts are fetched ahead (the map
-asks for them long after they have come). Nothing is fetched ahead when the address opens the map elsewhere (a link,
-`?walk=`, a layer open before a reload), on the introduction, or when the service worker already answers the map's
-files (a later visit); only the tiles of sources a shown layer draws (the dark map hides the relief). Once those are
-in, and only when the first tiles were among them (not on an iPhone or in Safari, in the satellite view, from a link
-or the introduction, or with the service worker), it starts the platforms' download too, which the page takes over
-later (`EARLY_PLATFORMS`, see [stop-positions.md](stop-positions.md)). `tools/perf/benches.mjs map-load`
+location, and the tiles of the view the map draws first (where the first location fix puts it, at zoom 15, else where the
+user was last time, at 15, else Bern at 13: `apps/web/src/map-style.ts`). These requests are the engine's own, so it finds
+them in the browser's cache. Nothing is fetched ahead when the address opens the map elsewhere (a link, `?walk=`, a layer
+open before a reload), on the introduction, in the satellite view, behind a page that covers the map, or when the service
+worker already answers the map's files (a later visit). Once those are in, it starts the platforms' download too, which the
+page takes over later (`EARLY_PLATFORMS`, see [stop-positions.md](stop-positions.md)). `tools/perf/benches.mjs map-load`
 measures how long the first map takes to be drawn (see its header). `tools/perf/phone-map.mjs` measures
 the map and a planned route as on a phone, on first and later visits ([map-performance.md](map-performance.md)).
 
-When the style's early request fails, `apps/web/src/app/overlays.ts` asks again at once. If that fails too, it says "Map could not
-be loaded" and goes on asking after 2 s, 4 s and so on up to a minute apart, and as soon as the phone is back online,
-until a map is drawn; the overlays then come back with it. A view picked meanwhile goes first. A style that stops
-arriving for 20 s counts as failed (`apps/web/src/steady-fetch.ts`).
+The map's styles are in the engine (`setStyle('light')`), not files from the network, so the map is never without one. Tiles that
+cannot be had are asked for again by the engine, and as soon as the phone is back online; `failed` says that the browser
+cannot draw at all.
 
-The base map is swisstopo's: vector tiles up to zoom 14 (each up to ~220 kB zipped in a city centre), which MapLibre
-scales beyond that (`zoomLevelsToOverscale: undefined`, `apps/web/src/app/map.ts`: by default it cuts them into zoom 15–16 tiles, reading the whole tile again for each). The normal
-and the satellite style are fetched with their tile sets written in (`apps/web/src/tilejson.ts`), so both ask for the same
-tile addresses. The map does not check its styles against the style spec (`validateStyle`, `apps/web/src/app/map.ts`):
-it saves ~80 ms of the first view at 4x CPU slowdown. So on the site a mistake in a layer the app puts into the
-style is not reported as a style error: MapLibre draws what it can, or throws where the mistake is used. A build
-that is not a release (`npm run dev`) still checks them (`__CHECK_STYLES__`, `CHECK_STYLES`), so such a mistake shows while working on it. The same goes for the filter of a
-query the app makes at every settle (`xray.ts`), which MapLibre checks by copying the whole style. `apps/web/src/sw/sw.ts` keeps
+The base map is swisstopo's: vector tiles up to zoom 14 (each up to ~220 kB zipped in a city centre), which the engine
+draws at any zoom beyond that. `apps/web/src/sw/sw.ts` keeps
 swisstopo's tiles, satellite photos, fonts and styles in the browser's Cache
 Storage: tiles are answered from there without the network (refreshed in the background once a week old), the
 rest is refreshed on every use; each cache has a limit on its number of files. On a first visit the worker starts
 after the map, so that visit's tiles are only in the browser's own HTTP cache; later visits use the worker. It also
-keeps the app's own files named by their content (`main-<hash>.js`, `chunks/…`, the workers, MapLibre's
-`maplibre-<hash>/` with its stylesheet: "Files and deploys" above), and in caches of their own the data named so (`platforms-<hash>.bin` and `station-buildings-<hash>.bin` in a small
+keeps the app's own files named by their content (`main-<hash>.js`, `chunks/…`, the workers, the map's engine: "Files and deploys" above), and in caches of their own the data named so (`platforms-<hash>.bin` in a small
 one, the stations' layouts and the app's languages in their `…-<hash>/` folders in a larger one), and
 answers them from there without the network, not even the check the browser's cache makes once its ten minutes are
 up: a name is only ever that content, and a page names the files of its own build, so builds never mix. A file
@@ -437,14 +415,9 @@ which tabs those are, the site's requests go through it unchanged): the site's o
 their names stay the browser's, so a new version of the site is never held back. Raise `VERSION` in it to start with
 empty caches.
 
-A camera move with `padding` (`easeTo`, `flyTo`, `jumpTo`: the place card, the locate button, a step) leaves that
-padding on the map, and every later move without one is placed within it. `fitBounds` and `cameraForBounds` add their
-own `padding` to it: after a place's card a journey's fit asked for more room than the screen has, and MapLibre left
-the map where it was ("Map cannot fit within canvas", only in the console). Give a fit `absolutePadding: true`
-(MapLibre 6.19): its `padding` then replaces the map's own, which becomes that padding, so no older padding (a
-place card's, a side panel's from before the phone turned) is left on the map for later moves. The fit's own padding
-does stay, so when the journey ends (`endJourney()`) or a line's vehicles close (`closeLine()`), `dropPadding()` in
-`apps/web/src/app/map.ts` sets it back to none, keeping the view: the place in the middle of the whole map becomes its centre.
+What covers the map (a card, the sheet, a column at the side) is its `room`: `cover()` says it, and every move and every
+fit keeps to what is left. When the journey ends or a line's vehicles close, `dropRoom()` in `apps/web/src/app/map.ts`
+sets it back to none and keeps the picture where it is.
 
 ## Time
 
