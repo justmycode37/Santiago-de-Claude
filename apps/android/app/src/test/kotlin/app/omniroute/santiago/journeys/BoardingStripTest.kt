@@ -260,7 +260,7 @@ class BoardingStripTest {
 
     /** The coaches of [ride] as they are drawn at platform 1 of the made-up station, from sector A on. */
     private fun drawn(ride: StationTrain.Ride) =
-        StationTrain.others(StationRouterTest.F, null, null, listOf(ride)).single().cars.sortedBy { it.a.x + it.b.x }
+        StationTrain.others(StationRouterTest.F, null, null, listOf(ride)).single().layout.cars.sortedBy { it.a.x + it.b.x }
 
     private fun formed(source: BoardDataSource): List<StationTrain.Ride> = runBlocking {
         val seen = mutableListOf<List<StationTrain.Ride>>()

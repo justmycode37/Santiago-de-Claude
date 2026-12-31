@@ -232,6 +232,59 @@ fn trains_stand_at_their_platforms() {
 }
 
 #[test]
+fn a_finger_finds_platforms_and_the_coaches_one_looks_at() {
+    let Some(mut view) = View::of("olten", LIGHT) else { return };
+    view.0.rest();
+    let under = |view: &mut View| -> Vec<Value> {
+        let spots = (0..256).map(|i| DVec2::new(f64::from(i % 16) + 0.5, f64::from(i / 16) + 0.5) * 16.);
+        spots.filter_map(|at| serde_json::from_str(&view.0.map.hit("station", at)?).ok()).collect()
+    };
+    let is_at = |hits: &[Value], platform: &str| {
+        hits.iter().any(|h| h["platforms"].as_array().is_some_and(|all| all.contains(&json!(platform))))
+    };
+    let whole = under(&mut view);
+    assert!(is_at(&whole, "7") && whole.iter().all(|h| h["at"].is_array()), "{whole:?}");
+    // What is over a floor is not there.
+    view.see(json!({"floor": -1}));
+    let below = under(&mut view);
+    assert!(!below.is_empty() && below.iter().all(|h| h["level"].as_f64().unwrap() <= -0.9), "{below:?}");
+
+    view.way(&way("olten", "2", "7", json!({})));
+    view.say("station.trains", json!({"trains": [train("olten", "7")]}));
+    view.act(json!({"step": 1}));
+    view.act(json!({"train": [2]}));
+    for _ in 0..60 {
+        view.0.frame();
+    }
+    let state = view.state();
+    assert_eq!((&state["train"], &state["step"]), (&json!([2]), &json!(1)));
+    let middle: Value = serde_json::from_str(&view.0.map.hit("station", DVec2::splat(128.)).unwrap()).unwrap();
+    assert_eq!(middle, json!({"coach": 2}));
+    view.see(json!("station"));
+    let state = view.state();
+    assert_eq!((&state["train"], &state["step"], &state["all"]), (&Value::Null, &Value::Null, &json!(true)));
+}
+
+#[test]
+fn one_strides_along_the_way_and_the_floors_can_be_as_high_as_they_are() {
+    let Some(mut view) = View::of("olten", LIGHT) else { return };
+    let tall = view.way(&way("olten", "2", "7", json!({})));
+    assert_eq!(view.state()["cue"], Value::Null);
+    view.say("station.how", json!({"how": {"flat": true}}));
+    assert!(others(&tall, &view.0.rest()) > ALL / 8);
+    let start = view.see(json!({"eye": true}));
+    assert_eq!(view.state()["cue"], json!([0, 0.]));
+    assert!(others(&start, &view.see(json!({"stride": 4}))) > ALL / 20);
+    let first = view.state()["cue"].clone();
+    view.see(json!({"stride": 3}));
+    let second = view.state()["cue"].clone();
+    assert_eq!(first[0], second[0]);
+    assert!((first[1].as_f64().unwrap() - second[1].as_f64().unwrap() - 3.).abs() <= 1., "{first} {second}");
+    view.see(json!({"stride": -400}));
+    assert_eq!(view.state()["cue"], json!([0, 0.]));
+}
+
+#[test]
 fn the_step_goes_with_the_one_who_walks_it() {
     let Some(mut view) = View::of("olten", LIGHT) else { return };
     let route = way("olten", "2", "7", json!({}));

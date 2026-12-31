@@ -1,12 +1,8 @@
 package app.omniroute.santiago.stations
 
 import app.omniroute.santiago.stations.StationTrain.Coach
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The boarding texts, the walk offer, the train's floor opened up, and names kept inside the view. */
@@ -75,53 +71,5 @@ class StationBoardingPolishTest {
         assertEquals(listOf(5, 4), cue.numbers)
         val range = StationTrain.sectorRange(t, cue.sectors)
         assertEquals("A–B", range)
-    }
-
-    private fun state(): StationViewState {
-        val s = StationViewState("8507000", CoroutineScope(Dispatchers.Unconfined), null, null, StationRouter.Prefs())
-        s.train =
-            requireNotNull(
-                StationTrain.layout(
-                    F,
-                    "1",
-                    listOf(Coach(5, 2, listOf("A"), recommended = true), Coach(8, 1, listOf("C"))),
-                    listOf("A", "B", "C"),
-                ),
-            )
-        return s
-    }
-
-    @Test
-    fun focusingCoachesOpensTheTrainsFloor() {
-        val s = state()
-        val lv = s.train!!.level
-        // nothing about the train yet
-        assertNull(s.trainFloor)
-        s.selectedCoach = 1
-        assertEquals(lv, s.trainFloor!!, 1e-9)
-        assertEquals(lv.toFloat(), s.focus.second, 1e-6f)
-        // the floors below stay in view
-        assertTrue(s.focus.first < -9999f)
-        // framed by Show the train, without a coach chosen
-        s.selectedCoach = null
-        assertNull(s.trainFloor)
-        s.frameOnTrain = true
-        assertEquals(lv, s.trainFloor!!, 1e-9)
-    }
-
-    @Test
-    fun allFloorsChosenByHandStays() {
-        val s = state()
-        s.selectedCoach = 1
-        s.chooseFloor(null)
-        assertTrue(s.allFloors)
-        assertNull(s.trainFloor)
-        s.selectedCoach = 0
-        assertNull(s.trainFloor)
-        assertTrue(s.focus.second > 9999f)
-        // a floor chosen: that floor, and choosing one ends "all floors"
-        s.chooseFloor(0.0)
-        assertFalse(s.allFloors)
-        assertEquals(Pair(0f, 0f), s.focus)
     }
 }

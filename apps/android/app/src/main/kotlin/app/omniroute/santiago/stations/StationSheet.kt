@@ -106,7 +106,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.board.BoardingCoach
 import app.omniroute.santiago.board.BoardingCoaches
 import app.omniroute.santiago.indoor.IndoorSession
@@ -565,14 +564,16 @@ internal fun StationFloorRail(
     }
 }
 
+/** What one tap on a zoom button is. */
+private const val ZOOM_STEP = 0.5
+
 /** Grouped Santiago camera pill controls (zoom, whole station, show train; or first-person strides). */
 @Composable
 internal fun StationCameraControls(
     state: StationViewState,
-    reduceMotion: Boolean,
     modifier: Modifier = Modifier,
-    viewportAspect: Double = 1.0,
-    viewportInsets: StationViewportInsets = StationViewportInsets.NONE,
+    /** So many steps nearer, or further away. */
+    onZoom: (Double) -> Unit = {},
     maxHeight: Dp = Dp.Unspecified,
 ) {
     val colors = santiagoColors
@@ -590,30 +591,18 @@ internal fun StationCameraControls(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             if (state.pov) {
-                val m = StationFirstPerson.STRIDE.toInt()
+                val m = StationViewState.STRIDE.toInt()
                 CameraControlSlot(Icons.Filled.KeyboardArrowUp, trf("Walk on {1} m", m)) {
-                    state.stride(StationFirstPerson.STRIDE)
+                    state.stride(StationViewState.STRIDE)
                 }
                 HorizontalDivider(Modifier.width(28.dp), color = colors.hair)
                 CameraControlSlot(Icons.Filled.KeyboardArrowDown, trf("Walk back {1} m", m)) {
-                    state.stride(-StationFirstPerson.STRIDE)
+                    state.stride(-StationViewState.STRIDE)
                 }
             } else {
-                CameraControlSlot(Icons.Filled.Add, trStation("Zoom in")) {
-                    val base = state.fly?.to ?: state.camera
-                    state.beginFly(
-                        base.zoomed(1.0 / 1.4, viewportAspect, viewportInsets.centerNdcX, viewportInsets.centerNdcY),
-                        reduceMotion,
-                    )
-                }
+                CameraControlSlot(Icons.Filled.Add, trStation("Zoom in")) { onZoom(ZOOM_STEP) }
                 HorizontalDivider(Modifier.width(28.dp), color = colors.hair)
-                CameraControlSlot(Icons.Filled.Remove, trStation("Zoom out")) {
-                    val base = state.fly?.to ?: state.camera
-                    state.beginFly(
-                        base.zoomed(1.4, viewportAspect, viewportInsets.centerNdcX, viewportInsets.centerNdcY),
-                        reduceMotion,
-                    )
-                }
+                CameraControlSlot(Icons.Filled.Remove, trStation("Zoom out")) { onZoom(-ZOOM_STEP) }
                 HorizontalDivider(Modifier.width(28.dp), color = colors.hair)
                 CameraControlSlot(
                     Icons.Filled.Apartment,
@@ -721,7 +710,6 @@ internal fun StationGuidanceSheet(
     val reducedMotion = isReducedMotion
     val language = currentTranslationSnapshot().language
     val model = state.loaded?.model
-    val solid = state.loaded?.solid
     val r = state.route
     var dragAccumPx by remember { mutableFloatStateOf(0f) }
 
@@ -915,9 +903,7 @@ internal fun StationGuidanceSheet(
                         }
                     }
                     val sources =
-                        remember(model, solid) {
-                            (model?.attribution.orEmpty() + solid?.attribution.orEmpty()).distinct().joinToString(" · ")
-                        }
+                        remember(state.loaded) { state.loaded?.attribution.orEmpty().joinToString(" · ") }
                     if (sources.isNotEmpty()) {
                         Text(
                             text = sources,
@@ -1432,7 +1418,6 @@ private fun OptionsAndSignRow(
     val language = currentTranslationSnapshot().language
     val model = state.loaded?.model
     val levelWord = trStation("Level {1}")
-    val hasBuildings = state.loaded?.solid?.shell?.any { it.kind == "building" && it.ring.size >= 3 } == true
 
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
@@ -1462,14 +1447,14 @@ private fun OptionsAndSignRow(
                 label = trStation("Taller floors"),
                 icon = Icons.Filled.Height,
                 selected = state.stretched,
-                onClick = { state.stretched = !state.stretched },
+                onClick = { state.stretch(!state.stretched) },
             )
-            if (hasBuildings) {
+            if (state.shown.hasBuildings) {
                 StationOptionChip(
                     label = trStation("Buildings"),
                     icon = Icons.Filled.Apartment,
                     selected = state.buildings,
-                    onClick = { state.buildings = !state.buildings },
+                    onClick = { state.showBuildings(!state.buildings) },
                 )
             }
         }
@@ -1846,7 +1831,7 @@ internal fun TappedPlatformCard(
     state: StationViewState,
     refs: List<String>,
     uic: String?,
-    onPlacedHere: (StationPick.Hit) -> Unit,
+    onPlacedHere: (StationSpot) -> Unit,
     modifier: Modifier = Modifier,
     maxHeight: Dp = Dp.Unspecified,
 ) {

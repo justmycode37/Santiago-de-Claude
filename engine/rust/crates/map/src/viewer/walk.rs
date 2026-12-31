@@ -28,10 +28,12 @@ pub struct Here<'a> {
     pub trains: &'a [Vehicle],
 }
 /// What to look at once another station, way or height is there.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub enum Goal {
     Whole,
+    Station,
     Floor(f64),
+    Train(Vec<i32>),
     /// Where the traveller is, from so many metres.
     You(Option<f64>),
 }
@@ -150,6 +152,10 @@ pub struct Walk {
     pub wants_eye: bool,
     pub step: Option<usize>,
     floor: Option<f64>,
+    /// The coaches of the train that are looked at, or none of them: all of it.
+    coaches: Option<Vec<i32>>,
+    /// All of the station is looked at, not only the way.
+    pub all: bool,
     pub goal: Option<Goal>,
     /// It is to be framed anew once it is there.
     pub reframes: bool,
@@ -232,6 +238,13 @@ impl Walk {
     pub fn floor(&self) -> Option<f64> {
         self.floor.filter(|_| self.step.is_none())
     }
+    pub fn coaches(&self) -> Option<&[i32]> {
+        self.coaches.as_deref()
+    }
+    /// The same while one goes or stands on it.
+    pub fn metres(&self) -> Option<f64> {
+        (self.playing || self.eye).then(|| self.play.pose(self.t)).flatten().map(|p| p.along)
+    }
     /// Metres one has come on the way.
     pub fn along(&self) -> Option<f64> {
         self.along
@@ -258,6 +271,10 @@ impl Walk {
 
     // ---------- What is looked at ----------
 
+    /// Only that is looked at from here on.
+    fn look(&mut self, step: Option<usize>, floor: Option<f64>) {
+        (self.step, self.floor, self.coaches, self.all, self.says_more) = (step, floor, None, false, true);
+    }
     fn fly(&mut self, to: View) {
         self.moved = false;
         if self.calm || self.shown.is_none() {
@@ -289,8 +306,7 @@ impl Walk {
 
     fn whole(&mut self, here: Here) {
         let scene = here.scene;
-        (self.step, self.floor) = (None, None);
-        self.says_more = true;
+        self.look(None, None);
         if let Some(trip) = scene.trip().filter(|t| t.points.len() > 1) {
             let way: Vec<_> = trip.points.iter().map(|p| scene.on(*p, LIFT)).collect();
             let around = across(&way);
@@ -299,6 +315,11 @@ impl Walk {
             self.cut_over(way, RADIUS, NEVER * 10.);
             return self.frame(&points, Aim { elev: 34., around, most: 60., pad: 1.1 });
         }
+        self.station(scene);
+    }
+    fn station(&mut self, scene: &Scene) {
+        self.look(None, None);
+        self.all = true;
         self.cut_over(vec![], RADIUS, NEVER * 10.);
         let slabs = scene.head.slabs.iter().flat_map(|(_, z, ring)| ring.iter().map(|p| scene.at(*p, *z, 0.)));
         let mut points: Vec<_> = slabs.collect();
@@ -312,7 +333,7 @@ impl Walk {
         let i = i.min(trip.steps.len() - 1);
         let s = &trip.steps[i];
         let climbs = !s.walks() && s.kind != "elevator";
-        (self.step, self.floor, self.says_more) = (Some(i), None, true);
+        self.look(Some(i), None);
         self.cut_step(scene, i);
         let near = match climbs {
             true => &trip.points[s.from..=s.to],
@@ -331,7 +352,7 @@ impl Walk {
     }
     fn show_floor(&mut self, scene: &Scene, id: f64) {
         let Some(floor) = scene.head.floors.iter().find(|f| f.level.id == id) else { return };
-        (self.step, self.floor, self.says_more) = (None, Some(id), true);
+        self.look(None, Some(id));
         // (just over its walls)
         self.cut_over(vec![], RADIUS, floor.z * scene.stretch + 2.7);
         let slabs = scene.head.slabs.iter().filter(|(level, ..)| *level == id);
@@ -341,8 +362,33 @@ impl Walk {
         }
         self.frame(&points, Aim { elev: 55., around: Some(0.), most: 75., pad: 1. });
     }
+    /// The train from its platform, without what is over it. The step one is at stays.
+    fn show_train(&mut self, here: Here, coaches: Vec<i32>) {
+        let scene = here.scene;
+        let all = here.trains.iter().filter(|v| !v.usual && !v.layout.cars.is_empty());
+        let Some(v) = all.min_by_key(|v| v.role != Role::Board) else { return };
+        self.look(self.step, None);
+        let of = |wanted: &[i32]| v.layout.cars.iter().filter(|c| wanted.contains(&c.idx)).collect::<Vec<_>>();
+        let mut cars = of(&coaches);
+        if cars.is_empty() {
+            cars = v.layout.cars.iter().collect();
+        }
+        let (z, [x, y]) = (scene.height(v.layout.level), v.layout.side);
+        let points: Vec<_> = (cars.iter().flat_map(|c| [c.a, c.b]))
+            .flat_map(|p| [scene.at(p, z, 4.6), scene.at([p[0] + x * 6., p[1] + y * 6.], z, 0.)])
+            .collect();
+        self.coaches = Some(coaches);
+        self.cut_over(vec![], RADIUS, z * scene.stretch + 6.5);
+        // (one looks from the platform, and slanted along it)
+        let around = (x.hypot(y) > 0.1).then(|| x.atan2(-y).to_degrees());
+        self.frame(&points, Aim { elev: 30., around, most: 45., pad: 1.1 });
+    }
     fn reframe(&mut self, here: Here) {
+        if let Some(coaches) = self.coaches.clone() {
+            return self.show_train(here, coaches);
+        }
         match (self.step, self.floor) {
+            _ if self.all => self.station(here.scene),
             (Some(i), _) => self.show_step(here.scene, i),
             (_, Some(id)) => self.show_floor(here.scene, id),
             _ => self.whole(here),
@@ -403,7 +449,8 @@ impl Walk {
         self.halt();
         if is_new_way {
             self.you = You::default();
-            (self.along, self.step, self.floor) = (None, None, None);
+            self.along = None;
+            self.look(None, None);
         }
         self.take_fix(scene);
         if is_new_eye && !self.eye {
@@ -412,6 +459,11 @@ impl Walk {
         }
         match goal {
             Some(Goal::Whole) => self.whole(here),
+            Some(Goal::Station) => self.station(scene),
+            Some(Goal::Train(coaches)) => {
+                self.stay(was, here, is_new_way);
+                self.show_train(here, coaches);
+            }
             Some(Goal::Floor(id)) => self.show_floor(scene, id),
             Some(Goal::You(metres)) => {
                 self.stay(was, here, is_new_way);
@@ -485,6 +537,9 @@ impl Walk {
     pub fn act(&mut self, what: Act, here: Here) {
         match what {
             Act::Whole => self.leave(Goal::Whole, here),
+            Act::Station => self.leave(Goal::Station, here),
+            Act::Train(coaches) => self.leave(Goal::Train(coaches), here),
+            Act::Stride(metres) => self.stride(metres, here),
             Act::Floor(id) => self.leave(Goal::Floor(id), here),
             Act::Next => self.go(self.step.map_or(0, |i| i + 1), here),
             Act::Step(i) => self.go(i, here),
@@ -538,6 +593,8 @@ impl Walk {
         }
         match goal {
             Goal::Floor(id) => self.show_floor(here.scene, id),
+            Goal::Station => self.station(here.scene),
+            Goal::Train(coaches) => self.show_train(here, coaches),
             _ => self.whole(here),
         }
     }
@@ -627,7 +684,7 @@ impl Walk {
     }
     /// Another step is at hand while the camera goes on by itself.
     fn cue(&mut self, scene: &Scene, i: usize) {
-        (self.step, self.floor, self.says_more) = (Some(i), None, true);
+        self.look(Some(i), None);
         self.cut_step(scene, i);
     }
 
@@ -719,6 +776,18 @@ impl Walk {
         self.flight = None;
         self.ride((s.kind == "elevator" && self.next.is_some()).then_some((i, s.level)));
         self.cue(scene, i);
+    }
+    /// So many metres on along the way, looking where it goes.
+    fn stride(&mut self, metres: f64, here: Here) {
+        let from = self.play.pose(self.t).filter(|_| self.eye).map(|p| p.along);
+        let (Some(from), Some(trip)) = (from, here.scene.trip()) else { return };
+        let t = seek(&self.play.pieces, (from + metres).clamp(0., trip.dists.last().copied().unwrap_or(0.)));
+        self.halt();
+        self.t = t.min(self.play.length());
+        let Some(pose) = self.play.pose(self.t).filter(|p| p.step < trip.steps.len()) else { return };
+        self.turn(at_once(pose.look));
+        self.view.eye = here.scene.at(pose.at, pose.height, EYES);
+        self.cue(here.scene, pose.step);
     }
     /// Turns the view to something, or along a line, whichever way is nearer; softly where a time has passed.
     fn turn(&mut self, look: Look) {

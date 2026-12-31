@@ -168,7 +168,7 @@ pub fn fixed(scene: &Scene, trip: Option<&Trip>, platform: Option<&str>, words: 
             "level" => (out.kind, out.text) = ("level", format!("{}  {}", tag(head, l.level), name())),
             "platform" => (out.kind, out.chosen) = ("platform", platform == Some(&l.text)),
             "place" => (out.kind, out.text) = ("place", name()),
-            "entrance" => out.kind = "entrance",
+            "entrance" => (out.kind, out.text) = ("entrance", name()),
             "sector" => out.kind = "sector",
             "landmark" => out.kind = "landmark",
             "facility" => {
@@ -228,7 +228,8 @@ pub fn steps(
 }
 
 /// What is said of a vehicle.
-pub fn vehicle(scene: &Scene, v: &Vehicle, words: &Words) -> Vec<Label> {
+/// - `shown`: coaches that are looked at
+pub fn vehicle(scene: &Scene, v: &Vehicle, shown: Option<&[i32]>, words: &Words) -> Vec<Label> {
     let cars = &v.layout.cars;
     if v.usual || cars.is_empty() {
         return vec![];
@@ -256,6 +257,7 @@ pub fn vehicle(scene: &Scene, v: &Vehicle, words: &Words) -> Vec<Label> {
     for car in cars {
         let Some(c) = &car.coach else { continue };
         let name = match (c.kind.as_deref(), c.cls) {
+            _ if c.sign.is_some() => c.sign.clone().unwrap_or_default(),
             (Some("loco" | "luggage" | "other"), _) => continue,
             (Some("restaurant"), _) => words.say("Restaurant").to_owned(),
             (Some("sleeper"), _) => words.say("Sleeper").to_owned(),
@@ -272,7 +274,8 @@ pub fn vehicle(scene: &Scene, v: &Vehicle, words: &Words) -> Vec<Label> {
         if name.is_empty() && note.is_empty() {
             continue;
         }
-        let chosen = v.targets.contains(&car.idx);
+        let shown = shown.filter(|s| !is_end && !s.is_empty()).unwrap_or(&v.targets);
+        let chosen = shown.contains(&car.idx);
         out.push(Label { chosen, closed: c.closed, ..label("coach", name, middle(car), 5.3, note.to_owned()) });
     }
     let on: Vec<_> = cars.iter().filter(|c| v.targets.contains(&c.idx)).collect();

@@ -2,7 +2,7 @@
 
 One engine in Rust draws the map of all three apps: [`engine/rust/crates/map`](../engine/rust/crates/map/src/lib.rs). It owns every pixel. A platform gives it a surface, fingers, files and the time, and draws nothing of the map itself.
 
-**State.** The engine draws the ground, its land, its aerial pictures and its names in all three apps, and moves the map. It also draws all that stands on the land: houses, trees, landmarks, cableways, bridges, stations and vehicles. The web and Android have nothing else on their map: one canvas or surface, which they hand to the engine, and no MapLibre. On the iPhone a part of the 3D is still its own ([what is left](#what-is-left)).
+**State.** The engine draws the ground, its land, its aerial pictures and its names in all three apps, and moves the map. It also draws all that stands on the land: houses, trees, landmarks, cableways, bridges, stations and vehicles. The web and Android have nothing else, on their map and for [one station by itself](#one-station-by-itself): one canvas or surface, which they hand to the engine, and no renderer of their own. On the iPhone a part of the 3D is still its own ([what is left](#what-is-left)).
 
 ## Rules
 
@@ -185,13 +185,13 @@ The files are `app:stations3d/places.json`, and of a station near the middle, fr
 | --- | --- |
 | `station` | `{open: {key}}`: which one |
 | `station.way` | `{way: {n, route, platform?, stays?}}`: the way as the rules answer it (`directions` of the question `station-steps`), or `null`; `n` counts them from 1. `platform` is the traveller's. With `stays` one goes on looking at the same place: only how to get there has changed |
-| `station.trains` | `{trains: […]}`: `role` (`board`, `alight`), the `layout` as the rules lay a train, with each car's `coach`; the `targets` to use by their numbers, the `door` and whether it is only the `nearest`, `sector` and `sectors`, `title`, `heading`; `usual` for one of which nothing is known |
-| `station.how` | `{how: {all, buildings, text}}`: all of the station and not only what is round the way, the buildings round it, and how much larger the reader has letters |
-| `station.do` | `{do: {n, what}}`: what the traveller does, each with a new `n`: `"whole"`, `"next"`, `"previous"`, `"play"`, `"pause"`, `"locate"`, `"recentre"`, `"reset"`, `{step}`, `{floor}`, `{eye: true}`, `{follow: true}` |
+| `station.trains` | `{trains: […]}`: `role` (`board`, `alight`), the `layout` as the rules lay a train, with each car's `coach` (a `sign` in it is written over the coach); the `targets` to use by their numbers, the `door` and whether it is only the `nearest`, `sector` and `sectors`, `title`, `heading`; `usual` for one of which nothing is known |
+| `station.how` | `{how: {all, buildings, text, flat}}`: all of the station and not only what is round the way, the buildings round it, how much larger the reader has letters, and whether the floors are only as high as they are |
+| `station.do` | `{do: {n, what}}`: what the traveller does, each with a new `n`: `"whole"` (the way, or the station where there is none), `"station"`, `"next"`, `"previous"`, `"play"`, `"pause"`, `"locate"`, `"recentre"`, `"reset"`, `{step}`, `{floor}`, `{train: [idx, …]}` (these coaches of the own train, or all of it), `{eye: true}`, `{stride: metres}` along the way at eye height, `{follow: true}` |
 | `station.you` | `{you: {at or xy, level, sure, accuracy, heading}}`: where the phone says one is, as `[longitude, latitude]` or in the station's metres |
 | `station.words` | `{words: {…}}`: the English that is written there in the reader's language, places by their names |
 
-What is asked for waits until the station is there. `hit("station.state", …)` is what the buttons round it show: `ready` or why it `failed`, the number of the `way`, the `step` (none: all of it) or the `floor`, whether it is `playing`, at `eye` height, `following` or `moved` by hand, the `lift` one is in, whether parts are left out (`focused`) and there are buildings (`hasBuildings`), the `levels`, and where `you` are on the way. `hit("station.words", …)` lists all that can be said in another language.
+What is asked for waits until the station is there. `hit("station.state", …)` is what the buttons round it show: `ready` or why it `failed`, the number of the `way`, the `step` (none: all of it) or the `floor`, the coaches looked at (`train`), whether it is `all` of the station, the next `cue` at eye height as `[step, metres]`, whether it is `playing`, at `eye` height, `following` or `moved` by hand, the `lift` one is in, whether parts are left out (`focused`) and there are buildings (`hasBuildings`), the `levels`, and where `you` are on the way. `hit("station.words", …)` lists all that can be said in another language. `hit("station", x, y)` is what a finger means: `{coach}` of the own train by its number, or `{at, level, platforms}`, a place on a floor in the station's metres and the platforms it belongs to.
 
 The files are `app:stations3d/<key>.js` and `<key>.solid.js`; for a key `rail-<number>` only `app:stations3d/layouts/<first five digits>.json`. [`crates/station`](../engine/rust/crates/station/src/architecture/viewer/mod.rs) makes the floors, the way as one walks it, the framing and the room for the signs; [`make.rs`](../engine/rust/crates/map/src/viewer/make.rs) does that on the threads for jobs, [`walk.rs`](../engine/rust/crates/map/src/viewer/walk.rs) decides what is looked at. Another way, light or height is made while the last one is still shown.
 
@@ -402,6 +402,6 @@ cargo run -p kante-map --example picture -- ../../apps/ios/Santiago/Resources/Da
 
 MapLibre is still in the iPhone's app for its custom layer: the world in 3D, with its own ground and names.
 
-1. As [here](map-3d-plan.md): on the iPhone the engine's 3D in place of the renderer that draws it today, and with that MapLibre goes. Then the viewer of stations, which each app still draws itself.
+1. As [here](map-3d-plan.md): on the iPhone the engine's 3D in place of the renderer that draws it today, and with that MapLibre goes. Then the viewer of stations, which the iPhone still draws itself.
 2. iOS: the world's ground gives way to the engine's land. Until then the world lays pages of the ground on its own mesh, and while it is up the engine's ground and names are hidden (`hides`). Either the engine draws those pages (a picture of a tile, off the screen), or the world keeps its land for depth alone over the engine's.
 3. All on real phones, Android with Vulkan and with OpenGL ES.

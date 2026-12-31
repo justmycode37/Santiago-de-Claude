@@ -37,9 +37,8 @@ class StationDoorTest {
 
     private fun CoroutineScope.state(to: StationPoint, train: StationTrain.Layout? = null) =
         StationViewState("bern", this, beside("A"), to, prefs).also {
-            it.loaded = bern
-            it.train = train
-            it.computeRoute()
+            it.board(train)
+            it.open("bern", bern)
         }
 
     /** The walk ends at the door that no other one to board by is nearer than. */
@@ -64,7 +63,7 @@ class StationDoorTest {
             val s = state(asked)
             s.settle()
             assertEquals(asked, s.to)
-            s.train = train(coaches(5, 6))
+            s.board(train(coaches(5, 6)))
             assertTrue(s.goesToTrain)
             s.computeRoute()
             assertAtBestDoor(s, beside("A"))
@@ -82,7 +81,7 @@ class StationDoorTest {
             val second = s.to as StationPoint.Platform
             assertEquals(listOf("A", "D"), listOf(first.sector, second.sector))
             // Without a coach to board it is the platform as it was asked for again.
-            s.train = train(coaches())
+            s.board(train(coaches()))
             s.computeRoute()
             s.settle()
             assertEquals(asked, s.to)
@@ -155,8 +154,7 @@ class StationDoorTest {
         const val UIC = "8507000"
         val bern by lazy {
             fun text(name: String) = File("../../../data/stations3d/$name").readText()
-            val solid = StationScript.solid(text("bern.solid.js"))
-            StationCatalog.Loaded(StationScript.model(text("bern.js"), solid = text("bern.solid.js")), solid)
+            StationScript.station(text("bern.js"), text("bern.solid.js"), "bern")
         }
     }
 }

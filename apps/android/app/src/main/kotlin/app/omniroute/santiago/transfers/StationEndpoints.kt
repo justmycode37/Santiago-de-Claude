@@ -275,7 +275,7 @@ private fun Station3D.Model.entranceOn(walk: Walk, incoming: Boolean, prefs: Sta
     val name = join.entrance.name
     if (name.isNotBlank() && entrances.count { it.name.equals(name, ignoreCase = true) } == 1)
         return StationPoint.Entrance(name)
-    val node = graph.nodes[join.endpoint.index]
+    val node = nodes[join.endpoint.index]
     val (lat, lon) = toLatLng(node.xy)
     return StationPoint.Coordinate(lat, lon, node.level, name.ifBlank { "Entrance" })
 }

@@ -20,7 +20,7 @@ suspend fun layoutKey(context: Context, stationId: String): String? = StationCat
 
 /**
  * The station models packed into the app: `assets/stations3d/` (index.js, solid-index.js, <key>.js, <key>.solid.js),
- * and the layouts of the other railway stations (`layouts-…/<uic>.json`): platforms, tracks and stairs as mapped, with
+ * and the layouts of the other railway stations (`layouts/<five digits>.json`, many in one): platforms, tracks and stairs as mapped, with
  * no ways to walk.
  */
 object StationCatalog {
@@ -28,15 +28,16 @@ object StationCatalog {
     var assetDirs: List<String> = listOf("stations3d")
 
     private const val RAIL = "rail-"
+    /** So many digits of a station's number are the name of the file its layout is in. */
+    private const val PACK = 5
 
     /**
-     * stop id → model key, the keys that have a 3D companion, and the stations with a layout and the folder of these.
+     * stop id → model key, the keys that have a 3D companion, and the stations with a layout.
      */
     class Index(
         val byUic: Map<String, String>,
         val solidKeys: Set<String>,
         private val layouts: Set<String> = emptySet(),
-        internal val folder: String = "",
     ) {
         /** Keys with both files. */
         val keys: Set<String> = byUic.values.toSet().intersect(solidKeys)
@@ -74,32 +75,21 @@ object StationCatalog {
                         val models = readScript(context, "index.js")
                         val solids = readScript(context, "solid-index.js")
                         if (models == null || solids == null) Index(emptyMap(), emptySet())
-                        else indexOf(models, solids, layouts(context))
+                        else indexOf(models, solids, readScript(context, "layouts/index.js"))
                     }
                     .also { index = it }
         }
     }
 
     /** Parses index scripts that are already in memory (tests, other loaders). */
-    fun indexOf(indexJs: String, solidIndexJs: String, layouts: Pair<String, Set<String>> = "" to emptySet()): Index {
+    fun indexOf(indexJs: String, solidIndexJs: String, layoutsJs: String? = null): Index {
         val models = StationScript.payload(indexJs)
         val solids = StationScript.payload(solidIndexJs)
         return Index(
             models.keys().asSequence().associateWith { models.getString(it) },
             solids.keys().asSequence().toSet(),
-            layouts.second,
-            layouts.first,
+            Regex(""""(\d+)"""").findAll(layoutsJs.orEmpty()).mapTo(HashSet()) { it.groupValues[1] },
         )
-    }
-
-    /** The folder with the layouts, and whose they are. */
-    private fun layouts(context: Context): Pair<String, Set<String>> {
-        for (dir in assetDirs) {
-            val folder = context.assets.list(dir)?.firstOrNull { it.startsWith("layouts-") } ?: continue
-            val files = context.assets.list("$dir/$folder").orEmpty()
-            return folder to files.mapTo(HashSet()) { it.removeSuffix(".json") }
-        }
-        return "" to emptySet()
     }
 
     private fun readScript(context: Context, name: String): String? {
@@ -113,7 +103,13 @@ object StationCatalog {
 
     // MARK: Models
 
-    class Loaded(val model: Station3D.Model, val solid: StationSolid)
+    class Loaded(
+        val model: Station3D.Model,
+        /** Whose survey the 3D view is made of. */
+        val attribution: List<String> = emptyList(),
+        /** The heights of the platforms a layout names. */
+        internal val platforms: Map<String, Double> = emptyMap(),
+    )
 
     private val cache = LinkedHashMap<String, Loaded>()
     private val loadLock = Mutex()
@@ -130,10 +126,10 @@ object StationCatalog {
                     readScript(context, name) ?: throw StationScript.Failure("There is no 3D model of $key.")
                 if (key.startsWith(RAIL)) {
                     val uic = key.removePrefix(RAIL)
-                    return@withContext StationScript.layout(read("${index(context).folder}/$uic.json"), uic)
+                    return@withContext StationScript.layout(read("layouts/${uic.take(PACK)}.json"), uic)
                 }
                 val s = read("$key.solid.js")
-                Loaded(StationScript.model(read("$key.js"), key, s), StationScript.solid(s, key))
+                StationScript.station(read("$key.js"), s, key)
             }
         synchronized(cache) {
             cache[key] = loaded

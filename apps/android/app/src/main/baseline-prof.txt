@@ -894,12 +894,6 @@ SPLapp/omniroute/santiago/places/PlaceKindsKt;-><clinit>()V
 SPLapp/omniroute/santiago/places/PlaceKindsKt;->localizedPlaceKind$word(Lkotlin/Triple;Ljava/lang/String;)Ljava/lang/String;
 SPLapp/omniroute/santiago/places/PlaceKindsKt;->localizedPlaceKind(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
 HSPLapp/omniroute/santiago/places/PlaceKindsKt;->localizedPlaceTitle(Lkante/v1/Place;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
-HPLapp/omniroute/santiago/rendering/AndroidMsaaGlApi;->invalidateReadFramebuffer([I)V
-HPLapp/omniroute/santiago/rendering/MsaaFallbackPolicy;->chooseSamples(Lapp/omniroute/santiago/rendering/GlSurfaceCapabilities;IIIZZJJ)I
-HPLapp/omniroute/santiago/rendering/MsaaFallbackPolicy;->colorFormatCandidates(IIII)Ljava/util/List;
-HPLapp/omniroute/santiago/rendering/MsaaFallbackPolicy;->depthFormatCandidates(ZI)Ljava/util/List;
-HPLapp/omniroute/santiago/rendering/MsaaFramebuffer;->beginFrame(IIIZZ)Z
-HPLapp/omniroute/santiago/rendering/MsaaFramebuffer;->resolveAndUnbind()V
 Lapp/omniroute/santiago/search/Category;
 SPLapp/omniroute/santiago/search/Category;-><clinit>()V
 Lapp/omniroute/santiago/search/CategoryIndex;
@@ -965,9 +959,6 @@ Lapp/omniroute/santiago/sports/StretchTracker;
 SPLapp/omniroute/santiago/sports/StretchTracker;-><clinit>()V
 Lapp/omniroute/santiago/sports/Tally;
 SPLapp/omniroute/santiago/sports/Tally;-><clinit>()V
-HPLapp/omniroute/santiago/stations/Station3D$Edge;->getA()I
-HPLapp/omniroute/santiago/stations/Station3D$Edge;->getB()I
-HPLapp/omniroute/santiago/stations/Station3D$Edge;->getInferred()Z
 HPLapp/omniroute/santiago/stations/Station3D$Level;->getId()D
 HPLapp/omniroute/santiago/stations/Station3D$Level;->getZ()D
 HPLapp/omniroute/santiago/stations/Station3D$Model;->z(D)D
@@ -978,12 +969,8 @@ PLapp/omniroute/santiago/stations/StationLevelNamesKt;->trLevelName(Ljava/lang/S
 HPLapp/omniroute/santiago/stations/StationRouter;->inRing$app(DDLjava/util/List;)Z
 HPLapp/omniroute/santiago/stations/StationRouter;->kindCode$app(Ljava/lang/String;)I
 HPLapp/omniroute/santiago/stations/StationRouter;->platformKey(Ljava/lang/String;)Ljava/lang/String;
-HPLapp/omniroute/santiago/stations/StationRouter;->platformRefs$app(Lapp/omniroute/santiago/stations/Station3D$Area;)Ljava/util/List;
 PLapp/omniroute/santiago/stations/StationScreenKt;->BoardingCueSign(Lapp/omniroute/santiago/stations/StationTrain$Layout;Lapp/omniroute/santiago/stations/StationTrain$BoardingCue;Landroidx/compose/runtime/Composer;I)V
-PLapp/omniroute/santiago/stations/StationScreenKt;->LabelOverlay-oSjs1mQ(Lapp/omniroute/santiago/stations/StationViewState;Lapp/omniroute/santiago/stations/StationScene;JLjava/util/List;Landroidx/compose/runtime/Composer;I)V
 PLapp/omniroute/santiago/stations/StationScreenKt;->StationScreen(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Landroidx/compose/ui/Modifier;Lapp/omniroute/santiago/stations/StationPoint;Lapp/omniroute/santiago/stations/StationPoint;Ljava/lang/String;Ljava/lang/String;ZZZDLjava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ZLapp/omniroute/santiago/stations/StationPoint$Coordinate;Ljava/lang/Double;Lkotlin/jvm/functions/Function0;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lapp/omniroute/santiago/board/BoardingCoaches;Ljava/util/List;Ljava/util/List;Ljava/lang/Long;Landroidx/compose/runtime/Composer;IIII)V
-PLapp/omniroute/santiago/stations/StationScreenKt;->StationScreenLayout-4pf3n4s(Lapp/omniroute/santiago/stations/StationViewState;Lapp/omniroute/santiago/stations/StationPalette;JZLjava/lang/String;Ljava/lang/String;Lapp/omniroute/santiago/board/BoardingCoaches;Lapp/omniroute/santiago/indoor/IndoorStation;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Landroidx/compose/ui/Modifier;ZLkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;III)V
-PLapp/omniroute/santiago/stations/StationScreenKt;->StationViewport(Lapp/omniroute/santiago/stations/StationViewState;Lapp/omniroute/santiago/stations/StationScene;Lapp/omniroute/santiago/stations/StationPalette;ZLapp/omniroute/santiago/stations/StationViewportInsets;Ljava/util/List;ZLandroidx/compose/runtime/Composer;I)V
 PLapp/omniroute/santiago/stations/StationScreenKt;->pointLabel(Lapp/omniroute/santiago/stations/StationPoint;Landroidx/compose/runtime/Composer;I)Ljava/lang/String;
 PLapp/omniroute/santiago/stations/StationScreenKt;->trf(Ljava/lang/String;[Ljava/lang/Object;Landroidx/compose/runtime/Composer;I)Ljava/lang/String;
 Lapp/omniroute/santiago/stations/StationScript$Failure;
@@ -998,7 +985,6 @@ PLapp/omniroute/santiago/stations/StationSheetKt;->GuidanceActionBar(Lapp/omniro
 PLapp/omniroute/santiago/stations/StationSheetKt;->OptionsAndSignRow(Lapp/omniroute/santiago/stations/StationViewState;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)V
 PLapp/omniroute/santiago/stations/StationSheetKt;->PrimaryGuidanceBlock(Lapp/omniroute/santiago/stations/StationViewState;Lapp/omniroute/santiago/stations/StationSheetSnap;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)V
 PLapp/omniroute/santiago/stations/StationSheetKt;->StartSectorPickerRow(Lapp/omniroute/santiago/stations/StationViewState;Landroidx/compose/runtime/Composer;I)V
-PLapp/omniroute/santiago/stations/StationSheetKt;->StationCameraControls-HYR8e34(Lapp/omniroute/santiago/stations/StationViewState;ZLandroidx/compose/ui/Modifier;DLapp/omniroute/santiago/stations/StationViewportInsets;FLandroidx/compose/runtime/Composer;II)V
 PLapp/omniroute/santiago/stations/StationSheetKt;->StationCircleButton(Landroidx/compose/ui/graphics/vector/ImageVector;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Landroidx/compose/ui/Modifier;ZLandroidx/compose/runtime/Composer;II)V
 PLapp/omniroute/santiago/stations/StationSheetKt;->StationFloorRail-942rkJo(Lapp/omniroute/santiago/stations/StationViewState;Ljava/util/List;FLandroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
 PLapp/omniroute/santiago/stations/StationSheetKt;->StationGuidanceSheet-WSk2ftU(Lapp/omniroute/santiago/stations/StationViewState;Lapp/omniroute/santiago/stations/StationSheetSnap;Lkotlin/jvm/functions/Function1;FZLkotlin/jvm/functions/Function1;Lapp/omniroute/santiago/board/BoardingCoaches;Ljava/lang/String;Lapp/omniroute/santiago/indoor/IndoorStation;Lkotlin/jvm/functions/Function0;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;III)V
@@ -1007,12 +993,6 @@ PLapp/omniroute/santiago/stations/StationSheetKt;->StationOptionChip(Ljava/lang/
 PLapp/omniroute/santiago/stations/StationSheetKt;->StationPillButton(Lkotlin/jvm/functions/Function0;Landroidx/compose/ui/Modifier;ZZZLjava/lang/String;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;II)V
 PLapp/omniroute/santiago/stations/StationSheetKt;->StationTopHeader(Lapp/omniroute/santiago/stations/StationViewState;Ljava/lang/String;Lapp/omniroute/santiago/indoor/IndoorSession$Shown;Lkotlin/jvm/functions/Function0;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
 PLapp/omniroute/santiago/stations/StationSheetKt;->StepKindBadge-UuyPYSY(Lapp/omniroute/santiago/stations/StationRouter$StepKind;Ljava/lang/String;FFLandroidx/compose/runtime/Composer;II)V
-HPLapp/omniroute/santiago/stations/StationSolid$Connector;->getPts()Ljava/util/List;
-HPLapp/omniroute/santiago/stations/StationSolid$P3;-><init>(DDD)V
-HPLapp/omniroute/santiago/stations/StationSolid$P3;->getX()D
-HPLapp/omniroute/santiago/stations/StationSolid$P3;->getY()D
-HPLapp/omniroute/santiago/stations/StationSolid$P3;->getZ()D
-HPLapp/omniroute/santiago/stations/StationSolid$Shell;->getRing()Ljava/util/List;
 HPLapp/omniroute/santiago/stations/StationTrain;->sectorList(Ljava/util/List;Ljava/util/List;)Ljava/lang/String;
 HPLapp/omniroute/santiago/stations/XY;-><init>(DD)V
 HPLapp/omniroute/santiago/stations/XY;->getX()D

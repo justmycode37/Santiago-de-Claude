@@ -7,6 +7,7 @@ mod eye;
 mod look;
 mod make;
 mod signs;
+mod tap;
 #[cfg(test)]
 mod tests;
 mod trip;
@@ -79,12 +80,14 @@ struct How {
     /// All of the station, not only what is round the way.
     all: bool,
     buildings: bool,
+    /// Its heights as they are, not drawn taller.
+    flat: bool,
     /// How much larger the reader has letters.
     text: f64,
 }
 impl Default for How {
     fn default() -> Self {
-        Self { all: false, buildings: false, text: 1. }
+        Self { all: false, buildings: false, flat: false, text: 1. }
     }
 }
 #[derive(Deserialize)]
@@ -93,11 +96,13 @@ struct Deed {
     n: u64,
     what: Act,
 }
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 enum Act {
-    /// All of the way, or of the station.
+    /// All of the way, or of the station where there is none.
     Whole,
+    /// All of the station.
+    Station,
     Next,
     Previous,
     Play,
@@ -109,6 +114,10 @@ enum Act {
     Reset,
     Step(usize),
     Floor(f64),
+    /// The train one gets on, or some of its coaches by their numbers in it.
+    Train(Vec<i32>),
+    /// So many metres on along the way, or back, where one stands in the station.
+    Stride(f64),
     /// In the station, at the height of one's eyes, or over it.
     Eye(bool),
     Follow(bool),
@@ -132,6 +141,7 @@ pub struct Scene {
 impl Scene {
     fn new(made: &Made, head: Head, wish: Wish) -> Self {
         let height = |level| rules::height(&head.heights, level);
+        let stretch = wish.stretch();
         let trip = wish.trip;
         let step = |s: &trip::Step| kante_ways::cues::Step {
             kind: s.kind.clone(),
@@ -148,7 +158,7 @@ impl Scene {
             focused: !wish.all && trip.as_ref().is_some_and(|t| !t.same),
             trip,
             eye: wish.eye,
-            stretch: if wish.eye { 1. } else { rules::STRETCH },
+            stretch,
             look: Look { dark: wish.dark },
             sight: made.sight.clone().map(Arc::new),
             head,
@@ -212,6 +222,8 @@ pub struct Viewer {
     camera: Option<Camera>,
     /// What covers the picture as the host said it, and as the camera has it.
     edges: [[f64; 4]; 2],
+    /// From the scene to the picture, as it was drawn last, and how large that is.
+    seen: Option<(DMat4, DVec2)>,
     now: f64,
 }
 #[derive(Default)]
@@ -249,6 +261,7 @@ impl Viewer {
             trip: self.way.1.as_deref().cloned(),
             all: self.how.all,
             buildings: self.how.buildings,
+            flat: self.how.flat,
             eye: self.walk.wants_eye,
             dark: self.dark.unwrap_or_default(),
         })
@@ -278,7 +291,7 @@ impl Viewer {
     fn relabel(&mut self) {
         let Some(scene) = &self.scene else { return };
         let mut all = signs::fixed(scene, scene.trip(), self.platform.as_deref(), &self.words);
-        all.extend(self.trains.iter().flat_map(|v| signs::vehicle(scene, v, &self.words)));
+        all.extend(self.trains.iter().flat_map(|v| signs::vehicle(scene, v, self.walk.coaches(), &self.words)));
         if let Some(trip) = scene.trip() {
             all.extend(signs::steps(scene, (trip, &scene.cues), self.walk.step, self.walk.along(), &self.words));
         }
@@ -349,6 +362,12 @@ impl Viewer {
             "way": scene.map(|_| self.way_here),
             "step": walk.step,
             "floor": walk.floor(),
+            "train": walk.coaches(),
+            "all": walk.all,
+            "cue": scene.zip(walk.metres()).and_then(|(s, along)| {
+                let i = s.cues.iter().position(|c| c.cue_until.is_some_and(|until| along <= until))?;
+                Some((i, (s.trip()?.dists[s.trip()?.steps[i].from] - along).round()))
+            }),
             "playing": walk.is_playing(),
             "eye": scene.is_some_and(|s| s.eye),
             "moved": walk.moved,
@@ -366,7 +385,9 @@ impl Viewer {
         let mut out = signs::WORDS.to_vec();
         if let Some(s) = &self.scene {
             out.extend(s.head.floors.iter().map(|f| &*f.level.name));
-            out.extend(s.head.labels.iter().filter(|l| matches!(&*l.kind, "level" | "place")).map(|l| &*l.text));
+            out.extend(
+                s.head.labels.iter().filter(|l| matches!(&*l.kind, "level" | "place" | "entrance")).map(|l| &*l.text),
+            );
         }
         out.retain(|t| !t.is_empty());
         out.sort_unstable();
@@ -486,7 +507,7 @@ impl Layer for Viewer {
                 self.way = (w.n, trip);
                 if !w.stays && !self.walk.wants_eye {
                     self.walk.halt();
-                    self.walk.goal = self.walk.goal.or(Some(Goal::Whole));
+                    self.walk.goal = self.walk.goal.take().or(Some(Goal::Whole));
                     self.walk.moved = false;
                 }
                 self.rebuild();
@@ -503,10 +524,10 @@ impl Layer for Viewer {
             Update::How(how) => {
                 let was = std::mem::replace(&mut self.how, how);
                 self.signs.is_stale |= was.text != how.text;
-                if was.all != how.all {
+                if (was.all, was.flat) != (how.all, how.flat) {
                     (self.walk.reframes, self.walk.moved) = (true, false);
                 }
-                if was.all != how.all || was.buildings != how.buildings {
+                if (was.all, was.buildings, was.flat) != (how.all, how.buildings, how.flat) {
                     self.rebuild();
                 }
             }
@@ -613,10 +634,11 @@ impl Layer for Viewer {
     }
 
     fn draw(&mut self, f: &mut Frame<'_>) -> bool {
-        let Some(scene) = &self.scene else { return false };
         // (from the scene's axes to east, north and up)
         let axes = DMat4::from_cols(DVec4::X, DVec4::Z, -DVec4::Y, DVec4::W);
         let to = f.eye.clip(MIDDLE) * axes;
+        self.seen = Some((to, f.camera.size));
+        let Some(scene) = &self.scene else { return false };
         let (walk, eye) = (&self.walk, scene.eye);
         if eye && walk.lift.is_some() {
             // (in the lift there is only its own sign)
@@ -658,8 +680,8 @@ impl Layer for Viewer {
         self.signs.draw(f, to, view, scene.look, self.how.text.clamp(0.5, 3.))
     }
 
-    fn hit(&self, _: DVec2) -> Option<String> {
-        None
+    fn hit(&self, at: DVec2) -> Option<String> {
+        self.tap(at).map(|t| t.to_string())
     }
     fn tell(&self, part: &str) -> Option<String> {
         match part {

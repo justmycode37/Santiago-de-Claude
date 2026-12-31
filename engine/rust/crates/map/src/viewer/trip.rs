@@ -170,6 +170,8 @@ pub struct Coach {
     pub recommended: bool,
     pub declassed: bool,
     pub sectors: Vec<String>,
+    /// What its sign says in place of its class.
+    pub sign: Option<String>,
 }
 
 /// Where the phone says one is.

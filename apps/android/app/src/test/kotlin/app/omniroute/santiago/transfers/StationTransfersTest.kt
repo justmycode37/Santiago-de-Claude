@@ -43,7 +43,7 @@ class StationTransfersTest {
     private val stations = StationTransfers(keys) { model }
 
     private fun point(node: Int): Coord {
-        val (lat, lon) = model.toLatLng(model.graph.nodes[node].xy)
+        val (lat, lon) = model.toLatLng(model.nodes[node].xy)
         return coord(lat, lon)
     }
 
