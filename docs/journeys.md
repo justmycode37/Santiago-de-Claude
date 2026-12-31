@@ -513,7 +513,9 @@ planned times stay. A shared link still names the planned rides.
 "Looks like you're on bus 10 to Wankdorf · Update the route? Arrive 14:32", "Looks like you're on an earlier 12 ·
 Update the times?" (the same line to the same stop with other stops between, the rest as planned) or "Still on 12?" (stayed on past the
 planned stop). Closing it leaves that vehicle alone for the rest of the trip; it goes by itself once the vehicle has
-not fitted for a minute (90 s on Android, which takes the journey offered as it is).
+not fitted for a minute (90 s on Android, which takes the journey offered as it is, or plans it again where the answer to "Have you
+been to …?" changes the vias). Only the offer that was tapped is taken, and one planned again only if it still gets you there in time;
+otherwise the route stays, and the app says so.
 
 All three apps use the [Rust ride rules](../engine/rust/crates/rules/src/ride.rs)
 ([example tracks](../engine/rust/crates/rules/src/ride/tests.rs)). They compare the

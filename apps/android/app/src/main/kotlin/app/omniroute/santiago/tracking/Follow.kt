@@ -521,19 +521,19 @@ object Follow {
         get() = mutable.value?.rideOffer
 
     /**
-     * "Update route": follows the journey from on board the vehicle you are on. [been]: at how many of the places on
-     * the way you have been; the offer is planned again on this phone where it was made for others. false: no offer (it
-     * went stale), or no way on through them.
+     * "Update route": follows the journey from on board the vehicle of [offer], the one they tapped, and of no other.
+     * [been]: at how many of the places on the way they have been; the offer is planned again on this phone where it
+     * was made for others. null: nobody could ask, it is taken as offered.
      */
-    suspend fun acceptRideOffer(context: Context, been: Int = 0): Boolean {
-        val s = session ?: return false
-        val journey = s.offered(been) ?: return false
-        if (session !== s || s.takeOffer() == null) return false
+    suspend fun acceptRideOffer(context: Context, offer: RideOffer, been: Int?): RideTaken {
+        val s = session ?: return RideTaken.ENDED
+        val (taken, journey) = s.take(offer, been)
+        if (taken != RideTaken.TAKEN) return taken
         val from =
             journey.legsList.firstOrNull { it.hasRide() }?.ride?.from?.quay?.stationName?.takeIf { it.isNotEmpty() }
                 ?: s.from
         start(context, journey, from, s.to, s.routing.options, startsElsewhere = false)
-        return true
+        return RideTaken.TAKEN
     }
 
     /** "No": that vehicle is left alone for the rest of the trip. */
@@ -967,28 +967,49 @@ object Follow {
             return translate(text).replace("{1}", lineLabel(now.leg.line).ifEmpty { now.leg.line.category })
         }
 
-        fun takeOffer() = offer?.takeIf { detector.take(timetableNow()) }
-
-        /** The journey of the offer, through the places on the way after the first [been]. */
-        suspend fun offered(been: Int): Journey? {
-            val o = offer ?: return null
-            if (o.journey.viaCount == journey.viaCount - been) return o.journey
-            val (trip, match) = offeredRide ?: return null
-            val snapshot = routing
-            return try {
-                snapshot
-                    .alternative(kante(), journey, trip, match, timetableNow(), mutable.value, been)
-                    ?.let { OnboardJourney.pick(refineTransfers(app, it, snapshot.options), trip, match.lastSeq) }
-                    ?.takeIf { !closed && routing === snapshot }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
+        /** Takes the offer [o], through the places on the way after the first [been], and the journey to follow. */
+        suspend fun take(o: RideOffer, been: Int?): Pair<RideTaken, Journey> {
+            fun gone() =
+                when {
+                    closed || o.id == declined -> RideTaken.ENDED
+                    offer?.id != o.id -> RideTaken.GONE
+                    else -> null
+                }
+            gone()?.let {
+                return it to o.journey
             }
+            val ride = offeredRide
+            if (been == null || o.journey.viaCount == journey.viaCount - been || ride == null)
+                return detector.take(o.id, timetableNow()) to o.journey
+            val (trip, match) = ride
+            val snapshot = routing
+            var down = false
+            val again =
+                try {
+                    snapshot.alternative(kante(), journey, trip, match, timetableNow(), mutable.value, been)?.let {
+                        OnboardJourney.pick(refineTransfers(app, it, snapshot.options), trip, match.lastSeq)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    down = e !is KanteException || !e.refused
+                    null
+                }
+            val taken =
+                gone()
+                    ?: when {
+                        again != null -> detector.take(o.id, timetableNow(), again, model.end)
+                        down -> RideTaken.FAILED
+                        else -> RideTaken.TOO_LATE
+                    }
+            return taken to (again ?: o.journey)
         }
+
+        private var declined: Long? = null
 
         fun dismissOffer() {
             val o = offer ?: return
+            declined = o.id
             detector.dismiss(o.key)
             recompute()
         }
@@ -1071,6 +1092,7 @@ object Follow {
                             nextStop = nextName,
                             journey = j,
                             heldAtMs = at,
+                            id = p.id,
                         )
                 }
                 recompute()
