@@ -340,6 +340,24 @@ fn lines_lie_on_the_ground_and_marks_stand_over_it() {
     let (scene, _) = picture(&mut t, &c, 1.);
     assert!(scene.below.is_empty() && !scene.quads.is_empty());
 }
+/// A host that lays the lines itself still shows which way a walk goes, from near.
+#[test]
+fn a_walk_keeps_its_arrows_on_the_ground_of_a_host() {
+    let mut t = Transit::default();
+    let ride = json!({"kind":"ride","step":0,"path":[[7.436, 46.947], [7.44, 46.947]],"color":0x344d77});
+    let walk = json!({"kind":"walk","step":1,"path":[[7.44, 46.948], [7.444, 46.948]]});
+    let mut lines = |zoom: f64, message: Value| {
+        update(&mut t, message);
+        let size = DVec2::new(390., 800.);
+        let c = Camera { middle: world([7.44, 46.948]), zoom, bearing: 0., pitch: 40., size, covered: [0.; 4] };
+        picture(&mut t, &c, 1.).0.below.len()
+    };
+    let whole = lines(16., json!({ "route": [ride, walk] }));
+    let arrows = lines(16., json!({ "laid": true }));
+    assert!(arrows > 0 && arrows < whole);
+    assert_eq!(lines(15., json!({ "laid": true })), 0);
+    assert_eq!(lines(16., json!({ "route": [ride] })), 0);
+}
 fn labelled(t: &Transit) -> Vec<&str> {
     t.hits.iter().filter(|h| h.label.is_some()).map(|h| h.id.as_str()).collect()
 }

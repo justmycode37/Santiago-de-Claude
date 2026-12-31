@@ -119,6 +119,8 @@ pub(super) struct Leg {
 pub(super) enum Ground {
     Tunnels,
     Whole,
+    /// The host lays them on a ground of its own. Which way a walk goes is still shown here.
+    Laid,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Style {
@@ -604,7 +606,7 @@ impl Route {
         progress: &Progress,
         pins: &[Pin],
         words: &'a Words,
-        lines: Option<Ground>,
+        ground: Ground,
     ) {
         for line in &self.0 {
             let l = &line.leg;
@@ -617,7 +619,7 @@ impl Route {
             } else {
                 -1.
             };
-            if let Some(ground) = lines.filter(|_| !l.waiting) {
+            if !l.waiting {
                 line.paint(v, f, alpha, cut, ground);
             }
             let next = (cut > 0.).then(|| line.stops.iter().position(|p| p.0 > cut + 0.03)).flatten();
@@ -810,6 +812,10 @@ impl Line {
         Tunnel::new(along, &ground, Ends { mouths, ..Ends::default() })
     }
     fn paint(&self, v: &View<'_>, f: &mut Frame<'_>, alpha: f64, cut: f64, ground: Ground) {
+        let has_arrows = v.zoom >= 15.5;
+        if ground == Ground::Laid && !(has_arrows && self.leg.kind == "walk") {
+            return;
+        }
         let z = ((v.zoom - 10.) / 7.).clamp(0., 1.);
         let world = v.camera.world();
         let mut chains: Vec<Chain> = vec![];
@@ -913,15 +919,18 @@ impl Line {
                 }
                 let width = DOT + DOTTER * z;
                 let c = rgba(v.ink(), strength * fade(style));
-                if style == Style::Covered && v.zoom >= 15. {
+                let is_laid = ground == Ground::Laid;
+                if style == Style::Covered && v.zoom >= 15. && !is_laid {
                     let mut last = a.0;
                     for p in ends.filter_map(on) {
                         stroke(f, last, p.0, 1. + 0.5 * z, rgba(v.ink(), strength * ROOF));
                         last = p.0;
                     }
                 }
-                each(width * APART, &mut |(p, near), _| disc(f, p, width / 2. * near, c));
-                if v.zoom >= 15.5 && style != Style::Guess {
+                if !is_laid {
+                    each(width * APART, &mut |(p, near), _| disc(f, p, width / 2. * near, c));
+                }
+                if has_arrows && style != Style::Guess {
                     let d = (b.0 - a.0).normalize_or_zero();
                     each(70., &mut |(p, _), _| arrows.push((p, d, c, strength)));
                 }
