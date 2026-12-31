@@ -10,7 +10,7 @@ use super::{
 use std::sync::{Arc, Mutex};
 
 /// What hides something from somebody on a floor, by the height of the floor. Tags as in [`World::obstacles`].
-pub(super) type Sight = Vec<(f64, Vec<(Segment, i32)>)>;
+pub type Sight = Vec<(f64, Vec<(Segment, i32)>)>;
 
 #[derive(Default)]
 pub struct Station {

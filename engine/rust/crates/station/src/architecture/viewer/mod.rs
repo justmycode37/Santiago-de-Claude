@@ -4,22 +4,22 @@
 use super::*;
 use serde_json::json;
 use std::f64::consts::{PI, TAU};
-mod camera;
-mod car;
-mod labels;
-mod mesh;
-mod route;
+pub mod camera;
+pub mod car;
+pub mod labels;
+pub mod mesh;
+pub mod route;
 mod station;
 #[cfg(test)]
 mod tests;
-mod train;
-mod walk;
-mod way;
-mod world;
-pub use station::{Handle, Station};
-type V = [f64; 3];
+pub mod train;
+pub mod walk;
+pub mod way;
+pub mod world;
+pub use station::{Handle, Sight, Station};
+pub type V = [f64; 3];
 /// How much taller than wide the overview draws the station, to set its floors apart.
-const STRETCH: f64 = 2.2;
+pub const STRETCH: f64 = 2.2;
 fn diff(a: V, b: V) -> V {
     std::array::from_fn(|i| a[i] - b[i])
 }

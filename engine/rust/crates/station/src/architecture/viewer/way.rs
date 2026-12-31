@@ -13,14 +13,14 @@ const OPEN: f64 = 2.8;
 /// A route as every command takes it. Rows are east, north, level, height and metres along the graph.
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
-pub(super) struct Route {
+pub struct Route {
     pub points: Vec<Row>,
     pub steps: Vec<Step>,
     pub laid: bool,
 }
-pub(super) type Row = [f64; 5];
+pub type Row = [f64; 5];
 #[derive(Deserialize, Clone)]
-pub(super) struct Step {
+pub struct Step {
     pub from: usize,
     pub to: usize,
     #[serde(default)]
@@ -33,8 +33,8 @@ impl Step {
     }
 }
 
-#[derive(Serialize, Deserialize, Default)]
-pub(super) struct Way {
+#[derive(Serialize, Deserialize, Default, Clone)]
+pub struct Way {
     /// A route row, then how far ahead one sees from there.
     pub rows: Vec<[f64; 6]>,
     /// Where to stand to see each step begin, in metres along the graph.
@@ -376,7 +376,7 @@ impl Walk<'_> {
 }
 
 impl Way {
-    pub fn new(route: &Route, grounds: &[Ground]) -> Self {
+    pub(super) fn new(route: &Route, grounds: &[Ground]) -> Self {
         let mut w = Walk { grounds, rows: vec![], walk: vec![], ground: vec![] };
         for s in &route.steps {
             for ab in route.points.get(s.from..=s.to).unwrap_or_default().windows(2) {

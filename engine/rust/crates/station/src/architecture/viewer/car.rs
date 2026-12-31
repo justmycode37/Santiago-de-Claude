@@ -4,12 +4,15 @@ use super::{mesh::*, *};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Car {
+pub struct Car {
     #[serde(default)]
-    compact: bool,
+    pub compact: bool,
 }
 impl Car {
     pub fn build(self) -> Vec<u8> {
+        self.mesh().finish(json!({}))
+    }
+    pub fn mesh(self) -> Mesh {
         const DEEP: f64 = 1.6;
         const WIDE: f64 = 1.4;
         const HIGH: f64 = 2.3;
@@ -52,6 +55,6 @@ impl Car {
         m.use_group("light");
         m.mat = 7.;
         m.crate_at([mid, 0., HIGH - 0.01], [0.9, 0.6, 0.01], 0xfff8e6);
-        m.finish(json!({}))
+        m
     }
 }
