@@ -112,6 +112,9 @@ pub struct Ground<'a> {
     pub draws: Vec<Draw<'a>>,
     /// The slopes of the land, and which part of them.
     pub relief: Option<(&'a wgpu::BindGroup, [f32; 4])>,
+    /// What the host lays over all of it: pictures, then shapes (`runs[1]`).
+    pub overlay: Vec<Aerial<'a>>,
+    pub shapes: Vec<Draw<'a>>,
 }
 
 /// A frame of one surface.
@@ -567,8 +570,8 @@ impl Gpu {
         let grounds: Vec<&Ground> = picture.anew.iter().map(|(_, g)| g).chain([&picture.ground]).collect();
         let (mut tiles, mut corners): (Vec<Tile>, Vec<[[f32; 6]; 4]>) = (vec![], vec![]);
         for g in &grounds {
-            corners.extend(g.photos.iter().map(|p| p.corners));
-            tiles.extend(g.draws.iter().map(|d| d.tile));
+            corners.extend(g.photos.iter().chain(&g.overlay).map(|p| p.corners));
+            tiles.extend(g.draws.iter().chain(&g.shapes).map(|d| d.tile));
             tiles.extend(g.relief.iter().map(|(_, part)| Tile { part: *part, ..Default::default() }));
         }
         let first_land = tiles.len();
@@ -612,7 +615,8 @@ impl Gpu {
             });
             self.triangles = Some((buffer, all.len() as u32));
         }
-        let has_flat = !picture.ground.draws.is_empty() || !picture.anew.is_empty();
+        let has_flat =
+            !(picture.ground.draws.is_empty() && picture.ground.shapes.is_empty() && picture.anew.is_empty());
         for (pipe, deep, is_needed) in [
             (Pipe::Ground, false, has_flat),
             (Pipe::Photo, false, is_photo),
@@ -674,22 +678,26 @@ impl Gpu {
     }
 
     fn ground(&self, pass: &mut wgpu::RenderPass, g: &Ground, tile: &mut u32, photo: &mut u32) {
-        if !g.photos.is_empty() {
+        let mut photos = |pass: &mut wgpu::RenderPass, photos: &[Aerial]| {
+            if photos.is_empty() {
+                return;
+            }
             pass.set_pipeline(&self.pipelines[&(Pipe::Photo, false)]);
             pass.set_vertex_buffer(0, self.corners.slice(..));
-            for p in &g.photos {
+            for p in photos {
                 pass.set_bind_group(1, p.texture, &[]);
                 pass.draw(*photo..*photo + 4, 0..1);
                 *photo += 4;
             }
-        }
+        };
         let first = *tile;
-        *tile += (g.draws.len() + usize::from(g.relief.is_some())) as u32;
-        for over in 0..2 {
-            if g.draws.iter().any(|d| !d.runs[over].is_empty()) {
+        let relief = first + (g.draws.len() + g.shapes.len()) as u32;
+        *tile = relief + u32::from(g.relief.is_some());
+        let draws = |pass: &mut wgpu::RenderPass, all: &[Draw], first: u32, over: usize| {
+            if all.iter().any(|d| !d.runs[over].is_empty()) {
                 pass.set_pipeline(&self.pipelines[&(Pipe::Ground, false)]);
             }
-            for (i, d) in g.draws.iter().enumerate().filter(|(_, d)| !d.runs[over].is_empty()) {
+            for (i, d) in all.iter().enumerate().filter(|(_, d)| !d.runs[over].is_empty()) {
                 pass.set_bind_group(1, &self.tiles_bound, &[(first + i as u32) * STRIDE as u32]);
                 pass.set_vertex_buffer(0, d.mesh.vertices.slice(..));
                 pass.set_index_buffer(d.mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -697,13 +705,18 @@ impl Gpu {
                     pass.draw_indexed(run.clone(), 0, 0..1);
                 }
             }
-            if let Some((slopes, _)) = g.relief.filter(|_| over == 0) {
-                pass.set_pipeline(&self.pipelines[&(Pipe::Shade, false)]);
-                pass.set_bind_group(1, &self.tiles_bound, &[(first + g.draws.len() as u32) * STRIDE as u32]);
-                pass.set_bind_group(2, slopes, &[]);
-                pass.draw(0..4, 0..1);
-            }
+        };
+        photos(pass, &g.photos);
+        draws(pass, &g.draws, first, 0);
+        if let Some((slopes, _)) = g.relief {
+            pass.set_pipeline(&self.pipelines[&(Pipe::Shade, false)]);
+            pass.set_bind_group(1, &self.tiles_bound, &[relief * STRIDE as u32]);
+            pass.set_bind_group(2, slopes, &[]);
+            pass.draw(0..4, 0..1);
         }
+        draws(pass, &g.draws, first, 1);
+        photos(pass, &g.overlay);
+        draws(pass, &g.shapes, first + g.draws.len() as u32, 1);
     }
 }
 

@@ -9,7 +9,8 @@ use crate::{Camera, TileId, What};
 use glam::{DVec2, DVec3};
 use rustc_hash::FxHashMap;
 
-pub trait Layer: Send {
+/// (it may go to another thread, but in the browser, where the graphics chip cannot)
+pub trait Layer: wgpu::WasmNotSend {
     fn update(&mut self, json: &str) -> bool;
     /// Returns true while another frame is needed.
     fn draw(&mut self, frame: &mut Frame<'_>) -> bool;

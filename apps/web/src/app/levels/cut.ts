@@ -1,7 +1,7 @@
 // What stands on the map leaves out while a level of a station is looked at (pit.ts): all that is within the outline of the place one looks into, at any height. Houses, bridges, trees and landmarks draw themselves;
 // each has here a twin of its program that asks a picture of the outlines. It is made once such a station is near, and used only while a level is open: nobody else pays for it.
 import { mercX, mercY } from '../../geo.ts';
-import type { Program } from '../buildings.ts';
+import type { Program } from '../gl-layer.ts';
 
 export interface Cut {
   /** The outlines (`Scene.masks`), a layer each; the first is empty. */
@@ -14,19 +14,23 @@ export interface Cut {
   was: number;
   now: number;
   share: number;
+  /** That outline as rings of places; the same array as long as it is the same outline. */
+  rings: LngLat[][];
   /** Whether a place, metres round the origin, is in the outline that is or comes; there is none any more: in the one that was. */
   holds(x: number, y: number): boolean;
 }
 /** A metre as MapLibre's globe has it (`MercatorCoordinate.meterInMercatorCoordinateUnits`), and so everything that is drawn round a place. */
 export const EARTH_M = 2 * Math.PI * 6371008.8;
 let cut: Cut | null = null,
-  version = 0;
+  open: Cut['rings'] = [],
+  told: ((rings: Cut['rings']) => void) | undefined;
 export const setCut = (c: Cut | null) => {
-  if (c?.now !== cut?.now || c?.origin !== cut?.origin) version++;
   cut = c;
+  const rings = cutNow()?.rings ?? [];
+  if (rings !== open && (rings.length || open.length)) told?.((open = rings));
 };
-/** Goes up by one when another place is open. */
-export const cutVersion = () => version;
+/** With the outline that is open, each time it is another; empty: none is. */
+export const onCut = (fn: typeof told) => void (told = fn);
 const isOpen = (c: Cut | null): c is Cut => !!c && (c.now > 0 || (c.was > 0 && c.share < 1));
 export const cutNow = () => (isOpen(cut) ? cut : null);
 
@@ -99,20 +103,6 @@ export function bindCut(g: WebGL2RenderingContext, p: Program) {
   g.uniform1i(p.u.u_cut, UNIT);
   by.set([cut.share, cut.was, cut.now]);
   g.uniform3fv(p.u.u_cut_by, by);
-}
-/** Whether something as large as that round a place may be touched by it. */
-export function meetsCut(middle: readonly [number, number], reach: number): boolean {
-  const c = cutNow();
-  if (!c) return false;
-  const k = metre(c.origin[1]),
-    x = (mercX(middle[0]) - mercX(c.origin[0])) / k,
-    y = -(mercY(middle[1]) - mercY(c.origin[1])) / k;
-  return (
-    x + reach > c.corner[0] &&
-    y + reach > c.corner[1] &&
-    x - reach < c.corner[0] + c.size[0] &&
-    y - reach < c.corner[1] + c.size[1]
-  );
 }
 /** Whether a place is open now, or will be, or was a moment ago. */
 export function isCutAt(p: readonly [number, number]): boolean {

@@ -1,7 +1,6 @@
 // Trees of the new look (?look=13), the part without a map: swisstopo's vegetation tiles ("i3dm", one or several in a "cmpt"), and the forms of the trees,
 // both after the iPhone's TreeFile and TreeShape. Pure, so that it is tested without a browser.
-import { boxDistance, enuFrame, mercatorMetres, type Cell } from '../building-tiles.ts';
-import { clamp, type LngLat } from '../geo.ts';
+import { boxDistance, clamp, mercatorMetres, type LngLat } from '../geo.ts';
 const HOST = 'https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/20250728/10/',
   SIDE = 1024,
   DEG = 180 / Math.PI;
@@ -11,7 +10,17 @@ const [WEST, SOUTH, EAST, NORTH] = [0.10395173048091878, 0.799669540091651, 0.18
 );
 const DX = (EAST - WEST) / SIDE,
   DY = (NORTH - SOUTH) / SIDE;
-export type Plot = Pick<Cell, 'west' | 'south' | 'east' | 'north' | 'center' | 'x' | 'y' | 'url' | 'key'>;
+export interface Plot {
+  x: number;
+  y: number;
+  key: string;
+  url: string;
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+  center: LngLat;
+}
 export function plot(x: number, y: number): Plot {
   const west = WEST + x * DX,
     south = SOUTH + y * DY,
@@ -40,6 +49,45 @@ export function plotsAround(at: LngLat, metres: number): Plot[] {
     for (let y = to((at[1] - dy - SOUTH) / DY); y <= to((at[1] + dy - SOUTH) / DY); y++)
       ((p, d) => d <= metres && out.push([d, p]))(...((p) => [p, boxDistance(p, at)] as const)(plot(x, y)));
   return out.sort((a, b) => a[0] - b[0]).map(([, p]) => p);
+}
+// The earth as the tiles have it (WGS 84), and metres round a place on it.
+const RAD = Math.PI / 180,
+  A = 6378137,
+  F = 1 / 298.257223563,
+  E2 = F * (2 - F);
+export const toEcef = (
+  lng: number,
+  lat: number,
+  h = 0,
+  l = lng * RAD,
+  p = lat * RAD,
+  n = A / Math.sqrt(1 - E2 * Math.sin(p) ** 2),
+): [number, number, number] => [
+  (n + h) * Math.cos(p) * Math.cos(l),
+  (n + h) * Math.cos(p) * Math.sin(l),
+  (n * (1 - E2) + h) * Math.sin(p),
+];
+function enuFrame(origin: LngLat): (x: number, y: number, z: number, out: Float64Array, at: number) => void {
+  const l = origin[0] * RAD,
+    p = origin[1] * RAD,
+    [ox, oy, oz] = toEcef(origin[0], origin[1], 0);
+  const sl = Math.sin(l),
+    cl = Math.cos(l),
+    sp = Math.sin(p),
+    cp = Math.cos(p),
+    w = 1 - E2 * sp * sp,
+    kx = Math.sqrt(w),
+    ky = (w * Math.sqrt(w)) / (1 - E2);
+  return (x, y, z, out, at) =>
+    ((dx, dy, dz) =>
+      out.set(
+        [
+          (-sl * dx + cl * dy) * kx,
+          (-sp * cl * dx - sp * sl * dy + cp * dz) * ky,
+          cp * cl * dx + cp * sl * dy + sp * dz,
+        ],
+        at,
+      ))(x - ox, y - oy, z - oz);
 }
 /** Four numbers a tree: metres to the east and north of the tile's middle, the ground there above the sea, how tall it is. */
 export function readTrees(file: ArrayBuffer, center: LngLat): Float32Array {

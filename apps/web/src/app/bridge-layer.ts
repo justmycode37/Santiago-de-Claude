@@ -6,7 +6,6 @@ import { engine, map, transportSource } from './map.ts';
 import { overDraped } from './terrain.ts';
 
 import {
-  LAYER as BUILDINGS_LAYER,
   LIT,
   RISE_MS,
   ease,
@@ -16,7 +15,8 @@ import {
   program,
   risen,
   type Program,
-} from './buildings.ts';
+} from './gl-layer.ts';
+import { LAYER as BUILDINGS_LAYER } from './scenery.ts';
 import {
   BRIDGE_ZOOM,
   TILTED,
@@ -28,8 +28,7 @@ import {
   view3D,
   type View3D,
 } from './vehicle-3d.ts';
-import { EQUATOR_M, M_PER_DEG, kxAt, mercX, mercY, tileLat, tileLng, tilesInBox } from '../geo.ts';
-import { mercatorLngLat, mercatorMetres } from '../building-tiles.ts';
+import { EQUATOR_M, M_PER_DEG, kxAt, mercX, mercY, mercatorLngLat, mercatorMetres, tileLat, tileLng, tilesInBox } from '../geo.ts';
 import { aim, bindCut, pixelwise, twin } from './levels/cut.ts';
 import { ROAD_CLASSES } from '../live-lines.ts';
 import {
