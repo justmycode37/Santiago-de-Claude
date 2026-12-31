@@ -38,15 +38,15 @@ fn line(v: &Value) -> Vec<Point> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Train {
-    r#ref: String,
-    coaches: Option<Vec<Coach>>,
+    pub r#ref: String,
+    pub coaches: Option<Vec<Coach>>,
     #[serde(default)]
-    sectors: Vec<String>,
+    pub sectors: Vec<String>,
     /// Without sectors in the model it stands along the platform's track. To draw only, never to route to.
     #[serde(default)]
-    approx: bool,
-    around: Option<Point>,
-    max_len: Option<f64>,
+    pub approx: bool,
+    pub around: Option<Point>,
+    pub max_len: Option<f64>,
 }
 
 /// A tram or a bus. `at` is where the timetable has its stop, `heading` is in degrees from north.
@@ -108,6 +108,18 @@ impl Berths {
             spans: list(&model["sectorSpans"]).iter().filter_map(span).collect(),
             marks: list(&model["sectors"]).iter().filter_map(mark).collect(),
         }
+    }
+
+    /// The names of all sectors of a platform.
+    pub fn sectors(&self, platform: &str) -> Vec<String> {
+        let key = platform_key(platform);
+        let mut names: Vec<String> = vec![];
+        for m in self.marks.iter().filter(|m| m.key == key) {
+            if !names.contains(&m.name) {
+                names.push(m.name.clone());
+            }
+        }
+        names
     }
 
     pub fn train(&self, t: Train) -> Option<Value> {

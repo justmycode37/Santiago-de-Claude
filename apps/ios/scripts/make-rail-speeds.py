@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes `Resources/Data/Map/rail-speeds.bin`: how fast trains may go on each track, so that they are where they really are between two stops (`RailSpeeds`, `TrainRun`).
+"""Makes `Resources/Data/Map/rail-speeds.bin`: how fast trains may go on each track, so that they are where they really are between two stops (`RailSpeeds`; engine/rust/crates/rules, `vehicle_map/run.rs`).
 
 From OpenStreetMap's `maxspeed` (© OpenStreetMap contributors, ODbL) through the Overpass API, laid on the tracks of `rails.bin` (`make-rails.py`): run it again after that one. Each piece
 between two points of a track has the speed of the way of OpenStreetMap that is nearest to its middle, within ROOM metres and going its way.

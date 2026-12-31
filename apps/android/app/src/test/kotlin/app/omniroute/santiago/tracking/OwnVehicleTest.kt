@@ -8,6 +8,7 @@ import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.map.Fleet
 import app.omniroute.santiago.map.FleetView
 import app.omniroute.santiago.map.OwnOnMap
+import app.omniroute.santiago.map.PlatformDetails
 import app.omniroute.santiago.map.VehicleBodies
 import app.omniroute.santiago.map.told
 import app.omniroute.santiago.terrain.at
@@ -29,8 +30,12 @@ import kante.v1.Vehicle
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -163,6 +168,59 @@ class OwnVehicleTest {
         assertFalse(fleet.hasOwn)
         assertNull(map.dot)
         assertNull(o.onMap)
+    }
+
+    @Test
+    fun aTramHaltsWithItsCabAtTheMarkOfItsLine() {
+        fun e5(p: LL) = listOf(p.lon, p.lat).map { (it * 100_000).roundToInt() }
+        val marks = listOf(904.0, 1804.0).map(::east)
+        val told = JSONObject()
+        for ((stop, mark) in stops.drop(1) zip marks) {
+            told.put(e5(stop).joinToString(","), JSONObject().put("9", JSONArray(e5(mark))))
+        }
+        val details = PlatformDetails.read(JSONObject().put("tramMarks", told))
+        fun own() =
+            OwnVehicle(
+                { device + 3600.0 },
+                { device.toDouble() },
+                { 0L },
+                main = { CoroutineScope(Dispatchers.Unconfined) },
+                work = Dispatchers.Unconfined,
+                details = { details },
+            )
+        fun OwnVehicle.marks() = requireNotNull(piece(requireNotNull(show()).middle)).marks
+        fun assertAt(mark: LL, told: List<Double>?) {
+            assertEquals(mark.lat, requireNotNull(told)[0], 2e-5)
+            assertEquals(mark.lon, told[1], 2e-5)
+        }
+        // The ride of the journey.
+        val planned = own()
+        planned.follow(plan)
+        go(planned, 60)
+        assertEquals(key, planned.key)
+        assertAt(marks[0], planned.marks().to)
+        assertNull(planned.marks().from)
+
+        // One of the vehicles around: in traffic it is known once it has stood at a stop, here from 1100 to 1120.
+        val found = own()
+        for (t in 960..1150) {
+            device = t
+            val (k, since) = if (t < 1120) 0 to t - 1000 else 1 to t - 1120
+            val left = 100.0 - since
+            val (metres, speed) =
+                when {
+                    since <= 0 -> 0.0 to 0.0
+                    since < 10 -> since * since / 2.0 to since.toDouble()
+                    left > 10 -> 50 + (since - 10) * 10.0 to 10.0
+                    left > 0 -> 900 - left * left / 2 to left
+                    else -> 900.0 to 0.0
+                }
+            found.at(east(900 * k + metres), speed)
+            if (t % 10 == 0) found.know(listOf(vehicle("a", k + 1)))
+        }
+        assertEquals(key, found.key)
+        assertAt(marks[0], found.marks().from)
+        assertAt(marks[1], found.marks().to)
     }
 
     @Test

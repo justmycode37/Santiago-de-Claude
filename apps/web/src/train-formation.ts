@@ -17,7 +17,6 @@ export interface RideEnd {
   walk: StationRouteEndpoint | null;
   ll: LngLat | null;
   heading: number | null;
-  via?: Station3DTrain | null;
 }
 export interface Station3DTrain {
   id: string;
@@ -27,7 +26,8 @@ export interface Station3DTrain {
   board: RideEnd;
   alight: RideEnd;
   through: boolean;
-  chain?: Station3DTrain[] | null;
+  /** The trains one changes between without anything else on the way, this one too. */
+  chain?: Station3DTrain[];
   number: string;
   trip?: string;
   tripDate?: string;

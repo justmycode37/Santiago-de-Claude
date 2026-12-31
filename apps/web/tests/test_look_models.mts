@@ -12,7 +12,7 @@ import { ASIDE, CAB_FRONT, CAB_REAR, MODEL, TAIL } from '../src/app/model-shader
 import { Track } from '../src/app/vehicle-track.ts';
 import { distKm } from '../src/geo.ts';
 import { HOP_PRECISION, Mode, encodePath } from '../src/kante-api.ts';
-import { KANTE_LIVE, VehicleFleet, lengthOf, makeOf, type LayoutVehicle } from '../src/live.ts';
+import { VehicleFleet, lengthOf, makeOf, type LayoutVehicle } from '../src/live.ts';
 import { C, ROOT, assert, deepEq, eq, finish, group, near, test, testAsync, way, withRules } from './test-util.mts';
 import { loadRules } from '../src/rules.ts';
 
@@ -275,7 +275,6 @@ test('a train that comes up to one that stands stops behind it, without a jump',
   }
   assert(gap > 0 && gap < 12, `gap ${gap}, long ${len}`);
   assert(jump < 3, `jump ${jump}`);
-  KANTE_LIVE.layBudget(Infinity);
 });
 
 group('Bridges among the landmarks');

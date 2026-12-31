@@ -37,8 +37,10 @@ jobs:
       - uses: actions/cache@v6
         id: program
         with:
-          path: engine/client/program
-          key: web-wasm-${{ steps.inputs.outputs.key }}
+          path: |
+            engine/client/program
+            engine/client/map-program
+          key: web-wasm-2-${{ steps.inputs.outputs.key }}
       - uses: actions/cache@v6
         id: bindgen
         if: steps.program.outputs.cache-hit != 'true'
@@ -60,7 +62,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: web-wasm
-          path: engine/client/program
+          # The planner and the map's engine. Their common folder, engine/client, is where the jobs below unpack them.
+          path: |
+            engine/client/program
+            engine/client/map-program
           if-no-files-found: error
           retention-days: 3
           overwrite: true
@@ -91,7 +96,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: web-wasm
-          path: engine/client/program
+          path: engine/client
       # apps/web/src/ → the page's bundle (main.js, chunks/) and its other scripts, plus the files served as they are (apps/web/scripts/build.mts)
       - name: Build the site
         run: node apps/web/scripts/build.mts --release --no-config # (no config.js is published: the pages name none)
@@ -122,10 +127,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: web-wasm
-          path: engine/client/program
+          path: engine/client
       - name: Verify generated RPCs and local query routing in the shipped WebAssembly
         run: |
           test -s engine/client/program/kante_client_bg.wasm
+          test -s engine/client/map-program/kante_map_bg.wasm
           node --test engine/client/local.test.mjs
       - name: Types
         run: npm run check

@@ -30,6 +30,7 @@ export type RuleName =
   | 'ranking'
   | 'reminders'
   | 'ride'
+  | 'roads'
   | 'saved-trips'
   | 'scene'
   | 'search-intent'
@@ -43,6 +44,7 @@ export type RuleName =
   | 'timeline'
   | 'tracking'
   | 'trails'
+  | 'tunnels'
   | 'vehicle-feed'
   | 'vehicle-map'
   | 'ways';

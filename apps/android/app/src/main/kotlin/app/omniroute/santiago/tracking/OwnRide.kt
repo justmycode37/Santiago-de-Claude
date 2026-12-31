@@ -92,7 +92,8 @@ internal fun TripModel.ownPlan(r: RideStep, leg: RideLeg, trip: Trip?, decode: (
             leg = service(leg.key, listOf(leg.from) + leg.intermediateList + leg.to, leg.path, leg.pathAtList),
             trip = trip?.let { service(tripKey(it.tripId, it.serviceDate), it.callsList, it.path, it.pathAtList, it) },
         )
-    return OwnWire.prepare(q)?.plan
+    val plan = OwnWire.prepare(q)?.plan ?: return null
+    return plan.copy(hops = plan.hops.map { it.copy(name = leg.line.name) })
 }
 
 /** What is known of one ride that they are to get off. Times are seconds on the engine's clock. */

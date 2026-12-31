@@ -42,7 +42,7 @@ nonisolated struct FollowClimbTests {
             let w = try #require(RideHeightsTests.world),
                 r = try #require(w.fixture.rides.first { $0.name.contains(name) }),
                 mode = try #require(Kante_V1_Mode(rawValue: r.mode))
-            let t = try #require(RideTrack(EncodedPath(w.fixture.ways[r.ways[r.now]].path), mode, w.tracks, w.tunnels))
+            let t = try #require(RideTrack(EncodedPath(w.fixture.ways[r.ways[r.now]].path), mode, w.tracks))
             let h = try #require(RideProfile.heights(
                 t,
                 RideHeightsTests.ground(w, w.rails(t.places)),

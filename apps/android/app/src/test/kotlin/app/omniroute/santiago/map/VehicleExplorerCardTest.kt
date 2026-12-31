@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
@@ -675,7 +676,11 @@ class VehicleExplorerCardTest {
         ui.onNodeWithTag("vehicle-retry").performClick()
         ui.waitForIdle()
         assertEquals(0, calls.get())
-        ui.runOnIdle { localOnly.value = false }
+        ui.runOnIdle {
+            localOnly.value = false
+            // Tests that ran before in this process can leave Compose without its own notification.
+            Snapshot.sendApplyNotifications()
+        }
         ui.waitUntil(10_000L) {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             calls.get() > 0

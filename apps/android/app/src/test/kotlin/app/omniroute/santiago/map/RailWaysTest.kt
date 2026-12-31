@@ -125,7 +125,7 @@ class RailWaysTest {
 
     /** Of each train alone: these rides are from all day, and on one map they would make room for each other. */
     private fun drawn(rails: RailWays) = rides.flatMap { ride ->
-        Fleet(rails).told(listOf(ride), 130).at(130.0).ends().also { assertTrue(it.size > 1) }
+        Fleet(rails = rails).told(listOf(ride), 130).at(130.0).ends().also { assertTrue(it.size > 1) }
     }
 
     @Test
@@ -140,7 +140,7 @@ class RailWaysTest {
 
     @Test
     fun theNextAnswerHasATrainWhereItIs() {
-        val fleet = Fleet(surveyed())
+        val fleet = Fleet(rails = surveyed())
         for (ride in listOf(rides[0], rides[19])) {
             val first = fleet.told(listOf(ride), 130, scope = ride.tripId).at(130.0)
             val next = ride.toBuilder().setHeadsign("Bern").build()
@@ -159,7 +159,7 @@ class RailWaysTest {
         fun beside(rails: RailWays): Int =
             rides
                 .flatMap { ride ->
-                    val terrain = TerrainVehicles(none, 200, rails) { null }.told(listOf(ride))
+                    val terrain = TerrainVehicles(none, 200, rails = rails) { null }.told(listOf(ride))
                     terrain.step(FleetView(null, 16.0, 1_000L, 130.0))
                     val ends = terrain.bodies.single().ends
                     List(ends.size / 2) { coord(ends[2 * it], ends[2 * it + 1]) }
@@ -188,17 +188,44 @@ class RailWaysTest {
 
     @Test
     fun withoutItsFilesEverythingGoesAsItWasSent() {
-        val expected = Fleet(RailWays()).told(rides, 130).at(130.0).rows.map { it.getJSONArray("at").toString() }
+        val expected =
+            Fleet(rails = RailWays()).told(rides, 130).at(130.0).rows.map { it.getJSONArray("at").toString() }
         val missing = RailWays().apply { learn { throw FileNotFoundException(it) } }
         val damaged = RailWays().apply { learn { "no survey".byteInputStream() } }
         for (rails in listOf(missing, damaged)) {
-            val got = Fleet(rails).told(rides, 130).at(130.0).rows.map { it.getJSONArray("at").toString() }
+            val got = Fleet(rails = rails).told(rides, 130).at(130.0).rows.map { it.getJSONArray("at").toString() }
             assertEquals(expected, got)
         }
         // Without the platforms' tracks they are still on some track.
         val noPlatforms =
             RailWays().apply { learn { if ("platform" in it) throw FileNotFoundException(it) else file(it) } }
         assertEquals(0, drawn(noPlatforms).beside())
+    }
+
+    /** The hop of [v] as the rules of the vehicle somebody sits in have it. */
+    private fun RailWays.hop(v: Vehicle): OwnWire.Hop {
+        fun place(c: Coord) = listOf(c.lat, c.lon)
+        val way = OwnWire.HopWay(path = v.way.path)
+        val hop =
+            OwnWire.Hop(
+                from = place(v.from),
+                to = place(v.to),
+                dep = 100.0,
+                arr = 160.0,
+                seq = 4,
+                mode = OwnWire.Mode.RAIL,
+                way = way,
+            )
+        return requireNotNull(own(listOf(OwnWire.Trip(hop, v.tripId)), linked = false)).single()
+    }
+
+    @Test
+    fun howFastTrainsMayGoComesWithTheirTracks() {
+        val noSpeeds = RailWays().apply { learn { if ("speeds" in it) throw FileNotFoundException(it) else file(it) } }
+        val (with, without) = listOf(surveyed(), noSpeeds).map { requireNotNull(it.hop(rides[19]).way.survey) }
+        assertTrue(requireNotNull(with.limits).any { it > 0 })
+        assertNull(without.limits)
+        assertEquals(with.points, without.points)
     }
 
     @Test
@@ -249,7 +276,7 @@ class RailWaysTest {
             device++
         }
         assertEquals("19|2026-12-17", own.key)
-        val fleet = Fleet(rails)
+        val fleet = Fleet(rails = rails)
         val map = OwnOnMap(own, fleet) { null }.apply { start() }
         fleet.told(listOf(train), 4680)
         val ends = fleet.at(4680.0).ends()

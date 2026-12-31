@@ -4,13 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
-import { loadRules } from '../apps/web/src/rules.ts';
+import { loadRules, rulesNow } from '../apps/web/src/rules.ts';
 import { openSight, sightText } from '../apps/web/src/sight.ts';
 import { withRules } from '../apps/web/tests/test-util.mts';
 import type { Formation } from '../apps/web/src/gen/kante/v1/engine_pb.js';
 import { tileOf } from '../apps/web/src/geo.ts';
 import type { Vehicle } from '../apps/web/src/kante-api.ts';
-import { DrawnLines, RAIL_CLASSES, ROAD_CLASSES, layRoad, railTunnels, tileLines } from '../apps/web/src/live-lines.ts';
+import { DrawnLines, RAIL_CLASSES, railBridges, tileLines } from '../apps/web/src/live-lines.ts';
+import { RoadDesk, RoadsAhead } from '../apps/web/src/roads.ts';
 import {
   KANTE_LIVE,
   VehicleFleet,
@@ -93,42 +94,44 @@ async function vehicleReplay(args: string[]) {
         .split('\n')
         .find((s) => s.startsWith(pre));
     const marks = packed && JSON.parse(packed.slice(pre.length).trim().replace(/;$/, ''));
-    const roads = new DrawnLines(),
-      rails = new DrawnLines(),
-      fleet = new VehicleFleet<LayoutVehicle>(),
-      classes = new Set([...ROAD_CLASSES, ...RAIL_CLASSES]);
+    const rails = new DrawnLines(),
+      fleet = new VehicleFleet<LayoutVehicle>();
     let perf = 0,
       list: LayoutVehicle[] = [],
       known = false;
     const clock = makeClock({ now: () => perf, perf: () => perf, param: null, fromSwiss });
     KANTE_LIVE.setTramMarks((ll, line) => tramStopMark(marks, ll, line));
-    KANTE_LIVE.setLineRefiner((pts) => layRoad(pts, roads));
-    KANTE_LIVE.setTunneler((pts) => railTunnels(pts, rails));
+    KANTE_LIVE.setRailBridges((pts) => railBridges(pts, rails));
+    let see: KanteBbox | null = null;
+    const coming: unknown[] = [],
+      file = async (address: string) => {
+        const [x, y] = address
+          .match(/\/14\/(\d+)\/(\d+)\.pbf$/)!
+          .slice(1)
+          .map(Number);
+        return new Response((await tile(x, y)) as Uint8Array<ArrayBuffer>);
+      },
+      desk = new RoadDesk(
+        (m) => roads.answer(m),
+        ([x, y], b) => rails.add(`${x}/${y}`, tileLines(b, 14, x, y, 'transportation', RAIL_CLASSES)),
+        file,
+      ),
+      roads = new RoadsAhead({
+        rules: rulesNow,
+        rulesUrl: () => '',
+        now: () => perf / 1000,
+        later: () => {},
+        post: (m) => (coming.push(desk.take(m, rulesNow() ?? null)), true),
+        view: () => see && { zoom: 17, tilted: false, box: see, at: [CX, CY], public: true, dear: false },
+        laid: () => {},
+      });
     return {
       name: 'now',
-      async lines(_view, box, get) {
-        const [x0, y1] = tileOf([box[0], box[1]], 14),
-          [x1, y0] = tileOf([box[2], box[3]], 14);
-        let added = false;
-        for (let x = x0; x <= x1; x++)
-          for (let y = y0; y <= y1; y++) {
-            const tk = `${x}/${y}`;
-            if (roads.tiles.has(tk)) continue;
-            const all = tileLines(await get(x, y), 14, x, y, 'transportation', classes);
-            roads.add(
-              tk,
-              all.filter((l) => ROAD_CLASSES.has(l.cls)),
-            );
-            rails.add(
-              tk,
-              all.filter((l) => RAIL_CLASSES.has(l.cls)),
-            );
-            added = true;
-          }
-        if (added) {
-          KANTE_LIVE.linesCame();
-          KANTE_LIVE.relayLines();
-        }
+      async lines(_view, box) {
+        see = box;
+        roads.look();
+        while (coming.length) await coming.shift();
+        KANTE_LIVE.linesCame();
       },
       answer(vs, t, atMs) {
         clock.noteT(t, atMs);
@@ -145,9 +148,10 @@ async function vehicleReplay(args: string[]) {
         if (!known) return [];
         perf = ms;
         const box: KanteBbox = [view[0] - 0.01, view[1] - 0.01, view[2] + 0.01, view[3] + 0.01];
-        return fleet
-          .frame(list, clock.engineNow(), ms / 1000, { box, zoom: 17 })
-          .placed.filter((P) => P.cars)
+        const got = fleet.frame(list, clock.engineNow(), ms / 1000, { box, zoom: 17, roads: true });
+        if (got.lay) roads.lay();
+        return got.placed
+          .filter((P) => P.cars)
           .map((P) => ({
             k: P.k,
             mode: String(P.v.line.mode),

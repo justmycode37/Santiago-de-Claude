@@ -22,8 +22,8 @@ protocol RideWorld: AnyObject {
 /// The heights of the ways that vehicles go on (`WayHeights`), made away from the main thread on the land, the bridges and the stations that are there: each kilometre of a way once, whoever goes
 /// on it, and again in small, soft steps when what is under it has changed.
 final class WorldRides {
-    /// The survey of the tracks, and OpenStreetMap's tunnels.
-    struct Files: Sendable { var tracks: RailTracks?, tunnels: RailTunnels?, deep: TunnelHeights? }
+    /// The survey of the tracks.
+    struct Files: Sendable { var tracks: RailTracks? }
     /// A way's track, and the floor at its places that are in long tunnels of roads (`TunnelFloors.through`).
     private nonisolated struct Track: Sendable { var it: RideTrack, inside: [SIMD2<Double>: Double] = [:] }
     private struct Name: Hashable { var path: EncodedPath, mode: Kante_V1_Mode }
@@ -78,11 +78,7 @@ final class WorldRides {
     init(
         idle: Double = 20,
         fresh: Double = 5,
-        _ read: @escaping @Sendable () async -> Files = { Files(
-            tracks: await RailTracks.load(),
-            tunnels: await RailTunnels.load(),
-            deep: await RailTunnels.loadHeights()
-        ) }
+        _ read: @escaping @Sendable () async -> Files = { Files(tracks: await RailTracks.load()) }
     ) {
         (self.idle, self.fresh, self.read) = (idle, fresh, read)
     }
@@ -240,7 +236,7 @@ final class WorldRides {
             p.square = square
             guard let under = world.under(square) else { return }
             let isFirst = p.heights == nil, on = world.ridesVersion
-            guard let h = await Self.heights(track, under.make, part, files, isFirst: isFirst),
+            guard let h = await Self.heights(track, under.make, part, isFirst: isFirst),
                   era == self.era else { return }
             let now = CACurrentMediaTime()
             if let old = p.heights { p.heights = WayHeights(
@@ -296,8 +292,7 @@ final class WorldRides {
         guard files.tracks != nil || !RideTrack.runsOnRails(mode), let t = RideTrack(
             path,
             mode,
-            files.tracks,
-            files.tunnels
+            files.tracks
         ) else { return nil }
         return Track(
             it: t,
@@ -315,7 +310,6 @@ final class WorldRides {
         _ track: Track,
         _ make: @Sendable () -> RideGround,
         _ part: Range<Int>,
-        _ files: Files,
         isFirst: Bool
     ) async -> (heights: [Float], under: [Bool], aside: [Int8], before: [Float])? {
         var g = make()
@@ -331,7 +325,7 @@ final class WorldRides {
         var before: [Float] = []
         if isFirst {
             before = Array(h.heights[part])
-            for (k, sea) in RideProfile.apart(t, g, in: part, files.tunnels, files.deep)
+            for (k, sea) in RideProfile.apart(t, g, in: part)
                 .enumerated() { if let sea { before[k] = Float(sea) } }
         }
         return (Array(h.heights[part]), Array(h.under[part]), h.aside.isEmpty ? [] : Array(h.aside[part]), before)

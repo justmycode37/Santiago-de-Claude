@@ -62,28 +62,38 @@ struct OwnVehicleTests {
         }
     }
 
-    /// Near a buffer and at a tram's mark what is drawn is elsewhere than the times say: the phone's place is where it is drawn.
-    @Test func isDrawnWhereItIs() throws {
-        var hop = VehicleHop(
-            from: at(0),
-            to: at(600),
-            dep: 0,
-            arr: 60,
-            nextSeq: 1,
-            way: way(at(0), at(600)),
-            mode: .tram
-        )
-        hop.lineName = "9"
-        let bodies = VehicleBodies()
-        bodies.stopMark = { p, _ in p }
-        let own = OwnWay(mode: .tram)
-        own.take(hop)
-        for s in stride(from: 60.0, through: 570, by: 15) {
-            let (h, f, before) = try #require(own.hop(at: s, length: 42, bodies: bodies))
-            #expect(abs(east(try #require(bodies.middle(h, share: f, length: 42, before: before)).at) - s) <
-                0.5)
+    /// Its tracks are read while they are under way, nine metres beside the line it was sent with. With Reduce Motion it comes over only as it drives, though neither the clock's tick nor the camera's own step says so; else unseen, at once.
+    @Test(arguments: [false, true]) func itsTrackIsKnownBetterOnTheWay(isCalm: Bool) throws {
+        let sent = way(at(0), at(8000)), layout = VehicleLayout(), known = 110.0
+        var better = sent
+        better.path = EncodedPath(try #require(sent.path).text, laid: LiveLine([at(0, 9), at(8000, 9)]))
+        func hop(_ t: Double) -> VehicleHop {
+            VehicleHop(
+                from: at(0),
+                to: at(8000),
+                dep: 0,
+                arr: 400,
+                nextSeq: 2,
+                way: t < known ? sent : better,
+                mode: .rail
+            )
         }
-        #expect(abs(own.stands(at: own.end, length: 42, bodies: bodies) - (own.end - 21)) < 0.5)
+        layout.own = ("own", { t in .init(hop: hop(t), f: t * 20 / 8000, before: nil, speed: 20) })
+        var last = 0.0, most = 0.0, changes = 0
+        for k in 0 ..< 300 {
+            let t = 105 + Double(k) / 10, all = [train("own", hop(t))]
+            if k % 10 == 0 { layout.step(all, at: t, clock: t, focus: "own") }
+            layout.step(one: all[0], at: t, clock: t)
+            layout.step(all, at: t, clock: t, led: "own", isCalm: isCalm)
+            let own = try #require(layout.place(all, clock: t) { _, _ in .yes }.first)
+            #expect(abs(east(own.middle) - t * 20) < 1, "it is where the phone says")
+            let aside = LiveGeo.xy(own.middle, from: zero).y
+            (most, last) = (max(most, abs(aside - last)), aside)
+            changes += own.shown.change == nil ? 0 : 1
+        }
+        #expect(abs(last - 9) < 0.1, "on it at the end: \(last) m")
+        // (two metres in a picture, at most 4 cm to the side for each)
+        #expect(isCalm ? most < 0.1 && changes == 0 : most > 8 && changes > 3, "\(most) m, \(changes) pictures")
     }
 
     /// The box round two rides was small enough for the engine, but not with its margin: then nobody was asked, and the ride's own train was missing.

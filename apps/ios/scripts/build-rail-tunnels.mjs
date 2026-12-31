@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// Writes the rail tunnels of Switzerland, for the map's engine (engine/rust/crates/map/src/transit/rails.rs) and the iPhone's vehicles
-// (Map/Model/RailTunnels.swift; its copy: node tools/shared.mts): one encoded polyline (latitude first,
+// Writes the rail tunnels of Switzerland, for the shared rules (engine/rust/crates/tunnel): one encoded polyline (latitude first,
 // precision 5) a line, those of trains, an empty line, those of trams and metros, from OpenStreetMap (© OpenStreetMap contributors, ODbL) through the Overpass API.
 // Usage: node apps/ios/scripts/build-rail-tunnels.mjs [overpass-answer.json]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';

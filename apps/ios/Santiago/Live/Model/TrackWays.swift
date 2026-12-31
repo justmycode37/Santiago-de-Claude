@@ -85,20 +85,29 @@ nonisolated extension TrackNet {
     }
     private struct LaidWay: Decodable {
         struct ExtensionLines: Decodable {
-            var start: [RailPoint], end: [RailPoint], before: Double?, after: Double?
+            var start: [RailPoint], end: [RailPoint], before: Double?, after: Double?, levels: [[Int]?]
         }
-        var pts: [RailPoint], cum: [Double], sideFrom: RailPoint?, sideTo: RailPoint?, beyond: ExtensionLines?
+        var pts: [RailPoint], cum: [Double], tunnel: [Int]?, sideFrom: RailPoint?, sideTo: RailPoint?,
+            beyond: ExtensionLines?
         func apply(_ source: HopWayData?) -> HopWayData? {
             guard var w = source, let p = w.path else { return source }
             let side = sideFrom == nil && sideTo == nil ? p.side : TrackSide(
                 from: sideFrom.map { TrackSide.Spot($0.coordinate) },
                 to: sideTo.map { TrackSide.Spot($0.coordinate) }
             )
-            w.path = EncodedPath(p.text, side: side, laid: LiveLine(pts.map(\.coordinate), cum: cum))
+            w.path = EncodedPath(p.text, side: side, laid: LiveLine(pts.map(\.coordinate), cum: cum, levels: tunnel))
             w.beyond = beyond.map { b in
                 HopWayData.Beyond(
-                    start: EncodedPath("<" + p.text, side: side, laid: LiveLine(b.start.map(\.coordinate))),
-                    end: EncodedPath(">" + p.text, side: side, laid: LiveLine(b.end.map(\.coordinate))),
+                    start: EncodedPath(
+                        "<" + p.text,
+                        side: side,
+                        laid: LiveLine(b.start.map(\.coordinate), levels: b.levels[0])
+                    ),
+                    end: EncodedPath(
+                        ">" + p.text,
+                        side: side,
+                        laid: LiveLine(b.end.map(\.coordinate), levels: b.levels[1])
+                    ),
                     before: b.before, after: b.after
                 )
             }
@@ -206,7 +215,7 @@ actor TrackWays {
     private let matched = TrackNet.Matched()
     private var net: Task<TrackNet?, Never>?, idle: Task<Void, Never>?
     private let read: @Sendable () async -> RailTracks?, facts: @Sendable (RailTracks) -> RailFacts
-    private var runs = TrainRuns(), surveys: [EncodedPath: KnownSurvey] = [:]
+    private var surveys: [EncodedPath: KnownSurvey] = [:]
     /// nil: not asked for yet.
     private var platforms: PlatformTracks??
     /// Seconds without a new way until the survey, some 12 MB, and its net are let go; and how many trains are kept.
@@ -306,7 +315,7 @@ actor TrackWays {
             v.way?.beyond = l.beyond[1]
             v.onward?.way.beyond = l.beyond[2]
             if let p = l.point { v.point = p }
-            return runs.run(v)
+            return v
         }
         if laid.count > Self.most { laid = laid.filter { $0.value.used >= turn - 2 } }
         if surveys.count > Self.most * 4 { surveys = surveys.filter { $0.value.survey != nil } }

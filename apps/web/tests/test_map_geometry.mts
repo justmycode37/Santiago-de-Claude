@@ -755,7 +755,8 @@ test('bridge-decks: chains, ends, switches, nearestBridge, real bridges, groupin
 });
 
 test('bridge-shapes, tunnel-depth, and xray-geometry', () => {
-  const { COVER, DEPTH, GRADE, RAMP, bridgeProfile, tunnelPortals, tunnelProfile, tunnelSpot } = XG;
+  const { bridgeProfile, tunnelPortals, tunnelProfile, tunnelSpot } = XG,
+    [COVER, DEPTH, GRADE, RAMP] = [8, 12, 0.04, 300];
   const nd = BD.nodesOf([0, 136], 20),
     nt = BD.nodesOf([0, 20, 80, 100], 10),
     half = BD.archCurve(16, 8, 8),

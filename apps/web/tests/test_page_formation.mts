@@ -22,8 +22,8 @@ import {
   type TrainCoach,
   type TrainEngine,
 } from '../src/train-formation.ts';
-import { doorsOf, layoutAtStop, layoutTrain, pickCoach, planCoach, planNearestDoor } from '../src/train-layout.ts';
-import { StationRoute as SR, type StationDoorWalk } from '../src/station-route.ts';
+import { doorsOf, layoutAtStop, layoutTrain, planCoach } from '../src/train-layout.ts';
+import { StationRoute as SR } from '../src/station-route.ts';
 import { assert, eq, finish, group, loadStation, test, testAsync, withGlobals } from './test-util.mts';
 
 type FStop = { uic?: number | string; name?: string };
@@ -722,7 +722,7 @@ test('only trains on metre gauge are narrow, at real stations with both', () => 
     eq([of(narrow), of(wide)], [true, false]);
   }
 });
-test('layoutTrain across 7 real stations, layoutAtStop tram/bus & pickCoach', () => {
+test('layoutTrain across 7 real stations & layoutAtStop tram/bus', () => {
   for (const [key, ref] of [
     ['bern', '7'],
     ['zurich', '3'],
@@ -791,39 +791,6 @@ test('layoutTrain across 7 real stations, layoutAtStop tram/bus & pickCoach', ()
     }
   }
   eq(layoutTrain(loadModel('bern'), '999', { coaches: null, sectors: ['A'] }), null);
-  for (const [list, want] of [
-    [
-      [
-        { id: 'a', inS: 100, outS: 50 },
-        { id: 'b', inS: 60, outS: 60 },
-        { id: 'c', inS: 30, outS: 200 },
-      ],
-      'b',
-    ],
-    [
-      [
-        { id: 'a', inS: 100, outS: null },
-        { id: 'b', inS: 60, outS: null },
-      ],
-      'b',
-    ],
-    [
-      [
-        { id: 'a', inS: 10, outS: Infinity },
-        { id: 'b', inS: 60, outS: 60 },
-      ],
-      'b',
-    ],
-    [[{ id: 'a', inS: Infinity, outS: 1 }], null],
-    [
-      [
-        { id: 'a', inS: 50, outS: 50 },
-        { id: 'b', inS: 40, outS: 60 },
-      ],
-      'b',
-    ],
-  ] as const)
-    eq(pickCoach([...list]), want);
   const bern = loadModel('bern'),
     zurich = loadModel('zurich'),
     Lb = layoutTrain(bern, '7', { coaches: null, sectors: ['C', 'D', 'E'] })!;
@@ -868,7 +835,7 @@ test('layoutTrain across 7 real stations, layoutAtStop tram/bus & pickCoach', ()
 });
 
 await testAsync(
-  'planCoach single ride, optimality, wheelchair, chained transfers, retries & planNearestDoor',
+  'planCoach single ride, optimality, wheelchair, chained transfers, retries & the nearest door',
   async () => {
     const BERN = 8507000,
       ZH = 8503000,
@@ -944,7 +911,7 @@ await testAsync(
       board: mkEnd(UB, '7', 'Bern', 'bern', { entrance: fromEnt }),
       alight: mkEnd(UZ, '7', 'Zürich HB', 'zurich', { entrance: toEnt }),
     });
-    const ctx = { engine, loadModel: async (k: string) => loadModel(k), router: () => SR, cls: 2 as const, prefs: {} };
+    const ctx = { engine, loadModel: async (k: string) => loadModel(k), cls: 2 as const, prefs: {} };
     const split = { ...ride('board', BH, BP, 'split'), section: 'Domodossola (I)', through: false };
     const divided = [
       { fromPosition: 1, toPosition: 2, destination: 'Zweisimmen' },
@@ -970,14 +937,14 @@ await testAsync(
     eq(sectionSectors(verified), ['C'], 'omit sectors shared by both sections');
     eq(coachesFor(unknown, 2, false).missing, 'portion');
     eq(sectionSectors(unknown), []);
-    eq(await planNearestDoor(split, ctx, sB, null), null, 'no guessed door on a split train');
-    eq((await planCoach(split, ctx))?.missing, 'portion', 'no section labels in full formation');
+    const parted = await planCoach(split, ctx);
+    eq([parted?.missing, parted?.board], ['portion', null], 'no section labels in full formation: no guessed door');
     const pb = (await planCoach(ride('board', BH, BP), ctx))!,
       pa = (await planCoach(ride('alight', BH, BP), ctx))!;
     assert(
-      pb.coachId &&
-        pb.coachId === pa.coachId &&
-        /^v[3-9]$/.test(pb.coachId) &&
+      pb.coach &&
+        pb.coach === pa.coach &&
+        /^v[3-9]$/.test(pb.coach) &&
         pb.board!.seconds! > 0 &&
         pb.alight!.seconds! > 0 &&
         pb.board!.door &&
@@ -986,7 +953,7 @@ await testAsync(
     );
     eq(pb.weighed, ['in', 'out']);
     const best = pb.board!.seconds! + pb.alight!.seconds!,
-      closed = new Set([pb.coachId!]);
+      closed = new Set([pb.coach!]);
     for (let round = 0; round < 4; round++) {
       const ans: FormationAnswer = JSON.parse(JSON.stringify(ANSWER));
       for (const v of ans.formations![0].formationVehicles!)
@@ -996,10 +963,10 @@ await testAsync(
         { ...ctx, engine: { base: 'data:', formation: async () => fromService(ans) } },
       ))!;
       assert(
-        other.coachId && !closed.has(other.coachId) && other.board!.seconds! + other.alight!.seconds! >= best - 1,
+        other.coach && !closed.has(other.coach) && other.board!.seconds! + other.alight!.seconds! >= best - 1,
         'optimal coach',
       );
-      closed.add(other.coachId!);
+      closed.add(other.coach!);
     }
     const pw = (await planCoach(ride('board', BH, BP, 'r-w'), { ...ctx, prefs: { wheelchair: true } }))!;
     const coaches = ANSWER.formations![0].formationVehicles!.map((v, i) =>
@@ -1013,9 +980,9 @@ await testAsync(
     );
     const L7 = layoutTrain(bern, '7', { coaches, sectors: [] })!,
       d4 = doorsOf(L7, 4);
-    eq([pw.coachId, pw.missing, doorsOf(L7, 0).length, d4.length], [null, 'wheelchair', 0, 2]);
+    eq([pw.nearest, pw.missing, doorsOf(L7, 0).length, d4.length], ['formation', 'wheelchair', 0, 2]);
     assert(
-      !!(await planCoach(ride('board', BH, 'Eingang Löwenplatz', 'r-b'), ctx))?.coachId &&
+      !!(await planCoach(ride('board', BH, 'Eingang Löwenplatz', 'r-b'), ctx))?.coach &&
         d4.every(
           (x) =>
             Math.abs(dist(x.xy, x.inside) - 2.6) < 0.01 &&
@@ -1090,35 +1057,16 @@ await testAsync(
       { stop: { uic: UB, ref: '8', at: s2.board!.door!.xy, sector: s2.board!.door!.sector } },
       {},
     )!;
-    const fast = p1.alight!.seconds!,
-      stairs = Object.create(SR) as typeof SR;
-    // (as if the fastest walks of the change broke a preference)
-    stairs.doors = (m, a, b, pr) => {
-      const r = SR.doors(m, a, b, pr),
-        change = a?.stop?.ref === '7' && b?.stop?.ref === '8';
-      const late = (w: StationDoorWalk | null) => w && { ...w, rank: w.rank + (w.seconds <= fast + 0.5 ? 100000 : 0) };
-      return change ? { ...r, walks: r.walks.map((row) => row.map(late)) } : r;
-    };
-    const [chS0, chS1] = mkCh('s'),
-      [chO0] = mkCh('o', { number: '3005' }, { operator: 'Nowhere Rail' });
-    const [q1, q2] = await Promise.all([
-      planCoach(chS0, { ...c2, router: () => stairs }),
-      planCoach(chS1, { ...c2, router: () => stairs }),
-    ]);
-    const firstP = planCoach(chO0, c2);
+    const [chO0] = mkCh('o', { number: '3005' }, { operator: 'Nowhere Rail' });
     assert(
-      p1.coachId &&
-        p2.coachId &&
-        p1a.coachId === p1.coachId &&
+      p1.coach &&
+        p2.coach &&
+        p1a.coach === p1.coach &&
         p1.alight!.seconds != null &&
         p1.alight!.seconds === p2.board!.seconds &&
         p1.board!.seconds! + p1.alight!.seconds! + p2.alight!.seconds! <=
           s1.board!.seconds! + soloChange.seconds + s2.alight!.seconds! + 1 &&
-        q1!.alight!.seconds === q2!.board!.seconds &&
-        q1!.alight!.seconds! > fast + 0.5 &&
-        q1!.alight!.seconds! < 3600 &&
-        !!(await firstP)?.coachId &&
-        planCoach(chO0, c2) === firstP,
+        !!(await planCoach(chO0, c2))?.coach,
       'chained transfers',
     );
 
@@ -1135,16 +1083,14 @@ await testAsync(
     };
     const c3 = { ...ctx, engine: flaky },
       [chF0, chF1, chF] = mkCh('f', { number: '3003' }, { number: '4003' });
-    const nearest = () =>
-      planNearestDoor({ ...chF1, board: { ...chF1.board, via: { ...chF[0], role: 'alight' } } }, c3, [], null);
     mock.timers.enable({ apis: ['setTimeout'] });
     try {
       const [a1, a2] = [await planCoach(chF0, c3), await planCoach(chF1, c3)];
       mock.timers.tick(100);
-      await nearest();
-      const bounded = a1?.coachId && !a2 && asked <= 2;
+      await planCoach(chF1, c3);
+      const bounded = a1?.coach && a2?.nearest === 'arrival' && asked <= 2;
       mock.timers.tick(3100);
-      await nearest();
+      await planCoach(chF1, c3);
       fail = false;
       mock.timers.tick(3100);
       const [b1, b2] = [(await planCoach({ ...chF0, role: 'alight' }, c3))!, (await planCoach(chF1, c3))!];
@@ -1154,11 +1100,12 @@ await testAsync(
       };
       const [, chN1] = mkCh('n', { number: '3007' }, { operator: 'Nowhere Rail' });
       for (let i = 0; i < 3; i++) {
-        await planCoach(chN1, { ...ctx, engine: down });
+        // (its door is where the walk to the other train starts: looked for again, but once in 3 s)
+        for (let k = 0; k < 3; k++) await planCoach(chN1, { ...ctx, engine: down });
         mock.timers.tick(3100);
       }
       assert(
-        bounded && b1.alight!.seconds != null && b1.alight!.seconds === b2.board!.seconds && downAsked === 1,
+        bounded && b1.alight!.seconds != null && b1.alight!.seconds === b2.board!.seconds && downAsked === 3,
         'retries & recovery',
       );
     } finally {
@@ -1171,18 +1118,13 @@ await testAsync(
     };
     const Lf = layoutTrain(bern, '7', { coaches: null, sectors: sB.slice(0, 2) })!,
       fd = doorsOf(Lf, Lf.cars[1].idx);
-    const base = ride('board', BH, BP, 'r-near'),
+    const base = { ...ride('board', BH, BP, 'r-near'), number: '4999' },
       secs = ['A', 'B', 'C', 'D'].filter((s) => sB.includes(s));
     const tNear: Station3DTrain = { ...base, sectors: 'A-D', board: { ...base.board, sectors: 'A-D' } };
-    const pn = (await planNearestDoor(tNear, { ...ctx, engine: NOKEY }, secs, null))!,
+    const pn = (await planCoach(tNear, { ...ctx, engine: NOKEY }))!,
       laySecs = layoutTrain(bern, '7', { coaches: null, sectors: secs })!;
     const arrPt = SR.route(bern, { entrance: BH }, { stop: { uic: UB, ref: '7' } }, {})!.points.at(-1)!;
-    const qa = (await planNearestDoor(
-      { ...tNear, id: 'r-near2' },
-      { ...ctx, engine: NOKEY },
-      [],
-      [arrPt[0], arrPt[1]],
-    ))!;
+    const qa = (await planCoach({ ...base, id: 'r-near2' }, { ...ctx, engine: NOKEY }))!;
     assert(
       Lf.cars.length >= 2 &&
         Lf.cars[0].idx === 1000 &&
@@ -1206,7 +1148,7 @@ await testAsync(
         qa.nearest === 'arrival' &&
         !!qa.lay?.maxLen &&
         dist(qa.board!.door!.xy, [arrPt[0], arrPt[1]]) < 60 &&
-        (await planNearestDoor({ ...tNear, role: 'alight' }, ctx, secs, null)) === null,
+        (await planCoach({ ...tNear, role: 'alight' }, { ...ctx, engine: NOKEY })) === null,
     );
   },
 );

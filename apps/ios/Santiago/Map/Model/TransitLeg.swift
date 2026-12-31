@@ -15,6 +15,8 @@ nonisolated struct TransitLeg: Encodable, Equatable, Sendable {
     var walk: Data?
     /// Where it goes. The engine reads it from the records, unless it is another one than planned.
     var path: [[Double]] = [], isOwnWay = false
+    /// Of one laid on surveyed tracks, for each point whether what leads to it is in a tunnel (1), on a bridge (2) or neither (0): they are not where the map's tunnels are.
+    var bores: [Int]?
     /// Stretches, by their first and last point, on a level of a station that is not the one looked at.
     var raised: [[Int]] = []
     /// It is not known yet which tracks it goes on.
@@ -31,7 +33,7 @@ nonisolated struct TransitLeg: Encodable, Equatable, Sendable {
     /// What stops there.
     var mode: LineMode?
 
-    private enum CodingKeys: String, CodingKey { case step, kind, ride, walk, path, raised, waiting, detached }
+    private enum CodingKeys: String, CodingKey { case step, kind, ride, walk, path, bores, raised, waiting, detached }
 
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -39,7 +41,10 @@ nonisolated struct TransitLeg: Encodable, Equatable, Sendable {
         try c.encode(kind, forKey: .kind)
         try c.encodeIfPresent(ride, forKey: .ride)
         try c.encodeIfPresent(walk, forKey: .walk)
-        if isOwnWay { try c.encode(path, forKey: .path) }
+        if isOwnWay {
+            try c.encode(path, forKey: .path)
+            try c.encodeIfPresent(bores, forKey: .bores)
+        }
         try c.encode(raised, forKey: .raised)
         try c.encode(waiting, forKey: .waiting)
         try c.encode(detached, forKey: .detached)
@@ -52,9 +57,9 @@ nonisolated struct TransitLeg: Encodable, Equatable, Sendable {
     }
 
     /// - Parameter isLed: over other tracks than the planner's (`TrackWays`)
-    init(_ r: JourneyRide, step: Int, way: [CLLocationCoordinate2D], isLed: Bool) {
+    init(_ r: JourneyRide, step: Int, way: [CLLocationCoordinate2D], bores: [Int]? = nil, isLed: Bool) {
         self.init(step: step, kind: "ride", path: way)
-        (isOwnWay, mode) = (isLed, r.line.mode)
+        (isOwnWay, mode, self.bores) = (isLed, r.line.mode, bores)
         ride = Ride(legs: r.legs.compactMap(Self.record), stops: r.stops.compactMap(Self.record))
         calls = r.stops.filter { !$0.quay.pos.coordinate.isZeroCoordinate }.map { s in
             Call(at: s.quay.pos.coordinate.pair, platform: QuayText.label(s).map { QuayText.split($0).num } ?? "")

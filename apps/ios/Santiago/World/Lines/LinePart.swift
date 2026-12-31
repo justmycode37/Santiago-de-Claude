@@ -159,11 +159,7 @@ final class LinePart: WorldPart {
             )?] = []
             if ways.contains(where: { $0.ride != nil }) {
                 var files = self?.files
-                if files == nil { files = await WorldRides.Files(
-                    tracks: RailTracks.load(),
-                    tunnels: RailTunnels.load(),
-                    deep: nil
-                ) }
+                if files == nil { files = await WorldRides.Files(tracks: RailTracks.load()) }
                 rides = await Self.rides(ways, self?.rides ?? [], files!, eye, up)
                 if let world, let first = rides.first(where: { $0.it != nil })?.it {
                     near = rides.map { r in r.window.flatMap { world.under($0.square) } }

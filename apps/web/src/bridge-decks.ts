@@ -38,11 +38,7 @@ const GROUP_COS = Math.cos((30 * Math.PI) / 180),
   GROUP_PAD = 12,
   WIDEN_MAX = 1.5;
 export const BLEND_M = 10,
-  CABLE_LOW = 1.5,
-  GRADE = 0.04,
-  DEPTH = 12,
-  COVER = 8,
-  RAMP = 300;
+  CABLE_LOW = 1.5;
 const dedupe = (pts: LngLat[]) => pts.filter((p, i) => !i || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]),
   lengthOf = (b: Line) => b.along.at(-1)!;
 const pushMap = <K, V>(m: Map<K, V[]>, k: K, v: V) => (m.get(k) ?? m.set(k, []).get(k)!).push(v);
@@ -369,8 +365,8 @@ export function memberDeck(
 type CableKind = 'suspension' | 'cable-stayed';
 const structures: Structure[] = ['beam', 'arch', 'truss', 'suspension', 'cable-stayed'];
 export const structureCode = (kind: Structure) => structures.indexOf(kind);
-const shape = (op: number, ...values: number[]) =>
-  Array.from(new Float64Array(sceneBatch(11, [new Uint32Array([op]), new Float64Array(values)])));
+const shaped = (op: number, values: Float64Array) => new Float64Array(sceneBatch(11, [new Uint32Array([op]), values]));
+const shape = (op: number, ...values: number[]) => Array.from(shaped(op, new Float64Array(values)));
 export const nodesOf = (fixed: number[], every: number, min = 1): number[] =>
   fixed.length ? shape(0, every, min, ...fixed) : [];
 export const archRise = (c: number, room: number): number | null => shape(1, c, room)[0] || null;
@@ -405,6 +401,7 @@ export function tunnelPortals(pieces: XY[][], portalAt: (p: XY) => boolean = () 
   return free.filter(([p, end]) => len.get(root(p))! >= minLength && portalAt(end)).map(([, end]) => end);
 }
 const pos = (v?: number | null) => (v != null && v > 0 ? v : 0);
+/** How high a way lies in a tunnel, by the shared rule (engine/rust/crates/tunnel). `zMouth`: how high the bridge is that leads on from a mouth. */
 export function tunnelProfile(
   along: ArrayLike<number>,
   ground: ArrayLike<number | null>,
@@ -413,46 +410,15 @@ export function tunnelProfile(
   zMouthA?: number | null,
   zMouthB?: number | null,
 ): (s: number, zs: number | null) => number | null {
-  const n = along.length,
-    setA = mouthA ? pos(zMouthA) : 0,
-    setB = mouthB ? pos(zMouthB) : 0;
-  const g = (i: number) => (!i && setA) || (i === n - 1 && setB) || pos(ground[i]) || Infinity,
-    fwd = new Float64Array(n),
-    bwd = new Float64Array(n);
-  for (let i = 0; i < n; i++) fwd[i] = Math.min(g(i), i ? fwd[i - 1] + GRADE * (along[i] - along[i - 1]) : Infinity);
-  for (let i = n - 1; i >= 0; i--)
-    bwd[i] = Math.min(g(i), i < n - 1 ? bwd[i + 1] + GRADE * (along[i + 1] - along[i]) : Infinity);
-  if (!n || !Number.isFinite(fwd[n - 1])) return () => null;
-  const env = (s: number, hi = s > along[0] && s < along[n - 1] ? segAt(along, s) : 1) =>
-    s <= along[0]
-      ? bwd[0] + GRADE * (along[0] - s)
-      : s >= along[n - 1]
-        ? fwd[n - 1] + GRADE * (s - along[n - 1])
-        : Math.min(fwd[hi - 1] + GRADE * (s - along[hi - 1]), bwd[hi] + GRADE * (along[hi] - s));
-  const mA = g(0),
-    mB = g(n - 1),
-    okA = mouthA && Number.isFinite(mA),
-    okB = mouthB && Number.isFinite(mB);
-  const za = okA ? mA : env(along[0]),
-    zb = okB ? mB : env(along[n - 1]),
-    len = along[n - 1] - along[0];
+  if (!along.length) return () => null;
+  const values = Float64Array.from([0, 0, +mouthA, +mouthB, pos(zMouthA), pos(zMouthB), ...Array.from(along)]),
+    asked = new Float64Array(values.length + along.length);
+  asked.set(values);
+  asked.set(Array.from(ground, pos), values.length);
   return (s, zs) => {
-    const dA = okA ? s - along[0] : Infinity,
-      dB = okB ? along[n - 1] - s : Infinity,
-      ramp = clamp(Math.min(dA, dB) / RAMP, 0, 1);
-    const grade = za + (zb - za) * (len > 0 ? clamp((s - along[0]) / len, 0, 1) : 0),
-      z = grade - ramp * (Math.max(0, grade - env(s)) + DEPTH);
-    return zs != null && zs > 0
-      ? Math.min(
-          z,
-          zs -
-            ramp * COVER +
-            Math.max(
-              (1 - clamp(dA / RAMP, 0, 1)) * Math.max(0, setA - zs),
-              (1 - clamp(dB / RAMP, 0, 1)) * Math.max(0, setB - zs),
-            ),
-        )
-      : z;
+    [asked[0], asked[1]] = [s, pos(zs)];
+    const [z] = shaped(6, asked);
+    return Number.isFinite(z) ? z : null;
   };
 }
 export function bridgeProfile(

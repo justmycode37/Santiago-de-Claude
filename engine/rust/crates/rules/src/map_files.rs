@@ -39,10 +39,11 @@ const TILES: [&str; 3] =
     ["https://vectortiles.geo.admin.ch/tiles/", "https://wmts.geo.admin.ch/1.0.0/", "https://tiles.mapterhorn.com/"];
 const COMMON: [&str; 2] = ["https://vectortiles.geo.admin.ch/fonts/", "https://vectortiles.geo.admin.ch/styles/"];
 /// A tile of the drawn map is built from both (crates/map/tests/offline.rs compares them with the styles).
-const GROUND: [&str; 2] = ["base", "relief"];
+const BASE: &str = "base";
+const GROUND: [&str; 2] = [BASE, "relief"];
 /// The deepest zoom they have tiles for, and where they have any: west, south, east, north.
 const DEEPEST: u8 = 14;
-const BOUNDS: [f64; 4] = [3.57, 44.18, 13.66, 48.88];
+pub(crate) const BOUNDS: [f64; 4] = [3.57, 44.18, 13.66, 48.88];
 
 /// Metres round a place, and round a stop of a journey.
 const ROUND: f64 = 2500.0;
@@ -529,10 +530,16 @@ fn journey(j: &Journey) -> Tiles {
     tiles
 }
 
+fn address(ground: &str, z: u8, x: u32, y: u32) -> String {
+    format!("https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.{ground}.vt/v1.0.0/{z}/{x}/{y}.pbf")
+}
+/// Where a tile with the roads and rails of the map is.
+pub fn base_tile(z: u8, x: u32, y: u32) -> String {
+    address(BASE, z, x, y)
+}
+
 fn wanted(tiles: Tiles) -> Vec<Wanted> {
-    let addresses = tiles.into_iter().flat_map(|(z, x, y)| {
-        GROUND.map(|g| format!("https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.{g}.vt/v1.0.0/{z}/{x}/{y}.pbf"))
-    });
+    let addresses = tiles.into_iter().flat_map(|(z, x, y)| GROUND.map(|g| address(g, z, x, y)));
     addresses.filter_map(|address| Some(Wanted { name: name(&address)?, address })).collect()
 }
 

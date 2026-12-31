@@ -1,7 +1,7 @@
 //! Train formation at a stop, the portion to board and the position of its coaches on a platform.
 //! Adapters supply timetable identifiers, local station geometry in metres and walk costs.
 pub(crate) mod berth;
-mod fleet;
+pub mod fleet;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,10 +17,7 @@ pub enum Question {
     Split(Vec<Leg>),
     At(At),
     Section(Vec<Coach>),
-    Picks { coaches: Vec<Coach>, cls: u8, wheelchair: bool, alight: Option<Vec<String>> },
-    Pick(Vec<Candidate>),
-    Chain(Chain),
-    Nearest { coaches: Option<Vec<Coach>>, section: bool, missing: Option<String> },
+    Picks { coaches: Vec<Coach>, cls: u8, wheelchair: bool },
 }
 
 impl Question {
@@ -31,28 +28,12 @@ impl Question {
             Self::Sectors(text) => json!(sectors(&text)),
             Self::Destination(text) => json!(destination(&text)),
             Self::Split(legs) => split(&legs),
-            Self::At(at) => at.coaches(),
+            Self::At(at) => at.answer(),
             Self::Section(coaches) => json!(exclusive(&coaches)),
-            Self::Picks { coaches, cls, wheelchair, alight } => picks(&coaches, cls, wheelchair, alight.as_deref()),
-            Self::Pick(candidates) => json!(pick(&candidates)),
-            Self::Chain(chain) => json!(chain.path()),
-            Self::Nearest { coaches, section, missing } => {
-                let list = coaches.as_deref().unwrap_or_default();
-                let known = list.iter().any(|c| c.reaches == Some(true));
-                if (section && !known)
-                    || (coaches.is_some() && matches!(missing.as_deref(), Some("portion" | "unmatched")))
-                {
-                    return Value::Null;
-                }
-                let indices: Vec<_> = list
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, c)| {
-                        (c.open() && c.reaches != Some(false) && (!known || c.reaches == Some(true))).then_some(i)
-                    })
-                    .collect();
-                json!({"indices":indices, "maxLen":4. * COACH_M})
-            }
+            Self::Picks { coaches, cls, wheelchair } => match fitting(&coaches, cls, wheelchair) {
+                Ok(picks) => json!({"picks":picks,"missing":null}),
+                Err(missing) => json!({"picks":[],"missing":missing}),
+            },
         }
     }
 }
@@ -94,7 +75,7 @@ fn evu(name: &str) -> Option<&'static str> {
     })
 }
 
-fn sectors(text: &str) -> Vec<String> {
+pub(crate) fn sectors(text: &str) -> Vec<String> {
     let text: String = text.to_uppercase().chars().filter(|c| !c.is_whitespace()).collect();
     let mut out = BTreeSet::new();
     if text != "N/A" {
@@ -158,7 +139,7 @@ enum Kind {
     Other,
 }
 
-const COACH_M: f64 = 26.5;
+pub(crate) const COACH_M: f64 = 26.5;
 fn length(kind: Kind, metres: f64) -> f64 {
     if metres > 8. && metres < 40. {
         metres
@@ -169,7 +150,7 @@ fn length(kind: Kind, metres: f64) -> f64 {
     }
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Coach {
     id: String,
@@ -192,6 +173,9 @@ pub struct Coach {
 }
 
 impl Coach {
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
     fn open(&self) -> bool {
         !self.closed && matches!(self.kind, Kind::Coach | Kind::Sleeper)
     }
@@ -206,6 +190,7 @@ fn class(first: bool, second: bool) -> Option<u8> {
     }
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Vehicle {
@@ -283,6 +268,7 @@ impl Vehicle {
     }
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Goal {
@@ -297,6 +283,7 @@ fn goal(goals: &[Goal], pos: i64) -> Option<&Goal> {
     goals.iter().find(|g| g.from_position.unwrap_or_default() <= pos && pos <= g.to_position.unwrap_or_default())
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Stop {
@@ -304,30 +291,46 @@ struct Stop {
     goals: Vec<Goal>,
     sectors: String,
 }
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct Formation {
+pub struct Formation {
     stops: Vec<Stop>,
     vehicles: Vec<Vehicle>,
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct At {
-    uic: String,
-    to_uic: Option<String>,
-    #[serde(default)]
-    arriving: bool,
-    section: Option<String>,
+    #[serde(flatten)]
+    call: Call,
     formation: Formation,
 }
-
 impl At {
-    fn coaches(&self) -> Value {
-        let mut list = self.engine_coaches(&self.formation);
+    fn answer(&self) -> Value {
+        let list = self.call.coaches(&self.formation);
         if list.is_empty() {
             return Value::Null;
         }
+        let sectors: BTreeSet<_> = list.iter().flat_map(|c| &c.sectors).collect();
+        json!({"coaches":list,"sectors":sectors})
+    }
+}
+
+/// Where a train is boarded for a stop, or left.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Call {
+    pub(crate) uic: String,
+    pub(crate) to_uic: Option<String>,
+    #[serde(default)]
+    pub(crate) arriving: bool,
+    pub(crate) section: Option<String>,
+}
+
+impl Call {
+    /// The coaches in their order there, with the sectors they stand in.
+    pub(crate) fn coaches(&self, formation: &Formation) -> Vec<Coach> {
+        let mut list = self.engine_coaches(formation);
         // When the feed omits an intermediate stop, the whole train's reach is unknown.
         if !list.iter().any(|c| c.reaches == Some(true)) {
             for c in &mut list {
@@ -342,8 +345,7 @@ impl At {
             }
         }
         list.sort_by_key(|c| c.pos);
-        let sectors: BTreeSet<_> = list.iter().flat_map(|c| &c.sectors).collect();
-        json!({"coaches":list,"sectors":sectors})
+        list
     }
 
     fn engine_coaches(&self, f: &Formation) -> Vec<Coach> {
@@ -446,130 +448,78 @@ fn exclusive(coaches: &[Coach]) -> BTreeSet<&String> {
     ours
 }
 
-fn picks(coaches: &[Coach], cls: u8, wheelchair: bool, alight: Option<&[String]>) -> Value {
-    let missing = |s| json!({"picks":[],"missing":s,"matches":[]});
+/// Why no coach is known to be right: which part of the train goes on, none of your class or with wheelchair spaces, no
+/// way to any, or none that is still in the train where you get off.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Missing {
+    Portion,
+    Class,
+    Wheelchair,
+    Unreachable,
+    Unmatched,
+}
+
+/// The coaches with a place for you, or why there is none.
+fn fitting(coaches: &[Coach], cls: u8, wheelchair: bool) -> Result<Vec<usize>, Missing> {
     let mut pool: Vec<_> = coaches.iter().enumerate().filter(|(_, c)| c.open() && !c.sectors.is_empty()).collect();
     if pool.iter().any(|(_, c)| c.reaches == Some(true)) {
         pool.retain(|(_, c)| c.reaches == Some(true));
     } else if coaches.iter().any(|c| c.reaches == Some(false))
         || coaches.iter().filter_map(|c| c.goes_to.as_deref()).collect::<BTreeSet<_>>().len() > 1
     {
-        return missing("portion");
+        return Err(Missing::Portion);
     }
     pool.retain(|(_, c)| c.cls == Some(cls) || c.cls == Some(12) || (cls == 2 && c.declassed));
     if pool.is_empty() {
-        return missing("class");
+        return Err(Missing::Class);
     }
     if wheelchair {
         pool.retain(|(_, c)| c.wheelchair);
         if pool.is_empty() {
-            return missing("wheelchair");
+            return Err(Missing::Wheelchair);
         }
     }
-    let matches: Vec<_> = pool
-        .iter()
-        .filter_map(|(i, c)| {
-            let ia = match alight {
-                Some(ids) => ids.iter().position(|id| *id == c.id)? as i64,
-                None => -1,
-            };
-            Some(json!({"i":i,"ia":ia,"id":c.id}))
-        })
-        .collect();
-    if matches.is_empty() {
-        return missing("unmatched");
-    }
-    json!({"picks":pool.iter().map(|(i,_)|i).collect::<Vec<_>>(), "missing":null, "matches":matches})
+    Ok(pool.into_iter().map(|(i, _)| i).collect())
 }
 
-// A missing side has no cost. A missing walk on a measured side is unreachable.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Candidate {
-    id: String,
-    in_s: Option<f64>,
-    out_s: Option<f64>,
+/// A coach with a place for you: its index where you get on, and where you get off if its order there is known.
+pub(crate) struct Fit {
+    pub id: String,
+    pub on: usize,
+    pub off: Option<usize>,
 }
-fn pick(candidates: &[Candidate]) -> Option<&str> {
-    let weigh_in = candidates.iter().any(|c| c.in_s.is_some());
-    let weigh_out = candidates.iter().any(|c| c.out_s.is_some());
-    let mut best = None;
-    let (mut cost, mut walk_in) = (f64::INFINITY, f64::INFINITY);
-    for c in candidates {
-        let (a, b) = (c.in_s.unwrap_or_default(), c.out_s.unwrap_or_default());
-        // Negative values encode an infinite walk, which JSON cannot represent.
-        if (weigh_in && c.in_s.is_none()) || (weigh_out && c.out_s.is_none()) || a < 0. || b < 0. {
-            continue;
-        }
-        if a + b < cost - 0.5 || ((a + b - cost).abs() <= 0.5 && a < walk_in) {
-            best = Some(c.id.as_str());
-            cost = a + b;
-            walk_in = a;
-        }
+pub(crate) fn fits(on: &[Coach], off: Option<&[Coach]>, cls: u8, wheelchair: bool) -> Result<Vec<Fit>, Missing> {
+    let fit = |i: usize| {
+        let id = &on[i].id;
+        let off = off.map(|list| list.iter().position(|c| c.id == *id));
+        // (a coach that is not in the train any more where you get off)
+        (off != Some(None)).then(|| Fit { id: id.clone(), on: i, off: off.flatten() })
+    };
+    let all: Vec<_> = fitting(on, cls, wheelchair)?.into_iter().filter_map(fit).collect();
+    if all.is_empty() {
+        return Err(Missing::Unmatched);
     }
-    best
+    Ok(all)
 }
 
-type Costs = Vec<Option<f64>>;
-#[derive(Deserialize)]
-pub struct Chain {
-    counts: Vec<usize>,
-    first: Option<Costs>,
-    last: Option<Costs>,
-    changes: Vec<Option<Vec<Costs>>>,
-}
-
-impl Chain {
-    fn path(&self) -> Option<Vec<usize>> {
-        let &first = self.counts.first()?;
-        if self.counts.len() != self.changes.len() + 1
-            || self.counts.iter().any(|&n| n == 0 || n > 1000)
-            || (self.first.is_none() && self.last.is_none() && self.changes.iter().all(Option::is_none))
-        {
-            return None;
-        }
-        let cost =
-            |side: Option<&Costs>, i: usize| side.map_or(0., |v| v.get(i).copied().flatten().unwrap_or(f64::INFINITY));
-        let mut dp: Vec<_> = (0..first).map(|i| cost(self.first.as_ref(), i)).collect();
-        let mut previous = vec![];
-        for (m, &n) in self.changes.iter().zip(&self.counts[1..]) {
-            let mut back = vec![0; n];
-            let mut next = vec![f64::INFINITY; n];
-            for (i, &c) in dp.iter().enumerate() {
-                let row = match m {
-                    Some(matrix) => Some(matrix.get(i)?),
-                    None => None,
-                };
-                for j in 0..n {
-                    let total = c + cost(row, j);
-                    if total < next[j] {
-                        next[j] = total;
-                        back[j] = i;
-                    }
-                }
-            }
-            dp = next;
-            previous.push(back);
-        }
-        let (mut idx, _) = dp
-            .iter()
-            .enumerate()
-            .map(|(i, c)| (i, c + cost(self.last.as_ref(), i)))
-            .filter(|(_, c)| c.is_finite())
-            .min_by(|a, b| a.1.total_cmp(&b.1))?;
-        let mut path = vec![idx];
-        for back in previous.iter().rev() {
-            idx = back[idx];
-            path.push(idx);
-        }
-        path.reverse();
-        Some(path)
+/// The coaches one can get on by at all, where none was found to have a place for you. Nothing where they could lead into the wrong part of a train.
+pub(crate) fn boardable(coaches: &[Coach], section: bool, missing: Option<Missing>) -> Option<Vec<usize>> {
+    let known = coaches.iter().any(|c| c.reaches == Some(true));
+    if section && !known || matches!(missing, Some(Missing::Portion | Missing::Unmatched)) {
+        return None;
     }
+    let ok = |c: &Coach| c.open() && if known { c.reaches == Some(true) } else { c.reaches != Some(false) };
+    Some((0..coaches.len()).filter(|&i| ok(&coaches[i])).collect())
+}
+pub(crate) fn sectors_of(coaches: &[Coach]) -> bool {
+    coaches.iter().any(|c| !c.sectors.is_empty())
 }
 
 // Station geometry (berth.rs reads it from the open station).
 #[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq)]
-struct Point(f64, f64);
+pub(crate) struct Point(pub f64, pub f64);
 impl std::ops::Sub for Point {
     type Output = Self;
     fn sub(self, p: Self) -> Self {
@@ -1025,12 +975,15 @@ mod tests {
         assert_eq!(cars[0]["reaches"], false);
         assert_eq!(cars[2]["kind"], "coach");
         assert_eq!(cars[2]["len"], 26.5);
-        let pick = ask(json!({"picks":{"coaches":cars,"cls":2,"wheelchair":true,"alight":["no:3","no:2"]}}));
-        assert_eq!(pick["matches"], json!([{"i":1,"ia":0,"id":"no:3"}]));
         assert_eq!(
-            ask(json!({"picks":{"coaches":cars,"cls":2,"wheelchair":false,"alight":[]}}))["missing"],
-            "unmatched"
+            ask(json!({"picks":{"coaches":cars,"cls":2,"wheelchair":true}})),
+            json!({"picks":[1],"missing":null})
         );
+        let cars: Vec<Coach> = serde_json::from_value(cars.clone()).unwrap();
+        let off = [cars[1].clone(), cars[0].clone()];
+        let fit = fits(&cars, Some(&off), 2, true).ok().unwrap();
+        assert_eq!((fit.len(), fit[0].on, fit[0].off, fit[0].id.as_str()), (1, 1, Some(0), "no:3"));
+        assert_eq!(fits(&cars, Some(&[]), 2, false).err(), Some(Missing::Unmatched));
     }
 
     #[test]
@@ -1050,18 +1003,9 @@ mod tests {
             ask(json!({"picks":{"coaches":unknown["coaches"],"cls":2,"wheelchair":false}}))["missing"],
             "portion"
         );
-        assert_eq!(ask(json!({"nearest":{"coaches":unknown["coaches"],"section":true}})), Value::Null);
-    }
-
-    #[test]
-    fn walking_costs_distinguish_unmeasured_and_unreachable() {
-        assert_eq!(ask(json!({"pick":[{"id":"a","inS":10,"outS":-1},{"id":"b","inS":20}]})), Value::Null);
-        assert_eq!(ask(json!({"pick":[{"id":"a","inS":10,"outS":1},{"id":"b","inS":9,"outS":2.4}]})), "b");
-        assert_eq!(
-            ask(json!({"chain":{"counts":[2,2,1],"first":[3,5],"changes":[[[null,11],[1,8]],null]}})),
-            json!([1, 0, 0])
-        );
-        assert!(ask(json!({"chain":{"counts":[1,1],"changes":[[[null]]]}})).is_null());
+        let coaches = |at: &Value| serde_json::from_value::<Vec<Coach>>(at["coaches"].clone()).unwrap();
+        assert_eq!(boardable(&coaches(&unknown), true, None), None);
+        assert_eq!(boardable(&coaches(&known), true, Some(Missing::Class)), Some(vec![1]));
     }
 
     #[test]

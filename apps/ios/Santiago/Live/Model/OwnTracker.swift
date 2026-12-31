@@ -39,7 +39,8 @@ nonisolated final class OwnSession: Sendable {
         access.withLock {
             drawn.surveys.turn()
             return near.map {
-                .init(hop: OwnWire.hop($0.hop, &drawn.surveys), id: $0.id, isLive: $0.isLive, length: $0.length)
+                .init(hop: OwnWire.hop($0.hop, &drawn.surveys), id: $0.id, isLive: $0.isLive, length: $0.length,
+                      likely: $0.hop.likely)
             }
         }
     }
@@ -157,16 +158,17 @@ nonisolated struct OwnTracker: Sendable {
         heard(session.ask(.plan, state?.now ?? 0) { $0.plan = p?.wire })
         if let id = state?.id, id == p?.id { session.keep(told(of: id)) }
     }
+    /// - Parameter stands: only of an old recording: where the middle of a vehicle was drawn that halts at a stop of its way. Else Rust works that out.
     mutating func take(
         _ fix: LiveFix,
-        stands: (String, OwnWay, Double, Double) -> Double = { $3 },
+        stands: ((String, Double) -> Double)? = nil,
         shown: (String) -> (seq: Int, share: Double)? = { _ in nil },
         dot: CLLocationCoordinate2D? = nil
     ) {
         let t = fix.time / 1000
         func positions(_ r: OwnRide?) -> [OwnWire.Stand]? {
-            guard let r else { return nil }
-            return r.way.stops.map { .init(at: stands(r.id, r.way, r.length, $0), stop: $0) }
+            guard let r, let stands else { return nil }
+            return r.way.stops.map { .init(at: stands(r.id, $0), stop: $0) }
         }
         let before = positions(ride)
         let reply = session.ask(.fix, t) {

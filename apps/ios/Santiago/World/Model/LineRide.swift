@@ -27,8 +27,7 @@ nonisolated struct LineRide: Sendable {
         guard RideProfile.isOnGround(mode), files.tracks != nil || !onRails, let t = RideTrack(
             line,
             mode,
-            files.tracks,
-            files.tunnels
+            files.tracks
         ) else { return nil }
         // (a train of which most is not surveyed keeps to the land and its tunnels)
         guard !onRails || t.sea.count(where: { !$0.isNaN }) * 2 > t.sea.count else { return nil }

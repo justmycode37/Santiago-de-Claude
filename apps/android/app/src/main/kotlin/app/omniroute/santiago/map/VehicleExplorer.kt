@@ -57,6 +57,10 @@ internal val Trip.key
 internal val RideLeg.key
     get() = VehicleKey(tripId, serviceDate)
 
+/** The vehicles of its rides: they go by the times that all else says of them. */
+internal val Journey.vehicleIds: Set<String>
+    get() = legsList.filter { it.hasRide() && it.ride.tripId.isNotBlank() }.mapTo(HashSet()) { it.ride.key.id }
+
 internal val Line.explorerKey: String
     get() = shownLine(this).key
 

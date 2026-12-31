@@ -26,3 +26,11 @@ final class VehicleDrive {
         layout.place(last, clock: clock) { _, _ in .yes }.first
     }
 }
+
+extension VehicleHop {
+    /// As the map is told of one that is not of the journey under way.
+    init(likely v: Kante_V1_Vehicle, t: Double) {
+        self.init(v, t: t)
+        likely = .init(v)
+    }
+}

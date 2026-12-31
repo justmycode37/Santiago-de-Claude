@@ -16,11 +16,24 @@ nonisolated struct LineRideTests {
     struct Drawn { var corners: [WorldLines.Corner], old: [Double], ride: LineRide }
 
     static func files(_ w: RideHeightsTests.World) -> WorldRides.Files {
-        WorldRides.Files(
-            tracks: w.tracks,
-            tunnels: w.tunnels,
-            deep: nil
-        )
+        WorldRides.Files(tracks: w.tracks)
+    }
+
+    /// The parts of a ride in tunnels, in shares of its length, to some metres.
+    static func stretches(of way: [CLLocationCoordinate2D], _ mode: Kante_V1_Mode) -> [ClosedRange<Double>] {
+        let line = LiveLine(way), n = max(1, Int(line.lengthKm * 50)),
+            places = (0 ... n).compactMap { line.point(atKm: line.lengthKm * Double($0) / Double(n)) }
+        guard places.count == n + 1 else { return [] }
+        var out: [ClosedRange<Double>] = []
+        for (k, isUnder) in TunnelHeights.along(from: Array(places.dropLast()), to: Array(places.dropFirst()), mode)
+            .enumerated() where isUnder
+        {
+            let from = Double(k) / Double(n), to = Double(k + 1) / Double(n)
+            if let last = out.last, last.upperBound >= from {
+                out[out.count - 1] = last.lowerBound ... to
+            } else { out.append(from ... to) }
+        }
+        return out
     }
 
     static func draw(
@@ -36,7 +49,7 @@ nonisolated struct LineRideTests {
             eye,
             up: up
         )
-        let shares = withOld ? w.tunnels.stretches(of: way, mode == .tram ? .tram : .train) : []
+        let shares = withOld ? stretches(of: way, mode) : []
         var l = WorldLines([WorldLine(ways: [way], tunnels: shares, on: .rail)], eye: eye, up: up)
         var old: [Double] = []
         if withOld {
@@ -198,7 +211,7 @@ nonisolated struct LineRideTests {
         ) }
         var line = WorldLine(ways: [way], on: .road)
         line.heights = way.indices.map { (40 ... 60).contains($0) ? 494 : .nan }
-        let ride = try #require(LineRide(way, .bus, WorldRides.Files(tracks: nil, tunnels: nil, deep: nil))),
+        let ride = try #require(LineRide(way, .bus, WorldRides.Files(tracks: nil))),
             ground = RideHeightsTests.ground { _ in 500 }
         var l = WorldLines([line], eye: way[50], up: 100)
         l.ride(
@@ -235,7 +248,7 @@ nonisolated struct LineRideTests {
                     guard let ride = LineRide(leg, mode, files) else { return nil }
                     var out = Found(name: r.name, off: [], at: leg[0]), worst = 0.0
                     for hop in hops {
-                        guard let track = RideTrack(hop.way, mode, w.tracks, w.tunnels) else { continue }
+                        guard let track = RideTrack(hop.way, mode, w.tracks) else { continue }
                         let ground = RideHeightsTests.ground(w, w.rails(track.places)),
                             n = Int(WorldRides.reach / WayHeights.step)
                         for middle in stride(from: 500.0, to: max(501, track.length), by: 1000) {

@@ -3,9 +3,17 @@
 import { openRules } from '../rules-door.ts';
 import { rulesNow } from '../rules.ts';
 import type { LaidWay } from '../live.ts';
-import type { Mode } from '../kante-api.ts';
-import { railFile, PlatformTracks, RailTracks, useRailRules } from '../rail-tracks.ts';
-import { BerthTracker, TrackMatched, TrackNet, type LaidWayOutput, type VehicleTrackInput } from '../track-net.ts';
+import { Mode } from '../kante-api.ts';
+import { lay, type Hop, type Trip } from '../own-wire.ts';
+import { railFile, railRules, PlatformTracks, RailTracks, useRailRules } from '../rail-tracks.ts';
+import {
+  BerthTracker,
+  shapeOf,
+  TrackMatched,
+  TrackNet,
+  type LaidWayOutput,
+  type VehicleTrackInput,
+} from '../track-net.ts';
 
 export type RailWayAsk = { text: string; start: number; end: number };
 export type RailVehicleAsk = {
@@ -29,6 +37,7 @@ export type RailWayAnswer = {
   pts: Float64Array;
   cum: Float64Array;
   tunnel: Uint8Array | null;
+  limits: Uint8Array | null;
   sideFrom: LngLat | null;
   sideTo: LngLat | null;
   beyond: { start: Float64Array; end: Float64Array; before: number | null; after: number | null } | null;
@@ -45,12 +54,19 @@ export type RailVehicleAnswer = {
 export type RailAsk =
   | { type: 'railMeta'; dirUrl: string; rules: string }
   | { type: 'railTiles'; dirUrl: string; tiles: string[]; keep: string[] }
-  | { type: 'layRail'; vehicles: RailVehicleAsk[] };
+  | { type: 'layRail'; vehicles: RailVehicleAsk[] }
+  /** All tracks there are, for the vehicle they sit in: the server learns nothing of where that is. No tile is loaded any more. */
+  | { type: 'railAll'; dirUrl: string; rules: string }
+  /** `rides`: hops with the vehicle of each (`key`); `linked`: they are one ride, one after another. */
+  | { type: 'ownRail'; n: number; rides: Trip[]; linked: boolean };
 /** `ver`: which tracks it was laid on, one more each time there are others; 0: none yet. */
 export type RailAnswer =
   | { type: 'railMeta'; index: boolean; platforms: boolean; ver: number }
   | { type: 'railTiles'; done: string[]; failed: string[]; ver: number }
-  | { type: 'laidRail'; results: RailVehicleAnswer[]; ver: number; last: boolean };
+  | { type: 'laidRail'; results: RailVehicleAnswer[]; ver: number; last: boolean }
+  | { type: 'railAll'; ok: boolean; ver: number }
+  /** The same hops with their tracks (`survey`). */
+  | { type: 'ownRail'; n: number; hops: Hop[] | null };
 export type DeskHost = {
   post(m: RailAnswer, transfer?: ArrayBuffer[]): void;
   fetch(url: string): Promise<{ ok: boolean; arrayBuffer(): Promise<ArrayBuffer> }>;
@@ -67,18 +83,8 @@ export const unpackWay = (w: RailWayAnswer | null, ver: number): LaidWay | null 
   w && {
     ...{ pts: unpack(w.pts), cum: Array.from(w.cum), tunnel: w.tunnel, sideFrom: w.sideFrom, sideTo: w.sideTo },
     beyond: w.beyond && { ...w.beyond, start: unpack(w.beyond.start), end: unpack(w.beyond.end) },
-    ...{ shape: w.shape, ver },
+    ...{ limits: w.limits, shape: w.shape, ver },
   };
-/** A number for a line's places, by the centimetre; never 0. */
-function shapeOf(parts: readonly (readonly LngLat[] | null | undefined)[], start = 0x811c9dc5) {
-  let h = start;
-  for (const pts of parts) {
-    h = Math.imul(h ^ (pts?.length ?? 0), 0x01000193);
-    for (const p of pts ?? []) for (const v of p) h = Math.imul(h ^ (Math.round(v * 1e7) | 0), 0x01000193) ^ (h >>> 15);
-  }
-  return h >>> 0 || 1;
-}
-
 export class RailDesk {
   private matched?: TrackMatched;
   private berths?: BerthTracker;
@@ -89,6 +95,7 @@ export class RailDesk {
   private tracks: RailTracks | null = null;
   private net: TrackNet | null = null;
   private ver = 0;
+  private hasAll = false;
   private readonly host: DeskHost;
   constructor(host: DeskHost) {
     this.host = host;
@@ -99,7 +106,11 @@ export class RailDesk {
       ? this.lay(m.vehicles)
       : m.type === 'railMeta'
         ? this.meta(m.dirUrl, m.rules)
-        : this.tiles(m);
+        : m.type === 'railAll'
+          ? this.all(m.dirUrl, m.rules)
+          : m.type === 'ownRail'
+            ? this.own(m)
+            : this.tiles(m);
   }
   private read<T>(url: string, as: (b: Uint8Array) => T | null): Promise<T | null> {
     return this.host
@@ -108,17 +119,22 @@ export class RailDesk {
       .then((b) => as(new Uint8Array(b)))
       .catch(() => null);
   }
+  /** The rules, and what they keep for this worker; false: they did not come. */
+  private async opened(url: string) {
+    if (this.matched) return true;
+    try {
+      useRailRules(rulesNow() ?? (await openRules(url)));
+    } catch {
+      return false;
+    }
+    // (another question may have opened them meanwhile)
+    this.matched ??= new TrackMatched();
+    this.berths ??= new BerthTracker();
+    return true;
+  }
   /** The list of the tiles, and which platform has which track: each for itself, as often as the page asks. */
   private async meta(dirUrl: string, url: string) {
-    if (!this.matched) {
-      try {
-        useRailRules(rulesNow() ?? (await openRules(url)));
-      } catch {
-        return this.host.post({ type: 'railMeta', index: false, platforms: false, ver: 0 });
-      }
-      this.matched = new TrackMatched();
-      this.berths = new BerthTracker();
-    }
+    if (!(await this.opened(url))) return this.host.post({ type: 'railMeta', index: false, platforms: false, ver: 0 });
     const [index, platforms] = await Promise.all([
       this.index ??
         this.read(
@@ -134,7 +150,39 @@ export class RailDesk {
     }
     this.host.post({ type: 'railMeta', index: !!this.index, platforms: !!this.platforms, ver: this.ver });
   }
+  private async all(dirUrl: string, url: string) {
+    if (!this.hasAll && (await this.opened(url))) {
+      const [file, platforms] = await Promise.all([
+        this.read(`${dirUrl}all.bin`, railFile),
+        this.platforms ?? this.read(`${dirUrl}platforms.bin`, (b) => PlatformTracks.decode(b)),
+      ]);
+      let tracks: RailTracks | null = null;
+      try {
+        tracks = file && !this.hasAll ? RailTracks.merge([file]) : null;
+      } catch {}
+      this.platforms ??= platforms;
+      if (tracks) {
+        this.hasAll = true;
+        this.raw.clear();
+        this.renew(tracks);
+      }
+    }
+    this.host.post({ type: 'railAll', ok: this.hasAll, ver: this.ver });
+  }
+  private async own({ n, rides, linked }: RailAsk & { type: 'ownRail' }) {
+    const { net, matched, berths } = this;
+    let hops: Hop[] | null = null;
+    try {
+      if (this.hasAll && net && matched && berths)
+        hops = lay(railRules(), {
+          ...{ id: net.tracks.id, platforms: net.platforms?.id, session: matched.id, berths: berths.session },
+          ...{ rides, linked },
+        });
+    } catch {} // (never logged: the question says where they go)
+    this.host.post({ type: 'ownRail', n, hops });
+  }
   private async tiles({ dirUrl, tiles, keep }: RailAsk & { type: 'railTiles' }) {
+    if (this.hasAll) return this.host.post({ type: 'railTiles', done: tiles, failed: [], ver: this.ver });
     this.keep = new Set(keep);
     // (what has gone stays in the tracks until others come: nothing is laid anew for that)
     for (const t of this.raw.keys()) if (!this.keep.has(t)) this.raw.delete(t);
@@ -150,7 +198,8 @@ export class RailDesk {
         return !!data;
       }),
     );
-    if (added.size) {
+    // (all of them may have come meanwhile)
+    if (added.size && !this.hasAll) {
       let tracks = RailTracks.merge(this.raw.values());
       if (!tracks) {
         // One damaged tile should not discard its neighbours or poison the next retry.
@@ -208,7 +257,12 @@ export class RailDesk {
               : 0,
           ),
           shape = shapeOf([out.point && [out.point]], shapeOf([shapes.map((s): LngLat => [s / 1e7, 0])])),
-          [behind, way, onward] = shape === had ? [] : ways.map((w, k) => pack(w, shapes[k], transfer));
+          isNew = shape !== had,
+          trains = isNew && vehicles[i + j].mode === Mode.RAIL ? ways.filter((w) => w !== null) : [],
+          limits = new Map(net.limits(trains).map((l, k) => [trains[k], l])),
+          [behind, way, onward] = isNew
+            ? ways.map((w, k) => pack(w, w && (limits.get(w) ?? null), shapes[k], transfer))
+            : [];
         results.push({ key, sig, shape, laid: shape === had ? null : { behind, way, onward }, point: out.point });
       }
       if (i + 4 >= inputs.length) break;
@@ -218,13 +272,19 @@ export class RailDesk {
     send(true);
   }
 }
-function pack(w: LaidWayOutput | null, shape: number, transfer: ArrayBuffer[]): RailWayAnswer | null {
+function pack(
+  w: LaidWayOutput | null,
+  limits: Uint8Array | null,
+  shape: number,
+  transfer: ArrayBuffer[],
+): RailWayAnswer | null {
   if (!w) return null;
   const sent = <A extends Float64Array | Uint8Array>(a: A) => (transfer.push(a.buffer as ArrayBuffer), a),
     flat = (pts: LngLat[]) => sent(Float64Array.from(pts.flat()));
   return {
     ...{ pts: flat(w.pts), cum: sent(Float64Array.from(w.cum)), shape, sideFrom: w.sideFrom, sideTo: w.sideTo },
     tunnel: w.tunnel && sent(Uint8Array.from(w.tunnel)),
+    limits: limits && sent(limits),
     beyond: w.beyond && { ...w.beyond, start: flat(w.beyond.start), end: flat(w.beyond.end) },
   };
 }

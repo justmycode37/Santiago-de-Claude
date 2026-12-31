@@ -96,7 +96,7 @@ nonisolated struct JourneyMapParts: Sendable {
             switch part {
             case .ride(let r):
                 let way = ways.ride(r, step: i)
-                legs.append(TransitLeg(r, step: i, way: way.coordinates, isLed: ways.isLed(step: i)))
+                legs.append(TransitLeg(r, step: i, way: way.coordinates, bores: way.levels, isLed: ways.isLed(step: i)))
                 add(way, .ride, step: i, from: 0, r.line.mode, isOnRope: r.mode == .cableway)
             case .walk(let w):
                 if let now = rerouted[i], now.line.count > 1 { walk(now, step: i) } else { walk(
@@ -249,11 +249,13 @@ nonisolated struct JourneyMapParts: Sendable {
     struct Way: Sendable {
         var coordinates: [CLLocationCoordinate2D]
         var measure: Measure
+        /// As the line's it was laid on.
+        var levels: [Int]?
         init(_ c: [CLLocationCoordinate2D]) {
             (coordinates, measure) = (c, Measure(c))
         }
         init(_ l: LiveLine) {
-            (coordinates, measure) = (l.points, Measure(l.points, cum: l.cum))
+            (coordinates, measure, levels) = (l.points, Measure(l.points, cum: l.cum), l.levels)
         }
     }
 

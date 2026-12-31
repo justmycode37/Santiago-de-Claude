@@ -21,10 +21,13 @@ protocol VehicleSource: AnyObject {
     /// The sectors of the platform a train is coming to.
     func sectors(at edge: CLLocationCoordinate2D) -> [(letter: String, coordinate: CLLocationCoordinate2D)]
     func vehicleTapped(_ id: String)
+    /// Vehicles are drawn in this view: what lies under them may be looked for.
+    func isSeen(_ view: LiveBox, _ camera: MapCameraFrame, clock: Double)
 }
 
 extension VehicleSource {
     var stepsOthersBack: Bool { focusedVehicle != nil }
+    func isSeen(_: LiveBox, _: MapCameraFrame, clock _: Double) {}
 }
 
 /// Publishes local motion and terrain samples to the Rust map. GroundView hosts VoiceOver only.
@@ -219,6 +222,7 @@ final class VehicleLayer: MapLayer {
                                view: LiveBox(round: camera.center, metres: reach),
                                isCalm: UIAccessibility.isReduceMotionEnabled)
         }
+        source.isSeen(LiveBox(round: camera.center, metres: reach / 3), camera, clock: start)
         (fastest, focusedGoes) = (0, 0)
         var seen = Set<String>()
         var scene = Scene(camera: camera, focus: source.focusedVehicle, stepsBack: source.stepsOthersBack,
@@ -577,8 +581,8 @@ final class VehicleLayer: MapLayer {
             let d = LiveGeo.xy(v.to, from: v.from)
             guard let sea = world.stand(at: c, toward: SIMD2(d.x, d.y), mode, under: under)?.sea
             else { return .unknown }
-            // (in a tunnel whose rails are not known yet that is the land over it: not up there for the moment until they are)
-            if under, let top = world.land(at: c), abs(sea - top) < 0.5 { return .unknown }
+            // (in a tunnel whose rails are not known yet that is the land over it: not up there for the moment until they are. Of a road's there is none to wait for)
+            if under, RideTrack.runsOnRails(mode), let top = world.land(at: c), abs(sea - top) < 0.5 { return .unknown }
             return .at(sea)
         }
         func lead(_ p: VehicleLayout.Placed) -> WorldLead {

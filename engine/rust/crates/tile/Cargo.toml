@@ -1,0 +1,9 @@
+[package]
+name = "kante-tile"
+edition.workspace = true
+version.workspace = true
+
+# The files of the base map, for the engine that draws them (crates/map) and for the rules that read them (crates/rules).
+[dependencies]
+flate2.workspace = true
+serde = { workspace = true, features = ["rc"] }

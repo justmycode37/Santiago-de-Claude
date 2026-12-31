@@ -110,12 +110,12 @@ struct TripReplay {
         case .fix(let f, let asked):
             fix = f
             fixes = fixes.filter { $0.time > f.time - 60000 } + [f]
-            for s in asked.stands { map.take(s.id, s.stop, s.at) }
+            map.take(asked)
             for s in asked.shown { wasShown[s.id] = (s.seq, s.share) }
             let near = hops, id = plannedBy, was = wasShown, map = map
             wasShown = [:]
             let dot = asked.dot ?? ReplayApp.place(tracker, t) ?? place(t)
-            ReplayApp.take(&tracker, f, stands: { id, _, _, stop in map.at(id, stop) }, shown: { v in
+            ReplayApp.take(&tracker, f, stands: map.told, shown: { v in
                 // (where the map had it by its times, which are drawn)
                 was[v] ?? (v == id ? near.last { $0.dep <= t }.map { (
                     $0.nextSeq,

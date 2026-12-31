@@ -20,7 +20,8 @@ leads to, the one it starts from when you arrive, and both at a change. For a tr
 
 ## Which coach
 
-Chosen once per ride (and class and access settings), the same at every station of it (`apps/web/src/train-layout.ts`): among
+Chosen once per ride (and class and access settings), the same at every station of it and in all three apps
+([`ways/ride.rs`](../engine/rust/crates/rules/src/ways/ride.rs)): among
 the coaches that suit you (below), the one with the shortest walk **to its door** where you get on plus **from its
 door** where you get off: to the next platform or the way out at a change or at the end. Each walk is the station
 router's, to the door itself (the router aims at the point of that platform's walkway in front of the door, `{ stop:
@@ -30,7 +31,7 @@ the boarding end only.
 
 **Trains in a row** (a change from train to train, without a walk out of the station between) are chosen together,
 for the shortest walk over all of it: to the first train, from coach door to coach door at each change, and from the
-last train (dynamic programming over the coaches of each train; `planChain` in `train-layout.ts`). So the coach of the
+last train (dynamic programming over the coaches of each train; `Chain` in `ways/ride.rs`). So the coach of the
 first train can be one nearer the stairs to the next platform rather than nearer the way in. A change that cannot be
 weighed (a station without a model) counts as nothing; a train that cannot take part (no formation, no coach of your
 class) leaves the others to be chosen on their own, each from the door of the coach before.
@@ -95,7 +96,7 @@ approximate. Without the direction of travel it is not drawn. The walk leads to 
 ## Without the order of the coaches: the nearest door
 
 When no coach of your class can be chosen (no formation: the engine has no key, or the train has none; or none suits),
-the way still leads into the train (`planNearestDoor` in `apps/web/src/train-layout.ts`): the train is laid over the sectors the
+the way still leads into the train (`nearest` in `ways/ride.rs`): the train is laid over the sectors the
 timetable gives it ("7A-D"), each coach a usual 26.5 m, and of all their doors the one with the shortest walk is
 chosen. That coach is drawn in the way's colour ("Nearest door Â· sector C"), the walk goes through its door, and the
 card says why it is not a coach of your class ("Where its 1st class coaches are isn't published for this train", with
@@ -226,7 +227,8 @@ querying that service, so it can no longer show that estimate.
 | File | Does |
 | --- | --- |
 | `apps/web/src/train-formation.ts` | loads a permitted formation, reads the local forecast and asks Rust to select coaches |
-| `apps/web/src/train-layout.ts` | the coach for the whole ride: the walks to and from its doors at both ends |
+| [`ways/ride.rs`](../engine/rust/crates/rules/src/ways/ride.rs) | the coach for the whole ride and the nearest door, for all three apps ([shared logic](shared-logic.md)) |
+| `apps/web/src/train-layout.ts`, `CoachPlan.swift`, `RidePlan.kt` | gather the trains, their formations and stations, and ask for the plan |
 | `apps/web/src/station-route.ts` | `{ stop: { at } }`: the router's endpoint at a point of a platform (a coach door) |
 | `apps/web/src/train-layout.ts` | lays the coaches along the platform's track of the station model; a tram or bus at its stop |
 | `apps/web/src/station3d-solid.ts` | draws the hologram, the boarding zone and the labels (`setTrain`) |
@@ -234,6 +236,7 @@ querying that service, so it can no longer show that estimate.
 | `apps/web/src/app/sheet-content.ts` | `s3Plan()` hands the vehicles of the rides before and after the walk to the view, with both ends of each ride |
 | `tools/cli-checks.mts formation-parity` | the engine against transport.opendata.ch's `/v1/formation`, train by train (historical comparison above) |
 | `apps/web/tests/test_page_formation.mts` | tests (made-up answers in the service's shape, read into the engine's `Formation` by `apps/web/tests/test_page_formation.mts` as `liveapi.rs` reads them; real station models) |
+| `shared/fixtures/coach-plans.json` | rides with the coach and door of each train, which the tests of all three apps read |
 
 `station3d-solid.html?key=bern&from=entrance:Bahnhofplatz%20(main%20hall)&to=stop:8507000:7&train=demo` shows a
 made-up IC 2000 at Bern platform 7 (`&train=sectors&sectors=A-C`: the timetable's sectors alone; `&step=last`: the

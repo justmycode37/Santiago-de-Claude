@@ -23,12 +23,6 @@ nonisolated struct StationTrain: Hashable, Sendable, Identifiable {
         var longitude: Double?
         /// Degrees clockwise from north, the way the vehicle leaves (or arrives).
         var heading: Double?
-        /// The train you change from, at the boarding end.
-        var via: StationTrain? {
-            get { before.first }
-            set { before = newValue.map { [$0] } ?? [] }
-        }
-        private var before: [StationTrain] = []
 
         init(
             uic: String,

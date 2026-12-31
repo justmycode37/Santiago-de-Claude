@@ -19,6 +19,18 @@ internal fun XYL.json() = JSONArray().put(x).put(y).put(level)
 
 internal fun <T> Iterable<T>.array(item: (T) -> Any) = JSONArray().also { a -> for (v in this) a.put(item(v)) }
 
+internal fun Prefs.wishes() =
+    StationWire.Wishes(
+        day = day ?: StationRouter.today(),
+        stepFree = stepFree,
+        wheelchair = wheelchair,
+        fewerStairs = fewerStairs,
+        noEscalators = noEscalators,
+        walkKmh = walkKmh.takeIf { it.isFinite() },
+    )
+
+private fun Prefs.json(): JSONObject = wishes().write().put("timed", timed)
+
 private fun Endpoint.json(): JSONObject =
     when (this) {
         is Endpoint.Node -> JSONObject().put("node", index)
@@ -106,16 +118,7 @@ private fun JSONObject.route(model: Station3D.Model) =
 /** An opened station. Without its [id] it has no answers. */
 internal class StationRules(private val model: Station3D.Model, val id: Long?) {
     private fun ask(what: String, from: Any?, to: Any? = null, p: Prefs = Prefs()): JSONObject? {
-        val prefs =
-            JSONObject()
-                .put("day", p.day ?: StationRouter.today())
-                .put("stepFree", p.stepFree)
-                .put("wheelchair", p.wheelchair)
-                .put("fewerStairs", p.fewerStairs)
-                .put("noEscalators", p.noEscalators)
-                .put("walkKmh", p.walkKmh.takeIf { it.isFinite() })
-                .put("timed", p.timed)
-        val q = JSONObject().put("id", id ?: return null).put("what", what).put("prefs", prefs)
+        val q = JSONObject().put("id", id ?: return null).put("what", what).put("prefs", p.json())
         q.put("from", if (from is Endpoint) from.json() else from).put("to", if (to is Endpoint) to.json() else to)
         val isWay = what == "route" || what == "walk"
         if (isWay) q.put("exact", true)

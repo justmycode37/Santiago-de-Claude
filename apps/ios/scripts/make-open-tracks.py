@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Makes `shared/open-tracks.txt` (then `node tools/shared.mts` for the app's copy): the tracks in the open that lie right over a railway's or a tram's tunnel, going its way, so that what runs on them is not drawn as if it
-were in the tunnel (`RailTunnels`).
+"""Makes `shared/open-tracks.txt`: the tracks in the open that lie right over a railway's or a tram's tunnel, going its way, so that what runs on them is not drawn as if it
+were in the tunnel (engine/rust/crates/tunnel).
 
 From `rails.bin` alone (`make-rails.py`, swisstopo's swissTLM3D): run it again after that one. A track counts where one under the ground, at least LOW metres below it, is within ROOM
 metres of it and turned by less than TURN degrees; and AROUND metres before and after that.

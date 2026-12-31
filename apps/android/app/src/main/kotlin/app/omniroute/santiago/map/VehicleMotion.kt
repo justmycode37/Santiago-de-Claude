@@ -5,6 +5,7 @@ import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.lineColors
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.kante.HOP_PRECISION
+import app.omniroute.santiago.kante.OwnWire
 import app.omniroute.santiago.kante.RailWire
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
@@ -33,15 +34,42 @@ internal fun Motion.wire(): JSONObject? =
             .put("lenM", lenM.toDouble())
     else null
 
+/** How the engine found a train's times: by that the shared rules say when it most likely runs. */
+internal fun Vehicle.forecast(): OwnWire.Forecast? {
+    if (line.mode != Mode.MODE_RAIL) return null
+    return OwnWire.Forecast(
+        category = line.category,
+        basis = basisValue,
+        observedSeq = liveInfo.takeIf { it.hasObservedSeq() }?.observedSeq?.toLong(),
+        observedKind = liveInfo.observedKindValue,
+        dep = if (hasForecastDep()) forecastDep.toUInt().toDouble() else null,
+        onward = onward.takeIf { it.hasForecastDep() }?.forecastDep?.toUInt()?.toDouble(),
+    )
+}
+
+internal fun Mode.onRails() =
+    when (this) {
+        Mode.MODE_RAIL,
+        Mode.MODE_RACK,
+        Mode.MODE_METRO,
+        Mode.MODE_TRAM,
+        Mode.MODE_FUNICULAR -> true
+        else -> false
+    }
+
 internal const val METRES_PER_DEG = 111195.0
 
 internal fun Coord.mapPoint() = JSONArray().put(lat).put(lon)
 
-/**
- * A measured local way. Rust keeps a bounded, process-local cache of geometry. [isGuess]: nothing is known of it, and
- * it goes straight.
- */
-internal class Track(val points: List<Coord>, val way: HopWay, private val isGuess: Boolean = false) {
+/** A measured local way. Rust keeps a bounded, process-local cache of geometry. */
+internal class Track(
+    val points: List<Coord>,
+    val way: HopWay,
+    /** [points] are of a trip, not of [way]'s path. */
+    private val isOfTrip: Boolean = false,
+    /** Nothing is known of it, and it goes straight. */
+    private val isGuess: Boolean = false,
+) {
     companion object {
         /** Handles before this one hold no more. */
         @Volatile
@@ -90,7 +118,9 @@ internal class Track(val points: List<Coord>, val way: HopWay, private val isGue
         if (isGone) register()
         // (the same path is the same way, whichever answer it came with)
         val key =
-            if (way.path.isEmpty()) null else (way.path.hashCode().toLong() and 0xffffffffL) * 65_536 + way.path.length
+            if (isOfTrip) (points.hashCode().toLong() and 0xffffffffL) * 65_536 + 65_535
+            else if (way.path.isEmpty()) null
+            else (way.path.hashCode().toLong() and 0xffffffffL) * 65_536 + way.path.length
         return JSONObject().put("id", id).put("start", spanStart).put("end", spanEnd).put("key", key)
     }
 
@@ -109,7 +139,7 @@ private fun track(
     full: List<Coord>? = null,
 ): Track? {
     fun joined(line: List<Coord>, shape: HopWay, isGuess: Boolean = false) =
-        Track(line, shape, isGuess).takeIf { it.valid }
+        Track(line, shape, isGuess = isGuess).takeIf { it.valid }
     val decoded = decodePath(way.path, HOP_PRECISION)
     if (decoded.size >= 2 && decoded.all { it.usable() }) {
         joined(decoded, way)?.let {
@@ -117,9 +147,11 @@ private fun track(
         }
     }
     if (full != null && full.size >= 2 && full.all { it.usable() }) {
-        joined(full, way.toBuilder().clearSpan().clearPath().build())?.let {
-            return it
-        }
+        Track(full, way.toBuilder().clearSpan().clearPath().build(), isOfTrip = true)
+            .takeIf { it.valid }
+            ?.let {
+                return it
+            }
     }
     if (from != null && to != null && from.usable() && to.usable() && from != to) {
         return joined(listOf(from, to), HopWay.getDefaultInstance(), isGuess = true)
@@ -177,6 +209,8 @@ internal class VehicleMotion(
     val receivedAt: Long = 0L,
     val details: PlatformDetails? = null,
     val body: Body = VehicleBodies.forLine(vehicle.line),
+    /** Drawn at the times it most likely has; else as they were told. */
+    val isLikely: Boolean = false,
 ) {
     val label = lineLabel(vehicle.line)
     val colors = lineColors(vehicle.line, vehicle.headsign)
@@ -299,6 +333,7 @@ internal class VehicleMotion(
             .put("arr", arrival)
             .put("anchor", JSONArray().put(answer).put(frac))
             .put("motion", current?.way?.motion?.wire())
+            .put("likely", if (isLikely) vehicle.forecast()?.write() else null)
             .put("way", placed?.optJSONObject("way") ?: current?.reference())
             .put("behind", placed?.optJSONObject("behind") ?: previous?.reference())
             .put("onward", onward?.onward(placed?.optJSONObject("onward")))

@@ -414,11 +414,11 @@ journey whose times would go back all the same (`runs_forward()` in `engine/rust
 (`live-vehicles.ts`, `Vehicles` or `CachedVehicles`) use: positions moved on in time, km along the drawn ride,
 the honest wording of how a position was worked out, and the bounding boxes. Where each vehicle on the map is drawn,
 frame by frame, is `apps/web/src/live.ts` (its body as rigid carriages, kept behind the one in front without ever going
-back); buses are laid onto the roads the base map draws (`apps/web/src/live-lines.ts`, from the base map's own tiles read by
-`apps/web/src/live-lines.ts`, in a worker: `apps/web/src/app/lines-worker.ts`); vehicles on rails keep the engine's way, which runs on
+back); buses are laid onto the roads the base map draws, on every platform by the shared rules
+([buses on their roads](shared-logic.md#buses-on-their-roads); on the web in a worker: `apps/web/src/roads.ts`, `apps/web/src/app/lines-worker.ts`); vehicles on rails keep the engine's way, which runs on
 the drawn rails already, and are drawn dashed in a tunnel by the drawn track they are matched to. On the tilted map
 they stand on the land in 3D, and under it in a tunnel ([map-terrain.md](map-terrain.md#the-live-vehicles-in-3d-appswebsrcappvehicle-3dts)).
-At most 24 of those tiles (zoom 14) are held, the nearest the map's middle first (`lineTiles()`): when more are needed,
+At most 24 of those tiles (zoom 14) are held, the nearest the map's middle first: when more are needed,
 the ones out of view go and those in view stay, so a vehicle does not lose its road as the map moves. Once a journey's route
 is chosen, the vehicles of its rides show at any zoom, whether Settings has live vehicles on or not.
 
@@ -654,7 +654,7 @@ finger rests on the map and the map draws nothing, which used to freeze them.
 
 From zoom 14, a train or tram in a tunnel keeps its line colour and casing, with the colour paler and dashed.
 The selected ride reads the rails in the base map's loaded transportation tiles (from zoom 11), even with live
-vehicles switched off. Tilted, its tunnels are drawn under the land ([map-terrain.md](map-terrain.md#a-journeys-rides-through-tunnels-enginerustcratesmapsrctransittunnelrs)). A small arch marks where the matched track changes between surface and tunnel and the map joins the two.
+vehicles switched off. Tilted, its tunnels are drawn under the land ([map-terrain.md](map-terrain.md#a-journeys-rides-through-tunnels-enginerustcratesmapsrctransitrailsrs)). A small arch marks where the matched track changes between surface and tunnel and the map joins the two.
 Where the map has no matching track the line stays solid.
 
 The blue dot's beam (`apps/web/src/app/location.ts`) shows which way the phone faces, from its compass (`apps/web/src/compass.ts`) turned

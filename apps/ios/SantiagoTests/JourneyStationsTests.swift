@@ -101,7 +101,6 @@ final class JourneyStationsTests: XCTestCase {
             ["31", "7"]
         )
         XCTAssertEqual(r.board?.chain.count, 2, "trains in a row are planned together")
-        XCTAssertEqual(r.board?.board.via?.alight.ref, "31")
         XCTAssertEqual(r.board?.board.walk?.ref, "31"); XCTAssertEqual(r.alight?.alight.walk?.ref, "7")
         XCTAssertNil(s.request(forStep: 1),
                      "a ride"); XCTAssertNil(s.request(forStep: 9)); XCTAssertNil(

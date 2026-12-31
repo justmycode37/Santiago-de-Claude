@@ -4,5 +4,7 @@
 set -euo pipefail
 {
   rustc -Vv
-  git ls-tree HEAD -- .github/client-key.sh engine/rust engine/proto shared/search-*.json data/stations3d "$@"
+  git ls-tree HEAD -- .github/client-key.sh engine/rust engine/proto shared/search-*.json data/stations3d \
+    shared/{map-glyphs.json,rail-tunnels.txt,open-tracks.txt} data/vehicles3d/{fleet,vehicles}.json \
+    apps/ios/Santiago/Resources/Data/Map/ground-{light,dark,satellite}.json apps/ios/Santiago/Resources/Data/Stops/platforms.bin "$@"
 } | git hash-object --stdin

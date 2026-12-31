@@ -101,7 +101,8 @@ internal class MapKeep(
                         }
                 }
 
-        private fun isDear(app: Context): Boolean =
+        /** Offline, or Data Saver is on. */
+        fun isDear(app: Context): Boolean =
             app.getSystemService(ConnectivityManager::class.java)?.activeNetwork == null || EngineFiles.savesData(app)
     }
 }

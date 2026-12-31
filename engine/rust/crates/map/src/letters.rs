@@ -94,14 +94,14 @@ type Read = Vec<(char, Letter, Vec<u8>)>;
 fn read(file: &[u8]) -> Result<Read, Damaged> {
     let mut out = vec![];
     let mut wire = Wire(file);
-    while let Some(field) = wire.next()? {
+    while let Some(field) = wire.field()? {
         let (1, Field::Bytes(stack)) = field else { continue };
         let mut wire = Wire(stack);
-        while let Some(field) = wire.next()? {
+        while let Some(field) = wire.field()? {
             let (3, Field::Bytes(letter)) = field else { continue };
             let (mut c, mut picture, mut n) = (0, &[][..], [0i64; 5]);
             let mut wire = Wire(letter);
-            while let Some(field) = wire.next()? {
+            while let Some(field) = wire.field()? {
                 match field {
                     (1, Field::Number(v)) => c = v as u32,
                     (2, Field::Bytes(b)) => picture = b,

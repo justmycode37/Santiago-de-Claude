@@ -40,7 +40,7 @@ impl From<Place> for [f64; 2] {
 }
 
 /// Metres a degree of longitude at a latitude.
-fn kx(lat: f64) -> f64 {
+pub(super) fn kx(lat: f64) -> f64 {
     M_PER_DEG * (lat * RAD).cos()
 }
 

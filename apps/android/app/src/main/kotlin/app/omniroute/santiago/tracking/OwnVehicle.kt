@@ -7,8 +7,10 @@ import app.omniroute.santiago.kante.OwnWire.Op
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.map.PlatformDetails
 import app.omniroute.santiago.map.RailWays
 import app.omniroute.santiago.map.VehicleBodies
+import app.omniroute.santiago.map.forecast
 import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.Coord
 import kante.v1.HopWay
@@ -153,6 +155,7 @@ private fun nearOf(v: Vehicle): OwnWire.Near {
         tripKey(v.tripId, v.serviceDate),
         isLive(if (v.hasLiveInfo()) v.liveInfo else null, v.live),
         VehicleBodies.of(v).length,
+        likely = v.forecast(),
     )
 }
 
@@ -169,6 +172,8 @@ internal class OwnVehicle(
     private val rails: RailWays = RailWays.app,
     private val main: () -> CoroutineScope = ::MainScope,
     private val work: CoroutineContext = Dispatchers.Default,
+    /** Where the cabs of trams halt. */
+    private val details: (suspend () -> PlatformDetails?)? = null,
 ) {
     /** How the map draws the vehicles: how far along the way to which stop each one is, and where it has the dot. */
     interface OnMap {
@@ -288,8 +293,9 @@ internal class OwnVehicle(
     private var planning: Job? = null
 
     /**
-     * The rules measure along the tracks that the map draws the vehicle on. Those are looked for off the main thread;
-     * without a survey they are told at once of the ways as they were sent. [rides]: hops with the vehicle of each.
+     * The rules measure along the tracks that the map draws the vehicle on, and have a tram halt at its mark there.
+     * Those are looked for off the main thread; without them the rules are told at once of the ways as they were sent.
+     * [rides]: hops with the vehicle of each.
      */
     private fun onTracks(
         rides: List<OwnWire.Trip>,
@@ -297,11 +303,25 @@ internal class OwnVehicle(
         tell: (List<OwnWire.Hop>) -> Unit,
     ): Job? {
         val sent = rides.map { it.hop }
-        if (!rails.isThere || sent.none { it.mode in RAILS }) {
+        val marks = details?.takeIf { sent.any { it.mode == OwnWire.Mode.TRAM } }
+        if (marks == null && (!rails.isThere || sent.none { it.mode in RAILS })) {
             tell(sent)
             return null
         }
-        return scope.launch { tell(withContext(work) { rails.own(rides, linked) } ?: sent) }
+        return scope.launch {
+            val hops =
+                withContext(work) {
+                    val marked = marks?.invoke()?.let { d -> sent.map { it.marked(d) } } ?: sent
+                    rails.own(rides.zip(marked) { ride, hop -> ride.copy(hop = hop) }, linked) ?: marked
+                }
+            tell(hops)
+        }
+    }
+
+    private fun OwnWire.Hop.marked(details: PlatformDetails): OwnWire.Hop {
+        val line = name?.takeIf { mode == OwnWire.Mode.TRAM } ?: return this
+        fun mark(at: List<Double>?) = at?.let { details.tramMark(line, it.ll().coord()) }?.place()
+        return copy(marks = OwnWire.Marks(from = mark(from), to = mark(to), onward = mark(onward?.to)))
     }
 
     /**

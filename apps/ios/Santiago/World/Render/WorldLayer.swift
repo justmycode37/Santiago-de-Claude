@@ -243,7 +243,6 @@ extension WorldLook {
         traffic.gives = { [weak host] in host?.drivesChanged() }
         r.add(names)
         cover()
-        Task { [weak self] in let t = await RailTunnels.loadHeights(); self?.tunnels = t }
         // (for the next start; not while the map is still being drawn for the first time)
         dated = Task(priority: .background) {
             guard (try? await Task.sleep(for: .seconds(20))) != nil else { return }
@@ -355,8 +354,8 @@ extension WorldLook {
             .map { (sea - renderer.plane($0)) * $0.rise } ?? 0 : 0
     }
 
-    /// (each who asks keeps a copy of its own: it remembers the portals)
-    private var tunnels: TunnelHeights?
+    /// (each who asks has one of its own: it remembers the portals)
+    private var tunnels = TunnelHeights()
     func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double {
         guard renderer.blend > 0, let f = renderer.frame else { return 0 }
         return stand(at: c, toward: toward, mode, under: under).map { ($0.sea - renderer.plane(f)) * f.rise } ?? 0
@@ -378,10 +377,11 @@ extension WorldLook {
             land: { world.height(at: c) }
         ) { return (s.sea, s.hangs == 1 ? 0 : world.before(at: c) * Float(1 - s.hangs)) }
         guard let way else { return world.height(at: c).map { ($0, world.before(at: c)) } }
-        if under, way == .rail, let h = tunnels?.height(
+        if under, way == .rail, let h = tunnels.height(
             at: c,
             mode,
             version: landVersion,
+            ground: world.height(at: c),
             way: { world.way(at: $0, toward: $1, on: .rail)?.height }
         ) { return (h, 0) }
         return world.way(at: c, toward: toward, on: way).map { ($0.height, $0.before) }

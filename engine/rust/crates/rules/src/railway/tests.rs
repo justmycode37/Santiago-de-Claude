@@ -1,4 +1,6 @@
 use super::*;
+use crate::own::motion::HopMotion;
+use crate::vehicle_map::run;
 use base64::{engine::general_purpose::STANDARD, Engine};
 fn data(name: &str) -> String {
     STANDARD.encode(std::fs::read(format!("../../../../apps/ios/Santiago/Resources/Data/Map/{name}.bin")).unwrap())
@@ -99,6 +101,27 @@ fn graph_lifetime_profiles_and_hop_batches() {
     let laid = ask(json!({"vehicles":{"id":id,"platforms":platforms,"session":session,"turn":1,"hops":[v,v]}}));
     assert_eq!(laid[0], laid[1]);
     assert_eq!(ask(json!({"count":session})), 1);
+    // The S6 comes up out of its tunnel at Stadelhofen: a host registers the way with these.
+    let s6 = r"}ra`Heffs@_@R_Av@}@fA}@|Ao@~AaB`G]vAaArFgAnHUnA]pA_@hAc@bAc@z@";
+    let v = json!({"mode":1,"standing":false,"from":[8.5487,47.3661],"to":[8.5391,47.3679],"way":{"text":s6,"start":0,"end":1}});
+    let up = &ask(json!({"vehicles":{"id":id,"session":session,"turn":1,"hops":[v]}}))[0]["way"];
+    let levels = |v: &Value| v.as_array().unwrap().iter().map(|l| l.as_u64().unwrap()).collect::<Vec<_>>();
+    let way = levels(&up["tunnel"]);
+    assert_eq!(way.len(), up["pts"].as_array().unwrap().len());
+    assert!(way.contains(&1) && way.contains(&0), "{way:?}");
+    // So does the line of a journey on it, between two stops.
+    let sent: Vec<_> = crate::geo::decode(s6).iter().map(|p| [p.lon, p.lat]).collect();
+    let stops = json!([[0, sent[0]], [sent.len() - 1, sent[sent.len() - 1]]]);
+    let line = &ask(json!({"rides":{"id":id,"platforms":platforms,"rides":[{"pts":sent,"stops":stops,"mode":1}]}}))[0];
+    let under = levels(&line["tunnel"]);
+    assert_eq!(under.len(), line["pts"].as_array().unwrap().len());
+    assert!(under.contains(&1) && under.contains(&0), "{under:?}");
+    for (k, end) in ["start", "end"].iter().enumerate() {
+        let rest = levels(&up["beyond"]["levels"][k]);
+        assert_eq!(rest.len(), up["beyond"][end].as_array().unwrap().len());
+        let near = [rest[0], rest[rest.len() - 1]][1 - k];
+        assert_eq!(near == 1, [way[0], way[way.len() - 1]][k] == 1, "{end}: {rest:?}, {way:?}");
+    }
     assert_eq!(ask(json!({"keep":{"id":session,"since":2}})), 0);
     let line = &laid[0]["way"];
     let profiles = ask(json!({"surveys":{"id":id,"speeds":speeds,"lines":[line,line],"step":40}}));
@@ -128,11 +151,12 @@ fn buffer_gap_and_railway_crossing() {
     let b = point(650, 0);
     let line = [a.point(), point(0, 0).point()];
     let buffer = Graph::index(vec![a, b], vec![(0, 0, 0)]).unwrap();
-    let (pts, end) = buffer.beyond(&line);
-    assert!((end.unwrap() - 49.3).abs() < 1.);
-    assert_eq!(pts[0], line[1]);
+    let rest = buffer.beyond(&line);
+    assert!((rest.ends.unwrap() - 49.3).abs() < 1.);
+    assert_eq!(rest.pts[0], line[1]);
+    assert!(rest.tunnel.unwrap().iter().all(|&l| l == 0));
     let gap = Graph::index(vec![a, b, point(660, 0), point(4000, 0)], vec![(0, 0, 0), (1, 0, 2)]).unwrap();
-    assert_eq!(gap.beyond(&line).1, None);
+    assert_eq!(gap.beyond(&line).ends, None);
     let crossing = Graph::index(
         vec![a, b, b, point(4000, 0), b, point(4000, 500), point(-4000, -500), b, b, point(4000, 0)],
         vec![(0, 0, 0), (1, 0, 2), (2, 0, 4), (3, 0, 6), (4, survey::ROPE, 8)],
@@ -304,7 +328,7 @@ fn an_answer_is_laid_for_the_fleet_and_keeps_its_lines() {
 fn who_sits_in_a_train_is_on_the_tracks_the_map_draws_it_on() {
     let [id, session, platforms] = opened();
     let f = fixture("bern-rides");
-    let mut seen = 0;
+    let (mut seen, mut under) = (0, 0);
     for row in answer_of(&f).iter().filter(|r| r["from"] != r["to"] && !r["way"].is_null()) {
         let laid =
             ask(json!({"place":{"id":id,"session":session,"platforms":platforms,"rows":[row]}}))["rows"][0].clone();
@@ -319,6 +343,17 @@ fn who_sits_in_a_train_is_on_the_tracks_the_map_draws_it_on() {
         let ridden = own(json!({"ridden":hops[0]}));
         for k in ["key", "laid", "sides", "start", "end"] {
             assert_eq!(ridden["way"][k], laid["way"][k], "{k}")
+        }
+        // Its tunnels too, by the survey, also those of the tracks before and after it.
+        for k in ["id", "tail", "lead"] {
+            let of = |way: &Value| {
+                let metres = of("tunnels", json!({"way":{"id":way["way"][k],"mode":1}}));
+                let metres: Vec<[f64; 2]> = serde_json::from_value(metres).unwrap();
+                metres.iter().map(|t| t.map(|m| (m * 100.).round())).collect::<Vec<_>>()
+            };
+            let there = if laid["way"][k].is_null() { continue } else { of(&laid) };
+            assert_eq!(of(&ridden), there, "{k}");
+            under += usize::from(!there.is_empty())
         }
         for f in [0., 0.3, 1.] {
             let at = |mut record: Value| {
@@ -335,7 +370,7 @@ fn who_sits_in_a_train_is_on_the_tracks_the_map_draws_it_on() {
         }
         seen += 1
     }
-    assert!(seen > 20, "{seen}");
+    assert!(seen > 20 && under > 0, "{seen} {under}");
     // A planned ride's hops follow each other: each is led to the platform track where the next one begins.
     let way = |x: f64, y: f64| crate::geo::encode(&[[46.95, x].into(), [46.95, y].into()]);
     let hop = |seq: i64, x: f64, y: f64| json!({"mode":"rail","from":[46.95,x],"to":[46.95,y],"dep":100*seq,"arr":100*seq+60,"seq":seq,"way":{"path":way(x, y)}});
@@ -349,6 +384,88 @@ fn who_sits_in_a_train_is_on_the_tracks_the_map_draws_it_on() {
     assert!(own(json!({"ridden":hops[0]})).is_null());
     for key in [id, session, platforms] {
         ask(json!({"release":key}));
+    }
+}
+
+#[test]
+fn how_fast_a_line_may_be_run_goes_with_its_tracks() {
+    let open = |speeds: Option<String>| {
+        ask(json!({"load":{"rails":data("rails"),"platforms":data("platform-tracks"),"speeds":speeds}}))
+    };
+    let survey = [open(Some(data("rail-speeds"))), open(None)];
+    let f = fixture("bern-rides");
+    let mut rows: Vec<_> = answer_of(&f).into_iter().filter(|r| r["from"] != r["to"] && !r["way"].is_null()).collect();
+    // (both are told of the one hop alone: what comes before and after it has a say in the track)
+    for r in &mut rows {
+        ["behind", "onward", "point"].iter().for_each(|k| r[*k] = Value::Null);
+    }
+    let rides: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            json!({"id":r["id"],"hop":{"mode":"rail","from":r["from"],"to":r["to"],"dep":100,"arr":160,"seq":4,
+                "way":r["way"]}})
+        })
+        .collect();
+    let of = |on: &Value, rest: Value| {
+        let mut q = json!({"id":on["id"],"session":on["session"],"platforms":on["platforms"]});
+        q.as_object_mut().unwrap().extend(rest.as_object().unwrap().clone());
+        q
+    };
+    let [with, without] = survey.each_ref().map(|on| own(json!({"lay":of(on, json!({"rides":rides}))})));
+    let known = with.as_array().unwrap().iter().filter(|h| h["way"]["survey"]["limits"].is_array()).count();
+    assert!(known * 10 > rows.len() * 9, "{known} of {}", rows.len());
+    assert!(without.as_array().unwrap().iter().all(|h| h["way"]["survey"]["limits"].is_null()));
+    // The map's train and the one somebody sits in run alike, and other than one of which nothing is known.
+    let laid = ask(json!({"place":of(&survey[0], json!({"rows":rows}))}))["rows"].clone();
+    let mut other = 0;
+    for ((row, laid), hops) in
+        rows.iter().zip(laid.as_array().unwrap()).zip(with.as_array().unwrap().iter().zip(without.as_array().unwrap()))
+    {
+        let share = |way: Value| {
+            let row = json!({"id":"x","mode":1,"from":row["from"],"to":row["to"],"seq":4,"dep":0,"arr":600,
+                "motion":{"accel":0.5,"brake":0.6,"cruise":30,"lenM":12_000},"way":way});
+            map(json!({"once":{"row":row,"now":200}}))["mark"]["f"].as_f64()
+        };
+        let [map, own, none] = [
+            laid["way"].clone(),
+            own(json!({"ridden":hops.0}))["way"].clone(),
+            own(json!({"ridden":hops.1}))["way"].clone(),
+        ]
+        .map(share);
+        assert_eq!(map, own);
+        other += usize::from(own != none)
+    }
+    assert!(other * 2 > rows.len(), "{other} of {}", rows.len());
+    for key in survey.iter().flat_map(|on| ["id", "session", "platforms"].map(|k| &on[k])) {
+        ask(json!({"release":key}));
+    }
+}
+
+/// The IC 8 of 27 December 2026 left Thun at 19:33:44 and was in Bern at 19:52:12. A phone in it went 212 m from second 33.2
+/// to second 50.5, measured on a recording of its screen.
+#[test]
+fn a_train_is_where_one_really_was() {
+    let path = fixture("thun-bern")["path"].as_str().unwrap().to_owned();
+    let pts = crate::geo::decode(&path).iter().map(|p| Point(p.lon, p.lat)).collect();
+    let g = world();
+    let speeds = survey::speeds(data("rail-speeds"), g.count()).unwrap();
+    let limits = Arc::new(profile::Profile::survey(Line::measured(pts), g, &speeds, run::STEP).unwrap().1);
+    let m = HopMotion { accel: 0.5, brake: 0.6, cruise: 32.5, len_m: 31_456. };
+    let run = run::of(1, Some(m), 1108., Some(run::Known { start: 0., end: 1., limits: &limits })).unwrap();
+    let at = |run: &run::Table, second: f64| run::sample(run, second / 1108.).unwrap() * m.len_m;
+    let gone = at(&run, 50.5) - at(&run, 33.2);
+    assert!((gone - 212.).abs() < 25., "{gone} m");
+    // It never goes back, stands at both ends, and is no faster than it can be.
+    let steps: Vec<_> = (0..1108).map(|s| at(&run, f64::from(s + 1)) - at(&run, f64::from(s))).collect();
+    assert!(steps.iter().all(|s| (0. ..200. / 3.6).contains(s)));
+    assert!(steps[0] < 1. && steps[1107] < 1., "{} {}", steps[0], steps[1107]);
+    // Of a long hop only the part round the picture is sent. What it does there hangs little on how much that is.
+    let n = limits.len() / 4;
+    let (part, end) = (Arc::new(limits[..=n].to_vec()), n as f64 / (limits.len() - 1) as f64);
+    let some = run::of(1, Some(m), 1108., Some(run::Known { start: 0., end, limits: &part })).unwrap();
+    for t in [20., 60., 120., 200.] {
+        let (whole, some) = (at(&run, t), at(&some, t));
+        assert!((whole - some).abs() < 40. + 0.08 * whole, "{whole} {some} after {t} s");
     }
 }
 
@@ -394,4 +511,22 @@ fn the_side_of_a_platform_is_the_one_the_map_gave_also_from_another_session() {
     for key in [id, session, platforms, ways] {
         ask(json!({"release":key}));
     }
+}
+
+#[test]
+fn the_tracks_after_a_line_know_their_tunnels() {
+    let at = |x| survey::Sample(7440000 + x, 46950000, 10000);
+    // (open for 49 m after the line, then a tunnel up to a buffer)
+    let g = Graph::index(vec![at(-4000), at(650), at(650), at(2000)], vec![(0, 0, 0), (1, survey::UNDER, 2)]).unwrap();
+    let line = [at(-4000).point(), at(0).point()];
+    let levels = g.beyond(&line).tunnel.unwrap();
+    let open = levels.iter().take_while(|&&l| l == 0).count();
+    assert!((5..=7).contains(&open), "{levels:?}");
+    assert!(levels[open..].iter().all(|&l| l == 1) && levels.len() > 12, "{levels:?}");
+    // From the other side the same metres of it are in the tunnel.
+    let back = g.beyond(&line).reversed();
+    let under = |l: &[u8]| l.iter().skip(1).filter(|&&l| l == 1).count();
+    assert_eq!(under(&back.tunnel.clone().unwrap()), under(&levels));
+    assert_eq!(back.pts.len(), levels.len());
+    assert_eq!((back.tunnel.as_ref().unwrap()[1], *back.tunnel.unwrap().last().unwrap()), (1, 0));
 }

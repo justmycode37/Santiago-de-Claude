@@ -11,7 +11,7 @@ One shared engine, and an app of its own for each platform around it.
 | `shared/` | What the apps share, written once |
 | `shared/map-glyphs.json` | The line drawings of the signs on the map, by name: the map's engine draws them |
 | `shared/map-overlays.json` | Transparent source for overlay feature queries on Android and web |
-| `shared/rail-tunnels.txt`, `shared/open-tracks.txt` | Switzerland's rail tunnels, and the tracks in the open right over one: the map's engine draws rides in tunnels by them |
+| `shared/rail-tunnels.txt`, `shared/open-tracks.txt` | Switzerland's rail tunnels, and the tracks in the open right over one: [one crate](../engine/rust/crates/tunnel/src/lib.rs) finds by them where rides and vehicles are in a tunnel, and how deep |
 | `shared/plan-flow.json` | Ordered planner events and permitted results for the three app adapters |
 | `shared/plan-privacy.json` | The same request origins, endpoints and public dispatch expectations for the three clients |
 | `shared/search-aliases.json` | Shared search synonyms and multilingual forms |

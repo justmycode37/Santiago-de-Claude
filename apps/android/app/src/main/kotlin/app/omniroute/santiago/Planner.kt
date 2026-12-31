@@ -96,6 +96,8 @@ internal sealed interface Panel {
         val fromPoint: StationPoint? = null,
         val toPoint: StationPoint? = null,
         val rides: List<StationTrain.Ride> = emptyList(),
+        /** The journey of the [rides]: which coach is best depends on all of it. */
+        val journey: Journey? = null,
         /** Drawn where the station has a layout only. */
         val journeyWalk: StationJourneyWalk? = null,
         /** The [rides] are of a private trip. */

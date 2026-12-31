@@ -80,6 +80,7 @@ impl Golden {
                     hop: self.hop(*hop),
                     length: *length,
                     is_live: *is_live,
+                    likely: None,
                 };
                 tracker.know(all.iter().map(near).collect(), *t);
             }
@@ -97,7 +98,8 @@ impl Golden {
                 let at = Place { lat: *lat, lon: *lon };
                 let (speed, course, speed_accuracy) = (*speed, *course, *speed_accuracy);
                 let fix = Fix { at, accuracy: *accuracy, time: *time, speed, course, speed_accuracy };
-                tracker.take(&fix, &Drawn { shown: shown.clone(), dot: *dot, ..Default::default() });
+                tracker
+                    .take(&fix, &Drawn { shown: shown.clone(), dot: *dot, stands: Some(vec![]), ..Default::default() });
                 if tracker.ride.is_none() {
                     *dot = Some(at);
                 }
