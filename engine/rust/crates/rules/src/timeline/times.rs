@@ -301,6 +301,23 @@ pub(super) struct Spot {
 
 impl Visit {
     pub(super) fn locate(self) -> Option<Spot> {
+        let (near, stay_s) = (self.stands_at(), self.stay_s);
+        // Since it changed, the journey may not lead to where they stand any more.
+        let spot = self.find().or_else(|| near.then(|| Spot { remaining: stay_s, ..Default::default() }))?;
+        Some(Spot { ask: spot.ask || near, ..spot })
+    }
+
+    /// They stand at the via, a place among several, and a new plan would start there.
+    fn stands_at(&self) -> bool {
+        let at = |v: &Via| v.point.as_ref().zip(self.here.as_ref()).is_some_and(|(a, b)| a.distance(b) < AT_VIA_KM);
+        self.asking.from_here
+            && !self.steps.is_empty()
+            && !self.station.starts_with("st:")
+            && (self.asking.among || self.vias.len() > 1)
+            && self.vias.len().checked_sub(self.n).and_then(|j| self.vias.get(j)).is_some_and(at)
+    }
+
+    fn find(self) -> Option<Spot> {
         let (i, stop) = if self.steps.first()?.anchors.is_some() {
             let (i, s, a) = self
                 .steps
@@ -372,12 +389,7 @@ impl Visit {
                     .is_some_and(|(a, b)| a.distance(b) >= far);
                 since.is_some() && self.steps[on].kind != Kind::Ride && (p > on || left)
             });
-        let place = !self.station.starts_with("st:");
-        let at = |v: &Via| v.point.as_ref().zip(self.here.as_ref()).is_some_and(|(a, b)| a.distance(b) < AT_VIA_KM);
-        let near = self.asking.from_here
-            && (self.asking.among || self.vias.len() > 1)
-            && self.vias.len().checked_sub(self.n).and_then(|j| self.vias.get(j)).is_some_and(at);
-        let ask = behind || place && (near || self.asking.on_board && since.is_some());
+        let ask = behind || self.asking.on_board && since.is_some() && !self.station.starts_with("st:");
         let host = self
             .about
             .as_ref()

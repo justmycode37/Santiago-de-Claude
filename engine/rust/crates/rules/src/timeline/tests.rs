@@ -257,6 +257,15 @@ fn they_are_asked_of_a_via_only_they_can_know_they_have_been_at() {
     assert_eq!(asked("", 40., 130, 2, here.clone())["ask"], false);
     assert_eq!(asked("", 0., 130, 2, none)["ask"], false);
     assert_eq!(asked("st:a", 0., 130, 2, here)["ask"], false);
+    // The journey has changed and leads to neither of them any more.
+    let left = |m: f64| {
+        let wish = |m: f64| json!({"place":{"id":"","point":at(m)},"stayS":600});
+        let q = json!({"now":130,"setOut":true,"legs":[foot(4, 100., 60.)],"vias":[wish(0.),wish(900.)],
+            "place":{"leg":0,"here":at(m)},"asking":{"fromHere":true}});
+        ask(json!({"itinerary":q}))["vias"][0]["ask"].clone()
+    };
+    assert_eq!(left(20.), true);
+    assert_eq!(left(40.), Value::Null);
 }
 
 fn end(title: &str, m: f64, id: &str) -> Value {
