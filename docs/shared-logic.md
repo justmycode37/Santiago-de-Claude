@@ -238,11 +238,11 @@ A new platform uploads the groups, supplies a palette and materials, interpolate
 
 ## The level map
 
-The [levels of a station on the map](../engine/rust/crates/rules/src/architecture/levels/mod.rs) are scene batch 131, asked and answered like the viewer: one JSON command, then a JSON header with packed data after it. Batch 132 cuts the edge of a floor into the land and takes packed numbers only. Nothing is kept between two questions. A host hands back `standing` and `state` as it got them and does not read them.
+The [levels of a station on the map](../engine/rust/crates/rules/src/architecture/levels/mod.rs) are scene batch 131, asked and answered like the viewer: one JSON command, then a JSON header with packed data after it. Batch 132 cuts the edge of a floor into the land and takes packed numbers only. Batches 133 to 135 say [what is seen](#what-is-seen-on-an-open-level) of the vehicles. Apart from those, nothing is kept between two questions. A host hands back `standing` and `state` as it got them and does not read them.
 
 | Command | Answer |
 | --- | --- |
-| `scene` | The floors one can look at, or `null`. For each its number, name, triangles, outline, the squares without the map's names and, with `flat`, a plan. For the station the signs with the zooms they are read at, the tracks, and the places whose height a host looks up |
+| `scene` | The floors one can look at, or `null`. For each its number, name, triangles, outline, the squares without the map's names and, with `flat`, a plan. For the station the signs with the zooms they are read at, `sight` for batch 133, and the places whose height a host looks up |
 | `sea` | How high the station's level 0 is, from the heights found at those places |
 | `near` | Whether to load the station under the map, keep the open one or change over |
 | `board` | The level of a platform or a stop |
@@ -251,7 +251,22 @@ The [levels of a station on the map](../engine/rust/crates/rules/src/architectur
 
 A corner has 16 bytes: x, y, z in 1/32 m, a tone, a normal and two texture coordinates. A picture of the masks has one byte for each cell of the grid: 128 at the edge, 127 more for 6 m inwards. `scale` turns the model's metres into those of the host's map. Android leaves them as they are and stretches them in its shader.
 
-A new platform uploads the triangles and masks, chooses a colour for each tone, draws the ground where the masks say so, writes the signs and looks up heights. It needs no geometry, sign placement, zoom limits or rule for changing floors. Which vehicles are seen on an open level is decided in Rust for Android (`railway`), and still in Swift and TypeScript on the iPhone and the website, which also cut and fade single coaches.
+A new platform uploads the triangles and masks, chooses a colour for each tone, draws the ground where the masks say so, writes the signs and looks up heights. It needs no geometry, sign placement, zoom limits or rule for changing floors.
+
+### What is seen on an open level
+
+[`sight.rs`](../engine/rust/crates/rules/src/architecture/levels/sight.rs) decides which vehicles are on the level that is looked at. A vehicle is on one level with all of it: that of the track most of its parts are on, or the one it is coming to under the ground. A tram or a bus has no track among the station's. In the tilted view its height tells the level, on the flat map its nearest stop does. A vehicle goes over from one level to the other in 0.45 s.
+
+Batch 133 takes a u32 with the length of `sight`, that text, zeros up to a multiple of four, and each floor's outline (picture `field` of the masks), lowest floor first. It returns a u32 number for the station. Rust keeps the last four stations. Batches 134 and 135 answer nothing for a number it no longer knows, and the host opens the station again.
+
+A level takes the station's number and the floor's index as u32, then nine f64: `kx`, `x0`, `ky`, `y0`, `sea`, `open`, and the eye's x, y and height. A place `(x, y)` lies at `(x0 + kx·x, y0 + ky·y)` in the station's metres, and all heights are above the sea. `open` says how far the host has opened the level, 0 to 1.
+
+| Batch | Input | Answer |
+| --- | --- | --- |
+| 134, vehicles | u32 flags (1: the view is tilted, with heights and an eye; 2: no level is looked at any more, the first one is closing), number of levels, number of vehicles. The levels, the one looked at first. For each vehicle u32 flags (1: followed or open, so its badge stays) and number of parts, f32 `on` and seconds since it was last asked about (below 0: never). For each part six f32 for its two ends and u32 flags (1: in a tunnel, 2: the bar a cabin hangs on) | All f32. For each vehicle `on`, how much of its badge is there, and where `on` is going (0 or 1). For each part the heights of both ends, how clear each end is, and how much of the part is there |
+| 135, places on the land | u32 flags (1: tilted) and number of places, one level, three f32 for each place | One byte each. 1: it has to go, because the land is open there or it stands between the eye and the level |
+
+A host hands `on` back in the next frame and draws another one while `on` has not arrived. A host that can cut single pixels at the rim uses `1 - on` for that, as the iPhone does. One that draws or drops whole coaches uses how much of the part is there, as the website does. On the flat map, and on Android in the open pit too, a coach is hidden when nothing of it is there, and the map's engine lets it fade.
 
 ## Remaining boundaries and release checks
 
