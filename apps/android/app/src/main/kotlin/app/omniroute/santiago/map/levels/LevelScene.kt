@@ -74,7 +74,7 @@ internal class LevelScene(
     val floors: List<LevelFloor>,
     /** All floors' triangles; null: this phone shows the flat plan. */
     val mesh: LevelMesh?,
-    val rails: LevelRails,
+    val sight: LevelSight,
     /** Where which platform is, and what else stops there, as the rules want it back. */
     private val standing: String,
 ) {
@@ -225,20 +225,9 @@ internal class LevelScene(
                 frame = StationFrame(model.origin.x, model.origin.y),
                 floors = floors,
                 mesh = mesh,
-                rails = LevelRails.build(model, solid, floors, boxOf(head.getJSONArray("floors").objects())),
+                sight = LevelSight(head.getString("sight"), floors.map { it.field.bytes }),
                 standing = head.getString("standing"),
             )
-        }
-
-        /** Round the floors themselves and their tracks: west, south, east, north. */
-        private fun boxOf(floors: List<JSONObject>): DoubleArray {
-            val lines = floors.flatMap { f ->
-                val plan = f.getJSONObject("plan")
-                val slabs = plan.getJSONArray("floors").objects().map { it.getJSONArray("rings").getJSONArray(0) }
-                slabs + plan.getJSONArray("rooms").lists() + plan.getJSONArray("tracks").lists()
-            }
-            val all = lines.flatMap { it.lists() }.map { it.xy() }
-            return doubleArrayOf(all.minOf { it.x }, all.minOf { it.y }, all.maxOf { it.x }, all.maxOf { it.y })
         }
 
         private fun signOf(s: JSONObject) =

@@ -221,71 +221,55 @@ class StationLevelsTest {
     }
 
     @Test
-    fun levelRailsShowsOnlyVehiclesOnChosenFloor() {
+    fun onlyTheVehiclesOfTheOpenLevelAreSeen() {
         val (model, solid) = fixtureModelAndSolid()
         val scene = LevelScene.build(model, solid)!!
-        val level0 = scene.floor(0.0)!!
-        val levelMinus1 = scene.floor(-1.0)!!
+        fun look(
+            level: Double,
+            vararg at: XY,
+            under: Boolean = false,
+            marked: Boolean = false,
+            tilted: Boolean = true,
+        ) =
+            ActiveLevelFilter(scene, scene.floor(level)!!, tilted).let { open ->
+                val cars = at.map { p ->
+                    val (rear, front) = listOf(XY(p.x - 1, p.y), XY(p.x + 1, p.y)).map(model::toLatLng)
+                    coord(rear.first, rear.second) to coord(front.first, front.second)
+                }
+                open.look(cars, at.map { under }, marked)!!
+            }
 
-        // A train standing right on Track 1 (local y = +22 m, level 0):
-        val (lat, lon) = model.toLatLng(XY(0.0, 22.0))
-        val coords = doubleArrayOf(lat, lon)
+        // A train on track 1, which is on the ground: whole on its own level, gone where the underpass is open.
+        val track = XY(0.0, 22.0)
+        val here = look(0.0, track)
+        assertTrue(here.standsHere)
+        assertEquals(1.0, here.badge, 0.0)
+        assertEquals(listOf(false) to listOf(true), here.hidden to here.clear)
+        val over = look(-1.0, track)
+        assertFalse(over.standsHere)
+        assertEquals(0.0, over.badge, 1e-3)
+        assertEquals(listOf(true) to listOf(false), over.hidden to over.clear)
+        // The badge of the one that is followed says where it is.
+        assertEquals(1.0, look(-1.0, track, marked = true).badge, 0.0)
 
-        val onLevel0 =
-            scene.rails.classify(
-                activeFloorId = 0.0,
-                activeZ = level0.z,
-                activeField = level0.field,
-                tilted = true,
-                mode = Mode.MODE_RAIL,
-                coordsLatLon = coords,
-                coordCount = 1,
-                onTunnel = false,
-            )
-        assertTrue("Surface train on level 0 must show when level 0 is open", onLevel0 is VehicleLevelSight.Show)
+        // A bus at the street forecourt.
+        val street = XY(-20.0, -40.0)
+        assertTrue(look(0.0, street).standsHere)
+        assertEquals(listOf(true), look(-1.0, street).hidden)
+        // One on a street beside the station is not in it, however far the picture of its floors reaches. Each coach of
+        // a train is there or not by itself.
+        val beside = look(-1.0, XY(0.0, 58.0))
+        assertEquals(1.0 to listOf(false), beside.badge to beside.hidden)
+        assertEquals(listOf(true, false), look(-1.0, track, XY(0.0, 58.0)).hidden)
+        assertEquals(listOf(false), look(-1.0, XY(1500.0, 2200.0)).hidden)
 
-        val onLevelMinus1 =
-            scene.rails.classify(
-                activeFloorId = -1.0,
-                activeZ = levelMinus1.z,
-                activeField = levelMinus1.field,
-                tilted = true,
-                mode = Mode.MODE_RAIL,
-                coordsLatLon = coords,
-                coordCount = 1,
-                onTunnel = false,
-            )
-        assertEquals(
-            "Surface train on level 0 must hide when underpass -1 is open",
-            VehicleLevelSight.Hide,
-            onLevelMinus1,
-        )
-
-        // A bus at the street forecourt must show on level 0 and hide on level -1.
-        val (busLat, busLon) = model.toLatLng(XY(-20.0, -40.0))
-        val busCoords = doubleArrayOf(busLat, busLon)
-        assertTrue(
-            scene.rails.classify(0.0, level0.z, level0.field, true, Mode.MODE_BUS, busCoords, 1, false)
-                is VehicleLevelSight.Show,
-        )
-        assertEquals(
-            VehicleLevelSight.Hide,
-            scene.rails.classify(-1.0, levelMinus1.z, levelMinus1.field, true, Mode.MODE_BUS, busCoords, 1, false),
-        )
-
-        // One on a street beside the station is not in it, however far the picture of its floors reaches.
-        val beside = model.toLatLng(XY(0.0, 58.0)).let { doubleArrayOf(it.first, it.second) }
-        assertEquals(
-            VehicleLevelSight.Outside,
-            scene.rails.classify(-1.0, levelMinus1.z, levelMinus1.field, true, Mode.MODE_BUS, beside, 1, false),
-        )
-
-        // A train 2 km away must stay Outside.
-        val farCoords = doubleArrayOf(model.origin.y + 0.02, model.origin.x + 0.02)
-        assertEquals(
-            VehicleLevelSight.Outside,
-            scene.rails.classify(-1.0, levelMinus1.z, levelMinus1.field, true, Mode.MODE_RAIL, farCoords, 1, false),
-        )
+        assertEquals(scene.floor(-1.0)!!.z, ActiveLevelFilter(scene, scene.floor(-1.0)!!, tilted = true).height, 0.0)
+        assertEquals(0.0, ActiveLevelFilter(scene, scene.floor(-1.0)!!, tilted = false).height, 0.0)
+        // The rules keep the last few stations: the one that is asked again is given to them anew.
+        repeat(5) {
+            LevelScene.build(model, solid)!!.sight.look(0, listOf(LevelCoach(track, track, false)), marked = false)
+        }
+        assertTrue(look(0.0, track).standsHere)
     }
 
     @Test
@@ -455,6 +439,25 @@ class StationLevelsTest {
             )
         assertEquals(-1.0, dBack.chosen!!, 1e-6)
         assertFalse(dBack.byHand)
+
+        // What the phone knows of the level counts more than the walk: at once if it is that of their place on the
+        // station's own ways, else once it has been said for a while. Another station's is of no use.
+        val sensing = LevelGuide()
+        val early =
+            FollowState(
+                journey = journey,
+                legIndex = 0,
+                position = coord(p0.first, p0.second),
+                bearing = null,
+                legProgress = 0.05f,
+            )
+        fun level(indoor: IndoorLevel?, nowS: Double) = sensing.update(scene, early, indoor, nowS).here!!
+        val upstairs = IndoorLevel(scene.key, 1.0, matched = false)
+        assertEquals(-1.0, level(null, 100.0), 0.0)
+        assertEquals(-1.0, level(upstairs.copy(station = "elsewhere", matched = true), 101.0), 0.0)
+        assertEquals(-1.0, level(upstairs, 102.0), 0.0)
+        assertEquals(1.0, level(upstairs, 104.5), 0.0)
+        assertEquals(0.0, level(IndoorLevel(scene.key, 0.0, matched = true), 105.0), 0.0)
 
         // What was looked at before the journey began does not hold its first step back.
         val fresh = LevelGuide()

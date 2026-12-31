@@ -8,7 +8,7 @@ pub(super) struct Way {
     pub line: Line,
     pub half: f64,
 }
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 pub(super) struct Grid {
     /// The middle of the first cell; metres from one to the next.
     pub low: Point,

@@ -1,7 +1,8 @@
 //! The levels of a station on a map: one of them at a time, open above, seen through the land. SC1/131 has a UTF-8
 //! command and returns a packet as the station viewer does (`viewer`): JSON, then packed numbers. `rim` (SC1/132) makes
-//! the cut through the land. A host draws what it gets; which floors there are, what is on them, what is written there
-//! and which of them is shown is decided here. Nothing is kept between two questions.
+//! the cut through the land, `sight` (SC1/133 to 135) says what is seen of the vehicles. A host draws what it gets;
+//! which floors there are, what is on them, what is written there and which of them is shown is decided here. Only
+//! `sight` keeps something between two questions.
 use super::*;
 use serde_json::json;
 use std::collections::HashMap;
@@ -12,6 +13,7 @@ mod outline;
 mod place;
 mod plan;
 pub(crate) mod rim;
+pub(crate) mod sight;
 mod signs;
 #[cfg(test)]
 mod tests;
@@ -158,11 +160,20 @@ impl Scene {
                 stops.push(&s.uic);
             }
         }
+        let standing = place::Standing::new(m, on);
+        let own = |(f, l): (&mesh::Floor, &&plan::Floor)| sight::Floor { id: l.id, z: f.z, top: f.top };
+        let sight = sight::Told {
+            grid: mesh.grid,
+            floors: mesh.floors.iter().zip(&levels).map(own).collect(),
+            rails,
+            onward,
+            others: standing.others.clone(),
+        };
         let header = json!({"key": s.key, "name": s.name, "street": s.street, "floors": floors, "grid": mesh.grid,
-            "signs": signs, "rails": rails, "onward": onward, "stops": stops,
+            "signs": signs, "stops": stops, "sight": serde_json::to_string(&sight).map_err(|e| e.to_string())?,
             // (the numbers of the signs are those of the model)
             "plain": s.levels.iter().all(|l| l.number() == l.id),
-            "standing": place::Standing::new(m, on).text()?,
+            "standing": standing.text()?,
             // What follows, one after the other, and how many there are of each: bytes, then four bytes each.
             "vertices": mesh.corners.0.len(), "indices": mesh.indices.len(), "ringed": rings.len() / 2,
             "tracks": tracks.len(), "doors": doors.len(), "masks": masks.len()});
