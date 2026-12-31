@@ -895,38 +895,26 @@ struct VehicleLayoutTests {
         #expect(abs(gone.0 - 150) < 2 && abs(gone.1 + 150) < 2, "\(gone)")
     }
 
-    /// Who is on the map is what the answers say, and one they leave out stays for two more.
-    @Test func oneAnAnswerLeavesOutStaysForTwoMore() throws {
-        let hop = VehicleHop(from: at(0), to: at(100), dep: 0, arr: 60, nextSeq: 1), layout = VehicleLayout()
-        var list = ["a", "b"].map { tram($0, hop) }
-        func answer(_ ids: [String], _ t: Double) -> VehicleLayout.Kept? {
-            let rows = ids.map { VehicleLayout.Known(id: $0, at: at(0), isKept: false) }
-            return layout.answer(scope: "map", time: t, clock: t, at: at(0), rows: rows)
+    /// Which ones an answer keeps is Rust's (vehicle_map/fleet.rs). Here: one that has gone does not come back with the list it was in, only with an answer.
+    @Test func oneThatHasGoneComesBackWithAnAnswerAlone() {
+        let list = [tram("a", VehicleHop(from: at(0), to: at(100), dep: 0, arr: 60, nextSeq: 1))]
+        let layout = VehicleLayout()
+        func answer(_ t: Double) -> VehicleLayout.Kept? {
+            layout.answer(scope: "map", time: t, clock: t, at: at(0), rows: [.init(id: "a", at: at(0), isKept: false)])
         }
-        #expect(answer(["a", "b"], 10)?.show == [0, 1])
+        #expect(answer(10)?.show == [0])
         layout.step(list, at: 10, clock: 10)
-        #expect(answer(["a"], 5) == nil, "an earlier one that took longer")
-        #expect(answer(["a"], 20)?.keep == ["b"])
-        #expect(answer(["a"], 30)?.keep == ["b"])
-        layout.step(list, at: 30, clock: 30)
-        #expect(layout.shown.count == 2)
-        #expect(answer(["a"], 40)?.keep == [])
-        list.removeLast()
-        // nothing is heard any more: it grows pale, and goes
-        layout.step(list, at: 80, clock: 80)
-        #expect(layout.mark("a")?.stale == false)
-        layout.step(list, at: 90, clock: 90)
-        #expect(layout.mark("a")?.stale == true)
-        layout.step(list, at: 161, clock: 161)
+        #expect(answer(5) == nil, "an earlier one that took longer")
+        layout.step(list, at: 131, clock: 131)
         #expect(layout.shown.isEmpty && layout.lost == ["a"])
-        layout.step(list.map { $0 }, at: 162, clock: 162)
-        #expect(layout.shown.isEmpty, "the list it was in does not bring it back")
-        #expect(answer(["a"], 170)?.show == [0])
-        layout.step(list.map { $0 }, at: 170, clock: 170)
+        layout.step(list.map { $0 }, at: 132, clock: 132)
+        #expect(layout.shown.isEmpty)
+        #expect(answer(140)?.show == [0])
+        layout.step(list.map { $0 }, at: 140, clock: 140)
         #expect(layout.shown.count == 1 && layout.lost.isEmpty)
         // one that is known of from elsewhere stays without any answer
         layout.held = ["a"]
-        layout.step(list.map { $0 }, at: 171, clock: 171)
+        layout.step(list.map { $0 }, at: 141, clock: 141)
         layout.step(list, at: 400, clock: 400)
         #expect(layout.shown.count == 1 && layout.lost.isEmpty)
     }

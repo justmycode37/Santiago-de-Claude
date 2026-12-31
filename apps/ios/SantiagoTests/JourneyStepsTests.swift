@@ -590,15 +590,7 @@ final class JourneyStepsTests: XCTestCase {
                 $0 == "\(leg.tripID)|\(leg.serviceDate)" ? [.init(seq: Int(leg.to.seq), arr: arr + s, dep: nil)] : []
             }
         }
-        func isNews(by s: Double, _ id: String) -> Bool {
-            l.isNews([.init(seq: Int(leg.to.seq), arr: arr + s, dep: nil)], of: id)
-        }
-        let id = "\(leg.tripID)|\(leg.serviceDate)"
-        XCTAssertTrue(isNews(by: 240, id))
-        XCTAssertFalse(isNews(by: 240, "another|\(leg.serviceDate)"), "not a vehicle of this journey")
         for s in [240.0, 300, 240] { correct(by: s) }
-        XCTAssertFalse(isNews(by: 240, id), "it is shown")
-        XCTAssertTrue(isNews(by: 300, id))
         XCTAssertEqual(l.rides[0].to.live(arrival: true), arr + 240)
         XCTAssertEqual(l.journey.saidChange(to: 1)?.spareS, spare - 240, "each time from what the engine said")
         XCTAssertEqual(l.rides[0].said?.alight.lateMin, 4)

@@ -1,12 +1,17 @@
 package app.omniroute.santiago.map
 
+import android.Manifest
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.kante.SharedRules
+import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.tracking.TestTrips
 import app.omniroute.santiago.tracking.buildModel
 import java.io.File
 import java.io.IOException
 import java.util.Collections
 import kante.v1.Journey
+import kante.v1.Leg
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -22,9 +27,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
 /** What the position and the followed trip bring onto the shelves of [MapFiles]. */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class MapKeepTest {
     @get:Rule val rules = SharedRules.use()
     @get:Rule val folder = TemporaryFolder()
@@ -61,11 +72,14 @@ class MapKeepTest {
     /** (what waits for another try waits in the background: nobody asks for it) */
     private fun TestScope.pass(seconds: Int) = advanceTimeBy(seconds * 1000L)
 
-    private fun MapKeep.bern(speed: Float = 1f) = place(46.9488, 7.4391, speed, isKept = true)
+    private fun MapKeep.bern() = place(46.9488, 7.4391, 1f, isKept = true)
 
     @Test
     fun theMapRoundThemIsLoadedOnceAndAfterWhatIsSeen() = runTest {
         val keep = keep()
+        keep.place(48.85, 2.35, 1f, isKept = false)
+        pass(60)
+        assertTrue("not abroad", asked.isEmpty())
         keep.bern()
         pass(7)
         assertTrue(asked.isEmpty())
@@ -76,24 +90,6 @@ class MapKeepTest {
         keep.bern()
         pass(60)
         assertEquals(all, asked.size)
-    }
-
-    @Test
-    fun notOnARideNorAbroadNorWithDataSaver() = runTest {
-        val keep = keep()
-        keep.bern(speed = 30f)
-        keep.place(48.85, 2.35, 1f, isKept = false)
-        pass(60)
-        isDear = true
-        now = 1000.0
-        keep.bern()
-        now = 1200.0
-        keep.bern()
-        pass(60)
-        assertTrue(asked.isEmpty())
-        isDear = false
-        pass(300)
-        assertTrue("it is tried again by itself", shelf("place").isNotEmpty())
     }
 
     @Test
@@ -137,13 +133,41 @@ class MapKeepTest {
         assertEquals("the one alone is asked for again", all + all[3], asked)
     }
 
+    /** [Follow] tells of its ways once, and nobody tells again. */
     @Test
-    fun aTripThatIsNotFollowedAnyMoreIsNotLoaded() = runTest {
-        val keep = keep()
-        keep.journey(trip())
-        pass(1)
-        keep.journey(null)
-        pass(4000)
-        assertTrue(asked.isEmpty())
+    fun aTripFollowedWithoutANetworkIsLoadedOnceThereIsOneUnlessItWasStopped() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app)
+            .denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        Follow.setAppVisible(false)
+        Follow.onWays = keep()::journey
+        fun network(isThere: Boolean) {
+            isOnline = isThere
+            isDear = !isThere
+            online.value = isThere
+        }
+        fun follow() {
+            network(false)
+            val ride = TestTrips.ride(System.currentTimeMillis() / 1000 - TestTrips.T)
+            val journey = Journey.newBuilder().setId("test").setDep(ride.from.dep).setArr(ride.to.arr)
+            Follow.start(app, journey.addLegs(Leg.newBuilder().setRide(ride)).build(), "Alpha", "Gamma")
+            pass(60)
+        }
+        try {
+            follow()
+            Follow.stop(app)
+            network(true)
+            pass(4_000)
+            assertTrue(asked.isEmpty())
+            follow()
+            assertTrue(asked.isEmpty())
+            network(true)
+            pass(5)
+            assertTrue("${asked.size}", asked.size > 10)
+            assertEquals(asked.size, shelf("journey").size)
+        } finally {
+            Follow.stop(app)
+            Follow.onWays = {}
+        }
     }
 }

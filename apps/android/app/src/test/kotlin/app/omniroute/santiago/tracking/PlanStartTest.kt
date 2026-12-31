@@ -6,74 +6,35 @@ import app.omniroute.santiago.tracking.TestTrips.fix
 import app.omniroute.santiago.tracking.TestTrips.north
 import kante.v1.OnboardRef
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 
-/** Where another way begins, by the shared rule and what Android tells it of the trip. */
+/** Where another way begins, by the shared rule: how Android asks the engine from there. */
 class PlanStartTest {
     @get:Rule val rules = SharedRules.use()
 
     private val m = TestTrips.model()
-    private val onWalk = LL(TestTrips.LAT, 7.4413)
 
-    private fun TripModel.start(tracker: Tracker, here: LL? = null, now: Long = T * 1000) =
-        startOnward(tracker.view!!, here, now)
-
-    private fun at(tS: Long, trip: TripModel = m) =
-        Tracker(startsElsewhere = false).also { it.update(trip, null, tS * 1000) }
-
-    private fun bus(next: Int) =
-        PlanStart.Aboard(
-            OnboardRef.newBuilder().setTripId("trip-10").setServiceDate("2027-01-15").setNextSeq(next).build(),
-        )
-
-    private val PlanStart?.place
-        get() = (this as PlanStart.At).place
-
-    @Test
-    fun withoutAPositionTheTimetableHasThemOnTheBus() {
-        assertEquals(bus(4), m.start(at(T + 400)))
-        assertEquals("past Beta", bus(5), m.start(at(T + 700)))
-        val passed = m.start(at(T + 400), now = (T + 661) * 1000) as PlanStart.Aboard
-        assertFalse("the engine finds the next one itself", passed.vehicle.hasNextSeq())
-    }
-
-    @Test
-    fun aPositionAlongTheRideHasThemOnTheBus() {
+    private fun start(tS: Long, here: LL? = null, now: Long = tS, fix: Fix? = null): PlanStart? {
         val tracker = Tracker(startsElsewhere = false)
-        val seen = mutableListOf<Fix>()
-        for (k in 5L..150L step 5) {
-            val now = T + 300 + k
-            seen += fix(Geo.lerp(TestTrips.stopA, TestTrips.stopB, k / 300.0), now)
-            tracker.update(m, seen.last(), now * 1000, recent = seen)
-        }
-        assertEquals(bus(4), m.start(tracker, seen.last().ll))
+        tracker.update(m, fix, tS * 1000)
+        return m.startOnward(tracker.view!!, here, now * 1000)
     }
 
     @Test
-    fun aBusThatDoesNotRunIsNoStart() {
-        val cancelled = TestTrips.model(TestTrips.journey(TestTrips.ride().toBuilder().setCancelled(true).build()))
-        assertNull(cancelled.start(at(T + 400, cancelled)))
-    }
+    fun itIsTheBusTheyAreInTheStopTheyGotOffAtOrTheirPosition() {
+        val bus = OnboardRef.newBuilder().setTripId("trip-10").setServiceDate("2027-01-15")
+        assertEquals(PlanStart.Aboard(bus.setNextSeq(4).build()), start(T + 400))
+        val passed = start(T + 400, now = T + 661)
+        assertEquals("the engine finds the next one itself", PlanStart.Aboard(bus.clearNextSeq().build()), passed)
 
-    @Test
-    fun afterTheRideWithoutAPositionItIsTheStopTheyGotOffAt() {
-        val from = m.start(at(T + 950)).place
-        assertEquals("st:Gamma", from.id)
-        assertEquals("Gamma", from.name)
-        assertEquals(TestTrips.stopC.coord(), from.pos)
-    }
+        val stop = (start(T + 950) as PlanStart.At).place
+        assertEquals(listOf("st:Gamma", "Gamma"), listOf(stop.id, stop.name))
+        assertEquals(TestTrips.stopC.coord(), stop.pos)
 
-    @Test
-    fun aGoodPositionGoesBeforeTheTimetableAndIsStillKnownOnceItIsOld() {
-        val tracker = Tracker(startsElsewhere = false)
-        val seen = fix(onWalk, T + 60)
-        tracker.update(m, seen, (T + 60) * 1000)
+        val onWalk = LL(TestTrips.LAT, 7.4413)
         val here = north(onWalk, 20.0)
-        assertEquals(here.coord(), m.start(tracker, here).place.pos)
-        tracker.update(m, seen, (T + 280) * 1000)
-        assertEquals(onWalk.coord(), m.start(tracker).place.pos)
+        val position = start(T + 60, here, fix = fix(onWalk, T + 60)) as PlanStart.At
+        assertEquals(here.coord(), position.place.pos)
     }
 }

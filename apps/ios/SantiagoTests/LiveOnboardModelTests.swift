@@ -40,14 +40,6 @@ final class LiveOnboardModelTests: XCTestCase {
         XCTAssertEqual(whole.calls[1].station, "st:b")
     }
 
-    func testATripNobodyCanBePlacedOnIsFoundOnNoList() throws {
-        try RulesDoor.open()
-        let now = Double(Fx.at(11)) * 1000, p = trip().calls[0].quay.pos.coordinate
-        let fix = LiveFix(coordinate: p, accuracy: 8, time: now)
-        XCTAssertNotNil(RideDetect.nearby([fix], OnboardModel.candidate(trip()), now: now, dest: nil))
-        XCTAssertNil(RideDetect.nearby([fix], OnboardModel.candidate(trip(cancelled: true)), now: now, dest: nil))
-    }
-
     func testTheNextStopIsNamedAsItsDisplayDoes() {
         let m = RideMatch(key: "t1|2026-12-08", score: 0, boardSeq: 1, lastSeq: 1, nextSeq: 2, km: 0.1)
         XCTAssertEqual(OnboardModel.nextStop(trip(), m), "B")

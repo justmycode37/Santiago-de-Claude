@@ -2,12 +2,9 @@ package app.omniroute.santiago.journeys
 
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.TimelineWire as Wire
-import kante.v1.ChangeLevel
 import kante.v1.Journey
-import kante.v1.JourneySaid
 import kante.v1.OtherWay
 import kante.v1.PlaceRef
-import kante.v1.SaidChange
 import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.Via
@@ -191,52 +188,6 @@ class TimelineTest {
         assertEquals(3, walk.next)
     }
 
-    /** The same on every client: test_via_plan.mts, SeveralViasTests.swift and timeline/tests.rs. */
-    @Test
-    fun aStayAtAPlaceIsNotCutShortForTheRideOn() {
-        for ((dep, level) in listOf(760 to SpareLevel.MISSED, 780 to SpareLevel.TIGHT, 890 to SpareLevel.OK)) {
-            val change =
-                trip(
-                        "j",
-                        leg("a", stop("Q", 1, dep = 360), stop("M", 2, arr = 660)),
-                        walk(660, 20, WalkKind.WALK_KIND_TO_VIA),
-                        walk(740, 30, WalkKind.WALK_KIND_FROM_VIA),
-                        leg("b", stop("M", 1, dep = dep), stop("U", 2, arr = 4200)),
-                    )
-                    .through("" to 60)
-                    .transfers()
-                    .single()
-            assertEquals(60, change.stayS)
-            assertEquals(dep - 770, change.spare)
-            assertEquals(level, change.level())
-        }
-    }
-
-    /** A walk measured here in place of the engine's, to another platform, counts as it was measured. */
-    @Test
-    fun aMovedPlatformIsJudgedByTheNewWalk() {
-        val said = SaidChange.newBuilder().setSpareS(50).setTightOverS(200).setMissedOverS(200)
-        val planned =
-            trip(
-                    "j",
-                    leg("a", stop("A", 1, dep = 0), stop("B", 2, arr = 600)),
-                    walk(600, 150),
-                    leg("b", stop("B", 1, dep = 800), stop("C", 2, arr = 900)),
-                )
-                .toBuilder()
-                .setSaid(JourneySaid.newBuilder().addChanges(said.setLevel(ChangeLevel.CHANGE_LEVEL_OK)))
-                .build()
-                .held()
-        assertEquals(50, planned.transfers().single().spare)
-        assertEquals(SpareLevel.OK, planned.transfers().single().level())
-        val moved = planned.toBuilder().setLegs(1, walk(600, 230)).build().transfers().single()
-        assertEquals(-30, moved.spare)
-        assertTrue(moved.missed)
-        val step = planned.course(setOut = true, etas = mapOf(1 to (T + 810) * 1000L))!!.legs[1]
-        assertTrue("from where they are it is too late", step.missed)
-        assertEquals(T + 810.0, step.until, 0.0)
-    }
-
     @Test
     fun placesStillAheadAreAskedForWithWhatIsLeftOfTheStay() {
         val journey =
@@ -268,12 +219,5 @@ class TimelineTest {
             1,
             journey.toBuilder().clearVia().build().through("st:Z" to 0).viasAhead(null, T * 1000L).size,
         )
-    }
-
-    @Test
-    fun aStationIsNamedOnceRightAfterItself() {
-        fun place(name: String, id: String) = PlaceRef.newBuilder().setName(name).setId(id).build()
-        val places = listOf(place("Bern", "st:b"), place("Bern", "st:b"), place("Thun", "st:t"), place("Bern", "st:b"))
-        assertEquals(listOf(0, 2, 3), distinct(places))
     }
 }

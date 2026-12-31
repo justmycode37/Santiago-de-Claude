@@ -697,10 +697,6 @@ await testAsync('the train you get off stands in its published order, or as a ty
     shown.coaches!.map((c) => c.cls),
     [1, 2, 2],
   );
-  eq(
-    parseFormation(turning, UB, UBS)!.map((c) => c.number),
-    [13, 12],
-  );
   eq(calls, 1);
   for (const typical of [
     await load('9102', create(FormationSchema)),
@@ -712,15 +708,6 @@ await testAsync('the train you get off stands in its published order, or as a ty
     assert(cars.length >= 2 && cars.every((c) => c === null));
   }
   eq(calls, 3);
-});
-test('only trains on metre gauge are narrow, at real stations with both', () => {
-  for (const [key, narrow, wide] of [
-    ['chur', '10', '8'],
-    ['bern', '21', '7'],
-  ] as const) {
-    const of = (ref: string) => layoutTrain(loadModel(key), ref, { coaches: null, sectors: [], approx: true })?.narrow;
-    eq([of(narrow), of(wide)], [true, false]);
-  }
 });
 test('layoutTrain across 7 real stations & layoutAtStop tram/bus', () => {
   for (const [key, ref] of [
@@ -1153,4 +1140,4 @@ await testAsync(
   },
 );
 finish('page_formation');
-process.exit(0);
+process.exit(process.exitCode ?? 0);

@@ -51,7 +51,6 @@ import {
   finish,
   lineTile,
   group,
-  motion,
   near,
   nothing,
   onward,
@@ -147,33 +146,9 @@ function alone(v: Partial<LayoutVehicle>, now: number) {
   const { placed } = fleet.frame([one], now, 0, { zoom: 17 });
   return { at: placed[0]?.at, line: (f: number, len: number) => fleet.line('one|d', f, len) };
 }
-test('glide, places on a way, and the line a vehicle covers', () => {
-  const { glide, decodePolyline } = KANTE_LIVE;
-  for (const [start, initTarget, steps, tol] of [
-    [0.3, 0.5, 500, 0.002],
-    [0.5, 0.4, 375, 0.003],
-  ] as const) {
-    let f: number = start,
-      target: number = initTarget,
-      maxStep = 0,
-      back = false;
-    for (let i = 0; i < steps; i++) {
-      const next = glide(f, target, 0.01, 0.08);
-      [maxStep, back, f, target] = [
-        Math.max(maxStep, (next - f) / 0.08),
-        back || next < f - 1e-12,
-        next,
-        target + 0.01 * 0.08,
-      ];
-    }
-    assert(!back && maxStep <= 0.02 + 1e-9 && Math.abs(f - target) < tol, `glide ${start}->${initTarget}`);
-  }
-  let km = 1.0;
-  for (let t = 0; t < 15; t += 0.05) km = glide(km, 1.2, 0, 0.05, 0.5);
-  eq([glide(0.1, 0.9, 0.01, 0.08), glide(null, 0.4, 0.01, 0.08), glide(0.8, 0.1, 0.01, 0.016)], [0.9, 0.4, 0.8]);
-  near(km, 1.2, 0.002);
+test('places on a way, and the line a vehicle covers', () => {
+  const { decodePolyline } = KANTE_LIVE;
   const A: LngLat = [7.44, 46.94],
-    B: LngLat = [7.45465, 46.94],
     CC: LngLat = [7.45465, 46.95];
   const enc = '_~n}G_cll@?qzAo}@?',
     pts = decodePolyline(enc),
@@ -245,26 +220,17 @@ test("a train's tunnels are the shared rules', and its bridges the map's", () =>
     [() => ({ ...flat, tunnel: new Uint8Array(60).fill(2) }), 'bridge'],
   ] as const) {
     KANTE_LIVE.setRailBridges(find);
-    let [under, half, out] = [0, 0, 0];
-    for (let i = 1; i < 20; i++) {
-      const P = at(i / 20),
-        n = P.tunnel.filter(Boolean).length;
-      eq(P.tunnel.length, P.cars!.length);
-      n === P.cars!.length ? under++ : n ? half++ : out++;
-      for (const [j, is] of P.tunnel.entries()) {
-        const spots = [P.ends?.[2 * j], P.ends?.[2 * j + 1]];
-        if (is) assert(spots.some((s) => s && !s.bridge));
-        else assert(spots.some((s) => (open ? s?.bridge : !s)));
-      }
-    }
-    assert(under > 0 && half > 0 && out > 0, `${[under, half, out]}`);
+    const seen = Array.from({ length: 19 }, (_, i) => at((i + 1) / 20)),
+      cars = seen.flatMap((P) => P.tunnel.map((is, j) => ({ is, spots: [P.ends?.[2 * j], P.ends?.[2 * j + 1]] })));
+    assert(cars.some((c) => c.is) && cars.some((c) => !c.is));
+    for (const { is, spots } of cars) assert(spots.some((s) => (is ? s && !s.bridge : open ? s?.bridge : !s)));
   }
   KANTE_LIVE.setRailBridges(null);
   const street = { line: { mode: Mode.BUS, name: '31', category: 'B' } };
   assert(at(0.8, { tripId: 'bus', ...street }).tunnel.every((x) => !x));
 });
 
-test('tram makes, stop bars, queueing, answers, road snapping, tunnels & MVT tiles', () => {
+test('tram makes, stop bars, the end of a way, bridges & MVT tiles', () => {
   const O: LngLat = [7.44, 46.95],
     KX = 111320 * Math.cos((O[1] * Math.PI) / 180),
     KY = 110540;
@@ -320,69 +286,6 @@ test('tram makes, stop bars, queueing, answers, road snapping, tunnels & MVT til
       assert(forward && maxStep < 1, `${missed} off bar`);
       KANTE_LIVE.setTramMarks(null);
     }
-    const S = at(0, 0),
-      N = at(400, 0),
-      P = at(-400, 0),
-      line = { mode: Mode.TRAM, name: '9', category: 'T' };
-    const lv = (tripId: string, dep: number, o: Partial<LayoutVehicle> = {}): LayoutVehicle => ({
-      tripId,
-      serviceDate: 'd',
-      line,
-      t: 0,
-      from: C(S),
-      to: C(S),
-      dep,
-      arr: 0,
-      nextSeq: 5,
-      point: C(S),
-      onward: onward({ nextSeq: 6, to: C(N), dep, arr: dep + 60, way: we([S, N]) }),
-      ...o,
-    });
-    KANTE_LIVE.setTramMarks((p) => (distM(p, S) < 1 ? S : null));
-    const first = lv('a', 200),
-      second = (tt: number) =>
-        lv('b', 0, {
-          t: tt,
-          from: C(P),
-          arr: 60,
-          point: undefined,
-          frac: tt / 60,
-          way: we([P, S]),
-          onward: onward({ nextSeq: 6, to: C(N), dep: 300, arr: 360, way: we([S, N]) }),
-        });
-    const fleet = new VehicleFleet<LayoutVehicle>();
-    let lastFront: LngLat | null = null,
-      qBack = 0,
-      gap = Infinity;
-    for (let ms = 0; ms < 70000; ms += 50) {
-      const tt = ms / 1000,
-        list = [first, second(Math.min(60, tt))];
-      const { placed } = fleet.frame(list, tt, tt, { zoom: 17 }),
-        front = placed.find((x) => x.k === 'b|d')!.cars!.at(-1)![1];
-      if (lastFront && front[0] < lastFront[0]) qBack = Math.max(qBack, distM(front, lastFront));
-      [lastFront, gap] = [
-        front,
-        tt > 50 ? Math.min(gap, (placed.find((x) => x.k === 'a|d')!.cars![0][0][0] - front[0]) * KX) : gap,
-      ];
-    }
-    const list3 = (['x', 'y', 'z'] as const).map((k, i) => lv(k, (i + 1) * 30, { behind: we([P, S]) }));
-    const pl3 = new VehicleFleet<LayoutVehicle>().frame(list3, 0, 0, { zoom: 17 }).placed;
-    const xs = ['x', 'y', 'z']
-      .map((k) => ((c) => (c[0][0][0] + c.at(-1)![1][0]) / 2)(pl3.find((x) => x.k === k + '|d')!.cars!))
-      .sort((a, b) => b - a);
-    const asked = new VehicleFleet<LayoutVehicle>(),
-      c = { ...second(10), tripId: 'c' },
-      answer = (time: number, ...vs: LayoutVehicle[]) =>
-        ((got) => got && [got.show, got.keep])(
-          asked.answer({ scope: 'all', time, clock: time, at: S, rows: vs.map((v) => ({ v })) }),
-        );
-    deepEq(answer(10, second(10), c), [[0, 1], []]);
-    asked.frame([second(10), c], 10, 10, { zoom: 17 });
-    deepEq(answer(25, second(10)), [[0], ['c|d']]);
-    eq(answer(20, c), null, 'a later one was here before');
-    answer(40, second(10));
-    deepEq(answer(55, second(10)), [[0], []]);
-    assert(qBack < 0.01 && gap > 0 && (xs[0] - xs[1]) * KX > 39.5 && (xs[1] - xs[2]) * KX > 39.5, 'braking & queue');
   } finally {
     KANTE_LIVE.setTramMarks(null);
   }

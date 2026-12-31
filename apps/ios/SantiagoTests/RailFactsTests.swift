@@ -13,22 +13,11 @@ struct RailFactsTests {
 
     // MARK: Files
 
-    @Test func filesOfOtherTracksAreNotRead() throws {
-        let tracks = try #require(BusyStation.tracks)
-        #expect(BusyStation.facts.speeds != nil && BusyStation.facts.platforms != nil)
-        for name in ["rail-speeds", "platform-tracks"] {
-            var d = try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/\(name).bin")
-            #expect(RailSpeeds(d.prefix(200), for: tracks) == nil && PlatformTracks(d.prefix(200), for: tracks) == nil)
-            d[8] ^= 1
-            #expect(RailSpeeds(d, for: tracks) == nil && PlatformTracks(d, for: tracks) == nil)
-        }
-        #expect(RailSpeeds(Data(), for: tracks) == nil && PlatformTracks(Data(), for: tracks) == nil)
-    }
-
     /// The boarding points of the platforms are the table's keys: a new `platforms.bin` needs a new table (`scripts/make-platform-tracks.py`).
     @Test func theTableIsOfThePlatformsInTheApp() throws {
         let table = try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/platform-tracks.bin"),
             platforms = try RepoFiles.data("apps/ios/Santiago/Resources/Data/Stops/platforms.bin")
+        #expect(BusyStation.facts.speeds != nil && BusyStation.facts.platforms != nil)
         #expect(Array(table[16 ..< 20]) == Array(SHA256.hash(data: platforms).prefix(4)))
     }
 

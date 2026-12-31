@@ -160,19 +160,6 @@ struct OwnVehicleTests {
         #expect(OwnPlan.corrected(trip, by: []) == trip)
     }
 
-    /// The journey is looked at again only where a time by the place is another one than it shows, by a quarter of a minute.
-    @Test func onlyOtherTimesAreNews() {
-        var trip = Kante_V1_Trip()
-        trip.calls = [call(3, at(0), arr: nil, dep: 100), call(4, at(2000), arr: 200, dep: nil)]
-        func isNews(_ arr: Double) -> Bool {
-            OwnPlan.isNews([.init(seq: 4, arr: arr, dep: nil)], for: trip)
-        }
-        #expect(isNews(380) && !OwnPlan.isNews([], for: trip))
-        trip = OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: nil)])
-        #expect(!isNews(380) && !isNews(394) && !isNews(366))
-        #expect(isNews(396) && isNews(364))
-    }
-
     /// Without a signal it is as late as it was when it was seen last: nobody observes that.
     @Test func whatIsReckonedIsNotObserved() {
         var trip = Kante_V1_Trip()

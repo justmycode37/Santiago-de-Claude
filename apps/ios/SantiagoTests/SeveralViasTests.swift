@@ -222,23 +222,6 @@ final class SeveralViasTests: XCTestCase {
         XCTAssertEqual(t.viaSpare(at: 3, now: 0)?.seconds, 60)
     }
 
-    /// The same on every client: test_via_plan.mts, TimelineTest.kt and timeline/tests.rs.
-    func testAStayAtAPlaceIsNotCutShortForTheRideOn() {
-        let there = [T.at(400, -1000), T.at(400, -1300)]
-        for (dep, level) in [(760.0, Spare.Level.missed), (780, .tight), (890, .ok)] {
-            let t = timeline(via("Café", T.at(400, -1300), stay: 60), [
-                walk(.access, [T.at(0, 0), q], 0, 300, to: stop(1, "q", 0, 0)),
-                T.ride("A", stop(1, "q", 0, 360), stop(2, "m", -1000, 660)),
-                walk(.toVia, there, 660, 20),
-                walk(.fromVia, there.reversed(), 740, 30, to: stop(1, "m", -1000, 0)),
-                T.ride("B", stop(1, "m", -1000, dep), stop(2, "u", -3000, 4200))
-            ])
-            let spare = t.viaSpare(at: 3, now: 0)
-            XCTAssertEqual(spare?.seconds, dep - 770)
-            XCTAssertEqual(spare?.level, level)
-        }
-    }
-
     func testAStationGoneThroughTwice() {
         let m = via("Markt", T.at(400, -1000), stay: 300, id: "m"), w = via(
             "Bern, Wankdorf",

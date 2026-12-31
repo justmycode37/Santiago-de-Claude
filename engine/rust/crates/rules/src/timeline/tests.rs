@@ -169,7 +169,6 @@ fn the_last_walk_after_a_stay_nobody_told_of_begins_when_the_engine_says() {
     }
 }
 
-/// The same on every client: test_via_plan.mts, SeveralViasTests.swift and TimelineTest.kt.
 #[test]
 fn a_stay_at_a_place_is_not_cut_short_for_the_ride_on() {
     for (dep, level) in [(760, "missed"), (780, "tight"), (890, "ok")] {
