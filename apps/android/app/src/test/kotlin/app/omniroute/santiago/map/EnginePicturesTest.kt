@@ -1,6 +1,5 @@
 package app.omniroute.santiago.map
 
-import app.omniroute.santiago.map.glass.GLASS_LAYER
 import app.omniroute.santiago.rendering.MapReplay
 import java.io.File
 import org.json.JSONObject
@@ -25,7 +24,7 @@ class EnginePicturesTest {
         ids.add(ids.indexOf(EnginePictures.GROUND_TOP) + 1, EnginePictures.ROUTE)
         val city = CityLayerPlace.of(ids.map { id -> CityLayerPlace.Entry(id, types[id] == "symbol") { true } })
         ids.add(ids.indexOf(checkNotNull(city.above)) + 1, CITY)
-        return ids + MapReplay.LAYER + EnginePictures.SIGNS + GLASS_LAYER
+        return ids + MapReplay.LAYER + EnginePictures.SIGNS
     }
 
     /** The hills' shading; an aerial picture has its own shadows and gets none. */
@@ -43,8 +42,8 @@ class EnginePicturesTest {
                 "$id in $theme",
                 order.indexOf(id) in 1 until signs,
             )
-            // The copy for a still map has no signs in it, and the glass has all of it under it.
-            assertEquals(listOf(MapReplay.LAYER, EnginePictures.SIGNS, GLASS_LAYER), order.takeLast(3))
+            // The copy for a still map has no signs in it.
+            assertEquals(listOf(MapReplay.LAYER, EnginePictures.SIGNS), order.takeLast(2))
         }
     }
 

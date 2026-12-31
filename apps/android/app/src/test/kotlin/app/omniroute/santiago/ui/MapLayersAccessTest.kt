@@ -101,7 +101,6 @@ class MapLayersAccessTest {
         model.settings.completeIntro()
         model.settings.chooseTheme("light")
         model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
-        model.settings.setLiquidGlass(false)
     }
 
     private fun mount(keyboard: Boolean = false, motion: Boolean = false) {

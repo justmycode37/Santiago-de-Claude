@@ -28,7 +28,6 @@ import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,7 +72,6 @@ import app.omniroute.santiago.board.BoardTagStyle
 import app.omniroute.santiago.board.KanteBoardDataSource
 import app.omniroute.santiago.board.LineBadge
 import app.omniroute.santiago.board.LiveDot
-import app.omniroute.santiago.board.boardPaletteFor
 import app.omniroute.santiago.board.formatSwissTime
 import app.omniroute.santiago.board.rememberBoardPalette
 import app.omniroute.santiago.journeys.departure
@@ -83,14 +81,7 @@ import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.live.backoffWithJitterMs
 import app.omniroute.santiago.live.networkAvailability
-import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.search.distanceLabel
-import app.omniroute.santiago.ui.GlassNightColors
-import app.omniroute.santiago.ui.LocalGlassLight
-import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
-import app.omniroute.santiago.ui.glass.GlassDayColors
-import app.omniroute.santiago.ui.glass.LiquidGlassTokens
-import app.omniroute.santiago.ui.glass.liquidGlassSurface
 import app.omniroute.santiago.ui.tr
 import java.io.IOException
 import kante.v1.BBox
@@ -364,56 +355,6 @@ internal fun nextStopEtaWakeMs(stopTimeSec: Long, nowSec: Long): Long? {
     return deltaSec * 1_000L + 25L
 }
 
-internal val VEHICLE_LIGHT_GLASS_SURFACE = GlassDayColors.Surface
-
-/**
- * High-contrast [BoardPalette] for opt-in Liquid Glass [VehicleExplorerCard] surfaces. Defaults to dark glass (`light =
- * false`); `light = true` pairs crisp navy ink (`#1A1D21`) and secondary `#3F434B` with luminous frosted inner cards so
- * text clears 4.5:1 and controls clear 3:1 across black, busy, and bright maps.
- */
-internal fun vehicleGlassPalette(light: Boolean = false): BoardPalette =
-    if (light) {
-        boardPaletteFor(isDark = false, hostSurface = Color.Transparent)
-            .copy(
-                card = Color(0x7AFFFFFF),
-                tonal = GlassDayColors.Ink.copy(alpha = 0x1A / 255f),
-                tonal2 = GlassDayColors.Hairline,
-                ink = GlassDayColors.Ink,
-                ink2 = GlassDayColors.InkSecondary,
-                ink3 = GlassDayColors.InkSecondary,
-                line = GlassDayColors.Ink.copy(alpha = 0x26 / 255f),
-                hair = GlassDayColors.Ink.copy(alpha = 0x24 / 255f),
-                navy = GlassDayColors.Navy,
-                accentInk = GlassDayColors.AccentInk,
-                you = GlassDayColors.You,
-                alert = GlassDayColors.Alert,
-                alertContainer = Color(0xE0F7EAEF),
-                warn = GlassDayColors.Warn,
-                warnTextOnTint = GlassDayColors.Warn,
-                warnContainer = Color(0xE0FFECE5),
-                ok = GlassDayColors.AccentInk,
-                okContainer = Color(0xD9E9EBF0),
-                live = GlassDayColors.Live,
-            )
-    } else {
-        boardPaletteFor(isDark = true, hostSurface = Color.Transparent)
-            .copy(
-                card = LiquidGlassTokens.Field,
-                tonal = Color(0x1AFFFFFF),
-                tonal2 = LiquidGlassTokens.Selected,
-                ink = LiquidGlassTokens.TextPrimary,
-                ink2 = Color(0xFFE2E7F0),
-                ink3 = Color(0xFFD2D9E5),
-                line = LiquidGlassTokens.FieldLine,
-                hair = LiquidGlassTokens.Separator,
-                accentInk = GlassNightColors.AccentText,
-                alert = GlassNightColors.AlertText,
-                warnTextOnTint = GlassNightColors.WarnText,
-                warnContainer = Color(0xD9452B25),
-                live = GlassNightColors.LiveText,
-            )
-    }
-
 /**
  * Place above the map, with its measured height included in SantiagoMap's top inset. The host owns the existing vehicle
  * stream. Only a selected trip needs an extra lookup.
@@ -433,13 +374,7 @@ fun VehicleExplorerCard(
     if (!state.active) return
     val owner = LocalLifecycleOwner.current
     val preview = LocalInspectionMode.current
-    val glass = LocalLiquidGlassEnabled.current
-    val glassLight = if (glass) LocalGlassLight.current else false
-    val basePalette = rememberBoardPalette()
-    val palette =
-        remember(glass, glassLight, basePalette) {
-            if (glass) vehicleGlassPalette(light = glassLight) else basePalette
-        }
+    val palette = rememberBoardPalette()
     val session = state.session
     val line = state.line
     val selection = state.selection
@@ -619,132 +554,110 @@ fun VehicleExplorerCard(
     val currentOnBoard by rememberUpdatedState(onBoard)
 
     val borderColor = if (palette.isDark) palette.tonal2 else palette.line
-    val outerScheme = MaterialTheme.colorScheme
-    val cardScheme =
-        remember(glass, glassLight, outerScheme) {
-            if (glass) {
-                outerScheme.copy(
-                    surface = if (glassLight) VEHICLE_LIGHT_GLASS_SURFACE else LiquidGlassTokens.CardSolid,
-                )
-            } else {
-                outerScheme
-            }
-        }
 
-    MaterialTheme(
-        colorScheme = cardScheme,
-        typography = MaterialTheme.typography,
-        shapes = MaterialTheme.shapes,
+    Surface(
+        modifier = modifier.testTag("vehicle-card"),
+        shape = RoundedCornerShape(22.dp),
+        color = palette.surface,
+        contentColor = palette.ink,
+        tonalElevation = 0.dp,
+        shadowElevation = if (palette.isDark) 10.dp else 6.dp,
+        border = BorderStroke(1.dp, borderColor),
     ) {
-        Surface(
-            modifier =
-                modifier
-                    .testTag("vehicle-card")
-                    .then(if (glass) Modifier.liquidGlassSurface(GlassKind.CARD, 22.dp) else Modifier),
-            shape = RoundedCornerShape(22.dp),
-            color = if (glass) Color.Transparent else palette.surface,
-            contentColor = palette.ink,
-            tonalElevation = 0.dp,
-            shadowElevation = if (glass) 0.dp else if (palette.isDark) 10.dp else 6.dp,
-            border = if (glass) null else BorderStroke(1.dp, borderColor),
-        ) {
-            BoxWithConstraints {
-                val cardMaxWidth = maxWidth
-                val largeFont = LocalDensity.current.fontScale >= 1.15f
-                val limit =
-                    when {
-                        maxHeight < 400.dp -> maxHeight * 0.52f
-                        largeFont -> 348.dp
-                        else -> 308.dp
-                    }
-                Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = limit).verticalScroll(rememberScrollState()),
-                ) {
-                    if (target != null && report != null) {
-                        val onShowLineAction =
-                            remember(state, target, report.position) {
-                                {
-                                    if (currentLine != null) {
-                                        state.back()
-                                    } else {
-                                        val v = report.position?.vehicle
-                                        val list = currentSource?.vehicles.orEmpty()
-                                        val all = if (v == null || list.any { it.key == target.key }) list else list + v
-                                        // After following at street zoom, also ask for the rest of the town.
-                                        val area =
-                                            lineSearchBox(
-                                                v?.location
-                                                    ?: target.station?.pos?.takeIf { it.usable() }
-                                                    ?: currentCenter,
-                                            )
-                                        state.explore(
-                                            target.line,
-                                            all,
-                                            area,
-                                            currentSource?.time ?: report.position?.time,
-                                        )
-                                    }
-                                    Unit
-                                }
-                            }
-                        val onOpenTripAction =
-                            remember(state, target.key) {
-                                {
-                                    state.close()
-                                    currentOnTrip(target.key.tripId, target.key.serviceDate)
-                                }
-                            }
-                        val onOpenBoardAction =
-                            remember(state) {
-                                { stationPlace: Place ->
-                                    state.close()
-                                    currentOnBoard(stationPlace)
-                                }
-                            }
-                        val onFollowAction = remember(state) { { state.beginFollowing() } }
-                        val onBackOrCloseAction =
-                            remember(state) {
-                                {
+        BoxWithConstraints {
+            val cardMaxWidth = maxWidth
+            val largeFont = LocalDensity.current.fontScale >= 1.15f
+            val limit =
+                when {
+                    maxHeight < 400.dp -> maxHeight * 0.52f
+                    largeFont -> 348.dp
+                    else -> 308.dp
+                }
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = limit).verticalScroll(rememberScrollState()),
+            ) {
+                if (target != null && report != null) {
+                    val onShowLineAction =
+                        remember(state, target, report.position) {
+                            {
+                                if (currentLine != null) {
                                     state.back()
-                                    Unit
+                                } else {
+                                    val v = report.position?.vehicle
+                                    val list = currentSource?.vehicles.orEmpty()
+                                    val all = if (v == null || list.any { it.key == target.key }) list else list + v
+                                    // After following at street zoom, also ask for the rest of the town.
+                                    val area =
+                                        lineSearchBox(
+                                            v?.location ?: target.station?.pos?.takeIf { it.usable() } ?: currentCenter,
+                                        )
+                                    state.explore(
+                                        target.line,
+                                        all,
+                                        area,
+                                        currentSource?.time ?: report.position?.time,
+                                    )
                                 }
+                                Unit
                             }
-                        val onRetryAction =
-                            remember(target.key) {
-                                {
-                                    attempt++
-                                    Unit
-                                }
+                        }
+                    val onOpenTripAction =
+                        remember(state, target.key) {
+                            {
+                                state.close()
+                                currentOnTrip(target.key.tripId, target.key.serviceDate)
                             }
+                        }
+                    val onOpenBoardAction =
+                        remember(state) {
+                            { stationPlace: Place ->
+                                state.close()
+                                currentOnBoard(stationPlace)
+                            }
+                        }
+                    val onFollowAction = remember(state) { { state.beginFollowing() } }
+                    val onBackOrCloseAction =
+                        remember(state) {
+                            {
+                                state.back()
+                                Unit
+                            }
+                        }
+                    val onRetryAction =
+                        remember(target.key) {
+                            {
+                                attempt++
+                                Unit
+                            }
+                        }
 
-                        FocusedVehicleSection(
-                            target = target,
-                            report = report,
-                            following = following,
-                            failed = failed,
-                            cardMaxWidth = cardMaxWidth,
-                            palette = palette,
-                            onFollow = onFollowAction,
-                            onClose = onBackOrCloseAction,
-                            onOpenBoard = onOpenBoardAction,
-                            onShowLine = onShowLineAction,
-                            onOpenTrip = onOpenTripAction,
-                            onRetry = onRetryAction,
-                        )
-                    } else if (line != null && peers != null) {
-                        val picks =
-                            remember(peers, center, bounds, userLocation) {
-                                vehicleChoices(peers.vehicles, center, bounds, userLocation)
-                            }
-                        LinePicker(
-                            line = line,
-                            peers = peers,
-                            picks = picks,
-                            palette = palette,
-                            follow = { state.follow(it, peers.time) },
-                            close = state::close,
-                        )
-                    }
+                    FocusedVehicleSection(
+                        target = target,
+                        report = report,
+                        following = following,
+                        failed = failed,
+                        cardMaxWidth = cardMaxWidth,
+                        palette = palette,
+                        onFollow = onFollowAction,
+                        onClose = onBackOrCloseAction,
+                        onOpenBoard = onOpenBoardAction,
+                        onShowLine = onShowLineAction,
+                        onOpenTrip = onOpenTripAction,
+                        onRetry = onRetryAction,
+                    )
+                } else if (line != null && peers != null) {
+                    val picks =
+                        remember(peers, center, bounds, userLocation) {
+                            vehicleChoices(peers.vehicles, center, bounds, userLocation)
+                        }
+                    LinePicker(
+                        line = line,
+                        peers = peers,
+                        picks = picks,
+                        palette = palette,
+                        follow = { state.follow(it, peers.time) },
+                        close = state::close,
+                    )
                 }
             }
         }

@@ -101,7 +101,6 @@ class BarKeyboardTest {
         model = Planner(activity.application)
         model.ready = true
         model.settings.completeIntro()
-        model.settings.setLiquidGlass(false)
     }
 
     @After

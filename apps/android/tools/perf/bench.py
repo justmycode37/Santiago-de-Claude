@@ -94,7 +94,6 @@ def _run_one_repeat(
     adb: Adb,
     ad: AgentDevice,
     out_dir: str,
-    glass_on: bool,
     uid: Optional[int],
 ) -> tuple[str, str]:
     """Capture one repeat of one scenario; returns (trace_path, sidecar_path)."""
@@ -258,7 +257,6 @@ def _run_one_repeat(
     sidecar = {
         "scenario": scenario,
         "repeat": repeat_idx,
-        "glass": "on" if glass_on else "off",
         "timestamp": dt.datetime.now().isoformat(timespec="seconds"),
         "wall_s": round(t_wall, 2),
         "host_gpu": gpu_summary,
@@ -268,7 +266,6 @@ def _run_one_repeat(
         },
         "proc_delta": _proc_delta(proc_before, proc_after, t_wall),
         "alarm_wakeups_delta": max(0, alarms_after - alarms_before),
-        "glass_logcat_tail": adb.recent_glass_logcat(15),
     }
     with open(sidecar_local, "w", encoding="utf-8") as fh:
         json.dump(sidecar, fh, indent=2)
@@ -282,7 +279,6 @@ def capture_scenario_under_lock(
     adb: Adb,
     ad: AgentDevice,
     out_dir: str,
-    glass_on: bool,
     prepare_map: bool = True,
 ) -> list[tuple[str, str]]:
     """Capture repeats of one scenario (called while holding heavy.py lock)."""
@@ -294,7 +290,6 @@ def capture_scenario_under_lock(
         time.sleep(2.0)
         want_vehicles = scenario != "rest-quiet"
         ad.configure_app(
-            glass=glass_on,
             bottom_bar=True,
             live_vehicles=want_vehicles,
             ensure_3d=(scenario == "rest-tilted"),
@@ -322,7 +317,7 @@ def capture_scenario_under_lock(
     try:
         for idx in indices:
             print(f"  [capture] {scenario} repeat {idx} ...", flush=True)
-            pair = _run_one_repeat(scenario, idx, adb, ad, out_dir, glass_on, uid)
+            pair = _run_one_repeat(scenario, idx, adb, ad, out_dir, uid)
             captured.append(pair)
             time.sleep(1.5)
     finally:
@@ -377,7 +372,7 @@ def fmt_cell(m: dict[str, Any], key: str, digits: int = 1) -> str:
 
 def format_summary_table(label: str, data: dict[str, Any]) -> str:
     lines = [
-        f"=== Santiago Benchmark: {label} (apk={data.get('apk_version')}, glass={data.get('glass')}, repeats={data.get('repeats')}) ===",
+        f"=== Santiago Benchmark: {label} (apk={data.get('apk_version')}, repeats={data.get('repeats')}) ===",
         "Note: host_gpu% is a rough host nvidia-smi sample, NOT guest GPU time.",
         "",
     ]
@@ -423,10 +418,8 @@ def format_summary_table(label: str, data: dict[str, Any]) -> str:
             extra = f"1stMap={fmt_cell(m, 'first_map_frame_ms', 0)}ms 5s={fmt_cell(m, 'first_5s_cpu_ms', 0)}ms"
         elif sc_name == "background":
             extra = f"wk={fmt_cell(m, 'bg_waking_events', 0)} sw={fmt_cell(m, 'bg_sched_switches', 0)}"
-        elif sc_name in ("rest-vehicles", "rest-tilted", "rest-quiet"):
-            extra = f"mapF={fmt_cell(m, 'map_frames', 0)} gls={fmt_cell(m, 'glass_slices', 0)}"
         else:
-            extra = f"mapF={fmt_cell(m, 'map_frames', 0)} gls={fmt_cell(m, 'glass_slices', 0)}"
+            extra = f"mapF={fmt_cell(m, 'map_frames', 0)}"
 
         vals = [
             sc_name,
@@ -493,8 +486,6 @@ def run_ab_mode(args: argparse.Namespace, scenarios: list[str]) -> None:
                     lbl,
                     "--results-dir",
                     args.results_dir,
-                    "--glass",
-                    args.glass,
                     "--only",
                     sc,
                     "--repeat-index",
@@ -516,7 +507,6 @@ def run_ab_mode(args: argparse.Namespace, scenarios: list[str]) -> None:
         meta = {
             "apk_path": apk,
             "apk_version": os.path.basename(apk),
-            "glass": args.glass,
             "repeats": args.repeat,
             "serial": args.serial,
             "ab_mode": True,
@@ -533,7 +523,6 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--apk", help="APK path to install first via adb install -r")
     ap.add_argument("--label", help="Result label (writes to <results-dir>/<label>/)")
-    ap.add_argument("--glass", choices=["on", "off"], default="on")
     ap.add_argument("--only", help="Comma-separated scenario names (default: all 9)")
     ap.add_argument("--repeat", type=int, default=3, help="Repeats per scenario (default: 3)")
     ap.add_argument("--serial", default=DEFAULT_SERIAL, help=f"Emulator serial (default: {DEFAULT_SERIAL})")
@@ -594,7 +583,7 @@ def main() -> None:
         ordered = {s: existing_scenarios[s] for s in ALL_SCENARIOS if s in existing_scenarios}
         meta = {
             k: existing.get(k)
-            for k in ("apk_path", "apk_version", "apk_code", "glass", "repeats", "serial", "display_hz")
+            for k in ("apk_path", "apk_version", "apk_code", "repeats", "serial", "display_hz")
             if k in existing
         }
         data = write_results(out_dir, args.label, meta, ordered)
@@ -605,7 +594,6 @@ def main() -> None:
         sys.exit("--agent-device is required (path from device_open, or set SANTIAGO_AGENT_DEVICE)")
 
     os.makedirs(out_dir, exist_ok=True)
-    glass_on = args.glass == "on"
 
     # Child capture-only path (running inside heavy.py lock for one scenario)
     if args.capture_only:
@@ -622,7 +610,6 @@ def main() -> None:
             adb=adb,
             ad=ad,
             out_dir=out_dir,
-            glass_on=glass_on,
             prepare_map=args.prepare_map,
         )
         return
@@ -645,7 +632,6 @@ def main() -> None:
         "apk_path": args.apk,
         "apk_version": pkg.get("versionName"),
         "apk_code": pkg.get("versionCode"),
-        "glass": args.glass,
         "repeats": args.repeat,
         "serial": args.serial,
         "display_hz": hz,
@@ -653,7 +639,7 @@ def main() -> None:
 
     for idx_s, sc in enumerate(scenarios):
         print(
-            f"\n=== Scenario {idx_s + 1}/{len(scenarios)}: {sc} (glass={args.glass}, repeats={args.repeat}) ===",
+            f"\n=== Scenario {idx_s + 1}/{len(scenarios)}: {sc} (repeats={args.repeat}) ===",
             flush=True,
         )
         cmd = [
@@ -665,8 +651,6 @@ def main() -> None:
             args.label,
             "--results-dir",
             args.results_dir,
-            "--glass",
-            args.glass,
             "--only",
             sc,
             "--repeat",

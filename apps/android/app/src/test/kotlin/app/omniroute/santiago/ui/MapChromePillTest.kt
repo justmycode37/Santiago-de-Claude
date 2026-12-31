@@ -17,7 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** Pure logic behind the journey progress pill and the corner menu's Saved/glass handling. */
+/** Pure logic behind the journey progress pill and the corner menu's Saved handling. */
 class MapChromePillTest {
     @get:Rule val rules = SharedRules.use()
 
@@ -119,37 +119,16 @@ class MapChromePillTest {
     }
 
     @Test
-    fun glassNeverUsesTheMultiRegionFanOut() {
+    fun aMenuTooTallForTheFanOutBecomesOneCard() {
         // Six entries fit the fan-out on a tall screen...
         assertEquals(
             CornerMenuLayoutMode.FanOut,
             cornerMenuLayoutMode(availableHeight = 400.dp, availableWidth = 400.dp, slotCount = 6, fontScale = 1f),
         )
-        // ...but need a scrolling single card when short...
+        // ...but need a scrolling single card when short.
         assertEquals(
             CornerMenuLayoutMode.CompactBelow,
             cornerMenuLayoutMode(availableHeight = 360.dp, availableWidth = 400.dp, slotCount = 6, fontScale = 1f),
-        )
-        // ...and with glass on it always uses the one-card layout (one GL region, not twelve).
-        assertEquals(
-            CornerMenuLayoutMode.CompactBelow,
-            cornerMenuLayoutMode(
-                availableHeight = 800.dp,
-                availableWidth = 400.dp,
-                slotCount = 6,
-                fontScale = 1f,
-                glass = true,
-            ),
-        )
-        assertEquals(
-            CornerMenuLayoutMode.CompactBeside,
-            cornerMenuLayoutMode(
-                availableHeight = 120.dp,
-                availableWidth = 400.dp,
-                slotCount = 6,
-                fontScale = 1f,
-                glass = true,
-            ),
         )
     }
 

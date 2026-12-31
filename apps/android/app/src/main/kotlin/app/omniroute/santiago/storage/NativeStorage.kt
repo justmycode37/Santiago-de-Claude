@@ -3,9 +3,6 @@ package app.omniroute.santiago.storage
 import android.content.Context
 import org.json.JSONObject
 
-internal const val NATIVE_LIQUID_GLASS_KEY = "native:liquid-glass"
-internal const val NATIVE_GLASS_APPEARANCE_KEY = "native:glass-appearance"
-
 private val storageKeys =
     setOf(
         "saved-places-v1",
@@ -20,8 +17,6 @@ private val storageKeys =
         "mapView",
         "timeMode",
         "eventsOn",
-        NATIVE_LIQUID_GLASS_KEY,
-        NATIVE_GLASS_APPEARANCE_KEY,
     )
 
 /** Settings and the saved library. Fares, hikes and sports have their own stores. */

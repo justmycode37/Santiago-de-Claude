@@ -91,24 +91,11 @@ class FluidNavigationTest {
     }
 
     private fun mountSantiago(
-        glass: Boolean,
         dark: Boolean = false,
         rtl: Boolean = false,
     ) {
         ui.mainClock.autoAdvance = true
         model.settings.chooseTheme(if (dark) "dark" else "light")
-        model.settings.setLiquidGlass(glass)
-        assertFalse("Default glass appearance must keep normal motion", model.settings.glassAppearance.calm)
-        if (glass) {
-            assertFalse(
-                "Robolectric test environment must not suppress Liquid Glass via high contrast",
-                readSystemHighContrast(host.get()),
-            )
-            assertTrue(
-                "Liquid Glass policy must effectively enable glass",
-                LiquidGlassPolicy(highContrastActive = false).effectiveEnabled(model.settings.liquidGlass),
-            )
-        }
 
         host.get().setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -240,7 +227,7 @@ class FluidNavigationTest {
 
     @Test
     fun satelliteIconSlideIntoMapsThenUpOpensLayersAndOutsideTapDismisses() {
-        mountSantiago(glass = true)
+        mountSantiago()
 
         assertNull(model.panel)
         assertFalse(model.satellite)
@@ -264,12 +251,12 @@ class FluidNavigationTest {
         assertFalse("Lifting after slide-to-layers must not flip satellite state", model.satellite)
         ui.onAllNodesWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).assertCountEquals(1)
 
-        assertLayersOpenAndDismissesCleanly("fluid_nav_sat_to_layers_glass_on")
+        assertLayersOpenAndDismissesCleanly("fluid_nav_sat_to_layers")
     }
 
     @Test
     fun partiallyRevealedSettingsReversedThroughMapsAndLiftedToLayersStaysOpen() {
-        mountSantiago(glass = true)
+        mountSantiago()
 
         val root = rootViewport(ui)
         val initialSettingsCenter = tabBounds("Settings").center
@@ -323,24 +310,8 @@ class FluidNavigationTest {
     }
 
     @Test
-    fun satelliteIconSlideToLayersWorksWithGlassOff() {
-        mountSantiago(glass = false)
-
-        val satIconCenter =
-            ui.onNodeWithTag(BAR_SATELLITE_ICON_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
-        val mapsCenter = tabBounds("Maps").center
-
-        press(satIconCenter)
-        glide(mapsCenter, steps = 10)
-        glide(mapsCenter + Offset(0f, -76f), steps = 12)
-        lift()
-
-        assertLayersOpenAndDismissesCleanly("fluid_nav_sat_to_layers_glass_off")
-    }
-
-    @Test
     fun rtlEdgeReversalFromPartiallyRevealedSettingsOpensLayersAndHidesSettingsSemantics() {
-        mountSantiago(glass = true, rtl = true)
+        mountSantiago(rtl = true)
 
         val satCenter = tabBounds("Satellite").center
         val mapsCenter = tabBounds("Maps").center

@@ -277,10 +277,6 @@ class Adb:
         self.run("pull", remote_path, local_path, timeout=120.0, check=True)
         self.shell("rm", "-f", remote_path)
 
-    def recent_glass_logcat(self, tail: int = 80) -> list[str]:
-        out = self.shell("logcat", "-d", "-t", str(tail), "-s", "GlassLayer", "GlassRenderer")
-        return [l.strip() for l in out.splitlines() if l.strip() and not l.startswith("---------")]
-
 
 class HostGpuSampler:
     """Rough host GPU utilisation sampler via nvidia-smi (not guest GPU time)."""
@@ -535,12 +531,11 @@ class AgentDevice:
 
     def configure_app(
         self,
-        glass: Optional[bool] = None,
         bottom_bar: Optional[bool] = None,
         live_vehicles: Optional[bool] = None,
         ensure_3d: bool = False,
     ) -> dict[str, Any]:
-        """Ensure Liquid Glass, Bottom map bar, Live vehicles, and optional 3D layers match desired states."""
+        """Ensure Bottom map bar, Live vehicles, and optional 3D layers match desired states."""
         # Fast check: see if bottom bar is already present on map
         cur_snap = self.ensure_on_map()
         has_bar = (
@@ -550,40 +545,7 @@ class AgentDevice:
         need_bar_change = bottom_bar is not None and (has_bar != bottom_bar)
 
         snap = self.open_settings()
-        # 1. Liquid Glass
-        if glass is not None:
-            app_node = self.find_node(snap, "Liquid Glass")
-            if app_node is None:
-                jmp = self.find_node(snap, "Jump to section")
-                if jmp:
-                    self.press_ref(jmp["ref"], settle=False)
-                    snap = self.snapshot()
-                    pp = self.find_node(snap, "Personal preferences")
-                    if pp:
-                        self.press_ref(self.parent_or_self(snap, pp)["ref"], settle=False)
-                        snap = self.snapshot()
-                app_node = self.find_node(snap, "Liquid Glass")
-            if app_node is not None:
-                is_on = "off" not in (app_node.get("label") or "").lower()
-                if is_on != glass:
-                    btn = self.parent_or_self(snap, app_node)
-                    self.press_ref(btn["ref"], settle=False)
-                    esnap = self.snapshot()
-                    sw = self.find_node(esnap, "Liquid Glass")
-                    if sw is not None:
-                        sw_parent = self.parent_or_self(esnap, sw)
-                        if bool(sw_parent.get("checked")) != glass:
-                            self.press_ref(sw_parent["ref"], settle=False)
-                    esnap = self.snapshot()
-                    done = self.find_node(esnap, "Done", exact=True)
-                    if done:
-                        self.press_ref(done["ref"], settle=False)
-                    else:
-                        self.back(settle=False)
-                        time.sleep(0.8)
-                    snap = self.snapshot()
-
-        # 2. Bottom map bar, Live vehicles, and 3D buildings/stations (only navigate if needed)
+        # Bottom map bar, Live vehicles, and 3D buildings/stations (only navigate if needed)
         if need_bar_change or ensure_3d or (live_vehicles is not None and not has_bar):
             jmp = self.find_node(snap, "Jump to section")
             if jmp:

@@ -240,14 +240,6 @@ class BarGestureTrackerTest {
         assertEquals(0.6f, settingsRevealDuringPull(0.6f, 1f, 1f), 0.001f)
     }
 
-    @Test
-    fun rubberBandOnlyCountsTravelPastWhereTheFingerLanded() {
-        assertEquals(-12f, barOutwardOvershoot(-42f, -30f), 0.001f)
-        assertEquals(0f, barOutwardOvershoot(-10f, -30f), 0.001f)
-        assertEquals(12f, barOutwardOvershoot(42f, 30f), 0.001f)
-        assertEquals(-20f, barOutwardOvershoot(-20f, 0f), 0.001f)
-    }
-
     // ------------------------------------------------------------------ motion
 
     private class TestFrameClock(private val periodMs: Long) : MonotonicFrameClock {
@@ -389,11 +381,11 @@ class BarGestureTrackerTest {
 
         val cursor = BarCursorState(initialPosition = 2f)
         cursor.grab(1f, reducedMotion = false, scope = scope)
-        cursor.dragTo(1.1f, 0L)
+        cursor.dragTo(1.1f)
         assertEquals("Finger travel counts at once, the gap does not", 2f, cursor.position, 0.11f)
         step(500L)
         assertEquals(1.1f, cursor.position, 0.001f)
-        cursor.dragTo(1.4f, 0L)
+        cursor.dragTo(1.4f)
         assertEquals(1.4f, cursor.position, 0.001f)
     }
 
@@ -420,37 +412,14 @@ class BarGestureTrackerTest {
     }
 
     @Test
-    fun cursorFlingArrivesWithoutLeavingTheBarAndKeepsFreshSpeed() = motionTest { scope ->
+    fun cursorArrivesFromWhereItWasLetGoWithoutLeavingTheBar() = motionTest { scope ->
         val cursor = BarCursorState(initialPosition = 1f)
-        cursor.dragTo(1.6f, 100_000_000L)
-        cursor.dragTo(1.9f, 116_000_000L)
-        cursor.settleTo(2f, reducedMotion = false, scope = scope, useSpring = true, releaseTimeNanos = 118_000_000L)
+        cursor.dragTo(1.9f)
+        cursor.settleTo(2f, reducedMotion = false, scope = scope)
         repeat(60) {
             step(16L)
             assertTrue("${cursor.position}", cursor.position in 1.89f..2f)
         }
         assertEquals(2f, cursor.position, 0f)
-
-        // Speed away from the target still carries before turning around.
-        cursor.snap(0f)
-        cursor.dragTo(0.8f, 200_000_000L)
-        cursor.dragTo(1.2f, 232_000_000L)
-        cursor.settleTo(1f, reducedMotion = false, scope = scope, useSpring = true, releaseTimeNanos = 240_000_000L)
-        step(48L)
-        assertTrue("${cursor.position}", cursor.position > 1.2f)
-        step(1600L)
-        assertEquals(1f, cursor.position, 0f)
-    }
-
-    @Test
-    fun opaqueRevealIsContinuousForTheBarMaterial() {
-        val peek = SettingsPeekState()
-        assertEquals(0f, barOpaqueReveal(overSheet = false, settingsOpen = false, peekState = peek), 0f)
-        peek.preview(0.03f, settingsOpen = false)
-        assertEquals(0.03f, barOpaqueReveal(overSheet = false, settingsOpen = false, peekState = peek), 0.0001f)
-        // Committing Settings does not step ahead of the page that is still sliding in.
-        assertEquals(0.03f, barOpaqueReveal(overSheet = false, settingsOpen = true, peekState = peek), 0.0001f)
-        assertEquals(1f, barOpaqueReveal(overSheet = true, settingsOpen = false, peekState = peek), 0f)
-        assertEquals(1f, barOpaqueReveal(overSheet = false, settingsOpen = true, peekState = null), 0f)
     }
 }

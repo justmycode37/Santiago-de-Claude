@@ -13,8 +13,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -183,17 +181,14 @@ private fun modeTileColor(mode: String, colors: SantiagoColors): Color =
 
 private val SettingsListBottomPadding = 28.dp
 
-/** Empty space above the Dev switch row's icon and text: 2dp card padding plus 10dp row padding. */
-private val DevCardBlankTop = 12.dp
-
 internal const val SETTINGS_SECTION_NAV_TAG = "settings-section-nav-button"
 
 internal fun addonAboutTag(id: String): String = "addon-about-$id"
 
 internal const val SETTINGS_RESET_DIALOG_TEXT =
-    "This resets preferences, theme, Half Fare Travelcard, event filters, map layers and Dev settings (including Liquid Glass). Your saved places, journeys, search history, language and add-ons stay on this device."
+    "This resets preferences, theme, Half Fare Travelcard, event filters and map layers. Your saved places, journeys, search history, language and add-ons stay on this device."
 internal const val SETTINGS_RESET_FOOTNOTE_TEXT =
-    "Resets preferences, Half Fare, event filters, map layers and Dev settings. Saved places, journeys, search history, language and add-ons stay."
+    "Resets preferences, Half Fare, event filters and map layers. Saved places, journeys, search history, language and add-ons stay."
 internal const val SETTINGS_ALTERNATIVE_BAR_DETAIL =
     "Drag to switch Satellite, Maps or Settings. For layers, tap the pin, or slide to Maps then swipe up."
 
@@ -211,7 +206,6 @@ internal val settingsSectionTargets: List<SettingsSectionTarget> =
         SettingsSectionTarget("modes-head", "Transport types"),
         SettingsSectionTarget("map-head", "Map and display"),
         SettingsSectionTarget("about-head", "About"),
-        SettingsSectionTarget("dev-head", "Dev"),
     )
 
 internal fun settingsListItemKeys(
@@ -251,10 +245,6 @@ internal fun settingsListItemKeys(
                 add("about-head")
                 add("about-group")
             }
-            "dev-head" -> {
-                add("dev-head")
-                add("dev-group")
-            }
         }
     }
     if (hasMapSection) {
@@ -288,55 +278,14 @@ internal fun settingsBottomClearance(alternativeSettings: Boolean): Dp =
         SettingsListBottomPadding
     }
 
-/**
- * Extra downward scroll (px) needed so a trailing section card sits above [afterContentPadding]. A card too tall for
- * that space stops once its top edge is [blankTop] px above the content start, so only empty padding scrolls away and
- * never the first row's icon or text.
- */
-internal fun trailingSectionOverflowPx(
-    contentOffset: Int,
-    contentSize: Int,
-    viewportEndOffset: Int,
-    afterContentPadding: Int,
-    blankTop: Int = 0,
-): Int {
-    val safeBottom = viewportEndOffset - afterContentPadding
-    val overflow = (contentOffset + contentSize) - safeBottom
-    if (overflow <= 0) return 0
-    return overflow.coerceAtMost((contentOffset + blankTop).coerceAtLeast(0))
-}
-
 internal suspend fun jumpToSettingsSection(
     listState: LazyListState,
     itemKeys: List<String>,
     targetKey: String,
     reducedMotion: Boolean,
-    devCardBlankTopPx: Int,
 ) {
-    suspend fun scrollTo(index: Int) {
-        if (reducedMotion) listState.scrollToItem(index) else listState.animateScrollToItem(index)
-    }
-
     val index = resolveSettingsSectionIndex(itemKeys, targetKey) ?: return
-    scrollTo(index)
-    // Dev is the last jump target, but the reset footer follows its card, so match by key, not position.
-    if (targetKey != "dev-head") return
-    val contentIndex = resolveSettingsSectionIndex(itemKeys, "dev-group") ?: return
-    if (listState.layoutInfo.visibleItemsInfo.none { it.index == contentIndex }) scrollTo(contentIndex)
-    val layout = listState.layoutInfo
-    val contentItem = layout.visibleItemsInfo.firstOrNull { it.index == contentIndex } ?: return
-    // Zero when the card already clears the insets and bar; a tall card stops at its first control.
-    val extra =
-        trailingSectionOverflowPx(
-            contentOffset = contentItem.offset,
-            contentSize = contentItem.size,
-            viewportEndOffset = layout.viewportEndOffset,
-            afterContentPadding = layout.afterContentPadding,
-            blankTop = layout.beforeContentPadding + devCardBlankTopPx,
-        )
-    if (extra > 0) {
-        if (reducedMotion) listState.scrollBy(extra.toFloat()) else listState.animateScrollBy(extra.toFloat())
-    }
+    if (reducedMotion) listState.scrollToItem(index) else listState.animateScrollToItem(index)
 }
 
 @Composable internal fun SettingsRowDivider() = GroupDivider(startInset = 58.dp)
@@ -345,7 +294,6 @@ internal suspend fun jumpToSettingsSection(
 internal fun SettingsScreen(
     model: Planner,
     modifier: Modifier = Modifier,
-    onAppearance: () -> Unit = {},
 ) {
     val context = LocalContext.current.applicationContext
     val settings = model.settings
@@ -373,7 +321,6 @@ internal fun SettingsScreen(
     var halfFareOverride by remember(fareRevision) { mutableStateOf<Boolean?>(null) }
     var halfFareFailed by remember { mutableStateOf(false) }
 
-    val devCardBlankTopPx = with(LocalDensity.current) { DevCardBlankTop.roundToPx() }
     val barClearance by
         animateDpAsState(
             targetValue = settingsBottomClearance(prefs.alternativeSettings),
@@ -440,7 +387,6 @@ internal fun SettingsScreen(
                                     itemKeys = listItemKeys,
                                     targetKey = target.key,
                                     reducedMotion = reduced,
-                                    devCardBlankTopPx = devCardBlankTopPx,
                                 )
                             }
                         },
@@ -457,13 +403,6 @@ internal fun SettingsScreen(
                         "top-nav" ->
                             item(key = key, contentType = "top-nav") {
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    SettingsAppearanceCard(
-                                        liquidGlassEnabled = settings.liquidGlass,
-                                        highContrastActive = LocalLiquidGlassPolicy.current.highContrastActive,
-                                        appearance = settings.glassAppearance,
-                                        onClick = onAppearance,
-                                        availableWidth = columnWidth,
-                                    )
                                     Group {
                                         AppThemeControl(
                                             selected = settings.theme,
@@ -938,22 +877,6 @@ internal fun SettingsScreen(
                                 }
                             }
 
-                        "dev-head" ->
-                            item(key = key, contentType = "section") {
-                                SettingsSectionHeader("Dev", accentColor = colors.navy)
-                            }
-
-                        "dev-group" ->
-                            item(key = key, contentType = "group") {
-                                val highContrast = LocalLiquidGlassPolicy.current.highContrastActive
-                                LiquidGlassDevRow(
-                                    checked = settings.liquidGlass,
-                                    highContrastActive = highContrast,
-                                    onCheckedChange = settings::setLiquidGlass,
-                                    modifier = Modifier.testTag(LIQUID_GLASS_DEV_SECTION_TAG),
-                                )
-                            }
-
                         "reset-group" ->
                             item(key = key, contentType = "reset") {
                                 Column(modifier = Modifier.padding(top = 28.dp)) {
@@ -1044,7 +967,7 @@ internal fun SettingsScreen(
     }
 }
 
-/** The one light or dark choice for the whole app. Near the Appearance card, since automatic glass color follows it. */
+/** The one light or dark choice for the whole app. */
 @Composable
 internal fun AppThemeControl(
     selected: String,

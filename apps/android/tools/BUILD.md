@@ -63,7 +63,7 @@ substantial changes to start-up, map handling or the journey screens.
    names readable and disables shrinking for this invocation.
 2. Install it, open the map and let the app reach idle. Save a profile after each stage
    on the same APK. Start with launch, then move around Bern, open a toilet pin and
-   toggle the toilet layer. Open Settings and move a glass slider. Search for toilets and open a result. Plan a journey,
+   toggle the toilet layer. Open Settings and scroll through it. Search for toilets and open a result. Plan a journey,
    inspect its directions and open the station viewer. Finally pan the 3D terrain map.
    The following PowerShell fragment saves one stage, using the selected test emulator.
 
