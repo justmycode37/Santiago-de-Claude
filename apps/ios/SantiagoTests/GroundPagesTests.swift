@@ -61,6 +61,24 @@ import Testing
         return out
     }
 
+    /// Nothing there, or nothing to be had: another ground is better to look at. With most of it there it is not lost.
+    @Test func groundIsLostWithoutPictures() {
+        let f = Self.frame(16)
+        var p = GroundPages(count: 200)
+        Self.choose(&p, f, 1)
+        #expect(p.isLost && p.bare > 0)
+        for n in 2 ... 200 {
+            guard let w = p.wishes.first else { break }
+            _ = p.take(w.key, count: n)
+            p.made(w.key, at: 0)
+            Self.choose(&p, f, n)
+            #expect(p.isLost == (p.bare * 5 > p.wanted))
+        }
+        #expect(!p.isLost && p.bare == 0)
+        Self.choose(&p, Self.frame(12, latitude: 41.9, longitude: 12.5), 201)
+        #expect(p.wanted == 0 && p.isLost)
+    }
+
     /// Once all pages are there, each place has one that is sharp enough, by the way the shader looks for it.
     @Test(arguments: [9.6, 12.5, 14.0, 16.0, 18.0]) func everyPlaceIsSharp(_ zoom: Double) {
         let f = Self.frame(zoom)

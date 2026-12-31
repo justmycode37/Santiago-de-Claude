@@ -10,7 +10,8 @@ import Testing
 import UniformTypeIdentifiers
 @testable import Santiago
 
-/// 3D comes with the picture of the flat map laid on the land, before it has any of its own.
+/// 3D comes with the picture of the flat map laid on the land, before it has any of its own. The app does not build `FlatSight` now, so these say nothing of what is seen in it: for that see
+/// `WorldNamesTests.theWorldStepsAsideWhereItHasNoGround`.
 @MainActor struct FlatSightTests {
     /// Each place of the ground is where that camera had it, also for one that has moved on meanwhile.
     @Test(arguments: [
