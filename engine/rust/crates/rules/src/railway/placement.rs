@@ -1,0 +1,407 @@
+//! Vehicles on the survey's tracks for a host that keeps nothing of their ways: it hands over the encoded paths of an
+//! answer and gets what the record of the shared fleet takes (`vehicle_map::fleet`), with handles of lines that stay
+//! here. The vehicle somebody sits in is laid on the same tracks for its own rules (`own`).
+//!
+//! Which platform track each has, and what was laid before, is the session's: one for all maps of a host. Another
+//! survey needs another session.
+use super::geometry::{Line, Point};
+use super::survey::{Graph, Platforms};
+use super::ways::{Laid, Session, StopTimes, Vehicle, Way};
+use crate::geo::{decode, encode, Line as Measured, Place};
+use crate::own::hop::{Hop, HopWay, Laid as Points, Survey};
+use crate::own::motion::Mode;
+use crate::vehicle_map::body;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+/// From so many hops, and paths, on those go that the last answers did not tell of.
+const MOST_HOPS: usize = 1000;
+const MOST_PATHS: usize = 2000;
+
+/// A hop as an answer tells of it, by the names of the fleet's record. The id is the trip; one with a `#` before it is
+/// another one in every answer.
+#[derive(Deserialize)]
+pub(super) struct Row {
+    id: String,
+    mode: i32,
+    from: Place,
+    to: Place,
+    point: Option<Place>,
+    dep: f64,
+    arr: f64,
+    anchor: Option<[f64; 2]>,
+    behind: Option<Path>,
+    way: Option<Path>,
+    onward: Option<Next>,
+}
+#[derive(Deserialize)]
+struct Next {
+    dep: f64,
+    way: Option<Path>,
+}
+#[derive(Deserialize)]
+struct Path {
+    /// As the engine encoded it, or its points where the host has it from elsewhere.
+    path: Option<String>,
+    points: Option<Vec<Place>>,
+    #[serde(default)]
+    start: f64,
+    #[serde(default = "whole")]
+    end: f64,
+}
+fn whole() -> f64 {
+    1.
+}
+impl Path {
+    fn of(w: &HopWay) -> Option<Self> {
+        let path = Some(w.path.as_ref()?.text().to_owned());
+        Some(Self { path, points: None, start: w.start, end: w.end })
+    }
+    fn way(&self) -> Option<Way> {
+        let text = self.path.clone().or_else(|| self.points.as_deref().map(encode))?;
+        let points = self.points.as_ref().map(|p| p.iter().map(|&p| point(p)).collect());
+        let line = points.map(|pts| Line { pts, ..Line::default() });
+        Some(Way { text, start: self.start, end: self.end, line, fixed: false })
+    }
+}
+fn point(p: Place) -> Point {
+    Point(p.lon, p.lat)
+}
+/// As a number that JSON holds everywhere.
+fn number(x: impl Hash) -> u64 {
+    let mut h = DefaultHasher::new();
+    x.hash(&mut h);
+    h.finish() >> 12
+}
+
+/// All that a hop's tracks follow from.
+#[derive(PartialEq, Eq, Hash)]
+struct Name {
+    mode: i32,
+    texts: [Option<String>; 3],
+    spans: [[u64; 2]; 3],
+    stops: [[u64; 2]; 2],
+    sides: [usize; 2],
+    start: Option<[u64; 2]>,
+    reported: bool,
+}
+#[derive(Default)]
+pub(super) struct Kept {
+    hops: HashMap<Name, (Placed, i64)>,
+    turn: i64,
+}
+#[derive(Clone)]
+struct Placed {
+    /// Behind, now and next.
+    ways: [Option<Track>; 3],
+    point: Option<Place>,
+}
+
+/// A way as it is laid.
+#[derive(Clone)]
+struct Track {
+    key: u64,
+    start: f64,
+    end: f64,
+    line: Arc<Measured>,
+    /// The tracks before it and beyond its end, and how many metres of them there are up to a buffer.
+    tail: Option<Arc<Measured>>,
+    lead: Option<Arc<Measured>>,
+    before: Option<f64>,
+    after: Option<f64>,
+    sides: [Option<Place>; 2],
+    shape: Option<u64>,
+    handles: Option<[Option<usize>; 3]>,
+}
+#[derive(Serialize)]
+struct Reference {
+    id: Option<usize>,
+    start: f64,
+    end: f64,
+    before: Option<f64>,
+    after: Option<f64>,
+    tail: Option<usize>,
+    lead: Option<usize>,
+    key: u64,
+    laid: Option<[u64; 2]>,
+    sides: Option<[Option<Place>; 2]>,
+}
+impl Track {
+    fn new(text: &str, span: [f64; 2], laid: Laid) -> Self {
+        let places = |pts: Vec<Point>| pts.into_iter().map(Point::geo).collect::<Vec<_>>();
+        let extra = |pts| Some(places(pts)).filter(|p| p.len() > 1).map(|p| Arc::new(Measured::new(p)));
+        let line = Arc::new(Measured { points: places(laid.line.pts), cum: laid.line.cum });
+        let sides = [laid.side_from, laid.side_to].map(|p| p.map(Point::geo));
+        let (tail, lead, before, after) =
+            laid.beyond.map_or((None, None, None, None), |b| (extra(b.start), extra(b.end), b.before, b.after));
+        let [start, end] = span;
+        Self { key: number(text), start, end, line, tail, lead, before, after, sides, shape: None, handles: None }
+            .shaped()
+    }
+    /// A number for where it lies, by the centimetre.
+    fn shaped(mut self) -> Self {
+        let cm = |p: &Place| [p.lat, p.lon].map(|v| (v * 1e7).round() as i64);
+        let lines = [Some(&self.line), self.tail.as_ref(), self.lead.as_ref()];
+        let lines = lines.map(|l| l.map(|l| l.points.iter().map(cm).collect::<Vec<_>>()));
+        self.shape = Some(number((lines, self.sides.map(|s| s.as_ref().map(cm)))));
+        self
+    }
+    fn reference(&mut self) -> Reference {
+        let lines = [Some(&self.line), self.tail.as_ref(), self.lead.as_ref()];
+        let oldest = body::oldest();
+        let handles = self
+            .handles
+            .filter(|ids| ids.iter().flatten().all(|&id| id >= oldest))
+            .unwrap_or_else(|| lines.map(|l| l.map(|l| body::register(l.clone()))));
+        self.handles = Some(handles);
+        let [id, tail, lead] = handles;
+        Reference {
+            id,
+            start: self.start,
+            end: self.end,
+            before: self.before,
+            after: self.after,
+            tail,
+            lead,
+            key: self.key,
+            laid: self.shape.map(|s| [0, s]),
+            sides: self.shape.map(|_| self.sides),
+        }
+    }
+
+    fn survey(&self) -> Survey {
+        let points = |l: &Arc<Measured>| Points(l.points.clone());
+        let own = Measured::new(self.line.points.clone()).cum;
+        let is_own = own.iter().zip(&self.line.cum).all(|(a, b)| (a - b).abs() <= 1e-6);
+        // (0: in the middle of that line)
+        let mut side = vec![0.];
+        for p in self.sides {
+            side.extend(p.map_or(vec![0.], |p| vec![1., p.lat, p.lon]))
+        }
+        Survey {
+            points: points(&self.line),
+            cum: (!is_own).then(|| self.line.cum.clone()),
+            rope: None,
+            tail: self.tail.as_ref().map(points),
+            lead: self.lead.as_ref().map(points),
+            before: self.before,
+            after: self.after,
+            side: Some(side),
+            passes: false,
+        }
+    }
+    /// The way of a hop that has its survey, or else as it was sent.
+    fn measured(w: &HopWay) -> Option<Self> {
+        let path = w.path.as_ref()?;
+        let mut track = Self {
+            key: number(path.text()),
+            start: w.start,
+            end: w.end,
+            line: path.line(),
+            tail: None,
+            lead: None,
+            before: None,
+            after: None,
+            sides: [None; 2],
+            shape: None,
+            handles: None,
+        };
+        let Some(s) = &w.survey else { return Some(track).filter(|t| t.line.points.len() > 1) };
+        let line = |p: &Points| Arc::new(Measured::new(p.0.clone()));
+        track.line = match &s.cum {
+            Some(cum) if cum.len() == s.points.0.len() => {
+                Arc::new(Measured { points: s.points.0.clone(), cum: cum.clone() })
+            }
+            _ => line(&s.points),
+        };
+        (track.tail, track.lead) = (s.tail.as_ref().map(line), s.lead.as_ref().map(line));
+        (track.before, track.after) = (s.before, s.after);
+        let mut rest = s.side.iter().flatten().skip(1).copied();
+        let mut spot = || (rest.next()? == 1.).then(|| Some(Place { lat: rest.next()?, lon: rest.next()? }))?;
+        track.sides = [spot(), spot()];
+        Some(track.shaped()).filter(|t| t.line.points.len() > 1)
+    }
+}
+
+fn lock(session: &Mutex<Session>) -> MutexGuard<'_, Session> {
+    session.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Each on its tracks; none: it has no way that could be laid. The session is let go of between two of them: the vehicle
+/// somebody sits in does not wait for all of a city.
+fn lay(session: &Mutex<Session>, g: &Graph, platforms: Option<&Platforms>, rows: &[Row]) -> Vec<Option<Placed>> {
+    let none = Platforms::default();
+    let ways: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            let of = |p: &Option<Path>| p.as_ref().and_then(Path::way);
+            let now = if r.from == r.to { None } else { of(&r.way) };
+            [of(&r.behind), now, r.onward.as_ref().and_then(|o| of(&o.way))]
+        })
+        .collect();
+    let times: Vec<_> = rows
+        .iter()
+        .zip(&ways)
+        .map(|(r, ways)| StopTimes {
+            trip: if r.id.starts_with('#') { String::new() } else { r.id.clone() },
+            mode: r.mode,
+            from: point(r.from),
+            to: point(r.to),
+            standing: r.from == r.to,
+            dep: r.dep,
+            arr: r.arr,
+            t: r.anchor.map(|a| a[0]),
+            next: r.onward.as_ref().map(|o| o.dep),
+            paths: ways.iter().map(|w| w.as_ref().map(|w| w.text.clone())).collect(),
+            sides: [0; 2],
+        })
+        .collect();
+    let (chosen, turn) = {
+        let mut s = lock(session);
+        let turn = s.placed.turn;
+        (s.assign(&times, platforms, turn), turn)
+    };
+    let place = |((r, [behind, way, onward]), a): ((&Row, [Option<Way>; 3]), super::ways::Assignment)| {
+        let standing = r.from == r.to;
+        // (one that drives where nobody knows is where the answer has it)
+        if !matches!(r.mode, 1 | 2 | 4 | 6 | 8)
+            || if standing { behind.is_none() && onward.is_none() } else { way.is_none() }
+        {
+            return None;
+        }
+        let bits = |p: Place| [p.lat.to_bits(), p.lon.to_bits()];
+        let all = [&behind, &way, &onward];
+        let name = Name {
+            mode: r.mode,
+            texts: all.map(|w| w.as_ref().map(|w| w.text.clone())),
+            spans: all.map(|w| w.as_ref().map_or([0; 2], |w| [w.start.to_bits(), w.end.to_bits()])),
+            stops: [bits(r.from), bits(r.to)],
+            sides: a.sides,
+            start: a.starts[usize::from(behind.is_none())].map(|p| bits(p.geo())),
+            reported: r.point.is_some(),
+        };
+        let mut s = lock(session);
+        if let Some((placed, used)) = s.placed.hops.get_mut(&name) {
+            *used = turn;
+            // (their handles are looked after here, so that they hold for the next one too)
+            placed.ways.iter_mut().flatten().for_each(|t| drop(t.reference()));
+            return Some(placed.clone());
+        }
+        let v = Vehicle {
+            mode: r.mode,
+            from: point(r.from),
+            to: point(r.to),
+            standing,
+            point: r.point.map(point),
+            behind,
+            way,
+            onward,
+            sides: a.sides,
+        };
+        let out = s.vehicle(g, platforms.unwrap_or(&none), &v, turn);
+        let mut ways = [(&v.behind, out.behind), (&v.way, out.way), (&v.onward, out.onward)]
+            .map(|(w, laid)| Some(Track::new(&w.as_ref()?.text, [w.as_ref()?.start, w.as_ref()?.end], laid?)));
+        ways.iter_mut().flatten().for_each(|t| drop(t.reference()));
+        let placed = Placed { ways, point: out.point.map(Point::geo) };
+        s.placed.hops.insert(name, (placed.clone(), turn));
+        Some(placed)
+    };
+    rows.iter().zip(ways).zip(chosen).map(place).collect()
+}
+
+/// `rows`: as many as were given, null for those that stay as they were sent. `oldest`: handles before it hold no more.
+pub(super) fn place(session: &Mutex<Session>, g: &Graph, platforms: Option<&Platforms>, rows: &[Row]) -> Option<Value> {
+    {
+        let mut s = lock(session);
+        s.placed.turn += 1;
+        let since = s.placed.turn - 2;
+        if s.placed.hops.len() > MOST_HOPS {
+            s.placed.hops.retain(|_, (_, used)| *used >= since)
+        }
+        if s.count() > MOST_PATHS {
+            s.keep(since, None);
+        }
+    }
+    let placed: Vec<_> = lay(session, g, platforms, rows)
+        .into_iter()
+        .map(|p| {
+            let Placed { ways, point } = p?;
+            let [behind, way, onward] = ways.map(|t| t.map(|mut t| t.reference()));
+            Some(json!({"behind":behind,"way":way,"onward":onward,"point":point}))
+        })
+        .collect();
+    Some(json!({"oldest":body::oldest(),"rows":placed}))
+}
+
+pub(super) fn own(
+    session: &Mutex<Session>,
+    g: &Graph,
+    platforms: Option<&Platforms>,
+    mut rides: Vec<(String, Hop)>,
+    linked: bool,
+) -> Option<Vec<Hop>> {
+    let rows: Vec<_> = (0..rides.len())
+        .map(|k| {
+            let (id, v) = &rides[k];
+            let (mut behind, mut onward) = (v.behind.as_ref(), v.onward.as_ref().map(|o| (o.dep, &o.way)));
+            if linked {
+                behind = k.checked_sub(1).map(|k| &rides[k].1.way);
+                onward = rides.get(k + 1).map(|(_, n)| (n.dep, &n.way))
+            }
+            Row {
+                id: id.clone(),
+                mode: match v.mode {
+                    Mode::Rail => 1,
+                    Mode::Tram => 2,
+                    Mode::Metro => 4,
+                    Mode::Funicular => 6,
+                    Mode::Rack => 8,
+                    _ => 0,
+                },
+                from: v.from,
+                to: v.to,
+                point: None,
+                dep: v.dep,
+                arr: v.arr,
+                anchor: None,
+                behind: behind.and_then(Path::of),
+                way: Path::of(&v.way),
+                onward: onward.map(|(dep, w)| Next { dep, way: Path::of(w) }),
+            }
+        })
+        .collect();
+    for ((_, v), placed) in rides.iter_mut().zip(lay(session, g, platforms, &rows)) {
+        let Some(Placed { ways: [behind, way, onward], .. }) = placed else { continue };
+        let put = |w: &mut HopWay, t: Option<Track>| {
+            if let Some(t) = t.filter(|_| w.path.is_some()) {
+                w.survey = Some(t.survey())
+            }
+        };
+        put(&mut v.way, way);
+        if let Some(w) = v.behind.as_mut() {
+            put(w, behind)
+        }
+        if let Some(o) = v.onward.as_mut() {
+            put(&mut o.way, onward)
+        }
+    }
+    Some(rides.into_iter().map(|r| r.1).collect())
+}
+
+pub(super) fn ridden(v: &Hop) -> Option<Value> {
+    v.way.survey.as_ref()?;
+    let way = Track::measured(&v.way)?.reference();
+    let behind = v.behind.as_ref().filter(|w| w.end >= 1.).and_then(Track::measured).map(|mut t| t.reference());
+    let onward = v.onward.as_ref().filter(|o| o.way.start <= 0.).and_then(|o| {
+        let way = Track::measured(&o.way)?.reference();
+        Some(json!({"to":o.to,"seq":o.seq,"dep":o.dep,"arr":o.arr,"way":way}))
+    });
+    Some(json!({
+        "oldest":body::oldest(),"from":v.from,"to":v.to,"seq":v.seq,"dep":v.dep,"arr":v.arr,
+        "way":way,"behind":behind,"goesOn":onward.is_some(),"onward":onward
+    }))
+}

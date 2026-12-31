@@ -57,6 +57,7 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.MapTrail
+import app.omniroute.santiago.map.RailWays
 import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.VehicleBodies
 import app.omniroute.santiago.map.platformIndex
@@ -284,6 +285,7 @@ internal fun TerrainScreen(
         try {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
+                    RailWays.app.learn(app.assets::open)
                     withContext(Dispatchers.Default) { VehicleBodies.learn(app.assets::open) }
                     snapshotFlow { Triple(latestTraffic, TerrainFleetRules.area(latestCamera, frame), latestFocus) }
                         .collect { (answer, _, focus) ->

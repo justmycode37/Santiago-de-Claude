@@ -79,10 +79,22 @@ Two that meet may be at different heights. A host that knows says `check`; then 
 For a new platform this leaves:
 
 - **Asking the local engine**, at the times `vehicle-feed` gives, and handing on the answers.
-- **Laying a way on tracks and roads**, where it has a survey of them. Without one the engine's own ways do (`raw`).
+- **Laying a way on tracks and roads**, where it has a survey of them. Without one the engine's own ways do (`raw`). For tracks there is one question, [below](#trains-on-their-tracks).
 - **Tunnels, bridges and the land** at a metre of a way, if it draws them itself, and an open station's floors.
 - **Frames**: a step when `wait` is over or its display asks, and the rows to the engine.
 - **3D bodies**, for as long as the engine draws none ([map-engine.md](map-engine.md)).
+
+### Trains on their tracks
+
+A host with the survey (`rails.bin` and `platform-tracks.bin`) opens it with `{"railway": {"open": …}}`, `session` and `platforms`, and keeps the three numbers. The session outlives the survey, which may be released while nobody looks. All else is [one rule](../engine/rust/crates/rules/src/railway/placement.rs):
+
+| Ask | |
+| --- | --- |
+| `place` | The vehicles of an answer (`rows`) by the names of the fleet's record, their ways as the engine encoded them (`path`, `start`, `end`). For each: `behind`, `way`, `onward` and `point`, to go into the record in place of its own, without `raw`. `null`: it stays as it was sent. Handles before `oldest` hold no more |
+| `own` | The hops told to the rules of the [vehicle someone sits in](own-vehicle.md), with their `survey`. `linked`: they follow each other, as those of a plan |
+| `ridden` | A piece that `geometry` gave back, as the fleet's record takes it: the same track with the same `key` and `laid` as from `place`. `null`: it has no survey |
+
+Which platform track a train has, what was laid before and when it is forgotten are not the host's to know. Android does it so (`map/RailWays.kt`). The iPhone and the website lay their ways with `vehicles` and keep them themselves.
 
 ### Station files and transfers
 

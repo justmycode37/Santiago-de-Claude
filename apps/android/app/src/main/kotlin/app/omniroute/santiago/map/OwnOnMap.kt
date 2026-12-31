@@ -24,8 +24,11 @@ internal class OwnPlaced(val record: JSONObject, val shown: OwnShown, val share:
  * where its times have it. Used on the main thread.
  */
 internal class OwnPlace(private val vehicle: OwnVehicle) {
-    /** The way it is on with those before and after it: decoded once. */
-    private class Piece(val hop: OwnWire.Hop, val here: Track, val behind: Track?, val onward: WayTo?)
+    /**
+     * The way it is on with those before and after it, as the shared fleet is told of them. [span]: the part of it that is
+     * known. [oldest]: of its handles.
+     */
+    private class Piece(val seq: Long, val record: JSONObject, val span: ClosedRange<Double>, val oldest: Int)
 
     private var piece: Piece? = null
     private var revision = -1L
@@ -41,7 +44,7 @@ internal class OwnPlace(private val vehicle: OwnVehicle) {
         now = on
         val p = pieceTo(on) ?: return null
         // (a part of a long way may end before the vehicle)
-        if (on.share < p.here.spanStart - 0.01 || on.share > p.here.spanEnd + 0.01) return null
+        if (on.share < p.span.start - 0.01 || on.share > p.span.endInclusive + 0.01) return null
         return OwnPlaced(record(id, motion, p), on, on.share.coerceIn(0.0, 1.0))
     }
 
@@ -55,12 +58,31 @@ internal class OwnPlace(private val vehicle: OwnVehicle) {
     /** Rust owns the current segment and neighbours. Only the decoded paths are cached. */
     private fun pieceTo(on: OwnShown): Piece? {
         piece
-            ?.takeIf { revision == vehicle.revision && it.hop.seq == on.seq.toLong() }
+            ?.takeIf { revision == vehicle.revision && it.seq == on.seq.toLong() && it.oldest >= Track.oldest }
             ?.let {
                 return it
             }
         val h = vehicle.piece(on.middle) ?: return null
+        return (surveyed(h) ?: sent(h))?.also {
+            piece = it
+            revision = vehicle.revision
+        }
+    }
+
+    /** On the tracks that its rules were told of. */
+    private fun surveyed(h: OwnWire.Hop): Piece? {
+        val record = RailWays.ridden(h) ?: return null
+        val ways = listOfNotNull(record, record.optJSONObject("onward")).flatMap { r ->
+            listOfNotNull(r.optJSONObject("way"), r.optJSONObject("behind"))
+        }
+        val handles = ways.flatMap { w -> listOf("id", "tail", "lead").filterNot(w::isNull).map(w::getInt) }
+        return Piece(h.seq, record.put("raw", false), h.way.start..h.way.end, handles.min())
+    }
+
+    /** As the engine sent its ways. */
+    private fun sent(h: OwnWire.Hop): Piece? {
         val here = track(h.way) ?: return null
+        val behind = h.behind?.let(::track)?.takeIf { it.endsAtStop }
         val to = LL(h.to[0], h.to[1]).coord()
         val onward =
             h.onward?.let { o ->
@@ -68,30 +90,29 @@ internal class OwnPlace(private val vehicle: OwnVehicle) {
                 val end = LL(o.to[0], o.to[1]).coord()
                 WayTo(o.seq.toInt(), to, end, o.dep, o.arr, track, Motion.getDefaultInstance())
             }
-        return Piece(h, here, h.behind?.let(::track)?.takeIf { it.endsAtStop }, onward).also {
-            piece = it
-            revision = vehicle.revision
-        }
+        val record =
+            JSONObject()
+                .put("raw", true)
+                .put("from", JSONArray(h.from))
+                .put("to", JSONArray(h.to))
+                .put("seq", h.seq)
+                .put("dep", h.dep)
+                .put("arr", h.arr)
+                .put("way", here.reference())
+                .put("behind", behind?.reference())
+                .put("onward", onward?.onward())
+                .put("goesOn", onward != null)
+        val handles = listOfNotNull(here, behind, onward?.track).map { it.reference().getInt("id") }
+        return Piece(h.seq, record, here.spanStart..here.spanEnd, handles.min())
     }
 
     /** As the shared fleet is told of a vehicle. */
     private fun record(id: String, motion: VehicleMotion, p: Piece): JSONObject {
         val told = motion.record(id)
         // (no mark of a cab: where the phone has it is where it is)
-        return JSONObject()
+        return p.record
             .put("id", id)
             .put("mode", motion.vehicle.line.modeValue)
-            .put("raw", true)
-            .put("from", JSONArray(p.hop.from))
-            .put("to", JSONArray(p.hop.to))
-            .put("seq", p.hop.seq)
-            .put("dep", p.hop.dep)
-            .put("arr", p.hop.arr)
-            .put("motion", Motion.getDefaultInstance().wire())
-            .put("way", p.here.reference())
-            .put("behind", p.behind?.reference())
-            .put("onward", p.onward?.onward())
-            .put("goesOn", p.onward != null)
             .put("make", told.get("make"))
             .put("look", told.get("look"))
     }
