@@ -646,11 +646,12 @@ mod tests {
         let plain = way(hop("tram", json!({})));
         assert!(short(&plain, 42.0).abs() < 0.01);
         let marked = way(hop("tram", json!({"marks":{"to":east(1000.)}})));
-        assert!((short(&marked, 42.0) - 21.0).abs() < 0.1, "{}", short(&marked, 42.0));
+        // (the path is told to the metre)
+        assert!((short(&marked, 42.0) - 21.0).abs() < 0.5, "{}", short(&marked, 42.0));
         // (an answer that does not tell of the mark takes none away)
         let mut later = marked.clone();
         later.take(&[hop("tram", json!({}))]);
-        assert!((short(&later, 42.0) - 21.0).abs() < 0.1);
+        assert_eq!(short(&later, 42.0), short(&marked, 42.0));
     }
 
     #[test]

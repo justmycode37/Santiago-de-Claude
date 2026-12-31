@@ -300,6 +300,7 @@ const ownHop = (v: V, mode: Hop['mode'] = 'rail'): OwnRide => {
     v.id,
     {
       ...{ from: at(v.from!), to: at(v.to!), dep, arr, seq: nextSeq, mode, name: null, onRequest: false },
+      marks: { from: null, to: null, onward: null },
       ...{ way: of(v.way), behind: v.behind ? of(v.behind) : null },
       onward: v.onward?.way?.path
         ? { seq: nextSeq + 1, to: at(v.to!), dep: v.onward.dep, arr: v.onward.dep + 60, way: of(v.onward.way) }

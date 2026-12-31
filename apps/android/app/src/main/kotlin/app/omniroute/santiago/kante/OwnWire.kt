@@ -81,6 +81,22 @@ internal object OwnWire {
             .put("y", y)
             .put("z", z)
     }
+    data class Forecast(
+        val basis: Int = 0,
+        val category: String = "",
+        val dep: Double? = null,
+        val observedKind: Int = 0,
+        val observedSeq: Long? = null,
+        val onward: Double? = null
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("basis", basis)
+            .put("category", category)
+            .put("dep", dep?.let { it })
+            .put("observedKind", observedKind)
+            .put("observedSeq", observedSeq?.let { it })
+            .put("onward", onward?.let { it })
+    }
     data class Geometry(
         val high: Double? = null,
         val hops: List<Hop>? = null,
@@ -112,6 +128,7 @@ internal object OwnWire {
         val behind: HopWay? = null,
         val dep: Double,
         val from: List<Double>,
+        val marks: Marks = Marks(),
         val mode: Mode,
         val name: String? = null,
         val onRequest: Boolean = false,
@@ -125,6 +142,7 @@ internal object OwnWire {
             .put("behind", behind?.let { it.write() })
             .put("dep", dep)
             .put("from", JSONArray(from.map { it }))
+            .put("marks", marks.write())
             .put("mode", mode.wire)
             .put("name", name?.let { it })
             .put("onRequest", onRequest)
@@ -137,6 +155,7 @@ internal object OwnWire {
             behind = data.get("behind").takeUnless { it === JSONObject.NULL }?.let { HopWay.read(it as JSONObject) },
             dep = (data.get("dep") as Number).toDouble(),
             from = (data.get("from") as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } },
+            marks = Marks.read(data.get("marks") as JSONObject),
             mode = Mode.read(data.get("mode") as String),
             name = data.get("name").takeUnless { it === JSONObject.NULL }?.let { it as String },
             onRequest = data.get("onRequest") as Boolean,
@@ -202,6 +221,21 @@ internal object OwnWire {
             .put("id", id)
             .put("step", step)
     }
+    data class Marks(
+        val from: List<Double>? = null,
+        val onward: List<Double>? = null,
+        val to: List<Double>? = null
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("from", from?.let { JSONArray(it.map { it }) })
+            .put("onward", onward?.let { JSONArray(it.map { it }) })
+            .put("to", to?.let { JSONArray(it.map { it }) })
+        companion object { fun read(data: JSONObject) = Marks(
+            from = data.get("from").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } } },
+            onward = data.get("onward").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } } },
+            to = data.get("to").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } } }
+        ) }
+    }
     enum class Mode(val wire: String) {
         RAIL("rail"),
         TRAM("tram"),
@@ -220,13 +254,15 @@ internal object OwnWire {
         val hop: Hop,
         val id: String,
         val isLive: Boolean = true,
-        val length: Double
+        val length: Double,
+        val likely: Forecast? = null
     ) {
         fun write(): JSONObject = JSONObject()
             .put("hop", hop.write())
             .put("id", id)
             .put("isLive", isLive)
             .put("length", length)
+            .put("likely", likely?.let { it.write() })
     }
     data class Nearby(
         val record: Boolean = false,
@@ -415,6 +451,7 @@ internal object OwnWire {
         val before: Double? = null,
         val cum: List<Double>? = null,
         val lead: String? = null,
+        val limits: List<Int>? = null,
         val passes: Boolean,
         val points: String,
         val rope: List<Double>? = null,
@@ -426,6 +463,7 @@ internal object OwnWire {
             .put("before", before?.let { it })
             .put("cum", cum?.let { JSONArray(it.map { it }) })
             .put("lead", lead?.let { it })
+            .put("limits", limits?.let { JSONArray(it.map { it }) })
             .put("passes", passes)
             .put("points", points)
             .put("rope", rope?.let { JSONArray(it.map { it }) })
@@ -436,6 +474,7 @@ internal object OwnWire {
             before = data.get("before").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
             cum = data.get("cum").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } } },
             lead = data.get("lead").takeUnless { it === JSONObject.NULL }?.let { it as String },
+            limits = data.get("limits").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toInt() } } },
             passes = data.get("passes") as Boolean,
             points = data.get("points") as String,
             rope = data.get("rope").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } } },

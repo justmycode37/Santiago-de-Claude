@@ -361,7 +361,11 @@ fn how_fast_a_line_may_be_run_goes_with_its_tracks() {
     let points = ask(json!({"open":{"files":[data("rails")],"ids":false}}))["points"].clone();
     let speeds = ask(json!({"speeds":{"file":data("rail-speeds"),"points":points}}));
     let f = fixture("bern-rides");
-    let rows: Vec<_> = answer_of(&f).into_iter().filter(|r| r["from"] != r["to"] && !r["way"].is_null()).collect();
+    let mut rows: Vec<_> = answer_of(&f).into_iter().filter(|r| r["from"] != r["to"] && !r["way"].is_null()).collect();
+    // (both are told of the one hop alone: what comes before and after it has a say in the track)
+    for r in &mut rows {
+        ["behind", "onward", "point"].iter().for_each(|k| r[*k] = Value::Null);
+    }
     let rides: Vec<_> = rows
         .iter()
         .map(|r| {

@@ -69,7 +69,7 @@ const map = {
   getCanvas: () => ({ clientWidth: 1200, clientHeight: 800 }),
   getCenterElevation: () => 0,
 };
-/** Two kilometres in `min` minutes; 0: it stands at its stop. */
+/** Two kilometres in `min` minutes, on its way for 40 s: a long-distance train leaves a little later than told. 0: it stands at its stop. */
 const train = (tripId: string, lat: number, min: number) => ({
   tripId,
   serviceDate: '20261217',
@@ -77,8 +77,8 @@ const train = (tripId: string, lat: number, min: number) => ({
   headsign: 'Bern',
   from: coord([7.99, lat]),
   to: coord([min ? 8.016 : 7.99, lat]),
-  dep: T0 / 1000 - (min ? 10 : -600),
-  arr: T0 / 1000 + (min ? min * 60 - 10 : -30),
+  dep: T0 / 1000 - (min ? 40 : -600),
+  arr: T0 / 1000 + (min ? min * 60 - 40 : -30),
   nextSeq: 2,
   live: 1,
 });

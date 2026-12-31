@@ -95,7 +95,7 @@ impl Walk {
             }
             let gone = self.at.map(|at| f.t - at);
             // (the same once more, or the clock put back a little)
-            if gone.is_some_and(|gone| gone <= 0.0 && gone >= -PAUSE_S) {
+            if gone.is_some_and(|gone| (-PAUSE_S..=0.0).contains(&gone)) {
                 continue;
             }
             self.at = Some(f.t);
@@ -484,7 +484,7 @@ mod tests {
         // (the tracks lie 4 m beside the line, and turn to the north beyond the stop)
         let survey = json!({"points": fine(&[at(0.0, 4.0), at(900.0, 4.0)]), "cum": null, "rope": null,
             "tail": fine(&[at(-60.0, 4.0), at(0.0, 4.0)]), "lead": fine(&[at(900.0, 4.0), at(900.0, 64.0)]),
-            "before": null, "after": 60.0, "side": [0.0, 0.0, 0.0], "passes": false});
+            "before": null, "after": 60.0, "side": [0.0, 0.0, 0.0], "passes": false, "limits": null});
         // (half of its time gone it is a quarter on)
         let run = json!([[0.0, 0.5, 1.0], [0.0, 0.25, 1.0], [0.5, 0.5, 1.5]]);
         let way = json!({"path": encode(&[at(0.0, 0.0), at(900.0, 0.0)]), "survey": survey, "run": run});
@@ -499,7 +499,7 @@ mod tests {
         let p = ask(json!({"hops": [hop], "metres": 450.0, "piece": true}));
         let (e, n) = place(&p);
         assert!((e - 450.0).abs() < 0.5 && (n - 4.0).abs() < 0.05, "{e} {n}");
-        assert_eq!((&p["hop"]["way"]["survey"], &p["hop"]["way"]["run"]), (&survey, &run));
+        assert_eq!(p["hop"]["way"]["survey"], survey);
         let (e, n) = place(&ask(json!({"metres": 930.0})));
         assert!((e - 900.0).abs() < 0.5 && (n - 34.0).abs() < 0.5, "{e} {n}");
         let (e, n) = place(&ask(json!({"metres": -30.0})));

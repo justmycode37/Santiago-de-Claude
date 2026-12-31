@@ -198,13 +198,13 @@ mod tests {
 
     #[test]
     fn it_is_slow_where_the_line_is() {
-        // 160 km/h, and 60 in the second quarter
+        // 160 km/h, and 60 in the second quarter: it needs some 530 s
         let limits = Arc::new((0..=275).map(|i| if (69..138).contains(&i) { 12 } else { 32 }).collect::<Vec<u8>>());
-        let run = of(1, Some(M), 480., Some(Known { start: 0., end: 1., limits: &limits })).unwrap();
-        let free = of(1, Some(M), 480., None).unwrap();
+        let run = of(1, Some(M), 560., Some(Known { start: 0., end: 1., limits: &limits })).unwrap();
+        let free = of(1, Some(M), 560., None).unwrap();
         let most = |t: &Table| {
-            let at = |i: i32| sample(t, f64::from(i) / 480.).unwrap();
-            let slow = (0..480).filter(|&i| at(i) > 0.27 && at(i + 1) < 0.48);
+            let at = |i: i32| sample(t, f64::from(i) / 560.).unwrap();
+            let slow = (0..560).filter(|&i| at(i) > 0.27 && at(i + 1) < 0.48);
             slow.map(|i| (at(i + 1) - at(i)) * M.len_m * 3.6).fold(0., f64::max)
         };
         assert!(most(&run) <= 60.5, "{}", most(&run));

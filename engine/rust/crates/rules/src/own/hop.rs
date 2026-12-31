@@ -193,7 +193,7 @@ pub struct Near {
 }
 impl Near {
     /// The times it most likely runs at.
-    pub fn as_likely(mut self) -> Self {
+    pub fn most_likely(mut self) -> Self {
         let Some(f) = self.likely.take().filter(|_| self.hop.mode == Mode::Rail) else { return self };
         let h = &mut self.hop;
         let now = Times { dep: h.dep, arr: h.arr, motion: h.way.motion };

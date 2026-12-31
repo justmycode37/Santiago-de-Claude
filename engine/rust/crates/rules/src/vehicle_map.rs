@@ -505,7 +505,7 @@ mod tests {
         assert_eq!(sample(9, 10, 10, Value::Null)[1], 0.0);
         assert_eq!(sample(100, 10, 10, json!([2, 0.6]))[1], 0.6);
         assert_eq!(sample(300, 10, 100, Value::Null), json!([1.0, 1.0, 0.0]));
-        let measured = ask(json!({"sample":[1,0,10,null,[1,1,2,16],null]}));
+        let measured = ask(json!({"sample":[1,0,10,null,[1,1,2,16]]}));
         assert_eq!(measured, json!([0.1, 0.03125, 0.09375]));
     }
 

@@ -256,7 +256,7 @@ impl Session {
                 let own = [tracker.ride.as_ref().map(|r| r.id.clone()), tracker.plan.as_ref().map(|p| p.id.clone())];
                 let near = q.near.ok_or("missing vehicles")?;
                 let is_own = |v: &Near| own.iter().flatten().any(|id| *id == v.id);
-                let near = near.into_iter().map(|v| if is_own(&v) { v } else { v.as_likely() });
+                let near = near.into_iter().map(|v| if is_own(&v) { v } else { v.most_likely() });
                 tracker.know(near.collect(), now)
             }
             Op::Plan => tracker.plan(q.plan),

@@ -329,7 +329,9 @@ fn lay(session: &Mutex<Session>, berths: Option<&Mutex<Session>>, on: Survey, ro
         if let Some((placed, used)) = s.placed.hops.get_mut(&name) {
             *used = turn;
             // (their handles are looked after here, so that they hold for the next one too)
-            placed.ways.iter_mut().flatten().for_each(|t| drop(t.reference()));
+            for t in placed.ways.iter_mut().flatten() {
+                t.reference();
+            }
             return Some(placed.clone());
         }
         let v = Vehicle {
@@ -352,7 +354,7 @@ fn lay(session: &Mutex<Session>, berths: Option<&Mutex<Session>>, on: Survey, ro
                 known.1 = turn;
                 t.limits.clone_from(&known.0)
             }
-            drop(t.reference())
+            t.reference();
         }
         let placed = Placed { ways, point: out.point.map(Point::geo) };
         s.placed.hops.insert(name, (placed.clone(), turn));

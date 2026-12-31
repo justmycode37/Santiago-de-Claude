@@ -1587,14 +1587,15 @@ mod tests {
     fn the_middle_of_the_one_a_phone_is_in_is_where_the_phone_has_it() {
         let map = Map::new();
         let mut tram = bus("a");
-        (tram["mode"], tram["make"]) = (json!(2), json!({"length":42}));
+        (tram["mode"], tram["make"]) = (json!(2), json!({"parts":[42.],"gap":1.,"width":2.3}));
         (tram["way"], tram["marks"]) = (way(&[[47., 7.], [47., 7.01]]), json!([[47, 7], [47, 7.01], null]));
         map.put(json!([tram]));
         let at = |f: f64| {
             let own = json!({"record":tram,"f":f,"speed":5.});
             map.ask(json!({"step":{"now":50,"clock":1,"own":own}}));
-            let at = map.ask(json!({"shown":["a"]}))["a"]["at"].clone();
-            crate::geo::dist_m(serde_json::from_value(at).unwrap(), [47., 7.].into())
+            let ends = map.place(1.)["rows"][0]["cars"][0].clone();
+            let [a, b] = [0, 1].map(|i| serde_json::from_value(ends[i].clone()).unwrap());
+            crate::geo::dist_m(crate::geo::between(a, b, 0.5), [47., 7.].into())
         };
         let whole = crate::geo::dist_m([47., 7.].into(), [47., 7.01].into());
         for f in [0.05, 0.5, 0.95] {
@@ -1604,7 +1605,6 @@ mod tests {
 
     #[test]
     fn a_train_runs_at_its_likely_times() {
-        let map = Map::new();
         let mut train = bus("a");
         (train["mode"], train["dep"], train["arr"]) = (json!(1), json!(1000), json!(1600));
         train["motion"] = json!({"accel":0.5,"brake":0.6,"cruise":30,"lenM":12_000});
@@ -1613,11 +1613,14 @@ mod tests {
         likely["likely"] = json!({"category":"IC"});
         let mut other = likely.clone();
         (other["id"], other["mode"]) = (json!("c"), json!(3));
-        map.put(json!([train, likely, other]));
-        let at = |now: f64| map.step(now, now);
+        let at = |now: f64| {
+            let map = Map::new();
+            map.put(json!([train, likely, other]));
+            map.step(now, 0.)
+        };
         let early = at(1010.);
         assert!(num(&early["a"]["f"]) > 0. && num(&early["b"]["f"]) == 0. && num(&early["c"]["f"]) > 0.);
-        assert_eq!(num(&map.step(1580., 5000.)["b"]["f"]), 1.);
+        assert_eq!(num(&at(1580.)["b"]["f"]), 1.);
     }
 
     #[test]
