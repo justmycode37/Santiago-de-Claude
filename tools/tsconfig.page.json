@@ -4,6 +4,6 @@
   // checked with the DOM's types too, which the other tools do without (they clash with Node's in places).
   "extends": "./tsconfig.json",
   "compilerOptions": { "lib": ["es2023", "dom", "dom.iterable"] },
-  "include": ["models-look", "sim_indoorloc.cts", "../apps/web/src/types"],
+  "include": ["sim_indoorloc.cts", "../apps/web/src/types"],
   "exclude": []
 }

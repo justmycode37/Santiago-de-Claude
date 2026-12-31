@@ -52,7 +52,6 @@ import { OWN, ownDrawn, ownKey, ownMap, ownOn } from './own-vehicle.ts';
 import { OwnRails } from './own-rails.ts';
 import { isDear } from './map-keep.ts';
 import { fleetNow } from './fleet.ts';
-import type { landmarkDeck } from './model-layer.ts';
 
 export interface LiveVehicle extends Omit<Vehicle, 'way' | 'behind' | 'onward'> {
   way?: LaidHopWay;
@@ -104,8 +103,6 @@ let followHandler: ((v: LiveVehicle) => void) | null = null,
 let drawnAny = false,
   boardingPointsReady = false,
   mapDrewAt: CSSNumberish | null = null;
-/** (once the landmarks are drawn: over a bridge among them a way is as high as its own) */
-let deckOver: typeof landmarkDeck = () => null;
 let tramStops: Map<string, { uic: string; ref: string }> | undefined;
 try {
   if (typeof __LINES_WORKER__ === 'string' && window.Worker)
@@ -586,7 +583,7 @@ function heightsOf(view: View3D, { v, cars, ends }: Placed<LiveVehicle>): [numbe
     by = { rail, road: !rail || v.line.mode === Mode.TRAM };
   let isOff = false;
   const high = (p: LngLat, to: LngLat, spot?: TunnelSpot | null) => {
-    const own = (spot?.bridge ? deckOver(p) : null) ?? wayHeight(view, p, spot),
+    const own = wayHeight(view, p, spot),
       down = spot?.bridge ? undefined : wayDown(p, to, !!spot, by);
     isOff ||= !!spot || !!down;
     return down ? own + (down.z - own) * down.share : own;
@@ -652,16 +649,6 @@ export function start() {
       Object.entries(fleet.shown()).map(([k, s]) => [k, [s.seq, s.stands ? 1 : s.f] as [number, number]]),
     );
   fleet.makes = (v, at) => (is3dWanted() ? fleetNow() : null)?.make(v.line, at, vehKey(v)) ?? makeOf(v.line);
-  if (look13)
-    when3dWanted(
-      () =>
-        void load(import.meta.url, () => import('./model-layer.ts'))
-          .then((layer) => {
-            deckOver = layer.landmarkDeck;
-            layer.start();
-          })
-          .catch((e: unknown) => console.warn(e)),
-    );
   platformsReady.then(() => {
     boardingPointsReady = true;
   });

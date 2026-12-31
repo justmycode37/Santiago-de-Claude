@@ -247,6 +247,7 @@ impl<'a> Columns<'a> {
         let bytes: [&[u8]; 6] = std::array::from_fn(|_| self.next(l.places));
         let mut at = [0_i16; 3];
         let mut places = Vec::with_capacity(l.places);
+        #[expect(clippy::needless_range_loop, reason = "k goes through six columns at once")]
         for k in 0..l.places {
             for (i, v) in at.iter_mut().enumerate() {
                 *v = v.wrapping_add(i16::from_le_bytes([bytes[2 * i][k], bytes[2 * i + 1][k]]));

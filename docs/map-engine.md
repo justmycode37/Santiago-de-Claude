@@ -352,10 +352,10 @@ MapLibre is still in each app for its custom layers. What it is asked for:
 
 | | |
 | --- | --- |
-| Web | Bridges, what is dug into the ground, landmarks, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
+| Web | Bridges, what is dug into the ground, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
 | Android | The surface on the screen, the layers between the engine's ground and its signs, and the taps on them. Its terrain viewer is a renderer of its own |
 | iOS | The world in 3D, which is one custom layer with its own ground and names |
 
-1. By [this plan](map-3d-plan.md): bridges, trees, landmarks and stations in Rust, and on the phones the engine's houses and vehicles, in place of the three renderers that draw them today. With the last of them MapLibre goes.
+1. By [this plan](map-3d-plan.md): bridges and stations in Rust, and on the phones the engine's houses and vehicles, in place of the three renderers that draw them today. With the last of them MapLibre goes.
 2. iOS: the world's ground gives way to the engine's land. Until then the world lays pages of the ground on its own mesh, and while it is up the engine's ground and names are hidden (`hides`). Either the engine draws those pages (a picture of a tile, off the screen), or the world keeps its land for depth alone over the engine's.
 3. All on real phones, Android with Vulkan and with OpenGL ES.
