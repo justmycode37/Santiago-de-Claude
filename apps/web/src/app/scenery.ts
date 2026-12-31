@@ -1,6 +1,6 @@
 // The land, and the houses, trees and landmarks on it, are the engine's (docs/map-engine.md, "What stands on the land"). It is told here what this page
 // wants of them.
-import { CHECK_STYLES, map } from './map.ts';
+import { map } from './map.ts';
 import { followCamOn } from './follow-cam.ts';
 import { tripHere } from './tracking.ts';
 import { SETTINGS } from '../settings.ts';
@@ -29,13 +29,4 @@ export function start() {
     map.update('land', 'true');
     tell();
   });
-  if (CHECK_STYLES)
-    for (const [name, part] of Object.entries({
-      scenery: 'state',
-      trees3d: 'trees',
-      landmarks3d: 'landmarks',
-      ropes3d: 'cableways',
-    }))
-      (window as unknown as Record<string, () => unknown>)[name] = () =>
-        JSON.parse(map.hit(`scenery.${part}`, 0, 0) ?? 'null') as unknown;
 }

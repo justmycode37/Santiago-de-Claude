@@ -280,7 +280,7 @@ export async function bundle(
   const workerDefs = Object.fromEntries(
     Object.entries(workers).map(([k, v]) => [`__${k.toUpperCase()}_WORKER__`, JSON.stringify(v)]),
   );
-  const defs = { __CHECK_STYLES__: JSON.stringify(!release), ...workerDefs, ...data };
+  const defs = { ...workerDefs, ...data };
 
   // Pass 1: bundle core shared modules (and their entire static transitive closure) into one chunks/core-<hash>.js.
   const coreClosureRes = buildSync({

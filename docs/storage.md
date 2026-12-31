@@ -81,4 +81,4 @@ speed set in one tab and an access need set in the other are both kept. `apps/we
 The engine in the browser keeps its files in Cache Storage: `santiago-engine-<release>` (timetable and
 pieces of the map, one release at a time) and `santiago-engine` (which release, and the server's last `GetMeta`).
 
-The empty cells of the tilted map's buildings in 3D are in IndexedDB (`santiago-buildings`), not here.
+A browser that had the app before January 2027 may still have an IndexedDB `santiago-buildings`: the tilted map's houses noted there where there are none. Nothing reads it.
