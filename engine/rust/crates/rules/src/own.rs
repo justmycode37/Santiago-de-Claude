@@ -95,7 +95,7 @@ impl Walk {
             }
             let gone = self.at.map(|at| f.t - at);
             // (the same once more, or the clock put back a little)
-            if gone.is_some_and(|gone| gone <= 0.0 && gone >= -PAUSE_S) {
+            if gone.is_some_and(|gone| (-PAUSE_S..=0.0).contains(&gone)) {
                 continue;
             }
             self.at = Some(f.t);
