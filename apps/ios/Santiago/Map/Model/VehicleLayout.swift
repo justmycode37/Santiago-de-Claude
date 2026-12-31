@@ -122,6 +122,8 @@ nonisolated final class VehicleLayout {
     }
     /// These are on the map whether an answer has them or not.
     var held: Set<String> = []
+    /// Somebody brings the map's roads (`MapRoads`): a bus that is not drawn yet waits a moment for its own, and this is called when there are ways to lay on them.
+    var waysWait: (() -> Void)?
 
     init(bodies: VehicleBodies = VehicleBodies()) {
         self.bodies = bodies
@@ -215,12 +217,16 @@ nonisolated final class VehicleLayout {
     // MARK: Moving
 
     private struct Step: Encodable {
-        struct Own: Encodable { var record: VehicleBodies.Record, f: Double, speed: Double, jumped: Bool, entry: Bool }
+        struct Own: Encodable {
+            var record: VehicleBodies.Record, f: Double, speed: Double, jumped: Bool, entry: Bool, reduced: Bool
+        }
         var now: Double, clock: Double, view: [Double]? = nil, focus: String? = nil, led: String? = nil,
             only: String? = nil
         var own: Own? = nil, reduced = false
     }
     private var ridden: Step.Own?
+    /// Reduce Motion, as somebody who draws them said last.
+    private var isCalm = false
     private var clock = 0.0
     private var marks: [String: Mark] = [:], hasAll = false
     private func forget() {
@@ -244,13 +250,15 @@ nonisolated final class VehicleLayout {
     ///   - led: the one the camera goes along with, which moves with the camera only (`step(one:)`)
     ///   - focus: one that is moved wherever it is
     ///   - view: those out of it take turns
-    ///   - isCalm: they do not glide, but are put where they are once a second (Reduce Motion)
+    ///   - isCalm: they do not glide, but are put where they are once a second (Reduce Motion); nil: as it was said last
     func step(_ list: [MapVehicle], at tNow: Double, clock: Double, led: String? = nil, focus: String? = nil,
-              view: LiveBox? = nil, isCalm: Bool = false)
+              view: LiveBox? = nil, isCalm: Bool? = nil)
     {
+        if let isCalm { self.isCalm = isCalm }
         tell(list, clock)
         if own?.id != led || ridden == nil { ride(tNow) }
-        move(Step(now: tNow, clock: clock, view: view?.corners, focus: focus, led: led, own: ridden, reduced: isCalm))
+        move(Step(now: tNow, clock: clock, view: view?.corners, focus: focus, led: led, own: ridden,
+                  reduced: self.isCalm))
     }
     /// Moves one on by itself, for the camera that goes along with it: in the frame that is about to be drawn it is where the camera is.
     func step(one v: MapVehicle, at tNow: Double, clock: Double) {
@@ -263,7 +271,7 @@ nonisolated final class VehicleLayout {
         ridden = own.show(tNow).map { r in
             let v = told.first { $0.id == own.id }, m = v.map(bodies.record)?.make ?? .init(length: 0)
             return .init(record: bodies.record(r.hop, m, id: own.id, before: r.before), f: r.f, speed: r.speed,
-                         jumped: r.jumped, entry: r.isEntry)
+                         jumped: r.jumped, entry: r.isEntry, reduced: isCalm)
         }
     }
     private func move(_ step: Step) {
@@ -316,6 +324,7 @@ nonisolated final class VehicleLayout {
     private struct Picture: Encodable {
         var clock: Double, zoom: Double, sights: [String: Int] = [:], decks: [String: [[Double]]] = [:]
         var levels: [[Level]]? = nil, check = false, slack = 0.0, focus: String? = nil, only: [String]? = nil
+        var roads = false
     }
     private struct Probe: Decodable {
         var id: String, ride: VehicleBodies.Ride?, at: [Double], toward: [Double], metres: Double
@@ -334,7 +343,7 @@ nonisolated final class VehicleLayout {
             seen = try c.decodeIfPresent([Int].self, forKey: .seen)
         }
     }
-    private struct Answer: Decodable { var checks: [[Probe]]?, rows: [Row]? }
+    private struct Answer: Decodable { var checks: [[Probe]]?, rows: [Row]?, lay: Bool? }
     /// Zooms on either side of the one from which they are drawn true to size.
     private static let badges = VehicleLook.minZoom, near = VehicleLook.bodyZoom
 
@@ -410,7 +419,8 @@ nonisolated final class VehicleLayout {
             zoom: drawsBodies ? Self.near : Self.badges,
             check: true,
             slack: slack,
-            focus: exact
+            focus: exact,
+            roads: waysWait != nil
         )
         for (id, s) in spots {
             let at = VehicleBodies.coordinate(s)
@@ -422,6 +432,7 @@ nonisolated final class VehicleLayout {
             picture.levels = checks.map { $0.map { p in level(p, of[p.id]) } }
             said = ask(["place": picture])
         }
+        if said?.lay == true { waysWait?() }
         let near = pulls.filter { picture.sights[$0.key] == Seen.near.rawValue }
         var next: [String: Pull] = near.mapValues { was in
             var p = was

@@ -18,11 +18,12 @@ let workerRules: Rules | undefined;
 export function useRailRules(rules: Rules) {
   workerRules = rules;
 }
-export function railway<T>(input: object): T {
+export function railRules(): Rules {
   const ask = workerRules ?? rulesNow();
   if (!ask) throw new Error('Railway rules are not loaded');
-  return ask<T>('railway', input);
+  return ask;
 }
+export const railway = <T>(input: object): T => railRules()<T>('railway', input);
 
 export function railFile(file: Uint8Array): string {
   const chunks: string[] = [];

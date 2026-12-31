@@ -77,6 +77,7 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var active = true
     @ObservationIgnored private let makes = VehicleMakes()
     @ObservationIgnored private let ways: TrackWays
+    @ObservationIgnored private let roads = MapRoads()
     @ObservationIgnored private var sectorsAt: [String: PlatformPack.Detail.Sector] = [:]
 
     /// - Parameter kante: nil: the engine the app asks
@@ -87,6 +88,7 @@ final class LiveVehiclesStore {
         own = OwnVehicle(map: app.map, clock: clock, layout: layout)
         own.goes = { [weak location = app.location] in location?.want($0 ? [.vehicle] : [], for: "own") }
         app.location.listen("own") { [own] in own.take($0) }
+        layout.waysWait = { [roads] in MainActor.assumeIsolated { roads.lay() } }
     }
 
     // MARK: What is wanted
@@ -363,10 +365,13 @@ final class LiveVehiclesStore {
         list = kept.show.map { list[$0] }
         // From further off the map has only the journey's; but who is not in its train may be in another one.
         others = watched != nil && own.isLooking ? near(answer, t, besides: Set(list.map(\.tripKey))) : []
-        let hops = list.map { VehicleHop($0, t: t).likely(
-            $0,
-            isRidden: $0.tripKey == mineKey || $0.tripKey == own.id || watched?.contains($0.tripKey) == true
-        ) }
+        // (of the journey under way "Get off" and the Live Activity go by the times as they were told: one truth for all of them)
+        let hops = list.map { v in
+            var hop = VehicleHop(v, t: t)
+            let isRidden = v.tripKey == mineKey || v.tripKey == own.id || watched?.contains(v.tripKey) == true
+            if !isRidden { hop.likely = .init(v) }
+            return hop
+        }
         guard hops.contains(where: { TrackNet.lays($0.mode) }) else { return show(list, hops, kept.keep) }
         // What runs on rails is on the drawn ones, and a train goes over the points to its platform, from the first moment it is seen. The others do not wait for that when the map has none yet.
         if vehicles.isEmpty, case let others = zip(list, hops).filter({ !TrackNet.lays($1.mode) }),
@@ -416,9 +421,11 @@ final class LiveVehiclesStore {
                 near: a,
                 trip: v.tripKey
             )
+            var hop = VehicleHop(v, t: t)
+            hop.likely = .init(v)
             return .init(
                 id: v.tripKey,
-                hop: VehicleHop(v, t: t),
+                hop: hop,
                 length: make.length,
                 isLive: v.liveInfo.state != .stale && v.liveInfo.state != .timetable
             )
@@ -750,6 +757,10 @@ extension LiveVehiclesStore: VehicleSource {
         (sectorsAt["\(Int((p.longitude * 1e5).rounded())),\(Int((p.latitude * 1e5).rounded()))"]?.points ?? []).map {
             ($0.letter, CLLocationCoordinate2D(latitude: Double($0.y) / 1e5, longitude: Double($0.x) / 1e5))
         }
+    }
+
+    func isSeen(_ view: LiveBox, _ camera: MapCameraFrame, clock: Double) {
+        roads.look(view, at: camera.center, zoom: camera.zoom, isTilted: camera.pitch > 3, clock: clock)
     }
 
     func vehicleTapped(_ id: String) {

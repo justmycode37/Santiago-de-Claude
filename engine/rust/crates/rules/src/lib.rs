@@ -18,6 +18,7 @@ pub fn application_schema() -> Value {
     schema["join"] = join::schema();
     schema["timeline"] = timeline::schema();
     schema["map-files"] = map_files::schema();
+    schema["roads"] = roads::schema();
     schema
 }
 
@@ -69,6 +70,7 @@ mod trails;
 pub mod transport;
 mod vehicle_feed;
 mod vehicle_map;
+use vehicle_map::roads;
 mod ways;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 mod web;
@@ -108,6 +110,7 @@ enum Question {
     SearchIntent(search_intent::Question),
     Reminders(reminders::Question),
     Ride(ride::Question),
+    Roads(roads::Question),
     SavedTrips(Box<saved_trips::Question>),
     Scene(scene::Question),
     Share(share::Question),
@@ -125,9 +128,12 @@ enum Question {
     Ways(ways::Question),
 }
 
-/// Keep the existing ABI and buffer lifetime for packed scene data. The leading
+/// Keep the existing ABI and buffer lifetime for packed scene data and files of the map. The leading
 /// NUL is disjoint from JSON, including JSON with leading whitespace.
 pub fn answer_bytes(question: &[u8]) -> Vec<u8> {
+    if let Some(body) = question.strip_prefix(b"\0RD1") {
+        return roads::packed(body).map(|is| vec![is.into()]).unwrap_or_default();
+    }
     match question.strip_prefix(b"\0SC1") {
         Some(body) => scene::prepare(body).unwrap_or_default(),
         None => answer(&String::from_utf8_lossy(question)).into_bytes(),
@@ -167,6 +173,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::SearchIntent(q)) => Ok(q.answer()),
         Ok(Question::Reminders(q)) => Ok(q.answer()),
         Ok(Question::Ride(q)) => Ok(q.answer()),
+        Ok(Question::Roads(q)) => Ok(q.answer()),
         Ok(Question::SavedTrips(q)) => Ok(q.answer()),
         Ok(Question::Scene(q)) => Ok(q.answer()),
         Ok(Question::Share(q)) => Ok(share::answer(q)),

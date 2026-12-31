@@ -21,10 +21,13 @@ protocol VehicleSource: AnyObject {
     /// The sectors of the platform a train is coming to.
     func sectors(at edge: CLLocationCoordinate2D) -> [(letter: String, coordinate: CLLocationCoordinate2D)]
     func vehicleTapped(_ id: String)
+    /// Vehicles are drawn in this view: what lies under them may be looked for.
+    func isSeen(_ view: LiveBox, _ camera: MapCameraFrame, clock: Double)
 }
 
 extension VehicleSource {
     var stepsOthersBack: Bool { focusedVehicle != nil }
+    func isSeen(_: LiveBox, _: MapCameraFrame, clock _: Double) {}
 }
 
 /// Publishes local motion and terrain samples to the Rust map. GroundView hosts VoiceOver only.
@@ -219,6 +222,7 @@ final class VehicleLayer: MapLayer {
                                view: LiveBox(round: camera.center, metres: reach),
                                isCalm: UIAccessibility.isReduceMotionEnabled)
         }
+        source.isSeen(LiveBox(round: camera.center, metres: reach / 3), camera, clock: start)
         (fastest, focusedGoes) = (0, 0)
         var seen = Set<String>()
         var scene = Scene(camera: camera, focus: source.focusedVehicle, stepsBack: source.stepsOthersBack,

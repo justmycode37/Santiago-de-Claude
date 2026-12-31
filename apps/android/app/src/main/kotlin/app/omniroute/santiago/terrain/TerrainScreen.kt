@@ -56,11 +56,13 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.map.MapRoads
 import app.omniroute.santiago.map.MapTrail
 import app.omniroute.santiago.map.RailWays
 import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.VehicleBodies
 import app.omniroute.santiago.map.platformIndex
+import app.omniroute.santiago.map.vehicleIds
 import app.omniroute.santiago.map.vehicleReceipt
 import app.omniroute.santiago.rendering.Es3FallbackContextFactory
 import app.omniroute.santiago.tracking.Follow
@@ -155,6 +157,7 @@ internal fun TerrainScreen(
     tunnels: TunnelNetwork? = null,
     focusTripId: String? = null,
     onStation: ((Place) -> Unit)? = null,
+    publicView: Boolean = false,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -273,13 +276,22 @@ internal fun TerrainScreen(
     val latestTraffic by rememberUpdatedState(traffic)
     val latestTunnels by rememberUpdatedState(tunnels)
     val latestFocus by rememberUpdatedState(focusTripId)
+    val latestRides by rememberUpdatedState(journey?.vehicleIds.orEmpty())
     val latestReduced by rememberUpdatedState(reducedMotion)
     val latestUser by rememberUpdatedState(userLocation)
+    val latestPublic by rememberUpdatedState(publicView)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(window != null, lifecycle) {
         if (window == null) return@LaunchedEffect
         val app = context.applicationContext
-        val vehicles = TerrainVehicles(Follow.own, TerrainFleetRules.maxVehicles(scene.lowMemory)) { latestUser }
+        val vehicles =
+            TerrainVehicles(
+                Follow.own,
+                TerrainFleetRules.maxVehicles(scene.lowMemory),
+                MapRoads.of(app, loads = false),
+            ) {
+                latestUser
+            }
         val beat = if (scene.lowMemory) 65L else 32L
         vehicles.start()
         try {
@@ -287,11 +299,16 @@ internal fun TerrainScreen(
                 launch {
                     RailWays.app.learn(app.assets::open)
                     withContext(Dispatchers.Default) { VehicleBodies.learn(app.assets::open) }
-                    snapshotFlow { Triple(latestTraffic, TerrainFleetRules.area(latestCamera, frame), latestFocus) }
-                        .collect { (answer, _, focus) ->
+                    snapshotFlow {
+                        Triple(latestTraffic, TerrainFleetRules.area(latestCamera, frame), latestFocus to latestRides)
+                    }
+                        .collect { (answer, _, theirs) ->
                             answer ?: return@collect
                             val at = coord(frame.lat(latestCamera.targetY), frame.lon(latestCamera.targetX))
-                            vehicles.take(answer, vehicleReceipt(answer.t), at, focus) { platformIndex(app)?.details }
+                            val (focus, rides) = theirs
+                            vehicles.take(answer, vehicleReceipt(answer.t), at, focus, rides) {
+                                platformIndex(app)?.details
+                            }
                         }
                 }
                 var due = 0L
@@ -302,7 +319,15 @@ internal fun TerrainScreen(
                     if (vehicles.changed || now >= due || look != seen) {
                         val wait =
                             vehicles.step(
-                                TerrainFleetRules.view(look, frame, density, now, latestReduced, latestTunnels),
+                                TerrainFleetRules.view(
+                                    look,
+                                    frame,
+                                    density,
+                                    now,
+                                    latestReduced,
+                                    latestTunnels,
+                                    isPublic = latestPublic,
+                                ),
                             )
                         seen = look
                         due = if (wait < 0) Long.MAX_VALUE else now + wait

@@ -65,6 +65,11 @@ internal class FleetView(
     val open: BBox? = null,
     val tunnels: TunnelNetwork? = null,
     val levels: ActiveLevelFilter? = null,
+    /** The middle of the view; null: that of [bounds]. */
+    val at: Coord? = null,
+    val tilted: Boolean = false,
+    /** The view tells nothing of where somebody is: files of the map may be loaded for it. */
+    val isPublic: Boolean = false,
 )
 
 private fun BBox.wire() = JSONArray().put(southWest.lat).put(southWest.lon).put(northEast.lat).put(northEast.lon)
@@ -73,8 +78,10 @@ private fun BBox.wire() = JSONArray().put(southWest.lat).put(southWest.lon).put(
  * The vehicles of a map. Who is on it, where each is, how they lie and when they are worth another step are the shared
  * fleet's (engine/rust/crates/rules, vehicle_map/fleet.rs). This hands it the local feed and the followed vehicle, and
  * adds what only this app has: tunnels, the floors of an open station and platform signs.
+ *
+ * @param roads brings the map's roads, which buses are laid on; null: they go along their ways as they were sent
  */
-internal class Fleet(private val rails: RailWays = RailWays.app) {
+internal class Fleet(private val roads: MapRoads? = null, private val rails: RailWays = RailWays.app) {
     /** The vehicle somebody sits in, where their phone has it; null: it goes by its times, as the others do. */
     var own: ((String, VehicleMotion) -> OwnPlaced?)? = null
     /** Whether the last step drew somebody's own vehicle where their phone has it. */
@@ -192,15 +199,18 @@ internal class Fleet(private val rails: RailWays = RailWays.app) {
         val next = LinkedHashMap<String, VehicleMotion>(shown.size * 2)
         class New(val id: String, val motion: VehicleMotion)
         fun add(id: String, v: Vehicle, time: Int?, received: Long, new: MutableList<New>, from: TimedVehicle? = null) {
+            // (all that is said of the journey under way goes by the times as they were told, and so do its trains)
+            val isLikely = from == null && id != want.hold && id !in want.journey
             val old =
                 had[id]?.takeIf {
                     it.vehicle == v &&
                         it.engineTime == time &&
                         it.receivedAt == received &&
                         it.details === marks &&
+                        it.isLikely == isLikely &&
                         it.sourceTrip == from?.trip
                 }
-            val motion = old ?: VehicleMotion(v, time, from?.trip, received, marks, VehicleBodies.of(v))
+            val motion = old ?: VehicleMotion(v, time, from?.trip, received, marks, VehicleBodies.of(v), isLikely)
             next[id] = motion
             if (old == null || id in unknown) new.add(New(id, motion))
         }
@@ -245,6 +255,7 @@ internal class Fleet(private val rails: RailWays = RailWays.app) {
             return -1L
         }
         val clock = view.nowMs / 1000.0
+        roads?.look(view)
         val bounds = view.bounds?.takeIf { it.southWest.usable() && it.northEast.usable() }
         val ridden = own?.let { own -> members.firstNotNullOfOrNull { (id, motion) -> own(id, motion) } }
         val step =
@@ -279,6 +290,7 @@ internal class Fleet(private val rails: RailWays = RailWays.app) {
                 .put("pad", VIEW_PAD_M)
                 .put("check", view.tunnels != null)
                 .put("ahead", true)
+                .put("roads", roads != null)
                 .put("focus", selected)
                 .put("reduced", view.reducedMotion)
                 .put("pace", pace)
@@ -290,6 +302,7 @@ internal class Fleet(private val rails: RailWays = RailWays.app) {
             place.put("levels", levels(checks, view.tunnels))
             got = ask(JSONObject().put("place", place)) as? JSONObject ?: return -1L
         }
+        if (got.optBoolean("lay")) roads?.lay()
         val placed = got.getJSONArray("rows").let { rows -> List(rows.length(), rows::getJSONObject) }
         rows = placed.filter { row -> members[row.getString("id")]?.let { stand(row, it, view) } == true }
         val focus = selected?.takeIf { it in members }

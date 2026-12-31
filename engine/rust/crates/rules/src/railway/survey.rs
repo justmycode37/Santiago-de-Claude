@@ -95,14 +95,17 @@ pub(super) struct Graph {
     cells: HashMap<(i32, i32), Vec<(u32, u32)>>,
     ends: HashMap<(i32, i32, bool), Vec<Course>>,
     pub sides: Vec<OnceLock<i8>>,
+    /// How fast trains may go at each point, where the files told (`speeds`).
+    pub speeds: Option<Vec<u8>>,
 }
 
 impl Graph {
-    /// SNRL numbers lines implicitly. SNRT tiles may repeat a complete line on either side of a tile boundary.
+    /// SNRL numbers lines implicitly. SNRT tiles may repeat a complete line on either side of a tile boundary, and end with the speed limits of their points.
     pub fn load(files: Vec<String>) -> Option<Self> {
         let mut seen = std::collections::HashSet::new();
         let mut points = Vec::new();
         let mut lines = Vec::new();
+        let mut limits = Vec::new();
         for file in files {
             let bytes = STANDARD.decode(file).ok()?;
             let tile = match bytes.get(..4)? {
@@ -129,6 +132,10 @@ impl Graph {
             let x = data.deltas(m, 5_000_000..=12_000_000)?;
             let y = data.deltas(m, 45_000_000..=48_500_000)?;
             let z = data.deltas(m, 0..=100_000)?;
+            let speeds = if tile && !data.0.is_empty() { data.column()?.0 } else { &[] };
+            if !speeds.is_empty() && speeds.len() != m {
+                return None;
+            }
             let mut start = 0;
             for (i, id) in ids.into_iter().enumerate() {
                 let count = sizes.number(!tile)? as usize;
@@ -138,6 +145,10 @@ impl Graph {
                 if seen.insert(id) {
                     lines.push((id, kinds[i], points.len()));
                     points.extend((start..start + count).map(|k| Sample(x[k], y[k], z[k])));
+                    if let Some(some) = speeds.get(start..start + count) {
+                        limits.resize(points.len() - count, 0);
+                        limits.extend_from_slice(some)
+                    }
                 }
                 start += count;
             }
@@ -145,7 +156,9 @@ impl Graph {
                 return None;
             }
         }
-        Self::index(points, lines)
+        let mut g = Self::index(points, lines)?;
+        g.speeds = (!limits.is_empty()).then_some(limits);
+        Some(g)
     }
     pub fn index(points: Vec<Sample>, lines: Vec<(i32, u8, usize)>) -> Option<Self> {
         if lines.is_empty() {
@@ -178,7 +191,7 @@ impl Graph {
         }
         let sides = (0..lines.len()).map(|_| OnceLock::new()).collect();
         let (ids, kinds) = lines.into_iter().map(|(id, k, _)| (id, k)).unzip();
-        Some(Self { ids, starts, kinds, points, cumulative, cells, ends, sides })
+        Some(Self { ids, starts, kinds, points, cumulative, cells, ends, sides, speeds: None })
     }
     pub fn count(&self) -> usize {
         self.points.len()

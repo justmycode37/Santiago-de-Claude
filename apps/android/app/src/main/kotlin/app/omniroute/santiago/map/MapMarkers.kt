@@ -199,6 +199,8 @@ internal class MapMarkers(
     private val update: (String, String) -> Unit = { _, _ -> },
     /** What a channel of the Rust map has at a place in pixels, as JSON; at (-1, -1): all of it. */
     private val hit: (String, Float, Float) -> String? = { _, _, _ -> null },
+    /** Brings the roads that buses are laid on. */
+    roads: MapRoads? = null,
 ) : View(context) {
     var map: MapLibreMap? = null
         set(value) {
@@ -271,7 +273,7 @@ internal class MapMarkers(
     private var lastPanBuildAtMs = Long.MIN_VALUE
     private var scheduledTickUptimeMs = Long.MIN_VALUE
     private val mainHandler = Handler(Looper.getMainLooper())
-    internal val fleet = Fleet()
+    internal val fleet = Fleet(roads)
     private var activeFleetKeys: Set<VehicleKey> = emptySet()
     private var fleetReceived = 0L
     private var tripReceived = 0L
@@ -442,10 +444,8 @@ internal class MapMarkers(
         return if (frame.hiking || (frame.vehicles.isEmpty() && frame.vehicleTime == null)) OFF else "map"
     }
 
-    private fun journeyKeysOf(frame: MapFrame): Set<String> {
-        val legs = frame.route.journey?.legsList?.takeIf { frame.overlay == null } ?: return emptySet()
-        return legs.filter { it.hasRide() && it.ride.tripId.isNotBlank() }.mapTo(HashSet()) { it.ride.key.id }
-    }
+    private fun journeyKeysOf(frame: MapFrame): Set<String> =
+        frame.route.journey?.takeIf { frame.overlay == null }?.vehicleIds.orEmpty()
 
     private fun wanted(frame: MapFrame): FleetWant {
         val (lat, lon) = viewportCenter(frame)
@@ -967,6 +967,9 @@ internal class MapMarkers(
                     open = openBounds,
                     tunnels = tunnels,
                     levels = levelFilter,
+                    at = map?.cameraPosition?.target?.let { coord(it.latitude, it.longitude) },
+                    tilted = lastTilt > 0.0,
+                    isPublic = frame.publicView,
                 ),
             )
         if (published != fleet.picture) {

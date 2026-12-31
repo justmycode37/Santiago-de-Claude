@@ -38,23 +38,35 @@ export async function openRules(url: string | URL): Promise<Rules> {
 // memory growth can invalidate the result. No numbers are formatted as text.
 let sceneDoor: Door | undefined;
 export class InvalidScene extends Error {}
-export function sceneBatch(operation: number, parts: ArrayBufferView[]): ArrayBuffer {
-  const door = sceneDoor;
-  if (!door) throw new Error('Scene rules have not loaded');
-  const size = parts.reduce((n, a) => n + a.byteLength, 8),
+/** A question that is no text, as these parts one after the other, and the bytes of its answer. */
+function packed(door: Door, parts: ArrayBufferView[]) {
+  const size = parts.reduce((n, a) => n + a.byteLength, 0),
     start = door.room(size),
     bytes = new Uint8Array(door.memory.buffer, start, size);
-  bytes.set([0, 83, 67, 49]);
-  new DataView(bytes.buffer, start).setUint32(4, operation, true);
-  let at = 8;
+  let at = 0;
   for (const part of parts) {
     bytes.set(new Uint8Array(part.buffer, part.byteOffset, part.byteLength), at);
     at += part.byteLength;
   }
-  const from = door.ask(),
-    length = door.len();
-  if (!length) throw new InvalidScene('Invalid scene batch');
-  return door.memory.buffer.slice(from, from + length);
+  const from = door.ask();
+  return door.memory.buffer.slice(from, from + door.len());
+}
+/** The four letters that say what it is, and numbers. */
+function heading(name: number[], ...numbers: number[]) {
+  const head = new DataView(new ArrayBuffer(4 + 4 * numbers.length));
+  name.forEach((c, i) => head.setUint8(i, c));
+  numbers.forEach((n, i) => head.setUint32(4 + 4 * i, n, true));
+  return head;
+}
+export function sceneBatch(operation: number, parts: ArrayBufferView[]): ArrayBuffer {
+  if (!sceneDoor) throw new Error('Scene rules have not loaded');
+  const said = packed(sceneDoor, [heading([0, 83, 67, 49], operation), ...parts]);
+  if (!said.byteLength) throw new InvalidScene('Invalid scene batch');
+  return said;
+}
+/** A file of the map's tiles as it came, for the roads (vehicle_map/roads.rs). Whether it can be read and is still wanted. */
+export function roadFile([x, y]: readonly number[], file: Uint8Array): boolean {
+  return !!sceneDoor && new Uint8Array(packed(sceneDoor, [heading([0, 82, 68, 49], x, y), file]))[0] === 1;
 }
 
 /** A scene whose answer is a packet: JSON, and from byte `from` of `data` on packed numbers. What a question lacks is thrown.

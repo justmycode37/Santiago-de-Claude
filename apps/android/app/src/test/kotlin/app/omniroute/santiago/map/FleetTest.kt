@@ -2,8 +2,10 @@ package app.omniroute.santiago.map
 
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.tracking.OwnShown
 import java.io.File
 import kante.v1.BBox
+import kante.v1.HopWay
 import kante.v1.Line
 import kante.v1.LiveInfo
 import kante.v1.LiveState
@@ -13,7 +15,9 @@ import kante.v1.Position
 import kante.v1.PositionState
 import kante.v1.Trip
 import kante.v1.Vehicle
+import kotlin.math.abs
 import kotlin.math.cos
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,6 +112,29 @@ class FleetTest {
         assertEquals(listOf(false, true), listOf("tram", "bus").map { near.of(it).getBoolean("extra") })
         assertTrue("stationary vehicles must not trigger animation ticks: $wait", wait >= 1_000L)
         assertEquals("tram", drawing.members[tram.getString("id")]?.vehicle?.tripId)
+    }
+
+    @Test
+    fun trainsRunAtTheirLikelyTimesAndThoseOfTheJourneyAsTold() {
+        fun train(id: String, northM: Double) =
+            vehicle(id, Mode.MODE_RAIL, "IC61", "IC", "SBB", heading = null)
+                .toBuilder()
+                .clearPoint()
+                .setFrom(atMetres(0.0, northM))
+                .setTo(atMetres(6_000.0, northM))
+                .setNextSeq(1)
+                .setDep(100)
+                .setArr(400)
+                .build()
+        val trains = listOf(train("mine", 0.0), train("other", 500.0))
+        val fleet = Fleet().told(trains, 100, journey = setOf("mine|2026-12-17"))
+        val shown = fleet.at(engineNowS = 110.0)
+        assertTrue("on its way as told", shown.east("mine") > 100.0)
+        assertEquals("long-distance trains leave later than told", 0.0, shown.east("other"), 1.0)
+        // The other one is taken into the journey: its times are those of all that is said of it.
+        fleet.told(trains, 100, 2_000L, journey = trains.map { it.key.id }.toSet())
+        val ends = (0..60).map { fleet.at(nowMs = 2_000L + it * 1_000, engineNowS = 110.0 + it) }.last()
+        assertEquals("both as told", ends.east("mine"), ends.east("other"), 1.0)
     }
 
     @Test
@@ -297,6 +324,54 @@ class FleetTest {
         drawing.at(2_033L, 21.0, reducedMotion = true)
         val steppedFollow = checkNotNull(drawing.followPoint(v2.key, 0.52, 2_033L, true))
         assertEquals(64.0, (steppedFollow.lonE7 / 1e7 - originLon) * kx, 0.5)
+    }
+
+    @Test
+    fun theVehicleTheyAreInComesToABetterTrackAsReducedMotionAsks() {
+        // Its tracks are read while they are under way, nine metres beside the line it was sent with.
+        fun line(northM: Double, laid: JSONArray?) =
+            Track(listOf(atMetres(0.0, northM), atMetres(8000.0, northM)), HopWay.getDefaultInstance())
+                .reference()
+                .put("laid", laid)
+        val train =
+            vehicle("own", Mode.MODE_RAIL, "S1", category = "S")
+                .toBuilder()
+                .setFrom(atMetres(0.0, 0.0))
+                .setTo(atMetres(8000.0, 0.0))
+                .setDep(0)
+                .setArr(400)
+                .setNextSeq(2)
+                .build()
+        /** How far it goes to the side in a tenth of a second at most, and where it is at the end. */
+        fun ride(isCalm: Boolean): Pair<Double, Double> {
+            val (sent, better) = line(0.0, null) to line(9.0, JSONArray(listOf(0, 7)))
+            var t = 105.0
+            val fleet = Fleet().told(listOf(train), 105)
+            fleet.own = { id, motion ->
+                val record = JSONObject(motion.record(id).toString()).put("raw", false)
+                val f = t * 20 / 8000
+                val shown =
+                    OwnShown(id, 2, f, 20.0, null, t * 20, elsewhere = false, jumped = false, isEntering = false)
+                OwnPlaced(record.put("way", if (t < 110) sent else better), shown, f)
+            }
+            var (last, most) = 0.0 to 0.0
+            for (k in 0 until 300) {
+                t = 105 + k / 10.0
+                val at = fleet.at(1_000L + k * 100, t, reducedMotion = isCalm).of("own").getJSONArray("at")
+                assertEquals("where the phone says", t * 20, (at.getDouble(1) - originLon) * kx, 1.0)
+                val aside = (at.getDouble(0) - originLat) * ky
+                most = maxOf(most, abs(aside - last))
+                last = aside
+            }
+            return most to last
+        }
+        val (calmly, calm) = ride(isCalm = true)
+        val (unseen, seen) = ride(isCalm = false)
+        assertEquals(9.0, calm, 0.1)
+        assertEquals(9.0, seen, 0.1)
+        // (two metres in a picture, at most 4 cm to the side for each)
+        assertTrue("$calmly m to the side", calmly < 0.1)
+        assertTrue("$unseen m, while nobody sees it", unseen > 8)
     }
 
     @Test

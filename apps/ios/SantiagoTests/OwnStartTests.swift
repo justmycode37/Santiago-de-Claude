@@ -303,7 +303,7 @@ struct OwnStartTests {
             go(to: at)
             switch what {
             case .fix(let f, let asked):
-                for x in asked.stands { _ = stands.take(x.id, x.stop, x.at) }
+                stands.take(asked)
                 if (f.speed ?? 0) < 0.8 { rolls = nil } else if rolls == nil, let last { rolls = (
                     last.time / 1000,
                     last.coordinate
@@ -312,7 +312,7 @@ struct OwnStartTests {
                 glide = (dot ?? f.coordinate, f.coordinate, at)
                 tracker.take(
                     f,
-                    stands: { id, _, _, stop in stands.at(id, stop) },
+                    stands: stands.told,
                     shown: { id in asked.shown.last { $0.id == id }.map { ($0.seq, $0.share) } },
                     dot: asked.dot ?? dot
                 )

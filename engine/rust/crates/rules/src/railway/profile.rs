@@ -138,10 +138,11 @@ impl Profile {
 }
 
 impl Profile {
-    pub fn survey(line: Line, g: &Graph, speeds: &[u8], step: f64) -> Option<serde_json::Value> {
+    /// How high it is, and how fast trains may go there (in steps of 5 km/h; 0: not known).
+    pub fn survey(line: Line, g: &Graph, speeds: &[u8], step: f64) -> Option<(Vec<Option<f64>>, Vec<u8>)> {
         let mut profile = Self::sample(line.checked()?, step)?;
         profile.match_heights(g, 1, step, None, None);
-        let limits: Vec<_> = profile.points.iter().map(|&p| speeds.get(p as usize).copied().unwrap_or(0)).collect();
-        Some(serde_json::json!({"sea":profile.sea,"limits":limits}))
+        let limits = profile.points.iter().map(|&p| speeds.get(p as usize).copied().unwrap_or(0)).collect();
+        Some((profile.sea, limits))
     }
 }

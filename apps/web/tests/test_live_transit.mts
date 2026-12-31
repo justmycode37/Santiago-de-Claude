@@ -18,7 +18,8 @@ import {
   tripPoint,
   type LayoutVehicle,
 } from '../src/live.ts';
-import { DrawnLines, MAX_TILES, layRoad, lineTiles, railTunnels, tileLines } from '../src/live-lines.ts';
+import { DrawnLines, railTunnels, tileLines } from '../src/live-lines.ts';
+import { RoadsAhead, type RoadView } from '../src/roads.ts';
 import { GpsFilter, speedOf } from '../src/gps-filter.ts';
 import { categoryMode, colorsOf, contrast, lineColorOf, routeColors } from '../src/line-colors.ts';
 import { readFileSync } from 'node:fs';
@@ -26,7 +27,7 @@ const LINE_COLOR_DATA: Record<string, Record<string, string>> = JSON.parse(
   readFileSync(new URL('../../../engine/rust/crates/line/src/line-colors.json', import.meta.url), 'utf8'),
 );
 import { BUZZ, buzzAtStop, buzzDue } from '../src/announce.ts';
-import { distKm, tileKey, tileLat, tileLng } from '../src/geo.ts';
+import { distKm, mercX, mercY } from '../src/geo.ts';
 import {
   Basis,
   HOP_PRECISION,
@@ -48,6 +49,7 @@ import {
   deepEq,
   eq,
   finish,
+  lineTile,
   group,
   motion,
   near,
@@ -145,8 +147,8 @@ function alone(v: Partial<LayoutVehicle>, now: number) {
   const { placed } = fleet.frame([one], now, 0, { zoom: 17 });
   return { at: placed[0]?.at, line: (f: number, len: number) => fleet.line('one|d', f, len) };
 }
-test('glide, places on a way, line refiner, and the line a vehicle covers', () => {
-  const { glide, decodePolyline, setLineRefiner } = KANTE_LIVE;
+test('glide, places on a way, and the line a vehicle covers', () => {
+  const { glide, decodePolyline } = KANTE_LIVE;
   for (const [start, initTarget, steps, tol] of [
     [0.3, 0.5, 500, 0.002],
     [0.5, 0.4, 375, 0.003],
@@ -178,23 +180,6 @@ test('glide, places on a way, line refiner, and the line a vehicle covers', () =
     v = { from: C(pts[0]), to: C(pts[2]), dep: 1000, arr: 1100, way: way(enc), frac: 0.25, t: 1000 };
   const mid = alone({ ...v, frac: 0.5 }, 1000).at,
     q = alone({ ...v, frac: 0.75, way: way('_~n}Gq~nl@o}@?', { span: [0.5, 1] }) }, 1000).at;
-  const rawCum = (ps: LngLat[]) =>
-    ps.map((_, k) => ps.slice(1, k + 1).reduce((acc, p, j) => acc + distKm(ps[j], p), 0));
-  const base = { ...v, from: C([0, 0]), to: C([1, 1]) };
-  try {
-    setLineRefiner((ps) => ({ pts: ps.map(([x, y]) => [x, y + 0.00001] as LngLat), cum: rawCum(ps), complete: true }));
-    const tramP = alone(base, 1000).at,
-      busP = alone({ ...base, line: { mode: Mode.BUS } }, 1000).at;
-    near(busP[1] - tramP[1], 0.00001, 1e-9);
-    setLineRefiner((ps) => ({
-      pts: ps.map(([x, y], k) => [x, y + 0.0001 * k] as LngLat),
-      cum: rawCum(ps),
-      complete: true,
-    }));
-    near(alone({ ...base, line: { mode: Mode.BUS } }, 1000).at[0], tramP[0], 1e-9);
-  } finally {
-    setLineRefiner(null);
-  }
   const polyLen = (ps: LngLat[]) => ps.slice(1).reduce((acc, p, k) => acc + distM(ps[k], p), 0);
   const tramV = { from: C(A), to: C(CC), dep: 0, arr: 100, way: way(enc), line: { mode: Mode.TRAM } },
     { line } = alone(tramV, 0),
@@ -356,20 +341,10 @@ test('tram makes, stop bars, queueing, answers, road snapping, tunnels & MVT til
   } finally {
     KANTE_LIVE.setTramMarks(null);
   }
-  const rd = (cls: string, pts: LngLat[], tunnel = false, bridge = false) => ({
-    cls,
-    tunnel,
-    bridge,
-    oneway: false,
-    pts,
-  });
-  const lines = new DrawnLines(),
-    rails = new DrawnLines(),
-    roads = new DrawnLines(),
-    short = new DrawnLines();
-  lines.add('t', [rd('secondary', [at(-50, 2), at(200, 2), at(200, 200)]), rd('minor', [at(-50, -9), at(300, -9)])]);
-  const raw = [at(0, 0), at(198, 0), at(198, 150)],
-    laid = layRoad(raw, lines),
+  const rd = (cls: string, pts: LngLat[], tunnel = false, bridge = false) => ({ cls, tunnel, bridge, pts });
+  const rails = new DrawnLines(),
+    short = new DrawnLines(),
+    raw = [at(0, 0), at(198, 0), at(198, 150)],
     E = at(198, 150),
     bus = { mode: Mode.BUS, name: '12', category: 'B' };
   const arrBus = { from: C(at(0, 0)), to: C(E), dep: 0, arr: 60, nextSeq: 9, frac: 1, t: 60, way: we(raw), line: bus };
@@ -381,55 +356,29 @@ test('tram makes, stop bars, queueing, answers, road snapping, tunnels & MVT til
     b2 = busAt({ from: C(E), to: C(E), dep: 60, arr: 60, nextSeq: 9, point: C(E), line: bus }, 61).at(-1)!;
   const piece = (from: number, to: number, t = false, b = false) => rd('rail', [at(from, 1), at(to, 1)], t, b);
   rails.add('t', [piece(-50, 200), piece(200, 400, false, true), piece(400, 600), piece(600, 850, true)]);
-  roads.add('t', [rd('secondary', [at(-50, 2), at(300, 2)], false, true)]);
   short.add('t', [piece(-50, 100), piece(100, 120, false, true), piece(120, 250)]);
   const rt = railTunnels([at(0, 0), at(800, 0)], rails),
     s2 = railTunnels([at(0, 0), at(200, 0)], short);
   const lvl = (r: typeof rt, a: number, b: number) =>
     [...r.tunnel].filter((_, k) => r.cum[k] * 1000 > a && r.cum[k] * 1000 < b);
-  const vi = (v: number, out: number[]): number[] =>
-    v >= 0x80 ? (out.push((v & 0x7f) | 0x80), vi(Math.floor(v / 128), out)) : (out.push(v), out);
-  const fld = (f: number, w: number, out: number[]) => vi((f << 3) | w, out);
-  const lf = (f: number, body: number[], out: number[]) => (
-    fld(f, 2, out), vi(body.length, out), out.push(...body), out
-  );
-  const zz = (n: number) => (n << 1) ^ (n >> 31),
-    geom: number[] = [],
-    feat: number[] = [],
-    val: number[] = [],
-    layer: number[] = [],
-    bytes: number[] = [];
-  for (const v of [(1 << 3) | 1, zz(100), zz(100), (1 << 3) | 2, zz(100), zz(4096)]) vi(v, geom);
-  lf(4, geom, vi(2, fld(3, 0, lf(2, [0, 0], feat))));
-  lf(1, [...Buffer.from('rail')], val);
-  lf(
-    3,
-    vi(
-      4096,
-      fld(
-        5,
-        0,
-        lf(4, val, lf(3, [...Buffer.from('class')], lf(2, feat, lf(1, [...Buffer.from('transportation')], layer)))),
-      ),
-    ),
-    bytes,
-  );
-  const mvt = new Uint8Array(bytes),
+  const mvt = lineTile([
+      {
+        class: 'rail',
+        pts: [
+          [100, 100],
+          [200, 4196],
+        ],
+      },
+    ]),
     ls = tileLines(mvt, 14, 8530, 5766, 'transportation', new Set(['rail']));
   const whole = tileLines(mvt, 14, 8530, 5766, 'transportation', new Set(['rail']), false);
   assert(
-    laid.pts.slice(3, 30).every((p) => (p[1] - O[1]) * KY > 0.9 && (p[1] - O[1]) * KY < 1.1) &&
-      Math.abs(laid.cum.at(-1)! * 1000 - 348) < 1 &&
-      laid.complete === false &&
-      laid.pts.slice(1).every((p, k) => Math.abs(distM(laid.pts[k], p) - (laid.cum[k + 1] - laid.cum[k]) * 1000) < 2) &&
-      distM(b1[1], E) < 0.6 &&
+    distM(b1[1], E) < 0.6 &&
       distM(b2[1], b1[1]) < 0.6 &&
-      distM(layRoad([at(0, 500), at(100, 500)], lines).pts[0], at(0, 500)) < 0.01 &&
       lvl(rt, 220, 380).every((x) => x === 2) &&
       lvl(rt, 0, 180).every((x) => x === 0) &&
       lvl(rt, 420, 580).every((x) => x === 0) &&
       lvl(rt, 620, 780).every((x) => x === 1) &&
-      layRoad([at(0, 0), at(200, 0)], roads).tunnel!.every((x) => x === 2) &&
       lvl(s2, 102, 118).every((x) => x === 2) &&
       ls.length === 1 &&
       ls[0].cls === 'rail' &&
@@ -439,107 +388,12 @@ test('tram makes, stop bars, queueing, answers, road snapping, tunnels & MVT til
   );
 });
 
-test('a bus told of before the map has its roads is laid on them as they come, and one that is seen keeps its road', () => {
-  const at = (e: number, n: number): LngLat => [7.44 + e / 76000, 46.95 + n / 110540],
-    north = (p?: LngLat) => p && (p[1] - 46.95) * 110540,
-    ends = [at(0, 0), at(3000, 0)],
-    roads = new DrawnLines(),
-    fleet = new VehicleFleet<LayoutVehicle>(),
-    bus = {
-      ...{ tripId: 'early', serviceDate: 'd', t: 0, line: { mode: Mode.BUS, name: '12', category: 'B' } },
-      ...{ from: C(ends[0]), to: C(ends[1]), dep: 0, arr: 300, nextSeq: 1, way: way(encodePath(ends, HOP_PRECISION)) },
-    } as LayoutVehicle,
-    seen = (now: number) =>
-      north(
-        fleet.frame([bus], now, now, { zoom: 17, hides: (v) => !roads.tiles.size || !KANTE_LIVE.isLaid(v) }).placed[0]
-          ?.at,
-      ),
-    comes = (p: LngLat, n: number) => {
-      roads.add(tileKey(p, 14), [
-        { cls: 'secondary', tunnel: false, bridge: false, oneway: false, pts: [at(-50, n), at(3050, n)] },
-      ]);
-      KANTE_LIVE.linesCame();
-      KANTE_LIVE.relayLines();
-    };
-  try {
-    KANTE_LIVE.setLineRefiner((pts) => layRoad(pts, roads));
-    eq(seen(20), undefined, 'not before its road is known');
-    comes(ends[0], 5);
-    const there = seen(21)!;
-    assert(there > 2 && there < 6, `on its road, ${there} m north of its way`);
-    // (its way goes on where the map was not there yet, and now there is another road nearer to it)
-    comes(ends[1], 1);
-    near(seen(22)!, there, 0.01);
-  } finally {
-    KANTE_LIVE.setLineRefiner(null);
-  }
-});
-
-test('the road and rail tiles held: what is in view stays, small pans change nothing, long ones stay bounded', () => {
-  const state = new Map<string, number>(),
-    M = 1 / 1700; // about a metre, in tiles
-  const view = (x: number, y: number, w: number, hh: number) =>
-    Array.from({ length: w }, (_, i) =>
-      Array.from({ length: hh }, (_, j) => `${Math.floor(x - w / 2 + 0.5) + i}/${Math.floor(y - hh / 2 + 0.5) + j}`),
-    ).flat();
-  const see = (x: number, y: number, w: number, hh: number) => {
-    const tiles = view(x, y, w, hh),
-      had = tiles.filter((t) => state.get(t) === Infinity),
-      r = lineTiles(tiles, [tileLng(x, 14), tileLat(y, 14)], state, 0);
-    if (r.keep) for (const k of state.keys()) if (!r.keep.includes(k)) state.delete(k);
-    for (const t of r.ask) state.set(t, Infinity);
-    return { ...r, tiles, had };
-  };
-  for (let n = 0; n < 60; n++) {
-    const { tiles, had, keep } = see(8530.5 + n * 0.7, 5766.5 + n * 0.3, 4, 5);
-    assert(
-      tiles.every((t) => state.has(t)) && state.size <= MAX_TILES && (!keep || had.every((t) => keep.includes(t))),
-      `pan ${n}: every tile in view is held`,
-    );
-  }
-  state.clear();
-  const [x, y] = [8530.5, 5766.5],
-    first = see(x, y, 5, 6);
-  assert(
-    first.ask.length === MAX_TILES &&
-      !first.keep &&
-      first.ask[0] === tileKey([tileLng(x, 14), tileLat(y, 14)], 14) &&
-      !first.ask.includes('8528/5763'),
-    'too many: nearest first',
-  );
-  for (const [dx, dy] of [
-    [0, 0],
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-    [1, 1],
-    [-1, -1],
-  ]) {
-    const r = see(x + dx * M, y + dy * M, 5, 6);
-    assert(!r.ask.length && !r.keep, `1 m pan ${dx},${dy} asks for nothing`);
-  }
-  const moved = see(x + 1, y, 5, 6);
-  assert(
-    moved.keep!.length + moved.ask.length === MAX_TILES && moved.keep!.length > 15 && state.size === MAX_TILES,
-    'a tile further: most are kept',
-  );
-  const busy = new Map(view(x, y, 4, 6).map((t, i) => [t, i ? Infinity : -1])),
-    next = lineTiles(view(x + 1, y, 4, 6), [tileLng(x + 1, 14), tileLat(y, 14)], busy, 0);
-  assert(
-    next.keep!.length + next.ask.length === MAX_TILES && next.keep!.every((t) => busy.get(t) === Infinity),
-    'those on their way are asked for again',
-  );
-  const failed = new Map([['8530/5766', 1000]]),
-    one = (now: number) => lineTiles(['8530/5766'], [tileLng(x, 14), tileLat(y, 14)], failed, now).ask.length;
-  assert(one(20999) === 0 && one(21000) === 1, 'a failed tile is asked for again after 20 s');
-
+test('the rails held go with their tiles', () => {
   const rail = (lat: number) => [
       {
         cls: 'rail',
         tunnel: true,
         bridge: false,
-        oneway: false,
         pts: [
           [7.4, lat],
           [7.402, lat],
@@ -549,13 +403,157 @@ test('the road and rail tiles held: what is in view stays, small pans change not
     all = new DrawnLines();
   all.add('a', rail(46.95));
   all.add('b', rail(46.96));
-  const kept = all.only(['b', 'c']),
+  const kept = all.without(['a', 'c']),
     under = (lat: number, d = kept) => d.tunnelAt([7.401, lat], [7.4, lat], [7.402, lat]);
   assert(
     kept.size === 1 && [...kept.tiles.keys()].join() === 'b' && under(46.96) && !under(46.95) && under(46.95, all),
-    'only() keeps the lines of the tiles named',
+    'without() leaves out the lines of the tiles named',
   );
 });
+
+/** A street from west to east with a bridge in its middle, in one tile, and a bus's way 2 m south of it. */
+function street() {
+  const tile = [8530, 5766] as const,
+    n = 2 ** 14,
+    at = (x: number, y: number): LngLat => [
+      ((tile[0] + x / 4096) / n) * 360 - 180,
+      (Math.atan(Math.sinh(Math.PI * (1 - (2 * (tile[1] + y / 4096)) / n))) * 180) / Math.PI,
+    ],
+    centre = at(2048, 2048),
+    m = distM(at(2048, 2048), at(2048, 2049)),
+    pts = (from: number, to: number): [number, number][] => [
+      [from, 2048],
+      [to, 2048],
+    ],
+    file = lineTile([
+      { class: 'secondary', pts: pts(0, 2048) },
+      { class: 'secondary', brunnel: 'bridge', pts: pts(2048, 2200) },
+      { class: 'secondary', pts: pts(2200, 4096) },
+    ]);
+  assert(Math.floor(mercX(centre[0]) * n) === tile[0] && Math.floor(mercY(centre[1]) * n) === tile[1]);
+  const path = [at(1500, 2048 + 2 / m), at(2600, 2048 + 2 / m)],
+    bus = {
+      tripId: 'bus',
+      serviceDate: 'd',
+      line: { mode: Mode.BUS },
+      from: C(path[0]),
+      to: C(path[1]),
+      dep: 0,
+      arr: 100,
+      nextSeq: 2,
+      frac: 0.5,
+      t: 50,
+      way: way(encodePath(path, HOP_PRECISION)),
+    } as unknown as LayoutVehicle,
+    view: RoadView = {
+      zoom: 17,
+      tilted: false,
+      box: [centre[0] - 0.002, centre[1] - 0.002, centre[0] + 0.002, centre[1] + 0.002],
+      at: centre,
+      public: true,
+      dear: false,
+    };
+  return { tile, file, bus, view, south: (p: LngLat) => (centre[1] - p[1]) * 111195 };
+}
+/** A page that brings the fleet its roads, and what it asks the network for. */
+function roadPage(view: RoadView, file: (address: string) => Uint8Array | null, rules: Rules) {
+  const asked: string[] = [],
+    timers: { ms: number; run: () => void }[] = [],
+    fleet = new VehicleFleet<LayoutVehicle>();
+  let clock = 1000;
+  const roads = new RoadsAhead(
+    {
+      rules: () => rules,
+      rulesUrl: () => '',
+      now: () => clock,
+      later: (ms, run) => void (ms ? timers.push({ ms, run }) : queueMicrotask(run)),
+      post: () => false,
+      view: () => view,
+      laid: nothing,
+    },
+    undefined,
+    async (address) => {
+      asked.push(address);
+      const f = file(address);
+      return new Response(f as Uint8Array<ArrayBuffer> | null, { status: f ? 200 : 503 });
+    },
+  );
+  return {
+    asked,
+    timers,
+    fleet,
+    look: () => roads.look(),
+    drop: () => rules('roads', { forget: null }),
+    see(list: LayoutVehicle[], at: number) {
+      clock = at;
+      const got = fleet.frame(list, 50, at, { zoom: 17, roads: true });
+      if (got.lay) roads.look(), roads.lay();
+      return got.placed;
+    },
+  };
+}
+await testAsync('a bus waits for the road under it, and drives on the right of it', async () => {
+  const { tile, file, bus, view, south } = street(),
+    rules = await loadRules(),
+    page = roadPage(view, (a) => (a.endsWith(`/14/${tile.join('/')}.pbf`) ? file : new Uint8Array()), rules);
+  page.drop();
+  page.look();
+  eq(page.see([bus], 1000).length, 0, 'not before its road is known');
+  for (let i = 0; i < 20; i++) await tick();
+  page.see([bus], 1000.1);
+  for (let i = 0; i < 5; i++) await tick();
+  page.fleet.depths = true;
+  const [placed] = page.see([bus], 1000.2);
+  assert(
+    placed.ends?.some((e) => e?.bridge),
+    'and knows of its bridge',
+  );
+  // (its way is 2 m south of the middle of the street, where its lane is not)
+  near(south(placed.at), 1, 0.15, 'on the right-hand lane');
+  assert(page.asked.every((a) => a.startsWith('https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/')));
+  page.look();
+  eq(page.asked.length, new Set(page.asked).size, 'each tile once');
+});
+await testAsync(
+  'without the tiles a bus goes along its way as it was sent, and the network is asked again later',
+  async () => {
+    const { bus, view, south } = street(),
+      other = { ...bus, tripId: 'other', way: { ...bus.way!, path: `${bus.way!.path}??` } } as LayoutVehicle,
+      page = roadPage(view, () => null, await loadRules());
+    page.drop();
+    page.look();
+    eq(page.see([other], 2000).length, 0);
+    for (let i = 0; i < 20; i++) await tick();
+    page.see([other], 2000.1);
+    for (let i = 0; i < 5; i++) await tick();
+    // (a way is sent to five decimals: half a metre)
+    near(south(page.see([other], 2000.2)[0].at), 2, 0.6);
+    eq([...new Set(page.timers.map((t) => t.ms))], [20000]);
+  },
+);
+for (const [n, why, limits] of [
+  [1, 'while the map may tell where somebody is', { public: false }],
+  [2, 'offline, or when data is to be saved', { dear: true }],
+] as const)
+  await testAsync(`${why}, only the tiles the map has itself are read`, async () => {
+    const { tile, file, bus, view, south } = street(),
+      path = bus.way!.path + '????'.repeat(n),
+      third = { ...bus, tripId: `third ${n}`, way: { ...bus.way!, path } } as LayoutVehicle,
+      page = roadPage({ ...view, ...limits }, () => file, await loadRules());
+    const has = {
+      match: async (a: string) => (a.endsWith(`${tile.join('/')}.pbf`) ? new Response(file) : undefined),
+    };
+    page.drop();
+    await withGlobals({ caches: has }, async () => {
+      page.look();
+      page.see([third], 3000);
+      for (let i = 0; i < 20; i++) await tick();
+      page.see([third], 3000.1);
+      for (let i = 0; i < 5; i++) await tick();
+    });
+    near(south(page.see([third], 3000.2)[0].at), 1, 0.15);
+    eq(page.asked, [], 'nothing from the network');
+  });
 
 test('how often the vehicles are drawn: every frame while it shows, less often when it does not', () => {
   const fps = (hz: number, view: Partial<Parameters<typeof repaintDue>[1]>) => {

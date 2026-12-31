@@ -7,13 +7,10 @@ import Foundation
 /// How a vehicle moves on a hop: from `dep`, speeding up at `accel` (m/s²) to `cruise` (m/s), running at it, braking at
 /// `brake` (m/s²) into the stop at `arr`; `lenM`: the hop's length on its way.
 nonisolated struct HopMotion: Sendable, Equatable, Encodable {
-    private enum CodingKeys: String, CodingKey { case accel, brake, cruise, lenM }
     var accel: Double
     var brake: Double
     var cruise: Double
     var lenM: Double
-    /// A train's, by what its line allows: it tells more than the others (`TrainRun`).
-    var run: TrainRun?
 }
 
 /// An encoded polyline as a key: its line is looked up many times a frame, and to hash hundreds of letters each time would
@@ -22,7 +19,7 @@ nonisolated struct EncodedPath: Hashable, Sendable {
     let text: String
     /// Where beside that line it is driven.
     let side: TrackSide?
-    /// That line, where it is known already: a train's over the points to its platform (`TrackNet`). It follows from the other two.
+    /// That line, where it is known already: a train's over the points to its platform (`TrackNet`). It follows from the other two, once the tracks are known.
     private let laid: LiveLine?
     /// What the survey knows of the tracks along it. It follows from them too.
     let survey: WaySurvey?
@@ -41,6 +38,7 @@ nonisolated struct EncodedPath: Hashable, Sendable {
         h = Hasher()
         h.combine(key)
         h.combine(side)
+        h.combine(laid != nil)
         hash = h.finalize()
         // (as many of its bits as a number in JSON has room for)
         shape = Double(UInt64(bitPattern: Int64(hash)) >> 12)
@@ -62,7 +60,7 @@ nonisolated struct EncodedPath: Hashable, Sendable {
     }
 
     static func == (a: EncodedPath, b: EncodedPath) -> Bool {
-        a.hash == b.hash && a.side == b.side && a.text == b.text
+        a.hash == b.hash && a.side == b.side && a.text == b.text && (a.laid == nil) == (b.laid == nil)
     }
     func hash(into h: inout Hasher) {
         h.combine(hash)
@@ -76,6 +74,8 @@ nonisolated struct HopWayData: Sendable, Equatable {
     var start = 0.0
     var end = 1.0
     var motion: HopMotion?
+    /// Only of an old recording (`RideLog`): how it was taken to run then. Else Rust works that out.
+    var told: [[Double]]?
     /// A train's tracks before it, up to where it starts, and beyond its end (`TrackNet`): one that turns round at a stop, begins or ends there stands on them with half its length. nil: not known.
     var beyond: Beyond?
 
@@ -161,8 +161,10 @@ nonisolated struct VehicleHop: Sendable {
     var lineName = ""
     /// It halts at the stop it goes to only where somebody wants it.
     var onRequest = false
-    /// Its times are those it most likely runs at (`likely`), not the ones the answer told.
-    var isLikely = false
+    /// How the engine found its times: by that Rust says when a train most likely runs. nil: by the times as they are, as for the journey under way.
+    var likely: OwnWire.Forecast?
+    /// Where the cab of a tram of its line halts, for the vehicle the phone is in: where it leaves, where it goes to and at the stop after that (`VehicleBodies.marks`).
+    var marks: [CLLocationCoordinate2D?] = []
 
     /// The same hop with the same times and the same part of its way, wherever on it the vehicle is by now.
     func tellsTheSame(_ b: VehicleHop) -> Bool {
@@ -216,6 +218,24 @@ nonisolated struct VehicleHop: Sendable {
     }
 }
 
+nonisolated extension OwnWire.Forecast: Equatable {
+    static func == (a: Self, b: Self) -> Bool {
+        (a.category, a.basis, a.observedSeq, a.observedKind, a.dep, a.onward)
+            == (b.category, b.basis, b.observedSeq, b.observedKind, b.dep, b.onward)
+    }
+    /// None for what is no train.
+    init?(_ v: Kante_V1_Vehicle) {
+        guard v.line.mode == .rail else { return nil }
+        self.init(
+            basis: v.basis.rawValue, category: v.line.category,
+            dep: v.hasForecastDep ? Double(v.forecastDep) : nil,
+            observedKind: v.liveInfo.observedKind.rawValue,
+            observedSeq: v.liveInfo.hasObservedSeq ? Int(v.liveInfo.observedSeq) : nil,
+            onward: v.onward.hasForecastDep ? Double(v.onward.forecastDep) : nil
+        )
+    }
+}
+
 /// The decoded ways of the hops, by their encoded path (a way is the same string in every answer for it), and their numbers in the shared rules.
 nonisolated final class HopPaths {
     private var lines: [EncodedPath: LiveLine] = [:]
@@ -224,16 +244,17 @@ nonisolated final class HopPaths {
     private var handles: [EncodedPath: Int] = [:]
     /// Told of again since they were last looked through: those stay.
     private var used: Set<EncodedPath> = []
-    private(set) var registered: [Int: EncodedPath] = [:]
+    private var registered: [Int: EncodedPath] = [:]
     private static let lock = NSLock()
     nonisolated(unsafe) private static var oldest = 1
-    private struct Measured: Encodable { var points: [[Double]], cum: [Double], loop: [Double]? }
+    private struct Measured: Encodable { var points: [[Double]], cum: [Double], loop: [Double]?, limits: [UInt8]? }
 
     private func handle(_ path: EncodedPath) -> Int? {
         if let id = handles[path], Self.lock.withLock({ id >= Self.oldest }) { used.insert(path); return id }
         let l = line(path)
         let data = Measured(points: l.points.map(VehicleBodies.point), cum: l.cum,
-                            loop: l.loop.map { [$0.from, $0.to, $0.middle, $0.length] })
+                            loop: l.loop.map { [$0.from, $0.to, $0.middle, $0.length] },
+                            limits: path.survey?.known)
         guard let info: [Double] = Rules.ask(.vehicleMap, ["register": data]) else { return nil }
         let id = Int(info[0])
         Self.lock.withLock { Self.oldest = max(Self.oldest, Int(info[1])) }
@@ -244,12 +265,22 @@ nonisolated final class HopPaths {
         return id
     }
 
+    /// What was registered under a number, or the road a bus was laid on by the shared rules (`MapRoads`). That is a path of its own: heights and decks are asked for by where it is driven, not by the way that was sent.
+    func path(_ id: Int) -> EncodedPath? {
+        if let known = registered[id] { return known }
+        guard let road = RoadsWire.line(id) else { return nil }
+        let line = LiveLine(road.points.map(VehicleBodies.coordinate), cum: road.cum)
+        let path = EncodedPath("road \(id)", laid: line)
+        registered[id] = path
+        return path
+    }
+
     func way(_ w: HopWayData?, _ mode: Kante_V1_Mode) -> VehicleBodies.Way? {
         guard let w, let path = w.path, let id = handle(path) else { return nil }
         let extra = w.beyond, side = path.side
         return .init(id: id, start: w.start, end: w.end, before: extra?.before, after: extra?.after,
                      tail: extra.flatMap { handle($0.start) }, lead: extra.flatMap { handle($0.end) },
-                     key: path.key, laid: mode == .rail || side != nil ? [0, path.shape] : nil,
+                     key: path.key, laid: path.laidLine != nil || side != nil ? [0, path.shape] : nil,
                      sides: side.map { [$0.from, $0.to].map { $0.map { [$0.latitude, $0.longitude] } } })
     }
 
@@ -279,13 +310,13 @@ nonisolated enum VehicleMotion {
     }
 
     private struct Sample: Encodable {
-        var now = 0.0, dep = 0.0, arr: Double, anchor: [Double], motion: HopMotion?, run: Int?
+        var now = 0.0, dep = 0.0, arr: Double, anchor: [Double], motion: HopMotion?
     }
     /// The share of a hop's way it has gone after a share of its time.
     static func wayShare(_ m: HopMotion?, _ t: Double, _ f: Double) -> Double {
         let f = clamp01(f)
         let sample: [Double]? = Rules.ask(.vehicleMap, ["sample": Sample(
-            arr: t, anchor: [0, f], motion: m, run: m?.run?.id
+            arr: t, anchor: [0, f], motion: m
         )])
         return sample?[1] ?? f
     }

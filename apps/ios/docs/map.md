@@ -301,16 +301,18 @@ that was more than 100 m for 11 679 s of those 2.5 hours, and is 1257 s now.
 
 ### Where a train is
 
+How a train runs and when it leaves and comes is worked out [in Rust](../../../docs/shared-logic.md#how-they-go), the same for all apps: this one tells it the limits and how the engine found the times.
+
 The engine has no positions of trains: nobody publishes them for Switzerland. It has a forecast for each stop, and, a minute or two after it happened, the measured time. What the app makes of that:
 
-- **How it runs between two stops** (`TrainRun`): as fast as the line allows. `rail-speeds.bin` has the speed limits of OpenStreetMap for the tracks of `rails.bin` (68 % of the network;
+- **How it runs between two stops** (`run.rs`): as fast as the line allows. `rail-speeds.bin` has the speed limits of OpenStreetMap for the tracks of `rails.bin` (68 % of the network;
   `python3 apps/ios/scripts/make-rail-speeds.py <answer>`). Where more than 300 m are not known, or not sent, it goes as on most lines there, and faster or slower as its time wants it; a train speeds up with the power it has, brakes for a slower stretch, and leaves that only with its last coach. The run is
   stretched to the seconds the engine gives the hop. Checked with a phone in a real IC 8 out of Thun: 212 m gone between two moments where the engine's formula had 361 m, this one is within 25 m.
-- **When it leaves and comes** (`LikelyTimes`): forecasts lean to one side, so a time that is not measured is moved: long-distance trains leave 18 s later and come 22 s earlier, regional ones 12 and 6 s. A hop gets no shorter
+- **When it leaves and comes** (`likely.rs`): forecasts lean to one side, so a time that is not measured is moved: long-distance trains leave 18 s later and come 22 s earlier, regional ones 12 and 6 s. A hop gets no shorter
   than nine tenths of what it was: on a short one the train arrives later than told, by up to 17 s, and always before it leaves again. Where that leaves less than any train takes for so many metres it comes later still, by a tenth of the hop at most. That hangs on nothing the picture has: the time does not change as the map is moved.
   A measured time stays.
 - **An engine that moves them itself** says what the forecast was (`Vehicle.forecast_dep`): the app reckons from that and takes the later of the two, so no departure is moved twice. One that says nothing has moved nothing.
-- **The ride under way** keeps the engine's times, on the map too: its progress, "Get off" and the Live Activity go by them (`likely(_:isRidden:)`).
+- **The ride under way** keeps the engine's times, on the map too: its progress, "Get off" and the Live Activity go by them (`LiveVehiclesStore` tells no forecast of it).
 - **The engine's clock** (`EngineClock`): its answers tell whole seconds, so each is up to one behind; the latest of the last ones counts.
 
 How far from the measured time a train is shown, in seconds: the mean, and in brackets how much later it really was in the middle of all. "With #688" is an engine that puts departures nobody measured later itself:
@@ -328,7 +330,7 @@ How far from the measured time a train is shown, in seconds: the mean, and in br
 | Long-distance comes | 192 | 42.0 (−24) | 35.8 (−2) | 42.0 (−24) | 35.8 (−2) |
 | Regional comes | 517 | 20.4 (−8) | 19.3 (−2) | 20.4 (−8) | 19.3 (−2) |
 
-**What that rests on is little:** one day between Christmas and New Year. The seconds of `LikelyTimes` come from the morning alone, and what was held back to check them is of the same morning. Only the afternoon, at other
+**What that rests on is little:** one day between Christmas and New Year. The seconds of `likely.rs` come from the morning alone, and what was held back to check them is of the same morning. Only the afternoon, at other
 stations (Geneva, Fribourg, Neuchâtel, Biel, Lugano, Bellinzona, Chur, St. Gallen, Murten and more), was not looked at before; it says the direction is right and regional trains still leave later than shown. #688 did not run: its
 rule was reckoned on the same recordings. The speeds were checked against one ride in one IC 8. A working day with full trains has not been measured.
 

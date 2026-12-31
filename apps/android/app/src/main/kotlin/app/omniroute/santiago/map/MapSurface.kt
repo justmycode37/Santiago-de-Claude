@@ -229,7 +229,8 @@ internal class MapSurface(
     private val city = if (allowMeshes) CityLayer(context) else null
     private var buildingVersion = -1
     private val frameRate: MapFrameRate?
-    private val markers = MapMarkers(context, scope, update = ::showMoving, hit = ::picked)
+    private val markers =
+        MapMarkers(context, scope, update = ::showMoving, hit = ::picked, roads = MapRoads.of(context, loads = true))
     private val transit = TransitLayer(context, scope, engine::update, ::picked)
     private val reader =
         MarkReader(

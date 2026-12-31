@@ -31,7 +31,8 @@ const tell = (message: object): Promise<unknown> =>
   });
 const policyOf = (rules: Rules) => (policy ??= mapFiles.policy(rules, { located: true }));
 const connection = () => (navigator as { connection?: Connection }).connection;
-const isDear = () => navigator.onLine === false || !!connection()?.saveData;
+/** Offline, or data is to be saved. */
+export const isDear = () => navigator.onLine === false || !!connection()?.saveData;
 const quietly = (p: Promise<unknown>) => void p.catch((e) => console.warn('The map is not kept', e));
 
 async function ask(question: (rules: Rules, ahead: mapFiles.Ahead | null) => mapFiles.Step) {

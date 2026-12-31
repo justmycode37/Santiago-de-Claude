@@ -9,6 +9,8 @@ import app.omniroute.santiago.map.TransportLine
 import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.VehicleGlyph
 import app.omniroute.santiago.map.contains
+import app.omniroute.santiago.map.id
+import app.omniroute.santiago.map.key
 import app.omniroute.santiago.map.vehicleWindow
 import kante.v1.Line
 import kante.v1.LiveInfo
@@ -242,6 +244,15 @@ class TerrainFleetTest {
 
     private val FleetBody.rear
         get() = (ends[ends.size - 2] - 47.37) * 111_195.0
+
+    @Test
+    fun aTrainOfTheJourneyRunsAtTheTimesItIsToldTo() {
+        fun train(lon: Double, id: String) = vehicle(Mode.MODE_RAIL, lon = lon, category = "IC", tripId = id)
+        val (ours, other) = train(8.54, "ours") to train(8.541, "other")
+        val vehicles = terrainVehicles().told(listOf(ours, other), journey = setOf(ours.key.id)).at(130.0, 1_000L)
+        // Half of the minute has gone; any other one of its kind leaves some twenty seconds later than told.
+        assertTrue(vehicles.of("ours").front - vehicles.of("other").front > 50.0)
+    }
 
     @Test
     fun aNewAnswerLetsNobodyLeapAndOneThatItMissesGoesOn() {
