@@ -1,22 +1,26 @@
-//! How high a way lies where it is not on the land: on a bridge, on the floor of a tunnel. For all that goes along it, and for
-//! what is built for it. The files are read in crates/works; where rails go deep under a hill is known in crates/tunnel.
+//! How high a way lies where it is not on the land: on a bridge, on the floor of a tunnel, on a rope. For all
+//! that goes along it, and for what is built for it. The files are read in crates/works and crates/scenery; where rails go deep
+//! under a hill is known in crates/tunnel.
 use crate::camera::{lon_lat, TileId};
 use crate::land::Eye;
 use glam::DVec2;
+use kante_scenery::cable::{self, Hung, Lanes};
 use kante_tunnel::{Net, Portal, Track};
-use kante_works::{bridge, tunnel, Goes};
+use kante_works::{bridge, tunnel, Goes, Rect};
 use rustc_hash::FxHashMap;
 use std::cell::RefCell;
 
-/// Bridges, tunnels, and the floors of those.
-type Works = (bridge::Index, tunnel::Index, tunnel::Floors);
+/// Bridges, tunnels, the floors of those, and cableways.
+type Works = (bridge::Index, tunnel::Index, tunnel::Floors, cable::Index);
 /// The country's are read in tiles of this zoom, some 27 km wide: the way through all of them is long for a phone.
 const REGION: u8 = 10;
 /// Metres beside one what it has besides.
 const ROOM: f64 = 400.;
 /// How many are kept.
 const KEPT: usize = 8;
-const FILES: [&str; 2] = ["app:map/bridges.bin", "app:map/tunnels.bin"];
+const FILES: [&str; 3] = ["app:map/bridges.bin", "app:map/tunnels.bin", "app:map/cableways.bin"];
+/// Metres a cabin's way on the map may be beside its rope.
+const BESIDE: f64 = 40.;
 /// Metres behind a tunnel's mouth that are drawn as they are (`kante_works::tunnel`).
 const OPEN: f64 = 36.;
 
@@ -32,14 +36,16 @@ pub(crate) struct Ways {
 
 /// It runs where the tiles are built.
 pub(crate) fn read(id: TileId, files: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
-    let [Some(bridges), tunnels] = files else { return None };
+    let [Some(bridges), tunnels, cables] = files else { return None };
     let bridges = bridge::Index::new(bridge::File::read(bridges)?).region([id.z.into(), id.x, id.y], ROOM);
     let (corner, side) = id.square();
     let middle = corner + side / 2.;
     let tunnels = tunnel::Index::new(tunnels.as_deref().and_then(tunnel::File::read).unwrap_or_default());
     let tunnels = tunnels.round(middle, side / 2. / kante_works::metre(middle.y) + ROOM);
     let floors = tunnel::Floors::new(&tunnels.file);
-    bincode::serialize(&(bridges, tunnels, floors)).ok()
+    let cables = cables.as_deref().and_then(cable::File::read).unwrap_or_default();
+    let part = Rect { low: corner, high: corner + side }.wider(ROOM * kante_works::metre(middle.y));
+    bincode::serialize(&(bridges, tunnels, floors, cable::Index::new(&cables).within(&part))).ok()
 }
 
 impl Ways {
@@ -73,7 +79,7 @@ impl Eye<'_> {
     ///   way; zero: not known
     pub fn way(&self, p: DVec2, toward: DVec2, goes: Goes) -> Option<f64> {
         let land = self.ground(p);
-        let Some((bridges, _, floors)) = self.ways().and_then(|w| w.at(p)) else { return land };
+        let Some((bridges, _, floors, _)) = self.ways().and_then(|w| w.at(p)) else { return land };
         let at = DVec2::from(lon_lat(p));
         if let Some(floor) = floors.floor(at, toward, goes) {
             return Some(floor);
@@ -93,13 +99,24 @@ impl Eye<'_> {
         regions.dedup();
         let degrees: Vec<DVec2> = places.iter().map(|p| lon_lat(*p).into()).collect();
         let works = regions.iter().filter_map(|r| self.ways()?.works.get(r)?.as_ref()).filter(|_| goes == Goes::Road);
-        let inside: Vec<_> = works.map(|(_, _, floors)| floors.through(&degrees, step)).collect();
+        let inside: Vec<_> = works.map(|(_, _, floors, _)| floors.through(&degrees, step)).collect();
         let last = places.len().saturating_sub(1);
         let one = |(k, p): (usize, &DVec2)| {
             let toward = (places[(k + 1).min(last)] - places[k.saturating_sub(1)]) * DVec2::new(1., -1.);
             inside.iter().find_map(|i| i[k]).or_else(|| self.way(*p, toward, goes))
         };
         places.iter().enumerate().map(one).collect()
+    }
+    /// Where a cabin hangs that goes along here (`cable::Index::hung`), as far as the map is tilted: from its place on the flat map
+    /// it goes over to its rope. `None`: no rope is known there, or the map is flat.
+    pub fn rope(&self, p: DVec2, toward: DVec2) -> Option<Hung> {
+        let hung = self.ways()?.at(p)?.3.hung(p, toward, BESIDE)?;
+        let (land, share) = (self.ground(p)?, crate::world::tilted(self));
+        (share > 0.).then(|| Hung { place: p.lerp(hung.place, share), sea: land + (hung.sea - land) * share, ..hung })
+    }
+    /// Where cabins go over a part of the land, for what grows there. `None`: that is not known yet.
+    pub fn lanes(&self, part: &Rect) -> Option<Lanes<'_>> {
+        Some(self.ways()?.at((part.low + part.high) / 2.)?.3.lanes(part))
     }
     /// How high rails lie in a tunnel. `None`: in none.
     fn inside(&self, p: DVec2, track: Track) -> Option<f64> {

@@ -53,7 +53,6 @@ pub(super) fn beam([a, b]: [DVec3; 2], half: [DVec2; 2], wide: DVec2, look: u8) 
 pub(super) struct Maker {
     middle: DVec2,
     right: DVec2,
-    base: f64,
     /// Metres towards the upper station for each it goes down from the rope at `head`: all of a mast leans, and its crossbars
     /// stay level.
     tilt: f64,
@@ -66,16 +65,16 @@ pub(super) struct Maker {
     pub plain: Vec<Beam>,
 }
 impl Maker {
-    pub fn new(middle: DVec2, s: &Stay, base: f64, is_slim: bool) -> Self {
+    pub fn new(middle: DVec2, s: &Stay, is_slim: bool) -> Self {
         let (right, tilt) = (s.right.normalize(), s.lean / (s.rope - s.foot).max(1.));
         let (boxes, rounds, plain) = (vec![], vec![], vec![]);
-        Self { middle, right, base, tilt, head: s.rope, is_slim, is_tall: false, boxes, rounds, plain }
+        Self { middle, right, tilt, head: s.rope, is_slim, is_tall: false, boxes, rounds, plain }
     }
     fn beam(&self, ends: [DVec3; 2], half: [DVec2; 2], wide: Wide, look: u8) -> Beam {
         let ahead = dvec2(-self.right.y, self.right.x);
         let place = |p: DVec3| {
             let y = p.y + self.tilt * (self.head - p.z);
-            (self.middle + self.right * p.x + ahead * y).extend(p.z - self.base)
+            (self.middle + self.right * p.x + ahead * y).extend(p.z)
         };
         beam(ends.map(place), half, if matches!(wide, Across) { self.right } else { ahead }, look)
     }

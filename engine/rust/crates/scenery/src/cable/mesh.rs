@@ -26,9 +26,9 @@ const GROUP: usize = 8;
 
 /// A straight bar from one place to another, thinner towards its end or not. The shader has the same.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct Beam {
-    /// Metres round the mesh's middle, and above its `base`.
+    /// Metres round the mesh's middle, and above the sea.
     pub a: [f32; 3],
     pub b: [f32; 3],
     /// Half of its width and of its thickness, at both ends, in `FINE`.
@@ -48,8 +48,6 @@ impl Beam {
     pub const TALL: u8 = 64;
     /// Of a drag lift or a ropeway for goods: from nearer still.
     pub const SLIM: u8 = 32;
-    /// There is as much of it as of its ropes, which make room for the line another map has for them.
-    pub const OWN: u8 = 16;
 
     /// The corners all of it lies between.
     pub(super) fn ends(&self) -> [Vec3; 2] {
@@ -62,7 +60,7 @@ impl Beam {
 
 /// A straight piece of a rope.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct Piece {
     pub a: [f32; 3],
     pub b: [f32; 3],
@@ -74,9 +72,6 @@ impl Piece {
     pub const SLIM: u32 = 1 << 30;
     /// Not a rope but the line a map has for one: what a cableway is from afar.
     pub const MARK: u32 = 1 << 29;
-    /// Another map has a line for it, and the lift is closed.
-    pub const OWN: u32 = 1 << 31;
-    pub const SHUT: u32 = 1 << 28;
 }
 
 /// One support, or what stands at an end: which beams it is made of.
@@ -106,8 +101,6 @@ pub struct Group {
 pub struct Set {
     pub low: Vec3,
     pub high: Vec3,
-    /// `Cable::id`; 0: a hall.
-    pub id: u32,
     pub masts: Range<usize>,
     /// Groups of its ropes, and of the one line it is from afar, in the middle between them.
     pub ropes: Range<usize>,
@@ -117,10 +110,10 @@ pub struct Set {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Mesh {
     pub frame: Frame,
-    /// Metres above the sea.
-    pub base: f64,
+    #[serde(skip)]
     pub beams: Vec<Beam>,
     pub masts: Vec<Mast>,
+    #[serde(skip)]
     pub pieces: Vec<Piece>,
     pub groups: Vec<Group>,
     pub sets: Vec<Set>,
@@ -140,6 +133,10 @@ fn strands(kind: Kind, ropes: u8) -> &'static [[f64; 3]] {
         (Kind::Goods, _) => &[[0., 0., 0.014], [0., -0.25, 0.008]],
     }
 }
+/// (bytes of a browser's worker need not lie where such a number may)
+fn whole<T: Pod>(bytes: &[u8]) -> Vec<T> {
+    bytes.chunks_exact(size_of::<T>()).map(bytemuck::pod_read_unaligned).collect()
+}
 /// The corners of a rope, with so many pieces in each span.
 fn corners(r: &Rope, across: f64, pieces: impl Fn(&Stay) -> u32) -> Vec<DVec3> {
     let of = |w: &[Stay]| {
@@ -150,6 +147,23 @@ fn corners(r: &Rope, across: f64, pieces: impl Fn(&Stay) -> u32) -> Vec<DVec3> {
 }
 
 impl Mesh {
+    /// As it comes from where it was made: the lists the graphics chip gets are as it wants them.
+    pub fn pack(&self) -> Option<Vec<u8>> {
+        let rest = bincode::serialize(self).ok()?;
+        let counts = [rest.len(), size_of_val(&self.beams[..])].map(|n| (n as u32).to_le_bytes());
+        let lists = [bytemuck::cast_slice(&self.beams), bytemuck::cast_slice(&self.pieces)];
+        Some([counts.as_flattened(), &rest, lists[0], lists[1]].concat())
+    }
+    pub fn unpack(bytes: &[u8]) -> Option<Self> {
+        let (counts, all) = bytes.split_first_chunk::<8>()?;
+        let [rest, beams] = bytemuck::pod_read_unaligned::<[u32; 2]>(counts).map(|n| n as usize);
+        let (rest, lists) = all.split_at_checked(rest)?;
+        let (beams, pieces) = lists.split_at_checked(beams)?;
+        let mut out: Self = bincode::deserialize(rest).ok()?;
+        (out.beams, out.pieces) = (whole(beams), whole(pieces));
+        Some(out)
+    }
+
     /// All of what is near a place of Mercator's square, and the lines of what is far.
     pub fn round(index: &Index, halls: &[Hall], feet: &Feet, place: DVec2) -> Self {
         let frame = Frame { at: place, metre: kante_works::metre(place.y) };
@@ -170,14 +184,11 @@ impl Mesh {
         feet: &Feet,
         frame: Frame,
     ) -> Self {
-        let halls: Vec<_> = halls.collect();
-        let grounds = near.iter().chain(far).map(|c| c.rope.stays[0].ground);
-        let base = grounds.chain(halls.iter().map(|h| h.floor)).min_by(f64::total_cmp).unwrap_or_default();
-        let mut out = Self { frame, base, beams: vec![], masts: vec![], pieces: vec![], groups: vec![], sets: vec![] };
+        let mut out = Self { frame, beams: vec![], masts: vec![], pieces: vec![], groups: vec![], sets: vec![] };
         near.iter().for_each(|c| out.add(c, Some(feet)));
-        // (no map marks a ropeway for goods, and a drag lift only the ski map)
-        far.iter().filter(|c| c.kind != Kind::Goods).for_each(|c| out.add(c, None));
-        halls.into_iter().for_each(|h| out.hall(h));
+        // (no map marks a ropeway for goods or a drag lift)
+        far.iter().filter(|c| !c.kind.is_slim()).for_each(|c| out.add(c, None));
+        halls.for_each(|h| out.hall(h));
         out
     }
     /// - `feet`: `None`: it is only seen from afar
@@ -193,13 +204,13 @@ impl Mesh {
             }
         }
         let mark = self.groups.len();
-        if c.kind != Kind::Goods {
+        if !is_slim {
             let line = corners(rope, 0., |s| ((s.sag / 2.).sqrt().ceil() as u32).clamp(1, 8));
-            self.string(&line, rope, 0., Piece::MARK | slim);
+            self.string(&line, rope, 0., Piece::MARK);
         }
         let (mut low, mut high) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
         for s in &rope.stays {
-            let p = self.place(s.p, rope).extend(s.rope - self.base);
+            let p = self.place(s.p, rope).extend(s.rope);
             let room = DVec3::splat(rope.half + 6.);
             low = low.min((p - room - DVec3::Z * s.sag).as_vec3());
             high = high.max((p + room).as_vec3());
@@ -210,7 +221,6 @@ impl Mesh {
         self.sets.push(Set {
             low,
             high,
-            id: c.id,
             masts: masts..self.masts.len(),
             ropes: ropes..mark,
             mark: mark..self.groups.len(),
@@ -244,7 +254,7 @@ impl Mesh {
         self.string(&points, r, up, (thick * 10_000.) as u32 | slim);
     }
     fn string(&mut self, points: &[DVec3], r: &Rope, up: f64, look: u32) {
-        let own = |p: &DVec3| self.place(p.xy(), r).extend(p.z + up - self.base).as_vec3();
+        let own = |p: &DVec3| self.place(p.xy(), r).extend(p.z + up).as_vec3();
         let points: Vec<Vec3> = points.iter().map(own).collect();
         let last = points.len() - 1;
         for from in (0..last).step_by(GROUP) {
@@ -259,7 +269,7 @@ impl Mesh {
 
     fn stand(&mut self, c: &Cable, n: usize, feet: &Feet) {
         let (s, r) = (&c.rope.stays[n], &c.rope);
-        let made = Maker::new(self.place(s.p, r), s, self.base, c.kind.is_slim());
+        let made = Maker::new(self.place(s.p, r), s, c.kind.is_slim());
         let under = feet.under(r.frame.degrees(s.p)).unwrap_or_default();
         let Some((made, reach, near)) = made.stand(c, n, under) else { return };
         let Maker { boxes, rounds, plain, .. } = made;
@@ -290,7 +300,7 @@ impl Mesh {
             let way = (ends[1] - ends[0]).xy();
             let right = if way.length() > 0.01 { way.normalize() } else { DVec2::Y };
             super::mast::beam(
-                ends.map(|p| (at + p.xy()).extend(p.z + h.floor - self.base)),
+                ends.map(|p| (at + p.xy()).extend(p.z + h.floor)),
                 [b.half; 2],
                 DVec2::new(right.y, -right.x),
                 b.tone,
@@ -307,7 +317,7 @@ impl Mesh {
         mast.plain = mast.boxes.clone();
         let (low, high) = (mast.low, mast.high);
         let none = self.groups.len()..self.groups.len();
-        let set = Set { low, high, id: 0, masts: masts..masts + 1, ropes: none.clone(), mark: none, is_slim: false };
+        let set = Set { low, high, masts: masts..masts + 1, ropes: none.clone(), mark: none, is_slim: false };
         self.sets.push(set);
     }
 }

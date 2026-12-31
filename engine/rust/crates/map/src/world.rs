@@ -264,6 +264,8 @@ pub struct Stage {
     /// The masks of the last one, and none.
     masks: wgpu::TextureView,
     none: wgpu::TextureView,
+    /// Cableways hang in the air in this frame, and are no lines on the ground.
+    pub(crate) has_ropes: bool,
     /// Counts what was given to the chip: with the places it tells whether a picture would be another.
     writes: Cell<u64>,
     /// Of the picture of distances, and what that was drawn from last.
@@ -442,6 +444,7 @@ impl Stage {
             cut_before: None,
             masks: none.clone(),
             none,
+            has_ropes: false,
             writes: Cell::new(0),
             depth: None,
             #[cfg(any(test, target_arch = "wasm32"))]
@@ -564,6 +567,7 @@ impl Stage {
         self.holes.clear();
         self.cut_before = self.cut.take();
         self.of_layers = 0;
+        self.has_ropes = false;
     }
     /// It has the picture of a piece of the ground.
     fn on(&mut self, n: u32, cell: u16, corner: DVec2, side: f64) {
@@ -888,10 +892,15 @@ fn bind(
     })
 }
 
+/// How far the map has gone over from a flat one to a tilted one with heights.
+pub(crate) fn tilted(eye: &Eye) -> f64 {
+    if eye.has_land() {
+        ramp(eye.camera.pitch, PITCHES)
+    } else {
+        0.
+    }
+}
 /// How much things have grown at a zoom and a pitch.
 pub(crate) fn rise(eye: &Eye) -> f64 {
-    if !eye.has_land() {
-        return 0.;
-    }
-    ramp(eye.camera.pitch, PITCHES) * ramp(eye.camera.zoom, ZOOMS)
+    tilted(eye) * ramp(eye.camera.zoom, ZOOMS)
 }

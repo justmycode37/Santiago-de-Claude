@@ -152,8 +152,8 @@ pub struct Map {
     looks: FxHashMap<Look, u16>,
     look_list: Vec<Look>,
     rows: Vec<Row>,
-    /// What the table was written for: the zoom, how many looks, whether bridges and the land stand in 3D, and whether it is quiet.
-    written: Option<(f64, usize, bool, bool, bool)>,
+    /// What the table was written for: the zoom, how many looks, whether bridges, cableways and the land stand in 3D, and whether it is quiet.
+    written: Option<(f64, usize, [bool; 3], bool)>,
     /// The host draws the bridges in 3D.
     bridges: bool,
     /// The host covers the ground wholly with its own, and writes the names itself.
@@ -919,12 +919,12 @@ impl Map {
         moves |= self.signs(&eye, &shown);
         self.land = land;
 
-        let bridges = self.bridges && is_on_land;
-        let written = Some((camera.zoom, self.look_list.len(), bridges, is_on_land, quiet));
+        let stood = [self.bridges && is_on_land, self.gpu.stage.has_ropes, is_on_land];
+        let written = Some((camera.zoom, self.look_list.len(), stood, quiet));
         if self.written != written {
             self.written = written;
             self.rows.clear();
-            let row = |l: &Look| l.row(camera.zoom, &self.sprite, bridges, is_on_land, quiet);
+            let row = |l: &Look| l.row(camera.zoom, &self.sprite, stood, quiet);
             self.rows.extend(self.look_list.iter().map(row));
             self.gpu.looks(&mut self.rows);
         }
@@ -1129,7 +1129,8 @@ impl Map {
             let mut holds = FxHasher::default();
             ground_of(&self.tiles, *c, deepest).hash(&mut holds);
             selected(&self.photos, &quarters).hash(&mut holds);
-            (stands.ok(), self.sprite.is_here, self.bridges, self.scene.quiet).hash(&mut holds);
+            (stands.ok(), self.sprite.is_here, self.bridges, self.gpu.stage.has_ropes, self.scene.quiet)
+                .hash(&mut holds);
             let mut holed = false;
             let (low, side) = c.square();
             for (id, _) in self.gpu.stage.holes.iter().flat_map(|h| h.within(low, side)) {
