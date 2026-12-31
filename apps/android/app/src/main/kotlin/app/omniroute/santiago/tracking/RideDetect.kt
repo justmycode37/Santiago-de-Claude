@@ -8,20 +8,28 @@ import org.json.JSONObject
 
 /** One on-device ride check for both guidance and nearby vehicle lookup. */
 internal object RideDetect {
-    data class Stop(val seq: Int, val km: Double, val arr: Long?, val dep: Long?, val station: String = "") // unix s
+    data class Stop(val seq: Int, val km: Double, val arr: Long?, val dep: Long?) // unix s
 
+    /** A ride of the journey as it is laid out here. A trip nearby is given whole ([NearbyTrips.candidateOf]). */
     data class Candidate(
         val key: String,
-        val planned: Boolean,
         val live: Boolean,
         val path: List<LL>,
         val stops: List<Stop>,
         val continues: Boolean = false,
         val line: String = "",
-        /** Of a ride of the journey: the stations it stops at, and whether its end has been reached. */
+        /** The stations it stops at, and whether its end has been reached. */
         val stations: List<String> = emptyList(),
         val got: Boolean = false,
-    )
+    ) {
+        fun json(): JSONObject =
+            JSONObject()
+                .put("key", key)
+                .put("planned", true)
+                .put("live", live)
+                .put("path", JSONArray(path.map(::point)))
+                .put("stops", JSONArray(stops.map { it.json() }))
+    }
 
     fun lineKey(line: Line) = "${line.modeValue}|${line.category}|${line.name}"
 
@@ -41,28 +49,20 @@ internal object RideDetect {
 
         object Unsure : Decision()
 
-        data class Ride(val cand: Candidate, val match: Match) : Decision()
+        data class Ride(val match: Match) : Decision()
     }
 
-    private fun LL.point() = JSONArray().put(lon).put(lat)
+    fun point(p: LL): JSONArray = JSONArray().put(p.lon).put(p.lat)
 
     private fun Fix.json() =
         JSONObject()
-            .put("ll", ll.point())
+            .put("ll", point(ll))
             .put("t", t.toDouble())
             .put("acc", acc)
             .put("speed", speed?.toDouble())
             .put("course", bearing?.toDouble())
 
     private fun Stop.json() = JSONObject().put("seq", seq).put("km", km).put("arr", arr).put("dep", dep)
-
-    private fun Candidate.json() =
-        JSONObject()
-            .put("key", key)
-            .put("planned", planned)
-            .put("live", live)
-            .put("path", JSONArray(path.map { it.point() }))
-            .put("stops", JSONArray(stops.map { it.json() }))
 
     private fun JSONObject.match() =
         Match(
@@ -82,7 +82,7 @@ internal object RideDetect {
         event: JSONObject,
         now: Long,
         fixes: List<Fix> = emptyList(),
-        cands: List<Candidate> = emptyList(),
+        cands: List<JSONObject> = emptyList(),
         crowded: Boolean = false,
     ) =
         dispatch(
@@ -91,16 +91,16 @@ internal object RideDetect {
                 .put("now", now)
                 .put("watch", event)
                 .put("fixes", JSONArray(fixes.map { it.json() }))
-                .put("cands", JSONArray(cands.map { it.json() }))
+                .put("cands", JSONArray(cands))
                 .put("crowded", crowded),
         )
 
-    fun decision(d: JSONObject, cands: List<Candidate>): Decision? =
+    fun decision(d: JSONObject): Decision? =
         when (d.getString("kind")) {
             "planned" -> Decision.Planned(d.getBoolean("strong"))
             "none" -> Decision.None
             "unsure" -> Decision.Unsure
-            "ride" -> Decision.Ride(cands[d.getInt("index")], d.getJSONObject("match").match())
+            "ride" -> Decision.Ride(d.getJSONObject("match").match())
             else -> null
         }
 
@@ -109,7 +109,6 @@ internal object RideDetect {
         m.rides.map { r ->
             Candidate(
                 key = r.leg.key,
-                planned = true,
                 live = r.live != null || r.stops.any { it.live },
                 path = r.line,
                 continues = r.leg.stayOnBoard || m.journey.exitIndex(r.index) != r.index,

@@ -24,8 +24,6 @@ enum Action {
         active: bool,
         available: bool,
         rides: Vec<Ride>,
-        #[serde(default)]
-        runs: Vec<Run>,
         since: Option<f64>,
     },
     Looked {
@@ -75,32 +73,19 @@ struct Ride {
     stations: Vec<String>,
 }
 
-#[derive(Deserialize)]
-struct Run {
-    key: String,
-    line: String,
-    #[serde(default)]
-    cancelled: bool,
-    calls: Vec<Call>,
-}
-
-#[derive(Deserialize)]
-struct Call {
-    station: String,
-    seq: i32,
-}
-impl Run {
+impl Candidate {
+    /// The ride it serves in place of the vehicle planned, and where in its stops that one begins.
     fn equivalent(&self, rides: &[Ride], last: i32, next: Option<i32>) -> Option<(usize, usize)> {
-        if self.cancelled || rides.iter().any(|r| r.keys.contains(&self.key)) {
+        if rides.iter().any(|r| r.keys.contains(&self.key)) {
             return None;
         }
         rides.iter().enumerate().find_map(|(i, r)| {
             if r.got || r.keys.len() != 1 || r.continues || r.line.as_ref() != Some(&self.line) {
                 return None;
             }
-            let trip: Vec<_> = self.calls.iter().map(|c| &c.station).collect();
+            let trip: Vec<_> = self.stops.iter().map(|c| &c.station).collect();
             let a = same_stops(&r.stations.iter().collect::<Vec<_>>(), &trip)?;
-            (last >= self.calls[a].seq && next? <= self.calls[a + r.stations.len() - 1].seq).then_some((i, a))
+            (last >= self.stops[a].seq && next? <= self.stops[a + r.stations.len() - 1].seq).then_some((i, a))
         })
     }
 }
@@ -207,7 +192,6 @@ impl State {
         &mut self,
         q: &'a mut Question,
         rides: &[Ride],
-        runs: &[Run],
         available: bool,
         since: Option<f64>,
         o: &mut Output<'a>,
@@ -269,7 +253,7 @@ impl State {
         if matches!(d, Decision::Unsure) {
             o.hit = true;
         }
-        if let Decision::Ride { r#match: m, .. } = d {
+        if let Decision::Ride { index, r#match: m } = d {
             let allowed = !self.blocked(m.key, now);
             o.hit = allowed;
             if let Some(r) = &mut self.offer {
@@ -282,8 +266,7 @@ impl State {
             }
             if !self.taking && self.seen.as_ref().is_some_and(|s| s.n >= 2) {
                 let mine = rides.iter().find(|r| r.keys.iter().any(|k| k == m.key));
-                let same =
-                    runs.iter().find(|t| t.key == m.key).and_then(|t| t.equivalent(rides, m.last_seq, m.next_seq));
+                let same = q.cands[index].equivalent(rides, m.last_seq, m.next_seq);
                 if let Some((i, _)) = same {
                     self.taken = Some(m.key.into());
                     self.offer = None;
@@ -350,10 +333,10 @@ impl Event {
             s.offer = None
         }
         match self.action {
-            Action::Observe { direct, active, available, rides, runs, since } => {
+            Action::Observe { direct, active, available, rides, since } => {
                 s.direct = direct;
                 if active {
-                    s.observe(&mut q, &rides, &runs, available, since, &mut o)
+                    s.observe(&mut q, &rides, available, since, &mut o)
                 } else {
                     s.end_observation()
                 }

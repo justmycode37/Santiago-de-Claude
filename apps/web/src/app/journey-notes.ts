@@ -84,18 +84,6 @@ export type StopTime = 'arr' | 'dep';
 export const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const;
 export const hasForecast = (c: StopCall | null | undefined, which: StopTime) =>
   !!c && c[which] != null && c.live && c[AIMED[which]] != null;
-/** Ask locally. Only the measured walk and the limits from SaidChange are needed. */
-export function measuredChange(roomS: number, walkS: number, seen: boolean, next?: JourneyRide, laterS = 0, stayS = 0) {
-  const c = next && saidChange(next);
-  const said = c && { spareS: c.spareS, tightOverS: c.tightOverS, missedOverS: c.missedOverS };
-  const result = rulesNow()?.<{ spare: number; level: ChangeSpare['level']; stands: boolean }>('ways', {
-    change: { roomS, walkS, laterS, stayS, seen, said },
-  });
-  if (result) return result;
-  // Without the library the journey still has the engine's own assessment.
-  const level = c ? LEVEL[c.level as keyof typeof LEVEL] : undefined;
-  return { spare: roomS - walkS, level: level ?? null, stands: level != null && level !== 'missed' };
-}
 const LEVEL = { [ChangeLevel.OK]: 'ok', [ChangeLevel.TIGHT]: 'tight', [ChangeLevel.MISSED]: 'missed' } as const;
 /** The change to `next` as the engine says it. */
 export function spareSaid(next: JourneyRide): (Pick<ChangeSpare, 's' | 'level'> & { walkS?: number }) | null {

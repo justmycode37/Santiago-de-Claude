@@ -60,7 +60,16 @@ With the channel `land` on, the tilted ground lies on the land's heights ([`land
 - The camera turns about the ground under its middle and follows it softly. Before a steep slope all of it goes up, so the eye is never inside the land.
 - `Eye` knows where a place is on the screen, on that land. Names and layers ask it, and what lies behind a hill is not written.
 
-Android and the web's introduction leave it off: what is drawn over the ground there (on Android buildings, stations, relief and hiking routes) lies at height 0 and would sink into it. It can go on with those layers in Rust.
+The iPhone and the web's map have it on. The web's introduction leaves it off, and so does Android: MapLibre Native has no terrain there, so what is drawn between the engine's two surfaces lies at height 0, and on a slope it would sink into the land or float beside its place:
+
+| On Android | Drawn by | Before `land` can go on |
+| --- | --- | --- |
+| Blocks of houses (`fill-extrusion`), on from 14.3 as soon as the map is tilted | a style layer | extruded from the engine's heights: a style layer has nowhere to take a base from |
+| Detailed houses, stations and the pit of an open level (`CityLayer`) | OpenGL of our own | the land's height for each house (`Eye::height`; the host has no function for it yet), the camera's `elevation`, and a depth that is shared with the land |
+| Hiking routes (raster), trails, a station's plan, mouths of tunnels | style layers | drawn into the pictures of the cells, as the engine's own lines are |
+| Taps and spoken places (`MapNow.spot`) | `kante_now_spot`, which takes the land as flat | `kante_map_spot` |
+
+The map tilts from zoom 14 and houses are on by default, so there is no tilted view without any of them. Turning the land on and off with these layers would lift the ground by hundreds of metres whenever one of them comes or goes. Until they are in Rust, Android's relief is MapLibre's shading on the flat map, and heights are seen in its terrain viewer.
 
 ## The camera
 
@@ -90,7 +99,7 @@ These channels are the engine's own:
 | `viewport` | `[[left, top, right, bottom], turns]`: what covers the map at its edges, and whether two fingers turn it |
 | `obstacles` | `[[lon, lat, left, top, right, bottom], …]`: where the host writes something itself |
 | `land` | whether the tilted map has heights |
-| `bridges` | the host draws the bridges in 3D: their flat lines go |
+| `bridges` | the host draws the bridges in 3D over the engine's ground: their flat lines go. Only the web does; on the iPhone the ground goes with them (`hides`), and Android has no bridges on its map |
 | `hides` | `[ground, names]`: the host's own ground covers the engine's wholly, or its own names stand |
 
 ### Two surfaces

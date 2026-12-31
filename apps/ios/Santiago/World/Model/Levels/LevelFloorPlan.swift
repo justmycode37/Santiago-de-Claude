@@ -2,7 +2,7 @@ import Foundation
 
 /// A station as the map of its floors draws it: the walls with gaps where one walks through, and where the tracks run.
 /// Pure geometry in model metres.
-nonisolated final class LevelPlan {
+nonisolated final class LevelFloorPlan {
     typealias XY = Station3D.XY
     typealias Solid = Station3D.Solid
 

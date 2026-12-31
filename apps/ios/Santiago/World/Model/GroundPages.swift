@@ -52,6 +52,8 @@ nonisolated struct GroundPages: Sendable {
     private(set) var wishes: [Wish] = []
     /// Pages the picture is made of, and those of them where nothing is seen yet, or only something far too coarse.
     private(set) var wanted = 0, bare = 0
+    /// More than a fifth of the picture has nothing, or there are no pictures of this place at all: whoever has another ground shows that.
+    var isLost: Bool { bare * 5 > wanted || wanted == 0 }
     /// How many of them are not there yet.
     private(set) var lacking = 0
     /// Grows while there are more pages wanted than layers: everything a little less sharp, instead of something missing.

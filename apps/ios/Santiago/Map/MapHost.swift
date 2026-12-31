@@ -164,6 +164,8 @@ final class MapHost: NSObject {
 
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "santiago", category: "map")
 
+    /// All of the ground and names in sight was there in the engine's last frame.
+    private var isEngineWhole = false
     /// After each of the engine's frames.
     private func stepped() {
         let now = view.engine.now
@@ -174,7 +176,11 @@ final class MapHost: NSObject {
             if followed != .none { follow(duration: 0.3, starting: false) }
         }
         let state = MapState(rawValue: Int(now.state)) ?? .waits
+        let wasWhole = isEngineWhole
+        isEngineWhole = state == .whole
         guard hasStyle, [.draws, .whole, .heldUp].contains(state) else { return }
+        // (MapLibre may have no frame to draw now, with which the world would be told)
+        if isEngineWhole, !wasWhole { world?.drawn(whole: true) }
         if !model.hasDrawn { model.hasDrawn = true }
         // (files that cannot be had now: better what there is than nothing)
         if state != .draws { isDrawn = true }
@@ -1544,19 +1550,12 @@ final class MapHost: NSObject {
     }
 
     private var worldLayers: [MLNStyleLayer] = []
-    /// Over everything of the map's own but its names: those are seen until the world has written its own. What looks at the ground lies right on it, under the lines and shapes.
+    /// Over everything of the map's own but its names: those are seen until the world has written its own.
     private func enter(_ world: MapWorld, _ s: MLNStyle) {
-        let top = world.layer(), over = MapStyle.overGround(
-            s.layers,
-            ours: Set(shapes.flatMap { $0.layers.map(\.identifier) })
-        )
+        let top = world.layer()
         worldLayers = [top]
         // (MapLibre ends the app over a second layer of the same name: one that was left behind goes)
-        for id in [world.identifier, world.identifier + "-sight"] {
-            if let old = s.layer(withIdentifier: id) { s.removeLayer(old) }
-        }
-        // (the ground's first: without shapes what lies over it may be the first name)
-        if let over, let ground = world.ground() { s.insertLayer(ground, below: over); worldLayers.append(ground) }
+        if let old = s.layer(withIdentifier: world.identifier) { s.removeLayer(old) }
         if let name = s.layers.first(where: { $0 is MLNSymbolStyleLayer }) { s.insertLayer(top, below: name) }
         else { s.addLayer(top) }
     }
@@ -2712,7 +2711,8 @@ extension MapHost: MLNMapViewDelegate {
     func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
         // (one without a style is nothing to be seen, and whole at once)
         guard hasStyle, mapView.style != nil else { return }
-        world?.drawn(whole: fullyRendered)
+        // (the flat map is the engine's: this one has nothing but shapes, and is whole long before that)
+        world?.drawn(whole: fullyRendered && isEngineWhole)
         // (the world's ground is drawn with these)
         groundCame(whole: false)
         guard fullyRendered, isDrawn else { return }

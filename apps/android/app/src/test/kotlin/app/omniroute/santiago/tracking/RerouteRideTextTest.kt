@@ -12,7 +12,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -158,20 +157,21 @@ class WalkRerouteTest {
 class RideDetectTest {
     @Test
     fun oneLocalQuestionPreservesUnitsAndUsesTheReturnedIndex() {
-        val full = FastBus.candidate(FastBus.ride("10", TestTrips.T))
-        val leg = full.copy(planned = true, stops = full.stops.take(2))
+        val bus = FastBus.ride("10", TestTrips.T)
+        val key = tripKey(bus.tripId, bus.serviceDate)
+        val cands = listOf(FastBus.planned(bus).single().json(), FastBus.candidate(bus))
         val now = TestTrips.T * 1000 + 240_000
         val fix = Fix(LL(47.1, 8.2), 7.0, now - 100, bearing = 92f, speed = 8.5f)
         val requests = mutableListOf<String>()
         val previous = Rules.forTests
         Rules.forTests = {
             requests += it
-            """{"is":{"decision":{"kind":"ride","index":1,"match":{"key":"${full.key}","score":2,
+            """{"is":{"decision":{"kind":"ride","index":1,"match":{"key":"$key","score":2,
                "boardSeq":3,"lastSeq":5,"nextSeq":null,"km":3.04}}}}"""
         }
         val result =
             try {
-                RideDetect.watch(JSONObject().put("kind", "observe"), now, listOf(fix), listOf(leg, full))!!
+                RideDetect.watch(JSONObject().put("kind", "observe"), now, listOf(fix), cands)!!
             } finally {
                 Rules.forTests = previous
             }
@@ -184,14 +184,12 @@ class RideDetectTest {
         assertEquals(fix.t, sample.getLong("t"))
         assertEquals(8.5, sample.getDouble("speed"), 0.0)
         assertEquals(92.0, sample.getDouble("course"), 0.0)
-        val cands = request.getJSONArray("cands")
-        assertTrue(cands.getJSONObject(0).getBoolean("planned"))
-        assertEquals(
-            TestTrips.T,
-            cands.getJSONObject(1).getJSONArray("stops").getJSONObject(0).getLong("dep"),
-        )
-        val ride = RideDetect.decision(result.getJSONObject("decision"), listOf(leg, full)) as RideDetect.Decision.Ride
-        assertSame(full, ride.cand)
+        val sent = request.getJSONArray("cands")
+        assertTrue(sent.getJSONObject(0).getBoolean("planned"))
+        assertEquals(TestTrips.T, sent.getJSONObject(0).getJSONArray("stops").getJSONObject(0).getLong("dep"))
+        assertTrue(sent.getJSONObject(1).has("trip"))
+        val ride = RideDetect.decision(result.getJSONObject("decision")) as RideDetect.Decision.Ride
+        assertEquals(key, ride.match.key)
         assertNull(ride.match.nextSeq)
     }
 }

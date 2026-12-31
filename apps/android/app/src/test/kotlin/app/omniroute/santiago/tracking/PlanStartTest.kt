@@ -6,6 +6,7 @@ import app.omniroute.santiago.tracking.TestTrips.fix
 import app.omniroute.santiago.tracking.TestTrips.north
 import kante.v1.OnboardRef
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -17,7 +18,8 @@ class PlanStartTest {
     private val m = TestTrips.model()
     private val onWalk = LL(TestTrips.LAT, 7.4413)
 
-    private fun TripModel.start(tracker: Tracker, here: LL? = null) = startOnward(tracker.view!!, here)
+    private fun TripModel.start(tracker: Tracker, here: LL? = null, now: Long = T * 1000) =
+        startOnward(tracker.view!!, here, now)
 
     private fun at(tS: Long, trip: TripModel = m) =
         Tracker(startsElsewhere = false).also { it.update(trip, null, tS * 1000) }
@@ -34,6 +36,8 @@ class PlanStartTest {
     fun withoutAPositionTheTimetableHasThemOnTheBus() {
         assertEquals(bus(4), m.start(at(T + 400)))
         assertEquals("past Beta", bus(5), m.start(at(T + 700)))
+        val passed = m.start(at(T + 400), now = (T + 661) * 1000) as PlanStart.Aboard
+        assertFalse("the engine finds the next one itself", passed.vehicle.hasNextSeq())
     }
 
     @Test

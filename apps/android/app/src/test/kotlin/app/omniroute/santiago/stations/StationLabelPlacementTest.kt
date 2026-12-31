@@ -270,7 +270,6 @@ class StationLabelPlacementTest {
                 prepareDisplayLabels(
                     sceneLabels,
                     emptyList(),
-                    emptyList(),
                     model,
                     route,
                     from,

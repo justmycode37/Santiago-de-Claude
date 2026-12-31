@@ -2,106 +2,88 @@ package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.journeys.Part
 import app.omniroute.santiago.journeys.parts
-import app.omniroute.santiago.kante.StationIdentity
+import app.omniroute.santiago.kante.LiveWire
 
 /** One notification for all outstanding platform changes, withdrawals and cancellations, in trip order. */
 internal data class RideNews(val title: String, val text: String, val untilMs: Long, val revision: Int)
 
+/** What is open, and for how long, is decided by the shared rule. This words it. */
 internal class RideChanges {
-    private enum class Issue {
-        CANCELLED,
-        SKIPPED,
-        PLATFORM,
-    }
-
-    private data class Seen(val platform: String, val issue: Issue?)
-
-    private data class Told(val issue: Issue, val was: String)
-
-    private val seen = HashMap<String, Seen>()
-    private val told = HashMap<String, Told>()
+    private var state: List<LiveWire.Memory>? = null
     private var revision = 0
 
     /**
-     * Seed on the visible journey before refreshing GetTrip. Unknown platforms retain their last known value, and a
-     * delay never turns the same departure into a new one. A through service has one boarding point, even if any of its
-     * constituent trips can subsequently be cancelled.
+     * Seed on the visible journey before refreshing GetTrip. A through service has one boarding point, even if any of
+     * its constituent trips can subsequently be cancelled. [riding]: the legs they have been on, whose boarding stop no
+     * longer matters.
      */
     fun observe(
         model: TripModel,
         fromLeg: Int,
         now: Long,
         background: Boolean,
+        riding: Set<Int> = emptySet(),
         tr: (String) -> String,
     ): RideNews? {
-        val present = HashSet<String>()
-        val lines = ArrayList<String>()
-        var until = 0L
-        var title = "Platform changed"
-        for (part in model.journey.parts().filterIsInstance<Part.Ride>()) {
-            val legs = part.legs.indices.map { model.steps[part.index + it] as RideStep }
-            val ride = legs.first()
-            val end = legs.last().index
-            val key = ride.leg.key + "|" + ride.leg.from.seq
-            present += key
-            val previous = seen[key]
-            val q = ride.leg.from.quay
-            val label = q.label.ifBlank { previous?.platform.orEmpty() }
-            val issue =
-                when {
-                    legs.any { it.cancelled } -> Issue.CANCELLED
-                    legs.any { model.skipsEndpoint(it) } -> Issue.SKIPPED
-                    else -> null
-                }
-            seen[key] = Seen(label, issue)
-            val departure = ride.t0
-            if (!background || previous == null || end < fromLeg || departure == null || now >= departure + AHEAD_MS) {
-                told.remove(key)
-                continue
+        val rides =
+            model.journey.parts().filterIsInstance<Part.Ride>().map { part ->
+                part.legs.indices.map { model.steps[part.index + it] as RideStep }
             }
-
-            val changed =
-                when {
-                    issue != null && previous.issue != issue -> issue
-                    issue == null && StationIdentity.changed(previous.platform, label) -> Issue.PLATFORM
-                    else -> null
-                }
-            if (changed != null) {
-                told[key] = Told(changed, previous.platform)
-                revision++
-            } else if (issue == null && told[key]?.issue != Issue.PLATFORM) {
-                // A withdrawn cancellation must disappear even when some other alert remains.
-                told.remove(key)
+        val answer =
+            LiveWire.news(
+                LiveWire.News(
+                    now = now.toDouble(),
+                    rides = rides.map { it.facts(fromLeg, riding) },
+                    state = state,
+                    unseen = background,
+                ),
+            ) ?: return null
+        state = answer.state
+        if (answer.alerted) revision++
+        val alerts = answer.alerts.ifEmpty { null } ?: return null
+        val title =
+            when {
+                alerts.any { it.kind == LiveWire.Kind.CANCELLED } -> "A ride is cancelled"
+                alerts.any { it.kind != LiveWire.Kind.PLATFORM } -> "This stop or journey is no longer available."
+                else -> "Platform changed"
             }
-            val news = told[key] ?: continue
-            val instruction =
-                when (news.issue) {
-                    Issue.CANCELLED -> {
-                        title = "A ride is cancelled"
-                        tr("A ride is cancelled")
+        val text =
+            alerts.joinToString("\n") { alert ->
+                val ride = rides[alert.ride].first()
+                val quay = ride.leg.from.quay
+                val instruction =
+                    when (alert.kind) {
+                        LiveWire.Kind.CANCELLED -> tr("A ride is cancelled")
+                        LiveWire.Kind.PLATFORM -> {
+                            val at = quay.toBuilder().setLabel(alert.platform.orEmpty()).build()
+                            "${FollowText.quay(at, tr)} (${tr("was")} ${alert.was})"
+                        }
+                        else -> tr("This stop or journey is no longer available.")
                     }
-                    Issue.SKIPPED -> {
-                        if (title != "A ride is cancelled") title = "This stop or journey is no longer available."
-                        tr("This stop or journey is no longer available.")
-                    }
-                    Issue.PLATFORM -> {
-                        val quay = if (q.label == label) q else q.toBuilder().setLabel(label).build()
-                        FollowText.quay(quay, tr) + " (" + tr("was") + " " + news.was + ")"
-                    }
-                }
-            lines +=
-                listOf(FollowText.line(ride.leg), FollowText.clock(departure), q.stationName, instruction)
+                listOf(
+                        FollowText.line(ride.leg),
+                        ride.t0?.let(FollowText::clock).orEmpty(),
+                        quay.stationName,
+                        instruction,
+                    )
                     .filter { it.isNotBlank() }
                     .joinToString(" · ")
-            until = maxOf(until, departure + AHEAD_MS)
-        }
-        seen.keys.retainAll(present)
-        told.keys.retainAll(present)
-        return if (lines.isEmpty()) null else RideNews(tr(title), lines.joinToString("\n"), until, revision)
+            }
+        return RideNews(tr(title), text, alerts.maxOf { it.until }.toLong(), revision)
     }
 
-    private companion object {
-        // Still waiting after scheduled departure? A new cancellation can remain important for two minutes.
-        const val AHEAD_MS = 2 * 60_000L
+    private fun List<RideStep>.facts(fromLeg: Int, riding: Set<Int>): LiveWire.Ride {
+        val (board, alight) = first() to last()
+        return LiveWire.Ride(
+            key = "${board.leg.key}|${board.leg.from.seq}",
+            behind = alight.index < fromLeg,
+            dep = board.t0?.toDouble(),
+            arr = alight.t1?.toDouble(),
+            platform = board.leg.from.quay.label.ifBlank { null },
+            cancelled = any { it.cancelled },
+            aboard = board.leg.onboard || any { it.index in riding },
+            skipFrom = board.leg.from.skipped && !board.leg.stayOnBoard,
+            skipTo = alight.leg.to.skipped,
+        )
     }
 }

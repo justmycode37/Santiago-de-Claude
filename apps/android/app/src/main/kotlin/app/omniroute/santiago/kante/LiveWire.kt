@@ -39,6 +39,14 @@ internal object LiveWire {
             .put("cruise", cruise)
             .put("lenM", lenM)
     }
+    enum class Kind(val wire: String) {
+        CANCELLED("cancelled"),
+        FROM("from"),
+        TO("to"),
+        PLATFORM("platform"),
+        TIMING("timing");
+        companion object { fun read(wire: String) = entries.first { it.wire == wire } }
+    }
     data class Leg(
         val at: Double? = null,
         val end: Double,
@@ -54,18 +62,24 @@ internal object LiveWire {
             .put("rideEnd", rideEnd?.let { it })
     }
     data class Memory(
+        val alert: Told? = null,
         val cancelled: Boolean,
+        val key: String? = null,
         val late: Int,
         val platform: String? = null,
         val skip: Stop? = null
     ) {
         fun write(): JSONObject = JSONObject()
+            .put("alert", alert?.let { it.write() })
             .put("cancelled", cancelled)
+            .put("key", key?.let { it })
             .put("late", late)
             .put("platform", platform?.let { it })
             .put("skip", skip?.let { it.wire })
         companion object { fun read(data: JSONObject) = Memory(
+            alert = data.get("alert").takeUnless { it === JSONObject.NULL }?.let { Told.read(it as JSONObject) },
             cancelled = data.get("cancelled") as Boolean,
+            key = data.get("key").takeUnless { it === JSONObject.NULL }?.let { it as String },
             late = (data.get("late") as Number).toInt(),
             platform = data.get("platform").takeUnless { it === JSONObject.NULL }?.let { it as String },
             skip = data.get("skip").takeUnless { it === JSONObject.NULL }?.let { Stop.read(it as String) }
@@ -75,13 +89,15 @@ internal object LiveWire {
         val now: Double,
         val offSaid: Boolean = false,
         val rides: List<Ride>,
-        val state: List<Memory>? = null
+        val state: List<Memory>? = null,
+        val unseen: Boolean = false
     ) {
         fun write(): JSONObject = JSONObject()
             .put("now", now)
             .put("offSaid", offSaid)
             .put("rides", JSONArray(rides.map { it.write() }))
             .put("state", state?.let { JSONArray(it.map { it.write() }) })
+            .put("unseen", unseen)
     }
     data class Passing(
         val arr: Double? = null,
@@ -148,8 +164,10 @@ internal object LiveWire {
     data class Ride(
         val aboard: Boolean = false,
         val arr: Double? = null,
+        val behind: Boolean = false,
         val cancelled: Boolean = false,
         val dep: Double? = null,
+        val key: String? = null,
         val late: Int = 0,
         val platform: String? = null,
         val skipFrom: Boolean = false,
@@ -158,8 +176,10 @@ internal object LiveWire {
         fun write(): JSONObject = JSONObject()
             .put("aboard", aboard)
             .put("arr", arr?.let { it })
+            .put("behind", behind)
             .put("cancelled", cancelled)
             .put("dep", dep?.let { it })
+            .put("key", key?.let { it })
             .put("late", late)
             .put("platform", platform?.let { it })
             .put("skipFrom", skipFrom)
@@ -192,6 +212,18 @@ internal object LiveWire {
         TO("to");
         companion object { fun read(wire: String) = entries.first { it.wire == wire } }
     }
+    data class Told(
+        val kind: Kind,
+        val was: String? = null
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("kind", kind.wire)
+            .put("was", was?.let { it })
+        companion object { fun read(data: JSONObject) = Told(
+            kind = Kind.read(data.get("kind") as String),
+            was = data.get("was").takeUnless { it === JSONObject.NULL }?.let { it as String }
+        ) }
+    }
     data class Vehicle(
         val engineNow: Double? = null,
         val legs: List<Run> = emptyList(),
@@ -223,6 +255,21 @@ internal object LiveWire {
             stepped = data.get("stepped") as Boolean
         ) }
     }
+    data class Alert(
+        val kind: Kind,
+        val platform: String? = null,
+        val ride: Int,
+        val until: Double,
+        val was: String? = null
+    ) {
+        companion object { fun read(data: JSONObject) = Alert(
+            kind = Kind.read(data.get("kind") as String),
+            platform = data.get("platform").takeUnless { it === JSONObject.NULL }?.let { it as String },
+            ride = (data.get("ride") as Number).toInt(),
+            until = (data.get("until") as Number).toDouble(),
+            was = data.get("was").takeUnless { it === JSONObject.NULL }?.let { it as String }
+        ) }
+    }
     data class Change(
         val kind: Kind,
         val ride: Int
@@ -232,21 +279,19 @@ internal object LiveWire {
             ride = (data.get("ride") as Number).toInt()
         ) }
     }
-    enum class Kind(val wire: String) {
-        CANCELLED("cancelled"),
-        FROM("from"),
-        TO("to"),
-        PLATFORM("platform"),
-        TIMING("timing");
-        companion object { fun read(wire: String) = entries.first { it.wire == wire } }
-    }
     data class Changes(
+        val alerted: Boolean,
+        val alerts: List<Alert>,
         val news: List<Change>,
-        val state: List<Memory>
+        val state: List<Memory>,
+        val withdrawn: Boolean
     ) {
         companion object { fun read(data: JSONObject) = Changes(
+            alerted = data.get("alerted") as Boolean,
+            alerts = (data.get("alerts") as JSONArray).let { a -> List(a.length()) { i -> Alert.read(a.get(i) as JSONObject) } },
             news = (data.get("news") as JSONArray).let { a -> List(a.length()) { i -> Change.read(a.get(i) as JSONObject) } },
-            state = (data.get("state") as JSONArray).let { a -> List(a.length()) { i -> Memory.read(a.get(i) as JSONObject) } }
+            state = (data.get("state") as JSONArray).let { a -> List(a.length()) { i -> Memory.read(a.get(i) as JSONObject) } },
+            withdrawn = data.get("withdrawn") as Boolean
         ) }
     }
     enum class Notice(val wire: String) {

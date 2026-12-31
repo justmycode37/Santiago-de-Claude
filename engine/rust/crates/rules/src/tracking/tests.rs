@@ -464,6 +464,37 @@ fn a_stop_seen_from_a_vehicle_is_distinct_from_an_early_exit() {
     let early = advance(&mut q, 520000, None);
     assert_eq!(early["view"]["exits"][0]["isAhead"], false);
     assert_eq!(early["view"]["exits"][0]["wasOn"], false);
+    let mut q = journey();
+    assert_eq!(advance(&mut q, 320000, None)["view"]["i"], 1);
+    let mut q = journey();
+    q["restore"] = json!({"passed":1});
+    let out = advance(&mut q, 320000, None);
+    assert_eq!(out["passed"], 1);
+    assert_eq!(out["view"]["i"], 2, "off it already, whatever the timetable says");
+    q["restore"] = Value::Null;
+    q["vehicle"] = json!({"detected":true,"carriedOn":1});
+    assert!(advance(&mut q, 321000, None)["passed"].is_null(), "and in it again");
+}
+
+#[test]
+fn another_way_starts_where_they_are_best_known_to_be() {
+    let start = |out: &Value| out["view"]["onward"]["start"].clone();
+    let ride = || {
+        let mut q = journey();
+        q["steps"][1]["sequences"] = json!([[[10, 0], [12, 1], [13, 2]]]);
+        q
+    };
+    let mut q = ride();
+    assert_eq!(start(&advance(&mut q, 100_000, Some([0., 0.001]))), "position");
+    assert_eq!(start(&advance(&mut q, 195_000, None)), "restart", "long since the last fix, on no ride yet");
+    let on = advance(&mut q, 320_000, Some([0., 0.01]));
+    assert_eq!(start(&on), "vehicle");
+    let t1 = q["steps"][1]["t1"].as_i64().unwrap();
+    assert_eq!(start(&advance(&mut q, t1 + 1000, None)), "stop", "off it by the timetable");
+    let mut q = ride();
+    q["steps"][1]["cancelled"] = json!(true);
+    assert!(start(&advance(&mut q, 320_000, None)).is_null(), "never seen, and that one does not run");
+    assert_eq!(start(&advance(&mut q, 320_000, Some([0., 0.01]))), "position");
 }
 
 #[test]

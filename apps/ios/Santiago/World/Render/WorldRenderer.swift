@@ -125,12 +125,8 @@ final class WorldRenderer {
         context = WorldContext(gpu: gpu, feed: feed)
         feed.arrived = { [weak self] in self?.wantsFrame() }
         WorldStages.reach("world made")
-        builds = [
-            Task { [weak self, context] in
-                await context.sight.build(); WorldStages.reach("sight built"); self?.wantsFrame()
-            },
-            Task { await build() }
-        ]
+        // (`context.sight` is not built: the flat map is the engine's, in a layer of its own, and what MapLibre has drawn by now is nothing)
+        builds = [Task { await build() }]
     }
 
     /// Begun behind another page they are not in a hurry, and all they begin is not either.
@@ -341,7 +337,7 @@ final class WorldRenderer {
         // (before anything big is made: a phone that has no room for it is to know so the next time)
         if wanted || asks && isLoading { watch?.wanted(began) }
         guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else {
-            (last, isComing, comesIn, takesSight) = (0, false, false, false)
+            (last, isComing, comesIn, takesSight, lostFor, stepsAside) = (0, false, false, false, 0, false)
             context.sight.leave()
             entry.ends()
             if blend == 0, !wanted, !isLoading { watch?.close() }
@@ -399,10 +395,12 @@ final class WorldRenderer {
         context.sight.frame(camera, ground: context.look.ground)
         for p in parts where p.prepare(frame, context) { again = true }
         makeRoom(began, isStill: isStill)
+        looksForGround(step)
+        if lostFor > 0 { again = true }
         // (with the flat map's picture on the land it is there as soon as there is land, however coarse: finer land and the ground's own pictures come in then)
         // (first-picture parts are enough to draw; the flat map's names and underlay stay until all parts are built)
         let isShown = wanted && context.ground?
-            .isThere == true && (blend > 0 || isFirstBuilt) && (blend > 0 || isClear && (isComing || comes(
+            .isThere == true && (blend > 0 || isFirstBuilt) && (blend > 0 ? !stepsAside : isClear && (isComing || comes(
                 began,
                 camera
             )) || hasSight), goal = isShown ? 1.0 : 0.0
@@ -434,7 +432,8 @@ final class WorldRenderer {
             if blend == 0 { left() }
         }
         comesIn = blend == 0 ? wanted && isFirstBuilt && isClear && context.ground?
-            .isThere == true : blend != goal || growing < 1
+            .isThere == true && !(isLost && !context.feed.isBusy && context.ground?.isAtWork != true) : blend != goal ||
+            growing < 1
         reach(isClear: isClear)
         // (the flat map's names lie over the world: they come back at the same tilt as the rest of it, before it is seen)
         let ours = names.isOurs
@@ -459,7 +458,6 @@ final class WorldRenderer {
            isBare { wait = 2; sight.end(); cover(false) }
         takesSight = asks && fades && sight.isPossible && !covers && wait == 0 && pictures != .all
         if pictures == .all, sight.view != nil { sight.end(); again = true }
-        if takesSight { takes() }
         sight.before(commands)
         // (also while the flat map waits for them: only what is copied is there, and without that the wait would always be the longest)
         for p in parts { p.before(commands, frame, context) }
@@ -538,10 +536,20 @@ final class WorldRenderer {
         #endif
     }
 
+    /// The ground is lost, and no picture of the flat map lies on it instead.
+    private var isLost: Bool { !context.sight.isPossible && context.ground?.isLost == true }
+    /// Seconds that has been so with the world in the picture, and after how many it goes. (On a quick way over the map coarse pages come sooner.)
+    private var lostFor = 0.0
+    private static let bears = 0.5
+    /// It goes, and lets the flat map be seen, until there is ground: what is under it shows nowhere through it. Not under a finger, but once begun it goes on.
+    private var stepsAside = false
+    private func looksForGround(_ step: Double) {
+        lostFor = fades && blend > 0 && isLost ? lostFor + min(step, 0.1) : 0
+        stepsAside = lostFor >= Self.bears && (stepsAside || !isHeld())
+    }
+
     /// The flat map's picture is wanted in this frame.
     private var takesSight = false { didSet { if oldValue, !takesSight { context.sight.rests() } } }
-    /// Called in each frame that is so.
-    var takes: () -> Void = {}
     /// There is one of all that is seen, and nobody holds the map: nothing grows under a finger.
     private var hasSight: Bool { fades && context.sight.counts > 0.5 && !(isTilted && isHeld()) }
     /// In the map's pass, above its ground and under its lines and names.
@@ -557,7 +565,8 @@ final class WorldRenderer {
     /// The map has drawn a frame. - Parameter whole: with all of its tiles
     func drawn(whole: Bool) {
         // (one that was begun before it knew what to show again is none)
-        if whole, told == .done, askedForFlat == nil || hasDrawnSince {
+        // (where the world has no ground a part of the flat map is better than none)
+        if whole || stepsAside, told == .done, askedForFlat == nil || hasDrawnSince {
             if askedForNames != nil { flatNamesAreThere(); wantsFrame() }
             if askedForFlat != nil { (flatIsBack, askedForFlat) = (true, nil); wantsFrame() }
         }
@@ -587,8 +596,9 @@ final class WorldRenderer {
             isBare: parts.contains(where: \.isBare),
             isLoading: context.feed.isBusy
         )
-        if !fades || isTime && !(isTilted && isHeld()) { entry.ends(); return true }
-        context.soon(0.2)
+        if !fades || isTime && !isLost && !(isTilted && isHeld()) { entry.ends(); return true }
+        // (without a network that may be never: then it only looks now and then)
+        context.soon(isLost && !context.feed.isBusy ? 1 : 0.2)
         return false
     }
 

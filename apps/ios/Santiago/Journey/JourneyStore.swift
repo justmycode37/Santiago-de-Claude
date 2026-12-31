@@ -848,6 +848,8 @@ final class JourneyStore {
 
     /// The journey that is followed (Live/TrackingStore.swift): its live times come from there, they are not asked for here as well.
     @ObservationIgnored var followedID: String?
+    /// The rides of it they have been on: where those are boarded no longer matters.
+    @ObservationIgnored var followedRiding: Set<Int> = []
     /// The trip it is for (`TrackingStore.own`).
     @ObservationIgnored var followedTrip: FollowedTrip?
     /// The followed journey as it is now, with the ways its walks go.
@@ -1470,11 +1472,13 @@ final class JourneyStore {
         t.take(answer, to: q, n, at: at)
         timelines[id] = t
         if id == liveID {
+            let riding = journey(id: id).map(isFollowed) == true ? followedRiding : []
             // (what the reminder's notification says is not said twice)
             let isOffSaid = awaited?.isSame(as: t) == true && isOffNotified(t), said = news?.changes(
                 t.rides,
                 now: at,
-                isOffSaid: isOffSaid
+                isOffSaid: isOffSaid,
+                aboard: { riding.contains($0) }
             ) ?? []
             if isOpen, !said.isEmpty { AccessibilityNotification.Announcement(said.joined(separator: " ")).post() }
         }

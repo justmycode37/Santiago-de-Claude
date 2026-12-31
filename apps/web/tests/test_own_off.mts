@@ -5,6 +5,7 @@ import { APP_URL, SRC_URL, eq, fakeModule, finish, group, loadMod, nothing, test
 
 type Listener = (fix: object) => void;
 let listeners = 0,
+  kept = 0,
   asked = 0,
   synced = 0,
   hears: Listener | null = null,
@@ -12,6 +13,7 @@ let listeners = 0,
 /** What the rules answer to a fix. */
 const said = { wantsGps: false };
 fakeModule('geo-core.ts', {
+  onForgotten: () => kept++,
   onFix: (fn: Listener) => void (listeners++, (hears = fn)),
   wantFixes: (fn: () => string[]) => void (needs = fn),
   syncWatch: () => synced++,
@@ -25,13 +27,13 @@ fakeModule('../now.ts', {
   toNow: (t: number) => t,
   CLOCK: { era: () => 0, nowMs: () => 0, onChange: nothing },
 });
-fakeModule('tracking.ts', { trackingView: nothing, tripLive: () => true });
+fakeModule('tracking.ts', { forgetTrack: nothing, passedAt: () => -1, trackingView: nothing, tripLive: () => true });
 fakeModule('live-line.ts', { isClose: nothing, lastSpeed: nothing, waitingToBoard: nothing });
 fakeModule('live-engine.ts', { ownTimesCame: () => asked++ });
 fakeModule('ride-trouble.ts', { rideTrouble: nothing });
 fakeModule('journey-steps.ts', { stopName: nothing });
 fakeModule('../toast.ts', { showToast: () => asked++ });
-fakeModule('../settings.ts', { SETTINGS: { prefs: () => ({ alightBuzz: true }) } });
+fakeModule('../settings.ts', { SETTINGS: { prefs: () => ({ alightBuzz: true }), onChange: () => listeners++ } });
 Object.assign(globalThis, {
   document: { getElementById: () => null, querySelectorAll: () => [], body: { classList: { contains: () => true } } },
 });
@@ -53,7 +55,7 @@ test('nothing is started, asked, booked or drawn', () => {
     live = [{ trip, at: 1, fails: 0 }];
   eq(ride.correctTimes([{ legs: [trip], live }]), false);
   eq([live[0].trip === trip, answered(trip) === trip], [true, true]);
-  eq([vehicle.ownOn, listeners, asked], [false, 0, 0]);
+  eq([vehicle.ownOn, listeners, kept, asked], [false, 0, 0, 0]);
   eq([vehicle.ownKey(), vehicle.ownDot(), vehicle.ownShown(1)], [null, null, null]);
   eq(vehicle.ownDrawn(trip, 1), null);
   eq([tracking.gotOff, tracking.getOff], [null, null]);
@@ -73,7 +75,7 @@ test('it is on without a word in the address, and asks for good fixes while they
   Object.assign(globalThis, { location: { search: '' } });
   const on = await loadMod('own-vehicle.ts?on', APP_URL);
   on.start();
-  eq([listeners, needs()], [1, []]);
+  eq([listeners, kept, needs()], [1, 1, []]);
   const fix = { ll: [7.44, 46.95], acc: 60, t: 0, speed: 20, course: 90 };
   hears!(fix);
   eq([asked > 0, needs(), synced], [true, [], 0]);

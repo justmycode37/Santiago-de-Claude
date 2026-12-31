@@ -26,6 +26,7 @@ const ZERO: LngLat = [7.44, 46.95],
 const own: { status: object | null; times: object | null; plans: unknown[] } = { status: null, times: null, plans: [] };
 let news = 0,
   now = T0;
+const lengthAsked: unknown[][] = [];
 const track = (kmIn: number, more = {}) => ({ i: 0, kmIn, km: kmIn, d: 2, cost: 0, off: false, ...more });
 const OWN = {
   get status() {
@@ -38,10 +39,18 @@ const OWN = {
 fakeModule('own-vehicle.ts', {
   OWN,
   ownOn: true,
+  ownMap: { lengthOf: (v: object, at: LngLat) => (lengthAsked.push([v, at]), 33) },
   ownKey: () => (own.status as { id?: string } | null)?.id ?? null,
 });
+/** The position counts no more: what the page's own listeners make of it (test_own_forgotten.mts has the real permission). */
+let passed = -1;
+let forget: (switched: boolean) => void = nothing,
+  forgotten: boolean[] = [];
+fakeModule('geo-core.ts', { onForgotten: (fn: typeof forget) => void (forget = fn) });
 fakeModule('tracking.ts', {
   tripLive: () => true,
+  passedAt: () => passed,
+  forgetTrack: (switched: boolean) => ((tracking.track = null), void forgotten.push(switched)),
   trackingView: () => ({
     exits: journey.steps.flatMap((st: Step, i: number) =>
       st.s
@@ -63,7 +72,10 @@ fakeModule('live-engine.ts', { ownTimesCame: () => news++ });
 fakeModule('ride-trouble.ts', { rideTrouble: () => null });
 fakeModule('journey-steps.ts', { stopName: () => 'Bern' });
 fakeModule('../toast.ts', { showToast: nothing });
-fakeModule('../settings.ts', { SETTINGS: { prefs: () => ({ alightBuzz: true }) } });
+const prefs = { alightBuzz: true };
+let changed = nothing;
+fakeModule('../settings.ts', { SETTINGS: { prefs: () => prefs, onChange: (fn: () => void) => void (changed = fn) } });
+const wants = (is: boolean) => ((prefs.alightBuzz = is), changed());
 fakeModule('../now.ts', {
   nowMs: () => now,
   engineNow: () => now / 1000,
@@ -217,6 +229,97 @@ test('after a sleep only what still holds is said', () => {
   eq(tracking.getOff, null, 'it is late: booked again');
   for (let t = 0; t < 125 && !tracking.getOff; t++) second();
   eq(!!tracking.getOff, true);
+  Object.assign(journey, { steps: [step, { type: 'walk' }] });
+});
+test('it is as long as it is drawn: the operator’s own vehicle, by its trip and where it is boarded', () => {
+  Object.assign(journey, { steps: [step, { type: 'walk' }] });
+  own.status = { id: null, stands: null, gotOff: null };
+  [tracking.track, tracking.gotOff] = [null, null];
+  second();
+  eq((own.plans.at(-1) as { id: string; length: number }).length, 33);
+  eq(lengthAsked.at(-1), [{ tripId: 'a', serviceDate: DAY, line: {} }, ZERO]);
+});
+/** Until `seconds` have gone by, or it is said. */
+const until = (seconds: number) => {
+  let t = 0;
+  while (t < seconds && !tracking.getOff) second(), t++;
+  return t;
+};
+test('with "Vibrate before your stop" switched off it is never said, and switched off as it is being said it goes at once', () => {
+  tracking.track = null;
+  wants(false);
+  another(60);
+  const no = tracking.getOffNo;
+  eq([until(90), tracking.getOff, tracking.getOffNo], [90, null, no], 'neither in the header nor aloud');
+  wants(true);
+  const s = another(60);
+  until(90);
+  eq(tracking.getOff === s, true);
+  news = 0;
+  wants(false);
+  eq([tracking.getOff, news > 0], [null, true], 'without a second more, and the sheet is told');
+  eq([until(60), tracking.getOff], [60, null]);
+  wants(true);
+  eq([until(30), tracking.getOffNo], [30, no + 1], 'and it is not said twice');
+});
+test('a ride that is cancelled is not looked for, and the one that runs is', () => {
+  const [off, on] = [
+    {
+      ...ride,
+      legs: [{ ...leg, tripId: 'off' }],
+      live: [{ trip: { ...trip, tripId: 'off', cancelled: true }, at: 1 }],
+    },
+    { ...ride, legs: [{ ...leg, tripId: 'on' }], live: [{ trip: { ...trip, tripId: 'on', cancelled: false }, at: 1 }] },
+  ];
+  own.status = { id: null, stands: null, gotOff: null };
+  tracking.track = null;
+  const planned = (...rides: object[]) => {
+    Object.assign(journey, { steps: rides.map((s) => ({ ...step, s, t1: now + 500_000 })) });
+    second();
+    return (own.plans.at(-1) as { id: string } | null)?.id ?? null;
+  };
+  eq([planned(on), planned(off)], [`on|${DAY}`, null]);
+  eq(planned(off, on), null, 'nor the one after it before they are on the way there');
+  tracking.track = track(0, { i: 1 });
+  eq(planned(off, on), `on|${DAY}`);
+  // (known from the plan only, the vehicle has not been asked for yet)
+  const planOff = { ...off, legs: [{ ...leg, tripId: 'off', cancelled: true }], live: [{ trip: null, at: null }] };
+  tracking.track = null;
+  eq(planned(planOff), null);
+  // (got off the first, and where that was is forgotten)
+  eq(planned(ride, on), id);
+  passed = 0;
+  eq(planned(ride, on), `on|${DAY}`);
+  passed = -1;
+});
+test('a position that counts no more takes with it what was made of it', () => {
+  Object.assign(journey, { steps: [step, { type: 'walk' }] });
+  for (const switched of [false, true]) {
+    step.got = undefined;
+    own.status = { id: null, stands: null, gotOff: { id, seq: 2, t: now / 1000 - 3, at: [46.95, 7.4662] } };
+    second();
+    eq([tracking.gotOff === ride, !!step.got], [true, true]);
+    const s = another(20);
+    journey.steps = [step, ...journey.steps];
+    tracking.track = null;
+    until(20);
+    eq([tracking.getOff === s, tracking.getOffNo > 0], [true, true]);
+    own.status = null;
+    [forgotten, news] = [[], 0];
+    forget(switched);
+    eq([tracking.gotOff, step.got, tracking.getOff, tracking.track], [null, undefined, null, null]);
+    eq([forgotten, news > 0], [[switched], true], 'its times are looked at again');
+    const no = tracking.getOffNo;
+    until(20);
+    eq(tracking.getOffNo - no, switched ? 1 : 0, 'the times alone do not say it again, but for a simulated ride');
+    tracking.getOff = null;
+  }
+  // (what they did there themselves is not from the vehicle)
+  const mine = { at: 1, ll: ZERO };
+  step.got = mine;
+  forget(false);
+  eq(step.got === mine, true);
+  step.got = undefined;
   Object.assign(journey, { steps: [step, { type: 'walk' }] });
 });
 test('off it: the ride is over for them, until they are in it again', () => {

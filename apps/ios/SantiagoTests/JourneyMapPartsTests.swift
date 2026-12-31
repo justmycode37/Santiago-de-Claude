@@ -1,6 +1,9 @@
-// LOGIC_TEST
+// LOGIC_TEST, and in the simulator (there it is not quite the same code)
 import CoreLocation
 import Testing
+#if canImport(UIKit)
+    import UIKit
+#endif
 @testable import Santiago
 
 struct JourneyMapPartsTests {
@@ -8,32 +11,35 @@ struct JourneyMapPartsTests {
         .init(latitude: lat, longitude: lon)
     }
 
-    /// Which lines there are and how they look comes from the engine (`Laid` in engine/rust/crates/map/src/transit/route.rs, whose test
-    /// `a_host_with_a_ground_of_its_own_lays_the_same_lines` says what it chooses).
-    @Test @MainActor func theWorldGetsTheEnginesLines() throws {
-        let said = """
-        {"past":0.27,"lines":[
-            {"leg":1,"from":0,"to":2,"tunnels":[[0.25,0.5]],"looks":[
-                {"part":"edge","colors":[11896320,null],"width":[[10.0,9.0],[17.0,10.5]],"round":true,"strength":0.4,"order":1},
-                {"part":"line","colors":[16630528,16630528],"width":[[10.0,6.5],[17.0,8.0]],"round":true,"strength":0.4,"order":2}]},
-            {"leg":2,"from":0,"to":0,"join":[[7.44,46.95],[7.4401,46.95]],"tunnels":[],"looks":[
-                {"part":"line","colors":[4473924,15066597],"width":[[10.0,3.5],[17.0,6.0]],"dash":[0.01,1.75],"round":true,
-                 "strength":1.0,"order":4}]}]}
-        """
-        let told = try JSONDecoder().decode(TransitLines.self, from: Data(said.utf8))
-        #expect(told.past == 0.27 && told.lines.map(\.leg) == [1, 2] && told.lines[0].tunnels == [[0.25, 0.5]])
-        #expect(told.lines.map { $0.join?.count } == [nil, 2])
-        let shapes = told.lines[0].looks.map { MapShape(id: $0.part, geometry: .line([c(7, 46), c(8, 46)]), $0) }
-        #expect(shapes.map(\.isEdge) == [true, false] && shapes.map(\.order) == [1, 2] && shapes
-            .allSatisfy { $0.flows && $0.alpha == 0.4 })
-        #expect(shapes[0].width.value(at: 13.5) == 9.75 && shapes[0].dash == nil)
-        // yellow has an edge on the light map only
-        let night = UITraitCollection(userInterfaceStyle: .dark)
-        #expect(shapes[0].stroke?.resolvedColor(with: night).cgColor.alpha == 0)
-        #expect(shapes[1].stroke?.resolvedColor(with: night) == UIColor(hex: 0xFDC300))
-        // the same look is the same shape: nothing is drawn anew for it
-        #expect(shapes == told.lines[0].looks.map { MapShape(id: $0.part, geometry: .line([c(7, 46), c(8, 46)]), $0) })
-    }
+    #if canImport(UIKit) // (a shape of the map has UIKit's colours)
+        /// Which lines there are and how they look comes from the engine (`Laid` in engine/rust/crates/map/src/transit/route.rs, whose test
+        /// `a_host_with_a_ground_of_its_own_lays_the_same_lines` says what it chooses).
+        @Test @MainActor func theWorldGetsTheEnginesLines() throws {
+            let said = """
+            {"past":0.27,"lines":[
+                {"leg":1,"from":0,"to":2,"tunnels":[[0.25,0.5]],"looks":[
+                    {"part":"edge","colors":[11896320,null],"width":[[10.0,9.0],[17.0,10.5]],"round":true,"strength":0.4,"order":1},
+                    {"part":"line","colors":[16630528,16630528],"width":[[10.0,6.5],[17.0,8.0]],"round":true,"strength":0.4,"order":2}]},
+                {"leg":2,"from":0,"to":0,"join":[[7.44,46.95],[7.4401,46.95]],"tunnels":[],"looks":[
+                    {"part":"line","colors":[4473924,15066597],"width":[[10.0,3.5],[17.0,6.0]],"dash":[0.01,1.75],"round":true,
+                     "strength":1.0,"order":4}]}]}
+            """
+            let told = try JSONDecoder().decode(TransitLines.self, from: Data(said.utf8))
+            #expect(told.past == 0.27 && told.lines.map(\.leg) == [1, 2] && told.lines[0].tunnels == [[0.25, 0.5]])
+            #expect(told.lines.map { $0.join?.count } == [nil, 2])
+            let shapes = told.lines[0].looks.map { MapShape(id: $0.part, geometry: .line([c(7, 46), c(8, 46)]), $0) }
+            #expect(shapes.map(\.isEdge) == [true, false] && shapes.map(\.order) == [1, 2] && shapes
+                .allSatisfy { $0.flows && $0.alpha == 0.4 })
+            #expect(shapes[0].width.value(at: 13.5) == 9.75 && shapes[0].dash == nil)
+            // yellow has an edge on the light map only
+            let night = UITraitCollection(userInterfaceStyle: .dark)
+            #expect(shapes[0].stroke?.resolvedColor(with: night).cgColor.alpha == 0)
+            #expect(shapes[1].stroke?.resolvedColor(with: night) == UIColor(hex: 0xFDC300))
+            // the same look is the same shape: nothing is drawn anew for it
+            #expect(shapes == told.lines[0].looks
+                .map { MapShape(id: $0.part, geometry: .line([c(7, 46), c(8, 46)]), $0) })
+        }
+    #endif
 
     @Test func theWayBehindIsAShareOfTheLine() {
         let line = [c(7.4, 46.9), c(7.41, 46.9), c(7.42, 46.9)], km = LiveGeo.cumKm(line)[2]
@@ -243,20 +249,17 @@ struct JourneyMapPartsTests {
         #expect(!hasWaited)
     }
 
-    /// Followed, the journey learns of another platform on the day: its train goes there, and its line with it. Its tunnels are shares of that line and looked for again.
+    /// Followed, the journey learns of another platform on the day: its train goes there, and its line with it. (Where that goes underground the engine finds for each way: `Known` in engine/rust/crates/map/src/transit/rails.rs.)
     @Test func theLineGoesToAnotherPlatform() throws {
         var d = JourneyMapDrawing(), journey = train()
         d.show(journey)
         let first = d.takeNew(), step = try #require(first.keys.first), ride = try #require(first[step]),
             way = JourneyGeometry.ridePath(ride)
-        var rides = d.takeRides().count, again = d.takeRides().count
-        #expect(rides == 1 && again == 0)
         var isNew = d.lay(
             [step: LiveLine(way.map { LiveGeo.offset($0, east: 0, north: 20) }, cum: LiveGeo.cumKm(way))],
             of: first
         )
-        (rides, again) = (d.takeRides().count, d.takeRides().count)
-        #expect(isNew && rides == 1 && again == 0, "a way that is laid anew")
+        #expect(isNew, "a way that is laid anew")
         // (as the store has it: the ride's own stops change, the plan's legs stay)
         guard case .ride(var live) = journey.parts[step] else { Issue.record("no ride"); return }
         var calls = live.legs[0].calls

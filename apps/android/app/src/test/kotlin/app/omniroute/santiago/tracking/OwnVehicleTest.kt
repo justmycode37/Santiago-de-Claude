@@ -7,11 +7,13 @@ import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.map.Fleet
 import app.omniroute.santiago.map.FleetView
 import app.omniroute.santiago.map.OwnOnMap
+import app.omniroute.santiago.map.VehicleBodies
 import app.omniroute.santiago.map.told
 import app.omniroute.santiago.terrain.at
 import app.omniroute.santiago.terrain.terrainBodies
 import app.omniroute.santiago.terrain.terrainVehicles
 import app.omniroute.santiago.terrain.told
+import java.io.File
 import kante.v1.HopWay
 import kante.v1.Journey
 import kante.v1.Leg
@@ -347,12 +349,46 @@ class OwnVehicleTest {
     }
 
     @Test
+    fun aRideThatIsCancelledIsNotLookedForAndTheOneThatRunsIs() {
+        fun leg(id: String, off: Boolean) = Leg.newBuilder().setRide(leg.toBuilder().setTripId(id).setCancelled(off))
+        fun model(off: Boolean, live: Boolean? = null): TripModel {
+            val told = live?.let { mapOf("first|$day" to LiveTrip(trip.toBuilder().setCancelled(it).build(), 0L)) }
+            val j = Journey.newBuilder().addLegs(leg("first", off)).addLegs(leg("second", false)).build()
+            return buildModel(j, told.orEmpty(), emptyMap(), 0)
+        }
+        fun TripModel.planned(key: String? = null, from: Int = 0) = ownRide(key, from, -1, 4_700_000L)?.leg?.tripId
+        assertEquals("first", model(off = false).planned())
+        assertNull("nor the one after it, before they are on the way there", model(off = true).planned())
+        assertNull("as the last answer has it", model(off = false, live = true).planned())
+        assertEquals("it runs after all", "first", model(off = true, live = false).planned())
+        assertEquals("second", model(off = true).planned(from = 1))
+        assertEquals("they sit in that one", "second", model(off = true).planned(key = "second|$day"))
+        assertNull(model(off = true).planned(key = "first|$day"))
+    }
+
+    @Test
+    fun theRideIsAsLongAsItsVehicleIsDrawn() {
+        val root =
+            generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "data/vehicles3d").isDirectory }
+        val plain = VehicleBodies.forLine(tram).length
+        assertEquals(plain, plan!!.length, 0.0)
+        try {
+            VehicleBodies.learn { File(root, "data/vehicles3d/" + it.removePrefix("vehicles/")).inputStream() }
+            val drawn = VehicleBodies.of(vehicle("a", 1)).length
+            assertNotEquals("the operator's own is another one", plain, drawn, 0.1)
+            assertEquals(drawn, plan!!.length, 0.0)
+        } finally {
+            VehicleBodies.forgetForTests()
+        }
+    }
+
+    @Test
     fun whoHasGotOffIsOnTheWayFromThere() {
         val m = TestTrips.model()
         val now = (TestTrips.T + 700) * 1000
         assertEquals(1, describe(m, Tracker(), null, now, Extras()).legIndex)
         assertEquals(2, describe(m, Tracker(), null, now, Extras(passed = 1)).legIndex)
-        val tracker = Tracker().apply { passed = 1 }
+        val tracker = Tracker(known = Tracker.Known(passed = 1))
         tracker.update(m, TestTrips.fix(TestTrips.stopC, TestTrips.T + 700), now)
         assertNotEquals(1, tracker.track?.snap?.i)
     }

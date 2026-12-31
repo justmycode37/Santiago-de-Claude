@@ -2,13 +2,30 @@ import type { Fix } from '../gps-filter.ts';
 import type { Rules } from '../rules.ts';
 
 export type RideFix = Fix;
-export interface RideCandidate {
-  key: string;
-  planned?: boolean;
-  live?: boolean;
-  path: LngLat[];
-  stops: { seq: number; km: number; arr: number | null; dep: number | null }[];
-}
+/** A ride of the journey as it is laid out here, or a whole trip nearby. */
+export type RideCandidate = { key: string; live: boolean } & (
+  | {
+      planned: true;
+      path: LngLat[];
+      stops: { seq: number; km: number; arr: number | null; dep: number | null }[];
+    }
+  | {
+      trip: {
+        line: string;
+        cancelled: boolean;
+        path: string;
+        pathAt: number[];
+        calls: {
+          seq: number;
+          arr?: number | null;
+          dep?: number | null;
+          skipped: boolean;
+          station: string;
+          ll?: LngLat | null;
+        }[];
+      };
+    }
+);
 export interface RideMatch {
   key: string;
   score: number;

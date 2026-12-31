@@ -761,24 +761,27 @@ struct MapHostTests {
         #expect(!drag(), "the map itself is not a page behind")
     }
 
-    /// What looks at the ground lies over all of it, and under the first of the layers' shapes.
-    @Test func theLookAtTheGroundLiesUnderTheShapes() async throws {
-        #expect(await until { !drawn([]).isEmpty })
+    /// The world lies over the shapes and the place they are put at. MapLibre has no ground it could take for the map's: that is the engine's.
+    @Test func theWorldLiesOverTheShapesAndAloneHasGround() async throws {
+        #expect(await until { host.view.map.style != nil })
         layer.surface.setShapes([line("way", .journey)])
-        let way = try #require(layer.surface.shapes["way"]?.layers.first?.identifier), world = World("one")
-        world.sight = MLNBackgroundStyleLayer(identifier: "one-sight")
-        host.world = world
-        let all = (host.view.map.style?.layers ?? []).map(\.identifier),
-            at = try #require(all.firstIndex(of: "one-sight")), first = try #require(all.firstIndex(of: way))
-        #expect(at < first)
-        // (the world over that, and under the flat map's names)
-        let one = try #require(all.firstIndex(of: "one"))
-        #expect(one > first && all[(one + 1)...].count > 5 && one > all.firstIndex(of: MapStyle.shapes) ?? all.count)
-        #expect(host.view.map.style?.layers.enumerated()
-            .allSatisfy { ($0.element is MLNSymbolStyleLayer) == ($0.offset > one) } == true)
-        #expect(at < (all.firstIndex(of: MapStyle.shapes) ?? all.count))
+        let way = try #require(layer.surface.shapes["way"]?.layers.first?.identifier)
+        host.world = World("one")
+        let all = (host.view.map.style?.layers ?? []).map(\.identifier), one = try #require(all.firstIndex(of: "one"))
+        #expect(one > all.firstIndex(of: way) ?? all.count && one > all.firstIndex(of: MapStyle.shapes) ?? all.count)
+        #expect(all.filter { $0.hasPrefix("one") } == ["one"] && host.view.map.style?.sources
+            .contains { $0 is MLNTileSource } == false)
         host.world = nil
-        #expect(host.view.map.style?.layers.contains { $0.identifier == "one-sight" } == false)
+        #expect(host.view.map.style?.layers.contains { $0.identifier == "one" } == false)
+    }
+
+    /// The flat map is the engine's: that MapLibre has drawn all it has says nothing of it.
+    @Test func theWorldHearsOfAWholeMapFromTheEngine() async throws {
+        #expect(await until { host.view.map.style != nil })
+        let world = World("one")
+        host.world = world
+        host.mapViewDidFinishRenderingFrame(host.view.map, fullyRendered: true)
+        #expect(!world.frames.isEmpty && !world.frames.contains(true), "in no window the engine has drawn nothing")
     }
 
     /// A tilted map that jumps tells the world: the land there may be a thousand metres higher, and the place would not be in the middle.
@@ -973,11 +976,10 @@ struct MapHostTests {
         func behind(_ now: Bool) {
             behinds.append(now)
         }
-        /// Made anew for each style, as the real one, unless the test brings its own.
-        var sight: MLNStyleLayer?, hasSight = false
-        func ground() -> MLNStyleLayer? {
-            sight ??
-                (hasSight ? MLNBackgroundStyleLayer(identifier: identifier + "-sight") : nil)
+        /// Whether the map was whole, frame by frame.
+        var frames: [Bool] = []
+        func drawn(whole: Bool) {
+            frames.append(whole)
         }
         func stop() {}
         func themeChanged(_ t: MapTheme) {}
@@ -987,35 +989,13 @@ struct MapHostTests {
         }
     }
 
-    /// The world takes its picture of the flat map over the ground and under all that is ours; over photos also under the map's own lines, which the world's photos lack.
-    @Test func thePictureOfTheGroundHasNoLinesOverPhotos() async throws {
-        #expect(await until { !drawn([]).isEmpty })
-        layer.surface.setShapes([line("way", .journey)])
-        let way = try #require(layer.surface.shapes["way"]?.layers.first?.identifier)
-        func order() -> [String] {
-            (host.view.map.style?.layers ?? []).map(\.identifier)
-        }
-        let world = World("one")
-        world.hasSight = true
-        host.world = world
-        let drawnMap = order(), at = try #require(drawnMap.firstIndex(of: "one-sight"))
-        #expect(at < drawnMap.firstIndex(of: way) ?? 0 && at > drawnMap
-            .lastIndex { $0.contains("road") && !$0.contains("number") } ?? 1000)
-        model.style = .satellite
-        #expect(await until { order().contains("swissimage") && order().contains("one-sight") })
-        #expect(Array(order().prefix(4)) == ["background", "swissimage", "beyond", "one-sight"])
-        model.style = .standard
-    }
-
     /// (either ended the app: MapLibre throws, and nobody can catch that)
     @Test func neitherALayerLeftBehindNorAPlaceThatIsNoneEndsTheApp() async throws {
         #expect(await until { !drawn([]).isEmpty })
         let style = try #require(host.view.map.style)
-        for id in ["one", "one-sight"] { style.addLayer(MLNBackgroundStyleLayer(identifier: id)) }
-        let world = World("one")
-        world.hasSight = true
-        host.world = world
-        #expect(style.layers.count { $0.identifier.hasPrefix("one") } == 2)
+        style.addLayer(MLNBackgroundStyleLayer(identifier: "one"))
+        host.world = World("one")
+        #expect(style.layers.count { $0.identifier.hasPrefix("one") } == 1)
         host.world = nil
         #expect(!style.layers.contains { $0.identifier.hasPrefix("one") })
         let was = host.view.map.centerCoordinate
@@ -1044,7 +1024,7 @@ struct MapHostTests {
         host.showsFlat = false
         // (its names are seen until the world has its own)
         let names = Set((host.view.map.style?.layers ?? []).filter { $0 is MLNSymbolStyleLayer }.map(\.identifier))
-        #expect(names.count > 5 && seen()
+        #expect(seen()
             .allSatisfy { $0.key == "one" || ($0.value == MapStyle.never) != names.contains($0.key) })
         #expect(seen().filter { names.contains($0.key) } == before.filter { names.contains($0.key) })
         host.showsFlatNames = false

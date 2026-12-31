@@ -416,6 +416,7 @@ nonisolated enum TimelineWire {
         var shift: Double
         var t0: Double? = nil
         var t1: Double? = nil
+        var viaLevel: String? = nil
         var viaSpare: Double? = nil
     }
     struct Span: Codable, Sendable {
