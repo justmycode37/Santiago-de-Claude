@@ -418,7 +418,7 @@ class OwnVehicleTest {
         val plain = VehicleBodies.forLine(tram).length
         assertEquals(plain, plan!!.length, 0.0)
         try {
-            VehicleBodies.learn { File(root, "data/vehicles3d/" + it.removePrefix("vehicles/")).inputStream() }
+            VehicleBodies.learn { File(root, "data/$it").inputStream() }
             val drawn = VehicleBodies.of(vehicle("a", 1)).length
             assertNotEquals("the operator's own is another one", plain, drawn, 0.1)
             assertEquals(drawn, plan!!.length, 0.0)
