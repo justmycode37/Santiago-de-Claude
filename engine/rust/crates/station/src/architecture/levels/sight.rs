@@ -154,7 +154,7 @@ static LAST: AtomicU32 = AtomicU32::new(0);
 
 /// SC1/133: the length of `sight`, its text, zeros up to the next four bytes, and the outline of each
 /// floor (its `field` among the `masks`).
-pub(crate) fn open(input: &[u8]) -> Option<Vec<u8>> {
+pub fn open(input: &[u8]) -> Option<Vec<u8>> {
     let mut input = Input(input);
     let size = input.u32()? as usize;
     let text = input.take(size)?;
@@ -330,7 +330,7 @@ fn share(l: &Level, ends: [V3; 2]) -> f64 {
 }
 
 /// SC1/134. The vehicles in a frame of the map, while a level is open or closing.
-pub(crate) fn vehicles(input: &[u8]) -> Option<Vec<u8>> {
+pub fn vehicles(input: &[u8]) -> Option<Vec<u8>> {
     let mut input = Input(input);
     // 1: heights and an eye are known. 2: no level is looked at any more, the first one is closing.
     let flags = input.u32()?;
@@ -402,7 +402,7 @@ impl Part {
 
 /// SC1/135. Whether what stands on the land at some places has to go: the land is open there, or it is between the eye
 /// and the level. A byte each.
-pub(crate) fn places(input: &[u8]) -> Option<Vec<u8>> {
+pub fn places(input: &[u8]) -> Option<Vec<u8>> {
     let mut input = Input(input);
     let tilted = input.u32()? & 1 > 0;
     let count = input.u32()?;

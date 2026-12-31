@@ -103,12 +103,12 @@ fn a_level_map_asks_for_walls_with_their_doorways() {
     model["graph"] = json!({"nodes": [[10, -3, 0], [10, 3, 0]], "edges": [{"a": 0, "b": 1}]});
     solid["walls"] = json!([{"level": 0, "z": 0, "kind": "wall", "line": [[0, 0], [20, 0]]},
         {"level": 0, "z": 0, "kind": "rail", "line": [[0, 5], [20, 5]]}]);
-    let ask = |q: Value| -> Value { serde_json::from_str(&crate::answer(&q.to_string())).unwrap() };
-    let id = &ask(json!({"ways": {"load": {"model": model.to_string(), "solid": solid.to_string()}}}))["is"]["id"];
-    let reply = ask(json!({"architecture": {"walls": id}}));
-    assert_eq!(reply["is"][0], json!([-1., []]));
-    assert_eq!(reply["is"][1][0], 0.);
-    assert_eq!(reply["is"][1][1].as_array().unwrap().len(), 2);
+    let load: crate::library::Load =
+        serde_json::from_value(json!({"model": model.to_string(), "solid": solid.to_string()})).unwrap();
+    let reply = Question::Walls(load.open().unwrap().try_into().unwrap()).answer();
+    assert_eq!(reply[0], json!([-1., []]));
+    assert_eq!(reply[1][0], 0.);
+    assert_eq!(reply[1][1].as_array().unwrap().len(), 2);
 }
 
 #[test]
