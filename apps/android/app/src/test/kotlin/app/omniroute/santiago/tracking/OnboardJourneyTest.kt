@@ -73,7 +73,6 @@ class OnboardJourneyTest {
     @Test
     fun invalidPathIndicesFallBackToTheStopLine() {
         val broken = current.toBuilder().setPathAt(1, -1).build()
-        assertEquals(3, NearbyTrips.candidateOf(broken)?.path?.size)
         val result = picked(broken, next)!!.getLegs(0).ride
         assertTrue(result.path.isEmpty())
         assertEquals(0, result.pathAtCount)

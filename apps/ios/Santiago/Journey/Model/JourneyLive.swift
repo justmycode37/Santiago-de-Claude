@@ -294,7 +294,7 @@ nonisolated extension JourneyTimeline {
 nonisolated struct LiveNews: Sendable {
     private var state: [LiveWire.Memory]?
 
-    private static func row(_ ride: JourneyRide, aboard: Bool) -> LiveWire.Ride {
+    static func row(_ ride: JourneyRide, aboard: Bool) -> LiveWire.Ride {
         .init(
             aboard: aboard,
             arr: ride.to.live(arrival: true).map { $0 * 1000 },

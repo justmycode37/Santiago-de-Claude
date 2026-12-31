@@ -325,6 +325,7 @@ interface View {
   ended: boolean;
   missed: number | null;
   onward: {
+    start: 'vehicle' | 'position' | 'stop' | 'restart' | null;
     aboard: { step: number; leg: number; stop: number; lastSeq: number; nextSeq: number; runs: boolean } | null;
     last: [number, number | null] | null;
     restart: Reading | null;
@@ -514,7 +515,7 @@ export interface Aboard {
 export function aboardNow(now = nowMs(), continuing = false): Aboard | null {
   const view = trackingView(now),
     x = view?.onward.aboard;
-  if (!x || (continuing && !x.runs) || (!view.gps && !document.body.classList.contains('following'))) return null;
+  if (!x || (continuing && view.onward.start !== 'vehicle') || (!view.gps && !document.body.classList.contains('following'))) return null;
   const st = journey.steps[x.step] as JourneyRideStep;
   return { leg: st.s.legs[x.leg], last: st.s.stops[st.stopIdx[x.stop]], lastSeq: x.lastSeq, nextSeq: x.nextSeq };
 }
@@ -522,23 +523,17 @@ export const strayed = () => session()?.view.onward.strayed ?? null;
 /** The rides a good position has shown you on, or past. */
 const wasOn = (st: JourneyRideStep) => ridden.has(st.s) || st.s.legs[0].onboard;
 export const wasOnRide = wasOn;
-function gotOffAt(now: number): StopCall | null {
-  const last = trackingView(now)?.onward.last;
-  if (!last) return null;
-  const [i, k] = last,
-    st = journey.steps[i] as JourneyRideStep;
-  return k == null ? st.s.to : st.s.stops[st.stopIdx[k]];
-}
 export const fromStop = (stop: StopCall): JourneyOrigin => ({ ll: ll(stop.quay?.pos), label: stopName(stop) });
-/** Where another way begins without GPS: at that stop, else where a good position last had you on this trip. */
+/** Where another way begins when neither a vehicle nor a position now says: at a stop of the trip, or where a position last had you on it. */
 export function startAgain(now = nowMs()): JourneyOrigin | null {
-  const stop = gotOffAt(now),
-    at = trackingView(now)?.onward.restart;
-  return stop
-    ? fromStop(stop)
-    : at
-      ? { ll: [at.ll[1], at.ll[0]], label: 'Your location', you: true, at: at.t - toNow(0) }
-      : null;
+  const { start, last, restart: at } = trackingView(now)?.onward ?? {};
+  if (start === 'stop' && last) {
+    const st = journey.steps[last[0]] as JourneyRideStep;
+    return fromStop(last[1] == null ? st.s.to : st.s.stops[st.stopIdx[last[1]]]);
+  }
+  return start === 'restart' && at
+    ? { ll: [at.ll[1], at.ll[0]], label: 'Your location', you: true, at: at.t - toNow(0) }
+    : null;
 }
 export const sayViaLeftOut = () =>
   void (

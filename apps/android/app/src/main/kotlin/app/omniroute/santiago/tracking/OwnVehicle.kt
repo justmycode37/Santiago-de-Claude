@@ -44,6 +44,9 @@ internal data class OwnStatus(
     val id: String? = null,
     /** They go in some vehicle. */
     val isGoing: Boolean = false,
+    /** They are in it, until it stands where they get off, and it goes. */
+    val isAboard: Boolean = false,
+    val isUnderWay: Boolean = false,
     /** Vehicles around are worth telling of. */
     val isLooking: Boolean = true,
     /** Near the stop where they want to get off: steps say something now. */
@@ -51,7 +54,11 @@ internal data class OwnStatus(
     /** The stop at which it stands as far as can be told: not one before which a signal may hold it. */
     val standsAt: Int? = null,
     val gotOff: GotOff? = null,
-)
+    /** They have left it on foot at a stop before theirs. */
+    val gotOffEarly: Early? = null,
+) {
+    data class Early(val id: String, val t: Double)
+}
 
 /** Where it is now: how far along the way to the stop [seq], and where in it they sit. */
 internal data class OwnShown(
@@ -272,10 +279,14 @@ internal class OwnVehicle(
             OwnStatus(
                 id = s.text("id"),
                 isGoing = s.optBoolean("isGoing"),
+                isAboard = s.optBoolean("isAboard"),
+                isUnderWay = s.optBoolean("isUnderWay"),
                 isLooking = s.optBoolean("isLooking", true),
                 isNearExit = s.optBoolean("isNearExit"),
                 standsAt = s.optJSONObject("stands")?.getInt("seq"),
                 gotOff = off?.let { GotOff(it.getString("id"), it.getInt("seq"), it.getDouble("t"), it.ll("at")) },
+                gotOffEarly =
+                    s.optJSONObject("gotOffEarly")?.let { OwnStatus.Early(it.getString("id"), it.getDouble("t")) },
             )
     }
 

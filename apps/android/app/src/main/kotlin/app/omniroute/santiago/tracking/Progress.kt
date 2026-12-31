@@ -38,7 +38,7 @@ internal fun describe(
     x: Extras,
     current: JSONObject? = null,
 ): FollowState {
-    if (current == null) tracker.update(m, fix, now, restored = x.arrived || tracker.arrivedForGood, exit = x.passed)
+    if (current == null) tracker.update(m, fix, now, restored = x.arrived, exit = x.passed)
     val view = current ?: tracker.view ?: return FollowState(m.journey, 0, null, null, from = x.from, to = x.to)
     val freshFix = fix?.takeIf { view.getBoolean("usable") }
     val t = tracker.track
@@ -143,6 +143,7 @@ internal fun describe(
         notices = notices,
         startedAtMs = x.startedAt,
         rideOffer = if (arrived) null else x.rideOffer,
+        riding = tracker.known.riding,
     )
 }
 

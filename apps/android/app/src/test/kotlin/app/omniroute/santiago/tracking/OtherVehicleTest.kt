@@ -12,11 +12,13 @@ import app.omniroute.santiago.tracking.TestTrips.stopC
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.Line
+import kante.v1.LiveState
 import kante.v1.Mode
 import kante.v1.PlanResponse
 import kante.v1.RideLeg
 import kante.v1.Trip
 import kante.v1.Vehicle
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -56,9 +58,10 @@ internal object FastBus {
             .addCalls(r.to)
             .setPath(r.path)
             .addAllPathAt(r.pathAtList)
+            .setLive(if (r.from.live) LiveState.LIVE_STATE_OBSERVED else LiveState.LIVE_STATE_UNSPECIFIED)
             .build()
 
-    fun candidate(r: RideLeg) = NearbyTrips.candidateOf(trip(r))!!
+    fun candidate(r: RideLeg) = NearbyTrips.candidateOf(trip(r))
 
     /** Where a bus that left Alpha at dep0 is at tS (unix s), between Alpha and Beta. */
     fun at(dep0: Long, tS: Long): LL = Geo.pointAtKm(TestTrips.ridePath, cum, kmAtBeta * (tS - dep0) / 190.0)!!
@@ -88,14 +91,14 @@ class OtherVehicleDetectorTest {
         assertTrue(first.moving)
         assertFalse(first.settled)
         val d = first.decision as RideDetect.Decision.Ride
-        assertEquals("trip-22|2027-01-15", d.cand.key)
+        assertEquals("trip-22|2027-01-15", d.match.key)
         assertNull("one answer is not enough", first.proposal)
         assertTrue(first.hit)
 
         // 20 s of fixes later: the same trip again
         val second = det.check(FastBus.fixes(dep, 10, 80), planned, listOf(cand), true, false, now(dep + 81))
         val p = second.proposal!!
-        assertEquals("trip-22|2027-01-15", p.cand.key)
+        assertEquals("trip-22|2027-01-15", p.match.key)
         assertEquals(3, p.match.lastSeq) // behind it Alpha…
         assertEquals(4, p.match.nextSeq) // …ahead Beta
         assertEquals(3, p.match.boardSeq)
@@ -217,7 +220,7 @@ class OtherVehicleDetectorTest {
     @Test
     fun anotherVehicleOfThePlannedLineTakesTheRidesPlace() {
         val same = FastBus.candidate(FastBus.ride("trip-10b", dep))
-        fun second(rides: List<RideDetect.Candidate>): OtherVehicleDetector.Check {
+        fun second(rides: List<JSONObject>): OtherVehicleDetector.Check {
             val det = OtherVehicleDetector()
             val first = det.check(FastBus.fixes(dep, 10, 60), rides, listOf(same), true, false, now(dep + 61))
             assertNull(first.replace)
@@ -225,7 +228,7 @@ class OtherVehicleDetectorTest {
         }
         val c = second(planned)
         assertEquals(0, c.replace)
-        assertEquals("trip-10b|2027-01-15", (c.decision as RideDetect.Decision.Ride).cand.key)
+        assertEquals("trip-10b|2027-01-15", (c.decision as RideDetect.Decision.Ride).match.key)
         assertNull("nothing comes after it", c.proposal)
         val change = FastBus.planned(FastBus.ride("trip-20", dep + 900, name = "20"))
         val before = second(planned + change)
@@ -386,43 +389,37 @@ class NearbyTripsTest {
     }
 
     @Test
-    fun aTripAsACandidate() {
-        val c = FastBus.candidate(FastBus.ride("trip-22", T))
-        assertEquals("trip-22|2027-01-15", c.key)
-        assertFalse(c.planned)
-        assertTrue(c.live)
-        assertEquals(3, c.stops.size)
-        assertEquals(0.0, c.stops[0].km, 1e-3)
-        assertEquals(FastBus.kmAtBeta, c.stops[1].km, 1e-3)
-        assertEquals(T, c.stops[0].dep)
-        assertEquals(T + 190, c.stops[1].arr)
-        assertEquals(T + 200, c.stops[1].dep)
-        assertEquals(T + 390, c.stops[2].arr)
+    fun aTripIsHandedOverWhole() {
+        val r = FastBus.ride("trip-22", T)
+        val bare = r.intermediateList[0].toBuilder().setSkipped(true).setQuay(r.from.quay.toBuilder().clearPos()).build()
+        val trip = FastBus.trip(r).toBuilder().setCalls(1, bare).setCancelled(true).build()
+        val c = NearbyTrips.candidateOf(trip)
+        assertEquals("trip-22|2027-01-15", c.getString("key"))
+        assertTrue(c.getBoolean("live"))
+        val whole = c.getJSONObject("trip")
+        assertEquals(RideDetect.lineKey(r.line), whole.getString("line"))
+        assertTrue(whole.getBoolean("cancelled"))
+        assertEquals(r.path, whole.getString("path"))
+        assertEquals("[0,10,20]", whole.getJSONArray("pathAt").toString())
+        val calls = whole.getJSONArray("calls")
+        val first = calls.getJSONObject(0)
+        assertEquals(T, first.getLong("dep"))
+        assertFalse(first.has("arr"))
+        assertEquals("st:Alpha", first.getString("station"))
+        assertEquals(stopA.lon, first.getJSONArray("ll").getDouble(0), 1e-6)
+        assertTrue(calls.getJSONObject(1).getBoolean("skipped"))
+        assertFalse(calls.getJSONObject(1).has("ll"))
     }
 
     @Test
-    fun aCancelledTripOrOneWithoutStopsIsNoCandidate() {
-        val t = FastBus.trip(FastBus.ride("x", T))
-        assertNull(NearbyTrips.candidateOf(t.toBuilder().setCancelled(true).build()))
-        assertNull(NearbyTrips.candidateOf(t.toBuilder().clearCalls().addCalls(t.getCalls(0)).build()))
-    }
-
-    @Test
-    fun aStopTheTripSkipsIsLeftOut() {
-        val t = FastBus.trip(FastBus.ride("x", T))
-        val skipped = t.toBuilder().setCalls(1, t.getCalls(1).toBuilder().setSkipped(true)).build()
-        val c = NearbyTrips.candidateOf(skipped)!!
-        assertEquals(listOf(3, 5), c.stops.map { it.seq })
-        assertEquals(Geo.lengthKm(TestTrips.ridePath), c.stops[1].km, 1e-3)
-    }
-
-    @Test
-    fun withoutAWayItGoesStopToStop() {
-        val t = FastBus.trip(FastBus.ride("x", T)).toBuilder().clearPath().clearPathAt().build()
-        val c = NearbyTrips.candidateOf(t)!!
-        assertEquals(3, c.path.size)
-        assertEquals(Geo.distKm(stopA, stopB), c.stops[1].km, 1e-3)
-        assertEquals(Geo.distKm(stopA, stopB) + Geo.distKm(stopB, stopC), c.stops[2].km, 1e-3)
+    fun aTripNobodyCanBePlacedOnLeavesItOpen() {
+        val dep = T
+        val planned = FastBus.planned(FastBus.ride("trip-10", dep + 300))
+        val off = FastBus.trip(FastBus.ride("trip-22", dep)).toBuilder().setCancelled(true).build()
+        val near = listOf(NearbyTrips.candidateOf(off))
+        val seen = FastBus.fixes(dep, 10, 60)
+        val c = OtherVehicleDetector().check(seen, planned, near, true, false, (dep + 61) * 1000)
+        assertTrue(c.decision is RideDetect.Decision.Unsure)
     }
 }
 

@@ -151,8 +151,18 @@ impl Line {
 /// The precision of a vehicle's way between two stops: Google's encoded polyline, latitude first, in 1e-5 degrees.
 const PRECISION: f64 = 1e5;
 
-/// What cannot be read ends it: a path that is none is a short one.
+/// The way of a vehicle between two stops.
 pub fn decode(path: &str) -> Vec<Place> {
+    decode_by(path, PRECISION)
+}
+
+/// Every other path of the engine: of a trip, a ride or a walk.
+pub fn decode_fine(path: &str) -> Vec<Place> {
+    decode_by(path, 1e7)
+}
+
+/// What cannot be read ends it: a path that is none is a short one.
+fn decode_by(path: &str, precision: f64) -> Vec<Place> {
     let mut bytes = path.bytes();
     let mut next = || {
         let (mut value, mut shift) = (0_i64, 0);
@@ -171,7 +181,7 @@ pub fn decode(path: &str) -> Vec<Place> {
     let (mut lat, mut lon, mut out) = (0_i64, 0_i64, Vec::new());
     while let Some((a, b)) = next().and_then(|a| Some((a, next()?))) {
         (lat, lon) = (lat.wrapping_add(a), lon.wrapping_add(b));
-        out.push(Place { lat: lat as f64 / PRECISION, lon: lon as f64 / PRECISION });
+        out.push(Place { lat: lat as f64 / precision, lon: lon as f64 / precision });
     }
     out
 }

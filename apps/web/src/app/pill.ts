@@ -3,10 +3,10 @@ import * as maplibregl from 'maplibre-gl';
 import { KANTE } from '../engine.ts';
 import { foregroundPlan, planDecision } from '../plan-flow.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { boxAround, cumKm, distM, mercX, mercY } from '../geo.ts';
+import { boxAround, distM, mercX, mercY } from '../geo.ts';
 import { ll, lls, type Line, type StopCall, type Trip, type WantedChange } from '../kante-api.ts';
 import { RIDE_DETECT, type RideCandidate, type RideFix, type RideMatch, type WatchResult } from './ride-detect.ts';
-import { tripKey, lineKey, rideFacts, runFacts } from './ride-facts.ts';
+import { tripKey, lineKey, rideFacts } from './ride-facts.ts';
 import { developerMode } from '../dom.ts';
 import {
   KanteJourney,
@@ -175,23 +175,25 @@ async function tripOf(v: { tripId: string; serviceDate: string }): Promise<Trip 
   }
   return trip;
 }
-export function candidateOf(trip: Trip): RideCandidate | null {
-  const calls = trip.calls || [];
-  if (calls.length < 2 || trip.cancelled) return null;
-  const way = lls(trip.path),
-    useWay = trip.pathAt.length === calls.length && way.length > 1;
-  const path = useWay ? way : calls.map((c) => ll(c.quay?.pos)),
-    cum = cumKm(path);
-  const kms = useWay ? trip.pathAt.map((i) => cum[Math.min(i, cum.length - 1)]) : cum;
-  return {
-    key: tripKey(trip),
-    live: tripIsLive(trip),
-    path,
-    stops: calls.flatMap((c, i) =>
-      c.skipped ? [] : [{ seq: c.seq, km: kms[i], arr: c.arr ?? null, dep: c.dep ?? null }],
-    ),
-  };
-}
+/** The trip as the engine gives it. Where its way and its stops are is worked out in the shared rules. */
+export const candidateOf = (trip: Trip): RideCandidate => ({
+  key: tripKey(trip),
+  live: tripIsLive(trip),
+  trip: {
+    line: lineKey(trip.line),
+    cancelled: trip.cancelled,
+    path: trip.path ?? '',
+    pathAt: trip.pathAt,
+    calls: trip.calls.map((c) => ({
+      seq: c.seq,
+      arr: c.arr,
+      dep: c.dep,
+      skipped: c.skipped,
+      station: c.quay?.stationId ?? '',
+      ll: c.quay?.pos && ll(c.quay.pos),
+    })),
+  },
+});
 export async function nearTrips(
   here: LngLat,
   heading: number | null,
@@ -309,12 +311,8 @@ async function lookAround(l: NonNullable<WatchResult['look']>) {
   const { req, dest } = journey;
   const res = await nearTrips(l.center, l.heading, l.half, 6).catch(() => null);
   if (req !== journey.req || dest !== journey.dest || !watch({ kind: 'looked', id: l.id, ok: !!res })?.accepted) return;
-  near =
-    res?.trips.flatMap((t) => {
-      const cand = candidateOf(t.trip);
-      return cand ? [{ ...t, cand }] : [];
-    }) ?? [];
-  crowded = !!res && (res.crowded || !!res.missing || near.length !== res.trips.length);
+  near = res?.trips.map((t) => ({ ...t, cand: candidateOf(t.trip) })) ?? [];
+  crowded = !!res && (res.crowded || !!res.missing);
 }
 function planned(id: number, opts: JourneyOptions | null, down = false) {
   const rides = opts && ridesOfConn(opts.best),
@@ -536,7 +534,6 @@ export function checkRide(): void {
       available: !document.hidden && !!KANTE?.available(),
       since: R.since,
       rides: steps.map((st) => rideFacts(st.s, !!st.got)),
-      runs: near.map((t) => runFacts(t.trip)),
     },
     active ? recentFixList().map((f) => ({ ...f, t: toNow(f.t) })) : [],
     [...planned, ...near.map((t) => t.cand)],

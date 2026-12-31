@@ -17,13 +17,20 @@ nonisolated struct TripNotice: Sendable, Equatable {
 
 nonisolated enum NoticeOrder: Sendable, Equatable { case book(TripNotice), cancel(String) }
 
+nonisolated extension LiveWire.Memory: Equatable {
+    static func == (a: Self, b: Self) -> Bool {
+        a.key == b.key && a.late == b.late && a.platform == b.platform && a.cancelled == b.cancelled && a.skip == b.skip
+            && a.alert?.kind == b.alert?.kind && a.alert?.was == b.alert?.was
+    }
+}
+
 nonisolated struct TripReminders: Sendable, Equatable {
     private struct Limits: Decodable, Sendable { let lead, snooze, move: Double }
     private static let limits: Limits = Rules.ask(.reminders, ["limits": [String: Int]()])!
     static var leaveLead: Double { limits.lead }
     static var snoozeS: Double { limits.snooze }
     static var moveS: Double { limits.move }
-    static let aheadS = 120.0, againS = 300.0
+    static let againS = 300.0
     static let leaveID = "santiago.leave", offID = "santiago.off", snoozedID = "santiago.leave.snoozed",
                changeID = "santiago.change",
                missedID = "santiago.missed"
@@ -106,8 +113,6 @@ nonisolated struct TripReminders: Sendable, Equatable {
         struct Order: Decodable { var key: String, book: Bool }
         var state: [String: Stop], orders: [Order]
     }
-    private struct Seen: Sendable, Equatable { var platform: String; var trouble: RideTrouble? }
-    private struct Told: Sendable, Equatable { var i: Int; var text: String; var trouble: RideTrouble? }
 
     private(set) var leave: Leave?
     /// "5 more minutes" of a trip while a reminder for another one is set: it comes beside that one, and goes with its own trip.
@@ -115,8 +120,8 @@ nonisolated struct TripReminders: Sendable, Equatable {
     private(set) var stops: [String: Stop] = [:]
     /// The notice at their stop itself, of each ride.
     private(set) var offs = GetOffNow()
-    private var seen: [String: Seen] = [:]
-    private var told: [String: Told] = [:]
+    /// The rides as they were known last and what is said of them, for the shared rule.
+    private var seen: [LiveWire.Memory]?
     private var missed: String?
 
     init(leave: Leave? = nil, snoozed: Leave? = nil, stops: [String: Stop] = [:], offs: GetOffNow = GetOffNow()) {
@@ -534,66 +539,68 @@ nonisolated struct TripReminders: Sendable, Equatable {
 
     /// The app goes out of sight: what is on its screen is known.
     mutating func hidden(_ f: TripFollower, now: Double) {
-        (seen, told, missed) = ([:], [:], nil)
-        for (n, r) in f.trip.rides.enumerated() {
-            seen[r.legs[0].vehicle] = Seen(platform: r.from.quay.label, trouble: f.trouble(ofRide: n))
-        }
+        _ = news(f, isHidden: false, now: now)
         missed = Self.lost(f, now: now)?.key
     }
     /// It is on screen again.
     mutating func shown() -> [NoticeOrder] {
-        (told, missed) = ([:], nil)
+        for n in (seen ?? []).indices { seen![n].alert = nil }
+        missed = nil
         return [.cancel(Self.changeID), .cancel(Self.missedID)]
     }
 
-    /// New live times: one notification for all that has changed since the app was last seen, taken back when it is undone.
-    mutating func changed(_ f: TripFollower, isHidden: Bool, wanted: Bool, now: Double) -> [NoticeOrder] {
+    private mutating func news(_ f: TripFollower, isHidden: Bool, now: Double) -> LiveWire.Changes? {
         let from = f.track.map { $0.off ? 0 : $0.i } ?? 0
-        var news = false, undone = false, keys = Set<String>()
-        for (i, st) in f.trip.steps.enumerated() where st.kind == .ride {
-            let r = f.trip.rides[st.ride!], key = r.legs[0].vehicle, was = seen[key]
-            let new = Seen(
-                platform: r.from.quay.label.isEmpty ? was?.platform ?? "" : r.from.quay.label,
-                trouble: f.trouble(ofRide: st.ride!)
-            )
-            keys.insert(key)
-            seen[key] = new
-            let mine = told[key]?.trouble,
-                off = (new.trouble ?? mine) == .to // (where you get off matters till you are there)
-            guard i >= from, let t0 = st.t0,
-                  max(t0 + Self.aheadS, off ? st.t1 ?? 0 : 0) >= now else { told[key] = nil; continue }
-            if mine != nil, new.trouble == nil { (told[key], undone) = (nil, true) }
-            guard isHidden, let was else { continue }
-            let line = LiveNews.name(r.line), time = Guidance.clock(t0), stop = r.from.stopName
-            if let what = new.trouble, what != was.trouble {
-                told[key] = Told(i: i, text: Self.troubled(r, what, at: time), trouble: what)
-            } else if new.trouble == nil, Station.changed(from: was.platform, to: new.platform) {
-                told[key] = Told(
-                    i: i,
-                    text: Self.moved(QuayText.Kind(r.line), line, time, stop, new.platform, was.platform),
-                    trouble: nil
-                )
-            } else { continue }
-            news = true
+        let rides = f.trip.rides.enumerated().map { n, r in
+            var row = LiveNews.row(r, aboard: f.hasBoarded(n))
+            let i = f.step(ofRide: n), label = r.from.quay.label
+            row.key = "\(r.legs[0].vehicle)|\(r.from.seq)"
+            row.behind = i.map { $0 < from } ?? true
+            row.dep = i.flatMap { f.trip.steps[$0].t0 }.map { $0 * 1000 }
+            row.arr = i.flatMap { f.trip.steps[$0].t1 }.map { $0 * 1000 }
+            row.platform = label.isEmpty ? nil : label
+            return row
         }
-        seen = seen.filter { keys.contains($0.key) }
-        told = told.filter { keys.contains($0.key) }
+        let out = LiveWire.news(.init(now: now * 1000, rides: rides, state: seen, unseen: isHidden))
+        seen = out?.state
+        return out
+    }
+
+    /// New live times: one notification for all that has changed since the app was last seen, taken back when it is undone. The shared rule says what is open.
+    mutating func changed(_ f: TripFollower, isHidden: Bool, wanted: Bool, now: Double) -> [NoticeOrder] {
+        let changes = news(f, isHidden: isHidden, now: now)
         var out: [NoticeOrder] = []
         if isHidden, wanted, let lost = Self.lost(f, now: now), lost.key != missed {
             missed = lost.key
             out.append(.book(.init(id: Self.missedID, kind: .missed, title: lost.title, body: lost.body)))
         }
-        guard wanted, news || undone else { return out }
-        let all = told.values.sorted { $0.i < $1.i }
-        guard !all.isEmpty else { return out + [.cancel(Self.changeID)] }
+        guard wanted, let changes, changes.alerted || changes.withdrawn else { return out }
+        guard !changes.alerts.isEmpty else { return out + [.cancel(Self.changeID)] }
+        let all = changes.alerts.map { (alert: $0, trouble: Self.trouble($0.kind)) }
         let title = all.contains { $0.trouble == .cancelled } ? Self.title(.cancelled) : all
             .contains { $0.trouble != nil } ? Self.title(.from) : String(localized: "Platform changed")
+        let texts = all.map { a, trouble in
+            let r = f.trip.rides[a.ride], leaves = f.step(ofRide: a.ride).flatMap { f.trip.steps[$0].t0 }
+            let time = Guidance.clock(leaves ?? now)
+            return trouble.map { Self.troubled(r, $0, at: time) } ?? Self.moved(
+                QuayText.Kind(r.line), LiveNews.name(r.line), time, r.from.stopName, a.platform ?? "", a.was ?? ""
+            )
+        }
         return out + [.book(.init(
             id: Self.changeID,
             kind: .change,
             title: title,
-            body: all.map(\.text).joined(separator: " ")
+            body: texts.joined(separator: " ")
         ))]
+    }
+
+    private static func trouble(_ kind: LiveWire.Kind) -> RideTrouble? {
+        switch kind {
+        case .cancelled: .cancelled
+        case .from: .from
+        case .to: .to
+        case .platform, .timing: nil
+        }
     }
 
     static func title(_ what: RideTrouble) -> String {

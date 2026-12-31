@@ -16,7 +16,7 @@ pub(super) fn bearing(a: Point, b: Point) -> f64 {
     geo::bearing(place(a), place(b))
 }
 
-fn km(a: Point, b: Point) -> f64 {
+pub(super) fn km(a: Point, b: Point) -> f64 {
     geo::dist_km(place(a), place(b))
 }
 

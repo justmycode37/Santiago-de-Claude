@@ -120,12 +120,12 @@ final class OnboardStore {
         guard id == generation else { return }
         if got.isEmpty, !keys.isEmpty { state = .fail(.down, line: nil); return }
         let at = AppClock.now.timeIntervalSince1970
-        let options = got.compactMap { trip in OnboardModel.candidate(trip).map { (trip: trip, cand: $0) } }
-        guard let ranking = RideDetect.rank(fixes, options.map(\.cand), now: nowMs, dest: app.to?.coordinate)
+        let near = got.map(OnboardModel.candidate)
+        guard let ranking = RideDetect.rank(fixes, near, now: nowMs, dest: app.to?.coordinate)
         else { state = .fail(.down, line: nil); return }
         let picks = ranking.ranked.compactMap { x -> Pick? in
-            guard options.indices.contains(x.index), options[x.index].cand.key == x.match.key else { return nil }
-            let trip = options[x.index].trip
+            guard got.indices.contains(x.index), got[x.index].tripKey == x.match.key else { return nil }
+            let trip = got[x.index]
             return Pick(
                 trip: trip,
                 at: at,
@@ -178,7 +178,7 @@ final class OnboardStore {
                 guard id == generation else { return }
                 trip = fresh
                 at = AppClock.now.timeIntervalSince1970
-                if let c = OnboardModel.candidate(fresh), let s = RideDetect.snapshot(fixes, c, now: nowMs),
+                if let s = RideDetect.snapshot(fixes, OnboardModel.candidate(fresh), now: nowMs),
                    s.match.lastSeq >= match.lastSeq { match = s.match }
             }
         }
@@ -226,9 +226,9 @@ final class OnboardStore {
         }
         let fixes = app.location.recentFixes.compactMap(LiveFix.init)
         let nowMs = AppClock.now.timeIntervalSince1970 * 1000
-        guard let c = OnboardModel.candidate(trip), let n = RideDetect.nearby(
+        guard let n = RideDetect.nearby(
             fixes,
-            c,
+            OnboardModel.candidate(trip),
             now: nowMs,
             dest: app.to?.coordinate
         ) else {

@@ -716,20 +716,16 @@ export async function findOnboard() {
   const res = await nearTrips(userLngLat, recent.heading, half, 12, { wayM: 800, dest: r.dest.lngLat });
   if (!wanted(r, seq)) return;
   if (!res || (!res.trips.length && res.missing)) return setOnboard(r, { kind: 'fail', why: 'down' });
-  const trips = res.trips.flatMap((t) => {
-    const cand = candidateOf(t.trip);
-    return cand ? [{ ...t, cand }] : [];
-  });
   const ranking = RIDE_DETECT.rank(
     rules,
     liveFixes(),
-    trips.map((t) => t.cand),
+    res.trips.map((t) => candidateOf(t.trip)),
     nowMs(),
     r.dest.lngLat,
   );
   if (!ranking) return setOnboard(r, { kind: 'fail', why: 'down' });
   const picks = ranking.ranked.map(({ index, match, distM, track, turn, toward }): OnboardPick => {
-    const { trip, at } = trips[index];
+    const { trip, at } = res.trips[index];
     const next =
       match.nextSeq == null ? null : (trip.calls.find((c) => c.seq === match.nextSeq)?.quay?.stationName ?? null);
     return { trip, at, match, next, distM, track, turn, toward };
@@ -752,9 +748,8 @@ export async function pickOnboard(p: OnboardPick) {
     if (!still()) return drop();
     if (fresh) {
       [trip, at] = [fresh, Date.now()];
-      const c = candidateOf(trip),
-        rules = rulesNow(),
-        s = c && rules && RIDE_DETECT.snapshot(rules, liveFixes(), c, nowMs());
+      const rules = rulesNow(),
+        s = rules && RIDE_DETECT.snapshot(rules, liveFixes(), candidateOf(trip), nowMs());
       if (s && s.match.lastSeq >= match.lastSeq) match = s.match;
     }
   }

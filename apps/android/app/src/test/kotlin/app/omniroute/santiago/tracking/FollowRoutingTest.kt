@@ -59,7 +59,7 @@ class FollowRoutingTest {
         val match = RideDetect.Match("other", 1.0, 3, 4, 5, 1.0)
         try {
             assertTrue(runCatching { routing.nearby(client, here, 8.0, 45.0, 3) }.isFailure)
-            assertTrue(runCatching { routing.alternative(client, journey, trip, match, now) }.isFailure)
+            assertTrue(runCatching { routing.alternative(client, journey, trip, match, now, state) }.isFailure)
             assertTrue(runCatching { routing.detour(client, ask, now) }.isFailure)
             assertEquals(emptyList<String>(), sent)
         } finally {

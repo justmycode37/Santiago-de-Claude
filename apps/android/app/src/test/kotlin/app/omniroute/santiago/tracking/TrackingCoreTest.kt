@@ -170,6 +170,45 @@ class TrackerTest {
     }
 
     @Test
+    fun whatCameOfTheRidesOutlivesAnotherClockAndTheProcess() {
+        val key = TestTrips.ride().key
+        val onBus = Geo.lerp(TestTrips.stopA, TestTrips.stopC, 0.25)
+        fun bothGoOn(tr: Tracker, own: OwnStatus = OwnStatus()): List<Tracker.Known> {
+            val later = Tracker(known = Tracker.Known.parse(tr.known.json().toString()))
+            tr.clockChanged()
+            return listOf(tr, later).map {
+                it.update(m, null, (T + 850) * 1000, own = own)
+                it.known
+            }
+        }
+        val riding = Tracker()
+        riding.update(m, fix(TestTrips.stopA, T + 250), (T + 250) * 1000)
+        riding.update(m, fix(onBus, T + 400, acc = 15.0), (T + 400) * 1000)
+        val early = OwnStatus(gotOffEarly = OwnStatus.Early(key, T + 410.0))
+        riding.update(m, null, (T + 410) * 1000, own = early)
+        assertEquals(Tracker.Known(early = 1, riding = setOf(1)), riding.known)
+        for (known in bothGoOn(riding)) assertEquals(Tracker.Known(early = 1, riding = setOf(1)), known)
+
+        val gone = Tracker()
+        gone.update(m, fix(mid, T + 100), (T + 100) * 1000)
+        gone.update(m, fix(mid, T + 840), (T + 840) * 1000)
+        assertEquals(1, gone.known.gone)
+        for (known in bothGoOn(gone)) assertEquals(1, known.gone)
+
+        val off = Tracker()
+        off.update(m, null, (T + 700) * 1000, own = OwnStatus(gotOff = GotOff(key, 5, T + 700.0, null)))
+        assertEquals(1, off.passed)
+        for (known in bothGoOn(off)) assertEquals(1, known.passed)
+        // Back in it by the vehicle's own tracker: they have not got off after all.
+        for (known in bothGoOn(off, OwnStatus(id = key, isAboard = true))) assertNull(known.passed)
+
+        val there = Tracker()
+        there.update(m, fix(TestTrips.dest, T + 1000), (T + 1000) * 1000)
+        for (known in bothGoOn(there)) assertTrue(known.arrived)
+        assertEquals("kept before this was", Tracker.Known(), Tracker.Known.parse(null))
+    }
+
+    @Test
     fun neverMissedWhileWaitingAtTheStop() {
         val tr = Tracker()
         tr.update(m, fix(TestTrips.stopA, T + 100), (T + 100) * 1000)
