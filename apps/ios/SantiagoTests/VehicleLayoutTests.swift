@@ -997,147 +997,23 @@ struct VehicleLayoutTests {
 
     // MARK: Tunnels
 
-    @Test func inATunnelOnlyAlongIt() {
-        let t = RailTunnels(trains: [[at(0), at(500)]], trams: [[at(0, 300), at(500, 300)]])
-        #expect(t.isUnder(at(100, 2), at(125, 2), .rail))
-        #expect(t.isUnder(at(125, 2), at(100, 2), .rail), "either way")
-        #expect(!t.isUnder(at(100, 8), at(125, 8), .rail), "another track beside it")
-        #expect(!t.isUnder(at(200, -10), at(200, 10), .rail), "one that crosses above")
-        #expect(!t.isUnder(at(600), at(625), .rail), "past its end")
-        #expect(!t.isUnder(at(100), at(125), .tram), "a tram in the street above")
-        #expect(t.isUnder(at(100, 300), at(125, 300), .tram) && !t.isUnder(at(100, 300), at(125, 300), .rail))
-    }
-
-    /// Under two hills with a gap of a few metres between, and once under a road, which does not count.
-    @Test func aRideKnowsItsTunnels() {
-        let t = RailTunnels(trains: [[at(500), at(1000)], [at(1020), at(1500)], [at(3000), at(3020)]])
-        let s = t.stretches(of: [at(0), at(1700), at(4000)], .train)
-        #expect(
-            s.count == 1 && abs(s[0].lowerBound * 4000 - 500) < 31 && abs(s[0].upperBound * 4000 - 1500) < 31,
-            "\(s)"
-        )
-        #expect(
-            t.stretches(of: [at(0), at(1700), at(4000)], .bus).isEmpty && t.stretches(of: [at(0), at(4000)], .tram)
-                .isEmpty,
-            "on other rails, or none"
-        )
-        #expect(t.stretches(of: [at(0)], .train).isEmpty && t.stretches(of: [at(5), at(5)], .train).isEmpty)
-    }
-
-    @Test func theLongTunnelsAreThere() throws {
-        let dir = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
-            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../Santiago/Resources/Data").path
-        let t = RailTunnels(text: try String(
-            contentsOf: URL(fileURLWithPath: dir + "/Map/rail-tunnels.txt"),
-            encoding: .utf8
-        ))
-        #expect(t.count > 5000)
-        // the Zürich tram's to Schwamendingen; at the main station the trams run above the railway's
-        func p(_ lat: Double, _ lon: Double) -> CLLocationCoordinate2D {
-            .init(latitude: lat, longitude: lon)
-        }
-        #expect(!t.isUnder(p(47.37665, 8.5400), p(47.37660, 8.5403), .tram))
-    }
-
-    /// A track in the open over a tunnel, going its way: whose way it is shows over the whole stretch, not where the two cross.
-    @Test func overATunnelIsNotInIt() throws {
-        let above = [at(200, -6), at(500), at(800, 6)], open = [above], trains = [[at(0), at(1000)]]
-        func under(_ t: RailTunnels, _ from: CLLocationCoordinate2D, _ to: CLLocationCoordinate2D,
-                   f: Double) throws -> [Bool]
-        {
-            let layout = VehicleLayout()
-            layout.tunnels = t
-            let v = train(
-                "a",
-                VehicleHop(
-                    from: from,
-                    to: to,
-                    dep: 0,
-                    arr: 100,
-                    nextSeq: 2,
-                    frac: f,
-                    t: 100 * f,
-                    way: way(from, to),
-                    mode: .rail
-                )
-            )
-            layout.step([v], at: 100 * f, clock: 0)
-            // (its carriages, and the mark it is from far away)
-            return try #require(layout.place([v], clock: 0) { _, _ in .yes }.first).tunnel + [layout.isUnder(v)]
-        }
-        for f in [0.35, 0.5, 0.65] {
-            #expect(
-                try under(RailTunnels(trains: trains, open: open), at(200, -6), at(800, 6), f: f).allSatisfy { !$0 },
-                "above, \(f)"
-            )
-            #expect(
-                try under(RailTunnels(trains: trains, open: open), at(200), at(800), f: f).allSatisfy { $0 },
-                "in it, \(f)"
-            )
-        }
-        #expect(
-            try under(RailTunnels(trains: trains), at(200, -6), at(800, 6), f: 0.5).contains(true),
-            "no track in the open is known there"
-        )
-        let t = RailTunnels(trains: trains, open: open)
-        #expect(t.stretches(of: above, .train).isEmpty)
-        #expect(t.stretches(of: [at(200), at(800)], .train) == [0 ... 1])
-    }
-
-    /// The Forchbahn runs on the tram's tracks over the S-Bahn's tunnel at Stadelhofen, trains into Zürich's hall over the through line, and at Aarau over the tunnel of the fast ones.
-    @Test func trainsInTheOpenOverATunnel() throws {
-        func file(_ name: String) throws -> String {
-            String(
-                decoding: try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/\(name).txt"),
-                as: UTF8.self
-            )
-        }
-        let t = RailTunnels(text: try file("rail-tunnels"), open: try file("open-tracks")),
-            all = RailTunnels(text: try file("rail-tunnels"))
-        for (name, way) in [
-            ("S18, Stadelhofen", "sua`Hshfs@q@fAe@dAWx@a@zBSv@mC`J"),
-            ("EC, Zürich HB", "osd`Hogbs@oBvKa@xAeArC[lAa@zB"),
-            ("S25, Zürich HB", "osd`Hogbs@oBvKYfAq@lBq@nC_@rB"),
-            ("IC5, Aarau", "ate`H_d~o@zA`Fn@fBz@|B~AvDpBzD"),
-            ("IR35, Aarau", "ete`Hed~o@~AfFjBdFl@zAp@zA|BlE")
-        ] {
-            let line = Polyline.decode(way, precision: 5)
-            #expect(!all.stretches(of: line, .train).isEmpty && t.stretches(of: line, .train).isEmpty, "\(name)")
-        }
-        for (name, way) in [
-            ("S6, Stadelhofen", "}ra`Heffs@_@R_Av@}@fA}@|Ao@~AaB`G]vAaArFgAnHUnA]pA_@hAc@bAc@z@"),
-            ("IC5, Zürich HB", "m}d`Hccas@j@oCjHaa@"),
-            ("IC6, Frutigen", "yvh{G_bum@k@Msp@{M_GyA}FeBcC{@")
-        ] {
-            let line = Polyline.decode(way, precision: 5)
-            #expect(
-                !t.stretches(of: line, .train).isEmpty && t.stretches(of: line, .train) == all.stretches(
-                    of: line,
-                    .train
-                ),
-                "\(name)"
-            )
-        }
-    }
-
     @Test func onlyThePartsInsideAreInATunnel() throws {
-        let layout = VehicleLayout()
-        layout.tunnels = RailTunnels(trains: [], trams: [[at(200), at(600)]])
-        let v = tram(
-            "a",
-            VehicleHop(
-                from: at(0),
-                to: at(400),
-                dep: 0,
-                arr: 100,
-                nextSeq: 2,
-                frac: 0.5,
-                t: 50,
-                way: way(at(0), at(400)),
-                mode: .tram
-            )
-        )
+        // (north of Zürich: the fleet knows the real ones)
+        let layout = VehicleLayout(), portal = CLLocationCoordinate2D(latitude: 47.51949, longitude: 8.55538)
+        func along(_ metres: Double) -> CLLocationCoordinate2D {
+            LiveGeo.offset(portal, east: 0.9983 * metres, north: 0.0584 * metres)
+        }
+        let hop = VehicleHop(
+            from: along(-120),
+            to: along(120),
+            dep: 0,
+            arr: 100,
+            nextSeq: 2,
+            frac: 0.5,
+            t: 50,
+            way: way(along(-120), along(120)),
+            mode: .rail
+        ), v = train("a", hop)
         layout.step([v], at: 50, clock: 0)
         let p = try #require(layout.place([v], clock: 0) { _, _ in .yes }.first)
         #expect(p.tunnel.count == v.make.parts.count)

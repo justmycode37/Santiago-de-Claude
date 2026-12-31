@@ -739,7 +739,7 @@ extension LiveVehiclesStore: VehicleSource {
     var showsAtAnyZoom: Bool { only != nil || line != nil || followedKey != nil }
 
     /// The map's own knowledge, once it is read: where the trams halt, and the tunnels.
-    func know(_ stops: PlatformPack?, _ tunnels: RailTunnels?) {
+    func know(_ stops: PlatformPack?) {
         if let marks = stops?.detail.tramMarks {
             layout.bodies.stopMark = { p, line in
                 guard let m = marks["\(Int((p.longitude * 1e5).rounded())),\(Int((p.latitude * 1e5).rounded()))"]?[
@@ -750,7 +750,6 @@ extension LiveVehiclesStore: VehicleSource {
             }
         }
         sectorsAt = stops?.detail.sectors ?? [:]
-        if let tunnels { layout.tunnels = tunnels }
     }
 
     func sectors(at p: CLLocationCoordinate2D) -> [(letter: String, coordinate: CLLocationCoordinate2D)] {

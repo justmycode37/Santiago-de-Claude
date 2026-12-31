@@ -36,17 +36,6 @@ nonisolated enum BusyStation {
             platforms: file("platform-tracks").flatMap { PlatformTracks($0, for: t) }
         ) } ?? RailFacts()
     }()
-    static let tunnels: RailTunnels? = {
-        func file(_ name: String) -> String? {
-            (try? RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/\(name).txt"))
-                .map { String(
-                    decoding: $0,
-                    as: UTF8.self
-                ) }
-        }
-        return file("rail-tunnels").map { RailTunnels(text: $0, open: file("open-tracks") ?? "") }
-    }()
-
     struct Found {
         /// Seconds two trains lie in each other, by the two.
         var inside: [String: Double] = [:], cut: [String: Double] = [:], told: [String] = []
@@ -70,7 +59,6 @@ nonisolated enum BusyStation {
     ) async throws -> Found {
         let tracks = try #require(tracks), ways = TrackWays(facts: { _ in facts }) { tracks }, layout = VehicleLayout(),
             makes = VehicleMakes(roster: { VehicleRoster.shared })
-        layout.tunnels = tunnels
         var found = Found(), list: [MapVehicle] = [], k = 0
         guard let first = answers.first, let last = answers.last else { return found }
         var t = first.at, looked = -Double.infinity, before: [String: [CLLocationCoordinate2D]] = [:],

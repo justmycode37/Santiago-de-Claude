@@ -46,7 +46,7 @@ nonisolated struct RideHeightsTests {
     }
 
     struct World: Sendable {
-        var fixture: Fixture, land = Land(), tracks: RailTracks, tunnels: RailTunnels, text: String,
+        var fixture: Fixture, land = Land(), tracks: RailTracks,
             bridges: BridgeIndex, stations: StationFile
         /// The rails of the stations a way comes by.
         func rails(_ places: [CLLocationCoordinate2D]) -> [StationRails] {
@@ -59,17 +59,12 @@ nonisolated struct RideHeightsTests {
         }
     }
     static let world: World? = try? {
-        let data = "apps/ios/Santiago/Resources/", text = String(
-            decoding: try RepoFiles.data(data + "Data/Map/rail-tunnels.txt"),
-            as: UTF8.self
-        )
+        let data = "apps/ios/Santiago/Resources/"
         guard let tracks = RailTracks(try RepoFiles.data(data + "Data/Map/rails.bin")),
               let bridges = BridgeFile(try RepoFiles.data(data + "Data/Map/bridges.bin")) else { return nil }
         var w = World(
             fixture: try RepoFiles.json("apps/ios/SantiagoTests/Fixtures/ride-heights.json"),
             tracks: tracks,
-            tunnels: RailTunnels(text: text),
-            text: text,
             bridges: BridgeIndex(bridges),
             stations: try StationFile(RepoFiles.data(data + "Stations/stations.bin"))
         )
@@ -113,7 +108,7 @@ nonisolated struct RideHeightsTests {
         let mode = Kante_V1_Mode(rawValue: r.mode) ?? .rail
         var out = Walk(), parts: [(track: RideTrack, heights: WayHeights)] = []
         for (n, i) in r.ways.enumerated() {
-            let track = try #require(RideTrack(EncodedPath(w.fixture.ways[i].path), mode, w.tracks, w.tunnels)),
+            let track = try #require(RideTrack(EncodedPath(w.fixture.ways[i].path), mode, w.tracks)),
                 rails = w.rails(track.places)
             let found = try #require(RideProfile.heights(track, ground(w, rails), in: 0 ..< track.places.count))
             parts.append((track, WayHeights(found.heights, under: found.under, version: n)))
@@ -135,18 +130,22 @@ nonisolated struct RideHeightsTests {
                 w.tracks.near(p, toward: toward, room: 30, into: &near)
                 return near.min { $0.away < $1.away }?.sea
             }
-            var deep = tunnels
+            var deep = TunnelHeights()
+            let last = track.places.count - 1, tunnel = withOld && RideTrack.runsOnRails(mode) ? TunnelHeights.along(
+                from: track.places.indices.map { track.places[max(0, $0 - 2)] },
+                to: track.places.indices.map { track.places[min(last, $0 + 2)] },
+                mode
+            ) : []
             if !withOld { out.old += [Double](repeating: .nan, count: track.places.count) }
             for k in track.places.indices where withOld {
-                let p = track.places[k], isUnder = RideTrack.runsOnRails(mode) && w.tunnels.isUnder(
-                    track.places[max(0, k - 2)],
-                    track.places[min(track.places.count - 1, k + 2)],
-                    mode
-                )
-                out.old.append((isUnder ? deep.height(at: p, mode, version: 1, way: way) : nil) ?? way(
-                    p,
-                    track.toward[k]
-                ) ?? .nan)
+                let p = track.places[k], h = !tunnel.isEmpty && tunnel[k] ? deep.height(
+                    at: p,
+                    mode,
+                    version: 1,
+                    ground: w.land.at(p),
+                    way: way
+                ) : nil
+                out.old.append(h ?? way(p, track.toward[k]) ?? .nan)
             }
             if let a = out.places.last, LiveGeo.distM(a, track.places[0]) > 30 { out.breaks.insert(out.places.count) }
             for k in track.places.indices {
@@ -198,7 +197,6 @@ nonisolated struct RideHeightsTests {
         }
         return out
     }
-    static let tunnels = RailTunnels.heights(text: world?.text ?? "")
 
     /// The largest step between neighbours, how many are larger than they may be, and where the worst of these is.
     static func roughness(_ h: [Double], _ w: Walk) -> (step: Double, count: Int, at: Int) {
@@ -844,7 +842,7 @@ nonisolated struct RideHeightsTests {
             guard let mode = Kante_V1_Mode(rawValue: ride.mode), RideTrack.runsOnRails(mode) else { continue }
             // (every third: all of them take half a minute; the S8's before Bern has a cut just before the half)
             for i in ride.ways where i % 3 == 1 && seen.insert(i).inserted {
-                guard let t = RideTrack(EncodedPath(w.fixture.ways[i].path), mode, w.tracks, w.tunnels),
+                guard let t = RideTrack(EncodedPath(w.fixture.ways[i].path), mode, w.tracks),
                       t.places.count > 60 else { continue }
                 let all = 0 ..< t.places.count, half = t.places.count / 2, stations = w.rails(t.places),
                     fine = Self.ground(

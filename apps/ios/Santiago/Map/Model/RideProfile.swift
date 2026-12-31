@@ -19,37 +19,25 @@ nonisolated struct RideTrack: Sendable {
         TrackNet.lays(m)
     }
 
-    init?(_ path: EncodedPath, _ mode: Kante_V1_Mode, _ tracks: RailTracks?, _ tunnels: RailTunnels? = nil) {
-        self.init(path.line, mode, tracks, tunnels)
+    init?(_ path: EncodedPath, _ mode: Kante_V1_Mode, _ tracks: RailTracks?) {
+        self.init(path.line, mode, tracks)
     }
 
     init?(
         _ line: LiveLine,
         _ mode: Kante_V1_Mode,
         _ tracks: RailTracks?,
-        _ tunnels: RailTunnels? = nil,
         step: Double = WayHeights.step
     ) {
         struct Request: Encodable {
             var id: UInt32? = nil
             var line: RailLine, step: Double, mode: Int
-            var tunnels: [Bool]? = nil, gaps: [Bool]? = nil
         }
         struct Profile: Decodable {
             var places: [RailPoint], toward: [SIMD2<Double>], sea: [Double?], kinds: [UInt8], points: [Int32]
         }
         var request = Request(line: RailLine(line), step: step, mode: mode.rawValue)
-        if let tracks, Self.runsOnRails(mode) {
-            if let tunnels {
-                // The map owns the tunnel layer. Supply its visibility at the survey sample positions.
-                guard let raw = Rules.ask(.railway, ["profile": request], as: Profile.self) else { return nil }
-                let p = raw.places.map(\.coordinate)
-                request.tunnels = p.indices
-                    .map { tunnels.isUnder(p[max(0, $0 - 1)], p[min(p.count - 1, $0 + 1)], mode) }
-                request.gaps = p.indices.map { tunnels.isUnder(p[$0], p[min(p.count - 1, $0 + 1)], mode) }
-            }
-            request.id = tracks.handle.id
-        }
+        if let tracks, Self.runsOnRails(mode) { request.id = tracks.handle.id }
         guard let out = Rules.ask(.railway, ["profile": request], as: Profile.self) else { return nil }
         (places, toward, self.mode, length) = (out.places.map(\.coordinate), out.toward, mode, line.lengthKm * 1000)
         (sea, kinds, points) = (out.sea.map { $0 ?? .nan }, out.kinds.map(RailTracks.Kind.init(rawValue:)), out.points)
@@ -299,35 +287,31 @@ nonisolated enum RideProfile {
         }
     }
 
-    /// How high each place of a part is by itself, as parts of vehicles are laid while their way is not known yet: on a station's rails, a deck, in a tunnel straight from portal to portal, else on the land; nil: not known.
+    /// How high each place of a part is by itself, as parts of vehicles are laid while their way is not known yet: on a station's rails, a deck, in a tunnel as deep as the shared rules have it (`TunnelHeights`), else on the land; nil: not known.
     static func apart(
         _ t: RideTrack,
         _ g: RideGround,
-        in part: Range<Int>,
-        _ tunnels: RailTunnels?,
-        _ deep: TunnelHeights?
+        in part: Range<Int>
     ) -> [Double?] {
-        let onRails = RideTrack.runsOnRails(t.mode)
-        var deep = deep
+        let onRails = RideTrack.runsOnRails(t.mode), last = t.places.count - 1
+        var deep = TunnelHeights()
         func way(_ p: CLLocationCoordinate2D, _ toward: SIMD2<Double>) -> Double? {
             if onRails, let r = g.rails(p) { return r }
             var deck: (sea: Double, beside: Double)?
             g.decks(p, toward, t.mode) { h, beside in if beside < deck?.beside ?? .infinity { deck = (h, beside) } }
             return deck?.sea ?? g.land(p)?.sea
         }
+        let under = onRails ? TunnelHeights.along(
+            from: part.map { t.places[max(0, $0 - 2)] },
+            to: part.map { t.places[min(last, $0 + 2)] },
+            t.mode
+        ) : []
         return part.map { k in
             let p = t.places[k]
             // (nil: the land at a far portal is not among what is here)
-            if onRails,
-               tunnels?
-                   .isUnder(t.places[max(0, k - 2)], t.places[min(t.places.count - 1, k + 2)], t.mode) ==
-                   true
-            { return deep?.height(
-                at: p,
-                t.mode,
-                version: 0,
-                way: way
-            ) }
+            if onRails, under[k - part.lowerBound] {
+                return deep.height(at: p, t.mode, version: 0, ground: g.land(p)?.sea, way: way)
+            }
             return way(p, t.toward[k])
         }
     }

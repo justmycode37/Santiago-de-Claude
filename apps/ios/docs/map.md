@@ -22,7 +22,7 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapPictures.swift`, `NameRoom.swift` | Pictures the style asks for that are ours; the room our names take from swisstopo's |
 | `MapKeep.swift`, `Model/MapFiles.swift` | What is kept for where there is no network |
 | `WhereYouAre.swift` | The traveller's dot |
-| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapFiles`, `JourneyMapParts`, `JourneyMapDrawing`, `TransitLeg`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
+| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapFiles`, `JourneyMapParts`, `JourneyMapDrawing`, `TransitLeg`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `SpokenOrder` |
 | `StopStore.swift` | The stops of the timetable, `app.stops` |
 | `Layers/` | `TransitLayer`: stops, places, events and search pins as the engine gets them; the journey; levels; live vehicles |
 
@@ -228,7 +228,7 @@ turns them off (`Settings.liveVehicles`).
 - In a tunnel a carriage is pale: you see it through the ground. It is the same train as outside, and gets pale within 0.3 s as it goes in, carriage by carriage. Trains and trams have their own
   tunnels: a street's trams often run right above the railway's.
   Where a track in the open lies right over a tunnel and goes its way (Zürich's hall over the through line, the S18 over the S-Bahn at Stadelhofen, Aarau) the ride is on the one its way lies nearer to, over the whole
-  stretch the two share (`RailTunnels.shared`): where they cross, the wrong one is the nearer for a train's length. The world in 3D goes by its heights once it knows them; this is for the flat map and until then.
+  stretch the two share (engine/rust/crates/tunnel, for every app): where they cross, the wrong one is the nearer for a train's length. The world in 3D goes by its heights once it knows them; this is for the flat map and until then.
 - Tilted, the bodies have sides and windows.
 - VoiceOver goes through those on the free part of the map, the nearest its middle first. Sorted once when the map was moved and
   has come to rest: until then each keeps its place, a new one comes last (`SpokenOrder`).
@@ -349,8 +349,8 @@ tunnels) takes 0.4 ms at zoom 14.5, 2.2 ms at 15.2, where most are in view, 0.7 
 build, on an M4 Mac). An unoptimised one takes up to 20 times as long.
 
 The tunnels are OpenStreetMap's (`shared/rail-tunnels.txt`, ODbL, © OpenStreetMap contributors): `node scripts/build-rail-tunnels.mjs` fetches them again.
-The tracks in the open over them are swisstopo's (`open-tracks.txt`, 8 KB): `python3 apps/ios/scripts/make-open-tracks.py` makes them from `rails.bin`, so run it after `make-rails.py`.
-Both are shared with the map's engine, which finds a journey's tunnels itself; `node tools/shared.mts` writes the app's copies in `Resources/Data/Map/`.
+The tracks in the open over them are swisstopo's (`shared/open-tracks.txt`, 8 KB): `python3 apps/ios/scripts/make-open-tracks.py` makes them from `rails.bin`, so run it after `make-rails.py`.
+Both are in the shared rules (engine/rust/crates/tunnel), which find a journey's tunnels and those of the vehicles; the app has no copy.
 
 Not ported: vehicles snapped to the drawn road and buses drawn pale in road tunnels (the web reads both from its vector tiles; the
 engine's way is used as it is), the platforms' outlines under a train from near, and the web's full 3D models.

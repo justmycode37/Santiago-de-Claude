@@ -130,9 +130,7 @@ private struct MadeAhead: ViewModifier {
             // (what a followed trip and a journey's pages know from the map, whether there is one or not)
             .task {
                 let stops = app.stops as? StopStore
-                async let pack = stops?.load()
-                async let tunnels = RailTunnels.load()
-                await live.know(pack, tunnels)
+                await live.know(stops?.load())
             }
     }
 

@@ -7,7 +7,7 @@ nonisolated struct WorldLine: Sendable, Equatable {
     var ways: [[CLLocationCoordinate2D]]
     /// The part that is drawn, in shares of the length on the map; only for a line of one way.
     var trim: ClosedRange<Double>?
-    /// The parts in a tunnel, in the same shares: they go straight from portal to portal, not over the hill.
+    /// The parts in a tunnel, in the same shares: they go under the hill, not over it.
     var tunnels: [ClosedRange<Double>] = []
     /// What it goes on: over a valley the bridges for that carry it.
     var on = WorldWay.path
@@ -209,16 +209,11 @@ nonisolated struct WorldLines: Sendable {
         )
     }
 
-    /// Metres of rock over a line in a tunnel, and how far from the portal it is that deep.
-    static let cover = 4.0, ramp = 60.0
-    /// How steeply a line in a tunnel may go down to stay under a valley. Without it the line falls off a bridge's end where the known
-    /// tunnel begins some metres before the real one, over the slope.
-    static let dip = 0.15
     /// Metres outside of a portal where its height is taken.
     static let outside = 10.0
 
-    /// The line's heights from the land's: on the land outside, in a tunnel straight from one portal's height to the other's, and under
-    /// whatever valley lies between. nil: the land is not known there.
+    /// The line's heights from the land's: on the land outside, in a tunnel from one portal's height to the other's as deep as the
+    /// shared rules have it (engine/rust/crates/tunnel), and under whatever valley lies between. nil: the land is not known there.
     /// - Parameters:
     ///   - land: at the corners
     ///   - way: the height of what a line goes on, outside of a portal: the place, where the line goes there, which line. It may begin or end
@@ -230,18 +225,20 @@ nonisolated struct WorldLines: Sendable {
             var e = i
             while e + 1 < corners.count, !corners[e + 1].starts, corners[e + 1].tunnel == t { e += 1 }
             let tunnel = tunnels[t], ends = tunnel.portals.map { way(Self.place($0.outside), $0.toward, tunnel.line) },
-                a = ends[0], b = ends[1]
-            for k in i ... e {
-                let s = corners[k].along, share = min(1, max(0, (s - tunnel.from) / max(tunnel.to - tunnel.from, 1e-9)))
-                // (a gap is better than a line over the mountain)
-                guard let from = a ?? b, let to = b ?? a else { out[k] = nil; continue }
-                let straight = from + (to - from) * share, inside = max(0, min(s - tunnel.from, tunnel.to - s)),
-                    deep = min(
-                        1,
-                        inside / Self.ramp
-                    ) * Self.cover
-                out[k] = min(straight, max((land[k] ?? straight) - deep, straight - inside * Self.dip))
-            }
+                at = corners[i ... e].map(\.along), inside = (i ... e).filter {
+                    corners[$0].along > tunnel.from && corners[$0].along < tunnel.to
+                }
+            // (a gap is better than a line over the mountain)
+            let deep = ends.allSatisfy { $0 == nil } ? nil : TunnelsWire.depth(.init(
+                along: [tunnel.from] + inside.map { corners[$0].along } + [tunnel.to],
+                at: at,
+                ground: [ends[0]] + inside.map { land[$0] } + [ends[1]],
+                mouths: ends.map { $0 != nil },
+                open: TunnelMouth.inside,
+                over: Array(land[i ... e]),
+                ways: ends
+            ))
+            for k in i ... e { out[k] = deep?[k - i] }
             i = e + 1
         }
         return out
