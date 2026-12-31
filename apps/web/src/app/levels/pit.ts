@@ -14,6 +14,7 @@ import { Rails, type Sighted } from './rails.ts';
 import { isOff, rimOf, type Rim } from './rim.ts';
 import { seaOf, type Scene } from './scene.ts';
 import * as GL from './shaders.ts';
+import { STRIDE, TONES, toneColours } from './tones.ts';
 
 export const LEVELS = 'levels',
   LEVELS_LAND = 'levels-land',
@@ -28,8 +29,7 @@ const TAKES = 450,
     light: { haze: [0xed / 255, 0xf1 / 255, 0xf3 / 255, 38_000], shade: 0.19, sun: 0.29 },
     dark: { haze: [0x16 / 255, 0x17 / 255, 0x17 / 255, 30_000], shade: 0.4, sun: 0.44 },
   };
-const { STRIDE, TONES } = GL,
-  [SOIL, EARTH] = [TONES.indexOf('soil'), TONES.indexOf('earth')];
+const [SOIL, EARTH] = [TONES.indexOf('soil'), TONES.indexOf('earth')];
 
 type Mesh = { vao: WebGLVertexArrayObject; vb: WebGLBuffer; ib: WebGLBuffer; count: number };
 type Around = { rim: Rim; edge: Mesh | null; land: Mesh | null; version: string };
@@ -390,7 +390,7 @@ function draw(g: WebGL2RenderingContext) {
       u_back: 0,
       u_clear: 0,
     },
-    tones = GL.toneColours(dark);
+    tones = toneColours(dark);
   const use = (q: Program) => {
     g.useProgram(q.p);
     setUniforms(g, q.u, common);

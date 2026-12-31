@@ -8,13 +8,13 @@ import { decodeLayout, stationFile } from '../src/station-layout-decode.ts';
 import { fieldsOf } from '../src/app/levels/field.ts';
 import { Rails, Sight, type Sighted } from '../src/app/levels/rails.ts';
 import { isOff, rimOf } from '../src/app/levels/rim.ts';
-import { STRIDE, TONES } from '../src/app/levels/shaders.ts';
+import { STRIDE, TONES } from '../src/app/levels/tones.ts';
 import { placesText } from '../../../tools/stations3d-places.mts';
 import { wordsIn } from '../src/app/levels/words.ts';
 import { phrases } from '../src/phrases.ts';
 import { StationRoute, type StationRouteEndpoint } from '../src/station-route.ts';
 import { Guide, walkHere, type WalkHere } from '../src/app/levels/guide.ts';
-import { near } from '../src/app/levels/places.ts';
+import { near } from '../src/app/levels/near.ts';
 import { matching, type Place } from '../src/app/levels/matching.ts';
 import { ROOT, assert, deepEq, eq, finish, group, loadStation, test, withRules } from './test-util.mts';
 
