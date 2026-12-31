@@ -10,12 +10,14 @@ use crate::{
     build::What,
     land::Eye,
     layers::{Frame, Layer},
+    levels::Looked,
     lon_lat, mercator,
     world::{Pass, Stage, World},
     Camera, TileId,
 };
 use glam::{DMat4, DVec2, DVec3, Vec2};
 use kante_coach::{Bar, Coach, Lie, Make};
+use kante_station::architecture::levels::sight;
 use kante_tunnel::Track;
 use kante_works::Goes;
 use rustc_hash::FxHashMap;
@@ -111,6 +113,8 @@ struct History {
     up: Option<bool>,
     /// How much of it is before the land; nothing: it has just come.
     clear: Option<f32>,
+    /// How much it is on the level of a station that is looked at; nothing: none is, or it was nowhere near.
+    level: Option<f64>,
 }
 
 /// One as it is in this frame: `Layer::stand` has found it, and `Layer::draw` writes its badge.
@@ -236,7 +240,11 @@ impl Layer for Vehicles {
         let eye = world.eye;
         // (over pictures from the air it is day)
         let dark = world.dark && world.photos.is_none();
-        let moves = self.settle(&eye, world.now);
+        let mut moves = self.settle(&eye, world.now);
+        match world.open_now().and_then(|c| c.looked.as_ref()) {
+            Some(looked) => moves |= self.look(looked, &eye),
+            None => self.history.values_mut().for_each(|h| h.level = None),
+        }
         let trains: Vec<_> = (self.laid.iter().filter(|l| !l.coaches.is_empty()))
             .map(|l| {
                 let row = &self.scene.rows[l.row];
@@ -522,6 +530,47 @@ impl Vehicles {
             self.laid.push(laid);
         }
         self.history = history;
+        moves
+    }
+
+    /// Where one looks at a level of a station: what is on it stands on its tracks, and what is of another one or of the land is
+    /// not in the way. - Returns: whether something is still on its way.
+    fn look(&mut self, looked: &Looked, eye: &Eye) -> bool {
+        let levels = looked.levels(eye);
+        let mut moves = false;
+        for laid in self.laid.iter_mut().filter(|l| !l.coaches.is_empty()) {
+            let row = &self.scene.rows[laid.row];
+            let Some(h) = self.history.get_mut(&row.id) else { continue };
+            let part = |[a, b]: [[f64; 3]; 2], under, bar| sight::Part { a, b, under, bar };
+            let is_under = |i: usize| row.tunnel.get(i) == Some(&true);
+            let coaches = laid.coaches.iter().map(|c| part([c.rear, c.front], is_under(c.part), false));
+            let parts: Vec<_> = coaches.chain(laid.bar.iter().map(|b| part([b.rear, b.front], false, true))).collect();
+            let seen = sight::Vehicle {
+                marked: self.scene.is_marked(row),
+                on: h.level.unwrap_or_default(),
+                since: h.level.map_or(-1., |_| self.step.into()),
+                parts: &parts,
+            };
+            let seen = sight::seen(&levels, looked.is_left, &seen);
+            h.level = Some(seen.on);
+            moves |= seen.on != seen.goal;
+            laid.strength *= seen.badge as f32;
+            let up = seen.parts.first().map_or(0., |s| s.z[0] - parts[0].a[2]);
+            laid.z += up;
+            for ((c, there), s) in laid.coaches.iter_mut().zip(&mut laid.there).zip(&seen.parts) {
+                (c.rear[2], c.front[2]) = (s.z[0], s.z[1]);
+                // (on its level nothing is over it: it is not pale as in a tunnel)
+                let pale = if eye.has_land() { 1. } else { h.tunnel.get(c.part).map_or(1., |t| 1. - (1. - PALE) * t) };
+                let clear = 1. + (1. / pale - 1.) * s.lifted[0].min(s.lifted[1]) as f32;
+                *there *= clear * s.there as f32;
+            }
+            if let (Some(bar), Some(s)) = (&mut laid.bar, seen.parts.get(laid.coaches.len())) {
+                (bar.rear[2], bar.front[2]) = (s.z[0], s.z[1]);
+                if s.there <= 0. {
+                    laid.bar = None;
+                }
+            }
+        }
         moves
     }
 

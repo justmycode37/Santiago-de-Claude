@@ -60,6 +60,8 @@ pub enum What {
     Houses,
     Station,
     Vehicle,
+    /// The levels of a station (src/levels).
+    Levels,
     /// A picture the host lays over the ground.
     Overlay,
     Trees,
@@ -85,7 +87,7 @@ impl Built {
 impl From<u8> for What {
     fn from(n: u8) -> Self {
         use What::*;
-        let all = [Ground, Photo, Land, Houses, Station, Vehicle, Overlay, Trees, Hill, Ways];
+        let all = [Ground, Photo, Land, Houses, Station, Vehicle, Levels, Overlay, Trees, Hill, Ways];
         all.get(usize::from(n)).copied().unwrap_or(Ground)
     }
 }
@@ -179,6 +181,7 @@ pub fn make(what: What, style: &Style, id: TileId, files: &[Option<Vec<u8>>]) ->
         What::Landmark => file.and_then(|f| crate::landmarks::read(f, id)),
         What::Station => file.zip(files.get(1).and_then(Option::as_deref)).and_then(|(f, o)| Order::make(o, f)),
         What::Vehicle => file.and_then(|f| crate::vehicles::read(f, id)),
+        What::Levels => crate::levels::read(files),
         What::Overlay => file.and_then(crate::photo::decode_overlay),
         What::Ways => crate::ways::read(id, files),
         What::Hill => crate::hill::read(style, files),

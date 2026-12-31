@@ -104,6 +104,8 @@ pub struct Cut {
     pub tops: [f64; 2],
     /// How far all round it steps back, 0…1.
     pub dim: f64,
+    /// The level of a station it is, for what moves there.
+    pub(crate) looked: Option<crate::levels::Looked>,
 }
 impl Cut {
     pub fn is_open(&self) -> bool {

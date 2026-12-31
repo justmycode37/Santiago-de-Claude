@@ -120,6 +120,15 @@ public bool leaves(int mask, float3 at)
 public bool isOut(Pixel p) { return isOut(p.position, p.at); }
 public bool isOut(float4 position, float3 at) { return ASKS && leaves(maskOf(position.xy), at); }
 
+/// The same of what hangs over a whole station, its roofs and signs: all of it goes with the first level one looks at.
+public bool isOver(float4 position, float3 at)
+{
+    if (!ASKS) return false;
+    int mask = maskOf(position.xy);
+    float2 q = (at.xy - place.cut.xy) * place.cut.zw;
+    return mask > 0 && all(q > 0) && all(q < 1) || leaves(mask, at);
+}
+
 // ---------- Its colours ----------
 
 /// The way a face looks, on the side it is seen from.

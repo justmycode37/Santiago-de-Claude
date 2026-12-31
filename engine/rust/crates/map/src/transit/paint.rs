@@ -4,22 +4,22 @@ use kurbo::{BezPath, PathEl, Shape};
 use std::sync::LazyLock;
 
 type Colour = [u8; 4];
-pub(super) fn rgba(rgb: u32, alpha: f64) -> Colour {
+pub(crate) fn rgba(rgb: u32, alpha: f64) -> Colour {
     let [_, r, g, b] = rgb.to_be_bytes();
     [r, g, b, (alpha * 255.).round() as u8]
 }
 fn xy(p: DVec2) -> [f32; 2] {
     p.as_vec2().to_array()
 }
-pub(super) fn stroke(f: &mut Frame<'_>, a: DVec2, b: DVec2, width: f64, c: Colour) {
+pub(crate) fn stroke(f: &mut Frame<'_>, a: DVec2, b: DVec2, width: f64, c: Colour) {
     let n = (b - a).normalize_or_zero().perp() * (width / 2.);
     f.triangle([a - n, a + n, b + n].map(xy), c);
     f.triangle([b + n, b - n, a - n].map(xy), c);
 }
-pub(super) fn disc(f: &mut Frame<'_>, p: DVec2, r: f64, c: Colour) {
+pub(crate) fn disc(f: &mut Frame<'_>, p: DVec2, r: f64, c: Colour) {
     plate(f, p, DVec2::splat(r), r, c);
 }
-fn plate(f: &mut Frame<'_>, p: DVec2, half: DVec2, r: f64, c: Colour) {
+pub(crate) fn plate(f: &mut Frame<'_>, p: DVec2, half: DVec2, r: f64, c: Colour) {
     // (from the end of the last corner: the right side is a part of the outline too)
     let mut prev = p + half.with_y(r - half.y);
     let steps = if r <= 3. { 3 } else { 5 };
