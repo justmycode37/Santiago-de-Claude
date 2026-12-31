@@ -45,8 +45,7 @@ export const LAYER = 'buildings',
   GONE_MARK = 4e5;
 export const ease = (t: number) => t * t * (3 - 2 * t),
   risen = (from = MIN_ZOOM) => ramp(map.getPitch(), FLAT, RISEN) * ramp(map.getZoom(), from - 0.5, from + 0.5);
-const XRAY_LAYER = 'xray',
-  MIN_ZOOM = 15,
+const MIN_ZOOM = 15,
   FLAT = 3,
   RISEN = 16,
   RADIUS = 1100,
@@ -1288,8 +1287,7 @@ export const stats = {
 };
 if (CHECK_STYLES) (window as unknown as { buildings3d?: typeof stats }).buildings3d = stats;
 const syncShown = () => setVisible(LAYER, !!S.wanted.length && map.getPitch() > FLAT);
-const addLayer = () =>
-  ensureLayer(LAYER, layer, map.getLayer(XRAY_LAYER) ? XRAY_LAYER : overDraped(LAYER, 'bridges')) && syncShown();
+const addLayer = () => ensureLayer(LAYER, layer, overDraped(LAYER, 'bridges')) && syncShown();
 export function start() {
   let last = 0,
     timer = 0,
