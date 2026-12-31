@@ -833,7 +833,7 @@ pub enum Question {
     Tiles(View),
     /// The same for a shelf elsewhere.
     Want(Want),
-    /// That one is gone, with all it held.
+    /// That one is gone, with all it held. Ways that were laid stay so: buses drive on them.
     Forget,
     /// One of them. Whether it can be read and was still wanted; else it is `Failed`.
     File(File),

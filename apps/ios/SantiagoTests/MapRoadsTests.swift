@@ -21,6 +21,7 @@ import Testing
         }
     }
 
+    private static var ways = 0
     private let tile: Data, sent: [CLLocationCoordinate2D], laid: [CLLocationCoordinate2D], asked = Asked()
 
     init() throws {
@@ -30,8 +31,9 @@ import Testing
         tile = known.file
         sent = way.way.map(VehicleBodies.coordinate)
         laid = try #require(way.laid).map(VehicleBodies.coordinate)
-        // (one process answers all tests)
+        // (one process answers all tests: the tiles are forgotten, but a way that was laid stays so. Each has its own.)
         _ = RoadsWire.forget()
+        Self.ways += 1
     }
 
     private func roads(_ file: Data?) -> MapRoads {
@@ -41,7 +43,9 @@ import Testing
         }
     }
     private func bus(_ id: String) -> MapVehicle {
-        let path = EncodedPath(Polyline.encode(sent, precision: Polyline.hopPrecision))
+        // (it stands at its end as often as makes it another one)
+        let way = sent + Array(repeating: sent[sent.count - 1], count: Self.ways)
+        let path = EncodedPath(Polyline.encode(way, precision: Polyline.hopPrecision))
         return MapVehicle(
             id: id,
             hop: VehicleHop(from: sent[0], to: sent[sent.count - 1], dep: 0, arr: 100, nextSeq: 2, frac: 0.3, t: 30,

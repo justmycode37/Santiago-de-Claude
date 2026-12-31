@@ -48,10 +48,15 @@ class MapRoadsTest {
     private val work = ArrayDeque<Runnable>()
     private val asked = mutableListOf<Pair<String, Boolean>>()
 
-    // (one process answers all tests)
+    // (one process answers all tests: the tiles are forgotten, but a way that was laid stays so. Each has its own.)
     @Before
     fun forgotten() {
         RoadsWire.forget()
+        ways++
+    }
+
+    private companion object {
+        var ways = 0
     }
 
     private fun JSONArray.objects() = List(length(), ::getJSONObject)
@@ -69,9 +74,11 @@ class MapRoadsTest {
     }
 
     private fun bus(id: String): Vehicle {
-        val path = sent.map { (lat, lon) ->
-            Coord.newBuilder().setLatE7((lat * 1e5).roundToInt()).setLonE7((lon * 1e5).roundToInt()).build()
-        }
+        // (it stands at its end as often as makes it another one)
+        val path =
+            (sent + List(ways) { sent.last() }).map { (lat, lon) ->
+                Coord.newBuilder().setLatE7((lat * 1e5).roundToInt()).setLonE7((lon * 1e5).roundToInt()).build()
+            }
         return Vehicle.newBuilder()
             .setTripId(id)
             .setServiceDate("2026-12-17")
@@ -155,8 +162,6 @@ class MapRoadsTest {
 
     /** The 3D view has another ground: what is loaded for the buses there. */
     private fun loaded(isPublic: Boolean = true, isDear: Boolean = false): List<String> {
-        asked.clear()
-        RoadsWire.forget()
         val fleet = Fleet(roads(tile, loads = false, isDear)).told(listOf(bus("c")), 30)
         for (at in 1_000L..30_000L step 500) {
             fleet.see(at, isPublic, tilted = true)
