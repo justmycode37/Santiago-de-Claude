@@ -194,8 +194,12 @@ impl Load {
             None => {
                 let model = Arc::new(Model::new(source.clone())?);
                 let mut all = library();
-                all.sources.push(source);
-                let id = all.sources.len() as u64;
+                // (another thread may have opened it meanwhile)
+                let at = all.sources.iter().position(|s| *s == source).unwrap_or(all.sources.len());
+                if at == all.sources.len() {
+                    all.sources.push(source);
+                }
+                let id = at as u64 + 1;
                 all.keep(id, model);
                 id
             }
