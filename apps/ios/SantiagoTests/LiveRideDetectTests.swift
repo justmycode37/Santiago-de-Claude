@@ -11,7 +11,7 @@ final class LiveRideDetectTests: XCTestCase {
             LiveFix(coordinate: Town.at(0, Double(i) * 100), accuracy: 8, time: (start + Double(i) * 10) * 1000)
         }
         let dest = Town.at(0, 2000)
-        let ride = RideCandidate(key: "bus|2026-12-08", line: "12", live: true, path: LiveLine([Town.origin, dest]),
+        let ride = RideCandidate(key: "bus|2026-12-08", live: true, path: LiveLine([Town.origin, dest]),
                                  stops: [.init(seq: 3, km: 0, dep: start), .init(seq: 7, km: 2, arr: start + 200)])
         var other = ride
         other.key = "other|2026-12-08"

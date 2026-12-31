@@ -129,6 +129,8 @@ struct StationAdvance {
 struct Restore {
     gone: Option<usize>,
     early: Option<usize>,
+    /// The ride they got off where they were to.
+    passed: Option<usize>,
     riding: BTreeSet<usize>,
     arrived: bool,
 }
@@ -416,6 +418,7 @@ impl<'a> Trip<'a> {
             m.early = r.early.filter(|&i| self.ride(i));
             m.gone = r.gone.filter(|&i| self.ride(i));
             m.reported = m.gone;
+            m.passed = r.passed.filter(|&i| self.ride(i));
             m.left_at = m.gone.and_then(|i| self.input.steps[i].t0);
         }
         if let Some(p) = self.input.anchor.filter(|p| p.i < self.layout.len()) {

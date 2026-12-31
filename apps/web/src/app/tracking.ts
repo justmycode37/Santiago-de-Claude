@@ -58,6 +58,7 @@ import * as LiveWire from '../live-wire.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs, toNow } from '../now.ts';
 import { OWN, ownDot, ownMap } from './own-vehicle.ts';
+import { tripKey } from '../own.ts';
 import { LiveState, PositionState, ll, type RideLeg, type StopCall, type Trip } from '../kante-api.ts';
 
 interface TripPlace {
@@ -323,6 +324,7 @@ interface View {
   ended: boolean;
   missed: number | null;
   onward: {
+    start: 'vehicle' | 'position' | 'stop' | 'restart' | null;
     aboard: { step: number; leg: number; stop: number; lastSeq: number; nextSeq: number; runs: boolean } | null;
     last: [number, number | null] | null;
     restart: Reading | null;
@@ -355,6 +357,7 @@ interface FollowResult {
   riding: number[];
   early: number | null;
   gone: number | null;
+  passed: number | null;
   effects: {
     seenFrom: number | null;
     reached: [number, number][];
@@ -364,7 +367,7 @@ interface FollowResult {
   view: View;
 }
 /** What is known of the rides whatever the clock says. */
-type Known = { arrived: boolean; riding: number[]; early: number | null; gone: number | null };
+type Known = { arrived: boolean; riding: number[]; early: number | null; gone: number | null; passed: number | null };
 interface Session {
   state?: string;
   known: Known;
@@ -387,12 +390,7 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
       ? { point: latLon(userLngLat), acc: userAccuracy, raw: reading(raw) }
       : null;
   const off = journey.steps.findIndex((st) => st.type === 'ride' && st.s === tracking.gotOff);
-  const key = OWN.status?.id;
-  const on = key
-    ? journey.steps.findIndex(
-        (st) => st.type === 'ride' && st.s.legs.some((leg) => `${leg.tripId}|${leg.serviceDate}` === key),
-      )
-    : -1;
+  const got = off >= 0 ? journey.steps[off].got : null;
   return ofTrip('follow', {
     now,
     version: tracking.geoVersion,
@@ -408,11 +406,9 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
     recent: recentFixList().map(reading),
     vehicle: {
       gotOff: off >= 0 ? off : null,
-      offAt: off >= 0 ? journey.steps[off].got?.at : null,
-      standing: on >= 0 && OWN.status?.stands?.seq === rideAt(on)?.s.to?.seq ? on : null,
-      detected: !!key,
-      carriedOn: on >= 0 && OWN.status?.isAboard ? on : null,
-      underWay: on >= 0 && OWN.status?.isUnderWay ? on : null,
+      offAt: got?.at,
+      offPlace: got?.ll && latLon(got.ll),
+      ...OWN.following(stepIn),
     },
     anchor:
       tracking.track && tracking.track !== last?.track && tracking.track.v === tracking.geoVersion
@@ -421,6 +417,13 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
     reroute: walkInput(),
     probe,
   });
+}
+/** The step whose ride is in this vehicle (`tripId|serviceDate`), and ends at the stop `to` if that is given. */
+function stepIn(id: string, to?: number): number | null {
+  const i = journey.steps.findIndex(
+    (st) => st.type === 'ride' && st.s.legs.some((leg) => tripKey(leg) === id) && (to == null || st.s.to?.seq === to),
+  );
+  return i < 0 ? null : i;
 }
 const rideAt = (i: number | null) => (i == null ? null : (journey.steps[i] as JourneyRideStep));
 export function missedRide(t: TripPlace, now: number): JourneyRideStep | null {
@@ -466,6 +469,24 @@ export function clockMoved(by: number) {
   }
   resetWalk();
 }
+/** The step of the last ride they have got off from, also once nothing more is known of where that was (-1: none). */
+export const passedAt = () => session()?.known.passed ?? -1;
+/** Where they were counts no more: the journey goes by its times until there is another fix. That they are off the route goes too. What has come of its rides (been on, missed, got off) has no place in it and stays, so that nobody is told to get off a ride they have left; that of a simulation goes. */
+export function forgetTrack(switched: boolean) {
+  const last = session();
+  tracking.track = null;
+  if (!last) return;
+  if (!switched)
+    return void sessions.set(journey.steps, {
+      ...last,
+      state: undefined,
+      track: null,
+      known: { ...last.known, early: null },
+    });
+  sessions.delete(journey.steps);
+  tracking.arrivedAt = null;
+  for (const st of journey.steps) if (st.type === 'ride') ridden.delete(st.s), rolling.delete(st.s);
+}
 export function trackJourney() {
   trackOnce();
   placeUserDot();
@@ -479,8 +500,8 @@ function trackOnce() {
     const { snap, version, missed, ...base } = track;
     tracking.track = { ...base, ...snap, v: version, missed: rideAt(missed) };
   } else tracking.track = null;
-  const { permanent: arrived, riding, early, gone } = result;
-  sessions.set(journey.steps, { view, state, track: tracking.track, known: { arrived, riding, early, gone } });
+  const { permanent: arrived, riding, early, gone, passed } = result;
+  sessions.set(journey.steps, { view, state, track: tracking.track, known: { arrived, riding, early, gone, passed } });
   if (result.permanent) tracking.arrivedAt = journey.steps;
   for (const i of result.rolling) rolling.add((journey.steps[i] as JourneyRideStep).s);
   for (const i of result.riding) ridden.add((journey.steps[i] as JourneyRideStep).s);
@@ -512,7 +533,12 @@ export interface Aboard {
 export function aboardNow(now = nowMs(), continuing = false): Aboard | null {
   const view = trackingView(now),
     x = view?.onward.aboard;
-  if (!x || (continuing && !x.runs) || (!view.gps && !document.body.classList.contains('following'))) return null;
+  if (
+    !x ||
+    (continuing && view.onward.start !== 'vehicle') ||
+    (!view.gps && !document.body.classList.contains('following'))
+  )
+    return null;
   const st = journey.steps[x.step] as JourneyRideStep;
   return { leg: st.s.legs[x.leg], last: st.s.stops[st.stopIdx[x.stop]], lastSeq: x.lastSeq, nextSeq: x.nextSeq };
 }
@@ -520,23 +546,17 @@ export const strayed = () => session()?.view.onward.strayed ?? null;
 /** The rides a good position has shown you on, or past. */
 const wasOn = (st: JourneyRideStep) => ridden.has(st.s) || st.s.legs[0].onboard;
 export const wasOnRide = wasOn;
-function gotOffAt(now: number): StopCall | null {
-  const last = trackingView(now)?.onward.last;
-  if (!last) return null;
-  const [i, k] = last,
-    st = journey.steps[i] as JourneyRideStep;
-  return k == null ? st.s.to : st.s.stops[st.stopIdx[k]];
-}
 export const fromStop = (stop: StopCall): JourneyOrigin => ({ ll: ll(stop.quay?.pos), label: stopName(stop) });
-/** Where another way begins without GPS: at that stop, else where a good position last had you on this trip. */
+/** Where another way begins when neither a vehicle nor a position now says: at a stop of the trip, or where a position last had you on it. */
 export function startAgain(now = nowMs()): JourneyOrigin | null {
-  const stop = gotOffAt(now),
-    at = trackingView(now)?.onward.restart;
-  return stop
-    ? fromStop(stop)
-    : at
-      ? { ll: [at.ll[1], at.ll[0]], label: 'Your location', you: true, at: at.t - toNow(0) }
-      : null;
+  const { start, last, restart: at } = trackingView(now)?.onward ?? {};
+  if (start === 'stop' && last) {
+    const st = journey.steps[last[0]] as JourneyRideStep;
+    return fromStop(last[1] == null ? st.s.to : st.s.stops[st.stopIdx[last[1]]]);
+  }
+  return start === 'restart' && at
+    ? { ll: [at.ll[1], at.ll[0]], label: 'Your location', you: true, at: at.t - toNow(0) }
+    : null;
 }
 export const sayViaLeftOut = () =>
   void (

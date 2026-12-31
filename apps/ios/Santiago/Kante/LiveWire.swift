@@ -17,6 +17,7 @@ nonisolated enum LiveWire {
         var cruise: Double
         var lenM: Double
     }
+    enum Kind: String, Codable, Sendable { case cancelled, from, to, platform, timing }
     struct Leg: Codable, Sendable {
         var at: Double? = nil
         var end: Double
@@ -25,7 +26,9 @@ nonisolated enum LiveWire {
         var rideEnd: Double? = nil
     }
     struct Memory: Codable, Sendable {
+        var alert: Told? = nil
         var cancelled: Bool
+        var key: String? = nil
         var late: Int
         var platform: String? = nil
         var skip: Stop? = nil
@@ -35,6 +38,7 @@ nonisolated enum LiveWire {
         var offSaid: Bool = false
         var rides: [Ride]
         var state: [Memory]? = nil
+        var unseen: Bool = false
     }
     struct Passing: Codable, Sendable {
         var arr: Double? = nil
@@ -70,8 +74,10 @@ nonisolated enum LiveWire {
     struct Ride: Codable, Sendable {
         var aboard: Bool = false
         var arr: Double? = nil
+        var behind: Bool = false
         var cancelled: Bool = false
         var dep: Double? = nil
+        var key: String? = nil
         var late: Int = 0
         var platform: String? = nil
         var skipFrom: Bool = false
@@ -89,6 +95,10 @@ nonisolated enum LiveWire {
         var position: Position? = nil
     }
     enum Stop: String, Codable, Sendable { case from, to }
+    struct Told: Codable, Sendable {
+        var kind: Kind
+        var was: String? = nil
+    }
     struct Vehicle: Codable, Sendable {
         var engineNow: Double? = nil
         var legs: [Run] = []
@@ -104,14 +114,23 @@ nonisolated enum LiveWire {
         var state: Int
         var stepped: Bool
     }
+    struct Alert: Codable, Sendable {
+        var kind: Kind
+        var platform: String? = nil
+        var ride: Int
+        var until: Double
+        var was: String? = nil
+    }
     struct Change: Codable, Sendable {
         var kind: Kind
         var ride: Int
     }
-    enum Kind: String, Codable, Sendable { case cancelled, from, to, platform, timing }
     struct Changes: Codable, Sendable {
+        var alerted: Bool
+        var alerts: [Alert]
         var news: [Change]
         var state: [Memory]
+        var withdrawn: Bool
     }
     enum Notice: String, Codable, Sendable { case none, offline, stale }
     struct Schedule: Codable, Sendable {

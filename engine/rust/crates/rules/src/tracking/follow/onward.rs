@@ -1,5 +1,6 @@
 //! Determine where a new local journey can start. A clock estimate across
 //! signal loss is plausible only if earlier legs could have been made.
+//! `start` names the one to take. The host turns it into a place or a vehicle.
 use super::*;
 impl Trip<'_> {
     pub(super) fn onward(&self, m: &Memory, progress: Option<Position>) -> Value {
@@ -63,6 +64,16 @@ impl Trip<'_> {
             }
         });
         let restart = m.strayed.or(m.last_on_way).filter(|_| !usable && last.is_none());
-        json!({"aboard":aboard,"last":last,"sure":sure,"restart":restart,"strayed":m.strayed})
+        let runs = aboard.as_ref().is_some_and(|a| a["runs"] == true);
+        let start = if runs {
+            Some("vehicle")
+        } else if usable {
+            Some("position")
+        } else if last.is_some() {
+            Some("stop")
+        } else {
+            restart.map(|_| "restart")
+        };
+        json!({"start":start,"aboard":aboard,"last":last,"sure":sure,"restart":restart,"strayed":m.strayed})
     }
 }

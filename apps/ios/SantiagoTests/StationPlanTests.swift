@@ -64,7 +64,7 @@ final class StationPlanTests: XCTestCase {
     }
 
     func testLevelMapHasTheSameDoorways() {
-        let (m, s) = Self.model(), plan = LevelPlan(m, s)
+        let (m, s) = Self.model(), plan = LevelFloorPlan(m, s)
         XCTAssertEqual(plan.walls[0]?.count, 2)
         XCTAssertTrue(plan.isOnFloor(1, XY(5, 5))); XCTAssertFalse(plan.isOnFloor(1, XY(50, 5)))
         XCTAssertEqual(plan.edgeRuns(0) { $0.y > 19 }.count, 1)

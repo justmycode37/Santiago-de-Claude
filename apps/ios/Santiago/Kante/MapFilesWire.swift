@@ -3,6 +3,21 @@ nonisolated enum MapFilesWire {
     struct Access: Codable, Sendable {
         var located: Bool
     }
+    struct Ahead: Codable, Sendable {
+        var journey: Work? = nil
+        var place: Work? = nil
+        var stay: Stay? = nil
+        var turn: UInt32
+    }
+    struct Before: Codable, Sendable {
+        var ahead: Ahead? = nil
+    }
+    struct Ended: Codable, Sendable {
+        var ahead: Ahead? = nil
+        var outcome: Outcome
+        var shelf: Shelf
+        var turn: UInt32
+    }
     struct File: Codable, Sendable {
         var address: String
         var located: Bool
@@ -14,16 +29,18 @@ nonisolated enum MapFilesWire {
         var time: Double
     }
     struct Journey: Codable, Sendable {
+        var ahead: Ahead? = nil
         var rides: [[Point]]
         var stops: [Point]
         var walks: [[Point]]
     }
+    enum Outcome: String, Codable, Sendable { case done, dear, failed }
+    enum Phase: String, Codable, Sendable { case loading, waiting, done }
     struct Place: Codable, Sendable {
+        var ahead: Ahead? = nil
         var at: Point
-        var key: String? = nil
         var now: Double
         var speed: Double? = nil
-        var stay: Stay? = nil
     }
     struct Point: Codable, Sendable {
         var lat: Double
@@ -38,26 +55,38 @@ nonisolated enum MapFilesWire {
         var last: Spot? = nil
         var since: Spot? = nil
     }
-    struct Kept: Codable, Sendable {
-        var name: String
-        var oldAfterS: UInt32
+    struct Work: Codable, Sendable {
+        var key: String
+        var phase: Phase
+        var tries: UInt32
+        var turn: UInt32
+    }
+    struct Start: Codable, Sendable {
+        var afterS: Double
+        var files: [Wanted]? = nil
         var shelf: Shelf
+        var turn: UInt32
     }
     struct Wanted: Codable, Sendable {
         var address: String
         var name: String
     }
-    struct Round: Codable, Sendable {
-        var files: [Wanted]? = nil
-        var key: String? = nil
-        var stay: Stay
+    struct Step: Codable, Sendable {
+        var ahead: Ahead
+        var cancel: [Shelf]
+        var start: [Start]
+    }
+    struct Kept: Codable, Sendable {
+        var name: String
+        var oldAfterS: UInt32
+        var shelf: Shelf
     }
     struct Policy: Codable, Sendable {
+        var again: [UInt32]
+        var failures: UInt32
         var forget: [Shelf]
-        var journeyAfterS: Double
         var leftovers: Shelf? = nil
         var nothing: [UInt32]
-        var placeAfterS: Double
         var shelves: [Shelf]
         var trimAfterBytes: Int
     }
@@ -65,9 +94,12 @@ nonisolated enum MapFilesWire {
         var name: String
         var shelf: Shelf
     }
+    static func ended(_ input: Ended) -> Step? { Rules.ask(.mapFiles, ["ended": input]) }
     static func file(_ input: File) -> Kept? { Rules.ask(.mapFiles, ["file": input]) }
-    static func journey(_ input: Journey) -> [Wanted]? { Rules.ask(.mapFiles, ["journey": input]) }
-    static func place(_ input: Place) -> Round? { Rules.ask(.mapFiles, ["place": input]) }
+    static func forget(_ input: Before) -> Step? { Rules.ask(.mapFiles, ["forget": input]) }
+    static func journey(_ input: Journey) -> Step? { Rules.ask(.mapFiles, ["journey": input]) }
+    static func online(_ input: Before) -> Step? { Rules.ask(.mapFiles, ["online": input]) }
+    static func place(_ input: Place) -> Step? { Rules.ask(.mapFiles, ["place": input]) }
     static func policy(_ input: Access) -> Policy? { Rules.ask(.mapFiles, ["policy": input]) }
     static func trim(_ input: [Held]) -> [Gone]? { Rules.ask(.mapFiles, ["trim": input]) }
 }

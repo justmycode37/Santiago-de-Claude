@@ -9,6 +9,7 @@ export const workflows = [
   ['station', 'station', 'Station'],
   ['feed', 'vehicle-feed', 'Feed'],
   ['map-files', 'map-files', 'MapFiles'],
+  ['own', 'own', 'Own'],
 ].map(([schema, rule, name]) => ({
   schema,
   rule,

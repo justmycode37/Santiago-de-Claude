@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.PlanWire
 import kante.v1.OnboardRef
 import kante.v1.PlaceRef
 import kante.v1.Quay
@@ -15,35 +16,49 @@ internal sealed interface PlanStart {
 }
 
 /**
- * By what the shared rule knows of the trip (`onward` of its [view]): on from the vehicle they are on, else from
- * [here], a position good enough to go by. Without one it is the last stop they can have been at, else where a good
- * position last had them. null: nothing is known of them.
+ * Where the shared rule has another way begin (`onward.start` of its [view]): the vehicle they are on, [here], the last
+ * stop they can have been at, or where a good position last had them. null: nothing is known of them.
  */
-internal fun TripModel.startOnward(view: JSONObject, here: LL?): PlanStart? {
+internal fun TripModel.startOnward(view: JSONObject, here: LL?, now: Long): PlanStart? {
     val onward = view.getJSONObject("onward")
-    onward
-        .optJSONObject("aboard")
-        ?.takeIf { it.getBoolean("runs") }
-        ?.let { on ->
-            val ride = (steps[on.getInt("step")] as RideStep).leg
-            return PlanStart.Aboard(
-                OnboardRef.newBuilder()
-                    .setTripId(ride.tripId)
-                    .setServiceDate(ride.serviceDate)
-                    .setNextSeq(on.getInt("nextSeq"))
-                    .build(),
-            )
+    return when (onward.optString("start")) {
+        "vehicle" -> {
+            val on = onward.getJSONObject("aboard")
+            val ride = steps[on.getInt("step")] as RideStep
+            PlanStart.Aboard(onboardRef(ride.leg.tripId, ride.leg.serviceDate, ride.stops, on.getInt("nextSeq"), now))
         }
-    if (here != null) return at(here)
-    onward.optJSONArray("last")?.let { last ->
-        val ride = steps[last.getInt(0)] as RideStep
-        val stop: StopCall = if (last.isNull(1)) ride.leg.to else ride.stops[last.getInt(1)]
-        stop.quay.start()?.let {
-            return it
+        "position" -> here?.let(::at)
+        "stop" -> {
+            val last = onward.getJSONArray("last")
+            val ride = steps[last.getInt(0)] as RideStep
+            (if (last.isNull(1)) ride.leg.to else ride.stops[last.getInt(1)]).quay.start()
         }
+        "restart" -> onward.getJSONObject("restart").getJSONArray("ll").let { at(LL(it.getDouble(0), it.getDouble(1))) }
+        else -> null
     }
-    val ll = onward.optJSONObject("restart")?.getJSONArray("ll") ?: return null
-    return at(LL(ll.getDouble(0), ll.getDouble(1)))
+}
+
+/**
+ * On board a trip, with its next stop among [calls] as a hint. The shared rule leaves the hint out where that stop may
+ * have been passed by [now]: the engine then finds the next one itself.
+ */
+internal fun onboardRef(tripId: String, date: String, calls: List<StopCall>, nextSeq: Int?, now: Long): OnboardRef {
+    val next = calls.firstOrNull { it.seq == nextSeq && !it.skipped }
+    val hint =
+        PlanWire.prepare(
+                PlanWire.Trip(
+                    onboard = true,
+                    nextSeq = next?.seq?.toLong(),
+                    nextAt = (next?.arrMs() ?: next?.depMs())?.div(1000.0),
+                    now = now / 1000.0,
+                ),
+            )
+            ?.nextSeq
+    return OnboardRef.newBuilder()
+        .setTripId(tripId)
+        .setServiceDate(date)
+        .apply { hint?.let { setNextSeq(it.toInt()) } }
+        .build()
 }
 
 private fun at(p: LL) = PlanStart.At(PlaceRef.newBuilder().setPos(p.coord()).build())

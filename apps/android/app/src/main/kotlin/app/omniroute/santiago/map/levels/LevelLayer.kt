@@ -59,8 +59,8 @@ internal data class LevelPickerState(
 }
 
 /**
- * Snapshot passed to [MapMarkers] / `VehicleDrawing` to filter live vehicles to the opened floor and elevate coaches to
- * the floor's height when tilted.
+ * Snapshot passed to [Fleet] to filter live vehicles to the opened floor and elevate coaches to the floor's height when
+ * tilted.
  */
 internal data class ActiveLevelFilter(
     val scene: LevelScene,

@@ -1,12 +1,16 @@
 package app.omniroute.santiago.map
 
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.storage.metres
 import kante.v1.BBox
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 
 class VehicleViewportTest {
+    @get:Rule val rules = SharedRules.use()
+
     private fun box(latitude: Double = 46.95, radius: Double = 250.0) = vehicleWindow(coord(latitude, 7.44), radius)
 
     @Test

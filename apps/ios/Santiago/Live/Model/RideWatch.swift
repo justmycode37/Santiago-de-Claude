@@ -56,16 +56,6 @@ nonisolated struct RideWatch: Sendable {
             self.got = got
         }
     }
-    struct Run: Encodable {
-        struct Call: Encodable { var station: String, seq: UInt32 }
-        var key: String, line: String, cancelled: Bool, calls: [Call]
-        init(_ trip: Kante_V1_Trip) {
-            key = trip.tripKey
-            line = RideOfferText.key(trip.line)
-            cancelled = trip.cancelled
-            calls = trip.calls.filter { !$0.skipped }.map { Call(station: $0.quay.stationID, seq: $0.seq) }
-        }
-    }
     struct Way: Encodable {
         var arrival: Double, exit: UInt32?, through: Bool, from: [Double]?, onward: [[Double]]
         init(_ j: Journey) {
@@ -85,7 +75,7 @@ nonisolated struct RideWatch: Sendable {
         // (declared with it, those after it would have to be given each time)
         var kind: String
         var state: String?, id: Int?, key: String?, active: Bool?, available: Bool?
-        var rides: [Ride]?, runs: [Run]?, since: Double?, ok: Bool?, end: Double?, way: Way?
+        var rides: [Ride]?, since: Double?, ok: Bool?, end: Double?, way: Way?
         var down: Bool?
     }
     private struct Output: Decodable {
@@ -115,7 +105,7 @@ nonisolated struct RideWatch: Sendable {
 
     mutating func check(_ f: TripFollower, isHidden: Bool, now: Double) -> Want? {
         let e = Event(kind: "observe", active: f.trackingView(now: now)?.watch == true, available: !isHidden,
-                      rides: Self.rides(f), runs: near.map { Run($0.source.trip) }, since: since)
+                      rides: Self.rides(f), since: since)
         let planned = Self.planned(f, now: now)
         guard let out = send(e, now: now, fixes: f.recent, candidates: planned + near.map(\.cand)) else { return nil }
         if let m = out.decision?.match, offer?.key == m.key { offer?.proposal.match = m }
@@ -142,10 +132,8 @@ nonisolated struct RideWatch: Sendable {
 
     mutating func looked(_ got: (trips: [NearTrip], crowded: Bool, missing: Int)?, now: Double, id: Int? = nil) {
         guard send(Event(kind: "looked", id: id ?? lookID, ok: got != nil), now: now)?.accepted == true else { return }
-        near = (got?.trips ?? []).compactMap { source in
-            OnboardModel.candidate(source.trip).map { ($0, source) }
-        }
-        crowded = got.map { $0.crowded || $0.missing > 0 || near.count != $0.trips.count } ?? false
+        near = (got?.trips ?? []).map { (OnboardModel.candidate($0.trip), $0) }
+        crowded = got.map { $0.crowded || $0.missing > 0 } ?? false
     }
 
     /// Returns the effect of a refreshed acceptance. A stale completion has no effect.
@@ -219,7 +207,6 @@ nonisolated struct RideWatch: Sendable {
             guard line.points.count > 1, stops.count > 1 else { return nil }
             return RideCandidate(
                 key: "\(r.legs[0].tripID)|\(r.legs[0].serviceDate)",
-                line: r.line.label,
                 planned: true,
                 live: r.live.contains { LiveText.isLive($0.trip?.liveInfo) },
                 path: line,

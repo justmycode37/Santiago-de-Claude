@@ -51,7 +51,7 @@ struct TripReplay {
     }
 
     static let nearEnd = 12.0
-    private static let otherS = 15.0, looksS = 5.0, frame = 0.25
+    private static let looksS = 5.0, frame = 0.25
 
     /// The stations' models, by their key.
     var models: [String: Station3D.Model] = [:]
@@ -63,10 +63,10 @@ struct TripReplay {
 
     private(set) var moments: [Moment] = [], notices: [Notice] = []
 
-    private var m: Traveller?, plan: Plan?, tracker = OwnTracker(), said = OwnTimes(), reminders = TripReminders(),
+    private var m: Traveller?, plan: Plan?, tracker = OwnTracker(), reminders = TripReminders(),
                 feel = TripFeel(), map = RideLog.Stands(), wasShown: [String: (seq: Int, share: Double)] = [:]
     private var known: [String: Kante_V1_Trip] = [:], booked: [String: (n: TripNotice, at: Double)] = [:]
-    private var correctedAt = -Double.infinity, saidTimes: [Int: Double] = [:], plannedBy: String?,
+    private var correctedAt = -Double.infinity, plannedBy: String?,
                 hops: [VehicleHop] = []
     private var polledAt = -Double.infinity, arrivedAt: Double?, isOver = false, isHidden = false
     private var fix: LiveFix?, fixes: [LiveFix] = [], glide: FollowGlide?, noted: (
@@ -114,7 +114,7 @@ struct TripReplay {
             for s in asked.shown { wasShown[s.id] = (s.seq, s.share) }
             let near = hops, id = plannedBy, was = wasShown, map = map
             wasShown = [:]
-            let dot = ReplayApp.place(tracker, t) ?? place(t)
+            let dot = asked.dot ?? ReplayApp.place(tracker, t) ?? place(t)
             ReplayApp.take(&tracker, f, stands: { id, _, _, stop in map.at(id, stop) }, shown: { v in
                 // (where the map had it by its times, which are drawn)
                 was[v] ?? (v == id ? near.last { $0.dep <= t }.map { (
@@ -153,7 +153,7 @@ struct TripReplay {
         case .stop:
             m = nil
             book(reminders.stop(), t)
-            planVehicle(nil, t)
+            planVehicle(isOver: true, t)
         }
     }
 
@@ -203,13 +203,13 @@ struct TripReplay {
     // MARK: TrackingStore.update
 
     private mutating func correctTimes(_ t: Double, all: Bool = false) {
-        guard all || t - correctedAt >= Self.looksS, let id = tracker.ride?.id else { return }
-        _ = tracker.show(at: t)
-        let times = said.take(tracker.times(at: t), of: id), isSeen = tracker.ride?.isSeen(t) == true
+        let id = tracker.ride?.id
+        guard id != nil || m!.f.trip.hasOwnTimes, all || t - correctedAt >= Self.looksS else { return }
+        if id != nil { _ = tracker.show(at: t) }
+        let times = id == nil ? [] : tracker.times(at: t, steady: true), isSeen = tracker.ride?.isSeen(t) == true
         if !all {
             correctedAt = t
-            guard times.contains(where: { abs((saidTimes[$0.seq] ?? 0) - $0.arr) >= Self.otherS }) else { return }
-            saidTimes = Dictionary(times.map { ($0.seq, $0.arr) }) { a, _ in a }
+            guard m!.f.trip.isNews(times, of: id) else { return }
         }
         m!.f.correct(isSeen: isSeen, now: t) { $0 == id ? times : [] }
     }
@@ -223,7 +223,7 @@ struct TripReplay {
         if f.isOver(arrivedAt: arrivedAt, askedAt: polledAt, now: t) {
             isOver = true
             book(reminders.stop(), t)
-            return planVehicle(nil, t)
+            return planVehicle(isOver: true, t)
         }
         let g = f.guidance(now: t)
         book(reminders.syncStops(f, wanted: true, now: t), t)
@@ -232,18 +232,16 @@ struct TripReplay {
         if felt.isAlight, let g { book(reminders.alight(f, g, isFelt: !isHidden, now: t), t) }
         book(reminders.changed(f, isHidden: isHidden, wanted: true, now: t), t)
         ring(t)
-        let from = f.progress(now: t)?.i ?? 0
-        planVehicle(f.isLive(now: t) && f.track?.arrived != true ? f.trip.steps.indices
-            .first { $0 >= from && f.trip.steps[$0].kind == .ride } : nil, t)
+        planVehicle(isOver: !f.isLive(now: t) || f.track?.arrived == true, t)
     }
 
-    private mutating func planVehicle(_ step: Int?, _ t: Double) {
-        guard let step, let f = m?.f, let n = f.trip.steps[step].ride, !f.trip.rides[n].cancelled else {
+    private mutating func planVehicle(isOver: Bool, _ t: Double) {
+        guard !isOver, let f = m?.f, let (n, k) = f.ownRide(tracker.ride?.id, now: t) else {
             if plannedBy != nil { (plannedBy, hops) = (nil, []); tracker.plan(nil) }
             return
         }
-        let r = f.trip.rides[n], k = TripVehicle.leg(of: r, now: t), trip = r.live[k].told
-        guard let p = OwnPlan(r, trip: trip, now: t) else { return }
+        let r = f.trip.rides[n], trip = r.live[k].told
+        guard let p = OwnPlan(r, leg: k, trip: trip) else { return }
         let isSame = plannedBy == p.id && zip(hops, p.hops).allSatisfy { $0.dep == $1.dep && $0.arr == $1.arr } && hops
             .count == p
             .hops.count && tracker.plan?.isSure == p.isSure

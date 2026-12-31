@@ -165,14 +165,14 @@ self.addEventListener('message', (e) => {
     offlineTab?: string;
     keepPage?: { url?: string; build?: string };
     mapAccess?: MapSaid;
-    mapAhead?: { shelf: 'place' | 'journey'; address: string };
+    mapAhead?: MapAhead;
     mapOnly?: { shelf: 'place' | 'journey'; addresses: string[] };
   } | null;
   if (!(e.source instanceof WindowClient) || !d) return;
-  const map = d.mapAccess
+  const map: Promise<boolean | 'dear'> | null = d.mapAccess
     ? mapAccess(d.mapAccess)
     : d.mapAhead
-      ? loadAhead(d.mapAhead.shelf === 'place' ? PLACE : JOURNEY, d.mapAhead.address)
+      ? loadAhead(d.mapAhead)
       : d.mapOnly
         ? keepOnly(d.mapOnly.shelf === 'place' ? PLACE : JOURNEY, d.mapOnly.addresses)
         : null;
@@ -341,9 +341,12 @@ async function respondMap(e: FetchEvent, req: Request, s: Store, key: string): P
   bg(e, kept);
   return res;
 }
-/** Loads a tile before the map asks for it. True: it is on that shelf, or the service has no answer that could be. */
-async function loadAhead(on: Store, address: string): Promise<boolean> {
-  const url = tryUrl(address),
+/** One of the files the page wants kept; `again`: the answers after which it is worth another try, `dear`: nothing is to be loaded now. */
+type MapAhead = { shelf: 'place' | 'journey'; address: string; again: number[]; dear: boolean };
+/** Loads a tile before the map asks for it. True: it is on that shelf, or the service has no answer that could be. 'dear': it would have to be loaded. */
+async function loadAhead({ shelf, address, again, dear }: MapAhead): Promise<boolean | 'dear'> {
+  const on = shelf === 'place' ? PLACE : JOURNEY,
+    url = tryUrl(address),
     s = url && storeFor(url),
     since = forgotten;
   if (!url || !s || !SEEN.has(s)) return false;
@@ -353,9 +356,10 @@ async function loadAhead(on: Store, address: string): Promise<boolean> {
   const shelves = [on, ...shelvesOf(s, said)];
   let found = await findTile(shelves, key);
   if (!found) {
+    if (dear) return 'dear';
     const { res, kept } = await loadTile(key, on, since, () => fetchTile(url.href));
     await kept;
-    if (res.status >= 500 || res.status === 429) return false;
+    if (again.includes(res.status)) return false;
     if (!res.ok && !said.nothing.includes(res.status)) return true;
     found = await findTile(shelves, key);
   }

@@ -1,7 +1,8 @@
 //! How the vehicles of a kind speed up, brake (m/s²) and run (m/s), and how long they stand at a stop at least (s): what the engine reckons with (docs/live.md).
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     Rail,
@@ -13,6 +14,7 @@ pub enum Mode {
     Funicular,
     Cableway,
     Lift,
+    Rack,
     #[default]
     #[serde(other)]
     Other,
@@ -30,7 +32,7 @@ impl Mode {
 
 /// How one moves on a hop: speeding up at `accel` to `cruise`, running at it, braking at `brake` into the stop; `len_m`: the hop's length on its way.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HopMotion {
     pub accel: f64,

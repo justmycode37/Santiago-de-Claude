@@ -41,7 +41,7 @@
                         v.hop.mode == .rail && !v.hop.standing && v.hop.way?.path != nil && now > v.hop.dep + 60 && v
                             .hop
                             .arr - now > 60 && LiveGeo.distM(
-                                VehicleMotion.position(v.hop, at: now - late, paths: live.layout.bodies.paths),
+                                live.layout.bodies.position(v.hop, at: now - late),
                                 place
                             ) < 4000
                     }
@@ -68,8 +68,9 @@
             guard let tracking = LiveScenes.tracking, let live = await vehicles(), let t = tracking.trip,
                   let st = t.steps.first(where: { $0.kind == .ride }), let t0 = st.t0, let t1 = st.t1 else { return }
             EngineClock.ahead += t0 + (t1 - t0) * share - tracking.now
-            guard let p = OwnPlan(t.rides[st.ride!], trip: nil, now: tracking.now) else { return }
-            var way = OwnWay(mode: p.line.mode)
+            let on = t.rides[st.ride!]
+            guard let p = OwnPlan(on, leg: TripVehicle.leg(of: on, now: tracking.now), trip: nil) else { return }
+            let way = OwnWay(mode: p.line.mode)
             way.take(OwnPlan.alone(await TrackWays.app.lay(OwnPlan.linked(p.hops))))
             say("on \(p.id)")
             if args.count > 2, let zoom = Double(args[2]) {
@@ -144,11 +145,7 @@
                     heading: course
                 )
                 if n % 3 == 0 {
-                    let own = live.own, drawn = live.layout.shown[id].map { VehicleMotion.point(
-                        $0.hop,
-                        share: $0.f,
-                        paths: live.layout.bodies.paths
-                    ) }
+                    let own = live.own, drawn = live.layout.mark(id)?.coordinate
                     let real = way.timed(at: now - late).flatMap { way.point(at: $0) }, dot = own.place(),
                         sits = way.timed(at: now - late).flatMap { way.point(at: $0 + seat) }
                     func off(_ a: CLLocationCoordinate2D?, _ b: CLLocationCoordinate2D?) -> String {
@@ -168,7 +165,7 @@
 
     private extension OwnWay {
         static func of(_ hop: VehicleHop) -> OwnWay {
-            var way = OwnWay(mode: hop.mode)
+            let way = OwnWay(mode: hop.mode)
             way.take(hop)
             return way
         }

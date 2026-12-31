@@ -14,6 +14,19 @@ pub struct Place {
     pub lon: f64,
 }
 
+#[cfg(feature = "bindings")]
+impl schemars::JsonSchema for Place {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Place".into()
+    }
+    fn inline_schema() -> bool {
+        true
+    }
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        Vec::<f64>::json_schema(generator)
+    }
+}
+
 impl From<[f64; 2]> for Place {
     fn from([lat, lon]: [f64; 2]) -> Self {
         Self { lat, lon }
@@ -150,9 +163,14 @@ impl Line {
 
 /// The precision of a vehicle's way between two stops: Google's encoded polyline, latitude first, in 1e-5 degrees.
 const PRECISION: f64 = 1e5;
+/// The same for a line that was measured: a centimetre.
+pub const FINE: f64 = 1e7;
 
 /// What cannot be read ends it: a path that is none is a short one.
 pub fn decode(path: &str) -> Vec<Place> {
+    decode_at(path, PRECISION)
+}
+pub fn decode_at(path: &str, precision: f64) -> Vec<Place> {
     let mut bytes = path.bytes();
     let mut next = || {
         let (mut value, mut shift) = (0_i64, 0);
@@ -171,12 +189,15 @@ pub fn decode(path: &str) -> Vec<Place> {
     let (mut lat, mut lon, mut out) = (0_i64, 0_i64, Vec::new());
     while let Some((a, b)) = next().and_then(|a| Some((a, next()?))) {
         (lat, lon) = (lat.wrapping_add(a), lon.wrapping_add(b));
-        out.push(Place { lat: lat as f64 / PRECISION, lon: lon as f64 / PRECISION });
+        out.push(Place { lat: lat as f64 / precision, lon: lon as f64 / precision });
     }
     out
 }
 
 pub fn encode(points: &[Place]) -> String {
+    encode_at(points, PRECISION)
+}
+pub fn encode_at(points: &[Place], precision: f64) -> String {
     let (mut out, mut was) = (String::new(), (0_i64, 0_i64));
     let mut put = |v: i64| {
         let mut r = if v < 0 { !(v << 1) } else { v << 1 };
@@ -187,7 +208,7 @@ pub fn encode(points: &[Place]) -> String {
         out.push(char::from(r as u8 + 63));
     };
     for p in points {
-        let to = ((p.lat * PRECISION).round() as i64, (p.lon * PRECISION).round() as i64);
+        let to = ((p.lat * precision).round() as i64, (p.lon * precision).round() as i64);
         put(to.0.saturating_sub(was.0));
         put(to.1.saturating_sub(was.1));
         was = to;

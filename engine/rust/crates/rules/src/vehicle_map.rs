@@ -1,16 +1,16 @@
-//! Display, placement and interpolation of public vehicles on a map.
-mod body;
+//! Display, placement and interpolation of public vehicles on a map (`fleet`), and the parts of it that other views use.
+pub(super) mod body;
 mod contact;
+mod fleet;
 mod interpolate;
-mod run;
+pub(super) mod run;
 mod traffic;
 mod visibility;
 use crate::geo::{dist_km, dist_m, Place};
 use crate::own::motion::{way_share, HopMotion};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-#[derive(Deserialize)]
-pub struct Phase {
+struct Phase {
     standing: bool,
     now: f64,
     arr: f64,
@@ -31,65 +31,50 @@ impl Phase {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Question {
-    Reach(Vec<body::Reach>),
-    Missed(visibility::Missed),
-    Rank(visibility::Rank),
-    Delay(visibility::Delay),
+    Fleet(fleet::Question),
+    /// One by itself: a preview, or where one would be by now.
+    Once(fleet::Once),
+    Cover(fleet::Cover),
     Glide(interpolate::Glide),
     TripPoint(interpolate::TripPoint),
-    Forecast(interpolate::Forecast),
-    Viewport(visibility::Viewport),
     Repaint(visibility::Repaint),
     Seat(body::Seat),
     Adjust(body::Adjust),
     Deck(body::Deck),
     Camera(body::Camera),
-    Phase(Vec<Phase>),
     Run(run::Query),
-    Arrange(traffic::Arrangement),
     Meeting([contact::Track; 2]),
     Close(Vec<contact::Track>),
     Register(body::Register),
-    Bodies(Vec<body::Request>),
-    Points(Vec<body::Plan>),
-    Inset(body::Plan),
     Rope([f64; 7]),
-    Display(Vec<Frame>),
     Sample(Schedule),
-    Fade(Vec<Fade>),
-    Nearby { at: Place, known: bool, vehicles: Vec<Vehicle> },
+    Nearby {
+        at: Place,
+        known: bool,
+        vehicles: Vec<Vehicle>,
+    },
 }
 
 impl Question {
     pub fn answer(self) -> Value {
         match self {
-            Self::Missed(q) => crate::json(q.kept()),
-            Self::Delay(q) => crate::json(q.ms()),
+            Self::Fleet(q) => q.answer(),
+            Self::Once(q) => q.answer(),
+            Self::Cover(q) => q.ask(),
             Self::Glide(q) => crate::json(q.next()),
             Self::TripPoint(q) => crate::json(q.at()),
-            Self::Forecast(q) => crate::json(q.at()),
-            Self::Rank(q) => crate::json(q.order()),
-            Self::Viewport(q) => crate::json(q.sight()),
             Self::Repaint(q) => crate::json(q.due()),
-            Self::Reach(rows) => crate::json(rows.iter().map(body::Reach::metres).collect::<Vec<_>>()),
             Self::Adjust(q) => q.answer(),
             Self::Deck(q) => q.answer(),
             Self::Camera(q) => crate::json(q.at()),
             Self::Seat(s) => crate::json(s.at()),
             Self::Run(q) => q.answer(),
-            Self::Phase(rows) => crate::json(rows.iter().map(Phase::phase).collect::<Vec<_>>()),
-            Self::Arrange(batch) => batch.answer(),
             Self::Meeting(rows) => contact::Track::meeting(rows),
             Self::Close(rows) => contact::Track::close(rows),
             Self::Register(line) => line.open(),
-            Self::Bodies(rows) => crate::json(rows.iter().map(body::Request::body).collect::<Vec<_>>()),
-            Self::Points(rows) => crate::json(rows.iter().map(body::Plan::point).collect::<Vec<_>>()),
-            Self::Inset(plan) => crate::json(plan.inset()),
             Self::Rope([f, a, b, x, y, z, t]) => crate::json(body::rope(f, a, b, Some([x, y, z, t]))),
             Self::Nearby { at, known, vehicles } => nearby(at, known, &vehicles),
-            Self::Display(rows) => crate::json(rows.iter().map(|row| row.step(true)).collect::<Vec<_>>()),
             Self::Sample(s) => crate::json([s.fraction(s.now), s.share(s.now), s.rate()]),
-            Self::Fade(rows) => crate::json(rows.iter().map(Fade::step).collect::<Vec<_>>()),
         }
     }
 }
@@ -170,7 +155,6 @@ impl Schedule {
     }
 }
 
-#[derive(Deserialize)]
 struct Hop {
     from: Place,
     to: Place,
@@ -211,7 +195,6 @@ impl Hop {
     }
 }
 
-#[derive(Deserialize)]
 struct Previous {
     f: f64,
     speed: f64,
@@ -220,7 +203,6 @@ struct Previous {
 }
 
 /// Start and end fractions of the whole way, and metres of path actually sent.
-#[derive(Deserialize)]
 struct Span(f64, f64, f64);
 
 impl Span {
@@ -243,7 +225,6 @@ impl Span {
     }
 }
 
-#[derive(Deserialize)]
 struct Replacement {
     old: Span,
     new: Span,
@@ -294,8 +275,7 @@ impl Replacement {
     }
 }
 
-#[derive(Deserialize)]
-pub struct Frame {
+struct Frame {
     hop: Hop,
     time: Schedule,
     dt: f64,
@@ -305,8 +285,7 @@ pub struct Frame {
     replacement: Option<Replacement>,
 }
 
-#[derive(Clone, Copy, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, PartialEq)]
 enum Source {
     Answer,
     Previous,
@@ -314,15 +293,12 @@ enum Source {
     Adjacent,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "lowercase")]
 enum Rear {
     None,
     Keep,
     Arrival,
 }
 
-#[derive(Serialize)]
 struct Step {
     source: Source,
     rear: Rear,
@@ -457,8 +433,7 @@ impl Frame {
     }
 }
 
-#[derive(Deserialize)]
-pub struct Fade {
+struct Fade {
     was: Place,
     at: Place,
     jump: bool,
@@ -467,7 +442,6 @@ pub struct Fade {
     stay: Frame,
 }
 
-#[derive(Serialize)]
 struct Transition {
     change: Option<f64>,
     switch: bool,
@@ -549,86 +523,8 @@ mod tests {
         assert_eq!(rank(false)["pick"], 4);
     }
 
-    fn row(now: f64) -> Value {
-        json!({"hop":{"from":[47,7],"to":[47,7.01],"seq":2,"len":1000,"duration":100},
-               "time":{"now":now,"dep":0,"arr":100},"dt":0.5,"rail":false,"snap":false})
-    }
-
-    #[test]
-    fn compact_android_rows_and_named_rows_can_mix_without_sharing_state() {
-        let mut late = row(10.0);
-        late["previous"] = json!({"f":0.5,"speed":10});
-        let mut reduced = late.clone();
-        reduced["snap"] = json!(true);
-        let compact = json!([
-            [[47, 7], [47, 7.01], 2, 1000, 100],
-            [10, 0, 100, null, null, null],
-            0.5,
-            false,
-            false,
-            [0.5, 10, null],
-            null
-        ]);
-        let out = ask(json!({"display":[late,compact,reduced,row(50.0)]}));
-        assert_eq!(out[0], out[1]);
-        assert_eq!(out[0]["source"], "previous");
-        assert_eq!(out[0]["speed"], 9.0);
-        assert_eq!(out[0]["f"], 0.5045);
-        assert_eq!(out[2]["f"], 0.1);
-        assert_eq!(out[2]["moving"], false);
-        assert_eq!(out[3]["f"], 0.5);
-        assert_eq!(out[3]["source"], "answer");
-    }
-
-    #[test]
-    fn finish_the_arrival_before_turning_and_keep_the_incoming_track() {
-        let mut next = row(2.0);
-        next["previous"] = json!({"hop":[[47,6.99],[47,7],1,1000,100],"f":0.999,"speed":6});
-        let into = ask(json!({"display":[next]}));
-        assert_eq!(into[0]["source"], "previous");
-        assert_eq!(into[0]["f"], 1.0);
-        assert_eq!(into[0]["speed"], 0.0);
-        assert_eq!(into[0]["moving"], true);
-        next["previous"]["f"] = json!(1.0);
-        next["previous"]["speed"] = json!(0.0);
-        let away = ask(json!({"display":[next]}));
-        assert_eq!(away[0]["rear"], "arrival");
-        assert_eq!(away[0]["speed"], 1.0);
-        assert_eq!(away[0]["f"], 0.0005);
-    }
-
-    #[test]
-    fn another_platform_is_the_same_hop_but_only_change_before_the_approach() {
-        let mut train = row(80.0);
-        train["rail"] = json!(true);
-        train["hop"]["len"] = json!(10000);
-        train["previous"] = json!({"hop":[[47,7],[47,7.0101],2,10000,100],"f":0.79,"speed":10});
-        train["replacement"] = json!([[0, 1, 10000], [0, 1, 10000], false, true, false, null]);
-        let mut early = train.clone();
-        early["previous"]["f"] = json!(0.76);
-        let mut clipped = early.clone();
-        clipped["replacement"][1] = json!([0.3, 0.78, 4800]);
-        let out = ask(json!({"display":[train,early,clipped]}));
-        assert_eq!(out[0]["source"], "adjacent");
-        assert_eq!(out[1]["source"], "answer");
-        assert_eq!(out[2]["source"], "adjacent");
-        assert_eq!(out[1]["check"], 0.76);
-    }
-
-    #[test]
-    fn a_long_jump_fades_out_before_switching_and_does_not_drag_the_camera() {
-        let mut r = row(95.0);
-        r["previous"] = json!({"f":0.1,"speed":8});
-        let step = ask(json!({"display":[r]}));
-        assert_eq!(step[0]["check"], 0.95);
-        let fade = |change: Value| json!({"was":[47,7],"at":[47,7.01],"jump":true,"change":change,"stay":r});
-        let out = ask(json!({"fade":[fade(Value::Null),fade(json!(0.2))]}));
-        assert_eq!(out[0]["change"], 0.0);
-        assert!(out[0]["stay"][0].as_f64().unwrap() < 0.11);
-        assert_eq!(out[1]["switch"], true);
-        assert_eq!(out[1]["pan"], false);
-        r["dt"] = json!(9);
-        assert!(ask(json!({"display":[r]}))[0]["check"].is_null());
+    fn body(q: Value) -> Value {
+        crate::json(serde_json::from_value::<super::body::Request>(q).unwrap().body())
     }
     fn way(points: [[f64; 2]; 2]) -> Value {
         let r = ask(json!({"register":{"points":points}}));
@@ -636,14 +532,12 @@ mod tests {
     }
 
     #[test]
-    fn phase_and_station_geometry_are_continuous_at_departure() {
-        let row = |now| json!({"now":now,"arr":110,"standing":false,"onward":115});
-        assert_eq!(ask(json!({"phase":[row(109),row(110),row(115)]})), json!([0, 1, 2]));
+    fn station_geometry_is_continuous_at_departure() {
         let north = way([[46., 7.], [46.01, 7.]]);
         let east = way([[46.01, 7.], [46.01, 7.02]]);
         let mut plan = json!({"mode":1,"from":[46.01,7.],"to":[46.01,7.],"behind":north,"ahead":east,
             "len":41.,"parts":[20.,20.],"gap":1.});
-        let sample = |plan: &Value| ask(json!({"bodies":[{"plan":plan}]}))[0].clone();
+        let sample = |plan: &Value| body(json!({"plan":plan}));
         let dwell = sample(&plan);
         assert_eq!(dwell["middle"], json!([46.01, 7.]));
         assert!(dwell["joints"][0][1].as_f64().unwrap() > 7.);
@@ -670,7 +564,7 @@ mod tests {
         w["end"] = json!(0.75);
         let mut p = json!({"mode":1,"from":[46.,7.],"to":[46.01,7.],"way":w,"len":40.,"f":0.8});
         p["parts"] = json!([10., 10., 10., 10.]);
-        let b = |p: &Value| ask(json!({"bodies":[{"plan":p,"cut":[10.,20.]}]}))[0].clone();
+        let b = |p: &Value| body(json!({"plan":p,"cut":[10.,20.]}));
         assert_eq!(b(&p)["middle"], p["to"]);
         assert_eq!(b(&p)["seen"], json!([1, 3]));
         p["way"]["start"] = json!(0.);
@@ -682,72 +576,13 @@ mod tests {
     }
 
     #[test]
-    fn three_trams_queue_in_departure_order_and_respect_levels() {
-        let back = way([[46., 6.99], [46., 7.]]);
-        let next = way([[46., 7.], [46., 7.01]]);
-        let tram = |id: &str, dep| {
-            json!({"id":id,"dep":dep,"speed":0.,"width":2.3,"at":[46.,7.],
-            "plan":{"mode":2,"from":[46.,7.],"to":[46.,7.],"behind":back,"ahead":next,"len":40.,"parts":[20.,20.]}})
-        };
-        let mut batch = json!({"clock":0.,"items":[tram("a",30),tram("b",60),tram("c",90)],"clearance":2.,"draw":true});
-        let arrange = |q: &Value| ask(json!({"arrange":q}));
-        let placed = arrange(&batch);
-        for i in 0..3 {
-            assert!((placed["rows"][i]["back"].as_f64().unwrap() - 42. * i as f64).abs() < 0.2, "{placed}");
-        }
-        batch["items"].as_array_mut().unwrap().pop();
-        batch["check"] = json!(true);
-        assert_eq!(arrange(&batch)["checks"][0][0]["i"], 0);
-        batch["levels"] = json!([[{"under":false,"sea":410.},{"under":false,"sea":420.}]]);
-        assert_eq!(arrange(&batch)["rows"][1]["back"], 0.);
-        batch["check"] = json!(false);
-        batch["items"][1]["own"] = json!(true);
-        let own = arrange(&batch);
-        assert_eq!(own["rows"][1]["back"], 0.);
-        assert!(own["rows"][0]["back"].as_f64().unwrap() > 41.);
-    }
-
-    #[test]
-    fn grace_order_and_viewport_are_stable_across_refreshes() {
-        assert_eq!(
-            ask(json!({"missed":{"limit":2,"present":["a"],"previous":[
-                {"id":"a","missed":0},{"id":"b","missed":1},{"id":"c","missed":2},
-                {"id":"d","missed":1,"remaining":0},{"id":null,"missed":0}
-            ]}})),
-            json!([[1, 2]])
-        );
-        let candidate = |id: &str, north: f64, retained: bool| json!({"id":id,"at":[north,7.],"retained":retained});
-        assert_eq!(
-            ask(json!({"rank":{"limit":3,"at":[46.,7.],"selected":"z","journey":["j"],"rows":[
-                candidate("a",46.,false),candidate("b",46.,true),candidate("j",46.02,false),
-                candidate("z",48.,false),candidate("b",46.,true)
-            ]}})),
-            json!([3, 2, 1])
-        );
-        assert_eq!(
-            ask(json!({"rank":{"limit":3,"at":[46.,7.],"rows":[
-                {"at":[46.02,7.]},{"at":[48.,7.],"priority":true},{"at":[46.,7.]},
-                {"at":[46.1,7.],"priority":true}
-            ]}})),
-            json!([1, 3, 2])
-        );
-        assert_eq!(
-            ask(json!({"viewport":{"bounds":[46.,7.,46.01,7.01],"rows":[
-                [[46.,7.],0,false],[[46.012,7.],0,false],[[46.012,7.],100,false],
-                [[46.2,7.],0,false],[[46.2,7.],0,true]
-            ]}})),
-            json!([2, 1, 2, 0, 2])
-        );
-    }
-
-    #[test]
     fn replacement_projects_equal_distance_from_either_end() {
         let path = way([[46., 7.], [46.02, 7.]]);
         let alignment = |lat: f64| {
-            let model: Replacement = serde_json::from_value(json!({"old":[0,1,1000],"new":[0,1,2000],"force":true,
-                "from":true,"to":true,"alignment":[[lat,7.],{"way":path}]}))
-            .unwrap();
-            model.align(0.5)
+            let plan = serde_json::from_value(json!({"way":path})).unwrap();
+            let alignment = Some(([lat, 7.].into(), plan));
+            let (old, new) = (Span(0., 1., 1000.), Span(0., 1., 2000.));
+            Replacement { old, new, force: true, from: true, to: true, alignment }.align(0.5)
         };
         assert_eq!(alignment(46.005), 0.25);
         assert_eq!(alignment(46.01), 0.5);
@@ -761,7 +596,7 @@ mod tests {
         assert!((raw[2].as_f64().unwrap() - length).abs() < 1e-7);
         let p = json!({"raw":true,"mode":1,"from":points[0],"to":points[2],"way":{"start":0,"end":1,"id":raw[0]},
             "f":0.5,"len":51.,"gap":1.,"parts":[25.,25.]});
-        let body = ask(json!({"bodies":[{"plan":p}]}))[0].clone();
+        let body = body(json!({"plan":p}));
         assert_eq!(body["trim"], json!([[0., 0.5], [0.5, 0.]]));
         assert_eq!(body["anchor"], body["joints"][1]);
         let lat = 46. + length / 2. / 111195.;
@@ -780,7 +615,7 @@ mod tests {
         let outgoing = way([[46.94799, 7.43819], [46.951, 7.437]]);
         let plan = json!({"mode":1,"raw":true,"from":stop,"to":stop,"behind":incoming,"ahead":outgoing,
             "parts":vec![25.;12],"gap":0.9,"len":309.9});
-        let body = ask(json!({"bodies":[{"plan":plan}]}))[0].clone();
+        let body = body(json!({"plan":plan}));
         assert_eq!(body["joints"][6], json!(stop));
         assert_eq!(body["anchor"], json!(stop));
         assert!(body["joints"][5][0].as_f64().unwrap() > stop[0]);
@@ -791,7 +626,7 @@ mod tests {
         let line = ask(json!({"register":{"points":[[46.,7.],[46.01,7.]],"cum":[0.,1.]}}));
         let plan = json!({"mode":1,"raw":true,"from":[46.,7.],"to":[46.01,7.],"way":{"id":line[0],"start":0.,"end":1.},
             "parts":[20.],"len":20.,"f":1.});
-        let body = ask(json!({"bodies":[{"plan":plan}]}))[0].clone();
+        let body = body(json!({"plan":plan}));
         assert!((body["joints"][0][0].as_f64().unwrap() - 46.0101).abs() < 1e-12);
     }
 
@@ -809,12 +644,7 @@ mod tests {
     }
 
     #[test]
-    fn forecasts_and_glides_share_the_same_clock() {
-        let time = json!({"now":125,"dep":100,"arr":200});
-        assert_eq!(
-            ask(json!({"forecast":{"shown":[0.25,10.],"len":1000,"ahead":5,"standing":false,"time":time}})),
-            json!([false, 0.3])
-        );
+    fn a_glide_never_goes_back_and_a_trip_has_a_place() {
         assert_eq!(ask(json!({"glide":{"shown":0.8,"target":0.1,"rate":0.01,"dt":0.1}})), 0.8);
         assert_eq!(
             ask(json!({"tripPoint":{"state":3,"from":[46.,7.],"to":[47.,7.],"f":0.25,"path":[]}})),

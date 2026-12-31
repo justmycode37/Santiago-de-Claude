@@ -1,5 +1,5 @@
-// The map kept for tunnels and abroad on the web: the page's part (src/app/map-keep.ts) and the service worker's (src/sw/sw.ts) together, with the
-// shared rules as they are. Cache Storage is in memory, the network is the test's own, and waits are 1000 times as short.
+// The map kept for tunnels and abroad on the web: the page's part (src/app/geo-core.ts, map-keep.ts) and the service worker's (src/sw/sw.ts) together, with
+// the shared rules as they are. The browser's position and permission, Cache Storage and the network are the test's own, and waits are 1000 times as short.
 //
 //   node --experimental-test-module-mocks apps/web/tests/test_map_keep.mts
 import {
@@ -53,6 +53,8 @@ const on = (shelf: string) => [...(stores.get(`santiago-map-${shelf}-v1`)?.entri
 const realFetch = fetch;
 let asked: string[] = [],
   status = 200,
+  /** What the service cannot give just now. */
+  broken = '',
   isOnline = true,
   hold: Promise<void> | undefined;
 g.fetch = async (input: string | { url: string }, init?: RequestInit) => {
@@ -66,9 +68,10 @@ g.fetch = async (input: string | { url: string }, init?: RequestInit) => {
     const clone = r.clone.bind(r);
     return Object.defineProperties(r, { ...kind, clone: { value: () => like(clone()) } });
   };
-  return like(new Response(status === 200 ? `tile ${asked.length}` : null, { status }));
+  const code = url === broken ? 503 : status;
+  return like(new Response(code === 200 ? `tile ${asked.length}` : null, { status: code }));
 };
-g.setTimeout = (fn: () => void, ms = 0) => realTimeout(fn, ms / (ms >= 30_000 ? 10 : 1000));
+g.setTimeout = (fn: () => void, ms = 0) => realTimeout(fn, ms / (ms >= 30_000 ? 100 : 1000));
 
 type Listeners = Map<string, (event: unknown) => void>;
 let worker: Listeners = new Map();
@@ -128,54 +131,88 @@ async function until(what: string, check: () => boolean) {
   ok(check(), what);
 }
 
-const nav = { serviceWorker: { controller, ready: Promise.resolve() }, onLine: true, connection: { saveData: false } };
+const connection = Object.assign(new EventTarget(), { saveData: false }),
+  permission = Object.assign(new EventTarget(), { state: 'granted' });
+let watch: ((p: object) => void) | undefined, blocked: ((e: object) => void) | undefined;
+const nav = {
+  userAgent: 'test',
+  serviceWorker: { controller, ready: Promise.resolve() },
+  onLine: true,
+  connection,
+  permissions: { query: async () => permission },
+  geolocation: {
+    getCurrentPosition: () => {},
+    watchPosition: (ok: typeof watch, no: typeof blocked) => (([watch, blocked] = [ok, no]), 1),
+    clearWatch: () => {},
+  },
+};
 Object.defineProperty(globalThis, 'navigator', { value: nav, configurable: true });
 const storage = memStorage();
 g.localStorage = storage;
 const classes = new Set<string>();
-g.document = { body: { classList: fakeClassList(classes) }, baseURI: SCOPE };
+const picture = { there: true, remove: () => (picture.there = false) };
+g.document = {
+  body: { classList: fakeClassList(classes) },
+  baseURI: SCOPE,
+  hidden: false,
+  addEventListener: () => {},
+  documentElement: { dataset: { page: 'map' }, hasAttribute: () => false },
+  getElementById: (id: string) => (id === 'mapPicture' && picture.there ? picture : null),
+};
 let bodyChanged = () => {};
 g.MutationObserver = class {
+  fn: () => void;
   constructor(fn: () => void) {
-    bodyChanged = fn;
+    this.fn = fn;
   }
-  observe() {}
+  observe() {
+    const before = bodyChanged;
+    bodyChanged = () => (before(), this.fn());
+  }
+  disconnect() {}
 };
 const events = new EventTarget();
 g.addEventListener = events.addEventListener.bind(events);
 
-let sayAccess: (a: string) => void = () => {},
-  sayFix: (f: object) => void = () => {};
-fakeModule('geo-core.ts', {
-  onAccess: (fn: typeof sayAccess) => {
-    sayAccess = fn;
-  },
-  onFix: (fn: typeof sayFix) => {
-    sayFix = fn;
-  },
-});
+const early = { requested: true, held: false, restart: () => {} };
+Object.assign(g, { window: { isSecureContext: true, EARLY_GEO: early }, EARLY_GEO: early });
+fakeModule('toast.ts', { showToast: () => {} }, SRC_URL);
 const journey = { steps: [] as object[] };
 fakeModule('state.ts', { journey });
-const keep = await loadMod('map-keep.ts');
+await (await loadMod('rules.ts', SRC_URL)).loadRules();
+const geo = await loadMod('geo-core.ts'),
+  keep = await loadMod('map-keep.ts');
 keep.start();
+geo.startGeoCore();
+/** The browser says that of the permission, at once or when the page asks. */
+const allow = (state: string) => ((permission.state = state), permission.dispatchEvent(new Event('change')));
 
 const TILES = 'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0',
   [BERN, ZURICH] = [`${TILES}/14/8530/5765.pbf`, `${TILES}/14/8580/5737.pbf`];
 const bern: LngLat = [7.4391, 46.9488],
   zurich: LngLat = [8.5403, 47.3779];
-const fix = (ll: LngLat, more = {}) => ({ ll, acc: 5, t: 0, simulated: false, speed: 1, course: null, ...more });
+const pause = (ms = 30) => new Promise((r) => realTimeout(r, ms));
+const fix = ([longitude, latitude]: LngLat) => ({
+  coords: { longitude, latitude, accuracy: 5, speed: 1 },
+  timestamp: Date.now(),
+});
+const LAST = 'lastLocation',
+  PICTURE = 'map-picture';
 
 await testAsync('the map round them is there where it was never seen', async () => {
-  sayAccess('granted');
-  sayFix(fix(zurich, { simulated: true }));
-  sayFix(fix(bern));
+  await until('the page may know the position', () => !!watch && storage.getItem('map-granted-v1') === '1');
+  geo.simulatePosition({ ...fix(zurich), simulated: true });
+  geo.restorePosition();
+  await pause(1);
+  geo.onPosition(fix(bern));
   await until('it is on its way', () => asked.length > 0);
   await still();
   ok(on('place').length > 50 && on('place').length === asked.length, 'it is all there');
   const all = [...asked];
   ok(all.includes(BERN) && all.some((a) => a.includes('.relief.vt/')) && !all.includes(ZURICH), 'both files of a tile');
-  sayFix(fix(bern));
-  await new Promise((r) => realTimeout(r, 30));
+  await pause();
+  geo.onPosition(fix(bern));
+  await pause();
   eq(asked.length, all.length, 'loaded once');
   isOnline = false;
   await restart();
@@ -184,27 +221,111 @@ await testAsync('the map round them is there where it was never seen', async () 
   isOnline = true;
 });
 
-await testAsync('with Data Saver or without a network nothing is loaded ahead', async () => {
+const routeDrawn = () => events.dispatchEvent(new Event('app:route-drawn'));
+const toZurich = { type: 'ride', path: [bern, zurich], depLL: bern, arrLL: zurich };
+await testAsync('with Data Saver nothing is loaded ahead, and all of it once that is off', async () => {
   asked = [];
-  nav.connection.saveData = true;
-  journey.steps = [{ type: 'ride', path: [bern, zurich], depLL: bern, arrLL: zurich }];
+  connection.saveData = true;
+  journey.steps = [toZurich];
   classes.add('following');
   bodyChanged();
-  await new Promise((r) => realTimeout(r, 30));
-  eq([asked.length, on('journey').length], [0, 0]);
-  nav.connection.saveData = false;
+  await pause(60);
+  eq([asked.length, on('journey').includes(ZURICH)], [0, false]);
+  connection.saveData = false;
+  connection.dispatchEvent(new Event('change'));
+  await until('the way to Zürich', () => on('journey').includes(ZURICH) && on('journey').includes(BERN));
+  await still();
+  ok(!asked.includes(BERN), 'what was there round them was not loaded again');
 });
 
-await testAsync('the way of the followed journey is kept, and not that of one looked at', async () => {
-  classes.delete('following');
-  events.dispatchEvent(new Event('app:route-drawn'));
-  await new Promise((r) => realTimeout(r, 30));
+const toBasel: LngLat[] = [bern, [7.5896, 47.5474]];
+await testAsync(
+  'a journey begun without a network is loaded once there is one, without being drawn again',
+  async () => {
+    asked = [];
+    isOnline = nav.onLine = false;
+    journey.steps = [{ type: 'ride', path: toBasel, depLL: toBasel[0], arrLL: toBasel[1] }];
+    routeDrawn();
+    await pause(60);
+    ok(!asked.length && on('journey').includes(ZURICH), 'the last one stays until then');
+    isOnline = nav.onLine = true;
+    events.dispatchEvent(new Event('online'));
+    await until('there', () => asked.length > 10 && !on('journey').includes(ZURICH));
+    await still();
+  },
+);
+
+await testAsync('one tile that fails is tried again by itself, and the others do not wait for it', async () => {
+  asked = [];
+  const line: LngLat[] = [
+    [6.63, 46.516],
+    [6.64, 46.517],
+  ];
+  journey.steps = [{ type: 'walk', lines: [line] }];
+  routeDrawn();
+  await until('its turn', () => asked.length > 0);
+  await still();
+  const first = asked.filter((a) => a.includes('.base.vt/') && a.includes('/14/'));
+  ok(first.length > 1, 'more than one');
+  // (once more, with the one that is asked for first broken)
+  broken = first[0];
+  for (const cache of stores.values()) cache.entries.clear();
+  asked = [];
+  journey.steps = [toZurich];
+  routeDrawn();
+  await pause(1);
+  journey.steps = [{ type: 'walk', lines: [line.slice()] }];
+  routeDrawn();
+  await until('the others are there', () => on('journey').includes(first[1]));
+  ok(!on('journey').includes(broken), 'without the broken one');
+  const again = broken;
+  broken = '';
+  await until('and it is', () => on('journey').includes(again));
+  await still();
+  eq(asked.filter((a) => a === again).length, 2);
+  eq(asked.filter((a) => a === first[1]).length, 1, 'the others are not loaded again');
+});
+
+await testAsync('another way of the same journey is loaded, the same one drawn again is not', async () => {
+  asked = [];
+  const round: LngLat[] = [
+    [6.63, 46.516],
+    [6.66, 46.53],
+  ];
+  journey.steps = [{ type: 'walk', lines: [round] }];
+  routeDrawn();
+  await until('the new way', () => asked.length > 0);
+  await still();
+  asked = [];
+  for (let i = 0; i < 3; i++) routeDrawn();
+  journey.steps = [{ type: 'walk', lines: [round.slice()] }];
+  routeDrawn();
+  await pause(60);
   eq(asked.length, 0);
+});
+
+await testAsync('the way of a journey looked at is not kept, and one not followed any more is given up', async () => {
+  classes.delete('following');
+  bodyChanged();
+  asked = [];
+  journey.steps = [toZurich];
+  routeDrawn();
+  await pause(60);
+  eq(asked.length, 0);
+  isOnline = nav.onLine = false;
   classes.add('following');
   bodyChanged();
-  await until('the way to Zürich', () => on('journey').includes(ZURICH) && on('journey').includes(BERN));
-  await settled();
-  ok(!asked.includes(BERN), 'what was there round them was not loaded again');
+  await pause(60);
+  classes.delete('following');
+  bodyChanged();
+  isOnline = nav.onLine = true;
+  events.dispatchEvent(new Event('online'));
+  await pause(60);
+  eq(asked.length, 0, 'also when it waited for a network');
+  classes.add('following');
+  bodyChanged();
+  await until('followed', () => on('journey').includes(ZURICH) && on('journey').includes(BERN));
+  await still();
 });
 
 await testAsync('without the permission what tells of a place goes, and the journey stays', async () => {
@@ -219,7 +340,11 @@ await testAsync('without the permission what tells of a place goes, and the jour
   });
   const late = get(coming);
   await until('on its way', () => asked.includes(coming));
-  sayAccess('denied');
+  storage.setItem(PICTURE, '{}');
+  eq(JSON.parse(storage.getItem(LAST)!), [7.4391, 46.9488], 'the next start would open there');
+  allow('denied');
+  eq([storage.getItem(LAST), storage.getItem(PICTURE), picture.there], [null, null, false], 'and does not');
+  eq([geo.userLngLat, geo.hereLately()], [null, null]);
   await until('gone', () => !stores.has('santiago-map-place-v1') && !stores.has('santiago-map-vector-v1'));
   go();
   hold = undefined;
@@ -236,17 +361,20 @@ await testAsync('without the permission what tells of a place goes, and the jour
   eq(asked.length, 1);
 });
 
-await testAsync('a permission taken back while the page was closed counts, one never given does not', async () => {
-  sayAccess('here');
-  sayAccess('prompt');
-  await new Promise((r) => realTimeout(r, 30));
+await testAsync('a permission that is asked for again was taken back, one asked for each time was not', async () => {
+  await until('told', () => storage.getItem('map-granted-v1') === null);
+  geo.onPosition(fix(bern)); // (allowed this once)
+  allow('prompt');
+  await pause(60);
   await get(`${TILES}/14/8002/5700.pbf`);
   await settled();
-  eq(on('vector').length, 1, 'asked anew each time: the answer comes');
-  sayAccess('granted');
+  eq([on('vector').length, storage.getItem(LAST) !== null], [1, true], 'asked anew each time: the answer comes');
+  allow('granted');
   await until('noted', () => storage.getItem('map-granted-v1') === '1');
-  sayAccess('prompt');
-  await until('gone', () => !on('vector').length);
+  storage.setItem(PICTURE, '{}');
+  allow('prompt');
+  eq([storage.getItem(LAST), storage.getItem(PICTURE), geo.userLngLat], [null, null, null]);
+  await until('gone', () => !on('vector').length && !on('place').length);
   await until('once', () => storage.getItem('map-granted-v1') === null);
 });
 
@@ -294,9 +422,10 @@ await testAsync('the worker keeps what the shared rules say, where they say', as
 });
 
 await testAsync('the next journey takes the place of the last', async () => {
-  sayAccess('granted');
+  allow('granted');
+  await pause();
   journey.steps = [{ type: 'walk', lines: [[bern, [7.44, 46.95]]] }];
-  events.dispatchEvent(new Event('app:route-drawn'));
+  routeDrawn();
   await until('the last one leaves', () => !on('journey').includes(ZURICH));
   await settled();
   ok(

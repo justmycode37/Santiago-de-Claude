@@ -879,6 +879,7 @@ internal object TimelineWire {
         val shift: Double,
         val t0: Double? = null,
         val t1: Double? = null,
+        val viaLevel: String? = null,
         val viaSpare: Double? = null
     ) {
         companion object { fun read(data: JSONObject) = Time(
@@ -887,6 +888,7 @@ internal object TimelineWire {
             shift = (data.get("shift") as Number).toDouble(),
             t0 = data.get("t0").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
             t1 = data.get("t1").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
+            viaLevel = data.get("viaLevel").takeUnless { it === JSONObject.NULL }?.let { it as String },
             viaSpare = data.get("viaSpare").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() }
         ) }
     }

@@ -186,46 +186,18 @@ class VehicleStepTimingTest {
                 .setLive(LiveState.LIVE_STATE_OBSERVED)
                 .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_OBSERVED))
                 .build()
-        val drawing = VehicleDrawing(listOf(VehicleMotion(standing, 100, receivedAt = nowMs)), nowMs)
+        val fleet = Fleet().told(listOf(standing), 100, nowMs)
 
         // Visible standing vehicle waits for its onward departure in 15 s (not 33 ms).
         val visBox =
             BBox.newBuilder().setSouthWest(atMetres(-300.0, -300.0)).setNorthEast(atMetres(300.0, 300.0)).build()
-        val visStep = drawing.step(visBox, 16.0, null, nowMs, engineNowS)
-        assertFalse(visStep.hasVisibleMoving)
-        val visDelay =
-            vehicleUpdateDelayMs(
-                true,
-                false,
-                visStep.hasAnyActiveVehicles,
-                visStep.hasVisibleVehicles,
-                visStep.hasVisibleMoving,
-                visStep.maxVisibleSpeedMps,
-                2f,
-                visStep.nextStaticEventMs,
-                false,
-            )
-        assertEquals(15_000L, visDelay)
+        fun step(view: BBox) = fleet.step(FleetView(view, 16.0, nowMs, engineNowS, 2f))
+        assertEquals(15_000L, step(visBox))
 
-        // All active vehicles off-screen -> step stops completely (-1L).
+        // All of them off-screen: nothing to do.
         val awayBox =
             BBox.newBuilder().setSouthWest(atMetres(5_000.0, 5_000.0)).setNorthEast(atMetres(5_600.0, 5_600.0)).build()
-        val awayStep = drawing.step(awayBox, 16.0, null, nowMs, engineNowS)
-        assertFalse(awayStep.hasVisibleVehicles)
-        assertTrue(awayStep.hasAnyActiveVehicles)
-        val awayDelay =
-            vehicleUpdateDelayMs(
-                true,
-                false,
-                awayStep.hasAnyActiveVehicles,
-                awayStep.hasVisibleVehicles,
-                awayStep.hasVisibleMoving,
-                awayStep.maxVisibleSpeedMps,
-                2f,
-                awayStep.nextStaticEventMs,
-                false,
-            )
-        assertEquals(-1L, awayDelay)
+        assertEquals(-1L, step(awayBox))
 
         // Standing with no onward departure and already dimmed/past dim window stops once expired.
         val idleOnly =
@@ -239,23 +211,9 @@ class VehicleStepTimingTest {
                 .setLive(LiveState.LIVE_STATE_STALE)
                 .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_STALE))
                 .build()
-        val idleDrawing = VehicleDrawing(listOf(VehicleMotion(idleOnly, 100, receivedAt = nowMs)), nowMs)
-        val idleStep = idleDrawing.step(visBox, 16.0, null, nowMs + VEHICLE_EXPIRE_MS - 1_000L, engineNowS + 119.0)
-        assertFalse(idleStep.hasVisibleMoving)
-        assertEquals(
-            1_000L,
-            vehicleUpdateDelayMs(
-                true,
-                false,
-                idleStep.hasAnyActiveVehicles,
-                idleStep.hasVisibleVehicles,
-                idleStep.hasVisibleMoving,
-                idleStep.maxVisibleSpeedMps,
-                2f,
-                idleStep.nextStaticEventMs,
-                false,
-            ),
-        )
+        val idle = Fleet().told(listOf(idleOnly), 100, nowMs)
+        val late = FleetView(visBox, 16.0, nowMs + VEHICLE_EXPIRE_MS - 1_000L, engineNowS + 119.0, 2f)
+        assertEquals(1_000L, idle.step(late))
     }
 
     @Test
@@ -306,45 +264,26 @@ class VehicleStepTimingTest {
     private fun box(halfM: Double): BBox =
         BBox.newBuilder().setSouthWest(atMetres(-halfM, -halfM)).setNorthEast(atMetres(halfM, halfM)).build()
 
-    private fun stepOf(vehicles: List<Vehicle>, view: BBox, edgeMarginM: Double, open: BBox? = view): VehicleStep =
-        VehicleDrawing(vehicles.map { VehicleMotion(it, 1_000, receivedAt = nowMs) }, nowMs)
-            .step(view, 17.5, null, nowMs, 1_000.0, edgeMarginM = edgeMarginM, openBounds = open)
-
-    private fun delayOf(step: VehicleStep): Long =
-        vehicleUpdateDelayMs(
-            true,
-            false,
-            step.hasAnyActiveVehicles,
-            step.hasVisibleVehicles,
-            step.hasVisibleMoving,
-            step.maxVisibleSpeedMps,
-            4f,
-            step.nextStaticEventMs,
-            false,
-            step.nextArrivalMs,
-        )
+    /** How long the next step may wait, at 4 pixels a metre. */
+    private fun waitOf(vehicles: List<Vehicle>, view: BBox, edgeMarginM: Double, open: BBox? = view): Long =
+        Fleet()
+            .told(vehicles, 1_000, nowMs)
+            .step(FleetView(view, 17.5, nowMs, 1_000.0, 4f, edgeMarginM = edgeMarginM, open = open))
 
     @Test
     fun aTramOutsideTheScreenSetsNoPaceWhileTheCameraRests() {
         val tram = running("out", tram9, centreM = -230.0, speed = 8.0)
         // The camera moves: whatever it may bring into view is kept in motion.
-        val moving = stepOf(listOf(tram), box(100.0), edgeMarginM = -1.0)
-        assertTrue(moving.hasVisibleMoving)
-        assertTrue(delayOf(moving) < 100L)
+        assertTrue(waitOf(listOf(tram), box(100.0), edgeMarginM = -1.0) < 100L)
         // It rests: about 90 m to go for the tram's front, 12 m/s at most.
-        val resting = stepOf(listOf(tram), box(100.0), edgeMarginM = 24.0)
-        assertFalse(resting.hasVisibleMoving)
-        assertTrue("arrival ${resting.nextArrivalMs}", resting.nextArrivalMs in 4_000L..9_000L)
-        assertEquals(MAX_ARRIVAL_WAIT_MS, delayOf(resting))
+        assertEquals(1_000L, waitOf(listOf(tram), box(100.0), edgeMarginM = 24.0))
         // Near the edge it is looked at again before it can get there.
-        val near = stepOf(listOf(running("near", tram9, centreM = -150.0, speed = 8.0)), box(100.0), edgeMarginM = 24.0)
-        assertFalse(near.hasVisibleMoving)
-        assertTrue("delay ${delayOf(near)}", delayOf(near) in MIN_VEHICLE_STEP_MS until MAX_ARRIVAL_WAIT_MS)
+        val near = running("near", tram9, centreM = -150.0, speed = 8.0)
+        val wait = waitOf(listOf(near), box(100.0), edgeMarginM = 24.0)
+        assertTrue("$wait", wait in 100L until 1_000L)
         // Its badge reaches the screen: full pace.
-        assertTrue(
-            stepOf(listOf(running("in", tram9, centreM = -110.0, speed = 8.0)), box(100.0), edgeMarginM = 24.0)
-                .hasVisibleMoving,
-        )
+        val inside = running("in", tram9, centreM = -110.0, speed = 8.0)
+        assertTrue(waitOf(listOf(inside), box(100.0), edgeMarginM = 24.0) < 100L)
     }
 
     @Test
@@ -352,11 +291,8 @@ class VehicleStepTimingTest {
         val s3 = Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("3").setOperator("VBZ").build()
         val slow = running("slow", tram9, centreM = 0.0, speed = 2.0)
         val fast = running("fast", s3, centreM = 0.0, speed = 25.0, northM = 240.0)
-        val moving = stepOf(listOf(slow, fast), box(100.0), edgeMarginM = -1.0)
-        val resting = stepOf(listOf(slow, fast), box(100.0), edgeMarginM = 24.0)
-        assertEquals(25.0, moving.maxVisibleSpeedMps, 2.0)
-        assertEquals(2.0, resting.maxVisibleSpeedMps, 0.5)
-        assertTrue(delayOf(resting) > 3 * delayOf(moving))
+        val moving = waitOf(listOf(slow, fast), box(100.0), edgeMarginM = -1.0)
+        assertTrue(waitOf(listOf(slow, fast), box(100.0), edgeMarginM = 24.0) > 3 * moving)
     }
 
     @Test
@@ -365,25 +301,22 @@ class VehicleStepTimingTest {
         val train = running("ic", ic, centreM = 150.0, speed = 20.0)
         val half = VehicleMotion(train, 1_000, receivedAt = nowMs).body.length / 2
         assertTrue("a train of ${2 * half} m", half > 60)
-        assertTrue(stepOf(listOf(train), box(100.0), edgeMarginM = 0.0).hasVisibleMoving)
+        assertTrue(waitOf(listOf(train), box(100.0), edgeMarginM = 0.0) < 100L)
         val gone = running("ic", ic, centreM = 110.0 + half, speed = 20.0)
-        assertFalse(stepOf(listOf(gone), box(100.0), edgeMarginM = 0.0).hasVisibleMoving)
+        assertTrue(waitOf(listOf(gone), box(100.0), edgeMarginM = 0.0) >= 100L)
     }
 
     @Test
     fun whatMovesUnderASheetIsLookedAtTwiceASecond() {
         val open = BBox.newBuilder().setSouthWest(atMetres(-100.0, 20.0)).setNorthEast(atMetres(100.0, 100.0)).build()
         val under = running("under", tram9, centreM = 0.0, speed = 8.0, northM = -60.0)
-        val without = stepOf(listOf(under), box(100.0), edgeMarginM = 24.0)
-        assertTrue(without.hasVisibleMoving)
-        val covered = stepOf(listOf(under), box(100.0), edgeMarginM = 24.0, open = open)
-        assertFalse(covered.hasVisibleMoving)
-        assertEquals(HIDDEN_STEP_MS, delayOf(covered))
+        assertTrue(waitOf(listOf(under), box(100.0), edgeMarginM = 24.0) < 100L)
+        assertEquals(HIDDEN_STEP_MS, waitOf(listOf(under), box(100.0), edgeMarginM = 24.0, open = open))
         // One above the sheet as well: its pace.
         val above = running("above", tram9, centreM = 0.0, speed = 8.0, northM = 60.0)
-        assertTrue(delayOf(stepOf(listOf(under, above), box(100.0), edgeMarginM = 24.0, open = open)) < 100L)
+        assertTrue(waitOf(listOf(under, above), box(100.0), edgeMarginM = 24.0, open = open) < 100L)
         // The camera moves: no difference.
-        assertTrue(delayOf(stepOf(listOf(under), box(100.0), edgeMarginM = -1.0, open = open)) < 100L)
+        assertTrue(waitOf(listOf(under), box(100.0), edgeMarginM = -1.0, open = open) < 100L)
     }
 
     @Test

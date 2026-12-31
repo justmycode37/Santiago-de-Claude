@@ -549,21 +549,21 @@ const layers: maplibregl.CustomLayerInterface[] = [
   { id: LEVELS, type: 'custom', renderingMode: '3d', render: safely(draw) },
   { id: LEVELS_FRONT, type: 'custom', renderingMode: '3d', render: safely(drawFront) },
 ];
-/** The land's picture is taken before anything stands on it; the level comes after all of that, and before the lines and the vehicles. */
+/** The land's picture is taken before anything stands on it; the level comes after all of that, and before the vehicles (model-layer.ts). */
 function addLayers() {
   if (S.broken || !S.wanted.scene) return;
   try {
     if (!map.style?._loaded) return;
     const order = map.getLayersOrder(),
       has = (id?: string) => (id && order.includes(id) ? id : undefined),
-      first = ['landmarks', 'trees', 'bridges', 'buildings', 'xray', 'vehicles'].flatMap((id) => {
+      first = ['landmarks', 'trees', 'bridges', 'buildings', 'vehicles'].flatMap((id) => {
         const n = order.indexOf(id);
         return n < 0 ? [] : [n];
       });
     const stands = has(order[Math.min(...first)]) ?? overDraped();
     if (!has(LEVELS_LAND)) map.addLayer(layers[0], stands);
     else if (stands && order.indexOf(LEVELS_LAND) > order.indexOf(stands)) map.moveLayer(LEVELS_LAND, stands);
-    const next = has('xray') ?? has('vehicles') ?? overDraped();
+    const next = has('vehicles') ?? overDraped();
     if (!has(LEVELS)) map.addLayer(layers[1], next);
     else {
       const now = order.indexOf(LEVELS),

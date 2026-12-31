@@ -18,6 +18,14 @@ fn trip(key: &str, start: i32) -> Value {
         {"seq":9,"km":2,"arr":start+220,"dep":null}]})
 }
 
+// The same one as the engine answers it, straight from stop to stop.
+fn whole(key: &str, start: i32) -> Value {
+    json!({"key": key, "live": true, "trip": {"line": "12", "calls": [
+        {"seq":3,"station":"x","ll":point(0.),"dep":start},
+        {"seq":5,"station":"y","ll":point(600.),"arr":start+60,"dep":start+80},
+        {"seq":9,"station":"z","ll":point(2000.),"arr":start+220}]}})
+}
+
 fn fix(s: i32, m: f64) -> Value {
     json!({"ll":point(m),"acc":10,"t":s*1000})
 }
@@ -343,13 +351,16 @@ fn ranking_by_heading_then_destination_and_coarse_fix_when_stationary() {
 #[derive(Default)]
 struct Watch(Value);
 impl Watch {
-    fn send(&mut self, t: i32, mut event: Value) -> Value {
+    fn send(&mut self, t: i32, event: Value) -> Value {
+        self.send_with(t, event, &trip("a", 0))
+    }
+    fn send_with(&mut self, t: i32, mut event: Value, found: &Value) -> Value {
         event["state"] = self.0.clone();
         let mut fs = ride();
         for at in (105..=t).step_by(5) {
             fs.push(fix(at, (at - 20) as f64 * 10.))
         }
-        let o = ask(json!({"ask":"watch","watch":event,"now":t*1000,"fixes":fs,"cands":[trip("a",0)]}));
+        let o = ask(json!({"ask":"watch","watch":event,"now":t*1000,"fixes":fs,"cands":[found]}));
         self.0 = o["state"].clone();
         o
     }
@@ -488,13 +499,13 @@ fn a_way_must_arrive_in_time_and_not_turn_straight_back() {
 
 #[test]
 fn another_run_of_the_planned_line_replaces_it_and_plans_on_only_before_the_last_ride() {
-    let run = json!({"key":"a","line":"12","calls":[{"station":"x","seq":3},{"station":"y","seq":5},{"station":"z","seq":9}]});
+    let run = whole("a", 0);
     let mine = json!({"keys":["p"],"exit":9,"line":"12","stations":["x","y","z"]});
     let next = json!({"keys":["q"],"exit":4,"line":"20","stations":["z","w"]});
     let swap = |run: &Value, rides: Value| {
         let mut w = Watch::default();
         (100..=120).step_by(5).find_map(|t| {
-            let out = w.send(t, json!({"kind":"observe","active":true,"available":true,"rides":rides,"runs":[run]}));
+            let out = w.send_with(t, json!({"kind":"observe","active":true,"available":true,"rides":rides}), run);
             out["replace"].is_array().then_some(out)
         })
     };
@@ -504,16 +515,27 @@ fn another_run_of_the_planned_line_replaces_it_and_plans_on_only_before_the_last
         assert_eq!(out["taken"], "a");
         assert_eq!(out["plan"].is_number(), plans);
     }
-    let short = json!([{"station":"x","seq":3},{"station":"y","seq":5}]);
-    // They are on it, but it has not come to their first stop yet, or is past their last one.
-    let before = json!([{"station":"x","seq":40},{"station":"y","seq":50},{"station":"z","seq":90}]);
-    let past = json!([{"station":"x","seq":-3},{"station":"y","seq":-2},{"station":"z","seq":-1}]);
-    for (key, value) in
-        [("cancelled", json!(true)), ("line", json!("11")), ("calls", short), ("calls", before), ("calls", past)]
-    {
+    let change = |f: &dyn Fn(&mut Value)| {
         let mut other = run.clone();
-        other[key] = value;
+        f(&mut other["trip"]);
+        other
+    };
+    for other in [
+        change(&|t| t["cancelled"] = json!(true)),
+        change(&|t| t["line"] = json!("11")),
+        change(&|t| t["calls"][2]["station"] = json!("elsewhere")),
+        change(&|t| t["calls"][1]["skipped"] = json!(true)),
+    ] {
         assert!(swap(&other, json!([mine])).is_none(), "{other}");
+    }
+    // They are on it, but it has not come to their first stop yet, or is past their last one.
+    let longer = change(&|t| {
+        t["calls"].as_array_mut().unwrap().push(json!({"seq":12,"station":"e","ll":point(2600.),"arr":290}));
+    });
+    for (stations, is) in [(["y", "z"], true), (["z", "e"], false), (["x", "y"], false)] {
+        let mut ride = mine.clone();
+        ride["stations"] = json!(stations);
+        assert_eq!(swap(&longer, json!([ride])).is_some(), is, "{ride}");
     }
     for stations in [json!(["x"]), json!(["x", "", "z"])] {
         let mut ride = mine.clone();
@@ -523,6 +545,81 @@ fn another_run_of_the_planned_line_replaces_it_and_plans_on_only_before_the_last
     let mut own = mine.clone();
     own["keys"] = json!(["a"]);
     assert!(swap(&run, json!([own])).is_none(), "the planned one itself");
+}
+
+fn encoded(points: &[Point]) -> String {
+    let (mut out, mut was) = (String::new(), [0_i64; 2]);
+    for p in points {
+        for (k, d) in [(1, 0), (0, 1)] {
+            let v = (p[k] * 1e7).round() as i64;
+            let mut n = ((v - was[d]) << 1) ^ ((v - was[d]) >> 63);
+            was[d] = v;
+            while n >= 32 {
+                out.push(char::from((n & 31 | 32) as u8 + 63));
+                n >>= 5;
+            }
+            out.push(char::from(n as u8 + 63));
+        }
+    }
+    out
+}
+
+#[test]
+fn a_whole_trip_is_followed_along_its_way_or_from_stop_to_stop() {
+    let fixes = ride();
+    let on = |t: &Value| detect(&fixes, std::slice::from_ref(t))["decision"].clone();
+    let given = on(&trip("a", 0));
+    let same = |t: &Value| {
+        let d = on(t);
+        assert_eq!(d["kind"], "ride", "{t}");
+        for key in ["boardSeq", "lastSeq", "nextSeq"] {
+            assert_eq!(d["match"][key], given["match"][key], "{key} {t}");
+        }
+        assert!((d["match"]["km"].as_f64().unwrap() - given["match"]["km"].as_f64().unwrap()).abs() < 0.001, "{t}");
+    };
+    same(&whole("a", 0));
+    let mut way = whole("a", 0);
+    way["trip"]["path"] = json!(encoded(&[point(0.), point(300.), point(600.), point(1500.), point(2000.)]));
+    way["trip"]["pathAt"] = json!([0, 2, 4]);
+    same(&way);
+    // Known only where its way does not lead past them.
+    way["trip"]["calls"][1].as_object_mut().unwrap().remove("ll");
+    same(&way);
+    // What a way says of its stops must be so. Else it is none, wherever it leads.
+    way = whole("a", 0);
+    way["trip"]["path"] = json!(encoded(&[[7.5, 47.], [7.5, 47.01], [7.5, 47.02]]));
+    for at in [json!([0, 1, 3]), json!([0, 2, 1]), json!([0, 2]), json!([])] {
+        way["trip"]["pathAt"] = at;
+        same(&way);
+    }
+    way["trip"]["path"] = json!("no path");
+    same(&way);
+    way = whole("a", 0);
+    way["trip"]["calls"][1].as_object_mut().unwrap().remove("ll");
+    assert_eq!(on(&way)["match"]["lastSeq"], 5, "a stop nobody knows the place of is where the one before it is");
+    way = whole("a", 0);
+    way["trip"]["calls"][1]["skipped"] = json!(true);
+    assert_eq!(on(&way)["match"]["lastSeq"], 3);
+}
+
+#[test]
+fn a_trip_nobody_can_be_placed_on_leaves_it_open() {
+    let mut off = whole("off", 0);
+    off["trip"]["cancelled"] = json!(true);
+    let mut lone = whole("lone", 0);
+    lone["trip"]["calls"].as_array_mut().unwrap().truncate(1);
+    let mut nowhere = whole("nowhere", 0);
+    for i in 1..3 {
+        nowhere["trip"]["calls"][i].as_object_mut().unwrap().remove("ll");
+    }
+    let mut planned = trip("p", 0);
+    planned["planned"] = json!(true);
+    for unknown in [off, lone, nowhere] {
+        let d = |cands: &[Value]| detect(&ride(), cands)["decision"]["kind"].clone();
+        assert_eq!(d(&[unknown.clone()]), "unsure", "{unknown}");
+        assert_eq!(d(&[trip("a", 0), unknown.clone()]), "unsure", "{unknown}");
+        assert_eq!(d(&[planned.clone(), unknown]), "planned");
+    }
 }
 
 #[test]
