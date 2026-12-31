@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { rulesWasm } from '../scripts/rules.mts';
 import { rulesNow } from '../src/rules.ts';
+import { FakeCard, FakeMark, mapModule } from './fake-map.mts';
 import { stationFile } from '../src/station-layout-decode.ts';
 import {
   CoverKind,
@@ -126,8 +127,19 @@ const useExportsKey = nodeMajor > 25 || (nodeMajor === 25 && nodeMinor >= 9) || 
 const mockOpts = (exports: Record<string, unknown>) =>
   (useExportsKey ? { exports } : { namedExports: exports }) as Parameters<typeof mock.module>[1];
 
-export const fakeModule = (file: string, exports: Record<string, unknown>, base: URL = APP_URL) =>
+const putModule = (file: string, exports: Record<string, unknown>, base: URL) =>
   mock.module(new URL(file, base).href, mockOpts(exports));
+export function fakeModule(file: string, exports: Record<string, unknown>, base: URL = APP_URL): { restore(): void } {
+  if (new URL(file, base).href !== new URL('map.ts', APP_URL).href) return putModule(file, exports, base);
+  // (what MapLibre still draws asks the map of the same test)
+  const given = mapModule(exports),
+    both = [
+      putModule('map.ts', given, APP_URL),
+      putModule('../map-engine/marks.ts', { Mark: FakeMark, Card: FakeCard }, APP_URL),
+      putModule('overlay.ts', { overlay: given.map, overlayBox: {}, transportSource: nothing, ...exports }, APP_URL),
+    ];
+  return { restore: () => both.forEach((m) => m.restore()) };
+}
 export const fakePkg = (name: string, exports: Record<string, unknown>) => mock.module(name, mockOpts(exports));
 /** They sit in no vehicle: for what is not about that (test_own.mts and test_own_ride.mts are). */
 export function noOwnVehicle() {

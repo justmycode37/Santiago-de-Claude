@@ -457,8 +457,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   }
   let drawnFor = '';
   /** What lies over the add-on's map, and whether its own sheet is open. */
-  const over = (): SportOver =>
-      s.options.length ? 'way' : bodyCls.contains('journey-mode') ? 'journey' : 'nothing',
+  const over = (): SportOver => (s.options.length ? 'way' : bodyCls.contains('journey-mode') ? 'journey' : 'nothing'),
     now = () => `${over()} ${isOpen()}`;
   const step = () => {
     if (drawnFor !== now()) drawArea(), drawSigns(true);
@@ -523,10 +522,9 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
       shown.flatMap(({ aid, a, ways }) => [
         ...a.places.map((p, i) => placeAt(`${aid}/${i}`, p.c, p.n, p.k, strong)),
         ...(strong.names
-          ? [
-              ...ways.filter((w) => w.look !== 'street').map((w) => ({ n: w.name, c: w.line })),
-              ...a.lifts,
-            ].flatMap(({ n, c }) => (n ? [lineName(n, c)] : []))
+          ? [...ways.filter((w) => w.look !== 'street').map((w) => ({ n: w.name, c: w.line })), ...a.lifts].flatMap(
+              ({ n, c }) => (n ? [lineName(n, c)] : []),
+            )
           : []),
       ]),
       (key) => {
@@ -539,9 +537,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     const dark = currentTheme() === 'dark';
     shapes(`${id}-route`, [
       ...s.options.flatMap((r, o) =>
-        r.legs.flatMap((l) =>
-          routeShapes(l.c, l.kind, cfg.routeColour(l, dark), dark, o === s.chosen ? undefined : o),
-        ),
+        r.legs.flatMap((l) => routeShapes(l.c, l.kind, cfg.routeColour(l, dark), dark, o === s.chosen ? undefined : o)),
       ),
       ...(s.options.length && s.dest ? [routeEnd(s.dest.ll, dark)] : []),
     ]);

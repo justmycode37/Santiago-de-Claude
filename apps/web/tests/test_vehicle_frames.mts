@@ -91,8 +91,14 @@ fakePkg('maplibre-gl', {
   },
 });
 fakeModule('map.ts', {
-  engine: { update: (_channel: string, json: string) => void drawn.push(JSON.parse(json)), hit: () => null },
-  map,
+  map: {
+    update: (channel: string, json: string) => channel === 'vehicles' && void drawn.push(JSON.parse(json)),
+    zoom: look.zoom,
+    center: [8, 47],
+    bounds: [7.98, 46.99, 8.02, 47.01],
+    width: 1200,
+  },
+  overlay: map,
   transportSource: () => null,
 });
 fakeModule('platforms.ts', {

@@ -62,8 +62,7 @@ export const areaChip = document.getElementById('areaChip')!,
 export let pins: FieldSearch | null = null;
 const pinsLayer = LAYERS.kind('pins', { close: () => clearPlacePins() });
 const asked = () => searchState.field === 'to' && !journey.dest;
-const origin = (): LngLat =>
-  gpsOn() && userLngLat && map.sees(userLngLat) ? userLngLat : map.center;
+const origin = (): LngLat => (gpsOn() && userLngLat && map.sees(userLngLat) ? userLngLat : map.center);
 const attr = <T extends Element>(el: T, k: string, v: string) => (el.setAttribute(k, v), el);
 const lineName = (
   line: Line | undefined,

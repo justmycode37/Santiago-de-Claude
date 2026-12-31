@@ -943,8 +943,7 @@ export function goToStep(i: number, auto?: boolean, keepCamera?: boolean) {
   }
 }
 export function mapPadding() {
-  if (bodyCls.contains('home-open') && !bodyCls.contains('journey-mode'))
-    return map.room;
+  if (bodyCls.contains('home-open') && !bodyCls.contains('journey-mode')) return map.room;
   const hgt = window.innerHeight,
     top = Math.max(56, topUiBottom()) + 40;
   const covered =
@@ -1218,7 +1217,7 @@ export async function startJourney(
     const choices = new Map([opts.best, opts.shared].map((j) => [j?.id, j]));
     const selected = opening.selected == null ? null : choices.get(opening.selected);
     if (selected) {
-      // its line first: the list and MapLibre's own line take far longer
+      // its line first: the list and the map's own line take far longer
       try {
         previewRoute(buildSteps(selected, r.title));
       } catch (e) {

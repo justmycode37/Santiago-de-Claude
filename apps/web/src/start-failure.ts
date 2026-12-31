@@ -1,5 +1,5 @@
 // What the page says when it cannot start (src/inline/start-guard.ts): the browser is too old to read the page's
-// script, it cannot draw the map (no WebGL 2, which MapLibre needs), or the script (main.ts) did not finish its start-up. Plain data and functions,
+// script, it cannot draw the map (no WebGL 2, which its engine needs), or the script (main.ts) did not finish its start-up. Plain data and functions,
 // so a test can read them (tests/test_start_failure.mts); the guard script does the DOM.
 
 export type Failure = 'outdated' | 'no-webgl' | 'crashed';

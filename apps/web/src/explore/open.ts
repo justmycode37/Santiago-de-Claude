@@ -118,7 +118,16 @@ export async function openArea(sport: 'ski' | 'mtb', id: string, door: LngLat | 
     );
   go('map');
   if (box)
-    map.fly({ ...map.fitting([[box[0], box[1]], [box[2], box[3]]], { free: { top: 90, bottom: 170, left: 24, right: 24 }, nearest: 14 }), pitch: LIES });
+    map.fly({
+      ...map.fitting(
+        [
+          [box[0], box[1]],
+          [box[2], box[3]],
+        ],
+        { free: { top: 90, bottom: 170, left: 24, right: 24 }, nearest: 14 },
+      ),
+      pitch: LIES,
+    });
   else if (door) map.go({ center: door, zoom: 13 }, 500);
 }
 export const openHike = async (id: string) => {

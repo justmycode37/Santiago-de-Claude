@@ -511,11 +511,7 @@ export function updateCards() {
   }
   for (const v of shown) {
     const key = v.coordinates.join(',') + '|' + v.features.map((f) => f.properties.id).join(',');
-    next.set(
-      key,
-      eventMarkers.get(key) ??
-        new Mark(makeVenueCard(v.features), 'foot').show(map, v.coordinates),
-    );
+    next.set(key, eventMarkers.get(key) ?? new Mark(makeVenueCard(v.features), 'foot').show(map, v.coordinates));
     eventMarkers.delete(key);
   }
   eventMarkers.forEach((m) => m.remove());

@@ -36,10 +36,14 @@ test('with the one line changed back, everyone who never chose has the old look,
 });
 const STYLES = {
     __LOOK_SHELL__: '"look-shell-0123456789.css"',
+    __MAP_SCRIPT__: '"kante_map-0123456789.js"',
+    __MAP_WASM__: '"kante_map_bg-0123456789.wasm"',
     __LOOK_PAGES__: '"look-pages-0123456789.css"',
     __LOOK_FIRST__: '["chunks/frame-ABCDEFGH.js"]',
   },
-  FILES = ['look-shell-0123456789.css', 'look-pages-0123456789.css', 'chunks/frame-ABCDEFGH.js'];
+  // (the map's engine is asked for with either look)
+  ENGINE = ['kante_map-0123456789.js', 'kante_map_bg-0123456789.wasm'],
+  FILES = ['look-shell-0123456789.css', 'look-pages-0123456789.css', ...ENGINE, 'chunks/frame-ABCDEFGH.js'];
 const code = inlineScript(true, 'src/inline/look.ts', STYLES);
 function open(
   search: string,
@@ -71,7 +75,7 @@ function open(
 }
 test('src/inline/look.ts: with ?look=old the page is the one before: no attribute, no stylesheet, its own colour', () => {
   const storage = memStorage(),
-    none = { look: undefined, css: [], replaced: [], bar: [] },
+    none = { look: undefined, css: ENGINE, replaced: [], bar: [] },
     there = { look: '13', css: FILES, replaced: [], bar: ['#FFFFFF'] };
   deepEq(open('', storage), there);
   eq(storage.getItem('look'), null, 'nothing is written for who never chose');

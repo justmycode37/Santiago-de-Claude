@@ -505,11 +505,7 @@ export function start() {
     else {
       if (!under) closeBoard();
       const middle = map.spot(map.center);
-      if (hit)
-        map.go(
-          { center: place, zoom: map.zoom + 1, aside: [at.x - middle.x, at.y - middle.y] },
-          350,
-        );
+      if (hit) map.go({ center: place, zoom: map.zoom + 1, aside: [at.x - middle.x, at.y - middle.y] }, 350);
     }
   });
   transitTaps.stop = ({ id, edge }) =>
@@ -520,8 +516,5 @@ export function start() {
       i = PLATFORMS.get(id)?.edges.findIndex((e) => e.key === platformKey(platform)) ?? -1;
     void (i < 0 ? openBoardById(id) : openPlatform({ properties: { id, i } }));
   };
-  SLOTS.onChange(
-    'platform.views',
-    () => !popup.place && platformPopup.isOn && (popup.req++, platformPopup.remove()),
-  );
+  SLOTS.onChange('platform.views', () => !popup.place && platformPopup.isOn && (popup.req++, platformPopup.remove()));
 }

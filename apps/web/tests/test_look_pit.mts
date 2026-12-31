@@ -59,6 +59,13 @@ const flown: unknown[] = [],
     terrain: null,
     on: (what: string, fn: () => void) => void heard.set(what, (heard.get(what) ?? new Set()).add(fn)),
     off: (what: string, fn: () => void) => void heard.get(what)?.delete(fn),
+    get zoom() {
+      return zoom;
+    },
+    get center() {
+      return centre;
+    },
+    hear: (what: string, fn: () => void) => (map.on(what, fn), () => map.off(what, fn)),
     style: { _loaded: true },
     getLayersOrder: () => layers.map((l) => l.id),
     getLayer: (id: string) => layers.find((l) => l.id === id),
@@ -73,7 +80,7 @@ const flown: unknown[] = [],
     getPitch: () => 60,
     getCenter: () => ({ lng: centre[0], lat: centre[1] }),
     getCanvas: () => ({ clientWidth: 400, clientHeight: 800, focus: nothing }),
-    flyTo: (o: { center: LngLat }) => (flown.push(o.center), (centre = o.center)),
+    fly: (o: { center: LngLat }) => (flown.push(o.center), (centre = o.center)),
   };
 let isCalm = false,
   now = 1000;
@@ -263,17 +270,17 @@ await testAsync(
     let at = clock();
     Date.now = () => at;
     places.start(map);
-    await Promise.all([tell('idle'), tell('idle')]);
+    await Promise.all([tell('whole'), tell('whole')]);
     eq(tries, 1);
-    await tell('idle');
+    await tell('whole');
     eq(tries, 1, 'not in the same moment');
     for (let n = 2; n <= 3; n++) {
       at += 60_000;
-      await tell('idle');
+      await tell('whole');
       eq(tries, n);
     }
     at += 60_000;
-    await tell('idle');
+    await tell('whole');
     eq(tries, 3);
     Date.now = clock;
     warned.splice(0);
@@ -291,7 +298,7 @@ await testAsync(
     deepEq(toasts, ['The levels of this station could not be loaded.']);
     const before = warned.splice(0).length;
     assert(before > 0);
-    await tell('idle');
+    await tell('whole');
     await new Promise((r) => setTimeout(r, 5));
     eq(warned.length, 0, 'not at every rest of the map');
     page.dispatchEvent(new Event('online'));

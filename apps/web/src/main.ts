@@ -326,14 +326,14 @@ if (fastNow) {
   frameStarted = true;
   const takenBoot = boot;
   boot = null;
-  // On desktop, start MapLibre canvas creation in parallel with the lightweight real shell (without waiting for app-boot).
+  // On desktop, start the map in parallel with the lightweight real shell (without waiting for app-boot).
   if (isDesktop) void loadMapOnly();
   startFrameFast(takenBoot, () => {
     if (!layersStarted) {
       layersStarted = true;
       LAYERS.start(undefined, LAYERS_OF_OLD);
     }
-    // Load the map canvas first on phones so MapLibre doesn't share 4G bandwidth with app-boot; on desktop overlap both.
+    // Load the map canvas first on phones so its engine doesn't share 4G bandwidth with app-boot; on desktop overlap both.
     const startRest = () => {
       if (!appP) void loadApp();
     };

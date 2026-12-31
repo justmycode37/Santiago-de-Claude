@@ -167,7 +167,12 @@ const drawTrail = (hk: Hike | null) => {
       [16, near],
     ],
     line = hk?.points.map((p): LngLat => [p[0], p[1]]) ?? [],
-    ends = hk ? ([['Start', line[0]], ['End', line.at(-1)!]] as const) : [];
+    ends = hk
+      ? ([
+          ['Start', line[0]],
+          ['End', line.at(-1)!],
+        ] as const)
+      : [];
   shapes(
     'hike',
     hk

@@ -8,7 +8,16 @@ import { MapEngine, NO_ROOM } from '../map-engine/map-engine.ts';
 import { layOver, overlayBox } from './overlay.ts';
 import { CH_BOUNDS, LAST_LOCATION_KEY } from './geo-core.ts';
 import { registerMap } from './app-bridge.ts';
-export { LIES, MOST_ZOOM, LEAST_ZOOM, NO_ROOM, type Point, type Room, type Said, type To } from '../map-engine/map-engine.ts';
+export {
+  LIES,
+  MOST_ZOOM,
+  LEAST_ZOOM,
+  NO_ROOM,
+  type Point,
+  type Room,
+  type Said,
+  type To,
+} from '../map-engine/map-engine.ts';
 export { CH_BOUNDS, LAST_LOCATION_KEY };
 
 const SAVED_LOC = LAST_LOCATION_KEY.get(),

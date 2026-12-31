@@ -98,7 +98,9 @@ export class Card extends Placed {
     this.on(map, map.face.parentElement!);
     this.tell('open');
     this.inner
-      .querySelector<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')
+      .querySelector<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )
       ?.focus({ preventScroll: true });
     return this;
   }

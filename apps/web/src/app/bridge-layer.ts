@@ -6,17 +6,7 @@ import { map as engine } from './map.ts';
 import { overlay as map, transportSource } from './overlay.ts';
 import { overDraped } from './terrain.ts';
 
-import {
-  LIT,
-  RISE_MS,
-  ease,
-  eye,
-  lookNow,
-  mul,
-  program,
-  risen,
-  type Program,
-} from './gl-layer.ts';
+import { LIT, RISE_MS, ease, eye, lookNow, mul, program, risen, type Program } from './gl-layer.ts';
 import { LAYER as BUILDINGS_LAYER } from './scenery.ts';
 import {
   BRIDGE_ZOOM,
@@ -29,7 +19,18 @@ import {
   view3D,
   type View3D,
 } from './vehicle-3d.ts';
-import { EQUATOR_M, M_PER_DEG, kxAt, mercX, mercY, mercatorLngLat, mercatorMetres, tileLat, tileLng, tilesInBox } from '../geo.ts';
+import {
+  EQUATOR_M,
+  M_PER_DEG,
+  kxAt,
+  mercX,
+  mercY,
+  mercatorLngLat,
+  mercatorMetres,
+  tileLat,
+  tileLng,
+  tilesInBox,
+} from '../geo.ts';
 import { aim, bindCut, pixelwise, twin } from './levels/cut.ts';
 import { ROAD_CLASSES } from '../live-lines.ts';
 import {

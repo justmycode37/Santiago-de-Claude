@@ -1,4 +1,4 @@
-// Lightweight interactive Now shell mounted immediately before the full app and MapLibre load.
+// Lightweight interactive Now shell mounted immediately before the full app and the map load.
 // It imports the symbols only, so that main.js runs without waiting for the app's chunks.
 import { drawn, type IconName } from './drawings.ts';
 

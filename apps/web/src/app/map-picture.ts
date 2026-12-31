@@ -53,8 +53,7 @@ export function followPicture(): void {
 /** At the first map drawn, before the vehicles and places are: a picture of it, unless the one kept is as good. */
 export async function keepPicture(theme: string, view: string): Promise<void> {
   const { width: w, height: h, zoom } = map;
-  if (isForgotten() || !plain() || !w || !h || document.body.classList.contains('journey-mode') || !map.covered)
-    return;
+  if (isForgotten() || !plain() || !w || !h || document.body.classList.contains('journey-mode') || !map.covered) return;
   if (w < 700 && document.querySelector<HTMLElement>('.search-wrap')?.dataset.detent !== 'mid') return; // the home sheet moved already: the map opens with it half up
   const centre = map.place({ x: w / 2, y: h / 2 }),
     open = map.spot(map.center),

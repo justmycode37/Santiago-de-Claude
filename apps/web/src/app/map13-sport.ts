@@ -1,7 +1,7 @@
 // The ski and bike add-ons on the map, as the iPhone's SportMapLayer has them: their places are the small white signs of all places, from near and never one
 // over the other; a street of a bike area is there only while the add-on's own sheet is open; and all of it steps back while a journey or a way of its own
 // lies over it.
-import { ink, type Shape, type Sign } from './shapes.ts';
+import { ink, type Shape, type Sign } from './shape.ts';
 export type SportOver = 'nothing' | 'journey' | 'way';
 const PLACES = 13.2,
   NAMED = 14,

@@ -181,7 +181,7 @@ export function start() {
     if (!rulesNow() && !(await loadRules().catch(() => null))) return;
     if (!active()) return pause();
     if (!target && map.moves) return;
-    const ll = target ?? (map.center),
+    const ll = target ?? map.center,
       distance = S.anchor ? distM(S.anchor, ll) : undefined;
     const request = flow.start({ force, distance, timetable: timetable() });
     if (!request) return (draw(), schedule());
@@ -288,12 +288,15 @@ export function start() {
         : undefined;
       homeView.returning = false;
       if (center)
-        map.fly({
-          center,
-          zoom: S.previous?.zoom ?? 15,
-          bearing: S.previous?.bearing ?? 0,
-          pitch: S.previous?.pitch ?? LIES,
-        }, 550);
+        map.fly(
+          {
+            center,
+            zoom: S.previous?.zoom ?? 15,
+            bearing: S.previous?.bearing ?? 0,
+            pitch: S.previous?.pitch ?? LIES,
+          },
+          550,
+        );
       void refresh(false, center);
     } else {
       pause();

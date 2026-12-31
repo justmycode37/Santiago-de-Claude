@@ -1,5 +1,5 @@
-// MapLibre geolocation markers, accuracy halo, heading beam, and walk-pace attachment.
-// Pure GPS state & permission recovery live in geo-core.ts so Now/shell don't pull in MapLibre.
+// Where you are on the map: marker, accuracy halo, heading beam, and walk-pace attachment.
+// Pure GPS state & permission recovery live in geo-core.ts so Now/shell don't pull in the map.
 import { Mark } from '../map-engine/marks.ts';
 import { LIES, map } from './map.ts';
 import { showToast } from '../toast.ts';

@@ -334,7 +334,10 @@ function setSelected(r: SearchResult | null) {
     { type: 'button' },
   );
   on(b, 'click', (e) => (e.stopPropagation(), !wide() && ps.detent === 'low' && setDetent('mid')));
-  ps.cardMarker = new Mark(h('div', 'ev-card place-card ps-mapcard', h('div', 'ev-inner', b)), 'foot', 16).show(map, r.lngLat);
+  ps.cardMarker = new Mark(h('div', 'ev-card place-card ps-mapcard', h('div', 'ev-inner', b)), 'foot', 16).show(
+    map,
+    r.lngLat,
+  );
 }
 function reveal(ll: LngLat) {
   const pad = mapPadding(),

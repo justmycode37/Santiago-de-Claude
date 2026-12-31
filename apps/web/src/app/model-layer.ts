@@ -6,14 +6,7 @@ import { currentTheme } from '../theme.ts';
 import type { Bridge } from '../bridge-decks.ts';
 import { clamp, EQUATOR_M, mercX, mercY, pointAtKm } from '../geo.ts';
 import { MODEL_LAYERS, drawnLand, overDraped, ramp } from './terrain.ts';
-import {
-  ON_PHOTO,
-  lookNow,
-  makeBuf,
-  program,
-  setUniforms,
-  type Program,
-} from './gl-layer.ts';
+import { ON_PHOTO, lookNow, makeBuf, program, setUniforms, type Program } from './gl-layer.ts';
 import { LAYER as HOUSES, replaceHouses } from './scenery.ts';
 import { LAYER as BRIDGES, bridgesGiveWay } from './bridge-layer.ts';
 
@@ -902,7 +895,8 @@ function prepareLandmarks(g: WebGL2RenderingContext, main: ArrayLike<number>, no
       level = there.reduce((a, b) => (Math.abs(b - best) < Math.abs(a - best) ? b : a), there[0]);
     if (level === undefined) continue;
     // At once, not in a fade: it takes the plain one's place in this very frame.
-    if (!s.stands) Object.assign(s, { stands: true, level, before: -1 }), replaceHouses(s.entry.replaces, true), S.version++;
+    if (!s.stands)
+      Object.assign(s, { stands: true, level, before: -1 }), replaceHouses(s.entry.replaces, true), S.version++;
     else if (level !== s.level) Object.assign(s, { before: s.level, level, since: now });
     const t = s.before < 0 ? 1 : Math.min(1, (now - s.since) / FADE_MS);
     if (t >= 1) {

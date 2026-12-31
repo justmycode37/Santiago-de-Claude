@@ -354,9 +354,7 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
   return (
     journey.dest
       ? startJourney(journey.dest, true)
-      : r &&
-        fly &&
-        map.fly({ center: r.lngLat, zoom: Math.max(map.zoom, 15), bearing: 0, pitch: LIES }),
+      : r && fly && map.fly({ center: r.lngLat, zoom: Math.max(map.zoom, 15), bearing: 0, pitch: LIES }),
     true
   );
 }

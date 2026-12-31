@@ -279,5 +279,4 @@ await testAsync('bridge-layer realHeights retries failed tiles on schedule even 
   }
 });
 
-
 finish('map_layers');

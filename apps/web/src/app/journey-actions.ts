@@ -56,8 +56,7 @@ export type { WalkFacts } from './journey-notes.ts';
 
 const HEAD_SEL = 'h1, h2, [role="heading"], .jhead-times b';
 const rideSteps = () => journey.steps.filter((st): st is JourneyRideStep => st.type === 'ride');
-const flyClose = (center: LngLat) =>
-  map.fly({ center, zoom: 18.5, bearing: 0, pitch: LIES, room: mapPadding() }, 700);
+const flyClose = (center: LngLat) => map.fly({ center, zoom: 18.5, bearing: 0, pitch: LIES, room: mapPadding() }, 700);
 const callIso = (c: StopCall, arr?: boolean, t = arr ? (c.aimedArr ?? c.arr) : (c.aimedDep ?? c.dep)) =>
   Number.isFinite(t) ? new Date(t! * 1000).toISOString() : null;
 function scrollActiveStep() {

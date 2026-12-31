@@ -346,7 +346,8 @@ export class MapEngine {
     for (const [event, a, b] of map.events())
       if (event === 'taken') this.taken(a);
       else if (event === 'tilted') this.tell('tilted', a);
-      else if (event === 'tap' && this.hasTap) this.tell('tap', { at: { x: a, y: b }, place: this.place({ x: a, y: b }) });
+      else if (event === 'tap' && this.hasTap)
+        this.tell('tap', { at: { x: a, y: b }, place: this.place({ x: a, y: b }) });
     if (this.map !== map) return; // (whoever heard of it has taken it away)
     this.follows(at, goesOn);
     this.tell('draws', undefined);
@@ -592,7 +593,10 @@ export class MapEngine {
    * @param free what they keep from the edges, with what lies over those
    * @param room what lies over the edges there; without it, as now
    */
-  fitting(places: readonly LngLat[], how: { free: Partial<Room>; room?: Room; nearest?: number; bearing?: number }): To | undefined {
+  fitting(
+    places: readonly LngLat[],
+    how: { free: Partial<Room>; room?: Room; nearest?: number; bearing?: number },
+  ): To | undefined {
     if (!places.length) return undefined;
     const { nearest = MOST_ZOOM, bearing = 0 } = how,
       covered = how.room ? edgesOf(how.room) : this.edges,

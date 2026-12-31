@@ -69,7 +69,7 @@ export function start(host: HTMLElement) {
       },
       (e) => (console.warn(e), (loading = null), false),
     ));
-  const here = (): LngLat => hereLately() ?? (map.center);
+  const here = (): LngLat => hereLately() ?? map.center;
 
   // The page
   const cover = new Cover((c) => openIdea(c.s, c.el)),

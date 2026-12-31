@@ -151,31 +151,32 @@ interface HillPath extends Footpath {
   floors?: unknown[];
 }
 type Hill = 'up' | 'down';
+const slope = <T>(ask: object): T | null => rulesNow()?.<T | null>('slope', ask) ?? null;
 /** Where the land is to be read, and near which streets; none: such a way has no hill to speak of. */
 export function hillPlan(path: HillPath): { points: LngLat[]; checks: LngLat[]; bounds: [LngLat, LngLat] } | null {
-  const ask = rulesNow(),
-    { coords, levels, approxTo, approxFrom, facts } = path;
-  if (!ask || !facts) return null;
-  return ask('slope', {
-    sample: {
-      coords,
-      levels,
-      approxTo,
-      approxFrom,
-      ...facts,
-      mapped: !!path.net && !path.noPath && !path.approx && !facts.approximate,
-      covered: !!path.covered?.length,
-      floors: !!path.floors?.length,
-    },
-  });
+  const { coords, levels, approxTo, approxFrom, facts } = path;
+  return (
+    (facts &&
+      slope({
+        sample: {
+          coords,
+          levels,
+          approxTo,
+          approxFrom,
+          ...facts,
+          mapped: !!path.net && !path.noPath && !path.approx && !facts.approximate,
+          covered: !!path.covered?.length,
+          floors: !!path.floors?.length,
+        },
+      })) ??
+    null
+  );
 }
 /** @param heights of its points
  * @param streets near it */
 export function hillStart(path: HillPath, heights: number[], streets: StreetSegment[]): HillCue | null {
-  const ask = rulesNow(),
-    plan = hillPlan(path),
-    rise = plan && ask!<Hill | null>('slope', { rise: heights });
-  if (!rise) return null;
-  const cue = ask!<Hill | null>('slope', { cue: { rise, checks: plan.checks, streets } });
+  const plan = hillPlan(path),
+    rise = plan && slope<Hill>({ rise: heights }),
+    cue = rise && slope<Hill>({ cue: { rise, checks: plan.checks, streets } });
   return cue === 'up' ? 'Walk uphill' : cue === 'down' ? 'Walk downhill' : null;
 }

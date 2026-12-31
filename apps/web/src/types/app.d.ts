@@ -44,7 +44,6 @@ declare global {
   var scriptFailed: (src: string) => void;
   var startGaveUp: (() => void) | undefined;
   var EARLY_PLATFORMS: Promise<Response> | null | undefined;
-  var EARLY_STYLE: Promise<maplibregl.StyleSpecification> | undefined;
   var BUILD: { commit: string; committed: string; repo: string } | undefined;
 
   type StopImagesSource = 'commons' | 'panoramax' | 'mapillary';

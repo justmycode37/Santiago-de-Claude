@@ -6,7 +6,7 @@ import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { GROUND } from '../src/app/map13-ground.ts';
 import { CALM, HOUSES, LEAST, WINDOW, isCovered, pacer } from '../src/app/map13-pace.ts';
 import { sign13 } from '../src/app/map13-signs.ts';
-import { areaSigns13, isStreet, placeProps13, sportLayers13, sportStrength } from '../src/app/map13-sport.ts';
+import { areaSigns13, isStreet, placeSign, sportLines, sportStrength, type SportWay } from '../src/app/map13-sport.ts';
 import { MAP_LAYERS } from '../src/map-layers.ts';
 import {
   BUSH,
@@ -270,42 +270,40 @@ test('never more triangles than there may be: first coarser, then less far', () 
   eq(seenAt(100, 1300, 1200), 0);
 });
 group('the ski and bike add-ons');
-test('their places are the small signs of all places, the one bike shop before the many cafés, and no coloured dots', () => {
-  const [places, ...rest] = sportLayers13(
-    'mtb',
-    [
-      { id: 'mtb-places', type: 'circle', source: 'mtb' },
-      { id: 'mtb-place-names', type: 'symbol', source: 'mtb' },
-    ],
-    false,
-  ) as { type: string; minzoom: number; layout: Record<string, unknown> }[];
-  deepEq(
-    [
-      places.type,
-      places.minzoom,
-      rest.map((l) => (l as unknown as { id: string }).id),
-      places.layout['icon-allow-overlap'],
-    ],
-    ['symbol', 13.2, ['mtb-area-signs'], undefined],
-  );
-  for (const k of [
+test('their places are the small signs of all places, the one bike shop before the many cafés', () => {
+  const kinds = [
+    'bicycle',
+    'bicycle_rental',
+    'bicycle_repair_station',
+    'alpine_hut',
     'restaurant',
     'cafe',
     'bar',
     'pub',
     'fast_food',
-    'alpine_hut',
-    'bicycle',
-    'bicycle_rental',
-    'bicycle_repair_station',
     'kiosk',
-  ])
-    assert(MAP_LAYERS.GLYPHS[placeProps13(k).gl], k);
-  assert(
-    placeProps13('bicycle').o < placeProps13('restaurant').o &&
-      placeProps13('restaurant').o < placeProps13('cafe').o &&
-      placeProps13('cafe').o < placeProps13('bar').o,
+  ];
+  for (const k of kinds) assert(MAP_LAYERS.GLYPHS[placeSign(k).glyph], k);
+  const [bike, eats, cafe, bar] = ['bicycle', 'restaurant', 'cafe', 'bar'].map((k) => placeSign(k).order);
+  assert(bike < eats && eats < cafe && cafe < bar);
+});
+test('lines of one look are one shape, hard ones dashed, and streets there only with the sheet open', () => {
+  const line: LngLat[] = [
+      [8, 47],
+      [8.1, 47],
+    ],
+    way = (look: SportWay['look'], colour = '#d8312b'): SportWay => ({ line, name: '', colour, look }),
+    ways = [way('plain'), way('hard'), way('plain'), way('street'), way('plain', '#2a6fdb')],
+    of = (open: boolean) => sportLines(ways, sportStrength('nothing', open));
+  deepEq(
+    of(false).map((s) => [(s as { lines: unknown[] }).lines.length, !!s.dash]),
+    [
+      [2, false],
+      [1, true],
+      [1, false],
+    ],
   );
+  eq(of(true).length, 4);
 });
 test('a street is no trail, unless it has a grade or a name that says so', () => {
   deepEq(
@@ -321,21 +319,14 @@ test('a street is no trail, unless it has a grade or a name that says so', () =>
 });
 test('they step back while a journey lies over them, unless their own sheet is open', () => {
   const of = (...a: Parameters<typeof sportStrength>) =>
-    Object.fromEntries(sportStrength(...a).map(([l, p, v]) => [l + ' ' + p, v]));
+    (({ lines, signs, placeNames, names, areas }) => [lines, signs, placeNames, names, areas])(sportStrength(...a));
   deepEq(
-    [of('mtb', 'nothing', false), of('mtb', 'journey', false), of('mtb', 'journey', true), of('mtb', 'way', true)].map(
-      (o) => [
-        o['mtb-trails line-opacity'],
-        (o['mtb-places icon-opacity'] as unknown[]).at(-1),
-        o['mtb-places text-opacity'],
-        o['mtb-line-names text-opacity'],
-      ],
-    ),
+    [of('nothing', false), of('journey', false), of('journey', true), of('way', true)],
     [
-      [1, 1, 1, 1],
-      [0.35, 0.45, 0, 0],
-      [1, 1, 1, 1],
-      [0.25, 0.45, 0.45, 0],
+      [1, 1, true, true, 1],
+      [0.35, 0.45, false, false, 0.45],
+      [1, 1, true, true, 1],
+      [0.25, 0.45, true, false, 0],
     ],
   );
 });
@@ -360,18 +351,6 @@ test('from afar an area is one sign: the largest first, none nearer than 58 poin
       );
   eq(areaSigns13(areas, 9.4).length, areaSigns13(areas, 9.1).length, 'in steps of half a zoom');
   deepEq([areaSigns13([], 9), areaSigns13(areas.slice(0, 1), 9).map((s) => s.area.id)], [[], [areas[0].id]]);
-  const signs = (over: 'nothing' | 'journey' | 'way') =>
-    sportStrength('ski', over, false)
-      .filter(([l]) => l === 'ski-area-signs')
-      .map(([, , v]) => v);
-  deepEq(
-    [signs('nothing'), signs('journey'), signs('way')],
-    [
-      [1, 1],
-      [0.45, 0],
-      [0, 0],
-    ],
-  );
 });
 
 finish();

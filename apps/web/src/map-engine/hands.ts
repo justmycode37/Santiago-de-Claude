@@ -20,7 +20,7 @@ export function keys(map: MapEngine, turns = true): void {
   map.face.addEventListener('keydown', (e) => {
     if (e.target !== map.face || e.altKey || e.ctrlKey || e.metaKey) return;
     const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key],
-      nearer = e.key === '+' || e.key === '=' ? 1 : e.key === "-" || e.key === "_" ? -1 : 0;
+      nearer = e.key === '+' || e.key === '=' ? 1 : e.key === '-' || e.key === '_' ? -1 : 0;
     if (!arrow && !nearer) return;
     e.preventDefault();
     if (nearer) {
@@ -48,7 +48,12 @@ export function box(map: MapEngine): void {
       { signal } = ends,
       end = () => (ends.abort(), drawn.remove());
     let to = from;
-    const sides = () => [Math.min(from.x, to.x), Math.min(from.y, to.y), Math.max(from.x, to.x), Math.max(from.y, to.y)];
+    const sides = () => [
+      Math.min(from.x, to.x),
+      Math.min(from.y, to.y),
+      Math.max(from.x, to.x),
+      Math.max(from.y, to.y),
+    ];
     addEventListener(
       'pointermove',
       (e) => {

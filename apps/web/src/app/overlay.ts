@@ -27,7 +27,13 @@ export const overlayStyle = (): maplibregl.StyleSpecification => ({
     },
   },
   layers: [
-    { id: 'transport-query', type: 'line', source: BASE, 'source-layer': 'transportation', paint: { 'line-opacity': 0 } },
+    {
+      id: 'transport-query',
+      type: 'line',
+      source: BASE,
+      'source-layer': 'transportation',
+      paint: { 'line-opacity': 0 },
+    },
   ],
 });
 export const transportSource = (): string | null => (overlay.getSource(BASE) ? BASE : null);

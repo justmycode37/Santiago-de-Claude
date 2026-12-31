@@ -186,7 +186,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     });
   function drawAreas() {
     const q = plain(find.value),
-      here = startAt() ?? (map.center);
+      here = startAt() ?? map.center;
     if (q && !rulesNow()) {
       void loadRules().then(
         () => {

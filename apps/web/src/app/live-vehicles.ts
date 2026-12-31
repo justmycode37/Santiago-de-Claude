@@ -739,39 +739,39 @@ export function start() {
             popup.req++;
             platformPopup.remove();
             vehPopup.show(
-                engine,
-                at,
+              engine,
+              at,
+              h(
+                'div',
+                null,
                 h(
                   'div',
-                  null,
+                  'pf-head',
+                  kBadge(v.j),
                   h(
-                    'div',
-                    'pf-head',
-                    kBadge(v.j),
-                    h(
-                      'span',
-                      'pf-name',
-                      h('b', null, `to ${v.headsign}`),
-                      h('small', null, 'Next stop: ', nameSpan(v.nextStop)),
-                    ),
+                    'span',
+                    'pf-name',
+                    h('b', null, `to ${v.headsign}`),
+                    h('small', null, 'Next stop: ', nameSpan(v.nextStop)),
                   ),
-                  v.extra ? h('p', 'pf-note vh-extra', 'Extra journey, not in the timetable') : null,
-                  detail,
-                  status ? h('p', 'vh-how rider-only', status) : null,
-                  followHandler
-                    ? kBtn(
-                        'vh-follow',
-                        null,
-                        () => {
-                          vehPopup.remove();
-                          followHandler!(v);
-                        },
-                        kSeen('Follow'),
-                        h('span', 'sr-only', `Follow ${lineLabel(v.j)} to `, nameSpan(v.headsign)),
-                      )
-                    : null,
                 ),
-              );
+                v.extra ? h('p', 'pf-note vh-extra', 'Extra journey, not in the timetable') : null,
+                detail,
+                status ? h('p', 'vh-how rider-only', status) : null,
+                followHandler
+                  ? kBtn(
+                      'vh-follow',
+                      null,
+                      () => {
+                        vehPopup.remove();
+                        followHandler!(v);
+                      },
+                      kSeen('Follow'),
+                      h('span', 'sr-only', `Follow ${lineLabel(v.j)} to `, nameSpan(v.headsign)),
+                    )
+                  : null,
+              ),
+            );
             openKey = vehKey(v);
             paint();
           },

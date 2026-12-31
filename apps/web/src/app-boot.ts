@@ -50,12 +50,13 @@ import { registerAppActions } from './app/app-bridge.ts';
 import { hideWayOnMap, showWayOnMap } from './app/now-way-map.ts';
 import { showStation } from './app/levels/places.ts';
 import { in3D, on3D, set3D } from './app/map13-camera.ts';
+import type { MapEngine } from './map-engine/map-engine.ts';
 
 export { home, LAYERS, LAYERS_OF_13, LAYERS_OF_OLD, setBootHandle, startFrame };
 
 declare global {
   interface Window {
-    map: maplibregl.Map;
+    map: MapEngine;
     showDestinationJourney: typeof tripEnds.showDestinationJourney;
   }
 }

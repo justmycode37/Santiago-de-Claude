@@ -1,7 +1,7 @@
 // Optional introduction: welcome, Bern tram demo, walking speed & access questions, then the map.
 import { MapEngine } from './map-engine/map-engine.ts';
 import { Mark } from './map-engine/marks.ts';
-import { ink, type Shape } from './app/shapes.ts';
+import { ink, type Shape } from './app/shape.ts';
 import { SETTINGS, type Settings } from './settings.ts';
 import { LAYERS } from './layers.ts';
 import { ONBOARDING_KEY } from './onboarding-key.ts';
@@ -269,7 +269,14 @@ function makeTrip(host: HTMLElement, clock: Clock) {
     }));
     m.sharpness = 2;
     m.update('scenery', JSON.stringify({ houses: true }));
-    const line = (points: XY[], order: number, color: string, width: number, edge: string, edgeWidth: number): Shape[] =>
+    const line = (
+      points: XY[],
+      order: number,
+      color: string,
+      width: number,
+      edge: string,
+      edgeWidth: number,
+    ): Shape[] =>
       [
         [edge, edgeWidth],
         [color, width],

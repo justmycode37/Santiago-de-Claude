@@ -36,9 +36,7 @@ export function replaceHouses(ids: Iterable<string>, are: boolean) {
 /** Whether data or the battery have to last: a slow or paid connection, or one looks at the map for a whole ride. */
 function lean(): boolean {
   const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-  return (
-    !!c?.saveData || /^(slow-2g|2g|3g)$/.test(c?.effectiveType ?? '') || (followCamOn() && !!tripHere()?.onRide)
-  );
+  return !!c?.saveData || /^(slow-2g|2g|3g)$/.test(c?.effectiveType ?? '') || (followCamOn() && !!tripHere()?.onRide);
 }
 
 const S = {

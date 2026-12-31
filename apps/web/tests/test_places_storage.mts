@@ -684,10 +684,8 @@ await testAsync('a place tapped on the map: its hours in words, raw only when th
     shown: FEl[] = [];
   const popupFake = {
     remove: nothing,
-    isOpen: () => false,
-    setLngLat: () => popupFake,
-    setDOMContent: (el: FEl) => (shown.push(el), popupFake),
-    addTo: nothing,
+    isOn: false,
+    show: (_map: unknown, _at: LngLat, el: FEl) => (shown.push(el), popupFake),
   };
   const { tileFile }: typeof import('../src/places.ts') = await loadMod('places.ts', SRC_URL);
   const cats = [['health', 'cross', 2, 'Pharmacy']],

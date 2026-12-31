@@ -147,10 +147,7 @@ export function prefetchPlaces(): void {
   if (net && (net.saveData || /^(slow-2g|2g|3g)$/.test(net.effectiveType || ''))) return void loadIndex();
   const whenIdle = (f: () => void) =>
     typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 5000 }) : setTimeout(f, 0);
-  setTimeout(
-    () => whenIdle(() => map.whenWhole(() => void loadPlaces())),
-    2000,
-  );
+  setTimeout(() => whenIdle(() => map.whenWhole(() => void loadPlaces())), 2000);
 }
 export const tileLoaded = (key: string): boolean => tileRows.has(key);
 export function marksOf(key: string): PlaceMark[] {
@@ -171,10 +168,7 @@ export function marksOf(key: string): PlaceMark[] {
 SLOTS.onChange(
   'place.actions',
   () =>
-    popup.place &&
-    platformPopup.isOn &&
-    ([popup.req, popup.place] = [popup.req + 1, null]) &&
-    platformPopup.remove(),
+    popup.place && platformPopup.isOn && ([popup.req, popup.place] = [popup.req + 1, null]) && platformPopup.remove(),
 );
 transitTaps.place = (hit) => openPlace(Number(hit.id));
 function openPlace(i: number) {
