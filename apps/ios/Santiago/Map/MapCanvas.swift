@@ -1,6 +1,4 @@
 import KanteEngine
-import MapLibre
-import MetalKit
 import UIKit
 
 // (here and not beside `MapShot`: Model/ is also built without the engine, by scripts/test-logic.sh)
@@ -18,10 +16,9 @@ extension MapShot {
     }
 }
 
-/// The engine, the remaining custom layers on a transparent view, and accessible controls.
+/// The engine, the app's markers over it, and what VoiceOver finds there.
 final class MapCanvasView: UIView {
     let engine: MapEngineView
-    let map: GroundMap
     /// Markers and what layers draw frame by frame. Touches go through it to the map (`MapHost` tells them apart).
     let board = MarkerBoard()
     let credit = MapCredit()
@@ -45,26 +42,12 @@ final class MapCanvasView: UIView {
 
     init(style: MapStyle, look: KanteMapView) {
         engine = MapEngineView(style: style.rawValue, look: look)
-        #if DEBUG
-            ShaderTimes.watch()
-            // (`dev.sh shot map-satellite:… … -- -santiago.map.offline YES`: `MapFiles` has no network, and MapLibre's requests go to a port of the phone where nobody answers)
-            if UserDefaults.standard.bool(forKey: "santiago.map.offline") {
-                let none = URLSessionConfiguration.ephemeral
-                none.connectionProxyDictionary = ["HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": 9]
-                MLNNetworkConfiguration.sharedManager.sessionConfiguration = none
-            }
-        #endif
-        // (it starts with a size, as MapLibre does not like none, and with nothing on it: the first style is to be heard of)
-        map = GroundMap(frame: CGRect(x: 0, y: 0, width: 402, height: 874), styleJSON: MapStyle.empty)
-        super.init(frame: map.frame)
+        // (it has a size before it is laid out: what is asked of the camera goes by it)
+        super.init(frame: engine.frame)
         clipsToBounds = true
         // (what VoiceOver finds here are the app's markers, not every street)
-        map.accessibilityElementsHidden = true
-        map.isUserInteractionEnabled = false
-        map.isOpaque = false
-        map.backgroundColor = .clear
-        map.backendResource().mtkView?.isOpaque = false
-        for v in [engine, map, engine.above, handle, board, credit] { addSubview(v) }
+        engine.accessibilityElementsHidden = true
+        for v in [engine, handle, board, credit] { addSubview(v) }
     }
 
     required init?(coder: NSCoder) {
@@ -75,24 +58,22 @@ final class MapCanvasView: UIView {
         super.layoutSubviews()
         // (at once: what is asked of the camera in this layout goes by it)
         if engine.frame != bounds { engine.frame = bounds; engine.resize(bounds.size) }
-        if map.frame != bounds { map.frame = bounds }
-        engine.above.frame = bounds
         board.frame = bounds
         onLayout?()
     }
 
+    /// (behind the eye: far out of the picture)
     func point(for c: CLLocationCoordinate2D) -> CGPoint {
-        map.convert(c, toPointTo: map)
+        engine.spot(c)?.at ?? CGPoint(x: -1e5, y: -1e5)
     }
+    /// (in the sky: no place)
     func coordinate(at p: CGPoint) -> CLLocationCoordinate2D {
-        map.convert(p, toCoordinateFrom: map)
+        engine.place(at: p) ?? kCLLocationCoordinate2DInvalid
     }
 
     // MARK: A curtain while the ground changes
 
     private(set) var curtain: UIView?
-    /// The flat map has been whole behind it once: from then on it only waits for the world's ground.
-    var mapWasWhole = false
 
     /// What is seen now stays (at the start: the ground's colour) until `lift`: another style is loaded behind it.
     func cover(_ color: UIColor?) {
@@ -100,7 +81,7 @@ final class MapCanvasView: UIView {
         let c: UIView
         if let color { c = UIView(); c.backgroundColor = color }
         else if let picture = engine.snapshotView(afterScreenUpdates: false) { c = picture } else { return }
-        hang(c, over: map, atMost: 1.5)
+        hang(c, over: engine, atMost: 1.5)
     }
 
     /// The map goes far away at once: what is seen now, its markers too, fades into what is there, as soon as the ground is, 0.6 s later at most.
@@ -114,7 +95,7 @@ final class MapCanvasView: UIView {
         c.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         c.isUserInteractionEnabled = false
         insertSubview(c, aboveSubview: v)
-        (curtain, mapWasWhole) = (c, false)
+        curtain = c
         Task { [weak self, weak c] in // (with a slow network better a part of the map than none)
             try? await Task.sleep(for: .seconds(seconds))
             if let self, let c, curtain === c { lift() }
@@ -128,19 +109,6 @@ final class MapCanvasView: UIView {
             .animate(withDuration: 0.25, delay: 0, options: .allowUserInteraction) { c.alpha = 0 } completion: { _ in
                 c.removeFromSuperview()
             }
-    }
-}
-
-/// `MLNMapView` that tells of each frame right before it draws it, when what lies over it can still go with it.
-final class GroundMap: MLNMapView {
-    var onFrame: (() -> Void)?
-
-    /// (MapLibre calls this in every frame, before it draws, to move views to where the camera is in that frame)
-    override func updateUserLocationAnnotationView() {
-        onFrame?()
-        #if DEBUG
-            MapCost.drawingSince = CACurrentMediaTime()
-        #endif
     }
 }
 
@@ -209,8 +177,7 @@ final class MapCredit: UIButton {
     private static let words = "© swisstopo, OpenStreetMap"
     private static let sources = [
         ("© swisstopo", "https://www.swisstopo.admin.ch/en"),
-        ("© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"),
-        ("MapLibre", "https://maplibre.org")
+        ("© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright")
     ]
 
     init() {

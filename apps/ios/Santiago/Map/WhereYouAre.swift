@@ -34,24 +34,21 @@ final class WhereYouAre: MapLayer {
         // (in a vehicle the dot goes with it, frame by frame: `MapHost.carry`)
         // (…as long as the map has that vehicle: where it was last says nothing any more)
         let carried = map.carried == nil || map.carriedPlace(0) == nil ? nil : surface.host.carried
-        if let carried { here = (carried.at, nil) }
+        if let carried { here = (carried, nil) }
         var dot = MapMarker(id: "you", coordinate: here.at, icon: .you)
         dot.band = .user
         dot.order = 1
         dot.spoken = String(localized: "My location")
-        dot.height = carried?.sea
         // (on a tilted map it stands on this: on the bridge, the platform or the street)
         var foot = MapMarker(id: "foot", coordinate: here.at, icon: .youFoot)
         foot.band = .user
         foot.rotation = 0
         (foot.liesFlat, foot.isFoot) = (true, true)
-        foot.height = carried?.sea
         var list = [foot, dot]
         if let facing = map.facing {
             var cone = MapMarker(id: "cone", coordinate: here.at, icon: .youFace)
             cone.band = .user
             cone.rotation = facing
-            cone.height = carried?.sea
             cone.order = 0.5
             cone.liesFlat = true
             list.append(cone)

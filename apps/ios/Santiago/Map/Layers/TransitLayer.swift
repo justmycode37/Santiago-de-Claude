@@ -24,8 +24,7 @@ nonisolated struct TransitPin: Encodable, Equatable, Sendable {
 extension MapEngineView {
     /// One of the things the engine's layer of stops, pins and the route goes by. Each replaces what it was before; nil takes it away.
     func transit(_ key: String, _ value: (some Encodable)?) {
-        guard let data = try? JSONEncoder().encode([key: value]) else { return }
-        update(channel: "transit.\(key)", json: String(decoding: data, as: UTF8.self))
+        update(channel: "transit.\(key)", [key: value])
     }
 }
 
@@ -91,7 +90,6 @@ final class TransitLayer: MapLayer {
             (s.open, s.platform) = (String(p.id.dropFirst(Self.stop.count)), p.info?["platform"] ?? "")
         }
         surface?.engine.transit("stops", s)
-        surface?.host.marksChanged()
     }
     private static let stop = "stop:"
 
@@ -110,7 +108,6 @@ final class TransitLayer: MapLayer {
             pin.kinds = r.category.map { [$0, OwnName.kind(word: $0).shown] } ?? []
             return pin
         })
-        surface?.host.marksChanged()
     }
 
     private func sendPlaces() {
@@ -127,7 +124,6 @@ final class TransitLayer: MapLayer {
             pin.selected = v.first.id == event
             return pin
         })
-        surface?.host.marksChanged()
     }
 
     /// What is open comes out from under the sheet, and stays out.

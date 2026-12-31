@@ -28,10 +28,6 @@ protocol MapLayer: AnyObject {
     func cameraSettled(_ viewport: MapViewport)
     /// Every frame in which the camera moves. Markers and shapes keep their place by themselves.
     func cameraMoved(_ camera: MapCameraFrame)
-    /// The land is drawn higher or lower than before, or has come, on a map that stands still. Markers and shapes go along by themselves.
-    func heightsChanged()
-    /// The world draws more or less of the vehicles than a frame ago: only what is quick, it is in the middle of a frame.
-    func drivesChanged()
     /// Light or dark, map or satellite, text size. Markers and shapes are drawn again by themselves.
     func themeChanged(_ theme: MapTheme)
     /// A tap on a marker (`MapMarker.rank`) or shape (`MapShape.rank`) of this layer.
@@ -44,14 +40,9 @@ protocol MapLayer: AnyObject {
     func moved(_ id: String, to coordinate: CLLocationCoordinate2D) -> Bool
     /// What a layer that draws in its own way has near a tap (markers and shapes are found by themselves).
     func hits(at point: CGPoint) -> [MapHit<String>]
-    /// What the engine draws for it, for the names of the world in 3D and for VoiceOver.
-    func marks() -> [MapMark]
 }
 
 extension MapLayer {
-    func marks() -> [MapMark] {
-        []
-    }
     func grip(at point: CGPoint) -> (id: String, at: CLLocationCoordinate2D)? {
         nil
     }
@@ -62,8 +53,6 @@ extension MapLayer {
     func detach() {}
     func cameraSettled(_ viewport: MapViewport) {}
     func cameraMoved(_ camera: MapCameraFrame) {}
-    func heightsChanged() {}
-    func drivesChanged() {}
     func themeChanged(_ theme: MapTheme) {}
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {}
     func moved(_ id: String, to coordinate: CLLocationCoordinate2D) -> Bool {
@@ -76,7 +65,9 @@ final class MapSurface {
     unowned let host: MapHost
     weak var layer: MapLayer?
     var markers: [String: PlacedMarker] = [:]
-    var shapes: [String: PlacedShape] = [:]
+    var shapes: [MapShape] = []
+    /// As the engine was last told of them, under this number.
+    var told: [MapShape.Told] = [], number = 0
     /// The marker chosen last (`MapHost.keepInSight`), and where it is if the engine draws it.
     var chosen: String?, chosenAt: CLLocationCoordinate2D?
     private var watches: [ObservationLoop] = []
@@ -126,7 +117,11 @@ final class MapSurface {
         host.choose(id, at: c, of: self)
     }
 
-    /// The traveller has gone on along the lines (`MapShape.passed`).
+    /// Whom the journey's lines go with; nil: nobody.
+    func setLead(_ lead: JourneyLead?) {
+        host.setLead(lead)
+    }
+    /// The traveller has gone on along the lines.
     func linesMoved() {
         host.linesMoved()
     }
@@ -135,10 +130,6 @@ final class MapSurface {
 
     /// The whole map on the screen.
     var bounds: CGRect { host.view.bounds }
-    /// nil: the map has no size yet.
-    func projection() -> MapProjection? {
-        host.projection()
-    }
     /// The camera is on its way.
     var isMoving: Bool { host.isMoving }
     /// Nobody sees the map (`MapModel.isCovered`). Observed.

@@ -32,12 +32,6 @@
     final class MapEngineView: UIView {
         override class var layerClass: AnyClass { CAMetalLayer.self }
 
-        /// The names and the layers' marks (docs/map-engine.md, "Two surfaces"): to be laid over what else is drawn on the ground.
-        let above = Signs()
-        final class Signs: UIView {
-            override class var layerClass: AnyClass { CAMetalLayer.self }
-        }
-
         /// The camera has moved, or something else covers the map's edges.
         var onLook: (KanteMapNow) -> Void = { _ in }
         /// A hand begins to move the map, also a wheel, or a tap that zooms or tilts it.
@@ -76,8 +70,8 @@
             super.init(frame: CGRect(origin: .zero, size: size))
             isMultipleTouchEnabled = true
             isOpaque = true
-            above.isOpaque = false
-            above.isUserInteractionEnabled = false
+            // (its frame goes out with UIKit's own, so that the app's markers never are a frame ahead of it or behind)
+            (layer as? CAMetalLayer)?.presentsWithTransaction = true
             // (marks and names stand on the land where the map is tilted)
             update(channel: "land", json: "true")
             for (g, kind) in [(swipes, UIScrollTypeMask.continuous), (wheel, .discrete)] {
@@ -127,6 +121,12 @@
         @objc private func trim() {
             kante_map_trim(map)
         }
+        /// Nobody sees it for long: it gives back all of the map, and begins again with what it was told when it is seen again.
+        func letGo() {
+            isShown = false
+            _ = kante_map_show_on(map, nil)
+            kante_map_trim(map)
+        }
         private var isBehind: Bool { UIApplication.shared.applicationState == .background }
 
         // MARK: The layer
@@ -137,7 +137,6 @@
             if frame.size != size { frame.size = size }
             let ratio = max(traitCollection.displayScale, 1)
             layer.contentsScale = ratio
-            above.layer.contentsScale = ratio
             kante_map_resize(map, size.width, size.height, ratio)
         }
 
@@ -147,9 +146,6 @@
             guard !isHidden, bounds.width > 0, bounds.height > 0, window != nil, !isBehind else { return }
             if !isShown {
                 isShown = true
-                if above.superview != nil {
-                    _ = kante_map_show_above(map, Unmanaged.passUnretained(above.layer).toOpaque())
-                }
                 _ = kante_map_show_on(map, Unmanaged.passUnretained(layer).toOpaque())
             }
             // (now, not with the next frame: until then the old picture would be stretched)
@@ -183,7 +179,6 @@
 
         override var isHidden: Bool {
             didSet {
-                above.isHidden = isHidden
                 if isHidden { link?.isPaused = true } else { setNeedsLayout(); wake() }
             }
         }
@@ -332,6 +327,11 @@
             if kante_map_update(map, channel, json) { wake() }
         }
 
+        func update(channel: String, _ value: some Encodable) {
+            guard let data = try? JSONEncoder().encode(value) else { return }
+            update(channel: channel, json: String(decoding: data, as: UTF8.self))
+        }
+
         func hit(channel: String, at point: CGPoint) -> String? {
             kante_map_hit(map, channel, point.x, point.y).map { String(cString: $0) }
         }
@@ -341,9 +341,18 @@
             kante_map_finger(map, 3, 0, 0, 0, CACurrentMediaTime())
         }
 
-        /// Another ground covers the engine's wholly, or other names stand in place of its own.
-        func hide(ground: Bool, names: Bool) {
-            update(channel: "hides", json: "[\(ground), \(names)]")
+        /// Where a place is on the screen this moment, on the land as it is drawn, and whether a hill stands before it; nil: behind the eye.
+        func spot(_ c: CLLocationCoordinate2D) -> (at: CGPoint, isHidden: Bool)? {
+            var x = 0.0, y = 0.0
+            let found = kante_map_spot(map, c.longitude, c.latitude, &x, &y)
+            return found == 0 ? nil : (CGPoint(x: x, y: y), found == 2)
+        }
+
+        /// The place of the ground at a point of the screen; nil: there is sky.
+        func place(at p: CGPoint) -> CLLocationCoordinate2D? {
+            var lon = 0.0, lat = 0.0
+            guard kante_map_place(map, p.x, p.y, &lon, &lat) else { return nil }
+            return CLLocationCoordinate2D(latitude: lat, longitude: lon)
         }
 
         /// Whether two fingers turn the map.

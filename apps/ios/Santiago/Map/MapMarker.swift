@@ -76,8 +76,8 @@ struct MapMarker: Identifiable, Equatable {
     var rank: MapTapRank?
     /// What VoiceOver says; nil: the name of one that can be tapped, nothing for another.
     var spoken: String?
-    /// On a level of a station that is looked at: metres above the sea. nil: on the land.
-    var height: Double?
+    /// On the level of a station that is looked at.
+    var isOnLevel = false
 
     static func == (a: MapMarker, b: MapMarker) -> Bool {
         a.id == b.id && a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate
@@ -85,8 +85,8 @@ struct MapMarker: Identifiable, Equatable {
             && a.name == b.name && a.nameStyle == b.nameStyle && a.importance == b.importance && a.band == b.band && a
             .order == b.order
             && a.alpha == b.alpha && a.zooms == b.zooms && a.scale == b.scale && a.fade == b.fade && a.selected == b
-            .selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken && a.height == b
-            .height && a.liesFlat == b.liesFlat && a
+            .selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken && a.isOnLevel == b
+            .isOnLevel && a.liesFlat == b.liesFlat && a
             .isFoot == b.isFoot
     }
 }
@@ -227,8 +227,6 @@ final class PlacedMarker {
     var strength: Double { isOut || isBehind ? 0 : marker.alpha * fade }
     /// How strongly it is drawn now.
     var alpha: Double { hasRoom ? strength : 0 }
-    /// The ground's height above the sea where it was last seen, and which land that was read from.
-    var land: (ground: SignGround, at: CLLocationCoordinate2D, version: Int)?
     /// Land is between the eye and it.
     private(set) var isBehind = false
     /// (its view is needed until it has faded)
@@ -281,17 +279,6 @@ final class PlacedMarker {
               let size = marker.nameSize(theme, orMeasure: false) else { return nil }
         let icon = iconRect(at: .zero), places = marker.nameRects(icon: icon, size: size)
         return side < places.count ? NameRoom.Taken(at: coordinate, area: places[side].union(icon)) : nil
-    }
-
-    /// The icon, and its name while that is shown, for the names the world draws.
-    func addSigns(to all: inout [WorldSign], _ theme: MapTheme) {
-        let icon = iconRect(at: .zero)
-        all.append(WorldSign(at: seenAt, area: icon))
-        guard let side = nameSide, side < marker.nameStyle.sides.count, let size = marker.nameSize(
-            theme,
-            orMeasure: false
-        ) else { return }
-        all.append(WorldSign(at: seenAt, area: Self.nameRect(marker.nameStyle.sides[side], icon: icon, size: size)))
     }
 
     /// What VoiceOver says of it: of one that can be tapped its name too, of another only what is meant to be said.
