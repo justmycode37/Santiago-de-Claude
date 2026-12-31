@@ -53,7 +53,7 @@ for (const pattern of [
 const engine = path.join(import.meta.dirname, '../../../engine/rust/crates/map/src');
 const asked = fs
   .globSync('**/*.rs', { cwd: engine })
-  .flatMap((f) => [...fs.readFileSync(path.join(engine, f), 'utf8').matchAll(/"app:([\w-]+\/[\w-]+\.\w+)"/g)]);
+  .flatMap((f) => [...fs.readFileSync(path.join(engine, f), 'utf8').matchAll(/"app:([\w-]+\/[\w-]+\.\w+)["#]/g)]);
 assert.ok(asked.length > 6);
 for (const [, name] of asked) assert.ok(fs.statSync(path.join(assets, name)).size > 0, name);
 for (const name of ['rails.bin', 'rail-speeds.bin', 'platform-tracks.bin'])

@@ -65,18 +65,16 @@ fs.cpSync(path.join(root, 'apps/ios/Santiago/Resources/Stations'), path.join(ass
 fs.cpSync(path.join(root, 'apps/ios/Santiago/Resources/Landmarks'), path.join(assets, 'landmarks'), {
   recursive: true,
 });
-const ways = path.join(assets, 'map');
-fs.mkdirSync(ways);
+const built = path.join(assets, 'map');
+fs.mkdirSync(built);
 for (const name of [
-  'bridges.bin',
-  'tunnels.bin',
-  'shores.bin',
-  'walls.bin',
+  'works.bin',
+  'bridge-mouths.txt',
   'cableways.bin',
   'cableway-feet.txt',
   'cableway-halls.txt',
 ]) {
-  fs.copyFileSync(path.join(root, 'apps/ios/Santiago/Resources/Data/Map', name), path.join(ways, name));
+  fs.copyFileSync(path.join(root, 'apps/ios/Santiago/Resources/Data/Map', name), path.join(built, name));
 }
 
 // The survey of the railway tracks, how fast trains may go on them, and which each platform has (map/RailWays.kt): the iPhone's files.
