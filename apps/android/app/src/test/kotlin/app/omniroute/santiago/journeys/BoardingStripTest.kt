@@ -235,17 +235,17 @@ class BoardingStripTest {
     }
 
     /** A train that turns at Bern: 11, 12 and 13 come in from C to A, and leave as 13, 12 with 13 at C. */
-    private fun turning(): Formation {
+    private fun turning(placed: Boolean = true): Formation {
         fun coach(pos: Int, number: Int, sector: String, from: String, to: String) =
             FormationVehicle.newBuilder()
                 .setPosition(pos)
                 .setNumber(number)
                 .setEvn("e$number")
-                .setLengthM(26.4)
+                .setLengthM(26.4f)
                 .apply { if (number == 11) setSeatsFirst(60) else setSeatsSecond(90) }
                 .setFromUic(from)
                 .setToUic(to)
-                .addStops(FormationVehicleAt.newBuilder().setUic(bern).setSectors(sector))
+                .addStops(FormationVehicleAt.newBuilder().setUic(bern).setSectors(if (placed) sector else "N/A"))
         return Formation.newBuilder()
             .addVehicles(coach(1, 11, "C", zurich, bern))
             .addVehicles(coach(2, 12, "B", zurich, bern))
@@ -294,9 +294,7 @@ class BoardingStripTest {
         val typical = drawn(intoBern)
         assertTrue(typical.size >= 2)
         assertTrue(typical.all { it.coach == null })
-        val unplaced = turning().toBuilder()
-        unplaced.vehiclesBuilderList.forEach { it.getStopsBuilder(0).sectors = "N/A" }
-        for (published in listOf(Formation.getDefaultInstance(), unplaced.build())) {
+        for (published in listOf(Formation.getDefaultInstance(), turning(placed = false))) {
             assertEquals(emptyList<StationTrain.Ride>(), formed(CountingEngine(published)))
         }
         assertEquals(emptyList<StationTrain.Ride>(), formed(CountingEngine(turning(), failures = 9)))
