@@ -87,13 +87,29 @@ export function holds(map: MapEngine, may: () => boolean, held: (at: LngLat, byF
   let timer = 0,
     from: Point = { x: 0, y: 0 };
   const cancel = () => (clearTimeout(timer), void (timer = 0));
-  // (the right button that turns the map is held down and moved; the system then asks for a menu all the same)
-  let pressed: Point | null = null;
-  face.addEventListener('pointerdown', (e) => void (pressed = e.button === 2 ? inside(map, e) : null), true);
+  // (the right button that turns the map is held down and moved; the system asks for a menu all the same, as it goes down or as it comes up)
+  let pressed: Point | null = null,
+    isDown = false,
+    asked = false;
+  const menu = (e: MouseEvent) => {
+    const at = inside(map, e);
+    if (!pressed || Math.hypot(at.x - pressed.x, at.y - pressed.y) <= SLOP) held(map.place(at), false);
+  };
+  face.addEventListener(
+    'pointerdown',
+    (e) => ([isDown, asked, pressed] = [e.button === 2, false, e.button === 2 ? inside(map, e) : null]),
+    true,
+  );
+  face.addEventListener('pointerup', (e) => {
+    isDown = false;
+    if (asked) menu(e);
+    asked = false;
+  });
   face.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    const at = inside(map, e);
-    if (e.isTrusted && !(pressed && Math.hypot(at.x - pressed.x, at.y - pressed.y) > SLOP)) held(map.place(at), false);
+    if (!e.isTrusted) return;
+    if (isDown) asked = true;
+    else menu(e);
   });
   const passive = { passive: true } as const;
   face.addEventListener(

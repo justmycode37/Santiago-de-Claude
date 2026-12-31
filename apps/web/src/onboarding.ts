@@ -268,6 +268,7 @@ function makeTrip(host: HTMLElement, clock: Clock) {
       view: [...toLngLat(walk1.at(8)), Z_WALK, walk1.bearing(4), PITCH],
     }));
     m.sharpness = 2;
+    m.update('land', 'true');
     m.update('scenery', JSON.stringify({ houses: true }));
     const line = (
       points: XY[],
