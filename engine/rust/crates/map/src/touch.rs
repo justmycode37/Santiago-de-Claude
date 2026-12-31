@@ -502,9 +502,9 @@ impl Touch {
     pub fn is_held(&self) -> bool {
         !matches!(self.doing, Doing::Nothing | Doing::Tap { .. } | Doing::Two { .. })
     }
-    /// It moves, or a hand has it.
+    /// It moves, or a hand has it; also before the first frame of that.
     pub fn is_moving(&self) -> bool {
-        self.is_told
+        self.is_told || self.glide.is_some() || self.flight.is_some()
     }
 
     pub fn events(&mut self) -> Vec<Event> {
@@ -1168,9 +1168,12 @@ mod tests {
         let (mut t, mut c) = (Touch::default(), camera());
         let to = Camera { middle: mercator(7.6, 46.95), zoom: 14., bearing: 20., covered: [0., 90., 0., 300.], ..c };
         assert!(matches!(t.travel(&mut c, to, How::Fly(0.)), Way::Flies(_)));
+        // (who asks before the first frame must not take it for one at rest)
+        assert!(t.is_moving());
         t.step(&mut c, 0.);
         assert_eq!(told(&mut t), [Event::Starts]);
         rest(&mut t, &mut c, 1. / 60.);
+        assert!(!t.is_moving());
         assert_eq!(told(&mut t), [Event::Rests]);
         assert!(crate::flight::is_same(&c, &to), "{c:?}");
         // At once: both, though nothing moves.
