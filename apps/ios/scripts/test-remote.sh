@@ -2,14 +2,15 @@
 # The iPhone's tests from a computer that is no Mac, on one it reaches: what needs Node and Rust is made here, and only files that are other ones go over, so that
 # little is built again.
 #   apps/ios/scripts/test-remote.sh logic [as test-logic.sh, e.g. --filter JourneyTests]
-#   apps/ios/scripts/test-remote.sh app [quick [file …]]   (as dev.sh test-all; SANTIAGO_SIMULATORS of them side by side)
+#   apps/ios/scripts/test-remote.sh app [quick [file …]]   (as dev.sh test-all; SANTIAGO_SIMULATORS of them side by side, else one)
+#   apps/ios/scripts/test-remote.sh app -only-testing:SantiagoTests/MapHostTests …   (as dev.sh test)
 #   SANTIAGO_MAC: what runs a command there (macos-ios exec; or "ssh mini")
 #   SANTIAGO_MAC_DIR: a folder in its home, for this checkout alone
 set -euo pipefail
 what="${1:-logic}"
 shift || true
 case "$what" in logic | app) ;; *)
-  sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 2
+  sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 2
   ;;
 esac
 ios="$(cd "$(dirname "$0")/.." && pwd)" root="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -99,7 +100,10 @@ if [ "$what" = app ]; then
   $SANTIAGO_MAC bash -c "cd '$there' && new=\$(shasum libkante_client.a) && if [ \"\$new\" != \"\$(cat library.sum 2>/dev/null)\" ]; then
       cd repo/apps/ios/KanteEngine && rm -rf KanteEngine.xcframework && xcodebuild -create-xcframework -library ../../../../libkante_client.a -headers include -output KanteEngine.xcframework >/dev/null &&
       cd ../../../.. && echo \"\$new\" >library.sum; fi"
-  $SANTIAGO_MAC bash -c "cd '$there' && export SANTIAGO_GENERATED=1 SANTIAGO_DERIVED=\"\$PWD/dd\" SANTIAGO_SIMULATORS=${SANTIAGO_SIMULATORS:-4} && exec caffeinate -i repo/apps/ios/scripts/dev.sh test-all $given" || ok=$?
+  how=test-all
+  case "${1:-}" in -*) how=test ;; esac
+  $SANTIAGO_MAC bash -c "cd '$there' && export SANTIAGO_GENERATED=1 SANTIAGO_DERIVED=\"\$PWD/dd\" SANTIAGO_SIMULATORS=${SANTIAGO_SIMULATORS:-1} && exec caffeinate -i repo/apps/ios/scripts/dev.sh $how $given" || ok=$?
+  [ $how = test-all ] || exit $ok
   rm -rf "$work/parts"
   mkdir -p "$work/parts"
   $SANTIAGO_MAC sh -c "cd '$there/dd/parts' && tar -cf - *.log *.result *.failed" 2>/dev/null | tar -xf - -C "$work/parts" || true
