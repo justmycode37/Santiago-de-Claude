@@ -1,6 +1,7 @@
 #if canImport(KanteEngine)
     import CoreLocation
     import KanteEngine
+    import Network
     import QuartzCore
     import UIKit
 
@@ -74,6 +75,16 @@
             (layer as? CAMetalLayer)?.presentsWithTransaction = true
             // (marks and names stand on the land where the map is tilted)
             update(channel: "land", json: "true")
+            tellSupply()
+            network.pathUpdateHandler = { [weak self] path in
+                let isConstrained = path.isConstrained
+                Task { @MainActor in
+                    guard let self, self.isConstrained != isConstrained else { return }
+                    self.isConstrained = isConstrained
+                    self.tellSupply()
+                }
+            }
+            network.start(queue: .global(qos: .utility))
             for (g, kind) in [(swipes, UIScrollTypeMask.continuous), (wheel, .discrete)] {
                 g.allowedScrollTypesMask = kind
                 g.allowedTouchTypes = []
@@ -83,6 +94,8 @@
             tellCalm()
             for (name, does) in [
                 (UIAccessibility.reduceMotionStatusDidChangeNotification, #selector(tellCalm)),
+                (.NSProcessInfoPowerStateDidChange, #selector(powerChanged)),
+                (ProcessInfo.thermalStateDidChangeNotification, #selector(powerChanged)),
                 (UIApplication.willEnterForegroundNotification, #selector(cameBack)),
                 (UIApplication.didBecomeActiveNotification, #selector(cameBack)),
                 (UIApplication.didReceiveMemoryWarningNotification, #selector(trim)),
@@ -100,9 +113,26 @@
 
         isolated deinit {
             link?.invalidate()
+            network.cancel()
             alarm?.task.cancel()
             loads.values.forEach { $0.cancel() }
             kante_map_free(map)
+        }
+
+        // MARK: What stands on the land
+
+        private let network = NWPathMonitor()
+        /// Data have to last.
+        private var isConstrained = false
+        /// (from any thread)
+        @objc private nonisolated func powerChanged() {
+            Task { @MainActor [weak self] in self?.tellSupply() }
+        }
+        /// How much of the buildings, trees and stations there is to be: all, or less on a phone that is hot or saves its battery.
+        private func tellSupply() {
+            let much = MapModel.isSparing ? 0.6 : 1
+            update(channel: "scenery", json: "{\"houses\":true,\"much\":\(much),\"lean\":\(isConstrained)}")
+            update(channel: "stations", json: "{\"stations\":true,\"much\":\(much),\"lean\":\(isConstrained)}")
         }
 
         /// Nothing glides while Reduce Motion is on.
