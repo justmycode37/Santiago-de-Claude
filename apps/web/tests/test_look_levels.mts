@@ -6,8 +6,8 @@ import { boardingLevel, seaOf, sceneOf, type Scene } from '../src/app/levels/sce
 import { loadRules } from '../src/rules.ts';
 import { decodeLayout, stationFile } from '../src/station-layout-decode.ts';
 import { fieldsOf } from '../src/app/levels/field.ts';
-import { Rails, Sight, type Sighted } from '../src/app/levels/rails.ts';
 import { isOff, rimOf } from '../src/app/levels/rim.ts';
+import { lookAt, type Look, type Part } from '../src/app/levels/sight.ts';
 import { STRIDE, TONES } from '../src/app/levels/tones.ts';
 import { placesText } from '../../../tools/stations3d-places.mts';
 import { wordsIn } from '../src/app/levels/words.ts';
@@ -40,13 +40,6 @@ function scene(key: string, cell = 2): Scene {
   return made.get(key)!;
 }
 const field = (s: Scene, n: number) => fieldsOf(s.grid, s.masks)[n];
-const sighted = (s: Scene): Sighted => ({
-  rails: new Rails(s.rails, s.onward),
-  floors: s.floors.map((f) => {
-    const own = field(s, f.field);
-    return { ...f, at: (x, y) => own.at(x, y), holds: (x, y) => own.holds(x, y) };
-  }),
-});
 /** Which floor trains stop at at this platform. */
 const platform = (s: Scene, label: string) => boardingLevel(s, 'train', label, [9000, 0], null)!;
 const list = (key: string) =>
@@ -116,20 +109,66 @@ test('its tracks lie on the land; without them its doors do; a measured street i
 });
 
 group('Vehicles');
+/** The tracks as the rules have them. */
+const rails = (s: Scene) =>
+  (JSON.parse(s.sight) as { rails: { line: [number, number][]; up: number; floor: number }[] }).rails;
+const part = (p: readonly number[], z: number, isUnder = false): Part => ({
+  ...{ ax: p[0], ay: p[1], az: z, bx: p[0] + 1, by: p[1], bz: z, isUnder, isBar: false },
+});
+const SEA = 400,
+  NEW = { isMarked: false, on: 0, since: -1 },
+  HERE = { k: 1, at: [0, 0] } as const;
+const above = (s: Scene, floor: number, share = 1): Look => ({
+  ...{ scene: s, levels: [{ floor, share }], isLeaving: false, sea: SEA, eye: [0, 0, 5000] as const },
+});
 test('Löwenstrasse shows its own trains on its tracks, and those of the hall over it are gone', () => {
   const s = scene('zurich'),
     n = s.floors.findIndex((f) => f.id === platform(s, '31')),
-    see = new Sight(sighted(s), n, null),
-    track = s.rails.find((r) => r.floor === n)!,
-    hall = s.rails.find(
-      (r) => s.floors[r.floor].id === 0 && field(s, s.floors[n].field).holds(...(r.line[0] as [number, number])),
-    )!; // prettier-ignore
-  const part = (p: readonly number[], z: number) => ({ a: [p[0], p[1], z] as const, b: [p[0] + 1, p[1], z] as const });
-  const own = see.parts([part(track.line[1], track.up + 1)])!;
-  assert(!!own[0]?.clear && Math.abs(own[0].za - track.up) < 0.01, JSON.stringify(own));
+    track = rails(s).find((r) => r.floor === n)!,
+    hall = rails(s).find((r) => s.floors[r.floor].id === 0 && field(s, s.floors[n].field).holds(...r.line[0]))!;
+  const own = lookAt(above(s, n), HERE, [part(track.line[1], SEA + track.up + 1)], NEW);
+  deepEq([own.on, own.badge, own.isComing, own.parts[0].clear, own.parts[0].there], [1, 1, false, [1, 1], 1]);
+  assert(Math.abs(own.parts[0].za - SEA - track.up) < 0.01, JSON.stringify(own));
   assert(!!hall, 'a track of the hall over it');
-  deepEq(see.parts([part(hall.line[0], hall.up)]), [null]);
-  eq(see.parts([part([9000, 9000], 0)]), null);
+  const other = lookAt(above(s, n), HERE, [part(hall.line[0], SEA + hall.up)], NEW);
+  deepEq([other.on, other.parts[0].there], [0, 0]);
+  const far = lookAt(above(s, n), HERE, [part([9000, 9000], SEA)], NEW);
+  deepEq([far.on, far.badge, far.parts[0].there, far.parts[0].za], [0, 1, 1, SEA]);
+});
+test('places round another zero, in other metres, are the same places; on the flat map a tunnel tells the level', () => {
+  const s = scene('zurich'),
+    n = s.floors.findIndex((f) => f.id === platform(s, '31')),
+    { line, up } = rails(s).find((r) => r.floor === n)!,
+    [x, y] = line[1],
+    round = { k: 0.7, at: [120, -50] } as const,
+    there = [(x - 120) / 0.7, (y + 50) / 0.7];
+  eq(lookAt(above(s, n), round, [part(there, SEA + up)], NEW).on, 1);
+  const flat: Look = { ...above(s, n), sea: 0, eye: null };
+  eq(lookAt(flat, round, [part(there, 0, true)], NEW).on, 1);
+  eq(lookAt(flat, round, [part(there, 0)], NEW).on, 0);
+});
+test('a vehicle goes over from level to level in a moment, only as far as the level is open; the rules forget a station that was long ago', () => {
+  const s = scene('zurich'),
+    n = s.floors.findIndex((f) => f.id === platform(s, '31')),
+    // (in the middle of the pit: at its rim there is some of it anyhow)
+    pit = field(s, s.floors[n].field),
+    [deep, up] = rails(s)
+      .filter((r) => r.floor === n)
+      .map((r) => [[0, 1].map((k) => (r.line[0][k] + r.line[1][k]) / 2), r.up] as const)
+      .find(([p]) => pit.at(p[0], p[1]) > 5)!,
+    train = [part(deep, SEA + up)],
+    half = lookAt(above(s, n), HERE, train, { ...NEW, since: 0.225 });
+  assert(
+    half.isComing && Math.abs(half.on - 0.5) < 0.001 && Math.abs(half.parts[0].there - 0.5) < 0.001,
+    JSON.stringify(half),
+  );
+  const begun = lookAt(above(s, n, 0.25), HERE, train, { ...NEW, since: 0 });
+  assert(begun.on === 0 && Math.abs(begun.parts[0].there - 0.75) < 0.001, JSON.stringify(begun));
+  const closes = lookAt({ ...above(s, n), isLeaving: true }, HERE, train, { ...NEW, on: 1, since: 0.045 });
+  assert(closes.isComing && Math.abs(closes.on - 0.9) < 0.001, JSON.stringify(closes));
+  for (const key of ['baden', 'bern', 'rail-8503016', 'hardbruecke', 'stettbach'])
+    lookAt(above(scene(key), 0), HERE, [part([0, 0], SEA)], NEW);
+  eq(lookAt(above(s, n), HERE, train, NEW).on, 1);
 });
 
 group('Which level a journey is on');

@@ -10,10 +10,10 @@ import { drawnLand, drawnLandVersion, overDraped, ramp } from '../terrain.ts';
 import { ease, eye, makeBuf, makeVao, placeAt, program, setUniforms, type Program } from '../buildings.ts';
 import { EARTH_M, setCut, type Cut } from './cut.ts';
 import { fieldsOf, type Field, type P } from './field.ts';
-import { Rails, type Sighted } from './rails.ts';
 import { isOff, rimOf, type Rim } from './rim.ts';
 import { seaOf, type Scene } from './scene.ts';
 import * as GL from './shaders.ts';
+import type { Open } from './sight.ts';
 import { STRIDE, TONES, toneColours } from './tones.ts';
 
 export const LEVELS = 'levels',
@@ -37,7 +37,6 @@ type Around = { rim: Rim; edge: Mesh | null; land: Mesh | null; version: string 
 interface Standing {
   scene: Scene;
   fields: Field[];
-  sight: Sighted;
   /** Metres above the sea of its level 0 on the map as it lies now, and for which land that is. */
   sea: number;
   seaFor: string;
@@ -92,9 +91,20 @@ export function show(floor: number | null) {
 export const onShown = (fn: () => void) => void told.add(fn);
 export const isBroken = () => S.broken;
 /** The one in the picture, or on its way into it. */
-export function shown(): { scene: Scene; floor: number; sight: Sighted; sea: number } | null {
+export function shown(): { scene: Scene; floor: number } | null {
   const s = S.standing;
-  return s && S.now !== null ? { scene: s.scene, floor: S.now, sight: s.sight, sea: s.sea } : null;
+  return s && S.now !== null ? { scene: s.scene, floor: S.now } : null;
+}
+/** Those that are open or close, that which is looked at first; null: none. `isNew`: it goes over from one to the other. */
+export function open() {
+  const s = S.standing,
+    share = ease(S.share),
+    of = (floor: number | null, share: number): Open[] => (floor === null || share <= 0 ? [] : [{ floor, share }]);
+  if (!s) return null;
+  // (the one that is looked at also before anything of it is open)
+  const now = S.now === null ? [] : [{ floor: S.now, share }],
+    levels = [...now, ...of(S.was, 1 - share)];
+  return levels.length ? { scene: s.scene, sea: s.sea, levels, isLeaving: !now.length, isNew: S.share < 1 } : null;
 }
 const metre = (s: Scene) => 1 / (EARTH_M * Math.cos((s.origin[1] * Math.PI) / 180));
 /** A place in metres round the station. */
@@ -246,18 +256,10 @@ function bring(g: WebGL2RenderingContext, s: Standing) {
   g.bindTexture(g.TEXTURE_2D_ARRAY, null);
   stats.bytes = s.scene.vertices.byteLength + s.scene.indices.byteLength + masks.length;
 }
-function standingOf(scene: Scene): Standing {
-  const fields = fieldsOf(scene.grid, scene.masks),
-    sight = {
-      rails: new Rails(scene.rails, scene.onward),
-      floors: scene.floors.map(({ id, z, top, field }) => ({
-        ...{ id, z, top },
-        at: (x: number, y: number) => fields[field].at(x, y),
-        holds: (x: number, y: number) => fields[field].holds(x, y),
-      })),
-    };
-  return { scene, fields, sight, sea: 0, seaFor: '', body: null, masks: null, around: new Map() };
-}
+const standingOf = (scene: Scene): Standing => ({
+  ...{ scene, fields: fieldsOf(scene.grid, scene.masks), sea: 0, seaFor: '' },
+  ...{ body: null, masks: null, around: new Map() },
+});
 function forget(g: WebGL2RenderingContext | null, s: Standing) {
   drop(g, s.body, ...[...s.around.values()].flatMap((a) => [a.edge, a.land]));
   if (g && !g.isContextLost()) g.deleteTexture(s.masks);

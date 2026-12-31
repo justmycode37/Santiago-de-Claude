@@ -27,7 +27,6 @@
 1 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/map/VehicleGlyph.kt
 1 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/map/VehicleMotion.kt
 1 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/map/VehicleViewport.kt
-2 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/map/levels/LevelRails.kt
 2 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/now/NowPage.kt
 1 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/places/OpeningHours.kt
 1 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/search/Search.kt

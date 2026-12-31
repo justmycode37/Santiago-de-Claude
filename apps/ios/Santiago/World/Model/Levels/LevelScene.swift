@@ -20,7 +20,8 @@ nonisolated struct LevelScene: Sendable {
     let mesh: LevelMesh
     /// What there is to read on them.
     let signs: [LevelSign]
-    let rails: LevelRails
+    /// What of the vehicles is seen on them, for the rules (`LevelSight`).
+    let told: LevelTold
     /// Each of them on the flat map.
     let plans: [LevelOutline]
     /// Where which platform is, and what else stops there, as the rules want it back.
@@ -45,9 +46,8 @@ nonisolated struct LevelScene: Sendable {
         struct Sign: Decodable {
             let floor: Int, kind: LevelSign.Kind, text: String, xy: [Double], stop: String?, from: Double, to: Double?
         }
-        struct Rail: Decodable { let line: [[Double]], up: Double, floor: Int }
-        let key: String, name: String, street: Double?, floors: [Floor], grid: Grid, signs: [Sign], rails: [Rail],
-            onward: [Rail], stops: [String], plain: Bool, standing: String
+        let key: String, name: String, street: Double?, floors: [Floor], grid: Grid, signs: [Sign], sight: String,
+            stops: [String], plain: Bool, standing: String
         /// What follows, and how many there are of each.
         let vertices: Int, indices: Int, ringed: Int, tracks: Int, doors: Int, masks: Int
     }
@@ -142,10 +142,7 @@ nonisolated struct LevelScene: Sendable {
                 cover: l.cover.map { SIMD2($0[0], $0[1]) }
             )
         })
-        func lines(_ all: [Head.Rail]) -> [LevelRails.Line] {
-            all.map { ($0.line.map { SIMD2($0[0], $0[1]) }, sea + $0.up, $0.floor) }
-        }
-        rails = LevelRails(lines(head.rails), onward: lines(head.onward))
+        told = LevelTold(head.sight, outlines: mesh.floors.map(\.field.bytes))
         signs = head.signs.map { s in
             LevelSign(
                 floor: s.floor,

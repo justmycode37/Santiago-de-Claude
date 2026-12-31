@@ -114,8 +114,11 @@ struct LevelWordsTests {
         #expect(Self.words(s, -2, .island) == ["1/2", "3/4"])
         // its trains stand under its platforms
         let two = try #require(s.signs.first { $0.text == "2" })
-        let track = try #require(s.rails.rail(at: s.frame.metres(two.place), sea: 412))
-        #expect(s.levels[track.floor].id == -2 && abs(track.up - 411.9) < 0.6)
+        let train = try #require(s.look(
+            LevelStationTests.car(s.frame.metres(two.place), sea: 412),
+            floor: s.floor(of: -2)
+        ))
+        #expect(train.on == 1 && abs(train.parts[0].rear - 411.9) < 0.6)
     }
 
     /// Of other plans nobody knows the heights: no levels, rather than wrong ones.
@@ -128,5 +131,12 @@ nonisolated extension LevelScene {
     /// Which of its levels a level of the model belongs to: the nearest.
     func floor(of level: Double) -> Int {
         levels.indices.min { (abs(levels[$0].id - level), $0) < (abs(levels[$1].id - level), $1) } ?? 0
+    }
+    /// What is seen of a vehicle on one of its levels, from high above.
+    func look(_ train: [Traffic.Coach], floor: Int) -> LevelSight.Seen? {
+        LevelSight(scene: self, floor: floor, eye: (frame.place(.zero), sea + 5000)).look(at: train, round: frame)
+    }
+    func look(_ car: Traffic.Coach, floor: Int) -> LevelSight.Seen? {
+        look([car], floor: floor)
     }
 }

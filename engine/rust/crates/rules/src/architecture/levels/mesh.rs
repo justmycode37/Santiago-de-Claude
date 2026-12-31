@@ -299,7 +299,7 @@ impl Mesh {
                 if lv.id > 0. {
                     l.id >= 0.
                 } else {
-                    stairs.iter().map(|s| &s.0).filter(|c| below(&c)).any(|c| c.meets(l.z))
+                    stairs.iter().map(|s| &s.0).filter(|c| below(c)).any(|c| c.meets(l.z))
                 }
             };
             let under: Vec<usize> = (0..n).filter(|&k| leads(k)).collect();
