@@ -75,7 +75,7 @@ fn main() {
         built / tiles as f64 * 1e3,
         map.numbers()
     );
-    for channel in ["stations.state", "scenery.state", "scenery.dug"] {
+    for channel in ["stations.state", "scenery.state", "scenery.dug", "levels.state"] {
         eprintln!("{channel} {}", map.hit(channel, glam::DVec2::ZERO).unwrap_or_default());
     }
     let t = Instant::now();

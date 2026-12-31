@@ -1,5 +1,5 @@
 // Which stations have levels to choose from, and the first look whether the map is at one: only then the rest is loaded (index.ts).
-import type { Map as MapLibre } from 'maplibre-gl';
+import type { MapEngine } from '../../map-engine/map-engine.ts';
 import { distM } from '../../geo.ts';
 import { load } from '../../lazy.ts';
 import type { Place } from './matching.ts';
@@ -37,18 +37,17 @@ export function nearest(p: LngLat): string | null {
 }
 const all = () => load(import.meta.url, () => import('./index.ts'));
 /** Waits, once the map has come to rest, for one of them. */
-export function start(map: MapLibre) {
+export function start(map: MapEngine) {
   let isAsking = false,
     next = 0;
   const look = async () => {
-    if (isAsking || Date.now() < next || !near({ zoom: map.getZoom() }).asks) return;
+    if (isAsking || Date.now() < next || !near({ zoom: map.zoom }).asks) return;
     isAsking = true;
     try {
       if (!known.length) await stations();
-      const c = map.getCenter();
-      if (!nearest([c.lng, c.lat])) return;
+      if (!nearest(map.center)) return;
       const { start } = await all();
-      map.off('idle', look);
+      off();
       start();
     } catch (e) {
       // (without a connection: a little later again)
@@ -58,7 +57,7 @@ export function start(map: MapLibre) {
       isAsking = false;
     }
   };
-  map.on('idle', look);
+  const off = map.hear('whole', look);
 }
 /** Shows a station on the map, with its levels to choose from. */
 export const showStation = async (key: string) => {

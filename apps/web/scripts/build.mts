@@ -35,10 +35,14 @@ export const STATIC_DIRS: Record<string, string> = {
       'mtb',
       'explore',
       'vehicles3d',
-      'landmarks3d',
     ].map((d) => [d, `data/${d}`]),
   ),
+  landmarks: 'apps/ios/Santiago/Resources/Landmarks',
 };
+/** What the map's engine asks for as `app:<address>` and the installed apps have too. */
+const APP_FILES = Object.fromEntries(
+  ['bridges.bin', 'tunnels.bin'].map((f) => [`map/${f}`, `apps/ios/Santiago/Resources/Data/Map/${f}`]),
+);
 /** The files that are served from the top, by address, and where each is here. */
 const topFiles = () =>
   new Map(
@@ -102,14 +106,13 @@ const WORKERS = {
   lines: 'src/app/lines-worker.ts',
   engine: 'src/engine-worker.ts',
   platforms: 'src/app/platforms-worker.ts',
-  models: 'src/app/models-worker.ts',
   ways: 'src/ways-worker.ts',
   levels: 'src/app/levels/worker.ts',
   ppocr: 'src/ppocr-worker.ts',
   yolox: 'src/yolox-worker.ts',
 } as const;
 /** A path of ours: the shared folders from the top of the repository, the rest from the web app's own. */
-const at = (rel: string) => path.join(/^(data|shared|engine|node_modules|apps\/ios)\//.test(rel) ? ROOT : WEB, rel),
+export const at = (rel: string) => path.join(/^(data|shared|engine|node_modules|apps\/ios)\//.test(rel) ? ROOT : WEB, rel),
   outPath = (rel: string) => path.join(DIST, rel);
 /** The engine's program for the browser (engine/client/build.sh). All transit and place searches require it. */
 const PROGRAM = 'engine/client/program/kante_client',
@@ -204,7 +207,6 @@ const LOOK_PARTS = [
   'src/shell/search-trip.ts',
   'src/app/map13.ts',
   'src/app/xray.ts',
-  'src/app/model-layer.ts',
   'src/app/map13-dug.ts',
 ];
 const fromNamed = (file: string) => NAMED_DATA.some(([, , from]) => from.includes(file));
@@ -855,6 +857,8 @@ export function copyStatic(release: boolean): void {
       if (release && f.endsWith('.css')) fs.writeFileSync(outPath(f), minifyCss(readText(from)) + '\n');
       else copy(at(from), outPath(f));
   for (const [d, from] of Object.entries(STATIC_DIRS)) copyDir(at(from), outPath(d));
+  ensureDir(outPath('map'));
+  for (const [f, from] of Object.entries(APP_FILES)) copy(at(from), outPath(f));
   ensureDir(outPath('demo'));
   for (const f of DEMO) copy(at(f), outPath(f));
 }

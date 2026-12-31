@@ -6,8 +6,8 @@ declare const __LOOK_SHELL__: string, __LOOK_PAGES__: string, __LOOK_FIRST__: st
 declare const __MAP_FIRST__: string[] | undefined,
   __APP_BOOT__: string[] | undefined,
   __SEARCH__: string[] | undefined,
-  __MAPLIBRE_JS__: string | undefined,
-  __MAPLIBRE_WORKER__: string | undefined;
+  __MAP_SCRIPT__: string,
+  __MAP_WASM__: string;
 let saved: string | null = null;
 try {
   saved = localStorage.getItem(LOOK);
@@ -35,27 +35,18 @@ const preload = (href: string, low = false) => {
   el.onerror = () => el.remove();
   document.head.append(el);
 };
-const preloadMapLibre = (low: boolean) => {
-  if (typeof __MAPLIBRE_JS__ === 'string') {
-    const el = Object.assign(document.createElement('link'), {
-      rel: 'modulepreload',
-      href: __MAPLIBRE_JS__,
+/** The map's engine: its script and its program. */
+const preloadEngine = (low: boolean) => {
+  preload(__MAP_SCRIPT__, low);
+  document.head.append(
+    Object.assign(document.createElement('link'), {
+      rel: 'preload',
+      as: 'fetch',
+      href: __MAP_WASM__,
       crossOrigin: 'anonymous',
-    });
-    if (low) el.fetchPriority = 'low';
-    document.head.append(el);
-  }
-  if (typeof __MAPLIBRE_WORKER__ === 'string') {
-    document.head.append(
-      Object.assign(document.createElement('link'), {
-        rel: 'preload',
-        as: 'fetch',
-        href: __MAPLIBRE_WORKER__,
-        crossOrigin: 'anonymous',
-        fetchPriority: low ? 'low' : 'auto',
-      }),
-    );
-  }
+      fetchPriority: low ? 'low' : 'auto',
+    }),
+  );
 };
 if (look.on && root.dataset.lookLost === undefined) {
   // (said by the service worker, of a copy kept without the look's files)
@@ -67,17 +58,17 @@ if (look.on && root.dataset.lookLost === undefined) {
   // (asked for at once; look-css.ts puts them where they belong)
   for (const href of [__LOOK_SHELL__, __LOOK_PAGES__])
     document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'style', href }));
-  // (a link opens the search or a trip, which needs all of it, and waits for the map's first picture: MapLibre first, and nothing waits
+  // (a link opens the search or a trip, which needs all of it, and waits for the map's first picture: its engine first, and nothing waits
   // for the scripts that would ask for the rest)
   const asked = askedFor(location.hash, location.search, history.state);
-  if (asked) preloadMapLibre(false);
-  // (the lightweight real shell at high priority; map + MapLibre at high priority on desktop, low on phone so the shell paints & runs first)
+  if (asked) preloadEngine(false);
+  // (the lightweight real shell at high priority; the map and its engine at high priority on desktop, low on phone so the shell paints & runs first)
   for (const href of __LOOK_FIRST__) preload(href);
   if (typeof __MAP_FIRST__ !== 'undefined') for (const href of __MAP_FIRST__) preload(href, isPhone && !asked);
-  if (isPhone && !asked) preloadMapLibre(true);
+  if (!asked) preloadEngine(isPhone);
   if (asked && typeof __APP_BOOT__ !== 'undefined' && typeof __SEARCH__ !== 'undefined')
     for (const href of [...__APP_BOOT__, ...__SEARCH__]) preload(href);
-} else if (typeof __APP_BOOT__ !== 'undefined') {
-  if (isPhone) preloadMapLibre(false);
-  for (const href of __APP_BOOT__) preload(href);
+} else {
+  preloadEngine(false);
+  if (typeof __APP_BOOT__ !== 'undefined') for (const href of __APP_BOOT__) preload(href);
 }

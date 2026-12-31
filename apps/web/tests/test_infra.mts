@@ -615,7 +615,7 @@ test('external host allowlist, i18n dictionaries & bar-targets', () => {
     // Links, credits, and what the build puts into the app (unpkg.com).
     NAMED = (
       'unpkg.com www.w3.org www.openstreetmap.org www.swisstopo.admin.ch mapterhorn.com creativecommons.org api.panoramax.xyz www.mapillary.com github.com ' +
-      'www.sbb.ch sbv-fsa.ch www.speakout-zueri.ch gz-zh.ch aoz.ch maplibre.org justmycode37.github.io'
+      'www.sbb.ch sbv-fsa.ch www.speakout-zueri.ch gz-zh.ch aoz.ch justmycode37.github.io'
     ).split(' '),
     ALLOWED = new Set([...ASKED, ...NAMED]);
   const srcDir = path.join(ROOT, 'apps/web/src'),
@@ -833,7 +833,6 @@ await testAsync('dev server safety & bundle MapLibre hash sensitivity', async ()
         {
           lines: 'l.js',
           tiles: 't.js',
-          models: 'm.js',
           levels: 'v.js',
           platforms: 'p.js',
           ppocr: 'o.js',

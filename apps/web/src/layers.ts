@@ -333,7 +333,7 @@ function handle(kind: string): Layer {
   };
 }
 export function popupLayer(
-  popup: { on(type: 'open' | 'close', fn: () => void): unknown; remove(): unknown },
+  popup: { hear(event: 'open' | 'close', fn: () => void): unknown; remove(): unknown },
   kind: string,
 ): Layer {
   const L = LAYERS.kind(kind, {
@@ -342,8 +342,8 @@ export function popupLayer(
     },
   });
   let gone = false;
-  popup.on('open', () => ((gone = false), L.open()));
-  popup.on('close', () => (LAYERS.top() === kind || !L.isOpen() ? L.closed() : (gone = true)));
+  popup.hear('open', () => ((gone = false), L.open()));
+  popup.hear('close', () => (LAYERS.top() === kind || !L.isOpen() ? L.closed() : (gone = true)));
   LAYERS.onChange(() => {
     if (gone && LAYERS.top() === kind) (gone = false), L.closed();
   });

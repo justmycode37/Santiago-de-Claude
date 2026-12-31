@@ -1,5 +1,6 @@
 use super::*;
 use crate::{
+    camera::lon_lat,
     layers::{Frame, Layer},
     letters::Letters,
 };
@@ -794,4 +795,45 @@ fn a_host_with_a_ground_of_its_own_lays_the_same_lines() {
     update(&mut t, json!({ "route": beside }));
     let l = &laid(&t)["lines"][0];
     assert!(l["tunnels"].as_array().unwrap().len() == 1 && l["tunnels"][0][1].as_f64().unwrap() > 0.999, "{l}");
+}
+/// Over a bridge in Zug and on the street under it, as the vehicles there.
+#[test]
+fn a_ride_goes_over_the_deck_that_carries_it() {
+    use crate::houses::tests::{Town, STYLE};
+    let middle = world([8.51651, 47.17995]);
+    let Some(mut town) = Town::over(middle, 418, STYLE, |_| None) else { return };
+    town.rest();
+    let eye = Eye::new(&town.map.camera, Some(&town.map.land));
+    let lift = |toward: DVec2, mode| {
+        let end = |far: f64| lon_lat(middle + toward * DVec2::new(1., -1.) * far / 27_240_000.);
+        let leg = Leg { kind: "ride".into(), path: vec![end(-10.), end(10.)], mode: Some(mode), ..Leg::default() };
+        Route::build(vec![leg]).lift(0, &eye)
+    };
+    let east = DVec2::new(0.97, -0.24);
+    assert!((lift(east.perp(), kante_line::LineMode::Train) - 6.5).abs() < 0.5);
+    assert_eq!(lift(east, kante_line::LineMode::Bus), 0.);
+}
+#[test]
+fn signs_of_the_host_come_with_the_zoom_and_give_way() {
+    let mut t = Transit::default();
+    let hut = json!({"id":"a/1","at":[7.44,46.948],"glyph":"fork","name":"Hut","zooms":[13.2,99],"named":14,"order":1});
+    let kiosk = json!({"id":"a/2","at":[7.44,46.948],"glyph":"bag","name":"Kiosk","zooms":[13.2,99],"named":14});
+    let trail = json!({"name":"Trail","along":[[7.43,46.948],[7.45,46.948]],"named":14});
+    update(&mut t, json!({"signs":["ski",[hut, kiosk, trail]]}));
+    assert_eq!(frame(&mut t, 13., 0.).0, 0);
+    frame(&mut t, 16., 1.);
+    // (of two in one place there is the one that comes first)
+    assert_eq!(
+        t.hits.iter().map(|h| (h.kind, &h.id[..], h.label.is_some())).collect::<Vec<_>>(),
+        [("sign", "ski/a/2", true)]
+    );
+    frame(&mut t, 13.6, 2.);
+    assert!(t.hits.iter().all(|h| h.label.is_none()));
+    // What the traveller asked for is there before it.
+    update(&mut t, json!({"search":[{"id":"x","at":[7.44,46.948],"selected":true}]}));
+    frame(&mut t, 16., 9.);
+    assert_eq!(t.hits.iter().map(|h| h.kind).collect::<Vec<_>>(), ["search"]);
+    update(&mut t, json!({"search":[]}));
+    update(&mut t, json!({"signs":["ski",[]]}));
+    assert_eq!(frame(&mut t, 16., 20.).0, 0);
 }

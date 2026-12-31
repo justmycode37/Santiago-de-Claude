@@ -1,10 +1,8 @@
-// The vehicles and landmarks on the map (docs/models-3d.md): which vehicle runs where, how it keeps out of others' way, how high the way over a landmark's bridge is.
+// The vehicles on the map (docs/models-3d.md): which runs where, and how it keeps out of others' way.
 //   node apps/web/tests/test_look_models.mts
 import fs from 'node:fs';
 import path from 'node:path';
 import { Fleet, lineNumber, type FleetCar, type FleetTable } from '../src/app/fleet.ts';
-import { landmarkShape, openLandmark, type LandmarkIndex, type Shape } from '../src/app/model-format.ts';
-import { deckOf } from '../src/app/models-worker.ts';
 import { distKm } from '../src/geo.ts';
 import { HOP_PRECISION, Mode, encodePath } from '../src/kante-api.ts';
 import { VehicleFleet, lengthOf, makeOf, type LayoutVehicle } from '../src/live.ts';
@@ -101,22 +99,4 @@ test('a train that comes up to one that stands stops behind it, without a jump',
   assert(jump < 3, `jump ${jump}`);
 });
 
-group('Bridges among the landmarks');
-await testAsync("the way over a landmark's bridge is as high as its roadway, and nothing beside it", async () => {
-  const index = json<LandmarkIndex>('data/landmarks3d/index.json'),
-    entry = index.landmarks.find((l) => l.id === 'kirchenfeldbruecke')!,
-    raw = fs.readFileSync(path.join(ROOT, 'data/landmarks3d/kirchenfeldbruecke.bin'));
-  assert(entry.bridge);
-  const file = openLandmark(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer),
-    shape: Shape = await landmarkShape(file, file.levels.length - 1);
-  const ways = index.materials.flatMap((m, i) => (/road|rail|way|asphalt|pav|track|deck/i.test(m.name) ? [i] : [])),
-    deck = deckOf(file, shape, ways)!,
-    high = [...deck.z].filter((z) => !Number.isNaN(z));
-  assert(
-    high.length > 200 && high.length < deck.z.length,
-    `${high.length} of ${deck.z.length}, of ${index.materials.map((m) => m.name)}`,
-  );
-  assert(Math.max(...high) - Math.min(...high) < 12, `${Math.min(...high)}…${Math.max(...high)}`);
-  eq(deckOf(file, shape, []), null);
-});
 finish();

@@ -2,7 +2,8 @@
 import { sceneBatch, InvalidScene } from '../rules-door.ts';
 import { loadRules, rulesNow } from '../rules.ts';
 import * as maplibregl from 'maplibre-gl';
-import { engine, map, transportSource } from './map.ts';
+import { map as engine } from './map.ts';
+import { overlay as map, transportSource } from './overlay.ts';
 import { overDraped } from './terrain.ts';
 
 import { LIT, RISE_MS, ease, eye, lookNow, mul, program, risen, type Program } from './gl-layer.ts';
@@ -353,11 +354,6 @@ function setup(g: WebGL2RenderingContext): boolean {
     return false;
   }
 }
-/** Which of them something else stands for: a landmark that is a bridge (model-layer.ts). */
-let standsFor = (_b: Bridge) => false;
-export const bridgesGiveWay = (fn: typeof standsFor) => {
-  standsFor = fn;
-};
 function prepare(g: WebGL2RenderingContext) {
   frame.length = 0;
   if (bridges !== list) {
@@ -380,7 +376,7 @@ function prepare(g: WebGL2RenderingContext) {
     built = false;
   for (const b of list) {
     const [w, s, e, n] = b.box;
-    if (e < W || w > E || n < S || s > N || standsFor(b)) continue;
+    if (e < W || w > E || n < S || s > N) continue;
     const mesh = meshOf(view, b, !built || performance.now() - t0 < BUILD_MS);
     let gpu = gpus.get(b);
     if (mesh === undefined) (left = true), gpu && frame.push(gpu);

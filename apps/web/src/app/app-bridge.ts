@@ -1,4 +1,4 @@
-// Action & map seam connecting the fast MapLibre-free shell (frame/now/menu/strip) to the deferred full app & MapLibre.
+// Action & map seam connecting the fast shell (frame/now/menu/strip) to the deferred full app & the map.
 import type { Journey } from '../engine-journey.ts';
 import type { BoardDeparture } from '../engine-departures.ts';
 import type { SharedJourney } from '../shared-journey.ts';
@@ -7,6 +7,7 @@ import type { JourneyDest, JourneyOrigin } from './state.ts';
 import type { SearchField, SearchResult } from './search.ts';
 import type { JourneyQuery } from './trip-ends.ts';
 import type { MapView } from './overlays.ts';
+import type { MapEngine } from '../map-engine/map-engine.ts';
 import { LAYERS } from '../layers.ts';
 import { flagKey } from '../store.ts';
 
@@ -42,8 +43,8 @@ export interface AppActions {
 }
 
 const FLAT_KEY = flagKey('look-flat');
-let mapInstance: maplibregl.Map | null = null;
-const mapWaiters: ((m: maplibregl.Map) => void)[] = [];
+let mapInstance: MapEngine | null = null;
+const mapWaiters: ((m: MapEngine) => void)[] = [];
 const appWaiters: ((a: AppActions) => void)[] = [];
 /** What the visit was opened for (src/main.ts): the app takes a link out of the address as it starts. */
 export const visit = { asked: false };
@@ -57,13 +58,13 @@ export const ensureApp = (): Promise<void> =>
   appActions ? Promise.resolve() : appLoader ? appLoader() : Promise.resolve();
 export const isAppReady = () => !!appActions;
 
-export function registerMap(m: maplibregl.Map) {
+export function registerMap(m: MapEngine) {
   if (mapInstance) return;
   mapInstance = m;
   mapWaiters.splice(0).forEach((fn) => fn(m));
 }
-export const getMap = (): maplibregl.Map | null => mapInstance;
-export const whenMap = (fn: (m: maplibregl.Map) => void) => (mapInstance ? fn(mapInstance) : void mapWaiters.push(fn));
+export const getMap = (): MapEngine | null => mapInstance;
+export const whenMap = (fn: (m: MapEngine) => void) => (mapInstance ? fn(mapInstance) : void mapWaiters.push(fn));
 
 export function registerAppActions(actions: AppActions) {
   appActions = actions;

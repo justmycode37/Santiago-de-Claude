@@ -60,9 +60,13 @@ pub enum What {
     Houses,
     Station,
     Vehicle,
+    /// The levels of a station (src/levels).
+    Levels,
     /// A picture the host lays over the ground.
     Overlay,
     Trees,
+    /// A level of detail of one.
+    Landmark,
     /// The land and the streets at the start of a walk (src/hill.rs).
     Hill,
     /// Where the country's bridges are, and the floors of its tunnels (src/ways.rs).
@@ -71,6 +75,11 @@ pub enum What {
     Dug,
 }
 impl What {
+    /// By their numbers, by which a browser's workers are told of them.
+    const ALL: [Self; 13] = {
+        use What::*;
+        [Ground, Photo, Land, Houses, Station, Vehicle, Levels, Overlay, Trees, Landmark, Hill, Ways, Dug]
+    };
     /// It is for a layer or an overlay, and the same in every style.
     pub fn is_of_layers(self) -> bool {
         !matches!(self, Self::Ground | Self::Photo | Self::Land)
@@ -84,9 +93,7 @@ impl Built {
 }
 impl From<u8> for What {
     fn from(n: u8) -> Self {
-        use What::*;
-        let all = [Ground, Photo, Land, Houses, Station, Vehicle, Overlay, Trees, Hill, Ways, Dug];
-        all.get(usize::from(n)).copied().unwrap_or(Ground)
+        Self::ALL.get(usize::from(n)).copied().unwrap_or(Self::Ground)
     }
 }
 
@@ -176,8 +183,10 @@ pub fn make(what: What, style: &Style, id: TileId, files: &[Option<Vec<u8>>]) ->
         What::Land => file.and_then(|f| crate::land::decode(f, id)),
         What::Houses => file.and_then(crate::houses::read),
         What::Trees => crate::trees::read(id, files),
+        What::Landmark => file.and_then(|f| crate::landmarks::read(f, id)),
         What::Station => file.zip(files.get(1).and_then(Option::as_deref)).and_then(|(f, o)| Order::make(o, f)),
         What::Vehicle => file.and_then(|f| crate::vehicles::read(f, id)),
+        What::Levels => crate::levels::read(files),
         What::Overlay => file.and_then(crate::photo::decode_overlay),
         What::Ways => crate::ways::read(id, files),
         What::Dug => file.and_then(crate::dug::read),
@@ -414,6 +423,13 @@ impl Built {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worker_makes_what_was_asked_for() {
+        for (n, what) in What::ALL.into_iter().enumerate() {
+            assert_eq!((what as usize, What::from(n as u8)), (n, what));
+        }
+    }
 
     #[test]
     fn pieces_of_a_street_are_one_line() {

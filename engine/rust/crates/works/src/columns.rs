@@ -56,6 +56,10 @@ impl<'a> Columns<'a> {
         self.at += 1;
         self.all[self.at - 1]
     }
+    /// What is left of the column.
+    pub fn rest(&mut self) -> &'a [u8] {
+        &self.all[std::mem::replace(&mut self.at, self.end)..self.end]
+    }
     pub fn number(&mut self) -> i64 {
         let (mut out, mut shift) = (0, 0);
         loop {

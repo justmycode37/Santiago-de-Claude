@@ -2,7 +2,6 @@
 // transitions, and tilejson first-tile/style preloading.
 //   node apps/web/tests/test_page_ui.mts
 import nodeAssert from 'node:assert/strict';
-import type { Map as LibreMap, StyleSpecification } from 'maplibre-gl';
 import { LAYERS_OF_13, LAYERS_OF_OLD } from '../src/shell/look.ts';
 import {
   LAYERS,
@@ -14,8 +13,9 @@ import {
   type HistoryMark,
   type LayerEntry,
 } from '../src/layers.ts';
-import { renderSatellite } from '../src/map-style.ts';
-import { firstTiles, styleFiles } from '../src/tilejson.ts';
+import { revealPhotos } from '../src/map-style.ts';
+import { firstTiles } from '../src/first-tiles.ts';
+import { fakeMap } from './fake-map.mts';
 import { pictureShift, readPicture, type MapPicture } from '../src/map-picture-format.ts';
 import {
   assert,
@@ -455,233 +455,61 @@ await testAsync('map-bar swipes, holds, cancellation, touch taps & keyboard', as
   });
 });
 
-await testAsync('satellite-reveal coverage, cancellation, reduced motion & error cleanup', async () => {
-  let expanded = false,
-    covered = false,
-    loaded = false,
-    moving = false,
-    draws = 0,
+await testAsync('photos fade in over the drawn map once all in sight are there', async () => {
+  const cover = { on: false, ms: 0 };
+  let fade: { onfinish?: (() => void) | null; oncancel?: (() => void) | null; finish(): void } | null = null,
     reduced = false,
-    fadeDuration = 0,
-    stopped = false;
-  let fade: { onfinish?: () => void; cancel: () => void; finish: () => void };
-  const handlers = new Map<string, (e?: object) => void>(),
-    emit = (name: string, event?: object) => handlers.get(name)?.(event);
-  const map = {
-    getContainer: () => ({
-      classList: {
-        toggle: (_: string, on: boolean) => {
-          expanded = on;
-        },
-        contains: () => expanded,
-        remove: (n: string) => eq(n, 'satellite-loading'),
-      },
-    }),
-    getCanvas: () => ({
-      after: () => {
-        covered = true;
-      },
-    }),
-    on: (name: string, fn: () => void) => handlers.set(name, fn),
-    off: (name: string) => handlers.delete(name),
-    resize: () => assert(covered, 'resize while covered'),
-    redraw: () => {},
-    loaded: () => true,
-    areTilesLoaded: () => loaded,
-    isMoving: () => moving,
-    getSource: (id: string) => id === 'imagery',
-    isSourceLoaded: () => loaded,
-  } as unknown as LibreMap;
-  const doc = {
-    createElement: () => ({
-      style: {},
-      setAttribute: () => {},
-      getContext: () => ({ drawImage: () => {} }),
-      animate(keyframes: { opacity: number[] }, options: { duration: number }) {
-        assert(covered && !expanded && loaded, 'fade only when ready');
-        deepEq(keyframes.opacity, [1, 0]);
-        [fadeDuration, stopped] = [options.duration, false];
-        return (fade = {
-          cancel: () => {
-            stopped = true;
-          },
-          finish: () => fade.onfinish!(),
-        });
-      },
-      remove: () => {
-        covered = false;
-      },
-    }),
-  };
-
-  await withGlobals({ document: doc, matchMedia: () => ({ matches: reduced }) }, async () => {
-    const load = async (): Promise<StyleSpecification> => ({
-      version: 8,
-      sources: { imagery: { type: 'raster' } },
-      layers: [],
-    });
-    const start = () => {
-      const controller = new AbortController();
-      return {
-        controller,
-        ready: renderSatellite(
-          map,
-          load,
-          () => {
-            draws++;
-          },
-          controller.signal,
-        ),
-      };
+    draws = 0;
+  const createElement = () => ({
+    setAttribute: () => {},
+    getContext: () => ({}),
+    remove: () => (cover.on = false),
+    animate: ({ opacity }: { opacity: number[] }, { duration }: { duration: number }) => {
+      deepEq(opacity, [1, 0]);
+      cover.ms = duration;
+      return (fade = { finish: () => fade!.onfinish?.() });
+    },
+  });
+  const map = fakeMap({ ground: { width: 1, height: 1 }, top: { after: () => (cover.on = true) }, failed: false }),
+    start = () => {
+      const stop = new AbortController();
+      return { stop, ready: revealPhotos(map as never, () => void draws++, stop.signal) };
     };
-    const clean = () => assert(handlers.size === 0 && !covered && !expanded, 'clean state');
-
-    const late = start();
-    late.controller.abort();
-    await late.ready;
-    eq(draws, 0);
-    clean();
-
+  await withGlobals({ document: { createElement }, matchMedia: () => ({ matches: reduced }) }, async () => {
     const first = start();
-    await Promise.resolve();
-    assert(covered && expanded, 'covered & expanded');
-    emit('idle');
-    assert(covered && expanded, 'pending tile keeps cover');
-    loaded = true;
-    emit('idle');
-    await Promise.resolve();
-    assert(!expanded && covered, 'await render');
-    moving = true;
-    emit('render');
-    assert(covered && fadeDuration >= 1000 && !handlers.has('render') && !handlers.has('idle'), 'slow dissolve');
-    emit('movestart', {});
-    assert(covered, 'auto movestart ignored');
-    emit('movestart', { originalEvent: {} });
-    assert(!covered, 'user pan releases');
+    assert(cover.on && draws === 1, 'what was drawn stays over it');
+    map.tell('whole');
+    assert(cover.on && cover.ms >= 1000, 'a slow dissolve');
+    map.tell('starts', {});
+    assert(cover.on, 'a movement of the app leaves it');
+    map.tell('starts', { hand: {} });
     await first.ready;
-    clean();
+    assert(!cover.on, 'a hand does not');
 
     reduced = true;
-    const interrupted = start();
-    await Promise.resolve();
-    emit('idle');
-    await Promise.resolve();
-    emit('idle');
-    assert(covered && fadeDuration <= 200, 'reduced motion dissolve');
-    interrupted.controller.abort();
-    await interrupted.ready;
-    assert(stopped, 'abort cancels fade');
-    clean();
+    const away = start();
+    map.tell('whole');
+    assert(cover.on && cover.ms <= 200);
+    away.stop.abort();
+    await away.ready;
+    assert(!cover.on, 'they are not wanted any more');
 
-    const reversed = start();
-    await Promise.resolve();
-    reversed.controller.abort();
-    await reversed.ready;
-    clean();
-
-    const failed = start();
-    await Promise.resolve();
-    emit('error', { sourceId: 'other', error: new Error('unrelated') });
-    await Promise.resolve();
-    assert(covered, 'unrelated error ignored');
-    emit('error', { sourceId: 'imagery', error: new Error('tile failed') });
-    await nodeAssert.rejects(failed.ready, /tile failed/);
-    clean();
+    const broken = start();
+    map.failed = true;
+    map.tell('whole');
+    await nodeAssert.rejects(broken.ready, /cannot be drawn/);
+    assert(!cover.on);
   });
 });
 
-group('TileJSON firstTiles & styleFiles');
-test('firstTiles XYZ/TMS/maxzoom/hidden layers and styleFiles sprites/fonts', () => {
-  const T = 'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/{z}/{x}/{y}.pbf';
-  const style = {
-    version: 8,
-    sprite: 'https://example.ch/sprite/sprite',
-    glyphs: 'https://example.ch/fonts/{fontstack}/{range}.pbf',
-    sources: {
-      base: { type: 'vector', tiles: [T], minzoom: 0, maxzoom: 14 },
-      tms: { type: 'vector', tiles: ['https://t/{z}/{x}/{y}'], scheme: 'tms', maxzoom: 14 },
-      old: { type: 'vector', url: 'https://example.ch/tiles.json' },
-      photos: { type: 'raster', tiles: ['https://r/{z}/{x}/{y}'] },
-    },
-    layers: [
-      { id: 'water', type: 'symbol', source: 'base', minzoom: 7, layout: { 'text-font': ['Frutiger Neue Italic'] } },
-      {
-        id: 'lake',
-        type: 'symbol',
-        source: 'base',
-        minzoom: 9,
-        layout: {
-          'text-font': [
-            'match',
-            ['get', 'class'],
-            'lake_elevation',
-            ['literal', ['Frutiger Neue Italic']],
-            ['literal', ['Frutiger Neue Regular']],
-          ],
-        },
-      },
-      {
-        id: 'town',
-        type: 'symbol',
-        source: 'base',
-        minzoom: 6,
-        maxzoom: 12,
-        layout: { 'text-font': ['Frutiger Neue Condensed Bold', 'Arial Unicode MS Regular'] },
-      },
-      {
-        id: 'poi',
-        type: 'symbol',
-        source: 'base',
-        minzoom: 16,
-        layout: { 'text-font': ['Frutiger Neue Condensed Medium'] },
-      },
-      { id: 'road', type: 'line', source: 'base' },
-      { id: 'rail', type: 'line', source: 'tms' },
-    ],
-  } as unknown as maplibregl.StyleSpecification;
-  const at = (s: maplibregl.StyleSpecification, z = 13, hide?: (id: string) => boolean) =>
-    firstTiles(s, [7.4474, 46.948], z, 390, 844, hide);
-  const bern = at(style);
-  const relief = {
-    ...style,
-    sources: { ...style.sources, relief: { type: 'vector', tiles: ['https://r/{z}/{x}/{y}.pbf'], maxzoom: 14 } },
-    layers: [
-      ...style.layers,
-      { id: 'scree', type: 'fill', source: 'relief', minzoom: 11 },
-      { id: 'old', type: 'fill', source: 'tms', maxzoom: 10 },
-    ],
-  } as unknown as maplibregl.StyleSpecification;
-  const onlyLow = {
-    ...relief,
-    layers: relief.layers.filter((l) => !('source' in l) || l.source !== 'tms' || l.id === 'old'),
-  } as maplibregl.StyleSpecification;
-  deepEq(
-    [bern.slice(0, 2), styleFiles(style, { from: 13, to: 15, pixelRatio: 2, sprite: true })],
-    [
-      [T.replace('{z}/{x}/{y}', '13/4265/2882'), T.replace('{z}/{x}/{y}', '13/4265/2883')],
-      [
-        'https://example.ch/sprite/sprite@2x.json',
-        'https://example.ch/sprite/sprite@2x.png',
-        'https://example.ch/fonts/Frutiger Neue Italic/0-255.pbf',
-        'https://example.ch/fonts/Frutiger Neue Regular/0-255.pbf',
-      ],
-    ],
-  );
-  assert(
-    bern.length === 4 &&
-      bern[2] === 'https://t/13/4265/5309' &&
-      at(style, 15).every((u) => u.includes('/14/')) &&
-      at(style, 13.6)[0].includes('/14/') &&
-      at(relief).some((u) => u.startsWith('https://r/')) &&
-      !at(relief, 13, (id) => id === 'scree').some((u) => u.startsWith('https://r/')) &&
-      !at(onlyLow).some((u) => u.startsWith('https://t/')) &&
-      styleFiles(style, { from: 6, to: 6, pixelRatio: 1, sprite: true }).includes(
-        'https://example.ch/fonts/Frutiger Neue Condensed Bold,Arial Unicode MS Regular/0-255.pbf',
-      ) &&
-      styleFiles(style, { from: 13, to: 15, pixelRatio: 1, sprite: false }).every((u) => u.includes('/fonts/')) &&
-      styleFiles(style, { from: 13, to: 15, pixelRatio: 1, sprite: true })[0] ===
-        'https://example.ch/sprite/sprite.json',
-  );
+group('The map before its program is there');
+test('its first tiles are those under a flat map, no deeper than there are any', () => {
+  const at = (zoom: number) =>
+    firstTiles([7.4474, 46.948], zoom, 390, 844).map((u) => u.split('/').slice(-3).join('/'));
+  deepEq(at(13), ['13/4265/2882.pbf', '13/4265/2883.pbf']);
+  deepEq(at(13.9), at(13).slice(0, at(13.9).length), 'the engine takes the coarser ones until a zoom is full');
+  assert(at(15).every((u) => u.startsWith('14/')) && at(15).length <= 4);
+  deepEq(firstTiles([-180, 85], 0, 5000, 5000).length, 1);
 });
 
 test('the kept picture of the map: what is not one is not read; where it goes when the map opens somewhere else', () => {

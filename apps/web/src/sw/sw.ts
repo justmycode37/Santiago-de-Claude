@@ -61,7 +61,6 @@ const FIXED = new Set([CODE, LIBS, DATA, BIG_DATA, THUMBS]),
 const OWN_STORES: [RegExp, Store][] = [
   [/\/[\w.-]+-[A-Z2-7]{8}\.js$/, CODE],
   [STATION_INDEX, CODE],
-  [/\/map-overlays-[0-9a-f]{10}\.json$/, CODE],
   [LOOK_STYLES, CODE],
   [/\/app-rest-[0-9a-f]{10}\.css$/, CODE],
   [/\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/, LIBS],

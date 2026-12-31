@@ -168,6 +168,21 @@ A layer asks for what ships with an app as `app:<path>`, e.g. `app:stations/stop
 
 They come from `app:stations/stations.bin` and `app:stations/stops.bin`, first the table of each and then a few kB for each station that is near. A stop has no heights of its own and is laid on the land, again when finer land is there. Each piece of a station has three levels of detail, and all of them together keep to 120,000 triangles. `World::replace` takes away the houses a station has itself. Over pictures from the air what lies flat has the picture on it. `hit("stations.state", …)` counts, for measuring.
 
+### Levels of a station
+
+[`levels.rs`](../engine/rust/crates/map/src/levels.rs) opens one level of a station: the land is cut round it, and down there are its floors, tracks, stairs, lifts and signs. On the flat map the same is seen from above, with 2% of its height. What it looks like is told in [world-levels.md](../apps/ios/docs/world-levels.md). [`crates/station`](../engine/rust/crates/station/src/architecture/levels/mod.rs) makes a level from its model, on the threads for jobs, and decides which one is open and which vehicles are seen there.
+
+| Channel | |
+| --- | --- |
+| `levels` | `{on}`: whether stations have levels here |
+| `levels.choice` | `{choice}`: `{station, level}` as somebody picks it, `level: null` for the closed land; `null` leaves it to the journey. A choice waits until its station is there |
+| `levels.play` | `{play}`: where on the journey one is: `step`, whether it is `followed`, the `walk` as `[{line, levels?, of?}]` with the `metres` along it, and the `ride` it leads to (`mode`, `platform`, `at`); `null` without a journey |
+| `levels.indoor` | `{indoor}`: `{level, matched}` as the phone's sensors know it |
+
+`hit("levels.state", …)` is what a picker shows: the `station` with its `floors`, uppermost first, the open `level`, the one the traveller is on (`here`), whether it was picked `byHand`, and the stations that could not be loaded (`none`) or are `coming`. A floor's `name` has a `kind`: `platform`, `platforms` and `level` go with a word in the app's language, `place` is a name. `hit("levels.places", …)` is the list of all such stations, `hit("levels", x, y)` the platform whose sign is there.
+
+The files are `app:stations3d/places.json`, and of a station near the middle, from zoom 16, `<key>.js`, `<key>.solid.js` and `layouts/<number>.json`. Land, photos, houses, trees and stations stay out of the open box (`light.open`, `isOut` and `isOver` in `world.slang`; `World::open`); the map's names and stops do too. The layer of the vehicles asks it where each coach is (`Vehicles::look`).
+
 ### Two surfaces
 
 Where the host draws 3D things on the ground, names and marks must not go under them. There the engine gets a second, clear surface over the host's (`start(…, upper, …)`, `kante_map_show_above`). From the lowest to the highest:
@@ -253,7 +268,7 @@ On the land, lines follow it and shine through a hill before them; a walk goes u
 
 | The host says, as JSON | The engine decides |
 | --- | --- |
-| Of each vehicle (`rows`): place, mode, line, colours, destination, whether its data is live, and where each car lies (`cars`, rear first, from the shared `vehicle_map`) with its tunnel and level. How high it stands (`z`, `heights`), only where the host knows a bridge or a tunnel | On what land all others stand, and which are behind a hill; from which zoom on it is a mark or a body, which of its shapes it has, and how large and how strong |
+| Of each vehicle (`rows`): place, mode, line, colours, destination, whether its data is live, and where each car lies (`cars`, rear first, from the shared `vehicle_map`) with its tunnel and level. How high it stands (`z`, `heights`), only where the host shows a level of a station | On what land, deck or tunnel floor all others stand ([`eye.way`](#how-high-a-way-lies)), and which are behind a hill; from which zoom on it is a mark or a body, which of its shapes it has, and how large and how strong |
 | Which one is open, followed or carried (`open`, `focus`, `carried`), and whether the others step back (`aside`) | What fades, and over how many tenths of a second |
 | Whether more contrast or less motion was asked for (`strong`, `reduced`) | Outlines and rims of badges |
 | Of each vehicle's `make`, which model each part is (`looks`, from the shared rules' `formation`) | When its files are fetched, how it is lit and what hides it |
@@ -264,7 +279,7 @@ On the land, lines follow it and shine through a hill before them; a walk goes u
 - **Bodies** ([`solid.rs`](../engine/rust/crates/map/src/vehicles/solid.rs), `shaders/vehicles.slang`) are the same solid shapes at every tilt, from zoom 15, in the pass and depth of the land and the houses. Where the parts are and how they are joined says [`kante-coach`](shared-logic.md#coaches-in-space).
 - **Models** ([`model.rs`](../engine/rust/crates/map/src/vehicles/model.rs)) are [`data/vehicles3d`](models-3d.md), asked for as `app:vehicles3d/…` and unpacked where the tiles are built. Until all of a train's files are there it is plain, in its line's colour, and then goes over into the model in a quarter of a second. Files that do not come are asked for again later.
 - **Shapes by size.** Under 4.5 pixels a metre a car is a box with its pictures on it, from there the simpler shape, from 17 the whole one; each goes over into the next. At most 100,000 triangles and 120 draws: with more to draw, the finer shapes begin nearer. Pages have 512 pixels, and 1024 only close by. What nobody has seen for a while goes when there is more than 48 MB.
-- **Behind houses and hills** a body is seen by half. In a tunnel it lies as deep as the rails, so the land hides it in the same way; where the map has no heights it is only paler.
+- **Behind houses and hills** a body is seen by half. In a tunnel it lies as deep as the rails, so the land hides it in the same way (8 m under it where only the vehicle's own track goes in); where the map has no heights it is only paler.
 - **For another layer** `solid::Bodies` draws trains without the fleet: `stand` takes where their parts are, `draw` puts them into the pass.
 - **Badges** ([`signs.rs`](../engine/rust/crates/map/src/vehicles/signs.rs)) keep their place while they can. The open one always has room.
 - **Taps.** `hit("vehicles", x, y)` gives what is within 22 points, the nearest first, by the very shapes of the last frame. `hit("vehicles", -1, -1)` gives all that is drawn with its bounds, for screen readers.
@@ -278,6 +293,7 @@ A new platform needs a `VehicleSource` of its own (the shared rules say where ea
 They stand on the tilted map with the houses, whenever `scenery` says `houses`. No host has anything of its own for them.
 
 - **Trees** ([`trees.rs`](../engine/rust/crates/map/src/trees.rs), read by [`tree.rs`](../engine/rust/crates/scenery/src/tree.rs)) are swisstopo's laser-scanned ones, in squares of zoom 14. A tree in a house, on a street or on tracks is moved aside or left out. Each is one of eight clay forms at three finenesses; 150,000 triangles at most (less with `much`), first by being coarser, then by being seen from less far. Over the satellite map a crown has the photo's colour there. With `lean` there are none. `hit('scenery.trees')` counts them.
+- **Landmarks** ([`landmarks.rs`](../engine/rust/crates/map/src/landmarks.rs), read by [`landmark.rs`](../engine/rust/crates/scenery/src/landmark.rs)) are the models made by hand ([how](../apps/ios/docs/landmarks.md)), asked for as `app:landmarks/landmarks.json` and `app:landmarks/<id>.slm`. One is there while it is at least 12 points high, at the coarsest of three levels that is off by no more than 0.6 points. In the drawn map it has the houses' own tones, over the satellite map its true colours. It takes the place of the buildings and pieces of bridges it names (`World::replace`), and of any building whose middle it covers (`World::cover`), because swisstopo gives buildings new numbers. A landmark that is a bridge covers none. `hit('scenery.landmarks')` names those that are drawn.
 
 ## Hosts
 
@@ -357,10 +373,10 @@ MapLibre is still in each app for its custom layers. What it is asked for:
 
 | | |
 | --- | --- |
-| Web | Bridges, what is dug into the ground, landmarks, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
+| Web | Bridges, what is dug into the ground, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
 | Android | The surface on the screen, the layers between the engine's ground and its signs, and the taps on them. Its terrain viewer is a renderer of its own |
 | iOS | The world in 3D, which is one custom layer with its own ground and names |
 
-1. By [this plan](map-3d-plan.md): bridges, trees, landmarks and stations in Rust, and on the phones the engine's houses and vehicles, in place of the three renderers that draw them today. With the last of them MapLibre goes.
+1. By [this plan](map-3d-plan.md): bridges and stations in Rust, and on the phones the engine's houses and vehicles, in place of the three renderers that draw them today. With the last of them MapLibre goes.
 2. iOS: the world's ground gives way to the engine's land. Until then the world lays pages of the ground on its own mesh, and while it is up the engine's ground and names are hidden (`hides`). Either the engine draws those pages (a picture of a tile, off the screen), or the world keeps its land for depth alone over the engine's.
 3. All on real phones, Android with Vulkan and with OpenGL ES.

@@ -1,6 +1,6 @@
 import { loadRules, rulesNow } from '../rules.ts';
-import { map } from '../app/map.ts';
-import { addMapTap, platformPopup } from '../app/platforms.ts';
+import { LIES, NO_ROOM, map, type Point, type Room } from '../app/map.ts';
+import { addMapTap, platformPopup, type MapTap } from '../app/platforms.ts';
 import {
   journey,
   popup,
@@ -27,20 +27,25 @@ import { KanteJourney, type Journey, type JourneyOptions } from '../engine-journ
 import { AlertKind, WalkKind, ll, type StopCall } from '../kante-api.ts';
 import { nowMs } from '../now.ts';
 import { hereLately, onceHere } from '../app/location.ts';
-import { overDraped } from '../app/terrain.ts';
 import {
   AREAS13,
+  SKIER,
   areaSigns13,
-  placeProps13,
-  sportLayers13,
+  liftShape,
+  lineName,
+  placeAt,
+  routeEnd,
+  routeShapes,
+  sportLines,
   sportStrength,
   type SportOver,
+  type SportWay,
 } from '../app/map13-sport.ts';
-import { lookIs13 } from '../shell/look.ts';
-import { currentTheme } from '../theme.ts';
+import { shapeHit, shapes, signs } from '../app/shapes.ts';
+import { currentTheme, onThemeChange } from '../theme.ts';
 import { mk } from '../dom.ts';
 import { hideToast, showToast } from '../toast.ts';
-import { attrs, dropMap, mapOn, section, switchRow, type ExtensionContext } from './host.ts';
+import { attrs, section, switchRow, type ExtensionContext } from './host.ts';
 import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../swiss-time.ts';
 import type { JourneyEnd, JourneyTrip } from './slots.ts';
 import { LAYERS, type Layer } from '../layers.ts';
@@ -92,7 +97,6 @@ export interface BaseRoute {
   legs: BaseLeg[];
   hardest: string | number;
 }
-type PaintProp = 'line-opacity' | 'circle-opacity' | 'circle-stroke-opacity' | 'text-opacity';
 export interface SportApi<A extends BaseArea> {
   areas: () => AreaInfo[];
   loaded: Map<string, A>;
@@ -111,18 +115,10 @@ export interface SportConfig<A extends BaseArea, R extends BaseRoute> {
   icon: string;
   snapM: number;
   liftNames: Record<string, string>;
-  mainLayersIds: string[];
-  dimLines: readonly (readonly [string, number])[];
-  dimOverride?: (
-    id: string,
-    prop: PaintProp,
-    k: number,
-  ) => maplibregl.DataDrivenPropertyValueSpecification<number> | undefined;
-  layers: (dark: boolean) => maplibregl.LayerSpecification[];
-  mainFeatures: (area: A) => GeoJSON.Feature[];
+  /** Its runs or trails. */
+  ways: (area: A, dark: boolean) => SportWay[];
   liftClosed?: (id: string, i: number) => boolean;
-  placeProps?: (p: A['places'][number]) => Record<string, unknown>;
-  routeLegD: (l: BaseLeg) => string | number;
+  routeColour: (l: BaseLeg, dark: boolean) => string;
   areasAt: (list: AreaInfo[], loaded: Map<string, A>, p: LL, m: number) => AreaInfo[];
   placeKind: (p: A['places'][number]) => string;
   liftExtra?: (id: string, area: A, i: number) => HTMLElement[];
@@ -180,15 +176,6 @@ export const CLOSE_ICON =
   'stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>';
 export const atUrl = (file: string) => new URL(file, document.baseURI).href;
 export const shortName = (n: string) => n.split('/')[0].trim();
-export const zoomW = (z0: number, v0: number, z1: number, v1: number): maplibregl.ExpressionSpecification => [
-  'interpolate',
-  ['linear'],
-  ['zoom'],
-  z0,
-  v0,
-  z1,
-  v1,
-];
 export const fmtMin = (s: number) =>
   ((m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`))(Math.max(1, Math.round(s / 60)));
 export const statsCell = (pair: [string, string] | null) =>
@@ -238,116 +225,6 @@ export const startWords = (end: End, sport: 'ski' | 'mtb'): Said => [
     ? 'Now tap a restaurant or a lift, or hold a spot on the slopes.'
     : 'Now tap a place or a lift, or hold a spot near a trail.',
 ];
-export function buildSportLayers(
-  id: string,
-  dark: boolean,
-  lineColor: maplibregl.ExpressionSpecification,
-  placeColor: string | maplibregl.ExpressionSpecification,
-  underLayers: maplibregl.LayerSpecification[],
-  liftOpacity?: maplibregl.DataDrivenPropertyValueSpecification<number>,
-): maplibregl.LayerSpecification[] {
-  const ink = dark ? '#d1d1d6' : '#2c2c2e',
-    halo = dark ? '#1c1c1e' : '#ffffff',
-    rs = `${id}-route`,
-    cap = { 'line-cap': 'round', 'line-join': 'round' };
-  const txt = { 'text-font': ['Frutiger Neue Regular'], 'text-size': 11, 'text-field': ['get', 'n'] };
-  const tPaint = { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.4 },
-    sel = (op: string) => ['all', ['get', 'sel'], [op, ['get', 'kind'], 'lift']];
-  const eq = (k: string, v: string) => ['==', ['get', k], v];
-  const specs: [string, string, string, unknown, unknown, Record<string, unknown>?][] = [
-    [
-      'lifts',
-      'line',
-      id,
-      eq('t', 'l'),
-      {
-        'line-color': ink,
-        'line-width': zoomW(10, 0.8, 15, 2),
-        ...(liftOpacity ? { 'line-opacity': liftOpacity } : {}),
-      },
-      { minzoom: 10 },
-    ],
-    [
-      'route-other',
-      'line',
-      rs,
-      ['!', ['get', 'sel']],
-      { 'line-color': dark ? '#8e8e93' : '#9a9aa0', 'line-opacity': 0.8, 'line-width': zoomW(10, 4, 15, 8) },
-      { layout: cap },
-    ],
-    [
-      'route-halo',
-      'line',
-      rs,
-      ['get', 'sel'],
-      { 'line-color': dark ? '#0B0D10' : '#FFFFFF', 'line-width': zoomW(10, 5.5, 15, 10) },
-      { layout: cap },
-    ],
-    [
-      'route',
-      'line',
-      rs,
-      sel('!='),
-      { 'line-color': ['match', ['get', 'kind'], 'walk', '#8e8e93', lineColor], 'line-width': zoomW(10, 2.5, 15, 5) },
-      { layout: cap },
-    ],
-    [
-      'route-lift',
-      'line',
-      rs,
-      sel('=='),
-      { 'line-color': ink, 'line-dasharray': [1.5, 1], 'line-width': zoomW(10, 2.5, 15, 5) },
-    ],
-    [
-      'places',
-      'circle',
-      id,
-      eq('t', 'h'),
-      {
-        'circle-radius': zoomW(12, 4, 16, 7),
-        'circle-color': placeColor,
-        'circle-stroke-color': halo,
-        'circle-stroke-width': 2,
-      },
-      { minzoom: 12 },
-    ],
-    [
-      'route-end',
-      'circle',
-      rs,
-      eq('kind', 'end'),
-      {
-        'circle-radius': zoomW(10, 5, 16, 8),
-        'circle-color': dark ? '#F2F3F5' : '#14161A',
-        'circle-stroke-color': halo,
-        'circle-stroke-width': 2.5,
-      },
-    ],
-    [
-      'line-names',
-      'symbol',
-      id,
-      ['!=', ['get', 't'], 'h'],
-      tPaint,
-      { minzoom: 14, layout: { ...txt, 'symbol-placement': 'line' } },
-    ],
-    [
-      'place-names',
-      'symbol',
-      id,
-      eq('t', 'h'),
-      tPaint,
-      { minzoom: 14, layout: { ...txt, 'text-anchor': 'top', 'text-offset': [0, 0.9], 'text-optional': true } },
-    ],
-  ];
-  return [
-    ...underLayers,
-    ...specs.map(
-      ([k, type, source, filter, paint, extra]) =>
-        ({ id: `${id}-${k}`, type, source, filter, paint, ...extra }) as maplibregl.LayerSpecification,
-    ),
-  ];
-}
 export function sportStatsTable(
   cls: string,
   caption: string,
@@ -368,13 +245,6 @@ export function sportStatsTable(
   );
   return table;
 }
-const fc = (features: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features }),
-  EMPTY_FC = fc([]);
-const feat = (geometry: GeoJSON.Geometry, properties: GeoJSON.GeoJsonProperties): GeoJSON.Feature => ({
-  type: 'Feature',
-  geometry,
-  properties,
-});
 const radioGroup = (cls: string, label: string, btns: HTMLElement[], pickAt: (i: number, el: HTMLElement) => void) => {
   const g = attrs(h('div', cls, ...btns), { role: 'radiogroup', 'aria-label': label });
   g.addEventListener('keydown', (e) => {
@@ -409,32 +279,8 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     onSpot = ski ? 'on the slopes' : 'near a trail',
     onItsSpot = ski ? 'on its slopes' : 'near its trails';
   const routeLabel = `${capNoun} route`,
-    ROUTE_SRC = `${id}-route`,
     OVER = `${id}-over-sheet`,
-    PANEL_VAR = `--${id}-panel-h`,
-    underRoute = [...cfg.mainLayersIds, `${id}-lifts`];
-  const layerIds = [
-      ...underRoute,
-      ...[
-        'route-other',
-        'route-halo',
-        'route',
-        'route-lift',
-        'places',
-        'route-end',
-        'line-names',
-        'place-names',
-        'area-signs',
-      ].map((k) => `${id}-${k}`),
-    ],
-    AREAS = `${id}-areas`;
-  const dimLayers: (readonly [string, readonly PaintProp[], number])[] = [
-    ...cfg.dimLines.map(([lid, o]) => [lid, ['line-opacity'] as const, o] as const),
-    [`${id}-lifts`, ['line-opacity'], 1],
-    [`${id}-places`, ['circle-opacity', 'circle-stroke-opacity'], 1],
-    [`${id}-line-names`, ['text-opacity'], 1],
-    [`${id}-place-names`, ['text-opacity'], 1],
-  ];
+    PANEL_VAR = `--${id}-panel-h`;
   type Down = { valley: End; s: number; ride: number; on?: JourneyOptions | null };
   type ThereFrom = { s: number; ride: number; stop: StopCall; on?: JourneyOptions };
   type ThereTop = {
@@ -462,8 +308,6 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     ownTrip: false,
     tripReq: 0,
     startToast: 0,
-    areaFC: EMPTY_FC,
-    routeFC: EMPTY_FC,
     options: [] as R[],
     chosen: 0,
     speedPick: null as { kmh: string; climb: string } | null,
@@ -480,7 +324,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     deletedNote: null as HTMLElement | null,
     resizeObs: null as ResizeObserver | null,
     trigger: null as Element | null,
-    padBefore: null as maplibregl.PaddingOptions | null,
+    padBefore: null as Room | null,
     downs: new WeakMap<JourneyOptions, Down | null>(),
     downShown: new WeakSet<JourneyOptions>(),
     theres: new WeakMap<JourneyOptions, There | null>(),
@@ -502,8 +346,6 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     } | null,
   });
   let s = freshState();
-  const setSrc = (name: string, data: GeoJSON.FeatureCollection) =>
-    (map.getSource(name) as maplibregl.GeoJSONSource | undefined)?.setData(data);
   const savedSpeed = () => s.speedPick ?? { kmh: sto.get('kmh') ?? '', climb: sto.get('climb') ?? '' };
   const curSpeed = (): SportSpeed => {
     const raw = savedSpeed(),
@@ -582,21 +424,6 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
           });
         }),
     );
-  const featuresOf = (aid: string, a: A): GeoJSON.Feature[] => [
-    ...cfg.mainFeatures(a),
-    ...a.lifts.map((l, i) =>
-      feat(
-        { type: 'LineString', coordinates: l.c },
-        { t: 'l', a: aid, i, n: l.n || '', ...(cfg.liftClosed ? { x: cfg.liftClosed(aid, i) } : {}) },
-      ),
-    ),
-    ...a.places.map((p, i) =>
-      feat(
-        { type: 'Point', coordinates: p.c },
-        { t: 'h', a: aid, i, n: p.n, ...(look13 ? placeProps13(p.k) : cfg.placeProps?.(p) || {}) },
-      ),
-    ),
-  ];
   const loadArea = (areaId: string): Promise<A | null> =>
     loaded.has(areaId)
       ? Promise.resolve(loaded.get(areaId)!)
@@ -615,9 +442,8 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
         })());
   async function showAreasInView() {
     const req = ++s.viewReq;
-    if (map.getZoom() < 9.5) return;
-    const v = map.getBounds(),
-      box: Box = [v.getWest(), v.getSouth(), v.getEast(), v.getNorth()];
+    if (map.zoom < 9.5) return;
+    const box: Box = map.bounds;
     const ids = areas
       .filter((a) => a.b[0] < box[2] && a.b[2] > box[0] && a.b[1] < box[3] && a.b[3] > box[1])
       .map((a) => a.id);
@@ -626,99 +452,110 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     const have = ids.filter((x) => loaded.has(x));
     cfg.onViewAreas?.(have);
     if (have.join() === s.shownIds) return;
-    Object.assign(s, { shownIds: have.join(), areaFC: fc(have.flatMap((x) => featuresOf(x, loaded.get(x)!))) });
-    setSrc(id, s.areaFC);
+    s.shownIds = have.join();
+    drawArea();
   }
-  const look13 = lookIs13();
-  let strong = '';
-  /** What lies over the add-on's map in the new look, and whether its own sheet is open. */
-  const over13 = (): SportOver =>
-      s.routeFC.features.length ? 'way' : bodyCls.contains('journey-mode') ? 'journey' : 'nothing',
-    now13 = () => `${over13()} ${isOpen()}`;
-  const step13 = () => {
-    if (look13 && strong !== now13()) dim();
+  let drawnFor = '';
+  /** What lies over the add-on's map, and whether its own sheet is open. */
+  const over = (): SportOver => (s.options.length ? 'way' : bodyCls.contains('journey-mode') ? 'journey' : 'nothing'),
+    now = () => `${over()} ${isOpen()}`;
+  const step = () => {
+    if (drawnFor !== now()) drawArea(), drawSigns(true);
   };
-  let signsAt = NaN,
-    signsFC = fc([]);
-  /** The new look's signs of whole areas, from afar. */
-  const signs13 = () => {
-    const z = map.getZoom(),
-      step = Math.floor(z * 2);
-    if (!look13 || step === signsAt || z < AREAS13.from - 0.5 || z >= AREAS13.to) return;
-    signsFC = fc(
-      areaSigns13(areas, z).map(({ area, at }, o) =>
-        feat({ type: 'Point', coordinates: at }, { a: area.id, n: shortName(area.n), o }),
-      ),
+  let signsAt = NaN;
+  /** The signs of whole areas, from afar. */
+  function drawSigns(anew = false) {
+    const z = map.zoom,
+      at = Math.floor(z * 2),
+      { areas: alpha, names } = sportStrength(over(), isOpen());
+    if ((!anew && at === signsAt) || z < AREAS13.from - 0.5 || z >= AREAS13.to) return;
+    signs(
+      `${id}-areas`,
+      alpha
+        ? areaSigns13(areas, z).map(({ area, at }, order) => ({
+            id: area.id,
+            at,
+            name: names ? shortName(area.n) : '',
+            glyph: ski ? SKIER : 'bike',
+            zooms: [AREAS13.from, AREAS13.to],
+            order,
+            alpha,
+          }))
+        : [],
+      showWhole,
     );
-    signsAt = areas.length ? step : NaN;
-    setSrc(AREAS, signsFC);
+    signsAt = areas.length ? at : NaN;
+  }
+  const showWhole = (aid: string) => {
+    const [w, so, e, n] = areas.find((a) => a.id === aid)!.b;
+    map.fly({
+      ...map.fitting(
+        [
+          [w, so],
+          [e, n],
+        ],
+        { free: { top: 90, bottom: 170, left: 24, right: 24 }, nearest: 14 },
+      ),
+      pitch: LIES,
+    });
   };
-  const dim = () => {
-    if (look13) {
-      strong = now13();
-      for (const [lid, p, v] of sportStrength(id, over13(), isOpen()))
-        if (map.getLayer(lid)) map.setPaintProperty(lid, p as PaintProp, v as number);
-      return;
-    }
-    const k = s.routeFC.features.length ? 0.25 : 1;
-    for (const [lid, props, o] of dimLayers)
-      if (map.getLayer(lid)) for (const p of props) map.setPaintProperty(lid, p, cfg.dimOverride?.(lid, p, k) ?? k * o);
-  };
-  function ensure() {
-    try {
-      if (!map.getStyle()) return;
-      for (const [src, data] of [
-        [id, s.areaFC],
-        [ROUTE_SRC, s.routeFC],
-      ] as const)
-        if (!map.getSource(src)) map.addSource(src, { type: 'geojson', data });
-      if (look13 && !map.getSource(AREAS)) map.addSource(AREAS, { type: 'geojson', data: signsFC });
-      if (map.getLayer(layerIds[0])) return;
-      const route = map.getLayersOrder().find((x) => x.startsWith('route-')),
-        before = overDraped(...layerIds);
-      for (const l of look13
-        ? sportLayers13(id, cfg.layers(currentTheme() === 'dark'), currentTheme() === 'dark')
-        : cfg.layers(currentTheme() === 'dark'))
-        map.addLayer(l, l.id === layerIds.at(-1) ? undefined : underRoute.includes(l.id) && route ? route : before); // (the areas' signs are on top: names make room for them)
-      dim();
-    } catch {
-      /* style loading */
-    }
+  /** The areas in sight: runs or trails, lifts and places. */
+  function drawArea() {
+    drawnFor = now();
+    const strong = sportStrength(over(), isOpen()),
+      dark = currentTheme() === 'dark',
+      shown = s.shownIds
+        .split(',')
+        .flatMap((aid) => ((a) => (a ? [[aid, a] as const] : []))(loaded.get(aid)))
+        .map(([aid, a]) => ({ aid, a, ways: cfg.ways(a, dark) }));
+    shapes(id, [
+      ...sportLines(
+        shown.flatMap((x) => x.ways),
+        strong,
+      ),
+      ...shown.flatMap(({ aid, a }) =>
+        a.lifts.map((l, i) => liftShape(l.c, !!cfg.liftClosed?.(aid, i), strong, dark, [aid, i])),
+      ),
+    ]);
+    signs(
+      id,
+      shown.flatMap(({ aid, a, ways }) => [
+        ...a.places.map((p, i) => placeAt(`${aid}/${i}`, p.c, p.n, p.k, strong)),
+        ...(strong.names
+          ? [...ways.filter((w) => w.look !== 'street').map((w) => ({ n: w.name, c: w.line })), ...a.lifts].flatMap(
+              ({ n, c }) => (n ? [lineName(n, c)] : []),
+            )
+          : []),
+      ]),
+      (key) => {
+        const bar = key.lastIndexOf('/');
+        openPlace(key.slice(0, bar), Number(key.slice(bar + 1)));
+      },
+    );
+  }
+  function drawRoute() {
+    const dark = currentTheme() === 'dark';
+    shapes(`${id}-route`, [
+      ...s.options.flatMap((r, o) =>
+        r.legs.flatMap((l) => routeShapes(l.c, l.kind, cfg.routeColour(l, dark), dark, o === s.chosen ? undefined : o)),
+      ),
+      ...(s.options.length && s.dest ? [routeEnd(s.dest.ll, dark)] : []),
+    ]);
   }
   function setRouteLine() {
-    s.routeFC = fc([
-      ...s.options.flatMap((r, o) =>
-        r.legs.map((l) =>
-          feat({ type: 'LineString', coordinates: l.c }, { sel: o === s.chosen, kind: l.kind, d: cfg.routeLegD(l) }),
-        ),
-      ),
-      ...(s.options.length && s.dest
-        ? [feat({ type: 'Point', coordinates: s.dest.ll }, { kind: 'end', sel: false })]
-        : []),
-    ]);
-    setSrc(ROUTE_SRC, s.routeFC);
-    dim();
+    drawRoute();
+    step();
     queueSheet();
   }
-  const pxToLine = (p: maplibregl.Point, c: LL[]) =>
-    c.slice(1).reduce((best, q, idx) => {
-      const a = map.project(c[idx]),
-        b = map.project(q),
-        dx = b.x - a.x,
-        dy = b.y - a.y,
-        len = dx * dx + dy * dy;
-      const t = len ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len)) : 0;
-      return Math.min(best, Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy));
-    }, Infinity);
   const closeCard = () => {
-    if (s.card && platformPopup.getElement()?.contains(s.card)) platformPopup.remove();
+    if (s.card && platformPopup.element.contains(s.card)) platformPopup.remove();
     s.card = null;
   };
   const showCard = (pos: LL, title: string, sub: (string | Node)[], items: HTMLElement[], named = true) => {
     const b = named ? Object.assign(mk('b', null, title), { translate: false }) : h('b', null, mk('span', null, title));
     s.card = h('div', 'pl-body', h('div', 'pf-head', h('div', 'pf-name', b, h('small', null, ...sub))), ...items);
     [popup.req, popup.place] = [popup.req + 1, null];
-    platformPopup.setLngLat(pos).setDOMContent(s.card).addTo(map);
+    platformPopup.show(map, pos, s.card);
   };
   const cardBtn = (text: string, primary: boolean, fn: () => void) =>
     kBtn(
@@ -742,82 +579,44 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     startHere(areasFor(end)).on
       ? cardBtn(text, true, () => routeTo(end))
       : cardBtn('Go there', true, () => showDestinationJourney({ title: end.title, lngLat: end.ll }));
-  function tap(p: maplibregl.Point) {
-    let best: { d: number; open: () => void } | null = null;
-    const take = (d: number, lim: number, open: () => void) => {
-      if (d <= lim && (!best || d < best.d)) best = { d, open };
-    };
-    const toLegs = (r: R) => Math.min(...r.legs.map((l) => pxToLine(p, l.c))),
-      picked = s.options[s.chosen] ? toLegs(s.options[s.chosen]) : Infinity;
-    s.options.forEach((r, o) => {
-      if (o !== s.chosen && toLegs(r) + 2 < picked) take(toLegs(r) + 2, 12, () => choose(o));
-    });
-    const layersShown = [`${id}-places`, `${id}-lifts`].filter((x) => map.getLayer(x));
-    for (const f of layersShown.length
-      ? map.queryRenderedFeatures(
-          [
-            [p.x - 16, p.y - 16],
-            [p.x + 16, p.y + 16],
-          ],
-          { layers: layersShown },
-        )
-      : []) {
-      const areaId = f.properties.a as string,
-        a = loaded.get(areaId),
-        i = f.properties.i as number;
-      if (!a) continue;
-      const isPlace = f.properties.t === 'h',
-        d = isPlace ? map.project(a.places[i].c).dist(p) : pxToLine(p, a.lifts[i].c) + (isOpen() ? 3.5 : 4);
-      take(d, 16, () => {
-        if (isPlace) {
-          const pl = a.places[i],
-            end: End = { title: pl.n, ll: pl.c, area: areaId };
-          return showCard(
-            pl.c,
-            pl.n,
-            [`${cfg.placeKind(pl)} · `, nameSpan(shortName(a.n))],
-            [goButton(goHere, end), cardBtn('Start here', false, () => startAt(end))],
-          );
-        }
-        const l = a.lifts[i],
-          kind = cfg.liftNames[l.k] || 'Lift',
-          name = l.n || kind;
-        showCard(
-          map.unproject(p).toArray() as LL,
-          name,
-          [l.n ? `${kind} · ` : '', nameSpan(shortName(a.n))],
-          [
-            ...(cfg.liftExtra?.(areaId, a, i) || []),
-            goButton(`${verb} to this lift`, { title: name, ll: l.c[0], area: areaId }),
-            cardBtn('Start at its top', false, () => startAt(liftTopEnd(areaId, cfg.liftNames, l, l.c.at(-1)!))),
-          ],
-          !!l.n,
-        );
-      });
-    }
-    const [sign] =
-      look13 && over13() !== 'way' && map.getLayer(`${id}-area-signs`)
-        ? map.queryRenderedFeatures(
-            [
-              [p.x - 8, p.y - 8],
-              [p.x + 8, p.y + 8],
-            ],
-            { layers: [`${id}-area-signs`] },
-          )
-        : [];
-    const area = sign && areas.find((a) => a.id === sign.properties.a);
-    if (area)
-      take(Math.min(16, map.project((sign.geometry as GeoJSON.Point).coordinates as LL).dist(p)), 16, () => {
-        const [w, so, e, n] = area.b;
-        map.fitBounds(
-          [
-            [w, so],
-            [e, n],
-          ],
-          { padding: { top: 90, bottom: 170, left: map.getPadding().left ? 0 : 24, right: 24 }, maxZoom: 14 },
-        );
-      });
-    return best;
+  function openPlace(areaId: string, i: number) {
+    const a = loaded.get(areaId);
+    if (!a) return;
+    const pl = a.places[i],
+      end: End = { title: pl.n, ll: pl.c, area: areaId };
+    showCard(
+      pl.c,
+      pl.n,
+      [`${cfg.placeKind(pl)} · `, nameSpan(shortName(a.n))],
+      [goButton(goHere, end), cardBtn('Start here', false, () => startAt(end))],
+    );
+  }
+  function openLift(areaId: string, i: number, at: LL) {
+    const a = loaded.get(areaId);
+    if (!a) return;
+    const l = a.lifts[i],
+      kind = cfg.liftNames[l.k] || 'Lift',
+      name = l.n || kind;
+    showCard(
+      at,
+      name,
+      [l.n ? `${kind} · ` : '', nameSpan(shortName(a.n))],
+      [
+        ...(cfg.liftExtra?.(areaId, a, i) || []),
+        goButton(`${verb} to this lift`, { title: name, ll: l.c[0], area: areaId }),
+        cardBtn('Start at its top', false, () => startAt(liftTopEnd(areaId, cfg.liftNames, l, l.c.at(-1)!))),
+      ],
+      !!l.n,
+    );
+  }
+  /** (its places are signs, which tell themselves) */
+  function tap(p: Point): MapTap | null {
+    const way = shapeHit<number>(p, `${id}-route`);
+    if (way && way.distance <= 10) return { d: way.distance + 2, open: () => choose(way.tap) };
+    const lift = shapeHit<[string, number]>(p, id);
+    return lift && lift.distance <= 12
+      ? { d: lift.distance + (isOpen() ? 3.5 : 4), open: () => openLift(...lift.tap, lift.place) }
+      : null;
   }
   const clearGone = () => {
     if (!s.gone) return;
@@ -917,19 +716,15 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   }
   function fitRoute(): boolean {
     if (!s.options.length) return false;
-    const c = s.options.flatMap((r) => r.legs.flatMap((l) => l.c)),
-      xs = c.map((x) => x[0]),
-      ys = c.map((x) => x[1]);
     const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 70) + 16;
     const bottom = (s.panel ? s.panel.offsetHeight + (parseFloat(getComputedStyle(s.panel).bottom) || 0) : 0) + 64;
     const k = Math.min(1, Math.max(0, innerHeight - 80) / (top + bottom));
-    s.padBefore ??= { ...map.getPadding() };
-    map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-    map.fitBounds([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], {
-      padding: { top: top * k, left: 40, right: 72, bottom: bottom * k },
-      maxZoom: 16,
-      duration: 700,
-    });
+    s.padBefore ??= map.room;
+    const to = map.fitting(
+      s.options.flatMap((r) => r.legs.flatMap((l) => l.c)),
+      { free: { top: top * k, left: 40, right: 72, bottom: bottom * k }, room: NO_ROOM, nearest: 16 },
+    );
+    map.fly({ ...to, bearing: undefined, pitch: LIES }, 700);
     return true;
   }
   function choose(o: number) {
@@ -1080,7 +875,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     }
     const opening = !isOpen();
     s.panel.classList.add('open');
-    step13();
+    step();
     clearGone();
     hideToast(s.startToast);
     s.layer?.open();
@@ -1382,12 +1177,12 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     const was = isOpen(),
       focus = document.activeElement;
     s.panel?.classList.remove('open');
-    step13();
+    step();
     if (was && (!focus || focus === document.body || s.panel!.contains(focus)))
-      (s.trigger instanceof HTMLElement && s.trigger.isConnected ? s.trigger : map.getCanvas()).focus({
+      (s.trigger instanceof HTMLElement && s.trigger.isConnected ? s.trigger : map.face).focus({
         preventScroll: true,
       });
-    if (s.padBefore) map.easeTo({ padding: s.padBefore, duration: 300 });
+    if (s.padBefore) map.go({ room: s.padBefore }, 300);
     Object.assign(s, { trigger: null, padBefore: null });
     bodyCls.remove(OVER);
     if (s.dest?.trip?.()) return;
@@ -1445,24 +1240,19 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   };
   s.layer = ctx.layer(id, { close: hidePanel });
   const removeTap = addMapTap(tap);
-  mapOn(ctx, map, [
-    ['styledata', ensure],
-    [
-      'moveend',
-      () => {
-        signs13();
-        void showAreasInView();
-      },
-    ],
-  ]);
+  const offs = [
+    map.hear('rests', () => {
+      drawSigns();
+      void showAreasInView();
+    }),
+    onThemeChange(() => (drawArea(), drawRoute())),
+  ];
   ctx.listen(document, 'focusin', (e) => {
     if (e.target instanceof HTMLInputElement && !s.panel?.contains(e.target)) bodyCls.remove(OVER);
   });
-  if (look13) {
-    const seen = new MutationObserver(step13);
-    seen.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-    ctx.onDispose(() => seen.disconnect());
-  }
+  const seen = new MutationObserver(step);
+  seen.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  ctx.onDispose(() => seen.disconnect());
   ctx.onDispose(() => {
     if (s.dest?.trip) dropTrip();
     cfg.onDispose?.();
@@ -1471,16 +1261,17 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     s.resizeObs?.disconnect();
     removeTap();
     hideToast(s.startToast);
-    if (s.padBefore) map.setPadding(s.padBefore);
+    if (s.padBefore) map.go({ room: s.padBefore });
     closeCard();
     s.panel?.remove();
     cfg.track.resetTracker();
-    dropMap(map, layerIds, [id, ROUTE_SRC, AREAS]);
+    offs.forEach((off) => off());
+    for (const set of [id, `${id}-route`]) shapes(set, []);
+    for (const set of [id, `${id}-areas`]) signs(set, []);
     s = freshState();
     loaded.clear();
     loading.clear();
   });
-  ensure();
   const list = `${id}/areas.json`;
   areas = await fetch(atUrl(list), { cache: 'no-cache', signal: sig })
     .then((r) => {
@@ -1492,7 +1283,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     }); // (fetch's word for no connection)
   await cfg.onInit?.(ctx, api);
   if (sig.aborted) return;
-  signs13();
+  drawSigns();
   showAreasInView();
   ctx.contribute('place.actions', ({ title, lngLat, where }) => {
     if (!nearAreas(lngLat)[0]) return null;

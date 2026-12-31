@@ -33,17 +33,17 @@ const STOP: f64 = 60.;
 const KEPT: usize = 4;
 
 /// What the scene says of itself for all this; a host hands it back as it is.
-#[derive(Serialize, Deserialize)]
-pub(super) struct Told {
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Told {
     pub grid: Grid,
     pub floors: Vec<Floor>,
     pub rails: Vec<Rail>,
     pub onward: Vec<Rail>,
     /// Where everything but the trains stops.
-    pub others: Vec<(String, Point, f64)>,
+    pub others: Vec<(String, [f64; 2], f64)>,
 }
-#[derive(Serialize, Deserialize)]
-pub(super) struct Floor {
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Floor {
     pub id: f64,
     pub z: f64,
     pub top: f64,
@@ -79,7 +79,7 @@ struct Near {
     away: f64,
 }
 
-struct Station {
+pub struct Station {
     floors: Vec<(Floor, Field)>,
     /// The first `own` are the station's, the others lead on from them.
     tracks: Vec<Track>,
@@ -87,7 +87,8 @@ struct Station {
     others: Vec<(Point, f64)>,
 }
 impl Station {
-    fn new(told: Told, outlines: &[u8]) -> Option<Self> {
+    /// - `outlines`: the `field` of each floor, one after the other
+    pub fn new(told: Told, outlines: &[u8]) -> Option<Self> {
         let Told { grid, floors, rails, onward, others } = told;
         let size = grid.width.checked_mul(grid.height).filter(|_| grid.width > 1 && grid.height > 1)?;
         if size.checked_mul(floors.len()) != Some(outlines.len()) {
@@ -179,18 +180,19 @@ fn get(id: u32) -> Option<Arc<Station>> {
 }
 
 /// A level of a station as it is looked at.
-struct Level {
-    station: Arc<Station>,
-    floor: usize,
+#[derive(Clone)]
+pub struct Level {
+    pub station: Arc<Station>,
+    pub floor: usize,
     /// From the metres that places are given in to those of the station.
-    scale: Point,
-    zero: Point,
+    pub scale: [f64; 2],
+    pub zero: [f64; 2],
     /// How high above the sea its level 0 is.
-    sea: f64,
+    pub sea: f64,
     /// How far the map has opened it, 0…1.
-    open: f64,
+    pub open: f64,
     /// Over its level 0. None: the map lies flat, and no heights are known.
-    eye: Option<V3>,
+    pub eye: Option<V3>,
 }
 impl Level {
     fn read(input: &mut Input, tilted: bool) -> Option<Self> {
@@ -234,13 +236,36 @@ fn smooth(t: f64) -> f64 {
     t * t * (3. - 2. * t)
 }
 
-struct Part {
-    a: V3,
-    b: V3,
+pub struct Part {
+    pub a: V3,
+    pub b: V3,
     /// It is in a tunnel.
-    under: bool,
+    pub under: bool,
     /// The bar a cabin hangs on, no coach.
-    bar: bool,
+    pub bar: bool,
+}
+/// A vehicle in a frame of the map, while a level is open or closing.
+pub struct Vehicle<'a> {
+    /// It is the one that is followed or chosen.
+    pub marked: bool,
+    /// How much it was on the level that is looked at, and how many seconds ago that was. (Below 0: nobody has asked yet.)
+    pub on: f64,
+    pub since: f64,
+    pub parts: &'a [Part],
+}
+pub struct Seen {
+    /// How much it is on the level now, and what that goes to.
+    pub on: f64,
+    pub goal: f64,
+    /// How much of its badge there is.
+    pub badge: f64,
+    pub parts: Vec<SeenPart>,
+}
+/// Of a part: how high both of its ends stand, how much each of them does so by the level, and how much of it is seen.
+pub struct SeenPart {
+    pub z: [f64; 2],
+    pub lifted: [f64; 2],
+    pub there: f64,
 }
 impl Part {
     fn on(&self, l: &Level) -> [V3; 2] {
@@ -329,6 +354,56 @@ fn share(l: &Level, ends: [V3; 2]) -> f64 {
     (0..STEPS).map(|k| l.out(between(ends, (k as f64 + 0.5) / STEPS as f64))).sum::<f64>() / STEPS as f64
 }
 
+/// - `levels`: those that are open or closing, the one that is looked at first; not none. `leaving`: none is looked at any
+///   more, the first one is closing
+pub fn seen(levels: &[Level], leaving: bool, v: &Vehicle) -> Seen {
+    let first = &levels[0];
+    let parts = v.parts;
+    let stands: Vec<_> = levels.iter().map(|l| Stands::new(l, parts)).collect();
+    let goal = f64::from(!leaving && stands[0].here);
+    // (nobody asked for a while, it was out of the picture: it is what it is at once)
+    let step = if v.since < 0. || v.since > 1. { 1. } else { v.since / TAKES };
+    let on = if v.on < goal { goal.min(v.on + step) } else { goal.max(v.on - step) };
+
+    // (each end by itself, and only by where it is: two parts that meet are as high there, and nothing jumps)
+    let lifted = |v: V3| {
+        let [x, y, z] = first.place(v);
+        let Some(rail) = stands[0].rail else { return (v[2], on) };
+        if first.eye.is_none() {
+            return (v[2], if first.field().holds([x, y]) { on } else { 0. });
+        }
+        let Some(r) = first.station.nearest([x, y], z, |n| n == rail) else { return (v[2], 0.) };
+        let there = (1. - smooth((r.away - BESIDE) / RAMP)) * on;
+        (v[2] + (r.up - z) * there, there)
+    };
+    let mut there = vec![1.; parts.len()];
+    for (l, s) in levels.iter().zip(&stands) {
+        for (k, p) in parts.iter().enumerate() {
+            there[k] *= 1. - l.open * (1. - on) * (1. - left(l, s, p, k));
+        }
+    }
+    let (mut in_sight, mut out) = (vec![0.; levels.len()], vec![]);
+    for (k, p) in parts.iter().enumerate() {
+        let ((za, a), (zb, b)) = (lifted(p.a), lifted(p.b));
+        if p.bar && on >= 1. && stands[0].inside[k] {
+            there[k] = 0.;
+        }
+        let ends = Part { a: [p.a[0], p.a[1], za], b: [p.b[0], p.b[1], zb], ..*p };
+        for (seen, l) in in_sight.iter_mut().zip(levels) {
+            *seen += 1. - (1. - on) * (1. - share(l, ends.on(l)));
+        }
+        out.push(SeenPart { z: [za, zb], lifted: [a, b], there: there[k] });
+    }
+    // (its last quarter takes the badge with it; that of the one that is followed says where it is)
+    let mut badge = 1.;
+    if !v.marked && !parts.is_empty() {
+        for (seen, l) in in_sight.iter().zip(levels) {
+            badge -= l.open * (1. - (seen / parts.len() as f64 * 4.).min(1.));
+        }
+    }
+    Seen { on, goal, badge: badge.max(0.), parts: out }
+}
+
 /// SC1/134. The vehicles in a frame of the map, while a level is open or closing.
 pub fn vehicles(input: &[u8]) -> Option<Vec<u8>> {
     let mut input = Input(input);
@@ -337,57 +412,15 @@ pub fn vehicles(input: &[u8]) -> Option<Vec<u8>> {
     let (tilted, leaving) = (flags & 1 > 0, flags & 2 > 0);
     let [levels, count] = [input.u32()? as usize, input.u32()? as usize];
     let levels = (0..levels).map(|_| Level::read(&mut input, tilted)).collect::<Option<Vec<_>>>()?;
-    let first = levels.first()?;
+    levels.first()?;
     let mut out = vec![];
     for _ in 0..count {
         let (marked, n) = (input.u32()? & 1 > 0, input.u32()? as usize);
         let [on, since] = [input.f32()?, input.f32()?];
         let parts = (0..n).map(|_| Part::read(&mut input)).collect::<Option<Vec<_>>>()?;
-        let stands: Vec<_> = levels.iter().map(|l| Stands::new(l, &parts)).collect();
-        let here = !leaving && stands[0].here;
-        let goal = f64::from(here);
-        // (nobody asked for a while, it was out of the picture: it is what it is at once)
-        let step = if since < 0. || since > 1. { 1. } else { since / TAKES };
-        let on = if on < goal { goal.min(on + step) } else { goal.max(on - step) };
-
-        // (each end by itself, and only by where it is: two parts that meet are as high there, and nothing jumps)
-        let lifted = |v: V3| {
-            let [x, y, z] = first.place(v);
-            let Some(rail) = stands[0].rail else { return (v[2], on) };
-            if !tilted {
-                return (v[2], if first.field().holds([x, y]) { on } else { 0. });
-            }
-            let Some(r) = first.station.nearest([x, y], z, |n| n == rail) else { return (v[2], 0.) };
-            let there = (1. - smooth((r.away - BESIDE) / RAMP)) * on;
-            (v[2] + (r.up - z) * there, there)
-        };
-        let (mut badge, mut answer) = (1., vec![]);
-        let mut there = vec![1.; n];
-        for (l, s) in levels.iter().zip(&stands) {
-            for (k, p) in parts.iter().enumerate() {
-                there[k] *= 1. - l.open * (1. - on) * (1. - left(l, s, p, k));
-            }
-        }
-        let mut seen = vec![0.; levels.len()];
-        for (k, p) in parts.iter().enumerate() {
-            let ((za, a), (zb, b)) = (lifted(p.a), lifted(p.b));
-            if p.bar && on >= 1. && stands[0].inside[k] {
-                there[k] = 0.;
-            }
-            let ends = Part { a: [p.a[0], p.a[1], za], b: [p.b[0], p.b[1], zb], ..*p };
-            for (seen, l) in seen.iter_mut().zip(&levels) {
-                *seen += 1. - (1. - on) * (1. - share(l, ends.on(l)));
-            }
-            answer.extend([za, zb, a, b, there[k]]);
-        }
-        // (its last quarter takes the badge with it; that of the one that is followed says where it is)
-        if !marked && n > 0 {
-            for (seen, l) in seen.iter().zip(&levels) {
-                badge -= l.open * (1. - (seen / n as f64 * 4.).min(1.));
-            }
-        }
-        out.extend([on, badge.max(0.), goal]);
-        out.extend(answer);
+        let v = seen(&levels, leaving, &Vehicle { marked, on, since, parts: &parts });
+        out.extend([v.on, v.badge, v.goal]);
+        out.extend(v.parts.iter().flat_map(|p| [p.z[0], p.z[1], p.lifted[0], p.lifted[1], p.there]));
     }
     input.0.is_empty().then(|| out.into_iter().flat_map(|v| (v as f32).to_le_bytes()).collect())
 }
