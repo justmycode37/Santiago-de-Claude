@@ -105,7 +105,7 @@ nonisolated final class StationWalks: Sendable {
         }
         return StationWalk(
             coordinates: line,
-            levels: r.points.map { model.levels.number($0.level) },
+            levels: model.levels.numbers(r.points.map(\.level)),
             length: r.length,
             seconds: r.seconds,
             directions: directions,

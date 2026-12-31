@@ -143,7 +143,7 @@ A vertex has 14 floats: position, normal, sRGB colour with alpha, the levels it 
 
 `labels` holds the whole [label policy](../engine/rust/crates/rules/src/architecture/viewer/labels.rs): how much each name matters, how many there is room for in each view, from how far one is of use, which floors are named, what a wall hides in first person, and how names keep clear of each other, of the ends of the way and of the app's controls. A host sends the `kind`, `priority`, `near`, `room` and `aside` it got from `world`. It adds its own names as `start`, `end`, `step`, `next`, `coach`, `vehicle`, `stops`, `board` or `picked`, and marks the traveller's own with `chosen`. With them go the camera matrix, the size of the view and the areas its controls cover. If the answer lists names under `measure`, the host measures their text and asks again. It draws `placed` as it is, without filtering or moving anything.
 
-A floor has an internal level and the number its signs show (`levels[].number`). A host shows only the second: platform 31 in Zürich is on −4 of the signs.
+A floor has an internal level and the number its signs show (`levels[].number`). A host shows only the second: platform 31 in Zürich is on −4 of the signs. `identity.floorNumbers` gives it for any level, also for a place on the stairs between two floors.
 
 A new platform uploads the groups, supplies a palette and materials, interpolates between two poses, translates and measures the names, and draws them where it is told. It needs no station geometry, smoothing, timing, ranking or visibility rules. The level map on each phone still draws its own track beds and platform edges.
 

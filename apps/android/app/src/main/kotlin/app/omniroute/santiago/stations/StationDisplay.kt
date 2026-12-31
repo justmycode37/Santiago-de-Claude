@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import app.omniroute.santiago.indoor.IndoorSession
+import app.omniroute.santiago.kante.IdentityWire
 import app.omniroute.santiago.kante.StationIdentity
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
@@ -43,10 +44,11 @@ internal fun formatLevelTag(level: Double): String {
 }
 
 /** What the signs in the station call a level, a floor or a place near one. The survey has ids of its own. */
-internal fun List<Station3D.Level>.tag(level: Double): String {
-    val near = minByOrNull { abs(it.id - level) } ?: return formatLevelTag(level)
-    return formatLevelTag(near.number + level - near.id)
-}
+internal fun List<Station3D.Level>.tag(level: Double): String =
+    formatLevelTag(
+        StationIdentity.floorNumbers(map { IdentityWire.Floor(id = it.id, number = it.number) }, listOf(level))
+            .single(),
+    )
 
 internal fun isBareNumericLevelName(name: String): Boolean = BARE_NUMERIC_LEVEL_RE.matches(name.trim())
 

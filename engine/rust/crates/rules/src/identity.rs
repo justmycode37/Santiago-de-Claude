@@ -1,6 +1,6 @@
 //! Adapt the same keys used by the station graph and the planner for host lookups.
 use crate::search_intent::{fold, words};
-use kante_ways::identity::*;
+use kante_ways::{floor_number, identity::*};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -18,6 +18,23 @@ pub enum Question {
     Candidates(String),
     Ticket(String),
     Model(String),
+    FloorNumbers(FloorNumbers),
+}
+
+/// What the signs call these places of a station. A host shows no other number.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct FloorNumbers {
+    /// The levels of the station with their numbers.
+    floors: Vec<Floor>,
+    /// Levels, or places on the stairs between two.
+    at: Vec<f64>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+struct Floor {
+    id: f64,
+    number: f64,
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -51,7 +68,8 @@ pub fn schema() -> Value {
         "platform":schema_for!(Platform),"quay":schema_for!(Quay),
         "refs":schema_for!(Vec<String>),"changed":schema_for!(bool),"same":schema_for!(bool),
         "uic":schema_for!(Option<String>),"stationIds":schema_for!(Vec<String>),"candidates":schema_for!(Vec<String>),
-        "ticket":schema_for!(Option<String>),"model":schema_for!(Model)
+        "ticket":schema_for!(Option<String>),"model":schema_for!(Model),
+        "floorNumbers":schema_for!(Vec<f64>)
     }})
 }
 impl Question {
@@ -87,6 +105,11 @@ impl Question {
             }
             Self::Ticket(id) => json!(ticket_number(&id)),
             Self::Model(name) => model(&name),
+            Self::FloorNumbers(FloorNumbers { floors, at }) => {
+                let mut floors: Vec<_> = floors.iter().map(|f| (f.id, f.number)).collect();
+                floors.sort_by(|a, b| a.0.total_cmp(&b.0));
+                json!(at.into_iter().map(|l| floor_number(&floors, l)).collect::<Vec<_>>())
+            }
         }
     }
 }

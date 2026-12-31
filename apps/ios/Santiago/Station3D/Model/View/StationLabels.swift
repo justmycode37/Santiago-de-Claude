@@ -77,7 +77,7 @@ nonisolated enum StationLabels {
     }
     static func levelName(_ l: Double, _ levels: [Station3D.Level]) -> String {
         guard let lv = levels.first(where: { $0.id == l }) ?? levels
-            .first(where: { $0.id == l.rounded(.toNearestOrAwayFromZero) }) else { return signed(l) }
+            .first(where: { $0.id == l.rounded(.toNearestOrAwayFromZero) }) else { return levels.tag(l) }
         return signed(lv.number) + (lv.name.isEmpty ? "" : " " + StationRouter.placeName(lv.name))
     }
     static func arrow(_ s: Step, in levels: [Station3D.Level]) -> String {
@@ -120,7 +120,7 @@ nonisolated enum StationLabels {
             switch l.kind {
             case "level":
                 style = .level
-                text = "\(signed(plan.level(l.level)?.number ?? l.level))  \(StationRouter.placeName(text))"
+                text = "\(plan.levels.tag(l.level))  \(StationRouter.placeName(text))"
             case "platform":
                 style = .platform(chosen: text == platform)
             case "place":

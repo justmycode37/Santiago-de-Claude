@@ -919,6 +919,10 @@ class StationArchitectureTest {
         assertEquals("−4 · Löwenstrasse", formatFloorChipLabel(lowest, "en"))
         assertEquals("−4", model.levels.tag(lowest.id))
         assertEquals("−1", model.levels.tag(-1.0))
+        // (on the stairs between two floors the shared rules tell)
+        val floors =
+            listOf(Station3D.Level(-5.0, -16.0, "", number = -4.0), Station3D.Level(-4.0, -12.0, "", number = -3.5))
+        assertEquals("−3.8", floors.tag(-4.6))
         fun stop(ref: String) = StationRouter.Endpoint.Stop(StationRouter.StopRef("8503000", ref))
         val day = StationRouter.Prefs(day = StationRouterTest.DAY)
         val route = requireNotNull(model.rules.route(stop("7"), stop("31"), day))
