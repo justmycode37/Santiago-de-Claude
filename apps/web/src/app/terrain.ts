@@ -241,11 +241,8 @@ function moving() {
   [lastArea, lastPlace] = ['', ''];
 }
 const stand = () =>
-  (stands ||= Promise.all([
-    load(import.meta.url, () => import('./overlay-depth.ts')),
-    load(import.meta.url, () => import('./bridge-layer.ts')),
-  ])
-    .then(([depth, bridges]) => (depth.start(), bridges.startBridgeLayer()))
+  (stands ||= load(import.meta.url, () => import('./overlay-depth.ts'))
+    .then((depth) => depth.start())
     .catch((e: unknown) => ((stands = null), console.warn(e))));
 function syncTerrain() {
   const on = map.getPitch() > 0 && is3dWanted();

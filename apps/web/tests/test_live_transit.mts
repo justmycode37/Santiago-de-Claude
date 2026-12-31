@@ -18,7 +18,6 @@ import {
   tripPoint,
   type LayoutVehicle,
 } from '../src/live.ts';
-import { DrawnLines, railBridges, tileLines } from '../src/live-lines.ts';
 import { RoadsAhead, type RoadView } from '../src/roads.ts';
 import { GpsFilter, speedOf } from '../src/gps-filter.ts';
 import { categoryMode, colorsOf, contrast, lineColorOf, routeColors } from '../src/line-colors.ts';
@@ -189,7 +188,7 @@ test('an unlocated answer leaves other vehicles in the batch at their own positi
   near(shown['standing|d'].at[1], 7.45, 1e-9);
 });
 
-test("a train's tunnels are the shared rules', and its bridges the map's", () => {
+test("a train's tunnels are the shared rules'", () => {
   // The S6 comes up out of its tunnel at Stadelhofen.
   const path = '}ra`Heffs@_@R_Av@}@fA}@|Ao@~AaB`G]vAaArFgAnHUnA]pA_@hAc@bAc@z@',
     pts = KANTE_LIVE.decodePolyline(path),
@@ -202,30 +201,16 @@ test("a train's tunnels are the shared rules', and its bridges the map's", () =>
     });
   const at = (frac: number, more = {}) => {
     const fleet = new VehicleFleet<LayoutVehicle>();
-    fleet.depths = true;
     // (one that was not measured on this hop goes by its times)
     return fleet.frame([train(frac, more)], 1000 * frac, 0, { zoom: 17, box: [8.4, 47.3, 8.7, 47.5] }).placed[0];
   };
-  const km = Array.from({ length: 60 }, (_, i) => (total * i) / 59),
-    flat = { cum: km, tunnel: new Uint8Array(60), complete: true };
-  // (a bridge of the map's over the whole way: where the tunnel is there is none)
-  for (const [find, open] of [
-    [null, null],
-    [() => flat, null],
-    [() => ({ ...flat, tunnel: new Uint8Array(60).fill(2) }), 'bridge'],
-  ] as const) {
-    KANTE_LIVE.setRailBridges(find);
-    const seen = Array.from({ length: 19 }, (_, i) => at((i + 1) / 20)),
-      cars = seen.flatMap((P) => P.tunnel.map((is, j) => ({ is, spots: [P.ends?.[2 * j], P.ends?.[2 * j + 1]] })));
-    assert(cars.some((c) => c.is) && cars.some((c) => !c.is));
-    for (const { is, spots } of cars) assert(spots.some((s) => (is ? s && !s.bridge : open ? s?.bridge : !s)));
-  }
-  KANTE_LIVE.setRailBridges(null);
+  const cars = Array.from({ length: 19 }, (_, i) => at((i + 1) / 20)).flatMap((P) => P.tunnel);
+  assert(cars.includes(true) && cars.includes(false));
   const street = { line: { mode: Mode.BUS, name: '31', category: 'B' } };
   assert(at(0.8, { tripId: 'bus', ...street }).tunnel.every((x) => !x));
 });
 
-test('tram makes, stop bars, the end of a way, bridges & MVT tiles', () => {
+test('tram makes, stop bars & the end of a way', () => {
   const O: LngLat = [7.44, 46.95],
     KX = 111320 * Math.cos((O[1] * Math.PI) / 180),
     KY = 110540;
@@ -284,10 +269,7 @@ test('tram makes, stop bars, the end of a way, bridges & MVT tiles', () => {
   } finally {
     KANTE_LIVE.setTramMarks(null);
   }
-  const rd = (cls: string, pts: LngLat[], tunnel = false, bridge = false) => ({ cls, tunnel, bridge, pts });
-  const rails = new DrawnLines(),
-    short = new DrawnLines(),
-    raw = [at(0, 0), at(198, 0), at(198, 150)],
+  const raw = [at(0, 0), at(198, 0), at(198, 150)],
     E = at(198, 150),
     bus = { mode: Mode.BUS, name: '12', category: 'B' };
   const arrBus = { from: C(at(0, 0)), to: C(E), dep: 0, arr: 60, nextSeq: 9, frac: 1, t: 60, way: we(raw), line: bus };
@@ -297,61 +279,7 @@ test('tram makes, stop bars, the end of a way, bridges & MVT tiles', () => {
         .cars!;
   const b1 = busAt(arrBus, 60).at(-1)!,
     b2 = busAt({ from: C(E), to: C(E), dep: 60, arr: 60, nextSeq: 9, point: C(E), line: bus }, 61).at(-1)!;
-  const piece = (from: number, to: number, t = false, b = false) => rd('rail', [at(from, 1), at(to, 1)], t, b);
-  rails.add('t', [piece(-50, 200), piece(200, 400, false, true), piece(400, 600), piece(600, 850, true)]);
-  short.add('t', [piece(-50, 100), piece(100, 120, false, true), piece(120, 250)]);
-  const rt = railBridges([at(0, 0), at(800, 0)], rails),
-    s2 = railBridges([at(0, 0), at(200, 0)], short);
-  const lvl = (r: typeof rt, a: number, b: number) =>
-    [...r.tunnel].filter((_, k) => r.cum[k] * 1000 > a && r.cum[k] * 1000 < b);
-  const mvt = lineTile([
-      {
-        class: 'rail',
-        pts: [
-          [100, 100],
-          [200, 4196],
-        ],
-      },
-    ]),
-    ls = tileLines(mvt, 14, 8530, 5766, 'transportation', new Set(['rail']));
-  const whole = tileLines(mvt, 14, 8530, 5766, 'transportation', new Set(['rail']), false);
-  assert(
-    distM(b1[1], E) < 0.6 &&
-      distM(b2[1], b1[1]) < 0.6 &&
-      lvl(rt, 220, 380).every((x) => x === 2) &&
-      lvl(rt, 0, 180).every((x) => x === 0) &&
-      lvl(rt, 420, 580).every((x) => x === 0) &&
-      lvl(rt, 620, 780).every((x) => x === 0) &&
-      lvl(s2, 102, 118).every((x) => x === 2) &&
-      ls.length === 1 &&
-      ls[0].cls === 'rail' &&
-      ls[0].pts.length === 2 &&
-      distM(ls[0].pts[0], ls[0].pts[1]) < distM(whole[0].pts[0], whole[0].pts[1]) - 30 &&
-      tileLines(mvt, 14, 8530, 5766, 'transportation', new Set(['primary'])).length === 0,
-  );
-});
-
-test('the rails held go with their tiles', () => {
-  const rail = (lat: number) => [
-      {
-        cls: 'rail',
-        tunnel: true,
-        bridge: false,
-        pts: [
-          [7.4, lat],
-          [7.402, lat],
-        ] as LngLat[],
-      },
-    ],
-    all = new DrawnLines();
-  all.add('a', rail(46.95));
-  all.add('b', rail(46.96));
-  const kept = all.without(['a', 'c']),
-    under = (lat: number, d = kept) => d.tunnelAt([7.401, lat], [7.4, lat], [7.402, lat]);
-  assert(
-    kept.size === 1 && [...kept.tiles.keys()].join() === 'b' && under(46.96) && !under(46.95) && under(46.95, all),
-    'without() leaves out the lines of the tiles named',
-  );
+  assert(distM(b1[1], E) < 0.6 && distM(b2[1], b1[1]) < 0.6);
 });
 
 /** A street from west to east with a bridge in its middle, in one tile, and a bus's way 2 m south of it. */
@@ -413,7 +341,6 @@ function roadPage(view: RoadView, file: (address: string) => Uint8Array | null, 
       view: () => view,
       laid: nothing,
     },
-    undefined,
     async (address) => {
       asked.push(address);
       const f = file(address);
@@ -444,12 +371,7 @@ await testAsync('a bus waits for the road under it, and drives on the right of i
   for (let i = 0; i < 20; i++) await tick();
   page.see([bus], 1000.1);
   for (let i = 0; i < 5; i++) await tick();
-  page.fleet.depths = true;
   const [placed] = page.see([bus], 1000.2);
-  assert(
-    placed.ends?.some((e) => e?.bridge),
-    'and knows of its bridge',
-  );
   // (its way is 2 m south of the middle of the street, where its lane is not)
   near(south(placed.at), 1, 0.15, 'on the right-hand lane');
   assert(page.asked.every((a) => a.startsWith('https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/')));
