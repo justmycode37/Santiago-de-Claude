@@ -72,8 +72,8 @@ const models = await loadMod('model-layer.ts'),
 
 group('The layers of the map in 3D');
 await testAsync('a level of a station and the landmarks find their places, and stay there', async () => {
-  const ground = ['land', 'trees', 'bridges', 'buildings', 'tunnel-portals', 'names'],
-    right = [...['land', 'trees', 'landmarks', 'bridges', 'buildings', 'levels', 'levels-front'], 'names'];
+  const ground = ['land', 'bridges', 'buildings', 'tunnel-portals', 'names'],
+    right = [...['land', 'landmarks', 'bridges', 'buildings', 'levels', 'levels-front'], 'names'];
   layers = ground.map((id) => ({ id }));
   models.start();
   pit.start();
@@ -83,7 +83,7 @@ await testAsync('a level of a station and the landmarks find their places, and s
   const two = ['levels', 'levels-front'],
     turns = [null, [0, 1], [1, 0], [0], [1]];
   for (const turn of turns)
-    for (const under of turn ? ['trees', 'tunnel-portals', 'names'] : ['']) {
+    for (const under of turn ? ['bridges', 'tunnel-portals', 'names'] : ['']) {
       if (turn) {
         const moved = turn.map((n) => layers.find((l) => l.id === two[n])!);
         layers = layers.filter((l) => !two.includes(l.id));

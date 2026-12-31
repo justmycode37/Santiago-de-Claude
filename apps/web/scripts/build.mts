@@ -205,7 +205,6 @@ const LOOK_PARTS = [
   'src/app/map13.ts',
   'src/app/xray.ts',
   'src/app/model-layer.ts',
-  'src/app/map13-trees.ts',
   'src/app/map13-dug.ts',
 ];
 const fromNamed = (file: string) => NAMED_DATA.some(([, , from]) => from.includes(file));

@@ -448,7 +448,9 @@ async function visit({ profile, look, size, name, args, shots, id, trace, map })
         document.querySelectorAll('.look-tab')[1].click();
         const houses = await until(() => (window.scenery?.()?.cells ?? 0) > 0 && !window.map.isMoving());
         window.map.jumpTo({ center: [7.4391, 46.9486], zoom: 17.8 });
-        const vehicle = await until(() => JSON.parse(window.mapEngine?.hit('vehicles.state', 0, 0) ?? '{}').triangles > 0);
+        const vehicle = await until(
+          () => JSON.parse(window.mapEngine?.hit('vehicles.state', 0, 0) ?? '{}').triangles > 0,
+        );
         return { 'tap to houses': houses, 'tap to vehicle': vehicle };
       });
       Object.assign(out, near);
