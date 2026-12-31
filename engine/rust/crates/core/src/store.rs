@@ -12,15 +12,50 @@ pub mod flat {
     /// Plain data with no padding or pointers that can be stored as raw bytes.
     ///
     /// # Safety
-    /// Type must be `Copy`, contain no pointers/references or uninitialized padding bytes, and every
-    /// deserialized value must have been written from a valid value.
-    pub unsafe trait Flat: Copy + Send + Sync + 'static {}
+    /// Type must be `Copy`, contain no pointers/references or uninitialized padding bytes (or have a `write` of its own
+    /// that fills them), and every deserialized value must have been written from a valid value.
+    pub unsafe trait Flat: Copy + Send + Sync + 'static {
+        fn write(items: &[Self], w: &mut dyn std::io::Write) -> std::io::Result<()> {
+            // SAFETY: there are no uninitialized padding bytes.
+            w.write_all(unsafe {
+                std::slice::from_raw_parts(items.as_ptr() as *const u8, std::mem::size_of_val(items))
+            })
+        }
+    }
 
     macro_rules! flat_prim {
         ($($t:ty),*) => { $( unsafe impl Flat for $t {} )* };
     }
     flat_prim!(u8, u16, u32, u64, i8, i16, i32, i64, f32, f64);
     unsafe impl<T: Flat, const N: usize> Flat for [T; N] {}
+
+    // SAFETY: `write` fills the padding. How a tuple is laid out is the compiler's choice: `PAIR` goes into the schema
+    // of files that have any.
+    unsafe impl Flat for (u32, u16) {
+        fn write(items: &[Self], w: &mut dyn std::io::Write) -> std::io::Result<()> {
+            for &(a, b) in items {
+                let mut bytes = [0u8; PAIR[0]];
+                bytes[PAIR[1]..][..4].copy_from_slice(&a.to_ne_bytes());
+                bytes[PAIR[2]..][..2].copy_from_slice(&b.to_ne_bytes());
+                w.write_all(&bytes)?;
+            }
+            Ok(())
+        }
+    }
+    /// Size and offsets of a `(u32, u16)`.
+    pub const PAIR: [usize; 3] =
+        [std::mem::size_of::<(u32, u16)>(), std::mem::offset_of!((u32, u16), 0), std::mem::offset_of!((u32, u16), 1)];
+
+    /// `#[serde(with)]` for an array that stays among the other values of a file, as a `Vec` does.
+    pub mod inline {
+        use super::*;
+        pub fn serialize<S: Serializer, T: Flat + Serialize>(a: &Arr<T>, s: S) -> Result<S::Ok, S::Error> {
+            a.as_slice().serialize(s)
+        }
+        pub fn deserialize<'de, D: Deserializer<'de>, T: Flat + Deserialize<'de>>(d: D) -> Result<Arr<T>, D::Error> {
+            Vec::deserialize(d).map(Arr::from)
+        }
+    }
 
     /// Implements [`Flat`] for a struct, asserting at compile time that it has no padding.
     ///
@@ -52,12 +87,14 @@ pub mod flat {
 
     pub struct Mapping {
         map: memmap2::Mmap,
+        /// Of one array alone, in a file that is still being made: the number of its `Sink`, and where it is in it.
+        settled: Option<(u64, u64)>,
     }
 
     impl Mapping {
         pub fn open(file: &std::fs::File) -> std::io::Result<Mapping> {
             // SAFETY: cache files are written atomically via temp+rename and mapped read-only.
-            Ok(Mapping { map: unsafe { memmap2::Mmap::map(file)? } })
+            Ok(Mapping { map: unsafe { memmap2::Mmap::map(file)? }, settled: None })
         }
         pub fn bytes(&self) -> &[u8] {
             &self.map
@@ -299,6 +336,78 @@ pub mod flat {
     pub(crate) struct Sink {
         pub w: Box<dyn std::io::Write>,
         pub pos: u64,
+        /// What `w` writes to, with a number no other has: arrays in it can be read before it is whole (`Arr::settle`).
+        pub file: Option<(std::fs::File, u64)>,
+    }
+
+    impl Sink {
+        pub fn new(w: Box<dyn std::io::Write>, pos: u64, file: Option<std::fs::File>) -> Sink {
+            static SINKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            Sink { w, pos, file: file.map(|f| (f, SINKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed))) }
+        }
+        fn align(&mut self) -> std::io::Result<u64> {
+            let pad = (ALIGN - self.pos % ALIGN) % ALIGN;
+            self.w.write_all(&[0u8; ALIGN as usize][..pad as usize])?;
+            self.pos += pad;
+            Ok(self.pos)
+        }
+        fn write<T: Flat>(&mut self, items: &[T]) -> std::io::Result<()> {
+            T::write(items, &mut self.w)?;
+            self.pos += std::mem::size_of_val(items) as u64;
+            Ok(())
+        }
+        /// The `len` items that were written last, from `off` on.
+        fn read<T: Flat>(&mut self, off: u64, len: usize) -> std::io::Result<Arr<T>> {
+            self.w.flush()?;
+            let (file, sink) = self.file.as_ref().ok_or(std::io::ErrorKind::Unsupported)?;
+            // SAFETY: these bytes are in the file, and nothing is written there again.
+            let map = unsafe { memmap2::MmapOptions::new().offset(off).len(len * std::mem::size_of::<T>()).map(file)? };
+            let map = Arc::new(Mapping { map, settled: Some((*sink, off)) });
+            // (`off` is aligned, and so is what a mapping makes of it: it begins at a page)
+            let ptr = map.bytes().as_ptr() as *const T;
+            Ok(Arr { r: Repr::Mapped { map, ptr, len } })
+        }
+    }
+
+    impl<T: Flat> Arr<T> {
+        /// While a file is made of what this belongs to (`io::save_made`): the same array, in that file already and no
+        /// longer in memory. Otherwise itself.
+        pub fn settle(self) -> std::io::Result<Arr<T>> {
+            if self.is_mapped() || self.is_empty() {
+                return Ok(self);
+            }
+            SINK.with(|s| match s.borrow_mut().as_mut().filter(|s| s.file.is_some()) {
+                Some(sink) => {
+                    let off = sink.align()?;
+                    sink.write(&self)?;
+                    sink.read(off, self.len())
+                }
+                None => Ok(self),
+            })
+        }
+        /// The same for one that is only now put together, so that it is never in memory as a whole.
+        /// (`items` cannot settle any others meanwhile)
+        pub fn settled(mut items: impl ExactSizeIterator<Item = T>) -> std::io::Result<Arr<T>> {
+            let len = items.len();
+            SINK.with(|s| match s.borrow_mut().as_mut().filter(|s| s.file.is_some() && len > 0) {
+                Some(sink) => {
+                    let (off, mut some) = (sink.align()?, Vec::with_capacity(len.min(4096)));
+                    loop {
+                        some.extend(items.by_ref().take(4096));
+                        if some.is_empty() {
+                            break;
+                        }
+                        sink.write(&some)?;
+                        some.clear();
+                    }
+                    if sink.pos != off + (len * std::mem::size_of::<T>()) as u64 {
+                        return Err(std::io::ErrorKind::InvalidData.into());
+                    }
+                    sink.read(off, len)
+                }
+                None => Ok(items.collect()),
+            })
+        }
     }
 
     thread_local! {
@@ -340,16 +449,13 @@ pub mod flat {
                 let mut sink = sink.borrow_mut();
                 let sink = sink.as_mut()?;
                 Some((|| {
-                    let pad = (ALIGN - sink.pos % ALIGN) % ALIGN;
-                    sink.w.write_all(&[0u8; ALIGN as usize][..pad as usize])?;
-                    sink.pos += pad;
-                    let off = sink.pos;
-                    // SAFETY: `T: Flat` has no uninitialized padding bytes.
-                    let bytes = unsafe {
-                        std::slice::from_raw_parts(self.as_ptr() as *const u8, std::mem::size_of_val(self.as_slice()))
-                    };
-                    sink.w.write_all(bytes)?;
-                    sink.pos += bytes.len() as u64;
+                    if let (Repr::Mapped { map, len, .. }, Some((_, own))) = (&self.r, &sink.file) {
+                        if let Some((_, off)) = map.settled.filter(|s| s.0 == *own) {
+                            return Ok((off, *len as u64));
+                        }
+                    }
+                    let off = sink.align()?;
+                    sink.write(self)?;
                     Ok((off, self.len() as u64))
                 })())
             });
@@ -364,7 +470,7 @@ pub mod flat {
     impl<'de, T: Flat + Deserialize<'de>> Deserialize<'de> for Arr<T> {
         fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
             let Some(map) = SOURCE.with(|s| s.borrow().clone()) else {
-                return Vec::<T>::deserialize(d).map(Arr::from);
+                return Arr::from(Vec::<T>::deserialize(d)?).settle().map_err(serde::de::Error::custom);
             };
             let (off, len) = <(u64, u64)>::deserialize(d)?;
             if len == 0 {
@@ -422,6 +528,10 @@ pub mod flat {
         }
         pub fn heap_bytes(&self) -> usize {
             self.off.heap_bytes() + self.bytes.heap_bytes()
+        }
+        /// See `Arr::settle`.
+        pub fn settle(self) -> std::io::Result<Strs> {
+            Ok(Strs { off: self.off.settle()?, bytes: self.bytes.settle()? })
         }
         pub fn first(&self) -> Option<&str> {
             self.get(0)
@@ -527,7 +637,7 @@ pub mod flat {
                     t.serialize_element(&self.0)?;
                     crate::io::save(&self.1, "v1", &Arr::from(vec![9u32, 8, 7])).map_err(serde::ser::Error::custom)?;
                     let _ = catch_unwind(AssertUnwindSafe(|| {
-                        with_sink(Sink { w: Box::new(Vec::<u8>::new()), pos: 0 }, || panic!())
+                        with_sink(Sink::new(Box::new(Vec::<u8>::new()), 0, None), || panic!())
                     }));
                     t.serialize_element(&self.2)?;
                     t.end()
@@ -573,33 +683,61 @@ pub mod io {
     const TRAILER: usize = 32;
 
     pub fn save<T: Serialize>(path: &Path, schema: &str, value: &T) -> Result<()> {
+        save_made(path, schema, || Ok(value)).map(|_| ())
+    }
+
+    /// In pieces: one that grows is there twice, and as large again as it needs to be.
+    struct Pieces(Vec<Vec<u8>>);
+    impl Write for Pieces {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            if self.0.last().is_none_or(|p| p.len() == p.capacity()) {
+                self.0.push(Vec::with_capacity(64 << 10));
+            }
+            let piece = self.0.last_mut().unwrap();
+            let n = b.len().min(piece.capacity() - piece.len());
+            piece.extend_from_slice(&b[..n]);
+            Ok(n)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// `save` for a value that need not fit into memory: what `make` settles (`Arr::settle`) is in the file at once, and
+    /// is still read from there in the value that this returns.
+    pub fn save_made<T: Serialize>(path: &Path, schema: &str, make: impl FnOnce() -> Result<T>) -> Result<T> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let tmp = path.with_extension("tmp");
-        {
-            let mut w = BufWriter::with_capacity(
-                8 << 20,
-                File::create(&tmp).with_context(|| format!("create {}", tmp.display()))?,
-            );
+        let value = {
+            let file = File::options().read(true).write(true).create(true).truncate(true).open(&tmp);
+            let file = file.with_context(|| format!("create {}", tmp.display()))?;
+            let mut w = BufWriter::with_capacity(1 << 20, file.try_clone()?);
             let s = schema.as_bytes();
             w.write_all(MAGIC)?;
             w.write_all(&(s.len() as u32).to_le_bytes())?;
             w.write_all(s)?;
-            let (pos, mut header) = ((MAGIC.len() + 4 + s.len()) as u64, Vec::new());
-            let (r, Sink { mut w, pos }) =
-                flat::with_sink(Sink { w: Box::new(w), pos }, || bincode::serialize_into(&mut header, value));
-            r?;
-            w.write_all(&header)?;
-            let len = pos + header.len() as u64 + TRAILER as u64;
-            for v in [pos, header.len() as u64, len] {
+            let (pos, mut header) = ((MAGIC.len() + 4 + s.len()) as u64, Pieces(Vec::new()));
+            let (r, Sink { mut w, pos, .. }) = flat::with_sink(Sink::new(Box::new(w), pos, Some(file)), || {
+                let value = make()?;
+                bincode::serialize_into(&mut header, &value)?;
+                Ok::<_, anyhow::Error>(value)
+            });
+            let value = r?;
+            for piece in &header.0 {
+                w.write_all(piece)?;
+            }
+            let header = header.0.iter().map(|p| p.len() as u64).sum::<u64>();
+            for v in [pos, header, pos + header + TRAILER as u64] {
                 w.write_all(&v.to_le_bytes())?;
             }
             w.write_all(END)?;
             w.flush()?;
-        }
+            value
+        };
         std::fs::rename(&tmp, path)?;
-        Ok(())
+        Ok(value)
     }
 
     pub fn load<T: DeserializeOwned>(path: &Path, schema: &str) -> Result<T> {
@@ -662,6 +800,35 @@ pub mod io {
             c: Arr<[i16; 2]>,
             s: Strs,
             e: Arr<u64>,
+        }
+
+        /// The same file, whether its arrays were in memory together or each was settled when it was ready.
+        #[test]
+        fn what_is_settled_is_written_once() {
+            let dir = std::env::temp_dir().join(format!("kante-io-settle-{}", std::process::id()));
+            let (whole, made) = (dir.join("whole.bin"), dir.join("made.bin"));
+            type V = (Arr<u32>, Arr<(u32, u16)>, Strs, Arr<u8>, Arr<u64>);
+            let words = || ["", "zürich", "bern"].into_iter().collect::<Strs>();
+            let pairs = || (0..10_000u32).map(|i| (i * 7, i as u16));
+            let v: V = ((0..9000).collect(), pairs().collect(), words(), Arr::new(), vec![5u64].into());
+            save(&whole, "t-1", &v).unwrap();
+            let sent = bincode::serialize(&v.0).unwrap();
+            let left = save_made(&made, "t-1", || {
+                let a: Arr<u32> = bincode::deserialize(&sent)?;
+                let b = Arr::settled(pairs())?;
+                assert!(a.is_mapped() && b.is_mapped() && a == v.0 && b == v.1);
+                assert!(Arr::settled(0..0u32)?.is_empty());
+                Ok((a, b, words().settle()?, Arr::<u8>::new().settle()?, v.4.clone()))
+            })
+            .unwrap();
+            assert!(left == v && left.0.is_mapped() && left.1.is_mapped());
+            assert!(std::fs::read(&whole).unwrap() == std::fs::read(&made).unwrap());
+            assert!(load::<V>(&made, "t-1").unwrap() == v);
+            // No file is being made, or it cannot be.
+            assert!(!Arr::settled(pairs()).unwrap().is_mapped() && !v.0.settle().unwrap().is_mapped());
+            assert!(save_made::<u8>(&dir.join("not.bin"), "t-1", || bail!("no")).is_err());
+            assert!(!dir.join("not.bin").exists());
+            let _ = std::fs::remove_dir_all(&dir);
         }
 
         #[test]
@@ -823,7 +990,24 @@ pub mod mem {
         }
     }
 
-    #[cfg(not(any(target_os = "linux", windows)))]
+    /// `private`: what iOS counts as an app's memory too.
+    #[cfg(target_os = "macos")]
+    pub fn os() -> Os {
+        extern "C" {
+            fn proc_pid_rusage(pid: i32, flavor: i32, out: *mut u64) -> i32;
+        }
+        const V4: i32 = 4;
+        // `rusage_info_v4`: an id of 16 bytes and 35 numbers.
+        let mut v = [0u64; 64];
+        // SAFETY: the buffer is larger than what this version writes.
+        if unsafe { proc_pid_rusage(std::process::id() as i32, V4, v.as_mut_ptr()) } != 0 {
+            return Os::default();
+        }
+        let (resident, private, peak) = (v[2 + 6], v[2 + 7], v[2 + 28]);
+        Os { private, file: resident.saturating_sub(private), resident, peak_resident: peak }
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     pub fn os() -> Os {
         Os::default()
     }

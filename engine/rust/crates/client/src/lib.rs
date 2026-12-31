@@ -90,18 +90,11 @@ impl Engine {
         let base = match (base::kept::read(&file, release), data) {
             (Ok(b), _) => b,
             (Err(_), None) => return Ok(None),
-            (Err(_), Some(data)) => {
-                let (own, b) = base::read(data)?;
-                ensure!(own == release, "a file of another release");
-                // (a full disk only means that all of it is in memory)
-                match base::kept::write(&file, release, &b) {
-                    Ok(()) => {
-                        drop(b);
-                        base::kept::read(&file, release)?
-                    }
-                    Err(_) => b,
-                }
-            }
+            // (a full disk only means that all of it is in memory)
+            (Err(_), Some(data)) => match base::kept::write(&file, release, data) {
+                Ok(b) => b,
+                Err(_) => base::read_of(data, release)?,
+            },
         };
         let mut e = Self::of(release, base)?;
         e.folder = Some(folder.to_owned());
@@ -189,8 +182,9 @@ impl Engine {
         let tiles: Vec<&Square> = self.tiles[..joined].iter().map(|t| &t.tile).collect();
         let part = ground::join(&tiles, &self.ground, &self.lifts)?;
         let links = &mut self.app.links.as_mut().context("no links")?.links;
-        for l in links.iter_mut() {
-            l.snap_edge = u32::MAX;
+        // (without any they stay where they are: in a file, on a phone)
+        if links.iter().any(|l| l.snap_edge != u32::MAX) {
+            links.iter_mut().for_each(|l| l.snap_edge = u32::MAX);
         }
         // What was found of the places asked about before still holds.
         let (old, new) = (std::mem::replace(&mut self.ids, part.ids), &self.ids);
@@ -267,15 +261,17 @@ impl Engine {
                         self.shapes.push(n);
                     }
                     "footpaths" => {
-                        let paths = file::read(data, self.release, base::get_footpaths)?.1;
+                        let read = || anyhow::Ok(file::read(data, self.release, base::get_footpaths)?.1);
+                        #[cfg(target_arch = "wasm32")]
+                        let paths = read()?;
                         #[cfg(not(target_arch = "wasm32"))]
                         let paths = match &self.folder {
                             Some(f) => base::kept::footpaths(
                                 &f.join(format!("{}.kept", if rest == "few" { "few" } else { "step-free" })),
                                 self.release,
-                                paths,
-                            ),
-                            None => paths,
+                                read,
+                            )?,
+                            None => read()?,
                         };
                         *(if rest == "few" { &mut self.app.fp_few } else { &mut self.app.fp_step_free }) = paths;
                     }

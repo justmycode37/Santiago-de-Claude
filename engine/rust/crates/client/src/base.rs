@@ -1,8 +1,6 @@
 //! The timetable of the whole country, and what of the map is needed before any part of it is.
 use anyhow::{ensure, Result};
-#[cfg(not(target_arch = "wasm32"))]
-use kante_answer::file::put;
-use kante_answer::file::{get, get_steps, get_vec, put_steps, In, Out};
+use kante_answer::file::{get, put, put_steps, In, Out};
 use kante_core::ground::Cell;
 use kante_core::*;
 use kante_search::{near::NearCatalog, shards};
@@ -41,6 +39,12 @@ pub fn read(data: &[u8]) -> Result<(u64, Base)> {
     })
 }
 
+pub fn read_of(data: &[u8], release: u64) -> Result<Base> {
+    let (own, base) = read(data)?;
+    ensure!(own == release, "a file of another release");
+    Ok(base)
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn put_timetable(w: &mut Out, tt: &Timetable) -> Result<()> {
     let mut rest = tt.clone();
@@ -74,47 +78,82 @@ pub fn put_timetable(w: &mut Out, tt: &Timetable) -> Result<()> {
     Ok(())
 }
 
+/// A column of numbers as an array, settled while it is read (`Arr::settled`).
+fn get_arr<T: flat::Flat>(r: &mut In, of: impl Fn(i32) -> T) -> Result<flat::Arr<T>> {
+    let (len, mut last, mut wrong) = (get::<usize>(r)?, 0i32, None);
+    ensure!(len as u64 <= (512 << 20) / size_of::<T>() as u64, "too long a column");
+    let all = flat::Arr::settled((0..len).map(|_| {
+        if wrong.is_none() {
+            get(r).map_or_else(|e| wrong = Some(e), |step| last = last.wrapping_add(step));
+        }
+        of(last)
+    }))?;
+    wrong.map_or(Ok(all), Err)
+}
+
+/// A column that waits for those beside it, as small as in the file.
+struct Column(Vec<u8>, usize);
+impl Column {
+    fn get(r: &mut In) -> Result<Column> {
+        let (len, mut steps) = (get::<usize>(r)?, Vec::new());
+        for _ in 0..len {
+            put(&mut steps, &get::<i32>(r)?)?;
+        }
+        steps.shrink_to_fit();
+        Ok(Column(steps, len))
+    }
+    fn read(self) -> impl ExactSizeIterator<Item = i32> {
+        let (mut at, mut last) = (std::io::Cursor::new(self.0), 0i32);
+        (0..self.1).map(move |_| {
+            last = last.wrapping_add(get(&mut at).expect("a step that was put there"));
+            last
+        })
+    }
+}
+
+/// Each large array is settled at the latest when it is whole (`Arr::settle`): where a file is made of this, hardly
+/// more than one of them is in memory at a time.
 pub fn get_timetable(r: &mut In) -> Result<Timetable> {
     let mut tt: Timetable = get(r)?;
-    tt.strings = get::<Vec<String>>(r)?.into();
-    let none = Trip {
-        pattern: 0,
-        service: 0,
-        headsign: 0,
-        short_name: 0,
-        gtfs_id: 0,
-        sjyid: 0,
-        headway_s: 0,
-        flags: 0,
-        pad: 0,
-    };
-    let mut trips = get_vec(r, |service| Trip { service: service as u32, ..none })?;
-    let n = trips.len();
-    get_steps(r, n, |i, v| trips[i].headsign = v as u32)?;
-    get_steps(r, n, |i, v| trips[i].short_name = v as u32)?;
-    get_steps(r, n, |i, v| (trips[i].headway_s, trips[i].flags) = ((v >> 8) as u16, v as u8))?;
-    let mut times = get_vec(r, |off| TripTimes { off: off as u32, start: 0 })?;
-    ensure!(times.len() == n, "times cut short");
-    get_steps(r, n, |i, v| times[i].start = v)?;
-    tt.times = get_vec(r, |t| t)?.into();
+    let mut words = flat::Strs::new();
+    for _ in 0..get::<usize>(r)? {
+        words.push(get::<String>(r)?);
+    }
+    tt.strings = words.settle()?;
+    let columns = [Column::get(r)?, Column::get(r)?, Column::get(r)?, Column::get(r)?];
+    let n = columns[0].1;
+    ensure!(columns.iter().all(|c| c.1 == n), "trips cut short");
+    let next = |c: &mut dyn Iterator<Item = i32>| c.next().unwrap_or(0);
+    let [mut services, mut heads, mut names, mut rides] = columns.map(Column::read);
+    let after = tt.patterns.iter().try_fold(0, |at, p| (p.trips_off == at).then(|| at + p.n_trips));
+    ensure!(after == Some(n as u32), "trips in another order than their patterns");
+    let mut patterns = tt.patterns.iter().zip(0..).flat_map(|(p, i)| std::iter::repeat_n(i, p.n_trips as usize));
+    tt.trips = flat::Arr::settled((0..n).map(move |_| {
+        let pattern = patterns.next().unwrap_or(0);
+        let (service, headsign, short_name, ride) =
+            (next(&mut services) as u32, next(&mut heads) as u32, next(&mut names) as u32, next(&mut rides));
+        let (headway_s, flags) = ((ride >> 8) as u16, ride as u8);
+        Trip { pattern, service, headsign, short_name, gtfs_id: 0, sjyid: 0, headway_s, flags, pad: 0 }
+    }))?;
+    let (offs, starts) = (Column::get(r)?, Column::get(r)?);
+    ensure!(offs.1 == n && starts.1 == n, "times cut short");
+    tt.trip_times =
+        flat::Arr::settled(offs.read().zip(starts.read()).map(|(off, start)| TripTimes { off: off as u32, start }))?;
+    tt.times = get_arr(r, |t| t)?;
     let (templates, literal) = get(r)?;
-    let (keys, numbers) = (get_vec(r, |v| v as u16)?, get_vec(r, |v| v as u16)?);
+    let (keys, numbers) = (get_arr(r, |v| v as u16)?, get_arr(r, |v| v as u16)?);
     ensure!(keys.len() == n && numbers.len() == n, "ids cut short");
-    tt.ids =
-        Some(std::sync::Arc::new(trip_ids::TripIds { templates, literal, keys: keys.into(), numbers: numbers.into() }));
+    tt.ids = Some(std::sync::Arc::new(trip_ids::TripIds { templates, literal, keys, numbers }));
     let mut cursor = tt.stop_pattern_off.to_vec();
-    tt.stop_patterns = vec![(0, 0); tt.pattern_stops.len()];
+    let mut stop_patterns = vec![(0, 0); tt.pattern_stops.len()];
     for (p, pat) in tt.patterns.iter().enumerate() {
-        for t in &mut trips[pat.trips_off as usize..(pat.trips_off + pat.n_trips) as usize] {
-            t.pattern = p as u32;
-        }
         for i in 0..pat.n_stops {
             let at = &mut cursor[tt.pattern_stops[pat.stops_off as usize + i as usize] as usize];
-            tt.stop_patterns[*at as usize] = (p as u32, i);
+            stop_patterns[*at as usize] = (p as u32, i);
             *at += 1;
         }
     }
-    (tt.trips, tt.trip_times) = (trips.into(), times.into());
+    tt.stop_patterns = flat::Arr::from(stop_patterns).settle()?;
     Ok(tt)
 }
 
@@ -135,12 +174,16 @@ pub fn put_footpaths(w: &mut Out, f: &Footpaths) -> Result<()> {
     put_steps(w, f.edges.iter().map(|e| i32::from(e.fix_s)))
 }
 pub fn get_footpaths(r: &mut In) -> Result<Footpaths> {
-    let off = get_vec(r, |v| v as u32)?;
-    let mut edges = get_vec(r, |to| FootpathEdge { to: to as u32, var_m: 0, fix_s: 0 })?;
-    let n = edges.len();
-    get_steps(r, n, |i, v| edges[i].var_m = v as u16)?;
-    get_steps(r, n, |i, v| edges[i].fix_s = v as u16)?;
-    Ok(Footpaths { off: off.into(), edges: edges.into(), ..Default::default() })
+    let off = get_arr(r, |v| v as u32)?;
+    let (to, var_m, fix_s) = (Column::get(r)?, Column::get(r)?, Column::get(r)?);
+    ensure!(var_m.1 == to.1 && fix_s.1 == to.1, "columns of different lengths");
+    let edges =
+        flat::Arr::settled(to.read().zip(var_m.read().zip(fix_s.read())).map(|(to, (var_m, fix_s))| FootpathEdge {
+            to: to as u32,
+            var_m: var_m as u16,
+            fix_s: fix_s as u16,
+        }))?;
+    Ok(Footpaths { off, edges, ..Default::default() })
 }
 
 /// The lines the vehicles run along, without their points (`kante_shapes::Block`).
@@ -152,7 +195,7 @@ pub fn put_shapes(w: &mut Out, s: &Shapes) -> Result<()> {
     put(w, &(&s.relation, &s.hop_kind, &s.hop_m))
 }
 pub fn get_shapes(r: &mut In) -> Result<Shapes> {
-    let mut col = || Ok::<_, anyhow::Error>(flat::Arr::from(get_vec(r, |v| v as u32)?));
+    let mut col = || get_arr(r, |v| v as u32);
     let (pattern_shape, shape_off, shape_hops) = (col()?, col()?, col()?);
     let (relation, hop_kind, hop_m) = get(r)?;
     Ok(Shapes { pattern_shape, shape_off, shape_hops, relation, hop_kind, hop_m, ..Default::default() })
@@ -168,17 +211,20 @@ pub mod kept {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
     /// One more with every change to how any of it is laid out, and to what `read` above makes of the file `base`.
-    const LAYOUT: u32 = 2;
-    type Ids<'a> = (
-        &'a Vec<(String, String)>,
-        &'a std::collections::BTreeMap<u32, String>,
-        &'a flat::Arr<u16>,
-        &'a flat::Arr<u16>,
+    const LAYOUT: u32 = 3;
+    type Kept = (
+        Map,
+        Timetable,
+        flat::Arr<(PatternIdx, u16)>,
+        Option<(Vec<(String, String)>, std::collections::BTreeMap<u32, String>, flat::Arr<u16>, flat::Arr<u16>)>,
+        (flat::Arr<FlatStopLink>, flat::Strs),
+        Footpaths,
+        (Shapes, flat::Arr<f32>),
     );
 
     fn schema(path: &Path, release: u64) -> String {
         let what = path.file_stem().unwrap_or_default().to_string_lossy();
-        format!("app-{what}-{}-{LAYOUT}-{release:016x}", crate::FORMAT)
+        format!("app-{what}-{}-{LAYOUT}-{:?}-{release:016x}", crate::FORMAT, flat::PAIR)
     }
     /// Every other content has another one.
     fn sum(path: &Path) -> Result<u64> {
@@ -200,23 +246,52 @@ pub mod kept {
             }
         }
     }
+    /// The files that this process has read from end to end, as they were then. An app opens them again and again, and one
+    /// that is still the same needs no second look: they are never written to under their own names, only replaced as a
+    /// whole (another inode), and whatever else writes to one changes its time or its length. A new process looks again.
+    #[cfg(unix)]
+    static SEEN: std::sync::Mutex<std::collections::BTreeMap<PathBuf, [i64; 5]>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
+    #[cfg(unix)]
+    fn stamp(path: &Path) -> Result<[i64; 5]> {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::metadata(path)?;
+        Ok([m.dev() as i64, m.ino() as i64, m.size() as i64, m.mtime(), m.mtime_nsec()])
+    }
+    #[cfg(unix)]
+    fn is_seen(path: &Path) -> bool {
+        stamp(path).is_ok_and(|now| SEEN.lock().unwrap().get(path) == Some(&now))
+    }
+    #[cfg(not(unix))]
+    fn is_seen(_: &Path) -> bool {
+        false
+    }
     /// Checked as a whole before anything in it is believed: what is mapped is read as it lies there.
     fn load<T: serde::de::DeserializeOwned>(path: &Path, release: u64) -> Result<T> {
-        let known = std::fs::read(path.with_extension("sum"))?;
-        ensure!(known == sum(path)?.to_le_bytes(), "damaged");
+        if !is_seen(path) {
+            #[cfg(unix)]
+            let before = stamp(path)?;
+            let known = std::fs::read(path.with_extension("sum"))?;
+            ensure!(known == sum(path)?.to_le_bytes(), "damaged");
+            #[cfg(unix)]
+            SEEN.lock().unwrap().insert(path.to_owned(), before);
+        }
         io::load(path, &schema(path, release))
     }
-    pub fn write(path: &Path, release: u64, b: &Base) -> Result<()> {
-        let ids = b.tt.ids.as_ref().map(|i| (&i.templates, &i.literal, &i.keys, &i.numbers));
-        let ids: Option<Ids> = ids;
-        save(
-            path,
-            release,
-            &(&b.map, &b.tt, ids, (&b.links.links, &b.links.side_strings), &b.paths, (&b.shapes, &b.shapes.hop_m)),
-        )
+    /// `data`: the file `base`. Unpacked piece by piece into the new file, never all of it in memory.
+    /// What it returns reads its arrays from there already.
+    pub fn write(path: &Path, release: u64, data: &[u8]) -> Result<Base> {
+        let kept = save(path, release, || -> Result<Kept> {
+            let Base { map, mut tt, links, paths, mut shapes } = super::read_of(data, release)?;
+            let ids = tt.ids.take().and_then(std::sync::Arc::into_inner);
+            let ids = ids.map(|i| (i.templates, i.literal, i.keys, i.numbers));
+            let (at_stops, hop_m) = (std::mem::take(&mut tt.stop_patterns), std::mem::take(&mut shapes.hop_m));
+            Ok((map, tt, at_stops, ids, (links.links, links.side_strings), paths, (shapes, hop_m)))
+        })?;
+        Ok(base_of(kept))
     }
     /// Under a name of its own until it is whole and on the disk: what another engine has mapped is never written to.
-    fn save<T: Serialize>(path: &Path, release: u64, value: &T) -> Result<()> {
+    fn save<T: Serialize>(path: &Path, release: u64, make: impl FnOnce() -> Result<T>) -> Result<T> {
         static TIMES: AtomicU32 = AtomicU32::new(0);
         let folder = path.parent().context("no folder")?;
         let (mine, n) = (format!("{}-", std::process::id()), TIMES.fetch_add(1, Relaxed));
@@ -228,12 +303,16 @@ pub mod kept {
             }
         }
         let part = folder.join(format!("{mine}{n}.part"));
-        let write = || -> Result<()> {
-            io::save(&part, &schema(path, release), value)?;
+        let write = || -> Result<T> {
+            let value = io::save_made(&part, &schema(path, release), make)?;
             std::fs::File::options().write(true).open(&part)?.sync_all()?;
             let sum = sum(&part)?;
             std::fs::rename(&part, path)?;
-            Ok(std::fs::write(path.with_extension("sum"), sum.to_le_bytes())?)
+            std::fs::write(path.with_extension("sum"), sum.to_le_bytes())?;
+            // (it was read from end to end just now)
+            #[cfg(unix)]
+            SEEN.lock().unwrap().insert(path.to_owned(), stamp(path)?);
+            Ok(value)
         };
         // (half of one on a full disk would only take what is left of it)
         write().inspect_err(|_| {
@@ -243,25 +322,20 @@ pub mod kept {
         })
     }
     pub fn read(path: &Path, release: u64) -> Result<Base> {
-        type Kept = (
-            Map,
-            Timetable,
-            Option<(Vec<(String, String)>, std::collections::BTreeMap<u32, String>, flat::Arr<u16>, flat::Arr<u16>)>,
-            (flat::Arr<FlatStopLink>, flat::Strs),
-            Footpaths,
-            (Shapes, flat::Arr<f32>),
-        );
-        let (map, mut tt, ids, (links, side_strings), paths, (mut shapes, hop_m)): Kept = load(path, release)?;
-        shapes.hop_m = hop_m;
+        load(path, release).map(base_of)
+    }
+    fn base_of(kept: Kept) -> Base {
+        let (map, mut tt, at_stops, ids, (links, side_strings), paths, (mut shapes, hop_m)) = kept;
+        (tt.stop_patterns, shapes.hop_m) = (at_stops, hop_m);
         tt.ids = ids.map(|(templates, literal, keys, numbers)| {
             std::sync::Arc::new(trip_ids::TripIds { templates, literal, keys, numbers })
         });
-        Ok(Base { map, tt, links: kante_answer::state::StopLinks { links, side_strings }, paths, shapes })
+        Base { map, tt, links: kante_answer::state::StopLinks { links, side_strings }, paths, shapes }
     }
     /// The same for the walks between stops that only some questions need.
-    pub fn footpaths(path: &Path, release: u64, f: Footpaths) -> Footpaths {
+    pub fn footpaths(path: &Path, release: u64, make: impl Fn() -> Result<Footpaths>) -> Result<Footpaths> {
         let read = || load(path, release);
-        read().or_else(|_| save(path, release, &f).and_then(|()| read())).unwrap_or(f)
+        read().or_else(|_| save(path, release, &make).and_then(|_| read())).or_else(|_| make())
     }
 
     #[cfg(test)]
@@ -282,29 +356,46 @@ pub mod kept {
             std::fs::create_dir_all(&folder).unwrap();
             std::fs::write(folder.join("1-0.part"), "of an app that ended").unwrap();
             let (few, free) = (folder.join("few.kept"), folder.join("step-free.kept"));
-            let one = footpaths(&few, 7, walks(1));
+            let one = footpaths(&few, 7, || Ok(walks(1))).unwrap();
             assert_eq!(first(&one), (true, 1, 2));
             assert!(!folder.join("1-0.part").exists());
             // What is there is used, whatever else is offered.
-            assert_eq!(first(&footpaths(&few, 7, walks(2))), (true, 1, 2));
+            assert_eq!(first(&footpaths(&few, 7, || Ok(walks(2))).unwrap()), (true, 1, 2));
             // One byte of it.
             let mut bytes = std::fs::read(&few).unwrap();
             let at = bytes.windows(4).position(|w| w == [1, 0, 0, 0]).unwrap();
             std::fs::remove_file(&few).unwrap();
             bytes[at] = 5;
             std::fs::write(&few, &bytes).unwrap();
-            assert_eq!(first(&footpaths(&few, 7, walks(3))), (true, 3, 2));
+            assert_eq!(first(&footpaths(&few, 7, || Ok(walks(3))).unwrap()), (true, 3, 2));
+            // (the same length, and at the same place on the disk)
+            let kept = few.with_extension("kept");
+            footpaths(&few, 7, || Ok(walks(3))).unwrap();
+            let mut file = std::fs::File::options().write(true).open(&kept).unwrap();
+            std::io::Write::write_all(&mut file, &bytes).unwrap();
+            file.set_modified(std::time::UNIX_EPOCH).unwrap();
+            drop(file);
+            assert_eq!(first(&footpaths(&few, 7, || Ok(walks(9))).unwrap()), (true, 9, 2));
+            // Cut short.
+            std::fs::File::options().write(true).open(&kept).unwrap().set_len(bytes.len() as u64 - 40).unwrap();
+            assert_eq!(first(&footpaths(&few, 7, || Ok(walks(3))).unwrap()), (true, 3, 2));
             // Another release; another file under its name.
-            assert_eq!(first(&footpaths(&few, 8, walks(4))), (true, 4, 2));
-            footpaths(&free, 8, walks(6));
+            assert_eq!(first(&footpaths(&few, 8, || Ok(walks(4))).unwrap()), (true, 4, 2));
+            footpaths(&free, 8, || Ok(walks(6))).unwrap();
             for x in ["kept", "sum"] {
                 std::fs::rename(free.with_extension(x), few.with_extension(x)).unwrap();
             }
-            assert_eq!(first(&footpaths(&few, 8, walks(4))), (true, 4, 2));
+            assert_eq!(first(&footpaths(&few, 8, || Ok(walks(4))).unwrap()), (true, 4, 2));
             // The one that was open all the time.
             assert_eq!(first(&one), (true, 1, 2));
             assert!(!std::fs::read_dir(&folder).unwrap().flatten().any(|f| f.path().extension().unwrap() == "part"));
-            std::fs::remove_dir_all(folder).unwrap();
+            // One that cannot be made leaves nothing; without a folder they are in memory.
+            assert!(footpaths(&few, 9, || anyhow::bail!("no")).is_err());
+            assert!(!std::fs::read_dir(&folder).unwrap().flatten().any(|f| f.path().extension().unwrap() == "tmp"));
+            std::fs::remove_dir_all(&folder).unwrap();
+            std::fs::write(&folder, "not a folder").unwrap();
+            assert_eq!(first(&footpaths(&few, 9, || Ok(walks(5))).unwrap()), (false, 5, 2));
+            std::fs::remove_file(folder).unwrap();
         }
     }
 }

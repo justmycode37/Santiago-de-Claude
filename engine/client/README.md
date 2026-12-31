@@ -146,7 +146,8 @@ once both ends are prepared, else 0.3 s and four rounds, against 0.1 to 0.2 s on
 
 | Measured on a desktop, 95 mixed questions with live data | Browser | Library on a phone's settings (`compact`, 4 threads) |
 | --- | --- | --- |
-| open | 164 MB | 43 MB, and 104 MB in a file that the system reads as it needs it |
+| open | 164 MB | 31 MB, and 106 MB in a file that the system reads as it needs it |
+| at most while the timetable is unpacked, once for each release | – | 40 MB, and `base.bin` itself |
 | in a pause | does not shrink | 115 to 190 MB |
 | at most | 390 to 430 MB | 360 to 430 MB |
 
@@ -156,7 +157,8 @@ once both ends are prepared, else 0.3 s and four rounds, against 0.1 to 0.2 s on
   worker ends and another one takes its place, from the files that are kept (half a second). What is asked meanwhile waits for it, with the server beside it.
 - A question that needs more than 300,000 ways of the map (one trip in a hundred, mostly right across two cities) is left to the server.
 - `Engine::in_folder` (the phones') keeps what is unpacked of the timetable in `base.kept` and maps it into memory, where it does not count as
-  the app's own. A browser has nothing of the kind.
+  the app's own. A browser has nothing of the kind. While it is unpacked, each large array goes into that file as soon as it
+  is read (`Arr::settle`). The file is checked from end to end when it is made and once in each run of the app.
 
 ```sh
 node engine/client/questions.mjs http://127.0.0.1:8080 /tmp/questions
