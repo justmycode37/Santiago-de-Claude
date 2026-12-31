@@ -113,7 +113,6 @@ internal class TransitLayer(
     private var last: MapFrame? = null
     private var directory: String? = null
     private var controls: String? = null
-    private var covered = emptyList<Coord>()
     private val targets = mutableMapOf<String, Place>()
     private var vias = emptyMap<String, Place>()
     private var drag: String? = null
@@ -129,25 +128,17 @@ internal class TransitLayer(
     private fun send(key: String, value: Any?) =
         update("transit.$key", JSONObject().put(key, value ?: JSONObject.NULL).toString())
 
-    fun stops(frame: MapFrame, hidden: Set<String>) {
+    private fun stops(frame: MapFrame) {
         val board = frame.platform
         val message =
             JSONObject()
                 .put("open", board?.stationId?.let { uicOf(it) ?: it })
                 .put("platform", board?.ref)
-                .put("hidden", JSONArray(hidden))
                 // (behind a menu, an explorer or while a point is chosen)
                 .put("still", frame.onBaseStop == null)
         if (message.toString() == directory) return
         directory = message.toString()
         send("stops", message)
-    }
-
-    /** Squares of the ground, [side] metres long, with signs of the app's own: the map writes no names there. */
-    fun cover(at: List<Coord>, side: Double) {
-        if (at === covered || (at.isEmpty() && covered.isEmpty())) return
-        covered = at
-        send("cover", JSONObject().put("at", JSONArray(at.map { it.at() })).put("side", side))
     }
 
     /** The sheet, the controls and the credits move while the camera stands still. Sizes of the view are in pixels. */
@@ -172,7 +163,7 @@ internal class TransitLayer(
         send("avoid", message)
     }
 
-    fun bind(frame: MapFrame, hidden: Set<String>) {
+    fun bind(frame: MapFrame) {
         if (!loading) {
             loading = true
             scope.launch {
@@ -191,7 +182,7 @@ internal class TransitLayer(
         }
         val old = last
         last = frame
-        stops(frame, hidden)
+        stops(frame)
         if (old?.reducedMotion != frame.reducedMotion) send("reduced", frame.reducedMotion)
         val words = frame.route.labels
         if (old?.route?.labels != words)

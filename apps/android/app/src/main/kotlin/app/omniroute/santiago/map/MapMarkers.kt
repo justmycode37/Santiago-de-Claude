@@ -20,12 +20,10 @@ import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
-import app.omniroute.santiago.map.levels.ActiveLevelFilter
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.ui.readSystemHighContrast
 import kante.v1.BBox
 import kante.v1.Coord
-import kante.v1.Vehicle
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -83,14 +81,6 @@ internal class MapMarkers(
 ) : View(context) {
     /** The map as it was drawn last; none before the first time. */
     private var now: MapNow? = null
-
-    var levelFilter: ActiveLevelFilter? = null
-        set(value) {
-            if (field == value) return
-            field = value
-            vehicleDirty = true
-            if (running) stepAndPushNow(forceVehicles = true, forceFollow = false)
-        }
 
     var running = false
         set(value) {
@@ -722,7 +712,6 @@ internal class MapMarkers(
                     highContrast = highContrast,
                     edgeMarginM = edgeMarginM(zoom, pxPerMetre),
                     open = openBounds,
-                    levels = levelFilter,
                     at = now?.centre,
                     tilted = lastTilt > 0.0,
                 ),

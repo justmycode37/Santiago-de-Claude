@@ -21,10 +21,6 @@ for (const pattern of [
   'mtb/areas.json',
   'explore/photos.json',
   'explore/photos/*-480.jpg',
-  'stations3d/index.js',
-  'stations3d/solid-index.js',
-  'stations3d/bern.js',
-  'stations3d/bern.solid.js',
   'stop-images/index.js',
   'stop-images/pca.js',
   'stop-images/p/*.js',
@@ -41,6 +37,18 @@ for (const file of new Set(cars.map((car) => car.id.split('/')[0]))) {
   assert.ok(fs.statSync(path.join(vehicles, file + '.bin')).size > 0, file);
 }
 
+for (const pattern of [
+  'stations3d/places.json',
+  'stations3d/index.js',
+  'stations3d/solid-index.js',
+  'stations3d/bern.js',
+  'stations3d/bern.solid.js',
+  'stations3d/layouts/*.json',
+  'stations3d/layouts-*/*.json',
+  'landmarks/landmarks.json',
+  'landmarks/*.slm',
+])
+  assert.ok(fs.globSync(pattern, { cwd: assets }).length, pattern);
 for (const name of ['stations/stations.bin', 'stations/stops.bin', 'map/bridges.bin', 'map/tunnels.bin'])
   assert.ok(fs.statSync(path.join(assets, name)).size > 0);
 for (const name of ['rails.bin', 'rail-speeds.bin', 'platform-tracks.bin'])
@@ -53,6 +61,6 @@ for (const [, model] of models) assert.ok(fs.statSync(path.join(pub, 'models', m
 
 for (const file of fs.readdirSync(pub, { recursive: true })) {
   const name = file.replaceAll('\\', '/');
-  if (/^(stations3d\/[\w-]+(?:\.solid)?|stop-images\/(index|pca|p\/[0-9_]+))\.js$/.test(name)) continue;
+  if (/^stop-images\/(index|pca|p\/[0-9_]+)\.js$/.test(name)) continue;
   assert.doesNotMatch(name, /\.(html|js|css|wasm|webmanifest|avif)$/);
 }

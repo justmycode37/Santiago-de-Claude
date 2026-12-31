@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import app.omniroute.santiago.map.levels.LevelPickerState
 import app.omniroute.santiago.tracking.FollowState
 import app.omniroute.santiago.tracking.HillMap
 import app.omniroute.santiago.ui.LocalReducedMotion

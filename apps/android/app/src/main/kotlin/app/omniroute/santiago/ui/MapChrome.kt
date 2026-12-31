@@ -76,7 +76,7 @@ import app.omniroute.santiago.Locate
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.R
-import app.omniroute.santiago.map.levels.LevelPickerState
+import app.omniroute.santiago.map.LevelPickerState
 import app.omniroute.santiago.tracking.FollowState
 import kotlin.math.abs
 import kotlin.math.max

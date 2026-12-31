@@ -43,8 +43,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.omniroute.santiago.map.levels.LevelPickerFloor
-import app.omniroute.santiago.map.levels.LevelPickerState
+import app.omniroute.santiago.map.LevelPickerFloor
+import app.omniroute.santiago.map.LevelPickerState
 
 /**
  * Station level picker at the trailing map edge, matching the iPhone's behaviour and level names in Android's own

@@ -5,7 +5,6 @@ import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
-import app.omniroute.santiago.map.levels.ActiveLevelFilter
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Mode
@@ -63,7 +62,6 @@ internal class FleetView(
     val edgeMarginM: Double = -1.0,
     /** The part of [bounds] that no sheet lies over. */
     val open: BBox? = null,
-    val levels: ActiveLevelFilter? = null,
     /** The middle of the view; null: that of [bounds]. */
     val at: Coord? = null,
     val tilted: Boolean = false,
@@ -74,7 +72,7 @@ private fun BBox.wire() = JSONArray().put(southWest.lat).put(southWest.lon).put(
 /**
  * The vehicles of a map. Who is on it, where each is, how they lie and when they are worth another step are the shared
  * fleet's (engine/rust/crates/rules, vehicle_map/fleet.rs). This hands it the local feed and the followed vehicle, and
- * adds what only this app has: the floors of an open station and platform signs.
+ * adds the platform signs.
  *
  * @param roads brings the map's roads, which buses are laid on; null: they go along their ways as they were sent
  */
@@ -285,8 +283,9 @@ internal class Fleet(private val roads: MapRoads? = null, private val rails: Rai
         if (gone.length() > 0) show(members - List(gone.length(), gone::getString).toSet(), selected)
         if (got.optBoolean("lay")) roads?.lay()
         val placed = got.getJSONArray("rows").let { rows -> List(rows.length(), rows::getJSONObject) }
-        rows = placed.filter { row -> members[row.getString("id")]?.let { stand(row, it, view) } == true }
+        rows = placed.filter { it.getString("id") in members }
         val focus = selected?.takeIf { it in members }
+        rows.firstOrNull { it.getString("id") == focus }?.let { stand(it, members.getValue(it.getString("id"))) }
         scene =
             JSONObject()
                 .put("rows", JSONArray(rows))
@@ -299,42 +298,16 @@ internal class Fleet(private val roads: MapRoads? = null, private val rails: Rai
         return got.optLong("wait", -1L)
     }
 
-    /** What [row] stands on: an open station's floor, a platform. Whether it is seen on that floor. */
-    private fun stand(row: JSONObject, motion: VehicleMotion, view: FleetView): Boolean {
-        val cars = row.optJSONArray("cars")
-        val tunnel = row.optJSONArray("tunnel")
-        val under = List(tunnel?.length() ?: 0) { tunnel!!.optBoolean(it) }
-        val level = view.levels
-        val look = level?.let {
-            fun place(p: JSONArray) = coord(p.getDouble(0), p.getDouble(1))
-            val ends =
-                if (cars == null) listOf(place(row.getJSONArray("at")).let { it to it })
-                else
-                    List(cars.length()) { i ->
-                        cars.getJSONArray(i).let { place(it.getJSONArray(0)) to place(it.getJSONArray(1)) }
-                    }
-            level.look(ends, under, marked = row.getString("id") == selected)
+    /** The platform where [row], which is looked at, stops next. */
+    private fun stand(row: JSONObject, motion: VehicleMotion) {
+        val to = row.getJSONArray("to")
+        val approach = motion.approachAt(coord(to.getDouble(0), to.getDouble(1))) ?: return
+        val sectors = JSONArray()
+        for ((i, sign) in approach.labels.withIndex()) {
+            val at = JSONArray().put(approach.coordinates[i * 2]).put(approach.coordinates[i * 2 + 1])
+            sectors.put(JSONArray().put(sign.name).put(at))
         }
-        if (level != null && look != null) {
-            if (look.badge <= 0.0) return false
-            if (look.standsHere) row.put("z", level.height)
-            if (cars != null) row.put("hidden", JSONArray(look.hidden))
-            row.put("strength", row.optDouble("strength", 1.0) * look.badge)
-            // (what is seen on its floor is not pale)
-            row.put("tunnel", JSONArray(under.mapIndexed { i, isUnder -> isUnder && look.clear.getOrNull(i) != true }))
-        }
-        if (row.getString("id") == selected) {
-            val to = row.getJSONArray("to")
-            motion.approachAt(coord(to.getDouble(0), to.getDouble(1)))?.let {
-                val sectors = JSONArray()
-                for ((i, sign) in it.labels.withIndex()) {
-                    val at = JSONArray().put(it.coordinates[i * 2]).put(it.coordinates[i * 2 + 1])
-                    sectors.put(JSONArray().put(sign.name).put(at))
-                }
-                row.put("platform", JSONObject().put("to", to).put("sectors", sectors))
-            }
-        }
-        return true
+        row.put("platform", JSONObject().put("to", to).put("sectors", sectors))
     }
 
     /** Where a camera that goes along with [key] looks, [ahead] seconds from [nowMs]. */

@@ -106,6 +106,9 @@ class MapEngineView(
     private val what = IntArray(2)
     private val place = DoubleArray(2)
     private var last: MapNow? = null
+    private var watched: Pair<String, (String) -> Unit>? = null
+    private var lookedAt = 0.0
+    private var told: String? = null
     private val onFrame = Choreographer.FrameCallback { at -> frame(at / 1e9) }
     private val alarm = Runnable { wake() }
 
@@ -216,6 +219,7 @@ class MapEngineView(
             val error = if (seen.state == MapState.FAILED) MapEngineLibrary.error(map) else null
             main.post { if (!closed) say(seen, before?.state, error, happened) }
         }
+        if (!goesOn || at - lookedAt > LOOK_S) look(at)
         draws.removeCallbacks(alarm)
         if (goesOn) wake()
         // (nothing moves, but a file is to be asked for again, or the camera goes back to what it follows)
@@ -404,6 +408,19 @@ class MapEngineView(
         return shown[channel]
     }
 
+    /** What a layer has to say ([channel], as `levels.state`), now and whenever it changes: on the main thread. */
+    fun watch(channel: String, then: (String) -> Unit) {
+        draws.post { watched = channel to then }
+    }
+
+    private fun look(at: Double) {
+        lookedAt = at
+        val (channel, then) = watched ?: return
+        val said = at(channel, -1.0, -1.0)?.takeIf { it != told } ?: return
+        told = said
+        main.post { if (!closed) then(said) }
+    }
+
     private fun at(channel: String, x: Double, y: Double) = MapEngineLibrary.hit(map, channel, x, y)?.decodeToString()
 
     fun running(on: Boolean) {
@@ -464,6 +481,8 @@ class MapEngineView(
         const val RESTS = 6
         const val RELEASED = 7
         const val DROP = 2
+        /** Seconds between two looks at what is watched while the map moves. */
+        const val LOOK_S = 0.1
         const val DOWN = 0
         const val MOVED = 1
         const val UP = 2

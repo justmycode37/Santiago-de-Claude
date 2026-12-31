@@ -56,12 +56,13 @@ for (const pattern of patterns) {
 }
 
 // What the map's engine asks for as `app:<path>` (docs/map-engine.md): the operators' own vehicles and which run where, and the
-// iPhone's stations, stops, bridges and tunnels. build.gradle leaves uncompressed what it reads in parts.
+// iPhone's stations, stops, landmarks, bridges and tunnels. build.gradle leaves uncompressed what it reads in parts.
 fs.cpSync(path.join(data, 'vehicles3d'), path.join(assets, 'vehicles3d'), {
   recursive: true,
   filter: (name) => path.basename(name) !== 'index.json',
 });
 fs.cpSync(path.join(root, 'apps/ios/Santiago/Resources/Stations'), path.join(assets, 'stations'), { recursive: true });
+fs.cpSync(path.join(root, 'apps/ios/Santiago/Resources/Landmarks'), path.join(assets, 'landmarks'), { recursive: true });
 const ways = path.join(assets, 'map');
 fs.mkdirSync(ways);
 for (const name of ['bridges.bin', 'tunnels.bin']) {
@@ -84,7 +85,7 @@ fs.copyFileSync(path.join(root, 'shared/search-categories.json'), path.join(asse
 fs.writeFileSync(path.join(assets, 'languages.json'), JSON.stringify(languages));
 const { missingImages } = bundleCommunity(root, assets);
 if (missingImages.length) throw new Error(`Missing event pictures: ${missingImages.join(', ')}`);
-bundleStations(root, output);
+bundleStations(root, assets);
 bundleTranslationKeys(root, assets);
 // The app reads these names instead of calling AssetManager.list("public") (PublicAssets.kt).
 // Keep last: the steps above can still add to public/.

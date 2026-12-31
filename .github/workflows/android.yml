@@ -10,6 +10,7 @@ on:
       - "engine/rust/**"
       - "apps/ios/KanteEngine/include/**"
       - "apps/ios/Santiago/Resources/Data/Map/**"
+      - "apps/ios/Santiago/Resources/Landmarks/**"
       - "apps/ios/Santiago/Resources/Stations/**"
       - "package.json"
       - "package-lock.json"

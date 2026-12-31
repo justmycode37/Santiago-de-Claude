@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import app.omniroute.santiago.map.levels.LevelLayer
 import kante.v1.BBox
 import kante.v1.Coord
 import kotlin.coroutines.resume
@@ -158,7 +157,6 @@ internal class MapSurface(
             idle()
         } else if (before.look == now.look && before.covered.contentEquals(now.covered)) return
         positionPopup()
-        levels.onCameraMove(now.pitch)
         markers.onCameraMove(now)
     }
 
@@ -185,14 +183,7 @@ internal class MapSurface(
             opens = { transit.opens(it, frame) },
             open = { transit.open(it, frame) },
         )
-    private val levels =
-        LevelLayer(
-            context = context,
-            scope = scope,
-            lowMemory = lowMemoryDevice,
-            onState = { state -> if (!released) frame.onLevels(state) },
-            onCutChanged = { if (!released) tellScenery() },
-        )
+    private val levels = Levels(engine::update) { state -> if (!released) frame.onLevels(state) }
     private val told = HashMap<String, String>()
     private val shapeKeys = mutableMapOf<String, Any>()
     private val shapeJobs = mutableMapOf<String, Job>()
@@ -208,7 +199,7 @@ internal class MapSurface(
         if (camera.look.pitch > FLAT) engine.tilt(true)
         surface.holder.addCallback(onSurface)
         surface.setBackgroundColor(emptyColor())
-        levels.markers = markers
+        engine.watch(Levels.STATE) { if (!released) levels.told(it) }
         for (view in listOf(surface, reader, markers))
             addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         context.applicationContext.registerComponentCallbacks(this)
@@ -252,10 +243,10 @@ internal class MapSurface(
             rotates = data.rotateGestures
             engine.update("viewport", "[null,$rotates]")
         }
-        transit.bind(data, levels.openStations)
+        transit.bind(data)
         avoidControls()
         markers.bind(data)
-        levels.onFollowUpdate(data.follow, hiddenLevelPlatformRefs(data))
+        levels.follow(data.follow)
         engine.show(data.theme.styleName)
         refreshGeometry(data)
         tellScenery()
@@ -269,15 +260,13 @@ internal class MapSurface(
         markers.updateHeading(heading)
     }
 
-    /** What stands on the land, and where the open level of a station takes its place. */
+    /** What stands on the land. */
     private fun tellScenery() {
-        transit.stops(frame, levels.openStations)
-        transit.cover(levels.covered(), LevelLayer.COVER_M)
         val much = if (lowMemoryDevice) LITTLE else 1.0
         // (riding along, all of it flies past)
         val lean = savesData || lowMemoryDevice || frame.overlay?.focus != null
         fun what(name: String, isThere: Boolean) = JSONObject().put(name, isThere).put("much", much).put("lean", lean)
-        send("scenery", what("houses", frame.buildings).put("open", JSONArray(levels.openGround())))
+        send("scenery", what("houses", frame.buildings))
         send("stations", what("stations", frame.stations3d))
     }
 
@@ -476,14 +465,6 @@ internal class MapSurface(
         val box = now.box
         val centre = now.centre
         markers.onCameraIdle(now)
-        levels.onCameraIdle(
-            center = centre,
-            zoom = now.zoom,
-            tilt = now.pitch,
-            language = frame.language,
-            follow = frame.follow,
-            hiddenPlatformRefs = hiddenLevelPlatformRefs(frame),
-        )
         if (lastViewport?.first != box || lastViewport?.second != now.zoom) {
             lastViewport = box to now.zoom
             frame.onViewport(box, now.zoom)
@@ -521,22 +502,11 @@ internal class MapSurface(
     }
 
     fun toggleLevelsExpanded() {
-        if (!released) levels.toggleExpanded()
+        if (!released) levels.expand(!levels.isExpanded)
     }
 
     fun closeLevelsExpanded() {
-        if (!released) levels.closeExpanded()
-    }
-
-    private fun hiddenLevelPlatformRefs(data: MapFrame): Set<String> {
-        val journey = data.route.journey ?: return emptySet()
-        val out = HashSet<String>()
-        for (leg in journey.legsList) {
-            if (!leg.hasRide()) continue
-            val ref = leg.ride.from.quay.label.trim()
-            if (ref.isNotEmpty()) out.add(ref)
-        }
-        return out
+        if (!released) levels.expand(false)
     }
 
     private fun positionPopup(dismissOutside: Boolean = false) {
@@ -557,7 +527,7 @@ internal class MapSurface(
                 at,
                 frame,
                 vehicle = { exact -> markers.select(at, exact) },
-                sign = { false },
+                sign = { selectSign(at) },
                 zoom = {
                     keepManualView()
                     frame.onGesture()
@@ -565,6 +535,13 @@ internal class MapSurface(
                 },
             )
             .also { if (it) positionPopup() }
+
+    private fun selectSign(at: PointF): Boolean {
+        val point = seen?.place(at.x, at.y) ?: return false
+        val (station, ref) = picked(Levels.SIGNS, at.x, at.y)?.let { levels.platform(it, point) } ?: return false
+        frame.onPlatform(station, ref)
+        return true
+    }
 
     /**
      * A mark is opened as soon as the finger is up. Beside them one waits whether it comes down again: the engine tilts
@@ -591,7 +568,7 @@ internal class MapSurface(
 
                 override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                     if (released || isDone) return true
-                    if (levels.isExpanded) levels.closeExpanded() else seen?.place(e.x, e.y)?.let(frame.onTap)
+                    if (levels.isExpanded) levels.expand(false) else seen?.place(e.x, e.y)?.let(frame.onTap)
                     return true
                 }
 
@@ -706,7 +683,6 @@ internal class MapSurface(
     @Suppress("OVERRIDE_DEPRECATION")
     override fun onLowMemory() {
         if (!released) {
-            levels.trim()
             engine.trim()
         }
     }
@@ -739,7 +715,6 @@ internal class MapSurface(
         scope.cancel()
         stopMap()
         markers.release()
-        levels.release()
         surface.holder.removeCallback(onSurface)
         // (its surface goes with this view)
         engine.hide()
@@ -748,7 +723,7 @@ internal class MapSurface(
 
     private companion object {
         const val FOLLOW = "follow"
-        val PICKED = listOf("transit", "vehicles", FOLLOW)
+        val PICKED = listOf("transit", "vehicles", Levels.SIGNS, FOLLOW)
         /** The share of the houses that a phone with little memory draws. */
         const val LITTLE = 0.5
         /** So long files may not come before the map says so. */
