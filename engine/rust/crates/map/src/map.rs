@@ -49,8 +49,8 @@ enum Need {
     Letters(Range),
     /// A file of the app's, for its layers.
     File(String),
-    /// The same of one that is made ready first.
-    Made(What, TileId, String),
+    /// The same of one that is made ready first, and which of its files.
+    Made(What, TileId, usize, String),
 }
 impl Need {
     /// It is the same in every style.
@@ -59,9 +59,12 @@ impl Need {
     }
 }
 
+/// What came of what was asked for; nothing: there is none.
+type File = Option<Vec<u8>>;
+
 pub(crate) enum Slot {
     /// The files so far, one for each source.
-    Loading(Vec<Option<Option<Vec<u8>>>>),
+    Loading(Vec<Option<File>>),
     Building,
     Here(Box<Ready>),
 }
@@ -154,6 +157,8 @@ pub struct Map {
     asks: Vec<Ask>,
     needs: FxHashMap<u32, Need>,
     waiting: FxHashSet<Need>,
+    /// The files that have come of what is made of several.
+    gathered: FxHashMap<(What, TileId), Vec<Option<File>>>,
     /// What layers gave for what is made of the files they wait for (`World::make_with`).
     besides: FxHashMap<(What, TileId), Vec<u8>>,
     /// The buildings in whose place a layer has something: in the last frame, and in this one.
@@ -239,6 +244,7 @@ impl Map {
             asks: vec![],
             needs: FxHashMap::default(),
             waiting: FxHashSet::default(),
+            gathered: FxHashMap::default(),
             besides: FxHashMap::default(),
             replaced: Default::default(),
             failed: FxHashMap::default(),
@@ -280,22 +286,24 @@ impl Map {
         if channel == VIEWPORT {
             return viewport(&mut self.camera, &mut self.touch, json);
         }
-        crate::layers::find(&mut self.layers, channel).is_some_and(|l| l.update(json))
+        // (several may share a channel: each takes its own from it)
+        let layers = self.layers.iter_mut().filter(|(name, _)| crate::layers::is_of(name, channel));
+        layers.fold(false, |known, (_, l)| l.update(json) | known)
     }
 
     pub fn hit(&mut self, channel: &str, at: glam::DVec2) -> Option<String> {
-        let layer = crate::layers::find(&mut self.layers, channel)?;
-        match channel.split_once('.') {
-            Some((_, part)) => layer.tell(part),
-            None => layer.hit(at).or_else(|| self.meets(channel, at)),
+        let mut layers = self.layers.iter().filter(|(name, _)| crate::layers::is_of(name, channel)).map(|(_, l)| l);
+        if let Some((_, part)) = channel.split_once('.') {
+            return layers.find_map(|l| l.tell(part));
         }
+        layers.find_map(|l| l.hit(at)).or_else(|| self.meets(channel, at))
     }
     /// What of a layer stands under a point of the screen, before all land.
     fn meets(&self, channel: &str, at: DVec2) -> Option<String> {
-        let (_, layer) = self.layers.iter().find(|(name, _)| *name == channel)?;
         let eye = self.eye();
         let ray = eye.ray(at);
-        let (far, what) = layer.meets(&eye, ray)?;
+        let layers = self.layers.iter().filter(|(name, _)| *name == channel);
+        let (far, what) = layers.filter_map(|(_, l)| l.meets(&eye, ray)).min_by(|a, b| a.0.total_cmp(&b.0))?;
         let line = ray[1] - ray[0];
         let ground = eye.place(at).map(|p| (eye.round(p) - ray[0]).dot(line) / line.length_squared());
         // (a house in a slope begins a little under it)
@@ -430,7 +438,7 @@ impl Map {
                     .replace("{fontstack}", &font.replace(' ', "%20"))
                     .replace("{range}", &format!("{from}-{}", from + 255))
             }
-            Need::File(address) | Need::Made(_, _, address) => address.clone(),
+            Need::File(address) | Need::Made(_, _, _, address) => address.clone(),
         };
         self.next += 1;
         self.needs.insert(self.next, need.clone());
@@ -470,10 +478,9 @@ impl Map {
             Need::Land(id) if file.is_none() => {
                 self.land.tiles.insert(id, None);
             }
-            Need::Photo(id) => self.decode(What::Photo, id, file),
-            Need::Land(id) => self.decode(What::Land, id, file),
-            Need::Made(what, id, _) if file.is_none() => self.made(what, id, None),
-            Need::Made(what, id, _) => self.decode(what, id, file),
+            Need::Photo(id) => self.decode(What::Photo, id, vec![file]),
+            Need::Land(id) => self.decode(What::Land, id, vec![file]),
+            Need::Made(what, id, n, _) => self.gather(what, id, n, file),
             Need::Tile(t, source) => {
                 let Some(Slot::Loading(files)) = self.tiles.get_mut(&t) else { return };
                 files[source] = Some(file);
@@ -516,9 +523,25 @@ impl Map {
         }
     }
 
-    fn decode(&mut self, what: What, id: TileId, file: Option<Vec<u8>>) {
+    /// The next file of those something is made of; it is made as soon as all are there.
+    fn gather(&mut self, what: What, id: TileId, n: usize, file: Option<Vec<u8>>) {
+        let Some(files) = self.gathered.get_mut(&(what, id)) else { return };
+        if n == 0 && file.is_none() {
+            self.gathered.remove(&(what, id));
+            let rest = |need: &Need| matches!(need, Need::Made(w, i, ..) if (*w, *i) == (what, id));
+            let rest: Vec<u32> = self.needs.iter().filter(|(_, need)| rest(need)).map(|(id, _)| *id).collect();
+            rest.into_iter().for_each(|id| self.drop_need(id));
+            return self.made(what, id, None);
+        }
+        files[n] = Some(file);
+        if files.iter().all(Option::is_some) {
+            let files = self.gathered.remove(&(what, id)).into_iter().flatten().flatten();
+            let files = files.chain(self.besides.remove(&(what, id)).map(Some)).collect();
+            self.decode(what, id, files);
+        }
+    }
+    fn decode(&mut self, what: What, id: TileId, files: Vec<Option<Vec<u8>>>) {
         self.decoding.insert((what, id));
-        let files = [file].into_iter().chain(self.besides.remove(&(what, id)).map(Some)).collect();
         self.jobs.push(Job { style: self.style.clone(), stamp: self.stamp, id, files, what });
     }
 
@@ -676,6 +699,8 @@ impl Map {
             calm: self.touch.is_calm(),
             quiet: self.scene.quiet,
             rise: world::rise(&eye),
+            dark: self.style.ground[1] < 0.5,
+            photos: self.style.photos.as_ref(),
             stage: &mut self.gpu.stage,
             replaced,
             replaces,
@@ -688,19 +713,25 @@ impl Map {
         }
         moves |= self.replaced[0] != self.replaced[1];
         self.replaced.swap(0, 1);
-        self.gpu.stage.light(self.style.ground[1] < 0.5, self.style.photos.is_some());
+        self.gpu.stage.light(self.style.ground[1] < 0.5, self.style.photos.is_some(), camera.size);
         let wanted: FxHashSet<_> = makes.iter().map(|(what, id, ..)| (*what, *id)).collect();
-        let is_gone = |n: &Need| matches!(n, Need::Made(what, id, _) if !wanted.contains(&(*what, *id)));
+        let is_gone = |n: &Need| matches!(n, Need::Made(what, id, ..) if !wanted.contains(&(*what, *id)));
         let gone: Vec<u32> = self.needs.iter().filter(|(_, n)| is_gone(n)).map(|(id, _)| *id).collect();
         gone.into_iter().for_each(|id| self.drop_need(id));
         files.into_iter().for_each(|f| self.need(Need::File(f)));
         self.besides.retain(|key, _| wanted.contains(key));
-        for (what, id, address, besides) in makes {
+        self.gathered.retain(|key, _| wanted.contains(key));
+        for (what, id, addresses, besides) in makes {
             if !self.decoding.contains(&(what, id)) {
                 if let Some(besides) = besides {
                     self.besides.insert((what, id), besides);
                 }
-                self.need(Need::Made(what, id, address));
+                let files = self.gathered.entry((what, id)).or_insert_with(|| vec![None; addresses.len()]);
+                let missing: Vec<_> =
+                    (files.iter().enumerate()).filter_map(|(n, f)| f.is_none().then_some(n)).collect();
+                for (n, address) in addresses.into_iter().enumerate().filter(|(n, _)| missing.contains(n)) {
+                    self.need(Need::Made(what, id, n, address));
+                }
             }
         }
         moves

@@ -85,7 +85,12 @@ pub struct Tree {
 /// Reads and places the trees of a square; those seen from furthest away come first.
 /// - `map`: swisstopo's map tiles it touches, by column and row of zoom 14.
 /// - `photos`: the pictures from the air it touches, by column and row, of `zoom`, as RGBA.
-pub fn grove(file: &[u8], square: Square, map: &[([u32; 2], &[u8])], photos: (u8, &[([u32; 2], Vec<u8>)])) -> Vec<Tree> {
+pub fn grove(
+    file: &[u8],
+    square: Square,
+    map: &[([u32; 2], &[u8])],
+    photos: (u8, &[([u32; 2], Vec<u8>)]),
+) -> Vec<Tree> {
     let Some(found) = read(file, square) else { return vec![] };
     let [low, high] = square.ends();
     let metre = metre((low.y + high.y) / 2.);
@@ -297,8 +302,9 @@ impl Near {
                 w.is_inside ^= (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y);
             }
             // (inside one of them counts before all others)
-            let is_better =
-                best.as_ref().is_none_or(|b| w.is_inside > b.is_inside || w.is_inside == b.is_inside && w.away < b.away);
+            let is_better = best
+                .as_ref()
+                .is_none_or(|b| w.is_inside > b.is_inside || w.is_inside == b.is_inside && w.away < b.away);
             if (w.is_inside || w.away < reach) && is_better {
                 best = Some(w);
             }

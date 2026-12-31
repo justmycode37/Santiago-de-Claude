@@ -88,7 +88,27 @@ fn main() {
     save(&device, &queue, &target, pixels, Path::new(&args[1]));
 }
 
+/// What comes with an app: `app:<path>`, or some bytes of it, `app:<path>#<from>-<to>` (docs/map-engine.md).
+fn of_the_app(path: &str) -> Option<Vec<u8>> {
+    let (path, part) = path.split_once('#').map_or((path, None), |(p, r)| (p, r.split_once('-')));
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../apps/ios/Santiago/Resources");
+    let name = Path::new(path).file_name()?;
+    let folders = ["Data/Map", "Landmarks", "Models", "Data"].map(|f| root.join(f).join(name));
+    let file = std::fs::read([root.join(path)].iter().chain(&folders).find(|f| f.exists())?).ok()?;
+    let Some((from, to)) = part else { return Some(file) };
+    file.get(from.parse().ok()?..to.parse().ok()?).map(<[u8]>::to_vec)
+}
+
 fn fetch(cache: &Path, address: &str) -> Answer {
+    if let Some(path) = address.strip_prefix("app:") {
+        return of_the_app(path).map_or_else(
+            || {
+                eprintln!("nothing at {address}");
+                Answer::Nothing
+            },
+            Answer::File,
+        );
+    }
     let name: String = address.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '_' }).collect();
     let file = cache.join(name);
     if !file.exists() {
