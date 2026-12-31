@@ -33,6 +33,7 @@ targets:
     sources:
       - path: Santiago
         type: syncedFolder
+        excludes: [Resources/Data/Map/bridges.bin, Resources/Data/Map/shores.bin, Resources/Data/Map/tunnels.bin, Resources/Data/Map/walls.bin] # (the engine reads works.bin, made of them)
       - path: SantiagoShared
         type: syncedFolder
       - path: SantiagoShare/ShareScreen.swift # (for its scene in App/DebugScene.swift)

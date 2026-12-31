@@ -34,10 +34,10 @@ lag while the map loads. True are the shapes; the style stays the map's own, whi
 |---|---|---|
 | Land | [Mapterhorn](https://mapterhorn.com/attribution), in Switzerland swissALTI3D | loaded, see [map-engine.md](../../../docs/map-engine.md#land) |
 | Buildings | swissBUILDINGS3D 3.0, 3D Tiles, `sb3_0` and `sb2_0`, Draco | real walls and roofs (LoD2), an id, an EGID and a class for each building; see `docs/map-terrain.md` |
-| Bridges | swissTLM3D, read once by `scripts/make-bridges.py`; how they are built from OpenStreetMap | in the app, `bridges.bin` |
-| Tunnels' mouths, galleries | swissTLM3D and swisstopo's terrain tiles, read once by `scripts/make-tunnels.py` | in the app, `tunnels.bin` (0.4 MB) |
-| Quays | swisstopo's vector tiles (the painted water, houses, roads, woods) and its terrain tiles, read once by `scripts/make-shores.py` | in the app, `shores.bin` (0.46 MB) |
-| Retaining walls beside railways, round the big stations | swisstopo's terrain at half a metre (swissALTI3D), checked with swissSURFACE3D and SWISSIMAGE, read once by `scripts/make-walls.py` | in the app, `walls.bin` (20 KB) |
+| Bridges | swissTLM3D, read once by `scripts/make-bridges.py`; how they are built from OpenStreetMap | `bridges.bin`; the app has it and the next three by regions in `works.bin` (3.3 MB), made by `scripts/make-works.py` after any of the four |
+| Tunnels' mouths, galleries | swissTLM3D and swisstopo's terrain tiles, read once by `scripts/make-tunnels.py` | `tunnels.bin` (0.4 MB) |
+| Quays | swisstopo's vector tiles (the painted water, houses, roads, woods) and its terrain tiles, read once by `scripts/make-shores.py` | `shores.bin` (0.46 MB) |
+| Retaining walls beside railways, round the big stations | swisstopo's terrain at half a metre (swissALTI3D), checked with swissSURFACE3D and SWISSIMAGE, read once by `scripts/make-walls.py` | `walls.bin` (20 KB) |
 | Tracks | swissTLM3D's railways with their heights, in tunnels too, read once by `scripts/make-rails.py` | in the app, `rails.bin` (1.3 MB) |
 | Cableways | swissTLM3D's ropes with their supports, how far they hang from swissSURFACE3D, read once by `scripts/make-cableways.py` | in the app, `cableways.bin` (148 KB), see `docs/cableways.md` |
 | The land under each leg of a cableway's tower | swisstopo's height service, read once by `scripts/make-cableway-feet.py` | in the app, `cableway-feet.txt` (22 KB, 711 towers), see `docs/cableways.md` |

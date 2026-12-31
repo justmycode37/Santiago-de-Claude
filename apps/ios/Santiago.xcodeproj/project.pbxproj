@@ -116,6 +116,10 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				Resources/Data/Map/bridges.bin,
+				Resources/Data/Map/shores.bin,
+				Resources/Data/Map/tunnels.bin,
+				Resources/Data/Map/walls.bin,
 			);
 			target = 91C4FDE617E56EF771457863 /* Santiago */;
 		};
