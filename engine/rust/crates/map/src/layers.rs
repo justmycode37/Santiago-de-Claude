@@ -53,6 +53,7 @@ pub fn standard() -> Layers {
         ("transit", Box::<crate::transit::Transit>::default()),
         ("vehicles", Box::<crate::vehicles::Vehicles>::default()),
         ("follow", Box::<crate::vehicles::Vehicles>::default()),
+        ("hill", Box::<crate::hill::Hill>::default()),
     ]
 }
 
