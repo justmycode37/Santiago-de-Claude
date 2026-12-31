@@ -139,7 +139,7 @@ What may be loaded is decided in Rust, from what the host says of its view:
 | `loads`: its map loads these tiles itself (the flat maps, the iPhone's 3D view) | Nothing is loaded. They are looked for on the device, where the map puts them: four times in 1.5 s, then ever more rarely |
 | not `loads` (a view with a ground of its own) | The tiles that buses in view need are loaded, the nearest 6 of a view at most |
 | `dear`: offline, Low Data Mode or Data Saver | Only what is on the device |
-| `all` (the website, whose trains need the same tiles for their tunnels) | All in view, and a tenth round it, are asked for: from the browser's cache where the map had them |
+| `all`: it reads more in them than the roads of buses (no app does now) | All in view, and a tenth round it, are asked for: from the browser's cache where the map had them |
 
 An address is that of any tile of the map. One that is there or on its way is not asked for again, one that failed after 20 s, then 40, up to 640. On Android the same store also knows what the map just failed to load.
 

@@ -79,7 +79,7 @@ The shader of a solid thing asks with `if (isOut(p)) discard;` ([`world.slang`](
 
 `eye.rope(place, toward)` says where a cabin hangs that goes along there: its place on the rope to its right, the rope's height and direction, as far as the map is tilted and the ropes are there. A cabin and the journey's line of its ride ask for it. Its way on the map may be 40 metres beside the rope; with no rope there it is on the land. `eye.lanes(part)` says how high a tree may be under cabins.
 
-[`ways.rs`](../engine/rust/crates/map/src/ways.rs) has the bridges, tunnels and cableways for that, by regions of 27 km round what is in sight, from `app:map/works.bin` (a part of it for each region, made by [`make-works.py`](../apps/ios/scripts/make-works.py)) and `app:map/cableways.bin`. [`crates/works`](../engine/rust/crates/works/src/lib.rs) reads the first two and makes their triangles, [`crates/scenery`](../engine/rust/crates/scenery/src/cable/mod.rs) the last.
+[`ways.rs`](../engine/rust/crates/map/src/ways.rs) has the bridges, tunnels and cableways for that, by regions of 27 km round what is in sight, each a part of `app:map/works.bin`, and from `app:map/cableways.bin`. [`make-works.py`](../apps/ios/scripts/make-works.py) cuts that file out of the country's `bridges.bin`, `tunnels.bin`, `shores.bin` and `walls.bin`: run it whenever one of them is made anew (a test tells). [`crates/works`](../engine/rust/crates/works/src/lib.rs) reads what is in it and makes its triangles, [`crates/scenery`](../engine/rust/crates/scenery/src/cable/mod.rs) does so for cableways.
 
 ## The camera
 
@@ -282,6 +282,16 @@ A new platform needs a `VehicleSource` of its own (the shared rules say where ea
 
 **Not here yet:** the bodies in the apps' 3D terrain. Each app's terrain renderer still draws them itself, from [the shared fleet's coaches](shared-logic.md#coaches-in-space), and says so with `terrain`.
 
+## Bridges, and what is dug into the ground
+
+They stand on the tilted map with the houses, whenever `scenery` says `houses`, and rise out of the land over 0.3 s once the land under them is known. A square of zoom 14 is one mesh, made by [`crates/works`](../engine/rust/crates/works/src/lib.rs) off the frame's thread, and made again when finer land has come. The [iPhone's document](../apps/ios/docs/map-3d.md) tells where the data is from and how each thing is built.
+
+- **Bridges** ([`bridges.rs`](../engine/rust/crates/map/src/bridges.rs), [`bridge`](../engine/rust/crates/works/src/bridge/mod.rs)) are the survey's (swissTLM3D), at their measured heights, with their piers, arches, trusses, pylons and cables. Near its ends a deck comes to the land as it is drawn. Long ones are there up to 6 km from the eye, the others up to 1.8 km (3.5 and 1 km with `lean`); parapets and railings only from near. A tile of the ground leaves out its own flat lines of bridges in a cell where the engine has built ones, so no host says anything about it. Over the satellite map a deck has the photo on it. A piece that a landmark stands for is not drawn (`World::replace`), and what goes on from it meets the model's end.
+- **What is dug** ([`dug.rs`](../engine/rust/crates/map/src/dug.rs), [`dug`](../engine/rust/crates/works/src/dug.rs)): the mouths of tunnels and underpasses with their floors and walls, galleries, quays and retaining walls, up to 2.6 km from the eye (1.2 km with `lean`; underpasses 1.3 km). Each square makes the land round them anew, with their edges in it, and leaves the map's own land out there (`world.leave`). A floor has the ground's picture on it (`world.lie`), so a road and the traveller's line go on into the tunnel.
+- **The land at landmarks:** where [`landmarks.json`](../apps/ios/docs/landmarks.md) has a `ground`, the land is lowered to `max` within that outline, in the same mesh (Jungfraujoch, Zürich Stadelhofen, Grand-Pont in Lausanne).
+
+`hit('scenery.bridges')` and `hit('scenery.dug')` count squares, those on their way, and triangles.
+
 ## Trees, landmarks and cableways
 
 They stand on the tilted map with the houses, whenever `scenery` says `houses`. No host has anything of its own for them.
@@ -368,9 +378,9 @@ MapLibre is still in two of the apps for its custom layers. What it is asked for
 
 | | |
 | --- | --- |
-| Web | Bridges, what is dug into the ground, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
+| Web | The add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
 | iOS | The world in 3D, which is one custom layer with its own ground and names |
 
-1. By [this plan](map-3d-plan.md): bridges and the viewer of stations in Rust, and on the web and the iPhone the engine's houses, stations and vehicles, in place of the renderers that draw them today. With the last of them MapLibre goes.
+1. By [this plan](map-3d-plan.md): the viewer of stations in Rust, and on the iPhone the engine's 3D in place of the renderers that draw it today. With the last of them MapLibre goes.
 2. iOS: the world's ground gives way to the engine's land. Until then the world lays pages of the ground on its own mesh, and while it is up the engine's ground and names are hidden (`hides`). Either the engine draws those pages (a picture of a tile, off the screen), or the world keeps its land for depth alone over the engine's.
 3. All on real phones, Android with Vulkan and with OpenGL ES.

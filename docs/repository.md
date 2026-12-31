@@ -37,7 +37,7 @@ In `data/`:
 | `data/map-places/`, `data/places/` | The places on the map as tiles, and the lists they are made from |
 | `data/stops/` | Platforms and stop edges |
 | `data/stations3d/` | The stations in 3D |
-| `data/bridges/`, `data/vehicles3d/` | Bridges and vehicles in 3D |
+| `data/bridges/`, `data/vehicles3d/` | The bridges of Android's terrain viewer, and vehicles in 3D |
 | `data/ski/`, `data/mtb/`, `data/explore/` | Ski areas, bike areas, and what Explore shows |
 | `data/events/`, `data/event-images/` | The community events and their pictures |
 | `data/stop-images/`, `data/models/` | What Scan and the AR camera recognise with |

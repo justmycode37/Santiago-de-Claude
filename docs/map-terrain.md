@@ -309,99 +309,16 @@ tunnel's depth by the rule above, seen through the ground.
 - **Mouths:** where a tunnel begins or ends on the way; the ride's own ends are no mouths.
 - Each way is looked at once. A new live time tells the journey anew, not its tunnels.
 
-## The live vehicles in 3D (`apps/web/src/app/vehicle-3d.ts`)
+## The live vehicles in 3D
 
-Flat and tilted, [the map's engine](map-engine.md#vehicles) draws each carriage as a body that stands on the land. `live-vehicles.ts`
-tells it where they are, `vehicle-3d.ts` how high:
+Flat and tilted, [the map's engine](map-engine.md#vehicles) draws each carriage as a body and knows [how high it is](map-engine.md#how-high-a-way-lies): `live-vehicles.ts` only
+tells it where the vehicles are. On the land a carriage's floor is at the ground's height at its back and at its front, so it leans with a slope; on a bridge
+it is on the deck as drawn; in a tunnel at the tunnel's depth (as above), seen through the ground, paler. A hill hides a vehicle behind it, but not one in a tunnel.
 
-- **On the land:** its floor at the ground's height at its back and at its front, so it leans with a slope.
-- **In a tunnel:** at the tunnel's depth (as above, from the tunnel flags of its way, per carriage end), seen through
-  the ground, paler.
-- **On a bridge:** at the deck's height (the base map's `brunnel: bridge` on the tracks and roads its way is matched
-  to, from its zoom-14 tiles): linear between the ground at its ends on solid ground; an end at a tunnel mouth is
-  ignored (the coarse terrain reads the cliff over the portal) and the solid end's height carried across flat;
-  tunnels at both ends: the lower end. A tunnel's mouth at a bridge starts at the deck's height, so a train goes from
-  the viaduct into the tunnel without a step. Where the bridge is drawn in 3D (below), its deck is the one
-  used (with its measured heights where known), so the train runs on it, and rises with it as it rises.
+## Bridges, tunnel mouths, quays and walls
 
-A hill hides a vehicle behind it, but not one on a bridge or in a tunnel.
-
-### Bridges (`apps/web/src/app/bridge-layer.ts`, `apps/web/src/bridge-decks.ts`)
-
-Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 14), every bridge of the base map
-(`brunnel: bridge` on rail, transit and road lines, footbridges too) stands in 3D:
-
-- **Its deck:** a slab 1.5 m thick at the deck's height, as wide as the line (rail 5 m, tram 4 m, a road as the
-  map draws it plus 1 m). Its height is measured where we have it (below), else `bridgeProfile()` from the ground at
-  the bridge's ends, as for a train above. It is the one height everything uses (`vehicle-3d.ts deckOf()`): the drawn deck, a train on it (its way is matched to
-  the nearest drawn bridge of its kind, a railway's or a road's, within 8 m running its way) and a tunnel's mouth at it. The deck is made again as soon as
-  the ground at its ends changes (the terrain coming in). Where no bridge is drawn (or none at all: zoomed out, or
-  not tilted), a train keeps its way's own deck.
-- **Its ends:** at an end on solid ground the deck runs on 8 m into the land, its top sloping down to 3 m under the
-  ground there and its underside to 6 m, so the land hides where it stops and it seems to go into the map. An end at
-  a tunnel's mouth or where the map's data stops is cut square.
-- **Its real height** (`apps/web/src/app/bridge-layer.ts`): `data/bridges/` holds every bridge's deck line with its height from
-  swisstopo's swissTLM3D (its 3D Tiles, `ch.swisstopo.swisstlm3d.3d`), 60,696 bridges in 1004 files of web-Mercator
-  zoom-12 tiles, 4.3 MB in all; only the tiles under the loaded base-map tiles are fetched, each once (a failed one
-  again after 30 s at the earliest). A drawn bridge takes a measured one of its kind (a railway's or a road's; a tram's
-  either) when at least 70% of its points lie within 6 m of it, running its way (`matchReal()`). The measured heights are kept as they rise and fall along the bridge
-  and set on the drawn ground at the bridge's solid ends, so they meet the land however the
-  two heights differ. The shift at a solid end goes to none toward an end that is not solid (a tunnel's, as by the
-  Reuss in Lucerne, whose mouth is not the ground the shift was made for: kept throughout, it put the deck in the
-  river); with no solid end the measured heights are used as they are. Along the bridge the deck is never drawn
-  under the drawn ground (0.5 m over it at least, looked up every 5 m, again as terrain tiles come in while some of it
-  has not, and at another terrain zoom; a point whose ground has not come in is left out): the terrain smooths a quay's wall into a slope
-  reaching out into the river, and the Reuss bridges in Lucerne, tunnels at both ends, sank into that slope metres
-  short of the shore; now they climb it to the bank. Built by `tools/build_bridges.py` (tested by `tools/test_build_bridges.py`).
-- **How it is built:** from OpenStreetMap's `bridge:structure` (the OSM bridge running along it, or the
-  `man_made=bridge` outline round it), known for 2,368 bridges, kept with the heights and taken when half the
-  bridge's points agree (`apps/web/src/bridge-decks.ts` has the shapes' sums):
-  - **arch:** walls down to the ground between the piers, arches about 20 m wide whose tops are 1.5 m under the deck;
-  - **truss:** a girder of lines over the deck (5 m on a railway, 4 m on a road), piers every 40 m;
-  - **suspension:** towers at a fifth and four fifths, the cable hanging between them, hangers every 10 m;
-  - **cable-stayed:** one or two towers with their stays fanned to the deck;
-  - **beam** and the rest: the deck on piers.
-- **Its piers:** where the deck is over 4 m above the ground, a pier about every 20 m down to the land. Piers and
-  towers stand 6 m into the ground (the buildings' walls 15 m), so none floats on a slope.
-- **Whole bridges:** the map's tiles cut a bridge at their edges. Each tile's pieces are cut to the tile exactly and
-  joined end to end (`bridgeChains()`, the ends kept in cells of about 4 m); a piece along a tile's edge, in the
-  tiles on both sides, is kept once. An end is on solid ground unless a tunnel
-  ends there (3 m), the map's tiles stop there, or another bridge's piece ends there too (a switch or a ramp on the
-  bridge: the ground there is the valley's).
-- **The flat map's bridges hidden:** while the 3D bridges are drawn (tilted, from zoom 14; shown again under 13.5),
-  the base map's own lines of them (the roads and railways of the classes drawn in 3D, `brunnel: bridge`) are
-  filtered out of its line layers in its tiles of zoom 14 and over, the ones the 3D bridges are found in, so no flat
-  road shows under a deck; a tilted view's far, coarser tiles keep theirs. Flat again, or zoomed out, the filters are
-  as they were (`hideFlat()` in `bridge-layer.ts`; an old-syntax filter is made an expression first, as MapLibre does).
-  Each change makes the map read its tiles again, so it is changed only when the camera stops, not mid-gesture. A
-  bridge in those tiles shows neither way for up to a second before it is found, or while the ground at its ends has
-  not come in.
-- **One structure, one deck:** the base map often has a bridge as several lines side by side (a carriageway each
-  way, the tram tracks, the footways), each its own bridge. Lines running the same way (within 30°) along at least
-  30 m (or half the shorter), their decks' edges at most 3 m apart there, and, both measured, at most 2 m apart in
-  height, are one group (`groupBridges()`, in `setBridges()`, again when the heights come in). Each takes the deck
-  height of its spine (its longest measured line, else its longest) where it runs along it, going back to its own over 10 m where it leaves (a
-  branch at a junction: `memberDeck()`), and is widened by half the gap to its nearest neighbour (at most 1.5 m a
-  side), so the decks meet as one.
-- **A train's pictogram** (zoom 14 to 15) stands on the deck too: tilted, the vehicles' tracks are loaded from zoom
-  14, not 15.
-- **When:** found again when the set of loaded zoom-14 tiles has changed (each tile read once): on the map's `idle`,
-  and as tiles come in or the camera moves, at most once a second (following a vehicle, the camera never stops).
-  Loaded with the tilted map's other extras (`xray.ts`), not at start-up.
-- **Drawn** by a WebGL layer of its own, next to the buildings' and as they are drawn: depth tested against the land
-  (a hill hides a bridge behind it), lit by the same shader in the same colours, a deck's top as a roof, its sides,
-  the piers and the arches as walls, darker towards the foot. A truss's members and the cables are lines 1 px wide.
-  Each bridge is made into triangles in metres round its first point when it comes or its deck changes, not in every
-  frame (4 ms of that a frame at most), and drawn with one call and one for its lines. Found again, a bridge keeps
-  its old mesh (known by an end) until all those in view are made again, one new to the view is drawn as soon as it is
-  made; found again before that (following a vehicle), only the newest mesh of each is kept.
-- **Rising:** as the buildings, with the tilt, and with the zoom from 13.5 to 14.5; and each bridge over 450 ms when
-  it first comes, every point from the ground under it up to its place (a bridge found again, more tiles having
-  come, does not rise again). A train on it rises with it.
-- **Not done:** heights are taken at the drawn
-  line's own points, so a two-point bridge loses a rise in its middle. The shapes are the type's, not the bridge's
-  own (the number of arches, the towers' places). A vehicle passing under a bridge is drawn over it, since the
-  vehicles are drawn over the map.
+The engine draws them for every app: [map-engine.md](map-engine.md#bridges-and-what-is-dug-into-the-ground). Android's 3D terrain viewer still has bridges of its own, from `data/bridges/`
+(every bridge's deck line with its height from swisstopo's swissTLM3D, in tiles of zoom 12; built by `tools/build_bridges.py`, tested by `tools/test_build_bridges.py`).
 
 ### Switching it off
 
@@ -417,7 +334,7 @@ It is worked out in the lines worker, not on the page. The build cuts the iPhone
 (`railTileFiles`: 1.4 MB in all, the largest 123 KB), each with how fast trains may go there (`rail-speeds.bin`); only those near the vehicles are loaded, together with `platform-tracks.bin`.
 Without them, or where a way fits no track, a train goes as before.
 
-- **When:** only in the new look, tilted, from the zoom at which bridges are drawn; going flat takes the trains off the tracks again. The files load
+- **When:** only in the new look, tilted, from zoom 14; going flat takes the trains off the tracks again. The files load
   only on the public map.
 - **Page and worker:** `RailLay` (page) asks for tiles, four at once, and for ways, one batch at a time and always the newest. `RailDesk`
   (worker) lays only what is new or got better tracks, 12 ms at a time so that roads get through, and sends back only what changed.
@@ -427,30 +344,6 @@ Without them, or where a way fits no track, a train goes as before.
 
 On Android the shared rules do all of this ([shared-logic.md](shared-logic.md#trains-on-their-tracks)), at every zoom, flat or tilted.
 The app has the whole `rails.bin` (1.3 MB) with `rail-speeds.bin` and lets go of them 90 s after the last question, or when the system is short of memory.
-
-## What is dug into the ground (`apps/web/src/app/map13-dug.ts`, `apps/web/src/dug.ts`, `apps/web/scripts/dug.mts`)
-
-Underpasses, tunnel mouths, retaining walls and quays, from the iPhone's `tunnels.bin`, `walls.bin` and `shores.bin`. Only in the new
-look, tilted, from zoom 15.5 and up to 1100 m from the middle of the map (less at a lower `level()`).
-
-- **Files:** the build makes one for each square of zoom 12 (683 files, 4.9 MB; the largest 58 KB, 17 KB packed) and a list of them. A
-  square is loaded when it comes into view, only on the public map; what is there already is drawn on every map. Lines are simplified to
-  25 cm (quays) and 10 cm (retaining walls), and cut into pieces of 40 m at most, so that a long wall is not lost at a square's edge.
-- **Holes:** MapLibre's land has none and is too coarse to be cut. So the pieces of it that lie over something dug (`lids`) are marked
-  in the stencil where they are seen, their depth is set to the farthest, and what lies below is drawn as if there were no land. Lids
-  are tested two metres nearer to the eye, as the land is drawn some decimetres off; nothing but land is in the depth by then.
-- **Heights:** everything goes by the land as it is drawn, and is made again when that becomes finer. A front moves by -3.5 to +1.5 m so that its
-  top meets the land behind it; a way down goes on for up to 24 m, at 13 % at most if there is room, until it has come up. A tube never
-  comes out of the land. A front or a wall is drawn whole or, until the land under all of it is there, not at all. A wall that was measured in quite another land than the drawn one is left out.
-- **A journey's line** lies on the land, which a lid takes away. So where one goes through a square in view, the picture of the land is
-  copied before the lids, and the floors take their colour from the place of the land right above them.
-- **Vehicles:** `wayDown()` gives them the height of the floor as it is drawn, before the front and in the tube. Of all ways down the best
-  one counts: rail for trains, road for the rest, the right direction, the nearest. The height comes in over 4 m and goes out over 12 m in the tube.
-- **With a station's levels:** the engine opens them ([map-engine.md](map-engine.md#levels-of-a-station)); this layer knows nothing of them.
-- **Cost:** shapes are made 2 ms at a time (`digging`). 1300 to 4900 triangles in view. Phone's size, processor slowed four times, the
-  layer on and off in turns on one page (29 December 2026, a busy computer), middle value of a whole picture: Bern 23.4 and 22.5 ms, Zürich 17.9 and 17.7 ms.
-  The copy for a journey's line costs about 2 ms more (1350 × 960, a Mac), only while one goes through a square in view.
-- **Not drawn:** the roofs of galleries. The land's own waves along a cutting stay.
 
 ## Road tunnel icons ([`tunnels.rs`](../engine/rust/crates/map/src/tunnels.rs))
 
