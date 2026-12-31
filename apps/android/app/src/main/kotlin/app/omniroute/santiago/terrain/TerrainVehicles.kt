@@ -67,12 +67,13 @@ internal class TerrainVehicles(
         received: Long,
         at: Coord,
         focusTripId: String? = null,
+        journey: Set<String> = emptySet(),
         details: suspend () -> PlatformDetails? = { null },
     ) {
         val again = answer === told
         if (!again) own.know(answer.vehiclesList)
         val focus = focusTripId?.let { trip -> answer.vehiclesList.firstOrNull { it.tripId == trip }?.key?.id }
-        val want = FleetWant(at.lat, at.lon, focus, hold = own.key, limit = maxVehicles)
+        val want = FleetWant(at.lat, at.lon, focus, journey, hold = own.key, limit = maxVehicles)
         val next =
             withContext(Dispatchers.Default) {
                 fleet.take(FleetAnswer("terrain", answer.vehiclesList, answer.t, received), again, want, details)

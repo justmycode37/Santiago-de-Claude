@@ -442,10 +442,8 @@ internal class MapMarkers(
         return if (frame.hiking || (frame.vehicles.isEmpty() && frame.vehicleTime == null)) OFF else "map"
     }
 
-    private fun journeyKeysOf(frame: MapFrame): Set<String> {
-        val legs = frame.route.journey?.legsList?.takeIf { frame.overlay == null } ?: return emptySet()
-        return legs.filter { it.hasRide() && it.ride.tripId.isNotBlank() }.mapTo(HashSet()) { it.ride.key.id }
-    }
+    private fun journeyKeysOf(frame: MapFrame): Set<String> =
+        frame.route.journey?.takeIf { frame.overlay == null }?.vehicleIds.orEmpty()
 
     private fun wanted(frame: MapFrame): FleetWant {
         val (lat, lon) = viewportCenter(frame)
