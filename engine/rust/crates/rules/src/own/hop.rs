@@ -94,11 +94,14 @@ impl From<Laid> for String {
 /// What an app has measured of a way, or a recording kept of that: where the tracks lie. The values themselves, as a renderer's own handles may be of another way later in the ride.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Survey {
     #[cfg_attr(feature = "bindings", schemars(with = "String"))]
     pub points: Laid,
     /// Kilometres up to each point, where they are not the line's own.
     pub cum: Option<Vec<f64>>,
+    /// For each point whether what leads to it is in a tunnel (1), on a bridge (2) or neither (0), where the survey knows it.
+    pub levels: Option<Vec<u8>>,
     /// The loop of a cable railway: from, to, its middle and its length.
     pub rope: Option<Vec<f64>>,
     /// The tracks before its start and beyond its end, and how many metres of them there are up to a buffer.
@@ -106,6 +109,9 @@ pub struct Survey {
     pub tail: Option<Laid>,
     #[cfg_attr(feature = "bindings", schemars(with = "Option<String>"))]
     pub lead: Option<Laid>,
+    /// The levels of those two.
+    pub tail_levels: Option<Vec<u8>>,
+    pub lead_levels: Option<Vec<u8>>,
     pub before: Option<f64>,
     pub after: Option<f64>,
     /// On which side of the line it is driven: kept as the app says it, and given back.

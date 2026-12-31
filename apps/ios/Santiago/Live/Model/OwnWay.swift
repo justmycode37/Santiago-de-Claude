@@ -38,11 +38,12 @@ nonisolated extension OwnWire {
             }
             let isOwn = !zip(own, line.cum).contains { abs($0 - $1) > 1e-6 }
             return Survey(after: b?.after, before: b?.before, cum: isOwn ? nil : line.cum,
-                          lead: b.map { Polyline.encode($0.end.line.points) },
-                          limits: p.survey?.known?.map { Int($0) }, passes: p.side?.passes ?? false,
+                          lead: b.map { Polyline.encode($0.end.line.points) }, leadLevels: b?.end.line.levels,
+                          levels: line.levels, limits: p.survey?.known?.map { Int($0) },
+                          passes: p.side?.passes ?? false,
                           points: Polyline.encode(line.points),
                           rope: line.loop.map { [$0.from, $0.to, $0.middle, $0.length] }, side: side,
-                          tail: b.map { Polyline.encode($0.start.line.points) })
+                          tail: b.map { Polyline.encode($0.start.line.points) }, tailLevels: b?.start.line.levels)
         }
     }
 
@@ -91,6 +92,7 @@ nonisolated extension OwnWire.HopWay {
         let points = Polyline.decode(s.points)
         var line = s.cum.map { LiveLine(points, cum: $0) } ?? LiveLine(points)
         if let r = s.rope, r.count == 4 { line.loop = .init(from: r[0], to: r[1], middle: r[2], length: r[3]) }
+        line.levels = s.levels
         var side: TrackSide?
         if let data = s.side, let right = data.first {
             var values = data.dropFirst().makeIterator()
@@ -101,12 +103,17 @@ nonisolated extension OwnWire.HopWay {
             side = TrackSide(from: spot(), to: spot(), right: right, passes: s.passes)
         }
         w.path = EncodedPath(path, side: side, laid: line)
-        func extra(_ text: String) -> EncodedPath {
+        func extra(_ text: String, _ levels: [Int]?) -> EncodedPath {
             let p = Polyline.decode(text)
-            return EncodedPath(Polyline.encode(p, precision: Polyline.hopPrecision), laid: LiveLine(p))
+            return EncodedPath(Polyline.encode(p, precision: Polyline.hopPrecision), laid: LiveLine(p, levels: levels))
         }
         if let a = s.tail, let b = s.lead {
-            w.beyond = .init(start: extra(a), end: extra(b), before: s.before, after: s.after)
+            w.beyond = .init(
+                start: extra(a, s.tailLevels),
+                end: extra(b, s.leadLevels),
+                before: s.before,
+                after: s.after
+            )
         }
         return w
     }

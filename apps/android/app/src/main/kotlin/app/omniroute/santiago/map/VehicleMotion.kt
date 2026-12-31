@@ -46,6 +46,7 @@ internal fun Vehicle.forecast(): OwnWire.Forecast? {
         onward = onward.takeIf { it.hasForecastDep() }?.forecastDep?.toUInt()?.toDouble(),
     )
 }
+
 internal fun Mode.onRails() =
     when (this) {
         Mode.MODE_RAIL,

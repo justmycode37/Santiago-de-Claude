@@ -247,13 +247,15 @@ nonisolated final class HopPaths {
     private var registered: [Int: EncodedPath] = [:]
     private static let lock = NSLock()
     nonisolated(unsafe) private static var oldest = 1
-    private struct Measured: Encodable { var points: [[Double]], cum: [Double], loop: [Double]?, limits: [UInt8]? }
+    private struct Measured: Encodable {
+        var points: [[Double]], cum: [Double], loop: [Double]?, levels: [Int]?, limits: [UInt8]?
+    }
 
     private func handle(_ path: EncodedPath) -> Int? {
         if let id = handles[path], Self.lock.withLock({ id >= Self.oldest }) { used.insert(path); return id }
         let l = line(path)
         let data = Measured(points: l.points.map(VehicleBodies.point), cum: l.cum,
-                            loop: l.loop.map { [$0.from, $0.to, $0.middle, $0.length] },
+                            loop: l.loop.map { [$0.from, $0.to, $0.middle, $0.length] }, levels: l.levels,
                             limits: path.survey?.known)
         guard let info: [Double] = Rules.ask(.vehicleMap, ["register": data]) else { return nil }
         let id = Int(info[0])

@@ -557,11 +557,13 @@ fn joined(old: &Piece, new: &Piece) -> Option<(HopWay, Arc<Line>)> {
     {
         return None;
     }
-    let points = |l: &Line, w: &HopWay, from: f64, to: f64| -> Vec<Place> {
+    // (each with its level)
+    let points = |l: &Line, w: &HopWay, from: f64, to: f64| -> Vec<(Place, u8)> {
+        let levels = w.survey.as_ref().and_then(|s| s.levels.as_ref()).filter(|v| v.len() == l.points.len());
         let n = l.km();
         let share = |cum: f64| w.start + if n > 0.0 { cum / n } else { 0.0 } * (w.end - w.start);
-        let some = l.points.iter().zip(&l.cum).filter(|(_, cum)| (share(**cum) > from) && share(**cum) <= to);
-        some.map(|(p, _)| *p).collect()
+        let some = l.cum.iter().enumerate().filter(|(_, cum)| (share(**cum) > from) && share(**cum) <= to);
+        some.map(|(k, _)| (l.points[k], levels.map_or(0, |v| v[k]))).collect()
     };
     let (mut out, mut way) = (points(la, a, -1.0, 2.0), a.clone());
     // (over the last of a part it is less sure which track it is: they change over a little before)
@@ -581,6 +583,7 @@ fn joined(old: &Piece, new: &Piece) -> Option<(HopWay, Arc<Line>)> {
     if out.len() < 2 {
         return None;
     }
+    let (out, levels): (Vec<_>, Vec<_>) = out.into_iter().unzip();
     let path = Path::laid(out);
     let line = path.line();
     way.path = Some(Arc::new(path));
@@ -589,8 +592,11 @@ fn joined(old: &Piece, new: &Piece) -> Option<(HopWay, Arc<Line>)> {
         survey.cum = Some(line.cum.clone());
         // (they are of the part that was known; how it runs is told anew with each answer)
         survey.limits = None;
+        let is_known = [a, b].iter().any(|w| w.survey.as_ref().is_some_and(|s| s.levels.is_some()));
+        survey.levels = is_known.then_some(levels);
         if let Some(new) = &b.survey {
             survey.lead.clone_from(&new.lead);
+            survey.lead_levels.clone_from(&new.lead_levels);
             survey.after = new.after;
         }
     }
@@ -616,6 +622,7 @@ fn straight(a: Place, b: Place, metres: f64) -> Place {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::own::hop::Survey;
     use serde_json::{json, Value};
 
     /// Metres to the east.
@@ -696,5 +703,40 @@ mod tests {
         let mut later = way(hop("rail", json!({"way":{"path":path,"motion":motion}})));
         later.take(&[hop("rail", json!({"arr":250,"way":{"path":path,"motion":motion}}))]);
         assert_ne!(later.pieces[0].way.table, run.table);
+    }
+
+    #[test]
+    fn two_parts_of_a_way_keep_their_tunnels() {
+        // A way of 40 pieces along a meridian: of the first part the last places are in a tunnel, of the second all but the last ones.
+        let at = |k: usize| Place { lat: 47.0 + k as f64 * 0.0005, lon: 8.0 };
+        let part = |from: usize, to: usize, level: fn(usize) -> u8| {
+            let points: Vec<_> = (from..=to).map(at).collect();
+            let survey: Survey = serde_json::from_value(serde_json::json!({
+                "points": String::from(super::super::hop::Laid(points.clone())), "passes": false,
+                "levels": (from..=to).map(level).collect::<Vec<_>>(), "tail": "", "lead": "", "leadLevels": [to],
+            }))
+            .unwrap();
+            let way = HopWay {
+                path: Some(Arc::new(Path::laid(points))),
+                start: from as f64 / 40.0,
+                end: to as f64 / 40.0,
+                survey: Some(survey),
+                ..HopWay::default()
+            };
+            let v: Hop = serde_json::from_value(serde_json::json!({
+                "from": at(0), "to": at(40), "dep": 0, "arr": 100, "seq": 1, "mode": "rail"
+            }))
+            .unwrap();
+            piece(&v, 1, &way, (Some(at(0)), at(40)), Some((0.0, 100.0)), [None, None]).unwrap()
+        };
+        let level = |k: usize| u8::from((15..=30).contains(&k));
+        let (a, b) = (part(0, 20, level), part(12, 40, level));
+        for (old, new) in [(&a, &b), (&b, &a)] {
+            let (way, line) = joined(old, new).unwrap();
+            let survey = way.survey.unwrap();
+            assert_eq!(line.points.len(), 41);
+            assert_eq!(survey.levels.unwrap(), (0..=40).map(level).collect::<Vec<_>>());
+            assert_eq!(survey.lead_levels, new.way.survey.as_ref().unwrap().lead_levels);
+        }
     }
 }

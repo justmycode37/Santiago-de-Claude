@@ -259,10 +259,15 @@ impl Session {
                 if aligned.is_some() { (a.map(|t| t.at), b.map(|t| t.at)) } else { (w.start, None) };
             let line = aligned.unwrap_or(w.line);
             let beyond = (v.mode != 6).then(|| {
-                let (mut start, before) = g.beyond(&line.pts.iter().rev().copied().collect::<Vec<_>>());
-                start.reverse();
-                let (end, after) = g.beyond(&line.pts);
-                Beyond { start, end, before, after }
+                let start = g.beyond(&line.pts.iter().rev().copied().collect::<Vec<_>>()).reversed();
+                let end = g.beyond(&line.pts);
+                Beyond {
+                    start: start.pts,
+                    end: end.pts,
+                    before: start.ends,
+                    after: end.ends,
+                    levels: [start.tunnel, end.tunnel],
+                }
             });
             Some(Laid { line, side_from, side_to, beyond })
         };
@@ -298,6 +303,8 @@ pub(super) struct Beyond {
     pub end: Vec<Point>,
     pub before: Option<f64>,
     pub after: Option<f64>,
+    /// As `Line::tunnel`, of its start and its end.
+    pub levels: [Option<Vec<u8>>; 2],
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

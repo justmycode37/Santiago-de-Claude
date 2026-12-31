@@ -151,14 +151,20 @@ nonisolated struct LiveLine: Sendable {
     /// Of a funicular's: where it begins and ends on its track, and where the middle of the loop is, metres along that track of `length`.
     struct Loop: Sendable { var from: Double, to: Double, middle: Double, length: Double }
     var loop: Loop?
+    /// Of one laid on the survey, for each point whether what leads to it is in a tunnel (1), on a bridge (2) or neither (0). nil: not known.
+    var levels: [Int]?
 
     init(_ points: [CLLocationCoordinate2D]) {
         self.points = points
         self.cum = LiveGeo.cumKm(points)
     }
     /// One that is measured otherwise than by its own length: `cum` as another way's, which it stands for.
-    init(_ points: [CLLocationCoordinate2D], cum: [Double]) {
-        (self.points, self.cum) = (points, cum)
+    init(_ points: [CLLocationCoordinate2D], cum: [Double], levels: [Int]? = nil) {
+        (self.points, self.cum, self.levels) = (points, cum, levels)
+    }
+    init(_ points: [CLLocationCoordinate2D], levels: [Int]?) {
+        self.init(points)
+        self.levels = levels
     }
 
     var lengthKm: Double { cum.last ?? 0 }

@@ -284,7 +284,14 @@ const north = (rides: wire.Trip[], metres: number): wire.Hop[] =>
     const pts = decodePath(h.way.path, 5).map((p) => [p[0], p[1] + metres / 111320]);
     const survey = {
       ...{ points: encodePath(pts), cum: null, rope: null, tail: null, lead: null, before: null, after: 60 },
-      ...{ side: [0, 1, pts[0][1], pts[0][0], 0], passes: false, limits: null },
+      ...{
+        side: [0, 1, pts[0][1], pts[0][0], 0],
+        passes: false,
+        limits: null,
+        levels: null,
+        tailLevels: null,
+        leadLevels: null,
+      },
     };
     return { ...h, way: { ...h.way, survey } };
   });

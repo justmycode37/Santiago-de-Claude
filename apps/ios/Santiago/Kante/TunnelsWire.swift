@@ -41,5 +41,5 @@ nonisolated enum TunnelsWire {
     static func depth(_ input: Depth) -> [Double]? { Rules.ask(.tunnels, ["depth": input]) }
     static func height(_ input: Height) -> Double? { Rules.ask(.tunnels, ["height": input]) }
     static func portals(_ input: Spot) -> Mouths? { Rules.ask(.tunnels, ["portals": input]) }
-    static func way(_ input: Way) -> [(Double, Double)]? { Rules.ask(.tunnels, ["way": input]) }
+    static func way(_ input: Way) -> [[Double]]? { Rules.ask(.tunnels, ["way": input]) }
 }

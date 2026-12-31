@@ -85,5 +85,5 @@ internal object TunnelsWire {
     fun depth(input: Depth): List<Double>? = Rules.ask(RuleName.TUNNELS, JSONObject().put("depth", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } } }
     fun height(input: Height): Double? = Rules.ask(RuleName.TUNNELS, JSONObject().put("height", input.write()))?.let { (it as Number).toDouble() }
     fun portals(input: Spot): Mouths? = Rules.ask(RuleName.TUNNELS, JSONObject().put("portals", input.write()))?.let { Mouths.read(it as JSONObject) }
-    fun way(input: Way): List<Pair<Double, Double>>? = Rules.ask(RuleName.TUNNELS, JSONObject().put("way", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } } } } }
+    fun way(input: Way): List<List<Double>>? = Rules.ask(RuleName.TUNNELS, JSONObject().put("way", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } } } } }
 }

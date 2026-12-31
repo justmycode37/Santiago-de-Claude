@@ -11,4 +11,4 @@ export const along = (ask: Rules, input: Along) => ask<Array<boolean>>('tunnels'
 export const depth = (ask: Rules, input: Depth) => ask<Array<number> | null>('tunnels', { depth: input });
 export const height = (ask: Rules, input: Height) => ask<number | null>('tunnels', { height: input });
 export const portals = (ask: Rules, input: Spot) => ask<Mouths | null>('tunnels', { portals: input });
-export const way = (ask: Rules, input: Way) => ask<Array<[number, number]> | null>('tunnels', { way: input });
+export const way = (ask: Rules, input: Way) => ask<Array<Array<number>> | null>('tunnels', { way: input });

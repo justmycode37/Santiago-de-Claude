@@ -241,7 +241,7 @@ function roadOf(id: number): LineRecord | undefined {
   return record;
 }
 /** A line's bridges, and its tunnels by the shared rules: from where to where, metres. */
-function withTunnels(line: HopLine, bridges: WayLevels | null, bored: [number, number][]): WayLevels | null {
+function withTunnels(line: HopLine, bridges: WayLevels | null, bored: number[][]): WayLevels | null {
   if (!bored.length) return bridges;
   const { pts, cum } = bridges ?? line,
     total = cum[cum.length - 1],

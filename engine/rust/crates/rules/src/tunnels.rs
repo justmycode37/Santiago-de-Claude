@@ -140,7 +140,7 @@ impl Question {
 pub fn schema() -> Value {
     use schemars::schema_for;
     json!({"intent":schema_for!(Question),"actions":{
-        "along":schema_for!(Vec<bool>),"way":schema_for!(Option<Vec<[f64; 2]>>),
+        "along":schema_for!(Vec<bool>),"way":schema_for!(Option<Vec<Vec<f64>>>),
         "portals":schema_for!(Option<Mouths>),
         "height":schema_for!(Option<f64>),"depth":schema_for!(Option<Vec<f64>>)
     }})

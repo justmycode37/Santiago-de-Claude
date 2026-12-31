@@ -467,35 +467,44 @@ internal object OwnWire {
         val before: Double? = null,
         val cum: List<Double>? = null,
         val lead: String? = null,
+        val leadLevels: List<Int>? = null,
+        val levels: List<Int>? = null,
         val limits: List<Int>? = null,
         val passes: Boolean,
         val points: String,
         val rope: List<Double>? = null,
         val side: List<Double>? = null,
-        val tail: String? = null
+        val tail: String? = null,
+        val tailLevels: List<Int>? = null
     ) {
         fun write(): JSONObject = JSONObject()
             .put("after", after?.let { it })
             .put("before", before?.let { it })
             .put("cum", cum?.let { JSONArray(it.map { it }) })
             .put("lead", lead?.let { it })
+            .put("leadLevels", leadLevels?.let { JSONArray(it.map { it }) })
+            .put("levels", levels?.let { JSONArray(it.map { it }) })
             .put("limits", limits?.let { JSONArray(it.map { it }) })
             .put("passes", passes)
             .put("points", points)
             .put("rope", rope?.let { JSONArray(it.map { it }) })
             .put("side", side?.let { JSONArray(it.map { it }) })
             .put("tail", tail?.let { it })
+            .put("tailLevels", tailLevels?.let { JSONArray(it.map { it }) })
         companion object { fun read(data: JSONObject) = Survey(
             after = data.get("after").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
             before = data.get("before").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
             cum = data.get("cum").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } } },
             lead = data.get("lead").takeUnless { it === JSONObject.NULL }?.let { it as String },
+            leadLevels = data.get("leadLevels").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toInt() } } },
+            levels = data.get("levels").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toInt() } } },
             limits = data.get("limits").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toInt() } } },
             passes = data.get("passes") as Boolean,
             points = data.get("points") as String,
             rope = data.get("rope").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } } },
             side = data.get("side").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } } },
-            tail = data.get("tail").takeUnless { it === JSONObject.NULL }?.let { it as String }
+            tail = data.get("tail").takeUnless { it === JSONObject.NULL }?.let { it as String },
+            tailLevels = data.get("tailLevels").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toInt() } } }
         ) }
     }
     data class Time(
