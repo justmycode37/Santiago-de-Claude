@@ -113,7 +113,7 @@ group('Vehicles');
 const rails = (s: Scene) =>
   (JSON.parse(s.sight) as { rails: { line: [number, number][]; up: number; floor: number }[] }).rails;
 const part = (p: readonly number[], z: number, isUnder = false): Part => ({
-  ...{ ax: p[0], ay: p[1], az: z, bx: p[0] + 1, by: p[1], bz: z, isUnder },
+  ...{ ax: p[0], ay: p[1], az: z, bx: p[0] + 1, by: p[1], bz: z, isUnder, isBar: false },
 });
 const SEA = 400,
   NEW = { isMarked: false, on: 0, since: -1 },

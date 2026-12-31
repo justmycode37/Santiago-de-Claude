@@ -1,11 +1,12 @@
 // The vehicles while one looks at a level of a station: those of the level stand on its tracks, as clear as above the ground; those of the others are not in the way (sight.ts).
 import { looksInto, type Looked } from '../live-vehicles.ts';
+import { JOINT } from '../model-shaders.ts';
 import type { Coach } from '../traffic.ts';
 import { EARTH_M } from './cut.ts';
 import * as pit from './pit.ts';
 import { lookAt, type Look } from './sight.ts';
 
-/** The vehicles' metres are round another place, and those of the web map's globe (`round` in traffic.ts). */
+/** The vehicles' metres are round another place, and those of the maps' globe (vehicle_map/coaches.rs). */
 const EQUATOR_M = 40075016.686,
   cos = (lat: number) => Math.cos((lat * Math.PI) / 180);
 /** How far each of them counts as being on the level, and when that was asked. */
@@ -24,7 +25,7 @@ export function look(parts: Coach[], zero: LngLat, key: string, isMarked: boolea
     // (what was there before the level was opened goes with it)
     since = was ? (at - was.at) / 1000 : now.isNew ? 0 : -1,
     round = { k: (EARTH_M * cos(scene.origin[1])) / (EQUATOR_M * cos(zero[1])), at: pit.metresIn(scene, zero) },
-    all = parts.map((c) => ({ ...c, isUnder: c.shut >= 0.5 })),
+    all = parts.map((c) => ({ ...c, isUnder: c.shut >= 0.5, isBar: (c.flags & JOINT) > 0 })),
     seen = lookAt({ ...now, eye: pit.eyeIn(scene, now.sea) } satisfies Look, round, all, {
       ...{ isMarked, on: was?.on ?? 0, since },
     });

@@ -125,7 +125,8 @@ class TerrainFleetTest {
 
     @Test
     fun standsABusOnTheGroundAlongItsHeadingAndKeepsAnimatingWhileItMoves() {
-        val cam = camera()
+        // (from near by it is as large as it is, from further away it is drawn wider)
+        val cam = camera(zoom = 19.0)
         val mesh = TerrainFleetGeometry()
         val bus = bodies(vehicle(Mode.MODE_BUS))
         assertTrue(bus.single().moving)
@@ -196,6 +197,23 @@ class TerrainFleetTest {
         for (i in 0 until mesh.triangleVertices) minZ =
             minOf(minZ, mesh.triangles[i * TerrainFleetGeometry.STRIDE + 2].toDouble())
         assertEquals(frame.z(ground, cam.targetY), minZ, 0.05)
+    }
+
+    /** Sizes, slopes and joints are tested in engine/rust/crates/coach. */
+    @Test
+    fun isNoWiderThanItsLaneFromFarAwayAndNoLongerOnASlope() {
+        val mesh = TerrainFleetGeometry()
+        val bus = bodies(vehicle(Mode.MODE_BUS))
+        val far = camera(zoom = 15.5)
+        mesh.build(bus, frame, far, matrix(far), flat)
+        assertEquals(3.3, mesh.drawnWidthMetres(0), 0.01)
+        fun long(slope: Double): Double {
+            val cam = camera(zoom = 19.0)
+            mesh.build(bus, frame, cam, matrix(cam), { _, lat, _ -> ground + (lat - 47.3715) * 111_195.0 * slope })
+            val y = (0 until mesh.triangleVertices).map { mesh.triangles[it * TerrainFleetGeometry.STRIDE + 1] }
+            return (y.max() - y.min()).toDouble()
+        }
+        assertEquals(long(0.0) / Math.sqrt(1.25), long(0.5), 0.6)
     }
 
     @Test

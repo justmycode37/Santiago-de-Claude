@@ -31,6 +31,8 @@ export interface Part {
   by: number;
   bz: number;
   isUnder: boolean;
+  /** What a cabin hangs on. */
+  isBar: boolean;
 }
 /** How a part is seen: how high its ends are, how clear (1: as above the ground, 0: as it was), and how much of it is there. */
 export interface Seen {
@@ -86,7 +88,7 @@ export function lookAt(
     ]);
     const each = parts.flatMap((p) => [
       Float32Array.of(p.ax, p.ay, p.az, p.bx, p.by, p.bz),
-      Uint32Array.of(+p.isUnder),
+      Uint32Array.of(+p.isUnder | (+p.isBar << 1)),
     ]);
     return new Float32Array(
       sceneBatch(134, [
