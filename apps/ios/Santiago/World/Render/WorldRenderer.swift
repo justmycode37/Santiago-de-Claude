@@ -777,8 +777,10 @@ final class WorldRenderer {
         context.isSeen = blend > 0
     }
 
-    /// The map is flat: nothing more is loaded, and after a while what can be had again goes.
+    /// The map is flat, or there is no ground here: nothing more is loaded, and after a while what can be had again goes.
     private func left() {
+        // (or a map that is still tilted would have it back in the next frame, ground or not)
+        isComing = false
         (flatIsBack, askedForFlat) = (true, nil)
         watch?.close()
         context.feed.rest()

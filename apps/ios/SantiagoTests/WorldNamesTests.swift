@@ -1353,8 +1353,14 @@ struct WorldNamesTests {
         #expect(told == [true] && r.blend == 1)
         isHeld = false
         #expect(await p.rest(camera) { r.blend == 0 && told == [true, false] })
-        for _ in 0 ..< 20 { await p.draw(camera) }
-        #expect(r.blend == 0, "there is no ground yet")
+        // (longer than it would take to come and to go once more)
+        var most = 0.0
+        for _ in 0 ..< 150 {
+            await p.draw(camera)
+            most = max(most, r.blend)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(most == 0 && told == [true, false], "there is no ground yet")
         ground.isLost = false
         #expect(await p.rest(camera) { r.blend == 1 && told == [true, false, true] })
     }
