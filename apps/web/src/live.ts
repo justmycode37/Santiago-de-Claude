@@ -52,6 +52,8 @@ export interface LaidWay {
   sideFrom?: LngLat | null;
   sideTo?: LngLat | null;
   beyond?: LaidBeyond | null;
+  /** How fast trains may go along it: by that the shared rules have them run. */
+  limits?: Uint8Array | null;
   /** A number for its places, and which tracks it was laid on: later ones know more. */
   shape?: number;
   ver?: number;
@@ -68,12 +70,17 @@ export type KanteVehicleHop = Pick<Vehicle, 'dep' | 'arr'> &
     frac?: number | null;
     t?: number | null;
     goesOn?: boolean;
-  };
+  } & Partial<Pick<Vehicle, 'basis' | 'liveInfo' | 'forecastDep'>>;
 export interface KanteRunOrWait {
   text: string;
   level: 'late' | 'tight' | 'ok';
 }
-type HopLine = { pts: LngLat[]; cum: number[]; tunnel?: ArrayLike<number> | null };
+type HopLine = {
+  pts: LngLat[];
+  cum: number[];
+  tunnel?: ArrayLike<number> | null;
+  limits?: Uint8Array | null;
+};
 type Tunneler = (
   pts: LngLat[],
   path: string,
@@ -103,7 +110,7 @@ const hasMode = (v: KanteVehicleHop, s: Set<Mode>) => v.line?.mode != null && s.
 const spanOf = (w: LaidHopWay | null | undefined): [number, number] => (w?.span ? [w.span.start, w.span.end] : [0, 1]);
 const laidLineOf = (laid: LaidWay): HopLine =>
   laidHopLines.get(laid) ??
-  laidHopLines.set(laid, { pts: laid.pts, cum: laid.cum, tunnel: laid.tunnel ?? null }).get(laid)!;
+  laidHopLines.set(laid, { pts: laid.pts, cum: laid.cum, tunnel: laid.tunnel ?? null, limits: laid.limits }).get(laid)!;
 const beyondLineOf = (pts: LngLat[]): HopLine =>
   beyondHopLines.get(pts) ?? beyondHopLines.set(pts, { pts, cum: cumKm(pts) }).get(pts)!;
 const hopWayLine = (w: LaidHopWay | null | undefined, road: boolean): HopLine | null =>
@@ -128,13 +135,31 @@ let oldest = 1;
 function register(line: HopLine, path = '') {
   const hit = handles.get(line.pts);
   if (hit && hit >= oldest) return hit;
-  const info = rulesNow()?.<number[]>('vehicle-map', { register: { points: line.pts.map(place), cum: line.cum } });
+  const limits = line.limits && Array.from(line.limits),
+    info = rulesNow()?.<number[]>('vehicle-map', { register: { points: line.pts.map(place), cum: line.cum, limits } });
   if (!info) return;
   while (oldest < info[1]) registered.delete(oldest++);
   handles.set(line.pts, info[0]);
   registered.set(info[0], { line, path });
   return info[0];
 }
+/** Where the cab of a tram of a line halts at a stop. */
+export function tramMark(line: Partial<Line> | null | undefined, quay: Coord | null | undefined): number[] | null {
+  const at = quay && line?.mode === Mode.TRAM && stopMark?.(ll(quay), line.name ?? '');
+  return at ? place(at) : null;
+}
+/** How the engine found a train's times: by that the shared rules say when it most likely runs. */
+export const forecastOf = (v: KanteVehicleHop) =>
+  v.line?.mode === Mode.RAIL
+    ? {
+        category: v.line.category ?? '',
+        basis: v.basis ?? 0,
+        observedSeq: v.liveInfo?.observedSeq,
+        observedKind: v.liveInfo?.observedKind ?? 0,
+        dep: v.forecastDep,
+        onward: v.onward?.forecastDep,
+      }
+    : null;
 /** A number for a path as the engine sent it, however well that is laid by now. */
 const paths = new Map<string, number>();
 let pathCount = 0;
@@ -527,6 +552,8 @@ export interface FleetView<V extends LayoutVehicle = LayoutVehicle> {
   hides?: (v: V, k: string) => boolean;
   /** The page brings the roads (roads.ts): a bus that is not drawn yet waits a moment for its own. */
   roads?: boolean;
+  /** Reduced motion: the one they sit in neither fades nor glides. */
+  calm?: boolean;
 }
 type Sent = { v: LayoutVehicle; make: Make; ways: string };
 /**
@@ -541,6 +568,8 @@ export class VehicleFleet<V extends LayoutVehicle> {
   look: (v: V) => object = () => ({});
   /** The one somebody sits in, where their phone has it; null: it goes by its times, as the others do. */
   own: (v: V, ms: number) => OwnDrawn<V> | null = () => null;
+  /** One of the journey under way: it goes by its times as they were told, as all that is said of that journey does. */
+  isRidden: (k: string) => boolean = () => false;
   private id: number | null = null;
   private sent = new Map<string, Sent>();
   static key(v: { tripId: string; serviceDate: string }) {
@@ -574,15 +603,12 @@ export class VehicleFleet<V extends LayoutVehicle> {
   }
   private told(v: V, make: Make) {
     const road = onRoad(v),
-      mark = (q?: Coord) => {
-        const m = q && v.line.mode === Mode.TRAM && stopMark?.(ll(q), v.line.name ?? '');
-        return m ? place(m) : null;
-      },
+      likely = this.isRidden(VehicleFleet.key(v)) ? null : forecastOf(v),
       at = (q?: Coord) => q && place(ll(q)),
       [way, behind, next] = [v.way, v.behind, v.onward?.way].map((w) => measuredWay(w, road)),
-      marks = [mark(v.from), mark(v.to), mark(v.onward?.to)];
+      marks = [v.from, v.to, v.onward?.to].map((q) => tramMark(v.line, q));
     return {
-      ways: `${way?.id},${behind?.id},${next?.id},${marks}`,
+      ways: `${way?.id},${behind?.id},${next?.id},${marks},${!likely}`,
       row: () => ({
         id: VehicleFleet.key(v),
         mode: v.line.mode,
@@ -594,6 +620,7 @@ export class VehicleFleet<V extends LayoutVehicle> {
         arr: v.arr,
         anchor: v.frac != null && v.t != null ? [v.t, v.frac] : undefined,
         motion: v.way?.motion,
+        likely,
         way,
         behind,
         onward: v.onward?.to && {
@@ -632,7 +659,7 @@ export class VehicleFleet<V extends LayoutVehicle> {
       const on = this.own(v, ms);
       if (on) {
         const { rec, ...how } = on;
-        own = { record: this.told(rec, make).row(), ...how };
+        own = { record: this.told(rec, make).row(), ...how, reduced: view.calm };
       }
     }
     this.sent = sent;

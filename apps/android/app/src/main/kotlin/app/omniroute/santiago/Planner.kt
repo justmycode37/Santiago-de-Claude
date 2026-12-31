@@ -54,6 +54,7 @@ import app.omniroute.santiago.system.Fix
 import app.omniroute.santiago.system.hasLocation
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.tracking.FollowState
+import app.omniroute.santiago.tracking.RideTaken
 import app.omniroute.santiago.tracking.asks
 import app.omniroute.santiago.transfers.refineTransfers
 import java.io.IOException
@@ -1922,12 +1923,13 @@ constructor(
 
     /**
      * Asks whether they have been at each place on the way where only they can know, from the first up to one they have
-     * not been to. [then] gets how many they have been at, and is not called when they put the question away.
+     * not been to. [then] gets how many they have been at, null if without a position there was nothing to ask by, and
+     * is not called when they put the question away.
      */
-    private fun askVias(asking: TimelineWire.Asking, been: Int = 0, then: (Int) -> Unit) {
+    private fun askVias(asking: TimelineWire.Asking, been: Int = 0, then: (Int?) -> Unit) {
         viaQuestion = null
         val trip = Follow.state.value ?: return
-        if (!trip.asks(been, asking, EngineClock.nowMs())) return then(been)
+        if (!trip.asks(been, asking, EngineClock.nowMs())) return then(been.takeIf { it > 0 || trip.gps })
         viaQuestion =
             ViaQuestion(trip.journey.getVia(been)) { yes ->
                 viaQuestion = null
@@ -1938,25 +1940,42 @@ constructor(
 
     /** Another way from where they are. */
     fun resumeDirections() =
-        askVias(TimelineWire.Asking(fromHere = true)) { been -> Follow.state.value?.let { resume(it, been) } }
+        askVias(TimelineWire.Asking(fromHere = true)) { been -> Follow.state.value?.let { resume(it, been ?: 0) } }
 
     private var takingOffer: Job? = null
 
-    /** "Update route". The offer is used up only once they have answered; with none left another way is planned. */
-    fun takeRideOffer() =
+    /** "Update route". The offer is used up only once they have answered; one that has gone is planned anew. */
+    fun takeRideOffer() {
+        val offer = Follow.rideOffer
         askVias(TimelineWire.Asking(onBoard = true)) { been ->
             if (takingOffer?.isActive != true)
                 takingOffer = viewModelScope.launch {
-                    if (Follow.acceptRideOffer(getApplication<Application>(), been)) {
-                        joinPreview = null
-                        lockPosition = true
-                        faceForward = true
-                    } else {
-                        tell("That connection is no longer available. Here are the alternatives.")
-                        Follow.state.value?.let { resume(it, been) }
+                    val taken =
+                        if (offer == null) RideTaken.GONE
+                        else Follow.acceptRideOffer(getApplication<Application>(), offer, been)
+                    when (taken) {
+                        RideTaken.TAKEN -> {
+                            joinPreview = null
+                            lockPosition = true
+                            faceForward = true
+                        }
+                        RideTaken.TOO_LATE ->
+                            tell(
+                                AppLocalization.format(
+                                    "{1} no longer gets you there in time: route not changed",
+                                    offer?.line.orEmpty(),
+                                ),
+                            )
+                        RideTaken.FAILED -> tell("Couldn’t update the route. Try again.")
+                        RideTaken.GONE -> {
+                            tell("That connection is no longer available. Here are the alternatives.")
+                            Follow.state.value?.let { resume(it, been ?: 0) }
+                        }
+                        RideTaken.ENDED -> {}
                     }
                 }
         }
+    }
 
     private fun resume(state: FollowState, been: Int) {
         val request =

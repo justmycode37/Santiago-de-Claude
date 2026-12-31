@@ -4,7 +4,8 @@ import Foundation
 /// What the recognition of the own vehicle got on a real ride and what it made of it, line by line as JSON, so that the ride can be gone through again in a test (`read`, `RideLogTests`; docs/live.md, "Ride recording"). It knows nothing
 /// of files: `RideRecorder` keeps them.
 nonisolated enum RideLog {
-    static let version = 1
+    /// 1: with how each ran and where each stood as it was drawn (`run`, `stands`). Since 2 Rust works that out, of what is known of the ways.
+    static let version = 2
 
     /// What the tracker was told, in the order it was told it.
     enum Event: Sendable {
@@ -26,15 +27,17 @@ nonisolated enum RideLog {
 
     /// What the tracker asked the map while it took a fix.
     struct Asked: Sendable {
-        /// Where the middle of a vehicle is that stands at the stop at a metre of its way.
+        /// Only of an old one: where the middle of a vehicle was that stood at the stop at a metre of its way.
         var stands: [(id: String, stop: Double, at: Double)] = []
         /// How far along its hop the map had the one they were found in.
         var shown: [(id: String, seq: Int, share: Double)] = []
         var dot: CLLocationCoordinate2D?
     }
 
-    /// Where the vehicles stand at their stops, as far as that has been said: metres ahead of the stop.
+    /// Where the vehicles stood at their stops in an old recording, as far as that has been said: metres ahead of the stop.
     struct Stands: Sendable {
+        /// What the tracker is told of that. nil: nothing has been said, as in any newer recording.
+        var told: ((String, Double) -> Double)? { all.isEmpty ? nil : { at($0, $1) } }
         private var all: [String: [(stop: Double, by: Double)]] = [:]
         /// (gone through again, a way is longer or shorter by a little)
         private static let sameM = 5.0
@@ -46,12 +49,11 @@ nonisolated enum RideLog {
         func at(_ id: String, _ stop: Double) -> Double {
             which(id, stop).map { stop + all[id]![$0].by } ?? stop
         }
-        /// - Returns: false: that was known
-        @discardableResult mutating func take(_ id: String, _ stop: Double, _ at: Double) -> Bool {
-            guard abs(self.at(id, stop) - at) > 0.1 else { return false }
-            if let k = which(id, stop) { all[id]![k] = (stop, at - stop) }
-            else { all[id, default: []].append((stop, at - stop)) }
-            return true
+        mutating func take(_ asked: Asked) {
+            for s in asked.stands {
+                if let k = which(s.id, s.stop) { all[s.id]![k] = (s.stop, s.at - s.stop) }
+                else { all[s.id, default: []].append((s.stop, s.at - s.stop)) }
+            }
         }
     }
 
@@ -90,7 +92,6 @@ nonisolated enum RideLog {
         /// Of each vehicle that was near: its number, and the line that told of it last.
         private var known: [String: (n: Int, last: Vehicle)] = [:]
         private var last: (said: Said, t: Double)?
-        private var stands = Stands()
         /// What stays the same is written again after so many seconds.
         static let everyS = 10.0
 
@@ -103,8 +104,6 @@ nonisolated enum RideLog {
             case .fix(let f, let map):
                 line.fix = Fix(f)
                 line.dot = map.dot.map(Spot.init)
-                let new = map.stands.filter { stands.take($0.id, $0.stop, $0.at) }
-                if !new.isEmpty { line.stands = new.map { .init(id: $0.id, stop: $0.stop, at: $0.at) } }
                 if !map.shown.isEmpty { line.shown = map.shown.map { .init(id: $0.id, seq: $0.seq, share: $0.share) } }
             case .know(let all):
                 var near: [Vehicle] = [], still: [Int] = []
@@ -175,7 +174,6 @@ nonisolated enum RideLog {
                 start: w.start,
                 end: w.end,
                 motion: w.motion.map { [$0.accel, $0.brake, $0.cruise, $0.lenM] },
-                run: w.motion?.run?.table,
                 before: number(w.beyond?.start, &out, t),
                 after: number(w.beyond?.end, &out, t),
                 free: w.beyond.flatMap { $0.before == nil && $0.after == nil ? nil : [$0.before, $0.after] }
@@ -189,7 +187,8 @@ nonisolated enum RideLog {
                         .map { Onward(seq: o.nextSeq, to: Spot(o.to), dep: o.dep, arr: o.arr, way: $0) }
                 },
                 behind: way(h.behind, &out, t), mode: h.mode.rawValue, name: h.lineName,
-                onRequest: h.onRequest ? true : nil
+                onRequest: h.onRequest ? true : nil,
+                marks: h.marks.contains { $0 != nil } ? h.marks.map { $0.map(Spot.init) } : nil, likely: h.likely
             )
         }
     }
@@ -204,11 +203,11 @@ nonisolated enum RideLog {
             negativeInfinity: "-inf",
             nan: "nan"
         )
-        var out: [(t: Double, what: Event)] = [], paths: [EncodedPath] = [], known: [Int: OwnTracker.Near] = [:]
+        var out: [(t: Double, what: Event)] = [], known: [Int: OwnTracker.Near] = [:], paths = Ways()
         for l in file.split(separator: 0x0A) {
             guard let l = try? d.decode(Line.self, from: l) else { continue }
-            if let p = l.path { paths.append(p.path) }
-            if let h = l.head { out.append((l.t, .head(h))) }
+            if let p = l.path { paths.all.append(p.path) }
+            if let h = l.head { paths.isOld = h.version < 2; out.append((l.t, .head(h))) }
             if let f = l.fix {
                 out.append((l.t, .fix(f.fix, .init(
                     stands: (l.stands ?? []).map { ($0.id, $0.stop, $0.at) },
@@ -241,6 +240,9 @@ nonisolated enum RideLog {
             self.t = t
         }
     }
+
+    /// The ways that were told of so far.
+    private struct Ways { var all: [EncodedPath] = [], isOld = false }
 
     private struct Stand: Codable { var id: String, stop: Double, at: Double }
     private struct Shown: Codable { var id: String, seq: Int, share: Double }
@@ -282,6 +284,8 @@ nonisolated enum RideLog {
         var text: String, from: Spot?, to: Spot?, right: Double?, passes: Bool?, isPlain: Bool
         /// Where it lies, and how it is measured where that is not its own length.
         var laid: String?, cum: [Double]?, loop: [Double]?
+        /// How fast trains may go along it (`WaySurvey.limits`).
+        var limits: Data?
 
         init(_ p: EncodedPath) {
             text = p.text
@@ -290,6 +294,7 @@ nonisolated enum RideLog {
             to = p.side?.to.map { Spot($0.coordinate) }
             right = p.side?.right
             passes = p.side?.passes
+            limits = p.survey?.known.map { Data($0) }
             guard let l = p.laidLine else { return }
             laid = Polyline.encode(l.points)
             if case let own = LiveLine(l.points).cum,
@@ -310,18 +315,20 @@ nonisolated enum RideLog {
             var line = points
                 .map { p in cum.flatMap { $0.count == p.count ? LiveLine(p, cum: $0) : nil } ?? LiveLine(p) }
             if let l = loop, l.count == 4 { line?.loop = .init(from: l[0], to: l[1], middle: l[2], length: l[3]) }
-            return EncodedPath(text, side: side, laid: line)
+            return EncodedPath(
+                text, side: side, laid: line, survey: limits.map { WaySurvey(sea: [], limits: [UInt8]($0)) }
+            )
         }
     }
 
     private struct Way: Codable, Equatable {
-        var path: Int?, start: Double, end: Double, motion: [Double]?, run: [[Double]]?, before: Int?, after: Int?
+        var path: Int?, start: Double, end: Double, motion: [Double]?, run: [[Double]]? = nil, before: Int?, after: Int?
         /// Metres of track there are before and after it, where that is known.
         var free: [Double?]?
 
-        func way(_ paths: [EncodedPath]) -> HopWayData {
+        func way(_ paths: Ways) -> HopWayData {
             func at(_ n: Int?) -> EncodedPath? {
-                n.flatMap { paths.indices.contains($0) ? paths[$0] : nil }
+                n.flatMap { paths.all.indices.contains($0) ? paths.all[$0] : nil }
             }
             var w = HopWayData(start: start, end: end)
             w.path = at(path)
@@ -330,9 +337,10 @@ nonisolated enum RideLog {
                     accel: m[0],
                     brake: m[1],
                     cruise: m[2],
-                    lenM: m[3],
-                    run: run.flatMap(TrainRun.init(table:))
+                    lenM: m[3]
                 )
+                // (one of which it says nothing went as others do)
+                if paths.isOld { w.told = run ?? [] }
             }
             if let a = at(before), let b = at(after) { w.beyond = .init(
                 start: a,
@@ -349,9 +357,9 @@ nonisolated enum RideLog {
     /// (how far along it is at the answer's time is left out: the tracker goes by the times)
     private struct Hop: Codable, Equatable {
         var from: Spot, to: Spot, dep: Double, arr: Double, seq: Int, way: Way?, onward: Onward?, behind: Way?,
-            mode: Int, name: String, onRequest: Bool?
+            mode: Int, name: String, onRequest: Bool?, marks: [Spot?]?, likely: OwnWire.Forecast?
 
-        func hop(_ paths: [EncodedPath]) -> VehicleHop {
+        func hop(_ paths: Ways) -> VehicleHop {
             var h = VehicleHop(
                 from: from.c, to: to.c, dep: dep, arr: arr, nextSeq: seq, way: way?.way(paths),
                 onward: onward.map { .init(
@@ -364,6 +372,7 @@ nonisolated enum RideLog {
                 mode: Kante_V1_Mode(rawValue: mode) ?? .unspecified
             )
             (h.behind, h.lineName, h.onRequest) = (behind?.way(paths), name, onRequest ?? false)
+            (h.marks, h.likely) = (marks?.map { $0?.c } ?? [], likely)
             return h
         }
     }
@@ -373,7 +382,7 @@ nonisolated enum RideLog {
         init(n: Int, _ v: OwnTracker.Near, hop: Hop) {
             (self.n, id, self.hop, length, isLive) = (n, v.id, hop, v.length, v.isLive)
         }
-        func near(_ paths: [EncodedPath]) -> OwnTracker.Near {
+        func near(_ paths: Ways) -> OwnTracker.Near {
             .init(
                 id: id,
                 hop: hop.hop(paths),
@@ -386,7 +395,7 @@ nonisolated enum RideLog {
     private struct Planned: Codable {
         var id: String?, hops: [Hop] = [], length = 0.0, isLive = false, follows: String?, isSure = false, from: Int?,
             to: Int?
-        func plan(_ paths: [EncodedPath]) -> OwnTracker.Plan? {
+        func plan(_ paths: Ways) -> OwnTracker.Plan? {
             id.map { .init(
                 id: $0,
                 hops: hops.map { $0.hop(paths) },

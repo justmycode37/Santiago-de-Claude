@@ -69,9 +69,9 @@ Which vehicles are on a map, where each of them is and how it lies there is one 
 | Ask | |
 | --- | --- |
 | `answer` | The vehicles of an answer of the local engine, by their ids and places, with what was asked for (`scope`) and both clocks. It says which are shown (`show`, 300 at most), who stays though the answer left them out (`keep`) and which it has never heard of (`new`). `null`: a later answer was here before |
-| `put` | How those go: stops, times, the ways laid with `register`, sizes (`formation`) and looks. Only once for each answer |
+| `put` | How those go: stops, times, the ways laid with `register` (with the `limits` of a railway, if known), sizes (`formation`), looks, `marks` of trams and `likely` of trains ([below](#how-they-go)). Only once for each answer |
 | `step`, `place` or both as `frame` | The clocks, the view and what is followed; then the rows. With `pace` it also says when the next step is worth it (`wait`, ms) |
-| `own` in `step` | The vehicle the phone is in, on the way and at the share that [`own`](own-vehicle.md) says |
+| `own` in `step` | The vehicle the phone is in, on the way and at the share that [`own`](own-vehicle.md) says: its middle is drawn there. Where its track is known better all at once, it goes over to that unseen, as the others do. With `reduced` in the step (or in `own`, from an app that moves the others as ever) nothing fades: it comes over as it drives, no more than 4 cm to the side for each metre, and stands where it stood |
 | `seat` | Where a camera or a dot is that goes along with one |
 | `coaches` | The parts of some in space, for a host that draws them itself ([below](#coaches-in-space)) |
 | `shown`, `spots`, `body` | Where they are without anything laid; for picking a way, for a host that finds out by itself what is in view, and for tests |
@@ -85,6 +85,15 @@ For a new platform this leaves:
 - **Tunnels, bridges and the land** at a metre of a way, if it draws them itself, and an open station's floors.
 - **Frames**: a step when `wait` is over or its display asks, and the rows to the engine.
 - **3D bodies**, for as long as the engine draws none ([map-engine.md](map-engine.md)): the models, their shaders and what each is lit by. What to draw where is [answered](#coaches-in-space).
+
+#### How they go
+
+A host tells what its files and the engine's answer say. The fleet works out the rest, the same on each platform:
+
+- **How a train runs between two stops** (`vehicle_map/run.rs`): as fast as the line allows, by the `motion` of the engine's hop and the `limits` of its way, a number for every 40 m in steps of 5 km/h (0: not known). Without limits it runs as on most lines, without `motion` by the engine's plain formula.
+- **When it most likely leaves and comes** (`vehicle_map/likely.rs`): forecasts lean to one side. `likely` has the line's `category`, and `basis`, `observedSeq`, `observedKind`, `dep` and `onward` (`forecast_dep` of the vehicle and of its next hop) by the names of the engine's `Vehicle`. Leave it out for the trains of the
+  journey under way: their times are the ones that all else says of that journey.
+- **Where it stands**: a train with its middle at the stop, a tram with its cab at its mark (`marks`: at `from`, `to` and the stop after it).
 
 #### Coaches in space
 
@@ -135,13 +144,13 @@ What may be loaded is decided in Rust, from what the host says of its view:
 
 An address is that of any tile of the map. One that is there or on its way is not asked for again, one that failed after 20 s, then 40, up to 640. On Android the same store also knows what the map just failed to load.
 
-A bus that is not drawn yet waits for its road, 2.5 s at most, and not at all if none of its tiles is on its way. While it is on screen its line stays as it is: one that appeared without its road goes on as it was sent, also after the next stop, and goes over to the roads once it is out of sight. So two buses in one street may drive on lines a few metres apart. Without tiles, or where no road fits, a bus goes along the way as it was sent.
+A bus that is not drawn yet waits for its road, 2.5 s at most, and not at all if none of its tiles is on its way. While it is on screen its line stays as it is: one that appeared without its road goes on as it was sent, also after the next stop, and goes over to the roads once it is out of sight. So two buses in one street may drive on lines a few metres apart. Where the next way after a stop has no known road, or the other way round, the line begins where the last one ended and goes over by 4 cm in a metre: a bus moves aside only as it drives. Without tiles, or where no road fits, a bus goes along the way as it was sent.
 
 A host that reads the files in another process has a second instance of the rules there, as the web's worker does: `want`, `there`, `open`, `match` and `take` are the same steps between the two (`apps/web/src/roads.ts`).
 
 ### Trains on their tracks
 
-A host with the survey (`rails.bin` and `platform-tracks.bin`) opens both with `load` and keeps the three numbers it gets. It may `release` the first and the third while nobody looks, and hands the session back when it loads them again. All else is [one rule](../engine/rust/crates/rules/src/railway/placement.rs), and the clients for it are made (`RailWire`, `OwnWire`):
+A host with the survey (`rails.bin`, `platform-tracks.bin` and `rail-speeds.bin`) opens all three with `load` and keeps the numbers it gets. Without the last one a train runs as on most lines. It may `release` the survey (`id`) and the `platforms` while nobody looks, and hands the session back when it loads them again. All else is [one rule](../engine/rust/crates/rules/src/railway/placement.rs), and the clients for it are made (`RailWire`, `OwnWire`):
 
 | Ask | |
 | --- | --- |
@@ -278,11 +287,11 @@ A new platform uploads the groups, supplies a palette and materials, interpolate
 
 ## The level map
 
-The [levels of a station on the map](../engine/rust/crates/rules/src/architecture/levels/mod.rs) are scene batch 131, asked and answered like the viewer: one JSON command, then a JSON header with packed data after it. Batch 132 cuts the edge of a floor into the land and takes packed numbers only. Nothing is kept between two questions. A host hands back `standing` and `state` as it got them and does not read them.
+The [levels of a station on the map](../engine/rust/crates/rules/src/architecture/levels/mod.rs) are scene batch 131, asked and answered like the viewer: one JSON command, then a JSON header with packed data after it. Batch 132 cuts the edge of a floor into the land and takes packed numbers only. Batches 133 to 135 say [what is seen](#what-is-seen-on-an-open-level) of the vehicles. Apart from those, nothing is kept between two questions. A host hands back `standing` and `state` as it got them and does not read them.
 
 | Command | Answer |
 | --- | --- |
-| `scene` | The floors one can look at, or `null`. For each its number, name, triangles, outline, the squares without the map's names and, with `flat`, a plan. For the station the signs with the zooms they are read at, the tracks, and the places whose height a host looks up |
+| `scene` | The floors one can look at, or `null`. For each its number, name, triangles, outline, the squares without the map's names and, with `flat`, a plan. For the station the signs with the zooms they are read at, `sight` for batch 133, and the places whose height a host looks up |
 | `sea` | How high the station's level 0 is, from the heights found at those places |
 | `near` | Whether to load the station under the map, keep the open one or change over |
 | `board` | The level of a platform or a stop |
@@ -291,7 +300,22 @@ The [levels of a station on the map](../engine/rust/crates/rules/src/architectur
 
 A corner has 16 bytes: x, y, z in 1/32 m, a tone, a normal and two texture coordinates. A picture of the masks has one byte for each cell of the grid: 128 at the edge, 127 more for 6 m inwards. `scale` turns the model's metres into those of the host's map. Android leaves them as they are and stretches them in its shader.
 
-A new platform uploads the triangles and masks, chooses a colour for each tone, draws the ground where the masks say so, writes the signs and looks up heights. It needs no geometry, sign placement, zoom limits or rule for changing floors. Which vehicles are seen on an open level is decided in Rust for Android (`railway`), and still in Swift and TypeScript on the iPhone and the website, which also cut and fade single coaches.
+A new platform uploads the triangles and masks, chooses a colour for each tone, draws the ground where the masks say so, writes the signs and looks up heights. It needs no geometry, sign placement, zoom limits or rule for changing floors.
+
+### What is seen on an open level
+
+[`sight.rs`](../engine/rust/crates/rules/src/architecture/levels/sight.rs) decides which vehicles are on the level that is looked at. A vehicle is on one level with all of it: that of the track most of its parts are on, or the one it is coming to under the ground. A tram or a bus has no track among the station's. In the tilted view its height tells the level, on the flat map its nearest stop does. A vehicle goes over from one level to the other in 0.45 s.
+
+Batch 133 takes a u32 with the length of `sight`, that text, zeros up to a multiple of four, and each floor's outline (picture `field` of the masks), lowest floor first. It returns a u32 number for the station. Rust keeps the last four stations. Batches 134 and 135 answer nothing for a number it no longer knows, and the host opens the station again.
+
+A level takes the station's number and the floor's index as u32, then nine f64: `kx`, `x0`, `ky`, `y0`, `sea`, `open`, and the eye's x, y and height. A place `(x, y)` lies at `(x0 + kx·x, y0 + ky·y)` in the station's metres, and all heights are above the sea. `open` says how far the host has opened the level, 0 to 1.
+
+| Batch | Input | Answer |
+| --- | --- | --- |
+| 134, vehicles | u32 flags (1: the view is tilted, with heights and an eye; 2: no level is looked at any more, the first one is closing), number of levels, number of vehicles. The levels, the one looked at first. For each vehicle u32 flags (1: followed or open, so its badge stays) and number of parts, f32 `on` and seconds since it was last asked about (below 0: never). For each part six f32 for its two ends and u32 flags (1: in a tunnel, 2: the bar a cabin hangs on) | All f32. For each vehicle `on`, how much of its badge is there, and where `on` is going (0 or 1). For each part the heights of both ends, how clear each end is, and how much of the part is there |
+| 135, places on the land | u32 flags (1: tilted) and number of places, one level, three f32 for each place | One byte each. 1: it has to go, because the land is open there or it stands between the eye and the level |
+
+A host hands `on` back in the next frame and draws another one while `on` has not arrived. A host that can cut single pixels at the rim uses `1 - on` for that, as the iPhone does. One that draws or drops whole coaches uses how much of the part is there, as the website does. On the flat map, and on Android in the open pit too, a coach is hidden when nothing of it is there, and the map's engine lets it fade.
 
 ## Remaining boundaries and release checks
 

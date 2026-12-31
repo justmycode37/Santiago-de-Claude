@@ -20,7 +20,7 @@ pub enum Query {
 }
 
 static ROSTERS: Mutex<Vec<Option<Roster>>> = Mutex::new(Vec::new());
-const LONG: &[&str] = &["IC", "ICE", "ICN", "IR", "IRE", "EC", "EN", "NJ", "TGV", "RJ", "RJX", "PE", "EXT"];
+pub const LONG: &[&str] = &["IC", "ICE", "ICN", "IR", "IRE", "EC", "EN", "NJ", "TGV", "RJ", "RJX", "PE", "EXT"];
 
 impl Query {
     pub fn answer(self) -> Value {

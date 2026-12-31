@@ -27,8 +27,8 @@ pub(super) fn asked(r: &Ring) -> impl Iterator<Item = Point> + '_ {
 }
 
 pub(crate) fn prepare(input: &[u8]) -> Option<Vec<u8>> {
-    let mut input = input.chunks_exact(4);
-    let mut next = || Some(<[u8; 4]>::try_from(input.next()?).ok()?);
+    let mut input = input.as_chunks::<4>().0.iter();
+    let mut next = || input.next().copied();
     let (id, top) = (f64::from(f32::from_le_bytes(next()?)), f64::from(f32::from_le_bytes(next()?)));
     let count = u32::from_le_bytes(next()?);
     let sizes = (0..count).map(|_| Some(u32::from_le_bytes(next()?) as usize)).collect::<Option<Vec<_>>>()?;

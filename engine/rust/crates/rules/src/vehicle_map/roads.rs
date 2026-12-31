@@ -11,7 +11,8 @@
 //! shelf there too: it is told `Want`, and answers `Match` for what the page has `Open`; the page is told `There` and
 //! `Take`. Without any tiles a bus goes along its way as it was sent.
 use super::body::{Geometry, Way};
-use crate::geo::{between, kx, Line, Place, M_PER_DEG};
+use super::fleet::SWITCH as ASIDE;
+use crate::geo::{between, dist_m, kx, Line, Place, M_PER_DEG};
 use base64::Engine;
 use kante_tile::{Kind, Layer, Value as Tag, EXTENT};
 use serde::{Deserialize, Serialize};
@@ -57,6 +58,8 @@ const NONE: f64 = 10.;
 const SWITCH: f64 = 2.5;
 /// Metres to the side in a metre of way at most.
 const SLOPE: f64 = 0.25;
+/// Between two ways that end and begin so many metres apart, or less, there is no step.
+const LEVEL: f64 = 0.05;
 /// Metres from a road's middle to the middle of a bus at its edge.
 const EDGE: f64 = 1.525;
 
@@ -580,6 +583,8 @@ struct Road {
 #[derive(Default)]
 struct Book {
     roads: HashMap<u64, Road>,
+    /// Ways that begin where the one before ends, by the numbers of the two lines.
+    joined: HashMap<[usize; 2], (usize, Geometry)>,
     /// One more when some were laid.
     version: u64,
     turn: u64,
@@ -705,7 +710,7 @@ impl Book {
             r.seen = Some(version);
             r.whole = r.tiles.iter().all(|t| shelf.is_here(t)) && version == shelf.version;
             if let Some(l) = m.laid.filter(|l| l.points.len() == l.cum.len() && l.points.len() > 1) {
-                let line = Geometry::new(Arc::new(Line { points: l.points, cum: l.cum }), None, l.levels);
+                let line = Geometry::new(Arc::new(Line { points: l.points, cum: l.cum }), None, l.levels, None);
                 r.laid = Some((line.clone().keep().0, line));
                 self.version += 1
             }
@@ -717,6 +722,51 @@ impl Book {
         if let Some((id, line)) = laid {
             way.put_on(*id, line.clone())
         }
+    }
+    /// One of the two was moved, so `to` begins some metres beside the end of `from`: it goes over to its own line little by
+    /// little. Its places keep their metres.
+    fn join(&mut self, from: &Way, to: &mut Way) {
+        if !(from.moved || to.moved) || from.end < 1. || to.start > 0. {
+            return;
+        }
+        let key = [from.number(), to.number()];
+        if let Some((id, line)) = self.joined.get(&key) {
+            return to.move_to(*id, line.clone());
+        }
+        let Some((a, b)) = from.geometry().zip(to.geometry()) else { return };
+        let (Some(end), Some(first)) = (a.line.points.last(), b.line.points.first()) else { return };
+        let gap = dist_m(*end, *first);
+        // (further apart they are not two ways through one stop)
+        if !(LEVEL..=SNAP + 1.).contains(&gap) {
+            return;
+        }
+        let (north, east) = (end.lat - first.lat, end.lon - first.lon);
+        let start = b.line.cum[0];
+        let far = start + gap / ASIDE / 1000.;
+        let mut out = (vec![], vec![], b.levels.as_ref().map(|_| vec![]));
+        let mut put = |p: Place, km: f64, k: usize| {
+            let left = ((far - km) / (far - start)).max(0.);
+            out.0.push(Place { lat: p.lat + north * left, lon: p.lon + east * left });
+            out.1.push(km);
+            if let Some((to, from)) = out.2.as_mut().zip(b.levels.as_ref()) {
+                to.push(from[k])
+            }
+        };
+        for (k, (p, km)) in b.line.points.iter().zip(&b.line.cum).enumerate() {
+            if let Some((q, was)) = k.checked_sub(1).map(|k| (b.line.points[k], b.line.cum[k])) {
+                if was < far && far < *km {
+                    put(between(q, *p, (far - was) / (km - was)), far, k)
+                }
+            }
+            put(*p, *km, k)
+        }
+        let line = Geometry::new(Arc::new(Line { points: out.0, cum: out.1 }), None, out.2, None);
+        let id = line.clone().keep().0;
+        if self.joined.len() >= KEPT {
+            self.joined.clear()
+        }
+        self.joined.insert(key, (id, line.clone()));
+        to.move_to(id, line)
     }
     fn road(&self, way: &Way) -> Option<&Road> {
         self.roads.get(&way.key?)
@@ -767,6 +817,9 @@ impl State {
     pub fn dress(&self, way: &mut Way) {
         self.book.dress(way)
     }
+    pub fn join(&mut self, from: &Way, to: &mut Way) {
+        self.book.join(from, to)
+    }
     /// What buses in view need is told of from here on (`want`).
     pub fn picture(&mut self) {
         self.book.picture += 1
@@ -806,7 +859,9 @@ impl State {
 }
 /// The line of a number, however long ago that was given.
 pub fn line(id: usize) -> Option<Geometry> {
-    shared().book.roads.values().filter_map(|r| r.laid.as_ref()).find(|l| l.0 == id).map(|l| l.1.clone())
+    let roads = shared();
+    let mut lines = roads.book.roads.values().filter_map(|r| r.laid.as_ref()).chain(roads.book.joined.values());
+    lines.find(|l| l.0 == id).map(|l| l.1.clone())
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -942,7 +997,6 @@ pub fn packed(body: &[u8]) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geo::dist_m;
 
     /// A tile with all kinds of roads, and ways as the website laid them before it was done here.
     #[derive(Deserialize)]

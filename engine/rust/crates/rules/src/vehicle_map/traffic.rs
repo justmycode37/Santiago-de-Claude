@@ -24,6 +24,8 @@ pub struct Item {
     pub dep: f64,
     pub onward: Option<f64>,
     pub change: Option<f64>,
+    /// Metres to the right of its track it goes for now.
+    pub beside: f64,
     pub own: bool,
     pub draw: bool,
     // A bridge deck can move a lane sideways.
@@ -546,7 +548,7 @@ impl Arrangement {
             }
             let back = if h.back > 0.01 { h.back } else { 0. };
             let body = if p.draw {
-                p.plan.body(back, 0., h.aside, h.cut.as_ref().map(|c| [c.rear, c.front]), true)
+                p.plan.body(back, 0., h.aside + p.beside, h.cut.as_ref().map(|c| [c.rear, c.front]), true)
             } else {
                 None
             };

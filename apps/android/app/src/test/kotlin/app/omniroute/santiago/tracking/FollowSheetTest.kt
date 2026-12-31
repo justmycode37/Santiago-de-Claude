@@ -484,6 +484,7 @@ class FollowSheetTest {
                 nextStop = "Zytglogge",
                 journey = offerJourney,
                 heldAtMs = TestTrips.T * 1000,
+                id = 1,
             )
 
         var state by

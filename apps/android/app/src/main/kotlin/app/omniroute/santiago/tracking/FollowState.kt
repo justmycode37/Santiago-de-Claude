@@ -103,4 +103,19 @@ data class RideOffer(
     val journey: Journey,
     /** When the fixes last fitted this trip (ms). */
     val heldAtMs: Long,
+    /** Which offer it is: the same vehicle can be offered again. */
+    val id: Long,
 )
+
+/** What came of "Update route". */
+enum class RideTaken {
+    TAKEN,
+    /** No sensible way on: the route and the offer stay. */
+    TOO_LATE,
+    /** It could not be planned: the route and the offer stay. */
+    FAILED,
+    /** It is no longer on offer. */
+    GONE,
+    /** They declined it, or that trip is no longer followed. */
+    ENDED,
+}

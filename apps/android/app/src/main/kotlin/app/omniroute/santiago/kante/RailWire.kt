@@ -20,12 +20,14 @@ internal object RailWire {
     data class Files(
         val platforms: String? = null,
         val rails: String,
-        val session: Long? = null
+        val session: Long? = null,
+        val speeds: String? = null
     ) {
         fun write(): JSONObject = JSONObject()
             .put("platforms", platforms?.let { it })
             .put("rails", rails)
             .put("session", session?.let { it })
+            .put("speeds", speeds?.let { it })
     }
     data class Next(
         val dep: Double,

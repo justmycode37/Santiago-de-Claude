@@ -16,7 +16,7 @@ kante-sight.workspace = true
 kante-tile.workspace = true
 kante-ways.workspace = true
 lyon_tessellation = "1.0.23"
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 flate2.workspace = true
 chrono = { version = "0.4", default-features = false }
 # (what the camera read is handed on as it stands)

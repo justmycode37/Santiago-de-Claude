@@ -81,7 +81,7 @@ nonisolated enum BusyStation {
             while k < answers.count, answers[k].at <= t {
                 let a = answers[k].answer
                 k += 1
-                let hops = await ways.lay(a.vehicles.map { VehicleHop($0, t: Double(a.t)).likely($0) })
+                let hops = await ways.lay(a.vehicles.map { VehicleHop(likely: $0, t: Double(a.t)) })
                 guard let kept = layout.answer(
                     scope: "", time: Double(a.t), clock: t, at: a.vehicles.first?.point.coordinate ?? .init(),
                     rows: a.vehicles.map { .init(id: $0.tripKey, at: $0.point.coordinate, isKept: true) }
@@ -296,7 +296,7 @@ struct VehicleBusyTests {
                     fromByteOffset: i + 8,
                     as: UInt32.self
                 ) }), v = try Kante_V1_Vehicle(serializedBytes: raw.subdata(in: i + 12 ..< i + 12 + n))
-            hops.append(VehicleHop(v, t: t).likely(v))
+            hops.append(VehicleHop(likely: v, t: t))
             i += 12 + n
         }
         for k in stride(from: 0, to: hops.count, by: 200) { for h in await ways.lay(Array(hops[k ..< min(
@@ -323,7 +323,7 @@ struct VehicleBusyTests {
             // (the net is there: it is read before the first answer comes, `getReady`)
             await ways.getReady()
             for (_, a) in all.prefix(3) {
-                let hops = a.vehicles.map { VehicleHop($0, t: Double(a.t)).likely($0) }, from = ContinuousClock.now
+                let hops = a.vehicles.map { VehicleHop(likely: $0, t: Double(a.t)) }, from = ContinuousClock.now
                 _ = await ways.lay(hops)
                 said.append("\(hops.count) in \((ContinuousClock.now - from) / .milliseconds(1)) ms")
             }

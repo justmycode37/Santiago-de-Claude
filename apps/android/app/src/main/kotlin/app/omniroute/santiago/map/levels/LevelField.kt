@@ -2,7 +2,7 @@ package app.omniroute.santiago.map.levels
 
 /**
  * A grid over a station that says of each place how far inside an outline it lies. The shared rules make it; here it is
- * only read: for each vehicle, and as a picture by the shaders. Local metres of the station's model.
+ * only read, and handed to the shaders as a picture. Local metres of the station's model.
  */
 internal class LevelField(
     /** The outer corner of the first cell. */
@@ -20,12 +20,12 @@ internal class LevelField(
     val heightM: Double
         get() = ny * cell
 
-    /** On the grid and inside the outline, or less than [padM] metres outside of it (less than [REACH_M]). */
-    fun contains(x: Double, y: Double, padM: Double = 0.0): Boolean {
+    /** On the grid and inside the outline. */
+    fun contains(x: Double, y: Double): Boolean {
         val i = ((x - x0) / cell)
         val j = ((y - y0) / cell)
         if (!(i >= 0 && j >= 0 && i < nx && j < ny)) return false
-        return at(i - 0.5, j - 0.5) > -padM
+        return at(i - 0.5, j - 0.5) > 0.0
     }
 
     /** Metres between the middles of the cells, as the graphics chip reads it. */

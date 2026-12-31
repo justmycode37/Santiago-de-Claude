@@ -1,7 +1,6 @@
 //! Survey graphs live for the lifetime of their native owner or web tile set.
 //! Every query takes a short-lived Arc so matching and height sampling can run concurrently.
 mod geometry;
-mod levels;
 mod matcher;
 mod placement;
 mod profile;
@@ -57,8 +56,6 @@ enum Request {
         step: f64,
         lines: Vec<Line>,
     },
-    Station(levels::Model),
-    Sight(levels::Sight),
     Profile {
         id: Option<u32>,
         line: Line,
@@ -182,16 +179,19 @@ impl Request {
             Self::Speeds { file, points } => json!(save(survey::speeds(file, points)?)),
             Self::Surveys { id, speeds, step, lines } => {
                 let g = graph(id)?;
-                let speeds = speeds.and_then(get::<Vec<u8>>).unwrap_or_default();
+                let told = speeds.and_then(get::<Vec<u8>>);
+                let speeds = told.as_deref().or(g.speeds.as_ref()).map_or(&[][..], Vec::as_slice);
                 Value::Array(
                     lines
                         .into_iter()
-                        .map(|l| profile::Profile::survey(l, &g, &speeds, step).unwrap_or_default())
+                        .map(|l| {
+                            let (sea, limits) = profile::Profile::survey(l, &g, speeds, step)?;
+                            Some(json!({"sea":sea,"limits":limits}))
+                        })
+                        .map(Option::unwrap_or_default)
                         .collect(),
                 )
             }
-            Self::Station(model) => json!(levels::open(model)?),
-            Self::Sight(sight) => json!(levels::classify(sight)?),
             Self::Profile { id, line, step, mode, tunnels, gaps } => {
                 let mut out = profile::Profile::sample(line.checked()?, step)?;
                 if let Some(id) = id {
@@ -265,7 +265,8 @@ impl Request {
                 placement::place(&here, &g, platforms.as_deref(), &q.rows)?
             }
             Self::Load(q) => {
-                let g = Graph::load(vec![q.rails])?;
+                let mut g = Graph::load(vec![q.rails])?;
+                g.speeds = q.speeds.and_then(|file| survey::speeds(file, g.count()));
                 // (without it they are still on their tracks, if not each on the one of its platform)
                 let platforms = q.platforms.and_then(|file| Platforms::load(file, Some(g.count()), Some(g.ids.len())));
                 let session = q.session.filter(|&s| session(s).is_some());

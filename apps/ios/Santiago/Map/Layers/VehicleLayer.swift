@@ -342,13 +342,14 @@ final class VehicleLayer: MapLayer {
                     r.seen = [p.seen.lowerBound, p.seen.upperBound]
                 }
                 var there: Float = 1
-                if let plan {
-                    let under = scene.isUnder(p), on = onPlan(p, plan, isUnder: under)
-                    if !on.isHere {
-                        r.hidden = p.cars?
-                            .map { !plan.sees($0.0, isUnder: under) && !plan.sees($0.1, isUnder: under) } ?? []
-                        if !scene.isMarked(id) { there = min(1, on.there * 4) }
-                    }
+                if let look = plan?.look(
+                    flat: p.cars ?? [(p.middle, p.middle)],
+                    isUnder: scene.isUnder(p),
+                    isMarked: scene.isMarked(id)
+                ) {
+                    if p.cars != nil { r.hidden = look.parts.map { $0.there <= 0 } }
+                    r.tunnel = zip(r.tunnel, look.parts).map { $0 && max($1.clearRear, $1.clearFront) <= 0 }
+                    there = look.badge
                 }
                 if let world = scene.world {
                     r.tunnel = g.under
@@ -477,11 +478,13 @@ final class VehicleLayer: MapLayer {
     private var sight: LevelSight?, sightAt = -Double.infinity, left: LevelSight?
     /// How far the world has opened each of them: it begins once it has the pit, which may be a while after the level was chosen.
     private var opened: (sight: Float, left: Float) = (0, 0)
+    /// A vehicle was on its way from one level to the other in the last frame.
+    private var goesOver = false
     /// Seconds for which it is asked in each frame whether the pit is there.
     private static let digs = 10.0
     private func look(at new: LevelSight?) {
         if new?.floor != sight?.floor || new?.scene.key != sight?.scene.key {
-            (left, sightAt) = (sight ?? left, drawnAt)
+            (left, sightAt, goesOver) = (sight ?? left, drawnAt, true)
             // (opened again while it was closing)
             if left?.floor == new?.floor, left?.scene.key == new?.scene.key { left = nil }
         }
@@ -491,37 +494,33 @@ final class VehicleLayer: MapLayer {
             l.map { Float(world?.opened($0.scene.key, $0.floor) ?? 0) } ?? 0
         }
         opened = (open(sight), open(left))
-        if opened.left == 0, drawnAt - sightAt > LevelStay.takes { left = nil }
+        if opened.left == 0, !goesOver { left = nil }
         if left != nil || sight != nil && opened.sight < 1 && drawnAt - sightAt < Self.digs { isComing = true }
+        goesOver = false
     }
-    /// Hands a vehicle to the world. Where one looks at a level of a station, all but those on it are left out within its rim (`LevelSight`), and with the last of one its badge goes, as far as the world has opened it; that of the one
-    /// that is followed or open stays: it says where the train is.
-    /// - Parameters:
+    /// Hands a vehicle to the world as it is seen where one looks at a level of a station (`LevelSight`).
+    /// - Returns: how much of its badge is there, no more than `most`
     private func give(_ g: TerrainSample, marked: Bool, most: Float) -> Float {
-        guard let look = sight ?? left, !g.coaches.isEmpty else {
+        var levels: [(sight: LevelSight, open: Float)] = []
+        if let sight { levels.append((sight, opened.sight)) }
+        if let left { levels.append((left, opened.left)) }
+        guard !levels.isEmpty, !g.coaches.isEmpty, let seen = LevelSight.look(
+            levels,
+            isLeaving: sight == nil,
+            at: g.coaches.map(LevelSight.Part.init),
+            round: traffic.zero,
+            isMarked: marked,
+            on: g.level.on,
+            since: g.level.since(drawnAt, isNew: opened.sight < 1)
+        ) else {
             g.level.leave(drawnAt)
             traffic.add(g.coaches, joints: g.joints)
             return most
         }
-        let isHere = sight != nil && look.has(g.coaches, round: traffic.zero)
-        if g.level.go(isHere, isNew: drawnAt - sightAt <= LevelStay.takes, now: drawnAt) { isComing = true }
-        let seen = look.seen(g.coaches, round: traffic.zero, on: g.level.on)
-        traffic.add(seen, joints: g.joints)
-        // (its last quarter takes the badge with it)
-        var there: Float = 1
-        if !marked { for (l, open) in [(sight, opened.sight), (left, opened.left)] {
-            if let l, open > 0 { there -= open * (1 - min(1, l.out(seen, round: traffic.zero) * 4)) }
-        } }
-        return min(most, max(0, there))
-    }
-
-    /// On the flat map: whether it is on the level whose plan is shown, and how much of it is to be seen.
-    private func onPlan(_ p: VehicleLayout.Placed, _ plan: LevelSight, isUnder: Bool) -> (isHere: Bool, there: Float) {
-        guard let parts = p.cars else {
-            let isHere = plan.sees(p.middle, isUnder: isUnder)
-            return (isHere, isHere ? 1 : plan.out([(p.middle, p.middle)]))
-        }
-        return plan.has(parts, isUnder: isUnder) ? (true, 1) : (false, plan.out(parts))
+        g.level.goes(seen.on, at: drawnAt)
+        if seen.isComing { (isComing, goesOver) = (true, true) }
+        traffic.add(seen.coaches(g.coaches), joints: g.joints)
+        return min(most, seen.badge)
     }
 
     /// The world has none of them any more.
