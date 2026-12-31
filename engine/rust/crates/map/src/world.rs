@@ -544,6 +544,7 @@ impl Stage {
         let masks = self.cut.as_ref().map_or(&self.none, |c| &c.masks.view);
         let larger = room(&self.device, &self.at, STRIDE * self.places.len() as u64);
         if larger.is_some() || *masks != self.masks {
+            self.writes.update(|n| n + 1);
             self.masks = masks.clone();
             self.at = larger.unwrap_or(self.at.clone());
             self.bound = bind(&self.device, &self.shared, [&self.lights, &self.at], &self.masks, &self.smooth);
@@ -586,7 +587,10 @@ impl Stage {
     pub(crate) fn state(&self) -> u64 {
         let mut h = FxHasher::default();
         h.write(bytemuck::cast_slice(&self.places[..self.of_layers]));
-        self.cut.as_ref().map(|c| (c.share.to_bits(), c.was, c.now)).hash(&mut h);
+        self.cut
+            .as_ref()
+            .map(|c| ([c.share, c.tops[0], c.tops[1], c.dim].map(f64::to_bits), c.was, c.now))
+            .hash(&mut h);
         self.writes.get().hash(&mut h);
         h.finish()
     }

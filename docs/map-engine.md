@@ -9,7 +9,7 @@ One engine in Rust draws the map of all three apps: [`engine/rust/crates/map`](.
 1. **One path.** There is no second renderer, no fallback and no "simple mode". What one device cannot do, none does.
 2. **The limits of WebGL 2, everywhere.** See [Limits](#limits).
 3. **What the map looks like and how it moves is decided in Rust.** A host has no colour, no threshold and no curve of the map.
-4. **No frame without a reason.** The engine says after each frame whether another is needed. At rest it draws nothing.
+4. **No frame without a reason.** The engine says after each frame whether another is needed. At rest it draws nothing. Where only signs move (a vehicle, a name that fades), all that lies under them is kept in one picture from the second frame on, and the signs alone are drawn over it.
 
 ## Limits
 
