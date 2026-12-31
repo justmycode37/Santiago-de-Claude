@@ -396,13 +396,12 @@ final class VehicleLayer: MapLayer {
             let sea: (rear: Double?, front: Double?) = i < g.seas.count ? g.seas[i] : (nil, nil)
             ends += [(car.0, sea.rear.map(up) ?? z), (car.1, sea.front.map(up) ?? z)]
         }
-        var box = CGRect.null
-        for (c, height) in ends {
-            // (partly behind the camera: nobody knows)
-            guard let at = project.point(c, height: height) else { return true }
-            box = box.union(CGRect(x: at.x, y: at.y, width: 1, height: 1))
-        }
-        return picture.intersects(box)
+        let there = ends.map { project.point($0.0, height: $0.1) }
+        // (partly behind the camera: nobody knows)
+        guard !there.contains(where: { $0 == nil }) else { return there.contains { $0 != nil } }
+        return picture.intersects(there.compactMap { $0 }.reduce(CGRect.null) {
+            $0.union(CGRect(x: $1.x, y: $1.y, width: 1, height: 1))
+        })
     }
 
     /// Has the shared fleet say how the parts of those stand in the world that have moved or look otherwise since: all of them at once.
@@ -729,8 +728,11 @@ final class VehicleLayer: MapLayer {
         let free = surface.host.freeRect, middle = CGPoint(x: free.midX, y: free.midY)
         let boxes = Dictionary(targets.map { ($0.id, $0.box) }, uniquingKeysWith: { _, new in new })
         var seen: [String: MapVehicle] = [:], far: [String: Double] = [:]
+        // (from near the others step back from the one that is followed, without their badges)
+        let isAlone = source.stepsOthersBack && surface.camera.zoom >= VehicleLook.bodyZoom
         for v in source.vehicles {
-            guard let box = boxes[v.id], box.intersects(free) else { continue }
+            guard let box = boxes[v.id], box.intersects(free),
+                  !isAlone || v.id == source.focusedVehicle || v.id == source.openVehicle else { continue }
             (seen[v.id], far[v.id]) = (v, hypot(box.midX - middle.x, box.midY - middle.y))
         }
         let was = spokenOnes

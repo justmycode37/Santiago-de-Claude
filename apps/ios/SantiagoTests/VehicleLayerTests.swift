@@ -465,23 +465,21 @@ struct VehicleLayerTests {
         let (from, next) = try #require(found, "the level has a track in a tunnel")
         let d = LiveGeo.xy(next, from: from), toward = SIMD2(d.x, d.y),
             on = LiveGeo.offset(from, east: d.x / 2, north: d.y / 2)
-        func hidden(isUnder: Bool) async throws -> [Bool] {
+        func isHidden(_ id: String, _ mode: Kante_V1_Mode) -> Bool? {
             // (no further than that piece is straight)
-            stand(["a": on], mode: isUnder ? .rail : .tram, toward: toward, half: simd_length(toward) / 2)
+            stand([id: on], mode: mode, toward: toward, half: simd_length(toward) / 2)
             source.vehicles[0].make.parts = [10]
-            #expect(await until {
-                layer.themeChanged(host.theme); return layer.debugRows["a"]?.tunnel == [isUnder]
-            })
-            return try #require(layer.debugRows["a"]).hidden
+            layer.themeChanged(host.theme)
+            return layer.debugRows[id].map { $0.hidden.contains(true) }
         }
-        await start(["a": on], mode: .rail, zoom: 18, center: on, toward: toward)
+        await start(["train": on], mode: .rail, zoom: 18, center: on, toward: toward)
         model.levels.come(s)
-        #expect(try await hidden(isUnder: true).isEmpty)
+        #expect(await until { isHidden("train", .rail) == false && layer.debugRows["train"]?.tunnel == [true] })
         model.levels.choose(s.levels[floor].id)
-        #expect(try await hidden(isUnder: true).isEmpty)
-        #expect(try await hidden(isUnder: false) == [true])
+        #expect(await until { isHidden("bus", .bus) == true })
+        #expect(await until { isHidden("train", .rail) == false })
         model.levels.choose(nil)
-        #expect(try await hidden(isUnder: false).isEmpty)
+        #expect(await until { isHidden("bus", .bus) == false })
     }
 
     /// One without live data is as solid in the world as any other: its badge is an outline, and VoiceOver says so. When nothing is heard any more all fade.
