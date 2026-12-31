@@ -791,6 +791,7 @@ class RouteViewportRestoreTest {
         assertNull(NativeStorage(app)["lastLocation"])
 
         // The permission can go while the app runs: what is saved then does not lead back either.
+        NativeStorage(app)["lastLocation"] = "[8.5403,47.3779]"
         before.forgetLocation()
         assertFalse(before.snapshot().hasCenter())
         before.center = bern.pos
