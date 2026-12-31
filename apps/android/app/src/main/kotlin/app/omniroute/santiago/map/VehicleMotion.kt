@@ -159,7 +159,6 @@ internal class VehicleMotion(
     val details: PlatformDetails? = null,
     val body: Body = VehicleBodies.forLine(vehicle.line),
 ) {
-    val len = 2 * (body.cars + 2)
     val label = lineLabel(vehicle.line)
     val colors = lineColors(vehicle.line, vehicle.headsign)
     val estimate = sourceTrip != null
@@ -191,9 +190,6 @@ internal class VehicleMotion(
     private val frac = vehicle.frac.toDouble().takeIf { it.isFinite() } ?: 0.0
     private val answer =
         engineTime?.takeIf { it != 0 }?.toUInt()?.toDouble() ?: (departure + max(arrival - departure, 0.0) * frac)
-
-    // With neither a direction nor a way the line badge can still be shown at the reported point.
-    val hasDirection = current != null || previous != null || next != null || hasHeading
 
     private val onward =
         if (next != null && hasEndpoints)
@@ -264,39 +260,6 @@ internal class VehicleMotion(
     fun approachAt(stop: Coord): PlatformApproach? =
         if (vehicle.line.mode != Mode.MODE_RAIL || !stop.usable()) null
         else details?.signsAt(stop)?.let { PlatformApproach(stop, it) }
-
-    /**
-     * A board trip and the live fleet have independent answer times. Account for time in transit on the engine's clock,
-     * falling back to time since receipt when an answer is unstamped.
-     */
-    fun elapsedAt(engineNow: Double, ageMs: Long): Double =
-        if (engineTime != null && engineTime != 0 && engineNow.isFinite()) (engineNow - answer).coerceAtLeast(0.0)
-        else ageMs.coerceAtLeast(0L) / 1000.0
-
-    /** By its own times alone, as on the terrain: its middle and then its joints, front first. Whether it moves. */
-    fun sample(seconds: Double, out: DoubleArray, start: Int): Boolean =
-        once(JSONObject().put("row", record("")).put("now", answer + seconds), out, start)
-
-    /** The same where a phone has it. */
-    fun sampleAt(placed: OwnPlaced, out: DoubleArray, start: Int): Boolean =
-        once(JSONObject().put("row", placed.record).put("f", placed.share), out, start)
-
-    private fun once(what: JSONObject, out: DoubleArray, start: Int): Boolean {
-        val found = Rules.ask(RuleName.VEHICLE_MAP, JSONObject().put("once", what)) as? JSONObject ?: return false
-        fun write(pair: JSONArray, i: Int) {
-            out[start + i] = pair.getDouble(0)
-            out[start + i + 1] = pair.getDouble(1)
-        }
-        val body = found.optJSONObject("body")
-        if (body == null) {
-            for (i in 0 until len step 2) write(found.getJSONObject("mark").getJSONArray("at"), i)
-        } else {
-            write(body.getJSONArray("middle"), 0)
-            val joints = body.getJSONArray("joints")
-            for (i in 0 until joints.length()) write(joints.getJSONArray(i), 2 + i * 2)
-        }
-        return found.getBoolean("moving")
-    }
 }
 
 /** The vehicle selected from a departures board stays visible outside the live layer's normal zoom range. */

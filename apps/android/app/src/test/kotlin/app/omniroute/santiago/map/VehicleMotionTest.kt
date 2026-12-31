@@ -46,41 +46,34 @@ class VehicleMotionTest {
             .setFrac(0.5f)
             .setOnward(east)
 
-    private fun VehicleMotion.sampleAt(seconds: Double) = DoubleArray(len).also { sample(seconds, it, 0) }
+    private fun VehicleMotion.sampleAt(seconds: Double) = VehicleSample(this, seconds).places
 
     @Test
-    fun samplesTripAndFleetAtTheSameInstantEvenWithDifferentNetworkDelays() {
+    fun aTripAndTheFeedHaveItAtTheSamePlaceAtTheSameInstant() {
         val fleet = VehicleMotion(train().build(), 105)
         val trip = VehicleMotion(train().setFrac(0.3f).build(), 103)
-        val first = fleet.sampleAt(fleet.elapsedAt(106.25, 200L))
-        val other = trip.sampleAt(trip.elapsedAt(106.25, 100L))
+        val first = fleet.sampleAt(1.25)
         assertEquals(46.00625, first[0], 1e-7)
-        assertEquals(first[0], other[0], 1e-7)
-        assertEquals(0.0, fleet.elapsedAt(104.0, 200L), 0.0)
-        assertEquals(7.01, fleet.sampleAt(fleet.elapsedAt(120.0, 400L))[1], 1e-7)
+        assertEquals(first[0], trip.sampleAt(3.25)[0], 1e-7)
+        assertEquals(7.01, fleet.sampleAt(15.0)[1], 1e-7)
     }
 
     @Test
-    fun understandsUnsignedUnixTimeAndFallsBackToElapsedRealtimeForMissingTimestamps() {
-        val future = VehicleMotion(train().build(), 2_300_000_000L.toInt())
-        assertEquals(0.25, future.elapsedAt(2_300_000_000.25, 100L), 0.0)
-        for (stamp in listOf(null, 0)) {
-            val motion = VehicleMotion(train().build(), stamp)
-            assertEquals(1.5, motion.elapsedAt(2_300_000_000.25, 1500L), 0.0)
-            assertEquals(7.01, motion.sampleAt(motion.elapsedAt(2_300_000_000.25, 15000L))[1], 1e-7)
-        }
-        assertEquals(0.125, future.elapsedAt(Double.NaN, 125L), 0.0)
+    fun understandsUnsignedUnixTimeAndGoesByTheDepartureWithoutATime() {
+        fun anchor(stamp: Int?) = VehicleMotion(train().build(), stamp).record("").getJSONArray("anchor").getDouble(0)
+        assertEquals(2_300_000_000.0, anchor(2_300_000_000L.toInt()), 0.0)
+        for (stamp in listOf(null, 0)) assertEquals(105.0, anchor(stamp), 0.0)
     }
 
     @Test
     fun skipsFrameRateRedrawDuringDwellAndAfterTheLastKnownHop() {
         val motion = VehicleMotion(train().build(), 105)
-        val out = DoubleArray(motion.len)
-        assertTrue(motion.sample(0.0, out, 0))
-        assertFalse(motion.sample(5.0, out, 0))
-        assertFalse(motion.sample(9.99, out, 0))
-        assertTrue(motion.sample(10.0, out, 0))
-        assertFalse(motion.sample(20.0, out, 0))
+        fun moves(seconds: Double) = VehicleSample(motion, seconds).moving
+        assertTrue(moves(0.0))
+        assertFalse(moves(5.0))
+        assertFalse(moves(9.99))
+        assertTrue(moves(10.0))
+        assertFalse(moves(20.0))
     }
 
     @Test
@@ -132,7 +125,7 @@ class VehicleMotionTest {
         assertEquals(46.01, dwell[0], 1e-7)
         assertEquals(7.0, dwell[1], 1e-7)
         assertTrue("head on departing way", dwell[3] > 7.0)
-        assertTrue("tail on arriving way", dwell[train.len - 2] < 46.01)
+        assertTrue("tail on arriving way", dwell[dwell.size - 2] < 46.01)
         assertEquals(7.01, train.sampleAt(15.0)[1], 1e-7)
         assertEquals(7.02, train.sampleAt(100.0)[1], 1e-7)
     }
@@ -152,7 +145,7 @@ class VehicleMotionTest {
     fun stationaryPositionUsesReportedTrackPointAndDoesNotInventADirection() {
         val stopped = train().setFrom(station).setPoint(coord(46.0101, 7.0001)).clearWay().clearOnward().build()
         val motion = VehicleMotion(stopped, 110)
-        assertFalse(motion.hasDirection)
+        assertFalse(VehicleSample(motion, 9.0).hasDirection)
         assertEquals(46.0101, motion.sampleAt(9.0)[0], 1e-7)
         val leaving = VehicleMotion(stopped.toBuilder().setOnward(east).build(), 110)
         assertEquals(7.0001, leaving.sampleAt(1.0)[1], 1e-7)

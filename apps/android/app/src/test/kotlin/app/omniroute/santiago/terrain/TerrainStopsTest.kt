@@ -516,19 +516,30 @@ class TerrainStopsTest {
             }
         }
 
-        // Also verify extractVehicleWorldPoints caches live vehicle positions accurately.
-        val veh =
+        // Until the badges of the vehicles are placed, their names keep clear of where the shared fleet has them.
+        val tram =
             Vehicle.newBuilder()
                 .setTripId("t1")
                 .setLine(Line.newBuilder().setMode(Mode.MODE_TRAM).setName("9"))
                 .setFrom(coord(46.9480, 7.4391))
                 .setTo(coord(46.9500, 7.4391))
+                .setDep(100)
+                .setArr(160)
                 .setFrac(0.5f)
                 .build()
-        val pts = TerrainStopObstacles.extractVehicleWorldPoints(listOf(veh), frame, cam.targetX, cam.targetY, 3_000.0)
-        assertEquals(2, pts.size)
-        assertEquals(frame.x(7.4391), pts[0], 0.5)
-        assertEquals(frame.y(46.9490), pts[1], 0.5)
+        val kept =
+            TerrainStopObstacles.projectVehicleBadgeKeepouts(
+                terrainBodies(listOf(tram)),
+                frame,
+                cam,
+                proj,
+                dp,
+                heightMetres = { _, _ -> null },
+            )
+        val there = requireNotNull(proj.project(frame.x(7.4391), frame.y(46.9490), cam.targetZ))
+        assertEquals(1, kept.size)
+        assertEquals(there[0].toFloat(), (kept[0].left + kept[0].right) / 2, 1f)
+        assertTrue(there[1].toFloat() in kept[0].top..kept[0].bottom + 20f * dp)
     }
 
     @Test
@@ -697,10 +708,9 @@ class TerrainStopsTest {
                 .setArr(160)
                 .setFrac(0.5f)
                 .build()
-        val entries = TerrainFleetMotions().update(listOf(tram9), 130, 46.9488, 7.4391, 1500.0, 120, 1000L)
         val fleetMesh = TerrainFleetGeometry()
         val badgePlanner = TerrainFleetBadgePlanner()
-        fleetMesh.build(entries, syncFrame, cam, matrix, { _, _, _ -> valleyM }, 130.0, 1000L)
+        fleetMesh.build(terrainBodies(listOf(tram9)), syncFrame, cam, matrix, { _, _, _ -> valleyM })
         assertEquals(
             1,
             badgePlanner.plan(
@@ -823,8 +833,7 @@ class TerrainStopsTest {
                 .setArr(160)
                 .setFrac(0.5f)
                 .build()
-        val bernEntries = TerrainFleetMotions().update(listOf(busAtBern), 130, 46.9488, 7.4391, 1500.0, 120, 1000L)
-        fleetMesh.build(bernEntries, syncFrame, cam, matrix, { _, _, _ -> valleyM }, 130.0, 1000L)
+        fleetMesh.build(terrainBodies(listOf(busAtBern)), syncFrame, cam, matrix, { _, _, _ -> valleyM })
         assertEquals(
             "unfocused vehicle badge directly under Bern's major rail symbol yields cleanly",
             0,

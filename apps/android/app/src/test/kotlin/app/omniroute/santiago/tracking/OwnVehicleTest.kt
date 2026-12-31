@@ -6,11 +6,12 @@ import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.map.Fleet
 import app.omniroute.santiago.map.FleetView
-import app.omniroute.santiago.map.OwnInTerrain
 import app.omniroute.santiago.map.OwnOnMap
-import app.omniroute.santiago.map.VehicleKey
-import app.omniroute.santiago.map.VehicleMotion
 import app.omniroute.santiago.map.told
+import app.omniroute.santiago.terrain.at
+import app.omniroute.santiago.terrain.terrainBodies
+import app.omniroute.santiago.terrain.terrainVehicles
+import app.omniroute.santiago.terrain.told
 import kante.v1.HopWay
 import kante.v1.Journey
 import kante.v1.Leg
@@ -161,23 +162,46 @@ class OwnVehicleTest {
     @Test
     fun theTerrainHasItWhereThePhoneIsAndTheOthersByTheirTimes() {
         val o = own()
-        val terrain = OwnInTerrain(o)
-        val all = listOf(vehicle("b", 1, 0.0003), vehicle("a", 1))
-        assertNull("in none yet", terrain.frame(all, 4600))
+        val map = OwnOnMap(o, Fleet()) { null }.apply { start() }
+        val terrain = terrainVehicles(own = o)
+        terrain.start()
+        fun metres(id: String) =
+            terrain.bodies
+                .single { it.entry.motion.vehicle.tripId == id }
+                .let { b -> (b.ends[1] + b.ends[b.ends.size - 1]) / 2 }
+                .let { lon -> Geo.distKm(zero, LL(zero.lat, lon)) * 1000 }
         o.follow(plan)
-        val metres = go(o, 50)
-        val at = terrain.frame(all, 4600)!!
-        assertEquals(VehicleKey("a", day), at.key)
-        assertTrue(at.moving)
-        // (as the motion of its times writes it: the middle first, then each joint)
-        val byTimes = VehicleMotion(vehicle("a", 1), 4600).let { m -> DoubleArray(m.len).also { m.sample(0.0, it, 0) } }
-        assertEquals(byTimes.size, at.body.size)
-        assertEquals(metres, Geo.distKm(zero, LL(at.body[0], at.body[1])) * 1000, 25.0)
-        assertTrue(Geo.distKm(zero, LL(byTimes[0], byTimes[1])) * 1000 < 30)
-        assertNotNull(at.dot)
-        assertNull("not among those that are drawn", terrain.frame(all.take(1), 4600))
+        // (the terrain alone tells of the vehicles while it is open)
+        val driven =
+            go(o, 50) {
+                if (device == 960) terrain.told(listOf(vehicle("b", 1, 0.0003), vehicle("a", 1)), 4600, 0L)
+            }
+        assertEquals(key, o.key)
+        terrain.at(4600.0, 5L)
+        assertEquals(driven, metres("a"), 25.0)
+        assertTrue(metres("b") < 30)
+        assertNotNull(terrain.dot)
+        assertEquals(driven, o.onMap!!.shown().getValue(key).second * 900, 25.0)
+        // An answer without it: it goes on by the phone.
+        terrain.told(listOf(vehicle("b", 1, 0.0003)), 4601, 1_000L)
+        terrain.at(4601.0, 1_005L)
+        assertEquals(driven, metres("a"), 25.0)
+        // Once nothing is known of them it goes by its times again, and there is no dot in it.
         o.reset()
-        assertNull(terrain.frame(all, 4600))
+        terrain.at(4601.0, 1_010L)
+        assertNull(terrain.dot)
+        // (it does not leap back: it waits until its times have it there, and is at its stop with them)
+        for (second in 1..119) terrain.at(4601.0 + second, 1_000L + second * 1_000L)
+        val byTimes = terrainBodies(listOf(vehicle("a", 1)), 4600, 4720.0).single().ends
+        val drawn = terrain.bodies.single { it.entry.motion.vehicle.tripId == "a" }.ends
+        assertEquals(byTimes[1], drawn[1], 1e-5)
+        terrain.stop()
+        assertTrue(terrain.bodies.isEmpty())
+        assertSame("the map under it goes on", map, o.onMap)
+        terrain.start()
+        o.onMap = null
+        terrain.stop()
+        assertNull("what is no longer the terrain's stays as it is", o.onMap)
     }
 
     @Test
