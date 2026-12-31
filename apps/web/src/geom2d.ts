@@ -40,61 +40,6 @@ export const nearestOnLine = (pts: readonly Pt[], cum: ArrayLike<number>, x: num
       d = Math.hypot(x - a[0] - (b[0] - a[0]) * t, y - a[1] - (b[1] - a[1]) * t);
     return !best || d < best.d ? { s: cum[i] + (cum[i + 1] - cum[i]) * t, d, i, t } : best;
   }, null);
-export class SegmentGrid {
-  readonly segs: number[] = [];
-  readonly tags: number[] = [];
-  readonly cell: number;
-  private st = { cells: new Map<string, number[]>(), seen: [] as number[], stamp: 0 };
-  constructor(cell: number) {
-    this.cell = cell;
-  }
-  get size() {
-    return this.tags.length;
-  }
-  private walkCells(x0: number, y0: number, x1: number, y1: number, fn: (k: string) => boolean | void): boolean {
-    for (let c = this.cell, gx = Math.floor(x0 / c); gx <= Math.floor(x1 / c); gx++)
-      for (let gy = Math.floor(y0 / c); gy <= Math.floor(y1 / c); gy++) if (fn(`${gx},${gy}`)) return true;
-    return false;
-  }
-  add(ax: number, ay: number, bx: number, by: number, tag = -1): number {
-    const i = this.tags.length;
-    this.segs.push(ax, ay, bx, by);
-    this.tags.push(tag);
-    this.walkCells(Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by), (k) => {
-      (this.st.cells.get(k) ?? this.st.cells.set(k, []).get(k)!).push(i);
-    });
-    return i;
-  }
-  addLine(line: readonly Pt[], tag = -1) {
-    for (let k = 1; k < line.length; k++) this.add(line[k - 1][0], line[k - 1][1], line[k][0], line[k][1], tag);
-  }
-  inBox(x0: number, y0: number, x1: number, y1: number, visit: (i: number) => boolean | void): boolean {
-    const stamp = ++this.st.stamp;
-    return this.walkCells(x0, y0, x1, y1, (k) => {
-      for (const i of this.st.cells.get(k) || [])
-        if (this.st.seen[i] !== stamp && ((this.st.seen[i] = stamp), visit(i))) return true;
-    });
-  }
-  near(x: number, y: number, r: number, visit: (i: number) => boolean | void) {
-    return this.inBox(x - r, y - r, x + r, y + r, visit);
-  }
-  seg(i: number): [ax: number, ay: number, bx: number, by: number] {
-    return [this.segs[4 * i], this.segs[4 * i + 1], this.segs[4 * i + 2], this.segs[4 * i + 3]];
-  }
-  dist(i: number, x: number, y: number): number {
-    return segDist(x, y, ...this.seg(i));
-  }
-  closest(x: number, y: number, within: number, skip?: number): number {
-    let best = -1,
-      bestD = within;
-    this.near(x, y, within, (i) =>
-      ((d) => {
-        if (d <= bestD) [bestD, best] = [d, i];
-      })(skip !== undefined && this.tags[i] === skip ? Infinity : this.dist(i, x, y)),
-    );
-    return best;
-  }
-}
 export const TARGET = 44;
 export interface BarSpan {
   kind: 'ride' | 'gap';

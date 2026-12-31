@@ -8,6 +8,7 @@ use crate::letters::{Letters, Range, SHEET};
 use crate::look::{Look, Row};
 use crate::names::{Names, Quad, Source};
 use crate::photo::{filled, Overlay};
+use crate::portals::Tunnel;
 use crate::rule::Unknown;
 use crate::shapes::{self, Shapes};
 use crate::sprite::Sprite;
@@ -74,6 +75,7 @@ pub(crate) enum Slot {
 
 pub(crate) struct Ready {
     houses: Vec<House>,
+    tunnels: Vec<Tunnel>,
     mesh: Option<TileMesh>,
     runs: Vec<Run>,
     signs: Vec<Sign>,
@@ -669,7 +671,15 @@ impl Map {
         }
         let mesh = (!built.indices.is_empty()).then(|| self.gpu.mesh(&built.vertices, &built.indices));
         let kinds = built.sign_kinds.into_iter().map(Arc::new).collect();
-        let ready = Ready { houses: built.houses, mesh, runs: built.runs, signs: built.signs, kinds, used: self.frame };
+        let ready = Ready {
+            houses: built.houses,
+            tunnels: built.tunnels,
+            mesh,
+            runs: built.runs,
+            signs: built.signs,
+            kinds,
+            used: self.frame,
+        };
         self.tiles.insert(id, Slot::Here(Box::new(ready)));
         self.signs_changed = true;
     }
@@ -1388,6 +1398,19 @@ pub(crate) fn is_house(tiles: &Tiles, p: DVec2) -> Option<bool> {
         }
         t = t.parent()?;
     }
+}
+
+/// The road tunnels of the tiles that are there.
+pub(crate) fn tunnels(tiles: &Tiles) -> Vec<(TileId, &[Tunnel])> {
+    let mut out = vec![];
+    for (id, slot) in tiles {
+        if let Slot::Here(r) = slot {
+            if !r.tunnels.is_empty() {
+                out.push((*id, &*r.tunnels));
+            }
+        }
+    }
+    out
 }
 
 /// The same of a cell of the land, which can be a part of the deepest tile there is.

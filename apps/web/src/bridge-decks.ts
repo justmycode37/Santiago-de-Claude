@@ -1,7 +1,6 @@
-// Joining tiled bridge pieces, matching measured heights, grouping multi-deck bridges, and tilted-map x-ray geometry (docs/map-terrain.md).
+// Joining tiled bridge pieces, matching measured heights, grouping multi-deck bridges, and how deep tunnels lie (docs/map-terrain.md).
 import { sceneBatch } from './rules-door.ts';
 import { clamp, distM, kxAt, M_PER_DEG, segAt } from './geo.ts';
-import { cumLength, SegmentGrid } from './geom2d.ts';
 import { ROAD_HALF } from './live-lines.ts';
 export { clipToBox } from './live-lines.ts';
 export type Structure = 'arch' | 'beam' | 'truss' | 'suspension' | 'cable-stayed';
@@ -378,28 +377,6 @@ export const towersOf = (s: CableKind, len: number) => shape(3, structureCode(s)
 export const towerHeight = (s: CableKind, len: number, towers: number[]) =>
   shape(4, structureCode(s), len, ...towers)[0];
 export const cableZ = (s: number, len: number, towers: number[], top: number) => shape(5, s, len, ...towers, top)[0];
-const gridOf = (lines: XY[][], g = new SegmentGrid(50)) => (lines.forEach((l, i) => g.addLine(l, i)), g);
-export const nearLines =
-  (lines: XY[][], within: number, index = gridOf(lines)): ((p: XY) => boolean) =>
-  (p) =>
-    index.closest(p[0], p[1], within) >= 0;
-export function tunnelPortals(pieces: XY[][], portalAt: (p: XY) => boolean = () => true, minLength = 40): XY[] {
-  const lines = pieces.filter((l) => l.length >= 2),
-    near = gridOf(lines),
-    parent = lines.map((_, i) => i);
-  const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i]))),
-    free: [number, XY][] = [],
-    len = new Map<number, number>();
-  lines.forEach((l, i) =>
-    [l[0], l.at(-1)!].forEach((end) =>
-      ((o) => (o < 0 ? free.push([i, end]) : (parent[root(i)] = root(near.tags[o]))))(
-        near.closest(end[0], end[1], 3, i),
-      ),
-    ),
-  );
-  lines.forEach((l, i) => len.set(root(i), (len.get(root(i)) ?? 0) + cumLength(l).at(-1)!));
-  return free.filter(([p, end]) => len.get(root(p))! >= minLength && portalAt(end)).map(([, end]) => end);
-}
 const pos = (v?: number | null) => (v != null && v > 0 ? v : 0);
 /** How high a way lies in a tunnel, by the shared rule (engine/rust/crates/tunnel). `zMouth`: how high the bridge is that leads on from a mouth. */
 export function tunnelProfile(

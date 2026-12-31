@@ -3,7 +3,7 @@
 Flat, the map is the plain swisstopo base map. Tilted (a double tap, two fingers under way, the follow camera), it
 shows the land's real shape and every building with its real roof, train stations among them. The live
 vehicles stand on the land as bodies, go under it in tunnels, as a journey's rides do, and cross bridges that stand
-in 3D. Road tunnels have an icon at
+in 3D. Road tunnels have [an icon](map-engine.md#road-tunnels) at
 each end, flat or tilted.
 
 On Android the shared engine draws all of this ([map-engine.md](map-engine.md)). The following sections describe the web renderer.
@@ -451,18 +451,3 @@ look, tilted, from zoom 15.5 and up to 1100 m from the middle of the map (less a
   layer on and off in turns on one page (29 December 2026, a busy computer), middle value of a whole picture: Bern 23.4 and 22.5 ms, Zürich 17.9 and 17.7 ms.
   The copy for a journey's line costs about 2 ms more (1350 × 960, a Mac), only while one goes through a square in view.
 - **Not drawn:** the roofs of galleries. The land's own waves along a cutting stay. Android has none of this yet.
-
-## Road tunnel icons (`apps/web/src/app/xray.ts`, `tunnelPortals()`)
-
-From zoom 14, each end of a road tunnel of the base map (swisstopo `transportation` with `brunnel: tunnel`; not
-railways or paths) gets a small icon: a tunnel mouth on a round badge, light or dark with the theme.
-
-- **Finding the ends:** the map's tiles cut tunnels into pieces. An end of one piece that lies on another (within
-  3 m) joins them, and the ends left over are the portals.
-- **Left out:** tunnels shorter than 40 m (underpasses); tunnels of minor roads shorter than 150 m (under a station,
-  the underpasses to the platforms are minor roads too); ends within 8 m of a railway track (an underpass's stairs to a platform); and ends where the map's data stops at the edge of the view.
-
-The portals are found again from the tiles the map has whenever it settles somewhere new, reading only their road
-tunnels and open railway tracks (reading every road of those classes took 0.1 s with the CPU slowed 4×, a stand-in for a phone).
-
-`node apps/web/tests/test_map_geometry.mts` checks the tunnel portals.

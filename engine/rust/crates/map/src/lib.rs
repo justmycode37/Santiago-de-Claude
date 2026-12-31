@@ -22,6 +22,7 @@ mod mesh;
 mod names;
 mod now;
 mod photo;
+mod portals;
 mod rule;
 mod scenery;
 mod screen;

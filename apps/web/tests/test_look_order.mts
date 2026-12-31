@@ -71,17 +71,17 @@ const pit = await loadMod('levels/pit.ts');
 
 group('The layers of the map in 3D');
 await testAsync('a level of a station finds its place, and stays there', async () => {
-  const ground = ['land', 'bridges', 'buildings', 'tunnel-portals', 'names'],
+  const ground = ['land', 'bridges', 'buildings', 'names'],
     right = [...['land', 'bridges', 'buildings', 'levels', 'levels-front'], 'names'];
   layers = ground.map((id) => ({ id }));
   pit.start();
   pit.stand({ key: 'Bern' } as Scene);
-  const solid = () => order().filter((id) => id !== 'levels-land' && id !== 'tunnel-portals');
+  const solid = () => order().filter((id) => id !== 'levels-land');
   // However they came to lie: as they are added, and from any order of the two that move.
   const two = ['levels', 'levels-front'],
     turns = [null, [0, 1], [1, 0], [0], [1]];
   for (const turn of turns)
-    for (const under of turn ? ['bridges', 'tunnel-portals', 'names'] : ['']) {
+    for (const under of turn ? ['bridges', 'names'] : ['']) {
       if (turn) {
         const moved = turn.map((n) => layers.find((l) => l.id === two[n])!);
         layers = layers.filter((l) => !two.includes(l.id));

@@ -471,8 +471,8 @@ Intervals measured on the phone (how old a GPS fix is, caches, retry pauses) sta
 
 Points on the map are measured with `apps/web/src/geo.ts`: distances, bearings, a line measured once along its length (`cumKm`)
 and the point at, the cut at or the projection onto a distance along it, a flat frame in metres round a point, and the
-tiles and metres per pixel of Web Mercator. Flat geometry in metres (in a ring, the distance to a segment or a line, a
-line measured in metres, and `SegmentGrid` for the segments near a point) is in `apps/web/src/geom2d.ts`. Both are pure and
+tiles and metres per pixel of Web Mercator. Flat geometry in metres (in a ring, the distance to a segment or a line, and a
+line measured in metres) is in `apps/web/src/geom2d.ts`. Both are pure and
 tested by `apps/web/tests/test_map_geometry.mts`.
 
 One Earth: a sphere of 6371 km, for great circles and flat measures alike. The station models are the exception: their

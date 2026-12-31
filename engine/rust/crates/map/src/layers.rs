@@ -53,6 +53,7 @@ pub fn standard() -> Layers {
         ("scenery", Box::<crate::landmarks::Landmarks>::default()),
         ("stations", Box::<crate::stations::Stations>::default()),
         ("levels", Box::<crate::levels::Levels>::default()),
+        ("portals", Box::<crate::portals::Portals>::default()),
         ("transit", Box::<crate::transit::Transit>::default()),
         ("vehicles", Box::<crate::vehicles::Vehicles>::default()),
         ("follow", Box::<crate::vehicles::Vehicles>::default()),

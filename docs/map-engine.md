@@ -113,6 +113,10 @@ These channels are the engine's own:
 | `overlay` | pictures over the ground ([below](#shapes)) |
 | `hill` | the first metres of a walk (`points` and `bounds` of the shared rule [`slope`](../engine/rust/crates/rules/src/slope.rs)), or `null`. Nothing is drawn: `hit` tells their heights and the streets round them, as that rule takes them, once both are there |
 
+### Road tunnels
+
+From zoom 14 each end of a road tunnel has a sign ([`portals.rs`](../engine/rust/crates/map/src/portals.rs)), on every map and without a channel, but not while a journey is looked at as a whole. The ends are found where a tile is built, in its streets: pieces that touch are one tunnel, and what a tile cuts is put together with the tiles beside it. Railways and paths have none, nor has a tunnel under 40 m, one of a small road under 150 m (the ways under a station), or an end within 8 m of an open track (stairs to a platform). Of two tubes side by side one has the sign.
+
 ### Shapes
 
 What an add-on or a page lays flat on the ground: pistes, a trail, the plan of a station. [`shapes.rs`](../engine/rust/crates/map/src/shapes.rs) cuts it into the ground's tiles, so it lies on the land too. It is over the ground and under the journey's lines and all names. A message replaces its set, and `[]` takes it away.

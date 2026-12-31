@@ -132,6 +132,7 @@ pub struct Built {
     pub looks: Vec<Look>,
     /// Where houses stand, for what goes under them.
     pub houses: Vec<House>,
+    pub tunnels: Vec<crate::portals::Tunnel>,
     pub signs: Vec<Sign>,
     pub sign_kinds: Vec<SignKind>,
 }
@@ -217,6 +218,7 @@ pub fn build(style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
         l.features.iter().filter(is_house).map(|f| House::new(l.shape(f)))
     });
     let houses = houses.collect();
+    let tunnels = crate::portals::read(id, sources.iter().flatten().filter(|l| l.name == "transportation"));
     for (number, layer) in style.layers.iter().enumerate() {
         if layer.least >= high || layer.most <= low {
             continue;
@@ -339,6 +341,7 @@ pub fn build(style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
         runs,
         looks: looks.all(),
         houses,
+        tunnels,
         signs,
         sign_kinds: kinds.all(),
     }
