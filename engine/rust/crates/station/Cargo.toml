@@ -9,5 +9,8 @@ bytemuck = { version = "1", features = ["derive", "extern_crate_alloc"] }
 flate2.workspace = true
 glam = { version = "0.30", features = ["serde"] }
 rustc-hash.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
+kante-ways.workspace = true
+lyon_tessellation = "1.0.23"
 bincode.workspace = true

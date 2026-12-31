@@ -13,19 +13,14 @@ export function start() {
   camera.start();
   credit.start();
   pace.start(map);
-  overlay.on('idle', trees);
+  overlay.on('idle', dug);
   levelPlaces.start(map);
 }
-/** Trees come last, once the map and its first houses stand. */
-function trees() {
+/** Comes last, once the map and its first houses stand. */
+function dug() {
   if (!overlay.getTerrain() || !overlay.getLayer('buildings')) return;
-  overlay.off('idle', trees);
-  const start = (m: { start(): void }) => m.start(),
-    failed = (e: unknown) => console.warn(e);
+  overlay.off('idle', dug);
   load(import.meta.url, () => import('./map13-dug.ts'))
-    .then(start)
-    .catch(failed);
-  load(import.meta.url, () => import('./map13-trees.ts'))
-    .then(start)
-    .catch(failed);
+    .then((m) => m.start())
+    .catch((e: unknown) => console.warn(e));
 }

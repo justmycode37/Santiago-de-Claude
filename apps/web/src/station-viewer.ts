@@ -3,7 +3,7 @@ import type { StationRouteResult } from './station-route.ts';
 import { z } from './station-route.ts';
 import type { StationColours } from './station3d-colours.ts';
 
-/** Asks the station viewer in Rust (engine/rust/crates/rules/src/architecture/viewer). The answer is JSON, then packed numbers. */
+/** Asks the station viewer in Rust (engine/rust/crates/station/src/architecture/viewer). The answer is JSON, then packed numbers. */
 export function stationPacket<T>(command: object) {
   const { result, data, from } = scenePacket<T>(130, command);
   return { result, vertices: new Float32Array(data, from) };

@@ -570,7 +570,7 @@ function addLayers() {
     if (!map.style?._loaded) return;
     const order = map.getLayersOrder(),
       has = (id?: string) => (id && order.includes(id) ? id : undefined),
-      first = ['landmarks', 'trees', 'bridges', 'buildings', 'vehicles'].flatMap((id) => {
+      first = ['landmarks', 'bridges', 'buildings', 'vehicles'].flatMap((id) => {
         const n = order.indexOf(id);
         return n < 0 ? [] : [n];
       });
@@ -581,7 +581,7 @@ function addLayers() {
     if (!has(LEVELS)) map.addLayer(layers[1], next);
     else {
       const now = order.indexOf(LEVELS),
-        last = Math.max(...['landmarks', 'trees', 'bridges', 'buildings'].map((id) => order.indexOf(id)));
+        last = Math.max(...['landmarks', 'bridges', 'buildings'].map((id) => order.indexOf(id)));
       if (now < last || (next && now > order.indexOf(next))) map.moveLayer(LEVELS, next);
     }
     const all = map.getLayersOrder(),

@@ -14,6 +14,9 @@ const BOX: [f64; 4] = [0.10395173048091878, 0.799669540091651, 0.183077469296787
 /// Pixels on each side of a picture from the air.
 const PHOTO: usize = 256;
 
+/// A picture from the air, RGBA: which column and row, and its pixels.
+pub type Photo = ([u32; 2], Vec<u8>);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Square {
     pub x: u32,
@@ -85,12 +88,7 @@ pub struct Tree {
 /// Reads and places the trees of a square; those seen from furthest away come first.
 /// - `map`: swisstopo's map tiles it touches, by column and row of zoom 14.
 /// - `photos`: the pictures from the air it touches, by column and row, of `zoom`, as RGBA.
-pub fn grove(
-    file: &[u8],
-    square: Square,
-    map: &[([u32; 2], &[u8])],
-    photos: (u8, &[([u32; 2], Vec<u8>)]),
-) -> Vec<Tree> {
+pub fn grove(file: &[u8], square: Square, map: &[([u32; 2], &[u8])], photos: (u8, &[Photo])) -> Vec<Tree> {
     let Some(found) = read(file, square) else { return vec![] };
     let [low, high] = square.ends();
     let metre = metre((low.y + high.y) / 2.);
@@ -105,13 +103,13 @@ pub fn grove(
     out
 }
 
-/// The mean of the few metres round a place.
-fn colour(p: DVec2, (zoom, photos): (u8, &[([u32; 2], Vec<u8>)])) -> Option<[u8; 3]> {
+/// The mean of the eight metres round a place.
+fn colour(p: DVec2, (zoom, photos): (u8, &[Photo])) -> Option<[u8; 3]> {
     let at = p * f64::from(zoom).exp2();
     let tile = [at.x as u32, at.y as u32];
     let (_, pixels) = photos.iter().find(|(t, p)| *t == tile && p.len() == PHOTO * PHOTO * 4)?;
     let [x, y] = [at.x, at.y].map(|v| (v.fract() * PHOTO as f64) as usize);
-    let round = |v: usize| v.saturating_sub(1)..(v + 2).min(PHOTO);
+    let round = |v: usize| v.saturating_sub(2)..(v + 3).min(PHOTO);
     let (mut sum, mut count) = ([0u32; 3], 0);
     for i in round(y).flat_map(|y| round(x).map(move |x| (y * PHOTO + x) * 4)) {
         sum.iter_mut().zip(&pixels[i..]).for_each(|(s, v)| *s += u32::from(*v));
@@ -304,7 +302,7 @@ impl Near {
             // (inside one of them counts before all others)
             let is_better = best
                 .as_ref()
-                .is_none_or(|b| w.is_inside > b.is_inside || w.is_inside == b.is_inside && w.away < b.away);
+                .is_none_or(|b| w.is_inside && !b.is_inside || w.is_inside == b.is_inside && w.away < b.away);
             if (w.is_inside || w.away < reach) && is_better {
                 best = Some(w);
             }
@@ -385,9 +383,9 @@ fn place(found: &[Found], size: DVec2, near: &Near) -> Vec<Tree> {
 pub struct Stand {
     /// Hundredths of a metre east and north of the middle of its square.
     pub at: [i16; 2],
-    /// Its foot, fiftieths of a metre over what the square is measured from; and its height, hundredths of a metre.
-    pub foot: i16,
-    pub tall: i16,
+    /// Its foot, fourteenths of a metre above the sea; and its height, hundredths of a metre.
+    pub foot: u16,
+    pub tall: u16,
     /// Half the crown, sixteenths of a metre; the shape, and how it is turned; from how near it is seen.
     pub broad: u8,
     pub form: u8,
@@ -396,10 +394,10 @@ pub struct Stand {
     pub colour: [u8; 3],
     pub hemmed: u8,
     /// The way up of the land under it, to the east and to the north, −127…127; and how much deeper than the land its foot
-    /// is, sixteenths of a metre.
+    /// is, eighths of a metre.
     pub lean: [i8; 2],
-    pub deep: u8,
-    pub none: u8,
+    pub deep: i8,
+    pub none: i8,
 }
 /// Of the half crown: how far down a slope the foot is taken from. A cone reaches the ground on its lower side too.
 const DOWN: [f64; 2] = [0.15, 0.55];
@@ -407,9 +405,8 @@ const DOWN: [f64; 2] = [0.15, 0.55];
 /// Puts a tree on the land.
 /// - `up`: how steep the land is there: metres up for each metre to the east and to the north.
 /// - `most`: metres above the sea that it may reach under the cabins of a cableway.
-/// - `base`: metres above the sea its foot is measured from.
 /// - Returns: nothing where it would stand in a wall of rock, or in the cabins' way.
-pub fn stand(t: &Tree, ground: f64, up: [f64; 2], most: Option<f64>, base: f64) -> Option<Stand> {
+pub fn stand(t: &Tree, ground: f64, up: [f64; 2], most: Option<f64>) -> Option<Stand> {
     let up = DVec2::from(up);
     let lean = -up / (1. + up.length_squared()).sqrt();
     let (mut tall, mut broad) = (f64::from(t.tall), f64::from(t.broad));
@@ -431,8 +428,8 @@ pub fn stand(t: &Tree, ground: f64, up: [f64; 2], most: Option<f64>, base: f64) 
     let [r, g, b, _] = t.colour;
     Some(Stand {
         at: t.at.map(|v| (v * 100.).round() as i16),
-        foot: ((ground - deep - base) * 50.).round() as i16,
-        tall: (tall * 100.).round() as i16,
+        foot: ((ground - deep) * 14.).round() as u16,
+        tall: (tall * 100.).round() as u16,
         broad: (broad * 16.).min(255.) as u8,
         form: t.form,
         turn: t.turn,
@@ -440,7 +437,7 @@ pub fn stand(t: &Tree, ground: f64, up: [f64; 2], most: Option<f64>, base: f64) 
         colour: [r, g, b],
         hemmed: t.hemmed,
         lean: [lean.x, lean.y].map(|v| (v * 127.) as i8),
-        deep: (deep * 16.).min(255.) as u8,
+        deep: (deep * 8.).min(127.) as i8,
         none: 0,
     })
 }

@@ -57,7 +57,7 @@ pub fn answer(q: Question) -> Result<Value, String> {
         Question::Indoor(i) => Ok(i.next()),
         Question::Change(c) => Ok(super::json(c.timing())),
         Question::Revision { was, now } => Ok(json!(now.revision(&was))),
-        Question::Load(station) => station.open(),
+        Question::Load(station) => library::open(*station),
         Question::Ask { id, what, from, to, prefs } => {
             let model = get(id).ok_or("unknown station")?;
             let station = &model.graph;

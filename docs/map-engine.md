@@ -264,6 +264,12 @@ A new platform needs a `VehicleSource` of its own (the shared rules say where ea
 
 **Not here yet:** the bodies in the apps' 3D terrain. Each app's terrain renderer still draws them itself, from [the shared fleet's coaches](shared-logic.md#coaches-in-space), and says so with `terrain`; the Android one draws its own badges, too.
 
+## Trees, landmarks and cableways
+
+They stand on the tilted map with the houses, whenever `scenery` says `houses`. No host has anything of its own for them.
+
+- **Trees** ([`trees.rs`](../engine/rust/crates/map/src/trees.rs), read by [`tree.rs`](../engine/rust/crates/scenery/src/tree.rs)) are swisstopo's laser-scanned ones, in squares of zoom 14. A tree in a house, on a street or on tracks is moved aside or left out. Each is one of eight clay forms at three finenesses; 150,000 triangles at most (less with `much`), first by being coarser, then by being seen from less far. Over the satellite map a crown has the photo's colour there. With `lean` there are none. `hit('scenery.trees')` counts them.
+
 ## Hosts
 
 | | Host | How it draws |
@@ -342,7 +348,7 @@ MapLibre is still in each app for its custom layers. What it is asked for:
 
 | | |
 | --- | --- |
-| Web | Houses, trees, bridges, what is dug into the ground, landmarks, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
+| Web | Bridges, what is dug into the ground, landmarks, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
 | Android | The surface on the screen, the layers between the engine's ground and its signs, and the taps on them. Its terrain viewer is a renderer of its own |
 | iOS | The world in 3D, which is one custom layer with its own ground and names |
 

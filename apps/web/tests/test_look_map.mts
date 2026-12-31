@@ -1,4 +1,4 @@
-// The map of the new look (docs/look-13.md): the iPhone's colours on swisstopo's style, how it lies, the rule for slow frames, the trees.
+// The map of the new look (docs/look-13.md): the iPhone's colours on swisstopo's style, how it lies, the rule for slow frames.
 //   node --experimental-test-module-mocks apps/web/tests/test_look_map.mts
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,22 +8,6 @@ import { CALM, HOUSES, LEAST, WINDOW, isCovered, pacer } from '../src/app/map13-
 import { sign13 } from '../src/app/map13-signs.ts';
 import { areaSigns13, isStreet, placeSign, sportLines, sportStrength, type SportWay } from '../src/app/map13-sport.ts';
 import { MAP_LAYERS } from '../src/map-layers.ts';
-import {
-  BUSH,
-  FINE,
-  FIR,
-  FORMS,
-  STRIDE,
-  fineAt,
-  fitTrees,
-  plot,
-  plotsAround,
-  readTrees,
-  seenAt,
-  standTrees,
-  toEcef,
-  treeMesh,
-} from '../src/app/map13-tree-file.ts';
 import { standIns } from './page-mocks.mts';
 import {
   ROOT,
@@ -147,127 +131,6 @@ test('behind Now and Explore the map is not drawn on, unless it is seen: beside 
     ].map(isCovered),
     [false, false, false, false, false],
   );
-});
-group('Trees');
-const BERN: LngLat = [7.4391, 46.949];
-function i3dm(trees: [lng: number, lat: number, ground: number, tall: number][]): Uint8Array {
-  const pad = (s: string) => new TextEncoder().encode(s.padEnd(Math.ceil(s.length / 8) * 8)),
-    n = trees.length,
-    rtc = toEcef(...BERN, 600);
-  const ft = pad(
-      JSON.stringify({
-        INSTANCES_LENGTH: n,
-        RTC_CENTER: rtc,
-        POSITION: { byteOffset: 0 },
-        SCALE: { byteOffset: n * 12 },
-      }),
-    ),
-    bt = pad(JSON.stringify({ Height: trees.map((t) => t[2]) }));
-  const out = new Uint8Array(32 + ft.length + n * 16 + bt.length),
-    v = new DataView(out.buffer);
-  out.set(new TextEncoder().encode('i3dm'));
-  [1, out.length, ft.length, n * 16, bt.length].forEach((x, i) => v.setUint32(4 + i * 4, x, true));
-  out.set(ft, 32);
-  trees.forEach(([lng, lat, h, tall], i) => {
-    toEcef(lng, lat, h + 50).forEach((c, k) => v.setFloat32(32 + ft.length + i * 12 + k * 4, c - rtc[k], true));
-    v.setFloat32(32 + ft.length + n * 12 + i * 4, tall, true);
-  });
-  out.set(bt, 32 + ft.length + n * 16);
-  return out;
-}
-const cmpt = (...parts: Uint8Array[]) => {
-  const out = new Uint8Array(16 + parts.reduce((s, p) => s + p.length, 0)),
-    v = new DataView(out.buffer);
-  out.set(new TextEncoder().encode('cmpt'));
-  [1, out.length, parts.length].forEach((x, i) => v.setUint32(4 + i * 4, x, true));
-  let at = 16;
-  for (const p of parts) out.set(p, at), (at += p.length);
-  return out;
-};
-test("swisstopo's tiles: the one a place is in comes first, all lie within reach, none outside Switzerland", () => {
-  const all = plotsAround(BERN, 500),
-    [first] = all;
-  assert(
-    first.west <= BERN[0] &&
-      first.east >= BERN[0] &&
-      first.south <= BERN[1] &&
-      first.north >= BERN[1] &&
-      all.length > 4 &&
-      all.length < 40,
-    `${all.length}`,
-  );
-  eq(plot(first.x, first.y).url, `https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/20250728/10/${first.key}.i3dm`);
-  eq(plotsAround([2.35, 48.85], 500).length, 0);
-});
-test('a tile is read: place, ground and height, also from parts put together', () => {
-  const one = i3dm([
-      [7.4391, 46.949, 540, 12],
-      [7.4401, 46.9495, 541, 20],
-      [7.44, 46.949, 540, 0.5],
-    ]),
-    t = readTrees(one.buffer as ArrayBuffer, BERN);
-  eq(t.length, 8); // (the third is no tree)
-  near(t[0], 0, 0.3);
-  near(t[1], 0, 0.3);
-  near(t[4], 76, 0.6);
-  near(t[5], 55.7, 0.6);
-  deepEq([t[2], t[3], t[6], t[7]], [540, 12, 541, 20]);
-  eq(readTrees(cmpt(one, one).buffer as ArrayBuffer, BERN).length, 16);
-  let failed = false;
-  try {
-    readTrees(new Uint8Array(64).buffer, BERN);
-  } catch {
-    failed = true;
-  }
-  assert(failed);
-});
-const many = (n: number, tall: number, sea: number) =>
-  new Float32Array(Array.from({ length: n }, (_, i) => [i % 30, i / 30, sea, tall]).flat());
-test('they stand on the drawn land, the same ones each time, those seen from furthest away first', () => {
-  const a = standTrees(many(400, 15, 540), 7, (x) => 500 + x * 0.1),
-    b = standTrees(many(400, 15, 540), 7, (x) => 500 + x * 0.1),
-    bytes = new Uint8Array(a.data);
-  deepEq(new Uint8Array(b.data), bytes);
-  eq(a.count * STRIDE, a.data.byteLength);
-  assert(a.low > 498 && a.high < 519, `${a.low} ${a.high}`);
-  for (let i = 1; i < a.count; i++) assert(bytes[i * STRIDE + 16] <= bytes[(i - 1) * STRIDE + 16]);
-});
-test('bushes are bushes, higher up the firs are more, and none hangs in a wall of rock', () => {
-  const share = (tall: number, sea: number, of: (f: number) => boolean) =>
-    ((s) =>
-      Array.from({ length: s.count }, (_, i) => new Uint8Array(s.data)[i * STRIDE + 14]).filter(of).length / s.count)(
-      standTrees(many(600, tall, sea), 1),
-    );
-  eq(
-    share(2, 500, (f) => f >= BUSH),
-    1,
-  );
-  const fir = (f: number) => f >= FIR && f < BUSH;
-  assert(share(15, 500, fir) < 0.2 && share(15, 1500, fir) > 0.8);
-  eq(standTrees(many(50, 15, 900), 1, (x) => 500 + x * 2.5).count, 0);
-});
-test('every form has the same triangles, and its points lie within the tree', () => {
-  for (const fine of FINE) {
-    const m = treeMesh(fine);
-    eq(m.points.length, FORMS * m.each * 8);
-    assert(Math.max(...m.triangles) === m.each - 1);
-    for (let i = 0; i < m.points.length; i += 8)
-      assert(
-        Math.hypot(m.points[i], m.points[i + 1]) < 1.3 && m.points[i + 2] > -0.15 && m.points[i + 2] <= 1.05,
-        `${m.points.slice(i, i + 3)}`,
-      );
-  }
-});
-test('never more triangles than there may be: first coarser, then less far', () => {
-  const tiles = Array.from({ length: 60 }, (_, i) => ({ count: 900, away: 100 + i * 20 })),
-    cost = [110, 60, 10];
-  for (const most of [200_000, 90_000, 40_000]) {
-    const f = fitTrees(tiles, cost, 1200, most),
-      all = tiles.reduce((s, t) => s + seenAt(t.count, t.away, f.reach) * cost[fineAt(t.away, f.fine)], 0);
-    assert(all <= most, `${all} of ${most}`);
-  }
-  deepEq(fitTrees(tiles.slice(0, 1), cost, 1200, 200_000), { fine: 1.4, reach: 1200 });
-  eq(seenAt(100, 1300, 1200), 0);
 });
 group('the ski and bike add-ons');
 test('their places are the small signs of all places, the one bike shop before the many cafés', () => {
