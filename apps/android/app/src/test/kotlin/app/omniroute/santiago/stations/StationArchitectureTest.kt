@@ -944,7 +944,8 @@ class StationArchitectureTest {
         val way =
             requireNotNull(
                 model.rules.route(
-                    Endpoint.Position(XY(-5.0, 18.0), 0.0),
+                    // (past lockers, tickets and toilets: only those within 35 m of the way have a name)
+                    Endpoint.Position(XY(83.0, 63.0), 0.0),
                     Endpoint.Stop(StopRef("8507000", "8")),
                     Prefs(day = "2026-12-17"),
                     laid = true,

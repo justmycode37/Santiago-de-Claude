@@ -438,7 +438,9 @@ class StationLabelPlacementTest {
                 firstPersonOffered = true,
             )
         state.key = "bern"
-        state.loaded = StationCatalog.Loaded(StationRouterTest.F, solid)
+        // (published stations have heights, and without them there is no walk)
+        val station = StationRouterTest.F.copy(heights = StationRouterTest.F.levels.heights()).open(solid)
+        state.loaded = StationCatalog.Loaded(station, solid)
         state.scene =
             StationScene(
                 MeshData.EMPTY,
