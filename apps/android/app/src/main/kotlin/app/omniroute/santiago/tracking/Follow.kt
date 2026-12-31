@@ -1090,7 +1090,8 @@ object Follow {
             val r = if (model.live(now) && !tracker.arrivedForGood) model.ownRide(own.key, here, gotOff, now) else null
             val leg = r?.let { journey.getLegs(it.index).ride }
             val trip = leg?.let { trips[it.key]?.trip }
-            val planFor = listOf(r?.index, leg, trip)
+            // (which vehicle runs is known only once the lists are read)
+            val planFor = listOf(r?.index, leg, trip, leg?.length)
             if (own.plan == null || planFor != ownPlanFor) {
                 ownPlanFor = planFor
                 own.follow(if (r == null || leg == null) null else model.ownPlan(r, leg, trip, decode))

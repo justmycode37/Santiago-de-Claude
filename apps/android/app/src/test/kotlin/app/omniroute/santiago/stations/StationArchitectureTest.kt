@@ -911,6 +911,29 @@ class StationArchitectureTest {
         }
     }
 
+    @Test
+    fun floorsAreCalledWhatTheSignsCallThem() {
+        val dir = stationsDir()
+        assumeTrue("stations3d not found", dir != null)
+        val model = StationScript.model(File(dir, "zurich.js").readText(), "zurich")
+        // Platform 31 is on −4 of the signs, which the survey calls −5.
+        val lowest = model.levels.single { it.name == "Löwenstrasse" }
+        assertEquals("−4 · Löwenstrasse", formatFloorSlabLabel(lowest, "en"))
+        assertEquals("−4 · Löwenstrasse", formatFloorChipLabel(lowest, "en"))
+        assertEquals("−4", model.levels.tag(lowest.id))
+        assertEquals("−1", model.levels.tag(-1.0))
+        fun stop(ref: String) = StationRouter.Endpoint.Stop(StationRouter.StopRef("8503000", ref))
+        val day = StationRouter.Prefs(day = StationRouterTest.DAY)
+        val route = requireNotNull(model.rules.route(stop("7"), stop("31"), day))
+        assertEquals("−4", routeFloorChanges(route).last().toLevelTag)
+        val rail = selectRailFloors(model.levels, route, focusLevel = null, indoorShown = null)
+        assertEquals("−4", rail.last().tag)
+        assertEquals("Level −4, Löwenstrasse", rail.last().displayName)
+        val last = route.steps.indexOfLast { it.toLevel == lowest.id && it.level != lowest.id }
+        val cue = requireNotNull(StationFirstPerson.cueAhead(route, route.dists[route.steps[last].from]))
+        assertEquals(-4.0, cue.toNumber, 0.0)
+    }
+
     /** Names, trains, coach doors and lift cabins come from the shared viewer; none of them may get lost on the way. */
     @Test
     fun allTheSharedViewerKnowsOfBernIsShown() {

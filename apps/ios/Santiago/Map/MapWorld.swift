@@ -8,11 +8,9 @@ protocol MapWorld: AnyObject {
     var identifier: String { get }
     /// What draws it, made anew for each style: the map puts it over its ground, lines and shapes, and under its names.
     func layer() -> MLNStyleLayer
-    /// What looks at the flat map's ground, made anew for each style: the map puts it right above the ground, under its shapes and names. nil: nothing does.
-    func ground() -> MLNStyleLayer?
     /// It is in the picture, all of it or half faded. (The flat map may go on under it: `MapHost.showsFlat` does not say so.)
     var isSeen: Bool { get }
-    /// The map has drawn a frame. - Parameter whole: all that belongs to it was there
+    /// The map has drawn a frame. - Parameter whole: all that belongs to it was there, the engine's ground and names too
     func drawn(whole: Bool)
     /// How high the ground is drawn at a place this moment; 0 on the flat map.
     func height(at c: CLLocationCoordinate2D) -> Double
@@ -114,9 +112,6 @@ extension MapWorld {
     }
     var isWhole: Bool { true }
     var isBare: Bool { false }
-    func ground() -> MLNStyleLayer? {
-        nil
-    }
     func drawn(whole: Bool) {}
     func laidOut(_ signs: [WorldSign], reserved: [CGRect]) {}
     func height(at c: CLLocationCoordinate2D) -> Double {

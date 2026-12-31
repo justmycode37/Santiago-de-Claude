@@ -8,9 +8,11 @@ import app.omniroute.santiago.map.Fleet
 import app.omniroute.santiago.map.FleetView
 import app.omniroute.santiago.map.OwnInTerrain
 import app.omniroute.santiago.map.OwnOnMap
+import app.omniroute.santiago.map.VehicleBodies
 import app.omniroute.santiago.map.VehicleKey
 import app.omniroute.santiago.map.VehicleMotion
 import app.omniroute.santiago.map.told
+import java.io.File
 import kante.v1.HopWay
 import kante.v1.Journey
 import kante.v1.Leg
@@ -338,6 +340,22 @@ class OwnVehicleTest {
         assertEquals("second", model(off = true).planned(from = 1))
         assertEquals("they sit in that one", "second", model(off = true).planned(key = "second|$day"))
         assertNull(model(off = true).planned(key = "first|$day"))
+    }
+
+    @Test
+    fun theRideIsAsLongAsItsVehicleIsDrawn() {
+        val root =
+            generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "data/vehicles3d").isDirectory }
+        val plain = VehicleBodies.forLine(tram).length
+        assertEquals(plain, plan!!.length, 0.0)
+        try {
+            VehicleBodies.learn { File(root, "data/vehicles3d/" + it.removePrefix("vehicles/")).inputStream() }
+            val drawn = VehicleBodies.of(vehicle("a", 1)).length
+            assertNotEquals("the operator's own is another one", plain, drawn, 0.1)
+            assertEquals(drawn, plan!!.length, 0.0)
+        } finally {
+            VehicleBodies.forgetForTests()
+        }
     }
 
     @Test

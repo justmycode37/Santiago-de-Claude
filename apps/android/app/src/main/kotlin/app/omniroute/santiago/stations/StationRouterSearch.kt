@@ -99,7 +99,7 @@ private fun JSONObject.route(model: Station3D.Model) =
         fromAt = getBoolean("fromAt"),
         toAt = getBoolean("toAt"),
         isLaid = getBoolean("laid"),
-        floors = model.levels.map { it.id },
+        floors = model.levels,
     )
 
 /** An opened station. Without its [id] it has no answers. */

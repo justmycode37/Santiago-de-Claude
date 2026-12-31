@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   StationRoute,
+  levelTag,
+  numberTag,
   openStation,
   placeWords,
   type StationRouteEndpoint,
@@ -1149,8 +1151,6 @@ export async function open(opts: SolidOptions) {
     o?: SolidLabelOptions,
   ) => SolidLabel;
   const kindName = (k: StationRouteStep['kind']) => KIND_NAME[k] || k;
-  const levelTag = (l: number) => (Math.round(l) > 0 ? '+' : Math.round(l) < 0 ? '−' : '') + Math.abs(Math.round(l));
-  const levelExact = (l: number) => ((r) => (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r))(Math.round(l * 10) / 10);
   const arrowOf = (s: StationRouteStep) =>
     s.dir === 'up'
       ? '↑'
@@ -1163,7 +1163,7 @@ export async function open(opts: SolidOptions) {
             : '';
   const levelName = (l: number) => {
     const lv = levelById.get(l) || levelById.get(Math.sign(l) * Math.round(Math.abs(l)));
-    return lv ? `${levelExact(lv.id)}${lv.name ? ' ' + lv.name : ''}` : levelExact(l);
+    return lv ? `${levelTag(levels, lv.id)}${lv.name ? ' ' + lv.name : ''}` : levelTag(levels, l);
   };
   const endWords = (): (string | { name: string })[] => {
     const s = route?.toStop;
@@ -1223,7 +1223,7 @@ export async function open(opts: SolidOptions) {
       for (const l of built?.labels ?? []) {
         const { kind, text, x, y, z, room } = l,
           o: SolidLabelOptions = { up: l.up, near: l.near || undefined, room: room ?? undefined };
-        if (kind === 'level') add(`${levelExact(l.level)}  ${text}`, x, y, z, 'sx-level', l.priority, o);
+        if (kind === 'level') add(`${levelTag(levels, l.level)}  ${text}`, x, y, z, 'sx-level', l.priority, o);
         else if (kind === 'platform') {
           const sel = signMatches(text, opts.platformRef);
           add(text, x, y, z, sel ? 'sx-plat sx-selected' : 'sx-plat', sel ? 95 : l.priority, o);
@@ -1253,7 +1253,7 @@ export async function open(opts: SolidOptions) {
         if (i === man || !markers[i].changes) return;
         const p = pts[s.from];
         add(
-          `${kindName(s.kind)} ${arrowOf(s)} ${levelExact(s.toLevel)}`,
+          `${kindName(s.kind)} ${arrowOf(s)} ${numberTag(markers[i].toNumber)}`,
           p[0],
           p[1],
           zOf(p[2]),
@@ -1944,7 +1944,7 @@ export async function open(opts: SolidOptions) {
   }
   function liftShow(st: StationRouteStep, now: number) {
     const arrow = arrowOf(st) || '↕',
-      lvText = levelTag(now);
+      lvText = levelTag(levels, now);
     const html =
       `<div class="sx-lift-car"><span class="sx-lift-arrow">${arrow}</span><span class="sx-lift-now">${escHtml(lvText)}</span>` +
       `<span class="sx-lift-to">Lift to <b>${escHtml(levelName(st.toLevel))}</b></span></div>`;

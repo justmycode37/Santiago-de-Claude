@@ -125,12 +125,8 @@ final class WorldRenderer {
         context = WorldContext(gpu: gpu, feed: feed)
         feed.arrived = { [weak self] in self?.wantsFrame() }
         WorldStages.reach("world made")
-        builds = [
-            Task { [weak self, context] in
-                await context.sight.build(); WorldStages.reach("sight built"); self?.wantsFrame()
-            },
-            Task { await build() }
-        ]
+        // (`context.sight` is not built: the flat map is the engine's, in a layer of its own, and what MapLibre has drawn by now is nothing)
+        builds = [Task { await build() }]
     }
 
     /// Begun behind another page they are not in a hurry, and all they begin is not either.
@@ -459,7 +455,6 @@ final class WorldRenderer {
            isBare { wait = 2; sight.end(); cover(false) }
         takesSight = asks && fades && sight.isPossible && !covers && wait == 0 && pictures != .all
         if pictures == .all, sight.view != nil { sight.end(); again = true }
-        if takesSight { takes() }
         sight.before(commands)
         // (also while the flat map waits for them: only what is copied is there, and without that the wait would always be the longest)
         for p in parts { p.before(commands, frame, context) }
@@ -540,8 +535,6 @@ final class WorldRenderer {
 
     /// The flat map's picture is wanted in this frame.
     private var takesSight = false { didSet { if oldValue, !takesSight { context.sight.rests() } } }
-    /// Called in each frame that is so.
-    var takes: () -> Void = {}
     /// There is one of all that is seen, and nobody holds the map: nothing grows under a finger.
     private var hasSight: Bool { fades && context.sight.counts > 0.5 && !(isTilted && isHeld()) }
     /// In the map's pass, above its ground and under its lines and names.
