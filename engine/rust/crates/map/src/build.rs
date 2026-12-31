@@ -58,10 +58,16 @@ pub enum What {
     Land,
     Houses,
 }
+impl What {
+    /// It is for a layer, and the same in every style.
+    pub fn is_of_layers(self) -> bool {
+        !matches!(self, Self::Ground | Self::Photo | Self::Land)
+    }
+}
 impl Built {
     /// It is for a layer, and the same in every style.
     pub fn is_of_layers(&self) -> bool {
-        matches!(self.raw, Some((What::Houses, _)))
+        self.raw.as_ref().is_some_and(|(what, _)| what.is_of_layers())
     }
 }
 impl From<u8> for What {
