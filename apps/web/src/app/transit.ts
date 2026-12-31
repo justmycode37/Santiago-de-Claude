@@ -51,8 +51,8 @@ export const transitTaps: Partial<Record<TransitKind, (hit: TransitHit) => void>
   },
 };
 
-const stops = { open: '', platform: '', hidden: [] as string[] };
-/** The open board's stop and platform, and the stops whose platforms stand open as a level of their station. */
+const stops = { open: '', platform: '' };
+/** The open board's stop and platform. */
 export const showStops = (now: Partial<typeof stops>) => transit('stops', Object.assign(stops, now));
 
 /** An end of the trip on the map, or a stop on its way. */

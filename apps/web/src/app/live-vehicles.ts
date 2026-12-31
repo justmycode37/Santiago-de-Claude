@@ -34,7 +34,7 @@ import {
   type LaidOnward,
 } from '../live.ts';
 import { DrawnLines, railBridges, RAIL_CLASSES, tileLines } from '../live-lines.ts';
-import { VehicleFleet, coverBox, lengthOf, makeOf, repaintDue, type Placed, type StoodCoach } from '../live.ts';
+import { VehicleFleet, coverBox, lengthOf, makeOf, repaintDue, type Placed } from '../live.ts';
 import { RoadsAhead } from '../roads.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { RAIL_MODES, RailLay } from './rail-lay.ts';
@@ -491,24 +491,18 @@ function paint() {
   }
   fleet.isRidden = (k) => k === ownKey() || !!trips?.has(k);
   const v3 = view3D(),
-    placed = moved(now, v3),
-    plane = v3 ? map.elevation : 0,
-    looked = lookedInto(placed, v3);
-  isChanging = placed.some((P, i) => P.row.change != null || !!looked?.[i]?.isComing);
+    placed = moved(now, v3);
+  isChanging = placed.some((P) => P.row.change != null);
   drawnAny = true;
-  const rows = placed.map((P, n) => {
-    const { k, row, make, cars, tunnel } = P,
-      seen = looked?.[n];
+  const rows = placed.map((P) => {
+    const { k, row, make, cars, tunnel } = P;
     drawnTrips.add(k);
     return {
       ...row,
       make,
       cars: cars?.map((pair) => pair.map(geographic)),
       seen: undefined,
-      tunnel: seen?.tunnel ?? tunnel,
-      heights: seen?.heights.map((pair) => pair.map((z) => z - plane)),
-      hidden: seen?.gone,
-      strength: row.strength * (seen?.badge ?? 1),
+      tunnel,
       platform: (focusKey ? focusKey === k : trips?.has(k)) ? platformOfVehicle(P) : undefined,
     };
   });
@@ -540,36 +534,6 @@ function paint() {
           old: old > VEH_DIM_MS ? old : 0,
         }
       : null;
-}
-/** What is seen of a vehicle while one looks at a level of a station: which of its parts are not there at all, how high the others are and which of them lie in the dark, how much of its badge is
- *  there, and whether it is on its way from one level to the other. */
-export type Looked = {
-  gone: boolean[];
-  heights: [number, number][];
-  tunnel: boolean[];
-  badge: number;
-  isComing: boolean;
-};
-type Look = {
-  isOpen: () => boolean;
-  into: (parts: StoodCoach[], tunnel: boolean[], zero: LngLat, key: string, isMarked: boolean) => Looked | null;
-};
-/** (levels/vehicles.ts) */
-let look: Look | null = null;
-export const looksInto = (how: Look) => void (look = how);
-/** What is seen of them while a level of a station is open; null: none is. */
-function lookedInto(placed: Placed<LiveVehicle>[], v3: View3D | null) {
-  if (!v3 || !look?.isOpen()) return null;
-  const zero = map.center,
-    zoom = map.zoom,
-    high = ({ at, cars, ends }: Placed<LiveVehicle>) =>
-      (cars ?? [[at, at] as [LngLat, LngLat]]).map((pair, i) =>
-        pair.map((p, j) => wayHeight(v3, p, ends?.[2 * i + j])),
-      ) as [number, number][],
-    stood = fleet.coaches(placed, { zero, zoom, scale: 1 / metresPerPixel(zero[1], zoom) }, placed.map(high));
-  return placed.map((P, i) =>
-    P.cars ? look!.into(stood[i], P.tunnel, zero, P.k, P.k === focusKey || P.k === openKey) : null,
-  );
 }
 export const vehicleUnder = (p: Pt) => vehList.length > 0 && vehicleAt(p) != null;
 function vehicleAt(p: Pt) {
