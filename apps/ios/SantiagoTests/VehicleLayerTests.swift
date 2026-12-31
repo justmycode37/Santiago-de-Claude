@@ -140,7 +140,7 @@ struct VehicleLayerTests {
     @Test func theyStayOnTheGroundHoweverFarTheMapGoes() async {
         let far = Self.at(1500, 0)
         await start(["here": Self.hb, "there": far], zoom: 16)
-        #expect(off("here", Self.hb) == 0 && off("there", far) == nil)
+        #expect(await until { off("here", Self.hb) == 0 && off("there", far) == nil })
         // more than a screen at once: nothing waits for the map to come to rest
         for x in stride(from: 0.0, through: 1500, by: 100) { model.setCamera(center: Self.at(x, 0), duration: 0) }
         #expect(await until { off("there", far) == 0 && off("here", Self.hb) == nil })

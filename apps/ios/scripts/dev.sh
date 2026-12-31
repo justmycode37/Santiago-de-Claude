@@ -44,7 +44,11 @@ import json, sys
 print([t["identifier"] for r in json.load(sys.stdin)["runtimes"] for t in r["supportedDeviceTypes"] if "iPhone" in t["identifier"]][0])')")
   echo "$id"
 }
-summary() { grep -E "error:|warning:|BUILD|TEST (SUCCEEDED|FAILED)|Executed|✘|failed on|Test Case.*failed" | grep -vE "appintentsmetadataprocessor|IDERunDestination|sandbox-exec" | sort -u | head -${1:-60}; }
+# (what failed comes first: the warnings of a whole build are more than are shown)
+summary() {
+  grep -E "error:|warning:|BUILD|TEST (SUCCEEDED|FAILED)|Executed|✘|failed on|Test Case.*failed" | grep -vE "appintentsmetadataprocessor|IDERunDestination|sandbox-exec" |
+    sort -u | awk '/warning:/ { w[++n] = $0; next } { print } END { for (i = 1; i <= n; i++) print w[i] }' | head -${1:-60}
+}
 in_slot() { # runs "$0 $@" with a free simulator in $SLOT
   local s n=0
   while :; do
