@@ -177,7 +177,7 @@ test('the release names them by content, and lists for the service worker what a
     pages = head.indexOf('id="lookPages"');
   assert(shell > 0 && shell < head.indexOf('<style>') && shell < rest && rest < pages, 'stylesheet order');
   assert(!/<link\b[^>]*href="look-(shell|pages)-/.test(head), 'the switch controls the look styles');
-  for (const part of ['frame', 'map13', 'model-layer'])
+  for (const part of ['frame', 'map13'])
     assert(
       listed.some((f) => f.startsWith(`chunks/${part}-`)),
       part,

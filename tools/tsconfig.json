@@ -3,5 +3,5 @@
   // The few that import a module of the page that uses the DOM are checked with tsconfig.page.json.
   "extends": "../apps/web/scripts/tsconfig.json",
   "include": [".", "../apps/web/src/types/data.d.ts"],
-  "exclude": ["models-look", "sim_indoorloc.cts"]
+  "exclude": ["sim_indoorloc.cts"]
 }

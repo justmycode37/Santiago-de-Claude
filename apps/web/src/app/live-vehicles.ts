@@ -629,13 +629,6 @@ export function start() {
       Object.entries(fleet.shown()).map(([k, s]) => [k, [s.seq, s.stands ? 1 : s.f] as [number, number]]),
     );
   fleet.makes = (v, at) => (is3dWanted() ? fleetNow() : null)?.make(v.line, at, vehKey(v)) ?? makeOf(v.line);
-  if (look13)
-    when3dWanted(
-      () =>
-        void load(import.meta.url, () => import('./model-layer.ts'))
-          .then((layer) => layer.start())
-          .catch((e: unknown) => console.warn(e)),
-    );
   platformsReady.then(() => {
     boardingPointsReady = true;
   });

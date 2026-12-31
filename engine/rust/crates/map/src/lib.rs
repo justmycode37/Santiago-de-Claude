@@ -12,6 +12,7 @@ mod hill;
 mod host;
 mod houses;
 mod land;
+mod landmarks;
 pub mod layers;
 mod letters;
 mod look;
