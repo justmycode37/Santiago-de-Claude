@@ -75,7 +75,7 @@ The shader of a solid thing asks with `if (isOut(p)) discard;` ([`world.slang`](
 
 ### How high a way lies
 
-`eye.way(place, toward, goes)` says how high one is who goes along there (a layer has the `Eye` in `World` and `Frame`), in metres above the sea and as it is drawn: on the floor of a short tunnel or an underpass, on a deck, or on the land. What only crosses is another way, so it needs to know where one goes. `eye.rail(…)` is the same for what goes on rails and may be deep in a tunnel ([`crates/tunnel`](../engine/rust/crates/tunnel/src/lib.rs)). `eye.along(line, step, goes)` is the same for a whole line: a bus is in a long tunnel only if it goes in at one mouth and comes out of the other.
+`eye.way(place, toward, goes)` says how high one is who goes along there (a layer has the `Eye` in `World` and `Frame`), in metres above the sea and as it is drawn: on the floor of a short tunnel or an underpass, on a deck, or on the land. What only crosses is another way, so it needs to know where one goes. `eye.rail(…)` is the same for what goes on rails and may be deep in a tunnel ([`crates/tunnel`](../engine/rust/crates/tunnel/src/lib.rs)). `eye.along(line, step, goes)` is the same for a whole line: a bus is in a long tunnel only if it goes in at one mouth and comes out of the other. The bodies of vehicles and the journey's lines ask for it, so a train and its line go over the same bridge.
 
 [`ways.rs`](../engine/rust/crates/map/src/ways.rs) has the bridges and tunnels for that, by regions of 27 km round what is in sight, from `app:map/bridges.bin` and `app:map/tunnels.bin`. [`crates/works`](../engine/rust/crates/works/src/lib.rs) reads those files and makes the triangles.
 
