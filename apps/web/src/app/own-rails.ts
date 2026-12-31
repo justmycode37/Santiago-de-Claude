@@ -1,13 +1,12 @@
-// The tracks for the vehicle they sit in (own.ts), from the lines worker (rail-desk.ts). It takes them for the whole country at once and by nothing but that they go in some vehicle:
+// The tracks for the vehicle they sit in (own.ts), from the lines worker (rail-desk.ts). It takes them for the whole country at once, and only once they are found to be in a train, tram or funicular:
 // the tiles of the map are for places that somebody looks at, and would tell the server where they are. Without them its way is as the server sent it.
-import type { Hop } from '../own-wire.ts';
+import type { Hop, Trip } from '../own-wire.ts';
 import { rulesUrl } from '../rules.ts';
 import { modeWord } from '../kante-api.ts';
 import { RAIL_MODES } from '../track-net.ts';
 import { askedOnceMore, isDue, tried, type Try } from './rail-lay.ts';
 import type { RailAnswer, RailAsk } from './rail-desk.ts';
 
-export type OwnRide = [id: string, hop: Hop];
 export type OwnRailsHost = {
   post(m: RailAsk): void;
   /** Whether there is a worker, and so much may be loaded now. */
@@ -32,12 +31,13 @@ export class OwnRails {
     this.host = host;
   }
 
-  /** The hops with their tracks, or null for as they are; no promise: nobody knows of any. `isGoing`: they go in some vehicle, which is when the tracks are worth loading. */
-  lay(rides: OwnRide[], linked: boolean, isGoing: boolean): Promise<Hop[] | null> | null {
+  /** The hops with their tracks, or null for as they are; no promise: nobody knows of any. `mine`: the vehicle they are found to sit in. Only for one on rails are the tracks loaded, and not for whoever drives beside a railway. */
+  lay(rides: Trip[], linked: boolean, mine: string | null): Promise<Hop[] | null> | null {
     const { host } = this;
-    if (!rides.some(([, hop]) => RAILS.has(hop.mode))) return null;
+    const onRails = rides.filter(({ hop }) => RAILS.has(hop.mode));
+    if (!onRails.length) return null;
     if (this.all?.state !== 'there') {
-      if (isGoing && isDue(this.all, host.now()) && host.mayLoad()) {
+      if (onRails.some(({ id }) => id === mine) && isDue(this.all, host.now()) && host.mayLoad()) {
         this.all = askedOnceMore(this.all);
         host.post({ type: 'railAll', dirUrl: host.dirUrl(), rules: rulesUrl() });
       }

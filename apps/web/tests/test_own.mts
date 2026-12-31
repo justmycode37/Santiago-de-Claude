@@ -279,8 +279,8 @@ test('off on foot at a stop before theirs: the followed journey is told so', () 
 
 group('On the tracks that were measured');
 /** The worker's answer: the tracks lie so many metres to the north of the line. */
-const north = (rides: [string, wire.Hop][], metres: number): wire.Hop[] =>
-  rides.map(([, h]) => {
+const north = (rides: wire.Trip[], metres: number): wire.Hop[] =>
+  rides.map(({ hop: h }) => {
     const pts = decodePath(h.way.path, 5).map((p) => [p[0], p[1] + metres / 111320]);
     const survey = {
       ...{ points: encodePath(pts), cum: null, rope: null, tail: null, lead: null, before: null, after: 60 },
@@ -289,17 +289,17 @@ const north = (rides: [string, wire.Hop][], metres: number): wire.Hop[] =>
     return { ...h, way: { ...h.way, survey } };
   });
 const settled = () => new Promise((done) => setImmediate(done));
-await testAsync('they are asked for once it goes, and then it is measured and drawn on them', async () => {
+await testAsync('they are asked for once they are in it, and then it is measured and drawn on them', async () => {
   const o = own(),
-    asked: [boolean, boolean][] = [];
+    asked: [boolean, string | null][] = [];
   let there = false;
-  o.tracks = (rides: [string, wire.Hop][], linked: boolean, isGoing: boolean) => (
-    asked.push([linked, isGoing]), there ? Promise.resolve(north(rides, 6)) : null
+  o.tracks = (rides: wire.Trip[], linked: boolean, mine: string | null) => (
+    asked.push([linked, mine]), there ? Promise.resolve(north(rides, 6)) : null
   );
   o.follow(o.planOf(ride(), 0, trip(), 40));
-  eq(asked, [[true, false]], 'a ride of the journey, and they do not go yet');
+  eq(asked, [[true, null]], 'a ride of the journey, and they are not in it yet');
   go(o, 40);
-  eq(asked.at(-1), [true, true], 'that is worth loading them for');
+  eq(asked.at(-1), [true, `a|${DAY}`], 'that is worth loading them for');
   const lat = () => (o.show()!.at[0] - ZERO[1]) * 111320;
   near(lat(), 0, 0.1);
   there = true;
@@ -336,8 +336,8 @@ await testAsync('an answer that comes too late counts no more, and without one i
       },
       () => ({ engine: 4600, device: 1000 }),
     );
-  let rides: [string, wire.Hop][] = [];
-  o.tracks = (asked: [string, wire.Hop][]) => ((rides = asked), new Promise((done) => waits.push(done)));
+  let rides: wire.Trip[] = [];
+  o.tracks = (asked: wire.Trip[]) => ((rides = asked), new Promise((done) => waits.push(done)));
   const one = o.planOf(ride(), 0, trip(), 40);
   o.follow(one);
   o.follow(one);
