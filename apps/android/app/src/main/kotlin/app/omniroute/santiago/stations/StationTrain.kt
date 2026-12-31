@@ -74,6 +74,8 @@ object StationTrain {
 
     /** A train as the formation service knows it, where you get on or, [arriving], off. */
     data class Service(
+        /** The first leg of its ride in the journey. */
+        val leg: Int,
         val operator: String?,
         val serviceDate: String,
         val number: String?,
@@ -94,6 +96,8 @@ object StationTrain {
         /** The platform's track is narrow gauge (single-deck regional profile and metre-gauge bogies). */
         val narrow: Boolean = false,
         val kind: String = "train",
+        /** The door to board by, chosen for the whole ride ([Plan]). */
+        val door: Door? = null,
     ) {
         /** The middle of the recommended coaches' stretch, or null when none is recommended or placed. */
         val recommendedMid: XY?
@@ -105,6 +109,23 @@ object StationTrain {
                 return XY((a.a.x + b.b.x) / 2, (a.a.y + b.b.y) / 2)
             }
     }
+
+    /** What the rules say of a train of your ride where you get on or off (ways/ride.rs). */
+    data class Plan(
+        /** Your coach by its place in the train, and its door. None: there is no coach to suggest. */
+        val end: End?,
+        /**
+         * No coach is known to be right, and it is only the nearest door: of its coaches ("formation"), over the
+         * timetable's "sectors", or where the way reaches the platform ("arrival").
+         */
+        val nearest: String? = null,
+        /** How the train was laid for the nearest door, where its coaches are not known. */
+        val lay: Lay? = null,
+    ) {
+        data class End(val index: Int, val door: Door?)
+    }
+
+    data class Lay(val sectors: List<String>, val around: XY? = null, val maxLen: Double? = null)
 
     /** A usual coach (IC2000 26.8 m, EW IV 26.4 m). */
     const val COACH_M = 26.5
@@ -127,6 +148,20 @@ object StationTrain {
     private fun <T> JSONObject.each(field: String, read: JSONObject.() -> T) =
         getJSONArray(field).let { list -> List(list.length()) { list.getJSONObject(it).read() } }
 
+    private fun JSONObject.door() = Door(xy("xy"), xy("inside"), text("sector"))
+
+    private fun List<Double>.xy() = XY(this[0], this[1])
+
+    /** What a [plan] says of [end], where you get on or off. */
+    internal fun plan(plan: StationWire.Plan, end: StationWire.At?) =
+        Plan(
+            end?.let { at ->
+                Plan.End(at.idx.toInt(), at.door?.let { Door(it.xy.xy(), it.inside.xy(), it.sector) })
+            },
+            plan.nearest?.wire,
+            plan.lay?.let { Lay(it.sectors, it.around?.xy(), it.maxLen) },
+        )
+
     /** The rules' answer with your coaches in it, on a floor that can be chosen. */
     private fun JSONObject.placed(model: Station3D.Model, coaches: List<Coach>?): Layout {
         val kind = getString("kind")
@@ -147,7 +182,7 @@ object StationTrain {
                     xy("b"),
                     getBoolean("cabA"),
                     getBoolean("cabB"),
-                    each("doors") { Door(xy("xy"), xy("inside"), if (isNull("sector")) null else getString("sector")) },
+                    each("doors") { door() },
                 )
             },
             xy("side"),
@@ -165,6 +200,8 @@ object StationTrain {
         coaches: List<Coach>?,
         sectors: List<String>,
         approx: Boolean = false,
+        around: XY? = null,
+        maxLen: Double? = null,
     ): Layout? {
         val list = coaches?.array { c ->
             JSONObject()
@@ -175,7 +212,23 @@ object StationTrain {
         }
         val train =
             JSONObject().put("ref", ref).put("coaches", list).put("sectors", JSONArray(sectors)).put("approx", approx)
+        train.put("around", around?.json()).put("maxLen", maxLen)
         return model.rules.vehicles("train", train).firstOrNull()?.placed(model, coaches)
+    }
+
+    /** Your train where the [plan] has it, else by its [coaches] and [sectors]. */
+    fun boarded(
+        model: Station3D.Model,
+        ref: String,
+        coaches: List<Coach>,
+        sectors: List<String>,
+        plan: Plan?,
+    ): Layout? {
+        val lay = plan?.lay
+        val train =
+            if (lay == null) layout(model, ref, coaches, sectors)
+            else layout(model, ref, null, lay.sectors, around = lay.around, maxLen = lay.maxLen)
+        return train?.copy(door = plan?.end?.door)
     }
 
     private fun atStop(model: Station3D.Model, r: Ride): Layout? {
@@ -221,13 +274,17 @@ object StationTrain {
         return out + usual.map { it.placed(model, null) }
     }
 
-    /** The doors to board by: those of the recommended coaches, where the train's place is known. */
+    /**
+     * The doors to board by, where the train's place is known: the one chosen for the whole ride, else those of the
+     * recommended coaches.
+     */
     fun boardingDoors(t: Layout?): List<Door> =
-        t?.takeUnless { it.offTrack }
-            ?.cars
-            ?.filter { it.coach?.recommended == true && !it.coach.closed }
-            ?.flatMap { it.doors }
-            .orEmpty()
+        t?.door?.let(::listOf)
+            ?: t?.takeUnless { it.offTrack }
+                ?.cars
+                ?.filter { it.coach?.recommended == true && !it.coach.closed }
+                ?.flatMap { it.doors }
+                .orEmpty()
 
     /**
      * The door the way ends at: the nearest one of the chosen coach, else of those to board. None where the way does
@@ -239,10 +296,8 @@ object StationTrain {
         val open = t.cars.filter { it.coach?.closed == false }
         val mine =
             if (selected != null) open.filter { it.index == selected } else open.filter { it.coach!!.recommended }
-        return mine
-            .flatMap { it.doors }
-            .minByOrNull { (it.spot - end).length }
-            ?.takeIf { (it.spot - end).length < 12.0 }
+        val doors = if (selected == null && t.door != null) listOf(t.door) else mine.flatMap { it.doors }
+        return doors.minByOrNull { (it.spot - end).length }?.takeIf { (it.spot - end).length < 12.0 }
     }
 
     /**

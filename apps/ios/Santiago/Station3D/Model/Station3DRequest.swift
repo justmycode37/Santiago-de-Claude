@@ -78,6 +78,17 @@ nonisolated struct Station3DPoint: Hashable, Sendable {
         if let entrance { return .entrance(entrance) }
         return .position(xy ?? .zero, level: level)
     }
+
+    /// The same for a question of the typed client.
+    func place(in model: Station3D.Model) -> StationWire.Place {
+        let xy = coordinate.map(model.toLocal).map { [$0.x, $0.y] }
+        let uic = uic.flatMap(Station3DCatalog.uic(of:)) ?? uic
+        return .init(
+            entrance: entrance, level: level, number: number,
+            stop: ref.map { .init(at: isSpot ? xy : nil, ref: $0, sector: sector, uic: uic) },
+            tolerance: tolerance, uic: tolerance == nil ? nil : uic, xy: xy
+        )
+    }
 }
 
 /// What the journey screens hand the 3D station view: the station, the walk's two ends (both optional) and the trains.
@@ -118,26 +129,5 @@ nonisolated struct Station3DRequest: Hashable, Sendable, Identifiable {
         self.stationID = stationID; self.title = title; self.from = from; self.to = to; self.board = board; self
             .alight = alight
         self.walk = walk; self.walkFrom = walkFrom; self.explore = explore; self.day = day; self.step = step
-    }
-
-    /// Where the walk comes to the platform it leads to, however far along that the train stands: the door nearest to it is looked for from there.
-    func platformEnd(in model: Station3D.Model, prefs: StationRouter.Prefs) -> Station3D.XY? {
-        guard let from, let to else { return nil }
-        return StationRouter.route(
-            model,
-            from: from.endpoint(in: model),
-            to: to.anywhere.endpoint(in: model),
-            prefs: prefs,
-            isDrawn: false
-        )?.points.last?.xy
-    }
-}
-
-/// The same, worked out once for each way of walking: also where there is no way, and for all who ask meanwhile.
-nonisolated struct PlatformEnds: Sendable {
-    private let found = AnswerCache<Station3D.XY?>(limit: 4)
-
-    func end(_ prefs: StationRouter.Prefs, look: @escaping @Sendable () async -> Station3D.XY?) async -> Station3D.XY? {
-        await found.value("\(prefs.hashValue)", keep: { _ in .infinity }, make: look)
     }
 }

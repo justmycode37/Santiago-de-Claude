@@ -279,19 +279,84 @@ final class Station3DParityTests: XCTestCase {
             let both = c["chain"] as! [Any]
             check(await planner.plan(one, s), both[0], what + " first of two")
             check(await planner.plan(two, s), both[1], what + " second of two")
-            let m = try Self.model(keys[0]),
-                names = Array(Set(m.sectors.filter { $0.ref == refs[0] }.map(\.name))).sorted()
-            check(
-                await planner.nearestDoor(solo, s, sectors: Array(names.prefix(2)), around: nil),
-                c["near"],
-                what + " by sectors"
-            )
-            check(
-                await planner.nearestDoor(solo, s, sectors: [], around: xy(c["at"])),
-                c["arrival"],
-                what + " by arrival"
-            )
+            let names = Array(Set(try Self.model(keys[0]).sectors.filter { $0.ref == refs[0] }.map(\.name))).sorted()
+            let unknown = CoachPlanner(formation: { _ in .init(formation: nil) }, loadModel: { try? Self.model($0) })
+            solo.board.sectors = names.prefix(2).joined(separator: ",")
+            check(await unknown.plan(solo, s), c["near"], what + " by sectors")
+            solo.id += "a"
+            solo.board.sectors = ""
+            check(await unknown.plan(solo, s), c["arrival"], what + " by arrival")
         }
+    }
+
+    /// The rides that all three apps are tested with.
+    func testTheRidesOfAllApps() async throws {
+        let file = try RepoFiles.data("shared/fixtures/coach-plans.json")
+        let all = try XCTUnwrap(try JSONSerialization.jsonObject(with: file) as? JSON)
+        let trains = all["trains"] as! [String: JSON]
+        for c in all["cases"] as! [JSON] {
+            let name = c["name"] as! String, rides = c["rides"] as! [JSON], isPublic = c["public"] as! Bool
+            let forms = rides.map { ($0["train"] as? String).map { sharedFormation(trains[$0]!) } }
+            // (as the store: nothing is asked for a private trip)
+            let planner = CoachPlanner(
+                formation: { t in .init(formation: t.fromPublicPlan ? forms[Int(t.number)! - 1] : nil) },
+                loadModel: { try? Self.model($0) }
+            )
+            var row = rides.enumerated().map { i, r in
+                StationTrain(
+                    id: "\(name) \(i)", mode: .train, role: .board, board: sharedEnd(r["board"] as! JSON),
+                    alight: sharedEnd(r["alight"] as! JSON), fromPublicPlan: isPublic, number: "\(i + 1)",
+                    operatorName: "SBB", day: all["day"] as! String
+                )
+            }
+            let chain = row
+            for i in row.indices { row[i].chain = chain }
+            let settings = CoachPlanner.Settings(
+                travelClass: c["class"] as! Int,
+                prefs: .init(wheelchair: c["wheelchair"] as! Bool, day: all["day"] as? String)
+            )
+            for (i, want) in (c["plans"] as! [JSON]).enumerated() {
+                let on = await planner.plan(row[i], settings)
+                let off = await planner.plan(row[i].with(role: .alight), settings)
+                for (plan, end, key) in [(on, on?.board, "board"), (off, off?.alight, "alight")] {
+                    let what = "\(name), train \(i + 1), \(key)", w = want[key] as? JSON
+                    XCTAssertEqual(end?.idx, w?["idx"] as? Int, what)
+                    XCTAssertEqual(end?.seconds, w?["seconds"] as? Int, what)
+                    XCTAssertEqual(end?.door?.sector, w?["sector"] as? String, what)
+                    guard w != nil else { continue }
+                    XCTAssertEqual(plan?.coachID, w?["coach"] as? String, what)
+                    XCTAssertEqual(plan?.nearest?.rawValue, w?["nearest"] as? String, what)
+                }
+            }
+        }
+    }
+
+    private func sharedEnd(_ d: JSON) -> StationTrain.End {
+        var walk: Station3DPoint?
+        if let w = d["walk"] as? JSON {
+            if let at = w["position"] as? [Double] { walk = .coordinate(latitude: at[0], longitude: at[1]) }
+            else { walk = .platform(uic: w["uic"] as? String, ref: w["ref"] as! String) }
+        }
+        return .init(uic: d["uic"] as! String, ref: d["ref"] as! String, sectors: d["sectors"] as! String,
+                     key: d["station"] as? String, walk: walk)
+    }
+
+    private func sharedFormation(_ train: JSON) -> Kante_V1_Formation {
+        var f = Kante_V1_Formation()
+        let stops = train["stops"] as! [String]
+        f.vehicles = (train["vehicles"] as! [JSON]).enumerated().map { i, d in
+            var v = Kante_V1_FormationVehicle()
+            v.position = UInt32(i + 1); v.number = UInt32(i + 1); v.evn = d["evn"] as! String
+            v.lengthM = Float(number(d["length"])!)
+            v.seatsFirst = UInt32(d["first"] as! Int); v.seatsSecond = UInt32(d["second"] as! Int)
+            v.stops = zip(stops, d["sectors"] as! [String]).map { uic, sectors in
+                var a = Kante_V1_FormationVehicleAt()
+                a.uic = uic; a.sectors = sectors
+                return a
+            }
+            return v
+        }
+        return f
     }
 
     // MARK: - Layouts

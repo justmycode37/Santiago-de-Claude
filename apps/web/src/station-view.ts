@@ -29,7 +29,6 @@ import {
 import type { SolidChange, SolidOptions, SolidUserState, SolidView } from './station3d-solid.ts';
 import {
   planCoach,
-  planNearestDoor,
   sameBerth,
   type CoachPlan,
   type CoachPlanContext,
@@ -61,7 +60,6 @@ type TrainState = {
   target: number[];
   plan: CoachPlan | null;
   planned: boolean;
-  nearestWhy?: CoachPlan['missing'];
   hidden: boolean;
 };
 const RECENT_MS = 60e3,
@@ -306,8 +304,7 @@ let picked: { label: string; name: boolean } | null = null,
 let focusNext: string | null = null,
   trainStates: TrainState[] = [],
   aimedKey = '',
-  classNow: 1 | 2 = 2,
-  arrivalAt: XY | null = null;
+  classNow: 1 | 2 = 2;
 const prefs = () => cur?.opts.prefs || null,
   roleEnd = (p: CoachPlan | null, role: 'board' | 'alight') => p && (role === 'board' ? p.board : p.alight);
 const clearClasses = () => ui?.root.classList.remove('stv-busy', 'stv-stepping', 'stv-floors-tight');
@@ -1235,7 +1232,6 @@ const planCtx = (): CoachPlanContext => ({
   cls: classNow,
   prefs: prefs(),
   loadModel: (key) => (view?.model.key === key ? Promise.resolve(view.model) : Station3D.loadData(key)),
-  router: () => StationRoute,
 });
 const vehicleTitle = (t: Station3DTrain) =>
   `${t.mode === 'tram' ? 'Tram' : t.mode === 'bus' ? 'Bus' : ''} ${t.line || t.category}`.trim();
@@ -1244,12 +1240,6 @@ const isStale = (id: number, v: SolidView, st: TrainState, ask?: number) =>
 function startTrains(v: SolidView, opts: Station3DOpenOptions, id: number) {
   [classNow, aimedKey] = [CLASS_KEY.get(), ''];
   classSeq++;
-  // (the nearest door is looked for where the walk comes to the platform, not where the train's middle is: that is further along, past doors)
-  const spot = !!opts.to?.stop && !!opts.to.spot,
-    way = spot
-      ? StationRoute.route(v.model, opts.from!, { ...opts.to!, spot: false } as Station3DEndpoint, prefs())
-      : v.route;
-  arrivalAt = way?.points.length ? [way.points.at(-1)![0], way.points.at(-1)![1]] : null;
   trainStates = [opts.alight, opts.board]
     .filter((t): t is Station3DTrain => !!t)
     .map((train) => ({
@@ -1272,30 +1262,17 @@ function startTrains(v: SolidView, opts: Station3DOpenOptions, id: number) {
       loadTrain(st.train, KANTE).then((shown) => {
         if (isStale(id, v, st)) return;
         st.shown = shown;
-        if (!nearestDoor(v, st, id)) applyTrains();
+        applyTrains();
       });
       choose(v, st, id);
     }
-}
-function nearestDoor(v: SolidView, st: TrainState, id: number): boolean {
-  const t = st.train,
-    p = st.plan;
-  if (t.mode !== 'train' || t.role !== 'board' || !st.shown || !st.planned || (p?.board?.door && !p.nearest))
-    return false;
-  const ask = classSeq;
-  planNearestDoor(t, planCtx(), st.shown.sectors, arrivalAt, st.shown.coaches, p ? p.missing : null).then((np) => {
-    if (isStale(id, v, st, ask)) return;
-    if (np) [st.nearestWhy, st.plan] = [p ? p.missing : null, np];
-    applyTrains();
-  });
-  return true;
 }
 function choose(v: SolidView, st: TrainState, id: number) {
   const ask = classSeq;
   planCoach(st.train, planCtx()).then((plan) => {
     if (isStale(id, v, st, ask)) return;
-    [st.plan, st.planned, st.nearestWhy] = [plan, true, undefined];
-    if (!nearestDoor(v, st, id)) applyTrains();
+    [st.plan, st.planned] = [plan, true];
+    applyTrains();
   });
 }
 function draw(v: SolidView, st: TrainState) {
@@ -1314,7 +1291,7 @@ function draw(v: SolidView, st: TrainState) {
     coaches: lay ? null : s?.coaches || null,
     sectors: lay ? lay.sectors : s ? s.sectors : sectorList(t.sectors),
     around: lay ? lay.around : null,
-    maxLen: lay ? lay.maxLen : undefined,
+    maxLen: lay?.maxLen ?? undefined,
     nearest: !!p?.nearest,
     target: st.target,
     sector: door?.sector || null,
@@ -1574,7 +1551,7 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
     );
     const also =
         p.nearest === 'arrival' ? ' Where on the platform it stops isn’t known either: check the display.' : '',
-      wp = whyParts(st.nearestWhy, true);
+      wp = whyParts(p.missing, true);
     const band =
       k === '1st'
         ? 'First class coaches have a yellow band and a 1 by the doors.'

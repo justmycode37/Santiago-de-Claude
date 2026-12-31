@@ -2,8 +2,10 @@ package app.omniroute.santiago.board
 
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.StationWire
 import kante.v1.Formation
 import kante.v1.FormationRequest
+import kante.v1.FormationVehicle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.json.JSONArray
@@ -81,46 +83,50 @@ private fun JSONArray.strings(): List<String> = List(length()) { getString(it) }
 internal fun sectorList(raw: String?): List<String> =
     (formationRule("sectors", raw.orEmpty()) as? JSONArray)?.strings().orEmpty()
 
-private fun Formation.json(): JSONObject {
-    val stops = stopsList.map { stop ->
-        val goals =
-            stop.goalsList.map { goal ->
-                JSONObject()
-                    .put("fromPosition", goal.fromPosition)
-                    .put("toPosition", goal.toPosition)
-                    .put("destination", goal.destination)
-            }
-        JSONObject().put("uic", stop.uic).put("goals", JSONArray(goals))
-    }
-    val vehicles = vehiclesList.map { v ->
-        val calls = v.stopsList.map { JSONObject().put("uic", it.uic).put("sectors", it.sectors) }
-        JSONObject()
-            .put("position", v.position.toUInt().toLong())
-            .put("number", v.number.toUInt().toLong())
-            .put("typeCode", v.typeCode)
-            .put("evn", v.evn)
-            .put("stops", JSONArray(calls))
-            .put("fromUic", v.fromUic)
-            .put("toUic", v.toUic)
-            .put("lengthM", v.lengthM.takeIf { it.isFinite() })
-            .put("seatsFirst", v.seatsFirst.toUInt().toLong())
-            .put("seatsSecond", v.seatsSecond.toUInt().toLong())
-            .put("restaurantPlaces", v.restaurantPlaces.toUInt().toLong())
-            .put("beds", v.beds.toUInt().toLong())
-            .put("bikePlatform", v.bikePlatform)
-            .put("bikeHooks", v.bikeHooks.toUInt().toLong())
-            .put("lowFloor", v.lowFloor)
-            .put("closed", v.closed)
-            .put("status", v.status)
-            .put("wheelchairSpaces", v.wheelchairSpaces.toUInt().toLong())
-            .put("wheelchair", v.wheelchair)
-            .put("bike", v.bike)
-            .put("stroller", v.stroller)
-            .put("family", v.family)
-            .put("business", v.business)
-            .put("shortKind", v.shortKind)
-    }
-    return JSONObject().put("stops", JSONArray(stops)).put("vehicles", JSONArray(vehicles))
+/** As the rules take it. */
+internal fun Formation.wire() =
+    StationWire.Formation(
+        stops =
+            stopsList.map { stop ->
+                StationWire.Stop(
+                    uic = stop.uic,
+                    goals =
+                        stop.goalsList.map {
+                            StationWire.Goal(it.destination, it.fromPosition.toLong(), it.toPosition.toLong())
+                        },
+                )
+            },
+        vehicles = vehiclesList.map { it.wire() },
+    )
+
+private fun FormationVehicle.wire(): StationWire.Vehicle {
+    fun count(n: Int) = n.toUInt().toLong()
+    return StationWire.Vehicle(
+        position = count(position),
+        number = count(number),
+        typeCode = typeCode,
+        evn = evn,
+        stops = stopsList.map { StationWire.Stop(uic = it.uic, sectors = it.sectors) },
+        fromUic = fromUic,
+        toUic = toUic,
+        lengthM = lengthM.takeIf { it.isFinite() }?.toDouble(),
+        seatsFirst = count(seatsFirst),
+        seatsSecond = count(seatsSecond),
+        restaurantPlaces = count(restaurantPlaces),
+        beds = count(beds),
+        bikePlatform = bikePlatform,
+        bikeHooks = count(bikeHooks),
+        lowFloor = lowFloor,
+        closed = closed,
+        status = status,
+        wheelchairSpaces = count(wheelchairSpaces),
+        wheelchair = wheelchair,
+        bike = bike,
+        stroller = stroller,
+        family = family,
+        business = business,
+        shortKind = shortKind,
+    )
 }
 
 private fun JSONObject.coach() =
@@ -167,7 +173,7 @@ internal fun extractStopFormation(
         if (formation != null && !uic.isNullOrBlank()) {
             val query =
                 JSONObject().put("uic", uic).put("toUic", toUic).put("arriving", arriving).put("section", section)
-            query.put("formation", formation.json())
+            query.put("formation", formation.wire().write())
             formationRule("at", query) as? JSONObject
         } else null
     if (at == null) {

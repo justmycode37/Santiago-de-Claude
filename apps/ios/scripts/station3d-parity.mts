@@ -11,7 +11,7 @@ import { FormationSchema } from '../../web/src/gen/kante/v1/engine_pb.js';
 import { INDOORLOC } from '../../web/src/indoorloc.ts';
 import { SIGNLOC } from '../../web/src/signloc.ts';
 import { StationRoute as SR, loadRailLayout, stationJourneyRoute } from '../../web/src/station-route.ts';
-import { doorsOf, layoutAtStop, layoutTrain, planCoach, planNearestDoor } from '../../web/src/train-layout.ts';
+import { doorsOf, layoutAtStop, layoutTrain, planCoach } from '../../web/src/train-layout.ts';
 
 import { loadRules } from '../../web/src/rules.ts';
 import { withRules } from '../../web/tests/test-util.mts';
@@ -200,7 +200,7 @@ const end = (key: string, ref: string, walk: any) => ({
 const endPlan = (e: any) => e && { idx: e.idx, s: e.seconds, at: e.door ? r2(e.door.s) : null };
 const said = (p: any) =>
   p && {
-    coach: p.coachId,
+    coach: p.coach,
     missing: p.missing,
     weighed: p.weighed,
     nearest: p.nearest ?? null,
@@ -256,19 +256,19 @@ for (let i = 0; i < (PER > 5 ? 30 : 8); i++) {
   const ask: any = {
     cls,
     prefs,
-    router: () => SR,
     loadModel: async (k: string) => model(k),
     engine: { base: 'x', formation: async (_e: string, _d: string, t: string) => vehicles(trains[Number(t[0]) - 1]) },
   };
   const solo = await planCoach({ ...one, id: one.id + 's' }, ask),
     chain = [one, two];
   const both = await Promise.all(chain.map((t) => planCoach({ ...t, chain }, ask)));
-  // (a train nobody can reach has a plan that says so; without any plan its coaches were never looked at)
-  if (![solo, ...both].every(Boolean)) throw new Error(`Ride ${i}: no plan, was its formation refused?`);
-  const near = await planNearestDoor({ ...one, id: one.id + 'n' }, ask, names(a.m, refs[0]).slice(0, 2), null),
-    arrival = SR.route(a.m, wayIn as any, { stop: { uic: UIC[a.k], ref: refs[0] } }, prefs)?.points.at(-1);
-  const at = arrival && xy(arrival),
-    byArrival = await planNearestDoor({ ...one, id: one.id + 'a' }, ask, [], (at ?? null) as any);
+  // (a train nobody can reach has a plan that says so; one laid without its coaches had its formation refused)
+  if (![solo, ...both].every((p) => p && !p.lay)) throw new Error(`Ride ${i}: no plan, was its formation refused?`);
+  // (without its formation: the nearest door, by the sectors of the timetable or where the way reaches the platform)
+  const unknown = (id: string, sectors: string[]) =>
+    planCoach({ ...one, id: one.id + id, publicTrip: false, board: { ...one.board, sectors: sectors.join() } }, ask);
+  const near = await unknown('n', names(a.m, refs[0]).slice(0, 2)),
+    byArrival = await unknown('a', []);
   rides.push({
     keys: [a.k, b.k, c.k],
     refs,
@@ -280,7 +280,6 @@ for (let i = 0; i < (PER > 5 ? 30 : 8); i++) {
     solo: said(solo),
     chain: both.map(said),
     near: said(near),
-    at: at ?? null,
     arrival: said(byArrival),
   });
 }

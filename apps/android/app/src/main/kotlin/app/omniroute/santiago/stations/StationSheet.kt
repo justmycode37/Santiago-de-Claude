@@ -1177,7 +1177,7 @@ private fun StartSectorPickerRow(state: StationViewState) {
         Text(trStation("Start from"), style = MaterialTheme.typography.labelMedium, color = colors.barSecondary)
         st.sectors.forEach { s ->
             val isChosen = from.sector != null && StationTrain.sectorKey(from.sector) == StationTrain.sectorKey(s.name)
-            val pick = { state.setEnds(from.inSector(s.name), state.to) }
+            val pick = { state.setEnds(from.inSector(s.name).copy(chosen = true), state.to) }
             Surface(
                 onClick = pick,
                 shape = RoundedCornerShape(14.dp),
@@ -1703,9 +1703,11 @@ private fun BoardingSection(state: StationViewState, b: BoardingCoaches, uic: St
                 train.cars.isEmpty() -> trStation("Where the train stops on the platform is not known.")
                 train.offTrack -> trStation("Drawn along the sectors: the track is not in the model here.")
                 else ->
-                    trStation("Placed by the sectors; coach lengths are typical.") +
-                        " " +
-                        trStation("Tap a coach to see it in 3D.")
+                    listOfNotNull(
+                            trStation("Placed by the sectors; coach lengths are typical."),
+                            trStation("Tap a coach to see it in 3D.").takeIf { b.coaches.isNotEmpty() },
+                        )
+                        .joinToString(" ")
             }
         Text(note, style = MaterialTheme.typography.bodySmall, color = colors.barSecondary)
     }
