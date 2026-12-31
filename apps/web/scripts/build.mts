@@ -33,11 +33,8 @@ export const STATIC_DIRS: Record<string, string> = {
 /** What the map's engine asks for as `app:<address>` and the installed apps have too. */
 const APP_FILES = Object.fromEntries(
   [
-    'bridges.bin',
+    'works.bin',
     'bridge-mouths.txt',
-    'tunnels.bin',
-    'shores.bin',
-    'walls.bin',
     'cableways.bin',
     'cableway-feet.txt',
     'cableway-halls.txt',
