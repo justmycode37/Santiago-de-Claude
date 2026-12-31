@@ -8,6 +8,7 @@ use crate::scenery::Told;
 use crate::world::{ramp, tilted, Kind, Many, Pass, Program, Solid, Stage, When, World};
 use glam::{DVec2, DVec3, DVec4, Vec3};
 use kante_scenery::cable::{Beam, Feet, File, Hall, Index, Mast, Mesh, Piece, Set, FAR, HOP, MARKED, SLIM};
+use rustc_hash::FxHashMap;
 use std::ops::Range;
 
 /// What comes with the app: the cableways; under masts that stand on a slope, how high each foot is; and the halls of large ones.
@@ -52,6 +53,8 @@ struct Standing {
     /// Square ones, round ones, and square ones that fade as they are far away.
     beams: [List; 3],
     ropes: Vec<Range<u32>>,
+    /// For which the host has a line of its own, and whether that lift is closed: as the beams and pieces have it.
+    lifts: FxHashMap<u32, bool>,
 }
 struct Gear {
     /// A square beam and a round one; the same of what comes and goes.
@@ -59,6 +62,8 @@ struct Gear {
     fading: [Program; 2],
     rope: Program,
     corners: [Solid; 3],
+    /// How much there is of what gives its place to a line of the host's: of all, and of what is seen from nearer.
+    hangs: [f32; 2],
 }
 /// Where beams and ropes have their numbers, and that some are not all there.
 #[derive(Clone, Copy)]
@@ -147,10 +152,39 @@ struct Reach {
 
 impl Standing {
     fn new(mesh: Mesh, stage: &Stage) -> Self {
-        Self { pieces: stage.many(&mesh.pieces, None), mesh, beams: Default::default(), ropes: vec![] }
+        Self {
+            pieces: stage.many(&mesh.pieces, None),
+            mesh,
+            beams: Default::default(),
+            ropes: vec![],
+            lifts: FxHashMap::default(),
+        }
     }
-    /// - `fades`: all of it does
-    fn choose(&mut self, sight: &Sight, reach: &Reach, fades: bool) {
+    fn know(&mut self, lifts: &FxHashMap<u32, bool>, stage: &Stage) {
+        if self.lifts == *lifts {
+            return;
+        }
+        self.lifts.clone_from(lifts);
+        let mesh = &mut self.mesh;
+        for s in &mesh.sets {
+            let lift = lifts.get(&s.id);
+            for m in &mesh.masts[s.masts.clone()] {
+                for b in &mut mesh.beams[m.boxes.start..m.plain.end] {
+                    b.look = b.look & !Beam::OWN | if lift.is_some() { Beam::OWN } else { 0 };
+                }
+            }
+            let look = lift.map_or(0, |closed| Piece::OWN | if *closed { Piece::SHUT } else { 0 });
+            for g in &mesh.groups[s.ropes.start..s.mark.end] {
+                for p in &mut mesh.pieces[g.pieces.clone()] {
+                    p.look = p.look & !(Piece::OWN | Piece::SHUT) | look;
+                }
+            }
+        }
+        self.pieces = stage.many(&mesh.pieces, None);
+        self.beams.iter_mut().for_each(|l| l.written.clear());
+    }
+    /// - `fades`: all of it does. `hangs`: `Gear::hangs`
+    fn choose(&mut self, sight: &Sight, reach: &Reach, fades: bool, hangs: [f32; 2]) {
         let mesh = &self.mesh;
         self.beams.iter_mut().for_each(|l| l.which.clear());
         self.ropes.clear();
@@ -158,10 +192,11 @@ impl Standing {
             // (one that is out of the picture is one question, however long it is)
             let far = if s.is_slim { reach.far * SLIM } else { reach.far };
             let most = if s.mark.is_empty() { far } else { MARKED };
-            let Some(away) = sight.box_from(s.low, s.high, most) else { continue };
+            let there = if self.lifts.contains_key(&s.id) { hangs[usize::from(s.is_slim)] } else { 1. };
+            let Some(away) = sight.box_from(s.low, s.high, most).filter(|_| there > 0.) else { continue };
             if away < far {
                 for m in &mesh.masts[s.masts.clone()] {
-                    mast(&mut self.beams, m, sight, &Reach { far, ..*reach }, fades);
+                    mast(&mut self.beams, m, sight, &Reach { far, ..*reach }, [fades, there < 1.]);
                 }
                 rope(&mut self.ropes, mesh, &s.ropes, sight, [0., far]);
             }
@@ -189,11 +224,13 @@ fn add<T: PartialOrd + Copy>(to: &mut Vec<Range<T>>, r: Range<T>, joins: impl Fn
         _ => to.push(r),
     }
 }
-fn mast(to: &mut [List; 3], m: &Mast, sight: &Sight, reach: &Reach, fades: bool) {
+fn mast(to: &mut [List; 3], m: &Mast, sight: &Sight, reach: &Reach, [fades, is_partly]: [bool; 2]) {
     let end = reach.far.min(m.reach);
     let Some(away) = sight.box_from(m.low, m.high, end) else { return };
     let mut put = |list: usize, r: &Range<usize>| add(&mut to[list].which, r.clone(), |a, b| a == b);
-    if away < (reach.near * m.near).min(end * SOLIDLY) {
+    if is_partly {
+        put(2, &m.plain);
+    } else if away < (reach.near * m.near).min(end * SOLIDLY) {
         put(0, &m.boxes);
         put(1, &m.rounds);
     } else {
@@ -231,13 +268,19 @@ impl Gear {
         // (the shader makes them by their numbers alone)
         let corners = |count: u16| {
             let (corners, numbers): (Vec<_>, Vec<_>) = (0..count).map(|n| ([n, 0], n)).unzip();
-            stage.solid(bytemuck::cast_slice(&corners), bytemuck::cast_slice(&numbers), count.into(), &[])
+            stage.solid(
+                bytemuck::cast_slice(&corners),
+                bytemuck::cast_slice(&numbers),
+                count.into(),
+                bytemuck::cast_slice(&[1f32, 1., 0., 0.]),
+            )
         };
         Self {
             solid: beams("beamFragment", "beamDistance"),
             fading: beams("fadingFragment", "fadingDistance"),
             rope: program(["ropeVertex", "ropeFragment", "ropeFragment"], When::Over, each),
             corners: [BOX, TUBE, ROPE].map(corners),
+            hangs: [1.; 2],
         }
     }
 }
@@ -307,9 +350,13 @@ impl Layer for Cableways {
         let lean = usize::from(self.told.lean);
         let reach = Reach { far: [FAR, FAR_LEAN][lean], near: NEAR[lean] * self.detail };
         let place = s.mesh.frame.at;
-        s.choose(&Sight::new(world, place), &reach, shown < 1.);
+        if let Some(ways) = world.eye.ways() {
+            s.know(&ways.lifts, world.stage);
+        }
+        let hangs = [false, true].map(|is_slim| crate::ways::hangs(camera.zoom, is_slim) as f32);
+        s.choose(&Sight::new(world, place), &reach, shown < 1., hangs);
         self.triangles = s.write(world.stage);
-        world.stage.has_ropes = true;
+        world.stage.has_ropes = shown > 0.5;
         let ends = s
             .mesh
             .sets
@@ -326,7 +373,12 @@ impl Layer for Cableways {
         if let [Some(beams), Some(ropes)] = at {
             self.seen = Some(Seen { at: [beams, ropes], fades: shown < 1. });
         }
-        self.gear.get_or_insert_with(|| Gear::new(world.stage));
+        let gear = self.gear.get_or_insert_with(|| Gear::new(world.stage));
+        if !s.lifts.is_empty() && gear.hangs != hangs {
+            gear.hangs = hangs;
+            let values = [hangs[0], hangs[1], 0., 0.];
+            gear.corners.iter().for_each(|c| world.stage.values(c, bytemuck::cast_slice(&values)));
+        }
 
         // As fine as there is room for, a little more or less in each frame.
         let most = TRIANGLES * self.told.much;
@@ -425,6 +477,45 @@ pub(crate) mod tests {
         town.map.touch.set_tilt(None);
         town.map.camera.pitch = 0.;
         assert_eq!(state(&mut town)["triangles"], 0);
+    }
+
+    /// Of the host's line for a lift and the ropes in the air one is seen: from afar the line, from near the ropes.
+    #[test]
+    fn the_ropes_take_the_place_of_the_line_of_a_lift() {
+        let all = all();
+        let rope = &all.iter().find(|c| c.kind == cable::Kind::Chair && c.rope.stays.len() > 8).unwrap().rope;
+        let mast = &rope.stays[2];
+        let Some(mut town) = Town::over(rope.frame.mercator(mast.p), mast.foot as u32, STYLE, |_| None) else { return };
+        let ends =
+            |up: f64| rope.stays.iter().map(|s| rope.frame.degrees(s.p + DVec2::Y * up).to_array()).collect::<Vec<_>>();
+        let lifts = |town: &mut Town, line: Vec<[f64; 2]>, lift: Option<&str>| {
+            let mut shape = serde_json::json!({ "lines": [line], "stroke": [1, 0, 0, 1], "width": 6 });
+            lift.map(|l| shape["lift"] = l.into());
+            assert!(town.map.update("shapes.ski", &serde_json::json!([shape]).to_string()));
+            town.rest()
+        };
+        town.map.camera.zoom = 16.;
+        let red = |p: &[u8]| p.chunks(4).filter(|c| c[0] > 200 && c[1] < 120).count();
+        let with = town.told(ON);
+        assert!(red(&lifts(&mut town, ends(0.), None)) > 300, "a line that nobody called a lift");
+        assert_eq!(others(&lifts(&mut town, ends(0.), Some("open")), &with), 0);
+        // (a closed one is paler, and only its ropes)
+        let closed = lifts(&mut town, ends(0.), Some("closed"));
+        let dark = |p: &[u8]| p.chunks(4).filter(|c| c[0] < 150).count();
+        assert!((1..4000).contains(&others(&closed, &with)) && dark(&closed) < dark(&with), "{}", dark(&closed));
+        // Where no ropes are known the line stays.
+        assert!(red(&lifts(&mut town, ends(60.), Some("open"))) > 100);
+
+        // From afar, and on the flat map, it is the line.
+        town.map.camera.zoom = 13.4;
+        let far = lifts(&mut town, ends(0.), Some("open"));
+        let state: Value = serde_json::from_str(&town.map.hit("scenery.cableways", DVec2::ZERO).unwrap()).unwrap();
+        assert!(red(&far) > 100, "{}", red(&far));
+        assert!(state["masts"].as_u64() > Some(8), "{state}");
+        town.map.camera.zoom = 17.;
+        town.map.touch.set_tilt(None);
+        town.map.camera.pitch = 0.;
+        assert!(red(&town.rest()) > 300);
     }
 
     #[test]
