@@ -425,8 +425,8 @@ Without them, or where a way fits no track, a train goes as before.
   once they are there, what was laid without them is laid again.
 - **Memory:** ways nobody asked for in 40 batches are forgotten, and there are never more than 1500.
 
-On Android the shared rules do all of this ([shared-logic.md](shared-logic.md#trains-on-their-tracks)), at every zoom, flat or tilted, on the map and in the 3D
-terrain. The app has the whole `rails.bin` (1.3 MB) with `rail-speeds.bin` and lets go of them 90 s after the last question, or when the system is short of memory.
+On Android the shared rules do all of this ([shared-logic.md](shared-logic.md#trains-on-their-tracks)), at every zoom, flat or tilted.
+The app has the whole `rails.bin` (1.3 MB) with `rail-speeds.bin` and lets go of them 90 s after the last question, or when the system is short of memory.
 
 ## What is dug into the ground (`apps/web/src/app/map13-dug.ts`, `apps/web/src/dug.ts`, `apps/web/scripts/dug.mts`)
 
@@ -450,7 +450,7 @@ look, tilted, from zoom 15.5 and up to 1100 m from the middle of the map (less a
 - **Cost:** shapes are made 2 ms at a time (`digging`). 1300 to 4900 triangles in view. Phone's size, processor slowed four times, the
   layer on and off in turns on one page (29 December 2026, a busy computer), middle value of a whole picture: Bern 23.4 and 22.5 ms, Zürich 17.9 and 17.7 ms.
   The copy for a journey's line costs about 2 ms more (1350 × 960, a Mac), only while one goes through a square in view.
-- **Not drawn:** the roofs of galleries. The land's own waves along a cutting stay. Android has none of this yet.
+- **Not drawn:** the roofs of galleries. The land's own waves along a cutting stay.
 
 ## Road tunnel icons ([`tunnels.rs`](../engine/rust/crates/map/src/tunnels.rs))
 

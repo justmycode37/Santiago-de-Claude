@@ -67,7 +67,15 @@ fs.cpSync(path.join(root, 'apps/ios/Santiago/Resources/Landmarks'), path.join(as
 });
 const ways = path.join(assets, 'map');
 fs.mkdirSync(ways);
-for (const name of ['bridges.bin', 'tunnels.bin', 'cableways.bin', 'cableway-feet.txt', 'cableway-halls.txt']) {
+for (const name of [
+  'bridges.bin',
+  'tunnels.bin',
+  'shores.bin',
+  'walls.bin',
+  'cableways.bin',
+  'cableway-feet.txt',
+  'cableway-halls.txt',
+]) {
   fs.copyFileSync(path.join(root, 'apps/ios/Santiago/Resources/Data/Map', name), path.join(ways, name));
 }
 
