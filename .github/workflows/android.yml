@@ -73,7 +73,10 @@ jobs:
             engine/rust
             engine/proto
             data/stations3d
+            data/vehicles3d
             shared
+            apps/ios/Santiago/Resources/Data/Map
+            apps/ios/Santiago/Resources/Data/Stops
       - id: inputs
         run: echo "key=$(bash .github/client-key.sh apps/android/tools/build-engine.sh)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
