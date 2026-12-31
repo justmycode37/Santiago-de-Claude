@@ -126,15 +126,27 @@ class FleetTest {
                 .setDep(100)
                 .setArr(400)
                 .build()
-        val trains = listOf(train("mine", 0.0), train("other", 500.0))
+        val trains = listOf(train("mine", 0.0), train("other", 500.0), train("third", 1_000.0))
         val fleet = Fleet().told(trains, 100, journey = setOf("mine|2026-12-17"))
         val shown = fleet.at(engineNowS = 110.0)
         assertTrue("on its way as told", shown.east("mine") > 100.0)
         assertEquals("long-distance trains leave later than told", 0.0, shown.east("other"), 1.0)
-        // The other one is taken into the journey: its times are those of all that is said of it.
-        fleet.told(trains, 100, 2_000L, journey = trains.map { it.key.id }.toSet())
-        val ends = (0..60).map { fleet.at(nowMs = 2_000L + it * 1_000, engineNowS = 110.0 + it) }.last()
-        assertEquals("both as told", ends.east("mine"), ends.east("other"), 1.0)
+        // The other one is taken into the journey: its times are those of all that is said of it. It drives there, as
+        // after any answer with other times: for a minute at up to twice its pace, then it is where it was told to be.
+        fleet.told(trains, 100, 2_000L, journey = trains.take(2).map { it.key.id }.toSet())
+        val drive =
+            (0..85).map { s ->
+                val now = fleet.at(nowMs = 2_000L + s * 1_000, engineNowS = 110.0 + s)
+                trains.map { now.east(it.tripId) }
+            }
+        val pace = 6_000.0 / 300
+        for ((was, now) in drive.zipWithNext()) {
+            assertTrue("neither back nor in a leap: $was, $now", now[1] - was[1] in 0.0..2 * pace + 1)
+        }
+        for ((mine, other, third) in drive.drop(80)) {
+            assertEquals("both as told", mine, other, 1.0)
+            assertTrue("one that is not theirs stays behind: $mine, $third", mine - third > 100)
+        }
     }
 
     @Test
