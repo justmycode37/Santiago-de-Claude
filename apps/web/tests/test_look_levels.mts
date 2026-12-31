@@ -80,7 +80,7 @@ for (const key of ['zurich', 'bern', 'baden', 'rail-8503016'])
     assert(s.indices.every((i) => i < count));
     for (const f of s.floors) {
       assert(f.solid[1] > 0 && f.solid[1] % 3 === 0 && f.glass[1] % 3 === 0, `${f.id}`);
-      assert(f.rings.length > 0 && f.soil < f.z, `${f.id}`);
+      assert(f.rings.sizes.length > 0 && f.soil < f.z, `${f.id}`);
       assert(
         s.signs
           .filter((x) => s.floors[x.floor] === f && x.kind === 'platform')
@@ -164,7 +164,7 @@ test('the map goes along at the stairs, back only from some way before them, and
 });
 test('a walk is the station’s from a little before it until a little after it; one that is only looked at shows where it ends', () => {
   const s = scene('zurich'),
-    line = [-900, 0].map((y) => [0, y] as const).concat([[20, 0]]),
+    line = [[0, -900] as const, [0, 0] as const, [20, 0] as const],
     walk = walkHere(s, [{ line, levels: [0, 0, -3] }], (p) => inHall(s, p))!,
     shown = (followed: boolean, metres?: number) => {
       const g = guide(s);

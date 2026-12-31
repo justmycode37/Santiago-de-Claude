@@ -113,10 +113,7 @@ impl Field {
     pub fn edge(&self) -> Vec<Edge> {
         let Grid { width, height, cell, .. } = self.grid;
         let inwards = |[x, y]: Point| {
-            let v = [
-                self.at([x + cell, y]) - self.at([x - cell, y]),
-                self.at([x, y + cell]) - self.at([x, y - cell]),
-            ];
+            let v = [self.at([x + cell, y]) - self.at([x - cell, y]), self.at([x, y + cell]) - self.at([x, y - cell])];
             let l = len(v);
             if l > 1e-6 {
                 [v[0] / l, v[1] / l]

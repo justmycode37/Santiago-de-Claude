@@ -114,10 +114,7 @@ impl Corners {
 fn is_near(r: &[Point], line: impl Iterator<Item = Segment>, d: f64) -> bool {
     let [x0, y0, x1, y1] = bounds(r);
     line.filter(|[p, q]| {
-        p[0].min(q[0]) < x1 + d
-            && p[0].max(q[0]) > x0 - d
-            && p[1].min(q[1]) < y1 + d
-            && p[1].max(q[1]) > y0 - d
+        p[0].min(q[0]) < x1 + d && p[0].max(q[0]) > x0 - d && p[1].min(q[1]) < y1 + d && p[1].max(q[1]) > y0 - d
     })
     .any(|[p, q]| {
         edges(r).any(|[a, b]| {
@@ -316,9 +313,8 @@ impl Mesh {
             let walls = plan.walls(lv.id);
             let mut upright: Vec<Way> =
                 walls.iter().map(|l| Way { line: on(l, scale), half: WALL_WIDE / 2. }).collect();
-            upright.extend(stairs.into_iter().filter_map(|(c, w)| {
-                c.pts.iter().any(|p| p[2] > lv.z + 0.6).then_some(w)
-            }));
+            upright
+                .extend(stairs.into_iter().filter_map(|(c, w)| c.pts.iter().any(|p| p[2] > lv.z + 0.6).then_some(w)));
             let near = beside(&grid, &blocks, &upright.iter().collect::<Vec<_>>(), room.as_ref());
             let mut f = Floor {
                 id: lv.id,

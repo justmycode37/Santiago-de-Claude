@@ -160,8 +160,7 @@ impl Board {
         if own.is_some() {
             return Ok(own);
         }
-        let mut near: Vec<_> =
-            s.others.iter().map(|o| (len(sub(o.1, self.at)), o)).filter(|o| o.0 < BESIDE).collect();
+        let mut near: Vec<_> = s.others.iter().map(|o| (len(sub(o.1, self.at)), o)).filter(|o| o.0 < BESIDE).collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         let best = near.iter().find(|o| Some(o.1 .0.as_str()) == self.mode.as_deref()).or(near.first());
         Ok(best.map(|o| o.1 .2).or((!is_train).then_some(0.)))

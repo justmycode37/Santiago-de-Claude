@@ -72,6 +72,9 @@ struct Scene {
     /// With the levels as plans, for a map that lies flat.
     #[serde(default)]
     flat: bool,
+    /// With `tracks` under the ground too, for a host that knows how high surveyed rails lie and not only the land.
+    #[serde(default)]
+    surveyed: bool,
 }
 fn cell() -> f64 {
     1.
@@ -138,7 +141,7 @@ impl Scene {
         let onward = place::lead_out(&rails, |floor, p| mesh.floors[floor].field.holds(p));
         // Where the station stands on the land: places of its tracks and doors there, metres over level 0.
         let mut tracks: Vec<V3> = vec![];
-        for t in s.tracks.iter().filter(|t| !t.is_tram() && t.level >= 0.) {
+        for t in s.tracks.iter().filter(|t| !t.is_tram() && (self.surveyed || t.level >= 0.)) {
             for w in t.line.windows(2) {
                 let n = (len(sub(w[1], w[0])) / 10.).floor().max(1.);
                 tracks.extend((0..n as usize).map(|k| {

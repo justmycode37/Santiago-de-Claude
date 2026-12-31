@@ -47,7 +47,10 @@ impl Flat {
         let flights = s.connectors.iter().filter(|c| !c.is_lift() && c.pts.len() > 1);
         let lifts = s.connectors.iter().filter(|c| c.is_lift() && c.zs.iter().any(|z| (z - l.z).abs() < 0.8));
         Self {
-            ground: grouped(rings).into_iter().map(|g| g.into_iter().map(|r| r.into_iter().map(cm).collect()).collect()).collect(),
+            ground: grouped(rings)
+                .into_iter()
+                .map(|g| g.into_iter().map(|r| r.into_iter().map(cm).collect()).collect())
+                .collect(),
             floors: floors.chain(fills.map(|f| Slab { rings: vec![on(&f.ring)], platform: false })).collect(),
             rooms: s.rooms.iter().filter(|r| r.level == l.id && r.ring.len() > 2).map(|r| on(&r.ring)).collect(),
             stairs: flights

@@ -232,10 +232,8 @@ impl Plan {
     pub fn platform_edges(&self, level: f64) -> Vec<Segment> {
         const NEAR: f64 = 3.2;
         let tracks = || self.solid.tracks.iter().filter(|t| t.level == level);
-        let rails: Vec<(Segment, [f64; 4])> = tracks()
-            .flat_map(|t| t.line.windows(2))
-            .map(|s| ([s[0], s[1]], bounds(s)))
-            .collect();
+        let rails: Vec<(Segment, [f64; 4])> =
+            tracks().flat_map(|t| t.line.windows(2)).map(|s| ([s[0], s[1]], bounds(s))).collect();
         let is_near = |p: Point| {
             rails.iter().any(|&(s, [l, b, r, t])| {
                 p[0] > l - NEAR && p[0] < r + NEAR && p[1] > b - NEAR && p[1] < t + NEAR && distance(p, s) < NEAR

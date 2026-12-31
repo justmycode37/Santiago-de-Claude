@@ -87,14 +87,9 @@ pub(super) fn signs(plan: &Plan) -> Vec<Sign> {
     };
     let trains: Vec<_> = m.trains().collect();
     let islands = islands(&trains, &s.slabs);
-    let other = |n: usize| {
-        islands.iter().find_map(|&(a, b)| if a == n { Some(b) } else { (b == n).then_some(a) })
-    };
-    let numbers: Vec<_> = trains
-        .iter()
-        .enumerate()
-        .map(|(n, (t, _))| Number { level: t.level, xy: t.xy, other: other(n) })
-        .collect();
+    let other = |n: usize| islands.iter().find_map(|&(a, b)| if a == n { Some(b) } else { (b == n).then_some(a) });
+    let numbers: Vec<_> =
+        trains.iter().enumerate().map(|(n, (t, _))| Number { level: t.level, xy: t.xy, other: other(n) }).collect();
     let (edges, middles) = sign_places(&numbers, plan);
     for ((t, platform), xy) in trains.iter().zip(edges) {
         out.add(&floors, "platform", platform, t.level, xy, Some(&t.uic));
@@ -113,7 +108,9 @@ pub(super) fn signs(plan: &Plan) -> Vec<Sign> {
     let exits: Vec<_> = m
         .entrances
         .iter()
-        .filter_map(|e| Some(Place { level: e.level, name: words(e.name.as_ref().filter(|n| !n.is_empty())?), xy: e.xy }))
+        .filter_map(|e| {
+            Some(Place { level: e.level, name: words(e.name.as_ref().filter(|n| !n.is_empty())?), xy: e.xy })
+        })
         .collect();
     for e in &exits {
         out.add(&floors, "exit", &e.name, e.level, e.xy, None);
@@ -226,9 +223,8 @@ fn sign_places(all: &[Number], plan: &Plan) -> (Line, Line) {
     let mut places: Line = all.iter().map(|p| p.xy).collect();
     for floor in &plan.solid.levels {
         // (an island once, by the lower of its two)
-        let mut row: Vec<_> = (0..all.len())
-            .filter(|&n| all[n].level == floor.id && all[n].other.is_none_or(|o| n < o))
-            .collect();
+        let mut row: Vec<_> =
+            (0..all.len()).filter(|&n| all[n].level == floor.id && all[n].other.is_none_or(|o| n < o)).collect();
         let tracks: Vec<&Line> = plan
             .solid
             .tracks

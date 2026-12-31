@@ -45,6 +45,9 @@ impl Made {
     }
     /// The rings of a floor and as many places where the land is asked for, as SC1/132 takes them.
     fn rim(&self, n: usize, land: f32) -> Option<Vec<u8>> {
+        self.rim_on(n, |_| land)
+    }
+    fn rim_on(&self, n: usize, land: impl Fn(Point) -> f32) -> Option<Vec<u8>> {
         let sizes = |f: &Value| -> Vec<u32> {
             f["rings"].as_array().unwrap().iter().map(|n| n.as_u64().unwrap() as u32).collect()
         };
@@ -60,7 +63,12 @@ impl Made {
         out.extend((sizes(f).len() as u32).to_le_bytes());
         out.extend(sizes(f).into_iter().flat_map(u32::to_le_bytes));
         out.extend(&self.data[from..from + 16 * count]);
-        out.extend(land.to_le_bytes().repeat(3 * count));
+        // (the places asked for come after the rings of all floors)
+        let ringed = 16 * self.count("ringed");
+        let start = self.count("vertices") + 4 * self.count("indices");
+        let asked = &self.data[start + ringed + (from - start) / 16 * 24..][..24 * count];
+        let number = |b: &[u8]| f64::from(f32::from_le_bytes(b.try_into().unwrap()));
+        out.extend(asked.chunks(8).flat_map(|p| land([number(&p[..4]), number(&p[4..])]).to_le_bytes()));
         rim::prepare(&out)
     }
 }
@@ -123,6 +131,71 @@ fn the_edge_of_a_pit_goes_up_to_the_land() {
     assert_eq!(high(f32::NAN), high(0.));
 }
 
+/// Whoever changes trains looks for a number: each platform has one, and those of islands side by side do not cover each
+/// other. Nothing is said twice in one place.
+#[test]
+fn every_platform_has_its_sign_to_itself() {
+    let far = |a: &Value, b: &Value| {
+        let of = |s: &Value| [0, 1].map(|k| s["xy"][k].as_f64().unwrap());
+        len(sub(of(a), of(b)))
+    };
+    for key in ["zurich", "bern", "basel", "winterthur"] {
+        let s = Made::new(key);
+        let signs = s.head["signs"].as_array().unwrap();
+        let of = |kinds: &[&str]| -> Vec<&Value> {
+            signs.iter().filter(|s| kinds.contains(&s["kind"].as_str().unwrap())).collect()
+        };
+        let standing: Value = serde_json::from_str(s.head["standing"].as_str().unwrap()).unwrap();
+        for p in standing["platforms"].as_array().unwrap() {
+            let floor = s.floors().iter().position(|f| f["id"] == p[1]);
+            let has = |s: &&Value| s["text"] == p[0] && s["floor"].as_u64().map(|n| n as usize) == floor;
+            assert!(floor.is_none() || of(&["platform"]).iter().any(has), "{key}: {p}");
+        }
+        for (kinds, apart) in [(&["island"][..], 30.), (&["exit", "up", "passage"], 60.)] {
+            let all = of(kinds);
+            for (n, a) in all.iter().enumerate() {
+                for b in &all[n + 1..] {
+                    let is_same = a["floor"] == b["floor"] && (kinds.len() == 1 || a["text"] == b["text"]);
+                    assert!(!is_same || far(a, b) > apart, "{key}: {a} {b}");
+                }
+            }
+        }
+    }
+}
+
+/// One closed line round each place, and an edge that lies over rough land all along it, without steps.
+#[test]
+fn the_edge_is_one_smooth_line() {
+    let short = |c: &[u8], at: usize| f64::from(i16::from_le_bytes([c[at], c[at + 1]]));
+    for key in ["stadelhofen", "lausanne", "zurich", "bern"] {
+        let s = Made::new(key);
+        for (n, f) in s.floors().iter().enumerate().filter(|(_, f)| f["id"].as_f64() < Some(0.)) {
+            // (as rough as the survey has it: a wall of a metre here and there)
+            let land = |[x, y]: Point| {
+                0.4 * (x / 3.).sin() * (y / 4.).cos() + if (x / 11.) as i64 % 5 == 0 { 0.8 } else { 0. }
+            };
+            let made = s.rim_on(n, |p| land(p) as f32).unwrap();
+            let (head, data) = split(&made);
+            let corners = data[..head["vertices"].as_u64().unwrap() as usize].as_chunks::<16>().0;
+            let top: Vec<_> =
+                corners.iter().filter(|c| c[6] == mesh::Tone::Lip as u8 && short(&c[..], 12) == 1570.).collect();
+            let sizes: Vec<usize> =
+                f["rings"].as_array().unwrap().iter().map(|n| n.as_u64().unwrap() as usize).collect();
+            assert_eq!(top.len(), 2 * sizes.iter().sum::<usize>(), "{key}");
+            let mut own = top.iter().step_by(2).map(|c| [0, 2, 4].map(|at| short(&c[..], at) * mesh::STEP));
+            for n in sizes {
+                let ring: Vec<_> = own.by_ref().take(n).collect();
+                for (i, &[x, y, z]) in ring.iter().enumerate() {
+                    let [a, b, h] = ring[(i + 1) % n];
+                    assert!(z > land([x, y]), "{key}: the land pokes through");
+                    assert!(len([a - x, b - y]) < 6.5, "{key}: it is open");
+                    assert!(len([a - x, b - y]) >= 3. || (h - z).abs() < 0.35, "{key}: a step");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn what_is_wrong_is_said() {
     assert!(ask(json!({"scene": {"station": 1u64 << 40}}))["wrong"].is_string());
@@ -170,7 +243,9 @@ fn a_map_comes_to_a_station_and_stays_with_it() {
 fn one_boards_where_the_platform_is() {
     let s = Made::new("zurich");
     let level = |mode: &str, platform: &str, at: Point, walk: Value| {
-        ask(json!({"board": {"standing": s.head["standing"], "mode": mode, "platform": platform, "at": at, "walk": walk}}))
+        ask(
+            json!({"board": {"standing": s.head["standing"], "mode": mode, "platform": platform, "at": at, "walk": walk}}),
+        )
     };
     let of = |tag: &str| s.floors().iter().find(|f| f["tag"] == tag).unwrap()["id"].clone();
     assert_eq!(level("train", "33", [0., 0.], Value::Null), of("−4"));
@@ -227,8 +302,11 @@ fn a_walk_is_read_by_its_levels() {
     };
     let straight = |n: usize| json!((0..n).map(|k| [0., k as f64 * 10.]).collect::<Vec<_>>());
     let w = walk(straight(8), json!([0, 0, -0.5, -1, -1, -2.4, -4, -4]));
-    assert_eq!(w["way"]["changes"], json!([{"from": 10., "to": 30., "start": 0., "end": -1.},
-        {"from": 40., "to": 60., "start": -1., "end": -4.}]));
+    assert_eq!(
+        w["way"]["changes"],
+        json!([{"from": 10., "to": 30., "start": 0., "end": -1.},
+        {"from": 40., "to": 60., "start": -1., "end": -4.}])
+    );
     assert_eq!((&w["span"], &w["end"]), (&json!([0., 70.]), &json!(-4.)));
     // a lift is one place
     let lift = walk(json!([[0, 0], [0, 10], [0, 10], [0, 20]]), json!([0, 0, -4, -4]));

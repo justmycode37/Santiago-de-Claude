@@ -9,14 +9,8 @@ use super::*;
 const ASKED: [f64; 3] = [0.1, 1., 1.9];
 /// The edge from the wall outwards: metres from the outline, metres over the land, and how far it is turned up (0:
 /// upright, 1.57: flat).
-const EDGE: [[f64; 3]; 6] = [
-    [-0.15, -0.25, 0.],
-    [-0.1, -0.02, 0.5],
-    [0.05, 0.12, 1.05],
-    [0.3, 0.18, 1.57],
-    [1.1, 0.18, 1.57],
-    [1.4, 0.1, 2.2],
-];
+const EDGE: [[f64; 3]; 6] =
+    [[-0.15, -0.25, 0.], [-0.1, -0.02, 0.5], [0.05, 0.12, 1.05], [0.3, 0.18, 1.57], [1.1, 0.18, 1.57], [1.4, 0.1, 2.2]];
 const ACROSS: usize = EDGE.len() + 3;
 /// How high the cut must be for a wall, and for all of its edge, metres.
 const LEAST: f64 = 0.25;
