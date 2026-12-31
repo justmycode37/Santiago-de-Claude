@@ -612,6 +612,7 @@ internal class MapMarkers(
                         last = answer
                     }
                     VehicleBodies.learn(appContext.assets::open)
+                    RailWays.app.learn(appContext.assets::open)
                     for (answer in answers) take(answer, again = false)
                     if (last?.scope != now) take(known, again = true)
                     next.orEmpty() to last

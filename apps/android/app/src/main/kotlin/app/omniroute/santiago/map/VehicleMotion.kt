@@ -5,6 +5,7 @@ import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.lineColors
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.kante.HOP_PRECISION
+import app.omniroute.santiago.kante.RailWire
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.decodePath
@@ -42,9 +43,19 @@ internal class Track(
     val way: HopWay,
     /** [points] are of a trip, not of [way]'s path. */
     private val isOfTrip: Boolean = false,
+    /** Nothing is known of it, and it goes straight. */
+    private val isGuess: Boolean = false,
 ) {
-    private companion object {
-        @Volatile var oldest = 1
+    companion object {
+        /** Handles before this one hold no more. */
+        @Volatile
+        var oldest = 1
+            private set
+
+        @Synchronized
+        fun letGo(before: Int) {
+            if (before > oldest) oldest = before
+        }
     }
 
     private var id = 0
@@ -55,7 +66,7 @@ internal class Track(
         val query = JSONObject().put("register", JSONObject().put("points", coords).put("raw", true))
         val result = Rules.ask(RuleName.VEHICLE_MAP, query) as? JSONArray ?: return null
         id = result.getInt(0)
-        oldest = result.getInt(1)
+        letGo(before = result.getInt(1))
         return result.getDouble(2)
     }
 
@@ -88,6 +99,13 @@ internal class Track(
             else (way.path.hashCode().toLong() and 0xffffffffL) * 65_536 + way.path.length
         return JSONObject().put("id", id).put("start", spanStart).put("end", spanEnd).put("key", key)
     }
+
+    /** What [RailWays] lays on surveyed tracks. */
+    fun sent(): RailWire.Path? {
+        if (isGuess) return null
+        if (way.path.isNotEmpty()) return RailWire.Path(end = spanEnd, path = way.path, start = spanStart)
+        return RailWire.Path(end = spanEnd, points = points.map { listOf(it.lat, it.lon) }, start = spanStart)
+    }
 }
 
 private fun track(
@@ -96,7 +114,8 @@ private fun track(
     to: Coord? = null,
     full: List<Coord>? = null,
 ): Track? {
-    fun joined(line: List<Coord>, shape: HopWay) = Track(line, shape).takeIf { it.valid }
+    fun joined(line: List<Coord>, shape: HopWay, isGuess: Boolean = false) =
+        Track(line, shape, isGuess = isGuess).takeIf { it.valid }
     val decoded = decodePath(way.path, HOP_PRECISION)
     if (decoded.size >= 2 && decoded.all { it.usable() }) {
         joined(decoded, way)?.let {
@@ -104,14 +123,14 @@ private fun track(
         }
     }
     if (full != null && full.size >= 2 && full.all { it.usable() }) {
-        Track(full, way.toBuilder().clearSpan().build(), isOfTrip = true)
+        Track(full, way.toBuilder().clearSpan().clearPath().build(), isOfTrip = true)
             .takeIf { it.valid }
             ?.let {
                 return it
             }
     }
     if (from != null && to != null && from.usable() && to.usable() && from != to) {
-        return joined(listOf(from, to), HopWay.getDefaultInstance())
+        return joined(listOf(from, to), HopWay.getDefaultInstance(), isGuess = true)
     }
     return null
 }
@@ -147,15 +166,15 @@ internal class WayTo(
     val track: Track,
     val motion: Motion,
 ) {
-    /** As the hop after another one. */
-    fun onward(): JSONObject =
+    /** As the hop after another one. [placed]: its way on surveyed tracks. */
+    fun onward(placed: JSONObject? = null): JSONObject =
         JSONObject()
             .put("to", to.mapPoint())
             .put("seq", seq)
             .put("dep", dep)
             .put("arr", arr)
             .put("motion", motion.wire())
-            .put("way", track.reference())
+            .put("way", placed ?: track.reference())
 }
 
 /** A vehicle as an answer tells of it, its paths decoded and measured once: a record for the shared fleet. */
@@ -223,6 +242,35 @@ internal class VehicleMotion(
 
     private var record: JSONObject? = null
 
+    /** What [RailWays] is told of it, as [id]; null: it does not run on rails, or has no way. */
+    fun sent(id: String): RailWire.Row? {
+        if (!rail || !hasEndpoints) return null
+        return RailWire.Row(
+            arr = arrival,
+            behind = previous?.sent(),
+            dep = departure,
+            from = listOf(vehicle.from.lat, vehicle.from.lon),
+            id = id,
+            mode = vehicle.line.modeValue,
+            onward = onward?.let { RailWire.Next(dep = it.dep, way = it.track.sent()) },
+            point = vehicle.point.takeIf { vehicle.hasPoint() && it.usable() }?.let { listOf(it.lat, it.lon) },
+            t = answer,
+            to = listOf(vehicle.to.lat, vehicle.to.lon),
+            way = current?.sent(),
+        )
+    }
+
+    /**
+     * Its ways on surveyed tracks, by [RailWays]; null: it goes as it was sent. Known before the fleet is told of it.
+     */
+    @get:Synchronized
+    @set:Synchronized
+    var placed: JSONObject? = null
+        set(value) {
+            field = value
+            record = null
+        }
+
     /** What the shared fleet is told of it (engine/rust/crates/rules, vehicle_map/fleet.rs `Record`), as [id]. */
     @Synchronized
     fun record(id: String): JSONObject {
@@ -241,23 +289,27 @@ internal class VehicleMotion(
                 .put("live", live && !estimate)
                 .put("extra", vehicle.extra)
                 .put("make", body.appearance)
+        val placed = placed
         fun mark(at: Coord) = details?.cabMark(vehicle.line, at)?.mapPoint() ?: JSONObject.NULL
         return JSONObject()
             .put("id", id)
             .put("mode", vehicle.line.modeValue)
-            .put("raw", true)
+            .put("raw", placed == null)
             .put("bearing", if (hasHeading) Math.toRadians(vehicle.heading.toDouble()) else null)
             .put("from", if (hasEndpoints) vehicle.from.mapPoint() else null)
             .put("to", if (hasEndpoints) vehicle.to.mapPoint() else null)
-            .put("point", vehicle.point.takeIf { vehicle.hasPoint() && it.usable() }?.mapPoint())
+            .put(
+                "point",
+                placed?.optJSONArray("point") ?: vehicle.point.takeIf { vehicle.hasPoint() && it.usable() }?.mapPoint(),
+            )
             .put("seq", vehicle.nextSeq)
             .put("dep", departure)
             .put("arr", arrival)
             .put("anchor", JSONArray().put(answer).put(frac))
             .put("motion", current?.way?.motion?.wire())
-            .put("way", current?.reference())
-            .put("behind", previous?.reference())
-            .put("onward", onward?.onward())
+            .put("way", placed?.optJSONObject("way") ?: current?.reference())
+            .put("behind", placed?.optJSONObject("behind") ?: previous?.reference())
+            .put("onward", onward?.onward(placed?.optJSONObject("onward")))
             .put("marks", JSONArray().put(mark(vehicle.from)).put(mark(vehicle.to)).put(mark(vehicle.onward.to)))
             .put("make", body.appearance)
             .put("look", look)

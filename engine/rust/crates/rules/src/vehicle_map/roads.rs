@@ -705,7 +705,7 @@ impl Book {
             r.seen = Some(version);
             r.whole = r.tiles.iter().all(|t| shelf.is_here(t)) && version == shelf.version;
             if let Some(l) = m.laid.filter(|l| l.points.len() == l.cum.len() && l.points.len() > 1) {
-                let line = Geometry::laid(l.points, l.cum, l.levels);
+                let line = Geometry::new(Arc::new(Line { points: l.points, cum: l.cum }), None, l.levels);
                 r.laid = Some((line.clone().keep().0, line));
                 self.version += 1
             }

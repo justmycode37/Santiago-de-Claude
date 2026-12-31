@@ -72,16 +72,22 @@ internal object RoadsWire {
             .put("version", version)
     }
     data class View(
+        val all: Boolean = false,
         val at: List<Double>,
         val clock: Double,
+        val dear: Boolean = false,
+        val loads: Boolean = false,
         val public: Boolean,
         val tilted: Boolean = false,
         val view: List<Double>,
         val zoom: Double
     ) {
         fun write(): JSONObject = JSONObject()
+            .put("all", all)
             .put("at", JSONArray(at.map { it }))
             .put("clock", clock)
+            .put("dear", dear)
+            .put("loads", loads)
             .put("public", public)
             .put("tilted", tilted)
             .put("view", JSONArray(view.map { it }))

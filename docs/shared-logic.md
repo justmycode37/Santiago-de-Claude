@@ -81,7 +81,7 @@ Two that meet may be at different heights. A host that knows says `check`; then 
 For a new platform this leaves:
 
 - **Asking the local engine**, at the times `vehicle-feed` gives, and handing on the answers.
-- **The map's tiles** for buses, as the next section says; and laying a way on tracks, where it has a survey of them. Without one the engine's own ways do (`raw`).
+- **The map's tiles** for buses, as [a section below](#buses-on-their-roads) says; and **laying a way on tracks**, where it has a survey of them. Without one the engine's own ways do (`raw`). For tracks there is one question, [below](#trains-on-their-tracks).
 - **Tunnels, bridges and the land** at a metre of a way, if it draws them itself, and an open station's floors.
 - **Frames**: a step when `wait` is over or its display asks, and the rows to the engine.
 - **3D bodies**, for as long as the engine draws none ([map-engine.md](map-engine.md)): the models, their shaders and what each is lit by. What to draw where is [answered](#coaches-in-space).
@@ -138,6 +138,20 @@ An address is that of any tile of the map. One that is there or on its way is no
 A bus that is not drawn yet waits for its road, 2.5 s at most, and not at all if none of its tiles is on its way. While it is on screen its line stays as it is: one that appeared without its road goes on as it was sent, also after the next stop, and goes over to the roads once it is out of sight. So two buses in one street may drive on lines a few metres apart. Without tiles, or where no road fits, a bus goes along the way as it was sent.
 
 A host that reads the files in another process has a second instance of the rules there, as the web's worker does: `want`, `there`, `open`, `match` and `take` are the same steps between the two (`apps/web/src/roads.ts`).
+
+### Trains on their tracks
+
+A host with the survey (`rails.bin` and `platform-tracks.bin`) opens both with `load` and keeps the three numbers it gets. It may `release` the first and the third while nobody looks, and hands the session back when it loads them again. All else is [one rule](../engine/rust/crates/rules/src/railway/placement.rs), and the clients for it are made (`RailWire`, `OwnWire`):
+
+| Ask | |
+| --- | --- |
+| `place` | The vehicles of an answer (`rows`) by the names of the fleet's record, their ways as the engine encoded them (`path`, `start`, `end`). For each: `behind`, `way`, `onward` and `point`, to go into the record in place of its own, without `raw`. `null`: it stays as it was sent. Handles before `oldest` hold no more |
+| `lay` of `own` | The hops told to the rules of the [vehicle someone sits in](own-vehicle.md), with their `survey`. `linked`: they follow each other, as those of a plan. `berths`: the session of `assign`, for a host that has another one for that |
+| `ridden` of `own` | A piece that `geometry` gave back, as the fleet's record takes it: the same track with the same `key` and `laid` as from `place`. `null`: it has no survey |
+
+A host that loads the survey in tiles takes another `session` with each other survey, and asks `lay` again: what lies beyond the tiles stays as it was sent until then.
+
+Which platform track a train has, what was laid before and when it is forgotten are not the host's to know. Android does it so (`map/RailWays.kt`). The iPhone and the website lay their ways with `vehicles` and keep them themselves. Where the survey is in a worker, `own` of `railway` is the same question as `lay`.
 
 ### Station files and transfers
 

@@ -24,6 +24,9 @@ impl Path {
     pub fn laid(points: Vec<Place>) -> Self {
         Self { text: encode(&points), line: OnceLock::from(Arc::new(Line::new(points))) }
     }
+    pub fn text(&self) -> &str {
+        &self.text
+    }
     pub fn line(&self) -> Arc<Line> {
         self.line.get_or_init(|| Arc::new(Line::new(decode(&self.text)))).clone()
     }

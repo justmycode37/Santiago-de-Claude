@@ -56,15 +56,16 @@ impl Register {
         if self.raw && length <= 0.05 {
             return Value::Null;
         }
-        let (id, oldest) = Geometry { line: Arc::new(line), loop_m: self.loop_m, levels: None }.keep();
+        let (id, oldest) = Geometry::new(Arc::new(line), self.loop_m, None).keep();
         json!([id, oldest, length])
     }
 }
 impl Geometry {
-    pub fn laid(points: Vec<Place>, cum: Vec<f64>, levels: Option<Vec<u8>>) -> Self {
-        Self { line: Arc::new(Line { points, cum }), loop_m: None, levels: levels.map(Into::into) }
+    /// `levels`: a number for each place, where some of it is in a tunnel (1) or on a bridge (2).
+    pub fn new(line: Arc<Line>, loop_m: Option<[f64; 4]>, levels: Option<Vec<u8>>) -> Self {
+        Self { line, loop_m, levels: levels.map(Into::into) }
     }
-    /// Its number, and the oldest one there still is.
+    /// Its number, and the oldest one that still holds.
     pub fn keep(self) -> (usize, usize) {
         let mut cache = LINES.lock().unwrap();
         if cache.1.len() >= 8192 {
@@ -74,6 +75,13 @@ impl Geometry {
         cache.1.push_back(self);
         (cache.0 + cache.1.len() - 1, cache.0)
     }
+}
+/// A line that was measured on this side of the boundary.
+pub fn register(line: Arc<Line>) -> usize {
+    Geometry::new(line, None, None).keep().0
+}
+pub fn oldest() -> usize {
+    LINES.lock().unwrap().0
 }
 /// The line of a number, for a host that has not registered it itself: a road's.
 pub fn told(id: usize) -> Option<Geometry> {

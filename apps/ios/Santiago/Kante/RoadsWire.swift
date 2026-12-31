@@ -27,8 +27,11 @@ nonisolated enum RoadsWire {
         var version: Int
     }
     struct View: Codable, Sendable {
+        var all: Bool = false
         var at: [Double]
         var clock: Double
+        var dear: Bool = false
+        var loads: Bool = false
         var `public`: Bool
         var tilted: Bool = false
         var view: [Double]
