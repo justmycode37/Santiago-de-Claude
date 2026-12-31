@@ -285,6 +285,14 @@ impl<'a> Eye<'a> {
     pub fn clip(&self, place: DVec2) -> DMat4 {
         self.clip * self.metres(place)
     }
+    /// Points a metre of a place is on the screen, times how far away that is (the fourth number in the clip space).
+    pub fn pixels(&self, place: DVec2) -> f64 {
+        self.camera.world() / (ROUND * lon_lat(place)[1].to_radians().cos()) * self.camera.far()
+    }
+    /// Metres above the sea of what heights are told from (`height`).
+    pub fn plane(&self) -> f64 {
+        self.land.map_or(0., |l| l.elevation)
+    }
     /// Whether any of a box can be seen, a hill or not: from `low` to `high`, metres round `place` and above the sea.
     pub fn sees(&self, place: DVec2, ends: [DVec3; 2]) -> bool {
         let to = self.clip(place);

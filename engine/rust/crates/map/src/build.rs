@@ -50,7 +50,7 @@ pub struct SignKind {
 }
 
 /// What a job makes of a file: the areas, lines and signs of a tile; the pixels of a picture from the air; the metres of the
-/// land; the buildings of a cell.
+/// land; the buildings of a cell; the shapes or a painted page of a kind of vehicle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum What {
@@ -59,6 +59,7 @@ pub enum What {
     Land,
     Houses,
     Station,
+    Vehicle,
     /// A picture the host lays over the ground.
     Overlay,
 }
@@ -76,7 +77,8 @@ impl Built {
 }
 impl From<u8> for What {
     fn from(n: u8) -> Self {
-        [Self::Ground, Self::Photo, Self::Land, Self::Houses, Self::Station, Self::Overlay][usize::from(n.min(5))]
+        let all = [Self::Ground, Self::Photo, Self::Land, Self::Houses, Self::Station, Self::Vehicle];
+        all.get(usize::from(n)).copied().unwrap_or(Self::Overlay)
     }
 }
 
@@ -166,6 +168,7 @@ pub fn make(what: What, style: &Style, id: TileId, files: &[Option<Vec<u8>>]) ->
         What::Land => file.and_then(|f| crate::land::decode(f, id)),
         What::Houses => file.and_then(crate::houses::read),
         What::Station => file.zip(files.get(1).and_then(Option::as_deref)).and_then(|(f, o)| Order::make(o, f)),
+        What::Vehicle => file.and_then(|f| crate::vehicles::read(f, id)),
         What::Overlay => file.and_then(crate::photo::decode_overlay),
     };
     let raw = raw.unwrap_or_default();

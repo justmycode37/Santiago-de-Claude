@@ -34,6 +34,11 @@ wgsl stations \
   -entry shadowVertex -stage vertex -entry shadowFragment -stage fragment \
   -entry wireVertex -stage vertex -entry wireFragment -stage fragment \
   -entry wordVertex -stage vertex -entry wordFragment -stage fragment
+wgsl vehicles \
+  -entry modelVertex -stage vertex -entry modelFragment -stage fragment -entry modelDistance -stage fragment \
+  -entry boxVertex -stage vertex -entry boxFragment -stage fragment -entry boxDistance -stage fragment \
+  -entry shadeVertex -stage vertex -entry shadeFragment -stage fragment \
+  -entry markVertex -stage vertex -entry markFragment -stage fragment
 for file in "$out"/*.wgsl; do
   name="$(basename "$file")"
   if [ "${1:-}" != --check ]; then

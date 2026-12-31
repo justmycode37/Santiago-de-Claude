@@ -163,7 +163,6 @@ pub struct Map {
     sprite_files: [Option<Vec<u8>>; 2],
     pub layers: crate::layers::Layers,
     scene: crate::layers::Scene,
-    art: crate::art::Art,
     obstacles: Vec<[f64; 6]>,
     reserved: Vec<[f64; 4]>,
     names: Names,
@@ -194,7 +193,7 @@ pub struct Map {
     /// A second surface, over what the host draws on the ground: the signs are on it.
     upper: Option<Gpu>,
     /// What the ground was drawn from last, and whether that was something else than in the frame before.
-    ground: Option<u64>,
+    pub(crate) ground: Option<u64>,
     ground_changed: bool,
     frame: u64,
     /// The last one that was drawn.
@@ -259,7 +258,6 @@ impl Map {
             sprite_files: [None, None],
             layers: crate::layers::standard(),
             scene: Default::default(),
-            art: Default::default(),
             obstacles: vec![],
             reserved: vec![],
             names: Names::default(),
@@ -417,7 +415,6 @@ impl Map {
             }
             gpu.letters(&self.letters.pixels, [0, SHEET]);
             // (their pixels are not kept: they are asked for again as they are seen)
-            self.art.forget();
         }
     }
 
@@ -555,7 +552,7 @@ impl Map {
             }
             Need::File(address) => {
                 for (_, layer) in &mut self.layers {
-                    layer.file(&address, file.as_deref(), &mut self.art, self.now);
+                    layer.file(&address, file.as_deref(), self.now);
                 }
             }
             Need::SpriteIndex => self.sprite_files[0] = Some(file.unwrap_or_default()),
@@ -605,7 +602,7 @@ impl Map {
 
     fn made(&mut self, what: What, id: TileId, file: Option<&[u8]>) {
         for (_, layer) in &mut self.layers {
-            layer.made(what, id, file, &self.gpu.stage);
+            layer.made(what, id, file, &self.gpu.stage, self.now);
         }
     }
 
@@ -770,6 +767,7 @@ impl Map {
             eye,
             now: self.now,
             calm: self.touch.is_calm(),
+            ratio: self.ratio,
             quiet: self.scene.quiet,
             rise: world::rise(&eye),
             dark: self.style.ground[1] < 0.5,
@@ -827,7 +825,12 @@ impl Map {
     #[cfg(any(test, target_arch = "wasm32"))]
     pub fn draw_distances(&mut self, to: &wgpu::TextureView, pixels: [u32; 2]) {
         let layers = &self.layers;
-        self.gpu.stage.distances(to, pixels, |pass| layers.iter().for_each(|(_, l)| l.solid(pass)));
+        self.gpu.stage.distances(to, pixels, |pass| {
+            layers.iter().for_each(|(_, l)| {
+                l.solid(pass);
+                l.moving(pass);
+            })
+        });
     }
 
     /// Keeps the camera's plane at the ground under its middle. - Returns: whether it is still on its way there.
@@ -880,7 +883,6 @@ impl Map {
                 self.scene.taken.push([at.x + l, at.y + t, at.x + r, at.y + b]);
             }
         }
-        let mut files = vec![];
         let mut moves = false;
         for (_, layer) in &mut self.layers {
             // (each begins above the names)
@@ -896,8 +898,6 @@ impl Map {
                 tiles: &self.tiles,
                 scene: &mut self.scene,
                 letters: &mut self.letters,
-                art: &self.art,
-                files: &mut files,
             };
             moves |= layer.draw(&mut frame);
         }
@@ -905,11 +905,6 @@ impl Map {
         self.signs_changed |= self.scene.taken != self.reserved || quiet != was_quiet;
         // (what stands on the land was found before that was known)
         moves |= quiet != was_quiet;
-        files.into_iter().for_each(|f| self.need(Need::File(f)));
-        for gpu in [Some(&mut self.gpu), self.upper.as_mut()].into_iter().flatten() {
-            gpu.art(&self.art.fresh);
-        }
-        self.art.fresh.clear();
         moves |= self.signs(&eye, &shown);
         self.land = land;
 
@@ -942,8 +937,8 @@ impl Map {
         moves |= self.stale;
 
         let flat = if is_on_land || self.shapes.is_empty() { vec![] } else { camera.tiles(shapes::DEEPEST) };
-        // (the pictures of the land's cells have too many reasons to change: there each frame counts as another)
-        let ground = (!is_on_land).then(|| {
+        // (cells that are drawn anew have a reason to look unlike before)
+        let ground = anew.is_empty().then(|| {
             let mut h = FxHasher::default();
             let place = [camera.middle.x, camera.middle.y, camera.zoom, camera.bearing, camera.pitch];
             place.map(f64::to_bits).hash(&mut h);
@@ -951,7 +946,16 @@ impl Map {
             (self.stamp, self.sprite.is_here, self.look_list.len(), quiet, is_hidden, &shown, &selected).hash(&mut h);
             (&overlaid, self.overlays).hash(&mut h);
             flat.iter().for_each(|t| self.cuts.get(t).map(|c| c.holds).hash(&mut h));
+            if is_on_land {
+                self.land.elevation.to_bits().hash(&mut h);
+                self.land.span.map(|s| s.map(f64::to_bits)).hash(&mut h);
+                for c in &self.cells {
+                    let stands = self.laid.get(c).map(|l| l.stands.map_err(f64::to_bits));
+                    (c, stands).hash(&mut h);
+                }
+            }
             bytemuck::cast_slice::<Quad, u8>(&self.scene.below).hash(&mut h);
+            self.gpu.stage.state().hash(&mut h);
             h.finish()
         });
         self.ground_changed = ground.is_none() || ground != self.ground;
@@ -963,6 +967,7 @@ impl Map {
         let layers = &self.layers;
         let stands = !is_hidden && !self.gpu.stage.is_empty();
         let solids = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.solid(pass));
+        let movers = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.moving(pass));
         let overs = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.over(pass));
         let mut picture = Picture {
             colour: self.style.ground,
@@ -970,7 +975,9 @@ impl Map {
             below: if has_upper && is_hidden { &[] } else { &self.scene.below },
             quads,
             solids: stands.then_some(&solids),
+            movers: stands.then_some(&movers),
             overs: stands.then_some(&overs),
+            is_still: !self.ground_changed && !has_upper,
             ..Default::default()
         };
         let (world, zoom) = (camera.world(), camera.zoom as f32);
@@ -1039,7 +1046,7 @@ impl Map {
         moves
     }
 
-    /// Whether the ground of the last frame looks unlike that of the frame before. If not, only the signs on their own
+    /// Whether the ground of the last frame, or what stands on it, looks unlike that of the frame before. If not, only the signs on their own
     /// surface can have moved, and a host may keep what it has drawn of the ground and over it.
     pub fn ground_changed(&self) -> bool {
         self.ground_changed

@@ -4,19 +4,16 @@ use crate::build::What;
 use crate::camera::TileId;
 use crate::cut::{metres_round, Cut, Holes};
 use crate::gpu::{picture, room, sampler, texture, uniform, write, DEPTH, SAMPLES, STRIDE};
+#[cfg(any(test, target_arch = "wasm32"))]
+use crate::gpu::{samples, start};
 use crate::land::Eye;
 use crate::photo::Photos;
 use glam::{DVec2, DVec3, Vec3, Vec3Swizzles};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHasher};
 use std::cell::{Cell, OnceCell};
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
-#[cfg(any(test, target_arch = "wasm32"))]
-use {
-    crate::gpu::{samples, start},
-    rustc_hash::FxHasher,
-    std::hash::{Hash, Hasher},
-};
 
 /// From which pitch and zoom on things grow out of the flat map, and where they have all of their height.
 const PITCHES: [f64; 2] = [3., 16.];
@@ -94,6 +91,8 @@ pub struct World<'a> {
     pub now: f64,
     /// Less motion was asked for.
     pub calm: bool,
+    /// Pixels a point.
+    pub ratio: f64,
     /// A journey is looked at as a whole: what is no help on the way is left out.
     pub quiet: bool,
     /// How much of their height things have at this zoom and pitch, 0…1; on the map without heights they have none.
@@ -202,8 +201,9 @@ impl<'a> World<'a> {
 pub struct Stage {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
-    format: wgpu::TextureFormat,
-    shared: wgpu::BindGroupLayout,
+    pub(crate) format: wgpu::TextureFormat,
+    /// Group 0 of all that stands: the light and its place.
+    pub(crate) shared: wgpu::BindGroupLayout,
     own: wgpu::BindGroupLayout,
     pub(crate) pictures: wgpu::BindGroupLayout,
     smooth: wgpu::Sampler,
@@ -503,6 +503,12 @@ impl Stage {
         self.writes.update(|n| n + 1);
     }
 
+    /// Into a buffer that a layer has made itself.
+    pub fn write(&self, to: &wgpu::Buffer, bytes: &[u8]) {
+        self.queue.write_buffer(to, 0, bytes);
+        self.writes.update(|n| n + 1);
+    }
+
     /// Pictures of one byte a pixel in one, which a shader takes by their number; before them, as 0, an empty one.
     pub fn layers(&self, label: &str, size: [usize; 2], all: &[Vec<u8>]) -> wgpu::TextureView {
         layers(&self.device, &self.queue, label, size, all)
@@ -555,6 +561,7 @@ impl Stage {
         let masks = self.cut.as_ref().map_or(&self.none, |c| &c.masks.view);
         let larger = room(&self.device, &self.at, STRIDE * self.places.len() as u64);
         if larger.is_some() || *masks != self.masks {
+            self.writes.update(|n| n + 1);
             self.masks = masks.clone();
             self.at = larger.unwrap_or(self.at.clone());
             self.bound = bind(&self.device, &self.shared, [&self.lights, &self.at], &self.masks, &self.smooth);
@@ -593,16 +600,25 @@ impl Stage {
         Pass { pass, stage: self, ground, how, with: None, set: None, place: 0 }
     }
 
+    /// Another one whenever a picture of it would be another.
+    pub(crate) fn state(&self) -> u64 {
+        let mut h = FxHasher::default();
+        h.write(bytemuck::cast_slice(&self.places[..self.of_layers]));
+        self.cut
+            .as_ref()
+            .map(|c| ([c.share, c.tops[0], c.tops[1], c.dim].map(f64::to_bits), c.was, c.now))
+            .hash(&mut h);
+        self.writes.get().hash(&mut h);
+        h.finish()
+    }
+
     /// Whether the distances of this frame are others than those drawn last, and then whether there are any at all.
     #[cfg(any(test, target_arch = "wasm32"))]
     pub(crate) fn news(&mut self, size: [u32; 2]) -> Option<bool> {
         let mut h = FxHasher::default();
         // (without anything there is one empty picture, whatever the size)
-        let places = &self.places[..self.of_layers];
-        if !places.is_empty() {
-            h.write(bytemuck::cast_slice(places));
-            self.cut.as_ref().map(|c| (c.share.to_bits(), c.was, c.now)).hash(&mut h);
-            (size, self.writes.get()).hash(&mut h);
+        if self.of_layers > 0 {
+            (size, self.state()).hash(&mut h);
         }
         let now = Some(h.finish());
         (std::mem::replace(&mut self.told, now) != now).then_some(self.of_layers > 0)
@@ -638,10 +654,10 @@ pub(crate) enum How {
 }
 
 pub struct Pass<'a, 'p> {
-    pass: &'a mut wgpu::RenderPass<'p>,
+    pub(crate) pass: &'a mut wgpu::RenderPass<'p>,
     stage: &'a Stage,
     ground: &'a [&'a wgpu::BindGroup],
-    how: How,
+    pub(crate) how: How,
     /// The kind of what is drawn, as it is and where something may be left out; and which of them is set.
     with: Option<[wgpu::RenderPipeline; 2]>,
     set: Option<bool>,

@@ -1,21 +1,26 @@
 //! The moving map layer. Input is geographic, rear first, in the same [latitude,
 //! longitude] convention as vehicle_map::Body. Camera changes never require a
 //! new timetable sample. Only the last completed picture can answer a tap.
-mod body;
-mod fleet;
 mod follow;
+pub(crate) mod model;
 mod signs;
+pub mod solid;
 
 use crate::{
-    art::Art,
+    build::What,
+    land::Eye,
     layers::{Frame, Layer},
-    lon_lat, mercator, Camera,
+    lon_lat, mercator,
+    world::{Pass, Stage, World},
+    Camera, TileId,
 };
 use glam::{DMat4, DVec2, DVec3, Vec2};
-use kante_coach::Make;
+use kante_coach::{Bar, Coach, Lie, Make};
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use signs::Room;
+pub use solid::read;
+use solid::{Bodies, Train};
 
 type Place = [f64; 2];
 type Rect = [f32; 4];
@@ -38,10 +43,8 @@ struct Scene {
     reduced: bool,
     /// More contrast was asked for.
     strong: bool,
-    // Portion already painted by the terrain model pass, during its transition.
+    // Portion already painted by a renderer of the host's own, during its transition.
     terrain: f32,
-    /// Where the operators' own vehicles are, `<art><file>.svm`; without it they are plain shapes.
-    art: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -108,6 +111,19 @@ struct History {
     clear: Option<f32>,
 }
 
+/// One as it is in this frame: `Layer::stand` has found it, and `Layer::draw` writes its badge.
+struct Laid {
+    /// Its number in the scene, and metres over the plane of the map's middle.
+    row: usize,
+    z: f64,
+    /// All of it has faded so far, its badge too.
+    strength: f32,
+    coaches: Vec<Coach>,
+    bar: Option<Bar>,
+    /// How much of each of them is there.
+    there: Vec<f32>,
+}
+
 /// A badge and the actual projected hulls of the visible parts, including
 /// the sides on a tilted map. Holes between cars are not tappable.
 #[derive(Serialize, Default)]
@@ -153,9 +169,12 @@ impl Target {
 pub struct Vehicles {
     scene: Scene,
     history: FxHashMap<String, History>,
+    laid: Vec<Laid>,
     targets: Vec<Target>,
     last: Option<f64>,
-    fleet: fleet::Fleet,
+    /// Seconds since the frame before, or more where nothing is to glide.
+    step: f32,
+    bodies: Bodies,
 }
 
 #[derive(Serialize)]
@@ -170,6 +189,7 @@ impl Layer for Vehicles {
     fn update(&mut self, json: &str) -> bool {
         let Ok(scene) = serde_json::from_str::<Scene>(json) else { return false };
         self.scene = scene;
+        self.laid.clear();
         if self.scene.rows.is_empty() {
             self.targets.clear();
             self.history.clear();
@@ -207,38 +227,77 @@ impl Layer for Vehicles {
         }
     }
     fn draw(&mut self, frame: &mut Frame<'_>) -> bool {
-        self.paint(frame)
+        let eye = frame.eye;
+        self.paint(&eye, frame)
     }
-    fn file(&mut self, address: &str, file: Option<&[u8]>, art: &mut Art, now: f64) {
-        self.fleet.came(address, file, art, now)
+    fn stand(&mut self, world: &mut World<'_>) -> bool {
+        let eye = world.eye;
+        // (over pictures from the air it is day)
+        let dark = world.dark && world.photos.is_none();
+        let moves = self.settle(&eye, world.now);
+        let trains: Vec<_> = (self.laid.iter().filter(|l| !l.coaches.is_empty()))
+            .map(|l| {
+                let row = &self.scene.rows[l.row];
+                Train {
+                    coaches: &l.coaches,
+                    there: &l.there,
+                    bar: l.bar.as_ref(),
+                    looks: &row.make.looks,
+                    colour: row.colors[if dark { 3 } else { 0 }],
+                }
+            })
+            .collect();
+        moves | self.bodies.stand(world, eye.camera.middle, eye.plane(), &trains, self.scene.strong)
+    }
+    fn moving(&self, pass: &mut Pass<'_, '_>) {
+        self.bodies.draw(pass);
+    }
+    fn made(&mut self, what: What, id: TileId, file: Option<&[u8]>, stage: &Stage, now: f64) {
+        if what == What::Vehicle {
+            self.bodies.made(id, file, stage, now);
+        }
+    }
+    /// For measuring, `state`.
+    fn tell(&self, part: &str) -> Option<String> {
+        (part == "state").then(|| self.bodies.state().to_string())
+    }
+    fn trim(&mut self) {
+        self.bodies.forget(0);
+    }
+}
+
+/// Where places are on the land.
+trait Sight {
+    fn camera(&self) -> Camera;
+    /// Metres of the land over the plane of the map's middle, if it has any, and whether a hill hides a place.
+    fn height(&self, _: Place) -> Option<f64>;
+    fn is_hidden(&self, _: Place) -> bool;
+}
+impl Sight for Eye<'_> {
+    fn camera(&self) -> Camera {
+        *self.camera
+    }
+    fn height(&self, [lat, lon]: Place) -> Option<f64> {
+        self.has_land().then(|| Eye::height(self, mercator(lon, lat)))
+    }
+    fn is_hidden(&self, [lat, lon]: Place) -> bool {
+        let p = mercator(lon, lat);
+        self.has_land() && self.spot(p).is_some() && Eye::is_hidden(self, p)
     }
 }
 
 // Separating the drawing primitives also lets the tests exercise the real
 // layout without creating a GPU, surface or font server.
 trait Canvas {
-    fn camera(&self) -> Camera;
-    fn time(&self) -> f64;
     fn dark(&self) -> bool;
     fn measure(&mut self, text: &str, size: f32) -> [f32; 2];
     fn text(&mut self, at: Vec2, text: &str, size: f32, ink: Ink, halo: Ink, width: f32);
     fn reserve(&mut self, rect: Rect);
-    /// Metres of the land over the plane of the map's middle, if it has any, and whether a hill hides a place.
-    fn height(&self, _: Place) -> Option<f64> {
-        None
-    }
-    fn is_hidden(&self, _: Place) -> bool {
-        false
-    }
     /// The names that layers before this one have written.
     fn names(&self) -> Vec<Rect> {
         vec![]
     }
     fn tri(&mut self, pts: [Vec2; 3], ink: Ink);
-    /// Whether a picture is there, and which generation of them this is.
-    fn art(&self, name: &str) -> (bool, u32);
-    fn ask(&mut self, address: String);
-    fn picture(&mut self, name: &str, corners: [Vec2; 3], alpha: f32);
     fn polygon(&mut self, pts: &[Vec2], ink: Ink) {
         if ink[3] == 0 {
             return;
@@ -267,12 +326,6 @@ trait Canvas {
 }
 
 impl Canvas for Frame<'_> {
-    fn camera(&self) -> Camera {
-        *self.camera
-    }
-    fn time(&self) -> f64 {
-        self.now
-    }
     fn dark(&self) -> bool {
         self.dark
     }
@@ -285,27 +338,11 @@ impl Canvas for Frame<'_> {
     fn reserve(&mut self, rect: Rect) {
         Frame::reserve(self, rect)
     }
-    fn height(&self, [lat, lon]: Place) -> Option<f64> {
-        self.eye.has_land().then(|| Frame::height(self, mercator(lon, lat)))
-    }
-    fn is_hidden(&self, [lat, lon]: Place) -> bool {
-        let p = mercator(lon, lat);
-        self.eye.has_land() && self.eye.spot(p).is_some() && self.see(p).is_none()
-    }
     fn names(&self) -> Vec<Rect> {
         Frame::names(self).iter().map(|r| r.map(|v| v as f32)).collect()
     }
     fn tri(&mut self, pts: [Vec2; 3], ink: Ink) {
         self.triangle(pts.map(|p| p.to_array()), ink)
-    }
-    fn art(&self, name: &str) -> (bool, u32) {
-        (self.art.has(name), self.art.age)
-    }
-    fn ask(&mut self, address: String) {
-        Frame::ask(self, address)
-    }
-    fn picture(&mut self, name: &str, corners: [Vec2; 3], alpha: f32) {
-        Frame::picture(self, name, corners.map(|p| p.to_array()), (alpha * 255.).round() as u8)
     }
 }
 
@@ -327,6 +364,41 @@ impl View {
     fn local(&self, [lat, lon]: Place, z: f64) -> DVec3 {
         ((mercator(lon, lat) - self.camera.middle) * (self.world / self.scale)).extend(z)
     }
+    /// The same as the parts of vehicles are told: x to the east, y to the north.
+    fn metres(&self, p: Place) -> [f64; 2] {
+        let at = self.local(p, 0.);
+        [at.x, -at.y]
+    }
+    /// The outline of a part as it is seen, the middle of its roof, and points a metre there.
+    fn hull(&self, c: &Coach) -> Option<(Vec<Vec2>, Vec2, f64)> {
+        let [a, b] = [c.rear, c.front].map(|[x, y, z]| DVec3::new(x, -y, z));
+        let half = (b - a).truncate().perp().normalize_or(DVec2::X).extend(0.) * (c.width / 2.);
+        let up = DVec3::Z * c.height;
+        let (top, depth) = self.project((a + b) / 2. + up)?;
+        let foot = [a - half, a + half, b + half, b - half];
+        let mut all: Vec<Vec2> =
+            foot.into_iter().chain(foot.map(|p| p + up)).filter_map(|p| Some(self.project(p)?.0)).collect();
+        if all.len() < 8 {
+            return None;
+        }
+        all.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+        // (once along its one side, and back along the other)
+        let mut out: Vec<Vec2> = vec![];
+        for _ in 0..2 {
+            let from = out.len();
+            for p in &all {
+                while out.len() >= from + 2
+                    && (out[out.len() - 1] - out[out.len() - 2]).perp_dot(*p - out[out.len() - 1]) <= 0.
+                {
+                    out.pop();
+                }
+                out.push(*p);
+            }
+            out.pop();
+            all.reverse();
+        }
+        Some((out, top, self.scale / depth))
+    }
     fn project(&self, p: DVec3) -> Option<(Vec2, f64)> {
         let q = self.clip * (p * self.scale).extend(1.);
         let depth = q.w / self.camera.far();
@@ -338,94 +410,124 @@ impl View {
     }
 }
 
+/// Metres under the ground that one lies in a tunnel of which nobody says how deep it is: the land hides it, and it lies under
+/// all others where there is none.
+const SUNK: f64 = 8.;
+/// How much of it is seen there on a map without land, which hides nothing.
+const PALE: f32 = 0.5;
+
+/// Brings what one was nearer to what it is to be, in so many seconds.
+fn ease(was: &mut f32, goal: bool, step: f32, moves: &mut bool) -> f32 {
+    let goal = f32::from(goal);
+    *was += (goal - *was).clamp(-step, step);
+    *moves |= *was != goal;
+    *was
+}
+
+impl Scene {
+    fn is_marked(&self, row: &Row) -> bool {
+        self.focus.as_ref() == Some(&row.id) || self.open.as_ref() == Some(&row.id)
+    }
+}
+impl Row {
+    /// It is drawn true to size, not as a mark.
+    fn is_close(&self, camera: &Camera) -> bool {
+        !self.marker && camera.zoom >= 15.
+    }
+}
+
 impl Vehicles {
-    fn paint(&mut self, canvas: &mut impl Canvas) -> bool {
-        let view = View::new(canvas.camera());
+    /// Finds out where all of them are now. - Returns: whether something is still on its way.
+    fn settle(&mut self, sight: &impl Sight, now: f64) -> bool {
+        let view = View::new(sight.camera());
         let d = &self.scene;
-        let dt = if d.reduced { 1. } else { self.last.map_or(1., |last| (canvas.time() - last).clamp(0., 0.1) as f32) };
-        self.last = Some(canvas.time());
-        self.targets.clear();
+        let dt = if d.reduced { 1. } else { self.last.map_or(1., |last| (now - last).clamp(0., 0.1) as f32) };
+        (self.last, self.step) = (Some(now), dt);
+        self.laid.clear();
         let fade =
             if d.any_zoom || d.focus.is_some() { 1. } else { ((view.camera.zoom - 13.75) * 4.).clamp(0., 1.) as f32 };
         let mut history = FxHashMap::default();
-        let mut pending = false;
-        let mut bodies = vec![];
-        let mut signs = vec![];
-        let mut taken = canvas.names();
-        for row in &d.rows {
-            let marked = d.focus.as_ref() == Some(&row.id) || d.open.as_ref() == Some(&row.id);
-            let aside = d.aside && !marked;
-            let stale = d.stale || row.stale;
-            let mut h = self.history.remove(&row.id).unwrap_or_default();
+        let mut moves = false;
+        for (n, row) in d.rows.iter().enumerate() {
+            let h = history.entry(row.id.clone()).or_insert(self.history.remove(&row.id).unwrap_or_default());
+            let marked = d.is_marked(row);
             // (what the land hides goes and comes softly; what is under it is seen through it)
             let lies = row.z.is_none() && row.heights.is_empty();
             let under = row.tunnel.contains(&true);
-            let behind = row.behind || lies && !marked && !under && canvas.is_hidden(row.at);
-            let goal = f32::from(!behind || marked || under);
-            let clear = h.clear.map_or(goal, |was| was + (goal - was).clamp(-dt / 0.25, dt / 0.25));
-            h.clear = Some(clear);
-            pending |= clear != goal;
+            let is_seen = marked || under || !(row.behind || lies && sight.is_hidden(row.at));
+            let clear = ease(h.clear.get_or_insert(f32::from(is_seen)), is_seen, dt / 0.25, &mut moves);
             let strength = fade * clear * row.strength.unwrap_or(1.).clamp(0., 1.);
             if strength <= 0. {
-                history.insert(row.id.clone(), h);
                 continue;
             }
-            let z = row.z.or_else(|| canvas.height(row.at)).unwrap_or_default();
-            let mut target = Target { id: row.id.clone(), ..Default::default() };
-            let mut spots = vec![];
-            let alpha = strength
-                * if aside {
-                    0.3
-                } else if stale {
-                    0.55
-                } else {
-                    1.
-                };
-            let mut lift = 0.;
-            let close = !row.marker && view.camera.zoom >= 15.;
-            if close {
-                let alpha = alpha * (1. - d.terrain.clamp(0., 1.));
-                let art = alpha > 0. && self.fleet.has(d.art.as_deref(), &row.make, canvas);
-                let on_land: Vec<_> = if lies {
-                    row.cars.iter().map_while(|car| Some([canvas.height(car[0])?, canvas.height(car[1])?])).collect()
-                } else {
-                    vec![]
-                };
-                let mut builder = body::Builder {
-                    view: &view,
-                    row,
-                    z,
-                    heights: if lies { &on_land } else { &row.heights },
-                    alpha,
-                    under: false,
-                    art,
-                    dark: canvas.dark(),
-                    target: &mut target,
-                    spots: &mut spots,
-                    shapes: &mut bodies,
-                };
-                lift = builder.build(&mut h, dt, &mut pending);
+            let land = sight.height(row.at);
+            let z = row.z.or(land).unwrap_or_default();
+            let mut laid = Laid { row: n, z, strength, coaches: vec![], bar: None, there: vec![] };
+            if row.is_close(&view.camera) {
+                let much = strength
+                    * (1. - d.terrain.clamp(0., 1.))
+                    * if d.aside && !marked {
+                        0.3
+                    } else if d.stale || row.stale {
+                        0.55
+                    } else {
+                        1.
+                    };
+                for (was, goal) in [(&mut h.tunnel, &row.tunnel), (&mut h.gone, &row.hidden)] {
+                    if was.len() != row.cars.len() {
+                        *was = (0..row.cars.len()).map(|i| f32::from(goal.get(i) == Some(&true))).collect()
+                    }
+                    for (i, was) in was.iter_mut().enumerate() {
+                        ease(was, goal.get(i) == Some(&true), dt / 0.35, &mut moves);
+                    }
+                }
+                laid.stand(row, h, sight, &view);
+                laid.there = (laid.coaches.iter())
+                    .map(|c| {
+                        let of = |all: &[f32]| all.get(c.part).copied().unwrap_or_default();
+                        let pale = if land.is_none() { 1. - (1. - PALE) * of(&h.tunnel) } else { 1. };
+                        much * pale * (1. - of(&h.gone))
+                    })
+                    .collect();
             }
-            if !close || row.cars.is_empty() {
-                let Some((at, depth)) = view.project(view.local(row.at, z)) else { continue };
-                if !overlap(grow(view.screen, 100.), rect(at, 1., 1.)) {
+            self.laid.push(laid);
+        }
+        self.history = history;
+        moves
+    }
+
+    fn paint(&mut self, sight: &impl Sight, canvas: &mut impl Canvas) -> bool {
+        let view = View::new(sight.camera());
+        let d = &self.scene;
+        self.targets.clear();
+        let mut pending = false;
+        let mut signs = vec![];
+        let mut taken = canvas.names();
+        for laid in &self.laid {
+            let row = &d.rows[laid.row];
+            let (marked, z) = (d.is_marked(row), laid.z);
+            let aside = d.aside && !marked;
+            let mut target = Target { id: row.id.clone(), ..Default::default() };
+            let (mut spots, mut lift) = (vec![], 0f32);
+            let close = row.is_close(&view.camera);
+            // (what a host draws itself is found by its shape too)
+            let is_there = |i: usize| laid.there[i] > 0. || d.terrain >= 1. && !row.hidden.get(i).unwrap_or(&false);
+            for (_, c) in laid.coaches.iter().enumerate().filter(|(i, _)| is_there(*i)) {
+                let Some((hull, top, scale)) = view.hull(c) else { continue };
+                if distance(top, view.screen) as f64 > 100. + (c.width + 40.) * scale {
                     continue;
                 }
-                spots.push(at);
-                if close {
-                    let r = (row.make.width * view.scale * 0.8 / depth).clamp(3., 60.) as f32;
-                    lift = r;
-                    let poly = (0..20)
-                        .map(|i| at + Vec2::from_angle(i as f32 * std::f32::consts::PI / 10.) * r)
-                        .collect::<Vec<_>>();
-                    target.hull(poly.clone());
-                    bodies.push(body::Shape {
-                        depth,
-                        points: poly,
-                        art: None,
-                        ink: color(row.colors[if canvas.dark() { 3 } else { 0 }], alpha * (1. - d.terrain)),
-                        under: false,
-                    });
+                target.hull(hull);
+                spots.push(top);
+                lift = lift.max((c.width * scale * 0.5) as f32);
+            }
+            if spots.iter().any(|&p| distance(p, view.screen) == 0.) {
+                spots.retain(|&p| distance(p, view.screen) == 0.);
+            }
+            if !close {
+                let Some((at, _)) = view.project(view.local(row.at, z)) else { continue };
+                if overlap(grow(view.screen, 100.), rect(at, 1., 1.)) {
+                    spots.push(at);
                 }
             }
             if spots.is_empty() {
@@ -440,37 +542,80 @@ impl Vehicles {
                 platform.draw(&view, row, z, canvas)
             }
             if !(close && aside) {
-                let opacity = strength
+                let opacity = laid.strength
                     * if aside {
                         0.3
-                    } else if stale {
+                    } else if d.stale || row.stale {
                         0.45
                     } else {
                         1.
                     };
-                signs.push(signs::Sign::new(canvas, row, n, marked, spots, lift, opacity, carried, h.room.take()));
+                let was = self.history.get_mut(&row.id).and_then(|h| h.room.take());
+                let zoom = view.camera.zoom;
+                signs.push(signs::Sign::new(canvas, zoom, row, n, marked, spots, lift, opacity, carried, was));
             }
             self.targets.push(target);
-            history.insert(row.id.clone(), h);
         }
-        // (what is in a tunnel lies under all the others, also where it is nearer)
-        bodies.sort_by(|a, b| b.under.cmp(&a.under).then(b.depth.total_cmp(&a.depth)));
-        for shape in bodies {
-            match shape.art {
-                Some(name) => canvas.picture(name, [0, 1, 2].map(|i| shape.points[i]), shape.ink[3] as f32 / 255.),
-                None => canvas.polygon(&shape.points, shape.ink),
+        signs::place(
+            canvas,
+            view.screen,
+            signs,
+            &mut self.history,
+            &mut self.targets,
+            &mut taken,
+            d.strong,
+            self.step,
+            &mut pending,
+        );
+        self.targets.retain(|t| t.badge.is_some() || !t.hulls.is_empty());
+        for (fix, gps) in [(&d.estimated, false), (&d.gps, true)] {
+            if let Some(fix) = fix {
+                fix.draw(sight, canvas, &view, gps)
             }
         }
-        signs::place(canvas, signs, &mut history, &mut self.targets, &mut taken, d.strong, dt, &mut pending);
-        self.targets.retain(|t| t.badge.is_some() || !t.hulls.is_empty());
-        if let Some(fix) = &d.estimated {
-            fix.draw(canvas, &view, false)
-        }
-        if let Some(fix) = &d.gps {
-            fix.draw(canvas, &view, true)
-        }
-        self.history = history;
         pending
+    }
+}
+
+impl Laid {
+    /// Puts its parts where they are.
+    fn stand(&mut self, row: &Row, h: &mut History, sight: &impl Sight, view: &View) {
+        let make = &row.make;
+        // (far beside the picture nothing of it is seen; behind the eye it can be long enough to reach into it)
+        let near = view.project(view.local(row.at, self.z));
+        let scale = near.map_or(view.scale, |(_, depth)| view.scale / depth);
+        if near.is_some_and(|(at, _)| distance(at, view.screen) as f64 > 100. + make.length().max(20.) * scale) {
+            return;
+        }
+        let wider = make.wider(view.camera.zoom, scale);
+        if row.cars.is_empty() {
+            self.coaches = vec![Lie::disc(row.mode, make, view.metres(row.at), self.z, wider)];
+            return;
+        }
+        let seas: Vec<_> = (row.cars.iter().enumerate())
+            .map(|(i, car)| {
+                let told = row.heights.get(i).map(|z| z.map(Some));
+                let sunk = SUNK * f64::from(h.tunnel[i]);
+                told.unwrap_or_else(|| match row.z {
+                    Some(z) => [Some(z - sunk); 2],
+                    None => car.map(|p| Some(sight.height(p).unwrap_or_default() - sunk)),
+                })
+            })
+            .collect();
+        let stood = Lie {
+            mode: row.mode,
+            make,
+            cars: &row.cars.iter().map(|c| c.map(|p| view.metres(p))).collect::<Vec<_>>(),
+            seen: row.seen.unwrap_or([0, row.cars.len()]),
+            seas: Some(&seas),
+            roped: false,
+            before: h.up,
+            survey: None,
+            wider,
+            doors: view.camera.zoom >= 17.,
+        }
+        .stand();
+        (h.up, self.coaches, self.bar) = (stood.up, stood.coaches, stood.bar);
     }
 }
 

@@ -78,7 +78,7 @@ impl Overlay {
 }
 /// 256² pixels, premultiplied.
 pub fn decode_overlay(file: &[u8]) -> Option<Vec<u8>> {
-    crate::art::read(file).filter(|p| p.size == [256; 2]).map(|p| p.rgba)
+    crate::sprite::decode(file).filter(|p| p.1 == [256; 2]).map(|p| p.0)
 }
 
 pub fn filled(address: &str, t: TileId) -> String {

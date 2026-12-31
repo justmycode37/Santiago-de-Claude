@@ -599,14 +599,14 @@ impl Layer for Stations {
         None
     }
 
-    fn file(&mut self, address: &str, file: Option<&[u8]>, _: &mut crate::art::Art, _: f64) {
+    fn file(&mut self, address: &str, file: Option<&[u8]>, _: f64) {
         for (i, table) in self.tables.iter_mut().enumerate() {
             if table.wants().is_some_and(|bytes| part(i, &bytes) == address) {
                 *table = table.next(file);
             }
         }
     }
-    fn made(&mut self, what: What, id: TileId, file: Option<&[u8]>, stage: &Stage) {
+    fn made(&mut self, what: What, id: TileId, file: Option<&[u8]>, stage: &Stage, _: f64) {
         let key = (usize::from(id.z), id.x as usize);
         if what != What::Station {
             return;

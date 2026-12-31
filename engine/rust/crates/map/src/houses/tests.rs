@@ -7,16 +7,18 @@ use std::sync::MutexGuard;
 
 pub(crate) const SIZE: [u32; 2] = [256, 256];
 const FILE: &[u8] = include_bytes!("../../../../../../shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm");
+const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../data/");
 const HERE: &str = "sb3_0/11/1320/1630.b3dm";
 const STYLE: &str = r##"{"version":8,"sources":{},"layers":[
     {"id":"ground","type":"background","paint":{"background-color":"#f8f8f8"}}]}"##;
 
-/// A map over the three houses of the file, on land that is 500 metres above the sea everywhere.
+/// A map over the three houses of the file, on land that is 500 metres above the sea everywhere; and with what an app brings
+/// along (`app:`).
 pub(crate) struct Town {
     pub map: Map,
     picture: wgpu::Texture,
     now: f64,
-    asked: BTreeSet<String>,
+    pub asked: BTreeSet<String>,
     land: Vec<u8>,
     _alone: MutexGuard<'static, ()>,
 }
@@ -57,7 +59,7 @@ impl Town {
     fn file(&self, address: &str) -> Answer {
         let region = "[0.1124855278350822,0.7996693598163742,0.1688218613180878,0.8342953819889662,186.5,3705]";
         match address {
-            a if a.starts_with("app:") => of_the_app(a).map_or(Answer::Nothing, Answer::File),
+            a if a.starts_with("app:stations/") => of_the_app(a).map_or(Answer::Nothing, Answer::File),
             a if a.contains("mapterhorn") => Answer::File(self.land.clone()),
             a if a.ends_with(HERE) => Answer::File(FILE.into()),
             a if a == root() => {
@@ -66,10 +68,13 @@ impl Town {
             a if a.ends_with("sb3_0/tileset.json") => {
                 Answer::File(format!(r#"{{"root":{{"boundingVolume":{{"region":{region}}}}}}}"#).into())
             }
-            _ => Answer::Nothing,
+            a => match a.strip_prefix("app:").map(|p| std::fs::read(format!("{DATA}{p}"))) {
+                Some(Ok(file)) => Answer::File(file),
+                _ => Answer::Nothing,
+            },
         }
     }
-    fn frame(&mut self) -> bool {
+    pub fn frame(&mut self) -> bool {
         self.now += 0.1;
         let moves = self.map.step(self.now);
         for ask in self.map.asks() {
