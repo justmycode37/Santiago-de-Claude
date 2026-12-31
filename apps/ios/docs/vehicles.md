@@ -1,7 +1,7 @@
 # The operators' vehicles
 
 Trains, trams, buses, boats and cabins on the map look like the real ones: their lengths, fronts, windows, doors, roofs and colours. They are drawn by hand from published data (`scripts/vehicles`, whose
-[README](../scripts/vehicles/README.md) says how to make one), without photographs, logos or lettering. How they lie in the 3D world is in [map-3d.md](map-3d.md#vehicles), where they are and how they move in [map.md](map.md#vehicles).
+[README](../scripts/vehicles/README.md) says how to make one), without photographs, logos or lettering. How they lie in the 3D world is in [map-3d.md](map-3d.md), where they are and how they move in [map.md](map.md#vehicles).
 
 | File | What it does |
 | --- | --- |
