@@ -1838,6 +1838,8 @@ struct MapHostTests {
                 #expect(model.in3D)
                 host.debugHeld = false
                 #expect(await until { host.leads })
+                // (let go sooner, it would end the way it is on)
+                try? await Task.sleep(for: .seconds(2.5))
                 #expect(await until { abs(host.frame.zoom - 12.6) < 0.05 })
                 #expect(
                     abs(host.frame.pitch - 45) < 0.5,
