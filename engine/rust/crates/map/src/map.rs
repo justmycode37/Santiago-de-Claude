@@ -99,6 +99,8 @@ struct Laid {
     cell: Cell,
     used: u64,
     holds: u64,
+    /// The land has holes in it.
+    holed: bool,
     zoom: f64,
     /// Whose heights its mesh has, or the height it lies at without any.
     stands: Result<TileId, f64>,
@@ -668,6 +670,7 @@ impl Map {
             quiet: self.scene.quiet,
             rise: world::rise(&eye),
             stage: &mut self.gpu.stage,
+            cells: &self.cells,
             files: &mut files,
             makes: &mut makes,
         };
@@ -675,7 +678,11 @@ impl Map {
         for (_, layer) in &mut self.layers {
             moves |= layer.stand(&mut world);
         }
-        self.gpu.stage.light(self.style.ground[1] < 0.5, self.style.photos.is_some());
+        let flat = [self.land.elevation; 2];
+        let spans = self.cells.iter().map(|c| self.land.under(*c).map_or(flat, |(_, h)| h.span.map(f64::from)));
+        let spans: Vec<_> = spans.collect();
+        let (dark, photo) = (self.style.ground[1] < 0.5, self.style.photos.is_some());
+        self.gpu.stage.light(&eye, &self.cells, &spans, dark, photo);
         let wanted: FxHashSet<_> = makes.iter().map(|(what, id, _)| (*what, *id)).collect();
         let is_gone = |n: &Need| matches!(n, Need::Made(what, id, _) if !wanted.contains(&(*what, *id)));
         let gone: Vec<u32> = self.needs.iter().filter(|(_, n)| is_gone(n)).map(|(id, _)| *id).collect();
@@ -851,7 +858,6 @@ impl Map {
         if is_hidden {
             // (the picture under it is only as empty as it can be)
         } else if is_on_land {
-            let eye = Eye::new(&camera, Some(&self.land));
             for c in &anew {
                 let (low, side) = c.square();
                 let to = DMat4::from_translation(DVec3::new(-1., 1., 0.))
@@ -875,12 +881,16 @@ impl Map {
                         ..Default::default()
                     }),
                     relief,
+                    holes: (self.gpu.stage.holes.iter())
+                        .flat_map(|h| h.within(low, side).flat_map(|(_, corners)| corners))
+                        .map(|p| to.transform_point3(p.extend(0.)).truncate().as_vec2().into())
+                        .collect(),
                 };
                 picture.anew.push((&self.laid[c].cell, ground));
             }
             for c in &self.cells {
-                let clip = eye.cell(*c).as_mat4().to_cols_array_2d();
-                picture.land.push((&self.laid[c].cell, Tile { clip, ..Default::default() }));
+                let laid = &self.laid[c];
+                picture.land.push((&laid.cell, laid.holed));
             }
         } else {
             let to = camera.clip()
@@ -895,7 +905,7 @@ impl Map {
                     middle: camera.far() as f32,
                     ..Default::default()
                 }),
-                relief: None,
+                ..Default::default()
             };
         }
         self.gpu.draw(to, pixels, &picture);
@@ -940,10 +950,16 @@ impl Map {
             ground_of(&self.tiles, *c, deepest).hash(&mut holds);
             selected(&self.photos, &quarters).hash(&mut holds);
             (stands.ok(), self.sprite.is_here, self.bridges, self.scene.quiet).hash(&mut holds);
+            let mut holed = false;
+            let (low, side) = c.square();
+            for (id, _) in self.gpu.stage.holes.iter().flat_map(|h| h.within(low, side)) {
+                id.hash(&mut holds);
+                holed = true;
+            }
             let holds = holds.finish();
             let new = |stands| {
                 let cell = self.gpu.cell(&self.land.mesh(*c));
-                Laid { cell, used: self.frame, holds, zoom: camera.zoom, stands }
+                Laid { cell, used: self.frame, holds, holed, zoom: camera.zoom, stands }
             };
             match self.laid.entry(*c) {
                 std::collections::hash_map::Entry::Vacant(e) => {
@@ -958,9 +974,9 @@ impl Map {
                         l.stands = stands;
                     }
                     if l.holds != holds {
-                        again.push((f64::MAX, *c, holds));
+                        again.push((f64::MAX, *c, holds, holed));
                     } else if l.zoom != camera.zoom {
-                        again.push(((l.zoom - camera.zoom).abs(), *c, holds));
+                        again.push(((l.zoom - camera.zoom).abs(), *c, holds, holed));
                     }
                 }
             }
@@ -968,9 +984,9 @@ impl Map {
         // What has changed most first; what is nearest to the middle where it is the same.
         again.sort_by(|a, b| b.0.total_cmp(&a.0));
         self.stale = again.len() > AGAIN;
-        for (_, c, holds) in again.into_iter().take(AGAIN) {
+        for (_, c, holds, holed) in again.into_iter().take(AGAIN) {
             if let Some(l) = self.laid.get_mut(&c) {
-                (l.holds, l.zoom) = (holds, camera.zoom);
+                (l.holds, l.holed, l.zoom) = (holds, holed, camera.zoom);
                 anew.push(c);
             }
         }

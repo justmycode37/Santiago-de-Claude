@@ -363,16 +363,19 @@ impl Layer for Houses {
             }
         }
         if !self.shown.is_empty() && self.program.is_none() {
-            self.program = Some(world.stage.program(Kind {
-                name: "houses",
-                shader: wgpu::include_wgsl!("houses.wgsl"),
-                entries: ["houseVertex", "houseFragment", "houseDistance"],
-                corner: wgpu::VertexBufferLayout {
-                    array_stride: 8,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Sint16x4],
+            self.program = Some(world.stage.program(
+                wgpu::include_wgsl!("houses.wgsl"),
+                Kind {
+                    name: "houses",
+                    entries: ["houseVertex", "houseFragment", "houseDistance"],
+                    corner: wgpu::VertexBufferLayout {
+                        array_stride: 8,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Sint16x4],
+                    },
+                    lies: false,
                 },
-            }));
+            ));
         }
         self.waits = missing.len();
         // (what a coarser file has is not asked for twice)
@@ -437,4 +440,4 @@ impl Layer for Houses {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

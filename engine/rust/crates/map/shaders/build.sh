@@ -1,7 +1,7 @@
 #!/bin/sh
 # Slang to WGSL, which the crate has in it (src/*.wgsl are checked in, so that a build of the app needs no slangc).
 #
-#   shaders/build.sh          writes src/map.wgsl and src/houses.wgsl
+#   shaders/build.sh          writes src/*.wgsl
 #   shaders/build.sh --check  fails if they are not what the shaders say
 #
 # Needs slangc 2026.21 (SLANGC, or in the PATH, or by nix).
@@ -22,9 +22,10 @@ wgsl() {
 wgsl map \
   -entry groundVertex -stage vertex -entry groundFragment -stage fragment \
   -entry photoVertex -stage vertex -entry photoFragment -stage fragment \
-  -entry landVertex -stage vertex -entry landFragment -stage fragment \
   -entry shadeVertex -stage vertex -entry shadeFragment -stage fragment \
-  -entry signVertex -stage vertex -entry signFragment -stage fragment
+  -entry signVertex -stage vertex -entry signFragment -stage fragment \
+  -entry holeVertex -stage vertex -entry holeFragment -stage fragment
+wgsl land -entry landVertex -stage vertex -entry landFragment -stage fragment -entry landDistance -stage fragment
 wgsl houses -entry houseVertex -stage vertex -entry houseFragment -stage fragment -entry houseDistance -stage fragment
 for file in "$out"/*.wgsl; do
   name="$(basename "$file")"

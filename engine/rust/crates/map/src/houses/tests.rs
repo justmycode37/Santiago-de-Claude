@@ -5,15 +5,15 @@ use crate::Camera;
 use std::collections::BTreeSet;
 use std::sync::MutexGuard;
 
-const SIZE: [u32; 2] = [256, 256];
+pub(crate) const SIZE: [u32; 2] = [256, 256];
 const FILE: &[u8] = include_bytes!("../../../../../../shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm");
 const HERE: &str = "sb3_0/11/1320/1630.b3dm";
 const STYLE: &str = r##"{"version":8,"sources":{},"layers":[
     {"id":"ground","type":"background","paint":{"background-color":"#f8f8f8"}}]}"##;
 
 /// A map over the three houses of the file, on land that is 500 metres above the sea everywhere.
-struct Town {
-    map: Map,
+pub(crate) struct Town {
+    pub map: Map,
     picture: wgpu::Texture,
     now: f64,
     asked: BTreeSet<String>,
@@ -21,7 +21,7 @@ struct Town {
     _alone: MutexGuard<'static, ()>,
 }
 impl Town {
-    fn new() -> Option<Self> {
+    pub fn new() -> Option<Self> {
         let _alone = alone();
         let gpu = gpu().or_else(|| {
             eprintln!("no graphics chip: nothing was looked at");
@@ -84,7 +84,7 @@ impl Town {
         self.map.draw(&self.picture.create_view(&Default::default()), SIZE) || moves
     }
     /// The picture once nothing moves any more.
-    fn rest(&mut self) -> Vec<u8> {
+    pub fn rest(&mut self) -> Vec<u8> {
         let mut still = 0;
         for _ in 0..200 {
             let known = self.asked.len();
@@ -101,17 +101,17 @@ impl Town {
     fn state(&mut self) -> serde_json::Value {
         serde_json::from_str(&self.map.hit("scenery.state", DVec2::ZERO).unwrap()).unwrap()
     }
-    fn told(&mut self, what: &str) -> Vec<u8> {
+    pub fn told(&mut self, what: &str) -> Vec<u8> {
         assert!(self.map.update("scenery", what), "{what}");
         self.rest()
     }
 }
 /// Pixels that are unlike.
-fn others(a: &[u8], b: &[u8]) -> usize {
+pub(crate) fn others(a: &[u8], b: &[u8]) -> usize {
     a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count()
 }
 
-const ON: &str = r#"{"houses":true}"#;
+pub(crate) const ON: &str = r#"{"houses":true}"#;
 
 #[test]
 fn houses_stand_on_the_tilted_map_and_go_when_the_host_says_so() {
