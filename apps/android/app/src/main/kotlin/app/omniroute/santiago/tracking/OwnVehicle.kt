@@ -11,7 +11,6 @@ import app.omniroute.santiago.map.VehicleBodies
 import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.Coord
 import kante.v1.HopWay
-import kante.v1.Line
 import kante.v1.LiveInfo
 import kante.v1.LiveState
 import kante.v1.Mode
@@ -107,8 +106,6 @@ private fun wayOf(w: HopWay) =
                     )
                 },
     )
-
-internal fun lengthOf(line: Line): Double = VehicleBodies.forLine(line).length
 
 /** Its times are measured or expected ones, not the timetable's. */
 internal fun isLive(info: LiveInfo?, state: LiveState): Boolean =

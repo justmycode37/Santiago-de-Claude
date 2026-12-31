@@ -451,7 +451,7 @@ function vehSet(data: VehiclesResponse) {
   if (ownOn)
     OWN.know(
       (data?.vehicles || []).map((v) => ({ ...v, line: v.line || NO_LINE })),
-      (v) => lengthOf(fleet.makes(v as LiveVehicle, ll(v.from))),
+      (v) => ownMap.lengthOf(v as LiveVehicle, ll(v.from)),
       (v) => KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(v as unknown as Vehicle)),
     );
   const mine = ownKey(),
@@ -754,6 +754,7 @@ export function start() {
   window.addEventListener('offline', connectionChanged);
   if (ownOn) fleet.own = ownDrawn;
   // (it goes on by the phone, however old the answer is)
+  ownMap.lengthOf = (v, at) => lengthOf(fleet.makes(v as LiveVehicle, at));
   ownMap.isDrawn = (key) => drawnTrips.has(key);
   ownMap.shown = () =>
     Object.fromEntries(

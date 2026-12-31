@@ -65,6 +65,7 @@ One more app needs these, and no rule of its own:
 - **Look** once a second while something is followed, for `gotOff` and the times, and ask for closer fixes while `wantsGps` (the need `vehicle` of the shared location plan).
 - **Pass on** to the followed journey (`tracking`) what it says: `detected`, `watched`, `carriedOn`, `underWay`, `standing`, `gotOff`, `early`. What follows from it is decided there.
 - **Draw** the vehicle at `share` of the piece, and the dot at `dot`.
+- **Its length**: the one it is drawn with, the operator's own vehicle where that is known. The rules take that of a followed ride from `prepare` alone, not from `know`.
 - **Ask** `select` for the ride with all legs of the journey, and tell the tracker of that one alone. A train that changes its number is one ride (`group`) of several legs.
 - **Book and say** the notice, and keep its `state` with the journey. Who has it switched off is told nowhere: neither on the screen nor aloud nor by a notification, and what is being said goes as it is switched off.
 - **Permissions**, the switch, and running on in the background.

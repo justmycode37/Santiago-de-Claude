@@ -3,10 +3,12 @@ package app.omniroute.santiago.tracking
 import app.omniroute.santiago.kante.OwnWire
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.map.VehicleBodies
 import kante.v1.LiveState
 import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Trip
+import kante.v1.Vehicle
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -52,6 +54,17 @@ internal fun TripModel.ownRide(key: String?, from: Int, off: Int, now: Long): Ri
     return rides[k]
 }
 
+/**
+ * How long the vehicle of this ride is, as the map draws it: the operator's own where that is known. The rules take it
+ * from the plan alone.
+ */
+internal val RideLeg.length: Double
+    get() {
+        val run = Vehicle.newBuilder().setTripId(tripId).setServiceDate(serviceDate).setLine(line)
+        if (from.quay.hasPos()) run.from = from.quay.pos
+        return VehicleBodies.of(run.build()).length
+    }
+
 internal fun TripModel.ownPlan(r: RideStep, leg: RideLeg, trip: Trip?, decode: (String) -> List<LL>): OwnPlan? {
     if (!OwnSwitch.works) return null
     fun service(id: String, calls: List<StopCall>, path: String, at: List<Int>, live: Trip? = null): OwnWire.Service {
@@ -75,7 +88,7 @@ internal fun TripModel.ownPlan(r: RideStep, leg: RideLeg, trip: Trip?, decode: (
             from = leg.from.seq.toLong(),
             to = leg.to.seq.toLong(),
             mode = ownMode(leg.line.mode),
-            length = lengthOf(leg.line),
+            length = leg.length,
             leg = service(leg.key, listOf(leg.from) + leg.intermediateList + leg.to, leg.path, leg.pathAtList),
             trip = trip?.let { service(tripKey(it.tripId, it.serviceDate), it.callsList, it.path, it.pathAtList, it) },
         )
