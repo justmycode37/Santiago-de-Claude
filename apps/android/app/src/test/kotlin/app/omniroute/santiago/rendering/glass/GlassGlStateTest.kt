@@ -212,14 +212,14 @@ class GlassGlStateTest {
         assertEquals("clean replay draws only to mapFramebuffer (7)", setOf(7), RecordingGl.drawFramebuffers.toSet())
         assertTrue("clean replay skips blur draws", RecordingGl.draws < fullDraws)
 
-        // Frame 3 (copy 1, only lowBar grows out of its capture): 1 blit, fewer draws, NO invalidation of capture
-        // or frost!
+        // Frame 3 (copy 1, only lowBar moves out of its capture, between the two): 1 blit, fewer draws, NO invalidation
+        // of capture or frost! (Past the outer edges of the first capture everything would be copied again.)
         RecordingGl.onDraw = {}
         RecordingGl.blits = 0
         RecordingGl.draws = 0
         RecordingGl.invalidations.clear()
-        val tallBar = lowBar.copy(top = 2000f, height = 60f * dp + 100f)
-        regions = listOf(topPill, tallBar)
+        val movedBar = lowBar.copy(top = 2000f)
+        regions = listOf(topPill, movedBar)
         renderer.hintReplay(copy = 1)
         frame(renderer, "replay partial")
         assertEquals("partial replay blits only the moved lowBar", 1, RecordingGl.blits)
@@ -232,7 +232,7 @@ class GlassGlStateTest {
 
         // Frame 4 (overlapping thumb lens added over lowBar): still restores and draws interleaved without failure.
         val lens = GlassRegion(120f, 1900f, 220f, 160f, 60f, dp, GlassKind.PILL)
-        regions = listOf(topPill, tallBar, lens)
+        regions = listOf(topPill, movedBar, lens)
         RecordingGl.blits = 0
         renderer.hintReplay(copy = 1)
         frame(renderer, "replay overlap")
