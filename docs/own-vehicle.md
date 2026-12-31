@@ -39,6 +39,7 @@ Without `device`, `engine` is a moment on the tracker's own clock already, and s
 | `fix` | `fix`: `at`, `accuracy`, `t`, `speed`, `course`, `speedAccuracy`; `shown`: how far along its hop the map has each vehicle; `dot`: where the map has them | |
 | `attach` | `shown`, `stands` of the one vehicle just found | Instead of `shown` with each fix, for a map that is slow to say it: with `probe` the answer to `fix` has `needsMap` when it is wanted |
 | `step` | `steps`: counted so far, `up`: metres climbed, `t` | |
+| `motion` | `felt`: what the phone feels (`t`, and `x`, `y`, `z` with gravity, m/s²), piece by piece; `up` | `step`, for a phone whose system counts none: the rules count them (`indoor/steps.rs`) |
 | `walks` | They are on the ways of a station. `steps`: counted there so far; `isProven`: something else shows that they walk | `left`: they are out of it |
 | `show` | | Where it is drawn now (`seq`, `share`, `at`, `course`, `speed`) and they in it (`dot`; `elsewhere`: a fresh fix has them somewhere else) |
 | `times` | | When it is at its next stops, steady to the minute |
@@ -60,7 +61,7 @@ where it stands), `stands` (the same, but only once nothing else explains it: a 
 
 One more app needs these, and no rule of its own:
 
-- **Tell**: each fix, each answer with vehicles, the trip of the followed journey, and steps while `isNearExit`.
+- **Tell**: each fix, each answer with vehicles, the trip of the followed journey, and while `isNearExit` their steps: as its system counts them (`step`), or what the phone feels (`motion`).
 - **Both clocks**, and `reset` when the app goes on at another time or may not know where they are any more. With it goes at once what was made of it: the vehicle and the dot, the times by its place (the engine's hold again), and the notice if it is being said.
 - **Look** once a second while something is followed, for `gotOff` and the times, and ask for closer fixes while `wantsGps` (the need `vehicle` of the shared location plan).
 - **Pass on** to the followed journey (`tracking`) what it says: `detected`, `watched`, `carriedOn`, `underWay`, `standing`, `gotOff`, `early`. What follows from it is decided there.
@@ -100,7 +101,8 @@ What is not the same, and why:
   The last place and the map kept round it go too. What has come of a ride (been on, missed, got off) has no place in it and stays with the open journey, so that nobody is told to get off a ride they have left. That of a simulated one goes.
 - "Get off now" is in the header, said aloud, and buzzes where the browser can (not on an iPhone). With another app in front it is a notification, if those were allowed for the site. Said too early, it goes from both, and comes again with a new word.
 - **A locked phone** puts the page to sleep: no fixes, no timers. The page keeps the screen on while a journey is followed, and says that it has to stay open. It promises nothing beyond that.
-- No steps are counted: browsers tell of none. Who has got off is known by the fixes.
+- **Steps** are counted near their stop only, in what the browser tells of the phone's motion while the page is open (`src/motion.ts`, on and off in `app/own-ride.ts`). It is never asked for: Safari hands it out only where they
+  allowed it for something else, such as the indoor view. Without it, who has got off is known by the fixes. A browser says nothing of the height.
 
 ## On Android
 
@@ -112,7 +114,7 @@ What is not the same, and why:
   comes once. Without the service (location refused behind other apps) the alarm stays at the last time known. Without the right to exact alarms Android may deliver it late.
 - A ride has two alerts, each with an alarm of its own: "Next: …" two minutes before the stop, and "Get off now" some 8 s before the vehicle is there. Each comes once, whether the app or its alarm says it. "Vibrate before your stop" is for both. Without the vehicle (`-PsantiagoOwnVehicle=false`) there is the first alone.
 - A permission taken back ends the app's process, and the tracker with it. What is kept of the trip has no place in it.
-- Steps are counted near their stop only, from the accelerometer and barometer.
+- Steps are counted near their stop only: the accelerometer goes to the rules (`motion`), with the height by the barometer (`OwnSteps`).
 - Every phone the app runs on has the rules, those with 32 bits too. In a build made without their library all is as without it.
 - The [3D terrain](map-terrain.md) draws the vehicle and the dot by the same place as the map, and tells of the vehicles around while it is open (`TerrainVehicles`).
 

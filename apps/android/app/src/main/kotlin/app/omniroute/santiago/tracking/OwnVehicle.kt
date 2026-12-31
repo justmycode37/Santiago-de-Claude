@@ -255,8 +255,11 @@ internal class OwnVehicle(
         if (next != plan && ask(Op.PLAN) { it.copy(plan = next) } != null) plan = next
     }
 
-    fun step(n: Int, up: Double?, atS: Double) {
-        ask(Op.STEP) { it.copy(steps = n.toLong(), up = up?.takeIf(Double::isFinite), t = atS) }
+    /**
+     * What the phone feels near their stop, and how high it is above where that began (m): the rules count the steps.
+     */
+    fun motion(felt: List<OwnWire.Felt>, up: Double?) {
+        ask(Op.MOTION) { it.copy(felt = felt, up = up?.takeIf(Double::isFinite)) }
     }
 
     fun look() {

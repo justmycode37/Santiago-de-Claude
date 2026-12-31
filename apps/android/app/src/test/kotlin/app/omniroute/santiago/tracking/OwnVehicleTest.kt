@@ -25,9 +25,11 @@ import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.Vehicle
+import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
+import kotlin.math.sin
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -315,6 +317,45 @@ class OwnVehicleTest {
         assertNull(o.key)
         assertEquals(key to 2, o.status.gotOff?.let { it.id to it.seq })
         assertNull(o.show())
+    }
+
+    @Test
+    fun whoWalksAwayOutOfSightOfTheSkyHasGotOffByWhatThePhoneFeels() {
+        fun gotOff(walks: Boolean): String? {
+            val o = own()
+            o.follow(plan)
+            device = 960
+            var metres = 0.0
+            fun drive(seconds: Int, end: Double) =
+                repeat(seconds) {
+                    val v = if (end > metres) min(end - metres, min(10.5, max(1.0, (end - metres) / 6))) else 0.0
+                    metres += v
+                    o.at(east(metres), v)
+                    device++
+                }
+            drive(40, 0.0)
+            drive(110, 900.0)
+            drive(110, 1800.0)
+            assertEquals(key, o.key)
+            assertTrue(o.status.isNearExit)
+            // (from here on no fix comes)
+            val pieces = MotionPieces()
+            var told = 0
+            repeat(30) {
+                for (k in 0 until 50) {
+                    val t = device - 1 + k / 50.0
+                    val up = 9.81 + if (walks) 3 * sin(4 * PI * t) else 0.0
+                    val felt = pieces.sample(t, 0f, (0.6 * up).toFloat(), (0.8 * up).toFloat()) ?: continue
+                    o.motion(felt, null)
+                    told += felt.size
+                }
+                device++
+            }
+            assertTrue("$told of 1500 samples", told > 1470)
+            return o.status.gotOff?.id
+        }
+        assertNull(gotOff(false))
+        assertEquals(key, gotOff(true))
     }
 
     @Test

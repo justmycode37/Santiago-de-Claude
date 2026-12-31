@@ -10,22 +10,39 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import app.omniroute.santiago.indoor.PressureSmoother
-import app.omniroute.santiago.indoor.StepDetector
+import app.omniroute.santiago.kante.OwnWire
+
+/** What the accelerometer feels, handed on in pieces of [PIECE_S] seconds. */
+internal class MotionPieces {
+    private var piece = mutableListOf<OwnWire.Felt>()
+
+    /** One sample including gravity (m/s², device axes) at [t] seconds: the piece that ends with it, or null. */
+    fun sample(t: Double, x: Float, y: Float, z: Float): List<OwnWire.Felt>? {
+        piece += OwnWire.Felt(t, x.toDouble(), y.toDouble(), z.toDouble())
+        if (t - piece.first().t < PIECE_S) return null
+        return piece.also { piece = mutableListOf() }
+    }
+
+    private companion object {
+        const val PIECE_S = 0.4
+    }
+}
 
 /**
- * Steps and height near the stop where they get off: below ground, where fixes are rough or none, only these tell that
- * somebody has left the vehicle. Counted from the accelerometer as in the 3D stations, which needs no permission, and
- * only in the last two minutes of a ride. Nothing is recorded.
+ * What the phone feels, and its height, near the stop where they get off: below ground, where fixes are rough or none,
+ * only the steps in it tell that somebody has left the vehicle. The rules all apps share count them. It needs no
+ * permission, and is on only in the last two minutes of a ride. Nothing is recorded.
  */
-internal class OwnSteps(private val app: Context, private val onStep: (n: Int, up: Double?, atS: Double) -> Unit) :
-    SensorEventListener {
+internal class OwnSteps(
+    private val app: Context,
+    private val onMotion: (felt: List<OwnWire.Felt>, up: Double?) -> Unit,
+) : SensorEventListener {
     private val main = Handler(Looper.getMainLooper())
     private var thread: HandlerThread? = null
-    private var detector = StepDetector()
+    private var pieces = MotionPieces()
     private var pressure = PressureSmoother()
     private var ground = Double.NaN
     @Volatile private var up: Double? = null
-    private var n = 0
 
     fun start() {
         if (thread != null) return
@@ -33,7 +50,7 @@ internal class OwnSteps(private val app: Context, private val onStep: (n: Int, u
         val motion = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
         val t = HandlerThread("own-steps").also { it.start() }
         thread = t
-        detector = StepDetector()
+        pieces = MotionPieces()
         pressure = PressureSmoother()
         ground = Double.NaN
         up = null
@@ -42,8 +59,6 @@ internal class OwnSteps(private val app: Context, private val onStep: (n: Int, u
         manager.getDefaultSensor(Sensor.TYPE_PRESSURE)?.let {
             manager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, handler)
         }
-        // (where the counting begins: the steps are those since)
-        onStep(n, null, System.currentTimeMillis() / 1000.0)
     }
 
     fun stop() {
@@ -57,17 +72,17 @@ internal class OwnSteps(private val app: Context, private val onStep: (n: Int, u
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     override fun onSensorChanged(e: SensorEvent) {
-        val t = e.timestamp / 1e9
         when (e.sensor.type) {
             Sensor.TYPE_ACCELEROMETER -> {
-                detector.sample(e.values[0].toDouble(), e.values[1].toDouble(), e.values[2].toDouble(), t) ?: return
+                // (when it was felt, by the clock the fixes go by)
                 val ago = (SystemClock.elapsedRealtimeNanos() - e.timestamp).coerceIn(0L, 10_000_000_000L) / 1e9
                 val at = System.currentTimeMillis() / 1000.0 - ago
+                val felt = pieces.sample(at, e.values[0], e.values[1], e.values[2]) ?: return
                 val high = up
-                main.post { if (thread != null) onStep(++n, high, at) }
+                main.post { if (thread != null) onMotion(felt, high) }
             }
             Sensor.TYPE_PRESSURE -> {
-                val high = pressure.sample(e.values[0].toDouble(), t) ?: return
+                val high = pressure.sample(e.values[0].toDouble(), e.timestamp / 1e9) ?: return
                 val metres = SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, high.toFloat())
                 if (ground.isNaN()) ground = metres.toDouble()
                 up = metres - ground
