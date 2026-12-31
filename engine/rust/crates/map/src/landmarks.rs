@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 /// What comes with the app: the list, and a file for each.
 const FOLDER: &str = "app:landmarks/";
+pub(crate) const LIST: &str = "app:landmarks/landmarks.json";
 /// Points a landmark has to be high on the screen, and a level of detail may be off.
 const SMALLEST: f64 = 12.;
 const OFF: f64 = 0.6;
@@ -154,7 +155,7 @@ impl Layer for Landmarks {
     }
 
     fn file(&mut self, address: &str, file: Option<&[u8]>, _: f64) {
-        if address.strip_prefix(FOLDER) == Some("landmarks.json") {
+        if address == LIST {
             self.table = file.and_then(List::read).map_or(Table::Gone, |mut list| {
                 self.standing = std::mem::take(&mut list.landmarks).into_iter().map(Standing::new).collect();
                 Table::Here(list)
@@ -188,7 +189,7 @@ impl Layer for Landmarks {
         }
         let Table::Here(list) = &self.table else {
             if matches!(self.table, Table::None) {
-                world.ask(format!("{FOLDER}landmarks.json"));
+                world.ask(LIST.into());
             }
             return false;
         };
@@ -320,7 +321,7 @@ mod tests {
     }
     /// Bern's clock tower there, though nothing says which house it stands for.
     fn files(address: &str) -> Option<Vec<u8>> {
-        if address != "app:landmarks/landmarks.json" {
+        if address != LIST {
             return houses(address);
         }
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../apps/ios/Santiago/Resources/Landmarks/");

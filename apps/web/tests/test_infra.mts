@@ -612,9 +612,9 @@ test('external host allowlist, i18n dictionaries & bar-targets', () => {
       'vectortiles.geo.admin.ch wmts.geo.admin.ch 3d.geo.admin.ch api3.geo.admin.ch tiles.mapterhorn.com translate.googleapis.com commons.wikimedia.org ' +
       'upload.wikimedia.org thumb.wikimedia.org transport.opendata.ch liftradar.eu'
     ).split(' '),
-    // Links, credits, and what the build puts into the app (unpkg.com).
+    // Links, credits, and what the build puts into the app.
     NAMED = (
-      'unpkg.com www.w3.org www.openstreetmap.org www.swisstopo.admin.ch mapterhorn.com creativecommons.org api.panoramax.xyz www.mapillary.com github.com ' +
+      'www.w3.org www.openstreetmap.org www.swisstopo.admin.ch mapterhorn.com creativecommons.org api.panoramax.xyz www.mapillary.com github.com ' +
       'www.sbb.ch sbv-fsa.ch www.speakout-zueri.ch gz-zh.ch aoz.ch justmycode37.github.io'
     ).split(' '),
     ALLOWED = new Set([...ASKED, ...NAMED]);

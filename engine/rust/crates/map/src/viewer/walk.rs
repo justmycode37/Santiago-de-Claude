@@ -781,7 +781,7 @@ impl Walk {
             current: Some(self.step.map_or(-1, |i| i as i64)),
             manual_ago: self.chosen.map(|at| self.now - at),
             playing: Some(self.playing || self.next.is_some()),
-            candidate: Some(you.candidate).filter(|_| you.at.is_some()),
+            candidate: you.at.is_some().then_some(you.candidate),
             seen: Some(you.seen),
         }
         .answer();

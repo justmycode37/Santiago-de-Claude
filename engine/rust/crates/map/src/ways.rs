@@ -43,7 +43,7 @@ const SIZE: [u32; 2] = [14, 10];
 const HEAD: usize = 4 + 4 * (SIZE[0] * SIZE[1]) as usize;
 /// The file's head on its way: no region is this tile.
 const TABLE: TileId = TileId { z: 0, x: 0, y: 0 };
-const BESIDES: [&str; 3] = ["app:map/cableways.bin", "app:map/bridge-mouths.txt", "app:landmarks/landmarks.json"];
+const BESIDES: [&str; 3] = ["app:map/cableways.bin", "app:map/bridge-mouths.txt", crate::landmarks::LIST];
 /// Metres beside a region what it has besides.
 const ROOM: f64 = 400.;
 /// How many are kept.
