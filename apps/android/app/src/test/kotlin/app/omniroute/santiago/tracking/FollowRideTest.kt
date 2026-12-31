@@ -151,7 +151,7 @@ class FollowRideTest {
         }
         assertEquals(ridden.to.arr, rideNow.to.arr)
         assertEquals("its leg keeps its number", 0, Follow.state.value!!.legIndex)
-        assertEquals(listOf("Looks like you are on an earlier B 10"), said)
+        assertEquals(listOf("Looks like you are on an earlier 10"), said)
         assertEquals(
             "the alarm for their stop is by its times",
             alarm - 300_000,
