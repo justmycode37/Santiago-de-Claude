@@ -52,8 +52,8 @@ fakeModule('terrain.ts', {
   overDraped: () => 'names',
   ramp: () => 1,
 });
-fakeModule('buildings.ts', {
-  LAYER: 'buildings',
+fakeModule('scenery.ts', { LAYER: 'buildings', replaceHouses: nothing });
+fakeModule('gl-layer.ts', {
   ON_PHOTO: {},
   ease: (x: number) => x,
   eye: () => ({}),
@@ -62,7 +62,6 @@ fakeModule('buildings.ts', {
   makeVao: () => ({}),
   placeAt: nothing,
   program: () => ({ p: {}, u: {} }),
-  replaceHouses: nothing,
   setUniforms: nothing,
 });
 fakeModule('bridge-layer.ts', { LAYER: 'bridges', bridgesGiveWay: nothing });

@@ -175,7 +175,7 @@ impl Block {
             for (house, base) in part.houses.iter().zip(&mut part.bases) {
                 let feet = house.feet.map(there);
                 let ground = feet.iter().filter_map(|p| eye.ground(*p)).min_by(f64::total_cmp);
-                let is_gone = gone.contains(&house.key) || open.iter().any(|ring| meets(ring, &feet));
+                let is_gone = gone.contains(&house.key) || meets(open, &feet);
                 *base = ground.filter(|_| !is_gone).map_or(GONE, |g| g as f32);
                 if let Some(g) = ground {
                     let top = g + f64::from(house.height);
@@ -187,16 +187,19 @@ impl Block {
     }
 }
 
-/// Whether a point is inside a ring.
-fn holds(ring: &[DVec2], p: DVec2) -> bool {
+/// Whether a point is inside rings: in an odd number of them, so what one leaves out of another is outside.
+fn holds<'a>(rings: impl IntoIterator<Item = &'a [DVec2]>, p: DVec2) -> bool {
     let crosses =
         |a: DVec2, b: DVec2| (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x);
-    (0..ring.len()).filter(|&i| crosses(ring[i], ring[(i + 1) % ring.len()])).count() % 2 == 1
+    let count = |r: &[DVec2]| (0..r.len()).filter(|&i| crosses(r[i], r[(i + 1) % r.len()])).count();
+    rings.into_iter().map(count).sum::<usize>() % 2 == 1
 }
-/// Whether a house stands over a ring, or part of it: a corner of either lies in the other, or the house's middle does.
-fn meets(ring: &[DVec2], feet: &[DVec2; 8]) -> bool {
-    let middle = feet.iter().sum::<DVec2>() / 8.;
-    holds(ring, middle) || feet.iter().any(|p| holds(ring, *p)) || ring.iter().any(|p| holds(feet, *p))
+/// Whether a house stands over an opening, or part of it: a corner of either lies in the other, or the house's middle does.
+fn meets(open: &[Vec<DVec2>], feet: &[DVec2; 8]) -> bool {
+    let is_open = |p: DVec2| holds(open.iter().map(Vec::as_slice), p);
+    is_open(feet.iter().sum::<DVec2>() / 8.)
+        || feet.iter().any(|p| is_open(*p))
+        || open.iter().flatten().any(|p| holds([feet.as_slice()], *p))
 }
 
 impl Houses {

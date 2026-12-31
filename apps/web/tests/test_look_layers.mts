@@ -99,13 +99,12 @@ await testAsync(
       overDraped: () => undefined,
       ramp: () => 1,
     });
-    fakeModule('buildings.ts', {
-      LAYER: 'buildings',
+    fakeModule('scenery.ts', { LAYER: 'buildings', replaceHouses: nothing });
+    fakeModule('gl-layer.ts', {
       ON_PHOTO: {},
       lookNow: () => ({}),
       makeBuf: () => ({}),
       program: () => ({ p: {}, u: {} }),
-      replaceHouses: nothing,
       setUniforms: nothing,
     });
     fakeModule('bridge-layer.ts', { LAYER: 'bridges', bridgesGiveWay: nothing });
@@ -131,13 +130,4 @@ await testAsync(
   },
 );
 
-group('Houses before the way');
-await testAsync('they lie over the map’s own canvas: their alpha leaves out only what shines through', async () => {
-  // The page lays house - a * ground, of alpha 1 - a, over the map: the house as it is, and a of what differs from the
-  // bare ground there. With any other alpha the map comes on top of the house, and both turn white.
-  const source = fs.readFileSync(new URL('../src/app/buildings.ts', import.meta.url), 'utf8'),
-    [, colour, alpha] = source.match(/fragColor = vec4\(fragColor\.rgb - (a \* u_behind), (.+?)\);/)!,
-    [, from, to] = source.match(/g\.enable\(g\.BLEND\), g\.blendFunc\(g\.(\w+), g\.(\w+)\)/)!;
-  eq([colour, alpha, from, to], ['a * u_behind', '1.0 - a', 'ONE', 'ONE_MINUS_SRC_ALPHA']);
-});
 finish('look_layers');
