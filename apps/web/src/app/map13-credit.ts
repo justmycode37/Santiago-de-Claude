@@ -10,7 +10,6 @@ export const SOURCES: [name: string, use: string, url: string][] = [
   ['© swisstopo', 'Map, aerial photos, buildings, trees and terrain', 'https://www.swisstopo.admin.ch/en'],
   ['© OpenStreetMap contributors', 'Paths, places and stops', 'https://www.openstreetmap.org/copyright'],
   ['© Mapterhorn', 'Terrain in 3D, from swissALTI3D of swisstopo', 'https://mapterhorn.com/attribution'],
-  ['MapLibre', 'Draws the map', 'https://maplibre.org'],
 ];
 /** Whether the map is what is looked at now. */
 export const mapIsSeen = (d: { page?: string; size?: string; busy?: string }, hidden: boolean) =>
@@ -26,7 +25,7 @@ function fade() {
     if (since) timer = window.setTimeout(gone, Math.max(0, left));
   };
   const watch = new MutationObserver(count),
-    box = map.getCanvasContainer(),
+    box = map.face,
     touch = () => mapIsSeen(root.dataset, document.hidden) && gone();
   const gone = () => {
     clearTimeout(timer);

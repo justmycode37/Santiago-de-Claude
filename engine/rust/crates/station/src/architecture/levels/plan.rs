@@ -169,6 +169,8 @@ struct Area {
 #[serde(default)]
 #[derive(Default)]
 pub(super) struct Model {
+    /// Longitude and latitude.
+    pub origin: Point,
     pub uics: Vec<String>,
     pub stops: Vec<Stop>,
     pub entrances: Vec<Entrance>,
@@ -194,17 +196,21 @@ impl Model {
 pub(super) struct Plan {
     pub model: Model,
     pub solid: Solid,
+    /// What tells its floors from the numbers of its signs, if they differ.
+    pub signs: Option<kante_ways::Signs>,
     /// The walls of each floor with their doorways, as the eye-height view has them.
     walls: Vec<(f64, Vec<Line>)>,
 }
 impl Plan {
     pub fn open(id: u64) -> Result<Self, String> {
-        let (model, solid) = crate::library::get(id).ok_or("unknown station")?.records();
+        let station = crate::library::get(id).ok_or("unknown station")?;
+        let (model, solid) = station.records();
         let walls = viewer::Handle::try_from(id)?.walls();
         Ok(Self {
             model: serde_json::from_value(model).map_err(|e| format!("station model: {e}"))?,
             solid: serde_json::from_value(solid.ok_or("a station without its floors")?)
                 .map_err(|e| format!("solid: {e}"))?,
+            signs: station.graph.signs(),
             walls: walls.into_iter().map(|(l, s)| (l, s.into_iter().map(|s| s.to_vec()).collect())).collect(),
         })
     }

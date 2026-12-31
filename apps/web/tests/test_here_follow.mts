@@ -1,12 +1,12 @@
 // The map that goes along with your own dot (apps/web/src/app/here-follow.ts), on a map and an engine that only note what they are told.
 //   node --experimental-test-module-mocks apps/web/tests/test_here_follow.mts
 import { assert, eq, fakeModule, finish, group, loadMod, testAsync } from './test-util.mts';
+import { fakeMap } from './fake-map.mts';
 
-type Said = { hereFollow?: boolean; vehicleFollow?: boolean };
+type Said = { hand?: object; who?: string };
 type Lead = { center: [number, number]; bearing?: number; zoom?: number; seconds: number };
-const flown: { to: { center: [number, number]; zoom: number }; data: Said }[] = [],
-  led: { to: Lead; data: Said }[] = [],
-  on = new Map<string, ((e: object) => void)[]>(),
+const flown: { to: { center: [number, number]; zoom: number }; data?: Said | string }[] = [],
+  led: { to: Lead; data?: Said | string }[] = [],
   now = {
     at: [7.44, 46.95] as [number, number] | null,
     heading: null as number | null,
@@ -42,23 +42,29 @@ Object.assign(globalThis, {
     addEventListener: (type: string, fn: () => void) => (listeners[type] = fn),
   },
 });
-fakeModule('map.ts', {
-  map: {
-    on: (type: string, fn: (e: object) => void) => void on.set(type, [...(on.get(type) ?? []), fn]),
-    getZoom: () => now.zoom,
-    getBearing: () => now.bearing,
-    flyTo: (to: (typeof flown)[0]['to'], data: Said) => void flown.push({ to, data }),
+const map = fakeMap({
+  get zoom() {
+    return now.zoom;
   },
-  follow: (to: Lead, data: Said) => void led.push({ to, data }),
+  get bearing() {
+    return now.bearing;
+  },
+  fly: (to: (typeof flown)[0]['to'], _ms: number | undefined, data?: string) => void flown.push({ to, data }),
+  follow: (to: Lead, data: string) => void led.push({ to, data }),
   letGo: () => now.left++,
 });
+fakeModule('map.ts', { map });
 fakeModule('location.ts', {
   headingFor: () => (now.heading == null ? null : { deg: now.heading, spread: 10 }),
   hereNow: () => now.at,
   isOutside: () => false,
   onFix: (fn: () => void) => (fix = fn),
   askForCompass: async () => now.allows,
-  userMarker: { getLngLat: () => ({ toArray: () => now.at }) },
+  userMarker: {
+    get at() {
+      return now.at;
+    },
+  },
 });
 fakeModule('pill.ts', { mapPadding: () => ({ left: 0, top: 0, right: 0, bottom: 200 }) });
 fakeModule('vehicle-follow.ts', { vehicleFollowing: () => now.vehicle });
@@ -70,17 +76,15 @@ fakeModule('../compass.ts', {
 fakeModule('../shell/pages.ts', { currentSize: () => 'phone', onPage: (fn: typeof page) => (page = fn) });
 const { begin, hereFollowing, start, stop, turn } = await loadMod('here-follow.ts');
 start(button);
-const fire = (type: string, e: object = {}) => on.get(type)?.forEach((fn) => fn(e)),
-  rest = () => new Promise((done) => setTimeout(done, 5)),
-  finger = { originalEvent: { touches: [1] } },
-  two = { originalEvent: { touches: [1, 2] } };
+const fire = (type: string, e: object = {}) => map.tell(type, e),
+  rest = () => new Promise((done) => setTimeout(done, 5));
 /** On the way with the dot, as after a tap on the button. */
 async function along(heading: number | null = null) {
   stop();
   Object.assign(now, { at: [7.44, 46.95], heading, asks: false, allows: true, bearing: 0, left: 0, vehicle: false });
   begin(now.at);
-  fire('movestart', { hereFollow: true });
-  fire('moveend');
+  fire('starts', { who: 'here' });
+  fire('rests');
   await rest();
   flown.length = led.length = 0;
 }
@@ -94,7 +98,7 @@ await testAsync('the way there is not cut short; from then on it goes with each 
   fix();
   await rest();
   eq(led.length, 0, 'still on the way');
-  fire('moveend');
+  fire('rests');
   now.at = [7.441, 46.95];
   fix();
   await rest();
@@ -153,14 +157,14 @@ await testAsync('without a compass the button leads back to you', async () => {
   eq([flown.length, hereFollowing()], [1, 'place']);
 });
 await testAsync('a finger that moves or turns the map ends it, two that zoom do not', async () => {
-  for (const [type, e, goes] of [
-    ['dragstart', two, true],
-    ['dragstart', finger, false],
-    ['rotatestart', two, false],
+  for (const [does, goes] of [
+    ['zooms', true],
+    ['drags', false],
+    ['turns', false],
   ] as const) {
     await along(10);
-    fire(type, e);
-    eq(hereFollowing() !== 'off', goes, type);
+    fire('hand', { does });
+    eq(hereFollowing() !== 'off', goes, does);
     eq(now.left, goes ? 0 : 1);
   }
   eq(attrs['aria-label'], 'Show my location');
@@ -168,20 +172,20 @@ await testAsync('a finger that moves or turns the map ends it, two that zoom do 
 });
 await testAsync("others' movements end it; its own, a new size and the map that settles in 3D do not", async () => {
   await along();
-  fire('movestart', { hereFollow: true });
-  fire('movestart', { vehicleFollow: true });
-  fire('movestart');
-  fire('resize');
+  fire('starts', { who: 'here' });
+  fire('starts', { who: 'settles' });
+  fire('starts');
+  fire('resized');
   await rest();
   eq(hereFollowing(), 'place');
-  fire('movestart');
+  fire('starts');
   await new Promise((done) => setTimeout(done, 20));
   eq(hereFollowing(), 'off');
 });
 await testAsync('a vehicle takes the camera over and keeps it', async () => {
   await along();
   now.vehicle = true;
-  fire('movestart', { vehicleFollow: true });
+  fire('starts', { who: 'vehicle' });
   await rest();
   eq([hereFollowing(), now.left], ['off', 0]);
 });

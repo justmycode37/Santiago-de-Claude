@@ -1,17 +1,15 @@
-// How often the map's engine is told where the vehicles are while the camera stands still (apps/web/src/app/live-vehicles.ts): the page's frames, the
-// map's own, and the shared fleet, on a clock of the test's own.
+// How often the map's engine is told where the vehicles are while the camera stands still (apps/web/src/app/live-vehicles.ts): the page's frames and
+// the shared fleet, on a clock of the test's own.
 //   node --experimental-test-module-mocks apps/web/tests/test_vehicle_frames.mts
 import { Mode, coord } from '../src/kante-api.ts';
-import { assert, eq, fakeModule, fakePkg, finish, group, loadMod, noOwnVehicle } from './test-util.mts';
+import { assert, eq, fakeModule, finish, group, loadMod, noOwnVehicle } from './test-util.mts';
 import { SRC_URL, nothing, settle, testAsync, withRules } from './test-util.mts';
 
 withRules();
 const T0 = Date.parse('2026-12-17T10:00:00Z'),
   BEAT = 1000 / 60;
-let ms = 0,
-  repaints = 0;
+let ms = 0;
 const frames = new Map<number, (t: number) => void>(),
-  on = new Map<string, (() => void)[]>(),
   drawn: { rows?: { id: string; at: [number, number] }[] }[] = [];
 let asked = 0;
 const nextFrame = (fn: (t: number) => void) => (frames.set(++asked, fn), asked);
@@ -26,11 +24,6 @@ Object.assign(globalThis, {
   document: {
     hidden: false,
     baseURI: 'http://x/',
-    timeline: {
-      get currentTime() {
-        return ms;
-      },
-    },
     documentElement: { dataset: { page: 'map' } },
     addEventListener: nothing,
     querySelectorAll: () => [],
@@ -38,34 +31,6 @@ Object.assign(globalThis, {
     body: { classList: { contains: () => false } },
   },
 });
-/** As MapLibre: the next frame draws once, however often it was asked to. */
-const map = {
-  _frameRequest: null as number | null,
-  triggerRepaint() {
-    this._frameRequest ??= nextFrame(() => {
-      this._frameRequest = null;
-      repaints++;
-      on.get('render')?.forEach((fn) => fn());
-    });
-  },
-  on: (type: string, fn: () => void) => void on.set(type, [...(on.get(type) ?? []), fn]),
-  getZoom: () => 16,
-  getPitch: () => 0,
-  isMoving: () => false,
-  getCenter: () => ({ lat: 47, lng: 8, toArray: () => [8, 47] }),
-  getBounds: () => ({
-    getWest: () => 7.98,
-    getSouth: () => 46.99,
-    getEast: () => 8.02,
-    getNorth: () => 47.01,
-    toArray: () => [
-      [7.98, 46.99],
-      [8.02, 47.01],
-    ],
-  }),
-  getCanvas: () => ({ clientWidth: 1200, clientHeight: 800 }),
-  getCenterElevation: () => 0,
-};
 /** Two kilometres in `min` minutes, on its way for 40 s: a long-distance train leaves a little later than told. 0: it stands at its stop. */
 const train = (tripId: string, lat: number, min: number) => ({
   tripId,
@@ -81,15 +46,14 @@ const train = (tripId: string, lat: number, min: number) => ({
 });
 let answer = [train('goes', 47, 2), train('stands', 47.001, 0)];
 
-fakePkg('maplibre-gl', {
-  Popup: class {
-    on = nothing;
-    remove = nothing;
-  },
-});
 fakeModule('map.ts', {
-  engine: { update: (_channel: string, json: string) => void drawn.push(JSON.parse(json)), hit: () => null },
-  map,
+  map: {
+    update: (channel: string, json: string) => channel === 'vehicles' && void drawn.push(JSON.parse(json)),
+    zoom: 15,
+    center: [8, 47],
+    bounds: [7.98, 46.99, 8.02, 47.01],
+    width: 1200,
+  },
 });
 fakeModule('platforms.ts', {
   PLATFORMS: new Map(),
@@ -132,19 +96,16 @@ noOwnVehicle();
 
 await (await loadMod('rules.ts', SRC_URL)).loadRules();
 const live = await loadMod('live-vehicles.ts');
-/** So many frames of the screen; how often the map was drawn in them, and where a train was in each of its pictures. */
+/** So many frames of the screen: in how many places a second a train was. */
 function run(seconds: number, id = 'goes') {
-  const [had, first] = [repaints, drawn.length];
+  const first = drawn.length;
   for (const end = ms + seconds * 1000; ms < end; ms += BEAT) {
     const due = [...frames.values()];
     frames.clear();
     due.forEach((fn) => fn(ms));
   }
   const pictures = drawn.slice(first);
-  return {
-    repaints: (repaints - had) / seconds,
-    places: new Set(pictures.map((p) => p.rows?.find((r) => r.id.startsWith(id))?.at.join())).size / seconds,
-  };
+  return new Set(pictures.map((p) => p.rows?.find((r) => r.id.startsWith(id))?.at.join())).size / seconds;
 }
 async function told() {
   live.vehStop();
@@ -153,16 +114,13 @@ async function told() {
 }
 
 group('Vehicles while the camera stands still');
-await testAsync(
-  'a train that drives is told as often as it moves by half a point, and the map is asked for nothing',
-  async () => {
-    live.start();
-    await settle(6);
-    await told();
-    run(1);
-    const got = run(5);
-    assert(got.places >= 15 && got.repaints === 0, JSON.stringify(got));
-  },
-);
+await testAsync('a train that drives is told some twenty times a second, not in every frame', async () => {
+  live.start();
+  await settle(6);
+  await told();
+  run(1);
+  const got = run(5);
+  assert(got >= 15 && got <= 25, String(got));
+});
 live.vehStop();
 finish('vehicle_frames');

@@ -1,5 +1,6 @@
 // Map pin placement via tap-to-place, drag-from-card, marker drag, and long-press/context menu.
-import * as maplibregl from 'maplibre-gl';
+import { holds } from '../map-engine/hands.ts';
+import { Card } from '../map-engine/marks.ts';
 import { map } from './map.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import { setMenu } from './overlays.ts';
@@ -57,13 +58,7 @@ const [pinHint, pinHintText, pinHintCancel] = ['pinHint', 'pinHintText', 'pinHin
 );
 const S = { armed: null as SearchField | null, pick: null as ((ll: LngLat) => void) | null, menuAt: 0, quiet: 0 };
 const pickLayer = LAYERS.kind('map-pick', { close: () => armPin(null) });
-export const pinMenu = new maplibregl.Popup({
-  closeButton: false,
-  closeOnClick: false,
-  className: 'pf-pop pin-menu',
-  maxWidth: 'none',
-  offset: 10,
-});
+export const pinMenu = new Card('pf-pop pin-menu', 10);
 popupLayer(pinMenu, 'pin-menu');
 const tick = (ms = 12) => {
   try {
@@ -150,7 +145,7 @@ function panAtEdge(d: PinDrag) {
   const over = (v: number) => Math.max(0, Math.min(1, v / m)) * 9;
   const dx = over(d.x - (window.innerWidth - m)) - over(m - d.x),
     dy = over(d.y - (bottom - m)) - over(m - (d.y - d.lift));
-  if (dx || dy) map.panBy([dx, dy], { duration: 0 });
+  if (dx || dy) map.pan([dx, dy], 0);
 }
 function beginPinDrag(f: SearchField, d: PinDrag) {
   d.on = true;
@@ -172,7 +167,7 @@ function endPinDrag(f: SearchField, d: PinDrag, cancelled: boolean) {
   ghost.remove();
   bodyCls.remove('pin-dragging');
   toks[f].classList.remove('out');
-  if (p) dropPin(f, map.unproject(p).toArray());
+  if (p) dropPin(f, map.place({ x: p[0], y: p[1] }));
   if (f === 'via' && document.activeElement !== inputs.via) closeEmptyVia();
 }
 export const pinMenuItems = (lngLat: LngLat) => [
@@ -214,7 +209,7 @@ function openPinMenu(lngLat: LngLat) {
       ),
     ),
   );
-  pinMenu.setLngLat(lngLat).setDOMContent(body).addTo(map);
+  pinMenu.show(map, lngLat, body);
 }
 export function pinTap(lngLat: LngLat) {
   if (S.pick)
@@ -226,7 +221,7 @@ export function pinTap(lngLat: LngLat) {
       S.armed,
       S.armed === 'via' && !!journey.via && !pointOf('via'),
     ); // (armPin() ends adding one more)
-  return pinMenu.isOpen() && (Date.now() > S.quiet && pinMenu.remove(), true);
+  return pinMenu.isOn && (Date.now() > S.quiet && pinMenu.remove(), true);
 }
 export function start() {
   SLOTS.onChange('map.press', () => pinMenu.remove());
@@ -278,35 +273,15 @@ export function start() {
     ] as const)
       tok.addEventListener(ev as string, fn as EventListener);
   }
-  let timer = 0,
-    at: maplibregl.Point | null = null;
-  const cancel = () => (clearTimeout(timer), void (timer = 0));
-  for (const [ev, fn] of [
-    [
-      'contextmenu',
-      (e: maplibregl.MapMouseEvent) => (
-        e.preventDefault(), e.originalEvent.isTrusted && openPinMenu(e.lngLat.toArray())
-      ),
-    ],
-    [
-      'touchstart',
-      (e: maplibregl.MapTouchEvent) => {
-        cancel();
-        const oe = e.originalEvent,
-          ll = e.lngLat.toArray();
-        if (oe.touches.length === 1 && oe.target === map.getCanvas() && !holdsPin())
-          [at, timer] = [e.point, setTimeout(() => ((timer = 0), tick(), openPinMenu(ll)), 550)];
-      },
-    ],
-    [
-      'touchmove',
-      (e: maplibregl.MapTouchEvent) =>
-        timer && (e.originalEvent.touches.length !== 1 || e.point.dist(at!) > 10) && cancel(),
-    ],
-    ['touchend', () => (cancel(), pinMenu.isOpen() && (S.quiet = Date.now() + 400))],
-    ['touchcancel', cancel],
-  ] as const)
-    map.on(ev as never, fn as never);
+  holds(
+    map,
+    () => !holdsPin(),
+    (at, byFinger) => {
+      if (byFinger) tick();
+      openPinMenu(at);
+    },
+  );
+  map.face.addEventListener('touchend', () => pinMenu.isOn && (S.quiet = Date.now() + 400), { passive: true });
   document.addEventListener('keydown', (e) => e.key === 'Escape' && clearPins());
   startTransit(() => (tick(), clearPins()));
   onEndMoved('start', (to) => void dropPin('from', to));

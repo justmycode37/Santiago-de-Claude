@@ -11,7 +11,7 @@ struct Station { float4 step; Mouth mouths[256]; };
 // `place.own`: how much of it is there (0…1; below 0, the other pixels), how much nearer it counts than the land that would
 // hide it, and metres above the sea its heights are counted from.
 
-static const int PLATFORM = 0, BED = 2, RAIL = 4, ROOF = 6, WALL = 7, SIGN = 10, INK = 11, FACE = 12, GLASS = 15, WIRE = 16,
+static const int PLATFORM = 0, BED = 2, RAIL = 4, POST = 5, ROOF = 6, WALL = 7, SIGN = 10, INK = 11, FACE = 12, GLASS = 15, WIRE = 16,
                  TRACK = 17, STREET = 18, KERB = 19;
 /// `kante_station::mesh::Tone`'s order, on the light map and on the dark one.
 static const uint LIGHT[21] = { 0xE6E6E6, 0xD2D2D2, 0xCDCDCC, 0xE0E0E0, 0xA3A4A5, 0xE4E4E4, 0xFFFFFF, 0xE5E5E5, 0xE2E2E2, 0xC8C8C8, 0x176B87,
@@ -130,16 +130,17 @@ float3 coloured(float3 at, float3 normal, float2 uv, float2 d, float shade, int 
 }
 float3 coloured(Seen p, float4 photo = 0) { return coloured(p.at, p.normal, p.uv, fwidth(p.uv), p.shade, p.tone, photo); }
 /// It is not there yet or no more, or lies over a place one looks into.
-bool isAway(float4 position, float3 at)
+bool isAway(float4 position, float3 at, int tone)
 {
-    return isOut(position, at) || (place.own.x >= 0 ? dithered(position, place.own.x) : !dithered(position, 1 + place.own.x));
+    bool hangs = tone >= POST && tone <= WALL || tone >= SIGN && tone <= FACE;
+    return (hangs ? isOver(position, at) : isOut(position, at)) || (place.own.x >= 0 ? dithered(position, place.own.x) : !dithered(position, 1 + place.own.x));
 }
 
 [shader("fragment")]
 float4 stationFragment(Seen p) : SV_Target
 {
     float3 c = coloured(p);
-    if (isAway(p.position, p.at)) discard;
+    if (isAway(p.position, p.at, p.tone)) discard;
     return hazed(p.at, c);
 }
 /// The same with the picture from the air on what lies flat, for each piece of the ground on its own (`World::lie`).
@@ -148,13 +149,13 @@ float4 photoStationFragment(Seen p) : SV_Target
 {
     float3 c = coloured(p, float4(groundAt(p.at.xy).rgb, 1));
     float2 cell = (p.at.xy - place.cell.xy) * place.cell.zw;
-    if (any(cell < 0) || any(cell >= 1) || isAway(p.position, p.at)) discard;
+    if (any(cell < 0) || any(cell >= 1) || isAway(p.position, p.at, p.tone)) discard;
     return hazed(p.at, c);
 }
 [shader("fragment")]
 float4 stationDistance(Seen p) : SV_Target
 {
-    if (isAway(p.position, p.at)) discard;
+    if (isAway(p.position, p.at, p.tone)) discard;
     return distance(p.far);
 }
 
@@ -162,7 +163,7 @@ float4 stationDistance(Seen p) : SV_Target
 [shader("fragment")]
 float4 paneFragment(Seen p) : SV_Target
 {
-    if (isAway(p.position, p.at)) discard;
+    if (isAway(p.position, p.at, ROOF)) discard;
     float3 n = normalize(p.normal), c = isPhoto() ? float3(0.60, 0.60, 0.59) : (isDark() ? float3(0.235, 0.24, 0.245) : float3(0.875, 0.885, 0.89));
     n = dot(n, p.at - place.eye) > 0 ? -n : n;
     c *= 1 - light.sun.w * (1 - (0.5 + 0.5 * dot(n, light.sun.xyz)));
@@ -181,7 +182,7 @@ float4 tailFragment(Seen p) : SV_Target
 [shader("fragment")]
 float4 glassFragment(Seen p) : SV_Target
 {
-    if (isOut(p.position, p.at)) discard;
+    if (isOver(p.position, p.at)) discard;
     float3 n = normalize(p.normal), e = normalize(p.at - place.eye);
     return hazed(p.at, toned(GLASS)) * lerp(0.20, 0.55, pow(1 - abs(dot(n, e)), 3.0)) * abs(place.own.x);
 }
@@ -274,7 +275,7 @@ Shadow shadowVertex(Corner c, uint copy : SV_InstanceID)
 [shader("fragment")]
 float4 shadowFragment(Shadow p) : SV_Target 
 {
-    if (isOut(p.position, p.at)) discard;
+    if (isOver(p.position, p.at)) discard;
     return float4(0, 0, 0, p.much);
 }
 
@@ -300,7 +301,7 @@ Wire wireVertex(Corner c)
 [shader("fragment")]
 float4 wireFragment(Wire p) : SV_Target 
 {
-    if (isOut(p.position, p.at)) discard;
+    if (isOver(p.position, p.at)) discard;
     return hazed(p.at, toned(WIRE) * 0.8) * p.share;
 }
 
@@ -328,7 +329,7 @@ float4 wordFragment(Word p) : SV_Target
     // (distances to the letter's edge, which is at 0.75)
     float far = laid.Sample(slanted, p.uv).r, soft = clamp(fwidth(p.uv.x) * 1024 / 8 * 0.8, 0.01, 0.4);
     // (from behind it is the other side's)
-    if (isOut(p.position, p.at) || dot(p.normal, p.at - place.eye) > 0) discard;
+    if (isOver(p.position, p.at) || dot(p.normal, p.at - place.eye) > 0) discard;
     float share = smoothstep(0.75 - soft, 0.75 + soft, far) * abs(place.own.x);
     return hazed(p.at, float3(isDark() ? 0.94 : 1.0)) * share;
 }

@@ -1,7 +1,8 @@
 // The houses, trees and landmarks are the engine's (docs/map-engine.md, "What stands on the land"). It is told here what this page wants of them; and what MapLibre still
 // draws in 3D learns which of its pixels lie behind a house, from the engine's picture of distances. That half goes with the last of those layers.
 import type * as maplibregl from 'maplibre-gl';
-import { CHECK_STYLES, engine, map } from './map.ts';
+import { CHECK_STYLES, map as engine } from './map.ts';
+import { overlay as map } from './overlay.ts';
 import { MODEL_LAYERS, overDraped } from './terrain.ts';
 import { ensureLayer, program, type Program } from './gl-layer.ts';
 import { followCamOn } from './follow-cam.ts';

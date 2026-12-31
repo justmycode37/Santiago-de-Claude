@@ -1,4 +1,4 @@
-// Desktop hover preview of a Now card's route on the MapLibre map (loaded with app-boot).
+// Desktop hover preview of a Now card's route (loaded with app-boot).
 import { map } from './map.ts';
 import type { Journey } from '../engine-journey.ts';
 import { buildSteps, stepCoords } from './journey-steps.ts';
@@ -20,8 +20,8 @@ export function showWayOnMap(j: Journey) {
   if (j === shown) return;
   timer = window.setTimeout(() => {
     if (!free()) return;
-    const center = map.getCenter().toArray() as LngLat;
-    was ??= { center, zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
+    const center = map.center;
+    was ??= { center, zoom: map.zoom, bearing: map.bearing, pitch: map.pitch };
     shown = j;
     line(j);
     fitCoords(buildSteps(j, '').flatMap(stepCoords), 16);
@@ -35,6 +35,6 @@ export function hideWayOnMap() {
     const back = was;
     [shown, was] = [null, null];
     line(null);
-    if (back && free()) map.easeTo({ ...back, duration: 900 }, { look: true });
+    if (back && free()) map.go(back, 900, 'look');
   }, REST_MS);
 }

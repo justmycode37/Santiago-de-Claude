@@ -1,4 +1,4 @@
-// Pure platform index, binary decompression worker, and spatial nearest-stop lookup (MapLibre-free).
+// Pure platform index, binary decompression worker, and spatial nearest-stop lookup (without the map).
 import { load } from '../lazy.ts';
 import { steadyFetch } from '../steady-fetch.ts';
 import { PlatformIndex, unpackPlatforms, type PlatformPack } from '../platform-pack.ts';

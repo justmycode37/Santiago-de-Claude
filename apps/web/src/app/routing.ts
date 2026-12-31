@@ -1,7 +1,7 @@
 import { rulesNow } from '../rules.ts';
 import { foregroundPlan, journeyRules } from '../plan-flow.ts';
 import { sparesData } from '../util.ts';
-import { dropPadding } from './map.ts';
+import { dropRoom } from './map.ts';
 import { painted } from './painted.ts';
 import { refreshOverlays } from './overlays.ts';
 import { destMarker, startMarker } from './search.ts';
@@ -553,7 +553,7 @@ export function endJourney(keepPlan?: boolean) {
     setField('from', '');
     setVia(null, false);
   }
-  for (const fn of [render, dropPadding]) fn();
+  for (const fn of [render, dropRoom]) fn();
   if (keep) return;
   blurSearch();
   setPlanOpen(false);

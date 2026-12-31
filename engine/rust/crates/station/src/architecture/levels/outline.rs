@@ -3,19 +3,19 @@ use super::field::{area, Field, Ring};
 use super::plan::{Floor, Plan};
 use super::*;
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct Slab {
     rings: Vec<Line>,
     /// Trains stop at it.
     platform: bool,
 }
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct Flight {
     kind: String,
     ring: Line,
 }
-#[derive(Serialize)]
-pub(super) struct Flat {
+#[derive(Serialize, Deserialize)]
+pub struct Flat {
     /// What one looks into, each with its holes.
     ground: Vec<Vec<Line>>,
     floors: Vec<Slab>,

@@ -1,9 +1,9 @@
 // Optional introduction: welcome, Bern tram demo, walking speed & access questions, then the map.
-import { mountGround } from './map-engine/production.ts';
-import * as maplibregl from 'maplibre-gl';
+import { MapEngine } from './map-engine/map-engine.ts';
+import { Mark } from './map-engine/marks.ts';
+import { ink, type Shape } from './app/shape.ts';
 import { SETTINGS, type Settings } from './settings.ts';
 import { LAYERS } from './layers.ts';
-import { STYLES, STYLE_URL } from './map-style.ts';
 import { ONBOARDING_KEY } from './onboarding-key.ts';
 export { ONBOARDING_KEY };
 import { stationFrame } from './geo.ts';
@@ -143,6 +143,7 @@ const LINE = '9',
   SPEED_3 = 1.9,
   Z_WALK = 18.6,
   Z_RIDE = 17.7,
+  PITCH = 54,
   LOAD_MS = 12000,
   PACE = 3,
   FAST = 2;
@@ -227,153 +228,94 @@ function makeTrip(host: HTMLElement, clock: Clock) {
     [card.dataset.kind, icEl.innerHTML, titleEl.textContent, subEl.textContent] = [kind, ICONS[kind], title, sub];
   };
   showCard('walk1');
-  let map: maplibregl.Map | null = null,
-    puck: maplibregl.Marker | null = null,
-    puckEl: HTMLElement | null = null;
+  let map: MapEngine | null = null,
+    puck: Mark | null = null;
   let raf = 0,
     dead = false,
     settled = false,
-    loaded = false,
-    tiled = false,
     cam: { c: XY; b: number } | null = null;
   let resolveReady!: (ok: boolean) => void;
   const ready = new Promise<boolean>((r) => {
     resolveReady = r;
   });
   const dropMap = () => {
-    try {
-      map?.remove();
-    } catch {
-      /* ignore */
-    }
-    map = null;
+    map?.remove();
+    map = puck = null;
   };
   const place = (you: XY, center: XY, zoom: number, bearing: number) => {
     if (!map) return;
-    puck?.setLngLat(toLngLat(you));
-    map.jumpTo({ center: toLngLat(center), zoom, bearing, pitch: 54 });
+    puck?.move(toLngLat(you));
+    map.go({ center: toLngLat(center), zoom, bearing, pitch: PITCH });
     cam = { c: center, b: bearing };
   };
   const view = (line: Line, s: number, ahead: number, zoom: number, bearing: number) =>
     place(line.at(s), line.at(s + ahead), zoom, bearing);
-  const asTram = (on: boolean) => puckEl?.classList.toggle('tram', on);
+  const asTram = (on: boolean) => puck?.element.classList.toggle('tram', on);
   const settle = (ok: boolean) => {
     if (settled) return;
     settled = true;
     clearTimeout(timer);
-    if (!ok) {
-      dropMap();
-      puck = puckEl = null;
-    }
+    if (!ok) dropMap();
     resolveReady(ok);
   };
-  const timer = window.setTimeout(() => settle(false), LOAD_MS),
-    both = () => {
-      if (loaded && tiled) settle(true);
-    };
-  try {
+  const timer = window.setTimeout(() => settle(false), LOAD_MS);
+  const begin = () => {
     const dark = html.dataset.theme === 'dark',
-      have = STYLES[dark ? 'dark' : 'light'];
-    const loadStyle = have ? Promise.resolve(have) : fetch(STYLE_URL).then((r) => r.json());
-    loadStyle
-      .then((st) => {
-        if (dead || settled) return settle(false);
-        map = new maplibregl.Map({
-          container: box.querySelector<HTMLElement>('.ob-trip-map')!,
-          style: st,
-          interactive: false,
-          attributionControl: false,
-          center: toLngLat(walk1.at(8)),
-          zoom: Z_WALK,
-          bearing: walk1.bearing(4),
-          pitch: 54,
-          maxPitch: 60,
-          pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-          fadeDuration: 0,
-          refreshExpiredTiles: false,
-        });
-        map.on('error', () => {});
-        mountGround(map, dark ? 'dark' : 'light', false, () => {
-          tiled = true;
-          both();
-        });
-        map.once('load', () => {
-          if (dead || settled || !map) return settle(false);
-          const m = map;
-          try {
-            if (m.getSource('base_v1.0.0'))
-              m.addLayer({
-                id: 'ob-trip-houses',
-                type: 'fill-extrusion',
-                source: 'base_v1.0.0',
-                'source-layer': 'building',
-                minzoom: 15,
-                paint: {
-                  'fill-extrusion-color': lookIs13() ? (dark ? '#333333' : '#ECECEC') : dark ? '#3a3d47' : '#e9e6e0',
-                  'fill-extrusion-opacity': 0.94,
-                  'fill-extrusion-height': ['coalesce', ['get', 'render_height'], ['get', 'height'], 15],
-                },
-              });
-          } catch {
-            /* ignore */
-          }
-          const layout = { 'line-cap': 'round', 'line-join': 'round' } as const;
-          const addLine = (
-            id: string,
-            coords: [number, number][],
-            color: string,
-            width: number,
-            edge: string,
-            edgeWidth: number,
-          ) => {
-            m.addSource(id, {
-              type: 'geojson',
-              data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } },
-            });
-            for (const [s, c, w] of [
-              ['-case', edge, edgeWidth],
-              ['-line', color, width],
-            ] as const)
-              m.addLayer({ id: id + s, type: 'line', source: id, layout, paint: { 'line-color': c, 'line-width': w } });
-          };
-          const ride = Array.from({ length: Math.floor((S1 - S0 + 56) / 2) + 1 }, (_, i) =>
-            toLngLat(track.at(S0 - 30 + i * 2)),
-          );
-          addLine('ob-ride', ride, '#d6001c', 6.5, dark ? '#1c1c1e' : '#ffffff', 11);
-          for (const [id, w] of [
-            ['ob-walk1', WALK_1],
-            ['ob-walk3', WALK_3],
-          ] as const)
-            lookIs13()
-              ? addLine(id, w.map(toLngLat), dark ? '#65B5CE' : '#176B87', 6.5, dark ? '#151515' : '#ffffff', 11)
-              : addLine(id, w.map(toLngLat), '#FFD34B', 7, '#14161A', 10);
-          const addMarker = (cls: string, content: string, at: XY) => {
-            const element = Object.assign(mk('div', cls), { innerHTML: content });
-            return [
-              element,
-              new maplibregl.Marker({ element, anchor: 'center' }).setLngLat(toLngLat(at)).addTo(m),
-            ] as const;
-          };
-          const stops: readonly [XY, string, string][] = [
-            [track.at(S0), 'Hirschengraben', 'left'],
-            [track.at(S1), 'Bern, Bahnhof', 'right'],
-            [walk3.at(walk3.total), 'Main entrance', 'right'],
-          ];
-          for (const [at, name, side] of stops) addMarker('ob-stop ' + side, `<i></i><span>${name}</span>`, at);
-          [puckEl, puck] = addMarker(
-            'ob-puck',
-            `<span class="ob-puck-you"></span><span class="ob-puck-tram">${ICONS.tram}<b>${LINE}</b></span>`,
-            walk1.at(0),
-          );
-          view(walk1, 0, 8, Z_WALK, walk1.bearing(4));
-          loaded = true;
-          both();
-        });
-      })
-      .catch(() => settle(false));
-  } catch {
-    settle(false);
-  }
+      is13 = lookIs13();
+    const m = (map = new MapEngine(box.querySelector<HTMLElement>('.ob-trip-map')!, {
+      ...MapEngine.files(),
+      style: dark ? 'dark' : 'light',
+      view: [...toLngLat(walk1.at(8)), Z_WALK, walk1.bearing(4), PITCH],
+    }));
+    m.sharpness = 2;
+    m.update('land', 'true');
+    m.update('scenery', JSON.stringify({ houses: true }));
+    const line = (
+      points: XY[],
+      order: number,
+      color: string,
+      width: number,
+      edge: string,
+      edgeWidth: number,
+    ): Shape[] =>
+      [
+        [edge, edgeWidth],
+        [color, width],
+      ].map(([c, w], i) => ({
+        lines: [points.map(toLngLat)],
+        stroke: ink(c as string),
+        width: w as number,
+        order: order + i,
+      }));
+    const ride = Array.from({ length: Math.floor((S1 - S0 + 56) / 2) + 1 }, (_, i) => track.at(S0 - 30 + i * 2));
+    m.update(
+      'shapes.trip',
+      JSON.stringify([
+        ...line(ride, 0, '#d6001c', 6.5, dark ? '#1c1c1e' : '#ffffff', 11),
+        ...[WALK_1, WALK_3].flatMap((w) =>
+          is13
+            ? line(w, 2, dark ? '#65B5CE' : '#176B87', 6.5, dark ? '#151515' : '#ffffff', 11)
+            : line(w, 2, '#FFD34B', 7, '#14161A', 10),
+        ),
+      ]),
+    );
+    const mark = (cls: string, content: string, at: XY) =>
+      new Mark(Object.assign(mk('div', cls), { innerHTML: content })).show(m, toLngLat(at));
+    const stops: readonly [XY, string, string][] = [
+      [track.at(S0), 'Hirschengraben', 'left'],
+      [track.at(S1), 'Bern, Bahnhof', 'right'],
+      [walk3.at(walk3.total), 'Main entrance', 'right'],
+    ];
+    for (const [at, name, side] of stops) mark('ob-stop ' + side, `<i></i><span>${name}</span>`, at);
+    puck = mark(
+      'ob-puck',
+      `<span class="ob-puck-you"></span><span class="ob-puck-tram">${ICONS.tram}<b>${LINE}</b></span>`,
+      walk1.at(0),
+    );
+    view(walk1, 0, 8, Z_WALK, walk1.bearing(4));
+    m.once('whole', () => settle(!m.failed));
+  };
+  begin();
   const glide = (
     line: Line,
     s0: number,

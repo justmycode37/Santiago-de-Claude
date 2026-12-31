@@ -1,7 +1,8 @@
 // Road portals, and what stands on the map in 3D. Trip geometry belongs to the engine.
 import { nearLines, tunnelPortals } from '../bridge-decks.ts';
 import type * as maplibregl from 'maplibre-gl';
-import { CHECK_STYLES, map, transportSource } from './map.ts';
+import { CHECK_STYLES } from './map.ts';
+import { overlay as map, transportSource } from './overlay.ts';
 import { mercatorLngLat, mercatorMetres, type LngLat } from '../geo.ts';
 import { currentTheme } from '../theme.ts';
 import { overDraped } from './terrain.ts';

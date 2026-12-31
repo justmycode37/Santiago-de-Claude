@@ -17,8 +17,10 @@ export const pageBg = () =>
 
 const followers: ((theme: Theme) => void)[] = [];
 let chosen: Theme | null | undefined;
+/** - Returns: how to hear no more */
 export const onThemeChange = (fn: (theme: Theme) => void) => {
   followers.push(fn);
+  return () => void followers.splice(followers.indexOf(fn), 1);
 };
 export const themeChoice = (): Theme | null => {
   if (chosen !== undefined) return chosen;

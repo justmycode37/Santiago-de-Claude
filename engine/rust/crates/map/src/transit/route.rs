@@ -659,8 +659,11 @@ impl Route {
                 if v.zoom < z && !is_next {
                     continue;
                 }
-                let icon =
-                    if end && self.pinned(l, i, pins) { Icon::Name } else { Icon::Ride(color, end, change && !done) };
+                let icon = if end && self.pinned(l, i, pins) {
+                    Icon::Name(0.)
+                } else {
+                    Icon::Ride(color, end, change && !done)
+                };
                 let mut m = Mark::new(p, icon, if end || is_next { 4 } else { 5 });
                 m.alpha = alpha * if done { PAST } else { 1. };
                 m.hit = Some(hit());

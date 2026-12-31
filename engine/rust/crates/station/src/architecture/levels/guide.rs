@@ -5,7 +5,7 @@ use super::*;
 /// Stairs, an escalator, a ramp or a lift: metres along the walk, and the levels they join. (A lift goes nowhere: both
 /// places are one.)
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
-pub(super) struct Change {
+pub struct Change {
     from: f64,
     to: f64,
     start: f64,
@@ -13,7 +13,7 @@ pub(super) struct Change {
 }
 /// A walk by its levels: on which it starts, and where along it another one is reached.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
-pub(super) struct Way {
+pub struct Way {
     start: f64,
     changes: Vec<Change>,
 }
@@ -72,17 +72,17 @@ impl Along {
 }
 
 /// One line of a walk, in the map's metres round the station.
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-struct Part {
-    line: Line,
+pub struct Part {
+    pub line: Vec<[f64; 2]>,
     /// The level at each place. Our own station router has them by the model already, everybody else by the numbers of
     /// the signs.
     #[serde(default)]
-    levels: Option<Vec<Option<f64>>>,
+    pub levels: Option<Vec<Option<f64>>>,
     /// The station whose model they are by.
     #[serde(default)]
-    levels_of: Option<String>,
+    pub levels_of: Option<String>,
 }
 #[derive(Deserialize)]
 pub(super) struct Walk {
@@ -97,65 +97,74 @@ pub(super) struct Walk {
     /// Whether each place of all the lines is in the station: on or beside one of its levels.
     inside: Vec<bool>,
 }
-#[derive(Serialize, Deserialize)]
-pub(super) struct Here {
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Here {
     way: Way,
     /// From where to where of it is in the station, metres.
     span: [f64; 2],
     /// Its last level, if that is at this station.
     #[serde(default)]
-    end: Option<f64>,
+    pub end: Option<f64>,
 }
 impl Walk {
     /// A walk's part in the station. None: it has none there.
     pub fn here(self) -> Result<Option<Here>, String> {
         let station = self.station.map(|id| crate::library::get(id).ok_or("unknown station")).transpose()?;
-        let Scale(scale) = self.scale;
+        let signs = station.and_then(|s| s.graph.signs());
+        Ok(Here::new(&self.parts, &self.inside, &self.key, signs.as_ref().map(|s| (s, self.scale.0))))
+    }
+}
+impl Here {
+    /// - `inside`: whether each place of all the lines is in the station, on or beside one of its levels. `signs`: what tells
+    ///   its floors from the numbers of its signs, where these differ, and the scale from the model's metres to the map's
+    ///
+    /// Returns: nothing where the walk has no part in the station.
+    pub fn new(parts: &[Part], inside: &[bool], key: &str, signs: Option<(&kante_ways::Signs, Point)>) -> Option<Self> {
         let (mut line, mut levels) = (vec![], vec![]);
-        for p in self.parts {
-            let known = p.levels.filter(|l| l.len() == p.line.len());
+        for p in parts {
+            let known = p.levels.as_ref().filter(|l| l.len() == p.line.len());
             // (another station's are of no use here)
-            let known = known.filter(|_| p.levels_of.as_ref().is_none_or(|of| *of == self.key));
+            let known = known.filter(|_| p.levels_of.as_ref().is_none_or(|of| *of == key));
             let is_own = p.levels_of.is_some();
             levels.extend(p.line.iter().enumerate().map(|(i, at)| {
                 let l = known.as_ref()?[i]?;
-                match &station {
-                    Some(s) if !is_own => s.graph.floor_of(l, Some([at[0] / scale[0], at[1] / scale[1], 0.])),
+                match signs {
+                    Some((s, scale)) if !is_own => s.floor_of(l, Some([at[0] / scale[0], at[1] / scale[1], 0.])),
                     _ => Some(l),
                 }
             }));
-            line.extend(p.line);
+            line.extend(&p.line);
         }
         let (mut m, mut span) = (0., None::<[f64; 2]>);
         for (i, &p) in line.iter().enumerate() {
             if i > 0 {
                 m += len(sub(p, line[i - 1]));
             }
-            if self.inside.get(i) == Some(&true) {
+            if inside.get(i) == Some(&true) {
                 span = Some([span.map_or(m, |s| s[0]), m]);
             }
         }
-        let is_end = self.inside.len() == line.len() && self.inside.last() == Some(&true);
+        let is_end = inside.len() == line.len() && inside.last() == Some(&true);
         let end = levels.last().copied().flatten().filter(|_| is_end);
-        Ok(span.map(|span| Here { way: Way::new(&line, &levels), span, end }))
+        span.map(|span| Self { way: Way::new(&line, &levels), span, end })
     }
 }
 
 /// What the traveller does at the station now.
-#[derive(Deserialize)]
-struct Play {
+#[derive(Deserialize, Clone, Debug)]
+pub struct Play {
     /// The step of the journey: another one, and what was chosen by hand is over.
-    step: String,
+    pub step: String,
     /// They are on it; else it is only looked at.
-    followed: bool,
+    pub followed: bool,
     #[serde(default)]
-    walk: Option<Here>,
+    pub walk: Option<Here>,
     /// How far along their walk they are.
     #[serde(default)]
-    metres: f64,
+    pub metres: f64,
     /// Without a walk: where they wait, or what is to be seen of the step.
     #[serde(default)]
-    level: Option<f64>,
+    pub level: Option<f64>,
 }
 impl Play {
     /// They are at the station, not before it any more, nor have they left it.
@@ -171,7 +180,7 @@ impl Play {
 
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
 #[serde(default)]
-struct State {
+pub struct State {
     /// Chosen by hand; `hand` None: the station as it is seen from outside.
     by_hand: bool,
     hand: Option<f64>,
@@ -207,7 +216,6 @@ pub(super) struct Go {
     #[serde(default)]
     now: f64,
 }
-/// The traveller has chosen a level. The one the map would show anyway: it goes by itself again.
 #[derive(Deserialize)]
 pub(super) struct Choose {
     #[serde(default)]
@@ -215,15 +223,20 @@ pub(super) struct Choose {
     level: Option<f64>,
 }
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Shown {
+pub(super) struct Told {
     state: String,
+    #[serde(flatten)]
+    shown: Shown,
+}
+#[derive(Serialize, Default, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Shown {
     /// The level to be shown; None: the station as it is seen from outside.
-    level: Option<f64>,
-    own: Option<f64>,
-    by_hand: bool,
+    pub level: Option<f64>,
+    pub own: Option<f64>,
+    pub by_hand: bool,
     /// The one the traveller is on. (Where a step is only looked at, nobody is there.)
-    here: Option<f64>,
+    pub here: Option<f64>,
 }
 
 impl State {
@@ -233,15 +246,36 @@ impl State {
         }
         serde_json::from_str(text).map_err(|e| e.to_string())
     }
-    fn shown(&self) -> Result<Shown, String> {
+    fn told(&self, shown: Shown) -> Result<Told, String> {
+        Ok(Told { state: serde_json::to_string(self).map_err(|e| e.to_string())?, shown })
+    }
+    fn shown(&self) -> Shown {
         let is_there = self.step.as_ref().is_some_and(|s| s.0);
-        Ok(Shown {
-            state: serde_json::to_string(self).map_err(|e| e.to_string())?,
+        Shown {
             level: if self.by_hand { self.hand } else { self.own },
             own: self.own,
             by_hand: self.by_hand,
             here: self.own.filter(|_| is_there),
-        })
+        }
+    }
+    /// - `floors`: the levels one can look at. `indoor`: the one the phone's sensors are sure of, and whether it is that of
+    ///   their place on the station's own ways, which has waited long enough itself. `now`: seconds
+    pub fn follow(&mut self, floors: &[f64], play: Option<&Play>, indoor: Option<(f64, bool)>, now: f64) -> Shown {
+        let play = play.filter(|p| p.is_here()).cloned().map(|mut p| {
+            p.level = p.level.map(|l| snapped(l, floors));
+            p.walk = p.walk.map(|w| Here { way: w.way.snapped(floors), ..w });
+            p
+        });
+        let is_here = play.is_some();
+        self.go(play, indoor.map(|i| snapped(i.0, floors)), indoor.is_some_and(|i| i.1), now);
+        let mut shown = self.shown();
+        shown.here = shown.here.filter(|_| is_here);
+        shown
+    }
+    /// The traveller has chosen a level. The one the map would show anyway: it goes by itself again.
+    pub fn choose(&mut self, level: Option<f64>) -> Shown {
+        (self.by_hand, self.hand) = if level == self.own { (false, None) } else { (true, level) };
+        self.shown()
     }
 
     fn go(&mut self, play: Option<Play>, indoor: Option<f64>, matched: bool, now: f64) {
@@ -318,24 +352,17 @@ fn follow(way: &Way, done: usize, m: f64) -> usize {
     done
 }
 impl Go {
-    pub fn shown(self) -> Result<Shown, String> {
+    pub fn shown(self) -> Result<Told, String> {
         let mut state = State::read(&self.state)?;
-        let play = self.play.filter(Play::is_here).map(|mut p| {
-            p.level = p.level.map(|l| snapped(l, &self.floors));
-            p.walk = p.walk.map(|w| Here { way: w.way.snapped(&self.floors), ..w });
-            p
-        });
-        let is_here = play.is_some();
-        state.go(play, self.indoor.map(|l| snapped(l, &self.floors)), self.matched, self.now);
-        let mut shown = state.shown()?;
-        shown.here = shown.here.filter(|_| is_here);
-        Ok(shown)
+        let indoor = self.indoor.map(|l| (l, self.matched));
+        let shown = state.follow(&self.floors, self.play.as_ref(), indoor, self.now);
+        state.told(shown)
     }
 }
 impl Choose {
-    pub fn shown(self) -> Result<Shown, String> {
+    pub fn shown(self) -> Result<Told, String> {
         let mut state = State::read(&self.state)?;
-        (state.by_hand, state.hand) = if self.level == state.own { (false, None) } else { (true, self.level) };
-        state.shown()
+        let shown = state.choose(self.level);
+        state.told(shown)
     }
 }

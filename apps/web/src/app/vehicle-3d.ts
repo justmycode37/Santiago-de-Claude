@@ -1,5 +1,5 @@
 import * as maplibregl from 'maplibre-gl';
-import { map } from './map.ts';
+import { overlay as map } from './overlay.ts';
 import * as BD from '../bridge-decks.ts';
 import { clamp, lerpLL, pointAtKm, segAt } from '../geo.ts';
 import { EXAGGERATION } from './terrain.ts';

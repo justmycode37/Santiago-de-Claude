@@ -5,7 +5,7 @@ import type * as maplibregl from 'maplibre-gl';
 import { currentTheme } from '../../theme.ts';
 import { makeBuf, program, setUniforms, type Program } from '../gl-layer.ts';
 import { FONT, TONES, sign13 } from '../map13-signs.ts';
-import { map } from '../map.ts';
+import { overlay as map } from '../overlay.ts';
 import { PLATFORMS } from '../platform-store.ts';
 import { addMapTap, openPlatform } from '../platforms.ts';
 import type { P } from './field.ts';
