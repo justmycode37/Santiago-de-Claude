@@ -135,8 +135,8 @@ final class ChangeWalkTests: XCTestCase {
             let moved = JourneyTimeline(Journey(j), destination: "There"), ask = try ask(moved, i)
             XCTAssertTrue(ask.from.isSpot)
             XCTAssertFalse(ask.to.isSpot, "\(precision)")
-            // (with that alone the platform's name is not taken for one either)
-            XCTAssertEqual(ask.to.ref, precision == .edgeAtStation ? "6" : nil)
+            // (its name still says which one it is, as on Android and the web)
+            XCTAssertEqual(ask.to.ref, "6", "\(precision)")
         }
     }
 
