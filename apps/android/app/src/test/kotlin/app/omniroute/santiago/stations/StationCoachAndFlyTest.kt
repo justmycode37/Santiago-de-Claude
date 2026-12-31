@@ -162,7 +162,7 @@ class StationCoachAndFlyTest {
 
     @Test
     fun offTrackLayoutKeepsMeshAbovePlatformSurface() {
-        val noTracks = F.copy(tracks = emptyList())
+        val noTracks = F.copy(tracks = emptyList()).open()
         val t =
             requireNotNull(
                 StationTrain.layout(
@@ -182,7 +182,8 @@ class StationCoachAndFlyTest {
 
     @Test
     fun narrowGaugeTrackUsesNarrowSingleDeckProfile() {
-        val narrowModel = F.copy(tracks = F.tracks.map { if (it.ref == "1") it.copy(kind = "narrow_gauge") else it })
+        val narrowModel =
+            F.copy(tracks = F.tracks.map { if (it.ref == "1") it.copy(kind = "narrow_gauge") else it }).open()
         val t =
             requireNotNull(
                 StationTrain.layout(
