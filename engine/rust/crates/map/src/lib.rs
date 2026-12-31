@@ -14,6 +14,7 @@ mod houses;
 mod land;
 pub mod layers;
 mod letters;
+mod levels;
 mod look;
 mod map;
 mod mesh;

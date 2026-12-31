@@ -16,7 +16,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 /// From which pitch and zoom on things grow out of the flat map, and where they have all of their height.
-const PITCHES: [f64; 2] = [3., 16.];
+pub(crate) const PITCHES: [f64; 2] = [3., 16.];
 const ZOOMS: [f64; 2] = [14.5, 15.5];
 /// How much of what lies on the ground is seen through what stands before it.
 const THROUGH: f32 = 0.36;
@@ -191,6 +191,10 @@ impl<'a> World<'a> {
     /// One looks into a place in this frame: what lies over it is left out, of all layers.
     pub fn open(&mut self, cut: Cut) {
         self.stage.cut = Some(cut).filter(Cut::is_open);
+    }
+    /// What is open in this frame, for the layers after the one that opens it.
+    pub fn open_now(&self) -> Option<&Cut> {
+        self.stage.cut.as_ref()
     }
     /// What was open in the frame before, for a layer that stands before the one that opens it.
     pub fn opened(&self) -> Option<&Cut> {
@@ -665,6 +669,10 @@ pub struct Pass<'a, 'p> {
     place: u32,
 }
 impl Pass<'_, '_> {
+    /// It is drawn for the eye, not once more over what lies on the ground or for how far away it is.
+    pub fn is_seen(&self) -> bool {
+        self.how == How::Colour
+    }
     /// What is drawn from here on is of this kind.
     pub fn with(&mut self, program: &Program) {
         #[cfg(any(test, target_arch = "wasm32"))]

@@ -878,6 +878,7 @@ impl Map {
         self.scene.top.clear();
         self.scene.taken.clear();
         self.scene.names.clear();
+        self.scene.hidden.clear();
         let was_quiet = std::mem::take(&mut self.scene.quiet);
         for &[lon, lat, l, t, r, b] in &self.obstacles {
             if let Some((at, _)) = eye.spot(crate::mercator(lon, lat)) {
