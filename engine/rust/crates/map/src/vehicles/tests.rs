@@ -297,9 +297,9 @@ fn a_badge_stands_out_from_the_map() {
     }
 }
 
-/// Over a bridge in Zug and on the street under it, and in the tunnel between two stations of Zürich.
+/// Over a bridge in Zug and on the street under it, in the tunnel between two stations of Zürich, and on the rope to the Säntis.
 #[test]
-fn it_stands_on_the_deck_the_street_or_the_floor_of_the_tunnel() {
+fn it_is_on_the_deck_the_street_the_floor_of_the_tunnel_or_the_rope() {
     let bridge = mercator(8.51651, 47.17995);
     let Some(mut town) = Town::over(bridge, 418, STYLE, |_| None) else { return };
     let mut stands = |middle: DVec2, toward: DVec2, mode: i32| {
@@ -308,16 +308,27 @@ fn it_stands_on_the_deck_the_street_or_the_floor_of_the_tunnel() {
         let to = toward.normalize() * DVec2::new(1., -1.) * 10. / (40_075_017. * lon_lat(middle)[1].to_radians().cos());
         let place = |p: DVec2| [lon_lat(p)[1], lon_lat(p)[0]];
         let row = json!({"id":"a","at":place(middle),"colors":[1,2,3,4],"mode":mode,"live":true,"label":"1","headsign":"",
-            "make":{"parts":[20.],"gap":0.5,"width":2.9,"cabs":2,"doors":[]},"cars":[[place(middle - to), place(middle + to)]]});
+            "make":{"parts":[20.],"gap":0.5,"width":2.9,"cabs":2,"doors":[],"arm":6.4,"hangs":mode == 7},"cars":[[place(middle - to), place(middle + to)]]});
         let mut all = Vehicles::default();
         all.update(&json!({"rows":[row]}).to_string());
         let eye = Eye::new(&town.map.camera, Some(&town.map.land));
         all.settle(&eye, 0.);
-        all.laid[0].coaches[0].rear[2] + eye.plane()
+        let l = &all.laid[0];
+        assert_eq!(l.bar.is_some(), mode == 7);
+        let apart = mercator(l.at[1], l.at[0]).distance(middle) * 40_075_017. * lon_lat(middle)[1].to_radians().cos();
+        [l.coaches[0].rear[2] + eye.plane(), apart]
     };
     let east = DVec2::new(0.97, -0.24);
-    assert!((stands(bridge, east.perp(), 1) - 424.5).abs() < 0.5);
-    assert!((stands(bridge, east, 3) - 418.).abs() < 0.5);
-    let deep = stands(mercator(8.54709, 47.30319), DVec2::new(-0.8, 0.6), 1);
+    assert!((stands(bridge, east.perp(), 1)[0] - 424.5).abs() < 0.5);
+    assert!((stands(bridge, east, 3)[0] - 418.).abs() < 0.5);
+    let deep = stands(mercator(8.54709, 47.30319), DVec2::new(-0.8, 0.6), 1)[0];
     assert!((400. ..413.).contains(&deep), "{deep}");
+
+    // (its way on the map is 20 metres beside the line, and it hangs on the rope to its right)
+    let (line, along) = crate::cableways::tests::santis();
+    let hung = |town: &Town| Eye::new(&town.map.camera, Some(&town.map.land)).rope(line, along);
+    let beside = line + along.perp() * DVec2::new(1., -1.) * 20. / (40_075_017. * lon_lat(line)[1].to_radians().cos());
+    let [floor, apart] = stands(beside, along, 7);
+    let hung = hung(&town).unwrap();
+    assert!((floor - (hung.sea - 6.4)).abs() < 0.3 && (23. ..26.).contains(&apart), "{floor} {apart} {hung:?}");
 }

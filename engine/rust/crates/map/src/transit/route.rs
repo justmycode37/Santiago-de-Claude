@@ -104,6 +104,9 @@ pub(super) struct Leg {
     pub drives: Option<LineMode>,
     #[serde(skip)]
     pub mode: Option<LineMode>,
+    /// It hangs on a rope.
+    #[serde(skip)]
+    pub roped: bool,
     #[serde(skip)]
     pub on_tracks: bool,
     /// Of a path of the host's own that it laid on surveyed tracks, for each point whether what leads to it is in a tunnel
@@ -465,7 +468,7 @@ impl Route {
     #[cfg(test)]
     pub(super) fn lift(&self, line: usize, eye: &Eye<'_>) -> f64 {
         let l = &self.0[line];
-        l.lift(eye, l.points[0].lerp(l.points[1], 0.5), l.points[1] - l.points[0]) / l.metre
+        l.lift(eye, l.points[0].lerp(l.points[1], 0.5), l.points[1] - l.points[0]).1 / l.metre
     }
     #[cfg(test)]
     pub(super) fn deep(&self, line: usize) -> Vec<f64> {
@@ -755,17 +758,21 @@ impl Line {
         let ground: Vec<_> = self.points[first..=last].iter().map(|p| v.eye.known(*p)).collect();
         Tunnel::new(along, &ground, Ends { mouths, ..Ends::default() })
     }
-    /// How far over the land, or under it, the way lies that this goes on there: a deck, or the floor of a short tunnel. It
-    /// lies where the vehicles go (`vehicles::Sight`).
-    fn lift(&self, eye: &Eye<'_>, place: DVec2, toward: DVec2) -> f64 {
+    /// Where the way lies that this goes on there, and how far over the land, or under it: a rope, a deck, or the floor of a
+    /// short tunnel. It lies where the vehicles go (`vehicles::Sight`).
+    fn lift(&self, eye: &Eye<'_>, place: DVec2, toward: DVec2) -> (DVec2, f64) {
+        let toward = toward * DVec2::new(1., -1.) / self.metre;
+        if let Some(rope) = self.leg.roped.then(|| eye.rope(place, toward)).flatten() {
+            return (rope.place, eye.ground(rope.place).map_or(0., |land| (rope.sea - land) * self.metre));
+        }
         let goes = match (self.leg.kind.as_str(), self.leg.mode) {
             ("walk", _) => Goes::Path,
             ("ride", Some(LineMode::Bus)) => Goes::Road,
             ("ride", Some(LineMode::Train | LineMode::Tram | LineMode::Cable)) => Goes::Rail,
-            _ => return 0.,
+            _ => return (place, 0.),
         };
-        let toward = toward * DVec2::new(1., -1.) / self.metre;
-        eye.way(place, toward, goes).zip(eye.ground(place)).map_or(0., |(way, land)| (way - land) * self.metre)
+        let way = eye.way(place, toward, goes).zip(eye.ground(place)).filter(|_| crate::world::rise(eye) > 0.);
+        (place, way.map_or(0., |(way, land)| (way - land) * self.metre))
     }
     fn paint(&self, v: &View<'_>, f: &mut Frame<'_>, alpha: f64, cut: f64, ground: Ground) {
         let has_arrows = v.zoom >= 15.5;
@@ -811,15 +818,15 @@ impl Line {
             let (low, high) = (self.high[i], self.high[i + 1]);
             let (from, to) = (self.km[i], self.km[i + 1]);
             // (in a station it is on that one's levels)
-            let has_ways = low == 0. && high == 0. && deep.is_none() && crate::world::rise(&v.eye) > 0.;
-            let lift = |place| if has_ways { self.lift(&v.eye, place, pair[1] - pair[0]) } else { 0. };
+            let has_ways = low == 0. && high == 0. && deep.is_none();
+            let lift = |place| if has_ways { self.lift(&v.eye, place, pair[1] - pair[0]) } else { (place, 0.) };
             // (a hill that hides the valley does not hide the bridge over it)
             let is_hidden = |t: f64| {
                 let place = pair[0].lerp(pair[1], t);
-                v.eye.is_hidden(place) && lift(place) <= OFF * self.metre
+                v.eye.is_hidden(place) && lift(place).1 <= OFF * self.metre
             };
             let on = |t: f64| {
-                let place = pair[0].lerp(pair[1], t);
+                let mut place = pair[0].lerp(pair[1], t);
                 if let Some([a, b]) = heights {
                     let (p, far) = v.eye.at(place, a + (b - a) * t)?;
                     return Some((p, far.recip().clamp(0.5, NEAREST)));
@@ -829,7 +836,11 @@ impl Line {
                         let ground = v.eye.known(place);
                         (d.at((from + (to - from) * t) * 1000., ground) - ground.unwrap_or(0.)) * self.metre
                     }
-                    None => low + (high - low) * t + lift(place),
+                    None => {
+                        let (way, up) = lift(place);
+                        place = way;
+                        low + (high - low) * t + up
+                    }
                 };
                 let (p, far) = v.look_up(place, up)?;
                 Some((p, far.recip().clamp(0.5, NEAREST)))

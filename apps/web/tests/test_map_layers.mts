@@ -93,7 +93,6 @@ fakeModule('terrain.ts', {
   orderButModels: () => [],
   ramp: (v: number, a: number, b: number) => Math.min(1, Math.max(0, (v - a) / (b - a))),
 });
-fakeModule('xray.ts', { LAYER: 'xray' });
 const ROUTE = { paths: [] as LngLat[][] };
 fakeModule('journey-map.ts', { transitView: false, ROUTE });
 fakeModule('follow-cam.ts', { followCamOn: () => false });
@@ -117,7 +116,7 @@ fakeModule('vehicle-3d.ts', {
   view3D: () => ({}),
   setBridges: nothing,
 });
-fakeModule('scenery.ts', { LAYER: 'buildings' });
+fakeModule('overlay-depth.ts', { LAYER: 'buildings' });
 fakeModule('gl-layer.ts', {
   LIT: '',
   lookNow: () => ({ wall: [1, 1, 1], roof: [1, 1, 1] }),

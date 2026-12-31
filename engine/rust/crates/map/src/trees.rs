@@ -11,6 +11,7 @@ use glam::DVec2;
 use kante_scenery::metre;
 use kante_scenery::tree::{self, Square, Stand, Tree};
 use kante_scenery::tree_shape::{Point, FINENESSES};
+use kante_works::Rect;
 use rustc_hash::FxHashMap;
 
 /// The day the scan's tiles were made.
@@ -49,7 +50,8 @@ struct Grove {
     place: DVec2,
     half: DVec2,
     span: [f64; 2],
-    stands: Option<([Option<TileId>; 4], u32)>,
+    /// On which pieces of the land, clear of which openings, and whether of the cabins that go over it.
+    stands: Option<([Option<TileId>; 4], u32, bool)>,
     /// As the chip has them, once they stand.
     many: Option<Many>,
     since: f64,
@@ -132,10 +134,16 @@ impl Grove {
         let half = (high - low) / 2. / metre(place.y);
         Some(Self { trees, place, half, span, stands: None, many: None, since: 0., used: 0 })
     }
+    /// All of its square on Mercator's.
+    fn part(&self) -> Rect {
+        let half = self.half * metre(self.place.y);
+        Rect { low: self.place - half, high: self.place + half }
+    }
     /// Puts every tree on the ground as it is known now; where it is not, on the scan's.
     fn stand(&self, world: &World, open: &[Vec<DVec2>]) -> Vec<Stand> {
         const STEP: f64 = 6.;
         let metre = metre(self.place.y);
+        let lanes = world.eye.lanes(&self.part());
         let mut out = Vec::with_capacity(self.trees.len());
         for t in &self.trees {
             let p = self.place + DVec2::new(t.at[0].into(), -f64::from(t.at[1])) * metre;
@@ -143,7 +151,8 @@ impl Grove {
             let beside = [DVec2::X, DVec2::NEG_Y].map(|way| world.eye.ground(p + way * STEP * metre));
             let up = beside.map(|g| g.map_or(0., |g| (g - ground) / STEP));
             if !holds(open.iter().map(Vec::as_slice), p) {
-                out.extend(tree::stand(t, ground, up, None));
+                let most = lanes.as_ref().and_then(|l| l.highest(p, t.broad.into()));
+                out.extend(tree::stand(t, ground, up, most));
             }
         }
         out
@@ -350,7 +359,7 @@ impl Layer for Trees {
             let metre = metre(g.place.y);
             let corners = [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)];
             let corners = corners.map(|(x, y)| world.eye.under(g.place + DVec2::new(x, y) * g.half * metre));
-            let stands = Some((corners, self.version));
+            let stands = Some((corners, self.version, world.eye.lanes(&g.part()).is_some()));
             let is_known = corners.iter().any(Option::is_some);
             moves |= is_known && has_stood && g.stands != stands;
             if is_known && !has_stood && g.stands != stands {

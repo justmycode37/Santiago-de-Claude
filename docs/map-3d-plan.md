@@ -10,13 +10,13 @@ All detailed 3D moves into the shared Rust engine. No app keeps a 3D renderer fo
 A surface, a clock, fingers, files by address, storage, permissions, and JSON channels. It shows no 3D and knows no matrix.
 - One surface is enough. The second one (`show_above`) stays until the last host has nothing between the two, then it goes.
 - `Now::clip`, `Map::height`, `heights`, `land` exist (15fe483de). They are for what is not the map's 3D: AR, UI pinned to a place. Do not build new 3D on them.
-- Files that ship with the app or lie on our server are asked for as `app:<path>` (e.g. `app:bridges/14/8530/5762.bin`). The host answers from its bundle, assets or site. NEXT.
+- Files that ship with the app or lie on our server are asked for as `app:<path>` (e.g. `app:map/cableways.bin`). The host answers from its bundle, assets or site. NEXT.
 
 ## Who draws what (crates/map/src)
 | Files | Owner |
 |---|---|
 | `gpu.rs map.rs land.rs world.rs camera.rs touch.rs host.rs ffi.rs web.rs build.rs photo.rs`, `shaders/world.slang map.slang`: passes, depth, terrain, light, haze, growth with the tilt, picture overlays, picking, jobs, budget, sky | base map |
-| `scenery/*`, `shaders/scenery*.slang`: swisstopo's buildings, grey blocks where there are none, landmarks, trees, bridges, cableways, road tunnels and what is dug | scenery |
+| `houses.rs trees.rs landmarks.rs cableways.rs` and the shaders of these names, `crates/scenery`: swisstopo's buildings, grey blocks where there are none, landmarks, trees, bridges, cableways, road tunnels and what is dug | scenery |
 | `levels.rs levels/* stations/*`, `shaders/levels.slang stations.slang`: station models, open levels, plans, signs, the cut through land and scenery | stations |
 | `vehicles.rs vehicles/*`, `shaders/vehicles.slang`: bodies of trains, trams, buses, boats, cabins | vehicles |
 | `transit/*`: stops, pins, lines, ski, bike, hikes, circle | transit |

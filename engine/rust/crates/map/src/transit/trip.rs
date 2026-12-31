@@ -410,6 +410,7 @@ fn fill_ride(leg: &mut Leg, rides: Vec<RideLeg>, stops: Vec<StopCall>) {
     let paint = Paint { line: named(), kind: "calm".into(), to: first.headsign.clone(), ..Paint::default() };
     leg.color = leg.color.or(Some(paint.resolve().bg));
     leg.drives = Some(mode);
+    leg.roped = line.mode == CABLEWAY;
     leg.mode = (leg.on_tracks && line.mode != CABLEWAY).then_some(mode);
     let noun = match mode {
         LineMode::Train | LineMode::Cable => Noun::Platform,

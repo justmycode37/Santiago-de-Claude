@@ -7,17 +7,7 @@ import { loadRules } from '../src/rules.ts';
 import * as CM from '../src/compass.ts';
 import * as G from '../src/geo.ts';
 import { TWIST_DEG, ZOOM_LOCK, needDeg, turnDeg, twistStarts, type FingerVector, type Twist } from '../src/geo.ts';
-import {
-  cumLength,
-  inRing,
-  lineDist,
-  nearestOnLine,
-  pointAtLength,
-  segDist,
-  SegmentGrid,
-  segT,
-  type XY,
-} from '../src/geom2d.ts';
+import { cumLength, inRing, lineDist, nearestOnLine, pointAtLength, segDist, segT, type XY } from '../src/geom2d.ts';
 import { assert, deepEq, eq, finish, group, nothing, test, testAsync, withGlobals, withRules } from './test-util.mts';
 
 withRules();
@@ -343,7 +333,7 @@ test('bridge-decks: chains, ends, switches, nearestBridge, real bridges, groupin
 });
 
 test('bridge-shapes, tunnel-depth, and xray-geometry', () => {
-  const { bridgeProfile, tunnelPortals, tunnelProfile, tunnelSpot } = XG,
+  const { bridgeProfile, tunnelProfile, tunnelSpot } = XG,
     [COVER, DEPTH, GRADE, RAMP] = [8, 12, 0.04, 300];
   const nd = BD.nodesOf([0, 136], 20),
     nt = BD.nodesOf([0, 20, 80, 100], 10),
@@ -489,50 +479,6 @@ test('bridge-shapes, tunnel-depth, and xray-geometry', () => {
         Array.from({ length: 20 }, (_, i) => i + 1).every((s) => Math.abs(h(s, gz)! - h(s - 1, gz)!) < 0.5),
     );
   }
-  const portals = tunnelPortals(
-    [
-      [
-        [0, 0],
-        [500, 0],
-      ],
-      [
-        [499, 0],
-        [1000, 0],
-      ],
-      [
-        [0, 100],
-        [30, 100],
-      ],
-      [
-        [0, 300],
-        [400, 300],
-      ],
-    ],
-    (q) => !(q[1] === 300 && q[0] > 300),
-  );
-  assert(
-    portals.length === 3 &&
-      tunnelPortals(
-        [
-          [
-            [0, 0],
-            [120, 0],
-          ],
-        ],
-        undefined,
-        150,
-      ).length === 0 &&
-      tunnelPortals(
-        [
-          [
-            [0, 0],
-            [200, 0],
-          ],
-        ],
-        undefined,
-        150,
-      ).length === 2,
-  );
 });
 
 group('Compass, pinch-twist & geo/geom2d');
@@ -711,17 +657,6 @@ test('pinch-twist, geo & geom2d', () => {
     ],
     pc = cumLength(P),
     nl = nearestOnLine(P, pc, 12, 4)!;
-  const g = new SegmentGrid(5);
-  let visits = 0;
-  g.addLine(
-    [
-      [0, 0],
-      [20, 0],
-    ],
-    7,
-  );
-  g.add(0, 30, 20, 30, 8);
-  g.inBox(-1, -1, 21, 1, () => void visits++);
   eq(
     [
       runT(v(200, 0), path(200, 500, 15)),
@@ -810,16 +745,7 @@ test('pinch-twist, geo & geom2d', () => {
       nl.s === 14 &&
       nl.d === 2 &&
       nl.i === 1 &&
-      nl.t === 0.4 &&
-      visits === 1 &&
-      g.closest(10, 2, 3) === 0 &&
-      g.closest(10, 28, 3) === 1 &&
-      g.closest(10, 15, 3) === -1 &&
-      g.closest(10, 2, 3, 7) === -1 &&
-      g.tags[g.closest(10, 28, 3, 7)] === 8 &&
-      g.near(10, 1, 2, (i) => g.dist(i, 10, 1) < 2) &&
-      g.seg(1).join() === '0,30,20,30' &&
-      g.size === 2,
+      nl.t === 0.4,
   );
 });
 test('projectOnto: the nearest point of every segment, the first of equals, not before `from`', () => {

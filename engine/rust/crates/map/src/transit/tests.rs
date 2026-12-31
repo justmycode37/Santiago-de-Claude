@@ -709,9 +709,9 @@ fn a_ride_on_surveyed_tracks_is_told_its_tunnels() {
     update(&mut t, json!({ "route": beside }));
     assert!(matches!(t.route.tunnels(0), [(_, to)] if *to > 0.999));
 }
-/// Over a bridge in Zug and on the street under it, as the vehicles there.
+/// Over a bridge in Zug and on the street under it, and on the rope to the Säntis, as the vehicles there.
 #[test]
-fn a_ride_goes_over_the_deck_that_carries_it() {
+fn a_ride_goes_over_the_deck_or_on_the_rope_that_carries_it() {
     use crate::houses::tests::{Town, STYLE};
     let middle = world([8.51651, 47.17995]);
     let Some(mut town) = Town::over(middle, 418, STYLE, |_| None) else { return };
@@ -725,6 +725,15 @@ fn a_ride_goes_over_the_deck_that_carries_it() {
     let east = DVec2::new(0.97, -0.24);
     assert!((lift(east.perp(), kante_line::LineMode::Train) - 6.5).abs() < 0.5);
     assert_eq!(lift(east, kante_line::LineMode::Bus), 0.);
+
+    let (cable, toward) = crate::cableways::tests::santis();
+    town.map.camera.middle = cable;
+    town.rest();
+    let eye = Eye::new(&town.map.camera, Some(&town.map.land));
+    let end = |far: f64| lon_lat(cable + toward * DVec2::new(1., -1.) * far / 27_200_000.);
+    let leg = Leg { kind: "ride".into(), path: vec![end(-10.), end(10.)], roped: true, ..Leg::default() };
+    let hung = eye.rope(cable, toward).unwrap();
+    assert!((Route::build(vec![leg]).lift(0, &eye) - (hung.sea - 418.)).abs() < 1. && hung.sea > 1500., "{hung:?}");
 }
 #[test]
 fn signs_of_the_host_come_with_the_zoom_and_give_way() {

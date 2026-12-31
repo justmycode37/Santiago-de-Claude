@@ -119,9 +119,11 @@ struct History {
 
 /// One as it is in this frame: `Layer::stand` has found it, and `Layer::draw` writes its badge.
 struct Laid {
-    /// Its number in the scene, and metres over the plane of the map's middle.
+    /// Its number in the scene, its place, and metres over the plane of the map's middle; and where that is on a rope.
     row: usize,
+    at: Place,
     z: f64,
+    hung: Option<Hung>,
     /// All of it has faded so far, its badge too.
     strength: f32,
     coaches: Vec<Coach>,
@@ -286,7 +288,18 @@ trait Sight {
     fn way(&self, p: Place, _toward: DVec2, _mode: i32) -> Option<f64> {
         self.height(p)
     }
+    /// Where one of this mode hangs that goes there in this direction.
+    fn rope(&self, _: Place, _toward: DVec2, _mode: i32) -> Option<Hung> {
+        None
+    }
     fn is_hidden(&self, _: Place) -> bool;
+}
+/// The place of a rope, metres over the plane of the map's middle, and which way it goes there: one metre east and north.
+#[derive(Clone, Copy)]
+struct Hung {
+    at: Place,
+    z: f64,
+    toward: DVec2,
 }
 impl Sight for Eye<'_> {
     fn camera(&self) -> Camera {
@@ -304,6 +317,11 @@ impl Sight for Eye<'_> {
             None => return Sight::height(self, place),
         };
         up.map(|z| z - self.plane()).or_else(|| Sight::height(self, place))
+    }
+    fn rope(&self, [lat, lon]: Place, toward: DVec2, mode: i32) -> Option<Hung> {
+        let hung = (mode == CABLEWAY).then(|| Eye::rope(self, mercator(lon, lat), toward)).flatten()?;
+        let [lon, lat] = lon_lat(hung.place);
+        Some(Hung { at: [lat, lon], z: hung.sea - self.plane(), toward: hung.toward })
     }
     fn is_hidden(&self, [lat, lon]: Place) -> bool {
         let p = mercator(lon, lat);
@@ -444,6 +462,7 @@ const SUNK: f64 = 8.;
 /// Metres from the land from which on a way is taken for one on a bridge or in a tunnel.
 const OFF: f64 = 2.;
 const BUS: i32 = 3;
+const CABLEWAY: i32 = 7;
 /// How much of it is seen there on a map without land, which hides nothing.
 const PALE: f32 = 0.5;
 
@@ -490,16 +509,20 @@ impl Vehicles {
             let lies = row.z.is_none() && row.heights.is_empty();
             let under = row.tunnel.contains(&true);
             let land = sight.height(row.at);
-            let way = sight.way(row.at, row.toward(&view), row.mode);
+            // (its way on the map is only roughly that of its rope)
+            let hung = sight.rope(row.at, row.toward(&view), row.mode).filter(|_| lies);
+            let at = hung.map_or(row.at, |h| h.at);
+            let way = hung.map(|h| h.z - row.make.arm);
+            let way = way.or_else(|| sight.way(row.at, row.toward(&view), row.mode));
             let is_off = way.zip(land).is_some_and(|(way, land)| (way - land).abs() > OFF);
-            let is_seen = marked || under || is_off || !(row.behind || lies && sight.is_hidden(row.at));
+            let is_seen = marked || under || is_off || !(row.behind || lies && sight.is_hidden(at));
             let clear = ease(h.clear.get_or_insert(f32::from(is_seen)), is_seen, dt / 0.25, &mut moves);
             let strength = fade * clear * row.strength.unwrap_or(1.).clamp(0., 1.);
             if strength <= 0. {
                 continue;
             }
             let z = row.z.or(way).unwrap_or_default();
-            let mut laid = Laid { row: n, z, strength, coaches: vec![], bar: None, there: vec![] };
+            let mut laid = Laid { row: n, at, z, hung, strength, coaches: vec![], bar: None, there: vec![] };
             if row.is_close(&view.camera) {
                 let much = strength
                     * (1. - d.terrain.clamp(0., 1.))
@@ -603,7 +626,7 @@ impl Vehicles {
                 spots.retain(|&p| distance(p, view.screen) == 0.);
             }
             if !close {
-                let Some((at, _)) = view.project(view.local(row.at, z)) else { continue };
+                let Some((at, _)) = view.project(view.local(laid.at, z)) else { continue };
                 if overlap(grow(view.screen, 100.), rect(at, 1., 1.)) {
                     spots.push(at);
                 }
@@ -660,17 +683,18 @@ impl Laid {
     fn stand(&mut self, row: &Row, h: &mut History, sight: &impl Sight, view: &View) {
         let make = &row.make;
         // (far beside the picture nothing of it is seen; behind the eye it can be long enough to reach into it)
-        let near = view.project(view.local(row.at, self.z));
+        let near = view.project(view.local(self.at, self.z));
         let scale = near.map_or(view.scale, |(_, depth)| view.scale / depth);
         if near.is_some_and(|(at, _)| distance(at, view.screen) as f64 > 100. + make.length().max(20.) * scale) {
             return;
         }
         let wider = make.wider(view.camera.zoom, scale);
         if row.cars.is_empty() {
-            self.coaches = vec![Lie::disc(row.mode, make, view.metres(row.at), self.z, wider)];
+            self.coaches = vec![Lie::disc(row.mode, make, view.metres(self.at), self.z, wider)];
             return;
         }
-        let seas: Vec<_> = (row.cars.iter().enumerate())
+        let mut cars: Vec<_> = row.cars.iter().map(|c| c.map(|p| view.metres(p))).collect();
+        let mut seas: Vec<_> = (row.cars.iter().enumerate())
             .map(|(i, car)| {
                 let told = row.heights.get(i).map(|z| z.map(Some));
                 let sunk = SUNK * f64::from(h.tunnel[i]);
@@ -688,13 +712,21 @@ impl Laid {
                 })
             })
             .collect();
+        if let Some(hung) = self.hung {
+            for (car, (ends, seas)) in row.cars.iter().zip(cars.iter_mut().zip(&mut seas)) {
+                let middle = [0, 1].map(|i| (car[0][i] + car[1][i]) / 2.);
+                let hung = sight.rope(middle, view.along(car), row.mode).unwrap_or(hung);
+                let (at, half) = (DVec2::from(view.metres(hung.at)), hung.toward * view.along(car).length() / 2.);
+                (*ends, *seas) = ([at - half, at + half].map(|p| p.to_array()), [Some(hung.z - make.arm); 2]);
+            }
+        }
         let stood = Lie {
             mode: row.mode,
             make,
-            cars: &row.cars.iter().map(|c| c.map(|p| view.metres(p))).collect::<Vec<_>>(),
+            cars: &cars,
             seen: row.seen.unwrap_or([0, row.cars.len()]),
             seas: Some(&seas),
-            roped: false,
+            roped: self.hung.is_some(),
             before: h.up,
             survey: None,
             wider,

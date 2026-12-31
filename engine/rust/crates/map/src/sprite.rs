@@ -42,18 +42,18 @@ impl Sprite {
         });
         let pictures = pictures.collect();
         let mut out = Self { pictures, size: [width, height], pixels, is_here: true };
-        out.draw_dark_ones();
+        out.draw_own();
         Some(out)
     }
 
     /// Under swisstopo's own.
-    fn draw_dark_ones(&mut self) {
+    fn draw_own(&mut self) {
         let ratio = self.pictures.values().next().map_or(1., |p| p.ratio);
         let width = self.size[0] as usize;
         let (mut x, mut y) = (0, self.size[1] as usize);
         let mut high = 0;
-        for name in crate::dark::names() {
-            let Some(([w, h], pixels)) = crate::dark::picture(&name, ratio) else { continue };
+        for name in crate::drawn::names() {
+            let Some(([w, h], pixels)) = crate::drawn::picture(&name, ratio) else { continue };
             if x + w > width {
                 (x, y, high) = (0, y + high + 1, 0);
             }
@@ -67,7 +67,7 @@ impl Sprite {
                 self.pixels[to..to + w * 4].copy_from_slice(line.as_flattened());
             }
             let at = [x, y, w, h].map(|v| v as u16);
-            self.pictures.insert(format!("dark|{name}"), Picture { at, ratio });
+            self.pictures.insert(name, Picture { at, ratio });
             x += w + 1;
         }
         self.size[1] = (self.pixels.len() / 4 / width) as u32;
