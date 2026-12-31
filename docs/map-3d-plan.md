@@ -17,7 +17,7 @@ A surface, a clock, fingers, files by address, storage, permissions, and JSON ch
 |---|---|
 | `gpu.rs map.rs land.rs world.rs camera.rs touch.rs host.rs ffi.rs web.rs build.rs photo.rs`, `shaders/world.slang map.slang`: passes, depth, terrain, light, haze, growth with the tilt, picture overlays, picking, jobs, budget, sky | base map |
 | `houses.rs trees.rs landmarks.rs cableways.rs` and the shaders of these names, `crates/scenery`: swisstopo's buildings, grey blocks where there are none, landmarks, trees, bridges, cableways, road tunnels and what is dug | scenery |
-| `levels.rs levels/* stations/*`, `shaders/levels.slang stations.slang`: station models, open levels, plans, signs, the cut through land and scenery | stations |
+| `levels.rs levels/* stations.rs viewer.rs viewer/*`, `shaders/levels.slang stations.slang viewer.slang`: station models, open levels, plans, signs, the cut through land and scenery; a station by itself | stations |
 | `vehicles.rs vehicles/*`, `shaders/vehicles.slang`: bodies of trains, trams, buses, boats, cabins | vehicles |
 | `transit/*`: stops, pins, lines, ski, bike, hikes, circle | transit |
 

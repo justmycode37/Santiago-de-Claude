@@ -12,7 +12,7 @@ These pieces share this format. Change it only together with all of them:
 | Router | `station-route.js` (`window.StationRoute`) | shortest walk through the model's graph, with instructions |
 | Companion builder | `tools/station3d_solid.py` | the model + OpenStreetMap → `data/stations3d/<key>.solid.js` (see below) |
 | Ways on the floors | `tools/station3d_on_floors.mts` | moves a model's ways under the street onto the floors its `.solid.js` draws, where they lie up to 3.5 m beside them. Last, after both builders; so far needed for `zurich`, `bern`, `basel` and `luzern` |
-| Viewer | `station-view.js` on `station3d-solid.js`, reached through `window.Station3D` | draws the model, its companion and the route with three.js |
+| Viewer | `station-view.ts` on the map's engine (`docs/map-engine.md`, "One station by itself"), reached through `Station3D` | draws the model, its companion and the route |
 | Indoor position | `indoorloc.js`, `signloc.js` | the floor graph, areas, signs and furniture as evidence for where you are |
 
 ## Files
@@ -214,7 +214,7 @@ view (`station-view.js`) on first use; the types are in `apps/web/src/types/stat
 
 ## Companion: `data/stations3d/<key>.solid.js`
 
-For the 3D view (`station3d-solid.js`, see `docs/station3d-solid.md`): every model in `data/stations3d/index.js` needs one
+For the 3D view (see `docs/station3d-solid.md`): every model in `data/stations3d/index.js` needs one
 (listed in `data/stations3d/solid-index.js`), else `Station3D.open` reports an error for it; its walks still show on the
 2D map. Made from the model and
 OpenStreetMap by `tools/station3d_solid.py`; sets `(window.STATION3D_SOLID = window.STATION3D_SOLID || {})[key]`. It adds

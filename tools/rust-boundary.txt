@@ -208,7 +208,6 @@
 3 3 0 apps/web/src/shell/now-targets.ts
 3 0 0 apps/web/src/sight.ts
 1 1 0 apps/web/src/signloc.ts
-2 0 0 apps/web/src/station-architecture.ts
 1 2 0 apps/web/src/station-identity.ts
 6 8 0 apps/web/src/station-route.ts
 1 4 0 apps/web/src/station3d.ts
