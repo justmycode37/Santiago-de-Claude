@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { DIST, ROOT, SRC, STATIC_DIRS, WEB, build, buildScripts, copyStatic } from './build.mts';
+import { DIST, ROOT, SRC, STATIC_DIRS, WEB, at, build, buildScripts, copyStatic } from './build.mts';
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -80,8 +80,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   for (const dir of [WEB, path.join(WEB, 'styles'), path.join(ROOT, 'data/events'), path.join(ROOT, 'data/stops')])
     fs.watch(dir, (_e, n) => n && /\.(html|css|js|webmanifest)$/.test(n) && changed(true));
   fs.watch(path.join(ROOT, 'shared/i18n'), () => changed(false));
-  for (const dir of [...Object.values(STATIC_DIRS), 'demo'])
-    fs.watch(path.join(dir.startsWith('data/') ? ROOT : WEB, dir), { recursive: true }, () => changed(true));
+  for (const dir of [...Object.values(STATIC_DIRS), 'demo']) fs.watch(at(dir), { recursive: true }, () => changed(true));
   const label = host === '127.0.0.1' || host === '0.0.0.0' ? 'localhost' : host;
   http
     .createServer(serve(DIST))
