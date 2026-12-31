@@ -57,6 +57,17 @@ pub(crate) struct Ways {
     seen: Vec<TileId>,
     /// How high the ways before the mouths of a tunnel are, in this frame.
     mouths: RefCell<FxHashMap<(bool, usize), Vec<Option<f64>>>>,
+    /// How many came.
+    pub came: u32,
+    /// The cableways (`Cable::id`) for which the host has a line of its own on the ground, and whether they are closed.
+    pub lifts: FxHashMap<u32, bool>,
+}
+
+/// How much is there of the ropes of a cableway for which the host has a line of its own: from afar that line lies on the land
+/// and the ropes are not there, from near it is the other way round. (Those of drag lifts are seen from nearer only.)
+pub(crate) fn hangs(zoom: f64, is_slim: bool) -> f64 {
+    let t = crate::world::ramp(zoom, if is_slim { [15.5, 16.] } else { [13.5, 14.] });
+    t * t * (3. - 2. * t)
 }
 
 /// It runs where the tiles are built.
@@ -94,6 +105,7 @@ pub(crate) fn read(id: TileId, files: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
 
 impl Ways {
     pub fn take(&mut self, id: TileId, bytes: Option<&[u8]>) {
+        self.came += 1;
         self.works.insert(id, bytes.and_then(|b| bincode::deserialize(b).ok()));
     }
     /// Begins a frame. - Returns: what is to be made (`World::make_of`), of which files.
@@ -109,6 +121,10 @@ impl Ways {
         self.seen = seen;
         let missing = self.seen.iter().filter(|r| !self.works.contains_key(r));
         missing.map(|r| (*r, FILES.map(String::from).into())).collect()
+    }
+    /// Which cableway a line of the host's is (`Cable::id`), and whether it is seen from nearer than others.
+    pub fn lift(&self, line: &[DVec2]) -> Option<(u32, bool)> {
+        self.at(line[line.len() / 2])?.cables.lift(line).map(|c| (c.id, c.kind.is_slim()))
     }
     /// Those round a place.
     pub fn at(&self, p: DVec2) -> Option<&Works> {
@@ -151,11 +167,13 @@ impl Eye<'_> {
         };
         places.iter().enumerate().map(one).collect()
     }
-    /// Where a cabin hangs that goes along here (`cable::Index::hung`), as far as the map is tilted: from its place on the flat map
-    /// it goes over to its rope. `None`: no rope is known there, or the map is flat.
+    /// Where a cabin hangs that goes along here (`cable::Index::hung`), as far as the map is tilted and its ropes are there:
+    /// from its place on the flat map it goes over to its rope. `None`: no rope is known there, or the map is flat.
     pub fn rope(&self, p: DVec2, toward: DVec2) -> Option<Hung> {
-        let hung = self.ways()?.at(p)?.cables.hung(p, toward, BESIDE)?;
-        let (land, share) = (self.ground(p)?, crate::world::tilted(self));
+        let ways = self.ways()?;
+        let hung = ways.at(p)?.cables.hung(p, toward, BESIDE)?;
+        let there = if ways.lifts.contains_key(&hung.line) { hangs(self.camera.zoom, false) } else { 1. };
+        let (land, share) = (self.ground(p)?, crate::world::tilted(self) * there);
         (share > 0.).then(|| Hung { place: p.lerp(hung.place, share), sea: land + (hung.sea - land) * share, ..hung })
     }
     /// Where cabins go over a part of the land, for what grows there. `None`: that is not known yet.

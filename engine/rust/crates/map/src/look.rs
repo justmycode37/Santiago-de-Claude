@@ -43,8 +43,11 @@ pub enum Solid {
     Bridge,
     /// The edge of a house's plan.
     House,
-    /// The line of a cableway.
+    /// The line of a cableway; and one of the host's own for that, by whether it is seen from nearer than others.
     Rope,
+    Lift {
+        is_slim: bool,
+    },
 }
 impl Solid {
     /// The classes of roads and railways whose bridges are built in 3D.
@@ -62,6 +65,7 @@ impl Solid {
     fn left(self, zoom: f64, [ropes, land]: [bool; 2]) -> f32 {
         match self {
             Self::Rope if ropes => 0.,
+            Self::Lift { is_slim } if ropes => 1. - crate::ways::hangs(zoom, is_slim) as f32,
             Self::House if land => ((15.5 - zoom) * 2.).clamp(0., 1.) as f32,
             _ => 1.,
         }

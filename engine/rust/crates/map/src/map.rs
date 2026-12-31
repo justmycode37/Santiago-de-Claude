@@ -763,7 +763,8 @@ impl Map {
         let camera = self.camera;
         let ways = self.land.ways.step(if self.has_land { &self.cells } else { &[] });
         let eye = Eye::new(&camera, (self.has_land && camera.pitch > 0.).then_some(&self.land));
-        if world::rise(&eye) > 0. {
+        // (further out no way is seen to be off the land; the ropes of lifts begin there, `ways::hangs`)
+        if world::tilted(&eye) > 0. && camera.zoom > 13. {
             makes.extend(ways.into_iter().map(|(id, files)| (What::Ways, id, files, None)));
         }
         self.gpu.stage.begin();
@@ -1088,6 +1089,7 @@ impl Map {
     /// Cuts the host's shapes into the tiles in sight, or into the cells of the land.
     fn cut_shapes(&mut self, camera: &Camera) {
         let frame = self.frame;
+        self.shapes.hang(&mut self.land.ways);
         if self.shapes.is_empty() {
             self.cuts.clear();
             return;

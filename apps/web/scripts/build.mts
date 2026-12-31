@@ -49,10 +49,7 @@ const APP_FILES = Object.fromEntries(
     'cableways.bin',
     'cableway-feet.txt',
     'cableway-halls.txt',
-  ].map((f) => [
-    `map/${f}`,
-    `apps/ios/Santiago/Resources/Data/Map/${f}`,
-  ]),
+  ].map((f) => [`map/${f}`, `apps/ios/Santiago/Resources/Data/Map/${f}`]),
 );
 /** The files that are served from the top, by address, and where each is here. */
 const topFiles = () =>

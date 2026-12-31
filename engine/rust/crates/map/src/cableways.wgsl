@@ -17,6 +17,12 @@ struct Place_std140_0
 };
 
 @binding(1) @group(0) var<uniform> place_0 : Place_std140_0;
+struct Hangs_std140_0
+{
+    @align(16) share_0 : vec4<f32>,
+};
+
+@binding(0) @group(1) var<uniform> hangs_0 : Hangs_std140_0;
 struct Light_std140_0
 {
     @align(16) sun_0 : vec4<f32>,
@@ -43,7 +49,7 @@ struct Bar_0
      v_0 : vec3<f32>,
      from_0 : vec2<f32>,
      to_0 : vec2<f32>,
-     share_0 : f32,
+     share_1 : f32,
 };
 
 struct Beam_0
@@ -107,7 +113,19 @@ fn barOf_0( b_2 : Beam_0) -> Bar_0
     var h_0 : vec4<f32> = max(vec4<f32>(b_2.half4_0) * vec4<f32>(0.019999999552965164f), vec4<f32>((0.41999998688697815f * away_0 * place_0.own_0.z))) * vec4<f32>(there_0);
     r_0.from_0 = h_0.xy;
     r_0.to_0 = h_0.zw;
-    r_0.share_0 = (1.0f - smoothstep(0.75f, 1.0f, away_0 / _S4)) * place_0.own_0.w;
+    r_0.share_1 = (1.0f - smoothstep(0.75f, 1.0f, away_0 / _S4)) * place_0.own_0.w;
+    if(((_S2 & (u32(16)))) != u32(0))
+    {
+        if(isThin_0)
+        {
+            there_0 = hangs_0.share_0.y;
+        }
+        else
+        {
+            there_0 = hangs_0.share_0.x;
+        }
+        r_0.share_1 = r_0.share_1 * there_0;
+    }
     return r_0;
 }
 
@@ -146,7 +164,7 @@ fn side_0( b_3 : Bar_0,  look_2 : u32,  at_3 : vec3<f32>,  normal_1 : vec3<f32>)
     s_0.position_1 = p_1.position_0;
     s_0.at_2 = at_3;
     s_0.normal_0 = normal_1;
-    s_0.look_1 = vec2<f32>(b_3.share_0, f32((look_2 & (u32(15)))));
+    s_0.look_1 = vec2<f32>(b_3.share_1, f32((look_2 & (u32(15)))));
     s_0.far_1 = p_1.far_0;
     return s_0;
 }
@@ -609,7 +627,7 @@ struct Rope_0
     @builtin(position) position_8 : vec4<f32>,
     @location(0) at_12 : vec3<f32>,
     @location(1) across_0 : vec3<f32>,
-    @location(2) share_1 : f32,
+    @location(2) share_2 : f32,
 };
 
 struct vertexInput_2
@@ -678,13 +696,13 @@ fn ropeVertex( _S58 : vertexInput_2) -> Rope_0
     {
         if(isWhite_0)
         {
-            size_0 = 0.75f;
+            wide_1 = 0.75f;
         }
         else
         {
-            size_0 = 0.60000002384185791f;
+            wide_1 = 0.60000002384185791f;
         }
-        size_0 = size_0 * smoothstep(1500.0f, 4500.0f, away_1) * (1.0f - smoothstep(0.87999999523162842f, 1.0f, away_1 / place_0.own_0.x));
+        wide_1 = wide_1 * smoothstep(1500.0f, 4500.0f, away_1) * (1.0f - smoothstep(0.87999999523162842f, 1.0f, away_1 / place_0.own_0.x));
     }
     else
     {
@@ -697,9 +715,25 @@ fn ropeVertex( _S58 : vertexInput_2) -> Rope_0
         {
             wide_1 = 0.60000002384185791f;
         }
-        size_0 = pow(_S64, wide_1) * (1.0f - smoothstep(0.5f, 1.0f, away_1 / (place_0.own_0.y * size_0)));
+        wide_1 = pow(_S64, wide_1) * (1.0f - smoothstep(0.5f, 1.0f, away_1 / (place_0.own_0.y * size_0)));
     }
-    o_0.share_1 = _S63 * size_0;
+    o_0.share_2 = _S63 * wide_1;
+    if((((_S58.look_9) & (u32(2147483648)))) != u32(0))
+    {
+        if((size_0 < 1.0f))
+        {
+            size_0 = hangs_0.share_0.y;
+        }
+        else
+        {
+            size_0 = hangs_0.share_0.x;
+        }
+        o_0.share_2 = o_0.share_2 * size_0;
+    }
+    if((((_S58.look_9) & (u32(268435456)))) != u32(0))
+    {
+        o_0.share_2 = o_0.share_2 * 0.30000001192092896f;
+    }
     return o_0;
 }
 
@@ -712,7 +746,7 @@ struct pixelInput_4
 {
     @location(0) at_13 : vec3<f32>,
     @location(1) across_1 : vec3<f32>,
-    @location(2) share_2 : f32,
+    @location(2) share_3 : f32,
 };
 
 @fragment
@@ -739,7 +773,7 @@ fn ropeFragment( _S65 : pixelInput_4, @builtin(position) position_9 : vec4<f32>)
         }
     }
     var across_2 : vec2<f32> = _S65.across_1.xy / vec2<f32>(_S65.across_1.z);
-    var _S66 : pixelOutput_4 = pixelOutput_4( hazed_0(_S65.at_13, colour_2) * vec4<f32>((saturate(across_2.y + 0.5f - abs(across_2.x)) * _S65.share_2)) );
+    var _S66 : pixelOutput_4 = pixelOutput_4( hazed_0(_S65.at_13, colour_2) * vec4<f32>((saturate(across_2.y + 0.5f - abs(across_2.x)) * _S65.share_3)) );
     return _S66;
 }
 
