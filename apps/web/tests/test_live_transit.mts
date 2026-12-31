@@ -88,6 +88,7 @@ await testAsync('one local batch keeps fix and trip indices', async () => {
     key: 'later',
     live: false,
     planned: true,
+    cancelled: false,
     path,
     stops: [
       { seq: 4, km: 0, arr: null, dep: t + 600 },

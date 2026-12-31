@@ -11,6 +11,9 @@ struct Given {
     planned: bool,
     #[serde(default)]
     live: bool,
+    /// The ride planned does not run. A whole `trip` says so itself.
+    #[serde(default)]
+    cancelled: bool,
     #[serde(default)]
     path: Vec<Point>,
     #[serde(default)]
@@ -66,7 +69,11 @@ pub(super) struct Stop {
 
 impl From<Given> for Candidate {
     fn from(g: Given) -> Self {
-        let Given { key, planned, live, path, stops, trip } = g;
+        let Given { key, planned, live, cancelled, path, stops, trip } = g;
+        // Nobody sits in it: what comes in its place at its time is another one.
+        if cancelled || trip.as_ref().is_some_and(|t| t.cancelled) {
+            return Self { key, planned, live, path: vec![], stops: vec![], line: String::new(), unknown: false };
+        }
         let Some(trip) = trip else {
             return Self { key, planned, live, path, stops, line: String::new(), unknown: false };
         };
@@ -80,9 +87,6 @@ impl Whole {
     /// Its way and the calls it makes today along it. A way that does not say where each call is in it is as good as
     /// none: the trip then goes straight from call to call, and one without a position is where the one before it is.
     fn along(self) -> Option<(Vec<Point>, Vec<Stop>)> {
-        if self.cancelled {
-            return None;
-        }
         let mut path: Vec<Point> =
             crate::geo::decode_at(&self.path, crate::geo::FINE).iter().map(|p| [p.lon, p.lat]).collect();
         let mut at: Vec<_> = self.path_at.iter().map_while(|&i| usize::try_from(i).ok()).collect();
