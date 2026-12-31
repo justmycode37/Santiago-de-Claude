@@ -301,7 +301,11 @@ export class MapEngine {
     const headers: HeadersInit = to ? { Range: `bytes=${from}-${Number(to) - 1}` } : {};
     fetch(own ? new URL(own, document.baseURI) : address, { signal: stop.signal, headers })
       .then(async (r) => {
-        if (r.ok && r.status !== 204) answer(new Uint8Array(await r.arrayBuffer()), false);
+        if (r.ok && r.status !== 204) {
+          const file = new Uint8Array(await r.arrayBuffer());
+          // (a server may send all of it)
+          answer(to && r.status === 200 ? file.slice(Number(from), Number(to)) : file, false);
+        }
         else answer(undefined, r.status >= 500 || r.status === 429);
       })
       .catch(() => answer(undefined, true));

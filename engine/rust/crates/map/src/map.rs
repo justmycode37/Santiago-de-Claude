@@ -183,7 +183,7 @@ pub struct Map {
     /// What layers gave for what is made of the files they wait for (`World::make_with`).
     besides: FxHashMap<(What, TileId), Vec<u8>>,
     /// The buildings in whose place a layer has something: in the last frame, and in this one.
-    replaced: [FxHashSet<u64>; 2],
+    replaced: [world::Replaced; 2],
     /// Not before: when to ask again, and how often it has failed.
     failed: FxHashMap<Need, (f64, u32)>,
     next: u32,
@@ -777,12 +777,14 @@ impl Map {
             cells: &self.cells,
             replaced,
             replaces,
+            layer: 1,
             files: &mut files,
             makes: &mut makes,
         };
         let mut moves = false;
         for (_, layer) in &mut self.layers {
             moves |= layer.stand(&mut world);
+            world.layer <<= 1;
         }
         moves |= self.replaced[0] != self.replaced[1];
         self.replaced.swap(0, 1);

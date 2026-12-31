@@ -146,6 +146,22 @@ What an add-on or a page lays flat on the ground: pistes, a trail, the plan of a
 {"address": "https://…/{z}/{x}/{y}.png", "deepest": 18, "box": [5.9, 45.8, 10.5, 47.9], "alpha": 0.7, "from": 8}
 ```
 
+### Files of the app
+
+A layer asks for what ships with an app as `app:<path>`, e.g. `app:stations/stops.bin`. Of a large file it wants some bytes only: `app:stations/stations.bin#4096-9216` is what goes from the first number to before the second. The host answers with those bytes and nothing else, as every address is answered: a slice of the file in the bundle or the assets, or on the web a request with `Range`.
+
+### Stations
+
+[`stations.rs`](../engine/rust/crates/map/src/stations.rs) stands the railway stations and the stops of trams, buses and boats on the tilted map: platforms, tracks, roofs, stairs, clocks, signs and what is written on them. [`crates/station`](../engine/rust/crates/station/src/lib.rs) reads them and makes their triangles, on the threads for jobs. Its channel is `stations`:
+
+| Key | |
+| --- | --- |
+| `stations` | whether they are there |
+| `much` | how far away they are seen, a share of the usual (1) |
+| `lean` | data or the battery have to last |
+
+They come from `app:stations/stations.bin` and `app:stations/stops.bin`, first the table of each and then a few kB for each station that is near. A stop has no heights of its own and is laid on the land, again when finer land is there. Each piece of a station has three levels of detail, and all of them together keep to 120,000 triangles. `World::replace` takes away the houses a station has itself. Over pictures from the air what lies flat has the picture on it. `hit("stations.state", …)` counts, for measuring.
+
 ### Two surfaces
 
 Where the host draws 3D things on the ground, names and marks must not go under them. There the engine gets a second, clear surface over the host's (`start(…, upper, …)`, `kante_map_show_above`). From the lowest to the highest:

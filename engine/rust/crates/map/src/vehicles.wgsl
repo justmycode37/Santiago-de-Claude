@@ -288,32 +288,37 @@ fn painted_0( c_1 : vec3<f32>,  glass_0 : f32,  n_1 : vec3<f32>,  at_9 : vec3<f3
     return mix(paint_1, pane_0, vec3<f32>(glass_0));
 }
 
+fn hazed_0( at_10 : vec3<f32>,  colour_2 : vec3<f32>) -> vec4<f32>
+{
+    return vec4<f32>(mix(mix(colour_2, light_0.ground_0.xyz, vec3<f32>((light_0.ground_0.w * smoothstep(0.5f, 1.0f, length(at_10.xy - place_0.middle_0) / place_0.reach_0)))), light_0.ground_0.xyz, vec3<f32>(light_0.open_0.w)), 1.0f) * vec4<f32>(light_0.roof_1.w);
+}
+
 struct Pixel_0
 {
     @location(0) position_2 : vec4<f32>,
-     at_10 : vec3<f32>,
+     at_11 : vec3<f32>,
      height_0 : f32,
      far_0 : f32,
 };
 
-fn hazed_0( p_2 : Pixel_0,  colour_2 : vec3<f32>) -> vec4<f32>
+fn hazed_1( p_2 : Pixel_0,  colour_3 : vec3<f32>) -> vec4<f32>
 {
-    return vec4<f32>(mix(mix(colour_2, light_0.ground_0.xyz, vec3<f32>((light_0.ground_0.w * smoothstep(0.5f, 1.0f, length(p_2.at_10.xy - place_0.middle_0) / place_0.reach_0)))), light_0.ground_0.xyz, vec3<f32>(light_0.open_0.w)), 1.0f) * vec4<f32>(light_0.roof_1.w);
+    return hazed_0(p_2.at_11, colour_3);
 }
 
-fn samplesOf_0( there_0 : f32,  at_11 : vec2<f32>) -> f32
+fn samplesOf_0( there_0 : f32,  at_12 : vec2<f32>) -> f32
 {
-    return min(floor(there_0 * 4.0f + pattern_0(at_11)), 4.0f) / 4.0f;
+    return min(floor(there_0 * 4.0f + pattern_0(at_12)), 4.0f) / 4.0f;
 }
 
-fn shown_0( colour_3 : vec3<f32>,  at_12 : vec3<f32>,  there_1 : f32,  pixel_0 : vec2<f32>) -> vec4<f32>
+fn shown_0( colour_4 : vec3<f32>,  at_13 : vec3<f32>,  there_1 : f32,  pixel_0 : vec2<f32>) -> vec4<f32>
 {
     var p_3 : Pixel_0;
     p_3.position_2 = vec4<f32>(vec4<i32>(i32(0)));
-    p_3.at_10 = at_12;
+    p_3.at_11 = at_13;
     p_3.height_0 = 0.0f;
     p_3.far_0 = 1.0f;
-    return vec4<f32>(hazed_0(p_3, colour_3).xyz, samplesOf_0(there_1, pixel_0));
+    return vec4<f32>(hazed_1(p_3, colour_4).xyz, samplesOf_0(there_1, pixel_0));
 }
 
 struct pixelOutput_0
@@ -323,7 +328,7 @@ struct pixelOutput_0
 
 struct pixelInput_0
 {
-    @location(0) at_13 : vec3<f32>,
+    @location(0) at_14 : vec3<f32>,
     @location(1) normal_2 : vec3<f32>,
     @location(2) uv_1 : vec2<f32>,
     @location(3) open_3 : f32,
@@ -364,30 +369,35 @@ fn modelFragment( _S25 : pixelInput_0, @builtin(position) position_3 : vec4<f32>
         {
             _S28 = 0.0f;
         }
-        c_3 = painted_0(c_3, _S28, normalize(_S25.normal_2), _S25.at_13, _S25.open_3, (((_S25.flags_4) & (u32(256)))) != u32(0));
+        c_3 = painted_0(c_3, _S28, normalize(_S25.normal_2), _S25.at_14, _S25.open_3, (((_S25.flags_4) & (u32(256)))) != u32(0));
     }
     else
     {
         c_3 = c_2;
     }
-    var _S29 : pixelOutput_0 = pixelOutput_0( shown_0(c_3, _S25.at_13, _S25.share_2.y, _S26) );
+    var _S29 : pixelOutput_0 = pixelOutput_0( shown_0(c_3, _S25.at_14, _S25.share_2.y, _S26) );
     return _S29;
 }
 
-fn distance_0( p_4 : Pixel_0) -> vec4<f32>
+fn distance_0( far_1 : f32) -> vec4<f32>
 {
-    var n_2 : u32 = u32(saturate(place_0.nearest_0 / p_4.far_0) * 1.6777215e+07f);
+    var n_2 : u32 = u32(saturate(place_0.nearest_0 / far_1) * 1.6777215e+07f);
     return vec4<f32>(vec3<f32>((vec3<u32>((n_2 >> (u32(16))), (n_2 >> (u32(8))), n_2) & (vec3<u32>(u32(255))))) / vec3<f32>(255.0f), 1.0f);
+}
+
+fn distance_1( p_4 : Pixel_0) -> vec4<f32>
+{
+    return distance_0(p_4.far_0);
 }
 
 fn awayOf_0( w_2 : f32) -> vec4<f32>
 {
     var p_5 : Pixel_0;
     p_5.position_2 = vec4<f32>(vec4<i32>(i32(0)));
-    p_5.at_10 = vec3<f32>(vec3<i32>(i32(0)));
+    p_5.at_11 = vec3<f32>(vec3<i32>(i32(0)));
     p_5.height_0 = 0.0f;
     p_5.far_0 = w_2;
-    return distance_0(p_5);
+    return distance_1(p_5);
 }
 
 struct pixelOutput_1
@@ -397,7 +407,7 @@ struct pixelOutput_1
 
 struct pixelInput_1
 {
-    @location(0) at_14 : vec3<f32>,
+    @location(0) at_15 : vec3<f32>,
     @location(1) normal_3 : vec3<f32>,
     @location(2) uv_2 : vec2<f32>,
     @location(3) open_4 : f32,
@@ -429,11 +439,11 @@ fn modelDistance( _S30 : pixelInput_1, @builtin(position) position_4 : vec4<f32>
 struct Boxed_0
 {
     @builtin(position) position_5 : vec4<f32>,
-    @location(0) at_15 : vec3<f32>,
+    @location(0) at_16 : vec3<f32>,
     @location(1) normal_4 : vec3<f32>,
     @location(2) place_1 : vec4<f32>,
     @interpolate(flat) @location(3) size_1 : vec2<f32>,
-    @interpolate(flat) @location(4) colour_4 : vec4<f32>,
+    @interpolate(flat) @location(4) colour_5 : vec4<f32>,
     @interpolate(flat) @location(5) doors_2 : vec4<f32>,
     @interpolate(flat) @location(6) flags_6 : u32,
     @interpolate(flat) @location(7) share_4 : f32,
@@ -443,7 +453,7 @@ struct vertexInput_1
 {
     @location(0) rear_3 : vec4<f32>,
     @location(1) front_3 : vec4<f32>,
-    @location(2) colour_5 : vec4<f32>,
+    @location(2) colour_6 : vec4<f32>,
     @interpolate(flat) @location(3) flags_7 : u32,
     @location(4) more_3 : vec2<f32>,
     @location(5) doors_3 : vec4<f32>,
@@ -452,7 +462,7 @@ struct vertexInput_1
 @vertex
 fn boxVertex( _S33 : vertexInput_1, @builtin(vertex_index) v_0 : u32) -> Boxed_0
 {
-    var _S34 : Part_0 = Part_0( _S33.rear_3, _S33.front_3, _S33.colour_5, _S33.flags_7, _S33.more_3, _S33.doors_3 );
+    var _S34 : Part_0 = Part_0( _S33.rear_3, _S33.front_3, _S33.colour_6, _S33.flags_7, _S33.more_3, _S33.doors_3 );
     var w_3 : Way_0 = wayOf_0(_S34);
     var isModel_0 : bool = ((car_0.size_0.x) > 0.0f);
     var width_0 : f32 = _S33.rear_3.w;
@@ -607,7 +617,7 @@ fn boxVertex( _S33 : vertexInput_1, @builtin(vertex_index) v_0 : u32) -> Boxed_0
     {
         inward_0 = 0.0f;
     }
-    var at_16 : vec2<f32>;
+    var at_17 : vec2<f32>;
     var _S46 : f32 = _S44 * (across_0 - edge_1);
     var lean_0 : f32;
     if(isFront_0)
@@ -618,7 +628,7 @@ fn boxVertex( _S33 : vertexInput_1, @builtin(vertex_index) v_0 : u32) -> Boxed_0
     {
         lean_0 = edge_1;
     }
-    at_16 = vec2<f32>(_S46, lean_0) + o_1 * vec2<f32>((edge_1 - min(inward_0, edge_1))) - sign_0 * vec2<f32>(max(inward_0 - edge_1, 0.0f));
+    at_17 = vec2<f32>(_S46, lean_0) + o_1 * vec2<f32>((edge_1 - min(inward_0, edge_1))) - sign_0 * vec2<f32>(max(inward_0 - edge_1, 0.0f));
     if(isModel_0)
     {
         lean_0 = min(car_0.more_0.x, 0.30000001192092896f * w_3.length_0);
@@ -637,7 +647,7 @@ fn boxVertex( _S33 : vertexInput_1, @builtin(vertex_index) v_0 : u32) -> Boxed_0
     }
     if(_S36)
     {
-        at_16[i32(1)] = at_16[i32(1)] - _S45 * lean_0 * smoothstep(0.0f, 1.0f, abs(_S43));
+        at_17[i32(1)] = at_17[i32(1)] - _S45 * lean_0 * smoothstep(0.0f, 1.0f, abs(_S43));
     }
     var high_0 : f32;
     if(ring_0 == u32(0))
@@ -657,7 +667,7 @@ fn boxVertex( _S33 : vertexInput_1, @builtin(vertex_index) v_0 : u32) -> Boxed_0
         high_0 = edge_1;
     }
     var b_0 : Boxed_0;
-    b_0.at_15 = _S33.rear_3.xyz + w_3.along_0 * vec3<f32>(at_16.y) - w_3.left_1 * vec3<f32>(at_16.x) + w_3.up_0 * vec3<f32>(high_0);
+    b_0.at_16 = _S33.rear_3.xyz + w_3.along_0 * vec3<f32>(at_17.y) - w_3.left_1 * vec3<f32>(at_17.x) + w_3.up_0 * vec3<f32>(high_0);
     var _S47 : vec3<f32>;
     if(isRoof_0)
     {
@@ -668,8 +678,8 @@ fn boxVertex( _S33 : vertexInput_1, @builtin(vertex_index) v_0 : u32) -> Boxed_0
         _S47 = w_3.along_0 * vec3<f32>(_S43) - w_3.left_1 * vec3<f32>(_S42);
     }
     b_0.normal_4 = _S47;
-    var _S48 : f32 = at_16.y;
-    var _S49 : f32 = at_16.x;
+    var _S48 : f32 = at_17.y;
+    var _S49 : f32 = at_17.x;
     var _S50 : f32 = high_0 / height_1;
     if(isRoof_0)
     {
@@ -681,11 +691,11 @@ fn boxVertex( _S33 : vertexInput_1, @builtin(vertex_index) v_0 : u32) -> Boxed_0
     }
     b_0.place_1 = vec4<f32>(_S48, _S49, _S50, edge_1);
     b_0.size_1 = vec2<f32>(w_3.length_0, width_0);
-    b_0.colour_4 = _S33.colour_5;
+    b_0.colour_5 = _S33.colour_6;
     b_0.doors_2 = _S33.doors_3;
     b_0.flags_6 = _S33.flags_7;
     b_0.share_4 = _S33.more_3.y;
-    b_0.position_5 = clipOf_0(b_0.at_15, _S33.flags_7);
+    b_0.position_5 = clipOf_0(b_0.at_16, _S33.flags_7);
     return b_0;
 }
 
@@ -791,7 +801,7 @@ fn pictured_0( p_6 : Boxed_0,  n_4 : vec3<f32>,  dots_0 : f32) -> vec3<f32>
     size_2[i32(0)] = _S66;
     size_2[i32(1)] = _S67;
     var t_1 : vec4<f32> = (textureSampleLevel((page_0), (paints_0), (clamp(mix(_S64, _S63, q_2), _S64 + _S65, _S63 - _S65)), (log2(max(dots_0 * (car_0.side_0.z - car_0.side_0.x) * size_2.x / car_0.size_0.x, 0.0010000000474974513f)))));
-    return painted_0(t_1.xyz, glassOf_0(t_1.w), n_4, p_6.at_15, 1.0f, dark_2);
+    return painted_0(t_1.xyz, glassOf_0(t_1.w), n_4, p_6.at_16, 1.0f, dark_2);
 }
 
 struct pixelOutput_2
@@ -801,11 +811,11 @@ struct pixelOutput_2
 
 struct pixelInput_2
 {
-    @location(0) at_17 : vec3<f32>,
+    @location(0) at_18 : vec3<f32>,
     @location(1) normal_5 : vec3<f32>,
     @location(2) place_2 : vec4<f32>,
     @interpolate(flat) @location(3) size_3 : vec2<f32>,
-    @interpolate(flat) @location(4) colour_6 : vec4<f32>,
+    @interpolate(flat) @location(4) colour_7 : vec4<f32>,
     @interpolate(flat) @location(5) doors_4 : vec4<f32>,
     @interpolate(flat) @location(6) flags_8 : u32,
     @interpolate(flat) @location(7) share_5 : f32,
@@ -814,8 +824,8 @@ struct pixelInput_2
 @fragment
 fn boxFragment( _S68 : pixelInput_2, @builtin(position) position_6 : vec4<f32>) -> pixelOutput_2
 {
-    var _S69 : Boxed_0 = Boxed_0( position_6, _S68.at_17, _S68.normal_5, _S68.place_2, _S68.size_3, _S68.colour_6, _S68.doors_4, _S68.flags_8, _S68.share_5 );
-    var dots_1 : f32 = sqrt(length(dpdx(_S68.at_17)) * length(dpdy(_S68.at_17)));
+    var _S69 : Boxed_0 = Boxed_0( position_6, _S68.at_18, _S68.normal_5, _S68.place_2, _S68.size_3, _S68.colour_7, _S68.doors_4, _S68.flags_8, _S68.share_5 );
+    var dots_1 : f32 = sqrt(length(dpdx(_S68.at_18)) * length(dpdy(_S68.at_18)));
     var _S70 : f32 = _S68.place_2.z;
     var up_1 : f32 = (fwidth((_S70))) + 9.9999997473787516e-05f;
     var _S71 : f32 = _S68.place_2.x;
@@ -826,7 +836,7 @@ fn boxFragment( _S68 : pixelInput_2, @builtin(position) position_6 : vec4<f32>) 
         discard;
     }
     var n_5 : vec3<f32> = normalize(_S68.normal_5);
-    var c_4 : vec3<f32> = _S68.colour_6.xyz;
+    var c_4 : vec3<f32> = _S68.colour_7.xyz;
     var c_5 : vec3<f32>;
     if((((_S68.flags_8) & (u32(64)))) != u32(0))
     {
@@ -900,7 +910,7 @@ fn boxFragment( _S68 : pixelInput_2, @builtin(position) position_6 : vec4<f32>) 
             }
         }
     }
-    var _S79 : pixelOutput_2 = pixelOutput_2( shown_0(c_5, _S68.at_17, _S68.colour_6.w, _S72) );
+    var _S79 : pixelOutput_2 = pixelOutput_2( shown_0(c_5, _S68.at_18, _S68.colour_7.w, _S72) );
     return _S79;
 }
 
@@ -911,11 +921,11 @@ struct pixelOutput_3
 
 struct pixelInput_3
 {
-    @location(0) at_18 : vec3<f32>,
+    @location(0) at_19 : vec3<f32>,
     @location(1) normal_6 : vec3<f32>,
     @location(2) place_3 : vec4<f32>,
     @interpolate(flat) @location(3) size_4 : vec2<f32>,
-    @interpolate(flat) @location(4) colour_7 : vec4<f32>,
+    @interpolate(flat) @location(4) colour_8 : vec4<f32>,
     @interpolate(flat) @location(5) doors_5 : vec4<f32>,
     @interpolate(flat) @location(6) flags_9 : u32,
     @interpolate(flat) @location(7) share_6 : f32,
@@ -931,7 +941,7 @@ fn boxDistance( _S80 : pixelInput_3, @builtin(position) position_7 : vec4<f32>) 
     }
     else
     {
-        _S81 = ((_S80.colour_7.w) < 0.5f);
+        _S81 = ((_S80.colour_8.w) < 0.5f);
     }
     if(_S81)
     {
@@ -944,7 +954,7 @@ fn boxDistance( _S80 : pixelInput_3, @builtin(position) position_7 : vec4<f32>) 
 struct Shade_0
 {
     @builtin(position) position_8 : vec4<f32>,
-    @location(0) at_19 : vec2<f32>,
+    @location(0) at_20 : vec2<f32>,
     @interpolate(flat) @location(1) size_5 : vec4<f32>,
 };
 
@@ -952,7 +962,7 @@ struct vertexInput_2
 {
     @location(0) rear_4 : vec4<f32>,
     @location(1) front_4 : vec4<f32>,
-    @location(2) colour_8 : vec4<f32>,
+    @location(2) colour_9 : vec4<f32>,
     @interpolate(flat) @location(3) flags_10 : u32,
     @location(4) more_4 : vec2<f32>,
     @location(5) doors_6 : vec4<f32>,
@@ -961,7 +971,7 @@ struct vertexInput_2
 @vertex
 fn shadeVertex( _S83 : vertexInput_2, @builtin(vertex_index) v_1 : u32) -> Shade_0
 {
-    var _S84 : Part_0 = Part_0( _S83.rear_4, _S83.front_4, _S83.colour_8, _S83.flags_10, _S83.more_4, _S83.doors_6 );
+    var _S84 : Part_0 = Part_0( _S83.rear_4, _S83.front_4, _S83.colour_9, _S83.flags_10, _S83.more_4, _S83.doors_6 );
     var w_4 : Way_0 = wayOf_0(_S84);
     var _S85 : f32 = max(_S83.more_4.x, 0.0f);
     var _S86 : i32;
@@ -985,7 +995,7 @@ fn shadeVertex( _S83 : vertexInput_2, @builtin(vertex_index) v_1 : u32) -> Shade
     var _S88 : f32 = _S83.rear_4.w;
     var h_0 : vec2<f32> = vec2<f32>((w_4.length_0 + _S85) / 2.0f, _S88 / 2.0f);
     var o_2 : Shade_0;
-    o_2.at_19 = vec2<f32>(_S87, f32(_S86)) * (h_0 + vec2<f32>(0.69999998807907104f));
+    o_2.at_20 = vec2<f32>(_S87, f32(_S86)) * (h_0 + vec2<f32>(0.69999998807907104f));
     var _S89 : f32;
     if((((_S83.flags_10) & (u32(256)))) != u32(0))
     {
@@ -995,7 +1005,7 @@ fn shadeVertex( _S83 : vertexInput_2, @builtin(vertex_index) v_1 : u32) -> Shade
     {
         _S89 = 0.30000001192092896f;
     }
-    var dark_3 : f32 = _S89 * _S83.colour_8.w;
+    var dark_3 : f32 = _S89 * _S83.colour_9.w;
     if((_S88 > 4.5f))
     {
         _S86 = i32(1);
@@ -1014,7 +1024,7 @@ fn shadeVertex( _S83 : vertexInput_2, @builtin(vertex_index) v_1 : u32) -> Shade
         _S89 = dark_3;
     }
     o_2.size_5 = vec4<f32>(h_0, _S90, _S89);
-    o_2.position_8 = clipOf_0((_S83.rear_4.xyz + _S83.front_4.xyz) / vec3<f32>(2.0f) + w_4.along_0 * vec3<f32>((o_2.at_19.x + _S85 / 2.0f)) + w_4.left_1 * vec3<f32>(o_2.at_19.y) + vec3<f32>(0.0f, 0.0f, 0.059999998658895493f), _S83.flags_10);
+    o_2.position_8 = clipOf_0((_S83.rear_4.xyz + _S83.front_4.xyz) / vec3<f32>(2.0f) + w_4.along_0 * vec3<f32>((o_2.at_20.x + _S85 / 2.0f)) + w_4.left_1 * vec3<f32>(o_2.at_20.y) + vec3<f32>(0.0f, 0.0f, 0.059999998658895493f), _S83.flags_10);
     return o_2;
 }
 
@@ -1025,20 +1035,20 @@ struct pixelOutput_4
 
 struct pixelInput_4
 {
-    @location(0) at_20 : vec2<f32>,
+    @location(0) at_21 : vec2<f32>,
     @interpolate(flat) @location(1) size_6 : vec4<f32>,
 };
 
 @fragment
 fn shadeFragment( _S91 : pixelInput_4, @builtin(position) position_9 : vec4<f32>) -> pixelOutput_4
 {
-    var at_21 : vec2<f32> = abs(_S91.at_20);
+    var at_22 : vec2<f32> = abs(_S91.at_21);
     var h_1 : vec2<f32> = _S91.size_6.xy;
     if(((_S91.size_6.z) > 0.0f))
     {
-        h_1[i32(1)] = h_1[i32(1)] * (1.0f - 0.85000002384185791f * pow(saturate(at_21.x / h_1.x * 1.6000000238418579f - 0.60000002384185791f), 2.0f));
+        h_1[i32(1)] = h_1[i32(1)] * (1.0f - 0.85000002384185791f * pow(saturate(at_22.x / h_1.x * 1.6000000238418579f - 0.60000002384185791f), 2.0f));
     }
-    var _S92 : pixelOutput_4 = pixelOutput_4( vec4<f32>(0.0f, 0.0f, 0.0f, (1.0f - smoothstep(0.0f, 0.94999998807907104f, length(max(at_21 - h_1 + vec2<f32>(0.25f), vec2<f32>(vec2<i32>(i32(0))))))) * _S91.size_6.w) );
+    var _S92 : pixelOutput_4 = pixelOutput_4( vec4<f32>(0.0f, 0.0f, 0.0f, (1.0f - smoothstep(0.0f, 0.94999998807907104f, length(max(at_22 - h_1 + vec2<f32>(0.25f), vec2<f32>(vec2<i32>(i32(0))))))) * _S91.size_6.w) );
     return _S92;
 }
 
@@ -1052,7 +1062,7 @@ struct vertexInput_3
 {
     @location(0) rear_5 : vec4<f32>,
     @location(1) front_5 : vec4<f32>,
-    @location(2) colour_9 : vec4<f32>,
+    @location(2) colour_10 : vec4<f32>,
     @interpolate(flat) @location(3) flags_11 : u32,
     @location(4) more_5 : vec2<f32>,
     @location(5) doors_7 : vec4<f32>,
@@ -1061,7 +1071,7 @@ struct vertexInput_3
 @vertex
 fn markVertex( _S93 : vertexInput_3, @builtin(vertex_index) v_2 : u32) -> Mark_0
 {
-    var _S94 : Part_0 = Part_0( _S93.rear_5, _S93.front_5, _S93.colour_9, _S93.flags_11, _S93.more_5, _S93.doors_7 );
+    var _S94 : Part_0 = Part_0( _S93.rear_5, _S93.front_5, _S93.colour_10, _S93.flags_11, _S93.more_5, _S93.doors_7 );
     var w_5 : Way_0 = wayOf_0(_S94);
     var isRight_0 : bool = ((((i32(12771) >> (v_2))) & (i32(1)))) != i32(0);
     var isTop_0 : bool = ((((i32(687) >> (v_2))) & (i32(1)))) != i32(0);

@@ -24,6 +24,7 @@ mod rule;
 mod screen;
 mod shapes;
 mod sprite;
+mod stations;
 mod style;
 mod touch;
 pub mod transit;
