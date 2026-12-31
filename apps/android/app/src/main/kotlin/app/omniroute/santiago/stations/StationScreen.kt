@@ -270,7 +270,7 @@ fun StationScreen(
                     StationTrain.samePlatform(t.ref, ref) &&
                     t.sector == null &&
                     sector != null -> {
-                    state.setEnds(state.from, t.copy(sector = sector))
+                    state.setEnds(state.from, t.inSector(sector))
                     routed = true
                 }
                 t == null &&
@@ -303,6 +303,7 @@ fun StationScreen(
         try {
             val key =
                 stationKey(context, stationId)
+                    ?: layoutKey(context, stationId)
                     ?: run {
                         state.loadError = "There is no 3D view of this station."
                         return@LaunchedEffect
