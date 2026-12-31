@@ -45,7 +45,7 @@ import Testing
     private func bus(_ id: String) -> MapVehicle {
         // (it stands at its end as often as makes it another one)
         let way = sent + Array(repeating: sent[sent.count - 1], count: Self.ways)
-        let path = EncodedPath(Polyline.encode(way, precision: Polyline.hopPrecision))
+        let path = Polyline.encode(way, precision: Polyline.hopPrecision)
         return MapVehicle(
             id: id,
             hop: VehicleHop(from: sent[0], to: sent[sent.count - 1], dep: 0, arr: 100, nextSeq: 2, frac: 0.3, t: 30,

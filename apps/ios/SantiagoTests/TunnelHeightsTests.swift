@@ -32,13 +32,16 @@ nonisolated struct TunnelHeightsTests {
     @Test func theRailsLieBetweenTheEnds() throws {
         let p = try #require(Self.inside)
         var t = TunnelHeights()
-        let h = try #require(t.height(at: p, .rail, version: 1, ground: 2300, way: Self.way))
+        // (asked outside the macro: it changes what `t` keeps)
+        let hAsked = t.height(at: p, .rail, version: 1, ground: 2300, way: Self.way)
+        let h = try #require(hAsked)
         #expect(h > 312 && h < 445, "\(h) at \(p)")
         #expect(t.height(at: p, .tram, version: 1, ground: 2300, way: Self.way) == nil, "another kind of rails")
         let far = LiveGeo.offset(p, east: 500, north: 0)
         #expect(t.height(at: far, .rail, version: 1, ground: 2300, way: Self.way) == nil, "beside it")
         // (a valley over it, and no land known)
-        let low = try #require(t.height(at: p, .rail, version: 1, ground: 300, way: Self.way))
+        let lowAsked = t.height(at: p, .rail, version: 1, ground: 300, way: Self.way)
+        let low = try #require(lowAsked)
         #expect(low < 300)
         #expect(t.height(at: p, .rail, version: 1, ground: nil, way: Self.way) == h)
     }
