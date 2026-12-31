@@ -162,16 +162,9 @@ enum Request {
 /// The same tracks for the vehicle somebody sits in: its hops with the `survey` that its rules (`own`) take.
 pub(super) fn lay(q: crate::own::wire::Lay) -> Option<Vec<crate::own::hop::Hop>> {
     let session = get::<Mutex<Session>>;
-    let berths = q.berths.and_then(session);
-    let platforms = q.platforms.and_then(get);
-    placement::own(
-        &session(q.session)?,
-        berths.as_deref(),
-        &get::<Graph>(q.id)?,
-        platforms.as_deref(),
-        q.rides,
-        q.linked,
-    )
+    let (graph, here) = (get::<Graph>(q.id)?, session(q.session)?);
+    let (berths, platforms) = (q.berths.and_then(session), q.platforms.and_then(get));
+    placement::own(&here, berths.as_deref(), &graph, platforms.as_deref(), q.rides, q.linked)
 }
 pub(super) use placement::ridden;
 #[cfg(feature = "bindings")]
@@ -268,8 +261,8 @@ impl Request {
                 Value::Array(rides.into_iter().map(|r| json!(r.lay(&g, &p))).collect())
             }
             Self::Place(q) => {
-                let platforms = q.platforms.and_then(get);
-                placement::place(&session(q.session)?, &graph(q.id)?, platforms.as_deref(), &q.rows)?
+                let (g, here, platforms) = (graph(q.id)?, session(q.session)?, q.platforms.and_then(get));
+                placement::place(&here, &g, platforms.as_deref(), &q.rows)?
             }
             Self::Load(q) => {
                 let g = Graph::load(vec![q.rails])?;
