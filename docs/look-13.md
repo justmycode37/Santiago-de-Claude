@@ -129,7 +129,7 @@ After the iPhone's map: whitish by day, grey-black by night, in 3D from the star
   hides of a way shines through it at 0.36, whole and even (`FAINTLY`); the old look leaves out pixels instead.
   Over the satellite map they are plaster with greyish roofs in both themes (`ON_PHOTO`); the iPhone takes each roof's colour from the photo.
 - **Trees and landmarks** are the engine's ([map-engine.md](map-engine.md#trees-landmarks-and-cableways)).
-- **What is dug into the ground** (`map13-dug.ts`): underpasses, tunnel mouths, retaining walls and quays, from zoom 15.5 (docs/map-terrain.md).
+- **What is dug into the ground**: underpasses, tunnel mouths, retaining walls and quays, drawn by the engine ([map-engine.md](map-engine.md#bridges-and-what-is-dug-into-the-ground)).
 - **Ski and bike add-ons** (`map13-sport.ts`): small white signs from zoom 13.2, no streets, at 0.35 to 0.45 while a journey lies over them.
   From 8.5 to 12.5 each area is one sign with its name, the larger first and 58 points apart (`areaSigns13`); a tap goes there.
 - **Keys and calm**: on the map the arrows move it, + and - zoom, Shift with the arrows turns and tilts. Scrolling sideways, two fingers
@@ -144,7 +144,7 @@ After the iPhone's map: whitish by day, grey-black by night, in 3D from the star
 
 **When something fails:** without its chunk the look goes on with swisstopo's plain map and offers the reload (`orWithout` in `lazy.ts`). Behind a page that covers the map nothing is drawn (`isCovered`).
 
-**For models on the map:** layers stand in the order `dug`, `levels-land`, `bridges`, `buildings`, `xray`. All of them share MapLibre's depth and one light, from (-0.3807, 0.4568, 0.8037) in east, north, up (`SUN` in `CLAY`).
+**For models on the map:** the engine draws them, with one depth and one light ([map-engine.md](map-engine.md#layers)).
 
 **What it costs** (M-series Mac, `tools/perf/look13.mjs`; the phone's size at three pixels a point with the processor slowed four times).
 One whole picture at zoom 16, 45°, trees and houses in, vehicles left out in both, the two looks drawn in turns so that they

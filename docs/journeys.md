@@ -415,7 +415,7 @@ frame by frame, is `apps/web/src/live.ts` (its body as rigid carriages, kept beh
 back); buses are laid onto the roads the base map draws, on every platform by the shared rules
 ([buses on their roads](shared-logic.md#buses-on-their-roads); on the web in a worker: `apps/web/src/roads.ts`, `apps/web/src/app/lines-worker.ts`); vehicles on rails keep the engine's way, which runs on
 the drawn rails already, and are drawn dashed in a tunnel by the drawn track they are matched to. On the tilted map
-they stand on the land in 3D, and under it in a tunnel ([map-terrain.md](map-terrain.md#the-live-vehicles-in-3d-appswebsrcappvehicle-3dts)).
+they stand on the land in 3D, and under it in a tunnel ([map-terrain.md](map-terrain.md#the-live-vehicles-in-3d)).
 At most 24 of those tiles (zoom 14) are held, the nearest the map's middle first: when more are needed,
 the ones out of view go and those in view stay, so a vehicle does not lose its road as the map moves. Once a journey's route
 is chosen, the vehicles of its rides show at any zoom, whether Settings has live vehicles on or not.
