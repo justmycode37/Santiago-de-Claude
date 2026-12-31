@@ -190,6 +190,8 @@ object Station3D {
         val shellMesh: List<ShellMesh> = emptyList(),
         val layoutNote: String? = null,
         val heights: List<Height> = levels.map { Height(it.id, it.z) },
+        /** Its extent in local metres: west, south, east, north. */
+        val bbox: List<Double> = emptyList(),
     ) {
         /** The station as the rules know it. A copy is another station, which they do not know. */
         internal var rules = StationRules(this, null)

@@ -129,6 +129,10 @@ export class OwnVehicle {
     )
       this.fixed = true;
   }
+  /** What the phone feels near their stop: the rules count the steps in it, and know by them who has got off where no fix says so. */
+  felt(felt: wire.Felt[]) {
+    this.ask('motion', { felt });
+  }
   know(all: OwnVehicleHop[], lengthOf: (v: OwnVehicleHop) => number, isLive: (v: OwnVehicleHop) => boolean) {
     const ask = this.rules();
     if (!this.fixed || !ask) return;

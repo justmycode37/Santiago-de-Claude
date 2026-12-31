@@ -84,3 +84,15 @@ nonisolated extension Station3D {
         var attribution: [String] = []
     }
 }
+
+nonisolated extension Station3D.Solid {
+    func slabs(at level: Double) -> [Slab] {
+        slabs.filter { $0.level == level && !$0.rings.isEmpty }
+    }
+    func level(ofHeight z: Double) -> Double {
+        levels.min { abs($0.z - z) < abs($1.z - z) }?.id ?? 0
+    }
+    func bedDepth(_ level: Double) -> Double {
+        trackBedDepths[Int(level.rounded())] ?? 1.1
+    }
+}

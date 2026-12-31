@@ -32,6 +32,7 @@ import app.omniroute.santiago.stations.stationKey
 import app.omniroute.santiago.storage.samePlace
 import app.omniroute.santiago.system.hasLocation
 import app.omniroute.santiago.tracking.*
+import app.omniroute.santiago.transfers.walkAt
 import kante.v1.*
 import kante.v1.Place
 
@@ -627,6 +628,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                 stationWalkPrefs = stationWalkPrefs,
                 onStationRoute = if (holder.hasStation3D) ({ _, _, _, _ -> }) else null,
                 onStationWalk = if (holder.hasStation3D) ({ _, _, _, _ -> }) else null,
+                onLayoutWalk = if (holder.hasStation3D) ({ _, _ -> }) else null,
                 alternative = viableAlternative,
                 onSelectAlternative = if (viableAlternative != null) ({ _ -> }) else null,
                 onReplan = if (holder.hasReplan) NoOp else null,
@@ -692,6 +694,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                                     toSector = train?.pickSectors?.firstOrNull(),
                                     boarding = train,
                                     toQuay = quay,
+                                    journeyWalk = journey.parts().walkAt(quay),
                                 ),
                             )
                         }
@@ -712,6 +715,21 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                                     rides = rides,
                                     journey = journey,
                                     localOnly = localOnly,
+                                ),
+                            )
+                        }
+                    else null,
+                onLayoutWalk =
+                    if (liveStation3D)
+                        { at, train ->
+                            val end = at.quay
+                            model.push(
+                                Panel.Station(
+                                    end.stationId,
+                                    boarding = train,
+                                    fromQuay = end.takeUnless { at.walk.boarding },
+                                    toQuay = end.takeIf { at.walk.boarding },
+                                    journeyWalk = at.walk,
                                 ),
                             )
                         }
@@ -1022,6 +1040,7 @@ internal fun TripInfo(model: Planner, panel: Panel.TripInfo, modifier: Modifier 
                             to = quay.label.takeIf(String::isNotBlank),
                             toSector = train?.pickSectors?.firstOrNull(),
                             boarding = train,
+                            toQuay = quay,
                         ),
                     )
                 }

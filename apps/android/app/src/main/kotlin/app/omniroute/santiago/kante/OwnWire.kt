@@ -69,6 +69,18 @@ internal object OwnWire {
             .put("state", state)
             .put("times", JSONArray(times.map { it.write() }))
     }
+    data class Felt(
+        val t: Double,
+        val x: Double,
+        val y: Double,
+        val z: Double
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("t", t)
+            .put("x", x)
+            .put("y", y)
+            .put("z", z)
+    }
     data class Geometry(
         val high: Double? = null,
         val hops: List<Hop>? = null,
@@ -252,6 +264,7 @@ internal object OwnWire {
         KNOW("know"),
         FIX("fix"),
         STEP("step"),
+        MOTION("motion"),
         WALKS("walks"),
         STATUS("status"),
         SHOW("show"),
@@ -451,6 +464,7 @@ internal object OwnWire {
         val device: Double? = null,
         val dot: List<Double>? = null,
         val engine: Double,
+        val felt: List<Felt>? = null,
         val fix: Seen? = null,
         val id: String? = null,
         val isProven: Boolean? = null,
@@ -473,6 +487,7 @@ internal object OwnWire {
             .put("device", device?.let { it })
             .put("dot", dot?.let { JSONArray(it.map { it }) })
             .put("engine", engine)
+            .put("felt", felt?.let { JSONArray(it.map { it.write() }) })
             .put("fix", fix?.let { it.write() })
             .put("id", id?.let { it })
             .put("isProven", isProven?.let { it })

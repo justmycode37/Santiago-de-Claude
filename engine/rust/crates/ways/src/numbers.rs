@@ -30,6 +30,8 @@ pub fn floor_number(floors: &[(f64, f64)], at: f64) -> f64 {
 /// OpenStreetMap has the island platform of Zürich Hardbrücke a level over
 /// the outer ones, though all four tracks lie on one, and so the bridge with
 /// the trams on the second. Every level that is read from it goes through here.
+/// Only answers go through it, once. The planner's published files keep the
+/// mapped levels: apps from before this rule read them too and correct them themselves.
 pub fn mapped_level(lat: f64, lon: f64, level: f64) -> f64 {
     let (x, y) = ((lon - 8.51727) * 111_320. * 47.38518_f64.to_radians().cos(), (lat - 47.38518) * 110_540.);
     if x.hypot(y) < 250. && (0. ..=2.).contains(&level) {

@@ -1,7 +1,15 @@
 use super::*;
 
 fn ask(q: Value) -> Value {
-    let answer: Value = serde_json::from_str(&crate::answer(&json!({"station-steps":q}).to_string())).unwrap();
+    said(json!({ "station-steps": q }))
+}
+
+fn journey(q: &Value) -> Value {
+    said(json!({"station":{"journey":q}}))
+}
+
+fn said(question: Value) -> Value {
+    let answer: Value = serde_json::from_str(&crate::answer(&question.to_string())).unwrap();
     assert!(answer.get("wrong").is_none(), "{answer}");
     answer["is"].clone()
 }
@@ -147,17 +155,28 @@ fn planned_walk_clips_to_layout_and_uses_the_selected_visit() {
         "walks":[{"coords":[[-50,0],[-10,0]]},{"approx":true,"coords":[[-10,0],[4,0]]},
             {"coords":[[4,0],[4,0],[50,0]],"levels":[-1,0,null],
              "dirs":[{"coords":[[4,0],[4,0]],"connector":"lift","text":"Use lift B"}]}]});
-    let r = ask(json!({"journey":q}));
+    let r = journey(&q);
     assert_eq!(r["steps"][0]["kind"], "elevator");
     assert_eq!(r["steps"][0]["text"], "Use lift B");
     assert_eq!(r["steps"][0]["dir"], "up");
     assert_eq!(r["dists"], json!([0., 0., 28.]));
     q["boarding"] = json!(false);
     q["rounded"] = json!(true);
-    let r = ask(json!({"journey":q}));
+    let r = journey(&q);
     assert_eq!(r["length"], 22);
     assert_eq!(r["steps"][0]["seconds"], 17);
     assert_eq!(r["points"][0][0], -32.);
+}
+
+#[test]
+fn a_few_centimetres_between_two_straight_lines_are_no_walk() {
+    let route = |end: f64, level: i32| {
+        journey(&json!({"bbox":[-20,-20,20,20],"heights":[[0,0],[1,5]],"boarding":true,"fallbackLevel":0,
+            "walks":[{"coords":[[-9,0],[0,0],[end,0],[9,0]],"levels":[0,0,level,level],"approxTo":1,"approxFrom":2}]}))
+    };
+    assert!(route(0.4, 0).is_null());
+    assert_eq!(route(0.6, 0)["points"].as_array().unwrap().len(), 2);
+    assert_eq!(route(0.4, 1)["points"][1][2], 1., "a lift is one");
 }
 
 #[test]

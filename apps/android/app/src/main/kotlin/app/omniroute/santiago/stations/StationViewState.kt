@@ -68,6 +68,8 @@ internal class StationViewState(
     initialPrefs: StationRouter.Prefs,
     /** First person is offered (the caller's setting). */
     val firstPersonOffered: Boolean = false,
+    /** The journey's own walk, for a station without ways of its own. */
+    var journeyWalk: StationJourneyWalk? = null,
 ) {
     var key by mutableStateOf<String?>(null)
     var loaded by mutableStateOf<StationCatalog.Loaded?>(null)
@@ -457,10 +459,11 @@ internal class StationViewState(
         val a = started?.takeIf { it.first == from }?.second ?: from
         val b = aimed?.takeIf { it.first == to }?.second ?: to
         val doors = StationTrain.boardingDoors(train).takeIf { goesToTrain }.orEmpty()
+        val planned = journeyWalk?.takeIf { l?.model?.layoutNote != null }
         generation++
         val gen = generation
         routeJob?.cancel()
-        if (l == null || a == null || b == null) {
+        if (l == null || planned == null && (a == null || b == null)) {
             route = null
             hereTracker.reset()
             walk = null
@@ -477,20 +480,26 @@ internal class StationViewState(
         val p = prefs
         val m = l.model
         routeJob = scope.launch {
-            var start: StationPoint = a
-            var goal: StationPoint = b
+            var start = a
+            var goal = b
             val (r, st, way) =
                 try {
                     withContext(Dispatchers.Default) {
-                        start = atArrival(m, a)
-                        goal = atDoor(m, start, b, doors, p) ?: b
-                        val r = routeBetween(l, start, goal, p)
+                        if (planned != null || a == null || b == null) {
+                            val r = planned?.let { l.route(it, ((b ?: a) as? StationPoint.Platform)?.ref) }
+                            return@withContext Triple(r, null, r?.let { StationWalk.through(m, it) })
+                        }
+                        val off = atArrival(m, a)
+                        val door = atDoor(m, off, b, doors, p) ?: b
+                        start = off
+                        goal = door
+                        val r = routeBetween(l, off, door, p)
                         val st =
                             if (a is StationPoint.Platform && a.sector == null && r != null) {
-                                runCatching { m.rules.sectors(endpoint(m, a, true), endpoint(m, goal, true), p) }
+                                runCatching { m.rules.sectors(endpoint(m, a, true), endpoint(m, door, true), p) }
                                     .getOrNull()
                                     ?: runCatching {
-                                        m.rules.sectors(endpoint(m, a, false), endpoint(m, goal, false), p)
+                                        m.rules.sectors(endpoint(m, a, false), endpoint(m, door, false), p)
                                     }
                                         .getOrNull()
                             } else null
@@ -506,9 +515,9 @@ internal class StationViewState(
                 }
             if (gen != generation) return@launch
             routing = false
-            aimed = Pair(goal, b)
+            aimed = goal?.let { end -> b?.let { Pair(end, it) } }
             to = goal
-            started = Pair(start, a)
+            started = start?.let { first -> a?.let { Pair(first, it) } }
             from = start
             route = r
             hereTracker.reset()
@@ -520,7 +529,7 @@ internal class StationViewState(
             if (pov) {
                 if (r == null || r.same) pov = false else povJump(0)
             }
-            routeError = if (r == null) "No way found inside the station for this walk." else null
+            routeError = if (r == null && planned == null) "No way found inside the station for this walk." else null
             frameTick++
         }
     }
