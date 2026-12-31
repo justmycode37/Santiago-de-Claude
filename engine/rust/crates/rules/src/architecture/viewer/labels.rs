@@ -179,7 +179,7 @@ impl View {
             || item.aside && self.focused
             || self.top.is_some_and(|top| floor > top)
             || rank < 80. && self.is_cut([at[0], at[1] - 2., at[2]])
-            || rank < REQUIRED
+            || (rank < REQUIRED || self.train)
                 && self.floors.is_some_and(|[low, high]| {
                     // (the platforms under the floors at hand show where one goes)
                     floor > high + 0.05 || floor < low - 0.05 && (self.train || item.kind != "platform")
@@ -261,7 +261,8 @@ impl Labels {
             let mut fits = false;
             for attempt in 0..=4 {
                 let over = boxes.iter().find(|b| meet(&around(at), b));
-                let Some(b) = over.filter(|_| attempt < 4 && (required || l.kind == "vehicle")) else {
+                let Some(b) = over.filter(|_| attempt < 4 && (required || matches!(&*l.kind, "vehicle" | "stops")))
+                else {
                     fits = (over.is_none() || required) && free(&around(at));
                     break;
                 };
@@ -401,7 +402,7 @@ pub(super) mod tests {
         };
         assert_eq!(of(json!({})), [0, 1, 2, 3, 4]);
         assert_eq!(of(json!({"floors": [0, 0]})), [1, 3, 4]);
-        assert_eq!(of(json!({"floors": [0, 0], "train": true})), [1, 4]);
+        assert_eq!(of(json!({"floors": [0, 0], "train": true})), [1]);
         assert_eq!(of(json!({"top": 3})), [1, 2, 3]);
         assert_eq!(of(json!({"cut": [[-10, 0, 10, 0, 3, -8]]})), [0, 3, 4]);
         let aside = [item("place", 0., 0., json!({"priority": 55, "aside": true}))];

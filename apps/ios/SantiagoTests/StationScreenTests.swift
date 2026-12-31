@@ -124,11 +124,11 @@ final class StationScreenTests: XCTestCase {
         // along the underpass at −5, its ceiling (the platforms) at 0; then up a lift
         let cut = StationCutaway(along: [V3(0, -4, 0), V3(40, -4, 0), V3(40, 1, 0)], ceilings: [0, 6], way: 1)
         XCTAssertEqual(cut.pieces.count, 2)
-        XCTAssertTrue(cut.takes(V3(20, 0.5, 10))); XCTAssertFalse(cut.takes(V3(20, -4.9, 0)), "its own floor stays")
-        XCTAssertFalse(cut.takes(V3(20, 6, 20)), "beside the strip"); XCTAssertEqual(
-            cut.pieces[1].r,
-            StationCutaway.shaftRadius
-        )
+        XCTAssertEqual(cut.pieces[1].r, StationCutaway.shaftRadius)
+        // what the labels are told of it: the strip in plan, its radius, and the height above which it is open
+        let strip = cut.rows[0]
+        XCTAssertEqual(strip[0 ..< 5], [0, 0, 40, 0, StationCutaway.radius])
+        XCTAssertGreaterThan(strip[5], -4.9, "its own floor stays"); XCTAssertLessThan(strip[5], 0.5)
         let map = cut.map(), i = Int((20 - map.origin.x) / map.metres), j = Int((0 - map.origin.y) / map.metres),
             t = map.texels[j * map.width + i]
         XCTAssertEqual(t.x, cut.pieces[0].y); XCTAssertLessThan(t.y, -10)
