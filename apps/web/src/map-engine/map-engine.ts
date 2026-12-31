@@ -44,8 +44,7 @@ interface Heard {
   /** The hand laid it flat, or tilted it. */
   tilted: boolean;
   resized: undefined;
-  /** A frame is drawn: before what the app draws in the same one, and after. */
-  draws: undefined;
+  /** A frame is drawn. */
   drawn: undefined;
   /** All in sight is drawn as it stays, and nothing moves. Also said when the map cannot be drawn: nothing more comes then. */
   whole: undefined;
@@ -350,7 +349,6 @@ export class MapEngine {
         this.tell('tap', { at: { x: a, y: b }, place: this.place({ x: a, y: b }) });
     if (this.map !== map) return; // (whoever heard of it has taken it away)
     this.follows(at, goesOn);
-    this.tell('draws', undefined);
     if (goesOn) this.wake();
     // (nothing moves, but a file is to be asked for again, or the camera goes back to what it follows)
     else if (due > 0) this.alarm = window.setTimeout(() => this.wake(), Math.max(0, due * 1000 - now) + 1);

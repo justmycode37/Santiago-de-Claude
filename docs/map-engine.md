@@ -82,6 +82,12 @@ The shader of a solid thing asks with `if (isOut(p)) discard;` ([`world.slang`](
 
 `world.lie(…)` gives places to draw a thing with the picture of the ground on it (`groundAt` in the shader), as a floor that a road and the traveller's line go on over: one for each cell it lies in. Its kind says `has_image`.
 
+### How high a way lies
+
+`eye.way(place, toward, goes)` says how high one is who goes along there (a layer has the `Eye` in `World` and `Frame`), in metres above the sea and as it is drawn: on the floor of a short tunnel or an underpass, on a deck, or on the land. What only crosses is another way, so it needs to know where one goes. `eye.rail(…)` is the same for what goes on rails and may be deep in a tunnel ([`crates/tunnel`](../engine/rust/crates/tunnel/src/lib.rs)). `eye.along(line, step, goes)` is the same for a whole line: a bus is in a long tunnel only if it goes in at one mouth and comes out of the other.
+
+[`ways.rs`](../engine/rust/crates/map/src/ways.rs) has the bridges and tunnels for that, by regions of 27 km round what is in sight, from `app:map/bridges.bin` and `app:map/tunnels.bin`. [`crates/works`](../engine/rust/crates/works/src/lib.rs) reads those files and makes the triangles.
+
 ## The camera
 
 It is the engine's on every platform. A host says what it wants, and reads after each frame how the map lies (`Now`); it works out no zoom, no pitch and no curve. Where MapLibre still draws something, its camera is set to the engine's after each frame and never the other way.
@@ -247,16 +253,19 @@ On the land, lines follow it and shine through a hill before them; a walk goes u
 
 | The host says, as JSON | The engine decides |
 | --- | --- |
-| Of each vehicle (`rows`): place, mode, line, colours, destination, whether its data is live, and where each car lies (`cars`, rear first, from the shared `vehicle_map`) with its tunnel and level. How high it stands (`z`, `heights`), only where the host knows a bridge or a tunnel | On what land all others stand, and which are behind a hill; from which zoom on it is a mark, a body or a body with doors, and how large and how strong |
+| Of each vehicle (`rows`): place, mode, line, colours, destination, whether its data is live, and where each car lies (`cars`, rear first, from the shared `vehicle_map`) with its tunnel and level. How high it stands (`z`, `heights`), only where the host knows a bridge or a tunnel | On what land all others stand, and which are behind a hill; from which zoom on it is a mark or a body, which of its shapes it has, and how large and how strong |
 | Which one is open, followed or carried (`open`, `focus`, `carried`), and whether the others step back (`aside`) | What fades, and over how many tenths of a second |
 | Whether more contrast or less motion was asked for (`strong`, `reduced`) | Outlines and rims of badges |
-| How much of the bodies the terrain's own pass draws (`terrain`, 0 to 1) | The rest of them |
+| Of each vehicle's `make`, which model each part is (`looks`, from the shared rules' `formation`) | When its files are fetched, how it is lit and what hides it |
 | Where the host's own station names lie (`taken`). Those of the layers before this one are known (`frame.names()`) | Where along its train each badge has room, and which destinations are written. The ground's names leave them free |
-| Where the operators' vehicles are (`art`) | Which files are read, and when again |
 
-`rows` with `marker` are drawn as a mark at every zoom. A field that is left out has its natural value.
+`rows` with `marker` are drawn as a mark at every zoom. A field that is left out has its natural value. A host that still draws the bodies of the tilted map itself says how much of them (`terrain`, 0 to 1); that goes with the last such host.
 
-- **Bodies** ([`body.rs`](../engine/rust/crates/map/src/vehicles/body.rs)) are in metres until they are projected, by the sizes of [`kante-coach`](shared-logic.md#coaches-in-space). With `art` a roof is the operator's own picture, from the same `.svm` files as in 3D; until all of a train's files are there it is a plain shape in its line's colour. What is in a tunnel is paler and lies under all others.
+- **Bodies** ([`solid.rs`](../engine/rust/crates/map/src/vehicles/solid.rs), `shaders/vehicles.slang`) are the same solid shapes at every tilt, from zoom 15, in the pass and depth of the land and the houses. Where the parts are and how they are joined says [`kante-coach`](shared-logic.md#coaches-in-space).
+- **Models** ([`model.rs`](../engine/rust/crates/map/src/vehicles/model.rs)) are [`data/vehicles3d`](models-3d.md), asked for as `app:vehicles3d/…` and unpacked where the tiles are built. Until all of a train's files are there it is plain, in its line's colour, and then goes over into the model in a quarter of a second. Files that do not come are asked for again later.
+- **Shapes by size.** Under 4.5 pixels a metre a car is a box with its pictures on it, from there the simpler shape, from 17 the whole one; each goes over into the next. At most 100,000 triangles and 120 draws: with more to draw, the finer shapes begin nearer. Pages have 512 pixels, and 1024 only close by. What nobody has seen for a while goes when there is more than 48 MB.
+- **Behind houses and hills** a body is seen by half. In a tunnel it lies as deep as the rails, so the land hides it in the same way; where the map has no heights it is only paler.
+- **For another layer** `solid::Bodies` draws trains without the fleet: `stand` takes where their parts are, `draw` puts them into the pass.
 - **Badges** ([`signs.rs`](../engine/rust/crates/map/src/vehicles/signs.rs)) keep their place while they can. The open one always has room.
 - **Taps.** `hit("vehicles", x, y)` gives what is within 22 points, the nearest first, by the very shapes of the last frame. `hit("vehicles", -1, -1)` gives all that is drawn with its bounds, for screen readers.
 
@@ -352,6 +361,6 @@ MapLibre is still in each app for its custom layers. What it is asked for:
 | Android | The surface on the screen, the layers between the engine's ground and its signs, and the taps on them. Its terrain viewer is a renderer of its own |
 | iOS | The world in 3D, which is one custom layer with its own ground and names |
 
-1. By [this plan](map-3d-plan.md): buildings and bridges, then stations and the vehicles' bodies in 3D, in Rust, in place of the three renderers that draw them today. With the last of them MapLibre goes.
+1. By [this plan](map-3d-plan.md): bridges, trees, landmarks and stations in Rust, and on the phones the engine's houses and vehicles, in place of the three renderers that draw them today. With the last of them MapLibre goes.
 2. iOS: the world's ground gives way to the engine's land. Until then the world lays pages of the ground on its own mesh, and while it is up the engine's ground and names are hidden (`hides`). Either the engine draws those pages (a picture of a tile, off the screen), or the world keeps its land for depth alone over the engine's.
 3. All on real phones, Android with Vulkan and with OpenGL ES.

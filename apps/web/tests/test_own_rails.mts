@@ -71,8 +71,7 @@ fakeModule('sheet.ts', { h: nothing, kBadge: nothing, kBtn: nothing, kSeen: noth
 fakeModule('vehicle-3d.ts', {
   ...{ BRIDGE_ZOOM: 14, TILTED: 3, groundAt: () => 0, view3D: () => null, wayDown: () => null, wayHeight: () => 0 },
 });
-fakeModule('map13-pace.ts', { isCovered: () => false, when3dWanted: nothing });
-fakeModule('halls.ts', { hallsInSight: () => [], isUnder: () => false });
+fakeModule('map13-pace.ts', { is3dWanted: () => false, isCovered: () => false, when3dWanted: nothing });
 fakeModule('../shell/look.ts', { lookIs13: () => true });
 fakeModule('../layers.ts', { LAYERS: anyProxy(), popupLayer: nothing });
 fakeModule('../toast.ts', { reloadAction: nothing, showToast: nothing });

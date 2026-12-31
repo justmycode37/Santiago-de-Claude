@@ -119,6 +119,7 @@ fn of_the_app(address: &str) -> Option<Vec<u8>> {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../");
     let mut file = std::fs::File::open(match folder {
         "stations" => format!("{root}apps/ios/Santiago/Resources/Stations/{name}"),
+        "map" => format!("{root}apps/ios/Santiago/Resources/Data/Map/{name}"),
         _ => format!("{root}data/{path}"),
     })
     .ok()?;
