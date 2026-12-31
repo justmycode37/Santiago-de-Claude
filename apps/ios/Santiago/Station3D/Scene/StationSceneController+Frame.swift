@@ -154,26 +154,31 @@ extension StationSceneController {
                 here = plan.place(camera.eye), level = eye ? plan.level(atSceneY: floor) : 0
             var aside: [Int: Float] = [:], foot: [Int: Float] = [:]
             let limits = StationLabels.limits(hasRoute: route != nil, focused: playing || eye, stepping: step != nil)
-            let shown = !car.node.isHidden ? [:] : StationLabels
-                .place(labels, most: limits.most, least: limits.least) { i in
-                    let l = labels[i]
-                    if eye, l.priority < 99,
-                       abs(Float(l.z) * stretch - floor) > 2.8 || distance(camera.eye, l.at) >
-                       (l.near == nil ? 90 : 45) { return nil }
-                    if !eye, let near = l.near, dist > near * 2.2 { return nil }
-                    let c = clip * SIMD4(l.at, 1)
-                    guard c.w > 0.3 else { return nil }
-                    let x = (c.x / c.w + 1) / 2 * w, y = (1 - c.y / c.w) / 2 * h
-                    guard x > -10, x < w + 10, y > viewport.top, y < h - viewport.bottom + 6 else { return nil }
-                    if Float(l.z) * stretch > cutY ||
-                        (l.priority < 80 && cutaway.takes(l.at - V3(0, 2, 0))) { return nil }
-                    if eye, l.priority < 99,
-                       plan.wallBetween(here, plan.place(l.at), level: level, room: l.room) { return nil }
-                    let p = picture(l)
-                    let half = p.width / 2 + 8, inside = half * 2 > w ? w / 2 : min(w - half, max(half, x))
-                    aside[i] = inside - x; foot[i] = y
-                    return .init(x: inside, y: y, width: p.width, height: p.height)
-                }
+            var seen: [Int: StationLabels.Seen] = [:], behind: [Int] = []
+            for (i, l) in labels.enumerated() where car.node.isHidden && l.priority >= limits.least {
+                if eye, l.priority < 99,
+                   abs(Float(l.z) * stretch - floor) > 2.8 || distance(camera.eye, l.at) > (l.near == nil ? 90 : 45)
+                { continue }
+                if !eye, let near = l.near, dist > near * 2.2 { continue }
+                let c = clip * SIMD4(l.at, 1)
+                guard c.w > 0.3 else { continue }
+                let x = (c.x / c.w + 1) / 2 * w, y = (1 - c.y / c.w) / 2 * h
+                guard x > -10, x < w + 10, y > viewport.top, y < h - viewport.bottom + 6 else { continue }
+                if Float(l.z) * stretch > cutY || (l.priority < 80 && cutaway.takes(l.at - V3(0, 2, 0))) { continue }
+                let p = picture(l)
+                let half = p.width / 2 + 8, inside = half * 2 > w ? w / 2 : min(w - half, max(half, x))
+                aside[i] = inside - x; foot[i] = y
+                seen[i] = .init(x: inside, y: y, width: p.width, height: p.height)
+                if eye, l.priority < 99 { behind.append(i) }
+            }
+            // (those that a wall hides)
+            let hidden = plan.hidden(
+                from: here,
+                level: level,
+                behind.map { (plan.place(labels[$0].at), labels[$0].room) }
+            )
+            for (i, isHidden) in zip(behind, hidden) where isHidden { seen[i] = nil }
+            let shown = StationLabels.place(labels, most: limits.most, least: limits.least) { seen[$0] }
             for n in labelNodes.values { n.wanted = false }
             for i in shown.keys {
                 let l = labels[i]

@@ -1,9 +1,9 @@
 // What the levels on the map need of a station's model, pure geometry in the model's metres, after the iPhone's StationPlan.swift: its floors, the tracks on each, the walls with their doorways,
 // and which floors one can look at.
 import { inRing, segDist, SegmentGrid, type XY } from '../../geom2d.ts';
-import { stationArchitecture, type StationStorey } from '../../station-architecture.ts';
+import { stationWalls } from '../../station-architecture.ts';
 import { rulesNow } from '../../rules.ts';
-import { z } from '../../station-route.ts';
+import { openStation } from '../../station-route.ts';
 import type { P, Ring } from './field.ts';
 
 /** A floor with the number it has on the platforms' signs and in the timetable. */
@@ -24,7 +24,7 @@ const grid = (lines: readonly Ring[]) => {
 const isNear = (g: SegmentGrid, x: number, y: number, r: number) => g.near(x, y, r, (i) => g.dist(i, x, y) < r);
 
 export class Plan {
-  private readonly architecture: Map<number, StationStorey>;
+  private readonly wallsOn: Map<number, XY[][]>;
   readonly model: StationModel;
   readonly solid: StationSolid;
   /** The lowest first. */
@@ -37,18 +37,7 @@ export class Plan {
     this.solid = solid;
     this.levels = numbered(solid.levels);
     this.trackLevels = new Set(solid.tracks.filter((t) => t.kind !== 'tram').map((t) => t.level));
-    const all = () => true;
-    this.architecture = stationArchitecture(
-      rulesNow()!,
-      model,
-      solid,
-      [],
-      'levels',
-      (id) => z(solid, id),
-      all,
-      all,
-      all,
-    );
+    this.wallsOn = stationWalls(rulesNow()!, openStation(model, solid).id);
   }
   bedDepth(level: number): number {
     return this.solid.trackBedDepths?.[Math.round(level)] ?? BED;
@@ -89,7 +78,7 @@ export class Plan {
   }
   /** Shared with the eye-height view, including all measured doors and passage heights. */
   walls(lv: Level): XY[][] {
-    return this.architecture.get(lv.id)!.walls;
+    return this.wallsOn.get(lv.id)!;
   }
   /** The edges of the platforms, where the white line goes along. */
   platformEdges(level: number): XY[][] {

@@ -215,20 +215,22 @@ export function z({ heights }: Pick<StationModel, 'heights'>, level: number): nu
   return a[1] + ((level - a[0]) * (b[1] - a[1])) / (b[0] - a[0]);
 }
 // ---------- Prepared model & closures ----------
-const prepCache = new WeakMap<StationModel, Prepared>();
-/** The station as the rules know it. */
+const opened = new WeakMap<StationModel | StationSolid, Prepared>();
+/** Opens a station at the rules: with its floors, to draw it. */
+export function openStation(model: StationModel, solid?: StationSolid): Prepared {
+  const known = opened.get(solid ?? model);
+  if (known) return known;
+  const station = rulesNow()!<Prepared>('ways', { load: { model, solid } });
+  opened.set(solid ?? model, station);
+  return station;
+}
+/** The station as the rules know it, or nothing if its graph cannot be read. */
 export function prepare(model: StationModel): Prepared | null {
-  const cached = prepCache.get(model);
-  if (cached) return cached;
-  let prepared: Prepared;
   try {
-    prepared = rulesNow()!<Prepared>('ways', { load: { model } });
+    return openStation(model);
   } catch {
-    // An unreadable graph cannot be used for routing or cached as a valid handle.
     return null;
   }
-  prepCache.set(model, prepared);
-  return prepared;
 }
 /** What is closed on a day, as places in the lists of the model, and its notices. */
 export interface StationClosures {

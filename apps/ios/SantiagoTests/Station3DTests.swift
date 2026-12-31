@@ -404,18 +404,18 @@ final class Station3DTests: XCTestCase {
     func testPlayThrough() throws {
         let r = try route(p3, p1, StationRouter.Prefs(stepFree: true, day: Self.day))
         for eye in [false, true] {
-            let play = StationPlay(r, firstPerson: eye, height: F.z)
+            let play = StationPlay(.init(r, height: F.z), firstPerson: eye)
             XCTAssertEqual(play.pieces.count, r.steps.count - 1)
             let start = try XCTUnwrap(play.pose(at: 0)), end = try XCTUnwrap(play.pose(at: play.duration + 10))
             XCTAssertEqual(start.step, 0)
-            XCTAssertEqual(start.point.level, r.points[0].level, accuracy: 1e-9)
-            XCTAssertEqual(end.point, r.points.last)
-            XCTAssertEqual(end.along, r.dists.last!, accuracy: 1e-6)
+            XCTAssertEqual(start.level, r.points[0].level, accuracy: 1e-6)
+            XCTAssertLessThan(Plane.length(end.xy, r.points.last!.xy), 1e-3)
+            XCTAssertEqual(end.along, r.dists.last!, accuracy: 1e-3)
             // half way through the lift ride: half way between the floors, and it goes nowhere in plan
             let lift = try XCTUnwrap(r.steps.firstIndex { $0.kind == .elevator }),
                 piece = try XCTUnwrap(play.piece(ofStep: lift))
             let p = try XCTUnwrap(play.pose(at: (piece.start + piece.end) / 2))
-            XCTAssertEqual(p.point.level, -0.5, accuracy: 0.01)
+            XCTAssertEqual(p.level, -0.5, accuracy: 0.05)
             XCTAssertNil(p.direction)
             XCTAssertGreaterThanOrEqual(piece.end - piece.start, eye ? 3 : 2.5)
         }

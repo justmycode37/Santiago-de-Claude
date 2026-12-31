@@ -324,9 +324,10 @@ fun StationScreen(
         state.scene =
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    StationGeometry.build(l.solid, l.model, palette, state.buildings, r)
+                    stationScene(l.model, palette, state.buildings, r)
                 }
-            } catch (_: StationGeometryUnavailable) {
+            } catch (e: StationGeometryUnavailable) {
+                android.util.Log.w("StationScreen", "3D scene of $stationId", e)
                 state.loadError = "The 3D view could not be loaded."
                 return@LaunchedEffect
             }
@@ -839,20 +840,44 @@ private fun StationViewport(
                 }
             view?.requestRender()
         }
-        LaunchedEffect(palette) {
-            renderer.walker = StationGeometry.walkerMesh(palette)
-            renderer.here = StationGeometry.hereMesh(palette)
+        LaunchedEffect(state.route, state.train, palette) {
+            val route = state.route
+            val own = state.train
+            val solid = state.loaded?.solid
+            renderer.usual =
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    StationTrain.usual(model, route, own)
+                        .map { StationTrain.mesh(model, it, palette, solid = solid) }
+                        .takeIf { it.isNotEmpty() }
+                        ?.let(MeshData::joined)
+                }
             view?.requestRender()
         }
-        LaunchedEffect(state.route, state.povWay, state.step, palette, state.pov) {
-            val r = state.route
-            renderer.route = r?.let {
-                val step = state.step
-                val pov = state.pov
-                val way = if (pov) state.ensurePovWay() else null
+        LaunchedEffect(renderer) {
+            renderer.car = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { liftCar() }
+            view?.requestRender()
+        }
+        LaunchedEffect(palette) {
+            renderer.walker = MarkerMesh.walker(palette)
+            renderer.here = MarkerMesh.here(palette)
+            view?.requestRender()
+        }
+        LaunchedEffect(state.walk, state.step, palette, state.pov, state.train, state.selectedCoach) {
+            val walk = state.walk
+            val step = state.step
+            val pov = state.pov
+            val train = state.train
+            val door = walk?.let { StationTrain.doorway(train, it.route, state.selectedCoach) }
+            renderer.route = walk?.let {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    val done = step?.let { s -> r.distanceOfStep(s) } ?: 0.0
-                    StationGeometry.routeMesh(model, r, palette, step, done, floorLine = pov, way = way)
+                    it.mesh(
+                        palette,
+                        step,
+                        done = step?.let(it.route::distanceOfStep) ?: 0.0,
+                        firstPerson = pov,
+                        door,
+                        train?.level ?: 0.0,
+                    )
                 }
             }
             view?.requestRender()
@@ -876,6 +901,7 @@ private fun StationViewport(
                     xrayRadius = if (pov) 0f else XRAY_R,
                     here = state.herePosition(),
                     walkerHeading = state.heading.toFloat(),
+                    lift = state.liftPosition(),
                 )
             }
                 .collect {
@@ -1911,13 +1937,8 @@ private fun LabelOverlay(
         }
 
     val model = state.loaded?.model
-    val solid = state.loaded?.solid
     val train = state.train
     val selected = state.selectedCoach
-    val floorLabels =
-        remember(model, solid, language) {
-            if (model != null) buildFloorSlabLabels(model, solid, language) else emptyList()
-        }
     val trainLabels =
         remember(train, model, selected) {
             if (train != null && model != null) StationTrain.labels(model, train, selected) else emptyList()
@@ -1928,7 +1949,6 @@ private fun LabelOverlay(
             scene,
             trainLabels,
             boardingFloor,
-            floorLabels,
             model,
             state.route,
             state.from,
@@ -1944,7 +1964,6 @@ private fun LabelOverlay(
             prepareDisplayLabels(
                 sceneLabels = scene.labels,
                 trainLabels = trainLabels,
-                floorLabels = floorLabels,
                 model = model,
                 route = state.route,
                 from = state.from,
@@ -1973,6 +1992,7 @@ private fun LabelOverlay(
     val markerHaloPad = with(density) { 24.dp.toPx() }
     val projected = remember { FloatArray(3) }
     val strokePx = with(density) { 1.dp.toPx() }
+    val sight = remember(ordered, state.walk) { StationSight(state.walk, ordered) }
     val cap = labelCapForState(state.route != null, state.frameWhole, state.step, state.playing, state.pov)
     val hairColor = colors.hair
 
@@ -2002,19 +2022,15 @@ private fun LabelOverlay(
         val taken = ArrayList<Rect>(cap)
         var shown = 0
         val eye = if (cam.firstPerson) cam.eye() else null
-        val eyeLevel = if (eye != null) state.route?.pointAt(state.povAlong)?.level else null
-        val povArch = if (eye != null) state.povWay?.arch else null
+        val eyeLevel = if (eye != null) state.povPose()?.point?.level else null
+        val hidden = if (eye != null && eyeLevel != null) sight.hidden(XY(eye[0], -eye[2]), eyeLevel) else null
 
-        for (l in ordered) {
+        for ((i, l) in ordered.withIndex()) {
             val isRouteEndpoint = hasActiveRouteEnds && l.endpointRole != ENDPOINT_ROLE_NONE
             if (eye != null) {
                 if (eyeLevel != null && abs(l.level - eyeLevel) > 0.5) continue
                 val d = kotlin.math.sqrt((l.x - eye[0]) * (l.x - eye[0]) + (l.z - eye[2]) * (l.z - eye[2]))
-                if (d > if (l.visualKind == "room") 45.0 else 90.0) continue
-                if (povArch != null && l.priority < 95) {
-                    val rm = povArch.roomAt(l.x, -l.z, l.level)
-                    if (povArch.wallBetween(eye[0], -eye[2], l.x, -l.z, l.level, room = rm, whole = false)) continue
-                }
+                if (d > (if (l.visualKind == "room") 45.0 else StationSight.FAR) || hidden?.get(i) == true) continue
             } else {
                 if (l.level > hi + 0.01 && (manualFloorCap || !isRouteEndpoint)) continue
                 val isPrimaryPlat = l.visualKind == "platform" || l.visualKind == "platform-selected"

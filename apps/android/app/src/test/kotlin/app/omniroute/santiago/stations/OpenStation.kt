@@ -14,19 +14,74 @@ private fun Station3D.Closure.json() = JSONObject().put("from", from).put("until
 private fun row(level: Double, vararg fields: Pair<String, Any?>) =
     JSONObject().put("level", level).apply { for ((k, v) in fields) put(k, v) }
 
+private fun List<List<XY>>.rings() = array { it.line() }
+
 private fun StationSolid.record() =
     JSONObject()
-        .put("levels", levels.array { JSONObject().put("id", it.id).put("z", it.z) })
-        .put("slabs", slabs.array { row(it.level, "rings" to it.rings.array { r -> r.line() }) })
-        .put("rooms", rooms.array { row(it.level, "ring" to it.ring.line()) })
-        .put("walls", walls.array { row(it.level, "line" to it.line.line(), "kind" to it.kind) })
-        .put("tracks", tracks.array { row(it.level, "z" to it.z, "line" to it.line.line()) })
+        .put("levels", levels.array { JSONObject().put("id", it.id).put("z", it.z).put("name", it.name) })
+        .put("slabs", slabs.array { row(it.level, "z" to it.z, "rings" to it.rings.rings()) })
+        .put("walls", walls.array { row(it.level, "z" to it.z, "kind" to it.kind, "line" to it.line.line()) })
+        .put(
+            "rooms",
+            rooms.array {
+                row(
+                    it.level,
+                    "z" to it.z,
+                    "kind" to it.kind,
+                    "name" to it.name,
+                    "height" to it.height,
+                    "ring" to it.ring.line(),
+                )
+            },
+        )
+        .put(
+            "pins",
+            pins.array { row(it.level, "z" to it.z, "kind" to it.kind, "name" to it.name, "x" to it.x, "y" to it.y) },
+        )
+        .put(
+            "labels",
+            labels.array {
+                JSONObject().put("z", it.z).put("kind", it.kind).put("text", it.text).put("x", it.x).put("y", it.y)
+            },
+        )
+        .put("tracks", tracks.array { row(it.level, "z" to it.z, "kind" to it.kind, "line" to it.line.line()) })
+        .put(
+            "connectors",
+            connectors.array { c ->
+                JSONObject()
+                    .put("kind", c.kind)
+                    .put("width", c.width)
+                    .put("steps", c.steps)
+                    .put("steep", c.steep)
+                    .put("dir", c.dir)
+                    .put("xy", c.xy?.json())
+                    .put("zs", JSONArray(c.zs))
+                    .put("pts", c.pts.array { JSONArray().put(it.x).put(it.y).put(it.z) })
+            },
+        )
+        .put(
+            "shell",
+            shell.array {
+                JSONObject()
+                    .put("kind", it.kind)
+                    .put("name", it.name)
+                    .put("base", it.base)
+                    .put("top", it.top)
+                    .put("ring", it.ring.line())
+                    .put("holes", it.holes.rings())
+            },
+        )
         .put(
             "av",
             av?.let { survey ->
+                fun List<StationSolid.AvRing>.rows() = array {
+                    row(it.level, "ring" to it.ring.line(), "top" to it.top)
+                }
                 JSONObject()
-                    .put("pillars", survey.pillars.array { row(it.level, "ring" to it.ring.line()) })
                     .put("walls", survey.walls.array { row(it.level, "line" to it.line.line()) })
+                    .put("pillars", survey.pillars.rows())
+                    .put("canopies", survey.canopies.rows())
+                    .put("fills", survey.fills.rows())
             },
         )
 
@@ -46,12 +101,37 @@ private fun Station3D.Model.record(): JSONObject {
                 .put("incline", e.incline)
                 .put("wheelchair", e.wheelchair)
                 .put("name", e.name)
+                .put("inferred", e.inferred)
                 .put("closed", e.closed?.json())
         }
     return JSONObject()
         .put("key", key)
         .put("name", name)
         .put("levels", levels)
+        .put("heights", heights.array { JSONArray().put(it.level).put(it.z) })
+        .put(
+            "props",
+            props.array {
+                row(
+                    it.level,
+                    "kind" to it.kind,
+                    "xy" to it.xy.json(),
+                    "ref" to it.ref,
+                    "name" to it.name,
+                    "mount" to it.mount,
+                    "heading" to it.heading,
+                )
+            },
+        )
+        .put(
+            "shellMesh",
+            shellMesh.array {
+                JSONObject()
+                    .put("kind", it.kind)
+                    .put("positions", JSONArray(it.positions))
+                    .put("indices", JSONArray(it.indices))
+            },
+        )
         .put(
             "notices",
             notices.array { JSONObject().put("text", it.text).put("from", it.from).put("until", it.until) },

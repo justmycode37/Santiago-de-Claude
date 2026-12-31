@@ -221,13 +221,15 @@ class StationLabelPlacementTest {
                 SceneLabel("Brezelkönig", "room", -15.1, -5.0 + 2.9 / 2.2, -13.2, -1.0),
                 SceneLabel("Main underpass", "place", -24.3, -1.8, -39.5, -1.0),
             )
-        val floorLabels = buildFloorSlabLabels(model, solid, "en")
+        val floorLabels =
+            stationScene(model.open(solid), StationPalette.LIGHT, buildings = false).labels.filter {
+                it.kind == "level"
+            }
 
         val ordered =
             prepareDisplayLabels(
-                sceneLabels = sceneLabels,
+                sceneLabels = sceneLabels + floorLabels,
                 trainLabels = emptyList(),
-                floorLabels = floorLabels,
                 model = model,
                 route = route,
                 from = from,
@@ -390,7 +392,6 @@ class StationLabelPlacementTest {
             prepareDisplayLabels(
                 sceneLabels = sceneLabels,
                 trainLabels = emptyList(),
-                floorLabels = emptyList(),
                 model = model,
                 route = route,
                 from = from,

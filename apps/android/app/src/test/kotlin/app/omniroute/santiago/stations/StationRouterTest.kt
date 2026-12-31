@@ -232,11 +232,10 @@ class StationRouterTest {
         val starts = graph.edges.map { drawn.edges.indexOf(it) } + drawn.points.lastIndex
         assertEquals(graph.dists, starts.map { drawn.dists[it] })
         assertEquals(graph.steps.map { it.copy(from = starts[it.from], to = starts[it.to]) }, drawn.steps)
-        val way = StationFirstPersonWay.build(StationArch(solid, model, drawn), drawn)!!
+        val walk = StationPlayClock(StationWalk.through(model.open(solid), drawn), firstPerson = true)
         for ((i, point) in drawn.points.withIndex()) {
-            val at = way.pointAt(drawn.dists[i])
-            assertEquals(point.x, at.x, 1e-6)
-            assertEquals(point.y, at.y, 1e-6)
+            val at = walk.poseAt(walk.timeAtAlong(drawn.dists[i])).point
+            assertEquals(0.0, (at.xy - point.xy).length, 0.05)
         }
         // No shape from Rust, missing slabs, and separate graph-only callers all retain their original walk.
         assertEquals(graph, visible(solid.copy(slabs = listOf(StationSolid.Slab(0.0, 0.0, emptyList())))))
@@ -373,21 +372,6 @@ class StationRouterTest {
         assertEquals(-1.0, r.pointAt(r.length / 2.0).level, 0.01)
     }
 
-    // MARK: The play-through
-
-    @Test
-    fun timeline() {
-        val r = route(p3, p1, Prefs(stepFree = true, day = DAY))
-        val tl = StationTimeline(r)
-        assertEquals(0, tl.stepAt(0.0))
-        assertEquals(r.points[0].level, tl.positionAt(0.0).level, 1e-9)
-        val lift = r.steps.indexOfFirst { it.kind == StepKind.ELEVATOR }
-        val p = tl.positionAt((tl.timeOfStep(lift) + tl.timeOfStep(lift + 1)) / 2)
-        assertTrue(p.level > -1 && p.level < 0)
-        assertEquals(r.points.last(), tl.positionAt(tl.total + 10))
-        assertEquals(2, tl.stepAt(tl.timeOfStep(2) + 0.1))
-    }
-
     // MARK: The camera
 
     @Test
@@ -455,7 +439,7 @@ class StationRouterTest {
         assertTrue(
             sf.relaxed.isNotEmpty() || sf.steps.none { it.kind == StepKind.STAIRS || it.kind == StepKind.ESCALATOR },
         )
-        val scene = StationGeometry.build(solid, model, StationPalette.LIGHT, buildings = true)
+        val scene = stationScene(model.open(solid), StationPalette.LIGHT, buildings = true)
         assertTrue(scene.main.vertexCount > 1000)
         assertTrue(scene.fills.isNotEmpty())
     }

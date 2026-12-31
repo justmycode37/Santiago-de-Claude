@@ -153,11 +153,7 @@ nonisolated final class Station3DLoader: Sendable {
     func model(_ key: String) async throws -> Station3D.Model {
         if StationLayout.isKey(key) { return try await layout(key).model }
         await floors.begin(key) { [self] in try? await companion(key) }
-        let station = try await models.value(key) { [self] in
-            try await Surveyed(load("\(key).js", key) { data in
-                try Read(data, StationScriptPayload.decode(Station3D.Model.self, from: data, key: key))
-            })
-        }
+        let station = try await surveyed(key)
         let until = ContinuousClock.now + Self.floorWait
         var state = await floors.companion(key)
         while state.isComing, .now < until, !Task.isCancelled {
@@ -165,6 +161,25 @@ nonisolated final class Station3DLoader: Sendable {
             state = await floors.companion(key)
         }
         return await station.model(with: state.file)
+    }
+    private func surveyed(_ key: String) async throws -> Surveyed {
+        try await models.value(key) { [self] in
+            try await Surveyed(load("\(key).js", key) { data in
+                try Read(data, StationScriptPayload.decode(Station3D.Model.self, from: data, key: key))
+            })
+        }
+    }
+
+    /// A station that is drawn: its model with its floors, however long they take.
+    func station(_ key: String) async throws -> (model: Station3D.Model, solid: Station3D.Solid) {
+        if StationLayout.isKey(key) {
+            let plan = try await layout(key)
+            return (plan.model, plan.solid)
+        }
+        async let model = surveyed(key)
+        async let floors = companion(key)
+        let (station, file) = try await (model, floors)
+        return (await station.model(with: file), file.value)
     }
 
     /// The 3D companion (`<key>.solid.js`) of a station.

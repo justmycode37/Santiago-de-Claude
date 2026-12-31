@@ -88,80 +88,38 @@ nonisolated enum StationLabels {
 
     /// What stands in the station whatever step is shown.
     static func fixed(_ plan: StationPlan, platform: String?) -> [StationLabel] {
-        var out: [StationLabel] = []
-        let solid = plan.solid, used = Set((plan.route?.points ?? []).map { plan.levels.floor(of: $0.level) })
-        func add(
-            _ style: StationLabel.Style,
-            _ text: String,
-            _ p: XY,
-            _ z: Double,
-            _ priority: Int,
-            up: Float = 2.4,
-            near: Float? = nil,
-            symbol: String? = nil
-        ) {
-            guard !text.isEmpty else { return }
-            out.append(StationLabel(
-                style: style,
-                text: text,
-                symbol: symbol,
-                at: plan.scene(p, z, lift: up),
-                priority: priority,
-                z: z,
-                near: near,
-                room: plan.firstPerson ? plan.room(at: p, plan.level(ofHeight: z)) : nil
-            ))
-        }
-        if !plan.firstPerson {
-            for lv in plan.levels where plan.onLevel(lv.id) {
-                guard let ring = plan.shownSlabs(at: lv.id).max(by: { $0.rings[0].count < $1.rings[0].count })?.rings[
-                    0
-                ],
-                    let c = ring.min(by: { $0.x - $0.y < $1.x - $1.y }) else { continue }
-                add(.level, "\(signed(lv.number))  \(StationRouter.placeName(lv.name))", c, lv.z, 60, up: 0.6)
-            }
-        }
-        for l in solid.labels {
-            let p = XY(l.x, l.y), lv = plan.level(ofHeight: l.z)
-            guard plan.keeps(lv, p) else { continue }
+        var out: [StationLabel] = plan.world.labels.map { l in
+            var text = l.text, priority = l.priority, symbol: String?
+            let style: StationLabel.Style
             switch l.kind {
-            case "platform": add(
-                    .platform(chosen: l.text == platform),
-                    l.text,
-                    p,
-                    l.z,
-                    l.text == platform ? 95 : used.contains(lv) ? 70 : 45
-                )
-            case "place": add(.place, StationRouter.placeName(l.text), p, l.z, 55)
-            case "entrance": add(.entrance, l.text, p, l.z, 50)
-            case "sector": add(.sector, l.text, p, l.z, 25, near: 140)
-            default: break
+            case "level":
+                style = .level
+                text = "\(signed(plan.level(l.level)?.number ?? l.level))  \(StationRouter.placeName(text))"
+            case "platform":
+                style = .platform(chosen: text == platform)
+                if text == platform { priority = 95 }
+            case "place":
+                style = .place
+                text = StationRouter.placeName(text)
+            case "entrance": style = .entrance
+            case "sector": style = .sector
+            case "landmark": style = .landmark
+            case "facility":
+                style = .facility
+                let (name, sign) = facility(text)
+                (text, symbol) = (name, sign)
+            default: style = .shop
             }
-        }
-        for p in solid.pins where !p.name.isEmpty && plan.keeps(p.level, XY(p.x, p.y)) { add(
-            .shop,
-            p.name,
-            XY(p.x, p.y),
-            p.z,
-            15,
-            up: 2.9,
-            near: 110
-        ) }
-        var named = Set<String>()
-        for sh in solid.shell
-            where sh.kind == "building" && !sh.name.isEmpty && plan.isAround(sh.ring) && named.insert(sh.name)
-            .inserted
-        {
-            add(.landmark, sh.name, sh.ring.reduce(.zero, +) / Double(sh.ring.count), sh.base, 20, up: 1.5, near: 220)
+            return StationLabel(style: style, text: text, symbol: symbol,
+                                at: plan.scene(XY(l.x, l.y), l.z, lift: l.up), priority: priority, z: l.z,
+                                near: l.near > 0 ? l.near : nil, room: l.room)
         }
         if let route = plan.route, let a = route.points.first, let b = route.points.last {
-            add(.start, String(localized: "Starting point"), a.xy, plan.z(a.level), 100, up: 3.2)
-            add(.end, endName(route.toStop), b.xy, plan.z(b.level), 100, up: 3.2)
-            for q in plan.model.pois
-                where used.contains(plan.levels.floor(of: q.level)) && plan.distanceToWay(q.xy) <= 35
-            {
-                let (name, symbol) = facility(q.kind)
-                add(.facility, name, q.xy, plan.z(q.level), 40, up: 2.2, near: 160, symbol: symbol)
+            let ends = [(StationLabel.Style.start, String(localized: "Starting point"), a),
+                        (.end, endName(route.toStop), b)]
+            for (style, text, p) in ends {
+                out.append(StationLabel(style: style, text: text, at: plan.scene(p, lift: 3.2), priority: 100,
+                                        z: plan.z(p.level)))
             }
         }
         return out
@@ -174,10 +132,7 @@ nonisolated enum StationLabels {
         let next = step.flatMap { markers[$0].next }
         return route.steps.enumerated().compactMap { i, s in
             guard i == next || markers[i].changes else { return nil }
-            let p = route.points[s.from], z = plan.z(p.level), room = plan.firstPerson ? plan.room(
-                at: p.xy,
-                plan.level(ofHeight: z)
-            ) : nil
+            let p = route.points[s.from], z = plan.z(p.level)
             func label(_ style: StationLabel.Style, _ text: String, _ up: Float, _ priority: Int) -> StationLabel {
                 StationLabel(
                     style: style,
@@ -185,8 +140,7 @@ nonisolated enum StationLabels {
                     symbol: StationGlyph.symbol(s.kind, down: s.dir == "down"),
                     at: plan.scene(p.xy, z, lift: up),
                     priority: priority,
-                    z: z,
-                    room: room
+                    z: z
                 )
             }
             guard i == next, let step else { return label(
@@ -221,28 +175,26 @@ nonisolated enum StationLabels {
     /// case, and moves up over what is there already; so does a vehicle's name.
     /// `seen`: where a label's foot is in the view, nil when it is out of it or hidden.
     static func place(_ labels: [StationLabel], most: Int, least: Int, _ seen: (Int) -> Seen?) -> [Int: Seen] {
-        var out: [Int: Seen] = [:], boxes: [SIMD4<Float>] = []
-        for i in labels.indices.sorted(by: { (labels[$0].priority, $1) > (labels[$1].priority, $0) })
-            where labels[i].priority >= least
-        {
-            let must = labels[i].priority >= 99
-            if boxes.count >= most && !must { continue }
-            guard var s = seen(i) else { continue }
-            func box()
-                -> SIMD4<Float>
-            {
-                SIMD4(s.x - s.width / 2 - 4, s.y - s.height - 3, s.x + s.width / 2 + 4, s.y + 3)
-            }
-            var b = box()
-            func under() -> SIMD4<Float>? {
-                boxes.first { b.x < $0.z && b.z > $0.x && b.y < $0.w && b.w > $0.y }
-            }
-            // (the name of your tram or train belongs beside its stop's, too)
-            if must || labels[i]
-                .style == .vehicle { for _ in 0 ..< 4 { if let o = under() { s.y = o.y - 3.5; b = box() } } }
-            if !must && under() != nil { continue }
-            boxes.append(b)
-            out[i] = s
+        struct Request: Encodable { let most: Int, least: Int, items: [[Float]] }
+        var items: [[Float]] = [], measured: [Int: Seen] = [:]
+        for (i, label) in labels.enumerated() where label.priority >= least {
+            guard let s = seen(i) else { continue }
+            measured[i] = s
+            items.append([
+                Float(i),
+                Float(label.priority),
+                s.x,
+                s.y,
+                s.width,
+                s.height,
+                label.style == .vehicle ? 1 : 0
+            ])
+        }
+        let placed: [[Float]] = StationViewer.ask("labels", Request(most: most, least: least, items: items)) ?? []
+        var out: [Int: Seen] = [:]
+        for row in placed {
+            let i = Int(row[0])
+            if var item = measured[i] { item.x = row[1]; item.y = row[2]; out[i] = item }
         }
         return out
     }

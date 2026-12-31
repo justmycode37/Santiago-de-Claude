@@ -44,43 +44,25 @@ nonisolated struct StationCamera: Hashable, Sendable {
     static func frame(_ pts: [V3], elev: Float = 42, azimuth: Float? = nil, pad: Float = 1.25,
                       in v: Viewport) -> StationCamera
     {
-        guard let first = pts.first, let last = pts.last else { return .init(eye: V3(0, 60, 60), target: .zero) }
-        let d = last - first, e = elev * .pi / 180
-        let az = azimuth.map { $0 * .pi / 180 } ?? (hypot(d.x, d.z) > 2 ? atan2(d.x, d.z) + .pi / 2 : .pi / 4)
-        let back = V3(cos(e) * sin(az), sin(e), cos(e) * cos(az)), right = V3(cos(az), 0, -sin(az)), up = cross(
-            back,
-            right
-        )
-        let seen = max(0.3, (v.height - v.top - v.bottom) / max(1, v.height)), ty = tan(fieldOfView * .pi / 360),
-            tx = ty * v.aspect * 0.9 / pad * (1 - abs(v.right) / max(
-                1,
-                v.width
-            ))
-        let all = pts.map { V3(dot($0, right), dot($0, up), dot($0, back)) }
-        // the two planes on each side that touch the points meet where the eye must be
-        func fit(_ k: Int, _ t: Float) -> (centre: Float, eye: Float) {
-            let hi = all.map { $0[k] + $0.z * t }.max()!, lo = all.map { $0[k] - $0.z * t }.min()!
-            return ((hi + lo) / 2, (hi - lo) / 2 / t)
-        }
-        let x = fit(0, tx), y = fit(1, ty * seen / pad), depth = all.map(\.z),
-            middle = (depth.min()! + depth.max()!) / 2
-        // (never nearer than a room of 25 m)
-        let dist = max(x.eye - middle, y.eye - middle, 25 * pad / (min(tx, ty * seen) * pad)),
-            target = right * x.centre + up * y.centre + back * middle
-        return .init(eye: target + back * dist, target: target)
+        frame(pts, elev: elev, around: azimuth, most: 0, pad: pad, in: v)
     }
 
-    /// The same, from the side that brings all of it nearest: turned by up to `most` degrees from `azimuth`, a little turn preferred.
+    private struct Frame: Encodable {
+        var points: [V3], elev: Float, az: Float?, most: Float, pad: Float, fov: Float
+        var aspect: Float, viewport: [Float], room: Float
+    }
+
     static func frame(_ pts: [V3], elev: Float, around azimuth: Float?, most: Float, pad: Float,
                       in v: Viewport) -> StationCamera
     {
-        let az = azimuth ?? 45
-        let turns = stride(from: -most, through: most, by: 15).sorted { abs($0) < abs($1) }
-        let all = turns.map { t in (
-            cost: Float(1) + abs(t) / 400,
-            camera: frame(pts, elev: elev, azimuth: az + t, pad: pad, in: v)
-        ) }
-        return all.min { $0.camera.distance * $0.cost < $1.camera.distance * $1.cost }!.camera
+        let y = max(0.3, (v.height - v.top - v.bottom) / max(1, v.height))
+        let x = 0.9 * (1 - abs(v.right) / max(1, v.width))
+        let request = Frame(points: pts, elev: elev, az: azimuth, most: most, pad: pad, fov: fieldOfView,
+                            aspect: v.aspect, viewport: [-x, x, -y, y], room: 25)
+        guard let result: [V3] = StationViewer.ask("frame", request) else {
+            return .init(eye: V3(0, 60, 60), target: .zero)
+        }
+        return .init(eye: result[0], target: result[1])
     }
 
     /// Part of the way to another camera: round and in, not through the floor.

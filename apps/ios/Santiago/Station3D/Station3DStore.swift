@@ -20,7 +20,7 @@ final class Station3DStore {
     private(set) var route: Route?
     /// The step or floor shown, and what moves.
     private(set) var state = StationSceneController.State()
-    private(set) var showsAll = false
+    private(set) var showsAll = false, showsBuildings = false
     private(set) var sources = ""
     /// What the station announces for the day of the way (works, closed tracks).
     private(set) var announcements: [String] = []
@@ -89,9 +89,7 @@ final class Station3DStore {
         }
         let trains = loadTrains()
         do {
-            async let m = loader.model(key)
-            async let s = loader.solid(key)
-            let (model, solid) = try await (m, s)
+            let (model, solid) = try await loader.station(key)
             title = request.title ?? model.name
             var sources: [String] = []
             for a in model.attribution + solid.attribution where !sources.contains(a) { sources.append(a) }
@@ -118,6 +116,7 @@ final class Station3DStore {
             c.onChange = { [weak self] in self?.changed($0) }
             c.onRoute = { [weak self] in self?.shown($0) }
             c.onUser = { [weak self] u, on in self?.user = u; self?.following = on }
+            c.onFailure = { [weak self] in self?.phase = Self.unreadable }
             await c.setRoute(first)
             try Task.checkCancellation()
             if first == nil, let end = request.to ?? request.from,
@@ -133,18 +132,20 @@ final class Station3DStore {
             }
             // (closed meanwhile: the trains' tasks would come after `close`, and nobody would end them)
             try Task.checkCancellation()
+            guard c.failure == nil else { phase = Self.unreadable; return }
             phase = .ready
             startTrains(trains)
         } catch is CancellationError {} catch Station3DLoader.LoadError.unknownStation {
             phase = .failed(String(localized: "There is no 3D view of this station."), canRetry: false)
         } catch {
-            phase = .failed(
-                String(
-                    localized: "This station’s 3D model could not be loaded. Check your connection, then try again."
-                ),
-                canRetry: true
-            )
+            phase = Self.unreadable
         }
+    }
+    private static var unreadable: Phase {
+        .failed(
+            String(localized: "This station’s 3D model could not be loaded. Check your connection, then try again."),
+            canRetry: true
+        )
     }
 
     func setLook(_ l: StationLook) async {
@@ -238,6 +239,12 @@ final class Station3DStore {
     func toggleAll() async {
         showsAll.toggle()
         await controller?.setShowsAll(showsAll)
+    }
+    /// (a plan without a model always has them)
+    var hasBuildings: Bool { !isLayout && controller?.solid.shell.contains { $0.kind == "building" } ?? false }
+    func toggleBuildings() async {
+        showsBuildings.toggle()
+        await controller?.setBuildings(showsBuildings)
     }
     func show(floor id: Double) {
         controller?.showFloor(state.floor == id ? nil : id)

@@ -7,11 +7,10 @@ import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.Platforms
 import app.omniroute.santiago.map.StationFrame
 import app.omniroute.santiago.stations.Station3D
-import app.omniroute.santiago.stations.StationArch
 import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.stations.StationSolid
 import app.omniroute.santiago.stations.XY
-import app.omniroute.santiago.stations.envelope
+import app.omniroute.santiago.stations.stationWalls
 import kante.v1.Coord
 import kotlin.math.abs
 import kotlin.math.cos
@@ -181,8 +180,7 @@ internal class LevelScene(
             var maxX = Double.NEGATIVE_INFINITY
             var maxY = Double.NEGATIVE_INFINITY
 
-            val architecture = StationArch(solid, model)
-            val storeys by lazy { architecture.envelope(wallsOnly = true) }
+            val walls by lazy { stationWalls(model) }
             for (id in offeredIds) {
                 check()
                 val z = zByLevel[id] ?: model.z(id)
@@ -223,7 +221,7 @@ internal class LevelScene(
                             frame = frame,
                             model = model,
                             solidData = solid,
-                            openWalls = storeys.getValue(architecture.snap(id)).walls,
+                            openWalls = walls.minByOrNull { abs(it.key - id) }?.value.orEmpty(),
                             field = field,
                             offeredFloorIds = offeredIds,
                         )

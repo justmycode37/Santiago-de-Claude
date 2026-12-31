@@ -154,38 +154,36 @@ class StationDisplayAndUiTest {
                     StationRouter.Prefs(day = StationRouterTest.DAY),
                 ),
             )
+        val floorLabels =
+            stationScene(model.open(solid), StationPalette.LIGHT, buildings = false).labels.filter {
+                it.kind == "level"
+            }
+        assertEquals(listOf(-1.0, 0.0, 2.0), floorLabels.map { it.level })
         // SceneLabel stores world coordinates: (x = east, y = height, z = -north)
         val sceneLabels =
-            listOf(
-                SceneLabel("W", "platform", -50.0, 10.4, -7.7, 2.0),
-                SceneLabel("V", "platform", -44.8, 10.4, -11.5, 2.0),
-                SceneLabel("U", "platform", -39.6, 10.4, -15.3, 2.0),
-                SceneLabel("T", "platform", -34.4, 10.4, -19.1, 2.0),
-                SceneLabel("S", "platform", -29.2, 10.4, -23.0, 2.0),
-                SceneLabel("R", "platform", -23.3, 10.4, -27.0, 2.0),
-                SceneLabel("1 / 2", "platform", 10.0, 2.2, -14.0, 0.0),
-                SceneLabel("3 / 4", "platform", 10.0, 2.2, 14.0, 0.0),
-                SceneLabel("7 / 8", "platform", -35.0, 2.2, -14.0, 0.0),
-                SceneLabel("23 / 24", "platform", 32.0, -6.3, -99.0, -2.0),
-                // From the start (10, -14), one entrance is 46 m away and the other is 78 m away.
-                SceneLabel("Near entry", "entrance", 50.0, 3.2, 36.14, 0.0),
-                SceneLabel("Generationenhaus (edge F)", "entrance", 85.0, 3.2, 36.14, 0.0),
-                SceneLabel("Main underpass", "place", 0.0, -1.8, 0.0, -1.0),
-                SceneLabel("Drinks of the World", "room", 2.0, -2.1, -2.0, -1.0),
-            )
-        val floorLabels = buildFloorSlabLabels(model, solid, "fr")
-        // The fixture has upper-level walkable areas on level 1 even without an explicit slab.
-        assertTrue(model.areas.any { it.level == 1.0 && it.ring.size >= 3 })
-        assertEquals(
-            listOf("−1 · Niveau inférieur", "0 · Niveau de la rue", "Niveau 1", "Niveau 2"),
-            floorLabels.map { it.text },
-        )
+            floorLabels +
+                listOf(
+                    SceneLabel("W", "platform", -50.0, 10.4, -7.7, 2.0),
+                    SceneLabel("V", "platform", -44.8, 10.4, -11.5, 2.0),
+                    SceneLabel("U", "platform", -39.6, 10.4, -15.3, 2.0),
+                    SceneLabel("T", "platform", -34.4, 10.4, -19.1, 2.0),
+                    SceneLabel("S", "platform", -29.2, 10.4, -23.0, 2.0),
+                    SceneLabel("R", "platform", -23.3, 10.4, -27.0, 2.0),
+                    SceneLabel("1 / 2", "platform", 10.0, 2.2, -14.0, 0.0),
+                    SceneLabel("3 / 4", "platform", 10.0, 2.2, 14.0, 0.0),
+                    SceneLabel("7 / 8", "platform", -35.0, 2.2, -14.0, 0.0),
+                    SceneLabel("23 / 24", "platform", 32.0, -6.3, -99.0, -2.0),
+                    // From the start (10, -14), one entrance is 46 m away and the other is 78 m away.
+                    SceneLabel("Near entry", "entrance", 50.0, 3.2, 36.14, 0.0),
+                    SceneLabel("Generationenhaus (edge F)", "entrance", 85.0, 3.2, 36.14, 0.0),
+                    SceneLabel("Main underpass", "place", 0.0, -1.8, 0.0, -1.0),
+                    SceneLabel("Drinks of the World", "room", 2.0, -2.1, -2.0, -1.0),
+                )
 
         val boarding =
             prepareDisplayLabels(
                 sceneLabels = sceneLabels,
                 trainLabels = listOf(SceneLabel("6", "coach-selected", 1.0, 4.0, 0.0, 0.0)),
-                floorLabels = floorLabels,
                 model = model,
                 route = null,
                 from = null,
@@ -207,7 +205,6 @@ class StationDisplayAndUiTest {
             prepareDisplayLabels(
                 sceneLabels = sceneLabels,
                 trainLabels = emptyList(),
-                floorLabels = floorLabels,
                 model = model,
                 route = route,
                 from = StationPoint.Platform("3"),
@@ -248,7 +245,6 @@ class StationDisplayAndUiTest {
             prepareDisplayLabels(
                 sceneLabels = sceneLabels,
                 trainLabels = emptyList(),
-                floorLabels = floorLabels,
                 model = model,
                 route = route,
                 from = StationPoint.Platform("3"),

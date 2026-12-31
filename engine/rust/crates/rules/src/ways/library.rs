@@ -1,6 +1,7 @@
 //! The stations a host has opened. It keeps their public files packed, and the
 //! graphs of the last few ready. So a handle never expires, and no host has to
 //! send a station twice.
+use crate::architecture::viewer;
 use crate::indoor::Survey;
 use crate::station_steps::Landmarks;
 use flate2::{read::DeflateDecoder, write::DeflateEncoder, Compression};
@@ -9,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::io::{Read, Write};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// Parsed graphs that are kept.
 const READY: usize = 4;
@@ -80,6 +81,7 @@ pub(crate) struct Model {
     bounds: Option<[f64; 4]>,
     /// How the station is on the day asked for last.
     survey: Mutex<Option<Arc<Survey>>>,
+    drawn: OnceLock<Result<Arc<viewer::Station>, String>>,
 }
 impl Model {
     fn new(source: Arc<Source>) -> Result<Self, String> {
@@ -87,12 +89,17 @@ impl Model {
         let graph = Station::new(&model)?;
         let names = Landmarks::new(&model, &graph.stop_nodes);
         let bounds = Deserialize::deserialize(&model["bbox"]).ok();
-        Ok(Self { graph, names, source, bounds, survey: Mutex::default() })
+        Ok(Self { graph, names, source, bounds, survey: Mutex::default(), drawn: OnceLock::new() })
     }
 
     /// The model and its solid as the file reader answers them, with all that is only drawn.
     pub fn records(&self) -> (Value, Option<Value>) {
         (self.source.model(), self.source.solid())
+    }
+
+    /// What the 3D viewer needs of the station, read once.
+    pub fn drawn(&self) -> Result<Arc<viewer::Station>, String> {
+        self.drawn.get_or_init(|| viewer::Station::new(self.records()).map(Arc::new)).clone()
     }
 
     /// Metres outside of the station.

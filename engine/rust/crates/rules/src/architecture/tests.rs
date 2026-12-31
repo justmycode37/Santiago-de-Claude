@@ -36,15 +36,15 @@ fn select_overlapping_floor_and_keep_fractional_storeys() {
         slabs: vec![Slab { z, hidden: false, rings: vec![vec![[x, 0.], [x + 20., 0.], [x + 20., 20.], [x, 20.]]] }],
         ..Default::default()
     };
-    let storeys = Plan {
+    let plan = Plan {
         levels: vec![floor(-0.5, -3.5, 0., false), floor(-0.4, -2., 50., false), floor(0., 0., 0., true)],
         ..Default::default()
-    }
-    .build();
-    assert_eq!(storeys[0].over, Some(0.));
-    assert!((storeys[0].height - 2.25).abs() < 1e-8);
-    assert_eq!(storeys[1].over, None);
-    assert_eq!(storeys[2].thickness, 1.2);
+    };
+    let room = |i: usize| plan.room(&plan.levels[i]);
+    assert_eq!(room(0).0.unwrap().id, 0.);
+    assert!((room(0).1 - 2.25).abs() < 1e-8);
+    assert!(room(1).0.is_none());
+    assert_eq!(plan.storey(&plan.levels[2]).thickness, 1.2);
 }
 
 #[test]
@@ -68,29 +68,47 @@ fn connected_stairs_and_lifts_cut_different_surfaces() {
 
 #[test]
 fn route_and_measured_doors_open_halls_without_displacing_stacked_shops() {
-    let lv = json!({"id":0,"z":0,"walls":[[[0,0],[20,0]]],
-        "rooms":[{"i":1,"ring":[[13,-2],[15,-2],[15,2],[13,2]]}],
-        "pins":[{"i":2,"at":[2,1]},{"i":3,"at":[2,2]}]});
-    let upper = json!({"id":1,"z":5,"walls":[[[0,0],[20,0]]],"pins":[{"i":4,"at":[2,-1]}]});
-    let request = json!({"architecture":{"plan":{
-        "detail":true,"levels":[lv,upper],
-        "nodes":[[10,-3,0,0],[10,3,0,0]],"links":[[0,1]],
-        "route":[[5,-3,0,0],[5,3,0,0],[14,3,0,0],[14,-3,0,0]]
-    }}});
-    let reply: Value = serde_json::from_str(&crate::answer(&request.to_string())).unwrap();
-    let rows = reply["is"].as_array().unwrap();
-    let walls = rows[0]["walls"].as_array().unwrap();
-    assert_eq!(walls.len(), 4);
-    assert!((walls[0][1][0].as_f64().unwrap() - 3.9).abs() < 1e-8);
-    assert_eq!(rows[0]["shops"], json!([]));
-    assert_eq!(rows[0]["fronts"].as_array().unwrap().len(), 1);
-    assert_eq!(rows[1]["fronts"][0]["i"], 4);
-    assert_eq!(rows[1]["fronts"][0]["line"][0][1], -0.04);
-    let mut map = request;
-    map["architecture"]["plan"]["wallsOnly"] = json!(true);
-    let reply: Value = serde_json::from_str(&crate::answer(&map.to_string())).unwrap();
-    assert_eq!(reply["is"][0]["walls"], rows[0]["walls"]);
-    assert_eq!(reply["is"][0]["fronts"], json!([]));
+    let walls = vec![vec![[0., 0.], [20., 0.]]];
+    let pin = |i, x, y| Pin { i, at: [x, y] };
+    let plan = Plan {
+        detail: true,
+        levels: vec![
+            Level {
+                walls: walls.clone(),
+                rooms: vec![Room { i: 1, ring: vec![[13., -2.], [15., -2.], [15., 2.], [13., 2.]] }],
+                pins: vec![pin(2, 2., 1.), pin(3, 2., 2.)],
+                ..Default::default()
+            },
+            Level { id: 1., z: 5., walls, pins: vec![pin(4, 2., -1.)], ..Default::default() },
+        ],
+        nodes: vec![[10., -3., 0., 0.], [10., 3., 0., 0.]],
+        links: vec![[0, 1]],
+        route: vec![[5., -3., 0., 0.], [5., 3., 0., 0.], [14., 3., 0., 0.], [14., -3., 0., 0.]],
+        ..Default::default()
+    };
+    let [ground, upper] = [0, 1].map(|i| plan.storey(&plan.levels[i]));
+    assert_eq!(ground.walls.len(), 4);
+    assert!((ground.walls[0][1][0] - 3.9).abs() < 1e-8);
+    assert!(ground.shops.is_empty());
+    assert_eq!(ground.fronts.len(), 1);
+    assert_eq!(upper.fronts[0].i, 4);
+    assert_eq!(upper.fronts[0].line[0][1], -0.04);
+    assert_eq!(plan.walls()[0], (0., ground.walls));
+}
+
+#[test]
+fn a_level_map_asks_for_walls_with_their_doorways() {
+    let head = json!({"key": "t", "origin": [8, 47], "levels": [{"id": 0, "z": 0}, {"id": -1, "z": -5}]});
+    let (mut model, mut solid) = (head.clone(), head);
+    model["graph"] = json!({"nodes": [[10, -3, 0], [10, 3, 0]], "edges": [{"a": 0, "b": 1}]});
+    solid["walls"] = json!([{"level": 0, "z": 0, "kind": "wall", "line": [[0, 0], [20, 0]]},
+        {"level": 0, "z": 0, "kind": "rail", "line": [[0, 5], [20, 5]]}]);
+    let ask = |q: Value| -> Value { serde_json::from_str(&crate::answer(&q.to_string())).unwrap() };
+    let id = &ask(json!({"ways": {"load": {"model": model.to_string(), "solid": solid.to_string()}}}))["is"]["id"];
+    let reply = ask(json!({"architecture": {"walls": id}}));
+    assert_eq!(reply["is"][0], json!([-1., []]));
+    assert_eq!(reply["is"][1][0], 0.);
+    assert_eq!(reply["is"][1][1].as_array().unwrap().len(), 2);
 }
 
 #[test]
