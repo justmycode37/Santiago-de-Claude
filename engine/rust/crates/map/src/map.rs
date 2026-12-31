@@ -136,6 +136,8 @@ pub struct Map {
     decoding: FxHashSet<(What, TileId)>,
     /// The host wants the tilted map on the land's heights.
     has_land: bool,
+    /// No map, but a station by itself (src/viewer.rs), what is behind it, and when it wants its next frame.
+    alone: Option<Alone>,
     pub(crate) land: Land,
     /// The ground in sight while the map lies on the land, and its pictures.
     cells: Vec<TileId>,
@@ -205,6 +207,12 @@ pub struct Map {
     now: f64,
 }
 
+#[derive(Default)]
+struct Alone {
+    sky: [f32; 4],
+    due: Option<f64>,
+}
+
 /// Tiles that are kept though they are not seen.
 const KEPT: usize = 48;
 /// Seconds between two choices of the signs while the map moves.
@@ -240,6 +248,7 @@ impl Map {
             photos: FxHashMap::default(),
             decoding: FxHashSet::default(),
             has_land: false,
+            alone: None,
             land: Land::default(),
             cells: vec![],
             laid: FxHashMap::default(),
@@ -293,6 +302,9 @@ impl Map {
     }
 
     pub fn update(&mut self, channel: &str, json: &str) -> bool {
+        if self.alone.is_none() && crate::layers::is_of("station", channel) {
+            self.be_alone();
+        }
         if channel == "obstacles" {
             let Ok(obstacles) = serde_json::from_str(json) else { return false };
             self.obstacles = obstacles;
@@ -428,7 +440,43 @@ impl Map {
     }
     /// The map lies on the land: seen from straight above it is as flat as ever.
     fn is_on_land(&self) -> bool {
-        self.has_land && self.camera.pitch > 0.
+        self.alone.is_some() || self.has_land && self.camera.pitch > 0.
+    }
+    /// From now on a station by itself is all there is.
+    fn be_alone(&mut self) {
+        let map: Vec<u32> = self.needs.keys().copied().collect();
+        map.into_iter().for_each(|id| self.drop_need(id));
+        (self.has_land, self.land) = (false, Land::default());
+        self.cells.clear();
+        self.aerial.clear();
+        self.tiles.clear();
+        self.jobs.clear();
+        self.built.clear();
+        self.decoding.clear();
+        self.layers = vec![("station", Box::<crate::viewer::Viewer>::default())];
+        self.hides = [false, true];
+        self.alone = Some(Alone::default());
+    }
+    /// The same as `step` without a map.
+    fn step_alone(&mut self, mut alone: Alone, now: f64) -> bool {
+        let mut moves = false;
+        alone.due = None;
+        for (_, layer) in &mut self.layers {
+            moves |= layer.lead(&mut crate::layers::Reins {
+                camera: &mut self.camera,
+                touch: &mut self.touch,
+                height: &mut self.land.elevation,
+                wider: &mut self.land.wider,
+                sky: &mut alone.sky,
+                due: &mut alone.due,
+                now,
+                dark: self.style.ground[1] < 0.5,
+            });
+        }
+        self.alone = Some(alone);
+        let wanted: Vec<Range> = self.letters.wanted.iter().cloned().collect();
+        wanted.into_iter().for_each(|r| self.need(Need::Letters(r)));
+        moves | self.stand()
     }
     /// Metres above the sea of the ground the camera turns about; 0 while the map is flat.
     pub fn elevation(&self) -> f64 {
@@ -458,7 +506,8 @@ impl Map {
     }
     /// When a frame has to follow though nothing moves and nobody touches the map.
     pub fn due(&self) -> Option<f64> {
-        self.again.into_iter().chain(self.touch.due()).min_by(f64::total_cmp)
+        let alone = self.alone.as_ref().and_then(|a| a.due);
+        self.again.into_iter().chain(self.touch.due()).chain(alone).min_by(f64::total_cmp)
     }
 
     fn drop_need(&mut self, id: u32) {
@@ -690,6 +739,9 @@ impl Map {
             self.take_in(id, built);
         }
         moves |= !self.built.is_empty();
+        if let Some(alone) = self.alone.take() {
+            return moves | self.step_alone(alone, now);
+        }
 
         let deepest = self.deepest();
         moves |= self.follow_land(now);
@@ -770,7 +822,7 @@ impl Map {
         let (mut files, mut makes) = (vec![], vec![]);
         let camera = self.camera;
         let ways = self.land.ways.step(if self.has_land { &self.cells } else { &[] });
-        let eye = Eye::new(&camera, (self.has_land && camera.pitch > 0.).then_some(&self.land));
+        let eye = Eye::new(&camera, (self.alone.is_some() || self.has_land && camera.pitch > 0.).then_some(&self.land));
         // (further out no way is seen to be off the land; the ropes of lifts begin there, `ways::hangs`)
         if world::tilted(&eye) > 0. && camera.zoom > 13. {
             makes.extend(ways.into_iter().map(|(id, files)| (What::Ways, id, files, None)));
@@ -992,7 +1044,7 @@ impl Map {
         let movers = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.moving(pass));
         let overs = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.over(pass));
         let mut picture = Picture {
-            colour: self.style.ground,
+            colour: self.alone.as_ref().map_or(self.style.ground, |a| a.sky),
             frame: Frame { shade: shade.colours, relief: shade.at(camera.zoom), ..self.sizes() },
             below: if has_upper && is_hidden { &[] } else { &self.scene.below },
             quads,

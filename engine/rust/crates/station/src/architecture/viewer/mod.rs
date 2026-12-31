@@ -16,7 +16,7 @@ pub mod train;
 pub mod walk;
 pub mod way;
 pub mod world;
-pub use station::{Handle, Sight, Station};
+pub use station::{height, Handle, Sight, Station};
 pub type V = [f64; 3];
 /// How much taller than wide the overview draws the station, to set its floors apart.
 pub const STRETCH: f64 = 2.2;

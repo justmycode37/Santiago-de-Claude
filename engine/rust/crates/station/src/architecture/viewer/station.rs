@@ -115,17 +115,15 @@ struct Model {
     heights: Vec<Point>,
     layout: Option<Value>,
 }
-impl Model {
-    /// Straight between two levels, and on beyond the last ones.
-    fn height(&self, level: f64) -> f64 {
-        let n = self.heights.len();
-        if n < 2 {
-            return self.heights.first().map_or(0., |h| h[1]);
-        }
-        let i = self.heights.partition_point(|h| h[0] < level).clamp(1, n - 1);
-        let ([a, low], [b, high]) = (self.heights[i - 1], self.heights[i]);
-        mix(low, high, (level - a) / (b - a))
+/// Metres over the street of a level, from those of the floors: straight between two, and on beyond the last ones.
+pub fn height(floors: &[Point], level: f64) -> f64 {
+    let n = floors.len();
+    if n < 2 {
+        return floors.first().map_or(0., |h| h[1]);
     }
+    let i = floors.partition_point(|h| h[0] < level).clamp(1, n - 1);
+    let ([a, low], [b, high]) = (floors[i - 1], floors[i]);
+    mix(low, high, (level - a) / (b - a))
 }
 
 impl Station {
@@ -141,7 +139,8 @@ impl Station {
         for c in &mut solid.connectors {
             c.zs.sort_by(f64::total_cmp)
         }
-        let nodes: Vec<Node> = model.graph.nodes.iter().map(|&[x, y, l]| [x, y, l, model.height(l)]).collect();
+        let nodes: Vec<Node> =
+            model.graph.nodes.iter().map(|&[x, y, l]| [x, y, l, height(&model.heights, l)]).collect();
         // The middle of a sector's own stretch of the platform comes before a single sign of it.
         let spans = model.sector_spans.iter().map(|s| Sector {
             platform: s.platform.clone(),
