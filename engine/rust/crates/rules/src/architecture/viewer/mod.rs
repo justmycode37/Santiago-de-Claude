@@ -74,7 +74,7 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
     };
     Ok(packet(result, &[]))
 }
-fn packet(header: Value, data: &[u8]) -> Vec<u8> {
+pub(super) fn packet(header: Value, data: &[u8]) -> Vec<u8> {
     let mut out = vec![0; 4];
     // (into memory: it cannot fail)
     let _ = serde_json::to_writer(&mut out, &header);
