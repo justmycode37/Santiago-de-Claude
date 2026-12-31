@@ -3,28 +3,21 @@
 import type * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, map as engine } from './map.ts';
 import { overlay as map } from './overlay.ts';
-import { MODEL_LAYERS, overDraped } from './terrain.ts';
+import { overDraped } from './terrain.ts';
 import { ensureLayer, program, type Program } from './gl-layer.ts';
 import { followCamOn } from './follow-cam.ts';
 import { tripHere } from './tracking.ts';
 import { SETTINGS } from '../settings.ts';
-import { onCut } from './levels/cut.ts';
 import { HOUSES, is3dWanted, level, onLevel, when3dWanted } from './map13-pace.ts';
-import type { LngLat } from '../geo.ts';
 
 export const LAYER = 'buildings';
 
-let open: LngLat[][] = [],
-  isLean = false,
-  said = '';
+let isLean = false;
 function tell() {
-  const all = JSON.stringify({
-    houses: SETTINGS.prefs().buildings3d && is3dWanted(),
-    much: HOUSES[level()],
-    lean: isLean,
-    open,
-  });
-  if (said !== all) engine.update('scenery', (said = all));
+  const is3d = SETTINGS.prefs().buildings3d && is3dWanted(),
+    how = { much: HOUSES[level()], lean: isLean };
+  engine.update('scenery', JSON.stringify({ houses: is3d, ...how }));
+  engine.update('stations', JSON.stringify({ stations: is3d, ...how }));
 }
 /** Whether data or the battery have to last: a slow or paid connection, or one looks at the map for a whole ride. */
 function lean(): boolean {
@@ -99,7 +92,7 @@ const layer: maplibregl.CustomLayerInterface = {
 };
 /** Whether MapLibre draws anything now that a house could hide. */
 const hides = () =>
-  ['bridges', 'dug', ...MODEL_LAYERS].some((id) => map.getLayer(id)?.isHidden(map.getZoom()) === false);
+  ['bridges', 'dug'].some((id) => map.getLayer(id)?.isHidden(map.getZoom()) === false);
 /** While the engine's canvas shows how far away the houses are. */
 function take(any: boolean) {
   S.any = any;
@@ -130,7 +123,6 @@ export function start() {
   map.on('move', () => isLean !== (isLean = lean()) && tell());
   SETTINGS.onChange((patch) => 'buildings3d' in patch && tell());
   onLevel(tell);
-  onCut((rings) => ((open = rings), tell()));
   when3dWanted(tell);
   if (CHECK_STYLES)
     for (const [name, part] of Object.entries({ scenery: 'state', trees3d: 'trees', landmarks3d: 'landmarks' }))

@@ -14,7 +14,7 @@ export function start() {
   credit.start();
   pace.start(map);
   overlay.on('idle', dug);
-  levelPlaces.start(map);
+  levelPlaces.start();
 }
 /** Comes last, once the map and its first houses stand. */
 function dug() {

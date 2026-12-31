@@ -38,6 +38,7 @@ export const STATIC_DIRS: Record<string, string> = {
     ].map((d) => [d, `data/${d}`]),
   ),
   landmarks: 'apps/ios/Santiago/Resources/Landmarks',
+  stations: 'apps/ios/Santiago/Resources/Stations',
 };
 /** What the map's engine asks for as `app:<address>` and the installed apps have too. */
 const APP_FILES = Object.fromEntries(
@@ -107,7 +108,6 @@ const WORKERS = {
   engine: 'src/engine-worker.ts',
   platforms: 'src/app/platforms-worker.ts',
   ways: 'src/ways-worker.ts',
-  levels: 'src/app/levels/worker.ts',
   ppocr: 'src/ppocr-worker.ts',
   yolox: 'src/yolox-worker.ts',
 } as const;

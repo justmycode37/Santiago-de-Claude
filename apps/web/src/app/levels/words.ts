@@ -12,6 +12,14 @@ const OURS = [
 const KEYS = new Map([...OURS.map((k) => [k.toLowerCase(), k] as const), ...OURS.map((k) => [k, k] as const)]);
 const keyOf = (t: string) => KEYS.get(t) ?? KEYS.get(t.toLowerCase());
 
+/** As the engine tells it: `platform`, `platforms` and `level` go with a word of ours, a `place` is a name. */
+export interface Said {
+  kind: string;
+  text: string;
+}
+export const nameOf = ({ kind, text }: Said) =>
+  ({ platform: 'Platform ', platforms: 'Platforms ', level: 'Level ' })[kind] ? `${kind[0].toUpperCase()}${kind.slice(1)} ${text}` : text;
+
 export type Part = string | { name: string };
 /** A part of a name: one of ours, or a name with one of ours at its end ("Seestrasse underpass"), or before a letter ("Bus A/B"). */
 function part(t: string): Part[] {
