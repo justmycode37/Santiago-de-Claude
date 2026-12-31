@@ -184,10 +184,19 @@ internal class OtherVehicleDetector {
         send(event("tick"), now)
     }
 
-    fun take(now: Long): Boolean =
-        ticket?.let {
-            send(event("take").put("id", it), now)?.getBoolean("switch")
-        } == true
+    /**
+     * Takes the offer [id], if it is still the one on offer. [way]: the journey planned for it since, taken only if it
+     * is a sensible one beside the trip's [end]; the offer stays otherwise.
+     */
+    fun take(id: Long, now: Long, way: Journey? = null, end: Long? = null): RideTaken {
+        val e = event("take").put("id", id).put("end", end).put("way", way?.let { way(it) })
+        val out = send(e, now) ?: return RideTaken.GONE
+        return when {
+            out.getBoolean("switch") -> RideTaken.TAKEN
+            out.getBoolean("rejected") -> RideTaken.TOO_LATE
+            else -> RideTaken.GONE
+        }
+    }
 
     fun looked(id: Long, ok: Boolean, now: Long) =
         send(event("looked").put("id", id).put("ok", ok), now)?.getBoolean("accepted") == true

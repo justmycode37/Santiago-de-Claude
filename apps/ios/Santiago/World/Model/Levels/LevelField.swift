@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// A grid over a station that says of each place how far inside an outline it lies, metres (below 0: outside). What is left out of the world while a level is looked at is where it is above 0,
-/// and as a picture (`bytes`) it is what the shaders ask: read between its points it has edges far finer than its cells. The shared rules make it; here it is only read, for each vehicle in each frame.
+/// and as a picture (`bytes`) it is what the shaders ask: read between its points it has edges far finer than its cells. The shared rules make it; here it is only read.
 nonisolated struct LevelField: Sendable {
     /// The middle of the first cell, and how far one is from the next; metres.
     let low: SIMD2<Double>, cell: Double

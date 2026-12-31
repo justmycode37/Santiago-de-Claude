@@ -18,20 +18,20 @@ fn split(packet: &[u8]) -> (Value, &[u8]) {
 fn ask(command: Value) -> Value {
     split(&prepare(command.to_string().as_bytes())).0
 }
-struct Made {
-    head: Value,
-    data: Vec<u8>,
+pub(super) struct Made {
+    pub head: Value,
+    pub data: Vec<u8>,
 }
 impl Made {
-    fn new(key: &str) -> Self {
+    pub fn new(key: &str) -> Self {
         let made = prepare(json!({"scene": {"station": open(key), "cell": 2, "flat": true}}).to_string().as_bytes());
         let (head, data) = split(&made);
         Self { head, data: data.to_vec() }
     }
-    fn count(&self, what: &str) -> usize {
+    pub fn count(&self, what: &str) -> usize {
         self.head[what].as_u64().unwrap() as usize
     }
-    fn floors(&self) -> &Vec<Value> {
+    pub fn floors(&self) -> &Vec<Value> {
         self.head["floors"].as_array().unwrap()
     }
     fn names(&self) -> Vec<String> {

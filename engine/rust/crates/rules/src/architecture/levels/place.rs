@@ -2,7 +2,7 @@
 use super::plan::Model;
 use super::*;
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub(super) struct Rail {
     pub line: Line,
     pub up: f64,
@@ -107,7 +107,7 @@ pub(super) struct Standing {
     /// The level of each platform trains stop at.
     platforms: Vec<(String, f64)>,
     /// Where everything else stops, a metro without a number too.
-    others: Vec<(String, Point, f64)>,
+    pub others: Vec<(String, Point, f64)>,
 }
 impl Standing {
     pub fn new(m: &Model, on: impl Fn(Point) -> Point) -> Self {

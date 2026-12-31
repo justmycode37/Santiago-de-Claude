@@ -20,37 +20,37 @@ impl Way {
 }
 #[derive(Deserialize)]
 pub(super) struct Vehicle {
-    mode: i32,
-    from: Point,
-    to: Point,
-    standing: bool,
-    point: Option<Point>,
-    behind: Option<Way>,
-    way: Option<Way>,
-    onward: Option<Way>,
+    pub mode: i32,
+    pub from: Point,
+    pub to: Point,
+    pub standing: bool,
+    pub point: Option<Point>,
+    pub behind: Option<Way>,
+    pub way: Option<Way>,
+    pub onward: Option<Way>,
     #[serde(default)]
-    sides: [usize; 2],
+    pub sides: [usize; 2],
 }
 #[derive(Deserialize)]
 pub(super) struct StopTimes {
-    trip: String,
-    mode: i32,
-    from: Point,
-    to: Point,
-    standing: bool,
-    dep: f64,
-    arr: f64,
-    t: Option<f64>,
-    next: Option<f64>,
+    pub trip: String,
+    pub mode: i32,
+    pub from: Point,
+    pub to: Point,
+    pub standing: bool,
+    pub dep: f64,
+    pub arr: f64,
+    pub t: Option<f64>,
+    pub next: Option<f64>,
     #[serde(default)]
-    paths: Vec<Option<String>>,
+    pub paths: Vec<Option<String>>,
     #[serde(default)]
-    sides: [usize; 2],
+    pub sides: [usize; 2],
 }
 #[derive(Serialize)]
 pub(super) struct Assignment {
-    sides: [usize; 2],
-    starts: Vec<Option<Point>>,
+    pub sides: [usize; 2],
+    pub starts: Vec<Option<Point>>,
 }
 struct Berth {
     side: usize,
@@ -63,6 +63,10 @@ pub(super) struct Session {
     paths: HashMap<Key, (Line, i64)>,
     starts: HashMap<(i32, String), (Point, i64)>,
     berths: HashMap<(u64, u64), HashMap<String, Berth>>,
+    /// Whole hops, for a host that leaves their ways here (`placement`).
+    pub placed: super::placement::Kept,
+    /// The latest one that was told.
+    pub turn: i64,
 }
 fn key(p: Point) -> (u64, u64) {
     (p.0.to_bits(), p.1.to_bits())
@@ -83,10 +87,16 @@ impl Session {
         trim(&mut self.starts, since, most);
         self.paths.len()
     }
+    /// What is used now was not last used earlier, whoever asks.
+    fn told(&mut self, turn: i64) -> i64 {
+        self.turn = self.turn.max(turn);
+        self.turn
+    }
     pub fn count(&self) -> usize {
         self.paths.len()
     }
     pub fn assign(&mut self, hops: &[StopTimes], platforms: Option<&Platforms>, turn: i64) -> Vec<Assignment> {
+        let turn = self.told(turn);
         let mut out: Vec<_> = hops
             .iter()
             .map(|v| {
@@ -157,6 +167,7 @@ impl Session {
         if w.fixed {
             return (w.raw(), None);
         }
+        let turn = self.told(turn);
         let name = (mode, w.text.clone());
         let (own, used) = self.paths.entry((mode, w.text.clone(), None)).or_insert_with(|| {
             let line = w.raw();
@@ -282,27 +293,27 @@ impl Section {
     }
 }
 #[derive(Serialize)]
-struct Beyond {
-    start: Vec<Point>,
-    end: Vec<Point>,
-    before: Option<f64>,
-    after: Option<f64>,
+pub(super) struct Beyond {
+    pub start: Vec<Point>,
+    pub end: Vec<Point>,
+    pub before: Option<f64>,
+    pub after: Option<f64>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Laid {
     #[serde(flatten)]
     pub line: Line,
-    side_from: Option<Point>,
-    side_to: Option<Point>,
-    beyond: Option<Beyond>,
+    pub side_from: Option<Point>,
+    pub side_to: Option<Point>,
+    pub beyond: Option<Beyond>,
 }
 #[derive(Default, Serialize)]
 pub(super) struct Output {
     pub behind: Option<Laid>,
     pub way: Option<Laid>,
     pub onward: Option<Laid>,
-    point: Option<Point>,
+    pub point: Option<Point>,
 }
 
 #[derive(Deserialize)]

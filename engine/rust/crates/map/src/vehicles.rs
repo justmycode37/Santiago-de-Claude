@@ -12,6 +12,7 @@ use crate::{
     lon_lat, mercator, Camera,
 };
 use glam::{DMat4, DVec2, DVec3, Vec2};
+use kante_coach::Make;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use signs::Room;
@@ -93,40 +94,14 @@ struct Platform {
     lines: Vec<Vec<Place>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Make {
-    width: f64,
-    cabs: u8,
-    gap: f64,
-    road: bool,
-    hangs: bool,
-    #[serde(rename = "facesUp")]
-    faces_up: bool,
-    looks: Vec<Look>,
-    parts: Vec<f64>,
-    doors: Vec<f64>,
-}
-
-#[derive(Deserialize)]
-struct Look {
-    width: f64,
-    height: f64,
-    colour: Option<u32>,
-    joined: bool,
-    /// "sbb-rabe511/end": the file and its name in there.
-    #[serde(default)]
-    model: String,
-    #[serde(default)]
-    turned: bool,
-}
-
 #[derive(Default)]
 struct History {
     room: Option<Room>,
     tunnel: Vec<f32>,
     /// How much of each part has gone, as from the plan of another level.
     gone: Vec<f32>,
+    /// Which way a funicular went up.
+    up: Option<bool>,
     /// How much of it is before the land; nothing: it has just come.
     clear: Option<f32>,
 }

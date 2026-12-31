@@ -522,7 +522,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             }
     val liveOnReplan: (() -> Unit)? =
         if (following && follow != null) {
-            { model.resumeDirections(follow) }
+            { model.resumeDirections() }
         } else if (canReplan) {
             { replanJourneyPreservingConstraints(model, journey, from, to) }
         } else null
@@ -1090,19 +1090,13 @@ internal fun Guidance(model: Planner, follow: FollowState?, modifier: Modifier =
             model.faceForward = true
             model.move(follow.position, 17.0, follow.bearing?.toDouble())
         },
-        onReroute = { model.resumeDirections(follow) },
+        onReroute = model::resumeDirections,
         onDetails = { openGuidanceDetails(model, follow) },
         onAr = {
             if (model.settings.addons["ar"] == true) model.push(Panel.Addon("ar")) else model.push(Panel.Addons)
         },
         modifier = modifier,
-        onAcceptOffer = {
-            if (Follow.acceptRideOffer(context)) {
-                model.joinPreview = null
-                model.lockPosition = true
-                model.faceForward = true
-            } else model.tell("That connection is no longer available.")
-        },
+        onAcceptOffer = model::takeRideOffer,
         onDismissOffer = Follow::dismissRideOffer,
         accessNotice = { GuidanceAccess(model.settings.prefs.tripNotice, model.settings.prefs.alightBuzz) },
     )

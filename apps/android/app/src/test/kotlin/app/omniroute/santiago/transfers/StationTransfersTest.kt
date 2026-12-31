@@ -456,6 +456,37 @@ class StationTransfersTest {
     }
 
     @Test
+    fun aMoveToThePlatformOfTheOtherRideLeavesNothingToWalk() = runBlocking {
+        val asked = mutableListOf<WalkRequest>()
+        val transfers =
+            StationTransfers(emptyMap(), StreetRequests(liveOnly = true) { asked.add(it).let { error("offline") } }) {
+                null
+            }
+        fun edge(label: String) =
+            quay(label, "9999999").toBuilder().setPrecision(QuayPrecision.QUAY_PRECISION_EDGE).build()
+        val first = change(edge("3"), edge("1"))
+        val met = first.toBuilder().setLegs(0, arrival(edge("1"))).build()
+        val result = transfers.refine(met, plain)
+        val w = result.getLegs(1).walk
+        assertEquals(listOf(0, 0, 0), listOf(w.durationS, w.distanceM, w.stepsCount))
+        assertFalse(w.directionsUnavailable)
+        assertEquals(edge("1"), w.from.quay)
+        assertTrue(result.alertsList.isEmpty())
+        assertEquals(300, result.transfers().single().spare)
+        assertSame(result, transfers.refine(result, plain))
+        assertTrue("nothing is routed for it", asked.isEmpty())
+        // Two platforms known by their station's place alone are not one.
+        val coarse = quay("2", "9999999").toBuilder().setPrecision(QuayPrecision.QUAY_PRECISION_STATION).build()
+        val apart = first.toBuilder().setLegs(0, arrival(coarse)).build()
+        assertTrue(transfers.refine(apart, plain).getLegs(1).walk.directionsUnavailable)
+        // Where the engine had no walk, none is put in.
+        val planned = departure(edge("1")).ride
+        val moved = planned.toBuilder().setFrom(planned.from.toBuilder().setPlannedLabel("3"))
+        val direct = trip("no-walk", arrival(edge("1")), Leg.newBuilder().setRide(moved).build())
+        assertSame(direct, transfers.refine(direct, plain))
+    }
+
+    @Test
     fun liveMoveOffTheGraphCannotRetainOldDirections() = runBlocking {
         val first = stations.refine(change(), plain)
         val shifted = first.toBuilder().setLegs(2, departure(quay("X", "9999999"))).build()

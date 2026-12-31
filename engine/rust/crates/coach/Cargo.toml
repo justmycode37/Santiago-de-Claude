@@ -1,0 +1,11 @@
+[package]
+name = "kante-coach"
+edition.workspace = true
+version.workspace = true
+
+# Only sums: the website loads them twice, with the rules and with the map.
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

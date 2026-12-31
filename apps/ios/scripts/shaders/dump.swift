@@ -115,11 +115,11 @@ struct ShaderDump {
     }
 }
 
-/// Stands in for the app's own (`LevelRails.swift`): no shader reads it, and the real one would bring the whole station with it.
+/// Stands in for the app's own (`LevelSight.swift`): no shader reads it, and the real one would bring the whole station with it.
 nonisolated struct LevelSight {
     let floor: Int
-    func hides(_ c: CLLocationCoordinate2D, land: Double) -> Bool {
-        false
+    func hides(_ all: [(place: CLLocationCoordinate2D, land: Double)]) -> [Bool] {
+        all.map { _ in false }
     }
 }
 

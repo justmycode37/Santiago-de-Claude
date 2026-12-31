@@ -13,12 +13,12 @@ import {
   lineLabel,
   lineVars,
   liveMs,
+  locate,
   modeOf,
   rolling,
   routedSpan,
   stopKms,
   stopName,
-  viaNow,
   viaOnward,
   type JourneyRideStep,
   type JourneyStep,
@@ -569,12 +569,13 @@ export const sayViaLeftOut = () =>
       6000,
     )
   );
-/** `nth`: of several vias, from the first. */
-export function viaDone(onBoard = false, nth = 0): boolean {
+/** Whether to ask if you have been to a via, before a new plan leaves it out. `nth`: of several, from the first. */
+export function viaDone(onBoard = false, nth = 0, fromHere = false): boolean {
   const v = viasOf(journey.via)[nth],
-    { t, p, here } = gpsPlace(),
-    s = v && t ? viaNow(journey.steps, v.kanteId, v.stayS, p, nowMs(), here, viasOf(v).length) : null;
-  return !!s && (s.behind || (onBoard && !v!.kanteId?.startsWith('st:') && s.at != null));
+    { t, p, here } = gpsPlace();
+  if (!v || !t) return false;
+  const n = viasOf(v).length;
+  return !!locate(journey.steps, v.kanteId, { n, stayS: v.stayS, p, here, asking: { onBoard, fromHere } })?.ask;
 }
 function askViaDone(via: JourneyVia, still: () => boolean, then: (gone: boolean | null) => void) {
   const id = ++tracking.viaAsk,
@@ -593,25 +594,17 @@ function askViaDone(via: JourneyVia, still: () => boolean, then: (gone: boolean 
     () => say(null),
   );
 }
-/** At one of several vias, a place: the engine plans nothing from so near through it. */
-const atVia = (v: JourneyVia | undefined) =>
-  !!v &&
-  !!journey.via?.next &&
-  !v.kanteId?.startsWith('st:') &&
-  !!userLngLat &&
-  gpsOn() &&
-  distKm(userLngLat, v.lngLat) < 0.03;
-/** Asks about each via you look done with, from the first, up to one you have not been to; `then` gets how many you have. `at`: also about one you are at. */
+/** Asks about each via you look done with, from the first, up to one you have not been to; `then` gets how many you have. `fromHere`: also about one you are at. */
 export function askViasDone(
   onBoard: boolean,
   still: () => boolean,
   then: (been: number) => void,
-  at = false,
+  fromHere = false,
   been = 0,
 ): void {
-  if (!viaDone(onBoard, been) && !(at && atVia(viasOf(journey.via)[been]))) return then(been);
+  if (!viaDone(onBoard, been, fromHere)) return then(been);
   askViaDone(viasOf(journey.via)[been], still, (gone) =>
-    gone ? askViasDone(onBoard, still, then, at, been + 1) : then(been),
+    gone ? askViasDone(onBoard, still, then, fromHere, been + 1) : then(been),
   );
 }
 export const gpsPlace = () =>

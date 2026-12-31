@@ -15,7 +15,6 @@ import app.omniroute.santiago.map.platformIndex
 import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.tracking.FollowState
 import kante.v1.Coord
-import kante.v1.Mode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,34 +55,34 @@ internal data class LevelPickerState(
         get() = selectedId?.let { sel -> floors.firstOrNull { it.id == sel } }
 }
 
-/**
- * Snapshot passed to [Fleet] to filter live vehicles to the opened floor and elevate coaches to the floor's height when
- * tilted.
- */
+/** The open level, for [Fleet]: which vehicles are seen on it, and in the pit how high they stand. */
 internal data class ActiveLevelFilter(
     val scene: LevelScene,
     val floor: LevelFloor,
     val tilted: Boolean,
 ) {
-    fun classify(
-        mode: Mode,
-        coordsLatLon: DoubleArray,
-        coordCount: Int,
-        onTunnel: Boolean,
-        platformRef: String? = null,
-    ): VehicleLevelSight =
-        scene.rails.classify(
-            activeFloorId = floor.id,
-            activeZ = floor.z,
-            activeField = floor.field,
-            tilted = tilted,
-            mode = mode,
-            coordsLatLon = coordsLatLon,
-            coordCount = coordCount,
-            onTunnel = onTunnel,
-            platformRef = platformRef,
-        )
+    private val index = scene.floors.indexOf(floor)
+
+    /** Metres over the land on which the station stands. */
+    val height: Double
+        get() = if (tilted) floor.z else 0.0
+
+    /** [cars]: the ends of each, as latitude and longitude. [under]: which of them are in a tunnel. */
+    fun look(cars: List<Pair<Coord, Coord>>, under: List<Boolean>, marked: Boolean): LevelLook? {
+        fun local(c: Coord) = scene.model.toLocal(c.lat, c.lon)
+        val coaches = cars.mapIndexed { i, (a, b) -> LevelCoach(local(a), local(b), under.getOrElse(i) { false }) }
+        return scene.sight.look(index, coaches, marked)
+    }
 }
+
+/** The level the phone knows the traveller to be on, at the station [station]. */
+internal data class IndoorLevel(
+    val station: String,
+    /** By the station's model, not by its signs. */
+    val level: Double,
+    /** It is that of their place on the station's own ways, which has waited long enough itself. */
+    val matched: Boolean,
+)
 
 /**
  * Map-side coordinator for station levels:
@@ -127,6 +126,8 @@ internal class LevelLayer(
     private var lastLanguage: String = "en"
     private var lastFollow: FollowState? = null
     private var guidedFollow: FollowState? = null
+    private var lastIndoor: IndoorLevel? = null
+    private var guidedIndoor: IndoorLevel? = null
     private var shapesJob: Job? = null
     private var lastHiddenRefs: Set<String> = emptySet()
     private var planVisible: Boolean = false
@@ -241,9 +242,10 @@ internal class LevelLayer(
                     syncAll(forceGeoJson = true)
                     return@launch
                 }
-                var decision = guide.update(chosenScene, lastFollow)
+                var decision = guide.update(chosenScene, lastFollow, lastIndoor)
                 handPick?.takeIf { it.station == chosenScene.key }?.let { decision = guide.pickByHand(it.floorId) }
                 guidedFollow = lastFollow
+                guidedIndoor = lastIndoor
                 hereId = decision.here
                 byHand = decision.byHand
                 activeFloor = decision.chosen?.let(chosenScene::floor)
@@ -273,17 +275,23 @@ internal class LevelLayer(
         updateTiltMode(tilt)
     }
 
-    /** Called when followed-journey progress or leg changes. */
-    fun onFollowUpdate(follow: FollowState?, hiddenPlatformRefs: Set<String>) {
+    /**
+     * Called when followed-journey progress or leg changes. [indoor]: null while nobody knows it, which is also what an
+     * older one becomes. One that is not matched is to be told again while it holds: the rules wait until it is sure.
+     */
+    fun onFollowUpdate(follow: FollowState?, hiddenPlatformRefs: Set<String>, indoor: IndoorLevel? = null) {
         if (released) return
         val refsChanged = lastHiddenRefs != hiddenPlatformRefs
         lastFollow = follow
         lastHiddenRefs = hiddenPlatformRefs
+        lastIndoor = indoor
         val scene = activeScene ?: return
         // (the map is bound far more often than there is news of the journey)
-        if (follow === guidedFollow && !refsChanged) return
+        val isSettled = indoor == guidedIndoor && indoor?.matched != false
+        if (follow === guidedFollow && isSettled && !refsChanged) return
         guidedFollow = follow
-        val decision = guide.update(scene, follow)
+        guidedIndoor = indoor
+        val decision = guide.update(scene, follow, indoor)
         if (!decision.byHand) handPick = null
         val nextFloor = decision.chosen?.let(scene::floor)
         val changed =
