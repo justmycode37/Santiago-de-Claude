@@ -49,7 +49,6 @@ The whole repository: [repository.md](repository.md). What the website's build m
 | `apps/web/styles/*.css`, the lists in `data/events/`, `apps/web/config.js` | copied to the top of the site; `config.js` only by a local build (a release publishes none; with `--no-config`, as for GitHub Pages, it also leaves its `<script>` out of the pages) |
 | `data/stops/platforms.js` | `platforms-<hash>.bin`: the same data packed and zipped, named by its content (`apps/web/src/platform-pack.ts`, [stop-positions.md](stop-positions.md)) |
 | `data/stations3d/index.js`, `data/stations3d/layouts/index.js` (the stations' two index scripts) | `station-index-<hash>.js`, `station-layout-index-<hash>.js` as well: `index.html` names them so (the files under their own names stay, for a page of the deploy before), and the service worker keeps them with the app's code (it knows them by `STATION_INDEX`, `apps/web/src/sw/names.ts`, which the build checks the names against) |
-| `data/map/station-buildings.json` | `station-buildings-<hash>.bin`: the keys of the stations' buildings, sorted, for the buildings in 3D ([map-terrain.md](map-terrain.md)) |
 | `shared/i18n/<lang>.json` (the app's own German, French and Italian) | `i18n-<hash>/<lang>.json`: a file a language, in a folder named by their content (`apps/web/src/translate.ts`) |
 | `data/event-images/`, `data/stop-images/`, `data/stations3d/`, `data/models/`, `data/map-places/`, `data/ski/`, `data/vehicles3d/` | copied as they are; only the station models lose `shell` and `shellMesh`, which no page reads (`stationModelFile()`) |
 | `data/stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`apps/web/src/station-route.ts`); the packs stay, for a page of the deploy before |
@@ -72,7 +71,7 @@ fails (a syntax error while `npm run dev` runs) leaves `apps/web/dist/` as it wa
 GitHub Pages serves every file for ten minutes from the browser's cache (`max-age=600`), and each deploy replaces
 the whole site. So the files of the bundle and the plain scripts are named by their content (`main-<hash>.js`,
 `chunks/station-view-<hash>.js`, `translate-<hash>.js`), and so is the data the build makes (`platforms-<hash>.bin`,
-`station-buildings-<hash>.bin`, `station-index-<hash>.js`), and data a page loads a file at a time is in a folder named by the content of all of its files
+`station-index-<hash>.js`), and data a page loads a file at a time is in a folder named by the content of all of its files
 (`stations3d/layouts-<hash>/<uic>.json`, `i18n-<hash>/<lang>.json`): the modules know these names through esbuild's
 `define` (`NAMED_DATA` and `NAMED_DIRS` in `apps/web/scripts/build.mts`); only the pages and the other data keep their names (the two station index scripts, which `index.html` loads before
 its module runs, are written into the page by their hashed names: `page` in `NAMED_DATA`; a request for a name that
@@ -481,8 +480,7 @@ checked in, never edited by hand, and `npm run check` fails when one is not what
 | stops and platforms | `data/stops/platforms.js` |
 | events | `data/events/bern-events.js`, `data/events/community-programmes.js`, `data/events/swiss-workshops.js`, the list in `apps/web/src/extensions/events/index.ts` |
 | which stations have a 3D model or a layout | `data/stations3d/` |
-| the stations' buildings | `data/map/station-buildings.json` |
-| the colours both apps have (accent, page, tile, line, ink, alert …) | the two blocks at the top of `apps/web/styles/shell.css`; the iPhone's others are its own (`Palette.swift`) |
+| the stations' buildings | the colours both apps have (accent, page, tile, line, ink, alert …) | the two blocks at the top of `apps/web/styles/shell.css`; the iPhone's others are its own (`Palette.swift`) |
 | German, French and Italian | `shared/i18n/`; the iPhone's catalog takes what it has the same text for (`apps/ios/scripts/build-string-catalog.mjs`, which needs a build of the app, so it is not checked) |
 
 Which journeys are shown and in what order is for the engine to say, alike for every app that asks it to (the website and the iPhone app do): [journeys.md](journeys.md).
