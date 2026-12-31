@@ -455,7 +455,7 @@ road tunnel icons stay (a train on a bridge is at its deck's height either way).
 
 The web's port of the iPhone's `TrackNet`: a train's way is laid on the surveyed tracks, and one that stands is put at its platform.
 It is worked out in the lines worker, not on the page. The build cuts the iPhone's `rails.bin` into tiles of zoom 10
-(`railTileFiles`: 1.4 MB in all, the largest 120 KB), each with how fast trains may go there (`rail-speeds.bin`); only those near the vehicles are loaded, together with `platform-tracks.bin`.
+(`railTileFiles`: 1.4 MB in all, the largest 123 KB), each with how fast trains may go there (`rail-speeds.bin`); only those near the vehicles are loaded, together with `platform-tracks.bin`.
 Without them, or where a way fits no track, a train goes as before.
 
 - **When:** only in the new look, tilted, from the zoom at which bridges are drawn; going flat takes the trains off the tracks again. The files load
