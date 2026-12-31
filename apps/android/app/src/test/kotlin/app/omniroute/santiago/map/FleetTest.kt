@@ -8,6 +8,9 @@ import kante.v1.LiveInfo
 import kante.v1.LiveState
 import kante.v1.Mode
 import kante.v1.Onward
+import kante.v1.Position
+import kante.v1.PositionState
+import kante.v1.Trip
 import kante.v1.Vehicle
 import kotlin.math.cos
 import org.junit.Assert.assertEquals
@@ -23,7 +26,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class VehicleDrawingTest {
+class FleetTest {
     @get:Rule val rules = SharedRules.use()
 
     private val originLat = 46.9488
@@ -60,16 +63,19 @@ class VehicleDrawingTest {
         return builder.build()
     }
 
-    private fun VehicleDrawing.at(
+    private fun Fleet.at(
         nowMs: Long = 2_000L,
         engineNowS: Double = 100.0,
         zoom: Double = 16.0,
         tunnels: TunnelNetwork? = null,
         reducedMotion: Boolean = false,
     ): VehiclePicture {
-        step(null, zoom, tunnels, nowMs, engineNowS, reducedMotion)
+        wait = step(FleetView(null, zoom, nowMs, engineNowS, 2f, reducedMotion, tunnels = tunnels))
         return VehiclePicture(this)
     }
+
+    /** What the last step said of the next one (ms). */
+    private var wait = 0L
 
     private fun VehiclePicture.east(tripId: String) = east(tripId, originLat, originLon)
 
@@ -82,7 +88,7 @@ class VehicleDrawingTest {
                 vehicle("bus", Mode.MODE_BUS, "12", "B", "BERNMOBIL", eastM = -8.0, northM = -14.0, extra = true),
                 vehicle("boat", Mode.MODE_BOAT, "1", "BAT", "BLS", eastM = 90.0, northM = -40.0),
             )
-        val drawing = VehicleDrawing(vehicles.map { VehicleMotion(it, null) }, received = 1_000L)
+        val drawing = Fleet().told(vehicles)
         // Too far away for bodies, but each vehicle stands where it is.
         val far = drawing.at(zoom = 14.0)
         assertEquals(4, far.rows.size)
@@ -97,21 +103,23 @@ class VehicleDrawingTest {
         assertEquals(Mode.MODE_TRAM.number, tram.getInt("mode"))
         assertEquals(4, tram.getJSONArray("colors").length())
         assertEquals(listOf(false, true), listOf("tram", "bus").map { near.of(it).getBoolean("extra") })
-        assertFalse("stationary vehicles must not trigger animation ticks", drawing.animating)
-        assertEquals("tram", drawing.vehicle(tram.getString("id"))?.tripId)
+        assertTrue("stationary vehicles must not trigger animation ticks: $wait", wait >= 1_000L)
+        assertEquals("tram", drawing.members[tram.getString("id")]?.vehicle?.tripId)
     }
 
     @Test
     fun whatIsNotLiveIsToldApart() {
         val live = vehicle("live", Mode.MODE_BUS, "10")
         val planned = vehicle("planned", Mode.MODE_BUS, "10", eastM = 80.0, liveState = LiveState.LIVE_STATE_TIMETABLE)
-        val drawing = VehicleDrawing(listOf(live, planned).map { VehicleMotion(it, null) }, received = 1_000L)
+        val drawing = Fleet().told(listOf(live, planned))
         val fresh = drawing.at()
         assertTrue(fresh.of("live").getBoolean("live"))
         assertFalse(fresh.of("planned").getBoolean("live"))
         assertFalse(fresh.of("live").getBoolean("stale"))
         assertTrue(drawing.at(nowMs = 1_000L + VEHICLE_DIM_MS).of("live").getBoolean("stale"))
+        assertEquals(1_000L + VEHICLE_EXPIRE_MS, drawing.expiresAt)
         assertTrue(drawing.at(nowMs = 1_000L + VEHICLE_EXPIRE_MS).rows.isEmpty())
+        assertTrue(drawing.members.isEmpty())
     }
 
     @Test
@@ -120,7 +128,7 @@ class VehicleDrawingTest {
         val points = listOf(atMetres(-150.0, 0.0), atMetres(150.0, 0.0))
         val tunnels = TunnelNetwork(box, 17.0, listOf(TransportLine("rail", tunnel = true, points = points)))
         val train = vehicle("u1", Mode.MODE_RAIL, "S1", "S", "BLS")
-        val drawing = VehicleDrawing(listOf(VehicleMotion(train, null)), received = 1_000L)
+        val drawing = Fleet().told(listOf(train))
         assertFalse(drawing.at(zoom = 17.0).tunnels("u1").any { it })
         val under = drawing.at(zoom = 17.0, tunnels = tunnels)
         assertTrue(under.tunnels("u1").all { it })
@@ -131,7 +139,7 @@ class VehicleDrawingTest {
     fun placesAndASelectedVehicleSetTheOthersAside() {
         val focused = vehicle("focus", Mode.MODE_BUS, "10", "B", "BERNMOBIL", eastM = -60.0, heading = null)
         val aside = vehicle("aside", Mode.MODE_BUS, "12", "B", "BERNMOBIL", eastM = 60.0)
-        val plain = VehicleDrawing(listOf(VehicleMotion(aside, null)), received = 1_000L)
+        val plain = Fleet().told(listOf(aside))
         assertFalse(plain.at().json.getBoolean("aside"))
         plain.placesInFocus = true
         assertTrue(plain.at().json.getBoolean("aside"))
@@ -139,11 +147,7 @@ class VehicleDrawingTest {
         plain.placesInFocus = false
         assertFalse(plain.at().json.getBoolean("aside"))
 
-        val drawing =
-            VehicleDrawing(
-                listOf(VehicleMotion(focused, null, selected = true), VehicleMotion(aside, null)),
-                received = 1_000L,
-            )
+        val drawing = Fleet().told(listOf(focused, aside), selected = "focus")
         val picture = drawing.at()
         assertTrue(picture.json.getBoolean("aside"))
         assertEquals(picture.of("focus").getString("id"), picture.json.getString("focus"))
@@ -154,7 +158,7 @@ class VehicleDrawingTest {
     fun aTramAndAnArticulatedBusHaveTheirCars() {
         val tram = vehicle("tram9", Mode.MODE_TRAM, "9", "T", "BERNMOBIL", northM = -20.0)
         val bus = vehicle("bus10", Mode.MODE_BUS, "10", "B", "BERNMOBIL", northM = 45.0)
-        val drawing = VehicleDrawing(listOf(VehicleMotion(tram, null), VehicleMotion(bus, null)), received = 1_000L)
+        val drawing = Fleet().told(listOf(tram, bus))
         val picture = drawing.at(zoom = 16.2)
         assertEquals(7, picture.cars("tram9"))
         assertEquals(2, picture.cars("bus10"))
@@ -166,7 +170,7 @@ class VehicleDrawingTest {
         val end = atMetres(200.0, 0.0)
         val line =
             Line.newBuilder().setMode(Mode.MODE_TRAM).setName("9").setCategory("T").setOperator("BERNMOBIL").build()
-        val sharedLayout = FleetLayout()
+        val drawing = Fleet()
 
         val v1 =
             Vehicle.newBuilder()
@@ -181,26 +185,28 @@ class VehicleDrawingTest {
                 .setFrac(0.20f)
                 .setLive(LiveState.LIVE_STATE_OBSERVED)
                 .build()
-        val d1 =
-            VehicleDrawing(listOf(VehicleMotion(v1, engineTime = 20, selected = true, receivedAt = 1_000L)), 1_000L)
-        d1.attachLayout(sharedLayout)
+        drawing.told(listOf(v1), 20, 1_000L, selected = v1.tripId)
         // 20% along [-200..+200] is -120 m east of centre.
-        assertEquals(-120.0, d1.at(1_000L, 20.0).east("glide-9"), 1.0)
+        assertEquals(-120.0, drawing.at(1_000L, 20.0).east("glide-9"), 1.0)
 
-        // Swap to a new VehicleDrawing whose raw answer jumps 180 m ahead to frac = 0.65 (+60 m east).
+        // A new answer jumps 180 m ahead to frac = 0.65 (+60 m east).
         val v2 = v1.toBuilder().setFrac(0.65f).build()
-        val d2 =
-            VehicleDrawing(listOf(VehicleMotion(v2, engineTime = 20, selected = true, receivedAt = 1_033L)), 1_033L)
-        d2.attachLayout(sharedLayout)
-        assertTrue("vehicle stays near its carried position on swap", d2.at(1_033L, 20.033).east("glide-9") < -110.0)
-        assertTrue(d2.animating)
+        drawing.told(listOf(v2), 20, 1_033L, selected = v2.tripId)
+        assertTrue(
+            "vehicle stays near its carried position on swap",
+            drawing.at(1_033L, 20.033).east("glide-9") < -110.0,
+        )
+        assertTrue("$wait", wait in 1L..200L)
 
-        val followNow = checkNotNull(d2.followPointAt(v2.key, ahead = 0.0, nowMs = 1_033L, engineNowS = 20.033))
+        val followNow = checkNotNull(drawing.followPoint(v2.key, 0.0, 1_033L, false))
         val followEastM = (followNow.lonE7 / 1e7 - originLon) * kx
         assertTrue(
             "follow camera also tracks glided position instead of jumping (got $followEastM m)",
             followEastM < -110.0,
         )
+        assertTrue(drawing.followPoint(v2.key.copy(tripId = "other"), 0.0, 1_033L, false) == null)
+        val later = checkNotNull(drawing.followPoint(v2.key, 0.5, 1_033L, false))
+        assertTrue("and looks ahead with it", later.lonE7 > followNow.lonE7)
     }
 
     @Test
@@ -239,11 +245,7 @@ class VehicleDrawingTest {
                 .setLive(LiveState.LIVE_STATE_OBSERVED)
                 .build()
 
-        val drawing =
-            VehicleDrawing(
-                listOf(VehicleMotion(first, engineTime = 150), VehicleMotion(second, engineTime = 150)),
-                received = 1_000L,
-            )
+        val drawing = Fleet().told(listOf(first, second), 150)
         // The first to depart stands at the platform, the other about 44 m behind it.
         val picture = drawing.at(1_000L, 150.0, zoom = 16.5)
         assertEquals(0.0, picture.east("front-tram"), 1.0)
@@ -256,7 +258,7 @@ class VehicleDrawingTest {
         val end = atMetres(200.0, 0.0)
         val line =
             Line.newBuilder().setMode(Mode.MODE_TRAM).setName("9").setCategory("T").setOperator("BERNMOBIL").build()
-        val sharedLayout = FleetLayout()
+        val drawing = Fleet()
 
         val v1 =
             Vehicle.newBuilder()
@@ -271,52 +273,82 @@ class VehicleDrawingTest {
                 .setFrac(0.20f)
                 .setLive(LiveState.LIVE_STATE_OBSERVED)
                 .build()
-        val d1 =
-            VehicleDrawing(listOf(VehicleMotion(v1, engineTime = 20, selected = true, receivedAt = 1_000L)), 1_000L)
-        d1.attachLayout(sharedLayout)
-        d1.at(1_000L, 20.0, reducedMotion = true)
-        assertFalse("reduced motion must not request 30 fps animation", d1.animating)
+        drawing.told(listOf(v1), 20, 1_000L, selected = v1.tripId)
+        drawing.at(1_000L, 20.0, reducedMotion = true)
+        assertEquals("reduced motion must not request 30 fps animation", 1_000L, wait)
 
         // New answer jumps to frac = 0.65 (+60 m east): reduced motion places directly at +60 m on swap without 3 s
         // glide.
         val v2 = v1.toBuilder().setFrac(0.65f).build()
-        val d2 =
-            VehicleDrawing(listOf(VehicleMotion(v2, engineTime = 20, selected = true, receivedAt = 1_033L)), 1_033L)
-        d2.attachLayout(sharedLayout)
-        val updated = d2.at(1_033L, 20.0, reducedMotion = true)
-        assertFalse(d2.animating)
+        drawing.told(listOf(v2), 20, 1_033L, selected = v2.tripId)
+        val updated = drawing.at(1_033L, 20.0, reducedMotion = true)
+        assertEquals(1_000L, wait)
         assertEquals(60.0, updated.east("honest-9"), 0.5)
 
         // Mid-second tick (+400 ms) keeps geographic coordinate fixed; +1000 ms low-rate tick advances 4 m/s * 1 s = +4
         // m east.
-        d2.at(1_433L, 20.4, reducedMotion = true)
-        val midFollow = checkNotNull(d2.followPointAt(v2.key, ahead = 0.52, nowMs = 1_433L, engineNowS = 20.4))
+        drawing.at(1_433L, 20.4, reducedMotion = true)
+        val midFollow = checkNotNull(drawing.followPoint(v2.key, 0.52, 1_433L, true))
         assertEquals(60.0, (midFollow.lonE7 / 1e7 - originLon) * kx, 0.5)
 
-        d2.at(2_033L, 21.0, reducedMotion = true)
-        val steppedFollow = checkNotNull(d2.followPointAt(v2.key, ahead = 0.52, nowMs = 2_033L, engineNowS = 21.0))
+        drawing.at(2_033L, 21.0, reducedMotion = true)
+        val steppedFollow = checkNotNull(drawing.followPoint(v2.key, 0.52, 2_033L, true))
         assertEquals(64.0, (steppedFollow.lonE7 / 1e7 - originLon) * kx, 0.5)
     }
 
     @Test
-    fun vehicleUpdateDelayBoundsRateByScreenSpeedAndStopsWhenIdleOrPaused() {
-        // Paused or empty or off-screen: stop ticking completely.
-        assertEquals(-1L, vehicleUpdateDelayMs(false, false, true, true, true, 15.0, 2f, -1L, false))
-        assertEquals(-1L, vehicleUpdateDelayMs(true, false, false, false, false, 0.0, 2f, -1L, false))
-        assertEquals(-1L, vehicleUpdateDelayMs(true, false, true, false, false, 15.0, 2f, 5_000L, false))
-        assertEquals(-1L, vehicleUpdateDelayMs(true, false, true, true, false, 0.0, 2f, -1L, false))
+    fun answersAreForgivenTwiceAndAnotherScopeForgivesNobody() {
+        val a = vehicle("a", Mode.MODE_BUS, "10")
+        val b = vehicle("b", Mode.MODE_BUS, "10", eastM = 60.0)
+        val fleet = Fleet().told(listOf(a, b), 100, 1_000L)
+        fun ids() = fleet.keys.map { it.tripId }.sorted()
+        fleet.at(1_000L)
+        fleet.told(listOf(a), 115, 16_000L)
+        assertEquals(listOf("a", "b"), ids())
+        // The same answer for another view is no second miss, and a late one is not heard.
+        repeat(3) { fleet.told(listOf(a), 115, 16_000L, again = true) }
+        fleet.told(emptyList(), 110, 16_500L)
+        assertEquals(listOf("a", "b"), ids())
+        fleet.told(listOf(a), 130, 31_000L)
+        assertEquals(listOf("a", "b"), ids())
+        fleet.told(listOf(a), 145, 46_000L)
+        assertEquals(listOf("a"), ids())
+        fleet.told(listOf(b), 160, 61_000L, scope = "line:12")
+        assertEquals(listOf("b"), ids())
+        fleet.clear()
+        assertEquals("{}", fleet.picture)
+    }
 
-        // Stationary vehicle with upcoming departure or dim event wakes only at that event (>= 1 s).
-        assertEquals(12_000L, vehicleUpdateDelayMs(true, false, true, true, false, 0.0, 2f, 12_000L, false))
-        assertEquals(1_000L, vehicleUpdateDelayMs(true, false, true, true, false, 0.0, 2f, 200L, false))
+    @Test
+    fun theTripThatIsLookedAtStandsInForAVehicleTheFeedDoesNotHave() {
+        val position = Position.newBuilder().setT(100).setState(PositionState.POSITION_STATE_AT).setSeq(1)
+        val trip =
+            Trip.newBuilder()
+                .setTripId("trip")
+                .setServiceDate("2026-12-17")
+                .setLine(Line.newBuilder().setMode(Mode.MODE_TRAM).setName("9"))
+                .setPosition(position.setPoint(atMetres(80.0, 0.0)))
+                .build()
+        val fleet = Fleet().told(listOf(vehicle("a", Mode.MODE_BUS, "10")), 100, 1_000L, trip = trip)
+        val picture = fleet.at(1_000L, 100.0)
+        assertEquals(setOf("a", "trip"), fleet.keys.map { it.tripId }.toSet())
+        assertEquals("trip|2026-12-17", picture.json.getString("focus"))
+        assertFalse("it is not seen live", picture.of("trip").getBoolean("live"))
+        // It is as old as its place, however late it was opened.
+        fleet.at(2_000L, 220.0)
+        assertEquals(setOf("a"), fleet.keys.map { it.tripId }.toSet())
+        // The feed has it by now: that is the one.
+        fleet.told(listOf(vehicle("trip", Mode.MODE_TRAM, "9")), 221, 3_000L, trip = trip)
+        assertTrue(fleet.at(3_000L, 221.0).of("trip").getBoolean("live"))
+        assertEquals(1, fleet.members.size)
+    }
 
-        // Moving vehicles scale delay to <= 1.5 px/step, capped at [33 ms .. 500 ms].
-        assertEquals(MIN_VEHICLE_STEP_MS, vehicleUpdateDelayMs(true, false, true, true, true, 30.0, 4f, -1L, false))
-        assertEquals(150L, vehicleUpdateDelayMs(true, false, true, true, true, 5.0, 2f, -1L, false))
-        assertEquals(MAX_MOVING_STEP_MS, vehicleUpdateDelayMs(true, false, true, true, true, 0.5, 0.5f, -1L, false))
-
-        // Reduced motion ticks at 1 Hz; active follow interpolation ticks at 30 Hz.
-        assertEquals(REDUCED_MOTION_STEP_MS, vehicleUpdateDelayMs(true, true, true, true, true, 30.0, 4f, -1L, false))
-        assertEquals(MIN_VEHICLE_STEP_MS, vehicleUpdateDelayMs(true, false, false, false, false, 0.0, 2f, -1L, true))
+    @Test
+    fun unnamedVehiclesAreOthersInEveryAnswer() {
+        val some = listOf(0.0, 50.0).map { vehicle("", Mode.MODE_BUS, "10", eastM = it) }
+        val fleet = Fleet().told(some, 100, 1_000L)
+        assertEquals(2, fleet.at(1_000L).rows.size)
+        fleet.told(some.take(1), 115, 16_000L)
+        assertEquals(1, fleet.at(16_000L).rows.size)
     }
 }

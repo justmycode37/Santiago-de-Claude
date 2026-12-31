@@ -2,7 +2,7 @@
 import type { Fix } from './gps-filter.ts';
 import type { JourneyRide } from './engine-journey.ts';
 import { coord, ll, lls, modeWord, type Coord, type HopWay, type StopCall, type Trip } from './kante-api.ts';
-import { KANTE_LIVE, type KanteShownVehicle, type KanteVehicleHop } from './live.ts';
+import { KANTE_LIVE, type KanteVehicleHop, type OwnDrawn } from './live.ts';
 import type { Rules } from './rules.ts';
 import * as wire from './own-wire.ts';
 
@@ -226,7 +226,7 @@ export class OwnVehicle {
   }
 
   /** Only the piece that is drawn now is kept, as long as Rust has it so (`revision`). */
-  drawn<V extends OwnVehicleHop>(v: V, on: OwnShown, ms: number): KanteShownVehicle<V> | null {
+  drawn<V extends OwnVehicleHop>(v: V, on: OwnShown): OwnDrawn<V> | null {
     const ask = this.rules();
     if (!ask || on.id !== tripKey(v)) return null;
     if (this.piece?.seq !== on.seq)
@@ -251,13 +251,6 @@ export class OwnVehicle {
           way: display(o.way),
         },
       };
-    return {
-      rec,
-      f: on.share,
-      at: ms,
-      ll: KANTE_LIVE.pointAtShare(rec, on.share),
-      v: on.speed,
-      prev: this.piece?.before ? { ...v, ...hop(this.piece.before), onward: undefined, behind: undefined } : null,
-    };
+    return { rec, f: on.share, speed: on.speed, jumped: on.jumped, entry: on.isEntering };
   }
 }

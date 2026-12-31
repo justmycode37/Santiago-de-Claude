@@ -65,6 +65,10 @@ internal data class OwnShown(
     val dot: LL?,
     val middle: Double,
     val elsewhere: Boolean,
+    /** It is suddenly somewhere else than it was. */
+    val jumped: Boolean,
+    /** They have only just been found in it. */
+    val isEntering: Boolean,
 )
 
 /** When it is at a stop (s, the engine's clock). */
@@ -272,6 +276,8 @@ internal class OwnVehicle(
             s.dot?.ll(),
             s.middle,
             s.elsewhere,
+            s.jumped,
+            s.isEntering,
         )
     }
 

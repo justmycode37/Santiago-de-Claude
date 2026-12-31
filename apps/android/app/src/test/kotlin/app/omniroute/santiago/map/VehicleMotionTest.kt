@@ -5,7 +5,6 @@ import app.omniroute.santiago.kante.coord
 import kante.v1.HopWay
 import kante.v1.Line
 import kante.v1.Mode
-import kante.v1.Motion
 import kante.v1.Onward
 import kante.v1.Position
 import kante.v1.PositionState
@@ -52,7 +51,7 @@ class VehicleMotionTest {
     @Test
     fun samplesTripAndFleetAtTheSameInstantEvenWithDifferentNetworkDelays() {
         val fleet = VehicleMotion(train().build(), 105)
-        val trip = VehicleMotion(train().setFrac(0.3f).build(), 103, selected = true)
+        val trip = VehicleMotion(train().setFrac(0.3f).build(), 103)
         val first = fleet.sampleAt(fleet.elapsedAt(106.25, 200L))
         val other = trip.sampleAt(trip.elapsedAt(106.25, 100L))
         assertEquals(46.00625, first[0], 1e-7)
@@ -85,18 +84,6 @@ class VehicleMotionTest {
     }
 
     @Test
-    fun convertsTimeToDistanceThroughAccelerationCruiseAndBraking() {
-        val motion = Motion.newBuilder().setLenM(80f).setAccel(5f).setBrake(5f).setCruise(10f).build()
-        assertEquals(0.0, wayShare(motion, 10.0, -1.0), 0.0)
-        assertEquals(0.03125, wayShare(motion, 10.0, 0.1), 1e-9)
-        assertEquals(0.5, wayShare(motion, 10.0, 0.5), 1e-9)
-        assertEquals(0.96875, wayShare(motion, 10.0, 0.9), 1e-9)
-        assertEquals(1.0, wayShare(motion, 10.0, 2.0), 0.0)
-        assertEquals(0.6, wayShare(Motion.getDefaultInstance(), 10.0, 0.6), 0.0)
-        assertEquals(0.0, wayShare(motion, 10.0, Double.NaN), 0.0)
-    }
-
-    @Test
     fun surveyedTramMarkAnchorsTheCabAndIsScopedToItsLine() {
         val details =
             PlatformDetails.read(
@@ -109,7 +96,7 @@ class VehicleMotionTest {
         assertEquals(coord(46.01001, 7.0), details.cabMark(tram, station))
         assertNull(details.cabMark(tram.toBuilder().setName("10").build(), station))
         assertNull(details.cabMark(tram.toBuilder().setMode(Mode.MODE_BUS).build(), station))
-        val motion = VehicleMotion(train().setLine(tram).build(), 105, true, details = details)
+        val motion = VehicleMotion(train().setLine(tram).build(), 105, details = details)
         val arrived = motion.sampleAt(5.0)
         val departed = motion.sampleAt(10.0)
         assertEquals(46.01001, arrived[2], 1e-7)
@@ -119,7 +106,7 @@ class VehicleMotionTest {
     }
 
     @Test
-    fun onlyFocusedRailShowsTheExactQuaysSignsWithinNinetyMetres() {
+    fun onlyATrainShowsTheExactQuaysSignsWithinNinetyMetres() {
         val details =
             PlatformDetails.read(
                 JSONObject(
@@ -127,13 +114,14 @@ class VehicleMotionTest {
             ["8507000","3",[["A",700001,4601000],["B",700100,4601000],["?",1,1]]]}}""",
                 ),
             )
-        val selected = VehicleMotion(train().build(), 105, true, details = details)
-        val guide = requireNotNull(selected.approachAt(0.0))
+        val motion = VehicleMotion(train().build(), 105, details = details)
+        val guide = requireNotNull(motion.approachAt(station))
         assertEquals(listOf("A", "B"), guide.labels.map { it.name })
         assertTrue(guide.nearby(46.0095, 7.0))
         assertFalse(guide.nearby(46.0090, 7.0))
-        assertNull(selected.approachAt(10.0))
-        assertNull(VehicleMotion(train().build(), 105, details = details).approachAt(0.0))
+        assertNull(motion.approachAt(east.to))
+        val tram = train().setLine(Line.newBuilder().setMode(Mode.MODE_TRAM)).build()
+        assertNull(VehicleMotion(tram, 105, details = details).approachAt(station))
     }
 
     @Test

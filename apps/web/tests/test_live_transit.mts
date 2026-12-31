@@ -5,14 +5,13 @@ import { RIDE_DETECT, type RideCandidate } from '../src/app/ride-detect.ts';
 import { loadRules, type Rules } from '../src/rules.ts';
 import {
   KANTE_LIVE,
-  VehicleLayout,
+  VehicleFleet,
   groupLines,
   legNow,
   lengthOf,
   lineMatches,
   lineQuery,
   makeOf,
-  mergeAnswer,
   nearestVehicle,
   oneAtATime,
   repaintDue,
@@ -120,8 +119,15 @@ await testAsync(
 );
 
 group('Live vehicles: glide, layout, roads & vector tiles');
-test('glide, hopPointAt, wayShare, line refiner, and bodyAt', () => {
-  const { glide, hopFrac, hopPointAt, decodePolyline, showVehicle, wayShare, setLineRefiner, bodyAt } = KANTE_LIVE;
+/** One vehicle alone on a map, `now` s in, and the line it would cover, its middle at the share `f` of its way. */
+function alone(v: Partial<LayoutVehicle>, now: number) {
+  const fleet = new VehicleFleet<LayoutVehicle>(),
+    one = { tripId: 'one', serviceDate: 'd', line: { mode: Mode.TRAM }, t: 0, ...v } as LayoutVehicle;
+  const { placed } = fleet.frame([one], now, 0, { zoom: 17 });
+  return { at: placed[0]?.at, line: (f: number, len: number) => fleet.line('one|d', f, len) };
+}
+test('glide, places on a way, line refiner, and the line a vehicle covers', () => {
+  const { glide, decodePolyline, setLineRefiner } = KANTE_LIVE;
   for (const [start, initTarget, steps, tol] of [
     [0.3, 0.5, 500, 0.002],
     [0.5, 0.4, 375, 0.003],
@@ -148,98 +154,52 @@ test('glide, hopPointAt, wayShare, line refiner, and bodyAt', () => {
   const A: LngLat = [7.44, 46.94],
     B: LngLat = [7.45465, 46.94],
     CC: LngLat = [7.45465, 46.95];
-  let s = showVehicle(null, { from: C(A), to: C(B), dep: 0, arr: 100, nextSeq: 2, frac: 0.92, t: 92 }, 92, 0),
-    worst = 0;
-  const bc = { from: C(B), to: C(CC), dep: 100, arr: 200, nextSeq: 3, frac: 0.07, t: 107 };
-  for (let ms = 80; ms <= 20000; ms += 80) {
-    const next = showVehicle(s, bc, 107 + ms / 1000, ms);
-    [worst, s] = [Math.max(worst, distM(s.ll, next.ll)), next];
-  }
-  const atA = {
-    from: C(A),
-    to: C(A),
-    dep: 130,
-    arr: 0,
-    nextSeq: 1,
-    point: C(A),
-    onward: onward({ nextSeq: 2, to: C(B), dep: 100, arr: 200 }),
-  };
-  let w = showVehicle(null, atA, 110, 0),
-    back = 0;
-  const shownOut = w.ll,
-    late = { ...atA, dep: 140, onward: onward({ ...atA.onward, dep: 140, arr: 240 }) };
-  for (let ms = 80; ms <= 5000; ms += 80)
-    back = Math.max(back, distM(shownOut, A) - distM((w = showVehicle(w, late, 110 + ms / 1000, ms)).ll, A));
-  const hop = { from: C(A), to: C(B), dep: 0, arr: 100, nextSeq: 2, frac: 0.3, t: 30 };
-  const s1 = showVehicle(null, hop, 30, 0),
-    s2 = showVehicle(s1, { ...hop, arr: 160, frac: 0.25, t: 40 }, 30.08, 80);
   const enc = '_~n}G_cll@?qzAo}@?',
     pts = decodePolyline(enc),
     v = { from: C(pts[0]), to: C(pts[2]), dep: 1000, arr: 1100, way: way(enc), frac: 0.25, t: 1000 };
-  const mid = hopPointAt(v, 0.5),
-    q = hopPointAt({ ...v, way: way('_~n}Gq~nl@o}@?', { span: [0.5, 1] }) }, 0.75),
-    mot = motion(1.2, 1.2, 9.62, 500);
+  const mid = alone({ ...v, frac: 0.5 }, 1000).at,
+    q = alone({ ...v, frac: 0.75, way: way('_~n}Gq~nl@o}@?', { span: [0.5, 1] }) }, 1000).at;
   const rawCum = (ps: LngLat[]) =>
     ps.map((_, k) => ps.slice(1, k + 1).reduce((acc, p, j) => acc + distKm(ps[j], p), 0));
-  const base = { from: C([0, 0]), to: C([1, 1]), dep: 0, arr: 100, way: way(enc) };
+  const base = { ...v, from: C([0, 0]), to: C([1, 1]) };
   try {
     setLineRefiner((ps) => ({ pts: ps.map(([x, y]) => [x, y + 0.00001] as LngLat), cum: rawCum(ps), complete: true }));
-    const tramP = hopPointAt({ ...base, line: { mode: Mode.TRAM } }, 0.25),
-      busP = hopPointAt({ ...base, line: { mode: Mode.BUS } }, 0.25);
+    const tramP = alone(base, 1000).at,
+      busP = alone({ ...base, line: { mode: Mode.BUS } }, 1000).at;
     near(busP[1] - tramP[1], 0.00001, 1e-9);
     setLineRefiner((ps) => ({
       pts: ps.map(([x, y], k) => [x, y + 0.0001 * k] as LngLat),
       cum: rawCum(ps),
       complete: true,
     }));
-    near(hopPointAt({ ...base, line: { mode: Mode.BUS } }, 0.25)[0], tramP[0], 1e-9);
+    near(alone({ ...base, line: { mode: Mode.BUS } }, 1000).at[0], tramP[0], 1e-9);
   } finally {
     setLineRefiner(null);
   }
   const polyLen = (ps: LngLat[]) => ps.slice(1).reduce((acc, p, k) => acc + distM(ps[k], p), 0);
   const tramV = { from: C(A), to: C(CC), dep: 0, arr: 100, way: way(enc), line: { mode: Mode.TRAM } },
-    bMid = bodyAt(tramV, 0.5, 40)!,
-    b0 = bodyAt(tramV, 0, 40)!;
-  const st = {
-    from: C(A),
-    to: C(A),
-    dep: 0,
-    arr: 0,
-    point: C(A),
-    line: { mode: Mode.TRAM },
-    onward: onward({ nextSeq: 2, to: C(CC), dep: 10, arr: 100, way: way(enc) }),
-  };
+    { line } = alone(tramV, 0),
+    bMid = line(0.5, 40)!,
+    b0 = line(0, 40)!;
   assert(
-    worst < 2 &&
-      distKm(shownOut, A) > 0.05 &&
-      back < 0.5 &&
-      distM(s1.ll, s2.ll) < 3 &&
-      pts.length === 3 &&
+    pts.length === 3 &&
       Math.abs(pts[1][0] - pts[0][0] - 0.01465) < 1e-6 &&
       Math.abs(mid[0] - pts[1][0]) < 2e-4 &&
       Math.abs(mid[1] - pts[1][1]) < 2e-4 &&
-      Math.abs(hopFrac(v, 1025) - 0.5) < 1e-9 &&
       Math.abs(q[1] - (pts[1][1] + pts[2][1]) / 2) < 2e-4 &&
-      Math.abs(wayShare(mot, 60, 5 / 60) * 500 - 15) < 0.1 &&
-      Math.abs(wayShare(mot, 60, 0.5) - 0.5) < 0.01 &&
-      Math.abs(wayShare(mot, 60, 1) - 1) < 1e-6 &&
-      wayShare(mot, 60, 0) === 0 &&
-      wayShare(null, 60, 0.3) === 0.3 &&
       Math.abs(polyLen(bMid) - 40) < 0.5 &&
       bMid.length === 3 &&
       Math.abs(polyLen(b0) - 40) < 0.5 &&
-      b0[0][0] < 7.44 &&
-      Math.abs(polyLen(bodyAt(st, 0, 40)!) - 40) < 0.5 &&
-      bodyAt({ ...st, onward: undefined }, 0, 40) === null,
+      b0[0][0] < 7.44,
   );
 });
 
 test('an unlocated answer leaves other vehicles in the batch at their own positions', () => {
-  const layout = new VehicleLayout<LayoutVehicle>(),
+  const fleet = new VehicleFleet<LayoutVehicle>(),
     base = { serviceDate: 'd', line: { mode: Mode.TRAM }, dep: 0, arr: 100, t: 0 },
     from = C([7.44, 46.95]),
     to = C([7.45, 46.95]);
-  layout.step(
+  fleet.frame(
     [
       { ...base, tripId: 'moving', from, to },
       { ...base, tripId: 'missing' },
@@ -247,15 +207,16 @@ test('an unlocated answer leaves other vehicles in the batch at their own positi
     ],
     50,
     0,
+    { zoom: 17 },
   );
-  eq(layout.shown.size, 2);
-  near(layout.shown.get('moving|d')!.f, 0.5, 1e-9);
-  near(layout.shown.get('standing|d')!.ll[0], 7.45, 1e-9);
+  const shown = fleet.shown();
+  eq(Object.keys(shown).length, 2);
+  near(shown['moving|d'].f, 0.5, 1e-9);
+  near(shown['standing|d'].at[1], 7.45, 1e-9);
 });
 
-test('VehicleLayout tram makes, stop bars, queueing, road snapping, tunnels & MVT tiles', () => {
-  const { showVehicle, bodyAt } = KANTE_LIVE,
-    O: LngLat = [7.44, 46.95],
+test('tram makes, stop bars, queueing, answers, road snapping, tunnels & MVT tiles', () => {
+  const O: LngLat = [7.44, 46.95],
     KX = 111320 * Math.cos((O[1] * Math.PI) / 180),
     KY = 110540;
   const at = (e: number, n: number): LngLat => [O[0] + e / KX, O[1] + n / KY],
@@ -278,45 +239,12 @@ test('VehicleLayout tram makes, stop bars, queueing, road snapping, tunnels & MV
       ),
     );
   try {
-    for (const dir of [-1, 1]) {
-      const A = at(-80 * dir, 0),
-        B = at(0, 0),
-        D = at(0, 80 * dir),
-        ba = (v: Parameters<typeof bodyAt>[0], f: number, p?: Parameters<typeof bodyAt>[3]) => bodyAt(v, f, 42, p);
-      const inbound = { from: C(A), to: C(B), dep: 0, arr: 60, way: we([A, B]), line: { mode: Mode.TRAM } };
-      const outward = { from: C(B), to: C(D), dep: 75, arr: 135, way: we([B, D]), nextSeq: 3 };
-      const onOut = onward({ nextSeq: 3, to: outward.to, dep: 75, arr: 135, way: outward.way }),
-        dwell = { ...inbound, from: C(B), to: C(B), way: undefined, onward: onOut };
-      const bodies = [
-        ba({ ...inbound, onward: onOut }, 1),
-        ba(dwell, 0, inbound),
-        ba({ ...outward, line: inbound.line }, 0, inbound),
-      ];
-      const end = ba({ ...dwell, onward: undefined }, 0, inbound)!;
-      assert(
-        bodies.every((b) => b && distM(b[0], bodies[0]![0]) < 0.1 && distM(b.at(-1)!, bodies[0]!.at(-1)!) < 0.1) &&
-          Math.abs(distM(end[0], B) - 21) < 1 &&
-          Math.abs(distM(end.at(-1)!, B) - 21) < 1,
-      );
-      KANTE_LIVE.setTramMarks((p) => (distM(p, B) < 1 ? B : null));
-      const halt = ba(dwell, 0, inbound)!,
-        marked = [
-          ba({ ...inbound, onward: onOut }, 1)!,
-          halt,
-          ba({ ...outward, line: inbound.line }, 0, inbound)!,
-          ba({ ...dwell, onward: undefined }, 0, inbound)!,
-        ];
-      assert(marked.every((b) => distM(b.at(-1)!, B) < 1 && distM(b[0], halt[0]) < 1));
-      KANTE_LIVE.setTramMarks(() => at(0, 12));
-      eq(KANTE_LIVE.stopInset(dwell, 0, 42), 0);
-      KANTE_LIVE.setTramMarks(null);
-    }
     for (const missed of ['inbound', 'outbound']) {
       const A = at(-200, 0),
         B = at(0, 0),
         D = at(200, 0),
         off = at(3.79, 0),
-        layout = new VehicleLayout<LayoutVehicle>();
+        fleet = new VehicleFleet<LayoutVehicle>();
       const rec = {
         tripId: 'bar',
         t: 0,
@@ -335,40 +263,13 @@ test('VehicleLayout tram makes, stop bars, queueing, road snapping, tunnels & MV
         forward = true,
         maxStep = 0;
       for (let ms = 58000; ms <= 75000; ms += 50) {
-        layout.step([rec], ms / 1000, ms);
-        const cars = layout.place([rec], ms, () => true)[0].cars!,
+        const cars = fleet.frame([rec], ms / 1000, ms / 1000, { zoom: 17 }).placed[0].cars!,
           mid = (cars[0][0][0] + cars.at(-1)![1][0]) / 2;
         if (Number.isFinite(prev)) maxStep = Math.max(maxStep, (mid - prev) * KX);
         [forward, prev] = [forward && mid >= prev - 0.05 / KX, mid];
       }
       assert(forward && maxStep < 1, `${missed} off bar`);
       KANTE_LIVE.setTramMarks(null);
-    }
-    const A = at(0, 0),
-      B = at(500, 0),
-      D = at(1000, 0),
-      onBD = onward({ nextSeq: 3, to: C(D), dep: 90, arr: 150, way: we([B, D]) });
-    const ab = { from: C(A), to: C(B), dep: 0, arr: 60, nextSeq: 2, frac: 0.9, t: 54, way: we([A, B]), onward: onBD };
-    let s = showVehicle(null, ab, 61, 0),
-      back = 0,
-      last = s.ll;
-    assert(distM(s.ll, B) < 1.5, 'stands at stop past arrival');
-    for (let ms = 16; ms < 3000; ms += 16) {
-      s = showVehicle(s, { ...ab, frac: 0.99, t: 59.4 }, 61 + ms / 1000 - 0.8, ms);
-      [back, last] = [distM(B, last) < distM(B, s.ll) ? Math.max(back, distM(last, s.ll)) : back, s.ll];
-    }
-    let w = showVehicle(
-        null,
-        { from: C(B), to: C(D), dep: 90, arr: 150, nextSeq: 3, frac: 0.2, t: 102, way: we([B, D]) },
-        102,
-        0,
-      ),
-      wBack = 0,
-      wLast = w.ll;
-    const shownAt = w.ll;
-    for (let ms = 16; ms < 12000; ms += 16) {
-      w = showVehicle(w, { ...ab, frac: 0.5, t: 103, dep: 70, arr: 130 }, 103 + ms / 1000, ms);
-      [wBack, wLast] = [distM(w.ll, D) > distM(wLast, D) + 1e-6 ? Math.max(wBack, distM(w.ll, wLast)) : wBack, w.ll];
     }
     const S = at(0, 0),
       N = at(400, 0),
@@ -400,16 +301,14 @@ test('VehicleLayout tram makes, stop bars, queueing, road snapping, tunnels & MV
           way: we([P, S]),
           onward: onward({ nextSeq: 6, to: C(N), dep: 300, arr: 360, way: we([S, N]) }),
         });
-    const L = new VehicleLayout<LayoutVehicle>(),
-      L3 = new VehicleLayout<LayoutVehicle>();
+    const fleet = new VehicleFleet<LayoutVehicle>();
     let lastFront: LngLat | null = null,
       qBack = 0,
       gap = Infinity;
     for (let ms = 0; ms < 70000; ms += 50) {
       const tt = ms / 1000,
         list = [first, second(Math.min(60, tt))];
-      L.step(list, tt, ms);
-      const placed = L.place(list, ms, () => true),
+      const { placed } = fleet.frame(list, tt, tt, { zoom: 17 }),
         front = placed.find((x) => x.k === 'b|d')!.cars!.at(-1)![1];
       if (lastFront && front[0] < lastFront[0]) qBack = Math.max(qBack, distM(front, lastFront));
       [lastFront, gap] = [
@@ -418,28 +317,23 @@ test('VehicleLayout tram makes, stop bars, queueing, road snapping, tunnels & MV
       ];
     }
     const list3 = (['x', 'y', 'z'] as const).map((k, i) => lv(k, (i + 1) * 30, { behind: we([P, S]) }));
-    L3.step(list3, 0, 0);
-    const pl3 = L3.place(list3, 0, () => true);
+    const pl3 = new VehicleFleet<LayoutVehicle>().frame(list3, 0, 0, { zoom: 17 }).placed;
     const xs = ['x', 'y', 'z']
       .map((k) => ((c) => (c[0][0][0] + c.at(-1)![1][0]) / 2)(pl3.find((x) => x.k === k + '|d')!.cars!))
       .sort((a, b) => b - a);
-    const merged = mergeAnswer(mergeAnswer([], [second(10), { ...second(10), tripId: 'c' }]), [
-      second(10),
-    ]) as (LayoutVehicle & { missed?: number })[];
-    assert(
-      back < 0.01 &&
-        wBack === 0 &&
-        (w.v || 0) === 0 &&
-        distM(w.ll, shownAt) <= (500 / 60) ** 2 / 4 + 1 &&
-        qBack < 0.01 &&
-        gap > 0 &&
-        (xs[0] - xs[1]) * KX > 39.5 &&
-        (xs[1] - xs[2]) * KX > 39.5 &&
-        merged.length === 2 &&
-        merged[1].missed === 1 &&
-        mergeAnswer(mergeAnswer(merged, [second(10)]), [second(10)]).length === 1,
-      'braking, queue & mergeAnswer',
-    );
+    const asked = new VehicleFleet<LayoutVehicle>(),
+      c = { ...second(10), tripId: 'c' },
+      answer = (time: number, ...vs: LayoutVehicle[]) =>
+        ((got) => got && [got.show, got.keep])(
+          asked.answer({ scope: 'all', time, clock: time, at: S, rows: vs.map((v) => ({ v })) }),
+        );
+    deepEq(answer(10, second(10), c), [[0, 1], []]);
+    asked.frame([second(10), c], 10, 10, { zoom: 17 });
+    deepEq(answer(25, second(10)), [[0], ['c|d']]);
+    eq(answer(20, c), null, 'a later one was here before');
+    answer(40, second(10));
+    deepEq(answer(55, second(10)), [[0], []]);
+    assert(qBack < 0.01 && gap > 0 && (xs[0] - xs[1]) * KX > 39.5 && (xs[1] - xs[2]) * KX > 39.5, 'braking & queue');
   } finally {
     KANTE_LIVE.setTramMarks(null);
   }
@@ -460,8 +354,12 @@ test('VehicleLayout tram makes, stop bars, queueing, road snapping, tunnels & MV
     E = at(198, 150),
     bus = { mode: Mode.BUS, name: '12', category: 'B' };
   const arrBus = { from: C(at(0, 0)), to: C(E), dep: 0, arr: 60, nextSeq: 9, frac: 1, t: 60, way: we(raw), line: bus };
-  const b1 = bodyAt(arrBus, 1, 18)!,
-    b2 = bodyAt({ from: C(E), to: C(E), dep: 60, arr: 60, nextSeq: 9, point: C(E), line: bus }, 0, 18, arrBus)!;
+  const buses = new VehicleFleet<LayoutVehicle>(),
+    busAt = (v: Partial<LayoutVehicle>, now: number) =>
+      buses.frame([{ tripId: 'bus', serviceDate: 'd', t: 60, ...v } as LayoutVehicle], now, now, { zoom: 17 }).placed[0]
+        .cars!;
+  const b1 = busAt(arrBus, 60).at(-1)!,
+    b2 = busAt({ from: C(E), to: C(E), dep: 60, arr: 60, nextSeq: 9, point: C(E), line: bus }, 61).at(-1)!;
   const piece = (from: number, to: number, t = false, b = false) => rd('rail', [at(from, 1), at(to, 1)], t, b);
   rails.add('t', [piece(-50, 200), piece(200, 400, false, true), piece(400, 600), piece(600, 850, true)]);
   roads.add('t', [rd('secondary', [at(-50, 2), at(300, 2)], false, true)]);
@@ -505,8 +403,8 @@ test('VehicleLayout tram makes, stop bars, queueing, road snapping, tunnels & MV
       Math.abs(laid.cum.at(-1)! * 1000 - 348) < 1 &&
       laid.complete === false &&
       laid.pts.slice(1).every((p, k) => Math.abs(distM(laid.pts[k], p) - (laid.cum[k + 1] - laid.cum[k]) * 1000) < 2) &&
-      distM(b1.at(-1)!, E) < 0.6 &&
-      distM(b2.at(-1)!, b1.at(-1)!) < 0.6 &&
+      distM(b1[1], E) < 0.6 &&
+      distM(b2[1], b1[1]) < 0.6 &&
       distM(layRoad([at(0, 500), at(100, 500)], lines).pts[0], at(0, 500)) < 0.01 &&
       lvl(rt, 220, 380).every((x) => x === 2) &&
       lvl(rt, 0, 180).every((x) => x === 0) &&

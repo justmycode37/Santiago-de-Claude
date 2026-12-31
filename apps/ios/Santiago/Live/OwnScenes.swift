@@ -41,7 +41,7 @@
                         v.hop.mode == .rail && !v.hop.standing && v.hop.way?.path != nil && now > v.hop.dep + 60 && v
                             .hop
                             .arr - now > 60 && LiveGeo.distM(
-                                VehicleMotion.position(v.hop, at: now - late, paths: live.layout.bodies.paths),
+                                live.layout.bodies.position(v.hop, at: now - late),
                                 place
                             ) < 4000
                     }
@@ -144,11 +144,7 @@
                     heading: course
                 )
                 if n % 3 == 0 {
-                    let own = live.own, drawn = live.layout.shown[id].map { VehicleMotion.point(
-                        $0.hop,
-                        share: $0.f,
-                        paths: live.layout.bodies.paths
-                    ) }
+                    let own = live.own, drawn = live.layout.mark(id)?.coordinate
                     let real = way.timed(at: now - late).flatMap { way.point(at: $0) }, dot = own.place(),
                         sits = way.timed(at: now - late).flatMap { way.point(at: $0 + seat) }
                     func off(_ a: CLLocationCoordinate2D?, _ b: CLLocationCoordinate2D?) -> String {

@@ -1,13 +1,16 @@
 package app.omniroute.santiago.map
 
+import kante.v1.Trip
+import kante.v1.Vehicle
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** What was handed to the Rust map's `vehicles` channel, read back. */
 internal class VehiclePicture(val json: JSONObject) {
-    constructor(drawing: VehicleDrawing) : this(JSONObject(drawing.picture))
+    constructor(fleet: Fleet) : this(JSONObject(fleet.picture))
 
     val rows = json.optJSONArray("rows")?.let { rows -> List(rows.length(), rows::getJSONObject) }.orEmpty()
 
@@ -30,4 +33,23 @@ internal class VehiclePicture(val json: JSONObject) {
         val hits = near.filter { it.second <= withinM }.sortedBy { it.second }
         return JSONArray(hits.map { JSONObject().put("id", it.first).put("distance", 0) }).toString()
     }
+}
+
+/** What the map does with an answer of the feed, without a map. */
+internal fun Fleet.told(
+    vehicles: List<Vehicle>,
+    time: Int? = null,
+    received: Long = 1_000L,
+    selected: String? = null,
+    scope: String = "map",
+    again: Boolean = false,
+    trip: Trip? = null,
+    details: PlatformDetails? = null,
+): Fleet = apply {
+    val guest = trip?.mapVehicle()?.let { TimedVehicle(it, trip.position.t, received, trip) }
+    val want = FleetWant(46.9488, 7.4391, selected?.let { "$it|2026-12-17" } ?: trip?.key?.id, guest = guest)
+    runBlocking { take(FleetAnswer(scope, vehicles, time, received), again, want) { details } }
+        ?.let {
+            show(it, want.selected)
+        }
 }

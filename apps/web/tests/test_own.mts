@@ -20,7 +20,7 @@ import {
 } from './test-util.mts';
 
 const { OwnVehicle, tripKey } = await loadMod('own.ts', SRC_URL);
-const { VehicleLayout } = await loadMod('live.ts', SRC_URL);
+const { VehicleFleet } = await loadMod('live.ts', SRC_URL);
 const { loadRules, rulesNow } = await loadMod('rules.ts', SRC_URL);
 withRules();
 await loadRules();
@@ -117,16 +117,16 @@ test('on the ride of their journey: seconds after it leaves, and drawn where the
   assert(since! < 1012, `known at ${since}`);
   const on = o.show()!,
     v = hop('a', 1),
-    drawn = o.drawn(v, on, 5)!;
-  near((drawn.ll[0] - ZERO[0]) / (east(ZERO, 1)[0] - ZERO[0]), metres, 25, 'the middle of the tram');
-  eq(drawn.rec.nextSeq, 1);
-  eq(o.drawn(hop('b', 1), on, 5), null, 'not another one');
+    drawn = o.drawn(v, on)!,
+    fleet = new VehicleFleet();
   // (the map takes it as it is, whatever its times say, and holds it back for nobody)
-  const layout = new VehicleLayout();
-  layout.own = (v: ReturnType<typeof hop>, ms: number) => o.drawn(v, on, ms);
-  layout.step([v, hop('b', 1)], 4600, 5);
-  eq(layout.shown.get(`a|${DAY}`).ll, drawn.ll);
-  assert(layout.shown.get(`b|${DAY}`).f < 0.01, 'the other one goes by its times');
+  fleet.own = (v: ReturnType<typeof hop>) => o.drawn(v, on);
+  fleet.frame([v, hop('b', 1)], 4600, 0, { zoom: 14 });
+  const shown = fleet.shown();
+  near((shown[`a|${DAY}`].at[1] - ZERO[0]) / (east(ZERO, 1)[0] - ZERO[0]), metres, 25, 'the middle of the tram');
+  eq(drawn.rec.nextSeq, 1);
+  eq(o.drawn(hop('b', 1), on), null, 'not another one');
+  assert(shown[`b|${DAY}`].f < 0.01, 'the other one goes by its times');
 });
 test('without a journey too, from the vehicles around', () => {
   const o = own();
