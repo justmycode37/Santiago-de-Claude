@@ -18,6 +18,6 @@ pub fn unpack<T: DeserializeOwned, V: Pod>(file: &[u8]) -> Option<(T, Vec<V>, Ve
     // (copied: bytes from elsewhere need not lie on a whole number)
     let mut vertices = vec![V::zeroed(); word(4)?];
     bytemuck::cast_slice_mut(&mut vertices).copy_from_slice(corners);
-    let indices = indices.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    let indices = indices.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
     Some((bincode::deserialize(head).ok()?, vertices, indices))
 }
