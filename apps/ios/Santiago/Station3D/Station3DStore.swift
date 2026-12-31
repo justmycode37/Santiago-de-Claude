@@ -308,7 +308,6 @@ final class Station3DStore {
         guard !rides.isEmpty else { return }
         for i in rides.indices { rides[i].place(in: model) }
         showTrains()
-        overviewAgain()
         for r in rides where r.train.isTrain {
             work.append(Task {
                 guard var shown = await loading[r.id]?.value, !Task.isCancelled else { return }
