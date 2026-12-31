@@ -1,198 +1,37 @@
-// The levels of a station on the map (src/app/levels/): which there are, what is drawn of them, which vehicles are seen, which level a journey is on.
+// The levels of a station on the map (src/app/levels/): the picker's words, the list of stations, and what goes to the engine and comes from it. The rest is Rust's (crates/map/src/levels).
 //   node --experimental-test-module-mocks apps/web/tests/test_look_levels.mts
 import fs from 'node:fs';
 import path from 'node:path';
-import { boardingLevel, seaOf, sceneOf, type Scene } from '../src/app/levels/scene.ts';
 import { loadRules } from '../src/rules.ts';
 import { decodeLayout, stationFile } from '../src/station-layout-decode.ts';
-import { fieldsOf } from '../src/app/levels/field.ts';
-import { isOff, rimOf } from '../src/app/levels/rim.ts';
-import { lookAt, type Look, type Part } from '../src/app/levels/sight.ts';
-import { STRIDE, TONES } from '../src/app/levels/tones.ts';
 import { placesText } from '../../../tools/stations3d-places.mts';
-import { wordsIn } from '../src/app/levels/words.ts';
+import { nameOf, wordsIn } from '../src/app/levels/words.ts';
 import { phrases } from '../src/phrases.ts';
-import { StationRoute, type StationRouteEndpoint } from '../src/station-route.ts';
-import { Guide, walkHere, type WalkHere } from '../src/app/levels/guide.ts';
-import { near } from '../src/app/levels/near.ts';
 import { matching, type Place } from '../src/app/levels/matching.ts';
-import { ROOT, assert, deepEq, eq, finish, group, loadStation, test, withRules } from './test-util.mts';
+import { fakeMap } from './fake-map.mts';
+import {
+  ROOT,
+  assert,
+  deepEq,
+  eq,
+  fakeModule,
+  finish,
+  group,
+  loadMod,
+  nothing,
+  test,
+  testAsync,
+  withRules,
+} from './test-util.mts';
 
-// (the station router reckons with the shared rules)
 withRules();
 const rules = await loadRules();
 const DATA = path.join(import.meta.dirname, '../../../data/stations3d'),
   text = (f: string) => fs.readFileSync(path.join(DATA, f), 'utf8');
-const station = (key: string): { model: StationModel; solid: StationSolid } =>
+const solid = (key: string): StationSolid =>
   key.startsWith('rail-')
-    ? decodeLayout(rules, text(`layouts/${key.slice(5, 10)}.json`), key.slice(5))
-    : {
-        model: stationFile(rules, text(`${key}.js`), key, 'model'),
-        solid: stationFile(rules, text(`${key}.solid.js`), key, 'solid'),
-      };
-const made = new Map<string, Scene>();
-/** (the large stations a little coarser: the test is as sharp, and quicker) */
-function scene(key: string, cell = 2): Scene {
-  if (!made.has(key)) {
-    const { model, solid } = station(key);
-    made.set(key, sceneOf(model, solid, cell)!);
-  }
-  return made.get(key)!;
-}
-const field = (s: Scene, n: number) => fieldsOf(s.grid, s.masks)[n];
-/** Which floor trains stop at at this platform. */
-const platform = (s: Scene, label: string) => boardingLevel(s, 'train', label, [9000, 0], null)!;
-const list = (key: string) =>
-  scene(key)
-    .floors.map((f) => `${f.tag} ${f.name}`)
-    .reverse();
-
-group('Which levels there are');
-test('they have the numbers of the signs, and the names one looks for', () => {
-  const z = list('zurich');
-  assert(z.includes('−4 Platforms 31–34'), z.join(' | '));
-  assert(z.includes('−3 Platforms 41–44'), z.join(' | '));
-  assert(
-    z.some((n) => n.startsWith('0 Platforms 3–18')),
-    z.join(' | '),
-  );
-  deepEq(list('rail-8503016').at(-1)?.startsWith('−'), true);
-  assert(list('baden').length >= 2, list('baden').join(' | '));
-});
-test('the list of places is that of the models', () => eq(text('places.json'), placesText()));
-
-group('What is drawn');
-for (const key of ['zurich', 'bern', 'baden', 'rail-8503016'])
-  test(`${key}: every corner has a tone, every triangle its corners, every level a floor inside its outline`, () => {
-    const s = scene(key),
-      count = s.vertices.byteLength / STRIDE,
-      bytes = s.vertices;
-    let worst = 0;
-    for (let k = 0; k < count; k++) worst = Math.max(worst, bytes[k * STRIDE + 6]);
-    assert(worst < TONES.length);
-    assert(s.indices.every((i) => i < count));
-    for (const f of s.floors) {
-      assert(f.solid[1] > 0 && f.solid[1] % 3 === 0 && f.glass[1] % 3 === 0, `${f.id}`);
-      assert(f.rings.sizes.length > 0 && f.soil < f.z, `${f.id}`);
-      assert(
-        s.signs
-          .filter((x) => s.floors[x.floor] === f && x.kind === 'platform')
-          .every((x) => field(s, f.field).holds(...x.xy)),
-      ); // prettier-ignore
-    }
-    assert(s.vertices.byteLength + s.indices.byteLength + s.masks.byteLength < 24 << 20, 'not too much for a phone');
-  });
-test('the edge of a pit goes up to the land, and is made anew when the land is another', () => {
-  const s = scene('baden'),
-    f = s.floors.find((x) => x.id < 0)!,
-    r = rimOf(f, () => 3),
-    z = new Int16Array(r.vertices.slice().buffer);
-  let [low, high] = [Infinity, -Infinity];
-  for (let k = 2; k < z.length; k += 8) [low, high] = [Math.min(low, z[k] / 32), Math.max(high, z[k] / 32)];
-  assert(Math.abs(high - 3.18) < 0.1 && low < f.top, `${low}…${high}`);
-  assert(!isOff(r, () => 3.05) && isOff(r, () => 4) && !isOff(r, () => undefined));
-});
-
-group('Where it stands');
-test('its tracks lie on the land; without them its doors do; a measured street is as it is', () => {
-  const s = scene('baden'),
-    sea = seaOf(s, () => 385)!;
-  assert(sea > 375 && sea < 392, `${sea}`);
-  eq(
-    seaOf(s, () => undefined),
-    null,
-  );
-  eq(
-    seaOf(scene('rail-8503016'), () => undefined),
-    430.5,
-  );
-});
-
-group('Vehicles');
-/** The tracks as the rules have them. */
-const rails = (s: Scene) =>
-  (JSON.parse(s.sight) as { rails: { line: [number, number][]; up: number; floor: number }[] }).rails;
-const part = (p: readonly number[], z: number, isUnder = false): Part => ({
-  ...{ ax: p[0], ay: p[1], az: z, bx: p[0] + 1, by: p[1], bz: z, isUnder, isBar: false },
-});
-const SEA = 400,
-  NEW = { isMarked: false, on: 0, since: -1 },
-  HERE = { k: 1, at: [0, 0] } as const;
-const above = (s: Scene, floor: number, share = 1): Look => ({
-  ...{ scene: s, levels: [{ floor, share }], isLeaving: false, sea: SEA, eye: [0, 0, 5000] as const },
-});
-test('Löwenstrasse shows its own trains on its tracks, and those of the hall over it are gone', () => {
-  const s = scene('zurich'),
-    n = s.floors.findIndex((f) => f.id === platform(s, '31')),
-    track = rails(s).find((r) => r.floor === n)!,
-    hall = rails(s).find((r) => s.floors[r.floor].id === 0 && field(s, s.floors[n].field).holds(...r.line[0]))!;
-  const own = lookAt(above(s, n), HERE, [part(track.line[1], SEA + track.up + 1)], NEW);
-  deepEq([own.on, own.badge, own.isComing, own.parts[0].clear, own.parts[0].there], [1, 1, false, [1, 1], 1]);
-  assert(Math.abs(own.parts[0].za - SEA - track.up) < 0.01, JSON.stringify(own));
-  assert(!!hall, 'a track of the hall over it');
-  const other = lookAt(above(s, n), HERE, [part(hall.line[0], SEA + hall.up)], NEW);
-  deepEq([other.on, other.parts[0].there], [0, 0]);
-  const far = lookAt(above(s, n), HERE, [part([9000, 9000], SEA)], NEW);
-  deepEq([far.on, far.badge, far.parts[0].there, far.parts[0].za], [0, 1, 1, SEA]);
-});
-
-group('Which level a journey is on');
-test('its platforms are those of the station', () => {
-  const s = scene('zurich'),
-    l = platform(s, '41/42');
-  eq(s.survey!.levels.find((x) => x.id === l)?.number, -3);
-  eq(s.floors.find((f) => f.id === l)?.number, -3);
-  eq(boardingLevel(s, 'train', 'nobody knows it', [9000, 0], l), l);
-  eq(boardingLevel(s, 'train', 'nobody knows it', [9000, 0], null), null);
-  eq(boardingLevel(s, 'tram', '1', [9000, 0], null), 0);
-});
-const inHall = (s: Scene, p: readonly number[]) =>
-  field(s, s.floors.find((x) => x.id === 0)!.field).holds(p[0], p[1]) || Math.hypot(p[0], p[1]) < 30;
-const guide = (s: Scene) => new Guide(s.floors.map((f) => f.id));
-test('the map goes along at the stairs, back only from some way before them, and leaves what somebody chose until the next step', () => {
-  const s = scene('zurich'),
-    line = [0, 40, 60, 100].map((x) => [x, 0] as const),
-    walk = walkHere(s, [{ line, levels: [0, 0, -3, -3], levelsOf: 'zurich' }], () => true)!,
-    g = guide(s),
-    at = (metres: number, step = '1') => (g.go({ step, followed: true, walk, metres }), g.shown.level);
-  deepEq([at(10), at(44), at(47), at(41), at(33)], [0, 0, -3, -3, 0]);
-  g.choose(-1);
-  deepEq([g.shown.level, g.shown.byHand, at(50), g.shown.here], [-1, true, -1, -3]);
-  g.choose(-3);
-  eq(g.shown.byHand, false);
-  g.choose(null);
-  eq(at(50), null);
-  deepEq([at(50, '2'), g.shown.byHand], [-3, false]);
-  g.go(null);
-  deepEq([g.shown.level, g.shown.here], [null, null]);
-});
-test('a walk of our own station router has the model’s levels already; those of others are counted as on the signs', () => {
-  const s = scene('zurich'),
-    model = loadStation('zurich.js'),
-    of = (ref: string) => model.stops.find((x) => x.mode === 'train' && x.ref === ref)!;
-  for (const [from, to] of [
-    ['3', '41'],
-    ['3', '31'],
-    ['3', '21'],
-    ['43', '33'],
-  ]) {
-    const way = StationRoute.route(
-        model,
-        ...([from, to].map((ref) => ({ stop: { uic: of(ref).uic, ref } })) as [
-          StationRouteEndpoint,
-          StationRouteEndpoint,
-        ]),
-      )!,
-      line = way.points.map((p) => [p[0], p[1]] as const),
-      levels = way.points.map((p) => p[2]),
-      walk = (own: { levels: number[]; levelsOf?: string }): WalkHere => walkHere(s, [{ line, ...own }], () => true)!;
-    eq(walk({ levels, levelsOf: 'zurich' }).end, of(to).level, `${from} to ${to}`);
-    // (the same walk, as the engine tells it: by the numbers of the signs)
-    const signs = levels.map((l) => s.survey!.levels.find((x) => x.id === l)?.number ?? l);
-    eq(walk({ levels: signs }).end, of(to).level, `${from} to ${to}, by the signs`);
-    eq(walk({ levels, levelsOf: 'bern' }).end, null);
-  }
-});
+    ? decodeLayout(rules, text(`layouts/${key.slice(5, 10)}.json`), key.slice(5)).solid
+    : stationFile(rules, text(`${key}.solid.js`), key, 'solid');
 
 group('The names of the levels');
 test('no word of ours stays English, at any of the stations', () => {
@@ -207,15 +46,16 @@ test('no word of ours stays English, at any of the stations', () => {
   const english =
       /\b(underpass(es)?|overpass|footbridges?|bridge|level|hall|gallery|passages|car park|deck|terminal|pier|exit|access|side|street|cable|main|lower|upper|north|south|east|west|bus|tram|underground)\b/i,
     lost: string[] = [];
-  for (const [key] of JSON.parse(text('places.json')) as Place[]) {
-    const { model, solid } = station(key);
-    // (as coarse as can be: only its words count)
-    for (const name of new Set(sceneOf(model, solid, 8)!.floors.map((f) => f.name)))
-      for (const p of wordsIn(name)) {
-        if (typeof p !== 'string') english.test(p.name) && lost.push(`${key}: ${name}: "${p.name}" as a name`);
-        else if (/\p{L}/u.test(p))
-          for (const { l, own, put } of langs) if (!own.has(p) && put(p) === null) lost.push(`${l}: ${name}: "${p}"`);
-      }
+  for (const [key] of JSON.parse(text('places.json')) as [string][]) {
+    const { levels, offered } = solid(key);
+    // (a floor with platforms goes by their numbers)
+    for (const name of new Set(levels.filter((f) => offered.includes(f.id)).map((f) => f.name)))
+      if (!/^Platforms\b/.test(name))
+        for (const p of wordsIn(name)) {
+          if (typeof p !== 'string') english.test(p.name) && lost.push(`${key}: ${name}: "${p.name}" as a name`);
+          else if (/\p{L}/u.test(p))
+            for (const { l, own, put } of langs) if (!own.has(p) && put(p) === null) lost.push(`${l}: ${name}: "${p}"`);
+        }
   }
   deepEq(lost, []);
   const parts = (n: string) =>
@@ -243,10 +83,123 @@ test('no word of ours stays English, at any of the stations', () => {
 });
 
 group('The list of stations');
+test('the list of places is that of the models', () => eq(text('places.json'), placesText()));
+const PLACES: Place[] = (JSON.parse(text('places.json')) as [string, string, number, number][]).map(
+  ([key, name, lng, lat]) => ({ key, name, at: [lng, lat], zoom: 17 }),
+);
 test('it finds them without accents, capitals and signs', () => {
-  const all = JSON.parse(text('places.json')) as Place[],
-    names = (q: string) => matching(all, q).map((p) => p[1]);
+  const names = (q: string) => matching(PLACES, q).map((p) => p.name);
   assert(names('zurich hb').includes('Zürich HB') && names('ST GALLEN').includes('St. Gallen'));
-  deepEq([names('').length, names('nowhere at all').length], [all.length, 0]);
+  deepEq([names('').length, names('nowhere at all').length], [PLACES.length, 0]);
 });
-finish();
+
+group('With the engine');
+const FAR = { station: null, level: null, here: null, byHand: false, none: [] as string[], coming: null },
+  FLOORS = [
+    { id: 0, tag: '0', name: { kind: 'platforms', text: '3–18' } },
+    { id: -5, tag: '−4', name: { kind: 'place', text: 'Underpass' } },
+  ],
+  AT = { ...FAR, station: { key: 'zurich', name: 'Zürich HB', floors: FLOORS } };
+let state: object = FAR,
+  places: Place[] | null = null;
+const said: unknown[] = [],
+  toasts: string[] = [],
+  opened: (string | null)[] = [],
+  journey: Record<string, unknown> = { steps: [], conn: null },
+  map = fakeMap({
+    hit: (what: string) =>
+      ({
+        'levels.state': JSON.stringify(state),
+        'levels.places': places && JSON.stringify(places),
+        levels: '{"stop":"8503000","platform":"31"}',
+      })[what] ?? undefined,
+  });
+let tap: (p: object) => { open(): void } | null = () => null;
+const boards: unknown[] = [];
+Object.assign(globalThis, {
+  document: { body: { classList: { contains: () => false } } },
+  setInterval: nothing,
+});
+fakeModule('map.ts', { map });
+fakeModule('../announce.ts', { announce: (words: unknown) => said.push(words) });
+fakeModule('../toast.ts', { showToast: (t: string) => toasts.push(t) });
+fakeModule('../engine-journey.ts', { rideLegs: () => [] });
+fakeModule('follow-cam.ts', { pauseFollowCam: nothing });
+fakeModule('vehicle-follow.ts', { stopFollowing: nothing });
+fakeModule('journey-steps.ts', { modeOf: () => 'train' });
+fakeModule('state.ts', { journey, tracking: {} });
+fakeModule('tracking.ts', { aboardNow: () => false, journeyProgress: () => null });
+fakeModule('platform-store.ts', { PLATFORMS: new Map([['8503000', { edges: [{ key: '30' }, { key: '31' }] }]]) });
+fakeModule('platforms.ts', {
+  addMapTap: (fn: typeof tap) => (tap = fn),
+  openPlatform: (p: { properties: object }) => boards.push(p.properties),
+});
+fakeModule('levels/button.ts', { start: nothing, openAt: (k: string | null) => opened.push(k) });
+let loads = 0;
+fakeModule('../lazy.ts', {
+  load: async () => {
+    if (++loads < 2) throw new Error('no connection');
+    return loadMod('levels/index.ts');
+  },
+});
+const update = (channel: string) =>
+  JSON.parse((map.told.findLast(([name, to]) => name === 'update' && to === channel)?.[2] ?? 'null') as string);
+await testAsync('the picker comes at the first such station, though it takes two attempts', async () => {
+  const warn = console.warn;
+  console.warn = nothing;
+  const { start } = await loadMod('levels/places.ts');
+  start();
+  deepEq(update('levels'), { on: true });
+  const rest = async () => (map.tell('rests'), new Promise((r) => setTimeout(r, 20)));
+  await rest();
+  eq(loads, 0);
+  state = AT;
+  await rest();
+  await rest();
+  await rest();
+  eq(loads, 2);
+  console.warn = warn;
+});
+await testAsync('a level that is chosen, one that comes by the journey, and a sign', async () => {
+  const index = await loadMod('levels/index.ts');
+  index.start();
+  eq(index.levels().station.key, 'zurich');
+  for (let n = 0; n < 2; n++) {
+    index.choose(-5);
+    const { choice } = update('levels.choice') as { choice: { station: string; level: number; n: number } };
+    deepEq([choice.station, choice.level, choice.n], ['zurich', -5, n + 1], 'the same one again is another choice');
+  }
+  state = { ...AT, level: -5, byHand: true };
+  map.tell('drawn');
+  deepEq(said, [], 'one knows what one has chosen');
+  const now = performance.now();
+  performance.now = () => now + 5000;
+  Object.assign(journey, {
+    steps: [{ type: 'walk', lines: [[[8.54, 47.37]]], walks: [{ levels: [0], levelsOf: 'zurich' }] }],
+    step: 0,
+  });
+  state = { ...AT, level: 0 };
+  map.tell('drawn');
+  deepEq(said, [['Level 0', 'Platforms 3–18']]);
+  const { play } = update('levels.play') as { play: { walk: object[]; step: string; followed: boolean } };
+  deepEq(play.walk, [{ line: [[8.54, 47.37]], levels: [0], of: 'zurich' }]);
+  tap({ x: 1, y: 1 })!.open();
+  deepEq(boards, [{ id: '8503000', i: 1 }]);
+});
+await testAsync(
+  'one from the list: its levels are open once it is there; if it does not come, that is said once',
+  async () => {
+    const { goTo } = await loadMod('levels/index.ts');
+    const goes = goTo('basel');
+    places = PLACES;
+    map.tell('drawn');
+    await goes;
+    deepEq(map.view.center, PLACES.find((p) => p.key === 'basel')!.at);
+    state = { ...FAR, none: ['basel'] };
+    map.tell('drawn');
+    state = { ...FAR, none: ['basel', 'bern'] };
+    map.tell('drawn');
+    deepEq([opened, toasts], [['basel', null], ['The levels of this station could not be loaded.']]);
+  },
+);
+finish('look_levels');

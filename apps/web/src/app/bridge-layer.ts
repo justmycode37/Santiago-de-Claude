@@ -31,7 +31,6 @@ import {
   tileLng,
   tilesInBox,
 } from '../geo.ts';
-import { aim, bindCut, pixelwise, twin } from './levels/cut.ts';
 import { ROAD_CLASSES } from '../live-lines.ts';
 import {
   structureCode,
@@ -398,13 +397,12 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
   const main = args.defaultProjectionData.mainMatrix,
     lift = risen(BRIDGE_ZOOM),
     now = performance.now(),
-    p = twin(g, 'the bridges', prog, (cut) => program(g, VS, pixelwise(FS), [...UNIFORMS, ...cut])),
+    p = prog,
     u = p.u;
   g.enable(g.DEPTH_TEST);
   g.depthMask(true);
   [g.BLEND, g.CULL_FACE, g.STENCIL_TEST].forEach((cap) => g.disable(cap));
   g.useProgram(p.p);
-  bindCut(g, p);
   g.uniform3fv(u.u_wall, look.wall);
   g.uniform3fv(u.u_roof, look.roof);
   let rising = false;
@@ -418,7 +416,6 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
       g.uniformMatrix4fv(u.u_matrix, false, matrix);
       g.uniform1f(u.u_lift, lift * ease(rise));
       g.uniform3f(u.u_eye, (cx - x.ox) * x.k + cam.east, -(cy - x.oy) * x.k + cam.north, cam.up);
-      aim(g, p, mesh.origin);
       g.uniform1f(u.u_line, 0);
       g.bindVertexArray(x.vao);
       g.drawArrays(g.TRIANGLES, 0, mesh.tris);

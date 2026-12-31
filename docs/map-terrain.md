@@ -495,8 +495,7 @@ look, tilted, from zoom 15.5 and up to 1100 m from the middle of the map (less a
   copied before the lids, and the floors take their colour from the place of the land right above them.
 - **Vehicles:** `wayDown()` gives them the height of the floor as it is drawn, before the front and in the tube. Of all ways down the best
   one counts: rail for trains, road for the rest, the right direction, the nearest. The height comes in over 4 m and goes out over 12 m in the tube.
-- **With a station's levels** (docs/station-levels-web.md): the layer lies right under `levels-land`, whichever comes first. Within the
-  outline of an open level nothing dug is drawn, neither lids nor shapes (`levels/cut.ts`), and `wayDown()` says nothing there.
+- **With a station's levels:** the engine opens them ([map-engine.md](map-engine.md#levels-of-a-station)); this layer knows nothing of them.
 - **Cost:** shapes are made 2 ms at a time (`digging`). 1300 to 4900 triangles in view. Phone's size, processor slowed four times, the
   layer on and off in turns on one page (29 December 2026, a busy computer), middle value of a whole picture: Bern 23.4 and 22.5 ms, Zürich 17.9 and 17.7 ms.
   The copy for a journey's line costs about 2 ms more (1350 × 960, a Mac), only while one goes through a square in view.

@@ -63,10 +63,8 @@ export function terrainStyle(style: maplibregl.StyleSpecification) {
   ];
   tilted ? (style.terrain = { source: DEM, exaggeration: EXAGGERATION }) : delete style.terrain;
 }
-/** What the new look has dug into the ground, and the levels of a station (map13-dug.ts, levels/pit.ts): they find their own place among the others, which go by an order without them. */
-export const MODEL_LAYERS = ['levels', 'levels-land', 'levels-front', 'levels-signs'],
-  orderButModels = (own = '') =>
-    map.getLayersOrder().filter((id) => id === own || (id !== 'dug' && !MODEL_LAYERS.includes(id)));
+/** What the new look has dug into the ground (map13-dug.ts) finds its own place among the others, which go by an order without it. */
+export const orderButModels = (own = '') => map.getLayersOrder().filter((id) => id === own || id !== 'dug');
 export const overDraped = (...skip: string[]): string | undefined =>
   ((rest) => rest[rest.findLastIndex((id) => DRAPED.has(map.getLayer(id)?.type ?? '')) + 1])(
     orderButModels().filter((id) => !skip.includes(id)),

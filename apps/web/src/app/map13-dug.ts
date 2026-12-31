@@ -8,7 +8,6 @@ import { drawnLand, drawnLandVersion } from './terrain.ts';
 import { ROUTE, transitView } from './journey-map.ts';
 import { LIT, eye, lookNow, makeBuf, makeVao, mul, program, risen, type Program } from './gl-layer.ts';
 import { LAYER as HOUSES } from './overlay-depth.ts';
-import { aim, bindCut, pixelwise, twin } from './levels/cut.ts';
 import { GROUND } from './map13-ground.ts';
 import { HOUSES as SHARE, is3dWanted, level, onLevel } from './map13-pace.ts';
 import { CELL_Z, CORNER, DUG_Z, digging, type Dug, type DugCell, type Ramp } from '../dug.ts';
@@ -287,9 +286,7 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
     fading ||= t < 1;
     return rise * t;
   };
-  // (none of it where one looks into a station's level: the land stays there, and the level makes its own room in it)
-  const lid = twin(g, "the ground's lids", progs.lid, (cut) => program(g, LID_VS, pixelwise(LID_FS), [...LID, ...cut])),
-    dug = twin(g, 'what is dug', progs.dug, (cut) => program(g, DUG_VS, pixelwise(DUG_FS), [...DUG, ...cut]));
+  const { lid, dug } = progs;
   if (some.some(isCrossed)) takePicture(g);
   g.enable(g.DEPTH_TEST);
   g.disable(g.BLEND);
@@ -299,7 +296,6 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
   g.enable(g.STENCIL_TEST);
   g.stencilMask(BIT);
   g.useProgram(lid.p);
-  bindCut(g, lid);
   g.uniform3fv(lid.u.u_deep, look.wall);
   for (const far of [0, 1]) {
     g.uniform1f(lid.u.u_far, far);
@@ -311,7 +307,6 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
     for (const w of some) {
       g.uniformMatrix4fv(lid.u.u_matrix, false, w.m);
       eyeTo(lid.u.u_eye, w);
-      aim(g, lid, w.center, EQUATOR_M);
       g.uniform1f(lid.u.u_shown, shown(w));
       g.bindVertexArray(w.gpu!.vaos[0]);
       g.drawArrays(g.TRIANGLES, 0, w.gpu!.counts[0]);
@@ -321,7 +316,6 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
   g.stencilMask(0xff);
   g.depthFunc(g.LEQUAL);
   g.useProgram(dug.p);
-  bindCut(g, dug);
   g.uniform3fv(dug.u.u_wall, look.wall);
   g.uniform3fv(dug.u.u_roof, look.roof);
   g.uniform3fv(dug.u.u_tones, photo ? PHOTO : TONES[dark]);
@@ -331,7 +325,6 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
     g.uniformMatrix4fv(dug.u.u_matrix, false, w.m);
     g.uniform1f(dug.u.u_shown, shown(w));
     eyeTo(dug.u.u_eye, w);
-    aim(g, dug, w.center, EQUATOR_M);
     g.uniform1f(dug.u.u_laid, +w.crossed);
     for (const i of [1, 2]) {
       const n = w.gpu!.counts[i];

@@ -5,24 +5,13 @@ import { followCamOn } from './follow-cam.ts';
 import { tripHere } from './tracking.ts';
 import { SETTINGS } from '../settings.ts';
 import { HOUSES, is3dWanted, level, onLevel, when3dWanted } from './map13-pace.ts';
-import type { LngLat } from '../geo.ts';
 
-let open: LngLat[][] = [],
-  isLean = false,
-  said = '';
+let isLean = false;
 function tell() {
-  const all = JSON.stringify({
-    houses: SETTINGS.prefs().buildings3d && is3dWanted(),
-    much: HOUSES[level()],
-    lean: isLean,
-    open,
-  });
-  if (said !== all) map.update('scenery', (said = all));
-}
-/** Nothing stands within these rings: one looks down into a station there. */
-export function openTo(rings: LngLat[][]) {
-  open = rings;
-  tell();
+  const is3d = SETTINGS.prefs().buildings3d && is3dWanted(),
+    how = { much: HOUSES[level()], lean: isLean };
+  map.update('scenery', JSON.stringify({ houses: is3d, ...how }));
+  map.update('stations', JSON.stringify({ stations: is3d, ...how }));
 }
 /** Whether data or the battery have to last: a slow or paid connection, or one looks at the map for a whole ride. */
 function lean(): boolean {
