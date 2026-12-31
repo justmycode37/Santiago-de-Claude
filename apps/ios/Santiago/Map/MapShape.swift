@@ -30,11 +30,14 @@ struct MapShape: Identifiable, Equatable {
     var order = 0.0
     /// What a tap on it means next to others; nil: it cannot be tapped.
     var rank: MapTapRank?
+    /// The line of a lift: tilted and from near its ropes are seen instead.
+    var lift: Lift?
+    enum Lift: String, Encodable { case open, closed }
 
     static func == (a: MapShape, b: MapShape) -> Bool {
         a.id == b.id && a.stroke == b.stroke && a.width == b.width && a.fill == b.fill && a.alpha == b.alpha && a
             .dash == b.dash && a.cap == b.cap && a.zooms == b.zooms && a.band == b.band && a.order == b.order && a
-            .rank == b.rank && a.sameWay(as: b)
+            .rank == b.rank && a.lift == b.lift && a.sameWay(as: b)
     }
 
     /// The same place on the ground.
@@ -69,7 +72,7 @@ extension MapShape {
         var stroke: [Double]?, fill: [Double]?, width: [[Double]]?, dash: [Double]?
         var butt: Bool, zooms: [Double]?, order: Double
         /// What it says of a tap: the id.
-        var tap: String?
+        var tap: String?, lift: Lift?
     }
     struct Overlay: Encodable, Equatable {
         var address: String, deepest: Int, box: [Double], alpha: Double, from: Double
@@ -89,7 +92,7 @@ extension MapShape {
             stroke: ink(stroke), fill: ink(fill), width: stroke == nil ? nil : width.stops.map { [$0.zoom, $0.value] },
             dash: dash, butt: cap != .round,
             zooms: zooms == .all ? nil : [zooms.from - 0.01, zooms.to.isFinite ? zooms.to - 0.01 : 99],
-            order: height, tap: rank == nil ? nil : id
+            order: height, tap: rank == nil ? nil : id, lift: lift
         )
         switch geometry {
         case .line(let l): t.lines = [l.map(\.pair)]

@@ -143,7 +143,8 @@ final class SportMapLayer: MapLayer {
                     band: .lines,
                     zooms: from,
                     order: 20,
-                    rank: .line
+                    rank: .line,
+                    lift: closed.contains(i) ? .closed : .open
                 ))
             }
             if case .lift(sport, a.id, let i) = shown.open, a.lifts.indices.contains(i) {
