@@ -1181,6 +1181,7 @@ dependencies = [
  "kante-line",
  "kante-rules",
  "kante-tile",
+ "kante-tunnel",
  "kurbo",
  "log",
  "png",
@@ -1246,6 +1247,7 @@ dependencies = [
  "kante-share",
  "kante-sight",
  "kante-tile",
+ "kante-tunnel",
  "kante-ways",
  "lyon_tessellation",
  "regex",
@@ -1353,6 +1355,10 @@ dependencies = [
  "flate2",
  "serde",
 ]
+
+[[package]]
+name = "kante-tunnel"
+version = "0.1.0"
 
 [[package]]
 name = "kante-walk"

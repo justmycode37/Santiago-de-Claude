@@ -3,6 +3,7 @@
 use super::*;
 use crate::camera::lon_lat;
 use crate::layers::Frame;
+use kante_tunnel::{Ends, Tunnel};
 use paint::{disc, rgba, ribbon, stroke};
 
 #[derive(Default, Deserialize)]
@@ -799,11 +800,11 @@ impl Line {
         }
     }
     /// The tunnel a stretch is in, as deep as it runs under the land.
-    fn tunnel(&self, v: &View<'_>, i: usize) -> Option<tunnel::Tunnel> {
+    fn tunnel(&self, v: &View<'_>, i: usize) -> Option<Tunnel> {
         let &(first, last, mouths) = self.under.iter().find(|u| u.0 <= i && i < u.1)?;
         let along = self.km[first..=last].iter().map(|km| km * 1000.).collect();
         let ground: Vec<_> = self.points[first..=last].iter().map(|p| v.eye.known(*p)).collect();
-        tunnel::Tunnel::new(along, &ground, mouths)
+        Tunnel::new(along, &ground, Ends { mouths, ..Ends::default() })
     }
     fn paint(&self, v: &View<'_>, f: &mut Frame<'_>, alpha: f64, cut: f64, ground: Ground) {
         let z = ((v.zoom - 10.) / 7.).clamp(0., 1.);

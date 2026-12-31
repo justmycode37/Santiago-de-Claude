@@ -1,12 +1,14 @@
 //! Geometry shared by point markers, camera following, traffic probes and coaches.
 //! Hosts register each measured way once. A handle never refers to a different line.
 use crate::geo::{between, dist_km, dist_m, off_segment, offset, seg_at, xy, Line, Place};
+use crate::tunnels;
+use kante_tunnel::Track;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::VecDeque,
     f64::consts::PI,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 #[derive(Deserialize)]
@@ -19,14 +21,54 @@ pub struct Register {
     loop_m: Option<[f64; 4]>,
     /// How fast trains may go along it (`run::Known`).
     limits: Option<Arc<Vec<u8>>>,
+    /// Of one laid on a survey that knows it, for each of its places: in a tunnel (1), on a bridge (2) or neither (0) from
+    /// the place before on. Inside a mountain a survey is tens of metres off the map's tunnels.
+    levels: Option<Vec<u8>>,
 }
 #[derive(Clone)]
 pub struct Geometry {
     pub line: Arc<Line>,
     loop_m: Option<[f64; 4]>,
-    /// Of one that was laid on roads, for each of its places: in a tunnel (1) or on a bridge (2).
+    /// Where whoever laid it knows, for each of its places: in a tunnel (1) or on a bridge (2).
     pub levels: Option<Arc<[u8]>>,
     limits: Option<Arc<Vec<u8>>>,
+    /// From where to where it is in a tunnel, metres, where whoever laid it knows.
+    bored: Option<Arc<[[f64; 2]]>>,
+    /// Else by the map's tunnels, once somebody has asked: as a train's way, and as a tram's.
+    tunnels: Arc<[OnceLock<Vec<[f64; 2]>>; 2]>,
+}
+impl Geometry {
+    /// `levels`: a number for each place, where whoever laid it knows: in a tunnel (1), on a bridge (2) or neither (0).
+    /// `limits`: how fast trains may go along it (`run::Known`). None: neither is known, as off the tracks.
+    pub fn new(
+        line: Arc<Line>,
+        loop_m: Option<[f64; 4]>,
+        levels: Option<Vec<u8>>,
+        limits: Option<Arc<Vec<u8>>>,
+    ) -> Self {
+        let levels: Option<Arc<[u8]>> = levels.filter(|l| l.len() == line.cum.len()).map(Into::into);
+        let bored = levels.as_ref().map(|levels| {
+            let mut out = Vec::<[f64; 2]>::new();
+            for k in (1..levels.len()).filter(|&k| levels[k] == 1) {
+                let [from, to] = [k - 1, k].map(|k| line.cum[k] * 1000.);
+                match out.last_mut() {
+                    Some(last) if last[1] == from => last[1] = to,
+                    _ => out.push([from, to]),
+                }
+            }
+            out.into()
+        });
+        Self { line, loop_m, levels, limits, bored, tunnels: Arc::default() }
+    }
+    fn tunnels(&self, track: Option<Track>) -> &[[f64; 2]] {
+        match (&self.bored, track) {
+            (Some(known), _) => known,
+            (_, None) => &[],
+            (_, Some(track)) => {
+                self.tunnels[usize::from(track == Track::Tram)].get_or_init(|| tunnels::along(&self.line, track))
+            }
+        }
+    }
 }
 
 static LINES: Mutex<(usize, VecDeque<Geometry>)> = Mutex::new((1, VecDeque::new()));
@@ -59,21 +101,11 @@ impl Register {
         if self.raw && length <= 0.05 {
             return Value::Null;
         }
-        let (id, oldest) = Geometry::new(Arc::new(line), self.loop_m, None, self.limits).keep();
+        let (id, oldest) = Geometry::new(Arc::new(line), self.loop_m, self.levels, self.limits).keep();
         json!([id, oldest, length])
     }
 }
 impl Geometry {
-    /// `levels`: a number for each place, where some of it is in a tunnel (1) or on a bridge (2).
-    /// `limits`: how fast trains may go along it (`run::Known`). None: neither is known, as off the tracks.
-    pub fn new(
-        line: Arc<Line>,
-        loop_m: Option<[f64; 4]>,
-        levels: Option<Vec<u8>>,
-        limits: Option<Arc<Vec<u8>>>,
-    ) -> Self {
-        Self { line, loop_m, levels: levels.map(Into::into), limits }
-    }
     /// Its number, and the oldest one that still holds.
     pub fn keep(self) -> (usize, usize) {
         let mut cache = LINES.lock().unwrap();
@@ -95,6 +127,17 @@ pub fn oldest() -> usize {
 /// The line of a number, for a host that has not registered it itself: a road's.
 pub fn told(id: usize) -> Option<Geometry> {
     lookup(id).or_else(|| super::roads::line(id))
+}
+/// Where a line is in tunnels, by its number: for the heights of a host's 3D.
+#[derive(Deserialize)]
+pub struct Bored {
+    id: usize,
+    mode: i32,
+}
+impl Bored {
+    pub fn answer(&self) -> Value {
+        json!(told(self.id).map(|g| g.tunnels(Track::of(self.mode)).to_vec()))
+    }
 }
 fn lookup(id: usize) -> Option<Geometry> {
     let cache = LINES.lock().unwrap();
@@ -526,6 +569,40 @@ pub struct Body {
     joints: Vec<Place>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     trim: Vec<[f64; 2]>,
+    #[serde(skip)]
+    pub bed: Bed,
+}
+/// The lines one lies on, behind, now and next, for what is known of them at a metre of its ride.
+#[derive(Clone, Default)]
+pub struct Bed {
+    ways: [Option<Geometry>; 3],
+    ends: [f64; 2],
+    track: Option<Track>,
+}
+impl Bed {
+    /// Whether it is in a tunnel there. `at`: a piece of it, for one whose way nobody knows.
+    pub fn is_under(&self, metres: f64, at: [Place; 2]) -> bool {
+        let [behind, now, next] = &self.ways;
+        let Some(now) = now else { return self.track.is_some_and(|t| tunnels::is_along(at, t)) };
+        let (way, m) = match (behind, next) {
+            (Some(b), _) if metres < 0. => (b, self.ends[0] + metres),
+            (_, Some(n)) if metres > self.ends[1] => (n, metres - self.ends[1]),
+            _ => (now, metres),
+        };
+        way.tunnels(self.track).iter().any(|&[from, to]| from <= m && m <= to)
+    }
+}
+impl Body {
+    /// Which of its cars are in a tunnel; nothing if none is.
+    pub fn tunnel(&self) -> Vec<bool> {
+        let under = |(car, m): (&[Place; 2], &[f64; 2])| self.bed.is_under((m[0] + m[1]) / 2., *car);
+        let all: Vec<_> = self.cars.iter().zip(&self.along).map(under).collect();
+        if all.contains(&true) {
+            all
+        } else {
+            vec![]
+        }
+    }
 }
 struct Placement {
     h: Path,
@@ -556,6 +633,11 @@ impl Placement {
             return l.point(km - self.h.km());
         }
         self.h.point(km)
+    }
+    fn bed(&self, track: Option<Track>) -> Bed {
+        let ride = self.ride();
+        let ways = [self.behind.as_ref(), Some(&self.h), self.next.as_ref()].map(|l| l.map(|l| l.geo.clone()));
+        Bed { ways, ends: [ride.back, ride.length], track }
     }
     fn ride(&self) -> Ride {
         Ride {
@@ -763,6 +845,7 @@ impl Plan {
     pub fn body(&self, back: f64, ahead: f64, aside_m: f64, cut: Option<[f64; 2]>, parts: bool) -> Option<Body> {
         let half = self.len / 2.;
         let placed = self.place(back);
+        let track = Track::of(self.mode);
         let (points, ride, rear, middle, toward) = if let Some(p) = &placed {
             let rear = p.middle - half;
             let axis = p.stretch(p.middle, p.middle + 5.);
@@ -792,6 +875,7 @@ impl Plan {
             seen: [0, 0],
             joints: vec![],
             trim: vec![],
+            bed: placed.as_ref().map_or(Bed { track, ..Bed::default() }, |p| p.bed(track)),
         };
         if !parts || self.len <= 0. || self.parts.is_empty() {
             return Some(b);
