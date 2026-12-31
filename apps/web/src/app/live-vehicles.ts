@@ -681,29 +681,18 @@ function drive() {
   tunnels.begin(now, new Set(placed.map((P) => P.k)));
   railChanging = false;
   const halls = hallsInSight(map, transportSource()),
-    place = layer.round(zero),
+    stood = fleet.coaches(placed, { zero, zoom, scale: pxPerM }, v3 ? heights : null),
     away = new Map<string, boolean[]>(),
     coaches = placed.flatMap((P, i) => {
       const { v, row, make, k } = P,
         lc = lineColor(v.j),
         aside = !!focusKey && k !== focusKey;
       if (row.change != null) railChanging = true;
-      const parts = layer.coachesOf(
-        {
-          key: k,
-          make,
-          cars: P.cars,
-          at: P.at,
-          tunnel: P.tunnel,
-          heights: heights[i],
-          colour: dark ? lc.dline : lc.bg,
-          there: (aside ? 0.25 : row.stale ? 0.5 : 1) * row.strength,
-          aside,
-          tram: v.line.mode === Mode.TRAM,
-        },
-        place,
-        layer.drawnWidth(make, zoom, pxPerM),
-        tunnels.of(
+      const parts = layer.coachesOf(stood[i], {
+        colour: dark ? lc.dline : lc.bg,
+        there: (aside ? 0.25 : row.stale ? 0.5 : 1) * row.strength,
+        aside,
+        shut: tunnels.of(
           k,
           P.cars
             ? make.road || v.line.mode === Mode.TRAM
@@ -711,7 +700,7 @@ function drive() {
               : P.tunnel.map((t, j) => t || isUnder(P.cars![j], halls))
             : [false],
         ),
-      );
+      });
       const gone = lookInto?.(parts, zero!);
       if (gone) {
         away.set(k, gone);

@@ -477,6 +477,8 @@ export interface Make {
   looks?: Look[];
   facesUp?: boolean;
   hangs?: boolean;
+  /** Metres from the floor of a cabin to its rope. */
+  arm?: number;
 }
 /** Which model a part is (src/app/fleet.ts): `turned`: its rear runs ahead; `joined`: one can walk on into the next. */
 export interface Look {
@@ -485,6 +487,8 @@ export interface Look {
   width: number;
   height: number;
   joined: boolean;
+  /** What joins it to the next one: how wide, and from which height to which (m). */
+  join?: [number, number, number] | null;
 }
 export type LayoutVehicle = KanteVehicleHop & { tripId: string; serviceDate: string; line: Partial<Line>; t: number };
 const makes = new Map<string, Make>();
@@ -530,6 +534,23 @@ export interface Placed<V extends LayoutVehicle> {
   tunnel: boolean[];
   /** Where there are bridges and tunnels: what each end of a part, or the badge, is on. */
   ends: (TunnelSpot | null)[] | null;
+}
+type Metres = [number, number, number];
+/** A part of one in space (engine/rust/crates/coach): metres round the asked place, to the east, to the north and above the sea. */
+export interface StoodCoach {
+  part: number;
+  rear: Metres;
+  front: Metres;
+  width: number;
+  height: number;
+  /** As in app/model-shaders.ts. */
+  flags: number;
+  /** Its number in the list of cars; -1: a plain shape. */
+  car: number;
+  /** Metres to the next part it is joined to, 0: none. */
+  link: number;
+  /** What joins them: from this one's front, and to the next one's rear. */
+  joint?: { rear: Metres; front: Metres; width: number; height: number };
 }
 export interface FleetView<V extends LayoutVehicle = LayoutVehicle> {
   /** West, south, east, north; without it all of them are in it. */
@@ -699,6 +720,24 @@ export class VehicleFleet<V extends LayoutVehicle> {
       ];
     });
     return { placed, fastest: got?.fastest ?? 0, gone };
+  }
+  /** The parts of those that were placed last, round `zero`; `scale`: pixels a metre. `heights`: above the sea, of the rear and the front of each part that is seen, or of the mark; without them the map lies flat. */
+  coaches(
+    placed: Placed<V>[],
+    { zero, zoom, scale }: { zero: LngLat; zoom: number; scale: number },
+    heights: [number, number][][] | null,
+  ): StoodCoach[][] {
+    const rows = placed.map(({ k, row, cars }, i) => ({
+      id: k,
+      seas: heights && [
+        ...Array<null>(cars ? row.seen![0] : 0)
+          .fill(null)
+          .map(() => [null, null]),
+        ...heights[i],
+      ],
+    }));
+    const got = this.ask<({ coaches: StoodCoach[] } | null)[]>({ coaches: { zero: place(zero), zoom, scale, rows } });
+    return placed.map((_, i) => got?.[i]?.coaches ?? []);
   }
   /** Where some are, or all of them. */
   shown(keys?: string[]): Record<string, ShownVehicle> {

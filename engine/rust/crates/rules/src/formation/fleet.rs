@@ -74,6 +74,10 @@ impl Query {
                         }
                     }
                 }
+                if line.mode == 7 {
+                    let model = make.looks.first().map(|l| l.model.as_str());
+                    make.arm = Some(ARMS.iter().find(|a| Some(a.0) == model).map_or(ARM, |a| a.1))
+                }
                 json!(make)
             }
         }
@@ -106,6 +110,9 @@ struct Make {
     length: f64,
     joints: Vec<f64>,
     design: Option<&'static str>,
+    /// Metres from the floor of a cabin to its rope.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    arm: Option<f64>,
 }
 #[derive(Clone, Serialize)]
 struct Look {
@@ -117,7 +124,30 @@ struct Look {
     height: f64,
     colour: u32,
     joined: bool,
+    /// What joins it to the next one: how wide, and from which height to which (m).
+    join: Option<[f64; 3]>,
 }
+
+/// Metres from the floor of each modelled cabin to the rope in its grip or under its carriage, as
+/// `apps/ios/scripts/vehicles/models` has them; of any other one the first. (A lift in a shaft hangs on none.)
+const ARM: f64 = 6.4;
+const ARMS: &[(&str, f64)] = &[
+    ("neutral-gondola/cabin", 4.7),
+    ("neutral-cablecar/cabin", 6.2),
+    ("neutral-chair/chair", 3.4),
+    ("others-eiger/cabin", 6.),
+    ("others-gondola/red", 4.7),
+    ("others-gondola/black", 4.7),
+    ("others-gondola/silver", 4.7),
+    ("others-gondola/blue", 4.7),
+    ("others-tramway/red", 6.4),
+    ("others-tramway/blue", 6.4),
+    ("others-tramway/dragon", 6.4),
+    ("others-entlebuch/rothorn", 8.),
+    ("others-entlebuch/rossweid", 4.7),
+    ("others-entlebuch/marbachegg", 4.7),
+    ("others-gruetschalp/cabin", 7.9),
+];
 
 impl Make {
     fn new(parts: Vec<f64>, width: f64, cabs: i32, gap: f64) -> Self {
@@ -144,6 +174,7 @@ impl Make {
             length,
             joints,
             design: Some("TRAIN"),
+            arm: None,
         }
     }
     fn articulated(spans: &[f64], width: f64, cabs: i32, doors: &[f64]) -> Self {
@@ -267,6 +298,7 @@ struct Car {
     cabs: Vec<bool>,
     doors: Vec<f64>,
     tone: String,
+    join: Option<[f64; 3]>,
 }
 #[derive(Deserialize)]
 struct Cars {
@@ -335,6 +367,7 @@ impl Formation {
                 height: c.height,
                 colour: u32::from_str_radix(&c.tone, 16).unwrap_or(0xc8cacc),
                 joined: !cab(true),
+                join: c.join,
             });
             parts.push(c.length);
             width = width.max(c.width);
@@ -441,6 +474,16 @@ mod tests {
         let poly = model(json!({"operator":"Poly-Bahn Zürich","mode":6,"name":"24","category":"FUN"}));
         assert_eq!(name(&poly), "others-polybahn/car");
         assert_eq!(poly["facesUp"], true);
+        assert_eq!(poly["looks"][0]["join"].as_array().unwrap().len(), 3);
+        // Every cabin has air between its roof and its rope.
+        for (id, arm) in ARMS {
+            let car = cars["cars"].as_array().unwrap().iter().find(|c| c["id"] == *id).unwrap();
+            assert!(*arm > car["height"].as_f64().unwrap() + 0.5, "{id}")
+        }
+        let cabin = model(json!({"operator":"Nowhere Transport","mode":7,"name":"1"}));
+        assert!(ARMS.iter().any(|a| a.0 == name(&cabin) && cabin["arm"] == a.1), "{cabin}");
+        assert_eq!(ask(json!({"make":{"line":{"mode":7}}}))["arm"], ARM);
+        assert!(poly["arm"].is_null());
         for mode in 1..=10 {
             let unknown = model(json!({"operator":"Nowhere Transport","mode":mode,"name":"1"}));
             assert!(name(&unknown).starts_with("neutral-"));

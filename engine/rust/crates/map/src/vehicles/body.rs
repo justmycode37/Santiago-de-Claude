@@ -1,6 +1,7 @@
 //! All heights and widths stay in metres until the last projection. The hulls
 //! used by picking come from these same faces, even for a cut or tilted train.
 use super::*;
+use kante_coach::{climbs, Plain, Size, APART};
 
 pub(super) struct Shape<'a> {
     pub depth: f64,
@@ -35,19 +36,6 @@ fn shade(mut c: Ink, light: f32) -> Ink {
     c
 }
 
-fn width(make: &Make, view: &View, scale: f64) -> f64 {
-    let w = make.width.clamp(0.5, 12.);
-    let lane = if make.road {
-        3.3
-    } else if w >= 2.8 {
-        4.
-    } else {
-        w + 0.4
-    };
-    let minimum = 5. + ((view.camera.zoom - 15.) * 1.5).clamp(0., 3.);
-    w.max(lane.min(minimum / scale)).max(2.5 / scale)
-}
-
 impl Builder<'_, '_> {
     pub fn build(&mut self, h: &mut History, dt: f32, pending: &mut bool) -> f32 {
         let r = self.row;
@@ -77,11 +65,7 @@ impl Builder<'_, '_> {
                 joint = None;
                 continue;
             }
-            let [mut za, mut zb] = self.heights.get(i).copied().unwrap_or([self.z; 2]);
-            if m.hangs {
-                za = za.max(zb);
-                zb = za
-            }
+            let [za, zb] = m.level(self.heights.get(i).copied().unwrap_or([self.z; 2]));
             let (p, q) = (self.view.local(a, za), self.view.local(b, zb));
             let Some((mid, depth)) = self.view.project((p + q) * 0.5) else { continue };
             let scale = self.view.scale / depth;
@@ -92,20 +76,13 @@ impl Builder<'_, '_> {
             }
             let side = dir.truncate().perp().normalize().extend(0.);
             let model = m.looks.get(i);
-            let (nose, tip, high) = match r.mode {
-                3 | 10 => (0.45_f64, 0.90, 3.1),
-                2 | 4 => (1.1, 0.80, 3.4),
-                5 => (2., 0.35, 3.),
-                7 | 9 => (0.3, 0.85, 2.7),
-                _ => (2.6, 0.70, 4.1),
-            };
-            let wider = width(m, self.view, scale) / m.width.max(0.5);
-            let w = model.map_or(m.width, |l| l.width).clamp(0.5, 12.) * wider;
-            let roof = DVec3::Z * model.map_or(high, |l| l.height).clamp(0.2, 15.) * wider.min(2.);
+            let Plain { nose, tip, .. } = kante_coach::plain(r.mode);
+            let wider = m.wider(self.view.camera.zoom, scale);
+            let Size { width: w, height } = m.size(r.mode, i, wider);
+            let roof = DVec3::Z * height;
             let half = side * (w * 0.5);
             let taper = nose.min(len * 0.35) / len;
-            let rear_cab = i == start && m.cabs == 2;
-            let front_cab = i + 1 == end;
+            let [rear_cab, front_cab] = m.cab(i, [start, end]);
             let back = if rear_cab { taper } else { 0. };
             let front = if front_cab { 1. - taper } else { 1. };
             let x = p + dir * back;
@@ -126,12 +103,12 @@ impl Builder<'_, '_> {
             self.spots.push(at);
             lift = lift.max((w * scale * 0.5) as f32);
             if let Some(last) = joint {
-                if p.distance(last) < 4. {
+                if p.distance(last) < APART {
                     let h = half * 0.83;
                     self.face(&[last - h, p - h, p + h, last + h], roof * 0.8, depth, shade(ink, 0.5), true);
                 }
             }
-            joint = model.map_or(m.gap > 0., |l| l.joined).then_some(q);
+            joint = m.is_joined(i).then_some(q);
             let own = model.filter(|_| self.art);
             if own.is_some() {
                 // (many are as light as the map: a little shade sets them off)
@@ -157,8 +134,8 @@ impl Builder<'_, '_> {
             if let Some(look) = own {
                 self.face(&outline, roof, depth, [0; 4], true);
                 // (a funicular's steps are built for its slope: its front is always the upper end)
-                let climbs = (q.z - p.z).abs() > 0.05;
-                let turned = if m.faces_up && climbs { q.z < p.z } else { look.turned };
+                h.up = self.heights.get(i).map(|_| climbs([p.z, q.z], len, h.up.unwrap_or(!look.turned)));
+                let turned = m.is_turned(i, h.up.unwrap_or(!look.turned));
                 let along = dir * (0.5 + fleet::ROOM / len) * if turned { -1. } else { 1. };
                 let right = half * ((w * 0.5 + fleet::ROOM * wider) / (w * 0.5)) * if turned { -1. } else { 1. };
                 let middle = (p + q) * 0.5;

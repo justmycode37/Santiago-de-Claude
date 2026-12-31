@@ -197,13 +197,13 @@ On the land, lines follow it and shine through a hill before them; a walk goes u
 
 `rows` with `marker` are drawn as a mark at every zoom. A field that is left out has its natural value.
 
-- **Bodies** ([`body.rs`](../engine/rust/crates/map/src/vehicles/body.rs)) are in metres until they are projected. With `art` a roof is the operator's own picture, from the same `.svm` files as in 3D; until all of a train's files are there it is a plain shape in its line's colour. What is in a tunnel is paler and lies under all others.
+- **Bodies** ([`body.rs`](../engine/rust/crates/map/src/vehicles/body.rs)) are in metres until they are projected, by the sizes of [`kante-coach`](shared-logic.md#coaches-in-space). With `art` a roof is the operator's own picture, from the same `.svm` files as in 3D; until all of a train's files are there it is a plain shape in its line's colour. What is in a tunnel is paler and lies under all others.
 - **Badges** ([`signs.rs`](../engine/rust/crates/map/src/vehicles/signs.rs)) keep their place while they can. The open one always has room.
 - **Taps.** `hit("vehicles", x, y)` gives what is within 22 points, the nearest first, by the very shapes of the last frame. `hit("vehicles", -1, -1)` gives all that is drawn with its bounds, for screen readers.
 
 A new platform needs a `VehicleSource` of its own (the shared rules say where each car is), these two channels, and what it says to a screen reader.
 
-**Not here yet:** the bodies in the apps' 3D terrain. Each app's terrain renderer still draws them itself, from the rows of the shared fleet, and says so with `terrain`; the Android one draws its own badges, too.
+**Not here yet:** the bodies in the apps' 3D terrain. Each app's terrain renderer still draws them itself, from [the shared fleet's coaches](shared-logic.md#coaches-in-space), and says so with `terrain`; the Android one draws its own badges, too.
 
 ## Hosts
 
