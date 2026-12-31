@@ -132,7 +132,7 @@ impl Joints<'_> {
             && self.base.index.file.pieces[at.0].structure.is_bank() == is_bank
         {
             let d = self.drawn(at.0, f64::INFINITY);
-            let n = d.line.len();
+            let n = d.line.points.len();
             for k in 0..n {
                 let j = if at.1 == 0 { k } else { n - 1 - k };
                 let p = d.line.points[j] - DVec3::Z * d.sink;
@@ -190,7 +190,7 @@ impl Joints<'_> {
         // Metres along that, and to its right.
         let place = |q: DVec2| {
             let (mut best, mut least) = ((0., 0.), f64::INFINITY);
-            for k in 1..axis.len() {
+            for k in 1..axis.points.len() {
                 let p = axis.points[k - 1].xy();
                 let (d, l) = (axis.points[k].xy() - p, axis.along[k] - axis.along[k - 1]);
                 let u = q - p;
@@ -362,7 +362,7 @@ impl Joints<'_> {
                 let near = |a: &usize, b: &usize| {
                     line.points[*a].distance_squared(p).total_cmp(&line.points[*b].distance_squared(p))
                 };
-                let n = (0..line.len()).min_by(near).unwrap_or(0);
+                let n = (0..line.points.len()).min_by(near).unwrap_or(0);
                 if e == 1 {
                     line.length() - line.along[n]
                 } else {

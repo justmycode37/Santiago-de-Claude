@@ -53,6 +53,8 @@ const BESIDE: f64 = 40.;
 /// Metres behind a tunnel's mouth that are drawn as they are (`kante_works::tunnel`).
 const OPEN: f64 = 36.;
 
+type Heights = Vec<Option<f64>>;
+
 #[derive(Default)]
 pub(crate) struct Ways {
     /// Where the first region's part of the file begins, and where each ends; empty: there is no file.
@@ -62,7 +64,7 @@ pub(crate) struct Ways {
     /// The regions in sight, the nearest first; and those before them that are kept.
     seen: Vec<TileId>,
     /// How high the ways before the mouths of a tunnel are, in this frame.
-    mouths: RefCell<FxHashMap<(bool, usize), Vec<Option<f64>>>>,
+    mouths: RefCell<FxHashMap<(bool, usize), Heights>>,
     /// How many came.
     pub came: u32,
     /// The cableways (`Cable::id`) for which the host has a line of its own on the ground, and whether they are closed.
@@ -130,8 +132,8 @@ pub(crate) fn read(id: TileId, files: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
 impl Ways {
     pub fn take(&mut self, id: TileId, bytes: Option<&[u8]>) {
         if id == TABLE {
-            let head = bytes.filter(|b| b.len() == HEAD).unwrap_or_default().chunks_exact(4);
-            let ends = head.skip(1).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+            let head = bytes.filter(|b| b.len() == HEAD).unwrap_or_default().as_chunks().0;
+            let ends = head.iter().skip(1).map(|b| u32::from_le_bytes(*b));
             self.table = Some([HEAD as u32].into_iter().chain(ends).collect());
             return;
         }

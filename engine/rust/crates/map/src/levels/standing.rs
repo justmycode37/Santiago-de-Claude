@@ -77,7 +77,7 @@ impl Standing {
         let g = scene.grid;
         let [low, size] = [g.corner(), [g.width as f64 * g.cell, g.height as f64 * g.cell]].map(DVec2::from);
         let (vertices, indices) = (std::mem::take(&mut scene.vertices), std::mem::take(&mut scene.indices));
-        let heights = vertices.chunks_exact(16).map(|c| f64::from(i16::from_le_bytes([c[4], c[5]])) / 32.);
+        let heights = vertices.as_chunks::<16>().0.iter().map(|c| f64::from(i16::from_le_bytes([c[4], c[5]])) / 32.);
         let span = heights.fold([-2., 2.], |[a, b]: [f64; 2], z| [a.min(z), b.max(z)]);
         let (corners, triangles, lies) = planes(&scene, low, size);
         let outlines: Vec<u8> = scene.floors.iter().flat_map(|f| &scene.masks[f.field - 1]).copied().collect();

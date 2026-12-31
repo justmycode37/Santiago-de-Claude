@@ -450,7 +450,7 @@ impl Maker<'_> {
                 }
                 let b = &file.bodies[body];
                 let mut slab = base.settled(base.body_line(body), b.goes_on, b.is_funicular, [None; 2]).line;
-                if slab.len() > 1 {
+                if slab.points.len() > 1 {
                     slab.points.iter_mut().for_each(|p| p.z -= LOWER);
                     self.pavements(&ends[e], e, &slab, along);
                 }
@@ -516,7 +516,8 @@ impl Maker<'_> {
                 let far = |k: &usize| {
                     (if e == 0 { own.along[*k] } else { own.length() - own.along[*k] }) > line.length() + 0.05
                 };
-                let points: Vec<_> = (0..own.len()).filter(far).map(|k| own.points[k] - DVec3::Z * top.sink).collect();
+                let points: Vec<_> =
+                    (0..own.points.len()).filter(far).map(|k| own.points[k] - DVec3::Z * top.sink).collect();
                 let sides = vec![DVec2::splat(half); points.len()];
                 line = if e == 0 {
                     Line::new(&[line.points, points].concat(), &[line.sides, sides].concat())
@@ -578,7 +579,7 @@ impl Maker<'_> {
         let Self { corners, mut out, .. } = self;
         // (a file may have what no bridge has, as an arch between two feet at one place: nothing is drawn of what is nowhere)
         let is_there = |i: u32| corners[i as usize].p.is_finite();
-        for t in out.indices.chunks_exact_mut(3) {
+        for t in out.indices.as_chunks_mut::<3>().0 {
             if !t.iter().all(|i| is_there(*i)) {
                 t.fill(0);
             }
@@ -619,7 +620,7 @@ fn blocks(at: &[Vec3], indices: &mut [u32], run: &Run, [low, high]: [Vec3; 2]) -
     let mut out: Vec<(u32, Block)> = vec![];
     for (layer, part) in run.iter().take(2).enumerate() {
         let part = part.start as usize..part.end as usize;
-        let mut all: Vec<(u32, [u32; 3])> = (indices[part.clone()].chunks_exact(3))
+        let mut all: Vec<(u32, [u32; 3])> = (indices[part.clone()].as_chunks::<3>().0.iter())
             .map(|t| {
                 let middle = t.iter().map(|i| at[*i as usize].xy()).sum::<glam::Vec2>() / 3.;
                 let b = ((middle - low.xy()) / side).as_uvec2();
