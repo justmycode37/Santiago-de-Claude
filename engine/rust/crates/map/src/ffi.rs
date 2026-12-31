@@ -347,28 +347,6 @@ pub unsafe extern "C" fn kante_map_place(map: *mut Handle, x: f64, y: f64, lon: 
     true
 }
 
-// ---- For the hosts that do not lead the camera with `kante_map_travel` and read `kante_map_now` yet. They go with the last of them. ----
-
-/// # Safety
-/// `map` came from `kante_map_new`.
-#[no_mangle]
-pub unsafe extern "C" fn kante_map_go(map: *mut Handle, view: View, takes: f64) {
-    unsafe {
-        with(map, (), |h| {
-            let (camera, touch) = h.lead();
-            let to = view.on(camera, |z| touch.lies(z));
-            touch.pose(camera, to, takes);
-        })
-    }
-}
-/// # Safety
-/// `map` came from `kante_map_new`.
-#[no_mangle]
-pub unsafe extern "C" fn kante_map_view(map: *mut Handle) -> View {
-    let Now { lon, lat, zoom, bearing, pitch, .. } = unsafe { with(map, Now::default(), |h| h.now()) };
-    View { lon, lat, zoom, bearing, pitch }
-}
-
 // ---- What a host asks of the camera as it was after a frame, on any thread ----
 
 /// # Safety

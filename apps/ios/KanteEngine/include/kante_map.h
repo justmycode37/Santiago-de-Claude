@@ -84,9 +84,6 @@ void kante_map_pan(KanteMap *map, double dx, double dy, double takes);
 // So many steps nearer about a point; NaN: about the middle.
 void kante_map_zoom(KanteMap *map, double steps, double x, double y, double takes, double now);
 void kante_map_tilt(KanteMap *map, bool on);
-// (for a host that has not come to kante_map_travel and kante_map_now yet. `takes`: seconds, 0: at once)
-void kante_map_go(KanteMap *map, KanteMapView view, double takes);
-KanteMapView kante_map_view(KanteMap *map);
 // Reduce Motion: nothing glides. It may change at any time.
 void kante_map_calm(KanteMap *map, bool on);
 
