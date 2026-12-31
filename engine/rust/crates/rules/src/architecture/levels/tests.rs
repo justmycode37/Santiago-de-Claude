@@ -131,6 +131,22 @@ fn the_edge_of_a_pit_goes_up_to_the_land() {
     assert_eq!(high(f32::NAN), high(0.));
 }
 
+/// The map writes no names on any part of a level that is open, not in a corner that no middle of a square lies in either.
+#[test]
+fn the_squares_lie_over_all_of_the_outline() {
+    let grid = field::Grid { low: [-3., 7.], cell: 2., width: 40, height: 31 };
+    let mut bytes = vec![0; grid.width * grid.height];
+    // (a corridor of two cells along the lower side, and one cell far from it)
+    let held: Vec<usize> = (45..75).chain(85..115).chain([28 * 40 + 37]).collect();
+    held.iter().for_each(|&k| bytes[k] = 200);
+    let middle = |k: usize| [grid.low[0] + (k % 40) as f64 * 2., grid.low[1] + (k / 40) as f64 * 2.];
+    let places: Vec<Point> = held.iter().map(|&k| middle(k)).collect();
+    let squares = field::Field { grid, bytes }.squares(24.);
+    let is_under = |p: &Point, s: &Point| (0..2).all(|n| (p[n] - s[n]).abs() <= 12.);
+    assert!(places.iter().all(|p| squares.iter().any(|s| is_under(p, s))), "{squares:?}");
+    assert!(squares.iter().all(|s| places.iter().any(|p| is_under(p, s))), "{squares:?}");
+}
+
 /// Whoever changes trains looks for a number: each platform has one, and those of islands side by side do not cover each
 /// other. Nothing is said twice in one place.
 #[test]

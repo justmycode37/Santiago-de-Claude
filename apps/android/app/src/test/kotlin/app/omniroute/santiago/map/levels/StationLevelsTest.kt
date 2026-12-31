@@ -3,10 +3,13 @@ package app.omniroute.santiago.map.levels
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationFixture
+import app.omniroute.santiago.stations.StationGeometryUnavailable
 import app.omniroute.santiago.stations.StationScript
 import app.omniroute.santiago.stations.StationSolid
 import app.omniroute.santiago.stations.XY
+import app.omniroute.santiago.stations.stationWalls
 import app.omniroute.santiago.tracking.FollowState
+import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.Floor
 import kante.v1.Journey
@@ -26,6 +29,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -94,6 +98,77 @@ class StationLevelsTest {
         val signs = platforms.signs
         assertTrue(signs.any { it.isPlatform && it.text == "1" && it.stop == "8507000" })
         assertTrue(signs.any { it.kind == "sector" && it.text == "A" })
+    }
+
+    /** Of each triangle on the walls of a level, its corners in local metres. */
+    private fun wallTops(scene: LevelScene, floor: LevelFloor): List<List<XY>> {
+        val mesh = scene.mesh!!
+        val indices = mesh.indices.asIntBuffer()
+        return floor.solid
+            .map { indices[it] * LevelMesh.STRIDE }
+            .filter { mesh.vertices.get(it + 6).toInt() == TOP }
+            .map {
+                XY(
+                    mesh.vertices.getShort(it) * LevelMesh.STEP.toDouble(),
+                    mesh.vertices.getShort(it + 2) * LevelMesh.STEP.toDouble(),
+                )
+            }
+            .chunked(3)
+    }
+
+    @Test
+    fun theWallsOfTheFileStandWithTheirDoorways() {
+        val (model, solid) = fixtureModelAndSolid()
+        val scene = LevelScene.build(model, solid)!!
+        val underpass = scene.floor(-1.0)!!
+        val wall = wallTops(scene, underpass).filter { t -> t.all { abs(it.x + 6) < 0.2 } }
+        assertEquals(-30.0, wall.minOf { t -> t.minOf { it.y } }, 0.2)
+        assertEquals(30.0, wall.maxOf { t -> t.maxOf { it.y } }, 0.2)
+        // The stairs to the platform go through it at 14 m.
+        assertTrue(wall.none { t -> t.minOf { it.y } < 14.0 && t.maxOf { it.y } > 14.0 })
+        // The flat plan has it as it is in the file.
+        val lines =
+            JSONObject(underpass.plan)
+                .getJSONArray("features")
+                .objects()
+                .filter { it.getJSONObject("properties").getString("kind") == "wall" }
+                .map { it.getJSONObject("geometry").getJSONArray("coordinates").lists() }
+        assertEquals(1, lines.size)
+        for ((said, y) in lines.single().zip(listOf(-30.0, 30.0))) {
+            val (lat, lon) = model.toLatLng(XY(-6.0, y))
+            assertEquals(lon, said.getDouble(0), 1e-6)
+            assertEquals(lat, said.getDouble(1), 1e-6)
+        }
+    }
+
+    @Test
+    fun realStationsHaveTheirWallsOnEveryLevelThatHasSome() {
+        for ((key, levels) in mapOf("bern" to listOf(-2.0, -1.0, 0.0, 1.0, 2.0), "stadelhofen" to listOf(-1.0))) {
+            fun read(name: String) = File("../../../data/stations3d/$name").readText()
+            val floors = read("$key.solid.js")
+            val model = StationScript.model(read("$key.js"), key, floors)
+            val scene = LevelScene.build(model, StationScript.solid(floors, key))!!
+            val walled = stationWalls(model).filterValues { it.isNotEmpty() }.keys
+            assertEquals(key, levels, walled.sorted())
+            assertEquals(key, levels, scene.floors.filter { wallTops(scene, it).isNotEmpty() }.map { it.id })
+        }
+    }
+
+    @Test
+    fun aStationWithoutItsFloorsIsRefusedAndSaysWhy() {
+        val (_, solid) = fixtureModelAndSolid()
+        val bare = StationScript.model(StationFixture.SCRIPT)
+        val refused = assertThrows(StationGeometryUnavailable::class.java) { LevelScene.build(bare, solid) }
+        assertTrue(refused.message, refused.message!!.contains("a station without its floors"))
+        // (what goes on without an answer says it too, where there is no log)
+        val said =
+            assertThrows(IllegalStateException::class.java) {
+                LevelRules.ask(
+                    "scene",
+                    JSONObject().put("station", bare.rules.id).put("scale", JSONArray(listOf(1, 1))),
+                )
+            }
+        assertTrue(said.message, said.message!!.contains("a station without its floors"))
     }
 
     @Test
@@ -199,7 +274,7 @@ class StationLevelsTest {
         )
 
         // One on a street beside the station is not in it, however far the picture of its floors reaches.
-        val beside = model.toLatLng(XY(0.0, 50.0)).let { doubleArrayOf(it.first, it.second) }
+        val beside = model.toLatLng(XY(0.0, 58.0)).let { doubleArrayOf(it.first, it.second) }
         assertEquals(
             VehicleLevelSight.Outside,
             scene.rails.classify(-1.0, levelMinus1.z, levelMinus1.field, true, Mode.MODE_BUS, beside, 1, false),
@@ -455,6 +530,9 @@ class StationLevelsTest {
     }
 
     private companion object {
+        /** `Tone::Top` of the shared rules: what is on a wall. */
+        const val TOP = 4
+
         const val SOLID =
             """
 // Its floors, as tools/station3d_solid.py writes them.

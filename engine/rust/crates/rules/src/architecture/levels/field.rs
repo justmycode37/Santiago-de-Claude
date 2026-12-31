@@ -99,14 +99,17 @@ impl Field {
         let size = [g.width as f64 * g.cell, g.height as f64 * g.cell];
         (0..2).all(|n| p[n] >= c[n] && p[n] < c[n] + size[n]) && self.at(p) > 0.
     }
-    /// The middles of squares of this size that lie in it, as [x, y].
+    /// The middles of squares of this size that together lie over all of it, as [x, y].
     pub fn squares(&self, side: f64) -> Vec<Point> {
         let (c, g) = (self.corner(), &self.grid);
-        let count = |n: usize| (n as f64 * g.cell / side).floor() as usize;
-        (0..=count(g.height))
-            .flat_map(|j| (0..=count(g.width)).map(move |i| [c[0] + i as f64 * side, c[1] + j as f64 * side]))
-            .filter(|&p| self.holds(p))
-            .collect()
+        let across = |n: usize| ((n as f64 + 0.5) * g.cell / side) as usize;
+        let mut held: Vec<[usize; 2]> = (0..self.bytes.len())
+            .filter(|&k| self.bytes[k] > EDGE)
+            .map(|k| [across(k / g.width), across(k % g.width)])
+            .collect();
+        held.sort_unstable();
+        held.dedup();
+        held.into_iter().map(|[j, i]| add(c, [i as f64 + 0.5, j as f64 + 0.5], side)).collect()
     }
 
     /// The edge as pieces of some metre.

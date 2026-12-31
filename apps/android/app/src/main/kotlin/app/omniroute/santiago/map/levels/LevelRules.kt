@@ -1,6 +1,6 @@
 package app.omniroute.santiago.map.levels
 
-import android.util.Log
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.stations.StationGeometryUnavailable
 import app.omniroute.santiago.stations.StationViewer
 import org.json.JSONObject
@@ -17,7 +17,7 @@ internal object LevelRules {
         try {
             request(command, payload).result.takeUnless { it === JSONObject.NULL }
         } catch (e: StationGeometryUnavailable) {
-            Log.e("Levels", e.message.orEmpty())
+            Rules.report("Levels", e.message.orEmpty())
             null
         }
 }
