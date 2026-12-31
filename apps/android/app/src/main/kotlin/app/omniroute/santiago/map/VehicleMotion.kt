@@ -157,8 +157,8 @@ internal class VehicleMotion(
     internal val sourceTrip: Trip? = null,
     val receivedAt: Long = 0L,
     val details: PlatformDetails? = null,
+    val body: Body = VehicleBodies.forLine(vehicle.line),
 ) {
-    val body = VehicleBodies.forLine(vehicle.line)
     val len = 2 * (body.cars + 2)
     val label = lineLabel(vehicle.line)
     val colors = lineColors(vehicle.line, vehicle.headsign)

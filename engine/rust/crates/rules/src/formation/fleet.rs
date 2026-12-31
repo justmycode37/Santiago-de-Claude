@@ -68,6 +68,7 @@ impl Query {
                             model.rail = make.rail;
                             model.road = make.road;
                             model.hangs = make.hangs;
+                            model.design = make.design;
                             model.faces_up = line.mode == 6 && model.parts.len() == 1;
                             make = model;
                         }

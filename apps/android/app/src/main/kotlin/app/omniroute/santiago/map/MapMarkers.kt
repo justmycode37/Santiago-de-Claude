@@ -609,6 +609,7 @@ internal class MapMarkers(
                         next = fleet.take(answer, again, want) { platforms(appContext)?.details } ?: return
                         last = answer
                     }
+                    VehicleBodies.learn(appContext.assets::open)
                     for (answer in answers) take(answer, again = false)
                     if (last?.scope != now) take(known, again = true)
                     next.orEmpty() to last

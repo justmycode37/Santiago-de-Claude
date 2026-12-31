@@ -2,6 +2,7 @@ package app.omniroute.santiago.map
 
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import java.io.File
 import kante.v1.BBox
 import kante.v1.Line
 import kante.v1.LiveInfo
@@ -13,8 +14,10 @@ import kante.v1.PositionState
 import kante.v1.Trip
 import kante.v1.Vehicle
 import kotlin.math.cos
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -350,5 +353,26 @@ class FleetTest {
         assertEquals(2, fleet.at(1_000L).rows.size)
         fleet.told(some.take(1), 115, 16_000L)
         assertEquals(1, fleet.at(16_000L).rows.size)
+    }
+
+    @Test
+    fun whatIsKnownOfALineIsDrawnAsTheOperatorsOwnVehicle() {
+        val root =
+            generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "data/vehicles3d").isDirectory }
+        val polybahn = vehicle("p", Mode.MODE_FUNICULAR, "24", category = "FUN", operator = "Poly-Bahn Zürich")
+        fun look(): JSONObject? {
+            val make = Fleet().told(listOf(polybahn), 100).at(1_000L, 100.0).of("p").getJSONObject("make")
+            return make.optJSONArray("looks")?.optJSONObject(0)
+        }
+        assertNull(look())
+        try {
+            VehicleBodies.learn { File(root, "data/vehicles3d/" + it.removePrefix("vehicles/")).inputStream() }
+            val file = look()!!.getString("model").substringBefore('/')
+            assertTrue(file, File(root, "apps/ios/Santiago/Resources/Vehicles/$file.svm").isFile)
+            val picture = Fleet().told(listOf(polybahn), 100).at(1_000L, 100.0)
+            assertEquals("asset:/vehicles/", picture.json.getString("art"))
+        } finally {
+            VehicleBodies.forgetForTests()
+        }
     }
 }

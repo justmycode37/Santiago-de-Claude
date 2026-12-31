@@ -61,6 +61,29 @@ Another way to the destination begins where the follower's `onward.start` says: 
 
 All of these queries, and what is asked again after a failure, stay on the device.
 
+### The vehicles of a map
+
+Which vehicles are on a map, where each of them is and how it lies there is one [fleet](../engine/rust/crates/rules/src/vehicle_map/fleet.rs) for each map. `{"fleet": [0, "open"]}` gives its number, and every later question has that in front. What it answers with are rows for the `vehicles` channel of [the map's engine](map-engine.md#vehicles), which draws them, gives their badges room and says which one a finger means.
+
+| Ask | |
+| --- | --- |
+| `answer` | The vehicles of an answer of the local engine, by their ids and places, with what was asked for (`scope`) and both clocks. It says which are shown (`show`, 300 at most), who stays though the answer left them out (`keep`) and which it has never heard of (`new`). `null`: a later answer was here before |
+| `put` | How those go: stops, times, the ways laid with `register`, sizes (`formation`) and looks. Only once for each answer |
+| `step`, `place` or both as `frame` | The clocks, the view and what is followed; then the rows. With `pace` it also says when the next step is worth it (`wait`, ms) |
+| `own` in `step` | The vehicle the phone is in, on the way and at the share that [`own`](own-vehicle.md) says |
+| `seat` | Where a camera or a dot is that goes along with one |
+| `shown`, `spots`, `body` | Where they are without anything laid; for picking a way, for a host that finds out by itself what is in view, and for tests |
+
+Two that meet may be at different heights. A host that knows says `check`; then the answer has `checks` in place of rows, and the host asks once more with `levels`. `once` places a vehicle that is on no map, `cover` says which box to ask the local engine for, and when that is due again.
+
+For a new platform this leaves:
+
+- **Asking the local engine**, at the times `vehicle-feed` gives, and handing on the answers.
+- **Laying a way on tracks and roads**, where it has a survey of them. Without one the engine's own ways do (`raw`).
+- **Tunnels, bridges and the land** at a metre of a way, if it draws them itself, and an open station's floors.
+- **Frames**: a step when `wait` is over or its display asks, and the rows to the engine.
+- **3D bodies**, for as long as the engine draws none ([map-engine.md](map-engine.md)).
+
 ### Station files and transfers
 
 A host reads a station file as text and passes it to the `station` rule with its format: `model`, `solid`, `layout` (one station of a compact pack) or `payload` (an index script). Rust strips the script assignment without evaluating it, applies defaults, checks every index and coordinate and returns one canonical JSON record. A file that fails the check is refused as a whole. The apps only map the record to their own drawing types. In Swift these are `Codable`.
