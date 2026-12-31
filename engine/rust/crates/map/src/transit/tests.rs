@@ -798,3 +798,27 @@ fn a_host_with_a_ground_of_its_own_lays_the_same_lines() {
     let l = &laid(&t)["lines"][0];
     assert!(l["tunnels"].as_array().unwrap().len() == 1 && l["tunnels"][0][1].as_f64().unwrap() > 0.999, "{l}");
 }
+#[test]
+fn signs_of_the_host_come_with_the_zoom_and_give_way() {
+    let mut t = Transit::default();
+    let hut = json!({"id":"a/1","at":[7.44,46.948],"glyph":"fork","name":"Hut","zooms":[13.2,99],"named":14,"order":1});
+    let kiosk = json!({"id":"a/2","at":[7.44,46.948],"glyph":"bag","name":"Kiosk","zooms":[13.2,99],"named":14});
+    let trail = json!({"name":"Trail","along":[[7.43,46.948],[7.45,46.948]],"named":14});
+    update(&mut t, json!({"signs":["ski",[hut, kiosk, trail]]}));
+    assert_eq!(frame(&mut t, 13., 0.).0, 0);
+    frame(&mut t, 16., 1.);
+    // (of two in one place there is the one that comes first)
+    assert_eq!(
+        t.hits.iter().map(|h| (h.kind, &h.id[..], h.label.is_some())).collect::<Vec<_>>(),
+        [("sign", "ski/a/2", true)]
+    );
+    frame(&mut t, 13.6, 2.);
+    assert!(t.hits.iter().all(|h| h.label.is_none()));
+    // What the traveller asked for is there before it.
+    update(&mut t, json!({"search":[{"id":"x","at":[7.44,46.948],"selected":true}]}));
+    frame(&mut t, 16., 9.);
+    assert_eq!(t.hits.iter().map(|h| h.kind).collect::<Vec<_>>(), ["search"]);
+    update(&mut t, json!({"search":[]}));
+    update(&mut t, json!({"signs":["ski",[]]}));
+    assert_eq!(frame(&mut t, 16., 20.).0, 0);
+}

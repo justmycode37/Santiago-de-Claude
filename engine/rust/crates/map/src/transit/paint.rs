@@ -188,8 +188,8 @@ pub(super) enum Icon<'a> {
     Board(&'a str, &'a str),
     Level(bool, &'a str, &'a Art),
     Door,
-    /// Only a name: another mark stands there.
-    Name,
+    /// Only a name: another mark stands there, so wide from its middle.
+    Name(f64),
 }
 pub(super) struct Mark<'a> {
     p: DVec2,
@@ -273,7 +273,7 @@ impl<'a> Mark<'a> {
             }
             Icon::Level(_, s, _) => DVec2::new(text(s, 12.) / 2. + 19., 10.),
             Icon::Door => DVec2::splat(5.),
-            Icon::Name => DVec2::ZERO,
+            Icon::Name(r) => DVec2::splat(r),
         };
         Rect::new(p, h)
     }
@@ -293,7 +293,7 @@ impl<'a> Mark<'a> {
             disc(f, p, r + 5., rgba(v.accent(), 0.28));
         }
         match self.icon {
-            Icon::Name => {}
+            Icon::Name(_) => {}
             Icon::Pin(outline) => {
                 let head = p - DVec2::Y * 3.;
                 drop(f, self.p, head, 12., accent);

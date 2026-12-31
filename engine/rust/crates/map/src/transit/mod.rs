@@ -6,11 +6,13 @@ use crate::{mercator, Camera};
 use glam::DVec2;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 mod caption;
 mod paint;
 mod rails;
 mod route;
+mod signs;
 mod stops;
 mod trip;
 use caption::Tier;
@@ -93,6 +95,8 @@ enum Update {
     Search(Vec<Pin>),
     Places(Vec<Pin>),
     Events(Vec<Pin>),
+    /// Of one of the host's own sets, by its name.
+    Signs(String, Vec<signs::Sign>),
     Endpoints(Vec<Pin>),
     Route(Told),
     Words(Words),
@@ -123,6 +127,7 @@ pub struct Transit {
     search: Vec<Pin>,
     places: Vec<Pin>,
     events: Vec<Pin>,
+    signs: BTreeMap<String, Vec<signs::Sign>>,
     endpoints: Vec<Pin>,
     route: Route,
     known: Known,
@@ -240,6 +245,13 @@ impl Transit {
             Update::Search(p) => self.search = ready(p),
             Update::Places(p) => self.places = ready(p),
             Update::Events(p) => self.events = ready(p),
+            Update::Signs(set, list) => {
+                if list.is_empty() {
+                    self.signs.remove(&set);
+                } else {
+                    self.signs.insert(set, signs::ready(list));
+                }
+            }
             Update::Endpoints(p) => self.endpoints = ready(p),
             Update::Route(told) => {
                 self.is_trip = told.is_trip();
@@ -402,7 +414,9 @@ impl Transit {
             }
         }
         self.selected = chosen;
+        signs::show(&v, &self.signs, &mut scene);
         self.hits = scene.draw(pen, &mut self.sides, &self.avoid);
+        signs::write(&v, &self.signs, pen);
         animating
     }
 

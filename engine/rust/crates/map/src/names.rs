@@ -560,7 +560,7 @@ fn along(line: &[DVec2], mut far: f64) -> (DVec2, DVec2) {
 
 /// Where each letter of a name along a line has its middle, and how it is turned; `None` where the line is too short or
 /// too bent there.
-fn follow(line: &[DVec2], share: f64, block: &Block, scale: f32, eye: &Eye) -> Option<Vec<(DVec2, f64)>> {
+pub(crate) fn follow(line: &[DVec2], share: f64, block: &Block, scale: f32, eye: &Eye) -> Option<Vec<(DVec2, f64)>> {
     let scale = f64::from(scale);
     let half = f64::from(block.size[0]) * scale / 2.;
     // The piece of the line that is needed, on the screen: from the middle both ways.
