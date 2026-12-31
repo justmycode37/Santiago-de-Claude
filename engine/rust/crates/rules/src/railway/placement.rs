@@ -309,7 +309,9 @@ fn lay(
         if let Some((placed, used)) = s.placed.hops.get_mut(&name) {
             *used = turn;
             // (their handles are looked after here, so that they hold for the next one too)
-            placed.ways.iter_mut().flatten().for_each(|t| drop(t.reference()));
+            placed.ways.iter_mut().flatten().for_each(|t| {
+                t.reference();
+            });
             return Some(placed.clone());
         }
         let v = Vehicle {
@@ -326,7 +328,9 @@ fn lay(
         let out = s.vehicle(g, platforms.unwrap_or(&none), &v, turn);
         let mut ways = [(&v.behind, out.behind), (&v.way, out.way), (&v.onward, out.onward)]
             .map(|(w, laid)| Some(Track::new(&w.as_ref()?.text, [w.as_ref()?.start, w.as_ref()?.end], laid?)));
-        ways.iter_mut().flatten().for_each(|t| drop(t.reference()));
+        ways.iter_mut().flatten().for_each(|t| {
+            t.reference();
+        });
         let placed = Placed { ways, point: out.point.map(Point::geo) };
         s.placed.hops.insert(name, (placed.clone(), turn));
         Some(placed)

@@ -266,14 +266,14 @@ impl Request {
                 Value::Array(rides.into_iter().map(|r| json!(r.lay(&g, &p))).collect())
             }
             Self::Place { id, session: s, platforms: p, rows } => {
-                placement::place(&*session(s)?, &*graph(id)?, p.and_then(get).as_deref(), &rows)?
+                placement::place(&session(s)?, &graph(id)?, p.and_then(get).as_deref(), &rows)?
             }
             Self::Own { id, session: s, berths, platforms: p, rides, linked } => {
                 let berths = berths.and_then(session);
                 json!(placement::own(
-                    &*session(s)?,
+                    &session(s)?,
                     berths.as_deref(),
-                    &*graph(id)?,
+                    &graph(id)?,
                     p.and_then(get).as_deref(),
                     rides,
                     linked
