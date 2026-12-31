@@ -79,7 +79,7 @@ The shader of a solid thing asks with `if (isOut(p)) discard;` ([`world.slang`](
 
 `eye.rope(place, toward)` says where a cabin hangs that goes along there: its place on the rope to its right, the rope's height and direction, as far as the map is tilted and the ropes are there. A cabin and the journey's line of its ride ask for it. Its way on the map may be 40 metres beside the rope; with no rope there it is on the land. `eye.lanes(part)` says how high a tree may be under cabins.
 
-[`ways.rs`](../engine/rust/crates/map/src/ways.rs) has the bridges, tunnels and cableways for that, by regions of 27 km round what is in sight, from `app:map/bridges.bin`, `app:map/tunnels.bin` and `app:map/cableways.bin`. [`crates/works`](../engine/rust/crates/works/src/lib.rs) reads the first two and makes their triangles, [`crates/scenery`](../engine/rust/crates/scenery/src/cable/mod.rs) the last.
+[`ways.rs`](../engine/rust/crates/map/src/ways.rs) has the bridges, tunnels and cableways for that, by regions of 27 km round what is in sight, from `app:map/works.bin` (a part of it for each region, made by [`make-works.py`](../apps/ios/scripts/make-works.py)) and `app:map/cableways.bin`. [`crates/works`](../engine/rust/crates/works/src/lib.rs) reads the first two and makes their triangles, [`crates/scenery`](../engine/rust/crates/scenery/src/cable/mod.rs) the last.
 
 ## The camera
 
@@ -109,7 +109,6 @@ These channels are the engine's own:
 | `viewport` | `[[left, top, right, bottom], turns]`: what covers the map at its edges, and whether two fingers turn it |
 | `obstacles` | `[[lon, lat, left, top, right, bottom], …]`: where the host writes something itself |
 | `land` | whether the tilted map has heights |
-| `bridges` | the host draws the bridges in 3D over the engine's ground: their flat lines go. Only the web does; on the iPhone the ground goes with them (`hides`) |
 | `hides` | `[ground, names]`: the host's own ground covers the engine's wholly, or its own names stand |
 | `shapes.<set>` | lines, areas and dots on the ground ([below](#shapes)) |
 | `overlay` | pictures over the ground ([below](#shapes)) |
