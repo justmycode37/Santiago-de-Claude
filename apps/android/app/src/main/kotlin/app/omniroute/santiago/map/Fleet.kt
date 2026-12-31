@@ -75,7 +75,7 @@ private fun BBox.wire() = JSONArray().put(southWest.lat).put(southWest.lon).put(
  * fleet's (engine/rust/crates/rules, vehicle_map/fleet.rs). This hands it the local feed and the followed vehicle, and
  * adds what only this app has: tunnels, the floors of an open station and platform signs.
  */
-internal class Fleet {
+internal class Fleet(private val rails: RailWays = RailWays.app) {
     /** The vehicle somebody sits in, where their phone has it; null: it goes by its times, as the others do. */
     var own: ((String, VehicleMotion) -> OwnPlaced?)? = null
     /** Whether the last step drew somebody's own vehicle where their phone has it. */
@@ -191,7 +191,8 @@ internal class Fleet {
             else null
         val had = members
         val next = LinkedHashMap<String, VehicleMotion>(shown.size * 2)
-        fun put(id: String, v: Vehicle, time: Int?, received: Long, new: JSONArray, from: TimedVehicle? = null) {
+        class New(val id: String, val motion: VehicleMotion)
+        fun add(id: String, v: Vehicle, time: Int?, received: Long, new: MutableList<New>, from: TimedVehicle? = null) {
             val old =
                 had[id]?.takeIf {
                     it.vehicle == v &&
@@ -202,17 +203,24 @@ internal class Fleet {
                 }
             val motion = old ?: VehicleMotion(v, time, from?.trip, received, marks, VehicleBodies.of(v))
             next[id] = motion
-            if (old == null || id in unknown) new.put(motion.record(id))
+            if (old == null || id in unknown) new.add(New(id, motion))
         }
-        val new = JSONArray()
-        for ((id, v) in shown) put(id, v, answer.time, answer.received, new)
+        // What runs on rails is on its own track from the first moment it is seen.
+        fun records(new: List<New>): JSONArray {
+            val sent = new.mapNotNull { n -> n.motion.sent(n.id)?.let { n to it } }
+            val placed = rails.place(sent.map { it.second })
+            for ((i, one) in sent.withIndex()) one.first.motion.placed = placed?.optJSONObject(i)
+            return JSONArray(new.map { it.motion.record(it.id) })
+        }
+        val new = ArrayList<New>()
+        for ((id, v) in shown) add(id, v, answer.time, answer.received, new)
         val keep = got.getJSONArray("keep")
         for (i in 0 until keep.length()) had[keep.getString(i)]?.let { next[keep.getString(i)] = it }
-        if (new.length() > 0) put(new, answer.received)
+        if (new.isNotEmpty()) put(records(new), answer.received)
         if (guest != null && guestId != null && got.getBoolean("guest")) {
-            val one = JSONArray()
-            put(guestId, guest.vehicle, guest.time, guest.received, one, guest)
-            if (one.length() > 0) put(one, guest.received, guest.time?.takeIf { it != 0 }?.toUInt()?.toLong())
+            val one = ArrayList<New>()
+            add(guestId, guest.vehicle, guest.time, guest.received, one, guest)
+            if (one.isNotEmpty()) put(records(one), guest.received, guest.time?.takeIf { it != 0 }?.toUInt()?.toLong())
         }
         return next
     }
