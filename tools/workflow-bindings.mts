@@ -10,6 +10,7 @@ export const workflows = [
   ['feed', 'vehicle-feed', 'Feed'],
   ['map-files', 'map-files', 'MapFiles'],
   ['own', 'own', 'Own'],
+  ['roads', 'roads', 'Roads'],
 ].map(([schema, rule, name]) => ({
   schema,
   rule,
@@ -26,6 +27,7 @@ type Schema = {
   type?: string | string[];
   format?: string;
   enum?: string[];
+  const?: string;
   $ref?: string;
   $defs?: Record<string, Schema>;
   properties?: Record<string, Schema>;
@@ -218,13 +220,16 @@ export function renderWorkflow(b: Bundle, rule: string, namespace: string) {
   register(b.intent, false);
   if (b.output) register(b.output, true);
   if (b.reconciled) register(b.reconciled, true);
+  const bare = (b.intent.oneOf ?? []).flatMap((s) => (s.const ? [s.const] : (s.enum ?? [])));
   const calls = Object.entries(b.actions).map(([key, response]) => {
     const input = b.intent.oneOf?.find((s) => s.properties?.[key])?.properties?.[key];
-    if (!input) throw new Error('Missing Rust action ' + key);
+    // (one that takes nothing is a word of its own, or shares a list with others)
+    if (!input && !bare.includes(key)) throw new Error('Missing Rust action ' + key);
     const result = register(response, true);
     return { key, input, result };
   });
-  if (calls.length !== b.intent.oneOf?.length) throw new Error('Every workflow action must have a reply schema');
+  if (calls.length !== bare.length + (b.intent.oneOf ?? []).filter((s) => s.properties).length)
+    throw new Error('Every workflow action must have a reply schema');
   const models = (h: Host) =>
     Object.entries(defs)
       .map(([name, s]) => model(name, s, h, defs, outputs.has(name), inputs.has(name)))
@@ -238,7 +243,7 @@ export function renderWorkflow(b: Bundle, rule: string, namespace: string) {
     models('ts') +
     '\n' +
     (stateful
-      ? `export type Action = ${calls.map(({ key, input }) => `{ ${key}: ${type(input, 'ts')} }`).join(' | ')};
+      ? `export type Action = ${calls.map(({ key, input }) => `{ ${key}: ${input ? type(input, 'ts') : 'null'} }`).join(' | ')};
 export type Decision<A extends Action> = ${calls.map(({ key, result }) => `A extends { ${key}: unknown } ? ${type(result, 'ts')} :`).join(' ')} never;
 export const decide = <A extends Action>(ask: Rules, action: A) => ask<Decision<A>>('${rule}', { event: 'decide', action });
 export const step = (ask: Rules, input: Question) => ask<Reply>('${rule}', input);
@@ -246,7 +251,7 @@ export const step = (ask: Rules, input: Question) => ask<Reply>('${rule}', input
       : calls
           .map(
             ({ key, input, result }) =>
-              `export const ${key} = ${opaque(result) ? '<T>' : ''}(ask: Rules, input: ${type(input, 'ts')}) => ask<${opaque(result) ? 'T' : type(result, 'ts')}>('${rule}', { ${key}: input });`,
+              `export const ${key} = ${opaque(result) ? '<T>' : ''}(ask: Rules${input ? `, input: ${type(input, 'ts')}` : ''}) => ask<${opaque(result) ? 'T' : type(result, 'ts')}>('${rule}', { ${key}: ${input ? 'input' : 'null'} });`,
           )
           .join('\n') + '\n');
   const swift =
@@ -262,10 +267,10 @@ export const step = (ask: Rules, input: Question) => ask<Reply>('${rule}', input
       : '') +
     calls
       .map(({ key, input, result }) => {
-        const pair = input.minItems === 2 && input.maxItems === 2;
-        const args = `[${q(key)}: ${pair ? '[input.0, input.1]' : 'input'}]`;
+        const pair = input?.minItems === 2 && input.maxItems === 2;
+        const args = `[${q(key)}: ${!input ? 'nil as Bool?' : pair ? '[input.0, input.1]' : 'input'}]`;
         const reply = opaque(result) ? 'T' : type(optional(result) ?? result, 'swift');
-        return `    static func ${key}${opaque(result) ? '<T: Decodable>' : ''}(_ input: ${type(input, 'swift')}) -> ${reply}? { Rules.ask(.${id}, ${stateful ? `Decision(action: ${args})` : args}) }`;
+        return `    static func ${key}${opaque(result) ? '<T: Decodable>' : ''}(${input ? '_ input: ' + type(input, 'swift') : ''}) -> ${reply}? { Rules.ask(.${id}, ${stateful ? `Decision(action: ${args})` : args}) }`;
       })
       .join('\n') +
     '\n}\n';
@@ -287,14 +292,18 @@ internal object ${namespace} {
       : '') +
     calls
       .map(({ key, input, result }) => {
-        const pair = input.minItems === 2 && input.maxItems === 2;
-        const body = pair ? 'JSONArray(input.toList())' : kotlinCodec(input, 'input', true, defs);
+        const pair = input?.minItems === 2 && input.maxItems === 2;
+        const body = !input
+          ? 'JSONObject.NULL'
+          : pair
+            ? 'JSONArray(input.toList())'
+            : kotlinCodec(input, 'input', true, defs);
         const args = `JSONObject().put(${q(key)}, ${body})`;
         const wire = stateful ? `JSONObject().put("event", "decide").put("action", ${args})` : args;
         if (opaque(result))
-          return `    fun ${key}(input: ${type(input, 'kt')}): JSONObject? = Rules.ask(${ktRule}, ${wire}) as JSONObject?`;
+          return `    fun ${key}(${input ? 'input: ' + type(input, 'kt') : ''}): JSONObject? = Rules.ask(${ktRule}, ${wire}) as JSONObject?`;
         const r = optional(result) ?? result;
-        return `    fun ${key}(input: ${type(input, 'kt')}): ${type(r, 'kt')}? = Rules.ask(${ktRule}, ${wire})?.let { ${kotlinCodec(r, 'it', false, defs)} }`;
+        return `    fun ${key}(${input ? 'input: ' + type(input, 'kt') : ''}): ${type(r, 'kt')}? = Rules.ask(${ktRule}, ${wire})?.let { ${kotlinCodec(r, 'it', false, defs)} }`;
       })
       .join('\n') +
     '\n}\n';

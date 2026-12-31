@@ -79,10 +79,22 @@ Two that meet may be at different heights. A host that knows says `check`; then 
 For a new platform this leaves:
 
 - **Asking the local engine**, at the times `vehicle-feed` gives, and handing on the answers.
-- **Laying a way on tracks and roads**, where it has a survey of them. Without one the engine's own ways do (`raw`).
+- **The map's tiles** for buses, as the next section says; and laying a way on tracks, where it has a survey of them. Without one the engine's own ways do (`raw`).
 - **Tunnels, bridges and the land** at a metre of a way, if it draws them itself, and an open station's floors.
 - **Frames**: a step when `wait` is over or its display asks, and the rows to the engine.
 - **3D bodies**, for as long as the engine draws none ([map-engine.md](map-engine.md)).
+
+### Buses on their roads
+
+The local engine's way for a bus runs along the middle of a street, some metres off the one the map draws. [`roads`](../engine/rust/crates/rules/src/vehicle_map/roads.rs) lays it on the map's own road, on the right-hand lane, and knows which of its places are on a bridge or in a tunnel. Rust chooses the tiles, reads them, matches the way and smooths it. A host only brings files and gives it a thread, with the generated `RoadsWire` client:
+
+1. While buses are drawn, about once a second, it asks `tiles` with `{zoom, tilted, view, at, clock, public}` and gets the files to bring (`ask`). It answers each with `file` (base64; empty: there is no such tile) or `failed`. One marked `local` is only looked for on the device: the view tells where somebody is (`public` is false), so nothing is loaded for it.
+2. It says `roads` in `place` or `frame`. When the answer has `lay`, it asks `lay` away from its frames, until that answers `false`.
+3. `line` gives the way a row lies on, with `levels` (0 in the open, 1 in a tunnel, 2 on a bridge), for a host that draws heights itself.
+
+A bus that is not drawn yet waits for its road, 2.5 s at most. Once it is drawn its way stays as it is, so none changes its lane before somebody's eyes. Without tiles, or where no road fits, it goes along the way as it was sent.
+
+A host that reads the files in another process has a second instance of the rules there, as the web's worker does: `want`, `there`, `open`, `match` and `take` are the same steps between the two (`apps/web/src/roads.ts`).
 
 ### Station files and transfers
 

@@ -1340,6 +1340,7 @@ private fun MapWorkspace(
                     }
                 SantiagoMap(
                     state = mapState,
+                    publicView = !localOnly,
                     explorer = model.explorer,
                     selectedPlace = (panel as? Panel.Addon)?.selected ?: (panel as? Panel.Info)?.place,
                     platformStationId = (panel as? Panel.Board)?.station?.id,
@@ -1880,6 +1881,7 @@ private fun MapWorkspace(
                         },
                     onStation = { station -> model.show(station) },
                     onTrafficBounds = if (prefs.liveVehicles) { area -> terrainBounds = area } else null,
+                    publicView = !localOnly,
                     onSatelliteChange = model::selectMap,
                     onCameraChange = { point, zoom, heading ->
                         model.move(point, zoom, heading, model.tilt, animate = false)

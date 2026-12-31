@@ -2,10 +2,11 @@
 //! which hop each is on, how it glides from one answer to the next, how they keep behind each other, and when it is
 //! worth drawing them again. A host sends each vehicle once an answer and then only the time and what it has in view.
 //!
-//! What stays with the host: fetching, laying a path on the tracks and roads it has (`register`), tunnels and heights
-//! at a metre of those lines, the vehicle a phone is in, and its frames.
+//! What stays with the host: fetching, laying a path on the tracks it has (`register`), tunnels and heights at a metre of
+//! those lines, the vehicle a phone is in, and its frames. Buses are laid on the map's roads here (`roads`).
 use super::body::{look, Body, Camera, Plan, Reach, Ride, Way};
 use super::interpolate::Forecast;
+use super::roads;
 use super::traffic::{Arrangement, Item, Level, State};
 use super::visibility::{metres_outside, rank, sight, Bounds, Candidate, Delay};
 use super::{Fade, Frame, Hop, Phase, Previous, Rear, Replacement, Schedule, Source, Span};
@@ -138,7 +139,9 @@ pub struct Once {
 }
 impl Once {
     pub fn answer(self) -> Value {
-        let row = Arc::new(self.row.pin());
+        let mut row = self.row.pin();
+        row.dress(&mut roads::shared(), false);
+        let row = Arc::new(row);
         let Some(leg) = (if self.f.is_some() { row.told() } else { row.at(self.now) }) else { return Value::Null };
         let s = match self.f {
             Some(f) => Shown::put(leg, f, 0.),
@@ -294,6 +297,23 @@ impl Record {
         }
         self
     }
+    fn road(&self) -> bool {
+        matches!(self.mode, 3 | 10)
+    }
+    fn ways(&self) -> impl Iterator<Item = &Way> {
+        let onward = self.onward.as_ref().and_then(|o| o.way.as_ref());
+        [self.way.as_ref(), self.behind.as_ref(), onward].into_iter().flatten()
+    }
+    /// A bus goes over to the roads its ways are laid on, as far as they are. `note`: the others are to be laid.
+    fn dress(&mut self, roads: &mut roads::Shared, note: bool) {
+        if !self.road() {
+            return;
+        }
+        let onward = self.onward.as_mut().and_then(|o| o.way.as_mut());
+        for w in [self.way.as_mut(), self.behind.as_mut(), onward].into_iter().flatten() {
+            roads.dress(w, note)
+        }
+    }
     /// The hop of the answer; none if it has no place at all.
     fn told(self: &Arc<Self>) -> Option<Leg> {
         let ends = self.from.zip(self.to);
@@ -368,7 +388,7 @@ impl Leg {
         self.from == self.to
     }
     fn road(&self) -> bool {
-        matches!(self.of.mode, 3 | 10)
+        self.of.road()
     }
     fn ahead(&self) -> Option<&Way> {
         self.onward.as_ref()?.way.as_ref()
@@ -626,6 +646,8 @@ struct Vehicle {
     /// The record it was moved by.
     by: Option<Arc<Record>>,
     laid: Option<Laid>,
+    /// It is not drawn yet, as its road is looked for: since when, on the device's clock.
+    waits: Option<f64>,
 }
 impl Vehicle {
     fn new(id: String, heard: f64) -> Self {
@@ -641,7 +663,19 @@ impl Vehicle {
             moved: None,
             by: None,
             laid: None,
+            waits: None,
         }
+    }
+    /// Whether it is left out until its road is known, for a moment at most. (One that is drawn already goes on.)
+    fn is_waiting(&mut self, clock: f64, roads: &roads::Shared) -> bool {
+        let waits =
+            self.laid.is_none() && self.record.as_ref().is_some_and(|r| r.road() && r.ways().any(|w| roads.waits(w)));
+        if !waits {
+            self.waits = None;
+            return false;
+        }
+        let since = *self.waits.get_or_insert(clock);
+        (0. ..roads::PATIENCE).contains(&(clock - since))
     }
     fn lasts(&self, clock: f64, now: Option<f64>) -> bool {
         let old = |since: Option<f64>, now: Option<f64>| since.zip(now).is_some_and(|(s, t)| t - s >= GONE);
@@ -665,6 +699,8 @@ struct Fleet {
     /// The one a phone is in, while it is shown where that has it, and where it fades out from.
     own: Option<String>,
     fade: Option<(f64, Shown, bool)>,
+    /// The roads its buses are laid on (`roads::State::version`).
+    roads: u64,
 }
 
 #[derive(Deserialize)]
@@ -713,6 +749,8 @@ struct Picture {
     levels: Option<Vec<[Level; 2]>>,
     /// The host can tell which of two is over the other.
     check: bool,
+    /// The host brings the tiles of the map's roads: a bus that was not drawn yet waits a moment for its own.
+    roads: bool,
     /// Also what a badge lies on, for its height.
     rides: bool,
     /// The host draws the camera's frames by itself between two of these: also those near the view, and the bodies a little
@@ -885,8 +923,12 @@ impl Fleet {
     }
 
     fn put(&mut self, q: Put) {
+        let mut roads = roads::shared();
+        roads.begin();
         for r in q.rows {
-            let r = Arc::new(r.pin());
+            let mut r = r.pin();
+            r.dress(&mut roads, true);
+            let r = Arc::new(r);
             let k = self.vehicles.iter().position(|v| v.id == r.id).unwrap_or_else(|| {
                 self.vehicles.push(Vehicle::new(r.id.clone(), q.clock));
                 self.vehicles.len() - 1
@@ -907,8 +949,25 @@ impl Fleet {
         clock - v.heard >= PALE && self.own.as_ref() != Some(&v.id)
     }
 
+    /// Buses whose road has become known since the last time go on there.
+    fn dress(&mut self) {
+        let mut roads = roads::shared();
+        if self.roads == roads.version() {
+            return;
+        }
+        self.roads = roads.version();
+        for r in self.vehicles.iter_mut().filter_map(|v| v.record.as_mut()).filter(|r| r.road()) {
+            let mut new = Record::clone(r);
+            new.dress(&mut roads, false);
+            if new != **r {
+                *r = Arc::new(new)
+            }
+        }
+    }
+
     /// Moves them on; who has gone since.
     fn step(&mut self, q: &Step) -> Vec<String> {
+        self.dress();
         let mut gone = vec![];
         self.vehicles.retain(|v| {
             let lasts = v.lasts(q.clock, q.now);
@@ -956,7 +1015,9 @@ impl Fleet {
             let now = told.map_or(now, |t| now.max(t));
             let old = v.shown.take();
             let shown = if let Some(o) = q.own.as_ref().filter(|_| is_own) {
-                let leg = Arc::new(o.record.clone().pin()).told();
+                let mut record = o.record.clone().pin();
+                record.dress(&mut roads::shared(), true);
+                let leg = Arc::new(record).told();
                 self.own = Some(v.id.clone());
                 leg.map(|leg| Self::ridden(&mut self.fade, o, leg, old, now))
             } else {
@@ -998,6 +1059,15 @@ impl Fleet {
     fn place(&mut self, q: &Picture) -> Value {
         let bodies = q.zoom >= if q.ahead { 14.2 } else { BODIES };
         self.badges = !bodies;
+        let mut waiting = HashSet::new();
+        if q.roads && bodies {
+            let roads = roads::shared();
+            for (i, v) in self.vehicles.iter_mut().enumerate() {
+                if self.own.as_ref() != Some(&v.id) && v.is_waiting(q.clock, &roads) {
+                    waiting.insert(i);
+                }
+            }
+        }
         let mut in_view = vec![];
         let mut items = vec![];
         for (i, v) in self.vehicles.iter().enumerate() {
@@ -1013,7 +1083,7 @@ impl Fleet {
                 (_, Some(view)) => sight(view, s.at, q.pad + back + if bodies { s.reach(&plan) } else { 0. }),
                 _ => 2,
             };
-            if sight == 0 {
+            if sight == 0 || waiting.contains(&i) {
                 continue;
             }
             in_view.push((i, sight));
@@ -1108,6 +1178,13 @@ impl Fleet {
             }
             looks.push((i, speed, moving))
         }
+        if bodies {
+            self.drawn(looks.iter().map(|l| l.0))
+        }
+        // (they come by themselves, though nothing else moves)
+        if let Some(p) = pace.as_mut().filter(|_| !waiting.is_empty()) {
+            p.event = p.event.min(100)
+        }
         let rows: Vec<Row> = looks
             .iter()
             .filter_map(|&(i, speed, moving)| {
@@ -1141,7 +1218,28 @@ impl Fleet {
             })
             .collect();
         let wait = pace.map(|p| p.wait(!self.vehicles.is_empty()));
-        json!({"rows":rows,"fastest":fastest,"wait":wait})
+        let mut said = json!({"rows":rows,"fastest":fastest,"wait":wait});
+        if q.roads {
+            // (the host is to have ways laid on them: `lay` of the roads)
+            said["lay"] = json!(bodies && roads::shared().is_due())
+        }
+        said
+    }
+
+    /// The roads under these stay as they are from now on.
+    fn drawn(&self, some: impl Iterator<Item = usize>) {
+        let mut roads = None;
+        for l in some.filter_map(|i| self.vehicles[i].laid.as_ref()).filter(|l| l.shown.leg.road()) {
+            let Some((b, ride)) = l.body.as_ref().and_then(|b| Some((b, b.ride?))) else { continue };
+            let front = b.rear + l.shown.leg.of.make.length();
+            let under =
+                [Some(ride.now), ride.behind.filter(|_| b.rear < 0.), ride.next.filter(|_| front > ride.length)];
+            let leg = &l.shown.leg;
+            let ways = [leg.way.as_ref(), leg.behind.as_ref(), leg.ahead(), l.shown.came.as_ref()];
+            for w in ways.into_iter().flatten().filter(|w| under.contains(&Some(w.number()))) {
+                roads.get_or_insert_with(roads::shared).draw(w)
+            }
+        }
     }
 
     fn seat(&self, q: &Seat) -> Option<Seated> {
@@ -1698,5 +1796,94 @@ mod tests {
         let open = json!({"running":true,"scale":0.5,"edge":0.,"open":[47.002, 6.99, 47.01, 7.02]});
         assert_eq!(wait(50.1, here, open), 500.);
         assert!(wait(50.2, json!([47.001, 6.99, 47.02, 7.02]), resting) > 500.);
+    }
+
+    /// The one test with the roads that all maps have.
+    #[test]
+    fn a_bus_waits_for_its_road_and_then_keeps_it() {
+        let told: Value = serde_json::from_str(include_str!("../../tests/roads/laid.json")).unwrap();
+        let line = &told["ways"][0]["way"];
+        let bus = |id: &str, key: u64| {
+            let r = ask(json!({"register":{"points":line}}));
+            let way = json!({"id":r[0],"start":0,"end":1,"key":key});
+            let row = json!({"id":id,"mode":3,"from":line[0],"to":line[5],"seq":2,"dep":0,"arr":100,"way":way,
+                "make":{"parts":[12.],"gap":0.,"width":2.5}});
+            (row, r[0].clone())
+        };
+        // (a question without anything to it is sent as the generated clients send it)
+        let roads = |q: Value| {
+            let q = q.as_str().map_or(q.clone(), |name| json!({name:null}));
+            let reply: Value = serde_json::from_str(&crate::answer(&json!({"roads":q}).to_string())).unwrap();
+            reply.get("is").unwrap_or_else(|| panic!("{reply}")).clone()
+        };
+        let (at, tile) = (&line[1], &told["tile"]);
+        let near = json!([num(&at[0]) - 1e-4, num(&at[1]) - 1e-4, num(&at[0]) + 1e-4, num(&at[1]) + 1e-4]);
+        let tiles = |clock: f64| roads(json!({"tiles":{"zoom":17,"view":near,"at":at,"clock":clock,"public":true}}));
+        let see = |map: &Map, clock: f64, more: Value| {
+            let pace = json!({"running":true,"scale":0.5,"edge":0.});
+            let mut q = json!({"clock":clock,"zoom":17,"roads":true,"pace":pace});
+            q.as_object_mut().unwrap().extend(more.as_object().cloned().unwrap_or_default());
+            map.ask(json!({"place":q}))
+        };
+        let id = |placed: &Value| placed["rows"][0]["ride"]["now"].clone();
+        roads(json!("forget"));
+
+        let map = Map::new();
+        let (a, raw) = bus("a", 90_001);
+        map.put(json!([a]));
+        map.step(50., 0.);
+        assert_eq!(tiles(0.)["ask"][0]["tile"], *tile);
+        let none = see(&map, 0., json!({}));
+        assert_eq!(none["rows"], json!([]));
+        assert!(num(&none["wait"]) <= 100., "{none}");
+        assert_eq!(see(&map, 0., json!({"zoom":14}))["rows"].as_array().unwrap().len(), 1, "its badge is there");
+        assert_eq!(id(&see(&map, 0., json!({"roads":false}))), raw, "a host without tiles draws it at once");
+
+        let map = Map::new();
+        let (b, raw) = bus("b", 90_002);
+        map.put(json!([b.clone()]));
+        map.step(50., 0.);
+        assert_eq!(see(&map, 0., json!({}))["rows"], json!([]));
+        assert_eq!(roads(json!({"file":{"tile":tile,"file":told["file"]}})), true);
+        assert_eq!(roads(json!({"file":{"tile":tile,"file":told["file"]}})), false, "it is there");
+        assert_eq!(see(&map, 0.1, json!({}))["lay"], true);
+        assert_eq!(roads(json!("lay")), false);
+        map.step(50.2, 0.2);
+        let placed = see(&map, 0.2, json!({}));
+        let on = id(&placed);
+        assert!(on != raw && placed["lay"] == false, "{placed}");
+        let road = roads(json!({"line":on}));
+        assert!(road["levels"].as_array().unwrap().contains(&json!(2)), "with its bridge");
+        assert_eq!(road["points"].as_array().unwrap().len(), road["cum"].as_array().unwrap().len());
+        // The next answer has the same way: nothing changes.
+        map.put(json!([b]));
+        map.step(50.3, 0.3);
+        assert_eq!(id(&see(&map, 0.3, json!({}))), on);
+
+        // None is to be had: it goes as it was sent after a moment, and stays there when the road is known after all.
+        roads(json!("forget"));
+        tiles(10.);
+        let map = Map::new();
+        let (c, raw) = bus("c", 90_003);
+        map.put(json!([c]));
+        map.step(50., 10.);
+        assert_eq!(see(&map, 10., json!({}))["rows"], json!([]));
+        assert_eq!(see(&map, 12.4, json!({}))["rows"], json!([]));
+        assert_eq!(id(&see(&map, 12.6, json!({}))), raw);
+        assert_eq!(roads(json!({"file":{"tile":tile,"file":told["file"]}})), true);
+        roads(json!("lay"));
+        map.step(50.1, 12.7);
+        assert_eq!(id(&see(&map, 12.7, json!({}))), raw);
+        // One that failed is not waited for.
+        roads(json!("forget"));
+        tiles(20.);
+        assert_eq!(roads(json!({"failed":{"tile":tile,"clock":20}})), 20.);
+        let map = Map::new();
+        let (d, raw) = bus("d", 90_004);
+        map.put(json!([d]));
+        map.step(50., 20.);
+        assert_eq!(see(&map, 20., json!({}))["lay"], true);
+        roads(json!("lay"));
+        assert_eq!(id(&see(&map, 20.1, json!({}))), raw);
     }
 }

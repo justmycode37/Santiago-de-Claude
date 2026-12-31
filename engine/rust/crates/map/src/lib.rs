@@ -22,12 +22,13 @@ mod rule;
 mod screen;
 mod sprite;
 mod style;
-mod tile;
 mod touch;
 pub mod transit;
 pub mod vehicles;
 #[cfg(target_arch = "wasm32")]
 mod web;
+
+use kante_tile as tile;
 
 pub use build::{make, Built, What};
 pub use camera::{lon_lat, mercator, Camera, TileId};

@@ -12,6 +12,7 @@ regex = { version = "1", default-features = false, features = ["std", "unicode-c
 kante-fares.workspace = true
 kante-share.workspace = true
 kante-sight.workspace = true
+kante-tile.workspace = true
 kante-ways.workspace = true
 lyon_tessellation = "1.0.23"
 serde.workspace = true

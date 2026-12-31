@@ -63,11 +63,23 @@ internal object TerrainFleetRules {
         reducedMotion: Boolean,
         tunnels: TunnelNetwork?,
         engineNowS: Double = EngineClock.engineNow(),
+        isPublic: Boolean = false,
     ): FleetView {
         val at = coord(frame.lat(cam.targetY), frame.lon(cam.targetX))
         val scale = density * Mercator.stretch(at.lat) / cam.unitsPerDp
         val round = vehicleWindow(at, radius(cam.zoom) * 1.25)
-        return FleetView(round, cam.zoom, nowMs, engineNowS, scale.toFloat(), reducedMotion, tunnels = tunnels)
+        return FleetView(
+            round,
+            cam.zoom,
+            nowMs,
+            engineNowS,
+            scale.toFloat(),
+            reducedMotion,
+            tunnels = tunnels,
+            at = at,
+            tilted = true,
+            isPublic = isPublic,
+        )
     }
 
     fun maxVehicles(lowMemory: Boolean) = if (lowMemory) 40 else 120

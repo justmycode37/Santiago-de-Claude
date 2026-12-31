@@ -6,6 +6,7 @@ version.workspace = true
 [dependencies]
 base64 = "0.22"
 kante-line = { path = "../line" }
+kante-tile.workspace = true
 kurbo = "0.13"
 bytemuck = { version = "1", features = ["derive"] }
 bincode.workspace = true

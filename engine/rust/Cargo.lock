@@ -1171,6 +1171,7 @@ dependencies = [
  "js-sys",
  "kante-line",
  "kante-rules",
+ "kante-tile",
  "kurbo",
  "log",
  "png",
@@ -1234,6 +1235,7 @@ dependencies = [
  "kante-line",
  "kante-share",
  "kante-sight",
+ "kante-tile",
  "kante-ways",
  "lyon_tessellation",
  "regex",
@@ -1333,6 +1335,14 @@ dependencies = [
 [[package]]
 name = "kante-text"
 version = "0.1.0"
+
+[[package]]
+name = "kante-tile"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "serde",
+]
 
 [[package]]
 name = "kante-walk"

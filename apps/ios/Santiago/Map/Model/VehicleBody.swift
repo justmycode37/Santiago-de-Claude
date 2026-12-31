@@ -82,10 +82,10 @@ nonisolated final class VehicleBodies {
     struct Ride: Decodable {
         let behind: Int?, now: Int, next: Int?, length: Double, back: Double
         func resolve(_ paths: HopPaths, _ mode: Kante_V1_Mode) -> RideWay? {
-            guard let path = paths.registered[now] else { return nil }
+            guard let path = paths.path(now) else { return nil }
             return RideWay(
-                behind: behind.flatMap { paths.registered[$0] }, now: path,
-                next: next.flatMap { paths.registered[$0] }, mode: mode, length: length, back: back
+                behind: behind.flatMap(paths.path), now: path,
+                next: next.flatMap(paths.path), mode: mode, length: length, back: back
             )
         }
     }

@@ -56,6 +56,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.map.MapRoads
 import app.omniroute.santiago.map.MapTrail
 import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.VehicleBodies
@@ -154,6 +155,7 @@ internal fun TerrainScreen(
     tunnels: TunnelNetwork? = null,
     focusTripId: String? = null,
     onStation: ((Place) -> Unit)? = null,
+    publicView: Boolean = false,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -274,11 +276,13 @@ internal fun TerrainScreen(
     val latestFocus by rememberUpdatedState(focusTripId)
     val latestReduced by rememberUpdatedState(reducedMotion)
     val latestUser by rememberUpdatedState(userLocation)
+    val latestPublic by rememberUpdatedState(publicView)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(window != null, lifecycle) {
         if (window == null) return@LaunchedEffect
         val app = context.applicationContext
-        val vehicles = TerrainVehicles(Follow.own, TerrainFleetRules.maxVehicles(scene.lowMemory)) { latestUser }
+        val vehicles =
+            TerrainVehicles(Follow.own, TerrainFleetRules.maxVehicles(scene.lowMemory), MapRoads.of(app)) { latestUser }
         val beat = if (scene.lowMemory) 65L else 32L
         vehicles.start()
         try {
@@ -300,7 +304,15 @@ internal fun TerrainScreen(
                     if (vehicles.changed || now >= due || look != seen) {
                         val wait =
                             vehicles.step(
-                                TerrainFleetRules.view(look, frame, density, now, latestReduced, latestTunnels),
+                                TerrainFleetRules.view(
+                                    look,
+                                    frame,
+                                    density,
+                                    now,
+                                    latestReduced,
+                                    latestTunnels,
+                                    isPublic = latestPublic,
+                                ),
                             )
                         seen = look
                         due = if (wait < 0) Long.MAX_VALUE else now + wait

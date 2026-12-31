@@ -224,7 +224,7 @@ nonisolated final class HopPaths {
     private var handles: [EncodedPath: Int] = [:]
     /// Told of again since they were last looked through: those stay.
     private var used: Set<EncodedPath> = []
-    private(set) var registered: [Int: EncodedPath] = [:]
+    private var registered: [Int: EncodedPath] = [:]
     private static let lock = NSLock()
     nonisolated(unsafe) private static var oldest = 1
     private struct Measured: Encodable { var points: [[Double]], cum: [Double], loop: [Double]? }
@@ -242,6 +242,16 @@ nonisolated final class HopPaths {
         if registered.count > 2 * capacity { registered = Dictionary(uniqueKeysWithValues: handles.map { ($1, $0) }) }
         registered[id] = path
         return id
+    }
+
+    /// What was registered under a number, or the road a bus was laid on by the shared rules (`MapRoads`). That is a path of its own: heights and decks are asked for by where it is driven, not by the way that was sent.
+    func path(_ id: Int) -> EncodedPath? {
+        if let known = registered[id] { return known }
+        guard let road = RoadsWire.line(id) else { return nil }
+        let line = LiveLine(road.points.map(VehicleBodies.coordinate), cum: road.cum)
+        let path = EncodedPath("road \(id)", laid: line)
+        registered[id] = path
+        return path
     }
 
     func way(_ w: HopWayData?, _ mode: Kante_V1_Mode) -> VehicleBodies.Way? {

@@ -21,10 +21,13 @@ protocol VehicleSource: AnyObject {
     /// The sectors of the platform a train is coming to.
     func sectors(at edge: CLLocationCoordinate2D) -> [(letter: String, coordinate: CLLocationCoordinate2D)]
     func vehicleTapped(_ id: String)
+    /// Vehicles are drawn in this view: what lies under them may be looked for.
+    func isSeen(_ view: LiveBox, _ camera: MapCameraFrame, clock: Double)
 }
 
 extension VehicleSource {
     var stepsOthersBack: Bool { focusedVehicle != nil }
+    func isSeen(_: LiveBox, _: MapCameraFrame, clock _: Double) {}
 }
 
 /// Publishes local motion and terrain samples to the Rust map. GroundView hosts VoiceOver only.
@@ -34,7 +37,7 @@ final class VehicleLayer: MapLayer {
     private var ground: MapGround?
     private var link: CADisplayLink?
     /// Points a second: the one in the picture that goes the furthest on the screen.
-    private var drawnAt = 0.0, fastest = 0.0
+    private var drawnAt = 0.0, fastest = 0.0, seenAt = 0.0
     /// The same of the one that is followed, or that you are on: only for it every frame is drawn, not for whatever else goes by.
     private var focusedGoes = 0.0
     private var spokenOnes: [String: SpokenVehicle] = [:], spokenOrder = SpokenOrder()
@@ -218,6 +221,10 @@ final class VehicleLayer: MapLayer {
             source.layout.step(list, at: source.engineNow(), clock: start, led: led, focus: source.focusedVehicle,
                                view: LiveBox(round: camera.center, metres: reach),
                                isCalm: UIAccessibility.isReduceMotionEnabled)
+        }
+        if start - seenAt >= 1 {
+            seenAt = start
+            source.isSeen(LiveBox(round: camera.center, metres: reach / 3), camera, clock: start)
         }
         (fastest, focusedGoes) = (0, 0)
         var seen = Set<String>()

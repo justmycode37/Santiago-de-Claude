@@ -1,5 +1,6 @@
 import { rulesNow } from './rules.ts';
 import * as LiveWire from './live-wire.ts';
+import { line as roadLine } from './roads-wire.ts';
 import { enginePosition, isLive, liveArr, liveDep, passings } from './live-position.ts';
 import { clamp, cumKm, distKm, distM, pointAtKm, segAt } from './geo.ts';
 import { showLine } from './line-colors.ts';
@@ -72,37 +73,21 @@ export interface KanteRunOrWait {
   text: string;
   level: 'late' | 'tight' | 'ok';
 }
-type HopLine = {
-  pts: LngLat[];
-  cum: number[];
-  complete?: boolean;
-  drawn?: boolean;
-  version?: number;
-  tunnel?: Uint8Array | null;
-};
-type LineRefiner = (
-  pts: LngLat[],
-  path: string,
-) => { pts: LngLat[]; cum: number[]; complete: boolean; tunnel?: Uint8Array | null } | null | 'pending';
+type HopLine = { pts: LngLat[]; cum: number[]; tunnel?: ArrayLike<number> | null };
 type Tunneler = (
   pts: LngLat[],
   path: string,
 ) => { cum: ArrayLike<number>; tunnel: Uint8Array; complete: boolean } | null | 'pending';
-type WayTunnels = { cum: ArrayLike<number>; tunnel: Uint8Array; pts: ArrayLike<LngLat> };
+type WayTunnels = { cum: ArrayLike<number>; tunnel: ArrayLike<number>; pts: ArrayLike<LngLat> };
 const MAX_BBOX_KM = 120;
 const ROAD_MODES = new Set([Mode.BUS, Mode.ON_DEMAND]);
 const hopLines = new Map<string, HopLine>(),
-  refinedLines = new Map<string, HopLine>(),
   staleTunnels = new Set<string>();
 const railTunnelLines = new Map<string, (WayTunnels & { complete: boolean }) | null>();
 const laidHopLines = new WeakMap<LaidWay, HopLine>(),
   beyondHopLines = new WeakMap<LngLat[], HopLine>();
-let refiner: LineRefiner | null = null,
-  tunneler: Tunneler | null = null,
+let tunneler: Tunneler | null = null,
   stopMark: ((quay: LngLat, name: string) => LngLat | null) | null = null;
-let linesVersion = 0,
-  layUntil = Infinity,
-  layLeft = false;
 const liveInfoOf = (x: { liveInfo?: LiveInfo | null } | null | undefined): LiveInfo | null => x?.liveInfo || null;
 const clamp01 = (x: number | null | undefined) => (x && x > 0 ? Math.min(1, x) : 0),
   standingAt = (v: KanteVehicleHop) => sameCoord(v.from, v.to);
@@ -118,35 +103,25 @@ const hasMode = (v: KanteVehicleHop, s: Set<Mode>) => v.line?.mode != null && s.
 const spanOf = (w: LaidHopWay | null | undefined): [number, number] => (w?.span ? [w.span.start, w.span.end] : [0, 1]);
 const laidLineOf = (laid: LaidWay): HopLine =>
   laidHopLines.get(laid) ??
-  laidHopLines.set(laid, { pts: laid.pts, cum: laid.cum, complete: true, tunnel: laid.tunnel ?? null }).get(laid)!;
+  laidHopLines.set(laid, { pts: laid.pts, cum: laid.cum, tunnel: laid.tunnel ?? null }).get(laid)!;
 const beyondLineOf = (pts: LngLat[]): HopLine =>
-  beyondHopLines.get(pts) ?? beyondHopLines.set(pts, { pts, cum: cumKm(pts), complete: true }).get(pts)!;
+  beyondHopLines.get(pts) ?? beyondHopLines.set(pts, { pts, cum: cumKm(pts) }).get(pts)!;
 const hopWayLine = (w: LaidHopWay | null | undefined, road: boolean): HopLine | null =>
-  !w ? null : !road && w.laid && w.laid.pts.length >= 2 ? laidLineOf(w.laid) : w.path ? hopLine(w.path, road) : null;
+  !w ? null : !road && w.laid && w.laid.pts.length >= 2 ? laidLineOf(w.laid) : w.path ? hopLine(w.path) : null;
 const decodePolyline = (s: string) => decodePath(s, HOP_PRECISION);
 const putCapped = <K, V>(m: Map<K, V>, k: K, v: V, max = 3000): V => (m.size > max && m.clear(), m.set(k, v).get(k)!);
-function hopLine(s: string, refine?: boolean): HopLine | null {
-  const useRef = !!(refine && refiner),
-    cache = useRef ? refinedLines : hopLines;
-  if (cache.has(s)) return cache.get(s)!;
-  const raw = useRef && performance.now() > layUntil ? null : decodePolyline(s),
-    laid = raw && raw.length >= 2 && useRef ? refiner!(raw, s) : null;
-  if (!raw || laid === 'pending') return (layLeft = true) && hopLine(s, false);
-  return raw.length < 2
-    ? null
-    : putCapped(cache, s, {
-        pts: laid?.pts || raw,
-        cum: laid?.cum || cumKm(raw),
-        complete: laid ? laid.complete : true,
-        version: linesVersion,
-        tunnel: laid?.tunnel,
-      });
+function hopLine(s: string): HopLine | null {
+  const had = hopLines.get(s);
+  if (had) return had;
+  const pts = decodePolyline(s);
+  return pts.length < 2 ? null : putCapped(hopLines, s, { pts, cum: cumKm(pts) });
 }
 type Coordinate = [number, number];
 const place = ([x, y]: LngLat): Coordinate => [y, x];
 const geographic = ([lat, lon]: Coordinate): LngLat => [lon, lat];
 type Ride = { now: number; behind: number | null; next: number | null; length: number; back: number };
 type LineRecord = { line: HopLine; path: string };
+const vehicleRule = <T>(question: object) => rulesNow()?.<T>('vehicle-map', question);
 const handles = new WeakMap<LngLat[], number>();
 const registered = new Map<number, LineRecord>();
 let oldest = 1;
@@ -163,10 +138,9 @@ function register(line: HopLine, path = '') {
 /** A number for a path as the engine sent it, however well that is laid by now. */
 const paths = new Map<string, number>();
 let pathCount = 0;
-function measuredWay(way: LaidHopWay | null | undefined, road: boolean, body: boolean) {
+function measuredWay(way: LaidHopWay | null | undefined, road: boolean) {
   const line = hopWayLine(way, road);
   if (!way?.path || !line) return;
-  if (body) line.drawn = true;
   const id = register(line, way.path);
   if (!id) return;
   const [start, end] = spanOf(way),
@@ -207,8 +181,7 @@ export const tramStopMark = (marks: PlatformData['tramMarks'], p: LngLat, line: 
   ((m) => (m ? ([m[0] / 1e5, m[1] / 1e5] as LngLat) : null))(
     marks?.[`${Math.round(p[0] * 1e5)},${Math.round(p[1] * 1e5)}`]?.[line],
   );
-function tunnelsOf(path: string, road: boolean): WayTunnels | null {
-  if (road) return ((h) => (h?.tunnel ? { cum: h.cum, tunnel: h.tunnel, pts: h.pts } : null))(refinedLines.get(path));
+function tunnelsOf(path: string): WayTunnels | null {
   const t = tunneler ? railTunnelLines.get(path) : null;
   if (!tunneler || (t !== undefined && !staleTunnels.has(path))) return t ?? null;
   const raw = decodePolyline(path),
@@ -220,6 +193,18 @@ function tunnelsOf(path: string, road: boolean): WayTunnels | null {
     path,
     got && ((along) => ({ ...got, pts: Array.from(got.cum, (km) => pointAtKm(raw, along, km)) }))(cumKm(raw)),
   );
+}
+/** The road a bus was laid on by the shared rules, with where it is in a tunnel or on a bridge. */
+function roadOf(id: number): LineRecord | undefined {
+  const ask = rulesNow(),
+    road = ask && roadLine(ask, id);
+  if (!road) return;
+  const record = {
+    line: { pts: road.points.map(([lat, lon]): LngLat => [lon, lat]), cum: road.cum, tunnel: road.levels },
+    path: '',
+  };
+  registered.set(id, record);
+  return record;
 }
 function onRide<R>(
   ride: Ride,
@@ -234,11 +219,14 @@ function onRide<R>(
       : metres > ride.length && ride.next
         ? [ride.next, metres - ride.length]
         : [ride.now, metres];
-  const record = registered.get(id);
+  const record = registered.get(id) ?? roadOf(id);
   if (!record) return none;
   const { line, path } = record;
-  const t =
-    !road && line.tunnel ? { cum: line.cum, tunnel: line.tunnel, pts: line.pts } : path ? tunnelsOf(path, road) : null;
+  const t = line.tunnel
+    ? { cum: line.cum, tunnel: line.tunnel, pts: line.pts }
+    : path && !road
+      ? tunnelsOf(path)
+      : null;
   return t ? at(t, distance / 1000, road) : none;
 }
 const underground = (t: WayTunnels, km: number) => t.tunnel[km <= t.cum[0] ? 0 : segAt(t.cum, km)] === 1;
@@ -255,9 +243,6 @@ export const KANTE_LIVE = {
   depMeasured,
   nextCall,
   decodePolyline,
-  /** Has the roads under a bus's ways looked for, for the frame that will draw it. */
-  layRoads: (v: KanteVehicleHop) =>
-    onRoad(v) && [v.way, v.onward?.way, v.behind].forEach((w) => w?.path && hopLine(w.path, true)),
   advance(
     pos: Position | null | undefined,
     calls: StopCall[] | null | undefined,
@@ -318,37 +303,16 @@ export const KANTE_LIVE = {
     const { category, number } = showLine(line);
     return { category, number, operator: line?.operator || '', name: line?.name || '', to: to || '' };
   },
-  relayLines(budgetMs = Infinity): boolean {
-    const t0 = performance.now();
-    for (const [k, h] of refiner ? refinedLines : []) {
-      if (h.complete || h.drawn || (h.version || 0) >= linesVersion) continue;
-      if (performance.now() - t0 > budgetMs) return true;
-      const laid = refiner!(decodePolyline(k), k);
-      if (laid !== 'pending')
-        Object.assign(h, laid ? { ...laid, version: linesVersion } : { complete: true, version: linesVersion });
-    }
-    return false;
-  },
-  isLaid: (v: KanteVehicleHop): boolean =>
-    !onRoad(v) ||
-    !refiner ||
-    [v.way?.path, v.onward?.way?.path, v.behind?.path].every(
-      (p) => !p || ((h) => !!h && (h.complete || !!h.drawn || (h.version || 0) >= linesVersion))(refinedLines.get(p)),
-    ),
   glide(shown: number | null | undefined, target: number, rate: number, dt: number, jump?: number): number {
-    return rulesNow()?.<number>('vehicle-map', { glide: { shown, target, rate, dt, jump } }) ?? target;
+    return vehicleRule<number>({ glide: { shown, target, rate, dt, jump } }) ?? target;
   },
   setTramMarks: (find: ((quay: LngLat, name: string) => LngLat | null) | null) => {
     stopMark = find;
   },
-  setLineRefiner: (f: LineRefiner | null) => ((refiner = f), refinedLines.clear()),
   setTunneler: (f: Tunneler | null) => ((tunneler = f), railTunnelLines.clear(), staleTunnels.clear()),
   linesCame: () => {
-    linesVersion++;
     for (const [k, t] of railTunnelLines) t ? !t.complete && staleTunnels.add(k) : railTunnelLines.delete(k);
   },
-  layBudget: (ms: number): boolean =>
-    ((left) => (([layUntil, layLeft] = [performance.now() + ms, false]), left))(layLeft),
   vehicleLeftMeasured: (
     v:
       | (Partial<Pick<Vehicle, 'from' | 'to' | 'nextSeq'>> & { liveInfo?: LiveInfo | null; info?: LiveInfo | null })
@@ -540,6 +504,8 @@ export interface FleetView<V extends LayoutVehicle = LayoutVehicle> {
   focus?: string | null;
   /** Not yet, whether in view or not. */
   hides?: (v: V, k: string) => boolean;
+  /** The page brings the roads (roads.ts): a bus that is not drawn yet waits a moment for its own. */
+  roads?: boolean;
 }
 type Sent = { v: LayoutVehicle; make: Make; ways: string };
 /**
@@ -585,14 +551,14 @@ export class VehicleFleet<V extends LayoutVehicle> {
     this.sent = new Map([...this.sent].filter(([k]) => keys.includes(k)));
     this.ask({ keep: keys });
   }
-  private told(v: V, make: Make, body: boolean) {
+  private told(v: V, make: Make) {
     const road = onRoad(v),
       mark = (q?: Coord) => {
         const m = q && v.line.mode === Mode.TRAM && stopMark?.(ll(q), v.line.name ?? '');
         return m ? place(m) : null;
       },
       at = (q?: Coord) => q && place(ll(q)),
-      [way, behind, next] = [v.way, v.behind, v.onward?.way].map((w) => measuredWay(w, road, body)),
+      [way, behind, next] = [v.way, v.behind, v.onward?.way].map((w) => measuredWay(w, road)),
       marks = [mark(v.from), mark(v.to), mark(v.onward?.to)];
     return {
       ways: `${way?.id},${behind?.id},${next?.id},${marks}`,
@@ -624,7 +590,7 @@ export class VehicleFleet<V extends LayoutVehicle> {
       }),
     };
   }
-  /** Moves them on to `now` (the engine's clock, s); `clock`: this page's. How those in view lie, and who is gone. */
+  /** Moves them on to `now` (the engine's clock, s); `clock`: this page's. How those in view lie, who is gone, and whether ways wait to be laid on roads. */
   frame(list: V[], now: number, clock: number, view: FleetView<V>, ms = clock * 1000) {
     const by = new Map<string, V>(),
       news: object[] = [],
@@ -637,7 +603,7 @@ export class VehicleFleet<V extends LayoutVehicle> {
       if (!p) continue;
       by.set(k, v);
       const make = this.makes(v, ll(p)),
-        { ways, row } = this.told(v, make, view.zoom >= 15),
+        { ways, row } = this.told(v, make),
         had = this.sent.get(k);
       if (had?.v !== v || had.make !== make || had.ways !== ways) news.push(row());
       sent.set(k, { v, make, ways });
@@ -645,7 +611,7 @@ export class VehicleFleet<V extends LayoutVehicle> {
       const on = this.own(v, ms);
       if (on) {
         const { rec, ...how } = on;
-        own = { record: this.told(rec, make, true).row(), ...how };
+        own = { record: this.told(rec, make).row(), ...how };
       }
     }
     this.sent = sent;
@@ -654,7 +620,7 @@ export class VehicleFleet<V extends LayoutVehicle> {
       step = { now, clock, view: box, focus: view.focus, own },
       picture = { ...view, view: box, clock, sights, check: true, rides: this.depths };
     type Probe = { id: string; ride: Ride; metres: number };
-    type Answer = { checks?: Probe[][]; rows?: VehicleRow[]; fastest?: number; gone?: string[] };
+    type Answer = { checks?: Probe[][]; rows?: VehicleRow[]; fastest?: number; lay?: boolean; gone?: string[] };
     let got = this.ask<Answer>({ frame: [step, picture] });
     const gone = got?.gone ?? [];
     gone.forEach((k) => sent.delete(k));
@@ -698,7 +664,7 @@ export class VehicleFleet<V extends LayoutVehicle> {
         },
       ];
     });
-    return { placed, fastest: got?.fastest ?? 0, gone };
+    return { placed, fastest: got?.fastest ?? 0, lay: !!got?.lay, gone };
   }
   /** Where some are, or all of them. */
   shown(keys?: string[]): Record<string, ShownVehicle> {
@@ -716,7 +682,7 @@ export function repaintDue(
   { free, pxPerS, tilted }: { free: boolean; pxPerS: number; tilted: boolean },
 ): boolean {
   const repaint = { since: sinceMs / 1000, speed: pxPerS, tilted, free };
-  return rulesNow()?.<boolean>('vehicle-map', { repaint }) ?? true;
+  return vehicleRule<boolean>({ repaint }) ?? true;
 }
 export type AskedBox = { box: KanteBbox; size: number };
 /** The box to ask the engine for so that `view` is covered: the last one while that does. null: it is too large. */

@@ -19,9 +19,11 @@ pub struct Register {
     loop_m: Option<[f64; 4]>,
 }
 #[derive(Clone)]
-struct Geometry {
-    line: Arc<Line>,
+pub struct Geometry {
+    pub line: Arc<Line>,
     loop_m: Option<[f64; 4]>,
+    /// Of one that was laid on roads, for each of its places: in a tunnel (1) or on a bridge (2).
+    pub levels: Option<Arc<[u8]>>,
 }
 
 static LINES: Mutex<(usize, VecDeque<Geometry>)> = Mutex::new((1, VecDeque::new()));
@@ -54,14 +56,28 @@ impl Register {
         if self.raw && length <= 0.05 {
             return Value::Null;
         }
+        let (id, oldest) = Geometry { line: Arc::new(line), loop_m: self.loop_m, levels: None }.keep();
+        json!([id, oldest, length])
+    }
+}
+impl Geometry {
+    pub fn laid(points: Vec<Place>, cum: Vec<f64>, levels: Option<Vec<u8>>) -> Self {
+        Self { line: Arc::new(Line { points, cum }), loop_m: None, levels: levels.map(Into::into) }
+    }
+    /// Its number, and the oldest one there still is.
+    pub fn keep(self) -> (usize, usize) {
         let mut cache = LINES.lock().unwrap();
         if cache.1.len() >= 8192 {
             cache.1.pop_front();
             cache.0 += 1
         }
-        cache.1.push_back(Geometry { line: Arc::new(line), loop_m: self.loop_m });
-        json!([cache.0 + cache.1.len() - 1, cache.0, length])
+        cache.1.push_back(self);
+        (cache.0 + cache.1.len() - 1, cache.0)
     }
+}
+/// The line of a number, for a host that has not registered it itself: a road's.
+pub fn told(id: usize) -> Option<Geometry> {
+    lookup(id).or_else(|| super::roads::line(id))
 }
 fn lookup(id: usize) -> Option<Geometry> {
     let cache = LINES.lock().unwrap();
@@ -78,7 +94,7 @@ pub struct Way {
     tail: Option<usize>,
     lead: Option<usize>,
     /// The host's number for the path the engine sent, however well that is laid by now.
-    key: Option<u64>,
+    pub key: Option<u64>,
     /// Which survey it is laid on, and a number for its places. Without one it lies as it was sent.
     laid: Option<[f64; 2]>,
     /// What beside the line it is driven on, at its two ends.
@@ -98,7 +114,15 @@ impl Way {
         self.pins = [Some(self.id), self.tail, self.lead].map(|id| id.and_then(lookup));
         self
     }
-    fn geometry(&self) -> Option<Geometry> {
+    pub fn number(&self) -> usize {
+        self.id
+    }
+    /// The same way on another line, by its number.
+    pub fn put_on(&mut self, id: usize, line: Geometry) {
+        self.id = id;
+        self.pins[0] = Some(line)
+    }
+    pub fn geometry(&self) -> Option<Geometry> {
         self.pins[0].clone().or_else(|| lookup(self.id))
     }
     fn path(&self) -> Option<Path> {
@@ -431,10 +455,10 @@ pub struct Request {
 }
 #[derive(Serialize, Clone, Copy)]
 pub struct Ride {
-    behind: Option<usize>,
-    now: usize,
-    next: Option<usize>,
-    length: f64,
+    pub behind: Option<usize>,
+    pub now: usize,
+    pub next: Option<usize>,
+    pub length: f64,
     back: f64,
 }
 #[derive(Clone, Serialize)]

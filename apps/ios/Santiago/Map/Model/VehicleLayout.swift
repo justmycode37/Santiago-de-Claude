@@ -122,6 +122,8 @@ nonisolated final class VehicleLayout {
     }
     /// These are on the map whether an answer has them or not.
     var held: Set<String> = []
+    /// Somebody brings the map's roads (`MapRoads`): a bus that is not drawn yet waits a moment for its own, and this is called when there are ways to lay on them.
+    var waysWait: (() -> Void)?
 
     init(bodies: VehicleBodies = VehicleBodies()) {
         self.bodies = bodies
@@ -316,6 +318,7 @@ nonisolated final class VehicleLayout {
     private struct Picture: Encodable {
         var clock: Double, zoom: Double, sights: [String: Int] = [:], decks: [String: [[Double]]] = [:]
         var levels: [[Level]]? = nil, check = false, slack = 0.0, focus: String? = nil, only: [String]? = nil
+        var roads = false
     }
     private struct Probe: Decodable {
         var id: String, ride: VehicleBodies.Ride?, at: [Double], toward: [Double], metres: Double
@@ -334,7 +337,7 @@ nonisolated final class VehicleLayout {
             seen = try c.decodeIfPresent([Int].self, forKey: .seen)
         }
     }
-    private struct Answer: Decodable { var checks: [[Probe]]?, rows: [Row]? }
+    private struct Answer: Decodable { var checks: [[Probe]]?, rows: [Row]?, lay: Bool? }
     /// Zooms on either side of the one from which they are drawn true to size.
     private static let badges = VehicleLook.minZoom, near = VehicleLook.bodyZoom
 
@@ -410,7 +413,8 @@ nonisolated final class VehicleLayout {
             zoom: drawsBodies ? Self.near : Self.badges,
             check: true,
             slack: slack,
-            focus: exact
+            focus: exact,
+            roads: waysWait != nil
         )
         for (id, s) in spots {
             let at = VehicleBodies.coordinate(s)
@@ -422,6 +426,7 @@ nonisolated final class VehicleLayout {
             picture.levels = checks.map { $0.map { p in level(p, of[p.id]) } }
             said = ask(["place": picture])
         }
+        if said?.lay == true { waysWait?() }
         let near = pulls.filter { picture.sights[$0.key] == Seen.near.rawValue }
         var next: [String: Pull] = near.mapValues { was in
             var p = was

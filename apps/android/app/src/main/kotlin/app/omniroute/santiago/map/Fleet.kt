@@ -66,6 +66,11 @@ internal class FleetView(
     val open: BBox? = null,
     val tunnels: TunnelNetwork? = null,
     val levels: ActiveLevelFilter? = null,
+    /** The middle of the view; null: that of [bounds]. */
+    val at: Coord? = null,
+    val tilted: Boolean = false,
+    /** The view tells nothing of where somebody is: files of the map may be loaded for it. */
+    val isPublic: Boolean = false,
 )
 
 private fun BBox.wire() = JSONArray().put(southWest.lat).put(southWest.lon).put(northEast.lat).put(northEast.lon)
@@ -74,8 +79,10 @@ private fun BBox.wire() = JSONArray().put(southWest.lat).put(southWest.lon).put(
  * The vehicles of a map. Who is on it, where each is, how they lie and when they are worth another step are the shared
  * fleet's (engine/rust/crates/rules, vehicle_map/fleet.rs). This hands it the local feed and the followed vehicle, and
  * adds what only this app has: tunnels, the floors of an open station and platform signs.
+ *
+ * @param roads brings the map's roads, which buses are laid on; null: they go along their ways as they were sent
  */
-internal class Fleet {
+internal class Fleet(private val roads: MapRoads? = null) {
     /** The vehicle somebody sits in, where their phone has it; null: it goes by its times, as the others do. */
     var own: ((String, VehicleMotion) -> OwnPlaced?)? = null
     /** Whether the last step drew somebody's own vehicle where their phone has it. */
@@ -227,6 +234,7 @@ internal class Fleet {
             return -1L
         }
         val clock = view.nowMs / 1000.0
+        roads?.look(view)
         val bounds = view.bounds?.takeIf { it.southWest.usable() && it.northEast.usable() }
         val ridden = own?.let { own -> members.firstNotNullOfOrNull { (id, motion) -> own(id, motion) } }
         val step =
@@ -261,6 +269,7 @@ internal class Fleet {
                 .put("pad", VIEW_PAD_M)
                 .put("check", view.tunnels != null)
                 .put("ahead", true)
+                .put("roads", roads != null)
                 .put("focus", selected)
                 .put("reduced", view.reducedMotion)
                 .put("pace", pace)
@@ -272,6 +281,7 @@ internal class Fleet {
             place.put("levels", levels(checks, view.tunnels))
             got = ask(JSONObject().put("place", place)) as? JSONObject ?: return -1L
         }
+        if (got.optBoolean("lay")) roads?.lay()
         val placed = got.getJSONArray("rows").let { rows -> List(rows.length(), rows::getJSONObject) }
         rows = placed.filter { row -> members[row.getString("id")]?.let { stand(row, it, view) } == true }
         val focus = selected?.takeIf { it in members }

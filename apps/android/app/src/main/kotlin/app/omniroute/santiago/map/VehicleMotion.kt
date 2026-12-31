@@ -37,7 +37,12 @@ internal const val METRES_PER_DEG = 111195.0
 internal fun Coord.mapPoint() = JSONArray().put(lat).put(lon)
 
 /** A measured local way. Rust keeps a bounded, process-local cache of geometry. */
-internal class Track(val points: List<Coord>, val way: HopWay) {
+internal class Track(
+    val points: List<Coord>,
+    val way: HopWay,
+    /** [points] are of a trip, not of [way]'s path. */
+    private val isOfTrip: Boolean = false,
+) {
     private companion object {
         @Volatile var oldest = 1
     }
@@ -78,7 +83,9 @@ internal class Track(val points: List<Coord>, val way: HopWay) {
         if (isGone) register()
         // (the same path is the same way, whichever answer it came with)
         val key =
-            if (way.path.isEmpty()) null else (way.path.hashCode().toLong() and 0xffffffffL) * 65_536 + way.path.length
+            if (isOfTrip) (points.hashCode().toLong() and 0xffffffffL) * 65_536 + 65_535
+            else if (way.path.isEmpty()) null
+            else (way.path.hashCode().toLong() and 0xffffffffL) * 65_536 + way.path.length
         return JSONObject().put("id", id).put("start", spanStart).put("end", spanEnd).put("key", key)
     }
 }
@@ -97,9 +104,11 @@ private fun track(
         }
     }
     if (full != null && full.size >= 2 && full.all { it.usable() }) {
-        joined(full, way.toBuilder().clearSpan().build())?.let {
-            return it
-        }
+        Track(full, way.toBuilder().clearSpan().build(), isOfTrip = true)
+            .takeIf { it.valid }
+            ?.let {
+                return it
+            }
     }
     if (from != null && to != null && from.usable() && to.usable() && from != to) {
         return joined(listOf(from, to), HopWay.getDefaultInstance())

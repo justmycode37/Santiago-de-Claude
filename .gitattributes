@@ -61,3 +61,6 @@ apps/web/src/mapfiles-wire.ts linguist-generated=true
 apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/OwnWire.kt linguist-generated=true
 apps/ios/Santiago/Kante/OwnWire.swift linguist-generated=true
 apps/web/src/own-wire.ts linguist-generated=true
+apps/web/src/roads-wire.ts linguist-generated=true
+apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/RoadsWire.kt linguist-generated=true
+apps/ios/Santiago/Kante/RoadsWire.swift linguist-generated=true

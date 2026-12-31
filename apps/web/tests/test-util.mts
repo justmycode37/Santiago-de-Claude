@@ -577,3 +577,36 @@ export function namesKept(el: ANode, root: ANode, name: string): { ok: boolean; 
   const a = accessible(el, root);
   return { ok: a.name.includes(name) && a.kept.some((k) => k.includes(name)), said: a.name };
 }
+
+/** A tile of the map's `transportation` lines, as the server has it: places in 1/4096 of the tile, from its north-west. */
+export function lineTile(lines: { class: string; brunnel?: string; oneway?: number; pts: [number, number][] }[]) {
+  const num = (v: number, out: number[] = []): number[] =>
+      v >= 0x80 ? (out.push((v & 0x7f) | 0x80), num(Math.floor(v / 128), out)) : (out.push(v), out),
+    zigzag = (n: number) => (n << 1) ^ (n >> 31),
+    part = (field: number, body: number[]) => [...num((field << 3) | 2), ...num(body.length), ...body],
+    int = (field: number, v: number) => [...num(field << 3), ...num(v)],
+    text = (s: string) => [...Buffer.from(s)],
+    keys = ['class', 'brunnel', 'oneway'],
+    values: (string | number)[] = [],
+    feature = ({ pts, ...tags }: (typeof lines)[number]) => {
+      const refs = keys.flatMap((k, i) => {
+          const v = tags[k as keyof typeof tags];
+          if (v == null) return [];
+          if (!values.includes(v)) values.push(v);
+          return [i, values.indexOf(v)];
+        }),
+        steps = pts.map(([x, y], i) => [x - (pts[i - 1]?.[0] ?? 0), y - (pts[i - 1]?.[1] ?? 0)].map(zigzag)),
+        shape = [(1 << 3) | 1, ...steps[0], ((pts.length - 1) << 3) | 2, ...steps.slice(1).flat()];
+      const nums = (of: number[]) => of.flatMap((v) => num(v));
+      return [...part(2, nums(refs)), ...int(3, 2), ...part(4, nums(shape))];
+    },
+    features = lines.map(feature),
+    layer = [
+      ...part(1, text('transportation')),
+      ...features.flatMap((f) => part(2, f)),
+      ...keys.flatMap((k) => part(3, text(k))),
+      ...values.flatMap((v) => part(4, typeof v === 'string' ? part(1, text(v)) : int(4, v))),
+      ...int(5, 4096),
+    ];
+  return new Uint8Array(part(3, layer));
+}

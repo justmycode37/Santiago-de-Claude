@@ -30,6 +30,7 @@ export type RuleName =
   | 'ranking'
   | 'reminders'
   | 'ride'
+  | 'roads'
   | 'saved-trips'
   | 'scene'
   | 'search-intent'

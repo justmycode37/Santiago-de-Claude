@@ -114,6 +114,16 @@ internal class MapFiles(
     private fun find(name: String): File? =
         policy?.shelves?.map { File(File(root, it.wire), name) }?.firstOrNull(File::exists)
 
+    /** The file, if it is on the phone (empty: there is no such tile): nothing is loaded for it. */
+    fun here(address: String): ByteArray? {
+        val kept = MapFilesWire.file(MapFilesWire.File(address, isLocated())) ?: return null
+        return try {
+            find(kept.name)?.readBytes()
+        } catch (_: IOException) {
+            null // (it went just now)
+        }
+    }
+
     private fun there(request: Request, kept: MapFilesWire.Kept): Response? {
         val file = find(kept.name) ?: return null
         val bytes =

@@ -1,9 +1,10 @@
 //! Vector tiles ("Mapbox Vector Tile 2") and the wire format they and the letters come in. What it reads comes from the
 //! network or the disk: a damaged file is `None`, and nothing outside its own bytes is looked at.
-use crate::rule::Value;
+mod value;
 use std::borrow::Cow;
 use std::io::Read;
 use std::sync::Arc;
+pub use value::{Bits, Value};
 
 /// A message of the wire format, field by field.
 pub struct Wire<'a>(pub &'a [u8]);

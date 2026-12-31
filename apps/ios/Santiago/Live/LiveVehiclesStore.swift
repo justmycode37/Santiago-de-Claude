@@ -77,6 +77,7 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var active = true
     @ObservationIgnored private let makes = VehicleMakes()
     @ObservationIgnored private let ways: TrackWays
+    @ObservationIgnored private let roads = MapRoads()
     @ObservationIgnored private var sectorsAt: [String: PlatformPack.Detail.Sector] = [:]
 
     /// - Parameter kante: nil: the engine the app asks
@@ -87,6 +88,7 @@ final class LiveVehiclesStore {
         own = OwnVehicle(map: app.map, clock: clock, layout: layout)
         own.goes = { [weak location = app.location] in location?.want($0 ? [.vehicle] : [], for: "own") }
         app.location.listen("own") { [own] in own.take($0) }
+        layout.waysWait = { [roads] in MainActor.assumeIsolated { roads.lay() } }
     }
 
     // MARK: What is wanted
@@ -750,6 +752,11 @@ extension LiveVehiclesStore: VehicleSource {
         (sectorsAt["\(Int((p.longitude * 1e5).rounded())),\(Int((p.latitude * 1e5).rounded()))"]?.points ?? []).map {
             ($0.letter, CLLocationCoordinate2D(latitude: Double($0.y) / 1e5, longitude: Double($0.x) / 1e5))
         }
+    }
+
+    func isSeen(_ view: LiveBox, _ camera: MapCameraFrame, clock: Double) {
+        roads.look(view, at: camera.center, zoom: camera.zoom, isTilted: camera.pitch > 3, isPublic: app.publicPlaceMap,
+                   clock: clock)
     }
 
     func vehicleTapped(_ id: String) {
