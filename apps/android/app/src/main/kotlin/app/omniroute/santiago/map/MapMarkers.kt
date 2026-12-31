@@ -223,14 +223,6 @@ internal class MapMarkers(
             }
         }
 
-    var tunnels: TunnelNetwork? = null
-        set(value) {
-            if (field === value) return
-            field = value
-            vehicleDirty = true
-            if (running) stepAndPushNow(forceVehicles = true, forceFollow = false)
-        }
-
     var levelFilter: ActiveLevelFilter? = null
         set(value) {
             if (field == value) return
@@ -965,7 +957,6 @@ internal class MapMarkers(
                     highContrast = highContrast,
                     edgeMarginM = edgeMarginM(zoom, pxPerMetre),
                     open = openBounds,
-                    tunnels = tunnels,
                     levels = levelFilter,
                     at = map?.cameraPosition?.target?.let { coord(it.latitude, it.longitude) },
                     tilted = lastTilt > 0.0,

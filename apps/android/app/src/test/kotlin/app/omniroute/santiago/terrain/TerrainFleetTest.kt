@@ -5,13 +5,10 @@ import app.omniroute.santiago.bridges.DeckProfile
 import app.omniroute.santiago.bridges.RealBridge
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
-import app.omniroute.santiago.map.TransportLine
-import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.VehicleGlyph
 import app.omniroute.santiago.map.contains
 import app.omniroute.santiago.map.id
 import app.omniroute.santiago.map.key
-import app.omniroute.santiago.map.vehicleWindow
 import kante.v1.Line
 import kante.v1.LiveInfo
 import kante.v1.LiveState
@@ -71,8 +68,7 @@ class TerrainFleetTest {
     private fun matrix(cam: TerrainCamera, widthPx: Int = 1080, heightPx: Int = 2000, density: Float = 2.75f) =
         cam.viewProjection(widthPx, heightPx, density).let { m -> FloatArray(16) { m[it].toFloat() } }
 
-    private fun bodies(vararg v: Vehicle, now: Double = 130.0, tunnels: TunnelNetwork? = null) =
-        terrainBodies(v.toList(), now = now, tunnels = tunnels)
+    private fun bodies(vararg v: Vehicle, now: Double = 130.0) = terrainBodies(v.toList(), now = now)
 
     private val flat: (Double, Double, Boolean) -> Double? = { _, _, _ -> ground }
 
@@ -595,32 +591,20 @@ class TerrainFleetTest {
 
     @Test
     fun fadesAndDeprioritizesTunnelAndStaleVehicles() {
-        val cam = camera(zoom = 16.7, pitch = 55.0)
+        // A railway's tunnel in Zürich that is straight for as far as they run here.
+        val cam = camera(lat = 47.366075, lon = 8.518985, zoom = 16.7, pitch = 55.0)
         val m = matrix(cam)
-        val box = vehicleWindow(coord(47.3715, 8.54), 1200.0)
-        val tunnelNet =
-            TunnelNetwork(
-                box,
-                zoom = 16.0,
-                lines =
-                    listOf(
-                        TransportLine("rail", tunnel = true, points = listOf(coord(47.368, 8.54), coord(47.376, 8.54))),
-                        TransportLine(
-                            "rail",
-                            tunnel = false,
-                            points = listOf(coord(47.365, 8.54), coord(47.368, 8.54)),
-                        ),
-                    ),
-            )
-        assertTrue(tunnelNet.hasRailTunnels)
+        fun Vehicle.there(): Vehicle =
+            toBuilder().setFrom(coord(47.367639, 8.518730)).setTo(coord(47.364511, 8.519240)).build()
 
         val tunnelTrain =
             vehicle(Mode.MODE_RAIL, lon = 8.54, category = "S", name = "S1", operator = "SBB", tripId = "s1-tunnel")
+                .there()
         val mesh = TerrainFleetGeometry()
         val planner = TerrainFleetBadgePlanner()
 
-        // 1. Rail train on a TunnelNetwork segment dims body alpha to 0.5 and fades badge alpha to ~0.45.
-        mesh.build(bodies(tunnelTrain, tunnels = tunnelNet), frame, cam, m, flat)
+        // 1. A train in a tunnel dims body alpha to 0.5 and fades badge alpha to ~0.45.
+        mesh.build(bodies(tunnelTrain), frame, cam, m, flat)
         assertEquals(1, mesh.vehicles)
         assertTrue(mesh.drawnUnderground(0))
         assertEquals(0.5f, mesh.triangles[6], 1e-5f)
@@ -631,14 +615,15 @@ class TerrainFleetTest {
         // 2. When a live surface bus shares the street above the tunnel train, the surface bus wins badge priority.
         val surfaceBus =
             vehicle(
-                Mode.MODE_BUS,
-                lon = 8.54,
-                category = "B",
-                name = "12",
-                operator = "BERNMOBIL",
-                tripId = "bus-surface",
-            )
-        mesh.build(bodies(tunnelTrain, surfaceBus, tunnels = tunnelNet), frame, cam, m, flat)
+                    Mode.MODE_BUS,
+                    lon = 8.54,
+                    category = "B",
+                    name = "12",
+                    operator = "BERNMOBIL",
+                    tripId = "bus-surface",
+                )
+                .there()
+        mesh.build(bodies(tunnelTrain, surfaceBus), frame, cam, m, flat)
         planner.plan(mesh, cam, m, 1080, 2000, 2.75f, lowMemory = false, frameNumber = 2L)
         assertEquals("bus-surface", planner.placed[0].entry?.motion?.vehicle?.tripId)
         assertEquals(1f, planner.placed[0].alpha, 0.01f)
@@ -646,14 +631,15 @@ class TerrainFleetTest {
         // 3. Stale LiveInfo state dims both 3D body (135/255) and badge (~0.65) even when recently received.
         val staleTram =
             vehicle(
-                Mode.MODE_TRAM,
-                lon = 8.54,
-                category = "T",
-                name = "8",
-                operator = "BERNMOBIL",
-                tripId = "stale-tram",
-                liveState = LiveState.LIVE_STATE_STALE,
-            )
+                    Mode.MODE_TRAM,
+                    lon = 8.54,
+                    category = "T",
+                    name = "8",
+                    operator = "BERNMOBIL",
+                    tripId = "stale-tram",
+                    liveState = LiveState.LIVE_STATE_STALE,
+                )
+                .there()
         mesh.build(bodies(staleTram), frame, cam, m, flat)
         assertTrue(mesh.drawnStale(0))
         assertEquals(135f / 255f, mesh.triangles[6], 1e-6f)

@@ -46,6 +46,15 @@ internal fun Vehicle.forecast(): OwnWire.Forecast? {
         onward = onward.takeIf { it.hasForecastDep() }?.forecastDep?.toUInt()?.toDouble(),
     )
 }
+internal fun Mode.onRails() =
+    when (this) {
+        Mode.MODE_RAIL,
+        Mode.MODE_RACK,
+        Mode.MODE_METRO,
+        Mode.MODE_TRAM,
+        Mode.MODE_FUNICULAR -> true
+        else -> false
+    }
 
 internal const val METRES_PER_DEG = 111195.0
 

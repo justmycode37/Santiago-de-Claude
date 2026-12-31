@@ -1,7 +1,6 @@
 package app.omniroute.santiago.terrain
 
 import app.omniroute.santiago.map.FleetView
-import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.id
 import app.omniroute.santiago.map.key
 import app.omniroute.santiago.tracking.OwnVehicle
@@ -23,8 +22,8 @@ internal fun TerrainVehicles.told(
     runBlocking { take(answer, received, vehicles.first().from, journey = journey) }
 }
 
-internal fun TerrainVehicles.at(now: Double, nowMs: Long, tunnels: TunnelNetwork? = null): List<FleetBody> {
-    step(FleetView(null, 16.0, nowMs, now, tunnels = tunnels))
+internal fun TerrainVehicles.at(now: Double, nowMs: Long): List<FleetBody> {
+    step(FleetView(null, 16.0, nowMs, now))
     return bodies
 }
 
@@ -33,7 +32,6 @@ internal fun terrainBodies(
     vehicles: List<Vehicle>,
     time: Int = 130,
     now: Double = time.toDouble(),
-    tunnels: TunnelNetwork? = null,
 ) =
     // (as told, not at the times a train most likely runs at)
-    terrainVehicles().told(vehicles, time, journey = vehicles.map { it.key.id }.toSet()).at(now, 1_000L, tunnels)
+    terrainVehicles().told(vehicles, time, journey = vehicles.map { it.key.id }.toSet()).at(now, 1_000L)
