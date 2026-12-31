@@ -322,7 +322,7 @@ nonisolated enum RideLog {
     }
 
     private struct Way: Codable, Equatable {
-        var path: Int?, start: Double, end: Double, motion: [Double]?, run: [[Double]]?, before: Int?, after: Int?
+        var path: Int?, start: Double, end: Double, motion: [Double]?, run: [[Double]]? = nil, before: Int?, after: Int?
         /// Metres of track there are before and after it, where that is known.
         var free: [Double?]?
 
