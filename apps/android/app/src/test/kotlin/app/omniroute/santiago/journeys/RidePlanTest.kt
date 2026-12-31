@@ -3,13 +3,13 @@ package app.omniroute.santiago.journeys
 import app.omniroute.santiago.board.BoardDataSource
 import app.omniroute.santiago.board.FormationCache
 import app.omniroute.santiago.kante.KanteException
+import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.stations.StationScript
 import app.omniroute.santiago.stations.StationTrain
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
-import kante.v1.Coord
 import kante.v1.DeparturesRequest
 import kante.v1.Formation
 import kante.v1.FormationRequest
@@ -65,7 +65,7 @@ class RidePlanTest {
 
     private fun JSONObject.place(): WalkPoint? =
         optJSONObject("walk")?.optJSONArray("position")?.let {
-            WalkPoint.newBuilder().setPos(Coord.newBuilder().setLat(it.getDouble(0)).setLon(it.getDouble(1))).build()
+            WalkPoint.newBuilder().setPos(coord(it.getDouble(0), it.getDouble(1))).build()
         }
 
     /** As the engine plans it: a walk to the first train, one at each change and one from the last train. */
@@ -173,7 +173,7 @@ class RidePlanTest {
     private val here = JSONObject("""{"uic":"8507000","ref":"7","sectors":"A-D"}""")
     private val there = JSONObject("""{"uic":"8503000","ref":"8","sectors":"A-D"}""")
 
-    private fun point(lat: Double) = WalkPoint.newBuilder().setPos(Coord.newBuilder().setLat(lat).setLon(7.44)).build()
+    private fun point(lat: Double) = WalkPoint.newBuilder().setPos(coord(lat, 7.44)).build()
 
     @Test
     fun aStayOnTheWayOrABusPartsTheRow() {
