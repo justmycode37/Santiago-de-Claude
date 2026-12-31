@@ -397,7 +397,7 @@ impl<'a> Scene<'a> {
                 continue;
             }
             if let Some(hit) = &mut m.hit {
-                hit.rect = rect;
+                (hit.rect, hit.selected) = (rect, m.selected);
             }
             taken.push(rect);
             shown.push((m, rect));

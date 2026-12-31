@@ -2043,11 +2043,12 @@ final class LiveSessionTests: XCTestCase {
         await until("on from bus 5") { plannedOnFrom == ["5"] }
         await turns()
         await isAround("7")
-        rideAlong(from: 28, to: 60) // (the next look is due by then)
+        // (40 s after the second look: the first one found nothing before the fixes that followed it)
+        rideAlong(from: 28, to: 84)
         await until("bus 7 is asked for") { await rides.asked.contains("7") }
         await turns()
         XCTAssertNil(tracking.offer)
-        rideAlong(from: 64, to: 88)
+        rideAlong(from: 88, to: 112)
         await until("on from bus 7") { plannedOnFrom == ["5", "7"] }
         await until("it is offered") { tracking.offer != nil }
         XCTAssertTrue(try XCTUnwrap(tracking.offer).title.contains("7"))

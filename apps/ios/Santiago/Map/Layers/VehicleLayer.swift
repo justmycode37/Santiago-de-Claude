@@ -327,7 +327,11 @@ final class VehicleLayer: MapLayer {
                 guard let g = samples[id] else { continue }
                 seen.insert(id)
                 let h = scene.heights(p)
-                let z = scene.height(p, h)
+                // (one that stands on the land as it did is not looked up again in each frame)
+                if h == nil, let world = scene.world, g.middle == nil {
+                    g.middle = scene.sea(p.shown, v.hop.mode, under: p.tunnel.contains(true), in: world)
+                }
+                let z = h == nil ? g.middle.flatMap { scene.world?.up($0) } ?? 0 : scene.height(p, h)
                 var r = row(v, p.shown, z: scene.world == nil ? nil : z)
                 r.at = VehicleBodies.point(p.middle)
                 r.tunnel = p.tunnel
@@ -354,7 +358,13 @@ final class VehicleLayer: MapLayer {
                 if let world = scene.world {
                     r.tunnel = g.under
                     r.heights = g.seas.map { [$0.rear.map(world.up) ?? z, $0.front.map(world.up) ?? z] }
-                    if scene.fills { there = give(g, marked: scene.isMarked(id), most: there) }
+                    // (what a mountain hides is not the world's to draw either, but for what is under it)
+                    let isHidden = behind.contains(id) && !scene.isMarked(id) && !g.under.contains(true)
+                    if scene.fills, !isHidden, isSeen(p, g, z, project, picture) { there = give(
+                        g,
+                        marked: scene.isMarked(id),
+                        most: there
+                    ) }
                     if g.isComing { isComing = true }
                 }
                 r.strength *= Double(there)
@@ -363,15 +373,36 @@ final class VehicleLayer: MapLayer {
             }
         }
         samples = samples.filter { seen.contains($0.key) }
+        pictured = snapshot.rows.map(\.id)
         #if DEBUG
             debugRows = Dictionary(uniqueKeysWithValues: snapshot.rows.map { ($0.id, $0) })
         #endif
+        carry(scene)
+        if scene.carried != nil { snapshot.seat = (surface.host.carried?.at).map(VehicleBodies.point) }
         if let json = try? JSONEncoder().encode(snapshot) {
             surface.host.view.engine.update(channel: "vehicles", json: String(decoding: json, as: UTF8.self))
         }
-        carry(scene)
         if scene.fills { isDriven = true; scene.world?.drive(traffic, now: !surface.isMoving) }
         else if isDriven { park() }
+    }
+
+    /// Whether any of it is in the picture, by how high its parts are drawn: the world is given no others.
+    private func isSeen(_ p: VehicleLayout.Placed, _ g: TerrainSample, _ z: Double, _ project: MapProjection,
+                        _ picture: CGRect) -> Bool
+    {
+        guard let up = surface?.host.world?.up else { return false }
+        var ends = [(p.middle, z)]
+        for (i, car) in (p.cars ?? []).enumerated() {
+            let sea: (rear: Double?, front: Double?) = i < g.seas.count ? g.seas[i] : (nil, nil)
+            ends += [(car.0, sea.rear.map(up) ?? z), (car.1, sea.front.map(up) ?? z)]
+        }
+        var box = CGRect.null
+        for (c, height) in ends {
+            // (partly behind the camera: nobody knows)
+            guard let at = project.point(c, height: height) else { return true }
+            box = box.union(CGRect(x: at.x, y: at.y, width: 1, height: 1))
+        }
+        return picture.intersects(box)
     }
 
     /// Has the shared fleet say how the parts of those stand in the world that have moved or look otherwise since: all of them at once.
@@ -396,7 +427,7 @@ final class VehicleLayer: MapLayer {
     }
 
     private struct Picture: Encodable {
-        var focus, open, carried: String?
+        var focus, open, carried: String?, seat: [Double]?
         var aside, anyZoom, reduced, strong: Bool
         var terrain: Double, rows: [Row] = [], art = TrafficModels.folder
     }
@@ -533,6 +564,8 @@ final class VehicleLayer: MapLayer {
 
     /// Those a mountain stands before, and who is looked at next: a few in each frame, so that all have had their turn within a second (`VehicleLook.looks`).
     private var behind = Set<String>(), looks: [String] = [], looksOf = 0, looksAt = 0.0, lookedAt = 0.0
+    /// All that were in the last picture, from far away too, where they have no `samples`.
+    private var pictured: [String] = []
     private static let stands3D = 6.0
 
     private func hideBehindLand(_ s: Scene) {
@@ -542,7 +575,7 @@ final class VehicleLayer: MapLayer {
         if looks.isEmpty {
             // (on the resting map once a second)
             guard !s.isStill || drawnAt - looksAt >= 1 else { return }
-            (looks, looksOf, looksAt) = (Array(samples.keys), samples.count, drawnAt)
+            (looks, looksOf, looksAt) = (pictured, pictured.count, drawnAt)
         }
         for _ in 0 ..< VehicleLook.looks(of: looksOf, since: since) {
             guard let id = looks.popLast() else { return }
@@ -572,6 +605,11 @@ final class VehicleLayer: MapLayer {
             guard let world else { return 0 }
             let d = LiveGeo.xy(v.to, from: v.from)
             return world.height(at: v.coordinate, toward: SIMD2(d.x, d.y), mode, under: under)
+        }
+        /// The same above the sea; nil: not known.
+        func sea(_ v: VehicleLayout.Mark, _ mode: Kante_V1_Mode, under: Bool, in world: MapWorld) -> Double? {
+            let d = LiveGeo.xy(v.to, from: v.from)
+            return world.stand(at: v.coordinate, toward: SIMD2(d.x, d.y), mode, under: under)?.sea
         }
         /// How high the one stands that the camera goes along with: as it is drawn.
         func lead(_ v: VehicleLayout.Mark, _ mode: Kante_V1_Mode, at c: CLLocationCoordinate2D,
@@ -747,6 +785,8 @@ final class TerrainSample {
     private(set) var coaches: [Traffic.Coach] = [], joints: [Traffic.Joint?] = []
     /// How high above the sea it hangs on its rope; nil: it stands on something.
     private(set) var hangsAt: Double?
+    /// How high above the sea its middle stands, as long as nothing of it changes; nil: to be looked up.
+    var middle: Double?
     private let born = CACurrentMediaTime()
     private(set) var isComing = false
     private struct Stood { var stamp: Int, heights: Int?, ground: Int, zero: LocalFrame?, colour: UInt32,
@@ -768,7 +808,7 @@ final class TerrainSample {
         flags = VehicleLook.inWorld(v, isAside: s.isAside(v.id), isStale: p.shown.stale).flags
         width = v.make.looks.first?.width ?? v.make.width
         guard let parts = p.cars else {
-            (stood, seas, under) = (nil, [], [])
+            (stood, seas, under, middle) = (nil, [], [], nil)
             return disc(p, s)
         }
         // (other heights have come and are glided to)
@@ -784,6 +824,7 @@ final class TerrainSample {
             scale: 1 / s.camera.metresPerPoint
         )
         if !isComing, let stood, Self.isAlike(stood, new) { return nil }
+        middle = nil
         stood = isComing ? nil : new
         return stand(parts, p, h, s, isMarked: isMarked)
     }

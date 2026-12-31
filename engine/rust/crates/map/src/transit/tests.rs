@@ -79,7 +79,8 @@ fn labels_are_tappable_and_selection_wins_a_collision() {
     assert!(!frame(&mut t, 15., 1.).1);
     assert_eq!(t.hits.len(), 1);
     let p = t.hits[0].label.unwrap().center();
-    assert_eq!(serde_json::from_str::<Value>(&t.hit(p).unwrap()).unwrap()["id"], "b");
+    let hit = serde_json::from_str::<Value>(&t.hit(p).unwrap()).unwrap();
+    assert_eq!((&hit["id"], &hit["selected"]), (&json!("b"), &json!(true)));
     update(&mut t, json!({"search":[]}));
     frame(&mut t, 15., 2.);
     assert!(t.hit(p).is_none());
