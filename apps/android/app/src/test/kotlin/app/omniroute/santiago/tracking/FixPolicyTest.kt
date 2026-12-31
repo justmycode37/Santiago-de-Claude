@@ -60,6 +60,15 @@ class FixPolicyTest {
     }
 
     @Test
+    fun howFarOffTheSpeedMayBeIsKeptWithTheSpeed() {
+        assertEquals(0.4f, sample(speedError = 0.4f)!!.speedAccuracy!!, 0f)
+        for (none in listOf(null, 0f, -1f, Float.NaN)) assertNull("$none", sample(speedError = none)!!.speedAccuracy)
+        // (a speed that is not believed has none)
+        assertNull(sample(speedError = 5f)!!.speedAccuracy)
+        assertNull(sample(speed = null, speedError = 0.4f)!!.speedAccuracy)
+    }
+
+    @Test
     fun cacheReplayAndCoarseStraysCannotReplaceRecentPreciseFix() {
         val raw = sample()!!
         val gps = raw.copy(t = now - 1_000)

@@ -228,7 +228,8 @@ internal class OwnVehicle(
                             f.ll.place(),
                             f.bearing?.toDouble(),
                             f.speed?.toDouble(),
-                            t = f.t / 1000.0,
+                            f.speedAccuracy?.toDouble(),
+                            f.t / 1000.0,
                         ),
                     shown =
                         onMap?.shown()?.mapNotNull { (id, p) ->

@@ -28,6 +28,7 @@ import kante.v1.Vehicle
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -159,6 +160,26 @@ class OwnVehicleTest {
         assertFalse(fleet.hasOwn)
         assertNull(map.dot)
         assertNull(o.onMap)
+    }
+
+    @Test
+    fun theRulesAreToldHowFarOffTheSpeedMayBe() {
+        val door = Rules.forTests!!
+        val told = mutableListOf<JSONObject>()
+        Rules.forTests = { question ->
+            JSONObject(question).optJSONObject("own")?.optJSONObject("track")?.optJSONObject("fix")?.let(told::add)
+            door(question)
+        }
+        val o = own()
+        o.follow(plan)
+        fun at(speedError: Float?) =
+            o.fix(FixPolicy.sample(east(0.0), device++ * 1000L, 6f, 4f, 90f, speedError, null)!!)
+        at(0.4f)
+        at(null)
+        assertEquals(2, told.size)
+        assertEquals(0.4, told[0].getDouble("speedAccuracy"), 1e-6)
+        assertFalse(told[1].has("speedAccuracy"))
+        assertEquals(4.0, told[1].getDouble("speed"), 0.0)
     }
 
     @Test
