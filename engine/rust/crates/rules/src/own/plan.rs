@@ -202,6 +202,8 @@ pub struct Leg {
     group: usize,
     step: usize,
     end: Option<f64>,
+    /// It does not run: nobody sits in it, and no other one is taken for it.
+    cancelled: bool,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
@@ -213,6 +215,7 @@ pub struct Select {
     now: f64,
 }
 impl Select {
+    /// The ride they sit in, else the next one. None where that one is cancelled: whatever comes in its place has to show itself, and a later ride is not looked for in it.
     pub fn index(&self) -> Option<usize> {
         let mut ahead = self.legs.iter().filter(|l| l.step as i64 > self.off as i64);
         let group = ahead
@@ -220,8 +223,11 @@ impl Select {
             .find(|l| Some(&l.id) == self.id.as_ref())
             .or_else(|| ahead.find(|l| l.step >= self.from))?
             .group;
-        let mut same = self.legs.iter().enumerate().filter(|(_, l)| l.group == group);
-        same.clone().find(|(_, l)| l.end.is_none_or(|e| e > self.now)).or_else(|| same.next_back()).map(|(i, _)| i)
+        let same: Vec<_> = self.legs.iter().enumerate().filter(|(_, l)| l.group == group).collect();
+        // (known to go on under the next number, they are not in the one before any more, whatever its times say)
+        let on = same.iter().position(|(_, l)| Some(&l.id) == self.id.as_ref()).unwrap_or(0);
+        let now = same[on..].iter().find(|(_, l)| l.end.is_none_or(|e| e > self.now)).or(same.last());
+        now.filter(|(_, l)| !l.cancelled).map(|(i, _)| *i)
     }
 }
 
@@ -306,8 +312,7 @@ mod tests {
 
     #[test]
     fn the_ride_is_the_one_they_sit_in_else_the_next() {
-        let leg =
-            |id: &str, step: usize, group: usize, end: f64| json!({"id": id, "step": step, "group": group, "end": end});
+        let leg = |id: &str, step: usize, group: usize, end: f64| json!({"id": id, "step": step, "group": group, "end": end, "cancelled": false});
         // (b goes on as c, and nobody changes there)
         let legs = json!([leg("a", 1, 1, 100.0), leg("b", 3, 4, 200.0), leg("c", 4, 4, 300.0)]);
         let select = |id: Option<&str>, from: usize, off: i32, now: f64| {
@@ -320,5 +325,27 @@ mod tests {
         assert_eq!(select(Some("a"), 0, 1, 150.0), 1, "off the first");
         assert_eq!(select(None, 3, -1, 400.0), 2, "late: the last of them");
         assert!(select(None, 5, -1, 0.0).is_null());
+        // (the time by its place has expired, and the engine has the first of the two arrive later)
+        assert_eq!(select(Some("c"), 0, -1, 150.0), 2, "it goes under the next number already");
+    }
+
+    #[test]
+    fn a_cancelled_ride_is_never_the_one() {
+        let legs = |off: [bool; 3]| {
+            let leg = |k: usize, id: &str, group: usize| json!({"id": id, "step": k, "group": group, "end": 100.0 * (k + 1) as f64, "cancelled": off[k]});
+            json!([leg(0, "a", 0), leg(1, "b", 2), leg(2, "c", 2)])
+        };
+        let select = |off: [bool; 3], id: Option<&str>, from: usize, now: f64| {
+            let q = json!({"legs": legs(off), "id": id, "from": from, "off": -1, "now": now});
+            answer(&json!({ "select": q }).to_string()).unwrap()
+        };
+        assert!(select([true, false, false], None, 0, 50.0).is_null(), "nor the one after it, before its time");
+        assert!(select([true, false, false], Some("a"), 0, 50.0).is_null());
+        assert!(select([true, false, false], Some("another"), 0, 50.0).is_null());
+        assert_eq!(select([true, false, false], Some("b"), 0, 50.0), 1, "they sit in that one");
+        assert_eq!(select([true, false, false], None, 1, 150.0), 1, "further on their way");
+        assert_eq!(select([false, false, true], None, 1, 150.0), 1, "it runs, only not under the next number");
+        assert!(select([false, false, true], None, 1, 250.0).is_null());
+        assert_eq!(select([false, true, false], Some("c"), 0, 150.0), 2);
     }
 }

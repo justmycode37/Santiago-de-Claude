@@ -41,8 +41,9 @@ nonisolated struct OwnPlan: Sendable {
             return v
         }
     }
-    init?(_ r: JourneyRide, trip: Kante_V1_Trip?, now: Double) {
-        let n = TripVehicle.leg(of: r, now: now), leg = r.legs[n]
+    /// - Parameter n: the leg of the ride it runs as (`TripFollower.ownRide`)
+    init?(_ r: JourneyRide, leg n: Int, trip: Kante_V1_Trip?) {
+        let leg = r.legs[n]
         let id = "\(leg.tripID)|\(leg.serviceDate)"
         let follows = n > 0 ? "\(r.legs[n - 1].tripID)|\(r.legs[n - 1].serviceDate)" : nil
         let legData = Self.service(id, leg.calls, Polyline.decode(leg.path), leg.pathAt.map(Int.init))
@@ -159,12 +160,37 @@ nonisolated struct OwnPlan: Sendable {
 }
 
 nonisolated extension JourneyTimeline {
-    /// Whether the times by the place of the vehicle `id` are worth another look, by what is shown of its ride now.
-    func isNews(_ times: [OwnRide.Times], of id: String) -> Bool {
+    /// Some of its times are by the place of a vehicle.
+    var hasOwnTimes: Bool { rides.contains { $0.live.contains { $0.engine != nil } } }
+    /// Whether the times by the place of the vehicle `id` are worth another look, by what is shown of its ride now. Times by a place that makes none any more
+    /// are: the engine's hold again (`correct`).
+    func isNews(_ times: [OwnRide.Times], of id: String?) -> Bool {
         rides.contains { r in
             zip(r.legs, r.live).contains { leg, live in
-                "\(leg.tripID)|\(leg.serviceDate)" == id && live.trip.map { OwnPlan.isNews(times, for: $0) } == true
+                guard !times.isEmpty, "\(leg.tripID)|\(leg.serviceDate)" == id else { return live.engine != nil }
+                return live.trip.map { OwnPlan.isNews(times, for: $0) } == true
             }
         }
+    }
+}
+
+nonisolated extension TripFollower {
+    /// The ride that they are in, or get into next, and the leg its vehicle runs as: the one to look for first. The rules decide, for all apps.
+    /// - Parameter id: the vehicle they sit in, as its tracker has it
+    func ownRide(_ id: String?, now: Double) -> (ride: Int, leg: Int)? {
+        var all: [(ride: Int, leg: Int)] = [], legs: [OwnWire.Leg] = []
+        for (step, s) in trip.steps.enumerated() {
+            guard s.kind == .ride, let n = s.ride else { continue }
+            let r = trip.rides[n]
+            for (k, leg) in r.legs.enumerated() {
+                let end = r.seqIndex[k][leg.to.seq].map { r.stops[$0] } ?? leg.to
+                legs.append(.init(cancelled: r.live[k].trip?.cancelled ?? leg.cancelled, end: end.live(arrival: true),
+                                  group: step, id: "\(leg.tripID)|\(leg.serviceDate)", step: step))
+                all.append((n, k))
+            }
+        }
+        let k = OwnWire.select(.init(from: progress(now: now)?.i ?? 0, id: id, legs: legs, now: now,
+                                     off: gotOff?.step ?? passed ?? -1))
+        return k.map { all[$0] }
     }
 }

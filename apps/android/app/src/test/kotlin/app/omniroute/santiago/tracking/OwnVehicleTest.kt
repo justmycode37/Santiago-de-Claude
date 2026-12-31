@@ -323,6 +323,24 @@ class OwnVehicleTest {
     }
 
     @Test
+    fun aRideThatIsCancelledIsNotLookedForAndTheOneThatRunsIs() {
+        fun leg(id: String, off: Boolean) = Leg.newBuilder().setRide(leg.toBuilder().setTripId(id).setCancelled(off))
+        fun model(off: Boolean, live: Boolean? = null): TripModel {
+            val told = live?.let { mapOf("first|$day" to LiveTrip(trip.toBuilder().setCancelled(it).build(), 0L)) }
+            val j = Journey.newBuilder().addLegs(leg("first", off)).addLegs(leg("second", false)).build()
+            return buildModel(j, told.orEmpty(), emptyMap(), 0)
+        }
+        fun TripModel.planned(key: String? = null, from: Int = 0) = ownRide(key, from, -1, 4_700_000L)?.leg?.tripId
+        assertEquals("first", model(off = false).planned())
+        assertNull("nor the one after it, before they are on the way there", model(off = true).planned())
+        assertNull("as the last answer has it", model(off = false, live = true).planned())
+        assertEquals("it runs after all", "first", model(off = true, live = false).planned())
+        assertEquals("second", model(off = true).planned(from = 1))
+        assertEquals("they sit in that one", "second", model(off = true).planned(key = "second|$day"))
+        assertNull(model(off = true).planned(key = "first|$day"))
+    }
+
+    @Test
     fun whoHasGotOffIsOnTheWayFromThere() {
         val m = TestTrips.model()
         val now = (TestTrips.T + 700) * 1000

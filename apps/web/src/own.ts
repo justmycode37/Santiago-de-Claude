@@ -170,8 +170,10 @@ export class OwnVehicle {
     const s = this.status?.id && this.ask('times');
     return s && s.id ? { ...s, id: s.id } : null;
   }
+  /** Nothing is known of where they are. (Also where the rules cannot be asked: `status` says so then.) */
   reset() {
     this.fixed = false;
+    this.status = this.piece = null;
     this.ask('reset');
   }
 
