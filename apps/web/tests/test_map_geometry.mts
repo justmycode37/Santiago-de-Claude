@@ -7,16 +7,7 @@ import { loadRules } from '../src/rules.ts';
 import * as CM from '../src/compass.ts';
 import * as G from '../src/geo.ts';
 import { TWIST_DEG, ZOOM_LOCK, needDeg, turnDeg, twistStarts, type FingerVector, type Twist } from '../src/geo.ts';
-import {
-  cumLength,
-  inRing,
-  lineDist,
-  nearestOnLine,
-  pointAtLength,
-  segDist,
-  segT,
-  type XY,
-} from '../src/geom2d.ts';
+import { cumLength, inRing, lineDist, nearestOnLine, pointAtLength, segDist, segT, type XY } from '../src/geom2d.ts';
 import { assert, deepEq, eq, finish, group, nothing, test, testAsync, withGlobals, withRules } from './test-util.mts';
 
 withRules();

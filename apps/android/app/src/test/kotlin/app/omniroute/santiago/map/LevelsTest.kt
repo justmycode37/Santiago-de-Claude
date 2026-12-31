@@ -1,7 +1,7 @@
 package app.omniroute.santiago.map
 
-import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.SharedRules
+import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.tracking.FollowState
 import app.omniroute.santiago.transfers.encodePath
 import kante.v1.Floor

@@ -84,7 +84,8 @@ pub fn read<'a>(id: TileId, streets: impl Iterator<Item = &'a tile::Layer>) -> V
     }
     let (low, side) = id.square();
     let metres = metres_round(low + side / 2.) * side / f64::from(EXTENT);
-    let (mut roads, mut tracks): (Vec<(Vec<DVec2>, bool)>, Vec<Vec<DVec2>>) = (vec![], vec![]);
+    let mut roads: Vec<(Vec<DVec2>, bool)> = vec![];
+    let mut tracks: Vec<Vec<DVec2>> = vec![];
     for layer in streets {
         for f in layer.features.iter().filter(|f| f.kind == Kind::Line) {
             let text = |key| layer.value(f, key).and_then(Value::as_text);

@@ -50,7 +50,9 @@ internal object VehicleBodies {
         hasLooked = true
         val lists =
             try {
-                listOf("vehicles", "fleet").map { open("vehicles3d/$it.json").bufferedReader().use { r -> r.readText() } }
+                listOf("vehicles", "fleet").map {
+                    open("vehicles3d/$it.json").bufferedReader().use { r -> r.readText() }
+                }
             } catch (_: IOException) {
                 return
             }

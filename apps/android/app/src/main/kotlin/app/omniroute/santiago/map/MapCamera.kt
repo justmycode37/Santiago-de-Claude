@@ -258,8 +258,7 @@ internal class CameraState(private val saved: Bundle) {
             )
 
     /** What covered its edges then, for a map of this size. */
-    fun edges(width: Int, height: Int) =
-        restoredInsets(saved.getDoubleArray("insets"), width, height) ?: DoubleArray(4)
+    fun edges(width: Int, height: Int) = restoredInsets(saved.getDoubleArray("insets"), width, height) ?: DoubleArray(4)
 
     /** [insets]: what covers the edges, pixels. */
     fun save(look: MapEngineLook, insets: DoubleArray) {

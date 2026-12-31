@@ -1039,8 +1039,7 @@ private fun MapWorkspace(
             !enteringPin &&
             panel != Panel.FollowRide &&
             !viewingSearch
-    val live =
-        exploring || (prefs.liveVehicles && liveZoom && !sports && !hiking)
+    val live = exploring || (prefs.liveVehicles && liveZoom && !sports && !hiking)
     val home = panel == null && !enteringPin
     val pinDrag =
         rememberPinDragController(

@@ -16,6 +16,7 @@ class HillStartTest {
     @get:Rule val rules = SharedRules.use()
 
     private val start = TestTrips.walkStart
+
     /** Land that rises to the east, so many metres a degree, and the street they are on. */
     private fun hill(slope: Double, streets: Boolean = true) = HillMap { points, _ ->
         val heights = List(points.length()) { (points.getJSONArray(it).getDouble(0) - start.lon) * slope }

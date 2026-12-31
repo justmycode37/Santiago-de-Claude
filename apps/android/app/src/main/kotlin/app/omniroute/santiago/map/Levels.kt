@@ -183,18 +183,15 @@ internal class Levels(
                 val way = wayOf(leg.walk)
                 if (way.isEmpty()) return null
                 val metres = way.zipWithNext(::metres).sum()
-                return play
-                    .put("walk", walk(way, leg.walk))
-                    .put("metres", follow.legProgress.coerceIn(0f, 1f) * metres)
+                return play.put("walk", walk(way, leg.walk)).put("metres", follow.legProgress.coerceIn(0f, 1f) * metres)
             }
             // (on the platform, before it comes; on the train there is nothing to look at but the way)
             if (!leg.hasRide() || follow.onBoard) return null
             val quay = leg.ride.from.quay
             if (!quay.pos.usable()) return null
-            legs
-                .getOrNull(follow.legIndex - 1)
-                ?.takeIf(Leg::hasWalk)
-                ?.let { play.put("walk", walk(wayOf(it.walk), it.walk)) }
+            legs.getOrNull(follow.legIndex - 1)?.takeIf(Leg::hasWalk)?.let {
+                play.put("walk", walk(wayOf(it.walk), it.walk))
+            }
             val ride =
                 JSONObject()
                     .put("mode", modeOf(leg.ride.line.mode))

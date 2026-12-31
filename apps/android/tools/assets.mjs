@@ -62,7 +62,9 @@ fs.cpSync(path.join(data, 'vehicles3d'), path.join(assets, 'vehicles3d'), {
   filter: (name) => path.basename(name) !== 'index.json',
 });
 fs.cpSync(path.join(root, 'apps/ios/Santiago/Resources/Stations'), path.join(assets, 'stations'), { recursive: true });
-fs.cpSync(path.join(root, 'apps/ios/Santiago/Resources/Landmarks'), path.join(assets, 'landmarks'), { recursive: true });
+fs.cpSync(path.join(root, 'apps/ios/Santiago/Resources/Landmarks'), path.join(assets, 'landmarks'), {
+  recursive: true,
+});
 const ways = path.join(assets, 'map');
 fs.mkdirSync(ways);
 for (const name of ['bridges.bin', 'tunnels.bin']) {

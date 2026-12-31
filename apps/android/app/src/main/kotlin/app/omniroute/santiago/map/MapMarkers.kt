@@ -279,7 +279,9 @@ internal class MapMarkers(
         viewportCenterOverride?.let { (lat, lon) ->
             if (lat.isFinite() && lon.isFinite()) return lat to lon
         }
-        now?.let { return it.centre.lat to it.centre.lon }
+        now?.let {
+            return it.centre.lat to it.centre.lon
+        }
         val fallback =
             frame.camera?.target?.takeIf { it.usable() }
                 ?: frame.overlay?.focus?.vehicle?.location
@@ -587,7 +589,11 @@ internal class MapMarkers(
     private fun openBounds(now: MapNow, sheetDp: Float): BBox {
         val foot = height - (sheetDp - SHEET_CORNER_DP) * dp
         if (!cameraRests || sheetDp <= 0f || foot >= height || foot <= 0f) return now.box
-        openBounds?.takeIf { now === openBoundsOf && sheetDp == openBoundsSheet }?.let { return it }
+        openBounds
+            ?.takeIf { now === openBoundsOf && sheetDp == openBoundsSheet }
+            ?.let {
+                return it
+            }
         val corners =
             listOf(0f to 0f, width.toFloat() to 0f, 0f to foot, width.toFloat() to foot).mapNotNull { (x, y) ->
                 now.place(x, y)

@@ -18,11 +18,11 @@ import kotlinx.coroutines.launch
 /**
  * Two-tier background memory trimming.
  *
- * - [onUiHidden]: drops caches never needed to resume the map frame (decoded event bitmaps, inactive language
- *   caches, 3D station and sports graphs, idle HTTP sockets).
+ * - [onUiHidden]: drops caches never needed to resume the map frame (decoded event bitmaps, inactive language caches,
+ *   3D station and sports graphs, idle HTTP sockets).
  * - [onBackgroundPressure]: also releases larger reloadable indexes (52k-edge offline platforms, the survey of the
- *   tracks, all community place tiles/events) after sustained backgrounding or OS memory pressure
- *   without slowing return to the home map.
+ *   tracks, all community place tiles/events) after sustained backgrounding or OS memory pressure without slowing
+ *   return to the home map.
  *
  * Both work off the main thread: some of these caches are locked while a file is read into them.
  */

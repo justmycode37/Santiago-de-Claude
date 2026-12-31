@@ -70,7 +70,9 @@ internal constructor(private val n: DoubleArray, private val density: Double, pr
 
     /** All ground in sight. ([inSight] is a test's, which has no engine.) */
     val box: BBox by lazy {
-        inSight?.let { return@lazy it }
+        inSight?.let {
+            return@lazy it
+        }
         val b = DoubleArray(4)
         MapEngineLibrary.nowBounds(n, b)
         BBox.newBuilder().setSouthWest(coord(b[1], b[0])).setNorthEast(coord(b[3], b[2])).build()

@@ -200,8 +200,10 @@ internal class MapSurface(
         surface.holder.addCallback(onSurface)
         surface.setBackgroundColor(emptyColor())
         engine.watch(Levels.STATE) { if (!released) levels.told(it) }
-        for (view in listOf(surface, reader, markers))
-            addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        for (view in listOf(surface, reader, markers)) addView(
+            view,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
+        )
         context.applicationContext.registerComponentCallbacks(this)
     }
 
@@ -482,7 +484,9 @@ internal class MapSurface(
         engine.update("hill", JSONObject().put("points", points).put("bounds", bounds).toString())
         try {
             while (true) {
-                val told = suspendCancellableCoroutine { engine.read("hill") { said -> if (it.isActive) it.resume(said) } }
+                val told = suspendCancellableCoroutine {
+                    engine.read("hill") { said -> if (it.isActive) it.resume(said) }
+                }
                 if (told != null) return JSONObject(told)
                 delay(HILL_MS)
             }
