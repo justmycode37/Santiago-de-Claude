@@ -473,12 +473,29 @@ function snap(
   return follow(r, point, typeof hint === 'number' ? { level: hint } : { level: hint?.level, hint }).snap;
 }
 function markers(model: StationModel, r: StationRouteResult) {
-  return rulesNow()!<{ next: number | null; changes: boolean; levelChange: boolean }[]>('station-steps', {
+  // (`number`, `toNumber`: the floors as the signs number them)
+  type StationMarker = {
+    next: number | null;
+    changes: boolean;
+    levelChange: boolean;
+    number: number;
+    toNumber: number;
+  };
+  return rulesNow()!<StationMarker[]>('station-steps', {
     cues: {
-      floors: model.levels.map(({ id }) => id),
+      floors: model.levels.map(({ id, number }) => ({ id, number })),
       steps: r.steps.map(({ kind, turn, from, level, toLevel }) => ({ kind, turn, at: r.dists[from], level, toLevel })),
     },
   });
+}
+/** The number of a floor as it is written: "+1", "0", "−0.5". */
+export const numberTag = (n: number) =>
+  ((r) => (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r))(Math.round(n * 10) / 10);
+/** What the signs in the station call a floor. The survey has ids of its own. */
+export function levelTag(levels: { id: number; number?: number }[], id: number) {
+  const off = (l: { id: number }) => Math.abs(l.id - id),
+    [near] = levels.slice().sort((a, b) => off(a) - off(b));
+  return numberTag(near ? (near.number ?? near.id) + id - near.id : id);
 }
 const beacon = (ahead: number) => rulesNow()!<number | null>('station-steps', { beacon: ahead });
 function pointAt(r: StationRoutePath, m: number): XYL | null {

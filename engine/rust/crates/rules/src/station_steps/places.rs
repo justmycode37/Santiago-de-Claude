@@ -175,7 +175,7 @@ struct Region {
 
 #[derive(Deserialize)]
 pub(crate) struct Level {
-    id: f64,
+    pub(super) id: f64,
     #[serde(default)]
     name: String,
     number: Option<f64>,
@@ -187,23 +187,23 @@ fn level_info(levels: &[Level], at: f64) -> Option<&Level> {
         .filter(|l| (l.id - at).abs() < 0.5 && !l.name.is_empty())
 }
 
+/// The number on the signs of a floor, or of a place on the stairs between two. The floors go up.
+pub(super) fn level_number(levels: &[Level], at: f64) -> f64 {
+    let number = |l: &Level| l.number.unwrap_or(l.id);
+    match levels.iter().position(|l| l.id >= at) {
+        Some(i) if i > 0 && levels[i].id > at => {
+            let (a, b) = (&levels[i - 1], &levels[i]);
+            number(a) + (number(b) - number(a)) * (at - a.id) / (b.id - a.id)
+        }
+        Some(i) => number(&levels[i]) + at - levels[i].id,
+        None => at + levels.last().map_or(0., |l| number(l) - l.id),
+    }
+}
 pub(super) fn level_name(levels: &[Level], at: f64) -> String {
     if let Some(l) = level_info(levels, at) {
         return articled(&l.name);
     }
-    let mut number = at;
-    if let Some(i) = levels.iter().position(|l| l.id >= at) {
-        let b = &levels[i];
-        let high = b.number.unwrap_or(b.id);
-        number = if i == 0 || b.id == at {
-            high + at - b.id
-        } else {
-            let a = &levels[i - 1];
-            let low = a.number.unwrap_or(a.id);
-            low + (high - low) * (at - a.id) / (b.id - a.id)
-        };
-    }
-    format!("level {}", (round(number) as i64).to_string().replace('-', "−"))
+    format!("level {}", (round(level_number(levels, at)) as i64).to_string().replace('-', "−"))
 }
 
 pub(super) struct Sector {

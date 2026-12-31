@@ -1282,7 +1282,7 @@ internal fun cueText(c: StationCue): String {
                         "down" -> " ↓"
                         else -> ""
                     }
-                "$name$arrow ${RouterWords.levelShort(c.toLevel)}"
+                "$name$arrow ${RouterWords.levelShort(c.toNumber)}"
             }
         }
     return if (c.metres >= 1) trf("In {1} m", c.metres) + " · " + what else what

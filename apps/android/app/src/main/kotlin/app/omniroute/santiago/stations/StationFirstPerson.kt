@@ -17,7 +17,8 @@ data class StationCue(
     val kind: StationRouter.StepKind,
     val turn: StationRouter.Turn?,
     val dir: String?,
-    val toLevel: Double,
+    /** The floor it leads to, as the signs number it. */
+    val toNumber: Double,
 )
 
 /**
@@ -98,7 +99,7 @@ object StationFirstPerson {
         if (i < 0) return null
         val s = route.steps[i]
         val metres = Math.round(route.distanceOfStep(i) - along).toInt()
-        return StationCue(i, metres, s.kind, s.turn, s.dir, s.toLevel)
+        return StationCue(i, metres, s.kind, s.turn, s.dir, route.markers[i].toNumber)
     }
 
     /** At a lift the last step at the same distance takes over. */
