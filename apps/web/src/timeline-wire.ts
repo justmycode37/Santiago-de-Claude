@@ -59,7 +59,7 @@ export type Spot = { after: boolean; arrival: number | null; behind: boolean; by
 export type Rewalk = { from: Point | null; none: boolean; platform: boolean; step: number; to: Point | null };
 export type Shifted = { alight: boolean; board: boolean; step: number };
 export type Moves = { rides: Array<Shifted>; walks: Array<Rewalk> };
-export type Time = { end: number | null; onward: number | null; shift: number; t0: number | null; t1: number | null; viaSpare: number | null };
+export type Time = { end: number | null; onward: number | null; shift: number; t0: number | null; t1: number | null; viaLevel: string | null; viaSpare: number | null };
 export type Span = { first: number; last: number };
 export type Merge = { indices: Array<Index>; inserted: Array<number>; stops: Array<Stop> };
 export const aboard = (ask: Rules, input: Aboard) => ask<Underway | null>('timeline', { aboard: input });

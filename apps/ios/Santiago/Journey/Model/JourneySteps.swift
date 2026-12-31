@@ -536,7 +536,8 @@ nonisolated struct JourneyTimeline: Sendable {
     func viaSpare(at i: Int, place: StepPlace? = nil, now: Double = AppClock.now.timeIntervalSince1970) -> Spare? {
         let times = times(place, now)
         guard times.indices.contains(i), let s = times[i].viaSpare else { return nil }
-        return Spare(s, estimated: steps[i].estimated, extraMin: extraMin)
+        return Spare(s, estimated: steps[i].estimated, extraMin: extraMin,
+                     level: times[i].viaLevel.flatMap(Spare.Level.init(rawValue:)))
     }
 
     // MARK: A moved platform
