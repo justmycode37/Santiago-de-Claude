@@ -218,6 +218,31 @@ test('off at their stop and away on foot: the vehicle lets them go, and says whe
   eq([o.status?.id, o.status?.gotOff?.id, o.status?.gotOff?.seq, o.show()], [null, `a|${DAY}`, 2, null]);
 });
 
+test('off at their stop out of sight of the sky: the steps in what the phone feels tell it', () => {
+  const off = (walks: boolean) => {
+    const o = own(),
+      r = ride();
+    r.legs[0].to = r.legs[0].intermediate.pop()!;
+    o.follow(o.planOf(r, 0, trip(), 40));
+    let metres = 0;
+    for (device = 960; device <= 1100; device++) {
+      const v = Math.min(900 - metres, Math.min(10, Math.max(0, device - 1000)));
+      metres += v;
+      o.fix({ ll: east(ZERO, metres), acc: 6, t: device * 1000, speed: v, course: 90 }, {}, null);
+    }
+    eq([o.status?.id, o.status?.isNearExit], [`a|${DAY}`, true]);
+    for (; device <= 1130; device++)
+      o.felt(
+        Array.from({ length: 50 }, (_, k) => {
+          const t = device - 1 + k / 50;
+          return { t, x: 0, y: 0, z: -9.81 + (walks ? 3 * Math.sin(4 * Math.PI * t) : 0) };
+        }),
+      );
+    return o.status?.gotOff?.id ?? null;
+  };
+  eq([off(false), off(true)], [null, `a|${DAY}`]);
+});
+
 test('off on foot at a stop before theirs: the followed journey is told so', () => {
   const o = own();
   o.follow(o.planOf(ride(), 0, trip(), 40));

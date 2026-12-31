@@ -4,6 +4,7 @@
 mod evidence;
 mod model;
 mod motion;
+pub(crate) mod steps;
 mod survey;
 
 use model::{Graph, Model, Place, Position};

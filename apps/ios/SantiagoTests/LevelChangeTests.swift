@@ -88,12 +88,12 @@ struct LevelChangeTests {
     @Test func theMapGoesDownWithTheTraveller() async throws {
         var (m, _, i) = try await followed()
         let s = try await LevelWordsTests.scene("zurich"), p = try #require(m.f.trip.steps[i].parts),
-            walk = try #require(s.walk(p.coordinates, levels: p.levels))
-        #expect(walk.way.start == 0 && walk.end == -4)
+            inside = try #require(s.walk(p.coordinates, levels: p.levels))
+        #expect(inside.way.start == 0 && inside.end == -4)
         var guide = LevelGuide(), seen: [Double?] = []
         try walk(&m, i, every: 2, acc: 8, underAcc: 8, side: 0) { m, _ in
             guard let at = m.f.track?.snap.place, at.i == i else { return }
-            guide.go(.init(step: "\(i)", walk: walk, metres: at.kmIn * 1000), floors: s.levels.map(\.id))
+            guide.go(.init(step: "\(i)", walk: inside, metres: at.kmIn * 1000), floors: s.levels.map(\.id))
             if seen.last != guide.level { seen.append(guide.level) }
         }
         #expect(seen == [0, -1, -4])
