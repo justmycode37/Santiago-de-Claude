@@ -124,10 +124,10 @@ final class JourneyMapLayer: MapLayer {
             if isFollowed, let parts {
                 app.map.keeper.journey(journey.id) {
                     MapFilesWire.Journey(
-                        rides: parts.lines.filter { $0.kind == .ride }.map { .line($0.coordinates) },
+                        rides: parts.lines.filter { $0.kind == .ride }.map { MapFilesWire.Point.line($0.coordinates) },
                         stops: parts.legs.flatMap { [$0.calls.first, $0.calls.last] }
                             .compactMap { $0.map { .init(CLLocationCoordinate2D(pair: $0.at)) } },
-                        walks: parts.lines.filter { $0.kind == .walk }.map { .line($0.coordinates) }
+                        walks: parts.lines.filter { $0.kind == .walk }.map { MapFilesWire.Point.line($0.coordinates) }
                     )
                 }
             }
