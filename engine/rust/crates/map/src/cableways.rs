@@ -379,17 +379,30 @@ impl Layer for Cableways {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::houses::tests::{others, Town, ON, STYLE};
     use kante_scenery::cable;
     use serde_json::Value;
 
+    fn all() -> Vec<cable::Cable> {
+        let file = include_bytes!("../../../../../apps/ios/Santiago/Resources/Data/Map/cableways.bin");
+        Index::new(&File::read(file).unwrap()).0
+    }
+    /// The middle of the cable car to the Säntis, a third of the way up, and which way that is, one metre east and north.
+    pub(crate) fn santis() -> (DVec2, DVec2) {
+        let top = crate::mercator(9.3429, 47.2494);
+        let away = |c: &cable::Cable| top.distance(c.rope.frame.mercator(c.rope.stays.last().unwrap().p));
+        let all = all();
+        let rope = &all.iter().min_by(|a, b| away(a).total_cmp(&away(b))).unwrap().rope;
+        let at = rope.length() / 3.;
+        (rope.frame.mercator(rope.at(at, 0.).truncate()), rope.toward(at))
+    }
+
     /// Over the third mast of a line of cabins, on land that is as high everywhere as at its foot.
     #[test]
     fn a_cableway_hangs_over_the_tilted_map() {
-        let file = include_bytes!("../../../../../apps/ios/Santiago/Resources/Data/Map/cableways.bin");
-        let all = Index::new(&File::read(file).unwrap()).0;
+        let all = all();
         let rope = &all.iter().find(|c| c.kind == cable::Kind::Gondola && c.rope.stays.len() > 8).unwrap().rope;
         let mast = &rope.stays[2];
         let Some(mut town) = Town::over(rope.frame.mercator(mast.p), mast.foot as u32, STYLE, |_| None) else { return };

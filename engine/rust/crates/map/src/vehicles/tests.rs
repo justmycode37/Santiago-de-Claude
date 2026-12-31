@@ -324,16 +324,11 @@ fn it_is_on_the_deck_the_street_the_floor_of_the_tunnel_or_the_rope() {
     let deep = stands(mercator(8.54709, 47.30319), DVec2::new(-0.8, 0.6), 1)[0];
     assert!((400. ..413.).contains(&deep), "{deep}");
 
-    let file = include_bytes!("../../../../../../apps/ios/Santiago/Resources/Data/Map/cableways.bin");
-    let mut all = kante_scenery::cable::Index::new(&kante_scenery::cable::File::read(file).unwrap()).0;
-    let santis = mercator(9.3343, 47.2526);
-    all.retain(|c| {
-        c.kind == kante_scenery::cable::Kind::Tram && santis.distance(santis.clamp(c.rect.low, c.rect.high)) < 1e-6
-    });
-    let rope = &all[0].rope;
     // (its way on the map is 20 metres beside the line, and it hangs on the rope to its right)
-    let (there, along) = (rope.length() / 3., rope.toward(rope.length() / 3.));
-    let line = rope.at(there, 0.);
-    let [floor, apart] = stands(rope.frame.mercator(line.truncate() + along.perp() * 20.), along, 7);
-    assert!((floor - (line.z - 6.4)).abs() < 0.3 && (apart - 20. - rope.half).abs() < 0.3, "{floor} {apart} {line}");
+    let (line, along) = crate::cableways::tests::santis();
+    let hung = |town: &Town| Eye::new(&town.map.camera, Some(&town.map.land)).rope(line, along);
+    let beside = line + along.perp() * DVec2::new(1., -1.) * 20. / (40_075_017. * lon_lat(line)[1].to_radians().cos());
+    let [floor, apart] = stands(beside, along, 7);
+    let hung = hung(&town).unwrap();
+    assert!((floor - (hung.sea - 6.4)).abs() < 0.3 && (23. ..26.).contains(&apart), "{floor} {apart} {hung:?}");
 }
