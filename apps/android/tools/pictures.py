@@ -4,7 +4,7 @@
 
 tap: something with these words (its text or what TalkBack says of it), the first that begins with them; type; back; wait: seconds;
 open: a link (geo:47.3519,7.9079?z=17 brings the map there); home; app: back into the app; at: latitude and longitude, where the phone is from now on; touch: x y in shares of the screen;
-shot: a picture and what is on the screen in words beside it; dark/light; drag: x0 y0 x1 y1 in shares of the screen.
+shot: a picture and what is on the screen in words beside it; dark/light; size: 720x1600 280, or reset for all of the phone's pixels; drag: x0 y0 x1 y1 in shares of the screen.
 A step that finds nothing is said and passed over."""
 
 import html, pathlib, re, shlex, subprocess, sys, time
@@ -43,10 +43,15 @@ def tap(words):
     adb("shell", "input", "tap", str((x0 + x1) // 2), str((y0 + y1) // 2))
 
 
+def screen_size():
+    """As it is set now."""
+    return [int(x) for x in re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size").decode())[-1]]
+
+
 def main(out, steps):
     out = pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    wide, high = (int(x) for x in re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size").decode())[-1])
+    wide, high = screen_size()
     # (from the first moment: the phone forgets its log after a few minutes, and with it why something ended)
     log = (out / "log.txt").open("wb")
     listener = subprocess.Popen(["adb", "logcat", "-v", "time", "*:I"], stdout=log)
@@ -70,6 +75,11 @@ def main(out, steps):
             for kind in ("COARSE", "FINE"):
                 adb("shell", "pm", "grant", APP, f"android.permission.ACCESS_{kind}_LOCATION")
             adb("emu", "geo", "fix", lon, lat)
+        elif what == "size":
+            size, density = rest.split() if " " in rest else ("reset", "reset")
+            adb("shell", "wm", "size", size)
+            adb("shell", "wm", "density", density)
+            wide, high = screen_size()
         elif what == "home":
             adb("shell", "input", "keyevent", "3")
         elif what == "app":
