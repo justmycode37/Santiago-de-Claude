@@ -21,12 +21,14 @@ internal object RideDetect {
         /** The stations it stops at, and whether its end has been reached. */
         val stations: List<String> = emptyList(),
         val got: Boolean = false,
+        val cancelled: Boolean = false,
     ) {
         fun json(): JSONObject =
             JSONObject()
                 .put("key", key)
                 .put("planned", true)
                 .put("live", live)
+                .put("cancelled", cancelled)
                 .put("path", JSONArray(path.map(::point)))
                 .put("stops", JSONArray(stops.map { it.json() }))
     }
@@ -115,6 +117,7 @@ internal object RideDetect {
                 line = lineKey(r.leg.line),
                 stations = r.stops.filterNot { it.skipped }.map { it.quay.stationId },
                 got = r.index in got,
+                cancelled = r.live?.trip?.cancelled ?: r.leg.cancelled,
                 stops =
                     r.stops.mapIndexed { k, c -> Stop(c.seq, r.stopKm[k], c.arrMs()?.div(1000), c.depMs()?.div(1000)) },
             )

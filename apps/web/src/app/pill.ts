@@ -300,6 +300,7 @@ const plannedCands = (): RideCandidate[] =>
               key: tripKey(st.s.legs[0]),
               planned: true,
               live: st.s.live.some((k) => !!k.trip && tripIsLive(k.trip)),
+              cancelled: st.s.live[0]?.trip?.cancelled ?? st.s.legs[0].cancelled ?? false,
               path: st.path,
               stops,
             },
