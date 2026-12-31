@@ -559,6 +559,19 @@ constructor(
     private fun routingPreferences() = settings.prefs.options() to settings.prefs.lessOutside
 
     private var lastLocationWrite = 0L
+
+    /** Where they were when the app lost the permission: the map does not open there again. */
+    private var takenPlace: Coord? = null
+
+    /** The app may not know the position any more: no later start goes back to the last one. */
+    internal fun forgetLocation() {
+        takenPlace = fix?.point ?: settings.startPoint() ?: takenPlace
+        lastLocationWrite = 0L
+        settings.forgetLocation()
+    }
+
+    private fun isTaken(at: Coord) = takenPlace?.let { metres(it, at) <= TAKEN_M } == true
+
     private var categoriesJob: Job? = null
     private var startupSettled = false
 
@@ -598,6 +611,7 @@ constructor(
             refreshChangedPreferences()
             return
         }
+        if (!context.hasLocation()) forgetLocation()
         settings.startPoint()?.let {
             center = it
             zoom = 15.0
@@ -623,13 +637,12 @@ constructor(
             SessionSnapshot.newBuilder()
                 .setKey(taskKey)
                 .setSavedAtMs(System.currentTimeMillis())
-                .setCenter(center)
-                .setZoom(zoom)
                 .setBearing(bearing)
                 .setTilt(tilt)
                 .setArriveBy(arriveBy)
                 .setSheetFraction(sheetFraction)
                 .setOnLine(onLine)
+        if (!isTaken(center)) saved.setCenter(center).setZoom(zoom)
         endpointAccess?.let(saved::setPublicEndpoints)
         origin?.let(saved::setOrigin)
         destination?.let(saved::setDestination)
@@ -685,7 +698,12 @@ constructor(
             clearPendingExplicitMove()
             if (restoringRoute) inRouteSession = true
         }
-        if (state.hasCenter() && state.center.lat in -90.0..90.0 && state.center.lon in -180.0..180.0) {
+        if (
+            state.hasCenter() &&
+                !isTaken(state.center) &&
+                state.center.lat in -90.0..90.0 &&
+                state.center.lon in -180.0..180.0
+        ) {
             val restoredZoom = state.zoom.takeIf { it in 1.0..23.0 } ?: 13.0
             val restoredBearing = state.bearing.takeIf { it.isFinite() } ?: 0.0
             val restoredTilt = state.tilt.takeIf { it in 0.0..85.0 } ?: 0.0
@@ -1314,6 +1332,7 @@ constructor(
         fix = next
         if (ready && (next.elapsed - lastLocationWrite > 45_000L || lastLocationWrite == 0L)) {
             settings.rememberLocation(next.point.lat, next.point.lon)
+            takenPlace = null
             lastLocationWrite = next.elapsed
         }
         if (waitingFor != null) {
@@ -2538,6 +2557,8 @@ constructor(
     }
 }
 
+/** As far as the map may be from the last place that was kept (once a minute), also on a train. */
+private const val TAKEN_M = 3_000.0
 private const val UNREADABLE = "This shared journey could not be read."
 internal const val NOT_REACHED = "Could not reach the journey planner. Check your connection."
 internal const val NO_STORAGE = "Not enough storage space for the timetable. Free up some space and try again."

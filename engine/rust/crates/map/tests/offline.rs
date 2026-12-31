@@ -11,7 +11,8 @@ fn ask(question: Value) -> Value {
 #[test]
 fn every_file_of_the_drawn_map_is_kept_and_all_of_its_tiles_are_loaded_ahead() {
     let round = ask(json!({ "place": { "at": { "lat": 46.9488, "lon": 7.4391 }, "now": 0 } }));
-    let ahead: Vec<&str> = round["files"].as_array().unwrap().iter().map(|f| f["address"].as_str().unwrap()).collect();
+    let ahead: Vec<&str> =
+        round["start"][0]["files"].as_array().unwrap().iter().map(|f| f["address"].as_str().unwrap()).collect();
     let shelf = |address: String| {
         let kept = ask(json!({ "file": { "address": &address, "located": true } }));
         kept["shelf"].as_str().unwrap_or_else(|| panic!("{address} is not kept")).to_owned()

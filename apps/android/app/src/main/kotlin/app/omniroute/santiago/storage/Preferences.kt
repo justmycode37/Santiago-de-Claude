@@ -396,6 +396,10 @@ internal class Settings(private val storage: NativeStorage, context: Context? = 
     }
         .getOrNull()
 
+    fun forgetLocation() {
+        storage["lastLocation"] = null
+    }
+
     fun rememberLocation(latitude: Double, longitude: Double) {
         if (longitude !in 5.7..10.7 || latitude !in 45.6..48.0) return
         storage["lastLocation"] =

@@ -182,10 +182,11 @@ nonisolated struct MapFilesTests {
         defer { clean() }
         let files = open()
         files.located()
-        let round = try #require(MapFilesWire.place(.init(at: .init(lat: 46.9488, lon: 7.4391), now: 0))?.files)
-        #expect(await files.keep(round, on: .place))
+        let round = try #require(MapFilesWire.place(.init(at: .init(lat: 46.9488, lon: 7.4391), now: 0))?.start.first?
+            .files)
+        #expect(await files.keep(round, on: .place) == .done)
         #expect(net.asked.count == round.count && shelf("place").count == round.count)
-        #expect(await files.keep(round, on: .place) && net.asked.count == round.count, "it is all there")
+        #expect(await files.keep(round, on: .place) == .done && net.asked.count == round.count, "it is all there")
         net.set(isOnline: false)
         for w in round { #expect(try await files.file(#require(URL(string: w.address))).1 == 200) }
         files.forget()
@@ -197,14 +198,14 @@ nonisolated struct MapFilesTests {
         let files = open()
         files.located()
         #expect(await text(files, bern) == "tile 1")
-        #expect(await files.keep([wanted(bern)], on: .journey) && net.asked.count == 1, "it was there already")
+        #expect(await files.keep([wanted(bern)], on: .journey) == .done && net.asked.count == 1, "it was there already")
         files.forget()
         #expect(await text(files, bern) == "tile 1")
         files.located()
-        #expect(await files.keep([wanted(zurich)], on: .journey))
+        #expect(await files.keep([wanted(zurich)], on: .journey) == .done)
         #expect(shelf("journey") == [wanted(zurich).name] && shelf("located") == [wanted(bern).name])
         net.set(isOnline: false)
-        #expect(await !files.keep([wanted(font)], on: .journey), "without a network the last one stays")
+        #expect(await files.keep([wanted(font)], on: .journey) == .failed, "without a network the last one stays")
         #expect(shelf("journey") == [wanted(zurich).name])
     }
 

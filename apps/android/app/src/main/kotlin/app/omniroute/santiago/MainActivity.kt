@@ -247,6 +247,7 @@ class MainActivity : ComponentActivity() {
         else {
             NowCache.clear(this)
             MapKeep.of(this).forgetPlace()
+            if (model.ready) model.forgetLocation() // (else its start does)
         }
     }
 

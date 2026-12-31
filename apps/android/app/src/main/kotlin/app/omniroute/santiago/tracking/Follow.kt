@@ -104,8 +104,8 @@ object Follow {
     internal val own = OwnVehicle()
 
     private var session: Session? = null
-    /** Told of the ways of the trip that is followed, now and whenever they are others. */
-    internal var onWays: (TripModel) -> Unit = {}
+    /** Told of the trip that is followed, now and whenever its ways are others. Null: none is followed any more. */
+    internal var onWays: (TripModel?) -> Unit = {}
         set(value) {
             field = value
             session?.let { value(it.model) }
@@ -344,6 +344,7 @@ object Follow {
         session?.close()
         session = null
         mutable.value = null
+        onWays(null)
         own.follow(null)
         meter.stop()
         lastPaceFix = null

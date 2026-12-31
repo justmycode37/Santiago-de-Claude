@@ -11,6 +11,42 @@ internal object MapFilesWire {
         fun write(): JSONObject = JSONObject()
             .put("located", located)
     }
+    data class Ahead(
+        val journey: Work? = null,
+        val place: Work? = null,
+        val stay: Stay? = null,
+        val turn: Long
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("journey", journey?.let { it.write() })
+            .put("place", place?.let { it.write() })
+            .put("stay", stay?.let { it.write() })
+            .put("turn", turn)
+        companion object { fun read(data: JSONObject) = Ahead(
+            journey = data.get("journey").takeUnless { it === JSONObject.NULL }?.let { Work.read(it as JSONObject) },
+            place = data.get("place").takeUnless { it === JSONObject.NULL }?.let { Work.read(it as JSONObject) },
+            stay = data.get("stay").takeUnless { it === JSONObject.NULL }?.let { Stay.read(it as JSONObject) },
+            turn = (data.get("turn") as Number).toLong()
+        ) }
+    }
+    data class Before(
+        val ahead: Ahead? = null
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("ahead", ahead?.let { it.write() })
+    }
+    data class Ended(
+        val ahead: Ahead? = null,
+        val outcome: Outcome,
+        val shelf: Shelf,
+        val turn: Long
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("ahead", ahead?.let { it.write() })
+            .put("outcome", outcome.wire)
+            .put("shelf", shelf.wire)
+            .put("turn", turn)
+    }
     data class File(
         val address: String,
         val located: Boolean
@@ -32,28 +68,40 @@ internal object MapFilesWire {
             .put("time", time)
     }
     data class Journey(
+        val ahead: Ahead? = null,
         val rides: List<List<Point>>,
         val stops: List<Point>,
         val walks: List<List<Point>>
     ) {
         fun write(): JSONObject = JSONObject()
+            .put("ahead", ahead?.let { it.write() })
             .put("rides", JSONArray(rides.map { JSONArray(it.map { it.write() }) }))
             .put("stops", JSONArray(stops.map { it.write() }))
             .put("walks", JSONArray(walks.map { JSONArray(it.map { it.write() }) }))
     }
+    enum class Outcome(val wire: String) {
+        DONE("done"),
+        DEAR("dear"),
+        FAILED("failed");
+        companion object { fun read(wire: String) = entries.first { it.wire == wire } }
+    }
+    enum class Phase(val wire: String) {
+        LOADING("loading"),
+        WAITING("waiting"),
+        DONE("done");
+        companion object { fun read(wire: String) = entries.first { it.wire == wire } }
+    }
     data class Place(
+        val ahead: Ahead? = null,
         val at: Point,
-        val key: String? = null,
         val now: Double,
-        val speed: Double? = null,
-        val stay: Stay? = null
+        val speed: Double? = null
     ) {
         fun write(): JSONObject = JSONObject()
+            .put("ahead", ahead?.let { it.write() })
             .put("at", at.write())
-            .put("key", key?.let { it })
             .put("now", now)
             .put("speed", speed?.let { it })
-            .put("stay", stay?.let { it.write() })
     }
     data class Point(
         val lat: Double,
@@ -99,15 +147,35 @@ internal object MapFilesWire {
             since = data.get("since").takeUnless { it === JSONObject.NULL }?.let { Spot.read(it as JSONObject) }
         ) }
     }
-    data class Kept(
-        val name: String,
-        val oldAfterS: Long,
-        val shelf: Shelf
+    data class Work(
+        val key: String,
+        val phase: Phase,
+        val tries: Long,
+        val turn: Long
     ) {
-        companion object { fun read(data: JSONObject) = Kept(
-            name = data.get("name") as String,
-            oldAfterS = (data.get("oldAfterS") as Number).toLong(),
-            shelf = Shelf.read(data.get("shelf") as String)
+        fun write(): JSONObject = JSONObject()
+            .put("key", key)
+            .put("phase", phase.wire)
+            .put("tries", tries)
+            .put("turn", turn)
+        companion object { fun read(data: JSONObject) = Work(
+            key = data.get("key") as String,
+            phase = Phase.read(data.get("phase") as String),
+            tries = (data.get("tries") as Number).toLong(),
+            turn = (data.get("turn") as Number).toLong()
+        ) }
+    }
+    data class Start(
+        val afterS: Double,
+        val files: List<Wanted>? = null,
+        val shelf: Shelf,
+        val turn: Long
+    ) {
+        companion object { fun read(data: JSONObject) = Start(
+            afterS = (data.get("afterS") as Number).toDouble(),
+            files = data.get("files").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> Wanted.read(a.get(i) as JSONObject) } } },
+            shelf = Shelf.read(data.get("shelf") as String),
+            turn = (data.get("turn") as Number).toLong()
         ) }
     }
     data class Wanted(
@@ -119,32 +187,43 @@ internal object MapFilesWire {
             name = data.get("name") as String
         ) }
     }
-    data class Round(
-        val files: List<Wanted>? = null,
-        val key: String? = null,
-        val stay: Stay
+    data class Step(
+        val ahead: Ahead,
+        val cancel: List<Shelf>,
+        val start: List<Start>
     ) {
-        companion object { fun read(data: JSONObject) = Round(
-            files = data.get("files").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> Wanted.read(a.get(i) as JSONObject) } } },
-            key = data.get("key").takeUnless { it === JSONObject.NULL }?.let { it as String },
-            stay = Stay.read(data.get("stay") as JSONObject)
+        companion object { fun read(data: JSONObject) = Step(
+            ahead = Ahead.read(data.get("ahead") as JSONObject),
+            cancel = (data.get("cancel") as JSONArray).let { a -> List(a.length()) { i -> Shelf.read(a.get(i) as String) } },
+            start = (data.get("start") as JSONArray).let { a -> List(a.length()) { i -> Start.read(a.get(i) as JSONObject) } }
+        ) }
+    }
+    data class Kept(
+        val name: String,
+        val oldAfterS: Long,
+        val shelf: Shelf
+    ) {
+        companion object { fun read(data: JSONObject) = Kept(
+            name = data.get("name") as String,
+            oldAfterS = (data.get("oldAfterS") as Number).toLong(),
+            shelf = Shelf.read(data.get("shelf") as String)
         ) }
     }
     data class Policy(
+        val again: List<Long>,
+        val failures: Long,
         val forget: List<Shelf>,
-        val journeyAfterS: Double,
         val leftovers: Shelf? = null,
         val nothing: List<Long>,
-        val placeAfterS: Double,
         val shelves: List<Shelf>,
         val trimAfterBytes: Long
     ) {
         companion object { fun read(data: JSONObject) = Policy(
+            again = (data.get("again") as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toLong() } },
+            failures = (data.get("failures") as Number).toLong(),
             forget = (data.get("forget") as JSONArray).let { a -> List(a.length()) { i -> Shelf.read(a.get(i) as String) } },
-            journeyAfterS = (data.get("journeyAfterS") as Number).toDouble(),
             leftovers = data.get("leftovers").takeUnless { it === JSONObject.NULL }?.let { Shelf.read(it as String) },
             nothing = (data.get("nothing") as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toLong() } },
-            placeAfterS = (data.get("placeAfterS") as Number).toDouble(),
             shelves = (data.get("shelves") as JSONArray).let { a -> List(a.length()) { i -> Shelf.read(a.get(i) as String) } },
             trimAfterBytes = (data.get("trimAfterBytes") as Number).toLong()
         ) }
@@ -158,9 +237,12 @@ internal object MapFilesWire {
             shelf = Shelf.read(data.get("shelf") as String)
         ) }
     }
+    fun ended(input: Ended): Step? = Rules.ask(RuleName.MAP_FILES, JSONObject().put("ended", input.write()))?.let { Step.read(it as JSONObject) }
     fun file(input: File): Kept? = Rules.ask(RuleName.MAP_FILES, JSONObject().put("file", input.write()))?.let { Kept.read(it as JSONObject) }
-    fun journey(input: Journey): List<Wanted>? = Rules.ask(RuleName.MAP_FILES, JSONObject().put("journey", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> Wanted.read(a.get(i) as JSONObject) } } }
-    fun place(input: Place): Round? = Rules.ask(RuleName.MAP_FILES, JSONObject().put("place", input.write()))?.let { Round.read(it as JSONObject) }
+    fun forget(input: Before): Step? = Rules.ask(RuleName.MAP_FILES, JSONObject().put("forget", input.write()))?.let { Step.read(it as JSONObject) }
+    fun journey(input: Journey): Step? = Rules.ask(RuleName.MAP_FILES, JSONObject().put("journey", input.write()))?.let { Step.read(it as JSONObject) }
+    fun online(input: Before): Step? = Rules.ask(RuleName.MAP_FILES, JSONObject().put("online", input.write()))?.let { Step.read(it as JSONObject) }
+    fun place(input: Place): Step? = Rules.ask(RuleName.MAP_FILES, JSONObject().put("place", input.write()))?.let { Step.read(it as JSONObject) }
     fun policy(input: Access): Policy? = Rules.ask(RuleName.MAP_FILES, JSONObject().put("policy", input.write()))?.let { Policy.read(it as JSONObject) }
     fun trim(input: List<Held>): List<Gone>? = Rules.ask(RuleName.MAP_FILES, JSONObject().put("trim", JSONArray(input.map { it.write() })))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> Gone.read(a.get(i) as JSONObject) } } }
 }

@@ -11,6 +11,7 @@ import { SLOTS } from '../extensions/slots.ts';
 import { GpsFilter, type Fix } from '../gps-filter.ts';
 import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
+import { forgetPlace, noteForgotten, noteGranted, wasTaken } from '../place-kept.ts';
 
 export { CH_BOUNDS };
 export const LAST_LOCATION_KEY = jsonKey<LngLat | null>(LAST_LOCATION, { clean: cleanLocation, default: () => null });
@@ -348,12 +349,20 @@ export const recoverWatch = (silent = false) =>
     (Object.assign(geoS, { failed: false, permDenied: false, silentProbe: silent }), restartWatch())
   );
 
-function denied() {
+/** The page may not know the position any more: neither this page nor the next start goes by the last one. */
+function withdrawn(now: 'denied' | 'prompt') {
   epoch++;
-  sayAccess('denied');
-  geoS.permDenied = geoS.failed = true;
   geoS.lastRealPos = null;
+  geoS.lastSavedAt = 0;
   if (!geoS.lastSimulated) clearPosition();
+  LAST_LOCATION_KEY.remove();
+  forgetPlace();
+  sayAccess(now);
+  if (!navigator.serviceWorker) noteForgotten(); // (else once the worker was told: map-keep.ts)
+}
+function denied() {
+  withdrawn('denied');
+  geoS.permDenied = geoS.failed = true;
   located();
 }
 export function onPositionError(err: Pick<GeolocationPositionError, 'code'>) {
@@ -438,9 +447,12 @@ export function startGeoCore() {
   const update = () => {
     if (signal.aborted) return;
     ready = true;
-    sayAccess(permission?.state);
-    if (permission?.state === 'denied') denied();
-    else if (permission?.state === 'granted' && geoS.permDenied) recoverWatch(true);
+    const state = permission?.state;
+    if (state === 'granted') noteGranted();
+    if (state === 'prompt' && wasTaken(state)) withdrawn(state);
+    sayAccess(state);
+    if (state === 'denied') denied();
+    else if (state === 'granted' && geoS.permDenied) recoverWatch(true);
     else sync();
   };
   async function checkPermission() {

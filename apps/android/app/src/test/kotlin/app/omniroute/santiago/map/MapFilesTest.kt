@@ -1,6 +1,7 @@
 package app.omniroute.santiago.map
 
 import app.omniroute.santiago.kante.MapFilesWire
+import app.omniroute.santiago.kante.MapFilesWire.Outcome
 import app.omniroute.santiago.kante.MapFilesWire.Shelf
 import app.omniroute.santiago.kante.SharedRules
 import java.io.File
@@ -179,11 +180,12 @@ class MapFilesTest {
     @Test
     fun theMapRoundThemIsThereWhereItWasNeverSeen() {
         val here = MapFilesWire.Place(at = MapFilesWire.Point(46.9488, 7.4391), now = 0.0)
-        val round = MapFilesWire.place(here)!!.files!!
-        assertTrue(files.keep(round, Shelf.PLACE) { true })
+        val round = MapFilesWire.place(here)!!.start.single().files!!
+        assertEquals(Outcome.DONE, files.keep(round, Shelf.PLACE))
         assertEquals(round.size, asked.size)
         assertEquals(round.map { it.name }.sorted(), shelf("place").sorted())
-        assertTrue("it is all there", files.keep(round, Shelf.PLACE) { true } && asked.size == round.size)
+        assertEquals(Outcome.DONE, files.keep(round, Shelf.PLACE, isDear = { true }))
+        assertEquals("it is all there", round.size, asked.size)
         isOnline = false
         for (w in round) assertEquals(200, get(w.address).first)
         located = false
@@ -195,17 +197,22 @@ class MapFilesTest {
     @Test
     fun aJourneyStaysWhenThePositionIsForgottenAndGivesWayToTheNext() {
         get(BERN)
-        assertTrue(files.keep(wanted(BERN), Shelf.JOURNEY) { true })
+        assertEquals(Outcome.DONE, files.keep(wanted(BERN), Shelf.JOURNEY))
         assertEquals("it was there already", 1, asked.size)
         files.forget()
         files.flushForTests()
         assertEquals("tile 1", get(BERN).second)
-        assertTrue(files.keep(wanted(ZURICH), Shelf.JOURNEY) { true })
+        assertEquals(Outcome.DONE, files.keep(wanted(ZURICH), Shelf.JOURNEY))
         assertEquals(wanted(ZURICH).map { it.name }, shelf("journey"))
         assertEquals(wanted(BERN).map { it.name }, shelf("located"))
         isOnline = false
-        assertFalse("without a network the last one stays", files.keep(wanted(FONT), Shelf.JOURNEY) { true })
-        assertFalse("nor for one that is not wanted", files.keep(wanted(BERN), Shelf.JOURNEY) { false })
+        assertEquals("without a network the last one stays", Outcome.FAILED, files.keep(wanted(FONT), Shelf.JOURNEY))
+        assertEquals(Outcome.DEAR, files.keep(wanted(FONT), Shelf.JOURNEY, isDear = { true }))
+        assertEquals(
+            "nor for one that is not wanted",
+            Outcome.FAILED,
+            files.keep(wanted(BERN), Shelf.JOURNEY) { false },
+        )
         assertEquals(wanted(ZURICH).map { it.name }, shelf("journey"))
     }
 
@@ -213,7 +220,7 @@ class MapFilesTest {
     fun aPlaceThatWasOnItsWayWhenItIsForgottenDoesNotCome() {
         hold = CountDownLatch(1)
         var isDone = true
-        val load = thread { isDone = files.keep(wanted(BERN, ZURICH), Shelf.PLACE) { true } }
+        val load = thread { isDone = files.keep(wanted(BERN, ZURICH), Shelf.PLACE) == Outcome.DONE }
         until { asked.size == 1 }
         files.forget()
         files.flushForTests()

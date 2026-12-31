@@ -49,6 +49,14 @@ const ROUND: f64 = 2500.0;
 const STOP: f64 = 700.0;
 /// Metres a second: faster is a ride.
 const FAST: f64 = 5.0;
+/// What is seen goes first, and what is changed at once in many small steps comes once.
+const AFTER_PLACE_S: f64 = 8.0;
+const AFTER_WAYS_S: f64 = 2.0;
+/// After a failure, twice as long each time.
+const AGAIN_S: f64 = 30.0;
+const AGAIN_MOST_S: f64 = 3600.0;
+/// Without a network one looks again now and then, should nobody say that there is one.
+const LOOK_S: f64 = 300.0;
 /// A ride is over after so many seconds within so many metres.
 const REST_S: f64 = 120.0;
 const REST_M: f64 = 500.0;
@@ -61,10 +69,16 @@ pub enum Question {
     Policy(Access),
     /// Where a file belongs; null: it is not kept.
     File(File),
-    /// They are here: is the map round it to be kept, and which files are that?
+    /// They are here. Asked with every fix that is on the map.
     Place(Place),
-    /// The files of a journey.
+    /// The ways of the journey they follow, whenever they are others; without any: they follow none.
     Journey(Journey),
+    /// How a load ended that was not cancelled.
+    Ended(Ended),
+    /// There is a network again that may be used, or a setting allows it again.
+    Online(Before),
+    /// The app may not know the place any more.
+    Forget(Before),
     /// Of all that is there, what has to go.
     Trim(Vec<Held>),
 }
@@ -88,11 +102,12 @@ struct Policy {
     leftovers: Option<Shelf>,
     /// Answers that say "there is no such tile". It is kept too, as an empty file: without it the tiles beside it would wait.
     nothing: Vec<u32>,
+    /// Answers that say "not now". The next file is asked for all the same, but after `failures` of them, no answer
+    /// counted too, it is enough: the load ends as `Failed`.
+    again: Vec<u32>,
+    failures: u32,
     /// `trim` is asked after so many new bytes.
     trim_after_bytes: u64,
-    /// So long what is seen goes first.
-    place_after_s: f64,
-    journey_after_s: f64,
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -140,37 +155,113 @@ pub struct Stay {
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Phase {
+    // The host has it to do.
+    Loading,
+    // It failed, and is tried again.
+    Waiting,
+    // All of it is there.
+    Done,
+}
+
+/// What is wanted on one shelf.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Work {
+    key: String,
+    turn: u32,
+    tries: u32,
+    phase: Phase,
+}
+
+/// What is loaded ahead of the map: one place and one journey, the next takes the place of the last. The host keeps it
+/// in memory as it is, from one question to the next, and does what `Step` says. Nothing else about when, what and
+/// whether again is its own.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Ahead {
+    stay: Option<Stay>,
+    place: Option<Work>,
+    journey: Option<Work>,
+    /// Of the last load that was begun.
+    turn: u32,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Before {
+    /// null: the app has just begun.
+    ahead: Option<Ahead>,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Place {
+    ahead: Option<Ahead>,
     at: Point,
     /// Metres a second; null: the phone does not say, the way from the last place does.
     speed: Option<f64>,
     /// Seconds of a clock that only goes forward.
     now: f64,
-    stay: Option<Stay>,
-    /// Of the place that is kept already.
-    key: Option<String>,
-}
-
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Round {
-    stay: Stay,
-    key: Option<String>,
-    /// null: nothing is to be done.
-    files: Option<Vec<Wanted>>,
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Journey {
+    ahead: Option<Ahead>,
     rides: Vec<Vec<Point>>,
     walks: Vec<Vec<Point>>,
     /// Where they board and get off.
     stops: Vec<Point>,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Outcome {
+    // Every file is there, or there is none.
+    Done,
+    // Data is saved, or there is no network: nothing was asked for any more.
+    Dear,
+    Failed,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Ended {
+    ahead: Option<Ahead>,
+    shelf: Shelf,
+    turn: u32,
+    outcome: Outcome,
+}
+
+/// First what is cancelled, then what is begun.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Step {
+    ahead: Ahead,
+    cancel: Vec<Shelf>,
+    start: Vec<Start>,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Start {
+    shelf: Shelf,
+    turn: u32,
+    after_s: f64,
+    /// All that is to be on the shelf then, and nothing else; null: the same as the last time.
+    files: Option<Vec<Wanted>>,
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -206,8 +297,11 @@ pub fn schema() -> Value {
     json!({"intent": schema_for!(Question), "actions": {
         "policy": schema_for!(Policy),
         "file": schema_for!(Option<Kept>),
-        "place": schema_for!(Round),
-        "journey": schema_for!(Vec<Wanted>),
+        "place": schema_for!(Step),
+        "journey": schema_for!(Step),
+        "ended": schema_for!(Step),
+        "online": schema_for!(Step),
+        "forget": schema_for!(Step),
         "trim": schema_for!(Vec<Gone>),
     }})
 }
@@ -218,7 +312,10 @@ impl Question {
             Self::Policy(Access { located }) => crate::json(policy(located)),
             Self::File(File { address, located }) => crate::json(file(&address, located)),
             Self::Place(p) => crate::json(place(p)),
-            Self::Journey(j) => crate::json(wanted(journey(&j))),
+            Self::Journey(j) => crate::json(ways(j)),
+            Self::Ended(e) => crate::json(ended(e)),
+            Self::Online(b) => crate::json(online(b.ahead)),
+            Self::Forget(b) => crate::json(forget(b.ahead)),
             Self::Trim(held) => crate::json(trim(held)),
         }
     }
@@ -230,9 +327,9 @@ fn policy(located: bool) -> Policy {
         forget: if located { vec![] } else { vec![Shelf::Place, Shelf::Located] },
         leftovers: located.then_some(Shelf::Located),
         nothing: vec![204, 400, 404],
+        again: [408, 425, 429].into_iter().chain(500..600).collect(),
+        failures: 3,
         trim_after_bytes: LIMIT - ROOM,
-        place_after_s: 8.0,
-        journey_after_s: 2.0,
     }
 }
 
@@ -288,20 +385,132 @@ impl Stay {
     }
 }
 
-fn place(p: Place) -> Round {
-    let mut stay = p.stay.unwrap_or_default();
-    if !(p.at.lat.is_finite() && p.at.lon.is_finite()) || !stay.is_worth_it(p.at, p.speed, p.now) {
-        return Round { stay, key: p.key, files: None };
+impl Step {
+    fn new(ahead: Option<Ahead>) -> Self {
+        Self { ahead: ahead.unwrap_or_default(), cancel: vec![], start: vec![] }
+    }
+
+    fn work(&mut self, shelf: Shelf) -> Option<&mut Option<Work>> {
+        match shelf {
+            Shelf::Place => Some(&mut self.ahead.place),
+            Shelf::Journey => Some(&mut self.ahead.journey),
+            _ => None,
+        }
+    }
+
+    /// Not wanted any more. What is on the shelf stays there.
+    fn drop(&mut self, shelf: Shelf) {
+        let last = self.work(shelf).and_then(Option::take);
+        if last.is_some_and(|w| w.phase != Phase::Done) {
+            self.cancel.push(shelf);
+        }
+    }
+
+    fn begin(&mut self, shelf: Shelf, key: String, tiles: Tiles) {
+        self.drop(shelf);
+        self.ahead.turn += 1;
+        let turn = self.ahead.turn;
+        if let Some(work) = self.work(shelf) {
+            *work = Some(Work { key, turn, tries: 0, phase: Phase::Loading });
+            self.start.push(Start { shelf, turn, after_s: after(shelf), files: Some(wanted(tiles)) });
+        }
+    }
+}
+
+fn after(shelf: Shelf) -> f64 {
+    if shelf == Shelf::Place {
+        AFTER_PLACE_S
+    } else {
+        AFTER_WAYS_S
+    }
+}
+
+fn place(p: Place) -> Step {
+    let mut step = Step::new(p.ahead);
+    if !(p.at.lat.is_finite() && p.at.lon.is_finite()) {
+        return step;
+    }
+    let mut stay = step.ahead.stay.unwrap_or_default();
+    let is_worth_it = stay.is_worth_it(p.at, p.speed, p.now);
+    step.ahead.stay = Some(stay);
+    if !is_worth_it {
+        // (they ride away from it: what is not there yet is of no use)
+        if step.ahead.place.as_ref().is_some_and(|w| w.phase != Phase::Done) {
+            step.drop(Shelf::Place);
+        }
+        return step;
     }
     // (another one a few kilometres on)
     let key = format!("{}|{}", (p.at.lat * 40.0).round(), (p.at.lon * 30.0).round());
-    let is_new = p.key.as_ref() != Some(&key);
-    let files = is_new.then(|| {
+    if step.ahead.place.as_ref().is_none_or(|w| w.key != key) {
         let mut tiles = Tiles::new();
         (5..=DEEPEST).for_each(|z| square(&mut tiles, z, p.at, ROUND));
-        wanted(tiles)
-    });
-    Round { stay, key: Some(key), files }
+        step.begin(Shelf::Place, key, tiles);
+    }
+    step
+}
+
+fn ways(mut j: Journey) -> Step {
+    let mut step = Step::new(j.ahead.take());
+    let tiles = journey(&j);
+    if tiles.is_empty() {
+        step.drop(Shelf::Journey);
+        return step;
+    }
+    // (FNV-1a: the same way has the same key on every platform)
+    let hash = tiles
+        .iter()
+        .flat_map(|(z, x, y)| [u32::from(*z), *x, *y])
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, n| (h ^ u64::from(n)).wrapping_mul(0x0100_0000_01b3));
+    let key = format!("{}|{hash:x}", tiles.len());
+    if step.ahead.journey.as_ref().is_none_or(|w| w.key != key) {
+        step.begin(Shelf::Journey, key, tiles);
+    }
+    step
+}
+
+/// It is tried again by itself, the longer it fails the more seldom. What is there already is not loaded again.
+fn ended(e: Ended) -> Step {
+    let mut step = Step::new(e.ahead);
+    let turn = step.ahead.turn + 1;
+    // (one that was cancelled meanwhile has another turn, and says nothing)
+    let Some(work) = step.work(e.shelf).and_then(Option::as_mut).filter(|w| w.turn == e.turn) else { return step };
+    if e.outcome == Outcome::Done {
+        work.phase = Phase::Done;
+        return step;
+    }
+    let after_s = if e.outcome == Outcome::Dear {
+        LOOK_S
+    } else {
+        work.tries = work.tries.saturating_add(1);
+        (AGAIN_S * f64::from(work.tries.min(20) - 1).exp2()).min(AGAIN_MOST_S)
+    };
+    (work.phase, work.turn) = (Phase::Waiting, turn);
+    step.ahead.turn = turn;
+    step.start.push(Start { shelf: e.shelf, turn, after_s, files: None });
+    step
+}
+
+fn online(ahead: Option<Ahead>) -> Step {
+    let mut step = Step::new(ahead);
+    for shelf in [Shelf::Place, Shelf::Journey] {
+        let turn = step.ahead.turn + 1;
+        let Some(work) = step.work(shelf).and_then(Option::as_mut).filter(|w| w.phase == Phase::Waiting) else {
+            continue;
+        };
+        *work = Work { key: std::mem::take(&mut work.key), turn, tries: 0, phase: Phase::Loading };
+        step.ahead.turn = turn;
+        step.cancel.push(shelf);
+        step.start.push(Start { shelf, turn, after_s: after(shelf), files: None });
+    }
+    step
+}
+
+fn forget(ahead: Option<Ahead>) -> Step {
+    let mut step = Step::new(ahead);
+    step.ahead.stay = None;
+    step.drop(Shelf::Place);
+    step
 }
 
 /// Zoom, column, row: the coarse ones first, which show all of it.
@@ -467,7 +676,7 @@ mod tests {
 
     #[test]
     fn a_journey_is_near_only_where_one_walks() {
-        let trip = |rides, walks, stops| journey(&Journey { rides, walks, stops });
+        let trip = |rides, walks, stops| journey(&Journey { ahead: None, rides, walks, stops });
         let tiles =
             trip(vec![vec![ZURICH, BERN]], vec![vec![BERN, moved(BERN, 300.0, 0.0)], vec![BERN]], vec![ZURICH, BERN]);
         let zooms: BTreeSet<u8> = tiles.iter().map(|t| t.0).collect();
@@ -488,8 +697,8 @@ mod tests {
 
     #[test]
     fn both_files_of_a_tile_are_wanted() {
-        let files = ask(json!({ "journey": { "rides": [], "walks": [], "stops": [BERN] } }));
-        let files = files.as_array().unwrap();
+        let said = ask(json!({ "journey": { "rides": [], "walks": [], "stops": [BERN] } }));
+        let files = said["start"][0]["files"].as_array().unwrap();
         let of = |g: &str| files.iter().filter(|f| f["address"].as_str().unwrap().contains(g)).count();
         assert!(of(".base.vt/") > 0 && of(".base.vt/") == of(".relief.vt/"));
         for f in files {
@@ -519,23 +728,82 @@ mod tests {
         assert_eq!(kept, (720..=900).collect::<Vec<_>>());
     }
 
+    fn here(at: Point, speed: f64, now: f64, before: &Value) -> Value {
+        ask(json!({ "place": { "at": at, "speed": speed, "now": now, "ahead": before["ahead"] } }))
+    }
+    fn on_the_way(line: &[Point], before: &Value) -> Value {
+        ask(json!({ "journey": { "rides": [], "walks": [line], "stops": [], "ahead": before["ahead"] } }))
+    }
+    fn end(shelf: &str, outcome: &str, before: &Value) -> Value {
+        let turn = &before["ahead"][shelf]["turn"];
+        ask(json!({ "ended": { "ahead": before["ahead"], "shelf": shelf, "turn": turn, "outcome": outcome } }))
+    }
+    fn is_idle(said: &Value) -> bool {
+        said["start"] == json!([]) && said["cancel"] == json!([])
+    }
+
     #[test]
     fn the_same_place_is_loaded_once_and_at_once_after_a_fresh_start() {
-        let place = |at: Point, speed: f64, now: f64, before: &Value| {
-            ask(
-                json!({ "place": { "at": at, "speed": speed, "now": now, "stay": before["stay"], "key": before["key"] } }),
-            )
-        };
-        let first = place(BERN, 1.0, 0.0, &Value::Null);
-        assert!(first["files"].as_array().unwrap().len() > 50);
-        let near = place(moved(BERN, 100.0, 100.0), 1.0, 60.0, &first);
-        assert_eq!((&near["key"], &near["files"]), (&first["key"], &Value::Null));
-        let on = place(moved(BERN, 9000.0, 0.0), 1.0, 9000.0, &near);
-        assert!(on["key"] != first["key"] && on["files"].is_array());
-        let ride = place(ZURICH, 30.0, 9001.0, &on);
-        let stop = place(ZURICH, 0.0, 9010.0, &ride);
-        assert!(ride["files"].is_null() && stop["files"].is_null() && stop["key"] == on["key"]);
-        assert!(place(ZURICH, 0.0, 9011.0, &Value::Null)["files"].is_array(), "location was off for a while");
+        let first = here(BERN, 1.0, 0.0, &Value::Null);
+        assert!(first["start"][0]["files"].as_array().unwrap().len() > 50 && first["start"][0]["afterS"] == 8.0);
+        let there = end("place", "done", &first);
+        let near = here(moved(BERN, 100.0, 100.0), 1.0, 60.0, &there);
+        assert!(is_idle(&there) && is_idle(&near));
+        let on = here(moved(BERN, 9000.0, 0.0), 1.0, 9000.0, &near);
+        assert!(on["start"][0]["files"].is_array() && on["cancel"] == json!([]));
+        let far = here(moved(BERN, 19000.0, 0.0), 1.0, 19000.0, &on);
+        assert_eq!(far["cancel"], json!(["place"]), "the last one was still on its way");
+        let there = end("place", "done", &far);
+        let ride = here(ZURICH, 30.0, 19001.0, &there);
+        let stop = here(ZURICH, 0.0, 19010.0, &ride);
+        assert!(is_idle(&ride) && is_idle(&stop));
+        assert!(here(ZURICH, 0.0, 0.0, &Value::Null)["start"][0]["files"].is_array(), "location was off for a while");
+        assert_eq!(here(ZURICH, 30.0, 19001.0, &far)["cancel"], json!(["place"]), "they ride away from it");
+    }
+
+    #[test]
+    fn a_failure_is_tried_again_by_itself_the_longer_the_more_seldom() {
+        let mut said = on_the_way(&[BERN, moved(BERN, 300.0, 0.0)], &Value::Null);
+        let mut waits = vec![];
+        for _ in 0..9 {
+            said = end("journey", "failed", &said);
+            let start = &said["start"][0];
+            assert!(start["files"].is_null() && start["turn"] == said["ahead"]["journey"]["turn"]);
+            waits.push(start["afterS"].as_f64().unwrap());
+        }
+        assert_eq!(waits, [30.0, 60.0, 120.0, 240.0, 480.0, 960.0, 1920.0, 3600.0, 3600.0]);
+        said = end("journey", "dear", &said);
+        assert_eq!(said["start"][0]["afterS"], 300.0);
+        let on = ask(json!({ "online": { "ahead": said["ahead"] } }));
+        assert_eq!((&on["cancel"], &on["start"][0]["afterS"]), (&json!(["journey"]), &json!(2.0)));
+        assert!(is_idle(&ask(json!({ "online": { "ahead": on["ahead"] } }))), "it is on its way already");
+        assert_eq!(end("journey", "failed", &on)["start"][0]["afterS"], 30.0, "from the beginning");
+        assert!(is_idle(&end("journey", "done", &on)));
+    }
+
+    #[test]
+    fn another_way_of_the_same_journey_takes_the_place_of_the_last() {
+        let line = [BERN, moved(BERN, 300.0, 0.0)];
+        let first = on_the_way(&line, &Value::Null);
+        assert!(is_idle(&on_the_way(&line, &first)), "the same one");
+        let other = on_the_way(&[BERN, moved(BERN, 0.0, 5000.0)], &first);
+        assert_eq!((&other["cancel"], other["start"][0]["files"].is_array()), (&json!(["journey"]), true));
+        let late = json!({ "ahead": other["ahead"], "shelf": "journey", "turn": first["ahead"]["journey"]["turn"],
+            "outcome": "failed" });
+        assert!(is_idle(&ask(json!({ "ended": late }))), "one that was cancelled says nothing");
+        let none = on_the_way(&[], &end("journey", "failed", &other));
+        assert_eq!((&none["cancel"], &none["ahead"]["journey"]), (&json!(["journey"]), &Value::Null));
+        assert!(is_idle(&on_the_way(&[], &none)));
+    }
+
+    #[test]
+    fn a_forgotten_place_is_not_loaded_and_the_journey_goes_on() {
+        let both = on_the_way(&[BERN, ZURICH], &here(BERN, 1.0, 0.0, &Value::Null));
+        let gone = ask(json!({ "forget": { "ahead": both["ahead"] } }));
+        assert_eq!((&gone["cancel"], &gone["start"]), (&json!(["place"]), &json!([])));
+        assert!(gone["ahead"]["place"].is_null() && gone["ahead"]["stay"].is_null());
+        assert_eq!(gone["ahead"]["journey"], both["ahead"]["journey"]);
+        assert!(here(BERN, 1.0, 1.0, &gone)["start"][0]["files"].is_array());
     }
 
     #[test]
