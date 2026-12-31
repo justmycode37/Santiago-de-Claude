@@ -14,7 +14,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
@@ -112,7 +111,6 @@ class MapTopicActionsTest {
     }
 
     private fun mountBar(
-        glass: Boolean,
         dark: Boolean = false,
         reducedMotion: Boolean = true,
         fontScale: Float = 1f,
@@ -128,8 +126,6 @@ class MapTopicActionsTest {
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 SantiagoTheme("en", dark = dark) {
                     CompositionLocalProvider(
-                        LocalLiquidGlassEnabled provides glass,
-                        LocalGlassLight provides !dark,
                         LocalReducedMotion provides reducedMotion,
                         LocalDensity provides Density(density = 1f, fontScale = fontScale),
                         LocalLayoutDirection provides direction,
@@ -166,79 +162,75 @@ class MapTopicActionsTest {
 
     @Test
     fun headerActionsAreUniqueNonToggleButtonsWith48dpTargetsAndVisibleButtonChrome() {
-        for (glass in listOf(true, false)) {
-            for (dark in listOf(false, true)) {
-                mountBar(glass = glass, dark = dark)
-                openLayers()
+        for (dark in listOf(false, true)) {
+            mountBar(dark = dark)
+            openLayers()
 
-                // Unique semantics: "3D terrain" and "Add-ons" exist once each, without duplicate "3D" text node.
-                ui.onAllNodesWithContentDescription("3D terrain").assertCountEquals(1)
-                ui.onAllNodesWithContentDescription("Add-ons").assertCountEquals(1)
-                ui.onAllNodesWithText("3D").assertCountEquals(0)
+            // Unique semantics: "3D terrain" and "Add-ons" exist once each, without duplicate "3D" text node.
+            ui.onAllNodesWithContentDescription("3D terrain").assertCountEquals(1)
+            ui.onAllNodesWithContentDescription("Add-ons").assertCountEquals(1)
+            ui.onAllNodesWithText("3D").assertCountEquals(0)
 
-                val terrain =
-                    ui.onNodeWithContentDescription("3D terrain")
-                        .assertIsDisplayed()
-                        .assert(hasClickAction())
-                        .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-                        .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState))
-                        .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
-                val addons =
-                    ui.onNodeWithContentDescription("Add-ons")
-                        .assertIsDisplayed()
-                        .assert(hasClickAction())
-                        .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-                        .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState))
-                        .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+            val terrain =
+                ui.onNodeWithContentDescription("3D terrain")
+                    .assertIsDisplayed()
+                    .assert(hasClickAction())
+                    .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+                    .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState))
+                    .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+            val addons =
+                ui.onNodeWithContentDescription("Add-ons")
+                    .assertIsDisplayed()
+                    .assert(hasClickAction())
+                    .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+                    .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState))
+                    .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
 
-                val popover =
-                    ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-                val title = ui.onNodeWithText("Map layers").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-                val terrainBounds = terrain.fetchSemanticsNode().boundsInRoot
-                val addonsBounds = addons.fetchSemanticsNode().boundsInRoot
-                val firstRow = ui.onNodeWithText("Live vehicles").fetchSemanticsNode().boundsInRoot
+            val popover = ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val title = ui.onNodeWithText("Map layers").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val terrainBounds = terrain.fetchSemanticsNode().boundsInRoot
+            val addonsBounds = addons.fetchSemanticsNode().boundsInRoot
+            val firstRow = ui.onNodeWithText("Live vehicles").fetchSemanticsNode().boundsInRoot
 
-                // >= 48dp accessible hit targets, non-overlapping header order, clean separation above list rows.
-                assertTrue("glass=$glass dark=$dark terrain width ${terrainBounds.width}", terrainBounds.width >= 47.5f)
+            // >= 48dp accessible hit targets, non-overlapping header order, clean separation above list rows.
+            assertTrue("dark=$dark terrain width ${terrainBounds.width}", terrainBounds.width >= 47.5f)
+            assertTrue(
+                "dark=$dark terrain height ${terrainBounds.height}",
+                terrainBounds.height >= 47.5f,
+            )
+            assertTrue("dark=$dark addons width ${addonsBounds.width}", addonsBounds.width >= 47.5f)
+            assertTrue("dark=$dark addons height ${addonsBounds.height}", addonsBounds.height >= 47.5f)
+            assertTrue("title stays clear of terrain", title.right <= terrainBounds.left + 1f)
+            assertTrue("terrain stays clear of addons", terrainBounds.right <= addonsBounds.left + 1f)
+            assertTrue("addons stays inside popover", addonsBounds.right <= popover.right + 1f)
+            assertTrue("header actions stay above rows", terrainBounds.bottom <= firstRow.top + 1f)
+
+            // Both header controls render outlined/translucent button chrome rather than bare text/icon.
+            val bmp = ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).captureToImage().asAndroidBitmap()
+            for ((name, bounds) in listOf("terrain" to terrainBounds, "addons" to addonsBounds)) {
+                val cx = (bounds.center.x - popover.left).roundToInt()
+                val localTop = (bounds.top - popover.top).roundToInt()
+                val outside = bmp.luma(cx, localTop + 4)
+                val borderPeakDelta = (localTop + 6..localTop + 8).maxOf { y -> abs(bmp.luma(cx, y) - outside) }
                 assertTrue(
-                    "glass=$glass dark=$dark terrain height ${terrainBounds.height}",
-                    terrainBounds.height >= 47.5f,
+                    "dark=$dark $name must show outlined button edge (delta=$borderPeakDelta)",
+                    borderPeakDelta >= 15,
                 )
-                assertTrue("glass=$glass dark=$dark addons width ${addonsBounds.width}", addonsBounds.width >= 47.5f)
-                assertTrue("glass=$glass dark=$dark addons height ${addonsBounds.height}", addonsBounds.height >= 47.5f)
-                assertTrue("title stays clear of terrain", title.right <= terrainBounds.left + 1f)
-                assertTrue("terrain stays clear of addons", terrainBounds.right <= addonsBounds.left + 1f)
-                assertTrue("addons stays inside popover", addonsBounds.right <= popover.right + 1f)
-                assertTrue("header actions stay above rows", terrainBounds.bottom <= firstRow.top + 1f)
-
-                // Both header controls render outlined/translucent button chrome rather than bare text/icon.
-                val bmp =
-                    ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).captureToImage().asAndroidBitmap()
-                for ((name, bounds) in listOf("terrain" to terrainBounds, "addons" to addonsBounds)) {
-                    val cx = (bounds.center.x - popover.left).roundToInt()
-                    val localTop = (bounds.top - popover.top).roundToInt()
-                    val outside = bmp.luma(cx, localTop + 4)
-                    val borderPeakDelta = (localTop + 6..localTop + 8).maxOf { y -> abs(bmp.luma(cx, y) - outside) }
-                    assertTrue(
-                        "glass=$glass dark=$dark $name must show outlined button edge (delta=$borderPeakDelta)",
-                        borderPeakDelta >= 15,
-                    )
-                }
-
-                // Tapping Terrain opens 3D terrain and dismisses popover.
-                terrain.performClick()
-                ui.waitForIdle()
-                assertTrue("glass=$glass dark=$dark terrain opened", model.terrainOpen)
-                ui.onAllNodesWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).assertCountEquals(0)
-
-                // Reopen and verify Add-ons pushes Panel.Addons and dismisses popover.
-                ui.runOnIdle { model.terrainOpen = false }
-                openLayers()
-                ui.onNodeWithContentDescription("Add-ons").performClick()
-                ui.waitForIdle()
-                assertEquals("glass=$glass dark=$dark addons panel", Panel.Addons, model.panel)
-                ui.onAllNodesWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).assertCountEquals(0)
             }
+
+            // Tapping Terrain opens 3D terrain and dismisses popover.
+            terrain.performClick()
+            ui.waitForIdle()
+            assertTrue("dark=$dark terrain opened", model.terrainOpen)
+            ui.onAllNodesWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).assertCountEquals(0)
+
+            // Reopen and verify Add-ons pushes Panel.Addons and dismisses popover.
+            ui.runOnIdle { model.terrainOpen = false }
+            openLayers()
+            ui.onNodeWithContentDescription("Add-ons").performClick()
+            ui.waitForIdle()
+            assertEquals("dark=$dark addons panel", Panel.Addons, model.panel)
+            ui.onAllNodesWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).assertCountEquals(0)
         }
     }
 
@@ -251,7 +243,7 @@ class MapTopicActionsTest {
         model.settings.applyCommunitySettings(host.get())
 
         for (direction in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
-            mountBar(glass = true, dark = false, fontScale = 2.0f, direction = direction)
+            mountBar(dark = false, fontScale = 2.0f, direction = direction)
             openLayers()
 
             val popover = ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -303,7 +295,7 @@ class MapTopicActionsTest {
     @Test
     fun holdToScrubAndKeyboardActivateTerrainAndAddonsHeaderActions() {
         // 1. Keyboard focus and Enter activation for both header actions.
-        mountBar(glass = true, dark = true, keyboard = true)
+        mountBar(dark = true, keyboard = true)
         openLayers()
 
         ui.onNodeWithContentDescription("3D terrain").requestFocus().assertIsFocused()
@@ -322,7 +314,7 @@ class MapTopicActionsTest {
 
         // 2. Hold-to-scrub gesture from Maps tab aims and triggers both header actions on release.
         for (targetDesc in listOf("3D terrain", "Add-ons")) {
-            mountBar(glass = true, dark = false, reducedMotion = false)
+            mountBar(dark = false, reducedMotion = false)
             val mapsCenter = ui.onNodeWithContentDescription("Maps").fetchSemanticsNode().boundsInRoot.center
             ui.mainClock.autoAdvance = false
 

@@ -1,12 +1,8 @@
 package app.omniroute.santiago.map
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.os.Bundle
 import android.util.Log
 import android.view.View
-import android.view.ViewTreeObserver
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -28,28 +24,21 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDirection
@@ -59,23 +48,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.app.MultiWindowModeChangedInfo
-import androidx.core.app.OnMultiWindowModeChangedProvider
-import androidx.core.util.Consumer
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import app.omniroute.santiago.map.glass.MapGlass
-import app.omniroute.santiago.map.glass.rememberGlassAllowed
 import app.omniroute.santiago.map.levels.LevelPickerState
-import app.omniroute.santiago.rendering.glass.GlassStyle
 import app.omniroute.santiago.tracking.FollowState
-import app.omniroute.santiago.ui.LocalGlassAppearance
-import app.omniroute.santiago.ui.LocalGlassLight
-import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
 import app.omniroute.santiago.ui.LocalReducedMotion
-import app.omniroute.santiago.ui.glass.GlassRegistry
-import app.omniroute.santiago.ui.glass.LocalGlassRegistry
 import app.omniroute.santiago.ui.tr
 import kante.v1.BBox
 import kante.v1.Coord
@@ -286,10 +262,6 @@ fun SantiagoMap(
         if (platformStationId.isNullOrBlank() || selectedPlatform.isNullOrBlank()) null
         else PlatformSelection(platformStationId, selectedPlatform.trim())
     val overlay = explorer?.overlay
-    // Liquid glass costs nothing while off: no device listeners, no link, no GL layer.
-    // While wanted, stay on Compose frost and defer capability/MapGlass binding until the window
-    // has focus (or is genuinely visible in multi-window) and a UI frame passes.
-    val glass = rememberMapGlass(LocalGlassRegistry.current, LocalView.current, lifecycle)
     val currentHeading =
         if (headingProvider != null) {
             Snapshot.withoutReadObservation { headingProvider() }
@@ -349,7 +321,6 @@ fun SantiagoMap(
             searchPins,
             showAttribution,
             if (showAttribution) state.creditSize else IntSize.Zero,
-            glass = glass,
             covered = covered,
             sheetHeight = sheetHeight,
             onLevels = { next -> if (state.levels != next) state.levels = next },
@@ -358,7 +329,7 @@ fun SantiagoMap(
         key(state) {
             val surfaceRef = remember(state) { MapSurfaceRef() }
             AndroidView<View>(
-                modifier = Modifier.fillMaxSize().then(glass?.modifier ?: Modifier),
+                modifier = Modifier.fillMaxSize(),
                 // MapSurface owns initialization. Missing ABIs or an unavailable GL runtime
                 // must leave search, saved items and timetables reachable.
                 factory = { context ->
@@ -494,162 +465,6 @@ private class MapSurfaceRef {
     var view: MapSurface? = null
 }
 
-private class MultiWindowOverrideRef {
-    var value: Boolean? = null
-}
-
-private fun Context.findActivity(): Activity? {
-    var current: Context? = this
-    while (current is ContextWrapper) {
-        if (current is Activity) return current
-        val base = current.baseContext
-        if (base === current) return null
-        current = base
-    }
-    return current as? Activity
-}
-
-internal fun isMultiWindowGenuinelyVisible(
-    inMultiWindowMode: Boolean,
-    lifecycleState: Lifecycle.State,
-    attachedToWindow: Boolean,
-    windowVisibility: Int,
-    shown: Boolean,
-): Boolean =
-    inMultiWindowMode &&
-        lifecycleState.isAtLeast(Lifecycle.State.STARTED) &&
-        attachedToWindow &&
-        windowVisibility == View.VISIBLE &&
-        shown
-
-@Composable
-internal fun rememberMapGlass(
-    registry: GlassRegistry?,
-    root: View,
-    lifecycle: Lifecycle,
-): MapGlass? {
-    if (registry == null || !LocalLiquidGlassEnabled.current) return null
-    if (!rememberLiveGlassReady(root, lifecycle)) return null
-    if (!rememberGlassAllowed()) return null
-    val glass = remember(registry, root) { MapGlass(registry, root) }
-    MapGlassLook(glass)
-    return glass
-}
-
-/** Hands [glass] the tone and the user's tuning. Its own scope, so a slider recomposes this and not the map. */
-@Composable
-private fun MapGlassLook(glass: MapGlass) {
-    val light = LocalGlassLight.current
-    val appearance = LocalGlassAppearance.current
-    val style = GlassStyle.adjusted(light, appearance.frost, appearance.tint, appearance.depth)
-    SideEffect { glass.restyle(style) }
-}
-
-/**
- * One-shot startup latch deferring live GL glass until our window has focus (or is genuinely visible in multi-window)
- * and a UI frame passes. Compose only while glass is wanted; once admitted, the gating child leaves composition so
- * later focus or style changes cause no churn.
- */
-@Composable
-internal fun rememberLiveGlassReady(
-    view: View,
-    lifecycle: Lifecycle,
-): Boolean {
-    var ready by remember(view) { mutableStateOf(false) }
-    if (!ready) {
-        LiveGlassAdmissionGate(
-            view = view,
-            lifecycle = lifecycle,
-            onAdmit = { ready = true },
-        )
-    }
-    return ready
-}
-
-@Composable
-private fun LiveGlassAdmissionGate(
-    view: View,
-    lifecycle: Lifecycle,
-    onAdmit: () -> Unit,
-) {
-    val windowInfo = LocalWindowInfo.current
-    val context = LocalContext.current
-    val activity = remember(context, view) { context.findActivity() ?: view.context.findActivity() }
-    val multiWindowProvider = activity as? OnMultiWindowModeChangedProvider
-    val reportedMultiWindow = remember(activity) { MultiWindowOverrideRef() }
-
-    fun checkMultiWindowVisible(): Boolean {
-        val inMultiWindow = reportedMultiWindow.value ?: (activity?.isInMultiWindowMode == true)
-        return isMultiWindowGenuinelyVisible(
-            inMultiWindowMode = inMultiWindow,
-            lifecycleState = lifecycle.currentState,
-            attachedToWindow = view.isAttachedToWindow,
-            windowVisibility = view.windowVisibility,
-            shown = view.isShown,
-        )
-    }
-
-    var multiWindowVisible by
-        remember(view, lifecycle, activity) {
-            mutableStateOf(checkMultiWindowVisible())
-        }
-
-    DisposableEffect(view, lifecycle, activity) {
-        reportedMultiWindow.value = null
-        val refresh = {
-            val next = checkMultiWindowVisible()
-            if (multiWindowVisible != next) multiWindowVisible = next
-        }
-        val lifecycleObserver = LifecycleEventObserver { _, _ -> refresh() }
-        val attachListener =
-            object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: View) = refresh()
-
-                override fun onViewDetachedFromWindow(v: View) = refresh()
-            }
-        val preDrawListener = ViewTreeObserver.OnPreDrawListener {
-            refresh()
-            true
-        }
-        val registeredVto = view.viewTreeObserver
-        val multiWindowListener =
-            Consumer<MultiWindowModeChangedInfo> { info ->
-                reportedMultiWindow.value = info.isInMultiWindowMode
-                refresh()
-            }
-
-        lifecycle.addObserver(lifecycleObserver)
-        view.addOnAttachStateChangeListener(attachListener)
-        if (registeredVto.isAlive) registeredVto.addOnPreDrawListener(preDrawListener)
-        multiWindowProvider?.addOnMultiWindowModeChangedListener(multiWindowListener)
-        refresh()
-
-        onDispose {
-            reportedMultiWindow.value = null
-            lifecycle.removeObserver(lifecycleObserver)
-            view.removeOnAttachStateChangeListener(attachListener)
-            if (registeredVto.isAlive) registeredVto.removeOnPreDrawListener(preDrawListener)
-            val currentVto = view.viewTreeObserver
-            if (currentVto !== registeredVto && currentVto.isAlive) {
-                currentVto.removeOnPreDrawListener(preDrawListener)
-            }
-            multiWindowProvider?.removeOnMultiWindowModeChangedListener(multiWindowListener)
-        }
-    }
-
-    val focused = windowInfo.isWindowFocused
-    val canAdmit = focused || multiWindowVisible
-    val latestOnAdmit by rememberUpdatedState(onAdmit)
-
-    LaunchedEffect(canAdmit, view, lifecycle, activity, windowInfo) {
-        if (!canAdmit) return@LaunchedEffect
-        withFrameNanos {}
-        if (windowInfo.isWindowFocused || checkMultiWindowVisible()) {
-            latestOnAdmit()
-        }
-    }
-}
-
 /** Observes high-rate heading state in a narrow leaf so compass ticks do not recompose the map host. */
 @Composable
 internal fun MapHeadingObserver(
@@ -722,8 +537,6 @@ internal class MapFrame(
     val searchPins: Boolean = false,
     val showAttribution: Boolean = true,
     val creditSize: IntSize = IntSize.Zero,
-    /** The window's glass surfaces, while liquid glass is on and the device allows it. */
-    val glass: MapGlass? = null,
     /**
      * An opaque page stands over the whole map, which only keeps its surface to be back at once: nothing moves on it.
      */

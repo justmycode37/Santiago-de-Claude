@@ -6,15 +6,8 @@ import android.graphics.Bitmap
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -411,7 +404,7 @@ internal object PhoneExperienceFixtures {
 /**
  * Mounts the real [Santiago] app in inspection mode (omitting only native MapLibre GL), applying [fontScale]
  * consistently to both [LocalDensity] and [LocalConfiguration] and keeping motion reduced for deterministic Robolectric
- * assertions and crisp opt-in screenshots.
+ * assertions and crisp screenshots.
  */
 internal fun mountPhoneExperience(
     activity: ComponentActivity,
@@ -419,7 +412,7 @@ internal fun mountPhoneExperience(
     model: Planner,
     fontScale: Float = 1f,
     layoutDirectionOverride: LayoutDirection? = null,
-    onEnvironment: ((LayoutDirection, Boolean) -> Unit)? = null,
+    onEnvironment: ((LayoutDirection) -> Unit)? = null,
 ) {
     activity.setContent {
         val dark = model.settings.theme == "dark"
@@ -438,7 +431,7 @@ internal fun mountPhoneExperience(
                     LocalLayoutDirection provides direction,
                     LocalReducedMotion provides true,
                 ) {
-                    onEnvironment?.invoke(LocalLayoutDirection.current, LocalLiquidGlassEnabled.current)
+                    onEnvironment?.invoke(LocalLayoutDirection.current)
                     Santiago(model, dark)
                 }
             }
@@ -552,32 +545,4 @@ internal fun assertClearsAbove(
         "$upperLabel bottom (${upper.bottom}) must clear $lowerLabel top (${lower.top}) by >= $minGapPx px",
         upper.bottom <= lower.top - minGapPx + 1f,
     )
-}
-
-@Composable
-internal fun BackdropCanvas(dark: Boolean, content: @Composable () -> Unit) {
-    // Provides a high-contrast map-like backdrop under chrome during opt-in glass comparisons.
-    Box(
-        modifier =
-            Modifier.fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        if (dark) {
-                            listOf(
-                                Color(0xFF142130),
-                                Color(0xFF1D3549),
-                                Color(0xFF222A33),
-                            )
-                        } else {
-                            listOf(
-                                Color(0xFFD6E6F2),
-                                Color(0xFFE7EFE0),
-                                Color(0xFFEDE8DC),
-                            )
-                        },
-                    ),
-                ),
-    ) {
-        content()
-    }
 }

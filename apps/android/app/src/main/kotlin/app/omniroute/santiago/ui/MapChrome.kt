@@ -13,15 +13,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -30,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,40 +34,27 @@ import androidx.compose.material.icons.outlined.DirectionsTransit
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.rounded.StarOutline
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.isSpecified
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -95,23 +77,11 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.R
 import app.omniroute.santiago.map.levels.LevelPickerState
-import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.tracking.FollowState
-import app.omniroute.santiago.ui.glass.AnalyticalSpring
-import app.omniroute.santiago.ui.glass.GlassSprings
-import app.omniroute.santiago.ui.glass.glassPressScale
-import app.omniroute.santiago.ui.glass.liquidGlassSurface
-import app.omniroute.santiago.ui.glass.pressContactEnvelope
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 /** Pure rule matching apps/web/src/app/follow-cam.ts showNorth() (line 177). */
 internal fun shouldShowNorthButton(
@@ -195,25 +165,17 @@ internal fun savedCountBadge(count: Int): String? =
         else -> count.toString()
     }
 
-/**
- * With liquid glass on, every fan-out FAB and label would be its own GL region (up to 12). Use the single-card layout
- * instead so the open menu costs one region.
- */
 internal fun cornerMenuLayoutMode(
     availableHeight: Dp?,
     availableWidth: Dp,
     slotCount: Int,
     fontScale: Float,
-    glass: Boolean = false,
 ): CornerMenuLayoutMode {
     val fanOutHeight = (slotCount * 54 + 44).dp
     val wideEnoughForInlinePicker =
         availableWidth == Dp.Unspecified || availableWidth >= (220f * fontScale.coerceAtLeast(1f) + 102f).dp
     val fitsFanOut =
-        !glass &&
-            fontScale <= 1.35f &&
-            wideEnoughForInlinePicker &&
-            (availableHeight == null || availableHeight >= fanOutHeight)
+        fontScale <= 1.35f && wideEnoughForInlinePicker && (availableHeight == null || availableHeight >= fanOutHeight)
     if (fitsFanOut) return CornerMenuLayoutMode.FanOut
     return if (availableHeight != null && availableHeight < 152.dp) {
         CornerMenuLayoutMode.CompactBeside
@@ -229,7 +191,7 @@ private val CornerMenuCloseSpring = spring<Float>(dampingRatio = 1f, stiffness =
 /** At or below this the menu has left and is taken out of composition. */
 private const val CORNER_MENU_GONE = 0.01f
 
-/** From here the menu counts as open: the controls under it are gone and its glass may go live. */
+/** From here the menu counts as open: the controls under it are gone. */
 private const val CORNER_MENU_SETTLED = 0.99f
 
 /** The Views picker never starts or ends invisible, so trading places with the label leaves no blank frame. */
@@ -344,10 +306,8 @@ internal fun MapCornerMenu(
     availableHeight: Dp = Dp.Unspecified,
     availableWidth: Dp = Dp.Unspecified,
     progress: State<Float> = rememberCornerMenuProgress(expanded, rememberReducedMotion()),
-    liveBackdrop: Boolean = true,
 ) {
-    val glass = LocalLiquidGlassEnabled.current
-    val palette = rememberChromePalette(glass)
+    val palette = chromePalette()
     val reducedMotion = rememberReducedMotion()
     val density = LocalDensity.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -361,7 +321,6 @@ internal fun MapCornerMenu(
     var viewsOpen by remember { mutableStateOf(false) }
     // Threshold crossings are all that composition hears of the progression.
     val menuPresent by remember(progress) { derivedStateOf { progress.value > CORNER_MENU_GONE } }
-    val menuSettled by remember(progress) { derivedStateOf { progress.value >= CORNER_MENU_SETTLED } }
     // Views folds away only once the menu has left: folding it earlier would pop the fading menu.
     val menuGone = !expanded && !menuPresent
     LaunchedEffect(menuGone) {
@@ -492,7 +451,6 @@ internal fun MapCornerMenu(
                 availableWidth = resolvedWidth,
                 slotCount = entries.size,
                 fontScale = density.fontScale,
-                glass = glass,
             )
 
         if (layoutMode == CornerMenuLayoutMode.FanOut) {
@@ -622,7 +580,7 @@ internal fun MapCornerMenu(
                                 }
                             }
 
-                            MapFab(
+                            ChromeFab(
                                 description = entry.accessibilityLabel,
                                 onClick = entry.onClick,
                                 modifier =
@@ -681,23 +639,13 @@ internal fun MapCornerMenu(
                                 compositingStrategy = CompositingStrategy.ModulateAlpha
                             }
                             .then(
-                                if (glass) {
-                                    // A snapshot backdrop while the card scales or fades; live only once settled.
-                                    Modifier.liquidGlassSurface(
-                                        GlassKind.CARD,
-                                        22.dp,
-                                        liveBackdrop = expanded && menuSettled,
-                                    )
-                                } else Modifier,
-                            )
-                            .then(
                                 if (!expanded) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier,
                             ),
                     shape = RoundedCornerShape(22.dp),
-                    color = if (glass) Color.Transparent else palette.barBg,
+                    color = palette.barBg,
                     contentColor = palette.barText,
-                    border = if (glass) null else BorderStroke(0.5.dp, palette.hair),
-                    shadowElevation = if (glass) 0.dp else 6.dp,
+                    border = BorderStroke(0.5.dp, palette.hair),
+                    shadowElevation = 6.dp,
                 ) {
                     Column(
                         modifier = Modifier.verticalScroll(scrollState).padding(6.dp),
@@ -755,14 +703,13 @@ internal fun MapCornerMenu(
 
         // #menuBtn main trigger FAB (••• <-> ×)
         val expansion = if (expanded) expandedLabel else collapsedLabel
-        MapFab(
+        ChromeFab(
             description = tr("More"),
             onClick = { onExpandedChange(!expanded) },
             modifier =
                 Modifier.semantics {
                     stateDescription = expansion
                 },
-            liveBackdrop = liveBackdrop,
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -1044,10 +991,8 @@ internal fun MapLocateButton(
     model: Planner,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    liveBackdrop: Boolean = true,
 ) {
-    val glass = LocalLiquidGlassEnabled.current
-    val palette = rememberChromePalette(glass)
+    val palette = chromePalette()
     val reducedMotion = rememberReducedMotion()
     val busy = model.waitingFor == Locate.Center
     // A State, read only inside graphicsLayer: the pulse never recomposes the button. Reduced motion
@@ -1066,7 +1011,7 @@ internal fun MapLocateButton(
         }
 
     val waiting = tr("Waiting for your location")
-    MapFab(
+    ChromeFab(
         description = tr("Show my location"),
         onClick = { model.locate(Locate.Center) },
         modifier =
@@ -1076,7 +1021,6 @@ internal fun MapLocateButton(
         enabled = enabled,
         toggleSelected = model.lockPosition,
         contentColorOverride = if (model.lockPosition) palette.accentInk else palette.icon,
-        liveBackdrop = liveBackdrop,
     ) {
         Icon(
             painter =
@@ -1096,10 +1040,9 @@ internal fun MapNorthButton(
     model: Planner,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    liveBackdrop: Boolean = true,
 ) {
-    val palette = rememberChromePalette(LocalLiquidGlassEnabled.current)
-    MapFab(
+    val palette = chromePalette()
+    ChromeFab(
         description = tr("Turn the map north up"),
         onClick = {
             model.faceForward = false
@@ -1107,7 +1050,6 @@ internal fun MapNorthButton(
         },
         modifier = modifier,
         enabled = enabled,
-        liveBackdrop = liveBackdrop,
     ) {
         // Turned as a layer, so a rotating map does not recompose the needle every frame.
         NorthNeedleIcon(
@@ -1127,8 +1069,6 @@ internal fun MapNorthButton(
  *   the `•••` menu fades `Locate` and `North` out while the fan-out items occupy those slots.
  * - Alternative settings mode (`alternativeSettings`): `•••` moves to the bottom bar, leaving `Locate` at y=0 and
  *   `North` at y=54dp.
- *
- * [liveBackdrop] false: the host fades them as a whole, so they stay frosted and ask the map for no glass.
  */
 @Composable
 internal fun MapButtons(
@@ -1139,7 +1079,6 @@ internal fun MapButtons(
     onMenuExpandedChange: ((Boolean) -> Unit)? = null,
     showMenuButton: Boolean = true,
     availableHeight: Dp = Dp.Unspecified,
-    liveBackdrop: Boolean = true,
     levelsProvider: (() -> LevelPickerState?)? = null,
     onToggleLevels: () -> Unit = {},
     onChooseLevel: (Double?) -> Unit = {},
@@ -1175,9 +1114,6 @@ internal fun MapButtons(
         }
     // The controls fade as a layer update; composition only hears when they come, go or come to rest.
     val controlsPresent by remember(progress) { derivedStateOf { progress.value < CORNER_MENU_SETTLED } }
-    val controlsAtRest by remember(progress) { derivedStateOf { progress.value <= CORNER_MENU_GONE } }
-    // Fading controls are moving/occluded: glass uses a snapshot backdrop until they settle.
-    val controlsSettled = controlsAtRest && !expanded && liveBackdrop
 
     val showLocate = !following
     // Bearing and tilt change with every camera frame; only the button coming or going is news here.
@@ -1215,12 +1151,12 @@ internal fun MapButtons(
                     val levelsTop = northTop + if (showNorth) 54.dp else 0.dp
                     if (showLocate) {
                         Box(Modifier.padding(top = locateTop).then(controlsModifier)) {
-                            MapLocateButton(model = model, enabled = !expanded, liveBackdrop = controlsSettled)
+                            MapLocateButton(model = model, enabled = !expanded)
                         }
                     }
                     if (showNorth) {
                         Box(Modifier.padding(top = northTop).then(controlsModifier)) {
-                            MapNorthButton(model = model, enabled = !expanded, liveBackdrop = controlsSettled)
+                            MapNorthButton(model = model, enabled = !expanded)
                         }
                     }
                     if (levelsProvider != null) {
@@ -1236,7 +1172,6 @@ internal fun MapButtons(
                                 effectiveHeight?.let { (it - levelsTop).coerceAtLeast(110.dp) } ?: Dp.Unspecified,
                             availableWidth = boundedWidth,
                             enabled = !expanded,
-                            liveBackdrop = controlsSettled,
                             modifier = Modifier.padding(top = levelsTop).then(controlsModifier),
                         )
                     }
@@ -1247,10 +1182,8 @@ internal fun MapButtons(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (showNorth)
-                            MapNorthButton(model = model, enabled = !expanded, liveBackdrop = controlsSettled)
-                        if (showLocate)
-                            MapLocateButton(model = model, enabled = !expanded, liveBackdrop = controlsSettled)
+                        if (showNorth) MapNorthButton(model = model, enabled = !expanded)
+                        if (showLocate) MapLocateButton(model = model, enabled = !expanded)
                     }
                     if (levelsProvider != null) {
                         MapLevelsSlot(
@@ -1265,7 +1198,6 @@ internal fun MapButtons(
                                 effectiveHeight?.let { (it - 108.dp).coerceAtLeast(96.dp) } ?: Dp.Unspecified,
                             availableWidth = boundedWidth,
                             enabled = !expanded,
-                            liveBackdrop = controlsSettled,
                             modifier = Modifier.padding(top = 108.dp).then(controlsModifier),
                         )
                     }
@@ -1276,10 +1208,8 @@ internal fun MapButtons(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (showNorth)
-                            MapNorthButton(model = model, enabled = !expanded, liveBackdrop = controlsSettled)
-                        if (showLocate)
-                            MapLocateButton(model = model, enabled = !expanded, liveBackdrop = controlsSettled)
+                        if (showNorth) MapNorthButton(model = model, enabled = !expanded)
+                        if (showLocate) MapLocateButton(model = model, enabled = !expanded)
                     }
                     if (levelsProvider != null) {
                         MapLevelsSlot(
@@ -1294,7 +1224,6 @@ internal fun MapButtons(
                                 effectiveHeight?.let { (it - 54.dp).coerceAtLeast(96.dp) } ?: Dp.Unspecified,
                             availableWidth = boundedWidth,
                             enabled = !expanded,
-                            liveBackdrop = controlsSettled,
                             modifier = Modifier.padding(top = 54.dp).then(controlsModifier),
                         )
                     }
@@ -1309,13 +1238,10 @@ internal fun MapButtons(
                 availableHeight = effectiveHeight ?: Dp.Unspecified,
                 availableWidth = boundedWidth,
                 progress = progress,
-                liveBackdrop = liveBackdrop,
             )
         }
     }
 }
-
-// ---------- Liquid glass (opt-in optical material over the map) ----------
 
 /** Steady dim while the locate fix is pending and animations are off (no pulsing). */
 internal const val LOCATE_BUSY_STILL_ALPHA = 0.55f
@@ -1323,373 +1249,3 @@ internal const val LOCATE_BUSY_STILL_ALPHA = 0.55f
 /** TalkBack state for the Saved entry, e.g. "Saved places: 12"; null when empty. */
 internal fun savedStateDescription(count: Int, template: String): String? =
     if (count <= 0) null else template.replace("{1}", count.toString())
-
-/**
- * WCAG contrast ratio of [a] over an opaque [backdrop]. Translucent ink (the glass secondary text is 78% white) is
- * flattened onto the backdrop first, so the number is what the eye actually gets.
- */
-internal fun chromeContrastRatio(a: Color, backdrop: Color): Float {
-    val la = a.compositeOver(backdrop).luminance()
-    val lb = backdrop.luminance()
-    return (max(la, lb) + 0.05f) / (min(la, lb) + 0.05f)
-}
-
-/**
- * The chrome palette, switched to the opt-in Liquid Glass palette matching [LocalGlassLight] when the optical material
- * is on. When Liquid Glass is off, returns [chromePalette] untouched without reading [LocalGlassLight].
- */
-@Composable
-internal fun rememberChromePalette(glass: Boolean): ChromePalette {
-    val base = chromePalette()
-    if (!glass) return base
-    return liquidGlassChromePalette(light = LocalGlassLight.current)
-}
-
-internal const val MAP_FAB_SIZE_DP = 44f
-internal const val MAP_FAB_MIN_LIFT_MS = 85L
-internal const val MAP_FAB_CONTACT_HOLD_SEC = 0.2f
-internal const val MAP_FAB_CONTACT_RADIUS_RATIO = 0.92f
-internal const val MAP_FAB_CONTACT_MAX_OFFSET_RATIO = 0.65f
-
-/** Clamps a FAB touch origin inside the optical disc, defaulting unspecified/zero presses to center. */
-internal fun mapFabContactCenter(origin: Offset, size: Size): Offset {
-    val cx = size.width * 0.5f
-    val cy = size.height * 0.5f
-    if (!origin.isSpecified || !origin.x.isFinite() || !origin.y.isFinite() || (origin.x == 0f && origin.y == 0f)) {
-        return Offset(cx, cy)
-    }
-    val dx = origin.x - cx
-    val dy = origin.y - cy
-    val maxOffset = size.minDimension * 0.5f * MAP_FAB_CONTACT_MAX_OFFSET_RATIO
-    val dist = hypot(dx, dy)
-    if (dist <= maxOffset || dist <= 1e-4f) {
-        return Offset(origin.x, origin.y)
-    }
-    val scale = maxOffset / dist
-    return Offset(cx + dx * scale, cy + dy * scale)
-}
-
-/**
- * Draw/layer-only tactile press/lift spring and localized white contact light state for glass [MapFab] controls. Reuses
- * [AnalyticalSpring] (`BarPressScale`) and [pressContactEnvelope], sleeping completely at 0 Hz both at rest and while
- * steadily held.
- */
-@Stable
-internal class MapFabGlassFeedbackState {
-    val pressSpring = AnalyticalSpring(0f, GlassSprings.BarPressScale)
-    var contactLight by mutableFloatStateOf(0f)
-        private set
-
-    var contactOrigin by mutableStateOf(Offset.Unspecified)
-        private set
-
-    var contactRunning by mutableStateOf(false)
-        private set
-
-    private var pressed = false
-    private var pressDownNanos = Long.MIN_VALUE
-    private var releaseJob: Job? = null
-    private var contactJob: Job? = null
-
-    fun reset() {
-        pressed = false
-        pressDownNanos = Long.MIN_VALUE
-        releaseJob?.cancel()
-        releaseJob = null
-        contactJob?.cancel()
-        contactJob = null
-        contactRunning = false
-        contactLight = 0f
-        pressSpring.snap(0f)
-    }
-
-    fun onPress(origin: Offset, reducedMotion: Boolean, scope: CoroutineScope) {
-        if (reducedMotion || !scope.isActive) {
-            reset()
-            return
-        }
-        pressed = true
-        pressDownNanos = Long.MIN_VALUE
-        contactOrigin = origin
-        releaseJob?.cancel()
-        releaseJob = null
-        pressSpring.retarget(1f, reducedMotion = false, scope = scope)
-        contactLight = pressContactEnvelope(0.016f, holdSec = MAP_FAB_CONTACT_HOLD_SEC)
-        contactJob?.cancel()
-        contactRunning = true
-        var launched: Job? = null
-        launched =
-            scope.launch(start = CoroutineStart.LAZY) {
-                var completed = false
-                try {
-                    var startNanos = Long.MIN_VALUE
-                    while (isActive) {
-                        val frameNanos = withFrameNanos { it }
-                        if (startNanos == Long.MIN_VALUE) {
-                            startNanos = frameNanos - 16_000_000L
-                            pressDownNanos = frameNanos
-                        }
-                        val elapsedSec = ((frameNanos - startNanos).coerceAtLeast(0L)) / 1_000_000_000f
-                        if (pressed) {
-                            val attack =
-                                pressContactEnvelope(
-                                    elapsedSec.coerceAtMost(MAP_FAB_CONTACT_HOLD_SEC),
-                                    holdSec = MAP_FAB_CONTACT_HOLD_SEC,
-                                )
-                            if (attack >= 0.995f) {
-                                contactLight = 1f
-                                completed = true
-                                break
-                            }
-                            contactLight = attack
-                        } else {
-                            val env = pressContactEnvelope(elapsedSec, holdSec = MAP_FAB_CONTACT_HOLD_SEC)
-                            if (
-                                elapsedSec >= GlassSprings.MAX_LIFETIME_SEC ||
-                                    (elapsedSec > MAP_FAB_CONTACT_HOLD_SEC && env <= 0.003f)
-                            ) {
-                                contactLight = 0f
-                                completed = true
-                                break
-                            }
-                            contactLight = env
-                        }
-                    }
-                } finally {
-                    if (contactJob === launched) {
-                        contactJob = null
-                        contactRunning = false
-                        if (completed && !pressed) contactLight = 0f
-                    }
-                }
-            }
-        contactJob = launched
-        launched.start()
-    }
-
-    fun onRelease(reducedMotion: Boolean, scope: CoroutineScope) {
-        if (reducedMotion || !scope.isActive) {
-            reset()
-            return
-        }
-        val wasPressed = pressed
-        pressed = false
-        if (!wasPressed) return
-        if (contactJob == null) {
-            pressSpring.retarget(0f, reducedMotion = false, scope = scope)
-            if (contactLight > 0.003f) startContactDecay(scope)
-            return
-        }
-        releaseJob?.cancel()
-        var launched: Job? = null
-        launched =
-            scope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    val nowNanos = withFrameNanos { it }
-                    val anchorNanos = if (pressDownNanos != Long.MIN_VALUE) pressDownNanos else nowNanos
-                    val targetNanos = anchorNanos + MAP_FAB_MIN_LIFT_MS * 1_000_000L
-                    var currentNanos = nowNanos
-                    while (isActive && !pressed && currentNanos < targetNanos) {
-                        currentNanos = withFrameNanos { it }
-                    }
-                    if (!pressed) {
-                        pressSpring.retarget(0f, reducedMotion = false, scope = scope)
-                    }
-                } finally {
-                    if (releaseJob === launched) releaseJob = null
-                }
-            }
-        releaseJob = launched
-        launched.start()
-    }
-
-    private fun startContactDecay(scope: CoroutineScope) {
-        contactJob?.cancel()
-        contactRunning = true
-        var launched: Job? = null
-        launched =
-            scope.launch(start = CoroutineStart.LAZY) {
-                var completed = false
-                try {
-                    var startNanos = Long.MIN_VALUE
-                    while (isActive) {
-                        val frameNanos = withFrameNanos { it }
-                        if (startNanos == Long.MIN_VALUE) {
-                            startNanos = frameNanos
-                            continue
-                        }
-                        val elapsedSec = ((frameNanos - startNanos).coerceAtLeast(0L)) / 1_000_000_000f
-                        val env =
-                            pressContactEnvelope(
-                                MAP_FAB_CONTACT_HOLD_SEC + elapsedSec,
-                                holdSec = MAP_FAB_CONTACT_HOLD_SEC,
-                            )
-                        if (elapsedSec >= GlassSprings.MAX_LIFETIME_SEC || env <= 0.003f) {
-                            contactLight = 0f
-                            completed = true
-                            break
-                        }
-                        contactLight = env
-                    }
-                } finally {
-                    if (contactJob === launched) {
-                        contactJob = null
-                        contactRunning = false
-                        if (completed && !pressed) contactLight = 0f
-                    }
-                }
-            }
-        contactJob = launched
-        launched.start()
-    }
-}
-
-internal fun mapFabActiveBackground(palette: ChromePalette, lightGlass: Boolean): Color =
-    palette.navy.copy(alpha = if (lightGlass) 0.88f else 0.80f)
-
-/**
- * Press contact tint for glass [MapFab]: localized white light catch on dark glass or navy active pills, and a
- * restrained cool-navy contact shade on luminous light glass where white would vanish.
- */
-internal fun mapFabContactTint(lightGlass: Boolean, active: Boolean): Color =
-    if (lightGlass && !active) Color(0xFF1A1D21) else Color.White
-
-/**
- * Peak of that press light. Active navy pills take a brighter catch than bare glass, capped at 0.25 so white icons
- * keep >= 3.2:1 contrast at press peak on bright backdrops in both tones; bare glass stays at 0.18 so night glass never
- * washes out the locked locate arrow's 3:1 accent ink.
- */
-internal fun mapFabContactPeakAlpha(active: Boolean): Float = if (active) 0.25f else 0.18f
-
-/**
- * Floating 44dp circular control. With glass off this is exactly [ChromeFab]; with glass on it gets the optical PILL
- * material (no fill, no elevation) and theme-matched ink from [LocalGlassLight]. `liveBackdrop = false` while the
- * control fades or moves keeps that GL region on a cheap snapshot backdrop.
- */
-@Composable
-internal fun MapFab(
-    description: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    active: Boolean = false,
-    enabled: Boolean = true,
-    toggleSelected: Boolean? = null,
-    contentColorOverride: Color? = null,
-    liveBackdrop: Boolean = true,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    if (!LocalLiquidGlassEnabled.current) {
-        ChromeFab(
-            description = description,
-            onClick = onClick,
-            modifier = modifier,
-            active = active,
-            enabled = enabled,
-            toggleSelected = toggleSelected,
-            contentColorOverride = contentColorOverride,
-            content = content,
-        )
-        return
-    }
-    val glassLight = LocalGlassLight.current
-    val palette = rememberChromePalette(true)
-    val reducedMotion = rememberReducedMotion()
-    val scope = rememberCoroutineScope()
-    val interaction = remember { MutableInteractionSource() }
-    val feedback = remember { MapFabGlassFeedbackState() }
-
-    LaunchedEffect(reducedMotion) {
-        if (reducedMotion) feedback.reset()
-    }
-    LaunchedEffect(enabled, reducedMotion) {
-        if (!enabled) feedback.onRelease(reducedMotion = reducedMotion, scope = scope)
-    }
-    LaunchedEffect(interaction, reducedMotion) {
-        interaction.interactions.collect { event ->
-            when (event) {
-                is PressInteraction.Press -> feedback.onPress(event.pressPosition, reducedMotion, scope)
-                is PressInteraction.Release,
-                is PressInteraction.Cancel -> feedback.onRelease(reducedMotion, scope)
-            }
-        }
-    }
-
-    val ink = contentColorOverride ?: palette.icon
-    Box(
-        modifier =
-            modifier
-                .size(MAP_FAB_SIZE_DP.dp)
-                // Keep GL press at 0 so the optical disc never flashes a uniform wash or churns GL bounds;
-                // localized contact feedback and inner icon lift run strictly in Compose draw/layer phases.
-                .liquidGlassSurface(GlassKind.PILL, 22.dp, liveBackdrop = liveBackdrop)
-                .clip(CircleShape)
-                .then(if (active) Modifier.background(mapFabActiveBackground(palette, glassLight)) else Modifier)
-                .drawBehind {
-                    val intensity = if (reducedMotion) 0f else feedback.contactLight
-                    if (intensity <= 0.002f) return@drawBehind
-                    val center = mapFabContactCenter(feedback.contactOrigin, size)
-                    val baseRadius = size.minDimension * 0.5f * MAP_FAB_CONTACT_RADIUS_RATIO
-                    val radius = baseRadius * glassPressScale(feedback.pressSpring.value, widthDp = MAP_FAB_SIZE_DP)
-                    if (radius <= 0.5f) return@drawBehind
-                    val contactTint = mapFabContactTint(lightGlass = glassLight, active = active)
-                    val peakAlpha = mapFabContactPeakAlpha(active = active)
-                    drawCircle(
-                        brush =
-                            Brush.radialGradient(
-                                0f to contactTint.copy(alpha = (peakAlpha * intensity).coerceIn(0f, 1f)),
-                                0.38f to contactTint.copy(alpha = (peakAlpha * 0.47f * intensity).coerceIn(0f, 1f)),
-                                0.72f to contactTint.copy(alpha = (peakAlpha * 0.12f * intensity).coerceIn(0f, 1f)),
-                                1f to Color.Transparent,
-                                center = center,
-                                radius = radius,
-                            ),
-                        radius = radius,
-                        center = center,
-                    )
-                    if (glassLight && !active) {
-                        val rimStrokePx = 1.dp.toPx()
-                        val rimRadius = (size.minDimension * 0.5f - rimStrokePx * 0.5f).coerceAtLeast(0f)
-                        drawCircle(
-                            brush =
-                                Brush.linearGradient(
-                                    0f to Color.White.copy(alpha = (0.34f * intensity).coerceIn(0f, 1f)),
-                                    0.45f to Color.Transparent,
-                                    1f to Color.White.copy(alpha = (0.14f * intensity).coerceIn(0f, 1f)),
-                                    start = Offset.Zero,
-                                    end = Offset(size.width, size.height),
-                                ),
-                            radius = rimRadius,
-                            style = Stroke(width = rimStrokePx),
-                        )
-                    }
-                }
-                .clickable(
-                    enabled = enabled,
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-                .semantics {
-                    contentDescription = description
-                    if (toggleSelected != null) selected = toggleSelected
-                },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier =
-                Modifier.graphicsLayer {
-                    val scale =
-                        if (reducedMotion) 1f
-                        else glassPressScale(feedback.pressSpring.value, widthDp = MAP_FAB_SIZE_DP)
-                    scaleX = scale
-                    scaleY = scale
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            CompositionLocalProvider(LocalContentColor provides if (active) Color.White else ink) {
-                content()
-            }
-        }
-    }
-}

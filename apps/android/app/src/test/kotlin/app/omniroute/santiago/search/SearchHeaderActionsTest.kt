@@ -17,7 +17,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -43,11 +42,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.i18n.AppLocalization
-import app.omniroute.santiago.ui.LocalGlassLight
-import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
 import app.omniroute.santiago.ui.LocalReducedMotion
 import app.omniroute.santiago.ui.SantiagoTheme
-import app.omniroute.santiago.ui.glass.LiquidGlassTokens
 import java.io.File
 import kotlin.math.max
 import kotlin.math.min
@@ -79,7 +75,6 @@ class SearchHeaderActionsTest {
     private var start by mutableStateOf(false)
     private var ends by mutableStateOf(false)
     private var dark by mutableStateOf(true)
-    private var glass by mutableStateOf(true)
     private var rtl by mutableStateOf(false)
     private var fontScale by mutableStateOf(1f)
     private var barWidth by mutableStateOf(387.dp)
@@ -96,8 +91,6 @@ class SearchHeaderActionsTest {
                     LocalDensity provides Density(density, fontScale),
                     LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
                     LocalReducedMotion provides true,
-                    LocalLiquidGlassEnabled provides glass,
-                    LocalGlassLight provides !dark,
                 ) {
                     val focus = remember { FocusRequester() }
                     Box(
@@ -122,7 +115,6 @@ class SearchHeaderActionsTest {
                             onClear = { text = TextFieldValue("", TextRange(0)) },
                             onTripAction = { tripTaps++ },
                             onEnter = {},
-                            liveBackdrop = false,
                         )
                     }
                 }
@@ -315,16 +307,8 @@ class SearchHeaderActionsTest {
 
     @Test
     fun wordAndGlyphStandOutOnTheChip() {
-        val night = liquidGlassSearchPalette(searchPalette(dark = false), light = false)
-        // The brightest and the reddest glass measured at night, and the darkest map.
-        for (surface in listOf(Color(0xFF585856), Color(0xFFB10404), Color(0xFF101114))) {
-            val chip = LiquidGlassTokens.Selected.compositeOver(surface)
-            assertTrue("word on $surface: ${contrast(night.barText, chip)}", contrast(night.barText, chip) >= 4.5f)
-            assertTrue("glyph on $surface: ${contrast(night.accentInk, chip)}", contrast(night.accentInk, chip) >= 3f)
-            assertTrue("chip on $surface", chip.luminance() > surface.luminance())
-        }
-        for (off in listOf(searchPalette(dark = false), searchPalette(dark = true))) {
-            for (ink in listOf(off.barText, off.accentInk)) assertTrue(contrast(ink, off.pressed) >= 4.5f)
+        for (palette in listOf(searchPalette(dark = false), searchPalette(dark = true))) {
+            for (ink in listOf(palette.barText, palette.accentInk)) assertTrue(contrast(ink, palette.pressed) >= 4.5f)
         }
     }
 
@@ -332,12 +316,11 @@ class SearchHeaderActionsTest {
     @Test
     fun theWordsAreSeenInEveryPalette() {
         show()
-        for (night in listOf(true, false)) for (liquid in listOf(true, false)) {
-            val look = (if (night) "dark" else "light") + if (liquid) "-glass" else "-plain"
+        for (night in listOf(true, false)) {
+            val look = if (night) "dark" else "light"
             for ((state, set) in states) {
                 change {
                     dark = night
-                    glass = liquid
                     set()
                 }
                 val scene = ui.onNodeWithTag(SCENE).captureToImage().asAndroidBitmap()

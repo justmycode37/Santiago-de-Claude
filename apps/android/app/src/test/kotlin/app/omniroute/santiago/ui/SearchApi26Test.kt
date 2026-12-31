@@ -44,12 +44,12 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Android 8.0 (API 26) Robolectric compatibility test exercising the real [Santiago] Search/Planner transition
- * (`SearchShell` `rememberGraphicsLayer` record/replay/forget) with opt-in Liquid Glass and motion enabled.
+ * (`SearchShell` `rememberGraphicsLayer` record/replay/forget) with motion enabled.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class SearchGlassApi26Test {
+class SearchApi26Test {
     @get:org.junit.Rule val preferenceRules = SharedRules.use()
 
     @get:Rule val ui = createEmptyComposeRule()
@@ -64,24 +64,17 @@ class SearchGlassApi26Test {
         activity.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE).edit().clear().commit()
         activity.getSharedPreferences(PrefsValues.FILE, Context.MODE_PRIVATE).edit().clear().commit()
         activity.getSharedPreferences("santiago.i18n", Context.MODE_PRIVATE).edit().clear().commit()
-        SystemSettings.Secure.putInt(activity.contentResolver, "high_text_contrast_enabled", 0)
         AppLocalization.setLanguage(activity, "en")
         model = Planner(activity.application, PhoneExperienceFixtures.offlineClient())
         model.ready = true
         model.settings.completeIntro()
         model.settings.chooseTheme("light")
         model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
-        model.settings.setLiquidGlass(true)
     }
 
     @After
     fun tearDown() {
         ui.mainClock.autoAdvance = true
-        if (::host.isInitialized) {
-            runCatching {
-                SystemSettings.Secure.putInt(host.get().contentResolver, "high_text_contrast_enabled", 0)
-            }
-        }
         if (::model.isInitialized) model.home()
         if (::host.isInitialized) {
             AppLocalization.setLanguage(host.get(), "en")
@@ -91,12 +84,6 @@ class SearchGlassApi26Test {
 
     private fun mountSantiago(rtl: Boolean = false) {
         assertEquals(Build.VERSION_CODES.O, Build.VERSION.SDK_INT)
-        assertFalse("Default glass appearance must keep motion enabled", model.settings.glassAppearance.calm)
-        assertFalse("High contrast must be off so Liquid Glass stays active", readSystemHighContrast(host.get()))
-        assertTrue(
-            "Liquid Glass policy must effectively enable glass",
-            LiquidGlassPolicy(highContrastActive = false).effectiveEnabled(model.settings.liquidGlass),
-        )
         host.get().setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 SantiagoTheme("en", dark = false) {

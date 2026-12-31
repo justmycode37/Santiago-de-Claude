@@ -64,14 +64,6 @@ internal fun barPullOpens(progress: Float, upwardVelocity: Float, flickVelocity:
         else -> progress >= 0.5f
     }
 
-/** How far the finger pushed outward past an end tab, not counting where it already was at [originX]. */
-internal fun barOutwardOvershoot(overshoot: Float, originOvershoot: Float): Float =
-    when {
-        originOvershoot < 0f -> min(0f, overshoot - originOvershoot)
-        originOvershoot > 0f -> max(0f, overshoot - originOvershoot)
-        else -> overshoot
-    }
-
 /**
  * Follows one finger on the bar and says whether it is dragging along the bar or pulling Map layers up. Nothing is
  * latched: a drag that reaches Maps from either side and turns upward becomes a pull, and a pull that is still short

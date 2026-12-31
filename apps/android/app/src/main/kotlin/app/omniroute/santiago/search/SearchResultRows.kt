@@ -8,7 +8,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -58,11 +57,8 @@ import app.omniroute.santiago.ui.tr
 import kante.v1.Place
 import kante.v1.PlaceKind
 
-/** The fill of a pressed row; on dark glass it is outlined too ([NightGlassPressEdge]). */
-private fun Modifier.pressWash(pressed: Boolean, palette: SearchPalette): Modifier {
-    val washed = background(if (pressed) palette.pressed else Color.Transparent)
-    return if (pressed && palette.nightGlass) washed.border(1.dp, NightGlassPressEdge) else washed
-}
+private fun Modifier.pressWash(pressed: Boolean, palette: SearchPalette): Modifier =
+    background(if (pressed) palette.pressed else Color.Transparent)
 
 @Composable
 private fun RowHairline(color: Color, startIndent: Dp = 62.dp) {
@@ -92,7 +88,7 @@ internal fun ActiveSearchScopeRow(
                 modifier =
                     Modifier.heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .chipWash(palette, RoundedCornerShape(999.dp))
+                        .background(palette.pressed)
                         .padding(start = 12.dp, end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -353,7 +349,7 @@ internal fun TypedHistoryRow(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
-                        modifier = Modifier.size(36.dp).clip(CircleShape).chipWash(palette, CircleShape),
+                        modifier = Modifier.size(36.dp).clip(CircleShape).background(palette.pressed),
                         contentAlignment = Alignment.Center,
                     ) {
                         StrokedGlyph(
@@ -697,7 +693,7 @@ private fun InlineDeparturesChip(
             modifier =
                 Modifier.heightIn(min = 34.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .chipWash(palette, RoundedCornerShape(999.dp))
+                    .background(palette.pressed)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -802,7 +798,7 @@ internal fun ShowMoreRow(
                 Box(
                     modifier =
                         Modifier.clip(RoundedCornerShape(999.dp))
-                            .chipWash(palette, RoundedCornerShape(999.dp))
+                            .background(palette.pressed)
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -841,10 +837,10 @@ internal fun SearchingStatusRow(palette: SearchPalette, reducedMotion: Boolean, 
         }
     val fill =
         remember(palette, offset) {
-            val colors = listOf(palette.skeleton, palette.skeletonGlint, palette.skeleton)
+            val colors = listOf(palette.pressed, palette.skeletonGlint, palette.pressed)
             Modifier.drawBehind {
                 if (offset == null) {
-                    drawRect(palette.skeleton)
+                    drawRect(palette.pressed)
                 } else {
                     val start = offset.value
                     drawRect(Brush.linearGradient(colors, start = Offset(start, 0f), end = Offset(start + 260f, 0f)))
@@ -893,7 +889,7 @@ internal fun EmptySearchRow(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            modifier = Modifier.size(44.dp).clip(CircleShape).chipWash(palette, CircleShape),
+            modifier = Modifier.size(44.dp).clip(CircleShape).background(palette.pressed),
             contentAlignment = Alignment.Center,
         ) {
             StrokedGlyph(

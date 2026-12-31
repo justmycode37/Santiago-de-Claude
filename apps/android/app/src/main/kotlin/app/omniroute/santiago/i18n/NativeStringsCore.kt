@@ -66,41 +66,14 @@ Show events || Anlässe zeigen || Afficher les événements || Mostra eventi
 Show places || Orte zeigen || Afficher les lieux || Mostra luoghi
 Show events and places || Events und Orte anzeigen || Afficher événements et lieux || Mostra eventi e luoghi
 You see events matching any option you turn on, and language courses with “New to Switzerland”. With all off, you see every event. || Sie sehen Anlässe zu jeder eingeschalteten Option und mit «Neu in der Schweiz» auch Sprachkurse. Sind alle aus, sehen Sie alle Anlässe. || Vous voyez les événements correspondant à chaque option activée, et les cours de langue avec « Nouveau en Suisse ». Si tout est désactivé, vous voyez tous les événements. || Vedi gli eventi che corrispondono a ogni opzione attiva e, con «Nuovo in Svizzera», i corsi di lingua. Con tutto disattivato vedi tutti gli eventi.
-Dev || Entwicklung || Développement || Sviluppo
-Liquid Glass || Liquid Glass || Liquid Glass || Liquid Glass
-Experimental translucent glass look for map controls and panels. || Experimenteller lichtdurchlässiger Glas-Look für Karten-Bedienelemente und Ansichten. || Aspect de verre translucide expérimental pour les commandes et panneaux de la carte. || Aspetto in vetro traslucido sperimentale per i controlli e i pannelli della mappa.
-Paused while Android high contrast is on. Your choice stays saved. || Pausiert, solange hoher Kontrast in Android aktiv ist. Deine Auswahl bleibt gespeichert. || Mis en pause tant que le contraste élevé Android est activé. Votre choix reste enregistré. || In pausa mentre il contrasto elevato di Android è attivo. La tua scelta resta salvata.
-# Appearance card and Liquid Glass editor. "Clear glass" is the preset; "Clear" alone erases a field.
-Appearance || Darstellung || Apparence || Aspetto
-Customize || Anpassen || Personnaliser || Personalizza
-Custom || Angepasst || Personnalisé || Personalizzato
-Paused || Pausiert || En pause || In pausa
-Off · Custom look saved || Aus · Eigener Look gespeichert || Désactivé · Style personnalisé enregistré || Disattivato · Stile personalizzato salvato
-Paused by high contrast || Pausiert wegen hohem Kontrast || En pause (contraste élevé) || In pausa per il contrasto elevato
-Light glass || Helles Glas || Verre clair || Vetro chiaro
-Dark glass || Dunkles Glas || Verre sombre || Vetro scuro
-Calm motion || Ruhige Animationen || Animations calmes || Animazioni calme
-Less movement while glass is on || Weniger Bewegung bei aktivem Glas || Moins de mouvement avec le verre activé || Meno movimento con il vetro attivo
-Clear glass || Klar || Limpide || Limpido
 Balanced || Ausgewogen || Équilibré || Equilibrato
-Soft || Sanft || Doux || Morbido
-Frost || Mattierung || Dépoli || Satinatura
-Tint || Tönung || Teinte || Tinta
-Edge depth || Randtiefe || Profondeur des bords || Profondità dei bordi
-Glass color || Glasfarbe || Couleur du verre || Colore del vetro
-Auto || Automatisch || Auto || Auto
-Follows app theme || Folgt dem App-Design || Suit le thème de l’app || Segue il tema dell’app
 App theme || App-Design || Thème de l’app || Tema dell’app
 Done || Fertig || Terminé || Fatto
-Adjust glass || Glas anpassen || Ajuster le verre || Regola il vetro
-Reset glass || Glas zurücksetzen || Réinitialiser le verre || Ripristina il vetro
-Choose a look to turn on Liquid Glass. || Wähle einen Look, um Liquid Glass zu aktivieren. || Choisissez un style pour activer Liquid Glass. || Scegli uno stile per attivare Liquid Glass.
-Turn on Liquid Glass with this look || Liquid Glass mit diesem Look aktivieren || Activer Liquid Glass avec ce style || Attiva Liquid Glass con questo stile
 Jump to section || Zu Abschnitt springen || Aller à la section || Vai alla sezione
 Bottom map bar (experimental) || Untere Kartenleiste (experimentell) || Barre de carte inférieure (expérimental) || Barra mappa inferiore (sperimentale)
 Drag to switch Satellite, Maps or Settings. For layers, tap the pin, or slide to Maps then swipe up. || Ziehen, um zwischen Satellit, Karten und Einstellungen zu wechseln. Für Ebenen auf die Stecknadel tippen oder zu Karten ziehen und dann nach oben wischen. || Glissez pour passer entre Satellite, Cartes et Réglages. Pour les couches, touchez le repère, ou glissez jusqu’à Cartes puis balayez vers le haut. || Trascina per passare tra Satellite, Mappe e Impostazioni. Per i livelli, tocca il segnaposto oppure scorri fino a Mappe e poi verso l’alto.
-Resets preferences, Half Fare, event filters, map layers and Dev settings. Saved places, journeys, search history, language and add-ons stay. || Setzt Einstellungen, Halbtax, Event-Filter, Kartenebenen und Entwicklungseinstellungen zurück. Gespeicherte Orte, Verbindungen, Suchverlauf, Sprache und Erweiterungen bleiben erhalten. || Réinitialise les préférences, le Demi-tarif, les filtres d’événements, les couches de la carte et les réglages de développement. Les lieux enregistrés, trajets, l’historique de recherche, la langue et les extensions restent. || Reimposta preferenze, Metà-prezzo, filtri per eventi, livelli della mappa e impostazioni di sviluppo. Luoghi salvati, viaggi, cronologia di ricerca, lingua ed estensioni restano.
-This resets preferences, theme, Half Fare Travelcard, event filters, map layers and Dev settings (including Liquid Glass). Your saved places, journeys, search history, language and add-ons stay on this device. || Dadurch werden Einstellungen, Design, Halbtax, Event-Filter, Kartenebenen und Entwicklungseinstellungen (einschliesslich Liquid Glass) zurückgesetzt. Deine gespeicherten Orte, Verbindungen, Suchverlauf, Sprache und Erweiterungen bleiben auf diesem Gerät. || Cela réinitialise les préférences, le thème, l’Abonnement demi-tarif, les filtres d’événements, les couches de la carte et les réglages de développement (y compris Liquid Glass). Vos lieux et trajets enregistrés, votre historique de recherche, votre langue et vos extensions restent sur cet appareil. || Vengono reimpostati preferenze, tema, Abbonamento metà-prezzo, filtri per eventi, livelli della mappa e impostazioni di sviluppo (incluso Liquid Glass). I tuoi luoghi e viaggi salvati, la cronologia di ricerca, la lingua e le estensioni restano su questo dispositivo.
+Resets preferences, Half Fare, event filters and map layers. Saved places, journeys, search history, language and add-ons stay. || Setzt Einstellungen, Halbtax, Event-Filter und Kartenebenen zurück. Gespeicherte Orte, Verbindungen, Suchverlauf, Sprache und Erweiterungen bleiben erhalten. || Réinitialise les préférences, le Demi-tarif, les filtres d’événements et les couches de la carte. Les lieux enregistrés, trajets, l’historique de recherche, la langue et les extensions restent. || Reimposta preferenze, Metà-prezzo, filtri per eventi e livelli della mappa. Luoghi salvati, viaggi, cronologia di ricerca, lingua ed estensioni restano.
+This resets preferences, theme, Half Fare Travelcard, event filters and map layers. Your saved places, journeys, search history, language and add-ons stay on this device. || Dadurch werden Einstellungen, Design, Halbtax, Event-Filter und Kartenebenen zurückgesetzt. Deine gespeicherten Orte, Verbindungen, Suchverlauf, Sprache und Erweiterungen bleiben auf diesem Gerät. || Cela réinitialise les préférences, le thème, l’Abonnement demi-tarif, les filtres d’événements et les couches de la carte. Vos lieux et trajets enregistrés, votre historique de recherche, votre langue et vos extensions restent sur cet appareil. || Vengono reimpostati preferenze, tema, Abbonamento metà-prezzo, filtri per eventi e livelli della mappa. I tuoi luoghi e viaggi salvati, la cronologia di ricerca, la lingua e le estensioni restano su questo dispositivo.
 # Travel options
 Transport || Verkehrsmittel || Transports || Mezzi di trasporto
 Walking and changes || Gehen und Umsteigen || Marche et correspondances || A piedi e cambi

@@ -56,7 +56,7 @@ class MapFrameRateTest {
         drive(60)
         rate.busy()
         assertEquals(listOf(60f, 0f), hints)
-        // Vehicles drive on while the finger moves the glass, and for a moment after.
+        // Vehicles drive on while the finger moves the map, and for a moment after.
         repeat(50) {
             pass(16)
             rate.busy()

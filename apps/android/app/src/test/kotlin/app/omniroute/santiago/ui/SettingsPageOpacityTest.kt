@@ -61,7 +61,6 @@ class SettingsPageOpacityTest {
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var scope: CoroutineScope
     private val peek = SettingsPeekState()
-    private var glass by mutableStateOf(true)
     private var rtl by mutableStateOf(false)
     private var alternative by mutableStateOf(true)
     private var reduced by mutableStateOf(false)
@@ -74,7 +73,6 @@ class SettingsPageOpacityTest {
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         host.get().setContent {
             CompositionLocalProvider(
-                LocalLiquidGlassEnabled provides glass,
                 LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
             ) {
                 val composed = rememberCoroutineScope()
@@ -172,75 +170,11 @@ class SettingsPageOpacityTest {
     }
 
     @Test
-    fun glassPageIsSolidFromItsLeadingEdgeForwardAndBack() {
+    fun thePageFadesInAtItsLeadingEdge() {
         for (direction in listOf(false, true)) {
             rtl = direction
             rest(open = false)
             assertSplit(0f, "rtl=$rtl closed")
-            for (slide in listOf(0.02f, 0.06f, 0.12f, 0.5f, 0.94f, 0.5f, 0.06f, 0f)) {
-                drag(slide)
-                assertSplit(slide, "rtl=$rtl finger at $slide")
-            }
-            rest(open = true)
-            assertSplit(1f, "rtl=$rtl open")
-            for (slide in listOf(0.94f, 0.5f, 0.06f, 0f, 0.06f)) {
-                drag(slide)
-                assertSplit(slide, "rtl=$rtl finger back at $slide")
-            }
-            rest(open = false)
-            assertSplit(0f, "rtl=$rtl closed again")
-        }
-    }
-
-    @Test
-    fun everyFrameOfTheGlassPagesOwnWayIsSolid() {
-        for (direction in listOf(false, true)) {
-            rtl = direction
-            rest(open = false)
-            ui.mainClock.autoAdvance = false
-            for (open in listOf(true, false)) {
-                ui.runOnUiThread {
-                    committed = open
-                    peek.settleTo(open = open, reducedMotion = false, scope = scope)
-                }
-                var between = 0
-                repeat(24) { i ->
-                    frame()
-                    if (peek.slide > 0.02f && peek.slide < 0.98f) between++
-                    assertSplit(peek.slide, "rtl=$rtl open=$open frame=$i slide=${peek.slide}")
-                }
-                assertTrue("the page was seen on its way", between >= 3)
-                assertEquals(if (open) 1f else 0f, peek.slide, 0f)
-            }
-            ui.mainClock.autoAdvance = true
-        }
-    }
-
-    @Test
-    fun calmGlassPageIsThereOrGoneUnlessAFingerHoldsIt() {
-        reduced = true
-        for (direction in listOf(false, true)) {
-            rtl = direction
-            rest(open = false)
-            assertSplit(0f, "calm rtl=$rtl closed")
-            drag(0.06f)
-            assertSplit(0.06f, "calm rtl=$rtl under the finger")
-            rest(open = false)
-            // Committed, with the slide still to follow.
-            committed = true
-            ui.waitForIdle()
-            assertEquals(0f, peek.slide, 0f)
-            assertSplit(1f, "calm rtl=$rtl committed")
-        }
-    }
-
-    @Test
-    fun plainPageKeepsItsFade() {
-        glass = false
-        for (direction in listOf(false, true)) {
-            rtl = direction
-            rest(open = false)
-            assertSplit(0f, "plain rtl=$rtl closed")
             drag(0.06f)
             val early = shot()
             val alpha = settingsPeekAlpha(0.06f)
@@ -249,34 +183,41 @@ class SettingsPageOpacityTest {
                 fun mix(channel: (Int) -> Int) = (channel(PAGE) * alpha + channel(band) * (1f - alpha)).toInt()
                 val expected =
                     AndroidColor.rgb(mix(AndroidColor::red), mix(AndroidColor::green), mix(AndroidColor::blue))
-                assertColor(expected, early, x, y, "plain rtl=$rtl fading in")
+                assertColor(expected, early, x, y, "rtl=$rtl fading in")
             }
             drag(0.5f)
-            assertSplit(0.5f, "plain rtl=$rtl past its fade")
-            // Switching the glass on or off reaches a page that is already on its way.
-            drag(0.06f)
-            glass = true
+            assertSplit(0.5f, "rtl=$rtl past its fade")
+        }
+    }
+
+    @Test
+    fun withReducedMotionThePageIsThereOrGoneUnlessAFingerHoldsIt() {
+        reduced = true
+        for (direction in listOf(false, true)) {
+            rtl = direction
+            rest(open = false)
+            assertSplit(0f, "reduced rtl=$rtl closed")
+            drag(0.5f)
+            assertSplit(0.5f, "reduced rtl=$rtl under the finger")
+            rest(open = false)
+            // Committed, with the slide still to follow.
+            committed = true
             ui.waitForIdle()
-            assertSplit(0.06f, "rtl=$rtl glass switched on")
-            glass = false
-            ui.waitForIdle()
-            assertColor(early.getPixel(x, BANDS[0].first), shot(), x, BANDS[0].first, "rtl=$rtl glass switched off")
+            assertEquals(0f, peek.slide, 0f)
+            assertSplit(1f, "reduced rtl=$rtl committed")
         }
     }
 
     @Test
     fun withoutTheBottomBarThePageNeverMovesOrFades() {
         alternative = false
-        for (on in listOf(true, false)) {
-            glass = on
-            ui.waitForIdle()
-            assertEquals(0f, peek.slide, 0f)
-            assertSplit(1f, "glass=$on without the bar")
-        }
+        ui.waitForIdle()
+        assertEquals(0f, peek.slide, 0f)
+        assertSplit(1f, "without the bar")
     }
 
     @Test
-    fun solidPageTakesNoTapsAndSaysNothingBeforeItIsOpen() {
+    fun aPageTakesNoTapsAndSaysNothingBeforeItIsOpen() {
         for (direction in listOf(false, true)) {
             rtl = direction
             mapTaps = 0

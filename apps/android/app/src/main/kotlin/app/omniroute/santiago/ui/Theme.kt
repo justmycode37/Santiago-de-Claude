@@ -27,7 +27,6 @@ import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.i18n.TranslateRules
 import app.omniroute.santiago.i18n.TranslationSnapshot
 import app.omniroute.santiago.i18n.isRtlLanguage
-import app.omniroute.santiago.ui.glass.GlassHost
 
 val Tang = Color(0xFFFF7241)
 val Sun = Color(0xFFFFD34B)
@@ -253,8 +252,7 @@ fun SantiagoTheme(
         MaterialTheme(
             colorScheme = if (dark) Dark else Light,
             typography = if (emojiReady) SantiagoTypographyWithEmoji else SantiagoTypography,
-            // One glass registry for the window: the map and its chrome meet in it.
-            content = { GlassHost(content) },
+            content = content,
         )
     }
 }

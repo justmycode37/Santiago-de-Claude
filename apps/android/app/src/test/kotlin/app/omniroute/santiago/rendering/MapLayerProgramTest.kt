@@ -8,7 +8,7 @@ import org.robolectric.annotation.Config
 
 /**
  * MapLibre trusts its own record of the current program after a custom layer. A layer that left another one current had
- * the next piece of the map drawn with it, and its sampler uniforms overwritten: the glass then stayed sharp for good.
+ * the next piece of the map drawn with it, and its sampler uniforms overwritten: that piece then stayed wrong for good.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

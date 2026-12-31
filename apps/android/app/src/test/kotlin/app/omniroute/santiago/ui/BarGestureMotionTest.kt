@@ -89,7 +89,6 @@ class BarGestureMotionTest {
     }
 
     private fun mount(
-        glass: Boolean,
         rtl: Boolean = false,
         reducedMotion: Boolean = false,
         settingsOpen: Boolean = false,
@@ -108,7 +107,6 @@ class BarGestureMotionTest {
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 SantiagoTheme("en", dark = false) {
                     CompositionLocalProvider(
-                        LocalLiquidGlassEnabled provides glass,
                         LocalReducedMotion provides reducedMotion,
                         LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
                     ) {
@@ -137,8 +135,6 @@ class BarGestureMotionTest {
             ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top - 10f
         ui.mainClock.autoAdvance = false
     }
-
-    private fun inBothModes(body: (glass: Boolean) -> Unit) = listOf(false, true).forEach(body)
 
     private fun tab(label: String): Rect = ui.onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot
 
@@ -224,8 +220,8 @@ class BarGestureMotionTest {
     private fun up(px: Float) = Offset(0f, -px)
 
     @Test
-    fun partialPullFollowsTheFingerAndReleaseContinuesWithoutReplay() = inBothModes { glass ->
-        mount(glass)
+    fun partialPullFollowsTheFingerAndReleaseContinuesWithoutReplay() {
+        mount()
         press(maps)
         val pulled = glide(maps + up(42f), steps = 14)
         assertRises("Pull", 0f, pulled)
@@ -245,7 +241,7 @@ class BarGestureMotionTest {
         assertEquals(1f, opening.last(), 0.002f)
 
         // The same, let go below the half-way point.
-        mount(glass)
+        mount()
         press(maps)
         val short = glide(maps + up(24f), steps = 12)
         assertTrue("${short.last()}", short.last() in 0.2f..0.45f)
@@ -259,8 +255,8 @@ class BarGestureMotionTest {
     }
 
     @Test
-    fun quickShortFlickOpensFromWhereItWasThrown() = inBothModes { glass ->
-        mount(glass)
+    fun quickShortFlickOpensFromWhereItWasThrown() {
+        mount()
         ui.onRoot().performTouchInput {
             down(maps)
             moveTo(maps + up(7f), delayMillis = 8)
@@ -277,9 +273,9 @@ class BarGestureMotionTest {
     }
 
     @Test
-    fun diagonalThumbPullsOpenTheLayersInsteadOfDraggingAlongTheBar() = inBothModes { glass ->
+    fun diagonalThumbPullsOpenTheLayersInsteadOfDraggingAlongTheBar() {
         for (side in listOf(-1f, 1f)) {
-            mount(glass)
+            mount()
             press(maps)
             assertNoJump("Diagonal", 0f, glide(maps + Offset(side * 60f, -60f), steps = 15), 0.1f)
             assertNull(preview)
@@ -291,10 +287,10 @@ class BarGestureMotionTest {
     }
 
     @Test
-    fun crossingFromEitherSideThenTurningUpOpensWithoutLiftingInBothDirections() = inBothModes { glass ->
+    fun crossingFromEitherSideThenTurningUpOpensWithoutLiftingInBothDirections() {
         for (rtl in listOf(false, true)) {
             // From Satellite: the release also selects the map the finger slid to.
-            mount(glass, rtl = rtl, satelliteView = true)
+            mount(rtl = rtl, satelliteView = true)
             press(satellite)
             glide(maps)
             assertEquals(false, preview)
@@ -308,7 +304,7 @@ class BarGestureMotionTest {
             assertRises("Crossed release", pulled.last(), frames(40))
 
             // From Settings, closed.
-            mount(glass, rtl = rtl)
+            mount(rtl = rtl)
             press(settings)
             glide(maps)
             glide(maps + up(54f), steps = 18)
@@ -321,8 +317,8 @@ class BarGestureMotionTest {
     }
 
     @Test
-    fun turningUpAfterSlidingTowardSettingsTakesTheRevealedPageAwaySmoothly() = inBothModes { glass ->
-        mount(glass)
+    fun turningUpAfterSlidingTowardSettingsTakesTheRevealedPageAwaySmoothly() {
+        mount()
         val step = settings.x - maps.x
         press(maps)
         val sliding = glide(maps + Offset(step * 0.42f, 0f), steps = 14) { peek.reveal }
@@ -352,9 +348,9 @@ class BarGestureMotionTest {
     }
 
     @Test
-    fun touchingMapsWhileSettingsIsOpenMovesThePageFromWhereItIs() = inBothModes { glass ->
+    fun touchingMapsWhileSettingsIsOpenMovesThePageFromWhereItIs() {
         // Sideways from Maps: the page glides to the finger instead of vanishing.
-        mount(glass, settingsOpen = true)
+        mount(settingsOpen = true)
         val step = settings.x - maps.x
         press(maps)
         assertEquals(1f, peek.reveal, 0f)
@@ -391,8 +387,8 @@ class BarGestureMotionTest {
     }
 
     @Test
-    fun settingsCaughtWhileOpeningOrClosingContinuesUnderTheFinger() = inBothModes { glass ->
-        mount(glass)
+    fun settingsCaughtWhileOpeningOrClosingContinuesUnderTheFinger() {
+        mount()
         // Tap Settings, then catch the page mid-way with a drag that starts on Maps.
         ui.onRoot().performTouchInput {
             down(settings)
@@ -413,8 +409,8 @@ class BarGestureMotionTest {
     }
 
     @Test
-    fun reversingAtHalfSettleKeepsThePanelUnderTheFingerInBothDirections() = inBothModes { glass ->
-        mount(glass)
+    fun reversingAtHalfSettleKeepsThePanelUnderTheFingerInBothDirections() {
+        mount()
         press(maps)
         glide(maps + up(40f), steps = 12)
         lift()
@@ -444,8 +440,8 @@ class BarGestureMotionTest {
     }
 
     @Test
-    fun tapsDuringOpeningAndClosingTurnThePanelAroundInPlace() = inBothModes { glass ->
-        mount(glass)
+    fun tapsDuringOpeningAndClosingTurnThePanelAroundInPlace() {
+        mount()
         ui.onRoot().performTouchInput {
             down(maps)
             up()
@@ -471,8 +467,8 @@ class BarGestureMotionTest {
     }
 
     @Test
-    fun holdRaisesThePanelSmoothlyAndScrubbingSelectsTheRowUnderTheFinger() = inBothModes { glass ->
-        mount(glass)
+    fun holdRaisesThePanelSmoothlyAndScrubbingSelectsTheRowUnderTheFinger() {
+        mount()
         val vehicles = model.settings.prefs.liveVehicles
         repeat(2) { round ->
             press(maps)
@@ -497,12 +493,12 @@ class BarGestureMotionTest {
     }
 
     @Test
-    fun aimingRightAsTheHoldOpensHitsTheRowThatIsDrawnThere() = inBothModes { glass ->
-        mount(glass, topicsOpen = true)
+    fun aimingRightAsTheHoldOpensHitsTheRowThatIsDrawnThere() {
+        mount(topicsOpen = true)
         // Both edges of where the row rests; bounds kept from the rising panel would miss the upper one.
         val row = ui.onNodeWithText("Live vehicles").fetchSemanticsNode().boundsInRoot
         for (y in listOf(row.top + 3f, row.bottom - 3f)) {
-            mount(glass)
+            mount()
             val before = model.settings.prefs
             press(maps)
             ui.mainClock.advanceTimeBy(300L)
@@ -517,8 +513,8 @@ class BarGestureMotionTest {
     }
 
     @Test
-    fun aPullAfterAHoldOpensWithoutARowAndReturningOrRestingDismisses() = inBothModes { glass ->
-        mount(glass)
+    fun aPullAfterAHoldOpensWithoutARowAndReturningOrRestingDismisses() {
+        mount()
         press(maps)
         ui.mainClock.advanceTimeBy(340L)
         // Up past the bar but still below the first row.
@@ -529,7 +525,7 @@ class BarGestureMotionTest {
         assertEquals(1f, progress(), 0.002f)
 
         // Resting and letting go is still only a look.
-        mount(glass)
+        mount()
         press(maps)
         ui.mainClock.advanceTimeBy(500L)
         frames(2)
@@ -539,7 +535,7 @@ class BarGestureMotionTest {
         assertFalse(panelShown())
 
         // So is going up and coming back.
-        mount(glass)
+        mount()
         press(maps)
         ui.mainClock.advanceTimeBy(340L)
         glide(maps + up(60f), steps = 8)
@@ -549,8 +545,8 @@ class BarGestureMotionTest {
     }
 
     @Test
-    fun holdOverOpenSettingsTakesThePageAwayAndGivesItBack() = inBothModes { glass ->
-        mount(glass, settingsOpen = true)
+    fun holdOverOpenSettingsTakesThePageAwayAndGivesItBack() {
+        mount(settingsOpen = true)
         press(maps)
         ui.mainClock.advanceTimeBy(300L)
         val leaving = frames(30) { peek.reveal }
@@ -566,8 +562,8 @@ class BarGestureMotionTest {
     }
 
     @Test
-    fun aPullAfterAHoldOverSettingsOpensTheLayersOverTheMap() = inBothModes { glass ->
-        mount(glass, settingsOpen = true)
+    fun aPullAfterAHoldOverSettingsOpensTheLayersOverTheMap() {
+        mount(settingsOpen = true)
         press(maps)
         ui.mainClock.advanceTimeBy(340L)
         glide(maps + up(37f), steps = 8)
@@ -581,10 +577,9 @@ class BarGestureMotionTest {
 
     /** The whole app: closing Settings on the way must not take the freshly pulled panel with it. */
     @Test
-    fun crossingFromOpenSettingsThenUpWorksThroughTheRealScreen() = inBothModes { glass ->
+    fun crossingFromOpenSettingsThenUpWorksThroughTheRealScreen() {
         ui.mainClock.autoAdvance = true
         model.home()
-        model.settings.setLiquidGlass(glass)
         model.push(Panel.Settings)
         mounts++
         host.get().setContent {
@@ -620,13 +615,12 @@ class BarGestureMotionTest {
         assertNull(model.panel)
         assertEquals(1f, progress(), 0.002f)
         assertTrue(page() >= 411f)
-        model.settings.setLiquidGlass(false)
     }
 
     @Test
-    fun jigglingOnMapsNeverClosesAnOpenPanelButATapStillDoes() = inBothModes { glass ->
+    fun jigglingOnMapsNeverClosesAnOpenPanelButATapStillDoes() {
         for (wobble in listOf(Offset(14f, 0f), Offset(-14f, 2f), Offset(0f, 13f), Offset(2f, -14f))) {
-            mount(glass, topicsOpen = true)
+            mount(topicsOpen = true)
             press(maps)
             glide(maps + wobble, steps = 3)
             glide(maps, steps = 3)
@@ -653,9 +647,9 @@ class BarGestureMotionTest {
     }
 
     @Test
-    fun outerTabsDoNotOpenLayersAndSmallMovementsStayTaps() = inBothModes { glass ->
+    fun outerTabsDoNotOpenLayersAndSmallMovementsStayTaps() {
         for (fromSettings in listOf(false, true)) {
-            mount(glass)
+            mount()
             val start = if (fromSettings) settings else satellite
             press(start)
             glide(start + up(120f), steps = 12)
@@ -667,7 +661,7 @@ class BarGestureMotionTest {
             assertFalse(model.satellite)
         }
         // Within the slop it is a tap with its usual meaning.
-        mount(glass)
+        mount()
         press(maps)
         glide(maps + Offset(3f, -5f), steps = 2)
         assertFalse(panelShown())
@@ -677,8 +671,8 @@ class BarGestureMotionTest {
     }
 
     @Test
-    fun cancellationReturnsEverythingToItsCommittedStateFromWhereItIs() = inBothModes { glass ->
-        mount(glass)
+    fun cancellationReturnsEverythingToItsCommittedStateFromWhereItIs() {
+        mount()
         press(maps)
         val pulled = glide(maps + up(50f), steps = 15).last()
         cancelTouch()
@@ -687,7 +681,7 @@ class BarGestureMotionTest {
         assertFalse(panelShown())
 
         // Cancelled after crossing: neither the panel nor the other map view is chosen.
-        mount(glass, satelliteView = true)
+        mount(satelliteView = true)
         press(satellite)
         glide(maps)
         glide(maps + up(50f), steps = 15)
@@ -698,7 +692,7 @@ class BarGestureMotionTest {
         assertNull(preview)
 
         // An open panel being pushed down, or held, springs back.
-        mount(glass, topicsOpen = true)
+        mount(topicsOpen = true)
         press(maps)
         val pushed = glide(maps + Offset(0f, 50f), steps = 15).last()
         assertTrue("$pushed", pushed < 0.5f)
@@ -714,8 +708,8 @@ class BarGestureMotionTest {
     }
 
     @Test
-    fun reducedMotionTracksTheFingerWithoutTravelAndEndsAtOnce() = inBothModes { glass ->
-        mount(glass, reducedMotion = true)
+    fun reducedMotionTracksTheFingerWithoutTravelAndEndsAtOnce() {
+        mount(reducedMotion = true)
         press(maps)
         glide(maps + up(40f), steps = 10) {
             if (panelShown()) assertEquals("No sliding", 1f, progress(), 0.002f)
@@ -726,7 +720,7 @@ class BarGestureMotionTest {
         frame()
         assertTrue(topics)
 
-        mount(glass, reducedMotion = true)
+        mount(reducedMotion = true)
         press(maps)
         glide(maps + up(20f), steps = 10)
         frames(8)
@@ -738,8 +732,8 @@ class BarGestureMotionTest {
 
     @Test
     @Config(qualifiers = "w1000dp-h800dp-mdpi")
-    fun largeScreensKeepTheSameGestures() = inBothModes { glass ->
-        mount(glass)
+    fun largeScreensKeepTheSameGestures() {
+        mount()
         press(satellite)
         glide(maps)
         assertRises("Large screen pull", 0f, glide(maps + up(54f), steps = 18))

@@ -15,11 +15,11 @@ Repeatable Perfetto + `/proc` + `dumpsys` benchmark suite for Santiago (`app.omn
 $py = 'apps\android\build\map-perf\venv\Scripts\python.exe'
 $ad = '<agent-device.cmd path from device_open>'
 
-# Full 9-scenario baseline (glass on, 3 repeats, ~10 min)
-& $py -B apps\android\tools\perf\bench.py --apk apps\android\build\deliveries\Santiago-0.3.512080-b8755730d.apk --label baseline-512080-glass-on --glass on --repeat 3 --serial emulator-5556 --agent-device $ad
+# Full 9-scenario baseline (3 repeats, ~10 min)
+& $py -B apps\android\tools\perf\bench.py --apk apps\android\build\deliveries\Santiago-0.3.512080-b8755730d.apk --label baseline-512080 --repeat 3 --serial emulator-5556 --agent-device $ad
 
-# Glass-off subset
-& $py -B apps\android\tools\perf\bench.py --label baseline-512080-glass-off --glass off --only rest-vehicles,search-open-back,bar-settings,map-pan --repeat 3 --serial emulator-5556 --agent-device $ad
+# Some scenarios only
+& $py -B apps\android\tools\perf\bench.py --label baseline-512080-some --only rest-vehicles,search-open-back,bar-settings,map-pan --repeat 3 --serial emulator-5556 --agent-device $ad
 
 # Fair A/B mode (alternates A, B, B, A across repeats to balance live-vehicle drift)
 & $py -B apps\android\tools\perf\bench.py --ab-apk-a path\to\before.apk --ab-apk-b path\to\after.apk --label-a before --label-b after --only rest-vehicles,map-pan --repeat 4 --serial emulator-5556 --agent-device $ad
@@ -44,7 +44,7 @@ Results (raw `.pftrace`, sidecars, `summary.json`, `summary.txt`) are written to
 
 ## Columns
 - `app_ms/s`: total app CPU running time (ms per wall second) from Perfetto `sched_slice`.
-- `main`, `RT`, `GL`, `other`: app CPU ms/s split into main thread, HWUI `RenderThread`, MapLibre GL thread (`RenderThread <N>` / `Santiago.glass`), and all other threads (per-thread breakdown in `summary.json`).
+- `main`, `RT`, `GL`, `other`: app CPU ms/s split into main thread, HWUI `RenderThread`, MapLibre GL thread (`RenderThread <N>` / the one with `Santiago.replay`), and all other threads (per-thread breakdown in `summary.json`).
 - `SF`, `guest`: SurfaceFlinger and total non-idle guest CPU ms/s.
 - `mapFPS`, `uiFPS`: MapLibre SurfaceView buffer latches/s and app window latches/s.
 - `jank`: late/janky UI frames from `actual_frame_timeline_slice` (`App Deadline Missed`, `Dropped Frame`, `Late Present`, `on_time_finish=0`).
@@ -53,7 +53,7 @@ Results (raw `.pftrace`, sidecars, `summary.json`, `summary.txt`) are written to
 - `GC`: top-level ART GC slice count (`dalvik` atrace).
 - `netKB`: rx + tx KB delta for the app UID (`dumpsys netstats --poll` + `detail`).
 - `hostGPU%`: **rough** host `nvidia-smi` GPU utilization % median — NOT guest GPU time.
-- `extra`: `mapF` (map frame count, proxy for live-vehicle redraw rate), `gls` (`Santiago.glass` slices), `1stMap`/`5s` for `cold-start`, `wk`/`sw` (sched waking / switches) for `background`.
+- `extra`: `mapF` (map frame count, proxy for live-vehicle redraw rate), `1stMap`/`5s` for `cold-start`, `wk`/`sw` (sched waking / switches) for `background`.
 
 In `compare.py`, values are shown as `median [min..max]`. Overlapping per-repeat ranges are reported as `not separated`.
 

@@ -148,8 +148,6 @@ internal object WebIcons {
     const val TwoFingerTurn = "M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"
     const val AlternativeBar =
         "M8 6h8a6 6 0 0 1 6 6v0a6 6 0 0 1-6 6H8a6 6 0 0 1-6-6v0a6 6 0 0 1 6-6zM6.5 12h1M11 12h2M16.5 12h1"
-    const val LiquidGlass =
-        "M6 4.5h12a2.5 2.5 0 0 1 2.5 2.5v10a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5V7A2.5 2.5 0 0 1 6 4.5zM7.5 10.5l4-4M9.5 14.5l6.5-6.5"
     const val MapPin =
         "M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM14.3 10a2.3 2.3 0 1 0-4.6 0a2.3 2.3 0 1 0 4.6 0"
     const val TripTicket = "M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM15 7v2m0 3v1m0 3v1"

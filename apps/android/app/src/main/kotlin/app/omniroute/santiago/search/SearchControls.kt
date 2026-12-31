@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -29,13 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.ui.SantiagoMotion
 import app.omniroute.santiago.ui.tr
-
-/** The fill of a chip or a badge in [shape]: quieter than a press by day, outlined on dark glass ([chipEdge]). */
-internal fun Modifier.chipWash(palette: SearchPalette, shape: Shape, pressed: Boolean = false): Modifier {
-    val washed = background(if (pressed) palette.pressed else palette.chip)
-    val edge = palette.chipEdge ?: return washed
-    return washed.border(1.dp, if (pressed) NightGlassPressEdge else edge, shape)
-}
 
 @Composable
 internal fun SearchIconButton(
