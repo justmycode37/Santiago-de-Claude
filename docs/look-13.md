@@ -90,7 +90,7 @@ What the first page needs comes first; the rest waits until it is seen or the pa
 | Search and keys | `apps/web/src/shell/strip.ts`, `apps/web/src/shell/keys.ts`, `apps/web/src/shell/search*.ts` |
 | Connections and journeys | `apps/web/src/shell/trip.ts`, `apps/web/styles/trip.css`, `apps/web/src/app/sheet*.ts`, `apps/web/src/app/pill.ts` |
 | The map's look | `apps/web/src/app/map13*.ts`, `apps/web/styles/map13.css`, `terrain.ts`, `buildings.ts`, `overlays.ts`, `xray.ts`, `apps/web/src/shell/map-buttons.ts` |
-| Vehicles and landmarks | `apps/web/src/app/model-*.ts`, `models-worker.ts`, `fleet.ts`, `traffic.ts`, `vehicle-track.ts` (`docs/models-3d.md`) |
+| Vehicles, landmarks | the map's engine ([map-engine.md](map-engine.md)) |
 | Shared: ask first | `index.html`, `apps/web/styles/shell.css`, `apps/web/src/main.ts`, `apps/web/src/shell/frame.ts`, `pages.ts`, `menu.ts`, `icons.ts` |
 
 Each page's file has one entry, `start(host)`, called once by the frame; `strip`, `keys` and `trip` have `start()` as
@@ -128,7 +128,7 @@ After the iPhone's map: whitish by day, grey-black by night, in 3D from the star
 - **Houses** (`buildings.ts`, `CLAY`): their true height, one tone for walls and one for roofs, darker at the foot. What a house
   hides of a way shines through it at 0.36, whole and even (`FAINTLY`); the old look leaves out pixels instead.
   Over the satellite map they are plaster with greyish roofs in both themes (`ON_PHOTO`); the iPhone takes each roof's colour from the photo.
-- **Trees** are the engine's ([map-engine.md](map-engine.md#trees-landmarks-and-cableways)).
+- **Trees and landmarks** are the engine's ([map-engine.md](map-engine.md#trees-landmarks-and-cableways)).
 - **What is dug into the ground** (`map13-dug.ts`): underpasses, tunnel mouths, retaining walls and quays, from zoom 15.5 (docs/map-terrain.md).
 - **Ski and bike add-ons** (`map13-sport.ts`): small white signs from zoom 13.2, no streets, at 0.35 to 0.45 while a journey lies over them.
   From 8.5 to 12.5 each area is one sign with its name, the larger first and 58 points apart (`areaSigns13`); a tap goes there.
@@ -142,11 +142,9 @@ After the iPhone's map: whitish by day, grey-black by night, in 3D from the star
   fewer houses (1, 0.75, 0.55, 0.4 of the most), fewer trees and, from the second, at most 1.5 pixels a point. After 600 calm
   frames one level comes back, once a visit. A phone that saves power gives 30 pictures a second and is not taken for slow. `level()` and `onLevel(fn)` are for every layer that can do with less.
 
-**When something fails:** without its chunk the look goes on with swisstopo's plain map and offers the reload (`orWithout` in `lazy.ts`); an error among
-the vehicles or landmarks turns their layers off for the visit (`safely` in `model-layer.ts`). Behind a page that covers the map nothing is drawn (`isCovered`).
+**When something fails:** without its chunk the look goes on with swisstopo's plain map and offers the reload (`orWithout` in `lazy.ts`). Behind a page that covers the map nothing is drawn (`isCovered`).
 
-**For models on the map:** layers stand in the order `dug`, `levels-land`, `bridges`, `buildings`, `xray`; landmarks go before `bridges`, vehicles
-after `xray`. All of them share MapLibre's depth and one light, from (-0.3807, 0.4568, 0.8037) in east, north, up (`SUN` in `CLAY`).
+**For models on the map:** layers stand in the order `dug`, `levels-land`, `bridges`, `buildings`, `xray`. All of them share MapLibre's depth and one light, from (-0.3807, 0.4568, 0.8037) in east, north, up (`SUN` in `CLAY`).
 
 **What it costs** (M-series Mac, `tools/perf/look13.mjs`; the phone's size at three pixels a point with the processor slowed four times).
 One whole picture at zoom 16, 45°, trees and houses in, vehicles left out in both, the two looks drawn in turns so that they

@@ -5,17 +5,7 @@ import * as maplibregl from 'maplibre-gl';
 import { engine, map, transportSource } from './map.ts';
 import { overDraped } from './terrain.ts';
 
-import {
-  LIT,
-  RISE_MS,
-  ease,
-  eye,
-  lookNow,
-  mul,
-  program,
-  risen,
-  type Program,
-} from './gl-layer.ts';
+import { LIT, RISE_MS, ease, eye, lookNow, mul, program, risen, type Program } from './gl-layer.ts';
 import { LAYER as BUILDINGS_LAYER } from './scenery.ts';
 import {
   BRIDGE_ZOOM,
@@ -28,7 +18,18 @@ import {
   view3D,
   type View3D,
 } from './vehicle-3d.ts';
-import { EQUATOR_M, M_PER_DEG, kxAt, mercX, mercY, mercatorLngLat, mercatorMetres, tileLat, tileLng, tilesInBox } from '../geo.ts';
+import {
+  EQUATOR_M,
+  M_PER_DEG,
+  kxAt,
+  mercX,
+  mercY,
+  mercatorLngLat,
+  mercatorMetres,
+  tileLat,
+  tileLng,
+  tilesInBox,
+} from '../geo.ts';
 import { aim, bindCut, pixelwise, twin } from './levels/cut.ts';
 import { ROAD_CLASSES } from '../live-lines.ts';
 import {
@@ -352,11 +353,6 @@ function setup(g: WebGL2RenderingContext): boolean {
     return false;
   }
 }
-/** Which of them something else stands for: a landmark that is a bridge (model-layer.ts). */
-let standsFor = (_b: Bridge) => false;
-export const bridgesGiveWay = (fn: typeof standsFor) => {
-  standsFor = fn;
-};
 function prepare(g: WebGL2RenderingContext) {
   frame.length = 0;
   if (bridges !== list) {
@@ -379,7 +375,7 @@ function prepare(g: WebGL2RenderingContext) {
     built = false;
   for (const b of list) {
     const [w, s, e, n] = b.box;
-    if (e < W || w > E || n < S || s > N || standsFor(b)) continue;
+    if (e < W || w > E || n < S || s > N) continue;
     const mesh = meshOf(view, b, !built || performance.now() - t0 < BUILD_MS);
     let gpu = gpus.get(b);
     if (mesh === undefined) (left = true), gpu && frame.push(gpu);

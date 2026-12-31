@@ -134,7 +134,7 @@ pub struct Map {
     decoding: FxHashSet<(What, TileId)>,
     /// The host wants the tilted map on the land's heights.
     has_land: bool,
-    land: Land,
+    pub(crate) land: Land,
     /// The ground in sight while the map lies on the land, and its pictures.
     cells: Vec<TileId>,
     laid: FxHashMap<TileId, Laid>,
@@ -601,6 +601,11 @@ impl Map {
     }
 
     fn made(&mut self, what: What, id: TileId, file: Option<&[u8]>) {
+        if what == What::Ways {
+            self.land.ways.take(id, file);
+            self.signs_changed = true;
+            return;
+        }
         for (_, layer) in &mut self.layers {
             layer.made(what, id, file, &self.gpu.stage, self.now);
         }
@@ -759,7 +764,11 @@ impl Map {
     fn stand(&mut self) -> bool {
         let (mut files, mut makes) = (vec![], vec![]);
         let camera = self.camera;
+        let ways = self.land.ways.step(if self.has_land { &self.cells } else { &[] });
         let eye = Eye::new(&camera, (self.has_land && camera.pitch > 0.).then_some(&self.land));
+        if world::rise(&eye) > 0. {
+            makes.extend(ways.into_iter().map(|(id, files)| (What::Ways, id, files, None)));
+        }
         self.gpu.stage.begin();
         let [replaced, replaces] = &mut self.replaced;
         replaces.clear();
@@ -878,6 +887,7 @@ impl Map {
         self.scene.top.clear();
         self.scene.taken.clear();
         self.scene.names.clear();
+        self.scene.hidden.clear();
         let was_quiet = std::mem::take(&mut self.scene.quiet);
         for &[lon, lat, l, t, r, b] in &self.obstacles {
             if let Some((at, _)) = eye.spot(crate::mercator(lon, lat)) {

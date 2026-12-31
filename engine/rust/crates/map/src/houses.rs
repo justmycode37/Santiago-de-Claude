@@ -149,7 +149,7 @@ impl Block {
         1. / (kante_house::geo::CIRCUMFERENCE * lat.cos())
     }
     /// Puts every house on the ground as it is known now: the lowest of where it meets it.
-    fn stand(&mut self, eye: &Eye, gone: impl Fn(u64) -> bool, open: &[Vec<DVec2>], stage: &Stage) {
+    fn stand(&mut self, eye: &Eye, gone: impl Fn(u64, DVec2) -> bool, open: &[Vec<DVec2>], stage: &Stage) {
         let (metre, middle) = (self.metre(), self.place);
         let there = |[x, y]: [f32; 2]| middle + DVec2::new(x.into(), -f64::from(y)) * metre;
         self.span = None;
@@ -157,7 +157,8 @@ impl Block {
             for (house, base) in part.houses.iter().zip(&mut part.bases) {
                 let feet = house.feet.map(there);
                 let ground = feet.iter().filter_map(|p| eye.ground(*p)).min_by(f64::total_cmp);
-                let is_gone = gone(house.key) || meets(open, &feet);
+                let [w, s, e, n] = house.ends;
+                let is_gone = gone(house.key, there([(w + e) / 2., (s + n) / 2.])) || meets(open, &feet);
                 *base = ground.filter(|_| !is_gone).map_or(GONE, |g| g as f32);
                 if let Some(g) = ground {
                     let top = g + f64::from(house.height);
@@ -322,7 +323,7 @@ impl Layer for Houses {
             if b.stands != stands {
                 b.stand(
                     &world.eye,
-                    |k| self.gone.contains(&k) || self.replaced.contains_key(&k),
+                    |key, middle| self.gone.contains(&key) || self.replaced.has(key, middle),
                     &self.open,
                     world.stage,
                 );

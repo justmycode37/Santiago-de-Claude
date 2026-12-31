@@ -11,8 +11,8 @@ const APART: f64 = 90.;
 /// From this zoom on each side of an island has its own number.
 const EDGES: f64 = 18.;
 
-#[derive(Serialize)]
-pub(super) struct Sign {
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Sign {
     /// Which of the levels one can look at.
     pub floor: usize,
     /// `island`: two platforms with one floor between their tracks, as they are written on site ("41/42"). `up`: a
@@ -21,12 +21,10 @@ pub(super) struct Sign {
     pub text: String,
     pub xy: Point,
     /// Of a platform: the number of its stop (UIC).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    stop: Option<String>,
+    pub stop: Option<String>,
     /// The zooms it is read at.
-    from: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    to: Option<f64>,
+    pub from: f64,
+    pub to: Option<f64>,
 }
 
 fn far(a: Point, b: Point) -> f64 {
@@ -319,12 +317,12 @@ fn range(platforms: BTreeSet<&str>) -> String {
 }
 /// What a level is called in a list: by its platforms, which is what one looks for; else as the station calls it. The
 /// host has the words for it.
-#[derive(Serialize)]
-pub(super) struct Name {
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Name {
     /// `platform` and `platforms` with their numbers, `place` with its name as the model has it, or `level` with its
     /// number.
-    kind: &'static str,
-    text: String,
+    pub kind: String,
+    pub text: String,
 }
 pub(super) fn name(l: &Floor, plan: &Plan) -> Name {
     let own: BTreeSet<_> = plan.model.trains().filter(|(s, _)| s.level == l.id).map(|t| t.1).collect();
@@ -334,5 +332,5 @@ pub(super) fn name(l: &Floor, plan: &Plan) -> Name {
         1 => ("platform", own.into_iter().collect()),
         _ => ("platforms", range(own)),
     };
-    Name { kind, text }
+    Name { kind: kind.into(), text }
 }

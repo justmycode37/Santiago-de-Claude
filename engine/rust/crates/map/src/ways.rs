@@ -1,0 +1,149 @@
+//! How high a way lies where it is not on the land: on a bridge, on the floor of a tunnel. For all that goes along it, and for
+//! what is built for it. The files are read in crates/works; where rails go deep under a hill is known in crates/tunnel.
+use crate::camera::{lon_lat, TileId};
+use crate::land::Eye;
+use glam::DVec2;
+use kante_tunnel::{Net, Portal, Track};
+use kante_works::{bridge, tunnel, Goes};
+use rustc_hash::FxHashMap;
+use std::cell::RefCell;
+
+/// Bridges, tunnels, and the floors of those.
+type Works = (bridge::Index, tunnel::Index, tunnel::Floors);
+/// The country's are read in tiles of this zoom, some 27 km wide: the way through all of them is long for a phone.
+const REGION: u8 = 10;
+/// Metres beside one what it has besides.
+const ROOM: f64 = 400.;
+/// How many are kept.
+const KEPT: usize = 8;
+const FILES: [&str; 2] = ["app:map/bridges.bin", "app:map/tunnels.bin"];
+/// Metres behind a tunnel's mouth that are drawn as they are (`kante_works::tunnel`).
+const OPEN: f64 = 36.;
+
+#[derive(Default)]
+pub(crate) struct Ways {
+    /// By region; nothing: there is no file.
+    works: FxHashMap<TileId, Option<Works>>,
+    /// The regions in sight, the nearest first; and those before them that are kept.
+    seen: Vec<TileId>,
+    /// How high the ways before the mouths of a tunnel are, in this frame.
+    mouths: RefCell<FxHashMap<(bool, usize), Vec<Option<f64>>>>,
+}
+
+/// It runs where the tiles are built.
+pub(crate) fn read(id: TileId, files: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
+    let [Some(bridges), tunnels] = files else { return None };
+    let bridges = bridge::Index::new(bridge::File::read(bridges)?).region([id.z.into(), id.x, id.y], ROOM);
+    let (corner, side) = id.square();
+    let middle = corner + side / 2.;
+    let tunnels = tunnel::Index::new(tunnels.as_deref().and_then(tunnel::File::read).unwrap_or_default());
+    let tunnels = tunnels.round(middle, side / 2. / kante_works::metre(middle.y) + ROOM);
+    let floors = tunnel::Floors::new(&tunnels.file);
+    bincode::serialize(&(bridges, tunnels, floors)).ok()
+}
+
+impl Ways {
+    pub fn take(&mut self, id: TileId, bytes: Option<&[u8]>) {
+        self.works.insert(id, bytes.and_then(|b| bincode::deserialize(b).ok()));
+    }
+    /// Begins a frame. - Returns: what is to be made (`World::make_of`), of which files.
+    pub fn step(&mut self, cells: &[TileId]) -> Vec<(TileId, Vec<String>)> {
+        self.mouths.get_mut().clear();
+        let mut seen = vec![];
+        for r in cells.iter().filter(|c| c.z > REGION).map(|c| c.up_to(REGION)).chain(self.seen.drain(..)) {
+            if !seen.contains(&r) && seen.len() < KEPT {
+                seen.push(r);
+            }
+        }
+        self.works.retain(|r, _| seen.contains(r));
+        self.seen = seen;
+        let missing = self.seen.iter().filter(|r| !self.works.contains_key(r));
+        missing.map(|r| (*r, FILES.map(String::from).into())).collect()
+    }
+    /// Those round a place.
+    pub fn at(&self, p: DVec2) -> Option<&Works> {
+        self.works.get(&TileId::at(p, REGION))?.as_ref()
+    }
+}
+
+impl Eye<'_> {
+    /// Metres above the sea of what carries one who goes along here, as it is drawn: the floor of a short tunnel, else a deck, else
+    /// the land. `None`: that is not known, or the map is flat.
+    /// - `p`: web mercator, 0…1. `toward`: where it goes, metres east and north, of any length: what only crosses there is another
+    ///   way; zero: not known
+    pub fn way(&self, p: DVec2, toward: DVec2, goes: Goes) -> Option<f64> {
+        let land = self.ground(p);
+        let Some((bridges, _, floors)) = self.ways().and_then(|w| w.at(p)) else { return land };
+        let at = DVec2::from(lon_lat(p));
+        if let Some(floor) = floors.floor(at, toward, goes) {
+            return Some(floor);
+        }
+        let Some(spot) = bridges.carries(goes.over(), at, toward) else { return land };
+        let deck = bridges.height(&spot, at, &|q| self.ground(kante_works::mercator(q)));
+        Some(land.map_or(deck, |l| l + (deck - l) * crate::world::rise(self)))
+    }
+    /// The same of what goes on rails (`Track::of` its mode), which may be deep under a hill.
+    pub fn rail(&self, p: DVec2, toward: DVec2, track: Track) -> Option<f64> {
+        self.inside(p, track).or_else(|| self.way(p, toward, Goes::Rail))
+    }
+    /// The way at each place of a line, web mercator, that are so many metres from each other: it is in a long tunnel of a road if it
+    /// goes in at one mouth and comes out of the other, where `way` alone cannot tell it from a street over that.
+    pub fn along(&self, places: &[DVec2], step: f64, goes: Goes) -> Vec<Option<f64>> {
+        let mut regions: Vec<_> = places.iter().map(|p| TileId::at(*p, REGION)).collect();
+        regions.dedup();
+        let degrees: Vec<DVec2> = places.iter().map(|p| lon_lat(*p).into()).collect();
+        let works = regions.iter().filter_map(|r| self.ways()?.works.get(r)?.as_ref()).filter(|_| goes == Goes::Road);
+        let inside: Vec<_> = works.map(|(_, _, floors)| floors.through(&degrees, step)).collect();
+        let last = places.len().saturating_sub(1);
+        let one = |(k, p): (usize, &DVec2)| {
+            let toward = (places[(k + 1).min(last)] - places[k.saturating_sub(1)]) * DVec2::new(1., -1.);
+            inside.iter().find_map(|i| i[k]).or_else(|| self.way(*p, toward, goes))
+        };
+        places.iter().enumerate().map(one).collect()
+    }
+    /// How high rails lie in a tunnel. `None`: in none.
+    fn inside(&self, p: DVec2, track: Track) -> Option<f64> {
+        let (net, at, ways, ground) = (Net::all(track), lon_lat(p), self.ways()?, self.ground(p)?);
+        let (tunnel, portals) = net.portals(at)?;
+        let mut mouths = ways.mouths.borrow_mut();
+        let known = mouths.entry((track == Track::Tram, tunnel)).or_insert_with(|| {
+            let way = |m: &Portal| self.way(kante_works::mercator(m.at.into()), m.toward.into(), Goes::Rail);
+            portals.iter().map(way).collect()
+        });
+        // (the land before a mouth far away may never come: then that one is as high as the land here, and the rails under it)
+        let known: Vec<_> = known.iter().map(|z| z.unwrap_or(ground)).collect();
+        net.height(at, &known, Some(ground), OPEN)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::camera::mercator;
+    use crate::houses::tests::{Town, STYLE};
+    use crate::land::Land;
+
+    /// The rails on a bridge in Zug, the road under it, and the rails under the hill between two stations of Zürich.
+    #[test]
+    fn a_way_lies_on_its_deck_and_in_its_tunnel() {
+        let Some(mut town) = Town::over(mercator(8.51651, 47.17995), 418, STYLE, |_| None) else { return };
+        town.rest();
+        let (map, bare, east) = (&town.map, Land::default(), DVec2::new(0.97, -0.24));
+        let eye = |land| Eye::new(&map.camera, Some(land));
+        let (here, on) = (map.camera.middle, eye(&map.land));
+        let near = |z: Option<f64>, to: f64| z.is_some_and(|z| (z - to).abs() < 0.5);
+        assert!(
+            near(on.way(here, east.perp(), Goes::Rail), 424.5) && near(on.rail(here, east.perp(), Track::Train), 424.5)
+        );
+        assert!(near(on.way(here, east, Goes::Road), 418.) && near(on.way(here, DVec2::ZERO, Goes::Road), 418.));
+        assert!(eye(&bare).way(here, east, Goes::Rail).is_none());
+
+        // (where the way before one of its mouths is not known yet it is taken for one on the land)
+        let deep = mercator(8.54709, 47.30319);
+        town.map.camera.middle = deep;
+        town.rest();
+        let on = Eye::new(&town.map.camera, Some(&town.map.land));
+        let z = on.rail(deep, DVec2::Y, Track::Train);
+        assert!(near(on.ground(deep), 418.) && z.is_some_and(|z| (400. ..413.).contains(&z)), "{z:?}");
+    }
+}

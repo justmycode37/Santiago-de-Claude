@@ -16,7 +16,7 @@ The last two stations stay in memory. One comes at zoom 16 and goes below 15.7, 
 ## The files in `apps/web/src/app/levels/`
 
 - `scene.ts` asks the shared rules for the scene ([The level map](shared-logic.md#the-level-map)), in the worker (`worker.ts`); `rim.ts` for the edge of the pit on the land. `field.ts` reads the masks.
-- `pit.ts` draws it, with `shaders.ts` and the colours in `tones.ts`; `cut.ts` tells the engine, bridges and landmarks where they are open.
+- `pit.ts` draws it, with `shaders.ts` and the colours in `tones.ts`; `cut.ts` tells the engine and the bridges where they are open.
 - `labels.ts` writes the signs and keeps the map's names away; `sight.ts` asks the shared rules which vehicles are seen, and `vehicles.ts` changes their coaches accordingly.
 - `filters.ts` keeps the map's stops out of an open level, and gives the layers their own filters back.
 - `words.ts` says which words of a level's name are ours, to be translated (`shared/i18n`), and which are names. A new model with a new word: `test_look_levels.mts` names it.
@@ -27,7 +27,7 @@ The last two stations stay in memory. One comes at zoom 16 and goes below 15.7, 
 MapLibre draws its land first and lets nobody cut a hole into it. So the hole is painted over it, and looks the same:
 
 1. `levels-land`, before all that stands on the land, keeps a copy of the picture.
-2. Houses, bridges, trees and landmarks leave out what is over the pit, by programs of their own that are used only while one is open.
+2. The engine and the bridges leave out what is over the pit, by programs of their own that are used only while one is open.
 3. `levels`, after all of those, first sets the depth over the pit to far away, then draws the level, the ground round it and the cut.
 4. `levels-front`, after the vehicles, draws the copied land over the near wall, so that level and trains shine through it a little.
 

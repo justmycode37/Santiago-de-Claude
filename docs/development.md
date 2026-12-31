@@ -51,8 +51,9 @@ The whole repository: [repository.md](repository.md). What the website's build m
 | `data/stations3d/index.js`, `data/stations3d/layouts/index.js` (the stations' two index scripts) | `station-index-<hash>.js`, `station-layout-index-<hash>.js` as well: `index.html` names them so (the files under their own names stay, for a page of the deploy before), and the service worker keeps them with the app's code (it knows them by `STATION_INDEX`, `apps/web/src/sw/names.ts`, which the build checks the names against) |
 | `data/map/station-buildings.json` | `station-buildings-<hash>.bin`: the keys of the stations' buildings, sorted, for the buildings in 3D ([map-terrain.md](map-terrain.md)) |
 | `shared/i18n/<lang>.json` (the app's own German, French and Italian) | `i18n-<hash>/<lang>.json`: a file a language, in a folder named by their content (`apps/web/src/translate.ts`) |
-| `data/event-images/`, `data/stop-images/`, `data/stations3d/`, `data/models/`, `data/map-places/`, `data/ski/`, `data/vehicles3d/`, `data/landmarks3d/` | copied as they are; only the station models lose `shell` and `shellMesh`, which no page reads (`stationModelFile()`) |
+| `data/event-images/`, `data/stop-images/`, `data/stations3d/`, `data/models/`, `data/map-places/`, `data/ski/`, `data/vehicles3d/` | copied as they are; only the station models lose `shell` and `shellMesh`, which no page reads (`stationModelFile()`) |
 | `data/stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`apps/web/src/station-route.ts`); the packs stay, for a page of the deploy before |
+| `apps/ios/Santiago/Resources/Landmarks/` | `landmarks/`: copied as they are, for the map's engine |
 | `apps/web/manifest.webmanifest`, `apps/web/icons/` | copied as they are: the web app manifest and its icons, which make the app installable (see below) |
 
 `apps/web/scripts/build.mts` declares the entry modules and scripts each page loads. The build

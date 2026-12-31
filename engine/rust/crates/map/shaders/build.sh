@@ -27,6 +27,7 @@ wgsl map \
   -entry holeVertex -stage vertex -entry holeFragment -stage fragment
 wgsl land -entry landVertex -stage vertex -entry landFragment -stage fragment -entry landDistance -stage fragment
 wgsl houses -entry houseVertex -stage vertex -entry houseFragment -stage fragment -entry houseDistance -stage fragment
+wgsl landmarks -entry landmarkVertex -stage vertex -entry landmarkFragment -stage fragment -entry landmarkDistance -stage fragment
 wgsl trees \
   -entry treeVertex -stage vertex -entry treeFarVertex -stage vertex \
   -entry treeFragment -stage fragment -entry treeDistance -stage fragment \
@@ -38,6 +39,11 @@ wgsl stations \
   -entry shadowVertex -stage vertex -entry shadowFragment -stage fragment \
   -entry wireVertex -stage vertex -entry wireFragment -stage fragment \
   -entry wordVertex -stage vertex -entry wordFragment -stage fragment
+wgsl levels \
+  -entry levelVertex -stage vertex -entry levelFragment -stage fragment -entry levelDistance -stage fragment \
+  -entry rimVertex -stage vertex -entry rimFragment -stage fragment -entry rimDistance -stage fragment \
+  -entry frontVertex -stage vertex -entry frontFragment -stage fragment -entry paneFragment -stage fragment \
+  -entry planeVertex -stage vertex -entry planeFragment -stage fragment -entry planeDistance -stage fragment
 wgsl vehicles \
   -entry modelVertex -stage vertex -entry modelFragment -stage fragment -entry modelDistance -stage fragment \
   -entry boxVertex -stage vertex -entry boxFragment -stage fragment -entry boxDistance -stage fragment \

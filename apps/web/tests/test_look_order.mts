@@ -1,4 +1,4 @@
-// The order of the map's layers in 3D: the levels of a station (levels/pit.ts) and the vehicles (model-layer.ts) each keep their own place, and want the same.
+// The order of the map's layers in 3D: the levels of a station (levels/pit.ts) keep their own place.
 //   node --experimental-test-module-mocks apps/web/tests/test_look_order.mts
 import type { Scene } from '../src/app/levels/scene.ts';
 import { deepEq, eq, fakeModule, fakePkg, finish, group, loadMod, nothing, testAsync } from './test-util.mts';
@@ -46,13 +46,13 @@ Object.assign(globalThis, {
 fakePkg('maplibre-gl', { MercatorCoordinate: class {} });
 fakeModule('map.ts', { map });
 fakeModule('terrain.ts', {
-  MODEL_LAYERS: ['landmarks', 'vehicles'],
+  MODEL_LAYERS: [],
   drawnLand: () => null,
   drawnLandVersion: () => 0,
   overDraped: () => 'names',
   ramp: () => 1,
 });
-fakeModule('scenery.ts', { LAYER: 'buildings', replaceHouses: nothing });
+fakeModule('scenery.ts', { LAYER: 'buildings' });
 fakeModule('gl-layer.ts', {
   ON_PHOTO: {},
   ease: (x: number) => x,
@@ -64,32 +64,27 @@ fakeModule('gl-layer.ts', {
   program: () => ({ p: {}, u: {} }),
   setUniforms: nothing,
 });
-fakeModule('bridge-layer.ts', { LAYER: 'bridges', bridgesGiveWay: nothing });
+fakeModule('bridge-layer.ts', { LAYER: 'bridges' });
 fakeModule('vehicle-3d.ts', { groundAt: () => 0, view3D: () => null });
 fakeModule('../theme.ts', { currentTheme: () => 'light' });
-const models = await loadMod('model-layer.ts'),
-  pit = await loadMod('levels/pit.ts');
+const pit = await loadMod('levels/pit.ts');
 
 group('The layers of the map in 3D');
-await testAsync('a level of a station and the vehicles find their places, and stay there', async () => {
+await testAsync('a level of a station finds its place, and stays there', async () => {
   const ground = ['land', 'bridges', 'buildings', 'tunnel-portals', 'names'],
-    right = [...['land', 'landmarks', 'bridges', 'buildings', 'levels', 'vehicles', 'levels-front'], 'names'];
+    right = [...['land', 'bridges', 'buildings', 'levels', 'levels-front'], 'names'];
   layers = ground.map((id) => ({ id }));
-  models.start(() => null);
   pit.start();
   pit.stand({ key: 'Bern' } as Scene);
   const solid = () => order().filter((id) => id !== 'levels-land' && id !== 'tunnel-portals');
-  // However they came to lie: as they are added, and from any order of the three that move.
-  const three = ['levels', 'vehicles', 'levels-front'],
-    turns = [
-      ...[null, [0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]],
-      ...[[0], [1], [2], [0, 1], [1, 0], [1, 2], [0, 2]],
-    ];
+  // However they came to lie: as they are added, and from any order of the two that move.
+  const two = ['levels', 'levels-front'],
+    turns = [null, [0, 1], [1, 0], [0], [1]];
   for (const turn of turns)
     for (const under of turn ? ['bridges', 'tunnel-portals', 'names'] : ['']) {
       if (turn) {
-        const moved = turn.map((n) => layers.find((l) => l.id === three[n])!);
-        layers = layers.filter((l) => !three.includes(l.id));
+        const moved = turn.map((n) => layers.find((l) => l.id === two[n])!);
+        layers = layers.filter((l) => !two.includes(l.id));
         layers.splice(order().indexOf(under), 0, ...moved);
         changed = true;
       }

@@ -1,5 +1,6 @@
 //! What stands on the map besides plain houses: swisstopo's trees, the landmarks made by hand, and the cableways. Their files
 //! are read here and made into what can be drawn; what of it is drawn, and how, is in crates/map.
+pub mod landmark;
 pub mod tree;
 pub mod tree_shape;
 
@@ -19,4 +20,10 @@ pub fn metre(y: f64) -> f64 {
 fn nearest(p: DVec2, [a, b]: [DVec2; 2]) -> DVec2 {
     let d = b - a;
     a + d * ((p - a).dot(d) / d.length_squared().max(1e-9)).clamp(0., 1.)
+}
+/// The first bytes of what is packed with xz.
+fn xz(packed: &[u8], count: usize) -> Option<Vec<u8>> {
+    let mut out = vec![0; count];
+    std::io::Read::read_exact(&mut lzma_rust2::XzReader::new(packed, true), &mut out).ok()?;
+    Some(out)
 }

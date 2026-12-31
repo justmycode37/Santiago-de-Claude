@@ -3,9 +3,9 @@ import { STARTUP } from '../startup-policy.ts';
 import { platformKey } from '../station-identity.ts';
 import * as maplibregl from 'maplibre-gl';
 import { Station3D, stationRouter } from '../station3d.ts';
-import { clamp, cumKm, distKm, mercX, mercY, metresPerPixel, projectOnto, tileKey, tilesInBox } from '../geo.ts';
+import { cumKm, distKm, metresPerPixel, projectOnto, tileKey, tilesInBox } from '../geo.ts';
 import { mk } from '../dom.ts';
-import { engine, map, transportSource } from './map.ts';
+import { engine, map } from './map.ts';
 import { PLATFORMS, addMapTap, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { lineColor, lineLabel, lineVars, isRide, type LineLike } from './journey-steps.ts';
 import { cap, compassWord, levelShort, nounOf, platformOf, platformWord, splitPlatform } from './line-ui.ts';
@@ -34,25 +34,23 @@ import {
   type LaidOnward,
 } from '../live.ts';
 import { DrawnLines, railBridges, RAIL_CLASSES, tileLines } from '../live-lines.ts';
-import { VehicleFleet, coverBox, lengthOf, makeOf, repaintDue, type Make, type Placed } from '../live.ts';
+import { VehicleFleet, coverBox, lengthOf, makeOf, repaintDue, type Placed, type StoodCoach } from '../live.ts';
 import { RoadsAhead } from '../roads.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { RAIL_MODES, RailLay } from './rail-lay.ts';
 import { RAIL_TILE_Z } from '../rail-tracks.ts';
 import { SETTINGS } from '../settings.ts';
-import { currentTheme, onThemeChange } from '../theme.ts';
-import { BRIDGE_ZOOM, TILTED, groundAt, view3D, wayDown, wayHeight, type View3D } from './vehicle-3d.ts';
-import type { TunnelSpot } from '../bridge-decks.ts';
+import { onThemeChange } from '../theme.ts';
+import { BRIDGE_ZOOM, TILTED, view3D, wayHeight, type View3D } from './vehicle-3d.ts';
 import { popupLayer } from '../layers.ts';
 import { engineNow as vehNow, nowMs } from '../now.ts';
 import { lookIs13 } from '../shell/look.ts';
-import { isCovered, when3dWanted } from './map13-pace.ts';
+import { is3dWanted, isCovered, when3dWanted } from './map13-pace.ts';
 import { load } from '../lazy.ts';
 import { OWN, ownDrawn, ownKey, ownMap, ownOn } from './own-vehicle.ts';
 import { OwnRails } from './own-rails.ts';
 import { isDear } from './map-keep.ts';
-import { hallsInSight, isUnder } from './halls.ts';
-import type { Coach, Tunnels } from './traffic.ts';
+import { fleetNow } from './fleet.ts';
 
 export interface LiveVehicle extends Omit<Vehicle, 'way' | 'behind' | 'onward'> {
   way?: LaidHopWay;
@@ -88,7 +86,7 @@ let vehReq = 0,
   vehMode = '',
   layGen = 0,
   railTilted = false,
-  railChanging = false,
+  isChanging = false,
   cssW = 0,
   cssH = 0,
   paintedAt = 0,
@@ -104,14 +102,6 @@ let followHandler: ((v: LiveVehicle) => void) | null = null,
 let drawnAny = false,
   boardingPointsReady = false,
   mapDrewAt: CSSNumberish | null = null;
-let solid: { layer: typeof import('./model-layer.ts'); tunnels: Tunnels } | null = null;
-let drove: {
-    at: number;
-    placed: Placed<LiveVehicle>[];
-    heights: [number, number][][];
-    away: Map<string, Looked>;
-  } | null = null,
-  zero: LngLat | null = null;
 let tramStops: Map<string, { uic: string; ref: string }> | undefined;
 try {
   if (typeof __LINES_WORKER__ === 'string' && window.Worker)
@@ -179,7 +169,6 @@ const railLay = new RailLay<LiveVehicle>({
   set: (list) => {
     vehList = list;
     paintLoop();
-    if (isSolid()) map.triggerRepaint();
   },
   now: () => performance.now(),
   later: (ms, fn) => void setTimeout(fn, ms),
@@ -430,22 +419,17 @@ function loopFrame(t: number) {
   vehRaf = vehList.length || drawnAny ? requestAnimationFrame(loopFrame) : 0;
   if (!vehRaf || mapFrame._frameRequest != null || (mapDrewAt != null && mapDrewAt === frameTime())) return;
   if (look13 && isCovered(document.documentElement.dataset)) return; // (it goes on with the first frame in which the map is seen again)
-  if (isSolid()) return driveOn(t);
   const pxPerS = fastest / metresPerPixel(map.getCenter().lat, map.getZoom());
   if (
-    repaintDue(t - paintedAt, { free: !!focusKey || map.isMoving(), pxPerS, tilted: map.getPitch() > TILTED }) &&
+    repaintDue(t - paintedAt, {
+      free: !!focusKey || isChanging || map.isMoving(),
+      pxPerS,
+      tilted: map.getPitch() > TILTED,
+    }) &&
     ((paintedAt = t) || true)
   )
     paint();
 }
-/** Half a point further, or thirty times a second at most: the map is drawn anew for it. */
-function driveOn(t: number) {
-  const px = (fastest / metresPerPixel(map.getCenter().lat, map.getZoom())) * (map.getPitch() > TILTED ? 2 : 1),
-    soon = !!focusKey || railChanging || !!solid?.tunnels.moving;
-  if (t - paintedAt >= (soon ? 0 : px <= 0 ? 1000 : clamp(500 / px, 1000 / 30, 250)) - 4)
-    (paintedAt = t), map.triggerRepaint();
-}
-const isSolid = () => !!solid?.layer.canDraw() && map.getZoom() >= BODY_MIN_ZOOM;
 function paintWithMap() {
   if (!vehList.length && !drawnAny) return;
   mapDrewAt = frameTime();
@@ -523,31 +507,24 @@ function paint() {
   }
   fleet.isRidden = (k) => k === ownKey() || !!trips?.has(k);
   const v3 = view3D(),
-    terrain = isSolid() && drove ? drove : null,
-    placed = terrain?.placed ?? moved(now, v3),
-    plane = v3 ? map.getCenterElevation() : 0;
+    placed = moved(now, v3),
+    plane = v3 ? map.getCenterElevation() : 0,
+    looked = lookedInto(placed, v3);
+  isChanging = placed.some((P, i) => P.row.change != null || !!looked?.[i]?.isComing);
   drawnAny = true;
   const rows = placed.map((P, n) => {
-    const { k, row, at, make, cars, tunnel, ends } = P;
+    const { k, row, make, cars, tunnel } = P,
+      seen = looked?.[n];
     drawnTrips.add(k);
-    // (on the land the engine knows them; it has neither bridges nor tunnels)
-    const high = (p: LngLat, i: number) => wayHeight(v3!, p, ends?.[i]) - plane,
-      heights =
-        !v3 || !cars
-          ? undefined
-          : terrain
-            ? terrain.heights[n].map((pair) => pair.map((z) => z - plane))
-            : ends && cars.map(([a, b], j) => [high(a, 2 * j), high(b, 2 * j + 1)]);
     return {
       ...row,
       make,
       cars: cars?.map((pair) => pair.map(geographic)),
       seen: undefined,
-      tunnel,
-      heights: heights ?? undefined,
-      z: v3 && !cars && ends ? high(at, 0) : undefined,
-      hidden: terrain?.away.get(k)?.gone,
-      strength: row.strength * (terrain?.away.get(k)?.badge ?? 1),
+      tunnel: seen?.tunnel ?? tunnel,
+      heights: seen?.heights.map((pair) => pair.map((z) => z - plane)),
+      hidden: seen?.gone,
+      strength: row.strength * (seen?.badge ?? 1),
       platform: (focusKey ? focusKey === k : trips?.has(k)) ? platformOfVehicle(P) : undefined,
     };
   });
@@ -562,7 +539,6 @@ function paint() {
       anyZoom,
       strong: matchMedia('(prefers-contrast: more)').matches,
       reduced: isCalm(),
-      terrain: terrain ? 1 : 0,
     }),
   );
   if (!focusKey) return;
@@ -581,77 +557,35 @@ function paint() {
         }
       : null;
 }
-/** Where each of them is in this frame of the map, for the layer that draws it (model-layer.ts); what this canvas draws in the same frame goes by the same places. */
-/** What is seen of a vehicle while one looks at a level of a station: which of its parts are not there at all, how much of its badge is, and whether it is on its way from one level to the other. */
-export type Looked = { gone: boolean[]; badge: number; isComing: boolean };
-/** (levels/vehicles.ts) It changes the vehicle's parts to what is seen of them. */
-let lookInto: ((parts: Coach[], zero: LngLat, key: string, isMarked: boolean) => Looked | null) | null = null;
-export const looksInto = (fn: typeof lookInto) => void (lookInto = fn);
-function drive() {
-  drove = null;
-  if (!solid || !vehList.length || document.hidden) return null;
-  const now = performance.now(),
+/** What is seen of a vehicle while one looks at a level of a station: which of its parts are not there at all, how high the others are and which of them lie in the dark, how much of its badge is
+ *  there, and whether it is on its way from one level to the other. */
+export type Looked = {
+  gone: boolean[];
+  heights: [number, number][];
+  tunnel: boolean[];
+  badge: number;
+  isComing: boolean;
+};
+type Look = {
+  isOpen: () => boolean;
+  into: (parts: StoodCoach[], tunnel: boolean[], zero: LngLat, key: string, isMarked: boolean) => Looked | null;
+};
+/** (levels/vehicles.ts) */
+let look: Look | null = null;
+export const looksInto = (how: Look) => void (look = how);
+/** What is seen of them while a level of a station is open; null: none is. */
+function lookedInto(placed: Placed<LiveVehicle>[], v3: View3D | null) {
+  if (!v3 || !look?.isOpen()) return null;
+  const zero = map.getCenter().toArray() as LngLat,
     zoom = map.getZoom(),
-    v3 = view3D(),
-    { layer, tunnels } = solid,
-    c = map.getCenter().toArray() as LngLat;
-  if (zoom < BODY_MIN_ZOOM || !Number.isFinite(vehNow()) || !size()) return null;
-  const pxPerM = 1 / metresPerPixel(c[1], zoom),
-    dark = currentTheme() === 'dark',
-    placed = moved(now, v3);
-  // (over a landmark's bridge as high as its way, not as our own bridge would have it there)
-  // (and on the ground exactly on the land as it is drawn, or it would sink into it)
-  const land = v3 ? layer.drawnLand() : null;
-  const high = (view: View3D, v: LiveVehicle, p: LngLat, to: LngLat, spot?: TunnelSpot | null) => {
-    if (spot?.bridge) return layer.landmarkDeck(p) ?? wayHeight(view, p, spot);
-    const own = (spot ? null : land?.(mercX(p[0]), mercY(p[1]))) ?? wayHeight(view, p, spot),
-      mode = v.line.mode,
-      rail = RAIL_MODES.has(mode),
-      down = wayDown(p, to, !!spot, { rail, road: !rail || mode === Mode.TRAM });
-    return down ? own + (down.z - own) * down.share : own;
-  };
-  const heights = placed.map((P) =>
-    v3
-      ? (P.cars ?? [[P.at, P.at] as [LngLat, LngLat]]).map(([p, q], j): [number, number] => [
-          high(v3, P.v, p, q, P.ends?.[2 * j]),
-          high(v3, P.v, q, p, P.ends?.[2 * j + 1]),
-        ])
-      : [],
+    high = ({ at, cars, ends }: Placed<LiveVehicle>) =>
+      (cars ?? [[at, at] as [LngLat, LngLat]]).map((pair, i) =>
+        pair.map((p, j) => wayHeight(v3, p, ends?.[2 * i + j])),
+      ) as [number, number][],
+    stood = fleet.coaches(placed, { zero, zoom, scale: 1 / metresPerPixel(zero[1], zoom) }, placed.map(high));
+  return placed.map((P, i) =>
+    P.cars ? look!.into(stood[i], P.tunnel, zero, P.k, P.k === focusKey || P.k === openKey) : null,
   );
-  if (!zero || distKm(zero, c) > 2) zero = c;
-  tunnels.begin(now, new Set(placed.map((P) => P.k)));
-  railChanging = false;
-  const halls = hallsInSight(map, transportSource()),
-    stood = fleet.coaches(placed, { zero, zoom, scale: pxPerM }, v3 ? heights : null),
-    away = new Map<string, Looked>(),
-    coaches = placed.flatMap((P, i) => {
-      const { v, row, make, k } = P,
-        lc = lineColor(v.j),
-        aside = !!focusKey && k !== focusKey;
-      if (row.change != null) railChanging = true;
-      const parts = layer.coachesOf(stood[i], {
-        colour: dark ? lc.dline : lc.bg,
-        there: (aside ? 0.25 : row.stale ? 0.5 : 1) * row.strength,
-        aside,
-        shut: tunnels.of(
-          k,
-          P.cars
-            ? make.road || v.line.mode === Mode.TRAM
-              ? P.tunnel
-              : P.tunnel.map((t, j) => t || isUnder(P.cars![j], halls))
-            : [false],
-        ),
-      });
-      const looked = lookInto?.(parts, zero!, k, k === focusKey || k === openKey);
-      if (looked) {
-        away.set(k, looked);
-        if (looked.isComing) railChanging = true;
-        if (v3) heights[i] = parts.map((c): [number, number] => [c.az, c.bz]);
-      }
-      return parts;
-    });
-  drove = { at: now, placed, heights, away };
-  return { zero, coaches, rise: v3 ? Math.max(0.02, layer.riseAt(map.getPitch())) : 0.02 };
 }
 export const vehicleUnder = (p: Pt) => vehList.length > 0 && vehicleAt(p) != null;
 function vehicleAt(p: Pt) {
@@ -694,17 +628,7 @@ export function start() {
     Object.fromEntries(
       Object.entries(fleet.shown()).map(([k, s]) => [k, [s.seq, s.stands ? 1 : s.f] as [number, number]]),
     );
-  if (look13)
-    when3dWanted(
-      () =>
-        void load(import.meta.url, () => import('./model-layer.ts'))
-          .then((layer) => {
-            solid = { layer, tunnels: new layer.Tunnels() };
-            fleet.makes = (v, at) => layer.fleet()?.make(v.line, at, vehKey(v)) ?? makeOf(v.line);
-            layer.start(drive);
-          })
-          .catch((e: unknown) => console.warn(e)),
-    );
+  fleet.makes = (v, at) => (is3dWanted() ? fleetNow() : null)?.make(v.line, at, vehKey(v)) ?? makeOf(v.line);
   platformsReady.then(() => {
     boardingPointsReady = true;
   });

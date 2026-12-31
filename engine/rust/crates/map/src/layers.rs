@@ -50,7 +50,9 @@ pub fn standard() -> Layers {
     vec![
         ("scenery", Box::<crate::houses::Houses>::default()),
         ("scenery", Box::<crate::trees::Trees>::default()),
+        ("scenery", Box::<crate::landmarks::Landmarks>::default()),
         ("stations", Box::<crate::stations::Stations>::default()),
+        ("levels", Box::<crate::levels::Levels>::default()),
         ("transit", Box::<crate::transit::Transit>::default()),
         ("vehicles", Box::<crate::vehicles::Vehicles>::default()),
         ("follow", Box::<crate::vehicles::Vehicles>::default()),
@@ -74,6 +76,8 @@ pub(crate) struct Scene {
     pub taken: Vec<[f64; 4]>,
     /// Those of them that are names of layers.
     pub names: Vec<[f64; 4]>,
+    /// Stops that have signs of their own on what is open.
+    pub hidden: Vec<String>,
     /// A journey is looked at as a whole: the map leaves out its names and what is no help on the way.
     pub quiet: bool,
 }
@@ -134,6 +138,11 @@ impl Frame<'_> {
     /// The names of the layers before this one in `standard`, in this frame: left, top, right, bottom.
     pub fn names(&self) -> &[[f64; 4]] {
         &self.scene.names
+    }
+
+    /// The layers after this one show nothing of these stops in this frame (UIC): they have signs of their own.
+    pub fn hide_stops(&mut self, stops: &[String]) {
+        self.scene.hidden.extend_from_slice(stops);
     }
 
     /// Whether a house of the map stands at a place; a roof on pillars, as over platforms, is none. `None`: not known yet.

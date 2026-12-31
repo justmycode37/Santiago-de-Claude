@@ -1,4 +1,5 @@
 use super::*;
+use crate::houses::tests::{Town, STYLE};
 use serde_json::{json, Value};
 
 mod golden;
@@ -294,4 +295,29 @@ fn a_badge_stands_out_from_the_map() {
     for live in [true, false] {
         assert!(kante_line::contrast(rim(0xffcc00, 0x14161a, live, true), 0xffffff) >= 3.);
     }
+}
+
+/// Over a bridge in Zug and on the street under it, and in the tunnel between two stations of Zürich.
+#[test]
+fn it_stands_on_the_deck_the_street_or_the_floor_of_the_tunnel() {
+    let bridge = mercator(8.51651, 47.17995);
+    let Some(mut town) = Town::over(bridge, 418, STYLE, |_| None) else { return };
+    let mut stands = |middle: DVec2, toward: DVec2, mode: i32| {
+        town.map.camera.middle = middle;
+        town.rest();
+        let to = toward.normalize() * DVec2::new(1., -1.) * 10. / (40_075_017. * lon_lat(middle)[1].to_radians().cos());
+        let place = |p: DVec2| [lon_lat(p)[1], lon_lat(p)[0]];
+        let row = json!({"id":"a","at":place(middle),"colors":[1,2,3,4],"mode":mode,"live":true,"label":"1","headsign":"",
+            "make":{"parts":[20.],"gap":0.5,"width":2.9,"cabs":2,"doors":[]},"cars":[[place(middle - to), place(middle + to)]]});
+        let mut all = Vehicles::default();
+        all.update(&json!({"rows":[row]}).to_string());
+        let eye = Eye::new(&town.map.camera, Some(&town.map.land));
+        all.settle(&eye, 0.);
+        all.laid[0].coaches[0].rear[2] + eye.plane()
+    };
+    let east = DVec2::new(0.97, -0.24);
+    assert!((stands(bridge, east.perp(), 1) - 424.5).abs() < 0.5);
+    assert!((stands(bridge, east, 3) - 418.).abs() < 0.5);
+    let deep = stands(mercator(8.54709, 47.30319), DVec2::new(-0.8, 0.6), 1);
+    assert!((400. ..413.).contains(&deep), "{deep}");
 }

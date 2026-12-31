@@ -1,5 +1,5 @@
-// How often the map is drawn for the vehicles alone while their 3D layer draws them (apps/web/src/app/live-vehicles.ts): the page's frames, the map's
-// own with every layer's `prerender` before its `render` event, and the shared fleet, on a clock of the test's own.
+// How often the map's engine is told where the vehicles are while the camera stands still (apps/web/src/app/live-vehicles.ts): the page's frames, the
+// map's own, and the shared fleet, on a clock of the test's own.
 //   node --experimental-test-module-mocks apps/web/tests/test_vehicle_frames.mts
 import { Mode, coord } from '../src/kante-api.ts';
 import { assert, eq, fakeModule, fakePkg, finish, group, loadMod, noOwnVehicle } from './test-util.mts';
@@ -9,12 +9,10 @@ withRules();
 const T0 = Date.parse('2026-12-17T10:00:00Z'),
   BEAT = 1000 / 60;
 let ms = 0,
-  repaints = 0,
-  drive: () => { coaches: unknown[] } | null = () => null;
+  repaints = 0;
 const frames = new Map<number, (t: number) => void>(),
   on = new Map<string, (() => void)[]>(),
-  drawn: { rows?: { id: string; at: [number, number] }[]; terrain?: number }[] = [],
-  look = { zoom: 16, solid: true };
+  drawn: { rows?: { id: string; at: [number, number] }[] }[] = [];
 let asked = 0;
 const nextFrame = (fn: (t: number) => void) => (frames.set(++asked, fn), asked);
 Date.now = () => T0 + ms;
@@ -40,19 +38,18 @@ Object.assign(globalThis, {
     body: { classList: { contains: () => false } },
   },
 });
-/** As MapLibre: the next frame draws once, however often it was asked to. Every layer's `prerender` comes first, then the layers, then `render`. */
+/** As MapLibre: the next frame draws once, however often it was asked to. */
 const map = {
   _frameRequest: null as number | null,
   triggerRepaint() {
     this._frameRequest ??= nextFrame(() => {
       this._frameRequest = null;
       repaints++;
-      if (look.solid) assert(drive(), 'the layer has vehicles');
       on.get('render')?.forEach((fn) => fn());
     });
   },
   on: (type: string, fn: () => void) => void on.set(type, [...(on.get(type) ?? []), fn]),
-  getZoom: () => look.zoom,
+  getZoom: () => 16,
   getPitch: () => 0,
   isMoving: () => false,
   getCenter: () => ({ lat: 47, lng: 8, toArray: () => [8, 47] }),
@@ -93,7 +90,6 @@ fakePkg('maplibre-gl', {
 fakeModule('map.ts', {
   engine: { update: (_channel: string, json: string) => void drawn.push(JSON.parse(json)), hit: () => null },
   map,
-  transportSource: () => null,
 });
 fakeModule('platforms.ts', {
   PLATFORMS: new Map(),
@@ -109,24 +105,12 @@ fakeModule('vehicle-3d.ts', {
   TILTED: 3,
   groundAt: () => 0,
   view3D: () => null,
-  wayDown: () => null,
   wayHeight: () => 0,
 });
-fakeModule('map13-pace.ts', { isCovered: () => false, when3dWanted: (fn: () => void) => fn() });
-fakeModule('halls.ts', { hallsInSight: () => [], isUnder: () => false });
-fakeModule('model-layer.ts', {
-  canDraw: () => look.solid,
-  start: (fn: typeof drive) => void (drive = fn),
-  fleet: () => null,
-  coachesOf: () => [{}],
-  drawnLand: () => null,
-  landmarkDeck: () => null,
-  riseAt: () => 0,
-  Tunnels: class {
-    moving = false;
-    begin = nothing;
-    of = () => [0];
-  },
+fakeModule('map13-pace.ts', {
+  is3dWanted: () => false,
+  isCovered: () => false,
+  when3dWanted: (fn: () => void) => fn(),
 });
 fakeModule('../shell/look.ts', { lookIs13: () => true });
 fakeModule('../layers.ts', { LAYERS: new Proxy({}, { get: () => nothing }), popupLayer: nothing });
@@ -160,7 +144,6 @@ function run(seconds: number, id = 'goes') {
   return {
     repaints: (repaints - had) / seconds,
     places: new Set(pictures.map((p) => p.rows?.find((r) => r.id.startsWith(id))?.at.join())).size / seconds,
-    terrain: pictures.at(-1)?.terrain,
   };
 }
 async function told() {
@@ -169,36 +152,17 @@ async function told() {
   await settle(6);
 }
 
-group('Vehicles in 3D while the camera stands still');
+group('Vehicles while the camera stands still');
 await testAsync(
-  'a train that drives is drawn as often as it moves by half a point, and not once a second',
+  'a train that drives is told as often as it moves by half a point, and the map is asked for nothing',
   async () => {
     live.start();
     await settle(6);
     await told();
     run(1);
     const got = run(5);
-    eq(got.terrain, 1, "the layer's own bodies");
-    // (it goes 20 points a second: every third frame, as the map draws in the one after it was asked)
-    assert(got.repaints >= 18 && got.repaints <= 31, `the map ${got.repaints} times a second`);
-    assert(got.places >= 18, `the train at ${got.places} places a second`);
+    assert(got.places >= 15 && got.repaints === 0, JSON.stringify(got));
   },
 );
-await testAsync('one that stands needs no more than a picture a second', async () => {
-  answer = [train('stands', 47.001, 0)];
-  await told();
-  run(2, 'stands');
-  const got = run(5, 'stands');
-  assert(got.repaints >= 0.8 && got.repaints <= 1.4, `${got.repaints} a second`);
-});
-await testAsync('without the layer the engine is told as often, and the map is asked for nothing', async () => {
-  answer = [train('goes', 47, 2)];
-  look.solid = false;
-  await told();
-  run(1);
-  const got = run(5);
-  eq(got.terrain, 0);
-  assert(got.places >= 15 && got.repaints === 0, JSON.stringify(got));
-});
 live.vehStop();
 finish('vehicle_frames');

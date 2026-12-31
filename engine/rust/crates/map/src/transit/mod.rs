@@ -8,7 +8,7 @@ use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
 mod caption;
-mod paint;
+pub(crate) mod paint;
 mod rails;
 mod route;
 mod stops;
@@ -313,7 +313,9 @@ impl Transit {
         if let Some(at) = self.route.start().filter(|&at| !own(at) && self.endpoints.iter().all(|p| p.id != "start")) {
             scene.marks.extend(v.point(at).map(|p| Mark::new(p, Icon::Pin(true), 0)));
         }
-        stops::show(&v, &self.stops, &self.filter, &self.words, !self.route.is_empty(), &mut scene);
+        let of_others = std::mem::take(&mut pen.scene.hidden);
+        stops::show(&v, &self.stops, (&self.filter, &of_others), &self.words, !self.route.is_empty(), &mut scene);
+        pen.scene.hidden = of_others;
         let mut animating = false;
         let mut chosen = None;
         for (kind, pins) in
