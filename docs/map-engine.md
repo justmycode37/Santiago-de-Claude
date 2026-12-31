@@ -2,7 +2,7 @@
 
 One engine in Rust draws the map of all three apps: [`engine/rust/crates/map`](../engine/rust/crates/map/src/lib.rs). It owns every pixel. A platform gives it a surface, fingers, files and the time, and draws nothing of the map itself.
 
-**State.** The engine draws the ground, its land, its aerial pictures and its names in all three apps, and moves the map. What is not in Rust yet (houses, bridges, stations, the iPhone's world) is still drawn by MapLibre's custom layers, from the engine's camera and without a ground of their own: [what is left](#what-is-left). On the web and iOS they are on a clear surface over the engine's; on Android the engine's pictures are laid into MapLibre's frame ([why](#in-maplibres-frame)).
+**State.** The engine draws the ground, its land, its aerial pictures and its names in all three apps, and moves the map. On the iPhone it draws all else too. What the web and Android do not have from it yet is still drawn by MapLibre's custom layers, from the engine's camera and without a ground of their own: [what is left](#what-is-left). On the web they are on a clear surface over the engine's; on Android the engine's pictures are laid into MapLibre's frame ([why](#in-maplibres-frame)).
 
 ## Rules
 
@@ -118,7 +118,6 @@ These channels are the engine's own:
 | `viewport` | `[[left, top, right, bottom], turns]`: what covers the map at its edges, and whether two fingers turn it |
 | `obstacles` | `[[lon, lat, left, top, right, bottom], …]`: where the host writes something itself |
 | `land` | whether the tilted map has heights |
-| `bridges` | the host draws the bridges in 3D over the engine's ground: their flat lines go. Only the web does |
 | `shapes.<set>` | lines, areas and dots on the ground ([below](#shapes)) |
 | `overlay` | pictures over the ground ([below](#shapes)) |
 | `hill` | the first metres of a walk (`points` and `bounds` of the shared rule [`slope`](../engine/rust/crates/rules/src/slope.rs)), or `null`. Nothing is drawn: `hit` tells their heights and the streets round them, as that rule takes them, once both are there |
@@ -395,7 +394,7 @@ The iPhone's map is this engine alone. MapLibre is still in the two others for t
 
 | | |
 | --- | --- |
-| Web | Bridges, what is dug into the ground, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
+| Web | What is dug into the ground, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
 | Android | The surface on the screen, the layers between the engine's ground and its signs, and the taps on them. Its terrain viewer is a renderer of its own |
 
 1. By [this plan](map-3d-plan.md): on Android and the web what is left of their own drawing. With the last of it MapLibre goes.

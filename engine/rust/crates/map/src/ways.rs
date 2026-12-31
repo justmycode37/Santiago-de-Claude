@@ -5,10 +5,11 @@ use crate::camera::{lon_lat, TileId};
 use crate::land::Eye;
 use glam::DVec2;
 use kante_scenery::cable::{self, Hung, Lanes};
+use kante_scenery::landmark::List;
 use kante_tunnel::{Net, Portal, Track};
 use kante_works::shore::Shores;
 use kante_works::{bridge, tunnel, Goes, Rect};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 
@@ -21,6 +22,14 @@ pub(crate) struct Works {
     /// Quays and retaining walls.
     pub shores: Shores,
     cables: cable::Index,
+    /// The openings of covered bridges.
+    pub mouths: bridge::Mouths,
+    /// Of the bridges and covered bridges that a landmark stands for: their whole numbers (`kante_house::tile::key`) by how
+    /// `kante_works` knows them; and where the decks of their models end.
+    pub modelled: FxHashMap<u32, u64>,
+    pub ends: FxHashMap<(u32, usize), bridge::ModelEnd>,
+    /// Where the land is lower than the map has it, for a landmark (`dug::Ask`).
+    pub lowered: Vec<(f64, Vec<DVec2>)>,
 }
 /// The country's are read in tiles of this zoom, some 27 km wide: the way through all of them is long for a phone.
 const REGION: u8 = 10;
@@ -28,8 +37,15 @@ const REGION: u8 = 10;
 const ROOM: f64 = 400.;
 /// How many are kept.
 const KEPT: usize = 8;
-const FILES: [&str; 5] =
-    ["app:map/bridges.bin", "app:map/tunnels.bin", "app:map/shores.bin", "app:map/walls.bin", "app:map/cableways.bin"];
+const FILES: [&str; 7] = [
+    "app:map/bridges.bin",
+    "app:map/tunnels.bin",
+    "app:map/shores.bin",
+    "app:map/walls.bin",
+    "app:map/cableways.bin",
+    "app:map/bridge-mouths.txt",
+    "app:landmarks/landmarks.json",
+];
 /// Metres a cabin's way on the map may be beside its rope.
 const BESIDE: f64 = 40.;
 /// Metres behind a tunnel's mouth that are drawn as they are (`kante_works::tunnel`).
@@ -58,8 +74,24 @@ pub(crate) fn hangs(zoom: f64, is_slim: bool) -> f64 {
 
 /// It runs where the tiles are built.
 pub(crate) fn read(id: TileId, files: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
-    let [Some(bridges), tunnels, quays, walls, cables] = files else { return None };
-    let bridges = bridge::Index::new(bridge::File::read(bridges)?).region([id.z.into(), id.x, id.y], ROOM);
+    let [Some(bridges), tunnels, quays, walls, cables, mouths, landmarks] = files else { return None };
+    let landmarks = landmarks.as_deref().unwrap_or_default();
+    let stood_for = List::read(landmarks).map(|l| l.landmarks).unwrap_or_default();
+    let keys = stood_for.iter().flat_map(|l| &l.replaces).map(|id| kante_house::tile::key(id));
+    let lowered = stood_for.iter().flat_map(|l| &l.ground).map(|g| (g.max, g.polygon.clone()));
+    let lowered = lowered.filter(|(_, r)| r.first().is_some_and(|p| TileId::at(kante_works::mercator(*p), id.z) == id));
+    let lowered: Vec<_> = lowered.collect();
+    let mut modelled: FxHashMap<u32, u64> = keys.map(|k| ((k >> 16) as u32, k)).collect();
+    let mut bridges = bridge::Index::new(bridge::File::read(bridges)?);
+    bridges.unchain(&modelled.keys().copied().collect());
+    let bridges = bridges.region([id.z.into(), id.x, id.y], ROOM);
+    let mut mouths = bridge::Mouths::read(&mouths.as_deref().map(String::from_utf8_lossy).unwrap_or_default());
+    mouths.0.retain(|square, _| bridges.cells.contains_key(square));
+    let here: FxHashSet<u32> = bridges.file.pieces.iter().map(|p| p.id).collect();
+    let houses: FxHashSet<u32> = mouths.0.values().flatten().map(|m| m.house).collect();
+    modelled.retain(|id, _| here.contains(id) || houses.contains(id));
+    let mut ends = bridge::ModelEnd::read(landmarks);
+    ends.retain(|(id, _), _| here.contains(id));
     let (corner, side) = id.square();
     let middle = corner + side / 2.;
     let tunnels = tunnel::Index::new(tunnels.as_deref().and_then(tunnel::File::read).unwrap_or_default());
@@ -73,7 +105,7 @@ pub(crate) fn read(id: TileId, files: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
     let cables = cables.as_deref().and_then(cable::File::read).unwrap_or_default();
     let part = Rect { low: corner, high: corner + side }.wider(ROOM * kante_works::metre(middle.y));
     let cables = cable::Index::new(&cables).within(&part);
-    bincode::serialize(&Works { bridges, tunnels, floors, shores, cables }).ok()
+    bincode::serialize(&Works { bridges, tunnels, floors, shores, cables, mouths, modelled, ends, lowered }).ok()
 }
 
 impl Ways {

@@ -5,7 +5,8 @@ use crate::ground::{self, Ground};
 use crate::shore::Shores;
 use crate::tunnel::{self, mesh::Tunnels};
 use crate::{packed, Frame, UP};
-use glam::{DVec2, DVec3, Vec3, Vec3Swizzles as _};
+use glam::{DVec2, DVec3, IVec2, Vec3, Vec3Swizzles as _};
+use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
@@ -75,7 +76,7 @@ pub struct Dug {
     pub holes: Vec<Vec<[f32; 2]>>,
 }
 
-/// The heights of the map's land in a square and round it: so many each way, from a corner in the north-west. Between them all is
+/// The heights of the map's land in a square and round it: so many to the east, from a corner in the north-west. Between them all is
 /// even, as the map has it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Heights {
@@ -88,19 +89,47 @@ pub struct Heights {
 impl Heights {
     /// Those of a map whose land has so many in the whole world's width, each the height in its middle.
     pub fn new(square: [u32; 3], all: f64, land: impl Fn(DVec2) -> f64) -> Self {
-        const MORE: f64 = 4.;
-        let r = crate::Rect::of(square);
-        let step = 1. / all;
-        let first = (r.low * all).floor() - MORE;
-        let across = ((r.high.x * all).ceil() - first.x + MORE) as usize;
-        let at = (first + 0.5) * step;
-        let one = |i: usize| land(at + DVec2::new((i % across) as f64, (i / across) as f64) * step) as f32;
-        Self { at, step, across, metres: (0..across * across).map(one).collect() }
+        let mut out = Self::empty(crate::Rect::of(square).wider(4. / all), all);
+        for (i, z) in out.metres.iter_mut().enumerate() {
+            *z = land(out.at + DVec2::new((i % out.across) as f64, (i / out.across) as f64) * out.step) as f32;
+        }
+        out
+    }
+    /// The same of a part of Mercator's square, and only `near` something: in squares of so many heights to each side.
+    pub fn near(
+        rect: crate::Rect,
+        all: f64,
+        near: (i32, &FxHashSet<IVec2>),
+        land: impl Fn(DVec2) -> Option<f64>,
+    ) -> Self {
+        let mut out = Self::empty(rect, all);
+        let first = (out.at * all).floor().as_ivec2();
+        let size = IVec2::new(out.across as i32, (out.metres.len() / out.across) as i32);
+        for part in near.1 {
+            let low = (*part * near.0 - first).max(IVec2::ZERO);
+            let high = ((*part + 1) * near.0 - first).min(size);
+            for (y, x) in (low.y..high.y).flat_map(|y| (low.x..high.x).map(move |x| (y, x))) {
+                let p = out.at + DVec2::new(x.into(), y.into()) * out.step;
+                out.metres[(y * size.x + x) as usize] = land(p).map_or(f32::NAN, |z| z as f32);
+            }
+        }
+        out
+    }
+    fn empty(rect: crate::Rect, all: f64) -> Self {
+        let (first, last) = ((rect.low * all).floor(), (rect.high * all).ceil());
+        // (no bridge is that long, however damaged the file)
+        let size = (last - first).max(DVec2::splat(2.)).min(DVec2::splat(4096.));
+        let [across, down] = size.to_array().map(|n| n as usize);
+        Self { at: (first + 0.5) / all, step: 1. / all, across, metres: vec![f32::NAN; across * down] }
+    }
+    /// The height at a place, if it is known.
+    pub fn known(&self, m: DVec2) -> Option<f64> {
+        Some(self.height(m)).filter(|z| z.is_finite())
     }
     pub fn height(&self, m: DVec2) -> f64 {
-        let most = self.across as f64 - 1.;
-        let p = ((m - self.at) / self.step).clamp(DVec2::ZERO, DVec2::splat(most));
-        let (x, y) = ((p.x as usize).min(self.across - 2), (p.y as usize).min(self.across - 2));
+        let size = [self.across, self.metres.len() / self.across].map(|n| n - 1);
+        let p = ((m - self.at) / self.step).clamp(DVec2::ZERO, DVec2::from(size.map(|n| n as f64)));
+        let (x, y) = ((p.x as usize).min(size[0] - 1), (p.y as usize).min(size[1] - 1));
         let (fx, fy) = (p.x - x as f64, p.y - y as f64);
         let h = |x: usize, y: usize| f64::from(self.metres[y * self.across + x]);
         (h(x, y) * (1. - fx) + h(x + 1, y) * fx) * (1. - fy) + (h(x, y + 1) * (1. - fx) + h(x + 1, y + 1) * fx) * fy
@@ -113,6 +142,8 @@ pub struct Ask {
     pub square: [u32; 3],
     pub tunnels: tunnel::Index,
     pub shores: Shores,
+    /// Where the land is no higher than so many metres above the sea: in a ring of longitudes and latitudes.
+    pub lowered: Vec<(f64, Vec<DVec2>)>,
     pub land: Heights,
 }
 

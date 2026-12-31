@@ -60,6 +60,28 @@ fn a_mesh_survives_the_way_between_threads() {
     assert!(back.vertices == m.vertices && back.indices == m.indices && back.runs == m.runs && back.step == m.step);
 }
 
+/// Drawn block by block it is the same: no triangle is missing, and each is in the box of its block.
+#[test]
+fn blocks_are_all_of_a_mesh() {
+    let m = mesh([8579, 5736], false, &|_| Some(400.));
+    assert!(m.blocks.len() == m.runs.len() && m.blocks[0].len() > 8, "{}", m.blocks[0].len());
+    for (run, blocks) in m.runs.iter().zip(&m.blocks) {
+        for (layer, part) in run.iter().take(2).enumerate() {
+            let mut parts: Vec<_> = blocks.iter().map(|b| b.parts[layer].clone()).filter(|p| !p.is_empty()).collect();
+            parts.sort_by_key(|p| p.start);
+            assert!(parts.windows(2).all(|w| w[0].end == w[1].start));
+            assert_eq!(parts.iter().map(|p| p.len()).sum::<usize>(), part.len());
+            for b in blocks {
+                for i in &m.indices[b.parts[layer].start as usize..b.parts[layer].end as usize] {
+                    let p = m.vertices[*i as usize].at.map(|v| v as f32 * m.step as f32);
+                    let p = glam::Vec3::from(p) + glam::Vec3::Z * m.base as f32;
+                    assert!((p - p.clamp(b.low, b.high)).length() < 0.1);
+                }
+            }
+        }
+    }
+}
+
 /// In all of Switzerland no joint takes away what lies under the middle of a deck: every half metre of the first and last 40 m of
 /// each deck of a road that is joined there, and of a slip road all along its lane beside the carriageway. It is so but at the same
 /// few crossings of many roads as on the iPhone.

@@ -156,10 +156,8 @@ pub struct Map {
     looks: FxHashMap<Look, u16>,
     look_list: Vec<Look>,
     rows: Vec<Row>,
-    /// What the table was written for: the zoom, how many looks, whether bridges, cableways and the land stand in 3D, and whether it is quiet.
-    written: Option<(f64, usize, [bool; 3], bool)>,
-    /// The host draws the bridges in 3D.
-    bridges: bool,
+    /// What the table was written for: the zoom, how many looks, whether cableways and the land stand in 3D, and whether it is quiet.
+    written: Option<(f64, usize, [bool; 2], bool)>,
     letters: Letters,
     sprite: Sprite,
     sprite_files: [Option<Vec<u8>>; 2],
@@ -262,7 +260,6 @@ impl Map {
             look_list: vec![],
             rows: vec![],
             written: None,
-            bridges: false,
             letters: Letters::new(),
             sprite: Sprite::default(),
             sprite_files: [None, None],
@@ -310,11 +307,6 @@ impl Map {
         if channel == "land" {
             let Ok(on) = serde_json::from_str(json) else { return false };
             self.has_land = on;
-            return true;
-        }
-        if channel == "bridges" {
-            let Ok(on) = serde_json::from_str(json) else { return false };
-            self.bridges = on;
             return true;
         }
         if let Some(set) = channel.strip_prefix("shapes.") {
@@ -980,7 +972,7 @@ impl Map {
         moves |= self.signs(&eye, &shown);
         self.land = land;
 
-        let stood = [self.bridges && is_on_land, self.gpu.stage.has_ropes, is_on_land];
+        let stood = [self.gpu.stage.has_ropes, is_on_land];
         let written = Some((camera.zoom, self.look_list.len(), stood, quiet));
         if self.written != written {
             self.written = written;
@@ -1071,6 +1063,7 @@ impl Map {
                     points: (t.square().1 * world / f64::from(EXTENT)) as f32,
                     ratio: ratio as f32,
                     middle: 1.,
+                    bridged: f32::from(u8::from(self.gpu.stage.bridged.contains(c))),
                     ..Default::default()
                 };
                 let covered = self.overlay.as_ref().map(|o| o.parts(&[*c], camera.zoom)).unwrap_or_default();
@@ -1186,7 +1179,13 @@ impl Map {
             let mut holds = FxHasher::default();
             ground_of(&self.tiles, *c, deepest).hash(&mut holds);
             selected(&self.photos, &quarters).hash(&mut holds);
-            (stands.ok(), self.sprite.is_here, self.bridges, self.gpu.stage.has_ropes, self.scene.quiet)
+            (
+                stands.ok(),
+                self.sprite.is_here,
+                self.gpu.stage.bridged.contains(c),
+                self.gpu.stage.has_ropes,
+                self.scene.quiet,
+            )
                 .hash(&mut holds);
             let mut holed = false;
             let (low, side) = c.square();

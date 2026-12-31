@@ -27,6 +27,8 @@ struct Tile
     /// Pixels a point, and the distance from the eye to the middle as `w` of the clip space has it.
     float ratio;
     float middle;
+    /// 1: all bridges stand on the land there.
+    float bridged;
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> frame;
@@ -96,7 +98,7 @@ GroundPixel groundVertex(GroundVertex v)
     o.pattern = look.pattern;
     o.position = mul(tile.clip, float4(place, 0, 1));
     // What is not seen takes no pixels.
-    if (look.colour.a <= 0 || (isLine && look.width <= 0)) o.position = float4(2, 2, 2, 1);
+    if (look.colour.a <= 0 || (isLine && look.width <= 0) || (look.patterned < 0 && tile.bridged > 0)) o.position = float4(2, 2, 2, 1);
     return o;
 }
 
