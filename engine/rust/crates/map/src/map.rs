@@ -828,24 +828,6 @@ impl Map {
         moves
     }
 
-    /// How far away what stands on the land is, for what a page still draws of its own over it: the nearest there can be as
-    /// a share of it, in three colours. It comes before `draw`. - Returns: whether `to` is drawn on, and then whether there
-    /// is anything; `None`: it is all as it was told last.
-    #[cfg(any(test, target_arch = "wasm32"))]
-    pub fn new_distances(&mut self, pixels: [u32; 2]) -> Option<bool> {
-        self.gpu.stage.news(pixels)
-    }
-    #[cfg(any(test, target_arch = "wasm32"))]
-    pub fn draw_distances(&mut self, to: &wgpu::TextureView, pixels: [u32; 2]) {
-        let layers = &self.layers;
-        self.gpu.stage.distances(to, pixels, |pass| {
-            layers.iter().for_each(|(_, l)| {
-                l.solid(pass);
-                l.moving(pass);
-            })
-        });
-    }
-
     /// Keeps the camera's plane at the ground under its middle. - Returns: whether it is still on its way there.
     fn follow_land(&mut self, now: f64) -> bool {
         if !self.is_on_land() {

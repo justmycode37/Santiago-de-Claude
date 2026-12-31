@@ -13,8 +13,6 @@ export type RoadsAsk =
 export type RoadsAnswer =
   { type: 'roadTile'; tile: Tile; there: boolean } | { type: 'laidRoads'; rows: wire.Match[] | null };
 type Fetch = (address: string) => Promise<Response>;
-/** Another who reads the tiles as well: the tracks that trains are in tunnels on. */
-type AlsoReads = (tile: Tile, file: Uint8Array) => void;
 
 /** One that may not be loaded, as it would tell where somebody is, is there if the map has it. */
 const fetchTile = async ({ address, local }: wire.Wanted, get: Fetch) => {
@@ -26,10 +24,9 @@ const fetchTile = async ({ address, local }: wire.Wanted, get: Fetch) => {
 /** The part of the worker, or of a page without one. */
 export class RoadDesk {
   private readonly post: (m: RoadsAnswer) => void;
-  private readonly also: AlsoReads;
   private readonly get: Fetch;
-  constructor(post: (m: RoadsAnswer) => void, also: AlsoReads = () => {}, get: Fetch = (address) => fetch(address)) {
-    [this.post, this.also, this.get] = [post, also, get];
+  constructor(post: (m: RoadsAnswer) => void, get: Fetch = (address) => fetch(address)) {
+    [this.post, this.get] = [post, get];
   }
   /** `ask`: none if the rules could not be loaded. */
   take(m: RoadsAsk, ask: Rules | null) {
@@ -46,7 +43,6 @@ export class RoadDesk {
     try {
       const file = await fetchTile(wanted, this.get);
       there = canRead && roadFile(tile, file);
-      this.also(tile, file);
     } catch {}
     this.post({ type: 'roadTile', tile, there });
   }
@@ -64,17 +60,15 @@ type Host = {
   view(): RoadView | null;
   /** Some buses go on another line. */
   laid(): void;
-  /** These are held no more. */
-  dropped?(tiles: Tile[]): void;
 };
 /** The part of the page. */
 export class RoadsAhead {
   private laying: number | null = null;
   readonly desk: RoadDesk;
   private readonly host: Host;
-  constructor(host: Host, also?: AlsoReads, get?: Fetch) {
+  constructor(host: Host, get?: Fetch) {
     this.host = host;
-    this.desk = new RoadDesk((m) => this.answer(m), also, get);
+    this.desk = new RoadDesk((m) => this.answer(m), get);
   }
   private send(m: RoadsAsk) {
     // (a page without a worker does not lay all of them in one go)
@@ -86,7 +80,7 @@ export class RoadsAhead {
       v = ask && this.host.view();
     if (!v) return;
     const { box, at, ...rest } = v,
-      // (the map loads them itself, and trains need all of them for their tunnels)
+      // (the map loads the same files: all in view cost nothing)
       view = {
         ...rest,
         loads: true,
@@ -96,7 +90,6 @@ export class RoadsAhead {
         clock: this.host.now(),
       },
       tiles = wire.tiles(ask, view);
-    if (tiles.drop.length) this.host.dropped?.(tiles.drop);
     if (tiles.ask.length || tiles.drop.length) this.send({ type: 'roadTiles', rules: this.host.rulesUrl(), tiles });
   }
   /** Ways wait to be laid (`lay` of a picture). */

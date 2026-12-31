@@ -15,9 +15,3 @@ float4 landFragment(Pixel p) : SV_Target
     if (ASKS && (colour.a < 0.5 || isOut(p))) discard;
     return float4(lerp(colour.rgb, light.ground.rgb, light.open.w), 1);
 }
-
-[shader("fragment")]
-float4 landDistance(Pixel p) : SV_Target
-{
-    return distance(p);
-}

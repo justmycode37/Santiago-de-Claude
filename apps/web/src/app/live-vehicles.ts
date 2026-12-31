@@ -33,7 +33,6 @@ import {
   type LaidHopWay,
   type LaidOnward,
 } from '../live.ts';
-import { DrawnLines, railBridges, RAIL_CLASSES, tileLines } from '../live-lines.ts';
 import { VehicleFleet, coverBox, lengthOf, makeOf, repaintDue, type Placed } from '../live.ts';
 import { RoadsAhead } from '../roads.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
@@ -41,7 +40,6 @@ import { RAIL_MODES, RailLay } from './rail-lay.ts';
 import { RAIL_TILE_Z } from '../rail-tracks.ts';
 import { SETTINGS } from '../settings.ts';
 import { onThemeChange } from '../theme.ts';
-import { BRIDGE_ZOOM, TILTED, view3D, wayHeight, type View3D } from './vehicle-3d.ts';
 import { popupLayer } from '../layers.ts';
 import { engineNow as vehNow, nowMs } from '../now.ts';
 import { lookIs13 } from '../shell/look.ts';
@@ -64,16 +62,17 @@ export interface LiveVehicle extends Omit<Vehicle, 'way' | 'behind' | 'onward'> 
 }
 type Pt = { x: number; y: number };
 type VehFocusSample = { key: string; ll: LngLat; at: number; v: LiveVehicle; drawn: boolean; old: number };
-type Tunnelled = { cum: number[]; tunnel: Uint8Array; complete: boolean };
 declare const __LINES_WORKER__: string | undefined;
 declare const __RAILS_DIR__: string | undefined;
 const VEH_MIN_ZOOM = 14,
   BODY_MIN_ZOOM = 15,
+  // Trains lie on their own tracks from this zoom and tilt on.
+  TRACK_ZOOM = 14,
+  TILTED = 3,
   VEH_DIM_MS = 45000;
 const NO_LINE: Line = { $typeName: 'kante.v1.Line', name: '', category: '', mode: Mode.UNSPECIFIED, operator: '' };
 const fleet = new VehicleFleet<LiveVehicle>();
-const vehKey = VehicleFleet.key,
-  tunnelled = new Map<string, Tunnelled | 'asked'>();
+const vehKey = VehicleFleet.key;
 const modelLines = new WeakMap<StationModel, Map<string, LngLat[][]>>(),
   askedModels = new Set<string>();
 let vehList: LiveVehicle[] = [],
@@ -84,13 +83,11 @@ let vehReq = 0,
   vehRaf = 0,
   vehAt = 0,
   vehMode = '',
-  layGen = 0,
   railTilted = false,
   isChanging = false,
   paintedAt = 0,
   fastest = 0;
-let rails = new DrawnLines(),
-  lineFilter: { key: string; match: (line: Line) => boolean; box: KanteBbox } | null = null;
+let lineFilter: { key: string; match: (line: Line) => boolean; box: KanteBbox } | null = null;
 let focusKey: string | null = null,
   focusAt: LngLat | null = null,
   focusSample: VehFocusSample | null = null;
@@ -106,51 +103,29 @@ try {
 } catch {
   worker = null;
 }
-function fromWorker(path: string) {
-  const x = tunnelled.get(path);
-  if (x) return x === 'asked' ? ('pending' as const) : x;
-  if (tunnelled.size > 4000) tunnelled.clear();
-  tunnelled.set(path, 'asked') && worker!.postMessage({ type: 'lay', path, gen: layGen } satisfies LinesAsk);
-  return 'pending' as const;
-}
-const setBridges = () =>
-  KANTE_LIVE.setRailBridges(worker ? (_p, path) => fromWorker(path) : (pts) => railBridges(pts, rails));
-setBridges();
-/** The roads that buses are laid on: in the tiles of the map, which also say where trains are on a bridge. */
-const roads = new RoadsAhead(
-  {
-    rules: rulesNow,
-    rulesUrl,
-    now: () => Date.now() / 1000,
-    later: (ms, run) => void setTimeout(run, ms),
-    post: (m) => !!worker && (worker.postMessage(m satisfies LinesAsk), true),
-    view: () =>
-      vehBox && {
-        zoom: map.zoom,
-        tilted: map.pitch > TILTED,
-        box: boundsBox(),
-        at: map.center,
-        dear: isDear(),
-      },
-    laid: () => paintLoop(),
-    dropped: (tiles) => (rails = rails.without(tiles.map((t) => t.join('/')))),
-  },
-  ([x, y], file) => {
-    rails.add(`${x}/${y}`, tileLines(file, 14, x, y, 'transportation', RAIL_CLASSES));
-    linesCame();
-  },
-);
+/** The roads that buses are laid on: in the tiles of the map. */
+const roads = new RoadsAhead({
+  rules: rulesNow,
+  rulesUrl,
+  now: () => Date.now() / 1000,
+  later: (ms, run) => void setTimeout(run, ms),
+  post: (m) => !!worker && (worker.postMessage(m satisfies LinesAsk), true),
+  view: () =>
+    vehBox && {
+      zoom: map.zoom,
+      tilted: map.pitch > TILTED,
+      box: boundsBox(),
+      at: map.center,
+      dear: isDear(),
+    },
+  laid: () => paintLoop(),
+});
 const look13 = lookIs13();
 /** Trains on their own tracks (rail-lay.ts): in the tilted map of the new look only. What it loads goes by the same rule as the lines. */
 const railLay = new RailLay<LiveVehicle>({
   post: (m) => worker?.postMessage(m satisfies LinesAsk),
   on: () =>
-    look13 &&
-    !!worker &&
-    typeof __RAILS_DIR__ === 'string' &&
-    !!vehBox &&
-    map.pitch > TILTED &&
-    map.zoom >= BRIDGE_ZOOM,
+    look13 && !!worker && typeof __RAILS_DIR__ === 'string' && !!vehBox && map.pitch > TILTED && map.zoom >= TRACK_ZOOM,
   tiles: () => {
     const [w, s, e, n] = boundsBox(),
       of = (key: string) => key.split('/').map(Number),
@@ -183,34 +158,16 @@ const ownRails = new OwnRails({
 if (worker)
   Object.assign(worker, {
     onmessage: ({ data: m }: MessageEvent<LinesAnswer>) => {
-      if (m.type === 'roadTile' || m.type === 'laidRoads') {
-        roads.answer(m);
-        if (m.type === 'roadTile' && m.there) linesCame();
-      } else if (m.type !== 'laid') for (const rails of [railLay, ownRails]) rails.answer(m);
-      else if (m.gen !== layGen && !m.complete) tunnelled.get(m.path) === 'asked' && tunnelled.delete(m.path);
-      else
-        tunnelled.set(m.path, {
-          cum: Array.from(m.cum),
-          tunnel: m.tunnel ?? new Uint8Array(m.cum.length),
-          complete: m.complete,
-        });
+      if (m.type === 'roadTile' || m.type === 'laidRoads') roads.answer(m);
+      else for (const rails of [railLay, ownRails]) rails.answer(m);
     },
     onerror: () => {
       worker = null;
-      [
-        () => railLay.reset(),
-        () => ownRails.reset(),
-        () => tunnelled.clear(),
-        setBridges,
-        () => roads.restart(),
-      ].forEach((fn) => fn());
+      railLay.reset();
+      ownRails.reset();
+      roads.restart();
     },
   });
-function linesCame() {
-  layGen++;
-  for (const [k, x] of tunnelled) if (x === 'asked' || !x.complete) tunnelled.delete(k);
-  KANTE_LIVE.linesCame();
-}
 const boundsBox = (): KanteBbox => map.bounds;
 const journeyTrips = () =>
   journey.dest && journey.conn ? new Set(journey.conn.parts.filter(isRide).flatMap((s) => s.legs.map(vehKey))) : null;
@@ -433,9 +390,8 @@ fleet.look = (v) => {
 };
 /** Moves them on, and says how those in view lie. */
 const isCalm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-function moved(at: number, v3: View3D | null) {
+function moved(at: number) {
   const mpp = metresPerPixel(map.center[1], map.zoom);
-  fleet.depths = !!v3;
   const got = fleet.frame(
     vehList,
     vehNow(),
@@ -490,8 +446,7 @@ function paint() {
     return;
   }
   fleet.isRidden = (k) => k === ownKey() || !!trips?.has(k);
-  const v3 = view3D(),
-    placed = moved(now, v3);
+  const placed = moved(now);
   isChanging = placed.some((P) => P.row.change != null);
   drawnAny = true;
   const rows = placed.map((P) => {

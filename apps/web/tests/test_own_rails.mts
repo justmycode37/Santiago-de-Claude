@@ -3,7 +3,7 @@
 //   node --experimental-test-module-mocks apps/web/tests/test_own_rails.mts
 import { spawnSync } from 'node:child_process';
 import { LiveState, Mode, encodePath, type StopCall, type Trip } from '../src/kante-api.ts';
-import { C, SRC_URL, anyProxy, assert, callAt, east, eq, fakeModule, fakePkg, finish, group } from './test-util.mts';
+import { C, SRC_URL, anyProxy, assert, callAt, east, eq, fakeModule, finish, group } from './test-util.mts';
 import { loadMod, nothing, quayAt, settle, test, testAsync, way, withRules } from './test-util.mts';
 
 const OFF = process.env.OWN_OFF === '1';
@@ -34,12 +34,6 @@ Object.assign(globalThis, {
     body: { classList: { contains: () => false } },
   },
 });
-fakePkg('maplibre-gl', {
-  Popup: class {
-    on = nothing;
-    remove = nothing;
-  },
-});
 const [W, S, E, N] = [7.4, 46.9, 7.5, 47];
 fakeModule('map.ts', {
   engine: { update: nothing, hit: () => null },
@@ -68,9 +62,6 @@ fakeModule('platforms.ts', {
   ...{ platformsReady: Promise.resolve(), startPlatforms: nothing },
 });
 fakeModule('sheet.ts', { h: nothing, kBadge: nothing, kBtn: nothing, kSeen: nothing, nameSpan: nothing });
-fakeModule('vehicle-3d.ts', {
-  ...{ BRIDGE_ZOOM: 14, TILTED: 3, groundAt: () => 0, view3D: () => null, wayHeight: () => 0 },
-});
 fakeModule('map13-pace.ts', { is3dWanted: () => false, isCovered: () => false, when3dWanted: nothing });
 fakeModule('../shell/look.ts', { lookIs13: () => true });
 fakeModule('../layers.ts', { LAYERS: anyProxy(), popupLayer: nothing });

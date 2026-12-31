@@ -29,18 +29,6 @@ export const transitHit = ({ x, y }: Point): TransitHit | null =>
 /** What the last frame shows. */
 const allShown = () => JSON.parse(map.hit('transit', -1, -1) ?? '[]') as TransitHit[];
 
-/** Where the rides of the route lie open on the ground, not in a tunnel; null until the engine is there. */
-export function openRides(): LngLat[][] | null {
-  const told = map.hit('transit.rides', 0, 0);
-  if (!told) return null;
-  return (JSON.parse(told) as { lines: number[][] }).lines.map((l) =>
-    Array.from({ length: l.length / 2 }, (_, i): LngLat => [l[2 * i], l[2 * i + 1]]),
-  );
-}
-
-/** Whether the journey is looked at as a whole, so that the map steps back. */
-export const isQuiet = () => map.hit('transit.quiet', 0, 0) === 'true';
-
 /** Whose signs they are goes before the bar of their id (shapes.ts). */
 export const signTaps = new Map<string, (id: string, hit: TransitHit) => void>();
 /** What a tap opens, told by whoever sent the record. */

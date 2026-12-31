@@ -5,7 +5,6 @@ import { mk } from '../dom.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { box, keys } from '../map-engine/hands.ts';
 import { MapEngine, NO_ROOM } from '../map-engine/map-engine.ts';
-import { layOver, overlayBox } from './overlay.ts';
 import { CH_BOUNDS, LAST_LOCATION_KEY } from './geo-core.ts';
 import { registerMap } from './app-bridge.ts';
 export {
@@ -34,16 +33,13 @@ const face = mk('div', 'map-face');
 face.tabIndex = 0;
 face.setAttribute('role', 'region');
 face.setAttribute('aria-label', 'Map');
-face.append(overlayBox);
 mapBox.prepend(face);
 export const map = new MapEngine(face, {
   ...MapEngine.files(),
   style: currentTheme(),
   view: [lon, lat, SAVED_LOC ? SAVED_ZOOM : FALLBACK_ZOOM, 0, 0],
   input: true,
-  between: overlayBox,
 });
-layOver(map);
 keys(map, lookIs13());
 box(map);
 registerMap(map);

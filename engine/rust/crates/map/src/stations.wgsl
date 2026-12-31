@@ -131,7 +131,6 @@ struct Seen_0
     @location(3) shade_0 : f32,
     @location(4) share_0 : f32,
     @interpolate(flat) @location(5) tone_1 : i32,
-    @location(6) far_0 : f32,
 };
 
 struct vertexInput_0
@@ -155,7 +154,6 @@ fn stationVertex( _S5 : vertexInput_0) -> Seen_0
     o_0.shade_0 = f32(((((_S5.at_3.w) >> (u32(8)))) & (i32(255)))) / 255.0f;
     o_0.share_0 = _S5.normal_2.w;
     var p_0 : vec4<f32> = (((vec4<f32>(_S8, 1.0f)) * (mat4x4<f32>(place_0.clip_0.data_1[i32(0)][i32(0)], place_0.clip_0.data_1[i32(1)][i32(0)], place_0.clip_0.data_1[i32(2)][i32(0)], place_0.clip_0.data_1[i32(3)][i32(0)], place_0.clip_0.data_1[i32(0)][i32(1)], place_0.clip_0.data_1[i32(1)][i32(1)], place_0.clip_0.data_1[i32(2)][i32(1)], place_0.clip_0.data_1[i32(3)][i32(1)], place_0.clip_0.data_1[i32(0)][i32(2)], place_0.clip_0.data_1[i32(1)][i32(2)], place_0.clip_0.data_1[i32(2)][i32(2)], place_0.clip_0.data_1[i32(3)][i32(2)], place_0.clip_0.data_1[i32(0)][i32(3)], place_0.clip_0.data_1[i32(1)][i32(3)], place_0.clip_0.data_1[i32(2)][i32(3)], place_0.clip_0.data_1[i32(3)][i32(3)]))));
-    o_0.far_0 = p_0.w;
     var _S9 : f32 = place_0.own_0.y;
     var _S10 : f32;
     if(_S7 == i32(19))
@@ -627,13 +625,12 @@ struct pixelInput_0
     @location(3) shade_2 : f32,
     @location(4) share_1 : f32,
     @interpolate(flat) @location(5) tone_6 : i32,
-    @location(6) far_1 : f32,
 };
 
 @fragment
 fn stationFragment( _S33 : pixelInput_0, @builtin(position) position_6 : vec4<f32>) -> pixelOutput_0
 {
-    var _S34 : Seen_0 = Seen_0( position_6, _S33.at_11, _S33.normal_4, _S33.uv_4, _S33.shade_2, _S33.share_1, _S33.tone_6, _S33.far_1 );
+    var _S34 : Seen_0 = Seen_0( position_6, _S33.at_11, _S33.normal_4, _S33.uv_4, _S33.shade_2, _S33.share_1, _S33.tone_6 );
     var c_9 : vec3<f32> = coloured_1(_S34, vec4<f32>(vec4<i32>(i32(0))));
     if(isAway_0(position_6, _S33.at_11, _S33.tone_6))
     {
@@ -643,10 +640,9 @@ fn stationFragment( _S33 : pixelInput_0, @builtin(position) position_6 : vec4<f3
     return _S35;
 }
 
-fn distance_0( far_2 : f32) -> vec4<f32>
+fn groundAt_0( at_12 : vec2<f32>) -> vec4<f32>
 {
-    var n_2 : u32 = u32(saturate(place_0.nearest_0 / far_2) * 1.6777215e+07f);
-    return vec4<f32>(vec3<f32>((vec3<u32>((n_2 >> (u32(16))), (n_2 >> (u32(8))), n_2) & (vec3<u32>(u32(255))))) / vec3<f32>(255.0f), 1.0f);
+    return (textureSample((laid_0), (slanted_0), ((at_12 - place_0.cell_0.xy) * place_0.cell_0.zw)));
 }
 
 struct pixelOutput_1
@@ -656,29 +652,44 @@ struct pixelOutput_1
 
 struct pixelInput_1
 {
-    @location(0) at_12 : vec3<f32>,
+    @location(0) at_13 : vec3<f32>,
     @location(1) normal_5 : vec3<f32>,
     @location(2) uv_5 : vec2<f32>,
     @location(3) shade_3 : f32,
     @location(4) share_2 : f32,
     @interpolate(flat) @location(5) tone_7 : i32,
-    @location(6) far_3 : f32,
 };
 
 @fragment
-fn stationDistance( _S36 : pixelInput_1, @builtin(position) position_7 : vec4<f32>) -> pixelOutput_1
+fn photoStationFragment( _S36 : pixelInput_1, @builtin(position) position_7 : vec4<f32>) -> pixelOutput_1
 {
-    if(isAway_0(position_7, _S36.at_12, _S36.tone_7))
+    var _S37 : Seen_0 = Seen_0( position_7, _S36.at_13, _S36.normal_5, _S36.uv_5, _S36.shade_3, _S36.share_2, _S36.tone_7 );
+    var _S38 : vec2<f32> = _S36.at_13.xy;
+    var c_10 : vec3<f32> = coloured_1(_S37, vec4<f32>(groundAt_0(_S38).xyz, 1.0f));
+    var cell_1 : vec2<f32> = (_S38 - place_0.cell_0.xy) * place_0.cell_0.zw;
+    var _S39 : bool;
+    if((any(((cell_1 < vec2<f32>(0.0f))))))
+    {
+        _S39 = true;
+    }
+    else
+    {
+        _S39 = (any(((cell_1 >= vec2<f32>(1.0f)))));
+    }
+    if(_S39)
+    {
+        _S39 = true;
+    }
+    else
+    {
+        _S39 = isAway_0(position_7, _S36.at_13, _S36.tone_7);
+    }
+    if(_S39)
     {
         discard;
     }
-    var _S37 : pixelOutput_1 = pixelOutput_1( distance_0(_S36.far_3) );
-    return _S37;
-}
-
-fn groundAt_0( at_13 : vec2<f32>) -> vec4<f32>
-{
-    return (textureSample((laid_0), (slanted_0), ((at_13 - place_0.cell_0.xy) * place_0.cell_0.zw)));
+    var _S40 : pixelOutput_1 = pixelOutput_1( hazed_0(_S36.at_13, c_10) );
+    return _S40;
 }
 
 struct pixelOutput_2
@@ -694,65 +705,16 @@ struct pixelInput_2
     @location(3) shade_4 : f32,
     @location(4) share_3 : f32,
     @interpolate(flat) @location(5) tone_8 : i32,
-    @location(6) far_4 : f32,
 };
 
 @fragment
-fn photoStationFragment( _S38 : pixelInput_2, @builtin(position) position_8 : vec4<f32>) -> pixelOutput_2
+fn paneFragment( _S41 : pixelInput_2, @builtin(position) position_8 : vec4<f32>) -> pixelOutput_2
 {
-    var _S39 : Seen_0 = Seen_0( position_8, _S38.at_14, _S38.normal_6, _S38.uv_6, _S38.shade_4, _S38.share_3, _S38.tone_8, _S38.far_4 );
-    var _S40 : vec2<f32> = _S38.at_14.xy;
-    var c_10 : vec3<f32> = coloured_1(_S39, vec4<f32>(groundAt_0(_S40).xyz, 1.0f));
-    var cell_1 : vec2<f32> = (_S40 - place_0.cell_0.xy) * place_0.cell_0.zw;
-    var _S41 : bool;
-    if((any(((cell_1 < vec2<f32>(0.0f))))))
-    {
-        _S41 = true;
-    }
-    else
-    {
-        _S41 = (any(((cell_1 >= vec2<f32>(1.0f)))));
-    }
-    if(_S41)
-    {
-        _S41 = true;
-    }
-    else
-    {
-        _S41 = isAway_0(position_8, _S38.at_14, _S38.tone_8);
-    }
-    if(_S41)
+    if(isAway_0(position_8, _S41.at_14, i32(6)))
     {
         discard;
     }
-    var _S42 : pixelOutput_2 = pixelOutput_2( hazed_0(_S38.at_14, c_10) );
-    return _S42;
-}
-
-struct pixelOutput_3
-{
-    @location(0) output_3 : vec4<f32>,
-};
-
-struct pixelInput_3
-{
-    @location(0) at_15 : vec3<f32>,
-    @location(1) normal_7 : vec3<f32>,
-    @location(2) uv_7 : vec2<f32>,
-    @location(3) shade_5 : f32,
-    @location(4) share_4 : f32,
-    @interpolate(flat) @location(5) tone_9 : i32,
-    @location(6) far_5 : f32,
-};
-
-@fragment
-fn paneFragment( _S43 : pixelInput_3, @builtin(position) position_9 : vec4<f32>) -> pixelOutput_3
-{
-    if(isAway_0(position_9, _S43.at_15, i32(6)))
-    {
-        discard;
-    }
-    var n_3 : vec3<f32> = normalize(_S43.normal_7);
+    var n_2 : vec3<f32> = normalize(_S41.normal_6);
     var c_11 : vec3<f32>;
     if(isPhoto_0())
     {
@@ -769,27 +731,55 @@ fn paneFragment( _S43 : pixelInput_3, @builtin(position) position_9 : vec4<f32>)
             c_11 = vec3<f32>(0.875f, 0.88499999046325684f, 0.88999998569488525f);
         }
     }
-    var n_4 : vec3<f32>;
-    if(((dot(n_3, _S43.at_15 - place_0.eye_0)) > 0.0f))
+    var n_3 : vec3<f32>;
+    if(((dot(n_2, _S41.at_14 - place_0.eye_0)) > 0.0f))
     {
-        n_4 = (vec3<f32>(0) - n_3);
+        n_3 = (vec3<f32>(0) - n_2);
     }
     else
     {
-        n_4 = n_3;
+        n_3 = n_2;
     }
-    var _S44 : vec4<f32> = hazed_0(_S43.at_15, c_11 * vec3<f32>((1.0f - light_0.sun_0.w * (1.0f - (0.5f + 0.5f * dot(n_4, light_0.sun_0.xyz))))));
-    var _S45 : f32;
-    if(((n_4.z) > 0.25f))
+    var _S42 : vec4<f32> = hazed_0(_S41.at_14, c_11 * vec3<f32>((1.0f - light_0.sun_0.w * (1.0f - (0.5f + 0.5f * dot(n_3, light_0.sun_0.xyz))))));
+    var _S43 : f32;
+    if(((n_3.z) > 0.25f))
     {
-        _S45 = 0.75f;
+        _S43 = 0.75f;
     }
     else
     {
-        _S45 = 1.0f;
+        _S43 = 1.0f;
     }
-    var _S46 : pixelOutput_3 = pixelOutput_3( _S44 * vec4<f32>(_S45) );
-    return _S46;
+    var _S44 : pixelOutput_2 = pixelOutput_2( _S42 * vec4<f32>(_S43) );
+    return _S44;
+}
+
+struct pixelOutput_3
+{
+    @location(0) output_3 : vec4<f32>,
+};
+
+struct pixelInput_3
+{
+    @location(0) at_15 : vec3<f32>,
+    @location(1) normal_7 : vec3<f32>,
+    @location(2) uv_7 : vec2<f32>,
+    @location(3) shade_5 : f32,
+    @location(4) share_4 : f32,
+    @interpolate(flat) @location(5) tone_9 : i32,
+};
+
+@fragment
+fn tailFragment( _S45 : pixelInput_3, @builtin(position) position_9 : vec4<f32>) -> pixelOutput_3
+{
+    var _S46 : Seen_0 = Seen_0( position_9, _S45.at_15, _S45.normal_7, _S45.uv_7, _S45.shade_5, _S45.share_4, _S45.tone_9 );
+    var c_12 : vec3<f32> = coloured_1(_S46, vec4<f32>(vec4<i32>(i32(0))));
+    if(isOut_0(position_9, _S45.at_15))
+    {
+        discard;
+    }
+    var _S47 : pixelOutput_3 = pixelOutput_3( hazed_0(_S45.at_15, c_12) * vec4<f32>(smoothstep(0.0f, 1.0f, _S45.share_4)) * vec4<f32>(abs(place_0.own_0.x)) );
+    return _S47;
 }
 
 struct pixelOutput_4
@@ -805,47 +795,17 @@ struct pixelInput_4
     @location(3) shade_6 : f32,
     @location(4) share_5 : f32,
     @interpolate(flat) @location(5) tone_10 : i32,
-    @location(6) far_6 : f32,
 };
 
 @fragment
-fn tailFragment( _S47 : pixelInput_4, @builtin(position) position_10 : vec4<f32>) -> pixelOutput_4
+fn glassFragment( _S48 : pixelInput_4, @builtin(position) position_10 : vec4<f32>) -> pixelOutput_4
 {
-    var _S48 : Seen_0 = Seen_0( position_10, _S47.at_16, _S47.normal_8, _S47.uv_8, _S47.shade_6, _S47.share_5, _S47.tone_10, _S47.far_6 );
-    var c_12 : vec3<f32> = coloured_1(_S48, vec4<f32>(vec4<i32>(i32(0))));
-    if(isOut_0(position_10, _S47.at_16))
+    if(isOver_0(position_10, _S48.at_16))
     {
         discard;
     }
-    var _S49 : pixelOutput_4 = pixelOutput_4( hazed_0(_S47.at_16, c_12) * vec4<f32>(smoothstep(0.0f, 1.0f, _S47.share_5)) * vec4<f32>(abs(place_0.own_0.x)) );
+    var _S49 : pixelOutput_4 = pixelOutput_4( hazed_0(_S48.at_16, toned_0(i32(15))) * vec4<f32>(mix(0.20000000298023224f, 0.55000001192092896f, pow(1.0f - abs(dot(normalize(_S48.normal_8), normalize(_S48.at_16 - place_0.eye_0))), 3.0f))) * vec4<f32>(abs(place_0.own_0.x)) );
     return _S49;
-}
-
-struct pixelOutput_5
-{
-    @location(0) output_5 : vec4<f32>,
-};
-
-struct pixelInput_5
-{
-    @location(0) at_17 : vec3<f32>,
-    @location(1) normal_9 : vec3<f32>,
-    @location(2) uv_9 : vec2<f32>,
-    @location(3) shade_7 : f32,
-    @location(4) share_6 : f32,
-    @interpolate(flat) @location(5) tone_11 : i32,
-    @location(6) far_7 : f32,
-};
-
-@fragment
-fn glassFragment( _S50 : pixelInput_5, @builtin(position) position_11 : vec4<f32>) -> pixelOutput_5
-{
-    if(isOver_0(position_11, _S50.at_17))
-    {
-        discard;
-    }
-    var _S51 : pixelOutput_5 = pixelOutput_5( hazed_0(_S50.at_17, toned_0(i32(15))) * vec4<f32>(mix(0.20000000298023224f, 0.55000001192092896f, pow(1.0f - abs(dot(normalize(_S50.normal_9), normalize(_S50.at_17 - place_0.eye_0))), 3.0f))) * vec4<f32>(abs(place_0.own_0.x)) );
-    return _S51;
 }
 
 fn mouthOver_0( which_0 : i32) -> f32
@@ -855,48 +815,45 @@ fn mouthOver_0( which_0 : i32) -> f32
 
 struct InWell_0
 {
-    @builtin(position) position_12 : vec4<f32>,
-    @location(0) at_18 : vec3<f32>,
-    @location(1) normal_10 : vec3<f32>,
-    @location(2) shade_8 : f32,
+    @builtin(position) position_11 : vec4<f32>,
+    @location(0) at_17 : vec3<f32>,
+    @location(1) normal_9 : vec3<f32>,
+    @location(2) shade_7 : f32,
     @interpolate(flat) @location(3) which_1 : vec2<i32>,
-    @location(4) far_8 : f32,
 };
 
 struct vertexInput_1
 {
-    @interpolate(flat) @location(0) at_19 : vec4<i32>,
-    @location(1) normal_11 : vec4<f32>,
-    @interpolate(flat) @location(2) uv_10 : vec2<i32>,
+    @interpolate(flat) @location(0) at_18 : vec4<i32>,
+    @location(1) normal_10 : vec4<f32>,
+    @interpolate(flat) @location(2) uv_9 : vec2<i32>,
 };
 
 @vertex
-fn wellVertex( _S52 : vertexInput_1) -> InWell_0
+fn wellVertex( _S50 : vertexInput_1) -> InWell_0
 {
-    var _S53 : Corner_0 = Corner_0( _S52.at_19, _S52.normal_11, _S52.uv_10 );
+    var _S51 : Corner_0 = Corner_0( _S50.at_18, _S50.normal_10, _S50.uv_9 );
     var o_1 : InWell_0;
-    var _S54 : vec3<f32> = placeOf_0(_S53);
-    o_1.at_18 = _S54;
-    o_1.normal_10 = _S52.normal_11.xyz;
-    o_1.shade_8 = f32(((((_S52.at_19.w) >> (u32(8)))) & (i32(255)))) / 255.0f;
-    var _S55 : i32 = clamp(_S52.uv_10.x, i32(0), i32(255));
-    o_1.which_1 = vec2<i32>(_S55, toneOf_0(_S53));
-    var _S56 : vec4<f32> = (((vec4<f32>(_S54, 1.0f)) * (mat4x4<f32>(place_0.clip_0.data_1[i32(0)][i32(0)], place_0.clip_0.data_1[i32(1)][i32(0)], place_0.clip_0.data_1[i32(2)][i32(0)], place_0.clip_0.data_1[i32(3)][i32(0)], place_0.clip_0.data_1[i32(0)][i32(1)], place_0.clip_0.data_1[i32(1)][i32(1)], place_0.clip_0.data_1[i32(2)][i32(1)], place_0.clip_0.data_1[i32(3)][i32(1)], place_0.clip_0.data_1[i32(0)][i32(2)], place_0.clip_0.data_1[i32(1)][i32(2)], place_0.clip_0.data_1[i32(2)][i32(2)], place_0.clip_0.data_1[i32(3)][i32(2)], place_0.clip_0.data_1[i32(0)][i32(3)], place_0.clip_0.data_1[i32(1)][i32(3)], place_0.clip_0.data_1[i32(2)][i32(3)], place_0.clip_0.data_1[i32(3)][i32(3)]))));
-    var p_5 : vec4<f32> = _S56;
-    o_1.far_8 = _S56.w;
-    var way_1 : vec3<f32> = _S54 - place_0.eye_0;
-    var h_0 : f32 = mouthOver_0(_S55);
-    var _S57 : bool;
+    var _S52 : vec3<f32> = placeOf_0(_S51);
+    o_1.at_17 = _S52;
+    o_1.normal_9 = _S50.normal_10.xyz;
+    o_1.shade_7 = f32(((((_S50.at_18.w) >> (u32(8)))) & (i32(255)))) / 255.0f;
+    var _S53 : i32 = clamp(_S50.uv_9.x, i32(0), i32(255));
+    o_1.which_1 = vec2<i32>(_S53, toneOf_0(_S51));
+    var p_5 : vec4<f32> = (((vec4<f32>(_S52, 1.0f)) * (mat4x4<f32>(place_0.clip_0.data_1[i32(0)][i32(0)], place_0.clip_0.data_1[i32(1)][i32(0)], place_0.clip_0.data_1[i32(2)][i32(0)], place_0.clip_0.data_1[i32(3)][i32(0)], place_0.clip_0.data_1[i32(0)][i32(1)], place_0.clip_0.data_1[i32(1)][i32(1)], place_0.clip_0.data_1[i32(2)][i32(1)], place_0.clip_0.data_1[i32(3)][i32(1)], place_0.clip_0.data_1[i32(0)][i32(2)], place_0.clip_0.data_1[i32(1)][i32(2)], place_0.clip_0.data_1[i32(2)][i32(2)], place_0.clip_0.data_1[i32(3)][i32(2)], place_0.clip_0.data_1[i32(0)][i32(3)], place_0.clip_0.data_1[i32(1)][i32(3)], place_0.clip_0.data_1[i32(2)][i32(3)], place_0.clip_0.data_1[i32(3)][i32(3)]))));
+    var way_1 : vec3<f32> = _S52 - place_0.eye_0;
+    var h_0 : f32 = mouthOver_0(_S53);
+    var _S54 : bool;
     if((h_0 < -0.5f))
     {
-        _S57 = ((way_1.z) < h_0);
+        _S54 = ((way_1.z) < h_0);
     }
     else
     {
-        _S57 = false;
+        _S54 = false;
     }
     var t_0 : f32;
-    if(_S57)
+    if(_S54)
     {
         t_0 = h_0 / way_1.z;
     }
@@ -909,71 +866,164 @@ fn wellVertex( _S52 : vertexInput_1) -> InWell_0
     var there_0 : vec4<f32> = forward_0((((vec4<f32>(q_3, 1.0f)) * (mat4x4<f32>(place_0.clip_0.data_1[i32(0)][i32(0)], place_0.clip_0.data_1[i32(1)][i32(0)], place_0.clip_0.data_1[i32(2)][i32(0)], place_0.clip_0.data_1[i32(3)][i32(0)], place_0.clip_0.data_1[i32(0)][i32(1)], place_0.clip_0.data_1[i32(1)][i32(1)], place_0.clip_0.data_1[i32(2)][i32(1)], place_0.clip_0.data_1[i32(3)][i32(1)], place_0.clip_0.data_1[i32(0)][i32(2)], place_0.clip_0.data_1[i32(1)][i32(2)], place_0.clip_0.data_1[i32(2)][i32(2)], place_0.clip_0.data_1[i32(3)][i32(2)], place_0.clip_0.data_1[i32(0)][i32(3)], place_0.clip_0.data_1[i32(1)][i32(3)], place_0.clip_0.data_1[i32(2)][i32(3)], place_0.clip_0.data_1[i32(3)][i32(3)])))), q_3, place_0.own_0.y + 0.039999999105930328f);
     if(((p_5.w) > 0.5f))
     {
-        _S57 = ((there_0.w) > 0.0099999997764825821f);
+        _S54 = ((there_0.w) > 0.0099999997764825821f);
     }
     else
     {
-        _S57 = false;
+        _S54 = false;
     }
-    if(_S57)
+    if(_S54)
     {
         p_5[i32(2)] = mix(there_0.z / there_0.w, own_1, 0.00019999999494757503f) * p_5.w;
     }
-    var _S58 : vec4<f32>;
+    var _S55 : vec4<f32>;
     if(((light_0.roof_0.w) < 1.0f))
     {
-        _S58 = vec4<f32>(2.0f, 2.0f, 2.0f, 1.0f);
+        _S55 = vec4<f32>(2.0f, 2.0f, 2.0f, 1.0f);
     }
     else
     {
-        _S58 = p_5;
+        _S55 = p_5;
     }
-    o_1.position_12 = _S58;
+    o_1.position_11 = _S55;
     return o_1;
 }
 
 fn isBeside_0( p_6 : InWell_0) -> bool
 {
-    var _S59 : i32 = p_6.which_1.x;
-    var m_0 : Mouth_std140_0 = station_0.mouths_0.data_0[_S59];
-    var h_1 : f32 = mouthOver_0(_S59);
-    var way_2 : vec3<f32> = p_6.at_18 - place_0.eye_0;
-    var d_3 : vec2<f32> = place_0.eye_0.xy + way_2.xy * vec2<f32>(min(1.0f, h_1 / min(way_2.z, h_1))) - station_0.mouths_0.data_0[_S59].middle_0;
-    var a_1 : vec2<f32> = abs(vec2<f32>(dot(d_3, station_0.mouths_0.data_0[_S59].along_0), dot(d_3, vec2<f32>(- station_0.mouths_0.data_0[_S59].along_0.y, station_0.mouths_0.data_0[_S59].along_0.x))));
-    var _S60 : bool;
-    if(isOut_0(p_6.position_12, p_6.at_18))
+    var _S56 : i32 = p_6.which_1.x;
+    var m_0 : Mouth_std140_0 = station_0.mouths_0.data_0[_S56];
+    var h_1 : f32 = mouthOver_0(_S56);
+    var way_2 : vec3<f32> = p_6.at_17 - place_0.eye_0;
+    var d_3 : vec2<f32> = place_0.eye_0.xy + way_2.xy * vec2<f32>(min(1.0f, h_1 / min(way_2.z, h_1))) - station_0.mouths_0.data_0[_S56].middle_0;
+    var a_1 : vec2<f32> = abs(vec2<f32>(dot(d_3, station_0.mouths_0.data_0[_S56].along_0), dot(d_3, vec2<f32>(- station_0.mouths_0.data_0[_S56].along_0.y, station_0.mouths_0.data_0[_S56].along_0.x))));
+    var _S57 : bool;
+    if(isOut_0(p_6.position_11, p_6.at_17))
     {
-        _S60 = true;
+        _S57 = true;
     }
     else
     {
-        _S60 = (h_1 > -0.5f);
+        _S57 = (h_1 > -0.5f);
     }
-    if(_S60)
+    if(_S57)
     {
-        _S60 = true;
+        _S57 = true;
     }
     else
     {
-        _S60 = ((a_1.x) > (m_0.half_0.x));
+        _S57 = ((a_1.x) > (m_0.half_0.x));
     }
-    if(_S60)
+    if(_S57)
     {
-        _S60 = true;
+        _S57 = true;
     }
     else
     {
-        _S60 = ((a_1.y) > (m_0.half_0.y));
+        _S57 = ((a_1.y) > (m_0.half_0.y));
     }
-    if(_S60)
+    if(_S57)
     {
-        _S60 = true;
+        _S57 = true;
     }
     else
     {
-        _S60 = dithered_0(p_6.position_12, abs(place_0.own_0.x));
+        _S57 = dithered_0(p_6.position_11, abs(place_0.own_0.x));
     }
+    return _S57;
+}
+
+struct pixelOutput_5
+{
+    @location(0) output_5 : vec4<f32>,
+};
+
+struct pixelInput_5
+{
+    @location(0) at_19 : vec3<f32>,
+    @location(1) normal_11 : vec3<f32>,
+    @location(2) shade_8 : f32,
+    @interpolate(flat) @location(3) which_2 : vec2<i32>,
+};
+
+@fragment
+fn wellFragment( _S58 : pixelInput_5, @builtin(position) position_12 : vec4<f32>) -> pixelOutput_5
+{
+    var _S59 : InWell_0 = InWell_0( position_12, _S58.at_19, _S58.normal_11, _S58.shade_8, _S58.which_2 );
+    if(isBeside_0(_S59))
+    {
+        discard;
+    }
+    var _S60 : pixelOutput_5 = pixelOutput_5( hazed_0(_S58.at_19, coloured_0(_S58.at_19, _S58.normal_11, vec2<f32>(0.0f, 3200.0f), vec2<f32>(vec2<i32>(i32(1))), _S58.shade_8, _S58.which_2.y, vec4<f32>(vec4<i32>(i32(0)))) * vec3<f32>(mix(0.41999998688697815f, 1.0f, exp(- max(0.0f, mouthOver_0(_S58.which_2.x) - (_S58.at_19.z - place_0.eye_0.z)) / 3.2000000476837158f)))) );
     return _S60;
+}
+
+struct Shadow_0
+{
+    @builtin(position) position_13 : vec4<f32>,
+    @location(0) much_0 : f32,
+    @location(1) at_20 : vec3<f32>,
+};
+
+struct vertexInput_2
+{
+    @interpolate(flat) @location(0) at_21 : vec4<i32>,
+    @location(1) normal_12 : vec4<f32>,
+    @interpolate(flat) @location(2) uv_10 : vec2<i32>,
+};
+
+@vertex
+fn shadowVertex( _S61 : vertexInput_2, @builtin(instance_index) copy_0 : u32) -> Shadow_0
+{
+    var _S62 : Corner_0 = Corner_0( _S61.at_21, _S61.normal_12, _S61.uv_10 );
+    var high_0 : f32 = f32(_S61.uv_10.y) / 32.0f;
+    var p_7 : vec3<f32> = placeOf_0(_S62);
+    p_7[i32(2)] = p_7[i32(2)] - (high_0 - 0.029999999329447746f);
+    var _S63 : vec2<f32> = p_7.xy;
+    var _S64 : f32;
+    if(((copy_0 & (u32(1)))) != u32(0))
+    {
+        _S64 = 0.80000001192092896f;
+    }
+    else
+    {
+        _S64 = -0.80000001192092896f;
+    }
+    var _S65 : f32;
+    if(((copy_0 & (u32(2)))) != u32(0))
+    {
+        _S65 = 0.80000001192092896f;
+    }
+    else
+    {
+        _S65 = -0.80000001192092896f;
+    }
+    var _S66 : vec2<f32> = _S63 + (vec2<f32>(_S64, _S65) - light_0.sun_0.xy / vec2<f32>(light_0.sun_0.z) * vec2<f32>(high_0) * vec2<f32>(0.40000000596046448f));
+    p_7.x = _S66.x;
+    p_7.y = _S66.y;
+    var o_2 : Shadow_0;
+    o_2.at_20 = p_7;
+    var _S67 : bool;
+    if(((_S61.normal_12.z) < 0.25f))
+    {
+        _S67 = true;
+    }
+    else
+    {
+        _S67 = (high_0 < 1.0f);
+    }
+    var _S68 : vec4<f32>;
+    if(_S67)
+    {
+        _S68 = vec4<f32>(2.0f, 2.0f, 2.0f, 1.0f);
+    }
+    else
+    {
+        _S68 = forward_0((((vec4<f32>(p_7, 1.0f)) * (mat4x4<f32>(place_0.clip_0.data_1[i32(0)][i32(0)], place_0.clip_0.data_1[i32(1)][i32(0)], place_0.clip_0.data_1[i32(2)][i32(0)], place_0.clip_0.data_1[i32(3)][i32(0)], place_0.clip_0.data_1[i32(0)][i32(1)], place_0.clip_0.data_1[i32(1)][i32(1)], place_0.clip_0.data_1[i32(2)][i32(1)], place_0.clip_0.data_1[i32(3)][i32(1)], place_0.clip_0.data_1[i32(0)][i32(2)], place_0.clip_0.data_1[i32(1)][i32(2)], place_0.clip_0.data_1[i32(2)][i32(2)], place_0.clip_0.data_1[i32(3)][i32(2)], place_0.clip_0.data_1[i32(0)][i32(3)], place_0.clip_0.data_1[i32(1)][i32(3)], place_0.clip_0.data_1[i32(2)][i32(3)], place_0.clip_0.data_1[i32(3)][i32(3)])))), p_7, place_0.own_0.y + 0.20000000298023224f);
+    }
+    o_2.position_13 = _S68;
+    o_2.much_0 = light_0.wall_0.w * 0.23999999463558197f * (1.0f - smoothstep(600.0f, 1500.0f, length(p_7 - place_0.eye_0))) * abs(place_0.own_0.x);
+    return o_2;
 }
 
 struct pixelOutput_6
@@ -983,23 +1033,59 @@ struct pixelOutput_6
 
 struct pixelInput_6
 {
-    @location(0) at_20 : vec3<f32>,
-    @location(1) normal_12 : vec3<f32>,
-    @location(2) shade_9 : f32,
-    @interpolate(flat) @location(3) which_2 : vec2<i32>,
-    @location(4) far_9 : f32,
+    @location(0) much_1 : f32,
+    @location(1) at_22 : vec3<f32>,
 };
 
 @fragment
-fn wellFragment( _S61 : pixelInput_6, @builtin(position) position_13 : vec4<f32>) -> pixelOutput_6
+fn shadowFragment( _S69 : pixelInput_6, @builtin(position) position_14 : vec4<f32>) -> pixelOutput_6
 {
-    var _S62 : InWell_0 = InWell_0( position_13, _S61.at_20, _S61.normal_12, _S61.shade_9, _S61.which_2, _S61.far_9 );
-    if(isBeside_0(_S62))
+    if(isOver_0(position_14, _S69.at_22))
     {
         discard;
     }
-    var _S63 : pixelOutput_6 = pixelOutput_6( hazed_0(_S61.at_20, coloured_0(_S61.at_20, _S61.normal_12, vec2<f32>(0.0f, 3200.0f), vec2<f32>(vec2<i32>(i32(1))), _S61.shade_9, _S61.which_2.y, vec4<f32>(vec4<i32>(i32(0)))) * vec3<f32>(mix(0.41999998688697815f, 1.0f, exp(- max(0.0f, mouthOver_0(_S61.which_2.x) - (_S61.at_20.z - place_0.eye_0.z)) / 3.2000000476837158f)))) );
-    return _S63;
+    var _S70 : pixelOutput_6 = pixelOutput_6( vec4<f32>(0.0f, 0.0f, 0.0f, _S69.much_1) );
+    return _S70;
+}
+
+struct Wire_0
+{
+    @builtin(position) position_15 : vec4<f32>,
+    @location(0) at_23 : vec3<f32>,
+    @location(1) share_6 : f32,
+};
+
+struct vertexInput_3
+{
+    @interpolate(flat) @location(0) at_24 : vec4<i32>,
+    @location(1) normal_13 : vec4<f32>,
+    @interpolate(flat) @location(2) uv_11 : vec2<i32>,
+};
+
+@vertex
+fn wireVertex( _S71 : vertexInput_3) -> Wire_0
+{
+    var _S72 : Corner_0 = Corner_0( _S71.at_24, _S71.normal_13, _S71.uv_11 );
+    var p_8 : vec3<f32> = placeOf_0(_S72);
+    var way_3 : vec3<f32> = p_8 - place_0.eye_0;
+    var _S73 : f32 = length(way_3);
+    var _S74 : f32 = max(0.0070000002160668373f, 0.34999999403953552f * (_S73 / place_0.own_0.w));
+    var o_3 : Wire_0;
+    var _S75 : vec3<f32> = normalize(cross(_S71.normal_13.xyz, way_3)) * vec3<f32>(_S74);
+    var _S76 : i32;
+    if(((_S71.uv_11.y) < i32(0)))
+    {
+        _S76 = i32(-1);
+    }
+    else
+    {
+        _S76 = i32(1);
+    }
+    var _S77 : vec3<f32> = p_8 + _S75 * vec3<f32>(f32(_S76));
+    o_3.at_23 = _S77;
+    o_3.position_15 = forward_0((((vec4<f32>(_S77, 1.0f)) * (mat4x4<f32>(place_0.clip_0.data_1[i32(0)][i32(0)], place_0.clip_0.data_1[i32(1)][i32(0)], place_0.clip_0.data_1[i32(2)][i32(0)], place_0.clip_0.data_1[i32(3)][i32(0)], place_0.clip_0.data_1[i32(0)][i32(1)], place_0.clip_0.data_1[i32(1)][i32(1)], place_0.clip_0.data_1[i32(2)][i32(1)], place_0.clip_0.data_1[i32(3)][i32(1)], place_0.clip_0.data_1[i32(0)][i32(2)], place_0.clip_0.data_1[i32(1)][i32(2)], place_0.clip_0.data_1[i32(2)][i32(2)], place_0.clip_0.data_1[i32(3)][i32(2)], place_0.clip_0.data_1[i32(0)][i32(3)], place_0.clip_0.data_1[i32(1)][i32(3)], place_0.clip_0.data_1[i32(2)][i32(3)], place_0.clip_0.data_1[i32(3)][i32(3)])))), _S77, place_0.own_0.y);
+    o_3.share_6 = clamp(0.0070000002160668373f / _S74, 0.079999998211860657f, 1.0f) * saturate((180.0f - _S73) / 110.0f) * abs(place_0.own_0.x);
+    return o_3;
 }
 
 struct pixelOutput_7
@@ -1009,91 +1095,46 @@ struct pixelOutput_7
 
 struct pixelInput_7
 {
-    @location(0) at_21 : vec3<f32>,
-    @location(1) normal_13 : vec3<f32>,
-    @location(2) shade_10 : f32,
-    @interpolate(flat) @location(3) which_3 : vec2<i32>,
-    @location(4) far_10 : f32,
+    @location(0) at_25 : vec3<f32>,
+    @location(1) share_7 : f32,
 };
 
 @fragment
-fn wellDistance( _S64 : pixelInput_7, @builtin(position) position_14 : vec4<f32>) -> pixelOutput_7
+fn wireFragment( _S78 : pixelInput_7, @builtin(position) position_16 : vec4<f32>) -> pixelOutput_7
 {
-    var _S65 : InWell_0 = InWell_0( position_14, _S64.at_21, _S64.normal_13, _S64.shade_10, _S64.which_3, _S64.far_10 );
-    if(isBeside_0(_S65))
+    if(isOver_0(position_16, _S78.at_25))
     {
         discard;
     }
-    var _S66 : pixelOutput_7 = pixelOutput_7( distance_0(_S64.far_10) );
-    return _S66;
+    var _S79 : pixelOutput_7 = pixelOutput_7( hazed_0(_S78.at_25, toned_0(i32(16)) * vec3<f32>(0.80000001192092896f)) * vec4<f32>(_S78.share_7) );
+    return _S79;
 }
 
-struct Shadow_0
+struct Word_0
 {
-    @builtin(position) position_15 : vec4<f32>,
-    @location(0) much_0 : f32,
-    @location(1) at_22 : vec3<f32>,
+    @builtin(position) position_17 : vec4<f32>,
+    @location(0) at_26 : vec3<f32>,
+    @location(1) normal_14 : vec3<f32>,
+    @location(2) uv_12 : vec2<f32>,
 };
 
-struct vertexInput_2
+struct vertexInput_4
 {
-    @interpolate(flat) @location(0) at_23 : vec4<i32>,
-    @location(1) normal_14 : vec4<f32>,
-    @interpolate(flat) @location(2) uv_11 : vec2<i32>,
+    @location(0) at_27 : vec3<f32>,
+    @location(1) normal_15 : vec4<f32>,
+    @interpolate(flat) @location(2) uv_13 : vec2<u32>,
 };
 
 @vertex
-fn shadowVertex( _S67 : vertexInput_2, @builtin(instance_index) copy_0 : u32) -> Shadow_0
+fn wordVertex( _S80 : vertexInput_4) -> Word_0
 {
-    var _S68 : Corner_0 = Corner_0( _S67.at_23, _S67.normal_14, _S67.uv_11 );
-    var high_0 : f32 = f32(_S67.uv_11.y) / 32.0f;
-    var p_7 : vec3<f32> = placeOf_0(_S68);
-    p_7[i32(2)] = p_7[i32(2)] - (high_0 - 0.029999999329447746f);
-    var _S69 : vec2<f32> = p_7.xy;
-    var _S70 : f32;
-    if(((copy_0 & (u32(1)))) != u32(0))
-    {
-        _S70 = 0.80000001192092896f;
-    }
-    else
-    {
-        _S70 = -0.80000001192092896f;
-    }
-    var _S71 : f32;
-    if(((copy_0 & (u32(2)))) != u32(0))
-    {
-        _S71 = 0.80000001192092896f;
-    }
-    else
-    {
-        _S71 = -0.80000001192092896f;
-    }
-    var _S72 : vec2<f32> = _S69 + (vec2<f32>(_S70, _S71) - light_0.sun_0.xy / vec2<f32>(light_0.sun_0.z) * vec2<f32>(high_0) * vec2<f32>(0.40000000596046448f));
-    p_7.x = _S72.x;
-    p_7.y = _S72.y;
-    var o_2 : Shadow_0;
-    o_2.at_22 = p_7;
-    var _S73 : bool;
-    if(((_S67.normal_14.z) < 0.25f))
-    {
-        _S73 = true;
-    }
-    else
-    {
-        _S73 = (high_0 < 1.0f);
-    }
-    var _S74 : vec4<f32>;
-    if(_S73)
-    {
-        _S74 = vec4<f32>(2.0f, 2.0f, 2.0f, 1.0f);
-    }
-    else
-    {
-        _S74 = forward_0((((vec4<f32>(p_7, 1.0f)) * (mat4x4<f32>(place_0.clip_0.data_1[i32(0)][i32(0)], place_0.clip_0.data_1[i32(1)][i32(0)], place_0.clip_0.data_1[i32(2)][i32(0)], place_0.clip_0.data_1[i32(3)][i32(0)], place_0.clip_0.data_1[i32(0)][i32(1)], place_0.clip_0.data_1[i32(1)][i32(1)], place_0.clip_0.data_1[i32(2)][i32(1)], place_0.clip_0.data_1[i32(3)][i32(1)], place_0.clip_0.data_1[i32(0)][i32(2)], place_0.clip_0.data_1[i32(1)][i32(2)], place_0.clip_0.data_1[i32(2)][i32(2)], place_0.clip_0.data_1[i32(3)][i32(2)], place_0.clip_0.data_1[i32(0)][i32(3)], place_0.clip_0.data_1[i32(1)][i32(3)], place_0.clip_0.data_1[i32(2)][i32(3)], place_0.clip_0.data_1[i32(3)][i32(3)])))), p_7, place_0.own_0.y + 0.20000000298023224f);
-    }
-    o_2.position_15 = _S74;
-    o_2.much_0 = light_0.wall_0.w * 0.23999999463558197f * (1.0f - smoothstep(600.0f, 1500.0f, length(p_7 - place_0.eye_0))) * abs(place_0.own_0.x);
-    return o_2;
+    var o_4 : Word_0;
+    var _S81 : vec3<f32> = _S80.at_27 + vec3<f32>(0.0f, 0.0f, place_0.own_0.z);
+    o_4.at_26 = _S81;
+    o_4.normal_14 = _S80.normal_15.xyz;
+    o_4.uv_12 = vec2<f32>(_S80.uv_13) / vec2<f32>(1024.0f);
+    o_4.position_17 = forward_0((((vec4<f32>(_S81, 1.0f)) * (mat4x4<f32>(place_0.clip_0.data_1[i32(0)][i32(0)], place_0.clip_0.data_1[i32(1)][i32(0)], place_0.clip_0.data_1[i32(2)][i32(0)], place_0.clip_0.data_1[i32(3)][i32(0)], place_0.clip_0.data_1[i32(0)][i32(1)], place_0.clip_0.data_1[i32(1)][i32(1)], place_0.clip_0.data_1[i32(2)][i32(1)], place_0.clip_0.data_1[i32(3)][i32(1)], place_0.clip_0.data_1[i32(0)][i32(2)], place_0.clip_0.data_1[i32(1)][i32(2)], place_0.clip_0.data_1[i32(2)][i32(2)], place_0.clip_0.data_1[i32(3)][i32(2)], place_0.clip_0.data_1[i32(0)][i32(3)], place_0.clip_0.data_1[i32(1)][i32(3)], place_0.clip_0.data_1[i32(2)][i32(3)], place_0.clip_0.data_1[i32(3)][i32(3)])))), _S81, place_0.own_0.y + 0.0099999997764825821f);
+    return o_4;
 }
 
 struct pixelOutput_8
@@ -1103,151 +1144,40 @@ struct pixelOutput_8
 
 struct pixelInput_8
 {
-    @location(0) much_1 : f32,
-    @location(1) at_24 : vec3<f32>,
-};
-
-@fragment
-fn shadowFragment( _S75 : pixelInput_8, @builtin(position) position_16 : vec4<f32>) -> pixelOutput_8
-{
-    if(isOver_0(position_16, _S75.at_24))
-    {
-        discard;
-    }
-    var _S76 : pixelOutput_8 = pixelOutput_8( vec4<f32>(0.0f, 0.0f, 0.0f, _S75.much_1) );
-    return _S76;
-}
-
-struct Wire_0
-{
-    @builtin(position) position_17 : vec4<f32>,
-    @location(0) at_25 : vec3<f32>,
-    @location(1) share_7 : f32,
-};
-
-struct vertexInput_3
-{
-    @interpolate(flat) @location(0) at_26 : vec4<i32>,
-    @location(1) normal_15 : vec4<f32>,
-    @interpolate(flat) @location(2) uv_12 : vec2<i32>,
-};
-
-@vertex
-fn wireVertex( _S77 : vertexInput_3) -> Wire_0
-{
-    var _S78 : Corner_0 = Corner_0( _S77.at_26, _S77.normal_15, _S77.uv_12 );
-    var p_8 : vec3<f32> = placeOf_0(_S78);
-    var way_3 : vec3<f32> = p_8 - place_0.eye_0;
-    var _S79 : f32 = length(way_3);
-    var _S80 : f32 = max(0.0070000002160668373f, 0.34999999403953552f * (_S79 / place_0.own_0.w));
-    var o_3 : Wire_0;
-    var _S81 : vec3<f32> = normalize(cross(_S77.normal_15.xyz, way_3)) * vec3<f32>(_S80);
-    var _S82 : i32;
-    if(((_S77.uv_12.y) < i32(0)))
-    {
-        _S82 = i32(-1);
-    }
-    else
-    {
-        _S82 = i32(1);
-    }
-    var _S83 : vec3<f32> = p_8 + _S81 * vec3<f32>(f32(_S82));
-    o_3.at_25 = _S83;
-    o_3.position_17 = forward_0((((vec4<f32>(_S83, 1.0f)) * (mat4x4<f32>(place_0.clip_0.data_1[i32(0)][i32(0)], place_0.clip_0.data_1[i32(1)][i32(0)], place_0.clip_0.data_1[i32(2)][i32(0)], place_0.clip_0.data_1[i32(3)][i32(0)], place_0.clip_0.data_1[i32(0)][i32(1)], place_0.clip_0.data_1[i32(1)][i32(1)], place_0.clip_0.data_1[i32(2)][i32(1)], place_0.clip_0.data_1[i32(3)][i32(1)], place_0.clip_0.data_1[i32(0)][i32(2)], place_0.clip_0.data_1[i32(1)][i32(2)], place_0.clip_0.data_1[i32(2)][i32(2)], place_0.clip_0.data_1[i32(3)][i32(2)], place_0.clip_0.data_1[i32(0)][i32(3)], place_0.clip_0.data_1[i32(1)][i32(3)], place_0.clip_0.data_1[i32(2)][i32(3)], place_0.clip_0.data_1[i32(3)][i32(3)])))), _S83, place_0.own_0.y);
-    o_3.share_7 = clamp(0.0070000002160668373f / _S80, 0.079999998211860657f, 1.0f) * saturate((180.0f - _S79) / 110.0f) * abs(place_0.own_0.x);
-    return o_3;
-}
-
-struct pixelOutput_9
-{
-    @location(0) output_9 : vec4<f32>,
-};
-
-struct pixelInput_9
-{
-    @location(0) at_27 : vec3<f32>,
-    @location(1) share_8 : f32,
-};
-
-@fragment
-fn wireFragment( _S84 : pixelInput_9, @builtin(position) position_18 : vec4<f32>) -> pixelOutput_9
-{
-    if(isOver_0(position_18, _S84.at_27))
-    {
-        discard;
-    }
-    var _S85 : pixelOutput_9 = pixelOutput_9( hazed_0(_S84.at_27, toned_0(i32(16)) * vec3<f32>(0.80000001192092896f)) * vec4<f32>(_S84.share_8) );
-    return _S85;
-}
-
-struct Word_0
-{
-    @builtin(position) position_19 : vec4<f32>,
     @location(0) at_28 : vec3<f32>,
     @location(1) normal_16 : vec3<f32>,
-    @location(2) uv_13 : vec2<f32>,
-};
-
-struct vertexInput_4
-{
-    @location(0) at_29 : vec3<f32>,
-    @location(1) normal_17 : vec4<f32>,
-    @interpolate(flat) @location(2) uv_14 : vec2<u32>,
-};
-
-@vertex
-fn wordVertex( _S86 : vertexInput_4) -> Word_0
-{
-    var o_4 : Word_0;
-    var _S87 : vec3<f32> = _S86.at_29 + vec3<f32>(0.0f, 0.0f, place_0.own_0.z);
-    o_4.at_28 = _S87;
-    o_4.normal_16 = _S86.normal_17.xyz;
-    o_4.uv_13 = vec2<f32>(_S86.uv_14) / vec2<f32>(1024.0f);
-    o_4.position_19 = forward_0((((vec4<f32>(_S87, 1.0f)) * (mat4x4<f32>(place_0.clip_0.data_1[i32(0)][i32(0)], place_0.clip_0.data_1[i32(1)][i32(0)], place_0.clip_0.data_1[i32(2)][i32(0)], place_0.clip_0.data_1[i32(3)][i32(0)], place_0.clip_0.data_1[i32(0)][i32(1)], place_0.clip_0.data_1[i32(1)][i32(1)], place_0.clip_0.data_1[i32(2)][i32(1)], place_0.clip_0.data_1[i32(3)][i32(1)], place_0.clip_0.data_1[i32(0)][i32(2)], place_0.clip_0.data_1[i32(1)][i32(2)], place_0.clip_0.data_1[i32(2)][i32(2)], place_0.clip_0.data_1[i32(3)][i32(2)], place_0.clip_0.data_1[i32(0)][i32(3)], place_0.clip_0.data_1[i32(1)][i32(3)], place_0.clip_0.data_1[i32(2)][i32(3)], place_0.clip_0.data_1[i32(3)][i32(3)])))), _S87, place_0.own_0.y + 0.0099999997764825821f);
-    return o_4;
-}
-
-struct pixelOutput_10
-{
-    @location(0) output_10 : vec4<f32>,
-};
-
-struct pixelInput_10
-{
-    @location(0) at_30 : vec3<f32>,
-    @location(1) normal_18 : vec3<f32>,
-    @location(2) uv_15 : vec2<f32>,
+    @location(2) uv_14 : vec2<f32>,
 };
 
 @fragment
-fn wordFragment( _S88 : pixelInput_10, @builtin(position) position_20 : vec4<f32>) -> pixelOutput_10
+fn wordFragment( _S82 : pixelInput_8, @builtin(position) position_18 : vec4<f32>) -> pixelOutput_8
 {
-    var far_11 : f32 = (textureSample((laid_0), (slanted_0), (_S88.uv_15))).x;
-    var soft_1 : f32 = clamp((fwidth((_S88.uv_15.x))) * 1024.0f / 8.0f * 0.80000001192092896f, 0.0099999997764825821f, 0.40000000596046448f);
-    var _S89 : bool;
-    if(isOver_0(position_20, _S88.at_30))
+    var far_0 : f32 = (textureSample((laid_0), (slanted_0), (_S82.uv_14))).x;
+    var soft_1 : f32 = clamp((fwidth((_S82.uv_14.x))) * 1024.0f / 8.0f * 0.80000001192092896f, 0.0099999997764825821f, 0.40000000596046448f);
+    var _S83 : bool;
+    if(isOver_0(position_18, _S82.at_28))
     {
-        _S89 = true;
+        _S83 = true;
     }
     else
     {
-        _S89 = ((dot(_S88.normal_18, _S88.at_30 - place_0.eye_0)) > 0.0f);
+        _S83 = ((dot(_S82.normal_16, _S82.at_28 - place_0.eye_0)) > 0.0f);
     }
-    if(_S89)
+    if(_S83)
     {
         discard;
     }
-    var share_9 : f32 = smoothstep(0.75f - soft_1, 0.75f + soft_1, far_11) * abs(place_0.own_0.x);
-    var _S90 : f32;
+    var share_8 : f32 = smoothstep(0.75f - soft_1, 0.75f + soft_1, far_0) * abs(place_0.own_0.x);
+    var _S84 : f32;
     if(isDark_0())
     {
-        _S90 = 0.93999999761581421f;
+        _S84 = 0.93999999761581421f;
     }
     else
     {
-        _S90 = 1.0f;
+        _S84 = 1.0f;
     }
-    var _S91 : pixelOutput_10 = pixelOutput_10( hazed_0(_S88.at_30, vec3<f32>(_S90)) * vec4<f32>(share_9) );
-    return _S91;
+    var _S85 : pixelOutput_8 = pixelOutput_8( hazed_0(_S82.at_28, vec3<f32>(_S84)) * vec4<f32>(share_8) );
+    return _S85;
 }
 

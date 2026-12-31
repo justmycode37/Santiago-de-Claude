@@ -2069,7 +2069,6 @@ await testAsync('skiSeason, rideEnd & firstIn (sport-core / sport-area)', async 
     ['sheet.ts', ['chainIcon', 'h', 'kBadge', 'kBtn', 'kIcon', 'kSaid', 'nameSpan']],
     ['trip-ends.ts', ['sameEnds', 'showDestinationJourney']],
     ['location.ts', ['hereLately', 'onceHere']],
-    ['terrain.ts', ['overDraped']],
     ['journey-nav.ts', ['planLayer']],
   ];
   const srcStubs: [string, string[]][] = [
@@ -2168,7 +2167,6 @@ await testAsync('a ski route from where you are waits for a new position in plac
           ['shapes.ts', all('shapes signs shapeHit')],
           ['platforms.ts', all('addMapTap platformPopup')],
           ['pill.ts', all('startJourney')],
-          ['terrain.ts', all('overDraped')],
           ['journey-nav.ts', all('planLayer')],
           ['state.ts', { journey: {}, popup: {}, sameOrigin: nothing, searchState: {} }],
           ['trip-ends.ts', all('sameEnds showDestinationJourney')],

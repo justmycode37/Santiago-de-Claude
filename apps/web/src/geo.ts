@@ -21,7 +21,7 @@ export function latLon(p?: LngLat | null): { lat: number; lon: number } | undefi
 export function latLon(p?: LngLat | null) {
   return p ? { lat: p[1], lon: p[0] } : undefined;
 }
-export const lerpLL = (a: Ll, b: Ll, t: number): LngLat => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+const lerpLL = (a: Ll, b: Ll, t: number): LngLat => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 export const kxAt = (lat: number) => M_PER_DEG * Math.cos(lat * RAD);
 export const distM = (a: Ll, b: Ll) => Math.hypot((b[0] - a[0]) * kxAt((a[1] + b[1]) / 2), (b[1] - a[1]) * M_PER_DEG);
 export const offset = (p: Ll, east: number, north: number): LngLat => [
@@ -181,8 +181,6 @@ export const tilesInBox = (box: readonly [number, number, number, number], z: nu
     Array.from({ length: x1 - x0 + 1 }, (_, dx) =>
       Array.from({ length: y1 - y0 + 1 }, (_, dy) => `${x0 + dx}/${y0 + dy}`),
     ).flat())(tileOf([box[0], box[3]], z), tileOf([box[2], box[1]], z));
-export const tileLng = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
-export const tileLat = (y: number, z: number) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) / RAD;
 export const metresPerPixel = (lat: number, zoom: number, tileSize = 512) =>
   (EQUATOR_M * Math.cos(lat * RAD)) / (tileSize * 2 ** zoom);
 type Place = { title?: string; lngLat: Ll; kanteId?: string };
@@ -223,18 +221,3 @@ export function twistStarts(t: Twist, now: FingerVector): boolean {
   else if (!t.turned && Math.abs(Math.log2(is / was)) >= ZOOM_LOCK) t.zoomed = true;
   return false;
 }
-/** Metres east and north of a place in the measure of the map there, and back. */
-export const mercatorMetres = (
-  origin: LngLat,
-  p: LngLat,
-  m = EQUATOR_M * Math.cos(origin[1] * RAD),
-): [number, number] => [(mercX(p[0]) - mercX(origin[0])) * m, -(mercY(p[1]) - mercY(origin[1])) * m];
-export const mercatorLngLat = (
-  origin: LngLat,
-  x: number,
-  y: number,
-  m = EQUATOR_M * Math.cos(origin[1] * RAD),
-): LngLat => [
-  (mercX(origin[0]) + x / m) * 360 - 180,
-  Math.atan(Math.sinh(Math.PI * (1 - 2 * (mercY(origin[1]) - y / m)))) / RAD,
-];

@@ -23,7 +23,6 @@ import * as sheetContent from './app/sheet-content.ts';
 import * as pill from './app/pill.ts';
 import * as followCam from './app/follow-cam.ts';
 import * as scenery from './app/scenery.ts';
-import * as terrain from './app/terrain.ts';
 import * as vehicleFollow from './app/vehicle-follow.ts';
 import * as hereFollow from './app/here-follow.ts';
 import * as savedPlaces from './app/saved-places-ui.ts';
@@ -323,7 +322,7 @@ export function bootApp(look13: boolean, swNewer = false) {
   [
     () => pill.start(),
     keepResultsAboveKeyboard,
-    () => [followCam, scenery, terrain, vehicleFollow, journeyNav].forEach((m) => m.start()),
+    () => [followCam, scenery, vehicleFollow, journeyNav].forEach((m) => m.start()),
     () => searchPins.startLineSearch(),
     startMapControls,
     () => savedPlaces.start(),

@@ -21,7 +21,7 @@ class Program {
     this.view = [...view] as View;
     Program.all.push(this);
   }
-  static start = async (_c: unknown, _u: unknown, _style: string, view: Float64Array) => new Program(view);
+  static start = async (_c: unknown, _style: string, view: Float64Array) => new Program(view);
   now = () => Float64Array.of(...this.view, 400, 800, ...this.covered, 0, 0, 0, this.state, this.flags, 0);
   frame(): boolean {
     if (this.lost) throw new Error('the chip is gone');

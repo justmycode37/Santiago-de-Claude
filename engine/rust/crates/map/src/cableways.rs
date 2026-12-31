@@ -221,10 +221,10 @@ impl Gear {
             };
             stage.program_of_many(kind, each)
         };
-        let beams = |colour, distance| {
+        let beams = |colour| {
             ["boxVertex", "tubeVertex"].map(|vertex| {
                 let each = layout(size_of::<Beam>() as u64, wgpu::VertexStepMode::Instance, &BEAM);
-                program([vertex, colour, distance], When::Solid, each)
+                program([vertex, colour], When::Solid, each)
             })
         };
         let each = layout(size_of::<Piece>() as u64, wgpu::VertexStepMode::Instance, &PIECE);
@@ -234,9 +234,9 @@ impl Gear {
             stage.solid(bytemuck::cast_slice(&corners), bytemuck::cast_slice(&numbers), count.into(), &[])
         };
         Self {
-            solid: beams("beamFragment", "beamDistance"),
-            fading: beams("fadingFragment", "fadingDistance"),
-            rope: program(["ropeVertex", "ropeFragment", "ropeFragment"], When::Over, each),
+            solid: beams("beamFragment"),
+            fading: beams("fadingFragment"),
+            rope: program(["ropeVertex", "ropeFragment"], When::Over, each),
             corners: [BOX, TUBE, ROPE].map(corners),
         }
     }

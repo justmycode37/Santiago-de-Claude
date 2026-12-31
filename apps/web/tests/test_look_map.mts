@@ -2,10 +2,7 @@
 //   node --experimental-test-module-mocks apps/web/tests/test_look_map.mts
 import fs from 'node:fs';
 import path from 'node:path';
-import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
-import { GROUND } from '../src/app/map13-ground.ts';
 import { CALM, HOUSES, LEAST, WINDOW, isCovered, pacer } from '../src/app/map13-pace.ts';
-import { sign13 } from '../src/app/map13-signs.ts';
 import { areaSigns13, isStreet, placeSign, sportLines, sportStrength, type SportWay } from '../src/app/map13-sport.ts';
 import { MAP_LAYERS } from '../src/map-layers.ts';
 import { standIns } from './page-mocks.mts';
@@ -26,17 +23,7 @@ import {
 } from './test-util.mts';
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
-group('The ground');
-test('has the colours of the iPhone app', () =>
-  deepEq(GROUND, JSON.parse(read('apps/ios/Santiago/Resources/Data/Map/ground-colours.json'))));
-test('the native overlay template contains no ground paint or raster map', () => {
-  const template = JSON.parse(read('shared/map-overlays.json')) as StyleSpecification;
-  deepEq(
-    template.layers.map((l) => l.id),
-    ['transport-query'],
-  );
-  eq((template.layers[0].paint as Record<string, unknown>)['line-opacity'], 0);
-});
+group('The stylesheet');
 test('its stylesheet touches nothing without the switch', () => {
   const css = read('apps/web/styles/map13.css')
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -44,34 +31,6 @@ test('its stylesheet touches nothing without the switch', () => {
     .replace(/@media[^{]*\{/g, '');
   for (const [, selector] of css.matchAll(/([^{}]+)\{[^}]*\}/g))
     for (const one of selector.split(/,(?![^(]*\))/)) assert(one.trim().startsWith(':root[data-look]'), one.trim());
-});
-
-group('Signs');
-test('platforms, places and vehicles render for both themes, unknown signs fall through', () => {
-  const labels: string[] = [];
-  const ctx = new Proxy(
-    {
-      measureText: () => ({ width: 20 }),
-      fillText: (text: string) => labels.push(text),
-    },
-    { get: (obj, key) => Reflect.get(obj, key) ?? anyProxy() },
-  );
-  const document = { createElement: () => ({ getContext: () => ctx }) };
-  withGlobals({ document, window: { devicePixelRatio: 2 }, Path2D: class {} }, () => {
-    for (const dark of [false, true]) {
-      for (const parts of [
-        ['s13', 'edge', '3'],
-        ['pl', 'train'],
-        ['area', 'ski'],
-        ['vh', '', '112233', 'ffffff', 'S1'],
-      ]) {
-        const sign = sign13(parts, dark);
-        assert(sign && sign.img.width > 0 && sign.img.height > 0, parts.join());
-      }
-      eq(sign13(['nothing'], dark), null);
-    }
-  });
-  deepEq(labels, ['3', 'S1', '3', 'S1']);
 });
 
 group('Slow frames');

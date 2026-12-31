@@ -9,7 +9,7 @@ use crate::screen::Screen;
 use crate::style::Style;
 use crate::touch::{Event, Hand, Lead, Tilt};
 use glam::DVec2;
-use js_sys::{Array, Function, Object, Reflect, Uint8Array};
+use js_sys::{Array, Object, Reflect, Uint8Array};
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 
@@ -17,16 +17,14 @@ use wasm_bindgen::prelude::*;
 pub struct WebMap {
     map: Map,
     screen: Screen,
-    /// The signs, over what the page draws on the ground.
-    upper: Option<Screen>,
 }
 
-async fn show(canvas: web_sys::HtmlCanvasElement, size: [u32; 2], clear: bool) -> Result<(Screen, Gpu), String> {
+async fn show(canvas: web_sys::HtmlCanvasElement, size: [u32; 2]) -> Result<(Screen, Gpu), String> {
     let mut how = wgpu::InstanceDescriptor::new_without_display_handle();
     how.backends = wgpu::Backends::GL;
     let instance = wgpu::Instance::new(how);
     let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(|e| e.to_string())?;
-    Screen::new(&instance, surface, size, clear).await
+    Screen::new(&instance, surface, size, false).await
 }
 
 fn thing(fields: &[(&str, JsValue)]) -> JsValue {
@@ -41,10 +39,8 @@ fn thing(fields: &[(&str, JsValue)]) -> JsValue {
 #[wasm_bindgen]
 impl WebMap {
     /// - `ratio`: pixels a point; `width` and `height` are points
-    /// - `upper`: a second canvas, for the signs
     pub async fn start(
         canvas: web_sys::HtmlCanvasElement,
-        upper: Option<web_sys::HtmlCanvasElement>,
         style: String,
         camera: Vec<f64>,
         width: f64,
@@ -52,7 +48,7 @@ impl WebMap {
         ratio: f64,
     ) -> Result<WebMap, JsValue> {
         let size = [width, height].map(|v| (v * ratio).round() as u32);
-        let (screen, gpu) = show(canvas, size, false).await?;
+        let (screen, gpu) = show(canvas, size).await?;
         let at = Camera {
             middle: DVec2::ZERO,
             zoom: 0.,
@@ -62,16 +58,8 @@ impl WebMap {
             covered: [0.; 4],
         };
         let at = lay(&at, &camera, |_| 0.);
-        let mut map = Map::new(&style, at, ratio, gpu).map_err(|e| format!("{e:?}"))?;
-        let upper = match upper {
-            Some(canvas) => {
-                let (screen, gpu) = show(canvas, size, true).await?;
-                map.set_upper(Some(gpu));
-                Some(screen)
-            }
-            None => None,
-        };
-        Ok(Self { map, screen, upper })
+        let map = Map::new(&style, at, ratio, gpu).map_err(|e| format!("{e:?}"))?;
+        Ok(Self { map, screen })
     }
 
     pub fn update(&mut self, channel: &str, json: &str) -> bool {
@@ -85,9 +73,6 @@ impl WebMap {
         self.map.resize(width, height, ratio);
         let size = [width, height].map(|v| (v * ratio).round() as u32);
         self.screen.resize(size);
-        if let Some(upper) = &mut self.upper {
-            upper.resize(size);
-        }
     }
     pub fn style(&mut self, style: &str) -> Result<(), JsValue> {
         Ok(self.map.set_style(style).map_err(|e| format!("{e:?}"))?)
@@ -95,30 +80,9 @@ impl WebMap {
 
     /// Goes on to `now` (seconds) and draws. - Returns: whether another frame has to follow though nothing happens.
     /// It throws where the graphics chip is gone: then the page begins again on a new canvas.
-    /// - `distances`: for what the page draws of its own over the ground. It is called before anything else is drawn, with
-    ///   whether anything stands there; if so, the canvas shows during the call how far away that is: `nearest / distance`
-    ///   in three colours, 0…1. Not called while it is all as it was told last.
-    pub fn frame(&mut self, now: f64, distances: Option<Function>) -> Result<bool, JsValue> {
-        let mut moves = self.map.step(now);
-        if let Some(tell) = distances {
-            if let Some(any) = self.map.new_distances(self.screen.size()) {
-                if any {
-                    self.screen.draw(|to, size| {
-                        self.map.draw_distances(to, size);
-                        false
-                    })?;
-                }
-                tell.call1(&JsValue::NULL, &any.into())?;
-            }
-        }
-        moves |= self.screen.draw(|to, size| self.map.draw(to, size))?;
-        if let Some(upper) = &mut self.upper {
-            moves |= upper.draw(|to, size| {
-                self.map.draw_upper(to, size);
-                false
-            })?;
-        }
-        Ok(moves)
+    pub fn frame(&mut self, now: f64) -> Result<bool, JsValue> {
+        let moves = self.map.step(now);
+        Ok(moves | self.screen.draw(|to, size| self.map.draw(to, size))?)
     }
 
     /// `{id, address}`: to be fetched; without an address: nobody waits for it any more.

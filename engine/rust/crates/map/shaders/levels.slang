@@ -148,13 +148,6 @@ float4 levelFragment(Seen p) : SV_Target
     if (isOther(p.position)) discard;
     return float4(c, 1) * light.roof.w;
 }
-[shader("fragment")]
-float4 levelDistance(Seen p) : SV_Target
-{
-    if (isOther(p.position)) discard;
-    return distance(p.far);
-}
-
 bool isNoRim(Seen p)
 {
     float3 way = p.at.xyz - place.eye;
@@ -175,12 +168,6 @@ float4 rimFragment(Seen p) : SV_Target
     float3 c = coloured(p);
     if (isNoRim(p)) discard;
     return float4(c, 1) * light.roof.w;
-}
-[shader("fragment")]
-float4 rimDistance(Seen p) : SV_Target
-{
-    if (isNoRim(p)) discard;
-    return distance(p.far);
 }
 /// Over all that is behind it: the land goes on to the edge and hides what a pit's edge does, but the floor shines through a
 /// little. It has the land's own picture, where the eye has it.
@@ -213,7 +200,6 @@ struct Plane
     /// The masks of its outline and of where it is not, its tone, and whether it is darker towards its edge.
     [[vk::location(1)]] nointerpolation int4 kind;
     [[vk::location(2)]] nointerpolation float back;
-    [[vk::location(3)]] float far;
 };
 [shader("vertex")]
 Plane planeVertex([[vk::location(0)]] float4 at : PLACE, [[vk::location(1)]] uint4 kind : KIND)
@@ -223,7 +209,6 @@ Plane planeVertex([[vk::location(0)]] float4 at : PLACE, [[vk::location(1)]] uin
     o.kind = int4(kind);
     o.back = at.w;
     o.position = mul(place.clip, float4(o.at, 1));
-    o.far = o.position.w;
     return o;
 }
 bool isNoPlane(Plane p)
@@ -238,10 +223,4 @@ float4 planeFragment(Plane p) : SV_Target
     // (a little darker towards its edge: it lies lower than all round it)
     if (p.kind.w > 0) c *= 1 - shade() * 0.5 * exp(-max(0.0, maskAt(p.at.xy, p.kind.x) - EDGE) * REACH / 1.6);
     return float4(back(c, p.back), 1) * light.roof.w;
-}
-[shader("fragment")]
-float4 planeDistance(Plane p) : SV_Target
-{
-    if (isNoPlane(p)) discard;
-    return distance(p.far);
 }

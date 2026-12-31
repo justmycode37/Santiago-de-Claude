@@ -56,8 +56,7 @@ const SEEN = new Map([
     [BUILDINGS, BUILDINGS_SEEN],
   ]),
   TOLD = new Set([...SEEN.keys(), PLACE]);
-const FIXED = new Set([CODE, LIBS, DATA, BIG_DATA, THUMBS]),
-  MAPLIBRE = /\/maplibre-[0-9a-f]{10}\/maplibre-gl[\w.-]*\.(?:mjs|css)$/;
+const FIXED = new Set([CODE, LIBS, DATA, BIG_DATA, THUMBS]);
 const OWN_STORES: [RegExp, Store][] = [
   [/\/[\w.-]+-[A-Z2-7]{8}\.js$/, CODE],
   [STATION_INDEX, CODE],
@@ -107,11 +106,9 @@ function storeFor(url: URL): Store | null {
   if (url.origin === ORIGIN)
     return !url.href.startsWith(scope())
       ? null
-      : MAPLIBRE.test(p)
-        ? CODE
-        : url.search
-          ? null
-          : (OWN_STORES.find(([re]) => re.test(p))?.[1] ?? null);
+      : url.search
+        ? null
+        : (OWN_STORES.find(([re]) => re.test(p))?.[1] ?? null);
   if (/^vectortiles\d*\.geo\.admin\.ch$/.test(host))
     return /^\/tiles\/[^/]+\/[^/]+\/\d+\/\d+\/\d+\.pbf$/.test(p)
       ? VECTOR

@@ -25,33 +25,33 @@ wgsl map \
   -entry shadeVertex -stage vertex -entry shadeFragment -stage fragment \
   -entry signVertex -stage vertex -entry signFragment -stage fragment \
   -entry holeVertex -stage vertex -entry holeFragment -stage fragment
-wgsl land -entry landVertex -stage vertex -entry landFragment -stage fragment -entry landDistance -stage fragment
-wgsl houses -entry houseVertex -stage vertex -entry houseFragment -stage fragment -entry houseDistance -stage fragment
-wgsl landmarks -entry landmarkVertex -stage vertex -entry landmarkFragment -stage fragment -entry landmarkDistance -stage fragment
+wgsl land -entry landVertex -stage vertex -entry landFragment -stage fragment
+wgsl houses -entry houseVertex -stage vertex -entry houseFragment -stage fragment
+wgsl landmarks -entry landmarkVertex -stage vertex -entry landmarkFragment -stage fragment
 wgsl trees \
   -entry treeVertex -stage vertex -entry treeFarVertex -stage vertex \
-  -entry treeFragment -stage fragment -entry treeDistance -stage fragment \
+  -entry treeFragment -stage fragment \
   -entry treeShadeVertex -stage vertex -entry treeShadeFragment -stage fragment
 wgsl cableways \
   -entry boxVertex -stage vertex -entry tubeVertex -stage vertex \
-  -entry beamFragment -stage fragment -entry beamDistance -stage fragment \
-  -entry fadingFragment -stage fragment -entry fadingDistance -stage fragment \
+  -entry beamFragment -stage fragment \
+  -entry fadingFragment -stage fragment \
   -entry ropeVertex -stage vertex -entry ropeFragment -stage fragment
 wgsl stations \
-  -entry stationVertex -stage vertex -entry stationFragment -stage fragment -entry stationDistance -stage fragment \
+  -entry stationVertex -stage vertex -entry stationFragment -stage fragment \
   -entry photoStationFragment -stage fragment -entry paneFragment -stage fragment -entry tailFragment -stage fragment -entry glassFragment -stage fragment \
-  -entry wellVertex -stage vertex -entry wellFragment -stage fragment -entry wellDistance -stage fragment \
+  -entry wellVertex -stage vertex -entry wellFragment -stage fragment \
   -entry shadowVertex -stage vertex -entry shadowFragment -stage fragment \
   -entry wireVertex -stage vertex -entry wireFragment -stage fragment \
   -entry wordVertex -stage vertex -entry wordFragment -stage fragment
 wgsl levels \
-  -entry levelVertex -stage vertex -entry levelFragment -stage fragment -entry levelDistance -stage fragment \
-  -entry rimVertex -stage vertex -entry rimFragment -stage fragment -entry rimDistance -stage fragment \
+  -entry levelVertex -stage vertex -entry levelFragment -stage fragment \
+  -entry rimVertex -stage vertex -entry rimFragment -stage fragment \
   -entry frontVertex -stage vertex -entry frontFragment -stage fragment -entry paneFragment -stage fragment \
-  -entry planeVertex -stage vertex -entry planeFragment -stage fragment -entry planeDistance -stage fragment
+  -entry planeVertex -stage vertex -entry planeFragment -stage fragment
 wgsl vehicles \
-  -entry modelVertex -stage vertex -entry modelFragment -stage fragment -entry modelDistance -stage fragment \
-  -entry boxVertex -stage vertex -entry boxFragment -stage fragment -entry boxDistance -stage fragment \
+  -entry modelVertex -stage vertex -entry modelFragment -stage fragment \
+  -entry boxVertex -stage vertex -entry boxFragment -stage fragment \
   -entry shadeVertex -stage vertex -entry shadeFragment -stage fragment \
   -entry markVertex -stage vertex -entry markFragment -stage fragment
 for file in "$out"/*.wgsl; do
