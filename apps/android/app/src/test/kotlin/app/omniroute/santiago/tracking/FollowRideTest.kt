@@ -93,15 +93,20 @@ class FollowRideTest {
         ShadowAlarmManager.setAutoSchedule(true)
     }
 
-    private fun pumpUntil(what: String, ready: () -> Boolean) {
+    /** The app goes on for so many hundredths of a second, or until it is [ready]: whether it was. */
+    private fun pump(rounds: Int, ready: () -> Boolean = { false }): Boolean {
         val main = shadowOf(Looper.getMainLooper())
         val timer = CountDownLatch(1)
-        repeat(300) {
+        repeat(rounds) {
             main.idle()
-            if (ready()) return
+            if (ready()) return true
             timer.await(10L, TimeUnit.MILLISECONDS)
         }
-        fail("Timed out: $what")
+        return false
+    }
+
+    private fun pumpUntil(what: String, rounds: Int = 300, ready: () -> Boolean) {
+        if (!pump(rounds, ready)) fail("Timed out: $what")
     }
 
     /** The fixes of someone on the bus, so many seconds after it left, as the phone gives them. */
@@ -117,6 +122,10 @@ class FollowRideTest {
         )
     }
 
+    /** Whole seconds since it left. */
+    private val since
+        get() = (System.currentTimeMillis() / 1000 - dep).toInt()
+
     private val rideNow
         get() = Follow.state.value!!.journey.getLegs(0).ride
 
@@ -124,10 +133,20 @@ class FollowRideTest {
     fun theRideGoesByTheVehicleTheyAreOn() {
         Follow.start(app, journey(planned), "Alpha", "Gamma", publicRequest = true, startsElsewhere = false)
         val alarm = Follow.timetableAlerts().single().atMs
-        ride(5..66 step 5)
+        // They look around by a fix no older than twenty seconds, and are sure by two fixes fifteen seconds apart, the
+        // first of them five seconds after that look at the earliest: the last one comes while the test runs.
+        ride(5..60 step 5)
+        val looked = since - 18
+        ride(looked..looked)
         pumpUntil("the vehicles around are looked at") { "CachedGetTrip" in engine.localMethods }
-        pumpUntil("their trip is known") {
-            ride(67..84 step 1)
+        var next = looked + 1
+        var round = 0
+        // (one after the other, as the answer with their trip comes in between)
+        pumpUntil("their trip is known", rounds = 3_000) {
+            if (round++ % 5 == 0 && next <= since) {
+                ride(next..next)
+                next++
+            }
             rideNow.tripId == ridden.tripId
         }
         assertEquals(ridden.to.arr, rideNow.to.arr)
@@ -152,23 +171,40 @@ class FollowRideTest {
     @Test
     fun aTripPickedElsewhereLooksForNoVehicleBeforeTheyAreOnItsWay() {
         val far = GpsFilter.offset(TestTrips.stopA, 0.0, 3_000.0)
+        fun along(metres: Double) = GpsFilter.offset(far, metres, 0.0)
+        val beside =
+            Vehicle.newBuilder()
+                .setTripId(ridden.tripId)
+                .setServiceDate(ridden.serviceDate)
+                .setFrom(far.coord())
+                .setTo(along(1_600.0).coord())
+        engine.vehicles = {
+            LocalEngine.Answer.Done(VehiclesResponse.newBuilder().addVehicles(beside).build().toByteArray(), true)
+        }
+        fun drive() {
+            for (k in 5..84 step 5) Follow.onLocation(
+                Location("gps").apply {
+                    val at = along(8.0 * k)
+                    latitude = at.lat
+                    longitude = at.lon
+                    accuracy = 8f
+                    time = (dep + k) * 1000
+                },
+            )
+        }
         Follow.start(app, journey(planned), "Alpha", "Gamma")
         assertTrue(saved.getBoolean("startsElsewhere", false))
-        for (k in 5..84 step 5) Follow.onLocation(
-            Location("gps").apply {
-                val at = GpsFilter.offset(far, 8.0 * k, 0.0)
-                latitude = at.lat
-                longitude = at.lon
-                accuracy = 8f
-                time = (dep + k) * 1000
-            },
-        )
-        shadowOf(Looper.getMainLooper()).idle()
+        drive()
+        pump(50)
         // (which vehicle they sit in is looked for all the same, on this phone: that is no matter of the trip)
         assertTrue("no trip is looked at", engine.localMethods.none { it == "CachedGetTrip" })
         assertNull(Follow.state.value!!.rideOffer)
         assertFalse(FollowNotice.OTHER_VEHICLE in Follow.state.value!!.notices)
         assertEquals(emptyList<String>(), said)
+        // One from where they are does look at the vehicle beside them.
+        Follow.start(app, journey(planned), "Alpha", "Gamma", startsElsewhere = false)
+        drive()
+        pumpUntil("the vehicle beside them is looked at") { "CachedGetTrip" in engine.localMethods }
     }
 
     @Test
