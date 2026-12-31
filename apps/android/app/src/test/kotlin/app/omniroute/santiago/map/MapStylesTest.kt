@@ -45,7 +45,6 @@ class MapStylesTest {
             assertEquals(14, base.getInt("maxzoom"))
             assertFalse(sources.has("swissimage_wmts"))
             assertFalse(style.layers().values.any { it.getString("type") == "background" })
-            assertEquals(0, style.layers().getValue("transport-query").getJSONObject("paint").getInt("line-opacity"))
             for (id in
                 listOf(
                     TRAILS,

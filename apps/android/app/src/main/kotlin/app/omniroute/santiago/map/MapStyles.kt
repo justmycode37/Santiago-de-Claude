@@ -28,6 +28,8 @@ internal data class StyleKey(val theme: BaseMap, val dark: Boolean) {
     }
 }
 
+/** swisstopo's streets and tracks, to be asked for: the engine draws them. shared/map-overlays.json */
+internal const val TRANSPORT_QUERY = "transport-query"
 internal const val ROUTE = "santiago-route"
 internal const val TRAILS = "santiago-trails"
 internal const val LEVEL_PLAN = "santiago-level-plan"
@@ -127,6 +129,13 @@ internal object MapStyles {
                 ),
             )
         val merged = style.getJSONArray("layers")
+        // MapLibre Native neither loads nor searches a layer whose opacity is 0 (the web's does both). This little
+        // of it is not seen.
+        for (i in 0 until merged.length()) {
+            val layer = merged.getJSONObject(i)
+            if (layer.getString("id") != TRANSPORT_QUERY) continue
+            layer.put("minzoom", 14).getJSONObject("paint").put("line-opacity", 0.001)
+        }
         if (addRelief) merged.put(reliefLayer(dark))
         merged.append(levelPlanLayers(dark))
         if (sources.has("base_v1.0.0")) merged.put(buildingsLayer(dark))
