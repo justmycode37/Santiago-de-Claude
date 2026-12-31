@@ -94,7 +94,7 @@ nonisolated struct StationJourneyWalk: Hashable, Sendable {
             )
         }
         let request = Request(
-            bbox: model.bbox, heights: model.levels.map { [$0.id, $0.z] },
+            bbox: model.bbox, heights: model.heights,
             walks: walks, boarding: boarding, fallbackLevel: fallbackLevel,
             follow: String(localized: "Follow the walking route"),
             arrive: String(localized: "Arrive at the end of the station walk")

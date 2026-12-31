@@ -9,7 +9,7 @@ others beside the map chooses the level; on a journey the map goes along by itse
 The rooms are those of the 3D tour (`data/stations3d/<key>.js` and `.solid.js`, see [station3d.md](station3d.md)). They are fetched
 when the map is near a station (zoom 15.5) and ahead for every station of a chosen journey, with or without the tour's add-on.
 Without a model, or with only one level, there is no button and nothing changes. One station has a plan but no model and is
-offered all the same, since the heights of its floors are known: Zürich Flughafen (`StationLevels.measured`), with its platforms
+offered all the same, since the heights of its floors are known: Zürich Flughafen (`measured` in `engine/rust/crates/ways/src/file/derived.rs`), with its platforms
 and the street; the hall between them has no floor in the plan and is not offered.
 
 `LevelsMapLayer` finds the station (`LevelPlaces`), has the `LevelScene` made away from the main thread and keeps the last two.
@@ -20,11 +20,11 @@ the station from outside), the one the traveller is on (`here`), and whether som
 
 A level has the same number everywhere: in the steps of a journey, in the directions, on the button, in the station's 3D view, in what is
 read out. It is the journey planner's, which is OpenStreetMap's and that of SBB's own plan of Zürich HB (platforms 31 to 34 on −4). The 3D
-models count some stations' levels in another way, because their code wants whole numbers: `LevelNumbers.other` says for each of those which
-number is shown, and `NumberedFloors` finds the way back from a journey's level to the model's floor. Whoever writes a level asks
+models count some stations' levels in another way, because their code wants whole numbers: `engine/rust/crates/ways/src/numbers.rs` says for each of those which
+number is shown, and the loaded station finds the way back from a journey's level to the model's floor (`StationRules.floors`). Whoever writes a level asks
 `levels.tag(…)`, never the model's `id`. `LevelNumberTests` holds every platform of every model against what the planner said of it
-(`Fixtures/planner-levels.json`); a new model whose levels differ fails there. At Zürich Hardbrücke the planner itself is one off:
-`EngineLevels` puts that right as it comes in.
+(`Fixtures/planner-levels.json`); a new model whose levels differ fails there. At Zürich Hardbrücke the map itself is one off:
+the engine puts that right as it answers (`mapped_level`).
 
 ## Which level is shown
 

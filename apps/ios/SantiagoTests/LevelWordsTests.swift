@@ -103,7 +103,7 @@ struct LevelWordsTests {
         "basel",
         "winterthur"
     ]) nonisolated func everyPlatformHasItsSignToItself(_ key: String) throws {
-        let (m, s) = try LevelTests.model(key), some = StationLevels.offered(StationLevels.placed(m, s).solid)
+        let (m, s) = try LevelTests.model(key), some = StationLevels.offered(s)
         let all = LevelSign.all(m, s) { l in some.firstIndex { $0.id == l } }
         for (n, l) in some.enumerated() {
             let edges = all.filter { $0.floor == n && $0.kind == .platform },

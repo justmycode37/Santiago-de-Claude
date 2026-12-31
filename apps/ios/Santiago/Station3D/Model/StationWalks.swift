@@ -120,6 +120,6 @@ nonisolated final class StationWalks: Sendable {
     @concurrent
     func warm(_ station: String) async {
         guard let key = Station3DCatalog.modelKey(for: station), let model = try? await load(key) else { return }
-        StationRouter.warm(model)
+        _ = model.opened
     }
 }

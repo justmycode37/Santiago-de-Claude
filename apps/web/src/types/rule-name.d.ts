@@ -38,6 +38,7 @@ export type RuleName =
   | 'sign-match'
   | 'ski-day'
   | 'slope'
+  | 'station'
   | 'station-steps'
   | 'timeline'
   | 'tracking'

@@ -21,8 +21,8 @@ pub enum Question {
     Match {
         text: Option<String>,
         parsed: Option<Reading>,
-        landmarks: Vec<Landmark>,
-        access: Vec<[Point; 2]>,
+        station: u64,
+        day: String,
         #[serde(default)]
         departures: Vec<Departure>,
     },
@@ -45,16 +45,17 @@ pub struct Reading {
 
 #[derive(Clone, Copy, Deserialize)]
 pub struct Point {
-    x: f64,
-    y: f64,
-    li: i32,
+    pub x: f64,
+    pub y: f64,
+    pub li: i32,
 }
+/// What a sign can name, and where. Several places of one `group` are one thing.
 #[derive(Deserialize)]
 pub struct Landmark {
-    kind: String,
-    text: String,
-    group: Option<String>,
-    at: Point,
+    pub kind: String,
+    pub text: String,
+    pub group: Option<String>,
+    pub at: Point,
 }
 #[derive(Deserialize)]
 pub struct Departure {
@@ -413,9 +414,12 @@ impl Question {
             Self::Normal { text } => json!(normal(&text)),
             Self::Parse { text } => json!(parse(&text)),
             Self::Score { text, name } => json!(score(&parse(&text), &name)),
-            Self::Match { text, parsed, landmarks, access, departures } => {
+            Self::Match { text, parsed, station, day, departures } => {
                 let p = parsed.unwrap_or_else(|| parse(text.as_deref().unwrap_or_default()));
-                let obs = observations(&p, &landmarks, &access, &departures);
+                let obs = crate::ways::get(station).map_or_else(Vec::new, |m| {
+                    let s = m.survey(&day);
+                    observations(&p, &s.landmarks, &s.access, &departures)
+                });
                 let explain = if obs.is_empty() {
                     "Nothing on this sign matches this station".to_string()
                 } else {
@@ -432,7 +436,7 @@ mod tests {
     use super::*;
 
     fn matched(text: &str, departures: Value) -> Value {
-        let q = json!({"sign-match":{"op":"match","text":text,"landmarks":[
+        let landmarks = json!([
             {"kind":"platform","text":"7","at":{"x":0,"y":0,"li":0}},
             {"kind":"sector","text":"7:AB","at":{"x":1,"y":0,"li":0}},
             {"kind":"platform","text":"8","at":{"x":10,"y":0,"li":0}},
@@ -440,15 +444,17 @@ mod tests {
             {"kind":"shop","text":"Kiosk","group":"a","at":{"x":31,"y":0,"li":1}},
             {"kind":"shop","text":"Kiosk","group":"b","at":{"x":40,"y":0,"li":1}},
             {"kind":"exit","text":"Station square","at":{"x":31,"y":0,"li":1}}
-        ],"access":[
+        ]);
+        let access = json!([
             [{"x":10,"y":0,"li":0},{"x":12,"y":0,"li":1}],
             [{"x":26,"y":0,"li":0},{"x":15,"y":0,"li":1}],
             [{"x":240,"y":0,"li":0},{"x":300,"y":0,"li":1}],
             [{"x":27,"y":0,"li":0},{"x":15,"y":0,"li":2}]
-        ],"departures":departures}});
-        let out: Value = serde_json::from_str(&crate::answer(&q.to_string())).unwrap();
-        assert!(out.get("wrong").is_none(), "{out}");
-        out["is"]["observations"].clone()
+        ]);
+        let landmarks = Vec::<Landmark>::deserialize(landmarks).unwrap();
+        let access = Vec::<[Point; 2]>::deserialize(access).unwrap();
+        let departures = Vec::<Departure>::deserialize(departures).unwrap();
+        json!(observations(&parse(text), &landmarks, &access, &departures))
     }
 
     #[test]

@@ -1,20 +1,17 @@
 //! Only public models survive a query. Coordinates, journey times and
-//! preferences live just for the call. A fresh handle distinguishes revisions.
+//! preferences live just for the call. A handle stays valid until the app ends.
+mod library;
 mod transfer;
-use super::station_steps::Landmarks;
 use kante_ways::{Change, Prefs, Quay, Station};
+pub(super) use library::{get, Load, Model, Record};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
 pub(crate) use transfer::Reroute;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Question {
-    Transfer(transfer::Transfer),
     Path(transfer::Path),
-    Street(transfer::Street),
     Reroute(transfer::Reroute),
     Indoor(transfer::Indoor),
     Change(Change),
@@ -22,7 +19,7 @@ pub enum Question {
         was: Box<Quay>,
         now: Box<Quay>,
     },
-    Load(Value),
+    Load(Box<library::Load>),
     Ask {
         id: u64,
         what: String,
@@ -34,65 +31,49 @@ pub enum Question {
         prefs: Prefs,
     },
 }
-pub(super) struct Model {
-    pub graph: Station,
-    pub names: Landmarks,
+
+#[derive(Deserialize)]
+struct Place {
+    xy: Option<[f64; 2]>,
+    number: f64,
 }
 
-#[derive(Default)]
-struct Models {
-    last: u64,
-    recent: VecDeque<(u64, Arc<Model>)>,
-}
-static MODELS: Mutex<Models> = Mutex::new(Models { last: 0, recent: VecDeque::new() });
-
-pub(super) fn get(id: u64) -> Option<Arc<Model>> {
-    let mut models = MODELS.lock().unwrap();
-    let at = models.recent.iter().position(|(key, _)| *key == id)?;
-    let entry = models.recent.remove(at)?;
-    let station = entry.1.clone();
-    models.recent.push_front(entry);
-    Some(station)
+/// The surveyed floors of places whose floors are known by their numbers.
+fn floors(station: &Station, places: &Value) -> Result<Value, String> {
+    let places = Vec::<Place>::deserialize(places).map_err(|e| e.to_string())?;
+    Ok(places.iter().map(|p| station.floor_of(p.number, p.xy.map(|[x, y]| [x, y, 0.]))).collect())
 }
 
 pub fn answer(q: Question) -> Result<Value, String> {
     match q {
-        Question::Transfer(t) => Ok(super::json(t.select())),
         Question::Path(p) => Ok(json!(p.choice())),
-        Question::Street(s) => Ok(s.link()),
         Question::Reroute(r) => Ok(r.request()),
         Question::Indoor(i) => Ok(i.next()),
         Question::Change(c) => Ok(super::json(c.timing())),
         Question::Revision { was, now } => Ok(json!(now.revision(&was))),
-        Question::Load(model) => {
-            let graph = Station::new(&model)?;
-            let names = Landmarks::new(&model, &graph.stop_nodes);
-            let station = Arc::new(Model { graph, names });
-            let mut models = MODELS.lock().unwrap();
-            models.last += 1;
-            let id = models.last;
-            models.recent.push_front((id, station.clone()));
-            models.recent.truncate(4);
-            drop(models);
-            Ok(json!({"id":id,"stopNodes":station.graph.stop_nodes}))
-        }
+        Question::Load(station) => station.open(),
         Question::Ask { id, what, from, to, prefs } => {
-            let Some(model) = get(id) else { return Ok(json!({"expired":true})) };
+            let model = get(id).ok_or("unknown station")?;
             let station = &model.graph;
             Ok(match what.as_str() {
                 // A walk is a route with its line on the floors; who compares many needs only the route.
-                "route" | "walk" => match if what == "walk" {
-                    station.walk(&from, &to, &prefs)
-                } else {
-                    station.route(&from, &to, &prefs)
-                } {
+                "route" | "walk" => match model.route(&what, &from, &to, &prefs) {
                     Ok(r) => json!({"route":r}),
                     Err(reason) => json!({"fail":reason}),
                 },
+                "boarding" => json!({"stop":station.boarding(&from)}),
+                "entrance" => {
+                    let (entrance, node) = station.entrance_at(&from, &prefs.day).unzip();
+                    json!({"entrance":entrance,"node":node})
+                }
+                "access" => json!({"access":station.access(&from,&prefs.day)}),
+                "path" => json!({"level":station.on_path(&from,&prefs.day)}),
+                "hall" => json!({"level":station.in_hall(&from,&prefs.day)}),
+                "section" => json!({"shown":station.is_section(&from,&to,&prefs)}),
                 "resolve" => json!({"ends":station.resolve(&from,&prefs.day)}),
-                "snap" => json!({"hit":station.snap_to_graph(&from,&prefs.day)}),
                 "sectors" => json!({"times":station.sector_times(&from,&to,&prefs)}),
-                "closed" => json!({"mask":station.closed(&prefs.day)}),
+                "floors" => json!({"floors":floors(station,&from)?}),
+                "closures" => json!({"closures":model.closures(&prefs.day)}),
                 _ => return Err("unknown station question".into()),
             })
         }
@@ -103,27 +84,16 @@ pub fn answer(q: Question) -> Result<Value, String> {
 mod tests {
     use super::*;
     fn ask(q: Value) -> Value {
-        let text = crate::answer(&json!({"ways":q}).to_string());
+        door("ways", q)
+    }
+    fn ask_station(q: Value) -> Value {
+        door("station", q)
+    }
+    fn door(rule: &str, q: Value) -> Value {
+        let text = crate::answer(&json!({rule:q}).to_string());
         let reply: Value = serde_json::from_str(&text).unwrap();
         assert!(reply.get("wrong").is_none(), "{reply}");
         reply["is"].clone()
-    }
-
-    #[test]
-    fn transfer_selects_one_graph_and_only_edge_positions_pin_a_platform() {
-        let pick = |from: Value, to: Value| ask(json!({"transfer": {"from":from, "to":to}}));
-        let platform = json!({"key":"bern", "platform":true, "position":true});
-        let spot = json!({"key":"bern", "platform":true, "position":true, "edge":true});
-        let bay = json!({"key":"bern", "position":true});
-        let outside = json!({"outside":true});
-        assert_eq!(pick(spot.clone(), platform.clone()), json!({"key":"bern","from":"spot","to":"platform"}));
-        assert_eq!(pick(outside.clone(), bay.clone()), json!({"key":"bern","from":"outside","to":"position"}));
-        assert_eq!(pick(bay, outside.clone()), json!({"key":"bern","from":"position","to":"outside"}));
-        let other = json!({"key":"tram","platform":true,"outside":true});
-        assert_eq!(pick(other, spot), json!({"key":"bern","from":"outside","to":"spot"}));
-        assert!(pick(platform, json!({"key":"tram","platform":true})).is_null());
-        assert!(pick(outside.clone(), outside.clone()).is_null());
-        assert!(pick(outside, json!({"key":"bern"})).is_null());
     }
 
     #[test]
@@ -139,20 +109,6 @@ mod tests {
         assert_eq!(path(false, true, 2, false, false), "empty");
         assert_eq!(path(false, false, 1, false, false), "empty");
         assert_eq!(path(false, false, 2, false, false), "walk");
-    }
-
-    #[test]
-    fn links_keep_doors_and_do_not_double_back_to_old_platforms() {
-        let link = |platform, gap, place, offset| {
-            ask(json!({"street":{
-                "platform":platform,"gapM":gap,"toPlace":place,"offsetM":offset,"rideGapM":1.
-            }}))
-        };
-        assert_eq!(link(false, 2., false, 5.), json!({"join":true,"exact":false}));
-        assert_eq!(link(false, 12., false, 5.01), json!({"join":false,"exact":true}));
-        assert_eq!(link(false, 1.99, false, 0.)["join"], false);
-        assert_eq!(link(false, 0., true, 0.)["join"], true);
-        assert_eq!(link(true, 20., true, 0.)["join"], false);
     }
 
     #[test]
@@ -209,27 +165,126 @@ mod tests {
         }
     }
 
+    const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../data/stations3d");
+    fn text(name: &str) -> String {
+        std::fs::read_to_string(format!("{DATA}/{name}")).unwrap()
+    }
+
     #[test]
-    fn device_and_direct_use_the_same_walk_and_drop_old_handles() {
-        let file = include_str!("../../../../../data/stations3d/zurich.js");
-        let model: Value =
-            serde_json::from_str(file.split_once("] = ").unwrap().1.trim().trim_end_matches(';')).unwrap();
+    fn a_handle_outlives_many_other_stations() {
+        let file = text("zurich.js");
+        let model = kante_ways::file::payload(&file).and_then(|v| kante_ways::file::model(v, "zurich")).unwrap();
         let direct = Station::new(&model).unwrap();
-        let loaded = ask(json!({"load":model}));
+        let id = ask(json!({"load":{"model":file}}))["id"].clone();
         let from = json!({"stop":{"ref":"41/42","at":[95.27,91.37]}});
         let to = json!({"stop":{"ref":"14","at":[-61.62,125.39]}});
-        let walk = |step_free| json!({"ask":{"id":loaded["id"],"what":"route","from":from,"to":to,"prefs":{"stepFree":step_free,"day":"2026-12-28"}}});
-        for step_free in [false, true] {
-            let prefs = Prefs { step_free, day: "2026-12-28".into(), ..Default::default() };
-            let route = direct.route(&from, &to, &prefs).unwrap();
-            let answer = ask(walk(step_free));
-            assert_eq!(route.seconds, if step_free { 252 } else { 191 });
-            assert_eq!(answer["route"]["seconds"], route.seconds);
-            assert_eq!(answer["route"]["nodes"], json!(route.nodes));
+        let walk = |step_free| json!({"ask":{"id":id,"what":"route","from":from,"to":to,"prefs":{"stepFree":step_free,"day":"2026-12-28"}}});
+        let compare = || {
+            for step_free in [false, true] {
+                let prefs = Prefs { step_free, day: "2026-12-28".into(), ..Default::default() };
+                let route = direct.route(&from, &to, &prefs).unwrap();
+                let answer = ask(walk(step_free));
+                assert_eq!(route.seconds, if step_free { 252 } else { 191 });
+                assert_eq!(answer["route"]["seconds"], route.seconds);
+                assert_eq!(answer["route"]["nodes"], json!(route.nodes));
+            }
+        };
+        compare();
+        for i in 0..6 {
+            ask(json!({"load":{"model":{"name":format!("other {i}"),"graph":{"nodes":[],"edges":[]}}}}));
         }
-        for _ in 0..4 {
-            ask(json!({"load":{"graph":{"nodes":[],"edges":[]}}}));
+        // It is read anew, and still is the station the host knows by this number.
+        compare();
+        assert_eq!(ask(json!({"load":{"model":model}}))["id"], id, "text and record are one station");
+        let wrong = crate::answer(&json!({"ways":{"ask":{"id":1u64<<40,"what":"route"}}}).to_string());
+        assert!(wrong.contains("wrong"));
+    }
+
+    #[test]
+    fn a_compact_layout_is_opened_with_its_drawing() {
+        let pack = text("layouts/85030.json");
+        let id = ask(json!({"load":{"layout":pack,"key":"8503016"}}))["id"].clone();
+        let (model, solid) = get(id.as_u64().unwrap()).unwrap().records();
+        assert_eq!(model["key"], "rail-8503016");
+        assert_eq!(solid.as_ref().unwrap()["street"], 430.5);
+        let file = ask_station(json!({"file":{"kind":"layout","key":"8503016","text":pack}}));
+        assert_eq!((&file["model"], &file["solid"]), (&model, solid.as_ref().unwrap()));
+        let again = json!({"load":{"model":file["model"],"solid":file["solid"]}});
+        assert_eq!(ask(again)["id"], id, "the records are the same station");
+        assert_eq!(ask_station(json!({"open":{"layout":pack,"key":"8503016"}})), id);
+        let bern = json!({"model":text("bern.js"),"solid":text("bern.solid.js")});
+        assert_eq!(ask_station(json!({"open":bern})), ask(json!({"load":bern}))["id"]);
+    }
+
+    #[test]
+    fn a_walk_is_laid_on_the_floors_from_the_published_files() {
+        let id = ask(json!({"load":{"model":text("bern.js"),"solid":text("bern.solid.js")}}))["id"].clone();
+        let go = |what| {
+            ask(json!({"ask":{"id":id,"what":what,"from":{"stop":{"uic":"8507000","ref":"3"}},
+                "to":{"stop":{"uic":"8507000","ref":"10"}},"prefs":{"day":"2026-12-28"}}}))["route"]
+                .clone()
+        };
+        let (plain, laid) = (go("route"), go("walk"));
+        assert!(plain["shape"].is_null() && laid["shape"]["pts"].as_array().unwrap().len() > 2);
+        assert_eq!((&plain["seconds"], &plain["nodes"]), (&laid["seconds"], &laid["nodes"]));
+    }
+
+    #[test]
+    fn a_timed_walk_needs_proof_that_the_explorer_does_not() {
+        let model = json!({"name":"X","levels":[{"id":0,"z":0}],"graph":{"nodes":[[0,0,0],[30,0,0],[60,0,0]],
+            "edges":[{"a":0,"b":1,"kind":"walk"},{"a":1,"b":2,"kind":"walk"}]},
+            "stops":[{"uic":"8500001","ref":"1","level":0,"node":0,"at":[0,0]},
+                {"uic":"8500001","ref":"","level":0,"node":2,"at":[60,0]}]});
+        let id = ask(json!({"load":{"model":model}}))["id"].clone();
+        let found = |from: Value, to: Value, timed: bool| {
+            let q = json!({"ask":{"id":id,"what":"route","from":from,"to":to,"prefs":{"timed":timed}}});
+            !ask(q)["route"].is_null()
+        };
+        let stop = |uic: &str, r: &str| json!({"stop":{"uic":uic,"ref":r}});
+        let bay = |x: f64, tolerance: f64| json!({"xy":[x,0],"uic":"8500001","tolerance":tolerance});
+        let street = json!({"xy":[30,5]});
+        assert!(found(stop("8500001", "1"), street.clone(), true));
+        // Another station's platform 1 leads somewhere in the explorer only.
+        assert!(
+            found(stop("8500009", "1"), street.clone(), false) && !found(stop("8500009", "1"), street.clone(), true)
+        );
+        for timed in [false, true] {
+            assert!(found(street.clone(), bay(62., 3.), timed));
+            assert!(!found(street.clone(), bay(62., 0.25), timed));
+            assert!(!found(street.clone(), bay(30., 3.), timed), "a bay is not the nearest pavement");
         }
-        assert_eq!(ask(walk(false)), json!({"expired":true}));
+        let strict = json!({"xy":[30,1],"level":0,"within":2});
+        assert!(found(strict.clone(), stop("8500001", "1"), true));
+        assert!(!found(json!({"xy":[30,3],"level":0,"within":2}), stop("8500001", "1"), true));
+    }
+
+    #[test]
+    fn closures_count_from_the_first_day_and_not_on_the_last() {
+        let shut = json!({"from":"2026-12-01","until":"2026-12-14"});
+        let model = json!({"graph":{"nodes":[[0,0,0],[9,0,0]],"edges":[{"a":0,"b":1,"closed":shut}]},
+            "stops":[{"ref":"1","closed":{}},{"ref":"2","closed":shut}],"entrances":[{"closed":{"until":"2026-12-01"}}],
+            "notices":[{"text":"always"},{"text":"","from":"2026-12-01"},{"text":"works","from":"2026-12-01","until":"2026-12-14"}]});
+        let id = ask(json!({"load":{"model":model}}))["id"].clone();
+        let on = |day: &str| {
+            let c = ask(json!({"ask":{"id":id,"what":"closures","prefs":{"day":day}}}))["closures"].clone();
+            let texts: Vec<_> = c["notices"].as_array().unwrap().iter().map(|n| n["text"].clone()).collect();
+            (c["stops"].clone(), c["entrances"].clone(), c["edges"].clone(), json!(texts))
+        };
+        let (none, first) = (json!([]), json!([0]));
+        assert_eq!(on("2026-11-30"), (first.clone(), first.clone(), none.clone(), json!(["always"])));
+        for day in ["2026-12-01", "2026-12-13"] {
+            assert_eq!(on(day), (json!([0, 1]), none.clone(), first.clone(), json!(["always", "works"])));
+        }
+        assert_eq!(on("2026-12-14"), (first, none.clone(), none, json!(["always"])));
+    }
+
+    #[test]
+    fn numbers_of_floors_come_back_for_each_place() {
+        let id = ask(json!({"load":{"model":text("langenthal.js")}}))["id"].clone();
+        let floors = |places: Value| ask(json!({"ask":{"id":id,"what":"floors","from":places}}))["floors"].clone();
+        assert_eq!(floors(json!([{"number":0},{"number":-1},{"xy":[0,0],"number":0.5}]))[1], Value::Null);
+        let id = ask(json!({"load":{"model":text("zurich.js")}}))["id"].clone();
+        let r = ask(json!({"ask":{"id":id,"what":"floors","from":[{"number":-4},{"number":-3.5},{"number":-2}]}}));
+        assert_eq!(r["floors"], json!([-5., -4.5, null]));
     }
 }

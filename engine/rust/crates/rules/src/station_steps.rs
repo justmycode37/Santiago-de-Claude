@@ -76,14 +76,8 @@ impl Question {
 
 impl Ask {
     fn route(&self) -> Value {
-        let Some(model) = ways::get(self.id) else { return json!({"expired":true}) };
-        let graph = &model.graph;
-        let route = if self.what == "walk" {
-            graph.walk(&self.from, &self.to, &self.prefs)
-        } else {
-            graph.route(&self.from, &self.to, &self.prefs)
-        };
-        let r = match route {
+        let Some(model) = ways::get(self.id) else { return json!({"fail":"unknown-station"}) };
+        let r = match model.route(&self.what, &self.from, &self.to, &self.prefs) {
             Ok(r) => r,
             Err(reason) => return json!({"fail":reason}),
         };

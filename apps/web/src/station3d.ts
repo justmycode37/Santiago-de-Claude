@@ -5,6 +5,7 @@ import { sensorNeedsAsking } from './compass.ts';
 import { STARTUP } from './startup-policy.ts';
 import { nowMs } from './now.ts';
 import { swissDate } from './swiss-time.ts';
+import { loadScript, readStation } from './station-data.ts';
 import { isRailLayout } from './station-layout.ts';
 import { loadRules, rulesNow } from './rules.ts';
 import { pendingReadings, repeatSign, type SignFix } from './sight.ts';
@@ -89,29 +90,11 @@ interface NavSession {
   signFix?: SignFix;
   far?: number | null;
 }
-const scripts = new Map<string, Promise<void>>(),
-  listeners: Heard[] = [];
+const listeners: Heard[] = [];
 const fail = (msg: string): never => {
   throw new Error(msg);
 };
 const retryable = <T>(p: Promise<T>, clear: () => void) => p.catch((e) => Promise.reject((clear(), e)));
-export function loadScript(src: string, low?: boolean): Promise<void> {
-  if (!scripts.has(src))
-    scripts.set(
-      src,
-      new Promise<void>((resolve, reject) => {
-        const s = Object.assign(document.createElement('script'), {
-          src,
-          async: true,
-          onload: () => resolve(),
-          ...(low ? { fetchPriority: 'low' } : {}),
-        });
-        s.onerror = () => (scripts.delete(src), s.remove(), reject(new Error('Could not load ' + src)));
-        document.head.appendChild(s);
-      }),
-    );
-  return scripts.get(src)!;
-}
 let indexP: Promise<void> | null = null,
   view: typeof StationView | null = null,
   router: typeof StationRoute | null = null;
@@ -140,7 +123,7 @@ export const hasSolid = (key: string) => !!window.STATION3D_SOLID_INDEX?.[key];
 export async function loadSolid(key: string): Promise<StationSolid> {
   if (!window.STATION3D_SOLID?.[key]) {
     await readySolid();
-    await loadScript((window.STATION3D_SOLID_INDEX?.[key] || fail('No solid model for ' + key)).file);
+    await readStation(key, 'solid', window.STATION3D_SOLID_INDEX?.[key]?.file || fail('No solid model for ' + key));
   }
   return window.STATION3D_SOLID?.[key] || fail('Missing solid model for ' + key);
 }
@@ -162,8 +145,6 @@ const recent = (u: Station3DUser | null) => !u || u.at == null || Date.now() - u
 const PUSH_MS = 250,
   FAR_M = 300,
   GPS_FRESH_MS = 60e3;
-const outside = ({ raw: { bbox: b } }: IndoorModel, x: number, y: number) =>
-  b ? Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3])) : 0;
 function navPush(due = false, makeLive = false) {
   if (makeLive && ses) ses.live = true;
   if (!ses?.filter || !ses.open || !ses.live || away) return;
@@ -217,11 +198,10 @@ function journeyPrior(route: StationRouteResult | null | undefined) {
   const k = `${route.fromStop.uic}:${route.fromStop.ref}`;
   if (k === ses.fromKey) return;
   const est = ses.filter.estimate(),
-    [x, y, level] = route.points[0],
-    li = ses.model!.floorOf(level);
+    [x, y, level] = route.points[0];
   ses.fromKey = k;
-  if (!(est.state === 'tracking' && est.confident && (est.li !== li || Math.hypot(est.x - x, est.y - y) > 80)))
-    ses.filter.prior({ x, y, r: 60, li });
+  if (!(est.state === 'tracking' && est.confident && (est.level !== level || Math.hypot(est.x - x, est.y - y) > 80)))
+    ses.filter.prior({ x, y, level, along: true });
 }
 const startSensors = () =>
   !ses?.open || !ses.filter || ses.sensors || !indoor.loc
@@ -294,10 +274,10 @@ function navSetUser(u: Station3DUser | null, at?: number, replay?: boolean) {
   const [lon, lat] = u.ll,
     [x, y] = ses.model!.fromLngLat(lon, lat),
     wasAway = away,
-    distance = outside(ses.model!, x, y);
+    distance = ses.model!.outside(x, y);
   if (ses.signFix && taken / 1000 < ses.signFix.at) return;
-  ses.signFix = { at: taken / 1000, accuracy: u.accuracy, outside: ses.model!.raw.bbox ? distance : undefined };
-  if ((away = distance - (u.accuracy || 0) > FAR_M)) {
+  ses.signFix = { at: taken / 1000, accuracy: u.accuracy, outside: distance ?? undefined };
+  if ((away = (distance ?? 0) - (u.accuracy || 0) > FAR_M)) {
     admitSigns();
     return Station3D.setUser(u);
   }
@@ -533,7 +513,10 @@ export const Station3D = {
     !/^[a-z0-9-]+$/.test(String(key))
       ? Promise.resolve(null)
       : ((have) =>
-          Promise.all([have() ? null : loadScript(`stations3d/${key}.js`, low), router ? null : loadRouter()]).then(
+          Promise.all([
+            have() ? null : readStation(key, 'model', `stations3d/${key}.js`, low),
+            router ? null : loadRouter(),
+          ]).then(
             () => (have() && router ? have()! : null),
             () => null,
           ))(() => window.STATION3D?.[key]),

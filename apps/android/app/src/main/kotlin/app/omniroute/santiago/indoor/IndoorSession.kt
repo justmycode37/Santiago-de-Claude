@@ -1,6 +1,7 @@
 package app.omniroute.santiago.indoor
 
 import app.omniroute.santiago.camera.Sight
+import app.omniroute.santiago.stations.StationRouter
 import kotlin.math.max
 import org.json.JSONArray
 import org.json.JSONObject
@@ -88,7 +89,7 @@ class IndoorSession(val model: IndoorModel, opts: IndoorFilter.Options = IndoorF
         if (!filter.available || takenMs > nowMs || (last != null && takenMs < last)) return
         lastFixMs = takenMs
         val xy = model.fromLatLng(lat, lng)
-        val out = model.outside(xy.x, xy.y)
+        val out = model.outside(xy.x, xy.y) ?: return
         lastFix = Fix(takenMs, accuracy, out)
         admission(emptyList(), nowMs)
         away = out - (accuracy ?: 0.0) > FAR_M
@@ -98,33 +99,32 @@ class IndoorSession(val model: IndoorModel, opts: IndoorFilter.Options = IndoorF
     }
 
     /**
-     * The journey starts on platform [ref] (you just got off there): a prior around it, unless GPS says you are away, a
-     * sure estimate puts you elsewhere, or real evidence (a recent fix, a sign, your word) already placed you: a
-     * planned walk is not where you are. Does not make the position [live]. Each start counts once.
+     * The walk starts at a platform (you just got off there): a prior along it, unless GPS says you are away, a sure
+     * estimate puts you elsewhere, or real evidence (a recent fix, a sign, your word) already placed you: a planned
+     * walk is not where you are. Does not make the position [live]. Each start counts once.
      */
-    fun journeyStart(ref: String, nowMs: Long): Boolean {
+    fun journeyStart(route: StationRouter.Route, nowMs: Long): Boolean {
         if (!filter.available || away || live) return false
-        val key = "platform:$ref"
+        val stop = route.fromStop ?: return false
+        val p = route.points.firstOrNull() ?: return false
+        val key = "${stop.uic}:${stop.ref}"
         if (key == fromKey) return false
-        val stops = model.landmarks.filter { it.kind == IndoorModel.LandmarkKind.PLATFORM && it.text == ref }
-        val p = stops.firstOrNull() ?: return false
         fromKey = key
         val est = filter.estimate()
         if (
             est is IndoorFilter.Tracking &&
                 est.confident &&
-                (est.li != p.li || kotlin.math.hypot(est.x - p.x, est.y - p.y) > 80)
+                (est.level != p.level || kotlin.math.hypot(est.x - p.x, est.y - p.y) > 80)
         )
             return false
-        filter.prior(p.li, p.x, p.y, 60.0)
+        filter.prior(p.level, p.x, p.y, 60.0, along = true)
         filter.tick(sec(nowMs))
         return filter.initialised
     }
 
     /** You say where you are: on floor [level] (OSM id), maybe at (x, y) in model metres. */
     fun here(level: Double, x: Double? = null, y: Double? = null, nowMs: Long) {
-        val li = model.levelIndex(level) ?: model.floorOf(level)
-        filter.prior(li, x, y, if (x != null) 15.0 else 60.0)
+        filter.prior(level, x, y, if (x != null) 15.0 else 60.0)
         filter.tick(sec(nowMs))
         live = filter.initialised
     }

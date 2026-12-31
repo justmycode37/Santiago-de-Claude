@@ -8677,6 +8677,28 @@
         }
       }
     },
+    "Buildings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gebäude"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bâtiments"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edifici"
+          }
+        }
+      }
+    },
     "Burger": {
       "extractionState": "manual",
       "localizations": {

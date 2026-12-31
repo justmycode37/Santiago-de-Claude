@@ -5,6 +5,7 @@ version.workspace = true
 
 [dependencies]
 kante-core.workspace = true
+kante-ways.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true

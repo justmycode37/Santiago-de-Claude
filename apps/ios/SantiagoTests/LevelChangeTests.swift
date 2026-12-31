@@ -88,7 +88,7 @@ struct LevelChangeTests {
         let p = try #require(st.parts)
         return LevelWay(
             p.coordinates,
-            levels: p.coordinates.indices.map { n in p.levels[n].map { s.level(numbered: $0, at: p.coordinates[n]) } }
+            levels: s.levels(numbered: p.coordinates.indices.map { (p.levels[$0], p.coordinates[$0]) })
         )
     }
 

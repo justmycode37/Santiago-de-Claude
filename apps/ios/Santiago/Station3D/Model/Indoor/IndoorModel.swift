@@ -1,192 +1,22 @@
 import Foundation
 
-/// The open station's walking graph, floors and landmarks in local metres for the Rust position filter.
+/// A station on a day, as a phone in it finds its way. The rules have its open ways, its floors and what its signs can name (engine/rust/crates/rules/src/indoor/survey.rs).
 nonisolated final class IndoorModel: Sendable {
-    typealias XY = Station3D.XY
-    enum Kind: UInt8, Sendable { case walk, stairs, escalator, elevator, ramp }
-    struct Place: Sendable { var e: Int; var s: Double }
-    struct Landmark: Sendable {
-        enum Kind: String, Sendable { case platform, sector, exit, passage, shop, amenity, prop }
-        var li: Int
-        var x: Double
-        var y: Double
-        var kind: Kind
-        var text: String
-        var extra = ""
-        var group: String?
-    }
-
     let raw: Station3D.Model
-    let levels: [(id: Double, h: Double, sh: Double)]
-    let x: [Double], y: [Double], z: [Double], li: [Int]
-    let ea: [Int], eb: [Int], ek: [Kind], oneway: [Bool], indoor: [Bool], elen: [Double], ebear: [Double]
-    let landmarks: [Landmark]
-    /// Which edge of the model each is.
-    private let edges: [Int]
+    let day: String
+    /// Its number at the rules; nil: they do not know it.
+    let station: UInt64?
 
     init(_ m: Station3D.Model, day: String? = nil) {
         raw = m
-        let today = day ?? StationRouter.today()
-        let levels = m.levels.sorted { $0.id < $1.id }.map { (id: $0.id, h: $0.z, sh: $0.sh ?? 0.5) }
-        self.levels = levels
-        let nodes = m.graph.nodes
-        let x = nodes.map(\.x), y = nodes.map(\.y), z = nodes.map { Self.height($0.level, levels) },
-            li = nodes.map { Self.floor(
-                $0.level,
-                levels
-            ) }
-        self.edges = m.graph.edges.indices.filter {
-            let e = m.graph.edges[$0]
-            return !(e.closed?.active(on: today) ?? false) && nodes.indices.contains(e.a) && nodes.indices.contains(e.b)
-        }
-        let edges = self.edges.map { m.graph.edges[$0] }
-        var ek: [Kind] = [], elen: [Double] = [], ebear: [Double] = []
-        for E in edges {
-            let a = E.a, c = E.b, dx = x[c] - x[a], dy = y[c] - y[a]
-            let k: Kind = switch E
-                .kind
-            {
-            case "stairs": .stairs; case "escalator": .escalator; case "elevator": .elevator; case "ramp": .ramp; default: .walk
-            }
-            ek.append(k)
-            elen.append(max(
-                0.05,
-                k == .elevator ? 0.05 : hypot(E.len ?? hypot(dx, dy), k == .stairs || k == .ramp ? z[c] - z[a] : 0)
-            ))
-            ebear.append((atan2(dx, dy) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360))
-        }
-        self.x = x; self.y = y; self.z = z; self.li = li; self.ek = ek; self.elen = elen; self.ebear = ebear
-        ea = edges.map(\.a); eb = edges.map(\.b); oneway = edges.map(\.oneway); indoor = edges.map { !$0.outdoor }
-        landmarks = Self.landmarks(of: m, levels, today)
+        self.day = day ?? StationRouter.today()
+        station = m.graph.edges.isEmpty ? nil : m.opened?.id
     }
 
-    private static func height(_ level: Double, _ L: [(id: Double, h: Double, sh: Double)]) -> Double {
-        guard let first = L.first, let last = L.last else { return level * 4.5 }
-        guard let i = L.firstIndex(where: { level <= $0.id }), i > 0 else {
-            let end = level <= first.id ? first : last
-            return end.h + (level - end.id) * 4.5
-        }
-        return L[i - 1].h + (L[i].h - L[i - 1].h) * (level - L[i - 1].id) / (L[i].id - L[i - 1].id)
-    }
-    private static func floor(_ level: Double, _ L: [(id: Double, h: Double, sh: Double)]) -> Int {
-        var b = 0
-        for i in L.indices where abs(L[i].id - level) < abs(L[b].id - level) { b = i }
-        return b
-    }
-
-    func floor(of level: Double) -> Int {
-        Self.floor(level, levels)
-    }
-    func index(ofLevel id: Double) -> Int? {
-        levels.firstIndex { $0.id == id }
-    }
-
-    /// The whole platform a place lies on, a guess every metre or so of its ways: who got off a train is somewhere along it, and nobody knows where. Empty: it lies on none.
-    func platform(_ px: Double, _ py: Double, li: Int) -> [Place] {
-        let g = StationRouter.prepare(raw)
-        func refs(_ e: Int) -> [String]? {
-            self.li[ea[e]] == li && self.li[eb[e]] == li ? g.platKeys[edges[e]] : nil
-        }
-        // This is a one-time query of the station router's platform labels. The particle
-        // filter owns the walking graph index used for the frequent sensor updates.
-        var nearest: [String]?, best = Double.infinity
-        for e in ea.indices {
-            guard let keys = refs(e) else { continue }
-            let a = ea[e], b = eb[e]
-            let distance = StationRouter.segDist(px, py, XY(x[a], y[a]), XY(x[b], y[b]))
-            if distance <= Self.beside, distance < best {
-                best = distance
-                nearest = keys
-            }
-        }
-        guard let on = nearest else { return [] }
-        return ea.indices.filter { refs($0).map { !Set($0).isDisjoint(with: on) } == true }.flatMap { e in
-            let n = max(1, Int(elen[e].rounded()))
-            return (0 ..< n).map { Place(e: e, s: elen[e] * (Double($0) + 0.5) / Double(n)) }
-        }
-    }
-    /// So near a platform's ways (m) a place is on it.
-    private static let beside = 6.0
+    var hasFloors: Bool { !raw.levels.isEmpty }
 
     /// Metres outside the station's extent.
-    func outside(_ p: XY) -> Double {
-        let b = raw.bbox
-        return hypot(max(b.x - p.x, 0, p.x - b.z), max(b.y - p.y, 0, p.y - b.w))
-    }
-
-    private static func landmarks(
-        of m: Station3D.Model,
-        _ levels: [(id: Double, h: Double, sh: Double)],
-        _ today: String
-    ) -> [Landmark] {
-        var out: [Landmark] = []
-        func add(
-            _ level: Double,
-            _ p: XY,
-            _ kind: Landmark.Kind,
-            _ text: String,
-            _ extra: String = "",
-            group: String? = nil
-        ) {
-            out.append(Landmark(
-                li: floor(level, levels),
-                x: p.x,
-                y: p.y,
-                kind: kind,
-                text: text,
-                extra: extra,
-                group: group
-            ))
-        }
-        func open(_ c: Station3D.Closure?) -> Bool {
-            !(c?.active(on: today) ?? false)
-        }
-        func centre(_ r: [XY]) -> XY {
-            var a = 0.0, c = XY.zero
-            for (i, p) in r.enumerated() {
-                let q = r[(i == 0 ? r.count : i) - 1], f = q.x * p.y - p.x * q.y
-                a += f
-                c += (q + p) * f
-            }
-            return a != 0 ? c / (3 * a) : r[0]
-        }
-        let stops = m.stops.filter { !$0.ref.isEmpty && open($0.closed) },
-            signs = m.props.filter { $0.kind == "sector-sign" }
-        for s in stops { add(s.level, s.xy, .platform, s.ref, s.mode) }
-        for p in signs {
-            add(p.level, p.xy, .sector, "\(p.ref):\(p.name.filter { $0.isASCII && $0.isLetter })", p.mount)
-        }
-        if signs.isEmpty {
-            for s in m.sectors { if let xy = s.xy { add(
-                stops.first { $0.ref == s.ref }?.level ?? 0,
-                xy,
-                .sector,
-                "\(s.ref):\(s.name)",
-                "centre"
-            ) } }
-        }
-        for e in m.entrances where !e.name.isEmpty && open(e.closed) { add(e.level, e.xy, .exit, e.name) }
-        for (i, a) in m.areas.enumerated()
-            where !a.name.isEmpty && a.kind != .platform && open(a.closed) && !a.ring.isEmpty
-        {
-            let c = centre(a.ring), kind: Landmark.Kind = a.kind == .room ? .shop : .passage
-            var pts = [c]
-            if kind == .passage {
-                for v in a.ring {
-                    let q = v + (c - v) / 3
-                    if pts.count < 12, pts.allSatisfy({ hypot($0.x - q.x, $0.y - q.y) >= 25 }) { pts.append(q) }
-                }
-            }
-            for q in pts { add(a.level, q, kind, a.name, a.kind.rawValue, group: "area:\(i)") }
-        }
-        for p in m.pois where !p.name.isEmpty { add(p.level, p.xy, .amenity, p.name, p.kind) }
-        for p in m.props where ["clock", "ticket-machine", "meeting-point"].contains(p.kind) { add(
-            p.level,
-            p.xy,
-            .prop,
-            p.name,
-            p.kind
-        ) }
-        return out
+    func outside(_ p: Station3D.XY) -> Double {
+        station.flatMap { StationWire.outside(.init(station: Int($0), x: p.x, y: p.y)) } ?? 0
     }
 }

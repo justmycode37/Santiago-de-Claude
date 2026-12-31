@@ -99,7 +99,6 @@ struct SourcesTests {
             ], "MenuMeter.swift": ["leg"], "ExploreMeter.swift": ["leg", "memory"],
             "WorldDiary.swift": ["line"], "WorldScenes.swift": ["text", "tried", "run", "end"],
             "StationShader.swift": ["source"], "LevelShader.swift": ["source"], // (Metal)
-            "EngineLevels.swift": ["said"], // (the engine's sentences, which `WalkWords` translates)
             "ShaderTimes.swift": ["report"], "EngineScenes.swift": ["memory"],
             "ExploreText.swift": ["englishKind"], // (a place's category: SearchWords)
             "OwnName.swift": ["english"], // (kept and compared, never shown)

@@ -42,19 +42,12 @@ nonisolated struct LevelMesh: Sendable {
     ///   - scale: from the model's metres to those of a `LocalFrame` round its origin
     ///   - cell: metres between two points of the fields (the tests, whose code isn't optimised, look at the large stations a little coarser)
     init(_ model: Station3D.Model, _ solid: Solid, floors offered: [Double], scale: XY, cell: Double = LevelMesh.cell) {
-        let plan = StationPlan(
-            model: model,
-            solid: solid,
-            route: nil,
-            showAll: true,
-            firstPerson: true,
-            wallsOnly: true
-        )
-        guard !plan.architecture.isEmpty else { return }
+        let plan = LevelPlan(model, solid)
+        guard !plan.walls.isEmpty else { return }
         let levels = plan.levels.filter { offered.contains($0.id) }
         let tracks = Dictionary(uniqueKeysWithValues: Dictionary(
             grouping: solid.tracks.filter { $0.kind != "tram" && $0.line.count > 1 },
-            by: plan.trackLevel
+            by: \.level
         ).map { l, all in
             // (a tunnel is looked into at its platforms, not all along)
             (
@@ -174,7 +167,7 @@ nonisolated struct LevelMesh: Sendable {
                 grown: 0.12,
                 like: field
             ) }
-            let upright = plan.architecture[lv.id]!.walls
+            let upright = (plan.walls[lv.id] ?? [])
                 .map { (on($0), Self.wallWide / 2) } + stairs.filter { c in c.pts.contains { $0.z > lv.z + 0.6 } }
                 .map(way)
             f.near = LevelField.beside(blocks.map { [on($0)] }, ways: upright, in: f.room, like: field)
@@ -275,13 +268,13 @@ nonisolated struct LevelMesh: Sendable {
 
     private struct Builder {
         typealias V3 = SIMD3<Double>
-        let plan: StationPlan, scale: XY
+        let plan: LevelPlan, scale: XY
         var vertices: [LevelVertex] = [], solid: [UInt32] = [], glass: [UInt32] = []
         /// The floor `v` is counted from.
         private var foot = 0.0
         /// Flights are the same on each of their floors: made once.
         private var flights: [Int: [UInt32]] = [:]
-        init(plan: StationPlan, scale: XY) {
+        init(plan: LevelPlan, scale: XY) {
             (self.plan, self.scale) = (plan, scale)
         }
 
@@ -396,13 +389,13 @@ nonisolated struct LevelMesh: Sendable {
                 isIn(r.reduce(.zero, +) / Double(max(1, r.count)))
             }
             let isPlatform = plan.trackLevels.contains(lv.id), tone: LevelTone = isPlatform ? .platform : .floor,
-                thick = isPlatform ? plan.bedDepth(lv.id) + 0.1 : LevelMesh.slab
+                thick = isPlatform ? plan.solid.bedDepth(lv.id) + 0.1 : LevelMesh.slab
             for s in slabs {
                 area(s.rings, z: lv.z, tone)
                 sides(s.rings, low: lv.z - thick, high: lv.z, .side)
             }
             if isPlatform { edges(lv, isIn) }
-            for l in plan.architecture[lv.id]!.walls {
+            for l in (plan.walls[lv.id] ?? []) {
                 for (a, b) in zip(l, l.dropFirst()) where isIn(a) && isIn(b) { bar(
                     V3(a, lv.z),
                     V3(b, lv.z),

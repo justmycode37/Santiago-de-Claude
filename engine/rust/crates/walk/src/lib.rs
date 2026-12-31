@@ -9,6 +9,13 @@ pub use net::{rules, LevelJoin, LevelJoinKind};
 pub use search::{Heading, TURN_BACK_S};
 use serde::Serialize;
 use std::sync::Arc;
+/// A level as it is told to a passenger (`kante_ways::mapped_level`).
+pub fn told_level(at: LatLon, l: Level2) -> Level2 {
+    if l == LEVEL_NONE {
+        return l;
+    }
+    (2. * kante_ways::mapped_level(at.lat_deg(), at.lon_deg(), f64::from(l) / 2.)) as Level2
+}
 pub const WALKINDEX_SCHEMA: &str = "walkindex-v3";
 pub const SNAP_MIN_PIECE_M: f32 = 150.0;
 pub const ISLAND_M: f32 = 1000.0;
@@ -641,7 +648,7 @@ pub(crate) mod path {
     use crate::{
         net::{steps_as_ramp, C_KIND, K_BOARD, K_JUMP, NO_EDGE},
         search::Leg,
-        steps, Cover, WalkCost, WalkPath, WalkRouter,
+        steps, told_level, Cover, WalkCost, WalkPath, WalkRouter,
     };
     use kante_core::{geo::polyline, *};
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -893,6 +900,17 @@ pub(crate) mod path {
                 levels[va + 1..=vb].fill(l1);
             }
             i = j + 1;
+        }
+        for (l, p) in levels.iter_mut().zip(&geometry) {
+            *l = told_level(*p, *l);
+        }
+        for p in &mut pieces {
+            let was = (p.l0, p.l1);
+            (p.l0, p.l1) = (told_level(geometry[p.v0 as usize], p.l0), told_level(geometry[p.v1 as usize], p.l1));
+            // (what lies on one level after all is no ramp)
+            if was != (p.l0, p.l1) && p.l0 == p.l1 && p.kind != EdgeKind::Steps && matches!(p.cat, Cat::Ramp(_)) {
+                p.cat = Cat::Walk;
+            }
         }
         let runs = |pred: fn(&Cat) -> bool| -> u8 {
             pieces

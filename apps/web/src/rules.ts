@@ -16,7 +16,7 @@ export const rulesReady = new Promise<Rules>((resolve) => {
   ready = resolve;
 });
 /** Loads them once; after a failure, and that they take too long is one, the next call tries again. */
-export const loadRules = (): Promise<Rules> => loadRulesFrom(rulesUrl());
+export const loadRules = (): Promise<Rules> => coming ?? loadRulesFrom(rulesUrl());
 /** Workers receive the page's absolute asset URL. Share the same instance with every rule consumer in this realm. */
 export const loadRulesFrom = (url: string): Promise<Rules> =>
   (coming ??= openRules(url).then(

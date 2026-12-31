@@ -27,10 +27,11 @@ import {
   wayKnown,
 } from './journey-steps.ts';
 import { nowMarker, placeUserDot, vehMarker } from './tracking.ts';
-import { distKm, lengthKm } from '../geo.ts';
+import { distKm, latLon, lengthKm } from '../geo.ts';
 import { vehUpdate } from './live-vehicles.ts';
 import { queueSheet, refreshList } from './sheet-content.ts';
 import { cancelSheetDrag, dismissSheet, sheetOverSearch } from './sheet.ts';
+import { link as stationLink } from '../station-wire.ts';
 import { s3Plan, s3Prefs } from './station-walk.ts';
 import { updateProgress } from './pill.ts';
 import { homeView, journey, searchState, sheet, tracking } from './state.ts';
@@ -233,19 +234,18 @@ async function routeStationWalk(
       edge = stationRouter()!.toLngLat(model!, before ? route.points[0] : route.points.at(-1)!),
       toPlace = !before && st.type === 'walk' && (!!st.final || st.via === 'to'),
       fromPlace = before && (!st.prevRide || st.via === 'from'),
-      ride = toPlace || fromPlace ? undefined : (before ? plan.from : plan.to)?.ll,
+      ride = (before ? plan.from : plan.to)?.ll,
       end = (before ? ends[0]?.[0] : ends.at(-1)?.[1]) || {};
-    const link = rules<{ join: boolean; exact: boolean }>('ways', {
-      street: {
-        platform: !!(before ? route.fromStop : route.toStop),
-        gapM: distKm(point, edge) * 1000,
-        toPlace,
-        offsetM: ride && distKm(point, ride) * 1000,
-        rideGapM: ride && distKm(ride, edge) * 1000,
-      },
+    const link = stationLink(rules, {
+      before,
+      platform: !!(before ? route.fromStop : route.toStop),
+      place: before ? fromPlace : toPlace,
+      engine: latLon(point),
+      edge: latLon(edge),
+      ride: latLon(ride),
     });
     if (!link.join) return;
-    const outer = link.exact && ride ? ride : point,
+    const outer: LngLat = [link.outer.lon, link.outer.lat],
       ref = link.exact ? { exact: true } : end;
     walks.push(
       await (before ? routeWalk(outer, edge, [ref, { exact: true }]) : routeWalk(edge, outer, [{ exact: true }, ref])),

@@ -4,6 +4,8 @@ import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.StartupPolicy
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationFixture
+import app.omniroute.santiago.stations.StationRouter
+import app.omniroute.santiago.stations.StationRouter.Endpoint
 import app.omniroute.santiago.stations.StationScript
 import kotlin.math.PI
 import kotlin.math.hypot
@@ -25,8 +27,14 @@ import org.junit.Test
 class IndoorTest {
     @get:org.junit.Rule val sharedRules = app.omniroute.santiago.kante.SharedRules.use()
 
-    private val raw: Station3D.Model by lazy { Station3D.parseModel(StationScript.parse(StationFixture.SCRIPT)) }
-    private val m: IndoorModel by lazy { IndoorModel.of(raw, "2026-12-16") }
+    private val raw: Station3D.Model by lazy { StationScript.model(StationFixture.SCRIPT) }
+    private val m: IndoorModel by lazy { IndoorModel(raw, "2026-12-16") }
+
+    /** A walk from platform 1. */
+    private val start by lazy {
+        val from = Endpoint.Stop(StationRouter.StopRef("0000001", "1"))
+        checkNotNull(raw.rules.route(from, Endpoint.Entrance("Station square"), StationRouter.Prefs(day = m.day)))
+    }
 
     private val sessions = mutableListOf<java.io.Closeable>()
 
@@ -39,45 +47,16 @@ class IndoorTest {
         sessions.forEach { it.close() }
     }
 
-    private fun li(level: Double) = m.levelIndex(level)!!
-
     // ------------------------------------------------------------------ model
 
     @Test
-    fun modelGraph() {
-        assertEquals(listOf(-1.0, 0.0, 1.0), m.levels.map { it.id })
-        assertEquals(21, m.n)
-        assertEquals(24, m.ne)
-        assertEquals(-5.0, m.z[4], 1e-9) // node 4 on the underpass, z from the model's levels
-        // stairs 4 → 7: 10 m across, 5 m up: walking length along the slope
-        val e = (0 until m.ne).first { m.ea[it] == 4 && m.eb[it] == 7 }
-        assertEquals(hypot(10.0, 5.0), m.elen[e], 1e-9)
-        assertEquals(90.0, m.ebear[e], 1e-9)
-        // the escalator 14 → 17 is one-way: it cannot be left from 17
-        val esc = (0 until m.ne).first { m.ek[it] == IndoorModel.ESCALATOR }
-        assertEquals(14, m.ea[esc])
-        assertEquals(17, m.eb[esc])
-        assertTrue(m.ef[esc] and IndoorModel.F_ONEWAY != 0)
-        // landmarks: platforms, sector centres (no sector-sign props), the entrance, named areas, the ticket office
-        assertEquals(5, m.landmarks.count { it.kind == IndoorModel.LandmarkKind.PLATFORM })
-        assertEquals(
-            listOf("1:A", "1:B", "1:C"),
-            m.landmarks.filter { it.kind == IndoorModel.LandmarkKind.SECTOR }.map { it.text },
-        )
-        assertTrue(
-            m.landmarks.any { it.kind == IndoorModel.LandmarkKind.SHOP && it.text == "Kiosk" && it.li == li(-1.0) },
-        )
-        assertTrue(m.landmarks.any { it.kind == IndoorModel.LandmarkKind.EXIT && it.text == "Station square" })
-    }
-
-    @Test
     fun nearEdgesAndOutside() {
-        val hit = filter(300, seed = 23).prior(li(-1.0), 0.0, -14.0, 2.0) as IndoorFilter.Tracking
+        val hit = filter(300, seed = 23).prior(-1.0, 0.0, -14.0, 2.0) as IndoorFilter.Tracking
         assertEquals(-1.0, hit.level, 0.0)
         assertEquals(0.0, hit.x, 1.0)
         assertEquals(-14.0, hit.y, 1.0)
-        assertEquals(0.0, m.outside(0.0, 0.0), 1e-9)
-        assertEquals(100.0, m.outside(150.0, 0.0), 1e-6) // graph spans x −40..50
+        assertEquals(0.0, m.outside(0.0, 0.0)!!, 1e-9)
+        assertEquals(100.0, m.outside(150.0, 0.0)!!, 1e-6) // graph spans x −40..50
     }
 
     @Test
@@ -138,7 +117,7 @@ class IndoorTest {
         assertEquals(1, o.candidates.size)
         assertEquals(0.0, o.candidates[0].x, 1e-9)
         assertEquals(17.0, o.candidates[0].y, 1e-9)
-        assertEquals(li(0.0), o.candidates[0].li)
+        assertEquals(1, o.candidates[0].li) // the platforms, over the underpass
         assertEquals(15.0, o.candidates[0].sigma, 1e-9)
     }
 
@@ -161,7 +140,7 @@ class IndoorTest {
         assertEquals(SignMatch.Kind.DIRECTION, dir.kind)
         assertEquals(0.35, dir.strength, 1e-9)
         assertTrue(dir.candidates.isNotEmpty())
-        assertTrue(dir.candidates.all { it.li != li(0.0) }) // the far ends of the ways up to the platforms
+        assertTrue(dir.candidates.all { it.li != 1 }) // the far ends of the ways up to the platforms
         val kiosk = SignMatch.match("KIOSK", m).observations.first()
         assertEquals(SignMatch.Kind.SHOP, kiosk.kind)
         assertEquals(0.5, kiosk.strength, 1e-9)
@@ -181,6 +160,7 @@ class IndoorTest {
 
     @Test
     fun missingModuleNeverPlacesYou() {
+        assertTrue(start.points.isNotEmpty()) // The survey was loaded while the module was still available.
         val original = Rules.forTests
         try {
             Rules.forTests = { null }
@@ -189,7 +169,7 @@ class IndoorTest {
             s.here(0.0, 10.0, -14.0, 100L)
             assertFalse(s.live)
             assertFalse(s.filter.initialised)
-            assertFalse(s.journeyStart("1", 200L))
+            assertFalse(s.journeyStart(start, 200L))
             assertNull(s.shown())
         } finally {
             Rules.forTests = original
@@ -311,7 +291,7 @@ class IndoorTest {
         // From node 4, roughly 31 stair treads cover the 11.18 m incline to 7, then full strides towards 16.
         for (baro in listOf(true, false)) {
             val f = filter(800, seed = 4)
-            f.prior(li(-1.0), 0.0, -14.0, 3.0)
+            f.prior(-1.0, 0.0, -14.0, 3.0)
             var t = 0.0
             if (baro) f.pressure(t, zMetres = 100.0)
             var z = 100.0
@@ -338,7 +318,7 @@ class IndoorTest {
     @Test
     fun pressureSurgeIsHeldNotAFloorChange() {
         val f = filter(400, seed = 5)
-        f.prior(li(0.0), 30.0, -14.0, 3.0)
+        f.prior(0.0, 30.0, -14.0, 3.0)
         f.pressure(0.0, zMetres = 50.0)
         for (i in 1..4) f.pressure(i * 0.5, zMetres = 50.0 + i * 4.0) // 8 m/s: a train pushing air, not you
         assertEquals("disturbed", (f.estimate() as IndoorFilter.Tracking).evidence.baro)
@@ -363,7 +343,7 @@ class IndoorTest {
     fun repeatableWithSeed() {
         fun run(): IndoorFilter.Tracking {
             val f = filter(300, seed = 42)
-            f.prior(li(-1.0), 0.0, -14.0, 3.0)
+            f.prior(-1.0, 0.0, -14.0, 3.0)
             repeat(8) { f.step(it * 0.6, 0.7, 0.0, 25.0) }
             return f.estimate() as IndoorFilter.Tracking
         }
@@ -378,8 +358,8 @@ class IndoorTest {
     @Test
     fun sessionShowsNothingUntilYouAreThere() {
         val s = session(400, seed = 7)
-        assertTrue(s.journeyStart("1", 0))
-        assertFalse(s.journeyStart("1", 10)) // the same start counts once
+        assertTrue(s.journeyStart(start, 0))
+        assertFalse(s.journeyStart(start, 10)) // the same start counts once
         assertTrue(s.filter.initialised)
         assertNull(s.shown()) // the journey alone: no position
         // an old fix near the station does not say you are here now

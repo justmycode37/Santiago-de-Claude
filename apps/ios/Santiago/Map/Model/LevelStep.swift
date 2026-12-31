@@ -65,10 +65,9 @@ nonisolated struct LevelStep: Sendable {
             (line, self.span) = (p.coordinates, span)
             way = LevelWay(
                 line,
-                levels: line.indices.map { n in (p.levels.indices.contains(n) ? p.levels[n] : nil).map { s.level(
-                    numbered: $0,
-                    at: p.coordinates[n]
-                ) } }
+                levels: s.levels(numbered: line.indices.map { n in
+                    (p.levels.indices.contains(n) ? p.levels[n] : nil, line[n])
+                })
             )
             return
         }

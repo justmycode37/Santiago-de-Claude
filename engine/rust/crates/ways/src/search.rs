@@ -449,7 +449,10 @@ impl Station {
     pub fn route(&self, from: &Value, to: &Value, p: &Prefs) -> Result<Route, &'static str> {
         let mask = self.closed(&p.day);
         let resolve = |ep: &Value| {
-            let ends = self.ends(ep, &p.day, &mask);
+            let mut ends = self.ends(ep, &p.day, &mask);
+            if p.timed {
+                ends.retain(|e| self.proves(ep, e));
+            }
             if !ends.is_empty() {
                 return Ok(ends);
             }

@@ -1,7 +1,7 @@
 // The line of a walk in a station takes the shared rules up to some hundred milliseconds: worked out here, so the page does not stand still.
 import { openRules, type Rules } from './rules-door.ts';
 
-/** `station`: a number for each station's model; `load`: the model, with the first question about it and after `expired`. */
+/** `station`: a number for each station's model; `load`: its records, with the first question about it. */
 export interface WaysAsk {
   id: number;
   rules: string;
@@ -12,7 +12,6 @@ export interface WaysAsk {
 export interface WaysAnswer {
   id: number;
   reply?: unknown;
-  expired?: boolean;
 }
 
 const scope = globalThis as unknown as {
@@ -26,10 +25,7 @@ async function answer({ id, rules: url, station, load, query }: WaysAsk): Promis
   const ask = await (rules ??= openRules(url));
   if (load) loaded.set(station, ask<{ id: number }>('ways', { load }).id);
   const at = loaded.get(station);
-  if (at === undefined) return { id, expired: true };
-  const reply = ask<{ expired?: boolean }>('ways', { ask: { ...query, id: at } });
-  if (reply.expired) loaded.delete(station);
-  return reply.expired ? { id, expired: true } : { id, reply };
+  return at === undefined ? { id } : { id, reply: ask('ways', { ask: { ...query, id: at } }) };
 }
 scope.onmessage = ({ data }) =>
   void answer(data).then(

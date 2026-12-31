@@ -15,11 +15,15 @@ fn station() -> Value {
     })
 }
 
+fn filter(model: Value, options: Value) -> Option<Filter> {
+    Filter::new(serde_json::from_value(model).unwrap(), serde_json::from_value(options).unwrap())
+}
+
 struct Handle(u32);
 
 impl Handle {
     fn open(model: Value, options: Value) -> Self {
-        Self(ask(json!({"open":{"model":model,"options":options}})).as_u64().unwrap() as u32)
+        Self(SESSIONS.lock().unwrap().insert(filter(model, options).unwrap()))
     }
     fn event(&self, mut e: Value) -> Value {
         e["id"] = json!(self.0);
@@ -157,16 +161,16 @@ fn motion_boards_the_matching_lift_and_waiting_can_change_floors() {
 fn invalid_graph_or_particle_count_cannot_create_a_partial_session() {
     let mut model = station();
     model["edges"][0][1] = json!(200);
-    assert_eq!(ask(json!({"open":{"model":model}})), Value::Null);
-    assert_eq!(ask(json!({"open":{"model":station(),"options":{"particles":0}}})), Value::Null);
+    assert!(filter(model, json!({})).is_none());
+    assert!(filter(station(), json!({"particles":0})).is_none());
+    assert_eq!(ask(json!({"open":{"station":1u64<<40,"day":"2026-12-08"}})), Value::Null);
     let empty = Handle::open(json!({"levels":[],"edges":[],"nodes":[]}), json!({}));
     assert_eq!(empty.event(json!({"kind":"landmark","candidates":[{"x":1,"y":2}]}))["state"], "unknown");
 }
 
 #[test]
 fn recently_used_sessions_survive_abandoned_handles() {
-    let make =
-        || Filter::new(serde_json::from_value(json!({"model":station(),"options":{"particles":1}})).unwrap()).unwrap();
+    let make = || filter(station(), json!({"particles":1})).unwrap();
     let mut sessions = Sessions { next: 0, live: VecDeque::new() };
     let first = sessions.insert(make());
     let second = sessions.insert(make());
@@ -194,4 +198,79 @@ fn a_delayed_timer_never_extends_a_visit() {
     assert_eq!(retain(59.9, true, Some(60.)), true);
     assert_eq!(retain(60., true, Some(60.)), false);
     assert_eq!(retain(0., true, Some(0.)), false);
+}
+
+fn load(model: Value) -> Value {
+    let answer: Value =
+        serde_json::from_str(&crate::answer(&json!({"ways":{"load":{"model":model}}}).to_string())).unwrap();
+    answer["is"]["id"].clone()
+}
+
+fn read(text: &str, station: &Value, day: &str) -> Value {
+    let q = json!({"sign-match":{"op":"match","text":text,"station":station,"day":day}});
+    serde_json::from_str::<Value>(&crate::answer(&q.to_string())).unwrap()["is"]["observations"].clone()
+}
+
+#[test]
+fn a_station_on_a_day_places_signs_and_people_by_its_open_ways() {
+    let shut = json!({"from":"2026-12-01","until":"2026-12-14"});
+    let id = load(json!({"key":"x","bbox":[0,-10,100,10],
+        "levels":[{"id":0,"z":0},{"id":-1,"z":-5}],
+        "graph":{"nodes":[[0,0,0],[40,0,0],[100,0,-1],[0,8,-1]],"edges":[
+            {"a":0,"b":1,"kind":"walk"},{"a":1,"b":2,"kind":"stairs","closed":shut},{"a":2,"b":3,"kind":"walk"}]},
+        // Platform 1 of the trains, and that of a tram under it.
+        "stops":[{"ref":"1","level":0,"xy":[20,0]},{"ref":"1","level":-1,"xy":[60,8]}],
+        "sectors":[{"ref":"1","name":"A","xy":[10,0]},{"ref":"1","name":"B","xy":[70,8]}],
+        "areas":[{"kind":"platform","level":0,"refs":["1"],"ring":[[-5,-3],[45,-3],[45,3],[-5,3]]},
+            {"kind":"floor","level":-1,"name":"Main passage","ring":[[0,-10],[90,-10],[90,10],[0,10]],"closed":shut}],
+        "entrances":[{"name":"Station square","level":0,"xy":[0,0]}]}));
+    let (open, works) = ("2026-12-14", "2026-12-05");
+    // Each sector lies on the floor of the platform beside it, whichever of the two comes last in the file.
+    assert_eq!(read("Gleis 1 Sektor A", &id, open)[0]["candidates"][0]["li"], 1);
+    assert_eq!(read("Gleis 1 Sektor B", &id, open)[0]["candidates"][0]["li"], 0);
+    assert_eq!(read("Main passage", &id, open)[0]["candidates"].as_array().unwrap().len(), 3);
+    assert_eq!(read("Main passage", &id, works), json!([]));
+    assert_eq!(read("Exit Station square", &id, works)[0]["kind"], "exit");
+    let outside = |x: f64, y: f64| {
+        let q = json!({"station":{"outside":{"station":id,"x":x,"y":y}}}).to_string();
+        serde_json::from_str::<Value>(&crate::answer(&q)).unwrap()["is"].clone()
+    };
+    assert_eq!((outside(50., 5.), outside(103., 14.)), (json!(0.), json!(5.)));
+
+    let f = ask(json!({"open":{"station":id,"day":works,"options":{"particles":400,"seed":4}}}));
+    let event = |e: Value| {
+        let mut e = e;
+        e["id"] = f.clone();
+        ask(json!({"event":e}))
+    };
+    // Who got off a train is somewhere along its platform. Half of the guesses stay where the door was.
+    event(json!({"kind":"prior","x":2,"y":1,"level":0,"r":3,"along":true}));
+    let cloud = ask(json!({"cloud":{"id":f,"max":400}}));
+    let xs: Vec<_> = cloud.as_array().unwrap().iter().map(|p| p[0].as_f64().unwrap()).collect();
+    assert!(xs.iter().all(|x| (0. ..=40.).contains(x)) && xs.iter().any(|&x| x > 35.));
+    let near = xs.iter().filter(|&&x| x <= 5.1).count();
+    assert!((160..320).contains(&near), "{near}");
+    ask(json!({ "close": f }));
+}
+
+#[test]
+fn every_published_station_can_be_walked_in_and_names_its_platforms() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../data/stations3d");
+    let mut stations = 0;
+    for f in std::fs::read_dir(dir).unwrap() {
+        let name = f.unwrap().file_name().into_string().unwrap();
+        let Some(key) = name.strip_suffix(".js").filter(|k| !k.contains(['.', '_']) && !k.contains("index")) else {
+            continue;
+        };
+        let id = load(json!(std::fs::read_to_string(format!("{dir}/{name}")).unwrap()));
+        let model = crate::ways::get(id.as_u64().unwrap_or_else(|| panic!("{key}"))).unwrap();
+        let survey = model.survey("2026-12-28");
+        assert!(filter_of(&survey).is_some(), "{key}");
+        assert!(survey.landmarks.iter().any(|l| l.kind == "platform"), "{key}");
+        stations += 1;
+    }
+    assert!(stations > 50, "{stations}");
+}
+fn filter_of(s: &Survey) -> Option<Filter> {
+    Filter::new(s.graph.clone(), serde_json::from_value(json!({"particles":1})).unwrap())
 }

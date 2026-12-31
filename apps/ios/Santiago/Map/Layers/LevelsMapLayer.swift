@@ -133,8 +133,7 @@ final class LevelsMapLayer: MapLayer {
 
     /// The model from the phone or the web app, and all that is drawn of it.
     @concurrent nonisolated static func make(_ key: String, _ heights: WorldHeights?) async -> LevelScene? {
-        async let model = Station3DLoader.shared.model(key), solid = Station3DLoader.shared.solid(key)
-        guard let m = try? await model, let s = try? await solid, !Task.isCancelled else { return nil }
+        guard let (m, s) = try? await Station3DLoader.shared.station(key), !Task.isCancelled else { return nil }
         return LevelScene(m, s, stations: .bundled(), land: { heights?($0) })
     }
 

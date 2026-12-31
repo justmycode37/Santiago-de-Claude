@@ -347,7 +347,7 @@ struct TripReplay {
             to = .coordinate(latitude: c.latitude, longitude: c.longitude, level: 0)
             guard inM + st.stationFromKm * 1000 < exitM - Self.nearEnd else { inside = nil; return }
         }
-        let floor = NumberedFloors(model, place: { $0 }).floor(level, at: model.toLocal(fix.coordinate))
+        let floor = model.level(numbered: level, at: model.toLocal(fix.coordinate))
         let reading = await motion?(began ? nil : (floor, model.toLocal(fix.coordinate)), t)
         began = true
         let news = progress.look(

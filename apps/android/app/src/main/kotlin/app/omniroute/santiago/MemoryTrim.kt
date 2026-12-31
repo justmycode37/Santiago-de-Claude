@@ -11,7 +11,6 @@ import app.omniroute.santiago.network.SharedHttp
 import app.omniroute.santiago.search.clearSearchVisualCaches
 import app.omniroute.santiago.sports.SportsRepository
 import app.omniroute.santiago.stations.StationCatalog
-import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.terrain.clearTerrainStopCaches
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +48,6 @@ internal object MemoryTrim {
         clearAssetPictures()
         MapStyles.clearMemory(keep = activeStyle)
         StationCatalog.clearModels()
-        StationRouter.clearCache()
         SportsRepository.trimMemory()
         CommunityEngine.trimMemory(deep = false)
         AppLocalization.trimInactiveLanguages()

@@ -143,7 +143,7 @@ impl Station {
     }
 
     fn position(&self, p: &Value, closed: &[bool]) -> Option<End> {
-        self.snap(point(&p["xy"])?, p["level"].as_f64(), closed, None)
+        self.snap(point(&p["xy"])?, self.level_at(p), closed, None)
     }
 
     pub fn resolve(&self, ep: &Value, day: &str) -> Vec<End> {
@@ -241,6 +241,13 @@ impl Station {
                 }];
             }
         }
+        // A bay without a number is that bay or none. A place nearby says nothing of where it stops.
+        if !ep["tolerance"].is_null() {
+            if let Some(i) = self.boarding(ep) {
+                add_stop(i, &mut out);
+            }
+            return out;
+        }
         if let Some(want) = ep["entrance"].as_str() {
             let want = want.trim().to_lowercase();
             let exact = self.entrances.iter().any(|s| label(&s["name"]).trim().to_lowercase() == want);
@@ -264,8 +271,13 @@ impl Station {
                 .filter_map(|(i, s)| Some((i, distance(point(&s["at"])?, p))))
                 .filter(|(_, d)| *d <= 3.)
                 .min_by(|a, b| a.1.total_cmp(&b.1));
+            // Who comes from outside right at a door goes through it, not along the wall beside it.
+            let door = if ep["outside"] == true { self.entrance_at(ep, day) } else { None };
             if let Some((i, _)) = near {
                 add_stop(i, &mut out);
+            } else if let Some((_, n)) = door {
+                let dist = distance(p, self.nodes[n]);
+                out.push(End { dist, ..self.node(n) });
             } else {
                 out.extend(at(ep));
             }
