@@ -866,16 +866,16 @@ final class TrackingStore {
             $0.step,
             $0.request
         ) })
-        let still = zip(asks, answers).filter { a, _ in
-            was.isSameWalk(a.step, as: f) && current[a.step]?.from == a.request.from && current[a.step]?.to == a.request
-                .to
-        }
+        let fits = Dictionary(uniqueKeysWithValues: asks.map { a in (
+            a.step,
+            was.trip.fit(a.step, asked: a.request, in: f.trip, now: current[a.step],
+                         gone: !was.isSameWalk(a.step, as: f))
+        ) })
+        let still = zip(asks, answers).filter { a, _ in fits[a.step] != .drop }
         guard !still.isEmpty else { return }
         follower!.rewalked(still.map { (step: $0.step, walk: $1.1) }, watch: &watch!, now: now)
         // (there is another time for the change since it was asked for)
-        for (a, _) in still
-            where was.trip.steps[a.step].reroute == nil && current[a.step]?.limitS != a.request
-            .limitS { watch!.askAgain(a.step) }
+        for (a, _) in still where fits[a.step] == .again { watch!.askAgain(a.step) }
         relaid()
     }
 

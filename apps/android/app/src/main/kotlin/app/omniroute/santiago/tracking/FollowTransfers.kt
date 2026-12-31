@@ -3,10 +3,10 @@ package app.omniroute.santiago.tracking
 import app.omniroute.santiago.transfers.PLATFORM_CHANGED
 import app.omniroute.santiago.transfers.StationPath
 import app.omniroute.santiago.transfers.TimedWalk
-import app.omniroute.santiago.transfers.changed
 import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.transfers.movedBy
 import app.omniroute.santiago.transfers.retimed
+import app.omniroute.santiago.transfers.stillFits
 import app.omniroute.santiago.transfers.timed
 import kante.v1.Journey
 import kante.v1.PlanOptions
@@ -57,17 +57,10 @@ internal object FollowTransfers {
                     a.hasWalk() &&
                     b.hasWalk() &&
                     a.walk.kind == b.walk.kind &&
-                    // A moved platform must never bring back a route to the old destination.
-                    !b.walk.from.changed(
-                        result.legsList
-                            .getOrNull(i - 1)
-                            ?.takeIf {
-                                it.hasRide() && (!b.walk.from.hasPos() || b.walk.from.hasQuay())
-                            }
-                            ?.ride
-                            ?.to,
-                    ) &&
-                    !b.walk.to.changed(result.legsList.getOrNull(i + 1)?.takeIf { it.hasRide() }?.ride?.from))
+                    b.walk.stillFits(
+                        result.legsList.getOrNull(i - 1)?.takeIf { it.hasRide() }?.ride?.to,
+                        result.legsList.getOrNull(i + 1)?.takeIf { it.hasRide() }?.ride?.from,
+                    ))
         }
     }
 

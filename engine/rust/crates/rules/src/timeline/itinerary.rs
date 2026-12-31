@@ -168,8 +168,8 @@ impl Itinerary {
         Some(self.be_there.unwrap_or(leave + offered) - w.duration_s)
     }
     fn now(&self) -> f64 {
-        let routed = self.legs.iter().filter_map(|l| Some(l.eta? - l.leg.walk.as_ref()?.duration_s));
-        self.now.or(routed.last()).unwrap_or_default()
+        let mut routed = self.legs.iter().filter_map(|l| Some(l.eta? - l.leg.walk.as_ref()?.duration_s));
+        self.now.or(routed.next_back()).unwrap_or_default()
     }
     fn start(&self, leg: usize) -> f64 {
         self.moves_first().filter(|_| leg == 0).unwrap_or(self.walk(leg).dep)

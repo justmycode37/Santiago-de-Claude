@@ -1647,12 +1647,14 @@ final class JourneyStore {
         for i in due { timelines[id]?.steps[i].isStations = false }
         takeStationWays(id)
         let rest = due.filter { timelines[id]?.steps[$0].isStations != true }
-        guard !rest.isEmpty, let t = timelines[id] else { return }
+        guard !rest.isEmpty, let known = timelines[id] else { return }
         let options = walkOptions, engine = engine, round = liveRound
-        let asked = Dictionary(uniqueKeysWithValues: rest.compactMap { i in t.walkRequest(i, options: options).map { (
-            i,
-            $0
-        ) } })
+        let asked = Dictionary(uniqueKeysWithValues: rest.compactMap { i in
+            known.walkRequest(i, options: options).map { (
+                i,
+                $0
+            ) }
+        })
         let answers = await withTaskGroup(of: (Int, Kante_V1_Walk?).self) { group in
             for (i, r) in asked { group.addTask { (i, try? await engine.walk(r)) } }
             var out: [(Int, Kante_V1_Walk?)] = []
@@ -1662,11 +1664,12 @@ final class JourneyStore {
         guard round == liveRound, var t = timelines[id] else { return }
         // (a station's own way that came meanwhile stays, and a walk whose platform has moved again is another one)
         for (i, w) in answers where !t.steps[i].isStations {
-            guard let ask = asked[i], let current = t.walkRequest(i, options: options), current.from == ask.from,
-                  current.to == ask.to else { continue }
+            guard let ask = asked[i] else { continue }
+            let fit = t.fit(i, asked: ask, in: known, now: t.walkRequest(i, options: options))
+            guard fit != .drop else { continue }
             walks?.answered(i, w, in: &t, speed: Double(options.walkSpeed))
             // (there is another time for the change since it was asked for)
-            if current.limitS != ask.limitS { walks?.askAgain(i) }
+            if fit == .again { walks?.askAgain(i) }
         }
         settle([], of: id, in: &t)
     }

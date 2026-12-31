@@ -4,6 +4,7 @@ import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.transfers.PLATFORM_CHANGED
 import kante.v1.Journey
 import kante.v1.JourneyAlert
+import kante.v1.JourneySaid
 import kante.v1.Leg
 import kante.v1.PlanResponse
 import kante.v1.Trip
@@ -68,6 +69,16 @@ class OnboardJourneyTest {
         assertEquals(3, decodeLL(ride.geometry).size)
         assertEquals(90f, ride.bearing, 0.1f)
         assertTrue(ride.onboard)
+    }
+
+    @Test
+    fun whenToLeaveFollowsTheStopItBeginsAt() {
+        val said = next.toBuilder().setSaid(JourneySaid.newBuilder().setLeave(next.dep)).build()
+        val result = picked(current, said)!!
+        assertEquals(full.from.seq, result.getLegs(0).ride.from.seq)
+        assertEquals(result.dep, result.said.leave)
+        val there = said.toBuilder().setLegs(0, Leg.newBuilder().setRide(full)).build()
+        assertEquals("it begins there already", there, picked(current, there))
     }
 
     @Test

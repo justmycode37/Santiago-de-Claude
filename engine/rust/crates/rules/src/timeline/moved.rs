@@ -172,3 +172,47 @@ impl Moved {
         out
     }
 }
+
+/// The answer for a walk that was asked for a while ago. `was` in its ends is what it was asked for.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Late {
+    from: Option<Halt>,
+    to: Option<Halt>,
+    /// Asked for from where they were: the platform behind them says nothing.
+    walked: bool,
+    /// They are past it, or it is no longer part of the journey, or it has got another way since.
+    gone: bool,
+    /// How many seconds there were for a change, and are now.
+    room_was: Option<f64>,
+    room_now: Option<f64>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum Fit {
+    Keep,
+    // It leads to the right places. With other seconds to walk it there may be a better one: ask once more.
+    Again,
+    // It is for another walk.
+    Drop,
+}
+impl Late {
+    pub(super) fn fit(self) -> Fit {
+        let same = |h: &Option<Halt>| {
+            h.as_ref().is_none_or(|h| {
+                let elsewhere = h.was_at.is_some() && h.now_at.is_some() && !h.stays_put();
+                h.revision() == Revision::Same && !elsewhere
+            })
+        };
+        let whole = |s: Option<f64>| s.map(f64::round);
+        if self.gone || !same(&self.to) || !self.walked && !same(&self.from) {
+            Fit::Drop
+        } else if whole(self.room_was) != whole(self.room_now) {
+            Fit::Again
+        } else {
+            Fit::Keep
+        }
+    }
+}
