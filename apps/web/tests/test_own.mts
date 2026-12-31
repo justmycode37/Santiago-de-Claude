@@ -324,52 +324,89 @@ await testAsync('they are asked for once they are in it, and then it is measured
   await settled();
   assert(o.drawn(v, o.show()!)!.rec.way!.laid === laid, 'the same line');
 });
-await testAsync('tracks that come late: the vehicle goes over to them unseen, and as far along as it was', async () => {
+/** It leaves at 1000, brakes into the second stop, stands there from 1100 to 1120 and leaves again: metres and m/s then. */
+function drives(t: number): [metres: number, speed: number] {
+  const off = (s: number): [number, number] => (s < 10 ? [(s * s) / 2, s] : [10 * s - 50, 10]);
+  if (t <= 1000) return [0, 0];
+  if (t < 1090) return off(t - 1000);
+  if (t < 1100) return [900 - (1100 - t) ** 2 / 2, 1100 - t];
+  return t <= 1120 ? [900, 0] : [900 + off(t - 1120)[0], off(t - 1120)[1]];
+}
+/** Five seconds of pictures from two before `at`, when the tracks come, nine metres beside the line; without `come` they never do. */
+async function pictures(at: number, come: boolean, calm: boolean) {
   const o = own(),
     v = hop('a', 1),
     fleet = new VehicleFleet(),
-    key = `a|${DAY}`;
+    FPS = 60;
   let there = false;
   o.tracks = (rides: wire.Trip[]) => (there ? Promise.resolve(north(rides, 9)) : null);
   o.follow(o.planOf(ride(), 0, trip(), 40));
-  let metres = go(o, 40);
+  const fix = () => {
+    const [metres, speed] = drives(device);
+    o.fix({ ll: east(ZERO, metres), acc: 6, t: device * 1000, speed, course: 90 }, {}, null);
+  };
+  for (device = 960; device < at - 2; device++) fix(), o.show();
   fleet.own = (w: typeof v) => ((on) => on && o.drawn(w, on))(o.show());
-  /** Metres to the east and to the north: where it is drawn, and where a camera with it looks. */
-  type Seen = { at: number[]; eye: number[]; strength: number; change?: number | null };
+  type Seen = { at: number[]; eye: number[]; strength: number; speed: number; change?: number | null };
   const xy = ([lat, lon]: number[]) => [(lon - ZERO[0]) / (east(ZERO, 1)[0] - ZERO[0]), (lat - ZERO[1]) * 111320],
-    seen: Seen[] = [],
-    from = device,
-    FPS = 60;
+    seen: Seen[] = [];
   for (let k = 0; k < 5 * FPS; k++) {
-    device = from + k / FPS;
-    if (k && k % FPS === 0) {
-      metres += 10;
-      o.fix({ ll: east(ZERO, metres), acc: 6, t: device * 1000, speed: 10, course: 90 }, {}, null);
-    }
-    if (k === 2.5 * FPS) {
+    device = at - 2 + k / FPS;
+    if (k % FPS === 0) fix();
+    if (come && k === 2 * FPS + 7) {
       there = true;
       o.tracksCame(1);
       await settled();
     }
-    fleet.frame([v], device + 3600, device, { zoom: 16 });
-    const s = fleet.shown()[key] as unknown as Seen;
+    fleet.frame([v], device + 3600, device, { zoom: 16, calm });
+    const s = fleet.shown()[`a|${DAY}`] as unknown as Seen;
     seen.push({ ...s, at: xy(s.at), eye: xy(s.eye) });
   }
-  near(seen[0].at[1], 0, 0.1, 'on the line at first');
-  near(seen.at(-1)!.at[1], 9, 0.1, 'on its track at the end');
-  const steps = seen.slice(1).map((s, k) => ({ s, was: seen[k] })),
-    most = (of: (x: (typeof steps)[0]) => number) => Math.max(...steps.map(of)),
-    aside = most(({ s, was }) => Math.abs(s.at[1] - was.at[1]) * s.strength),
-    along = most(({ s, was }) => Math.abs(s.at[0] - was.at[0])),
-    camera = most(({ s, was }) => Math.hypot(s.eye[0] - was.eye[0], s.eye[1] - was.eye[1])),
-    fading = seen.filter((s) => s.change != null).length / FPS;
-  console.log(
-    `  ${aside.toFixed(2)} m aside as far as it is seen, ${along.toFixed(2)} m along and ${camera.toFixed(2)} m of the camera's in a picture; it fades for ${fading.toFixed(2)} s`,
-  );
-  // (at ten metres a second it goes 0.17 m from one picture to the next)
-  assert(aside < 0.6 && along < 0.5 && camera < 1.2, 'nothing leaps');
-  near(fading, 0.6, 0.05);
-});
+  return seen;
+}
+for (const [when, at] of [
+  ['drives', 1050],
+  ['brakes', 1095],
+  ['stands', 1110],
+  ['starts', 1125],
+] as const)
+  await testAsync(`tracks that come late, while it ${when}: no leap, and no other speed`, async () => {
+    for (const calm of [false, true]) {
+      const [seen, without] = [await pictures(at, true, calm), await pictures(at, false, calm)],
+        steps = seen.slice(1).map((s, k) => ({ s, was: seen[k] })),
+        most = (of: (x: (typeof steps)[0]) => number) => Math.max(...steps.map(of)),
+        off = (k: 0 | 1) => (x: (typeof steps)[0]) => Math.abs(x.s.at[k] - x.was.at[k]),
+        aside = most((x) => off(1)(x) * x.s.strength),
+        camera = most(({ s, was }) => Math.hypot(s.eye[0] - was.eye[0], s.eye[1] - was.eye[1])),
+        fading = seen.filter((s) => s.change != null).length / 60,
+        [along, speed] = [
+          Math.max(...seen.map((s, k) => Math.abs(s.at[0] - without[k].at[0]))),
+          Math.max(...seen.map((s, k) => Math.abs(s.speed - without[k].speed))),
+        ];
+      console.log(
+        `  ${when}${calm ? ', reduced motion' : ''}: a picture moves it ${aside.toFixed(2)} m aside as far as it is seen, and the camera ${camera.toFixed(2)} m; it fades for ${fading.toFixed(2)} s; ${along.toFixed(2)} m and ${speed.toFixed(2)} m/s from where it is without them; ${seen.at(-1)!.at[1].toFixed(1)} m aside at the end`,
+      );
+      near(seen[0].at[1], 0, 0.1, 'on the line at first');
+      assert(along < 0.5 && speed < 0.3, 'as far along and as fast as without them');
+      if (calm) {
+        eq(fading, 0, 'nothing fades');
+        assert(
+          steps.every((x) => off(1)(x) <= 0.04 * off(0)(x) + 0.01),
+          'aside only as it drives',
+        );
+        assert(
+          seen.every((s) => s.at.join() === s.eye.join()),
+          'no camera glides',
+        );
+        if (when === 'stands') near(seen.at(-1)!.at[1], 0, 0.1, 'it stands where it stood');
+      } else {
+        near(seen.at(-1)!.at[1], 9, 0.1, 'on its track at the end');
+        // (at ten metres a second it goes 0.17 m from one picture to the next)
+        assert(aside < 0.6 && camera < 1.2, 'nothing leaps');
+        near(fading, 0.6, 0.05);
+      }
+    }
+  });
 await testAsync('an answer that comes too late counts no more, and without one it is as it was sent', async () => {
   const told: { op: string; ids: string[]; laid: boolean }[] = [],
     waits: ((hops: wire.Hop[] | null) => void)[] = [],

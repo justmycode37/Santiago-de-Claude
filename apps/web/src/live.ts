@@ -584,6 +584,8 @@ export interface FleetView<V extends LayoutVehicle = LayoutVehicle> {
   focus?: string | null;
   /** Not yet, whether in view or not. */
   hides?: (v: V, k: string) => boolean;
+  /** Reduced motion: the one they sit in neither fades nor glides. */
+  calm?: boolean;
 }
 type Sent = { v: LayoutVehicle; make: Make; ways: string };
 /**
@@ -689,7 +691,7 @@ export class VehicleFleet<V extends LayoutVehicle> {
       const on = this.own(v, ms);
       if (on) {
         const { rec, ...how } = on;
-        own = { record: this.told(rec, make, true).row(), ...how };
+        own = { record: this.told(rec, make, true).row(), ...how, reduced: view.calm };
       }
     }
     this.sent = sent;

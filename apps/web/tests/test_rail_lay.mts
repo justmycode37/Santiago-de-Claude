@@ -371,15 +371,16 @@ await testAsync('it goes on the track that was measured, and no more some metres
   const asked = rails.lay(rides, false, all[0].id)!;
   await wait();
   const laid = (await asked)!;
-  /** How far the places that the rules have the vehicle at are from the next track (m), all along its way. */
+  /** How far the places that the rules have the vehicle at are from the next track (m), all along what is known of its way: of a long hop an answer tells the stretch around the train. */
   let tracker = 70_000;
   const away = (hops: Hop[]) =>
     hops
       .flatMap((h) => {
         const ask = { tracker: ++tracker, mode: h.mode },
-          { end } = geometry(rulesNow()!, { ...ask, hops: [h] })!;
+          { end } = geometry(rulesNow()!, { ...ask, hops: [{ ...h, behind: null, onward: null }] })!;
         return Array.from({ length: 21 }, (_, k) => {
-          const [lat, lon] = geometry(rulesNow()!, { ...ask, metres: (end * k) / 20 })!.point!;
+          const share = h.way.start + ((h.way.end - h.way.start) * k) / 20,
+            [lat, lon] = geometry(rulesNow()!, { ...ask, metres: end * share })!.point!;
           return Math.min(60, ...survey.places([lon, lat], 60).map((p) => p.away));
         });
       })
@@ -390,7 +391,7 @@ await testAsync('it goes on the track that was measured, and no more some metres
   console.log(
     `  ${all.length} trains, median / 90 % / most: ${say(before)} m as sent, ${say(after)} m on their tracks`,
   );
-  check(at(after, 0.9) < 0.1 && at(after, 0.5) < at(before, 0.5), `${say(before)}, then ${say(after)}`);
+  check(at(after, 1) < 0.1 && at(after, 0.5) < at(before, 0.5), `${say(before)}, then ${say(after)}`);
   survey.close();
 });
 await testAsync(
