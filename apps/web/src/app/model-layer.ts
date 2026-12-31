@@ -20,7 +20,6 @@ import {
 import { LAYER as BRIDGES, bridgesGiveWay } from './bridge-layer.ts';
 
 import { groundAt, view3D } from './vehicle-3d.ts';
-import { MeetingLayout } from './vehicle-meet.ts';
 import { level } from './map13-pace.ts';
 import { Fleet, type FleetCar, type FleetTable } from './fleet.ts';
 import {
@@ -1101,7 +1100,7 @@ const layers: maplibregl.CustomLayerInterface[] = [
 ];
 /** How much of their height vehicles have at this tilt. */
 export const riseAt = (pitch: number) => ramp(pitch, 3, 16);
-export { drawnLand, MeetingLayout, Tunnels, coachesOf, drawnWidth, round };
+export { drawnLand, Tunnels, coachesOf, drawnWidth, round };
 /** Whether the vehicles are this layer's to draw. */
 export const canDraw = () => !S.broken && !!S.box && !!map.getLayer(VEHICLES);
 /** Names that lie on the ground (map-style.ts), the lowest ones: vehicles drive over them. */

@@ -19,7 +19,7 @@ import {
   type StopCall,
   type Trip,
 } from './kante-api.ts';
-import { KANTE_LIVE, type KanteShownVehicle, type KanteVehicleHop } from './live.ts';
+import { KANTE_LIVE, type KanteVehicleHop, type OwnDrawn } from './live.ts';
 import type { Rules } from './rules.ts';
 
 type Place = [lat: number, lon: number];
@@ -361,8 +361,8 @@ export class OwnVehicle {
         : null)
     );
   }
-  /** The vehicle `v` where `on` has it, as the map's layout wants it. null: its way there is not known, and it stays where its times have it. */
-  drawn<V extends OwnVehicleHop>(v: V, on: OwnShown, ms: number): KanteShownVehicle<V> | null {
+  /** The vehicle `v` where `on` has it, on the hop it is on there. null: its way there is not known, and it stays where its times have it. */
+  drawn<V extends OwnVehicleHop>(v: V, on: OwnShown): OwnDrawn<V> | null {
     if (on.id !== tripKey(v)) return null;
     this.keep(v);
     const now = this.hop(on.seq),
@@ -390,13 +390,6 @@ export class OwnVehicle {
         way: after.way,
       },
     };
-    return {
-      rec,
-      f: on.share,
-      at: ms,
-      ll: KANTE_LIVE.pointAtShare(rec, on.share),
-      v: on.speed,
-      prev: before ? { ...v, ...before, onward: undefined, behind: undefined } : null,
-    };
+    return { rec, f: on.share, speed: on.speed, jumped: on.jumped, entry: on.isEntering };
   }
 }

@@ -4,8 +4,8 @@ import { fixAge, onFix, takenFix } from './geo-core.ts';
 import { CLOCK, engineNow } from '../now.ts';
 import { OwnVehicle, lngLat, tripKey, type OwnShown, type OwnVehicleHop } from '../own.ts';
 import { loadRules, rulesNow } from '../rules.ts';
-import type { KanteShownVehicle } from '../live.ts';
 import { distM } from '../geo.ts';
+import type { OwnDrawn } from '../live.ts';
 
 /** All of it is off but for tests, until it has proven itself: `?own=1` turns it on for a visit. Off, nobody is asked, nothing is drawn and nothing said (docs/own-vehicle.md). */
 export const ownOn = new URLSearchParams(globalThis.location?.search).get('own') === '1';
@@ -31,10 +31,10 @@ export function ownShown(ms = performance.now()): OwnShown | null {
 }
 export const ownKey = () => OWN.status?.id ?? null;
 /** `v` where the phone has it, if it is theirs; null: where its times have it. */
-export function ownDrawn<V extends OwnVehicleHop>(v: V, ms: number): KanteShownVehicle<V> | null {
+export function ownDrawn<V extends OwnVehicleHop>(v: V, ms: number): OwnDrawn<V> | null {
   if (!ownKey() || tripKey(v) !== ownKey()) return null;
   const on = ownShown(ms),
-    drawn = on && OWN.drawn(v, on, ms);
+    drawn = on && OWN.drawn(v, on);
   if (drawn && on.dot && !isElsewhere(lngLat(on.dot))) ownMap.moved(lngLat(on.dot));
   return drawn;
 }

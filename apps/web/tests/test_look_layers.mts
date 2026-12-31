@@ -111,7 +111,6 @@ await testAsync(
     fakeModule('xray.ts', { LAYER: 'xray' });
     fakeModule('vehicle-3d.ts', { groundAt: () => 0, view3D: () => null });
     fakeModule('../theme.ts', { currentTheme: () => 'light' });
-    fakeModule('vehicle-meet.ts', { MeetingLayout: class {} });
     const { canDraw, start } = await loadMod('model-layer.ts'),
       warn = console.warn,
       args = { defaultProjectionData: { mainMatrix: new Float32Array(16) } };
