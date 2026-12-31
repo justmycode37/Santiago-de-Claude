@@ -378,6 +378,18 @@ impl<'a> Scene<'a> {
         self.marks.sort_by_key(|m| (m.priority, m.order));
         let mut taken = vec![];
         let mut shown = vec![];
+        // A town's name stays where signs of the host come.
+        let gives = |m: &Mark| m.priority == super::signs::PRIORITY && !m.selected;
+        let hold = |f: &mut Frame<'_>, m: &Mark, r: Rect| {
+            let r = r.0.map(|x| x as f32);
+            if gives(m) {
+                f.give(r);
+            } else {
+                f.reserve(r);
+            }
+        };
+        let places: Vec<Rect> = f.places().iter().map(|r| Rect(*r)).collect();
+        let free = |m: &Mark, r: &Rect| !gives(m) || !places.iter().any(|p| r.meets(*p));
         // Reserve icons first, then try each name on all four sides. Nothing
         // behind the sheet should block a visible name on its other side.
         let mut same = FxHashMap::default();
@@ -392,7 +404,7 @@ impl<'a> Scene<'a> {
             let heart = Rect::new(rect.center(), rect.half() * if matches!(m.icon, Icon::Found(_)) { 0.5 } else { 1. });
             if matches!(m.icon, Icon::Glyph(..) | Icon::Found(_))
                 && !m.selected
-                && taken.iter().any(|&x| heart.meets(x))
+                && (taken.iter().any(|&x| heart.meets(x)) || !free(&m, &rect))
             {
                 continue;
             }
@@ -400,6 +412,7 @@ impl<'a> Scene<'a> {
                 (hit.rect, hit.selected) = (rect, m.selected);
             }
             taken.push(rect);
+            hold(f, &m, rect);
             shown.push((m, rect));
         }
         for (m, rect) in shown.iter().rev() {
@@ -431,7 +444,7 @@ impl<'a> Scene<'a> {
                 (label.inside(safe) && !avoid.boxes.iter().any(|&x| label.meets(x))).then_some((side, label))
             };
             let candidates = || sides.get(&id).copied().into_iter().chain(order).filter_map(fits);
-            let free = candidates().find(|(_, label)| !taken.iter().any(|&x| label.meets(x)));
+            let free = candidates().find(|(_, label)| !taken.iter().any(|&x| label.meets(x)) && free(m, label));
             // (what is chosen says its name, even over its neighbours)
             let Some((side, label)) = free.or_else(|| candidates().next().filter(|_| m.selected)) else { continue };
             let colour = if matches!(m.icon, Icon::Stop(..) | Icon::Edge(_)) {
@@ -449,13 +462,11 @@ impl<'a> Scene<'a> {
                 f.reserve_name(label.0.map(|x| x as f32));
             }
             taken.push(label);
+            hold(f, m, label);
             next.insert(id, side);
         }
         let hits = shown.into_iter().filter_map(|(m, _)| m.hit).collect();
         *sides = next;
-        for rect in taken {
-            f.reserve(rect.0.map(|x| x as f32));
-        }
         hits
     }
 }

@@ -7,23 +7,33 @@ use crate::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
-fn frame(layer: &mut Transit, z: f64, now: f64) -> (usize, bool) {
-    let camera = Camera {
+fn camera() -> Camera {
+    Camera {
         middle: world([7.44, 46.948]),
-        zoom: z,
+        zoom: 16.,
         bearing: 15.,
         pitch: 25.,
         size: DVec2::new(390., 800.),
         covered: [0., 0., 0., 200.],
-    };
-    let (scene, animate) = picture(layer, &camera, now);
+    }
+}
+fn frame(layer: &mut Transit, z: f64, now: f64) -> (usize, bool) {
+    let (scene, animate) = picture(layer, &Camera { zoom: z, ..camera() }, now);
     (scene.below.len() + scene.quads.len() + scene.top.len(), animate)
 }
 fn picture(layer: &mut Transit, camera: &Camera, now: f64) -> (crate::layers::Scene, bool) {
     touched(layer, camera, now, None)
 }
 fn touched(layer: &mut Transit, camera: &Camera, now: f64, finger: Option<DVec2>) -> (crate::layers::Scene, bool) {
-    let mut scene = crate::layers::Scene::default();
+    drawn(crate::layers::Scene::default(), layer, camera, now, finger)
+}
+fn drawn(
+    mut scene: crate::layers::Scene,
+    layer: &mut Transit,
+    camera: &Camera,
+    now: f64,
+    finger: Option<DVec2>,
+) -> (crate::layers::Scene, bool) {
     let animate = layer.draw(&mut Frame {
         camera,
         eye: Eye::new(camera, None),
@@ -836,6 +846,14 @@ fn signs_of_the_host_come_with_the_zoom_and_give_way() {
     );
     frame(&mut t, 13.6, 2.);
     assert!(t.hits.iter().all(|h| h.label.is_none()));
+    // A village's name stays where it is.
+    let camera = Camera { zoom: 16., ..camera() };
+    let (free, _) = picture(&mut t, &camera, 3.);
+    assert!(free.taken.is_empty() && !free.giving.is_empty() && !t.hits.is_empty());
+    let mut village = crate::layers::Scene::default();
+    village.places = vec![[0., 0., 390., 800.]];
+    let (named, _) = drawn(village, &mut t, &camera, 4., None);
+    assert!(named.giving.is_empty() && t.hits.is_empty());
     // What the traveller asked for is there before it.
     update(&mut t, json!({"search":[{"id":"x","at":[7.44,46.948],"selected":true}]}));
     frame(&mut t, 16., 9.);

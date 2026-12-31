@@ -164,7 +164,7 @@ pub struct Map {
     pub layers: crate::layers::Layers,
     scene: crate::layers::Scene,
     obstacles: Vec<[f64; 6]>,
-    reserved: Vec<[f64; 4]>,
+    reserved: [Vec<[f64; 4]>; 2],
     names: Names,
     /// When the signs were last chosen, for which camera, and whether something has changed since.
     chosen: Option<(f64, Camera)>,
@@ -261,7 +261,7 @@ impl Map {
             layers: crate::layers::standard(),
             scene: Default::default(),
             obstacles: vec![],
-            reserved: vec![],
+            reserved: Default::default(),
             names: Names::default(),
             chosen: None,
             held_up: false,
@@ -871,6 +871,8 @@ impl Map {
         self.scene.quads.clear();
         self.scene.top.clear();
         self.scene.taken.clear();
+        self.scene.giving.clear();
+        self.scene.places = self.names.places(&eye, &self.sprite);
         self.scene.names.clear();
         self.scene.hidden.clear();
         let was_quiet = std::mem::take(&mut self.scene.quiet);
@@ -899,7 +901,7 @@ impl Map {
         }
         let quiet = self.scene.quiet;
         self.signs_changed |= quiet != was_quiet;
-        self.room_changed = self.scene.taken != self.reserved;
+        self.room_changed = [&self.scene.taken, &self.scene.giving] != self.reserved.each_ref();
         // (what stands on the land was found before that was known)
         moves |= quiet != was_quiet;
         moves |= self.signs(&eye, &shown);
@@ -1196,12 +1198,18 @@ impl Map {
         }
     }
 
+    /// Keeps what room was taken when the names were chosen.
+    fn reserve(&mut self) {
+        self.reserved[0].clone_from(&self.scene.taken);
+        self.reserved[1].clone_from(&self.scene.giving);
+    }
+
     fn signs(&mut self, eye: &Eye, shown: &[(TileId, TileId)]) -> bool {
         let camera = eye.camera;
         if self.hides[1] {
             self.names.forget();
             self.quads.clear();
-            self.reserved.clone_from(&self.scene.taken);
+            self.reserve();
             self.signs_changed = false;
             return false;
         }
@@ -1217,8 +1225,9 @@ impl Map {
                     _ => None,
                 })
                 .collect();
-            self.reserved.clone_from(&self.scene.taken);
-            self.names.choose(&sources, eye, &mut self.letters, &self.sprite, &self.reserved);
+            let room = [&self.scene.taken[..], &self.scene.giving];
+            self.names.choose(&sources, eye, &mut self.letters, &self.sprite, room);
+            self.reserve();
             self.chosen = Some((self.now, *camera));
             (self.signs_changed, self.room_changed) = (false, false);
         }

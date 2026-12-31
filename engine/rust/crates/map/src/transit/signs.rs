@@ -8,7 +8,7 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 /// Over all that a traveller asked for: see the priorities in `Transit::render`.
-const PRIORITY: u8 = 11;
+pub(super) const PRIORITY: u8 = 11;
 /// Zooms in which it comes.
 const FADE: f64 = 0.3;
 /// Points from one name along a line to the next, as the map lies at a whole zoom.

@@ -47,6 +47,8 @@ pub struct SignKind {
     pub most: Bits,
     pub text_turns: bool,
     pub icon_turns: bool,
+    /// The name of a town or a village: a host's signs make way for it.
+    pub is_place: bool,
     pub look: SignLook,
 }
 
@@ -290,6 +292,7 @@ pub fn build(style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
                         most: Bits(layer.most),
                         text_turns: rules.text_turns,
                         icon_turns: rules.icon_turns,
+                        is_place: layer.from == "place",
                         look,
                     };
                     let Some(look) = kinds.of(kind) else { continue };
