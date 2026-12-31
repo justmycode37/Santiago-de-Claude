@@ -8,7 +8,7 @@ use super::geometry::{Line, Point};
 use super::profile::Profile;
 use super::survey::{Graph, Platforms};
 use super::ways::{Laid, Session, StopTimes, Vehicle, Way};
-use crate::geo::{decode, encode, Line as Measured, Place};
+use crate::geo::{encode, Line as Measured, Place};
 use crate::own::hop::{self, Hop, HopWay, Laid as Points};
 use crate::own::motion::Mode;
 use crate::vehicle_map::{body, run};

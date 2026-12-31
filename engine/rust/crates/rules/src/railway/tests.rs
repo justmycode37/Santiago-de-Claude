@@ -284,11 +284,11 @@ fn an_answer_is_laid_for_the_fleet_and_keeps_its_lines() {
         ] {
             let at = map(json!({"once":{"row":record,"now":130}}))["mark"]["at"].clone();
             let at = Point(at[1].as_f64().unwrap(), at[0].as_f64().unwrap());
-            off[was] += usize::from(g.near(at, 1.).is_empty())
+            off[was] += usize::from(g.near(at, 0.3).is_empty())
         }
     }
     println!("beside every track: {off:?} of {}", rows.len());
-    assert!(off[0] * 50 <= rows.len() && off[1] > rows.len() / 4, "{off:?}");
+    assert!(off[0] == 0 && off[1] > rows.len() / 2, "{off:?}");
     // One on the road, one without a way and one that goes nobody knows where stay as they were sent.
     let mut others = vec![rows[0].clone(), rows[0].clone(), rows[0].clone()];
     others[0]["mode"] = json!(3);
