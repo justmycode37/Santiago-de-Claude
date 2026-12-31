@@ -162,11 +162,8 @@ export class StationScene {
     this.lift.hidden = !lift;
     if (lift)
       this.lift.replaceChildren(
-        ...Object.entries(lift).map(([className, textContent]) =>
-          Object.assign(document.createElement('span'), {
-            className: 'stv-lift-' + className,
-            textContent,
-          }),
+        ...Object.entries({ ...lift, to: `Lift to ${lift.to}` }).map(([name, textContent]) =>
+          Object.assign(document.createElement('span'), { className: 'stv-lift-' + name, textContent }),
         ),
       );
     const way = state.way ?? 0;

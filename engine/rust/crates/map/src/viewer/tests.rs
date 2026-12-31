@@ -131,8 +131,15 @@ fn a_station_is_shown_whole_by_floors_and_in_both_lights() {
 }
 
 #[test]
-fn a_station_without_its_files_says_so() {
-    let Some(mut none) = View::of("nowhere", LIGHT) else { return };
+fn a_small_one_is_drawn_from_its_plan_and_one_without_files_says_so() {
+    let Some(mut small) = View::of("rail-8503016", LIGHT) else { return };
+    let picture = small.0.rest();
+    keep("small", &picture);
+    assert_eq!((&small.state()["failed"], &small.state()["ready"]), (&Value::Null, &json!(true)));
+    let sky = picture[..4].to_vec();
+    assert!(picture.as_chunks::<4>().0.iter().filter(|p| **p != *sky).count() > ALL / 50);
+    drop(small);
+    let mut none = View::of("nowhere", LIGHT).unwrap();
     none.0.rest();
     assert_eq!(none.state()["ready"], json!(false));
     assert!(none.state()["failed"].is_string());

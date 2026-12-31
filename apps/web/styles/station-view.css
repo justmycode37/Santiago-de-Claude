@@ -1078,11 +1078,6 @@ html.stv-open body {
   transform: translateX(-50%);
   z-index: 4;
   pointer-events: none;
-}
-.stv .stv-lift[hidden] {
-  display: none;
-}
-.stv .stv-lift-car {
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -1093,6 +1088,9 @@ html.stv-open body {
   white-space: nowrap;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
   font-variant-numeric: tabular-nums;
+}
+.stv .stv-lift[hidden] {
+  display: none;
 }
 .stv .stv-lift-arrow {
   font-size: 20px;
@@ -1105,13 +1103,8 @@ html.stv-open body {
 }
 .stv .stv-lift-to {
   font-size: 13px;
-  color: #e8e8e8;
-}
-.stv .stv-lift-to b {
   color: #fff;
 }
-/* a change of floor further along: a small chip; the manoeuvre at hand: one bigger sign */
-
 /* services near the way */
 
 @media (max-width: 480px) {
@@ -1224,7 +1217,7 @@ html.stv-open body {
   color: var(--stv-on);
   box-shadow: none;
 }
-:root[data-look] .stv .stv-lift-car {
+:root[data-look] .stv .stv-lift {
   background: rgba(21, 21, 21, 0.9);
   color: #ffffff;
 }
