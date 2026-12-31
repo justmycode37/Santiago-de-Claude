@@ -9,7 +9,7 @@ const ADDRESS: &str = "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp";
 const DEEPEST: u8 = 13;
 pub const SIDE: usize = 512;
 /// Metres round the earth.
-const ROUND: f64 = 40_075_016.686;
+pub(crate) const ROUND: f64 = 40_075_016.686;
 /// Squares of a mesh on each side.
 const GRID: usize = 32;
 /// How far a mesh hangs down at its edges, as a share of its side: it closes the gaps to a coarser neighbour.
@@ -285,6 +285,14 @@ impl<'a> Eye<'a> {
     pub fn clip(&self, place: DVec2) -> DMat4 {
         self.clip * self.metres(place)
     }
+    /// Points a metre of a place is on the screen, times how far away that is (the fourth number in the clip space).
+    pub fn pixels(&self, place: DVec2) -> f64 {
+        self.camera.world() / (ROUND * lon_lat(place)[1].to_radians().cos()) * self.camera.far()
+    }
+    /// Metres above the sea of what heights are told from (`height`).
+    pub fn plane(&self) -> f64 {
+        self.land.map_or(0., |l| l.elevation)
+    }
     /// Whether any of a box can be seen, a hill or not: from `low` to `high`, metres round `place` and above the sea.
     pub fn sees(&self, place: DVec2, ends: [DVec3; 2]) -> bool {
         let to = self.clip(place);
@@ -318,15 +326,6 @@ impl<'a> Eye<'a> {
     pub fn cells(&self, deepest: u8) -> Vec<TileId> {
         let span = self.land.and_then(|l| l.span.map(|s| s.map(|h| (h - l.elevation) * self.metre)));
         self.camera.tiles_between(deepest, span.unwrap_or_default())
-    }
-    /// From 0…1 across and down a cell, and metres above the sea, to the clip space.
-    pub fn cell(&self, cell: TileId) -> DMat4 {
-        let (low, side) = cell.square();
-        let world = self.camera.world();
-        let down = self.land.map_or(0., |l| l.elevation) * self.metre;
-        self.clip
-            * DMat4::from_translation(((low - self.camera.middle) * world).extend(-down))
-            * DMat4::from_scale(DVec3::new(side * world, side * world, self.metre))
     }
 }
 

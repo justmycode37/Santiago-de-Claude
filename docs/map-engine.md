@@ -25,7 +25,7 @@ A table in a texture costs the shader a `Load` and some arithmetic, about what a
 
 ## Shaders
 
-They are written in [Slang](https://shader-slang.org), in `shaders/`. `shaders/build.sh` makes `src/map.wgsl`, which is checked in: a build of an app needs no Slang. `shaders/build.sh --check` fails if the two differ. wgpu turns the WGSL into what each system reads.
+They are written in [Slang](https://shader-slang.org), in `shaders/`. `shaders/build.sh` makes `src/*.wgsl`, which are checked in: a build of an app needs no Slang. `shaders/build.sh --check` fails if they differ. wgpu turns the WGSL into what each system reads.
 
 ## From a file to a pixel
 
@@ -70,6 +70,17 @@ The iPhone and the web's map have it on. The web's introduction leaves it off, a
 | Taps and spoken places (`MapNow.spot`) | `kante_now_spot`, which takes the land as flat | `kante_map_spot` |
 
 The map tilts from zoom 14 and houses are on by default, so there is no tilted view without any of them. Turning the land on and off with these layers would lift the ground by hundreds of metres whenever one of them comes or goes. Until they are in Rust, Android's relief is MapLibre's shading on the flat map, and heights are seen in its terrain viewer.
+
+### What is left out
+
+Two things leave something out ([`cut.rs`](../engine/rust/crates/map/src/cut.rs)). A layer says so in `Layer::stand`, in each frame.
+
+- `world.leave(holes)`: holes in the land alone, as triangles round a place: a way that goes down into a tunnel, a quay. They go into the pictures of the cells they touch, where they cover nothing (alpha 0) but keep their colours. A picture is drawn again when its holes change. Houses over a hole stay.
+- `world.open(cut)`: the level of a station one looks into, with an outline for each level (`Masks`, how far a pixel is from the edge). All that lies or stands over the outline goes, of every layer, and so does what stands between it and the eye. One level goes over into the next in more and more of the pixels, so there is never a gap. `cut.holds(place)` is the same question for the processor; a layer that stands before the one that opens the cut finds that of the last frame in `world.opened()`.
+
+The shader of a solid thing asks with `if (isOut(p)) discard;` ([`world.slang`](../engine/rust/crates/map/shaders/world.slang)). Only things whose box may be cut are drawn with the pipeline that asks: a chip that hides what is behind before it colours anything loses that with `discard`. What belongs into the opening does not ask.
+
+`world.lie(…)` gives places to draw a thing with the picture of the ground on it (`groundAt` in the shader), as a floor that a road and the traveller's line go on over: one for each cell it lies in. Its kind says `has_image`.
 
 ## The camera
 

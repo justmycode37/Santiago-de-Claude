@@ -10,8 +10,8 @@ pub(super) struct Fix {
     heading: Option<f64>,
 }
 impl Fix {
-    pub fn draw(&self, canvas: &mut impl Canvas, view: &View, gps: bool) {
-        let p = view.local(self.at, canvas.height(self.at).unwrap_or_default());
+    pub fn draw(&self, sight: &impl Sight, canvas: &mut impl Canvas, view: &View, gps: bool) {
+        let p = view.local(self.at, sight.height(self.at).unwrap_or_default());
         let Some((at, depth)) = view.project(p) else { return };
         let a = self.alpha.clamp(0., 1.);
         if a == 0. {
