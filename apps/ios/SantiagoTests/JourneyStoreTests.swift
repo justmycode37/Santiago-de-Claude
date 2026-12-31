@@ -2190,7 +2190,8 @@ final class JourneyStoreTests: XCTestCase {
         store.toggleSaved()
         XCTAssertTrue(store.isSaved)
         XCTAssertEqual(store.notice?.text, SavedJourneyLog.Message.saved)
-        let e = try XCTUnwrap(SavedJourneyStore(defaults: defaults).list(now: engine.now).first)
+        // (read as written: a store that starts removes what is over by today's date, and this trip has a fixed one)
+        let e = try XCTUnwrap(SavedJourneyLog.read(defaults).list(now: engine.now).first)
         XCTAssertEqual(e.title, "Home → Work")
         store.clear()
         store.open(saved: e)
@@ -2210,7 +2211,7 @@ final class JourneyStoreTests: XCTestCase {
         await store.settled()
         XCTAssertTrue(app.paths.everywhere.isEmpty)
         store.saved.remove(e.id, now: engine.now)
-        XCTAssertTrue(SavedJourneyStore(defaults: defaults).list(now: engine.now).isEmpty)
+        XCTAssertTrue(SavedJourneyLog.read(defaults).list(now: engine.now).isEmpty)
     }
 
     /// Ski day opens the very journey it speaks of over its page, and back from it leads there, on whichever page and under whatever card that is.
