@@ -620,9 +620,14 @@ impl World {
                     })
                 }
             }
+            // (the survey has a sign once for each platform that shares it)
+            let mut signs = HashSet::new();
             for a in s.labels.iter().filter(|a| {
                 a.kind != "room" && self.floor(a.z) == id && self.near([a.x, a.y], 0.) && !a.text.is_empty()
             }) {
+                if !signs.insert((&a.kind, &a.text, a.x.to_bits(), a.y.to_bits(), a.z.to_bits())) {
+                    continue;
+                }
                 let used = self.route.points.iter().any(|v| self.storey(v[2]) == id);
                 let (priority, near) = match a.kind.as_str() {
                     "platform" => (if used { 70 } else { 45 }, 0),

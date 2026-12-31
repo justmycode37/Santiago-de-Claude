@@ -156,6 +156,14 @@ fn labels_say_where_they_belong() {
             assert_eq!(cafes.count(), 1, "pov {pov}");
         }
     }
+    // Two platforms of an island share a sign, which the survey has once for each. Another letter there stays.
+    let mut shared = station();
+    let sign =
+        |text: &str, platform: &str| json!({"kind": "sector", "text": text, "ref": platform, "x": 20, "y": 6, "z": 0});
+    shared["labels"] = json!([sign("B", "4"), sign("B", "5"), sign("C", "5")]);
+    let shared = at(open(json!({}), shared), json!({})).is;
+    let letters = shared["labels"].as_array().unwrap().iter().filter(|l| l["kind"] == "sector").map(|l| &l["text"]);
+    assert_eq!(letters.collect::<Vec<_>>(), ["B", "C"]);
     assert_eq!(is["focus"]["levels"], json!([-1., 0.]));
     // A view of all floors at once is told what is away from the way instead.
     let route = json!({"points": [[500, 0, 0, 0, 0], [510, 0, 0, 0, 10]], "steps": []});
