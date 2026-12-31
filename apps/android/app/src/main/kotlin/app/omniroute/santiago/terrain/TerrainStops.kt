@@ -39,12 +39,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.map.Platforms
 import app.omniroute.santiago.map.platformIndex
 import java.util.concurrent.ConcurrentHashMap
 import kante.v1.Place
-import kante.v1.VehiclesResponse
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -66,12 +64,6 @@ internal class TerrainStops {
     internal val previousIds = HashSet<String>(32)
     internal val previousAnchors = HashMap<String, StopLabelAnchor>(32)
 
-    private var cachedTraffic: VehiclesResponse? = null
-    private var cachedTrafficBucketX: Long = Long.MIN_VALUE
-    private var cachedTrafficBucketY: Long = Long.MIN_VALUE
-    private var cachedTrafficTimeBucket: Long = Long.MIN_VALUE
-    private var cachedVehiclePoints: DoubleArray = DoubleArray(0)
-
     /** Returns the visible 3D station under screen pixel ([xPx], [yPx]), or null when none is hit. */
     fun hit(xPx: Float, yPx: Float): Place? = snapshot.hit(xPx, yPx)
 
@@ -87,50 +79,6 @@ internal class TerrainStops {
         previousIds.clear()
         previousAnchors.clear()
         placer.clear()
-    }
-
-    internal fun vehiclePointsFor(
-        traffic: VehiclesResponse?,
-        frame: WorldFrame,
-        cam: TerrainCamera,
-        engineNowS: Double = EngineClock.engineNow(),
-    ): DoubleArray {
-        if (traffic == null || !TerrainFleetRules.visible(cam) || traffic.vehiclesCount == 0) {
-            return EMPTY_DOUBLES
-        }
-        val radiusWorld = frame.z(TerrainFleetRules.radius(cam.zoom) * 1.15, cam.targetY)
-        val bucketStep = max(120.0, radiusWorld * 0.25)
-        val bx = (cam.targetX / bucketStep).roundToInt().toLong()
-        val by = (cam.targetY / bucketStep).roundToInt().toLong()
-        val tb = if (engineNowS.isFinite()) (engineNowS / 2.0).toLong() else 0L
-        if (
-            traffic === cachedTraffic &&
-                bx == cachedTrafficBucketX &&
-                by == cachedTrafficBucketY &&
-                tb == cachedTrafficTimeBucket
-        ) {
-            return cachedVehiclePoints
-        }
-        val extracted =
-            TerrainStopObstacles.extractVehicleWorldPoints(
-                vehicles = traffic.vehiclesList,
-                frame = frame,
-                targetX = cam.targetX,
-                targetY = cam.targetY,
-                maxRadiusWorld = radiusWorld,
-                engineTime = traffic.t.takeIf { it > 0 },
-                engineNowS = engineNowS,
-            )
-        cachedTraffic = traffic
-        cachedTrafficBucketX = bx
-        cachedTrafficBucketY = by
-        cachedTrafficTimeBucket = tb
-        cachedVehiclePoints = extracted
-        return extracted
-    }
-
-    private companion object {
-        val EMPTY_DOUBLES = DoubleArray(0)
     }
 }
 
@@ -283,7 +231,7 @@ internal fun TerrainStopLabels(
     }
 
     val demVersion = scene.demVersion.get()
-    val traffic = scene.traffic
+    val hasVehicles = scene.bodies.isNotEmpty()
     val badgeConflictFlow = remember(scene.frame) { TerrainOverlaySync.conflictVersionFlow(scene.frame) }
     val badgeConflictVersion by badgeConflictFlow.collectAsState()
     val paints = remember { StopDrawPaints() }
@@ -295,7 +243,7 @@ internal fun TerrainStopLabels(
             activeWindow,
             demVersion,
             pathsVersion,
-            traffic,
+            hasVehicles,
             badgeConflictVersion,
             dp,
             hudBoxes,
@@ -317,7 +265,7 @@ internal fun TerrainStopLabels(
 
             val liveUnfocused = ArrayList<ScreenRect>(TerrainFleetBadgeRules.MAX_BADGES)
             val liveFocused = ArrayList<ScreenRect>(2)
-            val hasTraffic = traffic != null && traffic.vehiclesCount > 0 && TerrainFleetRules.visible(cam)
+            val hasTraffic = hasVehicles && TerrainFleetRules.visible(cam)
             val sawLiveBadges =
                 if (hasTraffic) {
                     TerrainOverlaySync.projectBadgeKeepouts(frame, cam, proj, dp, liveUnfocused, liveFocused)
@@ -331,9 +279,8 @@ internal fun TerrainStopLabels(
                     !hasTraffic -> emptyList()
                     sawLiveBadges -> liveUnfocused
                     else -> {
-                        val vehiclePoints = stops.vehiclePointsFor(traffic, frame, cam)
                         TerrainStopObstacles.projectVehicleBadgeKeepouts(
-                            worldXY = vehiclePoints,
+                            bodies = scene.bodies,
                             frame = frame,
                             cam = cam,
                             proj = proj,

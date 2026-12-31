@@ -128,17 +128,11 @@ internal object TerrainFleetBadgeRules {
     /** Badge opacity: fades stale/timetable vehicles, tunnel rail cars, and distant horizon entries smoothly. */
     fun badgeAlpha(
         stale: Boolean,
-        estimate: Boolean,
         underground: Boolean,
         perspScale: Double,
         focused: Boolean,
     ): Float {
-        var a =
-            when {
-                stale -> 0.65f
-                estimate -> 0.86f
-                else -> 1f
-            }
+        var a = if (stale) 0.65f else 1f
         if (underground) a *= 0.45f
         if (!focused && perspScale < FADE_IN_PERSP_END) {
             val t =
@@ -388,11 +382,10 @@ internal class TerrainFleetBadgePlanner(maxCandidates: Int = TerrainFleetRules.M
             val alpha =
                 TerrainFleetBadgeRules.badgeAlpha(
                     stale = stale,
-                    estimate = entry.motion.estimate,
                     underground = under,
                     perspScale = perspScale,
                     focused = isFocused,
-                )
+                ) * geometry.drawnStrength(i)
             if (alpha < 0.08f) continue
 
             // Camera-ward depth bias so the badge clears its own hull/slope while foreground buildings occlude it.
@@ -417,7 +410,7 @@ internal class TerrainFleetBadgePlanner(maxCandidates: Int = TerrainFleetRules.M
             var score = entry.priorityBase
             if (isFocused) score += 10_000f
             if (under) score -= 360f
-            if (stale) score -= 130f else if (!entry.motion.estimate) score += 90f else score += 30f
+            if (stale) score -= 130f else score += 90f
             if (moving) score += 26f
             score += (perspScale.coerceIn(0.25, 1.65) * 115.0).toFloat()
 

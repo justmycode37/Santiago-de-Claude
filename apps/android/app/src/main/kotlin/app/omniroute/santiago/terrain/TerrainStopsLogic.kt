@@ -8,11 +8,9 @@ import java.text.Normalizer
 import java.util.Locale
 import java.util.WeakHashMap
 import kante.v1.BBox
-import kante.v1.Coord
 import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.PlaceKind
-import kante.v1.Vehicle
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -1152,91 +1150,23 @@ internal object TerrainStopObstacles {
         return out
     }
 
-    /**
-     * Extracts up to [limit] nearest live vehicle `[worldX, worldY, ...]` pairs once per `VehiclesResponse` snapshot so
-     * steady-state frames do zero protobuf list scans.
-     */
-    fun extractVehicleWorldPoints(
-        vehicles: List<Vehicle>,
-        frame: WorldFrame,
-        targetX: Double,
-        targetY: Double,
-        maxRadiusWorld: Double,
-        limit: Int = 96,
-        engineTime: Int? = null,
-        engineNowS: Double = Double.NaN,
-    ): DoubleArray {
-        if (vehicles.isEmpty() || limit <= 0) return DoubleArray(0)
-        val rSq = maxRadiusWorld * maxRadiusWorld
-        val dtS =
-            if (engineTime != null && engineNowS.isFinite()) (engineNowS - engineTime).coerceIn(0.0, 90.0) else 0.0
-        class Candidate(val distSq: Double, val wx: Double, val wy: Double)
-        val near = ArrayList<Candidate>(min(vehicles.size, 96))
-        for (v in vehicles) {
-            val pos = estimateVehicleCoord(v, dtS) ?: continue
-            val la = pos.lat
-            val lo = pos.lon
-            if (la !in -MAX_LATITUDE..MAX_LATITUDE || lo !in -180.0..180.0 || (pos.latE7 == 0 && pos.lonE7 == 0))
-                continue
-            val wx = frame.x(lo)
-            val wy = frame.y(la)
-            val dx = wx - targetX
-            val dy = wy - targetY
-            val dSq = dx * dx + dy * dy
-            if (dSq <= rSq) near += Candidate(dSq, wx, wy)
-        }
-        if (near.isEmpty()) return DoubleArray(0)
-        near.sortBy { it.distSq }
-        val n = min(near.size, limit)
-        val out = DoubleArray(n * 2)
-        for (i in 0 until n) {
-            out[i * 2] = near[i].wx
-            out[i * 2 + 1] = near[i].wy
-        }
-        return out
-    }
-
-    private fun estimateVehicleCoord(v: Vehicle, dtS: Double = 0.0): Coord? =
-        when {
-            dtS > 0.2 &&
-                (v.from.latE7 != 0 || v.from.lonE7 != 0) &&
-                (v.to.latE7 != 0 || v.to.lonE7 != 0) &&
-                v.arr > v.dep -> {
-                val baseFrac = v.frac.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-                val advance = (dtS / (v.arr - v.dep).toDouble()).toFloat()
-                val f = (baseFrac + advance).coerceIn(0f, 1f)
-                val la = v.from.lat + (v.to.lat - v.from.lat) * f
-                val lo = v.from.lon + (v.to.lon - v.from.lon) * f
-                coord(la, lo)
-            }
-            v.hasPoint() && (v.point.latE7 != 0 || v.point.lonE7 != 0) -> v.point
-            (v.from.latE7 != 0 || v.from.lonE7 != 0) && (v.to.latE7 != 0 || v.to.lonE7 != 0) -> {
-                val f = v.frac.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-                val la = v.from.lat + (v.to.lat - v.from.lat) * f
-                val lo = v.from.lon + (v.to.lon - v.from.lon) * f
-                coord(la, lo)
-            }
-            v.from.latE7 != 0 || v.from.lonE7 != 0 -> v.from
-            else -> null
-        }
-
-    /** Projects cached vehicle world points into approximate roof-badge screen rectangles. */
+    /** Projects the vehicles into approximate roof-badge screen rectangles. */
     fun projectVehicleBadgeKeepouts(
-        worldXY: DoubleArray,
+        bodies: List<FleetBody>,
         frame: WorldFrame,
         cam: TerrainCamera,
         proj: Projector,
         density: Float,
         heightMetres: (worldX: Double, worldY: Double) -> Double?,
     ): List<ScreenRect> {
-        if (worldXY.isEmpty() || !TerrainFleetRules.visible(cam)) return emptyList()
+        if (bodies.isEmpty() || !TerrainFleetRules.visible(cam)) return emptyList()
         val dp = density.coerceAtLeast(0.5f)
-        val out = ArrayList<ScreenRect>(worldXY.size / 2)
-        var i = 0
-        while (i + 1 < worldXY.size) {
-            val wx = worldXY[i]
-            val wy = worldXY[i + 1]
-            i += 2
+        val out = ArrayList<ScreenRect>(bodies.size)
+        for (body in bodies) {
+            // (the front of its middle car)
+            val middle = 4 * (body.cars / 2)
+            val wx = frame.x(body.ends[middle + 1])
+            val wy = frame.y(body.ends[middle])
             val groundM = heightMetres(wx, wy)
             val wz = if (groundM != null) frame.z(groundM + 3.4, wy) else cam.targetZ
             val p = proj.project(wx, wy, wz) ?: continue
