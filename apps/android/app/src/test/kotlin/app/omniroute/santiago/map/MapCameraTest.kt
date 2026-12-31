@@ -182,7 +182,6 @@ class MapCameraTest {
             onCameraChanged = { _, _, _, _ -> },
             onPlatform = { _, _ -> },
             onPinMove = onPinMove,
-            onStationCredits = {},
             explorer = null,
             overlay = null,
             hikePins = hikePins,

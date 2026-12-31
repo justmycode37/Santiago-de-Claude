@@ -420,10 +420,6 @@ internal class StationViewState(
     val currentStep: StationRouter.Step?
         get() = route?.steps?.getOrNull(step ?: -1)
 
-    /** The real floors listed by the station model (never synthetic fractional ramp/connector levels). */
-    val realFloors: List<Station3D.Level>
-        get() = loaded?.model?.levels.orEmpty()
-
     /** Snaps [level] to a real floor of the loaded station model when available. */
     fun realFloor(level: Double): Double = loaded?.model?.let { StationTrain.realFloor(it, level) } ?: level
 

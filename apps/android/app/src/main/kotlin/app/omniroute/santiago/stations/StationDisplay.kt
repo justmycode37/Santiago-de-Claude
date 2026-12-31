@@ -50,24 +50,6 @@ internal fun List<Station3D.Level>.numbers(levels: List<Double>): List<Double> =
 
 internal fun isBareNumericLevelName(name: String): Boolean = BARE_NUMERIC_LEVEL_RE.matches(name.trim())
 
-/**
- * Display text for a 3D floor slab edge label (`0 · Niveau de la rue`, `−1 · Niveau inférieur`, `Niveau 1`). Never
- * stutters `+1 · Niveau 1` when the model's level name is already just `"Level 1"`.
- */
-internal fun formatFloorSlabLabel(level: Station3D.Level, language: String): String {
-    val tag = formatLevelTag(level.number)
-    val raw = level.name.trim()
-    if (raw.isEmpty()) {
-        val fallback = "Level ${tag.removePrefix("+")}"
-        return translateStationLevelName(fallback, language) ?: fallback
-    }
-    if (isBareNumericLevelName(raw)) {
-        return translateStationLevelName(raw, language) ?: raw
-    }
-    val translated = translateStationLevelName(raw, language) ?: raw
-    return "$tag · $translated"
-}
-
 /** Display text for a floor chip (`0 · Niveau de la rue`, `−1 · Niveau inférieur`, `Niveau 1`). */
 internal fun formatFloorChipLabel(
     level: Station3D.Level,

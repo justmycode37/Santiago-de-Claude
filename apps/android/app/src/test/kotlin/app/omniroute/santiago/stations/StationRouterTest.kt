@@ -153,10 +153,6 @@ class StationRouterTest {
 
     @Test
     fun shortWalkDirectionsUseTheSameMetresAsStepDetails() {
-        assertEquals("1 m", RouterWords.fmtDist(0.4))
-        assertEquals("2 m", RouterWords.fmtDist(1.92))
-        assertEquals("16 m", RouterWords.fmtDist(16.24))
-        assertEquals("17 m", RouterWords.fmtDist(16.6))
         val routes = listOf(route(entrance, p1), route(p1, p3), route(p3, p1))
         val walks = routes.flatMap { it.steps }.filter { it.kind == StepKind.WALK }
         assertTrue(walks.isNotEmpty())

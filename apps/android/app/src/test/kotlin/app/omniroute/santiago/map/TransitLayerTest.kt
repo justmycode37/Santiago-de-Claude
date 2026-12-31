@@ -102,7 +102,6 @@ class TransitLayerTest {
             onPinMove = { pin, _ -> done += "moved $pin" },
             vias = vias,
             follow = follow,
-            onStationCredits = {},
             explorer = null,
             overlay = null,
             popup = popup,

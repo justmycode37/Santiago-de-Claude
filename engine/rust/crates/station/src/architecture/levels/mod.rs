@@ -112,6 +112,8 @@ pub struct How {
 pub struct Levels {
     pub key: String,
     pub name: String,
+    /// Whose survey it is made of.
+    pub sources: Vec<String>,
     /// Longitude and latitude.
     pub origin: Point,
     /// How high its street is known to be, metres above the sea.
@@ -259,6 +261,12 @@ impl Levels {
         Ok(Some(Self {
             key: s.key.clone(),
             name: s.name.clone(),
+            sources: {
+                let mut all = [&*m.attribution, &*s.attribution].concat();
+                let mut seen = std::collections::HashSet::new();
+                all.retain(|a| seen.insert(a.clone()));
+                all
+            },
             origin: m.origin,
             street: s.street,
             floors,

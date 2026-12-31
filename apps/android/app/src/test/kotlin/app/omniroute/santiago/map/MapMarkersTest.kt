@@ -171,7 +171,6 @@ class MapMarkersTest {
             onCameraChanged = { _, _, _, _ -> },
             onPlatform = { _, _ -> },
             onPinMove = null,
-            onStationCredits = {},
             explorer = null,
             overlay = null,
             reducedMotion = reducedMotion,

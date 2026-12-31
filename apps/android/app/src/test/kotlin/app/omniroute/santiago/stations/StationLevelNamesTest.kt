@@ -158,7 +158,6 @@ class StationLevelNamesTest {
         val model = StationScript.model(File("../../../data/stations3d/zurich.js").readText(), "zurich")
         // Platform 31 is on −4 of the signs, which the survey calls −5.
         val lowest = model.levels.single { it.name == "Löwenstrasse" }
-        assertEquals("−4 · Löwenstrasse", formatFloorSlabLabel(lowest, "en"))
         assertEquals("−4 · Löwenstrasse", formatFloorChipLabel(lowest, "en"))
         assertEquals("−4", model.levels.tag(lowest.id))
         assertEquals("−1", model.levels.tag(-1.0))
