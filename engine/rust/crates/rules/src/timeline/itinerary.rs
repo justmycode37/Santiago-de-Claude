@@ -65,6 +65,7 @@ pub struct Itinerary {
     place: Option<Whereabouts>,
     origin: Option<String>,
     destination: Option<String>,
+    asking: Asking,
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -121,6 +122,7 @@ struct Visited {
     row: Option<Row>,
     before: bool,
     behind: bool,
+    ask: bool,
     remaining: f64,
 }
 
@@ -448,6 +450,7 @@ impl<'a> Rows<'a> {
                 about: Some(v.place.clone()),
                 origin: q.origin.clone(),
                 destination: q.destination.clone(),
+                asking: q.asking,
             }
             .locate()?;
             let i = spot.i;
@@ -465,6 +468,7 @@ impl<'a> Rows<'a> {
                 },
                 row: spot.host.map(|h| h.row),
                 behind: spot.behind,
+                ask: spot.ask,
                 remaining: spot.remaining,
             })
         };

@@ -28,6 +28,9 @@ import kotlinx.coroutines.withContext
 
 internal class FlexiblePlanningUnavailable : java.io.IOException()
 
+/** The engine goes through none of several places where one is at an end, or two in a row are [adjacent]. */
+internal class ViaRefused(val adjacent: Boolean) : java.io.IOException()
+
 private fun Choose.preferences() =
     PlanWire.Preferences(
         windowS = windowS.toLong(),
@@ -145,11 +148,14 @@ internal class JourneyQuery(
                             refused = error.refused,
                             outside = error.code == 11,
                         )
-                    when (PlanWire.review(review)) {
+                    when (val decision = PlanWire.review(review)) {
                         PlanWire.ReviewDecision.OMIT_VIA -> {
                             local = local.toBuilder().clearVia().build()
                             leftOut = true
                         }
+                        PlanWire.ReviewDecision.VIA_AT_END,
+                        PlanWire.ReviewDecision.ADJACENT_VIAS ->
+                            throw ViaRefused(adjacent = decision == PlanWire.ReviewDecision.ADJACENT_VIAS)
                         PlanWire.ReviewDecision.NO_ROUTE -> return@withContext PlanResponse.getDefaultInstance()
                         else -> throw error
                     }

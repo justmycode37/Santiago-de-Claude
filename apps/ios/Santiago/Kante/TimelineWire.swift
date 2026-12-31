@@ -12,6 +12,11 @@ nonisolated enum TimelineWire {
         var stop: Int? = nil
         var walk: Side? = nil
     }
+    struct Asking: Codable, Sendable {
+        var among: Bool = false
+        var fromHere: Bool = false
+        var onBoard: Bool = false
+    }
     struct Assessment: Codable, Sendable {
         var level: Int = 0
         var missedOverS: Double? = nil
@@ -119,6 +124,7 @@ nonisolated enum TimelineWire {
         var stop: Int
     }
     struct Itinerary: Codable, Sendable {
+        var asking: Asking = .init()
         var beThere: Double? = nil
         var changes: [Assessment] = []
         var destination: String? = nil
@@ -252,6 +258,7 @@ nonisolated enum TimelineWire {
     }
     struct Visit: Codable, Sendable {
         var about: End? = nil
+        var asking: Asking = .init()
         var destination: String? = nil
         var here: Point? = nil
         var kmIn: Double = 0.0
@@ -336,6 +343,7 @@ nonisolated enum TimelineWire {
         var stayS: Double
     }
     struct Visited: Codable, Sendable {
+        var ask: Bool
         var before: Bool
         var behind: Bool
         var remaining: Double
@@ -381,6 +389,7 @@ nonisolated enum TimelineWire {
     struct Spot: Codable, Sendable {
         var after: Bool
         var arrival: Double? = nil
+        var ask: Bool
         var behind: Bool
         var by: Int? = nil
         var ends: Bool
