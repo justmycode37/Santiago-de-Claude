@@ -54,14 +54,26 @@ impl Register {
         if self.raw && length <= 0.05 {
             return Value::Null;
         }
-        let mut cache = LINES.lock().unwrap();
-        if cache.1.len() >= 8192 {
-            cache.1.pop_front();
-            cache.0 += 1
-        }
-        cache.1.push_back(Geometry { line: Arc::new(line), loop_m: self.loop_m });
-        json!([cache.0 + cache.1.len() - 1, cache.0, length])
+        let [id, oldest] = hold(Geometry { line: Arc::new(line), loop_m: self.loop_m });
+        json!([id, oldest, length])
     }
+}
+/// Its handle, and the oldest one that still holds.
+fn hold(g: Geometry) -> [usize; 2] {
+    let mut cache = LINES.lock().unwrap();
+    if cache.1.len() >= 8192 {
+        cache.1.pop_front();
+        cache.0 += 1
+    }
+    cache.1.push_back(g);
+    [cache.0 + cache.1.len() - 1, cache.0]
+}
+/// A line that was measured on this side of the boundary.
+pub fn register(line: Arc<Line>) -> usize {
+    hold(Geometry { line, loop_m: None })[0]
+}
+pub fn oldest() -> usize {
+    LINES.lock().unwrap().0
 }
 fn lookup(id: usize) -> Option<Geometry> {
     let cache = LINES.lock().unwrap();

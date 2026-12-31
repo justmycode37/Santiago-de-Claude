@@ -6,7 +6,7 @@ mod detect;
 mod filter;
 #[cfg(test)]
 mod golden;
-mod hop;
+pub(super) mod hop;
 pub(super) mod motion;
 mod plan;
 mod ride;

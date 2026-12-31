@@ -23,6 +23,7 @@ import app.omniroute.santiago.live.livePoll
 import app.omniroute.santiago.live.lowPower
 import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.live.withFirstWalkMoved
+import app.omniroute.santiago.map.RailWays
 import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.transfers.refineTransfers
 import java.util.UUID
@@ -187,6 +188,7 @@ object Follow {
 
     private fun loadPrefs(app: Context) {
         appCtx = app
+        RailWays.app.learn(app.assets::open)
         if (prefsLoaded && !prefsDirty) return
         val p = app.getSharedPreferences(PREFS_SETTINGS, Context.MODE_PRIVATE)
         if (routingDefaults == null) routingDefaults = FollowRouting.decode(p.getString("options", null))

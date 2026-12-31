@@ -3,6 +3,7 @@
 mod geometry;
 mod levels;
 mod matcher;
+mod placement;
 mod profile;
 mod routing;
 mod survey;
@@ -46,29 +47,132 @@ pub(super) struct Question(Box<Request>);
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Request {
-    Speeds { file: String, points: usize },
-    Surveys { id: u32, speeds: Option<u32>, step: f64, lines: Vec<Line> },
+    Speeds {
+        file: String,
+        points: usize,
+    },
+    Surveys {
+        id: u32,
+        speeds: Option<u32>,
+        step: f64,
+        lines: Vec<Line>,
+    },
     Station(levels::Model),
     Sight(levels::Sight),
-    Profile { id: Option<u32>, line: Line, step: f64, mode: i32, tunnels: Option<Vec<bool>>, gaps: Option<Vec<bool>> },
-    Open { files: Vec<String>, ids: Option<bool> },
-    Platforms { file: String, points: Option<usize>, lines: Option<usize> },
-    Lookup { id: u32, point: Point },
+    Profile {
+        id: Option<u32>,
+        line: Line,
+        step: f64,
+        mode: i32,
+        tunnels: Option<Vec<bool>>,
+        gaps: Option<Vec<bool>>,
+    },
+    Open {
+        files: Vec<String>,
+        ids: Option<bool>,
+    },
+    Platforms {
+        file: String,
+        points: Option<usize>,
+        lines: Option<usize>,
+    },
+    Lookup {
+        id: u32,
+        point: Point,
+    },
     Release(u32),
     Session {},
-    Keep { id: u32, since: i64, most: Option<usize> },
+    Keep {
+        id: u32,
+        since: i64,
+        most: Option<usize>,
+    },
     Count(u32),
-    Near { id: u32, point: Point, room: f64, toward: Option<Point> },
-    Samples { id: u32, line: usize },
-    Trace { id: u32, point: Point, toward: Point, reach: f64 },
-    Match { id: u32, line: Line, mode: i32, start: Option<Point> },
-    Beyond { id: u32, pts: Vec<Point> },
-    Track { id: u32, platforms: Option<u32>, stop: Point, parts: Vec<Part>, side: usize },
-    Align { line: Line, from: Option<Track>, to: Option<Track> },
-    Assign { session: u32, platforms: Option<u32>, turn: i64, hops: Vec<StopTimes> },
-    Path { id: u32, session: u32, turn: i64, mode: i32, way: Way, start: Option<Point> },
-    Vehicles { id: u32, session: u32, platforms: Option<u32>, turn: i64, hops: Vec<Vehicle> },
-    Rides { id: u32, platforms: Option<u32>, rides: Vec<Ride> },
+    Near {
+        id: u32,
+        point: Point,
+        room: f64,
+        toward: Option<Point>,
+    },
+    Samples {
+        id: u32,
+        line: usize,
+    },
+    Trace {
+        id: u32,
+        point: Point,
+        toward: Point,
+        reach: f64,
+    },
+    Match {
+        id: u32,
+        line: Line,
+        mode: i32,
+        start: Option<Point>,
+    },
+    Beyond {
+        id: u32,
+        pts: Vec<Point>,
+    },
+    Track {
+        id: u32,
+        platforms: Option<u32>,
+        stop: Point,
+        parts: Vec<Part>,
+        side: usize,
+    },
+    Align {
+        line: Line,
+        from: Option<Track>,
+        to: Option<Track>,
+    },
+    Assign {
+        session: u32,
+        platforms: Option<u32>,
+        turn: i64,
+        hops: Vec<StopTimes>,
+    },
+    Path {
+        id: u32,
+        session: u32,
+        turn: i64,
+        mode: i32,
+        way: Way,
+        start: Option<Point>,
+    },
+    Vehicles {
+        id: u32,
+        session: u32,
+        platforms: Option<u32>,
+        turn: i64,
+        hops: Vec<Vehicle>,
+    },
+    Rides {
+        id: u32,
+        platforms: Option<u32>,
+        rides: Vec<Ride>,
+    },
+    /// The vehicles of an answer on their tracks: ways for the records of the shared fleet. The lines stay here.
+    Place {
+        id: u32,
+        session: u32,
+        platforms: Option<u32>,
+        rows: Vec<placement::Row>,
+    },
+    /// The same tracks for the vehicle somebody sits in: its hops with the `survey` that its rules (`own`) take.
+    /// `linked`: they follow each other, as those of a planned ride do. `berths`: the session of `assign`, where it is
+    /// another one.
+    Own {
+        id: u32,
+        session: u32,
+        berths: Option<u32>,
+        platforms: Option<u32>,
+        rides: Vec<(String, crate::own::hop::Hop)>,
+        #[serde(default)]
+        linked: bool,
+    },
+    /// A piece of such a ride as the fleet is told of it. Null where it was laid on nothing.
+    Ridden(Box<crate::own::hop::Hop>),
 }
 impl Question {
     pub(super) fn answer(self) -> Value {
@@ -161,6 +265,21 @@ impl Request {
                 let p = platforms(p);
                 Value::Array(rides.into_iter().map(|r| json!(r.lay(&g, &p))).collect())
             }
+            Self::Place { id, session: s, platforms: p, rows } => {
+                placement::place(&*session(s)?, &*graph(id)?, p.and_then(get).as_deref(), &rows)?
+            }
+            Self::Own { id, session: s, berths, platforms: p, rides, linked } => {
+                let berths = berths.and_then(session);
+                json!(placement::own(
+                    &*session(s)?,
+                    berths.as_deref(),
+                    &*graph(id)?,
+                    p.and_then(get).as_deref(),
+                    rides,
+                    linked
+                )?)
+            }
+            Self::Ridden(hop) => placement::ridden(&hop)?,
         })
     }
 }

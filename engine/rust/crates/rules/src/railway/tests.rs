@@ -217,3 +217,182 @@ fn reject_truncated_surveys_and_tables_from_a_different_survey() {
     assert!(survey::speeds(data("rail-speeds"), wrong_count).is_none());
     assert!(Platforms::load(data("platform-tracks"), Some(wrong_count), None).is_none());
 }
+
+/// Rows as a host sends them, of all rides through Bern in one answer.
+fn answer_of(f: &Value) -> Vec<Value> {
+    let rides = f["rides"].as_array().unwrap();
+    let way =
+        |w: &Value| w["path"].as_u64().map(|i| json!({"path":f["ways"][i as usize],"start":w["start"],"end":w["end"]}));
+    rides
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let onward = way(&r["onward"]).map(|w| json!({"dep":200,"way":w}));
+            json!({"id":format!("{i}|2026-12-31"),"mode":1,"from":r["from"],"to":r["to"],"point":r["from"],"dep":100,"arr":160,
+                "anchor":[130,0.5],"behind":way(&r["behind"]),"way":way(&r["way"]),"onward":onward})
+        })
+        .collect()
+}
+fn opened() -> [Value; 3] {
+    let info = ask(json!({"open":{"files":[data("rails")],"ids":false}}));
+    let table = json!({"file":data("platform-tracks"),"points":info["points"],"lines":info["count"]});
+    [info["id"].clone(), ask(json!({"session":{}})), ask(json!({"platforms":table}))]
+}
+fn map(request: Value) -> Value {
+    let s = crate::answer(&json!({"vehicle-map":request}).to_string());
+    let response: Value = serde_json::from_str(&s).unwrap();
+    assert!(response.get("wrong").is_none(), "{response}");
+    response["is"].clone()
+}
+
+#[test]
+fn an_answer_is_laid_for_the_fleet_and_keeps_its_lines() {
+    let [id, session, platforms] = opened();
+    let f = fixture("bern-rides");
+    let rows = answer_of(&f);
+    let place = |rows: &[Value]| {
+        ask(json!({"place":{"id":id,"session":session,"platforms":platforms,"rows":rows}}))["rows"].clone()
+    };
+    let began = std::time::Instant::now();
+    let laid = place(&rows);
+    let first = began.elapsed();
+    let again = place(&rows);
+    println!("{} trains: {first:?}, once more {:?}", rows.len(), began.elapsed() - first);
+    assert_eq!(laid, again, "the same tracks have the same handles in the next answer");
+    let g = get::<Graph>(id.as_u64().unwrap() as u32).unwrap();
+    let mut off = [0, 0];
+    for (row, laid) in rows.iter().zip(laid.as_array().unwrap()) {
+        let mut record = row.clone();
+        for k in ["behind", "way", "point"] {
+            record[k] = laid[k].clone()
+        }
+        record["seq"] = json!(4);
+        record["onward"] = json!({"to":[47.3,7.9],"seq":5,"dep":200,"arr":900,"way":laid["onward"]});
+        for (was, record) in [
+            (0, record),
+            (1, {
+                let mut raw = row.clone();
+                for k in ["behind", "way"] {
+                    let points = row[k]["path"].as_str().map(crate::geo::decode);
+                    let handle = points.map(|p| map(json!({"register":{"raw":true,"points":p}}))[0].clone());
+                    raw[k] = handle.map_or(Value::Null, |h| json!({"id":h,"start":row[k]["start"],"end":row[k]["end"]}))
+                }
+                raw["raw"] = json!(true);
+                raw["onward"] = Value::Null;
+                raw
+            }),
+        ] {
+            let at = map(json!({"once":{"row":record,"now":130}}))["mark"]["at"].clone();
+            let at = Point(at[1].as_f64().unwrap(), at[0].as_f64().unwrap());
+            off[was] += usize::from(g.near(at, 1.).is_empty())
+        }
+    }
+    println!("beside every track: {off:?} of {}", rows.len());
+    assert!(off[0] * 50 <= rows.len() && off[1] > rows.len() / 4, "{off:?}");
+    // One on the road, one without a way and one that goes nobody knows where stay as they were sent.
+    let mut others = vec![rows[0].clone(), rows[0].clone(), rows[0].clone()];
+    others[0]["mode"] = json!(3);
+    (others[1]["behind"], others[1]["onward"]) = (Value::Null, Value::Null);
+    others[2]["to"] = json!([47.0, 7.5]);
+    assert_eq!(place(&others), json!([null, null, null]));
+    for key in [id, session, platforms] {
+        ask(json!({"release":key}));
+    }
+    let gone = ask(json!({"place":{"id":9_999_999,"session":9_999_999,"rows":rows[..1]}}));
+    assert!(gone.is_null());
+}
+
+#[test]
+fn who_sits_in_a_train_is_on_the_tracks_the_map_draws_it_on() {
+    let [id, session, platforms] = opened();
+    let f = fixture("bern-rides");
+    let mut seen = 0;
+    for row in answer_of(&f).iter().filter(|r| r["from"] != r["to"] && !r["way"].is_null()) {
+        let laid =
+            ask(json!({"place":{"id":id,"session":session,"platforms":platforms,"rows":[row]}}))["rows"][0].clone();
+        let onward =
+            row["onward"]["way"].as_object().map(|w| json!({"seq":5,"to":[47.3,7.9],"dep":200,"arr":900,"way":w}));
+        let hop = json!({"mode":"rail","from":row["from"],"to":row["to"],"dep":100,"arr":160,"seq":4,
+            "way":row["way"],"behind":row["behind"],"onward":onward});
+        let hops = ask(json!({"own":{"id":id,"session":session,"platforms":platforms,"rides":[[row["id"],hop]]}}));
+        assert_eq!(hops[0]["way"]["path"], row["way"]["path"]);
+        // The rules of the ride give back what they were told of, which is then the map's own track.
+        let ridden = ask(json!({"ridden":hops[0]}));
+        for k in ["key", "laid", "sides", "start", "end"] {
+            assert_eq!(ridden["way"][k], laid["way"][k], "{k}")
+        }
+        for f in [0., 0.3, 1.] {
+            let at = |mut record: Value| {
+                for (k, v) in [("id", json!("x")), ("mode", json!(1)), ("make", json!({"length":200}))] {
+                    record[k] = v
+                }
+                map(json!({"once":{"row":record,"f":f}}))["mark"]["at"].clone()
+            };
+            let mut record = row.clone();
+            (record["way"], record["behind"], record["onward"]) =
+                (laid["way"].clone(), laid["behind"].clone(), Value::Null);
+            let [a, b] = [at(record), at(ridden.clone())].map(|p| serde_json::from_value(p).unwrap());
+            assert!(crate::geo::dist_m(a, b) < 0.05, "{a:?} {b:?}");
+        }
+        seen += 1
+    }
+    assert!(seen > 20, "{seen}");
+    // A planned ride's hops follow each other: each is led to the platform track where the next one begins.
+    let way = |x: f64, y: f64| crate::geo::encode(&[[46.95, x].into(), [46.95, y].into()]);
+    let hop = |seq: i64, x: f64, y: f64| json!({"mode":"rail","from":[46.95,x],"to":[46.95,y],"dep":100*seq,"arr":100*seq+60,"seq":seq,"way":{"path":way(x, y)}});
+    let rides = json!([["a", hop(1, 7.40, 7.42)], ["a", hop(2, 7.42, 7.44)]]);
+    let hops = ask(json!({"own":{"id":id,"session":session,"rides":rides,"linked":true}}));
+    assert_eq!(hops.as_array().unwrap().len(), 2);
+    assert!(hops.as_array().unwrap().iter().all(|h| h["way"]["survey"].is_object() && h["behind"].is_null()));
+    let bus = json!({"mode":"bus","from":[46.95,7.4],"to":[46.95,7.42],"dep":1,"arr":2,"seq":1,"way":{"path":way(7.4, 7.42)}});
+    let hops = ask(json!({"own":{"id":id,"session":session,"rides":[["b", bus]]}}));
+    assert!(hops[0]["way"]["survey"].is_null());
+    assert!(ask(json!({"ridden":hops[0]})).is_null());
+    for key in [id, session, platforms] {
+        ask(json!({"release":key}));
+    }
+}
+
+#[test]
+fn the_side_of_a_platform_is_the_one_the_map_gave_also_from_another_session() {
+    let [id, session, platforms] = opened();
+    let f = fixture("bern-rides");
+    let rows: Vec<_> = answer_of(&f).into_iter().filter(|r| r["from"] != r["to"] && !r["way"].is_null()).collect();
+    let laid = ask(json!({"place":{"id":id,"session":session,"platforms":platforms,"rows":rows}}))["rows"].clone();
+    // As the website has it: who is where in one session, and the ways in a new one with each tile.
+    let ways = ask(json!({"session":{}}));
+    let rides: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            let onward =
+                r["onward"]["way"].as_object().map(|w| json!({"seq":5,"to":[47.3,7.9],"dep":200,"arr":900,"way":w}));
+            json!([r["id"], {"mode":"rail","from":r["from"],"to":r["to"],"dep":100,"arr":160,"seq":4,"way":r["way"],
+                "behind":r["behind"],"onward":onward}])
+        })
+        .collect();
+    let own = json!({"own":{"id":id,"session":ways,"berths":session,"platforms":platforms,"rides":rides}});
+    let hops = ask(own.clone());
+    for (hop, laid) in hops.as_array().unwrap().iter().zip(laid.as_array().unwrap()) {
+        let ridden = ask(json!({"ridden":hop}));
+        assert_eq!([&ridden["way"]["laid"], &ridden["way"]["sides"]], [&laid["way"]["laid"], &laid["way"]["sides"]]);
+    }
+    // What the map laid last is not older for having been asked about here too.
+    ask(json!({"release":ways}));
+    let ways = ask(json!({"session":{}}));
+    let lay = |r: &Value| {
+        let flip = |p: &Value| json!([p[1], p[0]]);
+        let way = |w: &Value| w.as_object().map(|w| json!({"text":w["path"],"start":w["start"],"end":w["end"]}));
+        json!({"mode":1,"from":flip(&r["from"]),"to":flip(&r["to"]),"standing":false,"point":null,
+            "behind":way(&r["behind"]),"way":way(&r["way"]),"onward":way(&r["onward"]["way"])})
+    };
+    let hops: Vec<_> = rows.iter().map(lay).collect();
+    ask(json!({"vehicles":{"id":id,"session":ways,"platforms":platforms,"turn":100,"hops":hops}}));
+    let count = ask(json!({"count":ways})).as_u64().unwrap();
+    let mut own = own;
+    own["own"]["session"] = ways.clone();
+    ask(own);
+    assert!(count > 0 && ask(json!({"keep":{"id":ways,"since":100}})).as_u64().unwrap() >= count);
+    for key in [id, session, platforms, ways] {
+        ask(json!({"release":key}));
+    }
+}

@@ -10,7 +10,7 @@ and [the local query session](../../../client/README.md).
 | `application` | Send an event and the window’s state. Dispatch effects in order through the generated AppWire types. Browser history stores the actual page payloads. |
 | `architecture` and `scene` | Supply the survey and visible geometry. Render the returned walls, surfaces, terrain, buildings and bridges. |
 | `identity` and `station-steps` | Provide platform and station identifiers and route geometry. Render instructions in the selected language. |
-| `railway` | Keep the track graph handle and discard it when the version changes. |
+| `railway` | Keep the track graph handle and discard it when the version changes. `place` lays the vehicles of an answer on their tracks: [what a host does](../../../../docs/shared-logic.md#trains-on-their-tracks). |
 | `incoming` | Supply the incoming link and execute the decoded intent. |
 | `plan-flow` | Echo the opaque planner state and the matching request ID on completion. Retain the actual request, cursors and cancellation handles in the host. A new request supersedes older replies. |
 | `live` | Keep the original legs in order. Poll times are seconds and announcement samples are milliseconds. Retain the returned announcement state per journey. |
