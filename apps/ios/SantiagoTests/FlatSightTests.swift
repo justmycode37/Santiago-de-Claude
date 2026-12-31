@@ -251,14 +251,10 @@ import UniformTypeIdentifiers
     /// Where there is least of red and of blue on the screen, and how much.
     private func barest(_ p: WorldPicture) -> (share: Double, at: CGPoint) {
         var least = (1.0, CGPoint.zero)
-        for x in [0.0, 2, 401] + Array(stride(from: 9.0, to: 402, by: 16)) { for y in [872.0, 873] + Array(stride(
-            from: 61.0,
-            to: 874,
-            by: 16
-        )) {
-            let at = CGPoint(x: x, y: y), c = p.colour(at)
-            if max(c.x, c.z) < least.0 { least = (max(c.x, c.z), at) }
-        } }
+        let ys = [872.0, 873] + Array(stride(from: 61.0, to: 874, by: 16)),
+            points = ([0.0, 2, 401] + Array(stride(from: 9.0, to: 402, by: 16)))
+            .flatMap { x in ys.map { CGPoint(x: x, y: $0) } }
+        for (at, c) in zip(points, p.colours(points)) where max(c.x, c.z) < least.0 { least = (max(c.x, c.z), at) }
         return least
     }
 
@@ -389,12 +385,13 @@ import UniformTypeIdentifiers
     /// How much of the screen has the flat map's colours and not the white of the photos; and the places without either.
     private func shown(_ p: WorldPicture) -> (flat: Double, bare: Int) {
         var all = 0, flat = 0, bare = 0
-        for x in stride(from: 9.0, to: 402, by: 16) { for y in stride(from: 61.0, to: 874, by: 16) {
-            let c = p.colour(CGPoint(x: x, y: y))
+        for c in p.colours(stride(from: 9.0, to: 402, by: 16).flatMap { x in
+            stride(from: 61.0, to: 874, by: 16).map { CGPoint(x: x, y: $0) }
+        }) {
             all += 1
             if abs(c.x - c.z) > 0.2 { flat += 1 }
             if max(c.x, c.z) < 0.42 { bare += 1 }
-        } }
+        }
         return (Double(flat) / Double(all), bare)
     }
 

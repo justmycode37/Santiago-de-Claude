@@ -620,6 +620,11 @@ struct OutsideJourneyTests {
 
     @Test func aSavedJourneyIsWrittenAsTheCardHasIt() throws {
         var s = saved("As written")
+        // (what is kept of a journey counts only for the rides that were saved)
+        func keep(_ t: JourneyTimeline) throws {
+            s.plan = KeptJourney(t)
+            s.j.rides = try #require(s.plan).rides
+        }
         let legs = [
             Fx.walk(.access, dep: Fx.noon, arr: Fx.at(7)),
             Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", dep: Fx.at(7)),
@@ -629,7 +634,7 @@ struct OutsideJourneyTests {
             Fx.walk(.egress, dep: Fx.at(76), arr: Fx.at(80))
         ]
         let timeline = JourneyTimeline(Journey(Fx.journey("saved", legs)), destination: "Uster")
-        s.plan = KeptJourney(timeline)
+        try keep(timeline)
         let j = try #require(OutsideJourney(s))
         #expect(j.leave == noon && j.arrive == at(80))
         #expect([j.id, j.destination, j.day] + j.rides.map(\.label) == ["A1-B2", "Uster", "Tue 8 Dec", "IC 8", "S15"])
@@ -639,7 +644,7 @@ struct OutsideJourneyTests {
         }
         var invalid = legs
         invalid[1].ride.to.quay.stationID = "home"
-        s.plan = KeptJourney(JourneyTimeline(Journey(Fx.journey("private", invalid)), destination: "Home"))
+        try keep(JourneyTimeline(Journey(Fx.journey("private", invalid)), destination: "Home"))
         let other = try #require(OutsideJourney(s))
         #expect(other.rides[0].ask == nil && other.rides[1].ask != nil)
         #expect(other.with(OutsideHeard(rides: [j.rides[0], nil], at: noon, tried: noon)) == other)

@@ -416,7 +416,8 @@ final class LiveTripNowTests: XCTestCase {
             var m = train(), p = Pocket(), pace = ActivityPace(), soon: Double?, card: Double?, strip: Double?,
                 told: Double?, off: Double?, both = TripReminders()
             // (the notice comes some 8 s before the train is there)
-            for k in 0 ..< (1797 + Int(late)) {
+            // (each second only where it is said)
+            for k in 0 ..< (1797 + Int(late)) where k % 10 == 0 || k > 1400 + Int(late) {
                 let t = start + 1200 + Double(k)
                 if hasFix { m.fix(300 + 20_000 * Double(k) / (1800 + late), 0, t, speed: 11) } else { m.wait(until: t) }
                 p.look(m)

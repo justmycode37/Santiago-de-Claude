@@ -13,7 +13,7 @@ import Testing
     /// A way through a station: the track of its model with the most of it in the pit, straight on at both ends.
     nonisolated struct Way {
         var line: [SIMD2<Double>], sea: Double
-        private var cum: [Double] = [0]
+        private(set) var cum: [Double] = [0]
         /// Metres along it where the pit begins and ends.
         var from = 0.0, to = 0.0
 
@@ -79,13 +79,18 @@ import Testing
             make = try #require(fleet.make("rabe511-6")), pit = s.floor(of: -5)
         for (track, isHere) in [(-5.0, true), (-3, false)] {
             let way = try #require(Way(s, track: s.floor(of: track), pit: pit)),
-                train = way.train(make, head: (way.from + way.to) / 2 + make.length / 2),
+                // (where the station's plan has its track: beyond that it is only led straight on)
+                own = (max(way.from, 700) + min(way.to, way.cum.last! - 700)) / 2,
+                train = way.train(make, head: own + make.length / 2),
                 sight = LevelSight(scene: s, floor: pit, eye: (s.frame.place(.zero), s.sea + 5000)),
                 seen = try #require(sight.look(at: train, round: s.frame)), all = seen.coaches(train)
             #expect(all.count == train.count && all.map(\.flags) == train.map(\.flags) && !seen.isComing)
-            #expect(seen.on == (isHere ? 1 : 0) && all.allSatisfy { $0.cut == (isHere ? 0 : 1) })
+            #expect(
+                seen.on == (isHere ? 1 : 0) && all.allSatisfy { $0.cut == (isHere ? 0 : 1) },
+                "\(track): \(seen.on)"
+            )
             #expect(zip(all, train).allSatisfy { ($0.rear.x, $0.rear.y) == ($1.rear.x, $1.rear.y) })
-            #expect(isHere ? seen.badge == 1 : seen.badge < 1)
+            #expect(isHere ? seen.badge == 1 : seen.badge < 1, "\(track): \(seen.badge)")
             // its coaches meet at the same height
             #expect(zip(all, all.dropFirst()).allSatisfy { abs($0.front.z - $1.rear.z) < 0.1 })
         }
@@ -126,7 +131,10 @@ import Testing
     private final class Door: Sendable { let isOpen = Mutex(false) }
 
     /// All kinds of vehicles, each of their cars in both of its shapes: a train is one thing, as long as any of its files is still to come it is plain, with it all of it goes over, and where one is missing all of it stays plain.
-    @MainActor @Test func aTrainIsNeverHalfAModel() async throws {
+    @MainActor @Test(.enabled(
+        if: VehicleRosterTests.hasModels,
+        "this graphics chip cannot read the models"
+    )) func aTrainIsNeverHalfAModel() async throws {
         let fleet = try #require(VehicleRosterTests.fleet), here = CLLocationCoordinate2D(
             latitude: 46.9489,
             longitude: 7.4391

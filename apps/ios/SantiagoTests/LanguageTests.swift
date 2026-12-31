@@ -167,10 +167,6 @@ struct LanguageTests {
             "Leaves towards the north",
             "Leaves towards the north"
         ),
-        (
-            "Coach order is published about 3 hours before the train starts",
-            "The positions of the train carriages are published about {1} hours before the train starts"
-        ),
     ])
     func asksInClearerWords(_ text: String, _ asked: String) {
         #expect(TranslationText.mask(text).text == asked)

@@ -4,7 +4,7 @@ import Testing
 import UIKit
 @testable import Santiago
 
-/// The vehicles on the map view, without a window: where their layers are is where the map has the ground.
+/// The vehicles on the map view, in a window: the engine draws in no other, and only what it has drawn can be touched.
 @Suite(.serialized)
 struct VehicleLayerTests {
     private final class Source: VehicleSource {
@@ -44,9 +44,25 @@ struct VehicleLayerTests {
 
     private let model = MapModel(defaults: UserDefaults(suiteName: "vehicle-layer-tests")!), source = Source()
     private let host: MapHost, layer: VehicleLayer
-    private let screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+    private let screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), window: Window
 
-    init() {
+    /// Gone from the screen with the test.
+    @MainActor private final class Window {
+        let window: UIWindow
+        init(_ scene: UIWindowScene, _ screen: UIView) {
+            window = UIWindow(windowScene: scene)
+            window.frame = screen.bounds
+            window.addSubview(screen)
+            window.isHidden = false
+        }
+        isolated deinit { window.isHidden = true }
+    }
+
+    init() throws {
+        window = Window(
+            try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first),
+            screen
+        )
         layer = VehicleLayer(source: source)
         host = model.hostView()
         host.view.frame = screen.bounds
@@ -830,13 +846,6 @@ struct VehicleLayerTests {
             center: at,
             toward: isBadge ? Self.goesIn : SIMD2(1, 0)
         )
-        let window =
-            UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                    .first))
-        window.frame = screen.bounds
-        window.addSubview(screen)
-        window.isHidden = false
-        defer { screen.removeFromSuperview(); window.isHidden = true }
         let world = MapHostTests.World("world")
         (world.sea, world.landVersion, world.drives) = (1500, 1, 1)
         host.world = world
@@ -900,13 +909,6 @@ struct VehicleLayerTests {
         model.setCamera(center: middle, zoom: zoom, heading: 0, pitch: 45, duration: 0)
         model.add(layer)
         screen.addSubview(host.view)
-        let window =
-            UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                    .first))
-        window.frame = screen.bounds
-        window.addSubview(screen)
-        window.isHidden = false
-        defer { screen.removeFromSuperview(); window.isHidden = true }
         screen.layoutIfNeeded()
         #expect(await until { layer.isOnMap && model.viewport != nil })
         let world = MapHostTests.World("world")
@@ -1077,18 +1079,10 @@ struct VehicleLayerTests {
     }
 
     @Test func voiceOverHasTheNearestFirstAndKeepsThem() async throws {
-        // (on a window, and with the system's accessibility on, as it is for VoiceOver: once any test has switched that on, UIKit no longer
+        // (with the system's accessibility on, as it is for VoiceOver: once any test has switched that on, UIKit no longer
         // says where on the screen a view without a window is)
         VoiceOverTree.read(true)
-        let window =
-            UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                    .first))
-        window.addSubview(screen)
-        window.isHidden = false
-        defer {
-            window.isHidden = true
-            VoiceOverTree.read(false)
-        }
+        defer { VoiceOverTree.read(false) }
         let near = Self.at(5, 0)
         await start(["far": Self.at(60, 100), "near": near, "out": Self.at(900, 0)], zoom: 16)
         #expect(await until { spoken() == ["near", "far"] })

@@ -575,6 +575,13 @@ nonisolated struct TripFollower: Sendable {
 
     /// Where the camera finds them; nil: nobody knows, or a ride goes on where no fix comes, and the map stays as it is.
     func here(now: Double) -> FollowCam.Here? {
+        // (all of it is said by one answer: the camera asks between the fixes too, some times a second)
+        guard let view = trackingView(now: now) else { return nil }
+        var f = self
+        (f.view, f.viewAt) = (view, now)
+        return f.seen(now: now)
+    }
+    private func seen(now: Double) -> FollowCam.Here? {
         guard let p = shownPosition(now: now), (taken?.accuracy ?? accuracy) < T.usableAcc else { return nil }
         var here = FollowCam.Here(position: p)
         (here.fixAt, here.speed, here.accuracy) = (taken?.time, taken?.speed, taken?.accuracy)

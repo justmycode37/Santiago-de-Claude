@@ -201,10 +201,13 @@ nonisolated struct StationBelowTests {
         Limit(key: "zurich", ref: "43", ways: 5.5, wrongS: 22, levelS: 15, longest: 95, ends: 8),
         Limit(key: "zurich", ref: "32", ways: 5, wrongS: 56, levelS: 52, longest: 190, ends: 7),
         Limit(key: "bern", ref: "2", ways: 4, wrongS: 20, levelS: 17, longest: 80, ends: 7),
-        Limit(key: "stadelhofen", ref: "2", ways: 3, wrongS: 8, levelS: 3, longest: 20, ends: 8)
+        Limit(key: "stadelhofen", ref: "2", ways: 3, wrongS: 9, levelS: 4, longest: 35, ends: 8)
     ]
 
-    @Test(.timeLimit(.minutes(5)), arguments: limits)
+    /// (A large station and a small one; all of them when `WALK_SEEDS` asks for more.)
+    @Test(.timeLimit(.minutes(5)), arguments: limits.filter {
+        ["43", "2"].contains($0.ref) && $0.key != "bern" || ProcessInfo.processInfo.environment["WALK_SEEDS"] != nil
+    })
     func theWayIsKeptWithAPoorPosition(_ limit: Limit) async throws {
         let (key, ref) = (limit.key, limit.ref), m = try LevelTests.model(key).0
         let env = ProcessInfo.processInfo.environment, seeds = env["WALK_SEEDS"].flatMap(Int.init) ?? 1

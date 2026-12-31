@@ -1105,7 +1105,7 @@ struct WorldNamesTests {
                 x: 201 + x,
                 y: 437 + y + $0
             ) } }
-        return Double(all.count { simd_length(p.colour($0) - grey / 255) < 0.05 }) / Double(all.count)
+        return Double(p.colours(all).count { simd_length($0 - grey / 255) < 0.05 }) / Double(all.count)
     }
 
     /// A map that stands still: names come with their letters, take on the dark map's colours right after, stand where the land is, not where the map's middle is,

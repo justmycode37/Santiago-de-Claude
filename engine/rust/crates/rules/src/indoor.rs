@@ -211,11 +211,25 @@ impl Question {
                 let mut filter = session.lock().unwrap_or_else(PoisonError::into_inner);
                 filter.process(*event)
             }
-            Self::Cloud { id, max } => apply(id, &|f| f.cloud(max.unwrap_or(400), false)),
-            Self::Guesses(id) => apply(id, &|f| f.cloud(f.particles.len(), true)),
+            Self::Cloud { id, max } => apply(id, &|f| f.cloud(max.unwrap_or(400))),
+            Self::Guesses(id) => json!(guesses(id)),
             Self::Snapshot(id) => apply(id, &Filter::snapshot),
         }
     }
+}
+
+/// Where a session may have them: x, y, metres over the street, how likely. The walk on the station's ways asks for them here: so many numbers are slow as text.
+pub(crate) fn guesses(id: u32) -> Vec<[f64; 4]> {
+    let Some(session) = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner).get(id) else { return vec![] };
+    let f = session.lock().unwrap_or_else(PoisonError::into_inner);
+    if !f.active {
+        return vec![];
+    }
+    let place = |p: &Particle| {
+        let at = f.model.at(p);
+        [at.x, at.y, at.z, p.weight]
+    };
+    f.particles.iter().map(place).collect()
 }
 
 #[derive(Clone, Copy, Default)]
@@ -327,7 +341,7 @@ impl Filter {
         self.estimate()
     }
 
-    fn cloud(&self, max: usize, guesses: bool) -> Value {
+    fn cloud(&self, max: usize) -> Value {
         if !self.active || max == 0 {
             return json!([]);
         }
@@ -339,11 +353,7 @@ impl Filter {
                 .step_by(stride)
                 .map(|p| {
                     let at = self.model.at(p);
-                    if guesses {
-                        json!([at.x, at.y, at.z, p.weight])
-                    } else {
-                        json!([at.x, at.y, at.li, p.weight * n as f64])
-                    }
+                    json!([at.x, at.y, at.li, p.weight * n as f64])
                 })
                 .collect(),
         )

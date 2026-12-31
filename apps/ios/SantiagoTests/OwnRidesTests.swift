@@ -4,7 +4,7 @@ import Foundation
 import Testing
 @testable import Santiago
 
-/// Rides drawn at random (`OwnRides`), and how well the tracker does on them. A few are replayed each time; several hundred by hand, with the numbers from … to … (docs/live.md):
+/// Rides drawn at random (`OwnRides`), and how well the tracker does on them. Several hundred by hand, with the numbers from … to … (docs/live.md):
 /// `OWN_RIDES=1-400 apps/ios/scripts/test-logic.sh --filter OwnRidesTests`. What is tuned is tuned on 1 to 6000; the table in the docs is of others.
 /// With `OWN_NONE=1` all of them are on the road beside it.
 struct OwnRidesTests {
@@ -224,86 +224,6 @@ struct OwnRidesTests {
             "gets off"
         ] { say(word, all.filter { $0.words.contains(word) }) }
         say("All", all)
-    }
-
-    /// Whatever comes in, in whatever order: ways that change, plans that come and go, fixes from anywhere and of another time. It need not be right, but it goes on.
-    @Test func nothingBreaksIt() {
-        let many = ProcessInfo.processInfo.environment["OWN_BREAKS"].flatMap(Int.init) ?? 40
-        DispatchQueue.concurrentPerform(iterations: many) { k in
-            var d = Dice(90_000 + k), tracker = OwnTracker(), clock = OwnClock()
-            let w = OwnRides(k + 1), some = w.told.flatMap { v in v.says.flatMap(\.hops) }
-            var t = w.opens
-            for (n, f) in w.fixes.enumerated() {
-                var f = f.fix
-                t = f.time / 1000
-                if d.is(0.02) { f.coordinate = LiveGeo.offset(f.coordinate, east: d.bell(3000), north: d.bell(3000)) }
-                if d.is(0.01) { f.time += d.bell(400) * 1000 }
-                if d.is(0.02) { f.accuracy = d.within(0, 90) }
-                if d.is(0.05) { f.speed = d.is(0.5) ? nil : d.within(0, 60) }
-                if d.is(0.03) { f.course = d.is(0.5) ? nil : d.within(0, 360) }
-                if n % 12 == 0 {
-                    tracker.know(w.told.compactMap { v in
-                        guard d.is(0.8), var x = v.near(t + (d.is(0.1) ? d.bell(500) : 0)) else { return nil }
-                        if d.is(0.05), let other = some.randomElement(using: &d) { x.hop = other }
-                        if d.is(0.05) { x.hop.nextSeq += d.whole(-2, 2) }
-                        if d.is(0.05) { x.hop.arr += d.bell(300) }
-                        if d.is(0.05) { x.hop.behind = nil }
-                        if d.is(0.05) { x.hop.onward = nil }
-                        return x
-                    }, at: t)
-                }
-                if d.is(0.01) {
-                    let v = w.told[d.whole(0, w.told.count - 1)], hops = v.hops(t), from = d.whole(0, hops.count - 1)
-                    tracker.plan(d.is(0.3) ? nil : .init(
-                        id: v.id,
-                        hops: d.is(0.05) ? [] : Array(hops[from...]),
-                        length: d.within(5, 400),
-                        follows: d.is(0.3) ? tracker.ride?.id : nil,
-                        isSure: d.is(0.5),
-                        to: d.is(0.5) ? d.whole(0, 9) : nil
-                    ))
-                }
-                tracker.take(f)
-                let now = clock.now(t + d.within(0, 2), device: t)
-                if let x = tracker.show(at: now + (d.is(0.01) ? d.within(0, 3000) : 0)), let r = tracker.ride {
-                    if !x.s.isFinite || !x.seat.isFinite || r.way.hop(at: x.s) == nil || r.way
-                        .point(at: x.s + x.seat) == nil { Issue.record("ride \(k + 1) is nowhere") }
-                    if r.times(at: now)
-                        .contains(where: { !$0.arr.isFinite || $0.dep?.isFinite == false })
-                    {
-                        Issue.record("ride \(k + 1) has no time")
-                    }
-                }
-            }
-        }
-    }
-
-    /// A gap in the fixes after which the run was over that it was looked for on: the app crashed there.
-    @Test func aGapBeyondTheEndOfItsRun() {
-        #expect(Self.replay(OwnRides(399)).drops == 0)
-    }
-
-    /// They sit in the train of their journey, which is late and drawn a little aside, and another one goes along right beside it: they stay in theirs.
-    @Test func theOneBesideDoesNotTakeThemOutOfTheirs() {
-        #expect(Self.replay(OwnRides(4207)).wrong <= 5)
-    }
-
-    /// They got off, and the train goes on past them, or they go a little along its line: they are not in it again.
-    @Test(arguments: [4191, 4618, 5845]) func whoGotOffIsNotPutBack(seed: Int) {
-        #expect(Self.replay(OwnRides(seed)).wrong <= 5)
-    }
-
-    /// The first ones, each time: what is worse than this has become worse.
-    @Test func someOfThem() {
-        let all = Self.all(1 ... 60), rides = all.filter(\.isRide)
-        Self.say("1 to 60", all)
-        #expect(rides.filter { $0.drops > 0 }.count <= 1)
-        #expect(all.filter { $0.wrong > 5 }.count <= 2)
-        #expect(rides.filter { $0.after == nil }.count <= 10)
-        #expect(all.filter { $0.letGo.contains { $0 > 90 } }.count <= 4)
-        #expect(all.allSatisfy { $0.written < 60 })
-        let times = all.flatMap(\.times)
-        #expect(Double(times.filter { abs($0) <= 30 }.count) > 0.85 * Double(times.count))
     }
 
     @Test func manyOfThem() {

@@ -5,7 +5,8 @@ import Testing
 @testable import Santiago
 
 /// The moment a vehicle leaves its stop with them, or without them: from the first metres on the drawn one goes with the phone, and the dot never goes back.
-/// `OWN_STARTS=1-200 apps/ios/scripts/test-logic.sh --filter OwnStartTests` replays more of each kind.
+/// Rides of each kind are replayed each time where the rules are (`engine/rust/crates/rules/tests/own`), and these only when asked, for numbers and for tuning:
+/// `OWN_STARTS=1-200 apps/ios/scripts/test-logic.sh --filter OwnStartTests`.
 struct OwnStartTests {
     /// `narrow`: a tram between houses, where it goes slowly, and the phone is some 14 m off and leaps by 20 m now and then.
     enum Place: String, CaseIterable, Sendable { case tram, narrow, open, below }
@@ -190,6 +191,7 @@ struct OwnStartTests {
         }
         var all: [Seen] { lock.withLock { some } }
     }
+    static var isAsked: Bool { ProcessInfo.processInfo.environment["OWN_STARTS"] != nil }
     static var seeds: ClosedRange<Int> {
         let n = ProcessInfo.processInfo.environment["OWN_STARTS"]?.split(separator: "-").compactMap { Int($0) } ?? []
         return n.count == 2 ? n[0] ... n[1] : 1 ... 24
@@ -206,7 +208,10 @@ struct OwnStartTests {
         )
     }
 
-    @Test(arguments: Place.allCases, [0.0, 20, -60]) func goesOffWithThem(place: Place, late: Double) {
+    @Test(.enabled(if: isAsked), arguments: Place.allCases, [0.0, 20, -60]) func goesOffWithThem(
+        place: Place,
+        late: Double
+    ) {
         let c = Case(place: place, late: late, seed: 0), all = Self.many(c, Self.seeds)
         Self.say(c, all)
         let n = Double(all.count)
@@ -222,7 +227,7 @@ struct OwnStartTests {
         }
     }
 
-    @Test(arguments: Place.allCases) func withoutAJourney(place: Place) {
+    @Test(.enabled(if: isAsked), arguments: Place.allCases) func withoutAJourney(place: Place) {
         let c = Case(place: place, hasJourney: false, seed: 0), all = Self.many(c, Self.seeds)
         Self.say(c, all)
         #expect(all.allSatisfy { $0.wrong == 0 && $0.backs == 0 })
@@ -230,7 +235,7 @@ struct OwnStartTests {
     }
 
     /// The hard one: a train goes from the next track at the same time. Whoever sits in theirs stays in it. Whoever took the wrong one is taken to be in theirs until the two part or halt elsewhere: a few metres to the side are no more than a fix may be off.
-    @Test func theNextTrackAtTheSameTime() {
+    @Test(.enabled(if: isAsked)) func theNextTrackAtTheSameTime() {
         let own = Case(place: .open, seed: 0, beside: true), a = Self.many(own, Self.seeds)
         Self.say(own, a)
         #expect(a.allSatisfy { $0.wrong == 0 && $0.backs == 0 && $0.after != nil })
@@ -240,7 +245,11 @@ struct OwnStartTests {
     }
 
     /// Whoever stays behind stays behind: nobody is carried off, whether they stand there, walk along the platform or run beside it.
-    @Test(arguments: Place.allCases, [Does.stands, .walks, .runs]) func whoStaysIsLeftThere(place: Place, does: Does) {
+    @Test(.enabled(if: isAsked), arguments: Place.allCases, [
+        Does.stands,
+        .walks,
+        .runs
+    ]) func whoStaysIsLeftThere(place: Place, does: Does) {
         for (late, has) in [(0.0, true), (20, true), (-60, true), (0, false)] {
             let c = Case(place: place, does: does, late: late, hasJourney: has, seed: 0), all = Self.many(c, Self.seeds)
             Self.say(c, all)
@@ -254,7 +263,7 @@ struct OwnStartTests {
     }
 
     /// Whoever drives off beside their tram in a car is not in it for longer than some seconds: no tram sets off like that.
-    @Test func aCarBesideTheTram() {
+    @Test(.enabled(if: isAsked)) func aCarBesideTheTram() {
         let c = Case(place: .tram, does: .drives, seed: 0), all = Self.many(c, Self.seeds)
         Self.say(c, all)
         #expect(Double(all.filter { $0.wrong > 6 }.count) <= 0.1 * Double(all.count))

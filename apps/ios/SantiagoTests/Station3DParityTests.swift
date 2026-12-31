@@ -449,13 +449,14 @@ final class Station3DParityTests: XCTestCase {
         let model = IndoorModel(try Self.model("bern"), day: "2026-12-08")
         let filter = IndoorFilter(model, .init(particles: 64, seed: 3))
         XCTAssertNotNil(filter.prior(level: 0))
-        XCTAssertEqual(filter.guesses.count, 64)
+        let guesses: [[Double]]? = Rules.ask(.indoor, ["guesses": try XCTUnwrap(filter.guesses)])
+        XCTAssertEqual(guesses?.count, 64)
         filter.close()
         filter.close()
         XCTAssertNil(filter.gps(t: 1, x: 0, y: 0, accuracy: 5))
         XCTAssertNil(filter.last)
         XCTAssertFalse(filter.knowsHeight)
-        XCTAssertTrue(filter.guesses.isEmpty)
+        XCTAssertNil(filter.guesses)
     }
 
     #if !canImport(KanteEngine)
@@ -473,7 +474,7 @@ final class Station3DParityTests: XCTestCase {
             Rules.$isShut.withValue(true) {
                 XCTAssertNil(filter.tick(10))
                 XCTAssertNil(filter.last)
-                XCTAssertTrue(filter.guesses.isEmpty)
+                XCTAssertNil(filter.guesses)
             }
             XCTAssertNotNil(filter.prior(level: 0))
         }

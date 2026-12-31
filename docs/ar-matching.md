@@ -133,8 +133,8 @@ the last time it may be used. Otherwise `reason` explains why no match can be sh
 A call costs next to nothing beside reading the text, which takes 50 ms and more (`cargo run --release -p kante-sight --example speed`). On the website, through
 WebAssembly, on a desktop: a sign 0.1 ms (at most 27), a display 0.1 ms (at most 15); making the country's 27,000 stops ready 100 ms, once.
 
-Host tests call the same rules through a pipe. Build the executable with `cargo build -p kante-rules --example door`.
-It reads one request per line. Every supported phone build includes the Rust library.
+The iPhone's logic tests on a Mac load the same rules as a library: `cargo build -p kante-rules --example library`.
+Every supported phone build includes the Rust library.
 
 Rust retains sign evidence and chooses the most likely stop. The platform supplies frames, compass readings and position samples.
 Indoor sign interpretation uses the shared [sign matcher](../engine/rust/crates/rules/src/sign_match.rs).
