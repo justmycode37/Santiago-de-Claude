@@ -62,7 +62,7 @@ final class LiveRideWatchTests: XCTestCase {
     private struct Run { var looks: [RideWatch.Look] = [], plans: [RideWatch.Proposal] = [], firstPlanAt: Double?,
                              taken: [String] = []
     }
-    /// Rides north at 10 m/s from the departure on, fixes every 2 s.
+    /// Rides north at 10 m/s from the departure on, fixes every 2 s. `clock`: how far the phone's was put forward since.
     private func ride(
         _ m: inout Traveller,
         _ w: inout RideWatch,
@@ -70,11 +70,12 @@ final class LiveRideWatchTests: XCTestCase {
         to: Int,
         found: [Kante_V1_Trip],
         crowded: Bool = false,
-        journey: Journey?
+        journey: Journey?,
+        clock: Double = 0
     ) -> Run {
         var out = Run()
         for k in from ..< to {
-            let t = dep + Double(k) * 2
+            let t = dep + Double(k) * 2 + clock
             m.fix(0, Double(k) * 20, t, acc: 8, speed: 10)
             switch w.check(m.f, isHidden: false, now: t) {
             case .look(let l):
@@ -212,13 +213,14 @@ final class LiveRideWatchTests: XCTestCase {
         w.clockChanged()
         XCTAssertNil(w.offer)
         XCTAssertTrue(m.f.recent.isEmpty)
-        var looks = 0
-        for k in 45 ..< 65 {
-            let t = dep + Double(k) * 2 - 600
-            m.fix(0, Double(k) * 20, t, acc: 8, speed: 10)
-            if case .look = w.check(m.f, isHidden: false, now: t) { looks += 1 }
+        func goOn(_ from: Int, _ to: Int) -> Run {
+            ride(&m, &w, from: from, to: to, found: [other(leaves: -600)], journey: onward(arrives: dep + 900),
+                 clock: -600)
         }
-        XCTAssertEqual(looks, 1)
+        XCTAssertTrue(goOn(45, 65).looks.isEmpty, "38 s of fixes say of nobody that they are in a vehicle")
+        XCTAssertEqual(goOn(65, 66).looks.count, 1, "40 s do")
+        XCTAssertEqual(goOn(66, 90).plans.count, 1)
+        XCTAssertEqual(w.offer?.key, "trip-12|2026-12-08")
     }
 
     func testTheFixesFromBeforeTheTripDoNotCount() {

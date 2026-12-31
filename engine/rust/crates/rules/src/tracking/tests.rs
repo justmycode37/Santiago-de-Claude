@@ -364,6 +364,31 @@ fn one_local_walk_request_per_deviation_and_no_duplicate_fixes() {
     assert_eq!(timed_out["track"]["off"], true);
     assert_eq!(timed_out["view"]["notices"], json!(["OFF_ROUTE"]));
 }
+/// In the last coach they stay behind the stop's point, and by their place it always comes in some seconds.
+#[test]
+fn a_train_that_stands_short_of_the_stops_point_is_there_from_its_time_on() {
+    let there = |now: i64, late: i64| {
+        let mut q = journey();
+        q["steps"][1]["t1"] = json!(600000 + late);
+        q["steps"][1]["calls"] = json!([{"at":200000,"dep":200000},{"at":400000,"dep":400000},{"at":600000 + late}]);
+        advance(&mut q, 300000, Some([0., 0.01]));
+        advance(&mut q, 500000, Some([0., 0.018]));
+        let mut out = Value::Null;
+        for k in 0..12 {
+            let (at, p) = (now + k * 1000, [0., 0.0212]);
+            q["recent"] = (0..=k).map(|j| json!({"ll":p,"t":now + j * 1000,"acc":6,"speed":0})).collect();
+            q["now"] = json!(at);
+            q["fix"] = json!({"point":p,"acc":6,"raw":{"ll":p,"t":at,"acc":6,"speed":0}});
+            out = advance(&mut q, at, None);
+        }
+        let exit = &out["view"]["exits"][0];
+        assert!(exit["comesAt"].as_f64().unwrap() > (now + 11000) as f64, "{exit}");
+        exit["isThere"].clone()
+    };
+    assert_eq!(there(600000, 0), true);
+    assert_eq!(there(580000, 0), false);
+    assert_eq!(there(600000, 60000), false);
+}
 #[test]
 fn measured_miss_survives_signal_loss_until_a_changed_departure() {
     let mut q = journey();

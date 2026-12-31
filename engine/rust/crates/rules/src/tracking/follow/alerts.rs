@@ -93,7 +93,7 @@ impl Trip<'_> {
             let got_off=m.passed==Some(i) || raw.zip(r.to).filter(|(f,_)|self.age()<=30_000. && f.acc<=50.)
                 .map_or(self.now()>=arrival-8000.,|(f,p)|dist_m(f.ll,p)<(if l.train(){300.}else{150.})+f.acc);
             let earliest=self.comes_at(m,i);
-            let seen=(measured && !past && !behind).then(||Seen{left:(l.length()-km).max(0.)*1000.,speed:raw.and_then(|f|f.speed).unwrap_or_default().max(0.),usual,stood:self.stood(l)});
+            let seen=(measured && !past && !behind).then(||Seen{left:(l.length()-km).max(0.)*1000.,speed:raw.and_then(|f|f.speed).unwrap_or_default().max(0.),usual,stood:self.stood(l),due:Some(arrival/1000.)});
             let look=Look{key:String::new(), arrives:arrival.max(earliest.unwrap_or(arrival))/1000.,
                 is_ahead:!past && !left && available,
                 was_on:past && was_on && got_off,is_there:!past && self.input.vehicle.standing==Some(i),is_far:far,seen}.measured(self.now()/1000.);

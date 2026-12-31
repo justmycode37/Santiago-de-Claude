@@ -847,6 +847,14 @@ final class LiveSessionTests: XCTestCase {
         window.isHidden = false
         return window
     }
+    /// Its walk is drawn as that of the journey they are on. The engine may give the lines before `start` has been heard, or after.
+    private func isFollowed(_ host: MapHost) -> Bool {
+        drawn(host)["0.0line"]?.passed != nil
+    }
+    /// Each layer leads along its lines by itself: those of two are never equal.
+    private func withoutLead(_ lines: [String: MapShape]) -> [String: MapShape] {
+        lines.mapValues { var line = $0; line.passed = nil; return line }
+    }
     /// What of the journey is drawn: its lines with their colours, dots and strength.
     private func drawn(_ host: MapHost) -> [String: MapShape] {
         Dictionary(host.surfaces.flatMap { $0.shapes.values.map(\.shape) }.filter { $0.band == .journey }.map { (
@@ -895,7 +903,7 @@ final class LiveSessionTests: XCTestCase {
             app.open(.tracking("old"))
             var map = try showMap(in3D: in3D)
             tracking.start(journeyID: "old")
-            await until("its walk is drawn, \(what)") { drawn(map.host)["0.0line"] != nil }
+            await until("its walk is drawn, \(what)") { isFollowed(map.host) }
             let before = drawn(map.host), steps = tracking.trip?.steps.count
             XCTAssertEqual(ends(before["0.0line"]).map { $0 < 1 }, [true, true], what)
             app.map.remove(map.layer)
@@ -905,7 +913,7 @@ final class LiveSessionTests: XCTestCase {
             await until("it is opened, \(what)") { app.mapPath.last == .tracking("old") }
             map = try showMap(in3D: in3D)
             tracking.start(journeyID: "old") // (as its screen does)
-            await until("its line is drawn, \(what)") { !drawn(map.host).isEmpty }
+            await until("its line is drawn, \(what)") { isFollowed(map.host) }
             let after = drawn(map.host)
             XCTAssertEqual(after.keys.sorted(), before.keys.sorted(), what)
             XCTAssertEqual(ends(after["0.0line"]).map { $0 < 1 }, [true, true], what)
@@ -915,7 +923,9 @@ final class LiveSessionTests: XCTestCase {
                 was.dash,
                 what
             ) }
-            if minutes > 60 { XCTAssertEqual(after, before, what) } // (on the way time has gone on)
+            XCTAssertEqual(after.mapValues(\.passed?.pale), before.mapValues(\.passed?.pale), what)
+            // (on the way time has gone on)
+            if minutes > 60 { XCTAssertEqual(withoutLead(after), withoutLead(before), what) }
             XCTAssertEqual(tracking.own?.startsHere, true, what)
             XCTAssertEqual(tracking.camera.state, .on, what)
             app.map.remove(map.layer)
