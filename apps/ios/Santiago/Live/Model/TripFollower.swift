@@ -664,6 +664,7 @@ nonisolated struct TripFollower: Sendable {
         now: Double
     ) -> Bool {
         trip.write(answer, to: q, at: Date(timeIntervalSince1970: asked ?? now))
+        viewAt = nil
         let moved = trip.requay() != nil
         if moved { relaid() }
         if answer != nil || hasRideAhead(now: now) { trip.applyLiveTimes(
@@ -676,6 +677,7 @@ nonisolated struct TripFollower: Sendable {
     mutating func correct(isSeen: Bool, now: Double, by times: (String) -> [OwnRide.Times]) {
         // (else the trip's end would go on with the clock, see `hasRideAhead`)
         guard trip.correct(isSeen: isSeen, by: times) else { return }
+        viewAt = nil
         trip.applyLiveTimes(at: track.map(\.snap.place), now: now)
     }
     /// They are on `t` in place of the vehicle planned for ride `n`: the ride goes by its times from here on.

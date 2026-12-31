@@ -90,6 +90,8 @@ pub(super) struct Seen {
     pub(super) usual: Option<f64>,
     /// For how long (s) a train has stood of which its own tracker knows nothing.
     pub(super) stood: Option<f64>,
+    /// Its time at their stop, where `arrives` is a later guess by its place: that one stays ahead of a train that stands short of the stop's point.
+    pub(super) due: Option<f64>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -141,9 +143,9 @@ pub fn answer(q: Question) -> Value {
 impl Look {
     /// One that waits at the lights before it is not there, whatever its times say; one that brakes some ten seconds from there is.
     pub(super) fn measured(mut self, now: f64) -> Self {
-        if let Some(Seen { left, speed, usual, stood }) = self.seen {
+        if let Some(Seen { left, speed, usual, stood, due }) = self.seen {
             // (within its own length of their stop, from its time on: in its last coach they are far behind the stop's point)
-            let stands = stood.is_some_and(|s| s >= STANDS_S) && left < STANDS_M && now >= self.arrives;
+            let stands = stood.is_some_and(|s| s >= STANDS_S) && left < STANDS_M && now >= due.unwrap_or(self.arrives);
             self.is_there |= !self.is_far && stands;
             // (it goes on as fast as it does by its times, and has to get up to that first)
             let usual = usual.unwrap_or(0.0).min(60.0).max(speed).max(4.0);
