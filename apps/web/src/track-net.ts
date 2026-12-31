@@ -58,6 +58,16 @@ const laid = (w: WireWay | null): LaidWayOutput | null => w && unpack(w);
 const way = (w: VehicleTrackInput['way']) =>
   w && { text: w.text, start: w.start, end: w.end, line: w.pts && { pts: w.pts } };
 
+/** A number for a line's places, by the centimetre; never 0. */
+export function shapeOf(parts: readonly (readonly LngLat[] | null | undefined)[], start = 0x811c9dc5) {
+  let h = start;
+  for (const pts of parts) {
+    h = Math.imul(h ^ (pts?.length ?? 0), 0x01000193);
+    for (const p of pts ?? []) for (const v of p) h = Math.imul(h ^ (Math.round(v * 1e7) | 0), 0x01000193) ^ (h >>> 15);
+  }
+  return h >>> 0 || 1;
+}
+
 export class TrackMatched {
   id = railway<number>({ session: {} });
   turn = 0;
@@ -88,7 +98,7 @@ export class TrackMatched {
 }
 
 export class BerthTracker {
-  private readonly session = railway<number>({ session: {} });
+  readonly session = railway<number>({ session: {} });
   assign(hops: VehicleTrackInput[], platforms: PlatformTracks | null): Sides[] {
     const input = hops.map((v) => ({
       trip: v.tripKey,

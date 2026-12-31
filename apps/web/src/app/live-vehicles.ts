@@ -50,6 +50,8 @@ import { lookIs13 } from '../shell/look.ts';
 import { isCovered, when3dWanted } from './map13-pace.ts';
 import { load } from '../lazy.ts';
 import { OWN, ownDrawn, ownKey, ownMap, ownOn } from './own-vehicle.ts';
+import { OwnRails } from './own-rails.ts';
+import { isDear } from './map-keep.ts';
 import { hallsInSight, isUnder } from './halls.ts';
 import type { Coach, Tunnels } from './traffic.ts';
 
@@ -204,6 +206,15 @@ const railLay = new RailLay<LiveVehicle>({
   later: (ms, fn) => void setTimeout(fn, ms),
 });
 const railLook = () => railLay.look();
+/** The same tracks for the vehicle they sit in, wherever the map is: for the whole country in one file, which says nothing of where they are. */
+const ownRails = new OwnRails({
+  post: (m) => worker?.postMessage(m satisfies LinesAsk),
+  mayLoad: () => !!worker && typeof __RAILS_DIR__ === 'string' && !isDear(),
+  dirUrl: () => new URL(`${__RAILS_DIR__!}/`, document.baseURI).href,
+  now: () => performance.now(),
+  later: (ms, fn) => void setTimeout(fn, ms),
+  came: (ver) => OWN.tracksCame(ver),
+});
 if (worker)
   Object.assign(worker, {
     onmessage: ({ data: m }: MessageEvent<LinesAnswer>) => {
@@ -215,7 +226,7 @@ if (worker)
         ] as const)
           for (const t of list) tileState.set(t, val);
         if (m.done.length) linesCame();
-      } else if (m.type === 'railMeta' || m.type === 'railTiles' || m.type === 'laidRail') railLay.answer(m);
+      } else if (m.type !== 'laid') for (const rails of [railLay, ownRails]) rails.answer(m);
       else if (m.gen !== layGen && !m.complete) laid[m.kind].get(m.path) === 'asked' && laid[m.kind].delete(m.path);
       else
         laid[m.kind].set(m.path, {
@@ -232,6 +243,7 @@ if (worker)
       [
         forgetTiles,
         () => railLay.reset(),
+        () => ownRails.reset(),
         () => Object.values(laid).forEach((m) => m.clear()),
         setLaying,
         linesForView,
@@ -752,7 +764,10 @@ export function start() {
   };
   window.addEventListener('online', connectionChanged);
   window.addEventListener('offline', connectionChanged);
-  if (ownOn) fleet.own = ownDrawn;
+  if (ownOn) {
+    fleet.own = ownDrawn;
+    OWN.tracks = (...asked) => ownRails.lay(...asked);
+  }
   // (it goes on by the phone, however old the answer is)
   ownMap.lengthOf = (v, at) => lengthOf(fleet.makes(v as LiveVehicle, at));
   ownMap.isDrawn = (key) => drawnTrips.has(key);

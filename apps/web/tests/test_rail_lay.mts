@@ -3,7 +3,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { ll, Mode, type Coord } from '../src/kante-api.ts';
+import { decodePath, ll, Mode, type Coord } from '../src/kante-api.ts';
+import type { Hop } from '../src/own-wire.ts';
+import { OwnRails, type OwnRide } from '../src/app/own-rails.ts';
 import { VehicleFleet, type LayoutVehicle, type Placed } from '../src/live.ts';
 import { distM } from '../src/geo.ts';
 import { decodeRailData, encodeRailTileRaw, partitionRailLines } from '../scripts/rail-tiles.mts';
@@ -57,12 +59,13 @@ function setup(list = trains.slice(0, 12)) {
   const s = {
     ...{ on: true, mayLoad: true, now: 0, tiles: [HERE], broken: new Set<string>(), pauses: 0 },
     ...{ asks: [] as RailAsk[], fetched: [] as string[], answers: [] as RailAnswer[], held: [] as RailAnswer[] },
-    ...{ hold: false, timers: [] as { at: number; fn: () => void }[], list },
+    ...{ hold: false, timers: [] as { at: number; fn: () => void }[], list, came: [] as number[] },
   };
+  const hears = (m: RailAnswer) => (page.answer(m), rails.answer(m));
   const desk = new RailDesk({
     post: (m) => {
       s.answers.push(m);
-      s.hold ? s.held.push(m) : queueMicrotask(() => page.answer(m));
+      s.hold ? s.held.push(m) : queueMicrotask(() => hears(m));
     },
     fetch: async (url) => {
       const name = url.replace('rails/', '');
@@ -72,20 +75,26 @@ function setup(list = trains.slice(0, 12)) {
           ? Buffer.from(JSON.stringify({ tiles: [...parts.keys()] }))
           : name === 'platforms.bin'
             ? data('platform-tracks.bin')
-            : tile(name.replace('.bin', ''));
+            : name === 'all.bin'
+              ? data('rails.bin')
+              : tile(name.replace('.bin', ''));
       return { ok: !s.broken.has(name), arrayBuffer: async () => new Uint8Array(body).buffer as ArrayBuffer };
     },
     pause: async () => void s.pauses++,
   });
-  const page = new RailLay<V>({
-    ...{ on: () => s.on, mayLoad: () => s.mayLoad, tiles: () => s.tiles, dirUrl: () => 'rails/', key: (v) => v.id },
-    ...{ list: () => s.list, set: (l) => void (s.list = l), now: () => s.now },
-    post: (m) => {
+  const host = {
+    ...{ mayLoad: () => s.mayLoad, dirUrl: () => 'rails/', now: () => s.now },
+    post: (m: RailAsk) => {
       s.asks.push(m);
       void desk.take(m);
     },
-    later: (ms, fn) => void s.timers.push({ at: s.now + ms, fn }),
+    later: (ms: number, fn: () => void) => void s.timers.push({ at: s.now + ms, fn }),
+  };
+  const page = new RailLay<V>({
+    ...{ ...host, on: () => s.on, tiles: () => s.tiles, key: (v) => v.id },
+    ...{ list: () => s.list, set: (l) => void (s.list = l) },
   });
+  const rails = new OwnRails({ ...host, came: (ver) => void s.came.push(ver) });
   /** Time goes on, and what was to happen by then happens. */
   const wait = async (ms = 0) => {
     s.now += ms;
@@ -96,7 +105,7 @@ function setup(list = trains.slice(0, 12)) {
   };
   const laid = () => s.list.filter((v) => v.way?.laid || v.behind?.laid || v.onward?.way?.laid).length,
     lays = () => s.asks.flatMap((a) => (a.type === 'layRail' ? [a.vehicles.length] : []));
-  return { s, page, desk, wait, laid, lays };
+  return { s, page, rails, desk, wait, laid, lays };
 }
 
 group('What is loaded, and what for');
@@ -283,5 +292,127 @@ await testAsync('new tracks that change nothing for a train send nothing back', 
   await wait();
   const all = s.answers.flatMap((a) => (a.type === 'laidRail' ? a.results : []));
   check(all.length === 12 && all.every((r) => !r.laid), `${all.filter((r) => r.laid).length} of ${all.length} sent`);
+});
+
+group('The vehicle they sit in');
+/** As own.ts tells of one. */
+const ownHop = (v: V, mode: Hop['mode'] = 'rail'): OwnRide => {
+  const of = (w: V['way']) => ({
+      ...{ path: w?.path ?? null, start: w?.span?.start ?? 0, end: w?.span?.end ?? 1 },
+      ...{ motion: null, run: null, survey: null },
+    }),
+    at = (c: Coord) => [c.latE7 / 1e7, c.lonE7 / 1e7],
+    { dep, arr, nextSeq } = v;
+  return [
+    v.id,
+    {
+      ...{ from: at(v.from!), to: at(v.to!), dep, arr, seq: nextSeq, mode, name: null, onRequest: false },
+      ...{ way: of(v.way), behind: v.behind ? of(v.behind) : null },
+      onward: v.onward?.way?.path
+        ? { seq: nextSeq + 1, to: at(v.to!), dep: v.onward.dep, arr: v.onward.dep + 60, way: of(v.onward.way) }
+        : null,
+    },
+  ];
+};
+const goes = trains.filter((v) => v.way).slice(0, 12);
+await testAsync('all tracks at once while they go in a train, and no file says where that is', async () => {
+  const { s, rails, wait } = setup(goes),
+    rides = goes.map((v) => ownHop(v));
+  // (flat: the map itself needs none)
+  s.on = false;
+  eq(rails.lay(rides, false, false), null, 'they go in none');
+  eq(rails.lay([ownHop(goes[0], 'bus')], false, true), null, 'a bus has no rails');
+  s.mayLoad = false;
+  eq(rails.lay(rides, false, true), null, 'data are dear, or there is no network');
+  await wait();
+  eq([s.fetched.length, s.asks.length], [0, 0]);
+  s.mayLoad = true;
+  for (let i = 0; i < 3; i++) eq(rails.lay(rides, false, true), null, 'as they were sent until the tracks are there');
+  await wait();
+  eq([s.fetched.sort().join(), s.came], ['all.bin,platforms.bin', [1]]);
+  const asked = rails.lay(rides, false, true)!;
+  await wait();
+  const hops = (await asked)!;
+  eq(hops.length, rides.length);
+  for (const [i, h] of hops.entries()) eq([h.way.path, h.dep], [rides[i][1].way.path, rides[i][1].dep]);
+  check(
+    hops.every((h) => h.way.survey && decodePath(h.way.survey.points, 7).length > 1),
+    'each on its tracks',
+  );
+  eq(s.fetched.length, 2, 'and nothing more was loaded');
+});
+await testAsync('on the same tracks as the map has it, for which no tile is loaded any more', async () => {
+  const { s, page, rails, wait, laid } = setup(goes);
+  rails.lay([ownHop(goes[0])], false, true);
+  await wait();
+  page.look();
+  await wait();
+  eq(laid(), goes.length);
+  eq(s.fetched.filter((f) => /^\d/.test(f)).length, 0, 'no tile');
+  const asked = rails.lay(
+    goes.map((v) => ownHop(v)),
+    false,
+    true,
+  )!;
+  await wait();
+  const off = (await asked)!.map((h, i) => {
+    const mine = decodePath(h.way.survey!.points, 7),
+      map = s.list[i].way!.laid!.pts;
+    return mine.length === map.length ? Math.max(...mine.map((p, k) => distM(p, map[k]))) : Infinity;
+  });
+  check(Math.max(...off) < 0.05, `${off.map((m) => m.toFixed(2))} m`);
+});
+await testAsync(
+  'tiles that the map has loaded before make room for all, and those under way are too late',
+  async () => {
+    const { s, page, rails, wait, laid } = setup(goes);
+    page.look();
+    await wait();
+    eq(laid(), goes.length);
+    s.tiles = [HERE, BESIDE];
+    page.look();
+    rails.lay([ownHop(goes[0])], false, true);
+    await wait();
+    eq(laid(), goes.length);
+    const asked = rails.lay([ownHop(goes[0])], true, true)!;
+    await wait();
+    check((await asked)![0].way.survey, 'they are all there');
+  },
+);
+await testAsync('it fails: asked for again with growing gaps, and only when somebody needs it', async () => {
+  const { s, rails, wait } = setup(goes),
+    ask = () => rails.lay([ownHop(goes[0])], false, true),
+    times = () => s.fetched.filter((f) => f === 'all.bin').length;
+  s.broken.add('all.bin');
+  ask();
+  await wait();
+  ask();
+  await wait(5100);
+  eq([times(), s.came.length], [1, 0]);
+  ask();
+  await wait();
+  ask();
+  await wait(5100);
+  ask();
+  eq(times(), 2, 'not yet');
+  await wait(5100);
+  s.broken.clear();
+  ask();
+  await wait();
+  eq([times(), s.came.length], [3, 1]);
+});
+await testAsync('a worker that says nothing, or is gone, holds nothing up', async () => {
+  const { s, rails, wait } = setup(goes),
+    ask = () => rails.lay([ownHop(goes[0])], false, true);
+  ask();
+  await wait();
+  s.hold = true;
+  const slow = ask()!;
+  await wait(3100);
+  eq(await slow, null, 'as it was sent');
+  s.held.splice(0).forEach((m) => rails.answer(m));
+  const lost = ask()!;
+  rails.reset();
+  eq([await lost, ask()], [null, null]);
 });
 finish('rail_lay');

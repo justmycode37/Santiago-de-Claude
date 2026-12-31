@@ -71,7 +71,7 @@ One more app needs these, and no rule of its own:
 - **Book and say** the notice, and keep its `state` with the journey. Who has it switched off is told nowhere: neither on the screen nor aloud nor by a notification, and what is being said goes as it is switched off.
 - **Permissions**, the switch, and running on in the background.
 
-It may tell of what it measured: where a vehicle halts at a stop as it is drawn (`stands`), the tracks (`survey`) and how a type of train runs (`run`). The iPhone tells all three, Android the tracks ([`own` of `railway`](shared-logic.md#trains-on-their-tracks)). Without them the engine's lines and speeds hold.
+It may tell of what it measured: where a vehicle halts at a stop as it is drawn (`stands`), the tracks (`survey`) and how a type of train runs (`run`). The iPhone tells all three, Android and the website the tracks ([`own` of `railway`](shared-logic.md#trains-on-their-tracks)). Without them the engine's lines and speeds hold.
 
 ## The same as it was in Swift
 
@@ -100,6 +100,8 @@ What is not the same, and why:
 - **Where they were counts no more** once the permission is denied or has to be asked for again, abroad, and as a simulated ride begins or ends (`onForgotten` in `app/geo-core.ts`, `test_own_forgotten.mts`). No other fix is waited for.
   The last place and the map kept round it go too. What has come of a ride (been on, missed, got off) has no place in it and stays with the open journey, so that nobody is told to get off a ride they have left. That of a simulated one goes.
 - "Get off now" is in the header, said aloud, and buzzes where the browser can (not on an iPhone). With another app in front it is a notification, if those were allowed for the site. Said too early, it goes from both, and comes again with a new word.
+- **The tracks** come once they go in a train, tram or funicular, for the whole country in one file of 1.3 MB (`rails-…/all.bin`, kept by the service worker): the tiles that the map loads for a place somebody looks at would tell the server where they are. With data saver on, or without a network, it goes without.
+  The lines worker lays the hops on them (`app/own-rails.ts`, `app/rail-desk.ts`), and from then on the map loads no tile of them.
 - **A locked phone** puts the page to sleep: no fixes, no timers. The page keeps the screen on while a journey is followed, and says that it has to stay open. It promises nothing beyond that.
 - **Steps** are counted near their stop only, in what the browser tells of the phone's motion while the page is open (`src/motion.ts`, on and off in `app/own-ride.ts`). It is never asked for: Safari hands it out only where they
   allowed it for something else, such as the indoor view. Without it, who has got off is known by the fixes. A browser says nothing of the height.
