@@ -83,15 +83,33 @@ await testAsync('one local batch keeps fix and trip indices', async () => {
     north = (km: number): LngLat => [7.4, 46.95 + km / 111.195],
     fixes = [0, 10, 20, 30, 40, 50, 60].map((s) => ({ t: (t + s) * 1000, ll: north(s / 100), acc: 5 })),
     now = fixes.at(-1)!.t;
-  const trip = (key: string, dep: number): RideCandidate => ({
-    key,
-    path: [north(0), north(1)],
+  const path = [north(0), north(1)];
+  const later: RideCandidate = {
+    key: 'later',
+    live: false,
+    planned: true,
+    path,
     stops: [
-      { seq: 4, km: 0, arr: null, dep },
-      { seq: 7, km: 1, arr: dep + 100, dep: null },
+      { seq: 4, km: 0, arr: null, dep: t + 600 },
+      { seq: 7, km: 1, arr: t + 700, dep: null },
     ],
-  });
-  const cands = [{ ...trip('later', t + 600), planned: true }, trip('now', t)];
+  };
+  const call = { skipped: false, station: '' };
+  const nearby: RideCandidate = {
+    key: 'now',
+    live: true,
+    trip: {
+      line: '',
+      cancelled: false,
+      path: encodePath(path),
+      pathAt: [0, 1],
+      calls: [
+        { ...call, seq: 4, dep: t, ll: path[0] },
+        { ...call, seq: 7, arr: t + 100, ll: path[1] },
+      ],
+    },
+  };
+  const cands = [later, nearby];
   const found = RIDE_DETECT.detect(ask, fixes.toReversed(), now, cands);
   eq(calls, ['ride']);
   eq(found?.win, fixes);
