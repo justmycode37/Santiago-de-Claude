@@ -532,7 +532,7 @@ internal fun MapCornerMenu(
                                             enabled = expanded && viewsOpen,
                                         ) {
                                             onExpandedChange(false)
-                                            model.openTerrain()
+                                            model.tiltMap()
                                         }
                                         Stations3dViewAction(
                                             palette,
@@ -680,7 +680,7 @@ internal fun MapCornerMenu(
                                     minHeight = 48.dp,
                                 ) {
                                     onExpandedChange(false)
-                                    model.openTerrain()
+                                    model.tiltMap()
                                 }
                                 ViewPickOption(
                                     tr("Stations in 3D"),

@@ -82,7 +82,6 @@ import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.stations.StationScreen
 import app.omniroute.santiago.storage.addonNames
 import app.omniroute.santiago.storage.paces
-import app.omniroute.santiago.terrain.TerrainScreen
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.tracking.FollowState
 import app.omniroute.santiago.tracking.HillMap
@@ -251,7 +250,6 @@ private data class AttributionOverlaySpec(
     val placement: MapAttributionPlacement,
     val dark: Boolean,
     val hiking: Boolean,
-    val relief: Boolean,
     val pane: Dp,
     val topOffset: Dp,
     val bottomInset: Dp,
@@ -803,7 +801,6 @@ private fun MapAndPages(
                                     .testTag(RELOCATED_ATTRIBUTION_TAG),
                             dark = activeOverlay.dark,
                             hiking = activeOverlay.hiking,
-                            relief = activeOverlay.relief,
                             stationCredits = mapState.stationCredits,
                             contentAlignment = Alignment.TopStart,
                             labelPadding = PaddingValues(top = 2.dp),
@@ -821,7 +818,6 @@ private fun MapAndPages(
                                     .testTag(BOTTOM_ATTRIBUTION_TAG),
                             dark = activeOverlay.dark,
                             hiking = activeOverlay.hiking,
-                            relief = activeOverlay.relief,
                             stationCredits = mapState.stationCredits,
                             onCreditSize = { if (mapState.creditSize != it) mapState.creditSize = it },
                         )
@@ -1032,7 +1028,6 @@ private fun MapWorkspace(
     val shownJourney = if (sports || hiking) null else guidance?.journey ?: join?.shown(follow) ?: model.active
     val fix = model.fix
     val exploring = model.explorer.active
-    var terrainBounds by remember(model.terrainOpen) { mutableStateOf<BBox?>(null) }
     val viewingSearch = panel is Panel.Search || panel is Panel.Info && model.stack.getOrNull(level - 1) is Panel.Search
     // Threshold crossings only: pan/zoom camera frames must not recompose MapWorkspace.
     val overlayZoom by remember(model) { derivedStateOf { model.zoom >= 12.5 } }
@@ -1045,8 +1040,7 @@ private fun MapWorkspace(
             panel != Panel.FollowRide &&
             !viewingSearch
     val live =
-        if (model.terrainOpen) prefs.liveVehicles && terrainBounds != null
-        else exploring || (prefs.liveVehicles && liveZoom && !sports && !hiking)
+        exploring || (prefs.liveVehicles && liveZoom && !sports && !hiking)
     val home = panel == null && !enteringPin
     val pinDrag =
         rememberPinDragController(
@@ -1103,8 +1097,6 @@ private fun MapWorkspace(
             }
         }
 
-    // Terrain and the line explorer already keep their own stable search areas.
-    val fixedArea = exploring || model.terrainOpen
     // Whoever reads on in a sheet up to the top sees no vehicles, so the radio may rest. They are asked for again as
     // soon as the sheet comes down.
     val sheetHides = sheetHidesMap(panel, exploring, windowWidth.value, sheetFraction)
@@ -1113,7 +1105,7 @@ private fun MapWorkspace(
         if (sheetHides) delay(10_000)
         reading = sheetHides
     }
-    LaunchedEffect(live, fixedArea, lifecycle, covered || reading) {
+    LaunchedEffect(live, exploring, lifecycle, covered || reading) {
         if (covered || reading) return@LaunchedEffect
         if (!live) {
             model.live = null
@@ -1122,8 +1114,9 @@ private fun MapWorkspace(
         }
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val viewport = VehicleViewport()
-            snapshotFlow { if (model.terrainOpen) terrainBounds else model.explorer.queryBounds(model.bounds) }
-                .map { if (fixedArea) it else viewport.cover(it) }
+            snapshotFlow { model.explorer.queryBounds(model.bounds) }
+                // (the line explorer already keeps a stable search area of its own)
+                .map { if (exploring) it else viewport.cover(it) }
                 .distinctUntilChanged()
                 .collectLatest { box ->
                     if (box == null) {
@@ -1299,7 +1292,7 @@ private fun MapWorkspace(
                         },
                     dark = dark,
                     satellite = controls.preview ?: model.satellite,
-                    foreground = (!covered || keepSurface) && !model.terrainOpen,
+                    foreground = !covered || keepSurface,
                     covered = hidden && !transparentCover,
                     origin =
                         when {
@@ -1323,7 +1316,7 @@ private fun MapWorkspace(
                     follow = guidance,
                     onFollowVehicle = { model.tell(it) },
                     accuracy = guidance?.accuracyM ?: fix?.accuracy,
-                    vehicles = if (live && !model.terrainOpen) model.live?.vehiclesList.orEmpty() else emptyList(),
+                    vehicles = if (live) model.live?.vehiclesList.orEmpty() else emptyList(),
                     places = overlayPins,
                     communityPins = if (directPins) model.community else emptyList(),
                     searchPins = searchPins,
@@ -1609,7 +1602,6 @@ private fun MapWorkspace(
                             placement = MapAttributionPlacement.TopStart,
                             dark = dark || activeSatellite,
                             hiking = hikingLayer,
-                            relief = !activeSatellite,
                             pane = pane,
                             topOffset = relocatedTop,
                             bottomInset = bottom,
@@ -1620,7 +1612,6 @@ private fun MapWorkspace(
                             placement = MapAttributionPlacement.BottomStart,
                             dark = dark || activeSatellite,
                             hiking = hikingLayer,
-                            relief = !activeSatellite,
                             pane = pane,
                             topOffset = 0.dp,
                             bottomInset = bottom,
@@ -1745,7 +1736,7 @@ private fun MapWorkspace(
                     onAdjust = { if (panel == model.panel) model.sheetFraction = it },
                     pinDrag = pinDrag,
                 ) { current, modifier ->
-                    SheetBody(model, current, follow, modifier, mapState.hills.map)
+                    SheetBody(model, current, follow, modifier)
                 }
             }
         }
@@ -1764,45 +1755,6 @@ private fun MapWorkspace(
             }
         }
         PinDragOverlay(pinDrag)
-        // Retain the map and the open sport or hiking sheet so their selected trail survives.
-        // A separate window also keeps the two OpenGL surfaces from occluding one another.
-        if (model.terrainOpen && !LocalInspectionMode.current) {
-            Dialog(
-                onDismissRequest = { model.terrainOpen = false },
-                properties =
-                    DialogProperties(
-                        usePlatformDefaultWidth = false,
-                        decorFitsSystemWindows = false,
-                        dismissOnClickOutside = false,
-                    ),
-            ) {
-                TerrainScreen(
-                    model.center,
-                    model.zoom,
-                    model.bearing,
-                    model.satellite,
-                    model.trails,
-                    shownJourney,
-                    guidance?.position ?: fix?.takeIf { it.current }?.point,
-                    onBack = { model.terrainOpen = false },
-                    modifier = Modifier.fillMaxSize(),
-                    initialPitch = model.tilt.takeIf { it > 10.0 } ?: 55.0,
-                    buildings = prefs.buildings3d,
-                    onBoard = guidance?.onBoard == true,
-                    traffic = if (live) model.live else null,
-                    focusTripId =
-                        guidance?.let {
-                            it.journey.legsList.getOrNull(it.legIndex)?.takeIf { leg -> leg.hasRide() }?.ride?.tripId
-                        },
-                    onStation = { station -> model.show(station) },
-                    onTrafficBounds = if (prefs.liveVehicles) { area -> terrainBounds = area } else null,
-                    onSatelliteChange = model::selectMap,
-                    onCameraChange = { point, zoom, heading ->
-                        model.move(point, zoom, heading, model.tilt, animate = false)
-                    },
-                )
-            }
-        }
     }
 }
 
@@ -1819,7 +1771,7 @@ private fun Planner.fitArea(box: BBox) {
 }
 
 @Composable
-private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?, content: Modifier, hillMap: HillMap?) {
+private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?, content: Modifier) {
     val panel = target.panel
     when (panel) {
         Panel.Stations3d -> Stations3dSheet(model, content)
@@ -1828,7 +1780,7 @@ private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?,
         Panel.Time -> Unit // TravelTimeOverlay
         Panel.Results -> ResultsScreen(model, content)
         Panel.Details -> DetailScreen(model, follow, content)
-        Panel.FollowRide -> Guidance(model, follow, content, hillMap)
+        Panel.FollowRide -> Guidance(model, follow, content)
         is Panel.Info -> PlaceSheet(model, panel.place, content)
         is Panel.Board -> Board(model, panel, content)
         is Panel.TripInfo -> TripInfo(model, panel, content)

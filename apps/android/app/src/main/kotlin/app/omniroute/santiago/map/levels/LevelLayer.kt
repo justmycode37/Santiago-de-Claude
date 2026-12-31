@@ -1,32 +1,20 @@
 package app.omniroute.santiago.map.levels
 
-import android.animation.ValueAnimator
 import android.content.Context
-import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
-import app.omniroute.santiago.map.CityLayer
-import app.omniroute.santiago.map.LEVEL_PLAN
-import app.omniroute.santiago.map.LEVEL_SIGNS
+import app.omniroute.santiago.map.FLAT
 import app.omniroute.santiago.map.MapMarkers
 import app.omniroute.santiago.map.platformIndex
 import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.tracking.FollowState
 import kante.v1.Coord
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.maplibre.android.maps.Style
-import org.maplibre.android.style.layers.Property
-import org.maplibre.android.style.layers.PropertyFactory
-import org.maplibre.android.style.sources.GeoJsonSource
-import org.maplibre.geojson.MultiPolygon
-import org.maplibre.geojson.Point
-import org.maplibre.geojson.Polygon
+import org.json.JSONArray
 
 /** Immutable UI snapshot for the map edge level picker. Emitted only on discrete state transitions. */
 @Immutable
@@ -85,29 +73,23 @@ internal data class IndoorLevel(
 )
 
 /**
- * Map-side coordinator for station levels:
- * - Discovers nearby multi-level stations offline via [LevelPlaces] (zero server requests).
- * - Asks [LevelGuide] which floor a followed journey opens.
- * - Drives 3D open-pit rendering in [CityLayer] when tilted (and 2D GeoJSON floor plan in [LEVEL_PLAN] when flat or on
- *   low-RAM/API<29 devices), level signs in [LEVEL_SIGNS], generic platform-dot suppression inside the open station,
- *   MapLibre building extrusion cutout, and per-level vehicle filtering in [MapMarkers].
+ * The levels of the station the map is at, for the picker at its edge: which there are, which one a followed journey
+ * opens ([LevelGuide]) and which one a hand has chosen. The map leaves out what stands over the open one, and
+ * [MapMarkers] the vehicles of the others.
  */
 internal class LevelLayer(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val allowMeshes: Boolean,
     lowMemory: Boolean,
     private val onState: (LevelPickerState?) -> Unit,
     private val onCutChanged: () -> Unit,
 ) {
-    var city: CityLayer? = null
     var markers: MapMarkers? = null
 
     private val isLowMemory = lowMemory
     private val places = LevelPlaces(lowMemory)
     private val guide = LevelGuide()
 
-    private var style: Style? = null
     private var loadJob: Job? = null
     private var activeScene: LevelScene? = null
     private var activeFloor: LevelFloor? = null
@@ -117,8 +99,6 @@ internal class LevelLayer(
     private var lastTilt: Double = 0.0
     /** Whether the plan and the vehicles were last set for the open pit. */
     private var pitShown: Boolean = false
-    private var cutFloor: LevelFloor? = null
-    private var cutMask: MultiPolygon? = null
     private var coveredFloor: LevelFloor? = null
     private var covered: List<Coord> = emptyList()
     private var lastZoom: Double = 0.0
@@ -128,30 +108,20 @@ internal class LevelLayer(
     private var guidedFollow: FollowState? = null
     private var lastIndoor: IndoorLevel? = null
     private var guidedIndoor: IndoorLevel? = null
-    private var shapesJob: Job? = null
     private var lastHiddenRefs: Set<String> = emptySet()
-    private var planVisible: Boolean = false
-    private var planSourceJson: String = LevelPlanBuilder.EMPTY_COLLECTION
-    private var signZooms: Map<String, Pair<Double, Double?>> = emptyMap()
-    private var signsSourceJson: String = LevelPlanBuilder.EMPTY_COLLECTION
     private var lastPublishedState: LevelPickerState? = null
     private var released: Boolean = false
 
     val isExpanded: Boolean
         get() = expanded
 
-    val hasOpenLevel: Boolean
-        get() = activeScene != null && activeFloor != null
-
-    /** Polygon cutout for MapLibre's block extrusions (`santiago-buildings`) when a level pit is open. */
-    fun buildingCutMask(): MultiPolygon? {
-        val scene = activeScene ?: return null
-        val floor = activeFloor ?: return null
-        if (cutFloor !== floor) {
-            cutMask = cutMaskOf(scene, floor)
-            cutFloor = floor
+    /** The outlines of what one looks into, longitude and latitude. */
+    fun openGround(): List<JSONArray> {
+        val model = activeScene?.model ?: return emptyList()
+        val rings = activeFloor?.outline.orEmpty().filter { it.size >= 3 }
+        return rings.map { ring ->
+            JSONArray(ring.map { p -> model.toLatLng(p).let { (lat, lon) -> JSONArray().put(lon).put(lat) } })
         }
-        return cutMask
     }
 
     /** Squares of the ground, [COVER_M] metres long, where the open level has signs of its own instead of the map's. */
@@ -167,32 +137,6 @@ internal class LevelLayer(
             coveredFloor = floor
         }
         return covered
-    }
-
-    private fun cutMaskOf(scene: LevelScene, floor: LevelFloor): MultiPolygon? {
-        val rings = floor.outline
-        if (rings.isEmpty()) return null
-        val polys = ArrayList<Polygon>(rings.size)
-        for (ring in rings) {
-            if (ring.size < 3) continue
-            val pts = ArrayList<Point>(ring.size + 1)
-            for (p in ring) {
-                val (lat, lon) = scene.model.toLatLng(p)
-                pts.add(Point.fromLngLat(lon, lat))
-            }
-            pts.add(pts.first())
-            polys.add(Polygon.fromLngLats(listOf(pts)))
-        }
-        return if (polys.isEmpty()) null else MultiPolygon.fromPolygons(polys)
-    }
-
-    /** Re-binds the active style after a day/night/aerial swap. */
-    fun styleLoaded(loaded: Style?) {
-        style = loaded
-        planVisible = false
-        if (loaded == null) return
-        applyStyleSources(loaded)
-        applyPlanVisibility(loaded)
     }
 
     /** Called on camera idle (never per pan frame) to evaluate station proximity & hysteresis. */
@@ -239,7 +183,7 @@ internal class LevelLayer(
                     activeFloor = null
                     hereId = null
                     byHand = false
-                    syncAll(forceGeoJson = true)
+                    syncAll()
                     return@launch
                 }
                 var decision = guide.update(chosenScene, lastFollow, lastIndoor)
@@ -249,9 +193,9 @@ internal class LevelLayer(
                 hereId = decision.here
                 byHand = decision.byHand
                 activeFloor = decision.chosen?.let(chosenScene::floor)
-                syncAll(forceGeoJson = true)
+                syncAll()
             } else if (chosenScene != null && (langChanged || refsChanged)) {
-                syncAll(forceGeoJson = true)
+                syncAll()
             } else {
                 updateTiltMode(tilt)
             }
@@ -261,15 +205,10 @@ internal class LevelLayer(
     private suspend fun read(key: String, check: () -> Unit): LevelScene? {
         val loaded = StationCatalog.load(context.applicationContext, key)
         check()
-        return LevelScene.build(loaded.model, loaded.solid, isLowMemory, allowMeshes, check)
+        return LevelScene.build(loaded.model, loaded.solid, isLowMemory, check)
     }
 
-    /** The city layer can draw levels now, or no longer: the pit and the flat plan change places at once. */
-    fun drawingChanged() {
-        if (!released) updateTiltMode(lastTilt)
-    }
-
-    /** Fast tilt-only check during gestures/animations so 3D pit <-> 2D plan handoff stays seamless across 5°. */
+    /** Seen from the side an open level lies as deep as it is, and so do its vehicles; from above it is a plan. */
     fun onCameraMove(tilt: Double) {
         if (released || activeFloor == null) return
         updateTiltMode(tilt)
@@ -300,7 +239,7 @@ internal class LevelLayer(
         hereId = decision.here
         byHand = decision.byHand
         activeFloor = nextFloor
-        syncAll(forceGeoJson = true)
+        syncAll()
     }
 
     /** User chose a floor in the level picker (`null` = "From above"). */
@@ -310,12 +249,11 @@ internal class LevelLayer(
         val decision = guide.pickByHand(floorId)
         handPick = if (decision.byHand) HandPick(scene.key, floorId) else null
         val nextFloor = decision.chosen?.let(scene::floor)
-        val floorChanged = nextFloor?.id != activeFloor?.id
         hereId = decision.here
         byHand = decision.byHand
         activeFloor = nextFloor
         expanded = false
-        syncAll(forceGeoJson = floorChanged)
+        syncAll()
     }
 
     fun toggleExpanded() {
@@ -339,16 +277,13 @@ internal class LevelLayer(
         released = true
         loadJob?.cancel()
         loadJob = null
-        shapesJob?.cancel()
         activeScene = null
         activeFloor = null
         expanded = false
         guide.reset()
         places.stop()
         places.trim(keepKey = null)
-        city?.setActiveLevel(null)
         markers?.levelFilter = null
-        style = null
     }
 
     private fun clearActiveScene() {
@@ -361,88 +296,30 @@ internal class LevelLayer(
         byHand = false
         expanded = false
         guide.reset()
-        syncAll(forceGeoJson = true)
+        syncAll()
     }
-
-    private fun use3dPit(tilt: Double): Boolean =
-        allowMeshes && city?.drawsLevels == true && tilt > LevelGlScene.FLAT_TILT
 
     private fun updateTiltMode(tilt: Double) {
         lastTilt = tilt
-        val isPit = use3dPit(tilt)
-        if (isPit == pitShown) return
-        pitShown = isPit
-        style?.let(::applyPlanVisibility)
-        syncVehicleFilter()
+        if (tilt > FLAT != pitShown) syncVehicleFilter()
     }
 
-    private fun syncAll(forceGeoJson: Boolean) {
-        val scene = activeScene
-        val floor = activeFloor
-        pitShown = use3dPit(lastTilt)
-        val now = if (ValueAnimator.areAnimatorsEnabled()) SystemClock.uptimeMillis().coerceAtLeast(1L) else 0L
-        city?.setActiveLevel(if (scene != null && floor != null) ActiveLevel(scene, floor, now) else null)
+    private fun syncAll() {
         syncVehicleFilter()
-        if (forceGeoJson) {
-            shapesJob?.cancel()
-            planSourceJson = LevelPlanBuilder.EMPTY_COLLECTION
-            signsSourceJson = LevelPlanBuilder.EMPTY_COLLECTION
-            style?.let { loaded ->
-                applyStyleSources(loaded)
-                applyPlanVisibility(loaded)
-            }
-            if (scene != null && floor != null) loadShapes(scene, floor)
-        }
         onCutChanged()
         emitUiState()
-    }
-
-    /** The signs of a large station are many: they are written off the main thread. */
-    private fun loadShapes(scene: LevelScene, floor: LevelFloor) {
-        val language = lastLanguage
-        val hidden = lastHiddenRefs
-        shapesJob = scope.launch {
-            val signs =
-                withContext(Dispatchers.Default) { LevelPlanBuilder.signsGeoJson(scene, floor, language, hidden) }
-            if (released || activeFloor !== floor) return@launch
-            planSourceJson = floor.plan
-            signsSourceJson = signs
-            signZooms = LevelPlanBuilder.zooms(floor.signs)
-            style?.let(::applyStyleSources)
-        }
     }
 
     private fun syncVehicleFilter() {
         val scene = activeScene
         val floor = activeFloor
+        pitShown = lastTilt > FLAT
         markers?.levelFilter =
             if (scene != null && floor != null) {
-                ActiveLevelFilter(scene, floor, tilted = use3dPit(lastTilt))
+                ActiveLevelFilter(scene, floor, tilted = pitShown)
             } else {
                 null
             }
-    }
-
-    private fun applyStyleSources(loaded: Style) {
-        loaded.getSourceAs<GeoJsonSource>(LEVEL_PLAN)?.setGeoJson(planSourceJson)
-        loaded.getSourceAs<GeoJsonSource>(LEVEL_SIGNS)?.setGeoJson(signsSourceJson)
-        for ((kind, zooms) in signZooms) {
-            for (part in SIGN_PARTS) {
-                val layer = loaded.getLayer("level-sign-$kind$part") ?: continue
-                layer.minZoom = zooms.first.toFloat()
-                zooms.second?.let { layer.maxZoom = it.toFloat() }
-            }
-        }
-    }
-
-    private fun applyPlanVisibility(loaded: Style) {
-        val show2d = activeScene != null && activeFloor != null && !use3dPit(lastTilt)
-        if (show2d == planVisible && loaded.getLayer(PLAN_LAYERS[0]) != null) return
-        planVisible = show2d
-        val vis = PropertyFactory.visibility(if (show2d) Property.VISIBLE else Property.NONE)
-        for (id in PLAN_LAYERS) {
-            loaded.getLayer(id)?.setProperties(vis)
-        }
     }
 
     val openStations: Set<String>
@@ -487,22 +364,5 @@ internal class LevelLayer(
         /** Outlives the layer: a change between day and night builds the whole screen anew. */
         private var handPick: HandPick? = null
 
-        val SIGN_TAP_LAYERS = arrayOf("level-sign-platform-bg", "level-sign-platform-solo-bg", "level-sign-island-bg")
-
-        /** A sign is one layer of the map, or two: what is behind its text, and that. */
-        private val SIGN_PARTS = arrayOf("", "-bg", "-text")
-        private val PLAN_LAYERS =
-            arrayOf(
-                "level-plan-pit",
-                "level-plan-ground",
-                "level-plan-floor",
-                "level-plan-platform",
-                "level-plan-room",
-                "level-plan-lift",
-                "level-plan-track",
-                "level-plan-stairs",
-                "level-plan-escalator",
-                "level-plan-wall",
-            )
     }
 }

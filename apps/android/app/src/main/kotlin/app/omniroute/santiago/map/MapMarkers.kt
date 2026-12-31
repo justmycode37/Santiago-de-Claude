@@ -42,8 +42,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import org.maplibre.android.camera.CameraPosition
-import org.maplibre.android.maps.MapLibreMap
 
 private const val PAN_RESELECT_COALESCE_MS = 80L
 /** From so many vehicles on the shared fleet leaves the farthest out: a pan this far may want others of them. */
@@ -68,125 +66,6 @@ private const val TILTED_REACH = 2.5
 /** In battery saver vehicles move ten times a second at most. */
 private const val SAVER_STEP_MS = 100L
 
-/**
- * Zero-allocation cache of MapLibre's visible geographic bounds for a stationary camera and viewport. Invalidates
- * automatically whenever target, zoom, bearing, tilt, camera padding, or view size changes, or explicitly on camera
- * move / resize / insets / style / detach events.
- */
-internal class VisibleBoundsCache {
-    private var valid = false
-    private var lat = Double.NaN
-    private var lon = Double.NaN
-    private var zoom = Double.NaN
-    private var bearing = Double.NaN
-    private var tilt = Double.NaN
-    private var hasPadding = false
-    private var pad0 = 0.0
-    private var pad1 = 0.0
-    private var pad2 = 0.0
-    private var pad3 = 0.0
-    private var width = 0
-    private var height = 0
-    private var cached: BBox? = null
-
-    internal val hasCached: Boolean
-        get() = valid
-
-    fun invalidate() {
-        valid = false
-        cached = null
-    }
-
-    private fun matches(
-        lat: Double,
-        lon: Double,
-        zoom: Double,
-        bearing: Double,
-        tilt: Double,
-        padding: DoubleArray?,
-        width: Int,
-        height: Int,
-    ): Boolean {
-        if (!valid || this.width != width || this.height != height) return false
-        if (this.lat != lat || this.lon != lon || this.zoom != zoom || this.bearing != bearing || this.tilt != tilt)
-            return false
-        val padded = padding != null && padding.size >= 4
-        if (hasPadding != padded) return false
-        if (!padded) return true
-        return pad0 == padding[0] && pad1 == padding[1] && pad2 == padding[2] && pad3 == padding[3]
-    }
-
-    fun get(
-        lat: Double,
-        lon: Double,
-        zoom: Double,
-        bearing: Double,
-        tilt: Double,
-        padding: DoubleArray?,
-        width: Int,
-        height: Int,
-    ): BBox? {
-        if (width <= 0 || height <= 0) {
-            invalidate()
-            return null
-        }
-        return if (matches(lat, lon, zoom, bearing, tilt, padding, width, height)) cached else null
-    }
-
-    fun prime(
-        lat: Double,
-        lon: Double,
-        zoom: Double,
-        bearing: Double,
-        tilt: Double,
-        padding: DoubleArray?,
-        width: Int,
-        height: Int,
-        box: BBox?,
-    ) {
-        val padded = padding != null && padding.size >= 4
-        if (
-            box == null ||
-                width <= 0 ||
-                height <= 0 ||
-                !lat.isFinite() ||
-                !lon.isFinite() ||
-                !zoom.isFinite() ||
-                !bearing.isFinite() ||
-                !tilt.isFinite() ||
-                (padded &&
-                    (!padding[0].isFinite() ||
-                        !padding[1].isFinite() ||
-                        !padding[2].isFinite() ||
-                        !padding[3].isFinite()))
-        ) {
-            invalidate()
-            return
-        }
-        this.lat = lat
-        this.lon = lon
-        this.zoom = zoom
-        this.bearing = bearing
-        this.tilt = tilt
-        hasPadding = padded
-        if (padded) {
-            pad0 = padding[0]
-            pad1 = padding[1]
-            pad2 = padding[2]
-            pad3 = padding[3]
-        } else {
-            pad0 = 0.0
-            pad1 = 0.0
-            pad2 = 0.0
-            pad3 = 0.0
-        }
-        this.width = width
-        this.height = height
-        cached = box
-        valid = true
-    }
-}
-
 /** Adapts the local feed, platform and terrain samples, accessibility and display timing to the Rust map. */
 internal class MapMarkers(
     context: Context,
@@ -202,26 +81,8 @@ internal class MapMarkers(
     /** Brings the roads that buses are laid on. */
     roads: MapRoads? = null,
 ) : View(context) {
-    var map: MapLibreMap? = null
-        set(value) {
-            if (field === value) return
-            val detachedMap = field != null && value == null
-            field = value
-            visibleBoundsCache.invalidate()
-            if (detachedMap) {
-                release()
-            } else if (value != null) {
-                released = false
-                vehicleDirty = true
-                followDirty = true
-                val frame = data
-                val target = value.cameraPosition.target
-                if (frame != null && target != null) {
-                    checkPanReselect(frame, target.latitude, target.longitude)
-                }
-                if (running) stepAndPushNow(forceVehicles = true, forceFollow = true)
-            }
-        }
+    /** The map as it was drawn last; none before the first time. */
+    private var now: MapNow? = null
 
     var levelFilter: ActiveLevelFilter? = null
         set(value) {
@@ -272,7 +133,6 @@ internal class MapMarkers(
     private var lastSelectLat = Double.NaN
     private var lastSelectLon = Double.NaN
     private var load: Job? = null
-    private val visibleBoundsCache = VisibleBoundsCache()
     private var currentHeading: Float? = null
     private var vehicleDirty = true
     private var followDirty = true
@@ -280,7 +140,7 @@ internal class MapMarkers(
     private var nextVehicleStepAtMs = Long.MIN_VALUE
     /** Between the camera's coming to rest and its next move: until then nothing outside the screen can be seen. */
     internal var cameraRests = false
-    private var openBoundsOf: BBox? = null
+    private var openBoundsOf: MapNow? = null
     private var openBoundsSheet = 0f
     private var openBounds: BBox? = null
     private var lastEffectiveReducedMotion: Boolean? = null
@@ -306,14 +166,8 @@ internal class MapMarkers(
     internal var followStepsForTest: Int = 0
         private set
 
-    internal var visibleBoundsComputesForTest: Int = 0
-        private set
-
     internal var skippedVehiclePublishesForTest: Int = 0
         private set
-
-    internal val hasCachedVisibleBoundsForTest: Boolean
-        get() = visibleBoundsCache.hasCached
 
     private val panReselectRunnable = Runnable {
         panReselectPosted = false
@@ -342,20 +196,9 @@ internal class MapMarkers(
     private val locationOnScreen = IntArray(2)
     private val accessibilityProvider by lazy(LazyThreadSafetyMode.NONE) { FollowAccessibilityProvider() }
 
-    fun styleChanged() {
-        visibleBoundsCache.invalidate()
-        vehicleDirty = true
-        followDirty = true
-        if (data?.covered == true) {
-            cancelPendingTick()
-        } else {
-            stepAndPushNow(forceVehicles = true, forceFollow = true)
-        }
-    }
-
-    /** The camera moved: invalidate cached visible bounds and, where this View draws markers itself, follow. */
-    fun onCameraMove() {
-        visibleBoundsCache.invalidate()
+    /** The camera moved. */
+    fun onCameraMove(now: MapNow) {
+        this.now = now
         if (cameraRests) {
             // What moved unseen outside the screen takes its place now, before the camera gets there.
             cameraRests = false
@@ -366,7 +209,6 @@ internal class MapMarkers(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        visibleBoundsCache.invalidate()
         vehicleDirty = true
         if (!released && running && w > 0 && h > 0 && data != null) {
             stepAndPushNow(forceVehicles = true, forceFollow = false)
@@ -374,30 +216,11 @@ internal class MapMarkers(
     }
 
     /** Once the camera settles: reselect the fleet for a far pan and refresh the visible vehicles. */
-    fun onCameraIdle(controller: MapLibreMap, visibleBounds: BBox? = null) {
+    fun onCameraIdle(now: MapNow) {
         if (released) return
+        this.now = now
         cameraRests = true
-        val position = controller.cameraPosition
-        val target = position.target
-        if (visibleBounds != null && target != null && width > 0 && height > 0) {
-            visibleBoundsCache.prime(
-                lat = target.latitude,
-                lon = target.longitude,
-                zoom = position.zoom,
-                bearing = position.bearing,
-                tilt = position.tilt,
-                padding = position.padding,
-                width = width,
-                height = height,
-                box = visibleBounds,
-            )
-        } else {
-            visibleBoundsCache.invalidate()
-        }
-        val frame = data ?: return
-        if (target != null) {
-            checkPanReselect(frame, target.latitude, target.longitude)
-        }
+        data?.let { checkPanReselect(it, now.centre.lat, now.centre.lon) } ?: return
         vehicleDirty = true
         followDirty = true
         if (running) stepAndPushNow(forceVehicles = true, forceFollow = true)
@@ -466,10 +289,7 @@ internal class MapMarkers(
         viewportCenterOverride?.let { (lat, lon) ->
             if (lat.isFinite() && lon.isFinite()) return lat to lon
         }
-        val target = map?.cameraPosition?.target
-        if (target != null && target.latitude.isFinite() && target.longitude.isFinite()) {
-            return target.latitude to target.longitude
-        }
+        now?.let { return it.centre.lat to it.centre.lon }
         val fallback =
             frame.camera?.target?.takeIf { it.usable() }
                 ?: frame.overlay?.focus?.vehicle?.location
@@ -632,9 +452,6 @@ internal class MapMarkers(
         data = frame
         currentHeading = frame.heading
         val nowMs = clockMs()
-        if (old != null && (old.topInset != frame.topInset || old.bottomInset != frame.bottomInset)) {
-            visibleBoundsCache.invalidate()
-        }
         val nextScope = scopeOf(frame)
         val scopeChanged = old == null || scopeOf(old) != nextScope
         val vehiclesChanged =
@@ -776,73 +593,25 @@ internal class MapMarkers(
         }
     }
 
-    private fun resolveVisibleBounds(controller: MapLibreMap, position: CameraPosition?): BBox? {
-        val target = position?.target
-        if (target == null || width <= 0 || height <= 0) {
-            visibleBoundsCache.invalidate()
-            return null
-        }
-        val lat = target.latitude
-        val lon = target.longitude
-        val zoom = position.zoom
-        val bearing = position.bearing
-        val tilt = position.tilt
-        val padding = position.padding
-        visibleBoundsCache.get(lat, lon, zoom, bearing, tilt, padding, width, height)?.let {
-            return it
-        }
-        visibleBoundsComputesForTest++
-        val box = runCatching { controller.projection.visibleRegion.latLngBounds.asBBox() }.getOrNull()
-        visibleBoundsCache.prime(lat, lon, zoom, bearing, tilt, padding, width, height, box)
-        return box
-    }
-
-    /** The part of [visible] above a sheet of [sheetDp] at the foot of the map, while the camera rests. */
-    private fun resolveOpenBounds(controller: MapLibreMap, visible: BBox?, sheetDp: Float): BBox? {
+    /** What is seen of the ground above a sheet of [sheetDp] at the foot of the map, while the camera rests. */
+    private fun openBounds(now: MapNow, sheetDp: Float): BBox {
         val foot = height - (sheetDp - SHEET_CORNER_DP) * dp
-        if (visible == null || !cameraRests || sheetDp <= 0f || foot >= height || foot <= 0f) return visible
-        if (visible === openBoundsOf && sheetDp == openBoundsSheet) return openBounds
-        val box =
-            runCatching {
-                val corners =
-                    arrayOf(
-                            PointF(0f, 0f),
-                            PointF(width.toFloat(), 0f),
-                            PointF(0f, foot),
-                            PointF(width.toFloat(), foot),
-                        )
-                        .map(controller.projection::fromScreenLocation)
-                BBox.newBuilder()
-                    .setSouthWest(coord(corners.minOf { it.latitude }, corners.minOf { it.longitude }))
-                    .setNorthEast(coord(corners.maxOf { it.latitude }, corners.maxOf { it.longitude }))
-                    .build()
+        if (!cameraRests || sheetDp <= 0f || foot >= height || foot <= 0f) return now.box
+        openBounds?.takeIf { now === openBoundsOf && sheetDp == openBoundsSheet }?.let { return it }
+        val corners =
+            listOf(0f to 0f, width.toFloat() to 0f, 0f to foot, width.toFloat() to foot).mapNotNull { (x, y) ->
+                now.place(x, y)
             }
-                .getOrNull() ?: visible
-        openBoundsOf = visible
+        val box =
+            if (corners.size < 4) now.box
+            else
+                BBox.newBuilder()
+                    .setSouthWest(coord(corners.minOf { it.lat }, corners.minOf { it.lon }))
+                    .setNorthEast(coord(corners.maxOf { it.lat }, corners.maxOf { it.lon }))
+                    .build()
+        openBoundsOf = now
         openBoundsSheet = sheetDp
         openBounds = box
-        return box
-    }
-
-    internal fun resolveVisibleBoundsForTest(
-        lat: Double,
-        lon: Double,
-        zoom: Double,
-        bearing: Double = 0.0,
-        tilt: Double = 0.0,
-        padding: DoubleArray? = null,
-        compute: () -> BBox?,
-    ): BBox? {
-        if (width <= 0 || height <= 0) {
-            visibleBoundsCache.invalidate()
-            return null
-        }
-        visibleBoundsCache.get(lat, lon, zoom, bearing, tilt, padding, width, height)?.let {
-            return it
-        }
-        visibleBoundsComputesForTest++
-        val box = compute()
-        visibleBoundsCache.prime(lat, lon, zoom, bearing, tilt, padding, width, height, box)
         return box
     }
 
@@ -880,23 +649,19 @@ internal class MapMarkers(
 
         if (runVehicles) {
             val engineNow = engineClockS()
-            val controller = map
-            val position = controller?.cameraPosition
-            val zoom = position?.zoom ?: lastZoom
-            val tilt = position?.tilt ?: lastTilt
-            val lat = position?.target?.latitude ?: 47.0
+            val seen = now?.takeIf { width > 0 && height > 0 }
+            val zoom = seen?.zoom ?: lastZoom
+            val tilt = seen?.pitch ?: lastTilt
+            val lat = seen?.centre?.lat ?: 47.0
             val scale = dp * 2.0.pow(zoom) / 78271.51696
             val pxPerMetre = (scale / cos(Math.toRadians(lat)).coerceAtLeast(0.1)).toFloat()
-            val visibleBounds = if (controller != null) resolveVisibleBounds(controller, position) else null
             lastZoom = zoom
             lastTilt = tilt
 
             stepAndPublishVehicles(
                 frame = frame,
-                visibleBounds = visibleBounds,
-                openBounds =
-                    if (controller != null) resolveOpenBounds(controller, visibleBounds, frame.sheetHeight.value)
-                    else visibleBounds,
+                visibleBounds = seen?.box,
+                openBounds = seen?.let { openBounds(it, frame.sheetHeight.value) },
                 zoom = zoom,
                 pxPerMetre = pxPerMetre,
                 nowMs = nowMs,
@@ -958,7 +723,7 @@ internal class MapMarkers(
                     edgeMarginM = edgeMarginM(zoom, pxPerMetre),
                     open = openBounds,
                     levels = levelFilter,
-                    at = map?.cameraPosition?.target?.let { coord(it.latitude, it.longitude) },
+                    at = now?.centre,
                     tilted = lastTilt > 0.0,
                 ),
             )
@@ -1078,20 +843,12 @@ internal class MapMarkers(
         }
     }
 
-    fun trimMeshes() {
-        published = null
-        vehicleDirty = true
-        followDirty = true
-        if (running) stepAndPushNow(forceVehicles = true, forceFollow = true)
-    }
-
     internal fun release() {
         released = true
         ownOnMap.stop()
         cancelPendingTick()
         clearFleet()
         lastScope = OFF
-        visibleBoundsCache.invalidate()
         currentHeading = null
         vehicleDirty = true
         followDirty = true

@@ -7,7 +7,6 @@ import app.omniroute.santiago.kante.MapFilesWire.Outcome
 import app.omniroute.santiago.kante.MapFilesWire.Shelf
 import app.omniroute.santiago.network.SharedHttp
 import app.omniroute.santiago.system.hasLocation
-import app.omniroute.santiago.terrain.TerrainNet
 import java.io.File
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -337,7 +336,8 @@ internal class MapFiles(
                             MapFiles(
                                     root = File(app.noBackupFilesDir, "map-files"),
                                     isLocated = app::hasLocation,
-                                    others = { TerrainNet.forget(app.cacheDir) },
+                                    // (what the 3D terrain of earlier versions kept)
+                                    others = { File(app.cacheDir, "terrain-tiles").deleteRecursively() },
                                 )
                                 .also { instance = it }
                         }

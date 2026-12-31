@@ -1,11 +1,9 @@
 package app.omniroute.santiago.map.levels
 
 import android.content.Context
-import app.omniroute.santiago.kante.Scene.floats
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.Platforms
-import app.omniroute.santiago.map.StationFrame
 import app.omniroute.santiago.map.usable
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationCatalog
@@ -38,42 +36,25 @@ internal class LevelFloor(
     /** "−1", the number on its signs. */
     val tag: String,
     val name: LevelName,
-    /** The ground between its corridors, and how high that goes on beside the floor. */
-    val soil: Double,
-    val top: Double,
-    /** Its indices in [LevelScene.mesh]: the first, and how many. */
-    val solid: IntRange,
-    val glass: IntRange,
     /** What one looks into. */
     val field: LevelField,
-    /** A cell each of [field], where its ground has none, and how far the next wall is: 4 bytes for a texture. */
-    val masks: ByteArray,
-    /** The floors its stairs lead down to, by their places in the scene, from the lowest on. */
-    val under: List<Int>,
-    /** The cut round it; null: it is on or over the street, or nothing of the levels is drawn. */
-    val rim: LevelMesh?,
     val signs: List<LevelSign>,
     /** The middles of squares, [LevelLayer.COVER_M] long, that lie in the outline. */
     val cover: List<XY>,
     /** The outer lines of what one looks into. */
     val outline: List<List<XY>>,
-    /** GeoJSON of the floor as a plan. */
-    val plan: String,
 ) {
     val underground: Boolean
         get() = id < 0.0
 }
 
-/** A station whose levels can be looked at, ready to be drawn. Made once, on the phone, from its files. */
+/** A station whose levels can be looked at. Made once, on the phone, from its files. */
 internal class LevelScene(
     val key: String,
     val name: String,
     val model: Station3D.Model,
-    val frame: StationFrame,
     /** The lowest first. */
     val floors: List<LevelFloor>,
-    /** All floors' triangles; null: this phone shows the flat plan. */
-    val mesh: LevelMesh?,
     val sight: LevelSight,
     /** Where which platform is, and what else stops there, as the rules want it back. */
     private val standing: String,
@@ -144,14 +125,13 @@ internal class LevelScene(
             }
 
         /**
-         * Null: a station without levels to choose from. [meshes]: not for phones that show the flat plan only. [check]
+         * Null: a station without levels to choose from. [check]
          * is asked between the floors: it throws when nobody waits for the scene any more.
          */
         fun build(
             model: Station3D.Model,
             solid: StationSolid,
             lowMemory: Boolean = false,
-            meshes: Boolean = true,
             check: () -> Unit = {},
         ): LevelScene? {
             val question =
@@ -167,9 +147,7 @@ internal class LevelScene(
             fun skip(bytes: Int) = data.position(data.position() + bytes)
             val vertices = head.getInt("vertices")
             val indices = head.getInt("indices")
-            val mesh =
-                if (meshes) LevelMesh.read(data, vertices, indices) else null.also { skip(vertices + 4 * indices) }
-            val ringed = data.floats(4 * head.getInt("ringed"))
+            skip(vertices + 4 * indices + 16 * head.getInt("ringed"))
             skip(4 * (2 * LAND_PLACES * head.getInt("ringed") + 3 * (head.getInt("tracks") + head.getInt("doors"))))
             val masks = ByteArray(head.getInt("masks")).also(data::get)
 
@@ -181,15 +159,10 @@ internal class LevelScene(
             fun mask(n: Int) = masks.copyOfRange(n * nx * ny, (n + 1) * nx * ny)
 
             val signs = head.getJSONArray("signs").objects().groupBy({ it.getInt("floor") }, ::signOf)
-            var ring = 0
             val floors =
                 head.getJSONArray("floors").objects().mapIndexed { n, f ->
                     check()
                     val id = f.getDouble("id")
-                    val top = f.getDouble("top")
-                    val sizes = f.getJSONArray("rings").let { r -> IntArray(r.length(), r::getInt) }
-                    val rings = LevelRings(sizes, ringed.copyOfRange(4 * ring, 4 * (ring + sizes.sum())))
-                    ring += sizes.sum()
                     val field = LevelField(low.x - cell / 2, low.y - cell / 2, cell, nx, ny, mask(f.getInt("field")))
                     val plan = f.getJSONObject("plan")
                     val name = f.getJSONObject("name")
@@ -198,23 +171,13 @@ internal class LevelScene(
                         z = f.getDouble("z"),
                         tag = f.getString("tag"),
                         name = LevelName(name.getString("kind"), name.getString("text")),
-                        soil = f.getDouble("soil"),
-                        top = top,
-                        solid = f.getJSONArray("solid").range(),
-                        glass = f.getJSONArray("glass").range(),
                         field = field,
-                        masks =
-                            if (!meshes) ByteArray(0)
-                            else together(field.bytes, mask(f.getInt("room")), mask(f.getInt("near"))),
-                        under = f.getJSONArray("under").let { u -> List(u.length(), u::getInt) },
-                        rim = if (meshes && id < 0) levelRim(id, top, rings) else null,
                         signs = signs[n].orEmpty(),
                         cover = f.getJSONArray("cover").lists().map { it.xy() },
                         outline =
                             plan.getJSONArray("ground").lists().map { all ->
                                 all.getJSONArray(0).lists().map { it.xy() }
                             },
-                        plan = LevelPlanBuilder.planGeoJson(plan, id < 0, model),
                     )
                 }
             check()
@@ -222,9 +185,7 @@ internal class LevelScene(
                 key = model.key,
                 name = model.name.ifBlank { solid.name },
                 model = model,
-                frame = StationFrame(model.origin.x, model.origin.y),
                 floors = floors,
-                mesh = mesh,
                 sight = LevelSight(head.getString("sight"), floors.map { it.field.bytes }),
                 standing = head.getString("standing"),
             )
@@ -240,18 +201,6 @@ internal class LevelScene(
                 toZoom = if (s.has("to")) s.getDouble("to") else null,
             )
 
-        private fun JSONArray.range() = getInt(0).let { it until it + getInt(1) }
-
-        /** Three pictures as one of four bytes a cell. */
-        private fun together(a: ByteArray, b: ByteArray, c: ByteArray): ByteArray {
-            val out = ByteArray(4 * a.size)
-            for (i in a.indices) {
-                out[4 * i] = a[i]
-                out[4 * i + 1] = b[i]
-                out[4 * i + 2] = c[i]
-            }
-            return out
-        }
     }
 }
 
@@ -411,3 +360,12 @@ internal class LevelPlaces(private val lowMemory: Boolean = false) {
         private const val CANDIDATE_RADIUS_M = 450.0
     }
 }
+
+/** At each point of a ring its cut asks for the land at so many places. */
+private const val LAND_PLACES = 3
+
+internal fun JSONArray.xy() = XY(getDouble(0), getDouble(1))
+
+internal fun JSONArray.objects() = List(length()) { getJSONObject(it) }
+
+internal fun JSONArray.lists() = List(length()) { getJSONArray(it) }

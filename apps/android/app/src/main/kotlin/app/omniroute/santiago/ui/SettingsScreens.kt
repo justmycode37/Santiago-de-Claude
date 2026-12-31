@@ -822,7 +822,7 @@ internal fun SettingsScreen(
                                         iconPath = WebIcons.Terrain,
                                         iconColor = colors.sun,
                                         glyphStyle = SettingsGlyphStyle.Tinted,
-                                        onClick = { model.openTerrain() },
+                                        onClick = { model.tiltMap() },
                                     )
                                 }
                             }

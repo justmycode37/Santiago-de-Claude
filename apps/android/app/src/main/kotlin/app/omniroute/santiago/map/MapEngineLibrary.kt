@@ -13,21 +13,11 @@ internal object MapEngineLibrary {
         check(EngineLibrary.isThere) { "the map needs the app's library" }
     }
 
-    external fun open(
-        surface: Surface?,
-        width: Double,
-        height: Double,
-        ratio: Double,
-        style: String,
-        view: DoubleArray,
-    ): Long
+    external fun open(ratio: Double, style: String, view: DoubleArray): Long
 
     external fun close(map: Long)
 
     external fun showOn(map: Long, surface: Surface?): Boolean
-
-    /** The signs on a surface of their own, which is clear where there are none; null: with the ground. */
-    external fun showAbove(map: Long, surface: Surface?): Boolean
 
     external fun resize(map: Long, width: Double, height: Double, ratio: Double)
 
@@ -41,9 +31,6 @@ internal object MapEngineLibrary {
 
     /** The map keeps what its last picture needs, and gives back the rest. */
     external fun trim(map: Long)
-
-    /** After [frame]: not only the signs look unlike those of the frame before. */
-    external fun groundChanged(map: Long): Boolean
 
     external fun ask(map: Long, what: IntArray): String?
 

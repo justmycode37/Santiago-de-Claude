@@ -72,19 +72,13 @@ internal const val ASSETS = "asset:/"
  * it gets what only Android has: surfaces, fingers, files from the network, and the time of the next frame. It draws on
  * a thread of its own, so that neither waits for the other: the app's work for the map, and the map for the app's.
  *
- * It is in no window itself. The app's map has it draw into [EnginePictures]; a [SurfaceView][android.view.SurfaceView]
- * would do as well ([show], [hide]).
+ * It is in no window itself: it draws on the surface that its host hands to it ([show], [hide]).
  */
 class MapEngineView(
     private val context: Context,
     private var style: String,
     look: MapEngineLook,
     private val events: MapEngineEvents,
-    /**
-     * A picture is on its way to the surfaces, right after what [events] hears of it. The next one is drawn once it was
-     * [taken]. `ground`: not only the signs over it are new. Null: nobody takes them, and each frame follows the last.
-     */
-    private val onPicture: ((ground: Boolean) -> Unit)? = null,
 ) {
     private val density = context.resources.displayMetrics.density.toDouble()
     private val thread = HandlerThread("map").apply { start() }
@@ -103,14 +97,7 @@ class MapEngineView(
     private var isDue = false
     private var visible = false
     private var active = true
-    /** What it draws on: the ground, and the signs where they have a surface of their own. */
-    private var lower: Surface? = null
-    private var upper: Surface? = null
-    /** Nothing of the ground was drawn on these surfaces yet. */
-    private var fresh = true
-    /** The last picture was not [taken] yet, and whether a frame was wanted since. */
-    private var waits = false
-    private var wanted = false
+    private var on: Surface? = null
     private val questions = HashMap<String, (String?) -> Unit>()
     private val calls = HashMap<Int, Call>()
     private val what = IntArray(2)
@@ -127,7 +114,7 @@ class MapEngineView(
     init {
         // (it has no surface yet, and keeps what it is told until then)
         draws.post {
-            if (EngineLibrary.isThere) map = MapEngineLibrary.open(null, 1.0, 1.0, density, this.style, look.numbers())
+            if (EngineLibrary.isThere) map = MapEngineLibrary.open(density, this.style, look.numbers())
             if (map == 0L) main.post { if (!closed) events.onState(MapState.FAILED, "the app's library is not there") }
         }
         tellCalm()
@@ -142,55 +129,38 @@ class MapEngineView(
         tell { MapEngineLibrary.calm(map, isCalm) }
     }
 
-    // ---- The surfaces ----
+    // ---- The surface ----
 
-    /**
-     * Draws on [ground] from now on, and the signs on [signs], or with the ground without one. The same surfaces again:
-     * they have another size (in pixels). [then], on the map's thread: those before are not used any more.
-     */
-    fun show(ground: Surface, signs: Surface?, width: Int, height: Int, then: () -> Unit = {}) {
-        val isPosted = draws.post {
-            val isOther = lower !== ground || upper !== signs
+    /** Draws on [surface] from now on. The same one again: it has another size (in pixels). */
+    fun show(surface: Surface, width: Int, height: Int) {
+        draws.post {
             visible = true
-            lower = ground
-            upper = signs
             if (map != 0L) {
                 MapEngineLibrary.resize(map, width / density, height / density, density)
-                if (isOther) {
-                    // (that of the signs first: a map that begins with the other has both at once)
-                    MapEngineLibrary.showAbove(map, signs)
-                    MapEngineLibrary.showOn(map, ground)
-                }
+                if (on !== surface) MapEngineLibrary.showOn(map, surface)
             }
-            if (isOther) {
-                fresh = true
-                waits = false
-            }
-            then()
+            on = surface
             questions.forEach { (channel, answer) -> ask(channel, answer) }
             questions.clear()
             wake()
         }
-        if (!isPosted) then()
     }
 
-    /** The surfaces go away: nothing uses them any more when this returns. */
+    /** The surface goes away: nothing uses it any more when this returns. */
     fun hide() = wait {
         visible = false
-        if (map != 0L) {
-            MapEngineLibrary.showAbove(map, null)
-            MapEngineLibrary.showOn(map, null)
-        }
-        lower = null
-        upper = null
+        if (map != 0L) MapEngineLibrary.showOn(map, null)
+        on = null
     }
 
-    /** The host has the last picture: the next one may come. Any thread. */
-    fun taken() {
-        draws.post {
-            waits = false
-            if (wanted) wake()
+    /** Draws at once. [then], on the map's thread: it is done, or cannot be. */
+    fun draw(then: Runnable) {
+        val isPosted = draws.post {
+            Choreographer.getInstance().removeFrameCallback(onFrame)
+            frame(System.nanoTime() / 1e9)
+            then.run()
         }
+        if (!isPosted) then.run()
     }
 
     private fun wait(work: () -> Unit) {
@@ -205,8 +175,8 @@ class MapEngineView(
         if (isPosted) done.await()
     }
 
-    /** Ends it. [then], on the map's thread: its surfaces are not used any more. */
-    fun close(then: () -> Unit = {}) {
+    /** Ends it. */
+    fun close() {
         closed = true
         context.contentResolver.unregisterContentObserver(calmChanged)
         draws.post {
@@ -216,7 +186,6 @@ class MapEngineView(
             calls.clear()
             if (map != 0L) MapEngineLibrary.close(map)
             map = 0L
-            then()
         }
         thread.quitSafely()
     }
@@ -225,8 +194,6 @@ class MapEngineView(
 
     private fun wake() {
         if (isDue || map == 0L || !visible || !active) return
-        wanted = waits
-        if (waits) return
         isDue = true
         Choreographer.getInstance().postFrameCallback(onFrame)
     }
@@ -234,10 +201,6 @@ class MapEngineView(
     private fun frame(at: Double) {
         isDue = false
         if (map == 0L || !visible || !active) return
-        if (waits) {
-            wanted = true
-            return
-        }
         val goesOn = MapEngineLibrary.frame(map, at)
         fetch()
         val happened = events()
@@ -250,13 +213,6 @@ class MapEngineView(
             val error = if (seen.state == MapState.FAILED) MapEngineLibrary.error(map) else null
             main.post { if (!closed) say(seen, before?.state, error, happened) }
         }
-        if (seen.state in DRAWN)
-            onPicture?.let { told ->
-                val ground = MapEngineLibrary.groundChanged(map) || fresh
-                fresh = false
-                waits = true
-                main.post { told(ground) }
-            }
         draws.removeCallbacks(alarm)
         if (goesOn) wake()
         // (nothing moves, but a file is to be asked for again, or the camera goes back to what it follows)
@@ -426,7 +382,7 @@ class MapEngineView(
      * counts.
      */
     fun read(channel: String, answer: (String?) -> Unit) {
-        draws.post { if (lower == null) questions[channel] = answer else ask(channel, answer) }
+        draws.post { if (on == null) questions[channel] = answer else ask(channel, answer) }
     }
 
     private fun ask(channel: String, answer: (String?) -> Unit) {
@@ -512,7 +468,5 @@ class MapEngineView(
         const val NOTHING = 204
         const val TOO_MANY = 429
         const val SERVER_FAILS = 500
-        /** There is a picture of the frame. */
-        val DRAWN = setOf(MapState.DRAWS, MapState.WHOLE, MapState.HELD_UP)
     }
 }

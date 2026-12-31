@@ -352,7 +352,6 @@ private fun DemoMap(frame: DemoFrame, dark: Boolean, topInset: Dp, onReady: () -
         buildings = true,
         showAttribution = false,
         stations3d = false,
-        relief = false,
     )
 }
 

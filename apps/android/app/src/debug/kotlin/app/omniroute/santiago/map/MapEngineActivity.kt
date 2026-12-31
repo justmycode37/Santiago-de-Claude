@@ -16,8 +16,7 @@ class MapEngineActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val name = intent.getStringExtra("style") ?: "light"
-        val style = assets.open("ground-$name.json").bufferedReader().use { it.readText() }
+        val style = intent.getStringExtra("style") ?: "light"
         fun number(key: String, or: Float) = intent.getFloatExtra(key, or).toDouble()
         val look = MapEngineLook(number("lon", 7.4474f), number("lat", 46.948f), number("zoom", 14f))
         val engine =
@@ -59,7 +58,7 @@ class MapEngineSurface(activity: Activity, private val engine: MapEngineView) :
     override fun surfaceCreated(holder: SurfaceHolder) = Unit
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
-        engine.show(holder.surface, null, width, height)
+        engine.show(holder.surface, width, height)
 
     override fun surfaceDestroyed(holder: SurfaceHolder) = engine.hide()
 
