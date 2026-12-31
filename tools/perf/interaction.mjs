@@ -250,15 +250,15 @@ async function journeyPhase(page) {
     await typeSearch(page, 'to', b);
     const t0 = await page.evaluate(() => {
       const P = window.__perf,
-        src = window.map.getSource('route');
+        engine = window.mapEngine;
       P.routeSets = [];
-      if (src && !src.__wrapped) {
-        const set = src.setData.bind(src);
-        src.setData = (d) => {
-          P.routeSets.push(performance.now());
-          return set(d);
+      if (engine && !engine.__wrapped) {
+        const update = engine.update.bind(engine);
+        engine.update = (channel, json) => {
+          if (channel === 'transit.route') P.routeSets.push(performance.now());
+          return update(channel, json);
         };
-        src.__wrapped = true;
+        engine.__wrapped = true;
       }
       return performance.now();
     });
@@ -373,8 +373,7 @@ async function boardPhase(page) {
     await jump(page, { center, zoom: 18.2, pitch: 0, bearing: 0 });
     await page.waitForFunction(
       () =>
-        window.map.getLayer('platform-dot') &&
-        window.map.queryRenderedFeatures({ layers: ['platform-dot'] }).length > 0,
+        JSON.parse(window.mapEngine?.hit('transit', -1, -1) ?? '[]').some((h) => h.kind === 'stop' && h.edge != null),
       null,
       { timeout: 30000, polling: 100 },
     );
@@ -384,18 +383,11 @@ async function boardPhase(page) {
       const m = window.map,
         c = m.getContainer(),
         mid = [c.clientWidth / 2, c.clientHeight / 2];
-      const dots = m
-        .queryRenderedFeatures({ layers: ['platform-dot'] })
-        .map((f) => {
-          const p = m.project(f.geometry.coordinates);
-          return {
-            x: p.x,
-            y: p.y,
-            d: Math.hypot(p.x - mid[0], p.y - mid[1]),
-            id: f.properties.id,
-            i: f.properties.i,
-            ref: f.properties.ref,
-          };
+      const dots = JSON.parse(window.mapEngine.hit('transit', -1, -1))
+        .filter((h) => h.kind === 'stop' && h.edge != null)
+        .map(({ id, edge: i, platform: ref, rect: [left, top, right, bottom] }) => {
+          const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+          return { x, y, d: Math.hypot(x - mid[0], y - mid[1]), id, i, ref };
         })
         .filter((p) => p.x > 30 && p.x < c.clientWidth - 30 && p.y > 200 && p.y < c.clientHeight - 60)
         .sort((a, b) => a.d - b.d);
@@ -469,11 +461,17 @@ async function followPhase(page) {
       const set = src.setData.bind(src);
       src.setData = (d, ...a) => {
         P.sets[id] = (P.sets[id] || 0) + 1;
-        if (id === 'route') P.routeData = d;
         return set(d, ...a);
       };
       src.__wrapped = true;
     }
+    const engine = window.mapEngine,
+      update = engine.update.bind(engine);
+    engine.update = (channel, json) => {
+      P.sets[channel] = (P.sets[channel] || 0) + 1;
+      if (channel === 'transit.route') P.legs = JSON.parse(json).route;
+      return update(channel, json);
+    };
     const ease = m.easeTo.bind(m);
     m.easeTo = (...a) => {
       P.eases++;
@@ -504,15 +502,10 @@ async function followPhase(page) {
   await page.locator('.pill-btn.start').first().tap();
   await page.waitForTimeout(3000);
   const path = await page.evaluate(() =>
-    (window.__perf.routeData?.features || [])
-      .filter(
-        (f) =>
-          f.geometry.type === 'LineString' &&
-          (f.properties.kind === 'walk' || f.properties.kind === 'ride') &&
-          !f.properties.done,
-      )
-      .sort((a, b) => a.properties.step - b.properties.step)
-      .flatMap((f) => f.geometry.coordinates),
+    (window.__perf.legs || [])
+      .filter((l) => (l.kind === 'walk' || l.kind === 'ride') && !l.done)
+      .sort((a, b) => a.step - b.step)
+      .flatMap((l) => l.path),
   );
   const fixes = [];
   for (let k = 0, at = 0, next = 0; k < path.length - 1 && fixes.length < FIXES; k++) {

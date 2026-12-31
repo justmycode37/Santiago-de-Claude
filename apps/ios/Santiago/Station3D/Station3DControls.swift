@@ -166,6 +166,20 @@ struct Station3DControls: View {
                     .accessibilityAddTraits(store.showsAll ? .isSelected : [])
                 }
             }
+            if store.hasBuildings, !store.state.firstPerson {
+                let houses: () -> Void = { Haptics.play(.select); Task { await store.toggleBuildings() } }
+                line("buildings", Text("Buildings"), action: houses) {
+                    Button(action: houses) {
+                        Image(systemName: "building.2").font(.system(size: 18, weight: .medium))
+                            .foregroundStyle(store.showsBuildings ? Palette.accentInk : Color.primary)
+                            .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.feltPlain)
+                    .accessibilityLabel("Buildings")
+                    .accessibilityAddTraits(store.showsBuildings ? .isSelected : [])
+                }
+            }
         }
     }
 

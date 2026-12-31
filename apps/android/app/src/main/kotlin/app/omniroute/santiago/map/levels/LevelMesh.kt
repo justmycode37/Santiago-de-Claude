@@ -15,8 +15,8 @@ import kotlin.math.min
  * `LevelRim.swift`.
  *
  * Vertices use the same [StationFrame] Mercator-offset X/Y and true-metre Z (relative to street level 0) as
- * [app.omniroute.santiago.map.StationMesh], so the open pit aligns to the centimetre with MapLibre streets,
- * `CityBuildingsRenderer`, and `MarkerScene`.
+ * [app.omniroute.santiago.map.StationMesh], so the open pit aligns to the centimetre with the streets and
+ * `CityBuildingsRenderer`.
  *
  * Interleaved vertex layout ([STRIDE] = 10 floats = 40 bytes): `[x, y, z, nx, ny, nz, u, v, kind, shade]`
  * - `x, y`: Mercator-offset metres from `StationFrame` origin
@@ -451,7 +451,7 @@ internal class LevelFloorMesh(
             }
 
             // 4. Platforms & white safety lines (inset along track-facing edges).
-            val levelTracks = collectTracks(levelId, z, model, solidData)
+            val levelTracks = collectTracks(levelId, model, solidData)
             val platformAreas =
                 model.areas.filter { abs(it.level - levelId) < 0.05 && it.kind == Station3D.AreaKind.PLATFORM }
             for (area in platformAreas) {
@@ -522,7 +522,6 @@ internal class LevelFloorMesh(
 
         internal fun collectTracks(
             levelId: Double,
-            z: Double,
             model: Station3D.Model,
             solidData: StationSolid,
         ): List<List<XY>> {
@@ -531,7 +530,7 @@ internal class LevelFloorMesh(
             for (t in modelTracks) out.add(t.line)
             if (out.isEmpty()) {
                 for (t in solidData.tracks) {
-                    if (t.line.size >= 2 && abs(t.z - (z - DEFAULT_BED_DEPTH)) <= 2.2) out.add(t.line)
+                    if (t.line.size >= 2 && t.level == levelId) out.add(t.line)
                 }
             }
             return out

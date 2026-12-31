@@ -109,6 +109,7 @@ interface StationNotice {
   until?: string;
 }
 interface StationLevel {
+  number?: number;
   id: number;
   z: number;
   name: string;
@@ -222,6 +223,10 @@ interface StationGraph {
 }
 interface StationModel {
   layoutNote?: string;
+  /** The height of a level: `StationRoute.z`. */
+  heights: [level: number, z: number][];
+  /** The street above the sea, metres; only of a plan with measured floors. */
+  street?: number;
   key: string;
   name: string;
   built: string;
@@ -292,6 +297,7 @@ interface StationSolidElevator {
 }
 type StationSolidConnector = StationSolidSlopeConnector | StationSolidElevator;
 interface StationSolidTrack {
+  level: number;
   z: number;
   line: XY[];
   kind?: StationTrack['kind'];
@@ -311,6 +317,10 @@ interface StationSolidAv {
   canopies: { level: number; ring: XY[]; top: number }[];
 }
 interface StationSolid {
+  heights: [level: number, z: number][];
+  /** The floors one can choose. */
+  offered: number[];
+  street?: number;
   key: string;
   name: string;
   origin: LngLat;
@@ -329,4 +339,3 @@ interface StationSolid {
   av?: StationSolidAv;
 }
 declare var STATION3D_SOLID: Record<string, StationSolid> | undefined;
-declare var SOLID_READY: Promise<string>;

@@ -12,7 +12,7 @@ import org.junit.Test
 
 /**
  * Pure-logic tests for [StationGlSetup], linear color math, [StationRenderer] lighting profiles & GLSL ES 1.00
- * contracts, and [StationGeometry] / [StationFirstPersonDress] material tagging.
+ * contracts, and the materials of a [stationScene].
  */
 class StationRenderingQualityTest {
     @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
@@ -101,48 +101,37 @@ class StationRenderingQualityTest {
         assertNull(StationGlSetup.selectBestIndex(emptyList(), 4))
     }
 
-    // MARK: Linear vs sRGB colour & elevation ramp
-
     @Test
-    fun linearColorHelpersMatchPhysicalSrgbTransferAndElevationRamp() {
-        for (i in 0..20) {
-            val v = i / 20.0
-            assertEquals(v, StationGeometry.linearToSrgb(StationGeometry.srgbToLinear(v)), 1e-6)
-        }
-        // Linear midpoint of black and white is ~188 (0xBC), brighter than naive sRGB midpoint (128)
-        val mid = StationGeometry.mixColor(0x80000000.toInt(), 0xFFFFFFFF.toInt(), 0.5)
-        assertEquals(0x80, (mid ushr 24) and 0xFF)
-        assertTrue(((mid shr 16) and 0xFF) in 185..190)
-
-        // Linear scaling of 0.5 corresponds to ~0.735 in sRGB (~187)
-        val half = StationGeometry.scaleColor(0xFFFFFFFF.toInt(), 0.5)
-        assertTrue(((half shr 16) and 0xFF) in 185..190)
-
-        // Multi-level ramp separates below-ground levels AND upper decks while staying darker than the light backdrop
-        val levels =
-            listOf(
-                Station3D.Level(-2.0, -9.0, "RBS"),
-                Station3D.Level(-1.0, -4.5, "Passage"),
-                Station3D.Level(0.0, 0.0, "Street"),
-                Station3D.Level(1.0, 4.5, "Bridge"),
-                Station3D.Level(2.0, 9.0, "Deck"),
+    fun floorsGetLighterFromTheLowestToTheHighest() {
+        val rect = listOf(XY(0.0, 0.0), XY(20.0, 0.0), XY(20.0, 12.0), XY(0.0, 12.0))
+        val levels = (-2..2).map { Station3D.Level(it.toDouble(), it * 4.5, "Floor $it") }
+        val solid =
+            StationSolid(
+                key = "t",
+                name = "T",
+                levels = levels,
+                slabs = levels.map { StationSolid.Slab(it.id, it.z, listOf(rect)) },
+                walls = emptyList(),
+                rooms = emptyList(),
+                pins = emptyList(),
+                connectors = emptyList(),
+                tracks = emptyList(),
+                labels = emptyList(),
+                shell = emptyList(),
+                attribution = emptyList(),
             )
-        val lightColors = levels.map { StationGeometry.levelColour(levels, it.id, StationPalette.LIGHT) }
-        assertEquals(levels.size, lightColors.distinct().size)
-        val bgLum = luminance(StationPalette.LIGHT.background)
-        for (k in 1 until lightColors.size) {
-            assertTrue(
-                "Expected ascending luminance from level ${levels[k - 1].id} to ${levels[k].id}",
-                luminance(lightColors[k]) > luminance(lightColors[k - 1]),
-            )
+        val model =
+            Station3D.Model(key = "t", name = "T", levels = levels, graph = Station3D.Graph(emptyList(), emptyList()))
+        for (palette in listOf(StationPalette.LIGHT, StationPalette.DARK)) {
+            val scene = stationScene(model.open(solid), palette, buildings = false)
+            val tops = levels.map { lv ->
+                val fill = scene.fills.first { it.mode == Fill.OVERHEAD && it.level == lv.id.toFloat() }
+                val o = fill.first * MeshData.STRIDE + 6
+                (0..2).fold(0) { c, i -> (c shl 8) or (scene.fillData[o + i] * 255).toInt() }
+            }
+            assertEquals(levels.size, tops.distinct().size)
+            tops.zipWithNext { below, above -> assertTrue(luminance(above) > luminance(below)) }
         }
-        assertTrue(
-            "Topmost deck must remain visually separated from light backdrop",
-            bgLum - luminance(lightColors.last()) > 0.04,
-        )
-
-        val darkColors = levels.map { StationGeometry.levelColour(levels, it.id, StationPalette.DARK) }
-        assertEquals(levels.size, darkColors.distinct().size)
     }
 
     // MARK: Lighting profile & shader GLSL contract
@@ -378,7 +367,7 @@ class StationRenderingQualityTest {
                 areas = listOf(Station3D.Area(0.0, Station3D.AreaKind.PLATFORM, rect, emptyList(), listOf("1"))),
                 graph = Station3D.Graph(emptyList(), emptyList()),
             )
-        val scene = StationGeometry.build(solid, model, StationPalette.LIGHT, buildings = false)
+        val scene = stationScene(model.open(solid), StationPalette.LIGHT, buildings = false)
 
         // Every line vertex must be UNLIT with a valid distance-fade floor and blended (<1.0) alpha
         assertTrue(scene.lines.vertexCount > 0 && scene.lines.vertexCount % 2 == 0)

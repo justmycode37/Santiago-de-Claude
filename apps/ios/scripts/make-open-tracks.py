@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes `Resources/Data/Map/open-tracks.txt`: the tracks in the open that lie right over a railway's or a tram's tunnel, going its way, so that what runs on them is not drawn as if it
+"""Makes `shared/open-tracks.txt` (then `node tools/shared.mts` for the app's copy): the tracks in the open that lie right over a railway's or a tram's tunnel, going its way, so that what runs on them is not drawn as if it
 were in the tunnel (`RailTunnels`).
 
 From `rails.bin` alone (`make-rails.py`, swisstopo's swissTLM3D): run it again after that one. A track counts where one under the ground, at least LOW metres below it, is within ROOM
@@ -15,6 +15,7 @@ from itertools import accumulate
 from pathlib import Path
 
 MAP = Path(__file__).resolve().parents[1] / 'Santiago/Resources/Data/Map'
+OUT = Path(__file__).resolve().parents[3] / 'shared/open-tracks.txt'
 LOW, ROOM, TURN, STEP, AROUND = 3, 8, 35, 5, 30
 UNDER, INSIDE, FUNICULAR = 2, 4, 32
 KY = 111_320
@@ -124,5 +125,5 @@ for kind, line in all_:
     for a, b in parts:
         out.append(cut(line, a, b))
         metres += b - a
-(MAP / 'open-tracks.txt').write_text('\n'.join(sorted(encoded(l) for l in out if len(l) > 1)) + '\n')
+OUT.write_text('\n'.join(sorted(encoded(l) for l in out if len(l) > 1)) + '\n')
 print(f'{len(out)} pieces of track over a tunnel, {metres / 1000:.1f} km')

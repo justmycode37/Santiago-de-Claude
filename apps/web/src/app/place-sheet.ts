@@ -4,7 +4,7 @@ import type { Detent } from '../util.ts';
 import { mk } from '../dom.ts';
 import { map } from './map.ts';
 import { KIND, inputs, type SearchIcon, type SearchResult } from './search.ts';
-import { areaChip, clearPlacePins, drawPlacePins } from './search-pins.ts';
+import { areaChip, choosePlacePin, clearPlacePins, drawPlacePins, pointAtPlacePin } from './search-pins.ts';
 import { choose, setField, topUiBottom, tripLabel } from './trip-ends.ts';
 import { fitCoords, mapPadding } from './pill.ts';
 import { mapBarSpace } from './map-bar.ts';
@@ -83,7 +83,6 @@ const ps = {
   fullTop: 0,
   listState: null as { list: PlaceList; scroll: number } | null,
   current: null as SearchResult | null,
-  pinEls: [] as HTMLElement[],
   cardMarker: null as maplibregl.Marker | null,
   cardExtra: null as { at: Text; nodes: HTMLElement[]; draw: () => HTMLElement[] } | null,
 };
@@ -91,8 +90,7 @@ const wide = () => window.innerWidth >= 700,
   setDirs = (r: SearchResult | null) => (
     (placeView.directions = r && { to: r.title, go: () => choose(r, 'to') }), tripLabel()
   );
-const drawPins = (places: SearchResult[], text: string) =>
-  (ps.pinEls = drawPlacePins(places, text, 'to', (r) => showPlace(r, true)));
+const drawPins = (places: SearchResult[], text: string) => drawPlacePins(places, text, 'to', (r) => showPlace(r, true));
 function heights() {
   const hgt = window.innerHeight,
     full = Math.max(260, hgt - topUiBottom() - 10),
@@ -271,7 +269,7 @@ function renderList(restore: boolean, focus: 'head' | 'keep' = restore ? 'keep' 
       'ps-list',
       !list.places.length &&
         h('li', 'ps-empty', list.openNow ? 'Nothing open found here right now.' : 'Nothing found here.'),
-      ...list.places.map((r, i) => {
+      ...list.places.map((r) => {
         const open = openOf(r),
           dist = r.distance != null ? fmtDist(r.distance) : '';
         const l3 = h(
@@ -299,9 +297,7 @@ function renderList(restore: boolean, focus: 'head' | 'keep' = restore ? 'keep' 
           { type: 'button' },
         );
         on(btn, 'click', () => ((ps.listState!.scroll = body.scrollTop), void showPlace(r, true)));
-        (['mouseenter', 'mouseleave'] as const).forEach((ev, k) =>
-          on(btn, ev, () => ps.pinEls[i]?.classList.toggle('hover', !k)),
-        );
+        (['mouseenter', 'mouseleave'] as const).forEach((ev, k) => on(btn, ev, () => pointAtPlacePin(k ? null : r)));
         return h('li', 'ps-row', btn);
       }),
     ),
@@ -317,11 +313,10 @@ function renderList(restore: boolean, focus: 'head' | 'keep' = restore ? 'keep' 
   else if (focus === 'head' || onRow >= 0 || restore) focusOn(headTitle, sheetEl);
 }
 function setSelected(r: SearchResult | null) {
-  ps.pinEls.forEach((p) => p.classList.remove('sel'));
+  choosePlacePin(r);
   ps.cardMarker = (ps.cardMarker?.remove(), null);
   if (!r) return;
   const open = openOf(r);
-  ps.pinEls[ps.listState ? ps.listState.list.places.indexOf(r) : -1]?.classList.add('sel');
   const b = Object.assign(
     h(
       'button',
@@ -362,7 +357,7 @@ function reveal(ll: LngLat) {
 }
 export async function showPlace(r: SearchResult, fromList = false) {
   openPanel(fromList ? undefined : r.title);
-  if (!fromList) (ps.listState = null), placeLayer.closed(), (ps.pinEls = drawPlacePins([r], r.title, 'to', () => {}));
+  if (!fromList) (ps.listState = null), placeLayer.closed(), drawPlacePins([r], r.title, 'to', () => {});
   else if (ps.listState)
     placeLayer.open({ d: [ps.listState.list.places.indexOf(r), r.title, r.lngLat[0], r.lngLat[1]] });
   const id = ++ps.req;

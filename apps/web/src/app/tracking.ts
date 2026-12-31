@@ -44,6 +44,7 @@ import {
 } from '../geo.ts';
 import type { Fix } from '../gps-filter.ts';
 import { loadRules, rulesNow } from '../rules.ts';
+import { journeyRules } from '../plan-flow.ts';
 import { hillStart, type HillCue, type StreetSegment } from '../walk-start.ts';
 import type { RoutedWalk } from './routing.ts';
 import { journey, searchState, tracking, type JourneyOrigin, type JourneyVia } from './state.ts';
@@ -57,6 +58,7 @@ import * as LiveWire from '../live-wire.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs, toNow } from '../now.ts';
 import { OWN, ownDot, ownMap } from './own-vehicle.ts';
+import { tripKey } from '../own.ts';
 import { LiveState, PositionState, ll, type RideLeg, type StopCall, type Trip } from '../kante-api.ts';
 
 interface TripPlace {
@@ -137,10 +139,7 @@ export function vehicleState(st: JourneyRideStep, now: number): VehicleState | n
       return m < 0 ? undefined : m;
     };
   const tNow = engineNow() + (now - nowMs()) / 1000,
-    ask = rulesNow();
-  const place =
-    ask &&
-    LiveWire.vehicle(ask, {
+    place = LiveWire.vehicle(journeyRules(), {
       now: now / 1000,
       engineNow: tNow,
       stops: shown.map((k, m) => ({
@@ -391,14 +390,7 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
       ? { point: latLon(userLngLat), acc: userAccuracy, raw: reading(raw) }
       : null;
   const off = journey.steps.findIndex((st) => st.type === 'ride' && st.s === tracking.gotOff);
-  const key = OWN.status?.id,
-    early = OWN.status?.gotOffEarly;
-  const rideOf = (id: string) =>
-    journey.steps.findIndex(
-      (st) => st.type === 'ride' && st.s.legs.some((leg) => `${leg.tripId}|${leg.serviceDate}` === id),
-    );
-  const on = key ? rideOf(key) : -1,
-    earlyOff = early ? rideOf(early.id) : -1;
+  const got = off >= 0 ? journey.steps[off].got : null;
   return ofTrip('follow', {
     now,
     version: tracking.geoVersion,
@@ -408,19 +400,15 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
     planned: journey.conn?.t0,
     end: journey.conn ? journeyEnd() : undefined,
     startsElsewhere: !!(searchState.tripStart || journey.origin?.query),
-    destination: destMarker._map ? latLon(destMarker.getLngLat().toArray()) : null,
+    destination: destMarker.at && latLon(destMarker.at),
     pace: (SETTINGS.prefs().walkKmh || 4.7) / 3.6,
     fix,
     recent: recentFixList().map(reading),
     vehicle: {
       gotOff: off >= 0 ? off : null,
-      offAt: off >= 0 ? journey.steps[off].got?.at : null,
-      standing: on >= 0 && OWN.status?.stands?.seq === rideAt(on)?.s.to?.seq ? on : null,
-      detected: !!key,
-      carriedOn: on >= 0 && OWN.status?.isAboard ? on : null,
-      underWay: on >= 0 && OWN.status?.isUnderWay ? on : null,
-      early: earlyOff >= 0 ? earlyOff : null,
-      earlyAt: early ? early.t * 1000 : null,
+      offAt: got?.at,
+      offPlace: got?.ll && latLon(got.ll),
+      ...OWN.following(stepIn),
     },
     anchor:
       tracking.track && tracking.track !== last?.track && tracking.track.v === tracking.geoVersion
@@ -429,6 +417,13 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
     reroute: walkInput(),
     probe,
   });
+}
+/** The step whose ride is in this vehicle (`tripId|serviceDate`), and ends at the stop `to` if that is given. */
+function stepIn(id: string, to?: number): number | null {
+  const i = journey.steps.findIndex(
+    (st) => st.type === 'ride' && st.s.legs.some((leg) => tripKey(leg) === id) && (to == null || st.s.to?.seq === to),
+  );
+  return i < 0 ? null : i;
 }
 const rideAt = (i: number | null) => (i == null ? null : (journey.steps[i] as JourneyRideStep));
 export function missedRide(t: TripPlace, now: number): JourneyRideStep | null {

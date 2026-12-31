@@ -19,7 +19,7 @@ import Testing
             from: RepoFiles.data("data/stations3d/\(key).solid.js")
         )
         // (as the loader gives it)
-        model.floor = .init(solid)
+        model.solid = solid
         return (model, solid)
     }
     nonisolated static let resources = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources")

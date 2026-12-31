@@ -66,8 +66,6 @@ nonisolated enum StationRouter {
         var prio: Int
     }
 
-    struct ClosedOn { var mask: [Bool] }
-
     final class Prepared: @unchecked Sendable {
         let model: Station3D.Model
         let nodes: [XYL]
@@ -85,25 +83,22 @@ nonisolated enum StationRouter {
         var flat: [Int] = []
         /// What takes one up and down without a step: lifts and escalators.
         var lifts: [Int] = []
-        let handle = Handle()
-        var stopNodes: [[Int]] = []
+        let rules: StationRules?
         private let lock = NSLock()
-        private var closedCache: [String: ClosedOn] = [:]
+        private var closedCache: [String: Set<Int>] = [:]
 
         init(_ model: Station3D.Model) {
             self.model = model
+            rules = model.rules ?? StationRules.open(model)
             nodes = model.graph.nodes
             N = nodes.count
             E = model.graph.edges.count
         }
 
-        func closed(on day: String) -> ClosedOn {
+        /// Its edges that are closed.
+        func closed(on day: String) -> Set<Int> {
             if let c = lock.withLock({ closedCache[day] }) { return c }
-            let mask = StationRouter.ask(self, "closed", prefs: Prefs(day: day))?.mask ?? Array(
-                repeating: false,
-                count: E
-            )
-            let c = ClosedOn(mask: mask)
+            let c = rules?.closures(on: day).edges ?? []
             lock.withLock {
                 if closedCache.count > 16 { closedCache.removeAll() }
                 closedCache[day] = c
@@ -117,7 +112,7 @@ nonisolated enum StationRouter {
     nonisolated(unsafe) private static var prepCache = RecentValues<Prepared>(limit: 4)
 
     static func prepare(_ model: Station3D.Model) -> Prepared {
-        let id = "\(model.key)|\(model.built)|\(model.graph.nodes.count)|\(model.graph.edges.count)|\(model.floor == nil ? "" : "floor")"
+        let id = "\(model.key)|\(model.built)|\(model.graph.nodes.count)|\(model.graph.edges.count)|\(model.solid == nil ? "" : "floor")|\(model.rules?.id ?? 0)"
         if let P = prepLock.withLock({ prepCache[id] }) { return P }
         let P = build(model)
         prepLock.withLock { prepCache[id] = P }
@@ -197,7 +192,6 @@ nonisolated enum StationRouter {
                 P.platKeys[e] = platformRefs(A)
             }
         }
-        P.stopNodes = P.handle.load(model)?.stopNodes ?? model.stops.map { _ in [] }
         return P
     }
 

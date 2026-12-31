@@ -423,18 +423,8 @@
             }
             if n[0] != "" { await show(app, n[0]) }
             // (how often the flat map is drawn for it: `-- -santiago.goesOn 0.17`, points, for another measure)
-            let host = app.map.hostView(), asked = UserDefaults.standard.double(forKey: "santiago.goesOn")
-            if asked > 0 {
-                MapHost.goesOn = asked
-                label(host)
-                Task { @MainActor in
-                    while !Task.isCancelled {
-                        let was = host.flowing?.frames ?? 0
-                        try? await Task.sleep(for: .seconds(4))
-                        note.text = "every \(asked) points: \(Double((host.flowing?.frames ?? 0) - was) / 4) draws a second"
-                    }
-                }
-            }
+            let asked = UserDefaults.standard.double(forKey: "santiago.goesOn")
+            if asked > 0 { MapHost.goesOn = asked }
             let began = Date()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
@@ -685,7 +675,6 @@
             let host = app.map.hostView()
             let c = camera(at)
             if host.world == nil { host.world = WorldMap(host, device: MTLCreateSystemDefaultDevice()) }
-            host.debugTilt(c.pitch, at: c.zoom)
             app.map.setCamera(center: c.center, zoom: c.zoom, heading: c.heading, pitch: 0, duration: 0)
             try? await Task.sleep(for: .seconds(1.5))
             app.map.setCamera(pitch: c.pitch, duration: 0.8)

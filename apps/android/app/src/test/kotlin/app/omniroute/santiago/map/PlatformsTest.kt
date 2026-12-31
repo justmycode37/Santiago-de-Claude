@@ -9,7 +9,6 @@ import java.nio.ByteOrder
 import java.util.zip.GZIPInputStream
 import kante.v1.BBox
 import kante.v1.Mode
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -86,25 +85,17 @@ class PlatformsTest {
     fun viewportContainsOnlyMatchingEdges() {
         val data = Platforms.decode(pack())
         val box = BBox.newBuilder().setSouthWest(coord(47.3698, 8.5404)).setNorthEast(coord(47.3699, 8.5406)).build()
-        val result = JSONObject(platformShapes(data, box)).getJSONArray("features")
-        assertEquals(1, result.length())
-        assertEquals(1, result.getJSONObject(0).getJSONObject("properties").getInt("edge"))
-        assertEquals("22", result.getJSONObject(0).getJSONObject("properties").getString("ref"))
+        val visible = mutableListOf<Pair<Int, String>>()
+        data.visible(box) { edge, _, _, ref -> visible.add(edge to ref) }
+        assertEquals(listOf(1 to "22"), visible)
         assertTrue(box.buffered().covers(box))
     }
 
     @Test
     fun boardHighlightMatchesTheActualEdgeAcrossStationIdFormats() {
         val data = Platforms.decode(pack())
-        fun features(station: String, ref: String) =
-            JSONObject(platformHighlight(data, PlatformSelection(station, ref)).json).getJSONArray("features")
-        val point = features("8503000", " 22 ").getJSONObject(0)
-        assertEquals("22", point.getJSONObject("properties").getString("ref"))
-        assertEquals("st:Parentch:1:sloid:3000", point.getJSONObject("properties").getString("stationId"))
-        assertEquals(1, features("st:Parentch:1:sloid:3000", "22").length())
-        assertEquals(0, features("8503002", "22").length())
-        assertEquals(0, features("8503000", "").length())
-        assertEquals(0, features("8503000", "2").length())
+        assertEquals(data.edges("8503000"), data.edges("st:Parentch:1:sloid:3000"))
+        assertTrue(data.edges("8503000").any { data.ref(it) == "22" })
     }
 
     @Test

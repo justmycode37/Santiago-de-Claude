@@ -32,6 +32,17 @@ struct MapHostTests {
         {
             pins.append((id, coordinate)); return takesPins
         }
+        /// Where its one pin stands that can be moved, and where that is while a finger has hold of it.
+        var pin: CLLocationCoordinate2D?, held: CLLocationCoordinate2D?
+        func grip(at point: CGPoint) -> (id: String, at: CLLocationCoordinate2D)? {
+            pin.flatMap { at in
+                let foot = surface.point(for: at)
+                return hypot(point.x - foot.x, point.y - foot.y + 18) < 22 ? ("end", at) : nil
+            }
+        }
+        func held(_ id: String, at coordinate: CLLocationCoordinate2D?) {
+            held = coordinate
+        }
     }
 
     private static let hb = c(8.5402, 47.3779)
@@ -53,13 +64,6 @@ struct MapHostTests {
         model.add(layer)
         screen.addSubview(host.view)
         screen.layoutIfNeeded()
-    }
-
-    /// With Reduce Motion a camera that follows glides, but nothing of ours tilts the map slowly.
-    @Test func reducedMotionNeverLetsTheLandRise() {
-        #expect(MapHost.isCalm(.linear, from: 60, to: 60) && MapHost.isCalm(.linear, from: 0, to: 0))
-        #expect(!MapHost.isCalm(.linear, from: 0, to: 60) && !MapHost.isCalm(.linear, from: 60, to: 0))
-        #expect(!MapHost.isCalm(.smooth, from: 60, to: 60))
     }
 
     private func until(_ what: () -> Bool) async -> Bool {
@@ -1066,29 +1070,23 @@ struct MapHostTests {
         #expect(await until { !drawn([]).isEmpty })
         try await inWindow {
             #expect(await until { host.isAtRest && host.view.curtain == nil })
-            let world = World("one"), map = host.view.map
+            let world = World("one")
             world.isBare = true
             host.world = world
             model.fit([Self.c(7.43, 46.94), Self.c(7.45, 46.95)])
-            #expect(abs(host.frame.center.longitude - 7.44) < 0.05 || abs(map.centerCoordinate.longitude - 7.44) < 0.05)
+            #expect(abs(host.view.engine.now.view.lon - 7.44) < 0.05)
             #expect(host.view.curtain != nil)
             world.isBare = false
-            host.mapViewDidFinishRenderingFrame(map, fullyRendered: false)
+            host.groundCame(whole: false)
             #expect(host.view.curtain != nil, "the flat map was not whole yet")
             world.isBare = true
-            host.mapViewDidFinishRenderingFrame(map, fullyRendered: true)
+            host.groundCame(whole: true)
             #expect(host.view.curtain != nil, "the world's ground is bare")
             // (the flat map is at work again under the world: the ground alone counts now)
             world.isBare = false
-            host.mapViewDidFinishRenderingFrame(map, fullyRendered: false)
+            host.groundCame(whole: false)
             #expect(host.view.curtain == nil, "the ground is there")
         }
-    }
-
-    /// With Reduce Motion nothing flies: what is far away fades. What follows something goes on as it did.
-    @Test func reducedMotionFadesToo() {
-        #expect(MapHost.fadesToo(.smooth, isReduced: true))
-        #expect(!MapHost.fadesToo(.linear, isReduced: true) && !MapHost.fadesToo(.smooth, isReduced: false))
     }
 
     /// Zoomed out in 3D the flat map comes back under the world before its names do: the tiles that come in between have the names all the same.
@@ -1641,7 +1639,7 @@ struct MapHostTests {
     @Test func aFlightIsLetFinish() async throws {
         #expect(await until { layer.settled > 0 })
         try await inWindow {
-            let far = Self.c(7.44, 46.95)
+            let far = Self.c(8.5700, 47.3950) // (across the town: to another one it would be there at once)
             layer.surface.setMarkers([marker("goal", far)])
             let landing = host.freeRect.midY // (the flight ends in the middle of what is free as it begins)
             model.setCamera(center: far, zoom: 15)
@@ -1729,26 +1727,26 @@ struct MapHostTests {
         }
     }
 
-    /// Two taps tilt a map that lies flat over the country, and it stays so at rest; two more lay it flat and switch 3D off, two more tilt it again. Its zoom and its middle stay.
+    /// Two taps lay a tilted map flat and switch 3D off, two more tilt it again, and it stays so at rest. Its zoom and its middle stay. (From far away they go nearer: the engine's.)
     @Test func twoTapsTiltTheMapAndLayItFlat() async throws {
         #expect(await until { layer.settled > 0 })
         try await inWindow {
             host.world = World("world")
             model.in3D = true
-            model.setCamera(center: Self.hb, zoom: 9, duration: 0)
-            #expect(await until { abs(host.frame.zoom - 9) < 0.01 && host.frame.pitch < 0.1 && host.isAtRest })
+            model.setCamera(center: Self.hb, zoom: 15, duration: 0)
+            #expect(await until { abs(host.frame.zoom - 15) < 0.01 && host.frame.pitch > 44.9 && host.isAtRest })
             func isThere(_ pitch: Double) async throws -> Bool {
                 guard await until({ abs(host.frame.pitch - pitch) < 0.5 && host.isAtRest }) else { return false }
                 try? await Task.sleep(for: .milliseconds(700))
                 let middle = try #require(model.viewport).center
-                return abs(host.frame.pitch - pitch) < 0.5 && abs(host.frame.zoom - 9) < 0.05 && LiveGeo.distM(
+                return abs(host.frame.pitch - pitch) < 0.5 && abs(host.frame.zoom - 15) < 0.05 && LiveGeo.distM(
                     middle,
                     Self.hb
-                ) < 300
+                ) < 5
             }
-            for (pitch, is3D) in [(45.0, true), (0, false), (45, true)] {
+            for (pitch, is3D) in [(0.0, false), (45, true), (0, false)] {
                 host.tiltByTaps()
-                #expect(model.in3D == is3D)
+                #expect(await until { model.in3D == is3D })
                 let there = try await isThere(pitch)
                 #expect(there, "\(host.frame.pitch)°, zoom \(host.frame.zoom), not \(pitch)°")
             }
@@ -1780,7 +1778,7 @@ struct MapHostTests {
     @Test func fingersWhileItIsOutOfTheWay() async throws {
         #expect(await until { layer.settled > 0 })
         try await inWindow {
-            let world = World("world"), map = host.view.map
+            let world = World("world")
             host.world = world
             model.in3D = true
             let follower = NSObject()
@@ -1798,19 +1796,14 @@ struct MapHostTests {
                 #expect(await until { host.leads })
             }
             #expect(await until { abs(host.frame.zoom - 15) < 0.01 })
-            await hold {
-                let c = map.camera
-                c.pitch = 30
-                map.setCamera(c, animated: false)
-                map.setZoomLevel(15, animated: false)
-            }
+            await hold { host.debugLay { ($0.pitch, $0.zoom) = (30, 15) } }
             #expect(await until { abs(host.frame.pitch - 30) < 0.5 && abs(host.frame.zoom - 15) < 0.01 })
             world.mountains = { _, _ in 0 }
             #expect(await until { abs(host.frame.zoom - 16) < 0.01 })
             #expect(abs(host.frame.pitch - 30) < 0.5)
             world.mountains = { shot, _ in max(0, shot.zoom - 15) }
             #expect(await until { abs(host.frame.zoom - 15) < 0.01 })
-            await hold { map.setZoomLevel(14.5, animated: false) }
+            await hold { host.debugLay { $0.zoom = 14.5 } }
             world.mountains = { _, _ in 0 }
             try? await Task.sleep(for: .milliseconds(300))
             #expect(abs(host.frame.zoom - 14.5) < 0.02)
@@ -1912,8 +1905,7 @@ struct MapHostTests {
                 host.debugHeld = true
                 #expect(await until { !host.leads })
                 host.debugLean()
-                #expect(abs(host.view.map.camera.pitch - 45) < 0.5, "a pinch begins, \(when)")
-                host.debugTilted()
+                #expect(abs(host.view.engine.now.view.pitch - 45) < 0.5, "a pinch begins, \(when)")
                 #expect(model.in3D)
                 host.debugHeld = false
                 #expect(await until { host.leads })
@@ -2234,79 +2226,57 @@ struct MapHostTests {
     // MARK: A pin in the hand
 
     /// The finger on the pin's head; its foot is where it stands.
-    private func head(_ id: String) -> CGPoint {
-        let foot = host.view.point(for: layer.surface.markers[id]!.coordinate)
+    private func head() -> CGPoint {
+        let foot = host.view.point(for: layer.pin!)
         return CGPoint(x: foot.x, y: foot.y - 18)
-    }
-    private func far(_ id: String, from p: CGPoint) -> CGFloat {
-        let at = host.view.point(for: layer.surface.markers[id]!.coordinate)
-        return hypot(at.x - p.x, at.y - p.y)
     }
 
     @Test func aPinIsHeldAndLetGoElsewhere() async {
         #expect(await until { layer.settled > 0 })
-        layer.surface.setMarkers([marker("end") { $0.isMovable = true }, marker("stop", Self.c(8.545, 47.3779))])
-        #expect(!host.lift(at: head("stop")), "that one stays where it is")
+        layer.pin = Self.hb
         #expect(!host.lift(at: CGPoint(x: 40, y: 200)), "nothing there")
-        let moving = (host.view.map.gestureRecognizers ?? []).filter(\.isEnabled), p = head("end")
+        let moving = (host.view.map.gestureRecognizers ?? []).filter(\.isEnabled), p = head()
         #expect(!moving.isEmpty)
         #expect(host.lift(at: p))
         #expect(moving.allSatisfy { !$0.isEnabled }, "the map stays still under it")
-        #expect(layer.surface.markers["end"]?.isLifted == true)
         host.drag(to: CGPoint(x: p.x + 60, y: p.y - 40))
         // (its foot is over the finger, or nobody would see where it points)
         let foot = CGPoint(x: p.x + 60, y: p.y - 40 + 18 - 28)
-        #expect(far("end", from: foot) < 1)
-        // what the layer draws meanwhile does not take it out of the hand
-        layer.surface.setMarkers([marker("end") { $0.isMovable = true; $0.name = "Zug" }])
-        #expect(far("end", from: foot) < 1)
+        func isThere(_ c: CLLocationCoordinate2D?) -> Bool {
+            c.map { let q = host.view.point(for: $0); return hypot(q.x - foot.x, q.y - foot.y) < 1 } == true
+        }
+        #expect(isThere(layer.held))
         #expect(layer.pins.isEmpty, "not before it is let go")
         host.letGo()
-        #expect(layer.pins.map(\.id) == ["end"])
-        #expect(far("end", from: foot) < 1)
-        #expect(moving.allSatisfy(\.isEnabled) && layer.surface.markers["end"]?.isLifted == false)
-        if let at = layer.pins.first?
-            .at { let q = host.view.point(for: at); #expect(hypot(q.x - foot.x, q.y - foot.y) < 1) }
+        #expect(layer.pins.map(\.id) == ["end"] && isThere(layer.pins.first?.at))
+        #expect(moving.allSatisfy(\.isEnabled) && layer.held == nil)
     }
 
     @Test func aPinThatMayNotStayGoesBack() async {
         #expect(await until { layer.settled > 0 })
-        layer.surface.setMarkers([marker("end") { $0.isMovable = true }])
-        let home = host.view.point(for: Self.hb), p = head("end")
-        func isHome() -> Bool {
-            far("end", from: home) < 1 && layer.surface.markers["end"]?.isLifted == false
-        }
+        layer.pin = Self.hb
+        let p = head()
         // held, and not moved
         #expect(host.lift(at: p))
         host.letGo()
-        #expect(layer.pins.isEmpty && isHome())
-        #expect(await until { !host.isGliding })
+        #expect(layer.pins.isEmpty && layer.held == nil)
         // the call that comes in
         #expect(host.lift(at: p))
         host.drag(to: CGPoint(x: p.x + 60, y: p.y))
         host.letGo(isCancelled: true)
-        #expect(layer.pins.isEmpty && isHome())
-        #expect(await until { !host.isGliding })
+        #expect(layer.pins.isEmpty && layer.held == nil)
         // over the sheet
         model.covered = 300
         #expect(host.lift(at: p))
         host.drag(to: CGPoint(x: p.x, y: 700))
         host.letGo()
-        #expect(layer.pins.isEmpty && isHome())
-        #expect(await until { !host.isGliding })
+        #expect(layer.pins.isEmpty && layer.held == nil)
         // its layer does not take it there
         layer.takesPins = false
         #expect(host.lift(at: p))
         host.drag(to: CGPoint(x: p.x + 60, y: p.y))
         host.letGo()
-        #expect(layer.pins.count == 1 && isHome())
-        #expect(await until { !host.isGliding })
-        // gone while it was held
-        #expect(host.lift(at: p))
-        layer.surface.setMarkers([])
-        host.drag(to: CGPoint(x: p.x + 60, y: p.y))
-        host.letGo()
-        #expect(layer.pins.count == 1 && layer.surface.markers.isEmpty)
+        #expect(layer.pins.count == 1 && layer.held == nil)
     }
 
     @Test func onlyWhatIsMeantToBeSaidIsSaid() {
@@ -2319,18 +2289,24 @@ struct MapHostTests {
             .spoken == nil && layer.surface.markers["stop"]?.spoken == "Bern")
     }
 
-    /// The map may still be on its way to rest when its model goes: it ends then, and asks nothing of it.
-    /// Frames come before the style does, with nothing in them; and all of a map has come only long after the first trains. (Without a window the map draws none: they are said here.)
-    @Test func theMapIsDrawnFromItsFirstFrameWithAStyle() async throws {
-        let bare = MLNMapView(frame: screen.bounds, styleURL: URL(fileURLWithPath: "/nowhere/style.json"))
-        try #require(bare.style == nil)
-        host.mapViewDidFinishRenderingFrame(bare, fullyRendered: false)
-        #expect(!model.hasDrawn)
+    /// Vehicles come with the first of it, long before all of it is there.
+    @Test func theMapIsDrawnFromTheEnginesFirstFrame() async throws {
         #expect(await until { host.view.map.style != nil })
-        host.mapViewDidFinishRenderingFrame(host.view.map, fullyRendered: false)
-        #expect(model.hasDrawn)
+        #expect(!model.hasDrawn, "nobody sees it yet")
+        try await inWindow { #expect(await until { model.hasDrawn }) }
     }
 
+    /// There is one camera: MapLibre's layers and the world have the engine's.
+    @Test func theEngineHasTheMapsCamera() {
+        model.setCamera(center: Self.hb, zoom: 15, heading: 30, duration: 0)
+        let now = host.view.engine.now
+        #expect(abs(now.view.lon - Self.hb.longitude) < 1e-6 && abs(now.view.zoom - 15) < 1e-6 && abs(now.view
+                .bearing - 30) < 1e-6)
+        #expect(abs(now.bottom - model.insets.bottom) < 0.01)
+        #expect(LiveGeo.distM(host.view.map.centerCoordinate, Self.hb) < 1)
+    }
+
+    /// The map may still be on its way to rest when its model goes: it ends then, and asks nothing of it.
     @Test func aMapWithoutItsModelIsStill() async throws {
         var model: MapModel? = MapModel(defaults: UserDefaults(suiteName: "map-host-tests")!)
         let host = try #require(model?.hostView()), layer = Layer(), screen = UIView(frame: CGRect(
@@ -2395,19 +2371,11 @@ struct MapHostTests {
         #expect(model.follow == .none)
     }
 
-    /// The journey's lines: without one nothing is made for them; with one MapLibre's own line stands until ours can be drawn, and never neither.
-    @Test func aJourneysLineIsThereFromTheFirstFrame() async throws {
+    /// The engine draws the journey's lines on the flat map, not MapLibre.
+    @Test func aJourneysLineIsNotDrawnTwice() async throws {
         #expect(await until { layer.surface != nil && host.view.map.style != nil })
-        #expect(host.flowing == nil)
         let way = [Self.hb, Self.c(8.55, 47.38)]
         layer.surface.setShapes([MapShape(id: "ride", geometry: .line(way), stroke: .red, flows: true)])
-        let flowing = try #require(host.flowing), placed = try #require(layer.surface.shapes["ride"])
-        #expect(flowing.lines.count == 1 && (flowing.isThere || !placed.layers.isEmpty) && layer.surface
-            .isPlain == !flowing.isThere)
-        // (the world covers the flat map: nobody sees the change, and it need not be drawn first)
-        host.showsFlat = false
-        #expect(await until { flowing.isThere || flowing.isBroken })
-        #expect(flowing.isBroken || placed.layers.isEmpty && !layer.surface.isPlain)
-        #expect(host.view.map.style?.layer(withIdentifier: FlatLines.identifier) != nil || flowing.isBroken)
+        #expect(try #require(layer.surface.shapes["ride"]).layers.isEmpty)
     }
 }

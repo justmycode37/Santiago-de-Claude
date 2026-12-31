@@ -13,6 +13,10 @@ nonisolated struct Station3DPoint: Hashable, Sendable {
     var latitude: Double?
     var longitude: Double?
     var level: Double?
+    /// The number of its floor, as the timetable has it: which of the model's that is, the rules know.
+    var number: Double?
+    /// A bay without a name: the stop's nearest to the position, no further from it than so many metres.
+    var tolerance: Double?
     /// The position is where the train or bus stands at the platform: the way starts or ends right there, not anywhere along the platform.
     var isSpot = false
     /// What the end is called where it is a position: "the start", "the way in".
@@ -55,17 +59,22 @@ nonisolated struct Station3DPoint: Hashable, Sendable {
             latitude.map { "\($0)" },
             longitude.map { "\($0)" },
             level.map { "\($0)" },
+            number.map { "#\($0)" },
+            tolerance.map { "~\($0)" },
             isSpot ? "spot" : nil
         ].map { $0 ?? "" }.joined(separator: ",")
     }
 
     func endpoint(in model: Station3D.Model) -> StationRouter.Endpoint {
         let xy = coordinate.map(model.toLocal)
+        let uic = uic.flatMap(Station3DCatalog.uic(of:)) ?? uic
         if let ref { return .stop(
-            .init(uic: uic.flatMap(Station3DCatalog.uic(of:)) ?? uic, ref: ref, sector: sector, at: isSpot ? xy : nil),
+            .init(uic: uic, ref: ref, sector: sector, at: isSpot ? xy : nil),
             fallback: xy,
-            level: level
+            level: level,
+            number: number
         ) }
+        if let tolerance, let uic, let xy { return .bay(xy, uic: uic, tolerance: tolerance, number: number) }
         if let entrance { return .entrance(entrance) }
         return .position(xy ?? .zero, level: level)
     }

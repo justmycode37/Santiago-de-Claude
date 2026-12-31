@@ -148,10 +148,9 @@
     .maplibregl-canvas { position: absolute; left: 0; top: 0; }
     .maplibregl-canvas-container.maplibregl-interactive { cursor: grab; user-select: none; }
     .maplibregl-marker { position: absolute; top: 0; left: 0; will-change: transform; }
-    /* The map as last seen here until it is drawn (src/inline/map-picture.ts), and a journey's line until MapLibre has it (src/app/quick-line.ts) */
+    /* The map as last seen here until it is drawn (src/inline/map-picture.ts) */
     #mapPicture { position: fixed; top: 0; left: 0; max-width: none; pointer-events: none; will-change: transform; }
-    #map #mapPicture, .quick-line { position: absolute; top: 0; left: 0; pointer-events: none; }
-    .quick-line { width: 100%; height: 100%; }
+    #map #mapPicture { position: absolute; top: 0; left: 0; pointer-events: none; }
     /* Keep labels and route colours readable while the imagery is on its way. */
     #map.satellite-loading::after {
       content: ""; position: absolute; inset: var(--margin, 0px); z-index: 6; pointer-events: none;

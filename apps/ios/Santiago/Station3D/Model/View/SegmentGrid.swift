@@ -1,66 +1,32 @@
 import Foundation
 
-/// Line segments found by place: a grid of cells, each with the segments that touch it (geom2d.ts `SegmentGrid`). A
-/// segment in several cells can be visited more than once.
+/// Line segments found by place: a grid of cells, each with the segments that touch it (geom2d.ts `SegmentGrid`).
 nonisolated final class SegmentGrid {
     typealias XY = Station3D.XY
-    struct Segment: Sendable { var a: XY; var b: XY; var tag: Int }
 
-    private(set) var segments: [Segment] = []
-    private let cell: Double
+    private var segments: [(a: XY, b: XY)] = []
     private var cells: [SIMD2<Int32>: [Int]] = [:]
+    private static let cell = 6.0
 
-    init(cell: Double = 6) {
-        self.cell = cell
+    private func span(_ lo: Double, _ hi: Double) -> ClosedRange<Int32> {
+        Int32((lo / Self.cell).rounded(.down)) ... Int32((hi / Self.cell).rounded(.down))
     }
-
-    private func span(_ lo: Double,
-                      _ hi: Double) -> ClosedRange<Int32>
-    {
-        Int32((lo / cell).rounded(.down)) ... Int32(
-            (hi / cell).rounded(.down)
-        )
+    func add(line: [XY]) {
+        for (a, b) in zip(line, line.dropFirst()) {
+            for gx in span(min(a.x, b.x), max(a.x, b.x)) {
+                for gy in span(min(a.y, b.y), max(a.y, b.y)) {
+                    cells[SIMD2(gx, gy), default: []].append(segments.count)
+                }
+            }
+            segments.append((a, b))
+        }
     }
-
-    func add(_ a: XY, _ b: XY, tag: Int = -1) {
-        let i = segments.count
-        segments.append(Segment(a: a, b: b, tag: tag))
-        for gx in span(min(a.x, b.x), max(a.x, b.x)) { for gy in span(min(a.y, b.y), max(a.y, b.y)) { cells[
-            SIMD2(gx, gy),
-            default: []
-        ].append(i) } }
-    }
-    func add(line: [XY], tag: Int = -1) {
-        for (a, b) in zip(line, line.dropFirst()) { add(a, b, tag: tag) }
-    }
-
-    /// The first segment in the box for which `test` holds.
-    @discardableResult
-    func first(from a: XY, to b: XY, pad: Double = 0, where test: (Segment) -> Bool) -> Segment? {
-        for gx in span(min(a.x, b.x) - pad, max(a.x, b.x) + pad) {
-            for gy in span(min(a.y, b.y) - pad, max(a.y, b.y) + pad) {
-                for i in cells[SIMD2(gx, gy)] ?? [] where test(segments[i]) { return segments[i] }
+    func isNear(_ p: XY, within r: Double) -> Bool {
+        span(p.x - r, p.x + r).contains { gx in
+            span(p.y - r, p.y + r).contains { gy in
+                (cells[SIMD2(gx, gy)] ?? []).contains { Plane.distance(p, segments[$0].a, segments[$0].b) < r }
             }
         }
-        return nil
-    }
-    func each(around p: XY, within r: Double, _ visit: (Segment) -> Void) {
-        first(from: p, to: p, pad: r) { visit($0); return false }
-    }
-
-    func isNear(_ p: XY,
-                within r: Double) -> Bool
-    {
-        first(from: p, to: p, pad: r) { Plane.distance(p, $0.a, $0.b) < r } != nil
-    }
-    /// Metres to the nearest segment, at most `r`.
-    func distance(_ p: XY, within r: Double) -> Double {
-        var best = r
-        each(around: p, within: r) { best = min(best, Plane.distance(p, $0.a, $0.b)) }
-        return best
-    }
-    func isCrossed(from a: XY, to b: XY) -> Bool {
-        first(from: a, to: b) { Plane.crosses(a, b, $0.a, $0.b) } != nil
     }
 }
 
@@ -105,12 +71,5 @@ nonisolated enum Plane {
     }
     static func distance(_ p: XY, _ a: XY, _ b: XY) -> Double {
         length(p, a + (b - a) * along(p, a, b))
-    }
-
-    static func crosses(_ a: XY, _ b: XY, _ c: XY, _ d: XY) -> Bool {
-        func o(_ p: XY, _ q: XY, _ r: XY) -> Bool {
-            (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x) > 0
-        }
-        return o(c, d, a) != o(c, d, b) && o(a, b, c) != o(a, b, d)
     }
 }

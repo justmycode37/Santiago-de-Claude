@@ -53,10 +53,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.MapTrail
+import app.omniroute.santiago.map.OwnInTerrain
 import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.VEHICLE_DIM_MS
 import app.omniroute.santiago.map.VEHICLE_EXPIRE_MS
 import app.omniroute.santiago.rendering.Es3FallbackContextFactory
+import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.ui.MapSystemBars
 import app.omniroute.santiago.ui.rememberReducedMotion
 import app.omniroute.santiago.ui.santiagoColors
@@ -77,6 +79,8 @@ import kotlinx.coroutines.withContext
 
 private const val SWISS_LAT = 46.8182
 private const val SWISS_LON = 8.2275
+/** Between two looks at whether they sit in a vehicle, and where, while it is not seen to move. */
+private const val OWN_LOOK_MS = 250L
 private const val TERRAIN_CREDIT = "© swisstopo · © Mapterhorn (swissALTI3D)"
 
 private fun Coord.latLon(): Pair<Double, Double>? {
@@ -263,6 +267,25 @@ internal fun TerrainScreen(
         delay(VEHICLE_EXPIRE_MS - VEHICLE_DIM_MS)
         scene.requestRender()
     }
+    // The vehicle somebody sits in, and the dot in it. Nothing is asked while they are in none.
+    var ownDot by remember { mutableStateOf<Coord?>(null) }
+    val latestTraffic by rememberUpdatedState(traffic)
+    LaunchedEffect(window != null) {
+        val own = OwnInTerrain(Follow.own)
+        try {
+            while (window != null) {
+                val at = latestTraffic?.let { own.frame(it.vehiclesList, it.t) }
+                val changed = at != null || scene.own != null
+                scene.own = at
+                ownDot = at?.dot
+                if (changed) scene.requestMotionFrame()
+                delay(if (at?.moving != true) OWN_LOOK_MS else if (scene.lowMemory) 65L else 32L)
+            }
+        } finally {
+            scene.own = null
+            ownDot = null
+        }
+    }
     val sceneSync = remember {
         object {
             var initialized = false
@@ -408,7 +431,7 @@ internal fun TerrainScreen(
     }
 
     fun userTarget(base: TerrainCamera): TerrainCamera? {
-        val (la, lo) = user ?: return null
+        val (la, lo) = ownDot?.latLon() ?: user ?: return null
         return base.withTarget(frame.x(lo), frame.y(la)).let { if (it.zoom < 14.0) it.copy(zoom = 14.0) else it }
     }
 
@@ -555,7 +578,7 @@ internal fun TerrainScreen(
                 onStop = it,
             )
         }
-        Markers(scene, info, density, paths, user)
+        Markers(scene, info, density, paths, ownDot?.latLon() ?: user)
         MapSystemBars()
 
         val readout = rememberTerrainReadoutState(scene, info, camera, paths, user, sat, national)

@@ -16,7 +16,7 @@ import kotlin.math.sin
 internal data class StationFrame(
     val camera: StationCamera,
     /** Floors stretched upwards so they read (×2.2), or 1 for true heights. */
-    val stretch: Float = 2.2f,
+    val stretch: Float = StationScene.STRETCH,
     /** Levels in focus: everything above [focusHi] is lifted away, everything below [focusLo] is faint. */
     val focusLo: Float = -10000f,
     val focusHi: Float = 10000f,
@@ -37,6 +37,8 @@ internal data class StationFrame(
     val here: DoubleArray? = null,
     /** The walker's heading in plan (radians from east, counter-clockwise). */
     val walkerHeading: Float = 0f,
+    /** First person in a lift: where one stands in its cabin (model x, y, height in metres) and its heading. */
+    val lift: DoubleArray? = null,
 ) {
     override fun equals(other: Any?): Boolean =
         other is StationFrame &&
@@ -52,7 +54,8 @@ internal data class StationFrame(
             (xray?.contentEquals(other.xray) ?: (other.xray == null)) &&
             xrayRadius == other.xrayRadius &&
             here.contentEq(other.here) &&
-            walkerHeading == other.walkerHeading
+            walkerHeading == other.walkerHeading &&
+            lift.contentEq(other.lift)
 
     override fun hashCode(): Int {
         var h = camera.hashCode()
@@ -68,6 +71,7 @@ internal data class StationFrame(
         h = 31 * h + xrayRadius.toBits()
         h = 31 * h + (here?.contentHashCode() ?: 0)
         h = 31 * h + walkerHeading.toBits()
+        h = 31 * h + (lift?.contentHashCode() ?: 0)
         return h
     }
 
@@ -145,6 +149,22 @@ internal class StationRenderer : GLSurfaceView.Renderer {
             trainVersion.incrementAndGet()
         }
 
+    /** The usual trains where yours is not known, drawn faintly over the rest; null: none. */
+    @Volatile
+    var usual: MeshData? = null
+        set(v) {
+            field = v
+            usualVersion.incrementAndGet()
+        }
+
+    /** The cabin of a lift, for [StationFrame.lift]. */
+    @Volatile
+    var car: MeshData? = null
+        set(v) {
+            field = v
+            carVersion.incrementAndGet()
+        }
+
     @Volatile var frame: StationFrame = StationFrame(StationCamera())
     /** Called on the GL thread with the drawing size. */
     @Volatile var onSize: ((Int, Int) -> Unit)? = null
@@ -176,6 +196,8 @@ internal class StationRenderer : GLSurfaceView.Renderer {
     private val walkerVersion = AtomicInteger(0)
     private val hereVersion = AtomicInteger(0)
     private val trainVersion = AtomicInteger(0)
+    private val usualVersion = AtomicInteger(0)
+    private val carVersion = AtomicInteger(0)
 
     private var program = 0
     private var aPos = -1
@@ -213,8 +235,23 @@ internal class StationRenderer : GLSurfaceView.Renderer {
     private val walkerBuf = Buf()
     private val hereBuf = Buf()
     private val trainBuf = Buf()
+    private val usualBuf = Buf()
+    private val carBuf = Buf()
     private val bufs =
-        listOf(mainBuf, overBuf, povBuf, linesBuf, shellBuf, fillBuf, routeBuf, walkerBuf, hereBuf, trainBuf)
+        listOf(
+            mainBuf,
+            overBuf,
+            povBuf,
+            linesBuf,
+            shellBuf,
+            fillBuf,
+            routeBuf,
+            walkerBuf,
+            hereBuf,
+            trainBuf,
+            usualBuf,
+            carBuf,
+        )
     private var fills: List<Fill> = emptyList()
     private var width = 1
     private var height = 1
@@ -352,6 +389,7 @@ internal class StationRenderer : GLSurfaceView.Renderer {
             draw(layer)
             if (!pov) drawLines()
             drawTrain(cutaway, f.xrayRadius)
+            if (pov) drawLift(f)
             // 2. the way and the walker
             GLES20.glUniform1f(uPass, 2f)
             draw(routeBuf)
@@ -382,6 +420,8 @@ internal class StationRenderer : GLSurfaceView.Renderer {
             if (!pov) drawLines()
             drawTrain(cutaway, f.xrayRadius)
             if (f.buildings) draw(shellBuf)
+            if (pov) drawLift(f)
+            drawUsual()
             // 4. from above: the way's core where the building hides it, faintly (single-sided, without dark casing or
             // arrowheads)
             if (!pov) {
@@ -430,6 +470,8 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         sync(routeBuf, routeVersion.get()) { route }
         sync(walkerBuf, walkerVersion.get()) { walker }
         sync(trainBuf, trainVersion.get()) { train }
+        sync(usualBuf, usualVersion.get()) { usual }
+        sync(carBuf, carVersion.get()) { car }
         sync(hereBuf, hereVersion.get()) { here }
     }
 
@@ -540,6 +582,30 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         if (cutaway) GLES20.glUniform1f(uXrayR, radius)
     }
 
+    private fun drawLift(f: StationFrame) {
+        val at = f.lift?.takeIf { it.size >= 4 } ?: return
+        GLES20.glUniform3f(uOffset, at[0].toFloat(), at[2].toFloat(), (-at[1]).toFloat())
+        GLES20.glUniform1f(uRot, at[3].toFloat())
+        draw(carBuf)
+        GLES20.glUniform1f(uRot, 0f)
+        GLES20.glUniform3f(uOffset, 0f, 0f, 0f)
+    }
+
+    /** A guess must not look like a train that is there: one even, faint layer, whatever is inside it. */
+    private fun drawUsual() {
+        if (usualBuf.count == 0) return
+        GLES20.glColorMask(false, false, false, false)
+        GLES20.glDepthMask(true)
+        GLES20.glUniform1f(uPass, 0f)
+        draw(usualBuf)
+        GLES20.glColorMask(true, true, true, true)
+        GLES20.glDepthMask(false)
+        GLES20.glUniform1f(uPass, 1f)
+        GLES20.glUniform1f(uAlpha, USUAL_ALPHA)
+        draw(usualBuf)
+        GLES20.glUniform1f(uAlpha, 1f)
+    }
+
     private fun drawLines() {
         if (linesBuf.count == 0) return
         GLES20.glUniform2f(uLineFade, LINE_FADE_NEAR, LINE_FADE_FAR)
@@ -566,10 +632,10 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         GLES20.glUniform1f(uPass, 4f)
         val skip = if (pov) Fill.OVERHEAD else Fill.FIRST_PERSON
         for (fl in fills) {
-            if (fl.mode == skip || fl.alpha < 0.004f) continue
+            if (fl.mode == skip) continue
             if ((fl.mat == StationMat.CEIL || fl.underside) && eyeY > fl.y * f.stretch + 0.01f) continue
-            if (fl.levelLo > focusHi + 0.01f) continue
-            val faint = fl.levelHi < focusLo - 0.01f || fl.alpha < 0.985f
+            if (fl.level > focusHi + 0.01f) continue
+            val faint = fl.level < focusLo - 0.01f
             if (faint != translucent) continue
             if (fl.pushedBack) {
                 GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
@@ -632,6 +698,7 @@ internal class StationRenderer : GLSurfaceView.Renderer {
 
     companion object {
         internal const val LINE_FADE_NEAR = 95f
+        private const val USUAL_ALPHA = 0.4f
         internal const val LINE_FADE_FAR = 420f
 
         /**

@@ -184,7 +184,7 @@ class TrackerTest {
         val riding = Tracker()
         riding.update(m, fix(TestTrips.stopA, T + 250), (T + 250) * 1000)
         riding.update(m, fix(onBus, T + 400, acc = 15.0), (T + 400) * 1000)
-        val early = OwnStatus(gotOffEarly = OwnStatus.Early(key, T + 410.0))
+        val early = OwnStatus(gotOffEarly = (key to T + 410.0))
         riding.update(m, null, (T + 410) * 1000, own = early)
         assertEquals(Tracker.Known(early = 1, riding = setOf(1)), riding.known)
         for (known in bothGoOn(riding)) assertEquals(Tracker.Known(early = 1, riding = setOf(1)), known)

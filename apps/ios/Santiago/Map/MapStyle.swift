@@ -18,6 +18,9 @@ enum MapStyle: String {
     }
     static let empty = #"{"version":8,"sources":{},"layers":[]}"#
 
+    /// Anchor for custom shapes and the 3D world. No ground source or paint.
+    static let overlays = #"{"version":8,"sources":{},"layers":[{"id":"slot-shapes","type":"background","layout":{"visibility":"none"}}]}"#
+
     /// What is seen before there is a map.
     var ground: UIColor {
         switch self {
@@ -45,7 +48,4 @@ enum MapStyle: String {
     }
     /// A layer that begins at this zoom is never drawn.
     static let never: Float = 30
-
-    /// The tiles seen lately stay on the phone, up to this much.
-    static let kept: UInt = 300_000_000
 }

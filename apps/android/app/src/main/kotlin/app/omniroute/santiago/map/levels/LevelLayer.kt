@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
+import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.CityLayer
@@ -21,11 +22,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplibre.android.maps.Style
-import org.maplibre.android.style.expressions.Expression
-import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
-import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.MultiPolygon
 import org.maplibre.geojson.Point
@@ -124,6 +122,8 @@ internal class LevelLayer(
     private var pitShown: Boolean = false
     private var cutFloor: LevelFloor? = null
     private var cutMask: MultiPolygon? = null
+    private var coveredFloor: LevelFloor? = null
+    private var covered: List<Coord> = emptyList()
     private var lastZoom: Double = 0.0
     private var lastCenter: Coord? = null
     private var lastLanguage: String = "en"
@@ -135,7 +135,6 @@ internal class LevelLayer(
     private var planSourceJson: String = LevelPlanBuilder.EMPTY_COLLECTION
     private var signsSourceJson: String = LevelPlanBuilder.EMPTY_COLLECTION
     private var lastPublishedState: LevelPickerState? = null
-    private var platformFiltered: Boolean = false
     private var released: Boolean = false
 
     val isExpanded: Boolean
@@ -153,6 +152,21 @@ internal class LevelLayer(
             cutFloor = floor
         }
         return cutMask
+    }
+
+    /** Squares of the ground, [COVER_M] metres long, where the open level has signs of its own instead of the map's. */
+    fun covered(): List<Coord> {
+        val scene = activeScene ?: return emptyList()
+        val floor = activeFloor ?: return emptyList()
+        if (coveredFloor !== floor) {
+            covered =
+                floor.field.squares(COVER_M).map { p ->
+                    val (lat, lon) = scene.model.toLatLng(p)
+                    coord(lat, lon)
+                }
+            coveredFloor = floor
+        }
+        return covered
     }
 
     private fun cutMaskOf(scene: LevelScene, floor: LevelFloor): MultiPolygon? {
@@ -176,11 +190,9 @@ internal class LevelLayer(
     fun styleLoaded(loaded: Style?) {
         style = loaded
         planVisible = false
-        platformFiltered = false
         if (loaded == null) return
         applyStyleSources(loaded)
         applyPlanVisibility(loaded)
-        applyPlatformSuppression(loaded)
     }
 
     /** Called on camera idle (never per pan frame) to evaluate station proximity & hysteresis. */
@@ -376,7 +388,6 @@ internal class LevelLayer(
             style?.let { loaded ->
                 applyStyleSources(loaded)
                 applyPlanVisibility(loaded)
-                applyPlatformSuppression(loaded)
             }
             if (scene != null && floor != null) loadShapes(scene, floor)
         }
@@ -432,23 +443,8 @@ internal class LevelLayer(
         }
     }
 
-    /** Hides MapLibre's generic all-levels platform dots inside the open station so only this level's badges show. */
-    private fun applyPlatformSuppression(loaded: Style) {
-        val cut = buildingCutMask()
-        if (cut == null && !platformFiltered) return
-        platformFiltered = cut != null
-        val dotLayer = loaded.getLayerAs<CircleLayer>("platform-dot")
-        val refLayer = loaded.getLayerAs<SymbolLayer>("platform-ref")
-        val refBase = Expression.neq(Expression.get("ref"), Expression.literal(""))
-        if (cut == null) {
-            dotLayer?.setFilter(Expression.literal(true))
-            refLayer?.setFilter(refBase)
-        } else {
-            val outside = Expression.gt(Expression.distance(cut), 0.1)
-            dotLayer?.setFilter(outside)
-            refLayer?.setFilter(Expression.all(refBase, outside))
-        }
-    }
+    val openStations: Set<String>
+        get() = if (activeFloor == null) emptySet() else activeScene?.uics.orEmpty()
 
     private fun emitUiState() {
         val scene = activeScene
@@ -485,6 +481,8 @@ internal class LevelLayer(
     private data class HandPick(val station: String, val floorId: Double?)
 
     companion object {
+        const val COVER_M = 24.0
+
         /** Outlives the layer: a change between day and night builds the whole screen anew. */
         private var handPick: HandPick? = null
 

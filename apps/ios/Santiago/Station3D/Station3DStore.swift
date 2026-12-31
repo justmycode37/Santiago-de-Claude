@@ -21,7 +21,10 @@ final class Station3DStore {
     /// The step or floor shown, and what moves.
     private(set) var state = StationSceneController.State()
     private(set) var showsAll = false
+    private(set) var showsBuildings = false
     private(set) var sources = ""
+    /// What the station announces for the day of the way (works, closed tracks).
+    private(set) var announcements: [String] = []
     /// The journey has a walk through this layout, found or not.
     private(set) var hasJourneyWalk = false
 
@@ -87,9 +90,7 @@ final class Station3DStore {
         }
         let trains = loadTrains()
         do {
-            async let m = loader.model(key)
-            async let s = loader.solid(key)
-            let (model, solid) = try await (m, s)
+            let (model, solid) = try await loader.station(key)
             title = request.title ?? model.name
             var sources: [String] = []
             for a in model.attribution + solid.attribution where !sources.contains(a) { sources.append(a) }
@@ -116,6 +117,7 @@ final class Station3DStore {
             c.onChange = { [weak self] in self?.changed($0) }
             c.onRoute = { [weak self] in self?.shown($0) }
             c.onUser = { [weak self] u, on in self?.user = u; self?.following = on }
+            c.onFailure = { [weak self] in self?.phase = Self.unreadable }
             await c.setRoute(first)
             try Task.checkCancellation()
             if first == nil, let end = request.to ?? request.from,
@@ -125,21 +127,26 @@ final class Station3DStore {
             platformEnd = request.to?.isSpot == true && model.layout == nil ? nil : first?.points.last?.xy
             // (light turned to dark meanwhile)
             await c.setLook(self.look)
-            if model.layout == nil { choices = await Self.choices(model, day: request.day) }
+            if model.layout == nil {
+                choices = await Self.choices(model, day: request.day)
+                announcements = await Self.announcements(model, day: request.day)
+            }
             // (closed meanwhile: the trains' tasks would come after `close`, and nobody would end them)
             try Task.checkCancellation()
+            guard c.failure == nil else { phase = Self.unreadable; return }
             phase = .ready
             startTrains(trains)
         } catch is CancellationError {} catch Station3DLoader.LoadError.unknownStation {
             phase = .failed(String(localized: "There is no 3D view of this station."), canRetry: false)
         } catch {
-            phase = .failed(
-                String(
-                    localized: "This station’s 3D model could not be loaded. Check your connection, then try again."
-                ),
-                canRetry: true
-            )
+            phase = Self.unreadable
         }
+    }
+    private static var unreadable: Phase {
+        .failed(
+            String(localized: "This station’s 3D model could not be loaded. Check your connection, then try again."),
+            canRetry: true
+        )
     }
 
     func setLook(_ l: StationLook) async {
@@ -160,6 +167,7 @@ final class Station3DStore {
     }
     private func level(of end: Station3DPoint, in m: Station3D.Model) -> Double? {
         if let l = end.level { return l }
+        if let n = end.number, let c = end.coordinate { return m.level(numbered: n, at: m.toLocal(c)) }
         guard let ref = end.ref else { return nil }
         let uic = end.uic.flatMap(Station3DCatalog.uic(of:)) ?? end.uic
         return m.stops.first { $0.uic == uic && (ref.isEmpty || $0.ref == ref) }?.level
@@ -184,6 +192,9 @@ final class Station3DStore {
         _ p: StationRouter.Prefs
     ) async -> Station3D.XY? {
         r.platformEnd(in: m, prefs: p)
+    }
+    @concurrent private static func announcements(_ m: Station3D.Model, day: String?) async -> [String] {
+        m.opened?.closures(on: day ?? StationRouter.today()).notices.map(\.text) ?? []
     }
     @concurrent private static func choices(_ m: Station3D.Model,
                                             day: String?) async -> StationChoices
@@ -229,6 +240,12 @@ final class Station3DStore {
     func toggleAll() async {
         showsAll.toggle()
         await controller?.setShowsAll(showsAll)
+    }
+    /// (a plan without a model always has them)
+    var hasBuildings: Bool { !isLayout && controller?.solid.shell.contains { $0.kind == "building" } ?? false }
+    func toggleBuildings() async {
+        showsBuildings.toggle()
+        await controller?.setBuildings(showsBuildings)
     }
     func show(floor id: Double) {
         controller?.showFloor(state.floor == id ? nil : id)
@@ -359,7 +376,8 @@ final class Station3DStore {
               let to = request.to else { return overviewAgain() }
         aimed = doors
         func end(_ p: Station3DPoint, _ d: StationRouter.StopRef?) -> Endpoint {
-            d.map { .stop($0, fallback: p.coordinate.map(model.toLocal), level: p.level) } ?? p.endpoint(in: model)
+            d.map { .stop($0, fallback: p.coordinate.map(model.toLocal), level: p.level, number: p.number) } ?? p
+                .endpoint(in: model)
         }
         guard let r = await Self.way(model, end(from, doors.from), end(to, doors.to), prefs), doors == aimed,
               picked == nil, !exploring else { return overviewAgain() }

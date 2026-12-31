@@ -93,7 +93,7 @@ internal object LevelPlanBuilder {
         }
 
         // 5. Tracks.
-        for (track in LevelFloorMesh.collectTracks(levelId, floor.z, model, solid)) {
+        for (track in LevelFloorMesh.collectTracks(levelId, model, solid)) {
             addLine(track, "track")
         }
 

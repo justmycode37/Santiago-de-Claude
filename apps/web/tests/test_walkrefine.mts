@@ -142,9 +142,20 @@ type AppPage = {
   refresh: () => Promise<RefreshResponse>;
   listDrawn: number;
 };
-type Feat = {
-  properties: { step: number; kind: string; approx?: boolean; under?: boolean; img?: string };
-  geometry: { type: string; coordinates: LngLat };
+/** One line of the way, as it goes to the map. */
+type RouteLeg = {
+  step: number;
+  kind: string;
+  path: LngLat[];
+  done?: boolean;
+  approx?: boolean;
+  approxStart?: number | null;
+  approxEnd?: number | null;
+  levels?: number[] | null;
+  changes?: { at: LngLat; from: number; to: number; way: string }[];
+  covered?: [number, number, boolean][];
+  door?: LngLat;
+  rail?: { under: boolean; portal: boolean }[];
 };
 
 let page: AppPage;
@@ -176,6 +187,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
   ['pill.ts', ['askWithMap', 'updateProgress', 'updatePillTimes', 'goToStep']],
   ['journey-nav.ts', ['planClosed']],
   ['location.ts', [], { userLngLat: null }],
+  ['painted.ts', [], { painted: nothing }],
   ['journey-map.ts', ['setRoute'], { jBody: null, jFoot: null, jHead: null }],
   ['platforms.ts', ['PLATFORMS'], { platformKey: (p: string | null | undefined) => String(p || '').toUpperCase() }],
   ['../extensions/host.ts', ['switchRow']],
@@ -412,10 +424,9 @@ const answer = (k: number, durationS: number, more: Partial<FakeEngineWalk> = {}
       )
     : settle();
 };
-const feats = (ss: FakeStep[]) => JS.stepFeatures(ss, false) as Feat[];
-const walkLines = (i: number) =>
-  feats(S.journey.steps).filter((f) => f.properties.step === i && f.properties.kind === 'walk');
-const isApprox = (i: number) => !!walkLines(i)[0].properties.approx;
+const legs = (ss: FakeStep[]) => JS.routeLegs(ss) as RouteLeg[];
+const walkLines = (i: number) => legs(S.journey.steps).filter((l) => l.step === i && l.kind === 'walk');
+const isApprox = (i: number) => !!(walkLines(i)[0].approx || walkLines(i)[0].approxStart);
 const hasDir = (s: FakeStep, txt: string) => s.walks!.at(-1)!.dirs!.some((d) => d.text === txt);
 const sp = (s: FakeStep) => JS.spareOf(s);
 const idxOf = (ss: FakeStep[], type: string) => ss.findIndex((x) => x.type === type && (type !== 'walk' || x.final));
@@ -965,12 +976,7 @@ await testAsync('11-19: spare time, station models, doors, estimates, endpoints,
     await expectAsk(() => ansS(0, [B, end], false), 1);
     assert(same(at(body().to), pl) && body().from.exact === true, `13 asked ${m}m`);
     await answer(0, 20, { distanceM: m + 4, door: doorAt(door) });
-    assert(
-      st.lines!.length === 2 &&
-        feats(ss).some((f) => f.properties.kind === 'door' && same(f.geometry.coordinates, door)) &&
-        hasDir(st, ENT),
-      `13 ${m}m`,
-    );
+    assert(st.lines!.length === 2 && legs(ss).some((l) => l.door && same(l.door, door)) && hasDir(st, ENT), `13 ${m}m`);
   }
   const P14 = east(B, 470),
     st14 = fin(await show(egress(P14, 120), P14, 'bern')); // 14
@@ -1016,11 +1022,10 @@ await testAsync('11-19: spare time, station models, doors, estimates, endpoints,
       steps: [step('stairs-down', 0, 2)],
     }),
   );
-  const f17 = feats(s17).filter((f) => f.properties.step === i17);
+  const f17 = legs(s17).filter((l) => l.step === i17);
   assert(
-    f17.some((f) => f.properties.kind === 'walk' && f.properties.under) &&
-      f17.some((f) => f.properties.kind === 'lvl' && f.properties.img?.startsWith('lv|d|')) &&
-      f17.every((f) => f.geometry.type !== 'Polygon') &&
+    f17.some((l) => l.levels?.some((v) => v < 0)) &&
+      f17.some((l) => l.changes?.some((c) => c.to < 0)) &&
       ch17.walkMin === 3 &&
       sp(ch17).text === '3 min to spare',
     '17a underground',
@@ -1062,13 +1067,7 @@ await testAsync('11-19: spare time, station models, doors, estimates, endpoints,
     door19 = east(B, 5),
     s19 = await show(egress(P19, 5, { distanceM: 6, geometry: [B, door19], door: doorAt(door19) }), P19);
   const i19 = idxOf(s19, 'walk');
-  assert(
-    i19 >= 0 &&
-      !nAsk() &&
-      feats(s19).some((f) => f.properties.kind === 'door' && f.properties.step === i19) &&
-      hasDir(s19[i19], ENT),
-    '19',
-  );
+  assert(i19 >= 0 && !nAsk() && legs(s19).some((l) => l.door && l.step === i19) && hasDir(s19[i19], ENT), '19');
   eq(JS.journeyEnd(), Tms(30));
 });
 

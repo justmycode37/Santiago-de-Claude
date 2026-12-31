@@ -220,7 +220,7 @@ if (isEntry(import.meta.url)) {
     KX = 111195 * Math.cos((O[1] * Math.PI) / 180),
     KY = 111195;
   const at = (e: number, n: number): LngLat => [O[0] + e / KX, O[1] + n / KY];
-  const dest = { _map: {} as object | null, at: O, getLngLat: () => ({ toArray: () => dest.at }), remove: nothing };
+  const dest = { at: O, show: nothing };
   let follow = nothing,
     near: object | null = null,
     ranking: object = { ranked: [], pace: 'still' };
@@ -243,7 +243,7 @@ if (isEntry(import.meta.url)) {
     },
     'search.ts': {
       destMarker: dest,
-      startMarker: { remove: nothing, setLngLat: nothing, _map: null },
+      startMarker: { at: null, show: nothing },
       inputs: { from: {} },
       wrap: null,
     },

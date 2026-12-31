@@ -127,7 +127,8 @@ export function start(boot?: BootHandle | null) {
   function pad() {
     Object.assign(mapSpace, spaceOf(side, currentPage()));
     const m = getMap();
-    if (!m || busy || m.isMoving()) return;
+    // (along with your own dot, what lies over the map is counted by who goes along: src/app/here-follow.ts)
+    if (!m || busy || m.isMoving() || body.classList.contains('following-here')) return;
     const left = currentSize() === 'desktop' ? mapSpace.side - 48 : 0,
       was = m.getPadding(),
       padding = { top: 0, right: 0, bottom: 0, left };

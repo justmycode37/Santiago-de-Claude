@@ -11,6 +11,7 @@ import { SLOTS } from '../extensions/slots.ts';
 import { GpsFilter, type Fix } from '../gps-filter.ts';
 import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
+import { forgetPlace, noteForgotten, noteGranted, wasTaken } from '../place-kept.ts';
 
 export { CH_BOUNDS };
 export const LAST_LOCATION_KEY = jsonKey<LngLat | null>(LAST_LOCATION, { clean: cleanLocation, default: () => null });
@@ -40,6 +41,9 @@ let epoch = 0;
 export const syncWatch = () => {
   if (geoCoreStarted) window.EARLY_GEO?.sync?.();
 };
+/** What wants good fixes though nothing on the screen does (`needs` of the location's plan in the rules). */
+let needs: () => string[] = () => [];
+export const wantFixes = (fn: typeof needs) => void (needs = fn);
 let hooks: GeoMapHooks | null = null,
   geoCoreStarted = false;
 
@@ -68,6 +72,8 @@ export function resetGeoCore() {
   release();
   clearPosition();
   fixListeners.clear();
+  accessListeners.clear();
+  access = undefined;
   hooks = null;
   geoCoreStarted = false;
   Object.assign(geoS, initialState());
@@ -114,6 +120,19 @@ export const onFix = (fn: FixListener): (() => void) => (
     fixListeners.delete(fn);
   }
 );
+/** What the browser says of the permission. 'here': a position came, whatever it says. */
+export type Access = PermissionState | 'here';
+const accessListeners = new Set<(access: Access) => void>();
+let access: Access | undefined;
+function sayAccess(now: Access | undefined) {
+  if (!now || now === access) return;
+  access = now;
+  for (const fn of [...accessListeners]) fn(now);
+}
+export const onAccess = (fn: (access: Access) => void) => {
+  accessListeners.add(fn);
+  if (access) fn(access);
+};
 const finite = (x: number | null | undefined): x is number => x != null && Number.isFinite(x);
 
 const release = () => geoS.waiting.splice(0).forEach((fn) => fn());
@@ -273,6 +292,7 @@ export function onPosition(pos: PositionFix) {
   if (!decision.follows) return;
   if (changed) clearPosition();
   if (!simulated) {
+    if (access !== 'granted') sayAccess('here');
     const dead = geoS.permDenied;
     Object.assign(geoS, { failed: false, permDenied: false, silentProbe: false, lastRealPos: pos });
     if (dead) restartWatch();
@@ -332,11 +352,20 @@ export const recoverWatch = (silent = false) =>
     (Object.assign(geoS, { failed: false, permDenied: false, silentProbe: silent }), restartWatch())
   );
 
-function denied() {
+/** The page may not know the position any more: neither this page nor the next start goes by the last one. */
+function withdrawn(now: 'denied' | 'prompt') {
   epoch++;
-  geoS.permDenied = geoS.failed = true;
   geoS.lastRealPos = null;
+  geoS.lastSavedAt = 0;
   if (!geoS.lastSimulated) clearPosition();
+  LAST_LOCATION_KEY.remove();
+  forgetPlace();
+  sayAccess(now);
+  if (!navigator.serviceWorker) noteForgotten(); // (else once the worker was told: map-keep.ts)
+}
+function denied() {
+  withdrawn('denied');
+  geoS.permDenied = geoS.failed = true;
   located();
 }
 export function onPositionError(err: Pick<GeolocationPositionError, 'code'>) {
@@ -399,7 +428,8 @@ export function startGeoCore() {
         tracking: body.contains('following') ? 'precise' : 'off',
         hasFix: !!userLngLat,
         settled: !!userLngLat,
-        locked: body.contains('following-position'),
+        locked: body.contains('following-position') || body.contains('following-here'),
+        needs: needs(),
         covered: root.hasAttribute('data-busy'),
         picking: body.contains('pin-armed'),
         offscreen: !!userLngLat && hooks?.offscreen(userLngLat),
@@ -421,8 +451,12 @@ export function startGeoCore() {
   const update = () => {
     if (signal.aborted) return;
     ready = true;
-    if (permission?.state === 'denied') denied();
-    else if (permission?.state === 'granted' && geoS.permDenied) recoverWatch(true);
+    const state = permission?.state;
+    if (state === 'granted') noteGranted();
+    if (state === 'prompt' && wasTaken(state)) withdrawn(state);
+    sayAccess(state);
+    if (state === 'denied') denied();
+    else if (state === 'granted' && geoS.permDenied) recoverWatch(true);
     else sync();
   };
   async function checkPermission() {

@@ -151,10 +151,10 @@ export function activate(ctx: ExtensionContext): void {
       key,
       (e) => {
         e.stopPropagation();
-        const to: { ll: LngLat; stop?: StationRouteStopRef; level?: number } = {
+        const to: { ll: LngLat; stop?: StationRouteStopRef; number?: number } = {
           ll: edge.ll,
           ...(edge.ref ? { stop: { uic, ref: edge.ref } } : {}),
-          ...(edge.level != null ? { level: edge.level } : {}),
+          ...(edge.level != null ? { number: edge.level } : {}),
         };
         const near = !whole && nearUser(edge.ll);
         open3d(null, {

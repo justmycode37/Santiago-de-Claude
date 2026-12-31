@@ -1,16 +1,20 @@
 //! Indoor station walks. Coordinates are local metres and level numbers.
 //! The rules crate turns the graph walk into instructions.
+mod access;
 mod change;
 mod ends;
+pub mod file;
 mod floor;
 pub mod identity;
 mod moved;
+mod numbers;
 mod search;
 mod shape;
 pub use change::{Change, Limits, Timing};
 pub use ends::End;
 pub use identity::platform_key;
 pub use moved::{Quay, Revision};
+pub use numbers::{mapped_level, numbering};
 pub use search::{Route, Segment};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -83,6 +87,8 @@ pub struct Prefs {
     pub fewer_stairs: bool,
     pub no_escalators: bool,
     pub walk_kmh: Option<f64>,
+    /// The walk counts towards a journey. Both ends have to be the places asked for.
+    pub timed: bool,
 }
 impl Prefs {
     fn active(&self) -> u8 {
@@ -169,6 +175,7 @@ pub struct Station {
     // A dangling edge has no arcs, but later edges keep their model indices.
     edges: Vec<Option<Edge>>,
     levels: Vec<(f64, f64)>,
+    numbers: numbers::Numbers,
     platforms: Vec<Area>,
     stops: Vec<Value>,
     entrances: Vec<Value>,
@@ -179,7 +186,10 @@ pub struct Station {
     closures: Vec<(Value, Vec<usize>)>,
     outgoing: Vec<Vec<usize>>,
     incoming: Vec<Vec<usize>>,
-    floors: floor::Floors,
+    /// Halls and passages with their closures.
+    halls: Vec<(Area, Value)>,
+    /// Read with the first walk that is drawn: the obstacles of a large station take a while.
+    floors: std::sync::OnceLock<floor::Floors>,
 }
 fn root(comp: &mut [usize], mut n: usize) -> usize {
     while comp[n] != n {
@@ -188,7 +198,8 @@ fn root(comp: &mut [usize], mut n: usize) -> usize {
     }
     n
 }
-fn active(v: &Value, day: &str) -> bool {
+/// Closed from the first day until the last, which is open again. Without dates it is closed until further notice.
+pub fn active(v: &Value, day: &str) -> bool {
     let date = |key: &str| {
         v[key].as_str().and_then(|s| s.get(..10)).filter(|s| s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-')
     };
@@ -248,12 +259,18 @@ impl Station {
         let mut station = Self {
             nodes,
             levels,
+            numbers: numbers::Numbers::read(&model["levels"]),
             edges: vec![],
             components: (0..n).collect(),
             main: 0,
             stop_nodes: vec![],
             closures: vec![],
             incoming: vec![vec![]; n],
+            halls: list(&model["areas"])
+                .iter()
+                .filter(|a| a["kind"] == "floor")
+                .map(|a| (Area::new(a), a["closed"].clone()))
+                .collect(),
             floors: Default::default(),
             outgoing: vec![vec![]; n],
             stops: list(&model["stops"]).to_vec(),
@@ -351,8 +368,21 @@ impl Station {
         station.stop_nodes = station.stops.iter().map(|s| station.platform_nodes(s)).collect();
         station.sectors.sort_by_key(|s| label(&s["name"]));
         station.match_closures(model);
-        station.floors = floor::Floors::read(model, |l| station.z(l)).unwrap_or_default();
+        if !model["solid"].is_null() {
+            station.survey(|| model.clone());
+        }
         Ok(station)
+    }
+
+    /// The floors and what stands on them, from the model with its `solid`. Drawn walks keep clear of it.
+    /// It is read only for the first walk.
+    pub fn survey(&self, model: impl FnOnce() -> Value) {
+        self.floors.get_or_init(|| floor::Floors::read(&model(), |l| self.z(l)).unwrap_or_default());
+    }
+
+    /// The platforms along an edge, by their keys.
+    pub fn platforms_of(&self, edge: usize) -> &[String] {
+        self.edges.get(edge).and_then(Option::as_ref).and_then(|e| e.platform).map_or(&[], |i| &self.platforms[i].refs)
     }
 
     /// A release must not ship a graph that local routing could only read in part.

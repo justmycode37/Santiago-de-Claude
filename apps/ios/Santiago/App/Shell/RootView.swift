@@ -130,9 +130,9 @@ private struct MadeAhead: ViewModifier {
             // (what a followed trip and a journey's pages know from the map, whether there is one or not)
             .task {
                 let stops = app.stops as? StopStore
-                async let index = stops?.load()
+                async let pack = stops?.load()
                 async let tunnels = RailTunnels.load()
-                await live.know(index, tunnels)
+                await live.know(pack, tunnels)
             }
     }
 
@@ -141,13 +141,7 @@ private struct MadeAhead: ViewModifier {
         // (in Low Power Mode, or on a hot phone, the page has the start for itself a little longer)
         if !hasMap, MapModel.isSparing { await calm(15) }
         if !hasMap, !Task.isCancelled {
-            let map = app.map, zoom = map.start.zoom
-            // (its programs come first, on a thread of their own: Now needs none of this one for them)
-            if !MapWarmUp.prepare(
-                map.style == .satellite ? .satellite : .light,
-                zoom: zoom,
-                pitch: map.in3D ? MapTilt().pitch(at: zoom) : 0
-            ) { await calm(2) }
+            await calm(2)
             guard !Task.isCancelled else { return }
             hasMap = true
         }

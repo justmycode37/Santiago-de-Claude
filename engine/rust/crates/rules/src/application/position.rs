@@ -140,7 +140,7 @@ impl Demand {
             Mode::Off
         } else if tracking_now || active {
             Mode::Fast
-        } else if accuracy == Accuracy::Best {
+        } else if accuracy == Accuracy::Best || accuracy == Accuracy::TenMetres {
             Mode::Auto
         } else {
             Mode::Balanced
@@ -270,6 +270,18 @@ mod tests {
             plan(json!({"foreground":true,"screen":"map","ready":true,"settled":true,"offscreen":true}))["mode"],
             "balanced"
         );
+    }
+    /// Which vehicle they sit in is told from the fixes, also where nothing else on the screen wants good ones.
+    #[test]
+    fn who_goes_in_a_vehicle_gets_better_fixes_only_in_front() {
+        let mut q =
+            json!({"foreground":true,"screen":"map","ready":true,"settled":true,"offscreen":true,"needs":["vehicle"]});
+        let going = plan(q.clone());
+        assert_eq!((&going["mode"], &going["accuracy"]), (&json!("auto"), &json!("tenMetres")));
+        q["foreground"] = json!(false);
+        assert_eq!(plan(q.clone())["runs"], false);
+        (q["foreground"], q["screen"]) = (json!(true), json!("settings"));
+        assert_eq!(plan(q)["runs"], false);
     }
     #[test]
     fn coarse_samples_can_reach_the_tracker_without_moving_the_marker() {

@@ -143,25 +143,6 @@ struct FollowGlideTests {
         #expect(abs(LiveGeo.angDiff(all.shots.last!.heading, 90)) < 3, "through the curve")
     }
 
-    /// The way before: with every fix another even move of 0.9 s. It stops and goes, and the limits above see it.
-    @Test func moveAfterMoveWasNone() {
-        var coming = Self.fixes(until: 150)[...], last = coming.removeFirst(), film = Film(), t = last.t, heading = 0.0
-        var d = MapDolly(MapShot(center: last.p, zoom: 14, heading: 0, pitch: 45), insets: .zero, at: t)
-        while t < 150 {
-            t += Self.rate
-            if let next = coming.first, next.t <= t {
-                last = coming.removeFirst()
-                if let b = FollowCam.lineBearing(Ride.line, atKm: last.km),
-                   abs(LiveGeo.angDiff(b, heading)) >= 5 { heading = b }
-                d.go(to: MapShot(center: last.p, zoom: 14, heading: heading, pitch: 45), takes: 0.9, evenly: true)
-            }
-            d.move(to: t)
-            film.add(d.shot)
-        }
-        let f = film.since(180)
-        #expect(f.place.v > 50 && f.place.a > 1000 && f.heading.a > 200)
-    }
-
     /// In a poor fix, or at a stop, another tilt is wanted for a moment: that is no reason.
     @Test func theTiltChangesOnlyForAReasonThatLasts() {
         let (flicker, _) = ride(until: 60) { Int($0 * 2) % 2 == 0 ? 45 : 40 }

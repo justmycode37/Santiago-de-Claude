@@ -11,6 +11,11 @@ fn path(points: Value, kinds: &[&str]) -> Value {
     json!({"graph":{"nodes":points,"edges":edges},"levels":[{"id":0,"z":0},{"id":-1,"z":-5,"name":"Underpass"}]})
 }
 
+fn load(m: Value, solid: Value) -> Value {
+    let q = serde_json::from_value(json!({"load":{"model":m,"solid":solid}})).unwrap();
+    ways::answer(q).unwrap()["id"].clone()
+}
+
 fn steps(m: &Value) -> Vec<Value> {
     let g = kante_ways::Station::new(m).unwrap();
     let names = Landmarks::new(m, &g.stop_nodes);
@@ -27,7 +32,7 @@ fn landings_warning_and_direction_share_the_graph_walk() {
         &["walk", "stairs", "walk", "stairs", "walk", "stairs"],
     );
     m["stops"] = json!([{"name":"Central","mode":"train","ref":"7","node":6,"nodes":[6],"level":0}]);
-    let id = ways::answer(ways::Question::Load(m)).unwrap()["id"].clone();
+    let id = load(m, Value::Null);
     let q = json!({"id":id,"what":"steps","from":{"node":0},"to":{"node":6},"prefs":{"stepFree":true},"localize":true});
     let response = ask(json!({"ask":q}));
     let r = &response["directions"];
@@ -180,13 +185,13 @@ fn floor_signs_recognise_half_levels_and_turns_at_the_same_distance() {
 
 #[test]
 fn drawn_route_preserves_step_boundaries_and_stationary_routes_have_one_piece() {
-    let mut m = path(
+    let m = path(
         json!([[2, 10, 0], [14.5, 13.5, 0], [25.5, 13.5, 0], [36, 10, 0], [44, 10, -1]]),
         &["walk", "walk", "walk", "stairs"],
     );
-    m["solid"] = json!({"slabs":[{"level":0,"rings":[[[0,0],[40,0],[40,20],[0,20],[0,0]],
+    let solid = json!({"slabs":[{"level":0,"rings":[[[0,0],[40,0],[40,20],[0,20],[0,0]],
         [[15,7],[25,7],[25,13],[15,13],[15,7]]]}]});
-    let id = ways::answer(ways::Question::Load(m)).unwrap()["id"].clone();
+    let id = load(m, solid);
     let route = |what: &str, to: usize| {
         ask(json!({"ask":{"id":id,"what":what,"from":{"node":0},"to":{"node":to},"localize":true}}))["directions"]
             .clone()

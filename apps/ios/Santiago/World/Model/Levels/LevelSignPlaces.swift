@@ -15,8 +15,7 @@ nonisolated struct LevelSignPlaces {
         middles = platforms.map { p in p.other.map { (p.at + platforms[$0].at) / 2 } ?? p.at }
         edges = platforms.map(\.at)
         for level in Set(platforms.map(\.level)) {
-            guard let z = s.levels.first(where: { $0.id == level })?.z else { continue }
-            let tracks = s.tracks.filter { $0.kind != "tram" && $0.line.count > 1 && abs($0.z + 0.5 - z) < 1.6 }
+            let tracks = s.tracks.filter { $0.kind != "tram" && $0.line.count > 1 && $0.level == level }
                 .map(\.line), slabs = s.slabs.filter { $0.level == level }
             // (an island once, by the lower of its two)
             let mine = platforms.indices.filter { platforms[$0].level == level && ($0 < platforms[$0].other ?? .max) }

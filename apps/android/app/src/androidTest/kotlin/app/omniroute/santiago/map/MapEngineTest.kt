@@ -32,7 +32,7 @@ class MapEngineTest {
     @Test
     fun itDrawsTheMapAndFollowsAFinger() {
         val activity = open("light")
-        val view = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as MapEngineView
+        val view = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as MapEngineSurface
         val first = settled(view, "light")
         assertTrue("only ${colours(first)} colours", colours(first) > SOME)
 
@@ -57,7 +57,7 @@ class MapEngineTest {
     @Test
     fun itComesBackAfterTheAppWasAway() {
         val activity = open("dark")
-        val view = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as MapEngineView
+        val view = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as MapEngineSurface
         val before = settled(view, "dark")
         // Its surface goes, and another comes.
         instrumentation.runOnMainSync { view.visibility = android.view.View.GONE }
@@ -77,7 +77,7 @@ class MapEngineTest {
         return instrumentation.startActivitySync(intent) as MapEngineActivity
     }
 
-    private fun drag(view: MapEngineView, x0: Float, y0: Float, x1: Float, y1: Float) {
+    private fun drag(view: MapEngineSurface, x0: Float, y0: Float, x1: Float, y1: Float) {
         val down = SystemClock.uptimeMillis()
         fun send(what: Int, x: Float, y: Float) {
             val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), what, x, y, 0)
@@ -98,7 +98,7 @@ class MapEngineTest {
     }
 
     /** The picture once it has stayed the same for a second. */
-    private fun settled(view: MapEngineView, name: String): Bitmap {
+    private fun settled(view: MapEngineSurface, name: String): Bitmap {
         var last = copy(view)
         var since = SystemClock.uptimeMillis()
         val end = since + TimeUnit.SECONDS.toMillis(40)
@@ -114,7 +114,7 @@ class MapEngineTest {
         return last
     }
 
-    private fun copy(view: MapEngineView): Bitmap {
+    private fun copy(view: MapEngineSurface): Bitmap {
         val to = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         val done = CountDownLatch(1)
         PixelCopy.request(view, to, { done.countDown() }, copier)

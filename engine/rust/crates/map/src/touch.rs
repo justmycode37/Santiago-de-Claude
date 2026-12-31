@@ -1,6 +1,7 @@
 //! What fingers, a mouse and the app itself do to the camera: one way of moving for every platform. The host passes on
 //! where fingers are and calls `step` before each frame.
 use crate::camera::{mercator, Camera};
+use crate::flight::{way, How, Path, Way};
 use glam::DVec2;
 use std::f64::consts::TAU;
 
@@ -28,6 +29,17 @@ const PUSH: f64 = 60.;
 const PACE_OF: f64 = 0.08;
 /// Steps of zoom a notch of a mouse wheel (100 points of the browser's).
 const NOTCH: f64 = 0.45;
+/// Two fingers sideways on a trackpad turn the map: degrees a point, so that half a turn is about one long swipe.
+const SWIPE: f64 = 0.25;
+/// Seconds after which a swipe is another one, the points it takes to tell what it is for, and how much clearer
+/// than that another direction has to be before what is still running out counts as a new swipe.
+const SWIPE_REST: f64 = 0.18;
+const SWIPE_CLEAR: f64 = 4.;
+const SWIPE_OTHER: f64 = 3.;
+/// Seconds after the last finger until the camera goes back to what it follows.
+const BACK: f64 = 0.35;
+/// Points from where it should be seen that are not worth a movement.
+const THERE: f64 = 0.75;
 
 pub const LEAST_ZOOM: f64 = 6.;
 pub const MOST_ZOOM: f64 = 20.;
@@ -86,12 +98,43 @@ impl Spring {
 /// The camera on its way by itself.
 #[derive(Clone, Debug)]
 struct Glide {
-    /// x, y, zoom, bearing of where it ends.
-    to: [f64; 4],
-    springs: [Spring; 4],
+    /// x, y, zoom and bearing of where it ends, and what is covered there: left, top, right, bottom.
+    to: [f64; 8],
+    springs: [Spring; 8],
     takes: f64,
     /// A place that stays where it is on the screen: then x and y come from it.
     about: Option<(DVec2, DVec2)>,
+}
+
+/// The camera in the air.
+#[derive(Clone, Copy, Debug)]
+struct Flight {
+    from: Camera,
+    to: Camera,
+    path: Path,
+    /// Seconds: how long it takes, and how long it has flown.
+    takes: f64,
+    gone: f64,
+}
+
+/// What the camera goes along with: a vehicle, or the user on the way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lead {
+    pub place: DVec2,
+    /// `None`: as they are. A zoom that fingers chose on the way stays.
+    pub zoom: Option<f64>,
+    pub bearing: Option<f64>,
+    /// It is seen in the middle of what these leave free.
+    pub covered: [f64; 4],
+}
+#[derive(Clone, Copy, Debug)]
+struct Following {
+    lead: Lead,
+    takes: f64,
+    /// The camera has not been told of it yet: fingers are on the map.
+    is_due: bool,
+    /// How much nearer than the lead asks for fingers have made it.
+    nearer: f64,
 }
 
 struct Finger {
@@ -156,29 +199,87 @@ enum Twist {
     },
 }
 
+/// A wheel's or a trackpad's movement. One of them turns the map or zooms: a hand never moves quite straight.
+#[derive(Clone, Copy, Debug, Default)]
+struct Swipe {
+    last: f64,
+    way: DVec2,
+    turns: Option<bool>,
+}
+impl Swipe {
+    fn turns(&mut self, by: DVec2, now: f64) -> bool {
+        let by = by.abs();
+        if now - self.last > SWIPE_REST || now < self.last {
+            (self.way, self.turns) = (DVec2::ZERO, None);
+        }
+        self.last = now;
+        let other = match self.turns {
+            Some(true) => by.y > SWIPE_OTHER * by.x && by.y > 2. * SWIPE_CLEAR,
+            Some(false) => by.x > SWIPE_OTHER * by.y && by.x > 2. * SWIPE_CLEAR,
+            None => false,
+        };
+        if other {
+            (self.way, self.turns) = (DVec2::ZERO, None);
+        }
+        self.way += by;
+        if self.turns.is_none() && self.way.x + self.way.y >= SWIPE_CLEAR {
+            self.turns = Some(self.way.x > self.way.y);
+        }
+        self.turns.unwrap_or(by.x > by.y)
+    }
+}
+
+/// What a hand does to the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hand {
+    Drags,
+    Zooms,
+    Turns,
+    Tilts,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     Tap(DVec2),
-    /// A finger, the mouse or the wheel moved the map: whoever leads the camera has to let go.
-    Taken,
+    /// A finger, the mouse or the wheel begins to move the map.
+    Taken(Hand),
     /// It was put flat, or tilted.
     Tilted(bool),
+    /// The camera begins to move, whoever moves it, and it has come to rest. Always one after the other.
+    Starts,
+    Rests,
+    /// It followed something (`Touch::follow`), and a hand took it away: only dragging and turning do.
+    Released,
 }
 
 pub struct Touch {
     fingers: Vec<Finger>,
     doing: Doing,
+    /// The mouse turns it, and has said so.
+    held: Option<Hand>,
     glide: Option<Glide>,
+    flight: Option<Flight>,
+    following: Option<Following>,
+    /// Not before: when the camera goes back to what it follows.
+    back: f64,
+    /// The time of the last thing that happened.
+    clock: f64,
+    /// The events have said that it moves; it has been put elsewhere at once, which they have to say too.
+    is_told: bool,
+    has_jumped: bool,
     /// Points a second the ground goes on by itself.
     push: DVec2,
-    /// `None`: it lies flat.
+    /// How it lies now, and how it was chosen to: the app may lay it otherwise for a while. `None`: flat.
     tilt: Option<Tilt>,
+    chosen: Option<Tilt>,
     pitch: Spring,
+    swipe: Swipe,
     last_tap: Option<(DVec2, f64)>,
     last: Option<f64>,
     events: Vec<Event>,
     /// Reduce Motion: nothing glides.
-    pub calm: bool,
+    calm: bool,
+    pub rotate: bool,
     /// The middle stays in here.
     bounds: [DVec2; 2],
 }
@@ -188,14 +289,24 @@ impl Default for Touch {
         Self {
             fingers: vec![],
             doing: Doing::Nothing,
+            held: None,
             glide: None,
+            flight: None,
+            following: None,
+            back: 0.,
+            clock: 0.,
+            is_told: false,
+            has_jumped: false,
             push: DVec2::ZERO,
             tilt: None,
+            chosen: None,
             pitch: Spring::default(),
+            swipe: Swipe::default(),
             last_tap: None,
             last: None,
             events: vec![],
             calm: false,
+            rotate: true,
             bounds: [mercator(4.5, 48.6), mercator(12.2, 44.9)],
         }
     }
@@ -210,17 +321,215 @@ fn short(degrees: f64) -> f64 {
 }
 
 impl Touch {
+    /// Host commands, including an explicit pitch. A frame after a jump must
+    /// not start undoing the command when the spring next runs.
+    pub fn pose(&mut self, camera: &mut Camera, to: Camera, seconds: f64) {
+        if seconds.is_finite() {
+            self.travel(camera, to, How::Glide(seconds));
+        }
+    }
+
+    /// The app sends the camera somewhere: it ends whatever it did before. - Returns: how it goes there.
+    pub fn travel(&mut self, camera: &mut Camera, to: Camera, how: How) -> Way {
+        if !to.is_valid() || !to.covered.iter().all(|c| c.is_finite()) {
+            return Way::Stays;
+        }
+        let least = self.least(camera);
+        let to = Camera {
+            middle: to.middle.clamp(self.bounds[0], self.bounds[1]),
+            zoom: to.zoom.clamp(least, MOST_ZOOM),
+            bearing: short(to.bearing),
+            pitch: to.pitch.clamp(0., MOST_PITCH),
+            size: camera.size,
+            ..to
+        };
+        self.following = None;
+        self.let_loose();
+        let mut goes = way(camera, &to, how, least, self.glide.is_some() || self.flight.is_some());
+        if goes == Way::Stays {
+            // (it may have been on its way to somewhere else)
+            self.halt();
+            return goes;
+        }
+        self.tilt = match self.chosen {
+            Some(t) if (t.at(to.zoom) - to.pitch).abs() < 0.5 => Some(t),
+            _ => (to.pitch > 0.).then_some(Tilt { chosen: to.pitch, from: to.zoom.min(Tilt::FULL) }),
+        };
+        if self.calm {
+            goes = Way::AtOnce;
+        }
+        match goes {
+            Way::Stays => {}
+            Way::AtOnce => {
+                self.halt();
+                self.pitch = Spring::default();
+                *camera = to;
+                self.has_jumped = true;
+            }
+            Way::Glides(takes) => self.glide(camera, to, takes),
+            Way::Flies(takes) => {
+                self.halt();
+                let path = Path::new(camera, &to, least);
+                self.flight = Some(Flight { from: *camera, to, path, takes, gone: 0. });
+            }
+        }
+        goes
+    }
+
+    /// The camera goes along with something: to be called again as it moves on. It waits while fingers are on the map.
+    /// - `takes`: seconds until it is where it should be, about
+    pub fn follow(&mut self, camera: &mut Camera, lead: Option<Lead>, takes: f64) {
+        let is_sound =
+            |l: &Lead| l.place.is_finite() && l.zoom.into_iter().chain(l.bearing).chain(l.covered).all(f64::is_finite);
+        let Some(lead) = lead.filter(is_sound) else {
+            if self.following.take().is_some() {
+                self.halt();
+            }
+            return;
+        };
+        let is_theirs = matches!(self.doing, Doing::Drag { .. } | Doing::Turn { .. });
+        if self.following.is_none() && is_theirs {
+            // (a hand took the map just before the app could say what it follows)
+            self.events.push(Event::Released);
+            return;
+        }
+        let nearer = self.following.map_or(0., |f| f.nearer);
+        self.following = Some(Following { lead, takes, is_due: true, nearer });
+        self.go_along(camera);
+    }
+    pub fn is_following(&self) -> bool {
+        self.following.is_some()
+    }
+
+    fn go_along(&mut self, camera: &mut Camera) {
+        let Some(f) = &mut self.following else { return };
+        if !f.is_due || !self.fingers.is_empty() || self.clock < self.back {
+            return;
+        }
+        f.is_due = false;
+        let Following { lead, takes, nearer, .. } = *f;
+        let on_the_way = self.glide.as_ref().map(|g| (g.to[2], g.to[3]));
+        let (zoom, bearing) = on_the_way.unwrap_or((camera.zoom, camera.bearing));
+        let to = Camera {
+            middle: lead.place,
+            zoom: lead.zoom.map_or(zoom, |z| z + nearer),
+            bearing: lead.bearing.unwrap_or(bearing),
+            covered: lead.covered,
+            ..*camera
+        };
+        let is_as_wanted = (to.zoom - camera.zoom).abs() < 0.02 && short(to.bearing - camera.bearing).abs() < 0.5;
+        let seen = camera.see(&camera.clip(), lead.place);
+        if is_as_wanted && self.glide.is_none() && seen.is_some_and(|(p, _)| p.distance(to.centre()) < THERE) {
+            return;
+        }
+        if self.calm {
+            self.halt();
+            *camera = Camera { zoom: to.zoom.clamp(self.least(camera), MOST_ZOOM), bearing: short(to.bearing), ..to };
+            self.keep(camera);
+            self.has_jumped = true;
+        } else {
+            self.flight = None;
+            self.glide(camera, to, takes);
+        }
+    }
+    /// The app moves the map now: fingers that did have to come down again.
+    fn let_loose(&mut self) {
+        if self.is_held() {
+            (self.doing, self.held) = (Doing::Nothing, None);
+        }
+    }
+    /// Fingers begin to move the map.
+    fn taken(&mut self, hand: Hand) {
+        self.events.push(Event::Taken(hand));
+        if matches!(hand, Hand::Drags | Hand::Turns) && self.following.take().is_some() {
+            self.events.push(Event::Released);
+        }
+    }
+    /// They have let go of it: what it follows is gone back to a little later.
+    fn let_go(&mut self, camera: &Camera, now: f64) {
+        self.back = now + BACK;
+        let zoom = self.glide.as_ref().map_or(camera.zoom, |g| g.to[2]);
+        if let Some(f) = &mut self.following {
+            f.is_due = true;
+            f.nearer = f.lead.zoom.map_or(0., |z| zoom - z);
+        }
+    }
+
+    /// What lies over the map at its edges has changed; what is on its way goes on.
+    pub fn cover(&mut self, camera: &mut Camera, covered: [f64; 4]) {
+        // (it is on its way there: the app has said so with where it goes)
+        let ends = self.glide.as_ref().map(|g| [g.to[4], g.to[5], g.to[6], g.to[7]]);
+        if ends.or(self.flight.map(|f| f.to.covered)) == Some(covered) {
+            return;
+        }
+        camera.covered = covered;
+        if let Some(g) = &mut self.glide {
+            g.to[4..].copy_from_slice(&covered);
+            g.springs[4..].fill(Spring::default());
+        }
+        if let Some(f) = &mut self.flight {
+            (f.from.covered, f.to.covered) = (covered, covered);
+        }
+    }
+
+    /// Something else covers the edges, and the picture stays where it is: another place is the middle now.
+    pub fn recentre(&mut self, camera: &mut Camera, covered: [f64; 4]) {
+        if self.glide.is_none() && self.flight.is_none() {
+            *camera = camera.recentred(covered);
+            self.keep(camera);
+        }
+    }
+
+    /// Reduce Motion was switched on or off: what is on its way is there with the next frame.
+    pub fn set_calm(&mut self, calm: bool) {
+        self.calm = calm;
+        if calm {
+            self.push = DVec2::ZERO;
+            if let Some(g) = &mut self.glide {
+                g.takes = 0.;
+            }
+            if let Some(f) = &mut self.flight {
+                f.takes = 0.;
+            }
+        }
+    }
+
+    /// Reduced motion is asked for: nothing glides on by itself.
+    pub fn is_calm(&self) -> bool {
+        self.calm
+    }
+    /// A hand has the map: it moves even while that hand is still.
+    pub fn is_held(&self) -> bool {
+        !matches!(self.doing, Doing::Nothing | Doing::Tap { .. } | Doing::Two { .. })
+    }
+    /// It moves, or a hand has it.
+    pub fn is_moving(&self) -> bool {
+        self.is_told
+    }
+
     pub fn events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
     }
     pub fn is_tilted(&self) -> bool {
         self.tilt.is_some()
     }
+    /// How it was chosen to lie; `None`: flat.
+    pub fn chosen(&self) -> Option<Tilt> {
+        self.chosen
+    }
+    /// The time at which it goes back to what it follows, if it waits for that.
+    pub fn due(&self) -> Option<f64> {
+        self.following.filter(|f| f.is_due && self.fingers.is_empty()).map(|_| self.back)
+    }
     pub fn set_tilt(&mut self, tilt: Option<Tilt>) {
-        if tilt.is_some() != self.tilt.is_some() {
+        if tilt.is_some() != self.chosen.is_some() {
             self.events.push(Event::Tilted(tilt.is_some()));
         }
-        self.tilt = tilt;
+        (self.tilt, self.chosen) = (tilt, tilt);
+    }
+    /// The pitch the map was chosen to have at a zoom.
+    pub fn lies(&self, zoom: f64) -> f64 {
+        self.chosen.map_or(0., |t| t.at(zoom))
     }
 
     fn finger(&mut self, id: i64) -> Option<&mut Finger> {
@@ -233,11 +542,23 @@ impl Touch {
         }
     }
 
+    /// Where the only finger lies that has not moved the map.
+    pub fn resting(&self) -> Option<DVec2> {
+        match self.doing {
+            Doing::Tap { at, .. } if !self.fingers.is_empty() => Some(at),
+            _ => None,
+        }
+    }
+
     /// A finger or a button goes down. - `turns`: with the button that turns the map
     pub fn down(&mut self, camera: &Camera, id: i64, at: DVec2, now: f64, turns: bool) {
+        self.clock = now;
         self.fingers.retain(|f| f.id != id);
         self.fingers.push(Finger { id, at, way: vec![(now, at)] });
         self.halt();
+        if let Some(f) = &mut self.following {
+            f.is_due = true;
+        }
         if turns {
             self.doing = Doing::Turn { from: at, bearing: camera.bearing, pitch: camera.pitch };
             return;
@@ -265,7 +586,7 @@ impl Touch {
         let two = self.two();
         match self.doing {
             Doing::Tap { at: from, again, .. } if at.distance(from) > SHAKE => {
-                self.events.push(Event::Taken);
+                self.taken(if again { Hand::Zooms } else { Hand::Drags });
                 self.doing = match (again, camera.place(from), camera.place(at)) {
                     (true, Some(place), _) => Doing::Slide { from: at, place, zoom: camera.zoom },
                     // (from where it is now: the map does not leap by the points it did not follow)
@@ -287,28 +608,37 @@ impl Touch {
                     || went.iter().any(|w| w.x.abs() > TILT_FROM * 1.5);
                 if is_tilt {
                     self.doing = Doing::Tilting { from: (is[0].y + is[1].y) / 2., pitch: camera.pitch };
-                    self.events.push(Event::Taken);
+                    self.taken(Hand::Tilts);
                 } else if is_pinch {
                     if let Some(place) = camera.place((is[0] + is[1]) / 2.) {
-                        let twist = Twist::Not { turned: false };
+                        let twist = if self.rotate { Twist::Not { turned: false } } else { Twist::Never };
                         self.doing = Doing::Pinch { from: now, place, zoom: camera.zoom, twist };
-                        self.events.push(Event::Taken);
+                        self.taken(Hand::Zooms);
                     }
                 }
             }
+            // (the button was only pressed until now)
+            Doing::Turn { from, .. } if self.held.is_none() && at.distance(from) >= 2. => {
+                self.held = Some(Hand::Turns);
+                self.taken(Hand::Turns);
+            }
             _ => {}
         }
-        self.follow(camera);
+        let did_turn = matches!(self.doing, Doing::Pinch { twist: Twist::Turns { .. }, .. });
+        self.lay(camera);
+        if !did_turn && matches!(self.doing, Doing::Pinch { twist: Twist::Turns { .. }, .. }) {
+            self.taken(Hand::Turns);
+        }
     }
 
     /// Lays the map as the fingers have it.
-    fn follow(&mut self, camera: &mut Camera) {
+    fn lay(&mut self, camera: &mut Camera) {
         let Some(at) = self.fingers.first().map(|f| f.at) else { return };
-        let two = self.two();
+        let (two, least) = (self.two(), self.least(camera));
         match &mut self.doing {
             Doing::Drag { place } => camera.hold(*place, at),
             Doing::Slide { from, place, zoom } => {
-                camera.zoom = (*zoom + (at.y - from.y) / 100.).clamp(LEAST_ZOOM, MOST_ZOOM);
+                camera.zoom = (*zoom + (at.y - from.y) / 100.).clamp(least, MOST_ZOOM);
                 camera.hold(*place, *from);
             }
             Doing::Turn { from, bearing, pitch } => {
@@ -326,7 +656,7 @@ impl Touch {
                     return;
                 }
                 let step = (is.length() / from.length()).log2();
-                camera.zoom = (*zoom + step).clamp(LEAST_ZOOM, MOST_ZOOM);
+                camera.zoom = (*zoom + step).clamp(least, MOST_ZOOM);
                 if let Twist::Not { turned } = twist {
                     let angle = between(*from, is).abs();
                     let need = (TWIST_ARC / (TAU / 2. * is.length()) * 360.).clamp(TWIST_DEG, 90.);
@@ -348,6 +678,11 @@ impl Touch {
         self.keep(camera);
     }
 
+    /// Further away than where the whole country is seen there is nothing: on a wide screen that is nearer.
+    fn least(&self, camera: &Camera) -> f64 {
+        let whole = camera.size / ((self.bounds[1] - self.bounds[0]) * crate::camera::WORLD);
+        whole.min_element().log2().clamp(LEAST_ZOOM, 9.)
+    }
     fn keep(&self, camera: &mut Camera) {
         camera.middle = camera.middle.clamp(self.bounds[0], self.bounds[1]);
     }
@@ -358,6 +693,8 @@ impl Touch {
             _ => DVec2::ZERO,
         });
         let at = self.finger(id).map(|f| f.at);
+        self.clock = now;
+        self.held = None;
         self.fingers.retain(|f| f.id != id);
         let was = std::mem::replace(&mut self.doing, Doing::Nothing);
         match was {
@@ -373,6 +710,7 @@ impl Touch {
             Doing::Drag { .. } if pace.length() > PUSH && !self.calm => self.push = pace,
             Doing::Two { from, since, .. } if now - since < TAP => {
                 // Two fingers tap: further away.
+                self.taken(Hand::Zooms);
                 self.zoom_about(camera, -1., (from[0] + from[1]) / 2., 0.4);
                 self.fingers.clear();
             }
@@ -390,25 +728,30 @@ impl Touch {
                 Some(place) => Doing::Drag { place },
                 None => Doing::Nothing,
             };
+        } else {
+            self.let_go(camera, now);
         }
     }
 
     /// The system took the fingers away.
     pub fn cancel(&mut self) {
         self.fingers.clear();
+        self.held = None;
         self.doing = Doing::Nothing;
+        self.back = self.clock + BACK;
     }
 
     fn find_north(&mut self, camera: &Camera) {
         if camera.bearing != 0. && camera.bearing.abs() < NORTH {
-            self.go(camera, camera.middle, camera.zoom, 0., 0.4);
+            self.glide(camera, Camera { bearing: 0., ..*camera }, 0.4);
         }
     }
 
     /// Twice: into 3D and out of it; from far away, where the map lies flat in 3D too, nearer.
     fn tapped_twice(&mut self, camera: &Camera, at: DVec2) {
-        self.events.push(Event::Taken);
-        if Tilt::default().at(camera.zoom) <= 1. {
+        let is_far = Tilt::default().at(camera.zoom) <= 1.;
+        self.taken(if is_far { Hand::Zooms } else { Hand::Tilts });
+        if is_far {
             return self.zoom_about(camera, 1., at, 0.4);
         }
         let usual = Tilt::default();
@@ -416,42 +759,81 @@ impl Touch {
         self.set_tilt(is_flat.then(|| Tilt { from: camera.zoom.min(usual.from), ..usual }));
     }
 
-    /// A wheel, or two fingers on a trackpad. - `by`: points as the browser has them, down is further away
-    pub fn wheel(&mut self, camera: &Camera, at: DVec2, by: f64) {
-        self.events.push(Event::Taken);
-        self.zoom_about(camera, -(by / 100.).clamp(-3., 3.) * NOTCH, at, 0.25);
+    /// A wheel, or two fingers on a trackpad. - `by`: points as the browser has them, down is further away.
+    /// `turns`: it is a trackpad's swipe, which sideways turns the map
+    pub fn wheel(&mut self, camera: &Camera, at: DVec2, by: DVec2, turns: bool, now: f64) {
+        self.clock = now;
+        if turns && self.swipe.turns(by, now) {
+            if by.x != 0. {
+                self.taken(Hand::Turns);
+                let to = self.glide.as_ref().map_or(camera.bearing, |g| g.to[3]);
+                self.glide(camera, Camera { bearing: short(to - by.x * SWIPE), ..*camera }, 0.25);
+            }
+            return;
+        }
+        self.taken(Hand::Zooms);
+        self.zoom_about(camera, -(by.y / 100.).clamp(-3., 3.) * NOTCH, at, 0.25);
+        self.let_go(camera, now);
     }
 
     /// So many steps nearer, and what is at `at` stays there.
     pub fn zoom_about(&mut self, camera: &Camera, steps: f64, at: DVec2, takes: f64) {
         // (what is still on its way counts, or a fast wheel would lose steps)
         let on_the_way = self.glide.as_ref().filter(|g| g.about.is_some()).map(|g| g.to[2]);
-        let zoom = (on_the_way.unwrap_or(camera.zoom) + steps).clamp(LEAST_ZOOM, MOST_ZOOM);
+        let zoom = (on_the_way.unwrap_or(camera.zoom) + steps).clamp(self.least(camera), MOST_ZOOM);
         let Some(place) = camera.place(at) else { return };
-        self.go(camera, camera.middle, zoom, camera.bearing, takes);
+        self.glide(camera, Camera { zoom, ..*camera }, takes);
         if let Some(g) = &mut self.glide {
             g.about = Some((place, at));
         }
     }
 
-    /// Glides there, from where it is and at the pace it has.
-    pub fn go(&mut self, camera: &Camera, middle: DVec2, zoom: f64, bearing: f64, takes: f64) {
-        let zoom = zoom.clamp(LEAST_ZOOM, MOST_ZOOM);
-        let middle = middle.clamp(self.bounds[0], self.bounds[1]);
-        let is = [camera.middle.x, camera.middle.y, camera.zoom, camera.bearing];
-        let to = [middle.x, middle.y, zoom, bearing];
-        let paces = self.glide.as_ref().map_or([0.; 4], |g| g.springs.map(|s| s.pace));
-        let mut springs = [Spring::default(); 4];
-        for i in 0..4 {
+    /// The app goes so many steps nearer. What it follows it goes on with, from there.
+    pub fn zoom(&mut self, camera: &Camera, steps: f64, at: DVec2, takes: f64, now: f64) {
+        self.let_loose();
+        self.clock = now;
+        self.zoom_about(camera, steps, at, takes);
+        self.let_go(camera, now);
+    }
+
+    /// The app moves the map by points of the screen: what was at the middle is seen that far from it.
+    pub fn pan(&mut self, camera: &mut Camera, by: DVec2, takes: f64) {
+        self.following = None;
+        self.let_loose();
+        let mut to = *camera;
+        let Some(place) = camera.place(camera.centre()) else { return };
+        to.hold(place, camera.centre() + by);
+        self.keep(&mut to);
+        if takes > 0. && !self.calm {
+            self.glide(camera, to, takes);
+        } else {
+            self.halt();
+            *camera = to;
+            self.has_jumped = true;
+        }
+    }
+
+    /// Glides there, from where it is and at the pace it has. (It is tilted as `tilt` says.)
+    fn glide(&mut self, camera: &Camera, to: Camera, takes: f64) {
+        let zoom = to.zoom.clamp(self.least(camera), MOST_ZOOM);
+        let middle = to.middle.clamp(self.bounds[0], self.bounds[1]);
+        let numbers = |c: &Camera, m: DVec2, zoom: f64| {
+            let [l, t, r, b] = c.covered;
+            [m.x, m.y, zoom, c.bearing, l, t, r, b]
+        };
+        let (is, to) = (numbers(camera, camera.middle, camera.zoom), numbers(&to, middle, zoom));
+        let paces = self.glide.as_ref().map_or([0.; 8], |g| g.springs.map(|s| s.pace));
+        let mut springs = [Spring::default(); 8];
+        for i in 0..8 {
             springs[i] = Spring { left: is[i] - to[i], pace: paces[i] };
         }
         springs[3].left = short(springs[3].left);
-        self.push = DVec2::ZERO;
+        (self.push, self.flight) = (DVec2::ZERO, None);
         self.glide = Some(Glide { to, springs, takes: if self.calm { 0. } else { takes }, about: None });
     }
 
     pub fn halt(&mut self) {
-        (self.glide, self.push) = (None, DVec2::ZERO);
+        (self.glide, self.flight, self.push) = (None, None, DVec2::ZERO);
     }
 
     /// On to the next frame. - Returns: whether it moves by itself.
@@ -459,6 +841,27 @@ impl Touch {
         // (after a rest, and after a frame that took long, it goes on from where it was seen)
         let seconds = self.last.map_or(1. / 60., |t| (now - t).clamp(0., 1. / 30.));
         let mut moves = false;
+        self.clock = self.clock.max(now);
+        self.go_along(camera);
+        if let Some(mut f) = self.flight.take() {
+            f.gone += seconds;
+            if f.gone >= f.takes {
+                *camera = Camera { size: camera.size, pitch: camera.pitch, ..f.to };
+            } else {
+                let t = f.gone / f.takes;
+                let share = t * t * (3. - 2. * t);
+                let (way, steps) = f.path.at(share);
+                camera.middle = f.from.middle.lerp(f.to.middle, way);
+                camera.zoom = f.from.zoom + steps;
+                camera.bearing = short(f.from.bearing + short(f.to.bearing - f.from.bearing) * share);
+                for i in 0..4 {
+                    camera.covered[i] = f.from.covered[i] + (f.to.covered[i] - f.from.covered[i]) * share;
+                }
+                self.flight = Some(f);
+                moves = true;
+            }
+            self.keep(camera);
+        }
         if self.push != DVec2::ZERO {
             // The ground under the middle of the picture goes with the push.
             let at = camera.centre();
@@ -478,8 +881,10 @@ impl Touch {
                 true => s.step(seconds, g.takes),
                 false => *s = Spring::default(),
             });
-            let [x, y, zoom, bearing] = [0, 1, 2, 3].map(|i| g.to[i] + g.springs[i].left);
-            (camera.zoom, camera.bearing) = (zoom, short(bearing));
+            let is = |i: usize| g.to[i] + g.springs[i].left;
+            let (x, y) = (is(0), is(1));
+            (camera.zoom, camera.bearing) = (is(2), short(is(3)));
+            camera.covered = [4, 5, 6, 7].map(is);
             match g.about {
                 Some((place, at)) => camera.hold(place, at),
                 None => camera.middle = DVec2::new(x, y),
@@ -488,9 +893,11 @@ impl Touch {
             let left = DVec2::new(g.springs[0].left, g.springs[1].left).length() * camera.world();
             let is_there = (g.about.is_some() || left < 0.05)
                 && g.springs[2].left.abs() < 0.0004
-                && g.springs[3].left.abs() < 0.02;
+                && g.springs[3].left.abs() < 0.02
+                && g.springs[4..].iter().all(|s| s.left.abs() < 0.1);
             if is_there {
                 (camera.zoom, camera.bearing) = (g.to[2], short(g.to[3]));
+                camera.covered = [4, 5, 6, 7].map(|i| g.to[i]);
                 if g.about.is_none() {
                     camera.middle = DVec2::new(g.to[0], g.to[1]);
                 }
@@ -513,9 +920,21 @@ impl Touch {
             self.pitch = Spring::default();
         }
         // (the tilt has moved what the fingers hold)
-        self.follow(camera);
+        self.lay(camera);
         self.last = moves.then_some(now);
+        self.tell(moves || self.is_held());
         moves
+    }
+
+    fn tell(&mut self, moves: bool) {
+        if std::mem::take(&mut self.has_jumped) && !self.is_told {
+            self.events.push(Event::Starts);
+            self.is_told = true;
+        }
+        if moves != self.is_told {
+            self.events.push(if moves { Event::Starts } else { Event::Rests });
+            self.is_told = moves;
+        }
     }
 }
 
@@ -542,6 +961,20 @@ mod tests {
             assert!(now < 100., "it never comes to rest");
         }
         now
+    }
+
+    #[test]
+    fn explicit_tilt_survives_the_next_frame_and_calm_jumps() {
+        let (mut t, mut c) = (Touch::default(), camera());
+        let to = Camera { pitch: 54., zoom: 13., ..c };
+        t.pose(&mut c, to, 0.);
+        assert!(!t.step(&mut c, 0.));
+        assert_eq!(c, to);
+        t.set_calm(true);
+        let flat = Camera { pitch: 0., ..to };
+        t.pose(&mut c, flat, 1.);
+        assert_eq!(c, flat);
+        assert!(!t.step(&mut c, 1.));
     }
 
     #[test]
@@ -635,7 +1068,7 @@ mod tests {
         let (mut t, mut c) = (Touch::default(), camera());
         let place = c.place(at(300., 200.)).unwrap();
         for i in 0..4 {
-            t.wheel(&c, at(300., 200.), -100.);
+            t.wheel(&c, at(300., 200.), at(0., -100.), true, f64::from(i) / 60.);
             t.step(&mut c, f64::from(i) / 60.);
         }
         rest(&mut t, &mut c, 0.1);
@@ -647,11 +1080,241 @@ mod tests {
     fn it_turns_the_short_way_and_stays_in_the_country() {
         let (mut t, mut c) = (Touch::default(), camera());
         c.bearing = 170.;
-        t.go(&c, mercator(80., 10.), 30., -170., 0.5);
+        let to = Camera { middle: mercator(80., 10.), zoom: 30., bearing: -170., ..c };
+        t.glide(&c, to, 0.5);
         t.step(&mut c, 0.);
         assert!(c.bearing > 170. || c.bearing < -170.);
         rest(&mut t, &mut c, 1. / 60.);
         assert_eq!((c.bearing, c.zoom), (-170., MOST_ZOOM));
         assert!(c.middle.x < 0.54);
+    }
+
+    #[test]
+    fn a_trackpad_turns_sideways_and_zooms_up_and_down_but_never_both() {
+        let (mut t, mut c) = (Touch::default(), camera());
+        let mut now = 1.;
+        for _ in 0..20 {
+            t.wheel(&c, at(200., 400.), at(10., 2.), true, now);
+            now += 0.016;
+            t.step(&mut c, now);
+        }
+        now = rest(&mut t, &mut c, now);
+        assert!((c.bearing + 50.).abs() < 0.1 && c.zoom == 15., "{c:?}");
+        now += 1.;
+        for _ in 0..10 {
+            t.wheel(&c, at(200., 400.), at(3., -20.), true, now);
+            now += 0.016;
+            t.step(&mut c, now);
+        }
+        rest(&mut t, &mut c, now);
+        assert!((c.bearing + 50.).abs() < 0.1 && c.zoom > 15.5, "{c:?}");
+        // A mouse's wheel only zooms, whatever its axis says.
+        let bearing = c.bearing;
+        t.wheel(&c, at(200., 400.), at(100., 0.), false, now + 5.);
+        rest(&mut t, &mut c, now + 5.);
+        assert_eq!(c.bearing, bearing);
+    }
+
+    #[test]
+    fn it_lies_flat_over_the_country_and_keeps_the_tilt_that_was_chosen_near_by() {
+        let usual = Tilt::default();
+        assert_eq!([8., 11.5, 14., 18.].map(|z| usual.at(z)), [0., 0., 45., 45.]);
+        let chosen = Tilt { chosen: 55., ..usual };
+        assert!((Tilt::left(chosen.at(13.), 13.).unwrap().chosen - 55.).abs() < 1e-9);
+        assert_eq!((Tilt::left(3., 16.), Tilt::left(30., 11.6)), (None, Some(usual)));
+    }
+
+    #[test]
+    fn a_wide_screen_ends_nearer_and_every_move_keeps_to_the_country() {
+        let (mut t, mut c) = (Touch::default(), camera());
+        let to = Camera { zoom: 2., ..c };
+        t.pose(&mut c, to, 0.);
+        assert_eq!(c.zoom, LEAST_ZOOM);
+        c.size = at(2560., 1440.);
+        let to = Camera { zoom: 2., middle: mercator(30., 60.), ..c };
+        t.pose(&mut c, to, 0.);
+        assert!(c.zoom > 7. && c.middle.x == t.bounds[1].x && c.middle.y == t.bounds[0].y, "{c:?}");
+    }
+
+    #[test]
+    fn what_was_chosen_outlives_how_the_app_lays_the_map() {
+        let (mut t, mut c) = (Touch::default(), camera());
+        t.set_tilt(Some(Tilt::default()));
+        rest(&mut t, &mut c, 0.);
+        let to = Camera { pitch: 60., ..c };
+        t.pose(&mut c, to, 0.);
+        assert_eq!((c.pitch, t.lies(15.)), (60., 45.));
+        // A flight that ends as the map lies there does not make that its tilt from near.
+        let far = Camera { zoom: 12.5, pitch: t.lies(12.5), ..c };
+        t.pose(&mut c, far, 0.);
+        c.zoom = 15.;
+        rest(&mut t, &mut c, 1.);
+        assert_eq!(c.pitch, 45.);
+    }
+
+    fn told(t: &mut Touch) -> Vec<Event> {
+        t.events().into_iter().filter(|e| !matches!(e, Event::Tilted(_))).collect()
+    }
+    fn dragged(t: &mut Touch, c: &mut Camera, now: f64) {
+        t.down(c, 1, at(200., 400.), now, false);
+        for i in 1..=5 {
+            t.moved(c, 1, at(200. + 12. * f64::from(i), 400.), now + 0.02 * f64::from(i));
+            t.step(c, now + 0.02 * f64::from(i));
+        }
+    }
+
+    #[test]
+    fn a_flight_arrives_and_says_once_that_it_moves_and_once_that_it_rests() {
+        let (mut t, mut c) = (Touch::default(), camera());
+        let to = Camera { middle: mercator(7.6, 46.95), zoom: 14., bearing: 20., covered: [0., 90., 0., 300.], ..c };
+        assert!(matches!(t.travel(&mut c, to, How::Fly(0.)), Way::Flies(_)));
+        t.step(&mut c, 0.);
+        assert_eq!(told(&mut t), [Event::Starts]);
+        rest(&mut t, &mut c, 1. / 60.);
+        assert_eq!(told(&mut t), [Event::Rests]);
+        assert!(crate::flight::is_same(&c, &to), "{c:?}");
+        // At once: both, though nothing moves.
+        let from = Camera { zoom: 16., ..c };
+        t.travel(&mut c, from, How::AtOnce);
+        assert!(!t.step(&mut c, 9.));
+        assert_eq!(told(&mut t), [Event::Starts, Event::Rests]);
+        // To where it is: nothing.
+        t.travel(&mut c, from, How::Glide(1.));
+        assert!(!t.step(&mut c, 10.));
+        assert_eq!(told(&mut t), []);
+    }
+
+    #[test]
+    fn what_covers_the_map_glides_with_it() {
+        let (mut t, mut c) = (Touch::default(), camera());
+        let place = c.middle;
+        let to = Camera { covered: [0., 0., 0., 400.], ..c };
+        t.travel(&mut c, to, How::Glide(0.4));
+        let mut y = c.centre().y;
+        let mut now = 0.;
+        while t.step(&mut c, now) {
+            let is = c.see(&c.clip(), place).unwrap().0.y;
+            assert!(is <= y + 1e-6 && y - is < 60., "it goes up softly: {y} {is}");
+            (y, now) = (is, now + 1. / 60.);
+            // (the host says the same again, as its sheet stands)
+            t.cover(&mut c, [0., 0., 0., 400.]);
+        }
+        assert_eq!((c.covered, c.middle), ([0., 0., 0., 400.], place));
+    }
+
+    #[test]
+    fn less_motion_in_the_middle_of_a_flight_is_there_with_the_next_frame() {
+        for how in [How::Fly(0.), How::Glide(2.)] {
+            let (mut t, mut c) = (Touch::default(), camera());
+            let to = Camera { middle: mercator(7.6, 46.95), zoom: 14., ..c };
+            t.travel(&mut c, to, how);
+            t.step(&mut c, 0.);
+            t.set_calm(true);
+            assert!(!t.step(&mut c, 0.02));
+            assert!(crate::flight::is_same(&c, &to));
+            assert_eq!(told(&mut t), [Event::Starts, Event::Rests]);
+            t.travel(&mut c, camera(), How::Suits);
+            assert!(crate::flight::is_same(&c, &camera()));
+        }
+    }
+
+    #[test]
+    fn a_finger_stops_a_flight_and_a_flight_takes_the_map_from_a_finger() {
+        let (mut t, mut c) = (Touch::default(), camera());
+        let to = Camera { middle: mercator(7.6, 46.95), ..c };
+        t.travel(&mut c, to, How::Fly(0.));
+        t.step(&mut c, 0.);
+        t.down(&c, 1, at(200., 400.), 0.01, false);
+        let there = c;
+        assert!(!t.step(&mut c, 0.02));
+        assert_eq!(c, there);
+        for i in 1..=5 {
+            t.moved(&mut c, 1, at(200. + 12. * f64::from(i), 400.), 0.02 * f64::from(i));
+        }
+        assert!(t.is_held());
+        t.travel(&mut c, to, How::Fly(0.));
+        t.moved(&mut c, 1, at(300., 400.), 0.2);
+        rest(&mut t, &mut c, 0.2);
+        assert!(crate::flight::is_same(&c, &to));
+    }
+
+    #[test]
+    fn a_hand_that_drags_or_turns_ends_following_and_one_that_zooms_does_not() {
+        let lead = |lon: f64| Lead {
+            place: mercator(lon, 46.95),
+            zoom: Some(16.),
+            bearing: None,
+            covered: [0., 0., 0., 300.],
+        };
+        let there = |c: &Camera, lon: f64| c.see(&c.clip(), mercator(lon, 46.95)).unwrap().0.distance(c.centre());
+        let (mut t, mut c) = (Touch::default(), camera());
+        t.follow(&mut c, Some(lead(7.45)), 0.5);
+        let now = rest(&mut t, &mut c, 0.);
+        assert!(there(&c, 7.45) < 1. && (c.zoom - 16.).abs() < 0.01 && c.covered[3] == 300.);
+        // A pinch: it waits, goes back, and stays as near as the fingers have made it.
+        t.down(&c, 1, at(140., 300.), now, false);
+        t.down(&c, 2, at(240., 300.), now, false);
+        for i in 1..=10 {
+            let d = 5. * f64::from(i);
+            t.moved(&mut c, 1, at(140. - d, 300.), now + 0.02 * f64::from(i));
+            t.moved(&mut c, 2, at(240. + d, 300.), now + 0.02 * f64::from(i));
+            t.follow(&mut c, Some(lead(7.451)), 0.5);
+        }
+        let zoom = c.zoom;
+        assert!(zoom > 16.3 && t.is_following());
+        t.up(&mut c, 1, now + 0.3);
+        t.up(&mut c, 2, now + 0.3);
+        t.step(&mut c, now + 0.31);
+        assert!(there(&c, 7.451) > 10., "not at once");
+        assert_eq!(t.due(), Some(now + 0.3 + BACK));
+        let now = rest(&mut t, &mut c, now + 0.7);
+        assert!(there(&c, 7.451) < 1. && (c.zoom - zoom).abs() < 0.01, "{c:?}");
+        assert!(!t.events().contains(&Event::Released));
+        dragged(&mut t, &mut c, now);
+        assert!(!t.is_following());
+        assert_eq!(t.events().iter().filter(|e| **e == Event::Released).count(), 1);
+        t.up(&mut c, 1, now + 1.);
+        // The mouse turns it, too.
+        t.follow(&mut c, Some(lead(7.45)), 0.5);
+        let now = rest(&mut t, &mut c, now + 2.);
+        // (while a finger drags it, there is no going along at all)
+        dragged(&mut t, &mut c, now);
+        t.events();
+        t.follow(&mut c, Some(lead(7.45)), 0.5);
+        assert!(t.events().contains(&Event::Released) && !t.is_following());
+        t.up(&mut c, 1, now + 1.);
+        t.follow(&mut c, Some(lead(7.45)), 0.5);
+        let now = rest(&mut t, &mut c, now + 2.);
+        t.down(&c, 1, at(200., 400.), now, true);
+        assert!(t.is_following(), "only pressed");
+        t.moved(&mut c, 1, at(240., 400.), now + 0.1);
+        assert!(!t.is_following() && t.events().contains(&Event::Released));
+    }
+
+    #[test]
+    fn a_finger_that_holds_the_map_still_is_a_movement() {
+        let (mut t, mut c) = (Touch::default(), camera());
+        dragged(&mut t, &mut c, 0.);
+        t.step(&mut c, 3.);
+        assert_eq!(told(&mut t), [Event::Taken(Hand::Drags), Event::Starts]);
+        t.up(&mut c, 1, 4.);
+        t.step(&mut c, 4.);
+        assert_eq!(told(&mut t), [Event::Rests]);
+        // A tap is none.
+        t.down(&c, 1, at(9., 9.), 5., false);
+        t.step(&mut c, 5.);
+        t.up(&mut c, 1, 5.1);
+        t.step(&mut c, 5.1);
+        assert_eq!(told(&mut t), [Event::Tap(at(9., 9.))]);
+    }
+
+    #[test]
+    fn the_app_moves_the_map_by_points() {
+        let (mut t, mut c) = (Touch::default(), camera());
+        (c.bearing, c.pitch) = (40., 0.);
+        let place = c.middle;
+        t.pan(&mut c, at(50., -80.), 0.);
+        let is = c.see(&c.clip(), place).unwrap().0 - c.centre();
+        assert!((is - at(50., -80.)).length() < 0.01, "{is}");
     }
 }

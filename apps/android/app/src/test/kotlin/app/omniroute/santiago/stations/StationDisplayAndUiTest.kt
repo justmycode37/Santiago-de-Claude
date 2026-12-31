@@ -71,40 +71,43 @@ class StationDisplayAndUiTest {
     }
 
     private fun bernLikeModel(): Station3D.Model =
-        baseModel.copy(
-            key = "bern",
-            name = "Bern",
-            notices = listOf(Station3D.Notice("Construction in the main underpass: follow the signs on site")),
-            levels =
-                listOf(
-                    Station3D.Level(-2.0, -8.5, "RBS station"),
-                    Station3D.Level(-1.0, -5.0, "Lower level"),
-                    Station3D.Level(0.0, 0.0, "Street level"),
-                    Station3D.Level(1.0, 6.5, "Level 1"),
-                    Station3D.Level(2.0, 8.2, "Level 2"),
-                    Station3D.Level(5.0, 21.6, "University terrace"),
-                ),
-            stops =
-                baseModel.stops +
+        baseModel
+            .copy(
+                key = "bern",
+                name = "Bern",
+                notices = listOf(Station3D.Notice("Construction in the main underpass: follow the signs on site")),
+                levels =
                     listOf(
-                        Station3D.Stop("8507000", "7", "train", "Bern", 0.0, XY(-30.0, 14.0), 12),
-                        Station3D.Stop("8507000", "8", "train", "Bern", 0.0, XY(-40.0, 14.0), 13),
-                        Station3D.Stop("8507000", "23", "train", "Bern RBS", -2.0, XY(32.0, 99.0), 10),
-                        Station3D.Stop("8507000", "24", "train", "Bern RBS", -2.0, XY(32.0, 99.0), 10),
-                        Station3D.Stop("8507001", "W", "bus", "Bern, PostAuto", 2.0, XY(-50.0, 7.7), 1),
-                        Station3D.Stop("8507001", "V", "bus", "Bern, PostAuto", 2.0, XY(-44.8, 11.5), 1),
-                        Station3D.Stop("8507001", "U", "bus", "Bern, PostAuto", 2.0, XY(-39.6, 15.3), 1),
-                        Station3D.Stop("8507001", "T", "bus", "Bern, PostAuto", 2.0, XY(-34.4, 19.1), 1),
-                        Station3D.Stop("8507001", "S", "bus", "Bern, PostAuto", 2.0, XY(-29.2, 23.0), 1),
-                        Station3D.Stop("8507001", "R", "bus", "Bern, PostAuto", 2.0, XY(-23.3, 27.0), 1),
+                        Station3D.Level(-2.0, -8.5, "RBS station"),
+                        Station3D.Level(-1.0, -5.0, "Lower level"),
+                        Station3D.Level(0.0, 0.0, "Street level"),
+                        Station3D.Level(1.0, 6.5, "Level 1"),
+                        Station3D.Level(2.0, 8.2, "Level 2"),
+                        Station3D.Level(5.0, 21.6, "University terrace"),
                     ),
-            entrances =
-                baseModel.entrances +
-                    listOf(
-                        Station3D.Entrance("Generationenhaus (edge F)", 0.0, XY(85.0, -36.14), 0),
-                        Station3D.Entrance("Bahnhofplatz (main hall)", 0.0, XY(0.0, -34.0), 0),
-                    ),
-        )
+                stops =
+                    baseModel.stops +
+                        listOf(
+                            Station3D.Stop("8507000", "7", "train", "Bern", 0.0, XY(-30.0, 14.0), 12),
+                            Station3D.Stop("8507000", "8", "train", "Bern", 0.0, XY(-40.0, 14.0), 13),
+                            Station3D.Stop("8507000", "23", "train", "Bern RBS", -2.0, XY(32.0, 99.0), 10),
+                            Station3D.Stop("8507000", "24", "train", "Bern RBS", -2.0, XY(32.0, 99.0), 10),
+                            Station3D.Stop("8507001", "W", "bus", "Bern, PostAuto", 2.0, XY(-50.0, 7.7), 1),
+                            Station3D.Stop("8507001", "V", "bus", "Bern, PostAuto", 2.0, XY(-44.8, 11.5), 1),
+                            Station3D.Stop("8507001", "U", "bus", "Bern, PostAuto", 2.0, XY(-39.6, 15.3), 1),
+                            Station3D.Stop("8507001", "T", "bus", "Bern, PostAuto", 2.0, XY(-34.4, 19.1), 1),
+                            Station3D.Stop("8507001", "S", "bus", "Bern, PostAuto", 2.0, XY(-29.2, 23.0), 1),
+                            Station3D.Stop("8507001", "R", "bus", "Bern, PostAuto", 2.0, XY(-23.3, 27.0), 1),
+                        ),
+                entrances =
+                    baseModel.entrances +
+                        listOf(
+                            Station3D.Entrance("Generationenhaus (edge F)", 0.0, XY(85.0, -36.14), 0),
+                            Station3D.Entrance("Bahnhofplatz (main hall)", 0.0, XY(0.0, -34.0), 0),
+                        ),
+            )
+            .let { it.copy(heights = it.levels.heights()) }
+            .open()
 
     private fun bernLikeSolid(model: Station3D.Model): StationSolid =
         StationSolid(
@@ -145,45 +148,42 @@ class StationDisplayAndUiTest {
         val solid = bernLikeSolid(model)
         val route =
             requireNotNull(
-                StationRouter.route(
-                    model,
+                model.rules.route(
                     StationRouter.Endpoint.Stop(StationRouter.StopRef("0000001", "3")),
                     StationRouter.Endpoint.Stop(StationRouter.StopRef("8507000", "8")),
                     StationRouter.Prefs(day = StationRouterTest.DAY),
                 ),
             )
+        val floorLabels =
+            stationScene(model.open(solid), StationPalette.LIGHT, buildings = false).labels.filter {
+                it.kind == "level"
+            }
+        assertEquals(listOf(-1.0, 0.0, 2.0), floorLabels.map { it.level })
         // SceneLabel stores world coordinates: (x = east, y = height, z = -north)
         val sceneLabels =
-            listOf(
-                SceneLabel("W", "platform", -50.0, 10.4, -7.7, 2.0),
-                SceneLabel("V", "platform", -44.8, 10.4, -11.5, 2.0),
-                SceneLabel("U", "platform", -39.6, 10.4, -15.3, 2.0),
-                SceneLabel("T", "platform", -34.4, 10.4, -19.1, 2.0),
-                SceneLabel("S", "platform", -29.2, 10.4, -23.0, 2.0),
-                SceneLabel("R", "platform", -23.3, 10.4, -27.0, 2.0),
-                SceneLabel("1 / 2", "platform", 10.0, 2.2, -14.0, 0.0),
-                SceneLabel("3 / 4", "platform", 10.0, 2.2, 14.0, 0.0),
-                SceneLabel("7 / 8", "platform", -35.0, 2.2, -14.0, 0.0),
-                SceneLabel("23 / 24", "platform", 32.0, -6.3, -99.0, -2.0),
-                // From the start (10, -14), one entrance is 46 m away and the other is 78 m away.
-                SceneLabel("Near entry", "entrance", 50.0, 3.2, 36.14, 0.0),
-                SceneLabel("Generationenhaus (edge F)", "entrance", 85.0, 3.2, 36.14, 0.0),
-                SceneLabel("Main underpass", "place", 0.0, -1.8, 0.0, -1.0),
-                SceneLabel("Drinks of the World", "room", 2.0, -2.1, -2.0, -1.0),
-            )
-        val floorLabels = buildFloorSlabLabels(model, solid, "fr")
-        // The fixture has upper-level walkable areas on level 1 even without an explicit slab.
-        assertTrue(model.areas.any { it.level == 1.0 && it.ring.size >= 3 })
-        assertEquals(
-            listOf("−1 · Niveau inférieur", "0 · Niveau de la rue", "Niveau 1", "Niveau 2"),
-            floorLabels.map { it.text },
-        )
+            floorLabels +
+                listOf(
+                    SceneLabel("W", "platform", -50.0, 10.4, -7.7, 2.0),
+                    SceneLabel("V", "platform", -44.8, 10.4, -11.5, 2.0),
+                    SceneLabel("U", "platform", -39.6, 10.4, -15.3, 2.0),
+                    SceneLabel("T", "platform", -34.4, 10.4, -19.1, 2.0),
+                    SceneLabel("S", "platform", -29.2, 10.4, -23.0, 2.0),
+                    SceneLabel("R", "platform", -23.3, 10.4, -27.0, 2.0),
+                    SceneLabel("1 / 2", "platform", 10.0, 2.2, -14.0, 0.0),
+                    SceneLabel("3 / 4", "platform", 10.0, 2.2, 14.0, 0.0),
+                    SceneLabel("7 / 8", "platform", -35.0, 2.2, -14.0, 0.0),
+                    SceneLabel("23 / 24", "platform", 32.0, -6.3, -99.0, -2.0),
+                    // From the start (10, -14), one entrance is 46 m away and the other is 78 m away.
+                    SceneLabel("Near entry", "entrance", 50.0, 3.2, 36.14, 0.0),
+                    SceneLabel("Generationenhaus (edge F)", "entrance", 85.0, 3.2, 36.14, 0.0),
+                    SceneLabel("Main underpass", "place", 0.0, -1.8, 0.0, -1.0),
+                    SceneLabel("Drinks of the World", "room", 2.0, -2.1, -2.0, -1.0),
+                )
 
         val boarding =
             prepareDisplayLabels(
                 sceneLabels = sceneLabels,
                 trainLabels = listOf(SceneLabel("6", "coach-selected", 1.0, 4.0, 0.0, 0.0)),
-                floorLabels = floorLabels,
                 model = model,
                 route = null,
                 from = null,
@@ -205,7 +205,6 @@ class StationDisplayAndUiTest {
             prepareDisplayLabels(
                 sceneLabels = sceneLabels,
                 trainLabels = emptyList(),
-                floorLabels = floorLabels,
                 model = model,
                 route = route,
                 from = StationPoint.Platform("3"),
@@ -246,7 +245,6 @@ class StationDisplayAndUiTest {
             prepareDisplayLabels(
                 sceneLabels = sceneLabels,
                 trainLabels = emptyList(),
-                floorLabels = floorLabels,
                 model = model,
                 route = route,
                 from = StationPoint.Platform("3"),
@@ -298,8 +296,7 @@ class StationDisplayAndUiTest {
         val model = bernLikeModel()
         val route =
             requireNotNull(
-                StationRouter.route(
-                    model,
+                model.rules.route(
                     StationRouter.Endpoint.Stop(StationRouter.StopRef("0000001", "3")),
                     StationRouter.Endpoint.Stop(StationRouter.StopRef("8507000", "8")),
                     StationRouter.Prefs(day = StationRouterTest.DAY),
@@ -350,7 +347,7 @@ class StationDisplayAndUiTest {
                 firstPersonOffered = true,
             )
         state.key = "bern"
-        state.loaded = StationCatalog.Loaded(model, solid)
+        state.loaded = StationCatalog.Loaded(model.copy(heights = model.levels.heights()).open(solid), solid)
         state.scene =
             StationScene(
                 MeshData.EMPTY,
@@ -689,7 +686,7 @@ class StationDisplayAndUiTest {
                 firstPersonOffered = true,
             )
         state.key = "bern"
-        state.loaded = StationCatalog.Loaded(model, solid)
+        state.loaded = StationCatalog.Loaded(model.copy(heights = model.levels.heights()).open(solid), solid)
         state.scene = scene
         val coaches =
             (1..8).map { i ->

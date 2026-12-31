@@ -44,14 +44,6 @@ struct MapDollyTests {
         return (all, Self.points(jolts.max() ?? 0))
     }
 
-    @Test func aMoveComesToItsPlaceWithoutSwinging() {
-        var d = MapDolly(Self.shot(0), insets: .zero, at: 0)
-        d.go(to: Self.shot(200, zoom: 17, heading: 350), takes: 0.6, evenly: false)
-        let f = film(&d, from: 0, seconds: 1.2) { _ in nil }
-        #expect(abs(f.at.last! - 200) < 0.2 && f.at.max()! < 200.01 && d.isThere)
-        #expect(abs(d.shot.zoom - 17) < 0.001 && abs(d.shot.heading - 350) < 0.05, "the short way round")
-    }
-
     /// A train at 35 m/s: once the camera is with it, it stays with it to a hundredth of a point.
     @Test func whatIsFollowedStaysOnItsPlace() {
         var d = MapDolly(Self.shot(-150), insets: .zero, at: 0)
@@ -104,18 +96,6 @@ struct MapDollyTests {
         d.set(insets: SIMD4(60, 0, 450, 0))
         d.move(to: 3.4, place: Self.at(68))
         #expect(d.insets[2] < 140 && abs(Self.metres(d.shot) - 68) < 0.05)
-    }
-
-    /// What follows the traveller sends it on again and again: an even pace, there in time.
-    @Test func evenMovesGoOnFromOneToTheNext() {
-        var d = MapDolly(Self.shot(0), insets: .zero, at: 0), all: [Double] = [0]
-        for k in 1 ... 8 {
-            d.go(to: Self.shot(10 * Double(k)), takes: 1, evenly: true)
-            all += film(&d, from: Double(k - 1), seconds: 1) { _ in nil }.at.dropFirst()
-            #expect(abs(all.last! - 10 * Double(k)) < 0.1)
-        }
-        let steps = zip(all, all.dropFirst()).map { $1 - $0 }
-        #expect(steps.dropFirst(60).allSatisfy { abs($0 - 10.0 / 60) < 0.01 })
     }
 
     @Test func withReduceMotionNothingGlidesThere() {

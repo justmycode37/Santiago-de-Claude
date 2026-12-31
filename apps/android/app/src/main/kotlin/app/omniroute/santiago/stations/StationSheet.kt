@@ -80,6 +80,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -118,6 +119,8 @@ import app.omniroute.santiago.ui.isReducedMotion
 import app.omniroute.santiago.ui.santiagoColors
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val RouteGold = Color(0xFFFFC928)
 private val RouteInk = Color(0xFF14161A)
@@ -888,7 +891,10 @@ internal fun StationGuidanceSheet(
                     HorizontalDivider(color = colors.hair)
                     StepListSection(state, r)
                     val evalDay = state.prefs.day ?: StationRouter.today()
-                    val stationNotices = model?.activeNotices(evalDay).orEmpty()
+                    val stationNotices by
+                        produceState(emptyList<String>(), model, evalDay) {
+                            value = withContext(Dispatchers.Default) { model?.rules?.notices(evalDay).orEmpty() }
+                        }
                     val layoutNote = model?.layoutNote?.takeIf { it.isNotBlank() }
                     if (layoutNote != null || stationNotices.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -901,7 +907,7 @@ internal fun StationGuidanceSheet(
                             }
                             stationNotices.forEach { n ->
                                 Text(
-                                    text = trStep(n.text),
+                                    text = trStep(n),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.barSecondary,
                                 )

@@ -15,6 +15,12 @@ export const EARTH_R_M = 6371000,
   EQUATOR_M = 40075016.686,
   STATION_M_PER_DEG = { lng: 111320, lat: 110540 } as const;
 export const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+/** A place as the shared rules take it. */
+export function latLon(p: LngLat): { lat: number; lon: number };
+export function latLon(p?: LngLat | null): { lat: number; lon: number } | undefined;
+export function latLon(p?: LngLat | null) {
+  return p ? { lat: p[1], lon: p[0] } : undefined;
+}
 export const lerpLL = (a: Ll, b: Ll, t: number): LngLat => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 export const kxAt = (lat: number) => M_PER_DEG * Math.cos(lat * RAD);
 export const distM = (a: Ll, b: Ll) => Math.hypot((b[0] - a[0]) * kxAt((a[1] + b[1]) / 2), (b[1] - a[1]) * M_PER_DEG);
@@ -202,16 +208,6 @@ export const sameEnds = (a: Place | null | undefined, b: Place | null | undefine
     : a.kanteId?.startsWith('st:') && b.kanteId?.startsWith('st:')
       ? a.kanteId === b.kanteId
       : (!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) * 1000 < SAME_M;
-export const stopZoom = (stops: LngLat[], i: number) =>
-  !stops[i] || stops.length < 2
-    ? 0
-    : ((p, end) =>
-        ((span) =>
-          end && span < 1
-            ? 0
-            : Math.min(16, Math.ceil(Math.log2(((end ? 16 : 24) * metresPerPixel(p[1], 0)) / Math.max(1, span)))))(
-          end ? distM(stops[0], stops[stops.length - 1]) : Math.min(distM(stops[i - 1], p), distM(p, stops[i + 1])),
-        ))(stops[i], i === 0 || i === stops.length - 1);
 export const rideStopLabel = (from: string, to: string, name = to) =>
   ((c) =>
     c > 0 && to.startsWith(from.slice(0, c + 2)) && name.startsWith(from.slice(0, c + 2)) ? name.slice(c + 2) : name)(

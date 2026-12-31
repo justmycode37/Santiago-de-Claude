@@ -124,10 +124,13 @@ impl Filter {
     pub(super) fn initialise(&mut self, ev: Event) {
         let prior = ev.kind == Kind::Prior;
         let mut levels = ev.levels.unwrap_or_default();
-        if let Some(li) = ev.li {
+        if let Some(li) = ev.li.or_else(|| Some(self.model.floor(ev.level?))) {
             levels = vec![li];
         }
         let mut places = ev.places.unwrap_or_default();
+        if let (true, Some(x), Some(y), [li]) = (ev.along, ev.x, ev.y, &levels[..]) {
+            places = self.model.platform(x, y, *li);
+        }
         places.retain(|&(e, _)| e < self.model.edges.len());
         if let (Some(x), Some(y)) = (ev.x, ev.y) {
             let r = ev.r.unwrap_or(if prior { 40. } else { 20. });

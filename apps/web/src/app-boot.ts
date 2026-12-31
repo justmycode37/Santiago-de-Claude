@@ -24,9 +24,11 @@ import * as pill from './app/pill.ts';
 import * as followCam from './app/follow-cam.ts';
 import * as terrain from './app/terrain.ts';
 import * as vehicleFollow from './app/vehicle-follow.ts';
+import * as hereFollow from './app/here-follow.ts';
 import * as savedPlaces from './app/saved-places-ui.ts';
 import { openRecent } from './app/search-history-ui.ts';
 import * as journeyActions from './app/journey-actions.ts';
+import * as mapKeep from './app/map-keep.ts';
 import { sharedIn, sharedPlace, withoutShare, type Shared } from './shared-journey.ts';
 import * as home from './app/home.ts';
 import { LAYERS_OF_13, LAYERS_OF_OLD } from './shell/look.ts';
@@ -72,11 +74,14 @@ function startMapControls() {
   const setAsking = (on: boolean) => locateBtn.setAttribute('aria-busy', String((asking = on)));
   const centreOn = (ll: LngLat) => (
     vehicleFollow.stopFollowing(),
-    map.flyTo({ center: ll, zoom: Math.max(map.getZoom(), 16), padding: pill.mapPadding(), speed: 1.4 }),
-    locateBtn.classList.add('on')
+    // (under way the map goes along with the trip: follow-cam.ts)
+    document.body.classList.contains('following')
+      ? void map.flyTo({ center: ll, zoom: Math.max(map.getZoom(), 16), padding: pill.mapPadding(), speed: 1.4 })
+      : hereFollow.begin(ll)
   );
   const centreIfIn = () => ((here) => !!here && !location.isOutside() && (centreOn(here), true))(location.hereNow());
   const locate = async () => {
+    if (hereFollow.hereFollowing() !== 'off') return hereFollow.turn();
     if (centreIfIn() || asking) return;
     const err = !window.isSecureContext
       ? 'Open this page over HTTPS to use your location.'
@@ -135,7 +140,7 @@ function startMapControls() {
   setTwoFingerTurn(SETTINGS.prefs().twoFingerTurn);
   SETTINGS.onChange((patch) => 'twoFingerTurn' in patch && setTwoFingerTurn(SETTINGS.prefs().twoFingerTurn));
   locateBtn.addEventListener('click', () => void locate());
-  map.on('movestart', (e) => e.originalEvent && locateBtn.classList.remove('on'));
+  hereFollow.start(locateBtn);
   document.addEventListener('click', (e) => (e.target as Element).closest?.('.clock-chip') && CLOCK.stop());
   byId('devClockStart').addEventListener('click', () =>
     ((at) =>
@@ -324,6 +329,7 @@ export function bootApp(look13: boolean, swNewer = false) {
     () => [ownVehicle, ownRide].forEach((m) => m.start()),
     startSubpagesLazy,
     () => nowForget.start(SETTINGS),
+    () => mapKeep.start(),
   ].forEach((fn) => fn());
   startExtensions(overlays.firstView);
   overlays.firstView.then(() => {

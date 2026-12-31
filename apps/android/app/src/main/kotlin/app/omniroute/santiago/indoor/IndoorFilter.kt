@@ -1,7 +1,5 @@
 package app.omniroute.santiago.indoor
 
-import app.omniroute.santiago.indoor.IndoorModel.Companion.F_INDOOR
-import app.omniroute.santiago.indoor.IndoorModel.Companion.F_ONEWAY
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import java.io.Closeable
@@ -11,8 +9,8 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * A station-local Rust filter. Send the graph once, then only sensor events in metres and monotonic seconds. The caller
- * owns the session until [close]. Missing or closed sessions have no position.
+ * A Rust filter for one station. It takes only sensor events in metres and monotonic seconds. The caller owns the
+ * session until [close]. Missing or closed sessions have no position.
  */
 class IndoorFilter(
     private val model: IndoorModel,
@@ -56,7 +54,7 @@ class IndoorFilter(
         val y: Double,
         val lat: Double,
         val lng: Double,
-        /** Index into the model's levels, its OSM id, and how likely. */
+        /** Index of the floor, its level in the model, and how likely. */
         val li: Int,
         val level: Double,
         val levelProb: Double,
@@ -71,38 +69,14 @@ class IndoorFilter(
         val evidence: Evidence,
     ) : Estimate
 
-    private fun graph(): JSONObject =
-        with(model) {
-            val floors = JSONArray()
-            levels.forEach { floors.put(JSONArray().put(it.id).put(it.h).put(it.sh)) }
-            val nodes = JSONArray()
-            for (i in 0 until n) nodes.put(JSONArray().put(x[i]).put(y[i]).put(z[i]).put(li[i]))
-            val edges = JSONArray()
-            for (e in 0 until ne) {
-                edges.put(
-                    JSONArray()
-                        .put(ea[e])
-                        .put(eb[e])
-                        .put(ek[e])
-                        .put(ef[e] and F_ONEWAY != 0)
-                        .put(ef[e] and F_INDOOR != 0)
-                        .put(elen[e])
-                        .put(ebear[e]),
-                )
-            }
-            JSONObject().put("levels", floors).put("nodes", nodes).put("edges", edges)
-        }
+    private var id: Long? = open(opts, seed)
 
-    private var id: Long? =
-        if (!Rules.isThere) null
-        else
-            try {
-                val options = JSONObject().put("seed", seed).put("particles", opts.particles)
-                val open = JSONObject().put("model", graph()).put("options", options)
-                (Rules.ask(RuleName.INDOOR, JSONObject().put("open", open)) as? Number)?.toLong()
-            } catch (_: JSONException) {
-                null
-            }
+    private fun open(opts: Options, seed: Int): Long? {
+        val options = JSONObject().put("seed", seed).put("particles", opts.particles)
+        val open = JSONObject().put("station", model.station ?: return null).put("day", model.day)
+        val query = JSONObject().put("open", open.put("options", options))
+        return (Rules.ask(RuleName.INDOOR, query) as? Number)?.toLong()
+    }
 
     private var last: Estimate = Unknown
     val initialised: Boolean
@@ -210,12 +184,14 @@ class IndoorFilter(
             put("strength", strength)
         }
 
-    fun prior(li: Int? = null, x: Double? = null, y: Double? = null, r: Double = 40.0): Estimate =
+    /** [along]: anywhere on the platform that place is on. */
+    fun prior(level: Double?, x: Double?, y: Double?, r: Double = 40.0, along: Boolean = false): Estimate =
         event("prior", null) {
-            put("li", li)
+            put("level", level)
             put("x", x)
             put("y", y)
             put("r", r)
+            put("along", along)
         }
 
     fun gap(at: Double, dt: Double): Estimate = event("gap", at) { put("dt", dt) }

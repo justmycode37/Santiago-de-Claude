@@ -263,7 +263,7 @@ class FollowRefreshTest {
             Follow.start(app, start, "Start", "Gamma", publicRequest = true)
             Follow.start(app, start, "Start", "Gamma")
             assertFalse(store.getBoolean("publicRequest", true))
-            val old = alarms.scheduledAlarms.single().triggerAtMs
+            val old = alarms.soon.single().triggerAtMs
             Follow.setAppVisible(true)
             pumpUntil { requests.isNotEmpty() }
             assertEquals(ride.tripId, refreshes.single().journeysList.single().getLegs(1).ride.tripId)
@@ -272,7 +272,7 @@ class FollowRefreshTest {
             assertTrue(saved().getLegs(0).walk.directionsUnavailable)
             assertNull(Follow.state.value!!.walk)
             // (the question for the walk is under way before the alarm is moved)
-            pumpUntil { alarms.scheduledAlarms.singleOrNull()?.triggerAtMs == old + 120_000L }
+            pumpUntil { alarms.soon.singleOrNull()?.triggerAtMs == old + 120_000L }
             Follow.preferences(false, true, false, app, accessible)
             pumpUntil { requests.size == 2 }
             assertEquals(accessible, requests[1].options)
@@ -281,7 +281,7 @@ class FollowRefreshTest {
             assertEquals(222, saved().getLegs(0).walk.distanceM)
             assertEquals(2, saved().legsCount)
             assertEquals(changed, saved().getLegs(0).walk.to.quay)
-            assertEquals(old + 120_000L, alarms.scheduledAlarms.single().triggerAtMs)
+            assertEquals(old + 120_000L, alarms.soon.single().triggerAtMs)
             // A legacy trip has no public provenance, even when both ends of the change are quays.
             // Only the onward trip is still in the feed. Keep the first ride's delay without renewing it.
             Follow.stop(app)

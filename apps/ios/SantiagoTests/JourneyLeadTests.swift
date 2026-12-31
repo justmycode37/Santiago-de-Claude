@@ -31,7 +31,7 @@ import Testing
         }
         return [
             line(0, .walk, [at(-200), at(-100)]),
-            line(0, .under, [at(-100), at(0)], from: 0.1),
+            line(0, .walk, [at(-100), at(0)], from: 0.1),
             line(1, .ride, [at(0), at(2500), at(2500, 2500)]),
             line(2, .walk, [at(2500, 2500), at(2600, 2500)])
         ]

@@ -2,9 +2,17 @@
 //   node --experimental-test-module-mocks apps/web/tests/test_look_levels.mts
 import fs from 'node:fs';
 import path from 'node:path';
-import { sceneOf, seaOf, floorOf, levelAt, boardingLevel, platformLevel, type Scene } from '../src/app/levels/scene.ts';
+import {
+  sceneOf,
+  seaOf,
+  floorOf,
+  levelsAt,
+  boardingLevel,
+  platformLevel,
+  type Scene,
+} from '../src/app/levels/scene.ts';
 import { loadRules } from '../src/rules.ts';
-import { decodeLayout } from '../src/station-layout-decode.ts';
+import { decodeLayout, stationFile } from '../src/station-layout-decode.ts';
 import { Field } from '../src/app/levels/field.ts';
 import { Rails, Sight, type Sighted } from '../src/app/levels/rails.ts';
 import { isOff, rimOf } from '../src/app/levels/rim.ts';
@@ -12,7 +20,6 @@ import { offered } from '../src/app/levels/plan.ts';
 import { levelName } from '../src/app/levels/signs.ts';
 import { STRIDE, TONES } from '../src/app/levels/mesh.ts';
 import { placesText } from '../../../tools/stations3d-places.mts';
-import { outside, without } from '../src/app/levels/filters.ts';
 import { wordsIn } from '../src/app/levels/words.ts';
 import { phrases } from '../src/phrases.ts';
 import { StationRoute, type StationRouteEndpoint } from '../src/station-route.ts';
@@ -22,21 +29,16 @@ import { ROOT, assert, deepEq, eq, finish, group, loadStation, test, withRules }
 
 // (the station router reckons with the shared rules)
 withRules();
-await loadRules();
+const rules = await loadRules();
 const DATA = path.join(import.meta.dirname, '../../../data/stations3d'),
-  text = (f: string) => fs.readFileSync(path.join(DATA, f), 'utf8'),
-  read = <T,>(f: string) =>
-    ((t) =>
-      JSON.parse(
-        t
-          .slice(t.indexOf(']') + 1)
-          .replace(/^\s*=\s*/, '')
-          .replace(/;\s*$/, ''),
-      ) as T)(text(f)); // prettier-ignore
+  text = (f: string) => fs.readFileSync(path.join(DATA, f), 'utf8');
 const station = (key: string): { model: StationModel; solid: StationSolid } =>
   key.startsWith('rail-')
-    ? decodeLayout(JSON.parse(text(`layouts/${key.slice(5, 10)}.json`)), key.slice(5))
-    : { model: read<StationModel>(`${key}.js`), solid: read<StationSolid>(`${key}.solid.js`) };
+    ? decodeLayout(rules, text(`layouts/${key.slice(5, 10)}.json`), key.slice(5))
+    : {
+        model: stationFile(rules, text(`${key}.js`), key, 'model'),
+        solid: stationFile(rules, text(`${key}.solid.js`), key, 'solid'),
+      };
 const made = new Map<string, Scene>();
 /** (the large stations a little coarser: the test is as sharp, and quicker) */
 function scene(key: string, cell = 2): Scene {
@@ -145,8 +147,8 @@ group('Which level a journey is on');
 test('its numbers are those of the signs, its platforms those of the station', () => {
   const s = scene('zurich'),
     l = platformLevel(s, '41/42')!;
-  eq(s.levels.find((x) => x.id === l)?.number, -3);
-  eq(levelAt(s, -3, [0, 0]), l);
+  eq(s.survey!.levels.find((x) => x.id === l)?.number, -3);
+  deepEq(levelsAt(s, [{ number: -3, at: [0, 0] }]), [l]);
   eq(boardingLevel(s, 'train', '33', [0, 0], null), platformLevel(s, '33'));
   eq(boardingLevel(s, 'tram', '1', [9000, 0], null), 0);
 });
@@ -228,7 +230,7 @@ test('a walk of our own station router has the model’s levels already; those o
         )!.end;
     eq(end({ levels, levelsOf: 'zurich' }), of(to).level, `${from} to ${to}`);
     // (the same walk, as the engine tells it: by the numbers of the signs)
-    const signs = levels.map((l) => s.levels.find((x) => x.id === l)?.number ?? l);
+    const signs = levels.map((l) => s.survey!.levels.find((x) => x.id === l)?.number ?? l);
     eq(end({ levels: signs }), of(to).level, `${from} to ${to}, by the signs`);
     deepEq(new Set(levelsOn(s, { levels, levelsOf: 'bern' }, line, at)), new Set([null]));
   }
@@ -242,27 +244,6 @@ test('what was chosen by hand on one journey is over on the next, at the same st
   eq(g.level, 0);
   g.go(play('B'));
   deepEq([g.level, g.isByHand], [-1, false]);
-});
-
-group('What the map writes itself');
-test('its filters are the same again after a level, whatever was there meanwhile', () => {
-  const area = { type: 'MultiPolygon' as const, coordinates: [[[[8, 47] as [number, number]]]] },
-    other = { type: 'MultiPolygon' as const, coordinates: [] };
-  for (const own of [
-    null,
-    ['==', ['get', 'a'], 1],
-    ['all', ['has', 'a'], ['has', 'b']],
-    ['all', ['has', 'a'], ['!', ['has', 'b']]],
-  ]) {
-    const open = outside(own as never, area);
-    assert(JSON.stringify(open).includes('within'));
-    // (the map gives back a copy: after the graphics chip has lost all, and at another level)
-    const back = JSON.parse(JSON.stringify(open));
-    deepEq(without(back), own);
-    deepEq(without(outside(back, other)), own);
-    deepEq(outside(back, null), own);
-    deepEq(JSON.stringify(outside(back, area)), JSON.stringify(open));
-  }
 });
 
 group('The names of the levels');

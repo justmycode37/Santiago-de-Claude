@@ -52,12 +52,10 @@ import {
   liveMs,
   modeOf,
   stepCoords,
-  stopName,
   type JourneyRideStep,
-  stepFeatures,
 } from './journey-steps.ts';
-import { currentTheme } from '../theme.ts';
-import { painted, quickLine } from './quick-line.ts';
+import { previewRoute } from './journey-map.ts';
+import { painted } from './painted.ts';
 import {
   askViasDone,
   trackingView,
@@ -920,7 +918,7 @@ export function keepShown() {
     if (start) {
       searchState.tripStart = start;
       setField('from', start.title);
-      startMarker.setLngLat(start.lngLat).addTo(map);
+      startMarker.show(start.lngLat, start.title);
     }
     updateWhenChip();
     drawJourney();
@@ -1246,7 +1244,7 @@ export async function startJourney(
     if (selected) {
       // its line first: the list and MapLibre's own line take far longer
       try {
-        quickLine(stepFeatures(buildSteps(selected, r.title), false), currentTheme() === 'dark');
+        previewRoute(buildSteps(selected, r.title));
       } catch (e) {
         console.warn(e);
       }
@@ -1324,7 +1322,7 @@ export function leaveFromHere(atStop = false) {
   if (!searchState.tripStart || !(atStop || (tracking.track && gpsOn() && userLngLat))) return;
   searchState.tripStart = null;
   setField('from', '');
-  startMarker.remove();
+  startMarker.show(null);
 }
 let viaPlan: { req: number; on: Aboard | null; from: JourneyOrigin | null; back: () => void } | null = null;
 /** Under way, plans again as the via changed from `was`: on from the vehicle you are on, else from where you are (without GPS: `startAgain`). With no way on, the journey

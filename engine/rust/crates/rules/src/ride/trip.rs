@@ -83,7 +83,8 @@ impl Whole {
         if self.cancelled {
             return None;
         }
-        let mut path: Vec<Point> = crate::geo::decode_fine(&self.path).iter().map(|p| [p.lon, p.lat]).collect();
+        let mut path: Vec<Point> =
+            crate::geo::decode_at(&self.path, crate::geo::FINE).iter().map(|p| [p.lon, p.lat]).collect();
         let mut at: Vec<_> = self.path_at.iter().map_while(|&i| usize::try_from(i).ok()).collect();
         if path.len() < 2
             || at.len() != self.calls.len()

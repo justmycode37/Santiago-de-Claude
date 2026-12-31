@@ -553,7 +553,7 @@ const layers: maplibregl.CustomLayerInterface[] = [
 function addLayers() {
   if (S.broken || !S.wanted.scene) return;
   try {
-    if (!map.getSource('route')) return;
+    if (!map.style?._loaded) return;
     const order = map.getLayersOrder(),
       has = (id?: string) => (id && order.includes(id) ? id : undefined),
       first = ['landmarks', 'trees', 'bridges', 'buildings', 'xray', 'vehicles'].flatMap((id) => {

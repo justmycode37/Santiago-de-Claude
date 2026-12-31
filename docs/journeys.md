@@ -592,6 +592,13 @@ way, the header's live line (`liveParts()` in `live-line.ts`) is "[line] Get off
 counted by GPS (in a tunnel by where the ride has got to since the last fix) or else by their times, without those the ride leaves out; when your stop is the next one it becomes "[line] Next stop: Stop · get off", and "[line]
 Get off at Stop" once you are there, on a tinted background so it stands out.
 
+## Along with your dot: `apps/web/src/app/here-follow.ts`
+
+"Show my location" takes the map to you and keeps it on you, as on the phones. A second tap turns it the way you face, by the compass and the way you
+walk; a third turns it north up again. Where neither is known, as on most computers, a second tap leads back to you. Dragging or turning the map ends it,
+and so does whatever else moves the map, another page over it or a lost position; two fingers that zoom do not. On a followed journey the button only
+takes the map to you: `follow-cam.ts` below has the camera there.
+
 ## Following one vehicle: `apps/web/src/app/vehicle-follow.ts`
 
 A ride in the journey sheet (its line and where it goes, marked "Follow") and a ride in the bar at the top under way
@@ -639,7 +646,7 @@ finger rests on the map and the map draws nothing, which used to freeze them.
 
 From zoom 14, a train or tram in a tunnel keeps its line colour and casing, with the colour paler and dashed.
 The selected ride reads the rails in the base map's loaded transportation tiles (from zoom 11), even with live
-vehicles switched off. Tilted, its tunnels are drawn under the land ([map-terrain.md](map-terrain.md#a-journeys-rides-through-tunnels-appswebsrcappxrayts)). A small arch marks where the matched track changes between surface and tunnel and the map joins the two.
+vehicles switched off. Tilted, its tunnels are drawn under the land ([map-terrain.md](map-terrain.md#a-journeys-rides-through-tunnels-enginerustcratesmapsrctransittunnelrs)). A small arch marks where the matched track changes between surface and tunnel and the map joins the two.
 Where the map has no matching track the line stays solid.
 
 The blue dot's beam (`apps/web/src/app/location.ts`) shows which way the phone faces, from its compass (`apps/web/src/compass.ts`) turned
@@ -717,9 +724,8 @@ A board opened from the search, a link or this chip stays put when your first po
 dragged or zoomed before it came. Tested in the APK (Zürich Stadelhofen; a cold start from the widget's link).
 
 **A stop the base map shows** (a station's red square, a tram or bus stop's icon, or its name) opens its board on a
-tap, at any zoom, before its dots show: the map's `poi` layers give the stop's UIC number as `station_id`
-(`baseStopAt()`, `openBaseStop()` in `apps/web/src/app/platforms.ts`). A number the platform data has not falls back to its
-nearest stop within 150 m; a vehicle under the tap keeps it (its card), and the app's own dots and place icons come
+tap, at any zoom, before its dots show: every stop on the map is the platform data's own, and the map's engine says which one was
+meant (`transitTaps.stop` in `apps/web/src/app/platforms.ts`). A vehicle under the tap keeps it (its card), and the app's own dots and place icons come
 first. Tested in the APK: Zürich HB, Zürich Bus Station, the tram stop Bahnhofstrasse/HB by its name.
 
 **A board closes when a trip's start or destination is picked** from search, the map or an event

@@ -109,7 +109,17 @@ object Follow {
      */
     internal val own = OwnVehicle()
 
+    /** They go in a vehicle: which one it is shows only in good fixes. */
+    internal val wantsGps = MutableStateFlow(false)
+
     private var session: Session? = null
+    /** Told of the trip that is followed, now and whenever its ways are others. Null: none is followed any more. */
+    internal var onWays: (TripModel?) -> Unit = {}
+        set(value) {
+            field = value
+            session?.let { value(it.model) }
+        }
+
     internal val currentKey: String?
         get() = session?.alarmKey
 
@@ -346,6 +356,7 @@ object Follow {
         session?.close()
         session = null
         mutable.value = null
+        onWays(null)
         own.follow(null)
         meter.stop()
         lastPaceFix = null
@@ -433,6 +444,7 @@ object Follow {
         val now = System.currentTimeMillis()
         val fix = location.validFix(now, SystemClock.elapsedRealtimeNanos()) ?: return
         own.fix(fix)
+        wantsGps.value = own.status.wantsGps
         if (session == null && !prefs.autoSpeed) return
         // walking pace is measured from every real fix, trip or not (the fixes as the phone gave them)
         if (prefs.autoSpeed && FixPolicy.accept(lastPaceFix, fix, now)) {
@@ -732,6 +744,7 @@ object Follow {
         private val steps = OwnSteps(app) { n, up, at -> own.step(n, up, at) }
 
         fun begin() {
+            onWays(model)
             recompute(quiet = true, forceAlarms = true)
             scope.launch { EngineClock.offsetMs.collect { if (it != clockOffset) clockChanged(it) } }
             syncJobs()
@@ -1047,6 +1060,7 @@ object Follow {
                     (trips + (mine.first to mine.third)).let {
                         buildModel(applyTrips(journey, it), it, reroutes, version, decode)
                     }
+            if (geometry) onWays(model)
         }
 
         // ------------------------------------------------------------ the vehicle they sit in

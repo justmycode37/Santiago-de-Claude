@@ -276,24 +276,4 @@ class VehicleExplorerTest {
         assertEquals("Wankdorf", joined.headsign)
         assertEquals(1, joined.seq)
     }
-
-    @Test
-    fun singleFingerPanEndsFollowingWhilePinchingAndTiltingOnlyPause() {
-        val gestures = FollowGestures()
-        gestures.down()
-        assertTrue(gestures.stopForMove())
-        gestures.multiple()
-        assertFalse(gestures.stopForMove())
-        assertTrue(gestures.waitMs(100) > 0)
-        gestures.up(200)
-        assertFalse(gestures.stopForMove())
-        assertTrue(gestures.waitMs(450) > 0)
-        assertEquals(0L, gestures.waitMs(600))
-        gestures.postpone(650)
-        assertTrue(gestures.waitMs(900) > 0)
-        gestures.reset()
-        assertEquals(0L, gestures.waitMs(900))
-        gestures.down()
-        assertTrue(gestures.stopForMove())
-    }
 }

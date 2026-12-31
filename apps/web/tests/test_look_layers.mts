@@ -84,7 +84,7 @@ await testAsync(
     fakeModule('map.ts', {
       map: {
         on: nothing,
-        getSource: () => ({}),
+        style: { _loaded: true },
         getLayersOrder: () => layers.map((l) => l.id),
         getLayer: (id: string) => layers.find((l) => l.id === id),
         addLayer: (l: Layer) => layers.push(l),

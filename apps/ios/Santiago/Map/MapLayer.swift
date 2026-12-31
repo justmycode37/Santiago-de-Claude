@@ -36,13 +36,26 @@ protocol MapLayer: AnyObject {
     func themeChanged(_ theme: MapTheme)
     /// A tap on a marker (`MapMarker.rank`) or shape (`MapShape.rank`) of this layer.
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D)
-    /// A marker of this layer (`MapMarker.isMovable`) was let go at another place. False: it goes back to where it was.
+    /// What a long press at a point takes hold of, and where that stands; nil: nothing.
+    func grip(at point: CGPoint) -> (id: String, at: CLLocationCoordinate2D)?
+    /// It goes with the finger to there; nil: it is let go.
+    func held(_ id: String, at coordinate: CLLocationCoordinate2D?)
+    /// …at another place than before. False: it goes back to where it was.
     func moved(_ id: String, to coordinate: CLLocationCoordinate2D) -> Bool
     /// What a layer that draws in its own way has near a tap (markers and shapes are found by themselves).
     func hits(at point: CGPoint) -> [MapHit<String>]
+    /// What the engine draws for it, for the names of the world in 3D and for VoiceOver.
+    func marks() -> [MapMark]
 }
 
 extension MapLayer {
+    func marks() -> [MapMark] {
+        []
+    }
+    func grip(at point: CGPoint) -> (id: String, at: CLLocationCoordinate2D)? {
+        nil
+    }
+    func held(_ id: String, at coordinate: CLLocationCoordinate2D?) {}
     func hits(at point: CGPoint) -> [MapHit<String>] {
         []
     }
@@ -64,8 +77,8 @@ final class MapSurface {
     weak var layer: MapLayer?
     var markers: [String: PlacedMarker] = [:]
     var shapes: [String: PlacedShape] = [:]
-    /// The marker chosen last (`MapHost.keepInSight`).
-    var chosen: String?
+    /// The marker chosen last (`MapHost.keepInSight`), and where it is if the engine draws it.
+    var chosen: String?, chosenAt: CLLocationCoordinate2D?
     private var watches: [ObservationLoop] = []
 
     init(host: MapHost, layer: MapLayer) {
@@ -108,14 +121,17 @@ final class MapSurface {
         host.setShapes(list, of: self)
     }
 
+    /// What is open of all that the engine draws for the layer: it does not stay under the sheet.
+    func choose(_ id: String?, at c: CLLocationCoordinate2D? = nil) {
+        host.choose(id, at: c, of: self)
+    }
+
     /// The traveller has gone on along the lines (`MapShape.passed`).
     func linesMoved() {
         host.linesMoved()
     }
     /// Where their dot is seen this moment.
     var dot: CLLocationCoordinate2D? { host.dot }
-    /// The map cannot draw them itself (`MapShape.behind`), or not yet.
-    var isPlain: Bool { host.flowing?.isThere != true }
 
     /// The whole map on the screen.
     var bounds: CGRect { host.view.bounds }

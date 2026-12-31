@@ -9,7 +9,6 @@ import android.view.Choreographer
 import app.omniroute.santiago.rendering.GlassGround
 import app.omniroute.santiago.rendering.MapLayerBridge
 import app.omniroute.santiago.rendering.MapReplay
-import app.omniroute.santiago.rendering.glass.GlassBackdropTouch
 import app.omniroute.santiago.rendering.glass.GlassRegion
 import app.omniroute.santiago.rendering.glass.GlassRenderer
 import app.omniroute.santiago.ui.glass.GlassEntry
@@ -167,8 +166,7 @@ internal class GlassLayer(
         val bridge = MapLayerBridge(renderer) { main.post { failed(this) } }
         val ground =
             object : GlassGround {
-                override fun tell(copy: Int, moved: Boolean, touched: GlassBackdropTouch) =
-                    renderer.hintReplay(copy, moved, touched)
+                override fun tell(copy: Int) = renderer.hintReplay(copy)
 
                 // (what the renderer reported for that frame must not count as shown)
                 override fun missed() = relay.forget()
@@ -292,8 +290,8 @@ internal class GlassLayer(
     }
 
     /**
-     * A gesture moved the camera (main thread, a move, scale, rotate or shove callback, which MapLibre calls right
-     * after it changed the camera and before any frame drew that). One atomic read while a frame is already asked for.
+     * The camera moved (main thread, right after MapLibre's was set to the engine's and before any frame drew that).
+     * One atomic read while a frame is already asked for.
      */
     fun inputMoved() {
         val owner = installed ?: return

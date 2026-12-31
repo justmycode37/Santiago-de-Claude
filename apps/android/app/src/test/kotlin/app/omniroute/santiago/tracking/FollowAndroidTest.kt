@@ -89,23 +89,27 @@ class FollowAndroidTest {
         ShadowAlarmManager.setAutoSchedule(true)
     }
 
-    @Suppress("DEPRECATION")
-    private fun broadcast() = Intent(shadowOf(alarms.scheduledAlarms.single().operation).savedIntent)
+    @Suppress("DEPRECATION") private fun broadcast() = Intent(shadowOf(alarms.soon.single().operation).savedIntent)
 
     @Test
     fun deniedLocationInstallsAnExplicitExactAlarmThatCanBeCancelledAndRestored() {
         Follow.start(app, journey(), "Alpha", "Gamma")
-        val alarm = alarms.scheduledAlarms.single()
+        val alarm = alarms.soon.single()
         assertEquals(Follow.timetableAlerts().single().atMs, alarm.triggerAtMs)
         assertEquals(AlarmManager.RTC_WAKEUP, alarm.getType())
         assertEquals(0L, alarm.windowLengthMs)
         assertTrue(alarm.isAllowWhileIdle)
         assertEquals(FollowAlarm::class.java.name, broadcast().component?.className)
+        // (the second word is for when they are there)
+        val now = alarms.getOffNow.single()
+        assertTrue(now.triggerAtMs in alarm.triggerAtMs + 60_000..Follow.timetableAlerts().single().untilMs + 1_000)
+        assertTrue(now.isAllowWhileIdle)
         val prior = broadcast().action
         Follow.preferences(true, false, false, app)
         assertTrue(alarms.scheduledAlarms.isEmpty())
         Follow.preferences(true, true, false, app)
         assertFalse(broadcast().action == prior)
+        assertEquals(now.triggerAtMs, alarms.getOffNow.single().triggerAtMs)
         Follow.stop(app)
         assertTrue(alarms.scheduledAlarms.isEmpty())
     }
@@ -127,7 +131,8 @@ class FollowAndroidTest {
 
     @Test
     fun switchedOffTheVehicleTheySitInIsNeverAskedForNorBooked() {
-        assertFalse("a build has it off by itself", BuildConfig.OWN_VEHICLE)
+        assertTrue("a build has it on by itself", BuildConfig.OWN_VEHICLE)
+        OwnSwitch.isOn = false
         val asked = mutableListOf<String>()
         val local = Rules.forTests!!
         Rules.forTests = {
@@ -144,17 +149,27 @@ class FollowAndroidTest {
             assertNull(Follow.own.plan)
             assertFalse(Follow.state.value!!.getOffNow)
             assertEquals(1, alarms.scheduledAlarms.size)
-            assertEquals(Follow.timetableAlerts().single().atMs, alarms.scheduledAlarms.single().triggerAtMs)
+            assertEquals(Follow.timetableAlerts().single().atMs, alarms.soon.single().triggerAtMs)
         } finally {
             Rules.forTests = local
+            OwnSwitch.isOn = BuildConfig.OWN_VEHICLE
         }
+    }
+
+    @Test
+    fun whoFollowsATripHasTheVehicleLookedForWithoutASwitch() {
+        Follow.setAppVisible(true)
+        Follow.start(app, journey(-120), "Alpha", "Gamma")
+        rideAlong()
+        assertNotNull(Follow.own.plan)
+        assertEquals(Follow.own.status.wantsGps, Follow.wantsGps.value)
     }
 
     @Test
     fun withoutExactAccessSchedulesAnIdleAllowedFallback() {
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
         Follow.start(app, journey(), "Alpha", "Gamma")
-        val alarm = alarms.scheduledAlarms.single()
+        val alarm = alarms.soon.single()
         assertTrue(alarm.isAllowWhileIdle)
         assertTrue(alarm.windowLengthMs != 0L)
         assertEquals(Follow.timetableAlerts().single().atMs, alarm.triggerAtMs)
@@ -212,7 +227,7 @@ class FollowAndroidTest {
         assertEquals("the ride they were on", setOf(0), Follow.state.value!!.riding)
         assertEquals(changed, Follow.replanRequest()?.options)
         assertNotNull(saved.getString("alarmKey", null))
-        assertEquals(1, alarms.scheduledAlarms.size)
+        assertEquals(1, alarms.soon.size)
     }
 
     @Test
@@ -270,17 +285,17 @@ class FollowAndroidTest {
         // Outside the live polling window. No transport request is sent by the service loop.
         Follow.start(app, journey(laterSeconds = 7200), "Alpha", "Gamma")
         val previous = broadcast().action
-        val at = alarms.scheduledAlarms.single().triggerAtMs
+        val at = alarms.soon.single().triggerAtMs
         try {
             Follow.serviceStarted()
             // The service's main-thread tick can sleep with the CPU: the wake-up alarm stays booked, unchanged.
-            assertEquals(1, alarms.scheduledAlarms.size)
+            assertEquals(1, alarms.soon.size)
             assertEquals(previous, broadcast().action)
-            assertEquals(at, alarms.scheduledAlarms.single().triggerAtMs)
+            assertEquals(at, alarms.soon.single().triggerAtMs)
         } finally {
             Follow.serviceStopped(FollowService())
         }
-        assertEquals(1, alarms.scheduledAlarms.size)
+        assertEquals(1, alarms.soon.size)
         assertEquals(previous, broadcast().action)
         Follow.preferences(false, true, false, app)
         assertTrue(
@@ -293,7 +308,7 @@ class FollowAndroidTest {
     @Test
     fun correctedTransitTimeMovesRealAlarmsAndCountdownBackToPhoneTime() {
         Follow.start(app, journey(), "Alpha", "Gamma")
-        val planned = alarms.scheduledAlarms.single().triggerAtMs
+        val planned = alarms.soon.single().triggerAtMs
         val action = broadcast().action
         val offset = 90_000L
         try {
@@ -301,7 +316,7 @@ class FollowAndroidTest {
             shadowOf(android.os.Looper.getMainLooper()).idle()
             val correction = EngineClock.offsetMs.value
             assertTrue(correction in 89_000L..91_000L)
-            assertEquals(planned - correction, alarms.scheduledAlarms.single().triggerAtMs)
+            assertEquals(planned - correction, alarms.soon.single().triggerAtMs)
             assertFalse(action == broadcast().action)
             val state = Follow.state.value!!
             val n = FollowNotifications.ongoing(app, state)

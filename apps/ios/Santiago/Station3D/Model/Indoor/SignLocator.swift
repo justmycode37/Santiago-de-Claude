@@ -1,6 +1,6 @@
 import Foundation
 
-/// Converts a station's local coordinates to the sign-match input. OCR text never leaves this device.
+/// What a sign can mean in a station. OCR text never leaves this device.
 nonisolated struct SignLocator {
     struct Reading: Hashable, Decodable {
         var text: String
@@ -25,29 +25,14 @@ nonisolated struct SignLocator {
         var explain: String
         private enum CodingKeys: String, CodingKey { case reading = "parsed", observations, explain }
     }
-    private struct Point: Encodable { var x: Double, y: Double, li: Int }
-    private struct Landmark: Encodable {
-        var kind: String, text: String, group: String?, at: Point
-    }
     private struct Input: Encodable {
         let op = "match"
-        var text: String, landmarks: [Landmark], access: [[Point]]
+        var text: String, station: UInt64, day: String
     }
-    private let landmarks: [Landmark], access: [[Point]]
+    private let model: IndoorModel
 
     init(_ model: IndoorModel) {
-        func point(_ i: Int) -> Point {
-            .init(x: model.x[i], y: model.y[i], li: model.li[i])
-        }
-        landmarks = model.landmarks.map {
-            Landmark(kind: $0.kind.rawValue, text: $0.text, group: $0.group, at: .init(x: $0.x, y: $0.y, li: $0.li))
-        }
-        access = model.ek.indices.compactMap { i in
-            switch model.ek[i] {
-            case .stairs, .escalator, .elevator: [point(model.ea[i]), point(model.eb[i])]
-            default: nil
-            }
-        }
+        self.model = model
     }
 
     static func normal(_ s: String) -> String {
@@ -63,8 +48,7 @@ nonisolated struct SignLocator {
     }
 
     func match(_ text: String) -> Match? {
-        let input = Input(text: text, landmarks: landmarks, access: access)
-        return Rules.ask(.signMatch, input)
+        model.station.flatMap { Rules.ask(.signMatch, Input(text: text, station: $0, day: model.day)) }
     }
 
     static func apply(_ m: Match, to filter: IndoorFilter, t: Double) {

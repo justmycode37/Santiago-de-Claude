@@ -24,13 +24,7 @@ internal fun Mode.onRails() =
         else -> false
     }
 
-internal fun RouteInput.needsRails() =
-    trip?.let { it.line.mode.onRails() }
-        ?: (journey?.legsList?.any { it.hasRide() && it.ride.line.mode.onRails() } == true)
-
 internal data class TransportLine(val kind: String, val tunnel: Boolean, val points: List<Coord>)
-
-internal data class RidePart(val points: List<Coord>, val underground: Boolean, val portalAtEnd: Boolean)
 
 private data class XY(val x: Double, val y: Double) {
     fun distance(other: XY) = hypot(x - other.x, y - other.y)
@@ -108,10 +102,9 @@ internal class TunnelNetwork(box: BBox, zoom: Double, lines: List<TransportLine>
     private fun unproject(p: XY) = coord(lat + p.y / ky, lon + p.x / kx)
 
     private val tracks = SegmentGrid()
-    private val railPortals: List<XY>
     val hasRailTunnels: Boolean
     val roads: List<Coord>
-    // Swiss tiles generalise track centre lines below z14. Same snap limits as journey-map.ts.
+    // Swiss tiles generalise track centre lines below z14.
     private val snap =
         when {
             zoom >= 14 -> 4.0
@@ -124,8 +117,7 @@ internal class TunnelNetwork(box: BBox, zoom: Double, lines: List<TransportLine>
 
     init {
         val tunnels = ArrayList<Road>()
-        val openEnds = ArrayList<XY>()
-        val tunnelEnds = ArrayList<XY>()
+        var below = false
         val seen = HashSet<TransportLine>()
         for (line in lines) {
             if (line.points.size < 2) continue
@@ -137,9 +129,7 @@ internal class TunnelNetwork(box: BBox, zoom: Double, lines: List<TransportLine>
             when (line.kind) {
                 "rail",
                 "transit" -> {
-                    val ends = if (line.tunnel) tunnelEnds else openEnds
-                    ends.add(points.first())
-                    ends.add(points.last())
+                    if (line.tunnel) below = true
                     tracks.add(-1, points, line.tunnel, line.kind == "rail")
                 }
                 "motorway",
@@ -150,10 +140,7 @@ internal class TunnelNetwork(box: BBox, zoom: Double, lines: List<TransportLine>
                 "minor" -> if (line.tunnel && zoom >= 14) tunnels.add(Road(points, line.kind == "minor"))
             }
         }
-        hasRailTunnels = tunnelEnds.isNotEmpty()
-        // Unmatched ends include cuts at tile boundaries. A rail icon needs positive evidence:
-        // the end of an open track and that of a tunnel must meet to within one metre.
-        railPortals = tunnelEnds.filter { p -> openEnds.any { q -> abs(q.x - p.x) < 1 && p.distance(q) < 1 } }
+        hasRailTunnels = below
         roads = if (tunnels.isEmpty()) emptyList() else roadPortals(tunnels)
     }
 
@@ -227,50 +214,5 @@ internal class TunnelNetwork(box: BBox, zoom: Double, lines: List<TransportLine>
         val dy = (coordinates[index + 2] - coordinates[index]) * ky
         val length = hypot(dx, dy)
         return length > 0.01 && under(x + dx / 2, y + dy / 2, dx / length, dy / length)
-    }
-
-    /**
-     * Preserve every original route vertex, adding only transitions. Sample at 5 m or closer within the loaded area.
-     * Unknown track outside this area stays a normal solid line.
-     */
-    fun ride(points: List<Coord>): List<RidePart> {
-        if (points.size < 2 || !hasRailTunnels) return emptyList()
-        val parts = ArrayList<RidePart>()
-        var current = arrayListOf(points.first())
-        var below = false
-        var a = project(points.first())
-        for (i in 1 until points.size) {
-            val b = project(points[i])
-            val dx = b.x - a.x
-            val dy = b.y - a.y
-            val length = hypot(dx, dy)
-            if (length < 0.001) continue
-            val nearby =
-                min(a.x, b.x) <= halfWidth &&
-                    max(a.x, b.x) >= -halfWidth &&
-                    min(a.y, b.y) <= halfHeight &&
-                    max(a.y, b.y) >= -halfHeight
-            val count = if (nearby) ceil(length / 5).toInt().coerceIn(1, 8192) else 1
-            for (j in 0 until count) {
-                val t = (j + 0.5) / count
-                val x = a.x + dx * t
-                val y = a.y + dy * t
-                val inside = abs(x) <= halfWidth && abs(y) <= halfHeight
-                val next = inside && under(x, y, dx / length, dy / length)
-                if (next == below) continue
-                val p = XY(a.x + dx * j / count, a.y + dy * j / count)
-                val transition = if (j == 0) points[i - 1] else unproject(p)
-                if (transition != current.last()) current.add(transition)
-                if (current.size > 1) {
-                    parts.add(RidePart(current, below, railPortals.any { it.distance(p) < 9 }))
-                }
-                current = arrayListOf(transition)
-                below = next
-            }
-            current.add(points[i])
-            a = b
-        }
-        if (current.size > 1) parts.add(RidePart(current, below, false))
-        return if (parts.any { it.underground }) parts else emptyList()
     }
 }

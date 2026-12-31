@@ -1,65 +1,30 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.OwnWire
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import kante.v1.LiveState
-import kante.v1.ObservedKind
 import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Trip
-import kotlin.math.max
-import kotlin.math.min
 import org.json.JSONArray
 import org.json.JSONObject
 
 // The followed journey and the vehicle the traveller sits in (OwnVehicle.kt): which ride it is to be, and the word
 // "Get off now". Pure: Follow keeps the state, the booking and the clock.
 
-/** So many stops before the one where they get on and after the one where they get off are known too. */
-private const val STOPS_BEFORE = 3
-private const val STOPS_AFTER = 1
-
-private val StopCall.expectedArr: Long?
-    get() = arrMs()?.div(1000)
-
-/** Seen at one of its stops within the last minutes: it is not a quarter of an hour elsewhere. */
-private fun wasSeen(trip: Trip): Boolean {
-    if (!trip.hasLiveInfo()) return false
-    val i = trip.liveInfo
-    return !i.inaccurate &&
-        !i.congestion &&
-        i.hasAgeS() &&
-        i.ageS <= 300 &&
-        (i.state == LiveState.LIVE_STATE_OBSERVED ||
-            (i.state == LiveState.LIVE_STATE_PREDICTED &&
-                i.hasObservedSeq() &&
-                i.observedKind != ObservedKind.OBSERVED_KIND_UNSPECIFIED))
-}
-
-private fun hopsOf(calls: List<StopCall>, path: List<LL>, at: List<Int>): List<OwnHop> {
-    val hasWay =
-        path.size > 1 &&
-            at.size == calls.size &&
-            at.all { it in path.indices } &&
-            at.zipWithNext().all { it.first <= it.second }
-    val stops = calls.indices.filter { !calls[it].skipped && calls[it].quay.hasPos() }
-    var last = Long.MIN_VALUE
-    return stops.zipWithNext().mapNotNull { (a, b) ->
-        val dep = calls[a].depMs()?.div(1000) ?: return@mapNotNull null
-        val arr = calls[b].expectedArr ?: return@mapNotNull null
-        val leaves = max(dep, last)
-        last = max(arr, leaves)
-        OwnHop(
-            from = calls[a].quay.pos.ll(),
-            to = calls[b].quay.pos.ll(),
-            dep = leaves,
-            arr = last,
-            seq = calls[b].seq,
-            path = if (hasWay && at[b] > at[a]) path.subList(at[a], at[b] + 1) else emptyList(),
-            onRequest = calls[b].onRequest,
-        )
-    }
-}
+internal fun ownCall(c: StopCall) =
+    OwnWire.Call(
+        aimedArr = if (c.hasAimedArr()) u32(c.aimedArr) else null,
+        aimedDep = if (c.hasAimedDep()) u32(c.aimedDep) else null,
+        arr = if (c.hasArr()) u32(c.arr).toDouble() else null,
+        dep = if (c.hasDep()) u32(c.dep).toDouble() else null,
+        live = c.live,
+        onRequest = c.onRequest,
+        skipped = c.skipped,
+        seq = c.seq.toLong(),
+        pos = if (c.quay.hasPos()) c.quay.pos.ll().place() else null,
+    )
 
 /** The first of the rides that are one with [r]: a train that goes on under another number. */
 internal fun TripModel.chainOf(r: RideStep): List<RideStep> {
@@ -73,42 +38,40 @@ internal fun TripModel.chainOf(r: RideStep): List<RideStep> {
  * step they have got off from (-1: none).
  */
 internal fun TripModel.ownRide(key: String?, from: Int, off: Int, now: Long): RideStep? {
-    val ahead = rides.filter { it.index > off }
-    val ride = ahead.firstOrNull { key != null && it.leg.key == key } ?: ahead.firstOrNull { it.index >= from }
-    val chain = chainOf(ride ?: return null)
-    return chain.firstOrNull { (it.t1 ?: Long.MAX_VALUE) > now } ?: chain.last()
+    if (!OwnSwitch.works) return null
+    val legs = rides.map { OwnWire.Leg(it.t1?.div(1000.0), journey.exitIndex(it.index), it.leg.key, it.index) }
+    val k = OwnWire.select(OwnWire.Select(from, key, legs, now / 1000.0, off)) ?: return null
+    return rides[k]
 }
 
-/**
- * The plan told of a ride: by its trip as the engine answered it last, else as it was planned ([leg]). Never by the
- * times that its vehicle's place made.
- */
 internal fun TripModel.ownPlan(r: RideStep, leg: RideLeg, trip: Trip?, decode: (String) -> List<LL>): OwnPlan? {
-    val had = trip?.takeIf { tripKey(it.tripId, it.serviceDate) == leg.key && it.pathAtCount == it.callsCount }
-    val a = had?.callsList?.indexOfFirst { it.seq == leg.from.seq } ?: -1
-    val b = had?.callsList?.indexOfLast { it.seq == leg.to.seq } ?: -1
-    var hops = emptyList<OwnHop>()
-    if (had != null && a >= 0 && b > a) {
-        val span = max(0, a - STOPS_BEFORE)..min(had.callsCount - 1, b + STOPS_AFTER)
-        hops = hopsOf(had.callsList.slice(span), decode(had.path), had.pathAtList.slice(span))
+    if (!OwnSwitch.works) return null
+    fun service(id: String, calls: List<StopCall>, path: String, at: List<Int>, live: Trip? = null): OwnWire.Service {
+        val i = live?.liveInfo
+        return OwnWire.Service(
+            id = id,
+            calls = calls.map(::ownCall),
+            path = decode(path).map { it.place() },
+            pathAt = at,
+            state = (i?.state?.takeIf { it != LiveState.LIVE_STATE_UNSPECIFIED } ?: live?.live)?.number ?: 0,
+            age = i?.takeIf { it.hasAgeS() }?.ageS,
+            observed = i?.takeIf { it.hasObservedSeq() }?.observedSeq?.toLong(),
+            congestion = i?.congestion == true,
+            inaccurate = i?.inaccurate == true,
+        )
     }
-    val isTrip = hops.isNotEmpty()
-    val calls = listOf(leg.from) + leg.intermediateList + leg.to
-    if (!isTrip) hops = hopsOf(calls, decode(leg.path), leg.pathAtList)
-    if (hops.isEmpty()) return null
     val before = (steps.getOrNull(r.index - 1) as? RideStep)?.takeIf { leg.stayOnBoard }
-    return OwnPlan(
-        id = leg.key,
-        hops = hops,
-        mode = leg.line.mode,
-        length = lengthOf(leg.line),
-        isLive =
-            if (isTrip) isLive(if (had!!.hasLiveInfo()) had.liveInfo else null, had.live) else calls.any { it.live },
-        follows = before?.leg?.key,
-        isSure = isTrip && wasSeen(had!!),
-        from = leg.from.seq,
-        to = leg.to.seq,
-    )
+    val q =
+        OwnWire.Prepare(
+            follows = before?.leg?.key,
+            from = leg.from.seq.toLong(),
+            to = leg.to.seq.toLong(),
+            mode = ownMode(leg.line.mode),
+            length = lengthOf(leg.line),
+            leg = service(leg.key, listOf(leg.from) + leg.intermediateList + leg.to, leg.path, leg.pathAtList),
+            trip = trip?.let { service(tripKey(it.tripId, it.serviceDate), it.callsList, it.path, it.pathAtList, it) },
+        )
+    return OwnWire.prepare(q)?.plan
 }
 
 /** What is known of one ride that they are to get off. Times are seconds on the engine's clock. */

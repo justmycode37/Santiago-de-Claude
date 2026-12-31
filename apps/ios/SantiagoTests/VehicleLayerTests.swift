@@ -60,7 +60,7 @@ struct VehicleLayerTests {
         model.add(layer)
         screen.addSubview(host.view)
         screen.layoutIfNeeded()
-        _ = await until { layer.debugContent != nil && model.viewport != nil }
+        _ = await until { layer.isOnMap && model.viewport != nil }
     }
 
     private func stand(_ places: [String: CLLocationCoordinate2D], mode: Kante_V1_Mode, headsign: String = "") {
@@ -163,8 +163,7 @@ struct VehicleLayerTests {
     @Test func theWorldDrawsTheirBodies() async throws {
         let c = Self.at(0, 60)
         await start(["a": c], mode: .rail, zoom: 17, pitch: 45)
-        let (content, _) = try #require(layer.debugContent)
-        #expect(await until { !parts(content).isEmpty })
+        #expect(await until { layer.debugRows["a"]?.cars != nil })
         /// The bodies' share of what is drawn.
         func shown() -> Float {
             layer.debugBodies
@@ -214,7 +213,7 @@ struct VehicleLayerTests {
         #expect(await until { world.driven?.vehicles == 1 })
         #expect(source.layout.drawsBodies)
         host.world = nil
-        #expect(await until { shown() == 1 && !parts(content).isEmpty })
+        #expect(await until { shown() == 1 && layer.debugRows["a"]?.cars != nil })
     }
 
     /// A funicular's car has its open platform uphill, whichever way it goes: on the flat map, which knows no heights, on the tilted one, and in the world.
@@ -250,7 +249,7 @@ struct VehicleLayerTests {
         model.add(layer)
         screen.addSubview(host.view)
         screen.layoutIfNeeded()
-        #expect(await until { layer.debugArt("a").first.map { $0.isTurned == !goesUp } == true })
+        #expect(await until { layer.debugRows["a"]?.make?.looks.first.map { $0.isTurned == !goesUp } == true })
         // in the world by its heights, also where they say otherwise than the survey (a flat map hands it no vehicles)
         model.setCamera(center: way[way.count / 2], zoom: 18, heading: 0, pitch: 45, duration: 0)
         // (heights are from the map's plane here, which goes through the middle of the screen: far over it the car would be out of the picture)
@@ -344,51 +343,6 @@ struct VehicleLayerTests {
         #expect(car.rear.z == car.front.z && abs(long - make.length) < 0.05, "\(car.rear) \(car.front)")
     }
 
-    /// On a tilted map the world is not there for (it is loading, was given up in the background, or cannot be had) a train is its model on all sides or a plain shape on all sides, in every frame while its pictures come: never a real roof
-    /// on plain walls, nor some of its coaches real.
-    @Test(arguments: ["sbb-512-6", "rabe511-6", "rabe511re-4", "rabe514-4", "dpz", "dpz-lion", "sbb-ic2000-8"])
-    func withoutTheWorldATrainIsAllOneThing(name: String) async throws {
-        let fleet = try #require(VehicleRosterTests.fleet), make = try #require(fleet.make(name))
-        await start(["a": Self.at(0, 0)], mode: .rail, zoom: 18, pitch: 55)
-        source.vehicles[0].make = make
-        layer.themeChanged(host.theme)
-        var mixed = 0
-        let isReal = await until {
-            let m = layer.debugModel("a")
-            if Set(m.flatMap { [$0.roof, $0.side] }).count > 1 { mixed += 1 }
-            return !m.isEmpty && m.allSatisfy { $0.roof && $0.side }
-        }
-        #expect(isReal && mixed == 0, "\(mixed) times half a train")
-    }
-
-    /// A flat map is tilted: a train's walls are read then. Until they are there it stays the train it was, in every frame: neither gone nor a plain box.
-    @Test(arguments: ["sbb-giruno", "rabe514-4"]) func aTrainStaysWhileTheMapIsTilted(name: String) async throws {
-        let fleet = try #require(VehicleRosterTests.fleet),
-            make = try #require(fleet.make(name)), tops = VehicleTops.shared
-        await start(["a": Self.at(0, 0)], mode: .rail, zoom: 18)
-        source.vehicles[0].make = make
-        layer.themeChanged(host.theme)
-        func isAModel() -> Bool {
-            let a = layer.debugArt("a"); return a.count == make.parts.count && a.allSatisfy { $0.top != nil }
-        }
-        #expect(await until { isAModel() })
-        // (what another test has read goes, the roofs are drawn already)
-        try await Task.sleep(for: .seconds(1.2))
-        _ = tops.has(try #require(fleet.cars.indices.first { fleet.cars[$0].file == "bus-post" }))
-        tops.keep(0)
-        model.setCamera(pitch: 50, duration: 0)
-        var gone = 0, plain = 0, mixed = 0
-        #expect(await until {
-            if layer.debugStrength("a")?.body != 1 { gone += 1 }
-            if !isAModel() { plain += 1 }
-            let m = layer.debugModel("a")
-            if Set(m.flatMap { [$0.roof, $0.side] }).count > 1 { mixed += 1 }
-            return make.looks.allSatisfy { tops.walls($0.car) != nil } && !layer.isComing
-        })
-        #expect(gone == 0 && plain == 0 && mixed == 0, "\(gone) times gone, \(plain) plain, \(mixed) half")
-        #expect(layer.debugModel("a").allSatisfy { $0.roof && $0.side })
-    }
-
     /// A train that goes into a tunnel is the same train all along, paler where it is under the ground: none of its coaches turns into a plain box at the portal.
     @Test(arguments: [0, 50]) func atAPortalItIsOneTrain(pitch: Double) async throws {
         let fleet = try #require(VehicleRosterTests.fleet), make = try #require(fleet.make("sbb-ic2000-8"))
@@ -396,14 +350,11 @@ struct VehicleLayerTests {
         source.vehicles[0].make = make
         source.layout.tunnels = RailTunnels(trains: [[Self.hb, Self.at(1000, 0)]])
         layer.themeChanged(host.theme)
-        #expect(await until {
-            let a = layer.debugArt("a"); return a.count == make.parts.count && a.allSatisfy { $0.top != nil }
-        })
-        let roofs = layer.debugRoofs("a")
-        #expect(
-            roofs.first == 1 && roofs.last ?? 1 < 0.6 && roofs.last ?? 0 > 0.2 && roofs == roofs.sorted(by: >),
-            "\(roofs)"
-        )
+        #expect(await until { layer.debugRows["a"]?.tunnel.count == make.parts.count })
+        let row = try #require(layer.debugRows["a"]), under = row.tunnel
+        #expect(under.first == false && under.last == true, "\(under)")
+        #expect(under == under.sorted { !$0 && $1 }, "\(under)")
+        #expect(row.make?.looks.map(\.model) == make.looks.map(\.model) && row.hidden.isEmpty)
     }
 
     // MARK: At a station's open level
@@ -428,8 +379,8 @@ struct VehicleLayerTests {
         (world.sea, world.plane, world.landVersion, world.drives) = (s.sea, s.sea, 1, 1)
         host.world = world
         host.heightsChanged()
-        func badge() -> Float {
-            host.heightsChanged(); return layer.debugStrength("a")?.badge ?? -1
+        func badge() -> Double {
+            host.heightsChanged(); return layer.debugRows["a"]?.strength ?? -1
         }
         #expect(await until { badge() == 1 && world.driven?.vehicles == 1 })
         model.levels.come(s)
@@ -463,84 +414,34 @@ struct VehicleLayerTests {
         #expect(badge() == 1)
     }
 
-    /// The edge of a level's plan on the flat map: closed and opened again at once it is there again; while it closes it goes along with the map; and it stays while the map is tilted until the world has the vehicles.
-    @Test func theEdgeOfAPlanStaysWhereItIs() async throws {
-        let (s, floor, _) = try await pit(), level = s.levels[floor].id
+    /// On the plan of a level only what is on it is shown: a train in the level's tunnel is, one up in the open over it is not, and comes back as the plan closes.
+    @Test func aPlanShowsWhatIsOnItsLevel() async throws {
+        let (s, floor, _) = try await pit()
         // (one car on the level's own track, in its tunnel)
         let track = try #require(s.plans[floor].tracks.max { $0.count < $1.count }), on = track[track.count / 2]
-        await start(["a": on], mode: .rail, zoom: 18)
-        source.vehicles[0].make.parts = [10]
-        source.layout.tunnels = RailTunnels(trains: [[LiveGeo.offset(on, east: -500, north: 0), LiveGeo.offset(
+        func hidden(tunnels: RailTunnels) async throws -> [Bool] {
+            source.layout.tunnels = tunnels
+            layer.themeChanged(host.theme)
+            #expect(await until {
+                layer.themeChanged(host.theme); return layer.debugRows["a"]?.tunnel.first == (tunnels.count > 0)
+            })
+            return try #require(layer.debugRows["a"]).hidden
+        }
+        let below = RailTunnels(trains: [[LiveGeo.offset(on, east: -500, north: 0), LiveGeo.offset(
             on,
             east: 500,
             north: 0
-        )]])
-        // (it stays in the picture all the time: one that is out of it lies on nothing)
+        )]]), open = RailTunnels(trains: [])
+        await start(["a": on], mode: .rail, zoom: 18)
+        source.vehicles[0].make.parts = [10]
         model.setCamera(center: on, duration: 0)
         model.levels.come(s)
-        func draw() -> (open: Float, isMasked: Bool, isHere: Bool, at: CGPoint) {
-            layer.themeChanged(host.theme); return layer.debugPit("a")
-        }
-        _ = draw()
-        #expect(layer.debugPit("a").open == 0 && !layer.debugPit("a").isMasked)
-        model.levels.choose(level)
-        #expect(await until { let p = draw(); return p.open == 1 && p.isMasked })
+        #expect(try await hidden(tunnels: below).isEmpty)
+        model.levels.choose(s.levels[floor].id)
+        #expect(try await hidden(tunnels: below).isEmpty)
+        #expect(try await hidden(tunnels: open) == [true])
         model.levels.choose(nil)
-        var isAlwaysHere = true
-        let isClosing = await until {
-            let p = draw()
-            if p.open > 0, !p.isHere { isAlwaysHere = false }
-            return p.open < 0.9
-        }
-        #expect(isClosing && isAlwaysHere)
-        let before = layer.debugPit("a")
-        model.setCamera(center: LiveGeo.offset(on, east: 10, north: 0), duration: 0)
-        let after = draw()
-        if after.open > 0 { #expect(after.at != before.at, "it goes along with the map") }
-        model.levels.choose(level)
-        #expect(await until { let p = draw(); return p.open == 1 && p.isMasked })
-        // tilted, and the world is still coming
-        let world = MapHostTests.World("world"), isHere = layer.debugPit("a").isHere
-        #expect(isHere, "it is on the level")
-        (world.sea, world.plane, world.landVersion, world.takes) = (s.sea, s.sea, 1, true)
-        host.world = world
-        model.setCamera(pitch: 45, duration: 0)
-        for k in 0 ..< 30 {
-            world.drives = k < 20 ? 0 : Double(k - 20) / 10
-            let p = draw()
-            #expect(p.open == 1 && p.isMasked && p.isHere == isHere, "\(k): \(p)")
-            try await Task.sleep(for: .milliseconds(20))
-        }
-    }
-
-    /// The real vehicles' pictures are drawn a few in each frame, and all parts go over to them at once.
-    @Test func theirPicturesComeTogether() async throws {
-        let fleet = try #require(VehicleRosterTests.fleet), make = try #require(fleet.make("sbb-ic2000-8")),
-            c = Self.at(
-                0,
-                0
-            )
-        await start(["a": c], mode: .rail, zoom: 17.3)
-        source.vehicles[0].make = make
-        layer.themeChanged(host.theme)
-        var mixed = 0
-        #expect(await until {
-            let art = layer.debugArt("a")
-            if Set(art.map { $0.top != nil }).count > 1 { mixed += 1 }
-            return art.count == make.parts.count && art.allSatisfy { $0.top != nil }
-        })
-        #expect(mixed == 0)
-        #expect(zip(layer.debugArt("a"), make.looks)
-            .allSatisfy { $0.top == $1.car && $0.isTurned == $1.isTurned } && !layer.isComing)
-        // one that stands asks for them no more, so they may go: what is drawn of them stays, also when it is laid anew
-        let tops = VehicleTops.shared, car = make.looks[0].car,
-            other = try #require(fleet.cars.indices.first { fleet.cars[$0].file != fleet.cars[car].file })
-        try await Task.sleep(for: .seconds(1.2))
-        _ = tops.has(other)
-        tops.keep(0)
-        try #require(tops.picture(car) == nil)
-        layer.themeChanged(host.theme)
-        #expect(layer.debugArt("a").count == make.parts.count && layer.debugArt("a").allSatisfy { $0.top != nil })
+        #expect(try await hidden(tunnels: open).isEmpty)
     }
 
     /// One without live data is as solid in the world as any other: its badge is an outline, and VoiceOver says so. When nothing is heard any more all fade.
@@ -558,37 +459,10 @@ struct VehicleLayerTests {
         layer.themeChanged(host.theme)
         #expect(first().map { $0.colour >> 24 == 255 && $0.flags & Traffic.Coach.faded == 0 } == true)
         #expect(elements().first?.accessibilityValue == String(localized: "No live data for this trip"))
+        #expect(layer.debugRows["a"].map { !$0.live && $0.strength == 1 } == true)
         source.isStale = true
         layer.themeChanged(host.theme)
         #expect(first().map { $0.colour >> 24 == 128 && $0.flags & Traffic.Coach.faded != 0 } == true)
-    }
-
-    /// The same on the flat map, true to size and from further away: pale is what is in a tunnel.
-    @Test(arguments: [17, 14.5]) func onTheFlatMapItIsSolidToo(zoom: Double) async throws {
-        await start(["live": Self.at(0, 60), "planned": Self.at(0, -60)], zoom: zoom)
-        func drawn(_ id: String) -> [Float] {
-            layer.debugStrength(id).map { [$0.body, $0.badge] } ?? []
-        }
-        #expect(await until { drawn("live") == [1, 1] && drawn("planned") == [1, 1] })
-        source.vehicles[1].live = false
-        layer.themeChanged(host.theme)
-        #expect(source.vehicles[1].id == "planned" && drawn("planned") == [1, 1])
-        source.isStale = true
-        layer.themeChanged(host.theme)
-        #expect(await until { drawn("planned").last ?? 1 < 1 && drawn("planned") == drawn("live") })
-    }
-
-    /// At Zürich HB one in the tunnel lay pale over the one in the hall above it, which looked like the same train twice: it is under it, also where it is the nearer one.
-    @Test(arguments: [0, 50]) func aTrainInATunnelLiesUnderTheOthers(pitch: Double) async throws {
-        await start(["above": Self.hb, "deep": Self.at(0, -9)], mode: .rail, zoom: 17, pitch: pitch)
-        func lies(_ first: String, over second: String) -> Bool {
-            guard let a = layer.debugDepth(first), let b = layer.debugDepth(second) else { return false }
-            return a > b
-        }
-        if pitch > 0 { #expect(await until { lies("deep", over: "above") }, "the nearer one, while both are up") }
-        source.layout.tunnels = RailTunnels(trains: [[Self.at(-1000, -9), Self.at(1000, -9)]])
-        layer.themeChanged(host.theme)
-        #expect(await until { lies("above", over: "deep") })
     }
 
     /// The traveller's dot is in the train they are in, and hid its badge: that is above it, true to size and from further away.
@@ -676,66 +550,17 @@ struct VehicleLayerTests {
                 mode: .rail
             )
         }
-        func drawn() -> [Float] {
-            layer.debugStrength("train").map { [$0.body, $0.badge] } ?? []
+        func drawn() -> Double {
+            layer.debugRows["train"]?.strength ?? -1
         }
         stands(Self.hb)
-        #expect(await until { drawn() == [1, 1] && source.layout.shown["train"]?.hop.standing == true })
+        #expect(await until { drawn() == 1 && source.layout.shown["train"]?.hop.standing == true })
         stands(Self.at(0, 12))
-        #expect(await until { drawn().last ?? 1 < 1 })
-        #expect(await until { drawn() == [1, 1] && LiveGeo.distM(
+        #expect(await until { drawn() < 1 })
+        #expect(await until { drawn() == 1 && LiveGeo.distM(
             source.layout.shown["train"]!.coordinate,
             Self.at(0, 12)
         ) < 0.1 })
-    }
-
-    /// Filled with the line's colour, or with the ground of the map's signs and a line round it, on both maps and with Increase Contrast.
-    @Test(arguments: [false, true], [false, true]) func theBadgeWithoutLiveDataIsAnOutline(
-        dark: Bool,
-        strong: Bool
-    ) throws {
-        let theme = MapTheme(dark: dark, satellite: false, textScale: 1, strong: strong), line = ShownLine(
-            category: "FUN",
-            number: "24"
-        ), c = LineColors.color(for: line)
-        /// At a point from the badge's left end, half-way up.
-        func colour(_ icon: MapIcon, _ x: CGFloat) throws -> UInt32 {
-            let image = icon.image(theme), space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
-            var out = [UInt8](repeating: 0, count: 4)
-            let g = try #require(CGContext(
-                data: &out,
-                width: 1,
-                height: 1,
-                bitsPerComponent: 8,
-                bytesPerRow: 4,
-                space: space,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ))
-            let whole = try #require(image.cgImage), k = image.scale
-            g.draw(
-                try #require(whole.cropping(to: CGRect(
-                    x: ((icon.bleed + x) * k).rounded(.down),
-                    y: (image.size.height / 2 * k).rounded(.down),
-                    width: 1,
-                    height: 1
-                ))),
-                in: CGRect(x: 0, y: 0, width: 1, height: 1)
-            )
-            return UInt32(out[0]) << 16 | UInt32(out[1]) << 8 | UInt32(out[2])
-        }
-        let live = MapIcon.vehicle(line), planned = MapIcon.vehicle(line, isLive: false), edge = LineColors.outline(
-            c,
-            dark: dark,
-            strong: strong
-        )
-        #expect(live != planned && live.size == planned.size)
-        #expect(LineColors.contrast(try colour(live, 3), c.bg) < 1.1)
-        #expect(LineColors.contrast(try colour(planned, 0.6), edge) < 1.1)
-        let ground = try colour(planned, 3)
-        #expect(LineColors.contrast(ground, edge) > (strong ? 2.9 : 1.2) && LineColors.contrast(
-            ground,
-            dark ? 0x212121 : 0xFFFFFF
-        ) < 1.5)
     }
 
     /// While the world comes both draw, and the map moves on: every part the world gets is where it is. All are measured from one place while the camera stays near it, and from another once it was far away.
@@ -745,8 +570,7 @@ struct VehicleLayerTests {
             zoom: 17,
             pitch: 45
         )
-        let (content, _) = try #require(layer.debugContent)
-        #expect(await until { !parts(content).isEmpty })
+        #expect(await until { layer.debugRows["a"]?.cars != nil })
         let world = MapHostTests.World("world")
         (world.sea, world.landVersion, world.drives) = (40, 1, 0.5)
         host.world = world
@@ -866,40 +690,11 @@ struct VehicleLayerTests {
         })
     }
 
-    /// One that goes along outside the picture makes nobody look for room again.
-    @Test func whoIsOutOfThePictureMovesNoBadge() async throws {
-        await start(["a": Self.at(0, 20), "beside": Self.at(190, 0)], zoom: 17, pitch: 45)
-        let world = MapHostTests.World("world")
-        (world.sea, world.landVersion, world.drives) = (0, 1, 1)
-        host.world = world
-        host.heightsChanged()
-        // (it goes north, beside the screen, 4 m/s, from where it stood)
-        let from = Self.at(190, -200), to = Self.at(190, 200), begun = CACurrentMediaTime()
-        source.vehicles[1].hop = VehicleHop(
-            from: from,
-            to: to,
-            dep: 0,
-            arr: 100,
-            nextSeq: 2,
-            way: HopWayData(path: Polyline.encode([from, to], precision: Polyline.hopPrecision)),
-            mode: .tram
-        )
-        source.now = { min(90, 50 + CACurrentMediaTime() - begun) }
-        #expect(await until { !host.isMoving && !layer.isComing && !layer.isSettling && world.driven?.vehicles == 1 })
-        var frames = 0
-        world.drove = { frames += 1 }
-        #expect(await until { frames >= 3 })
-        let rooms = layer.debugRooms, there = source.layout.shown["beside"]?.coordinate
-        #expect(await until { frames >= 12 })
-        #expect(layer.debugRooms == rooms)
-        #expect(there.flatMap { a in source.layout.shown["beside"].map { LiveGeo.distM(a, $0.coordinate) } } ?? 0 > 0.5)
-    }
-
     /// The world comes and goes in its own time: it knows them before it draws any, has them until it is gone, also on a map that lies flat already, and what the map draws gives way at once, also while the map moves.
     @Test func theyComeAndGoWithTheWorld() async throws {
         await start(["a": Self.at(0, 60)], zoom: 17, pitch: 45)
-        let (content, _) = try #require(layer.debugContent), world = MapHostTests.World("world")
-        #expect(await until { !parts(content).isEmpty })
+        let world = MapHostTests.World("world")
+        #expect(await until { layer.debugRows["a"]?.cars != nil })
         (world.sea, world.landVersion) = (40, 1)
         host.world = world
         host.heightsChanged()
@@ -923,7 +718,7 @@ struct VehicleLayerTests {
         world.drives = 0
         host.drivesChanged()
         #expect(layer.debugBodies == 1)
-        #expect(await until { world.driven?.vehicles == 0 && !parts(content).isEmpty })
+        #expect(await until { world.driven?.vehicles == 0 && layer.debugRows["a"]?.cars != nil })
     }
 
     /// They stand at the heights of their way, once these are known: on one that has just changed they glide there also while nothing moves. And one under the ground is not hidden by the mountain over it.
@@ -1076,7 +871,7 @@ struct VehicleLayerTests {
         window.isHidden = false
         defer { screen.removeFromSuperview(); window.isHidden = true }
         screen.layoutIfNeeded()
-        #expect(await until { layer.debugContent != nil && model.viewport != nil })
+        #expect(await until { layer.isOnMap && model.viewport != nil })
         let world = MapHostTests.World("world")
         (world.sea, world.landVersion, world.drives) = (900, 1, 1)
         rides.changed = { [host] in host.heightsChanged() }
@@ -1185,180 +980,6 @@ struct VehicleLayerTests {
         #expect(await until { world.driven?.vehicles == 2 })
     }
 
-    /// A railway station's name is read first: a badge that would lie on it goes along its train frame by frame, or is not there. For nothing else does it: who stands at the stop, or has opened it, reads which one comes.
-    @Test func noBadgeLiesOnAStationsName() async throws {
-        await start(["a": Self.at(0, 0)], mode: .rail, zoom: 17)
-        let badge = try #require(layer.debugBox("a")), at = host.view.coordinate(at: CGPoint(
-            x: badge.midX - 20,
-            y: badge.midY
-        ))
-        final class Signs: MapLayer {
-            var surface: MapSurface?; func attach(to s: MapSurface) {
-                surface = s
-            }; func detach() {}
-        }
-        let signs = Signs()
-        model.add(signs)
-        func put(_ isStation: Bool, selected: Bool = false, band: MapBand = .stops) {
-            var m = MapMarker(
-                id: "hb",
-                coordinate: at,
-                icon: MapIcon(key: "test", size: CGSize(width: 10, height: 10)) { _, _, _ in }
-            )
-            (m.name, m.nameStyle, m.band, m.isStation, m.selected) = (
-                "Zürich HB",
-                MapNameStyle(sides: [.right]),
-                band,
-                isStation,
-                selected
-            )
-            signs.surface?.setMarkers([m])
-        }
-        for (selected, band) in [(false, MapBand.stops), (true, .stops), (false, .user)] {
-            put(false, selected: selected, band: band)
-            #expect(await until { signs.surface?.markers["hb"]?.nameSide != nil })
-            let rooms = layer.debugRooms
-            #expect(await until { host.heightsChanged(); return layer.debugRooms > rooms + 2 })
-            #expect(host.stationNames.isEmpty && layer.debugBox("a") == badge && !layer.isSettling)
-        }
-        put(true)
-        #expect(await until { host.heightsChanged(); return layer.isSettling })
-        #expect(await until { !layer.isSettling && host.stationNames.count == 1 && (layer.debugBox("a").map { b in
-            !host.stationNames.contains { $0.intersects(b) }
-        } ?? true) })
-        #expect(layer.debugBox("a") != badge)
-        // one that is opened says so at once, over the name; and the name of a station that is gone is in nobody's way
-        source.openVehicle = "a"
-        layer.themeChanged(host.theme)
-        #expect(layer.debugBox("a") != nil)
-        #expect(await until { layer.debugBox("a") == badge })
-        source.openVehicle = nil
-        layer.themeChanged(host.theme)
-        #expect(await until { !layer.isSettling && layer.debugBox("a") != badge })
-        signs.surface?.setMarkers([])
-        #expect(host.stationNames.isEmpty)
-    }
-
-    /// Of all stops only the railway stations are the ones whose names badges keep clear of, from further away and among their platforms.
-    @Test(arguments: [15.5, 18]) func theStopsSayWhichAreStations(zoom: Double) async throws {
-        let app = AppModel(kante: KanteClient(baseURL: nil)), store = StopStore()
-        let pack = try #require(await store.load()?.pack),
-            station = try #require(pack.stops(near: Self.hb, within: 1000).first { $0.stop.name == "Zürich HB" })
-        // (one of the platforms, and the tram stops round them)
-        model.setCamera(
-            center: try #require(station.stop.edges.first).coordinate,
-            zoom: zoom,
-            heading: 0,
-            pitch: 0,
-            duration: 0
-        )
-        model.add(StopsMapLayer(app: app, store: store))
-        screen.addSubview(host.view)
-        screen.layoutIfNeeded()
-        func named() -> [MapMarker] {
-            host.surfaces.flatMap { $0.markers.values.map(\.marker) }
-                .filter { $0.name != nil }
-        }
-        #expect(await until { named().contains { $0.name?.hasPrefix("Zürich HB") == true } })
-        #expect(
-            named().allSatisfy { $0.isStation == $0.name?.hasPrefix("Zürich HB") },
-            "\(named().map { ($0.name ?? "", $0.isStation) })"
-        )
-    }
-
-    /// Zoomed out quickly the stops that are not there from far away go on the way, not only once the map has come to rest.
-    @Test func stopsGoWhileTheMapIsZoomedOut() async throws {
-        let app = AppModel(kante: KanteClient(baseURL: nil)), store = StopStore()
-        _ = try #require(await store.load())
-        model.setCamera(center: Self.hb, zoom: 16, heading: 0, pitch: 0, duration: 0)
-        model.add(StopsMapLayer(app: app, store: store))
-        screen.addSubview(host.view)
-        screen.layoutIfNeeded()
-        /// Those that are not there from zoom `from` out.
-        func near(_ from: Double = 14) -> [PlacedMarker] {
-            host.surfaces
-                .flatMap { $0.markers.values.filter { $0.marker.zooms.from >= from - StopIndex.Detail.slack } }
-        }
-        #expect(await until { near().contains { $0.isThere && $0.marker.name != nil } })
-        model.setCamera(center: Self.hb, zoom: 12, heading: 0, pitch: 0, duration: 2)
-        var seen: (all: Int, there: Int)?
-        #expect(await until { if seen == nil, host.isMoving, host.frame.zoom < 13.85 { seen = (
-            near().count,
-            near().count { $0.isThere }
-        ) }; return seen != nil })
-        let s = try #require(seen)
-        #expect(s.all > 0 && s.there == 0, "\(s.there) of \(s.all) are still there on the way")
-        // The many platforms of a large station go sooner, all but the one with its name. (Here 20 are in the picture.)
-        let platforms = CLLocationCoordinate2D(latitude: 47.3785, longitude: 8.5365)
-        model.setCamera(center: platforms, zoom: 17.5, heading: 0, pitch: 0, duration: 0)
-        #expect(await until { near(17).count { $0.isThere } > 10 })
-        model.setCamera(center: platforms, zoom: 15, heading: 0, pitch: 0, duration: 2)
-        seen = nil
-        #expect(await until { if seen == nil, host.isMoving, host.frame.zoom < 16.8 { seen = (
-            near(17).count,
-            near(17).count { $0.isThere }
-        ) }; return seen != nil })
-        let edges = try #require(seen)
-        #expect(edges.all > 10 && edges.there == 0, "\(edges.there) of \(edges.all) edges are still there on the way")
-    }
-
-    /// A train of which some cars are left out, as it would lie in another one, is out of the picture when all others are; one that reaches behind the camera is in it.
-    @Test func aTrainCutShortIsNotInThePictureFromAfar() async throws {
-        await start(["a": Self.at(0, 0)], mode: .rail, zoom: 17, pitch: 45)
-        let g = VehicleGlyph(bodies: CALayer(), signs: CALayer(), badges: CALayer()), at = Self.at(900, 0)
-        let cars = (0 ..< 4).map { (
-            LiveGeo.offset(at, east: Double($0) * 26, north: 0),
-            LiveGeo.offset(at, east: Double($0) * 26 + 25, north: 0)
-        ) }
-        var v = source.vehicles[0]
-        v.make.parts = [25, 25, 25, 25]
-        v.make.looks = []
-        let shown = try #require(source.layout.shown["a"]), project = try #require(host.projection()),
-            origin = CGPoint.zero
-        var p = VehicleLayout.Placed(vehicle: v, shown: shown, cars: cars, speed: 20)
-        p.tunnel = Array(repeating: false, count: 4)
-        let s = VehicleLayer.Scene(
-            theme: host.theme,
-            camera: host.frame,
-            project: project,
-            origin: origin,
-            artZoom: 17,
-            focus: nil,
-            stepsBack: false,
-            open: nil,
-            stale: false
-        )
-        for seen in [0 ..< 4, 0 ..< 2] {
-            p.seen = seen
-            p.stamp += 1
-            g.body(p, s)
-            #expect(!g.isIn(screen.bounds, origin, speed: 20), "\(seen)")
-        }
-    }
-
-    // MARK: Behind the camera
-
-    @Test func noPartComesFromBehindTheCamera() async throws {
-        // a train of 300 metres, its front in the middle, its rear end behind the camera (190 metres back)
-        await start(["train": Self.at(-140, 0)], mode: .rail, zoom: 19, pitch: 60, heading: 90)
-        let (content, _) = try #require(layer.debugContent)
-        #expect(await until { !parts(content).isEmpty })
-        let seen = parts(content), all = source.vehicles[0].make.parts.count
-        #expect(!seen.isEmpty && seen.count < all, "\(seen.count) of \(all)")
-        // (its way goes straight up the middle of the screen: mirrored parts would be above the horizon)
-        let front = seen.map(\.minY).min() ?? 0
-        #expect(seen.allSatisfy { $0.minX > -400 && $0.maxX < 400 } && front > -200, "\(seen)")
-    }
-
-    /// The frames of the parts that are drawn, as large as they come out.
-    private func parts(_ content: CALayer) -> [CGRect] {
-        // (a car's picture lies in the roofs, the last of what the vehicle's body has, in the sheet's bodies: those beside an open level, or those on it)
-        var level = [content]
-        for _ in 0 ..< 3 { level = level.flatMap { (l: CALayer) -> [CALayer] in l.sublayers ?? [] } }
-        level = level.compactMap(\.sublayers?.last).flatMap { $0.sublayers ?? [] }
-        return level.filter { !$0.isHidden && $0.contents != nil }.map { content.convert($0.bounds, from: $0) }
-    }
-
     // MARK: Come and go
 
     @Test func theOthersComeBackWhenTheMapIsFurtherAway() async {
@@ -1385,10 +1006,10 @@ struct VehicleLayerTests {
 
     @Test func outsideTheirZoomTheyAreGoneAtOnce() async {
         await start(["a": Self.hb], zoom: 14.5)
-        #expect(layer.debugContent != nil)
+        #expect(layer.isOnMap)
         model.setCamera(zoom: 13.6, duration: 0)
         #expect(await until { host.frame.zoom < 13.7 })
-        #expect(await until { layer.debugContent == nil })
+        #expect(await until { !layer.isOnMap })
         model.setCamera(zoom: 14.5, duration: 0)
         #expect(await until { off("a", Self.hb) == 0 })
         // a journey's own rides are there at any

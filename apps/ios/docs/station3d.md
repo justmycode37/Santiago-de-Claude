@@ -41,7 +41,7 @@ the graph's line. `cargo run --release -p kante-ways --example shapes` writes bo
 
 - **Stations.** 235 models and the layouts of some 1,560 more stations come from the deployed site on demand, through a disk cache
   that is refreshed after a week. The index is in the app and refreshed weekly too. A layout has no walking graph: it shows the
-  journey's own walk. A file with numbers no station has (`isPlausible`: floors, metres, heights, steps, and lines
+  journey's own walk. A file with numbers no station has (the shared rules check it, `engine/rust/crates/ways/src/file.rs`: floors, metres, heights, steps, and lines
   that together touch more than a million cells of the grids they are looked up in, ten times Zürich HB's), a layout too, counts as one
   that does not decode: it is not kept, and one on disk is fetched again. One over 16 MB is not read to its end.
 - **Drawing.** The station is merged into a few meshes by material; the cutaway is one small height map read in the shaders. Zürich

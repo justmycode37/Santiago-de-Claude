@@ -371,9 +371,13 @@ constructor(
     var plannedFrom by mutableStateOf<Place?>(null)
     var plannedTo by mutableStateOf<Place?>(null)
     /** The places on the way of a shared journey, with the destination it was opened with: gone with another one. */
-    private var sharedVias: Pair<Place, List<Via>>? = null
+    private var sharedVias by mutableStateOf<Pair<Place, List<Via>>?>(null)
 
     private fun viasTo(to: Place) = sharedVias?.takeIf { it.first === to }?.second.orEmpty()
+
+    /** The places on the way that the next plan goes through. */
+    val askedVias: List<Via>
+        get() = destination?.let(::viasTo).orEmpty()
 
     var travelOptions by mutableStateOf<PlanOptions?>(null)
     var highlightedLeg by mutableStateOf<Int?>(null)
@@ -563,6 +567,19 @@ constructor(
     private fun routingPreferences() = settings.prefs.options() to settings.prefs.lessOutside
 
     private var lastLocationWrite = 0L
+
+    /** Where they were when the app lost the permission: the map does not open there again. */
+    private var takenPlace: Coord? = null
+
+    /** The app may not know the position any more: no later start goes back to the last one. */
+    internal fun forgetLocation() {
+        takenPlace = fix?.point ?: settings.startPoint() ?: takenPlace
+        lastLocationWrite = 0L
+        settings.forgetLocation()
+    }
+
+    private fun isTaken(at: Coord) = takenPlace?.let { metres(it, at) <= TAKEN_M } == true
+
     private var categoriesJob: Job? = null
     private var startupSettled = false
 
@@ -602,6 +619,7 @@ constructor(
             refreshChangedPreferences()
             return
         }
+        if (!context.hasLocation()) forgetLocation()
         settings.startPoint()?.let {
             center = it
             zoom = 15.0
@@ -627,13 +645,12 @@ constructor(
             SessionSnapshot.newBuilder()
                 .setKey(taskKey)
                 .setSavedAtMs(System.currentTimeMillis())
-                .setCenter(center)
-                .setZoom(zoom)
                 .setBearing(bearing)
                 .setTilt(tilt)
                 .setArriveBy(arriveBy)
                 .setSheetFraction(sheetFraction)
                 .setOnLine(onLine)
+        if (!isTaken(center)) saved.setCenter(center).setZoom(zoom)
         endpointAccess?.let(saved::setPublicEndpoints)
         origin?.let(saved::setOrigin)
         destination?.let(saved::setDestination)
@@ -689,7 +706,12 @@ constructor(
             clearPendingExplicitMove()
             if (restoringRoute) inRouteSession = true
         }
-        if (state.hasCenter() && state.center.lat in -90.0..90.0 && state.center.lon in -180.0..180.0) {
+        if (
+            state.hasCenter() &&
+                !isTaken(state.center) &&
+                state.center.lat in -90.0..90.0 &&
+                state.center.lon in -180.0..180.0
+        ) {
             val restoredZoom = state.zoom.takeIf { it in 1.0..23.0 } ?: 13.0
             val restoredBearing = state.bearing.takeIf { it.isFinite() } ?: 0.0
             val restoredTilt = state.tilt.takeIf { it in 0.0..85.0 } ?: 0.0
@@ -990,7 +1012,7 @@ constructor(
         get() = tripEnds?.boundTo(origin, destination)
 
     private fun provenance() =
-        CatalogueSelection(origin, destination, destination?.let(::viasTo).orEmpty(), endpointAccess) { point ->
+        CatalogueSelection(origin, destination, askedVias, endpointAccess) { point ->
             library.places.any { samePlace(it.place, point) || point.hasPos() && it.place.pos == point.pos }
         }
 
@@ -1318,6 +1340,7 @@ constructor(
         fix = next
         if (ready && (next.elapsed - lastLocationWrite > 45_000L || lastLocationWrite == 0L)) {
             settings.rememberLocation(next.point.lat, next.point.lon)
+            takenPlace = null
             lastLocationWrite = next.elapsed
         }
         if (waitingFor != null) {
@@ -1762,16 +1785,50 @@ constructor(
         task.start()
     }
 
-    fun dropped(point: Coord, start: Boolean? = null) {
+    /** The place of a pin that was let go there; null, and said so: no pin can stand there. */
+    private fun droppedPin(point: Coord): Place? {
         if (!point.inSwitzerland()) {
             tell("Pins can only be placed in Switzerland.")
-            return
+            return null
         }
         pinJob?.cancel()
         gesture()
         pinTarget = null
-        val pin =
-            coordinatePlace(point, "Dropped pin", "%.5f, %.5f".format(java.util.Locale.ROOT, point.lat, point.lon))
+        return coordinatePlace(
+            point,
+            "Dropped pin",
+            "%.5f, %.5f".format(java.util.Locale.ROOT, point.lat, point.lon),
+        )
+    }
+
+    /** A pin of the trip on the map was let go at another place: it is planned again, and all else about it stays. */
+    fun movePin(pin: TripPin, point: Coord) {
+        val vias = active?.viaList ?: askedVias
+        if (pin is TripPin.Via && (pin.index !in vias.indices || destination == null)) return
+        val place = droppedPin(point) ?: return
+        when (pin) {
+            TripPin.Start -> choose(place, start = true)
+            TripPin.End -> {
+                sharedVias = place to vias
+                choose(place)
+            }
+            is TripPin.Via -> {
+                val goal = destination ?: return
+                val moved = PlaceRef.newBuilder().setName(place.name).setPos(point)
+                sharedVias =
+                    goal to
+                        vias.mapIndexed { i, via ->
+                            if (i == pin.index) via.toBuilder().setPlace(moved).build() else via
+                        }
+                // (where someone put a pin is nobody else's to know)
+                tripEnds = TripEnds(origin, goal, false)
+                route()
+            }
+        }
+    }
+
+    fun dropped(point: Coord, start: Boolean? = null) {
+        val pin = droppedPin(point) ?: return
         if (start != null) {
             val role = pinRole
             pinRole = null
@@ -2546,6 +2603,8 @@ constructor(
     }
 }
 
+/** As far as the map may be from the last place that was kept (once a minute), also on a train. */
+private const val TAKEN_M = 3_000.0
 private const val UNREADABLE = "This shared journey could not be read."
 internal const val NOT_REACHED = "Could not reach the journey planner. Check your connection."
 internal const val NO_STORAGE = "Not enough storage space for the timetable. Free up some space and try again."

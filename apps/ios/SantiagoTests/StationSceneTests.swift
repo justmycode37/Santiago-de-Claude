@@ -71,7 +71,7 @@ final class StationSceneTests: XCTestCase {
     }
     private func scene(_ r: StationRouter.Route?) async -> StationSceneController {
         let c = StationSceneController(model: model, solid: solid, look: StationLook(dark: false)), gate = gate
-        c.builder = { m, s, w, l in await gate.pass(); return await StationSceneController.build(m, s, w, l) }
+        c.builder = { m, s, w, l in await gate.pass(); return try await StationSceneController.build(m, s, w, l) }
         c.viewport = .init(width: 390, height: 844, top: 120, bottom: 200, right: 64)
         await c.setRoute(r)
         c.tick(c.now)
@@ -103,7 +103,7 @@ final class StationSceneTests: XCTestCase {
         let made = Made()
         c.builder = { m, s, w, l in
             made.add()
-            return await StationSceneController.build(m, s, w, l)
+            return try await StationSceneController.build(m, s, w, l)
         }
         await c.setRoute(way)
         XCTAssertEqual(made.onMain, [false])

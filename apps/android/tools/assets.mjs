@@ -61,6 +61,7 @@ await fetchModels();
 for (const model of models()) copy(cached(model), hfFile(model));
 
 const languages = webValue(root, 'apps/web/src/translate.ts', 'LANGS');
+fs.copyFileSync(path.join(root, 'shared/map-overlays.json'), path.join(assets, 'map-overlays.json'));
 fs.copyFileSync(path.join(root, 'shared/search-categories.json'), path.join(assets, 'categories.json'));
 fs.writeFileSync(path.join(assets, 'languages.json'), JSON.stringify(languages));
 const { missingImages } = bundleCommunity(root, assets);

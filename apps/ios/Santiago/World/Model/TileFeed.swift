@@ -187,8 +187,16 @@ final class TileFeed {
         return URLSession(configuration: c)
     }()
 
-    nonisolated static let web: Fetch = { url in
-        let (data, answer) = try await session.data(from: url)
+    private nonisolated static let httpDate = Date.VerbatimFormatStyle(
+        format: "\(weekday: .abbreviated), \(day: .twoDigits) \(month: .abbreviated) \(year: .defaultDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits) GMT",
+        locale: Locale(identifier: "en_US_POSIX"), timeZone: .gmt, calendar: Calendar(identifier: .gregorian)
+    )
+    nonisolated static let web: Fetch = { url in try await load(url, since: nil) }
+    /// - Parameter since: only if it has changed since then; 304: it has not
+    @concurrent nonisolated static func load(_ url: URL, since: Date?) async throws -> (Data, Int) {
+        var ask = URLRequest(url: url)
+        if let since { ask.setValue(since.formatted(httpDate), forHTTPHeaderField: "If-Modified-Since") }
+        let (data, answer) = try await session.data(for: ask)
         let http = answer as? HTTPURLResponse, status = http?.statusCode ?? 0
         if let seconds = TileFeed
             .pause(status, http?.value(forHTTPHeaderField: "Retry-After")) { throw Busy(seconds: seconds) }

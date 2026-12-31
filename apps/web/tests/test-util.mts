@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { rulesWasm } from '../scripts/rules.mts';
+import { rulesNow } from '../src/rules.ts';
+import { stationFile } from '../src/station-layout-decode.ts';
 import {
   CoverKind,
   DoorKind,
@@ -130,7 +132,7 @@ export const fakePkg = (name: string, exports: Record<string, unknown>) => mock.
 /** They sit in no vehicle: for what is not about that (test_own.mts and test_own_ride.mts are). */
 export function noOwnVehicle() {
   fakeModule('own-vehicle.ts', {
-    OWN: { status: null, know: nothing, follow: nothing, show: () => null },
+    OWN: { status: null, know: nothing, follow: nothing, following: () => ({}), show: () => null },
     ownMap: {},
     ownOn: false,
     ownKey: () => null,
@@ -317,11 +319,20 @@ export function memStorage(init?: Record<string, string>): MemStorage {
 
 const loadedFiles = new Set<string>();
 export function loadStation(file: string, key = file.replace(/\.js$/, '')): StationModel {
-  const g = globalThis as unknown as { window?: typeof globalThis; STATION3D?: Record<string, StationModel> };
+  const g = globalThis as unknown as {
+    window?: typeof globalThis;
+    STATION3D?: Record<string, StationModel>;
+    STATION3D_SOLID?: Record<string, StationSolid>;
+  };
   if (!g.window) g.window = globalThis;
   if (!loadedFiles.has(file)) {
     vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'data/stations3d', file), 'utf8'), { filename: file });
     loadedFiles.add(file);
+    // (as the app has it: read by the shared rules, once they are there)
+    const rules = rulesNow(),
+      kind = file.endsWith('.solid.js') ? 'solid' : 'model',
+      all = (kind === 'solid' ? g.STATION3D_SOLID : g.STATION3D) as Record<string, StationModel & StationSolid>;
+    if (rules) all[key] = stationFile(rules, JSON.stringify(all[key]), key, kind) as StationModel & StationSolid;
   }
   return g.STATION3D![key];
 }

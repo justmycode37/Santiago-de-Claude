@@ -21,12 +21,9 @@ nonisolated struct StationVehicle: Sendable {
     var ambient = false
 
     var knowsCoaches: Bool { layout.cars.contains { $0.coach != nil } }
-    var doorway: StationWayMesh.Door? { door.map { .init(
-        board: role == .board,
-        level: layout.level,
-        spot: $0.xy,
-        inside: $0.inside
-    ) } }
+    func doorway(_ plan: StationPlan) -> StationViewer.Door? {
+        door.map { .init(board: role == .board, spot: $0.xy, inside: $0.inside, z: plan.z(layout.level)) }
+    }
 
     func labels(_ plan: StationPlan) -> [StationLabel] {
         guard !ambient, !layout.cars.isEmpty else { return [] }

@@ -192,7 +192,7 @@ function checkSectors(
 }
 type TestEdge = Omit<StationEdge, 'closed'> & { closed?: StationRouteClosedValue };
 type TestLink = [a: number, b: number, kind?: StationEdgeKind, extra?: Partial<StationEdge>];
-type TestModel = Omit<StationModel, 'levels' | 'stops' | 'graph' | 'built' | 'attribution' | 'notices'> & {
+type TestModel = Omit<StationModel, 'heights' | 'levels' | 'stops' | 'graph' | 'built' | 'attribution' | 'notices'> & {
   levels: (Omit<StationLevel, 'name'> & { name?: string })[];
   stops: Omit<StationStop, 'nodes'>[];
   graph: { nodes: XYL[]; edges: TestEdge[] };
@@ -978,43 +978,38 @@ test('naming by destination area/street/level & sloping streets', () => {
       !gentle.relaxed,
   );
 });
-test('closures by date, indoorloc Swiss clock, notices, closed connectors/edges/stops/areas/entrances', () => {
-  const c = { closed: { from: '2026-12-01', until: '2026-12-14' } };
-  eq(
-    [
-      SR.isClosed({ closed: true }),
-      SR.isClosed({}),
-      SR.isClosed({ closed: false }),
-      SR.isClosed(true),
-      ...['2026-11-30', '2026-12-01', '2026-12-13', '2026-12-14'].map((d) => SR.isClosed(c, d)),
-      SR.isClosed({ closed: { from: '2026-12-01' } }, '2030-01-01'),
-      SR.isClosed({ closed: { until: '2026-12-01' } }, '2020-01-01'),
-      SR.isClosed({ closed: { until: '2026-12-01' } }, '2026-12-01'),
-      SR.isClosed(c, new Date(2026, 11, 5)),
-      SR.isClosed(c.closed, '2026-12-05'),
-    ],
-    [true, false, false, true, false, true, true, false, true, true, false, true, true],
-  );
+test('closures by date and Swiss clock, notices, closed connectors/edges/stops/areas/entrances', () => {
+  const shut = ed((x) => {
+    x.stops[0].closed = { from: '2026-12-01', until: '2026-12-14' };
+    x.entrances[0].closed = {};
+  });
+  const stopShut = (d?: StationRouteDate) => SR.closures(shut, d).stops.length === 1;
+  eq(['2026-11-30', '2026-12-01', '2026-12-13', '2026-12-14'].map(stopShut), [false, true, true, false]);
+  eq([stopShut(new Date(2026, 11, 5)), SR.closures(shut, '2020-01-01').entrances], [true, [0]]);
   try {
-    const dc = { from: '2026-12-01', until: '2026-12-02' };
     CLOCK.start(Date.UTC(2026, 10, 30, 23, 30));
-    eq([INDOORLOC.isClosed(dc), SR.isClosed(dc)], [true, true]);
-    CLOCK.start(Date.UTC(2026, 11, 1, 23, 30));
-    eq([INDOORLOC.isClosed(dc), SR.isClosed(dc)], [false, false]);
+    assert(stopShut());
+    CLOCK.start(Date.UTC(2026, 11, 13, 23, 30));
+    assert(!stopShut());
   } finally {
     CLOCK.stop();
   }
   const mn = ed((x) => {
     x.notices = [
-      'Lifts are checked every Monday',
+      { text: 'Lifts are checked every Monday' },
       { text: 'Works on platform 7', from: '2026-12-01', until: '2026-12-14' },
     ];
   });
+  const said = (m: StationModel, d: string) => SR.closures(m, d).notices.map((n) => n.text);
   eq(
-    [SR.notices(mn, '2026-11-30').map((n) => n.text), SR.notices(mn, '2026-12-01').map((n) => n.text)],
-    [['Lifts are checked every Monday'], ['Lifts are checked every Monday', 'Works on platform 7']],
+    ['2026-11-30', '2026-12-01', '2026-12-14'].map((d) => said(mn, d)),
+    [
+      ['Lifts are checked every Monday'],
+      ['Lifts are checked every Monday', 'Works on platform 7'],
+      ['Lifts are checked every Monday'],
+    ],
   );
-  eq([SR.notices(mn, '2026-12-14').length, SR.notices(M, '2026-12-01')], [1, []]);
+  eq(said(M, '2026-12-01'), []);
   const stClosed = { from: '2026-12-01', until: '2026-12-14', note: 'The stairs to platform 7 are closed for works.' };
   const mc = ed((x) => {
       x.connectors[1].closed = stClosed;
@@ -1453,7 +1448,7 @@ await testAsync(
     await withMocks(
       [
         ['location.ts', { userLngLat: null }],
-        ['quick-line.ts', { lineDrawn: nothing }],
+        ['painted.ts', { painted: nothing }],
         ['live-vehicles.ts', { platformOf: (c: { quay: { label: string } }) => c.quay.label || '–' }],
         ['journey-steps.ts', { stopName: key, stopUic: key, viasAt: () => [] }],
         ['trip-ends.ts', { dateValue: String }],
@@ -1801,7 +1796,7 @@ class Beside {
 mock.timers.enable({ apis: ['setTimeout'] });
 Object.assign(globalThis, { Worker: Beside, __WAYS_WORKER__: 'data:,' });
 await import(new URL('../src/ways-worker.ts', import.meta.url).href);
-const { walkSolid, soon } = await import(new URL('../src/station-shape.ts', import.meta.url).href);
+const { soon } = await import(new URL('../src/station-shape.ts', import.meta.url).href);
 const solidOf = (key: string) => (
   loadStation(`${key}.solid.js`, key),
   (globalThis as unknown as { STATION3D_SOLID: Record<string, StationSolid> }).STATION3D_SOLID[key]
@@ -1856,7 +1851,7 @@ await testAsync(
     );
   },
 );
-await testAsync('a station the worker has let go of is loaded again', async () => {
+await testAsync('a station is sent to the worker once, however many others come after it', async () => {
   const m = loadStation('zurich.js'),
     solid = solidOf('zurich');
   await SR.shape(m, solid, st('3', '8503000'), st('9', '8503000'));
@@ -1869,7 +1864,7 @@ await testAsync('a station the worker has let go of is loaded again', async () =
   assert(await SR.shape(m, solid, st('3', '8503000'), st('41', '8503000')));
   eq(
     beside.slice(n).map((q) => !!q.load),
-    [false, true],
+    [false],
   );
 });
 await testAsync('asked for again while it is being worked out: one question, the same answer', async () => {
@@ -1915,16 +1910,6 @@ await testAsync('without a worker, or when it fails, the line stays as it was', 
   await withGlobals({ Worker: undefined }, async () => {
     assert(!(await SR.shape(m, solid, a, b)) && !SR.route(m, a, b)!.laid);
   });
-  const payload = walkSolid(solid);
-  assert(payload.slabs.length > 0 && !('shell' in payload) && !('labels' in payload));
-  eq(
-    payload.walls.map((w: { kind: string }) => w.kind),
-    solid.walls.map((w) => w.kind),
-  );
-  eq(
-    payload.tracks.map((t: { z: number }) => t.z),
-    solid.tracks.map((t) => t.z),
-  );
   eq(await soon(Promise.resolve(true)), true);
 });
 

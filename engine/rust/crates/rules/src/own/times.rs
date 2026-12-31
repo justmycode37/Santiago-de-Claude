@@ -4,7 +4,8 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 
 /// When it is at a stop, by its number (s).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, serde::Deserialize)]
 pub struct Time {
     pub seq: i64,
     pub arr: f64,
@@ -41,7 +42,7 @@ impl Times {
 }
 
 /// A time in the minute that was said, unless it is clearly in another one.
-fn steady(t: f64, was: f64) -> f64 {
+pub fn steady(t: f64, was: f64) -> f64 {
     let from = (was / 60.0).floor() * 60.0;
     if (from + 60.0..from + 60.0 + CLEARLY).contains(&t) {
         from + 59.0

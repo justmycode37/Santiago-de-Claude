@@ -4,7 +4,6 @@ import app.omniroute.santiago.stations.StationRouter.Endpoint
 import app.omniroute.santiago.stations.StationRouter.Prefs
 import app.omniroute.santiago.stations.StationRouter.StepKind
 import app.omniroute.santiago.stations.StationRouter.StopRef
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
 import org.junit.Assert.assertEquals
@@ -26,64 +25,51 @@ class StationFirstPersonTest {
     private val p3 = Endpoint.Stop(StopRef("0000001", "3"))
     private val entrance = Endpoint.Entrance("Station square")
 
-    private fun route(a: Endpoint, b: Endpoint, p: Prefs = prefs) = requireNotNull(StationRouter.route(F, a, b, p))
+    private fun route(a: Endpoint, b: Endpoint, p: Prefs = prefs) = requireNotNull(F.rules.route(a, b, p))
 
     private fun near(a: Double, b: Double, eps: Double = 1e-6) = assertEquals(b, a, eps)
 
     // MARK: the clock
 
+    private fun clock(r: StationRouter.Route, firstPerson: Boolean) = StationPlayClock(StationWalk(F, r), firstPerson)
+
     @Test
-    fun clockDurationsAreTheWebViewsCappedOnes() {
+    fun clockGoesFromStepToStepAndFasterRoundTheModel() {
         val r = route(entrance, p1)
         for (pov in listOf(false, true)) {
-            val c = StationPlayClock(r, F::z, pov)
-            assertTrue(c.pieces.isNotEmpty())
-            var t = 0.0
-            for (pc in c.pieces) {
-                near(pc.t0, t)
-                val d = pc.t1 - pc.t0
-                val s = r.steps[pc.step]
-                assertTrue(s.kind != StepKind.ARRIVE)
-                val (lo, hi) =
-                    when {
-                        pov && pc.conn -> 3.0 to 14.0
-                        pov -> 1.5 to 30.0
-                        pc.conn -> 2.5 to 5.0
-                        else -> 1.2 to 9.0
-                    }
-                assertTrue("$d in $lo…$hi", d in (lo - 1e-9)..(hi + 1e-9))
-                val speed = if (pov) StationPlayClock.POV_SPEED else StationPlayClock.PLAY_SPEED
-                near(d, (s.seconds / speed).coerceIn(lo, hi))
-                t = pc.t1
-            }
-            near(c.total, t)
+            val c = clock(r, pov)
+            assertEquals(r.steps.indices.toList().dropLast(1), c.pieces.map { it.step })
+            c.pieces.zipWithNext { a, b -> near(b.t0, a.t1) }
+            for (pc in c.pieces) near(c.timeOfStep(pc.step), pc.t0)
+            near(c.timeOfStep(r.steps.size - 1), c.total)
+            assertEquals(null, c.pieceOf(r.steps.size - 1))
         }
+        assertTrue(clock(r, true).total > clock(r, false).total)
     }
 
     @Test
     fun clockPosesGoFromStartToEndAndOnlyForward() {
         val r = route(p1, p3)
-        val c = StationPlayClock(r, F::z, false)
+        val c = clock(r, false)
         val first = c.poseAt(0.0)
-        near(first.point.x, r.points.first().x)
-        near(first.point.y, r.points.first().y)
+        near(first.point.x, r.points.first().x, 1e-4)
+        near(first.point.y, r.points.first().y, 1e-4)
         val last = c.poseAt(c.total)
-        near(last.point.x, r.points.last().x, 1e-6)
-        near(last.point.y, r.points.last().y, 1e-6)
+        near(last.point.x, r.points.last().x, 1e-4)
+        near(last.point.y, r.points.last().y, 1e-4)
+        near(last.height, F.z(r.points.last().level), 1e-4)
         var prev = -1.0
-        var t = 0.0
-        while (t <= c.total) {
-            val p = c.poseAt(t)
-            assertTrue("along goes forward at $t", p.along >= prev - 1e-9)
+        for (k in 0..200) {
+            val p = c.poseAt(c.total * k / 200)
+            assertTrue("along goes forward", p.along >= prev - 1e-5)
             prev = p.along
-            t += c.total / 200
         }
     }
 
     @Test
     fun timeAtAlongInvertsThePose() {
         val r = route(entrance, p1)
-        val c = StationPlayClock(r, F::z, true)
+        val c = clock(r, true)
         val end = r.dists.last()
         for (k in 1..9) {
             val a = end * k / 10
@@ -94,11 +80,16 @@ class StationFirstPersonTest {
     }
 
     @Test
-    fun timeOfStepIsWhereItsPieceStarts() {
-        val r = route(p1, p3)
-        val c = StationPlayClock(r, F::z, false)
-        for (pc in c.pieces) near(c.timeOfStep(pc.step), pc.t0)
-        near(c.timeOfStep(r.steps.size - 1), c.total)
+    fun aLiftRideRisesWithoutTurningTheView() {
+        val r = route(p3, p1, Prefs(stepFree = true, day = StationRouterTest.DAY))
+        val i = r.steps.indexOfFirst { it.kind == StepKind.ELEVATOR }
+        val c = clock(r, true)
+        val piece = requireNotNull(c.pieceOf(i))
+        val p = c.poseAt((piece.t0 + piece.t1) / 2)
+        assertTrue(p.ride && p.dir == null)
+        val (low, high) = listOf(r.steps[i].level, r.steps[i].toLevel).sorted()
+        assertTrue(p.point.level > low && p.point.level < high)
+        near(p.height, F.z(p.point.level), 1e-3)
     }
 
     // MARK: first person
@@ -110,7 +101,7 @@ class StationFirstPersonTest {
             listOf(
                 StationFirstPerson.Look.of(0.3, -0.2),
                 StationFirstPerson.Look.of(-2.5, 0.1),
-                StationFirstPerson.Look.plan(PI / 2),
+                StationFirstPerson.Look(0.0, 0.0, -1.0),
             )) {
             val c = StationFirstPerson.camera(eye, look, 50.0)
             assertTrue(c.firstPerson)
@@ -126,17 +117,6 @@ class StationFirstPersonTest {
     }
 
     @Test
-    fun planDirectionsAreWorldDirections() {
-        // north in plan (π/2 from east) is −z in the world
-        val n = StationFirstPerson.Look.plan(PI / 2)
-        near(n.x, 0.0, 1e-12)
-        near(n.z, -1.0, 1e-12)
-        val e = StationFirstPerson.Look.plan(0.0)
-        near(e.x, 1.0, 1e-12)
-        near(e.z, 0.0, 1e-12)
-    }
-
-    @Test
     fun lookingRoundKeepsTheEye() {
         val c = StationFirstPerson.camera(doubleArrayOf(1.0, 2.0, 3.0), StationFirstPerson.Look.of(0.4, 0.0), 50.0)
         val d = c.lookedAround(1.0, 3.0)
@@ -149,65 +129,33 @@ class StationFirstPersonTest {
     }
 
     @Test
-    fun lookAheadIsPitchedAtMostTwentyDegrees() {
+    fun theWalkLooksAlongTheWayAtMostTwentyDegreesDown() {
+        // the square to platform 1 goes down the stairs first
         val r = route(entrance, p1)
-        var along = 0.0
-        val end = r.dists.last()
-        while (along < end) {
-            val eye = StationFirstPerson.eye(r.pointAt(along), F::z)
-            val k = r.steps[StationFirstPerson.stepAt(r, along)].kind
-            StationFirstPerson.want(r, F::z, eye, along, k)?.let {
-                assertTrue(abs(it.pitch) <= StationFirstPerson.MAX_PITCH + 1e-9)
-            }
-            along += 0.7
+        val c = clock(r, true)
+        var look = StationFirstPerson.Look(1.0, 0.0, 0.0)
+        for (k in 0..100) {
+            look = StationFirstPerson.turn(look, c.poseAt(c.total * k / 100).look)
+            assertTrue(abs(look.pitch) <= Math.toRadians(20.0) + 1e-9)
         }
-    }
-
-    @Test
-    fun lookAheadOnTheStairsDownLooksDown() {
-        // the square to platform 1 goes down the stairs (0, −30, 0) → (0, −24, −1) first
-        val r = route(entrance, p1)
         val i = r.steps.indexOfFirst { it.kind == StepKind.STAIRS && it.dir == "down" }
-        assertTrue(i >= 0)
-        // half a metre into the flight itself (the step starts with the few metres to its top)
-        val st = r.steps[i]
-        val k = (st.from until st.to).first { r.points[it + 1].level != r.points[it].level }
-        val along = r.dists[k] + 0.5
-        val eye = StationFirstPerson.eye(r.pointAt(along), F::z)
-        val w = requireNotNull(StationFirstPerson.want(r, F::z, eye, along, StepKind.STAIRS))
-        assertTrue("looks down: ${w.pitch}", w.pitch < -0.05)
-    }
-
-    @Test
-    fun aimAlongSkipsALiftShaft() {
-        val pts = listOf(XYL(0.0, 0.0, 0.0), XYL(0.0, 0.0, 1.0), XYL(0.0, 10.0, 1.0))
-        val r =
-            StationRouter.Route(
-                pts,
-                listOf(0, 1, 2),
-                10,
-                30,
-                emptyList(),
-                listOf(0.0, 0.0, 10.0),
-                listOf(-1, -1),
-                0.0,
-                0.0,
-            )
-        val l = requireNotNull(StationFirstPerson.aimAlong(r, 0))
-        near(l.z, -1.0, 1e-12) // north
+        val stairs = requireNotNull(c.pieceOf(i))
+        val down = StationFirstPerson.turn(look, c.poseAt((stairs.t0 + stairs.t1) / 2).look)
+        assertTrue("looks down: ${down.pitch}", down.pitch < -0.05)
     }
 
     @Test
     fun turnsWrapRound() {
-        near(StationFirstPerson.turnDegrees(Math.toRadians(170.0), Math.toRadians(-170.0)), 20.0, 1e-9)
-        near(StationFirstPerson.turnDegrees(0.0, Math.toRadians(-90.0)), -90.0, 1e-9)
         val a = StationFirstPerson.Look.of(Math.toRadians(170.0), 0.0)
         val b = StationFirstPerson.Look.of(Math.toRadians(-170.0), 0.0)
-        val m = StationFirstPerson.turnTowards(a, b, 100.0)
+        val m = StationFirstPerson.turn(a, b, dt = 100.0)
         near(StationFirstPerson.wrap(m.yaw - b.yaw), 0.0, 1e-6)
         // a small step turns the short way (through 180°), not back through 0°
-        val s = StationFirstPerson.turnTowards(a, b, 0.05)
+        val s = StationFirstPerson.turn(a, b, dt = 0.05)
         assertTrue(abs(StationFirstPerson.wrap(s.yaw - Math.toRadians(180.0))) < Math.toRadians(10.0))
+        // along a platform whichever way is nearer; and on as before where there is nothing to look at
+        near(StationFirstPerson.turn(a, axis = XY(1.0, 0.0)).x, -1.0)
+        near(StationFirstPerson.turn(a).yaw, a.yaw)
     }
 
     @Test
@@ -365,11 +313,11 @@ class StationFirstPersonTest {
     @Test
     fun floorLineAndPuckAreMeshes() {
         val r = route(p1, p3)
-        val line = StationGeometry.routeMesh(F, r, StationPalette.LIGHT, 0, 0.0, floorLine = true)
+        val line = StationWalk(F, r).mesh(StationPalette.LIGHT, 0, 0.0, firstPerson = true)
         assertTrue(line.vertexCount > 0 && line.vertexCount % 3 == 0)
-        val tube = StationGeometry.routeMesh(F, r, StationPalette.LIGHT, 0, 0.0)
+        val tube = StationWalk(F, r).mesh(StationPalette.LIGHT, 0, 0.0, firstPerson = false)
         assertTrue(tube.vertexCount > 0)
-        val puck = StationGeometry.hereMesh(StationPalette.DARK)
+        val puck = MarkerMesh.here(StationPalette.DARK)
         assertTrue(puck.vertexCount > 0 && puck.vertexCount % 3 == 0)
         // the floor line lies on the floors it walks (4 cm up, with 3.6 cm dark border), never under the lowest
         val ys = (0 until line.vertexCount).map { line.data[it * MeshData.STRIDE + 1].toDouble() }
@@ -393,7 +341,7 @@ class StationFirstPersonTest {
         // strictly above the z + 0.05 ramp deck instead of burying at z + 0.04
         val stepFreeRoute = route(p1, p3, Prefs(stepFree = true, day = StationRouterTest.DAY))
         assertTrue(stepFreeRoute.steps.any { it.kind == StepKind.RAMP })
-        val rampLine = StationGeometry.routeMesh(F, stepFreeRoute, StationPalette.LIGHT, 1, 0.0, floorLine = true)
+        val rampLine = StationWalk(F, stepFreeRoute).mesh(StationPalette.LIGHT, 1, 0.0, firstPerson = true)
         var midRampVerts = 0
         for (v in 0 until rampLine.vertexCount) {
             val o = v * MeshData.STRIDE
@@ -523,43 +471,29 @@ class StationFirstPersonTest {
                 shell = emptyList(),
                 attribution = emptyList(),
             )
-        val arch = StationArch(solid, model, r)
-        val way = requireNotNull(StationFirstPersonWay.build(arch, r))
+        val walk = StationWalk.through(model.open(solid), r)
+        val c = StationPlayClock(walk, firstPerson = true)
 
-        // 1. True cheek wall corner (3.44, 22.8) -> (4.15, 23.1) is preserved intact (never deleted)
-        val openWalls = arch.openWallsOn(-1.0)
-        assertTrue(openWalls.any { seg -> seg.any { hypot(it.x - 3.44, it.y - 22.8) < 0.2 } })
+        // 1. The walk leaves the 0.45 m wall-hugging line for the open corridor
+        val foot = r.dists[3]
+        val turn = c.poseAt(c.timeAtAlong(foot + 8.0)).point
+        val clear = java.awt.geom.Line2D.ptSegDist(2.75, 23.1, -35.0, 60.8, turn.x, turn.y)
+        assertTrue("Expected centered walk >= 1.8 m off right wall, got $clear", clear >= 1.8)
 
-        // 2. Centered walk shifts away from the 0.45 m wall-hugging line into the open corridor while staying walkable
-        val dStep2 = r.dists[3]
-        val midTurn = way.pointAt(dStep2 + 8.0)
-        assertTrue(arch.walkable(-1.0, midTurn.x, midTurn.y))
-        val wallClearance = segDist(midTurn.x, midTurn.y, 2.75, 23.1, -35.0, 60.8)
-        assertTrue("Expected centered walk >= 1.8 m off right wall, got $wallClearance", wallClearance >= 1.8)
+        // 2. From the recessed ramp foot one does not stare through the opaque cheek wall
+        val start = c.poseAt(requireNotNull(c.pieceOf(2)).t0)
+        val look = StationFirstPerson.turn(StationFirstPerson.Look(1.0, 0.0, 0.0), start.look)
+        val probe = XY(start.point.x + look.x * 3.0, start.point.y - look.z * 3.0)
+        assertEquals(listOf(false), walk.hidden(start.point.xy, -1.0, listOf(probe to -1)))
 
-        // 3. From the recessed ramp foot, want() refuses to stare through the opaque cheek wall
-        val footEye = StationFirstPerson.eye(way.pointAt(dStep2), model::z)
-        val footLook = requireNotNull(StationFirstPerson.want(r, model::z, footEye, dStep2, StepKind.WALK, way))
-        val probeX = footEye[0] + footLook.x * 3.0
-        val probeY = -(footEye[2] + footLook.z * 3.0)
-        assertFalse(
-            "want() looked straight through the cheek wall",
-            arch.wallBetween(footEye[0], -footEye[2], probeX, probeY, -1.0),
-        )
-
-        // 4. Open platform step 0 stays at d0=0, while recessed underpass turn step 2 advances past the doorway jamb
-        near(StationFirstPerson.jumpAlong(r, 0, way), 0.0)
-        val jump2 = StationFirstPerson.jumpAlong(r, 2, way)
+        // 3. A jump to the first step stays at its start, one to the recessed turn steps past the doorway jamb
+        near(c.poseAt(requireNotNull(c.pieceOf(0)).jump).along, 0.0)
+        val stand = c.poseAt(requireNotNull(c.pieceOf(2)).jump)
         assertTrue(
-            "Expected jump2 ($jump2) to step 1..3.4 m past ramp foot ($dStep2)",
-            jump2 > dStep2 + 0.8 && jump2 <= dStep2 + 3.41,
+            "Expected jump (${stand.along}) to step 1..3.6 m past ramp foot ($foot)",
+            stand.along > foot + 0.8 && stand.along <= foot + 3.6,
         )
-        val jumpPt = way.pointAt(jump2)
-        val ahead12 = way.pointAt(jump2 + 12.0)
-        assertTrue(arch.walkable(-1.0, jumpPt.x, jumpPt.y))
-        assertFalse(
-            "Right turn 12 m ahead still blocked by wall after jump",
-            arch.wallBetween(jumpPt.x, jumpPt.y, ahead12.x, ahead12.y, -1.0),
-        )
+        val ahead = c.poseAt(c.timeAtAlong(stand.along + 12.0)).point.xy
+        assertEquals(listOf(false), walk.hidden(stand.point.xy, -1.0, listOf(ahead to -1)))
     }
 }

@@ -2,7 +2,7 @@ import { rulesNow } from '../rules.ts';
 import { foregroundPlan, journeyRules } from '../plan-flow.ts';
 import { sparesData } from '../util.ts';
 import { dropPadding } from './map.ts';
-import { lineDrawn } from './quick-line.ts';
+import { painted } from './painted.ts';
 import { refreshOverlays } from './overlays.ts';
 import { destMarker, startMarker } from './search.ts';
 import { clearPlacePins, render } from './search-pins.ts';
@@ -27,10 +27,11 @@ import {
   wayKnown,
 } from './journey-steps.ts';
 import { nowMarker, placeUserDot, vehMarker } from './tracking.ts';
-import { distKm, lengthKm } from '../geo.ts';
+import { distKm, latLon, lengthKm } from '../geo.ts';
 import { vehUpdate } from './live-vehicles.ts';
 import { queueSheet, refreshList } from './sheet-content.ts';
 import { cancelSheetDrag, dismissSheet, sheetOverSearch } from './sheet.ts';
+import { link as stationLink } from '../station-wire.ts';
 import { s3Plan, s3Prefs } from './station-walk.ts';
 import { updateProgress } from './pill.ts';
 import { homeView, journey, searchState, sheet, tracking } from './state.ts';
@@ -192,7 +193,7 @@ async function routeStationWalk(
     model = options?.request?.publicTrip
       ? await Station3D.loadData(plan.key).catch(() => null)
       : window.STATION3D?.[plan.key];
-  if (model) await lineDrawn();
+  if (model) await painted();
   if (model)
     await new Promise((done) =>
       document.hidden ? setTimeout(done, 0) : requestAnimationFrame(() => setTimeout(done, 0)),
@@ -234,19 +235,18 @@ async function routeStationWalk(
       edge = stationRouter()!.toLngLat(model!, before ? route.points[0] : route.points.at(-1)!),
       toPlace = !before && st.type === 'walk' && (!!st.final || st.via === 'to'),
       fromPlace = before && (!st.prevRide || st.via === 'from'),
-      ride = toPlace || fromPlace ? undefined : (before ? plan.from : plan.to)?.ll,
+      ride = (before ? plan.from : plan.to)?.ll,
       end = (before ? ends[0]?.[0] : ends.at(-1)?.[1]) || {};
-    const link = rules<{ join: boolean; exact: boolean }>('ways', {
-      street: {
-        platform: !!(before ? route.fromStop : route.toStop),
-        gapM: distKm(point, edge) * 1000,
-        toPlace,
-        offsetM: ride && distKm(point, ride) * 1000,
-        rideGapM: ride && distKm(ride, edge) * 1000,
-      },
+    const link = stationLink(rules, {
+      before,
+      platform: !!(before ? route.fromStop : route.toStop),
+      place: before ? fromPlace : toPlace,
+      engine: latLon(point),
+      edge: latLon(edge),
+      ride: latLon(ride),
     });
     if (!link.join) return;
-    const outer = link.exact && ride ? ride : point,
+    const outer: LngLat = [link.outer.lon, link.outer.lat],
       ref = link.exact ? { exact: true } : end;
     walks.push(
       await (before ? routeWalk(outer, edge, [ref, { exact: true }]) : routeWalk(edge, outer, [{ exact: true }, ref])),
@@ -551,7 +551,9 @@ export function endJourney(keepPlan?: boolean) {
   for (const fn of [vehUpdate, refreshOverlays]) fn();
   tracking.track = null;
   Object.assign(sheet, { focus: null, msg: '', retry: false, headKey: '', y: window.innerHeight });
-  for (const m of [nowMarker, vehMarker, destMarker, pinMenu, ...(!keep ? [startMarker] : [])]) m.remove();
+  for (const m of [nowMarker, vehMarker, pinMenu]) m.remove();
+  destMarker.show(null);
+  if (!keep) startMarker.show(null);
   closeTimeSheet();
   setRoute([]);
   SLOTS.render('journey.changed', (fn) => fn());

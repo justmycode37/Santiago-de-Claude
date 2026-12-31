@@ -56,14 +56,9 @@ object StationCatalog {
         return indexLock.withLock {
             index
                 ?: withContext(Dispatchers.IO) {
-                        val byUic =
-                            (readScript(context, "index.js")?.let { StationScript.parse(it) }.obj() ?: emptyMap())
-                                .mapNotNull { (k, v) -> (v as? String)?.let { k to it } }
-                                .toMap()
-                        val solid =
-                            (readScript(context, "solid-index.js")?.let { StationScript.parse(it) }.obj() ?: emptyMap())
-                                .keys
-                        Index(byUic, solid)
+                        val models = readScript(context, "index.js")
+                        val solids = readScript(context, "solid-index.js")
+                        if (models == null || solids == null) Index(emptyMap(), emptySet()) else indexOf(models, solids)
                     }
                     .also { index = it }
         }
@@ -71,13 +66,12 @@ object StationCatalog {
 
     /** Parses index scripts that are already in memory (tests, other loaders). */
     fun indexOf(indexJs: String, solidIndexJs: String): Index {
-        val byUic =
-            StationScript.parse(indexJs)
-                .obj()
-                .orEmpty()
-                .mapNotNull { (k, v) -> (v as? String)?.let { k to it } }
-                .toMap()
-        return Index(byUic, StationScript.parse(solidIndexJs).obj().orEmpty().keys)
+        val models = StationScript.payload(indexJs)
+        val solids = StationScript.payload(solidIndexJs)
+        return Index(
+            models.keys().asSequence().associateWith { models.getString(it) },
+            solids.keys().asSequence().toSet(),
+        )
     }
 
     private fun readScript(context: Context, name: String): String? {
@@ -91,13 +85,7 @@ object StationCatalog {
 
     // MARK: Models
 
-    class Loaded(val model: Station3D.Model, val solid: StationSolid) {
-        /** Prepare the floors only on the first visible walk, on the routing worker. */
-        internal val walking by lazy {
-            if (solid.key == model.key && solid.slabs.isNotEmpty()) StationRouter.build(model, solid)
-            else StationRouter.prepare(model)
-        }
-    }
+    class Loaded(val model: Station3D.Model, val solid: StationSolid)
 
     private val cache = LinkedHashMap<String, Loaded>()
     private val loadLock = Mutex()
@@ -113,10 +101,7 @@ object StationCatalog {
                 val m = readScript(context, "$key.js") ?: throw StationScript.Failure("There is no 3D model of $key.")
                 val s =
                     readScript(context, "$key.solid.js") ?: throw StationScript.Failure("There is no 3D model of $key.")
-                val model = Station3D.parseModel(StationScript.parse(m))
-                val solid = StationSolid.parse(StationScript.parse(s))
-                if (model.key != key || solid.key != key) throw StationScript.Failure("not a station file")
-                Loaded(model, solid)
+                Loaded(StationScript.model(m, key, s), StationScript.solid(s, key))
             }
         synchronized(cache) {
             cache[key] = loaded

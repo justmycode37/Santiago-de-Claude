@@ -1,11 +1,26 @@
 import CoreLocation
 import Foundation
+import KanteEngine
 
 /// What the camera looks at, and how: the middle of the free part.
 nonisolated struct MapShot: Sendable {
     var center: CLLocationCoordinate2D, zoom: Double, heading: Double, pitch: Double
     /// A camera there is. (MapLibre ends the app over a place that is no number.)
     var isValid: Bool { CLLocationCoordinate2DIsValid(center) && zoom.isFinite && heading.isFinite && pitch.isFinite }
+}
+
+extension MapShot {
+    init(_ v: KanteMapView) {
+        self.init(
+            center: CLLocationCoordinate2D(latitude: v.lat, longitude: v.lon),
+            zoom: v.zoom,
+            heading: v.bearing < 0 ? v.bearing + 360 : v.bearing,
+            pitch: v.pitch
+        )
+    }
+    var view: KanteMapView {
+        KanteMapView(lon: center.longitude, lat: center.latitude, zoom: zoom, bearing: heading, pitch: pitch)
+    }
 }
 
 /// What a camera shows in this frame that glides by itself (`MapModel.goAlong(at:by:chosen:with:)`), and what stands in its middle.
@@ -66,15 +81,14 @@ nonisolated struct Easing<V: SIMD & Sendable>: Sendable where V.Scalar == Double
     var run: V { pace / stiff }
 }
 
-/// The map's camera on its way, frame by frame: to a place, evenly from one place to the next, or along with something that moves by itself. It
-/// never jumps and never changes its pace at once, whatever comes in between: another goal, the sheet going up or down, a vehicle that turns out
-/// to be somewhere else than thought. (MapLibre's own moves begin and end one by one, and know nothing of the sheet.)
+/// The camera along with something that is drawn in the world in 3D and moves by itself, frame by frame: with it in the same one, and as far from the
+/// land as the world says. (All other ways of the camera are the engine's: `MapEngineView`.) It never jumps and never changes its pace at once,
+/// whatever comes in between: the sheet going up or down, a vehicle that turns out to be somewhere else than thought.
 nonisolated struct MapDolly: Sendable {
     /// Mercator's x and y (0…1), zoom, heading, pitch.
     private typealias Point = SIMD8<Double>
     private enum Rail {
         case still(Point)
-        case line(from: Point, to: Point, start: Double, end: Double)
         /// Zoom and so on from `view`; `at`: where that which moves was last (before it has been seen: where the camera was), and its pace, known once
         /// it has been seen twice.
         case along(view: Point, at: SIMD2<Double>, isSeen: Bool, pace: SIMD2<Double>?)
@@ -120,10 +134,6 @@ nonisolated struct MapDolly: Sendable {
     private var goal: (at: Point, pace: Point) {
         switch rail {
         case .still(let p): return (p, .zero)
-        case .line(let a, let b, let start, let end):
-            guard t < end else { return (b, .zero) }
-            let pace = (b - a) / max(end - start, 1e-6)
-            return (a + pace * max(0, t - start), pace)
         case .along(let view, let at, _, let pace):
             return (
                 Point(at.x, at.y, view[2], view[3], view[4], 0, 0, 0),
@@ -144,7 +154,7 @@ nonisolated struct MapDolly: Sendable {
     var insets: SIMD4<Double> { room + roomEasing.left }
     /// How much further away it is now than its own zoom has it.
     var lift: Double { out + outEasing.left.x }
-    /// Metres a second to the east and to the north, of what it goes along with or on its even way; else zero.
+    /// Metres a second to the east and to the north, of what it goes along with; else zero.
     var pace: SIMD2<Double> {
         let g = goal, metre = MapZoom.equatorM * cos(MapFit.latitude(mercatorY: g.at[1]) * .pi / 180)
         return SIMD2(g.pace[0], -g.pace[1]) * metre
@@ -156,7 +166,6 @@ nonisolated struct MapDolly: Sendable {
     var isThere: Bool { isBeside && abs(outEasing.left.x) < 0.0004 }
     /// The same, but it may still go out of the way of a mountain, or come back from there.
     var isBeside: Bool {
-        if case .line(_, _, _, let end) = rail, t < end { return false }
         let p = easing.left, points = MapZoom.tile * pow(2, goal.at[2])
         return hypot(p[0], p[1]) * points < 0.2 && abs(p[2]) < 0.0004 && abs(p[3]) < 0.02 && abs(p[4]) < 0.02 &&
             roomEasing.left.max() < 0.2 && roomEasing.left.min() > -0.2
@@ -179,12 +188,7 @@ nonisolated struct MapDolly: Sendable {
     /// Another rail: from the place and at the pace it has now.
     private mutating func change(to new: Rail, takes: Double) {
         let was = goal, at = was.at + easing.left
-        var pace = was.pace + easing.pace
-        // (sent on evenly just as it arrives: it does not stop in between)
-        if case .line(let a, let b, let start, let end) = rail, t >= end, t < end + 0.15 { pace += (b - a) / max(
-            end - start,
-            1e-6
-        ) }
+        let pace = was.pace + easing.pace
         rail = new
         let now = goal
         easing = Easing(takes: takes)
@@ -199,17 +203,6 @@ nonisolated struct MapDolly: Sendable {
         let d = degrees
             .truncatingRemainder(dividingBy: 360); return d > 180 ? d - 360 : d < -180 ? d + 360 : d
     }
-
-    /// - Parameter evenly: at one pace, there after exactly this long (what follows something is sent on again and again)
-    mutating func go(to shot: MapShot, takes: Double, evenly: Bool) {
-        var to = Self.point(shot)
-        guard evenly else { change(to: .still(to), takes: takes); return }
-        let from = goal.at + easing.left
-        to[3] = from[3] + Self.turn(to[3] - from[3])
-        change(to: .line(from: from, to: to, start: t, end: t + takes), takes: Self.evens)
-    }
-    /// How soon an even move has its pace.
-    private static let evens = 0.4
 
     /// From now on along with something: `move(to:place:)` says where it is.
     mutating func goAlong(zoom: Double, heading: Double, pitch: Double, takes: Double) {

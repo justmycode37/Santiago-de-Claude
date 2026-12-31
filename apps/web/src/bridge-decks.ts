@@ -382,38 +382,6 @@ export const towersOf = (s: CableKind, len: number) => shape(3, structureCode(s)
 export const towerHeight = (s: CableKind, len: number, towers: number[]) =>
   shape(4, structureCode(s), len, ...towers)[0];
 export const cableZ = (s: number, len: number, towers: number[], top: number) => shape(5, s, len, ...towers, top)[0];
-export const KIND = { walk: 0, walkUnder: 1, walkArrow: 2, walkCasing: 3, walkTread: 4 } as const,
-  KINDS = 5;
-export type Kind = (typeof KIND)[keyof typeof KIND];
-export const LINE_ORDER: Kind[] = [KIND.walkCasing, KIND.walkUnder, KIND.walk, KIND.walkTread, KIND.walkArrow];
-export interface LineMesh {
-  lines: Float32Array;
-  box: number[];
-}
-export class MeshBuilder {
-  private parts: number[][] = [];
-  path(pts: readonly (readonly number[])[], closed: boolean, kind: Kind) {
-    const n = pts.length,
-      part = (this.parts[LINE_ORDER.indexOf(kind)] ||= []);
-    for (let i = 0; i < (closed ? n : n - 1); i++) {
-      const a = pts[i],
-        b = pts[(i + 1) % n],
-        p = closed || i > 0 ? pts[(i + n - 1) % n] : a,
-        q = closed || i + 2 < n ? pts[(i + 2) % n] : b;
-      if (a[0] !== b[0] || a[1] !== b[1] || a[2] !== b[2])
-        part.push(p[0], p[1], p[2], a[0], a[1], a[2], b[0], b[1], b[2], q[0], q[1], q[2], kind);
-    }
-  }
-  build(): LineMesh {
-    const lines = new Float32Array(this.parts.flat()),
-      box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < lines.length; i += 13)
-      for (const o of [3, 6])
-        for (let c = 0; c < 3; c++)
-          [box[c], box[c + 3]] = [Math.min(box[c], lines[i + o + c]), Math.max(box[c + 3], lines[i + o + c])];
-    return { lines, box };
-  }
-}
 const gridOf = (lines: XY[][], g = new SegmentGrid(50)) => (lines.forEach((l, i) => g.addLine(l, i)), g);
 export const nearLines =
   (lines: XY[][], within: number, index = gridOf(lines)): ((p: XY) => boolean) =>
@@ -435,76 +403,6 @@ export function tunnelPortals(pieces: XY[][], portalAt: (p: XY) => boolean = () 
   );
   lines.forEach((l, i) => len.set(root(i), (len.get(root(i)) ?? 0) + cumLength(l).at(-1)!));
   return free.filter(([p, end]) => len.get(root(p))! >= minLength && portalAt(end)).map(([, end]) => end);
-}
-export function sloped(xy: number[][], z: number[], lift: (i: number) => boolean = () => false): number[][] {
-  const along = cumLength(xy),
-    total = along.at(-1)!;
-  const changes = xy
-    .slice(1)
-    .flatMap((_, k): [number, number, number][] =>
-      ((dz) =>
-        !dz
-          ? []
-          : ((run) => ((a) => [[a, a + run, dz]])(clamp((along[k + 1] + along[k] - run) / 2, 0, total - run)))(
-              lift(k + 1) ? 0 : Math.min(total, Math.abs(dz) * 1.65),
-            ))(z[k + 1] - z[k]),
-    );
-  if (!changes.length) return xy.map((p, i) => [p[0], p[1], z[i]]);
-  const marks: [number, number][] = [
-    ...along.map((d): [number, number] => [d, 0]),
-    ...changes.flatMap(([a, b]): [number, number][] =>
-      a === b
-        ? [
-            [a, 1],
-            [a, 0],
-          ]
-        : [
-            [a, 0],
-            [b, 0],
-          ],
-    ),
-  ];
-  return marks
-    .sort((x, y) => x[0] - y[0] || y[1] - x[1])
-    .reduce<number[][]>((out, [d, before]) => {
-      const k = segAt(along, d),
-        seg = along[k] - along[k - 1],
-        f = seg ? clamp((d - along[k - 1]) / seg, 0, 1) : 0;
-      const h = changes.reduce(
-        (s, [a, b, dz]) =>
-          s + (b === a ? ((before ? d > b : d >= b) ? dz : 0) : d >= b ? dz : d > a ? (dz * (d - a)) / (b - a) : 0),
-        z[0],
-      );
-      const p = [xy[k - 1][0] + (xy[k][0] - xy[k - 1][0]) * f, xy[k - 1][1] + (xy[k][1] - xy[k - 1][1]) * f, h],
-        last = out.at(-1);
-      if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-6 || Math.abs(p[2] - last[2]) > 1e-6) out.push(p);
-      return out;
-    }, []);
-}
-export function stairTreads(pts: number[][]): number[][] {
-  const out: number[][] = [],
-    sloping = (i: number) =>
-      Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) >= 0.05 && pts[i][2] !== pts[i - 1][2];
-  for (let i = 1; i < pts.length; i++)
-    if (sloping(i)) {
-      let j = i;
-      const dir = Math.sign(pts[i][2] - pts[i - 1][2]);
-      while (j + 1 < pts.length && sloping(j + 1) && Math.sign(pts[j + 1][2] - pts[j][2]) === dir) j++;
-      const z0 = pts[i - 1][2],
-        dz = pts[j][2] - z0,
-        n = Math.max(1, Math.round(Math.abs(dz) / 0.75));
-      for (let k = 1, m = i; k < n; k++) {
-        const h = z0 + (dz * k) / n;
-        while (m < j && (pts[m][2] - h) * dir < 0) m++;
-        const [ax, ay, az] = pts[m - 1],
-          [bx, by, bz] = pts[m],
-          f = (h - az) / (bz - az),
-          len = Math.hypot(bx - ax, by - ay);
-        out.push([ax + (bx - ax) * f, ay + (by - ay) * f, h, (bx - ax) / len, (by - ay) / len]);
-      }
-      i = j;
-    }
-  return out;
 }
 const pos = (v?: number | null) => (v != null && v > 0 ? v : 0);
 export function tunnelProfile(
@@ -617,25 +515,4 @@ export function tunnelSpot(
     bridge: v === 2,
     km,
   };
-}
-export function tunnelLine(
-  coords: LngLat[],
-  openStart: boolean,
-  openEnd: boolean,
-  ground: (p: LngLat) => number | null,
-  step = 50,
-): { pts: LngLat[]; z: (number | null)[] } {
-  const pts: LngLat[] = [],
-    along: number[] = [];
-  for (let i = 0, d = 0; i < coords.length; i++) {
-    const p = coords[i],
-      q = coords[i - 1],
-      len = i ? distM(q, p) : 0;
-    for (let k = 1, t; len && (t = (k * step) / len) < 1 - 1e-6; k++)
-      pts.push([q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t]) && along.push(d + k * step);
-    pts.push(p) && along.push((d += len));
-  }
-  const g = pts.map(ground),
-    height = tunnelProfile(along, g, !openStart, !openEnd);
-  return { pts, z: pts.map((_, i) => height(along[i], g[i])) };
 }

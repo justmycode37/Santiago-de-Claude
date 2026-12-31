@@ -4,6 +4,7 @@ import android.opengl.GLES20
 import android.util.Log
 import app.omniroute.santiago.bridges.DeckIndex
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.map.OwnInTerrain
 import app.omniroute.santiago.map.TunnelNetwork
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -166,6 +167,7 @@ internal class TerrainFleet(
         density: Float = 1f,
         focusTripId: String? = null,
         deferBadges: Boolean = false,
+        own: OwnInTerrain.Frame? = null,
     ): Boolean {
         hasDeferredBadges = false
         badgePlanner.clear()
@@ -205,6 +207,7 @@ internal class TerrainFleet(
                     underground = underground,
                     decks = decks,
                     tunnels = tunnels,
+                    own = own,
                 )
             if (mesh.triangleVertices == 0) {
                 TerrainOverlaySync.clearBadges(frame, nowMs)

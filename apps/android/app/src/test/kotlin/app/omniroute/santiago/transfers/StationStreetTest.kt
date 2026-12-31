@@ -24,7 +24,7 @@ import org.junit.Test
 class StationStreetTest {
     @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
 
-    private val model = Station3D.parseModel(StationScript.parse(StationFixture.SCRIPT))
+    private val model = StationScript.model(StationFixture.SCRIPT)
     private val keys = mapOf("0000001" to model.key)
     private val options = PlanOptions.newBuilder().setTransferMarginS(30).build()
 
