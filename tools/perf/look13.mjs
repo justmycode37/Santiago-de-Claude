@@ -27,9 +27,7 @@ const runs = Number(opt('--runs', 2)),
   cpu = Number(opt('--cpu', 4)),
   rows = [];
 const stands = () =>
-  map.loaded() &&
-  map.areTilesLoaded() &&
-  (map.getPitch() < 4 || ((s) => s?.cells > 0 && !s.waits)(window.scenery?.()));
+  map.loaded() && map.areTilesLoaded() && (map.getPitch() < 4 || ((s) => s?.cells > 0 && !s.waits)(window.scenery?.()));
 async function visit(ctx, look, size, first) {
   const page = await ctx.newPage(),
     cdp = await ctx.newCDPSession(page);
