@@ -5,12 +5,15 @@ use crate::look::{Row, TABLE_WIDTH, TEXELS};
 use crate::mesh::Vertex;
 use crate::names::Quad;
 use crate::sprite::Sprite;
+use crate::world::{How, Pass, Stage};
 use rustc_hash::FxHashMap;
 use std::error::Error;
 use std::ops::Range;
 use wgpu::util::DeviceExt;
 
 pub struct Gpu {
+    /// What stands on the map is drawn with it.
+    pub stage: Stage,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     format: wgpu::TextureFormat,
@@ -121,7 +124,11 @@ pub struct Picture<'a> {
     pub ground: Ground<'a>,
     /// The land in sight, in place of `ground`, and where each cell lies.
     pub land: Vec<(&'a Cell, Tile)>,
+    /// What lies on the ground, and what stands over all.
+    pub below: &'a [Quad],
     pub quads: Vec<&'a [Quad]>,
+    /// Draws what stands on the land (`Layer::solid`).
+    pub solids: Option<&'a dyn Fn(&mut Pass)>,
 }
 
 /// The limits and features we ask for, wherever we run.
@@ -136,9 +143,10 @@ pub fn wanted(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
     }
 }
 
-const STRIDE: u64 = 256;
-const SAMPLES: u32 = 4;
-const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
+/// How far apart blocks of values lie in one buffer.
+pub const STRIDE: u64 = 256;
+pub const SAMPLES: u32 = 4;
+pub const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 const LOOK_LINES: u32 = (65536 * TEXELS / TABLE_WIDTH) as u32;
 
 /// What wgpu could not do and with what. (Of memory that was refused its own words are "Out of Memory" and no more.)
@@ -155,6 +163,32 @@ fn named(label: &str, [width, height]: [u32; 2]) -> String {
     format!("{label}, {width} x {height}")
 }
 
+/// - `moves`: which of many in one buffer is said as it is drawn with. `size`: in bytes; 0: any
+pub fn uniform(binding: u32, moves: bool, size: u64) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: moves,
+            min_binding_size: wgpu::BufferSize::new(size),
+        },
+        count: None,
+    }
+}
+
+/// A buffer that has room for `need` bytes: `None`, the one there is, or a larger one.
+pub fn room(device: &wgpu::Device, now: &wgpu::Buffer, need: u64) -> Option<wgpu::Buffer> {
+    (now.size() < need).then(|| {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("larger"),
+            size: need.next_power_of_two(),
+            usage: now.usage(),
+            mapped_at_creation: false,
+        })
+    })
+}
+
 fn texture(device: &wgpu::Device, label: &str, size: [u32; 2], format: wgpu::TextureFormat) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(&named(label, size)),
@@ -169,12 +203,19 @@ fn texture(device: &wgpu::Device, label: &str, size: [u32; 2], format: wgpu::Tex
     })
 }
 
-fn samples(device: &wgpu::Device, label: &str, size: [u32; 2], format: wgpu::TextureFormat) -> wgpu::TextureView {
+/// Something to draw on for the length of a pass, `count` samples a pixel.
+pub fn samples(
+    device: &wgpu::Device,
+    label: &str,
+    size: [u32; 2],
+    format: wgpu::TextureFormat,
+    count: u32,
+) -> wgpu::TextureView {
     let all = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(&named(label, size)),
         size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
         mip_level_count: 1,
-        sample_count: SAMPLES,
+        sample_count: count,
         dimension: wgpu::TextureDimension::D2,
         format,
         // (never read again: a phone's chip has them in its own memory alone)
@@ -198,17 +239,6 @@ impl Gpu {
         // (it ends in a panic as without this, which the host mends)
         device.on_uncaptured_error(std::sync::Arc::new(|e| panic!("{}", told(&e))));
         let shader = device.create_shader_module(wgpu::include_wgsl!("map.wgsl"));
-        let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
-        let uniform = |binding, moves, size| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: both,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: moves,
-                min_binding_size: wgpu::BufferSize::new(size),
-            },
-            count: None,
-        };
         let picture = |binding, visibility, filterable| wgpu::BindGroupLayoutEntry {
             binding,
             visibility,
@@ -274,6 +304,7 @@ impl Gpu {
         let bound = bind(&device, &shared, &frame, [&looks, &sprite, &letters, &art], &smooth);
         let tiles_bound = bind_tiles(&device, &each, &tiles);
         Self {
+            stage: Stage::new(device.clone(), queue.clone(), format),
             device,
             queue,
             format,
@@ -502,21 +533,10 @@ impl Gpu {
         cell.mesh = self.land_mesh(corners);
     }
 
-    /// A buffer that has room for `need` bytes: the one there is, or a larger one.
-    fn room(&self, now: &wgpu::Buffer, need: u64) -> Option<wgpu::Buffer> {
-        (now.size() < need).then(|| {
-            self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("larger"),
-                size: need.next_power_of_two(),
-                usage: now.usage(),
-                mapped_at_creation: false,
-            })
-        })
-    }
-
     /// What only a frame needs goes until the next one, and what was given back before really goes.
     pub fn trim(&mut self) {
         (self.canvas, self.cell) = (None, None);
+        self.stage.trim();
         let _ = self.device.poll(wgpu::PollType::Poll);
     }
 
@@ -524,14 +544,14 @@ impl Gpu {
     pub fn draw(&mut self, to: &wgpu::TextureView, size: [u32; 2], picture: &Picture) {
         let deep = !picture.land.is_empty();
         if self.canvas.as_ref().is_none_or(|c| c.size != size) {
-            let colour = samples(&self.device, "canvas", size, self.format);
+            let colour = samples(&self.device, "canvas", size, self.format, SAMPLES);
             self.canvas = Some(Canvas { size, colour, depth: None });
         }
         if let Some(c) = self.canvas.as_mut().filter(|c| deep && c.depth.is_none()) {
-            c.depth = Some(samples(&self.device, "depth", size, DEPTH));
+            c.depth = Some(samples(&self.device, "depth", size, DEPTH, SAMPLES));
         }
         if self.cell.is_none() && !picture.anew.is_empty() {
-            self.cell = Some(samples(&self.device, "cell", [CELL; 2], self.format));
+            self.cell = Some(samples(&self.device, "cell", [CELL; 2], self.format, SAMPLES));
         }
         self.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&picture.frame));
 
@@ -548,12 +568,12 @@ impl Gpu {
         let (is_photo, is_shaded) = (!corners.is_empty(), grounds.iter().any(|g| g.relief.is_some()));
         if is_photo {
             let bytes: &[u8] = bytemuck::cast_slice(&corners);
-            self.corners = self.room(&self.corners, bytes.len() as u64).unwrap_or(self.corners.clone());
+            self.corners = room(&self.device, &self.corners, bytes.len() as u64).unwrap_or(self.corners.clone());
             self.queue.write_buffer(&self.corners, 0, bytes);
         }
         if !tiles.is_empty() {
             let need = STRIDE * tiles.len() as u64;
-            if let Some(larger) = self.room(&self.tiles, need) {
+            if let Some(larger) = room(&self.device, &self.tiles, need) {
                 self.tiles_bound = bind_tiles(&self.device, &self.each, &larger);
                 self.tiles = larger;
             }
@@ -563,11 +583,13 @@ impl Gpu {
             }
             self.queue.write_buffer(&self.tiles, 0, &bytes);
         }
-        let quads: usize = picture.quads.iter().map(|q| q.len()).sum();
+        let below = picture.below.len();
+        let quads = below + picture.quads.iter().map(|q| q.len()).sum::<usize>();
         if quads > 0 {
-            self.quads = self.room(&self.quads, (quads * size_of::<Quad>()) as u64).unwrap_or(self.quads.clone());
+            self.quads =
+                room(&self.device, &self.quads, (quads * size_of::<Quad>()) as u64).unwrap_or(self.quads.clone());
             let mut at = 0;
-            for q in picture.quads.iter().filter(|q| !q.is_empty()) {
+            for q in [&picture.below].into_iter().chain(&picture.quads).filter(|q| !q.is_empty()) {
                 let bytes: &[u8] = bytemuck::cast_slice(q);
                 self.queue.write_buffer(&self.quads, at, bytes);
                 at += bytes.len() as u64;
@@ -599,14 +621,14 @@ impl Gpu {
         let (mut tile, mut photo) = (0, 0);
         for (cell, ground) in &picture.anew {
             let samples = self.cell.as_ref().unwrap_or(&cell.picture);
-            let mut pass = begin(&mut commands, samples, &cell.picture, None, picture.colour);
+            let mut pass = start(&mut commands, samples, Some(&cell.picture), None, picture.colour);
             pass.set_bind_group(0, &self.bound, &[]);
             self.ground(&mut pass, ground, &mut tile, &mut photo);
         }
         let Some(canvas) = &self.canvas else { return };
         {
             let depth = canvas.depth.as_ref().filter(|_| deep);
-            let mut pass = begin(&mut commands, &canvas.colour, to, depth, picture.colour);
+            let mut pass = start(&mut commands, &canvas.colour, Some(to), depth, picture.colour);
             pass.set_bind_group(0, &self.bound, &[]);
             self.ground(&mut pass, &picture.ground, &mut tile, &mut photo);
             if let Some((triangles, count)) = self.triangles.as_ref().filter(|_| deep) {
@@ -619,11 +641,23 @@ impl Gpu {
                     pass.draw_indexed(0..*count, 0, 0..1);
                 }
             }
-            if quads > 0 {
-                pass.set_pipeline(&self.pipelines[&(Pipe::Sign, deep)]);
-                pass.set_vertex_buffer(0, self.quads.slice(..));
-                pass.draw(0..4, 0..quads as u32);
+            let signs = |pass: &mut wgpu::RenderPass, which: Range<usize>| {
+                if !which.is_empty() {
+                    pass.set_pipeline(&self.pipelines[&(Pipe::Sign, deep)]);
+                    pass.set_bind_group(0, &self.bound, &[]);
+                    pass.set_vertex_buffer(0, self.quads.slice(..));
+                    pass.draw(0..4, which.start as u32..which.end as u32);
+                }
+            };
+            let solids = picture.solids.filter(|_| deep);
+            if let Some(draw) = solids {
+                draw(&mut self.stage.pass(&mut pass, How::Colour));
             }
+            signs(&mut pass, 0..below);
+            if let Some(draw) = solids.filter(|_| below > 0) {
+                draw(&mut self.stage.pass(&mut pass, How::Through));
+            }
+            signs(&mut pass, below..quads);
         }
         self.queue.submit([commands.finish()]);
     }
@@ -662,10 +696,11 @@ impl Gpu {
     }
 }
 
-fn begin<'a>(
+/// - `on`: where it is drawn. `to`: what is made of its samples, if there is more than one a pixel
+pub fn start<'a>(
     commands: &'a mut wgpu::CommandEncoder,
-    samples: &wgpu::TextureView,
-    to: &wgpu::TextureView,
+    on: &wgpu::TextureView,
+    to: Option<&wgpu::TextureView>,
     depth: Option<&wgpu::TextureView>,
     colour: [f32; 4],
 ) -> wgpu::RenderPass<'a> {
@@ -673,13 +708,13 @@ fn begin<'a>(
     commands.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("map"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: samples,
+            view: on,
             depth_slice: None,
-            resolve_target: Some(to),
+            resolve_target: to,
             ops: wgpu::Operations {
                 load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
                 // (only the picture made of it is kept: a phone's chip need not write the samples to memory)
-                store: wgpu::StoreOp::Discard,
+                store: if to.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store },
             },
         })],
         depth_stencil_attachment: depth.map(|view| wgpu::RenderPassDepthStencilAttachment {
@@ -743,6 +778,25 @@ pub(crate) mod tests {
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         let (device, queue) = pollster::block_on(adapter.request_device(&wanted(&adapter))).ok()?;
         Some(Gpu::new(device, queue, wgpu::TextureFormat::Rgba8Unorm))
+    }
+
+    /// The pixels of a picture whose rows are whole 256 bytes.
+    pub fn read(gpu: &Gpu, from: &wgpu::Texture) -> Vec<u8> {
+        let (row, size) = (from.width() * 4, from.size());
+        let to = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(row * size.height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None };
+        let mut work = gpu.device.create_command_encoder(&Default::default());
+        work.copy_texture_to_buffer(from.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &to, layout }, size);
+        gpu.queue.submit([work.finish()]);
+        to.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        gpu.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
+        let pixels = to.slice(..).get_mapped_range().unwrap().to_vec();
+        pixels
     }
 
     #[test]

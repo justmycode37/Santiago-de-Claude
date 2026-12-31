@@ -33,17 +33,21 @@ impl Frame {
     }
     /// The same, exact far from the place too, in metres at the equator.
     pub fn mercator(&self, [x, y, z]: Point) -> Point {
-        let b = A * (1. - F);
-        let p = (x * x + y * y).sqrt();
-        let (s, c) = (z * A).atan2(p * b).sin_cos();
-        let lat = (z + (A * A - b * b) / (b * b) * b * s * s * s).atan2(p - E2 * A * c * c * c);
-        let h = p / lat.cos() - A / (1. - E2 * lat.sin().powi(2)).sqrt();
+        let [lon, lat] = angles([x, y, z]);
+        let h = x.hypot(y) / lat.cos() - A / (1. - E2 * lat.sin().powi(2)).sqrt();
         [
-            ((y.atan2(x).to_degrees() + 180.) / 360. - self.world[0]) * CIRCUMFERENCE,
+            ((lon.to_degrees() + 180.) / 360. - self.world[0]) * CIRCUMFERENCE,
             (self.world[1] - mercator_y(lat)) * CIRCUMFERENCE,
             h,
         ]
     }
+}
+/// The longitude and latitude of a place, radians.
+pub fn angles([x, y, z]: Point) -> [f64; 2] {
+    let b = A * (1. - F);
+    let p = x.hypot(y);
+    let (s, c) = (z * A).atan2(p * b).sin_cos();
+    [y.atan2(x), (z + (A * A - b * b) / b * s * s * s).atan2(p - E2 * A * c * c * c)]
 }
 pub fn mercator_y(lat: f64) -> f64 {
     let phi = lat.clamp(-85.05112878_f64.to_radians(), 85.05112878_f64.to_radians());

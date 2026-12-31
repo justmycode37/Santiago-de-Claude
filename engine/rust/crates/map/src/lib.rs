@@ -9,6 +9,7 @@ mod flight;
 mod gpu;
 #[cfg(not(target_arch = "wasm32"))]
 mod host;
+mod houses;
 mod land;
 pub mod layers;
 mod letters;
@@ -27,6 +28,7 @@ pub mod transit;
 pub mod vehicles;
 #[cfg(target_arch = "wasm32")]
 mod web;
+mod world;
 
 use kante_tile as tile;
 
@@ -41,3 +43,4 @@ pub use rule::Unknown;
 pub use screen::Screen;
 pub use style::Style;
 pub use touch::{Event, Hand, Lead, Tilt, Touch};
+pub use world::{Kind, Pass, Program, Solid, Stage, World};

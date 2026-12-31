@@ -1,30 +1,31 @@
-// What all shaders of things that stand on the map share: the light, where a thing stands, and how far away it goes over
-// into the ground (src/world.rs).
+// What all shaders of things that stand on the land share: the light, where a thing stands, and how it goes over into the
+// ground far away (src/world.rs).
 module world;
 
 public struct Light
 {
-    /// Which way the sun is, and how much darker what it does not reach is.
+    /// Which way the sun is, and how much darker a side is that it does not reach.
     public float4 sun;
-    /// Colours of walls and roofs, and how much darker a wall is at its foot.
+    /// The colour of walls, and how much darker they are at their foot.
     public float4 wall;
-    /// With how much of it a thing covers what is behind it.
+    /// The colour of roofs, and how much of a thing covers what is behind it.
     public float4 roof;
     /// The bare ground, and how much of it there is in what is furthest away.
     public float4 ground;
 };
 
-/// Metres east, north and up round a place of its own.
+/// Metres east and north of a place, and above the sea.
 public struct Place
 {
     public float4x4 clip;
     public float3 eye;
-    /// How much of its height it has: things grow out of the flat map.
+    /// How much of its height a thing has: it grows out of the flat map.
     public float lift;
-    /// The middle of the map, and how far from there things are drawn.
+    /// The middle of the map, and how far from there things stand.
     public float2 middle;
     public float reach;
-    public float pad;
+    /// Points from the eye to the nearest there can be.
+    public float nearest;
 };
 
 [[vk::binding(0, 0)]] public ConstantBuffer<Light> light;
@@ -36,7 +37,7 @@ public struct Pixel
     [[vk::location(0)]] public float3 at;
     /// Metres over the ground it stands on.
     [[vk::location(1)]] public float height;
-    /// Points from the eye along the way it looks.
+    /// Points from the eye, along the way it looks.
     [[vk::location(2)]] public float far;
 };
 
@@ -72,16 +73,16 @@ public float3 clay(Pixel p)
     return lerp(light.wall.rgb, light.roof.rgb, roof) * (1 - light.sun.w * (1 - lit)) * (1 - foot);
 }
 
-/// The last of what is drawn goes over into the ground.
+/// The last of what stands goes over into the ground.
 public float4 hazed(Pixel p, float3 colour)
 {
     float haze = light.ground.w * smoothstep(0.5, 1.0, length(p.at.xy - place.middle) / place.reach);
     return float4(lerp(colour, light.ground.rgb, haze), 1) * light.roof.w;
 }
 
-/// How far away it is, in three colours: the nearest there can be as a share of it, for what draws over the map without its depth.
-public float4 distance(Pixel p, float nearest)
+/// How far away it is, in three colours: what the nearest is of it, 0…1.
+public float4 distance(Pixel p)
 {
-    uint n = uint(saturate(nearest / p.far) * 16777215.0);
+    uint n = uint(saturate(place.nearest / p.far) * 16777215.0);
     return float4(float3(uint3(n >> 16, n >> 8, n) & 255u) / 255.0, 1);
 }

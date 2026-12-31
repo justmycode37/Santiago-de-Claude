@@ -1,7 +1,7 @@
 //! The shape of the land under the tilted map: heights from open elevation tiles, the meshes the ground is laid over, and
 //! how high a place is for whatever stands on it (`Eye`). Flat, the map has none of it.
 use crate::camera::{lon_lat, Camera, TileId};
-use glam::{DMat4, DVec2, DVec3};
+use glam::{DMat4, DVec2, DVec3, DVec4};
 use rustc_hash::FxHashMap;
 
 /// Mapterhorn's tiles: in Switzerland swisstopo's swissALTI3D. Terrarium: metres in red, green and blue.
@@ -99,6 +99,12 @@ impl Heights {
     }
 }
 
+/// The elevation tile a place is in.
+fn deepest(p: DVec2) -> TileId {
+    let side = f64::from(DEEPEST).exp2();
+    TileId { z: DEEPEST, x: (p.x * side).max(0.) as u32, y: (p.y * side).max(0.) as u32 }
+}
+
 #[derive(Default)]
 pub struct Land {
     /// `None`: there is none, and there will be none.
@@ -124,9 +130,7 @@ impl Land {
     }
     /// Metres above the sea; `None`: not known yet.
     pub fn height(&self, p: DVec2) -> Option<f64> {
-        let side = f64::from(DEEPEST).exp2();
-        let t = TileId { z: DEEPEST, x: (p.x * side).max(0.) as u32, y: (p.y * side).max(0.) as u32 };
-        let (t, h) = self.tile(t)?;
+        let (t, h) = self.tile(deepest(p))?;
         let (low, side) = t.square();
         Some(h.at((p - low) / side))
     }
@@ -203,7 +207,8 @@ impl<'a> Eye<'a> {
         // (a tenth of its own height over the ground)
         below.map_or(0., |g| (g - plane - 0.9 * eye.z / self.metre).max(0.))
     }
-    fn round(&self, p: DVec2) -> DVec3 {
+    /// Points of the world round the middle.
+    pub fn round(&self, p: DVec2) -> DVec3 {
         ((p - self.camera.middle) * self.camera.world()).extend(self.height(p) * self.metre)
     }
     /// Points of the screen, and how far away it is (1: as the middle). `None`: behind the eye.
@@ -266,6 +271,47 @@ impl<'a> Eye<'a> {
             t *= 1.35;
         }
         false
+    }
+
+    /// From metres east and north of a place, and above the sea, to points of the world round the middle (`Camera::clip`).
+    pub fn metres(&self, place: DVec2) -> DMat4 {
+        let c = self.camera;
+        let flat = c.world() / (ROUND * lon_lat(place)[1].to_radians().cos());
+        let down = self.land.map_or(0., |l| l.elevation) * self.metre;
+        DMat4::from_translation(((place - c.middle) * c.world()).extend(-down))
+            * DMat4::from_scale(DVec3::new(flat, -flat, self.metre))
+    }
+    /// The same to the clip space.
+    pub fn clip(&self, place: DVec2) -> DMat4 {
+        self.clip * self.metres(place)
+    }
+    /// Whether any of a box can be seen, a hill or not: from `low` to `high`, metres round `place` and above the sea.
+    pub fn sees(&self, place: DVec2, ends: [DVec3; 2]) -> bool {
+        let to = self.clip(place);
+        let corners: [DVec4; 8] =
+            std::array::from_fn(|i| to * DVec4::new(ends[i & 1].x, ends[i >> 1 & 1].y, ends[i >> 2].z, 1.));
+        // (all of it on the far side of one edge of the picture)
+        !(corners.iter().all(|c| c.x < -c.w)
+            || corners.iter().all(|c| c.x > c.w)
+            || corners.iter().all(|c| c.y < -c.w)
+            || corners.iter().all(|c| c.y > c.w)
+            || corners.iter().all(|c| c.z < 0.))
+    }
+    /// The line of sight through a point of the screen, points of the world round the middle: from the nearest there can be
+    /// to beyond all that stands on the map.
+    pub fn ray(&self, at: DVec2) -> [DVec3; 2] {
+        let c = self.camera;
+        let at = DVec2::new(at.x / c.size.x * 2. - 1., 1. - at.y / c.size.y * 2.);
+        let back = self.clip.inverse();
+        [0., 0.9999].map(|depth| back.project_point3(at.extend(depth)))
+    }
+    /// Metres above the sea; `None`: not known yet.
+    pub fn ground(&self, p: DVec2) -> Option<f64> {
+        self.land.and_then(|l| l.height(p))
+    }
+    /// The tile that is from: another one, and what stands there has to stand anew.
+    pub fn under(&self, p: DVec2) -> Option<TileId> {
+        self.land.and_then(|l| Some(l.tile(deepest(p))?.0))
     }
 
     /// The cells of the ground in sight.

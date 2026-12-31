@@ -1188,6 +1188,7 @@ dependencies = [
  "image-webp",
  "js-sys",
  "kante-coach",
+ "kante-house",
  "kante-line",
  "kante-rules",
  "kante-tile",

@@ -9,7 +9,7 @@ use crate::screen::Screen;
 use crate::style::Style;
 use crate::touch::{Event, Hand, Lead, Tilt};
 use glam::DVec2;
-use js_sys::{Array, Object, Reflect, Uint8Array};
+use js_sys::{Array, Function, Object, Reflect, Uint8Array};
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 
@@ -95,8 +95,22 @@ impl WebMap {
 
     /// Goes on to `now` (seconds) and draws. - Returns: whether another frame has to follow though nothing happens.
     /// It throws where the graphics chip is gone: then the page begins again on a new canvas.
-    pub fn frame(&mut self, now: f64) -> Result<bool, JsValue> {
+    /// - `distances`: for what the page draws of its own over the ground. It is called before anything else is drawn, with
+    ///   whether anything stands there; if so, the canvas shows during the call how far away that is: `nearest / distance`
+    ///   in three colours, 0…1. Not called while it is all as it was told last.
+    pub fn frame(&mut self, now: f64, distances: Option<Function>) -> Result<bool, JsValue> {
         let mut moves = self.map.step(now);
+        if let Some(tell) = distances {
+            if let Some(any) = self.map.new_distances(self.screen.size()) {
+                if any {
+                    self.screen.draw(|to, size| {
+                        self.map.draw_distances(to, size);
+                        false
+                    })?;
+                }
+                tell.call1(&JsValue::NULL, &any.into())?;
+            }
+        }
         moves |= self.screen.draw(|to, size| self.map.draw(to, size))?;
         if let Some(upper) = &mut self.upper {
             moves |= upper.draw(|to, size| {

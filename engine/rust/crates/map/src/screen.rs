@@ -108,6 +108,11 @@ impl Screen {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub fn size(&self) -> [u32; 2] {
+        self.size
+    }
+
     fn lay(&mut self) {
         let Some(surface) = &self.surface else { return };
         let most = self.device.limits().max_texture_dimension_2d;

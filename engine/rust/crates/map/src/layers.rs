@@ -4,8 +4,9 @@ use crate::art::Art;
 use crate::land::Eye;
 use crate::letters::{Block, Letters, Setting, EM};
 use crate::names::Quad;
-use crate::Camera;
-use glam::DVec2;
+use crate::world::{Pass, Stage, World};
+use crate::{Camera, TileId, What};
+use glam::{DVec2, DVec3};
 use rustc_hash::FxHashMap;
 
 pub trait Layer: Send {
@@ -19,6 +20,22 @@ pub trait Layer: Send {
     }
     /// A file asked for with `Frame::ask`; nothing: there is none. A layer keeps what it needs, or adds its pictures.
     fn file(&mut self, _address: &str, _file: Option<&[u8]>, _art: &mut Art, _now: f64) {}
+
+    /// What of it stands on the land in this frame (src/world.rs); it comes before anything of the frame is drawn.
+    /// - Returns: whether another frame is needed.
+    fn stand(&mut self, _world: &mut World<'_>) -> bool {
+        false
+    }
+    /// Draws that.
+    fn solid(&self, _pass: &mut Pass<'_, '_>) {}
+    /// What was asked for with `World::make`, ready to be kept; nothing: there is none.
+    fn made(&mut self, _what: What, _id: TileId, _file: Option<&[u8]>, _stage: &Stage) {}
+    /// What of it the line of sight `ray` meets first (`Eye::ray`): how much of the line is before it, and what it is.
+    fn meets(&self, _eye: &Eye<'_>, _ray: [DVec3; 2]) -> Option<(f64, String)> {
+        None
+    }
+    /// The device is short of memory: what the last frame was not drawn from goes.
+    fn trim(&mut self) {}
 }
 
 pub type Layers = Vec<(&'static str, Box<dyn Layer>)>;
@@ -26,6 +43,7 @@ pub type Layers = Vec<(&'static str, Box<dyn Layer>)>;
 /// In the order they are drawn: the last lies over the others and keeps clear of their names.
 pub fn standard() -> Layers {
     vec![
+        ("scenery", Box::<crate::houses::Houses>::default()),
         ("transit", Box::<crate::transit::Transit>::default()),
         ("vehicles", Box::<crate::vehicles::Vehicles>::default()),
         ("follow", Box::<crate::vehicles::Vehicles>::default()),

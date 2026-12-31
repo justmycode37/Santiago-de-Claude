@@ -1,7 +1,7 @@
 // swisstopo's buildings (src/houses.rs).
 import world;
 
-/// How high the ground is under each house of a part; one that is not there now is at `GONE`.
+/// Metres above the sea of the ground under each house of a part; one that is not there now is at `GONE`.
 struct Ground { float4 heights[240]; };
 [[vk::binding(0, 1)]] ConstantBuffer<Ground> ground;
 
@@ -32,5 +32,5 @@ float4 houseFragment(Pixel p) : SV_Target
 [shader("fragment")]
 float4 houseDistance(Pixel p) : SV_Target
 {
-    return distance(p, light.sun.w);
+    return distance(p);
 }

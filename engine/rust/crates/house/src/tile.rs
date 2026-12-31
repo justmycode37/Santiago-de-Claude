@@ -234,6 +234,10 @@ impl File {
         }
         Some(file)
     }
+    /// The longitude and latitude in the middle of what it has, degrees.
+    pub fn middle(&self) -> [f64; 2] {
+        crate::geo::angles(self.centre).map(f64::to_degrees)
+    }
     /// The buildings, in metres from a longitude and latitude.
     pub fn at(self, origin: [f64; 2]) -> Option<Tile> {
         let frame = Frame::new(origin);

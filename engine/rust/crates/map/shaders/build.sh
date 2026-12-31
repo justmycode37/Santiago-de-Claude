@@ -1,8 +1,8 @@
 #!/bin/sh
-# Slang to WGSL, which the crate has in it (src/map.wgsl is checked in, so that a build of the app needs no slangc).
+# Slang to WGSL, which the crate has in it (src/*.wgsl are checked in, so that a build of the app needs no slangc).
 #
-#   shaders/build.sh          writes src/map.wgsl
-#   shaders/build.sh --check  fails if src/map.wgsl is not what the shaders say
+#   shaders/build.sh          writes src/map.wgsl and src/houses.wgsl
+#   shaders/build.sh --check  fails if they are not what the shaders say
 #
 # Needs slangc 2026.21 (SLANGC, or in the PATH, or by nix).
 set -eu
@@ -14,16 +14,24 @@ if [ -z "${SLANGC:-}" ]; then
 fi
 out="$(mktemp -d)"
 trap 'rm -r "$out"' EXIT
-"$SLANGC" map.slang -target wgsl -matrix-layout-column-major -warnings-as-errors all -o "$out/map.wgsl" \
+wgsl() {
+  name="$1"
+  shift
+  "$SLANGC" "$name.slang" -target wgsl -matrix-layout-column-major -warnings-as-errors all -o "$out/$name.wgsl" "$@"
+}
+wgsl map \
   -entry groundVertex -stage vertex -entry groundFragment -stage fragment \
   -entry photoVertex -stage vertex -entry photoFragment -stage fragment \
   -entry landVertex -stage vertex -entry landFragment -stage fragment \
   -entry shadeVertex -stage vertex -entry shadeFragment -stage fragment \
   -entry signVertex -stage vertex -entry signFragment -stage fragment
-if [ "${1:-}" = --check ]; then
-  cmp "$out/map.wgsl" ../src/map.wgsl || {
-    echo "src/map.wgsl is out of date: run shaders/build.sh" >&2; exit 1
-  }
-else
-  cp "$out/map.wgsl" ../src/map.wgsl
-fi
+wgsl houses -entry houseVertex -stage vertex -entry houseFragment -stage fragment -entry houseDistance -stage fragment
+for file in "$out"/*.wgsl; do
+  name="$(basename "$file")"
+  if [ "${1:-}" != --check ]; then
+    cp "$file" "../src/$name"
+  elif ! cmp "$file" "../src/$name"; then
+    echo "src/$name is out of date: run shaders/build.sh" >&2
+    exit 1
+  fi
+done

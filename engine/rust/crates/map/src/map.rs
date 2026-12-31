@@ -12,6 +12,7 @@ use crate::sprite::Sprite;
 use crate::style::Style;
 use crate::tile::EXTENT;
 use crate::touch::Touch;
+use crate::world::{self, Pass, World};
 use glam::{DMat4, DVec2, DVec3};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 use std::hash::{Hash, Hasher};
@@ -48,6 +49,14 @@ enum Need {
     Letters(Range),
     /// A file of the app's, for its layers.
     File(String),
+    /// The same of one that is made ready first.
+    Made(What, TileId, String),
+}
+impl Need {
+    /// It is the same in every style.
+    fn is_of_layers(&self) -> bool {
+        matches!(self, Self::File(_) | Self::Made(..))
+    }
 }
 
 pub(crate) enum Slot {
@@ -150,7 +159,7 @@ pub struct Map {
     next: u32,
     jobs: Vec<Job>,
     built: Vec<(TileId, Built)>,
-    gpu: Gpu,
+    pub(crate) gpu: Gpu,
     /// A second surface, over what the host draws on the ground: the signs are on it.
     upper: Option<Gpu>,
     /// What the ground was drawn from last, and whether that was something else than in the frame before.
@@ -272,8 +281,19 @@ impl Map {
         let layer = crate::layers::find(&mut self.layers, channel)?;
         match channel.split_once('.') {
             Some((_, part)) => layer.tell(part),
-            None => layer.hit(at),
+            None => layer.hit(at).or_else(|| self.meets(channel, at)),
         }
+    }
+    /// What of a layer stands under a point of the screen, before all land.
+    fn meets(&self, channel: &str, at: DVec2) -> Option<String> {
+        let (_, layer) = self.layers.iter().find(|(name, _)| *name == channel)?;
+        let eye = self.eye();
+        let ray = eye.ray(at);
+        let (far, what) = layer.meets(&eye, ray)?;
+        let line = ray[1] - ray[0];
+        let ground = eye.place(at).map(|p| (eye.round(p) - ray[0]).dot(line) / line.length_squared());
+        // (a house in a slope begins a little under it)
+        ground.is_none_or(|g| far < g * 1.02).then_some(what)
     }
 
     pub fn set_style(&mut self, style: &str) -> Result<(), Unknown> {
@@ -283,7 +303,7 @@ impl Map {
     pub(crate) fn dress(&mut self, style: Arc<Style>) {
         self.style = style;
         self.stamp += 1;
-        let of_style = |(id, need): (&u32, &Need)| (!matches!(need, Need::File(_))).then_some(*id);
+        let of_style = |(id, need): (&u32, &Need)| (!need.is_of_layers()).then_some(*id);
         let gone: Vec<u32> = self.needs.iter().filter_map(of_style).collect();
         gone.into_iter().for_each(|id| self.drop_need(id));
         self.tiles.clear();
@@ -291,13 +311,13 @@ impl Map {
         self.photos.clear();
         self.laid.clear();
         // (the land is the same in every style)
-        self.decoding.clear();
+        self.decoding.retain(|(what, _)| *what == What::Houses);
         self.aerial.clear();
         self.looks.clear();
         self.look_list.clear();
         self.written = None;
-        self.jobs.clear();
-        self.built.clear();
+        self.jobs.retain(|j| j.what == What::Houses);
+        self.built.retain(|(_, b)| b.is_of_layers());
         self.sprite_files = [None, None];
         self.sprite = Sprite::default();
         self.names.forget();
@@ -370,7 +390,7 @@ impl Map {
 
     fn need(&mut self, need: Need) {
         let failed = self.failed.get(&need).map(|f| f.0);
-        self.held_up |= failed.is_some() && !matches!(need, Need::File(_));
+        self.held_up |= failed.is_some() && !need.is_of_layers();
         if self.waiting.contains(&need) {
             return;
         }
@@ -404,7 +424,7 @@ impl Map {
                     .replace("{fontstack}", &font.replace(' ', "%20"))
                     .replace("{range}", &format!("{from}-{}", from + 255))
             }
-            Need::File(address) => address.clone(),
+            Need::File(address) | Need::Made(_, _, address) => address.clone(),
         };
         self.next += 1;
         self.needs.insert(self.next, need.clone());
@@ -446,6 +466,8 @@ impl Map {
             }
             Need::Photo(id) => self.decode(What::Photo, id, file),
             Need::Land(id) => self.decode(What::Land, id, file),
+            Need::Made(what, id, _) if file.is_none() => self.made(what, id, None),
+            Need::Made(what, id, _) => self.decode(what, id, file),
             Need::Tile(t, source) => {
                 let Some(Slot::Loading(files)) = self.tiles.get_mut(&t) else { return };
                 files[source] = Some(file);
@@ -493,9 +515,18 @@ impl Map {
         self.jobs.push(Job { style: self.style.clone(), stamp: self.stamp, id, files: vec![file], what });
     }
 
-    /// The next tile to build, the nearest to the middle first.
+    fn made(&mut self, what: What, id: TileId, file: Option<&[u8]>) {
+        for (_, layer) in &mut self.layers {
+            layer.made(what, id, file, &self.gpu.stage);
+        }
+    }
+
+    /// The next tile to build, the nearest to the middle first; what stands on them comes after them.
     pub fn job(&mut self) -> Option<Job> {
         let far = |j: &Job| {
+            if j.what == What::Houses {
+                return f64::MAX;
+            }
             let (low, side) = j.id.square();
             (low + side / 2. - self.camera.middle).length_squared()
         };
@@ -504,7 +535,7 @@ impl Map {
     }
 
     pub fn built(&mut self, stamp: u32, id: TileId, built: Built) {
-        if stamp == self.stamp
+        if (stamp == self.stamp || built.is_of_layers())
             && (if let Some((what, _)) = &built.raw {
                 self.decoding.contains(&(*what, id))
             } else {
@@ -519,7 +550,9 @@ impl Map {
     fn take_in(&mut self, id: TileId, mut built: Built) {
         if let Some((what, bytes)) = built.raw {
             self.decoding.remove(&(what, id));
-            if what == What::Land {
+            if what == What::Houses {
+                self.made(what, id, Some(&bytes).filter(|b| !b.is_empty()).map(|b| &b[..]));
+            } else if what == What::Land {
                 let heights = land::parts(&bytes)
                     .map(|(metres, slopes)| Heights::new(metres, self.gpu.slopes(slopes), self.frame));
                 self.land.tiles.insert(id, heights);
@@ -619,7 +652,54 @@ impl Map {
         if self.sprite_files[1].is_none() {
             self.need(Need::SpriteImage);
         }
+        moves | self.stand()
+    }
+
+    /// Finds out what stands on the land in this frame.
+    fn stand(&mut self) -> bool {
+        let (mut files, mut makes) = (vec![], vec![]);
+        let camera = self.camera;
+        let eye = Eye::new(&camera, (self.has_land && camera.pitch > 0.).then_some(&self.land));
+        self.gpu.stage.begin();
+        let mut world = World {
+            eye,
+            now: self.now,
+            calm: self.touch.is_calm(),
+            quiet: self.scene.quiet,
+            rise: world::rise(&eye),
+            stage: &mut self.gpu.stage,
+            files: &mut files,
+            makes: &mut makes,
+        };
+        let mut moves = false;
+        for (_, layer) in &mut self.layers {
+            moves |= layer.stand(&mut world);
+        }
+        self.gpu.stage.light(self.style.ground[1] < 0.5, self.style.photos.is_some());
+        let wanted: FxHashSet<_> = makes.iter().map(|(what, id, _)| (*what, *id)).collect();
+        let is_gone = |n: &Need| matches!(n, Need::Made(what, id, _) if !wanted.contains(&(*what, *id)));
+        let gone: Vec<u32> = self.needs.iter().filter(|(_, n)| is_gone(n)).map(|(id, _)| *id).collect();
+        gone.into_iter().for_each(|id| self.drop_need(id));
+        files.into_iter().for_each(|f| self.need(Need::File(f)));
+        for (what, id, address) in makes {
+            if !self.decoding.contains(&(what, id)) {
+                self.need(Need::Made(what, id, address));
+            }
+        }
         moves
+    }
+
+    /// How far away what stands on the land is, for what a page still draws of its own over it: the nearest there can be as
+    /// a share of it, in three colours. It comes before `draw`. - Returns: whether `to` is drawn on, and then whether there
+    /// is anything; `None`: it is all as it was told last.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub fn new_distances(&mut self, pixels: [u32; 2]) -> Option<bool> {
+        self.gpu.stage.news(pixels)
+    }
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub fn draw_distances(&mut self, to: &wgpu::TextureView, pixels: [u32; 2]) {
+        let layers = &self.layers;
+        self.gpu.stage.distances(to, pixels, |pass| layers.iter().for_each(|(_, l)| l.solid(pass)));
     }
 
     /// Keeps the camera's plane at the ground under its middle. - Returns: whether it is still on its way there.
@@ -695,6 +775,8 @@ impl Map {
         }
         let quiet = self.scene.quiet;
         self.signs_changed |= self.scene.taken != self.reserved || quiet != was_quiet;
+        // (what stands on the land was found before that was known)
+        moves |= quiet != was_quiet;
         files.into_iter().for_each(|f| self.need(Need::File(f)));
         for gpu in [Some(&mut self.gpu), self.upper.as_mut()].into_iter().flatten() {
             gpu.art(&self.art.fresh);
@@ -754,17 +836,15 @@ impl Map {
 
         let shade = Shade::of(self.style.ground[1] < 0.5);
         let has_upper = self.upper.is_some();
-        let mut quads: Vec<&[Quad]> = vec![];
-        if !has_upper || !is_hidden {
-            quads.push(&self.scene.below);
-        }
-        if !has_upper {
-            quads.extend([&self.quads[..], &self.scene.quads, &self.scene.top]);
-        }
+        let quads = if has_upper { vec![] } else { vec![&self.quads[..], &self.scene.quads, &self.scene.top] };
+        let layers = &self.layers;
+        let solids = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.solid(pass));
         let mut picture = Picture {
             colour: self.style.ground,
             frame: Frame { shade: shade.colours, relief: shade.at(camera.zoom), ..self.sizes() },
+            below: if has_upper && is_hidden { &[] } else { &self.scene.below },
             quads,
+            solids: (!is_hidden && !self.gpu.stage.is_empty()).then_some(&solids),
             ..Default::default()
         };
         let (world, zoom) = (camera.world(), camera.zoom as f32);
@@ -834,8 +914,8 @@ impl Map {
         let Some(gpu) = &mut self.upper else { return };
         // (what lies on the ground is seen on the host's ground too)
         let below = if self.hides[0] { &self.scene.below[..] } else { &[] };
-        let quads = vec![below, &self.quads[..], &self.scene.quads, &self.scene.top];
-        gpu.draw(to, pixels, &Picture { frame, quads, ..Default::default() });
+        let quads = vec![&self.quads[..], &self.scene.quads, &self.scene.top];
+        gpu.draw(to, pixels, &Picture { frame, below, quads, ..Default::default() });
     }
 
     fn sizes(&self) -> Frame {
@@ -985,6 +1065,7 @@ impl Map {
         // (heights are farther than their cell where the nearer ones are not there yet)
         let under: FxHashSet<_> = self.cells.iter().filter_map(|c| self.land.under(*c)).map(|(t, _)| t).collect();
         self.land.tiles.retain(|t, h| h.is_none() || under.contains(t));
+        self.layers.iter_mut().for_each(|(_, l)| l.trim());
         self.gpu.trim();
         if let Some(upper) = &mut self.upper {
             upper.trim();
