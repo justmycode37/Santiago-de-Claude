@@ -47,22 +47,28 @@ internal class RideChanges {
                 alerts.any { it.kind != LiveWire.Kind.PLATFORM } -> "This stop or journey is no longer available."
                 else -> "Platform changed"
             }
-        val text = alerts.joinToString("\n") { alert ->
-            val ride = rides[alert.ride].first()
-            val quay = ride.leg.from.quay
-            val instruction =
-                when (alert.kind) {
-                    LiveWire.Kind.CANCELLED -> tr("A ride is cancelled")
-                    LiveWire.Kind.PLATFORM -> {
-                        val at = quay.toBuilder().setLabel(alert.platform.orEmpty()).build()
-                        "${FollowText.quay(at, tr)} (${tr("was")} ${alert.was})"
+        val text =
+            alerts.joinToString("\n") { alert ->
+                val ride = rides[alert.ride].first()
+                val quay = ride.leg.from.quay
+                val instruction =
+                    when (alert.kind) {
+                        LiveWire.Kind.CANCELLED -> tr("A ride is cancelled")
+                        LiveWire.Kind.PLATFORM -> {
+                            val at = quay.toBuilder().setLabel(alert.platform.orEmpty()).build()
+                            "${FollowText.quay(at, tr)} (${tr("was")} ${alert.was})"
+                        }
+                        else -> tr("This stop or journey is no longer available.")
                     }
-                    else -> tr("This stop or journey is no longer available.")
-                }
-            listOf(FollowText.line(ride.leg), ride.t0?.let(FollowText::clock).orEmpty(), quay.stationName, instruction)
-                .filter { it.isNotBlank() }
-                .joinToString(" · ")
-        }
+                listOf(
+                        FollowText.line(ride.leg),
+                        ride.t0?.let(FollowText::clock).orEmpty(),
+                        quay.stationName,
+                        instruction,
+                    )
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+            }
         return RideNews(tr(title), text, alerts.maxOf { it.until }.toLong(), revision)
     }
 

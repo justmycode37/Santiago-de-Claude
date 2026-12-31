@@ -358,6 +358,7 @@ interface FollowResult {
   riding: number[];
   early: number | null;
   gone: number | null;
+  passed: number | null;
   effects: {
     seenFrom: number | null;
     reached: [number, number][];
@@ -367,7 +368,7 @@ interface FollowResult {
   view: View;
 }
 /** What is known of the rides whatever the clock says. */
-type Known = { arrived: boolean; riding: number[]; early: number | null; gone: number | null };
+type Known = { arrived: boolean; riding: number[]; early: number | null; gone: number | null; passed: number | null };
 interface Session {
   state?: string;
   known: Known;
@@ -390,12 +391,14 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
       ? { point: latLon(userLngLat), acc: userAccuracy, raw: reading(raw) }
       : null;
   const off = journey.steps.findIndex((st) => st.type === 'ride' && st.s === tracking.gotOff);
-  const key = OWN.status?.id;
-  const on = key
-    ? journey.steps.findIndex(
-        (st) => st.type === 'ride' && st.s.legs.some((leg) => `${leg.tripId}|${leg.serviceDate}` === key),
-      )
-    : -1;
+  const key = OWN.status?.id,
+    early = OWN.status?.gotOffEarly;
+  const rideOf = (id: string) =>
+    journey.steps.findIndex(
+      (st) => st.type === 'ride' && st.s.legs.some((leg) => `${leg.tripId}|${leg.serviceDate}` === id),
+    );
+  const on = key ? rideOf(key) : -1,
+    earlyOff = early ? rideOf(early.id) : -1;
   return ofTrip('follow', {
     now,
     version: tracking.geoVersion,
@@ -416,6 +419,8 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
       detected: !!key,
       carriedOn: on >= 0 && OWN.status?.isAboard ? on : null,
       underWay: on >= 0 && OWN.status?.isUnderWay ? on : null,
+      early: earlyOff >= 0 ? earlyOff : null,
+      earlyAt: early ? early.t * 1000 : null,
     },
     anchor:
       tracking.track && tracking.track !== last?.track && tracking.track.v === tracking.geoVersion
@@ -482,8 +487,8 @@ function trackOnce() {
     const { snap, version, missed, ...base } = track;
     tracking.track = { ...base, ...snap, v: version, missed: rideAt(missed) };
   } else tracking.track = null;
-  const { permanent: arrived, riding, early, gone } = result;
-  sessions.set(journey.steps, { view, state, track: tracking.track, known: { arrived, riding, early, gone } });
+  const { permanent: arrived, riding, early, gone, passed } = result;
+  sessions.set(journey.steps, { view, state, track: tracking.track, known: { arrived, riding, early, gone, passed } });
   if (result.permanent) tracking.arrivedAt = journey.steps;
   for (const i of result.rolling) rolling.add((journey.steps[i] as JourneyRideStep).s);
   for (const i of result.riding) ridden.add((journey.steps[i] as JourneyRideStep).s);
@@ -515,7 +520,12 @@ export interface Aboard {
 export function aboardNow(now = nowMs(), continuing = false): Aboard | null {
   const view = trackingView(now),
     x = view?.onward.aboard;
-  if (!x || (continuing && view.onward.start !== 'vehicle') || (!view.gps && !document.body.classList.contains('following'))) return null;
+  if (
+    !x ||
+    (continuing && view.onward.start !== 'vehicle') ||
+    (!view.gps && !document.body.classList.contains('following'))
+  )
+    return null;
   const st = journey.steps[x.step] as JourneyRideStep;
   return { leg: st.s.legs[x.leg], last: st.s.stops[st.stopIdx[x.stop]], lastSeq: x.lastSeq, nextSeq: x.nextSeq };
 }

@@ -391,7 +391,8 @@ class NearbyTripsTest {
     @Test
     fun aTripIsHandedOverWhole() {
         val r = FastBus.ride("trip-22", T)
-        val bare = r.intermediateList[0].toBuilder().setSkipped(true).setQuay(r.from.quay.toBuilder().clearPos()).build()
+        val bare =
+            r.intermediateList[0].toBuilder().setSkipped(true).setQuay(r.from.quay.toBuilder().clearPos()).build()
         val trip = FastBus.trip(r).toBuilder().setCalls(1, bare).setCancelled(true).build()
         val c = NearbyTrips.candidateOf(trip)
         assertEquals("trip-22|2027-01-15", c.getString("key"))

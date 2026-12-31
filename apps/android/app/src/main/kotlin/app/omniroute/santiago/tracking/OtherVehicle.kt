@@ -71,20 +71,21 @@ internal object NearbyTrips {
     }
 
     /**
-     * A trip of the engine (GetTrip) as the ride rules take it. Where its way and its stops are, and whether anybody can
-     * be placed on it at all, is worked out there.
+     * A trip of the engine (GetTrip) as the ride rules take it. Where its way and its stops are, and whether anybody
+     * can be placed on it at all, is worked out there.
      */
     fun candidateOf(trip: Trip): JSONObject {
         fun time(has: Boolean, at: Int) = if (has) Integer.toUnsignedLong(at) else null
-        val calls = trip.callsList.map { c ->
-            JSONObject()
-                .put("seq", c.seq)
-                .put("arr", time(c.hasArr(), c.arr))
-                .put("dep", time(c.hasDep(), c.dep))
-                .put("skipped", c.skipped)
-                .put("station", c.quay.stationId)
-                .put("ll", if (c.quay.hasPos()) RideDetect.point(c.quay.pos.ll()) else null)
-        }
+        val calls =
+            trip.callsList.map { c ->
+                JSONObject()
+                    .put("seq", c.seq)
+                    .put("arr", time(c.hasArr(), c.arr))
+                    .put("dep", time(c.hasDep(), c.dep))
+                    .put("skipped", c.skipped)
+                    .put("station", c.quay.stationId)
+                    .put("ll", if (c.quay.hasPos()) RideDetect.point(c.quay.pos.ll()) else null)
+            }
         return JSONObject()
             .put("key", tripKey(trip.tripId, trip.serviceDate))
             .put("live", isLive(if (trip.hasLiveInfo()) trip.liveInfo else null, trip.live))
@@ -232,8 +233,7 @@ internal class OtherVehicleDetector {
         val out = send(e, now, fixes, cands, nearOk && crowded) ?: return Check()
         val d = out.optJSONObject("decision")?.let { RideDetect.decision(it) }
         val proposal =
-            if (d is RideDetect.Decision.Ride && !out.isNull("plan")) Proposal(out.getLong("plan"), d.match)
-            else null
+            if (d is RideDetect.Decision.Ride && !out.isNull("plan")) Proposal(out.getLong("plan"), d.match) else null
         val look =
             out.optJSONObject("look")?.let {
                 val p = it.getJSONArray("center")

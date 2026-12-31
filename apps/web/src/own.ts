@@ -81,6 +81,8 @@ export interface OwnStatus {
   isAboard: boolean;
   out: string | null;
   gotOff: GotOff | null;
+  /** They got off it at a stop before theirs, on the engine's clock (s). */
+  gotOffEarly: { id: string; t: number } | null;
 }
 export interface OwnShown {
   id: string;
