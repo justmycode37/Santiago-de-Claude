@@ -985,7 +985,12 @@ final class MapHost: NSObject {
         liesAgain = true
         guard along != nil else { world?.goAlong(with: .none); settleSoon(); return }
         along = nil
-        guard var d = dolly, !isHeld else { stopDolly(); return }
+        guard var d = dolly, !isHeld else {
+            stopDolly()
+            // (let go before it went on from where fingers had left it: no frame of it is to come that would say so)
+            if !isHeld { world?.goAlong(with: .none); settleSoon() }
+            return
+        }
         d.halt()
         dolly = d
     }
