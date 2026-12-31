@@ -189,8 +189,8 @@ class OtherVehicleDetectorTest {
             det.check(FastBus.fixes(dep, 10, to), planned, listOf(cand), true, false, now(dep + to + 1)).proposal
         assertNull(again(100))
         det.routingChanged()
-        again(105)
-        assertNotNull("other settings may find one", again(120))
+        assertNotNull("other settings may find one", again(105))
+        assertNull("asked for once", again(120))
     }
 
     @Test
@@ -435,11 +435,22 @@ class NearbyTripsTest {
     fun aTripNobodyCanBePlacedOnLeavesItOpen() {
         val dep = T
         val planned = FastBus.planned(FastBus.ride("trip-10", dep + 300))
-        val off = FastBus.trip(FastBus.ride("trip-22", dep)).toBuilder().setCancelled(true).build()
-        val near = listOf(NearbyTrips.candidateOf(off))
-        val seen = FastBus.fixes(dep, 10, 60)
-        val c = OtherVehicleDetector().check(seen, planned, near, true, false, (dep + 61) * 1000)
-        assertTrue(c.decision is RideDetect.Decision.Unsure)
+        val trip = FastBus.trip(FastBus.ride("trip-22", dep))
+        fun decided(near: Trip) =
+            OtherVehicleDetector()
+                .check(
+                    FastBus.fixes(dep, 10, 60),
+                    planned,
+                    listOf(NearbyTrips.candidateOf(near)),
+                    true,
+                    false,
+                    (dep + 61) * 1000,
+                )
+                .decision
+        val lone = trip.toBuilder().clearCalls().addCalls(trip.getCalls(0)).build()
+        assertTrue(decided(lone) is RideDetect.Decision.Unsure)
+        val off = trip.toBuilder().setCancelled(true).build()
+        assertTrue("nobody sits in a cancelled one", decided(off) is RideDetect.Decision.None)
     }
 }
 
