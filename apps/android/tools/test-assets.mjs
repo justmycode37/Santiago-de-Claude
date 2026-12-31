@@ -40,6 +40,22 @@ for (const pattern of [
 ])
   assert.ok(fs.globSync(pattern, { cwd: pub }).length, pattern);
 
+const vehicles = path.join(assets, 'vehicles');
+const cars = JSON.parse(fs.readFileSync(path.join(vehicles, 'vehicles.json'), 'utf8')).cars;
+for (const file of new Set(cars.map((car) => car.id.split('/')[0]))) {
+  const model = fs.readFileSync(path.join(vehicles, file + '.svm'));
+  const start = 8 + model.readUInt32LE(4);
+  const tops = new Map(JSON.parse(model.toString('utf8', 8, start)).cars.map((car) => [car.name, car.top]));
+  for (const car of cars.filter((car) => car.id.startsWith(file + '/'))) {
+    const [from, size] = tops.get(car.id.slice(file.length + 1));
+    assert.equal(model.toString('latin1', start + from + 1, start + from + 4), 'PNG', car.id);
+    assert.ok(size > 0 && start + from + size <= model.length, car.id);
+  }
+}
+
+for (const name of ['rails.bin', 'platform-tracks.bin'])
+  assert.ok(fs.statSync(path.join(assets, 'rails', name)).size > 0);
+
 const camera = new URL('../app/src/main/kotlin/app/omniroute/santiago/camera/VisionModels.kt', import.meta.url);
 const models = [...fs.readFileSync(camera, 'utf8').matchAll(/"([^"]+\.onnx)"/g)];
 assert.equal(models.length, 5);

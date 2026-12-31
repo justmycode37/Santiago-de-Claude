@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.opengl.GLSurfaceView
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -30,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,13 +52,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.MapTrail
+import app.omniroute.santiago.map.RailWays
 import app.omniroute.santiago.map.TunnelNetwork
-import app.omniroute.santiago.map.VEHICLE_DIM_MS
-import app.omniroute.santiago.map.VEHICLE_EXPIRE_MS
+import app.omniroute.santiago.map.VehicleBodies
+import app.omniroute.santiago.map.platformIndex
+import app.omniroute.santiago.map.vehicleReceipt
 import app.omniroute.santiago.rendering.Es3FallbackContextFactory
+import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.ui.MapSystemBars
 import app.omniroute.santiago.ui.rememberReducedMotion
 import app.omniroute.santiago.ui.santiagoColors
@@ -73,10 +80,15 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val SWISS_LAT = 46.8182
 private const val SWISS_LON = 8.2275
+/** Between two looks at whether they sit in a vehicle, and where, while it is not seen to move. */
+private const val OWN_LOOK_MS = 250L
+/** ... and for what a moved camera has in view. */
+private const val CAMERA_LOOK_MS = 100L
 private const val TERRAIN_CREDIT = "© swisstopo · © Mapterhorn (swissALTI3D)"
 
 private fun Coord.latLon(): Pair<Double, Double>? {
@@ -195,7 +207,7 @@ internal fun TerrainScreen(
     fun exit() {
         leave?.let { report ->
             val c = latestCamera
-            report(app.omniroute.santiago.kante.coord(frame.lat(c.targetY), frame.lon(c.targetX)), c.zoom, c.bearingDeg)
+            report(coord(frame.lat(c.targetY), frame.lon(c.targetX)), c.zoom, c.bearingDeg)
         }
         onBack()
     }
@@ -255,66 +267,104 @@ internal fun TerrainScreen(
     LaunchedEffect(paths) { scene.paths = paths }
     val window = if (onTrafficBounds != null && error == null && glOk) TerrainFleetRules.area(camera, frame) else null
     LaunchedEffect(window, onTrafficBounds != null) { onTrafficBounds?.invoke(window) }
-    // Repaint even a parked fleet on a lost connection so it dims, then disappears.
-    LaunchedEffect(traffic, window != null) {
-        if (window == null || traffic == null) return@LaunchedEffect
-        delay(VEHICLE_DIM_MS + 100)
-        scene.requestRender()
-        delay(VEHICLE_EXPIRE_MS - VEHICLE_DIM_MS)
-        scene.requestRender()
+    // The shared fleet moves the vehicles, and the one somebody sits in with their phone; what it says goes to the
+    // scene.
+    var ownDot by remember { mutableStateOf<Coord?>(null) }
+    val latestTraffic by rememberUpdatedState(traffic)
+    val latestTunnels by rememberUpdatedState(tunnels)
+    val latestFocus by rememberUpdatedState(focusTripId)
+    val latestReduced by rememberUpdatedState(reducedMotion)
+    val latestUser by rememberUpdatedState(userLocation)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(window != null, lifecycle) {
+        if (window == null) return@LaunchedEffect
+        val app = context.applicationContext
+        val vehicles = TerrainVehicles(Follow.own, TerrainFleetRules.maxVehicles(scene.lowMemory)) { latestUser }
+        val beat = if (scene.lowMemory) 65L else 32L
+        vehicles.start()
+        try {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    RailWays.app.learn(app.assets::open)
+                    withContext(Dispatchers.Default) { VehicleBodies.learn(app.assets::open) }
+                    snapshotFlow { Triple(latestTraffic, TerrainFleetRules.area(latestCamera, frame), latestFocus) }
+                        .collect { (answer, _, focus) ->
+                            answer ?: return@collect
+                            val at = coord(frame.lat(latestCamera.targetY), frame.lon(latestCamera.targetX))
+                            vehicles.take(answer, vehicleReceipt(answer.t), at, focus) { platformIndex(app)?.details }
+                        }
+                }
+                var due = 0L
+                var seen: TerrainCamera? = null
+                while (true) {
+                    val now = SystemClock.elapsedRealtime()
+                    val look = latestCamera
+                    if (vehicles.changed || now >= due || look != seen) {
+                        val wait =
+                            vehicles.step(
+                                TerrainFleetRules.view(look, frame, density, now, latestReduced, latestTunnels),
+                            )
+                        seen = look
+                        due = if (wait < 0) Long.MAX_VALUE else now + wait
+                        scene.bodies = vehicles.bodies
+                        ownDot = vehicles.dot
+                        scene.requestRender()
+                    }
+                    // (the camera, an answer or the phone's vehicle may want one before that)
+                    if (Follow.own.key != null) due = minOf(due, now + OWN_LOOK_MS)
+                    delay((due - now).coerceIn(beat, CAMERA_LOOK_MS))
+                }
+            }
+        } finally {
+            vehicles.stop()
+            scene.bodies = emptyList()
+            ownDot = null
+            scene.requestRender()
+        }
     }
     val sceneSync = remember {
         object {
             var initialized = false
-            var traffic: VehiclesResponse? = null
             var buildings = false
             var buildingsSaver = false
             var camera: TerrainCamera? = null
             var satellite = false
             var national = false
             var dark = false
-            var tunnels: TunnelNetwork? = null
             var focusTripId: String? = null
             var density = 0f
             var view: GLSurfaceView? = null
         }
     }
     SideEffect {
-        val activeTraffic = traffic.takeIf { window != null }
         val saver = dataSaver || onBoard
-        scene.traffic = activeTraffic
         scene.buildings = buildings
         scene.buildingsSaver = saver
         scene.camera = camera
         scene.satellite = sat
         scene.national = national
         scene.dark = dark
-        scene.tunnels = tunnels
         scene.focusTripId = focusTripId
         scene.density = density
         val dirty =
             !sceneSync.initialized ||
-                sceneSync.traffic !== activeTraffic ||
                 sceneSync.buildings != buildings ||
                 sceneSync.buildingsSaver != saver ||
                 sceneSync.camera != camera ||
                 sceneSync.satellite != sat ||
                 sceneSync.national != national ||
                 sceneSync.dark != dark ||
-                sceneSync.tunnels !== tunnels ||
                 sceneSync.focusTripId != focusTripId ||
                 sceneSync.density != density ||
                 sceneSync.view !== view
         if (dirty) {
             sceneSync.initialized = true
-            sceneSync.traffic = activeTraffic
             sceneSync.buildings = buildings
             sceneSync.buildingsSaver = saver
             sceneSync.camera = camera
             sceneSync.satellite = sat
             sceneSync.national = national
             sceneSync.dark = dark
-            sceneSync.tunnels = tunnels
             sceneSync.focusTripId = focusTripId
             sceneSync.density = density
             sceneSync.view = view
@@ -343,7 +393,6 @@ internal fun TerrainScreen(
             last = now
         }
     }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, view) {
         val v = view
         val observer = LifecycleEventObserver { _, event ->
@@ -408,7 +457,7 @@ internal fun TerrainScreen(
     }
 
     fun userTarget(base: TerrainCamera): TerrainCamera? {
-        val (la, lo) = user ?: return null
+        val (la, lo) = ownDot?.latLon() ?: user ?: return null
         return base.withTarget(frame.x(lo), frame.y(la)).let { if (it.zoom < 14.0) it.copy(zoom = 14.0) else it }
     }
 
@@ -555,7 +604,7 @@ internal fun TerrainScreen(
                 onStop = it,
             )
         }
-        Markers(scene, info, density, paths, user)
+        Markers(scene, info, density, paths, ownDot?.latLon() ?: user)
         MapSystemBars()
 
         val readout = rememberTerrainReadoutState(scene, info, camera, paths, user, sat, national)

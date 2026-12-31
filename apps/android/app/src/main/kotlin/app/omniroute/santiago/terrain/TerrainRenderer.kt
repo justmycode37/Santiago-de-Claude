@@ -10,7 +10,6 @@ import android.os.SystemClock
 import android.util.Log
 import app.omniroute.santiago.bridges.BridgeSource
 import app.omniroute.santiago.map.HillLand
-import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.VehicleGlyphCache
 import app.omniroute.santiago.rendering.MsaaFallbackPolicy
 import app.omniroute.santiago.rendering.MsaaFramebuffer
@@ -20,7 +19,6 @@ import java.nio.FloatBuffer
 import java.util.concurrent.atomic.AtomicInteger
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
-import kante.v1.VehiclesResponse
 import kotlin.math.abs
 import kotlin.math.max
 import kotlinx.coroutines.CoroutineScope
@@ -79,11 +77,8 @@ internal class TerrainScene(context: Context, val frame: WorldFrame, lowMemory: 
 
     @Volatile var requestRender: () -> Unit = {}
     @Volatile var requestMotionFrame: () -> Unit = {}
-    @Volatile var traffic: VehiclesResponse? = null
-    /** Optional rail/road tunnel index from the main map for fading underground rail cars and badges. */
-    @Volatile var tunnels: TunnelNetwork? = null
-    /** Optional point tunnel predicate when no [TunnelNetwork] is attached. */
-    @Volatile var underground: ((lon: Double, lat: Double) -> Boolean)? = null
+    /** The vehicles as the shared fleet has them now (TerrainVehicles.kt). */
+    @Volatile var bodies: List<FleetBody> = emptyList()
     /** Optional focused/selected trip ID so its mode+line pill always wins priority in 3D terrain. */
     @Volatile var focusTripId: String? = null
 
@@ -191,9 +186,7 @@ internal class TerrainScene(context: Context, val frame: WorldFrame, lowMemory: 
         closed = true
         requestRender = {}
         requestMotionFrame = {}
-        traffic = null
-        tunnels = null
-        underground = null
+        bodies = emptyList()
         focusTripId = null
         elevation.close()
         imagery.close()
@@ -698,31 +691,22 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
         val drawn = keys.size - plan.holes
 
         if (drawBuildings(cam, zdNear, coverage, view, layer)) pending = true
-        var fleetMoving = false
-        scene.traffic?.let { traffic ->
-            fleetMoving =
-                fleet.draw(
-                    traffic.vehiclesList,
-                    traffic.t,
-                    frame,
-                    cam,
-                    matrix,
-                    height = { lon, lat, _ -> scene.heights.metres(frame.x(lon), frame.y(lat), zdNear) },
-                    nowMs = SystemClock.elapsedRealtime(),
-                    lowMemory = scene.lowMemory,
-                    underground = scene.underground,
-                    decks = scene.bridges.decks,
-                    tunnels = scene.tunnels,
-                    widthPx = width,
-                    heightPx = height,
-                    density = density,
-                    focusTripId = scene.focusTripId,
-                    deferBadges = true,
-                )
-        }
+        fleet.draw(
+            scene.bodies,
+            frame,
+            cam,
+            matrix,
+            height = { lon, lat, _ -> scene.heights.metres(frame.x(lon), frame.y(lat), zdNear) },
+            nowMs = SystemClock.elapsedRealtime(),
+            lowMemory = scene.lowMemory,
+            decks = scene.bridges.decks,
+            widthPx = width,
+            heightPx = height,
+            density = density,
+            focusTripId = scene.focusTripId,
+        )
         drawLines(cam, zdNear, coverage)
-        if (fleet.drawBadges()) fleetMoving = true
-        if (fleetMoving && !pending && !animating) scene.requestMotionFrame()
+        if (fleet.drawBadges() && !pending && !animating) scene.requestMotionFrame()
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         evict()
         if (GLES20.glGetError() == GLES20.GL_OUT_OF_MEMORY) {

@@ -17,7 +17,7 @@ nonisolated extension OwnWay {
         ) }
         let want = (VehicleMotion.onRope(f, w, line) - w.start) / (w.end - w.start) * total
         for _ in 0 ..< 5 {
-            guard let m = bodies.middle(hop, share: f, length: length, before: before, back: 0)?.metres,
+            guard let m = bodies.middle(hop, share: f, length: length, before: before)?.metres,
                   abs(want - m) > 0.05 else { break }
             f = min(1, max(0, f + (want - m) / total * (w.end - w.start)))
         }
@@ -26,10 +26,11 @@ nonisolated extension OwnWay {
 
     /// Where the middle of one is that stands at a stop as it is drawn.
     func stands(at stop: Double, length: Double, bodies: VehicleBodies) -> Double {
-        guard let (hop, f, before) = hop(at: stop), let w = hop.way, let path = w.path,
+        guard let (p, share) = session.piece(at: stop), let w = p.hop.way, let path = w.path,
               case let total = bodies.paths.line(path).lengthKm * 1000, total > 1,
-              let m = bodies.middle(hop, share: f, length: length, before: before, back: 0)?.metres else { return stop }
-        let p = pieces[index(at: stop)], at = p.start + (w.start + m / total * (w.end - w.start)) * p.length
+              let m = bodies.middle(p.hop, share: share, length: length, before: p.before)?.metres
+        else { return stop }
+        let at = p.start + (w.start + m / total * (w.end - w.start)) * p.length
         // (further from it than half its length is a mistake somewhere)
         return abs(at - stop) < length / 2 + 5 ? at : stop
     }

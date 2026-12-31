@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { ll, Mode, type Coord } from '../src/kante-api.ts';
-import { KANTE_LIVE, type KanteShownVehicle, type KanteVehicleHop } from '../src/live.ts';
+import { VehicleFleet, type LayoutVehicle, type Placed } from '../src/live.ts';
 import { distM } from '../src/geo.ts';
 import { decodeRailData, encodeRailTileRaw, partitionRailLines } from '../scripts/rail-tiles.mts';
 import { RailDesk, type RailAnswer, type RailAsk } from '../src/app/rail-desk.ts';
@@ -189,6 +189,20 @@ await testAsync('the platforms fail and come later: asked for with growing gaps,
   eq(times(), 4, 'it is there');
 });
 
+/** Metres from `p` to the line `pts`. */
+const fromLine = (p: LngLat, pts: LngLat[]) => {
+  const kx = 111320 * Math.cos((p[1] * Math.PI) / 180),
+    flat = pts.map(([x, y]) => [(x - p[0]) * kx, (y - p[1]) * 110540]);
+  return Math.min(
+    ...flat.slice(1).map(([x, y], i) => {
+      const [a, b] = flat[i],
+        [dx, dy] = [x - a, y - b],
+        t = Math.min(1, Math.max(0, -(a * dx + b * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(a + t * dx, b + t * dy);
+    }),
+  );
+};
+
 group('Flat, tilted, late, better');
 await testAsync('laid, not laid, laid; and an answer that comes when it is flat changes nothing', async () => {
   const { s, page, wait, laid } = setup();
@@ -228,11 +242,16 @@ await testAsync(
     s.broken.add(`${HERE}.bin`);
     page.look();
     await wait();
-    const shown = new Map<string, KanteShownVehicle<KanteVehicleHop>>();
-    let at = 0;
+    const fleet = new VehicleFleet<LayoutVehicle>();
+    let at = 0,
+      shown = new Map<string, Placed<LayoutVehicle>>();
     const step = () => {
       at += 100;
-      for (const v of s.list) shown.set(v.id, KANTE_LIVE.showVehicle(shown.get(v.id), v, 100 + at / 1000, at));
+      const list = s.list.map(
+          (v): LayoutVehicle => ({ ...v, tripId: v.id, serviceDate: '', line: { mode: Mode.RAIL }, t: 0 }),
+        ),
+        now = 100 + at / 1000;
+      shown = new Map(fleet.frame(list, now, now, { zoom: 14 }).placed.map((P) => [P.v.tripId, P]));
     };
     step();
     const first = s.list.map((v) => v.way?.laid);
@@ -241,24 +260,17 @@ await testAsync(
     step();
     const changed = s.list.filter((v, i) => first[i] && v.way?.laid && v.way.laid.shape !== first[i]!.shape);
     check(changed.length > 0, `${changed.length} of ${long.length} have a better way`);
-    check(
-      changed.every((v) => shown.get(v.id)!.rec.way?.laid === v.way!.laid),
-      'and are drawn on it at once',
-    );
+    const way = new Map(changed.map((v) => [v.id, v.way!.laid!.pts])),
+      off = () => changed.map((v) => fromLine(shown.get(v.id)!.at, way.get(v.id)!));
+    check(Math.max(...off()) < 0.05, 'and are drawn on it at once');
     s.on = false;
     page.look();
     step();
-    check(
-      s.list.every((v) => !shown.get(v.id)!.rec.way?.laid),
-      'flat: as they were sent',
-    );
+    check(Math.max(...off()) > 0.2, 'flat: as they were sent');
     s.on = true;
     page.look();
     step();
-    check(
-      changed.every((v) => shown.get(v.id)!.rec.way?.laid),
-      'tilted: on their tracks again',
-    );
+    check(Math.max(...off()) < 0.05, 'tilted: on their tracks again');
   },
 );
 await testAsync('new tracks that change nothing for a train send nothing back', async () => {

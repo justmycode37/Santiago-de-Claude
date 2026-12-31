@@ -64,6 +64,8 @@ import app.omniroute.santiago.explore.ExploreScreen
 import app.omniroute.santiago.fares.FaresScreen
 import app.omniroute.santiago.hiking.HikingSheet
 import app.omniroute.santiago.intro.Introduction
+import app.omniroute.santiago.journeys.VIA_ROLE
+import app.omniroute.santiago.journeys.rememberFormedRides
 import app.omniroute.santiago.journeys.sameGuidedRoute
 import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.kante.*
@@ -83,6 +85,7 @@ import app.omniroute.santiago.terrain.TerrainScreen
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.tracking.FollowState
 import app.omniroute.santiago.tracking.HillMap
+import app.omniroute.santiago.transfers.layoutWalkFrom
 import app.omniroute.santiago.transfers.stationPoint
 import app.omniroute.santiago.ui.*
 import kante.v1.BBox
@@ -340,7 +343,10 @@ internal fun Santiago(
             else -> null
         }
     if (announcedJourney != null) {
-        app.omniroute.santiago.accessibility.LiveAnnouncements(announcedJourney)
+        app.omniroute.santiago.accessibility.LiveAnnouncements(
+            announcedJourney,
+            follow?.takeIf { it.journey.sameGuidedRoute(announcedJourney) }?.riding.orEmpty(),
+        )
     }
     if (model.joinPreview == null)
         RefreshVisiblePlan(model, follow?.takeIf { it.journey.sameGuidedRoute(model.active) })
@@ -388,7 +394,11 @@ internal fun Santiago(
             if (current.autoSpeed && measured.isFinite())
                 settings.update(current.copy(walkKmh = Follow.presetFor(measured, current.walkKmh, paces)))
         }
-        onDispose { Follow.onSpeed = {} }
+        Follow.onRide = model::tell
+        onDispose {
+            Follow.onSpeed = {}
+            Follow.onRide = {}
+        }
     }
     BackHandler(
         enabled = model.explorer.active || model.panel != null || model.pinTarget != null || model.waitingFor != null,
@@ -408,6 +418,8 @@ internal fun Santiago(
             dismissButton = { TextButton({ model.offeredAddon = null }) { Text(tr("Cancel")) } },
         )
     }
+    model.viaQuestion?.let { ViaQuestionDialog(it.via, it.answer, model::dismissViaQuestion) }
+    if (model.editingVias && model.askedVias.isNotEmpty()) ViaStopsSheet(model) { model.editingVias = false }
     val controls = remember { MapControls() }
     // Pin mode and the line explorer take the bar away, but neither has to change [panel].
     val pinning = model.pinTarget != null
@@ -942,6 +954,11 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
         }
     }
     val board = remember(panel, sign) { app.omniroute.santiago.board.cachedSignDepartures(panel.id) }
+    val context = LocalContext.current
+    val journeyWalk by
+        produceState(panel.journeyWalk, panel) {
+            if (value == null) value = layoutWalkFrom(context, model.client, fix?.point, panel.toQuay, prefs.options())
+        }
     StationScreen(
         panel.id,
         panel.from,
@@ -966,6 +983,8 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
         signText = sign,
         onSignConsumed = { sign = null },
         boarding = panel.boarding,
+        rides = rememberFormedRides(panel.rides, model.client, panel.localOnly || model.localSelection),
+        journeyWalk = journeyWalk,
         recentSigns = recent,
         departures = board,
         hereAgeMs = fix?.ageMillis,
@@ -1360,6 +1379,7 @@ private fun MapWorkspace(
                     hikePins = model.hikePins.takeUnless { sports },
                     journey = shownJourney,
                     friend = join?.friend,
+                    vias = if (sports || hiking || join != null) emptyList() else model.askedVias,
                     trip = model.trip.takeIf { panel is Panel.TripInfo },
                     userLocation = fix?.point,
                     headingProvider = headingProvider,
@@ -1419,8 +1439,7 @@ private fun MapWorkspace(
                     onBaseStop =
                         if (enteringPin || sports || exploring || controls.menu || controls.topics) null
                         else model::mapStation,
-                    onPinMove =
-                        if (sports || hiking || join != null) null else { start, at -> model.dropped(at, start) },
+                    onPinMove = if (sports || hiking || join != null) null else model::movePin,
                     vehicleTime = model.live?.t,
                     rotateGestures = prefs.twoFingerTurn,
                     activeLeg = model.highlightedLeg,
@@ -1564,7 +1583,13 @@ private fun MapWorkspace(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ActionIcon(Icons.Rounded.Close, "Cancel") { model.back() }
                         Text(
-                            tr(if (model.pinTarget == true) "Choose a starting point" else "Choose a destination"),
+                            tr(
+                                when {
+                                    model.pinRole == VIA_ROLE -> "Tap the map to set the via stop"
+                                    model.pinTarget == true -> "Choose a starting point"
+                                    else -> "Choose a destination"
+                                },
+                            ),
                             modifier = Modifier.padding(end = 16.dp),
                         )
                     }

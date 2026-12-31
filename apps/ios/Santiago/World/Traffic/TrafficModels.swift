@@ -99,6 +99,19 @@ final class TrafficModels {
         return url.flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }
     }
 
+    /// The address of the folder the files are in, for the map, which reads their views from above.
+    nonisolated static let folder: String? = {
+        #if DEBUG
+            if let r = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"] {
+                return URL(fileURLWithPath: r).deletingLastPathComponent()
+                    .appending(path: "Vehicles", directoryHint: .isDirectory).absoluteString
+            }
+        #endif
+        let list = Bundle.main.url(forResource: "vehicles", withExtension: "json", subdirectory: "Vehicles")
+            ?? Bundle.main.url(forResource: "vehicles", withExtension: "json")
+        return list?.deletingLastPathComponent().absoluteString
+    }()
+
     func build(_ gpu: WorldGPU, roster: VehicleRoster?) {
         let d = MTLTextureDescriptor()
         (d.textureType, d.pixelFormat, d.usage) = (.type2DArray, .rgba8Unorm, .shaderRead)
@@ -233,17 +246,6 @@ final class TrafficModels {
         guard k.state == .loading else { return }
         k.reading?.cancel()
         (k.reading, k.state, k.tried) = (nil, .none, -.infinity)
-    }
-
-    /// How wide what joins a coach to the next one is, and from which height to which; as much wider and higher as the coach is drawn.
-    func join(_ c: Traffic.Coach) -> SIMD3<Float>? {
-        guard let n = c.model, n < cars.count else { return nil }
-        let m = cars[n], up = c.height / m.size.z
-        return cars[n].page < 0 ? SIMD3(c.width * 0.55, 0.9, 3.0 * up) : SIMD3(
-            m.join.x * c.width / m.size.y,
-            m.join.y * up,
-            m.join.z * up
-        )
     }
 
     /// A file, read: its pages lie in a buffer the graphics chip copies them from, one after the other.

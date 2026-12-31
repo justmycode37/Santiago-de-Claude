@@ -80,6 +80,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -118,6 +119,8 @@ import app.omniroute.santiago.ui.isReducedMotion
 import app.omniroute.santiago.ui.santiagoColors
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val RouteGold = Color(0xFFFFC928)
 private val RouteInk = Color(0xFF14161A)
@@ -350,14 +353,14 @@ internal fun StationTopHeader(
                 fun lvLabel(id: Double): String {
                     val raw = model?.levelInfo(id)?.name?.takeIf { it.isNotEmpty() }
                     return if (raw != null) translateStationLevelName(raw, language) ?: raw
-                    else levelWord.replace("{1}", formatLevelTag(id))
+                    else levelWord.replace("{1}", model?.levels.orEmpty().tag(id))
                 }
                 if (shown.levelSure && shown.level != null) {
                     "${lvLabel(shown.level)} · ±${shown.accuracy.roundToInt()} m" to true
                 } else {
                     val top =
                         shown.levelProbs.take(2).joinToString(" " + trStation("or") + " ") { (id, p) ->
-                            "${formatLevelTag(id)} (${(p * 100).roundToInt()} %)"
+                            "${model?.levels.orEmpty().tag(id)} (${(p * 100).roundToInt()} %)"
                         }
                     (trStation("Floor unsure") + if (top.isNotEmpty()) ": $top" else "") to false
                 }
@@ -864,7 +867,7 @@ internal fun StationGuidanceSheet(
                 }
 
                 // 4. Compact Route Ends & Options (shown in HALF and FULL, or when no route is chosen yet)
-                if (snap != StationSheetSnap.PEEK || r == null) {
+                if (model?.layoutNote == null && (snap != StationSheetSnap.PEEK || r == null)) {
                     HorizontalDivider(color = colors.hair)
                     CompactRouteEndsBar(state)
                     OptionsAndSignRow(
@@ -888,20 +891,23 @@ internal fun StationGuidanceSheet(
                     HorizontalDivider(color = colors.hair)
                     StepListSection(state, r)
                     val evalDay = state.prefs.day ?: StationRouter.today()
-                    val stationNotices = model?.activeNotices(evalDay).orEmpty()
-                    val layoutNote = model?.layoutNote?.takeIf { it.isNotBlank() }
+                    val stationNotices by
+                        produceState(emptyList<String>(), model, evalDay) {
+                            value = withContext(Dispatchers.Default) { model?.rules?.notices(evalDay).orEmpty() }
+                        }
+                    val layoutNote = layoutText(model)
                     if (layoutNote != null || stationNotices.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (layoutNote != null) {
                                 Text(
-                                    text = trStep(layoutNote),
+                                    text = layoutNote,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.barSecondary,
                                 )
                             }
                             stationNotices.forEach { n ->
                                 Text(
-                                    text = trStep(n.text),
+                                    text = trStep(n),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.barSecondary,
                                 )
@@ -924,6 +930,11 @@ internal fun StationGuidanceSheet(
         }
     }
 }
+
+/** How the layout of a station without a model is drawn; null: the station has a model. */
+@Composable
+private fun layoutText(model: Station3D.Model?): String? =
+    model?.layoutNote?.lines()?.map { trStation(it) }?.joinToString(" · ")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -976,16 +987,16 @@ private fun PrimaryGuidanceBlock(
                     color = colors.barSecondary,
                 )
             } else {
-                model
-                    ?.layoutNote
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { note ->
-                        Text(
-                            text = trStep(note),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.barText,
-                        )
-                    }
+                val layoutNote = layoutText(model)
+                if (layoutNote != null) {
+                    // (no ways are mapped here: there is no walk to choose)
+                    Text(
+                        text = layoutNote,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.barText,
+                    )
+                    return
+                }
                 Text(
                     text =
                         if (state.from == null && state.to == null) {
@@ -1084,11 +1095,12 @@ private fun PrimaryGuidanceBlock(
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (snap != StationSheetSnap.PEEK) {
+                            val floors = r.markers[stepIdx]
                             val lvPart =
                                 if (cur.level.roundToInt() != cur.toLevel.roundToInt()) {
-                                    "${levelWord.replace("{1}", formatLevelTag(cur.level))} → ${formatLevelTag(cur.toLevel)}"
+                                    "${levelWord.replace("{1}", formatLevelTag(floors.number))} → ${formatLevelTag(floors.toNumber)}"
                                 } else {
-                                    levelWord.replace("{1}", formatLevelTag(cur.level))
+                                    levelWord.replace("{1}", formatLevelTag(floors.number))
                                 }
                             val meta = buildList {
                                 add(trf("Step {1} of {2}", stepIdx + 1, r.steps.size))
@@ -1165,7 +1177,7 @@ private fun StartSectorPickerRow(state: StationViewState) {
         Text(trStation("Start from"), style = MaterialTheme.typography.labelMedium, color = colors.barSecondary)
         st.sectors.forEach { s ->
             val isChosen = from.sector != null && StationTrain.sectorKey(from.sector) == StationTrain.sectorKey(s.name)
-            val pick = { state.setEnds(from.copy(sector = s.name), state.to) }
+            val pick = { state.setEnds(from.inSector(s.name), state.to) }
             Surface(
                 onClick = pick,
                 shape = RoundedCornerShape(14.dp),
@@ -1685,7 +1697,9 @@ private fun BoardingSection(state: StationViewState, b: BoardingCoaches, uic: St
                 ref == null -> trStation("This platform is not in the station's model: the train is not drawn.")
                 b.unplaced -> trStation("The coach order is known, not where the train stops on the platform.")
                 train == null ->
-                    trStation("The station's model has no sectors for this platform: the train is not drawn.")
+                    trStation(
+                        "The station's model has no sectors for this platform: where the train stands is approximate.",
+                    )
                 train.cars.isEmpty() -> trStation("Where the train stops on the platform is not known.")
                 train.offTrack -> trStation("Drawn along the sectors: the track is not in the model here.")
                 else ->
@@ -1866,32 +1880,33 @@ internal fun TappedPlatformCard(
                         modifier =
                             Modifier.padding(end = 8.dp).align(Alignment.CenterVertically).semantics { heading() },
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        StationPillButton(
-                            onClick = {
-                                state.clearTap()
-                                state.setEnds(StationPoint.Platform(ref, uic), state.to)
-                            },
+                    if (state.loaded?.model?.layoutNote == null)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(trStation("Start here"), style = MaterialTheme.typography.labelLarge)
+                            StationPillButton(
+                                onClick = {
+                                    state.clearTap()
+                                    state.setEnds(StationPoint.Platform(ref, uic), state.to)
+                                },
+                            ) {
+                                Text(trStation("Start here"), style = MaterialTheme.typography.labelLarge)
+                            }
+                            StationPillButton(
+                                onClick = {
+                                    state.clearTap()
+                                    state.setEnds(state.from, StationPoint.Platform(ref, uic))
+                                },
+                                primary = true,
+                            ) {
+                                Text(
+                                    trStation("Go here"),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
-                        StationPillButton(
-                            onClick = {
-                                state.clearTap()
-                                state.setEnds(state.from, StationPoint.Platform(ref, uic))
-                            },
-                            primary = true,
-                        ) {
-                            Text(
-                                trStation("Go here"),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
                 }
             }
             Row(
@@ -1907,7 +1922,8 @@ internal fun TappedPlatformCard(
                             ?.levelInfo(at.level)
                             ?.name
                             ?.takeIf { it.isNotEmpty() }
-                            ?.let { trLevelName(it) } ?: trf("Level {1}", RouterWords.levelShort(at.level))
+                            ?.let { trLevelName(it) }
+                            ?: trf("Level {1}", state.loaded?.model?.levels.orEmpty().tag(at.level))
                     Text(
                         text = levelName,
                         style = MaterialTheme.typography.bodySmall,
@@ -2054,7 +2070,9 @@ internal fun SelectedCoachOverlayCard(
             ) {
                 if (target != null && !there) {
                     StationPillButton(
-                        onClick = { state.setEnds(state.from, StationPoint.Platform(t.ref, uic, target)) },
+                        onClick = {
+                            state.setEnds(state.from, StationPoint.Platform(t.ref, uic, target, chosen = true))
+                        },
                         primary = true,
                     ) {
                         Icon(

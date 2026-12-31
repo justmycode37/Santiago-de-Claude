@@ -18,6 +18,9 @@ enum MapStyle: String {
     }
     static let empty = #"{"version":8,"sources":{},"layers":[]}"#
 
+    /// Anchor for custom shapes and the 3D world. No ground source or paint.
+    static let overlays = #"{"version":8,"sources":{},"layers":[{"id":"slot-shapes","type":"background","layout":{"visibility":"none"}}]}"#
+
     /// What is seen before there is a map.
     var ground: UIColor {
         switch self {
@@ -32,20 +35,6 @@ enum MapStyle: String {
 
     /// The place in the file between the ground and its names: the layers' lines and areas lie right under it.
     static let shapes = "slot-shapes"
-    /// The first layer that does not belong to the picture of the ground. The drawn map's has its roads and tracks in it, as the world's own pages do; over the photos they
-    /// are lines, and the world draws its own.
-    /// - Parameter ours: the layers' lines and areas
-    static func overGround(_ layers: [MLNStyleLayer], ours: Set<String> = []) -> MLNStyleLayer? {
-        let hasPhotos = layers.contains { $0 is MLNRasterStyleLayer }
-        return layers
-            .first {
-                $0.identifier == shapes || ours
-                    .contains($0.identifier) || $0 is MLNSymbolStyleLayer || hasPhotos && $0 is MLNLineStyleLayer
-            }
-    }
     /// A layer that begins at this zoom is never drawn.
     static let never: Float = 30
-
-    /// The tiles seen lately stay on the phone, up to this much.
-    static let kept: UInt = 300_000_000
 }

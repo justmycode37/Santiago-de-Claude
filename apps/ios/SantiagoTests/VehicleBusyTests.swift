@@ -80,8 +80,13 @@ nonisolated enum BusyStation {
         while t < last.at {
             while k < answers.count, answers[k].at <= t {
                 let a = answers[k].answer
+                k += 1
                 let hops = await ways.lay(a.vehicles.map { VehicleHop($0, t: Double(a.t)).likely($0) })
-                list = MapVehicle.merge(list, zip(a.vehicles, hops).map { v, hop in
+                guard let kept = layout.answer(
+                    scope: "", time: Double(a.t), clock: t, at: a.vehicles.first?.point.coordinate ?? .init(),
+                    rows: a.vehicles.map { .init(id: $0.tripKey, at: $0.point.coordinate, isKept: true) }
+                ) else { continue }
+                list = zip(a.vehicles, hops).map { v, hop in
                     MapVehicle(
                         id: v.tripKey,
                         hop: hop,
@@ -96,19 +101,15 @@ nonisolated enum BusyStation {
                         line: ShownLine(v.line, to: v.headsign),
                         headsign: v.headsign
                     )
-                })
-                layout.keep(Set(list.map(\.id)))
-                k += 1
+                } + list.filter { kept.keep.contains($0.id) }
             }
-            // (without an answer for so long the map drops them all)
-            if k > 0, t - answers[k - 1].at > VehicleLook.dropAfter, !list.isEmpty { list = []; layout.keep([]) }
             layout.step(list, at: t + ahead, clock: t)
             let placed = layout.place(list, clock: t) { _, _ in .yes }
             defer { t += dt }
             found.seconds += dt
             if t - looked >= look - 0.001 {
                 looked = t
-                see(placed, layout.cuts, look, t - first.at, &found)
+                see(placed, layout.shown, look, t - first.at, &found)
             }
             let last = before
             before = [:]
@@ -126,11 +127,11 @@ nonisolated enum BusyStation {
                 ), case let more = far - max(p.speed, p.shown.speed) * dt - 1, more > 10 {
                     found.leaps
                         .append(
-                            "\(Int(more)) m at \(Int(t - first.at)) s: \(told(p)), hop \(p.shown.hop.nextSeq) dep \(Int(p.shown.hop.dep - t - ahead)) arr \(Int(p.shown.hop.arr - t - ahead)); before \(tellsBefore[p.vehicle.id] ?? "")"
+                            "\(Int(more)) m at \(Int(t - first.at)) s: \(told(p)), hop \(p.shown.seq) dep \(Int(p.vehicle.hop.dep - t - ahead)) arr \(Int(p.vehicle.hop.arr - t - ahead)); before \(tellsBefore[p.vehicle.id] ?? "")"
                         )
                     found.leapt = max(found.leapt, more)
                 }
-                tellsBefore[p.vehicle.id] = "\(told(p)), hop \(p.shown.hop.nextSeq) dep \(Int(p.shown.hop.dep - t - ahead)) arr \(Int(p.shown.hop.arr - t - ahead))"
+                tellsBefore[p.vehicle.id] = "\(told(p)), hop \(p.shown.seq) dep \(Int(p.vehicle.hop.dep - t - ahead)) arr \(Int(p.vehicle.hop.arr - t - ahead))"
                 before[p.vehicle.id] = now
             }
         }
@@ -138,16 +139,16 @@ nonisolated enum BusyStation {
     }
 
     private static func told(_ p: VehicleLayout.Placed, briefly: Bool = false) -> String {
-        let h = p.shown.hop
+        let h = p.shown
         if briefly {
-            return "\(p.vehicle.line.name) \(p.vehicle.headsign) \(String(format: "%.3f,%.3f", p.middle.latitude, p.middle.longitude)) \(h.standing ? "stands" : "moves")"
+            return "\(p.vehicle.line.name) \(p.vehicle.headsign) \(String(format: "%.3f,%.3f", p.middle.latitude, p.middle.longitude)) \(h.stands ? "stands" : "moves")"
         }
-        return "\(p.vehicle.line.name) \(p.vehicle.headsign) \(String(format: "%.5f,%.5f", p.middle.latitude, p.middle.longitude)) \(h.standing ? "stands" : "f \(String(format: "%.3f", p.shown.f)) of \(Int(h.way?.motion?.lenM ?? 0)) m") \(Int(p.speed * 3.6)) km/h seen \(p.seen) of \(p.vehicle.make.parts.count)"
+        return "\(p.vehicle.line.name) \(p.vehicle.headsign) \(String(format: "%.5f,%.5f", p.middle.latitude, p.middle.longitude)) \(h.stands ? "stands" : "f \(String(format: "%.3f", p.shown.f)) of \(Int(p.vehicle.hop.way?.motion?.lenM ?? 0)) m") \(Int(p.speed * 3.6)) km/h seen \(p.seen) of \(p.vehicle.make.parts.count)"
     }
 
     private static func see(
         _ placed: [VehicleLayout.Placed],
-        _ cuts: [String: VehicleLayout.Cut],
+        _ marks: [String: VehicleLayout.Mark],
         _ dt: Double,
         _ at: Double,
         _ found: inout Found
@@ -155,21 +156,14 @@ nonisolated enum BusyStation {
         for p in placed {
             guard let cars = p.cars else { continue }
             found.trains.insert(p.vehicle.id)
-            let back = p.shown.strength == 1 ? LiveGeo.distM(p.middle, p.shown.coordinate) : 0
+            let back = p.shown.strength == 1 ? marks[p.vehicle.id]
+                .map { LiveGeo.distM(p.middle, $0.coordinate) } ?? 0 : 0
             if back > 100 { found.held += dt }
             if back > found.back.metres { found.back = (back, "\(told(p)) at \(at)") }
             if p.seen.count < cars.count {
-                let by = placed
-                    .first { $0.vehicle.id != p.vehicle.id && cuts[p.vehicle.id]?.by.contains($0.vehicle.id) == true }
-                found
-                    .cut["\(told(p, briefly: true)) for \(by.map { told($0, briefly: true) } ?? "-")", default: 0] += dt
-                if let watched,
-                   p.vehicle.line.name.filter({ $0 != " " })
-                       .contains(watched)
-                {
-                    print(
-                        "BUSY      \(Int(at)) s: \(told(p)) arr \(Int(p.shown.hop.arr) % 86400) dep \(Int(p.shown.hop.dep) % 86400) back \(Int(LiveGeo.distM(p.middle, p.shown.coordinate))) – \(by.map { "\(told($0)) arr \(Int($0.shown.hop.arr) % 86400) dep \(Int($0.shown.hop.dep) % 86400)" } ?? "-")"
-                    )
+                found.cut[told(p, briefly: true), default: 0] += dt
+                if let watched, p.vehicle.line.name.filter({ $0 != " " }).contains(watched) {
+                    print("BUSY      \(Int(at)) s: \(told(p)) back \(Int(back))")
                 }
             }
             for i in cars.indices.dropFirst() {

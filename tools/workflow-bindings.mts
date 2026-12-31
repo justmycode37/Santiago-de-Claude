@@ -3,9 +3,14 @@
 export const workflows = [
   ['planner', 'plan-flow', 'Plan'],
   ['join', 'join', 'Join'],
+  ['timeline', 'timeline', 'Timeline'],
   ['live', 'live', 'Live'],
   ['identity', 'identity', 'Identity'],
+  ['station', 'station', 'Station'],
   ['feed', 'vehicle-feed', 'Feed'],
+  ['map-files', 'map-files', 'MapFiles'],
+  ['own', 'own', 'Own'],
+  ['rail', 'railway', 'Rail'],
 ].map(([schema, rule, name]) => ({
   schema,
   rule,
@@ -43,6 +48,8 @@ function optional(s: Schema): Schema | undefined {
 }
 const dict = (s: Schema) => typeof s.additionalProperties === 'object' && s.additionalProperties;
 const fields = (s: Schema) => Object.entries(s.properties ?? {});
+// (a whole public record: the host types only what it draws)
+const opaque = (s: Schema) => !s.type && !s.$ref && !s.properties && !s.enum && !s.oneOf && !s.anyOf;
 const enumKey = (v: string) => v.replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase();
 function type(s: Schema, h: Host): string {
   const inner = optional(s);
@@ -240,7 +247,7 @@ export const step = (ask: Rules, input: Question) => ask<Reply>('${rule}', input
       : calls
           .map(
             ({ key, input, result }) =>
-              `export const ${key} = (ask: Rules, input: ${type(input, 'ts')}) => ask<${type(result, 'ts')}>('${rule}', { ${key}: input });`,
+              `export const ${key} = ${opaque(result) ? '<T>' : ''}(ask: Rules, input: ${type(input, 'ts')}) => ask<${opaque(result) ? 'T' : type(result, 'ts')}>('${rule}', { ${key}: input });`,
           )
           .join('\n') + '\n');
   const swift =
@@ -258,7 +265,8 @@ export const step = (ask: Rules, input: Question) => ask<Reply>('${rule}', input
       .map(({ key, input, result }) => {
         const pair = input.minItems === 2 && input.maxItems === 2;
         const args = `[${q(key)}: ${pair ? '[input.0, input.1]' : 'input'}]`;
-        return `    static func ${key}(_ input: ${type(input, 'swift')}) -> ${type(optional(result) ?? result, 'swift')}? { Rules.ask(.${id}, ${stateful ? `Decision(action: ${args})` : args}) }`;
+        const reply = opaque(result) ? 'T' : type(optional(result) ?? result, 'swift');
+        return `    static func ${key}${opaque(result) ? '<T: Decodable>' : ''}(_ input: ${type(input, 'swift')}) -> ${reply}? { Rules.ask(.${id}, ${stateful ? `Decision(action: ${args})` : args}) }`;
       })
       .join('\n') +
     '\n}\n';
@@ -284,6 +292,8 @@ internal object ${namespace} {
         const body = pair ? 'JSONArray(input.toList())' : kotlinCodec(input, 'input', true, defs);
         const args = `JSONObject().put(${q(key)}, ${body})`;
         const wire = stateful ? `JSONObject().put("event", "decide").put("action", ${args})` : args;
+        if (opaque(result))
+          return `    fun ${key}(input: ${type(input, 'kt')}): JSONObject? = Rules.ask(${ktRule}, ${wire}) as JSONObject?`;
         const r = optional(result) ?? result;
         return `    fun ${key}(input: ${type(input, 'kt')}): ${type(r, 'kt')}? = Rules.ask(${ktRule}, ${wire})?.let { ${kotlinCodec(r, 'it', false, defs)} }`;
       })

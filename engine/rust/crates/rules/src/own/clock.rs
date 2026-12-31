@@ -19,7 +19,9 @@ impl Clock {
     /// `engine`: the engine's clock as the last answer has it; `device`: the device's (s).
     pub fn now(&mut self, engine: f64, device: f64) -> f64 {
         let to = engine - device;
-        let (ahead, last) = match self.0 {
+        // (the device's own clock was put back: the time goes on from where it was)
+        let was = self.0.map(|was| Known { ahead: was.ahead + (was.at - device).max(0.0), ..was });
+        let (ahead, last) = match was {
             Some(was) if (to - was.ahead).abs() < OTHER => {
                 (was.ahead + (to - was.ahead) * ((device - was.at).max(0.0) / OVER).min(1.0), was.last)
             }
@@ -29,6 +31,19 @@ impl Clock {
         self.0 = Some(Known { ahead, at: device, last });
         last
     }
+}
+
+/// A phone sets its clock by the network now and then. The engine's goes on, and so do the fixes, which have the device's time.
+#[test]
+fn it_goes_on_where_the_device_is_put_back() {
+    let (mut clock, mut last) = (Clock::default(), 4999.0);
+    for k in 0..200 {
+        let (t, back) = (f64::from(k), if k < 100 { 0.0 } else { 5.0 });
+        let now = clock.now(5000.0 + t, 1000.0 + t - back);
+        assert!((0.0..1.1).contains(&(now - last)) && (now - 5000.0 - t).abs() < 1.1, "{k}: {now}");
+        last = now;
+    }
+    assert!((last - 5199.0).abs() < 0.1);
 }
 
 #[test]

@@ -1,7 +1,15 @@
 use super::*;
 
 fn ask(q: Value) -> Value {
-    let answer: Value = serde_json::from_str(&crate::answer(&json!({"station-steps":q}).to_string())).unwrap();
+    said(json!({ "station-steps": q }))
+}
+
+fn journey(q: &Value) -> Value {
+    said(json!({"station":{"journey":q}}))
+}
+
+fn said(question: Value) -> Value {
+    let answer: Value = serde_json::from_str(&crate::answer(&question.to_string())).unwrap();
     assert!(answer.get("wrong").is_none(), "{answer}");
     answer["is"].clone()
 }
@@ -9,6 +17,11 @@ fn ask(q: Value) -> Value {
 fn path(points: Value, kinds: &[&str]) -> Value {
     let edges: Vec<_> = kinds.iter().enumerate().map(|(i, k)| json!({"a":i,"b":i+1,"kind":k})).collect();
     json!({"graph":{"nodes":points,"edges":edges},"levels":[{"id":0,"z":0},{"id":-1,"z":-5,"name":"Underpass"}]})
+}
+
+fn load(m: Value, solid: Value) -> Value {
+    let q = serde_json::from_value(json!({"load":{"model":m,"solid":solid}})).unwrap();
+    ways::answer(q).unwrap()["id"].clone()
 }
 
 fn steps(m: &Value) -> Vec<Value> {
@@ -27,7 +40,7 @@ fn landings_warning_and_direction_share_the_graph_walk() {
         &["walk", "stairs", "walk", "stairs", "walk", "stairs"],
     );
     m["stops"] = json!([{"name":"Central","mode":"train","ref":"7","node":6,"nodes":[6],"level":0}]);
-    let id = ways::answer(ways::Question::Load(m)).unwrap()["id"].clone();
+    let id = load(m, Value::Null);
     let q = json!({"id":id,"what":"steps","from":{"node":0},"to":{"node":6},"prefs":{"stepFree":true},"localize":true});
     let response = ask(json!({"ask":q}));
     let r = &response["directions"];
@@ -142,22 +155,33 @@ fn planned_walk_clips_to_layout_and_uses_the_selected_visit() {
         "walks":[{"coords":[[-50,0],[-10,0]]},{"approx":true,"coords":[[-10,0],[4,0]]},
             {"coords":[[4,0],[4,0],[50,0]],"levels":[-1,0,null],
              "dirs":[{"coords":[[4,0],[4,0]],"connector":"lift","text":"Use lift B"}]}]});
-    let r = ask(json!({"journey":q}));
+    let r = journey(&q);
     assert_eq!(r["steps"][0]["kind"], "elevator");
     assert_eq!(r["steps"][0]["text"], "Use lift B");
     assert_eq!(r["steps"][0]["dir"], "up");
     assert_eq!(r["dists"], json!([0., 0., 28.]));
     q["boarding"] = json!(false);
     q["rounded"] = json!(true);
-    let r = ask(json!({"journey":q}));
+    let r = journey(&q);
     assert_eq!(r["length"], 22);
     assert_eq!(r["steps"][0]["seconds"], 17);
     assert_eq!(r["points"][0][0], -32.);
 }
 
 #[test]
+fn a_few_centimetres_between_two_straight_lines_are_no_walk() {
+    let route = |end: f64, level: i32| {
+        journey(&json!({"bbox":[-20,-20,20,20],"heights":[[0,0],[1,5]],"boarding":true,"fallbackLevel":0,
+            "walks":[{"coords":[[-9,0],[0,0],[end,0],[9,0]],"levels":[0,0,level,level],"approxTo":1,"approxFrom":2}]}))
+    };
+    assert!(route(0.4, 0).is_null());
+    assert_eq!(route(0.6, 0)["points"].as_array().unwrap().len(), 2);
+    assert_eq!(route(0.4, 1)["points"][1][2], 1., "a lift is one");
+}
+
+#[test]
 fn floor_signs_recognise_half_levels_and_turns_at_the_same_distance() {
-    let mut q = json!({"floors":[0,0.5,1],"steps":[
+    let mut q = json!({"floors":[{"id":0},{"id":0.5},{"id":1}],"steps":[
         {"kind":"walk","at":0,"level":0.5,"toLevel":0.5},
         {"kind":"walk","at":10,"level":0.5,"toLevel":0.5,"turn":"right"},
         {"kind":"elevator","at":30,"level":0.5,"toLevel":1},
@@ -168,11 +192,17 @@ fn floor_signs_recognise_half_levels_and_turns_at_the_same_distance() {
     assert_eq!(c[1]["cueUntil"], 10.5);
     assert_eq!(c[2]["begin"], c[3]["begin"]);
     assert_eq!(c[2]["next"], 2);
-    q["floors"] = json!([0, 1]);
+    q["floors"] = json!([{"id": 0}, {"id": 1}]);
     let c = ask(json!({"cues":q}));
     assert!(c[0]["next"].is_null());
     assert_eq!(c[2]["changes"], false);
     assert_eq!(c[2]["next"], 2);
+    // Zürich HB: the signs over Löwenstrasse say −4, the survey −5. Between two floors the number goes along.
+    q["floors"] = json!([{"id":-5,"number":-4},{"id":-4,"number":-3},{"id":-1},{"id":0}]);
+    q["steps"] = json!([{"kind":"elevator","level":-1,"toLevel":-5},{"kind":"stairs","level":-4.5,"toLevel":1}]);
+    let c = ask(json!({"cues":q}));
+    assert_eq!((&c[0]["number"], &c[0]["toNumber"]), (&json!(-1.), &json!(-4.)));
+    assert_eq!((&c[1]["number"], &c[1]["toNumber"]), (&json!(-3.5), &json!(1.)));
     assert!(ask(json!({"beacon":4})).is_null());
     assert_eq!(ask(json!({"beacon":7.5})), 10);
     assert_eq!(ask(json!({"beacon":105})), 110);
@@ -180,13 +210,13 @@ fn floor_signs_recognise_half_levels_and_turns_at_the_same_distance() {
 
 #[test]
 fn drawn_route_preserves_step_boundaries_and_stationary_routes_have_one_piece() {
-    let mut m = path(
+    let m = path(
         json!([[2, 10, 0], [14.5, 13.5, 0], [25.5, 13.5, 0], [36, 10, 0], [44, 10, -1]]),
         &["walk", "walk", "walk", "stairs"],
     );
-    m["solid"] = json!({"slabs":[{"level":0,"rings":[[[0,0],[40,0],[40,20],[0,20],[0,0]],
+    let solid = json!({"slabs":[{"level":0,"rings":[[[0,0],[40,0],[40,20],[0,20],[0,0]],
         [[15,7],[25,7],[25,13],[15,13],[15,7]]]}]});
-    let id = ways::answer(ways::Question::Load(m)).unwrap()["id"].clone();
+    let id = load(m, solid);
     let route = |what: &str, to: usize| {
         ask(json!({"ask":{"id":id,"what":what,"from":{"node":0},"to":{"node":to},"localize":true}}))["directions"]
             .clone()

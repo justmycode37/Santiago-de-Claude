@@ -252,6 +252,16 @@ class PlacesTest {
     }
 
     @Test
+    fun aVenuesPinKnowsHowManyEventsAreThere() {
+        val event = parseEvents(eventsFile(eventJson("e", "sport"))).first()
+        val more = mapOf("more event" to "weitere Veranstaltung", "more events" to "weitere Veranstaltungen")
+        for (n in 1..3) for (words in listOf(emptyMap(), more)) assertEquals(
+            n,
+            eventCount(eventPlace(Venue(event.lon, event.lat, List(n) { event }), words = words)),
+        )
+    }
+
+    @Test
     fun `pin styles come from the group and the kind`() {
         val place = Pins.places(store(), setOf("toilets"), 46.949, 7.44, GeoBox(7.43, 46.94, 7.45, 46.96)).first()
         val style = communityPinStyle(place)!!

@@ -114,15 +114,3 @@ export function start(map: Moving) {
     if (map.getPixelRatio() !== want) map.setPixelRatio(want);
   });
 }
-/** Answers yes or no that cost something: kept for good, or, as long as not all of the map is there to ask, for a second. */
-export class Kept {
-  private readonly of = new Map<string, { is: boolean; until: number }>();
-  get(key: string, now: number): boolean | undefined {
-    return ((a) => (a && now < a.until ? a.is : undefined))(this.of.get(key));
-  }
-  set(key: string, is: boolean, sure: boolean, now: number): boolean {
-    if (this.of.size > 2000) this.of.clear();
-    this.of.set(key, { is, until: sure ? Infinity : now + 1000 });
-    return is;
-  }
-}

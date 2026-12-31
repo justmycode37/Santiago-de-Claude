@@ -112,7 +112,7 @@ nonisolated enum StationPictures {
         case .coach(let yours, let closed):
             weight = semibold; corner = 6; glyph = nil; fill = paper
             if yours { mine(); size = 14 } else if closed { fg = soft }
-        case .vehicle: size = 13; weight = semibold; fill = paper
+        case .vehicle, .stops: size = 13; weight = semibold; fill = paper
         }
         size *= k; padX *= k; padY *= k
         if rim { padX = 3; padY = 2; quiet = 0.7 }
@@ -175,13 +175,13 @@ nonisolated enum StationPictures {
 
     /// Both sides of a vehicle, unrolled round its profile: windows, doors, the band of first class and the number.
     static func skin(_ s: VehicleMesh.Skin) -> CGImage {
-        let W: CGFloat = 1024, H: CGFloat = 256, L = CGFloat(s.length)
+        let W: CGFloat = 1024, H: CGFloat = 256, L: CGFloat = 1
         return image(Int(W), Int(H)) { g in
             g.translateBy(x: 0, y: H); g.scaleBy(x: 1, y: -1) // from the top down, as the picture is read
             func v(_ h: Float) -> CGFloat {
-                CGFloat(VehicleMesh.along(s.shape, height: h)) * H
+                CGFloat(h) * H
             }
-            for m in VehicleMesh.marks(s) {
+            for m in s {
                 let x0 = CGFloat(m.x0) / L * W, x1 = CGFloat(m.x1) / L * W, a = v(m.h0), b = v(m.h1)
                 for far in [true, false] {
                     let r = far ? CGRect(x: x0, y: a, width: x1 - x0, height: b - a) : CGRect(
@@ -195,13 +195,14 @@ nonisolated enum StationPictures {
                         g.addPath(p); g.setFillColor(colour(c, alpha)); g.fillPath()
                     }
                     switch m.kind {
-                    case .window: fill(0xF5F5F7, 0.92)
-                    case .faint: fill(0xF5F5F7, 0.35)
-                    case .frame: fill(0xF5F5F7, 0.75)
-                    case .door:
+                    case "window": fill(0xF5F5F7, 0.92)
+                    case "faint": fill(0xF5F5F7, 0.35)
+                    case "frame", "red", "yellow": fill(0xF5F5F7, 0.75)
+                    case "door":
                         fill(0xF5F5F7, 0.18)
                         g.addPath(p); g.setStrokeColor(colour(0xF5F5F7, 0.75)); g.setLineWidth(2); g.strokePath()
-                    case let .number(n):
+                    default:
+                        let n = m.kind
                         let t = line([(n, font(64, heavy), colour(0xFFFFFF))])
                         g.saveGState()
                         g.translateBy(x: r.midX, y: r.midY)

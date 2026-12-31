@@ -42,14 +42,11 @@ class VehicleGlyphTest {
     }
 
     @Test
-    fun wcagContrastAndRimFallbackMatchWebRules() {
+    fun rimFallbackMatchesWebRules() {
         val white = 0xffffffff.toInt()
         val ink = 0xff14161a.toInt()
         val red = 0xffeb0000.toInt()
         val nearBlack = 0xff101216.toInt()
-
-        assertEquals(21.0, VehicleGlyphMetrics.contrast(white, 0xff000000.toInt()), 0.05)
-        assertEquals(1.0, VehicleGlyphMetrics.contrast(red, red), 1e-6)
 
         // Normal line uses white rim on light map and #0B0D10 rim on dark map.
         assertEquals(
@@ -73,21 +70,6 @@ class VehicleGlyphTest {
         )
         assertEquals(2.2f, VehicleGlyphMetrics.rimWidthDp(extra = true), 0f)
         assertEquals(1.5f, VehicleGlyphMetrics.rimWidthDp(extra = false), 0f)
-    }
-
-    @Test
-    fun zoomScaleCurvesAndMinWidthsMatchWeb() {
-        assertEquals(0.5f, VehicleGlyphMetrics.iconScaleBelowBody(8.0), 1e-4f)
-        assertEquals(0.62f, VehicleGlyphMetrics.iconScaleBelowBody(14.0), 1e-4f)
-        assertTrue(VehicleGlyphMetrics.iconScaleBelowBody(14.9) > 0.68f)
-        assertEquals(0.8f, VehicleGlyphMetrics.badgeScaleAboveBody(15.0), 0f)
-        assertEquals(0.8f, VehicleGlyphMetrics.badgeScaleAboveBody(17.9), 0f)
-        assertEquals(0.95f, VehicleGlyphMetrics.badgeScaleAboveBody(18.0), 0f)
-
-        assertEquals(5.0f, VehicleGlyphMetrics.minBodyWidthDp(15.0), 1e-4f)
-        assertEquals(6.5f, VehicleGlyphMetrics.minBodyWidthDp(16.0), 1e-4f)
-        assertEquals(8.0f, VehicleGlyphMetrics.minBodyWidthDp(17.0), 1e-4f)
-        assertEquals(8.0f, VehicleGlyphMetrics.minBodyWidthDp(19.0), 1e-4f)
     }
 
     @Test
@@ -153,18 +135,5 @@ class VehicleGlyphTest {
         VehicleGlyphCache.configure(lowMemory = true)
         VehicleGlyphCache.trim()
         assertNull(VehicleGlyphCache.peekBadge(pillKey, 2f))
-    }
-
-    @Test
-    fun headsignSpriteRendersReadableHaloInLightAndDarkThemes() {
-        for (dark in listOf(false, true)) {
-            val key = VehicleHeadsignKey("→ Bern Bahnhof", dark)
-            val sprite = checkNotNull(VehicleGlyphCache.headsign(key, 2f))
-            assertEquals(16f, sprite.heightDp, 0.6f)
-            assertTrue(sprite.widthDp > 40f)
-            val pixels = IntArray(sprite.bitmap.width * sprite.bitmap.height)
-            sprite.bitmap.getPixels(pixels, 0, sprite.bitmap.width, 0, 0, sprite.bitmap.width, sprite.bitmap.height)
-            assertTrue(pixels.count { Color.alpha(it) > 150 } > 100)
-        }
     }
 }

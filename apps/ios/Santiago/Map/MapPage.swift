@@ -48,19 +48,26 @@ struct MapPage: View {
                 String(localized: "The satellite view could not be loaded."),
                 nil
             ) } }
+            .onChange(of: app.map.failures) {
+                app.journeys.say(String(localized: "The map could not be loaded."), nil)
+            }
             .onAppear(perform: addLayers)
             .modifier(MovedPinQuestion(isInSheet: false))
     }
 
     private func addLayers() {
         guard app.map.layers.isEmpty else { return }
-        if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
+        app.map.add(TransitLayer(
+            app: app,
+            stops: app.stops as? StopStore,
+            search: search,
+            places: places,
+            events: events
+        ))
         outdoors.addLayers(app)
         app.map.add(LevelsMapLayer(app: app, tracking: tracking))
         app.map.add(JourneyMapLayer(app: app, tracking: tracking, search: search))
-        app.map.add(PlacesMapLayer(app: app, places: places, events: events))
         app.map.add(VehicleLayer(source: live))
-        app.map.add(SearchPinsLayer(store: search, map: app.map))
     }
 }
 

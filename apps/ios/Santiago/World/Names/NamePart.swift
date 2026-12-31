@@ -705,7 +705,10 @@ actor NameMaker {
             }
         }
 
-        if let l = a.sight { found.removeAll { n in l.hides(n.at, land: a.land(n.at) ?? f.shift) } }
+        if let l = a.sight {
+            let gone = l.hides(found.map { ($0.at, a.land($0.at) ?? f.shift) })
+            found = zip(found, gone).filter { !$0.1 }.map(\.0)
+        }
 
         // How large each is, and where it goes.
         if pictures

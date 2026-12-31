@@ -20,24 +20,32 @@ final class LiveOnboardModelTests: XCTestCase {
         return t
     }
 
-    func testATripBecomesACandidateWithItsStopsAlongTheStraightLineWhenItHasNoWay() throws {
-        let c = try XCTUnwrap(OnboardModel.candidate(trip()))
+    func testATripIsHandedOverWhole() throws {
+        var t = trip(cancelled: true)
+        t.calls[1].skipped = true
+        t.calls[1].quay.clearPos()
+        t.path = "abc"
+        t.pathAt = [0, 1, 2]
+        let c = OnboardModel.candidate(t), whole = try XCTUnwrap(c.trip)
         XCTAssertEqual(c.key, "t1|2026-12-08")
-        XCTAssertEqual(c.stops.map(\.seq), [1, 2, 3])
-        XCTAssertEqual(c.stops[0].km, 0, accuracy: 1e-9)
-        XCTAssertEqual(c.stops[2].km, c.path.lengthKm, accuracy: 1e-6)
-        XCTAssertEqual(c.stops[1].dep, Double(Fx.at(12)))
         XCTAssertFalse(c.live)
+        XCTAssertEqual(whole.line, RideOfferText.key(t.line))
+        XCTAssertTrue(whole.cancelled)
+        XCTAssertEqual(whole.path, "abc")
+        XCTAssertEqual(whole.pathAt, [0, 1, 2])
+        XCTAssertEqual(whole.calls.map(\.seq), [1, 2, 3])
+        XCTAssertEqual(whole.calls.map(\.skipped), [false, true, false])
+        XCTAssertEqual(whole.calls.map { $0.ll != nil }, [true, false, true])
+        XCTAssertEqual(whole.calls.map(\.arr), [nil, Fx.at(12), Fx.at(15)])
+        XCTAssertEqual(whole.calls[1].station, "st:b")
     }
 
-    func testASkippedStopIsLeftOutAndACancelledTripIsNoCandidate() throws {
-        var t = trip()
-        t.calls[1].skipped = true
-        XCTAssertEqual(try XCTUnwrap(OnboardModel.candidate(t)).stops.map(\.seq), [1, 3])
-        XCTAssertNil(OnboardModel.candidate(trip(cancelled: true)))
-        var short = trip()
-        short.calls = [short.calls[0]]
-        XCTAssertNil(OnboardModel.candidate(short))
+    func testATripNobodyCanBePlacedOnIsFoundOnNoList() throws {
+        try RulesDoor.open()
+        let now = Double(Fx.at(11)) * 1000, p = trip().calls[0].quay.pos.coordinate
+        let fix = LiveFix(coordinate: p, accuracy: 8, time: now)
+        XCTAssertNotNil(RideDetect.nearby([fix], OnboardModel.candidate(trip()), now: now, dest: nil))
+        XCTAssertNil(RideDetect.nearby([fix], OnboardModel.candidate(trip(cancelled: true)), now: now, dest: nil))
     }
 
     func testTheNextStopIsNamedAsItsDisplayDoes() {

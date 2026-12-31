@@ -1,94 +1,73 @@
 package app.omniroute.santiago.transfers
 
 import android.content.Context
+import app.omniroute.santiago.journeys.Part
 import app.omniroute.santiago.journeys.swissDate
+import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.StationIdentity
+import app.omniroute.santiago.kante.StationWire
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationCatalog
+import app.omniroute.santiago.stations.StationJourneyWalk
 import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.stations.StationRouter
-import app.omniroute.santiago.stations.route
+import app.omniroute.santiago.stations.StationViewState
+import kante.v1.Coord
+import kante.v1.Mode
+import kante.v1.PlaceRef
+import kante.v1.PlanOptions
 import kante.v1.Quay
 import kante.v1.QuayPrecision
 import kante.v1.Walk
 import kante.v1.WalkKind
+import kante.v1.WalkRequest
 import kante.v1.WalkStepKind
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal fun Quay.stationUic() = StationIdentity.uic(stationId, sloid, id)
 
-internal fun Quay.stationRef(): StationRouter.StopRef? {
-    val uic = stationUic() ?: return null
-    if (StationRouter.platformKey(label).isEmpty()) return null
-    return StationRouter.StopRef(uic, label, sectors.takeIf { it.isNotBlank() })
-}
+internal fun Quay.evidence(key: String? = null, outside: StationWire.Position? = null) =
+    StationWire.Evidence(
+        key = key,
+        uic = stationUic(),
+        reference = label,
+        sector = sectors,
+        edge = precision == QuayPrecision.QUAY_PRECISION_EDGE,
+        unspecified = precision == QuayPrecision.QUAY_PRECISION_UNSPECIFIED,
+        position = if (hasPos()) StationWire.Position(pos.lat, pos.lon) else null,
+        level = if (hasLevel()) level.toDouble() else null,
+        outside = outside,
+    )
 
-private fun Quay.bayTolerance(): Double? {
-    if (!hasPos() || label.trim() !in setOf("", "-", "–", "—")) return null
-    return when (precision) {
-        QuayPrecision.QUAY_PRECISION_EDGE -> 3.0
-        QuayPrecision.QUAY_PRECISION_UNSPECIFIED -> .25
-        else -> null
-    }
-}
-
-/**
- * Many bus bays have no number. Use the surveyed timetable point (`at`) as in the station router. The graph node itself
- * may be some distance away on the pavement. Never substitute a station centroid.
- */
-internal fun Station3D.Model.unnumberedStop(q: Quay): Station3D.Stop? {
-    val tolerance = q.bayTolerance() ?: return null
-    val uic = q.stationUic() ?: return null
-    val point = toLocal(q.pos.lat, q.pos.lon)
-    return stops.singleOrNull {
-        it.uic == uic &&
-            it.ref.isEmpty() &&
-            it.at != null &&
-            (it.at - point).length <= tolerance &&
-            (!q.hasLevel() || abs(q.level - it.level) < .01)
-    }
-}
-
-/**
- * Pass each end separately to the 3D viewer. Two different stops can share a concourse, but their platform labels are
- * only unique per UIC.
- */
 fun Quay.stationPoint(): StationPoint? {
-    stationRef()?.let {
-        return StationPoint.Platform(it.ref, it.uic, it.sector)
+    val end = StationWire.endpoint(evidence()) ?: return null
+    val uic = end.uic ?: return null
+    end.reference?.let {
+        return StationPoint.Platform(it, uic, end.sector, pos.takeIf { end.spot })
     }
-    if (stationUic() == null || bayTolerance() == null || stationName.isBlank()) return null
+    if (end.tolerance == null || stationName.isBlank()) return null
+    val point = end.position ?: return null
     return StationPoint.Coordinate(
-        pos.lat,
-        pos.lon,
-        level.takeIf { hasLevel() && it.isFinite() }?.toDouble(),
+        point.lat,
+        point.lon,
         label = stationName,
+        number = end.number,
+        uic = uic,
+        tolerance = end.tolerance,
     )
 }
 
-internal fun Station3D.Model.hasEndpoint(q: Quay): Boolean =
-    when (val point = q.stationPoint()) {
-        is StationPoint.Platform -> {
-            val key = StationRouter.platformKey(point.ref)
-            stops.any { it.uic == point.uic && StationRouter.platformKey(it.ref) == key }
-        }
-        is StationPoint.Coordinate -> {
-            val stop = unnumberedStop(q)
-            val at = toLocal(point.latitude, point.longitude)
-            // The viewer takes a coordinate without a UIC, so check also for
-            // nearby bays belonging to another stop before opening the route.
-            stop != null &&
-                stops.singleOrNull {
-                    it.ref.isEmpty() && it.at != null && (it.at - at).length <= 3.0
-                } == stop
-        }
-        else -> false
-    }
+internal fun Station3D.Model.hasEndpoint(q: Quay): Boolean {
+    val end = StationWire.endpoint(q.evidence()) ?: return false
+    if (end.reference == null && q.stationName.isBlank()) return false
+    return rules.has(end)
+}
 
 internal suspend fun canViewTransfer(context: Context, a: Quay, b: Quay): Boolean =
     withContext(Dispatchers.Default) {
@@ -99,9 +78,74 @@ internal suspend fun canViewTransfer(context: Context, a: Quay, b: Quay): Boolea
         model.hasEndpoint(a) && model.hasEndpoint(b)
     }
 
-private const val MIN_SAME_FLOOR_M = 10
-private const val MIN_SAME_FLOOR_S = 5
-private const val MAX_FLOOR_SNAP_M = 5.0
+/** A railway station of a walk that has a layout only, and the walk as the journey has it, to be drawn there. */
+data class LayoutWalk(val quay: Quay, val walk: StationJourneyWalk)
+
+/** The layout at the end of a walk or a change: where the train leaves, else where one got off. */
+internal suspend fun layoutWalk(
+    context: Context,
+    before: Part.Ride?,
+    after: Part.Ride?,
+    walks: List<Walk>,
+): LayoutWalk? = layoutWalk(StationCatalog.index(context), before, after, walks)
+
+internal fun layoutWalk(
+    index: StationCatalog.Index,
+    before: Part.Ride?,
+    after: Part.Ride?,
+    walks: List<Walk>,
+): LayoutWalk? =
+    sequenceOf(after to true, before to false).firstNotNullOfOrNull { (ride, boarding) ->
+        val leg = (if (boarding) ride?.first else ride?.legs?.last()) ?: return@firstNotNullOfOrNull null
+        val quay = (if (boarding) leg.from else leg.to).quay
+        val drawn = index.key(quay.stationId) == null && quay.stationUic()?.let(index::layout) != null
+        val isRail = leg.line.mode == Mode.MODE_RAIL || leg.line.mode == Mode.MODE_RACK
+        LayoutWalk(quay, StationJourneyWalk(walks, boarding)).takeIf { isRail && drawn }
+    }
+
+/**
+ * The engine's walk from where you are to a platform nearby, in a station that has a layout only. It stays on the
+ * device.
+ */
+internal suspend fun layoutWalkFrom(
+    context: Context,
+    client: KanteClient,
+    here: Coord?,
+    quay: Quay?,
+    options: PlanOptions,
+): StationJourneyWalk? {
+    if (here == null || quay == null || !quay.hasPos() || !here.withinMetres(quay.pos, PLATFORM_NEAR_M)) return null
+    val index = StationCatalog.index(context)
+    if (index.key(quay.stationId) != null || quay.stationUic()?.let(index::layout) == null) return null
+    val query =
+        WalkRequest.newBuilder()
+            .setFrom(PlaceRef.newBuilder().setPos(here))
+            .setTo(PlaceRef.newBuilder().setPos(quay.pos))
+            .setOptions(options)
+            .build()
+    val walk =
+        try {
+            client.cachedWalk(query)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
+    return if (walk.approximate) null else StationJourneyWalk(listOf(walk), boarding = true)
+}
+
+private const val PLATFORM_NEAR_M = 800.0
+
+/** The journey's walk at a platform, to the train there or else from it. */
+internal fun List<Part>.walkAt(quay: Quay): StationJourneyWalk? {
+    for (boarding in listOf(true, false)) for ((i, part) in withIndex()) {
+        if (part !is Part.Ride || (if (boarding) part.from else part.to).quay != quay) continue
+        val walks =
+            if (boarding) take(i).takeLastWhile { it is Part.Foot } else drop(i + 1).takeWhile { it is Part.Foot }
+        if (walks.isNotEmpty()) return StationJourneyWalk(walks.map { (it as Part.Foot).walk }, boarding)
+    }
+    return null
+}
 
 internal data class StationSection(val id: String, val from: StationPoint, val to: StationPoint)
 
@@ -153,19 +197,18 @@ internal fun Station3D.Model.stationSection(
     val routePrefs =
         prefs?.let { if (it.day == null) it.copy(day = day) else it }
             ?: StationRouter.Prefs(stepFree = walk.isStepFree(), day = day)
-    val graph = StationRouter.prepare(this)
     val candidates =
         sequenceOf(
-            { onGraph(walk, incoming, day, graph) },
-            { approachOnGraph(walk, incoming, day) },
-            { entranceOn(walk, incoming, day, routePrefs) },
-            { onFloor(walk, incoming, day, graph) },
+            { onPath(walk, incoming, day) },
+            { approachOnPath(walk, incoming, day) },
+            { entranceOn(walk, incoming, routePrefs) },
+            { inHall(walk, incoming, day) },
         )
     for (candidate in candidates) {
         val position = candidate() ?: continue
         val from = if (incoming) position else platform
         val to = if (incoming) platform else position
-        if (validSection(graph, from, to, platform, routePrefs)) {
+        if (rules.isSection(endpoint(from), endpoint(to), routePrefs)) {
             return StationSection(q.stationId, from, to)
         }
     }
@@ -184,72 +227,34 @@ private fun Walk.isStepFree(): Boolean =
                 it.kind == WalkStepKind.WALK_STEP_KIND_ESCALATOR_DOWN
         }
 
-private fun Station3D.Model.endpoint(point: StationPoint): StationRouter.Endpoint =
-    when (point) {
-        is StationPoint.Platform ->
-            StationRouter.Endpoint.Stop(
-                StationRouter.StopRef(point.uic?.let { StationCatalog.uicOf(it) ?: it }, point.ref, point.sector),
-            )
-        is StationPoint.Entrance -> StationRouter.Endpoint.Entrance(point.name)
-        is StationPoint.Coordinate ->
-            StationRouter.Endpoint.Position(toLocal(point.latitude, point.longitude), point.level)
-    }
+private fun Station3D.Model.endpoint(point: StationPoint) = StationViewState.endpoint(this, point, withUic = true)
 
-/**
- * Reject routes that relax accessibility constraints, stay entirely on the target platform without a sector, or
- * collapse into a tiny same-floor stub.
- */
-private fun Station3D.Model.validSection(
-    graph: StationRouter.Prepared,
-    from: StationPoint,
-    to: StationPoint,
-    platform: StationPoint,
-    prefs: StationRouter.Prefs,
-): Boolean {
-    val route = StationRouter.route(this, endpoint(from), endpoint(to), prefs) ?: return false
-    if (route.same || route.points.size < 2 || route.seconds <= 0 || route.blocked || route.relaxed.isNotEmpty())
-        return false
-    val onTargetPlatform =
-        platform is StationPoint.Platform &&
-            platform.sector.isNullOrBlank() &&
-            route.edges.isNotEmpty() &&
-            StationRouter.platformKey(platform.ref).let { key ->
-                key.isNotEmpty() && route.edges.all { e -> e >= 0 && key in graph.platKeys[e].orEmpty() }
-            }
-    if (onTargetPlatform) return false
-    val changesFloor =
-        route.steps.any { abs(it.level - it.toLevel) > .01 } ||
-            abs(route.points.first().level - route.points.last().level) > .01
-    return changesFloor || (route.length >= MIN_SAME_FLOOR_M && route.seconds >= MIN_SAME_FLOOR_S)
+/** The end of a walk with the number of its floor, when it lies where the walk does. */
+private class IndoorEnd(val label: String, val number: Double, val walk: Coord, val place: Coord)
+
+private fun Walk.indoorEnd(incoming: Boolean): IndoorEnd? {
+    if (if (incoming) hasStartDoor() else hasDoor()) return null
+    val points = decodePath(geometry)
+    if (points.size < 2 || points.size != levelsCount) return null
+    val index = if (incoming) 0 else points.lastIndex
+    val end = if (incoming) from else to
+    val floor = getLevels(index)
+    if (!end.hasPos() || !points[index].withinMetres(end.pos, 2.0) || !floor.hasLevel()) return null
+    val label = end.name.ifBlank { if (incoming) "Start" else "Destination" }
+    return IndoorEnd(label, floor.level.toDouble(), points[index], end.pos)
 }
 
-private fun Station3D.Model.onGraph(
-    walk: Walk,
-    incoming: Boolean,
-    day: String,
-    graph: StationRouter.Prepared,
-): StationPoint? {
-    if (if (incoming) walk.hasStartDoor() else walk.hasDoor()) return null
-    val points = decodePath(walk.geometry)
-    if (points.size < 2 || points.size != walk.levelsCount) return null
-    val index = if (incoming) 0 else points.lastIndex
-    val p = points[index]
-    val end = if (incoming) walk.from else walk.to
-    if (!end.hasPos() || !p.withinMetres(end.pos, 2.0)) return null
-    val floor = walk.getLevels(index).takeIf { it.hasLevel() }?.level?.toDouble() ?: return null
-    if (levels.none { it.id == floor }) return null
-    val at = toLocal(p.lat, p.lon)
-    val hit = graph.rules.snap(at, floor, day) ?: return null
-    if (hit.dist > .25 || abs(hit.point.level - floor) > .01) return null
-    val label = end.name.ifBlank { if (incoming) "Start" else "Destination" }
-    return StationPoint.Coordinate(p.lat, p.lon, floor, label)
+private fun Station3D.Model.onPath(walk: Walk, incoming: Boolean, day: String): StationPoint? {
+    val end = walk.indoorEnd(incoming) ?: return null
+    val at = StationRouter.Endpoint.Position(toLocal(end.walk.lat, end.walk.lon), number = end.number)
+    return StationPoint.Coordinate(end.walk.lat, end.walk.lon, rules.path(at, day) ?: return null, end.label)
 }
 
 /**
  * Reopen the actual start of an indoor leg when an exact street walk reached an open platform path instead of a named
  * entrance. Require a matching step boundary.
  */
-private fun Station3D.Model.approachOnGraph(walk: Walk, incoming: Boolean, day: String): StationPoint? {
+private fun Station3D.Model.approachOnPath(walk: Walk, incoming: Boolean, day: String): StationPoint? {
     if (!incoming || !walk.from.hasPos() || walk.hasStartDoor() || walk.from.hasQuay()) return null
     val entry = streetJoin(walk.from.pos, day) ?: return null
     val points = decodePath(walk.geometry)
@@ -265,66 +270,27 @@ private fun Station3D.Model.approachOnGraph(walk: Walk, incoming: Boolean, day: 
                     (toLocal(points[i].lat, points[i].lon) - entry.xy).length < .25
             }
             ?.from ?: return null
-    return StationPoint.Coordinate(
-        points[cut].lat,
-        points[cut].lon,
-        walk.getLevels(cut).level.toDouble(),
-        label = "Start",
-    )
+    return StationPoint.Coordinate(points[cut].lat, points[cut].lon, entry.level, "Start")
 }
 
-private fun Station3D.Model.entranceOn(
-    walk: Walk,
-    incoming: Boolean,
-    day: String,
-    prefs: StationRouter.Prefs,
-): StationPoint? {
+private fun Station3D.Model.entranceOn(walk: Walk, incoming: Boolean, prefs: StationRouter.Prefs): StationPoint? {
     val join = StationEntrance.find(this, walk, incoming, prefs, forViewer = true) ?: return null
-    val entrance =
-        entrances.firstOrNull { it.node == join.endpoint.index && it.closed?.active(day) != true } ?: return null
-    if (entrance.name.isNotBlank() && entrances.count { it.name.equals(entrance.name, ignoreCase = true) } == 1)
-        return StationPoint.Entrance(entrance.name)
-    val node = graph.nodes[entrance.node]
+    val name = join.entrance.name
+    if (name.isNotBlank() && entrances.count { it.name.equals(name, ignoreCase = true) } == 1)
+        return StationPoint.Entrance(name)
+    val node = graph.nodes[join.endpoint.index]
     val (lat, lon) = toLatLng(node.xy)
-    return StationPoint.Coordinate(lat, lon, node.level, entrance.name.ifBlank { "Entrance" })
+    return StationPoint.Coordinate(lat, lon, node.level, name.ifBlank { "Entrance" })
 }
 
-/**
- * Reopen an indoor start or destination when the walk's recorded floor places it inside a mapped station floor whose
- * walking graph is nearby in the same area.
- */
-private fun Station3D.Model.onFloor(
-    walk: Walk,
-    incoming: Boolean,
-    day: String,
-    graph: StationRouter.Prepared,
-): StationPoint? {
-    if (if (incoming) walk.hasStartDoor() else walk.hasDoor()) return null
-    val end = if (incoming) walk.from else walk.to
-    if (!end.hasPos() || end.hasQuay()) return null
-    val points = decodePath(walk.geometry)
-    if (points.size < 2 || points.size != walk.levelsCount) return null
-    val index = if (incoming) 0 else points.lastIndex
-    val p = points[index]
-    if (!p.withinMetres(end.pos, 2.0)) return null
-    val floor = walk.getLevels(index).takeIf { it.hasLevel() }?.level?.toDouble() ?: return null
-    if (levels.none { it.id == floor }) return null
-    for (candidate in listOf(end.pos, p)) {
-        val at = toLocal(candidate.lat, candidate.lon)
-        val area =
-            StationRouter.areasAt(graph, at.x, at.y, floor).firstOrNull {
-                it.kind == Station3D.AreaKind.FLOOR && it.closed?.active(day) != true
-            } ?: continue
-        val hit = graph.rules.snap(at, floor, day) ?: continue
-        if (
-            graph.kind[hit.edge] != StationRouter.WALK ||
-                hit.dist > MAX_FLOOR_SNAP_M ||
-                abs(hit.point.level - floor) > .01
-        )
-            continue
-        if (area !in StationRouter.areasAt(graph, hit.point.x, hit.point.y, floor)) continue
-        val label = end.name.ifBlank { if (incoming) "Start" else "Destination" }
-        return StationPoint.Coordinate(candidate.lat, candidate.lon, floor, label)
+/** Reopen an indoor start or destination in a hall whose walking graph is nearby in the same area. */
+private fun Station3D.Model.inHall(walk: Walk, incoming: Boolean, day: String): StationPoint? {
+    if ((if (incoming) walk.from else walk.to).hasQuay()) return null
+    val end = walk.indoorEnd(incoming) ?: return null
+    for (place in listOf(end.place, end.walk)) {
+        val at = StationRouter.Endpoint.Position(toLocal(place.lat, place.lon), number = end.number)
+        val level = rules.hall(at, day) ?: continue
+        return StationPoint.Coordinate(place.lat, place.lon, level, end.label)
     }
     return null
 }

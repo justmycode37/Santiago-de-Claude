@@ -27,10 +27,12 @@ import app.omniroute.santiago.sharing.bookmarkFor
 import app.omniroute.santiago.sharing.ticketUrl
 import app.omniroute.santiago.sports.SportsConnections
 import app.omniroute.santiago.stations.StationRouter
+import app.omniroute.santiago.stations.layoutKey
 import app.omniroute.santiago.stations.stationKey
 import app.omniroute.santiago.storage.samePlace
 import app.omniroute.santiago.system.hasLocation
 import app.omniroute.santiago.tracking.*
+import app.omniroute.santiago.transfers.walkAt
 import kante.v1.*
 import kante.v1.Place
 
@@ -470,7 +472,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
         }
     }
     val parts = remember(journey) { journey.parts() }
-    val changes = remember(parts) { transfers(parts) }
+    val changes = remember(journey) { journey.transfers() }
     val cannotStart = remember(journey, changes, now) { journeyCannotStartReason(journey, changes, now) }
     val ended = cannotStart == JourneyCannotStartReason.ENDED
     val ridesEmpty = remember(parts) { parts.none { it is Part.Ride } }
@@ -520,7 +522,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             }
     val liveOnReplan: (() -> Unit)? =
         if (following && follow != null) {
-            { model.resumeDirections(follow) }
+            { model.resumeDirections() }
         } else if (canReplan) {
             { replanJourneyPreservingConstraints(model, journey, from, to) }
         } else null
@@ -545,10 +547,11 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             dismissButton = { TextButton(onClick = { replace = false }) { Text(tr("Cancel")) } },
         )
     }
+    val localOnly = exiting || model.localSelection
     val boarding =
         rememberBoardingFormationSource(
             model.client,
-            localOnly = exiting || model.localSelection,
+            localOnly = localOnly,
             wheelchair = prefs.wheelchair,
         )
     // Validate the entrance with the same constraints as the 3D viewer.
@@ -622,10 +625,10 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                 onOverview = NoOp,
                 boarding = boarding,
                 onPlatform3D = if (holder.hasStation3D) ({ _, _ -> }) else null,
-                onStationWalkBoarding = if (holder.hasStation3D) ({ _, _, _ -> }) else null,
                 stationWalkPrefs = stationWalkPrefs,
-                onStationRoute = if (holder.hasStation3D) ({ _, _, _ -> }) else null,
-                onStationWalk = if (holder.hasStation3D) ({ _, _ -> }) else null,
+                onStationRoute = if (holder.hasStation3D) ({ _, _, _, _ -> }) else null,
+                onStationWalk = if (holder.hasStation3D) ({ _, _, _, _ -> }) else null,
+                onLayoutWalk = if (holder.hasStation3D) ({ _, _ -> }) else null,
                 alternative = viableAlternative,
                 onSelectAlternative = if (viableAlternative != null) ({ _ -> }) else null,
                 onReplan = if (holder.hasReplan) NoOp else null,
@@ -691,13 +694,14 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                                     toSector = train?.pickSectors?.firstOrNull(),
                                     boarding = train,
                                     toQuay = quay,
+                                    journeyWalk = journey.parts().walkAt(quay),
                                 ),
                             )
                         }
                     else null,
-                onStationWalkBoarding =
+                onStationWalk =
                     if (liveStation3D)
-                        { a, b, train ->
+                        { a, b, train, rides ->
                             model.push(
                                 Panel.Station(
                                     a.stationId,
@@ -708,6 +712,23 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                                     boarding = train,
                                     fromQuay = a,
                                     toQuay = b,
+                                    rides = rides,
+                                    localOnly = localOnly,
+                                ),
+                            )
+                        }
+                    else null,
+                onLayoutWalk =
+                    if (liveStation3D)
+                        { at, train ->
+                            val end = at.quay
+                            model.push(
+                                Panel.Station(
+                                    end.stationId,
+                                    boarding = train,
+                                    fromQuay = end.takeUnless { at.walk.boarding },
+                                    toQuay = end.takeIf { at.walk.boarding },
+                                    journeyWalk = at.walk,
                                 ),
                             )
                         }
@@ -715,23 +736,9 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                 stationWalkPrefs = stationWalkPrefs,
                 onStationRoute =
                     if (liveStation3D)
-                        { id, a, b ->
-                            model.push(Panel.Station(id, fromPoint = a, toPoint = b))
-                        }
-                    else null,
-                onStationWalk =
-                    if (liveStation3D)
-                        { a, b ->
+                        { id, a, b, rides ->
                             model.push(
-                                Panel.Station(
-                                    a.stationId,
-                                    a.label,
-                                    b.label,
-                                    a.sectors,
-                                    b.sectors,
-                                    fromQuay = a,
-                                    toQuay = b,
-                                ),
+                                Panel.Station(id, fromPoint = a, toPoint = b, rides = rides, localOnly = localOnly),
                             )
                         }
                     else null,
@@ -963,7 +970,12 @@ internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modi
     val available = model.settings.addons["station-3d"] == true
     val key by
         produceState<String?>(null, station, available, panel.localOnly) {
-            value = if (available) stationKey(context, station.id) ?: stationKey(context, station.name) else null
+            value =
+                if (available)
+                    stationKey(context, station.id)
+                        ?: stationKey(context, station.name)
+                        ?: layoutKey(context, station.id)
+                else null
             if (!panel.localOnly) context.widgetStop(station)
         }
     BoardSheet(
@@ -1020,6 +1032,7 @@ internal fun TripInfo(model: Planner, panel: Panel.TripInfo, modifier: Modifier 
                             to = quay.label.takeIf(String::isNotBlank),
                             toSector = train?.pickSectors?.firstOrNull(),
                             boarding = train,
+                            toQuay = quay,
                         ),
                     )
                 }
@@ -1077,19 +1090,13 @@ internal fun Guidance(model: Planner, follow: FollowState?, modifier: Modifier =
             model.faceForward = true
             model.move(follow.position, 17.0, follow.bearing?.toDouble())
         },
-        onReroute = { model.resumeDirections(follow) },
+        onReroute = model::resumeDirections,
         onDetails = { openGuidanceDetails(model, follow) },
         onAr = {
             if (model.settings.addons["ar"] == true) model.push(Panel.Addon("ar")) else model.push(Panel.Addons)
         },
         modifier = modifier,
-        onAcceptOffer = {
-            if (Follow.acceptRideOffer(context)) {
-                model.joinPreview = null
-                model.lockPosition = true
-                model.faceForward = true
-            } else model.tell("That connection is no longer available.")
-        },
+        onAcceptOffer = model::takeRideOffer,
         onDismissOffer = Follow::dismissRideOffer,
         accessNotice = { GuidanceAccess(model.settings.prefs.tripNotice, model.settings.prefs.alightBuzz) },
     )

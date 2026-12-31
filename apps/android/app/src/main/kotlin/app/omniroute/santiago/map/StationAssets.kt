@@ -1,6 +1,7 @@
 package app.omniroute.santiago.map
 
 import android.content.res.AssetManager
+import app.omniroute.santiago.kante.StationWire.Format
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.stations.StationScript
@@ -102,7 +103,7 @@ internal class StationAssets(
 
     private fun data(path: String): JSONObject? = optionalAsset {
         val text = read(path) ?: return@optionalAsset null
-        JSONObject(if (path.endsWith(".js")) StationScript.payload(text) else text)
+        if (path.endsWith(".js")) StationScript.payload(text) else JSONObject(text)
     }
 
     fun load(key: String): StationMesh? = optionalAsset {
@@ -112,9 +113,12 @@ internal class StationAssets(
             if (rail) {
                 val uic = key.removePrefix("rail-")
                 if (layouts == null) return@optionalAsset null
-                data("stations3d/$layouts/$uic.json")?.getJSONObject("stations")?.getJSONObject(uic)
-            } else data("stations3d/$key.solid.js")
-        if (model == null) return@optionalAsset null
+                val raw = read("stations3d/$layouts/$uic.json") ?: return@optionalAsset null
+                StationScript.payload(raw, Format.LAYOUT, uic).getJSONObject("solid")
+            } else {
+                val raw = read("stations3d/$key.solid.js") ?: return@optionalAsset null
+                StationScript.payload(raw, Format.SOLID, key)
+            }
         val anchor = model.getJSONArray("origin")
         val origin = StationFrame(anchor.getDouble(0), anchor.getDouble(1))
         require(origin.longitude in 4.0..13.0 && origin.latitude in 44.0..49.0)
@@ -122,6 +126,7 @@ internal class StationAssets(
         val credits = linkedSetOf<String>()
         val uics = mutableSetOf<String>()
         val levels = mutableMapOf<Double, Double>()
+        val numbered = mutableMapOf<Double, Double>()
         val ghostPart = if (rail || parts == null) null else data("$parts/$key.json")
         if (!rail) {
             model.optJSONArray("attribution")?.strings()?.forEach { credits.add(it) }
@@ -133,6 +138,12 @@ internal class StationAssets(
                     val height = row.optDouble("z", Double.NaN)
                     if (level.isFinite() && height in -500.0..500.0) levels[level] = height
                 }
+                // A walk has the numbers on the signs. Where two floors share one, its height is not known.
+                val byNumber = List(table.length(), table::getJSONObject).groupBy { it.optDouble("number") }
+                for ((number, rows) in byNumber) rows
+                    .singleOrNull()
+                    ?.let { levels[it.getDouble("id")] }
+                    ?.let { numbered[number] = it }
             }
             val ownFloors =
                 ghostPart?.optJSONArray("floors")?.rings(0.0)?.takeIf { it.isNotEmpty() }
@@ -161,7 +172,7 @@ internal class StationAssets(
                 it == "© OpenStreetMap contributors" || it == "opentransportdata.swiss" || it == "© swisstopo"
             },
             uics,
-            levels,
+            numbered,
         )
     }
 

@@ -24,13 +24,14 @@ class RideChangesTest {
         at: Long = now,
         hidden: Boolean = true,
         from: Int = 0,
+        riding: Set<Int> = emptySet(),
     ): RideNews? {
         val j = TestTrips.journey(first).toBuilder()
         if (second != null) {
             if (second.stayOnBoard) j.removeLegs(2)
             j.addLegs(Leg.newBuilder().setRide(second))
         }
-        return watcher.observe(TestTrips.model(j.build()), from, at, hidden) { it }
+        return watcher.observe(TestTrips.model(j.build()), from, at, hidden, riding) { it }
     }
 
     @Test
@@ -87,6 +88,19 @@ class RideChangesTest {
         val skipped = through.toBuilder().setTo(through.to.toBuilder().setSkipped(true)).build()
         assertEquals("This stop or journey is no longer available.", see(ride, skipped)?.title)
         assertNull(see(ride, through))
+    }
+
+    @Test
+    fun onBoardOnlyTheStopWhereTheyGetOffMatters() {
+        assertNull(see())
+        val at = now + 500_000 // (long since it left)
+        val board = ride.toBuilder().setFrom(ride.from.toBuilder().setSkipped(true)).build()
+        assertNull(see(board, at = at, riding = setOf(1)))
+        val alight = board.toBuilder().setTo(ride.to.toBuilder().setSkipped(true)).build()
+        val told = see(alight, at = at, riding = setOf(1))!!
+        assertEquals("This stop or journey is no longer available.", told.title)
+        assertEquals("until they are there", now + 900_000, told.untilMs)
+        assertNull("taken back", see(board, at = at, riding = setOf(1)))
     }
 
     @Test

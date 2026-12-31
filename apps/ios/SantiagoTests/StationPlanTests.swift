@@ -46,61 +46,111 @@ final class StationPlanTests: XCTestCase {
         ))
     }
 
+    private func plan(_ m: Station3D.Model, _ s: Station3D.Solid, _ r: StationRouter.Route?, showAll: Bool = false,
+                      firstPerson: Bool = false) throws -> StationPlan
+    {
+        try StationPlan.build(m, s, route: r, showAll: showAll, firstPerson: firstPerson, look: .init(dark: false)).plan
+    }
+
+    /// Whether walls hide places (with the closed room each is in) from an eye.
+    private func hidden(in plan: StationPlan, _ eye: XY, level: Double,
+                        _ places: [(XY, Int?)]) throws -> [Bool]
+    {
+        let floor = Float(plan.z(level)), up = SIMD3<Float>(0, 1.6, 0)
+        let items = places.map { at, room in
+            StationLabels.Item(
+                .init(style: .stops, text: "x", at: plan.scene(at, plan.z(level)) + up, z: plan.z(level),
+                      room: room),
+                stretch: 1,
+                size: SIMD2(1, 1)
+            )
+        }
+        // (from above, 100 m to each side)
+        var view = StationLabels.View(matrix: [0.01, 0, 0, 0, 0, 0, 0, 0, 0, -0.01, 0, 0, 0, 0, 0, 1],
+                                      size: SIMD2(900, 900))
+        view.eye = .init(at: plan.scene(eye, plan.z(level)) + up, floor: floor, station: plan.station,
+                         route: plan.way, centre: plan.centre)
+        let shown = try StationLabels.place(JSONEncoder().encode(items), in: view).placed.map(\.index)
+        return places.indices.map { !shown.contains($0) }
+    }
+
     func testDoorwayWhereTheWayGoes() throws {
-        let (m, s) = Self.model(), plan = StationPlan(model: m, solid: s, route: try route(m), firstPerson: true)
+        let (m, s) = Self.model(), plan = try plan(m, s, route(m), firstPerson: true)
         XCTAssertEqual(plan.stretch, 1)
-        XCTAssertFalse(plan.wallBetween(XY(15, 4), XY(25, 4), level: 0, whole: true), "one walks through here")
-        XCTAssertTrue(plan.wallBetween(XY(15, 8), XY(25, 8), level: 0, whole: true))
-        XCTAssertEqual(plan.room(at: XY(27, 14), 0), 0)
-        XCTAssertGreaterThan(Plane.length(plan.clearOfWalls(XY(20.1, 14), level: 0, 0.65), XY(20, 14)), 0.6)
-        XCTAssertEqual(plan.levelOver(0)?.id, 1)
-        XCTAssertEqual(plan.roomHeight(0), 3.4, accuracy: 1e-9)
+        // (one walks through at y 4)
+        XCTAssertEqual(try hidden(in: plan, XY(15, 4), level: 0, [(XY(25, 4), nil)]), [false])
+        XCTAssertEqual(try hidden(in: plan, XY(15, 8), level: 0, [(XY(25, 8), nil), (XY(16, 8), nil)]), [true, false])
+        // what is said of a shop is not hidden by its own walls
+        XCTAssertEqual(try hidden(in: plan, XY(27, 6), level: 0, [(XY(27, 14), nil)]), [true])
+        XCTAssertEqual(try hidden(in: plan, XY(27, 6), level: 0, [(XY(27, 14), 0)]), [false])
+        XCTAssertEqual(try hidden(in: plan, XY(15, 8), level: 1, [(XY(25, 8), nil)]), [false])
     }
 
     /// A line is held in every cell of its box: one across all that a station may be is far more in memory than in its file.
     func testLinesThatFillTheGridsAreNoStation() {
         var (m, s) = Self.model()
-        XCTAssertTrue(m.isPlausible && s.isPlausible)
+        XCTAssertTrue(StationScriptPayload.accepts(m) && StationScriptPayload.accepts(s))
         s.walls.append(.init(level: 0, z: 0, line: [XY(-4000, 0), XY(4000, 0)], kind: "wall"))
-        XCTAssertTrue(s.isPlausible, "long, and in few cells")
+        XCTAssertTrue(StationScriptPayload.accepts(s), "long, and in few cells")
         s.walls.append(.init(level: 0, z: 0, line: [XY(-4000, -4000), XY(4000, 4000)], kind: "wall"))
-        XCTAssertFalse(s.isPlausible)
+        XCTAssertFalse(StationScriptPayload.accepts(s))
         m.graph.nodes += [XYL(-4000, -4000, 0), XYL(4000, 4000, 0)]
         m.graph.edges.append(.init(a: 4, b: 5))
-        XCTAssertFalse(m.isPlausible)
+        XCTAssertFalse(StationScriptPayload.accepts(m))
     }
 
     func testAnEdgeToNoNodeOpensNoWall() throws {
         let (whole, s) = Self.model()
         var m = whole
         m.graph.edges += [.init(a: -1, b: 1), .init(a: 0, b: 99)]
-        let plan = StationPlan(model: m, solid: s, route: try route(m), firstPerson: true)
-        XCTAssertFalse(plan.wallBetween(XY(15, 4), XY(25, 4), level: 0, whole: true), "one still walks through here")
-        XCTAssertTrue(plan.wallBetween(XY(15, 8), XY(25, 8), level: 0, whole: true))
+        let plan = try plan(m, s, route(m), firstPerson: true)
+        let seen = try hidden(in: plan, XY(15, 4), level: 0, [(XY(25, 4), nil), (XY(25, 12), nil)])
+        XCTAssertEqual(seen, [false, true], "one still walks through here")
     }
 
-    func testSmoothWay() throws {
-        let (m, s) = Self.model(), r = try route(m), plan = StationPlan(model: m, solid: s, route: r),
-            sw = try XCTUnwrap(plan.smooth)
-        XCTAssertEqual(sw.along.last!, r.dists.last!, accuracy: 1e-6)
-        // the corner is cut, the door is met in its middle, and no point is in the shop or off the floor
-        let corner = try XCTUnwrap(sw.at(32))
+    func testTheWalkIsSmooth() throws {
+        let (m, s) = Self.model(), r = try route(m), play = try StationPlay(plan(m, s, r, firstPerson: true))
+        XCTAssertEqual(try XCTUnwrap(play.pose(at: play.duration)).along, r.dists.last!, accuracy: 1e-3)
+        // the corner is cut, the door is met in its middle, and no point is in the shop
+        let corner = try XCTUnwrap(play.pose(at: play.seek(32)))
         XCTAssertGreaterThan(Plane.length(corner.xy, XY(36, 4)), 0.4)
-        XCTAssertEqual(try XCTUnwrap(sw.at(16)).y, 4, accuracy: 0.6)
-        for p in sw.xy { XCTAssertTrue(plan.isWalkable(0, p), "\(p)") }
-        for (a, b) in zip(sw.xy, sw.xy.dropFirst()) { XCTAssertLessThan(Plane.length(a, b), 1.2) }
-        XCTAssertEqual(plan.points(of: r.steps[0]).first?.x ?? 0, 4, accuracy: 1.5)
+        XCTAssertEqual(try XCTUnwrap(play.pose(at: play.seek(16))).xy.y, 4, accuracy: 0.6)
+        var last = try XCTUnwrap(play.pose(at: 0))
+        for t in stride(from: 0, through: play.duration, by: 0.1) {
+            let p = try XCTUnwrap(play.pose(at: t))
+            XCTAssertLessThan(Plane.length(p.xy, last.xy), 1.2)
+            XCTAssertFalse(Plane.isInside(p.xy, s.rooms[0].ring), "\(p.xy)")
+            XCTAssertGreaterThanOrEqual(p.along, last.along - 1e-3)
+            last = p
+        }
     }
 
     func testFocusShowsTheFloorsOfTheWay() throws {
         let (m, s) = Self.model(), r = try route(m)
-        let plan = StationPlan(model: m, solid: s, route: r)
-        XCTAssertTrue(plan.onLevel(0)); XCTAssertFalse(plan.onLevel(1)); XCTAssertTrue(plan.isShown(XY(
-            -20,
-            0
-        ))); XCTAssertFalse(plan.isShown(XY(200, 0)))
-        XCTAssertTrue(StationPlan(model: m, solid: s, route: r, showAll: true).onLevel(1))
-        XCTAssertEqual(plan.distanceToWay(XY(10, 10)), 6, accuracy: 1e-9)
+        XCTAssertEqual(try plan(m, s, r).world.focus?.levels, [0])
+        XCTAssertNil(try plan(m, s, r, showAll: true).world.focus)
+        XCTAssertEqual(try plan(m, s, r).world.labels.filter { $0.kind == "level" }.map(\.level), [0])
+        XCTAssertEqual(try plan(m, s, nil).world.labels.filter { $0.kind == "level" }.map(\.level), [0, 1])
+    }
+
+    func testTheStationIsDrawnInItsParts() throws {
+        let (m, s) = Self.model(), r = try route(m), look = StationLook(dark: true)
+        let over = try StationPlan.build(m, s, route: r, look: look), eye = try StationPlan.build(
+            m,
+            s,
+            route: r,
+            firstPerson: true,
+            look: look
+        )
+        XCTAssertEqual(Set(over.meshes.keys), ["body", "lines"])
+        XCTAssertTrue(Set(eye.meshes.keys).isSuperset(of: ["floors", "walls", "front:shop"]))
+        for (name, mesh) in over.meshes.merging(eye.meshes, uniquingKeysWith: { a, _ in a }) {
+            XCTAssertEqual(mesh.indices.count, mesh.positions.count, name)
+            XCTAssertTrue(mesh.positions.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }, name)
+        }
+        XCTAssertEqual(Set(over.plan.wayMeshes(look: look).keys), ["core", "joints", "case", "marks"])
+        XCTAssertEqual(Set(over.plan.wayMeshes(step: 0, look: look).keys), ["core", "case"])
+        XCTAssertEqual(Set(eye.plan.wayMeshes(look: look).keys), ["line", "marks"])
     }
 
     func testFollowing() throws {

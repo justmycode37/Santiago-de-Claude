@@ -17,7 +17,7 @@ nonisolated struct JourneyStations: Sendable {
     /// Where the trip goes.
     var destination: CLLocationCoordinate2D?
 
-    static let nearKm = 0.5, platformNearKm = 0.8
+    static let platformNearKm = 0.8
 
     init(
         _ t: JourneyTimeline?,
@@ -240,28 +240,6 @@ nonisolated struct JourneyStations: Sendable {
         var alight: Bool, board: Bool
     }
 
-    private struct End: Encodable {
-        var key: String?
-        var platform: Bool, position: Bool, edge: Bool, outside: Bool
-    }
-    private struct Selection: Decodable {
-        enum Source: String, Decodable { case outside, position, platform, spot }
-        var key: String, from: Source, to: Source
-    }
-
-    private func at(_ c: CLLocationCoordinate2D, _ label: String?) -> Point {
-        .coordinate(
-            latitude: c.latitude,
-            longitude: c.longitude,
-            label: label
-        )
-    }
-    private func end(_ c: Kante_V1_StopCall, _ p: PlatformPoint?) -> Point {
-        let ref = QuayText.label(c) ?? p?.edge?.ref ?? "",
-            pos = p?.coordinate ?? (c.quay.hasPos ? c.quay.pos.coordinate : nil), level = p?.edge?.level
-        if ref.isEmpty { return Point(latitude: pos?.latitude, longitude: pos?.longitude, level: level) }
-        return Point.platform(uic: c.uic, ref: ref, at: pos, level: level)
-    }
     private func rideStep(_ n: Int?) -> JourneyStep? {
         n.flatMap { n in
             timeline?.steps.first { $0.kind == .ride && $0.ride == n }
@@ -276,62 +254,49 @@ nonisolated struct JourneyStations: Sendable {
         let change = st.kind == .change
         let a = change || st.next == nil ? st.from.map { t.rides[$0].to } : nil
         let b = st.next.map { t.rides[$0].from }
-        let off = a.map { end($0, rideStep(st.prevRide)?.arrAt) }
-        let on = b.map { end($0, rideStep(st.nextRide)?.depAt) }
-        let here = startIsChosen || st.via != nil ? nil : user
-        let start = change ? st.off : here ?? st.lines.first?.first
-        let goal = change ? st.on : (st.via == .to ? t.vias(at: st).first.map {
-            CLLocationCoordinate2D(latitude: $0.place.latitude, longitude: $0.place.longitude)
-        } ?? st.end : destination) ?? st.lines.last?.last
-        func facts(_ call: Kante_V1_StopCall?, _ p: Point?, _ outside: CLLocationCoordinate2D?) -> End {
-            End(key: call.flatMap(Self.key), platform: p?.ref != nil, position: p?.coordinate != nil,
-                edge: call?.quay.precision == .edge, outside: outside != nil)
+        func evidence(_ call: Kante_V1_StopCall?, _ outside: CLLocationCoordinate2D?) -> StationWire.Evidence {
+            let q = call?.quay
+            return .init(
+                edge: q?.precision == .edge,
+                key: call.flatMap(Self.key),
+                level: q.flatMap { $0.hasLevel ? Double($0.level) : nil },
+                outside: outside.map(StationWire.Position.init),
+                position: q.flatMap { $0.hasPos ? StationWire.Position($0.pos.coordinate) : nil },
+                reference: q?.label,
+                sector: q?.sectors,
+                uic: call?.uic,
+                unspecified: q?.precision == .unspecified
+            )
         }
-        let ends = ["from": facts(a, off, start), "to": facts(b, on, goal)]
-        guard let choice = Rules.ask(.ways, ["transfer": ends], as: Selection.self) else { return nil }
-        func selected(_ source: Selection.Source, _ point: Point?, _ outside: CLLocationCoordinate2D?,
-                      _ label: @autoclosure () -> String?) -> Point?
-        {
-            if source == .outside { return outside.map { at($0, label()) } }
-            guard var point else { return nil }
-            point.isSpot = source == .spot
-            return point
+        let goal = st.via == .to ? t.vias(at: st).first.map {
+            CLLocationCoordinate2D(latitude: $0.place.latitude, longitude: $0.place.longitude)
+        } ?? st.end : destination
+        guard let choice = StationWire.transfer(.init(
+            change: change, chosen: startIsChosen, destination: goal.map(StationWire.Position.init),
+            from: evidence(a, change ? st.off : st.lines.first?.first),
+            to: evidence(b, change ? st.on : st.lines.last?.last),
+            user: user.map(StationWire.Position.init), via: st.via != nil
+        )) else { return nil }
+        func selected(_ end: StationWire.Endpoint, _ label: @autoclosure () -> String?) -> Point {
+            Point(uic: end.uic, ref: end.reference.map { $0 + (end.sector ?? "") },
+                  latitude: end.position?.lat, longitude: end.position?.lon,
+                  number: end.number, tolerance: end.tolerance, isSpot: end.spot, label: end.outside ? label() : nil)
         }
         func startLabel() -> String? {
             if change { return a?.stopName }
-            if let start, let to = on?.coordinate,
-               km(start, to) > Self.nearKm { return String(localized: "the way in") }
-            if here != nil { return nil }
+            if choice.wayIn { return String(localized: "the way in") }
+            if choice.here { return nil }
             if st.via != nil { return t.vias(at: st).first?.place.title ?? String(localized: "Via") }
             return String(localized: "the start")
         }
-        guard let from = selected(choice.from, off, start, startLabel()),
-              let to = selected(choice.to, on, goal, change ? b?.stopName : st.toName) else { return nil }
-        return Core(key: choice.key, from: from, to: to, alight: choice.from != .outside, board: choice.to != .outside)
+        return Core(
+            key: choice.key, from: selected(choice.from, startLabel()),
+            to: selected(choice.to, change ? b?.stopName : st.toName),
+            alight: !choice.from.outside, board: !choice.to.outside
+        )
     }
 
     // MARK: - Trains
-
-    /// The way along the first (or last) 40 m of a line, degrees from north.
-    static func bearing(_ line: [CLLocationCoordinate2D], atEnd: Bool, metres m: Double = 40) -> Double? {
-        let p = atEnd ? line.reversed() : line
-        guard let first = p.first else { return nil }
-        var to: CLLocationCoordinate2D?, run = 0.0
-        for (a, b) in zip(p, p.dropFirst()) {
-            let d = GuidanceMath.distance(a, b)
-            if d > 0, run + d >= m {
-                let k = (m - run) / d
-                to = .init(
-                    latitude: a.latitude + (b.latitude - a.latitude) * k,
-                    longitude: a.longitude + (b.longitude - a.longitude) * k
-                )
-                break
-            }
-            run += d; to = b
-        }
-        guard let to, GuidanceMath.distance(first, to) >= 1e-6 else { return nil }
-        return (LiveGeo.bearing(first, to) + (atEnd ? 180 : 0)).truncatingRemainder(dividingBy: 360)
-    }
 
     /// A ride as the coach planning knows it, without the walks at its ends.
     func ride(_ n: Int, _ role: StationTrain.Role) -> StationTrain? {
@@ -341,24 +306,16 @@ nonisolated struct JourneyStations: Sendable {
         switch first.line
             .mode { case .rail: mode = .train; case .tram: mode = .tram; case .bus: mode = .bus; default: return nil }
         let bc = r.from, ac = r.to
-        var bh = first.straightHops.contains(0) ? nil : Self.bearing(Polyline.decode(first.path), atEnd: false)
-        var ah = last.straightHops.contains(UInt32(last.intermediate.count)) ? nil : Self.bearing(
-            Polyline.decode(last.path),
-            atEnd: true
-        )
-        if mode != .train {
-            func line(_ a: CLLocationCoordinate2D?, _ b: CLLocationCoordinate2D?) -> Double? {
-                a.flatMap { a in
-                    b.flatMap { a.isSame(as: $0) ? nil : LiveGeo.bearing(
-                        a,
-                        $0
-                    ) }
-                }
-            }
-            let g0 = Polyline.decode(first.geometry), g1 = Polyline.decode(last.geometry)
-            bh = bh ?? (first.hasBearing ? Double(first.bearing) : line(g0.first, g0.dropFirst().first))
-            ah = ah ?? line(g1.dropLast().last, g1.last)
+        /// The way it leaves (or arrives), degrees from north.
+        func heading(_ leg: Kante_V1_RideLeg, hop: Int, arriving: Bool) -> Double? {
+            StationWire.heading(.init(
+                arriving: arriving, bearing: !arriving && leg.hasBearing ? Double(leg.bearing) : nil,
+                geometry: leg.geometry, path: leg.path, rail: mode == .train,
+                straight: leg.straightHops.contains(UInt32(hop))
+            ))
         }
+        let bh = heading(first, hop: 0, arriving: false),
+            ah = heading(last, hop: last.intermediate.count, arriving: true)
         func end(_ c: Kante_V1_StopCall, _ p: PlatformPoint?, _ h: Double?) -> StationTrain.End {
             .init(
                 uic: c.uic,
@@ -431,5 +388,11 @@ nonisolated struct JourneyStations: Sendable {
         j = i
         while isChange(j + 1), isTrain(j + 2) { j += 2; out.append(j) }
         return out
+    }
+}
+
+nonisolated extension StationWire.Position {
+    init(_ p: CLLocationCoordinate2D) {
+        self.init(lat: p.latitude, lon: p.longitude)
     }
 }

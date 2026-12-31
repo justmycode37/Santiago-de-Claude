@@ -22,16 +22,8 @@ import {
   type TrainCoach,
   type TrainEngine,
 } from '../src/train-formation.ts';
-import {
-  FILLER,
-  doorsOf,
-  layoutAtStop,
-  layoutTrain,
-  pickCoach,
-  planCoach,
-  planNearestDoor,
-} from '../src/train-layout.ts';
-import { StationRoute as SR } from '../src/station-route.ts';
+import { doorsOf, layoutAtStop, layoutTrain, pickCoach, planCoach, planNearestDoor } from '../src/train-layout.ts';
+import { StationRoute as SR, type StationDoorWalk } from '../src/station-route.ts';
 import { assert, eq, finish, group, loadStation, test, testAsync, withGlobals } from './test-util.mts';
 
 type FStop = { uic?: number | string; name?: string };
@@ -658,6 +650,78 @@ await testAsync('missing coaches and forecasts never trigger a request to a seco
 });
 
 group('Train/tram/bus layout & door-to-door coach planning');
+await testAsync('the train you get off stands in its published order, or as a typical one', async () => {
+  // It turns at Bern: 11, 12 and 13 come in from C to A, and it leaves as 13 and 12.
+  const coach = (position: number, number: number, sectors: string, fromUic: string, toUic: string) => ({
+    ...{ position, number, evn: 'e' + number, lengthM: 26.4, fromUic, toUic, stops: [{ uic: UB, sectors }] },
+    ...(number === 11 ? { seatsFirst: 60 } : { seatsSecond: 90 }),
+  });
+  const turning = create(FormationSchema, {
+    vehicles: [
+      coach(1, 11, 'C', UZ, UB),
+      coach(2, 12, 'B', UZ, UB),
+      coach(3, 13, 'A', UZ, UB),
+      coach(1, 13, 'C', UB, UBS),
+      coach(2, 12, 'B', UB, UBS),
+    ],
+  });
+  let calls = 0;
+  const load = (number: string, formation: Formation | null, publicTrip = true) => {
+    const end = { uic: UB, ref: '7', sectors: 'A-C' } as RideEnd;
+    const train = { id: number, trip: number, number, publicTrip, role: 'alight', mode: 'train', through: true };
+    const at = {
+      operator: 'SBB',
+      category: 'IC',
+      line: 'IC1',
+      headsign: 'Bern',
+      date: '2026-12-10',
+      dep: 0,
+      board: { ...end, uic: UZ },
+      alight: end,
+      ...end,
+    };
+    return loadTrain({ ...train, ...at } as Station3DTrain, {
+      base: 'https://engine.test',
+      formation: async () => (calls++, formation ?? Promise.reject(new Error('offline'))),
+    });
+  };
+  // from sector A on
+  const drawn = ({ coaches, sectors }: { coaches: TrainCoach[] | null; sectors: string[] }) => {
+    const { cars, sectors: along } = layoutTrain(loadModel('bern'), '7', { coaches, sectors, approx: true })!;
+    const at = (name: string) => along.find((s) => s.name === name)!.s0;
+    return (at('A') < at('C') ? cars : cars.toReversed()).map((c) => c.coach?.number ?? null);
+  };
+  const shown = await load('9101', turning);
+  eq(drawn(shown), [13, 12, 11]);
+  eq(
+    shown.coaches!.map((c) => c.cls),
+    [1, 2, 2],
+  );
+  eq(
+    parseFormation(turning, UB, UBS)!.map((c) => c.number),
+    [13, 12],
+  );
+  eq(calls, 1);
+  for (const typical of [
+    await load('9102', create(FormationSchema)),
+    await load('9103', null),
+    await load('9101', turning, false),
+  ]) {
+    eq(typical.coaches, null);
+    const cars = drawn(typical);
+    assert(cars.length >= 2 && cars.every((c) => c === null));
+  }
+  eq(calls, 3);
+});
+test('only trains on metre gauge are narrow, at real stations with both', () => {
+  for (const [key, narrow, wide] of [
+    ['chur', '10', '8'],
+    ['bern', '21', '7'],
+  ] as const) {
+    const of = (ref: string) => layoutTrain(loadModel(key), ref, { coaches: null, sectors: [], approx: true })?.narrow;
+    eq([of(narrow), of(wide)], [true, false]);
+  }
+});
 test('layoutTrain across 7 real stations, layoutAtStop tram/bus & pickCoach', () => {
   for (const [key, ref] of [
     ['bern', '7'],
@@ -698,7 +762,7 @@ test('layoutTrain across 7 real stations, layoutAtStop tram/bus & pickCoach', ()
           return Math.abs(c.s1 - c.s0 - c.coach!.len) < 0.01 && mid > sLo - slack && mid < sHi + slack;
         }) &&
         (ord === '[1,2,3,4,5,6]' || ord === '[6,5,4,3,2,1]') &&
-        dist(L.at((sm.s0 + sm.s1) / 2), sm.mid) < 0.01 &&
+        dist(sm.a, sm.mid) + dist(sm.mid, sm.b) < Math.abs(sm.s1 - sm.s0) + 3 &&
         Math.abs(Math.hypot(L.side[0], L.side[1]) - 1) < 1e-6 &&
         loco.noseA &&
         loco.noseB &&
@@ -706,7 +770,7 @@ test('layoutTrain across 7 real stations, layoutAtStop tram/bus & pickCoach', ()
         Lf.cars.length >= 2 &&
         Math.abs(Lf.cars[0].s0 - lo) < 0.01 &&
         Math.abs(Lf.cars.at(-1)!.s1 - hi) < 0.01 &&
-        Lf.cars.every((c, i) => c.coach === null && c.idx === FILLER + i),
+        Lf.cars.every((c, i) => c.coach === null && c.idx === 1000 + i),
       `${key} ${ref}`,
     );
   }
@@ -766,8 +830,7 @@ test('layoutTrain across 7 real stations, layoutAtStop tram/bus & pickCoach', ()
   const st7 = bern.stops!.find((s) => s.mode === 'train' && s.ref === '7')!,
     ent = { entrance: 'Bahnhofplatz (main hall)' };
   for (const c of Lb.cars) {
-    const p = Lb.at((c.s0 + c.s1) / 2),
-      xy: XY = [p[0] + Lb.side[0] * 2.6, p[1] + Lb.side[1] * 2.6];
+    const xy: XY = [0, 1].map((i) => (c.a[i] + c.b[i]) / 2 + Lb.side[i] * 2.6) as unknown as XY;
     const r = SR.route(bern, ent, { stop: { uic: st7.uic, ref: '7', at: xy } }, {})!;
     assert(r.toAt && dist(r.points.at(-1)! as unknown as XY, xy) < 9, 'door routed');
   }
@@ -781,7 +844,7 @@ test('layoutTrain across 7 real stations, layoutAtStop tram/bus & pickCoach', ()
     heading: 90,
   })!;
   const front = Lt.cars.at(-1)!.b,
-    d = Lt.dir(0),
+    d: XY = [-Lt.side[1], Lt.side[0]],
     Lbus = layoutAtStop(bern, 'bus', { uic: busStop.uic, ref: 'U', ll: null, heading: 0 })!;
   const ahead = Math.max(
     0,
@@ -1029,11 +1092,12 @@ await testAsync(
     )!;
     const fast = p1.alight!.seconds!,
       stairs = Object.create(SR) as typeof SR;
-    stairs.route = (m, a, b, pr) => {
-      const r = SR.route(m, a, b, pr);
-      return r && a?.stop?.ref === '7' && b?.stop?.ref === '8' && r.seconds <= fast + 0.5
-        ? { ...r, relaxed: ['stepFree' as const] }
-        : r;
+    // (as if the fastest walks of the change broke a preference)
+    stairs.doors = (m, a, b, pr) => {
+      const r = SR.doors(m, a, b, pr),
+        change = a?.stop?.ref === '7' && b?.stop?.ref === '8';
+      const late = (w: StationDoorWalk | null) => w && { ...w, rank: w.rank + (w.seconds <= fast + 0.5 ? 100000 : 0) };
+      return change ? { ...r, walks: r.walks.map((row) => row.map(late)) } : r;
     };
     const [chS0, chS1] = mkCh('s'),
       [chO0] = mkCh('o', { number: '3005' }, { operator: 'Nowhere Rail' });
@@ -1121,12 +1185,12 @@ await testAsync(
     ))!;
     assert(
       Lf.cars.length >= 2 &&
-        Lf.cars[0].idx === FILLER &&
+        Lf.cars[0].idx === 1000 &&
         fd.length >= 1 &&
         fd.every((x) => x.s >= Lf.cars[1].s0 && x.s <= Lf.cars[1].s1) &&
         pn.nearest === 'sectors' &&
         pn.board!.door &&
-        pn.board!.idx >= FILLER &&
+        pn.board!.idx >= 1000 &&
         secs.includes(pn.board!.door.sector!) &&
         laySecs.cars.every((car) =>
           doorsOf(laySecs, car.idx).every((door) => {

@@ -6,14 +6,12 @@ The rule behind everything here: work that nobody can see does not run, and what
 
 ## The map at rest
 
-MapLibre can only draw whole frames. A vehicle that moves by a pixel, or glass that swells under a finger, would cost every tile, line and label again.
+The [map's engine](map-engine.md) draws the ground and the signs over it (names, stops, pins, vehicles, the Follow marker) into two pictures off the screen, only when one of them changes. A picture of the vehicles that is the same as the last one is not handed to it (`map/MapMarkers.kt`).
 
-`rendering/MapReplay.kt` avoids that. While the camera stands still it keeps one copy of the map. A vehicle step or a glass change then draws the copy, the markers and the glass, and swaps, without MapLibre. The copy counts until MapLibre has something new to show for any reason, so nothing has to know what the map contains. A moving map is always MapLibre's own.
+MapLibre [lays them into its frame](map-engine.md#in-maplibres-frame) with what is not in the engine yet, and can only draw whole frames. A vehicle that moves by a pixel, or glass that swells under a finger, would cost everything it draws again. `rendering/MapReplay.kt` avoids that. While the camera stands still it keeps one copy of MapLibre's picture, without signs and glass. A change of either then draws the copy, the signs and the glass, and swaps, without MapLibre. The copy counts until MapLibre has something new to show for any reason, so nothing has to know what it contains. A moving map is always MapLibre's own.
 
-- Every frame MapLibre draws while the camera is still renews the copy, as long as something asked for a frame in the last second. Do not reduce this to one copy "once the map has settled": MapLibre asks for more frames for 300 ms after it placed its labels, and vehicles asking for whole frames in that time keep a tilted map drawing for good.
-- Trip and search pins lie on transparent sheets of their own, so vehicles pass under them. Pins that hide behind 3D buildings need MapLibre's depth and switch the vehicles back to whole frames.
-- Markers that have not changed are drawn again without layout or upload (`rendering/MarkerRenderer.kt`).
-- The glass keeps its blurred backdrops while nothing under them has changed (`GlassRenderer.hintReplay`).
+- Every frame MapLibre draws while the camera is still renews the copy, as long as signs or glass asked for a frame in the last second. Do not reduce this to one copy "once the map has settled": MapLibre asks for more frames for 300 ms after it placed its labels, and glass asking for whole frames in that time keeps it drawing for good.
+- The glass keeps its blurred backdrops while the copy and the signs are the same (`GlassRenderer.hintReplay`).
 
 A layer of ours that draws inside MapLibre's frame must hand its shader program back. MapLibre sets all other GL state again after a custom layer, but it compares the program with its own record only. Without this, the next piece of the map is drawn with our shader, and MapLibre writes its texture unit into it for good. `rendering/MapLayerBridge.kt` takes care of it for every layer. Uniforms that are set once, such as sampler units, rely on that.
 

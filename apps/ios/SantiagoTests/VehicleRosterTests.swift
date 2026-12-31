@@ -84,7 +84,7 @@ nonisolated struct VehicleRosterTests {
         }
     }
 
-    /// The Polybahn's open platform is uphill, also on the way down to Central, and does not change ends where it is nearly level.
+    /// The Polybahn's open platform is uphill, also on the way down to Central. (Which end that is: engine/rust/crates/coach.)
     @Test func aFunicularsFrontIsUphill() throws {
         let fleet = try #require(Self.fleet), makes = VehicleMakes(roster: { fleet })
         let car = makes.of(mode: .funicular, category: "FUN", operator: "Poly-Bahn Zürich", name: "24"),
@@ -96,18 +96,7 @@ nonisolated struct VehicleRosterTests {
             )
         let look = try #require(car.looks.first)
         #expect(car.facesUp && !train.facesUp && fleet.cars[look.car].id == "others-polybahn/car")
-        #expect(VehicleMake.climbs(rear: 410, front: 412, length: 8.8, before: false) && !VehicleMake.climbs(
-            rear: 412,
-            front: 410,
-            length: 8.8,
-            before: true
-        ))
-        #expect(!VehicleMake.climbs(rear: 410, front: 410.1, length: 8.8, before: false) && VehicleMake.climbs(
-            rear: 410.1,
-            front: 410,
-            length: 8.8,
-            before: true
-        ))
+        #expect(look.join?.count == 3)
     }
 
     /// The small funiculars and cable cars wear their own colours; a chairlift beside them, and a line whose car nobody knows, stays neutral.
@@ -455,7 +444,7 @@ nonisolated struct VehicleRosterTests {
                 front: SIMD3(Float(x + make.parts[i]), Float(north), Float(sea)),
                 height: Float(l.height),
                 colour: Traffic.colour(0x2D327D, there),
-                flags: Traffic.Coach.model(l),
+                flags: Traffic.Coach.model(l.car) | (l.isTurned ? Traffic.Coach.turned : 0),
                 before: 0.7
             )
             if i == make.looks.count - 1 { c.flags |= Traffic.Coach.cabFront }

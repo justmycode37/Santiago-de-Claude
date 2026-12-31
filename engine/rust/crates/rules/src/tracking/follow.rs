@@ -27,7 +27,6 @@ pub(crate) struct Input {
     steps: Vec<Live>,
     planned: Option<f64>,
     pace: Option<f64>,
-    strayed: Option<Reading>,
     end: Option<f64>,
     destination: Option<Place>,
     #[serde(default)]
@@ -67,6 +66,7 @@ struct Live {
     tight: bool,
     routed: bool,
     final_walk: bool,
+    change: bool,
     indoor: bool,
     climbs: bool,
     locked: bool,
@@ -129,15 +129,20 @@ struct StationAdvance {
 struct Restore {
     gone: Option<usize>,
     early: Option<usize>,
+    /// The ride they got off where they were to.
+    passed: Option<usize>,
     riding: BTreeSet<usize>,
     arrived: bool,
 }
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Walk {
     state: Option<String>,
+    #[serde(default)]
+    margin_s: f64,
 }
 
-#[derive(Deserialize, Clone, Copy)]
+#[derive(Deserialize, Serialize, Clone, Copy)]
 struct Reading {
     ll: Place,
     t: f64,
@@ -175,6 +180,8 @@ struct Track {
 }
 #[derive(Default, Deserialize, Serialize)]
 struct Memory {
+    strayed: Option<Reading>,
+    last_on_way: Option<Reading>,
     track: Option<Track>,
     followed: f64,
     jump: Option<projection::Jump>,
@@ -274,6 +281,29 @@ impl Input {
         }
         if let Some(i) = self.vehicle.carried_on.filter(|&i| trip.ride(i)) {
             m.riding.insert(i);
+        }
+        if let Some(w) = &self.reroute {
+            let finished = m.permanent || m.track.is_some_and(|t| t.arrived || t.missed.is_some());
+            if effects.walk.is_none() || finished {
+                effects.walk = Some(
+                    crate::guidance::Question {
+                        state: w.state.clone(),
+                        step: 0,
+                        version: self.version,
+                        now: self.now,
+                        event: crate::guidance::Event::Idle { reset: finished || m.track.is_some() },
+                    }
+                    .next(),
+                );
+            }
+        }
+        if let Some(f) = self.fix {
+            if let Some(away) = effects.strayed {
+                m.strayed = away.then_some(f.raw);
+            }
+            if effects.on_way {
+                m.last_on_way = Some(f.raw)
+            }
         }
         let view = trip.display(&mut m);
         json!({"id":id, "state":serde_json::to_string(&m).unwrap(), "track":m.track, "permanent":m.permanent,
@@ -388,6 +418,7 @@ impl<'a> Trip<'a> {
             m.early = r.early.filter(|&i| self.ride(i));
             m.gone = r.gone.filter(|&i| self.ride(i));
             m.reported = m.gone;
+            m.passed = r.passed.filter(|&i| self.ride(i));
             m.left_at = m.gone.and_then(|i| self.input.steps[i].t0);
         }
         if let Some(p) = self.input.anchor.filter(|p| p.i < self.layout.len()) {

@@ -36,17 +36,18 @@ import kotlinx.coroutines.delay
  *
  * Call it with the journey shown while it is shown (the one opened or followed, refreshed as the live data comes), and
  * with `null` where there is none (the list of results: nothing is said of the rows under it). A journey that is not
- * the one before (another ride list) is only taken as the state to measure from.
+ * the one before (another ride list) is only taken as the state to measure from. `riding`: the legs of a followed one
+ * they have been on, whose boarding stop no longer matters.
  *
  * It draws nothing and takes no input: one 1 dp polite live region, empty but for the seconds a message is in it, so a
  * screen reader reads what is put there after what it is reading and TalkBack's focus stays where it is. It never
  * speaks itself (no TextToSpeech, no sound): without a running accessibility service the work is only the diff.
  */
 @Composable
-fun LiveAnnouncements(journey: Journey?, modifier: Modifier = Modifier) {
+fun LiveAnnouncements(journey: Journey?, riding: Set<Int> = emptySet(), modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val env = remember(context) { LiveAnnouncementEnv.system(context) }
-    LiveAnnouncementsHost(journey, modifier, env)
+    LiveAnnouncementsHost(journey, modifier, env, riding)
 }
 
 /** What the announcer needs from outside, so a test can stand in for the clock, the accessibility settings and time. */
@@ -80,9 +81,15 @@ internal class LiveAnnouncementEnv(
 private data class Utterance(val serial: Int, val text: String)
 
 @Composable
-internal fun LiveAnnouncementsHost(journey: Journey?, modifier: Modifier, env: LiveAnnouncementEnv) {
+internal fun LiveAnnouncementsHost(
+    journey: Journey?,
+    modifier: Modifier,
+    env: LiveAnnouncementEnv,
+    riding: Set<Int> = emptySet(),
+) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val currentEnv by rememberUpdatedState(env)
+    val currentRiding by rememberUpdatedState(riding)
     // tr: the words as the app has them now (a language switched or finished loading gives new ones). Read here, used
     // in
     // the effect below by the then current value.
@@ -109,7 +116,7 @@ internal fun LiveAnnouncementsHost(journey: Journey?, modifier: Modifier, env: L
     }
 
     LaunchedEffect(journey) {
-        val news = tracker.update(journey)
+        val news = tracker.update(journey, currentRiding)
         // None, or another journey than the one before: a message about the old one, still waiting or still in the
         // region, is not about what is on screen now.
         if (journey == null || !journey.sameAs(previous[0])) utterance = null

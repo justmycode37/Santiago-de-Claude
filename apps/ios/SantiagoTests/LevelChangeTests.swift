@@ -84,23 +84,16 @@ struct LevelChangeTests {
             try each(m, s)
         }
     }
-    private func way(_ st: JourneyStep, _ s: LevelScene) throws -> LevelWay {
-        let p = try #require(st.parts)
-        return LevelWay(
-            p.coordinates,
-            levels: p.coordinates.indices.map { n in p.levels[n].map { s.level(numbered: $0, at: p.coordinates[n]) } }
-        )
-    }
-
     /// Down over the passages to the tracks, one level after another, and never back.
     @Test func theMapGoesDownWithTheTraveller() async throws {
         var (m, _, i) = try await followed()
-        let s = try await LevelWordsTests.scene("zurich"), way = try way(m.f.trip.steps[i], s)
-        #expect(way.start == 0 && way.end == -4)
+        let s = try await LevelWordsTests.scene("zurich"), p = try #require(m.f.trip.steps[i].parts),
+            inside = try #require(s.walk(p.coordinates, levels: p.levels))
+        #expect(inside.way.start == 0 && inside.end == -4)
         var guide = LevelGuide(), seen: [Double?] = []
         try walk(&m, i, every: 2, acc: 8, underAcc: 8, side: 0) { m, _ in
             guard let at = m.f.track?.snap.place, at.i == i else { return }
-            guide.go(.init(step: i, way: way, metres: at.kmIn * 1000))
+            guide.go(.init(step: "\(i)", walk: inside, metres: at.kmIn * 1000), floors: s.levels.map(\.id))
             if seen.last != guide.level { seen.append(guide.level) }
         }
         #expect(seen == [0, -1, -4])
@@ -119,6 +112,12 @@ struct LevelChangeTests {
         #expect(!m.asked.isEmpty)
     }
 
+    /// Where the engine is told that a walk changes its level.
+    private static func steps(_ legs: [TransitLeg]) throws -> [Kante_V1_WalkStep] {
+        try legs.compactMap(\.walk).flatMap { try Kante_V1_Walk(serializedBytes: $0).steps }
+            .filter { $0.level != $0.toLevel }
+    }
+
     /// The way that came after the start has its levels and stairs on the map, as one that was there before.
     @Test func aWayThatCameLateHasItsLevelsOnTheMap() async throws {
         let (m, planned, i) = try await followed(), part = try #require(m.f.trip.part(ofStep: i))
@@ -128,7 +127,8 @@ struct LevelChangeTests {
         let a = late.lines.filter { $0.step == part }, b = early.lines.filter { $0.step == part }
         #expect(a.map(\.levels) == b.map(\.levels) && a.map(\.kind) == b.map(\.kind) && a
             .contains { $0.levels.contains { $0 < -2 } })
-        #expect(late.levels.count == early.levels.count && late.levels.contains { !$0.up })
+        let told = try [late, early].map { try Self.steps($0.legs.filter { $0.step == part }) }
+        #expect(told[0] == told[1] && told[0].contains { $0.toLevel < $0.level })
     }
 
     /// A walk from where they left the way: that way stays behind them, and what is ahead has its stairs where they are.
@@ -151,14 +151,12 @@ struct LevelChangeTests {
         w.steps = [.with { ($0.kind, $0.from, $0.to, $0.level, $0.toLevel) = (.stairsDown, 1, 2, 0, -1) }]
         let j = Journey(Fx.journey("a", Self.legs)), part = try #require(j.parts.firstIndex { $0.walk != nil })
         let parts = JourneyMapParts(j, rerouted: [part: .init(line: c, behind: 2, walk: w)]), km = LiveGeo.cumKm(c)
-        #expect(abs(try #require(parts.levels.first).km - km[3]) < 1e-9 && parts.levels.count == 1)
-        let own = parts.lines
-            .filter {
-                $0.step == part && ($0.kind == .walk || $0.kind == .under) && !$0.id.hasSuffix("off") && !$0.id
-                    .hasSuffix("on")
-            }
-        #expect(own.first?.coordinates.count == 3 && own.first?.levels == [])
-        #expect(own.dropFirst().contains { abs($0.from - km[2]) < 1e-9 } && own.last?.levels.last == -1)
+        let legs = parts.legs.filter { $0.step == part }
+        #expect(legs.map(\.path.count) == [3, 3] && legs.map(\.isOwnWay) == [true, true] && legs[0].walk == nil)
+        #expect(try Self.steps(legs).map(\.from) == [1] && legs.last?.path[1] == c[3].pair)
+        let own = parts.lines.filter { $0.step == part }
+        #expect(own.count == 2 && own[0].coordinates.count == 3 && own[0].levels == [])
+        #expect(abs(own[1].from - km[2]) < 1e-9 && own[1].levels.last == -1 && own.map { parts.legs[$0.leg] } == legs)
     }
 
     /// Ten minutes at platform 41 with a fix that is off by a hundred metres: nobody takes them up to the street.

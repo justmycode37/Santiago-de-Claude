@@ -6,6 +6,7 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentLinkedQueue
 import kante.v1.PlanRequest
 import kante.v1.ReverseRequest
+import kante.v1.TripRequest
 import kante.v1.VehiclesRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
@@ -44,6 +45,7 @@ internal class CachedPlanSession(private val respond: (PlanRequest) -> LocalEngi
 
     var reverse: ((ReverseRequest) -> LocalEngine.Answer)? = null
     var vehicles: ((VehiclesRequest) -> LocalEngine.Answer)? = null
+    var trips: ((TripRequest) -> LocalEngine.Answer)? = null
     val queries = mutableListOf<PlanRequest>()
     val localMethods = ConcurrentLinkedQueue<String>()
     private val tasks = ConcurrentLinkedQueue<EngineTask>()
@@ -82,6 +84,7 @@ internal class CachedPlanSession(private val respond: (PlanRequest) -> LocalEngi
                 reverse?.invoke(ReverseRequest.parseFrom(request)) ?: LocalEngine.Answer.None
             else if (method == "CachedVehicles")
                 vehicles?.invoke(VehiclesRequest.parseFrom(request)) ?: LocalEngine.Answer.None
+            else if (method == "CachedGetTrip") trips?.invoke(TripRequest.parseFrom(request)) ?: LocalEngine.Answer.None
             else LocalEngine.Answer.None
         tasks += EngineTask.Said(id, answer)
     }

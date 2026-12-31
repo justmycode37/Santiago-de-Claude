@@ -4,7 +4,7 @@ import XCTest
 @testable import Santiago
 
 /// Changes of real journeys (the engine's answers for 25 and 28 December 2026, `Fixtures/change-walks.json`) in the real stations: as long as it is not known where the traveller
-/// is, the journey is one line. In Lucerne the walk was the 30 m between the nearest ends of the two platforms, 200 m from where the trains' lines ended.
+/// is, the journey is one line (the engine adds the last steps to the track, up to 9 m). In Lucerne the walk was the 30 m between the nearest ends of the two platforms, 200 m from where the trains' lines ended.
 final class ChangeWalkTests: XCTestCase {
     override func setUpWithError() throws {
         try RulesDoor.open()
@@ -107,17 +107,17 @@ final class ChangeWalkTests: XCTestCase {
                     stops: $0
                 ) } }
             _ = drawing.lay(ways, of: rides)
-            let lines = try XCTUnwrap(drawing.parts).lines, walk = lines.filter { $0.step == p && $0.kind != .covered }
+            let lines = try XCTUnwrap(drawing.parts).lines, walk = lines.filter { $0.step == p }
             var ends = walk.compactMap { l in l.coordinates.first.flatMap { a in l.coordinates.last.map { (a, $0) } } }
             // from the end of the first train's line to the beginning of the next one's, piece by piece
             var at = try XCTUnwrap(lines.first { $0.step == p - 1 }?.coordinates.last)
             let goal = try XCTUnwrap(lines.first { $0.step == p + 1 }?.coordinates.first)
             while let k = ends
-                .firstIndex(where: { GuidanceMath.distance($0.0, at) < 0.5 }) { at = ends.remove(at: k).1 }
+                .firstIndex(where: { GuidanceMath.distance($0.0, at) < 9 }) { at = ends.remove(at: k).1 }
             XCTAssertTrue(ends.isEmpty, "\(c.name), later: \(isLater): \(ends.count) pieces lie somewhere else")
             XCTAssertLessThan(
                 GuidanceMath.distance(at, goal),
-                0.5,
+                9,
                 "\(c.name), later: \(isLater): there is a gap before the next train"
             )
         } }
@@ -135,8 +135,8 @@ final class ChangeWalkTests: XCTestCase {
             let moved = JourneyTimeline(Journey(j), destination: "There"), ask = try ask(moved, i)
             XCTAssertTrue(ask.from.isSpot)
             XCTAssertFalse(ask.to.isSpot, "\(precision)")
-            // (with that alone the platform's name is not taken for one either)
-            XCTAssertEqual(ask.to.ref, precision == .edgeAtStation ? "6" : nil)
+            // (its name still says which one it is, as on Android and the web)
+            XCTAssertEqual(ask.to.ref, "6", "\(precision)")
         }
     }
 

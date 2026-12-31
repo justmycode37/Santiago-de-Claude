@@ -2,8 +2,8 @@ package app.omniroute.santiago.stations
 
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.StationWire
 import app.omniroute.santiago.stations.StationRouter.ClosureInfo
-import app.omniroute.santiago.stations.StationRouter.End
 import app.omniroute.santiago.stations.StationRouter.Endpoint
 import app.omniroute.santiago.stations.StationRouter.Prefs
 import app.omniroute.santiago.stations.StationRouter.Relaxed
@@ -13,141 +13,24 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-private fun XY.json() = JSONArray().put(x).put(y)
+internal fun XY.json() = JSONArray().put(x).put(y)
 
 internal fun XYL.json() = JSONArray().put(x).put(y).put(level)
 
-private fun Station3D.Closure.json() = JSONObject().put("from", from).put("until", until).put("note", note)
-
 internal fun <T> Iterable<T>.array(item: (T) -> Any) = JSONArray().also { a -> for (v in this) a.put(item(v)) }
-
-/** Send geometry only. Rust selects the obstacles, walls and track heights relevant to the walk. */
-private fun StationSolid.routing(): JSONObject {
-    fun line(level: Double, points: List<XY>) = JSONObject().put("level", level).put("line", points.array { it.json() })
-    fun block(level: Double, ring: List<XY>) = JSONObject().put("level", level).put("ring", ring.array { it.json() })
-    return JSONObject()
-        .put("levels", levels.array { JSONObject().put("id", it.id).put("z", it.z) })
-        .put(
-            "slabs",
-            slabs.array { s ->
-                JSONObject().put("level", s.level).put("rings", s.rings.array { ring -> ring.array { it.json() } })
-            },
-        )
-        .put("rooms", rooms.array { block(it.level, it.ring) })
-        .put("walls", walls.array { line(it.level, it.line).put("kind", it.kind) })
-        .put("tracks", tracks.array { t -> JSONObject().put("z", t.z).put("line", t.line.array { it.json() }) })
-        .put(
-            "av",
-            av?.let { survey ->
-                JSONObject()
-                    .put("pillars", survey.pillars.array { block(it.level, it.ring) })
-                    .put("walls", survey.walls.array { line(it.level, it.line) })
-            },
-        )
-}
-
-/** The public parts of the model that kante-ways needs, once per station. */
-private fun Station3D.Model.routing(solid: StationSolid?) =
-    JSONObject()
-        .put("name", name)
-        .put(
-            "graph",
-            JSONObject()
-                .put("nodes", graph.nodes.array { it.json() })
-                .put(
-                    "edges",
-                    graph.edges.array { e ->
-                        JSONObject()
-                            .put("a", e.a)
-                            .put("b", e.b)
-                            .put("kind", e.kind)
-                            .put("len", e.len)
-                            .put("oneway", e.oneway)
-                            .put("outdoor", e.outdoor)
-                            .put("incline", e.incline)
-                            .put("wheelchair", e.wheelchair)
-                            .put("name", e.name)
-                            .put("closed", e.closed?.json())
-                    },
-                ),
-        )
-        .put("levels", levels.array { JSONObject().put("id", it.id).put("z", it.z).put("name", it.name) })
-        .put(
-            "sectorSpans",
-            sectorSpans.array { s ->
-                JSONObject().put("ref", s.ref).put("name", s.name).put("a", s.a.json()).put("b", s.b.json())
-            },
-        )
-        .put("solid", solid?.routing())
-        .put(
-            "areas",
-            areas
-                .filter { it.kind != Station3D.AreaKind.ROOM || it.closed != null }
-                .array { a ->
-                    JSONObject()
-                        .put("level", a.level)
-                        .put("kind", a.kind.name.lowercase())
-                        .put("name", a.name)
-                        .put("ring", a.ring.array { it.json() })
-                        .put("holes", a.holes.array { ring -> ring.array { it.json() } })
-                        .put("refs", JSONArray(a.refs))
-                        .put("closed", a.closed?.json())
-                },
-        )
-        .put(
-            "connectors",
-            connectors
-                .filter { solid != null || it.closed != null }
-                .array { c ->
-                    JSONObject()
-                        .put("kind", c.kind)
-                        .put("width", c.width)
-                        .put("line", c.line.array { it.json() })
-                        .put("xy", c.xy?.json())
-                        .put("levels", JSONArray(c.levels))
-                        .put("name", c.name)
-                        .put("closed", c.closed?.json())
-                },
-        )
-        .put(
-            "stops",
-            stops.array { s ->
-                JSONObject()
-                    .put("uic", s.uic)
-                    .put("ref", s.ref)
-                    .put("mode", s.mode)
-                    .put("name", s.name)
-                    .put("xy", s.xy.json())
-                    .put("at", s.at?.json())
-                    .put("level", s.level)
-                    .put("node", s.node)
-                    .put("nodes", JSONArray(s.nodes))
-                    .put("closed", s.closed?.json())
-            },
-        )
-        .put(
-            "entrances",
-            entrances.array { e ->
-                JSONObject()
-                    .put("name", e.name)
-                    .put("node", e.node)
-                    .put("xy", e.xy.json())
-                    .put("level", e.level)
-                    .put("closed", e.closed?.json())
-            },
-        )
-        .put(
-            "sectors",
-            sectors.array { s ->
-                JSONObject().put("name", s.name).put("ref", s.ref).put("node", s.node).put("xy", s.xy?.json())
-            },
-        )
 
 private fun Endpoint.json(): JSONObject =
     when (this) {
         is Endpoint.Node -> JSONObject().put("node", index)
         is Endpoint.Entrance -> JSONObject().put("entrance", name)
-        is Endpoint.Position -> JSONObject().put("xy", xy.json()).put("level", level)
+        is Endpoint.Position ->
+            JSONObject()
+                .put("xy", xy.json())
+                .put("level", level)
+                .put("number", number)
+                .put("uic", uic)
+                .put("tolerance", tolerance)
+                .put("within", within)
         is Endpoint.Stop ->
             JSONObject()
                 .put(
@@ -160,6 +43,7 @@ private fun Endpoint.json(): JSONObject =
                 )
                 .put("xy", fallback?.json())
                 .put("level", level)
+                .put("number", number)
     }
 
 private fun JSONArray.point() = XYL(getDouble(0), getDouble(1), getDouble(2))
@@ -169,20 +53,6 @@ private fun <T> JSONArray.items(read: JSONArray.(Int) -> T) = List(length()) { r
 internal fun JSONObject.text(field: String) = if (isNull(field)) null else getString(field)
 
 private fun JSONObject.index(field: String) = if (isNull(field)) null else getInt(field)
-
-private fun JSONObject.end() =
-    End(
-        node = index("node"),
-        edge = optInt("edge", -1),
-        s = getDouble("s"),
-        point = getJSONArray("point").point(),
-        dist = getDouble("dist"),
-        stop = index("stop"),
-        entrance = index("entrance"),
-        onPlatform = getBoolean("onPlatform"),
-        at = getBoolean("at"),
-        sectors = optJSONArray("sectors")?.items { getString(it) },
-    )
 
 private fun JSONObject.closure() =
     ClosureInfo(
@@ -230,54 +100,38 @@ private fun JSONObject.route(model: Station3D.Model) =
         fromAt = getBoolean("fromAt"),
         toAt = getBoolean("toAt"),
         isLaid = getBoolean("laid"),
-        floors = model.levels.map { it.id },
+        floors = model.levels,
     )
 
-internal class StationRules(private val model: Station3D.Model, private val solid: StationSolid? = null) {
-    private var id: Long? = null
-
-    @Synchronized
-    fun load() {
-        val loaded = Rules.ask(RuleName.WAYS, JSONObject().put("load", model.routing(solid))) as? JSONObject
-        id = loaded?.getLong("id")
-    }
-
-    @Synchronized
-    private fun ask(what: String, from: Endpoint, to: Endpoint?, p: Prefs): JSONObject? {
-        if (id == null) load()
+/** An opened station. Without its [id] it has no answers. */
+internal class StationRules(private val model: Station3D.Model, val id: Long?) {
+    private fun ask(what: String, from: Any?, to: Any? = null, p: Prefs = Prefs()): JSONObject? {
         val prefs =
             JSONObject()
-                .put("day", Station3D.Closure.validDay(p.day) ?: StationRouter.today())
+                .put("day", p.day ?: StationRouter.today())
                 .put("stepFree", p.stepFree)
                 .put("wheelchair", p.wheelchair)
                 .put("fewerStairs", p.fewerStairs)
                 .put("noEscalators", p.noEscalators)
                 .put("walkKmh", p.walkKmh.takeIf { it.isFinite() })
-        val q = JSONObject().put("what", what).put("from", from.json()).put("to", to?.json()).put("prefs", prefs)
-        fun run(): JSONObject? {
-            val key = id ?: return null
-            val directions = what == "route" || what == "walk"
-            val rule = if (directions) RuleName.STATION_STEPS else RuleName.WAYS
-            if (directions) q.put("exact", true)
-            return Rules.ask(rule, JSONObject().put("ask", q.put("id", key))) as? JSONObject
-        }
-        val first = run() ?: return null
-        if (!first.optBoolean("expired")) return first
-        load()
-        return run()
+                .put("timed", p.timed)
+        val q = JSONObject().put("id", id ?: return null).put("what", what).put("prefs", prefs)
+        q.put("from", if (from is Endpoint) from.json() else from).put("to", if (to is Endpoint) to.json() else to)
+        val isWay = what == "route" || what == "walk"
+        if (isWay) q.put("exact", true)
+        return Rules.ask(if (isWay) RuleName.STATION_STEPS else RuleName.WAYS, JSONObject().put("ask", q))
+            as? JSONObject
     }
 
-    fun route(from: Endpoint, to: Endpoint, p: Prefs): StationRouter.Route? {
-        val route = ask(if (solid == null) "route" else "walk", from, to, p)?.optJSONObject("directions") ?: return null
+    /** [laid]: along the line somebody walks on the floors, not along the graph's. It takes longer to find. */
+    fun route(from: Endpoint, to: Endpoint, p: Prefs, laid: Boolean = false): StationRouter.Route? {
+        val route = ask(if (laid) "walk" else "route", from, to, p)?.optJSONObject("directions") ?: return null
         return try {
             route.route(model)
         } catch (_: JSONException) {
             null
         }
     }
-
-    fun snap(xy: XY, level: Double?, day: String) =
-        ask("snap", Endpoint.Position(xy, level), null, Prefs(day = day))?.optJSONObject("hit")?.end()
 
     fun sectors(from: Endpoint, to: Endpoint, p: Prefs): SectorTimes? {
         val times = ask("sectors", from, to, p)?.optJSONObject("times") ?: return null
@@ -288,5 +142,80 @@ internal class StationRules(private val model: Station3D.Model, private val soli
                 }
             }
         return SectorTimes(times.getString("best"), list, times.getInt("spreadSeconds"))
+    }
+
+    /** The one of a train's [doors] at [stop] with the shortest walk to it. Null: there is a way to none of them. */
+    fun door(from: Endpoint, stop: Endpoint.Stop, doors: List<StationTrain.Door>, p: Prefs): StationTrain.Door? {
+        val places = doors.array { JSONObject().put("xy", it.spot.json()).put("sector", it.sector) }
+        val walks = ask("doors", from, stop.json().put("doors", JSONArray().put(places)), p)?.optJSONArray("walks")
+        return walks?.optJSONArray(0)?.optJSONObject(0)?.let { doors[it.getInt("to")] }
+    }
+
+    /** Whether the model has the platform or bay of a timetable. */
+    fun has(end: StationWire.Endpoint): Boolean {
+        val query =
+            JSONObject()
+                .put("uic", end.uic)
+                .put("ref", end.reference)
+                .put("number", end.number)
+                .put("xy", end.position?.let { model.toLocal(it.lat, it.lon).json() })
+                .put("tolerance", end.tolerance)
+        return ask("boarding", query)?.index("stop") != null
+    }
+
+    /** An open entrance right there, and its node in the graph. */
+    fun entrance(at: Endpoint.Position, day: String): Pair<Station3D.Entrance, Endpoint.Node>? {
+        val r = ask("entrance", at, p = Prefs(day = day)) ?: return null
+        return Pair(model.entrances[r.index("entrance") ?: return null], Endpoint.Node(r.getInt("node")))
+    }
+
+    data class Access(val direct: Endpoint?, val join: Endpoint.Position?, val doors: List<Int>)
+
+    fun access(at: Endpoint.Position, day: String): Access? {
+        val r = ask("access", at, p = Prefs(day = day))?.optJSONObject("access") ?: return null
+        fun place(xy: XY, level: Double) = Endpoint.Position(xy, level, within = JOIN_M)
+        val direct =
+            r.index("node")?.let { Endpoint.Node(it) }
+                ?: if (r.isNull("level")) null else place(at.xy, r.getDouble("level"))
+        val join = r.optJSONArray("join")?.point()?.let { place(it.xy, it.level) }
+        return Access(direct, join, r.getJSONArray("doors").items { getInt(it) })
+    }
+
+    /** The level of a place on an open way of its floor. */
+    fun path(at: Endpoint.Position, day: String) = level("path", at, day)
+
+    /** The level of a place in a hall or passage that has a way beside it. */
+    fun hall(at: Endpoint.Position, day: String) = level("hall", at, day)
+
+    private fun level(what: String, at: Endpoint.Position, day: String) =
+        ask(what, at, p = Prefs(day = day))?.takeUnless { it.isNull("level") }?.getDouble("level")
+
+    /** Whether this part of a street walk is worth its own view. */
+    fun isSection(from: Endpoint, to: Endpoint, p: Prefs) = ask("section", from, to, p)?.getBoolean("shown") == true
+
+    /** The levels of places whose floors are known by their numbers. */
+    fun floors(places: List<Pair<XY, Double>>): List<Double?> {
+        val query = places.array { (xy, number) -> JSONObject().put("xy", xy.json()).put("number", number) }
+        val floors = ask("floors", query)?.optJSONArray("floors") ?: return places.map { null }
+        return floors.items { if (isNull(it)) null else getDouble(it) }
+    }
+
+    /** Where a "train", or a tram or bus ("vehicle") stands, and the "usual" trains at the ends of a way. */
+    fun vehicles(what: String, from: JSONObject): List<JSONObject> {
+        val answer = ask(what, from) ?: return emptyList()
+        return answer.optJSONArray("layouts")?.items { getJSONObject(it) }
+            ?: listOfNotNull(answer.optJSONObject("layout"))
+    }
+
+    /** What the station announces on a day. */
+    fun notices(day: String): List<String> =
+        ask("closures", null, p = Prefs(day = day))
+            ?.getJSONObject("closures")
+            ?.getJSONArray("notices")
+            ?.items { getJSONObject(it).getString("text") }
+            .orEmpty()
+
+    private companion object {
+        const val JOIN_M = 2.0
     }
 }

@@ -1,4 +1,6 @@
 import { rulesNow } from '../rules.ts';
+import { journeyRules } from '../plan-flow.ts';
+import * as Timeline from '../timeline-wire.ts';
 import { kDur } from '../util.ts';
 export { kDur };
 import type { Journey, JourneyRide } from '../engine-journey.ts';
@@ -82,18 +84,6 @@ export type StopTime = 'arr' | 'dep';
 export const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const;
 export const hasForecast = (c: StopCall | null | undefined, which: StopTime) =>
   !!c && c[which] != null && c.live && c[AIMED[which]] != null;
-/** Ask locally. Only the measured walk and the limits from SaidChange are needed. */
-export function measuredChange(roomS: number, walkS: number, seen: boolean, next?: JourneyRide, laterS = 0, stayS = 0) {
-  const c = next && saidChange(next);
-  const said = c && { spareS: c.spareS, tightOverS: c.tightOverS, missedOverS: c.missedOverS };
-  const result = rulesNow()?.<{ spare: number; level: ChangeSpare['level']; stands: boolean }>('ways', {
-    change: { roomS, walkS, laterS, stayS, seen, said },
-  });
-  if (result) return result;
-  // Without the library the journey still has the engine's own assessment.
-  const level = c ? LEVEL[c.level as keyof typeof LEVEL] : undefined;
-  return { spare: roomS - walkS, level: level ?? null, stands: level != null && level !== 'missed' };
-}
 const LEVEL = { [ChangeLevel.OK]: 'ok', [ChangeLevel.TIGHT]: 'tight', [ChangeLevel.MISSED]: 'missed' } as const;
 /** The change to `next` as the engine says it. */
 export function spareSaid(next: JourneyRide): (Pick<ChangeSpare, 's' | 'level'> & { walkS?: number }) | null {
@@ -209,6 +199,6 @@ export const headwayText = (ride: Pick<JourneyRide, 'legs'>) =>
     ride.legs.find((l) => l.headwayS && l.headwayS > 0)?.headwayS,
   );
 export const continuesAs = (ride: Pick<JourneyRide, 'legs'>, label: (l: RideLeg) => string) =>
-  ride.legs.filter(
-    (l, n) => n > 0 && (label(l) !== label(ride.legs[n - 1]) || l.headsign !== ride.legs[n - 1].headsign),
+  Timeline.turns(journeyRules(), { legs: ride.legs.map((l) => ({ label: label(l), headsign: l.headsign })) }).map(
+    (n) => ride.legs[n],
   );

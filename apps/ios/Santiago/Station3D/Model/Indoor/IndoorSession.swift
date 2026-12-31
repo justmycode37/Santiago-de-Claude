@@ -45,7 +45,7 @@ actor IndoorSession {
         filter = IndoorFilter(graph, options)
         signs = SignLocator(graph)
         // (no floors, nothing to be on: the position as the phone has it)
-        away = graph.levels.isEmpty
+        away = !graph.hasFloors
     }
 
     /// A retained station keeps its session until navigation actually ends.
@@ -68,7 +68,7 @@ actor IndoorSession {
         gps = GPS(xy: xy, accuracy: acc, course: course.flatMap { $0 >= 0 ? $0 : nil }, at: taken)
         changed = true
         let outside = graph.outside(xy)
-        away = graph.levels.isEmpty || outside - max(0, accuracy) > Self.farM
+        away = !graph.hasFloors || outside - max(0, accuracy) > Self.farM
         if !away {
             filter.gps(t: now, x: xy.x, y: xy.y, accuracy: acc)
             if now - taken < Self.gpsFreshS { live = true }
@@ -141,7 +141,7 @@ actor IndoorSession {
     func sign(_ text: String, now: Double, readAt: Double? = nil, weight: Double? = nil) -> SignLocator.Match? {
         guard let m = signs.match(text),
               !history.repeatSign(m.reading.text, at: readAt ?? now, now: now, seen: &seenSigns) else { return nil }
-        if graph.levels.isEmpty { return m }
+        if !graph.hasFloors { return m }
         if !m.observations.isEmpty, !closed {
             if let weight {
                 for o in m.observations { filter.landmark(t: now, o.candidates, strength: o.strength * weight) }
@@ -157,7 +157,7 @@ actor IndoorSession {
 
     /// They are on these stairs, or in this lift: a height between two floors is no other place.
     func climbs(at p: Station3D.XY, now: Double) {
-        guard isPlaced, !away, !graph.levels.isEmpty else { return }
+        guard isPlaced, !away, graph.hasFloors else { return }
         filter.landmark(t: now, [.init(x: p.x, y: p.y, sigma: 4)], strength: 0.7)
         changed = true
     }
@@ -168,9 +168,9 @@ actor IndoorSession {
     }
     /// You say where you are.
     func here(level: Double, xy: Station3D.XY? = nil, within: Double = 15) {
-        guard !closed, !graph.levels.isEmpty else { return }
+        guard !closed, graph.hasFloors else { return }
         guard filter.prior(
-            li: graph.index(ofLevel: level) ?? graph.floor(of: level),
+            level: level,
             x: xy?.x,
             y: xy?.y,
             r: xy == nil ? 60 : within
@@ -207,17 +207,17 @@ actor IndoorSession {
         within: Double? = nil,
         unless isSure: Bool = true
     ) {
-        if closed || away || graph.levels.isEmpty || key == fromKey { return }
-        let li = graph.floor(of: level)
-        if isSure, let e = filter.last, e.confident, e.li != li || hypot(e.x - x, e.y - y) > 80 {
+        if closed || away || !graph.hasFloors || key == fromKey { return }
+        let floor = model.levels.floor(of: level)
+        if isSure, let e = filter.last, e.confident, e.level != floor || hypot(e.x - x, e.y - y) > 80 {
             (fromKey, isPlaced) = (key, true)
             return
         }
         if let within {
-            filter.prior(li: li, x: x, y: y, r: max(Self.offM, 2 * within))
+            filter.prior(level: floor, x: x, y: y, r: max(Self.offM, 2 * within))
         } else {
             // (who got off a train may be anywhere along it)
-            filter.prior(on: graph.platform(x, y, li: li), li: li, x: x, y: y, r: 60)
+            filter.prior(level: floor, x: x, y: y, r: 60, along: true)
         }
         guard filter.initialised else { return }
         (fromKey, isPlaced, changed) = (key, true, true)

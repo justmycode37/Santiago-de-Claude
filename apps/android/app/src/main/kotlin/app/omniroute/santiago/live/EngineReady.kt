@@ -82,60 +82,6 @@ internal class EngineReady(private val model: Planner, private val local: LocalE
         }
     }
 
-    /** True when the device has a default network and Data Saver is not restricting metered downloads. */
-    private fun unrestrictedNetwork(context: Context): Flow<Boolean> = callbackFlow {
-        val manager = context.getSystemService(ConnectivityManager::class.java)
-        fun allowed(online: Boolean) = online && !EngineFiles.savesData(context)
-        val listener =
-            object : ConnectivityManager.NetworkCallback() {
-                private var current: Network? = null
-
-                override fun onAvailable(network: Network) {
-                    current = network
-                    trySend(allowed(true))
-                }
-
-                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                    current = network
-                    trySend(allowed(true))
-                }
-
-                override fun onLost(network: Network) {
-                    if (current != null && current != network) return
-                    current = null
-                    trySend(false)
-                }
-            }
-        val registered = manager != null && runCatching { manager.registerDefaultNetworkCallback(listener) }.isSuccess
-        val saverFilter = IntentFilter(ConnectivityManager.ACTION_RESTRICT_BACKGROUND_CHANGED)
-        val saverReceiver =
-            object : BroadcastReceiver() {
-                override fun onReceive(ctx: Context?, intent: Intent?) {
-                    val online = runCatching { manager?.activeNetwork != null }.getOrDefault(false)
-                    trySend(allowed(online))
-                }
-            }
-        val receiverRegistered = runCatching {
-            ContextCompat.registerReceiver(
-                context,
-                saverReceiver,
-                saverFilter,
-                ContextCompat.RECEIVER_NOT_EXPORTED,
-            )
-        }
-            .isSuccess
-        if (registered && manager != null) {
-            runCatching { trySend(allowed(manager.activeNetwork != null)) }.onFailure { trySend(true) }
-        } else {
-            trySend(allowed(true))
-        }
-        awaitClose {
-            if (registered && manager != null) runCatching { manager.unregisterNetworkCallback(listener) }
-            if (receiverRegistered) runCatching { context.unregisterReceiver(saverReceiver) }
-        }
-    }
-        .distinctUntilChanged()
-
     /** (on a ride the surroundings are others every minute; while it sleeps it does not get ready for them) */
     private fun isNear(here: Fix) {
         if ((here.speed ?: 0f) >= ON_FOOT_MPS || !model.ready) return
@@ -152,3 +98,57 @@ internal class EngineReady(private val model: Planner, private val local: LocalE
         const val ON_FOOT_MPS = 3f
     }
 }
+
+/** True when the device has a default network and Data Saver is not restricting metered downloads. */
+internal fun unrestrictedNetwork(context: Context): Flow<Boolean> = callbackFlow {
+    val manager = context.getSystemService(ConnectivityManager::class.java)
+    fun allowed(online: Boolean) = online && !EngineFiles.savesData(context)
+    val listener =
+        object : ConnectivityManager.NetworkCallback() {
+            private var current: Network? = null
+
+            override fun onAvailable(network: Network) {
+                current = network
+                trySend(allowed(true))
+            }
+
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                current = network
+                trySend(allowed(true))
+            }
+
+            override fun onLost(network: Network) {
+                if (current != null && current != network) return
+                current = null
+                trySend(false)
+            }
+        }
+    val registered = manager != null && runCatching { manager.registerDefaultNetworkCallback(listener) }.isSuccess
+    val saverFilter = IntentFilter(ConnectivityManager.ACTION_RESTRICT_BACKGROUND_CHANGED)
+    val saverReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                val online = runCatching { manager?.activeNetwork != null }.getOrDefault(false)
+                trySend(allowed(online))
+            }
+        }
+    val receiverRegistered = runCatching {
+        ContextCompat.registerReceiver(
+            context,
+            saverReceiver,
+            saverFilter,
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+    }
+        .isSuccess
+    if (registered && manager != null) {
+        runCatching { trySend(allowed(manager.activeNetwork != null)) }.onFailure { trySend(true) }
+    } else {
+        trySend(allowed(true))
+    }
+    awaitClose {
+        if (registered && manager != null) runCatching { manager.unregisterNetworkCallback(listener) }
+        if (receiverRegistered) runCatching { context.unregisterReceiver(saverReceiver) }
+    }
+}
+    .distinctUntilChanged()

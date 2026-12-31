@@ -63,12 +63,11 @@ What was changed:
   most 500 kB; none where tiles failed to load) in `localStorage`, and shown at the next start as soon as the page is read, where the map will be. It follows the map until that is drawn,
   then goes. Only where the app opens as it did (same window width, theme and view, flat, within a third of the screen).
 - **The graphics check of `start-guard.ts`** waits for a failed start where a picture is kept: that phone has drawn a map.
-- **The journey's line drawn at once** (`apps/web/src/app/quick-line.ts`): on a canvas over the map as the answer arrives, before the list, until
-  MapLibre has drawn its own.
+- **The journey's line drawn at once**: the map's engine has it in the frame after the answer ([map-engine.md](map-engine.md#the-travellers-layer)). (It was a canvas of its own then, until MapLibre had
+  drawn its line.)
 - **The camera goes to the journey as it is asked for** (`fitEnds()`, `apps/web/src/app/pill.ts`), not to the destination first, and cuts
   instead of flying where more than three zooms lie between: the tiles of the view come while the engine plans, and none of the zooms between.
 - **Terrain only at rest** (`apps/web/src/app/terrain.ts`): a flat map that zooms asks for none.
-- **The walks through stations after the line** (`lineDrawn()`).
 - **Up to three tile workers, and tiles not cut** (`apps/web/src/app/map.ts`).
 
 ## Before, 23 December 2026 (commit 5101ac2b4)

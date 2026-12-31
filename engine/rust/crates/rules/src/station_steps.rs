@@ -2,7 +2,7 @@
 //! share the graph cache. Neither queries nor fixes are retained here.
 mod cues;
 mod follow;
-mod journey;
+pub(super) mod journey;
 mod places;
 mod runs;
 mod words;
@@ -36,7 +36,6 @@ pub(super) enum Question {
     Cues(cues::Cues),
     Beacon(f64),
     Follow(Box<follow::Fix>),
-    Journey(Box<journey::Journey>),
     Level { levels: Vec<places::Level>, at: f64 },
     Metres(f64),
 }
@@ -69,21 +68,14 @@ impl Question {
             Self::Level { levels, at } => json!(places::level_name(&levels, at)),
             Self::Metres(m) => json!(words::distance(m, true)),
             Self::Follow(f) => f.answer(),
-            Self::Journey(j) => j.route(),
         }
     }
 }
 
 impl Ask {
     fn route(&self) -> Value {
-        let Some(model) = ways::get(self.id) else { return json!({"expired":true}) };
-        let graph = &model.graph;
-        let route = if self.what == "walk" {
-            graph.walk(&self.from, &self.to, &self.prefs)
-        } else {
-            graph.route(&self.from, &self.to, &self.prefs)
-        };
-        let r = match route {
+        let Some(model) = ways::get(self.id) else { return json!({"fail":"unknown-station"}) };
+        let r = match model.route(&self.what, &self.from, &self.to, &self.prefs) {
             Ok(r) => r,
             Err(reason) => return json!({"fail":reason}),
         };

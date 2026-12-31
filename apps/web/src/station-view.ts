@@ -3,7 +3,9 @@ import { developerMode } from './dom.ts';
 import { soon } from './station-shape.ts';
 import {
   StationRoute,
+  levelTag,
   loadRailLayout,
+  numberTag,
   placeWords,
   stationJourneyRoute,
   type StationRouteEndpoint,
@@ -16,7 +18,6 @@ import { load, reloadNote } from './lazy.ts';
 import {
   Station3D,
   hasSolid,
-  loadScript,
   loadSolid,
   readySolid as ready,
   type Station3DEndpoint,
@@ -29,6 +30,7 @@ import type { SolidChange, SolidOptions, SolidUserState, SolidView } from './sta
 import {
   planCoach,
   planNearestDoor,
+  sameBerth,
   type CoachPlan,
   type CoachPlanContext,
   type TrainCar,
@@ -87,6 +89,7 @@ const ICON: Record<string, string> = {
   up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
   whole: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  buildings: '<path d="M4 20V5h9v15M13 10h7v10M3 20h18M7 9h3M7 13h3M16 14h1"/>',
   play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -179,10 +182,7 @@ const loadRenderer = (): Promise<SolidModule> =>
 const loadStation = (key: string): Promise<void> =>
   isRailLayout(key)
     ? loadRailLayout(key)
-    : Promise.all([
-        loadSolid(key),
-        ...(!window.STATION3D?.[key] ? [loadScript('stations3d/' + key + '.js')] : []),
-      ]).then(() => {
+    : Promise.all([loadSolid(key), Station3D.loadData(key)]).then(() => {
         if (!window.STATION3D?.[key] || !window.STATION3D_SOLID?.[key]) throw new Error('No 3D model for ' + key);
       });
 const webgl = (): boolean => {
@@ -266,9 +266,8 @@ const icon = (name: string, size = 18): SVGSVGElement =>
       `<svg class="stv-ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ` +
       `stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name] || ''}</svg>`,
   }).content.firstChild as SVGSVGElement;
-const levelTag = (l: number) => ((r) => (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r))(Math.round(l * 10) / 10);
 const levelText = (v: SolidView, id: number, sep = ', ') =>
-  ((lv) => `Level ${levelTag(id)}${lv?.name ? sep + lv.name : ''}`)(v.levels.find((l) => l.id === id));
+  ((lv) => `Level ${levelTag(v.levels, id)}${lv?.name ? sep + lv.name : ''}`)(v.levels.find((l) => l.id === id));
 const byText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 const mins = (s: number) => (s < 45 ? 'under a minute' : `${Math.round(s / 60)} min`);
 const nearestOf = <T>(items: T[], xyOf: (x: T) => XY, [fx, fy]: XY) =>
@@ -663,7 +662,7 @@ function open(opts: Station3DOpenOptions) {
       floorsRail();
       insets();
       if (!v.route && (from || to)) {
-        const ep = (to || from) as { level?: number | null; stop?: StationRouteStopRef };
+        const ep = (to || from) as { level?: number | null; number?: number; ll?: LngLat; stop?: StationRouteStopRef };
         const lv =
           ep.level ??
           (ep.stop &&
@@ -671,8 +670,11 @@ function open(opts: Station3DOpenOptions) {
               (x) =>
                 String(x.uic) === String(ep.stop!.uic) &&
                 (!ep.stop!.ref || platformKey(x.ref) === platformKey(ep.stop!.ref)),
-            )?.level);
-        if (lv != null) v.floor(Math.round(lv));
+            )?.level) ??
+          (ep.number != null &&
+            ep.ll &&
+            StationRoute.floors(model, [{ xy: StationRoute.toLocal(model, ep.ll), number: ep.number }])[0]);
+        if (typeof lv === 'number') v.floor(Math.round(lv));
       }
       if (
         (!model.layoutNote || v.route) &&
@@ -741,6 +743,19 @@ function floorsRail() {
       )
     : null;
   if (allBtn) setPressed(allBtn, !v.focused);
+  const houses = v.hasBuildings
+    ? btnA(
+        'stv-floor stv-station',
+        'Show the buildings',
+        { title: 'Buildings' },
+        () => {
+          v.showBuildings(!v.buildings);
+          setPressed(houses!, v.buildings);
+        },
+        icon('buildings', 18),
+      )
+    : null;
+  if (houses) setPressed(houses, v.buildings);
   ui.floors.replaceChildren(
     ...v.levels
       .slice()
@@ -749,15 +764,16 @@ function floorsRail() {
       .map((l) =>
         btnA(
           'stv-floor' + (used.has(l.id) ? ' used' : ''),
-          `Level ${levelTag(l.id)}${l.name ? ', ' + l.name : ''}`,
+          `Level ${levelTag(v.levels, l.id)}${l.name ? ', ' + l.name : ''}`,
           { 'data-l': String(l.id), title: l.name || '' },
           () => (lastChange.focusLevel === l.id ? v.whole() : v.floor(l.id)),
           el('span', 'stv-pb'),
-          levelTag(l.id),
+          levelTag(v.levels, l.id),
         ),
       ),
     btn('stv-floor stv-all', v.route ? 'The whole way' : 'The whole station', () => v.whole(), icon('whole', 18)),
     ...(allBtn ? [allBtn] : []),
+    ...(houses ? [houses] : []),
   );
   ringFloors(v.user);
 }
@@ -774,10 +790,11 @@ const syncFloors = () =>
     );
 const goStep = (i: number) =>
   view?.route && (i < 0 ? view.whole() : view.step(Math.min(view.route.steps.length - 1, i)));
-const stepMeta = (s: StationRouteStep, i: number, n: number, levelChange: boolean) =>
+type StepMarker = ReturnType<typeof StationRoute.markers>[number];
+const stepMeta = (s: StationRouteStep, i: number, n: number, m: StepMarker) =>
   [
     `Step ${i + 1} of ${n}`,
-    levelChange ? `level ${levelTag(s.level)} → ${levelTag(s.toLevel)}` : `level ${levelTag(s.level)}`,
+    `level ${numberTag(m.number)}` + (m.levelChange ? ` → ${numberTag(m.toNumber)}` : ''),
     s.len ? `${s.len} m` : '',
   ]
     .filter(Boolean)
@@ -843,7 +860,7 @@ function renderGuide(
   if (!r) {
     if (v.model.layoutNote) {
       ui.sub.textContent =
-        focusLevel == null ? 'Station layout · Drag to turn, pinch to zoom' : 'Level ' + levelTag(focusLevel);
+        focusLevel == null ? 'Station layout · Drag to turn, pinch to zoom' : 'Level ' + levelTag(v.levels, focusLevel);
       if (cur?.opts.journeyWalk)
         g.append(div('stv-text', 'No mapped walking path is available for this part of the journey.'));
       return void g.append(div('stv-text', v.model.layoutNote));
@@ -860,10 +877,10 @@ function renderGuide(
     if (!find || (oneEnd && lv))
       g.append(div('stv-text', oneEnd && lv ? levelText(v, lv.id) : asWritten(v.model.name)));
     if (find) g.append(find);
-    return;
+    return void g.append(...announcements(v));
   }
   const markers = StationRoute.markers(v.model, r);
-  const changes = r.steps.filter((_, i) => markers[i].changes);
+  const changes = r.steps.flatMap((s, i) => (markers[i].changes ? [{ ...s, number: markers[i].toNumber }] : []));
   const floors = changes.length
     ? `${changes.length} change${changes.length === 1 ? '' : 's'} of floor`
     : v.model.layoutNote
@@ -916,7 +933,7 @@ function renderGuide(
           'span',
           'stv-chip stv-k-' + s.kind,
           stepIcon(s),
-          `${KIND_NAME[s.kind] || s.kind} ${s.dir === 'down' ? 'down' : 'up'} to ${levelTag(s.toLevel)}`,
+          `${KIND_NAME[s.kind] || s.kind} ${s.dir === 'down' ? 'down' : 'up'} to ${numberTag(s.number)}`,
         ),
       ),
     );
@@ -935,6 +952,7 @@ function renderGuide(
       chips,
       ...(v.model.layoutNote ? [div('stv-meta', v.model.layoutNote)] : []),
       div('stv-legend', ...LEGEND.map(([c, t]) => el('span', null, el('i', c), t))),
+      ...announcements(v),
     );
     bar.append(startBtn(), ...(!r.same ? [playBtn(false), povBtn(false)] : []));
   } else {
@@ -944,7 +962,7 @@ function renderGuide(
       div(
         'stv-step' + (s.warn ? ' warn' : ''),
         stepIcon(s),
-        div('stv-step-main', div('stv-text', s.text), div('stv-meta', stepMeta(s, step, n, markers[step].levelChange))),
+        div('stv-step-main', div('stv-text', s.text), div('stv-meta', stepMeta(s, step, n, markers[step]))),
       ),
       ...(nx ? [div('stv-then', 'Then: ', el('span', null, nx.text))] : []),
     );
@@ -1042,6 +1060,9 @@ function renderGuide(
       ),
     );
 }
+/** What the station announces for the day of the way (works, closed tracks). */
+const announcements = (v: SolidView) =>
+  StationRoute.closures(v.model, prefs()?.date).notices.map((n) => div('stv-meta', n.text));
 function endName(r: StationRouteResult): string | HTMLElement {
   const s = r.toStop,
     to = cur?.opts.to;
@@ -1061,12 +1082,12 @@ function unpick() {
 function wayPicker(v: SolidView): HTMLElement | null {
   const m = v.model,
     p0 = prefs(),
-    isOpen = <T extends { closed?: StationClosure }>(x: T) => !StationRoute.isClosed(x, p0?.date);
+    closed = StationRoute.closures(m, p0?.date);
   const ents = uniqBy(
-    m.entrances.filter((e) => e.name && isOpen(e)),
+    m.entrances.filter((e, i) => e.name && !closed.entrances.includes(i)),
     (e) => e.name,
   );
-  const stops = m.stops.filter((s) => s.mode === 'train' && s.ref && isOpen(s));
+  const stops = m.stops.filter((s, i) => s.mode === 'train' && s.ref && !closed.stops.includes(i));
   const plats = platformGroups(stops.map((s) => String(s.ref))).map(({ key, indices }) => ({
     ...stops[indices[0]],
     ref: key,
@@ -1158,8 +1179,8 @@ function wayPicker(v: SolidView): HTMLElement | null {
   );
   const poles = new Map<string, StationStop[]>(),
     poleKey = (s: StationStop) => `${s.mode}|${s.ref || ''}|${s.name}`;
-  for (const s of m.stops)
-    if (s.mode !== 'train' && isOpen(s)) poles.set(poleKey(s), [...(poles.get(poleKey(s)) || []), s]);
+  for (const [i, s] of m.stops.entries())
+    if (s.mode !== 'train' && !closed.stops.includes(i)) poles.set(poleKey(s), [...(poles.get(poleKey(s)) || []), s]);
   const others = [...poles.values()].map((g) => g[0]),
     word = (s: StationStop) => (MODE_WORD[s.mode] || 'Stop') + (s.ref ? ' ' + s.ref : '');
   group(
@@ -1241,20 +1262,8 @@ function startTrains(v: SolidView, opts: Station3DOpenOptions, id: number) {
       hidden: false,
     }));
   const al = trainStates.find((x) => x.train.role === 'alight'),
-    bo = trainStates.find((x) => x.train.role === 'board'),
-    pk = StationRoute.platformKey;
-  if (
-    al &&
-    bo &&
-    al.train.mode === bo.train.mode &&
-    (al.train.mode === 'train'
-      ? !!al.train.alight.key &&
-        al.train.alight.key === bo.train.board.key &&
-        !!al.train.alight.ref &&
-        pk(al.train.alight.ref) === pk(bo.train.board.ref)
-      : al.train.alight.uic === bo.train.board.uic && pk(al.train.alight.ref) === pk(bo.train.board.ref))
-  )
-    trainStates[0].hidden = true;
+    bo = trainStates.find((x) => x.train.role === 'board');
+  if (al && bo && sameBerth(al.train, bo.train)) trainStates[0].hidden = true;
   for (const st of trainStates) draw(v, st);
   overviewAgain(v);
   renderTrain();
@@ -1705,15 +1714,16 @@ function renderYou(u: SolidUserState) {
     [t.className, t.textContent] = [
       'stv-you unsure',
       top.length > 1
-        ? `Floor unsure: ${top.map(([id, p]) => `${levelTag(+id)} ${Math.round(p * 100)} %`).join(' or ')} · ${acc}`
+        ? `Floor unsure: ${top.map(([id, p]) => `${levelTag(view!.levels, +id)} ${Math.round(p * 100)} %`).join(' or ')} · ${acc}`
         : `Floor unknown · ${acc}`,
     ];
   else if (u.levelProb != null && u.levelProb <= 0.6)
     [t.className, t.textContent] = [
       'stv-you unsure',
-      `Probably level ${levelTag(u.level)} (${Math.round(u.levelProb * 100)} %) · ${acc}`,
+      `Probably level ${levelTag(view.levels, u.level)} (${Math.round(u.levelProb * 100)} %) · ${acc}`,
     ];
-  else t.textContent = `You: level ${levelTag(u.level)} · ${acc}${u.mode === 'route' ? ' · on the way' : ''}`;
+  else
+    t.textContent = `You: level ${levelTag(view.levels, u.level)} · ${acc}${u.mode === 'route' ? ' · on the way' : ''}`;
 }
 export const StationView = {
   has,

@@ -19,8 +19,6 @@ import {
   segT,
   type XY,
 } from '../src/geom2d.ts';
-import { KIND } from '../src/bridge-decks.ts';
-import { densifyPortals, runMesh, splitRun } from '../src/tunnel-ride.ts';
 import { assert, deepEq, eq, finish, group, nothing, test, testAsync, withGlobals, withRules } from './test-util.mts';
 
 withRules();
@@ -756,86 +754,8 @@ test('bridge-decks: chains, ends, switches, nearestBridge, real bridges, groupin
   );
 });
 
-test('a ride in a tunnel, tilted: pale behind a found portal only, split where you are, each piece with its depths', () => {
-  const xyz = [0, 30, 100, 300].map((x) => [x, 0, -x / 10]),
-    both = densifyPortals(xyz, true, true);
-  deepEq([both.at[0], both.at.at(-1), both.deep[0], both.deep.at(-1)], [0, 300, 0, 0]);
-  assert(
-    both.at.every((d, i) => !i || d > both.at[i - 1]) && both.pts.every((p, i) => close(p[0], both.at[i], 1e-9)),
-    'in order, on the line',
-  );
-  assert(
-    both.at.every((d, i) => (d >= 40 && d <= 260 ? both.deep[i] === 1 : both.deep[i] < 1)),
-    'the ramp: 40 m',
-  );
-  assert(
-    both.pts.every((p) => close(p[2], -p[0] / 10, 1e-9)),
-    'the height between two points',
-  );
-  deepEq(densifyPortals(xyz, false, false), { pts: xyz, deep: [1, 1, 1, 1], at: [0, 30, 100, 300] }, 'no portal');
-  const end = densifyPortals(xyz, false, true);
-  assert(end.deep[0] === 1 && end.deep.at(-1) === 0, 'only the end found');
-  const short = densifyPortals(
-    [
-      [0, 0, 0],
-      [30, 0, 0],
-    ],
-    true,
-    true,
-  ); // prettier-ignore
-  assert(Math.max(...short.deep) < 0.5 && short.at.includes(15), 'a short one is deepest in its middle');
-
-  const [done, rest] = splitRun(both, 0.05);
-  deepEq([done!.at.at(-1), rest!.at[0], done!.pts.at(-1), done!.deep.at(-1)], [15, 15, rest!.pts[0], rest!.deep[0]]);
-  eq(done!.at.length + rest!.at.length, both.at.length + 2);
-  deepEq(
-    [splitRun(both, 0), splitRun(both, 1)],
-    [
-      [null, both],
-      [both, null],
-    ],
-  ); // prettier-ignore
-
-  const kindOf = (m: { mesh: { lines: Float32Array } }) =>
-    Array.from({ length: m.mesh.lines.length / 13 }, (_, i) => m.mesh.lines[i * 13 + 12]);
-  const twice = {
-    pts: [...both.pts.slice(0, 2), ...both.pts.slice(1)],
-    at: [],
-    deep: [...both.deep.slice(0, 2), ...both.deep.slice(1)],
-  }; // prettier-ignore
-  for (const run of [both, end, short, done!, rest!, twice])
-    for (const casing of [true, false]) {
-      const m = runMesh(run, casing),
-        kinds = kindOf(m),
-        deepAt = new Map(run.pts.map((p, i) => [Math.fround(p[0]), Math.fround(run.deep[i])]));
-      eq(m.depths.length, kinds.length * 2, 'a pair for each piece');
-      kinds.forEach((_, i) =>
-        deepEq(
-          [m.depths[2 * i], m.depths[2 * i + 1]],
-          [deepAt.get(m.mesh.lines[i * 13 + 3]), deepAt.get(m.mesh.lines[i * 13 + 6])],
-        ),
-      );
-      const rims = kinds.flatMap((k, i) => (k === KIND.walkCasing ? [m.depths[2 * i], m.depths[2 * i + 1]] : []));
-      assert(casing ? rims.length > 0 && rims.every((d, i) => d < 1 || rims[i ^ 1] < 1) : !rims.length, 'the casing');
-    }
-});
 test('bridge-shapes, tunnel-depth, and xray-geometry', () => {
-  const {
-    COVER,
-    DEPTH,
-    GRADE,
-    KIND,
-    LINE_ORDER,
-    MeshBuilder,
-    RAMP,
-    bridgeProfile,
-    sloped,
-    stairTreads,
-    tunnelLine,
-    tunnelPortals,
-    tunnelProfile,
-    tunnelSpot,
-  } = XG;
+  const { COVER, DEPTH, GRADE, RAMP, bridgeProfile, tunnelPortals, tunnelProfile, tunnelSpot } = XG;
   const nd = BD.nodesOf([0, 136], 20),
     nt = BD.nodesOf([0, 20, 80, 100], 10),
     half = BD.archCurve(16, 8, 8),
@@ -900,27 +820,7 @@ test('bridge-shapes, tunnel-depth, and xray-geometry', () => {
     null,
     1054,
   );
-  const shH = tunnelProfile([0, 100, 200], [460, 460, 460], true, true, 500, 490),
-    tl = tunnelLine(
-      [
-        [7, 46],
-        [7.02, 46],
-      ],
-      false,
-      false,
-      () => 500,
-      50,
-    );
-  const hump = tunnelLine(
-    [
-      [7, 46],
-      [7.02, 46],
-    ],
-    false,
-    false,
-    (p) => 500 + 800 * Math.sin((Math.PI * (p[0] - 7)) / 0.02),
-    50,
-  );
+  const shH = tunnelProfile([0, 100, 200], [460, 460, 460], true, true, 500, 490);
   assert(
     nd.length === 8 &&
       nd[0] === 0 &&
@@ -986,10 +886,6 @@ test('bridge-shapes, tunnel-depth, and xray-geometry', () => {
       ts6(0.015, u8(0, 1, 1, 2, 2, 0), [0, 0.005, 0.01, 0.015, 0.015, 0.025], 3)?.bridge === true &&
       close(shH(0, 460), 500) &&
       close(shH(200, 460), 490) &&
-      tl.pts.length === Math.floor(G.distM([7, 46], [7.02, 46]) / 50) + 2 &&
-      close(tl.z[0], 500) &&
-      tl.z.every((v) => v != null && v <= 500 && v >= 500 - DEPTH - 1e-6) &&
-      hump.z.every((v) => v != null && v <= 500 + 1e-6) &&
       Array.from({ length: 400 }, (_, i) => (i + 1) * 0.5).every(
         (s) => Math.abs(shH(s, 460)! - shH(s - 0.5, 460)!) < 0.5,
       ),
@@ -1004,30 +900,6 @@ test('bridge-shapes, tunnel-depth, and xray-geometry', () => {
         Array.from({ length: 20 }, (_, i) => i + 1).every((s) => Math.abs(h(s, gz)! - h(s - 1, gz)!) < 0.5),
     );
   }
-  type V3 = [number, number, number];
-  const mb = new MeshBuilder(),
-    box3: V3[] = [
-      [0, 0, 0],
-      [10, 0, 0],
-      [10, 10, -4],
-      [0, 10, -4],
-    ];
-  const paths: [V3[], number][] = [
-    [box3.slice(0, 3), KIND.walkArrow],
-    [box3, KIND.walk],
-    [box3, KIND.walkCasing],
-    [
-      [
-        [5, 5, 2],
-        [5, 5, 2],
-      ],
-      KIND.walkTread,
-    ],
-  ];
-  for (const [pts3, k] of paths) mb.path(pts3, false, k as never);
-  const mesh = mb.build(),
-    n = mesh.lines.length / 13,
-    ks = [...Array(n)].map((_, i) => mesh.lines[i * 13 + 12]);
   const portals = tunnelPortals(
     [
       [
@@ -1049,46 +921,8 @@ test('bridge-shapes, tunnel-depth, and xray-geometry', () => {
     ],
     (q) => !(q[1] === 300 && q[0] > 300),
   );
-  const sPts = sloped(
-      [
-        [0, 0],
-        [19.5, 0],
-        [20.5, 0],
-        [40, 0],
-      ],
-      [0, 0, -5, -5],
-    ),
-    treads = stairTreads(sPts);
-  const sAt = (x: number) => {
-    const i = sPts.findIndex((p, k) => k > 0 && p[0] >= x),
-      a = sPts[i - 1],
-      b = sPts[i];
-    return i < 0 ? sPts.at(-1)![2] : a[2] + (b[2] - a[2]) * ((x - a[0]) / (b[0] - a[0] || 1));
-  };
-  const lift = sloped(
-      [
-        [0, 0],
-        [10, 0],
-        [10, 0],
-        [20, 0],
-      ],
-      [0, 0, -8, -8],
-      (i) => i === 2,
-    ),
-    endS = sloped(
-      [
-        [0, 0],
-        [40, 0],
-        [40.02, 0],
-      ],
-      [-4, -4, 0],
-    );
   assert(
-    n === 8 &&
-      ks.every((k, i) => !i || LINE_ORDER.indexOf(k as never) >= LINE_ORDER.indexOf(ks[i - 1] as never)) &&
-      mesh.box.join() === '0,0,-4,10,10,0' &&
-      new MeshBuilder().build().lines.length === 0 &&
-      portals.length === 3 &&
+    portals.length === 3 &&
       tunnelPortals(
         [
           [
@@ -1108,16 +942,7 @@ test('bridge-shapes, tunnel-depth, and xray-geometry', () => {
         ],
         undefined,
         150,
-      ).length === 2 &&
-      close(sAt(20), -2.5, 1e-6) &&
-      sAt(15.8) === 0 &&
-      sAt(24.2) === -5 &&
-      treads.length === 6 &&
-      treads.every((t) => close(t[3], 1, 1e-9) && close(t[4], 0, 1e-9)) &&
-      stairTreads(lift).length === 0 &&
-      lift.filter((p, i) => i && p[0] === lift[i - 1][0] && p[2] !== lift[i - 1][2]).length === 1 &&
-      endS.at(-1)![2] === 0 &&
-      close(endS.find((p, i) => i && p[2] === -4 && endS[i + 1]?.[2] > -4)![0], 40.02 - 6.6, 0.01),
+      ).length === 2,
   );
 });
 
@@ -1353,13 +1178,6 @@ test('pinch-twist, geo & geom2d', () => {
         [100, 100, 45],
         [0, 0, 0],
       ].every(([e, n, d]) => close(G.bearingDeg(O, at(e, n)), d, d === 45 ? 0.01 : 1e-9)) &&
-      close(G.pathBearing([O, at(30, 0), at(30, 500)], false), G.bearingDeg(O, at(30, 10)), 0.05) &&
-      close(G.pathBearing([O, at(10, 0)], false), 90, 1e-6) &&
-      close(G.pathBearing([at(0, -100), O], true), 0, 1e-9) &&
-      G.pathBearing([O], false) === null &&
-      G.pathBearing([], true) === null &&
-      G.pathBearing([O, O], false) === null &&
-      G.pathBearing([O, at(0, 40), at(0, 40)], false) === 0 &&
       close(G.lengthKm(L), 0.3, 1e-6) &&
       G.segAt(cum, 0.05) === 1 &&
       G.segAt(cum, 0.2) === 3 &&

@@ -8,6 +8,8 @@ import kante.v1.Floor
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.PlanOptions
+import kante.v1.Quay
+import kante.v1.QuayPrecision
 import kante.v1.Range
 import kante.v1.WalkKind
 import kante.v1.WalkRequest
@@ -157,8 +159,36 @@ class FollowTransfersTest {
         val step = model.steps[1] as FootStep
         assertNull(step.etaMs)
         assertEquals(2, step.walkedPoints)
-        assertFalse(tooTight(model, step))
+        assertFalse(step.missed)
         assertNull(walkGuidance(step, 0.02))
+    }
+
+    @Test
+    fun aMoveToThePlatformTheyArriveAtLeavesNothingToWalk() {
+        val edge = platform.toBuilder().setPrecision(QuayPrecision.QUAY_PRECISION_EDGE).build()
+        val planned = transfer()
+        fun at(leg: Int, quay: Quay) =
+            planned.getLegs(leg).ride.toBuilder().let {
+                if (leg == 0) it.setTo(it.to.toBuilder().setQuay(quay))
+                else it.setFrom(it.from.toBuilder().setQuay(quay))
+            }
+        val walk = planned.getLegs(1).walk.toBuilder()
+        walk.setFrom(walk.from.toBuilder().setQuay(planned.getLegs(0).ride.to.quay))
+        val met =
+            planned
+                .toBuilder()
+                .setLegs(1, Leg.newBuilder().setWalk(walk))
+                .setLegs(0, Leg.newBuilder().setRide(at(0, edge)))
+                .setLegs(2, Leg.newBuilder().setRide(at(2, edge)))
+                .build()
+        val safe = FollowTransfers.hideMoved(met, 1, opts)
+        val w = safe.getLegs(1).walk
+        assertEquals(0, w.durationS)
+        assertFalse(w.directionsUnavailable)
+        assertTrue(safe.alertsList.none { it.text == PLATFORM_CHANGED })
+        assertSame(safe, FollowTransfers.hideMoved(safe, 1, opts))
+        val step = TestTrips.model(safe).steps[1] as FootStep
+        assertFalse(step.missed)
     }
 
     @Test

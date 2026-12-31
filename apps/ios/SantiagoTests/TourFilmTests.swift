@@ -661,7 +661,7 @@ struct FilmTrack {
                 front: put(b),
                 height: Float(look.height),
                 colour: Traffic.colour(look.colour, 1),
-                flags: Traffic.Coach.model(look),
+                flags: Traffic.Coach.model(look.car) | (look.isTurned ? Traffic.Coach.turned : 0),
                 before: max(before(a), before(b))
             )
             if i == make.looks.count - 1 { c.flags |= Traffic.Coach.cabFront }

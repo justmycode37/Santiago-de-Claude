@@ -46,7 +46,7 @@ import Testing
         /// From now on these are there, one behind the other.
         func show(_ trains: [[Traffic.Coach]]) {
             traffic.begin(round: bern)
-            trains.forEach(traffic.add)
+            trains.forEach { traffic.add($0) }
             part.drive(traffic)
         }
         func coaches(_ formation: String, east: Double = 8, north: Double = 12, there: Double = 1,

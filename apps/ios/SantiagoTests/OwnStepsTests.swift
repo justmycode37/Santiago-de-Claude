@@ -480,7 +480,7 @@ struct OwnStepsTests {
     @Test func theDotDoesNotHangAheadOfOneThatHalts() throws {
         var d = Dice(72_000)
         let line = RideLine.bends(3000), real = RealRide(line, stops: [200, 1500, 2800], from: 100_000, cruise: 12)
-        var way = OwnWay(mode: .tram)
+        let way = OwnWay(mode: .tram)
         way.take(real.hops(&d, off: 0, mode: .tram))
         func fix(_ t: Double) -> LiveFix {
             LiveFix(coordinate: line.at(900), accuracy: 6, time: t * 1000, speed: 0)
@@ -491,7 +491,7 @@ struct OwnStepsTests {
         ), last = Double.infinity
         for k in 0 ..< 150 {
             let t = 200_000 + Double(k) / 10
-            if k % 10 == 0 { ride.take(fix(t)) { $0 } }
+            if k % 10 == 0 { ride.take(fix(t)) }
             let now = ride.show(at: t), dot = now.s + ride.seatDrawn + ride.ahead
             #expect(k == 0 || last - dot < 6, "no leap back")
             last = dot

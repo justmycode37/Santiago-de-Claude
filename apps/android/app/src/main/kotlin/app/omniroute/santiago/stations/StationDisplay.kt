@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import app.omniroute.santiago.indoor.IndoorSession
+import app.omniroute.santiago.kante.IdentityWire
 import app.omniroute.santiago.kante.StationIdentity
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
@@ -31,8 +32,8 @@ private val BARE_NUMERIC_LEVEL_RE =
     Regex("""^(?:level|ebene|niveau|livello)\s*[-−–+]?\d+(?:\.\d+)?$""", RegexOption.IGNORE_CASE)
 
 /**
- * Formats a level id to one decimal place with proper plus/minus signs (`+1`, `0`, `−0.5`, `−2`), matching web
- * `levelExact`.
+ * Formats the number of a floor to one decimal place with proper plus/minus signs (`+1`, `0`, `−0.5`, `−2`), matching
+ * web `levelExact`.
  */
 internal fun formatLevelTag(level: Double): String {
     val r = (level * 10.0).roundToInt() / 10.0
@@ -42,6 +43,12 @@ internal fun formatLevelTag(level: Double): String {
     return if (r > 0) "+$mag" else "−$mag"
 }
 
+/** What the signs in the station call a level, a floor or a place near one. The survey has ids of its own. */
+internal fun List<Station3D.Level>.tag(level: Double): String = formatLevelTag(numbers(listOf(level)).single())
+
+internal fun List<Station3D.Level>.numbers(levels: List<Double>): List<Double> =
+    StationIdentity.floorNumbers(map { IdentityWire.Floor(id = it.id, number = it.number) }, levels)
+
 internal fun isBareNumericLevelName(name: String): Boolean = BARE_NUMERIC_LEVEL_RE.matches(name.trim())
 
 /**
@@ -49,7 +56,7 @@ internal fun isBareNumericLevelName(name: String): Boolean = BARE_NUMERIC_LEVEL_
  * stutters `+1 · Niveau 1` when the model's level name is already just `"Level 1"`.
  */
 internal fun formatFloorSlabLabel(level: Station3D.Level, language: String): String {
-    val tag = formatLevelTag(level.id)
+    val tag = formatLevelTag(level.number)
     val raw = level.name.trim()
     if (raw.isEmpty()) {
         val fallback = "Level ${tag.removePrefix("+")}"
@@ -69,9 +76,9 @@ internal fun formatFloorChipLabel(
     levelTemplate: String = "Level {1}",
 ): String {
     val raw = level.name.trim()
-    if (raw.isEmpty()) return levelTemplate.replace("{1}", RouterWords.levelShort(level.id))
+    if (raw.isEmpty()) return levelTemplate.replace("{1}", RouterWords.levelShort(level.number))
     val translated = translateStationLevelName(raw, language) ?: raw
-    return if (isBareNumericLevelName(raw)) translated else "${formatLevelTag(level.id)} · $translated"
+    return if (isBareNumericLevelName(raw)) translated else "${formatLevelTag(level.number)} · $translated"
 }
 
 /** Real model floor IDs traversed by [route] (including intermediate floors passed by lifts/escalators). */
@@ -129,15 +136,15 @@ internal fun selectRailFloors(
         val trName = if (raw.isEmpty()) "" else (translateStationLevelName(raw, language) ?: raw)
         val fullName =
             when {
-                trName.isEmpty() -> levelTemplate.replace("{1}", formatLevelTag(lv.id))
+                trName.isEmpty() -> levelTemplate.replace("{1}", formatLevelTag(lv.number))
                 isBareNumericLevelName(raw) -> trName
-                else -> "${levelTemplate.replace("{1}", formatLevelTag(lv.id))}, $trName"
+                else -> "${levelTemplate.replace("{1}", formatLevelTag(lv.number))}, $trName"
             }
         val prob = probs.firstOrNull { abs(it.first - lv.id) < 0.35 }?.second?.toFloat()?.coerceIn(0f, 1f) ?: 0f
         val focused = focusLevel != null && abs(focusLevel - lv.id) < 0.05
         RailFloorItem(
             level = lv,
-            tag = formatLevelTag(lv.id),
+            tag = formatLevelTag(lv.number),
             displayName = fullName,
             usedByRoute = lv.id in used,
             isFocused = focused,
@@ -152,41 +159,8 @@ internal fun selectRailFloors(
 }
 
 /**
- * Builds 3D floor labels placed at the outer west-most corner of each floor's largest slab (falling back to
- * floor/platform areas when slabs are absent), mirroring `.sx-level` in `apps/web/src/station3d-solid.ts` so stacked
- * floors read clearly.
+ * A name in the words and looks of the app. What it is called at the shared viewer ([kind]) decides how it is placed.
  */
-internal fun buildFloorSlabLabels(
-    model: Station3D.Model,
-    solid: StationSolid?,
-    language: String,
-): List<SceneLabel> {
-    val out = ArrayList<SceneLabel>(model.levels.size)
-    for (lv in model.levels) {
-        val slabRing =
-            solid
-                ?.slabs
-                ?.filter { abs(it.level - lv.id) < 0.26 && (it.rings.firstOrNull()?.size ?: 0) >= 3 }
-                ?.maxByOrNull { it.rings[0].size }
-                ?.rings
-                ?.firstOrNull()
-        val ring =
-            slabRing
-                ?: model.areas
-                    .filter { abs(it.level - lv.id) < 0.26 && it.ring.size >= 3 }
-                    .maxByOrNull { it.ring.size }
-                    ?.ring
-                ?: continue
-        val corner = ring.minByOrNull { it.x - it.y } ?: continue
-        out.add(SceneLabel(formatFloorSlabLabel(lv, language), "level", corner.x, lv.z + 0.6, -corner.y, lv.id))
-    }
-    return out
-}
-
-internal const val ENDPOINT_ROLE_NONE = 0
-internal const val ENDPOINT_ROLE_START = 1
-internal const val ENDPOINT_ROLE_END = 2
-
 internal data class DisplayLabel(
     val rawText: String,
     val displayText: String,
@@ -195,33 +169,20 @@ internal data class DisplayLabel(
     val y: Double,
     val z: Double,
     val level: Double,
-    val priority: Int,
-    val maxDistance: Double,
-    val distToRouteM: Double,
-    val baseY: Double = Double.NaN,
-    val endpointRole: Int = ENDPOINT_ROLE_NONE,
+    val kind: String,
+    /** The traveller's own platform, coach or entrance. */
+    val chosen: Boolean = false,
+    val priority: Int = 0,
+    val near: Double = 0.0,
+    val aside: Boolean = false,
+    /** The closed room it is in, whose own walls do not hide it (-1: none). */
+    val room: Int = -1,
 ) {
     val shownText = if (displayText.length > 36) displayText.take(35).trimEnd() + "…" else displayText
     val layoutKey = "$visualKind|$shownText"
-}
-
-/** Horizontal distance in metres from model point `(mx, my)` to [route]'s polyline. */
-internal fun horizontalDistanceToRouteM(mx: Double, my: Double, route: StationRouter.Route?): Double {
-    val pts = route?.points ?: return Double.POSITIVE_INFINITY
-    if (pts.isEmpty()) return Double.POSITIVE_INFINITY
-    if (pts.size == 1) return hypot(mx - pts[0].x, my - pts[0].y)
-    var best = Double.POSITIVE_INFINITY
-    for (i in 0 until pts.size - 1) {
-        val a = pts[i]
-        val b = pts[i + 1]
-        val dx = b.x - a.x
-        val dy = b.y - a.y
-        val l2 = dx * dx + dy * dy
-        val t = if (l2 > 1e-9) (((mx - a.x) * dx + (my - a.y) * dy) / l2).coerceIn(0.0, 1.0) else 0.0
-        val d = hypot(mx - (a.x + dx * t), my - (a.y + dy * t))
-        if (d < best) best = d
-    }
-    return best
+    /** It names an end of the way at its mark. */
+    val isEnd: Boolean
+        get() = kind == "start" || kind == "end"
 }
 
 private data class EndpointAnchor(
@@ -229,14 +190,7 @@ private data class EndpointAnchor(
     val y: Double,
     val z: Double,
     val level: Double,
-    val baseY: Double = Double.NaN,
 )
-
-internal fun isSelectedEndpointVisualKind(visualKind: String): Boolean =
-    visualKind == "platform-selected" ||
-        visualKind == "entrance-selected" ||
-        visualKind == "endpoint-start" ||
-        visualKind == "endpoint-end"
 
 internal fun formatEndpointPlatformLabel(
     rawRef: String,
@@ -314,7 +268,7 @@ private fun singlePointAnchor(
                                     it.xy != null
                             }
                             ?.xy
-                if (xy != null) return EndpointAnchor(xy.x, bz + 2.2, -xy.y, lv, bz)
+                if (xy != null) return EndpointAnchor(xy.x, bz + 2.2, -xy.y, lv)
             }
             if (hasMatchingSceneLabel) return null
             val areaRing =
@@ -328,687 +282,167 @@ private fun singlePointAnchor(
             val xy =
                 areaRing?.let { ring -> XY(ring.sumOf { it.x } / ring.size, ring.sumOf { it.y } / ring.size) }
                     ?: stop?.xy
-            xy?.let { EndpointAnchor(it.x, bz + 2.2, -it.y, lv, bz) }
+            xy?.let { EndpointAnchor(it.x, bz + 2.2, -it.y, lv) }
         }
         is StationPoint.Entrance -> {
             if (hasMatchingSceneLabel) return null
             val en = model.entrances.firstOrNull { it.name.equals(point.name, ignoreCase = true) } ?: return null
             val bz = model.z(en.level)
-            EndpointAnchor(en.xy.x, bz + 3.2, -en.xy.y, en.level, bz)
+            EndpointAnchor(en.xy.x, bz + 3.2, -en.xy.y, en.level)
         }
         is StationPoint.Coordinate -> {
             val xy = model.toLocal(point.latitude, point.longitude)
             if (hypot(xy.x, xy.y) > 1200.0) return null
             val lv = point.level ?: 0.0
             val bz = model.z(lv)
-            EndpointAnchor(xy.x, bz + 2.2, -xy.y, lv, bz)
+            EndpointAnchor(xy.x, bz + 2.2, -xy.y, lv)
         }
     }
 }
 
 /**
- * Classifies, translates, filters, and prioritizes 3D scene labels so:
- * - actual route start/end locations (especially the target rail platform, anchored directly to the arrival/departure
- *   point even when the island platform's static centroid is far off-screen) win screen space without duplicate pills;
- * - selected/recommended coaches, sectors, and rail platforms on route-used floors follow cleanly;
- * - stacked floors carry clear floor names (`level`);
- * - bus/tram bays on unused roofs (`W, V, U, T, S, R` on Bern Level +2) and distant entrances on unrelated buildings
- *   (`Generationenhaus (edge F)` 78 m across Bahnhofplatz) do not clutter an indoor rail route;
- * - generic English words in entrance and place signs translate offline while shop/brand proper nouns (`room`) stay
- *   untouched.
+ * The names over the station in the traveller's language and in the looks of the app. Both ends of the way are named at
+ * their marks, and the signs of the same platform or entrance are left out then. Which names are shown, and where, is
+ * up to the shared viewer ([StationLabels]).
  */
 internal fun prepareDisplayLabels(
     sceneLabels: List<SceneLabel>,
     trainLabels: List<SceneLabel>,
-    floorLabels: List<SceneLabel>,
     model: Station3D.Model?,
     route: StationRouter.Route?,
     from: StationPoint?,
     to: StationPoint?,
-    focusLevel: Double?,
-    allFloors: Boolean,
     frameWhole: Boolean,
-    step: Int?,
-    playing: Boolean,
     pov: Boolean,
     language: String,
-    boardingFloor: Double? = null,
 ): List<DisplayLabel> {
     val levels = model?.levels.orEmpty()
-    val trainKeys: Set<String> =
-        model?.platformRefs.orEmpty().map { StationRouter.platformKey(it) }.filter { it.isNotEmpty() }.toSet()
+    val trainKeys = model?.platformRefs.orEmpty().map { StationRouter.platformKey(it) }.filter { it.isNotEmpty() }
+    val hasWay = route != null && !route.same && route.points.isNotEmpty()
+    val hasTrainSectors = trainLabels.any { it.kind == "sector" }
 
-    fun isTrainStop(key: String?, mode: String?): Boolean =
-        key != null &&
-            when {
-                mode != null -> mode == "train"
-                trainKeys.isNotEmpty() -> key in trainKeys
-                else -> key.any { it.isDigit() }
-            }
-
-    val toPlatRef =
-        (to as? StationPoint.Platform)?.ref?.takeIf { it.isNotBlank() }
-            ?: route?.toStop?.ref?.takeIf { it.isNotBlank() }
-    val toPlatKey = toPlatRef?.let { StationRouter.platformKey(it) }?.takeIf { it.isNotEmpty() }
-    val toPlatSector = (to as? StationPoint.Platform)?.sector?.takeIf { it.isNotBlank() }
-    val toStopMode =
-        route?.toStop?.mode
-            ?: toPlatKey?.let { key -> model?.stops?.firstOrNull { StationRouter.platformKey(it.ref) == key }?.mode }
-    val toIsRail = isTrainStop(toPlatKey, toStopMode)
-
-    val fromPlatRef =
-        (from as? StationPoint.Platform)?.ref?.takeIf { it.isNotBlank() }
-            ?: route?.fromStop?.ref?.takeIf { it.isNotBlank() }
-    val fromPlatKey = fromPlatRef?.let { StationRouter.platformKey(it) }?.takeIf { it.isNotEmpty() }
-    val fromPlatSector = (from as? StationPoint.Platform)?.sector?.takeIf { it.isNotBlank() }
-    val fromStopMode =
-        route?.fromStop?.mode
-            ?: fromPlatKey?.let { key -> model?.stops?.firstOrNull { StationRouter.platformKey(it.ref) == key }?.mode }
-    val fromIsRail = isTrainStop(fromPlatKey, fromStopMode)
-
-    val toEntranceName = (to as? StationPoint.Entrance)?.name?.takeIf { it.isNotBlank() }
-    val fromEntranceName = (from as? StationPoint.Entrance)?.name?.takeIf { it.isNotBlank() }
-    val hasTrainSectorLabels = trainLabels.any { it.kind == "sector" }
-
-    val hasRouteWay = route != null && !route.same && route.points.isNotEmpty()
-    fun matchesBoardingFloor(lv: Double): Boolean = boardingFloor == null || abs(lv - boardingFloor) <= 0.25
-
-    val rawToPlatMatches =
-        if (toPlatKey != null) {
-            sceneLabels.filter {
-                it.kind == "platform" &&
-                    matchesBoardingFloor(it.level) &&
-                    toPlatKey in StationIdentity.signKeys(it.text)
-            }
-        } else emptyList()
-    val rawFromPlatMatches =
-        if (fromPlatKey != null) {
-            sceneLabels.filter {
-                it.kind == "platform" &&
-                    matchesBoardingFloor(it.level) &&
-                    fromPlatKey in StationIdentity.signKeys(it.text)
-            }
-        } else emptyList()
-    val rawToEntrMatches =
-        if (toEntranceName != null) {
-            sceneLabels.filter {
-                it.kind == "entrance" &&
-                    matchesBoardingFloor(it.level) &&
-                    it.text.equals(toEntranceName, ignoreCase = true)
-            }
-        } else emptyList()
-    val rawFromEntrMatches =
-        if (fromEntranceName != null) {
-            sceneLabels.filter {
-                it.kind == "entrance" &&
-                    matchesBoardingFloor(it.level) &&
-                    it.text.equals(fromEntranceName, ignoreCase = true)
-            }
-        } else emptyList()
-
-    val endAnchor: EndpointAnchor? =
-        when {
-            frameWhole -> null
-            hasRouteWay -> {
-                val ePt = route.points.last()
-                val eBase = model?.z(ePt.level) ?: 0.0
-                EndpointAnchor(ePt.x, eBase + if (pov) 2.2 else 4.95, -ePt.y, ePt.level, eBase)
-            }
-            route == null ->
-                singlePointAnchor(
-                    model = model,
-                    point = to,
-                    hasMatchingSceneLabel = rawToPlatMatches.isNotEmpty() || rawToEntrMatches.isNotEmpty(),
-                )
-            else -> null
-        }
-    val startAnchor: EndpointAnchor? =
-        when {
-            frameWhole -> null
-            hasRouteWay -> {
-                val sPt = route.points.first()
-                val sBase = model?.z(sPt.level) ?: 0.0
-                EndpointAnchor(sPt.x, sBase + if (pov) 2.2 else 1.35, -sPt.y, sPt.level, sBase)
-            }
-            route == null && to == null ->
-                singlePointAnchor(
-                    model = model,
-                    point = from,
-                    hasMatchingSceneLabel = rawFromPlatMatches.isNotEmpty() || rawFromEntrMatches.isNotEmpty(),
-                )
-            else -> null
-        }
-
-    fun nearestSceneLabel(
-        candidates: List<SceneLabel>,
-        anchor: EndpointAnchor?,
-        exclude: SceneLabel? = null,
-    ): SceneLabel? {
-        val pool = if (exclude == null) candidates else candidates.filter { it !== exclude }
-        if (pool.isEmpty()) return null
-        if (anchor == null) return pool.first()
-        return pool.minByOrNull { hypot(it.x - anchor.x, it.z - anchor.z) }
-    }
-
-    val primaryToPlatLabel = if (!frameWhole) nearestSceneLabel(rawToPlatMatches, endAnchor) else null
-    val primaryFromPlatLabel =
-        if (!frameWhole && (fromPlatKey != toPlatKey || hasRouteWay)) {
-            nearestSceneLabel(rawFromPlatMatches, startAnchor, exclude = primaryToPlatLabel)
-        } else null
-    val primaryToEntrLabel = if (!frameWhole) nearestSceneLabel(rawToEntrMatches, endAnchor) else null
-    val primaryFromEntrLabel =
-        if (!frameWhole && (!fromEntranceName.equals(toEntranceName, ignoreCase = true) || hasRouteWay)) {
-            nearestSceneLabel(rawFromEntrMatches, startAnchor, exclude = primaryToEntrLabel)
-        } else null
-
-    val usedFloors = routeUsedFloorIds(levels, route)
-    val hasActiveRoute = route != null && !route.same && !frameWhole && focusLevel == null
-    fun isOnUsedFloor(lv: Double): Boolean {
-        if (usedFloors.isEmpty()) return true
-        val snapped = levels.minByOrNull { abs(it.id - lv) }?.id ?: lv
-        return usedFloors.any { abs(it - snapped) < 0.26 }
-    }
-
-    var emittedToEndpoint = false
-    var emittedFromEndpoint = false
-    val out = ArrayList<DisplayLabel>(sceneLabels.size + trainLabels.size + floorLabels.size + 2)
-    for (l in sceneLabels + floorLabels + trainLabels) {
-        if (l.text.isBlank()) continue
-        if (pov && l.kind == "level") continue
-        // The train view keeps the decks beneath the platform visible. Their
-        // projected shop signs must not appear to be labels on the coaches.
-        if (boardingFloor != null && (l.kind == "room" || abs(l.level - boardingFloor) > 0.25)) continue
-        val mx = l.x
-        val my = -l.z
-        val distM = horizontalDistanceToRouteM(mx, my, route)
-        val onUsedFloor = isOnUsedFloor(l.level)
-
-        when (l.kind) {
-            "coach-selected" ->
-                out.add(
-                    DisplayLabel(
-                        l.text,
-                        l.text,
-                        "coach-selected",
-                        l.x,
-                        l.y,
-                        l.z,
-                        l.level,
-                        priority = 105,
-                        maxDistance = 600.0,
-                        distToRouteM = distM,
-                    ),
-                )
-            "coach-pick" ->
-                out.add(
-                    DisplayLabel(
-                        l.text,
-                        l.text,
-                        "coach-pick",
-                        l.x,
-                        l.y,
-                        l.z,
-                        l.level,
-                        priority = 92,
-                        maxDistance = 560.0,
-                        distToRouteM = distM,
-                    ),
-                )
-            "sector" ->
-                out.add(
-                    DisplayLabel(
-                        l.text,
-                        l.text,
-                        "sector",
-                        l.x,
-                        l.y,
-                        l.z,
-                        l.level,
-                        priority = 86,
-                        maxDistance = 500.0,
-                        distToRouteM = distM,
-                    ),
-                )
-            "coach" ->
-                out.add(
-                    DisplayLabel(
-                        l.text,
-                        l.text,
-                        "coach",
-                        l.x,
-                        l.y,
-                        l.z,
-                        l.level,
-                        priority = 48,
-                        maxDistance = 260.0,
-                        distToRouteM = distM,
-                    ),
-                )
-            "platform" -> {
-                val tokens = StationIdentity.signKeys(l.text)
-                val matchesTo = toPlatKey != null && toPlatKey in tokens
-                val matchesFrom = fromPlatKey != null && fromPlatKey in tokens
-                val isTrainPlat =
+    /** One end of the walk: what the signs call it, and what it is called at its mark. */
+    class End(val point: StationPoint?, stop: Station3D.Stop?, val isDestination: Boolean) {
+        val ref = ((point as? StationPoint.Platform)?.ref ?: stop?.ref)?.takeIf { it.isNotBlank() }
+        val key = ref?.let { StationRouter.platformKey(it) }?.takeIf { it.isNotEmpty() }
+        val entrance = (point as? StationPoint.Entrance)?.name?.takeIf { it.isNotBlank() }
+        val platformText = ref?.let {
+            val stops = model?.stops.orEmpty().filter { s -> StationRouter.platformKey(s.ref) == key }
+            val mode = stop?.mode ?: (stops.firstOrNull { s -> s.isTrain } ?: stops.firstOrNull())?.mode
+            formatEndpointPlatformLabel(
+                rawRef = it,
+                sector = (point as? StationPoint.Platform)?.sector,
+                stopMode = mode,
+                isTrainPlatform =
                     when {
-                        trainKeys.isNotEmpty() -> tokens.any { it in trainKeys }
-                        else -> tokens.any { tok -> tok.any { it.isDigit() } }
-                    }
-                if (l === primaryToPlatLabel && toPlatRef != null) {
-                    val anchor = endAnchor
-                    val disp =
-                        formatEndpointPlatformLabel(
-                            rawRef = toPlatRef,
-                            sector = toPlatSector,
-                            stopMode = toStopMode,
-                            isTrainPlatform = toIsRail || isTrainPlat,
-                            includeSector = !hasTrainSectorLabels,
-                            language = language,
-                        )
-                    emittedToEndpoint = true
-                    out.add(
-                        DisplayLabel(
-                            rawText = l.text,
-                            displayText = disp,
-                            visualKind = "platform-selected",
-                            x = anchor?.x ?: l.x,
-                            y = anchor?.y ?: l.y,
-                            z = anchor?.z ?: l.z,
-                            level = anchor?.level ?: l.level,
-                            priority = if (toIsRail || isTrainPlat) 102 else 100,
-                            maxDistance = 1e9,
-                            distToRouteM = 0.0,
-                            baseY = anchor?.baseY ?: Double.NaN,
-                            endpointRole = ENDPOINT_ROLE_END,
-                        ),
-                    )
-                } else if (l === primaryFromPlatLabel && fromPlatRef != null) {
-                    val anchor = startAnchor
-                    val disp =
-                        formatEndpointPlatformLabel(
-                            rawRef = fromPlatRef,
-                            sector = fromPlatSector,
-                            stopMode = fromStopMode,
-                            isTrainPlatform = fromIsRail || isTrainPlat,
-                            includeSector = !hasTrainSectorLabels,
-                            language = language,
-                        )
-                    emittedFromEndpoint = true
-                    out.add(
-                        DisplayLabel(
-                            rawText = l.text,
-                            displayText = disp,
-                            visualKind = "platform-selected",
-                            x = anchor?.x ?: l.x,
-                            y = anchor?.y ?: l.y,
-                            z = anchor?.z ?: l.z,
-                            level = anchor?.level ?: l.level,
-                            priority = if (fromIsRail || isTrainPlat) 98 else 96,
-                            maxDistance = 1e9,
-                            distToRouteM = 0.0,
-                            baseY = anchor?.baseY ?: Double.NaN,
-                            endpointRole = ENDPOINT_ROLE_START,
-                        ),
-                    )
-                } else if (matchesTo || matchesFrom) {
-                    if (!frameWhole) continue
-                    val prio =
-                        if (matchesTo) (if (toIsRail || isTrainPlat) 102 else 100)
-                        else (if (fromIsRail || isTrainPlat) 98 else 96)
-                    out.add(
-                        DisplayLabel(
-                            rawText = l.text,
-                            displayText = l.text,
-                            visualKind = "platform-selected",
-                            x = l.x,
-                            y = l.y,
-                            z = l.z,
-                            level = l.level,
-                            priority = prio,
-                            maxDistance = 1e9,
-                            distToRouteM = 0.0,
-                            endpointRole = if (matchesTo) ENDPOINT_ROLE_END else ENDPOINT_ROLE_START,
-                        ),
-                    )
-                } else if (isTrainPlat) {
-                    if (playing && !onUsedFloor) continue
-                    val prio = if (onUsedFloor) 78 else 56
-                    out.add(
-                        DisplayLabel(
-                            l.text,
-                            l.text,
-                            "platform",
-                            l.x,
-                            l.y,
-                            l.z,
-                            l.level,
-                            priority = prio,
-                            maxDistance = 1e9,
-                            distToRouteM = distM,
-                        ),
-                    )
-                } else {
-                    // Non-train bus/tram bay letters (e.g. Bern PostAuto W..R on Level +2, Bahnhofplatz A..N):
-                    // never allowed to clutter or override rail platforms on an active route.
-                    if (hasActiveRoute && (!onUsedFloor || distM > 38.0)) continue
-                    if (playing || step != null) continue
-                    out.add(
-                        DisplayLabel(
-                            l.text,
-                            l.text,
-                            "bay",
-                            l.x,
-                            l.y,
-                            l.z,
-                            l.level,
-                            priority = 24,
-                            maxDistance = 210.0,
-                            distToRouteM = distM,
-                        ),
-                    )
+                        mode != null -> mode == "train"
+                        trainKeys.isNotEmpty() -> key in trainKeys
+                        else -> key.orEmpty().any { c -> c.isDigit() }
+                    },
+                includeSector = !hasTrainSectors,
+                language = language,
+            )
+        }
+
+        fun isNamedBy(l: SceneLabel) =
+            when (l.kind) {
+                "platform" -> key != null && key in StationIdentity.signKeys(l.text)
+                "entrance" -> entrance != null && l.text.equals(entrance, ignoreCase = true)
+                else -> false
+            }
+
+        val anchor: EndpointAnchor? =
+            when {
+                frameWhole -> null
+                route != null && hasWay -> {
+                    val p = if (isDestination) route.points.last() else route.points.first()
+                    val up = if (pov) 2.2 else if (isDestination) 4.95 else 1.35
+                    EndpointAnchor(p.x, (model?.z(p.level) ?: 0.0) + up, -p.y, p.level)
                 }
+                route == null && (isDestination || to == null) ->
+                    singlePointAnchor(model, point, hasMatchingSceneLabel = sceneLabels.any { isNamedBy(it) })
+                else -> null
             }
-            "level" -> {
-                if (hasActiveRoute && !allFloors && !onUsedFloor) continue
-                val prio = if (onUsedFloor) 66 else 44
-                out.add(
-                    DisplayLabel(
-                        l.text,
-                        l.text,
-                        "level",
-                        l.x,
-                        l.y,
-                        l.z,
-                        l.level,
-                        priority = prio,
-                        maxDistance = 1400.0,
-                        distToRouteM = distM,
-                    ),
-                )
-            }
-            "entrance" -> {
-                val matchesTo = toEntranceName != null && l.text.equals(toEntranceName, ignoreCase = true)
-                val matchesFrom = fromEntranceName != null && l.text.equals(fromEntranceName, ignoreCase = true)
-                val isEndpoint = matchesTo || matchesFrom
-                if (!isEndpoint) {
-                    if (playing) continue
-                    if (hasActiveRoute && (!onUsedFloor || distM > 48.0)) continue
+
+        fun label(): DisplayLabel? {
+            val at = anchor ?: return null
+            val (text, look) =
+                when {
+                    platformText != null -> platformText to "platform-selected"
+                    entrance != null ->
+                        (translateStationEntranceName(entrance, language) ?: entrance) to "entrance-selected"
+                    point is StationPoint.Coordinate ->
+                        formatCoordinateEndpointLabel(point, isDestination, language) to
+                            if (isDestination) "endpoint-end" else "endpoint-start"
+                    else -> return null
                 }
-                val text = translateStationEntranceName(l.text, language) ?: l.text
-                if (l === primaryToEntrLabel) {
-                    val anchor = endAnchor
-                    emittedToEndpoint = true
-                    out.add(
-                        DisplayLabel(
-                            rawText = l.text,
-                            displayText = text,
-                            visualKind = "entrance-selected",
-                            x = anchor?.x ?: l.x,
-                            y = anchor?.y ?: l.y,
-                            z = anchor?.z ?: l.z,
-                            level = anchor?.level ?: l.level,
-                            priority = 100,
-                            maxDistance = 1e9,
-                            distToRouteM = 0.0,
-                            baseY = anchor?.baseY ?: Double.NaN,
-                            endpointRole = ENDPOINT_ROLE_END,
-                        ),
-                    )
-                } else if (l === primaryFromEntrLabel) {
-                    val anchor = startAnchor
-                    emittedFromEndpoint = true
-                    out.add(
-                        DisplayLabel(
-                            rawText = l.text,
-                            displayText = text,
-                            visualKind = "entrance-selected",
-                            x = anchor?.x ?: l.x,
-                            y = anchor?.y ?: l.y,
-                            z = anchor?.z ?: l.z,
-                            level = anchor?.level ?: l.level,
-                            priority = 96,
-                            maxDistance = 1e9,
-                            distToRouteM = 0.0,
-                            baseY = anchor?.baseY ?: Double.NaN,
-                            endpointRole = ENDPOINT_ROLE_START,
-                        ),
-                    )
-                } else if (isEndpoint) {
-                    if (!frameWhole) continue
-                    out.add(
-                        DisplayLabel(
-                            rawText = l.text,
-                            displayText = text,
-                            visualKind = "entrance-selected",
-                            x = l.x,
-                            y = l.y,
-                            z = l.z,
-                            level = l.level,
-                            priority = if (matchesTo) 100 else 96,
-                            maxDistance = 1e9,
-                            distToRouteM = 0.0,
-                            endpointRole = if (matchesTo) ENDPOINT_ROLE_END else ENDPOINT_ROLE_START,
-                        ),
-                    )
-                } else {
-                    val prio = if (onUsedFloor) 35 else 26
-                    out.add(
-                        DisplayLabel(
-                            l.text,
-                            text,
-                            "entrance",
-                            l.x,
-                            l.y,
-                            l.z,
-                            l.level,
-                            priority = prio,
-                            maxDistance = 520.0,
-                            distToRouteM = distM,
-                        ),
-                    )
-                }
-            }
-            "place" -> {
-                if (playing) continue
-                if (hasActiveRoute && (!onUsedFloor || distM > 46.0)) continue
-                val text = translateStationLevelName(l.text, language) ?: l.text
-                out.add(
-                    DisplayLabel(
-                        l.text,
-                        text,
-                        "place",
-                        l.x,
-                        l.y,
-                        l.z,
-                        l.level,
-                        priority = if (onUsedFloor) 38 else 28,
-                        maxDistance = 460.0,
-                        distToRouteM = distM,
-                    ),
-                )
-            }
-            else -> {
-                // Shops and rooms: proper brand names stay untouched and only show close up.
-                if (playing || (hasActiveRoute && (!onUsedFloor || distM > 32.0))) continue
-                out.add(
-                    DisplayLabel(
-                        l.text,
-                        l.text,
-                        "room",
-                        l.x,
-                        l.y,
-                        l.z,
-                        l.level,
-                        priority = 14,
-                        maxDistance = 145.0,
-                        distToRouteM = distM,
-                    ),
-                )
-            }
+            val kind = if (isDestination) "end" else "start"
+            return DisplayLabel(ref ?: entrance ?: text, text, look, at.x, at.y, at.z, at.level, kind)
         }
     }
 
-    if (!frameWhole && !emittedToEndpoint && endAnchor != null && matchesBoardingFloor(endAnchor.level)) {
-        when {
-            toPlatRef != null -> {
-                val disp =
-                    formatEndpointPlatformLabel(
-                        rawRef = toPlatRef,
-                        sector = toPlatSector,
-                        stopMode = toStopMode,
-                        isTrainPlatform = toIsRail,
-                        includeSector = !hasTrainSectorLabels,
-                        language = language,
-                    )
-                out.add(
-                    DisplayLabel(
-                        rawText = toPlatRef,
-                        displayText = disp,
-                        visualKind = "platform-selected",
-                        x = endAnchor.x,
-                        y = endAnchor.y,
-                        z = endAnchor.z,
-                        level = endAnchor.level,
-                        priority = if (toIsRail) 102 else 100,
-                        maxDistance = 1e9,
-                        distToRouteM = 0.0,
-                        baseY = endAnchor.baseY,
-                        endpointRole = ENDPOINT_ROLE_END,
-                    ),
-                )
+    val ends = listOf(End(to, route?.toStop, isDestination = true), End(from, route?.fromStop, isDestination = false))
+    val out = ArrayList<DisplayLabel>(sceneLabels.size + trainLabels.size + 2)
+    ends.mapNotNullTo(out) { it.label() }
+    for (l in sceneLabels + trainLabels) {
+        if (l.text.isBlank() && l.kind != "level") continue
+        val end = ends.firstOrNull { it.isNamedBy(l) }
+        if (end?.anchor != null) continue
+        fun add(text: String, look: String, kind: String = l.kind, chosen: Boolean = false) {
+            out.add(
+                DisplayLabel(
+                    rawText = l.text,
+                    displayText = text,
+                    visualKind = look,
+                    x = l.x,
+                    y = l.y,
+                    z = l.z,
+                    level = l.level,
+                    kind = kind,
+                    chosen = chosen,
+                    priority = l.priority,
+                    near = l.near,
+                    aside = l.aside,
+                    room = l.room,
+                ),
+            )
+        }
+        when (l.kind) {
+            "coach-selected" -> add(l.text, l.kind, kind = "picked")
+            "coach-pick" -> add(l.text, l.kind, kind = "coach", chosen = true)
+            "sector" -> add(l.text, l.kind, chosen = true)
+            "platform-sector" -> add(l.text, "sector", kind = "sector")
+            "platform" -> {
+                val keys = StationIdentity.signKeys(l.text)
+                val isTrain =
+                    if (trainKeys.isNotEmpty()) keys.any { it in trainKeys }
+                    else keys.any { key -> key.any { it.isDigit() } }
+                when {
+                    end != null ->
+                        add(end.platformText.takeIf { !frameWhole } ?: l.text, "platform-selected", chosen = true)
+                    else -> add(l.text, if (isTrain) "platform" else "bay")
+                }
             }
-            toEntranceName != null -> {
-                val disp = translateStationEntranceName(toEntranceName, language) ?: toEntranceName
-                out.add(
-                    DisplayLabel(
-                        rawText = toEntranceName,
-                        displayText = disp,
-                        visualKind = "entrance-selected",
-                        x = endAnchor.x,
-                        y = endAnchor.y,
-                        z = endAnchor.z,
-                        level = endAnchor.level,
-                        priority = 100,
-                        maxDistance = 1e9,
-                        distToRouteM = 0.0,
-                        baseY = endAnchor.baseY,
-                        endpointRole = ENDPOINT_ROLE_END,
-                    ),
+            "level" ->
+                add(
+                    levels.firstOrNull { it.id == l.level }?.let { formatFloorSlabLabel(it, language) } ?: l.text,
+                    l.kind,
                 )
-            }
-            to is StationPoint.Coordinate -> {
-                val disp = formatCoordinateEndpointLabel(to, isDestination = true, language = language)
-                val raw = to.label?.trim()?.takeIf { it.isNotEmpty() } ?: disp
-                out.add(
-                    DisplayLabel(
-                        rawText = raw,
-                        displayText = disp,
-                        visualKind = "endpoint-end",
-                        x = endAnchor.x,
-                        y = endAnchor.y,
-                        z = endAnchor.z,
-                        level = endAnchor.level,
-                        priority = 100,
-                        maxDistance = 1e9,
-                        distToRouteM = 0.0,
-                        baseY = endAnchor.baseY,
-                        endpointRole = ENDPOINT_ROLE_END,
-                    ),
+            "entrance" ->
+                add(
+                    translateStationEntranceName(l.text, language) ?: l.text,
+                    if (end != null) "entrance-selected" else l.kind,
+                    chosen = end != null,
                 )
-            }
+            "facility" -> add(translateStationUiString(facilityName(l.text), language), "place")
+            "place" -> add(translateStationLevelName(l.text, language) ?: l.text, l.kind)
+            "coach" -> add(l.text, l.kind)
+            // Shops, rooms and buildings keep their proper names.
+            else -> add(l.text, "room")
         }
     }
-
-    if (!frameWhole && !emittedFromEndpoint && startAnchor != null && matchesBoardingFloor(startAnchor.level)) {
-        when {
-            fromPlatRef != null && (fromPlatKey != toPlatKey || hasRouteWay) -> {
-                val disp =
-                    formatEndpointPlatformLabel(
-                        rawRef = fromPlatRef,
-                        sector = fromPlatSector,
-                        stopMode = fromStopMode,
-                        isTrainPlatform = fromIsRail,
-                        includeSector = !hasTrainSectorLabels,
-                        language = language,
-                    )
-                out.add(
-                    DisplayLabel(
-                        rawText = fromPlatRef,
-                        displayText = disp,
-                        visualKind = "platform-selected",
-                        x = startAnchor.x,
-                        y = startAnchor.y,
-                        z = startAnchor.z,
-                        level = startAnchor.level,
-                        priority = if (fromIsRail) 98 else 96,
-                        maxDistance = 1e9,
-                        distToRouteM = 0.0,
-                        baseY = startAnchor.baseY,
-                        endpointRole = ENDPOINT_ROLE_START,
-                    ),
-                )
-            }
-            fromEntranceName != null &&
-                (!fromEntranceName.equals(toEntranceName, ignoreCase = true) || hasRouteWay) -> {
-                val disp = translateStationEntranceName(fromEntranceName, language) ?: fromEntranceName
-                out.add(
-                    DisplayLabel(
-                        rawText = fromEntranceName,
-                        displayText = disp,
-                        visualKind = "entrance-selected",
-                        x = startAnchor.x,
-                        y = startAnchor.y,
-                        z = startAnchor.z,
-                        level = startAnchor.level,
-                        priority = 96,
-                        maxDistance = 1e9,
-                        distToRouteM = 0.0,
-                        baseY = startAnchor.baseY,
-                        endpointRole = ENDPOINT_ROLE_START,
-                    ),
-                )
-            }
-            from is StationPoint.Coordinate -> {
-                val disp = formatCoordinateEndpointLabel(from, isDestination = false, language = language)
-                val raw = from.label?.trim()?.takeIf { it.isNotEmpty() } ?: disp
-                out.add(
-                    DisplayLabel(
-                        rawText = raw,
-                        displayText = disp,
-                        visualKind = "endpoint-start",
-                        x = startAnchor.x,
-                        y = startAnchor.y,
-                        z = startAnchor.z,
-                        level = startAnchor.level,
-                        priority = 96,
-                        maxDistance = 1e9,
-                        distToRouteM = 0.0,
-                        baseY = startAnchor.baseY,
-                        endpointRole = ENDPOINT_ROLE_START,
-                    ),
-                )
-            }
-        }
-    }
-
-    return out.sortedWith(
-        compareByDescending<DisplayLabel> { it.priority }
-            .thenBy { if (it.distToRouteM.isFinite()) it.distToRouteM else 1e9 },
-    )
+    return out
 }
-
-internal fun labelCapForState(
-    hasRoute: Boolean,
-    frameWhole: Boolean,
-    step: Int?,
-    playing: Boolean,
-    pov: Boolean,
-): Int =
-    when {
-        playing || pov -> 10
-        step != null -> 16
-        hasRoute && !frameWhole -> 22
-        else -> 36
-    }
 
 /** Converts an overlay widget's root bounds into viewport-local pixel space and inflates by [clearancePx]. */
 internal fun expandObstacleRect(
@@ -1025,231 +459,6 @@ internal fun expandObstacleRect(
     )
 }
 
-/**
- * True when [rect] lies wholly inside the viewport (respecting [edgePadPx]) AND does not overlap any floating UI
- * control, header, floor rail, or bottom card in [obstacles].
- */
-internal fun labelFitsInViewport(
-    rect: Rect,
-    width: Float,
-    height: Float,
-    edgePadPx: Float = 0f,
-    obstacles: List<Rect> = emptyList(),
-): Boolean {
-    if (width <= 2f * edgePadPx || height <= 2f * edgePadPx) return false
-    if (
-        !labelFits(
-            rect.left - edgePadPx,
-            rect.top - edgePadPx,
-            rect.right + edgePadPx,
-            rect.bottom + edgePadPx,
-            width,
-            height,
-        )
-    ) {
-        return false
-    }
-    return obstacles.none { !it.isEmpty && it.overlaps(rect) }
-}
-
-/** Screen-space keep-out envelopes around the active route's start disc and destination disc + pin. */
-internal data class EndpointMarkerZones(
-    val startBody: Rect? = null,
-    val endBody: Rect? = null,
-    val captionHalos: List<Rect> = emptyList(),
-)
-
-internal fun buildEndpointMarkerZones(
-    route: StationRouter.Route?,
-    model: Station3D.Model?,
-    camera: StationCamera,
-    stretch: Float,
-    viewportWidthPx: Float,
-    viewportHeightPx: Float,
-    bodyPadPx: Float,
-    haloPadPx: Float,
-    viewProj: FloatArray = camera.viewProjection(viewportWidthPx, viewportHeightPx),
-    scratch: FloatArray = FloatArray(3),
-): EndpointMarkerZones {
-    if (route == null || route.same || route.points.isEmpty() || viewportWidthPx <= 1f || viewportHeightPx <= 1f) {
-        return EndpointMarkerZones()
-    }
-    fun projectEnvelope(pt: XYL, discRadiusM: Double, topHeightM: Double): Rect? {
-        val baseZ = model?.z(pt.level) ?: 0.0
-        var minX = Float.POSITIVE_INFINITY
-        var minY = Float.POSITIVE_INFINITY
-        var maxX = Float.NEGATIVE_INFINITY
-        var maxY = Float.NEGATIVE_INFINITY
-        // Sample the base, crown, disc rim and (for tall signs) crown rim.
-        // Reuse the current frame's projection and scratch vector for both pins.
-        val sampleCount = if (topHeightM >= 3.2) 10 else 6
-        for (i in 0 until sampleCount) {
-            val radius = if (i < 6) discRadiusM else 0.85
-            val x =
-                when (i) {
-                    2,
-                    6 -> pt.x - radius
-                    3,
-                    7 -> pt.x + radius
-                    else -> pt.x
-                }
-            val y =
-                when (i) {
-                    0 -> baseZ
-                    in 2..5 -> baseZ + 0.3
-                    else -> baseZ + topHeightM
-                }
-            val z =
-                when (i) {
-                    4,
-                    8 -> -pt.y + radius
-                    5,
-                    9 -> -pt.y - radius
-                    else -> -pt.y
-                }
-            val p =
-                StationCamera.project(
-                    viewProj,
-                    x.toFloat(),
-                    (y * stretch).toFloat(),
-                    z.toFloat(),
-                    viewportWidthPx,
-                    viewportHeightPx,
-                    scratch,
-                ) ?: continue
-            if (p[2] > 1f) continue
-            minX = min(minX, p[0])
-            maxX = max(maxX, p[0])
-            minY = min(minY, p[1])
-            maxY = max(maxY, p[1])
-        }
-        if (!minX.isFinite()) return null
-        if (maxX < -100f || minX > viewportWidthPx + 100f || maxY < -100f || minY > viewportHeightPx + 100f) return null
-        return Rect(minX, minY, maxX, maxY)
-    }
-
-    fun inflate(r: Rect, pad: Float): Rect = Rect(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad)
-
-    val startRaw =
-        if (camera.firstPerson) null else projectEnvelope(route.points.first(), discRadiusM = 1.1, topHeightM = 0.55)
-    val endRaw =
-        projectEnvelope(
-            route.points.last(),
-            discRadiusM = if (camera.firstPerson) 0.56 else 1.1,
-            topHeightM = if (camera.firstPerson) 0.15 else 4.8,
-        )
-    return EndpointMarkerZones(
-        startBody = startRaw?.let { inflate(it, bodyPadPx) },
-        endBody = endRaw?.let { inflate(it, bodyPadPx) },
-        captionHalos = listOfNotNull(startRaw, endRaw).map { inflate(it, haloPadPx) },
-    )
-}
-
-internal fun labelClearsEndpointMarkers(
-    label: DisplayLabel,
-    rect: Rect,
-    zones: EndpointMarkerZones,
-): Boolean {
-    when (label.endpointRole) {
-        ENDPOINT_ROLE_END -> return zones.startBody?.overlaps(rect) != true
-        ENDPOINT_ROLE_START -> return zones.endBody?.overlaps(rect) != true
-    }
-    if (isSelectedEndpointVisualKind(label.visualKind) || label.priority >= 85) return true
-    if (zones.startBody?.overlaps(rect) == true || zones.endBody?.overlaps(rect) == true) return false
-    if (label.priority < 45 && zones.captionHalos.any { it.overlaps(rect) }) return false
-    return true
-}
-
-/**
- * Projects [label] into screen space and selects a non-overlapping [Rect] inside the viewport that clears UI
- * [obstacles], existing [taken] label boxes, and [markerZones]. Selected route endpoints fall back to mid/base/side
- * placements around their 3D marker when top or side chrome crowds the primary crown anchor.
- */
-internal fun chooseLabelRect(
-    label: DisplayLabel,
-    viewProj: FloatArray,
-    stretch: Float,
-    labelWidthPx: Float,
-    labelHeightPx: Float,
-    viewportWidthPx: Float,
-    viewportHeightPx: Float,
-    edgePadPx: Float,
-    gapPadPx: Float,
-    markerGapPx: Float,
-    obstacles: List<Rect>,
-    taken: List<Rect>,
-    markerZones: EndpointMarkerZones,
-    projected: FloatArray? =
-        StationCamera.project(
-            viewProj,
-            label.x.toFloat(),
-            (label.y * stretch).toFloat(),
-            label.z.toFloat(),
-            viewportWidthPx,
-            viewportHeightPx,
-        ),
-): Rect? {
-    fun inFrustum(p: FloatArray?): Boolean =
-        p != null &&
-            p[2] <= 1f &&
-            p[0] >= -50f &&
-            p[0] <= viewportWidthPx + 50f &&
-            p[1] >= -20f &&
-            p[1] <= viewportHeightPx + 20f
-
-    fun accepts(cand: Rect): Boolean {
-        if (
-            !labelFitsInViewport(cand, viewportWidthPx, viewportHeightPx, edgePadPx = edgePadPx, obstacles = obstacles)
-        ) {
-            return false
-        }
-        if (!labelClearsEndpointMarkers(label, cand, markerZones)) {
-            return false
-        }
-        val padded = Rect(cand.left - gapPadPx, cand.top - gapPadPx, cand.right + gapPadPx, cand.bottom + gapPadPx)
-        return taken.none { it.overlaps(padded) }
-    }
-
-    val halfWidth = labelWidthPx / 2f
-    if (projected != null && inFrustum(projected)) {
-        val x = projected[0]
-        val y = projected[1]
-        val primary = Rect(x - halfWidth, y - labelHeightPx, x + halfWidth, y)
-        if (accepts(primary)) return primary
-    }
-    if (!isSelectedEndpointVisualKind(label.visualKind) || !label.baseY.isFinite()) return null
-
-    // Try each alternate anchor only when the higher-priority one failed.
-    val sideOffset = markerGapPx * 2f
-    val fallback = FloatArray(3)
-    for (base in 0..1) {
-        val height = if (base == 0) 2.2 else 0.3
-        val p =
-            StationCamera.project(
-                viewProj,
-                label.x.toFloat(),
-                ((label.baseY + height) * stretch).toFloat(),
-                label.z.toFloat(),
-                viewportWidthPx,
-                viewportHeightPx,
-                fallback,
-            ) ?: continue
-        if (!inFrustum(p)) continue
-        val x = p[0]
-        val y = p[1]
-        val top = if (base == 0) y - labelHeightPx else y + markerGapPx
-        val middle = Rect(x - halfWidth, top, x + halfWidth, top + labelHeightPx)
-        if (accepts(middle)) return middle
-        val sideTop = y - labelHeightPx / 2f
-        val sideBottom = y + labelHeightPx / 2f
-        val right = Rect(x + sideOffset, sideTop, x + sideOffset + labelWidthPx, sideBottom)
-        if (accepts(right)) return right
-        val left = Rect(x - sideOffset - labelWidthPx, sideTop, x - sideOffset, sideBottom)
-        if (accepts(left)) return left
-    }
-    return null
-}
-
 internal data class FloorChangeChipData(
     val kind: StationRouter.StepKind,
     val dir: String?,
@@ -1258,11 +467,9 @@ internal data class FloorChangeChipData(
 )
 
 internal fun routeFloorChanges(route: StationRouter.Route): List<FloorChangeChipData> =
-    route.steps
-        .filterIndexed { i, _ -> route.markers[i].changes }
-        .map { s ->
-            FloorChangeChipData(s.kind, s.dir, s.toLevel, formatLevelTag(s.toLevel))
-        }
+    route.steps.zip(route.markers).mapNotNull { (s, m) ->
+        if (m.changes) FloorChangeChipData(s.kind, s.dir, s.toLevel, formatLevelTag(m.toNumber)) else null
+    }
 
 internal fun formatFloorChangeSummary(
     count: Int,
@@ -1503,6 +710,11 @@ private val STATION_WEB_STRINGS: Map<String, Triple<String, String, String>> =
                 "Nessun percorso trovato nella stazione per questo tragitto.",
             ),
         "Destination" to Triple("Ziel", "Destination", "Destinazione"),
+        "Tickets" to Triple("Billette", "Billets", "Biglietti"),
+        "Toilets" to Triple("Toiletten", "Toilettes", "Servizi igienici"),
+        "Information" to Triple("Information", "Informations", "Informazioni"),
+        "Meeting point" to Triple("Treffpunkt", "Point de rencontre", "Punto d’incontro"),
+        "Lockers" to Triple("Schliessfächer", "Consignes", "Armadietti"),
         "Entrance" to Triple("Eingang", "Entrée", "Ingresso"),
         "Your location" to Triple("Dein Standort", "Votre position", "La tua posizione"),
         "Where you are" to Triple("Hier bist du", "Vous êtes ici", "Sei qui"),
@@ -1518,6 +730,17 @@ private val STATION_WEB_STRINGS: Map<String, Triple<String, String, String>> =
                 "Prima persona: altezze dal modello; pareti e locali sono schematici.",
             ),
     )
+
+/** What a facility of the shared viewer is called; one that is not known by the words of its kind. */
+private fun facilityName(kind: String): String =
+    when (kind) {
+        "tickets" -> "Tickets"
+        "toilets" -> "Toilets"
+        "info" -> "Information"
+        "meeting-point" -> "Meeting point"
+        "lockers" -> "Lockers"
+        else -> kind.replace('-', ' ').replaceFirstChar { it.uppercase() }
+    }
 
 internal fun translateStationUiString(english: String, language: String): String {
     val lang = language.lowercase().substringBefore('-').substringBefore('_')

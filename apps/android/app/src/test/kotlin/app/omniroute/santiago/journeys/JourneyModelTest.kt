@@ -47,11 +47,11 @@ class JourneyModelTest {
                 .setSaid(JourneySaid.newBuilder().addChanges(change))
                 .build()
                 .held()
-        val transfer = transfers(plan.parts()).single()
+        val transfer = plan.transfers().single()
         assertEquals(19, transfer.spare)
-        assertFalse(transfer.isMissedWith(185, 191))
+        assertFalse(transfer.missed)
         val local = plan.toBuilder().setLegs(1, walk(600, 200)).build()
-        assertEquals(10, transfers(local.parts()).single().spare)
+        assertEquals(10, local.transfers().single().spare)
     }
 
     @Test
@@ -112,7 +112,8 @@ class JourneyModelTest {
                 setFrom(testCall("Join", 1, dep = 640))
             }
         val last = ride("C", 1200, 1500)
-        val parts = trip("one", first, next, walk(1000, 0), last).parts()
+        val journey = trip("one", first, next, walk(1000, 0), last)
+        val parts = journey.parts()
         assertEquals(listOf(0, 3), parts.map { it.index })
         assertEquals(listOf(0, 1, 3), previewLegs(parts))
         val through = parts.first() as Part.Ride
@@ -122,7 +123,7 @@ class JourneyModelTest {
         assertEquals(listOf("Visible", "Join"), stops.map { it.quay.stationName })
         assertEquals(T + 600, stops.last().arrival)
         assertEquals(T + 640, stops.last().departure)
-        val change = transfers(parts).single()
+        val change = journey.transfers().single()
         assertEquals(3, change.key)
         assertEquals(200, change.spare)
         val lift = walk(1000, 0) { addSteps(WalkStep.getDefaultInstance()) }
@@ -163,7 +164,7 @@ class JourneyModelTest {
         val out = trip("out", ride("a", 60, 600) { setTo(to.toBuilder().setSkipped(true)) })
         assertEquals(
             JourneyCannotStartReason.LEFT_OUT,
-            journeyCannotStartReason(out, transfers(out.parts()), T.toLong()),
+            journeyCannotStartReason(out, out.transfers(), T.toLong()),
         )
         val other = trip("other", ride("b", 120, 700))
         assertEquals("another one is offered instead", other, findViableAlternative(offer(out, other), out, T.toLong()))
@@ -177,8 +178,7 @@ class JourneyModelTest {
                 .toBuilder()
                 .addVia(Via.newBuilder().setPlace(PlaceRef.newBuilder().setId(station)).setStayS(600))
                 .build()
-                .parts()
-                .filterIsInstance<Part.Ride>()
+        fun Journey.rides() = parts().filterIsInstance<Part.Ride>()
         fun StopCall.Builder.station(id: String) = setQuay(quay.toBuilder().setStationId(id))
         val first =
             ride("a", 60, 600) {
@@ -187,12 +187,12 @@ class JourneyModelTest {
             }
         val second = ride("b", 1500, 1900)
         val change = at("st:1", first, second)
-        assertEquals(Stopover("To", 600), change[0].via)
-        assertEquals("the stay is no time to spare", 300, transfers(change).single().spare)
+        assertEquals(Stopover("To", 600), change.rides()[0].via)
+        assertEquals("the stay is no time to spare", 300, change.transfers().single().spare)
         val passing = at("st:2", first, second)
-        assertEquals("Between", passing[0].via!!.passing!!.quay.stationName)
-        assertEquals("one stays on it", 900, transfers(passing).single().spare)
-        assertTrue(at("st:9", first, second).all { it.via == null })
+        assertEquals("Between", passing.rides()[0].via!!.passing!!.quay.stationName)
+        assertEquals("one stays on it", 900, passing.transfers().single().spare)
+        assertTrue(at("st:9", first, second).rides().all { it.via == null })
     }
 
     /**
@@ -227,7 +227,7 @@ class JourneyModelTest {
                         .addChanges(SaidChange.newBuilder().setLevel(last)),
                 )
                 .build()
-        fun last(level: ChangeLevel) = transfers(two(level).parts()).last()
+        fun last(level: ChangeLevel) = two(level).transfers().last()
         assertTrue(last(ChangeLevel.CHANGE_LEVEL_OK).missingPath)
         assertFalse(two(ChangeLevel.CHANGE_LEVEL_OK).missed)
         assertEquals(SpareLevel.TIGHT, last(ChangeLevel.CHANGE_LEVEL_TIGHT).level())
@@ -237,19 +237,17 @@ class JourneyModelTest {
     @Test
     fun someSecondsTooShortAreMissedOnlyByTheEnginesWord() {
         fun late(kind: WalkKind, stands: Boolean) =
-            transfers(
-                    trip(
-                            "via",
-                            ride("a", 0, 600),
-                            walk(600, 60) { setKind(kind) },
-                            walk(660, 60) {
-                                setKind(if (kind == WalkKind.WALK_KIND_TO_VIA) WalkKind.WALK_KIND_FROM_VIA else kind)
-                            },
-                            ride("b", 700, 1200),
-                        )
-                        .changesSaid(stands)
-                        .parts(),
+            trip(
+                    "via",
+                    ride("a", 0, 600),
+                    walk(600, 60) { setKind(kind) },
+                    walk(660, 60) {
+                        setKind(if (kind == WalkKind.WALK_KIND_TO_VIA) WalkKind.WALK_KIND_FROM_VIA else kind)
+                    },
+                    ride("b", 700, 1200),
                 )
+                .changesSaid(stands)
+                .transfers()
                 .single()
         assertEquals(-20, late(WalkKind.WALK_KIND_TRANSFER, true).spare)
         assertFalse(late(WalkKind.WALK_KIND_TRANSFER, true).missed)
@@ -260,16 +258,14 @@ class JourneyModelTest {
     @Test
     fun aChangeIsTightFromWhereTheEngineSays() {
         fun change(tightOverS: Int, marginS: Int) =
-            transfers(
-                    trip("tight", ride("a", 0, 600), walk(600, 100), ride("b", 760, 1200))
-                        .toBuilder()
-                        .setSaid(
-                            JourneySaid.newBuilder()
-                                .addChanges(SaidChange.newBuilder().setSpareS(60).setTightOverS(tightOverS)),
-                        )
-                        .build()
-                        .parts(),
+            trip("tight", ride("a", 0, 600), walk(600, 100), ride("b", 760, 1200))
+                .toBuilder()
+                .setSaid(
+                    JourneySaid.newBuilder()
+                        .addChanges(SaidChange.newBuilder().setSpareS(60).setTightOverS(tightOverS)),
                 )
+                .build()
+                .transfers()
                 .single()
                 .level(marginS)
         assertEquals(SpareLevel.TIGHT, change(40, 0))
@@ -299,7 +295,7 @@ class JourneyModelTest {
 
     @Test
     fun transferSubtractsEachWalkAndUsesTheOfficialTimeWhereAvailable() {
-        val parts =
+        val transfer =
             trip(
                     "one",
                     ride("A", 0, 600),
@@ -307,8 +303,8 @@ class JourneyModelTest {
                     walk(700, 60),
                     ride("B", 750, 1200),
                 )
-                .parts()
-        val transfer = transfers(parts).single()
+                .transfers()
+                .single()
         assertEquals(1, transfer.key)
         assertEquals(150, transfer.gap)
         assertEquals(-10, transfer.spare)
@@ -450,7 +446,7 @@ class JourneyModelTest {
         assertEquals(listOf("First", "From"), sections.first().intermediate().map { it.quay.stationName })
         assertEquals(T + 180, sections.first().intermediate().last().arrival)
         assertEquals(listOf("Last"), sections.last().intermediate().map { it.quay.stationName })
-        assertTrue(transfers(journey.parts()).isEmpty())
+        assertTrue(journey.transfers().isEmpty())
     }
 
     @Test
@@ -496,7 +492,7 @@ class JourneyModelTest {
                 .addAlerts(warning(1, "Delayed", AlertKind.ALERT_KIND_DELAY))
                 .build()
         assertEquals(transfer, trip.rowAlert(1))
-        val alerts = trip.detailAlerts(trip.parts(), transfers(trip.parts()))
+        val alerts = trip.detailAlerts(trip.parts(), trip.transfers())
         assertEquals(listOf(other), alerts.top)
         assertEquals(mapOf(0 to listOf(access), 2 to listOf(transfer)), alerts.byWalk)
     }

@@ -20,25 +20,19 @@ nonisolated struct StationAsk: Hashable, Sendable {
     /// Where the words of its directions come from: another language, another answer.
     var words = AppText.bundle.bundlePath
 
-    private struct Street: Encodable {
-        var platform: Bool, gapM: Double, toPlace: Bool
-        var offsetM: Double?, rideGapM: Double?
-    }
-    private struct Link: Decodable { var exact: Bool, join: Bool }
-
     /// Align each street link with the ride the traveller will actually use.
     func link(before: Bool, at edge: CLLocationCoordinate2D,
               platform: Bool) -> (place: Kante_V1_PlaceRef, join: Bool)?
     {
         let engine = before ? whole.from : whole.to
-        let ride = (before ? fromPlace : toPlace) ? nil : (before ? from : to).coordinate
-        let q = Street(platform: platform, gapM: GuidanceMath.distance(engine.pos.coordinate, edge),
-                       toPlace: !before && toPlace,
-                       offsetM: ride.map { GuidanceMath.distance($0, engine.pos.coordinate) },
-                       rideGapM: ride.map { GuidanceMath.distance($0, edge) })
-        guard let result = Rules.ask(.ways, ["street": q], as: Link.self) else { return nil }
-        guard result.exact, let ride else { return (engine, result.join) }
-        return (.with { $0.pos = Kante_V1_Coord(ride); $0.exact = true }, result.join)
+        let ride = (before ? from : to).coordinate
+        guard let result = StationWire.link(.init(
+            before: before, edge: .init(edge), engine: .init(engine.pos.coordinate),
+            place: before ? fromPlace : toPlace, platform: platform, ride: ride.map(StationWire.Position.init)
+        )) else { return nil }
+        guard result.exact else { return (engine, result.join) }
+        let outer = CLLocationCoordinate2D(latitude: result.outer.lat, longitude: result.outer.lon)
+        return (.with { $0.pos = Kante_V1_Coord(outer); $0.exact = true }, result.join)
     }
     var start: Kante_V1_PlaceRef {
         link(before: true, at: whole.from.pos.coordinate, platform: false)?.place ?? whole.from
@@ -58,11 +52,13 @@ nonisolated extension JourneyStations {
         // (the time for a change moves with every delay, and the way through the station does not depend on it)
         whole.clearLimitS()
         let st = t.steps[i]
+        var prefs = prefs(st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) })
+        prefs.timed = true
         return StationAsk(
             station: ends.key,
             from: ends.from,
             to: ends.to,
-            prefs: prefs(st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) }),
+            prefs: prefs,
             whole: whole,
             toPlace: st.kind == .walk && (st.isFinal || st.via == .to),
             fromPlace: st.prevRide == nil || st.via == .from

@@ -49,7 +49,7 @@ struct OwnVehicleTests {
         let all = [train("own", hop), train("other", late)], layout = VehicleLayout()
         layout.own = (
             "own",
-            { _, t in VehicleMotion.Shown(hop: hop, f: t * 20 / 8000, coordinate: at(t * 20), speed: 20) }
+            { t in .init(hop: hop, f: t * 20 / 8000, before: nil, speed: 20) }
         )
         var placed: [VehicleLayout.Placed] = []
         for k in 0 ..< 400 {
@@ -76,11 +76,11 @@ struct OwnVehicleTests {
         hop.lineName = "9"
         let bodies = VehicleBodies()
         bodies.stopMark = { p, _ in p }
-        var own = OwnWay(mode: .tram)
+        let own = OwnWay(mode: .tram)
         own.take(hop)
         for s in stride(from: 60.0, through: 570, by: 15) {
             let (h, f, before) = try #require(own.hop(at: s, length: 42, bodies: bodies))
-            #expect(abs(east(try #require(bodies.middle(h, share: f, length: 42, before: before, back: 0)).at) - s) <
+            #expect(abs(east(try #require(bodies.middle(h, share: f, length: 42, before: before)).at) - s) <
                 0.5)
         }
         #expect(abs(own.stands(at: own.end, length: 42, bodies: bodies) - (own.end - 21)) < 0.5)
@@ -94,14 +94,14 @@ struct OwnVehicleTests {
         let first = [c(47.5000, 8.7240), c(47.3780, 8.5400)], second = [c(47.3780, 8.5400), c(46.9490, 7.4390)],
             both = try #require(LiveBox.watched([first]))
         #expect(both.contains(point: first[0]))
-        let box = try #require(LiveBox.watched([first, second])), asked = try #require(VehicleMotion.askable(box, 0.3))
+        let box = try #require(LiveBox.watched([first, second])), asked = try #require(box.cover()).box
         #expect(asked.isAskable)
         #expect(asked.contains(point: first[0]) && asked.contains(point: first[1]))
-        // one that is as large as the engine answers for by itself is asked for without a margin
+        // one that is as large as the engine answers for by itself is asked for with next to none
         let long = LiveBox(south: 46.95, west: 7.44, north: 47.5, east: 8.72)
-        #expect(long.isAskable && !VehicleMotion.pad(long, 0.3).isAskable)
-        #expect(VehicleMotion.askable(long, 0.3)?.contains(long) == true)
-        #expect(VehicleMotion.askable(LiveBox(south: 46, west: 6, north: 47.5, east: 9), 0.3) == nil)
+        #expect(long.isAskable && !long.padded(0.3).isAskable)
+        #expect(long.cover()?.box.contains(long) == true)
+        #expect(LiveBox(south: 46, west: 6, north: 47.5, east: 9).cover() == nil)
     }
 
     private func call(_ seq: UInt32, _ p: CLLocationCoordinate2D, arr: UInt32?, dep: UInt32?) -> Kante_V1_StopCall {
@@ -122,14 +122,10 @@ struct OwnVehicleTests {
             call(4, path[2], arr: 200, dep: 240),
             call(6, path[3], arr: 400, dep: nil)
         ]
-        let hops = OwnPlan.hops(calls, path, [0, 2, 3], line), paths = HopPaths()
+        let hops = OwnPlan.hops(calls, path, [0, 2, 3], line), bodies = VehicleBodies()
         #expect(hops.map(\.nextSeq) == [4, 6])
         func east(_ t: Double) throws -> Double {
-            self.east(VehicleMotion.position(
-                try #require(OwnPlan.hop(hops, at: t)),
-                at: t,
-                paths: paths
-            ))
+            self.east(bodies.position(try #require(OwnPlan.hop(hops, at: t)), at: t))
         }
         #expect(OwnPlan.hop(hops, at: 5) == nil && OwnPlan.hop(hops, at: 500) == nil)
         #expect(abs(try east(60)) < 1)
@@ -152,6 +148,19 @@ struct OwnVehicleTests {
         #expect(now.calls[1].dep == 405 && now.calls[1].aimedArr == 200 && now.calls[1].hasForecast(arrival: true))
         #expect(now.calls[0] == trip.calls[0])
         #expect(OwnPlan.corrected(trip, by: []) == trip)
+    }
+
+    /// The journey is looked at again only where a time by the place is another one than it shows, by a quarter of a minute.
+    @Test func onlyOtherTimesAreNews() {
+        var trip = Kante_V1_Trip()
+        trip.calls = [call(3, at(0), arr: nil, dep: 100), call(4, at(2000), arr: 200, dep: nil)]
+        func isNews(_ arr: Double) -> Bool {
+            OwnPlan.isNews([.init(seq: 4, arr: arr, dep: nil)], for: trip)
+        }
+        #expect(isNews(380) && !OwnPlan.isNews([], for: trip))
+        trip = OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: nil)])
+        #expect(!isNews(380) && !isNews(394) && !isNews(366))
+        #expect(isNews(396) && isNews(364))
     }
 
     /// Without a signal it is as late as it was when it was seen last: nobody observes that.
@@ -214,5 +223,17 @@ struct OwnVehicleTests {
         // a stop on request stays one on the way there
         trip.calls[1].onRequest = true
         #expect(OwnPlan.hops(trip.calls, [], [], Kante_V1_Line()).map(\.onRequest) == [true])
+    }
+}
+
+nonisolated struct OwnTimes {
+    let session = OwnSession()
+    func take(_ times: [OwnRide.Times], of id: String) -> [OwnRide.Times] {
+        session.ask(.steady, 0) { $0.id = id; $0.times = times.map(\.wire) }!.times.map(\.local)
+    }
+    static func steady(_ t: Double, was: Double) -> Double {
+        let clock = Self()
+        _ = clock.take([.init(seq: 1, arr: was, dep: nil)], of: "a")
+        return clock.take([.init(seq: 1, arr: t, dep: nil)], of: "a")[0].arr
     }
 }

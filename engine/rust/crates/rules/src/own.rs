@@ -1,28 +1,30 @@
 //! Which vehicle someone is in, seconds after it leaves, and where it is by the phone's own movement: which it is, where in it they sit, when it is at its next stops, and when they have got off.
-//! `{"own":{"tracker":1,"ask":"fix","with":{"engine":…,"device":…,"fix":{…}}}}`: README.md lists what can be asked. Each tracker is kept here until `forget` is asked: its ways and fixes are too much to be handed to and fro with each fix.
+//! `{"own":{"track":{"tracker":1,"op":"fix","engine":…,"device":…,"fix":{…}}}}`: `wire.rs` has all that can be asked, and docs/own-vehicle.md what it is for. Each tracker is kept here until `forget` is asked: its ways and fixes are too much to be handed to and fro with each fix.
 //! All of it stays on the device. An error says what was wrong with a question, never what stood in it.
 mod clock;
 mod detect;
 mod filter;
 #[cfg(test)]
 mod golden;
-mod hop;
+pub(super) mod hop;
 pub(super) mod motion;
+mod plan;
 mod ride;
 mod sense;
 mod start;
 mod times;
 mod tracker;
 mod way;
+pub(super) mod wire;
 
 use crate::geo::{bearing, Place};
+use crate::indoor::steps::{Steps, PAUSE_S};
 use clock::Clock;
 use hop::{Near, Plan};
 use sense::Sense;
-use serde::de::DeserializeOwned;
 use serde::Deserialize;
-use serde_json::{json, value::RawValue, Value};
-use std::collections::{BTreeMap, HashMap};
+use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use times::Times;
 use tracker::{Drawn, Tracker};
@@ -52,34 +54,11 @@ impl Fix {
     }
 }
 
-#[derive(Deserialize)]
-pub struct Question {
-    tracker: u32,
-    ask: String,
-    with: Option<Box<RawValue>>,
-}
-
-/// The engine's clock as the last answer has it, and the device's (s).
-#[derive(Clone, Copy, Deserialize)]
-struct At {
-    engine: f64,
-    device: f64,
-}
-
-#[derive(Deserialize)]
-struct Know {
-    near: Vec<Near>,
-}
-
-#[derive(Deserialize)]
-struct Planned {
-    plan: Option<Plan>,
-}
-
 /// Nothing is said of what is not known; times are the device's (s).
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Seen {
+pub struct Seen {
     at: Place,
     accuracy: f64,
     t: f64,
@@ -88,173 +67,82 @@ struct Seen {
     speed_accuracy: Option<f64>,
 }
 
-#[derive(Deserialize)]
-struct TakeFix {
-    fix: Seen,
-    #[serde(default)]
-    shown: BTreeMap<String, (i64, f64)>,
-    dot: Option<Place>,
+/// What the phone feels at a moment of its clock (s), gravity included (m/s², along its own axes).
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Deserialize)]
+pub struct Felt {
+    t: f64,
+    x: f64,
+    y: f64,
+    z: f64,
 }
 
-#[derive(Deserialize)]
-struct Step {
+/// The steps of a phone whose system counts none.
+#[derive(Default)]
+struct Walk {
+    steps: Steps,
+    /// How many there have been in all, and up to when it was listened to.
     n: u32,
-    up: Option<f64>,
-    /// When they were counted (s of the device).
-    t: Option<f64>,
+    at: Option<f64>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Walks {
-    /// What the phone has counted there, where it does.
-    steps: Option<u32>,
-    #[serde(default)]
-    is_proven: bool,
+impl Walk {
+    /// The moments at which the tracker is told of so many steps: where the counting begins, also after a pause of the motion, and at each step.
+    fn take(&mut self, felt: &[Felt], mut tell: impl FnMut(u32, f64)) {
+        for f in felt {
+            if ![f.t, f.x, f.y, f.z].iter().all(|v| v.is_finite()) {
+                continue;
+            }
+            let gone = self.at.map(|at| f.t - at);
+            // (the same once more, or the clock put back a little)
+            if gone.is_some_and(|gone| (-PAUSE_S..=0.0).contains(&gone)) {
+                continue;
+            }
+            self.at = Some(f.t);
+            if gone.is_none_or(|gone| gone.abs() > PAUSE_S) {
+                self.steps = Steps::default();
+                tell(self.n, f.t);
+            }
+            if self.steps.take(f.t, [f.x, f.y, f.z]).is_some() {
+                self.n += 1;
+                tell(self.n, f.t);
+            }
+        }
+    }
 }
 
 #[derive(Default)]
 struct Session {
     tracker: Tracker,
+    walk: Walk,
     clock: Clock,
     sense: Sense,
     said: Times,
+    way: Option<way::Way>,
+    pending: Option<tracker::Pending>,
 }
 
 type Sessions = HashMap<u32, Arc<Mutex<Session>>>;
 static SESSIONS: Mutex<Option<Sessions>> = Mutex::new(None);
 
-pub fn answer(q: Question) -> Result<Value, String> {
-    let mut all = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
-    let sessions = all.get_or_insert_default();
-    if q.ask == "forget" {
-        sessions.remove(&q.tracker);
-        return Ok(Value::Null);
+fn forget(id: u32) {
+    if let Some(sessions) = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+        sessions.remove(&id);
     }
-    let session = sessions.entry(q.tracker).or_default().clone();
-    drop(all);
-    let with = q.with.as_deref().map_or("{}", RawValue::get);
-    let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
-    session.ask(&q.ask, with)
 }
 
-/// (serde's own words may quote what they could not read: a place, a time)
-fn read<T: DeserializeOwned>(with: &str) -> Result<T, String> {
-    serde_json::from_str(with).map_err(|e| format!("cannot be read, column {}", e.column()))
+fn session(id: u32) -> Arc<Mutex<Session>> {
+    SESSIONS.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_default().entry(id).or_default().clone()
 }
 
-impl Session {
-    fn ask(&mut self, ask: &str, with: &str) -> Result<Value, String> {
-        let at: At = read(with)?;
-        if !(at.engine.is_finite() && at.device.is_finite()) {
-            return Err("no time".into());
-        }
-        // (all of a question is read before any of it counts)
-        match ask {
-            "know" => {
-                let q: Know = read(with)?;
-                let now = self.now(at);
-                self.tracker.know(q.near, now);
-            }
-            "plan" => self.tracker.plan(read::<Planned>(with)?.plan),
-            "fix" => {
-                let q: TakeFix = read(with)?;
-                let f = q.fix;
-                // (its time as the engine's clock has it)
-                let time = (f.t + self.now(at) - at.device) * 1000.0;
-                let (speed, course) = (f.speed.filter(|v| *v >= 0.0), f.course.filter(|c| *c >= 0.0));
-                let speed_accuracy = f.speed_accuracy.filter(|a| *a > 0.0);
-                let fix = Fix { at: f.at, accuracy: f.accuracy, time, speed, course, speed_accuracy };
-                if f.accuracy >= 0.0 {
-                    self.sense.take(&fix);
-                    self.tracker.take(&fix, &Drawn { shown: q.shown, dot: q.dot });
-                }
-            }
-            "step" => {
-                let q: Step = read(with)?;
-                let ago = q.t.map_or(0.0, |t| (t - at.device).min(0.0));
-                let t = self.now(at) + ago;
-                self.tracker.step(q.n, q.up, t);
-            }
-            "walks" => {
-                let q: Walks = read(with)?;
-                let now = self.now(at);
-                let left = self.tracker.walks(now, q.steps, q.is_proven);
-                return Ok(json!({ "left": left, "status": self.status(now) }));
-            }
-            "show" => {
-                let now = self.now(at);
-                return Ok(self.show(now));
-            }
-            "times" => {
-                let now = self.now(at);
-                let times = self.tracker.times(now);
-                let Some(ride) = &self.tracker.ride else { return Ok(Value::Null) };
-                return Ok(
-                    json!({ "id": ride.id, "isSeen": ride.is_seen(now), "times": self.said.take(&times, &ride.id) }),
-                );
-            }
-            // The time was set to another one, or the app may not know where they are any more: only the plan stays.
-            "reset" => {
-                let plan = self.tracker.plan.take();
-                *self = Self::default();
-                self.tracker.plan(plan);
-            }
-            "status" => {}
-            _ => return Err("no such question".into()),
-        }
-        let now = self.now(at);
-        Ok(self.status(now))
-    }
+/// Read by itself, as serde's own words may quote what they could not read (`answer`).
+pub type Question = Box<serde_json::value::RawValue>;
 
-    fn now(&mut self, at: At) -> f64 {
-        self.clock.now(at.engine, at.device)
-    }
-
-    fn status(&mut self, now: f64) -> Value {
-        self.tracker.forget_old(now);
-        let t = &self.tracker;
-        let ride = t.ride.as_ref();
-        let is_going = t.is_going(now);
-        json!({
-            "id": ride.map(|r| &r.id),
-            "isTrial": t.trial.is_some(),
-            "isSure": t.is_sure(now),
-            "isLooking": t.is_looking(),
-            "isGoing": is_going,
-            "isSeen": ride.is_some_and(|r| r.is_seen(now)),
-            "isUnderWay": t.is_under_way(now),
-            "isNearExit": t.is_near_exit(now),
-            "wantsGps": self.sense.wants(is_going, now),
-            "waits": ride.and_then(|r| r.waits()),
-            "stands": t.stands(now).map(|seq| json!({ "seq": seq })),
-            "isAboard": t.is_aboard(now),
-            "out": t.out,
-            "gotOff": t.got_off,
-            "gotOffEarly": t.got_off_early,
-        })
-    }
-
-    /// Where it is drawn now: how far along which hop, the place of its middle and its course; and where the traveller is in it.
-    fn show(&mut self, now: f64) -> Value {
-        let Some(on) = self.tracker.show(now) else { return Value::Null };
-        let Some(r) = &self.tracker.ride else { return Value::Null };
-        let (Some(mark), Some(at)) = (r.way.mark(on.s), r.way.point(on.s)) else { return Value::Null };
-        let ends = r.way.point(on.s - 5.0).zip(r.way.point(on.s + 5.0));
-        json!({
-            "id": r.id,
-            "seq": mark.seq,
-            "share": mark.share.clamp(0.0, 1.0),
-            "at": at,
-            "course": ends.map(|(a, b)| bearing(a, b)),
-            "speed": on.v,
-            "seat": on.seat,
-            "dot": self.tracker.place(0.0),
-            "jumped": on.jumped,
-            "isEntering": r.is_entering(),
-            "isSeen": r.is_seen(now),
-        })
-    }
+/// Deserialization errors must never quote a fix, route or trip ID.
+pub fn answer(input: &str) -> Result<Value, String> {
+    let action: wire::Action =
+        serde_json::from_str(input).map_err(|e| format!("cannot be read, column {}", e.column()))?;
+    action.answer()
 }
 
 #[cfg(test)]
@@ -265,7 +153,14 @@ mod tests {
     const ZERO: Place = Place { lat: 46.95, lon: 7.44 };
 
     fn ask(tracker: u32, what: &str, with: Value) -> Result<Value, String> {
-        answer(serde_json::from_value(json!({"tracker": tracker, "ask": what, "with": with})).unwrap())
+        let mut q = with;
+        q["tracker"] = tracker.into();
+        q["op"] = what.into();
+        if what == "forget" {
+            q["engine"] = 0.into();
+            q["device"] = 0.into();
+        }
+        answer(&json!({"track":q}).to_string())
     }
     fn at(t: f64, more: Value) -> Value {
         let mut all = json!({"engine": t + 3600.0, "device": t});
@@ -305,7 +200,7 @@ mod tests {
                 known = Some(t);
             }
             let show = ask(id, "show", at(f64::from(t), json!({}))).unwrap();
-            assert_eq!(show.is_null(), known.is_none());
+            assert_eq!(show["id"].is_null(), known.is_none());
         }
         assert!(known.unwrap() < 1010, "{known:?}");
         let show = ask(id, "show", at(1059.0, json!({}))).unwrap();
@@ -342,7 +237,7 @@ mod tests {
             assert_eq!(ask(id, "status", at(1100.0, json!({}))).unwrap()["id"], "a|2026-12-29");
             let late = at(1050.0 + 3700.0, json!({}));
             let said = ask(id, what, late).unwrap();
-            assert!(if what == "times" { said.is_null() } else { said["id"].is_null() }, "{said}");
+            assert!(said["id"].is_null(), "{said}");
             ask(id, "forget", json!({})).unwrap();
         }
     }
@@ -355,6 +250,291 @@ mod tests {
         let status = ask(id, "fix", fix(1.0e9, 460.0, 5.0)).unwrap();
         assert!(status["id"].is_null() && began.elapsed().as_secs() < 5, "{status}");
         ask(id, "forget", json!({})).unwrap();
+    }
+
+    /// Goes off as `drive` does, with each fix told of `late` seconds after it was measured, when a map has long drawn what comes after it.
+    fn late(id: u32, late: i32, end: i32) -> Value {
+        ask(id, "plan", at(900.0, json!({ "plan": plan() }))).unwrap();
+        for now in 960..=end {
+            let t = now - late;
+            let metres: f64 = (1000..=t).map(|t| f64::from(t - 1000).min(10.0)).sum();
+            let mut q = fix(f64::from(t), metres, f64::from(t - 1000).clamp(0.0, 10.0));
+            (q["engine"], q["device"]) = (json!(f64::from(now) + 3600.0), json!(now));
+            ask(id, "show", at(f64::from(now), json!({}))).unwrap();
+            ask(id, "fix", q).unwrap();
+        }
+        ask(id, "show", at(f64::from(end), json!({}))).unwrap()
+    }
+
+    /// Fixes keep the time at which they were measured: none is lost though the map has drawn what comes after it, and the vehicle is where it has gone since.
+    #[test]
+    fn a_fix_that_comes_late_is_of_when_it_was_measured() {
+        let [now, later] = [(9041, 0), (9042, 3)].map(|(id, delay)| late(id, delay, 1060));
+        for (show, name) in [(&now, "at once"), (&later, "late")] {
+            assert_eq!((&show["id"], &show["isSeen"]), (&json!("a|2026-12-29"), &json!(true)), "{name}: {show}");
+        }
+        let [a, b] = [&now, &later].map(|show| show["middle"].as_f64().unwrap());
+        assert!((a - b).abs() < 25.0, "{a} m, {b} m: ten metres a second");
+        assert_eq!(later["fixedAt"], json!(4657.0), "measured three seconds ago");
+        for id in [9041, 9042] {
+            ask(id, "forget", json!({})).unwrap();
+        }
+    }
+
+    /// The device may set its clock by the network while they ride.
+    #[test]
+    fn it_goes_on_with_the_devices_clock_put_back() {
+        let id = 9043;
+        drive(id, 1040, |_, _| ());
+        for t in 1041..=1070 {
+            let metres = 45.0 + 10.0 * f64::from(t - 1009);
+            let mut q = fix(f64::from(t), metres, 10.0);
+            (q["device"], q["fix"]["t"]) = (json!(t - 5), json!(t - 5));
+            ask(id, "fix", q).unwrap();
+        }
+        let show = ask(id, "show", json!({"engine": 4670.0, "device": 1065.0})).unwrap();
+        assert!(show["isSeen"] == true && (show["middle"].as_f64().unwrap() - 655.0).abs() < 25.0, "{show}");
+        ask(id, "forget", json!({})).unwrap();
+    }
+
+    /// The tram of the journey is cancelled, and they take the one that comes in its place at the time of the first: by `select` the first is no plan, and they are never told to be in it.
+    #[test]
+    fn a_cancelled_tram_is_not_taken_for_the_one_that_runs() {
+        let runs = |id: u32, is_cancelled: bool| {
+            let leg = json!({"id": "a|2026-12-29", "step": 0, "group": 0, "end": 4840.0, "cancelled": is_cancelled});
+            let q = json!({"select": {"legs": [leg], "id": null, "from": 0, "off": -1, "now": 4500.0}});
+            let planned = if answer(&q.to_string()).unwrap().is_null() { json!(null) } else { plan() };
+            ask(id, "plan", at(900.0, json!({ "plan": planned }))).unwrap();
+            let mut hop = plan()["hops"][0].clone();
+            hop["onward"] = json!(null);
+            let near = json!({"near": [{"id": "b|2026-12-29", "hop": hop, "length": 40, "isLive": true}]});
+            let mut ids = std::collections::BTreeSet::new();
+            // (they walk to the stop and wait: whoever only stands in the street and goes off may sit in a car at a light)
+            for t in 930..=1060 {
+                if t % 15 == 0 {
+                    ask(id, "know", at(f64::from(t), near.clone())).unwrap();
+                }
+                let (metres, speed) = if t < 970 {
+                    (1.3 * f64::from(t - 970), 1.3)
+                } else {
+                    ((1000..=t).map(|t| f64::from(t - 1000).min(10.0)).sum(), f64::from(t - 1000).clamp(0.0, 10.0))
+                };
+                let status = ask(id, "fix", fix(f64::from(t), metres, speed)).unwrap();
+                ids.extend(status["id"].as_str().map(String::from));
+            }
+            ask(id, "forget", json!({})).unwrap();
+            ids.into_iter().collect::<Vec<_>>()
+        };
+        assert_eq!(runs(9046, false), ["a|2026-12-29"], "of two alike the planned one is theirs");
+        assert_eq!(runs(9047, true), ["b|2026-12-29"]);
+    }
+
+    /// A recording has the times of the tracker's own clock, and an app that asked for that (`clock`) too: it comes to the same.
+    #[test]
+    fn a_ride_by_the_trackers_own_clock_is_the_same() {
+        let (told, own) = (9044, 9045);
+        // (each way has a number of its own)
+        let ask = |id, what, q| {
+            let mut said = ask(id, what, q).unwrap();
+            said.as_object_mut().map(|all| all.remove("revision"));
+            said
+        };
+        let mine = |mut q: Value| {
+            q.as_object_mut().unwrap().remove("device");
+            if let Some(t) = q["fix"]["t"].as_f64() {
+                q["fix"]["t"] = json!(t + 3600.0);
+            }
+            q
+        };
+        for id in [told, own] {
+            ask(id, "plan", at(900.0, json!({ "plan": plan() })));
+        }
+        for t in 960..=1060 {
+            let metres: f64 = (1000..=t).map(|t| f64::from(t - 1000).min(10.0)).sum();
+            let q = fix(f64::from(t), metres, f64::from(t - 1000).clamp(0.0, 10.0));
+            let a = ask(told, "fix", q.clone());
+            let clock = ask(own, "clock", at(f64::from(t), json!({})));
+            assert_eq!(clock["now"], json!(f64::from(t) + 3600.0));
+            assert_eq!(ask(own, "fix", mine(q)), a, "{t}");
+            let show = at(f64::from(t), json!({}));
+            assert_eq!(ask(told, "show", show.clone()), ask(own, "show", mine(show)), "{t}");
+        }
+        for id in [told, own] {
+            ask(id, "forget", json!({}));
+        }
+    }
+
+    /// Out of sight at the stop where they get off only steps tell that they have left it: whether the phone's system counts them or the rules do, from what it feels.
+    #[test]
+    fn who_walks_away_out_of_sight_has_got_off() {
+        let off = |id: u32, walks: bool, how: &str| {
+            let mut plan = plan();
+            plan["to"] = json!(1);
+            ask(id, "plan", at(900.0, json!({ "plan": plan }))).unwrap();
+            for t in 960..=1100 {
+                let metres = (1000..=t).map(|t| f64::from(t - 1000).min(10.0)).sum::<f64>().min(900.0);
+                let speed = if metres < 900.0 { f64::from(t - 1000).clamp(0.0, 10.0) } else { 0.0 };
+                ask(id, "fix", fix(f64::from(t), metres, speed)).unwrap();
+            }
+            assert_eq!(ask(id, "status", at(1100.0, json!({}))).unwrap()["isNearExit"], true);
+            let mut out = None::<i32>;
+            for t in 1101..=1130 {
+                let end = f64::from(t);
+                let q = if how == "motion" {
+                    let felt = (0..50).map(|k| {
+                        let t = end - 1.0 + f64::from(k) / 50.0;
+                        let up = 9.81 + if walks { 3.0 * (std::f64::consts::TAU * 2.0 * t).sin() } else { 0.0 };
+                        json!({"t": t, "x": 0.6 * up, "y": 0.0, "z": 0.8 * up})
+                    });
+                    json!({"felt": felt.collect::<Vec<_>>()})
+                } else {
+                    json!({"steps": if walks { 2 * (t - 1100) } else { 0 }, "t": end})
+                };
+                let said = ask(id, how, at(end, q)).unwrap();
+                out = out.or((!said["gotOff"].is_null()).then_some(t));
+            }
+            ask(id, "forget", json!({})).unwrap();
+            out
+        };
+        let [counted, felt] = [("step", 9048), ("motion", 9049)].map(|(how, id)| {
+            assert_eq!(off(id + 2, false, how), None, "{how}: they sit on");
+            off(id, true, how).unwrap()
+        });
+        assert!((counted - felt).abs() <= 2 && felt < 1115, "{counted} {felt}");
+    }
+
+    /// Motion comes in pieces, some twice, and stops while a page is hidden: every step counts once, and a pause is none.
+    #[test]
+    fn steps_go_on_from_piece_to_piece() {
+        let felt = |from: f64, to: f64| -> Vec<Felt> {
+            (0..((to - from) * 50.0) as i32)
+                .map(|k| {
+                    let t = from + f64::from(k) / 50.0;
+                    Felt { t, x: 0.0, y: 0.0, z: 9.81 + 3.0 * (std::f64::consts::TAU * 2.0 * t).sin() }
+                })
+                .collect()
+        };
+        let told = |pieces: &[Vec<Felt>]| {
+            let (mut walk, mut told) = (Walk::default(), vec![]);
+            pieces.iter().for_each(|p| walk.take(p, |n, t| told.push((n, t))));
+            told
+        };
+        let whole = told(&[felt(100.0, 110.0)]);
+        assert_eq!(whole[0], (0, 100.0), "from here on they are counted");
+        assert!((18..=20).contains(&whole.last().unwrap().0), "{whole:?}");
+        let parts = told(&[felt(100.0, 104.0), felt(103.0, 107.0), vec![], felt(107.0, 110.0)]);
+        assert_eq!(parts.iter().map(|p| p.0).collect::<Vec<_>>(), whole.iter().map(|p| p.0).collect::<Vec<_>>());
+        let paused = told(&[felt(100.0, 104.0), felt(164.0, 168.0)]);
+        let again = paused.iter().position(|p| p.1 >= 164.0).unwrap();
+        assert_eq!(paused[again], (paused[again - 1].0, 164.0), "as many as before it");
+        let broken = Felt { t: 101.0, x: f64::NAN, y: 0.0, z: 0.0 };
+        assert!(told(&[vec![broken]]).is_empty());
+    }
+
+    /// Where they are goes before where the vehicle has them.
+    #[test]
+    fn a_fresh_fix_far_off_goes_before_the_dot_in_the_vehicle() {
+        for (id, metres, far) in [(9030, 140.0, false), (9031, 170.0, true)] {
+            let show = |t: f64| ask(id, "show", at(t, json!({}))).unwrap();
+            drive(id, 1050, |t, _| drop(show(f64::from(t))));
+            let dot: Place = serde_json::from_value(show(1050.0)["dot"].clone()).unwrap();
+            let off = json!({"at": offset(dot, 0.0, metres), "accuracy": 6, "t": 1050.5});
+            ask(id, "fix", at(1050.5, json!({ "fix": off }))).unwrap();
+            assert_eq!(show(1050.5)["elsewhere"], far, "{metres} m");
+            assert_eq!(show(1066.0)["elsewhere"], false, "an old one says nothing");
+            ask(id, "forget", json!({})).unwrap();
+        }
+    }
+
+    /// What an app draws of the way holds until `revision` is another one, whatever it asks in between.
+    #[test]
+    fn a_piece_of_the_way_holds_as_long_as_its_revision() {
+        let id = 9007;
+        let status = ask(id, "status", at(900.0, json!({}))).unwrap();
+        assert_eq!(status["revision"], 0);
+        drive(id, 1050, |_, _| ());
+        let piece = |metres: &Value| {
+            let q = json!({"tracker": id, "metres": metres, "piece": true});
+            answer(&json!({ "geometry": q }).to_string()).unwrap()
+        };
+        let show = |t: f64| ask(id, "show", at(t, json!({}))).unwrap();
+        let (was, on) = (show(1050.0), show(1051.0));
+        assert!(was["revision"].as_u64().unwrap() > 0 && was["revision"] == on["revision"]);
+        let p = piece(&on["middle"]);
+        assert_eq!((&p["seq"], &p["hop"]["seq"], &p["hop"]["onward"]["seq"]), (&json!(1), &json!(1), &json!(2)));
+        let share = (on["middle"].as_f64().unwrap() - p["start"].as_f64().unwrap()) / p["length"].as_f64().unwrap();
+        assert!((share - on["share"].as_f64().unwrap()).abs() < 1e-9);
+        let mut late = plan();
+        late["hops"][1]["arr"] = 4900.into();
+        let new = ask(id, "plan", at(1051.0, json!({ "plan": late }))).unwrap();
+        assert_ne!(new["revision"], on["revision"]);
+        assert_eq!(piece(&on["middle"])["hop"]["onward"]["arr"], 4900.0);
+        assert_ne!(ask(9008, "plan", at(1051.0, json!({ "plan": plan() }))).unwrap()["revision"], new["revision"]);
+        for id in [id, 9008] {
+            ask(id, "forget", json!({})).unwrap();
+        }
+    }
+
+    /// Only an app with a survey of the tracks tells of them: it is driven on those, also beyond the last stop, and gets back what it told of.
+    #[test]
+    fn it_goes_on_the_tracks_that_were_measured() {
+        let id = 9020;
+        let at = |e: f64, n: f64| offset(ZERO, e, n);
+        let fine = |points: &[Place]| crate::geo::encode_at(points, crate::geo::FINE);
+        // (the tracks lie 4 m beside the line, and turn to the north beyond the stop)
+        let survey = json!({"points": fine(&[at(0.0, 4.0), at(900.0, 4.0)]), "cum": null, "rope": null,
+            "tail": fine(&[at(-60.0, 4.0), at(0.0, 4.0)]), "lead": fine(&[at(900.0, 4.0), at(900.0, 64.0)]),
+            "before": null, "after": 60.0, "side": [0.0, 0.0, 0.0], "passes": false});
+        // (half of its time gone it is a quarter on)
+        let run = json!([[0.0, 0.5, 1.0], [0.0, 0.25, 1.0], [0.5, 0.5, 1.5]]);
+        let way = json!({"path": encode(&[at(0.0, 0.0), at(900.0, 0.0)]), "survey": survey, "run": run});
+        let hop = json!({"from": at(0.0, 0.0), "to": at(900.0, 0.0), "dep": 1000, "arr": 1100, "seq": 1,
+            "mode": "tram", "way": way});
+        let ask = |more: Value| {
+            let mut q = json!({ "tracker": id });
+            q.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            answer(&json!({ "geometry": q }).to_string()).unwrap()
+        };
+        let place = |v: &Value| crate::geo::xy(serde_json::from_value(v["point"].clone()).unwrap(), ZERO);
+        let p = ask(json!({"hops": [hop], "metres": 450.0, "piece": true}));
+        let (e, n) = place(&p);
+        assert!((e - 450.0).abs() < 0.5 && (n - 4.0).abs() < 0.05, "{e} {n}");
+        assert_eq!((&p["hop"]["way"]["survey"], &p["hop"]["way"]["run"]), (&survey, &run));
+        let (e, n) = place(&ask(json!({"metres": 930.0})));
+        assert!((e - 900.0).abs() < 0.5 && (n - 34.0).abs() < 0.5, "{e} {n}");
+        let (e, n) = place(&ask(json!({"metres": -30.0})));
+        assert!((e + 30.0).abs() < 0.5 && (n - 4.0).abs() < 0.05, "{e} {n}");
+        let s = ask(json!({"timed": 1050.0}))["s"].as_f64().unwrap();
+        assert!(s > 100.0 && s < 400.0, "by the table of the train and not in the middle: {s}");
+        super::forget(id);
+    }
+
+    /// The app says how it draws the vehicle once it is clear which one it is: that comes to the same as if it had said so before.
+    #[test]
+    fn a_map_that_is_asked_afterwards_makes_no_other_ride() {
+        let ends = [false, true].map(|probe| {
+            let (id, mut asked) = (9010 + u32::from(probe), 0);
+            ask(id, "plan", at(900.0, json!({ "plan": plan() }))).unwrap();
+            for t in 960..1050 {
+                let metres: f64 = (1000..=t).map(|t| f64::from(t - 1000).min(10.0)).sum();
+                let mut q = fix(f64::from(t), metres, f64::from(t - 1000).clamp(0.0, 10.0));
+                let shown = json!([{"id": "a|2026-12-29", "seq": 1, "share": 0.0}]);
+                q["probe"] = probe.into();
+                if !probe {
+                    q["shown"] = shown.clone();
+                }
+                if ask(id, "fix", q).unwrap()["needsMap"] == true {
+                    asked += 1;
+                    ask(id, "attach", at(f64::from(t), json!({ "shown": shown }))).unwrap();
+                }
+                ask(id, "show", at(f64::from(t), json!({}))).unwrap();
+            }
+            assert_eq!(asked, i32::from(probe), "once, and only who offers to say it");
+            let on = ask(id, "show", at(1050.0, json!({}))).unwrap();
+            ask(id, "forget", json!({})).unwrap();
+            ["middle", "speed", "seat", "late"].map(|k| on[k].as_f64().unwrap())
+        });
+        assert_eq!(ends[0], ends[1]);
     }
 
     /// The train that goes on under another number is told of long before it does.

@@ -1,3 +1,4 @@
+import { uicOf } from '../station-identity.ts';
 import { incomingLink } from '../incoming.ts';
 import { mapSpace } from './map-space.ts';
 import { publicPoint } from '../public-points.ts';
@@ -5,11 +6,12 @@ import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { pinTap } from './pins.ts';
 import { prefetchPlaces } from './map-places.ts';
+import { showStops, transit, transitHit, transitTaps } from './transit.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { fmtTime, icon } from './journey-steps.ts';
-import { lateMark, mk, serviceUnavailable } from '../dom.ts';
+import { fmtTime, icon, mapWords } from './journey-steps.ts';
+import { lateMark, mk } from '../dom.ts';
 import { platformKey } from '../util.ts';
-import { badge, levelShort, nounOf, vehicleUnder } from './live-vehicles.ts';
+import { badge, levelShort, nounOf } from './live-vehicles.ts';
 import { placeView, popup } from './state.ts';
 import { showDestinationJourney } from './trip-ends.ts';
 import { RefreshFlow } from '../refresh-flow.ts';
@@ -24,14 +26,10 @@ import { showToast } from '../toast.ts';
 import { viewChosen } from './location.ts';
 import type { PlatformMode } from '../platform-pack.ts';
 import {
-  DOT_CELL,
   NEAREST_M,
   PLATFORMS,
-  dotIndexOf,
-  eachCell,
   engineFailure,
   engineMessage,
-  getDots,
   getPlatformFailures,
   nearestStops,
   onPlatformsLoaded,
@@ -51,7 +49,6 @@ export {
   startPlatformsIfKept,
 };
 
-type PlatformDotProps = { id: string; i: number; ref: string };
 type PlatformTap = { properties: { id: string; i: number | null } };
 type Child = Node | string | false | null | undefined;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string | null, ...kids: Child[]) =>
@@ -71,128 +68,30 @@ export function boardOf(hash: string): string | null {
   const link = incomingLink(hash);
   return link?.kind === 'board' ? link.id : null;
 }
-export const PLATFORM_FC: GeoJSON.FeatureCollection<GeoJSON.Point, PlatformDotProps> = {
-  type: 'FeatureCollection',
-  features: [],
-};
-export const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
-export let platformsOnMap = false;
-export const PLATFORM_MIN_ZOOM = 17;
 export { platformKey };
-const DOT_REACH = 25000,
-  BOTTOM_ROOM = 30,
-  OTHERS = 3,
-  BASE_STOP_M = 150,
-  TAP_R = 16;
-const UNSURE_PX = 8,
-  SAME_PX = 2,
-  MODE_WORD: Record<PlatformMode, string> = {
-    train: 'Train',
-    tram: 'Tram',
-    bus: 'Bus',
-    boat: 'Boat',
-    cable: 'Cable car',
-  };
-let dotArea: number[] | null = null,
-  boardAsks = 0;
+const BOTTOM_ROOM = 30,
+  OTHERS = 3;
+const MODE_WORD: Record<PlatformMode, string> = {
+  train: 'Train',
+  tram: 'Tram',
+  bus: 'Bus',
+  boat: 'Boat',
+  cable: 'Cable car',
+};
+let boardAsks = 0;
+const base64 = (file: ArrayBuffer) => {
+  let text = '';
+  const bytes = new Uint8Array(file);
+  for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(text);
+};
 const edgeCentre = (edges: { ll: LngLat }[]): LngLat =>
   edges.reduce<LngLat>((s, e) => [s[0] + e.ll[0] / edges.length, s[1] + e.ll[1] / edges.length], [0, 0]);
-function showPlatformsIfNeeded() {
-  const dots = getDots();
-  if (!dots || map.getZoom() < PLATFORM_MIN_ZOOM - 1.5) return;
-  const b = map.getBounds(),
-    c = map.getCenter(),
-    cx = Math.round(c.lng * 1e5),
-    cy = Math.round(c.lat * 1e5);
-  const v = [
-    Math.max(b.getWest() * 1e5, cx - DOT_REACH),
-    Math.max(b.getSouth() * 1e5, cy - DOT_REACH),
-    Math.min(b.getEast() * 1e5, cx + DOT_REACH),
-    Math.min(b.getNorth() * 1e5, cy + DOT_REACH),
-  ];
-  if (dotArea && v[0] >= dotArea[0] && v[1] >= dotArea[1] && v[2] <= dotArea[2] && v[3] <= dotArea[3]) return;
-  const w = v[2] - v[0],
-    h = v[3] - v[1],
-    pack = dots,
-    { stopOf, cells } = dotIndexOf(pack),
-    inside: number[] = [];
-  const a = (dotArea = [
-    Math.max(v[0] - 2 * w, cx - 2 * DOT_REACH),
-    Math.max(v[1] - 2 * h, cy - 2 * DOT_REACH),
-    Math.min(v[2] + 2 * w, cx + 2 * DOT_REACH),
-    Math.min(v[3] + 2 * h, cy + 2 * DOT_REACH),
-  ]);
-  eachCell(
-    cells,
-    Math.floor(a[0] / DOT_CELL),
-    Math.floor(a[1] / DOT_CELL),
-    Math.floor(a[2] / DOT_CELL),
-    Math.floor(a[3] / DOT_CELL),
-    (e) => pack.x[e] >= a[0] && pack.x[e] <= a[2] && pack.y[e] >= a[1] && pack.y[e] <= a[3] && inside.push(e),
-  );
-  PLATFORM_FC.features = inside
-    .sort((p, q) => p - q)
-    .map((e) => ({
-      type: 'Feature',
-      geometry: { type: 'Point', coordinates: [pack.x[e] / 1e5, pack.y[e] / 1e5] },
-      properties: { id: String(pack.uic[stopOf[e]]), i: e - pack.first[stopOf[e]], ref: pack.refNames[pack.ref[e]] },
-    }));
-  platformsOnMap = true;
-  (map.getSource('platforms') as maplibregl.GeoJSONSource | undefined)?.setData(PLATFORM_FC);
-}
-onPlatformsLoaded(() => {
-  showPlatformsIfNeeded();
+onPlatformsLoaded((file) => {
+  transit('words', mapWords());
+  transit('pack', base64(file));
   prefetchPlaces();
 });
-export function platformLayers(): maplibregl.LayerSpecification[] {
-  const labelled: maplibregl.ExpressionSpecification = ['!=', ['get', 'ref'], ''];
-  const fadeIn: maplibregl.ExpressionSpecification = [
-    'interpolate',
-    ['linear'],
-    ['zoom'],
-    PLATFORM_MIN_ZOOM,
-    0,
-    PLATFORM_MIN_ZOOM + 0.4,
-    1,
-  ];
-  return [
-    {
-      id: 'platform-dot',
-      type: 'circle',
-      source: 'platforms',
-      minzoom: PLATFORM_MIN_ZOOM,
-      paint: {
-        'circle-color': '#ffffff',
-        'circle-opacity': fadeIn,
-        'circle-radius': [
-          'interpolate',
-          ['linear'],
-          ['zoom'],
-          PLATFORM_MIN_ZOOM,
-          ['case', labelled, 7, 4],
-          19,
-          ['case', labelled, 11, 6],
-        ],
-      },
-    },
-    {
-      id: 'platform-ref',
-      type: 'symbol',
-      source: 'platforms',
-      minzoom: PLATFORM_MIN_ZOOM,
-      filter: labelled,
-      layout: {
-        'text-field': ['get', 'ref'],
-        'text-font': ['Frutiger Neue Bold'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], PLATFORM_MIN_ZOOM, 10, 19, 14],
-        'text-offset': [0, 0.135],
-        'text-padding': 0,
-        'text-ignore-placement': true,
-      },
-      paint: { 'text-color': '#1c1c1e', 'text-halo-color': '#1c1c1e', 'text-halo-width': 0.6, 'text-opacity': fadeIn },
-    },
-  ];
-}
 export const platformPopup = new maplibregl.Popup({
   closeButton: false,
   closeOnClick: false,
@@ -289,6 +188,7 @@ export async function openPlatform(f: PlatformTap) {
   );
   const box = el('div', 'pf-box', head, note, list, stale, acts);
   platformPopup.setLngLat(edge.ll).setDOMContent(box).addTo(map);
+  showStops({ open: uic, platform: edge.ref });
   const noun = nounOf(st.mode),
     selected = whole ? undefined : { key: platformKey(edge.ref), points: [f.properties.i!] };
   let shown = new Map<string, { li: HTMLElement; sig: string }>();
@@ -529,7 +429,10 @@ export async function openPlatform(f: PlatformTap) {
     onDom(document, 'visibilitychange', onShow),
     onDom(globalThis, 'online', onShow),
   ];
-  const stop = () => offs.forEach((fn) => fn());
+  const stop = () => {
+    offs.forEach((fn) => fn());
+    if (req === popup.req || !platformPopup.isOpen()) showStops({ open: '', platform: '' });
+  };
   platformPopup.once('close', stop);
   void refresh();
 }
@@ -595,85 +498,39 @@ export const openNearestBoard = (ll: LngLat, reachM = NEAREST_M) =>
   openBoardWith(() => ((id) => (id ? { id, ll } : null))(nearestStops(ll, 1, reachM)[0]));
 export const openBoardById = (id: string) =>
   openBoardWith(() => ((st) => (st ? { id, ll: edgeCentre(st.edges) } : null))(PLATFORMS.get(id)));
-function baseStopAt(p: maplibregl.Point, r: number): { uic: string; ll: LngLat } | null {
-  const layers = (map.getStyle()?.layers || [])
-    .filter((l) => 'source-layer' in l && l['source-layer'] === 'poi')
-    .map((l) => l.id);
-  const stops = layers.length
-    ? map
-        .queryRenderedFeatures(
-          [
-            [p.x - r, p.y - r],
-            [p.x + r, p.y + r],
-          ],
-          { layers },
-        )
-        .filter((f) => f.geometry.type === 'Point' && Number(f.properties.station_id) > 0)
-    : [];
-  if (!stops.length) return null;
-  const dist = (f: maplibregl.MapGeoJSONFeature) =>
-    map.project((f.geometry as GeoJSON.Point).coordinates as LngLat).dist(p);
-  const f = stops.reduce((a, b) => (dist(b) < dist(a) ? b : a));
-  return { uic: String(Number(f.properties.station_id)), ll: (f.geometry as GeoJSON.Point).coordinates as LngLat };
-}
-async function openBaseStop(s: { uic: string; ll: LngLat }) {
-  popup.req++;
-  if (!(await openBoardById(s.uic)) && !(await openNearestBoard(s.ll, BASE_STOP_M)))
-    showToast('No departures known for this stop.');
-}
 export type MapTap = { d: number; open: () => void };
 const mapTaps: ((p: maplibregl.Point) => MapTap | null)[] = [];
 export const addMapTap = (fn: (p: maplibregl.Point) => MapTap | null) => (
   mapTaps.push(fn), () => ((i) => i >= 0 && mapTaps.splice(i, 1))(mapTaps.indexOf(fn))
 );
 export function start() {
-  map.on('move', showPlatformsIfNeeded);
+  map.once('idle', () => void startPlatforms(true));
   setTimeout(() => startPlatforms(true), 8000);
   addEventListener('online', () => getPlatformFailures() && void startPlatforms());
   map.on('click', (e) => {
     if (WALK_PACE.drawing() || pinTap(e.lngLat.toArray())) return;
-    const r = TAP_R,
-      overlays = SLOTS.list('map.overlays'),
-      layers = ['platform-dot', ...overlays.flatMap((o) => o.tapLayers || [])].filter((id) => map.getLayer(id));
-    const found = layers.length
-      ? map.queryRenderedFeatures(
-          [
-            [e.point.x - r, e.point.y - r],
-            [e.point.x + r, e.point.y + r],
-          ],
-          { layers },
-        )
-      : [];
-    const ptOf = (f: maplibregl.MapGeoJSONFeature) => map.project((f.geometry as GeoJSON.Point).coordinates as LngLat);
-    const hits = found.map((f) => ({ f, d: ptOf(f).dist(e.point) })).sort((a, b) => a.d - b.d);
-    const other = mapTaps
-      .map((fn) => fn(e.point))
-      .filter((t): t is MapTap => !!t)
-      .sort((a, b) => a.d - b.d)[0];
-    if (other && (!hits.length || other.d < hits[0].d)) return other.open();
-    if (!hits.length)
-      return ((s) => (s ? void openBaseStop(s) : void (!under && closeBoard())))(
-        vehicleUnder(e.point) ? null : baseStopAt(e.point, r),
-      );
-    const hit = hits[0].f,
-      at = ptOf(hit);
-    if (
-      hits.some((x) => x.d - hits[0].d < UNSURE_PX && ptOf(x.f).dist(at) > SAME_PX) &&
-      map.getZoom() < map.getMaxZoom() - 1
-    )
-      return (!under && closeBoard(), void map.easeTo({ zoom: map.getZoom() + 1, around: e.lngLat, duration: 350 }));
-    if (hit.layer.id === 'platform-dot') openPlatform(hit as unknown as PlatformTap);
-    else overlays.find((o) => (o.tapLayers || []).includes(hit.layer.id))?.onTap?.(hit);
+    const hit = transitHit(e.point),
+      other = mapTaps
+        .map((fn) => fn(e.point))
+        .filter((t): t is MapTap => !!t)
+        .sort((a, b) => a.d - b.d)[0];
+    if (other && (!hit || other.d < hit.distance)) other.open();
+    else if (hit && hit.kind !== 'zoom') transitTaps[hit.kind]?.(hit);
+    else {
+      if (!under) closeBoard();
+      if (hit) map.easeTo({ zoom: map.getZoom() + 1, around: e.lngLat, duration: 350 });
+    }
   });
+  transitTaps.stop = ({ id, edge }) =>
+    edge === null ? void openBoardById(id) : void openPlatform({ properties: { id, i: edge } });
+  // (a stop of the trip: its platform's departures)
+  transitTaps.call = ({ id: station, platform }) => {
+    const id = uicOf(station) || station,
+      i = PLATFORMS.get(id)?.edges.findIndex((e) => e.key === platformKey(platform)) ?? -1;
+    void (i < 0 ? openBoardById(id) : openPlatform({ properties: { id, i } }));
+  };
   SLOTS.onChange(
     'platform.views',
     () => !popup.place && platformPopup.isOpen() && (popup.req++, platformPopup.remove()),
   );
-  for (const [ev, cur] of [
-    ['mouseenter', 'pointer'],
-    ['mouseleave', ''],
-  ] as const)
-    map.on(ev, 'platform-dot', () => {
-      map.getCanvas().style.cursor = cur;
-    });
 }

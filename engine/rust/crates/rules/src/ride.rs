@@ -1,10 +1,12 @@
 //! Which trip is moving with the traveller? Fixes and confirmation use milliseconds,
-//! stop times and scores use seconds. The apps keep the fixes, trips and confirmation.
+//! stop times and scores use seconds. The apps keep the fixes and trips, `watch` the session.
 mod fixes;
 mod line;
+mod pick;
 #[cfg(test)]
 mod tests;
 mod trip;
+mod watch;
 
 use fixes::{heading, motion, pace, recent, Fix};
 use line::Point;
@@ -22,24 +24,27 @@ enum Ask {
     Rank,
     Snapshot,
     Nearby,
+    Watch,
+    Pick,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Question {
     ask: Ask,
+    watch: Option<Box<watch::Event>>,
+    pick: Option<Box<pick::Search>>,
+    #[serde(default)]
     fixes: Vec<Fix>,
     now: f64,
     #[serde(default)]
     cands: Vec<Candidate>,
     dest: Option<Point>,
-    seen: Option<Seen>,
-    fix_at: Option<f64>,
     #[serde(default)]
     crowded: bool,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct Seen {
     key: String,
     at: f64,
@@ -71,6 +76,12 @@ impl Decision<'_> {
 
 impl Question {
     pub(super) fn answer(mut self) -> Value {
+        if matches!(self.ask, Ask::Pick) {
+            return self.pick.map_or(Value::Null, |search| search.picks());
+        }
+        if matches!(self.ask, Ask::Watch) {
+            return self.watch.take().map_or(Value::Null, |event| event.apply(self));
+        }
         if matches!(self.ask, Ask::Snapshot | Ask::Nearby) {
             let Some(z) = self.fixes.last() else { return Value::Null };
             let Some(trip) = self.cands.first().and_then(Trip::new) else { return Value::Null };
@@ -81,9 +92,6 @@ impl Question {
             f.index = i;
         }
         self.fixes.sort_by(|a, b| a.t.total_cmp(&b.t));
-        // Web scores in timetable time but remembers confirmations in the sensor's clock.
-        // Convert the accepted fix back to that clock, even if a later reading was discarded.
-        let offset = self.fix_at.zip(self.fixes.last()).map_or(0., |(at, z)| at - z.t);
         self.fixes.retain(|f| f.t <= self.now + 5000.);
         // Nearby can still use a coarse fix that would spoil the motion test.
         let latest = self.fixes.last().filter(|_| matches!(self.ask, Ask::Rank)).map(|&z| (z, heading(&self.fixes)));
@@ -98,15 +106,15 @@ impl Question {
         } else {
             (Decision::Still, Decision::Still)
         };
-        let seen = win.last().and_then(|z| decision.confirm(self.seen, z.t + offset));
         let indices: Vec<_> = win.iter().map(|f| f.index).collect();
         json!({"indices": indices, "heading": heading(win), "motion": movement, "local": local,
-            "decision": decision, "seen": seen, "sure": seen.is_some_and(|s| s.n >= 2)})
+            "decision": decision})
     }
 }
 
 fn detect<'a>(cands: &'a [Candidate], win: &[Fix], now: f64, crowded: bool) -> (Decision<'a>, Decision<'a>) {
     use Decision::*;
+    let crowded = crowded || cands.iter().any(|c| c.unknown);
     let mut planned = HashSet::new();
     let best = cands
         .iter()

@@ -37,14 +37,31 @@ const STORES: Store[] = (
     ['big-data', 10, Infinity],
     ['thumbs', 300, Infinity],
     ['page', 1, 0],
+    ['vector-seen', 400, 7 * 864e5],
+    ['raster-seen', 3000, 7 * 864e5],
+    ['terrain-seen', 600, 30 * 864e5],
+    ['buildings-seen', 1200, 30 * 864e5],
+    ['place', Infinity, 7 * 864e5],
+    ['journey', Infinity, 7 * 864e5],
   ] as const
 ).map(([k, max, maxAgeMs]) => ({ name: `${PREFIX}${k}-v1`, max, maxAgeMs }));
-const [VECTOR, RASTER, TERRAIN, BUILDINGS, STATIC, CODE, LIBS, DATA, BIG_DATA, THUMBS, PAGE] = STORES;
+const [VECTOR, RASTER, TERRAIN, BUILDINGS, STATIC, CODE, LIBS, DATA, BIG_DATA, THUMBS, PAGE] = STORES,
+  [VECTOR_SEEN, RASTER_SEEN, TERRAIN_SEEN, BUILDINGS_SEEN, PLACE, JOURNEY] = STORES.slice(11);
+// The map's tiles, each on a shelf of engine/rust/crates/rules/src/map_files.rs: loaded while the page may know the position (VECTOR and its like: they
+// tell where somebody was, and go with PLACE when the page may not know it any more), or while it did not (its `-seen`).
+const SEEN = new Map([
+    [VECTOR, VECTOR_SEEN],
+    [RASTER, RASTER_SEEN],
+    [TERRAIN, TERRAIN_SEEN],
+    [BUILDINGS, BUILDINGS_SEEN],
+  ]),
+  TOLD = new Set([...SEEN.keys(), PLACE]);
 const FIXED = new Set([CODE, LIBS, DATA, BIG_DATA, THUMBS]),
   MAPLIBRE = /\/maplibre-[0-9a-f]{10}\/maplibre-gl[\w.-]*\.(?:mjs|css)$/;
 const OWN_STORES: [RegExp, Store][] = [
   [/\/[\w.-]+-[A-Z2-7]{8}\.js$/, CODE],
   [STATION_INDEX, CODE],
+  [/\/map-overlays-[0-9a-f]{10}\.json$/, CODE],
   [LOOK_STYLES, CODE],
   [/\/app-rest-[0-9a-f]{10}\.css$/, CODE],
   [/\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/, LIBS],
@@ -102,7 +119,7 @@ function storeFor(url: URL): Store | null {
       : /^\/(styles|fonts|tiles)\//.test(p)
         ? STATIC
         : null;
-  if (host === 'wmts.geo.admin.ch' && p.startsWith('/1.0.0/ch.swisstopo.swissimage/')) return RASTER;
+  if (host === 'wmts.geo.admin.ch' && p.startsWith('/1.0.0/')) return RASTER;
   if (host === 'tiles.mapterhorn.com' && /^\/\d+\/\d+\/\d+\.webp$/.test(p)) return TERRAIN;
   return host === '3d.geo.admin.ch' && p.startsWith('/ch.swisstopo.swissbuildings3d.3d/')
     ? /\/\d+\/\d+\/\d+\.b3dm$/.test(p)
@@ -144,8 +161,26 @@ self.addEventListener('activate', (e) =>
   ),
 );
 self.addEventListener('message', (e) => {
-  const d = e.data as { offlineTab?: string; keepPage?: { url?: string; build?: string } } | null;
+  const d = e.data as {
+    offlineTab?: string;
+    keepPage?: { url?: string; build?: string };
+    mapAccess?: MapSaid;
+    mapAhead?: MapAhead;
+    mapOnly?: { shelf: 'place' | 'journey'; addresses: string[] };
+  } | null;
   if (!(e.source instanceof WindowClient) || !d) return;
+  const map: Promise<boolean | 'dear'> | null = d.mapAccess
+    ? mapAccess(d.mapAccess)
+    : d.mapAhead
+      ? loadAhead(d.mapAhead)
+      : d.mapOnly
+        ? keepOnly(d.mapOnly.shelf === 'place' ? PLACE : JOURNEY, d.mapOnly.addresses)
+        : null;
+  if (map)
+    return bg(
+      e,
+      map.catch(() => false).then((done) => e.ports[0]?.postMessage(done)),
+    );
   if (d.offlineTab) bg(e, markOffline(e.source.id, d.offlineTab));
   else if (d.keepPage) bg(e, keepTabPage(String(d.keepPage.url), String(d.keepPage.build)));
 });
@@ -165,7 +200,7 @@ self.addEventListener('fetch', (e) => {
     return e.respondWith(sameOriginCache(url.href).then((hit) => hit ?? Response.error()));
   }
   const s = storeFor(url);
-  if (s) return e.respondWith(respond(e, req, s, cacheKey(url)));
+  if (s) return e.respondWith((SEEN.has(s) ? respondMap : respond)(e, req, s, cacheKey(url)));
   if (url.origin === ORIGIN && id && (!offlineTabsRead || offlineTabsRead.has(id)))
     e.respondWith(
       offlineTabIds().then((tabs) => (tabs.has(id) ? forOfflineTab(req.url, id, tabs.get(id)!.build) : fetch(req))),
@@ -205,6 +240,147 @@ async function respond(e: FetchEvent, req: Request, s: Store, key: string): Prom
   const res = await fetch(req);
   if (cache && storable(res, s)) bg(e, put(cache, s, key, res.clone()));
   return res;
+}
+/** What the page said last: whether it may know the position, and which answers mean "there is no such tile". Until then it may know it. */
+interface MapSaid {
+  located: boolean;
+  nothing: number[];
+}
+let mapSaid: Promise<MapSaid> | null = null,
+  saying: Promise<unknown> = Promise.resolve(),
+  // How often the position was forgotten: what was asked for before does not come to the shelves that tell of it.
+  forgotten = 0;
+const mapSaidKey = () => scope() + 'map-said';
+const saidOfMap = (): Promise<MapSaid> =>
+  (mapSaid ||= open(PAGE)
+    .then((c) => c.match(mapSaidKey()))
+    .then((r) => r?.json() as Promise<MapSaid> | undefined)
+    .catch(() => undefined)
+    .then(async (said) => {
+      // (the worker may have been ended before all of it was gone)
+      if (said && !said.located) await clearTold().catch(noop);
+      return said ?? { located: true, nothing: [] };
+    }));
+const clearTold = () =>
+  Promise.all([...TOLD].map((s) => (openCache.delete(s.name), caches.delete(s.name)))).then(() => true);
+function mapAccess(said: MapSaid): Promise<boolean> {
+  if (!said.located) forgotten++;
+  const done = saying.then(async () => {
+    await saidOfMap();
+    mapSaid = Promise.resolve(said);
+    await (await open(PAGE)).put(mapSaidKey(), new Response(JSON.stringify(said)));
+    return said.located || clearTold();
+  });
+  saying = done.catch(noop);
+  return done;
+}
+const shelvesOf = (s: Store, { located }: MapSaid) => [SEEN.get(s)!, JOURNEY, ...(located ? [PLACE, s] : [])];
+async function findTile(shelves: Store[], key: string): Promise<{ on: Store; hit: Response } | undefined> {
+  const hits = await Promise.all(
+    shelves.map((on) =>
+      open(on)
+        .then((c) => c.match(key))
+        .catch(() => undefined),
+    ),
+  );
+  const n = hits.findIndex(Boolean);
+  return n < 0 ? undefined : { on: shelves[n], hit: hits[n]! };
+}
+/** False: it is not there now. */
+async function putTile(on: Store, key: string, res: Response, since: number, isNew = true): Promise<boolean> {
+  const cache = await open(on);
+  // (nothing may wait between this look and the use of `cache`: once deleted, that one leads nowhere)
+  if (since !== forgotten && TOLD.has(on)) return false;
+  if (isNew) return put(cache, on, key, res);
+  return cache.put(key, res).then(
+    () => true,
+    () => false,
+  );
+}
+// What two ask for at once is loaded once.
+const loading = new Map<string, { answer: Promise<Response>; kept: Promise<unknown> }>();
+async function loadTile(key: string, on: Store, since: number, get: () => Promise<Response>) {
+  const { nothing } = await saidOfMap();
+  for (let going = loading.get(key); going; going = loading.get(key)) {
+    const { answer, kept } = going,
+      theirs = await answer.then((r) => r.clone()).catch(() => null);
+    if (theirs) return { res: theirs, kept };
+    // (the one who asked first does not want it any more)
+    if (loading.get(key) === going) loading.delete(key);
+  }
+  // (nothing may wait from the last look until `loading` has it)
+  const answer = get();
+  const kept = answer
+    .then((r) => {
+      const copy = r.clone();
+      return storable(r, on) || (r.type === 'cors' && nothing.includes(r.status))
+        ? putTile(on, key, copy, since)
+        : undefined;
+    })
+    .catch(noop)
+    .finally(() => loading.get(key) === mine && loading.delete(key));
+  const mine = { answer, kept };
+  loading.set(key, mine);
+  return { res: (await answer).clone(), kept };
+}
+const fetchTile = (url: string) => fetch(url, { mode: 'cors', credentials: 'omit' });
+async function respondMap(e: FetchEvent, req: Request, s: Store, key: string): Promise<Response> {
+  const since = forgotten,
+    said = await saidOfMap(),
+    found = FROM_SERVER.has(req.cache) ? undefined : await findTile(shelvesOf(s, said), key);
+  if (found) {
+    const stored = Number(found.hit.headers.get(STORED_AT));
+    if ((stored > 0 ? Date.now() - stored : Infinity) >= s.maxAgeMs)
+      bg(
+        e,
+        loadTile(key, found.on, since, () => fetchTile(req.url)).then((r) => r.kept),
+      );
+    return found.hit;
+  }
+  const { res, kept } = await loadTile(key, said.located ? s : SEEN.get(s)!, since, () => fetch(req));
+  bg(e, kept);
+  return res;
+}
+/** One of the files the page wants kept; `again`: the answers after which it is worth another try, `dear`: nothing is to be loaded now. */
+type MapAhead = { shelf: 'place' | 'journey'; address: string; again: number[]; dear: boolean };
+/** Loads a tile before the map asks for it. True: it is on that shelf, or the service has no answer that could be. 'dear': it would have to be loaded. */
+async function loadAhead({ shelf, address, again, dear }: MapAhead): Promise<boolean | 'dear'> {
+  const on = shelf === 'place' ? PLACE : JOURNEY,
+    url = tryUrl(address),
+    s = url && storeFor(url),
+    since = forgotten;
+  if (!url || !s || !SEEN.has(s)) return false;
+  const said = await saidOfMap(),
+    key = cacheKey(url);
+  if (on === PLACE && !said.located) return false;
+  const shelves = [on, ...shelvesOf(s, said)];
+  let found = await findTile(shelves, key);
+  if (!found) {
+    if (dear) return 'dear';
+    const { res, kept } = await loadTile(key, on, since, () => fetchTile(url.href));
+    await kept;
+    if (again.includes(res.status)) return false;
+    if (!res.ok && !said.nothing.includes(res.status)) return true;
+    found = await findTile(shelves, key);
+  }
+  // (it was there for another reason, or came for one)
+  return !!found && (found.on === on || putTile(on, key, found.hit, since, false));
+}
+/** Nothing else is to be on that shelf. What was goes to what they have seen, unless it would tell of a place the page may not know. */
+async function keepOnly(on: Store, addresses: string[]): Promise<boolean> {
+  const since = forgotten,
+    { located } = await saidOfMap(),
+    cache = await open(on);
+  const wanted = new Set(addresses.flatMap((a) => ((url) => (url ? [cacheKey(url)] : []))(tryUrl(a))));
+  for (const { url } of await cache.keys()) {
+    if (wanted.has(url)) continue;
+    const s = storeFor(new URL(url)),
+      old = located && s && (await cache.match(url));
+    if (s && old && !(await findTile([s], url))) await putTile(s, url, old, since, false);
+    await cache.delete(url);
+  }
+  if (located) for (const s of SEEN.keys()) await trim(await open(s), s.max);
+  return true;
 }
 const firstAnswer = async (e: FetchEvent, req: Request): Promise<Response> =>
   ((await e.preloadResponse) as Response | undefined) || fetch(req);
@@ -438,17 +614,19 @@ const storable = (res: Response, s: Store) =>
   (!FIXED.has(s) ||
     (!res.redirected &&
       !!TYPES.find(([end]) => end.test(new URL(res.url).pathname))?.[1].test(res.headers.get('content-type') || '')));
-async function put(cache: Cache, s: Store, key: string, res: Response): Promise<void> {
+async function put(cache: Cache, s: Store, key: string, res: Response): Promise<boolean> {
   try {
     await cache.put(key, stamped(await res.arrayBuffer(), res));
   } catch (e) {
-    if (e instanceof DOMException && e.name === 'QuotaExceededError')
+    // (what a journey or a place needs is not given up for the next of its tiles)
+    if (e instanceof DOMException && e.name === 'QuotaExceededError' && s.max !== Infinity)
       await trim(cache, Math.floor((await cache.keys()).length / 2), await safePageFiles()).catch(noop);
-    return;
+    return false;
   }
   const n = (sinceTrim.get(s.name) ?? TRIM_EVERY - 1) + 1;
   sinceTrim.set(s.name, n >= TRIM_EVERY ? 0 : n);
   if (n >= TRIM_EVERY) await trim(cache, s.max, s === CODE ? await safePageFiles() : undefined).catch(noop);
+  return true;
 }
 // The files stored last, half as many as the store may hold: its limit is far from them, so touch() leaves them where they are.
 // shortcut: with the device's storage full, put() trims a store below its limit too, by when a file was stored; it is then fetched again.

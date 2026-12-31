@@ -2,7 +2,6 @@
 // the land only, so these are pictures in a WebGL layer of their own. And what the map writes on the land there is out of the way as long as one looks under it.
 import { platformKey } from '../../station-identity.ts';
 import type * as maplibregl from 'maplibre-gl';
-import type { FilterSpecification, GeoJSONSource } from 'maplibre-gl';
 import { currentTheme } from '../../theme.ts';
 import { makeBuf, program, setUniforms, type Program } from '../buildings.ts';
 import { FONT, TONES, sign13 } from '../map13-signs.ts';
@@ -10,30 +9,25 @@ import { map } from '../map.ts';
 import { PLATFORMS } from '../platform-store.ts';
 import { addMapTap, openPlatform } from '../platforms.ts';
 import type { P } from './field.ts';
-import { outside } from './filters.ts';
+import { showStops, transit } from '../transit.ts';
 import * as pit from './pit.ts';
-import type { Scene } from './scene.ts';
-import type { Sign, SignKind } from './signs.ts';
+import type { Scene, Sign, SignKind } from './scene.ts';
 
-const LAYER = 'levels-signs',
-  BLOCK = 'levels-names',
-  NOTHING = 'levels-nothing';
-/** From this zoom on each side of an island has its own number. */
-const EDGES = 18;
-/** From which zoom it is read, which one stays where two would lie on each other (the lower), and its words' size, points, and weight. */
-const LOOK: Record<SignKind, { from: number; rank: number; size?: number; weight?: number; glyph?: string }> = {
-  platform: { from: 16.2, rank: 0 },
-  island: { from: 16.2, rank: 0 },
-  passage: { from: 16.2, rank: 1, size: 13, weight: 600 },
-  exit: { from: 16.8, rank: 2, size: 12, weight: 600, glyph: 'M-3.2 5V-5h6.4V5M-5 5H5M1.2 0v.6' },
-  up: { from: 16.8, rank: 2, size: 12, weight: 600, glyph: 'M0 4.5V-4.5M-3.8-.7 0-4.5 3.8-.7' },
-  toilets: { from: 17.4, rank: 3, glyph: 'WC' },
-  lockers: { from: 17.4, rank: 3, glyph: 'M-4.5-2.5h9v6.5h-9zM-1.8-2.5v-2h3.6v2' },
-  info: { from: 17.4, rank: 3, glyph: 'M0-.8V4M0-3.8v.1' },
-  'meeting-point': { from: 17.4, rank: 3, glyph: 'M-5 0h3.2M5 0H1.8M0-5v3.2M0 5V1.8M0 0v.1' },
-  shop: { from: 17.6, rank: 4, size: 11, weight: 500 },
-  sector: { from: 17.8, rank: 5, size: 11, weight: 500 },
-  tickets: { from: 18.6, rank: 6, glyph: 'M-5-3h10v2a1 1 0 0 0 0 2v2h-10v-2a1 1 0 0 0 0-2z' },
+const LAYER = 'levels-signs';
+/** Which one stays where two would lie on each other (the lower), and its words' size, points, and weight. */
+const LOOK: Record<SignKind, { rank: number; size?: number; weight?: number; glyph?: string }> = {
+  platform: { rank: 0 },
+  island: { rank: 0 },
+  passage: { rank: 1, size: 13, weight: 600 },
+  exit: { rank: 2, size: 12, weight: 600, glyph: 'M-3.2 5V-5h6.4V5M-5 5H5M1.2 0v.6' },
+  up: { rank: 2, size: 12, weight: 600, glyph: 'M0 4.5V-4.5M-3.8-.7 0-4.5 3.8-.7' },
+  toilets: { rank: 3, glyph: 'WC' },
+  lockers: { rank: 3, glyph: 'M-4.5-2.5h9v6.5h-9zM-1.8-2.5v-2h3.6v2' },
+  info: { rank: 3, glyph: 'M0-.8V4M0-3.8v.1' },
+  'meeting-point': { rank: 3, glyph: 'M-5 0h3.2M5 0H1.8M0-5v3.2M0 5V1.8M0 0v.1' },
+  shop: { rank: 4, size: 11, weight: 500 },
+  sector: { rank: 5, size: 11, weight: 500 },
+  tickets: { rank: 6, glyph: 'M-5-3h10v2a1 1 0 0 0 0 2v2h-10v-2a1 1 0 0 0 0-2z' },
 };
 /** One on the picture of them all: where, how large, where its spot is in it, points. */
 interface Mark {
@@ -152,9 +146,7 @@ function drawn(s: Sign, dark: boolean): Drawn | null {
   };
 }
 function make(s: Scene, floor: number, dark: boolean) {
-  const own = s.signs.filter((x) => x.floor === floor),
-    // (an island has one sign from afar, and one at each edge from near)
-    paired = new Set(own.filter((x) => x.kind === 'island').flatMap((x) => x.text.split('/')));
+  const own = s.signs.filter((x) => x.floor === floor);
   S.marks = [];
   const all: { d: Drawn; m: Mark }[] = [];
   let [x, y, row] = [1, 1, 0];
@@ -162,13 +154,12 @@ function make(s: Scene, floor: number, dark: boolean) {
     const d = drawn(sign, dark);
     if (!d) continue;
     if (x + d.w + 1 > WIDE) [x, y, row] = [1, y + row + 1, 0];
-    const look = LOOK[sign.kind];
     const m: Mark = {
       sign,
       at: [sign.xy[0], sign.xy[1], s.floors[floor].z + 0.3],
-      from: sign.kind === 'platform' && paired.has(sign.text) ? EDGES : look.from,
-      to: sign.kind === 'island' ? EDGES : Infinity,
-      rank: look.rank,
+      from: sign.from,
+      to: sign.to ?? Infinity,
+      rank: LOOK[sign.kind].rank,
       ...{ x, y, w: d.w, h: d.h, ax: d.ax, ay: d.ay, much: 0, seen: null },
     };
     all.push({ d, m });
@@ -324,87 +315,28 @@ const layer: maplibregl.CustomLayerInterface = {
 
 // The map's own names
 
-/** So many metres apart lie the pictures of nothing that keep the place free of names: the map gives way to what is above. */
-const STEP = 24;
-/** What is covered; null: nobody knows, the map's style is another. */
-let covered: string | null = '';
+let covered = '';
 /** Names and numbers on the land where it is open are out of the way. */
 function cover() {
   const now = pit.shown(),
-    key = openNow();
-  try {
-    const source = map.getSource<GeoJSONSource>(BLOCK),
-      isThere = !!source && !!map.getLayer(BLOCK);
-    if (key === covered && (isThere || !key)) return;
-    if (!key && !isThere) return void (covered = '');
-    if (!map.getSource('route')) return;
-    const points: LngLat[] = [],
-      field = now && pit.fieldOf(now.scene, now.floor);
-    if (now && field) {
-      const [x0, y0] = field.corner,
-        [w, h] = field.size;
-      for (let y = y0; y < y0 + h; y += STEP)
-        for (let x = x0; x < x0 + w; x += STEP) if (field.holds(x, y)) points.push(pit.placeOf(now.scene, [x, y]));
-    }
-    const data = {
-      type: 'Feature' as const,
-      properties: {},
-      geometry: { type: 'MultiPoint' as const, coordinates: points },
-    };
-    if (source) source.setData(data);
-    else map.addSource(BLOCK, { type: 'geojson', data });
-    if (!map.hasImage(NOTHING)) map.addImage(NOTHING, { width: 32, height: 32, data: new Uint8Array(32 * 32 * 4) });
-    if (!map.getLayer(BLOCK)) {
-      const px = (z: number) => (STEP / ((40075016.686 * Math.cos((47 * Math.PI) / 180)) / (512 * 2 ** z)) / 32) * 1.05;
-      map.addLayer({
-        id: BLOCK,
-        type: 'symbol',
-        source: BLOCK,
-        layout: {
-          'icon-image': NOTHING,
-          'icon-allow-overlap': true,
-          'icon-padding': 0,
-          'icon-size': ['interpolate', ['exponential', 2], ['zoom'], 15, px(15), 22, px(22)],
-        },
-      });
-    }
-    covered = key;
-  } catch {}
+    key = now ? `${now.scene.key}/${now.scene.floors[now.floor].field}` : '';
+  if (key === covered) return;
+  covered = key;
+  // (it gives way to what is above squares of so many metres)
+  transit('cover', { at: now?.scene.floors[now.floor].cover.map((p) => pit.placeOf(now.scene, p)) ?? [], side: 24 });
 }
-/** Stops and platform numbers lie over each other, whatever is there: they are filtered out. The map then makes the tiles they are in anew, which costs it a frame or two: after the levels have gone over, not in
- *  the middle of that. */
-const FILTERED = ['platform-dot', 'platform-ref', 'stations', 'stops_near', 'stops_far'],
-  AFTER_MS = 500;
-let planned: string | null = '',
-  timer = 0;
-const openNow = () => ((now) => (now ? `${now.scene.key}/${now.scene.floors[now.floor].field}` : ''))(pit.shown());
-function filterSoon() {
-  const key = openNow();
-  if (key === planned) return;
-  planned = key;
-  clearTimeout(timer);
-  timer = window.setTimeout(() => {
-    try {
-      const now = pit.shown(),
-        area = now && {
-          type: 'MultiPolygon' as const,
-          coordinates: now.scene.floors[now.floor].rings
-            .map((r) => r.points)
-            .filter((r) => r.length > 2)
-            .map((r) => [[...r, r[0]].map((p) => pit.placeOf(now.scene, [p[0], p[1]]))]),
-        };
-      for (const id of FILTERED)
-        if (map.getLayer(id))
-          map.setFilter(id, outside(map.getFilter(id) as FilterSpecification | undefined, area), { validate: false });
-    } catch {
-      planned = null;
-    }
-  }, AFTER_MS);
+/** The open level has signs of its own for the station's stops. */
+let own: string[] = [];
+function giveWay() {
+  const now = pit.shown()?.scene.stops ?? [];
+  if (now === own) return;
+  own = now;
+  showStops({ hidden: own });
 }
 function addLayers() {
   if (S.broken || !pit.shown()) return;
   try {
-    if (map.getSource('route') && !map.getLayer(LAYER)) map.addLayer(layer);
+    if (map.style?._loaded && !map.getLayer(LAYER)) map.addLayer(layer);
   } catch {}
 }
 
@@ -426,9 +358,9 @@ function tap(p: { x: number; y: number }) {
 }
 
 export function start() {
-  const both = () => (cover(), filterSoon(), addLayers());
+  const both = () => (cover(), giveWay(), addLayers());
   pit.onShown(both);
   map.on('styledata', both);
-  map.on('style.load', () => ((covered = planned = null), both()));
+  map.on('style.load', both);
   addMapTap(tap);
 }

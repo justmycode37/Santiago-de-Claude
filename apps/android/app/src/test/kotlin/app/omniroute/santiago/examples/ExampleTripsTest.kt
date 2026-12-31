@@ -259,16 +259,8 @@ class ExampleTripsTest {
         val by = x.json.optString("arrive")
         model.time = ExampleTrip.seconds(by.ifEmpty { x.json.getString("leave") })
         model.arriveBy = by.isNotEmpty()
-        x.json.optJSONArray("via")?.objects()?.single()?.let { via ->
-            // (this app has no field for a via: it takes one from a shared trip)
-            val vias = listOf(viaOf(place(via), via.optInt("stayMin") * 60))
-            Planner::class
-                .java
-                .getDeclaredField("sharedVias")
-                .apply { isAccessible = true }
-                .set(model, model.destination to vias)
-        }
-        model.route()
+        val via = x.json.optJSONArray("via")?.objects()?.single()
+        if (via == null) model.route() else model.setVias(listOf(viaOf(place(via), via.optInt("stayMin") * 60)))
         ui.waitUntil(12_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             !model.loading

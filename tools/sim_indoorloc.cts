@@ -2,13 +2,7 @@
 // Simulated station walks to test apps/web/src/indoorloc.ts and apps/web/src/signloc.ts.
 // Usage: node tools/sim_indoorloc.cts [--key bern] [--seeds 8] [--only ID] [--verbose]
 //        [--trace] [--traceseed 1] [--kinds] [--export FILE] [--replay FILE] [--json FILE] [--check] [--legacy-stride]
-import type {
-  IndoorEstimateTracking,
-  IndoorLandmark,
-  IndoorLog,
-  IndoorLogEvent,
-  IndoorPrior,
-} from '../apps/web/src/indoorloc.ts';
+import type { IndoorEstimateTracking, IndoorLog, IndoorLogEvent, IndoorPrior } from '../apps/web/src/indoorloc.ts';
 import type { StationRouteEndpoint, StationRoutePrefs, StationRouteResult } from '../apps/web/src/station-route.ts';
 const path = require('path') as typeof import('path'),
   fs = require('fs') as typeof import('fs'),
@@ -33,7 +27,10 @@ const KEY = arg('key', 'bern'),
 Object.assign(globalThis, { window: globalThis });
 require(path.join(ROOT, 'data/stations3d', KEY + '.js'));
 const RAW = globalThis.STATION3D![KEY],
-  M = new I.Model(RAW);
+  M = new I.Model(RAW),
+  LEVELS = RAW.levels.map((l) => l.id).sort((a, b) => a - b);
+const floorOf = (level: number) =>
+  LEVELS.reduce((b, id, i) => (Math.abs(id - level) < Math.abs(LEVELS[b] - level) ? i : b), 0);
 interface IndoorRandom {
   (): number;
   gauss(): number;
@@ -52,20 +49,16 @@ function rng(seed: number): IndoorRandom {
 // The simulated GPS sensor needs to know when a route has gone indoors.
 // The live position filter keeps its own graph entirely in Rust.
 function nearIndoorEdge(x: number, y: number, li: number) {
-  for (let e = 0; e < M.ne; e++) {
-    if (!(M.ef[e] & I.flags.F_INDOOR)) continue;
-    const a = M.ea[e],
-      b = M.eb[e];
-    if (M.li[a] !== li && M.li[b] !== li) continue;
-    const ax = M.x[a],
-      ay = M.y[a],
-      dx = M.x[b] - ax,
-      dy = M.y[b] - ay,
-      length2 = dx * dx + dy * dy;
-    const t = length2 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / length2)) : 0;
-    if (Math.hypot(ax + t * dx - x, ay + t * dy - y) <= 8) return true;
-  }
-  return false;
+  const { nodes, edges } = RAW.graph;
+  return edges.some((e) => {
+    if (e.outdoor) return false;
+    const [[ax, ay, al], [bx, by, bl]] = [nodes[e.a], nodes[e.b]];
+    if (floorOf(al) !== li && floorOf(bl) !== li) return false;
+    const [dx, dy] = [bx - ax, by - ay],
+      length2 = dx * dx + dy * dy,
+      t = length2 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / length2)) : 0;
+    return Math.hypot(ax + t * dx - x, ay + t * dy - y) <= 8;
+  });
 }
 type Mode = 'walk' | 'stairs' | 'escalator' | 'lift' | 'wait';
 type WalkPt = { t: number; x: number; y: number; z: number; li: number; mode: Mode };
@@ -117,14 +110,14 @@ function timeline(route: StationRouteResult, o: { liftWait: number; walkEscalato
   let t = 0,
     inLift = false;
   const push = (x: number, y: number, level: number, mode: Mode, dt = 0) => {
-    out.push({ t: +t.toFixed(2), x, y, z: M.zOf(level), li: M.floorOf(level), mode });
+    out.push({ t: +t.toFixed(2), x, y, z: SR.z(RAW, level), li: floorOf(level), mode });
     t += dt;
   };
   for (let i = 0; i + 1 < pts.length; i++) {
     const [ax, ay, al] = pts[i],
       [bx, by, bl] = pts[i + 1],
       kind = eidx[i] >= 0 ? RAW.graph.edges[eidx[i]].kind : 'walk',
-      dz = M.zOf(bl) - M.zOf(al);
+      dz = SR.z(RAW, bl) - SR.z(RAW, al);
     if (kind === 'elevator') {
       if (!inLift) for (let k = 0; k < o.liftWait; k++) push(ax, ay, al, 'wait', 1);
       const dur = Math.max(3, Math.abs(dz) / (o.stress ? 1.4 : 1.0));
@@ -145,7 +138,7 @@ function timeline(route: StationRouteResult, o: { liftWait: number; walkEscalato
   return out;
 }
 const startOf = (route: StationRouteResult, r = 40) => ({
-  level: M.levelId(M.floorOf(route.points[0][2])),
+  level: LEVELS[floorOf(route.points[0][2])],
   x: route.points[0][0],
   y: route.points[0][1],
   r,
@@ -156,7 +149,7 @@ function sensors(tl: WalkPt[], sc: Scenario, R: IndoorRandom) {
     scale = 1 + 0.08 * R.gauss();
   const p0 = 965 + 3 * R.gauss(),
     phoneBias = 0.4 * R.gauss(),
-    levelErr = M.levels.map(() => (sc.stress ? R() * 2 - 1 : 0));
+    levelErr = LEVELS.map(() => (sc.stress ? R() * 2 - 1 : 0));
   let stepAcc = 0,
     lastT = 0,
     lp = 0;
@@ -211,28 +204,40 @@ function sensors(tl: WalkPt[], sc: Scenario, R: IndoorRandom) {
       lastT = b.t;
     }
   }
-  const near = (p: WalkPt, maxD: number, pred: (l: IndoorLandmark) => boolean) =>
-    M.landmarks
-      .filter((l) => l.li === p.li && pred(l))
-      .map((l): [number, IndoorLandmark] => [Math.hypot(l.x - p.x, l.y - p.y), l])
+  // What somebody can read there: the signs of the sectors, and the names of places.
+  type Sign = { level: number; text?: string; at: XY[] };
+  const near = (p: WalkPt, maxD: number, signs: Sign[]) =>
+    signs
+      .filter((s) => floorOf(s.level) === p.li && s.text)
+      .map((s): [number, string] => [Math.min(...s.at.map(([x, y]) => Math.hypot(x - p.x, y - p.y))), s.text!])
       .filter(([d]) => d < maxD)
       .sort((u, v) => u[0] - v[0])[0]?.[1];
+  const hung = (RAW.props ?? []).filter((q) => q.kind === 'sector-sign'),
+    sectors: Sign[] = hung.length
+      ? hung.map((q) => ({ level: q.level, text: `${q.ref}:${q.name}`, at: [q.xy] }))
+      : (RAW.sectors ?? []).map((q) => ({
+          level: RAW.stops.find((o) => o.ref === q.ref)?.level ?? 0,
+          text: `${q.ref}:${q.name}`,
+          at: [q.xy],
+        })),
+    names: Sign[] = [
+      ...RAW.areas.filter((a) => a.kind !== 'platform').map((a) => ({ level: a.level, text: a.name, at: a.ring })),
+      ...[...RAW.entrances, ...RAW.pois].map((q) => ({ level: q.level, text: q.name, at: [q.xy] })),
+    ];
   for (const s of sc.signs || []) {
     const p = tl[Math.min(tl.length - 1, Math.floor(tl.length * s.at))];
     let text: string | null = s.text;
     if (text === 'sector') {
-      const hit = near(p, 60, (l) => l.kind === 'sector');
+      const hit = near(p, 60, sectors);
       if (hit) {
-        const [ref, letters] = hit.text.split(':');
+        const [ref, letters] = hit.split(':');
         const sec =
           sc.stress && R() < 0.33
             ? String.fromCharCode((((letters[0] || 'A').charCodeAt(0) - 64) % 6) + 65)
             : letters[0] || '';
         text = `Gleis ${ref} Sektor ${sec}`;
       } else text = null;
-    } else if (text === 'nearest')
-      text =
-        near(p, 30, (l) => Boolean(l.text) && ['passage', 'shop', 'amenity', 'exit'].includes(l.kind))?.text ?? null;
+    } else if (text === 'nearest') text = near(p, 30, names) ?? null;
     if (text != null) ev.push({ t: p.t, type: 'sign', text });
   }
   return ev.sort((a, b) => a.t - b.t);
@@ -279,7 +284,9 @@ function run(sc: Scenario, seed: number): RunStats | null {
         .map(([l, v]) => `${l}:${v.toFixed(2)}`)
         .join(' ');
       if (flag('kinds')) {
-        const snapshot = f.snapshot()!;
+        const snapshot = f.snapshot()!,
+          shut = SR.closures(RAW, M.day).edges,
+          edges = RAW.graph.edges.filter((_, i) => !shut.includes(i));
         const kinds: Partial<Record<StationEdgeKind, number>> = {};
         let mx = 0,
           mi = 0,
@@ -287,13 +294,13 @@ function run(sc: Scenario, seed: number): RunStats | null {
         for (let q = 0; q < snapshot.w.length; q++) {
           ss += snapshot.w[q];
           if (snapshot.w[q] > mx) [mx, mi] = [snapshot.w[q], q];
-          if (q % 10 === 0) kinds[I.KIND[M.ek[snapshot.e[q]]]] = (kinds[I.KIND[M.ek[snapshot.e[q]]]] || 0) + 1;
+          const { kind } = edges[snapshot.e[q]];
+          if (q % 10 === 0) kinds[kind] = (kinds[kind] || 0) + 1;
         }
-        const e = snapshot.e[mi],
-          a = M.ea[e],
-          b = M.eb[e],
-          t = snapshot.s[mi] / M.elen[e];
-        const pp = { x: M.x[a] + t * (M.x[b] - M.x[a]), y: M.y[a] + t * (M.y[b] - M.y[a]) };
+        const e = edges[snapshot.e[mi]],
+          [a, b] = [RAW.graph.nodes[e.a], RAW.graph.nodes[e.b]],
+          t = e.len ? Math.min(1, snapshot.s[mi] / e.len) : 0;
+        const pp = { x: a[0] + t * (b[0] - a[0]), y: a[1] + t * (b[1] - a[1]) };
         console.log(
           '      wmax',
           mx.toExponential(2),
@@ -305,7 +312,7 @@ function run(sc: Scenario, seed: number): RunStats | null {
           pp.x.toFixed(0),
           pp.y.toFixed(0),
           'edge kind',
-          I.KIND[M.ek[snapshot.e[mi]]],
+          e.kind,
           'bo',
           snapshot.bo[mi].toFixed(1),
         );
@@ -317,14 +324,14 @@ function run(sc: Scenario, seed: number): RunStats | null {
           's',
           snapshot.s[0].toFixed(2),
           'len',
-          M.elen[snapshot.e[0]].toFixed(2),
+          edges[snapshot.e[0]].len.toFixed(2),
           'd',
           snapshot.d[0],
         );
       }
       const dErr = Math.hypot(est.x - p.x, est.y - p.y).toFixed(0);
       console.log(
-        `    t=${p.t.toFixed(0).padStart(3)} ${p.mode.padEnd(9)} true L${M.levelId(p.li)} (${p.x.toFixed(0)},${p.y.toFixed(0)})` +
+        `    t=${p.t.toFixed(0).padStart(3)} ${p.mode.padEnd(9)} true L${LEVELS[p.li]} (${p.x.toFixed(0)},${p.y.toFixed(0)})` +
           ` est L${est.level} (${est.x.toFixed(0)},${est.y.toFixed(0)}) err ${dErr}m σ${est.sigma.toFixed(0)} [${lp}]${est.confident ? ' conf' : ''}`,
       );
     }
@@ -347,7 +354,7 @@ function run(sc: Scenario, seed: number): RunStats | null {
       .map((p) => [
         +p.t.toFixed(2),
         'truth',
-        { x: +p.x.toFixed(2), y: +p.y.toFixed(2), level: M.levelId(p.li), mode: p.mode },
+        { x: +p.x.toFixed(2), y: +p.y.toFixed(2), level: LEVELS[p.li], mode: p.mode },
       ]);
     const events = [...ev.map(({ t, type, ...d }) => [+t.toFixed(2), type, d] as IndoorLogEvent), ...truths].sort(
       (a, b) => a[0] - b[0],
@@ -459,7 +466,7 @@ const scenarios: Scenario[] =
       ]
     : pair(
         'generic',
-        `${M.name}: first → last`,
+        `${RAW.name}: first → last`,
         { node: RAW.stops[0].node },
         { node: RAW.stops.at(-1)!.node },
         { prior: 'start' },
@@ -473,7 +480,8 @@ async function simulate() {
   const { loadRules } = await import('../apps/web/src/rules.ts');
   const wasm = fs.readFileSync(process.env.SANTIAGO_TEST_WASM ?? rulesWasm());
   Object.assign(globalThis, { __RULES__: 'data:application/wasm;base64,' + wasm.toString('base64') });
-  await loadRules();
+  const { stationFile } = await import('../apps/web/src/station-layout-decode.ts');
+  Object.assign(RAW, stationFile(await loadRules(), JSON.stringify(RAW), KEY, 'model'));
   if (arg('replay')) {
     const log: IndoorLog = JSON.parse(fs.readFileSync(arg('replay')!, 'utf8')),
       r = I.replay(log, M, { every: true, ...filterOptions });
@@ -485,7 +493,7 @@ async function simulate() {
     process.exit(0);
   }
   console.log(
-    `${M.name}: ${M.n} nodes, ${M.ne} edges, levels ${M.levels.map((l) => l.id).join(' ')}; ${SEEDS} seeds\n`,
+    `${RAW.name}: ${RAW.graph.nodes.length} nodes, ${RAW.graph.edges.length} edges, levels ${LEVELS.join(' ')}; ${SEEDS} seeds\n`,
   );
   console.log(
     'scenario'.padEnd(13),

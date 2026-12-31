@@ -60,19 +60,19 @@ Unpacked it lies in the columns of the app's file, which makes it half as large;
 
 ## On the map (the new look)
 
-`apps/web/src/app/model-layer.ts` has two of MapLibre's own layers, `landmarks` before the bridges and houses and `vehicles` after them and after the names that lie on the ground, in the map's own depth. It is only loaded with the new look. Without WebGL 2, or while it is still loading, `live-vehicles.ts` draws the vehicles as it always did.
+`apps/web/src/app/model-layer.ts` has two of MapLibre's own layers, `landmarks` before the bridges and houses and `vehicles` after them and after the names that lie on the ground, in the map's own depth. It is only loaded with the new look. While it is still loading [the map's engine](map-engine.md#vehicles) draws the bodies, and always the badges.
 
 | File | What it does |
 | --- | --- |
 | `fleet.ts` | Which vehicle runs on which line: the app's table (`data/vehicles3d/fleet.json`), the same trip always the same one |
 | `models-worker.ts` | Fetches and unpacks; for bridges also how high their way is (`deckOf`) |
-| `traffic.ts` | Each car's place, height and colour this moment; soft into tunnels (`Tunnels`), room for badges (`Rooms`) |
-| `vehicle-track.ts`, `vehicle-meet.ts` | Who waits for whom, who keeps to which side (`VehicleTrack.swift`, `VehicleLayout.swift`) |
+| `traffic.ts` | Each car's colour and strength this moment, on [the shared coaches](shared-logic.md#coaches-in-space); soft into tunnels (`Tunnels`), room for badges (`Rooms`) |
+| `vehicle-track.ts` | Which stretches of two ways are close to each other (`VehicleTrack.swift`). Who waits for whom is [the shared fleet's](shared-logic.md#the-vehicles-of-a-map) |
 | `model-levels.ts`, `model-shaders.ts` | Which of a car's three shapes, how it is lit |
 
 - **Shapes by size.** Under 4.5 pixels a metre a car is a box with its pictures on it, from there the simpler shape, from 17 the whole one; each goes over into the next. At most 100,000 triangles and 120 draws; with more the finer shapes begin nearer. `map13-pace.ts` takes that down to 70, 45 and 25 % where the pictures come too slowly.
 - **Memory.** 48 MB on a phone (pages of 512), 140 MB else (1024). Only what is in the picture is fetched, and what nobody has seen for 6 seconds goes when its room is wanted.
-- **Behind and under things** a vehicle is a pale box, half seen through, with a fifth of its line's colour. So are trains in tunnels, and under a station's hall where the map has only the hall's outline (`underRoof`; Bern's). Not under the platforms' roofs.
+- **Behind and under things** a vehicle is a pale box, half seen through, with a fifth of its line's colour. So are trains in tunnels, and under a station's hall where the map has only the hall's outline (`halls.ts`; Bern's). Not under the platforms' roofs.
 - **Landmarks** take the place of the surveyed houses and of our own bridge in the same picture (`replaceHouses`, `bridgesGiveWay`); vehicles drive as high as the landmark's way.
 - **Smooth edges** (`map.ts`) on all screens, but not on dense ones with 4 GB or fewer than 4 cores.
 - `models3d` in the console says what is drawn, from how many triangles, and how long that took.

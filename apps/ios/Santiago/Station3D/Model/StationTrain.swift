@@ -6,7 +6,7 @@ import Foundation
 /// `Station3DTrain`).
 nonisolated struct StationTrain: Hashable, Sendable, Identifiable {
     enum Mode: String, Hashable, Sendable { case train, tram, bus, other }
-    enum Role: String, Hashable, Sendable { case board, alight }
+    enum Role: String, Hashable, Sendable, Codable { case board, alight }
 
     /// One end of a ride: the stop, its platform, the station model it is in and the other end of the walk there (at
     /// the boarding end where the walk starts, at the alighting end where it goes).

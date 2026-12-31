@@ -80,18 +80,4 @@ class VehicleMeshTest {
             assertEquals(body.length, parts + (body.cars - 1) * body.gap, 1e-8)
         }
     }
-
-    @Test
-    fun shadeVehicleDarkensTowardsBlackAndLightensTowardsWhite() {
-        val sbbRed = 0xffeb0000.toInt()
-        val darkened = shadeVehicle(sbbRed, 0.55f)
-        assertEquals(129, (darkened ushr 16) and 255)
-        assertEquals(0, (darkened ushr 8) and 255)
-        assertEquals(0, darkened and 255)
-
-        val lightened = shadeVehicle(sbbRed, 1.22f)
-        assertEquals(239, (lightened ushr 16) and 255)
-        assertEquals(56, (lightened ushr 8) and 255)
-        assertEquals(56, lightened and 255)
-    }
 }

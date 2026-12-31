@@ -14,6 +14,11 @@ nonisolated final class EngineClock: @unchecked Sendable {
 
     init() {}
 
+    /// A correction from here on is a jump of the clock; a smaller one only an answer a little early or late (s).
+    static let jumpS = 5.0
+    /// All its jumps together (s): who keeps moments of this clock moves them by what it has grown (`TrackingStore.followClock`).
+    private(set) var jumped = 0.0
+
     #if DEBUG
         /// For the scenes: a trip is looked at as if it were this much later (s).
         nonisolated(unsafe) static var ahead = 0.0
@@ -28,7 +33,9 @@ nonisolated final class EngineClock: @unchecked Sendable {
         if era != AppClock.shared.era { era = AppClock.shared.era; last = 0 }
         // (its answers tell the second that has begun: up to one behind, half of one on average. The latest of them all is the nearest; a hundredth less with each, as a device's clock goes a little wrong)
         let new = engine - device, was = offset - 0.01
+        let before = offset - (AppClock.shared.offset - corrected)
         offset = isNoted && corrected == AppClock.shared.offset && new < was && new > was - 1.5 ? was : new
+        if abs(offset - before) > Self.jumpS { jumped += offset - before }
         isNoted = true
         corrected = AppClock.shared.offset
     }

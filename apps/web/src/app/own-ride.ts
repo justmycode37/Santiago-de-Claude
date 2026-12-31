@@ -1,15 +1,16 @@
 // The followed journey and the vehicle the traveller sits in (own-vehicle.ts): which ride it is to be, the times it makes, when they are off it, and the word
 // "Get off now". All of it is worked out in this page, and only while the page runs: a locked phone lets it sleep.
 import { journey, tracking } from './state.ts';
-import { OWN, ownKey, ownOn } from './own-vehicle.ts';
-import { corrected, isNews, lngLat, planOf, tripKey } from '../own.ts';
+import { OWN, ownKey, ownMap, ownOn } from './own-vehicle.ts';
+import { onForgotten, takenFix } from './geo-core.ts';
+import { lngLat, tripKey } from '../own.ts';
+import { onMotion } from '../motion.ts';
 import { KanteJourney, type JourneyRide } from '../engine-journey.ts';
-import { lengthOf, makeOf } from '../live.ts';
 import { ll, type Trip } from '../kante-api.ts';
 import { engineNow, nowMs } from '../now.ts';
 import { rulesNow } from '../rules.ts';
 import { stopName, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
-import { trackingView, tripLive } from './tracking.ts';
+import { forgetTrack, passedAt, trackingView, tripLive } from './tracking.ts';
 import { ownTimesCame } from './live-engine.ts';
 import { showToast } from '../toast.ts';
 import { flagKey } from '../store.ts';
@@ -27,25 +28,36 @@ const offAt = () =>
 /** The ride of the journey that they are in, or get into next. With a train change they sit through, its next train once that one leaves. */
 function rideNow(): { s: JourneyRide; n: number } | null {
   if (!journey.conn || journey.list || !tripLive()) return null;
-  const t = tracking.track,
-    from = t && !t.off ? t.i : 0,
-    key = ownKey(),
-    off = offAt(),
-    rides = journey.steps.flatMap((st, i) => (isRideStep(st) && i > off ? [{ st, i }] : [])),
-    st = (rides.find(({ st }) => st.s.legs.some((l) => tripKey(l) === key)) ?? rides.find(({ i }) => i >= from))?.st;
-  if (!st) return null;
-  const now = engineNow(),
-    { legs, live } = st.s,
-    ends = (n: number) =>
-      live[n].trip?.calls.find((c) => c.seq === legs[n].to?.seq)?.arr ?? legs[n].to?.arr ?? Infinity,
-    n = legs.findIndex((_, n) => n === legs.length - 1 || ends(n) > now);
-  return { s: st.s, n };
+  const t = tracking.track;
+  const choices = journey.steps.flatMap((st, step) =>
+    isRideStep(st)
+      ? st.s.legs.map((leg, n) => ({
+          s: st.s,
+          n,
+          leg: {
+            id: tripKey(leg),
+            step,
+            group: step,
+            end: st.s.live[n].trip?.calls.find((c) => c.seq === leg.to?.seq)?.arr ?? leg.to?.arr,
+            cancelled: st.s.live[n].trip?.cancelled ?? leg.cancelled ?? false,
+          },
+        }))
+      : [],
+  );
+  const k = OWN.select(
+    choices.map((x) => x.leg),
+    { off: Math.max(offAt(), passedAt()), from: t && !t.off ? t.i : 0, now: engineNow() },
+  );
+  return k == null ? null : choices[k];
 }
 function plan() {
   const at = rideNow();
-  OWN.follow(
-    at && planOf(at.s, at.n, answered(at.s.live[at.n].trip), lengthOf(makeOf(at.s.legs[at.n].line ?? at.s.line))),
-  );
+  if (!at) return OWN.follow(null);
+  const { s, n } = at,
+    { tripId, serviceDate, line = s.line, from } = s.legs[n];
+  // (as long as it is drawn: the rules take the length of this one from its plan alone)
+  const length = ownMap.lengthOf({ tripId, serviceDate, line }, ll(from!.quay?.pos));
+  OWN.follow(OWN.planOf(s, n, answered(s.live[n].trip), length));
 }
 
 // MARK: Its times
@@ -61,9 +73,9 @@ export function correctTimes(rides: JourneyRide[]): boolean {
         has = k.trip,
         trip = answered(has);
       if (!has || !trip) return;
-      const is1 = tripKey(leg) === got?.id && isNews(trip, got.times);
-      if (is1 ? !isNews(has, got.times) : has === trip) return;
-      const next = is1 ? workedOut(corrected(trip, got.times, got.isSeen), trip) : trip,
+      const is1 = tripKey(leg) === got?.id && OWN.isNews(trip, got.times);
+      if (is1 ? !OWN.isNews(has, got.times) : has === trip) return;
+      const next = is1 ? workedOut(OWN.corrected(trip, got.times, got.isSeen), trip) : trip,
         { fails } = k;
       // (when the engine was last heard of stays as it is)
       if (KanteJourney.take(s, n, { trips: [next], realtime: false }, nowMs())) [is, k.fails] = [true, fails];
@@ -73,6 +85,8 @@ export function correctTimes(rides: JourneyRide[]): boolean {
 
 // MARK: They are off it
 
+/** Where and when they got off, as the place of the vehicle has it. */
+let left: JourneyRideStep['got'] | null = null;
 function letGo() {
   const off = OWN.status?.gotOff,
     k = off
@@ -87,10 +101,28 @@ function letGo() {
   // (or have got off a later one since)
   if (offAt() >= k) return;
   tracking.gotOff = st.s;
-  st.got ??= {
+  if (st.got) return;
+  left = st.got = {
     at: nowMs() + (off.t - engineNow()) * 1000,
     ll: off.at ? lngLat(off.at) : (st.arrLL ?? ll(st.s.to.quay?.pos)),
   };
+}
+/** Steps are listened for near the stop where they get off, and at no other time: there fixes are rough, or none come. */
+let unlisten: (() => void) | null = null;
+function listen(is: boolean) {
+  if (is === !!unlisten) return;
+  unlisten?.();
+  unlisten = is ? onMotion((felt) => OWN.felt(felt)) : null;
+}
+/** Where they were counts no more (`onForgotten`; the vehicle is forgotten already): the ride goes by the engine's times, and nothing is said of a place. What was said already is not said again by the times alone, unless it was of a simulated ride. */
+function forgotten(switched: boolean) {
+  for (const st of journey.steps) if (left && st.got === left) st.got = undefined;
+  tracking.gotOff = left = null;
+  listen(false);
+  forgetTrack(switched);
+  if (tracking.getOff) unsay(tracking.getOff);
+  if (switched) notices = null;
+  ownTimesCame(true);
 }
 
 // MARK: "Get off now"
@@ -101,7 +133,7 @@ let notices: Record<string, unknown> | null = null,
 function looks() {
   const now = nowMs(),
     view = trackingView(now),
-    wanted = following();
+    wanted = following() && SETTINGS.prefs().alightBuzz;
   return view?.exits.map((x) => {
     const st = journey.steps[x.i] as JourneyRideStep,
       leg = st.s.legs.at(-1)!;
@@ -116,7 +148,7 @@ function looks() {
     };
   });
 }
-/** Once for each ride: as its vehicle comes into their stop. */
+/** Once for each ride: as its vehicle comes into their stop, for who wants it ("Vibrate before your stop"): else neither the header, nor a voice, nor the browser says it. */
 function notice() {
   const rules = rulesNow();
   if (!rules) return;
@@ -162,7 +194,7 @@ function say(ride: JourneyRide) {
   tracking.getOff = ride;
   tracking.getOffNo++;
   ownTimesCame(false);
-  if (!document.hidden || !SETTINGS.prefs().alightBuzz || globalThis.Notification?.permission !== 'granted') return;
+  if (!document.hidden || globalThis.Notification?.permission !== 'granted') return;
   const title = `${translated('Get off now')}: ${stopName(ride.to)}`,
     how: NotificationOptions & { renotify: boolean } = { tag: TAG, renotify: true, icon: 'icons/icon-192.png' },
     here = () => void (shown = new Notification(title, how));
@@ -215,6 +247,8 @@ function tick() {
     if (!journey.conn) OWN.follow(null);
     // (another journey than the one they got off in)
     if (offAt() < 0) tracking.gotOff = null;
+    // (somebody who only looks on at a simulated ride walks about somewhere else)
+    listen(!!journey.conn && !!OWN.status?.isNearExit && !takenFix()?.simulated);
     if (!journey.conn && !ownKey()) return void (about && notice());
     tellOnce();
     OWN.look();
@@ -229,4 +263,9 @@ function tick() {
 export function start() {
   if (!ownOn) return;
   setInterval(tick, LOOKS_MS);
+  onForgotten(forgotten);
+  // (switched off as it is being said, it goes at once)
+  SETTINGS.onChange(() => {
+    if (tracking.getOff && !SETTINGS.prefs().alightBuzz) tick();
+  });
 }

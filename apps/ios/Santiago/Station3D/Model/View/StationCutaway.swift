@@ -6,7 +6,7 @@ import simd
 /// above which nothing is drawn, and how far outside the strips the point lies.
 nonisolated struct StationCutaway: Sendable {
     typealias V3 = SIMD3<Float>
-    struct Piece: Hashable, Sendable { var a: V3; var b: V3; var y: Float; var r: Float }
+    struct Piece: Decodable, Hashable, Sendable { var a: V3; var b: V3; var y: Float; var r: Float }
 
     static let radius: Float = 14, playRadius: Float = 30, shaftRadius: Float = 3.5, never: Float = 6e4
     var pieces: [Piece] = []
@@ -15,37 +15,16 @@ nonisolated struct StationCutaway: Sendable {
     init() {}
     /// `ceilings`: the undersides of all floors; `way`: how far the points float above their floor.
     init(along pts: [V3], ceilings: [Float], way: Float, radius: Float = radius) {
-        func above(_ y: Float) -> Float {
-            min(
-                y - way + 3,
-                (ceilings.filter { $0 > y - way + 0.3 }.min() ?? .infinity) - 0.05
-            )
-        }
-        for (a, b) in zip(pts, pts.dropFirst()) {
-            let flat = hypot(b.x - a.x, b.z - a.z)
-            if flat < 0.5 && abs(b.y - a.y) > 1 { pieces.append(Piece(
-                a: a,
-                b: b,
-                y: above(min(a.y, b.y)),
-                r: Self.shaftRadius
-            )); continue }
-            if flat < 0.01 { continue }
-            // (a long slope in parts, each cut at its own height)
-            let n = max(1, Int(min(max(abs(b.y - a.y) / 1.5, 1), 24)))
-            for k in 0 ..< n {
-                let p = a + (b - a) * (Float(k) / Float(n)), q = a + (b - a) * (Float(k + 1) / Float(n))
-                pieces.append(Piece(a: p, b: q, y: above(max(p.y, q.y)), r: radius))
-            }
-        }
+        struct Request: Encodable { let points: [V3], ceilings: [Float], way: Float, radius: Float }
+        pieces = StationViewer.ask("cut", Request(points: pts, ceilings: ceilings, way: way, radius: radius)) ?? []
     }
 
     static func distance(_ x: Float, _ z: Float, _ p: Piece) -> Float {
         let ab = SIMD2(p.b.x - p.a.x, p.b.z - p.a.z), ap = SIMD2(x - p.a.x, z - p.a.z), l2 = simd_dot(ab, ab)
         return simd_length(ap - ab * (l2 > 1e-6 ? min(1, max(0, simd_dot(ap, ab) / l2)) : 0))
     }
-    func takes(_ p: V3) -> Bool {
-        pieces.contains { p.y > $0.y && Self.distance(p.x, p.z, $0) < $0.r }
-    }
+    /// In plan, with the radius and the height, for the labels.
+    var rows: [[Float]] { pieces.map { [$0.a.x, $0.a.z, $0.b.x, $0.b.z, $0.r, $0.y] } }
 
     /// The map: `texels` hold (height, metres outside; negative inside) row by row from `origin`, `size` metres a texel.
     struct Map: Sendable {

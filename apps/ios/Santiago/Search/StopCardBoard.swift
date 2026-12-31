@@ -26,7 +26,7 @@ struct StopCardBoard: View {
             await model.open(stop, stops: app.stops as? StopStore)
         } ask: { await model?.load(stop) }
         .task(id: stop.id) {
-            guard let pack = await (app.stops as? StopStore)?.load()?.pack else { return }
+            guard let pack = await (app.stops as? StopStore)?.load() else { return }
             let own = stop.kanteID.flatMap(pack.stop(id:)) ?? pack.stop(id: stop.id)
             near = pack.stops(near: stop.coordinate, within: 1000)
                 .filter { $0.stop.uic != own?.uic && $0.stop.name != stop.name }.prefix(3).map(\.stop)

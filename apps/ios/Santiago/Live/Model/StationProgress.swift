@@ -256,14 +256,14 @@ nonisolated struct StationProgress: Sendable {
         struct Edge: Encodable { var i: Int, a: [Double], b: [Double], flat: Int, main: Bool, lift: Bool }
         var levels: [[Double]], edges: [Edge]
         init(_ m: Station3D.Model, _ g: R.Prepared, _ day: String) {
-            let closed = g.closed(on: day).mask
+            let closed = g.closed(on: day)
             func point(_ n: Int) -> [Double] {
                 let p = g.nodes[n]
                 return [p.x, p.y, p.level, g.nz[n]]
             }
             levels = m.levels.map { [$0.id, $0.z] }
             edges = (0 ..< g.E).compactMap { i in
-                guard g.ok[i], !closed[i] else { return nil }
+                guard g.ok[i], !closed.contains(i) else { return nil }
                 return Edge(i: i, a: point(g.EA[i]), b: point(g.EB[i]), flat: g.flat[g.EA[i]],
                             main: g.comp[g.EA[i]] == g.main, lift: m.graph.edges[i].kind == "elevator")
             }
@@ -505,7 +505,7 @@ nonisolated struct StationProgress: Sendable {
             walk: StationWalks.walk(in: m, route: new),
             past: past.count < 2 ? nil : WalkedPiece(
                 coordinates: past.map { m.toCoordinate($0.xy) },
-                levels: past.map { m.levels.number($0.level) }
+                levels: m.levels.numbers(past.map(\.level))
             ),
             joined: joined
         )

@@ -184,7 +184,7 @@ class GlassGlStateTest {
                 .also { it.contextCreated() }
 
         // Frame 1 (copy 1): full capture + blur + composite.
-        renderer.hintReplay(copy = 1, markersMoved = true) { _, _, _, _ -> false }
+        renderer.hintReplay(copy = 1)
         frame(renderer, "replay initial")
         val fullBlits = RecordingGl.blits
         val fullDraws = RecordingGl.draws
@@ -205,22 +205,24 @@ class GlassGlStateTest {
                 RecordingGl.snapshot().getValue("enable${GLES20.GL_SCISSOR_TEST}"),
             )
         }
-        renderer.hintReplay(copy = 1, markersMoved = false)
+        renderer.hintReplay(copy = 1)
         frame(renderer, "replay clean")
         assertEquals("clean replay skips capture blits", 0, RecordingGl.blits)
         assertEquals("clean replay skips offscreen invalidations", emptyList<Int>(), RecordingGl.invalidations)
         assertEquals("clean replay draws only to mapFramebuffer (7)", setOf(7), RecordingGl.drawFramebuffers.toSet())
         assertTrue("clean replay skips blur draws", RecordingGl.draws < fullDraws)
 
-        // Frame 3 (copy 1, marker touches only lowBar at GL y < 400): 1 blit, fewer draws, NO invalidation of capture
-        // or frost!
+        // Frame 3 (copy 1, only lowBar moves out of its capture, between the two): 1 blit, fewer draws, NO invalidation
+        // of capture or frost! (Past the outer edges of the first capture everything would be copied again.)
         RecordingGl.onDraw = {}
         RecordingGl.blits = 0
         RecordingGl.draws = 0
         RecordingGl.invalidations.clear()
-        renderer.hintReplay(copy = 1, markersMoved = true) { _, y0, _, _ -> y0 < 400 }
+        val movedBar = lowBar.copy(top = 2000f)
+        regions = listOf(topPill, movedBar)
+        renderer.hintReplay(copy = 1)
         frame(renderer, "replay partial")
-        assertEquals("partial replay blits only dirty lowBar", 1, RecordingGl.blits)
+        assertEquals("partial replay blits only the moved lowBar", 1, RecordingGl.blits)
         assertTrue("partial replay does fewer blur draws than full", RecordingGl.draws < fullDraws)
         // Capture FBO (first created FBO) and lane-0 frost FBO must NOT be invalidated so topPill stays intact!
         val captureFb = fullInvalidations.first()
@@ -229,10 +231,10 @@ class GlassGlStateTest {
         assertTrue("partial replay preserves lane frost FBO", frostFb !in RecordingGl.invalidations)
 
         // Frame 4 (overlapping thumb lens added over lowBar): still restores and draws interleaved without failure.
-        val lens = GlassRegion(120f, 2060f, 220f, 160f, 60f, dp, GlassKind.PILL)
-        regions = listOf(topPill, lowBar, lens)
+        val lens = GlassRegion(120f, 1900f, 220f, 160f, 60f, dp, GlassKind.PILL)
+        regions = listOf(topPill, movedBar, lens)
         RecordingGl.blits = 0
-        renderer.hintReplay(copy = 1, markersMoved = false) { _, _, _, _ -> false }
+        renderer.hintReplay(copy = 1)
         frame(renderer, "replay overlap")
         assertTrue("expanded overlapping lens recaptured", RecordingGl.blits >= 1)
         assertEquals(0, failures)

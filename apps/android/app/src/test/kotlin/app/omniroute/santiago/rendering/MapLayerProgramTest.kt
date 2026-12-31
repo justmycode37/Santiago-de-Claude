@@ -70,14 +70,6 @@ class MapLayerProgramTest {
         assertEquals(MAPS, current)
     }
 
-    @Test
-    fun aLayerThatHasNoTurnChangesNothing() {
-        bridge.turn = { false }
-        mapFrame()
-        assertEquals(0, changes)
-        assertEquals(MAPS, current)
-    }
-
     private companion object {
         const val MAPS = 7
         const val OURS = 30

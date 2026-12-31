@@ -108,6 +108,7 @@ impl Stations {
                 })
                 .as_ref()?;
             let prefs = Prefs {
+                timed: false,
                 day: time::fmt_date(day),
                 walk_kmh: Some(f64::from(profile.speed_mps) * 3.6),
                 wheelchair: profile.wheelchair,
@@ -265,9 +266,9 @@ struct Model {
 }
 impl Model {
     fn read(key: &str, data: &str) -> Result<Self> {
-        let (_, data) = data.split_once("] = ").context("missing station model")?;
-        let m: Value = serde_json::from_str(data.trim().trim_end_matches(';'))?;
-        ensure!(m["key"] == key, "wrong station model");
+        let m = kante_ways::file::payload(data)
+            .and_then(|v| kante_ways::file::model(v, key))
+            .map_err(anyhow::Error::msg)?;
         let origin = serde_json::from_value(m["origin"].clone())?;
         let mut tracks: FxHashMap<(String, String), Option<usize>> = FxHashMap::default();
         let stops = m["stops"].as_array().context("missing stops")?;

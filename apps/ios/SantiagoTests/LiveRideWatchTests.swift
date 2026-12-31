@@ -62,7 +62,7 @@ final class LiveRideWatchTests: XCTestCase {
     private struct Run { var looks: [RideWatch.Look] = [], plans: [RideWatch.Proposal] = [], firstPlanAt: Double?,
                              taken: [String] = []
     }
-    /// Rides north at 10 m/s from the departure on, fixes every 2 s.
+    /// Rides north at 10 m/s from the departure on, fixes every 2 s. `clock`: how far the phone's was put forward since.
     private func ride(
         _ m: inout Traveller,
         _ w: inout RideWatch,
@@ -70,11 +70,12 @@ final class LiveRideWatchTests: XCTestCase {
         to: Int,
         found: [Kante_V1_Trip],
         crowded: Bool = false,
-        journey: Journey?
+        journey: Journey?,
+        clock: Double = 0
     ) -> Run {
         var out = Run()
         for k in from ..< to {
-            let t = dep + Double(k) * 2
+            let t = dep + Double(k) * 2 + clock
             m.fix(0, Double(k) * 20, t, acc: 8, speed: 10)
             switch w.check(m.f, isHidden: false, now: t) {
             case .look(let l):
@@ -99,7 +100,7 @@ final class LiveRideWatchTests: XCTestCase {
     }
 
     /// Planned: the 12 to the north, ten minutes later than the one they are on, and there either the walk to the end or a change to the 20.
-    private func townOfThe12(_ late: Double = 600, change: Bool = false) -> Traveller {
+    private func townOfThe12(_ late: Double = 600, change: Bool = false, cancelled: Bool = false) -> Traveller {
         func n(_ k: Double, id: String? = nil) -> Kante_V1_StopCall {
             T.stop(
                 UInt32(k) + 10,
@@ -111,6 +112,7 @@ final class LiveRideWatchTests: XCTestCase {
         }
         let last = change ? 3.0 : 4.0, north = (last - 1) * 1200, end = dep + late + (last - 1) * 120
         var legs = [T.ride("12", n(1), n(last), via: last == 4 ? [n(2), n(3)] : [n(2)])]
+        legs[0].ride.cancelled = cancelled
         if change {
             legs.append(T.walk(.transfer, [at(0, north), at(20, north)], dep: end, seconds: 30))
             legs.append(T.ride(
@@ -149,6 +151,102 @@ final class LiveRideWatchTests: XCTestCase {
         XCTAssertTrue(ride(&m, &w, from: 45, to: 100, found: [other()], journey: onward(arrives: dep + 900)).plans
             .isEmpty)
         XCTAssertNil(w.offer)
+    }
+
+    func testAnAcceptedOfferIsPlannedAfreshAndTakenOnce() throws {
+        var m = town(), w = RideWatch()
+        let way = onward(arrives: dep + 900)
+        _ = ride(&m, &w, to: 45, found: [other()], journey: way)
+        let now = dep + 90, o = try XCTUnwrap(w.take(now: now))
+        XCTAssertNil(w.offer)
+        XCTAssertNil(w.take(now: now))
+        let fresh = try XCTUnwrap(w.refresh(o, now: now))
+        XCTAssertNil(w.refresh(o, now: now))
+        XCTAssertNil(w.planned(o.proposal, way, on: m.f, now: now), "an earlier answer")
+        XCTAssertEqual(w.planned(fresh, way, on: m.f, now: now), true)
+        XCTAssertNil(w.planned(fresh, way, on: m.f, now: now))
+    }
+
+    /// They have accepted it: that the answer no longer counts has to be told.
+    func testWhatEndsAnAcceptedOfferIsCounted() throws {
+        let changes: [(inout RideWatch) -> Void] = [{ $0.routingChanged() }, { $0.clockChanged() }]
+        for change in changes {
+            for isAsked in [false, true] {
+                var m = town(), w = RideWatch()
+                let way = onward(arrives: dep + 900), now = dep + 90
+                _ = ride(&m, &w, to: 45, found: [other()], journey: way)
+                let o = try XCTUnwrap(w.take(now: now)), before = w.changes
+                let fresh = try isAsked ? XCTUnwrap(w.refresh(o, now: now)) : nil
+                XCTAssertEqual(w.changes, before)
+                change(&w)
+                if let fresh { XCTAssertNil(w.planned(fresh, way, on: m.f, now: now)) }
+                else { XCTAssertNil(w.refresh(o, now: now)) }
+                XCTAssertNotEqual(w.changes, before)
+            }
+        }
+    }
+
+    func testOtherSettingsDropTheOfferAndPlanItAnew() {
+        var m = town(), w = RideWatch()
+        let way = onward(arrives: dep + 900)
+        _ = ride(&m, &w, to: 45, found: [other()], journey: way)
+        XCTAssertNotNil(w.offer)
+        w.routingChanged()
+        XCTAssertNil(w.offer)
+        XCTAssertEqual(ride(&m, &w, from: 45, to: 50, found: [other()], journey: way).plans.count, 1)
+        XCTAssertNotNil(w.offer)
+    }
+
+    func testOutOfSightALateAnswerIsNotOfferedButAnAcceptedOneIsTaken() throws {
+        var m = town(), w = RideWatch()
+        let way = onward(arrives: dep + 900)
+        let now = dep + 90
+        _ = ride(&m, &w, to: 45, found: [other()], journey: way)
+        let offer = try XCTUnwrap(w.take(now: now))
+        let fresh = try XCTUnwrap(w.refresh(offer, now: now))
+        w.suspend()
+        XCTAssertEqual(w.planned(fresh, way, on: m.f, now: now), true)
+        (m, w) = (town(), RideWatch())
+        var late: RideWatch.Proposal?
+        for k in 0 ..< 45 where late == nil {
+            let t = dep + Double(k) * 2
+            m.fix(0, Double(k) * 20, t, acc: 8, speed: 10)
+            switch w.check(m.f, isHidden: false, now: t) {
+            case .look: w.looked(([.init(trip: other(), at: t)], false, 0), now: t)
+            case .plan(let p): late = p
+            default: break
+            }
+        }
+        let asked = try XCTUnwrap(late)
+        w.suspend()
+        w.planned(asked, way, on: m.f, now: now)
+        XCTAssertNil(w.offer)
+    }
+
+    /// A clock put back must not have the watch wait until it is where it was.
+    func testAClockPutRightDropsTheOfferAndTheFixesCountAtOnce() {
+        var m = town(), w = RideWatch()
+        _ = ride(&m, &w, to: 45, found: [other()], journey: onward(arrives: dep + 900))
+        XCTAssertNotNil(w.offer)
+        m.f.clockMoved(by: -600)
+        w.clockChanged()
+        XCTAssertNil(w.offer)
+        XCTAssertTrue(m.f.recent.isEmpty)
+        func goOn(_ from: Int, _ to: Int) -> Run {
+            ride(&m, &w, from: from, to: to, found: [other(leaves: -600)], journey: onward(arrives: dep + 900),
+                 clock: -600)
+        }
+        XCTAssertTrue(goOn(45, 65).looks.isEmpty, "38 s of fixes say of nobody that they are in a vehicle")
+        XCTAssertEqual(goOn(65, 66).looks.count, 1, "40 s do")
+        XCTAssertEqual(goOn(66, 90).plans.count, 1)
+        XCTAssertEqual(w.offer?.key, "trip-12|2026-12-08")
+    }
+
+    func testTheFixesFromBeforeTheTripDoNotCount() {
+        var m = town(), old = RideWatch()
+        _ = ride(&m, &old, to: 30, found: [other()], journey: nil)
+        var w = RideWatch(after: m.f.recent)
+        XCTAssertNil(w.check(m.f, isHidden: false, now: dep + 58))
     }
 
     func testNothingIsOfferedThatMakesNoSense() {
@@ -256,6 +354,32 @@ final class LiveRideWatchTests: XCTestCase {
         XCTAssertNil(m.f.track?.missed)
     }
 
+    /// Cancelled, it is not the one they sit in: the one that comes in its place at its time is found. What is heard live counts, else the plan.
+    func testTheOneInPlaceOfACancelledOneIsFound() {
+        let cases: [(plan: Bool, live: Bool?, isOff: Bool)] = [
+            (false, nil, false), (true, nil, true), (false, true, true), (true, false, false),
+        ]
+        for c in cases {
+            var m = townOfThe12(0, cancelled: c.plan), w = RideWatch()
+            if let live = c.live {
+                let asked = m.f.trip.journey.asked()
+                var trip = other(id: "trip-12")
+                trip.calls = m.f.trip.rides[0].legs[0].calls
+                trip.cancelled = live
+                _ = m.f.took(
+                    SaidStandIn.refresh([asked], [trip]),
+                    to: .init(journey: asked, asks: [.init(ride: 0, leg: 0, trip: "trip-12", date: "2026-12-08")]),
+                    now: dep
+                )
+                XCTAssertEqual(m.f.trip.rides[0].live[0].trip?.cancelled, live, "\(c)")
+            }
+            XCTAssertEqual(RideWatch.planned(m.f, now: dep).map(\.cancelled), [c.isOff], "\(c)")
+            let run = ride(&m, &w, to: 50, found: [other(id: "trip-12b")], journey: nil)
+            XCTAssertEqual(run.taken, c.isOff ? ["trip-12b|2026-12-08"] : [], "\(c)")
+            XCTAssertEqual(m.f.trip.rides[0].legs[0].tripID, c.isOff ? "trip-12b" : "trip-12", "\(c)")
+        }
+    }
+
     func testAnEarlierConnectionFromItIsStillOffered() throws {
         for (arrives, isOffered) in [(dep + 700, true), (dep + 1740, false)] {
             var m = townOfThe12(change: true), w = RideWatch()
@@ -299,24 +423,5 @@ final class LiveRideWatchTests: XCTestCase {
         short.calls.removeLast()
         off.cancelled = true
         for t in [express, short, off] { XCTAssertNil(r.on(t)) }
-        // on it, but not between their stops yet
-        var m = townOfThe12()
-        var long = other(id: "b")
-        long.calls = [T.stop(0, "s", "Süd", at(0, -1200), at: dep - 120)] + long.calls
-        m.fix(0, -600, dep - 60)
-        XCTAssertNil(RideWatch.ride(
-            on: long,
-            RideMatch(key: "b", score: 0, boardSeq: 0, lastSeq: 0, nextSeq: 1, km: 0.6),
-            m.f
-        ))
-        XCTAssertEqual(
-            RideWatch.ride(on: long, RideMatch(key: "b", score: 0, boardSeq: 0, lastSeq: 1, nextSeq: 2, km: 1.8), m.f),
-            0
-        )
-        XCTAssertNil(RideWatch.ride(
-            on: long,
-            RideMatch(key: "b", score: 0, boardSeq: 0, lastSeq: 4, nextSeq: nil, km: 4.8),
-            m.f
-        ))
     }
 }

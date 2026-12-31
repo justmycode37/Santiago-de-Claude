@@ -37,10 +37,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.i18n.instructionText
 import app.omniroute.santiago.kante.StationIdentity
+import app.omniroute.santiago.transfers.LayoutWalk
 import app.omniroute.santiago.transfers.PLATFORM_CHANGED
 import app.omniroute.santiago.transfers.StationSection
 import app.omniroute.santiago.transfers.canViewTransfer
 import app.omniroute.santiago.transfers.directionsUnavailable
+import app.omniroute.santiago.transfers.layoutWalk
 import app.omniroute.santiago.transfers.stationSection
 import app.omniroute.santiago.transfers.stationWarning
 import app.omniroute.santiago.ui.currentTranslationSnapshot
@@ -415,46 +417,64 @@ internal fun rememberTransferSpare(change: Transfer, transferMarginS: Int): Tran
 internal fun rememberTransfer3DAction(change: Transfer, actions: JourneyActions): (() -> Unit)? {
     val before = change.before.to.quay
     val after = change.after.from.quay
-    val walkBoarding = actions.onStationWalkBoarding
     val boardingCoaches = LocalBoardingStrips.current?.coaches
-    if (change.missingPath || (actions.onStationWalk == null && walkBoarding == null)) return null
+    val open = actions.onStationWalk
+    if (change.missingPath || open == null) return null
     val context = LocalContext.current.applicationContext
     var supported by remember(before, after) { mutableStateOf(false) }
-    LaunchedEffect(context, before, after) {
-        supported =
-            try {
-                canViewTransfer(context, before, after)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                false
-            }
+    var layout by remember(change) { mutableStateOf<LayoutWalk?>(null) }
+    LaunchedEffect(context, change) {
+        supported = station3D { canViewTransfer(context, before, after) } == true
+        if (!supported)
+            layout = station3D { layoutWalk(context, change.before, change.after, change.walks.map { it.walk }) }
     }
-    if (!supported) return null
+    if (!supported) return layoutAction(layout, change.after, actions)
     return {
-        if (walkBoarding != null) walkBoarding(before, after, boardingCoaches?.get(change.after.index))
-        else actions.onStationWalk?.invoke(before, after)
+        val rides = listOfNotNull(change.after.inStation(false), change.before.inStation(true))
+        open(before, after, boardingCoaches?.get(change.after.index), rides)
     }
 }
 
+/** The 3D view is optional: without its files the walk is shown as it is. */
+private suspend fun <T> station3D(find: suspend () -> T): T? =
+    try {
+        find()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+/** The journey's walk in the layout of a station, with the coaches of the train that leaves there. */
 @Composable
-private fun rememberWalk3DAction(walk: Walk, actions: JourneyActions): (() -> Unit)? {
+private fun layoutAction(layout: LayoutWalk?, next: Part.Ride?, actions: JourneyActions): (() -> Unit)? {
+    val boardingCoaches = LocalBoardingStrips.current?.coaches
+    val open = actions.onLayoutWalk
+    if (layout == null || open == null) return null
+    return { open(layout, next?.takeIf { layout.walk.boarding }?.let { boardingCoaches?.get(it.index) }) }
+}
+
+@Composable
+private fun rememberWalk3DAction(
+    walk: Walk,
+    previous: Part.Ride?,
+    next: Part.Ride?,
+    actions: JourneyActions,
+): (() -> Unit)? {
     val onRoute = actions.onStationRoute ?: return null
     val context = LocalContext.current.applicationContext
     val prefs = actions.stationWalkPrefs
     var section by remember(walk, prefs) { mutableStateOf<StationSection?>(null) }
-    LaunchedEffect(context, walk, prefs) {
-        section =
-            try {
-                stationSection(context, walk, prefs)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
+    var layout by remember(walk, previous, next) { mutableStateOf<LayoutWalk?>(null) }
+    LaunchedEffect(context, walk, prefs, previous, next) {
+        section = station3D { stationSection(context, walk, prefs) }
+        if (section == null) layout = station3D { layoutWalk(context, previous, next, listOf(walk)) }
     }
-    val route = section ?: return null
-    return { onRoute(route.id, route.from, route.to) }
+    val route = section ?: return layoutAction(layout, next, actions)
+    return {
+        val ride = if (walk.kind == WalkKind.WALK_KIND_EGRESS) previous?.inStation(true) else next?.inStation(false)
+        onRoute(route.id, route.from, route.to, listOfNotNull(ride))
+    }
 }
 
 @Composable
@@ -636,7 +656,7 @@ internal fun WalkBlock(
         if (change != null) {
             rememberTransfer3DAction(change, actions)
         } else if (!transfer && !direct) {
-            rememberWalk3DAction(walk, actions)
+            rememberWalk3DAction(walk, previous, next, actions)
         } else {
             null
         }

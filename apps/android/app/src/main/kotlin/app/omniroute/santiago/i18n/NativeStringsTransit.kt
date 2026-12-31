@@ -127,6 +127,9 @@ Details || Details || Détails || Dettagli
 Following by GPS || Begleitung per GPS || Suivi par GPS || Seguito tramite GPS
 Live || Echtzeit || En direct || In tempo reale
 Looks like you are on || Du bist wohl in || Vous semblez être dans || Sembra che tu sia su
+Looks like you are on a later {1} || Du bist wohl in einem späteren Fahrzeug: {1} || Vous semblez être dans un véhicule suivant : {1} || Sembra che tu sia su un mezzo successivo: {1}
+Looks like you are on an earlier {1} || Du bist wohl in einem früheren Fahrzeug: {1} || Vous semblez être dans un véhicule précédent : {1} || Sembra che tu sia su un mezzo precedente: {1}
+Looks like you are on another {1} || Du bist wohl in einem anderen Fahrzeug: {1} || Vous semblez être dans un autre véhicule : {1} || Sembra che tu sia su un altro mezzo: {1}
 Looks like you are on another vehicle. || Du bist wohl in einem anderen Fahrzeug. || Vous semblez être dans un autre véhicule. || Sembra che tu sia su un altro veicolo.
 Next stop || Nächster Halt || Prochain arrêt || Prossima fermata
 Not enough time to change at {1} || Zu wenig Zeit zum Umsteigen in {1} || Pas assez de temps pour changer à {1} || Tempo insufficiente per cambiare a {1}
@@ -135,6 +138,23 @@ Not enough time to change at {1} || Zu wenig Zeit zum Umsteigen in {1} || Pas as
 Board the section for {1}. Train splits at {2}. || Nehmen Sie den Zugteil nach {1}. Zugteilung in {2}. || Montez dans la partie du train pour {1}. Le train se sépare à {2}. || Salire sulla sezione del treno per {1}. Il treno si divide a {2}.
 Stay in the section for {1}. Train splits at {2}. || Bleiben Sie im Zugteil nach {1}. Zugteilung in {2}. || Restez dans la partie du train pour {1}. Le train se sépare à {2}. || Restare nella sezione del treno per {1}. Il treno si divide a {2}.
 Stay {1} || Aufenthalt {1} || Arrêt {1} || Sosta {1}
+Via || Via || Via || Via
+Via stop || Via-Halt || Arrêt via || Fermata via
+Via stops || Via-Halte || Arrêts via || Fermate via
+Via here || Via hier || Via ici || Via qui
+Add a via stop || Via-Halt hinzufügen || Ajouter un arrêt via || Aggiungi una fermata via
+Remove the via stop || Via-Halt entfernen || Retirer l’arrêt via || Rimuovi la fermata via
+Move the via stop up || Via-Halt nach oben verschieben || Déplacer l’arrêt via vers le haut || Sposta in alto la fermata via
+Move the via stop down || Via-Halt nach unten verschieben || Déplacer l’arrêt via vers le bas || Sposta in basso la fermata via
+Minimum stay at the via stop || Mindestaufenthalt am Via-Halt || Temps d’arrêt minimal à l’arrêt via || Sosta minima alla fermata via
+Yes || Ja || Oui || Sì
+No stay || Kein Aufenthalt || Sans temps d’arrêt || Nessuna sosta
+Tap the map to set the via stop || Auf die Karte tippen, um den Via-Halt festzulegen || Touchez la carte pour définir l’arrêt via || Toccare la mappa per impostare la fermata via
+Couldn’t update the route. Try again. || Die Route konnte nicht aktualisiert werden. Erneut versuchen. || L’itinéraire n’a pas pu être actualisé. Réessayez. || Impossibile aggiornare il percorso. Riprovare.
+{1} no longer gets you there in time: route not changed || {1} erreicht das Ziel nicht mehr rechtzeitig: Route nicht geändert || {1} ne permet plus d’arriver à temps : itinéraire inchangé || {1} non permette più di arrivare in tempo: percorso invariato
+Have you been to {1}? || Waren Sie schon in {1}? || Êtes-vous déjà passé par {1} ? || Hai già fatto tappa a {1}?
+A via stop is too close to the start or destination. Remove it, or choose one further away. || Ein Via-Halt liegt zu nah am Start oder am Ziel. Entfernen Sie ihn oder wählen Sie einen weiter entfernten. || Un arrêt via est trop proche du départ ou de la destination. Retirez-le ou choisissez-en un plus éloigné. || Una fermata via è troppo vicina alla partenza o alla destinazione. Rimuovila o scegline una più lontana.
+Two via stops in a row are within walking distance of each other. Keep one of them, with a stay long enough for both. || Zwei Via-Halte hintereinander liegen in Gehdistanz zueinander. Behalten Sie einen davon, mit einem Aufenthalt, der für beide reicht. || Deux arrêts via consécutifs sont à distance de marche l’un de l’autre. Gardez-en un seul, avec un temps d’arrêt suffisant pour les deux. || Due fermate via consecutive sono raggiungibili a piedi l’una dall’altra. Tienine una sola, con una sosta sufficiente per entrambe.
 Not enough time to change. || Zu wenig Zeit zum Umsteigen. || Pas assez de temps pour changer. || Tempo insufficiente per il cambio.
 Platform changed || Abfahrtsort geändert || Changement de voie, quai ou embarcadère || Cambio di binario, corsia o imbarcadero
 Recenter || Zentrieren || Recentrer || Ricentra
@@ -298,7 +318,7 @@ Placed by the sectors; coach lengths are typical. || Nach den Sektoren platziert
 Drawn along the sectors: the track is not in the model here. || Entlang der Sektoren gezeichnet: Das Gleis ist hier nicht im Modell. || Dessiné le long des secteurs : la voie ne figure pas dans le modèle ici. || Disegnato lungo i settori: qui il binario non è nel modello.
 The coach order is known, not where the train stops on the platform. || Die Zugformation ist bekannt, nicht aber, wo der Zug am Perron hält. || La composition du train est connue, mais pas l’endroit où il s’arrête sur le quai. || La composizione del treno è nota, ma non dove si ferma lungo la banchina.
 Where the train stops on the platform is not known. || Wo der Zug am Perron hält, ist nicht bekannt. || On ne sait pas où le train s’arrête sur le quai. || Non si sa dove il treno si ferma lungo la banchina.
-The station's model has no sectors for this platform: the train is not drawn. || Das Bahnhofmodell hat für dieses Gleis keine Sektoren: Der Zug wird nicht gezeichnet. || Le modèle de la gare n’a pas de secteurs pour cette voie : le train n’est pas dessiné. || Il modello della stazione non ha settori per questo binario: il treno non viene disegnato.
+The station's model has no sectors for this platform: where the train stands is approximate. || Das Bahnhofmodell hat für dieses Gleis keine Sektoren: Wo der Zug steht, ist nur ungefähr. || Le modèle de la gare n’a pas de secteurs pour cette voie : l’emplacement du train est approximatif. || Il modello della stazione non ha settori per questo binario: la posizione del treno è approssimativa.
 This platform is not in the station's model: the train is not drawn. || Dieses Gleis ist nicht im Bahnhofmodell: Der Zug wird nicht gezeichnet. || Cette voie ne figure pas dans le modèle de la gare : le train n’est pas dessiné. || Questo binario non è nel modello della stazione: il treno non viene disegnato.
 # Notifications (departure reminder, trip actions): kept here, same as the web dictionary, so a notification built
 # on a cold start, before the web dictionary has loaded, is not half English

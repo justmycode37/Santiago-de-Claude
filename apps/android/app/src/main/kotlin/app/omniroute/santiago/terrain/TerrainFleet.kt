@@ -3,8 +3,6 @@ package app.omniroute.santiago.terrain
 import android.opengl.GLES20
 import android.util.Log
 import app.omniroute.santiago.bridges.DeckIndex
-import app.omniroute.santiago.kante.EngineClock
-import app.omniroute.santiago.map.TunnelNetwork
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -36,15 +34,11 @@ void main() {
 }
 
 /**
- * Live vehicle bodies and sparse GL mode/line badges in the tilted terrain view, the 3D twin of the main map's
- * VehicleRenderer3d + VehicleDrawing badges. Owned by the GL thread: call [onSurfaceCreated] for every new context,
- * [draw] each frame after buildings (depth test on), and [drawBadges] after draped route lines when [deferBadges] is
- * used. Bounded buffers and texture cache; no per-frame allocations.
+ * Live vehicle bodies and sparse GL mode/line badges in the tilted terrain view, where [TerrainVehicles] has them.
+ * Owned by the GL thread: call [onSurfaceCreated] for every new context, [draw] each frame after buildings (depth test
+ * on), and [drawBadges] after draped route lines. Bounded buffers and texture cache; no per-frame allocations.
  */
-internal class TerrainFleet(
-    private val engineNow: () -> Double = EngineClock::engineNow,
-) {
-    private val motions = TerrainFleetMotions()
+internal class TerrainFleet {
     private val badgePlanner = TerrainFleetBadgePlanner()
     private val badgeGl = TerrainFleetBadgeGl()
     private var geometry: TerrainFleetGeometry? = null
@@ -144,75 +138,37 @@ internal class TerrainFleet(
     }
 
     /**
-     * Draws [vehicles] near the camera. [height] gives physical metres at a point (bridge decks included) or null;
-     * [nowMs] is SystemClock.elapsedRealtime(); [underground] or [tunnels], if given, marks tunnel rail cars (drawn at
-     * half opacity with faded/deprioritized badges). Returns true while a drawn body moves or a winning badge still
-     * awaits its budgeted raster/upload frame.
+     * Draws [bodies]. [height] gives physical metres at a point (bridge decks included) or null; [nowMs] is
+     * SystemClock.elapsedRealtime(). [drawBadges] then has what the badges need.
      */
     fun draw(
-        vehicles: List<kante.v1.Vehicle>,
-        engineTime: Int?,
+        bodies: List<FleetBody>,
         frame: WorldFrame,
         camera: TerrainCamera,
         matrix: FloatArray,
         height: (lon: Double, lat: Double, rail: Boolean) -> Double?,
         nowMs: Long,
         lowMemory: Boolean,
-        underground: ((lon: Double, lat: Double) -> Boolean)? = null,
         decks: DeckIndex? = null,
-        tunnels: TunnelNetwork? = null,
         widthPx: Int = 0,
         heightPx: Int = 0,
         density: Float = 1f,
         focusTripId: String? = null,
-        deferBadges: Boolean = false,
-    ): Boolean {
+    ) {
         hasDeferredBadges = false
         badgePlanner.clear()
-        if (vehicles.isEmpty() || !TerrainFleetRules.visible(camera)) {
+        if (bodies.isEmpty() || !TerrainFleetRules.visible(camera)) {
             TerrainOverlaySync.clearBadges(frame, nowMs)
-            return false
+            return
         }
-        return try {
+        try {
             frameSequence++
-            val lat = frame.lat(camera.targetY)
-            val lon = frame.lon(camera.targetX)
-            val entries =
-                motions.update(
-                    vehicles,
-                    engineTime,
-                    lat,
-                    lon,
-                    TerrainFleetRules.radius(camera.zoom),
-                    TerrainFleetRules.maxVehicles(lowMemory),
-                    nowMs,
-                )
-            if (entries.isEmpty()) {
-                TerrainOverlaySync.clearBadges(frame, nowMs)
-                return false
-            }
             val cap = TerrainFleetRules.maxCars(lowMemory)
             val mesh = geometry?.takeIf { it.maxCars == cap } ?: TerrainFleetGeometry(cap).also { geometry = it }
-            val animating =
-                mesh.build(
-                    entries,
-                    frame,
-                    camera,
-                    matrix,
-                    height,
-                    engineNow(),
-                    nowMs,
-                    underground = underground,
-                    decks = decks,
-                    tunnels = tunnels,
-                )
-            if (mesh.triangleVertices == 0) {
+            mesh.build(bodies, frame, camera, matrix, height, decks = decks)
+            if (mesh.triangleVertices == 0 || !ensureGl()) {
                 TerrainOverlaySync.clearBadges(frame, nowMs)
-                return animating
-            }
-            if (!ensureGl()) {
-                TerrainOverlaySync.clearBadges(frame, nowMs)
-                return false
+                return
             }
             render(mesh, matrix, density)
             if (widthPx > 0 && heightPx > 0) {
@@ -256,31 +212,24 @@ internal class TerrainFleet(
                     deferredDensity = density
                     deferredLowMemory = lowMemory
                     hasDeferredBadges = true
-                    if (!deferBadges) {
-                        val moreBadges = drawBadges()
-                        return animating || moreBadges
-                    }
                 } else {
                     TerrainOverlaySync.clearBadges(frame, nowMs)
                 }
             } else {
                 TerrainOverlaySync.clearBadges(frame, nowMs)
             }
-            animating
         } catch (e: RuntimeException) {
             // A bad vehicle or a driver hiccup costs the bodies of one frame, never the map.
             hasDeferredBadges = false
             badgePlanner.clear()
             TerrainOverlaySync.clearBadges(frame, nowMs)
             Log.w(TAG, "Fleet frame skipped", e)
-            false
         }
     }
 
     /**
-     * Renders the badges planned during [draw] when [deferBadges] was true (so floating badges sit unbroken over 3D
-     * buildings, terrain, and draped route ribbons, matching web live-vehicles.ts). Returns true when a winning badge
-     * still awaits its next budgeted raster/upload frame.
+     * Renders the badges planned during [draw], so that they sit unbroken over 3D buildings, terrain, and draped route
+     * ribbons. Returns true when a winning badge still awaits its next budgeted raster/upload frame.
      */
     fun drawBadges(): Boolean {
         if (!hasDeferredBadges) return false

@@ -62,7 +62,7 @@ struct OwnStartTests {
             waits: 20,
             halts: [(at: at + 240, for: 12)]
         )
-        var way = OwnWay(mode: mode)
+        let way = OwnWay(mode: mode)
         way.take(hops)
 
         // Where they are: on foot to the stop, there they stand, and then what they do.
@@ -314,7 +314,7 @@ struct OwnStartTests {
                     f,
                     stands: { id, _, _, stop in stands.at(id, stop) },
                     shown: { id in asked.shown.last { $0.id == id }.map { ($0.seq, $0.share) } },
-                    dot: dot
+                    dot: asked.dot ?? dot
                 )
             case .know(let near): tracker.know(near, at: at)
             case .plan(let p): tracker.plan(p)

@@ -222,6 +222,23 @@ final class SeveralViasTests: XCTestCase {
         XCTAssertEqual(t.viaSpare(at: 3, now: 0)?.seconds, 60)
     }
 
+    /// The same on every client: test_via_plan.mts, TimelineTest.kt and timeline/tests.rs.
+    func testAStayAtAPlaceIsNotCutShortForTheRideOn() {
+        let there = [T.at(400, -1000), T.at(400, -1300)]
+        for (dep, level) in [(760.0, Spare.Level.missed), (780, .tight), (890, .ok)] {
+            let t = timeline(via("Café", T.at(400, -1300), stay: 60), [
+                walk(.access, [T.at(0, 0), q], 0, 300, to: stop(1, "q", 0, 0)),
+                T.ride("A", stop(1, "q", 0, 360), stop(2, "m", -1000, 660)),
+                walk(.toVia, there, 660, 20),
+                walk(.fromVia, there.reversed(), 740, 30, to: stop(1, "m", -1000, 0)),
+                T.ride("B", stop(1, "m", -1000, dep), stop(2, "u", -3000, 4200))
+            ])
+            let spare = t.viaSpare(at: 3, now: 0)
+            XCTAssertEqual(spare?.seconds, dep - 770)
+            XCTAssertEqual(spare?.level, level)
+        }
+    }
+
     func testAStationGoneThroughTwice() {
         let m = via("Markt", T.at(400, -1000), stay: 300, id: "m"), w = via(
             "Bern, Wankdorf",
@@ -283,8 +300,15 @@ final class SeveralViasTests: XCTestCase {
         var m = atLunch(all)
         m.fix(200, 0, t0 + 400)
         XCTAssertFalse(m.f.isViaDone(now: m.now))
-        XCTAssertTrue(m.f.isAtVia(0, now: m.now), "the engine plans nothing through one so near")
-        XCTAssertFalse(m.f.isAtVia(1, now: m.now) || m.f.isAtVia(3, now: m.now))
+        XCTAssertTrue(
+            m.f.isViaDone(asking: .init(fromHere: true), now: m.now),
+            "the engine plans nothing through one so near"
+        )
+        XCTAssertFalse(m.f.isViaDone(1, asking: .init(fromHere: true), now: m.now) || m.f.isViaDone(
+            3,
+            asking: .init(fromHere: true),
+            now: m.now
+        ))
         XCTAssertEqual(
             m.f.trip.viaAhead(place: m.f.surePlace(now: m.now).place, here: m.f.position, now: m.now)?.all.map(\.stayS),
             [630, 1800, 0],
@@ -301,7 +325,7 @@ final class SeveralViasTests: XCTestCase {
         // a single one is planned through also from where it is
         var one = atLunch(lunch)
         one.fix(200, 0, t0 + 400)
-        XCTAssertFalse(one.f.isAtVia(0, now: one.now))
+        XCTAssertFalse(one.f.isViaDone(asking: .init(fromHere: true), now: one.now))
     }
 
     func testAtTheSecondWithTheFirstBehind() {
@@ -311,7 +335,7 @@ final class SeveralViasTests: XCTestCase {
         m.fix(320, 0, t0 + 1140)
         XCTAssertTrue(m.f.isViaDone(now: m.now))
         XCTAssertFalse(m.f.isViaDone(1, now: m.now))
-        XCTAssertTrue(m.f.isAtVia(1, now: m.now))
+        XCTAssertTrue(m.f.isViaDone(1, asking: .init(fromHere: true), now: m.now))
     }
 
     func testTheWayAheadKeepsThoseToCome() {
@@ -345,9 +369,9 @@ final class SeveralViasTests: XCTestCase {
         XCTAssertEqual(stays([lunch, shop]), [630, 1800], "one more after it: it has another number now")
         XCTAssertEqual(stays([shop, lunch]), [1800, 900])
         XCTAssertNil(stays([]))
-        XCTAssertFalse(m.f.isAtVia(0, now: m.now))
+        XCTAssertFalse(m.f.isViaDone(asking: .init(fromHere: true), now: m.now))
         XCTAssertTrue(
-            m.f.isAtVia(0, amongOthers: true, now: m.now),
+            m.f.isViaDone(asking: .init(among: true, fromHere: true), now: m.now),
             "beside another one it cannot be planned through from here"
         )
         XCTAssertEqual(m.f.viasBehind(now: m.now), 0)

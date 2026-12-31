@@ -11,6 +11,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Fractions of the full 3D canvas covered on each edge by floating chrome (top header/cue cards, bottom guidance or
@@ -394,116 +396,37 @@ data class StationCamera(
             val hull = reduceHullPoints(points)
             if (hull.isEmpty()) return StationCamera(yaw = yaw, pitch = pitch, fovDeg = fovDeg).clamped()
 
-            val safeAspect = aspect.coerceIn(0.1, 10.0)
-            val safePitch = pitch.coerceIn(MIN_PITCH, MAX_PITCH)
-            val safeMargin = margin.coerceIn(0.0, 0.45)
-            val cleanInsets = insets.sanitized()
-
-            val uX0 = cleanInsets.ndcLeft
-            val uX1 = cleanInsets.ndcRight
-            val uY0 = cleanInsets.ndcBottom
-            val uY1 = cleanInsets.ndcTop
-            val cxNdc = (uX0 + uX1) * 0.5
-            val cyNdc = (uY0 + uY1) * 0.5
-            val halfSpanX = ((uX1 - uX0) * 0.5) * (1.0 - safeMargin)
-            val halfSpanY = ((uY1 - uY0) * 0.5) * (1.0 - safeMargin)
-            val limX0 = cxNdc - halfSpanX
-            val limX1 = cxNdc + halfSpanX
-            val limY0 = cyNdc - halfSpanY
-            val limY1 = cyNdc + halfSpanY
-
-            val w = 1000f
-            val h = (1000.0 / safeAspect).toFloat()
-            val half = tan(Math.toRadians(fovDeg) / 2.0)
-            val sy = sin(yaw)
-            val cy = cos(yaw)
-            val sp = sin(safePitch)
-            val cp = cos(safePitch)
-            val sx = cy
-            val sz = -sy
-            val ux = -sp * sy
-            val uy = cp
-            val uz = -sp * cy
-
-            var minX = Double.POSITIVE_INFINITY
-            var maxX = Double.NEGATIVE_INFINITY
-            var minY = Double.POSITIVE_INFINITY
-            var maxY = Double.NEGATIVE_INFINITY
-            var minZ = Double.POSITIVE_INFINITY
-            var maxZ = Double.NEGATIVE_INFINITY
-            for (p in hull) {
-                minX = min(minX, p[0])
-                maxX = max(maxX, p[0])
-                minY = min(minY, p[1])
-                maxY = max(maxY, p[1])
-                minZ = min(minZ, p[2])
-                maxZ = max(maxZ, p[2])
-            }
-            var px = (minX + maxX) * 0.5
-            var py = (minY + maxY) * 0.5
-            var pz = (minZ + maxZ) * 0.5
-
-            fun cameraAt(dist: Double): StationCamera {
-                val offX = cxNdc * dist * half * safeAspect
-                val offY = cyNdc * dist * half
-                return StationCamera(
-                    targetX = px - offX * sx - offY * ux,
-                    targetY = py - offY * uy,
-                    targetZ = pz - offX * sz - offY * uz,
-                    distance = dist,
-                    yaw = yaw,
-                    pitch = safePitch,
-                    fovDeg = fovDeg,
+            val angle = pitch.coerceIn(MIN_PITCH, MAX_PITCH)
+            val v = insets.sanitized()
+            val input =
+                JSONObject()
+                    .put("points", hull.array { JSONArray(it) })
+                    .put("aspect", aspect)
+                    .put("elev", Math.toDegrees(angle))
+                    .put("az", Math.toDegrees(yaw))
+                    .put("pad", 1.0 / (1.0 - margin.coerceIn(0.0, 0.45)))
+                    .put("fov", fovDeg)
+                    .put("viewport", JSONArray().put(v.ndcLeft).put(v.ndcRight).put(v.ndcBottom).put(v.ndcTop))
+            val answer = StationViewer("frame", input).result as JSONArray
+            val eye = answer.getJSONArray(0)
+            val target = answer.getJSONArray(1)
+            val distance =
+                sqrt(
+                    (0..2).sumOf { i ->
+                        val d = eye.getDouble(i) - target.getDouble(i)
+                        d * d
+                    },
                 )
-            }
-
-            fun extents(c: StationCamera): DoubleArray? {
-                val m = c.viewProjection(w, h)
-                var x0 = 1e9
-                var x1 = -1e9
-                var y0 = 1e9
-                var y1 = -1e9
-                for (pt in hull) {
-                    val p = project(m, pt[0].toFloat(), pt[1].toFloat(), pt[2].toFloat(), w, h) ?: return null
-                    val nx = (p[0] / w * 2f - 1f).toDouble()
-                    val ny = (1f - p[1] / h * 2f).toDouble()
-                    x0 = min(x0, nx)
-                    x1 = max(x1, nx)
-                    y0 = min(y0, ny)
-                    y1 = max(y1, ny)
-                }
-                return doubleArrayOf(x0, x1, y0, y1)
-            }
-
-            fun fits(e: DoubleArray?): Boolean =
-                e != null && e[0] >= limX0 && e[1] <= limX1 && e[2] >= limY0 && e[3] <= limY1
-
-            fun nearestDistance(): Double {
-                var lo = MIN_DISTANCE
-                var hi = MAX_DISTANCE
-                if (fits(extents(cameraAt(lo)))) return lo
-                repeat(40) {
-                    val mid = sqrt(lo * hi)
-                    if (fits(extents(cameraAt(mid)))) hi = mid else lo = mid
-                }
-                return hi
-            }
-
-            var d = nearestDistance()
-            for (iter in 0 until 4) {
-                val c = cameraAt(d)
-                val e = extents(c) ?: break
-                val errX = (e[0] + e[1]) * 0.5 - cxNdc
-                val errY = (e[2] + e[3]) * 0.5 - cyNdc
-                if (abs(errX) < 0.004 && abs(errY) < 0.004) return c.clamped()
-                val shiftX = errX * d * half * safeAspect
-                val shiftY = errY * d * half
-                px += shiftX * sx + shiftY * ux
-                py += shiftY * uy
-                pz += shiftX * sz + shiftY * uz
-                d = nearestDistance()
-            }
-            return cameraAt(d.coerceIn(MIN_DISTANCE, MAX_DISTANCE)).clamped()
+            return StationCamera(
+                    target.getDouble(0),
+                    target.getDouble(1),
+                    target.getDouble(2),
+                    distance,
+                    yaw,
+                    angle,
+                    fovDeg,
+                )
+                .clamped()
         }
 
         internal fun reduceHullPoints(points: List<DoubleArray>): List<DoubleArray> {

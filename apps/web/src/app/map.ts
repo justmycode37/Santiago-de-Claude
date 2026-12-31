@@ -1,9 +1,9 @@
 // MapLibre map instance, saved starting viewport, rotation gesture guard, and padding helpers.
 import * as maplibregl from 'maplibre-gl';
-import { pageBg } from '../theme.ts';
+import { currentTheme } from '../theme.ts';
 import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM } from '../map-style.ts';
 import { lookIs13 } from '../shell/look.ts';
-import { twistStarts, type FingerVector, type Twist } from '../geo.ts';
+import { mountGround } from '../map-engine/production.ts';
 import { CH_BOUNDS, LAST_LOCATION_KEY } from './geo-core.ts';
 import { registerMap } from './app-bridge.ts';
 export { CH_BOUNDS, LAST_LOCATION_KEY };
@@ -35,18 +35,20 @@ export const map = new maplibregl.Map({
   style: {
     version: 8,
     sources: {},
-    layers: [{ id: 'bg', type: 'background', paint: { 'background-color': pageBg() } }],
+    layers: [],
   },
   center: SAVED_LOC || FALLBACK,
   zoom: SAVED_LOC ? SAVED_ZOOM : FALLBACK_ZOOM,
   minZoom: 6,
   maxZoom: 20,
-  maxBounds: MAP_BOUNDS,
   zoomLevelsToOverscale: undefined, // the tiles end at zoom 14: cutting them for 15 and on reads the whole tile again for each piece
   attributionControl: false,
-  dragRotate: look13,
-  pitchWithRotate: look13,
-  touchPitch: look13,
+  dragRotate: false,
+  dragPan: false,
+  touchPitch: false,
+  touchZoomRotate: false,
+  scrollZoom: false,
+  doubleClickZoom: false,
   maxPitch: 60,
   ...(look13 && { canvasContextAttributes: { antialias: smoothEdges() } }),
   bearingSnap: 0,
@@ -58,18 +60,8 @@ map.keyboard.disableRotation();
 registerMap(map);
 (window as unknown as { map?: maplibregl.Map }).map = map;
 
-type RotateHandler = { _startVector?: FingerVector; _isBelowThreshold?: (v: FingerVector) => boolean; _twist?: Twist };
-const rotateHandler = (map.touchZoomRotate as unknown as { _touchRotate?: RotateHandler })._touchRotate;
-if (rotateHandler && typeof rotateHandler._isBelowThreshold === 'function') {
-  rotateHandler._isBelowThreshold = function (this: RotateHandler, v: FingerVector) {
-    if (!this._startVector) return true;
-    if (!this._twist || this._twist.start !== this._startVector)
-      this._twist = { start: this._startVector, zoomed: false };
-    return !twistStarts(this._twist, v);
-  };
-}
-export const setTwoFingerTurn = (on: boolean) =>
-  on ? map.touchZoomRotate.enableRotation() : map.touchZoomRotate.disableRotation();
+export const { engine, setTwoFingerTurn, onTilted, onFailed, follow, letGo } = mountGround(map, currentTheme());
+(window as unknown as { mapEngine?: typeof engine }).mapEngine = engine;
 export function dropPadding() {
   const p = map.getPadding();
   if (!p.top && !p.bottom && !p.left && !p.right) return;

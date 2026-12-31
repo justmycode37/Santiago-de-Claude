@@ -8,6 +8,7 @@ import { hfFile } from '../../web/src/util.ts';
 import { bundleCommunity } from './community.mjs';
 import { bundleStations } from './stations.mjs';
 import { bundleTranslationKeys } from './translation-keys.mjs';
+import { vehicleTops } from './vehicle-tops.mjs';
 import { webValue } from './web-source.mjs';
 
 const android = fileURLToPath(new URL('../', import.meta.url));
@@ -56,11 +57,30 @@ for (const pattern of patterns) {
   for (const name of files) copy(path.join(data, name), name);
 }
 
+// The operators' own vehicles on the map: which run where, and of the iPhone's models only what is seen from above.
+const vehicles = path.join(assets, 'vehicles');
+fs.mkdirSync(vehicles);
+for (const name of ['vehicles.json', 'fleet.json']) {
+  fs.copyFileSync(path.join(data, 'vehicles3d', name), path.join(vehicles, name));
+}
+const vehicleModels = path.join(root, 'apps/ios/Santiago/Resources/Vehicles');
+for (const name of fs.globSync('*.svm', { cwd: vehicleModels })) {
+  fs.writeFileSync(path.join(vehicles, name), vehicleTops(fs.readFileSync(path.join(vehicleModels, name))));
+}
+
+// The survey of the railway tracks, and which of them each platform has (map/RailWays.kt): the iPhone's files.
+const rails = path.join(assets, 'rails');
+fs.mkdirSync(rails);
+for (const name of ['rails.bin', 'platform-tracks.bin']) {
+  fs.copyFileSync(path.join(root, 'apps/ios/Santiago/Resources/Data/Map', name), path.join(rails, name));
+}
+
 // OCR detector, recogniser and photo encoder. Verify the cached files even when building offline.
 await fetchModels();
 for (const model of models()) copy(cached(model), hfFile(model));
 
 const languages = webValue(root, 'apps/web/src/translate.ts', 'LANGS');
+fs.copyFileSync(path.join(root, 'shared/map-overlays.json'), path.join(assets, 'map-overlays.json'));
 fs.copyFileSync(path.join(root, 'shared/search-categories.json'), path.join(assets, 'categories.json'));
 fs.writeFileSync(path.join(assets, 'languages.json'), JSON.stringify(languages));
 const { missingImages } = bundleCommunity(root, assets);

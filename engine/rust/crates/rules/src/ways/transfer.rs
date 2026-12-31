@@ -3,54 +3,6 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
-pub struct End {
-    /// Local model for the adjacent ride, if any.
-    key: Option<String>,
-    platform: bool,
-    position: bool,
-    edge: bool,
-    /// A street point is available if this ride lies outside the chosen model.
-    outside: bool,
-}
-
-impl End {
-    fn model(&self) -> Option<&str> {
-        self.key.as_deref().filter(|key| !key.is_empty())
-    }
-
-    fn select(&self, key: &str) -> Option<&'static str> {
-        if self.model() != Some(key) {
-            return self.outside.then_some("outside");
-        }
-        // A station centre can locate a missing platform approximately,
-        // but must never pin someone to a spot along a known platform.
-        if self.platform {
-            Some(if self.edge && self.position { "spot" } else { "platform" })
-        } else {
-            self.position.then_some("position")
-        }
-    }
-}
-
-#[derive(Deserialize)]
-pub struct Transfer {
-    from: End,
-    to: End,
-}
-
-impl Transfer {
-    pub fn select(self) -> Option<Value> {
-        // When two stops have different graphs, use the one to board in.
-        // Different UICs may also share a graph (e.g. rail and tram).
-        let key = self.to.model().or_else(|| self.from.model())?;
-        let from = self.from.select(key)?;
-        let to = self.to.select(key)?;
-        Some(json!({ "key":key, "from":from, "to":to }))
-    }
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Path {
@@ -78,28 +30,6 @@ impl Path {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Street {
-    platform: bool,
-    gap_m: f64,
-    #[serde(default)]
-    to_place: bool,
-    /// Distance from the engine's endpoint to the current ride, when applicable.
-    offset_m: Option<f64>,
-    ride_gap_m: Option<f64>,
-}
-
-impl Street {
-    pub fn link(self) -> Value {
-        // Do not send someone back to an obsolete stop before continuing.
-        let ride = self.ride_gap_m.filter(|_| self.offset_m.is_some_and(|m| m > 5.));
-        let gap = ride.unwrap_or(self.gap_m);
-        // Even a very short final link can carry the destination's door.
-        json!({"exact":ride.is_some(), "join":!self.platform && (self.to_place || gap >= 2.)})
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Reroute {
     now_s: f64,
     departure_s: Option<f64>,
@@ -113,6 +43,17 @@ pub struct Reroute {
 }
 
 impl Reroute {
+    pub(crate) fn live(now_ms: f64, departure_ms: Option<f64>, change: bool, final_walk: bool, margin_s: f64) -> Value {
+        Self {
+            now_s: now_ms / 1000.,
+            departure_s: departure_ms.map(|t| t / 1000.),
+            change,
+            final_walk,
+            margin_s,
+            inside_s: 0.,
+        }
+        .request()
+    }
     pub fn request(self) -> Value {
         // Only changes reserve the traveller's extra time. An absent limit
         // and zero (take the quickest way even if late) are different requests.

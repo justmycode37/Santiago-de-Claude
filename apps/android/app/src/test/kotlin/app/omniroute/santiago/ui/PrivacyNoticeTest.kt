@@ -1,6 +1,7 @@
 package app.omniroute.santiago.ui
 
 import app.omniroute.santiago.i18n.NativeOfflineDictionary
+import app.omniroute.santiago.i18n.TranslateRules
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,6 +35,23 @@ class PrivacyNoticeTest {
         val rows = NativeOfflineDictionary.rows
         for (row in rows) {
             assertFalse("Swiss German must use ss: ${row.de}", 'ß' in row.de)
+        }
+    }
+
+    @Test
+    fun theAreaRoundYouReadsAsInEachLanguage() {
+        val swisstopo = PrivacyNotice.others.single { it.km != null }
+        val row = NativeOfflineDictionary.rows.single { it.english == swisstopo.description }
+        for ((language, area) in
+            mapOf(
+                "en" to "up to about 2.5 km around you",
+                "de" to "bis etwa 2,5 km um Sie herum",
+                "fr" to "jusqu’à environ 2,5 km autour de vous",
+                "it" to "fino a circa 2,5 km intorno a te",
+            )) {
+            val text = if (language == "en") row.english else row.forLanguage(language)!!
+            val read = TranslateRules.formatTemplate(text, { it }, kilometres(swisstopo.km!!, language))
+            assertTrue("$language: $read", area in read && '{' !in read)
         }
     }
 }

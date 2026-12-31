@@ -423,18 +423,8 @@
             }
             if n[0] != "" { await show(app, n[0]) }
             // (how often the flat map is drawn for it: `-- -santiago.goesOn 0.17`, points, for another measure)
-            let host = app.map.hostView(), asked = UserDefaults.standard.double(forKey: "santiago.goesOn")
-            if asked > 0 {
-                MapHost.goesOn = asked
-                label(host)
-                Task { @MainActor in
-                    while !Task.isCancelled {
-                        let was = host.flowing?.frames ?? 0
-                        try? await Task.sleep(for: .seconds(4))
-                        note.text = "every \(asked) points: \(Double((host.flowing?.frames ?? 0) - was) / 4) draws a second"
-                    }
-                }
-            }
+            let asked = UserDefaults.standard.double(forKey: "santiago.goesOn")
+            if asked > 0 { MapHost.goesOn = asked }
             let began = Date()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
@@ -685,7 +675,6 @@
             let host = app.map.hostView()
             let c = camera(at)
             if host.world == nil { host.world = WorldMap(host, device: MTLCreateSystemDefaultDevice()) }
-            host.debugTilt(c.pitch, at: c.zoom)
             app.map.setCamera(center: c.center, zoom: c.zoom, heading: c.heading, pitch: 0, duration: 0)
             try? await Task.sleep(for: .seconds(1.5))
             app.map.setCamera(pitch: c.pitch, duration: 0.8)
@@ -759,7 +748,7 @@
     /// Cabins that are always at the same place, for pictures of what hangs on the ropes. They go by a straight line from station to station, as some do in the timetable.
     private final class CabinFleet: VehicleSource {
         let vehicles: [MapVehicle], layout = VehicleLayout()
-        let isStale = false, openVehicle: String? = nil, showsAtAnyZoom = false
+        let openVehicle: String? = nil, showsAtAnyZoom = false
         private var followed: MapVehicle?, began = Date()
         var focusedVehicle: String? { followed?.id }
 
@@ -823,7 +812,7 @@
     /// One vehicle on a real way that climbs, for `world-climb`.
     private final class ClimbingRide: VehicleSource {
         let vehicles: [MapVehicle], layout = VehicleLayout(), start: CLLocationCoordinate2D
-        let isStale = false, openVehicle: String? = nil, showsAtAnyZoom = true
+        let openVehicle: String? = nil, showsAtAnyZoom = true
         var focusedVehicle: String? { vehicles[0].id }
         private let began = Date(), over: Double, last: Double
         private static let zero = 1000.0
@@ -894,7 +883,7 @@
     /// A bus that stands on a slip road, for `world-bus`.
     private final class SlipRide: VehicleSource {
         let vehicles: [MapVehicle], layout = VehicleLayout()
-        let isStale = false, openVehicle: String? = nil, showsAtAnyZoom = true
+        let openVehicle: String? = nil, showsAtAnyZoom = true
         var focusedVehicle: String? { nil }
         private let now: Double
 

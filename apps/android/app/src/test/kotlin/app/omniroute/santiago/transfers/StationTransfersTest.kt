@@ -18,7 +18,10 @@ import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationFixture
 import app.omniroute.santiago.stations.StationPoint
+import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.stations.StationScript
+import app.omniroute.santiago.stations.StationViewState
+import app.omniroute.santiago.stations.open
 import java.io.IOException
 import java.time.Instant
 import kante.v1.*
@@ -31,7 +34,7 @@ import org.junit.Test
 class StationTransfersTest {
     @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
 
-    private val model = Station3D.parseModel(StationScript.parse(StationFixture.SCRIPT))
+    private val model = StationScript.model(StationFixture.SCRIPT)
     private val plain = PlanOptions.getDefaultInstance()
     private val stepFree = PlanOptions.newBuilder().setStairs(Stairs.STAIRS_NEVER).setTransferMarginS(60).build()
     private val rail = "0000001"
@@ -109,6 +112,131 @@ class StationTransfersTest {
         assertEquals(point(7), start())
     }
 
+    /** The 3D view and the timed walk of a journey go to the same spot. */
+    @Test
+    fun the3dWalkEndsWhereTheTimedWalkDoes() = runBlocking {
+        fun start(e: StationRouter.Route) =
+            e.points.first().let { p -> model.toLatLng(p.xy).let { coord(it.first, it.second) } }
+        val quay = quay("3").toBuilder().setPos(point(15))
+        suspend fun starts(): Pair<Coord, Coord> {
+            val from = quay.build()
+            val a = StationViewState.endpoint(model, from.stationPoint()!!, withUic = true)
+            val b = StationViewState.endpoint(model, quay("1").stationPoint()!!, withUic = true)
+            val walk = stations.refine(change(a = from), plain).getLegs(1).walk
+            return start(model.rules.route(a, b, StationRouter.Prefs(day = "2026-12-16"))!!) to
+                decodePath(walk.geometry).first()
+        }
+        // Only the platform's name is certain: the train can stand anywhere at it.
+        for (precision in
+            listOf(
+                QuayPrecision.QUAY_PRECISION_EDGE_AT_STATION,
+                QuayPrecision.QUAY_PRECISION_STATION,
+                QuayPrecision.QUAY_PRECISION_UNSPECIFIED,
+            )) {
+            quay.setPrecision(precision)
+            assertEquals(StationPoint.Platform("3", rail), quay.build().stationPoint())
+            val (view, timed) = starts()
+            assertTrue(view.withinMetres(timed, .2) && view.withinMetres(point(7), .2))
+        }
+        quay.setPrecision(QuayPrecision.QUAY_PRECISION_EDGE)
+        val (view, timed) = starts()
+        assertTrue(view.withinMetres(timed, .2) && view.withinMetres(point(15), .2))
+        // Somebody who picks a sector does not mean that spot any more.
+        val stop = quay.build().stationPoint() as StationPoint.Platform
+        assertTrue(stop.spot != null && stop.inSector("B").spot == null)
+    }
+
+    /** Platform 3 is not in this model, and lies 15 m from the last way that is. */
+    @Test
+    fun aPlatformMissingFromTheModelIsReachedByStreet() = runBlocking {
+        val without = model.copy(stops = model.stops.filter { it.ref != "3" }).open()
+        fun at(x: Double) =
+            without.toLatLng(app.omniroute.santiago.stations.XY(x, -14.0)).let { coord(it.first, it.second) }
+        fun platform(x: Double, precision: QuayPrecision = QuayPrecision.QUAY_PRECISION_EDGE) =
+            quay("3").toBuilder().setPos(at(x)).setPrecision(precision).setLevel(0f).build()
+        val asked = mutableListOf<WalkRequest>()
+        fun street(q: WalkRequest, level: Float): Walk {
+            asked += q
+            val (from, to) = listOf(q.from, q.to).map { if (it.hasQuay()) platform(-55.0).end().build() else it.end() }
+            return Walk.newBuilder()
+                .setFrom(from)
+                .setTo(to)
+                .setGeometry(encodePath(listOf(from.pos, to.pos)))
+                .addAllLevels(List(2) { Floor.newBuilder().setLevel(level).build() })
+                .setNetwork(Range.newBuilder().setTo(1))
+                .setDistanceM(15)
+                .setDurationS(12)
+                .setStepFree(true)
+                .addSteps(
+                    WalkStep.newBuilder()
+                        .setKind(WalkStepKind.WALK_STEP_KIND_DEPART)
+                        .setText("Follow the platform")
+                        .setTo(1)
+                        .setDistM(15)
+                        .setDurS(12),
+                )
+                .addSteps(WalkStep.newBuilder().setKind(WalkStepKind.WALK_STEP_KIND_ARRIVE).setFrom(1).setTo(1))
+                .build()
+        }
+        suspend fun walk(j: Journey, live: Boolean = false, level: Float = 0f) =
+            StationTransfers(keys, StreetRequests(live) { street(it, level) }) { without }
+                .refine(j, plain)
+                .getLegs(1)
+                .walk
+
+        val far = change(a = platform(-55.0))
+        val from = walk(far)
+        val line = decodePath(from.geometry)
+        assertEquals(listOf(at(-55.0), at(-40.0)), line.take(2))
+        assertEquals(point(10), line.last())
+        assertEquals("Follow the platform", from.getSteps(0).text)
+        assertEquals(1, from.stepsList.count { it.kind == WalkStepKind.WALK_STEP_KIND_ARRIVE })
+        assertEquals(from.levelsCount, line.size)
+        val query = asked.single()
+        assertEquals("$rail-3" to at(-40.0), query.from.quay to query.to.pos)
+        assertTrue(query.to.exact)
+
+        val to = walk(change(a = quay("1"), b = platform(-55.0)))
+        assertEquals(listOf(at(-40.0), at(-55.0)), decodePath(to.geometry).takeLast(2))
+        assertEquals(line.lastIndex, to.stepsList.last().to)
+        assertEquals(from.durationS.toDouble(), to.durationS.toDouble(), 3.0)
+
+        // Right beside a way nothing has to be asked.
+        asked.clear()
+        val near = walk(change(a = platform(-41.0)))
+        assertTrue(asked.isEmpty() && near.durationS < from.durationS && near.durationS > 12)
+
+        // The engine's walk stands where the way there is not proven.
+        val old = far.getLegs(1).walk
+        assertEquals("another floor", old, walk(far, level = -1f))
+        assertEquals("not asked for on the way", old, walk(far, live = true))
+        val offline = StationTransfers(keys, StreetRequests(false) { throw IOException() }) { without }
+        assertEquals(old, offline.refine(far, plain).getLegs(1).walk)
+        val vague = change(a = platform(-55.0, QuayPrecision.QUAY_PRECISION_EDGE_AT_STATION))
+        assertEquals("only its name is known", vague.getLegs(1).walk, walk(vague))
+    }
+
+    private fun PlaceRef.end() = WalkPoint.newBuilder().setPos(pos).build()
+
+    /** The survey counts Löwenstrasse's platforms at Zürich HB as floor −5. The signs and the engine say −4. */
+    @Test
+    fun aMeasuredWalkHasTheFloorsOfTheSigns() {
+        val folder = java.io.File("../../../data/stations3d")
+        val zurich =
+            StationScript.model(
+                java.io.File(folder, "zurich.js").readText(),
+                "zurich",
+                java.io.File(folder, "zurich.solid.js").readText(),
+            )
+        fun platform(ref: String) = StationRouter.Endpoint.Stop(StationRouter.StopRef("8503000", ref))
+        val route = zurich.rules.route(platform("31"), platform("7"), StationRouter.Prefs(day = "2026-12-16"))!!
+        assertEquals(-5.0, route.points.first().level, 0.0)
+        val walk = stationWalk(zurich, route)!!
+        assertEquals(-4f to 0f, walk.getLevels(0).level to walk.levelsList.last().level)
+        assertEquals(-4f, walk.stepsList.first { it.level != it.toLevel }.level)
+        assertEquals(-4f, walk.levelsList.minOf { it.level })
+    }
+
     @Test
     fun aStayAtTheStationLeavesLessTimeForTheWalk() = runBlocking {
         val original = change(gap = 300)
@@ -161,7 +289,7 @@ class StationTransfersTest {
     /** docs/journeys.md, "Tight or missed": the measured walk takes 50 s. */
     @Test
     fun someSecondsTooShortOnlyByTheMeasuredWalkIsTight() = runBlocking {
-        fun Journey.change() = transfers(parts()).single()
+        fun Journey.change() = transfers().single()
         fun Journey.kinds() = alertsList.map { it.kind }
         fun said(stands: Boolean) = change(gap = 40, seconds = 35, stands = stands)
         val tight = stations.refine(said(stands = true), plain)
@@ -192,7 +320,7 @@ class StationTransfersTest {
         assertEquals(line.first(), line[1]) // same XY, distinct floors
         assertEquals(-1f, w.getLevels(1).level)
         assertEquals(-.5f, w.getLevels(5).level)
-        assertEquals(40, transfers(result.parts()).single().spare)
+        assertEquals(40, result.transfers().single().spare)
         assertEquals(-20, w.slackS)
         assertFalse(result.missed)
         assertEquals(AlertKind.ALERT_KIND_TIGHT_CHANGE, result.alertsList.single().kind)
@@ -215,15 +343,16 @@ class StationTransfersTest {
     @Test
     fun aClosedStopKeepsTheEnginePathWithTheStationNotice() = runBlocking {
         val closed =
-            model.copy(
-                stops =
-                    model.stops.map {
-                        if (it.ref == "3")
-                            it.copy(closed = Station3D.Closure(until = "2028-01-01", note = "Platform 3 is closed"))
-                        else it
-                    },
-                graph = model.graph.copy(),
-            )
+            model
+                .copy(
+                    stops =
+                        model.stops.map {
+                            if (it.ref == "3")
+                                it.copy(closed = Station3D.Closure(until = "2028-01-01", note = "Platform 3 is closed"))
+                            else it
+                        },
+                )
+                .open()
         val original = change()
         val result = StationTransfers(keys) { closed }.refine(original, plain)
         assertEquals(original.legsList, result.legsList)
@@ -265,7 +394,7 @@ class StationTransfersTest {
         val input = offer(missed, other).toBuilder().setChoice(choice).setEarlier("back").setLater("next").build()
         val rows = stations.refine(input, stepFree)
         assertTrue(rows.getJourneys(0).missed)
-        assertEquals(-27, transfers(rows.getJourneys(0).parts()).single().spare)
+        assertEquals(-27, rows.getJourneys(0).transfers().single().spare)
         assertEquals(other, preferredJourney(rows))
         assertEquals("back" to "next", rows.earlier to rows.later)
     }
@@ -327,6 +456,37 @@ class StationTransfersTest {
     }
 
     @Test
+    fun aMoveToThePlatformOfTheOtherRideLeavesNothingToWalk() = runBlocking {
+        val asked = mutableListOf<WalkRequest>()
+        val transfers =
+            StationTransfers(emptyMap(), StreetRequests(liveOnly = true) { asked.add(it).let { error("offline") } }) {
+                null
+            }
+        fun edge(label: String) =
+            quay(label, "9999999").toBuilder().setPrecision(QuayPrecision.QUAY_PRECISION_EDGE).build()
+        val first = change(edge("3"), edge("1"))
+        val met = first.toBuilder().setLegs(0, arrival(edge("1"))).build()
+        val result = transfers.refine(met, plain)
+        val w = result.getLegs(1).walk
+        assertEquals(listOf(0, 0, 0), listOf(w.durationS, w.distanceM, w.stepsCount))
+        assertFalse(w.directionsUnavailable)
+        assertEquals(edge("1"), w.from.quay)
+        assertTrue(result.alertsList.isEmpty())
+        assertEquals(300, result.transfers().single().spare)
+        assertSame(result, transfers.refine(result, plain))
+        assertTrue("nothing is routed for it", asked.isEmpty())
+        // Two platforms known by their station's place alone are not one.
+        val coarse = quay("2", "9999999").toBuilder().setPrecision(QuayPrecision.QUAY_PRECISION_STATION).build()
+        val apart = first.toBuilder().setLegs(0, arrival(coarse)).build()
+        assertTrue(transfers.refine(apart, plain).getLegs(1).walk.directionsUnavailable)
+        // Where the engine had no walk, none is put in.
+        val planned = departure(edge("1")).ride
+        val moved = planned.toBuilder().setFrom(planned.from.toBuilder().setPlannedLabel("3"))
+        val direct = trip("no-walk", arrival(edge("1")), Leg.newBuilder().setRide(moved).build())
+        assertSame(direct, transfers.refine(direct, plain))
+    }
+
+    @Test
     fun liveMoveOffTheGraphCannotRetainOldDirections() = runBlocking {
         val first = stations.refine(change(), plain)
         val shifted = first.toBuilder().setLegs(2, departure(quay("X", "9999999"))).build()
@@ -337,7 +497,7 @@ class StationTransfersTest {
         assertFalse(path.stepFree || path.hasSlackS() || path.hasOfficialMinS() || path.hasNetwork())
         assertEquals(0, path.levelsCount)
         assertEquals(PLATFORM_CHANGED, result.alertsList.single().text)
-        assertTrue(transfers(result.parts()).single().missingPath)
+        assertTrue(result.transfers().single().missingPath)
         assertSame(result, stations.refine(result, plain))
         val restored = stations.refine(result.toBuilder().setLegs(2, departure(quay("1"))).build(), plain)
         assertEquals(
@@ -379,7 +539,7 @@ class StationTransfersTest {
     fun unnumberedBayNeedsAnUnambiguousTimetablePointOnTheRightFloor() = runBlocking {
         val measured = model.stops.single { it.ref == "A" }.let { it.copy(ref = "", at = it.xy) }
         val stops = model.stops.filterNot { it.ref == "A" } + measured
-        val unnumbered = model.copy(stops = stops, graph = model.graph.copy())
+        val unnumbered = model.copy(stops = stops).open()
         val router = StationTransfers(keys) { unnumbered }
         val bay =
             quay("", bus)
@@ -389,9 +549,10 @@ class StationTransfersTest {
                 .setPrecision(QuayPrecision.QUAY_PRECISION_EDGE)
                 .build()
         assertTrue(unnumbered.hasEndpoint(bay))
-        assertEquals(0.0, (bay.stationPoint() as StationPoint.Coordinate).level)
+        assertEquals(0.0, (bay.stationPoint() as StationPoint.Coordinate).number)
         val noFloor = bay.toBuilder().clearLevel().build().stationPoint() as StationPoint.Coordinate
-        assertNull(noFloor.level)
+        assertNull(noFloor.number)
+        assertEquals(bus, noFloor.uic)
         assertEquals(bay.stationName, noFloor.label)
         assertNull(bay.toBuilder().setPrecision(QuayPrecision.QUAY_PRECISION_STATION).build().stationPoint())
         val input = change(b = bay)
@@ -411,7 +572,7 @@ class StationTransfersTest {
             val old = change(b = unknown.build())
             assertSame(old, router.refine(old, plain))
         }
-        val ambiguous = unnumbered.copy(stops = stops + measured.copy(node = 0))
+        val ambiguous = unnumbered.copy(stops = stops + measured.copy(node = 0)).open()
         assertFalse(ambiguous.hasEndpoint(bay))
         assertSame(input, StationTransfers(keys) { ambiguous }.refine(input, plain))
         val relocation = result.toBuilder().setLegs(2, departure(bay.toBuilder().setPos(point(0)).build())).build()
@@ -683,9 +844,9 @@ class StationTransfersTest {
             listOf<suspend (String) -> Station3D.Model?>(
                 { null },
                 { throw IOException() },
-                { model.copy(levels = emptyList()) },
-                { model.copy(levels = model.levels.filterNot { it.id < 0.0 }) },
-                { model.copy(key = "other") },
+                { model.copy(levels = emptyList()).open() },
+                { model.copy(levels = model.levels.filterNot { it.id < 0.0 }).open() },
+                { model.copy(key = "other").open() },
             )) assertSame(original, StationTransfers(keys, load = loader).refine(original, plain))
         assertThrows(CancellationException::class.java) {
             runBlocking { StationTransfers(keys) { throw CancellationException() }.refine(original, plain) }

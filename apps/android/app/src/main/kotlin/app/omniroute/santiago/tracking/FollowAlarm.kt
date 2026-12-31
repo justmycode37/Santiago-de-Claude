@@ -173,10 +173,10 @@ class FollowAlarm : BroadcastReceiver() {
             return true
         }
 
-        /** "Get off now" came too early: its notification goes, and it may come once more. */
-        fun again(app: Context, key: String, leg: Int) {
+        /** An alert came too early, or for another vehicle: its notification goes, and it may come once more. */
+        fun again(app: Context, key: String, leg: Int, base: Int = TimetableAlerts.NOW_ID) {
             val old = book(app).takeIf { it.session == key } ?: return
-            val next = old.again(TimetableAlerts.NOW_ID + leg)
+            val next = old.again(base + leg)
             if (next === old) return
             if (next.showing != old.showing) FollowNotifications.cancelGetOff(app)
             save(app, next)

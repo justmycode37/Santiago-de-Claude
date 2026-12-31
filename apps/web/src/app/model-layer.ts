@@ -18,9 +18,8 @@ import {
   type Program,
 } from './buildings.ts';
 import { LAYER as BRIDGES, bridgesGiveWay } from './bridge-layer.ts';
-import { LAYER as XRAY_LAYER } from './xray.ts';
+
 import { groundAt, view3D } from './vehicle-3d.ts';
-import { MeetingLayout } from './vehicle-meet.ts';
 import { level } from './map13-pace.ts';
 import { Fleet, type FleetCar, type FleetTable } from './fleet.ts';
 import {
@@ -34,7 +33,7 @@ import {
   type VehicleCar,
   type VehicleIndex,
 } from './model-format.ts';
-import { Rooms, Tunnels, coachesOf, drawnWidth, round, type Coach, type Traffic } from './traffic.ts';
+import { Tunnels, coachesOf, type Coach, type Traffic } from './traffic.ts';
 import type { Deck, ModelAnswer, ModelAsk } from './models-worker.ts';
 import * as GL from './model-shaders.ts';
 import { Reach, mixture } from './model-levels.ts';
@@ -669,49 +668,21 @@ function prepareVehicles(g: WebGL2RenderingContext, main: ArrayLike<number>, now
   g.bindBuffer(g.ARRAY_BUFFER, S.instances);
   g.bufferData(g.ARRAY_BUFFER, new Uint8Array(room, 0, used * STRIDE), g.STREAM_DRAW);
 }
-/** What joins a car that has its own shape to the next: into both of them, so that nothing opens in a bend. (Boxes go on into the next by themselves.) */
+/** What joins a car that has its own shape to the next, where the shared fleet has it. (Boxes go on into the next by themselves.) */
 function* joints(all: Coach[], seen: { c: Coach; near: number }[]): Generator<{ c: Coach; share: number }> {
   const near = new Set(seen.filter((x) => x.near > SHAPED && x.c.shut < 1).map((x) => x.c));
   for (let i = 0; i + 1 < all.length; i++) {
     const a = all[i],
-      b = all[i + 1];
-    if (!(a.link > 0) || !near.has(a) || a.car < 0 || b.car < 0) continue;
-    const p = joinOf(a),
-      q = joinOf(b);
-    if (!p || !q) continue;
-    const low = Math.max(p[1], q[1]),
-      high = Math.min(p[2], q[2]),
-      wide = Math.min(p[0], q[0]),
-      dx = b.ax - a.bx,
-      dy = b.ay - a.by,
-      dz = b.az - a.bz,
-      l = Math.hypot(dx, dy, dz);
-    if (!(wide > 0) || high <= low || l > 4 || l < 0.05) continue;
-    const [ux, uy, uz] = [(dx / l) * 0.3, (dy / l) * 0.3, (dz / l) * 0.3];
+      b = all[i + 1],
+      j = a.joint;
+    if (!j || !near.has(a) || !S.cars[a.car]?.head || !S.cars[b.car]?.head) continue;
+    const [[ax, ay, az], [bx, by, bz]] = [j.rear, j.front],
+      ends = { ax: a.bx + ax, ay: a.by + ay, az: a.bz + az, bx: b.ax + bx, by: b.ay + by, bz: b.az + bz };
     yield {
       share: a.there * (1 - a.shut),
-      c: {
-        ...a,
-        ax: a.bx - ux,
-        ay: a.by - uy,
-        az: a.bz - uz + low,
-        bx: b.ax + ux,
-        by: b.ay + uy,
-        bz: b.az + uz + low,
-        width: wide,
-        height: high - low,
-        flags: GL.JOINT,
-        link: 0,
-        car: -1,
-      },
+      c: { ...a, ...ends, width: j.width, height: j.height, flags: GL.JOINT, link: 0, car: -1 },
     };
   }
-}
-/** How wide what joins a coach to the next one is, and from which height to which; as much wider and higher as the coach is drawn. */
-function joinOf(c: Coach): [number, number, number] | null {
-  const h = S.cars[c.car]?.head,
-    up = h ? c.height / h.height : 1;
-  return !h ? null : [(h.join[0] * c.width) / h.width, h.join[1] * up, h.join[2] * up];
 }
 function drawVehicles(g: WebGL2RenderingContext) {
   const l = F.lens;
@@ -1101,21 +1072,21 @@ const layers: maplibregl.CustomLayerInterface[] = [
 ];
 /** How much of their height vehicles have at this tilt. */
 export const riseAt = (pitch: number) => ramp(pitch, 3, 16);
-export { drawnLand, MeetingLayout, Rooms, Tunnels, coachesOf, drawnWidth, round };
+export { drawnLand, Tunnels, coachesOf };
 /** Whether the vehicles are this layer's to draw. */
 export const canDraw = () => !S.broken && !!S.box && !!map.getLayer(VEHICLES);
 /** Names that lie on the ground (map-style.ts), the lowest ones: vehicles drive over them. */
 const GROUND_NAMES = ['tunnel-portals', 'contour_line_pt', 'spot_elevation', 'transportation_label'];
-/** The landmarks come before the bridges and houses (which move by themselves: buildings.ts, bridge-layer.ts), the vehicles after all that is solid, and after the lines seen through houses. */
+/** The landmarks come before the bridges and houses (which move by themselves: buildings.ts, bridge-layer.ts), the vehicles after all that is solid, and after a station's levels (levels/pit.ts asks for the same, or each would move its own on every picture). */
 function addLayers() {
   try {
-    if (!map.getSource('route')) return;
+    if (!map.style?._loaded) return;
     const order = map.getLayersOrder(),
       solid = order.find((id) => id === BRIDGES || id === HOUSES) ?? overDraped();
     if (!map.getLayer(LANDMARKS)) map.addLayer(layers[0], solid);
     else if (solid && order.indexOf(LANDMARKS) > order.indexOf(solid)) map.moveLayer(LANDMARKS, solid);
-    // (`next`: what is above the houses, the lines seen through them and the names on the ground)
-    const last = Math.max(...[XRAY_LAYER, HOUSES, BRIDGES, ...GROUND_NAMES].map((id) => order.indexOf(id))),
+    // (`next`: what is above the houses, the levels and the names on the ground)
+    const last = Math.max(...[HOUSES, BRIDGES, 'levels', ...GROUND_NAMES].map((id) => order.indexOf(id))),
       next = last < 0 ? overDraped() : order.slice(last + 1).find((id) => id !== VEHICLES);
     if (!map.getLayer(VEHICLES)) map.addLayer(layers[1], next);
     else if (order.indexOf(VEHICLES) < last || (next && order.indexOf(VEHICLES) > order.indexOf(next)))

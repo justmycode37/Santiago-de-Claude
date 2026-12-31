@@ -1,9 +1,11 @@
 //! The indoor envelope of a station. Everything here is in local metres except the level ids.
 //! View selection and the active route are inputs to a single build, never part of a station cache.
+pub(crate) mod levels;
 mod openings;
 mod surfaces;
 #[cfg(test)]
 mod tests;
+pub(crate) mod viewer;
 
 use openings::{openings, Crossings};
 use serde::{Deserialize, Serialize};
@@ -21,39 +23,34 @@ const SLAB: f64 = 0.4;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) enum Question {
-    Plan(Plan),
+    /// The walls of every floor of an open station with their doorways, for a map of its levels.
+    Walls(viewer::Handle),
     Polygon(Vec<Line>),
 }
 
 impl Question {
     pub(super) fn answer(self) -> Value {
         match self {
-            Self::Plan(p) => serde_json::to_value(p.build()),
+            Self::Walls(station) => serde_json::to_value(station.walls()),
             Self::Polygon(rings) => serde_json::to_value(Face::new(&rings, &[], true)),
         }
         .expect("finite station geometry")
     }
 }
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
-pub(super) struct Plan {
+#[derive(Default)]
+struct Plan {
     levels: Vec<Level>,
     nodes: Vec<Node>,
     links: Vec<[usize; 2]>, // measured only
     route: Vec<Node>,
     connectors: Vec<Connector>,
     lifts: Vec<[f64; 4]>, // x,y,lowest z,highest z
-    /// A level map uses its own scale, materials and floor heights. It needs the same
-    /// passages as first person without calculating the 3D ceiling and stair meshes.
-    #[serde(rename = "wallsOnly")]
-    walls_only: bool,
     detail: bool,
     overview: bool,
 }
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
+#[derive(Default)]
 struct Level {
     id: f64,
     z: f64,
@@ -68,37 +65,28 @@ struct Level {
     fills: Vec<Line>,
 }
 
-#[derive(Deserialize)]
 struct Slab {
     rings: Vec<Line>,
     z: f64,
-    #[serde(default)]
     hidden: bool,
 }
-#[derive(Deserialize)]
 struct Room {
     i: usize,
     ring: Line,
 }
-#[derive(Deserialize)]
 struct Pin {
     i: usize,
     at: Point,
 }
-#[derive(Deserialize)]
 struct Connector {
     pts: Vec<[f64; 3]>,
     width: f64,
-    #[serde(default)]
     ramp: bool,
-    #[serde(default)]
     hidden: bool,
 }
 
-#[derive(Serialize, Default)]
+#[derive(Default)]
 struct Storey {
-    id: f64,
-    over: Option<f64>,
     height: f64,
     thickness: f64,
     walls: Vec<Segment>,
@@ -110,12 +98,10 @@ struct Storey {
     fills: Vec<Face>,
 }
 
-#[derive(Serialize)]
 struct Shop {
     i: usize,
     lines: Vec<Segment>,
 }
-#[derive(Serialize)]
 struct Front {
     i: usize,
     line: Segment,
@@ -147,6 +133,11 @@ fn inside([x, y]: Point, ring: &[Point]) -> bool {
     edges(ring).fold(false, |odd, [[ax, ay], [bx, by]]| {
         odd ^ ((ay > y) != (by > y) && x < ax + (y - ay) * (bx - ax) / (by - ay))
     })
+}
+/// Whether two segments cross. Ones that only touch do not.
+fn crossing([p, q]: Segment, [a, b]: Segment) -> bool {
+    let (u, v) = (sub(q, p), sub(b, a));
+    cross(u, sub(a, p)) * cross(u, sub(b, p)) < 0. && cross(v, sub(p, a)) * cross(v, sub(q, a)) < 0.
 }
 fn bounds(r: &[Point]) -> [f64; 4] {
     r.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |[l, b, r, t], &[x, y]| {
@@ -251,10 +242,7 @@ fn through(route: &[Node], level: f64, ring: &[Point]) -> bool {
             continue;
         }
         let q = [x, y];
-        if edges(ring).any(|[a, b]| {
-            cross(sub(q, p), sub(a, p)) * cross(sub(q, p), sub(b, p)) < 0.
-                && cross(sub(b, a), sub(p, a)) * cross(sub(b, a), sub(q, a)) < 0.
-        }) {
+        if edges(ring).any(|ab| crossing([p, q], ab)) {
             return true;
         }
     }
@@ -301,21 +289,22 @@ fn fronts(pins: &[Pin], walls: &[Segment], rooms: &[&Room]) -> Vec<Front> {
 }
 
 impl Plan {
-    fn build(mut self) -> Vec<Storey> {
-        self.levels.sort_by(|a, b| a.id.total_cmp(&b.id));
-        self.levels.iter().filter(|lv| !lv.hidden).map(|lv| self.storey(lv)).collect()
-    }
-
-    fn storey(&self, lv: &Level) -> Storey {
+    /// The floor over a floor and the height between them.
+    fn room<'a>(&'a self, lv: &Level) -> (Option<&'a Level>, f64) {
         let over = lv.above(&self.levels);
         let gap = over.map_or(ROOM_MAX, |up| up.z - lv.z - up.thickness() - 0.05);
-        let height = if gap > 0.5 { gap.min(ROOM_MAX) } else { 2.4 };
+        (over, if gap > 0.5 { gap.min(ROOM_MAX) } else { 2.4 })
+    }
+    fn walls(&self) -> Vec<(f64, Vec<Segment>)> {
+        let of = |lv: &Level| (lv.id, lv.walls(&Crossings::of(self, lv, self.room(lv).1)));
+        self.levels.iter().map(of).collect()
+    }
+
+    /// The levels must lie in order, the lowest first.
+    fn storey(&self, lv: &Level) -> Storey {
+        let (over, height) = self.room(lv);
         let thickness = lv.thickness();
-        let mut out = Storey { id: lv.id, over: over.map(|l| l.id), height, thickness, ..Storey::default() };
-        if self.walls_only {
-            out.walls = lv.walls(&Crossings::of(self, lv, height));
-            return out;
-        }
+        let mut out = Storey { height, thickness, ..Storey::default() };
         if self.overview {
             out.overview = lv.shown().map(|s| Face::new(&s.rings, &[], true)).collect();
         }

@@ -15,8 +15,8 @@ nonisolated struct IndoorEstimate: Sendable {
     var confident: Bool
 }
 
-/// The sensor queue owns one Rust filter. Only the initial open sends the graph.
-/// All subsequent measurements and positions are in station-local metres and seconds.
+/// The sensor queue owns one Rust filter. It has the station from the rules.
+/// All measurements and positions are in station-local metres and seconds.
 nonisolated final class IndoorFilter {
     struct Options: Encodable {
         var particles: Int?
@@ -35,47 +35,11 @@ nonisolated final class IndoorFilter {
         (a - b + 540).truncatingRemainder(dividingBy: 360) - 180
     }
 
-    private struct Graph: Encodable {
-        let graph: IndoorModel
-        private enum Keys: CodingKey { case levels, nodes, edges }
-
-        func encode(to encoder: Encoder) throws {
-            var out = encoder.container(keyedBy: Keys.self)
-            try out.encode(graph.levels.map { [$0.id, $0.h, $0.sh] }, forKey: .levels)
-            var nodes = out.nestedUnkeyedContainer(forKey: .nodes)
-            for i in graph.x.indices {
-                var row = nodes.nestedUnkeyedContainer()
-                try row.encode(graph.x[i])
-                try row.encode(graph.y[i])
-                try row.encode(graph.z[i])
-                try row.encode(graph.li[i])
-            }
-            var edges = out.nestedUnkeyedContainer(forKey: .edges)
-            for i in graph.ea.indices {
-                var row = edges.nestedUnkeyedContainer()
-                try row.encode(graph.ea[i])
-                try row.encode(graph.eb[i])
-                try row.encode(graph.ek[i].rawValue)
-                try row.encode(graph.oneway[i])
-                try row.encode(graph.indoor[i])
-                try row.encode(graph.elen[i])
-                try row.encode(graph.ebear[i])
-            }
-        }
-    }
-    private struct Open: Encodable { let model: Graph, options: Options }
-    private struct Place: Encodable {
-        let place: IndoorModel.Place
-        func encode(to encoder: Encoder) throws {
-            var row = encoder.unkeyedContainer()
-            try row.encode(place.e)
-            try row.encode(place.s)
-        }
-    }
+    private struct Open: Encodable { let station: UInt64, day: String, options: Options }
     private struct Event: Encodable {
         var id: UInt32 = 0
         var kind: String
-        var t: Double?, x: Double?, y: Double?, li: Int?, levels: [Int]?, r: Double?, places: [Place]?
+        var t: Double?, x: Double?, y: Double?, level: Double?, along: Bool?, r: Double?
         var length: Double?, heading: Double?, headingSigma: Double?, hPa: Double?, acc: Double?
         var candidates: [Candidate]?, strength: Double?, dt: Double?
     }
@@ -122,13 +86,13 @@ nonisolated final class IndoorFilter {
     }
 
     private func open() {
-        guard !closed, session == nil, !model.levels.isEmpty, !model.ea.isEmpty else { return }
+        guard !closed, session == nil, let station = model.station else { return }
         // A failed event may have left a live native handle. Release it before opening a new one.
         if let pendingClose {
             guard Rules.ask(.indoor, ["close": pendingClose], as: Bool.self) != nil else { return }
             self.pendingClose = nil
         }
-        let request = Open(model: Graph(graph: model), options: options)
+        let request = Open(station: station, day: model.day, options: options)
         session = Rules.ask(.indoor, ["open": request])
         available = session != nil
     }
@@ -148,7 +112,7 @@ nonisolated final class IndoorFilter {
     private func send(_ event: Event) -> IndoorEstimate? {
         guard !closed else { return nil }
         // A missing bridge must not keep an old position on screen. A fresh fix or explicit
-        // starting point can reopen the session without re-encoding the graph on every tick.
+        // starting point can reopen the session.
         if session == nil, ["gps", "start", "prior", "landmark"].contains(event.kind) { open() }
         guard let session else { return nil }
         var input = event
@@ -165,10 +129,8 @@ nonisolated final class IndoorFilter {
     }
 
     @discardableResult
-    func start(x: Double? = nil, y: Double? = nil, r: Double = 20, floors: [Int]? = nil,
-               on places: [IndoorModel.Place] = []) -> IndoorEstimate?
-    {
-        send(.init(kind: "start", x: x, y: y, levels: floors, r: r, places: places.map { Place(place: $0) }))
+    func start(x: Double? = nil, y: Double? = nil, r: Double = 20) -> IndoorEstimate? {
+        send(.init(kind: "start", x: x, y: y, r: r))
     }
 
     @discardableResult
@@ -198,14 +160,12 @@ nonisolated final class IndoorFilter {
         send(.init(kind: "landmark", t: t, candidates: cands, strength: k))
     }
 
+    /// - Parameter along: anywhere on the platform that place is on
     @discardableResult
-    func prior(li: Int?, x: Double? = nil, y: Double? = nil, r: Double = 40) -> IndoorEstimate? {
-        send(.init(kind: "prior", x: x, y: y, li: li, r: r))
-    }
-
-    @discardableResult
-    func prior(on places: [IndoorModel.Place], li: Int, x: Double, y: Double, r: Double) -> IndoorEstimate? {
-        send(.init(kind: "prior", x: x, y: y, li: li, r: r, places: places.map { Place(place: $0) }))
+    func prior(level: Double?, x: Double? = nil, y: Double? = nil, r: Double = 40,
+               along: Bool = false) -> IndoorEstimate?
+    {
+        send(.init(kind: "prior", x: x, y: y, level: level, along: along, r: r))
     }
 
     @discardableResult

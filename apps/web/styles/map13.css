@@ -165,19 +165,6 @@
 }
 
 /* Pins: the drop of the app (src/app/search.ts draws it), filled where a way ends, in outline where it begins or goes past */
-:root[data-look] .trip-pin {
-  filter: drop-shadow(0 1.5px 2px rgba(0, 0, 0, 0.25));
-}
-:root[data-look] .trip-pin svg {
-  width: 32.4px;
-  height: 39.6px;
-  margin-bottom: -1.8px;
-}
-:root[data-look] .trip-pin:is(.from, .via) svg {
-  width: 27px;
-  height: 33px;
-  margin-bottom: -1.5px;
-}
 :root[data-look][data-theme] .pin-art.to path {
   fill: var(--l-accent);
 }
@@ -194,34 +181,6 @@
   stroke: var(--l-accent);
   stroke-width: 1.35;
 }
-:root[data-look] .place-pin .icon {
-  width: 30.4px;
-  height: 38px;
-  margin-top: -24px;
-  padding-bottom: 7.6px;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  background: none !important;
-  color: var(--l-on-accent) !important;
-  position: relative;
-  filter: drop-shadow(0 1.5px 2px rgba(0, 0, 0, 0.25));
-}
-:root[data-look] .place-pin .icon::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--l-accent);
-  clip-path: path(
-    "M0 15.2A15.2 15.2 0 0 1 30.4 15.2C30.4 24.7 20.14 34.58 16.91 37.43Q15.2 38.57 13.49 37.43C10.26 34.58 0 24.7 0 15.2Z"
-  );
-}
-:root[data-look] .place-pin span {
-  color: var(--l-ink);
-  font-weight: 500;
-}
-
 /* The credit: read, it goes; it stands in Settings, "Map sources & licences" */
 :root[data-look] .map-attrib {
   background: none;

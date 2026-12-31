@@ -9,12 +9,12 @@ import { currentTheme } from '../../theme.ts';
 import { drawnLand, drawnLandVersion, overDraped, ramp } from '../terrain.ts';
 import { ease, eye, makeBuf, makeVao, placeAt, program, setUniforms, type Program } from '../buildings.ts';
 import { EARTH_M, setCut, type Cut } from './cut.ts';
-import { Field } from './field.ts';
-import { STRIDE, TONES } from './mesh.ts';
-import { Rails, type Sighted } from './rails.ts';
+import { fieldsOf, type Field, type P } from './field.ts';
 import { isOff, rimOf, type Rim } from './rim.ts';
 import { seaOf, type Scene } from './scene.ts';
 import * as GL from './shaders.ts';
+import type { Open } from './sight.ts';
+import { STRIDE, TONES, toneColours } from './tones.ts';
 
 export const LEVELS = 'levels',
   LEVELS_LAND = 'levels-land',
@@ -37,7 +37,6 @@ type Around = { rim: Rim; edge: Mesh | null; land: Mesh | null; version: string 
 interface Standing {
   scene: Scene;
   fields: Field[];
-  sight: Sighted;
   /** Metres above the sea of its level 0 on the map as it lies now, and for which land that is. */
   sea: number;
   seaFor: string;
@@ -92,9 +91,20 @@ export function show(floor: number | null) {
 export const onShown = (fn: () => void) => void told.add(fn);
 export const isBroken = () => S.broken;
 /** The one in the picture, or on its way into it. */
-export function shown(): { scene: Scene; floor: number; sight: Sighted; sea: number } | null {
+export function shown(): { scene: Scene; floor: number } | null {
   const s = S.standing;
-  return s && S.now !== null ? { scene: s.scene, floor: S.now, sight: s.sight, sea: s.sea } : null;
+  return s && S.now !== null ? { scene: s.scene, floor: S.now } : null;
+}
+/** Those that are open or close, that which is looked at first; null: none. `isNew`: it goes over from one to the other. */
+export function open() {
+  const s = S.standing,
+    share = ease(S.share),
+    of = (floor: number | null, share: number): Open[] => (floor === null || share <= 0 ? [] : [{ floor, share }]);
+  if (!s) return null;
+  // (the one that is looked at also before anything of it is open)
+  const now = S.now === null ? [] : [{ floor: S.now, share }],
+    levels = [...now, ...of(S.was, 1 - share)];
+  return levels.length ? { scene: s.scene, sea: s.sea, levels, isLeaving: !now.length, isNew: S.share < 1 } : null;
 }
 const metre = (s: Scene) => 1 / (EARTH_M * Math.cos((s.origin[1] * Math.PI) / 180));
 /** A place in metres round the station. */
@@ -102,7 +112,7 @@ export function metresIn(s: Scene, p: readonly [number, number]): [number, numbe
   const k = metre(s);
   return [(mercX(p[0]) - mercX(s.origin[0])) / k, -(mercY(p[1]) - mercY(s.origin[1])) / k];
 }
-export function placeOf(s: Scene, [x, y]: readonly [number, number]): LngLat {
+export function placeOf(s: Scene, [x, y]: P): LngLat {
   const k = metre(s);
   return new maplibregl.MercatorCoordinate(mercX(s.origin[0]) + x * k, mercY(s.origin[1]) - y * k).toLngLat().toArray();
 }
@@ -203,7 +213,7 @@ function meshOf(
     ib = makeBuf(g, indices as Uint32Array<ArrayBuffer>, g.ELEMENT_ARRAY_BUFFER);
   return { vb, ib, vao: makeVao(g, specs(vb), ib), count: indices.length };
 }
-const corners = (g: WebGL2RenderingContext, data: ArrayBuffer, indices: Uint32Array) =>
+const corners = (g: WebGL2RenderingContext, data: Uint8Array<ArrayBuffer>, indices: Uint32Array) =>
   meshOf(g, data, indices, (vb) => [
     [vb, 0, 3, g.SHORT, STRIDE, 0],
     [vb, 1, 1, g.UNSIGNED_BYTE, STRIDE, 6],
@@ -214,9 +224,6 @@ function drop(g: WebGL2RenderingContext | null, ...some: (Mesh | null | undefine
   if (!g || g.isContextLost()) return;
   for (const m of some) if (m) g.deleteVertexArray(m.vao), g.deleteBuffer(m.vb), g.deleteBuffer(m.ib);
 }
-/** The outline a level is seen in, as the pictures of `masks` have it. */
-export const fieldOf = (s: Scene, floor: number) =>
-  S.standing?.scene === s ? S.standing.fields[s.floors[floor].field] : null;
 function setup(g: WebGL2RenderingContext): boolean {
   if (S.prog || S.broken || g.isContextLost()) return !!S.prog;
   const p = (vs: string, fs: string) => program(g, vs, fs, GL.UNIFORMS);
@@ -249,22 +256,10 @@ function bring(g: WebGL2RenderingContext, s: Standing) {
   g.bindTexture(g.TEXTURE_2D_ARRAY, null);
   stats.bytes = s.scene.vertices.byteLength + s.scene.indices.byteLength + masks.length;
 }
-function standingOf(scene: Scene): Standing {
-  const size = scene.grid.width * scene.grid.height,
-    fields = Array.from(
-      { length: scene.masks.length / size },
-      (_, n) => new Field(scene.grid, scene.masks.subarray(n * size, (n + 1) * size)),
-    );
-  const sight = {
-    rails: new Rails(scene.rails, scene.onward),
-    floors: scene.floors.map(({ id, z, top, field }) => ({
-      ...{ id, z, top },
-      at: (x: number, y: number) => fields[field].at(x, y),
-      holds: (x: number, y: number) => fields[field].holds(x, y),
-    })),
-  };
-  return { scene, fields, sight, sea: 0, seaFor: '', body: null, masks: null, around: new Map() };
-}
+const standingOf = (scene: Scene): Standing => ({
+  ...{ scene, fields: fieldsOf(scene.grid, scene.masks), sea: 0, seaFor: '' },
+  ...{ body: null, masks: null, around: new Map() },
+});
 function forget(g: WebGL2RenderingContext | null, s: Standing) {
   drop(g, s.body, ...[...s.around.values()].flatMap((a) => [a.edge, a.land]));
   if (g && !g.isContextLost()) g.deleteTexture(s.masks);
@@ -397,7 +392,7 @@ function draw(g: WebGL2RenderingContext) {
       u_back: 0,
       u_clear: 0,
     },
-    tones = GL.toneColours(dark);
+    tones = toneColours(dark);
   const use = (q: Program) => {
     g.useProgram(q.p);
     setUniforms(g, q.u, common);
@@ -549,21 +544,21 @@ const layers: maplibregl.CustomLayerInterface[] = [
   { id: LEVELS, type: 'custom', renderingMode: '3d', render: safely(draw) },
   { id: LEVELS_FRONT, type: 'custom', renderingMode: '3d', render: safely(drawFront) },
 ];
-/** The land's picture is taken before anything stands on it; the level comes after all of that, and before the lines and the vehicles. */
+/** The land's picture is taken before anything stands on it; the level comes after all of that, and before the vehicles (model-layer.ts). */
 function addLayers() {
   if (S.broken || !S.wanted.scene) return;
   try {
-    if (!map.getSource('route')) return;
+    if (!map.style?._loaded) return;
     const order = map.getLayersOrder(),
       has = (id?: string) => (id && order.includes(id) ? id : undefined),
-      first = ['landmarks', 'trees', 'bridges', 'buildings', 'xray', 'vehicles'].flatMap((id) => {
+      first = ['landmarks', 'trees', 'bridges', 'buildings', 'vehicles'].flatMap((id) => {
         const n = order.indexOf(id);
         return n < 0 ? [] : [n];
       });
     const stands = has(order[Math.min(...first)]) ?? overDraped();
     if (!has(LEVELS_LAND)) map.addLayer(layers[0], stands);
     else if (stands && order.indexOf(LEVELS_LAND) > order.indexOf(stands)) map.moveLayer(LEVELS_LAND, stands);
-    const next = has('xray') ?? has('vehicles') ?? overDraped();
+    const next = has('vehicles') ?? overDraped();
     if (!has(LEVELS)) map.addLayer(layers[1], next);
     else {
       const now = order.indexOf(LEVELS),

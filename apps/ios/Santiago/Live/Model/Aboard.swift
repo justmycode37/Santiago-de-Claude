@@ -21,8 +21,8 @@ nonisolated extension TripFollower {
     }
 
     func ridesOn(now: Double) -> Aboard? {
-        guard let x = trackingView(now: now)?.onward.aboard, x.runs else { return nil }
-        return aboard(x)
+        guard let o = trackingView(now: now)?.onward, o.start == .vehicle else { return nil }
+        return o.aboard.map { aboard($0) }
     }
 
     func gotOff(now: Double) -> Kante_V1_StopCall? {
@@ -31,18 +31,20 @@ nonisolated extension TripFollower {
         return last[1].map { r.stops[$0] } ?? r.to
     }
 
-    /// Where another way begins without a position: at that stop, or, where they can have been on no ride since, where a good position last had them.
+    /// Where another way begins when neither a vehicle nor a position now says: at that stop, or where a good position last had them.
     func startAgain(now: Double) -> (from: JourneyEnd, isByPosition: Bool)? {
-        guard !hasPosition(now: now) else { return nil }
-        if let stop = gotOff(now: now) { return (JourneyEnd(stop), false) }
-        // (or had them on a ride that was cancelled since, or at its stop)
-        return (strayed ?? lastOnWay).map { (JourneyEnd(title: JourneyEnd.yourLocation, at: $0.coordinate), true) }
+        let onward = trackingView(now: now)?.onward
+        return switch onward?.start {
+        case .stop: gotOff(now: now).map { (JourneyEnd($0), false) }
+        case .restart: onward?.restart.map { (JourneyEnd(title: JourneyEnd.yourLocation, at: $0.coordinate), true) }
+        case .vehicle, .position, nil: nil
+        }
     }
 
     /// So many vias, from the first, look done with.
     func viasBehind(onBoard: Bool = false, now: Double) -> Int {
         var n = 0
-        while isViaDone(n, onBoard: onBoard, now: now) { n += 1 }
+        while isViaDone(n, asking: .init(onBoard: onBoard), now: now) { n += 1 }
         return n
     }
 }

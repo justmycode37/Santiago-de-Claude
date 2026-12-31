@@ -158,7 +158,7 @@ class FollowMarkerTest {
         assertNull("must not draw .route-now over an active ride", plan.estimatedDot)
         val veh = checkNotNull(plan.rideVehicle)
         assertEquals("IC 81", veh.label)
-        assertEquals(VehicleGlyph.RAIL, veh.glyph)
+        assertEquals(Mode.MODE_RAIL, veh.mode)
         assertFalse("live ride badge should not be dimmed", veh.dim)
         assertEquals(FollowVehicleHonesty.LIVE, veh.honesty)
         assertEquals("Train IC 81", veh.accessibilityLabel)

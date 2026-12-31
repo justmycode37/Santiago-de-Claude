@@ -47,11 +47,6 @@ nonisolated enum Folding {
         fold(s).filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
     }
 
-    /// The words of a text in any script (letters and digits with their marks, folded).
-    static func anyWords(_ s: String) -> [String] {
-        Rules.ask(.searchIntent, ["words": s])!
-    }
-
     /// "pharmacies" → "pharmacy", "toilets" → "toilet": the same word for what is asked for and what is called.
     static func stem(_ w: String) -> String {
         Rules.ask(.searchIntent, ["stem": w])!

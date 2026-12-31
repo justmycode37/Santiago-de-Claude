@@ -233,6 +233,7 @@ for (let i = 0; i < (PER > 5 ? 30 : 8); i++) {
     mode: 'train',
     role: 'board',
     through: true,
+    publicTrip: true,
     number: String(1000 * k + i),
     operator: 'SBB',
     category: 'IC',
@@ -262,6 +263,8 @@ for (let i = 0; i < (PER > 5 ? 30 : 8); i++) {
   const solo = await planCoach({ ...one, id: one.id + 's' }, ask),
     chain = [one, two];
   const both = await Promise.all(chain.map((t) => planCoach({ ...t, chain }, ask)));
+  // (a train nobody can reach has a plan that says so; without any plan its coaches were never looked at)
+  if (![solo, ...both].every(Boolean)) throw new Error(`Ride ${i}: no plan, was its formation refused?`);
   const near = await planNearestDoor({ ...one, id: one.id + 'n' }, ask, names(a.m, refs[0]).slice(0, 2), null),
     arrival = SR.route(a.m, wayIn as any, { stop: { uic: UIC[a.k], ref: refs[0] } }, prefs)?.points.at(-1);
   const at = arrival && xy(arrival),
@@ -281,6 +284,8 @@ for (let i = 0; i < (PER > 5 ? 30 : 8); i++) {
     arrival: said(byArrival),
   });
 }
+
+if (!rides.some((r) => r.solo.coach && r.chain.every((p: any) => p.coach))) throw new Error('No ride has a coach');
 
 // ---- stations with only a layout ----
 (globalThis as any).window = ctx.window;
@@ -364,7 +369,9 @@ for (const uic of ids.filter((_, i) => i % (PER > 5 ? 8 : 200) === 3)) {
 }
 
 // ---- where you are: simulated walks (tools/sim_indoorloc.cts) through the filter, with the same random numbers ----
-const M = new INDOORLOC.Model(model('bern'), { date: '2026-12-08' }),
+const bern = model('bern'),
+  floors: number[] = bern.levels.map((l: any) => l.id).sort((a: number, b: number) => a - b),
+  M = new INDOORLOC.Model(bern, { date: '2026-12-08' }),
   tmp = mkdtempSync(`${tmpdir()}/indoor-`);
 const indoor = [
   'rbs-baro',
@@ -381,8 +388,8 @@ const indoor = [
     out: any[] = [],
     events: any[] = [];
   const p = log.meta.prior,
-    prior = p && { li: M.floorOf(p.level), x: r2(p.x), y: r2(p.y), r: p.r };
-  if (prior) f.prior(prior);
+    prior = p && { li: floors.indexOf(p.level), x: r2(p.x), y: r2(p.y), r: p.r };
+  if (prior) f.prior({ level: p.level, x: prior.x, y: prior.y, r: p.r });
   else if (id === 'lost-sign') f.init({});
   let next = 10;
   for (const [t, type, d] of log.events) {
@@ -436,7 +443,7 @@ const signs = [
   'GLEIS 1O',
   'Sektor D',
   'Ausgang ↑ Gleise 5 6 7 8',
-  ...M.landmarks.filter((_: any, i: number) => i % 25 === 0).map((l: any) => l.text),
+  ...bern.areas.filter((_: any, i: number) => i % 25 === 0).map((a: any) => a.name),
 ]
   .filter(Boolean)
   .map((text) => {

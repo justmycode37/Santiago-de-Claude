@@ -111,7 +111,7 @@ class MapAndroidTest {
         val vehicle =
             Vehicle.newBuilder()
                 .setTripId("A")
-                .setServiceDate("2026-12-16")
+                .setServiceDate("2026-12-17")
                 .setFrom(coord(46.0, 7.0))
                 .setTo(coord(46.01, 7.0))
                 .setFrac(.5f)
@@ -119,16 +119,17 @@ class MapAndroidTest {
                 .setDep(now - 50)
                 .setArr(now + 50)
                 .build()
-        val motion = VehicleMotion(vehicle, now, selected = true)
-        val drawing = VehicleDrawing(listOf(motion), android.os.SystemClock.elapsedRealtime())
-        val current = checkNotNull(drawing.followPoint(vehicle.key, 0.0))
-        val ahead = checkNotNull(drawing.followPoint(vehicle.key, 0.52))
+        val clock = android.os.SystemClock.elapsedRealtime()
+        val fleet = Fleet().told(listOf(vehicle), now, clock, selected = vehicle.tripId)
+        fleet.step(FleetView(null, 16.0, clock, now.toDouble()))
+        val current = checkNotNull(fleet.followPoint(vehicle.key, 0.0, clock, false))
+        val ahead = checkNotNull(fleet.followPoint(vehicle.key, 0.52, clock, false))
         assertTrue(ahead.latE7 > current.latE7)
         assertTrue(ahead.lonE7 < current.lonE7)
         assertTrue(ahead.lonE7 > vehicle.to.lonE7)
-        assertTrue(drawing.followPoint(vehicle.key.copy(tripId = "B"), 0.0) == null)
-        val stale = VehicleDrawing(listOf(motion), android.os.SystemClock.elapsedRealtime() - 120_000L)
-        assertTrue(stale.followPoint(vehicle.key, 0.0) == null)
+        assertTrue(fleet.followPoint(vehicle.key.copy(tripId = "B"), 0.0, clock, false) == null)
+        fleet.step(FleetView(null, 16.0, clock + VEHICLE_EXPIRE_MS, now + 120.0))
+        assertTrue(fleet.followPoint(vehicle.key, 0.0, clock, false) == null)
     }
 
     @Test
@@ -158,15 +159,8 @@ class MapAndroidTest {
     fun cameraSurvivesAPanelAndAParcelWithoutRepeatingAnOldCommand() {
         val snapshot = Bundle().apply { putLong("command", 21L) }
         val insets = doubleArrayOf(70.0, 250.0, 70.0, 850.0)
-        val pose =
-            CameraPosition.Builder()
-                .target(LatLng(46.9488, 7.4391))
-                .zoom(17.25)
-                .tilt(47.5)
-                .bearing(123.0)
-                .padding(insets)
-                .build()
-        CameraState(snapshot).save(pose)
+        val look = MapEngineLook(lon = 7.4391, lat = 46.9488, zoom = 17.25, bearing = 123.0, pitch = 47.5)
+        CameraState(snapshot).save(look, insets)
         val parcel = Parcel.obtain()
         val restored =
             try {
@@ -177,10 +171,10 @@ class MapAndroidTest {
                 parcel.recycle()
             }
         val camera = restored.initial(1080, 1920)
-        assertEquals(pose.target, camera.target)
-        assertEquals(pose.zoom, camera.zoom, 0.0)
-        assertEquals(pose.tilt, camera.tilt, 0.0)
-        assertEquals(pose.bearing, camera.bearing, 0.0)
+        assertEquals(LatLng(look.lat, look.lon), camera.target)
+        assertEquals(look.zoom, camera.zoom, 0.0)
+        assertEquals(look.pitch, camera.tilt, 0.0)
+        assertEquals(look.bearing, camera.bearing, 0.0)
         assertArrayEquals(insets, camera.padding, 0.0001)
         assertFalse(restored.pending(MapCamera(21)))
         assertTrue(restored.pending(MapCamera(22)))

@@ -30,7 +30,9 @@ final class DotStand {
         // (in a station it is known what they do there, and no ride counts: `MapModel.stands(inside:)`)
         let way = fix.goes == nil ? host.lead?.spot(fix.at, now: fix.time, within: max(20, min(fix.accuracy, 60))) : nil
         turn(fix, way)
-        if let way { fix.goes = way.line.kind == .ride ? .rides(way.line.way) : .walks(under: way.line.kind == .under) }
+        if let way {
+            fix.goes = way.line.kind == .ride ? .rides(way.line.way) : .walks(under: way.line.isUnder(at: way.point))
+        }
         var all = world.footings(at: fix.at, toward: toward)
         if let way, way.line.kind == .ride, let sea = Self.sea(way, world) { all.append(.init(
             on: .ride,

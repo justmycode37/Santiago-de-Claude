@@ -67,7 +67,7 @@ export const PRIVACY: PrivacyPart[] = [
       {
         name: 'swisstopo',
         domains: ['vectortiles.geo.admin.ch', 'wmts.geo.admin.ch', '3d.geo.admin.ch', 'api3.geo.admin.ch'],
-        gets: 'Draws the map. It gets the parts you look at, so also the area around you when the map shows it. With the Hiking add-on: the hikes you search for, and the path of a hike you open, but not of one you import, for its height profile.',
+        gets: 'Draws the map. It gets the parts you look at. For when there is no network it also gets the area up to about 2.5 km around you, and the area along a journey you follow. With the Hiking add-on: the hikes you search for, and the path of a hike you open, but not of one you import, for its height profile.',
       },
       {
         name: 'Mapterhorn',

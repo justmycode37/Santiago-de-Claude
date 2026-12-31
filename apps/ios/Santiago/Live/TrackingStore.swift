@@ -237,6 +237,7 @@ final class TrackingStore {
         if resumed?.id == id || !j.fromPublicPlan || j.held != t.journey.held { t.keepPrivate() }
         stop()
         session += 1
+        clockJumped = clock.jumped
         anotherWayBy = wantsAnotherWay && leftOff == nil && !isResuming ? now + Self
             .findS : nil // (not for another one than that)
         (leftOff, isGone, isResuming, isHearing, wantsAnotherWay, feel) = (nil, false, false, false, false, TripFeel())
@@ -350,7 +351,7 @@ final class TrackingStore {
     /// none has come all the while the app was in front. (The answer to a notification comes before the app is.)
     private func newPosition(_ isMine: () -> Bool) async {
         guard let from = isHidden ? .now : seenFrom else { return }
-        while isMine(), let f = follower, f.strayed != nil || f.startAgain(now: now) != nil, !gpsOff,
+        while isMine(), let f = follower, f.strayed || f.trackingView(now: now)?.onward.start != nil, !gpsOff,
               !f.hasPosition(now: now), .now < from + Self.wake { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
@@ -479,7 +480,7 @@ final class TrackingStore {
         leaveStation()
         (riding, firstUnboarded, anotherWayBy, network) = ([], 0, nil, NetworkWatch())
         forgetFocus()
-        (app.journeys.followedID, app.journeys.followedTrip) = (nil, nil)
+        (app.journeys.followedID, app.journeys.followedTrip, app.journeys.followedRiding) = (nil, nil, [])
         app.location.onFix = nil
         app.location.setTracking(.off)
         keepsScreenOn = false
@@ -489,7 +490,7 @@ final class TrackingStore {
         live.watch(trips: nil)
         live.plan(nil)
         live.mineKey = nil
-        (plannedBy, saidTimes) = (nil, [:])
+        plannedBy = nil
         camera.stop()
     }
 
@@ -520,6 +521,7 @@ final class TrackingStore {
     }
     private func note(_ l: CLLocation) {
         guard var fix = LiveFix(l) else { return }
+        followClock()
         // (its time as the trip's clock has it)
         fix.time += (now - AppClock.now.timeIntervalSince1970) * 1000
         follower?.hear(live.own.tracker, now: now)
@@ -529,7 +531,8 @@ final class TrackingStore {
     /// Looks at where they are and what the clock says (every second or less often, `goRound`).
     func tick() {
         guard follower != nil else { return }
-        follower!.options = walking // (step-free, say, chosen on the way counts at once)
+        followClock()
+        followSettings()
         follower!.hear(live.own.tracker, now: now)
         if let ask = follower!.follow(now: now) { walk(ask) }
         // (out of the tunnel: at once, or as soon as what was asked for in it has come to an end)
@@ -543,13 +546,35 @@ final class TrackingStore {
         }
     }
 
+    /// How far the clock had jumped when its moments were last put right (`EngineClock.jumped`).
+    @ObservationIgnored private var clockJumped = 0.0
+    /// The clock was put right: what is kept of the way moves with it, and nothing asked for or found by the old one counts any more.
+    private func followClock() {
+        let by = clock.jumped - clockJumped
+        guard by != 0 else { return }
+        clockJumped = clock.jumped
+        for name in ["walk", "look", "offer"] { tasks.cancel(name) }
+        near = [:]
+        follower?.clockMoved(by: by)
+        ride.clockChanged()
+    }
+    /// Step-free, say, chosen on the way counts at once: what was planned without it is dropped.
+    private func followSettings() {
+        let options = walking
+        guard follower?.options != options else { return }
+        follower?.options = options
+        follower?.reroute.reset()
+        for name in ["walk", "offer"] { tasks.cancel(name) }
+        ride.routingChanged()
+    }
+
     @ObservationIgnored private var hasAskedStops = false
     /// Tells everybody what has come of the last fix, second or answer.
     private func update(isNews: Bool = false, isOften: Bool = false) {
         guard follower != nil, let journeyID else { return }
         if follower!.otherEdges.isEmpty {
             // (the stops may still be read, or nobody has asked for them yet: not kept as none)
-            if (app.stops as? StopStore)?.index != nil {
+            if (app.stops as? StopStore)?.pack != nil {
                 follower!.otherEdges = .init(uniqueKeysWithValues: follower!.trip.rides.enumerated().map {
                     ($0.offset, edges($0.element.from))
                 })
@@ -609,6 +634,7 @@ final class TrackingStore {
         set(\.isArrived, f.track?.arrived == true)
         set(\.stale, staleTimes(f, now: now))
         set(\.riding, f.riding)
+        app.journeys.followedRiding = f.riding
         set(\.firstUnboarded, f.firstUnboarded(now: now))
         set(\.share, (f.share(now: now) * 500).rounded() / 500)
         if drawnVersion != f.version, let planned { (drawnVersion, mapWays, mapFromTraveller) = (
@@ -661,7 +687,7 @@ final class TrackingStore {
 
     /// Which end of the bus to leave by is read from the stop's own boarding points.
     private func edges(_ stop: Kante_V1_StopCall) -> [PlatformEdge] {
-        Int(stop.uic).flatMap { (app.stops as? StopStore)?.index?.pack.stop(uic: $0) }?.edges ?? []
+        Int(stop.uic).flatMap { (app.stops as? StopStore)?.pack?.stop(uic: $0) }?.edges ?? []
     }
 
     /// The app goes out of sight, or comes back.
@@ -672,6 +698,9 @@ final class TrackingStore {
         app.location.setInFront(!on)
         guard let f = follower else { return }
         if on {
+            // (they are looked for only on screen, and none is offered out of sight)
+            for name in ["look", "offer"] { tasks.cancel(name) }
+            ride.suspend()
             reminders.rules.hidden(f, now: now)
             keep(f)
             KeptTrip.settle()
@@ -781,35 +810,36 @@ final class TrackingStore {
     }
     // MARK: The vehicle they are in
 
-    /// By what the vehicle of the ride was last told to the map; the times by its place that were said last, by the number of the stop; and when that was looked at.
+    /// By what the vehicle of the ride was last told to the map, and when the times by its place were looked at last.
     @ObservationIgnored private var plannedBy: String?
-    @ObservationIgnored private var saidTimes: [Int: Double] = [:]
     @ObservationIgnored private var correctedAt = -Double.infinity
-    /// Seconds by which the time at a stop has to be another one to be said, and between two looks.
-    private static let otherS = 15.0, looksS = 5.0
+    /// Seconds between two looks. Whether its times are other ones then is for the rules to say (`OwnPlan.isNews`).
+    private static let looksS = 5.0
 
     /// The ride's times follow the vehicle they are in: when it arrives is known better from where it is than from what the engine heard last. - Returns: whether any is another one now
     private func correct(_ now: Double) -> Bool {
-        guard now - correctedAt >= Self.looksS, let id = live.own.id else { return false }
+        // (off it, or it is not known any more: the engine's own times hold again)
+        let id = live.own.id
+        guard id != nil || follower?.trip.hasOwnTimes == true, now - correctedAt >= Self.looksS else { return false }
         correctedAt = now
-        let times = live.own.times(of: id)
-        guard times.contains(where: { abs((saidTimes[$0.seq] ?? 0) - $0.arr) >= Self.otherS }) else { return false }
-        saidTimes = Dictionary(times.map { ($0.seq, $0.arr) }) { a, _ in a }
+        let times = id.map { live.own.times(of: $0) } ?? []
+        guard follower?.trip.isNews(times, of: id) == true else { return false }
         follower?.correct(isSeen: live.own.isSeen, now: now) { $0 == id ? times : [] }
         return true
     }
 
     /// Tells the map of the vehicle of the ride under way, or of the next one: it is drawn whatever the answers have, and looked for first.
-    private func planVehicle(_ f: TripFollower, _ step: Int?, now: Double) {
-        guard let step, let n = f.trip.steps[step].ride, !f.trip.rides[n].cancelled else {
+    /// - Parameter isOver: no ride is to come any more
+    private func planVehicle(_ f: TripFollower, isOver: Bool = false, now: Double) {
+        guard !isOver, let (n, k) = f.ownRide(live.own.id, now: now) else {
             if plannedBy != nil { plannedBy = nil; live.plan(nil) }
             return
         }
-        let r = f.trip.rides[n], k = TripVehicle.leg(of: r, now: now), leg = r.legs[k], known = r.live[k].told
+        let r = f.trip.rides[n], leg = r.legs[k], known = r.live[k].told
         let by = "\(leg.tripID)|\(leg.serviceDate)|\(known.map(OwnPlan.mark) ?? 0)"
         guard by != plannedBy, !leg.tripID.isEmpty else { return }
         plannedBy = by
-        live.plan(OwnPlan(r, trip: known, now: now))
+        live.plan(OwnPlan(r, leg: k, trip: known))
     }
 
     /// (beside the live times: the next ones never wait for a walk)
@@ -837,16 +867,16 @@ final class TrackingStore {
             $0.step,
             $0.request
         ) })
-        let still = zip(asks, answers).filter { a, _ in
-            was.isSameWalk(a.step, as: f) && current[a.step]?.from == a.request.from && current[a.step]?.to == a.request
-                .to
-        }
+        let fits = Dictionary(uniqueKeysWithValues: asks.map { a in (
+            a.step,
+            was.trip.fit(a.step, asked: a.request, in: f.trip, now: current[a.step],
+                         gone: !was.isSameWalk(a.step, as: f))
+        ) })
+        let still = zip(asks, answers).filter { a, _ in fits[a.step] != .drop }
         guard !still.isEmpty else { return }
         follower!.rewalked(still.map { (step: $0.step, walk: $1.1) }, watch: &watch!, now: now)
         // (there is another time for the change since it was asked for)
-        for (a, _) in still
-            where was.trip.steps[a.step].reroute == nil && current[a.step]?.limitS != a.request
-            .limitS { watch!.askAgain(a.step) }
+        for (a, _) in still where fits[a.step] == .again { watch!.askAgain(a.step) }
         relaid()
     }
 
@@ -924,7 +954,7 @@ final class TrackingStore {
             while isMine() {
                 // (its floors may come later than the model: a way worked out from then on is laid on them)
                 let t = ProcessInfo.processInfo.systemUptime
-                if model?.floor == nil, t - askedAt >= 10 {
+                if model?.solid == nil, t - askedAt >= 10 {
                     askedAt = t
                     model = (try? await Station3DLoader.shared.model(key)) ?? model
                 }
@@ -975,7 +1005,7 @@ final class TrackingStore {
         #if DEBUG
             if let pretendedReading { reading = pretendedReading }
         #endif
-        let floor = NumberedFloors(model, place: { $0 }).floor(onWay, at: model.toLocal(fix.coordinate))
+        let floor = model.level(numbered: onWay, at: model.toLocal(fix.coordinate))
         let (next, news) = await progress.looked(
             .init(
                 fix: fix,
@@ -1126,11 +1156,13 @@ final class TrackingStore {
         showOffer()
     }
     private func planOffer(_ p: RideWatch.Proposal, _ own: FollowedTrip) {
-        run("offer") { [weak self] isMine in
+        // (the watch waits for the last one it has asked for)
+        run("offer", isLater: true) { [weak self] isMine in
             guard let self else { return }
-            let offer = try? await planOn(p, own)
+            var offer: JourneyStore.OnboardOffer?, isDown = false
+            do { offer = try await planOn(p, own) } catch { isDown = (error as? KanteError)?.reason != .refused }
             guard isMine(), let f = follower else { return }
-            ride.planned(p, offer?.journey, on: f, now: now)
+            ride.planned(p, offer?.journey, isDown: isDown, on: f, now: now)
             showOffer()
         }
     }
@@ -1154,7 +1186,7 @@ final class TrackingStore {
             around: l.center,
             half: l.half
         ).proto }), isMine() else {
-            if isMine() { ride.looked(nil, now: now) }
+            if isMine() { ride.looked(nil, now: now, id: l.id) }
             return
         }
         let picks = NearVehicles.pick(around.vehicles, near: l.center, heading: l.heading), at = now
@@ -1165,7 +1197,7 @@ final class TrackingStore {
         guard isMine() else { return }
         for (k, t) in got { if let t { near[k.key] = .init(trip: t, at: now) } }
         let trips = picks.vehicles.compactMap { near[$0.tripKey] }
-        ride.looked((trips, picks.crowded, picks.vehicles.count - trips.count), now: now)
+        ride.looked((trips, picks.crowded, picks.vehicles.count - trips.count), now: now, id: l.id)
     }
 
     /// "No, keep the route".
@@ -1175,20 +1207,23 @@ final class TrackingStore {
 
     /// "Update route": plans on from the vehicle they are on.
     func takeOffer() {
-        guard let o = ride.take(), follower != nil else { return }
+        guard let o = ride.take(now: now), follower != nil else { return }
         showOffer()
-        askVias(onBoard: true) { [weak self] been in self?.take(o, been: been) }
+        let changes = ride.changes
+        askVias(.init(onBoard: true)) { [weak self] been in self?.take(o, been: been, changes) }
     }
-    private func take(_ o: RideWatch.Offer, been: Int) {
-        guard follower != nil, let own, !ride.isTaking else { return }
+    /// - Parameter changes: what had changed under the watch by the time they took it. Later changes end it, and they are told.
+    private func take(_ o: RideWatch.Offer, been: Int, _ changes: Int) {
+        guard follower != nil, let own else { return }
+        guard let refresh = ride.refresh(o, now: now) else { return sayChanged(since: changes) }
         let wasReplanning = isReplanning
-        (ride.isTaking, isReplanning) = (true, false)
+        isReplanning = false
         let engine = engine, next = own.after(been)
         findWay { [weak self] isMine in
             // (the journeys "Replan" has asked for must not come on top of this one)
             if wasReplanning { await self?.app.journeys.settled() }
             guard isMine() else { return }
-            var p = o.proposal
+            var p = refresh
             if let fresh = try? await engine
                 .cachedLiveTrip(.with { $0.id = p.trip.tripID; $0.date = p.trip.serviceDate }),
                let self
@@ -1199,8 +1234,10 @@ final class TrackingStore {
             var offer: JourneyStore.OnboardOffer?, isDown = false
             do { offer = try await self?.planOn(p, next) } catch { isDown = (error as? KanteError)?.reason != .refused }
             guard isMine(), let self, let f = follower else { return }
-            ride.isTaking = false
-            guard let offer, RideWatch.isSensible(offer.journey, p.match, trip: p.key, on: f, now: now) else {
+            guard let install = ride.planned(p, offer?.journey, isDown: isDown, on: f, now: now) else {
+                return sayChanged(since: changes)
+            }
+            guard install, let offer else {
                 app.journeys.say(
                     isDown ? RideOfferText.failed : RideOfferText
                         .tooLate((offer?.journey.rides.first?.line ?? ShownLine(
@@ -1216,17 +1253,21 @@ final class TrackingStore {
             goOn(offer.journey.id, for: next)
         }
     }
+    private func sayChanged(since changes: Int) {
+        if ride.changes != changes { app.journeys.say(RideOfferText.failed, .failure) }
+    }
 
     // MARK: Another way
 
     /// "Replan": from the vehicle they are on, else from where they are, leaving now. The journey followed stays until another one is there.
     func replan() {
         guard follower != nil, !isReplanning else { return }
-        askVias(isHere: true) { [weak self] been in self?.replan(been: been) }
+        askVias(.init(fromHere: true)) { [weak self] been in self?.replan(been: been) }
     }
     private func replan(been: Int) {
         guard follower != nil, let own, !isReplanning else { return }
-        (isReplanning, ride.isTaking) = (true, false)
+        isReplanning = true
+        ride.cancel()
         findWay { [weak self] isMine in
             await self?.newPosition(isMine)
             guard isMine(), let self, let f = follower else { return }
@@ -1314,15 +1355,17 @@ final class TrackingStore {
         )
         let gone = old.prefix(been).map(\.place.title), here = old.indices.contains(been) ? old[been].place : nil
         // (of one they are at, and leave in, they are asked: from so near the engine plans nothing through it)
-        askVias(isHere: !isAboard && vias.contains { $0.place == here }, amongOthers: vias.count > 1,
-                been: been)
-        { [weak self] n in
+        askVias(
+            .init(among: vias.count > 1, fromHere: !isAboard && vias.contains { $0.place == here }),
+            been: been
+        ) { [weak self] n in
             self?.goOn(by: vias.without(Array(old.prefix(n).dropFirst(behind))), without: gone)
         }
     }
     private func goOn(by vias: [JourneyVia], without gone: [String]) {
         guard follower != nil, let changed = own?.by(vias), !isReplanning else { return }
-        (isReplanning, ride.isTaking) = (true, false)
+        isReplanning = true
+        ride.cancel()
         findWay { [weak self] isMine in
             await self?.newPosition(isMine)
             guard isMine(), let self, let f = follower else { return }
@@ -1383,31 +1426,17 @@ final class TrackingStore {
     static let askS = 10.0
     /// Asks whether they have been at each via where that may be so, from the first up to one they have not been to; `then` gets how many they
     /// have. No answer is no.
-    /// - Parameters:
-    ///   - isHere: also about one they are at (`TripFollower.isAtVia`), `amongOthers`: beside others from now on
-    private func askVias(
-        onBoard: Bool = false,
-        isHere: Bool = false,
-        amongOthers: Bool = false,
-        been: Int = 0,
-        then: @escaping (Int) -> Void
-    ) {
+    private func askVias(_ asking: TimelineWire.Asking, been: Int = 0, then: @escaping (Int) -> Void) {
         // (an earlier question is of a choice they have changed)
         asked += 1
         question = nil
         guard let f = follower, let vias = f.trip.via?.all, been < vias.count, f.isViaDone(
             been,
-            onBoard: onBoard,
+            asking: asking,
             now: now
-        ) || (isHere && f.isAtVia(been, amongOthers: amongOthers, now: now)) else { return then(been) }
+        ) else { return then(been) }
         let via = vias[been], next: (Bool) -> Void = { [weak self] yes in
-            if yes { self?.askVias(
-                onBoard: onBoard,
-                isHere: isHere,
-                amongOthers: amongOthers,
-                been: been + 1,
-                then: then
-            ) } else { then(been) }
+            if yes { self?.askVias(asking, been: been + 1, then: then) } else { then(been) }
         }
         let id = asked, answer: (Bool) -> Void = { [weak self] yes in
             guard let self, question?.id == id else { return }
@@ -1473,11 +1502,11 @@ final class TrackingStore {
     /// The vehicles of the ride under way and the next, at any zoom; the one they are on is ringed.
     private func watchVehicles(_ f: TripFollower, now: Double) {
         guard f.isLive(now: now),
-              f.track?.arrived != true else { planVehicle(f, nil, now: now); return live.watch(trips: nil) }
+              f.track?.arrived != true else { planVehicle(f, isOver: true, now: now); return live.watch(trips: nil) }
         let from = f.progress(now: now)?.i ?? 0
         let rides = f.trip.steps.indices.filter { $0 >= from && f.trip.steps[$0].kind == .ride }.prefix(2)
         // (out of sight too, where no vehicles are asked for: its place makes the times that are said there)
-        planVehicle(f, rides.first, now: now)
+        planVehicle(f, now: now)
         guard !isHidden else { return live.watch(trips: nil) }
         let keys = Set(rides.compactMap { f.trip.vehicle(ofRide: f.trip.steps[$0].ride!, now: now) })
         // Both rides where the engine answers for so large a box; else the one under way comes first.

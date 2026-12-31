@@ -1,8 +1,8 @@
 import CoreLocation
 import Foundation
 
-/// The renderer retains the resource keys for terrain and tunnel sampling. Rust
-/// measures the track and lays out the entire vehicle, including adjacent ways.
+/// A vehicle's hop as the shared fleet is told of it, and one by itself that no map moves: a preview, or where one would be.
+/// Rust measures the track and lays out the whole vehicle, over the ways beside its own too; the paths stay here, for tunnels and heights.
 nonisolated final class VehicleBodies {
     let paths: HopPaths
     var stopMark: ((CLLocationCoordinate2D, String) -> CLLocationCoordinate2D?)? {
@@ -32,16 +32,45 @@ nonisolated final class VehicleBodies {
         return m.map(Self.point)
     }
 
+    // MARK: What the fleet is told
+
     struct Way: Encodable {
         var id: Int, start: Double, end: Double
         var before: Double?, after: Double?, tail: Int?, lead: Int?
+        /// The path as it was sent, how it is laid, and where it leaves or enters a platform's own track.
+        var key: UInt64, laid: [Double]?, sides: [[Double]?]?
     }
-    struct Plan: Encodable {
-        var mode: Int, from: [Double], to: [Double], point: [Double]?
-        var way: Way?, behind: Way?, ahead: Way?, goesOn: Bool
-        var startMark: [Double]?, endMark: [Double]?
-        var f: Double, len: Double, wayLen: Double, parts: [Double], gap: Double
+    struct Onward: Encodable {
+        var to: [Double], seq: Int, dep: Double, arr: Double, motion: HopMotion?, run: Int?, way: Way?
     }
+    struct Record: Encodable {
+        var id: String, mode: Int, from: [Double], to: [Double], point: [Double]?
+        var seq: Int, dep: Double, arr: Double, anchor: [Double]?, motion: HopMotion?, run: Int?
+        var way: Way?, behind: Way?, onward: Onward?, goesOn: Bool, marks: [[Double]?], make: VehicleMake
+    }
+
+    func record(_ v: MapVehicle) -> Record {
+        record(v.hop, v.make, id: v.id)
+    }
+    /// - Parameter before: the hop it came by, where that is known better than this one tells
+    func record(_ v: VehicleHop, _ make: VehicleMake, id: String = "", before: VehicleHop? = nil) -> Record {
+        let motion = v.way?.motion, o = v.onward
+        return Record(
+            id: id, mode: v.mode.rawValue, from: Self.point(v.from), to: Self.point(v.to),
+            point: v.point.map(Self.point),
+            seq: v.nextSeq, dep: v.dep, arr: v.arr, anchor: v.t.flatMap { t in v.frac.map { [t, $0] } },
+            motion: motion, run: motion?.run?.id, way: paths.way(v.way, v.mode),
+            behind: paths.way(before?.way, v.mode) ?? paths.way(v.behind, v.mode),
+            onward: o.map { .init(
+                to: Self.point($0.to), seq: $0.nextSeq, dep: $0.dep, arr: $0.arr, motion: $0.way.motion,
+                run: $0.way.motion?.run?.id, way: paths.way($0.way, v.mode)
+            ) },
+            goesOn: v.goesOn, marks: [mark(v, v.from), mark(v, v.to), o.flatMap { mark(v, $0.to) }], make: make
+        )
+    }
+
+    // MARK: What it answers
+
     struct Ride: Decodable {
         let behind: Int?, now: Int, next: Int?, length: Double, back: Double
         func resolve(_ paths: HopPaths, _ mode: Kante_V1_Mode) -> RideWay? {
@@ -52,74 +81,49 @@ nonisolated final class VehicleBodies {
             )
         }
     }
-    struct Result: Decodable {
-        var points: [[Double]], ride: Ride?, rear: Double, middle: [Double], toward: [Double], centre: [Double]
-        var cars: [[[Double]]], along: [[Double]], seen: [Int]
-        func lie(_ paths: HopPaths, _ mode: Kante_V1_Mode) -> Lie {
-            Lie(points: points.map(VehicleBodies.coordinate), ride: ride?.resolve(paths, mode), rear: rear,
-                centre: VehicleBodies.coordinate(centre), cars: cars.map { (
-                    VehicleBodies.coordinate($0[0]),
-                    VehicleBodies.coordinate($0[1])
-                ) },
-                along: along.map { ($0[0], $0[1]) }, seen: seen[0] ..< seen[1])
-        }
-    }
-    struct Lie {
-        var points: [CLLocationCoordinate2D], ride: RideWay?, rear: Double, centre: CLLocationCoordinate2D
-        var cars: [(CLLocationCoordinate2D, CLLocationCoordinate2D)], along: [(Double, Double)], seen: Range<Int>
-    }
-    struct Request: Encodable {
-        var plan: Plan, back: Double, ahead: Double, aside: Double
-        var cut: [Double]? = nil, look: Double? = nil
+    struct Body: Decodable {
+        var points: [[Double]], ride: Ride?, rear: Double, middle: [Double], toward: [Double]
+        var line: [CLLocationCoordinate2D] { points.map(VehicleBodies.coordinate) }
     }
 
-    func plan(_ v: VehicleHop, share: Double, length: Double, before: VehicleHop?, make: VehicleMake? = nil) -> Plan {
-        Plan(
-            mode: v.mode.rawValue, from: Self.point(v.from), to: Self.point(v.to), point: v.point.map(Self.point),
-            way: paths.way(v.way), behind: paths.way(before?.way) ?? paths.way(v.behind),
-            ahead: paths.way(v.onward?.way), goesOn: v.goesOn,
-            startMark: mark(v, v.from), endMark: mark(v, v.to),
-            f: share, len: length, wayLen: VehicleMotion.wayLenM(v, paths: paths),
-            parts: make?.parts ?? [], gap: make?.gap ?? 0
-        )
+    // MARK: One by itself
+
+    private struct Once: Encodable { var row: Record, now = 0.0, f: Double? = nil, back = 0.0 }
+    private struct Alone: Decodable { var mark: VehicleLayout.Mark, body: Body? }
+
+    /// Where one is at `t` (unix s) by its own times.
+    func mark(_ v: VehicleHop, at t: Double) -> VehicleLayout.Mark? {
+        let on: Alone? = Rules.ask(.vehicleMap, ["once": Once(row: record(v, .init(length: 0)), now: t)])
+        return on?.mark
+    }
+    func position(_ v: VehicleHop, at t: Double) -> CLLocationCoordinate2D {
+        mark(v, at: t)?.coordinate ?? v.point ?? v.from
+    }
+    /// The same, so far along the hop it is on, whatever its times say.
+    func point(_ v: VehicleHop, share: Double) -> CLLocationCoordinate2D {
+        let on: Alone? = Rules.ask(.vehicleMap, ["once": Once(row: record(v, .init(length: 0)), f: share)])
+        return on?.mark.coordinate ?? v.point ?? v.from
     }
 
-    func inset(_ v: VehicleHop, share: Double, length: Double) -> Double {
-        Rules.ask(.vehicleMap, ["inset": plan(v, share: share, length: length, before: nil)]) ?? 0
-    }
-
-    private func sample(_ query: Request) -> Result? {
-        let rows: [Result?]? = Rules.ask(.vehicleMap, ["bodies": [query]])
-        return rows?[0]
-    }
-
-    func body(_ v: VehicleHop, share: Double, length: Double, before: VehicleHop?, back: Double = 0,
-              ahead: Double = 0) -> [CLLocationCoordinate2D]?
+    private func lie(_ v: VehicleHop, _ share: Double, _ length: Double, _ before: VehicleHop?,
+                     _ back: Double) -> Body?
     {
-        lie(v, share: share, length: length, before: before, back: back, ahead: ahead)?.points
+        let row = record(v, .init(length: length), before: before)
+        let on: Alone? = Rules.ask(.vehicleMap, ["once": Once(row: row, f: share, back: back)])
+        return on?.body
     }
-
-    func lie(_ v: VehicleHop, share: Double, length: Double, before: VehicleHop?, back: Double = 0,
-             ahead: Double = 0, make: VehicleMake? = nil, aside: Double = 0, cut: [Double]? = nil,
-             look: Double? = nil) -> Lie?
+    /// The line it covers, from its rear.
+    func body(_ v: VehicleHop, share: Double, length: Double, before: VehicleHop?,
+              back: Double = 0) -> [CLLocationCoordinate2D]?
     {
-        let input = plan(v, share: share, length: length, before: before, make: make)
-        return sample(.init(plan: input, back: back, ahead: ahead, aside: aside, cut: cut, look: look))?.lie(
-            paths,
-            v.mode
-        )
+        lie(v, share, length, before, back)?.line
     }
-
-    func middle(_ v: VehicleHop, share: Double, length: Double, before: VehicleHop?, back: Double) -> (
-        at: CLLocationCoordinate2D, toward: CLLocationCoordinate2D, metres: Double, ride: RideWay?
+    /// How many metres along its way its middle is.
+    func middle(_ v: VehicleHop, share: Double, length: Double, before: VehicleHop?) -> (
+        at: CLLocationCoordinate2D, metres: Double, ride: RideWay?
     )? {
-        let input = plan(v, share: share, length: length, before: before)
-        guard let row = sample(.init(plan: input, back: back, ahead: 0, aside: 0)) else { return nil }
-        return (
-            Self.coordinate(row.middle),
-            Self.coordinate(row.toward),
-            row.rear + length / 2,
-            row.ride?.resolve(paths, v.mode)
-        )
+        lie(v, share, length, before, 0).map {
+            (Self.coordinate($0.middle), $0.rear + length / 2, $0.ride?.resolve(paths, v.mode))
+        }
     }
 }

@@ -5,34 +5,29 @@ import Foundation
 // as candidates for `RideDetect.rank`, and what the picking list says. Pure.
 
 nonisolated enum OnboardModel {
-    /// A trip as a candidate: its way and its stops along it, in km, with their expected times. nil for a cancelled trip or one
-    /// without two stops.
-    static func candidate(_ trip: Kante_V1_Trip) -> RideCandidate? {
-        let calls = trip.calls
-        guard calls.count >= 2, !trip.cancelled else { return nil }
-        var path = LiveLine(Polyline.decode(trip.path))
-        var kms: [Double]
-        if trip.pathAt.count == calls.count, path.points.count > 1 {
-            kms = trip.pathAt.map { path.cum[min(Int($0), path.cum.count - 1)] }
-        } else {
-            path = LiveLine(calls.map { $0.quay.pos.coordinate })
-            kms = path.cum
-        }
-        var stops: [RideStop] = []
-        for (c, km) in zip(calls, kms) where !c.skipped {
-            stops.append(RideStop(
-                seq: Int(c.seq),
-                km: km,
-                arr: c.hasArr ? Double(c.arr) : nil,
-                dep: c.hasDep ? Double(c.dep) : nil
-            ))
+    /// A trip as a candidate, whole: the shared rules lay it out, and say whether anybody can be placed on it.
+    static func candidate(_ trip: Kante_V1_Trip) -> RideCandidate {
+        let calls = trip.calls.map { c in
+            let p = c.quay.pos.coordinate
+            return RideCandidate.Whole.Call(
+                seq: c.seq,
+                arr: c.hasArr ? c.arr : nil,
+                dep: c.hasDep ? c.dep : nil,
+                skipped: c.skipped,
+                station: c.quay.stationID,
+                ll: c.quay.hasPos ? [p.longitude, p.latitude] : nil
+            )
         }
         return RideCandidate(
-            key: "\(trip.tripID)|\(trip.serviceDate)",
-            line: ShownLine(trip.line, to: trip.headsign).label,
+            key: trip.tripKey,
             live: LiveText.isLive(trip.liveInfo),
-            path: path,
-            stops: stops
+            trip: .init(
+                line: RideOfferText.key(trip.line),
+                cancelled: trip.cancelled,
+                path: trip.path,
+                pathAt: trip.pathAt,
+                calls: calls
+            )
         )
     }
 

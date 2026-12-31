@@ -20,7 +20,8 @@ struct OwnRideTests {
         from: Double = 30,
         watch: (Double, OwnRide, OwnRide.Now) -> Void = { _, _, _ in }
     ) -> Result {
-        var dice = Dice(seed), way = OwnWay(mode: .rail)
+        var dice = Dice(seed)
+        let way = OwnWay(mode: .rail)
         way.take(real.hops(&dice, off: off, late: late))
         let fixes = phone.fixes(of: real, &dice)
         var next = 0, ride: OwnRide?, out = Result(), last: OwnRide.Now?, t = real.from
@@ -67,7 +68,8 @@ struct OwnRideTests {
 
     /// The phone was wrong by 400 m along the line, and is right from one second to the next: the train is there some seconds later, not a minute.
     @Test(arguments: [-400.0, 400]) func afterFixesThatWereWrongAlongTheLine(by metres: Double) throws {
-        var dice = Dice(1), way = OwnWay(mode: .rail)
+        var dice = Dice(1)
+        let way = OwnWay(mode: .rail)
         let real = RealRide(line, stops: stops, from: 100_000)
         way.take(real.hops(&dice, off: 0))
         let turns = real.dep[1] + 60
@@ -239,7 +241,8 @@ struct OwnRideTests {
             path: Polyline.encode(line.line.points, precision: Polyline.hopPrecision),
             side: .of(.bus)
         ), mps = 9.0, end = line.length / mps
-        var on = OwnWay(mode: .bus), ride: OwnRide?
+        let on = OwnWay(mode: .bus)
+        var ride: OwnRide?
         on.take([VehicleHop(from: a[0], to: b.last!, dep: 1000, arr: 1000 + end, nextSeq: 1, way: way, mode: .bus)])
         for k in 20 ..< Int(end) - 20 {
             let s = mps * Double(k)
@@ -270,7 +273,8 @@ struct OwnRideTests {
         let line = RideLine.bends(9000), out = RealRide(line, stops: [200, 4000, 8800], from: 100_000),
             arrives = out.arr[2]
         let home = RealRide(line.back, stops: [200, 5000, 8800], from: arrives, waits: 120)
-        var dice = Dice(5), way = OwnWay(mode: .rail), hops = out.hops(&dice, beside: 0)
+        let way = OwnWay(mode: .rail)
+        var dice = Dice(5), hops = out.hops(&dice, beside: 0)
         hops += home.hops(&dice, beside: 0).map { var v = $0; v.nextSeq += 2; return v }
         way.take(hops)
         #expect(way.runCount == 2)
@@ -321,7 +325,8 @@ struct OwnRideTests {
 
     @Test func whoWalksAwayHasGotOff() {
         let real = RealRide(line, stops: stops, from: 100_000)
-        var dice = Dice(8), way = OwnWay(mode: .rail)
+        var dice = Dice(8)
+        let way = OwnWay(mode: .rail)
         way.take(real.hops(&dice))
         let fixes = RidePhone(seat: 10).fixes(of: real, &dice).map(\.fix), there = real.arr[2] + 15
         var ride = OwnRide(id: "a", way: way, length: 200, at: fixes[0], place: 10)
@@ -347,19 +352,25 @@ struct OwnRideTests {
     /// Between houses the fixes are a hundred metres off for a minute and call themselves good: nobody has got off. Who goes on foot there has.
     @Test func fixesBesideTheWayAreNotGotOff() {
         let real = RealRide(line, stops: stops, from: 100_000)
-        var dice = Dice(9), way = OwnWay(mode: .rail)
-        way.take(real.hops(&dice))
+        var dice = Dice(9)
+        let hops = real.hops(&dice)
         let fixes = RidePhone().fixes(of: real, &dice).map(\.fix), from = real.dep[1] + 60
-        var ride = OwnRide(id: "a", way: way, length: 200, at: fixes[0], place: 0)
-        for f in fixes where f.time / 1000 < from { ride.take(f) }
-        let before = ride
+        // (a ride is one session: its copy would be the same one)
+        func before() -> OwnRide {
+            let way = OwnWay(mode: .rail)
+            way.take(hops)
+            var ride = OwnRide(id: "a", way: way, length: 200, at: fixes[0], place: 0)
+            for f in fixes where f.time / 1000 < from { ride.take(f) }
+            return ride
+        }
+        var ride = before()
         for f in fixes where f.time / 1000 >= from && f.time / 1000 < from + 60 {
             var g = f
             (g.coordinate, g.accuracy) = (LiveGeo.offset(f.coordinate, east: 0, north: 140), 15)
             ride.take(g)
         }
         #expect(!ride.isLeft)
-        ride = before
+        ride = before()
         let there = LiveGeo.offset(line.at(real.at(from)), east: 0, north: 90)
         for k in 0 ..< 60 { ride.take(LiveFix(
             coordinate: LiveGeo.offset(there, east: 0, north: 1.4 * Double(k)),
@@ -374,7 +385,8 @@ struct OwnRideTests {
     /// Without a signal a train five minutes late stays five minutes late; and when the engine comes to know of it, it is not late twice.
     @Test func staysAsLateAsItWas() throws {
         let real = RealRide(line, stops: stops, from: 100_000)
-        var dice = Dice(10), way = OwnWay(mode: .rail)
+        var dice = Dice(10)
+        let way = OwnWay(mode: .rail)
         let late = real.hops(&dice, off: 0, late: -300)
         way.take(late)
         let fixes = RidePhone().fixes(of: real, &dice).map(\.fix), last = real.dep[2] + 60
@@ -413,7 +425,8 @@ struct OwnRideTests {
             stops: [300, 3400, 6112, 10800, 15600],
             from: 100_000
         )
-        var dice = Dice(12), off: [Double] = [], way = OwnWay(mode: .rail), ride: OwnRide?, next = 0, t = real.from
+        let way = OwnWay(mode: .rail)
+        var dice = Dice(12), off: [Double] = [], ride: OwnRide?, next = 0, t = real.from
         way.take(asPlanned.hops(&dice, off: 0, beside: 0))
         let fixes = RidePhone(seat: 30).fixes(of: real, &dice)
         while t < real.arr[4] - 60 {
@@ -446,7 +459,8 @@ struct OwnRideTests {
     @Test func whoWalksAwayHasGotOffWithRoughFixesToo() {
         for seed in 1 ... 8 {
             let real = RealRide(line, stops: stops, from: 100_000)
-            var dice = Dice(1700 + seed), way = OwnWay(mode: .rail)
+            var dice = Dice(1700 + seed)
+            let way = OwnWay(mode: .rail)
             way.take(real.hops(&dice))
             let fixes = RidePhone(seat: 10, accuracy: 25 ... 35).fixes(of: real, &dice).map(\.fix),
                 there = real.arr[2] + 15
@@ -477,7 +491,8 @@ struct OwnRideTests {
         let line = RideLine.bends(9000), out = RealRide(line, stops: [200, 4000, 8800], from: 100_000),
             arrives = out.arr[2]
         let home = RealRide(line.back, stops: [200, 5000, 8800], from: arrives, waits: 120)
-        var dice = Dice(5), way = OwnWay(mode: .rail),
+        let way = OwnWay(mode: .rail)
+        var dice = Dice(5),
             hops = RealRide(line, stops: [200, 4000, 8740], from: 100_000).hops(
                 &dice,
                 late: -20,
@@ -505,5 +520,39 @@ struct OwnRideTests {
         #expect(share(off, 0.9) < 40)
         #expect(share(off, 1) < 130)
         #expect(ride?.isLeft == false)
+    }
+}
+
+extension OwnRide {
+    struct Entry {
+        var body: Double?
+        var dot: Double, east: Double, north: Double
+    }
+
+    var fixedAt: Double { state.fixedAt }
+    var ahead: Double { state.ahead }
+    var out: Out? { state.out }
+    var isLeft: Bool { out != nil }
+    init(id: String, way: OwnWay, length: Double, at fix: LiveFix, place: Double,
+         seat: Double? = nil, entry: Entry? = nil)
+    {
+        let start = OwnWire.Begin(body: entry?.body, dot: entry?.dot, east: entry?.east ?? 0, id: id,
+                                  length: length, north: entry?.north ?? 0, place: place, seat: seat)
+        self.init(way: way, state: way.session.ask(.begin, fix.time / 1000) {
+            $0.fix = OwnWire.seen(fix)
+            $0.begin = start
+        }!)
+    }
+    mutating func take(_ f: LiveFix) {
+        state = way.session.ask(.advance, f.time / 1000) { $0.fix = OwnWire.seen(f) }!
+    }
+    mutating func take(_ hops: [VehicleHop]) {
+        state = way.session.ask(.advance, state.now) {
+            $0.plan = .init(hops: hops.map { OwnWire.hop($0) }, id: id, length: length)
+        }!
+    }
+    mutating func show(at t: Double) -> Now {
+        state = way.session.ask(.show, t)!
+        return Now(state)
     }
 }

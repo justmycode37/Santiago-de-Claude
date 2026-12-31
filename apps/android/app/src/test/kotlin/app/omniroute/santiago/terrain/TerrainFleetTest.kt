@@ -69,8 +69,8 @@ class TerrainFleetTest {
     private fun matrix(cam: TerrainCamera, widthPx: Int = 1080, heightPx: Int = 2000, density: Float = 2.75f) =
         cam.viewProjection(widthPx, heightPx, density).let { m -> FloatArray(16) { m[it].toFloat() } }
 
-    private fun entries(vararg v: Vehicle, received: Long = 0L, radiusM: Double = 900.0) =
-        TerrainFleetMotions().update(v.toList(), 130, 47.3715, 8.54, radiusM, 120, received)
+    private fun bodies(vararg v: Vehicle, now: Double = 130.0, tunnels: TunnelNetwork? = null) =
+        terrainBodies(v.toList(), now = now, tunnels = tunnels)
 
     private val flat: (Double, Double, Boolean) -> Double? = { _, _, _ -> ground }
 
@@ -96,7 +96,7 @@ class TerrainFleetTest {
         }
         fun lowest(mode: Mode, along: Boolean): Double {
             val mesh = TerrainFleetGeometry()
-            mesh.build(entries(vehicle(mode)), frame, cam, matrix(cam), flat, 130.0, 1000, decks = street(along))
+            mesh.build(bodies(vehicle(mode)), frame, cam, matrix(cam), flat, decks = street(along))
             assertTrue(mesh.triangleVertices > 0)
             return (0 until mesh.triangleVertices)
                 .minOf { mesh.triangles[it * TerrainFleetGeometry.STRIDE + 2] }
@@ -125,10 +125,12 @@ class TerrainFleetTest {
 
     @Test
     fun standsABusOnTheGroundAlongItsHeadingAndKeepsAnimatingWhileItMoves() {
-        val cam = camera()
+        // (from near by it is as large as it is, from further away it is drawn wider)
+        val cam = camera(zoom = 19.0)
         val mesh = TerrainFleetGeometry()
-        val moving = mesh.build(entries(vehicle(Mode.MODE_BUS)), frame, cam, matrix(cam), flat, 130.0, 1000L)
-        assertTrue(moving)
+        val bus = bodies(vehicle(Mode.MODE_BUS))
+        assertTrue(bus.single().moving)
+        mesh.build(bus, frame, cam, matrix(cam), flat)
         assertEquals(1, mesh.vehicles)
         assertEquals(2, mesh.cars)
         assertTrue(mesh.triangleVertices > 0 && mesh.lineVertices > 0)
@@ -158,24 +160,24 @@ class TerrainFleetTest {
         assertEquals(frame.z(ground, cam.targetY), minZ, 0.05)
         assertEquals(3.1, (maxZ - minZ) / stretch, 0.05)
         // After arrival it stands still: no more frame-rate redraws.
-        assertFalse(mesh.build(entries(vehicle(Mode.MODE_BUS)), frame, cam, matrix(cam), flat, 200.0, 1000L))
+        assertFalse(bodies(vehicle(Mode.MODE_BUS), now = 200.0).single().moving)
     }
 
     @Test
     fun drawsNothingOverUnloadedLandOutOfViewOrPastExpiry() {
         val cam = camera()
         val mesh = TerrainFleetGeometry()
-        val list = entries(vehicle(Mode.MODE_TRAM))
-        mesh.build(list, frame, cam, matrix(cam), { _, _, _ -> null }, 130.0, 0L)
+        val vehicles = terrainVehicles().told(listOf(vehicle(Mode.MODE_TRAM, tripId = "t")))
+        val fresh = vehicles.at(130.0, 0L)
+        mesh.build(fresh, frame, cam, matrix(cam), { _, _, _ -> null })
         assertEquals(0, mesh.triangleVertices)
         val away = camera(lat = 47.41)
-        mesh.build(list, frame, away, matrix(away), flat, 130.0, 0L)
-        assertEquals(0, mesh.cars)
-        mesh.build(list, frame, cam, matrix(cam), flat, 130.0, 121_000L)
+        mesh.build(fresh, frame, away, matrix(away), flat)
         assertEquals(0, mesh.cars)
         // Dimmed after 45 s, as on the main map.
-        mesh.build(list, frame, cam, matrix(cam), flat, 130.0, 50_000L)
+        mesh.build(vehicles.at(180.0, 50_000L), frame, cam, matrix(cam), flat)
         assertEquals(135f / 255f, mesh.triangles[6], 1e-6f)
+        assertTrue(vehicles.at(251.0, 121_000L).isEmpty())
     }
 
     @Test
@@ -184,13 +186,11 @@ class TerrainFleetTest {
         val mesh = TerrainFleetGeometry()
         val north = 47.3715
         mesh.build(
-            entries(vehicle(Mode.MODE_BUS)),
+            bodies(vehicle(Mode.MODE_BUS)),
             frame,
             cam,
             matrix(cam),
             { _, lat, _ -> if (lat > north) ground else null },
-            130.0,
-            0L,
         )
         assertEquals(2, mesh.cars)
         var minZ = Double.MAX_VALUE
@@ -199,55 +199,98 @@ class TerrainFleetTest {
         assertEquals(frame.z(ground, cam.targetY), minZ, 0.05)
     }
 
+    /** Sizes, slopes and joints are tested in engine/rust/crates/coach. */
+    @Test
+    fun isNoWiderThanItsLaneFromFarAwayAndNoLongerOnASlope() {
+        val mesh = TerrainFleetGeometry()
+        val bus = bodies(vehicle(Mode.MODE_BUS))
+        val far = camera(zoom = 15.5)
+        mesh.build(bus, frame, far, matrix(far), flat)
+        assertEquals(3.3, mesh.drawnWidthMetres(0), 0.01)
+        fun long(slope: Double): Double {
+            val cam = camera(zoom = 19.0)
+            mesh.build(bus, frame, cam, matrix(cam), { _, lat, _ -> ground + (lat - 47.3715) * 111_195.0 * slope })
+            val y = (0 until mesh.triangleVertices).map { mesh.triangles[it * TerrainFleetGeometry.STRIDE + 1] }
+            return (y.max() - y.min()).toDouble()
+        }
+        assertEquals(long(0.0) / Math.sqrt(1.25), long(0.5), 0.6)
+    }
+
     @Test
     fun staysInsideItsBoundedBuffersAndCarLimit() {
         val cam = camera(zoom = 16.0)
         val buses = Array(30) { vehicle(Mode.MODE_BUS, lon = 8.5395 + it * 0.00004) }
         val small = TerrainFleetGeometry(maxCars = 5)
-        small.build(
-            TerrainFleetMotions().update(buses.toList(), 130, 47.3715, 8.54, 1500.0, 120, 0L),
-            frame,
-            cam,
-            matrix(cam),
-            flat,
-            130.0,
-            0L,
-        )
+        small.build(bodies(*buses), frame, cam, matrix(cam), flat)
         assertTrue(small.cars <= 5)
         assertTrue(small.triangleVertices <= 5 * FLEET_CAR_TRIANGLE_VERTICES)
         // A twelve-coach express is drawn whole or not at all.
-        val express =
-            TerrainFleetMotions()
-                .update(
-                    listOf(vehicle(Mode.MODE_RAIL, category = "IC", name = "IC1")),
-                    130,
-                    47.3715,
-                    8.54,
-                    1500.0,
-                    120,
-                    0L,
-                )
+        val express = bodies(vehicle(Mode.MODE_RAIL, category = "IC", name = "IC1"))
         val mesh = TerrainFleetGeometry()
-        mesh.build(express, frame, cam, matrix(cam), flat, 130.0, 0L, carLimit = 6)
+        mesh.build(express, frame, cam, matrix(cam), flat, carLimit = 6)
         assertEquals(0, mesh.cars)
-        mesh.build(express, frame, cam, matrix(cam), flat, 130.0, 0L)
+        mesh.build(express, frame, cam, matrix(cam), flat)
         assertTrue(mesh.cars in 1..12)
         for (i in 0 until mesh.triangleVertices * TerrainFleetGeometry.STRIDE) assertTrue(mesh.triangles[i].isFinite())
     }
 
+    private fun List<FleetBody>.of(tripId: String) = single { it.entry.motion.vehicle.tripId == tripId }
+
+    /** Metres north of its first stop of one's front. */
+    private val FleetBody.front
+        get() = (ends[0] - 47.37) * 111_195.0
+
+    private val FleetBody.rear
+        get() = (ends[ends.size - 2] - 47.37) * 111_195.0
+
     @Test
-    fun keepsMotionsForAListAndRebuildsForANewOneNearestFirst() {
-        val motions = TerrainFleetMotions()
-        val list =
-            listOf(vehicle(Mode.MODE_BUS, lat = 47.38), vehicle(Mode.MODE_TRAM), vehicle(Mode.MODE_BUS, lat = 47.6))
-        val first = motions.update(list, 130, 47.37, 8.54, 900.0, 120, 0L)
-        assertEquals(2, first.size)
-        assertEquals(Mode.MODE_TRAM, first[0].motion.vehicle.line.mode)
-        assertSame(first, motions.update(list, 130, 47.3701, 8.54, 900.0, 120, 500L))
-        assertEquals(0L, first[0].receivedAt)
-        val next = motions.update(list.toList(), 131, 47.37, 8.54, 900.0, 1, 2000L)
-        assertEquals(1, next.size)
-        assertEquals(2000L, next[0].receivedAt)
+    fun aNewAnswerLetsNobodyLeapAndOneThatItMissesGoesOn() {
+        val (tram, other) = vehicle(Mode.MODE_TRAM, tripId = "a") to vehicle(Mode.MODE_BUS, lon = 8.541, tripId = "b")
+        val vehicles = terrainVehicles().told(listOf(tram, other))
+        val before = vehicles.at(130.0, 1_000L)
+        before.of("a").entry.run {
+            lastBadgedFrame = 7L
+            lastBadgedWasPill = true
+        }
+        // (the next answer has it twenty seconds late, and says nothing of the bus)
+        vehicles.told(listOf(tram.toBuilder().setArr(180).setDep(120).build()), time = 131, received = 2_000L)
+        assertTrue("another picture is due", vehicles.changed)
+        val after = vehicles.at(131.0, 2_000L)
+        assertFalse(vehicles.changed)
+        assertTrue("it never goes back", after.of("a").front >= before.of("a").front - 0.01)
+        assertEquals("nor leaps", before.of("a").front, after.of("a").front, 15.0)
+        assertTrue("the bus drives on", after.of("b").front > before.of("b").front)
+        assertEquals("its badge stays", 7L, after.of("a").entry.lastBadgedFrame)
+        assertTrue(after.of("a").entry.lastBadgedWasPill)
+        assertSame("nothing new is said of it", before.of("b").entry, after.of("b").entry)
+    }
+
+    @Test
+    fun oneBehindAnotherKeepsItsDistance() {
+        val first = vehicle(Mode.MODE_TRAM, tripId = "first").toBuilder().setFrac(0.6f).build()
+        val vehicles = terrainVehicles().told(listOf(vehicle(Mode.MODE_TRAM, tripId = "second"), first))
+        for (s in 0..60) vehicles.at(130.0 + s, 1_000L + s * 1_000L)
+        val (front, behind) = vehicles.bodies.of("first") to vehicles.bodies.of("second")
+        assertTrue("${behind.front} is behind ${front.rear}", behind.front < front.rear)
+    }
+
+    @Test
+    fun aDeviceThatDrawsFewerHasTheNearestOnes() {
+        val list = List(5) { vehicle(Mode.MODE_BUS, lon = 8.54 + it * 0.001, tripId = "$it") }
+        val few = terrainVehicles(limit = 2).told(list).at(130.0, 1_000L)
+        assertEquals(setOf("0", "1"), few.map { it.entry.motion.vehicle.tripId }.toSet())
+    }
+
+    @Test
+    fun whatFadesOrIsOnlyPartlyOutIsDrawnSo() {
+        val cam = camera()
+        val whole = bodies(vehicle(Mode.MODE_TRAM, tripId = "t")).single()
+        val half = FleetBody(whole.entry, whole.ends, whole.tunnel, 1..2, moving = true, stale = false, strength = 0.4f)
+        val mesh = TerrainFleetGeometry()
+        mesh.build(listOf(half), frame, cam, matrix(cam), flat)
+        assertEquals(2, mesh.cars)
+        assertEquals(0.4f, mesh.triangles[6], 1e-6f)
+        assertEquals(0.4f, mesh.drawnStrength(0), 1e-6f)
     }
 
     @Test
@@ -271,7 +314,7 @@ class TerrainFleetTest {
         // At zoom 16.5 in 1080×2000 @ 2.75 (392.7 dp wide, unitsPerDp ≈ 0.845), ±0.0009° lon projects
         // to ~77 dp / 196 dp / 315 dp (and ~148 dp / 196 dp / 245 dp at zoom 15.2): all 3 on screen.
         val fleet =
-            entries(
+            bodies(
                 vehicle(Mode.MODE_RAIL, lon = 8.5391, category = "IC", name = "IC 1", operator = "SBB", tripId = "ic1"),
                 vehicle(
                     Mode.MODE_TRAM,
@@ -289,7 +332,6 @@ class TerrainFleetTest {
                     operator = "BERNMOBIL",
                     tripId = "bus12",
                 ),
-                radiusM = 2000.0,
             )
         val mesh = TerrainFleetGeometry()
         val planner = TerrainFleetBadgePlanner()
@@ -297,7 +339,7 @@ class TerrainFleetTest {
         // Wide zoom 15.2: circular mode pictograms (empty label) unless focused.
         val wideCam = camera(zoom = 15.2, pitch = 55.0)
         val wideM = matrix(wideCam)
-        mesh.build(fleet, frame, wideCam, wideM, flat, 130.0, 1000L)
+        mesh.build(fleet, frame, wideCam, wideM, flat)
         val wideCount = planner.plan(mesh, wideCam, wideM, 1080, 2000, 2.75f, lowMemory = false, frameNumber = 1L)
         assertEquals(3, wideCount)
         val glyphs = HashSet<VehicleGlyph>()
@@ -328,7 +370,7 @@ class TerrainFleetTest {
         // Closer zoom 16.5: foreground/midground trains, trams, and buses show mode+line pills.
         val closeCam = camera(zoom = 16.5, pitch = 55.0)
         val closeM = matrix(closeCam)
-        mesh.build(fleet, frame, closeCam, closeM, flat, 130.0, 1000L)
+        mesh.build(fleet, frame, closeCam, closeM, flat)
         assertEquals(3, mesh.vehicles)
         val closeCount = planner.plan(mesh, closeCam, closeM, 1080, 2000, 2.75f, lowMemory = false, frameNumber = 3L)
         assertEquals(3, closeCount)
@@ -350,7 +392,7 @@ class TerrainFleetTest {
         // dedup);
         // - Separated bus "101" and boat "2" in the east/foreground (~305 dp).
         val hub =
-            entries(
+            bodies(
                 vehicle(
                     Mode.MODE_BUS,
                     lat = 47.3700,
@@ -414,11 +456,10 @@ class TerrainFleetTest {
                     operator = "BLS",
                     tripId = "boat-east",
                 ),
-                radiusM = 1500.0,
             )
         val mesh = TerrainFleetGeometry()
         val planner = TerrainFleetBadgePlanner()
-        mesh.build(hub, frame, cam, m, flat, 130.0, 1000L)
+        mesh.build(hub, frame, cam, m, flat)
         assertEquals("all 7 hub vehicles must be drawn on screen", 7, mesh.vehicles)
         for (i in 0 until mesh.vehicles) {
             val p = requireNotNull(proj.project(mesh.drawnAnchorX(i), mesh.drawnAnchorY(i), mesh.drawnAnchorZ(i)))
@@ -480,7 +521,7 @@ class TerrainFleetTest {
         // near-left sits at ~25 dp (inside 14 dp edgePadX, yet wide IC 61 pill would extend past 4 dp without clamp);
         // offscreen-left sits at ~-67 dp (outside viewport, must be rejected).
         val fleet =
-            entries(
+            bodies(
                 vehicle(
                     Mode.MODE_RAIL,
                     lon = 8.53870,
@@ -497,11 +538,10 @@ class TerrainFleetTest {
                     operator = "SBB",
                     tripId = "offscreen-left",
                 ),
-                radiusM = 2000.0,
             )
         val mesh = TerrainFleetGeometry()
         val planner = TerrainFleetBadgePlanner()
-        mesh.build(fleet, frame, cam, m, flat, 130.0, 1000L)
+        mesh.build(fleet, frame, cam, m, flat)
         assertEquals(1, planner.plan(mesh, cam, m, 1080, 2000, density, lowMemory = false, frameNumber = 1L))
         val slot = planner.placed[0]
         assertEquals("near-left", slot.entry?.motion?.vehicle?.tripId)
@@ -513,7 +553,7 @@ class TerrainFleetTest {
 
         // Pill mode hysteresis prevents flicker across PILL_MIN_ZOOM (15.55) down to PILL_EXIT_ZOOM (15.42).
         val single =
-            entries(
+            bodies(
                 vehicle(
                     Mode.MODE_TRAM,
                     lon = 8.5400,
@@ -525,19 +565,19 @@ class TerrainFleetTest {
             )
         val enterCam = camera(zoom = 15.60, pitch = 55.0)
         val enterM = matrix(enterCam)
-        mesh.build(single, frame, enterCam, enterM, flat, 130.0, 1000L)
+        mesh.build(single, frame, enterCam, enterM, flat)
         assertEquals(1, planner.plan(mesh, enterCam, enterM, 1080, 2000, density, lowMemory = false, frameNumber = 10L))
         assertTrue(planner.placed[0].isPill)
 
         val holdCam = camera(zoom = 15.48, pitch = 55.0)
         val holdM = matrix(holdCam)
-        mesh.build(single, frame, holdCam, holdM, flat, 130.0, 1000L)
+        mesh.build(single, frame, holdCam, holdM, flat)
         assertEquals(1, planner.plan(mesh, holdCam, holdM, 1080, 2000, density, lowMemory = false, frameNumber = 11L))
         assertTrue("hysteresis should keep pill stable inside [15.42, 15.55)", planner.placed[0].isPill)
 
         val exitCam = camera(zoom = 15.30, pitch = 55.0)
         val exitM = matrix(exitCam)
-        mesh.build(single, frame, exitCam, exitM, flat, 130.0, 1000L)
+        mesh.build(single, frame, exitCam, exitM, flat)
         assertEquals(1, planner.plan(mesh, exitCam, exitM, 1080, 2000, density, lowMemory = false, frameNumber = 12L))
         assertFalse("below PILL_EXIT_ZOOM badge must revert to circular mode icon", planner.placed[0].isPill)
     }
@@ -569,7 +609,7 @@ class TerrainFleetTest {
         val planner = TerrainFleetBadgePlanner()
 
         // 1. Rail train on a TunnelNetwork segment dims body alpha to 0.5 and fades badge alpha to ~0.45.
-        mesh.build(entries(tunnelTrain), frame, cam, m, flat, 130.0, 1000L, tunnels = tunnelNet)
+        mesh.build(bodies(tunnelTrain, tunnels = tunnelNet), frame, cam, m, flat)
         assertEquals(1, mesh.vehicles)
         assertTrue(mesh.drawnUnderground(0))
         assertEquals(0.5f, mesh.triangles[6], 1e-5f)
@@ -587,7 +627,7 @@ class TerrainFleetTest {
                 operator = "BERNMOBIL",
                 tripId = "bus-surface",
             )
-        mesh.build(entries(tunnelTrain, surfaceBus), frame, cam, m, flat, 130.0, 1000L, tunnels = tunnelNet)
+        mesh.build(bodies(tunnelTrain, surfaceBus, tunnels = tunnelNet), frame, cam, m, flat)
         planner.plan(mesh, cam, m, 1080, 2000, 2.75f, lowMemory = false, frameNumber = 2L)
         assertEquals("bus-surface", planner.placed[0].entry?.motion?.vehicle?.tripId)
         assertEquals(1f, planner.placed[0].alpha, 0.01f)
@@ -603,7 +643,7 @@ class TerrainFleetTest {
                 tripId = "stale-tram",
                 liveState = LiveState.LIVE_STATE_STALE,
             )
-        mesh.build(entries(staleTram), frame, cam, m, flat, 130.0, 1000L)
+        mesh.build(bodies(staleTram), frame, cam, m, flat)
         assertTrue(mesh.drawnStale(0))
         assertEquals(135f / 255f, mesh.triangles[6], 1e-6f)
         assertEquals(1, planner.plan(mesh, cam, m, 1080, 2000, 2.75f, lowMemory = false, frameNumber = 3L))
@@ -621,10 +661,10 @@ class TerrainFleetTest {
         val m = FloatArray(16) { vp[it].toFloat() }
         val proj = Projector(vp, widthPx, heightPx)
 
-        val bus = entries(vehicle(Mode.MODE_BUS, lon = 8.54, name = "12", operator = "BERNMOBIL", tripId = "bus12"))
+        val bus = bodies(vehicle(Mode.MODE_BUS, lon = 8.54, name = "12", operator = "BERNMOBIL", tripId = "bus12"))
         val mesh = TerrainFleetGeometry()
         val planner = TerrainFleetBadgePlanner()
-        mesh.build(bus, frame, cam, m, flat, 130.0, 1000L)
+        mesh.build(bus, frame, cam, m, flat)
         assertEquals(1, planner.plan(mesh, cam, m, widthPx, heightPx, dp, lowMemory = false, frameNumber = 1L))
         val badge = planner.placed[0]
 
@@ -653,7 +693,7 @@ class TerrainFleetTest {
         val movedVp = movedCam.viewProjection(widthPx, heightPx, dp)
         val movedM = FloatArray(16) { movedVp[it].toFloat() }
         val movedProj = Projector(movedVp, widthPx, heightPx)
-        mesh.build(bus, frame, movedCam, movedM, flat, 130.0, 1000L)
+        mesh.build(bus, frame, movedCam, movedM, flat)
         assertEquals(
             1,
             planner.plan(mesh, movedCam, movedM, widthPx, heightPx, dp, lowMemory = false, frameNumber = 2L),
@@ -662,23 +702,22 @@ class TerrainFleetTest {
             requireNotNull(movedProj.project(mesh.drawnAnchorX(0), mesh.drawnAnchorY(0), mesh.drawnAnchorZ(0)))
         assertEquals(movedRoof[0].toFloat(), planner.placed[0].anchorScreenX, 0.5f)
         assertEquals(movedRoof[1].toFloat(), planner.placed[0].anchorScreenY, 0.5f)
-        assertEquals(2L, bus[0].lastBadgedFrame)
+        assertEquals(2L, bus[0].entry.lastBadgedFrame)
     }
 
     @Test
     fun articulatedTramsRenderBellowsBrightRoofsAndValidFleetShaders() {
         val cam = camera(zoom = 17.0, pitch = 55.0)
         val m = matrix(cam)
-        val tram =
-            entries(vehicle(Mode.MODE_TRAM, name = "9", category = "T", operator = "BERNMOBIL", tripId = "bern9"))
+        val tram = bodies(vehicle(Mode.MODE_TRAM, name = "9", category = "T", operator = "BERNMOBIL", tripId = "bern9"))
         val mesh = TerrainFleetGeometry()
-        mesh.build(tram, frame, cam, m, flat, 130.0, 1000L)
+        mesh.build(tram, frame, cam, m, flat)
         assertEquals(1, mesh.vehicles)
         assertEquals(7, mesh.cars)
         // Base RGB of line is lifted on the roof crown above raw parseRgb channels.
-        val baseR = ((tram[0].rgb shr 16) and 255) / 255f
-        val baseG = ((tram[0].rgb shr 8) and 255) / 255f
-        val baseB = (tram[0].rgb and 255) / 255f
+        val baseR = ((tram[0].entry.rgb shr 16) and 255) / 255f
+        val baseG = ((tram[0].entry.rgb shr 8) and 255) / 255f
+        val baseB = (tram[0].entry.rgb and 255) / 255f
         val baseLum = 0.2126f * baseR + 0.7152f * baseG + 0.0722f * baseB
         var maxLum = 0f
         var minZ = Float.MAX_VALUE
@@ -786,15 +825,14 @@ class TerrainFleetTest {
         // 2. under-rail: anchor sits directly behind the '+' zoom button (must be rejected, never peeking out);
         // 3. below-rail: anchor sits near right edge well below the '•••' More button (must stay visible).
         val fleet =
-            entries(
+            bodies(
                 vehicleAtScreen(railRect.left - 14.0 * dp, 480.0, "106", "beside-rail"),
                 vehicleAtScreen(railRect.left + 22.0 * dp, 500.0, "21", "under-rail"),
                 vehicleAtScreen(railRect.left + 18.0 * dp, 1260.0, "20", "below-rail"),
-                radiusM = 2000.0,
             )
         val mesh = TerrainFleetGeometry()
         val planner = TerrainFleetBadgePlanner()
-        mesh.build(fleet, frame, cam, m, flat, 130.0, 1000L)
+        mesh.build(fleet, frame, cam, m, flat)
         assertEquals(3, mesh.vehicles)
 
         val n =
@@ -854,7 +892,7 @@ class TerrainFleetTest {
         val m = matrix(cam, widthPx, heightPx, dp)
 
         val fleet =
-            entries(
+            bodies(
                 vehicle(
                     Mode.MODE_BUS,
                     lat = 47.3700,
@@ -873,11 +911,10 @@ class TerrainFleetTest {
                     operator = "PostAuto",
                     tripId = "bus102-behind",
                 ),
-                radiusM = 2000.0,
             )
         val mesh = TerrainFleetGeometry()
         val planner = TerrainFleetBadgePlanner()
-        mesh.build(fleet, frame, cam, m, flat, 130.0, 1000L)
+        mesh.build(fleet, frame, cam, m, flat)
         assertEquals(2, mesh.vehicles)
 
         // Flat ground: both 101 and 102 have clear line-of-sight and receive whole badges.

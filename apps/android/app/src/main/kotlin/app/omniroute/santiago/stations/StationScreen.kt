@@ -178,6 +178,10 @@ fun StationScreen(
      * the model has no sectors for it, only the coach list is shown.
      */
     boarding: BoardingCoaches? = null,
+    /** The vehicles of your journey here, the one to board first. */
+    rides: List<StationTrain.Ride> = emptyList(),
+    /** The journey's walk through a station that has a layout only. */
+    journeyWalk: StationJourneyWalk? = null,
     /**
      * Confirmed sign readings made shortly before this view ([app.omniroute.santiago.indoor.RecentStationSigns.take]).
      * Only the list handed in when this station opens is used, and only once a fresh, accurate fix puts you at this
@@ -208,6 +212,7 @@ fun StationScreen(
                     day = day,
                 ),
                 firstPersonOffered = firstPerson,
+                journeyWalk = journeyWalk,
             )
         }
     // the indoor position (indoor/): GPS, signs, the journey's start and the motion sensors, all on the device. What it
@@ -225,9 +230,7 @@ fun StationScreen(
         indoor.gps(here.latitude, here.longitude, hereAccuracy, hereTakenMs)
         indoor.recentSigns(pendingSigns, currentDepartures)
     }
-    LaunchedEffect(indoor, state.from) {
-        (state.from as? StationPoint.Platform)?.let { indoor?.journeyStart(it.ref) }
-    }
+    LaunchedEffect(indoor, state.route) { state.route?.let { indoor?.journeyStart(it) } }
     LaunchedEffect(signText, indoor, state.loadError) {
         val text = signText ?: return@LaunchedEffect
         if (indoor != null) {
@@ -249,9 +252,10 @@ fun StationScreen(
         state.clearCoach()
     }
 
-    // your train: placed where the model has the platform's sectors; the walk to that platform goes to its sector
+    // your train: placed where the model has the platform's sectors; the walk to that platform goes to the best door of
+    // the recommended coaches, else to their sector
     var boardingRouted by remember(stationId, boarding?.platformLabel) { mutableStateOf(false) }
-    LaunchedEffect(state.loaded, boarding) {
+    LaunchedEffect(state.loaded, boarding, rides) {
         val m = state.loaded?.model ?: return@LaunchedEffect
         val b = boarding
         val ref = b?.let { boardingRef(m, it) }
@@ -260,8 +264,22 @@ fun StationScreen(
                 StationTrain.layout(m, ref, b.coaches.map { it.toTrainCoach() }, b.sectors)
             } else null
         val trainChanged = state.train != nextTrain
+        val otherDoors = StationTrain.boardingDoors(state.train) != StationTrain.boardingDoors(nextTrain)
         state.train = nextTrain
-        state.selectedCoach = null
+        state.rides =
+            if (b != null && ref != null)
+                listOf(
+                    StationTrain.Ride(
+                        "train",
+                        b.stationUic ?: uic.orEmpty(),
+                        ref,
+                        b.sectors,
+                        b.coaches.map { it.toTrainCoach() },
+                    ),
+                ) + rides
+            else rides
+        // (the coaches of the other train may come later, and leave the choice in this one)
+        if (trainChanged) state.selectedCoach = null
         var routed = false
         if (b != null && ref != null && !boardingRouted) {
             boardingRouted = true
@@ -272,7 +290,7 @@ fun StationScreen(
                     StationTrain.samePlatform(t.ref, ref) &&
                     t.sector == null &&
                     sector != null -> {
-                    state.setEnds(state.from, t.copy(sector = sector))
+                    state.setEnds(state.from, t.inSector(sector))
                     routed = true
                 }
                 t == null &&
@@ -283,7 +301,8 @@ fun StationScreen(
                 }
             }
         }
-        if (trainChanged && !routed) state.frameTick++
+        if (!routed && otherDoors && state.goesToTrain) state.computeRoute()
+        else if (trainChanged && !routed) state.frameTick++
     }
 
     val reduceMotion = isReducedMotion
@@ -300,11 +319,19 @@ fun StationScreen(
         if (state.prefs.stepFree != stepFree) state.updatePrefs(state.prefs.copy(stepFree = stepFree))
     }
 
+    LaunchedEffect(journeyWalk) {
+        if (state.journeyWalk != journeyWalk) {
+            state.journeyWalk = journeyWalk
+            state.computeRoute()
+        }
+    }
+
     // load the model and its 3D companion
     LaunchedEffect(stationId) {
         try {
             val key =
                 stationKey(context, stationId)
+                    ?: layoutKey(context, stationId)
                     ?: run {
                         state.loadError = "There is no 3D view of this station."
                         return@LaunchedEffect
@@ -326,9 +353,10 @@ fun StationScreen(
         state.scene =
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    StationGeometry.build(l.solid, l.model, palette, state.buildings, r)
+                    stationScene(l.model, palette, state.buildings, r)
                 }
-            } catch (_: StationGeometryUnavailable) {
+            } catch (e: StationGeometryUnavailable) {
+                android.util.Log.w("StationScreen", "3D scene of $stationId", e)
                 state.loadError = "The 3D view could not be loaded."
                 return@LaunchedEffect
             }
@@ -841,20 +869,45 @@ private fun StationViewport(
                 }
             view?.requestRender()
         }
-        LaunchedEffect(palette) {
-            renderer.walker = StationGeometry.walkerMesh(palette)
-            renderer.here = StationGeometry.hereMesh(palette)
+        LaunchedEffect(state.route, state.train, state.rides, palette) {
+            val route = state.route
+            val own = state.train
+            val rides = state.rides
+            val solid = state.loaded?.solid
+            renderer.usual =
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    StationTrain.others(model, route, own, rides)
+                        .map { StationTrain.mesh(model, it, palette, solid = solid) }
+                        .takeIf { it.isNotEmpty() }
+                        ?.let(MeshData::joined)
+                }
             view?.requestRender()
         }
-        LaunchedEffect(state.route, state.povWay, state.step, palette, state.pov) {
-            val r = state.route
-            renderer.route = r?.let {
-                val step = state.step
-                val pov = state.pov
-                val way = if (pov) state.ensurePovWay() else null
+        LaunchedEffect(renderer) {
+            renderer.car = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { liftCar() }
+            view?.requestRender()
+        }
+        LaunchedEffect(palette) {
+            renderer.walker = MarkerMesh.walker(palette)
+            renderer.here = MarkerMesh.here(palette)
+            view?.requestRender()
+        }
+        LaunchedEffect(state.walk, state.step, palette, state.pov, state.train, state.selectedCoach) {
+            val walk = state.walk
+            val step = state.step
+            val pov = state.pov
+            val train = state.train
+            val door = walk?.let { StationTrain.doorway(train, it.route, state.selectedCoach) }
+            renderer.route = walk?.let {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    val done = step?.let { s -> r.distanceOfStep(s) } ?: 0.0
-                    StationGeometry.routeMesh(model, r, palette, step, done, floorLine = pov, way = way)
+                    it.mesh(
+                        palette,
+                        step,
+                        done = step?.let(it.route::distanceOfStep) ?: 0.0,
+                        firstPerson = pov,
+                        door,
+                        train?.level ?: 0.0,
+                    )
                 }
             }
             view?.requestRender()
@@ -878,6 +931,7 @@ private fun StationViewport(
                     xrayRadius = if (pov) 0f else XRAY_R,
                     here = state.herePosition(),
                     walkerHeading = state.heading.toFloat(),
+                    lift = state.liftPosition(),
                 )
             }
                 .collect {
@@ -1257,7 +1311,7 @@ internal fun cueText(c: StationCue): String {
                         "down" -> " ↓"
                         else -> ""
                     }
-                "$name$arrow ${RouterWords.levelShort(c.toLevel)}"
+                "$name$arrow ${RouterWords.levelShort(c.toNumber)}"
             }
         }
     return if (c.metres >= 1) trf("In {1} m", c.metres) + " · " + what else what
@@ -1848,16 +1902,9 @@ private fun coreStationFramingPoints(
     return if (out.size >= 3) out else wholeStationFramingPoints(solid, model, scene, stretch)
 }
 
-/** Whether a name's box (left, top, right, bottom) lies wholly inside a view w × h. */
-internal fun labelFits(left: Float, top: Float, right: Float, bottom: Float, w: Float, h: Float): Boolean =
-    left >= 0f && top >= 0f && right <= w && bottom <= h
-
 /**
- * Prioritized, multilingual 3D labels over the view (`.sx-labels` in `station-view.css`):
- * - rail destination/origin platforms highlighted in route gold, other rail platforms in crisp dark pills;
- * - floor slabs labeled at their outer edge;
- * - bus/tram bays on unused roofs (`W..R`) and distant entrances on unrelated buildings culled during rail walks;
- * - never overlaps another label OR any floating button, header, floor rail, or bottom card ([obstacles]).
+ * Names over the view (`.sx-labels` in `station-view.css`): your platforms in gold, other rail platforms in dark pills.
+ * The shared viewer chooses and places them, clear of everything that floats over the view ([obstacles]).
  */
 @Composable
 private fun LabelOverlay(
@@ -1913,52 +1960,34 @@ private fun LabelOverlay(
         }
 
     val model = state.loaded?.model
-    val solid = state.loaded?.solid
     val train = state.train
     val selected = state.selectedCoach
-    val floorLabels =
-        remember(model, solid, language) {
-            if (model != null) buildFloorSlabLabels(model, solid, language) else emptyList()
-        }
     val trainLabels =
         remember(train, model, selected) {
             if (train != null && model != null) StationTrain.labels(model, train, selected) else emptyList()
         }
-    val boardingFloor = state.trainFloor
-    val ordered =
+    val named =
         remember(
             scene,
             trainLabels,
-            boardingFloor,
-            floorLabels,
             model,
             state.route,
             state.from,
             state.to,
-            state.focusLevel,
-            state.allFloors,
             state.frameWhole,
-            state.step,
-            state.playing,
             state.pov,
             language,
         ) {
             prepareDisplayLabels(
                 sceneLabels = scene.labels,
                 trainLabels = trainLabels,
-                floorLabels = floorLabels,
                 model = model,
                 route = state.route,
                 from = state.from,
                 to = state.to,
-                focusLevel = state.focusLevel,
-                allFloors = state.allFloors,
                 frameWhole = state.frameWhole,
-                step = state.step,
-                playing = state.playing,
                 pov = state.pov,
                 language = language,
-                boardingFloor = boardingFloor,
             )
         }
 
@@ -1968,94 +1997,40 @@ private fun LabelOverlay(
         }
     val padX = with(density) { 6.dp.toPx() }
     val padY = with(density) { 3.dp.toPx() }
-    val edgePad = with(density) { 6.dp.toPx() }
-    val gapPad = with(density) { 3.dp.toPx() }
-    val markerGap = with(density) { 6.dp.toPx() }
-    val markerBodyPad = with(density) { 6.dp.toPx() }
-    val markerHaloPad = with(density) { 24.dp.toPx() }
-    val projected = remember { FloatArray(3) }
     val strokePx = with(density) { 1.dp.toPx() }
-    val cap = labelCapForState(state.route != null, state.frameWhole, state.step, state.playing, state.pov)
+    fun layout(l: DisplayLabel) =
+        layouts.getOrPut(l.layoutKey) {
+            measurer.measure(l.shownText, styles[l.visualKind] ?: styles.getValue("place"))
+        }
+    val labels =
+        remember(named, model, layouts) {
+            model?.let {
+                StationLabels(named, it) { l ->
+                    val text = layout(l).size
+                    Size(text.width + 2f * padX, text.height + 2f * padY)
+                }
+            }
+        }
     val hairColor = colors.hair
 
     Canvas(Modifier.fillMaxSize().clipToBounds()) {
         val w = size.width.toFloat()
         val h = size.height.toFloat()
-        if (w <= 2f * edgePad || h <= 2f * edgePad) return@Canvas
-        val cam = state.camera
-        val m = cam.viewProjection(w, h)
-        val (lo, hi) = state.focus
-        val stretch = state.stretch
-        val markerZones =
-            buildEndpointMarkerZones(
-                route = state.route,
-                model = model,
-                camera = cam,
-                stretch = stretch,
-                viewportWidthPx = w,
-                viewportHeightPx = h,
-                bodyPadPx = markerBodyPad,
-                haloPadPx = markerHaloPad,
-                viewProj = m,
-                scratch = projected,
-            )
-        val hasActiveRouteEnds = state.route != null && !state.route!!.same
-        val manualFloorCap = state.focusLevel != null || state.trainFloor != null
-        val taken = ArrayList<Rect>(cap)
-        var shown = 0
-        val eye = if (cam.firstPerson) cam.eye() else null
-        val eyeLevel = if (eye != null) state.route?.pointAt(state.povAlong)?.level else null
-        val povArch = if (eye != null) state.povWay?.arch else null
-
-        for (l in ordered) {
-            val isRouteEndpoint = hasActiveRouteEnds && l.endpointRole != ENDPOINT_ROLE_NONE
-            if (eye != null) {
-                if (eyeLevel != null && abs(l.level - eyeLevel) > 0.5) continue
-                val d = kotlin.math.sqrt((l.x - eye[0]) * (l.x - eye[0]) + (l.z - eye[2]) * (l.z - eye[2]))
-                if (d > if (l.visualKind == "room") 45.0 else 90.0) continue
-                if (povArch != null && l.priority < 95) {
-                    val rm = povArch.roomAt(l.x, -l.z, l.level)
-                    if (povArch.wallBetween(eye[0], -eye[2], l.x, -l.z, l.level, room = rm, whole = false)) continue
-                }
-            } else {
-                if (l.level > hi + 0.01 && (manualFloorCap || !isRouteEndpoint)) continue
-                val isPrimaryPlat = l.visualKind == "platform" || l.visualKind == "platform-selected"
-                if (l.level < lo - 0.01 && !isPrimaryPlat && !isRouteEndpoint) continue
-                if (cam.distance > l.maxDistance) continue
+        if (w <= 1f || h <= 1f) return@Canvas
+        val placed =
+            try {
+                state.labelView(w, h, density.density, obstacles)?.let { labels?.place(it) }.orEmpty()
+            } catch (e: StationGeometryUnavailable) {
+                android.util.Log.w("StationScreen", "names of ${state.stationId}", e)
+                emptyList()
             }
-            val p = StationCamera.project(m, l.x.toFloat(), (l.y * stretch).toFloat(), l.z.toFloat(), w, h, projected)
-            if (
-                (!isRouteEndpoint || !l.baseY.isFinite()) &&
-                    (p == null || p[2] > 1f || p[0] < -50f || p[0] > w + 50f || p[1] < -20f || p[1] > h + 20f)
-            )
-                continue
+        val lowest = state.focus.first
 
-            val tl =
-                layouts.getOrPut(l.layoutKey) {
-                    measurer.measure(l.shownText, styles[l.visualKind] ?: styles.getValue("place"))
-                }
-            val rw = tl.size.width + 2f * padX
-            val rh = tl.size.height + 2f * padY
-            val rect =
-                chooseLabelRect(
-                    label = l,
-                    viewProj = m,
-                    stretch = stretch,
-                    labelWidthPx = rw,
-                    labelHeightPx = rh,
-                    viewportWidthPx = w,
-                    viewportHeightPx = h,
-                    edgePadPx = edgePad,
-                    gapPadPx = gapPad,
-                    markerGapPx = markerGap,
-                    obstacles = obstacles,
-                    taken = taken,
-                    markerZones = markerZones,
-                    projected = p,
-                ) ?: continue
-            taken.add(Rect(rect.left - gapPad, rect.top - gapPad, rect.right + gapPad, rect.bottom + gapPad))
-
-            val faint = !cam.firstPerson && l.level < lo - 0.01 && !isRouteEndpoint
+        for (p in placed) {
+            val (l, rect) = p.label to p.rect
+            val tl = layout(l)
+            val (rw, rh) = rect.width to rect.height
+            val faint = !state.camera.firstPerson && l.level < lowest - 0.01 && !l.isEnd
             val corner = CornerRadius(if (isPillLabel(l.visualKind)) rh / 2f else 6.dp.toPx())
             val alpha = if (faint) 0.48f else 1f
             drawRoundRect(
@@ -2086,7 +2061,6 @@ private fun LabelOverlay(
                 )
             }
             drawText(tl, topLeft = Offset(rect.left + padX, rect.top + padY), alpha = if (faint) 0.55f else 1f)
-            if (++shown >= cap) break
         }
     }
 }

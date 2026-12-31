@@ -28,6 +28,8 @@ final class StationSceneController {
         var firstPerson = false
         /// The whole station, not only what lies round the way.
         var showsAll = false
+        /// What stands round it, as clear blocks.
+        var buildings = false
     }
     /// What to look at once a build is ready; nil: the same place as before it.
     enum Goal { case whole, floor(Double), you(distance: Float?) }
@@ -59,6 +61,9 @@ final class StationSceneController {
     var goal: Goal?
     /// To be framed anew, or played, once it is built.
     var reframes = false, plays = false
+    /// Why the station as asked for last could not be laid out.
+    private(set) var failure: (any Error)?
+    var onFailure: (() -> Void)?
     private var shownWay = 0
     var platform: String?
     var labelScale: CGFloat = 1, pixelScale: CGFloat = 3
@@ -69,7 +74,7 @@ final class StationSceneController {
     var bodies: [SCNMaterial] = [], holograms: [SCNMaterial] = [], zones: [SCNMaterial] = []
     var cutaway = StationCutaway(), cutY = StationCutaway.never * 10
     var skins: [VehicleMesh.Skin: CGImage] = [:]
-    var trains: [StationVehicle] = [], ambient: [StationVehicle] = [], given = Set<StationTrain.Role>()
+    var trains: [StationVehicle] = [], ambient: [StationVehicle] = []
     let you = SCNNode(), accuracyDisc = SCNNode(), youArrow = SCNNode(), walker = SCNNode()
     lazy var car = StationLiftCar(look: look)
 
@@ -89,7 +94,6 @@ final class StationSceneController {
     var playing = false, playT = 0.0, playLast = 0.0, cueNext = false
     var stepper: Task<Void, Never>?
     var heading = V3(1, 0, 0)
-    var walkerYaw: Float = 0
     var along: Double?
     var lift: Lift?
 
@@ -98,6 +102,8 @@ final class StationSceneController {
 
     // labels
     var fixedLabels: [StationLabel] = [], labels: [StationLabel] = [], labelsStale = true, labelsMoved = true
+    /// The labels for Rust, and the same encoded: they stay while the camera moves.
+    var labelItems: [StationLabels.Item] = [], labelRows: Data?
     var pictures: [StationLabel: LabelPicture] = [:], labelNodes: [StationLabel: LabelNode] = [:]
     var lastTick = 0.0, quiet = false
 
@@ -108,8 +114,7 @@ final class StationSceneController {
         // (only its floors: the station itself is laid out once, by the first `rebuild`, off the main actor)
         plan = StationPlan(
             model: model,
-            solid: .init(key: solid.key, name: solid.name, levels: solid.levels),
-            route: nil
+            solid: .init(key: solid.key, name: solid.name, levels: solid.levels)
         )
         device = MTLCreateSystemDefaultDevice()!
         let c = SCNCamera()
@@ -146,14 +151,22 @@ final class StationSceneController {
     struct Built: @unchecked Sendable { var plan: StationPlan; var nodes: [SCNNode]; var bodies: [SCNMaterial] }
     @concurrent
     static func build(_ model: Station3D.Model, _ solid: Station3D.Solid, _ w: Wish,
-                      _ look: StationLook) async -> Built
+                      _ look: StationLook) async throws -> Built
     {
-        let p = StationPlan(model: model, solid: solid, route: w.route, showAll: w.showsAll, firstPerson: w.firstPerson)
-        let (nodes, bodies) = nodes(of: .make(p, look: look), look: look, eye: p.firstPerson)
-        return Built(plan: p, nodes: nodes, bodies: bodies)
+        let (plan, meshes) = try StationPlan.build(
+            model,
+            solid,
+            route: w.route,
+            showAll: w.showsAll,
+            buildings: w.buildings,
+            firstPerson: w.firstPerson,
+            look: look
+        )
+        let (nodes, bodies) = nodes(of: meshes, look: look, eye: w.firstPerson)
+        return Built(plan: plan, nodes: nodes, bodies: bodies)
     }
     /// (the tests have one that takes its time)
-    var builder: @concurrent @Sendable (Station3D.Model, Station3D.Solid, Wish, StationLook) async
+    var builder: @concurrent @Sendable (Station3D.Model, Station3D.Solid, Wish, StationLook) async throws
         -> Built = StationSceneController.build
 
     /// Builds the station as asked for (`wish`) off the main actor; until it is ready all goes on as it was. False when something
@@ -161,15 +174,24 @@ final class StationSceneController {
     @discardableResult
     func rebuild() async -> Bool {
         generation += 1
-        let g = generation, w = wish, b = await builder(model, solid, w, look)
+        let g = generation, w = wish, b: Built
+        do { b = try await builder(model, solid, w, look) } catch {
+            guard g == generation, !Task.isCancelled else { return false }
+            StationViewer.log
+                .error("\(self.model.key, privacy: .public): \(String(describing: error), privacy: .public)")
+            failure = error
+            onFailure?()
+            return false
+        }
         guard g == generation, !Task.isCancelled else { return false }
+        failure = nil
         let was = spot, newWay = w.way != shownWay, newEye = w.firstPerson != firstPerson
         plan = b.plan
         shownWay = w.way
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0
         install(b)
-        ambient = StationVehicle.ambient(plan, given: given, shown: trains)
+        ambient = StationVehicle.ambient(plan, shown: trains)
         drawTraffic()
         drawWay()
         fixedLabels = StationLabels.fixed(plan, platform: platform)
@@ -189,7 +211,7 @@ final class StationSceneController {
     }
 
     /// The station's meshes with their materials and pictures: at eye height too much for the main actor between two frames.
-    nonisolated private static func nodes(of w: StationWorld, look: StationLook,
+    nonisolated private static func nodes(of meshes: [String: MeshData], look: StationLook,
                                           eye: Bool) -> ([SCNNode], [SCNMaterial])
     {
         var nodes: [SCNNode] = [], bodies: [SCNMaterial] = []
@@ -215,33 +237,28 @@ final class StationSceneController {
             nodes.append(n)
             bodies.append(m)
         }
-        add(w.body, .body)
-        if eye {
-            add(w.floors, .pattern(StationPictures.floorTiles(), glow: nil, strength: 0))
-            add(w.walls, .pattern(StationPictures.wallPanel(), glow: nil, strength: 0))
-            add(
-                w.ceilings,
-                .pattern(StationPictures.ceilingPanel(glowing: false),
-                         glow: StationPictures.ceilingPanel(glowing: true),
-                         strength: 1.1),
-                oneSided: true
-            )
-            add(w.beds, .pattern(StationPictures.ballast(), glow: nil, strength: 0))
-            for (kind, m) in w.fronts { add(
-                m,
-                .pattern(
-                    StationPictures.front(kind, glowing: false),
-                    glow: StationPictures.front(kind, glowing: true),
-                    strength: 0.9
-                )
-            ) }
+        for (name, mesh) in meshes.sorted(by: { $0.key < $1.key }) {
+            switch name {
+            case "floors": add(mesh, .pattern(StationPictures.floorTiles(), glow: nil, strength: 0))
+            case "walls": add(mesh, .pattern(StationPictures.wallPanel(), glow: nil, strength: 0))
+            case "beds": add(mesh, .pattern(StationPictures.ballast(), glow: nil, strength: 0))
+            case "ceilings":
+                add(mesh, .pattern(StationPictures.ceilingPanel(glowing: false),
+                                   glow: StationPictures.ceilingPanel(glowing: true), strength: 1.1), oneSided: true)
+            case _ where name.hasPrefix("front:"):
+                let kind = String(name.dropFirst("front:".count))
+                add(mesh, .pattern(StationPictures.front(kind, glowing: false),
+                                   glow: StationPictures.front(kind, glowing: true), strength: 0.9))
+            case "lines": add(mesh, .line, order: 1, lines: true)
+            // (the lifts of the way and their landings stay where the rest is cut away)
+            case "wayMarks": add(mesh, .unlit, order: 1, cutaway: false)
+            case "shell": add(mesh, .glass, order: 3)
+            case "glass": add(mesh, .glass, order: 4)
+            case "wayGlass": add(mesh, .glass, order: 5, cutaway: false)
+            case "wayLines": add(mesh, .line, order: 5, cutaway: false, lines: true)
+            default: add(mesh, .body)
+            }
         }
-        add(w.lines, .line, order: 1, lines: true)
-        add(w.wayMarks, .unlit, order: 1, cutaway: false)
-        add(w.shell, .glass, order: 3)
-        add(w.glass, .glass, order: 4)
-        add(w.wayGlass, .glass, order: 5, cutaway: false)
-        add(w.wayLines, .line, order: 5, cutaway: false, lines: true)
         return (nodes, bodies)
     }
 
@@ -261,38 +278,43 @@ final class StationSceneController {
     }
 
     func drawWay() {
-        fill(way, StationWayMesh.whole(plan, doors: trains.compactMap(\.doorway), look: look), glow: 0.35, order: 0)
+        let meshes = plan.wayMeshes(doors: trains.compactMap { $0.doorway(plan) }, look: look)
+        fill(way, meshes, glow: 0.35, seenThrough: !firstPerson)
         labelsStale = true
     }
+    /// The step shown lies brighter over the way; at eye height one walks on it.
     func drawActive() {
-        fill(
-            active,
-            step.map { StationWayMesh.active(plan, step: $0, look: look) } ?? StationWayMesh(),
-            glow: 0.5,
-            order: 0
-        )
+        fill(active, firstPerson ? [:] : step.map { plan.wayMeshes(step: $0, look: look) } ?? [:], glow: 0.5)
     }
-    private func fill(_ node: SCNNode, _ m: StationWayMesh, glow: Float, order: Int) {
+    private func fill(_ node: SCNNode, _ meshes: [String: MeshData], glow: Float, seenThrough: Bool = false) {
         for n in node.childNodes { n.removeFromParentNode() }
         let eye = firstPerson
-        func add(_ d: MeshData, _ kind: StationMaterials.Kind, order: Int, _ change: (SCNMaterial) -> Void = { _ in }) {
+        func add(_ name: String, _ kind: StationMaterials.Kind, order: Int,
+                 _ change: (SCNMaterial) -> Void = { _ in })
+        {
+            guard let mesh = meshes[name] else { return }
             let mat = StationMaterials.make(kind, look: look, eyeHeight: eye, cutaway: false)
             change(mat)
-            guard let g = StationMaterials.geometry(d, mat) else { return }
+            guard let g = StationMaterials.geometry(mesh, mat) else { return }
             let n = SCNNode(geometry: g)
             n.renderingOrder = order
             node.addChildNode(n)
         }
-        add(m.rim, .unlit, order: order) { $0.isDoubleSided = false; $0.cullMode = .front }
-        if eye { add(m.core, .unlit, order: order + 2) } else { add(m.core, .plain, order: order) { $0.setValue(
-            NSNumber(value: glow),
-            forKey: "glow"
-        ) } }
-        add(m.marks, .unlit, order: order + 2)
-        add(m.xray, .flat, order: 10) {
-            $0.isDoubleSided = false
-            $0.readsFromDepthBuffer = false
-            $0.setValue(NSNumber(value: 0.4 as Float), forKey: "alphaScale")
+        // (seen from inside only, so that it rims the line)
+        add("case", .unlit, order: 0) { $0.isDoubleSided = false; $0.cullMode = .front }
+        for name in ["core", "joints"] {
+            if eye { add(name, .unlit, order: 2) } else {
+                add(name, .plain, order: 0) { $0.setValue(NSNumber(value: glow), forKey: "glow") }
+            }
+        }
+        add("line", .unlit, order: 2)
+        add("marks", .unlit, order: 2)
+        if seenThrough {
+            add("core", .flat, order: 10) {
+                $0.isDoubleSided = false
+                $0.readsFromDepthBuffer = false
+                $0.setValue(NSNumber(value: 0.4 as Float), forKey: "alphaScale")
+            }
         }
     }
 
@@ -300,13 +322,13 @@ final class StationSceneController {
 
     var stretch: Float { Float(plan.stretch) }
     func scenePoints(_ r: ArraySlice<Station3D.XYL>) -> [V3] {
-        r.map { plan.scene($0, lift: StationWayMesh.lift) }
+        r.map { plan.scene($0, lift: StationPlan.wayLift) }
     }
     func cut(along pts: [V3], radius: Float = StationCutaway.radius) {
         cutaway = StationCutaway(
             along: pts,
             ceilings: plan.levels.map { Float($0.z) * stretch - Float(StationPlan.slabT) },
-            way: StationWayMesh.lift,
+            way: StationPlan.wayLift,
             radius: radius
         )
         cutY = StationCutaway.never * 10
@@ -405,7 +427,7 @@ final class StationSceneController {
     func show(step i: Int) {
         guard let r = route, !r.steps.isEmpty else { return }
         let i = min(r.steps.count - 1, max(0, i)), s = r.steps[i],
-            conn = !StationPlan.isWalk(s.kind) && s.kind != .elevator
+            conn = !s.kind.isWalk && s.kind != .elevator
         (step, mode) = (i, .step)
         drawActive()
         cut(step: i)
@@ -424,8 +446,9 @@ final class StationSceneController {
     func show(floor id: Double) {
         guard let lv = plan.level(id) else { return }
         (step, mode) = (nil, .floor(id))
-        noCut(above: Float(lv.z) * stretch + StationWorld.wallH + 0.5)
-        let pts = plan.slabs(at: id).flatMap { s in s.rings[0].map { plan.scene($0, s.z) } }
+        // (just over its walls)
+        noCut(above: Float(lv.z) * stretch + 2.7)
+        let pts = solid.slabs(at: id).flatMap { s in s.rings[0].map { plan.scene($0, s.z) } }
         fly(to: .frame(
             pts.isEmpty ? [plan.scene(plan.centre, lv.z)] : pts,
             elev: 55,

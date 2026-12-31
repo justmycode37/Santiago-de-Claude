@@ -1,17 +1,23 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.journeys.asked
+import app.omniroute.santiago.journeys.course
+import app.omniroute.santiago.journeys.viasAhead
+import app.omniroute.santiago.journeys.withoutLabels
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.TimelineWire
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
 import java.util.Base64
 import kante.v1.Choose
-import kante.v1.Coord
 import kante.v1.Journey
-import kante.v1.OnboardRef
 import kante.v1.PlaceRef
 import kante.v1.PlanOptions
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
 import kante.v1.Trip
 import kante.v1.VehiclesRequest
+import kante.v1.Via
 import kante.v1.WalkRequest
 
 /**
@@ -24,8 +30,8 @@ internal class FollowRouting(val options: PlanOptions) {
 
     // Automatic requests carry a fix, a search area derived from it or the person's destination.
     // A cache miss must propagate to the caller's existing retry policy without a server attempt.
-    suspend fun nearby(client: KanteClient, here: LL, speed: Double, heading: Double?, limit: Int): NearbyTrips.Picked {
-        val box = NearbyTrips.boxAround(here, NearbyTrips.halfFor(speed))
+    suspend fun nearby(client: KanteClient, here: LL, half: Double, heading: Double?, limit: Int): NearbyTrips.Picked {
+        val box = NearbyTrips.boxAround(here, half)
         val vehicles = client.cachedVehicles(VehiclesRequest.newBuilder().setBbox(box).build())
         return NearbyTrips.picks(here, heading, vehicles.vehiclesList, limit)
     }
@@ -36,9 +42,12 @@ internal class FollowRouting(val options: PlanOptions) {
         trip: Trip,
         match: RideDetect.Match,
         now: Long,
+        state: FollowState?,
+        been: Int? = null,
     ): PlanResponse? {
-        val request = fromVehicle(journey, trip, match.nextSeq, now, match.lastSeq) ?: return null
-        return client.cachedPlan(request)
+        val vias = state?.viasAhead(now, been) ?: journey.viaList
+        val request = fromVehicle(journey, trip, match.nextSeq, now, match.lastSeq, vias) ?: return null
+        return client.cachedPlan(request.withoutLabels()).asked(vias)
     }
 
     suspend fun detour(client: KanteClient, ask: WalkRerouter.Ask, now: Long) = client.cachedWalk(walk(ask, now))
@@ -46,7 +55,7 @@ internal class FollowRouting(val options: PlanOptions) {
     // Store the message itself. Optional false/zero and repeated fields are meaningful to Kante.
     fun encode(): String = Base64.getEncoder().encodeToString(options.toByteArray())
 
-    private fun plan(journey: Journey, now: Long): PlanRequest.Builder? {
+    private fun plan(journey: Journey, now: Long, vias: List<Via>): PlanRequest.Builder? {
         val last = journey.legsList.lastOrNull() ?: return null
         val destination = PlaceRef.newBuilder()
         when {
@@ -61,39 +70,35 @@ internal class FollowRouting(val options: PlanOptions) {
             }
             else -> return null
         }
-        return PlanRequest.newBuilder().setTo(destination).setTime((now / 1000).toInt()).setOptions(options)
+        return PlanRequest.newBuilder()
+            .setTo(destination)
+            .addAllVia(vias)
+            .setTime((now / 1000).toInt())
+            .setOptions(options)
     }
 
-    fun replan(state: FollowState, lastFix: Coord?, now: Long): PlanRequest? {
-        val b = plan(state.journey, now) ?: return null
-        val leg = state.journey.legsList.getOrNull(state.legIndex)
-        if (
-            leg != null &&
-                leg.hasRide() &&
-                !leg.ride.cancelled &&
-                state.onBoard &&
-                !state.offRoute &&
-                state.missedLeg == null
-        ) {
-            b.setOnboard(OnboardRef.newBuilder().setTripId(leg.ride.tripId).setServiceDate(leg.ride.serviceDate))
-        } else {
-            val pos = state.position ?: lastFix ?: return null
-            b.setFrom(PlaceRef.newBuilder().setPos(pos))
+    /** From [start], else from where the timetable places them. [been]: see [FollowState.asks]. */
+    fun replan(state: FollowState, start: PlanStart?, now: Long, been: Int? = null): PlanRequest? {
+        val b = plan(state.journey, now, state.viasAhead(now, been)) ?: return null
+        when (start) {
+            is PlanStart.Aboard -> b.setOnboard(start.vehicle)
+            is PlanStart.At -> b.setFrom(start.place)
+            null -> b.setFrom(PlaceRef.newBuilder().setPos(state.position ?: return null))
         }
         return b.build()
     }
 
     /** [lastSeq]: the call passed last. What gets off by then is no way on. */
-    fun fromVehicle(journey: Journey, trip: Trip, nextSeq: Int?, now: Long, lastSeq: Int): PlanRequest? =
-        plan(journey, now)
-            ?.setOnboard(
-                OnboardRef.newBuilder().setTripId(trip.tripId).setServiceDate(trip.serviceDate).apply {
-                    // A delayed response can name a stop already passed. Omit the hint and let Kante
-                    // choose the next one whenever its call is missing, skipped or no longer ahead.
-                    val call = trip.callsList.firstOrNull { it.seq == nextSeq && !it.skipped }
-                    if (call != null && (call.arrMs() ?: call.depMs() ?: 0L) >= now - 60_000L) setNextSeq(call.seq)
-                },
-            )
+    fun fromVehicle(
+        journey: Journey,
+        trip: Trip,
+        nextSeq: Int?,
+        now: Long,
+        lastSeq: Int,
+        vias: List<Via> = journey.viaList,
+    ): PlanRequest? =
+        plan(journey, now, vias)
+            ?.setOnboard(onboardRef(trip.tripId, trip.serviceDate, trip.callsList, nextSeq, now))
             ?.setChoose(Choose.newBuilder().setAfterSeq(lastSeq))
             ?.build()
 
@@ -116,4 +121,33 @@ internal class FollowRouting(val options: PlanOptions) {
             runCatching { PlanOptions.parseFrom(Base64.getDecoder().decode(it)) }.getOrNull()
         }
     }
+}
+
+/** The places still to go through from where they are, after the first [been]. */
+private fun FollowState.viasAhead(now: Long, been: Int?): List<Via> =
+    if (journey.viaCount == 0) emptyList() else journey.viasAhead(whereabouts(), now, been)
+
+/**
+ * Whether to ask if they have been at the next place to go through, before a new plan leaves it out. They have been at
+ * the first [been] of them. Without a position nobody can tell.
+ */
+internal fun FollowState.asks(been: Int, asking: TimelineWire.Asking, now: Long): Boolean =
+    gps &&
+        been < journey.viaCount &&
+        journey.course(setOut = true, now = now, place = whereabouts(), asking = asking)?.vias?.getOrNull(been)?.ask ==
+            true
+
+private fun FollowState.whereabouts(): TimelineWire.Whereabouts {
+    val ride =
+        journey.legsList
+            .getOrNull(legIndex)
+            ?.takeIf { it.hasRide() }
+            ?.let { rideStep(legIndex, it.ride, null, ::decodeLL) }
+    return TimelineWire.Whereabouts(
+        here = position?.takeIf { gps }?.let { TimelineWire.Point(it.lat, it.lon) },
+        kmIn = legProgress * (ride?.lengthKm ?: 0.0),
+        leg = legIndex,
+        movedOff = onBoard,
+        stopKm = ride?.stopKm?.asList().orEmpty(),
+    )
 }

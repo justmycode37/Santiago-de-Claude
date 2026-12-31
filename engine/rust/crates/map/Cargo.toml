@@ -4,13 +4,21 @@ edition.workspace = true
 version.workspace = true
 
 [dependencies]
+base64 = "0.22"
+kante-coach.workspace = true
+kante-line = { path = "../line" }
+kurbo = "0.13"
 bytemuck = { version = "1", features = ["derive"] }
 bincode.workspace = true
 earcut = "0.4"
 flate2.workspace = true
 glam = "0.30"
 log = "0.4"
+zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
+zune-core = "0.5"
+image-webp = "0.2"
 png = "0.18"
+prost = { version = "0.14", default-features = false, features = ["derive", "std"] }
 rustc-hash.workspace = true
 serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
@@ -30,8 +38,8 @@ wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
 
-[target.'cfg(any(target_os = "android", target_vendor = "apple"))'.dependencies]
-pollster = "0.4"
-
 [dev-dependencies]
+kante-rules.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 pollster = "0.4"

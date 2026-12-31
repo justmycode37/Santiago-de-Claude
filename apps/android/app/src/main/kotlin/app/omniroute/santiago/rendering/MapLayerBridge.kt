@@ -82,13 +82,6 @@ internal interface MapLayerRenderer {
     /** The layer's turn in the frame, with MapLibre's framebuffer bound. */
     fun render(frame: MapLayerFrame)
 
-    /** The last [render] drew exactly what the one before it drew. */
-    val repeats: Boolean
-        get() = false
-
-    /** Whether the last [render] drew anything within these pixels of the viewport (y up, ends excluded). */
-    fun touches(x0: Int, y0: Int, x1: Int, y1: Int): Boolean = true
-
     /** The context went away with everything in it. Delete nothing. */
     fun contextLost()
 
@@ -127,13 +120,6 @@ internal class MapLayerBridge(
     /** The renderer threw and draws no more (told once, on the render thread). */
     private val onFailed: () -> Unit = {},
 ) {
-    val repeats
-        get() = renderer.repeats
-
-    fun touches(x0: Int, y0: Int, x1: Int, y1: Int) = renderer.touches(x0, y0, x1, y1)
-
-    /** Asked when the layer's turn in MapLibre's frame has come. False: it is drawn later in the frame ([replay]). */
-    @Volatile var turn: (() -> Boolean)? = null
     private val frame = MapLayerFrame()
     private var hosts = 0
     private var created = false
@@ -187,7 +173,6 @@ internal class MapLayerBridge(
     private fun onRender(values: DoubleArray) {
         if (failed) return
         create()
-        if (turn?.invoke() == false) return
         frame.values = values
         // After a custom layer MapLibre sets all its GL state again, except the program: when its next piece needs the
         // one it used last, it trusts its own record (DrawableGL::draw) and draws with whatever is current. Left with

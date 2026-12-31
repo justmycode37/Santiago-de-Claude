@@ -97,7 +97,7 @@ struct VehicleLayoutTests {
         for e in try same() { #expect(LiveGeo.distM(e.1, b) < 1) }
         // one that is too far off the edge does not count
         bodies.stopMark = { _, _ in LiveGeo.offset(zero, east: 0, north: 12) }
-        #expect(bodies.inset(dwell, share: 0, length: 42) == 0)
+        for (e, f) in zip(try same(), free) { #expect(LiveGeo.distM(e.1, f.1) < 0.1) }
     }
 
     @Test func oneWithoutAWayHasNoBody() {
@@ -313,7 +313,7 @@ struct VehicleLayoutTests {
 
     /// Plays two for `seconds` and gives the least distance between them, and how far each front got.
     private func play(_ list: [MapVehicle], seconds: Double,
-                      from: Double = 0) throws -> (least: Double, last: [VehicleLayout.Placed])
+                      from: Double = 0) throws -> (least: Double, last: [VehicleLayout.Placed], back: Double)
     {
         let layout = VehicleLayout()
         var least = Double.infinity, last: [VehicleLayout.Placed] = []
@@ -323,7 +323,9 @@ struct VehicleLayoutTests {
             last = layout.place(list, clock: t) { _, _ in .yes }
             if last.count == 2 { least = min(least, apart(last[0], last[1])) }
         }
-        return (least, last)
+        // (how far from where its times have it one is drawn)
+        let back = last.map { LiveGeo.distM($0.middle, layout.shown[$0.vehicle.id]!.coordinate) }.max() ?? 0
+        return (least, last, back)
     }
 
     /// Round a bend the one behind waits for the one that stands at the stop, though the straight lines through them differ.
@@ -387,7 +389,7 @@ struct VehicleLayoutTests {
             let b = try #require(layout.place(list, clock: t) { _, _ in .yes }.first { $0.vehicle.id == "b" }),
                 e = east(b.middle)
             if let was, abs(e - was) > 20 { #expect(b.shown.strength < 0.4) }
-            (least, most, was) = (min(least, b.shown.strength), max(most, east(b.shown.coordinate) - e), e)
+            (least, most, was) = (min(least, b.shown.strength), max(most, east(layout.shown["b"]!.coordinate) - e), e)
         }
         #expect(least < 0.4 && most > 100 && most < 520, "\(least) \(most)")
         #expect(abs((was ?? 0) - 2750) < 150, "\(was ?? 0)")
@@ -411,7 +413,7 @@ struct VehicleLayoutTests {
                 one("a", 400, way(at(-600), at(600)), at(-600), at(600)),
                 one("b", under, way(at(0, -600), at(0, 600)), at(0, -600), at(0, 600))
             ]
-            return try play(list, seconds: 45).last.map { LiveGeo.distM($0.middle, $0.shown.coordinate) }.max() ?? 0
+            return try play(list, seconds: 45).back
         }
         #expect(try late(392) < 1)
         #expect(try late(400) > 20)
@@ -480,7 +482,7 @@ struct VehicleLayoutTests {
             layout.step(list, at: t, clock: t)
             for p in layout.place(list, clock: t, seen: { _, _ in .yes }) { most = max(
                 most,
-                abs(east(p.middle) - east(p.shown.coordinate))
+                abs(east(p.middle) - east(layout.shown[p.vehicle.id]!.coordinate))
             ) }
         }
         #expect(most < 5, "\(most) m behind its times")
@@ -500,7 +502,7 @@ struct VehicleLayoutTests {
             let t = Double(k) / 10, list = answer(t < 40 ? 60 : 0)
             layout.step(list, at: t, clock: t)
             for p in layout.place(list, clock: t, seen: { _, _ in .yes }) { (most, fastest) = (
-                max(most, abs(east(p.middle) - east(p.shown.coordinate))),
+                max(most, abs(east(p.middle) - east(layout.shown[p.vehicle.id]!.coordinate))),
                 max(fastest, p.shown.speed)
             ) }
         }
@@ -751,12 +753,12 @@ struct VehicleLayoutTests {
                 zero
             )
         #expect(
-            !was.hop.standing && was.hop.nextSeq == (goesOn ? 2 : 3) && before.allSatisfy { abs($0 - 3) < 0.05 },
+            !was.stands && was.seq == (goesOn ? 2 : 3) && before.allSatisfy { abs($0 - 3) < 0.05 },
             "\(before)"
         )
         // (the camera asks first, then the frame lays it: with the heights it had, and with those of its new ways)
         b.layout.step(one: then, at: goesOn ? 65 : 59, clock: t + 0.02)
-        #expect(b.layout.shown["bus"]?.hop.standing == goesOn && b.layout.shown["bus"]?.hop.nextSeq == then.hop.nextSeq)
+        #expect(b.layout.shown["bus"]?.stands == goesOn && b.layout.shown["bus"]?.seq == then.hop.nextSeq)
         let on = try b.north(then, p, zero), known = b.layout.again(p, decks: decks).middle
         #expect(
             abs(on[0] - 3) < 0.05 && abs(on[2] - 3) < 0.05 && abs(LiveGeo.xy(known, from: zero).y - 3) < 0.05,
@@ -893,22 +895,40 @@ struct VehicleLayoutTests {
         #expect(abs(gone.0 - 150) < 2 && abs(gone.1 + 150) < 2, "\(gone)")
     }
 
-    @Test func nearerIsWhatIsLowerWhereTheyMeet() {
-        let far = [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 50)], near = [CGPoint(x: 50, y: 40), CGPoint(x: 200, y: 115)]
-        #expect(VehicleLook.nearer(near, far)! > 0 && VehicleLook.nearer(far, near)! < 0)
-        #expect(VehicleLook.nearer(far, [CGPoint(x: 150, y: 0), CGPoint(x: 160, y: 9)]) == nil)
-    }
-
-    @Test func oneAnAnswerLeavesOutStaysForTwoMore() {
-        let hop = VehicleHop(from: at(0), to: at(100), dep: 0, arr: 60, nextSeq: 1), a = tram("a", hop), b = tram(
-            "b",
-            hop
-        )
-        var l = MapVehicle.merge([a, b], [a])
-        #expect(l.map(\.id) == ["a", "b"])
-        l = MapVehicle.merge(l, [a])
-        #expect(l.count == 2)
-        #expect(MapVehicle.merge(l, [a]).count == 1)
+    /// Who is on the map is what the answers say, and one they leave out stays for two more.
+    @Test func oneAnAnswerLeavesOutStaysForTwoMore() throws {
+        let hop = VehicleHop(from: at(0), to: at(100), dep: 0, arr: 60, nextSeq: 1), layout = VehicleLayout()
+        var list = ["a", "b"].map { tram($0, hop) }
+        func answer(_ ids: [String], _ t: Double) -> VehicleLayout.Kept? {
+            let rows = ids.map { VehicleLayout.Known(id: $0, at: at(0), isKept: false) }
+            return layout.answer(scope: "map", time: t, clock: t, at: at(0), rows: rows)
+        }
+        #expect(answer(["a", "b"], 10)?.show == [0, 1])
+        layout.step(list, at: 10, clock: 10)
+        #expect(answer(["a"], 5) == nil, "an earlier one that took longer")
+        #expect(answer(["a"], 20)?.keep == ["b"])
+        #expect(answer(["a"], 30)?.keep == ["b"])
+        layout.step(list, at: 30, clock: 30)
+        #expect(layout.shown.count == 2)
+        #expect(answer(["a"], 40)?.keep == [])
+        list.removeLast()
+        // nothing is heard any more: it grows pale, and goes
+        layout.step(list, at: 80, clock: 80)
+        #expect(layout.mark("a")?.stale == false)
+        layout.step(list, at: 90, clock: 90)
+        #expect(layout.mark("a")?.stale == true)
+        layout.step(list, at: 161, clock: 161)
+        #expect(layout.shown.isEmpty && layout.lost == ["a"])
+        layout.step(list.map { $0 }, at: 162, clock: 162)
+        #expect(layout.shown.isEmpty, "the list it was in does not bring it back")
+        #expect(answer(["a"], 170)?.show == [0])
+        layout.step(list.map { $0 }, at: 170, clock: 170)
+        #expect(layout.shown.count == 1 && layout.lost.isEmpty)
+        // one that is known of from elsewhere stays without any answer
+        layout.held = ["a"]
+        layout.step(list.map { $0 }, at: 171, clock: 171)
+        layout.step(list, at: 400, clock: 400)
+        #expect(layout.shown.count == 1 && layout.lost.isEmpty)
     }
 
     @Test func aMakeIsFoundOnce() {
@@ -927,15 +947,32 @@ struct VehicleLayoutTests {
         #expect(makes.of(mode: .tram, category: "T", operator: "BERNMOBIL", name: "6") != a)
     }
 
+    /// The shared fleet says how the parts of one stand on the heights the world knows. (Sizes, slopes, cabs and joints: engine/rust/crates/coach.)
+    @Test func itsPartsStandWhereTheWorldHasThem() throws {
+        let to = at(1000), layout = VehicleLayout(), one = tram("a", VehicleHop(
+            from: zero, to: to, dep: 0, arr: 100, nextSeq: 2, way: way(zero, to), mode: .tram
+        ))
+        layout.step([one], at: 50, clock: 0)
+        let placed = try #require(layout.place([one], clock: 0) { _, _ in .yes }.first), n = one.make.parts.count
+        func stand(_ zero: CLLocationCoordinate2D?) throws -> VehicleLayout.Stood {
+            let row = VehicleLayout.Standing(
+                id: "a", cars: placed.cars.map { $0.map { [VehicleBodies.point($0.0), VehicleBodies.point($0.1)] } },
+                seas: [[500, nil]] + Array(repeating: [500, 500], count: n - 1)
+            ), all = layout.coaches([row], round: zero, zoom: 19, scale: 10)
+            return try #require(all.first ?? nil)
+        }
+        let stood = try stand(zero), first = try #require(stood.coaches.first)
+        #expect(stood.coaches.count == n && stood.coaches.map(\.part) == Array(0 ..< n) && stood.bar == nil)
+        #expect(stood.coaches.allSatisfy { $0.rear.z == 500 && $0.front.z == 500 && $0.car == -1 })
+        #expect(first.width == Float(one.make.width) && first.joint != nil && stood.coaches.last?.joint == nil)
+        let middle = (first.rear.x + stood.coaches[n - 1].front.x) / 2
+        #expect(abs(Double(middle) - 500) < 1)
+        #expect(stood.seas[0][0] == 500 && stood.seas[0][1] == nil)
+        let flat = try stand(nil)
+        #expect(flat.coaches.isEmpty && flat.seas.count == n)
+    }
+
     @Test func looks() {
-        #expect([13.5, 13.75, 13.875, 14, 17].map(VehicleLook.strength) == [0, 0, 0.5, 1, 1])
-        // a dot grows until the vehicle itself is drawn
-        #expect(VehicleLook.dotScale(13) == 0.6 && VehicleLook.dotScale(14.5) > VehicleLook.dotScale(14) && VehicleLook
-            .dotScale(VehicleLook.bodyZoom) == 1)
-        let bus = VehicleMake.of(mode: .bus, category: "B", operator: "", name: "10")
-        #expect(VehicleLook.width(bus, zoom: 15, pointsPerMetre: 0.6) == 2.5)
-        #expect(VehicleLook.width(bus, zoom: 17, pointsPerMetre: 2.4) == 3.3 * 2.4, "no wider than its lane")
-        #expect(VehicleLook.width(bus, zoom: 19, pointsPerMetre: 10) == 25.5)
         #expect(!VehicleLook.due(since: 0.1, pointsPerSecond: 3, tilted: false, free: false))
         #expect(VehicleLook.due(since: 0.1, pointsPerSecond: 3, tilted: false, free: true))
         #expect(VehicleLook.due(since: 0.016, pointsPerSecond: 40, tilted: false, free: false))
@@ -956,8 +993,6 @@ struct VehicleLayoutTests {
                 free: false,
                 least: 1 / 30
             ))
-        #expect(VehicleLook.shade(0xFF8000, 0.5) == 0x804000)
-        #expect(VehicleLook.shade(0x000000, 1.5) == 0x808080)
     }
 
     // MARK: Tunnels
@@ -1109,23 +1144,12 @@ struct VehicleLayoutTests {
         #expect(p.tunnel.first == false && p.tunnel.last == true)
     }
 
-    /// However seldom it is drawn, each has been looked at within a second; and nobody comes into the picture unseen.
+    /// However seldom it is drawn, each has been looked at within a second.
     @Test func whatIsDoneNowAndThenIsDoneInTime() {
         for (n, every) in [(3, 0.25), (80, 0.25), (200, 0.25), (200, 1 / 30.0), (1000, 1 / 60.0), (200, 3)] {
             var left = n, time = 0.0
             while left > 0 { left -= VehicleLook.looks(of: n, since: every); time += every }
             #expect(time <= max(1, every) + every, "\(n) every \(every) s")
         }
-        for (speed, perMetre) in [0.0, 5, 40, 90].flatMap({ s in [0.3, 2.5, 20].map { (s, $0) } }) {
-            let p = speed * perMetre
-            // (from one drawing to the next where nothing else moves)
-            #expect(!VehicleLook.due(since: 0.2, pointsPerSecond: 0, tilted: true, free: false) && VehicleLook
-                .ahead(p) >= p * 0.25)
-            for gap in [0.0, 10, 100, 1000, 10000] {
-                let t = VehicleLook.away(gap, speed: speed, pointsPerMetre: perMetre)
-                #expect(t >= 0 && t <= 1 && (t == 0 || (t + 0.25) * p < gap), "\(speed) m/s, \(perMetre), \(gap): \(t)")
-            }
-        }
-        #expect(VehicleLook.away(1000, speed: 10, pointsPerMetre: 2.5) == 1)
     }
 }

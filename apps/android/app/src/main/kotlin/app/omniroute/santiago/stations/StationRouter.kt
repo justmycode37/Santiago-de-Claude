@@ -3,11 +3,8 @@ package app.omniroute.santiago.stations
 import app.omniroute.santiago.kante.StationIdentity
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 
-/** Local geometry and instructions for the routes returned by kante-ways. */
+/** The questions and answers of kante-ways, which finds the ways through a station. */
 object StationRouter {
     // MARK: Inputs and outputs
 
@@ -24,14 +21,35 @@ object StationRouter {
 
     /** Where a route starts or ends. */
     sealed interface Endpoint {
-        data class Stop(val ref: StopRef, val fallback: XY? = null, val level: Double? = null) : Endpoint
+        /**
+         * [fallback]: where it is, for a platform the model does not have, on a [level] of the model or the floor with
+         * that [number] on its signs.
+         */
+        data class Stop(
+            val ref: StopRef,
+            val fallback: XY? = null,
+            val level: Double? = null,
+            val number: Double? = null,
+        ) : Endpoint
 
         data class Node(val index: Int) : Endpoint
 
         data class Entrance(val name: String) : Endpoint
 
-        /** A free position, on a level when it is known (else outdoor street level is preferred). */
-        data class Position(val xy: XY, val level: Double? = null) : Endpoint
+        /**
+         * A free position, on a [level] of the model or on the floor with that [number] on its signs, when one of them
+         * is known (else outdoor street level is preferred).
+         */
+        data class Position(
+            val xy: XY,
+            val level: Double? = null,
+            val number: Double? = null,
+            /** Of a bay without a number: its stop, and how far (m) from there it may lie. */
+            val uic: String? = null,
+            val tolerance: Double? = null,
+            /** A timed walk may join its way so far (m) from here, on this floor. */
+            val within: Double? = null,
+        ) : Endpoint
     }
 
     /** The journey settings the router reads; the stricter ones imply the others (wheelchair → stepFree → the rest). */
@@ -43,6 +61,8 @@ object StationRouter {
         val walkKmh: Double = Time.WALK_KMH,
         /** The day closures are evaluated for, "YYYY-MM-DD"; null = today in Switzerland. */
         val day: String? = null,
+        /** The walk of a journey: only between places the model surely has. */
+        val timed: Boolean = false,
     )
 
     enum class StepKind(val id: String) {
@@ -141,7 +161,7 @@ object StationRouter {
         val toAt: Boolean = false,
         /** Rust has already fitted this walk to the floors and obstacles in the 3D model. */
         val isLaid: Boolean = false,
-        internal val floors: List<Double> = emptyList(),
+        internal val floors: List<Station3D.Level> = emptyList(),
     ) {
         internal val markers by lazy { previewMarkers() }
 
@@ -181,164 +201,10 @@ object StationRouter {
         const val WALK_KMH = 4.7
     }
 
-    internal const val WALK = 0
-    internal const val STAIRS = 1
-    internal const val ESC = 2
-    internal const val RAMP = 3
-    internal const val LIFT = 4
-    internal const val NONE = 5
-
-    internal fun kindCode(s: String): Int =
-        when (s) {
-            "stairs",
-            "steps" -> STAIRS
-            "escalator" -> ESC
-            "ramp" -> RAMP
-            "elevator",
-            "lift" -> LIFT
-            else -> WALK
-        }
-
     fun platformKey(p: String?): String = StationIdentity.key(p)
 
     // MARK: Dates
 
     /** Today in Switzerland, "YYYY-MM-DD". */
     fun today(): String = LocalDate.now(ZoneId.of("Europe/Zurich")).toString()
-
-    // MARK: Geometry
-
-    internal fun inRing(x: Double, y: Double, ring: List<XY>): Boolean {
-        var inside = false
-        var j = ring.size - 1
-        for (i in ring.indices) {
-            val xi = ring[i].x
-            val yi = ring[i].y
-            val xj = ring[j].x
-            val yj = ring[j].y
-            if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside
-            j = i
-        }
-        return inside
-    }
-
-    // MARK: Prepared model (cached per model)
-
-    internal class PArea(
-        val area: Station3D.Area,
-        val level: Int,
-        val x0: Double,
-        val y0: Double,
-        val x1: Double,
-        val y1: Double,
-        val prio: Int,
-    )
-
-    internal class Prepared(val model: Station3D.Model, solid: StationSolid? = null) {
-        val rules = StationRules(model, solid)
-        val nodes = model.graph.nodes
-        val kind = model.graph.edges.map { kindCode(it.kind) }
-        var areas: List<PArea> = emptyList()
-        var platKeys: Array<List<String>?> = arrayOfNulls(model.graph.edges.size)
-    }
-
-    private val prepCache = LinkedHashMap<String, Prepared>()
-
-    internal fun clearCache() {
-        synchronized(prepCache) { prepCache.clear() }
-    }
-
-    internal fun prepare(model: Station3D.Model): Prepared {
-        val id =
-            "${model.key}|${model.built}|${model.graph.nodes.size}|${model.graph.edges.size}|${System.identityHashCode(model.graph)}"
-        synchronized(prepCache) {
-            prepCache[id]?.let {
-                return it
-            }
-        }
-        val p = build(model)
-        synchronized(prepCache) {
-            if (prepCache.size > 12) prepCache.clear()
-            prepCache[id] = p
-        }
-        return p
-    }
-
-    internal fun build(model: Station3D.Model, solid: StationSolid? = null): Prepared {
-        val P = Prepared(model, solid)
-
-        val nodes = P.nodes
-        val edges = model.graph.edges
-        // Areas for matching transfer endpoints to platforms.
-        P.areas =
-            model.areas
-                .filter { it.ring.size >= 3 && it.kind != Station3D.AreaKind.ROOM }
-                .map { a ->
-                    var x0 = Double.POSITIVE_INFINITY
-                    var y0 = Double.POSITIVE_INFINITY
-                    var x1 = Double.NEGATIVE_INFINITY
-                    var y1 = Double.NEGATIVE_INFINITY
-                    for (p in a.ring) {
-                        x0 = min(x0, p.x)
-                        x1 = max(x1, p.x)
-                        y0 = min(y0, p.y)
-                        y1 = max(y1, p.y)
-                    }
-                    val prio =
-                        when (a.kind) {
-                            Station3D.AreaKind.PLATFORM -> 0
-                            Station3D.AreaKind.FLOOR -> 1
-                            Station3D.AreaKind.PLAZA -> 2
-                            else -> 3
-                        }
-
-                    PArea(a, Math.round(a.level).toInt(), x0, y0, x1, y1, prio)
-                }
-        for ((e, edge) in edges.withIndex()) {
-            val pa = nodes.getOrNull(edge.a) ?: continue
-            val pb = nodes.getOrNull(edge.b) ?: continue
-            val area =
-                areasAt(P, (pa.x + pb.x) / 2, (pa.y + pb.y) / 2, (pa.level + pb.level) / 2).firstOrNull {
-                    it.kind == Station3D.AreaKind.PLATFORM
-                }
-            if (area != null) P.platKeys[e] = platformRefs(area)
-        }
-        P.rules.load()
-        return P
-    }
-
-    /** Areas containing (x, y) on that floor (whole level ± 0.3), best first: platform, floor, plaza, other. */
-    internal fun areasAt(P: Prepared, x: Double, y: Double, level: Double): List<Station3D.Area> {
-        val lr = Math.round(level).toDouble()
-        if (abs(level - lr) > 0.3) return emptyList()
-        val out = ArrayList<PArea>()
-        for (A in P.areas) {
-            if (A.level != lr.toInt()) continue
-            if (x < A.x0 || x > A.x1 || y < A.y0 || y > A.y1) continue
-            if (!inRing(x, y, A.area.ring)) continue
-            if (A.area.holes.any { it.size >= 3 && inRing(x, y, it) }) continue
-            out.add(A)
-        }
-        return out.sortedBy { it.prio }.map { it.area }
-    }
-
-    internal fun platformRefs(area: Station3D.Area): List<String> = StationIdentity.refs(area.refs)
-
-    // MARK: Endpoints
-
-    /** A place on the graph a route can start or end at: a node, or a point on an edge (s = 0…1 from a to b). */
-    internal data class End(
-        val node: Int? = null,
-        val edge: Int = -1,
-        val s: Double = 0.0,
-        val point: XYL,
-        val dist: Double = 0.0,
-        val stop: Int? = null,
-        val closedStop: Boolean = false,
-        val onPlatform: Boolean = false,
-        val entrance: Int? = null,
-        val closedEntrance: Boolean = false,
-        val sectors: List<String>? = null,
-        val at: Boolean = false,
-    )
 }

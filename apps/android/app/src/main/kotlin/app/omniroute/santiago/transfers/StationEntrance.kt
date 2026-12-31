@@ -18,6 +18,7 @@ import kotlin.math.abs
  */
 internal class StationEntrance
 private constructor(
+    val entrance: Station3D.Entrance,
     val endpoint: StationRouter.Endpoint.Node,
     val section: StreetSection,
 ) {
@@ -60,21 +61,16 @@ private constructor(
                 if (cut <= 0 || cut >= points.lastIndex || cut !in walk.network.from..walk.network.to) continue
                 val floor = walk.getLevels(cut)
                 val at = model.toLocal(points[cut].lat, points[cut].lon)
-                val entrance =
-                    model.entrances.firstOrNull { e ->
-                        val node = model.graph.nodes.getOrNull(e.node) ?: return@firstOrNull false
-                        (at - e.xy).length <= 2.0 &&
-                            (at - node.xy).length <= 2.0 &&
-                            e.closed?.active(day) != true &&
-                            node.level == e.level &&
-                            if (floor.hasLevel()) abs(e.level - floor.level) < .01 else e.level == 0.0
-                    } ?: continue
+                val number = if (floor.hasLevel()) floor.level.toDouble() else null
+                val (entrance, node) =
+                    model.rules.entrance(StationRouter.Endpoint.Position(at, number = number), day) ?: continue
                 val retained = if (incoming) steps.take(i) else steps.drop(i)
                 // Street-only steps carry over. A second indoor section or a
                 // separate change of floor needs its original complete path.
                 if (!forViewer && retained.any { it.kind !in streetKinds }) continue
                 return StationEntrance(
-                    StationRouter.Endpoint.Node(entrance.node),
+                    entrance,
+                    node,
                     StreetSection(walk, points, incoming, cut, retained),
                 )
             }
@@ -101,6 +97,8 @@ internal class StreetSection(
     private val incoming: Boolean,
     private val cut: Int,
     private val street: List<WalkStep>,
+    /** It leads to or from an entrance, not a platform that the model does not have. */
+    private val entrance: Boolean = true,
 ) {
     private val complete = if (incoming) cut == points.lastIndex else cut == 0
 
@@ -125,7 +123,7 @@ internal class StreetSection(
         val offset = if (incoming) 0 else route.lastIndex - cut
         val graph =
             if (incoming) Range.newBuilder().setFrom(original.network.from).setTo(vertices.lastIndex)
-            else Range.newBuilder().setTo(original.network.to + offset)
+            else inside.network.toBuilder().setTo(original.network.to + offset)
         val out =
             inside
                 .toBuilder()
@@ -138,8 +136,8 @@ internal class StreetSection(
                 .setNetwork(graph)
                 .clearSteps()
         if (complete) {
-            out.setStairsUp(original.stairsUp)
-                .setStairsDown(original.stairsDown)
+            out.setStairsUp(original.stairsUp + inside.stairsUp)
+                .setStairsDown(original.stairsDown + inside.stairsDown)
                 .setLifts(original.lifts + inside.lifts)
                 .setEscalators(original.escalators + inside.escalators)
         }
@@ -157,7 +155,7 @@ internal class StreetSection(
                             step
                                 .toBuilder()
                                 .setKind(WalkStepKind.WALK_STEP_KIND_WALK)
-                                .setText("Walk to the station entrance"),
+                                .setText(if (entrance) "Walk to the station entrance" else "Continue"),
                         )
                 } else out.addSteps(step)
             }
@@ -188,6 +186,12 @@ internal class StreetSection(
         }
         // Retain only the exact surviving roof ranges. Their vertex numbers
         // may have moved when an exit walk was replaced.
+        if (incoming) {
+            out.clearCovered()
+            for (cover in inside.coveredList) out.addCovered(
+                cover.toBuilder().setFrom(cover.from + cut).setTo(cover.to + cut),
+            )
+        }
         for (cover in original.coveredList) {
             val first = maxOf(cover.from, if (incoming) 0 else cut)
             val last = minOf(cover.to, if (incoming) cut else points.lastIndex)

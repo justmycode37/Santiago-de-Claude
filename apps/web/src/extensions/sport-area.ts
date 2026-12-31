@@ -674,7 +674,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   };
   function ensure() {
     try {
-      if (!map.getSource('route')) return;
+      if (!map.getStyle()) return;
       for (const [src, data] of [
         [id, s.areaFC],
         [ROUTE_SRC, s.routeFC],

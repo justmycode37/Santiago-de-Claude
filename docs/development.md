@@ -487,8 +487,7 @@ with `stationFrame()`, never with `localFrame()`.
   Scan reads the stop image tiles from a binary file packed by `apps/web/scripts/scan-pack.mts`.
 - `APP_LANG` from `translate.js`, which runs before the bundle;
 - `EARLY_GEO`, `EARLY_STYLE`, `EARLY_PLATFORMS` and `scriptFailed` from the scripts in the `<head>` of `index.html` (the location and the
-  map style, started before anything else has loaded; what to do when the page's script did not load), and
-  `SOLID_READY` on `apps/web/station3d-solid.html`;
+  map style, started before anything else has loaded; what to do when the page's script did not load);
 - `map` and `showDestinationJourney`, used by the [original pitch recording scripts](https://github.com/justmycode37/Santiago-de-Claude/blob/491dfc228b0b6141003b685bd9db367be5494287/archive/README.md#earlier-snapshots).
 
 `apps/web/src/types/` holds the types of those globals and the ones no module owns (the engine's are generated from its schema

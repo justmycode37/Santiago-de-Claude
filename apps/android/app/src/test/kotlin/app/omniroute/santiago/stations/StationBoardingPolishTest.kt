@@ -77,17 +77,6 @@ class StationBoardingPolishTest {
         assertEquals("A–B", range)
     }
 
-    @Test
-    fun namesOnlyWhollyInsideTheView() {
-        assertTrue(labelFits(10f, 10f, 60f, 30f, 400f, 300f))
-        assertTrue(labelFits(0f, 0f, 400f, 300f, 400f, 300f))
-        // over the top (the screen's header), the sides or the bottom
-        assertFalse(labelFits(10f, -4f, 60f, 16f, 400f, 300f))
-        assertFalse(labelFits(-1f, 10f, 60f, 30f, 400f, 300f))
-        assertFalse(labelFits(350f, 10f, 401f, 30f, 400f, 300f))
-        assertFalse(labelFits(10f, 290f, 60f, 310f, 400f, 300f))
-    }
-
     private fun state(): StationViewState {
         val s = StationViewState("8507000", CoroutineScope(Dispatchers.Unconfined), null, null, StationRouter.Prefs())
         s.train =

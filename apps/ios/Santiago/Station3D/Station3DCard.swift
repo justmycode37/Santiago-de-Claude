@@ -86,6 +86,7 @@ struct Station3DCard: View {
             Station3DPicker(store: store) { rest = .low }
         }
         if let note = store.model?.layoutNote { Note(note) }
+        ForEach(store.announcements, id: \.self) { Note($0) }
         if !store.sources.isEmpty { Text(line: store.sources).font(.caption2).foregroundStyle(Palette.small).padding(
             .top,
             14

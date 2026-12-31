@@ -72,6 +72,17 @@ final class StationWayTests: XCTestCase {
         await StationWay.find(try ask(t), stations: stations) { await street.walk($0, approximate: approximate) }
     }
 
+    /// The made-up Bern is the test station with another number: the one that was opened first is not taken for it.
+    func testAStationIsNotTakenForAnotherOfItsSize() async throws {
+        let script = Data(Station3DFixture.script.utf8)
+        let other = try StationScriptPayload.decode(Station3D.Model.self, from: script)
+        XCTAssertTrue(StationRouter.prepare(other).model.stops.contains { $0.uic == "0000001" })
+        let made = StationRouter.prepare(try Self.madeUp("bern"))
+        XCTAssertFalse(made.model.stops.contains { $0.uic == "0000001" })
+        let found = try await way(timeline())
+        XCTAssertNotNil(found)
+    }
+
     func testTheStreetToTheStationAndTheWayInside() async throws {
         let t = timeline(), street = Street(), found = try await way(t, street), way = try XCTUnwrap(found)
         let asked = await street.asked

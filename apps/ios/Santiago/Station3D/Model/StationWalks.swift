@@ -105,7 +105,7 @@ nonisolated final class StationWalks: Sendable {
         }
         return StationWalk(
             coordinates: line,
-            levels: r.points.map { model.levels.number($0.level) },
+            levels: model.levels.numbers(r.points.map(\.level)),
             length: r.length,
             seconds: r.seconds,
             directions: directions,
@@ -120,6 +120,6 @@ nonisolated final class StationWalks: Sendable {
     @concurrent
     func warm(_ station: String) async {
         guard let key = Station3DCatalog.modelKey(for: station), let model = try? await load(key) else { return }
-        StationRouter.warm(model)
+        _ = model.opened
     }
 }

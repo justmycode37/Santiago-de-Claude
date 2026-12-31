@@ -9,8 +9,8 @@ def minutes = (System.currentTimeMillis() / 60000L).longValue() - 29453760L
 def buildNumber = providers.gradleProperty('santiagoCode').getOrElse(minutes.toString()).toInteger()
 def revision = providers.gradleProperty('santiagoRevision').getOrElse('local')
 def singleAbi = providers.gradleProperty('santiagoAbi').orNull
-// The vehicle somebody sits in and "Get off now" (docs/own-vehicle.md): off until they have proven themselves.
-def ownVehicle = providers.gradleProperty('santiagoOwnVehicle').getOrElse('false').toBoolean()
+// The vehicle somebody sits in and "Get off now" (docs/own-vehicle.md): for everybody. =false leaves them out, to look for a fault.
+def ownVehicle = providers.gradleProperty('santiagoOwnVehicle').getOrElse('true').toBoolean()
 def localSigning = providers.gradleProperty('santiagoLocalSigning').getOrElse('false').toBoolean()
 def generatedAssets = layout.buildDirectory.dir('santiagoAssets')
 // The server, the same for all three apps.
@@ -147,6 +147,7 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.11.0'
     implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0'
     implementation 'androidx.core:core-splashscreen:1.0.1'
+    implementation 'androidx.customview:customview:1.0.0'
     implementation 'androidx.emoji2:emoji2:1.4.0'
     implementation 'androidx.webkit:webkit:1.18.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'

@@ -15,6 +15,12 @@ export const EARTH_R_M = 6371000,
   EQUATOR_M = 40075016.686,
   STATION_M_PER_DEG = { lng: 111320, lat: 110540 } as const;
 export const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+/** A place as the shared rules take it. */
+export function latLon(p: LngLat): { lat: number; lon: number };
+export function latLon(p?: LngLat | null): { lat: number; lon: number } | undefined;
+export function latLon(p?: LngLat | null) {
+  return p ? { lat: p[1], lon: p[0] } : undefined;
+}
 export const lerpLL = (a: Ll, b: Ll, t: number): LngLat => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 export const kxAt = (lat: number) => M_PER_DEG * Math.cos(lat * RAD);
 export const distM = (a: Ll, b: Ll) => Math.hypot((b[0] - a[0]) * kxAt((a[1] + b[1]) / 2), (b[1] - a[1]) * M_PER_DEG);
@@ -36,23 +42,6 @@ export const distKm = (a: Ll, b: Ll) =>
       ),
     ),
   );
-export function pathBearing(p: readonly Ll[], atEnd: boolean, m = 40): number | null {
-  const n = p.length,
-    q = (i: number) => p[atEnd ? n - 1 - i : i];
-  let to: Ll | undefined,
-    run = 0;
-  for (let i = 1; i < n; i++) {
-    const a = q(i - 1),
-      b = q(i),
-      d = distM(a, b);
-    if (d > 0 && run + d >= m) {
-      to = lerpLL(a, b, (m - run) / d);
-      break;
-    }
-    [run, to] = [run + d, b];
-  }
-  return to && distM(q(0), to) >= 1e-6 ? (bearingDeg(q(0), to) + (atEnd ? 180 : 0)) % 360 : null;
-}
 export const boxAround = (p: Ll, half: number): [w: number, s: number, e: number, n: number] =>
   ((dx, dy) => [p[0] - dx, p[1] - dy, p[0] + dx, p[1] + dy])(half / kxAt(p[1]), half / M_PER_DEG);
 export const localFrame = (origin: Ll, lngM = M_PER_DEG, latM = M_PER_DEG): Frame =>
@@ -202,16 +191,6 @@ export const sameEnds = (a: Place | null | undefined, b: Place | null | undefine
     : a.kanteId?.startsWith('st:') && b.kanteId?.startsWith('st:')
       ? a.kanteId === b.kanteId
       : (!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) * 1000 < SAME_M;
-export const stopZoom = (stops: LngLat[], i: number) =>
-  !stops[i] || stops.length < 2
-    ? 0
-    : ((p, end) =>
-        ((span) =>
-          end && span < 1
-            ? 0
-            : Math.min(16, Math.ceil(Math.log2(((end ? 16 : 24) * metresPerPixel(p[1], 0)) / Math.max(1, span)))))(
-          end ? distM(stops[0], stops[stops.length - 1]) : Math.min(distM(stops[i - 1], p), distM(p, stops[i + 1])),
-        ))(stops[i], i === 0 || i === stops.length - 1);
 export const rideStopLabel = (from: string, to: string, name = to) =>
   ((c) =>
     c > 0 && to.startsWith(from.slice(0, c + 2)) && name.startsWith(from.slice(0, c + 2)) ? name.slice(c + 2) : name)(

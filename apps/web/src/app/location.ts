@@ -217,7 +217,7 @@ registerGeoMapHooks({
     userMarker.setLngLat(ownDot() || ll);
     if (!userMarker._map) accMarker.addTo(map), userMarker.addTo(map);
     updateAccuracy();
-    if (!alreadyCentered && !destMarker._map && !startMarker._map) {
+    if (!alreadyCentered && !destMarker.at && !startMarker.at) {
       map.jumpTo({ center: ll, zoom: 15 });
       return true;
     }

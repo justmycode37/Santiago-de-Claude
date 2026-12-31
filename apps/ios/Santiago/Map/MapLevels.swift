@@ -35,34 +35,28 @@ final class MapLevels {
 
     func come(_ s: LevelScene) {
         guard s.key != scene?.key else { return }
-        guide.leave()
+        guide = LevelGuide()
         scene = s
         station = Station(
             key: s.key,
             name: s.name,
-            floors: s.levels.indices.reversed().map { Floor(
-                id: s.levels[$0].id,
-                tag: s.levels.tag(s.levels[$0].id),
-                name: s.names[$0]
-            ) }
+            floors: s.levels.reversed().map { Floor(id: $0.id, tag: $0.tag, name: $0.name) }
         )
         tell(always: true)
     }
 
     func leave() {
         guard scene != nil else { return }
-        guide.leave()
+        guide = LevelGuide()
         (scene, station, isListed) = (nil, nil, false)
         tell(always: true)
     }
 
     /// What the traveller does here, and what the phone's sensors are sure of.
     func go(_ play: LevelGuide.Play?, indoor: Double? = nil, isMatched: Bool = false, now: Double = 0) {
-        guard scene != nil else { return }
-        guide.go(play.map(snapped), indoor: indoor.flatMap(own), isMatched: isMatched, now: now)
-        // (only looked at, nobody is there)
-        let at = play.flatMap { $0.way == nil || $0.metres != nil ? guide.own : nil }
-        if here != at { here = at }
+        guard let scene else { return }
+        guide.go(play, floors: scene.levels.map(\.id), indoor: indoor, isMatched: isMatched, now: now)
+        if here != guide.here { here = guide.here }
         tell()
     }
 
@@ -89,7 +83,7 @@ final class MapLevels {
     func hides(_ c: CLLocationCoordinate2D, land: Double?,
                eye: (place: CLLocationCoordinate2D, height: Double)?) -> Bool
     {
-        land.map { sight(from: eye)?.hides(c, land: $0) ?? false } ?? covers(c)
+        land.map { sight(from: eye)?.hides([(c, $0)])[0] ?? false } ?? covers(c)
     }
     /// What of the vehicles is seen; nil: all of them.
     func sight(from eye: (place: CLLocationCoordinate2D, height: Double)?) -> LevelSight? {
@@ -105,27 +99,6 @@ final class MapLevels {
     func height(at c: CLLocationCoordinate2D) -> Double? {
         guard let scene, let here, level != nil, covers(c) else { return nil }
         return scene.height(ofLevel: here) + 0.2
-    }
-
-    /// (a journey's levels may be others than those one can choose: a gallery between two of them)
-    private func own(_ l: Double) -> Double? {
-        scene.map { $0.levels[$0.floor(of: l)].id }
-    }
-    private func snapped(_ p: LevelGuide.Play) -> LevelGuide.Play {
-        var p = p
-        p.level = p.level.flatMap(own)
-        if let w = p.way {
-            p.way = LevelWay(
-                start: own(w.start) ?? w.start,
-                changes: w.changes.map { .init(
-                    from: $0.from,
-                    to: $0.to,
-                    start: own($0.start) ?? $0.start,
-                    end: own($0.end) ?? $0.end
-                ) }
-            )
-        }
-        return p
     }
 
     private func tell(always: Bool = false) {

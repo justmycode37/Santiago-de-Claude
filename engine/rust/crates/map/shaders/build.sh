@@ -16,6 +16,9 @@ out="$(mktemp -d)"
 trap 'rm -r "$out"' EXIT
 "$SLANGC" map.slang -target wgsl -matrix-layout-column-major -warnings-as-errors all -o "$out/map.wgsl" \
   -entry groundVertex -stage vertex -entry groundFragment -stage fragment \
+  -entry photoVertex -stage vertex -entry photoFragment -stage fragment \
+  -entry landVertex -stage vertex -entry landFragment -stage fragment \
+  -entry shadeVertex -stage vertex -entry shadeFragment -stage fragment \
   -entry signVertex -stage vertex -entry signFragment -stage fragment
 if [ "${1:-}" = --check ]; then
   cmp "$out/map.wgsl" ../src/map.wgsl || {

@@ -1,10 +1,13 @@
 import { load } from '../lazy.ts';
-import { loadRules } from '../rules.ts';
+import { isRailLayout } from '../station-layout.ts';
+import { readStation } from '../station-data.ts';
 import { KANTE, type KanteAsk } from '../engine.ts';
 import { Stairs, coord, type PlaceRefSchema } from '../kante-api.ts';
 import { routed } from '../engine-walk.ts';
 import {
   StationRoute,
+  levelTag,
+  loadRailLayout,
   stationJourneyRoute,
   type StationRouteEndpoint,
   type StationRoutePrefs,
@@ -43,18 +46,27 @@ const fail = (title: string, text: string, e: unknown): never => {
 };
 const q = new URLSearchParams(location.search),
   metres = (z: number) => `${z < 0 ? '−' : ''}${Math.abs(z)} m`;
-const tag = (l: number) => (l > 0 ? '+' : l < 0 ? '−' : '') + Math.abs(l),
-  whole = (l: number) => Math.sign(l) * Math.round(Math.abs(l));
-const key = await window.SOLID_READY.catch((e) =>
-  fail('No 3D model for this station', 'Its plan did not load. Check your connection, then try again.', e),
-);
-// (without the rules there are no ways through the station; it can still be looked at)
+const whole = (l: number) => Math.sign(l) * Math.round(Math.abs(l));
+const key = new URLSearchParams(location.search).get('key') || 'zurich';
+async function loadData() {
+  if (isRailLayout(key)) return loadRailLayout(key);
+  if (!/^[a-z0-9_-]+$/i.test(key)) throw new Error('Invalid station key');
+  await Promise.all([
+    readStation(key, 'model', `stations3d/${key}.js`),
+    readStation(key, 'solid', `stations3d/${key}.solid.js`),
+  ]);
+}
 const [{ open }] = await Promise.all([
-  load(import.meta.url, () => import('../station3d-solid.ts')),
-  loadRules().catch(() => undefined),
-]).catch((e) => fail('The 3D view didn’t load', 'Check your connection, then try again.', e));
+  load(import.meta.url, () => import('../station3d-solid.ts')).catch((e) =>
+    fail('The 3D view didn’t load', 'Check your connection, then try again.', e),
+  ),
+  loadData().catch((e) =>
+    fail('No 3D model for this station', 'Its plan did not load. Check your connection, then try again.', e),
+  ),
+]);
 const model = window.STATION3D![key],
   solid = window.STATION3D_SOLID![key];
+const tag = (l: number) => levelTag(solid.levels, l);
 const end1 = (t: string): StationRouteEndpoint | null => {
   const [k, a = '', b = ''] = t.split(':'),
     rest = t.slice(k.length + 1);
@@ -86,8 +98,8 @@ const prefsOf = (s?: string): StationRoutePrefs =>
   );
 const PRESETS: Record<string, SolidPreset[] | undefined> = {
   zurich: [
-    ['Bahnhofplatz → platform 32 (Löwenstrasse, −5)', 'entrance:Bahnhofplatz', 'stop:8503000:32', ''],
-    ['Platform 7 → platform 43 (Museumstrasse, −4)', 'stop:8503000:7', 'stop:8503000:43', ''],
+    ['Bahnhofplatz → platform 32 (Löwenstrasse, −4)', 'entrance:Bahnhofplatz', 'stop:8503000:32', ''],
+    ['Platform 7 → platform 43 (Museumstrasse, −3)', 'stop:8503000:7', 'stop:8503000:43', ''],
     ['SZU platform 21 → platform 7', 'stop:8503088:21', 'stop:8503000:7', ''],
     ['Platform 43 → SZU platform 22, step-free', 'stop:8503000:43', 'stop:8503088:22', 'stepFree'],
     ['Platform 33 → platform 16, step-free', 'stop:8503000:33', 'stop:8503000:16', 'stepFree'],

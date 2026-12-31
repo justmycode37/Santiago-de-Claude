@@ -102,7 +102,7 @@ extension StationSceneController {
 
     private func picture(_ l: StationLabel) -> LabelPicture {
         var key = l
-        (key.at, key.priority, key.z, key.near, key.room) = (.zero, 0, 0, nil, nil)
+        (key.at, key.priority, key.z, key.near, key.room, key.isYours) = (.zero, 0, 0, 0, nil, false)
         if let p = pictures[key] { return p }
         let p = StationPictures.label(l, look: look, scale: pixelScale, text: labelScale), w = Float(p.width),
             h = Float(p.height)
@@ -129,64 +129,33 @@ extension StationSceneController {
                 step: step,
                 along: along ?? (follower.state.onWay && follower.state.step == step ? follower.along : nil)
             )
-            // the next change of floor goes with you while you are on it
-            if let i = labels.lastIndex(where: { $0.style == .next }), let step, let r = route, !firstPerson,
-               StationLabels.manoeuvre(
-                   r,
-                   step: step,
-                   in: plan.levels
-               ) == step,
-               let p = playing ? walker.simdPosition : follower.state.onWay && follower.state
-                   .step == step ? youAt : nil
-            { labels[i].at = p + V3(
-                0,
-                3.4,
-                0
-            ) }
+            labelItems = labels.map { .init($0, stretch: stretch, size: nil) }
+            labelRows = nil
+        }
+        // the next change of floor goes with you while you are on it
+        var rider: V3?
+        if let step, let r = route, !firstPerson, StationLabels.manoeuvre(r, step: step, in: plan.levels) == step {
+            rider = playing ? walker.simdPosition : follower.state.onWay && follower.state.step == step ? youAt : nil
         }
         let clip = StationCamera
             .projection(viewport, fov: fieldOfView, near: 0.1, far: 4000, shifted: !firstPerson) * camera.view,
-            w = viewport.width, h = viewport.height
+            h = viewport.height
         let unit = 2 * tan(fieldOfView * .pi / 360) / h
         if labelsMoved {
             labelsMoved = false
-            let eye = firstPerson, floor = camera.eye.y - Self.eyeHeight, dist = camera.distance,
-                here = plan.place(camera.eye), level = eye ? plan.level(atSceneY: floor) : 0
-            var aside: [Int: Float] = [:], foot: [Int: Float] = [:]
-            let limits = StationLabels.limits(hasRoute: route != nil, focused: playing || eye, stepping: step != nil)
-            let shown = !car.node.isHidden ? [:] : StationLabels
-                .place(labels, most: limits.most, least: limits.least) { i in
-                    let l = labels[i]
-                    if eye, l.priority < 99,
-                       abs(Float(l.z) * stretch - floor) > 2.8 || distance(camera.eye, l.at) >
-                       (l.near == nil ? 90 : 45) { return nil }
-                    if !eye, let near = l.near, dist > near * 2.2 { return nil }
-                    let c = clip * SIMD4(l.at, 1)
-                    guard c.w > 0.3 else { return nil }
-                    let x = (c.x / c.w + 1) / 2 * w, y = (1 - c.y / c.w) / 2 * h
-                    guard x > -10, x < w + 10, y > viewport.top, y < h - viewport.bottom + 6 else { return nil }
-                    if Float(l.z) * stretch > cutY ||
-                        (l.priority < 80 && cutaway.takes(l.at - V3(0, 2, 0))) { return nil }
-                    if eye, l.priority < 99,
-                       plan.wallBetween(here, plan.place(l.at), level: level, room: l.room) { return nil }
-                    let p = picture(l)
-                    let half = p.width / 2 + 8, inside = half * 2 > w ? w / 2 : min(w - half, max(half, x))
-                    aside[i] = inside - x; foot[i] = y
-                    return .init(x: inside, y: y, width: p.width, height: p.height)
-                }
             for n in labelNodes.values { n.wanted = false }
-            for i in shown.keys {
-                let l = labels[i]
+            for p in car.node.isHidden ? placed(clip, rider: rider) : [] {
+                let l = labels[p.index]
                 if labelNodes[l] == nil {
-                    let n = LabelNode(picture(l).geometry, order: 100 + l.priority)
+                    let n = LabelNode(picture(l).geometry, order: 100 + Int(p.rank))
                     n.node.simdPosition = l.at
                     signs.addChildNode(n.node)
                     labelNodes[l] = n
-                    n.raised = foot[i]! - shown[i]!.y
+                    n.raised = -p.down
                 }
                 labelNodes[l]!.wanted = true
-                labelNodes[l]!.aside = aside[i] ?? 0
-                labelNodes[l]!.raise = foot[i]! - shown[i]!.y
+                labelNodes[l]!.aside = p.aside
+                labelNodes[l]!.raise = -p.down
             }
         }
         // each faces the eye, at the size of a label on the screen, its foot on its place
@@ -203,15 +172,45 @@ extension StationSceneController {
             }
             if abs(n.raise - n.raised) >
                 0.5 { n.raised += (n.raise - n.raised) * (still ? 1 : min(1, dt * 14)); fading = true }
-            let depth = max(0.2, dot(camera.eye - l.at, back)), k = depth * unit, half = picture(l).height / 2 * k
+            let at = l.style == .next ? rider.map { $0 + V3(0, 3.4, 0) } ?? l.at : l.at
+            let depth = max(0.2, dot(camera.eye - at, back)), k = depth * unit, half = picture(l).height / 2 * k
             n.node.simdTransform = simd_float4x4(columns: (
                 SIMD4(right * k, 0),
                 SIMD4(up * k, 0),
                 SIMD4(back * k, 0),
-                SIMD4(l.at + up * (half + n.raised * k) + right * (n.aside * k), 1)
+                SIMD4(at + up * (half + n.raised * k) + right * (n.aside * k), 1)
             ))
         }
         return fading
+    }
+
+    /// Which labels there is room for in the view as it is now.
+    private func placed(_ clip: simd_float4x4, rider: V3?) -> [StationLabels.Placed] {
+        var view = StationLabels.View(
+            matrix: [clip.columns.0, clip.columns.1, clip.columns.2, clip.columns.3]
+                .flatMap { [$0.x, $0.y, $0.z, $0.w] },
+            size: SIMD2(viewport.width, viewport.height), inset: SIMD2(viewport.top, viewport.bottom),
+            distance: camera.distance, rider: rider, route: route != nil, step: step != nil, playing: playing
+        )
+        if firstPerson {
+            view.eye = .init(at: camera.eye, floor: camera.eye.y - Self.eyeHeight, station: plan.station,
+                             route: plan.way, centre: plan.centre)
+        }
+        if cutY < StationCutaway.never { view.top = cutY }
+        view.cut = cutaway.rows
+        // (a second time once the pictures of those that may be shown are drawn)
+        for _ in 0 ..< 2 {
+            if labelRows == nil { labelRows = try? JSONEncoder().encode(labelItems) }
+            guard let labelRows else { return [] }
+            let answer = StationLabels.place(labelRows, in: view)
+            if answer.measure.isEmpty { return answer.placed }
+            for i in answer.measure {
+                let p = picture(labels[i])
+                labelItems[i].size = SIMD2(p.width, p.height)
+            }
+            self.labelRows = nil
+        }
+        return []
     }
 
     // MARK: - Fingers
