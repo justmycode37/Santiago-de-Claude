@@ -17,6 +17,8 @@ nonisolated struct RideCandidate: Sendable {
     var planned = false
     /// Its times come from a live feed (else the timetable's: more slack).
     var live = false
+    /// A ride of the journey that does not run: nobody sits in it. A whole `trip` says so itself.
+    var cancelled = false
     /// Its way on the roads or rails, and its stops along it (in order, km increasing).
     var path = LiveLine([])
     var stops: [RideStop] = []
@@ -82,7 +84,7 @@ nonisolated enum RideDetect {
         var ll: [Double], t: Double, acc: Double, speed: Double?, course: Double?
     }
     private struct Candidate: Encodable {
-        var key: String, planned: Bool, live: Bool, path: [[Double]], stops: [RideStop]
+        var key: String, planned: Bool, live: Bool, cancelled: Bool, path: [[Double]], stops: [RideStop]
         var trip: RideCandidate.Whole?
     }
     private struct Question: Encodable {
@@ -105,7 +107,7 @@ nonisolated enum RideDetect {
                 course: $0.course
             ) },
             now: now,
-            cands: cands.map { Candidate(key: $0.key, planned: $0.planned, live: $0.live,
+            cands: cands.map { Candidate(key: $0.key, planned: $0.planned, live: $0.live, cancelled: $0.cancelled,
                                          path: $0.path.points.map(ll), stops: $0.stops, trip: $0.trip) },
             dest: dest.map(ll), crowded: crowded, watch: watch, pick: pick
         ))

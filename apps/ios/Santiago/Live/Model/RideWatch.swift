@@ -209,6 +209,7 @@ nonisolated struct RideWatch: Sendable {
                 key: "\(r.legs[0].tripID)|\(r.legs[0].serviceDate)",
                 planned: true,
                 live: r.live.contains { LiveText.isLive($0.trip?.liveInfo) },
+                cancelled: r.live[0].trip?.cancelled ?? r.legs[0].cancelled,
                 path: line,
                 stops: stops
             )
