@@ -51,6 +51,7 @@ pub fn standard() -> Layers {
         ("scenery", Box::<crate::houses::Houses>::default()),
         ("scenery", Box::<crate::trees::Trees>::default()),
         ("scenery", Box::<crate::dug::Works>::default()),
+        ("scenery", Box::<crate::bridges::Bridges>::default()),
         ("scenery", Box::<crate::landmarks::Landmarks>::default()),
         ("scenery", Box::<crate::cableways::Cableways>::default()),
         ("stations", Box::<crate::stations::Stations>::default()),

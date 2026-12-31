@@ -57,6 +57,10 @@ wgsl vehicles \
 wgsl dug \
   -entry dugVertex -stage vertex -entry dugFragment -stage fragment -entry dugDistance -stage fragment \
   -entry laidFragment -stage fragment -entry laidDistance -stage fragment
+wgsl bridges \
+  -entry bridgeVertex -stage vertex -entry bridgeFragment -stage fragment -entry bridgeDistance -stage fragment \
+  -entry photoFragment -stage fragment -entry photoDistance -stage fragment \
+  -entry laidFragment -stage fragment -entry veilFragment -stage fragment
 for file in "$out"/*.wgsl; do
   name="$(basename "$file")"
   if [ "${1:-}" != --check ]; then

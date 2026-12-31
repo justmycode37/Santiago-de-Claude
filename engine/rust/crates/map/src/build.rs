@@ -76,12 +76,17 @@ pub enum What {
     Ways,
     /// What is dug into the ground of a square (src/dug.rs).
     Dug,
+    /// The bridges of a square, the long ones or the others (src/bridges.rs).
+    Bridges,
 }
 impl What {
     /// By their numbers, by which a browser's workers are told of them.
-    const ALL: [Self; 14] = {
+    const ALL: [Self; 15] = {
         use What::*;
-        [Ground, Photo, Land, Houses, Station, Vehicle, Levels, Overlay, Trees, Landmark, Cableways, Hill, Ways, Dug]
+        [
+            Ground, Photo, Land, Houses, Station, Vehicle, Levels, Overlay, Trees, Landmark, Cableways, Hill, Ways,
+            Dug, Bridges,
+        ]
     };
     /// It is for a layer or an overlay, and the same in every style.
     pub fn is_of_layers(self) -> bool {
@@ -194,6 +199,7 @@ pub fn make(what: What, style: &Style, id: TileId, files: &[Option<Vec<u8>>]) ->
         What::Cableways => crate::cableways::read(id, files),
         What::Ways => crate::ways::read(id, files),
         What::Dug => file.and_then(crate::dug::read),
+        What::Bridges => file.and_then(crate::bridges::read),
         What::Hill => crate::hill::read(style, files),
     };
     let raw = raw.unwrap_or_default();

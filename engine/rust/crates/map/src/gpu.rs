@@ -105,7 +105,8 @@ pub struct Tile {
     pub points: f32,
     pub ratio: f32,
     pub middle: f32,
-    pub pad: f32,
+    /// 1: all bridges stand on the land there.
+    pub bridged: f32,
 }
 
 /// A tile in a picture, and which of its triangles: those under the relief, and those over it.

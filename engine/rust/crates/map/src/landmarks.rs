@@ -340,7 +340,9 @@ mod tests {
         let [lon, lat] = house();
         let Some(mut town) = Town::over(mercator(lon, lat), 540, STYLE, files) else { return };
         let bare = town.rest();
-        assert!(town.asked.iter().all(|a| !a.contains("landmarks")), "nobody wanted landmarks");
+        // (which bridges they stand for is asked, too)
+        let is_model = |a: &String| a.contains("landmarks") && !a.ends_with(".json");
+        assert!(!town.asked.iter().any(is_model), "nobody wanted landmarks");
         let with = town.told(ON);
         assert!(others(&bare, &with) > 4000);
         assert_eq!(state(&mut town)["shown"], json!([["zytglogge", 0]]));
