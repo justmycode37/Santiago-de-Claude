@@ -4,7 +4,9 @@ use super::*;
 use crate::camera::lon_lat;
 use crate::layers::Frame;
 use crate::levels::Open;
+use kante_line::LineMode;
 use kante_tunnel::{Ends, Tunnel};
+use kante_works::Goes;
 use paint::{disc, rgba, ribbon, stroke};
 
 #[derive(Default, Deserialize)]
@@ -99,9 +101,9 @@ pub(super) struct Leg {
     pub heights: Vec<f64>,
     /// What drives there; and the same on a way that is known.
     #[serde(skip)]
-    pub drives: Option<kante_line::LineMode>,
+    pub drives: Option<LineMode>,
     #[serde(skip)]
-    pub mode: Option<kante_line::LineMode>,
+    pub mode: Option<LineMode>,
     #[serde(skip)]
     pub on_tracks: bool,
     /// Of a path of the host's own that it laid on surveyed tracks, for each point whether what leads to it is in a tunnel
@@ -451,7 +453,7 @@ impl Route {
             (line.inside, line.boards) = (vec![], vec![]);
             let Some(open) = open else { continue };
             line.inside = line.points.iter().zip(&line.numbers).map(|(p, n)| open.level(*p, *n)).collect();
-            let mode = line.leg.drives.map(kante_line::LineMode::name);
+            let mode = line.leg.drives.map(LineMode::name);
             line.boards = line.leg.calls.iter().map(|c| open.board(world(c.at), mode, &c.platform)).collect();
         }
     }
@@ -459,6 +461,11 @@ impl Route {
     #[cfg(test)]
     pub(super) fn tunnels(&self, line: usize) -> &[(f64, f64)] {
         &self.0[line].leg.tunnels
+    }
+    #[cfg(test)]
+    pub(super) fn lift(&self, line: usize, eye: &Eye<'_>) -> f64 {
+        let l = &self.0[line];
+        l.lift(eye, l.points[0].lerp(l.points[1], 0.5), l.points[1] - l.points[0]) / l.metre
     }
     #[cfg(test)]
     pub(super) fn deep(&self, line: usize) -> Vec<f64> {
@@ -676,6 +683,8 @@ fn sighted(v: &View<'_>, a: DVec2, b: DVec2) -> Option<(f64, f64)> {
 const STAIR: f64 = 1.65;
 /// Points of the screen between two places where a line asks for the height of the land.
 const STEP: f64 = 16.;
+/// Metres over the land from which on a hill before that does not hide a way.
+const OFF: f64 = 2.;
 /// How wide a ride's line is with its edge, and how much wider when seen from near by.
 const EDGE: f64 = 9.;
 const RIDE: f64 = 6.5;
@@ -746,6 +755,18 @@ impl Line {
         let ground: Vec<_> = self.points[first..=last].iter().map(|p| v.eye.known(*p)).collect();
         Tunnel::new(along, &ground, Ends { mouths, ..Ends::default() })
     }
+    /// How far over the land, or under it, the way lies that this goes on there: a deck, or the floor of a short tunnel. It
+    /// lies where the vehicles go (`vehicles::Sight`).
+    fn lift(&self, eye: &Eye<'_>, place: DVec2, toward: DVec2) -> f64 {
+        let goes = match (self.leg.kind.as_str(), self.leg.mode) {
+            ("walk", _) => Goes::Path,
+            ("ride", Some(LineMode::Bus)) => Goes::Road,
+            ("ride", Some(LineMode::Train | LineMode::Tram | LineMode::Cable)) => Goes::Rail,
+            _ => return 0.,
+        };
+        let toward = toward * DVec2::new(1., -1.) / self.metre;
+        eye.way(place, toward, goes).zip(eye.ground(place)).map_or(0., |(way, land)| (way - land) * self.metre)
+    }
     fn paint(&self, v: &View<'_>, f: &mut Frame<'_>, alpha: f64, cut: f64, ground: Ground) {
         let has_arrows = v.zoom >= 15.5;
         let z = ((v.zoom - 10.) / 7.).clamp(0., 1.);
@@ -789,6 +810,14 @@ impl Line {
             }
             let (low, high) = (self.high[i], self.high[i + 1]);
             let (from, to) = (self.km[i], self.km[i + 1]);
+            // (in a station it is on that one's levels)
+            let has_ways = low == 0. && high == 0. && deep.is_none() && crate::world::rise(&v.eye) > 0.;
+            let lift = |place| if has_ways { self.lift(&v.eye, place, pair[1] - pair[0]) } else { 0. };
+            // (a hill that hides the valley does not hide the bridge over it)
+            let is_hidden = |t: f64| {
+                let place = pair[0].lerp(pair[1], t);
+                v.eye.is_hidden(place) && lift(place) <= OFF * self.metre
+            };
             let on = |t: f64| {
                 let place = pair[0].lerp(pair[1], t);
                 if let Some([a, b]) = heights {
@@ -800,7 +829,7 @@ impl Line {
                         let ground = v.eye.known(place);
                         (d.at((from + (to - from) * t) * 1000., ground) - ground.unwrap_or(0.)) * self.metre
                     }
-                    None => low + (high - low) * t,
+                    None => low + (high - low) * t + lift(place),
                 };
                 let (p, far) = v.look_up(place, up)?;
                 Some((p, far.recip().clamp(0.5, NEAREST)))
@@ -832,7 +861,7 @@ impl Line {
                         let along = start + len * t;
                         if v.eye.has_land() && deep == 0. && (along - tested) * b.1 >= STEP {
                             tested = along;
-                            behind = v.eye.is_hidden(pair[0].lerp(pair[1], t));
+                            behind = is_hidden(t);
                         }
                         let look = (strength * if behind && deep == 0. { BEHIND } else { 1. }, deep);
                         // (thousands of points of a long line fall into the same few pixels)
@@ -847,7 +876,7 @@ impl Line {
                 let each = |period: f64, draw: &mut dyn FnMut((DVec2, f64), f64)| {
                     let mut pos = ((start + len * u) / period - 0.5).ceil().mul_add(period, period / 2.) - start;
                     while pos < len * w {
-                        let is_seen = |_: &_| heights.is_some() || !v.eye.is_hidden(pair[0].lerp(pair[1], pos / len));
+                        let is_seen = |_: &_| heights.is_some() || !is_hidden(pos / len);
                         if let Some(p) = on(pos / len).filter(|p| v.visible(p.0)).filter(is_seen) {
                             draw(p, pos / len);
                         }

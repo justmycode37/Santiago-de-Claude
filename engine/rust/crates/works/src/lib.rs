@@ -2,7 +2,7 @@
 //! made into triangles, on whatever land is there; and here is known how high one is on a deck or on a tunnel's floor. How
 //! it is drawn is in crates/map.
 pub mod bridge;
-mod columns;
+pub mod columns;
 mod line;
 pub mod tunnel;
 

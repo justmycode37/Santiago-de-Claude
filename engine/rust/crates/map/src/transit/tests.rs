@@ -1,5 +1,6 @@
 use super::*;
 use crate::{
+    camera::lon_lat,
     layers::{Frame, Layer},
     letters::Letters,
 };
@@ -707,6 +708,23 @@ fn a_ride_on_surveyed_tracks_is_told_its_tunnels() {
     beside[0]["bores"] = (0..path.len()).map(|i| json!(u8::from(i + 1 == path.len()))).collect();
     update(&mut t, json!({ "route": beside }));
     assert!(matches!(t.route.tunnels(0), [(_, to)] if *to > 0.999));
+}
+/// Over a bridge in Zug and on the street under it, as the vehicles there.
+#[test]
+fn a_ride_goes_over_the_deck_that_carries_it() {
+    use crate::houses::tests::{Town, STYLE};
+    let middle = world([8.51651, 47.17995]);
+    let Some(mut town) = Town::over(middle, 418, STYLE, |_| None) else { return };
+    town.rest();
+    let eye = Eye::new(&town.map.camera, Some(&town.map.land));
+    let lift = |toward: DVec2, mode| {
+        let end = |far: f64| lon_lat(middle + toward * DVec2::new(1., -1.) * far / 27_240_000.);
+        let leg = Leg { kind: "ride".into(), path: vec![end(-10.), end(10.)], mode: Some(mode), ..Leg::default() };
+        Route::build(vec![leg]).lift(0, &eye)
+    };
+    let east = DVec2::new(0.97, -0.24);
+    assert!((lift(east.perp(), kante_line::LineMode::Train) - 6.5).abs() < 0.5);
+    assert_eq!(lift(east, kante_line::LineMode::Bus), 0.);
 }
 #[test]
 fn signs_of_the_host_come_with_the_zoom_and_give_way() {
