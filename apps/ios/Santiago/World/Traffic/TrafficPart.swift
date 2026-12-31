@@ -365,18 +365,14 @@ final class TrafficPart: WorldPart {
             guard !touched.isEmpty else { return }
             var all = n
             for v in t.vehicles {
-                for i in v.dropLast() where t.coaches[i].link > 0 && picks[Int(spot[i])] >= 0 {
+                for i in v.dropLast() where picks[Int(spot[i])] >= 0 {
                     let a = t.coaches[i], b = t.coaches[i + 1], own = Int(spot[i])
-                    guard let p = models.join(a), let q = models.join(b) else { continue }
-                    let low = max(p.y, q.y), high = min(p.z, q.z), wide = min(p.x, q.x), way = b.rear - a.front,
-                        l = simd_length(way)
-                    guard wide > 0, high > low, l < 4 else { continue }
-                    let on = (l > 0.05 ? way / l : simd_normalize(a.front - a.rear)) * 0.3, up = SIMD3<Float>(0, 0, low)
+                    guard let j = t.joints[i], b.model != nil else { continue }
                     var joint = Traffic.Coach(
-                        rear: a.front - on + up,
-                        width: wide,
-                        front: b.rear + on + up,
-                        height: high - low,
+                        rear: a.front + j.rear,
+                        width: j.width,
+                        front: b.rear + j.front,
+                        height: j.height,
                         colour: a.colour,
                         flags: a.flags & 0xffff_0000 | Traffic.Coach.joint,
                         before: min(a.before, b.before)

@@ -120,10 +120,8 @@ fakeModule('model-layer.ts', {
   start: (fn: typeof drive) => void (drive = fn),
   fleet: () => null,
   coachesOf: () => [{}],
-  drawnWidth: () => 3,
   drawnLand: () => null,
   landmarkDeck: () => null,
-  round: (p: unknown) => p,
   riseAt: () => 0,
   Tunnels: class {
     moving = false;

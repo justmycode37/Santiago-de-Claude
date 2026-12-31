@@ -44,9 +44,6 @@ nonisolated final class VehicleBodies {
         /// The path as it was sent, how it is laid, and where it leaves or enters a platform's own track.
         var key: UInt64, laid: [Double]?, sides: [[Double]?]?
     }
-    struct Make: Encodable {
-        var length: Double, parts: [Double] = [], gap = 0.0, width = 0.0, hangs = false
-    }
     struct Onward: Encodable {
         var to: [Double], seq: Int, dep: Double, arr: Double, motion: HopMotion?, way: Way?
     }
@@ -54,19 +51,14 @@ nonisolated final class VehicleBodies {
         var id: String, mode: Int, from: [Double], to: [Double], point: [Double]?
         var seq: Int, dep: Double, arr: Double, anchor: [Double]?, motion: HopMotion?
         var likely: OwnWire.Forecast?
-        var way: Way?, behind: Way?, onward: Onward?, goesOn: Bool, marks: [[Double]?], make: Make
+        var way: Way?, behind: Way?, onward: Onward?, goesOn: Bool, marks: [[Double]?], make: VehicleMake
     }
 
     func record(_ v: MapVehicle) -> Record {
-        let m = v.make
-        return record(
-            v.hop,
-            .init(length: m.length, parts: m.parts, gap: m.gap, width: m.width, hangs: m.hangs),
-            id: v.id
-        )
+        record(v.hop, v.make, id: v.id)
     }
     /// - Parameter before: the hop it came by, where that is known better than this one tells
-    func record(_ v: VehicleHop, _ make: Make, id: String = "", before: VehicleHop? = nil) -> Record {
+    func record(_ v: VehicleHop, _ make: VehicleMake, id: String = "", before: VehicleHop? = nil) -> Record {
         let o = v.onward
         return Record(
             id: id, mode: v.mode.rawValue, from: Self.point(v.from), to: Self.point(v.to),

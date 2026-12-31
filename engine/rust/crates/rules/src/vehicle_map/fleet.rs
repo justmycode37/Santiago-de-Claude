@@ -5,6 +5,7 @@
 //! What stays with the host: fetching, laying a path on the tracks and roads it has (`register`), tunnels and heights
 //! at a metre of those lines, the vehicle a phone is in, and its frames.
 use super::body::{look, Body, Camera, Plan, Reach, Ride, Way};
+use super::coaches::{Known as Stands, Stage};
 use super::interpolate::Forecast;
 use super::likely::{self, Times};
 use super::run::{self, Known as Limits, Table};
@@ -13,6 +14,7 @@ use super::visibility::{metres_outside, rank, sight, Bounds, Candidate, Delay};
 use super::{Fade, Frame, Hop, Phase, Previous, Rear, Replacement, Schedule, Source, Span};
 use crate::geo::{dist_m, offset, Place};
 use crate::own::motion::HopMotion;
+use kante_coach::Make;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -65,6 +67,8 @@ enum Ask {
     Seat(Seat),
     /// What one covers of its way.
     Body(Stretch),
+    /// The parts of some in space, for a host that draws them in 3D: it says how high the land is under them.
+    Coaches(Stage),
 }
 
 impl Question {
@@ -123,6 +127,7 @@ impl Question {
             }
             Ask::Seat(q) => json!(fleet.seat(&q)),
             Ask::Body(q) => json!(fleet.body(&q)),
+            Ask::Coaches(q) => q.answer(Some(fleet)),
         }
     }
 }
@@ -256,22 +261,6 @@ struct Onward {
     run: Option<Arc<Table>>,
     way: Option<Way>,
 }
-#[derive(Clone, Default, PartialEq, Deserialize)]
-#[serde(default)]
-struct Make {
-    length: Option<f64>,
-    parts: Vec<f64>,
-    gap: f64,
-    width: f64,
-    hangs: bool,
-}
-impl Make {
-    fn length(&self) -> f64 {
-        let gaps = self.gap * self.parts.len().saturating_sub(1) as f64;
-        self.length.unwrap_or_else(|| self.parts.iter().sum::<f64>() + gaps)
-    }
-}
-
 /// The hop one is on.
 #[derive(Clone)]
 struct Leg {
@@ -666,6 +655,8 @@ struct Vehicle {
     /// The record it was moved by.
     by: Option<Arc<Record>>,
     laid: Option<Laid>,
+    /// Which way a funicular went up when it was last asked.
+    up: Option<bool>,
 }
 impl Vehicle {
     fn new(id: String, heard: f64) -> Self {
@@ -681,6 +672,7 @@ impl Vehicle {
             moved: None,
             by: None,
             laid: None,
+            up: None,
         }
     }
     fn lasts(&self, clock: f64, now: Option<f64>) -> bool {
@@ -690,7 +682,7 @@ impl Vehicle {
 }
 
 #[derive(Default)]
-struct Fleet {
+pub(super) struct Fleet {
     scope: String,
     time: Option<f64>,
     vehicles: Vec<Vehicle>,
@@ -1226,6 +1218,22 @@ impl Fleet {
             pan,
             metres: b.rear + plan.len / 2.,
             ride: b.ride,
+        })
+    }
+
+    /// What is known of one that stands somewhere: as it was laid last.
+    pub(super) fn stands(&mut self, id: &str) -> Option<Stands<'_>> {
+        let v = self.vehicles.iter_mut().find(|v| v.id == id)?;
+        let l = v.laid.as_ref()?;
+        let of = &l.shown.leg.of;
+        let body = l.body.as_ref().filter(|b| !b.cars.is_empty());
+        Some(Stands {
+            make: &of.make,
+            mode: of.mode,
+            at: l.shown.at,
+            cars: body.map_or(&[], |b| &b.cars),
+            seen: body.map_or([0, 0], |b| b.seen),
+            up: &mut v.up,
         })
     }
 

@@ -1,5 +1,6 @@
 //! Display, placement and interpolation of public vehicles on a map (`fleet`), and the parts of it that other views use.
 pub(super) mod body;
+mod coaches;
 mod contact;
 mod fleet;
 mod interpolate;
@@ -44,6 +45,8 @@ pub enum Question {
     Glide(interpolate::Glide),
     TripPoint(interpolate::TripPoint),
     Repaint(visibility::Repaint),
+    /// The parts of some in space, without a fleet: what `fleet` is asked for as `coaches`.
+    Coaches(coaches::Stage),
     Seat(body::Seat),
     Adjust(body::Adjust),
     Deck(body::Deck),
@@ -72,6 +75,7 @@ impl Question {
             Self::Adjust(q) => q.answer(),
             Self::Deck(q) => q.answer(),
             Self::Camera(q) => crate::json(q.at()),
+            Self::Coaches(q) => q.answer(None),
             Self::Seat(s) => crate::json(s.at()),
             Self::Meeting(rows) => contact::Track::meeting(rows),
             Self::Close(rows) => contact::Track::close(rows),
