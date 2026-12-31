@@ -44,8 +44,11 @@ enum Action {
     },
     // The rider accepts. Hosts that must ask something first send `refresh` after it.
     // An abandoned question then leaves the session watching as before.
+    // `way`: it was planned again since it was offered. One that is not sensible is rejected, and the offer stays.
     Take {
         id: u64,
+        end: Option<f64>,
+        way: Option<Way>,
     },
     Refresh {
         id: u64,
@@ -378,7 +381,12 @@ impl Event {
                 s.dismissed.insert(key);
                 s.offer = None;
             }
-            Action::Take { id } if s.offer.as_ref().is_some_and(|p| p.id == id) => {
+            Action::Take { id, end, way: Some(way) }
+                if s.offer.as_ref().is_some_and(|p| p.id == id && !way.sensible(now, end, p.planned, p.next)) =>
+            {
+                o.rejected = true;
+            }
+            Action::Take { id, .. } if s.offer.as_ref().is_some_and(|p| p.id == id) => {
                 s.accepted = s.offer.take();
                 s.seen = None;
                 o.accepted = true;

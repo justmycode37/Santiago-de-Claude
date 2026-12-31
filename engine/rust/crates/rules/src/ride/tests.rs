@@ -423,6 +423,23 @@ fn an_accepted_offer_survives_a_tunnel_and_reports_when_it_no_longer_helps() {
 }
 
 #[test]
+fn an_offer_planned_again_is_taken_only_by_a_sensible_way() {
+    let (mut w, id) = Watch::proposed();
+    assert_eq!(w.answer(&id)["offer"], id);
+    let end = 990_000;
+    let mut take = |id: &Value, way: Value| w.send(116, json!({"kind":"take","id":id,"end":end,"way":way}));
+    let late = take(&id, json!({"arrival":end + 31 * 60_000,"exit":9}));
+    assert_eq!((&late["rejected"], &late["accepted"]), (&json!(true), &json!(false)));
+    assert_eq!(late["offer"], id, "it can still be taken as it was offered");
+    // Only the one they were asked about.
+    let other = take(&json!(id.as_u64().unwrap() + 1), json!({"arrival":end,"exit":9}));
+    assert_eq!((&other["rejected"], &other["accepted"], &other["offer"]), (&json!(false), &json!(false), &id));
+    let taken = take(&id, json!({"arrival":end + 30 * 60_000,"exit":9}));
+    assert_eq!((&taken["rejected"], &taken["accepted"]), (&json!(false), &json!(true)));
+    assert!(taken["offer"].is_null());
+}
+
+#[test]
 fn an_abandoned_question_does_not_stop_the_watch() {
     let (mut w, id) = Watch::proposed();
     w.answer(&id);
