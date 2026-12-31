@@ -299,8 +299,11 @@ impl Transit {
         let mut scene = Scene::new(&v);
         // (its lines lie on the ground, under the names and what the host builds there)
         pen.below = true;
-        let ground = if quiet { Ground::Whole } else { Ground::Tunnels };
-        let ground = (!self.laid).then_some(ground);
+        let ground = match (self.laid, quiet) {
+            (true, _) => Ground::Laid,
+            (_, true) => Ground::Whole,
+            _ => Ground::Tunnels,
+        };
         self.route.draw(&v, pen, &mut scene, &self.progress, &self.endpoints, &self.words, ground);
         pen.below = false;
         // (your own dot is mark enough while you stand at the start)
