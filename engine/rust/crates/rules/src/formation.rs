@@ -190,6 +190,7 @@ fn class(first: bool, second: bool) -> Option<u8> {
     }
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Vehicle {
@@ -267,6 +268,7 @@ impl Vehicle {
     }
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Goal {
@@ -281,6 +283,7 @@ fn goal(goals: &[Goal], pos: i64) -> Option<&Goal> {
     goals.iter().find(|g| g.from_position.unwrap_or_default() <= pos && pos <= g.to_position.unwrap_or_default())
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Stop {
@@ -288,6 +291,7 @@ struct Stop {
     goals: Vec<Goal>,
     sectors: String,
 }
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct Formation {
@@ -444,24 +448,37 @@ fn exclusive(coaches: &[Coach]) -> BTreeSet<&String> {
     ours
 }
 
+/// Why no coach is known to be right: which part of the train goes on, none of your class or with wheelchair spaces, no
+/// way to any, or none that is still in the train where you get off.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Missing {
+    Portion,
+    Class,
+    Wheelchair,
+    Unreachable,
+    Unmatched,
+}
+
 /// The coaches with a place for you, or why there is none.
-fn fitting(coaches: &[Coach], cls: u8, wheelchair: bool) -> Result<Vec<usize>, &'static str> {
+fn fitting(coaches: &[Coach], cls: u8, wheelchair: bool) -> Result<Vec<usize>, Missing> {
     let mut pool: Vec<_> = coaches.iter().enumerate().filter(|(_, c)| c.open() && !c.sectors.is_empty()).collect();
     if pool.iter().any(|(_, c)| c.reaches == Some(true)) {
         pool.retain(|(_, c)| c.reaches == Some(true));
     } else if coaches.iter().any(|c| c.reaches == Some(false))
         || coaches.iter().filter_map(|c| c.goes_to.as_deref()).collect::<BTreeSet<_>>().len() > 1
     {
-        return Err("portion");
+        return Err(Missing::Portion);
     }
     pool.retain(|(_, c)| c.cls == Some(cls) || c.cls == Some(12) || (cls == 2 && c.declassed));
     if pool.is_empty() {
-        return Err("class");
+        return Err(Missing::Class);
     }
     if wheelchair {
         pool.retain(|(_, c)| c.wheelchair);
         if pool.is_empty() {
-            return Err("wheelchair");
+            return Err(Missing::Wheelchair);
         }
     }
     Ok(pool.into_iter().map(|(i, _)| i).collect())
@@ -473,7 +490,7 @@ pub(crate) struct Fit {
     pub on: usize,
     pub off: Option<usize>,
 }
-pub(crate) fn fits(on: &[Coach], off: Option<&[Coach]>, cls: u8, wheelchair: bool) -> Result<Vec<Fit>, &'static str> {
+pub(crate) fn fits(on: &[Coach], off: Option<&[Coach]>, cls: u8, wheelchair: bool) -> Result<Vec<Fit>, Missing> {
     let fit = |i: usize| {
         let id = &on[i].id;
         let off = off.map(|list| list.iter().position(|c| c.id == *id));
@@ -482,15 +499,15 @@ pub(crate) fn fits(on: &[Coach], off: Option<&[Coach]>, cls: u8, wheelchair: boo
     };
     let all: Vec<_> = fitting(on, cls, wheelchair)?.into_iter().filter_map(fit).collect();
     if all.is_empty() {
-        return Err("unmatched");
+        return Err(Missing::Unmatched);
     }
     Ok(all)
 }
 
 /// The coaches one can get on by at all, where none was found to have a place for you. Nothing where they could lead into the wrong part of a train.
-pub(crate) fn boardable(coaches: &[Coach], section: bool, missing: Option<&str>) -> Option<Vec<usize>> {
+pub(crate) fn boardable(coaches: &[Coach], section: bool, missing: Option<Missing>) -> Option<Vec<usize>> {
     let known = coaches.iter().any(|c| c.reaches == Some(true));
-    if section && !known || matches!(missing, Some("portion" | "unmatched")) {
+    if section && !known || matches!(missing, Some(Missing::Portion | Missing::Unmatched)) {
         return None;
     }
     let ok = |c: &Coach| c.open() && if known { c.reaches == Some(true) } else { c.reaches != Some(false) };
@@ -966,7 +983,7 @@ mod tests {
         let off = [cars[1].clone(), cars[0].clone()];
         let fit = fits(&cars, Some(&off), 2, true).ok().unwrap();
         assert_eq!((fit.len(), fit[0].on, fit[0].off, fit[0].id.as_str()), (1, 1, Some(0), "no:3"));
-        assert_eq!(fits(&cars, Some(&[]), 2, false).err(), Some("unmatched"));
+        assert_eq!(fits(&cars, Some(&[]), 2, false).err(), Some(Missing::Unmatched));
     }
 
     #[test]
@@ -988,7 +1005,7 @@ mod tests {
         );
         let coaches = |at: &Value| serde_json::from_value::<Vec<Coach>>(at["coaches"].clone()).unwrap();
         assert_eq!(boardable(&coaches(&unknown), true, None), None);
-        assert_eq!(boardable(&coaches(&known), true, Some("class")), Some(vec![1]));
+        assert_eq!(boardable(&coaches(&known), true, Some(Missing::Class)), Some(vec![1]));
     }
 
     #[test]

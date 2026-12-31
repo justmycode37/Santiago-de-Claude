@@ -15,9 +15,9 @@ import app.omniroute.santiago.board.FormationCache
 import app.omniroute.santiago.board.FormationLoadState
 import app.omniroute.santiago.board.SharedFormationCache
 import app.omniroute.santiago.board.boardingCoachesOf
-import app.omniroute.santiago.board.json
 import app.omniroute.santiago.board.loadFormationWithRetries
 import app.omniroute.santiago.board.stopFormationFor
+import app.omniroute.santiago.board.wire
 import app.omniroute.santiago.kante.StationWire
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -25,9 +25,7 @@ import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.stations.StationTrain
-import app.omniroute.santiago.stations.array
-import app.omniroute.santiago.stations.json
-import app.omniroute.santiago.stations.ridePlans
+import app.omniroute.santiago.stations.wishes
 import app.omniroute.santiago.transfers.evidence
 import app.omniroute.santiago.transfers.stationUic
 import kante.v1.Coord
@@ -46,8 +44,6 @@ import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 
 /** One end of a train ride: its platform, the model of its station and the other end of the walk there. */
 internal data class RideEnd(val quay: Quay, val key: String?, val walk: StationWire.Endpoint?)
@@ -143,46 +139,45 @@ internal suspend fun ridePlan(
     load: suspend (String) -> Station3D.Model?,
 ): RidePlan? =
     withContext(Dispatchers.Default) {
-        suspend fun end(e: RideEnd, needed: Boolean): JSONObject {
+        suspend fun end(e: RideEnd, needed: Boolean): StationWire.End {
             val model = if (needed) e.key?.let { load(it) } else null
-            return JSONObject()
-                .put("station", model?.rules?.id)
-                .put("uic", quayUic(e.quay).orEmpty())
-                .put("ref", e.quay.label)
-                .put("sectors", e.quay.sectors)
-                .put("walk", model?.let { e.walk?.inModel(it) })
-        }
-        val trains = JSONArray()
-        row.forEachIndexed { i, r ->
-            val known = formations[i] != null
-            val through = r.part.legs.size == 1
-            trains.put(
-                JSONObject()
-                    .put("formation", formations[i]?.json())
-                    .put("section", r.part.split?.destination)
-                    .put("through", through)
-                    .put("board", end(r.board, known || r.part.index == leg))
-                    .put("alight", end(r.alight, known && through)),
+            return StationWire.End(
+                station = model?.rules?.id,
+                uic = quayUic(e.quay).orEmpty(),
+                ref = e.quay.label,
+                sectors = e.quay.sectors,
+                walk = model?.let { e.walk?.inModel(it) },
             )
         }
-        val ride = JSONObject().put("cls", prefs.travelClass).put("prefs", prefs.route.json()).put("trains", trains)
-        val all = ridePlans(ride)
-        all?.optJSONObject(row.indexOfFirst { it.part.index == leg })?.let {
-            RidePlan(StationTrain.plan(it, "board"), StationTrain.plan(it, "alight"))
+        val trains = row.mapIndexed { i, r ->
+            val known = formations[i] != null
+            val through = r.part.legs.size == 1
+            StationWire.Train(
+                formation = formations[i]?.wire(),
+                section = r.part.split?.destination,
+                through = through,
+                board = end(r.board, known || r.part.index == leg),
+                alight = end(r.alight, known && through),
+            )
+        }
+        val all = StationWire.ride(StationWire.Rides(prefs.travelClass, prefs.route.wishes(), trains))
+        all?.getOrNull(row.indexOfFirst { it.part.index == leg })?.let { plans ->
+            RidePlan(
+                plans.board?.let { StationTrain.plan(it, it.board) },
+                plans.alight?.let { StationTrain.plan(it, it.alight) },
+            )
         }
     }
 
 /** The whole platform, wherever along it one stands: which coach is best is asked for that. */
-private fun StationWire.Endpoint.inModel(model: Station3D.Model): JSONObject {
-    val at = position?.let { model.toLocal(it.lat, it.lon).json() }
-    val stop = reference?.let { JSONObject().put("uic", uic).put("ref", it + sector.orEmpty()) }
-    return JSONObject()
-        .put("stop", stop)
-        .put("xy", at)
-        .put("number", number)
-        .put("uic", uic.takeIf { tolerance != null })
-        .put("tolerance", tolerance)
-}
+private fun StationWire.Endpoint.inModel(model: Station3D.Model) =
+    StationWire.Place(
+        stop = reference?.let { StationWire.Platform(uic = uic, ref = it + sector.orEmpty()) },
+        xy = position?.let { model.toLocal(it.lat, it.lon) }?.let { listOf(it.x, it.y) },
+        number = number,
+        uic = uic.takeIf { tolerance != null },
+        tolerance = tolerance,
+    )
 
 /**
  * Plans the train of [leg] with the coaches that can be had, and again when those of a train of the [row] come late.

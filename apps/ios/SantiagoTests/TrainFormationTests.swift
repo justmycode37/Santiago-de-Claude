@@ -285,7 +285,7 @@ final class TrainFormationTests: XCTestCase {
         XCTAssertEqual(
             F.coachesFor(plain.filter { $0.classes == .second && $0.kind == .coach }, travelClass: 1, wheelchair: false)
                 .missing,
-            .travelClass
+            .class
         )
         XCTAssertEqual(F.coachesFor(plain, travelClass: 1, wheelchair: true).missing, .wheelchair)
         let toBasel = try XCTUnwrap(F.coaches(answer(basel: true), at: bern, toUic: basel)),

@@ -6,10 +6,9 @@ import {
   type Station3DTrain,
   type TrainCoach,
   type TrainEngine,
-  type TrainPickMissing,
 } from './train-formation.ts';
 import { rulesNow } from './rules.ts';
-import { shared } from './station-wire.ts';
+import { ride, shared, type At, type Place, type Plan } from './station-wire.ts';
 const RETRY_MS = 3e3;
 export interface TrainSector {
   name: string;
@@ -53,21 +52,16 @@ interface Door {
   inside: XY;
   sector: string | null;
 }
-export interface CoachEnd {
-  idx: number;
+/** A coach by its place in the train. */
+export interface CoachEnd extends Omit<At, 'door'> {
   door: Door | null;
-  seconds: number | null;
 }
-export interface CoachPlan {
-  coach: string | null;
+/** What the rules say of a train where you get on or off (ways/ride.rs). */
+export interface CoachPlan extends Omit<Plan, 'board' | 'alight' | 'lay'> {
   board: CoachEnd | null;
   alight: CoachEnd | null;
-  /** Why no coach is known to be right. */
-  missing: TrainPickMissing | 'unreachable' | 'unmatched' | null;
-  weighed: ('in' | 'out')[];
-  nearest?: 'formation' | 'sectors' | 'arrival';
   /** How the train was laid for the nearest door, where its coaches are not known. */
-  lay?: { sectors: string[]; around: XY | null; maxLen: number | null };
+  lay: { sectors: string[]; around: XY | null; maxLen: number | null } | null;
 }
 export interface CoachPlanContext {
   engine: TrainEngine;
@@ -127,11 +121,20 @@ export async function planCoach(t: Station3DTrain, ctx: CoachPlanContext): Promi
   }
   return (await job)?.[t.role] ?? null;
 }
+const flat = (p?: readonly number[] | null) => p && [p[0], p[1]];
+function walkEnd(model: StationModel, walk: RideEnd['walk']): Place | null {
+  const e = placeIn(model, walk);
+  if (!e) return null;
+  const { uic, ref, sector, at } = e.stop ?? {},
+    stop = ref == null ? null : { uic: uic == null ? null : String(uic), ref: String(ref), sector, at: flat(at) };
+  const { level, number, tolerance, outside } = e;
+  return { ...{ level, number, tolerance, outside, stop }, entrance: walk?.entrance, uic: e.uic, xy: flat(e.xy) };
+}
 async function ridePlans(t: Station3DTrain, row: Station3DTrain[], ctx: CoachPlanContext) {
   const got = await Promise.all(row.map((r) => formationFor(r, ctx.engine)));
   const end = async ({ key, uic, ref, sectors, walk }: RideEnd, needed: boolean) => {
     const model = needed && key ? await ctx.loadModel(key) : null;
-    return { station: model && prepare(model)?.id, uic, ref, sectors, walk: model && placeIn(model, walk) };
+    return { station: model && prepare(model)?.id, uic, ref, sectors, walk: model && walkEnd(model, walk) };
   };
   const trains = await Promise.all(
     row.map(async ({ id, section, through, board, alight }, i) => {
@@ -141,7 +144,7 @@ async function ridePlans(t: Station3DTrain, row: Station3DTrain[], ctx: CoachPla
       return { formation, section, through, board: on, alight: off };
     }),
   );
-  const ride = { cls: ctx.cls, prefs: wishes(ctx.prefs), trains },
-    all = rulesNow()?.<RidePlans[]>('ways', { ride });
+  const rules = rulesNow(),
+    all = rules && (ride(rules, { cls: ctx.cls, prefs: wishes(ctx.prefs), trains }) as RidePlans[]);
   return { plans: all?.[row.findIndex((r) => r.id === t.id)] ?? null, failed: got.some((f) => f.missing === 'failed') };
 }

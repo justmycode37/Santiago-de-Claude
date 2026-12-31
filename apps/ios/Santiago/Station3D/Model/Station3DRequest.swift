@@ -78,6 +78,17 @@ nonisolated struct Station3DPoint: Hashable, Sendable {
         if let entrance { return .entrance(entrance) }
         return .position(xy ?? .zero, level: level)
     }
+
+    /// The same for a question of the typed client.
+    func place(in model: Station3D.Model) -> StationWire.Place {
+        let xy = coordinate.map(model.toLocal).map { [$0.x, $0.y] }
+        let uic = uic.flatMap(Station3DCatalog.uic(of:)) ?? uic
+        return .init(
+            entrance: entrance, level: level, number: number,
+            stop: ref.map { .init(at: isSpot ? xy : nil, ref: $0, sector: sector, uic: uic) },
+            tolerance: tolerance, uic: tolerance == nil ? nil : uic, xy: xy
+        )
+    }
 }
 
 /// What the journey screens hand the 3D station view: the station, the walk's two ends (both optional) and the trains.

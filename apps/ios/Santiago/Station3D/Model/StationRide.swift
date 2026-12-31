@@ -420,7 +420,7 @@ nonisolated struct StationRideSay: Hashable, Sendable {
     private static func why(_ m: CoachPlan.Missing?, _ r: StationRide, _ k: Int, nearest: Bool) -> String? {
         let to = r.train.alight.name, first = k == 1
         switch m {
-        case .travelClass:
+        case .class:
             return nearest ?
                 (first ?
                     String(

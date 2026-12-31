@@ -20,6 +20,13 @@ nonisolated enum StationWire {
         var coords: [[Double]]
         var text: String
     }
+    struct End: Codable, Sendable {
+        var ref: String
+        var sectors: String = ""
+        var station: Int? = nil
+        var uic: String
+        var walk: Place? = nil
+    }
     struct Evidence: Codable, Sendable {
         var edge: Bool = false
         var key: String? = nil
@@ -32,6 +39,15 @@ nonisolated enum StationWire {
         var unspecified: Bool = false
     }
     enum Format: String, Codable, Sendable { case payload, model, solid, layout }
+    struct Formation: Codable, Sendable {
+        var stops: [Stop] = []
+        var vehicles: [Vehicle] = []
+    }
+    struct Goal: Codable, Sendable {
+        var destination: String? = nil
+        var fromPosition: Int? = nil
+        var toPosition: Int? = nil
+    }
     struct Journey: Codable, Sendable {
         var arrive: String? = nil
         var bbox: [Double]
@@ -58,6 +74,22 @@ nonisolated enum StationWire {
         var dirs: [Direction] = []
         var levels: [Double?] = []
     }
+    struct Place: Codable, Sendable {
+        var entrance: String? = nil
+        var level: Double? = nil
+        var number: Double? = nil
+        var outside: Bool = false
+        var stop: Platform? = nil
+        var tolerance: Double? = nil
+        var uic: String? = nil
+        var xy: [Double]? = nil
+    }
+    struct Platform: Codable, Sendable {
+        var at: [Double]? = nil
+        var ref: String
+        var sector: String? = nil
+        var uic: String? = nil
+    }
     struct Position: Codable, Sendable {
         var lat: Double
         var lon: Double
@@ -76,10 +108,27 @@ nonisolated enum StationWire {
         var rail: Bool
         var straight: Bool
     }
+    struct Rides: Codable, Sendable {
+        var cls: Int
+        var prefs: Wishes = .init()
+        var trains: [Train]
+    }
     struct Spot: Codable, Sendable {
         var station: Int
         var x: Double
         var y: Double
+    }
+    struct Stop: Codable, Sendable {
+        var goals: [Goal] = []
+        var sectors: String = ""
+        var uic: String = ""
+    }
+    struct Train: Codable, Sendable {
+        var alight: End
+        var board: End
+        var formation: Formation? = nil
+        var section: String? = nil
+        var through: Bool
     }
     struct Transfer: Codable, Sendable {
         var change: Bool = false
@@ -89,6 +138,40 @@ nonisolated enum StationWire {
         var to: Evidence
         var user: Position? = nil
         var via: Bool = false
+    }
+    struct Vehicle: Codable, Sendable {
+        var beds: UInt32 = 0
+        var bike: Bool = false
+        var bikeHooks: UInt32 = 0
+        var bikePlatform: Bool = false
+        var business: Bool = false
+        var closed: Bool = false
+        var evn: String = ""
+        var family: Bool = false
+        var fromUic: String = ""
+        var lengthM: Double? = nil
+        var lowFloor: Bool = false
+        var number: UInt32? = nil
+        var position: UInt32 = 0
+        var restaurantPlaces: UInt32 = 0
+        var seatsFirst: UInt32 = 0
+        var seatsSecond: UInt32 = 0
+        var shortKind: String = ""
+        var status: String = ""
+        var stops: [Stop] = []
+        var stroller: Bool = false
+        var toUic: String = ""
+        var typeCode: String = ""
+        var wheelchair: Bool = false
+        var wheelchairSpaces: UInt32 = 0
+    }
+    struct Wishes: Codable, Sendable {
+        var day: String = ""
+        var fewerStairs: Bool = false
+        var noEscalators: Bool = false
+        var stepFree: Bool = false
+        var walkKmh: Double? = nil
+        var wheelchair: Bool = false
     }
     struct Endpoint: Codable, Sendable {
         var number: Double? = nil
@@ -105,6 +188,38 @@ nonisolated enum StationWire {
         var join: Bool
         var outer: Position
     }
+    struct At: Codable, Sendable {
+        var door: Door? = nil
+        var idx: UInt32
+        var seconds: UInt32? = nil
+    }
+    struct Door: Codable, Sendable {
+        var inside: [Double]
+        var s: Double
+        var sector: String? = nil
+        var xy: [Double]
+    }
+    struct Lay: Codable, Sendable {
+        var around: [Double]? = nil
+        var maxLen: Double? = nil
+        var sectors: [String]
+    }
+    enum Missing: String, Codable, Sendable { case portion, `class`, wheelchair, unreachable, unmatched }
+    enum Nearest: String, Codable, Sendable { case formation, sectors, arrival }
+    struct Plan: Codable, Sendable {
+        var alight: At? = nil
+        var board: At? = nil
+        var coach: String? = nil
+        var lay: Lay? = nil
+        var missing: Missing? = nil
+        var nearest: Nearest? = nil
+        var weighed: [Side]
+    }
+    struct Plans: Codable, Sendable {
+        var alight: Plan? = nil
+        var board: Plan? = nil
+    }
+    enum Side: String, Codable, Sendable { case `in`, out }
     struct Selected: Codable, Sendable {
         var from: Endpoint
         var here: Bool
@@ -119,6 +234,7 @@ nonisolated enum StationWire {
     static func link(_ input: Link) -> Street? { Rules.ask(.station, ["link": input]) }
     static func open(_ input: Published) -> Int? { Rules.ask(.station, ["open": input]) }
     static func outside(_ input: Spot) -> Double? { Rules.ask(.station, ["outside": input]) }
+    static func ride(_ input: Rides) -> [Plans]? { Rules.ask(.station, ["ride": input]) }
     static func shared(_ input: Change) -> Bool? { Rules.ask(.station, ["shared": input]) }
     static func transfer(_ input: Transfer) -> Selected? { Rules.ask(.station, ["transfer": input]) }
 }

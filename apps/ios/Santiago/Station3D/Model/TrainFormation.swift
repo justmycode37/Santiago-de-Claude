@@ -40,8 +40,6 @@ nonisolated struct TrainCoach: Hashable, Sendable, Identifiable, Codable {
 }
 
 nonisolated enum TrainFormation {
-    enum PickMissing: String, Sendable { case portion, travelClass = "class", wheelchair }
-
     static func evu(of operatorName: String?) -> String? {
         Rules.ask(.formation, ["evu": operatorName ?? ""])
     }
@@ -50,52 +48,13 @@ nonisolated enum TrainFormation {
         Rules.ask(.formation, ["sectors": s ?? ""]) ?? []
     }
 
-    /// A formation as the rules take it.
-    struct Engine: Encodable {
-        struct Stop: Encodable { var uic: String; var goals: [Goal] }
-        struct Goal: Encodable { var fromPosition, toPosition: UInt32; var destination: String }
-        struct Call: Encodable { var uic, sectors: String }
-        struct Vehicle: Encodable {
-            var position, number: UInt32
-            var typeCode, evn, fromUic, toUic, shortKind, status: String
-            var lengthM: Float?
-            var seatsFirst, seatsSecond, restaurantPlaces, beds, bikeHooks, wheelchairSpaces: UInt32
-            var bikePlatform, lowFloor, closed, wheelchair, bike, stroller, family, business: Bool
-            var stops: [Call]
-
-            init(_ v: Kante_V1_FormationVehicle) {
-                position = v.position; number = v.number
-                typeCode = v.typeCode; evn = v.evn; fromUic = v.fromUic; toUic = v.toUic
-                shortKind = v.shortKind; status = v.status; lengthM = v.lengthM.isFinite ? v.lengthM : nil
-                seatsFirst = v.seatsFirst; seatsSecond = v.seatsSecond
-                restaurantPlaces = v.restaurantPlaces; beds = v.beds
-                bikeHooks = v.bikeHooks; wheelchairSpaces = v.wheelchairSpaces
-                bikePlatform = v.bikePlatform; lowFloor = v.lowFloor; closed = v.closed
-                wheelchair = v.wheelchair; bike = v.bike; stroller = v.stroller
-                family = v.family; business = v.business
-                stops = v.stops.map { Call(uic: $0.uic, sectors: $0.sectors) }
-            }
-        }
-        var stops: [Stop]
-        var vehicles: [Vehicle]
-
-        init(_ f: Kante_V1_Formation) {
-            stops = f.stops.map { stop in
-                Stop(uic: stop.uic, goals: stop.goals.map {
-                    Goal(fromPosition: $0.fromPosition, toPosition: $0.toPosition, destination: $0.destination)
-                })
-            }
-            vehicles = f.vehicles.map(Vehicle.init)
-        }
-    }
-
     struct AtStop: Decodable, Sendable {
         var coaches: [TrainCoach]
         var sectors: [String]
     }
 
     private struct Query: Encodable {
-        var formation: Engine
+        var formation: StationWire.Formation
         var uic: String
         var toUic: String?
         var arriving: Bool
@@ -106,7 +65,7 @@ nonisolated enum TrainFormation {
                        arriving: Bool, section: String?) -> AtStop?
     {
         guard let formation else { return nil }
-        let query = Query(formation: Engine(formation), uic: uic, toUic: toUic,
+        let query = Query(formation: .init(formation), uic: uic, toUic: toUic,
                           arriving: arriving, section: section)
         return Rules.ask(.formation, ["at": query])
     }
@@ -118,16 +77,50 @@ nonisolated enum TrainFormation {
     }
 
     static func coachesFor(_ coaches: [TrainCoach], travelClass: Int,
-                           wheelchair: Bool) -> (picks: [Int], missing: PickMissing?)
+                           wheelchair: Bool) -> (picks: [Int], missing: StationWire.Missing?)
     {
         struct Request: Encodable { var coaches: [TrainCoach]; var cls: Int; var wheelchair: Bool }
-        struct Fit: Decodable { var picks: [Int]; var missing: String? }
+        struct Fit: Decodable { var picks: [Int]; var missing: StationWire.Missing? }
         let request = Request(coaches: coaches, cls: travelClass, wheelchair: wheelchair)
         let fit: Fit? = Rules.ask(.formation, ["picks": request])
-        return (fit?.picks ?? [], fit?.missing.flatMap(PickMissing.init(rawValue:)))
+        return (fit?.picks ?? [], fit?.missing)
     }
 
     static func sectionSectors(_ coaches: [TrainCoach]) -> [String] {
         Rules.ask(.formation, ["section": coaches]) ?? []
+    }
+}
+
+/// A formation as the rules take it.
+nonisolated extension StationWire.Formation {
+    init(_ f: Kante_V1_Formation) {
+        self.init(
+            stops: f.stops.map { stop in
+                .init(goals: stop.goals.map {
+                    .init(
+                        destination: $0.destination,
+                        fromPosition: Int($0.fromPosition),
+                        toPosition: Int($0.toPosition)
+                    )
+                }, uic: stop.uic)
+            },
+            vehicles: f.vehicles.map(StationWire.Vehicle.init)
+        )
+    }
+}
+
+nonisolated extension StationWire.Vehicle {
+    init(_ v: Kante_V1_FormationVehicle) {
+        self.init()
+        position = v.position; number = v.number
+        typeCode = v.typeCode; evn = v.evn; fromUic = v.fromUic; toUic = v.toUic
+        shortKind = v.shortKind; status = v.status; lengthM = v.lengthM.isFinite ? Double(v.lengthM) : nil
+        seatsFirst = v.seatsFirst; seatsSecond = v.seatsSecond
+        restaurantPlaces = v.restaurantPlaces; beds = v.beds
+        bikeHooks = v.bikeHooks; wheelchairSpaces = v.wheelchairSpaces
+        bikePlatform = v.bikePlatform; lowFloor = v.lowFloor; closed = v.closed
+        wheelchair = v.wheelchair; bike = v.bike; stroller = v.stroller
+        family = v.family; business = v.business
+        stops = v.stops.map { .init(sectors: $0.sectors, uic: $0.uic) }
     }
 }

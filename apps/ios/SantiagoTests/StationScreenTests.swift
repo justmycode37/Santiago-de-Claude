@@ -323,7 +323,7 @@ final class StationScreenTests: XCTestCase {
             StationRide.spoken(StationRide.Car(id: 0, coach: multi, sector: "B", mine: false), isBoarding: true),
             "2nd class, coach 6, sectors B and C"
         )
-        r.plan = CoachPlan(missing: .travelClass); r.target = []
+        r.plan = CoachPlan(missing: .class); r.target = []
         XCTAssertEqual(say(1).lead, "No coach to suggest")
         XCTAssertEqual(say(1).text, "No open 1st class coach is listed for this train. The way leads to the platform.")
         r.plan = nil; r.shown = TrainShown(train: r.train, sectors: ["A", "D"], missing: .nokey)

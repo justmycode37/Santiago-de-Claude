@@ -19,15 +19,17 @@ internal fun XYL.json() = JSONArray().put(x).put(y).put(level)
 
 internal fun <T> Iterable<T>.array(item: (T) -> Any) = JSONArray().also { a -> for (v in this) a.put(item(v)) }
 
-internal fun Prefs.json(): JSONObject =
-    JSONObject()
-        .put("day", day ?: StationRouter.today())
-        .put("stepFree", stepFree)
-        .put("wheelchair", wheelchair)
-        .put("fewerStairs", fewerStairs)
-        .put("noEscalators", noEscalators)
-        .put("walkKmh", walkKmh.takeIf { it.isFinite() })
-        .put("timed", timed)
+internal fun Prefs.wishes() =
+    StationWire.Wishes(
+        day = day ?: StationRouter.today(),
+        stepFree = stepFree,
+        wheelchair = wheelchair,
+        fewerStairs = fewerStairs,
+        noEscalators = noEscalators,
+        walkKmh = walkKmh.takeIf { it.isFinite() },
+    )
+
+private fun Prefs.json(): JSONObject = wishes().write().put("timed", timed)
 
 private fun Endpoint.json(): JSONObject =
     when (this) {
@@ -113,12 +115,6 @@ private fun JSONObject.route(model: Station3D.Model) =
         floors = model.levels,
     )
 
-private fun ask(rule: RuleName, what: String, question: JSONObject): Any? =
-    Rules.ask(rule, JSONObject().put(what, question))
-
-/** The coaches and the doors of trains that follow each other (ways/ride.rs), for each what to say of it. */
-internal fun ridePlans(ride: JSONObject): JSONArray? = ask(RuleName.WAYS, "ride", ride) as? JSONArray
-
 /** An opened station. Without its [id] it has no answers. */
 internal class StationRules(private val model: Station3D.Model, val id: Long?) {
     private fun ask(what: String, from: Any?, to: Any? = null, p: Prefs = Prefs()): JSONObject? {
@@ -126,7 +122,8 @@ internal class StationRules(private val model: Station3D.Model, val id: Long?) {
         q.put("from", if (from is Endpoint) from.json() else from).put("to", if (to is Endpoint) to.json() else to)
         val isWay = what == "route" || what == "walk"
         if (isWay) q.put("exact", true)
-        return ask(if (isWay) RuleName.STATION_STEPS else RuleName.WAYS, "ask", q) as? JSONObject
+        return Rules.ask(if (isWay) RuleName.STATION_STEPS else RuleName.WAYS, JSONObject().put("ask", q))
+            as? JSONObject
     }
 
     /** [laid]: along the line somebody walks on the floors, not along the graph's. It takes longer to find. */

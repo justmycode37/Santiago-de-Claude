@@ -3,20 +3,40 @@
 use super::doors::{self, Walk};
 use super::{get, Model};
 use crate::formation::berth::Train as Placed;
-use crate::formation::{boardable, fits, sectors, sectors_of, Call, Coach, Fit, Formation, Point, COACH_M};
+use crate::formation::{boardable, fits, sectors, sectors_of, Call, Coach, Fit, Formation, Missing, Point, COACH_M};
 use kante_ways::Prefs;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Rides {
     cls: u8,
     #[serde(default)]
-    prefs: Prefs,
+    prefs: Wishes,
     trains: Vec<Train>,
 }
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Wishes {
+    day: String,
+    step_free: bool,
+    wheelchair: bool,
+    fewer_stairs: bool,
+    no_escalators: bool,
+    walk_kmh: Option<f64>,
+}
+impl Wishes {
+    fn prefs(self) -> Prefs {
+        let Self { day, step_free, wheelchair, fewer_stairs, no_escalators, walk_kmh } = self;
+        // (a door is a place in the train: never one of another platform near it)
+        Prefs { day, step_free, wheelchair, fewer_stairs, no_escalators, walk_kmh, timed: true }
+    }
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Train {
@@ -29,6 +49,7 @@ struct Train {
     board: End,
     alight: End,
 }
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 struct End {
     /// The opened station.
@@ -39,42 +60,109 @@ struct End {
     #[serde(default)]
     sectors: String,
     /// Where the walk to the train starts, or the walk from it goes.
-    #[serde(default)]
-    walk: Value,
+    walk: Option<Place>,
+}
+/// A place in the station, or beside it. Coordinates are in its metres.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default)]
+struct Place {
+    stop: Option<Platform>,
+    entrance: Option<String>,
+    #[cfg_attr(feature = "bindings", schemars(with = "Option<Vec<f64>>"))]
+    xy: Option<Point>,
+    level: Option<f64>,
+    /// What signs and the timetable call the floor.
+    number: Option<f64>,
+    /// A bay without a name: the nearest of this stop, no further than so many metres.
+    uic: Option<String>,
+    tolerance: Option<f64>,
+    outside: bool,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize, Serialize)]
+struct Platform {
+    uic: Option<String>,
+    r#ref: String,
+    sector: Option<String>,
+    #[cfg_attr(feature = "bindings", schemars(with = "Option<Vec<f64>>"))]
+    at: Option<Point>,
 }
 
 impl End {
-    /// A bare position is a place outside of the station: who comes from there right at a door goes through it.
-    fn outdoors(&mut self) {
-        let bare = ["stop", "entrance", "level", "number", "tolerance"].iter().all(|k| self.walk[k].is_null());
-        if bare && self.walk["xy"].is_array() {
-            self.walk["outside"] = true.into();
+    fn walk(&self) -> Value {
+        let Some(p) = &self.walk else { return Value::Null };
+        let mut place = json!(p);
+        // A bare position is outside of the station: who comes from there right at a door goes through it.
+        let named = p.stop.is_some() || p.entrance.is_some() || p.tolerance.is_some();
+        if p.xy.is_some() && !named && p.level.is_none() && p.number.is_none() {
+            place["outside"] = true.into();
         }
+        place
     }
 }
 
+/// What to say of a train where you get on (the nearest door if no coach is known to be right) and where you get off
+/// (nothing if it may be another coach there).
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+pub struct Plans {
+    board: Option<Plan>,
+    alight: Option<Plan>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Default, Serialize)]
 struct Plan {
     coach: Option<String>,
-    /// Why no coach is known to be right.
-    missing: Option<&'static str>,
-    /// The walks the choice weighed: "in" and "out".
-    weighed: Vec<&'static str>,
+    missing: Option<Missing>,
+    /// The walks the choice weighed.
+    weighed: Vec<Side>,
     board: Option<At>,
     alight: Option<At>,
-    /// Not a coach of your class but the nearest door of the train: of its coaches ("formation"), over the timetable's
-    /// "sectors", or of four coaches where the way reaches the platform ("arrival").
-    #[serde(skip_serializing_if = "Option::is_none")]
-    nearest: Option<&'static str>,
-    /// How the train was laid for the nearest door.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    lay: Option<Value>,
+    nearest: Option<Nearest>,
+    /// How the train was laid for the nearest door, where its coaches are not known.
+    lay: Option<Lay>,
 }
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Side {
+    In,
+    Out,
+}
+/// Not a coach of your class but the nearest door of the train: of its coaches ("formation"), over the timetable's
+/// "sectors", or of four coaches where the way reaches the platform ("arrival").
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Nearest {
+    Formation,
+    Sectors,
+    Arrival,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Serialize)]
 struct At {
-    idx: usize,
-    door: Option<Value>,
+    /// The coach by its place in the train.
+    idx: u32,
+    door: Option<Door>,
     seconds: Option<u32>,
+}
+impl At {
+    fn new(idx: usize, door: Option<&Value>, seconds: Option<u32>) -> Self {
+        Self { idx: idx as u32, door: door.and_then(|d| Door::deserialize(d).ok()), seconds }
+    }
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Deserialize, Serialize)]
+struct Door {
+    /// Metres along the track.
+    s: f64,
+    #[cfg_attr(feature = "bindings", schemars(with = "Vec<f64>"))]
+    xy: Point,
+    #[cfg_attr(feature = "bindings", schemars(with = "Vec<f64>"))]
+    inside: Point,
+    sector: Option<String>,
 }
 
 /// The way to or from a coach by its best door.
@@ -85,13 +173,13 @@ struct Way {
     rank: f64,
 }
 /// For each coach in question; nothing at all where no walk is known.
-type Side = Option<Vec<Option<Way>>>;
-fn ranks(side: &Side) -> Option<Costs> {
+type Ways = Option<Vec<Option<Way>>>;
+fn ranks(side: &Ways) -> Option<Costs> {
     Some(side.as_ref()?.iter().map(|w| Some(w.as_ref()?.rank)).collect())
 }
 
-fn stop(end: &End, door: &Value) -> Value {
-    json!({"stop":{"uic":end.uic,"ref":end.r#ref,"at":door["xy"],"sector":door["sector"]}})
+fn stop(end: &End, door: &Door) -> Value {
+    json!({"stop":{"uic":end.uic,"ref":end.r#ref,"at":door.xy,"sector":door.sector}})
 }
 
 /// A train at a platform whose place there is known.
@@ -124,7 +212,7 @@ impl<'a> Berth<'a> {
     fn way(&self, idx: usize, door: usize, w: &Walk) -> Way {
         Way { door: self.doors(idx)[door].clone(), seconds: w.seconds, rank: w.rank }
     }
-    fn side(&self, coaches: &[usize], walk: &Value, on: bool, prefs: &Prefs) -> Side {
+    fn side(&self, coaches: &[usize], walk: &Value, on: bool, prefs: &Prefs) -> Ways {
         if walk.is_null() {
             return None;
         }
@@ -139,10 +227,12 @@ impl<'a> Berth<'a> {
     }
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Lay {
     sectors: Vec<String>,
+    #[cfg_attr(feature = "bindings", schemars(with = "Option<Vec<f64>>"))]
     around: Option<Point>,
     max_len: Option<f64>,
 }
@@ -151,7 +241,7 @@ struct Lay {
 struct Stage<'a> {
     train: &'a Train,
     on: Option<Vec<Coach>>,
-    fits: Result<Vec<Fit>, Option<&'static str>>,
+    fits: Result<Vec<Fit>, Option<Missing>>,
     board: Option<Berth<'a>>,
     alight: Option<Berth<'a>>,
     /// The coaches are known where you get off, too.
@@ -183,10 +273,9 @@ impl<'a> Stage<'a> {
     fn plan(&self, pick: usize, board: Option<&Way>, alight: Option<&Way>, weighed: [bool; 2]) -> Plan {
         let Ok(fits) = &self.fits else { return Plan::default() };
         // (without a walk there: the first door)
-        let at = |berth: &Option<Berth>, idx: usize, way: Option<&Way>| At {
-            idx,
-            door: way.map(|w| w.door.clone()).or_else(|| berth.as_ref()?.doors(idx).first().cloned()),
-            seconds: way.map(|w| w.seconds),
+        let at = |berth: &Option<Berth>, idx: usize, way: Option<&Way>| {
+            let first = || berth.as_ref()?.doors(idx).first();
+            At::new(idx, way.map(|w| &w.door).or_else(first), way.map(|w| w.seconds))
         };
         let fit = &fits[pick];
         Plan {
@@ -204,17 +293,17 @@ impl<'a> Stage<'a> {
             return Some(Plan { missing: Some(missing?), ..Plan::default() });
         }
         let on = self.board.as_ref().and_then(|b| b.side(&self.on(), walk, true, prefs));
-        let off = self.alight.as_ref().and_then(|b| b.side(&self.off(), &self.train.alight.walk, false, prefs));
+        let off = self.alight.as_ref().and_then(|b| b.side(&self.off(), &self.train.alight.walk(), false, prefs));
         let weighed = [on.is_some(), off.is_some()];
         let Some(i) = pick(self.on().len(), ranks(&on), ranks(&off)) else {
-            return Some(Plan { missing: Some("unreachable"), weighed: said(weighed), ..Plan::default() });
+            return Some(Plan { missing: Some(Missing::Unreachable), weighed: said(weighed), ..Plan::default() });
         };
-        let way = |side: &'_ Side| side.as_ref().and_then(|s| s[i].clone());
+        let way = |side: &'_ Ways| side.as_ref().and_then(|s| s[i].clone());
         Some(self.plan(i, way(&on).as_ref(), way(&off).as_ref(), weighed))
     }
 
     /// Where no coach has a place for you: the door of the train nearest the way.
-    fn nearest(&self, walk: &Value, missing: Option<&'static str>, prefs: &Prefs) -> Option<Plan> {
+    fn nearest(&self, walk: &Value, missing: Option<Missing>, prefs: &Prefs) -> Option<Plan> {
         let end = &self.train.board;
         let list = self.on.as_deref();
         let open = boardable(list.unwrap_or_default(), self.train.section.is_some(), list.and(missing))?;
@@ -225,15 +314,15 @@ impl<'a> Stage<'a> {
         let mut lay = Lay { sectors: sectors(&end.sectors), ..Lay::default() };
         let nearest = if list.is_some() {
             lay = Lay::default();
-            "formation"
+            Nearest::Formation
         } else if !lay.sectors.is_empty() {
-            "sectors"
+            Nearest::Sectors
         } else {
             let platform = json!({"stop":{"uic":end.uic,"ref":end.r#ref}});
             let way = model.graph.route(walk, &platform, prefs).ok();
             let around = way.and_then(|r| r.pts.last().map(|p| Point(p[0], p[1])));
             lay = Lay { sectors: model.berths.sectors(&end.r#ref), around, max_len: Some(4. * COACH_M) };
-            "arrival"
+            Nearest::Arrival
         };
         let berth = Berth::new(end, self.on.clone(), &lay)?;
         let mut cars = berth.cars();
@@ -244,16 +333,16 @@ impl<'a> Stage<'a> {
         Some(Plan {
             coach: list.map(|l| l[idx].id().to_owned()),
             missing,
-            weighed: vec!["in"],
-            board: Some(At { idx, door: Some(berth.doors(idx)[w.to].clone()), seconds: Some(w.seconds) }),
+            weighed: vec![Side::In],
+            board: Some(At::new(idx, Some(&berth.doors(idx)[w.to]), Some(w.seconds))),
             nearest: Some(nearest),
-            lay: list.is_none().then(|| json!(lay)),
+            lay: list.is_none().then_some(lay),
             ..Plan::default()
         })
     }
 }
-fn said(weighed: [bool; 2]) -> Vec<&'static str> {
-    ["in", "out"].into_iter().zip(weighed).filter_map(|(s, on)| on.then_some(s)).collect()
+fn said(weighed: [bool; 2]) -> Vec<Side> {
+    [Side::In, Side::Out].into_iter().zip(weighed).filter_map(|(s, on)| on.then_some(s)).collect()
 }
 
 /// A change from train to train: the trains, and the walks from each coach in question to each.
@@ -280,17 +369,11 @@ impl Change {
 }
 
 impl Rides {
-    /// For each train what to say where you get on (the nearest door if no coach is known to be right) and where you get
-    /// off (nothing if it may be another coach there).
-    pub fn plans(mut self) -> Value {
-        // (a door is a place in the train: never one of another platform near it)
-        self.prefs.timed = true;
-        for t in &mut self.trains {
-            t.board.outdoors();
-            t.alight.outdoors();
-        }
-        let stages: Vec<_> = self.trains.iter().map(|t| Stage::new(t, self.cls, self.prefs.wheelchair)).collect();
-        let row = self.row(&stages);
+    /// For each train.
+    pub fn plans(self) -> Vec<Plans> {
+        let prefs = self.prefs.prefs();
+        let stages: Vec<_> = self.trains.iter().map(|t| Stage::new(t, self.cls, prefs.wheelchair)).collect();
+        let row = row(&stages, &prefs);
         let mut plans: Vec<Option<Plan>> = vec![];
         let mut out = vec![];
         for (k, s) in stages.iter().enumerate() {
@@ -301,51 +384,51 @@ impl Rides {
                 let door = plans[j].as_ref().filter(|_| same)?.alight.as_ref()?.door.as_ref()?;
                 Some(stop(end, door))
             });
-            let walk = before.unwrap_or_else(|| s.train.board.walk.clone());
+            let walk = before.unwrap_or_else(|| s.train.board.walk());
             let plan = match &row {
                 Some(row) => Some(row[k].clone()),
-                None => s.alone(&walk, &self.prefs),
+                None => s.alone(&walk, &prefs),
             };
             let door = plan.as_ref().and_then(|p| p.board.as_ref()?.door.as_ref()).is_some();
             let missing = plan.as_ref().and_then(|p| p.missing);
-            let nearest = if door { None } else { s.nearest(&walk, missing, &self.prefs) };
-            let board = nearest.as_ref().or(plan.as_ref());
-            out.push(json!({"board":board,"alight":plan.as_ref().filter(|_| s.train.through)}));
+            let nearest = if door { None } else { s.nearest(&walk, missing, &prefs) };
+            let alight = plan.clone().filter(|_| s.train.through);
+            out.push(Plans { board: nearest.or_else(|| plan.clone()), alight });
             plans.push(plan);
         }
-        json!(out)
+        out
     }
+}
 
-    /// The coaches of all trains together, if they are known at every end.
-    fn row(&self, s: &[Stage]) -> Option<Vec<Plan>> {
-        if s.len() < 2 || s.iter().any(|s| s.fits.is_err() || !s.whole) {
-            return None;
-        }
-        let (head, tail) = (s.first()?, s.last()?);
-        let first = head.board.as_ref().and_then(|b| b.side(&head.on(), &head.train.board.walk, true, &self.prefs));
-        let last = tail.alight.as_ref().and_then(|b| b.side(&tail.off(), &tail.train.alight.walk, false, &self.prefs));
-        let changes: Vec<_> = s.windows(2).map(|w| Change::new(&w[0], &w[1], &self.prefs)).collect();
-        let path = Chain {
-            counts: s.iter().map(|s| s.on().len()).collect(),
-            first: ranks(&first),
-            last: ranks(&last),
-            changes: changes.iter().map(|c| Some(c.as_ref()?.ranks())).collect(),
-        }
-        .path()?;
-        let plan = |k: usize| {
-            let (at, end) = (path[k], s.len() - 1);
-            let hop = |k: usize| changes[k].as_ref().and_then(|c| c.walks[path[k]][path[k + 1]].as_ref());
-            let outer = |side: &'_ Side| side.as_ref().and_then(|s| s[at].clone());
-            let on = if k == 0 { outer(&first) } else { hop(k - 1).map(|w| w[1].clone()) };
-            let off = if k == end { outer(&last) } else { hop(k).map(|w| w[0].clone()) };
-            let weighed = [
-                if k == 0 { first.is_some() } else { changes[k - 1].is_some() },
-                if k == end { last.is_some() } else { changes[k].is_some() },
-            ];
-            s[k].plan(at, on.as_ref(), off.as_ref(), weighed)
-        };
-        Some((0..s.len()).map(plan).collect())
+/// The coaches of all trains together, if they are known at every end.
+fn row(s: &[Stage], prefs: &Prefs) -> Option<Vec<Plan>> {
+    if s.len() < 2 || s.iter().any(|s| s.fits.is_err() || !s.whole) {
+        return None;
     }
+    let (head, tail) = (s.first()?, s.last()?);
+    let first = head.board.as_ref().and_then(|b| b.side(&head.on(), &head.train.board.walk(), true, prefs));
+    let last = tail.alight.as_ref().and_then(|b| b.side(&tail.off(), &tail.train.alight.walk(), false, prefs));
+    let changes: Vec<_> = s.windows(2).map(|w| Change::new(&w[0], &w[1], prefs)).collect();
+    let path = Chain {
+        counts: s.iter().map(|s| s.on().len()).collect(),
+        first: ranks(&first),
+        last: ranks(&last),
+        changes: changes.iter().map(|c| Some(c.as_ref()?.ranks())).collect(),
+    }
+    .path()?;
+    let plan = |k: usize| {
+        let (at, end) = (path[k], s.len() - 1);
+        let hop = |k: usize| changes[k].as_ref().and_then(|c| c.walks[path[k]][path[k + 1]].as_ref());
+        let outer = |side: &'_ Ways| side.as_ref().and_then(|s| s[at].clone());
+        let on = if k == 0 { outer(&first) } else { hop(k - 1).map(|w| w[1].clone()) };
+        let off = if k == end { outer(&last) } else { hop(k).map(|w| w[0].clone()) };
+        let weighed = [
+            if k == 0 { first.is_some() } else { changes[k - 1].is_some() },
+            if k == end { last.is_some() } else { changes[k].is_some() },
+        ];
+        s[k].plan(at, on.as_ref(), off.as_ref(), weighed)
+    };
+    Some((0..s.len()).map(plan).collect())
 }
 
 type Costs = Vec<Option<f64>>;

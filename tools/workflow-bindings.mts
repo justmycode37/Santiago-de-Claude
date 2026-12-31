@@ -137,7 +137,9 @@ function model(name: string, s: Schema, h: Host, defs: Record<string, Schema>, o
         name +
         ': String, Codable, Sendable { case ' +
         s.enum
-          .map((v) => (['public', 'repeat', 'default', 'open', 'return'].includes(v) ? '\u0060' + v + '\u0060' : v))
+          .map((v) =>
+            ['public', 'repeat', 'default', 'open', 'return', 'class', 'in'].includes(v) ? '\u0060' + v + '\u0060' : v,
+          )
           .join(', ') +
         ' }'
       );

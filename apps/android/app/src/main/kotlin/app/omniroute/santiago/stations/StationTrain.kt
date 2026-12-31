@@ -150,21 +150,17 @@ object StationTrain {
 
     private fun JSONObject.door() = Door(xy("xy"), xy("inside"), text("sector"))
 
-    /** The plan of [role] in an answer: where you "board" or "alight". */
-    internal fun plan(answer: JSONObject, role: String): Plan? {
-        val plan = answer.optJSONObject(role) ?: return null
-        val end = plan.optJSONObject(role)?.let { Plan.End(it.getInt("idx"), it.optJSONObject("door")?.door()) }
-        val lay =
-            plan.optJSONObject("lay")?.run {
-                val names = getJSONArray("sectors").let { list -> List(list.length()) { list.getString(it) } }
-                Lay(
-                    names,
-                    if (isNull("around")) null else xy("around"),
-                    if (isNull("maxLen")) null else getDouble("maxLen"),
-                )
-            }
-        return Plan(end, plan.optString("nearest").ifEmpty { null }, lay)
-    }
+    private fun List<Double>.xy() = XY(this[0], this[1])
+
+    /** What a [plan] says of [end], where you get on or off. */
+    internal fun plan(plan: StationWire.Plan, end: StationWire.At?) =
+        Plan(
+            end?.let { at ->
+                Plan.End(at.idx.toInt(), at.door?.let { Door(it.xy.xy(), it.inside.xy(), it.sector) })
+            },
+            plan.nearest?.wire,
+            plan.lay?.let { Lay(it.sectors, it.around?.xy(), it.maxLen) },
+        )
 
     /** The rules' answer with your coaches in it, on a floor that can be chosen. */
     private fun JSONObject.placed(model: Station3D.Model, coaches: List<Coach>?): Layout {

@@ -2,7 +2,7 @@
 //! preferences live just for the call. A handle stays valid until the app ends.
 mod doors;
 mod library;
-mod ride;
+pub(crate) mod ride;
 mod transfer;
 use kante_ways::{Change, Prefs, Quay, Station};
 pub(super) use library::{get, Load, Model, Record};
@@ -17,7 +17,6 @@ pub enum Question {
     Reroute(transfer::Reroute),
     Indoor(transfer::Indoor),
     Change(Change),
-    Ride(ride::Rides),
     Revision {
         was: Box<Quay>,
         now: Box<Quay>,
@@ -57,7 +56,6 @@ pub fn answer(q: Question) -> Result<Value, String> {
         Question::Reroute(r) => Ok(r.request()),
         Question::Indoor(i) => Ok(i.next()),
         Question::Change(c) => Ok(super::json(c.timing())),
-        Question::Ride(r) => Ok(r.plans()),
         Question::Revision { was, now } => Ok(json!(now.revision(&was))),
         Question::Load(station) => station.open(),
         Question::Ask { id, what, from, to, prefs } => {
