@@ -1,6 +1,5 @@
 //! App layers belong to one map and survive style changes. Hosts send data and pick results.
 //! Coordinates and font sizes are logical points, colours are straight RGBA bytes.
-use crate::art::Art;
 use crate::land::Eye;
 use crate::letters::{Block, Letters, Setting, EM};
 use crate::names::Quad;
@@ -20,7 +19,7 @@ pub trait Layer: wgpu::WasmNotSend {
         None
     }
     /// A file asked for with `Frame::ask`; nothing: there is none. A layer keeps what it needs, or adds its pictures.
-    fn file(&mut self, _address: &str, _file: Option<&[u8]>, _art: &mut Art, _now: f64) {}
+    fn file(&mut self, _address: &str, _file: Option<&[u8]>, _now: f64) {}
 
     /// What of it stands on the land in this frame (src/world.rs); it comes before anything of the frame is drawn.
     /// - Returns: whether another frame is needed.
@@ -30,10 +29,12 @@ pub trait Layer: wgpu::WasmNotSend {
     /// Draws that. It may look unlike the frame before only by what was given to the chip (`Stage`) or by where it stands:
     /// else the picture of that frame is shown again.
     fn solid(&self, _pass: &mut Pass<'_, '_>) {}
+    /// Draws what of it moves: after all that is solid and all that lies on the ground, so that it hides both.
+    fn moving(&self, _pass: &mut Pass<'_, '_>) {}
     /// Draws what of it is mixed with all that is solid (`When::Over`), once that is there.
     fn over(&self, _pass: &mut Pass<'_, '_>) {}
     /// What was asked for with `World::make`, ready to be kept; nothing: there is none.
-    fn made(&mut self, _what: What, _id: TileId, _file: Option<&[u8]>, _stage: &Stage) {}
+    fn made(&mut self, _what: What, _id: TileId, _file: Option<&[u8]>, _stage: &Stage, _now: f64) {}
     /// What of it the line of sight `ray` meets first (`Eye::ray`): how much of the line is before it, and what it is.
     fn meets(&self, _eye: &Eye<'_>, _ray: [DVec3; 2]) -> Option<(f64, String)> {
         None
@@ -100,8 +101,6 @@ pub struct Frame<'a> {
     pub dark: bool,
     pub(crate) letters: &'a mut Letters,
     pub(crate) scene: &'a mut Scene,
-    pub art: &'a Art,
-    pub(crate) files: &'a mut Vec<String>,
     pub(crate) tiles: &'a crate::map::Tiles,
 }
 
@@ -117,20 +116,6 @@ impl Frame<'_> {
 
     pub fn triangle(&mut self, points: [[f32; 2]; 3], colour: [u8; 4]) {
         self.scene.quads(self.below).push(Quad::triangle(points, colour));
-    }
-
-    /// A picture of the art as a parallelogram: where its top left, top right and bottom left corners are.
-    pub fn picture(&mut self, name: &str, corners: [[f32; 2]; 3], alpha: u8) {
-        let [a, b, _] = corners;
-        let wide = (b[0] - a[0]).hypot(b[1] - a[1]) * self.ratio as f32;
-        if let Some(at) = self.art.find(name, wide) {
-            self.scene.quads(self.below).push(Quad::picture(corners, at, alpha));
-        }
-    }
-
-    /// Have the host fetch a file. It comes to `Layer::file`, and may be asked for in every frame until then.
-    pub fn ask(&mut self, address: String) {
-        self.files.push(address);
     }
 
     /// Reserve a rectangle (left, top, right, bottom) before ground labels compete.

@@ -296,7 +296,10 @@ export class MapEngine {
       this.build();
       this.wake();
     };
-    fetch(address, { signal: stop.signal })
+    // (`app:` is what comes with this site; of `#<from>-<to>` only those bytes)
+    const [, own, from, to] = /^app:([^#]*)(?:#(\d+)-(\d+))?$/.exec(address) ?? [];
+    const headers: HeadersInit = to ? { Range: `bytes=${from}-${Number(to) - 1}` } : {};
+    fetch(own ? new URL(own, document.baseURI) : address, { signal: stop.signal, headers })
       .then(async (r) => {
         if (r.ok && r.status !== 204) answer(new Uint8Array(await r.arrayBuffer()), false);
         else answer(undefined, r.status >= 500 || r.status === 429);
