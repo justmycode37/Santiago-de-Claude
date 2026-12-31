@@ -377,6 +377,22 @@ impl Index {
         let rect = self.cells.get(&square)?.rect;
         Some(self.some(&[rect.wider(metres * crate::metre(rect.low.y))], |s| *s == square))
     }
+    /// The parts of Mercator's square, so many times smaller than that, in which something of these pieces is, or beside them: only
+    /// there it matters how high the land is.
+    pub fn under(&self, square: Square, parts: f64) -> FxHashSet<IVec2> {
+        let mut out = FxHashSet::default();
+        for i in self.cells.get(&square).map_or(&[][..], |c| &c.pieces) {
+            for w in self.file.points[self.file.pieces[*i].points.clone()].windows(2) {
+                let (a, b) = (mercator(place(w[0])) * parts, mercator(place(w[1])) * parts);
+                let steps = ((b - a).length() * 2.).ceil().clamp(1., 1e4) as i32;
+                for k in 0..=steps {
+                    let at = a.lerp(b, f64::from(k) / f64::from(steps)).floor().as_ivec2();
+                    out.extend((-1..=1).flat_map(|y| (-1..=1).map(move |x| at + IVec2::new(x, y))));
+                }
+            }
+        }
+        out
+    }
     /// The bridges of a tile of the map (no smaller than a square), with what is needed to make them, and to know how high one is
     /// anywhere on it.
     pub fn region(&self, tile: [u32; 3], metres: f64) -> Self {

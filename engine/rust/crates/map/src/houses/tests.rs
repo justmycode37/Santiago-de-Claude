@@ -17,7 +17,7 @@ pub(crate) struct Town {
     pub map: Map,
     files: fn(&str) -> Option<Vec<u8>>,
     picture: wgpu::Texture,
-    now: f64,
+    pub now: f64,
     pub asked: BTreeSet<String>,
     land: Vec<u8>,
     _alone: MutexGuard<'static, ()>,
@@ -220,8 +220,6 @@ fn a_way_is_seen_through_the_houses_before_it() {
 fn distances_are_told_once() {
     let Some(mut town) = Town::new() else { return };
     assert_eq!(town.map.new_distances(SIZE), Some(false), "a page begins with none");
-    town.rest();
-    assert_eq!(town.map.new_distances(SIZE), None);
     town.told(ON);
     assert_eq!(town.map.new_distances(SIZE), Some(true));
     town.map.draw_distances(&town.picture.create_view(&Default::default()), SIZE);

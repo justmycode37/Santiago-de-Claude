@@ -51,7 +51,7 @@ pub const LAID: u8 = 16;
 /// What is drawn from everywhere; only near by, for that is what has no size from afar; what one sees through; what lies on the
 /// land.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Layer {
+pub enum Layer {
     Solid,
     Near,
     Veil,
@@ -60,6 +60,18 @@ pub(super) enum Layer {
 pub const LAYERS: usize = 4;
 /// Where each layer is in the indices.
 pub type Run = [Range<u32>; LAYERS];
+
+/// A part of a square: over a picture of the land that comes in many pieces, only what lies in one is drawn with that.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Block {
+    /// Metres round the square's middle, and above the sea.
+    pub low: Vec3,
+    pub high: Vec3,
+    /// Of the first two layers.
+    pub parts: [Range<u32>; 2],
+}
+/// So many of them to each side.
+const BLOCKS: f32 = 4.;
 
 /// A bridge a landmark may stand for: it is in the mesh, and so is what there is without it. So one takes the other's place in the
 /// very frame in which the landmark comes or goes. How its road goes over into the land is in neither: that is the same behind
@@ -83,6 +95,8 @@ pub struct Mesh {
     pub indices: Vec<u32>,
     /// First of all that is always there, then of each that something else may stand for (`Swap`).
     pub runs: Vec<Run>,
+    /// What each of them is made of (`Block`).
+    pub blocks: Vec<Vec<Block>>,
     pub swaps: Vec<Swap>,
     /// Metres round the square's middle, and above the sea: what it fills.
     pub low: Vec3,
@@ -92,10 +106,10 @@ impl Mesh {
     pub fn is_empty(&self) -> bool {
         self.indices.is_empty()
     }
-    /// What is drawn while something else stands for these.
-    pub fn shown<'a>(&'a self, without: &'a FxHashSet<u32>) -> impl Iterator<Item = &'a Run> {
-        let of = |s: &Swap| if s.ids.iter().any(|i| without.contains(i)) { s.gone } else { s.plain };
-        self.runs.iter().take(1).chain(self.swaps.iter().map(move |s| &self.runs[of(s)]))
+    /// Which of the `runs` are drawn while something else stands for these.
+    pub fn shown(&self, is_gone: impl Fn(u32) -> bool) -> Vec<usize> {
+        let of = |s: &Swap| if s.ids.iter().any(|i| is_gone(*i)) { s.gone } else { s.plain };
+        (0..self.runs.len().min(1)).chain(self.swaps.iter().map(of)).collect()
     }
     /// To hand it from one thread to another; and back.
     pub fn pack(&self) -> Vec<u8> {
@@ -593,6 +607,40 @@ impl Maker<'_> {
             }
         };
         out.vertices = corners.iter().map(one).collect();
+        let at: Vec<Vec3> = corners.iter().map(|c| c.p).collect();
+        out.blocks = out.runs.iter().map(|run| blocks(&at, &mut out.indices, run, [low, high])).collect();
         out
     }
+}
+
+/// Puts the triangles of a run in the order of the blocks they lie in.
+fn blocks(at: &[Vec3], indices: &mut [u32], run: &Run, [low, high]: [Vec3; 2]) -> Vec<Block> {
+    let side = ((high - low).max(Vec3::ONE) / BLOCKS).xy();
+    let mut out: Vec<(u32, Block)> = vec![];
+    for (layer, part) in run.iter().take(2).enumerate() {
+        let part = part.start as usize..part.end as usize;
+        let mut all: Vec<(u32, [u32; 3])> = (indices[part.clone()].chunks_exact(3))
+            .map(|t| {
+                let middle = t.iter().map(|i| at[*i as usize].xy()).sum::<glam::Vec2>() / 3.;
+                let b = ((middle - low.xy()) / side).as_uvec2();
+                (b.y * 16 + b.x, [t[0], t[1], t[2]])
+            })
+            .collect();
+        all.sort_by_key(|(b, _)| *b);
+        for (k, (block, t)) in all.iter().enumerate() {
+            let (from, places) = ((part.start + k * 3) as u32, t.map(|i| at[i as usize]));
+            indices[from as usize..from as usize + 3].copy_from_slice(t);
+            let i = out.iter().position(|(b, _)| b == block).unwrap_or_else(|| {
+                out.push((*block, Block { low: Vec3::INFINITY, high: Vec3::NEG_INFINITY, parts: [0..0, 0..0] }));
+                out.len() - 1
+            });
+            let b = &mut out[i].1;
+            if b.parts[layer].is_empty() {
+                b.parts[layer] = from..from;
+            }
+            b.parts[layer].end = from + 3;
+            (b.low, b.high) = places.iter().fold((b.low, b.high), |(l, h), p| (l.min(*p), h.max(*p)));
+        }
+    }
+    out.into_iter().map(|(_, b)| b).collect()
 }

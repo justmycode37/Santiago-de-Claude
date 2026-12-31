@@ -12,6 +12,7 @@ struct Tile_std140_0
     @align(16) points_0 : f32,
     @align(4) ratio_0 : f32,
     @align(8) middle_0 : f32,
+    @align(4) bridged_0 : f32,
 };
 
 @binding(0) @group(1) var<uniform> tile_0 : Tile_std140_0;
@@ -153,6 +154,21 @@ fn groundVertex( _S4 : vertexInput_0) -> GroundPixel_0
         if(isLine_0)
         {
             _S10 = ((look_2.width_0) <= 0.0f);
+        }
+        else
+        {
+            _S10 = false;
+        }
+    }
+    if(_S10)
+    {
+        _S10 = true;
+    }
+    else
+    {
+        if(((look_2.patterned_0) < 0.0f))
+        {
+            _S10 = ((tile_0.bridged_0) > 0.0f);
         }
         else
         {

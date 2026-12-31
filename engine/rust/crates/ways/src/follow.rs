@@ -1,54 +1,79 @@
 //! Match successive fixes to a walk, including overlapping floors and lifts.
 //! The caller keeps the last accepted snap and candidate between fixes.
-use super::*;
-use serde::Serialize;
+use crate::{distance, Point};
+use serde::{Deserialize, Serialize};
+
+/// Where the last fix was found on the way.
+#[derive(Clone, Default, Deserialize)]
+pub struct Hint {
+    pub along: Option<f64>,
+    pub progress: Option<f64>,
+    pub index: Option<usize>,
+    pub t: Option<f64>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Step {
+    pub kind: String,
+    pub from: usize,
+    pub to: usize,
+}
 
 #[derive(Default, Deserialize)]
-struct Hint {
-    along: Option<f64>,
-    progress: Option<f64>,
-    index: Option<usize>,
-    t: Option<f64>,
-}
-
-#[derive(Deserialize)]
-struct Step {
-    kind: String,
-    from: usize,
-    to: usize,
-}
-
-#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Fix {
+pub struct Fix {
     #[serde(default)]
-    points: Vec<Point>,
+    pub points: Vec<Point>,
     #[serde(default)]
-    dists: Vec<f64>,
+    pub dists: Vec<f64>,
     #[serde(default)]
-    steps: Vec<Step>,
-    xy: [f64; 2],
-    bbox: Option<[f64; 4]>,
-    level: Option<f64>,
-    accuracy: Option<f64>,
-    hint: Option<Hint>,
-    current: Option<i64>,
-    manual_ago: Option<f64>,
-    playing: Option<bool>,
-    candidate: Option<i64>,
-    seen: Option<u32>,
+    pub steps: Vec<Step>,
+    pub xy: [f64; 2],
+    pub bbox: Option<[f64; 4]>,
+    pub level: Option<f64>,
+    pub accuracy: Option<f64>,
+    pub hint: Option<Hint>,
+    pub current: Option<i64>,
+    pub manual_ago: Option<f64>,
+    pub playing: Option<bool>,
+    pub candidate: Option<i64>,
+    pub seen: Option<u32>,
 }
 
+#[derive(Clone, Serialize)]
+pub struct Snap {
+    pub index: usize,
+    pub t: f64,
+    pub point: Point,
+    pub dist: f64,
+    pub along: f64,
+    pub remaining: f64,
+    pub step: usize,
+    pub progress: f64,
+}
+
+/// What a fix says.
 #[derive(Serialize)]
-struct Snap {
-    index: usize,
-    t: f64,
-    point: Point,
-    dist: f64,
-    along: f64,
-    remaining: f64,
-    step: usize,
-    progress: f64,
+#[serde(untagged)]
+pub enum Follow {
+    /// So many metres from the station.
+    Away {
+        away: f64,
+    },
+    Here(Here),
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Here {
+    pub snap: Option<Snap>,
+    pub accuracy: f64,
+    pub on_way: bool,
+    pub same_floor: bool,
+    /// The step one may have come to, and how many fixes have said so: to be given back with the next one.
+    pub candidate: i64,
+    pub seen: u32,
+    /// The step to turn to.
+    pub turn: Option<i64>,
 }
 
 impl Fix {
@@ -69,7 +94,7 @@ impl Fix {
                 index: 0,
                 t: 0.,
                 point: first,
-                dist: dist_xy(first, at),
+                dist: distance(first, at),
                 along: 0.,
                 remaining: 0.,
                 step: step(0),
@@ -82,7 +107,7 @@ impl Fix {
         let mut climb = vec![0.];
         let mut lifts = Vec::new();
         for (i, w) in p.windows(2).enumerate() {
-            let flat = dist_xy(w[0], w[1]);
+            let flat = distance(w[0], w[1]);
             let dl = (w[0][2] - w[1][2]).abs();
             climb.push(climb[i] + if flat < 0.05 { 0. } else { dl });
             if flat < 0.05 && dl > 0.3 {
@@ -95,7 +120,7 @@ impl Fix {
             let (i, t) = if let Some(i) = h.index.filter(|&i| i < p.len() - 1) {
                 (i, h.t.unwrap_or_default())
             } else {
-                let i = crate::geo::seg_at(d, along) - 1;
+                let i = d.partition_point(|&c| c < along).clamp(1, d.len() - 1) - 1;
                 let span = d[i + 1] - d[i];
                 (i, if span > 0. { ((along - d[i]) / span).clamp(0., 1.) } else { 0. })
             };
@@ -118,7 +143,7 @@ impl Fix {
             };
             let t = raw.clamp(0., 1.);
             let point = std::array::from_fn(|j| a[j] + t * (b[j] - a[j]));
-            let dist = dist_xy(point, at);
+            let dist = distance(point, at);
             let along = d[i] + t * (d[i + 1] - d[i]);
             let mut score = dist + self.level.map_or(0., |l| 10. * ((point[2] - l).abs() - 0.3).max(0.));
             if let Some((pi, was, progress, height)) = prev {
@@ -158,11 +183,11 @@ impl Fix {
         best
     }
 
-    pub(super) fn answer(&self) -> Value {
+    pub fn answer(&self) -> Follow {
         let [x, y] = self.xy;
         if let Some([l, b, r, t]) = self.bbox {
             if (l - x).max(0.).max(x - r).hypot((b - y).max(0.).max(y - t)) > 150. {
-                return json!({"away":(x-(l+r)/2.).hypot(y-(b+t)/2.)});
+                return Follow::Away { away: (x - (l + r) / 2.).hypot(y - (b + t) / 2.) };
             }
         }
         let accuracy = self.accuracy.unwrap_or(25.).max(1.);
@@ -194,6 +219,6 @@ impl Fix {
                 }
             }
         }
-        json!({"snap":snap,"accuracy":accuracy,"onWay":on,"sameFloor":same_floor,"candidate":candidate,"seen":seen,"turn":turn})
+        Follow::Here(Here { snap, accuracy, on_way: on, same_floor, candidate, seen, turn })
     }
 }

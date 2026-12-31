@@ -1252,6 +1252,7 @@ dependencies = [
  "kante-station",
  "kante-tile",
  "kante-tunnel",
+ "kante-ways",
  "kante-works",
  "kurbo",
  "log",
@@ -1490,6 +1491,7 @@ version = "0.1.0"
 dependencies = [
  "bincode",
  "bytemuck",
+ "earcut",
  "flate2",
  "glam",
  "kante-house",

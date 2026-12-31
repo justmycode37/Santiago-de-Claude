@@ -3,29 +3,29 @@ use super::{mesh::unit, way::*, *};
 
 /// Frames a second. Hosts interpolate linearly between them.
 const RATE: f64 = 15.;
-pub(super) const FRAME: usize = 10;
+pub const FRAME: usize = 10;
 
 #[derive(Deserialize)]
-pub(super) struct Path {
-    route: Route,
-    way: Option<Way>,
-    pov: bool,
+pub struct Path {
+    pub route: Route,
+    pub way: Option<Way>,
+    pub pov: bool,
     /// Only the time at which one has come so far along the graph.
-    seek: Option<f64>,
+    pub seek: Option<f64>,
 }
-#[derive(Serialize)]
-struct Piece {
-    step: usize,
-    start: f64,
-    end: f64,
+#[derive(Serialize, Clone)]
+pub struct Piece {
+    pub step: usize,
+    pub start: f64,
+    pub end: f64,
     /// Standing in a lift: one goes on looking the same way.
-    ride: bool,
+    pub ride: bool,
     /// When a jump to this step lets one see where it goes.
-    jump: f64,
-    first: usize,
-    count: usize,
+    pub jump: f64,
+    pub first: usize,
+    pub count: usize,
     #[serde(skip)]
-    along: Vec<f64>,
+    pub along: Vec<f64>,
 }
 impl Piece {
     fn seek(&self, along: f64) -> f64 {
@@ -40,10 +40,25 @@ impl Piece {
     }
 }
 
+/// When one has come so many metres along the graph.
+pub fn seek(pieces: &[Piece], along: f64) -> f64 {
+    let piece = pieces.iter().find(|p| p.along.last().is_some_and(|&a| a > along + 1e-6));
+    piece.map_or(pieces.last().map_or(0., |p| p.end), |p| p.seek(along))
+}
+
 impl Path {
     pub fn play(&self) -> Option<Vec<u8>> {
+        let (pieces, frames) = self.frames()?;
+        if let Some(along) = self.seek {
+            return Some(packet(json!(seek(&pieces, along)), &[]));
+        }
+        let data: Vec<u8> = frames.iter().flatten().flat_map(|&v| (v as f32).to_le_bytes()).collect();
+        Some(packet(json!(pieces), &data))
+    }
+    /// The pieces of a playback, and of each frame: east, north, level, height, metres along the graph, heading (east,
+    /// north), then the look in the scene.
+    pub fn frames(&self) -> Option<(Vec<Piece>, Vec<[f64; FRAME]>)> {
         let mut pieces = Vec::<Piece>::new();
-        // East, north, level, height, metres along the graph, heading (east, north), then the look in the scene.
         let mut frames = Vec::<[f64; FRAME]>::new();
         for (step, s) in self.route.steps.iter().enumerate() {
             if s.kind == "arrive" || s.to <= s.from {
@@ -91,12 +106,7 @@ impl Path {
             }
             pieces.push(piece)
         }
-        if let Some(along) = self.seek {
-            let piece = pieces.iter().find(|p| p.along.last().is_some_and(|&a| a > along + 1e-6));
-            return Some(packet(json!(piece.map_or(pieces.last().map_or(0., |p| p.end), |p| p.seek(along))), &[]));
-        }
-        let data: Vec<u8> = frames.iter().flatten().flat_map(|&v| (v as f32).to_le_bytes()).collect();
-        Some(packet(json!(pieces), &data))
+        Some((pieces, frames))
     }
 
     /// From the eye to the point of the way that one looks at, in scene axes.
@@ -120,13 +130,13 @@ impl Path {
 
 /// Turns the view smoothly, at most 20 degrees up or down.
 #[derive(Deserialize)]
-pub(super) struct Look {
-    from: Option<V>,
+pub struct Look {
+    pub from: Option<V>,
     /// Without it the view turns at once.
-    dt: Option<f64>,
-    to: Option<V>,
+    pub dt: Option<f64>,
+    pub to: Option<V>,
     /// A line one may look along either way, as a platform.
-    axis: Option<Point>,
+    pub axis: Option<Point>,
 }
 impl Look {
     pub fn direction(&self) -> Option<V> {

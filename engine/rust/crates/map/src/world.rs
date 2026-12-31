@@ -10,7 +10,7 @@ use crate::land::Eye;
 use crate::photo::Photos;
 use glam::{DVec2, DVec3, Vec3, Vec3Swizzles};
 use kante_scenery::landmark::Footprint;
-use rustc_hash::{FxHashMap, FxHasher};
+use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 use std::cell::{Cell, OnceCell};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -270,6 +270,8 @@ pub struct Stage {
     none: wgpu::TextureView,
     /// Cableways hang in the air in this frame, and are no lines on the ground.
     pub(crate) has_ropes: bool,
+    /// The pieces of the ground in sight over which all bridges stand in this frame: there they are no lines on the ground.
+    pub(crate) bridged: FxHashSet<TileId>,
     /// Counts what was given to the chip: with the places it tells whether a picture would be another.
     writes: Cell<u64>,
     /// Of the picture of distances, and what that was drawn from last.
@@ -287,6 +289,8 @@ pub struct Program {
     layout: wgpu::PipelineLayout,
     kind: Kind<'static>,
     each: Option<wgpu::VertexBufferLayout<'static>>,
+    /// Its corners are the ends of lines, not of triangles.
+    is_lines: bool,
     /// Its shader has `isOut`. What has not is never left out, as what lies in the opening itself.
     asks: bool,
     made: [OnceCell<wgpu::RenderPipeline>; 4],
@@ -329,7 +333,13 @@ impl Program {
                     compilation_options: options(),
                     buffers: &buffers,
                 },
-                primitive: Default::default(),
+                primitive: wgpu::PrimitiveState {
+                    topology: match self.is_lines {
+                        true => wgpu::PrimitiveTopology::LineList,
+                        false => wgpu::PrimitiveTopology::TriangleList,
+                    },
+                    ..Default::default()
+                },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH,
                     depth_write_enabled: Some(self.kind.when == When::Solid),
@@ -449,6 +459,7 @@ impl Stage {
             masks: none.clone(),
             none,
             has_ropes: false,
+            bridged: Default::default(),
             writes: Cell::new(0),
             depth: None,
             #[cfg(any(test, target_arch = "wasm32"))]
@@ -457,13 +468,22 @@ impl Stage {
     }
 
     pub fn program(&self, kind: Kind<'static>) -> Program {
-        self.program_of(kind, None)
+        self.program_of(kind, None, false)
+    }
+    /// The same of lines, a pixel wide.
+    pub fn program_of_lines(&self, kind: Kind<'static>) -> Program {
+        self.program_of(kind, None, true)
     }
     /// - `each`: what there is one of for each of many (`Pass::many`)
     pub fn program_of_many(&self, kind: Kind<'static>, each: wgpu::VertexBufferLayout<'static>) -> Program {
-        self.program_of(kind, Some(each))
+        self.program_of(kind, Some(each), false)
     }
-    fn program_of(&self, kind: Kind<'static>, each: Option<wgpu::VertexBufferLayout<'static>>) -> Program {
+    fn program_of(
+        &self,
+        kind: Kind<'static>,
+        each: Option<wgpu::VertexBufferLayout<'static>>,
+        is_lines: bool,
+    ) -> Program {
         let mut groups = vec![Some(&self.shared), Some(&self.own)];
         groups.extend(kind.has_image.then_some(Some(&self.pictures)));
         let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -480,6 +500,7 @@ impl Stage {
             layout,
             kind,
             each,
+            is_lines,
             made: Default::default(),
         }
     }
@@ -572,6 +593,7 @@ impl Stage {
         self.cut_before = self.cut.take();
         self.of_layers = 0;
         self.has_ropes = false;
+        self.bridged.clear();
     }
     /// It has the picture of a piece of the ground.
     fn on(&mut self, n: u32, cell: u16, corner: DVec2, side: f64) {

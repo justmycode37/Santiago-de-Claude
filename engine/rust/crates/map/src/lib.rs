@@ -1,4 +1,5 @@
 //! The map of every platform: one engine that owns each of its pixels (docs/map-engine.md).
+mod bridges;
 mod build;
 mod cableways;
 mod camera;
@@ -36,6 +37,7 @@ pub mod transit;
 mod trees;
 mod tunnels;
 pub mod vehicles;
+mod viewer;
 mod ways;
 #[cfg(target_arch = "wasm32")]
 mod web;
