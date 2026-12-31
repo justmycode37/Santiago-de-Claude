@@ -457,7 +457,8 @@ nonisolated final class VehicleLayout {
 
     /// What the world knows of one that it draws: how high the land or the way is under its parts, and where they lie if they were pulled from their way.
     struct Standing: Encodable {
-        var id: String, at: [Double]?, cars: [[[Double]]]?, seas: [[Double?]], roped = false, marked = false, up: Bool?
+        var id: String, at: [Double]? = nil, cars: [[[Double]]]?, seas: [[Double?]], roped = false, marked = false,
+            up: Bool? = nil
     }
     /// One part, or what stands for all of them: metres round the asked place, to the east, to the north and above the sea (engine/rust/crates/coach).
     struct Coach: Decodable {

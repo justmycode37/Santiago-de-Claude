@@ -131,7 +131,7 @@ fn wire(c: &Coach) -> Value {
 
 /// Metres of a place round `zero`, as the maps draw it: on Mercator's, by the length of the equator.
 fn round(zero: Place, p: Place) -> [f64; 2] {
-    const EQUATOR: f64 = 40_075_016.685_578_488;
+    const EQUATOR: f64 = 40_075_016.685_578_49;
     let y = |lat: f64| lat.to_radians().sin().atanh() / std::f64::consts::TAU;
     let k = EQUATOR * zero.lat.to_radians().cos();
     [(p.lon - zero.lon) / 360. * k, (y(p.lat) - y(zero.lat)) * k]

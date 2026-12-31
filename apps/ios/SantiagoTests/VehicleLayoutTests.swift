@@ -950,14 +950,14 @@ struct VehicleLayoutTests {
     /// The shared fleet says how the parts of one stand on the heights the world knows. (Sizes, slopes, cabs and joints: engine/rust/crates/coach.)
     @Test func itsPartsStandWhereTheWorldHasThem() throws {
         let to = at(1000), layout = VehicleLayout(), one = tram("a", VehicleHop(
-            from: zero, to: to, dep: 0, arr: 100, nextSeq: 2, way: way(zero, to), mode: .tram, lineName: "9"
+            from: zero, to: to, dep: 0, arr: 100, nextSeq: 2, way: way(zero, to), mode: .tram
         ))
         layout.step([one], at: 50, clock: 0)
         let placed = try #require(layout.place([one], clock: 0) { _, _ in .yes }.first), n = one.make.parts.count
         func stand(_ zero: CLLocationCoordinate2D?) throws -> VehicleLayout.Stood {
             let row = VehicleLayout.Standing(
                 id: "a", cars: placed.cars.map { $0.map { [VehicleBodies.point($0.0), VehicleBodies.point($0.1)] } },
-                seas: [[500, nil]] + Array(repeating: [500, 500], count: n - 1), up: nil
+                seas: [[500, nil]] + Array(repeating: [500, 500], count: n - 1)
             ), all = layout.coaches([row], round: zero, zoom: 19, scale: 10)
             return try #require(all.first ?? nil)
         }
