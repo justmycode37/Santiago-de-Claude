@@ -1,5 +1,5 @@
 //! Which fronts and galleries are where.
-use super::file::{File, Front, Roof};
+use super::file::{degrees, File, Front, Passage, Roof};
 use crate::{mercator, metre};
 use glam::{DVec2, IVec2};
 use rustc_hash::FxHashMap;
@@ -54,9 +54,14 @@ impl Index {
     pub fn roofs_at(&self, at: DVec2, room: f64) -> Vec<usize> {
         some(&self.roofs, at, room, |i| self.file.roofs[i].place())
     }
-    /// Only the fronts so near to a place, for a job of its own.
+    /// Only what is so near to a place, for a job of its own. (Of the long tunnels and the ways over floors, those with a corner
+    /// there.)
     pub fn round(&self, at: DVec2, room: f64) -> Self {
-        let mut file = File::default();
+        let r = room * metre(at.y);
+        let is_near =
+            |p: &&Passage| p.line.iter().any(|q| (mercator(degrees(q.truncate())) - at).abs().max_element() <= r);
+        let some = |all: &[Passage]| all.iter().filter(is_near).cloned().collect();
+        let mut file = File { passages: some(&self.file.passages), overs: some(&self.file.overs), ..File::default() };
         for f in self.fronts(at, room) {
             let mut f = f.clone();
             let holes = file.holes.len();

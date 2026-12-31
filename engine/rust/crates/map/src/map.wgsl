@@ -38,8 +38,6 @@ struct Frame_std140_0
 
 @binding(1) @group(2) var slanted_0 : sampler;
 
-@binding(5) @group(0) var art_0 : texture_2d<f32>;
-
 @binding(3) @group(0) var letters_1 : texture_2d<f32>;
 
 struct Look_0
@@ -402,38 +400,16 @@ fn signVertex( _S32 : vertexInput_2, @builtin(vertex_index) corner_1 : u32) -> S
     {
         at_4 = _S37;
     }
-    var _S39 : bool = _S38 == -3.0f;
-    var _S40 : bool;
-    if(_S39)
-    {
-        _S40 = corner_1 == u32(3);
-    }
-    else
-    {
-        _S40 = false;
-    }
-    if(_S40)
-    {
-        at_4 = _S32.half_1 + _S32.turn_0 - _S32.middle_1;
-    }
     var o_1 : SignPixel_0;
     o_1.position_6 = vec4<f32>(at_4.x / frame_0.size_0.x * 2.0f - 1.0f, 1.0f - at_4.y / frame_0.size_0.y * 2.0f, 0.0f, 1.0f);
     var sheet_0 : vec2<f32>;
-    if(_S39)
+    if((_S38 < 0.0f))
     {
-        sheet_0 = vec2<f32>(2048.0f);
+        sheet_0 = frame_0.sprite_0;
     }
     else
     {
-        if((_S38 < 0.0f))
-        {
-            at_4 = frame_0.sprite_0;
-        }
-        else
-        {
-            at_4 = frame_0.letters_0;
-        }
-        sheet_0 = at_4;
+        sheet_0 = frame_0.letters_0;
     }
     o_1.uv_5 = (vec2<f32>(_S32.picture_0.xy) + c_1 * vec2<f32>(_S32.picture_0.zw)) / sheet_0;
     o_1.colour_4 = _S32.colour_5;
@@ -454,31 +430,26 @@ struct pixelInput_3
 };
 
 @fragment
-fn signFragment( _S41 : pixelInput_3, @builtin(position) position_7 : vec4<f32>) -> pixelOutput_3
+fn signFragment( _S39 : pixelInput_3, @builtin(position) position_7 : vec4<f32>) -> pixelOutput_3
 {
-    var _S42 : f32 = _S41.edge_2.x;
-    if(_S42 == -2.0f)
+    var _S40 : f32 = _S39.edge_2.x;
+    if(_S40 == -2.0f)
     {
-        var _S43 : f32 = _S41.colour_6.w;
-        var _S44 : pixelOutput_3 = pixelOutput_3( vec4<f32>(_S41.colour_6.xyz * vec3<f32>(_S43), _S43) );
-        return _S44;
+        var _S41 : f32 = _S39.colour_6.w;
+        var _S42 : pixelOutput_3 = pixelOutput_3( vec4<f32>(_S39.colour_6.xyz * vec3<f32>(_S41), _S41) );
+        return _S42;
     }
-    if(_S42 == -3.0f)
+    var picture_1 : vec4<f32> = (textureSampleLevel((sprite_1), (smooth_0), (_S39.uv_6), (0.0f)));
+    var far_1 : f32 = (textureSampleLevel((letters_1), (smooth_0), (_S39.uv_6), (0.0f))).x;
+    if((_S40 < 0.0f))
     {
-        var _S45 : pixelOutput_3 = pixelOutput_3( (textureSampleLevel((art_0), (smooth_0), (_S41.uv_6), (0.0f))) * vec4<f32>(_S41.colour_6.w) );
-        return _S45;
+        var _S43 : pixelOutput_3 = pixelOutput_3( picture_1 * vec4<f32>(_S39.colour_6.w) );
+        return _S43;
     }
-    var picture_1 : vec4<f32> = (textureSampleLevel((sprite_1), (smooth_0), (_S41.uv_6), (0.0f)));
-    var far_1 : f32 = (textureSampleLevel((letters_1), (smooth_0), (_S41.uv_6), (0.0f))).x;
-    if((_S42 < 0.0f))
-    {
-        var _S46 : pixelOutput_3 = pixelOutput_3( picture_1 * vec4<f32>(_S41.colour_6.w) );
-        return _S46;
-    }
-    var _S47 : f32 = _S41.edge_2.y;
-    var share_2 : f32 = smoothstep(_S42 - _S47, _S42 + _S47, far_1) * _S41.colour_6.w;
-    var _S48 : pixelOutput_3 = pixelOutput_3( vec4<f32>(_S41.colour_6.xyz * vec3<f32>(share_2), share_2) );
-    return _S48;
+    var _S44 : f32 = _S39.edge_2.y;
+    var share_2 : f32 = smoothstep(_S40 - _S44, _S40 + _S44, far_1) * _S39.colour_6.w;
+    var _S45 : pixelOutput_3 = pixelOutput_3( vec4<f32>(_S39.colour_6.xyz * vec3<f32>(share_2), share_2) );
+    return _S45;
 }
 
 struct vertexOutput_0
@@ -492,10 +463,10 @@ struct vertexInput_3
 };
 
 @vertex
-fn holeVertex( _S49 : vertexInput_3) -> vertexOutput_0
+fn holeVertex( _S46 : vertexInput_3) -> vertexOutput_0
 {
-    var _S50 : vertexOutput_0 = vertexOutput_0( vec4<f32>(_S49.place_6, 0.0f, 1.0f) );
-    return _S50;
+    var _S47 : vertexOutput_0 = vertexOutput_0( vec4<f32>(_S46.place_6, 0.0f, 1.0f) );
+    return _S47;
 }
 
 struct pixelOutput_4
@@ -506,7 +477,7 @@ struct pixelOutput_4
 @fragment
 fn holeFragment() -> pixelOutput_4
 {
-    var _S51 : pixelOutput_4 = pixelOutput_4( vec4<f32>(vec4<i32>(i32(0))) );
-    return _S51;
+    var _S48 : pixelOutput_4 = pixelOutput_4( vec4<f32>(vec4<i32>(i32(0))) );
+    return _S48;
 }
 

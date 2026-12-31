@@ -12,8 +12,8 @@ mod mesh;
 mod outline;
 mod place;
 mod plan;
-pub(crate) mod rim;
-pub(crate) mod sight;
+pub mod rim;
+pub mod sight;
 mod signs;
 #[cfg(test)]
 mod tests;
@@ -44,7 +44,7 @@ enum Command {
     Choose(guide::Choose),
 }
 /// A question that cannot be answered is told why, as `{"wrong": …}`.
-pub(crate) fn prepare(input: &[u8]) -> Vec<u8> {
+pub fn prepare(input: &[u8]) -> Vec<u8> {
     answer(input).unwrap_or_else(|wrong| packet(json!({ "wrong": wrong }), &[]))
 }
 fn answer(input: &[u8]) -> Result<Vec<u8>, String> {

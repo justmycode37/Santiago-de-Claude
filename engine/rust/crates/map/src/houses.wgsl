@@ -192,18 +192,23 @@ fn leaves_0( mask_1 : i32,  at_2 : vec3<f32>) -> bool
     return _S9;
 }
 
-fn isOut_0( p_5 : Pixel_0) -> bool
+fn isOut_0( position_2 : vec4<f32>,  at_3 : vec3<f32>) -> bool
 {
     var _S10 : bool;
     if(ASKS_0)
     {
-        _S10 = leaves_0(maskOf_0(p_5.position_0.xy), p_5.at_0);
+        _S10 = leaves_0(maskOf_0(position_2.xy), at_3);
     }
     else
     {
         _S10 = false;
     }
     return _S10;
+}
+
+fn isOut_1( p_5 : Pixel_0) -> bool
+{
+    return isOut_0(p_5.position_0, p_5.at_0);
 }
 
 fn facing_0( p_6 : Pixel_0) -> vec3<f32>
@@ -237,9 +242,14 @@ fn clay_0( p_7 : Pixel_0) -> vec3<f32>
     return mix(light_0.wall_0.xyz, light_0.roof_0.xyz, vec3<f32>(roof_1)) * vec3<f32>((1.0f - light_0.sun_0.w * (1.0f - mix(0.5f + 0.5f * dot(n_2, light_0.sun_0.xyz), 0.5f + 0.5f * light_0.sun_0.z, calm_0)))) * vec3<f32>((1.0f - light_0.wall_0.w * (1.0f - roof_1) * exp(- max(p_7.height_0, 0.0f) / 5.0f)));
 }
 
-fn hazed_0( p_8 : Pixel_0,  colour_0 : vec3<f32>) -> vec4<f32>
+fn hazed_0( at_4 : vec3<f32>,  colour_0 : vec3<f32>) -> vec4<f32>
 {
-    return vec4<f32>(mix(mix(colour_0, light_0.ground_1.xyz, vec3<f32>((light_0.ground_1.w * smoothstep(0.5f, 1.0f, length(p_8.at_0.xy - place_0.middle_0) / place_0.reach_0)))), light_0.ground_1.xyz, vec3<f32>(light_0.open_0.w)), 1.0f) * vec4<f32>(light_0.roof_0.w);
+    return vec4<f32>(mix(mix(colour_0, light_0.ground_1.xyz, vec3<f32>((light_0.ground_1.w * smoothstep(0.5f, 1.0f, length(at_4.xy - place_0.middle_0) / place_0.reach_0)))), light_0.ground_1.xyz, vec3<f32>(light_0.open_0.w)), 1.0f) * vec4<f32>(light_0.roof_0.w);
+}
+
+fn hazed_1( p_8 : Pixel_0,  colour_1 : vec3<f32>) -> vec4<f32>
+{
+    return hazed_0(p_8.at_0, colour_1);
 }
 
 struct pixelOutput_0
@@ -249,27 +259,32 @@ struct pixelOutput_0
 
 struct pixelInput_0
 {
-    @location(0) at_3 : vec3<f32>,
+    @location(0) at_5 : vec3<f32>,
     @location(1) height_3 : f32,
     @location(2) far_1 : f32,
 };
 
 @fragment
-fn houseFragment( _S11 : pixelInput_0, @builtin(position) position_2 : vec4<f32>) -> pixelOutput_0
+fn houseFragment( _S11 : pixelInput_0, @builtin(position) position_3 : vec4<f32>) -> pixelOutput_0
 {
-    var _S12 : Pixel_0 = Pixel_0( position_2, _S11.at_3, _S11.height_3, _S11.far_1 );
-    if(isOut_0(_S12))
+    var _S12 : Pixel_0 = Pixel_0( position_3, _S11.at_5, _S11.height_3, _S11.far_1 );
+    if(isOut_1(_S12))
     {
         discard;
     }
-    var _S13 : pixelOutput_0 = pixelOutput_0( hazed_0(_S12, clay_0(_S12)) );
+    var _S13 : pixelOutput_0 = pixelOutput_0( hazed_1(_S12, clay_0(_S12)) );
     return _S13;
 }
 
-fn distance_0( p_9 : Pixel_0) -> vec4<f32>
+fn distance_0( far_2 : f32) -> vec4<f32>
 {
-    var n_3 : u32 = u32(saturate(place_0.nearest_0 / p_9.far_0) * 1.6777215e+07f);
+    var n_3 : u32 = u32(saturate(place_0.nearest_0 / far_2) * 1.6777215e+07f);
     return vec4<f32>(vec3<f32>((vec3<u32>((n_3 >> (u32(16))), (n_3 >> (u32(8))), n_3) & (vec3<u32>(u32(255))))) / vec3<f32>(255.0f), 1.0f);
+}
+
+fn distance_1( p_9 : Pixel_0) -> vec4<f32>
+{
+    return distance_0(p_9.far_0);
 }
 
 struct pixelOutput_1
@@ -279,20 +294,20 @@ struct pixelOutput_1
 
 struct pixelInput_1
 {
-    @location(0) at_4 : vec3<f32>,
+    @location(0) at_6 : vec3<f32>,
     @location(1) height_4 : f32,
-    @location(2) far_2 : f32,
+    @location(2) far_3 : f32,
 };
 
 @fragment
-fn houseDistance( _S14 : pixelInput_1, @builtin(position) position_3 : vec4<f32>) -> pixelOutput_1
+fn houseDistance( _S14 : pixelInput_1, @builtin(position) position_4 : vec4<f32>) -> pixelOutput_1
 {
-    var _S15 : Pixel_0 = Pixel_0( position_3, _S14.at_4, _S14.height_4, _S14.far_2 );
-    if(isOut_0(_S15))
+    var _S15 : Pixel_0 = Pixel_0( position_4, _S14.at_6, _S14.height_4, _S14.far_3 );
+    if(isOut_1(_S15))
     {
         discard;
     }
-    var _S16 : pixelOutput_1 = pixelOutput_1( distance_0(_S15) );
+    var _S16 : pixelOutput_1 = pixelOutput_1( distance_1(_S15) );
     return _S16;
 }
 

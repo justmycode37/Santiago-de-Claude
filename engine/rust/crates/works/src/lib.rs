@@ -92,6 +92,11 @@ pub struct Rect {
 }
 impl Rect {
     pub const NONE: Self = Self { low: DVec2::INFINITY, high: DVec2::NEG_INFINITY };
+    /// A tile of the map.
+    pub fn of([z, x, y]: [u32; 3]) -> Self {
+        let (at, side) = (DVec2::new(x.into(), y.into()), 0.5_f64.powi(z as i32));
+        Self { low: at * side, high: (at + 1.) * side }
+    }
     pub fn is_empty(&self) -> bool {
         self.low.x > self.high.x
     }

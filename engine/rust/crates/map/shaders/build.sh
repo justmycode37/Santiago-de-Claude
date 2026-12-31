@@ -27,6 +27,22 @@ wgsl map \
   -entry holeVertex -stage vertex -entry holeFragment -stage fragment
 wgsl land -entry landVertex -stage vertex -entry landFragment -stage fragment -entry landDistance -stage fragment
 wgsl houses -entry houseVertex -stage vertex -entry houseFragment -stage fragment -entry houseDistance -stage fragment
+wgsl trees \
+  -entry treeVertex -stage vertex -entry treeFarVertex -stage vertex \
+  -entry treeFragment -stage fragment -entry treeDistance -stage fragment \
+  -entry treeShadeVertex -stage vertex -entry treeShadeFragment -stage fragment
+wgsl stations \
+  -entry stationVertex -stage vertex -entry stationFragment -stage fragment -entry stationDistance -stage fragment \
+  -entry photoStationFragment -stage fragment -entry paneFragment -stage fragment -entry tailFragment -stage fragment -entry glassFragment -stage fragment \
+  -entry wellVertex -stage vertex -entry wellFragment -stage fragment -entry wellDistance -stage fragment \
+  -entry shadowVertex -stage vertex -entry shadowFragment -stage fragment \
+  -entry wireVertex -stage vertex -entry wireFragment -stage fragment \
+  -entry wordVertex -stage vertex -entry wordFragment -stage fragment
+wgsl vehicles \
+  -entry modelVertex -stage vertex -entry modelFragment -stage fragment -entry modelDistance -stage fragment \
+  -entry boxVertex -stage vertex -entry boxFragment -stage fragment -entry boxDistance -stage fragment \
+  -entry shadeVertex -stage vertex -entry shadeFragment -stage fragment \
+  -entry markVertex -stage vertex -entry markFragment -stage fragment
 for file in "$out"/*.wgsl; do
   name="$(basename "$file")"
   if [ "${1:-}" != --check ]; then

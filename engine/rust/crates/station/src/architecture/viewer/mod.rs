@@ -16,7 +16,7 @@ mod train;
 mod walk;
 mod way;
 mod world;
-pub(crate) use station::{Handle, Station};
+pub use station::{Handle, Station};
 type V = [f64; 3];
 /// How much taller than wide the overview draws the station, to set its floors apart.
 const STRETCH: f64 = 2.2;
@@ -56,7 +56,7 @@ enum Command {
     Labels(labels::Labels),
 }
 /// A question that cannot be answered is told why, as `{"wrong": …}`. A host must not take that for an empty station.
-pub(crate) fn prepare(input: &[u8]) -> Vec<u8> {
+pub fn prepare(input: &[u8]) -> Vec<u8> {
     answer(input).unwrap_or_else(|wrong| packet(json!({ "wrong": wrong }), &[]))
 }
 fn answer(input: &[u8]) -> Result<Vec<u8>, String> {

@@ -375,9 +375,19 @@ impl Index {
     /// What is needed to make a square's bridges, and no more: the pieces of that square and those they may meet.
     pub fn round(&self, square: Square, metres: f64) -> Option<Self> {
         let rect = self.cells.get(&square)?.rect;
-        let y = (rect.low.y + rect.high.y) / 2.;
-        let r = rect.wider(metres * crate::metre(y));
-        let mut pieces = self.pieces(crate::degrees(r.low), crate::degrees(r.high));
+        Some(self.some(&[rect.wider(metres * crate::metre(rect.low.y))], |s| *s == square))
+    }
+    /// The bridges of a tile of the map (no smaller than a square), with what is needed to make them, and to know how high one is
+    /// anywhere on it.
+    pub fn region(&self, tile: [u32; 3], metres: f64) -> Self {
+        let (is_in, rect) = (|s: &Square| s.map(|v| v >> (LEVEL - tile[0])) == [tile[1], tile[2]], Rect::of(tile));
+        let own = self.cells.iter().filter(|(s, _)| is_in(s)).map(|(_, c)| c.rect);
+        let rects: Vec<_> = own.chain([rect]).map(|r| r.wider(metres * crate::metre(rect.low.y))).collect();
+        self.some(&rects, is_in)
+    }
+    fn some(&self, rects: &[Rect], is_in: impl Fn(&Square) -> bool) -> Self {
+        let near = |r: &Rect| self.pieces(crate::degrees(r.low), crate::degrees(r.high));
+        let mut pieces: Vec<usize> = rects.iter().flat_map(near).collect();
         // (a body with all that lies on it: that has its place in the square in which the body is)
         let bodies: FxHashSet<usize> = pieces.iter().filter_map(|i| self.file.pieces[*i].body).collect();
         let on = |p: &super::file::Piece| p.body.is_some_and(|b| bodies.contains(&b));
@@ -401,7 +411,7 @@ impl Index {
             out.led.insert(i, Led { onto, ..l.clone() });
         }
         // (a body whose pieces lie far apart may be drawn elsewhere: only what belongs to this square is)
-        out.cells.retain(|k, _| *k == square);
-        Some(out)
+        out.cells.retain(|k, _| is_in(k));
+        out
     }
 }

@@ -1,5 +1,4 @@
 //! The map of every platform: one engine that owns each of its pixels (docs/map-engine.md).
-mod art;
 mod build;
 mod camera;
 mod cut;
@@ -8,6 +7,7 @@ mod dark;
 pub mod ffi;
 mod flight;
 mod gpu;
+mod hill;
 #[cfg(not(target_arch = "wasm32"))]
 mod host;
 mod houses;
@@ -21,18 +21,23 @@ mod names;
 mod now;
 mod photo;
 mod rule;
+mod scenery;
 mod screen;
 mod shapes;
 mod sprite;
+mod stations;
 mod style;
 mod touch;
 pub mod transit;
+mod trees;
 pub mod vehicles;
+mod ways;
 #[cfg(target_arch = "wasm32")]
 mod web;
 mod world;
 
 use kante_tile as tile;
+pub use kante_works::Goes;
 
 pub use build::{make, Built, What};
 pub use camera::{lon_lat, mercator, Camera, TileId};

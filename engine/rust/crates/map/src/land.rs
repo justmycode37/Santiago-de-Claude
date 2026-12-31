@@ -1,12 +1,13 @@
 //! The shape of the land under the tilted map: heights from open elevation tiles, the meshes the ground is laid over, and
 //! how high a place is for whatever stands on it (`Eye`). Flat, the map has none of it.
 use crate::camera::{lon_lat, Camera, TileId};
+use crate::ways::Ways;
 use glam::{DMat4, DVec2, DVec3, DVec4};
 use rustc_hash::FxHashMap;
 
 /// Mapterhorn's tiles: in Switzerland swisstopo's swissALTI3D. Terrarium: metres in red, green and blue.
 const ADDRESS: &str = "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp";
-const DEEPEST: u8 = 13;
+pub(crate) const DEEPEST: u8 = 13;
 pub const SIDE: usize = 512;
 /// Metres round the earth.
 pub(crate) const ROUND: f64 = 40_075_016.686;
@@ -36,8 +37,8 @@ pub fn of(cell: TileId) -> TileId {
     cell.up_to(DEEPEST.min(cell.z.saturating_sub(1)))
 }
 
-/// A file as metres, four bytes each, and after them its `slopes`; it runs where the tiles are built.
-pub fn decode(file: &[u8], id: TileId) -> Option<Vec<u8>> {
+/// A file as metres; it runs where the tiles are built.
+pub fn metres(file: &[u8]) -> Option<Vec<f32>> {
     let mut d = image_webp::WebPDecoder::new(std::io::Cursor::new(file)).ok()?;
     if d.dimensions() != (SIDE as u32, SIDE as u32) {
         return None;
@@ -46,7 +47,11 @@ pub fn decode(file: &[u8], id: TileId) -> Option<Vec<u8>> {
     let mut pixels = vec![0; d.output_buffer_size()?];
     d.read_image(&mut pixels).ok()?;
     let metres = |p: &[u8]| f32::from(p[0]) * 256. + f32::from(p[1]) + f32::from(p[2]) / 256. - 32768.;
-    let all: Vec<f32> = pixels.chunks_exact(wide).map(metres).collect();
+    Some(pixels.chunks_exact(wide).map(metres).collect())
+}
+/// The same with four bytes each, and after them its `slopes`.
+pub fn decode(file: &[u8], id: TileId) -> Option<Vec<u8>> {
+    let all = metres(file)?;
     let mut out: Vec<u8> = all.iter().flat_map(|m| m.to_le_bytes()).collect();
     out.extend(slopes(&all, id));
     Some(out)
@@ -86,23 +91,25 @@ impl Heights {
         let span = metres.iter().fold([f32::MAX, f32::MIN], |[a, b], v| [a.min(*v), b.max(*v)]);
         Self { metres, span, slopes, used }
     }
-    /// - `at`: 0…1 from its corner in the north-west
     fn at(&self, at: DVec2) -> f64 {
-        let most = SIDE as f64 - 1.;
-        // (a pixel's height is that of its middle)
-        let p = (at * SIDE as f64 - 0.5).clamp(DVec2::ZERO, DVec2::splat(most));
-        let (x, y) = (p.x as usize, p.y as usize);
-        let (x1, y1) = ((x + 1).min(SIDE - 1), (y + 1).min(SIDE - 1));
-        let (fx, fy) = (p.x.fract(), p.y.fract());
-        let h = |x: usize, y: usize| f64::from(self.metres[y * SIDE + x]);
-        (h(x, y) * (1. - fx) + h(x1, y) * fx) * (1. - fy) + (h(x, y1) * (1. - fx) + h(x1, y1) * fx) * fy
+        height(&self.metres, at)
     }
+}
+/// - `metres`: of a tile. `at`: 0…1 from its corner in the north-west
+pub fn height(metres: &[f32], at: DVec2) -> f64 {
+    let most = SIDE as f64 - 1.;
+    // (a pixel's height is that of its middle)
+    let p = (at * SIDE as f64 - 0.5).clamp(DVec2::ZERO, DVec2::splat(most));
+    let (x, y) = (p.x as usize, p.y as usize);
+    let (x1, y1) = ((x + 1).min(SIDE - 1), (y + 1).min(SIDE - 1));
+    let (fx, fy) = (p.x.fract(), p.y.fract());
+    let h = |x: usize, y: usize| f64::from(metres[y * SIDE + x]);
+    (h(x, y) * (1. - fx) + h(x1, y) * fx) * (1. - fy) + (h(x, y1) * (1. - fx) + h(x1, y1) * fx) * fy
 }
 
 /// The elevation tile a place is in.
-fn deepest(p: DVec2) -> TileId {
-    let side = f64::from(DEEPEST).exp2();
-    TileId { z: DEEPEST, x: (p.x * side).max(0.) as u32, y: (p.y * side).max(0.) as u32 }
+pub fn deepest(p: DVec2) -> TileId {
+    TileId::at(p, DEEPEST)
 }
 
 #[derive(Default)]
@@ -115,6 +122,8 @@ pub struct Land {
     pub span: Option<[f64; 2]>,
     /// When the elevation last followed the ground.
     pub since: Option<f64>,
+    /// What carries a way over the land, and through it.
+    pub(crate) ways: Ways,
 }
 
 impl Land {
@@ -285,6 +294,14 @@ impl<'a> Eye<'a> {
     pub fn clip(&self, place: DVec2) -> DMat4 {
         self.clip * self.metres(place)
     }
+    /// Points a metre of a place is on the screen, times how far away that is (the fourth number in the clip space).
+    pub fn pixels(&self, place: DVec2) -> f64 {
+        self.camera.world() / (ROUND * lon_lat(place)[1].to_radians().cos()) * self.camera.far()
+    }
+    /// Metres above the sea of what heights are told from (`height`).
+    pub fn plane(&self) -> f64 {
+        self.land.map_or(0., |l| l.elevation)
+    }
     /// Whether any of a box can be seen, a hill or not: from `low` to `high`, metres round `place` and above the sea.
     pub fn sees(&self, place: DVec2, ends: [DVec3; 2]) -> bool {
         let to = self.clip(place);
@@ -308,6 +325,9 @@ impl<'a> Eye<'a> {
     /// Metres above the sea; `None`: not known yet.
     pub fn ground(&self, p: DVec2) -> Option<f64> {
         self.land.and_then(|l| l.height(p))
+    }
+    pub(crate) fn ways(&self) -> Option<&'a Ways> {
+        self.land.map(|l| &l.ways)
     }
     /// The tile that is from: another one, and what stands there has to stand anew.
     pub fn under(&self, p: DVec2) -> Option<TileId> {

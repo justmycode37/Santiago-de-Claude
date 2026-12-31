@@ -1248,8 +1248,11 @@ dependencies = [
  "kante-house",
  "kante-line",
  "kante-rules",
+ "kante-scenery",
+ "kante-station",
  "kante-tile",
  "kante-tunnel",
+ "kante-works",
  "kurbo",
  "log",
  "png",
@@ -1315,10 +1318,10 @@ dependencies = [
  "kante-line",
  "kante-share",
  "kante-sight",
+ "kante-station",
  "kante-tile",
  "kante-tunnel",
  "kante-ways",
- "lyon_tessellation",
  "regex",
  "schemars",
  "serde",
@@ -1423,6 +1426,21 @@ name = "kante-sight"
 version = "0.1.0"
 dependencies = [
  "kante-text",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kante-station"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "bytemuck",
+ "flate2",
+ "glam",
+ "kante-ways",
+ "lyon_tessellation",
+ "rustc-hash 2.1.3",
  "serde",
  "serde_json",
 ]

@@ -8,20 +8,36 @@ use std::sync::MutexGuard;
 pub(crate) const SIZE: [u32; 2] = [256, 256];
 const FILE: &[u8] = include_bytes!("../../../../../../shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm");
 const HERE: &str = "sb3_0/11/1320/1630.b3dm";
-const STYLE: &str = r##"{"version":8,"sources":{},"layers":[
+pub(crate) const STYLE: &str = r##"{"version":8,"sources":{},"layers":[
     {"id":"ground","type":"background","paint":{"background-color":"#f8f8f8"}}]}"##;
 
-/// A map over the three houses of the file, on land that is 500 metres above the sea everywhere.
+/// A map on land that is 500 metres above the sea everywhere; and with what an app brings along (`app:`).
 pub(crate) struct Town {
     pub map: Map,
+    files: fn(&str) -> Option<Vec<u8>>,
     picture: wgpu::Texture,
     now: f64,
-    asked: BTreeSet<String>,
+    pub asked: BTreeSet<String>,
     land: Vec<u8>,
     _alone: MutexGuard<'static, ()>,
 }
 impl Town {
+    /// Over the three houses of the file.
     pub fn new() -> Option<Self> {
+        let [lon, lat] = File::read(FILE).unwrap().middle();
+        Self::over(mercator(lon, lat), 500, STYLE, |a| match a {
+            a if a.ends_with(HERE) => Some(FILE.into()),
+            a if a == root() => Some(br#"{"root":{"children":[{"content":{"uri":"1/sb3_0/tileset.json"}}]}}"#.into()),
+            a if a.ends_with("sb3_0/tileset.json") => {
+                let region = "[0.1124855278350822,0.7996693598163742,0.1688218613180878,0.8342953819889662,186.5,3705]";
+                Some(format!(r#"{{"root":{{"boundingVolume":{{"region":{region}}}}}}}"#).into())
+            }
+            _ => None,
+        })
+    }
+    /// The same over another place, on land so many metres above the sea.
+    /// - `files`: what there is of an address besides
+    pub fn over(middle: DVec2, metres: u32, style: &str, files: fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         let _alone = alone();
         let gpu = gpu().or_else(|| {
             eprintln!("no graphics chip: nothing was looked at");
@@ -38,38 +54,24 @@ impl Town {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        let [lon, lat] = File::read(FILE).unwrap().middle();
-        let camera = Camera {
-            middle: mercator(lon, lat),
-            zoom: 18.,
-            bearing: 0.,
-            pitch: 50.,
-            size: DVec2::new(256., 256.),
-            covered: [0.; 4],
-        };
-        let mut map = Map::new(STYLE, camera, 1., gpu).unwrap();
+        let camera =
+            Camera { middle, zoom: 18., bearing: 0., pitch: 50., size: DVec2::new(256., 256.), covered: [0.; 4] };
+        let mut map = Map::new(style, camera, 1., gpu).unwrap();
         map.touch.set_tilt(Some(crate::Tilt { chosen: 50., from: 14. }));
         assert!(map.update("land", "true"));
         let mut land = vec![];
-        let pixels = [129, 244, 0].repeat(512 * 512);
+        let height = metres + 32768;
+        let pixels = [(height >> 8) as u8, height as u8, 0].repeat(512 * 512);
         image_webp::WebPEncoder::new(&mut land).encode(&pixels, 512, 512, image_webp::ColorType::Rgb8).unwrap();
-        Some(Self { map, picture, now: 0., asked: BTreeSet::new(), land, _alone })
+        Some(Self { map, files, picture, now: 0., asked: BTreeSet::new(), land, _alone })
     }
     fn file(&self, address: &str) -> Answer {
-        let region = "[0.1124855278350822,0.7996693598163742,0.1688218613180878,0.8342953819889662,186.5,3705]";
-        match address {
-            a if a.contains("mapterhorn") => Answer::File(self.land.clone()),
-            a if a.ends_with(HERE) => Answer::File(FILE.into()),
-            a if a == root() => {
-                Answer::File(br#"{"root":{"children":[{"content":{"uri":"1/sb3_0/tileset.json"}}]}}"#.into())
-            }
-            a if a.ends_with("sb3_0/tileset.json") => {
-                Answer::File(format!(r#"{{"root":{{"boundingVolume":{{"region":{region}}}}}}}"#).into())
-            }
-            _ => Answer::Nothing,
+        if address.contains("mapterhorn") {
+            return Answer::File(self.land.clone());
         }
+        (self.files)(address).or_else(|| of_the_app(address)).map_or(Answer::Nothing, Answer::File)
     }
-    fn frame(&mut self) -> bool {
+    pub fn frame(&mut self) -> bool {
         self.now += 0.1;
         let moves = self.map.step(self.now);
         for ask in self.map.asks() {
@@ -95,16 +97,42 @@ impl Town {
         }
         panic!("it never rests");
     }
-    fn read(&self) -> Vec<u8> {
+    pub fn read(&self) -> Vec<u8> {
         crate::gpu::tests::read(&self.map.gpu, &self.picture)
     }
-    fn state(&mut self) -> serde_json::Value {
-        serde_json::from_str(&self.map.hit("scenery.state", DVec2::ZERO).unwrap()).unwrap()
+    pub fn state(&mut self) -> serde_json::Value {
+        self.state_of("scenery")
+    }
+    pub fn state_of(&mut self, layer: &str) -> serde_json::Value {
+        serde_json::from_str(&self.map.hit(&format!("{layer}.state"), DVec2::ZERO).unwrap()).unwrap()
     }
     pub fn told(&mut self, what: &str) -> Vec<u8> {
         assert!(self.map.update("scenery", what), "{what}");
         self.rest()
     }
+}
+/// What comes with the apps: `app:<path>`, or some bytes of it, `app:<path>#<from>-<to>`.
+fn of_the_app(address: &str) -> Option<Vec<u8>> {
+    let path = address.strip_prefix("app:")?;
+    let (path, part) = path.split_once('#').map_or((path, None), |(p, r)| (p, r.split_once('-')));
+    let (folder, name) = path.split_once('/')?;
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../");
+    let mut file = std::fs::File::open(match folder {
+        "stations" => format!("{root}apps/ios/Santiago/Resources/Stations/{name}"),
+        "map" => format!("{root}apps/ios/Santiago/Resources/Data/Map/{name}"),
+        _ => format!("{root}data/{path}"),
+    })
+    .ok()?;
+    let mut out = vec![];
+    match part {
+        None => drop(std::io::Read::read_to_end(&mut file, &mut out).ok()?),
+        Some((from, to)) => {
+            let from = from.parse().ok()?;
+            out.resize((to.parse::<u64>().ok()? - from) as usize, 0);
+            std::os::unix::fs::FileExt::read_exact_at(&file, &mut out, from).ok()?;
+        }
+    }
+    Some(out)
 }
 /// Pixels that are unlike.
 pub(crate) fn others(a: &[u8], b: &[u8]) -> usize {
@@ -124,8 +152,6 @@ fn houses_stand_on_the_tilted_map_and_go_when_the_host_says_so() {
     assert!(state["cells"] == 1 && state["waits"] == 0 && state["triangles"].as_u64() > Some(300), "{state}");
 
     // A house is found under the finger, and none beside it.
-    let blocks: Vec<_> = town.map.layers.iter().filter(|(n, _)| *n == "scenery").collect();
-    assert_eq!(blocks.len(), 1);
     let hits: Vec<serde_json::Value> = (0..256)
         .step_by(8)
         .flat_map(|y| (0..256).step_by(8).map(move |x| DVec2::new(x.into(), y.into())))

@@ -9,7 +9,7 @@ One engine in Rust draws the map of all three apps: [`engine/rust/crates/map`](.
 1. **One path.** There is no second renderer, no fallback and no "simple mode". What one device cannot do, none does.
 2. **The limits of WebGL 2, everywhere.** See [Limits](#limits).
 3. **What the map looks like and how it moves is decided in Rust.** A host has no colour, no threshold and no curve of the map.
-4. **No frame without a reason.** The engine says after each frame whether another is needed. At rest it draws nothing.
+4. **No frame without a reason.** The engine says after each frame whether another is needed. At rest it draws nothing. Where only signs move (a vehicle, a name that fades), all that lies under them is kept in one picture from the second frame on, and the signs alone are drawn over it.
 
 ## Limits
 
@@ -82,6 +82,12 @@ The shader of a solid thing asks with `if (isOut(p)) discard;` ([`world.slang`](
 
 `world.lie(…)` gives places to draw a thing with the picture of the ground on it (`groundAt` in the shader), as a floor that a road and the traveller's line go on over: one for each cell it lies in. Its kind says `has_image`.
 
+### How high a way lies
+
+`eye.way(place, toward, goes)` says how high one is who goes along there (a layer has the `Eye` in `World` and `Frame`), in metres above the sea and as it is drawn: on the floor of a short tunnel or an underpass, on a deck, or on the land. What only crosses is another way, so it needs to know where one goes. `eye.rail(…)` is the same for what goes on rails and may be deep in a tunnel ([`crates/tunnel`](../engine/rust/crates/tunnel/src/lib.rs)). `eye.along(line, step, goes)` is the same for a whole line: a bus is in a long tunnel only if it goes in at one mouth and comes out of the other.
+
+[`ways.rs`](../engine/rust/crates/map/src/ways.rs) has the bridges and tunnels for that, by regions of 27 km round what is in sight, from `app:map/bridges.bin` and `app:map/tunnels.bin`. [`crates/works`](../engine/rust/crates/works/src/lib.rs) reads those files and makes the triangles.
+
 ## The camera
 
 It is the engine's on every platform. A host says what it wants, and reads after each frame how the map lies (`Now`); it works out no zoom, no pitch and no curve. Where MapLibre still draws something, its camera is set to the engine's after each frame and never the other way.
@@ -114,6 +120,7 @@ These channels are the engine's own:
 | `hides` | `[ground, names]`: the host's own ground covers the engine's wholly, or its own names stand |
 | `shapes.<set>` | lines, areas and dots on the ground ([below](#shapes)) |
 | `overlay` | pictures over the ground ([below](#shapes)) |
+| `hill` | the first metres of a walk (`points` and `bounds` of the shared rule [`slope`](../engine/rust/crates/rules/src/slope.rs)), or `null`. Nothing is drawn: `hit` tells their heights and the streets round them, as that rule takes them, once both are there |
 
 ### Shapes
 
@@ -144,6 +151,22 @@ What an add-on or a page lays flat on the ground: pistes, a trail, the plan of a
 ```json
 {"address": "https://…/{z}/{x}/{y}.png", "deepest": 18, "box": [5.9, 45.8, 10.5, 47.9], "alpha": 0.7, "from": 8}
 ```
+
+### Files of the app
+
+A layer asks for what ships with an app as `app:<path>`, e.g. `app:stations/stops.bin`. Of a large file it wants some bytes only: `app:stations/stations.bin#4096-9216` is what goes from the first number to before the second. The host answers with those bytes and nothing else, as every address is answered: a slice of the file in the bundle or the assets, or on the web a request with `Range`.
+
+### Stations
+
+[`stations.rs`](../engine/rust/crates/map/src/stations.rs) stands the railway stations and the stops of trams, buses and boats on the tilted map: platforms, tracks, roofs, stairs, clocks, signs and what is written on them. [`crates/station`](../engine/rust/crates/station/src/lib.rs) reads them and makes their triangles, on the threads for jobs. Its channel is `stations`:
+
+| Key | |
+| --- | --- |
+| `stations` | whether they are there |
+| `much` | how far away they are seen, a share of the usual (1) |
+| `lean` | data or the battery have to last |
+
+They come from `app:stations/stations.bin` and `app:stations/stops.bin`, first the table of each and then a few kB for each station that is near. A stop has no heights of its own and is laid on the land, again when finer land is there. Each piece of a station has three levels of detail, and all of them together keep to 120,000 triangles. `World::replace` takes away the houses a station has itself. Over pictures from the air what lies flat has the picture on it. `hit("stations.state", …)` counts, for measuring.
 
 ### Two surfaces
 
@@ -247,6 +270,12 @@ A new platform needs a `VehicleSource` of its own (the shared rules say where ea
 
 **Not here yet:** the bodies in the apps' 3D terrain. Each app's terrain renderer still draws them itself, from [the shared fleet's coaches](shared-logic.md#coaches-in-space), and says so with `terrain`; the Android one draws its own badges, too.
 
+## Trees, landmarks and cableways
+
+They stand on the tilted map with the houses, whenever `scenery` says `houses`. No host has anything of its own for them.
+
+- **Trees** ([`trees.rs`](../engine/rust/crates/map/src/trees.rs), read by [`tree.rs`](../engine/rust/crates/scenery/src/tree.rs)) are swisstopo's laser-scanned ones, in squares of zoom 14. A tree in a house, on a street or on tracks is moved aside or left out. Each is one of eight clay forms at three finenesses; 150,000 triangles at most (less with `much`), first by being coarser, then by being seen from less far. Over the satellite map a crown has the photo's colour there. With `lean` there are none. `hit('scenery.trees')` counts them.
+
 ## Hosts
 
 | | Host | How it draws |
@@ -325,7 +354,7 @@ MapLibre is still in each app for its custom layers. What it is asked for:
 
 | | |
 | --- | --- |
-| Web | Houses, trees, bridges, what is dug into the ground, landmarks, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
+| Web | Bridges, what is dug into the ground, landmarks, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
 | Android | The surface on the screen, the layers between the engine's ground and its signs, and the taps on them. Its terrain viewer is a renderer of its own |
 | iOS | The world in 3D, which is one custom layer with its own ground and names |
 

@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 pub(super) type Sight = Vec<(f64, Vec<(Segment, i32)>)>;
 
 #[derive(Default)]
-pub(crate) struct Station {
+pub struct Station {
     pub(super) solid: Solid,
     pub(super) nodes: Vec<Node>,
     pub(super) links: Vec<[usize; 2]>,
@@ -32,11 +32,11 @@ pub(crate) struct Station {
 /// An open station, by its number.
 #[derive(Deserialize, Default, Clone)]
 #[serde(try_from = "u64")]
-pub(crate) struct Handle(Arc<Station>);
+pub struct Handle(Arc<Station>);
 impl TryFrom<u64> for Handle {
     type Error = String;
     fn try_from(id: u64) -> Result<Self, String> {
-        crate::ways::get(id).ok_or("unknown station")?.drawn().map(Self)
+        crate::library::get(id).ok_or("unknown station")?.drawn().map(Self)
     }
 }
 impl Handle {
