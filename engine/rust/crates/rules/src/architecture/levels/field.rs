@@ -211,9 +211,10 @@ fn rows(g: &Grid, rings: &[Line]) -> Vec<std::ops::RangeInclusive<usize>> {
     for [a, b] in rings.iter().filter(|r| r.len() > 2).flat_map(|r| edges(r)) {
         let (lo, hi) = if a[1] < b[1] { (a, b) } else { (b, a) };
         let end = ((hi[1] - g.low[1]) / g.cell).ceil().clamp(0., g.height as f64) as usize;
-        for j in ((lo[1] - g.low[1]) / g.cell).ceil().max(0.) as usize..end {
+        let first = ((lo[1] - g.low[1]) / g.cell).ceil().max(0.) as usize;
+        for (j, cut) in cuts.iter_mut().enumerate().take(end).skip(first) {
             let y = g.low[1] + j as f64 * g.cell;
-            cuts[j].push(lo[0] + (y - lo[1]) / (hi[1] - lo[1]) * (hi[0] - lo[0]));
+            cut.push(lo[0] + (y - lo[1]) / (hi[1] - lo[1]) * (hi[0] - lo[0]));
         }
     }
     let mut out = vec![];
@@ -257,11 +258,11 @@ fn away(g: &Grid, is_one: impl Fn(usize) -> bool) -> Vec<f32> {
             edge[k + 1] = f64::INFINITY;
         }
         k = 0;
-        for q in 0..line.len() {
+        for (q, out) in out.iter_mut().enumerate() {
             while edge[k + 1] < q as f64 {
                 k += 1;
             }
-            out[q] = (square(q.abs_diff(foot[k])) + line[foot[k]]).min(NONE);
+            *out = (square(q.abs_diff(foot[k])) + line[foot[k]]).min(NONE);
         }
     };
     for row in d.chunks_exact_mut(width) {
@@ -290,7 +291,7 @@ struct Measure<'a> {
     soft: f64,
 }
 impl<'a> Measure<'a> {
-    fn new(g: &'a Grid, shapes: &[Vec<Line>], ways: &[&Way], grown: f64, soft: f64) -> Vec<f32> {
+    fn metres(g: &'a Grid, shapes: &[Vec<Line>], ways: &[&Way], grown: f64, soft: f64) -> Vec<f32> {
         let mut m = Self { g, metres: vec![(-REACH - soft) as f32; g.len()], grown, soft };
         m.shapes(shapes);
         for w in ways {
@@ -493,7 +494,7 @@ pub(super) fn outline(g: &Grid, shapes: &[Line], ways: &[&Way], margin: f64) -> 
         hulls.retain(|h| area(h).abs() >= LEAST);
     }
     let shapes: Vec<_> = hulls.into_iter().map(|h| vec![h]).collect();
-    Field::new(*g, &Measure::new(g, &shapes, &[], margin, 14.))
+    Field::new(*g, &Measure::metres(g, &shapes, &[], margin, 14.))
 }
 
 /// The place round floors on the street and over it: as they are, and with what they shut in.
@@ -501,7 +502,7 @@ pub(super) fn whole(g: &Grid, shapes: Vec<Line>, ways: &[&Way]) -> Field {
     /// Square metres a yard between them may have to go with them; the land goes on in a larger one.
     const SHUT: f64 = 5000.;
     let shapes: Vec<_> = shapes.into_iter().map(|r| vec![r]).collect();
-    let mut m = Measure::new(g, &shapes, ways, 0.6, 0.);
+    let mut m = Measure::metres(g, &shapes, ways, 0.6, 0.);
     for p in pieces(g, |k| m[k] <= 0.) {
         if !p.is_open && p.cells.len() as f64 * g.cell * g.cell <= SHUT {
             for k in p.cells {
@@ -515,10 +516,10 @@ pub(super) fn whole(g: &Grid, shapes: Vec<Line>, ways: &[&Way]) -> Field {
 /// Floors and tracks with the stairs to them. What is left of the ground between a stair and the floor beside it,
 /// less than two metres wide, goes: it would stand there as a row of teeth.
 pub(super) fn rooms(g: &Grid, shapes: &[Vec<Line>], ways: &[&Way], stairs: &[&Way]) -> Field {
-    let mut m = Measure::new(g, shapes, &[ways, stairs].concat(), 0.12, 0.);
+    let mut m = Measure::metres(g, shapes, &[ways, stairs].concat(), 0.12, 0.);
     if !stairs.is_empty() {
         let far = away(g, |k| f64::from(m[k]) < -0.9);
-        let near = Measure::new(g, &[], stairs, 1.6, 0.);
+        let near = Measure::metres(g, &[], stairs, 1.6, 0.);
         for k in 0..m.len() {
             if m[k] <= 0. && near[k] > 0. && f64::from(far[k]) > 2.3 {
                 m[k] = 0.3;
@@ -530,7 +531,7 @@ pub(super) fn rooms(g: &Grid, shapes: &[Vec<Line>], ways: &[&Way], stairs: &[&Wa
 
 /// How far each place is from these things, and from the edge of the rooms they stand in.
 pub(super) fn beside(g: &Grid, shapes: &[Vec<Line>], ways: &[&Way], room: Option<&Field>) -> Field {
-    let mut m = Measure::new(g, shapes, ways, 0., 0.);
+    let mut m = Measure::metres(g, shapes, ways, 0., 0.);
     for (k, v) in m.iter_mut().enumerate() {
         *v = (-f64::from(*v)).min(room.map_or(f64::INFINITY, |r| r.metres(k))) as f32;
     }

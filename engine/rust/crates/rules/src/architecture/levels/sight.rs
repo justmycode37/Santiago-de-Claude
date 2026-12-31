@@ -214,7 +214,7 @@ impl Level {
     fn behind(&self, [x, y, up]: V3) -> Option<Point> {
         let ([ex, ey, high], top) = (self.eye?, self.own().top);
         let k = (high - top) / (high - up);
-        (up > top && high > up + 0.1).then(|| [ex + (x - ex) * k, ey + (y - ey) * k])
+        (up > top && high > up + 0.1).then_some([ex + (x - ex) * k, ey + (y - ey) * k])
     }
     /// Whether something is between the eye and the level: a tram on the street before a pit.
     fn is_before(&self, p: V3) -> bool {

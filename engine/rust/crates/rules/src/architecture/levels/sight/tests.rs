@@ -1,13 +1,19 @@
 use super::super::tests::Made;
 use super::*;
+use std::sync::MutexGuard;
+
+/// Only the last few stations are kept, and the tests run side by side: one at a time has its station open.
+static TURN: Mutex<()> = Mutex::new(());
 
 /// A station as a host has it, and the tracks that the rules know of.
 struct Open {
     station: Arc<Station>,
     id: u32,
+    _turn: MutexGuard<'static, ()>,
 }
 impl Open {
     fn new(key: &str) -> Self {
+        let turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         let made = Made::new(key);
         let text = made.head["sight"].as_str().unwrap();
         let mut input = (text.len() as u32).to_le_bytes().to_vec();
@@ -20,7 +26,7 @@ impl Open {
             input.extend(&masks[from..][..size[0] * size[1]]);
         }
         let id = u32::from_le_bytes(open(&input).unwrap().try_into().unwrap());
-        Self { station: get(id).unwrap(), id }
+        Self { station: get(id).unwrap(), id, _turn: turn }
     }
     fn floor(&self, level: f64) -> usize {
         self.station.floor_of(level).unwrap()
@@ -354,13 +360,14 @@ fn a_bar_is_no_coach() {
 
 #[test]
 fn only_what_is_whole_is_answered() {
-    let s = Open::new("baden");
+    let mut s = Open::new("baden");
     let way = s.way(0., 0.);
     let train = way.train(way.long() / 2., 2, false);
     let ask = |s: &Open| s.ask(0., HIGH, false, &[Asked { marked: false, on: 0., since: 0., parts: &train }]);
     assert!(ask(&s).is_some());
-    let gone = Open { station: s.station.clone(), id: u32::MAX };
-    assert!(ask(&gone).is_none());
+    let id = std::mem::replace(&mut s.id, u32::MAX);
+    assert!(ask(&s).is_none(), "nobody knows this number");
+    s.id = id;
     assert!(vehicles(&[]).is_none() && places(&[]).is_none() && open(&[4, 0, 0, 0, b'n']).is_none());
     // (none at all is an answer too)
     assert_eq!(s.ask(0., HIGH, false, &[]), Some(vec![]));
