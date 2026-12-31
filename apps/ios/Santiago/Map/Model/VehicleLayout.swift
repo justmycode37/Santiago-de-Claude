@@ -1,6 +1,5 @@
 import CoreLocation
 import Foundation
-import simd
 
 /// A vehicle as the map draws it. `Live/` makes them of the engine's answers; `hop` says where it is at any moment.
 nonisolated struct MapVehicle: Identifiable, Sendable {
@@ -25,7 +24,7 @@ nonisolated struct MapVehicle: Identifiable, Sendable {
 /// The vehicles of one map. Who is on it and for how long, how each moves on along its way and lies along it part by part,
 /// and how they keep behind each other and in which tunnels they are is the shared fleet's (engine/rust/crates/rules, `vehicle_map/fleet.rs`): it is told of
 /// each once an answer, and then only the time and what is in view. What is added here is what only this app has: the heights of
-/// tracks over each other, and the decks and ropes of the world.
+/// tracks over each other.
 nonisolated final class VehicleLayout {
     /// Where one is shown, and how far along its hop (`f`, a share of the way's length).
     struct Mark: Decodable, Sendable {
@@ -68,33 +67,29 @@ nonisolated final class VehicleLayout {
         var shown: Mark
         /// Each part's rear and front; nil where the way it lies on is not known: a dot.
         var cars: [(CLLocationCoordinate2D, CLLocationCoordinate2D)]?
-        /// The ways it lies on, and how many metres along them each part's rear and front are: what its heights are asked by (`RideHeights`).
-        var ride: RideWay? = nil, along: [(Double, Double)] = []
+        /// How many metres along its way each part's rear and front are.
+        var along: [(Double, Double)] = []
         /// The parts to be seen: of a long train that would lie in another one some are left out at an end.
         var seen = 0 ..< 0
         /// The middle of it as it is drawn: that may be elsewhere than its times say.
         var middle: CLLocationCoordinate2D
-        /// The place in it that is so many metres ahead of its middle, and how many metres along the ways it lies on that is; nil: it is a dot.
-        func place(ahead metres: Double) -> (at: CLLocationCoordinate2D, along: Double)? {
+        /// The place in it that is so many metres ahead of its middle; nil: it is a dot.
+        func place(ahead metres: Double) -> CLLocationCoordinate2D? {
             guard let cars else { return nil }
             let query = Seat(along: along.map { [$0.0, $0.1] },
                              cars: cars.map { [VehicleBodies.point($0.0), VehicleBodies.point($0.1)] },
                              ahead: metres)
             guard let p: [Double] = Rules.ask(.vehicleMap, ["seat": query]) else { return nil }
-            return (VehicleBodies.coordinate(p), p[2])
+            return VehicleBodies.coordinate(p)
         }
         private struct Seat: Encodable { var along: [[Double]], cars: [[[Double]]], ahead: Double }
         /// Which parts are in a tunnel.
         var tunnel: [Bool] = []
         /// Metres a second.
         var speed: Double { shown.speed }
-        /// Another number whenever it was laid anew: with the same one all of it lies where it lay, and looks as it did.
-        var stamp = 0
     }
 
     enum Seen: Int { case no, near, yes }
-    /// The heights of ways near a metre of them.
-    typealias Decks = (RideWay, Double) -> RideHeights?
 
     let bodies: VehicleBodies
     /// The one the phone is in (`OwnVehicle`), and where that is shown next: where the phone says, not its times. It makes way for none: the others wait for it and step aside.
@@ -108,7 +103,7 @@ nonisolated final class VehicleLayout {
     var drawsBodies = true {
         didSet {
             guard drawsBodies != oldValue else { return }
-            if !drawsBodies { (pulls, laid) = ([:], [:]) }
+            if !drawsBodies { laid = [:] }
             let _: Answer? = ask(["place": Picture(
                 clock: clock,
                 zoom: drawsBodies ? Self.near : Self.badges,
@@ -205,7 +200,6 @@ nonisolated final class VehicleLayout {
         let _: Bool? = ask(["keep": keys])
         told = []
         lost.formIntersection(keys)
-        pulls = pulls.filter { keys.contains($0.key) }
         laid = laid.filter { keys.contains($0.key) }
         forget()
     }
@@ -288,54 +282,36 @@ nonisolated final class VehicleLayout {
 
     private struct Seat: Encodable { var id: String, metres = 0.0 }
     private struct Seated: Decodable {
-        var at: [Double], middle: [Double], toward: [Double], right: Double, pan: [[Double]]?, metres: Double
-        var ride: VehicleBodies.Ride?, under: Bool
+        var at: [Double]
     }
-    /// Whether one that is drawn as a mark is in a tunnel.
-    func isUnder(_ v: MapVehicle) -> Bool {
-        let m: Seated? = ask(["seat": Seat(id: v.id)])
-        return m?.under == true
-    }
-
     /// The middle of a vehicle as it is drawn: before the platform's or the track's end, or behind the one ahead, not where its times alone would have it. Of a mark that is where they have it.
     /// - Parameter ahead: the place in it that is so many metres further to the front
     func middle(of v: MapVehicle, ahead metres: Double = 0) -> CLLocationCoordinate2D? {
         guard let m: Seated = ask(["seat": Seat(id: v.id, metres: metres)]) else { return nil }
-        let at = VehicleBodies.coordinate(m.at)
-        guard let h = pulls[v.id], h.share > 0 else { return at }
-        struct Camera: Encodable {
-            var at: [Double], toward: [Double], right: Double, rope: [Double]?, share: Double, pan: [[Double]]?
-        }
-        let ride = m.ride?.resolve(bodies.paths, v.hop.mode), camera = Camera(
-            at: m.middle, toward: m.toward, right: m.right + h.pull(m.metres, on: ride, clock),
-            rope: h.rope(m.metres, on: ride).map { VehicleBodies.point($0.place) }, share: h.share, pan: m.pan
-        )
-        let pulled: [Double]? = Rules.ask(.vehicleMap, ["camera": camera])
-        return pulled.map(VehicleBodies.coordinate) ?? at
+        return VehicleBodies.coordinate(m.at)
     }
 
     // MARK: How they lie
 
     private struct Level: Encodable { var sea: Double? }
     private struct Picture: Encodable {
-        var clock: Double, zoom: Double, sights: [String: Int] = [:], decks: [String: [[Double]]] = [:]
+        var clock: Double, zoom: Double, sights: [String: Int] = [:]
         var levels: [[Level]]? = nil, check = false, slack = 0.0, focus: String? = nil, only: [String]? = nil
         var roads = false
     }
     private struct Probe: Decodable {
         var id: String, ride: VehicleBodies.Ride?, at: [Double], toward: [Double], metres: Double
     }
-    private struct Lie: Decodable { var rear: Double, along: [[Double]] }
+    private struct Lie: Decodable { var along: [[Double]] }
     private struct Row: Decodable {
-        private enum CodingKeys: String, CodingKey { case id, stamp, ride, lie, cars, seen, tunnel }
-        var id: String, mark: Mark, stamp: Int, ride: VehicleBodies.Ride?, lie: Lie?, cars: [[[Double]]]?, seen: [Int]?
+        private enum CodingKeys: String, CodingKey { case id, stamp, lie, cars, seen, tunnel }
+        var id: String, mark: Mark, stamp: Int, lie: Lie?, cars: [[[Double]]]?, seen: [Int]?
         /// nil: none of its parts is in one.
         var tunnel: [Bool]?
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             (id, stamp) = (try c.decode(String.self, forKey: .id), try c.decode(Int.self, forKey: .stamp))
             mark = try Mark(from: decoder)
-            ride = try c.decodeIfPresent(VehicleBodies.Ride.self, forKey: .ride)
             lie = try c.decodeIfPresent(Lie.self, forKey: .lie)
             cars = try c.decodeIfPresent([[[Double]]].self, forKey: .cars)
             seen = try c.decodeIfPresent([Int].self, forKey: .seen)
@@ -346,72 +322,21 @@ nonisolated final class VehicleLayout {
     /// Zooms on either side of the one from which they are drawn true to size.
     private static let badges = VehicleLook.minZoom, near = VehicleLook.bodyZoom
 
-    /// What the world pulls one by from the way it lies on: a bus onto the bridge it drives on, a cabin under its rope.
-    private struct Pull {
-        /// The heights of its ways, which know where it has to drive beside them to be on a bridge's deck, and how much of that it does, 0…1: none of it on the flat map.
-        var deck: Deck? = nil, share = 0.0
-        /// Metres to the right at a metre of the ways it lies on.
-        func pull(_ metres: Double, on ride: RideWay?, _ now: Double) -> Double {
-            guard share > 0, let deck, deck.heights.hasAside, let on = deck.ahead(of: ride) else { return 0 }
-            return deck.heights.aside(metres + on, now: now) * share
-        }
-        /// Of a cabin: how much of the way over to its rope it has gone, and that rope at a metre of the ways it lies on.
-        func rope(_ metres: Double, on ride: RideWay?) -> (place: CLLocationCoordinate2D, toward: SIMD2<Double>)? {
-            guard share > 0, let deck, let rope = deck.heights.rope, let on = deck.ahead(of: ride),
-                  case let r = rope.at(metres + on) else { return nil }
-            return (r.place, r.toward)
-        }
-        /// Whether it is pulled anywhere between two metres of the ways it lies on.
-        func isPulled(from a: Double, to b: Double, on ride: RideWay?) -> Bool {
-            guard share > 0, let deck, deck.heights.hasAside, let on = deck.ahead(of: ride) else { return false }
-            return deck.heights.hasAside(from: a + on, to: b + on)
-        }
-        /// Whether it is pulled as much at one time as at the other.
-        func pulls(like o: Pull, _ was: Double) -> Bool {
-            guard deck?.heights.hasAside == true || o.deck?.heights.hasAside == true || deck?.heights.rope != nil || o
-                .deck?.heights.rope != nil else { return true }
-            return share == o.share && deck?.heights.version == o.deck?.heights.version && was >= deck?.heights
-                .settles ?? -.infinity
-        }
-    }
-    /// The heights of the ways one lay on when they were asked for.
-    private struct Deck {
-        var heights: RideHeights, ride: RideWay
-        /// By how many metres its count is ahead of that of the ways one lies on now: it may have gone on to the next one since. nil: they have nothing to do with each other.
-        func ahead(of now: RideWay?) -> Double? {
-            guard let now else { return nil }
-            if now.now == ride.now { return 0 }
-            if now.behind == ride.now || ride.next == now.now { return ride.length }
-            return now.next == ride.now || ride.behind == now.now ? -now.length : nil
-        }
-    }
-    private var pulls: [String: Pull] = [:]
-    /// Whether a bus in view is going over to its deck or back, which a standing one does as well: frame by frame.
-    private(set) var isEasing = false
-    private var placedAt: Double?
-    /// Seconds in which a bus goes over to its deck when the map is tilted, and back when it is laid flat.
-    private static let pullS = 0.5
-
-    /// How each lies, and what it was laid by.
-    private struct Laid { var placed: Placed, row: Int, pull: Pull, at: Double }
-    private var laid: [String: Laid] = [:], stamps = 0
+    /// How each lies, and by which of the fleet's answers.
+    private var laid: [String: (placed: Placed, row: Int)] = [:]
 
     /// Where each of the vehicles lies now. `seen` gets a vehicle's place and how far it reaches from it (m).
     /// - Parameters:
     ///   - slack: one that has gone less than so many metres since it was laid lies as it did
     ///   - exact: the one for which that does not hold
-    ///   - decks: the heights of ways near a metre of them, for the buses, which are pulled onto the bridges the world draws; nil: there is no world
     func place(
         _ list: [MapVehicle],
         clock: Double,
         slack: Double = 0,
         exact: String? = nil,
-        decks: Decks? = nil,
         seen: (CLLocationCoordinate2D, Double) -> Seen
     ) -> [Placed] {
-        // (a map at rest is drawn four times a second: the first step is no longer than those that follow)
-        let dt = placedAt.map { min(1, max(0, clock - $0)) } ?? 0, ease = (isEasing ? dt : min(dt, 0.05)) / Self.pullS
-        (placedAt, self.clock, isEasing) = (clock, max(clock, self.clock), false)
+        self.clock = max(clock, self.clock)
         let of = Dictionary(list.map { ($0.id, $0) }) { a, _ in a }, spots: [String: [Double]] = ask("spots") ?? [:]
         var picture = Picture(
             clock: clock,
@@ -425,31 +350,17 @@ nonisolated final class VehicleLayout {
             let at = VehicleBodies.coordinate(s)
             picture.sights[id] = (of[id] == nil ? .no : seen(at, drawsBodies ? s[2] : 0)).rawValue
         }
-        for (id, h) in pulls where picture.sights[id] ?? 0 > 0 { picture.decks[id] = onDeck(id, h, clock) }
         var said: Answer? = ask(["place": picture])
         if let checks = said?.checks {
             picture.levels = checks.map { $0.map { p in level(p, of[p.id]) } }
             said = ask(["place": picture])
         }
         if said?.lay == true { waysWait?() }
-        let near = pulls.filter { picture.sights[$0.key] == Seen.near.rawValue }
-        var next: [String: Pull] = near.mapValues { was in
-            var p = was
-            if decks == nil { p.share = max(0, p.share - ease) }
-            return p
-        }
-        let out = (said?.rows ?? []).compactMap { row -> Placed? in
-            guard let v = of[row.id] else { return nil }
-            let pull = self.pull(v, row, decks, ease)
-            if let pull { next[v.id] = pull }
-            return lay(v, row, pull ?? Pull(), clock)
-        }
-        pulls = next
-        return out
+        return (said?.rows ?? []).compactMap { row in of[row.id].map { lay($0, row) } }
     }
 
     /// One of them where it has gone since, as far behind the one ahead and as far to the side as it was.
-    func again(_ p: Placed, decks: Decks? = nil) -> Placed {
+    func again(_ p: Placed) -> Placed {
         let id = p.vehicle.id
         let said: Answer? = ask(["place": Picture(
             clock: clock,
@@ -457,124 +368,27 @@ nonisolated final class VehicleLayout {
             sights: [id: Seen.yes.rawValue],
             only: [id]
         )])
-        guard let row = said?.rows?.first else { return p }
-        var pull = pulls[id] ?? Pull()
-        if decks != nil, pull.share > 0, let found = deck(p.vehicle, row, decks) { pull.deck = found; pulls[id] = pull }
-        return lay(p.vehicle, row, pull, clock)
+        return said?.rows?.first.map { lay(p.vehicle, $0) } ?? p
     }
 
-    // MARK: Its parts in space
-
-    /// What the world knows of one that it draws: how high the land or the way is under its parts, and where they lie if they were pulled from their way.
-    struct Standing: Encodable {
-        var id: String, at: [Double]? = nil, cars: [[[Double]]]?, seas: [[Double?]], roped = false, marked = false,
-            up: Bool? = nil
-    }
-    /// One part, or what stands for all of them: metres round the asked place, to the east, to the north and above the sea (engine/rust/crates/coach).
-    struct Coach: Decodable {
-        var part: Int, rear: SIMD3<Float>, front: SIMD3<Float>, width: Float, height: Float
-        /// As in `Traffic.Coach`.
-        var flags: UInt32
-        /// Its number in the roster; -1: a plain shape.
-        var car: Int
-        var link: Float, joint: Traffic.Joint?, doors: [Float]?
-    }
-    struct Stood: Decodable {
-        var coaches: [Coach]
-        /// From the roof of a plain cabin to its rope.
-        var bar: Traffic.Joint?
-        /// Metres above the sea of each part's rear and front, also of those that are not seen, as far as that is known.
-        var seas: [[Double?]]
-    }
-    /// How the parts of some stand, one answer for each.
-    /// - Parameters:
-    ///   - zero: what they are measured from; nil: only their heights are wanted, for the flat map
-    ///   - scale: points a metre
-    func coaches(_ rows: [Standing], round zero: CLLocationCoordinate2D?, zoom: Double, scale: Double) -> [Stood?] {
-        struct Stage: Encodable { var zero: [Double]?, zoom: Double, scale: Double, rows: [Standing] }
-        guard !rows.isEmpty else { return [] }
-        return ask(["coaches": Stage(zero: zero.map(VehicleBodies.point), zoom: zoom, scale: scale, rows: rows)])
-            ?? rows.map { _ in nil }
-    }
-
-    private func deck(_ v: MapVehicle, _ row: Row, _ decks: Decks?) -> Deck? {
-        guard let decks, let ride = row.ride?.resolve(bodies.paths, v.hop.mode), let rear = row.lie?.along.first?[0],
-              let front = row.lie?.along.last?[1] else { return nil }
-        return decks(ride, (rear + front) / 2).map { Deck(heights: $0, ride: ride) }
-    }
-    /// How far a bus or a cabin has come over to what holds it.
-    private func pull(_ v: MapVehicle, _ row: Row, _ decks: Decks?, _ ease: Double) -> Pull? {
-        guard v.make.road || v.make.hangs else { return nil }
-        // (one that has just come into view is there at once)
-        let was = pulls[v.id], had = was?.share ?? (decks == nil ? 0 : 1), found = deck(v, row, decks)
-        let share = had + min(max((found == nil ? 0 : 1) - had, -ease), ease)
-        // (until those of the ways it has gone on to are known, the ones it had hold)
-        let now = Pull(deck: share > 0 ? found ?? was?.deck : nil, share: share)
-        if share < 1, let rear = row.lie?.along.first?[0], let front = row.lie?.along.last?[1],
-           case let ride = row.ride?.resolve(bodies.paths, v.hop.mode),
-           now.isPulled(from: rear, to: front, on: ride) || now.rope(rear, on: ride) != nil { isEasing = true }
-        return now
-    }
-
-    /// Its parts as they lie, pulled over to what holds them, and which of them are in a tunnel.
-    private func lay(_ v: MapVehicle, _ row: Row, _ pull: Pull, _ now: Double) -> Placed {
-        if var l = laid[v.id], l.row == row.stamp, l.placed.vehicle.looks(like: v),
-           pull.pulls(
-               like: l.pull,
-               l.at
-           )
-        {
+    /// Its parts as they lie, and which of them are in a tunnel.
+    private func lay(_ v: MapVehicle, _ row: Row) -> Placed {
+        if var l = laid[v.id], l.row == row.stamp, l.placed.vehicle.looks(like: v) {
             (l.placed.vehicle, l.placed.shown) = (v, row.mark)
             laid[v.id] = l
             return l.placed
         }
-        stamps += 1
-        var p = Placed(vehicle: v, shown: row.mark, middle: row.mark.coordinate, stamp: stamps)
+        var p = Placed(vehicle: v, shown: row.mark, middle: row.mark.coordinate)
         if let cars = row.cars, let lie = row.lie, let seen = row.seen {
-            (p.ride, p.along) = (row.ride?.resolve(bodies.paths, v.hop.mode), lie.along.map { ($0[0], $0[1]) })
+            p.along = lie.along.map { ($0[0], $0[1]) }
             (p.cars, p.seen) = (cars.map(Self.part), seen[0] ..< seen[1])
-            let pulled = pull.isPulled(from: lie.rear, to: lie.rear + v.make.length, on: p.ride)
-            if pulled || v.make.hangs {
-                let query = Adjust(
-                    cars: cars,
-                    pull: pulled ? p.along
-                        .map { [pull.pull($0.0, on: p.ride, now), pull.pull($0.1, on: p.ride, now)] } : nil,
-                    rope: v.make.hangs ? p.along.indices.map { i in
-                        pull.rope((p.along[i].0 + p.along[i].1) / 2, on: p.ride).map { r in
-                            Cable(at: VehicleBodies.point(r.place), direction: [r.toward.x, r.toward.y],
-                                  len: v.make.parts[i], share: pull.share)
-                        }
-                    } : nil
-                )
-                if let result: Adjusted = Rules.ask(.vehicleMap, ["adjust": query]) {
-                    (p.cars, p.middle) = (result.cars.map(Self.part), VehicleBodies.coordinate(result.centre))
-                }
-            }
             p.tunnel = row.tunnel ?? [Bool](repeating: false, count: cars.count)
         }
-        laid[v.id] = Laid(placed: p, row: row.stamp, pull: pull, at: now)
+        laid[v.id] = (p, row.stamp)
         return p
     }
     private static func part(_ p: [[Double]]) -> (CLLocationCoordinate2D, CLLocationCoordinate2D) {
         (VehicleBodies.coordinate(p[0]), VehicleBodies.coordinate(p[1]))
-    }
-
-    private struct Adjust: Encodable { var cars: [[[Double]]], pull: [[Double]]?, rope: [Cable?]? }
-    private struct Cable: Encodable { var at: [Double], direction: [Double], len: Double, share: Double }
-    private struct Adjusted: Decodable { var cars: [[[Double]]], centre: [Double] }
-
-    /// The line a bus drives, with a point every 5 m where it is pulled onto a deck: there the others make way for it.
-    private func onDeck(_ id: String, _ h: Pull, _ now: Double) -> [[Double]]? {
-        struct Stretch: Encodable { var id: String, look = true }
-        struct Samples: Encodable { var points: [[Double]], pull: [Double]? = nil }
-        guard h.share > 0, h.deck?.heights.hasAside == true, let mode = h.deck?.ride.mode,
-              let lie: VehicleBodies.Body = ask(["body": Stretch(id: id)]) else { return nil }
-        let ride = lie.ride?.resolve(bodies.paths, mode)
-        var samples = Samples(points: lie.points)
-        guard let metres: [Double] = Rules.ask(.vehicleMap, ["deck": samples]), let last = metres.last,
-              h.isPulled(from: lie.rear, to: lie.rear + last, on: ride) else { return lie.points }
-        samples.pull = metres.map { h.pull(lie.rear + $0, on: ride, now) }
-        return Rules.ask(.vehicleMap, ["deck": samples]) ?? lie.points
     }
 
     /// Of two that are at one place on the map: how high each is.
@@ -590,32 +404,22 @@ nonisolated enum VehicleLook {
     /// From here on they are drawn true to size; before, as a badge.
     static let bodyZoom = 15.0
 
-    /// How much of one is there where the world draws it, in quarters, which are the smoothest to draw, and what it says of that (`Traffic.Coach.flags`). Pale is what is hidden: in the
-    /// open one without live data is as solid as any other. Only those that step back from the one that is followed are fainter, and those of which nothing is heard any more, before they go.
-    static func inWorld(_ v: MapVehicle, isAside: Bool, isStale: Bool) -> (share: Double, flags: UInt32) {
-        isAside ? (0.25, Traffic.Coach.aside) : isStale ? (0.5, Traffic.Coach.faded) : (1, 0)
-    }
-
     /// Whether they are drawn again `since` seconds after the last time: when the fastest moves less than a point, a few
     /// times a second are enough, and else whenever it has gone half a point.
     /// - Parameters:
     ///   - pointsPerSecond: how fast the fastest goes on the screen
-    ///   - least: seconds between two times at least: where the world draws them, each time is a frame of all of it
-    static func due(since: Double, pointsPerSecond p: Double, tilted: Bool, free: Bool, least: Double = 0) -> Bool {
+    static func due(since: Double, pointsPerSecond p: Double, tilted: Bool, free: Bool) -> Bool {
         struct Repaint: Encodable {
-            var since: Double, speed: Double, tilted: Bool, free: Bool, least: Double
+            var since: Double, speed: Double, tilted: Bool, free: Bool
+            /// (the speed is that on the tilted map already)
+            var least = 0.0
         }
-        let request = Repaint(since: since, speed: p, tilted: tilted, free: free, least: least)
+        let request = Repaint(since: since, speed: p, tilted: tilted, free: free)
         return Rules.ask(.vehicleMap, ["repaint": request]) ?? true
     }
 
     /// Points round the screen that count as the picture.
     static let edge = 60.0
-
-    /// How many of `n` are looked at `since` seconds after the last ones, so that all have had their turn within a second, however seldom it is drawn.
-    static func looks(of n: Int, since: Double) -> Int {
-        max(6, Int((Double(n) * min(1, max(0, since))).rounded(.up)))
-    }
 
     /// Points that one moves on the resting map before it is laid out again.
     static let step = 0.25

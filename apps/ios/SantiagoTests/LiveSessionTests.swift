@@ -497,11 +497,25 @@ final class LiveSessionTests: XCTestCase {
         app.map.remove(layer)
     }
 
+    /// Land that goes down along the walk.
+    private final class Land: MapLand {
+        var asks = 0, isKnown = false
+        private var plan: WalkCues.HillSamples?
+        func look(at plan: WalkCues.HillSamples?) {
+            self.plan = plan
+            if plan != nil { asks += 1 }
+        }
+        var ground: WalkCues.HillGround? {
+            guard isKnown, let plan else { return nil }
+            return .init(heights: plan.points.indices.map { [600, 599, 597, 596][$0 % 4] }, streets: [])
+        }
+    }
+
     /// "Walk downhill" at the start of a walk comes as soon as the land there is known, and is looked up once.
     func testTheFirstStepsDownhill() async throws {
         try RulesDoor.open()
-        let world = MapHostTests.World("world")
-        app.map.hostView().world = world
+        let land = Land()
+        app.map.debugLand = land
         list("a", in: 10, walk: 600)
         func stand() {
             app.location.onFix?(CLLocation(
@@ -515,15 +529,15 @@ final class LiveSessionTests: XCTestCase {
         tracking.start(journeyID: "a")
         stand()
         await until("they are at its start") {
-            stand(); return tracking.guidance?.action == .walk && tracking.guidance?.kind == .gps && world.hillAsks > 0
+            stand(); return tracking.guidance?.action == .walk && tracking.guidance?.kind == .gps && land.asks > 0
         }
         XCTAssertNil(tracking.guidance?.hill, "the land is not known yet")
         XCTAssertTrue(tracking.guidance?.headline.hasPrefix("Walk to") == true)
-        (world.hill, world.knowsHill) = (.down, true)
+        land.isKnown = true
         await until("it is said") { stand(); return tracking.guidance?.headline == "Walk downhill" }
-        let asks = world.hillAsks
+        let asks = land.asks
         for _ in 0 ..< 5 { stand(); await turns() }
-        XCTAssertEqual(world.hillAsks, asks, "once for each walk")
+        XCTAssertEqual(land.asks, asks, "once for each walk")
         XCTAssertEqual(tracking.guidance?.hill, .down)
     }
 
@@ -818,7 +832,7 @@ final class LiveSessionTests: XCTestCase {
                 height: 874
             ))
         host.view.frame = screen.bounds
-        if in3D { host.world = MapHostTests.World("world") }
+        if in3D { app.map.in3D = true }
         app.map.setCamera(center: Town.at(-200, 0), zoom: 15, duration: 0)
         app.map.add(layer)
         screen.addSubview(host.view)

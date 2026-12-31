@@ -1,7 +1,7 @@
 import CoreLocation
 import UIKit
 
-/// A station's level on the flat map: its plan, as the signs at the station have it. (Tilted, the world draws the level itself: `LevelPart`.)
+/// A station's level on the map: its plan, as the signs at the station have it.
 enum LevelPlan {
     private static func ink(_ light: UInt32,
                             _ dark: UInt32) -> UIColor
@@ -36,8 +36,7 @@ enum LevelPlan {
                 fill: fill,
                 cap: .butt,
                 band: .areas,
-                order: 10 + order,
-                aboveLabels: true
+                order: 10 + order
             ))
         }
         for (k, r) in p.ground

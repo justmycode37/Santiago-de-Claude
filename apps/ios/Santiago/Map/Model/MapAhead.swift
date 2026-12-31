@@ -1,61 +1,74 @@
 import Foundation
 
-/// Loads what of the map is wanted before anybody looks at it: round where they are, and along the journey they follow. What that is, when it is worth it,
-/// when it is tried again and what is given up is decided in Rust (`Ahead` and `Step` in engine/rust/crates/rules/src/map_files.rs). Here it waits, loads and
-/// cancels as it is told.
-final class MapAhead {
-    private let files: MapFiles, isDear: @Sendable () -> Bool, wait: @Sendable (_ seconds: Double) async -> Void
-    /// Rust's own, from one question to the next.
-    private var ahead: MapFilesWire.Ahead?
-    private var wanted: [MapFiles.Shelf: [MapFilesWire.Wanted]] = [:]
-    private var work: [MapFiles.Shelf: Task<Void, Never>] = [:]
+/// Whether a map in 3D is made while another page is on show, so that it is there when the map is opened. Kept on the iPhone.
+///
+/// It costs some seconds of work at a start. Who never opens the map is not to pay for that, and a phone that ended the app over it does not try again at once.
+nonisolated struct MapAhead: Codable, Equatable, Sendable {
+    /// So many starts in a row without a look at the map, and it waits for the next look.
+    static let unused = 5
+    /// So many times in a row the app went over it, and this build does not try any more.
+    static let most = 2
 
-    /// - Parameter isDear: data is saved, or there is no network
-    init(files: MapFiles, isDear: @escaping @Sendable () -> Bool,
-         wait: @escaping @Sendable (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) })
-    {
-        (self.files, self.isDear, self.wait) = (files, isDear, wait)
+    /// The app's version and build that wrote it.
+    private(set) var build = ""
+    /// Starts since the map was last looked at.
+    private(set) var starts = 0
+    /// It is being made behind another page. Still set at the next start: the app went meanwhile.
+    private(set) var isMaking = false
+    /// How many times in a row that was so, with none between that came to its end.
+    private(set) var falls = 0
+    /// The map was looked at in the start before this one.
+    private(set) var wasUsed = false
+    private var hasFallen = false
+
+    /// Once in each start that somebody sees. (An update ends the app, too: a mark of another build says nothing.)
+    mutating func start(build now: String) {
+        if build != now { falls = 0 }
+        hasFallen = isMaking && build == now
+        if hasFallen { falls += 1 }
+        wasUsed = starts == 0 && !build.isEmpty
+        (build, isMaking) = (now, false)
+        starts += 1
     }
 
-    func place(_ at: MapFilesWire.Point, speed: Double?, now: Double = ProcessInfo.processInfo.systemUptime) {
-        take(MapFilesWire.place(.init(ahead: ahead, at: at, now: now, speed: speed)))
+    /// - Parameter isSparing: Low Power Mode is on, or the phone is hot
+    func may(isSparing: Bool) -> Bool {
+        !isSparing && !hasFallen && falls < Self.most && starts <= Self.unused
     }
 
-    /// The ways of the journey they follow, when they are others; none: they follow none.
-    func journey(rides: [[MapFilesWire.Point]] = [], stops: [MapFilesWire.Point] = [],
-                 walks: [[MapFilesWire.Point]] = [])
-    {
-        take(MapFilesWire.journey(.init(ahead: ahead, rides: rides, stops: stops, walks: walks)))
+    /// - Returns: whether anything is new
+    mutating func making(_ now: Bool) -> Bool {
+        defer { isMaking = now }
+        return now != isMaking
     }
 
-    /// There is a network that may be used.
-    func online() {
-        take(MapFilesWire.online(.init(ahead: ahead)))
+    /// It came to its end, and the app is still there. (A start that leaves it says nothing about it, nor does what somebody then has made by opening the map.)
+    /// - Returns: whether anything is new
+    mutating func made() -> Bool {
+        guard isMaking, !hasFallen, falls < Self.most else { return false }
+        defer { falls = 0 }
+        return falls != 0
     }
 
-    /// The app may not know where they are any more: what tells of it goes, and what is still on its way does not come.
-    func forgetPlace() {
-        take(MapFilesWire.forget(.init(ahead: ahead)))
-        files.forget()
+    /// Somebody looks at the map.
+    /// - Returns: whether anything is new
+    mutating func looked() -> Bool {
+        let new = starts != 0 || isMaking
+        (starts, isMaking) = (0, false)
+        return new
     }
+}
 
-    private func take(_ step: MapFilesWire.Step?) {
-        guard let step else { return }
-        ahead = step.ahead
-        for shelf in step.cancel { work.removeValue(forKey: shelf)?.cancel() }
-        for start in step.start {
-            let shelf = start.shelf
-            if let files = start.files { wanted[shelf] = files }
-            guard let wanted = wanted[shelf] else { continue }
-            work[shelf]?.cancel()
-            let isDear = isDear
-            work[shelf] = Task { [weak self, files, wait] in
-                await wait(start.afterS)
-                guard !Task.isCancelled else { return }
-                let outcome = await files.keep(wanted, on: shelf, isDear: isDear)
-                guard !Task.isCancelled, let self else { return }
-                take(MapFilesWire.ended(.init(ahead: ahead, outcome: outcome, shelf: shelf, turn: start.turn)))
-            }
-        }
+extension MapAhead {
+    private static let key = "santiago.world.ahead"
+    static func last(in defaults: UserDefaults) -> MapAhead {
+        defaults.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode(
+                MapAhead.self,
+                from: $0
+            ) } ?? MapAhead()
+    }
+    func keep(in defaults: UserDefaults) {
+        if let d = try? JSONEncoder().encode(self) { defaults.set(d, forKey: Self.key) }
     }
 }

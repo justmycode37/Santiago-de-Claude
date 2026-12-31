@@ -1,7 +1,6 @@
 // LOGIC_TEST
 import CoreLocation
 import Foundation
-import simd
 import Synchronization
 import Testing
 @testable import Santiago
@@ -12,9 +11,23 @@ struct LevelWordsTests {
         try RulesDoor.open()
     }
 
+    nonisolated static func model(_ key: String) throws -> (Station3D.Model, Station3D.Solid) {
+        var model = try StationScriptPayload.decode(
+            Station3D.Model.self,
+            from: RepoFiles.data("data/stations3d/\(key).js")
+        )
+        let solid = try StationScriptPayload.decode(
+            Station3D.Solid.self,
+            from: RepoFiles.data("data/stations3d/\(key).solid.js")
+        )
+        // (as the loader gives it)
+        model.solid = solid
+        return (model, solid)
+    }
+
     /// (made once each: several tests look at the same station, at the same time)
     nonisolated private static let made = Mutex<[String: Task<LevelScene?, any Error>]>([:])
-    /// - Parameter cell: coarser than the app's grid of a metre (`LevelMesh.cell`): on that a big station takes a minute in a debug build
+    /// - Parameter cell: coarser than the app's grid of a metre (`LevelFloor.cell`): on that a big station takes a minute in a debug build
     nonisolated static func scene(_ key: String, cell: Double = 2) async throws -> LevelScene {
         let t = made.withLock { m in
             if let t = m["\(key) \(cell)"] { return t }
@@ -23,8 +36,8 @@ struct LevelWordsTests {
                 let (m, s) = if let uic = StationLayout.uic(ofKey: key) { try StationLayout.decode(
                     RepoFiles.data("data/stations3d/\(StationLayout.pack(ofUic: uic))"),
                     uic: uic
-                ) } else { try LevelTests.model(key) }
-                return LevelScene(m, s, stations: LevelTests.stations, cell: cell, land: { _ in 400 })
+                ) } else { try model(key) }
+                return LevelScene(m, s, cell: cell)
             }
             m["\(key) \(cell)"] = t
             return t
@@ -112,31 +125,10 @@ struct LevelWordsTests {
         #expect(Self.words(s, -2, .platform) == ["1", "2", "3", "4"])
         // (its plan has no ways: an island is one floor)
         #expect(Self.words(s, -2, .island) == ["1/2", "3/4"])
-        // its trains stand under its platforms
-        let two = try #require(s.signs.first { $0.text == "2" })
-        let train = try #require(s.look(
-            LevelStationTests.car(s.frame.metres(two.place), sea: 412),
-            floor: s.floor(of: -2)
-        ))
-        #expect(train.on == 1 && abs(train.parts[0].rear - 411.9) < 0.6)
     }
 
     /// Of other plans nobody knows the heights: no levels, rather than wrong ones.
     @Test nonisolated func aPlanWithoutHeightsHasNoLevels() {
         #expect(StationLevels.key(uic: "8503001") != "rail-8503001" && StationLevels.key(uic: nil) == nil)
-    }
-}
-
-nonisolated extension LevelScene {
-    /// Which of its levels a level of the model belongs to: the nearest.
-    func floor(of level: Double) -> Int {
-        levels.indices.min { (abs(levels[$0].id - level), $0) < (abs(levels[$1].id - level), $1) } ?? 0
-    }
-    /// What is seen of a vehicle on one of its levels, from high above.
-    func look(_ train: [Traffic.Coach], floor: Int) -> LevelSight.Seen? {
-        LevelSight(scene: self, floor: floor, eye: (frame.place(.zero), sea + 5000)).look(at: train, round: frame)
-    }
-    func look(_ car: Traffic.Coach, floor: Int) -> LevelSight.Seen? {
-        look([car], floor: floor)
     }
 }

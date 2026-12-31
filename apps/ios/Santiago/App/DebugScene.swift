@@ -45,7 +45,6 @@
             .merging(SearchScenes.all) { a, _ in a }
             .merging(NowScenes.all) { a, _ in a }
             .merging(ARScenes.all) { a, _ in a }
-            .merging(WorldScenes.all) { a, _ in a }
             .merging(OutdoorScenes.all) { a, _ in a }
             .merging(OutsideScenes.all) { a, _ in a }
             .merging(StationScenes.all) { a, _ in a }

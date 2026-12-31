@@ -124,9 +124,12 @@
         /// Nobody sees it for long: it gives back all of the map, and begins again with what it was told when it is seen again.
         func letGo() {
             isShown = false
+            givenBack += 1
             _ = kante_map_show_on(map, nil)
             kante_map_trim(map)
         }
+        /// How many times it did.
+        private(set) var givenBack = 0
         private var isBehind: Bool { UIApplication.shared.applicationState == .background }
 
         // MARK: The layer
@@ -158,7 +161,10 @@
             link = nil
             guard window != nil else { return }
             // (weak: a link keeps its target)
-            let l = CADisplayLink(target: Beat { [weak self] in self?.step(to: $0) }, selector: #selector(Beat.fire))
+            let l = CADisplayLink(target: Beat { [weak self] time, lasts in
+                self?.beat = lasts
+                self?.step(to: time)
+            }, selector: #selector(Beat.fire))
             l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
             l.add(to: .main, forMode: .common)
             link = l
@@ -166,12 +172,12 @@
         }
 
         private final class Beat: NSObject {
-            private let does: (Double) -> Void
-            init(_ does: @escaping (Double) -> Void) {
+            private let does: (_ time: Double, _ lasts: Double) -> Void
+            init(_ does: @escaping (_ time: Double, _ lasts: Double) -> Void) {
                 self.does = does
             }
             @objc func fire(_ link: CADisplayLink) {
-                does(link.targetTimestamp)
+                does(link.targetTimestamp, link.targetTimestamp - link.timestamp)
             }
         }
 
@@ -186,13 +192,16 @@
         /// It draws, and what is sent somewhere is seen on its way.
         var isRunning: Bool { window != nil && !isHidden }
 
+        /// Seconds from one frame of the screen to the next, as it goes now.
+        private(set) var beat = 1 / 60.0
+
         private func wake() {
             if !isHidden { link?.isPaused = false }
         }
 
         private func step(to time: Double) {
             guard !isBehind else { link?.isPaused = true; return }
-            let again = kante_map_frame(map, time)
+            let again = MapCost.time("engine") { kante_map_frame(map, time) }
             link?.isPaused = !again
             fetch()
             var x = 0.0, y = 0.0
@@ -254,13 +263,11 @@
             loads[id] = Task { [weak self] in
                 var file: Data?, hasFailed = false
                 do {
-                    let (data, answer) = try await MapFiles.shared.file(url)
-                    // (a file of the app's own has no status: it is there, or reading it throws)
-                    let status = url.isFileURL ? 200 : answer
+                    let (data, status) = try await MapFiles.shared.file(url)
                     if (200 ..< 300).contains(status), status != 204 { file = data }
                     hasFailed = status >= 500 || status == 429
                 } catch {
-                    hasFailed = !url.isFileURL
+                    hasFailed = true
                 }
                 guard !Task.isCancelled else { return }
                 if let tile { self?.onPicture(tile, file != nil) }

@@ -77,30 +77,8 @@ final class MapLevels {
     /// What stands on the land there is not to be seen: one looks at a level under or over it.
     func covers(_ c: CLLocationCoordinate2D) -> Bool {
         guard let scene, let floor else { return false }
-        return scene.mesh.floors[floor].field.contains(scene.frame.metres(c))
+        return scene.floors[floor].field.contains(scene.frame.metres(c))
     }
-    /// The same for what stands beside it, but before it as the eye has it.
-    func hides(_ c: CLLocationCoordinate2D, land: Double?,
-               eye: (place: CLLocationCoordinate2D, height: Double)?) -> Bool
-    {
-        land.map { sight(from: eye)?.hides([(c, $0)])[0] ?? false } ?? covers(c)
-    }
-    /// What of the vehicles is seen; nil: all of them.
-    func sight(from eye: (place: CLLocationCoordinate2D, height: Double)?) -> LevelSight? {
-        scene.flatMap { s in
-            floor.map { LevelSight(
-                scene: s,
-                floor: $0,
-                eye: eye
-            ) }
-        }
-    }
-    /// How high the traveller stands in the station, metres above the sea; nil: on the land.
-    func height(at c: CLLocationCoordinate2D) -> Double? {
-        guard let scene, let here, level != nil, covers(c) else { return nil }
-        return scene.height(ofLevel: here) + 0.2
-    }
-
     private func tell(always: Bool = false) {
         let was = level, new = scene == nil ? nil : guide.level
         if new != was { level = new }

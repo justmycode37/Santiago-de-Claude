@@ -1,11 +1,5 @@
-import MapLibre
-
-/// Picture tiles of a web map as a `MapShape` (`.tiles(…)`). MapLibre keeps those seen on the phone (`kept`; the map itself: `MapFiles`), and
-/// enlarges the service's last ones nearer than its deepest zoom.
+/// Picture tiles of a web map as a `MapShape` (`.tiles(…)`). The engine enlarges the service's last ones nearer than its deepest zoom.
 nonisolated struct MapTiles: Hashable, Sendable {
-    /// Bytes at most, of all of them.
-    static let kept: UInt = 50_000_000
-
     /// The address with `{z}`, `{x}` and `{y}`.
     var template: String
     /// The last zoom the service has pictures for.

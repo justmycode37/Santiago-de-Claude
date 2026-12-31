@@ -2,11 +2,11 @@ import CoreLocation
 import UIKit
 
 /// Brings the levels of the station the map is near (docs/world-levels.md): fetches its model, makes it ready away from the main thread, says which level the traveller is on, and draws what there is
-/// to read on the level that is shown. The level itself is the world's to draw (`LevelPart`); on the flat map it is a plan.
+/// to read on the level that is shown, and its plan.
 final class LevelsMapLayer: MapLayer {
     /// Where a station's levels come from. (The tests have their own.)
     struct Source {
-        var scene: @Sendable (_ key: String, _ heights: WorldHeights?) async -> LevelScene? = LevelsMapLayer.make
+        var scene: @Sendable (_ key: String) async -> LevelScene? = LevelsMapLayer.make
         var model: @Sendable (_ key: String) async throws -> Station3D
             .Model = { try await Station3DLoader.shared.model($0) }
     }
@@ -85,13 +85,7 @@ final class LevelsMapLayer: MapLayer {
     func cameraMoved(_ camera: MapCameraFrame) {
         let now = LevelGuide.Near(zoom: camera.zoom, standing: levels.station == nil ? nil : 0).answer
         if now.asks != (wanted != nil) || levels.station != nil && !now.stays { look() }
-        if levels.level != nil, (camera.pitch <= WorldFrame.flat) != isPlan, let surface { draw(on: surface) }
     }
-    /// (how high it stands may not have been known before)
-    func heightsChanged() {
-        if levels.scene == nil, wanted != nil { look() }
-    }
-
     private func look() {
         guard let surface, let places else { return }
         let c = surface.camera, found = places.key(at: c.center),
@@ -112,8 +106,8 @@ final class LevelsMapLayer: MapLayer {
               missed[key].map({ CACurrentMediaTime() - $0 > Self.again }) ?? true else { return }
         // (one that was on its way is no longer looked at)
         coming?.task.cancel()
-        coming = (key, Task { [weak self, make = source.scene, heights = surface.host.world?.heights] in
-            let s = await make(key, heights)
+        coming = (key, Task { [weak self, make = source.scene] in
+            let s = await make(key)
             guard let self, !Task.isCancelled else { return }
             coming = nil
             if let s { made = [s] + made.prefix(1) } else { missed[key] = CACurrentMediaTime() }
@@ -128,9 +122,9 @@ final class LevelsMapLayer: MapLayer {
     }
 
     /// The model from the phone or the web app, and all that is drawn of it.
-    @concurrent nonisolated static func make(_ key: String, _ heights: WorldHeights?) async -> LevelScene? {
+    @concurrent nonisolated static func make(_ key: String) async -> LevelScene? {
         guard let (m, s) = try? await Station3DLoader.shared.station(key), !Task.isCancelled else { return nil }
-        return LevelScene(m, s, stations: .bundled(), land: { heights?($0) })
+        return LevelScene(m, s)
     }
 
     private func come(_ s: LevelScene) {
@@ -203,7 +197,6 @@ final class LevelsMapLayer: MapLayer {
 
     private func show() {
         guard let surface else { return }
-        surface.host.world?.look(into: levels.scene, floor: levels.floor)
         surface.host.levelChanged()
         draw(on: surface)
         if let s = levels.station, let f = s.floor(levels.level), !levels.isByHand, f.id != spoken {
@@ -228,7 +221,7 @@ final class LevelsMapLayer: MapLayer {
         guard key != covered else { return }
         covered = key
         var out = Cover(at: [], side: 24)
-        if let scene, let floor { out.at = scene.mesh.floors[floor].cover.map { scene.frame.place($0).pair } }
+        if let scene, let floor { out.at = scene.floors[floor].cover.map { scene.frame.place($0).pair } }
         surface.engine.transit("cover", out)
     }
 
@@ -236,7 +229,6 @@ final class LevelsMapLayer: MapLayer {
         cover(on: surface)
         guard let s = levels.scene,
               let floor = levels.floor else { surface.setMarkers([]); surface.setShapes([]); return }
-        let f = s.mesh.floors[floor], up = s.sea + f.z
         // (a board that says "41/42" says 41 and 42)
         let said = boards.union(boards.flatMap { $0.split(separator: "/").map(String.init) })
         var out: [MapMarker] = []
@@ -245,7 +237,7 @@ final class LevelsMapLayer: MapLayer {
             .floor == floor && !((sign.kind == .platform || sign.kind == .island) && said.contains(sign.text))
         {
             var m = MapMarker(id: "level\(n)", coordinate: sign.place, icon: .nothing)
-            m.height = up + 0.3
+            m.isOnLevel = true
             m.band = .places
             m.zooms = sign.zooms
             func says(
@@ -281,12 +273,9 @@ final class LevelsMapLayer: MapLayer {
             out.append(m)
         }
         surface.setMarkers(out)
-        // (tilted, the world draws the level itself)
-        isPlan = surface.camera.pitch <= WorldFrame.flat || surface.host.world == nil
-        surface.setShapes(isPlan ? LevelPlan.shapes(s, floor: floor) : [])
+        surface.setShapes(LevelPlan.shapes(s, floor: floor))
     }
 
-    private var isPlan = false
     /// The journey's boards here: what they say is not said again.
     private var boards: Set<String> = []
 

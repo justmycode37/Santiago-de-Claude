@@ -125,6 +125,7 @@ final class MapHost: NSObject {
     }
 
     private func configure() {
+        watch.tooMuch = { [weak self] in self?.model.giveUp3D() }
         model.keeper.tidy()
         view.engine.tilt(model.in3D)
         view.engine.turns(model.turns)
@@ -145,8 +146,9 @@ final class MapHost: NSObject {
             isReleased = false
             if followed != .none { follow(duration: 0.3, starting: false) }
         }
-        watch.frame(CACurrentMediaTime(), isMoving: now.isMoving, is3D: now.view.pitch > 0)
         guard let state = MapState(rawValue: Int(now.state)), [.draws, .whole, .heldUp].contains(state) else { return }
+        watch.frame(CACurrentMediaTime(), isMoving: now.isMoving, is3D: now.view.pitch > 0, isWhole: state != .draws,
+                    due: view.engine.beat)
         // (the land comes, and is drawn higher or lower, under a camera that stands still)
         if frame.pitch > 0, !isMoving { placeMarkers() }
         if !model.hasDrawn { model.hasDrawn = true }
@@ -155,8 +157,8 @@ final class MapHost: NSObject {
         (isDrawn, isWhole) = (true, true)
         view.lift()
     }
-    /// All of the ground, the names and what stands on it was there in the engine's last frame.
-    private var isWhole = false
+    /// All of the ground, the names and what stands on it was there in the engine's last frame. (The tests, which have no window, say so themselves.)
+    var isWhole = false
     /// Keeps the diary of the map in 3D.
     let watch = MapWatch()
     private var isReleased = false
@@ -574,7 +576,7 @@ final class MapHost: NSObject {
 
     /// (what moves with a vehicle needs no more frames than the vehicle has)
     private func pace() {
-        let most: Float = along != nil && dolly?.isBeside ?? true ? 60 : 120
+        let most: Float = along != nil && dolly?.isThere ?? true ? 60 : 120
         if driver?.preferredFrameRateRange.maximum != most { driver?.preferredFrameRateRange = CAFrameRateRange(
             minimum: most / 2,
             maximum: most,

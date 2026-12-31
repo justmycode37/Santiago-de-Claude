@@ -93,7 +93,7 @@
                 fleet(app, 60)
                 go(app, at, or: zurich, zoom: 17)
             },
-            // one of each formation side by side: map-types:47.3785,8.5385,17.5,0,0,dpz,rabe511-6 (tilted: with `-santiago.world NO`)
+            // one of each formation side by side: map-types:47.3785,8.5385,17.5,0,0,dpz,rabe511-6
             "map-types": { app, at in
                 app.settings.settings.liveVehicles = false
                 app.detent = .peek

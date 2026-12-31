@@ -541,14 +541,6 @@ nonisolated struct TrackNetTests {
             from: Self.at(160, 1)
         )
         #expect(abs(atan2(front.y - 3, front.x - 30) - atan2(3, 30)) < 0.02, "\(front)")
-        // Its heights are asked by that track as well, which climbs there.
-        let ride = try #require(VehicleBodies().middle(v, share: 0, length: 300, before: nil)?.ride),
-            on = try #require(ride.next.flatMap { RideTrack(
-                $0,
-                .rail,
-                tracks
-            ) })
-        #expect(abs(try #require(on.sea.last) - 503) < 0.3)
     }
 
     /// Some boarding points lie at the buffers, not in the middle of the platform: a train comes to stand before them, with all of it on its track, and leaves from there.

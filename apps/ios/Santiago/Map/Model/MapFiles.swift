@@ -4,7 +4,7 @@ import Foundation
 /// not know the position any more, is decided in Rust (engine/rust/crates/rules/src/map_files.rs). Here are the folders and the door to the network.
 ///
 /// All that loads files of the map does it through `file`: what is there is not loaded again, and what two ask for at once is loaded once. A shelf is a
-/// folder, a file has the date it was loaded, and an empty one says that there is no such tile.
+/// folder, a file has the date it was loaded, and an empty one says that there is no such tile. What comes with the app (`app:…`, a file of `data/`) is read from there.
 nonisolated final class MapFiles: @unchecked Sendable {
     typealias Shelf = MapFilesWire.Shelf
     /// - Parameter since: only if it has changed since then; 304: it has not
@@ -46,6 +46,7 @@ nonisolated final class MapFiles: @unchecked Sendable {
 
     /// The file and the service's answer; 204: there is no such tile.
     @concurrent func file(_ url: URL) async throws -> (Data, Int) {
+        if url.scheme == "app" { return Self.own(url.absoluteString).map { ($0, 200) } ?? (Data(), 404) }
         let (isLocated, since) = lock.withLock { (self.isLocated, forgotten) }
         guard let kept = MapFilesWire.file(.init(address: url.absoluteString, located: isLocated))
         else { return try await web(url, nil) }
@@ -58,6 +59,19 @@ nonisolated final class MapFiles: @unchecked Sendable {
             }
         }
         return Self.answer(found.data)
+    }
+
+    /// A file that came with the app, or its bytes from one to before another: `app:vehicles3d/sbb-ic2000.bin#0-4096`.
+    static func own(_ address: String, in app: Bundle = .main) -> Data? {
+        let parts = address.dropFirst("app:".count).split(separator: "#", maxSplits: 1),
+            span = parts.count > 1 ? parts[1].split(separator: "-").compactMap { UInt64($0) } : []
+        guard let path = parts.first, !path.contains(".."),
+              let file = app.resourceURL?.appending(path: String(path)) else { return nil }
+        guard parts.count > 1 else { return try? Data(contentsOf: file) }
+        guard span.count == 2, span[0] < span[1], let open = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? open.close() }
+        guard (try? open.seek(toOffset: span[0])) != nil else { return nil }
+        return try? open.read(upToCount: Int(span[1] - span[0]))
     }
 
     /// The file, if it is on the phone: nothing is loaded for it.
@@ -258,7 +272,7 @@ nonisolated final class MapFiles: @unchecked Sendable {
             isLocated = true
             guard !isMarked else { return }
             isMarked = true
-            // (from here on something may tell of it, also in what MapLibre keeps: a shelf that went is the sign to clear that too)
+            // (from here on something may tell of it)
             makeRoot()
             try? FileManager.default.createDirectory(at: folder(.located), withIntermediateDirectories: true)
         }
@@ -282,7 +296,7 @@ nonisolated final class MapFiles: @unchecked Sendable {
         }
     }
 
-    /// What is left of shelves that went. Their empty folders stay, until what others keep of the map is cleared too (`cleared`).
+    /// What is left of shelves that went. Their empty folders stay, until what others kept of the map is cleared too (`cleared`).
     var gone: [String] { names(in: root).filter { $0.hasPrefix(Self.left) } }
     func sweep() {
         for n in gone {
@@ -300,12 +314,37 @@ extension MapFiles {
     /// The app's. (Not among the caches, which iOS clears when it likes.)
     nonisolated static let shared = MapFiles(
         root: .applicationSupportDirectory.appending(path: "MapFiles"),
-        others: [.cachesDirectory.appending(path: "World")] // (the world in 3D keeps its tiles decoded: `TileFeed`)
+        others: before
     ) { url, since in
         #if DEBUG
             if UserDefaults.standard
                 .bool(forKey: "santiago.map.offline") { throw URLError(.notConnectedToInternet) }
         #endif
-        return try await TileFeed.load(url, since: since)
+        return try await load(url, since: since)
+    }
+    /// What versions before this one kept of the map in folders of their own: the world in 3D its tiles, and MapLibre its cache and packs.
+    nonisolated static let before: [URL] = [
+        .cachesDirectory.appending(path: "World"),
+        .applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "").appending(path: ".mapbox")
+    ]
+
+    private nonisolated static let session: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.urlCache = nil // (they are kept on the shelves)
+        c.timeoutIntervalForRequest = 20
+        c.httpMaximumConnectionsPerHost = 6
+        c.httpAdditionalHeaders = ["User-Agent": "MapClient/1.0"]
+        return URLSession(configuration: c)
+    }()
+    private nonisolated static let httpDate = Date.VerbatimFormatStyle(
+        format: "\(weekday: .abbreviated), \(day: .twoDigits) \(month: .abbreviated) \(year: .defaultDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits) GMT",
+        locale: Locale(identifier: "en_US_POSIX"), timeZone: .gmt, calendar: Calendar(identifier: .gregorian)
+    )
+    /// - Parameter since: only if it has changed since then; 304: it has not
+    @concurrent private nonisolated static func load(_ url: URL, since: Date?) async throws -> (Data, Int) {
+        var ask = URLRequest(url: url)
+        if let since { ask.setValue(since.formatted(httpDate), forHTTPHeaderField: "If-Modified-Since") }
+        let (data, answer) = try await session.data(for: ask)
+        return (data, (answer as? HTTPURLResponse)?.statusCode ?? 0)
     }
 }

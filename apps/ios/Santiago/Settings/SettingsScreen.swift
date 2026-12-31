@@ -370,8 +370,8 @@ struct SettingsScreen: View {
                     symbol: "envelope"
                 ) }.tint(.primary)
             }
-            SettingValue(title: "Version", value: Text(verbatim: WorldDiary.app), symbol: "info.circle")
-            let diary = MapModel.has3D ? WorldDiary.last()?.line : nil
+            SettingValue(title: "Version", value: Text(verbatim: MapDiary.app), symbol: "info.circle")
+            let diary = MapModel.has3D ? MapDiary.last()?.line : nil
             if let diary { DiaryRow(line: diary) }
             if CrashShelf.own.hasReport { CrashRow(map: diary) }
             if recordsRides {

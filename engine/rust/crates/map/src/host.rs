@@ -193,6 +193,14 @@ impl Host {
     fn die(&mut self, why: String) {
         log::error!("{why}");
         self.error = why;
+        self.let_go();
+        let now = self.now;
+        self.deaths.retain(|at| now - at < SHORTLY);
+        self.deaths.push(now);
+        self.has_failed = self.deaths.len() >= DEATHS;
+    }
+    /// The map goes; its camera, what moves that and all it was told stay for the next one.
+    fn let_go(&mut self) {
         if let Some(mut live) = self.live.take() {
             // (a camera that is no camera would be the end of the next map too)
             if live.map.camera.is_valid() {
@@ -204,10 +212,6 @@ impl Host {
             self.asks.extend(live.map.waited().into_iter().map(|id| Ask::Drop { id }));
             let _ = catch_unwind(AssertUnwindSafe(|| drop(live)));
         }
-        let now = self.now;
-        self.deaths.retain(|at| now - at < SHORTLY);
-        self.deaths.push(now);
-        self.has_failed = self.deaths.len() >= DEATHS;
     }
 
     /// Begins, or begins again, with all it was told.
@@ -334,9 +338,11 @@ impl Host {
         }
         true
     }
-    /// `Map::trim`.
+    /// Memory is short: `Map::trim`. A map that is shown nowhere goes altogether, and begins again with the next `show_on`.
     pub fn trim(&mut self) {
-        if let Some(live) = &mut self.live {
+        if !self.is_shown() {
+            self.let_go();
+        } else if let Some(live) = &mut self.live {
             live.map.trim();
         }
     }
@@ -516,6 +522,27 @@ mod tests {
         assert_eq!(h.state(), State::Lost);
         h.frame(100.);
         assert!(h.live.is_some() && h.deaths.len() == 2);
+    }
+
+    #[test]
+    fn a_map_that_is_shown_nowhere_goes_when_memory_is_short() {
+        let _alone = crate::gpu::tests::alone();
+        let Some(mut h) = blind() else { return };
+        assert!(h.update("obstacles", "[[7.44, 46.95, -5, -5, 5, 5]]"));
+        h.trim();
+        assert!(h.live.is_some(), "somebody sees it");
+        let (camera, touch) = h.lead();
+        let to = Camera { zoom: 13., ..*camera };
+        touch.travel(camera, to, How::AtOnce);
+        h.is_blind = false;
+        assert!(unsafe { h.show_on(std::ptr::null_mut()) });
+        assert!(h.live.is_some(), "it may come back in a moment");
+        h.trim();
+        assert_eq!((h.live.is_none(), h.state(), h.now().zoom), (true, State::Waits, 13.));
+        assert!(h.deaths.is_empty() && !h.frame(1.));
+        h.is_blind = true;
+        h.frame(1.1);
+        assert_eq!((h.live.is_some(), h.now().zoom, h.streams.len()), (true, 13., 1));
     }
 
     #[test]

@@ -56,7 +56,7 @@ struct LevelChangeTests {
     private func followed() async throws -> (m: Traveller, planned: JourneyTimeline, i: Int) {
         var m = Traveller(Self.legs, to: "Winterthur")
         let planned = m.f.trip, i = try #require(planned.steps.firstIndex { $0.kind == .change }),
-            model = try LevelTests.model("zurich").0
+            model = try LevelWordsTests.model("zurich").0
         let ask = try #require(m.f.stationAsk(i, prefs: Self.prefs))
         let way = try #require(await StationWay.find(ask, stations: StationWalks(load: { _ in model })) { _ in
             throw KanteError(reason: .down)
@@ -161,7 +161,7 @@ struct LevelChangeTests {
 
     /// Ten minutes at platform 41 with a fix that is off by a hundred metres: nobody takes them up to the street.
     @Test(arguments: [65.0, 120]) func whoWaitsBelowGroundStaysThere(_ accuracy: Double) async throws {
-        let model = try LevelTests.model("zurich").0, session = IndoorSession(model, options: .init(seed: 7)),
+        let model = try LevelWordsTests.model("zurich").0, session = IndoorSession(model, options: .init(seed: 7)),
             p = Self.below
         await session.start(level: -4, at: model.toLocal(p), key: "wait 4")
         var said: Set<Double> = []
@@ -182,7 +182,7 @@ struct LevelChangeTests {
 
     /// With GPS alone everybody is on the street, surely: the sensors have a level only once the air pressure has said something, and it is the walk's where that began.
     @Test func theSensorsSayALevelOnlyByTheAirPressure() async throws {
-        let model = try LevelTests.model("zurich").0, session = IndoorSession(model, options: .init(seed: 7)),
+        let model = try LevelWordsTests.model("zurich").0, session = IndoorSession(model, options: .init(seed: 7)),
             p = Self.below
         for t in 0 ..< 20 { await session.gps(
             latitude: p.latitude,

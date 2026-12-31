@@ -88,35 +88,6 @@ nonisolated struct TransitWords: Encodable, Equatable, Sendable {
     private enum Gap { static let way = "{way}", level = "{level}" }
 }
 
-/// The journey's lines as the engine has them for a ground of the app's own, the world in 3D: `Laid` in engine/rust/crates/map/src/transit/route.rs. Which there are,
-/// where one looks different from the next, their colours, widths, dots and tunnels are the engine's to choose, as on the flat map; the world knows how high they lie.
-nonisolated struct TransitLines: Decodable, Equatable, Sendable {
-    struct Look: Decodable, Equatable, Sendable {
-        /// edge, line or roof.
-        var part: String
-        /// On the light map and on the dark one; nil: it is not there.
-        var colors: [UInt32?]
-        /// Zooms with the points of the screen it has there.
-        var width: [[Double]]
-        var dash: [Double]?
-        var round: Bool
-        var strength, order: Double
-    }
-    struct Line: Decodable, Equatable, Sendable {
-        /// Which of the told legs it is a piece of, and from which to which point of that.
-        var leg, from, to: Int
-        /// Instead of that a short way of its own, before the leg (`to` is 0) or after it.
-        var join: [[Double]]?
-        /// Shares of the whole leg's length on the map.
-        var tunnels: [[Double]]
-        /// The lowest first.
-        var looks: [Look]
-    }
-    /// How strong they are behind the traveller.
-    var past: Double
-    var lines: [Line]
-}
-
 nonisolated extension CLLocationCoordinate2D {
     /// Longitude, latitude, as the engine has places.
     var pair: [Double] { [longitude, latitude] }

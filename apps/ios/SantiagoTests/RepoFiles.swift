@@ -32,9 +32,3 @@ nonisolated enum RepoFiles {
         )
     }
 }
-
-nonisolated extension BridgeFile {
-    /// All of Switzerland, read once for all tests: it takes seconds without the compiler's optimisation.
-    static let whole = (try? RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/bridges.bin"))
-        .flatMap { BridgeFile($0) }
-}

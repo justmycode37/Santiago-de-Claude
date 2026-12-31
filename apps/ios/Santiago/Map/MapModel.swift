@@ -212,7 +212,7 @@ final class MapModel {
         if start == .off { fall = .ended }
         return wants3D && start != .off
     }
-    @ObservationIgnored private lazy var ahead = MadeAhead.last(in: defaults)
+    @ObservationIgnored private lazy var ahead = MapAhead.last(in: defaults)
     /// The app is in front. (iOS also starts it in the background, for a button or a notice: that is no start without a look at the map.)
     private func begins() {
         guard !hasBegun else { return }
@@ -223,7 +223,7 @@ final class MapModel {
     @ObservationIgnored private var hasBegun = false
     /// Somebody has looked at the map since the app was started.
     @ObservationIgnored private(set) var wasLookedAt = false
-    /// Low Power Mode is on, or the phone is hot: a map in 3D is not made ahead, and a flat one a little later (`MadeAhead`).
+    /// Low Power Mode is on, or the phone is hot: a map in 3D is not made ahead, and a flat one a little later (`MapAhead`).
     static var isSparing: Bool {
         let p = ProcessInfo.processInfo
         return p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical
@@ -255,7 +255,6 @@ final class MapModel {
     private(set) var here: (at: CLLocationCoordinate2D, accuracy: Double?)?
     /// While a station's own ways say where they are: what the last fix said. (`here` is the place on the ways then.)
     @ObservationIgnored private var outside: (at: CLLocationCoordinate2D, accuracy: Double?)?
-    @ObservationIgnored private var outsideFix: Footing.Fix?
     @ObservationIgnored private var isInside = false
 
     /// The vehicle the traveller is in, and how many metres ahead of its middle: the dot is at that place in it, on its track and as high, wherever the fixes are.
@@ -270,9 +269,6 @@ final class MapModel {
     }
     /// The place is forgotten: then nobody is in a vehicle either.
     @ObservationIgnored var forgotten: () -> Void = {}
-    /// The last one, for a map that is made after it (`DotStand`).
-    @ObservationIgnored private(set) var fix: Footing.Fix?
-
     /// Whether the traveller's dot is on the map (the app may use the location).
     var showsUser = false
 
@@ -517,28 +513,8 @@ final class MapModel {
     /// A fix: the first one in Switzerland opens the map there, and the last is kept for the next start (to about 10 m).
     /// - Parameters:
     ///   - speed: metres a second; nil: not known
-    ///   - course: which way they go, degrees from north
-    ///   - height: metres above the sea, and how far that may be off
-    func located(
-        _ c: CLLocationCoordinate2D,
-        accuracy: Double? = nil,
-        speed: Double? = nil,
-        course: Double? = nil,
-        height: (sea: Double, off: Double)? = nil
-    ) {
-        let f = Footing.Fix(
-            at: c,
-            time: CACurrentMediaTime(),
-            accuracy: accuracy ?? 10,
-            altitude: height?.sea,
-            vertical: height?.off,
-            speed: speed,
-            course: course
-        )
-        if isInside { (outside, outsideFix) = ((c, accuracy), f) } else {
-            fix = f
-            here = (c, accuracy)
-        }
+    func located(_ c: CLLocationCoordinate2D, accuracy: Double? = nil, speed: Double? = nil) {
+        if isInside { outside = (c, accuracy) } else { here = (c, accuracy) }
         host?.travellerChanged()
         let isOnTheMap = Self.switzerland.contains(c)
         keeper.place(c, speed: speed, isKept: isOnTheMap)
@@ -559,26 +535,16 @@ final class MapModel {
         }
     }
 
-    /// They walk through a station whose ways are known: they are here on them, whatever the fixes say below its roof, and stand on what is at that place on that level (`Footing`). nil: the fixes count again.
-    func stands(inside c: CLLocationCoordinate2D?, accuracy: Double? = nil, level: Double = 0) {
+    /// They walk through a station whose ways are known: they are here on them, whatever the fixes say below its roof. nil: the fixes count again.
+    func stands(inside c: CLLocationCoordinate2D?, accuracy: Double? = nil, level _: Double = 0) {
         guard c != nil || isInside else { return }
-        if !isInside { (outside, outsideFix) = (here, fix) }
+        if !isInside { outside = here }
         isInside = c != nil
         if let c {
-            guard c.latitude != here?.at.latitude || c.longitude != here?.at.longitude || accuracy != here?
-                .accuracy || fix?.goes != .walks(under: level < 0) else { return }
-            let f = Footing.Fix(
-                at: c,
-                time: CACurrentMediaTime(),
-                accuracy: min(accuracy ?? 5, 5),
-                goes: .walks(under: level < 0)
-            )
-            fix = f
+            guard here.map({ $0.at.isSame(as: c) && $0.accuracy == accuracy }) != true else { return }
             here = (c, accuracy)
         } else {
-            fix = outsideFix
-            here = outside
-            (outside, outsideFix) = (nil, nil)
+            (here, outside) = (outside, nil)
         }
         host?.travellerChanged()
     }
@@ -587,7 +553,7 @@ final class MapModel {
     func forgetPlace() {
         keeper.forgetPlace()
         if follow != .none { follow = .none }
-        (here, outside, facing, fix, outsideFix, isInside) = (nil, nil, nil, nil, nil, false)
+        (here, outside, facing, isInside) = (nil, nil, nil, false)
         forgotten()
         savedAt = .distantPast
         defaults.removeObject(forKey: Self.placeKey)
@@ -638,7 +604,16 @@ final class MapModel {
     }
 
     /// The land of the map, once there is one (`HillWatch`).
-    var world: MapLand? { host?.land }
+    var world: (any MapLand)? {
+        #if DEBUG
+            if let debugLand { return debugLand }
+        #endif
+        return host?.view.engine
+    }
+    #if DEBUG
+        /// The tests' own.
+        @ObservationIgnored var debugLand: (any MapLand)?
+    #endif
 
     func hostView() -> MapHost {
         if let host { return host }

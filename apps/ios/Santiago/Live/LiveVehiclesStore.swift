@@ -634,7 +634,7 @@ final class LiveVehiclesStore {
         followedKey = key
         cam = .none
         approach = VehicleApproach(
-            zoom: tappedKey == key ? nil : max(app.map.chosenZoom, Self.nearZoom),
+            zoom: tappedKey == key ? nil : max(app.map.zoom, Self.nearZoom),
             moves: app.map.moves
         )
         moveCamera()
