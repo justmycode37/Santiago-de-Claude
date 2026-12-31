@@ -109,9 +109,14 @@ fn clay_0( p_3 : Pixel_0) -> vec3<f32>
     return mix(light_0.wall_0.xyz, light_0.roof_0.xyz, vec3<f32>(roof_1)) * vec3<f32>((1.0f - light_0.sun_0.w * (1.0f - mix(0.5f + 0.5f * dot(n_2, light_0.sun_0.xyz), 0.5f + 0.5f * light_0.sun_0.z, calm_0)))) * vec3<f32>((1.0f - light_0.wall_0.w * (1.0f - roof_1) * exp(- max(p_3.height_0, 0.0f) / 5.0f)));
 }
 
-fn hazed_0( p_4 : Pixel_0,  colour_0 : vec3<f32>) -> vec4<f32>
+fn hazed_0( at_2 : vec3<f32>,  colour_0 : vec3<f32>) -> vec4<f32>
 {
-    return vec4<f32>(mix(colour_0, light_0.ground_1.xyz, vec3<f32>((light_0.ground_1.w * smoothstep(0.5f, 1.0f, length(p_4.at_0.xy - place_0.middle_0) / place_0.reach_0)))), 1.0f) * vec4<f32>(light_0.roof_0.w);
+    return vec4<f32>(mix(colour_0, light_0.ground_1.xyz, vec3<f32>((light_0.ground_1.w * smoothstep(0.5f, 1.0f, length(at_2.xy - place_0.middle_0) / place_0.reach_0)))), 1.0f) * vec4<f32>(light_0.roof_0.w);
+}
+
+fn hazed_1( p_4 : Pixel_0,  colour_1 : vec3<f32>) -> vec4<f32>
+{
+    return hazed_0(p_4.at_0, colour_1);
 }
 
 struct pixelOutput_0
@@ -121,7 +126,7 @@ struct pixelOutput_0
 
 struct pixelInput_0
 {
-    @location(0) at_2 : vec3<f32>,
+    @location(0) at_3 : vec3<f32>,
     @location(1) height_3 : f32,
     @location(2) far_1 : f32,
 };
@@ -129,15 +134,20 @@ struct pixelInput_0
 @fragment
 fn houseFragment( _S3 : pixelInput_0, @builtin(position) position_1 : vec4<f32>) -> pixelOutput_0
 {
-    var _S4 : Pixel_0 = Pixel_0( position_1, _S3.at_2, _S3.height_3, _S3.far_1 );
-    var _S5 : pixelOutput_0 = pixelOutput_0( hazed_0(_S4, clay_0(_S4)) );
+    var _S4 : Pixel_0 = Pixel_0( position_1, _S3.at_3, _S3.height_3, _S3.far_1 );
+    var _S5 : pixelOutput_0 = pixelOutput_0( hazed_1(_S4, clay_0(_S4)) );
     return _S5;
 }
 
-fn distance_0( p_5 : Pixel_0) -> vec4<f32>
+fn distance_0( far_2 : f32) -> vec4<f32>
 {
-    var n_3 : u32 = u32(saturate(place_0.nearest_0 / p_5.far_0) * 1.6777215e+07f);
+    var n_3 : u32 = u32(saturate(place_0.nearest_0 / far_2) * 1.6777215e+07f);
     return vec4<f32>(vec3<f32>((vec3<u32>((n_3 >> (u32(16))), (n_3 >> (u32(8))), n_3) & (vec3<u32>(u32(255))))) / vec3<f32>(255.0f), 1.0f);
+}
+
+fn distance_1( p_5 : Pixel_0) -> vec4<f32>
+{
+    return distance_0(p_5.far_0);
 }
 
 struct pixelOutput_1
@@ -147,16 +157,16 @@ struct pixelOutput_1
 
 struct pixelInput_1
 {
-    @location(0) at_3 : vec3<f32>,
+    @location(0) at_4 : vec3<f32>,
     @location(1) height_4 : f32,
-    @location(2) far_2 : f32,
+    @location(2) far_3 : f32,
 };
 
 @fragment
 fn houseDistance( _S6 : pixelInput_1, @builtin(position) position_2 : vec4<f32>) -> pixelOutput_1
 {
-    var _S7 : Pixel_0 = Pixel_0( position_2, _S6.at_3, _S6.height_4, _S6.far_2 );
-    var _S8 : pixelOutput_1 = pixelOutput_1( distance_0(_S7) );
+    var _S7 : Pixel_0 = Pixel_0( position_2, _S6.at_4, _S6.height_4, _S6.far_3 );
+    var _S8 : pixelOutput_1 = pixelOutput_1( distance_1(_S7) );
     return _S8;
 }
 

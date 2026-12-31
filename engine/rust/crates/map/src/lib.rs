@@ -22,6 +22,7 @@ mod photo;
 mod rule;
 mod screen;
 mod sprite;
+mod stations;
 mod style;
 mod touch;
 pub mod transit;

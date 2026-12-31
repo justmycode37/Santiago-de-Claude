@@ -6,6 +6,7 @@ use crate::mesh::{Mesh, Vertex};
 use crate::rule::{Asked, Bits, Rule, Value};
 use crate::style::{Paint, Placement, SignLook, Style};
 use crate::tile::{self, Kind, Spot, EXTENT};
+use kante_station::Order;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -57,6 +58,7 @@ pub enum What {
     Photo,
     Land,
     Houses,
+    Station,
 }
 impl What {
     /// It is for a layer, and the same in every style.
@@ -72,7 +74,7 @@ impl Built {
 }
 impl From<u8> for What {
     fn from(n: u8) -> Self {
-        [Self::Ground, Self::Photo, Self::Land, Self::Houses][usize::from(n.min(3))]
+        [Self::Ground, Self::Photo, Self::Land, Self::Houses, Self::Station][usize::from(n.min(4))]
     }
 }
 
@@ -161,6 +163,7 @@ pub fn make(what: What, style: &Style, id: TileId, files: &[Option<Vec<u8>>]) ->
         What::Photo => file.and_then(crate::photo::decode),
         What::Land => file.and_then(|f| crate::land::decode(f, id)),
         What::Houses => file.and_then(crate::houses::read),
+        What::Station => file.zip(files.get(1).and_then(Option::as_deref)).and_then(|(f, o)| Order::make(o, f)),
     };
     let raw = raw.unwrap_or_default();
     Built { raw: Some((what, raw)), ..Default::default() }

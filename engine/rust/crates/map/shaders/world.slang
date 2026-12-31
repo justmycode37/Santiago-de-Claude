@@ -98,15 +98,17 @@ public float3 clay(Pixel p)
 }
 
 /// The last of what stands goes over into the ground.
-public float4 hazed(Pixel p, float3 colour)
+public float4 hazed(float3 at, float3 colour)
 {
-    float haze = light.ground.w * smoothstep(0.5, 1.0, length(p.at.xy - place.middle) / place.reach);
+    float haze = light.ground.w * smoothstep(0.5, 1.0, length(at.xy - place.middle) / place.reach);
     return float4(lerp(colour, light.ground.rgb, haze), 1) * light.roof.w;
 }
+public float4 hazed(Pixel p, float3 colour) { return hazed(p.at, colour); }
 
 /// How far away it is, in three colours: what the nearest is of it, 0…1.
-public float4 distance(Pixel p)
+public float4 distance(Pixel p) { return distance(p.far); }
+public float4 distance(float far)
 {
-    uint n = uint(saturate(place.nearest / p.far) * 16777215.0);
+    uint n = uint(saturate(place.nearest / far) * 16777215.0);
     return float4(float3(uint3(n >> 16, n >> 8, n) & 255u) / 255.0, 1);
 }
