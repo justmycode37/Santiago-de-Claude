@@ -32,7 +32,7 @@ lag while the map loads. True are the shapes; the style stays the map's own, whi
 
 | What | Source | Facts (checked 23 Dec 2026) |
 |---|---|---|
-| Land | swisstopo terrain, `3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1`, quantized mesh with normals, EPSG:4326 TMS, z 0–18 | heights above sea (LN02): Jungfrau 4158.4 m, Bundesplatz 539.5 m. Triangles where the land bends: 1–6 k in towns, up to 71 k in the high Alps (Matterhorn); 5–560 kB |
+| Land | [Mapterhorn](https://mapterhorn.com/attribution), in Switzerland swissALTI3D | loaded, see [map-engine.md](../../../docs/map-engine.md#land) |
 | Buildings | swissBUILDINGS3D 3.0, 3D Tiles, `sb3_0` and `sb2_0`, Draco | real walls and roofs (LoD2), an id, an EGID and a class for each building; see `docs/map-terrain.md` |
 | Bridges | swissTLM3D, read once by `scripts/make-bridges.py`; how they are built from OpenStreetMap | in the app, `bridges.bin` |
 | Tunnels' mouths, galleries | swissTLM3D and swisstopo's terrain tiles, read once by `scripts/make-tunnels.py` | in the app, `tunnels.bin` (0.4 MB) |
@@ -50,9 +50,6 @@ lag while the map loads. True are the shapes; the style stays the map's own, whi
 All of swisstopo's data is open with the source named. Heights are all LN02, so land and buildings meet without a correction: ground points of the buildings
 against the land at z 17 are 0.03–0.06 m off in the median (Zürich HB, Bundesplatz, Mürren), 1.2 m at the worst 5 %. `sb2_0` has no ground points; Zermatt fits, Lausanne spreads
 from −16 to +14 m and is looked at by eye.
-
-**Abroad** the land ends at z 14 around Chamonix, Como and Freiburg, is wrong at Milan (z 10, 43 m instead of 120) and missing beyond. A fixed outline round Switzerland
-fades the world into haze, and the finest level is capped by region.
 
 Of all these files the app carries only what its engine reads. The scripts are here because this app had them first.
 
