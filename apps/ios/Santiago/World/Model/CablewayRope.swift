@@ -278,17 +278,8 @@ nonisolated extension CablewayIndex {
     }
 }
 
-/// How far below its rope a cabin's floor hangs.
+/// How far below its rope a cabin's floor hangs. (Each modelled one's is in the roster: `VehicleMake.arm`.)
 nonisolated enum CablewayArm {
-    /// Metres from the floor of each modelled cabin to the rope in its grip or under its carriage, as `scripts/vehicles/models` has them. (A lift in a shaft hangs on none.)
-    static let known: [String: Double] = [
-        "neutral-gondola/cabin": 4.7, "neutral-cablecar/cabin": 6.2, "neutral-chair/chair": 3.4,
-        "others-eiger/cabin": 6.0, "others-gondola/red": 4.7, "others-gondola/black": 4.7, "others-gondola/silver": 4.7,
-        "others-gondola/blue": 4.7,
-        "others-tramway/red": 6.4, "others-tramway/blue": 6.4, "others-tramway/dragon": 6.4,
-        "others-entlebuch/rothorn": 8.0, "others-entlebuch/rossweid": 4.7, "others-entlebuch/marbachegg": 4.7,
-        "others-gruetschalp/cabin": 7.9,
-    ]
     /// That of a plain cabin without a model.
     static let plain = 6.4
 }

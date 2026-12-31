@@ -2190,7 +2190,8 @@ final class JourneyStoreTests: XCTestCase {
         store.toggleSaved()
         XCTAssertTrue(store.isSaved)
         XCTAssertEqual(store.notice?.text, SavedJourneyLog.Message.saved)
-        let e = try XCTUnwrap(SavedJourneyStore(defaults: defaults).list(now: engine.now).first)
+        // (read as written: a store that starts removes what is over by today's date, and this trip has a fixed one)
+        let e = try XCTUnwrap(SavedJourneyLog.read(defaults).list(now: engine.now).first)
         XCTAssertEqual(e.title, "Home → Work")
         store.clear()
         store.open(saved: e)
@@ -2210,7 +2211,7 @@ final class JourneyStoreTests: XCTestCase {
         await store.settled()
         XCTAssertTrue(app.paths.everywhere.isEmpty)
         store.saved.remove(e.id, now: engine.now)
-        XCTAssertTrue(SavedJourneyStore(defaults: defaults).list(now: engine.now).isEmpty)
+        XCTAssertTrue(SavedJourneyLog.read(defaults).list(now: engine.now).isEmpty)
     }
 
     /// Ski day opens the very journey it speaks of over its page, and back from it leads there, on whichever page and under whatever card that is.
@@ -2246,6 +2247,40 @@ final class JourneyStoreTests: XCTestCase {
         app.path = [.outdoor(.area(.ski, "hoch-ybrig")), .journeys]
         app.showJourneys([.journeys, .journeyDetail("b")])
         XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
+    }
+
+    /// A journey still to come is there at the next start of the app, and one removed stays away, whatever today's date is.
+    func testASavedJourneyOutlivesAStartAndARemovedOneStaysAway() throws {
+        let now = Date(), hour = 3600
+        func draft(_ line: String, in hours: Int) -> SavedJourneyDraft {
+            let dep = Int(now.timeIntervalSince1970) + hours * hour
+            let j = SharedJourney(
+                from: JourneyEnd(title: "Bern", latitude: 46.949, longitude: 7.4391),
+                to: JourneyEnd(title: "Basel SBB", latitude: 47.5476, longitude: 7.5895),
+                arriveBy: false,
+                at: dep,
+                rides: "st:1|\(dep)|st:2|\(line)",
+                description: line
+            )
+            return SavedJourneyDraft(journey: j, dep: dep, arr: dep + hour)
+        }
+        /// What a newly started app lists.
+        func afterStart() -> [String] {
+            SavedJourneyStore(defaults: defaults).list(now: now).compactMap(\.j.description)
+        }
+        let first = SavedJourneyStore(defaults: defaults)
+        XCTAssertEqual(first.toggle(draft("IC1", in: 1), now: now), SavedJourneyLog.Message.saved)
+        XCTAssertEqual(first.toggle(draft("IC2", in: 2), now: now), SavedJourneyLog.Message.saved)
+        XCTAssertEqual(afterStart(), ["IC1", "IC2"])
+
+        let second = SavedJourneyStore(defaults: defaults)
+        let e = try XCTUnwrap(second.find(draft("IC1", in: 1), now: now))
+        second.remove(e.id, now: now)
+        XCTAssertEqual(afterStart(), ["IC2"])
+
+        let third = SavedJourneyStore(defaults: defaults)
+        XCTAssertNil(third.toggle(draft("IC2", in: 2), now: now), "saved already, so this removes it")
+        XCTAssertEqual(afterStart(), [])
     }
 
     /// What is over leaves the device at the next start; what is under way, or may be by a clock that is wrong, never does.

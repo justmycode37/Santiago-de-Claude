@@ -6,7 +6,6 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.levels.ActiveLevelFilter
-import app.omniroute.santiago.map.levels.VehicleLevelSight
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Mode
@@ -75,7 +74,7 @@ private fun BBox.wire() = JSONArray().put(southWest.lat).put(southWest.lon).put(
  * fleet's (engine/rust/crates/rules, vehicle_map/fleet.rs). This hands it the local feed and the followed vehicle, and
  * adds what only this app has: tunnels, the floors of an open station and platform signs.
  */
-internal class Fleet {
+internal class Fleet(private val rails: RailWays = RailWays.app) {
     /** The vehicle somebody sits in, where their phone has it; null: it goes by its times, as the others do. */
     var own: ((String, VehicleMotion) -> OwnPlaced?)? = null
     /** Whether the last step drew somebody's own vehicle where their phone has it. */
@@ -136,6 +135,17 @@ internal class Fleet {
         hasOwn = false
     }
 
+    /**
+     * The parts of some in space, in metres round [zero] (engine/rust/crates/coach): one answer for each of [rows],
+     * which say how high the land is under them. [scale]: points a metre. Also for the thread that draws.
+     */
+    @Synchronized
+    fun coaches(zero: Coord, zoom: Double, scale: Double, rows: JSONArray): JSONArray? {
+        if (number == null) return null
+        val stage = JSONObject().put("zero", zero.mapPoint()).put("zoom", zoom).put("scale", scale).put("rows", rows)
+        return ask(JSONObject().put("coaches", stage)) as? JSONArray
+    }
+
     private fun nothing() {
         rows = emptyList()
         scene = JSONObject()
@@ -180,7 +190,8 @@ internal class Fleet {
             else null
         val had = members
         val next = LinkedHashMap<String, VehicleMotion>(shown.size * 2)
-        fun put(id: String, v: Vehicle, time: Int?, received: Long, new: JSONArray, from: TimedVehicle? = null) {
+        class New(val id: String, val motion: VehicleMotion)
+        fun add(id: String, v: Vehicle, time: Int?, received: Long, new: MutableList<New>, from: TimedVehicle? = null) {
             val old =
                 had[id]?.takeIf {
                     it.vehicle == v &&
@@ -191,17 +202,24 @@ internal class Fleet {
                 }
             val motion = old ?: VehicleMotion(v, time, from?.trip, received, marks, VehicleBodies.of(v))
             next[id] = motion
-            if (old == null || id in unknown) new.put(motion.record(id))
+            if (old == null || id in unknown) new.add(New(id, motion))
         }
-        val new = JSONArray()
-        for ((id, v) in shown) put(id, v, answer.time, answer.received, new)
+        // What runs on rails is on its own track from the first moment it is seen.
+        fun records(new: List<New>): JSONArray {
+            val sent = new.mapNotNull { n -> n.motion.sent(n.id)?.let { n to it } }
+            val placed = rails.place(sent.map { it.second })
+            for ((i, one) in sent.withIndex()) one.first.motion.placed = placed?.optJSONObject(i)
+            return JSONArray(new.map { it.motion.record(it.id) })
+        }
+        val new = ArrayList<New>()
+        for ((id, v) in shown) add(id, v, answer.time, answer.received, new)
         val keep = got.getJSONArray("keep")
         for (i in 0 until keep.length()) had[keep.getString(i)]?.let { next[keep.getString(i)] = it }
-        if (new.length() > 0) put(new, answer.received)
+        if (new.isNotEmpty()) put(records(new), answer.received)
         if (guest != null && guestId != null && got.getBoolean("guest")) {
-            val one = JSONArray()
-            put(guestId, guest.vehicle, guest.time, guest.received, one, guest)
-            if (one.length() > 0) put(one, guest.received, guest.time?.takeIf { it != 0 }?.toUInt()?.toLong())
+            val one = ArrayList<New>()
+            add(guestId, guest.vehicle, guest.time, guest.received, one, guest)
+            if (one.isNotEmpty()) put(records(one), guest.received, guest.time?.takeIf { it != 0 }?.toUInt()?.toLong())
         }
         return next
     }
@@ -316,28 +334,24 @@ internal class Fleet {
                 List(cars.length()) { i ->
                     cars.getJSONArray(i).let { view.tunnels.onTunnel(axis(it.getJSONArray(1), it.getJSONArray(0)), 0) }
                 }
-        var inside = false
-        if (view.levels != null) {
-            val points = ArrayList<JSONArray>()
-            if (cars == null) points.add(row.getJSONArray("at"))
-            else {
-                for (i in cars.length() - 1 downTo 0) points.add(cars.getJSONArray(i).getJSONArray(1))
-                points.add(cars.getJSONArray(0).getJSONArray(0))
-            }
-            val coords = DoubleArray(points.size * 2) { points[it / 2].getDouble(it % 2) }
-            when (
-                val sight =
-                    view.levels.classify(motion.vehicle.line.mode, coords, points.size, under.lastOrNull() == true)
-            ) {
-                VehicleLevelSight.Hide -> return false
-                VehicleLevelSight.Outside -> Unit
-                is VehicleLevelSight.Show -> {
-                    inside = true
-                    row.put("z", sight.baseZ.toDouble())
-                }
-            }
+        val level = view.levels
+        val look = level?.let {
+            fun place(p: JSONArray) = coord(p.getDouble(0), p.getDouble(1))
+            val ends =
+                if (cars == null) listOf(place(row.getJSONArray("at")).let { it to it })
+                else
+                    List(cars.length()) { i ->
+                        cars.getJSONArray(i).let { place(it.getJSONArray(0)) to place(it.getJSONArray(1)) }
+                    }
+            level.look(ends, under, marked = row.getString("id") == selected)
         }
-        row.put("tunnel", JSONArray(if (inside) emptyList() else under))
+        if (level != null && look != null) {
+            if (look.badge <= 0.0) return false
+            if (look.standsHere) row.put("z", level.height)
+            if (cars != null) row.put("hidden", JSONArray(look.hidden))
+            row.put("strength", row.optDouble("strength", 1.0) * look.badge)
+        }
+        row.put("tunnel", JSONArray(under.mapIndexed { i, isUnder -> isUnder && look?.clear?.get(i) != true }))
         if (row.getString("id") == selected) {
             val to = row.getJSONArray("to")
             motion.approachAt(coord(to.getDouble(0), to.getDouble(1)))?.let {

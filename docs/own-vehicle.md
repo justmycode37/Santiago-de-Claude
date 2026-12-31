@@ -27,6 +27,8 @@ It is on in all three, for everybody who lets the app know where they are. "Get 
 | `select` | Which ride of the journey they are in, or get into next: the one to look for first. None where that one is `cancelled`: what comes in its place has to show itself, as any other vehicle, and no later ride is looked for in it |
 | `correct` | The times that the place of the vehicle makes, stop by stop, and whether they are worth drawing the journey anew |
 | `geometry` | A piece of the way, to draw the vehicle on. It holds until `revision` in an answer to `track` is another one |
+| `lay` | The hops of vehicles or of a plan on the surveyed tracks, before `track` is told of them |
+| `ridden` | Such a piece as the record of [the shared fleet](shared-logic.md#trains-on-their-tracks) takes it |
 
 `track` has `engine`, the engine's clock as the last answer has it, and `device`, the device's, both in seconds and both *now*. Hops and plans name times by the engine's clock, fixes and steps by the device's: they keep the time at which they were measured, however late they are told of. The rules go over from one engine's time to the next without a jump, and on where the device's clock is put back.
 
@@ -71,7 +73,7 @@ One more app needs these, and no rule of its own:
 - **Book and say** the notice, and keep its `state` with the journey. Who has it switched off is told nowhere: neither on the screen nor aloud nor by a notification, and what is being said goes as it is switched off.
 - **Permissions**, the switch, and running on in the background.
 
-It may tell of what it measured: where a vehicle halts at a stop as it is drawn (`stands`), the tracks (`survey`) and how a type of train runs (`run`). Only the iPhone does. Without them the engine's lines and speeds hold.
+It may tell of what it measured: where a vehicle halts at a stop as it is drawn (`stands`), the tracks (`survey`) and how a type of train runs (`run`). The iPhone tells all three, Android the tracks (`lay`, [Trains on their tracks](shared-logic.md#trains-on-their-tracks)). Without them the engine's lines and speeds hold.
 
 ## The same as it was in Swift
 
@@ -109,6 +111,7 @@ What is not the same, and why:
 - On in every build but one with `-PsantiagoOwnVehicle=false` (`OwnSwitch`). There no rule is asked, nothing booked, and the fixes come as often as ever.
 - One `OwnVehicle` for the app (`Follow.own`) takes every fix the app has anyway: on screen, and from the foreground service of a followed journey behind other apps or with the phone locked. It asks for no permission.
 - The map tells it of the vehicles it draws. With the map out of sight `Follow` asks the engine in the app for those around, never the server.
+- Trains and trams are measured along the surveyed tracks they are drawn on (`map/RailWays.kt`). Those are looked up off the main thread. Without the survey the engine's ways are told at once.
 - The followed trip goes by the place of its vehicle. The journey that is kept and asked about keeps the engine's times, so nothing worked out from a position is sent. The details of a followed journey show the engine's times.
 - "Get off now" is booked as an exact alarm for the time the vehicle is expected, and moved as that changes. If it stands at their stop earlier, the notice comes at once and the alarm goes. Both share one claim, so it
   comes once. Without the service (location refused behind other apps) the alarm stays at the last time known. Without the right to exact alarms Android may deliver it late.

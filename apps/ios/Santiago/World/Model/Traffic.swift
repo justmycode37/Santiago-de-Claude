@@ -18,7 +18,7 @@ nonisolated final class Traffic {
         var link: Float
         /// Metres from its rear to its doors on the right side; below 0: none.
         var doors: SIMD4<Float>
-        /// How it is seen where one looks at a level of a station (`LevelSight.seen`): how much that level leaves it out, 1 as all that stands on the land; how clear its rear and its front are, 1 on the
+        /// How it is seen where one looks at a level of a station (`LevelSight.Seen`): how much that level leaves it out, 1 as all that stands on the land; how clear its rear and its front are, 1 on the
         /// level itself: there it does not step back with all that is round that. And how much of its paint there is while its models come (`TrafficPart` sets it).
         private var sight = SIMD4<Float>(1, 0, 0, 1)
         var cut: Float { get { sight.x } set { sight.x = newValue } }
@@ -57,9 +57,10 @@ nonisolated final class Traffic {
         /// `turned`: its model's rear is ahead. `joint`: not a part but the rubber between two, or the bar a cabin hangs on (`isBar`). `tail`: the last part, also of one that only goes one way: its red lamps are lit. The upper 16 bits: which model it is, counted from 1 (`VehicleRoster.cars`), 0: none.
         static let cabFront: UInt32 = 1, cabRear: UInt32 = 2, disc: UInt32 = 4, aside: UInt32 = 8, faded: UInt32 = 16,
                    turned: UInt32 = 32, joint: UInt32 = 64, tail: UInt32 = 128
-        static func model(_ look: VehicleMake.Look) -> UInt32 {
-            UInt32(look.car + 1) << 16 |
-                (look.isTurned ? turned : 0)
+        /// Those the shared fleet sets.
+        static let shared = cabFront | cabRear | disc | turned | tail
+        static func model(_ car: Int) -> UInt32 {
+            UInt32(car + 1) << 16
         }
         /// While one shape takes the place of another: how much of the finer one is there, 0…255 in steps of two (bits 9 to 15; `TrafficPart` sets it).
         var mix: UInt32 {
@@ -70,9 +71,15 @@ nonisolated final class Traffic {
         /// From the roof of a cabin to its rope: the last part of its vehicle. (What joins two cars is made in each frame.)
         var isBar: Bool { flags & Coach.joint != 0 }
     }
+    /// What joins a part to the next one: it moves with them, its rear is told from the front of the one, its front from the rear of the next (engine/rust/crates/coach).
+    struct Joint: Decodable, Sendable {
+        var rear: SIMD3<Float>, front: SIMD3<Float>, width: Float, height: Float
+    }
     /// What the places are measured from: somewhere near the camera.
     private(set) var zero = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))
     private(set) var coaches: [Coach] = []
+    /// One for each of them; nil: nothing joins it to the next one.
+    private(set) var joints: [Joint?] = []
     /// The parts of each vehicle, from its rear to its front.
     private(set) var vehicles: [Range<Int>] = []
     /// What there was before `begin`.
@@ -92,50 +99,15 @@ nonisolated final class Traffic {
         swap(&coaches, &last)
         zero = LocalFrame(place)
         coaches.removeAll(keepingCapacity: true)
+        joints.removeAll(keepingCapacity: true)
         vehicles.removeAll(keepingCapacity: true)
     }
 
-    func add(_ parts: [Coach]) {
+    func add(_ parts: [Coach], joints: [Joint?] = []) {
         guard !parts.isEmpty else { return }
+        self.joints += parts.indices.map { $0 < joints.count ? joints[$0] : nil }
         vehicles.append(coaches.count ..< coaches.count + parts.count)
         coaches += parts
-    }
-
-    /// The parts of a vehicle are laid by the map, on which a way up a mountain is shorter than it is: each gets the length it has there along its slope, and so do the gaps, and all close up towards the middle one.
-    /// So nothing is drawn out by a slope. A gap is as steep as the parts it joins: where the ground has a step, the next part still stands on its own height.
-    static func closeUp(_ c: inout [Coach]) {
-        guard !c.isEmpty else { return }
-        func flat(_ v: SIMD3<Float>) -> SIMD3<Float> {
-            let l = simd_length(v); return l > 0 ? v * (simd_length(SIMD2(
-                v.x,
-                v.y
-            )) / l) : v
-        }
-        /// How steep a part is: metres up for each one along.
-        func steep(_ c: Coach) -> Float {
-            let v = c.front - c.rear; return v
-                .z / max(0.001, simd_length(SIMD2(v.x, v.y)))
-        }
-        func gap(_ v: SIMD3<Float>, _ one: Coach, _ next: Coach) -> SIMD3<Float> {
-            let along = simd_length(SIMD2(v.x, v.y)), a = steep(one) * along, b = steep(next) * along, up = min(
-                max(a, b),
-                max(min(a, b), v.z)
-            )
-            return flat(SIMD3(v.x, v.y, up)) + SIMD3(0, 0, v.z - up)
-        }
-        let k = c.count / 2, way = flat(c[k].front - c[k].rear), middle = (c[k].rear + c[k].front) / 2
-        var (behind, ahead) = (c[k].rear, c[k].front)
-        c[k].lies(from: middle - way / 2, to: middle + way / 2)
-        for i in stride(from: k + 1, to: c.count, by: 1) {
-            let rear = c[i - 1].front + gap(c[i].rear - ahead, c[i - 1], c[i]), way = flat(c[i].front - c[i].rear)
-            ahead = c[i].front
-            c[i].lies(from: rear, to: rear + way)
-        }
-        for i in stride(from: k - 1, through: 0, by: -1) {
-            let front = c[i + 1].rear - gap(behind - c[i].front, c[i], c[i + 1]), way = flat(c[i].front - c[i].rear)
-            behind = c[i].rear
-            c[i].lies(from: front - way, to: front)
-        }
     }
 
     static func colour(_ hex: UInt32,

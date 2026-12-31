@@ -138,6 +138,23 @@ Not enough time to change at {1} || Zu wenig Zeit zum Umsteigen in {1} || Pas as
 Board the section for {1}. Train splits at {2}. || Nehmen Sie den Zugteil nach {1}. Zugteilung in {2}. || Montez dans la partie du train pour {1}. Le train se sépare à {2}. || Salire sulla sezione del treno per {1}. Il treno si divide a {2}.
 Stay in the section for {1}. Train splits at {2}. || Bleiben Sie im Zugteil nach {1}. Zugteilung in {2}. || Restez dans la partie du train pour {1}. Le train se sépare à {2}. || Restare nella sezione del treno per {1}. Il treno si divide a {2}.
 Stay {1} || Aufenthalt {1} || Arrêt {1} || Sosta {1}
+Via || Via || Via || Via
+Via stop || Via-Halt || Arrêt via || Fermata via
+Via stops || Via-Halte || Arrêts via || Fermate via
+Via here || Via hier || Via ici || Via qui
+Add a via stop || Via-Halt hinzufügen || Ajouter un arrêt via || Aggiungi una fermata via
+Remove the via stop || Via-Halt entfernen || Retirer l’arrêt via || Rimuovi la fermata via
+Move the via stop up || Via-Halt nach oben verschieben || Déplacer l’arrêt via vers le haut || Sposta in alto la fermata via
+Move the via stop down || Via-Halt nach unten verschieben || Déplacer l’arrêt via vers le bas || Sposta in basso la fermata via
+Minimum stay at the via stop || Mindestaufenthalt am Via-Halt || Temps d’arrêt minimal à l’arrêt via || Sosta minima alla fermata via
+Yes || Ja || Oui || Sì
+No stay || Kein Aufenthalt || Sans temps d’arrêt || Nessuna sosta
+Tap the map to set the via stop || Auf die Karte tippen, um den Via-Halt festzulegen || Touchez la carte pour définir l’arrêt via || Toccare la mappa per impostare la fermata via
+Couldn’t update the route. Try again. || Die Route konnte nicht aktualisiert werden. Erneut versuchen. || L’itinéraire n’a pas pu être actualisé. Réessayez. || Impossibile aggiornare il percorso. Riprovare.
+{1} no longer gets you there in time: route not changed || {1} erreicht das Ziel nicht mehr rechtzeitig: Route nicht geändert || {1} ne permet plus d’arriver à temps : itinéraire inchangé || {1} non permette più di arrivare in tempo: percorso invariato
+Have you been to {1}? || Waren Sie schon in {1}? || Êtes-vous déjà passé par {1} ? || Hai già fatto tappa a {1}?
+A via stop is too close to the start or destination. Remove it, or choose one further away. || Ein Via-Halt liegt zu nah am Start oder am Ziel. Entfernen Sie ihn oder wählen Sie einen weiter entfernten. || Un arrêt via est trop proche du départ ou de la destination. Retirez-le ou choisissez-en un plus éloigné. || Una fermata via è troppo vicina alla partenza o alla destinazione. Rimuovila o scegline una più lontana.
+Two via stops in a row are within walking distance of each other. Keep one of them, with a stay long enough for both. || Zwei Via-Halte hintereinander liegen in Gehdistanz zueinander. Behalten Sie einen davon, mit einem Aufenthalt, der für beide reicht. || Deux arrêts via consécutifs sont à distance de marche l’un de l’autre. Gardez-en un seul, avec un temps d’arrêt suffisant pour les deux. || Due fermate via consecutive sono raggiungibili a piedi l’una dall’altra. Tienine una sola, con una sosta sufficiente per entrambe.
 Not enough time to change. || Zu wenig Zeit zum Umsteigen. || Pas assez de temps pour changer. || Tempo insufficiente per il cambio.
 Platform changed || Abfahrtsort geändert || Changement de voie, quai ou embarcadère || Cambio di binario, corsia o imbarcadero
 Recenter || Zentrieren || Recentrer || Ricentra

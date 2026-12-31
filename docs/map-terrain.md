@@ -466,6 +466,9 @@ Without them, or where a way fits no track, a train goes as before.
   once they are there, what was laid without them is laid again.
 - **Memory:** ways nobody asked for in 40 batches are forgotten, and there are never more than 1500.
 
+On Android the shared rules do all of this ([shared-logic.md](shared-logic.md#trains-on-their-tracks)), at every zoom, flat or tilted, on the map and in the 3D
+terrain. The app has the whole `rails.bin` (1.3 MB) and lets go of it 90 s after the last question, or when the system is short of memory.
+
 ## What is dug into the ground (`apps/web/src/app/map13-dug.ts`, `apps/web/src/dug.ts`, `apps/web/scripts/dug.mts`)
 
 Underpasses, tunnel mouths, retaining walls and quays, from the iPhone's `tunnels.bin`, `walls.bin` and `shores.bin`. Only in the new

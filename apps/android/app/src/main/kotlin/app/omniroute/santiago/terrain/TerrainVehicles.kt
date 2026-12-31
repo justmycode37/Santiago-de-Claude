@@ -8,6 +8,7 @@ import app.omniroute.santiago.map.FleetView
 import app.omniroute.santiago.map.FleetWant
 import app.omniroute.santiago.map.OwnOnMap
 import app.omniroute.santiago.map.PlatformDetails
+import app.omniroute.santiago.map.RailWays
 import app.omniroute.santiago.map.id
 import app.omniroute.santiago.map.key
 import app.omniroute.santiago.tracking.OwnVehicle
@@ -23,9 +24,10 @@ import kotlinx.coroutines.withContext
 internal class TerrainVehicles(
     private val own: OwnVehicle,
     private val maxVehicles: Int,
+    rails: RailWays = RailWays.app,
     dotNow: () -> Coord?,
 ) {
-    private val fleet = Fleet()
+    private val fleet = Fleet(rails)
     private val place = OwnOnMap(own, fleet, dotNow)
     private var before: OwnVehicle.OnMap? = null
     private var told: VehiclesResponse? = null
@@ -79,7 +81,7 @@ internal class TerrainVehicles(
         fleet.show(next, focus)
         entries = next.mapValues { (id, motion) ->
             val had = entries[id]
-            if (had?.motion === motion) had else FleetEntry(motion).also { new -> had?.let(new::badgedAs) }
+            if (had?.motion === motion) had else FleetEntry(fleet, id, motion).also { new -> had?.let(new::badgedAs) }
         }
         changed = true
     }

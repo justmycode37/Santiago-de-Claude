@@ -260,7 +260,22 @@ pub struct Visit {
     pub(super) about: Option<End>,
     pub(super) origin: Option<String>,
     pub(super) destination: Option<String>,
+    pub(super) asking: Asking,
 }
+
+/// What a new plan is for, as far as it matters to whether they are asked if they have been at a via.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize, Default, Clone, Copy)]
+#[serde(rename_all = "camelCase", default)]
+pub(super) struct Asking {
+    /// It goes on from the vehicle they are on.
+    pub(super) on_board: bool,
+    /// It goes on from where they stand: the engine plans nothing through one of several places from so near.
+    pub(super) from_here: bool,
+    /// The via will be one of several.
+    pub(super) among: bool,
+}
+const AT_VIA_KM: f64 = 0.03;
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize, Default)]
@@ -278,12 +293,31 @@ pub(super) struct Spot {
     pub(super) behind: bool,
     pub(super) since: Option<f64>,
     pub(super) remaining: f64,
+    /// They may have been there: only they can tell, before a new plan leaves it out.
+    pub(super) ask: bool,
     pub(super) row_after: Option<bool>,
     pub(super) host: Option<Host>,
 }
 
 impl Visit {
     pub(super) fn locate(self) -> Option<Spot> {
+        let (near, stay_s) = (self.stands_at(), self.stay_s);
+        // Since it changed, the journey may not lead to where they stand any more.
+        let spot = self.find().or_else(|| near.then(|| Spot { remaining: stay_s, ..Default::default() }))?;
+        Some(Spot { ask: spot.ask || near, ..spot })
+    }
+
+    /// They stand at the via, a place among several, and a new plan would start there.
+    fn stands_at(&self) -> bool {
+        let at = |v: &Via| v.point.as_ref().zip(self.here.as_ref()).is_some_and(|(a, b)| a.distance(b) < AT_VIA_KM);
+        self.asking.from_here
+            && !self.steps.is_empty()
+            && !self.station.starts_with("st:")
+            && (self.asking.among || self.vias.len() > 1)
+            && self.vias.len().checked_sub(self.n).and_then(|j| self.vias.get(j)).is_some_and(at)
+    }
+
+    fn find(self) -> Option<Spot> {
         let (i, stop) = if self.steps.first()?.anchors.is_some() {
             let (i, s, a) = self
                 .steps
@@ -355,6 +389,7 @@ impl Visit {
                     .is_some_and(|(a, b)| a.distance(b) >= far);
                 since.is_some() && self.steps[on].kind != Kind::Ride && (p > on || left)
             });
+        let ask = behind || self.asking.on_board && since.is_some() && !self.station.starts_with("st:");
         let host = self
             .about
             .as_ref()
@@ -364,6 +399,7 @@ impl Visit {
             since,
             behind,
             remaining,
+            ask,
             row_after,
             host,
             i,

@@ -55,6 +55,7 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.community.CommunityLaunch
 import app.omniroute.santiago.community.searchCommunity
+import app.omniroute.santiago.journeys.VIA_ROLE
 import app.omniroute.santiago.map.VehicleLineResults
 import app.omniroute.santiago.places.localizedPlaceTitle
 import app.omniroute.santiago.places.swissNow
@@ -650,6 +651,7 @@ internal fun SearchScreen(
         when (search.role) {
             "home" -> "Search for your home"
             "work" -> "Search for your work"
+            VIA_ROLE -> "Add a via stop"
             null ->
                 when {
                     search.start -> if (model.origin != null) "Starting point" else "Your location"
@@ -1371,6 +1373,7 @@ private fun RoleSettingHeader(
         when (role) {
             "home" -> tr("Set your home")
             "work" -> tr("Set your work")
+            VIA_ROLE -> tr("Add a via stop")
             else -> tr("Add a place")
         }.uppercase(Locale.forLanguageTag(currentTranslationSnapshot().language))
     Row(

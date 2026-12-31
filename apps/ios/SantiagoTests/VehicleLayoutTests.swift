@@ -947,11 +947,32 @@ struct VehicleLayoutTests {
         #expect(makes.of(mode: .tram, category: "T", operator: "BERNMOBIL", name: "6") != a)
     }
 
+    /// The shared fleet says how the parts of one stand on the heights the world knows. (Sizes, slopes, cabs and joints: engine/rust/crates/coach.)
+    @Test func itsPartsStandWhereTheWorldHasThem() throws {
+        let to = at(1000), layout = VehicleLayout(), one = tram("a", VehicleHop(
+            from: zero, to: to, dep: 0, arr: 100, nextSeq: 2, way: way(zero, to), mode: .tram
+        ))
+        layout.step([one], at: 50, clock: 0)
+        let placed = try #require(layout.place([one], clock: 0) { _, _ in .yes }.first), n = one.make.parts.count
+        func stand(_ zero: CLLocationCoordinate2D?) throws -> VehicleLayout.Stood {
+            let row = VehicleLayout.Standing(
+                id: "a", cars: placed.cars.map { $0.map { [VehicleBodies.point($0.0), VehicleBodies.point($0.1)] } },
+                seas: [[500, nil]] + Array(repeating: [500, 500], count: n - 1)
+            ), all = layout.coaches([row], round: zero, zoom: 19, scale: 10)
+            return try #require(all.first ?? nil)
+        }
+        let stood = try stand(zero), first = try #require(stood.coaches.first)
+        #expect(stood.coaches.count == n && stood.coaches.map(\.part) == Array(0 ..< n) && stood.bar == nil)
+        #expect(stood.coaches.allSatisfy { $0.rear.z == 500 && $0.front.z == 500 && $0.car == -1 })
+        #expect(first.width == Float(one.make.width) && first.joint != nil && stood.coaches.last?.joint == nil)
+        let middle = (first.rear.x + stood.coaches[n - 1].front.x) / 2
+        #expect(abs(Double(middle) - 500) < 1)
+        #expect(stood.seas[0][0] == 500 && stood.seas[0][1] == nil)
+        let flat = try stand(nil)
+        #expect(flat.coaches.isEmpty && flat.seas.count == n)
+    }
+
     @Test func looks() {
-        let bus = VehicleMake.of(mode: .bus, category: "B", operator: "", name: "10")
-        #expect(VehicleLook.width(bus, zoom: 15, pointsPerMetre: 0.6) == 2.5)
-        #expect(VehicleLook.width(bus, zoom: 17, pointsPerMetre: 2.4) == 3.3 * 2.4, "no wider than its lane")
-        #expect(VehicleLook.width(bus, zoom: 19, pointsPerMetre: 10) == 25.5)
         #expect(!VehicleLook.due(since: 0.1, pointsPerSecond: 3, tilted: false, free: false))
         #expect(VehicleLook.due(since: 0.1, pointsPerSecond: 3, tilted: false, free: true))
         #expect(VehicleLook.due(since: 0.016, pointsPerSecond: 40, tilted: false, free: false))

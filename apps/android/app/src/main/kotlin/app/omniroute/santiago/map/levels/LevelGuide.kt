@@ -47,14 +47,24 @@ internal class LevelGuide {
         lastWalk = null
     }
 
-    fun update(scene: LevelScene, follow: FollowState?): Decision {
+    /** [indoor]: the level the phone knows the traveller to be on; null: nobody knows, or not at this station. */
+    fun update(
+        scene: LevelScene,
+        follow: FollowState?,
+        indoor: IndoorLevel? = null,
+        nowS: Double = System.nanoTime() / 1e9,
+    ): Decision {
         if (station != scene.key) {
             reset()
             station = scene.key
         }
+        val known = indoor?.takeIf { it.station == scene.key }
         val question =
             JSONObject()
                 .put("state", state)
+                .put("indoor", known?.level)
+                .put("matched", known?.matched == true)
+                .put("now", nowS)
                 .put("floors", JSONArray(scene.floors.map { it.id }))
                 .put("play", follow?.let { playOf(scene, it) } ?: JSONObject.NULL)
         take(LevelRules.ask("go", question))

@@ -13,7 +13,7 @@ The three apps share a Rust query engine and application rules. Native apps link
 | [Live journeys](../engine/rust/crates/rules/src/live.rs) | Due legs, retry delays, reminder intervals, stale notices and which changes to announce | Clock samples, connection state, timers, trip objects and localized speech |
 | [Following](../engine/rust/crates/rules/src/tracking/follow.rs), [walk rerouting](../engine/rust/crates/rules/src/guidance.rs) and [other vehicles](../engine/rust/crates/rules/src/ride/watch.rs) | Fix history that matters (last place on the way, or off it), when to look around, reroute or plan on, retry delays, which reply still counts, offers and when they lapse, the vehicle that replaces a planned one | Fixes in order, facts of the trips and journeys, the opaque state, local queries, storage of the trip itself, wording |
 | [Query session](../engine/rust/crates/client/src/session.rs) | Release activation, private file restrictions, search stages, live data freshness, estimates and memory pressure | Timers, cancellation, file IO and resource limits |
-| [Journey timeline](../engine/rust/crates/rules/src/timeline.rs) | Through rides, display steps, where each via is and whose row says it, live calls and restored stops, step times, stays, changes, the walks between refreshed rides, the walks a moved platform leaves to be routed again, whether the answer for a walk asked for earlier still fits, another vehicle of the line, the part of a trip a leg covers, where a plan from on board begins | Protobuf legs, trips and coordinates in; the returned indexes applied to those records, observed times and GPS place, drawing and words |
+| [Journey timeline](../engine/rust/crates/rules/src/timeline.rs) | Through rides, display steps, where each via is, whose row says it and whether to ask if one has been there, live calls and restored stops, step times, stays, changes, the walks between refreshed rides, the walks a moved platform leaves to be routed again, whether the answer for a walk asked for earlier still fits, another vehicle of the line, the part of a trip a leg covers, where a plan from on board begins | Protobuf legs, trips and coordinates in; the returned indexes applied to those records, observed times and GPS place, drawing and words |
 | [Journey](../engine/rust/crates/rules/src/journey.rs) and [station changes](../engine/rust/crates/rules/src/ways/transfer.rs) | Plan answers, row warnings, countdowns, next stop, platform replacement, path selection and access evidence | Protobuf rows, selected graph revision, map drawing, translations and screen reader output |
 | [Board](../engine/rust/crates/rules/src/board.rs) and [formation](../engine/rust/crates/rules/src/formation.rs) | Departure order, cancellation memory, refresh timing, six-row pages, expiry, doors and transfer ranking | Board and formation transport, train and platform drawing, widgets |
 | [Search](../engine/rust/crates/rules/src/search_intent.rs) and [Now](../engine/rust/crates/rules/src/now.rs) | Aliases, intent, ordered queries, categories, result ranking, pins and return-trip suggestions | Search field, Swiss clock, platform index and per-user data |
@@ -73,6 +73,7 @@ Which vehicles are on a map, where each of them is and how it lies there is one 
 | `step`, `place` or both as `frame` | The clocks, the view and what is followed; then the rows. With `pace` it also says when the next step is worth it (`wait`, ms) |
 | `own` in `step` | The vehicle the phone is in, on the way and at the share that [`own`](own-vehicle.md) says |
 | `seat` | Where a camera or a dot is that goes along with one |
+| `coaches` | The parts of some in space, for a host that draws them itself ([below](#coaches-in-space)) |
 | `shown`, `spots`, `body` | Where they are without anything laid; for picking a way, for a host that finds out by itself what is in view, and for tests |
 
 Two that meet may be at different heights. A host that knows says `check`; then the answer has `checks` in place of rows, and the host asks once more with `levels`. `once` places a vehicle that is on no map, `cover` says which box to ask the local engine for, and when that is due again.
@@ -80,10 +81,53 @@ Two that meet may be at different heights. A host that knows says `check`; then 
 For a new platform this leaves:
 
 - **Asking the local engine**, at the times `vehicle-feed` gives, and handing on the answers.
-- **Laying a way on tracks and roads**, where it has a survey of them. Without one the engine's own ways do (`raw`).
+- **Laying a way on tracks and roads**, where it has a survey of them. Without one the engine's own ways do (`raw`). For tracks there is one question, [below](#trains-on-their-tracks).
 - **Tunnels, bridges and the land** at a metre of a way, if it draws them itself, and an open station's floors.
 - **Frames**: a step when `wait` is over or its display asks, and the rows to the engine.
-- **3D bodies**, for as long as the engine draws none ([map-engine.md](map-engine.md)).
+- **3D bodies**, for as long as the engine draws none ([map-engine.md](map-engine.md)): the models, their shaders and what each is lit by. What to draw where is [answered](#coaches-in-space).
+
+#### Coaches in space
+
+[`kante-coach`](../engine/rust/crates/coach/src/lib.rs) says how the parts of a vehicle stand, for the flat map's bodies and for every 3D view. A host asks its fleet, or `{"vehicle-map": {"coaches": …}}` for one that is in no fleet (then the row brings `make`, `mode` and `cars`):
+
+`coaches: {zero, zoom, scale, rows: [{id, seas, roped, marked, up, scale}]}`
+
+| | |
+| --- | --- |
+| `zero` | The place from which the answer is measured, in metres: x to the east, y to the north, z above the sea. `null`: only the heights are wanted, for a map seen from above |
+| `zoom`, `scale` | The camera's zoom and points a metre (of a row: where it is). From further away vehicles are drawn wider, but not into the next track or lane |
+| `seas` | How high the land, bridge, tunnel or rope is under the rear and the front of each part, `null` where the host does not know. Left out: the map lies flat |
+| `roped` | Those heights are the floor of a cabin under its rope |
+| `marked` | It is looked at: it has its doors from near by |
+| `up` | Whether its track goes uphill here, where the host has a survey that says so |
+
+There is an answer for each row, `null` for one the fleet does not have:
+
+| | |
+| --- | --- |
+| `coaches` | The parts that are seen, the rear one first: `part`, `rear` and `front` (the middle of its floor), `width`, `height`, `car` (its number in `vehicles.json`, -1 for a plain shape), `flags`, `link` (metres to the next part if one can walk on into it, else 0) and `doors` (metres from its rear) |
+| `flags` | 1 a cab in front, 2 a cab behind, 4 a round mark as its way is not known, 32 the model looks back, 128 the last part, 512 it hangs in the air and has no shade. The other bits are the host's |
+| `joint` of a part | The rubber to the next one: `width`, `height`, its `rear` told from this part's front and its `front` from the next part's rear. So it goes along with whatever a host moves |
+| `bar` | From the roof of a plain cabin to its rope |
+| `seas` | The heights of all parts as they are drawn: what hangs is level |
+
+On a slope each part and each gap has its real length, from the middle one on. A funicular's car looks uphill, also where its track is nearly level for a while: the fleet remembers it.
+
+The host still has: the heights themselves, how soft one goes into a tunnel (`gone`), colours, who steps back, the models and their levels, and depth.
+
+### Trains on their tracks
+
+A host with the survey (`rails.bin` and `platform-tracks.bin`) opens both with `load` and keeps the three numbers it gets. It may `release` the first and the third while nobody looks, and hands the session back when it loads them again. All else is [one rule](../engine/rust/crates/rules/src/railway/placement.rs), and the clients for it are made (`RailWire`, `OwnWire`):
+
+| Ask | |
+| --- | --- |
+| `place` | The vehicles of an answer (`rows`) by the names of the fleet's record, their ways as the engine encoded them (`path`, `start`, `end`). For each: `behind`, `way`, `onward` and `point`, to go into the record in place of its own, without `raw`. `null`: it stays as it was sent. Handles before `oldest` hold no more |
+| `lay` of `own` | The hops told to the rules of the [vehicle someone sits in](own-vehicle.md), with their `survey`. `linked`: they follow each other, as those of a plan. `berths`: the session of `assign`, for a host that has another one for that |
+| `ridden` of `own` | A piece that `geometry` gave back, as the fleet's record takes it: the same track with the same `key` and `laid` as from `place`. `null`: it has no survey |
+
+A host that loads the survey in tiles takes another `session` with each other survey, and asks `lay` again: what lies beyond the tiles stays as it was sent until then.
+
+Which platform track a train has, what was laid before and when it is forgotten are not the host's to know. Android does it so (`map/RailWays.kt`). The iPhone and the website lay their ways with `vehicles` and keep them themselves. Where the survey is in a worker, `own` of `railway` is the same question as `lay`.
 
 ### Station files and transfers
 
@@ -218,11 +262,11 @@ A new platform uploads the groups, supplies a palette and materials, interpolate
 
 ## The level map
 
-The [levels of a station on the map](../engine/rust/crates/rules/src/architecture/levels/mod.rs) are scene batch 131, asked and answered like the viewer: one JSON command, then a JSON header with packed data after it. Batch 132 cuts the edge of a floor into the land and takes packed numbers only. Nothing is kept between two questions. A host hands back `standing` and `state` as it got them and does not read them.
+The [levels of a station on the map](../engine/rust/crates/rules/src/architecture/levels/mod.rs) are scene batch 131, asked and answered like the viewer: one JSON command, then a JSON header with packed data after it. Batch 132 cuts the edge of a floor into the land and takes packed numbers only. Batches 133 to 135 say [what is seen](#what-is-seen-on-an-open-level) of the vehicles. Apart from those, nothing is kept between two questions. A host hands back `standing` and `state` as it got them and does not read them.
 
 | Command | Answer |
 | --- | --- |
-| `scene` | The floors one can look at, or `null`. For each its number, name, triangles, outline, the squares without the map's names and, with `flat`, a plan. For the station the signs with the zooms they are read at, the tracks, and the places whose height a host looks up |
+| `scene` | The floors one can look at, or `null`. For each its number, name, triangles, outline, the squares without the map's names and, with `flat`, a plan. For the station the signs with the zooms they are read at, `sight` for batch 133, and the places whose height a host looks up |
 | `sea` | How high the station's level 0 is, from the heights found at those places |
 | `near` | Whether to load the station under the map, keep the open one or change over |
 | `board` | The level of a platform or a stop |
@@ -231,7 +275,22 @@ The [levels of a station on the map](../engine/rust/crates/rules/src/architectur
 
 A corner has 16 bytes: x, y, z in 1/32 m, a tone, a normal and two texture coordinates. A picture of the masks has one byte for each cell of the grid: 128 at the edge, 127 more for 6 m inwards. `scale` turns the model's metres into those of the host's map. Android leaves them as they are and stretches them in its shader.
 
-A new platform uploads the triangles and masks, chooses a colour for each tone, draws the ground where the masks say so, writes the signs and looks up heights. It needs no geometry, sign placement, zoom limits or rule for changing floors. Which vehicles are seen on an open level is decided in Rust for Android (`railway`), and still in Swift and TypeScript on the iPhone and the website, which also cut and fade single coaches.
+A new platform uploads the triangles and masks, chooses a colour for each tone, draws the ground where the masks say so, writes the signs and looks up heights. It needs no geometry, sign placement, zoom limits or rule for changing floors.
+
+### What is seen on an open level
+
+[`sight.rs`](../engine/rust/crates/rules/src/architecture/levels/sight.rs) decides which vehicles are on the level that is looked at. A vehicle is on one level with all of it: that of the track most of its parts are on, or the one it is coming to under the ground. A tram or a bus has no track among the station's. In the tilted view its height tells the level, on the flat map its nearest stop does. A vehicle goes over from one level to the other in 0.45 s.
+
+Batch 133 takes a u32 with the length of `sight`, that text, zeros up to a multiple of four, and each floor's outline (picture `field` of the masks), lowest floor first. It returns a u32 number for the station. Rust keeps the last four stations. Batches 134 and 135 answer nothing for a number it no longer knows, and the host opens the station again.
+
+A level takes the station's number and the floor's index as u32, then nine f64: `kx`, `x0`, `ky`, `y0`, `sea`, `open`, and the eye's x, y and height. A place `(x, y)` lies at `(x0 + kx·x, y0 + ky·y)` in the station's metres, and all heights are above the sea. `open` says how far the host has opened the level, 0 to 1.
+
+| Batch | Input | Answer |
+| --- | --- | --- |
+| 134, vehicles | u32 flags (1: the view is tilted, with heights and an eye; 2: no level is looked at any more, the first one is closing), number of levels, number of vehicles. The levels, the one looked at first. For each vehicle u32 flags (1: followed or open, so its badge stays) and number of parts, f32 `on` and seconds since it was last asked about (below 0: never). For each part six f32 for its two ends and u32 flags (1: in a tunnel, 2: the bar a cabin hangs on) | All f32. For each vehicle `on`, how much of its badge is there, and where `on` is going (0 or 1). For each part the heights of both ends, how clear each end is, and how much of the part is there |
+| 135, places on the land | u32 flags (1: tilted) and number of places, one level, three f32 for each place | One byte each. 1: it has to go, because the land is open there or it stands between the eye and the level |
+
+A host hands `on` back in the next frame and draws another one while `on` has not arrived. A host that can cut single pixels at the rim uses `1 - on` for that, as the iPhone does. One that draws or drops whole coaches uses how much of the part is there, as the website does. On the flat map, and on Android in the open pit too, a coach is hidden when nothing of it is there, and the map's engine lets it fade.
 
 ## Remaining boundaries and release checks
 

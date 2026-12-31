@@ -83,7 +83,7 @@ final class MapLevels {
     func hides(_ c: CLLocationCoordinate2D, land: Double?,
                eye: (place: CLLocationCoordinate2D, height: Double)?) -> Bool
     {
-        land.map { sight(from: eye)?.hides(c, land: $0) ?? false } ?? covers(c)
+        land.map { sight(from: eye)?.hides([(c, $0)])[0] ?? false } ?? covers(c)
     }
     /// What of the vehicles is seen; nil: all of them.
     func sight(from eye: (place: CLLocationCoordinate2D, height: Double)?) -> LevelSight? {
