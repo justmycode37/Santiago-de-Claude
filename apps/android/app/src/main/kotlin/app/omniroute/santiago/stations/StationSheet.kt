@@ -902,8 +902,7 @@ internal fun StationGuidanceSheet(
                             }
                         }
                     }
-                    val sources =
-                        remember(state.loaded) { state.loaded?.attribution.orEmpty().joinToString(" · ") }
+                    val sources = remember(state.loaded) { state.loaded?.attribution.orEmpty().joinToString(" · ") }
                     if (sources.isNotEmpty()) {
                         Text(
                             text = sources,

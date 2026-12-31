@@ -342,7 +342,8 @@ class StationRouterTest {
         val m =
             F.copy(key = "_fixture_closed").open {
                 val edges = getJSONObject("graph").getJSONArray("edges")
-                val stairs = List(edges.length(), edges::getJSONObject).first { it.getInt("a") == 6 && it.getInt("b") == 10 }
+                val stairs =
+                    List(edges.length(), edges::getJSONObject).first { it.getInt("a") == 6 && it.getInt("b") == 10 }
                 stairs.put("closed", JSONObject().put("until", "2027-01-10"))
             }
         val r = route(p3, p1, m = m)

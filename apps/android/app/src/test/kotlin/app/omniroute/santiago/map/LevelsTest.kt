@@ -38,7 +38,9 @@ class LevelsTest {
         val floors =
             """[{"id":1,"tag":"1","name":{"kind":"platforms","text":"1–4"}},""" +
                 """{"id":-1,"tag":"−1","name":{"kind":"place","text":"Underpass"}}]"""
-        val own = station?.let { """{"key":"$it","name":"Olten","sources":["© swisstopo","data.sbb.ch"],"floors":$floors}""" }
+        val own = station?.let {
+            """{"key":"$it","name":"Olten","sources":["© swisstopo","data.sbb.ch"],"floors":$floors}"""
+        }
         told("""{"station":$own,"level":$level,"here":null,"byHand":$byHand,"none":[],"coming":null}""")
     }
 

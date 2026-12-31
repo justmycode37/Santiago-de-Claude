@@ -20,8 +20,8 @@ suspend fun layoutKey(context: Context, stationId: String): String? = StationCat
 
 /**
  * The station models packed into the app: `assets/stations3d/` (index.js, solid-index.js, <key>.js, <key>.solid.js),
- * and the layouts of the other railway stations (`layouts/<five digits>.json`, many in one): platforms, tracks and stairs as mapped, with
- * no ways to walk.
+ * and the layouts of the other railway stations (`layouts/<five digits>.json`, many in one): platforms, tracks and
+ * stairs as mapped, with no ways to walk.
  */
 object StationCatalog {
     /** Asset folders tried in order. */
@@ -31,9 +31,7 @@ object StationCatalog {
     /** So many digits of a station's number are the name of the file its layout is in. */
     private const val PACK = 5
 
-    /**
-     * stop id → model key, the keys that have a 3D companion, and the stations with a layout.
-     */
+    /** stop id → model key, the keys that have a 3D companion, and the stations with a layout. */
     class Index(
         val byUic: Map<String, String>,
         val solidKeys: Set<String>,

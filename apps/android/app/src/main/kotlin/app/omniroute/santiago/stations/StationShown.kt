@@ -90,16 +90,17 @@ internal fun StationTrain.Standing.told(
 ): JSONObject {
     val cars =
         layout.cars.array { car ->
-            val coach = car.coach?.let {
-                JSONObject()
-                    .put("kind", it.kind.name.lowercase())
-                    .put("cls", it.travelClass)
-                    .put("closed", it.closed)
-                    .put("recommended", it.recommended)
-                    .put("declassed", it.declassed)
-                    .put("sectors", JSONArray(it.sectors))
-                    .put("sign", it.number?.toString())
-            }
+            val coach =
+                car.coach?.let {
+                    JSONObject()
+                        .put("kind", it.kind.name.lowercase())
+                        .put("cls", it.travelClass)
+                        .put("closed", it.closed)
+                        .put("recommended", it.recommended)
+                        .put("declassed", it.declassed)
+                        .put("sectors", JSONArray(it.sectors))
+                        .put("sign", it.number?.toString())
+                }
             JSONObject()
                 .put("a", car.a.pair())
                 .put("b", car.b.pair())

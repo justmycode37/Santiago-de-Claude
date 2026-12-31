@@ -241,8 +241,7 @@ internal class StationViewState(
     private fun tapCoach(index: Int) {
         clearTap()
         if (selectedCoach == index && (pov || frameOnTrain)) clearCoach()
-        else if (pov) selectedCoach = index
-        else showCoach(index)
+        else if (pov) selectedCoach = index else showCoach(index)
     }
 
     /** The train platforms of the model among those tapped, by the names it has for them. */
@@ -370,14 +369,13 @@ internal class StationViewState(
 
     /** Where you are (the caller's fix), its accuracy in metres. A fix on the way can set the step at hand. */
     fun updateHere(p: StationPoint.Coordinate?, accuracy: Double?) {
-        val you =
-            p?.let {
-                deed()
-                    .put("at", JSONArray().put(it.longitude).put(it.latitude))
-                    .put("level", it.level)
-                    .put("sure", it.level != null)
-                    .put("accuracy", accuracy?.takeIf(Double::isFinite))
-            }
+        val you = p?.let {
+            deed()
+                .put("at", JSONArray().put(it.longitude).put(it.latitude))
+                .put("level", it.level)
+                .put("sure", it.level != null)
+                .put("accuracy", accuracy?.takeIf(Double::isFinite))
+        }
         post("station.you", JSONObject().put("you", you ?: JSONObject.NULL))
     }
 
@@ -495,7 +493,8 @@ internal class StationViewState(
             val (r, st) =
                 withContext(Dispatchers.Default) {
                     if (planned != null || a == null || b == null) {
-                        return@withContext planned?.let { l.route(it, ((b ?: a) as? StationPoint.Platform)?.ref) } to null
+                        return@withContext planned?.let { l.route(it, ((b ?: a) as? StationPoint.Platform)?.ref) } to
+                            null
                     }
                     val off = atArrival(m, a)
                     val door = atDoor(m, off, b, doors, p) ?: b
@@ -504,7 +503,8 @@ internal class StationViewState(
                     val r = routeBetween(l, off, door, p)
                     val st =
                         if (a is StationPoint.Platform && a.sector == null && r != null) {
-                            runCatching { m.rules.sectors(endpoint(m, a, true), endpoint(m, door, true), p) }.getOrNull()
+                            runCatching { m.rules.sectors(endpoint(m, a, true), endpoint(m, door, true), p) }
+                                .getOrNull()
                                 ?: runCatching {
                                     m.rules.sectors(endpoint(m, a, false), endpoint(m, door, false), p)
                                 }

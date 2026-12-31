@@ -42,11 +42,11 @@ import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.map.HIKING_CREDIT
-import app.omniroute.santiago.map.MapAttribution
-import app.omniroute.santiago.map.RELIEF_CREDIT
 import app.omniroute.santiago.map.LevelName
 import app.omniroute.santiago.map.LevelPickerFloor
 import app.omniroute.santiago.map.LevelPickerState
+import app.omniroute.santiago.map.MapAttribution
+import app.omniroute.santiago.map.RELIEF_CREDIT
 import app.omniroute.santiago.map.SantiagoMapState
 import app.omniroute.santiago.map.mapAttributionLabel
 import app.omniroute.santiago.mapAttributionHeightDp

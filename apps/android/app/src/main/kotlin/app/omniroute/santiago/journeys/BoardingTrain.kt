@@ -146,7 +146,10 @@ internal fun Part.Ride.inStation(arriving: Boolean): StationTrain.Ride? {
         heading = StationWire.heading(way),
         service = service,
         arriving = arriving,
-        title = listOf(if (kind == "train") "" else kind.replaceFirstChar(Char::uppercase), leg.line.name).joinToString(" ").trim(),
+        title =
+            listOf(if (kind == "train") "" else kind.replaceFirstChar(Char::uppercase), leg.line.name)
+                .joinToString(" ")
+                .trim(),
     )
 }
 

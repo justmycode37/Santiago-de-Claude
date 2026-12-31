@@ -16,8 +16,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * A station by itself, drawn by an engine of its own (docs/map-engine.md, "One station by itself"). Fingers go to it, and
- * what it shows to [state].
+ * A station by itself, drawn by an engine of its own (docs/map-engine.md, "One station by itself"). Fingers go to it,
+ * and what it shows to [state].
  */
 @SuppressLint("ViewConstructor")
 internal class StationSurface(context: Context, style: BaseMap, private val state: StationViewState) :

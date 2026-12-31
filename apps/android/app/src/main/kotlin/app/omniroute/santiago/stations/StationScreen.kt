@@ -275,7 +275,15 @@ fun StationScreen(
         )
     }
 
-    LaunchedEffect(state.loaded, state.train, state.rides, state.route, state.selectedCoach, state.trainSector, boardPlan) {
+    LaunchedEffect(
+        state.loaded,
+        state.train,
+        state.rides,
+        state.route,
+        state.selectedCoach,
+        state.trainSector,
+        boardPlan,
+    ) {
         state.tellTrains(boardPlan)
     }
 
