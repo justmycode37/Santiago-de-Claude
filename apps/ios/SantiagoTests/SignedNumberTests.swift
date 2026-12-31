@@ -52,8 +52,8 @@ struct SignedNumberTests {
         }
         #expect([-1, 0, 2].map { shown(QuayText.level($0, isRightToLeft: true)) } == ["[−1]", "0", "2"])
         #expect([-1, 0, 1.5].map { shown([Station3D.Level].signed($0, isRightToLeft: true)) } == ["[−1]", "0", "1.5"])
-        #expect(QuayText.level(-1, isRightToLeft: false) == "−1" && StationLabels
-            .signed(1.5, isRightToLeft: false) == "1.5")
+        #expect(QuayText.level(-1, isRightToLeft: false) == "−1")
+        #expect([Station3D.Level].signed(1.5, isRightToLeft: false) == "1.5")
         #expect(SignedNumber.kept("Deck −1", isRightToLeft: true) == "Deck −1")
     }
 

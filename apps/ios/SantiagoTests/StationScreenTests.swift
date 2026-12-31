@@ -90,7 +90,7 @@ final class StationScreenTests: XCTestCase {
         XCTAssertEqual(says()?.text, "Floor unknown · ±12 m")
         u.fix?.levelProbs = [0: 0.55, -1: 0.41, 1: 0.04]
         XCTAssertEqual(says()?.text, "Floor unsure: 0 55 % or −1 41 % · ±12 m")
-        (u.fix?.level, u.fix?.levelProb) = (0, 0.58)
+        u.fix?.level = 0; u.fix?.levelProb = 0.58
         XCTAssertEqual(says(), .init(text: "Probably level 0 (58 %) · ±12 m", sure: false))
         u.fix?.levelProb = 0.9; u.place.onWay = true
         XCTAssertEqual(says(), .init(text: "You: level 0 · ±12 m · on the way", sure: true))
