@@ -3,7 +3,9 @@ import { developerMode } from './dom.ts';
 import { soon } from './station-shape.ts';
 import {
   StationRoute,
+  levelTag,
   loadRailLayout,
+  numberTag,
   placeWords,
   stationJourneyRoute,
   type StationRouteEndpoint,
@@ -263,9 +265,8 @@ const icon = (name: string, size = 18): SVGSVGElement =>
       `<svg class="stv-ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ` +
       `stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name] || ''}</svg>`,
   }).content.firstChild as SVGSVGElement;
-const levelTag = (l: number) => ((r) => (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r))(Math.round(l * 10) / 10);
 const levelText = (v: SolidView, id: number, sep = ', ') =>
-  ((lv) => `Level ${levelTag(id)}${lv?.name ? sep + lv.name : ''}`)(v.levels.find((l) => l.id === id));
+  ((lv) => `Level ${levelTag(v.levels, id)}${lv?.name ? sep + lv.name : ''}`)(v.levels.find((l) => l.id === id));
 const byText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 const mins = (s: number) => (s < 45 ? 'under a minute' : `${Math.round(s / 60)} min`);
 const nearestOf = <T>(items: T[], xyOf: (x: T) => XY, [fx, fy]: XY) =>
@@ -762,11 +763,11 @@ function floorsRail() {
       .map((l) =>
         btnA(
           'stv-floor' + (used.has(l.id) ? ' used' : ''),
-          `Level ${levelTag(l.id)}${l.name ? ', ' + l.name : ''}`,
+          `Level ${levelTag(v.levels, l.id)}${l.name ? ', ' + l.name : ''}`,
           { 'data-l': String(l.id), title: l.name || '' },
           () => (lastChange.focusLevel === l.id ? v.whole() : v.floor(l.id)),
           el('span', 'stv-pb'),
-          levelTag(l.id),
+          levelTag(v.levels, l.id),
         ),
       ),
     btn('stv-floor stv-all', v.route ? 'The whole way' : 'The whole station', () => v.whole(), icon('whole', 18)),
@@ -788,10 +789,11 @@ const syncFloors = () =>
     );
 const goStep = (i: number) =>
   view?.route && (i < 0 ? view.whole() : view.step(Math.min(view.route.steps.length - 1, i)));
-const stepMeta = (s: StationRouteStep, i: number, n: number, levelChange: boolean) =>
+type StepMarker = ReturnType<typeof StationRoute.markers>[number];
+const stepMeta = (s: StationRouteStep, i: number, n: number, m: StepMarker) =>
   [
     `Step ${i + 1} of ${n}`,
-    levelChange ? `level ${levelTag(s.level)} → ${levelTag(s.toLevel)}` : `level ${levelTag(s.level)}`,
+    `level ${numberTag(m.number)}` + (m.levelChange ? ` → ${numberTag(m.toNumber)}` : ''),
     s.len ? `${s.len} m` : '',
   ]
     .filter(Boolean)
@@ -857,7 +859,7 @@ function renderGuide(
   if (!r) {
     if (v.model.layoutNote) {
       ui.sub.textContent =
-        focusLevel == null ? 'Station layout · Drag to turn, pinch to zoom' : 'Level ' + levelTag(focusLevel);
+        focusLevel == null ? 'Station layout · Drag to turn, pinch to zoom' : 'Level ' + levelTag(v.levels, focusLevel);
       if (cur?.opts.journeyWalk)
         g.append(div('stv-text', 'No mapped walking path is available for this part of the journey.'));
       return void g.append(div('stv-text', v.model.layoutNote));
@@ -877,7 +879,7 @@ function renderGuide(
     return void g.append(...announcements(v));
   }
   const markers = StationRoute.markers(v.model, r);
-  const changes = r.steps.filter((_, i) => markers[i].changes);
+  const changes = r.steps.flatMap((s, i) => (markers[i].changes ? [{ ...s, number: markers[i].toNumber }] : []));
   const floors = changes.length
     ? `${changes.length} change${changes.length === 1 ? '' : 's'} of floor`
     : v.model.layoutNote
@@ -930,7 +932,7 @@ function renderGuide(
           'span',
           'stv-chip stv-k-' + s.kind,
           stepIcon(s),
-          `${KIND_NAME[s.kind] || s.kind} ${s.dir === 'down' ? 'down' : 'up'} to ${levelTag(s.toLevel)}`,
+          `${KIND_NAME[s.kind] || s.kind} ${s.dir === 'down' ? 'down' : 'up'} to ${numberTag(s.number)}`,
         ),
       ),
     );
@@ -959,7 +961,7 @@ function renderGuide(
       div(
         'stv-step' + (s.warn ? ' warn' : ''),
         stepIcon(s),
-        div('stv-step-main', div('stv-text', s.text), div('stv-meta', stepMeta(s, step, n, markers[step].levelChange))),
+        div('stv-step-main', div('stv-text', s.text), div('stv-meta', stepMeta(s, step, n, markers[step]))),
       ),
       ...(nx ? [div('stv-then', 'Then: ', el('span', null, nx.text))] : []),
     );
@@ -1723,15 +1725,16 @@ function renderYou(u: SolidUserState) {
     [t.className, t.textContent] = [
       'stv-you unsure',
       top.length > 1
-        ? `Floor unsure: ${top.map(([id, p]) => `${levelTag(+id)} ${Math.round(p * 100)} %`).join(' or ')} · ${acc}`
+        ? `Floor unsure: ${top.map(([id, p]) => `${levelTag(view!.levels, +id)} ${Math.round(p * 100)} %`).join(' or ')} · ${acc}`
         : `Floor unknown · ${acc}`,
     ];
   else if (u.levelProb != null && u.levelProb <= 0.6)
     [t.className, t.textContent] = [
       'stv-you unsure',
-      `Probably level ${levelTag(u.level)} (${Math.round(u.levelProb * 100)} %) · ${acc}`,
+      `Probably level ${levelTag(view.levels, u.level)} (${Math.round(u.levelProb * 100)} %) · ${acc}`,
     ];
-  else t.textContent = `You: level ${levelTag(u.level)} · ${acc}${u.mode === 'route' ? ' · on the way' : ''}`;
+  else
+    t.textContent = `You: level ${levelTag(view.levels, u.level)} · ${acc}${u.mode === 'route' ? ' · on the way' : ''}`;
 }
 export const StationView = {
   has,

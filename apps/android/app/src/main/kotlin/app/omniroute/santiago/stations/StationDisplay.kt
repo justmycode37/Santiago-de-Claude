@@ -31,8 +31,8 @@ private val BARE_NUMERIC_LEVEL_RE =
     Regex("""^(?:level|ebene|niveau|livello)\s*[-−–+]?\d+(?:\.\d+)?$""", RegexOption.IGNORE_CASE)
 
 /**
- * Formats a level id to one decimal place with proper plus/minus signs (`+1`, `0`, `−0.5`, `−2`), matching web
- * `levelExact`.
+ * Formats the number of a floor to one decimal place with proper plus/minus signs (`+1`, `0`, `−0.5`, `−2`), matching
+ * web `levelExact`.
  */
 internal fun formatLevelTag(level: Double): String {
     val r = (level * 10.0).roundToInt() / 10.0
@@ -42,6 +42,12 @@ internal fun formatLevelTag(level: Double): String {
     return if (r > 0) "+$mag" else "−$mag"
 }
 
+/** What the signs in the station call a level, a floor or a place near one. The survey has ids of its own. */
+internal fun List<Station3D.Level>.tag(level: Double): String {
+    val near = minByOrNull { abs(it.id - level) } ?: return formatLevelTag(level)
+    return formatLevelTag(near.number + level - near.id)
+}
+
 internal fun isBareNumericLevelName(name: String): Boolean = BARE_NUMERIC_LEVEL_RE.matches(name.trim())
 
 /**
@@ -49,7 +55,7 @@ internal fun isBareNumericLevelName(name: String): Boolean = BARE_NUMERIC_LEVEL_
  * stutters `+1 · Niveau 1` when the model's level name is already just `"Level 1"`.
  */
 internal fun formatFloorSlabLabel(level: Station3D.Level, language: String): String {
-    val tag = formatLevelTag(level.id)
+    val tag = formatLevelTag(level.number)
     val raw = level.name.trim()
     if (raw.isEmpty()) {
         val fallback = "Level ${tag.removePrefix("+")}"
@@ -69,9 +75,9 @@ internal fun formatFloorChipLabel(
     levelTemplate: String = "Level {1}",
 ): String {
     val raw = level.name.trim()
-    if (raw.isEmpty()) return levelTemplate.replace("{1}", RouterWords.levelShort(level.id))
+    if (raw.isEmpty()) return levelTemplate.replace("{1}", RouterWords.levelShort(level.number))
     val translated = translateStationLevelName(raw, language) ?: raw
-    return if (isBareNumericLevelName(raw)) translated else "${formatLevelTag(level.id)} · $translated"
+    return if (isBareNumericLevelName(raw)) translated else "${formatLevelTag(level.number)} · $translated"
 }
 
 /** Real model floor IDs traversed by [route] (including intermediate floors passed by lifts/escalators). */
@@ -129,15 +135,15 @@ internal fun selectRailFloors(
         val trName = if (raw.isEmpty()) "" else (translateStationLevelName(raw, language) ?: raw)
         val fullName =
             when {
-                trName.isEmpty() -> levelTemplate.replace("{1}", formatLevelTag(lv.id))
+                trName.isEmpty() -> levelTemplate.replace("{1}", formatLevelTag(lv.number))
                 isBareNumericLevelName(raw) -> trName
-                else -> "${levelTemplate.replace("{1}", formatLevelTag(lv.id))}, $trName"
+                else -> "${levelTemplate.replace("{1}", formatLevelTag(lv.number))}, $trName"
             }
         val prob = probs.firstOrNull { abs(it.first - lv.id) < 0.35 }?.second?.toFloat()?.coerceIn(0f, 1f) ?: 0f
         val focused = focusLevel != null && abs(focusLevel - lv.id) < 0.05
         RailFloorItem(
             level = lv,
-            tag = formatLevelTag(lv.id),
+            tag = formatLevelTag(lv.number),
             displayName = fullName,
             usedByRoute = lv.id in used,
             isFocused = focused,
@@ -1264,11 +1270,9 @@ internal data class FloorChangeChipData(
 )
 
 internal fun routeFloorChanges(route: StationRouter.Route): List<FloorChangeChipData> =
-    route.steps
-        .filterIndexed { i, _ -> route.markers[i].changes }
-        .map { s ->
-            FloorChangeChipData(s.kind, s.dir, s.toLevel, formatLevelTag(s.toLevel))
-        }
+    route.steps.zip(route.markers).mapNotNull { (s, m) ->
+        if (m.changes) FloorChangeChipData(s.kind, s.dir, s.toLevel, formatLevelTag(m.toNumber)) else null
+    }
 
 internal fun formatFloorChangeSummary(
     count: Int,

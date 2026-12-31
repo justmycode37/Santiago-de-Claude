@@ -16,6 +16,7 @@ import {
   type StationRouteResult,
   type StationRouteSnap,
   type StationRouteStepKind,
+  levelTag,
 } from '../src/station-route.ts';
 import { CLOCK } from '../src/now.ts';
 import { Mode, QuayPrecision, coord } from '../src/kante-api.ts';
@@ -1296,6 +1297,13 @@ test('Zürich HB: SZU island has three ShopVille accesses, two west lifts, and c
   const solid = window.STATION3D_SOLID!.zurich,
     { nodes, edges } = m.graph,
     szu = m.stops.filter((s) => s.uic === '8503088');
+  // Platform 31 is on −4 of the signs, which the survey calls −5.
+  const down = okRt(m, rt(m, { stop: { uic: '8503000', ref: '7' } }, { stop: { uic: '8503000', ref: '31' } })),
+    marks = SR.markers(m, down).filter((x) => x.changes);
+  eq(
+    [down.steps.at(-1)!.level, marks.at(-1)!.toNumber, levelTag(m.levels, -5), levelTag(m.levels, 0)],
+    [-5, -4, '−4', '0'],
+  );
   eq([window.STATION3D_INDEX['8503088'], szu.map((s) => s.ref).sort()], ['zurich', ['21', '22']]);
   const floor = szu[0].level,
     shop = m.levels.find((l) => l.name === 'ShopVille')!.id,

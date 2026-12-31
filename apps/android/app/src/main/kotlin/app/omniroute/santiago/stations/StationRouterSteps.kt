@@ -46,7 +46,14 @@ internal fun StationRouter.Route.follow(request: JSONObject): JSONObject? {
     return Rules.ask(RuleName.STATION_STEPS, JSONObject().put("follow", path)) as? JSONObject
 }
 
-internal data class StationMarker(val begin: Double, val cueUntil: Double?, val changes: Boolean)
+/** [number] and [toNumber]: the floors of the step as the signs number them. */
+internal data class StationMarker(
+    val begin: Double,
+    val cueUntil: Double?,
+    val changes: Boolean,
+    val number: Double,
+    val toNumber: Double,
+)
 
 /** One set of markers per walk, reused by every frame of the preview. */
 internal fun StationRouter.Route.previewMarkers(): List<StationMarker> {
@@ -58,7 +65,8 @@ internal fun StationRouter.Route.previewMarkers(): List<StationMarker> {
             .put("level", it.level)
             .put("toLevel", it.toLevel)
     }
-    val query = JSONObject().put("steps", input).put("floors", JSONArray(floors))
+    val levels = floors.array { JSONObject().put("id", it.id).put("number", it.number) }
+    val query = JSONObject().put("steps", input).put("floors", levels)
     val cues = Rules.ask(RuleName.STATION_STEPS, JSONObject().put("cues", query)) as JSONArray
     return List(cues.length()) {
         with(cues.getJSONObject(it)) {
@@ -66,6 +74,8 @@ internal fun StationRouter.Route.previewMarkers(): List<StationMarker> {
                 getDouble("begin"),
                 if (isNull("cueUntil")) null else getDouble("cueUntil"),
                 getBoolean("changes"),
+                getDouble("number"),
+                getDouble("toNumber"),
             )
         }
     }

@@ -353,14 +353,14 @@ internal fun StationTopHeader(
                 fun lvLabel(id: Double): String {
                     val raw = model?.levelInfo(id)?.name?.takeIf { it.isNotEmpty() }
                     return if (raw != null) translateStationLevelName(raw, language) ?: raw
-                    else levelWord.replace("{1}", formatLevelTag(id))
+                    else levelWord.replace("{1}", model?.levels.orEmpty().tag(id))
                 }
                 if (shown.levelSure && shown.level != null) {
                     "${lvLabel(shown.level)} · ±${shown.accuracy.roundToInt()} m" to true
                 } else {
                     val top =
                         shown.levelProbs.take(2).joinToString(" " + trStation("or") + " ") { (id, p) ->
-                            "${formatLevelTag(id)} (${(p * 100).roundToInt()} %)"
+                            "${model?.levels.orEmpty().tag(id)} (${(p * 100).roundToInt()} %)"
                         }
                     (trStation("Floor unsure") + if (top.isNotEmpty()) ": $top" else "") to false
                 }
@@ -1095,11 +1095,12 @@ private fun PrimaryGuidanceBlock(
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (snap != StationSheetSnap.PEEK) {
+                            val floors = r.markers[stepIdx]
                             val lvPart =
                                 if (cur.level.roundToInt() != cur.toLevel.roundToInt()) {
-                                    "${levelWord.replace("{1}", formatLevelTag(cur.level))} → ${formatLevelTag(cur.toLevel)}"
+                                    "${levelWord.replace("{1}", formatLevelTag(floors.number))} → ${formatLevelTag(floors.toNumber)}"
                                 } else {
-                                    levelWord.replace("{1}", formatLevelTag(cur.level))
+                                    levelWord.replace("{1}", formatLevelTag(floors.number))
                                 }
                             val meta = buildList {
                                 add(trf("Step {1} of {2}", stepIdx + 1, r.steps.size))
@@ -1919,7 +1920,8 @@ internal fun TappedPlatformCard(
                             ?.levelInfo(at.level)
                             ?.name
                             ?.takeIf { it.isNotEmpty() }
-                            ?.let { trLevelName(it) } ?: trf("Level {1}", RouterWords.levelShort(at.level))
+                            ?.let { trLevelName(it) }
+                            ?: trf("Level {1}", state.loaded?.model?.levels.orEmpty().tag(at.level))
                     Text(
                         text = levelName,
                         style = MaterialTheme.typography.bodySmall,
