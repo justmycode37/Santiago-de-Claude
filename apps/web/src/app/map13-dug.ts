@@ -5,14 +5,13 @@ import type * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES } from './map.ts';
 import { overlay as map } from './overlay.ts';
 import { drawnLand, drawnLandVersion } from './terrain.ts';
-import { digsWays } from './vehicle-3d.ts';
 import { ROUTE, transitView } from './journey-map.ts';
 import { LIT, eye, lookNow, makeBuf, makeVao, mul, program, risen, type Program } from './gl-layer.ts';
 import { LAYER as HOUSES } from './scenery.ts';
-import { aim, bindCut, isCutAt, pixelwise, twin } from './levels/cut.ts';
+import { aim, bindCut, pixelwise, twin } from './levels/cut.ts';
 import { GROUND } from './map13-ground.ts';
 import { HOUSES as SHARE, is3dWanted, level, onLevel } from './map13-pace.ts';
-import { CELL_Z, CORNER, DUG_Z, digging, rampAt, type Dug, type DugCell, type Ramp } from '../dug.ts';
+import { CELL_Z, CORNER, DUG_Z, digging, type Dug, type DugCell, type Ramp } from '../dug.ts';
 import { currentTheme } from '../theme.ts';
 import { distM, EQUATOR_M, mercX, mercY, tileLat, tileLng, tilesInBox } from '../geo.ts';
 
@@ -395,19 +394,6 @@ function takePicture(g: WebGL2RenderingContext) {
   } else g.bindTexture(g.TEXTURE_2D, picture.t);
   g.copyTexSubImage2D(g.TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
 }
-/** How high a way lies at a place where it goes down to a tunnel, or `inside` one behind its front: for what drives on it. */
-function wayDown(p: LngLat, to: LngLat, inside: boolean, by: { rail: boolean; road: boolean }) {
-  if (!wanted.length || map.getZoom() < FROM_ZOOM || broken || !seen() || isCutAt(p)) return undefined;
-  const [px, py] = [mercX(p[0]), mercY(p[1])],
-    way = [mercX(to[0]) - px, py - mercY(to[1])] as const,
-    drives = { ...by, to: way[0] || way[1] ? way : null };
-  let best: ReturnType<typeof rampAt>;
-  for (const w of wanted) {
-    const at = w.ramps.length ? rampAt(w.ramps, (px - w.ox) / w.metre, (w.oy - py) / w.metre, inside, drives) : null;
-    if (at && at.share > (best?.share ?? 0)) best = at;
-  }
-  return best;
-}
 const timed = (fn: () => void) => {
   const t0 = performance.now();
   fn();
@@ -451,7 +437,6 @@ export function start() {
   ] as const)
     map.on(ev as never, fn as never);
   onLevel(soon);
-  digsWays(wayDown);
   add();
   pick();
 }

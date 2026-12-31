@@ -16,6 +16,8 @@ use crate::{
 };
 use glam::{DMat4, DVec2, DVec3, Vec2};
 use kante_coach::{Bar, Coach, Lie, Make};
+use kante_tunnel::Track;
+use kante_works::Goes;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use signs::Room;
@@ -77,8 +79,8 @@ struct Row {
     seen: Option<[usize; 2]>,
     #[serde(default)]
     tunnel: Vec<bool>,
-    /// Metres over the plane of the map's middle, of each car's two ends and of all of it: where a host knows bridges and
-    /// tunnels. Without them it stands on the land as the map has it, and goes behind hills.
+    /// Metres over the plane of the map's middle, of each car's two ends and of all of it: where a host knows better
+    /// than the map. Without them it stands on the map's land, bridges and tunnel floors, and goes behind hills.
     #[serde(default)]
     heights: Vec<[f64; 2]>,
     #[serde(default)]
@@ -271,6 +273,11 @@ trait Sight {
     fn camera(&self) -> Camera;
     /// Metres of the land over the plane of the map's middle, if it has any, and whether a hill hides a place.
     fn height(&self, _: Place) -> Option<f64>;
+    /// The same of what carries one of this mode that goes there in this direction, metres east and north: a deck, a tunnel's floor
+    /// or the land.
+    fn way(&self, p: Place, _toward: DVec2, _mode: i32) -> Option<f64> {
+        self.height(p)
+    }
     fn is_hidden(&self, _: Place) -> bool;
 }
 impl Sight for Eye<'_> {
@@ -279,6 +286,16 @@ impl Sight for Eye<'_> {
     }
     fn height(&self, [lat, lon]: Place) -> Option<f64> {
         self.has_land().then(|| Eye::height(self, mercator(lon, lat)))
+    }
+    fn way(&self, place: Place, toward: DVec2, mode: i32) -> Option<f64> {
+        let [lat, lon] = place;
+        let p = mercator(lon, lat);
+        let up = match Track::of(mode) {
+            Some(track) => self.rail(p, toward, track),
+            None if mode == BUS => Eye::way(self, p, toward, Goes::Road),
+            None => return Sight::height(self, place),
+        };
+        up.map(|z| z - self.plane()).or_else(|| Sight::height(self, place))
     }
     fn is_hidden(&self, [lat, lon]: Place) -> bool {
         let p = mercator(lon, lat);
@@ -369,6 +386,9 @@ impl View {
         let at = self.local(p, 0.);
         [at.x, -at.y]
     }
+    fn along(&self, [rear, front]: &[Place; 2]) -> DVec2 {
+        DVec2::from(self.metres(*front)) - DVec2::from(self.metres(*rear))
+    }
     /// The outline of a part as it is seen, the middle of its roof, and points a metre there.
     fn hull(&self, c: &Coach) -> Option<(Vec<Vec2>, Vec2, f64)> {
         let [a, b] = [c.rear, c.front].map(|[x, y, z]| DVec3::new(x, -y, z));
@@ -413,6 +433,9 @@ impl View {
 /// Metres under the ground that one lies in a tunnel of which nobody says how deep it is: the land hides it, and it lies under
 /// all others where there is none.
 const SUNK: f64 = 8.;
+/// Metres from the land from which on a way is taken for one on a bridge or in a tunnel.
+const OFF: f64 = 2.;
+const BUS: i32 = 3;
 /// How much of it is seen there on a map without land, which hides nothing.
 const PALE: f32 = 0.5;
 
@@ -434,6 +457,10 @@ impl Row {
     fn is_close(&self, camera: &Camera) -> bool {
         !self.marker && camera.zoom >= 15.
     }
+    /// Where its middle goes, metres east and north; zero: that is not told.
+    fn toward(&self, view: &View) -> DVec2 {
+        self.cars.get(self.cars.len() / 2).map_or(DVec2::ZERO, |car| view.along(car))
+    }
 }
 
 impl Vehicles {
@@ -454,14 +481,16 @@ impl Vehicles {
             // (what the land hides goes and comes softly; what is under it is seen through it)
             let lies = row.z.is_none() && row.heights.is_empty();
             let under = row.tunnel.contains(&true);
-            let is_seen = marked || under || !(row.behind || lies && sight.is_hidden(row.at));
+            let land = sight.height(row.at);
+            let way = sight.way(row.at, row.toward(&view), row.mode);
+            let is_off = way.zip(land).is_some_and(|(way, land)| (way - land).abs() > OFF);
+            let is_seen = marked || under || is_off || !(row.behind || lies && sight.is_hidden(row.at));
             let clear = ease(h.clear.get_or_insert(f32::from(is_seen)), is_seen, dt / 0.25, &mut moves);
             let strength = fade * clear * row.strength.unwrap_or(1.).clamp(0., 1.);
             if strength <= 0. {
                 continue;
             }
-            let land = sight.height(row.at);
-            let z = row.z.or(land).unwrap_or_default();
+            let z = row.z.or(way).unwrap_or_default();
             let mut laid = Laid { row: n, z, strength, coaches: vec![], bar: None, there: vec![] };
             if row.is_close(&view.camera) {
                 let much = strength
@@ -598,7 +627,15 @@ impl Laid {
                 let sunk = SUNK * f64::from(h.tunnel[i]);
                 told.unwrap_or_else(|| match row.z {
                     Some(z) => [Some(z - sunk); 2],
-                    None => car.map(|p| Some(sight.height(p).unwrap_or_default() - sunk)),
+                    None => {
+                        let toward = view.along(car);
+                        car.map(|p| {
+                            let land = sight.height(p).unwrap_or_default();
+                            let way = sight.way(p, toward, row.mode).unwrap_or(land);
+                            // (its track may lie beside the one the engine knows the tunnel of)
+                            Some(if way < land - OFF { way } else { way - sunk })
+                        })
+                    }
                 })
             })
             .collect();

@@ -403,7 +403,7 @@ function drawLandmarks(g: WebGL2RenderingContext) {
 /** Goes up by one when a landmark comes or goes: what stands on it, or instead of it, is to be asked anew. */
 export const standingVersion = () => S.version;
 /** The way over a landmark's bridge at a place, metres above the sea; null: none stands there. */
-export function landmarkDeck(p: LngLat): number | null {
+function landmarkDeck(p: LngLat): number | null {
   for (const s of S.standing)
     if (s.stands && s.deck) {
       const k = metreAt(s.entry.lat),
