@@ -19,7 +19,7 @@ nonisolated struct EncodedPath: Hashable, Sendable {
     let text: String
     /// Where beside that line it is driven.
     let side: TrackSide?
-    /// That line, where it is known already: a train's over the points to its platform (`TrackNet`). It follows from the other two.
+    /// That line, where it is known already: a train's over the points to its platform (`TrackNet`). It follows from the other two, once the tracks are known.
     private let laid: LiveLine?
     /// What the survey knows of the tracks along it. It follows from them too.
     let survey: WaySurvey?
@@ -38,6 +38,7 @@ nonisolated struct EncodedPath: Hashable, Sendable {
         h = Hasher()
         h.combine(key)
         h.combine(side)
+        h.combine(laid != nil)
         hash = h.finalize()
         // (as many of its bits as a number in JSON has room for)
         shape = Double(UInt64(bitPattern: Int64(hash)) >> 12)
@@ -59,7 +60,7 @@ nonisolated struct EncodedPath: Hashable, Sendable {
     }
 
     static func == (a: EncodedPath, b: EncodedPath) -> Bool {
-        a.hash == b.hash && a.side == b.side && a.text == b.text
+        a.hash == b.hash && a.side == b.side && a.text == b.text && (a.laid == nil) == (b.laid == nil)
     }
     func hash(into h: inout Hasher) {
         h.combine(hash)
@@ -269,7 +270,7 @@ nonisolated final class HopPaths {
         let extra = w.beyond, side = path.side
         return .init(id: id, start: w.start, end: w.end, before: extra?.before, after: extra?.after,
                      tail: extra.flatMap { handle($0.start) }, lead: extra.flatMap { handle($0.end) },
-                     key: path.key, laid: mode == .rail || side != nil ? [0, path.shape] : nil,
+                     key: path.key, laid: path.laidLine != nil || side != nil ? [0, path.shape] : nil,
                      sides: side.map { [$0.from, $0.to].map { $0.map { [$0.latitude, $0.longitude] } } })
     }
 

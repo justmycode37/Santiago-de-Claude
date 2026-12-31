@@ -215,12 +215,16 @@ nonisolated final class VehicleLayout {
     // MARK: Moving
 
     private struct Step: Encodable {
-        struct Own: Encodable { var record: VehicleBodies.Record, f: Double, speed: Double, jumped: Bool, entry: Bool }
+        struct Own: Encodable {
+            var record: VehicleBodies.Record, f: Double, speed: Double, jumped: Bool, entry: Bool, reduced: Bool
+        }
         var now: Double, clock: Double, view: [Double]? = nil, focus: String? = nil, led: String? = nil,
             only: String? = nil
         var own: Own? = nil, reduced = false
     }
     private var ridden: Step.Own?
+    /// Reduce Motion, as somebody who draws them said last.
+    private var isCalm = false
     private var clock = 0.0
     private var marks: [String: Mark] = [:], hasAll = false
     private func forget() {
@@ -244,13 +248,15 @@ nonisolated final class VehicleLayout {
     ///   - led: the one the camera goes along with, which moves with the camera only (`step(one:)`)
     ///   - focus: one that is moved wherever it is
     ///   - view: those out of it take turns
-    ///   - isCalm: they do not glide, but are put where they are once a second (Reduce Motion)
+    ///   - isCalm: they do not glide, but are put where they are once a second (Reduce Motion); nil: as it was said last
     func step(_ list: [MapVehicle], at tNow: Double, clock: Double, led: String? = nil, focus: String? = nil,
-              view: LiveBox? = nil, isCalm: Bool = false)
+              view: LiveBox? = nil, isCalm: Bool? = nil)
     {
+        if let isCalm { self.isCalm = isCalm }
         tell(list, clock)
         if own?.id != led || ridden == nil { ride(tNow) }
-        move(Step(now: tNow, clock: clock, view: view?.corners, focus: focus, led: led, own: ridden, reduced: isCalm))
+        move(Step(now: tNow, clock: clock, view: view?.corners, focus: focus, led: led, own: ridden,
+                  reduced: self.isCalm))
     }
     /// Moves one on by itself, for the camera that goes along with it: in the frame that is about to be drawn it is where the camera is.
     func step(one v: MapVehicle, at tNow: Double, clock: Double) {
@@ -263,7 +269,7 @@ nonisolated final class VehicleLayout {
         ridden = own.show(tNow).map { r in
             let v = told.first { $0.id == own.id }, m = v.map(bodies.record)?.make ?? .init(length: 0)
             return .init(record: bodies.record(r.hop, m, id: own.id, before: r.before), f: r.f, speed: r.speed,
-                         jumped: r.jumped, entry: r.isEntry)
+                         jumped: r.jumped, entry: r.isEntry, reduced: isCalm)
         }
     }
     private func move(_ step: Step) {
