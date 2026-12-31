@@ -255,6 +255,7 @@ impl File {
             (track, point) = (track + t, point + k);
         }
         let (mut wing, mut hole, mut place) = (0, 0, [0; 3]);
+        #[expect(clippy::needless_range_loop, reason = "it goes across the columns")]
         for i in 0..n[0] {
             let [.., turn, top, left, left_up, right, right_up, fill, parts] =
                 [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(|k: usize| front[k][i]);

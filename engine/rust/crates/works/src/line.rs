@@ -41,9 +41,6 @@ impl Line {
         }
         out
     }
-    pub fn len(&self) -> usize {
-        self.points.len()
-    }
     pub fn length(&self) -> f64 {
         self.along[self.along.len() - 1]
     }
@@ -67,10 +64,10 @@ impl Line {
     }
 
     pub fn at(&self, s: f64) -> Spot {
-        if self.len() < 2 {
+        if self.points.len() < 2 {
             return Spot { p: self.points[0], d: DVec2::X, sides: self.sides[0] };
         }
-        let up = self.along.partition_point(|a| *a <= s).clamp(1, self.len() - 1);
+        let up = self.along.partition_point(|a| *a <= s).clamp(1, self.points.len() - 1);
         let low = up - 1;
         let l = self.along[up] - self.along[low];
         let t = if l > 1e-6 { ((s - self.along[low]) / l).clamp(0., 1.) } else { 0. };
@@ -90,7 +87,7 @@ impl Line {
         let to = if at_end { whole - s } else { s };
         let new = self.at(to);
         let keep = |i: &usize| if at_end { self.along[*i] < to - 0.05 } else { self.along[*i] > to + 0.05 };
-        let keep: Vec<usize> = (0..self.len()).filter(keep).collect();
+        let keep: Vec<usize> = (0..self.points.len()).filter(keep).collect();
         let mut points: Vec<_> = keep.iter().map(|i| self.points[*i]).collect();
         let mut sides: Vec<_> = keep.iter().map(|i| self.sides[*i]).collect();
         let k = if at_end { points.len() } else { 0 };
@@ -102,10 +99,10 @@ impl Line {
     }
     /// Its first or last point is there now. (One next to it at the same place goes: between the two there is no direction.)
     pub fn put(&mut self, p: DVec3, at_end: bool) {
-        let last = self.len() - 1;
+        let last = self.points.len() - 1;
         self.points[if at_end { last } else { 0 }] = p;
-        while self.len() > 2 {
-            let k = if at_end { self.len() - 2 } else { 1 };
+        while self.points.len() > 2 {
+            let k = if at_end { self.points.len() - 2 } else { 1 };
             if self.points[k].xy().distance(p.xy()) >= 0.05 {
                 break;
             }
@@ -129,7 +126,7 @@ impl Line {
         let whole = self.length();
         let from = over.min(whole / 2.);
         self.add([if at_end { whole - from } else { from }]);
-        for i in 0..self.len() {
+        for i in 0..self.points.len() {
             let s = if at_end { whole - self.along[i] } else { self.along[i] };
             if s < from {
                 self.sides[i] += (to - was) * (1. - s / from);
@@ -139,7 +136,7 @@ impl Line {
     /// The same line without the points it does not need: neither it nor its edges are anywhere further from where they were
     /// than so many metres to a side, and up or down. (Metres along it stay what they were.)
     pub fn thin(&mut self, flat: f64, high: f64) {
-        let n = self.len();
+        let n = self.points.len();
         if n < 3 {
             return;
         }
@@ -167,7 +164,7 @@ impl Line {
         let old = std::mem::take(self);
         *self = Self { points: vec![old.points[0]], sides: vec![old.sides[0]], along: vec![0.] };
         let mut new = new.into_iter().peekable();
-        for i in 1..old.len() {
+        for i in 1..old.points.len() {
             let (from, to) = (old.along[i - 1], old.along[i]);
             while let Some(x) = new.next_if(|x| *x < to) {
                 // (never two at one place)

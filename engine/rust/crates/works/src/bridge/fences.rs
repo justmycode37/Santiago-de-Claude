@@ -42,7 +42,7 @@ impl Beside {
             let (s, d) = (l.sides[k], l.at(l.along[k]).d);
             l.points[k] + (right(d) * ((s.y - s.x) / 2.)).extend(0.)
         };
-        let line: Vec<_> = (0..l.len()).map(middle).collect();
+        let line: Vec<_> = (0..l.points.len()).map(middle).collect();
         let wide: Vec<_> = l.sides.iter().map(|s| (s.x + s.y) / 2.).collect();
         let rim = |k: usize| {
             let (q, s, side) = (l.points[k].xy(), l.sides[k], right(l.at(l.along[k]).d));
@@ -52,7 +52,7 @@ impl Beside {
             low: line.iter().copied().fold(DVec3::INFINITY, DVec3::min),
             high: line.iter().copied().fold(DVec3::NEG_INFINITY, DVec3::max),
             half: wide.iter().copied().fold(0., f64::max),
-            rims: if is_slab { (0..l.len()).map(rim).collect() } else { vec![] },
+            rims: if is_slab { (0..l.points.len()).map(rim).collect() } else { vec![] },
             line,
             wide,
             room,
@@ -182,7 +182,7 @@ impl Maker<'_> {
             // (between a lane and its carriageway up to the nose, where that one's ends, too)
             for (e, lane) in rest.lanes.iter().enumerate() {
                 let Some(lane) = lane.as_ref().filter(|l| l.is_right == is_right) else { continue };
-                let n = d.line.len();
+                let n = d.line.points.len();
                 let away = |k: usize| if e == 0 { d.line.along[k] } else { d.line.length() - d.line.along[n - 1 - k] };
                 let Some(k) = (1..n).find(|k| away(*k) >= lane.wall).filter(|k| *k < line.len()) else {
                     line.clear();
@@ -373,7 +373,8 @@ impl Maker<'_> {
         };
         // (whether only another one's slab ends it there)
         let cut_by_slab = |near: &[Stretch], s: f64| is_open(near, &at(s), false);
-        let (mut from, mut ends): (Option<(f64, bool)>, Vec<(f64, f64, bool)>) = (None, vec![]);
+        let mut from: Option<(f64, bool)> = None;
+        let mut ends: Vec<(f64, f64, bool)> = vec![];
         let mut near: Vec<Stretch> = vec![];
         for (k, place) in places.iter().enumerate() {
             // (of what lies beside the whole of it only what does so within 40 m)

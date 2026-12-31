@@ -90,7 +90,7 @@ impl Maker<'_> {
             is_above: build.is_some_and(|b| b.is_above),
             held: vec![],
         };
-        if line.len() < 2 || structure.is_bank() {
+        if line.points.len() < 2 || structure.is_bank() {
             return out;
         }
         for i in 1..((long / 8.) as usize).max(2) {
@@ -165,7 +165,7 @@ impl Maker<'_> {
     }
 
     pub(super) fn hold(&mut self, s: &Stand, line: &Line, kind: Kind, sink: f64, own: &dyn Fn(usize) -> bool) {
-        if line.len() < 2 {
+        if line.points.len() < 2 {
             return;
         }
         match s.structure {
@@ -338,10 +338,10 @@ impl Maker<'_> {
         let feet: Vec<&Support> = s.posts.iter().map(|p| &p.0).filter(|p| p.kind == Hold::Foot).collect();
         // One great arch from foot to foot, with the piers of the deck on it.
         if feet.len() >= 2 {
-            for f in feet.chunks_exact(2) {
+            for f in feet.as_chunks::<2>().0 {
                 self.rib(line, [f[0].at, f[1].at], [f[0].high, f[1].high], thick, s.is_above);
             }
-            let is_on = |at: f64| feet.chunks_exact(2).any(|f| (f[0].at..=f[1].at).contains(&at));
+            let is_on = |at: f64| feet.as_chunks::<2>().0.iter().any(|f| (f[0].at..=f[1].at).contains(&at));
             for p in s.posts.iter().filter(|p| p.0.kind != Hold::Foot && !is_on(p.0.at)) {
                 self.piers(&[*p], s, line, kind, sink, own);
             }
@@ -735,7 +735,7 @@ impl Maker<'_> {
 
     /// Under a deck that is not high it is darker, softly to its sides: that says how high it is.
     pub fn contact(&mut self, line: &Line, s: &Stand) {
-        if !self.base.whole || line.len() < 2 || s.most <= 0.2 {
+        if !self.base.whole || line.points.len() < 2 || s.most <= 0.2 {
             return;
         }
         self.layer = Layer::Laid;

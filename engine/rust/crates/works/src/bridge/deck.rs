@@ -71,7 +71,7 @@ impl Shape {
 
 /// Which way a line runs at one of its points, and how many times as long a cut across it is there as it is wide.
 fn bend(line: &Line, i: usize, ends: &[Option<End>; 2]) -> (DVec2, f64) {
-    let n = line.len();
+    let n = line.points.len();
     let end = if i == 0 { ends[0].as_ref() } else { ends[1].as_ref() }.filter(|_| i == 0 || i == n - 1);
     let turned = |out: DVec2| if i == 0 { -out } else { out };
     match end {
@@ -149,7 +149,7 @@ impl Maker<'_> {
         dense: bool,
     ) -> Drawn {
         let mut line = rest.line.clone();
-        if line.len() < 2 {
+        if line.points.len() < 2 {
             return Drawn::new(line);
         }
         let near = self.base.whole;
@@ -197,7 +197,7 @@ impl Maker<'_> {
             line.add(under.places(line.length(), if near { 10 } else { 4 }));
         }
         line.points.iter_mut().for_each(|p| p.z -= top.sink);
-        let (n, whole, first) = (line.len(), line.length(), self.corners.len());
+        let (n, whole, first) = (line.points.len(), line.length(), self.corners.len());
         // Across: from edge to edge, its top a little further in than its sides, for the light goes round the edge; then what it is
         // like from below.
         // (from afar there is nothing to see of all that but its top and its two sides, and of what lies on a body its top)
@@ -305,8 +305,8 @@ impl Maker<'_> {
         let (rows, faces) = shape.faces();
         self.rows(first, n, rows, faces);
         // (one that lies on others has no underside)
-        for e in 0..2 {
-            let Some(End::Mouth(m)) = &ends[e] else { continue };
+        for (e, end) in ends.iter().enumerate() {
+            let Some(End::Mouth(m)) = end else { continue };
             self.mouth(m, top, thick, under.is_some());
             out.mouths[e] = true;
             let edge = |l: &[DVec3], sign: f64| -> Vec<Edge> {
@@ -351,7 +351,7 @@ impl Maker<'_> {
     pub fn pavements(&mut self, end: &Option<End>, e: usize, slab: &Line, along: DVec2) {
         let Some(End::On(on)) = end else { return };
         let across = right(if e == 0 { -on.out } else { on.out }) * on.bent;
-        let (p, last) = (on.at.xy(), slab.len() - 1);
+        let (p, last) = (on.at.xy(), slab.points.len() - 1);
         // The slab's top at a place, and how many metres that is inside its edge; none: before its first end or behind its last one.
         let top = |q: DVec2| {
             let (mut best, mut least) = (None, f64::INFINITY);
@@ -368,7 +368,7 @@ impl Maker<'_> {
                 least = away;
                 let (x, w) = (cross(u, v.xy()) / l, slab.sides[k - 1].lerp(slab.sides[k], t));
                 let is_off = k == 1 && s < -0.05 || k == last && s > l + 0.05;
-                best = (!is_off).then(|| (a.z + v.z * t, if x > 0. { w.y - x } else { w.x + x }));
+                best = (!is_off).then_some((a.z + v.z * t, if x > 0. { w.y - x } else { w.x + x }));
             }
             best
         };
