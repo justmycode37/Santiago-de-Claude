@@ -542,6 +542,7 @@ fleet.look = (v) => {
   };
 };
 /** Moves them on, and says how those in view lie. */
+const isCalm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function moved(at: number, v3: View3D | null) {
   const mpp = metresPerPixel(map.getCenter().lat, map.getZoom());
   fleet.depths = !!v3;
@@ -551,7 +552,7 @@ function moved(at: number, v3: View3D | null) {
       vehList,
       vehNow(),
       Date.now() / 1000,
-      { box: boundsBox(), pad: 60 * mpp, zoom: map.getZoom(), focus: focusKey, hides: isLaying },
+      { box: boundsBox(), pad: 60 * mpp, zoom: map.getZoom(), focus: focusKey, hides: isLaying, calm: isCalm() },
       at,
     );
     if (got.gone.length) {
@@ -634,7 +635,7 @@ function paint() {
       aside: !!focusKey,
       anyZoom,
       strong: matchMedia('(prefers-contrast: more)').matches,
-      reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      reduced: isCalm(),
       terrain: terrain ? 1 : 0,
     }),
   );
