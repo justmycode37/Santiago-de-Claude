@@ -31,7 +31,7 @@ internal class LevelSight(private val told: String, private val outlines: List<B
         val padding = -text.size and 3
         return Scene.batch(OPEN, 4 + text.size + padding + outlines.sumOf { it.size }) {
                 putInt(text.size).put(text).put(ByteArray(padding))
-                outlines.forEach(::put)
+                for (outline in outlines) put(outline)
             }
             ?.getInt()
     }
