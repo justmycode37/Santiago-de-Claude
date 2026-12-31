@@ -147,6 +147,9 @@ past another takes that one off, and says so. `journey.via` is the first via and
 has the others behind it (`JourneyVia.next`; `viasOf()`, `chainVias()` in `apps/web/src/shared-journey.ts`), so whatever passes
 the via on passes all: the history, a saved journey, a link, a plan from on board. The stays together are 12 h at most. `placeVias()` in `apps/web/src/app/journey-steps.ts` finds each in the
 journey, in order, and marks its steps with its count from the last (the ones you have been to go from the front).
+
+On Android "+ Via" is a chip of the planner's bar, which then names the via or counts them and opens the list (`ViaStopsSheet`):
+stay, order, remove, add. A place's card has "Via here". The rows are not in the search fields, and each change plans on the phone alone (`Planner.setVias()`).
 Where the trip gets on or off at the via anyway, that stop's own row says so under its name: "Via", or "Via · Stay
 30 min" (`viaHost()` in `apps/web/src/app/via-host.ts`), and there is no second row and no pin on the map beside the stop's mark.
 It is the via's stop by its id, else by its name: "Zürich HB" and the trams at "Zürich, Bahnhofquai/HB" are one station
@@ -161,12 +164,14 @@ both. The title of a saved journey names a station once (`placeNames()`). Walkin
 top plan through it too.
 
 Every plan asks for all of the via's stay; the app never shortens it, nor drops the via on its own. Once GPS has you
-done with it (`viaDone()` in `apps/web/src/app/tracking.ts`, by `viaNow()` in `apps/web/src/app/journey-steps.ts`: past it, or there
-and its stay over, or well on the way on from it; the timetable alone, without a fix on the trip, is no sign of it),
+done with it (past it, or there and its stay over, or well on the way on from it; the timetable alone, without a fix on the trip,
+is no sign of it), or only you can know (a place you were at before you got on, or one of several that you stand at),
 "Replan" and "Update route" (a journey from on board while you follow one) ask "Have you been to …?". Yes drops it
 as its ✕ does (`dropVia()` in `apps/web/src/app/trip-ends.ts`: from the trip, the request Earlier and Later ask with, a link's
 journey and every history entry at once, before planning again); No, or no answer, keeps it, all of its stay. The
-live line counts down what is left of the stay, for display only. A saved journey from "Your location" keeps its
+live line counts down what is left of the stay, for display only. When to ask is decided by the shared rules for every app
+(`Asking` and `Spot.ask` in `engine/rust/crates/rules/src/timeline/times.rs`; `viaDone()` on the web, `isViaDone()` on the iPhone, `FollowState.asks()`
+on Android, where putting the question away plans nothing and keeps the offer). A saved journey from "Your location" keeps its
 start when the via is the first station boarded or on the way to it. At a change at the via, the stay is not time to
 spare: "to spare", tight and missed count the wait less the stay. A stop at the via that the live data has the
 vehicle skip no longer counts as going through it: the sheet says "No longer goes through …".
@@ -219,6 +224,7 @@ Changing several vias under way, as the iPhone app does (`TripViasSheet`), is no
 (the rows of `showVias()` belong to the search fields, which are hidden there) with add, move, stay and remove; only the vias still
 ahead in it, those behind leaving the trip once there is a new way; "Have you been to …?" for one you stand at, as with Replan; what is
 left of a stay already begun; and all vias back when there is no way on (`replanVia()` brings back one state, whatever it holds).
+Android has no such list either: "Replan" there leads to the planner's bar, whose chip changes them.
 
 Known limits: Replan → Yes while following a vehicle picked under "Already on board?" can end following; and removing
 a via with ✕ (or Yes) can extend another saved journey's stored arrival by the old stay.

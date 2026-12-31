@@ -261,6 +261,7 @@ interface Visit {
   about?: JourneyDest;
   origin?: string;
   destination?: string;
+  asking?: Timeline.Asking;
 }
 export const endOfTrip = (d: Pick<JourneyDest, 'title' | 'lngLat' | 'kanteId'>): Timeline.End => ({
   title: d.title,
@@ -271,7 +272,7 @@ export const endOfTrip = (d: Pick<JourneyDest, 'title' | 'lngLat' | 'kanteId'>):
 export function locate(
   steps: JourneyStep[],
   station: string | undefined,
-  { n = 1, stayS = 0, p = null, now = nowMs(), here, about, origin, destination }: Visit = {},
+  { n = 1, stayS = 0, p = null, now = nowMs(), here, about, origin, destination, asking }: Visit = {},
 ) {
   const frames = steps.map(frame),
     current = p && steps[p.i];
@@ -296,6 +297,7 @@ export function locate(
     about: about && endOfTrip(about),
     origin,
     destination,
+    asking,
     steps: frames,
     station,
     n,

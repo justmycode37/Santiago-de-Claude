@@ -645,23 +645,12 @@ nonisolated struct TripFollower: Sendable {
         guard let place = trackingView(now: now)?.onward.sure else { return (nil, nil) }
         return (place, position)
     }
-    /// A via may be behind them (the first, or the one after the first `been`): they are asked before a new plan leaves it out. `onBoard`:
-    /// planning on from a vehicle, a place that is no stop counts as soon as they got there.
-    func isViaDone(_ been: Int = 0, onBoard: Bool = false, now: Double) -> Bool {
-        guard let all = trip.via?.all, all.indices.contains(been) else { return false }
-        let via = all[been]
+    /// A via may be behind them (the first, or the one after the first `been`): they are asked before a new plan leaves it out.
+    func isViaDone(_ been: Int = 0, asking: TimelineWire.Asking = .init(), now: Double) -> Bool {
+        guard let all = trip.via?.all, all.indices.contains(been), hasPosition(now: now), track != nil
+        else { return false }
         let g = surePlace(now: now)
-        guard hasPosition(now: now), track != nil else { return false }
-        guard let s = trip.viaNow(via.number, place: g.place, here: g.here, now: now) else { return false }
-        return s.behind || (onBoard && via.place.station == nil && s.since != nil)
-    }
-    private static let atViaM = 30.0
-    /// They are at one of several vias, a place that is no stop: the engine plans nothing through it from so near. `amongOthers`: there will be
-    /// others beside it.
-    func isAtVia(_ been: Int, amongOthers: Bool = false, now: Double) -> Bool {
-        guard let all = trip.via?.all, all.count > 1 || amongOthers, all.indices.contains(been),
-              all[been].place.station == nil, hasPosition(now: now), let position else { return false }
-        return GuidanceMath.distance(position, all[been].place.coordinate) < Self.atViaM
+        return trip.visit(all[been].number, place: g.place, here: position, asking: asking, now: now)?.ask ?? false
     }
 
     // MARK: Live times

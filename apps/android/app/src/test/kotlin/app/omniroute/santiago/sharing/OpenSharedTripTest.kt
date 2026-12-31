@@ -7,7 +7,10 @@ import app.omniroute.santiago.Effect
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.incoming.previewKey
+import app.omniroute.santiago.journeys.VIA_ROLE
+import app.omniroute.santiago.journeys.moved
 import app.omniroute.santiago.journeys.offer
+import app.omniroute.santiago.journeys.staying
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.EngineClock
@@ -44,6 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -72,6 +76,7 @@ class OpenSharedTripTest {
 
     private lateinit var cache: CachedPlanSession
     private var online = true
+    private var refusal: String? = null
     private var answer: PlanResponse = PlanResponse.getDefaultInstance()
 
     private val dep = (EngineClock.nowS().toInt() / 60 + 120) * 60
@@ -117,7 +122,7 @@ class OpenSharedTripTest {
     private fun planner(): Planner {
         cache = CachedPlanSession { plan ->
             plans += plan
-            LocalEngine.Answer.Done(answer.toByteArray(), false)
+            refusal?.let { LocalEngine.Answer.Refused(3, it) } ?: LocalEngine.Answer.Done(answer.toByteArray(), false)
         }
         cache.reverse = { query ->
             check(query.hasPos())
@@ -354,6 +359,67 @@ class OpenSharedTripTest {
         assertEquals("Dropped pin", model.destination?.name)
         assertEquals(coord(46.95, 7.45), plans.last().to.pos)
         assertTrue(asked.isEmpty())
+    }
+
+    /** Set by a search or a pin, kept in the list: each change plans again at once, and all of it here. */
+    @Test
+    fun viaStopsAreSetWhilePlanningAndStayOnThisPhone() {
+        val thun = station(7100, "Thun")
+        val biel = station(4300, "Biel/Bienne")
+        val cafe = Place.newBuilder().setName("Café").setPos(coord(46.95, 7.44)).build()
+        val model = planner()
+        answer = offer(train("a")).wanted(null)
+        assertFalse("no trip yet", model.takesVia)
+        model.choose(thun, role = VIA_ROLE)
+        assertEquals(emptyList<Via>(), model.askedVias)
+        model.origin = olten
+        model.destination = bern
+        fun planned(vararg vias: Pair<String, Int>) {
+            model.settle()
+            assertEquals(vias.toList(), plans.last().viaList.map { it.place.id to it.stayS })
+            assertEquals(vias.toList(), model.askedVias.map { it.place.id to it.stayS })
+        }
+        model.search(false, role = VIA_ROLE)
+        model.choose(thun, role = VIA_ROLE)
+        planned(thun.id to 0)
+        assertEquals("Olten" to "Bern", model.origin?.name to model.destination?.name)
+        model.setVias(model.askedVias.staying(0, 1200))
+        planned(thun.id to 1200)
+        model.choose(biel, role = VIA_ROLE)
+        planned(thun.id to 1200, biel.id to 0)
+        model.setVias(model.askedVias.moved(1, 0))
+        planned(biel.id to 0, thun.id to 1200)
+        model.choose(cafe, role = VIA_ROLE)
+        planned(biel.id to 0, thun.id to 1200, "" to 0)
+        assertEquals(cafe.pos, plans.last().getVia(2).place.pos)
+        assertEquals("the name stays here", "", plans.last().getVia(2).place.name)
+        assertEquals("Café", model.askedVias[2].place.name)
+        assertFalse(model.takesVia)
+        val before = plans.size
+        model.choose(biel, role = VIA_ROLE)
+        assertEquals("three are the most", before to 3, plans.size to model.askedVias.size)
+        model.swap()
+        planned("" to 0, thun.id to 1200, biel.id to 0)
+        assertEquals(bern.pos to olten.id, plans.last().from.pos to plans.last().to.id)
+        for ((why, said) in
+            listOf(
+                "two via places in a row are within walking distance" to "Two via stops in a row",
+                "a via station or place is an end of the journey" to "A via stop is too close",
+            )) {
+            refusal = why
+            model.routeAgain()
+            model.settle()
+            assertTrue("${model.planError}", model.planError!!.startsWith(said))
+            assertEquals("none is left out", 3, model.askedVias.size)
+        }
+        refusal = null
+        model.setVias(model.askedVias.take(1))
+        planned("" to 0)
+        assertNull(model.planError)
+        model.setVias(emptyList())
+        planned()
+        assertTrue("where they go on the way escaped: $asked", asked.isEmpty())
+        assertTrue(cache.remoteCalls.isEmpty())
     }
 
     @Test

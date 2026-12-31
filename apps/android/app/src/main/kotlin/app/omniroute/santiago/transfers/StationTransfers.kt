@@ -11,6 +11,7 @@ import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationCatalog
+import kante.v1.Coord
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.PlanOptions
@@ -140,7 +141,7 @@ internal class StationTransfers(
             if (allowInsert && leg.hasRide() && next != null && !next.stayOnBoard) {
                 val missing = Walk.newBuilder().setKind(WalkKind.WALK_KIND_TRANSFER).build()
                 val added = replace(missing, leg.ride.to, next.from, options, change) ?: continue
-                if (added.keepEnginePath) continue // No walk to retain here.
+                if (added.keepEnginePath || added.walk.isNone) continue // No walk to retain here.
                 changes[out.size] = added
                 out.add(Leg.newBuilder().setWalk(added.walk).build())
             }
@@ -167,7 +168,7 @@ internal class StationTransfers(
         val underway = before != null && original.from.hasPos() && !original.from.hasQuay()
         val start = before?.arrival ?: original.dep
         val again = original.movedBy(before, after)
-        val moved = again != null
+        val moved = again != null && !again.none
         val canRequest = streets != null && (!streets.liveOnly || moved)
         val path =
             if (underway) null
@@ -178,6 +179,10 @@ internal class StationTransfers(
         currentCoroutineContext().ensureActive()
         if (path is StationPath)
             path.timed(original, before, after, options, change)?.let {
+                return it
+            }
+        if (again?.none == true)
+            samePlatform.timed(original, before, after, options, change)?.let {
                 return it
             }
         if (canRequest && !underway) {
@@ -233,19 +238,40 @@ internal class StationTransfers(
 
 /** This walk where the shared rules want it routed again, because of where the rides beside it stop now. */
 internal fun Walk.movedBy(before: StopCall?, after: StopCall?): Wire.Rewalk? {
+    val walked = before != null && isUnderway
+    val off = before?.quay?.placeBeside(after?.quay)
+    val on = after?.quay?.placeBeside(before?.quay)
     val foot =
         Wire.Link(
+            from = if (walked) from.pos.point() else off,
             kind = if (kind == WalkKind.WALK_KIND_TRANSFER) Wire.Kind.CHANGE else Wire.Kind.WALK,
-            walked = before != null && isUnderway,
+            to = on,
+            walked = walked,
         )
+    // (where they stopped before is left out: the directions name their platform, so another one there is news, too)
+    fun WalkPoint.end(call: StopCall, at: Wire.Point?) = halt(call).copy(floor = call.quay.level.toDouble(), nowAt = at)
     val steps =
         listOf(
-            Wire.Link(kind = Wire.Kind.RIDE, alight = before?.let(from::halt)),
+            Wire.Link(kind = Wire.Kind.RIDE, alight = before?.let { from.end(it, off) }),
             foot,
-            Wire.Link(kind = Wire.Kind.RIDE, board = after?.let(to::halt)),
+            Wire.Link(kind = Wire.Kind.RIDE, board = after?.let { to.end(it, on) }),
         )
     return Wire.moved(Wire.Moved(steps))?.walks?.firstOrNull()
 }
+
+private fun Coord.point() = Wire.Point(lat, lon)
+
+/** Where it is, as far as that tells it from [other]: many platforms have only their station's place. */
+private fun Quay.placeBeside(other: Quay?): Wire.Point? {
+    val same = id.isNotEmpty() && id == other?.id && sectors == other.sectors
+    return if (hasPos() && (same || precision == QuayPrecision.QUAY_PRECISION_EDGE)) pos.point() else null
+}
+
+/** From one ride to the next where both stop at the same platform now. */
+internal val samePlatform = StationPath(Walk.getDefaultInstance(), null)
+
+private val Walk.isNone: Boolean
+    get() = durationS == 0 && !approximate
 
 // The GPS rerouter replaces the platform it began at by a place on the way.
 private val Walk.isUnderway: Boolean
@@ -273,7 +299,6 @@ private fun WalkPoint.halt(call: StopCall): Wire.Halt {
         val now = Wire.Platform(label = call.quay.label)
         return Wire.Halt(now = now, was = if (call.hasPlannedLabel()) Wire.Platform(label = call.plannedLabel) else now)
     }
-    // (without the points: a walk's own directions name its platform, so another one at the same place is news, too)
     return Wire.Halt(now = call.quay.platform(), was = quay.platform())
 }
 
@@ -282,7 +307,7 @@ private fun Quay.platform() =
         id = id,
         label = label,
         level = if (hasLevel()) level.toDouble() else null,
-        pos = if (hasPos() && precision == QuayPrecision.QUAY_PRECISION_EDGE) Wire.Point(pos.lat, pos.lon) else null,
+        pos = if (hasPos() && precision == QuayPrecision.QUAY_PRECISION_EDGE) pos.point() else null,
         sectors = sectors,
         sloid = sloid,
         stationId = stationId,
