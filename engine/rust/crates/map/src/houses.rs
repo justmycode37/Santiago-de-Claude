@@ -4,7 +4,7 @@ use crate::build::What;
 use crate::camera::{lon_lat, mercator, TileId};
 use crate::land::Eye;
 use crate::layers::Layer;
-use crate::world::{ramp, Kind, Pass, Program, Solid, Stage, World};
+use crate::world::{ramp, Kind, Pass, Program, Solid, Stage, When, World};
 use glam::{DVec2, DVec3};
 use kante_house::cells::{self, Cell, Dataset};
 use kante_house::mesh::{self, House, HOUSES};
@@ -95,6 +95,8 @@ pub struct Houses {
     /// Counts what the host says.
     version: u32,
     gone: FxHashSet<u64>,
+    /// In whose place another layer has something.
+    replaced: FxHashSet<u64>,
     open: Vec<Vec<DVec2>>,
     /// The tilesets, once the first file has named them, and what each says.
     sets: Option<Vec<(String, Option<Option<Dataset>>)>>,
@@ -167,7 +169,7 @@ impl Block {
         1. / (kante_house::geo::CIRCUMFERENCE * lat.cos())
     }
     /// Puts every house on the ground as it is known now: the lowest of where it meets it.
-    fn stand(&mut self, eye: &Eye, gone: &FxHashSet<u64>, open: &[Vec<DVec2>], stage: &Stage) {
+    fn stand(&mut self, eye: &Eye, gone: impl Fn(u64) -> bool, open: &[Vec<DVec2>], stage: &Stage) {
         let (metre, middle) = (self.metre(), self.place);
         let there = |[x, y]: [f32; 2]| middle + DVec2::new(x.into(), -f64::from(y)) * metre;
         self.span = None;
@@ -175,7 +177,7 @@ impl Block {
             for (house, base) in part.houses.iter().zip(&mut part.bases) {
                 let feet = house.feet.map(there);
                 let ground = feet.iter().filter_map(|p| eye.ground(*p)).min_by(f64::total_cmp);
-                let is_gone = gone.contains(&house.key) || open.iter().any(|ring| meets(ring, &feet));
+                let is_gone = gone(house.key) || meets(open, &feet);
                 *base = ground.filter(|_| !is_gone).map_or(GONE, |g| g as f32);
                 if let Some(g) = ground {
                     let top = g + f64::from(house.height);
@@ -187,16 +189,19 @@ impl Block {
     }
 }
 
-/// Whether a point is inside a ring.
-fn holds(ring: &[DVec2], p: DVec2) -> bool {
+/// Whether a point is inside rings: in an odd number of them, so what one leaves out of another is outside.
+fn holds<'a>(rings: impl IntoIterator<Item = &'a [DVec2]>, p: DVec2) -> bool {
     let crosses =
         |a: DVec2, b: DVec2| (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x);
-    (0..ring.len()).filter(|&i| crosses(ring[i], ring[(i + 1) % ring.len()])).count() % 2 == 1
+    let count = |r: &[DVec2]| (0..r.len()).filter(|&i| crosses(r[i], r[(i + 1) % r.len()])).count();
+    rings.into_iter().map(count).sum::<usize>() % 2 == 1
 }
-/// Whether a house stands over a ring, or part of it: a corner of either lies in the other, or the house's middle does.
-fn meets(ring: &[DVec2], feet: &[DVec2; 8]) -> bool {
-    let middle = feet.iter().sum::<DVec2>() / 8.;
-    holds(ring, middle) || feet.iter().any(|p| holds(ring, *p)) || ring.iter().any(|p| holds(feet, *p))
+/// Whether a house stands over an opening, or part of it: a corner of either lies in the other, or the house's middle does.
+fn meets(open: &[Vec<DVec2>], feet: &[DVec2; 8]) -> bool {
+    let is_open = |p: DVec2| holds(open.iter().map(Vec::as_slice), p);
+    is_open(feet.iter().sum::<DVec2>() / 8.)
+        || feet.iter().any(|p| is_open(*p))
+        || open.iter().flatten().any(|p| holds([feet.as_slice()], *p))
 }
 
 impl Houses {
@@ -293,7 +298,7 @@ impl Layer for Houses {
         None
     }
 
-    fn file(&mut self, address: &str, file: Option<&[u8]>, _: &mut crate::art::Art, _: f64) {
+    fn file(&mut self, address: &str, file: Option<&[u8]>, _: f64) {
         if address == root() {
             let sets = file.and_then(cells::tilesets).unwrap_or_default();
             self.sets = Some(sets.into_iter().map(|a| (a, None)).collect());
@@ -326,6 +331,10 @@ impl Layer for Houses {
         if !self.wants(world) || !self.is_ready(world) {
             return false;
         }
+        if *world.replaced != self.replaced {
+            self.replaced.clone_from(world.replaced);
+            self.version += 1;
+        }
         let zoom = world.eye.camera.zoom;
         let (radius, most) = if self.told.lean {
             LEAN
@@ -346,7 +355,7 @@ impl Layer for Houses {
             let corners = corners.map(|(x, y)| world.eye.under(b.place + DVec2::new(x, -y) * metre));
             let stands = Some((corners, self.version));
             if b.stands != stands {
-                b.stand(&world.eye, &self.gone, &self.open, world.stage);
+                b.stand(&world.eye, |k| self.gone.contains(&k) || self.replaced.contains(&k), &self.open, world.stage);
                 b.stands = stands;
             }
             let Some(walls) = b.walls() else { continue };
@@ -372,6 +381,8 @@ impl Layer for Houses {
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &wgpu::vertex_attr_array![0 => Sint16x4],
                 },
+                when: When::Solid,
+                has_image: false,
             }));
         }
         self.waits = missing.len();
@@ -437,4 +448,4 @@ impl Layer for Houses {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

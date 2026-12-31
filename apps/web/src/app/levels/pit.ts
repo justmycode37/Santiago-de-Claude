@@ -4,10 +4,10 @@
 // picture for that.
 import * as maplibregl from 'maplibre-gl';
 import { map } from '../map.ts';
-import { mercX, mercY } from '../../geo.ts';
+import { mercX, mercY, mercatorLngLat, type LngLat } from '../../geo.ts';
 import { currentTheme } from '../../theme.ts';
 import { drawnLand, drawnLandVersion, overDraped, ramp } from '../terrain.ts';
-import { ease, eye, makeBuf, makeVao, placeAt, program, setUniforms, type Program } from '../buildings.ts';
+import { ease, eye, makeBuf, makeVao, placeAt, program, setUniforms, type Program } from '../gl-layer.ts';
 import { EARTH_M, setCut, type Cut } from './cut.ts';
 import { fieldsOf, type Field, type P } from './field.ts';
 import { isOff, rimOf, type Rim } from './rim.ts';
@@ -37,6 +37,8 @@ type Around = { rim: Rim; edge: Mesh | null; land: Mesh | null; version: string 
 interface Standing {
   scene: Scene;
   fields: Field[];
+  /** The outlines of its floors, as they were asked for. */
+  rings: LngLat[][][];
   /** Metres above the sea of its level 0 on the map as it lies now, and for which land that is. */
   sea: number;
   seaFor: string;
@@ -257,7 +259,7 @@ function bring(g: WebGL2RenderingContext, s: Standing) {
   stats.bytes = s.scene.vertices.byteLength + s.scene.indices.byteLength + masks.length;
 }
 const standingOf = (scene: Scene): Standing => ({
-  ...{ scene, fields: fieldsOf(scene.grid, scene.masks), sea: 0, seaFor: '' },
+  ...{ scene, fields: fieldsOf(scene.grid, scene.masks), rings: [], sea: 0, seaFor: '' },
   ...{ body: null, masks: null, around: new Map() },
 });
 function forget(g: WebGL2RenderingContext | null, s: Standing) {
@@ -290,6 +292,22 @@ function go(floor: number | null) {
   told.forEach((fn) => fn());
 }
 
+/** The outline of a floor as rings of places. */
+function ringsOf({ scene, rings }: Standing, floor: number): LngLat[][] {
+  return (rings[floor] ??= (() => {
+    const { field, rings: outline } = scene.floors[floor];
+    if (!field) return [];
+    let at = 0;
+    return outline.sizes.map((n) =>
+      Array.from({ length: n }, () => {
+        // (x, y and the way inwards at each)
+        const [x, y] = outline.points.subarray(at, (at += 4));
+        return mercatorLngLat(scene.origin, x, y, 1 / metre(scene));
+      }),
+    );
+  })());
+}
+
 function prepare(g: WebGL2RenderingContext, main: ArrayLike<number>) {
   const t = performance.now(),
     step = Math.min(50, t - S.at) / TAKES;
@@ -317,6 +335,7 @@ function prepare(g: WebGL2RenderingContext, main: ArrayLike<number>) {
     was: S.was === null ? 0 : floors[S.was].field,
     now: S.now === null ? 0 : floors[S.now].field,
     share: ease(S.share),
+    rings: at === null ? [] : ringsOf(s, at),
     holds: (x, y) => at !== null && field.holds(x, y),
   } satisfies Cut);
   if (S.share < 1 || S.depth !== goal) map.triggerRepaint();

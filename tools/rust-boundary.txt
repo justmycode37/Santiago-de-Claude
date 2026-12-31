@@ -141,7 +141,6 @@
 1 0 0 apps/ios/Santiago/World/Model/BuildingMesh.swift
 2 0 0 apps/ios/SantiagoShared/Model/OutsideBoard.swift
 0 2 0 apps/web/src/app/bridge-layer.ts
-0 1 0 apps/web/src/app/buildings.ts
 1 1 0 apps/web/src/app/categories.ts
 4 3 0 apps/web/src/app/fleet.ts
 0 1 0 apps/web/src/app/home.ts

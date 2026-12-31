@@ -12,6 +12,8 @@ public struct Light
     public float4 roof;
     /// The bare ground, and how much of it there is in what is furthest away.
     public float4 ground;
+    /// Whether the map is dark, and whether it has pictures from the air: 0 or 1.
+    public float4 kind;
 };
 
 /// Metres east and north of a place, and above the sea.
@@ -26,6 +28,8 @@ public struct Place
     public float reach;
     /// Points from the eye to the nearest there can be.
     public float nearest;
+    /// What the layer itself says (`World::own`).
+    public float4 own;
 };
 
 [[vk::binding(0, 0)]] public ConstantBuffer<Light> light;
@@ -49,6 +53,26 @@ public Pixel stand(float3 at, float height)
     p.height = height;
     p.far = p.position.w;
     return p;
+}
+
+/// The same as if it stood `by` metres higher, but only for what hides what: the land is drawn simpler than it is, flattens
+/// the steps between platforms and tracks, and would poke through. The way a ray saves by that depends on the ray alone, so
+/// what stands together keeps its order.
+public float4 forward(float4 position, float3 at, float by)
+{
+    float3 way = at - place.eye;
+    float d = max(length(way), 0.01), nearer = min(by * d / max(-way.z, 0.02 * d), 4 * by);
+    float4 q = mul(place.clip, float4(place.eye + way * max(1 - nearer / d, 0.5), 1));
+    if (position.w > 0.01 && q.w > 0.01) position.z = max(q.z / q.w, 0) * position.w;
+    return position;
+}
+
+/// For what comes and goes: whether a pixel is dropped, in an even pattern that stands still on the screen.
+public bool dithered(float4 position, float shown)
+{
+    uint2 p = uint2(position.xy) & 3;
+    uint x = p.x ^ p.y, m = ((x & 1) << 3) | ((p.y & 1) << 2) | ((x & 2)) | ((p.y & 2) >> 1);
+    return (float(m) + 0.5) / 16 >= shown;
 }
 
 /// The way a face looks, on the side it is seen from.

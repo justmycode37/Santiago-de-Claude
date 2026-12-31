@@ -52,17 +52,11 @@ Way wayOf(Part c)
     return w;
 }
 
-/// The land it stands on is drawn a little off: it counts as nearer to the eye by so many metres, more where one looks along
-/// the ground.
+/// The land it stands on is drawn a little off (`forward`); a cabin on its rope is not on it.
 float4 clipOf(float3 at, uint flags)
 {
     float4 p = mul(place.clip, float4(at, 1));
-    float3 to = place.eye - at;
-    float far = max(length(to), 0.01), by = (flags & HANGS) != 0 ? 0 : 1.2;
-    by = min(min(by * far / max(to.z, 0.02 * far), 4 * by), 0.5 * far);
-    float4 q = mul(place.clip, float4(at + to / far * by, 1));
-    if (p.w > 0 && q.w > 0) p.z = q.z / q.w * p.w;
-    return p;
+    return (flags & HANGS) != 0 ? p : forward(p, at, 1.2);
 }
 
 /// What is only partly there covers some of a pixel's samples; between that and one more a pattern of pixels decides.

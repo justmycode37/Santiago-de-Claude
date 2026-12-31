@@ -2,6 +2,7 @@ use super::*;
 use serde_json::{json, Value};
 
 mod golden;
+mod solid;
 
 pub(super) struct Picture {
     camera: Camera,
@@ -10,9 +11,6 @@ pub(super) struct Picture {
     areas: Vec<[Vec2; 3]>,
     words: Vec<String>,
     taken: Vec<Rect>,
-    pub asked: Vec<String>,
-    pub here: Vec<String>,
-    drawn: Vec<(String, [Vec2; 3])>,
     /// Metres of the land, everywhere; and whether a hill stands before it.
     land: Option<f64>,
     hill: bool,
@@ -35,9 +33,6 @@ impl Picture {
             areas: vec![],
             words: vec![],
             taken: vec![],
-            asked: vec![],
-            here: vec![],
-            drawn: vec![],
             land: None,
             hill: false,
             names: vec![],
@@ -45,12 +40,6 @@ impl Picture {
     }
 }
 impl Canvas for Picture {
-    fn camera(&self) -> Camera {
-        self.camera
-    }
-    fn time(&self) -> f64 {
-        self.now
-    }
     fn dark(&self) -> bool {
         false
     }
@@ -68,23 +57,28 @@ impl Canvas for Picture {
         self.triangles.push(ink);
         self.areas.push(p)
     }
-    fn art(&self, name: &str) -> (bool, u32) {
-        (self.here.iter().any(|n| n == name), 0)
-    }
-    fn height(&self, _: Place) -> Option<f64> {
-        self.land
-    }
-    fn is_hidden(&self, _: Place) -> bool {
-        self.hill
-    }
     fn names(&self) -> Vec<Rect> {
         self.names.clone()
     }
-    fn ask(&mut self, address: String) {
-        self.asked.push(address)
+}
+/// Where that is: the same everywhere.
+struct Here(Camera, Option<f64>, bool);
+impl Sight for Here {
+    fn camera(&self) -> Camera {
+        self.0
     }
-    fn picture(&mut self, name: &str, corners: [Vec2; 3], _: f32) {
-        self.drawn.push((name.into(), corners))
+    fn height(&self, _: Place) -> Option<f64> {
+        self.1
+    }
+    fn is_hidden(&self, _: Place) -> bool {
+        self.2
+    }
+}
+impl Vehicles {
+    /// A frame without the bodies. - Returns: whether another is needed.
+    fn frame(&mut self, pic: &mut Picture) -> bool {
+        let here = Here(pic.camera, pic.land, pic.hill);
+        self.settle(&here, pic.now) | self.paint(&here, pic)
     }
 }
 
@@ -99,7 +93,7 @@ fn camera_and_selection_use_the_current_picture() {
     let mut layer = Vehicles::default();
     let mut pic = Picture::new(18.);
     assert!(layer.update(&json!({"rows":[train("a")]}).to_string()));
-    assert!(!layer.paint(&mut pic));
+    assert!(!layer.frame(&mut pic));
     assert!(pic.triangles.len() > 50);
     assert_eq!(pic.words, ["IC 1", "→ Zürich Flughafen"]);
     let p = pic.camera.centre();
@@ -110,12 +104,12 @@ fn camera_and_selection_use_the_current_picture() {
     assert_eq!(t[0]["id"], "a");
     assert!(!layer.update("invalid"));
     pic.camera.middle = mercator(7.55, 46.95);
-    layer.paint(&mut pic);
+    layer.frame(&mut pic);
     assert!(layer.hit(p).is_none());
     pic.camera.middle = mercator(7.45, 46.95);
     pic.camera.bearing = 33.;
     pic.camera.pitch = 56.;
-    layer.paint(&mut pic);
+    layer.frame(&mut pic);
     assert!(layer.hit(p).is_some());
     assert!(layer.update("{}"));
     assert!(layer.hit(p).is_none());
@@ -127,7 +121,7 @@ fn open_badge_wins_and_a_long_train_has_other_places() {
     let mut layer = Vehicles::default();
     let mut pic = Picture::new(18.6);
     assert!(layer.update(&json!({"rows":[train("b"),train("a")],"open":"b"}).to_string()));
-    layer.paint(&mut pic);
+    layer.frame(&mut pic);
     let a = layer.targets[0].badge.unwrap();
     let b = layer.targets[1].badge.unwrap();
     assert!(!overlap(a, b));
@@ -144,9 +138,9 @@ fn open_badge_wins_and_a_long_train_has_other_places() {
     };
     assert!(layer.update(&json!({"rows":[short("b"),short("a")],"open":"b"}).to_string()));
     pic.now += 0.1;
-    assert!(layer.paint(&mut pic));
+    assert!(layer.frame(&mut pic));
     pic.now += 0.11;
-    assert!(!layer.paint(&mut pic));
+    assert!(!layer.frame(&mut pic));
     assert!(layer.targets[0].badge.is_some());
     assert!(layer.targets[1].badge.is_none());
 }
@@ -159,29 +153,29 @@ fn hidden_and_cut_coaches_have_no_hits_and_tunnel_fades_settle() {
     t["seen"] = json!([1, 3]);
     t["hidden"] = json!([false, false, true]);
     assert!(layer.update(&json!({"rows":[t]}).to_string()));
-    layer.paint(&mut pic);
+    layer.frame(&mut pic);
     assert!(layer.hit(DVec2::new(150., 240.)).is_none());
     assert!(layer.hit(DVec2::new(490., 240.)).is_none());
     t["tunnel"] = json!([false, true, false]);
     assert!(layer.update(&json!({"rows":[t]}).to_string()));
     pic.now += 0.1;
-    assert!(layer.paint(&mut pic));
+    assert!(layer.frame(&mut pic));
     for _ in 0..4 {
         pic.now += 0.1;
-        layer.paint(&mut pic);
+        layer.frame(&mut pic);
     }
-    assert!(!layer.paint(&mut pic));
+    assert!(!layer.frame(&mut pic));
     assert_eq!(layer.history["a"].tunnel[1], 1.);
     t["hidden"] = json!([true, true, true]);
     assert!(layer.update(&json!({"rows":[t]}).to_string()));
     pic.now += 0.1;
-    assert!(layer.paint(&mut pic));
+    assert!(layer.frame(&mut pic));
     assert_eq!(layer.targets.len(), 1);
     for _ in 0..4 {
         pic.now += 0.1;
-        layer.paint(&mut pic);
+        layer.frame(&mut pic);
     }
-    assert!(layer.targets.is_empty() && !layer.paint(&mut pic));
+    assert!(layer.targets.is_empty() && !layer.frame(&mut pic));
 }
 
 #[test]
@@ -193,12 +187,12 @@ fn from_far_all_are_seen_and_the_followed_one_says_which_it_is() {
     b["cars"] = json!([]);
     pic.names.push([250., 200., 390., 280.]);
     assert!(layer.update(&json!({"rows":[a, b]}).to_string()));
-    layer.paint(&mut pic);
+    layer.frame(&mut pic);
     assert_eq!(layer.targets.len(), 2);
     assert!(pic.words.is_empty());
     pic.camera.zoom = 12.;
     assert!(layer.update(&json!({"rows":[a],"focus":"a","carried":"a"}).to_string()));
-    layer.paint(&mut pic);
+    layer.frame(&mut pic);
     assert!(layer.targets[0].badge.unwrap()[3] < 240.);
     assert_eq!(pic.words, ["IC 1"]);
 }
@@ -210,7 +204,7 @@ fn the_badge_of_your_own_goes_with_your_seat() {
     let mut pic = Picture::new(18.);
     for (lon, x) in [(7.4497, 320. - 111.8), (7.45, 320.), (7.4503, 320. + 111.8)] {
         assert!(layer.update(&json!({"rows":[train("a")],"focus":"a","carried":"a","seat":[46.95, lon]}).to_string()));
-        layer.paint(&mut pic);
+        layer.frame(&mut pic);
         let badge = layer.targets[0].badge.unwrap();
         assert!((center(badge).x - x).abs() < 1., "{badge:?}");
         assert!(badge[3] < 240. - 11. && badge[3] > 240. - 20., "{badge:?}");
@@ -224,33 +218,8 @@ fn badges_leave_station_names_free() {
     let name = [300., 200., 340., 240.];
     pic.names.push(name);
     assert!(layer.update(&json!({"rows":[train("a")]}).to_string()));
-    layer.paint(&mut pic);
+    layer.frame(&mut pic);
     assert!(!overlap(layer.targets[0].badge.unwrap(), name));
-}
-
-#[test]
-fn a_train_is_its_own_only_once_all_of_it_is_there() {
-    let mut layer = Vehicles::default();
-    let mut pic = Picture::new(18.);
-    let mut t = train("a");
-    let look = |name: &str, turned: bool| json!({"width":2.9,"height":4.,"joined":true,"model":name,"turned":turned});
-    t["make"]["looks"] = json!([look("x/end", true), look("x/middle", false), look("y/end", false)]);
-    assert!(layer.update(&json!({"rows":[t],"art":"app:/"}).to_string()));
-    pic.here = vec!["x/end".into(), "x/middle".into()];
-    layer.paint(&mut pic);
-    assert_eq!(pic.asked, ["app:/y.svm"]);
-    assert!(pic.drawn.is_empty() && pic.triangles.len() > 50);
-    pic.here.push("y/end".into());
-    layer.paint(&mut pic);
-    assert_eq!(pic.asked.len(), 1);
-    let names: Vec<_> = pic.drawn.iter().map(|d| d.0.as_str()).collect();
-    assert_eq!(names, ["x/end", "x/middle", "y/end"]);
-    // It goes east: its front is to the right, its left side at the top, and the first one runs backwards.
-    let [a, b, c] = pic.drawn[1].1;
-    assert!(b.x > a.x + 100. && c.y > a.y && (a.y - b.y).abs() < 0.01);
-    let [a, b, c] = pic.drawn[0].1;
-    assert!(b.x < a.x - 100. && c.y < a.y);
-    assert!(layer.hit(pic.camera.centre()).is_some());
 }
 
 #[test]
@@ -259,21 +228,21 @@ fn land_before_one_takes_it_away_softly_but_not_the_one_that_is_open() {
     let mut pic = Picture::new(18.);
     let mut t = train("a");
     assert!(layer.update(&json!({"rows":[t]}).to_string()));
-    layer.paint(&mut pic);
+    layer.frame(&mut pic);
     t["behind"] = json!(true);
     assert!(layer.update(&json!({"rows":[t]}).to_string()));
     pic.now = 0.1;
-    assert!(layer.paint(&mut pic));
+    assert!(layer.frame(&mut pic));
     assert_eq!(layer.targets.len(), 1);
     for _ in 0..3 {
         pic.now += 0.1;
-        layer.paint(&mut pic);
+        layer.frame(&mut pic);
     }
-    assert!(!layer.paint(&mut pic));
+    assert!(!layer.frame(&mut pic));
     assert!(layer.targets.is_empty());
     assert!(layer.update(&json!({"rows":[t],"open":"a"}).to_string()));
     pic.now += 0.1;
-    layer.paint(&mut pic);
+    layer.frame(&mut pic);
     assert_eq!(layer.targets.len(), 1);
 }
 
@@ -288,7 +257,7 @@ fn it_stands_on_the_land_unless_its_height_is_known_and_a_hill_hides_it() {
         pic.now += 1.;
         for _ in 0..20 {
             pic.now += 0.1;
-            layer.paint(pic);
+            layer.frame(pic);
         }
         layer.targets.first().map(|t| t.bounds[3])
     };
@@ -304,24 +273,6 @@ fn it_stands_on_the_land_unless_its_height_is_known_and_a_hill_hides_it() {
 }
 
 #[test]
-fn what_is_in_a_tunnel_lies_under_the_others_also_where_it_is_nearer() {
-    let mut layer = Vehicles::default();
-    let mut pic = Picture::new(18.);
-    pic.camera.pitch = 50.;
-    let (mut deep, mut above) = (train("deep"), train("above"));
-    deep["tunnel"] = json!([true, true, true]);
-    for car in deep["cars"].as_array_mut().unwrap() {
-        car[0][0] = json!(46.9499);
-        car[1][0] = json!(46.9499);
-    }
-    (deep["colors"], above["colors"]) = (json!([0xff0000, 0, 0, 0]), json!([0x0000ff, 0, 0, 0]));
-    assert!(layer.update(&json!({"rows":[above, deep]}).to_string()));
-    layer.paint(&mut pic);
-    let first = |ink: [u8; 3]| pic.triangles.iter().position(|i| i[..3] == ink).unwrap();
-    assert!(first([255, 0, 0]) < first([0, 0, 255]));
-}
-
-#[test]
 fn a_badge_stands_out_from_the_map() {
     let rim = |bg: u32, fg: u32, live: bool, strong: bool| {
         let mut layer = Vehicles::default();
@@ -331,7 +282,7 @@ fn a_badge_stands_out_from_the_map() {
         t["live"] = json!(live);
         t["colors"] = json!([bg, fg, bg, bg]);
         assert!(layer.update(&json!({"rows":[t],"strong":strong}).to_string()));
-        layer.paint(&mut pic);
+        layer.frame(&mut pic);
         let [r, g, b, _] = pic.triangles[0];
         u32::from_be_bytes([0, r, g, b])
     };

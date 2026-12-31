@@ -12,7 +12,7 @@ use crate::sprite::Sprite;
 use crate::style::Style;
 use crate::tile::EXTENT;
 use crate::touch::Touch;
-use crate::world::{self, How, Pass, World};
+use crate::world::{self, Pass, World};
 use glam::{DMat4, DVec2, DVec3};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 use std::hash::{Hash, Hasher};
@@ -138,7 +138,6 @@ pub struct Map {
     sprite_files: [Option<Vec<u8>>; 2],
     pub layers: crate::layers::Layers,
     scene: crate::layers::Scene,
-    art: crate::art::Art,
     obstacles: Vec<[f64; 6]>,
     reserved: Vec<[f64; 4]>,
     names: Names,
@@ -154,6 +153,10 @@ pub struct Map {
     asks: Vec<Ask>,
     needs: FxHashMap<u32, Need>,
     waiting: FxHashSet<Need>,
+    /// What layers gave for what is made of the files they wait for (`World::make_with`).
+    besides: FxHashMap<(What, TileId), Vec<u8>>,
+    /// The buildings in whose place a layer has something: in the last frame, and in this one.
+    replaced: [FxHashSet<u64>; 2],
     /// Not before: when to ask again, and how often it has failed.
     failed: FxHashMap<Need, (f64, u32)>,
     next: u32,
@@ -222,7 +225,6 @@ impl Map {
             sprite_files: [None, None],
             layers: crate::layers::standard(),
             scene: Default::default(),
-            art: Default::default(),
             obstacles: vec![],
             reserved: vec![],
             names: Names::default(),
@@ -235,6 +237,8 @@ impl Map {
             asks: vec![],
             needs: FxHashMap::default(),
             waiting: FxHashSet::default(),
+            besides: FxHashMap::default(),
+            replaced: Default::default(),
             failed: FxHashMap::default(),
             next: 0,
             jobs: vec![],
@@ -339,7 +343,6 @@ impl Map {
             }
             gpu.letters(&self.letters.pixels, [0, SHEET]);
             // (their pixels are not kept: they are asked for again as they are seen)
-            self.art.forget();
         }
     }
 
@@ -485,7 +488,7 @@ impl Map {
             }
             Need::File(address) => {
                 for (_, layer) in &mut self.layers {
-                    layer.file(&address, file.as_deref(), &mut self.art, self.now);
+                    layer.file(&address, file.as_deref(), self.now);
                 }
             }
             Need::SpriteIndex => self.sprite_files[0] = Some(file.unwrap_or_default()),
@@ -512,7 +515,8 @@ impl Map {
 
     fn decode(&mut self, what: What, id: TileId, file: Option<Vec<u8>>) {
         self.decoding.insert((what, id));
-        self.jobs.push(Job { style: self.style.clone(), stamp: self.stamp, id, files: vec![file], what });
+        let files = [file].into_iter().chain(self.besides.remove(&(what, id)).map(Some)).collect();
+        self.jobs.push(Job { style: self.style.clone(), stamp: self.stamp, id, files, what });
     }
 
     fn made(&mut self, what: What, id: TileId, file: Option<&[u8]>) {
@@ -661,6 +665,8 @@ impl Map {
         let camera = self.camera;
         let eye = Eye::new(&camera, (self.has_land && camera.pitch > 0.).then_some(&self.land));
         self.gpu.stage.begin();
+        let [replaced, replaces] = &mut self.replaced;
+        replaces.clear();
         let mut world = World {
             eye,
             now: self.now,
@@ -670,6 +676,8 @@ impl Map {
             quiet: self.scene.quiet,
             rise: world::rise(&eye),
             stage: &mut self.gpu.stage,
+            replaced,
+            replaces,
             files: &mut files,
             makes: &mut makes,
         };
@@ -677,14 +685,20 @@ impl Map {
         for (_, layer) in &mut self.layers {
             moves |= layer.stand(&mut world);
         }
+        moves |= self.replaced[0] != self.replaced[1];
+        self.replaced.swap(0, 1);
         self.gpu.stage.light(self.style.ground[1] < 0.5, self.style.photos.is_some());
-        let wanted: FxHashSet<_> = makes.iter().map(|(what, id, _)| (*what, *id)).collect();
+        let wanted: FxHashSet<_> = makes.iter().map(|(what, id, ..)| (*what, *id)).collect();
         let is_gone = |n: &Need| matches!(n, Need::Made(what, id, _) if !wanted.contains(&(*what, *id)));
         let gone: Vec<u32> = self.needs.iter().filter(|(_, n)| is_gone(n)).map(|(id, _)| *id).collect();
         gone.into_iter().for_each(|id| self.drop_need(id));
         files.into_iter().for_each(|f| self.need(Need::File(f)));
-        for (what, id, address) in makes {
+        self.besides.retain(|key, _| wanted.contains(key));
+        for (what, id, address, besides) in makes {
             if !self.decoding.contains(&(what, id)) {
+                if let Some(besides) = besides {
+                    self.besides.insert((what, id), besides);
+                }
                 self.need(Need::Made(what, id, address));
             }
         }
@@ -775,7 +789,6 @@ impl Map {
                 tiles: &self.tiles,
                 scene: &mut self.scene,
                 letters: &mut self.letters,
-                art: &self.art,
                 files: &mut files,
             };
             moves |= layer.draw(&mut frame);
@@ -785,10 +798,7 @@ impl Map {
         // (what stands on the land was found before that was known)
         moves |= quiet != was_quiet;
         files.into_iter().for_each(|f| self.need(Need::File(f)));
-        for gpu in [Some(&mut self.gpu), self.upper.as_mut()].into_iter().flatten() {
-            gpu.art(&self.art.fresh);
-        }
-        self.art.fresh.clear();
+        for gpu in [Some(&mut self.gpu), self.upper.as_mut()].into_iter().flatten() {}
         moves |= self.signs(&eye, &shown);
         self.land = land;
 
@@ -846,15 +856,18 @@ impl Map {
         let has_upper = self.upper.is_some();
         let quads = if has_upper { vec![] } else { vec![&self.quads[..], &self.scene.quads, &self.scene.top] };
         let layers = &self.layers;
-        let solids = |pass: &mut Pass| {
-            layers.iter().for_each(|(_, l)| if pass.how == How::Moving { l.moving(pass) } else { l.solid(pass) });
-        };
+        let stands = !is_hidden && !self.gpu.stage.is_empty();
+        let solids = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.solid(pass));
+        let movers = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.moving(pass));
+        let overs = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.over(pass));
         let mut picture = Picture {
             colour: self.style.ground,
             frame: Frame { shade: shade.colours, relief: shade.at(camera.zoom), ..self.sizes() },
             below: if has_upper && is_hidden { &[] } else { &self.scene.below },
             quads,
-            solids: (!is_hidden && !self.gpu.stage.is_empty()).then_some(&solids),
+            solids: stands.then_some(&solids),
+            movers: stands.then_some(&movers),
+            overs: stands.then_some(&overs),
             ..Default::default()
         };
         let (world, zoom) = (camera.world(), camera.zoom as f32);

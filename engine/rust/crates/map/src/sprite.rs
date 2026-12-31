@@ -31,7 +31,7 @@ impl Sprite {
 
     pub fn read(index: &[u8], image: &[u8]) -> Option<Self> {
         let (index, image) = (&*plain(index), &*plain(image));
-        let crate::art::Pixels { rgba: pixels, size: [width, height] } = crate::art::read(image)?;
+        let (pixels, [width, height]) = decode(image)?;
         let index: serde_json::Value = serde_json::from_slice(index).ok()?;
         let pictures = index.as_object()?.iter().filter_map(|(name, p)| {
             let n = |key: &str| p.get(key).and_then(serde_json::Value::as_u64).and_then(|n| u16::try_from(n).ok());
@@ -72,6 +72,25 @@ impl Sprite {
         }
         self.size[1] = (self.pixels.len() / 4 / width) as u32;
     }
+}
+
+/// The pixels of a PNG of any kind, premultiplied, and how wide and high it is.
+fn decode(image: &[u8]) -> Option<(Vec<u8>, [u32; 2])> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(image));
+    decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().ok()?;
+    let mut data = vec![0; reader.output_buffer_size().filter(|n| *n <= 64 << 20)?];
+    let info = reader.next_frame(&mut data).ok()?;
+    let grey = info.color_type == png::ColorType::GrayscaleAlpha;
+    let rgba = data[..info.buffer_size()]
+        .chunks_exact(if grey { 2 } else { 4 })
+        .flat_map(|p| {
+            let [r, g, b, a] = if grey { [p[0], p[0], p[0], p[1]] } else { [p[0], p[1], p[2], p[3]] };
+            let by = |c: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
+            [by(r), by(g), by(b), a]
+        })
+        .collect();
+    Some((rgba, [info.width, info.height]))
 }
 
 #[cfg(test)]

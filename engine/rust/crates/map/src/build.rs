@@ -62,7 +62,7 @@ pub enum What {
 impl What {
     /// It is for a layer, and the same in every style.
     pub fn is_of_layers(self) -> bool {
-        matches!(self, Self::Houses | Self::Vehicle)
+        !matches!(self, Self::Ground | Self::Photo | Self::Land)
     }
 }
 impl Built {

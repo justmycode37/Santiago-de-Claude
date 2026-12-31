@@ -3,7 +3,7 @@
 use super::model::{self, Car, Model, CORNER, LEVELS, PAGE};
 use crate::build::What;
 use crate::camera::TileId;
-use crate::gpu::{uniform, DEPTH, SAMPLES};
+use crate::gpu::{picture, sampler, uniform, DEPTH, SAMPLES};
 use crate::world::{How, Pass, Stage, World};
 use glam::{DVec2, DVec3};
 use kante_coach::{Bar, Coach, Look, DISC};
@@ -240,14 +240,7 @@ impl Bodies {
     /// - `middle`: the place they stand round, and `up`: metres above the sea of what they are measured from
     /// - `strong`: more contrast was asked for
     /// - Returns: whether another frame is needed.
-    pub fn stand(
-        &mut self,
-        world: &mut World<'_>,
-        middle: DVec2,
-        up: f64,
-        trains: &[Train<'_>],
-        strong: bool,
-    ) -> bool {
+    pub fn stand(&mut self, world: &mut World<'_>, middle: DVec2, up: f64, trains: &[Train<'_>], strong: bool) -> bool {
         self.frame += 1;
         (self.place, self.triangles) = (None, 0);
         self.parts.clear();
@@ -298,7 +291,7 @@ impl Bodies {
                 let Some(since) = since.filter(|_| !is_disc) else { continue };
                 s.comes = if world.calm { 1. } else { ((world.now - since) / COMES).clamp(0., 1.) as f32 };
                 let Some((kind, car, _)) = self.car(&t.looks[t.coaches[s.part].part]) else { continue };
-                s.car = Some((kind, car)).filter(|_| s.comes > 0.);
+                s.car = (s.comes > 0.).then_some((kind, car));
                 if let Came::Here(shapes) = &self.kinds[&kind].shapes {
                     s.sizes = shapes.cars[usize::from(car)].levels.map(|l| l.numbers / 3);
                 }
@@ -468,7 +461,7 @@ impl Bodies {
     /// Draws them, after everything else that stands on the map.
     pub fn draw(&self, pass: &mut Pass<'_, '_>) {
         let (Some(gear), Some(place)) = (&self.gear, self.place) else { return };
-        let is_colour = pass.how == How::Moving;
+        let is_colour = pass.how == How::Colour;
         let which = usize::from(!is_colour);
         pass.at(place);
         let p = &mut *pass.pass;
@@ -595,28 +588,9 @@ impl Page {
 impl Gear {
     fn new(stage: &Stage) -> Self {
         let device = &stage.device;
-        let fragment = wgpu::ShaderStages::FRAGMENT;
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("car"),
-            entries: &[
-                uniform(0, false, size_of::<Values>() as u64),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: fragment,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: fragment,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
+            entries: &[uniform(0, false, size_of::<Values>() as u64), picture(1, true), sampler(2)],
         });
         let shader = device.create_shader_module(wgpu::include_wgsl!("../vehicles.wgsl"));
         let part = wgpu::vertex_attr_array![

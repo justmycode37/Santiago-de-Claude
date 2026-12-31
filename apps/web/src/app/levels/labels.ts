@@ -3,7 +3,7 @@
 import { platformKey } from '../../station-identity.ts';
 import type * as maplibregl from 'maplibre-gl';
 import { currentTheme } from '../../theme.ts';
-import { makeBuf, program, setUniforms, type Program } from '../buildings.ts';
+import { makeBuf, program, setUniforms, type Program } from '../gl-layer.ts';
 import { FONT, TONES, sign13 } from '../map13-signs.ts';
 import { map } from '../map.ts';
 import { PLATFORMS } from '../platform-store.ts';

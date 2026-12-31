@@ -385,7 +385,9 @@ impl View {
         for _ in 0..2 {
             let from = out.len();
             for p in &all {
-                while out.len() >= from + 2 && (out[out.len() - 1] - out[out.len() - 2]).perp_dot(*p - out[out.len() - 1]) <= 0. {
+                while out.len() >= from + 2
+                    && (out[out.len() - 1] - out[out.len() - 2]).perp_dot(*p - out[out.len() - 1]) <= 0.
+                {
                     out.pop();
                 }
                 out.push(*p);

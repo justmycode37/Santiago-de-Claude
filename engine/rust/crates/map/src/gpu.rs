@@ -27,7 +27,6 @@ pub struct Gpu {
     looks: wgpu::Texture,
     sprite: wgpu::Texture,
     letters: wgpu::Texture,
-    art: wgpu::Texture,
     smooth: wgpu::Sampler,
     bound: wgpu::BindGroup,
     each: wgpu::BindGroupLayout,
@@ -129,6 +128,10 @@ pub struct Picture<'a> {
     pub quads: Vec<&'a [Quad]>,
     /// Draws what stands on the land (`Layer::solid`).
     pub solids: Option<&'a dyn Fn(&mut Pass)>,
+    /// What moves among that (`Layer::moving`).
+    pub movers: Option<&'a dyn Fn(&mut Pass)>,
+    /// And what is mixed with that (`Layer::over`).
+    pub overs: Option<&'a dyn Fn(&mut Pass)>,
 }
 
 /// The limits and features we ask for, wherever we run.
@@ -177,6 +180,28 @@ pub fn uniform(binding: u32, moves: bool, size: u64) -> wgpu::BindGroupLayoutEnt
     }
 }
 
+/// - `smooth`: it is read between its pixels
+pub fn picture(binding: u32, smooth: bool) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: smooth },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+pub fn sampler(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+        count: None,
+    }
+}
+
 /// A buffer that has room for `need` bytes: `None`, the one there is, or a larger one.
 pub fn room(device: &wgpu::Device, now: &wgpu::Buffer, need: u64) -> Option<wgpu::Buffer> {
     (now.size() < need).then(|| {
@@ -189,7 +214,7 @@ pub fn room(device: &wgpu::Device, now: &wgpu::Buffer, need: u64) -> Option<wgpu
     })
 }
 
-fn texture(device: &wgpu::Device, label: &str, size: [u32; 2], format: wgpu::TextureFormat) -> wgpu::Texture {
+pub fn texture(device: &wgpu::Device, label: &str, size: [u32; 2], format: wgpu::TextureFormat) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(&named(label, size)),
         size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
@@ -201,6 +226,21 @@ fn texture(device: &wgpu::Device, label: &str, size: [u32; 2], format: wgpu::Tex
         view_formats: &[],
         texture_binding_view_dimension: None,
     })
+}
+
+/// - `pixel`: bytes of one
+pub fn write(queue: &wgpu::Queue, to: &wgpu::Texture, [x, y]: [u32; 2], size: [u32; 2], bytes: &[u8], pixel: u32) {
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: to,
+            mip_level: 0,
+            origin: wgpu::Origin3d { x, y, z: 0 },
+            aspect: wgpu::TextureAspect::All,
+        },
+        bytes,
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size[0] * pixel), rows_per_image: Some(size[1]) },
+        wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+    );
 }
 
 /// Something to draw on for the length of a pass, `count` samples a pixel.
@@ -239,40 +279,22 @@ impl Gpu {
         // (it ends in a panic as without this, which the host mends)
         device.on_uncaptured_error(std::sync::Arc::new(|e| panic!("{}", told(&e))));
         let shader = device.create_shader_module(wgpu::include_wgsl!("map.wgsl"));
-        let picture = |binding, visibility, filterable| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        };
-        let sampler = |binding| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-            count: None,
-        };
         let layout = |label, entries: &[wgpu::BindGroupLayoutEntry]| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries })
         };
-        let fragment = wgpu::ShaderStages::FRAGMENT;
         let shared = layout(
             "shared",
             &[
                 uniform(0, false, size_of::<Frame>() as u64),
-                picture(1, wgpu::ShaderStages::VERTEX, false),
-                picture(2, fragment, true),
-                picture(3, fragment, true),
+                wgpu::BindGroupLayoutEntry { visibility: wgpu::ShaderStages::VERTEX, ..picture(1, false) },
+                picture(2, true),
+                picture(3, true),
                 sampler(4),
-                picture(5, fragment, true),
             ],
         );
         let each = layout("tile", &[uniform(0, true, size_of::<Tile>() as u64)]);
-        let photos = layout("aerial", &[picture(1, fragment, true)]);
-        let laid = layout("laid", &[picture(0, fragment, true), sampler(1)]);
+        let photos = layout("aerial", &[picture(1, true)]);
+        let laid = layout("laid", &[picture(0, true), sampler(1)]);
         let buffer = |label, size, usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -289,8 +311,6 @@ impl Gpu {
         let looks = texture(&device, "looks", [TABLE_WIDTH as u32, look_lines], wgpu::TextureFormat::Rgba32Float);
         let sprite = texture(&device, "sprite", [1, 1], wgpu::TextureFormat::Rgba8Unorm);
         let letters = texture(&device, "letters", [sheet, sheet], wgpu::TextureFormat::R8Unorm);
-        // (as large as it is once there is something to put in it)
-        let art = texture(&device, "art", [1, 1], wgpu::TextureFormat::Rgba8Unorm);
         let linear = |anisotropy_clamp| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 mag_filter: wgpu::FilterMode::Linear,
@@ -301,10 +321,10 @@ impl Gpu {
             })
         };
         let (smooth, slanted) = (linear(1), linear(4));
-        let bound = bind(&device, &shared, &frame, [&looks, &sprite, &letters, &art], &smooth);
+        let bound = bind(&device, &shared, &frame, [&looks, &sprite, &letters], &smooth);
         let tiles_bound = bind_tiles(&device, &each, &tiles);
         Self {
-            stage: Stage::new(device.clone(), queue.clone(), format),
+            stage: Stage::new(device.clone(), queue.clone(), format, &letters),
             device,
             queue,
             format,
@@ -317,7 +337,6 @@ impl Gpu {
             looks,
             sprite,
             letters,
-            art,
             smooth,
             bound,
             each,
@@ -418,22 +437,8 @@ impl Gpu {
         }
     }
 
-    fn write(&self, to: &wgpu::Texture, [x, y]: [u32; 2], size: [u32; 2], bytes: &[u8], pixel: u32) {
-        self.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: to,
-                mip_level: 0,
-                origin: wgpu::Origin3d { x, y, z: 0 },
-                aspect: wgpu::TextureAspect::All,
-            },
-            bytes,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(size[0] * pixel),
-                rows_per_image: Some(size[1]),
-            },
-            wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
-        );
+    fn write(&self, to: &wgpu::Texture, at: [u32; 2], size: [u32; 2], bytes: &[u8], pixel: u32) {
+        write(&self.queue, to, at, size, bytes, pixel);
     }
 
     pub fn looks(&self, rows: &mut Vec<Row>) {
@@ -460,32 +465,8 @@ impl Gpu {
     }
 
     fn rebind(&mut self) {
-        let pictures = [&self.looks, &self.sprite, &self.letters, &self.art];
+        let pictures = [&self.looks, &self.sprite, &self.letters];
         self.bound = bind(&self.device, &self.shared, &self.frame, pictures, &self.smooth);
-    }
-
-    pub fn art(&mut self, fresh: &[([u32; 2], crate::art::Pixels)]) {
-        if !fresh.is_empty() && self.art.width() == 1 {
-            let side = [crate::art::SIDE; 2];
-            self.art = texture(&self.device, "art", side, wgpu::TextureFormat::Rgba8Unorm);
-            self.rebind();
-        }
-        for (at, p) in fresh {
-            self.write(&self.art, *at, p.size, &p.rgba, 4);
-        }
-    }
-
-    pub fn photo(&self, rgba: &[u8]) -> wgpu::BindGroup {
-        let image = texture(&self.device, "aerial", [256; 2], wgpu::TextureFormat::Rgba8Unorm);
-        self.write(&image, [0; 2], [256; 2], rgba, 4);
-        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("aerial"),
-            layout: &self.photos,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(&image.create_view(&Default::default())),
-            }],
-        })
     }
 
     fn bind_laid(&self, view: &wgpu::TextureView) -> wgpu::BindGroup {
@@ -658,8 +639,11 @@ impl Gpu {
             if let Some(draw) = solids.filter(|_| below > 0) {
                 draw(&mut self.stage.pass(&mut pass, How::Through));
             }
-            if let Some(draw) = solids {
-                draw(&mut self.stage.pass(&mut pass, How::Moving));
+            if let Some(draw) = picture.movers {
+                draw(&mut self.stage.pass(&mut pass, How::Colour));
+            }
+            if let Some(draw) = picture.overs.filter(|_| deep) {
+                draw(&mut self.stage.pass(&mut pass, How::Colour));
             }
             signs(&mut pass, below..quads);
         }
@@ -737,7 +721,7 @@ fn bind(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     frame: &wgpu::Buffer,
-    pictures: [&wgpu::Texture; 4],
+    pictures: [&wgpu::Texture; 3],
     smooth: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
     let views = pictures.map(|t| t.create_view(&Default::default()));
@@ -745,7 +729,7 @@ fn bind(
     entries.extend(
         views
             .iter()
-            .zip([1, 2, 3, 5])
+            .zip([1, 2, 3])
             .map(|(v, binding)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }),
     );
     entries.push(wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(smooth) });

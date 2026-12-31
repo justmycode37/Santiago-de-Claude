@@ -82,6 +82,9 @@ fn main() {
         map.draw(&view, pixels);
     }
     eprintln!("{:.2} ms of the processor a frame", t.elapsed().as_secs_f64() * 1e3 / 200.);
+    if let Some(state) = map.hit("vehicles.state", glam::DVec2::ZERO) {
+        eprintln!("vehicles: {state}");
+    }
     map.camera = camera;
     map.step(now + 3.);
     map.draw(&view, pixels);
@@ -89,6 +92,11 @@ fn main() {
 }
 
 fn fetch(cache: &Path, address: &str) -> Answer {
+    // (what an app brings along)
+    if let Some(path) = address.strip_prefix("app:") {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../data/").to_owned() + path;
+        return std::fs::read(file).map_or(Answer::Nothing, Answer::File);
+    }
     let name: String = address.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '_' }).collect();
     let file = cache.join(name);
     if !file.exists() {
