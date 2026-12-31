@@ -87,17 +87,17 @@ For a new platform this leaves:
 
 ### Trains on their tracks
 
-A host with the survey (`rails.bin` and `platform-tracks.bin`) opens it with `{"railway": {"open": …}}`, `session` and `platforms`, and keeps the three numbers. The session outlives the survey, which may be released while nobody looks. All else is [one rule](../engine/rust/crates/rules/src/railway/placement.rs):
+A host with the survey (`rails.bin` and `platform-tracks.bin`) opens both with `load` and keeps the three numbers it gets. It may `release` the first and the third while nobody looks, and hands the session back when it loads them again. All else is [one rule](../engine/rust/crates/rules/src/railway/placement.rs), and the clients for it are made (`RailWire`, `OwnWire`):
 
 | Ask | |
 | --- | --- |
 | `place` | The vehicles of an answer (`rows`) by the names of the fleet's record, their ways as the engine encoded them (`path`, `start`, `end`). For each: `behind`, `way`, `onward` and `point`, to go into the record in place of its own, without `raw`. `null`: it stays as it was sent. Handles before `oldest` hold no more |
-| `own` | The hops told to the rules of the [vehicle someone sits in](own-vehicle.md), with their `survey`. `linked`: they follow each other, as those of a plan. `berths`: the session of `assign`, for a host that has another one for that |
-| `ridden` | A piece that `geometry` gave back, as the fleet's record takes it: the same track with the same `key` and `laid` as from `place`. `null`: it has no survey |
+| `lay` of `own` | The hops told to the rules of the [vehicle someone sits in](own-vehicle.md), with their `survey`. `linked`: they follow each other, as those of a plan. `berths`: the session of `assign`, for a host that has another one for that |
+| `ridden` of `own` | A piece that `geometry` gave back, as the fleet's record takes it: the same track with the same `key` and `laid` as from `place`. `null`: it has no survey |
 
-A host that loads the survey in tiles takes another `session` with each other survey, and asks `own` again: what lies beyond the tiles stays as it was sent until then.
+A host that loads the survey in tiles takes another `session` with each other survey, and asks `lay` again: what lies beyond the tiles stays as it was sent until then.
 
-Which platform track a train has, what was laid before and when it is forgotten are not the host's to know. Android does it so (`map/RailWays.kt`). The iPhone and the website lay their ways with `vehicles` and keep them themselves.
+Which platform track a train has, what was laid before and when it is forgotten are not the host's to know. Android does it so (`map/RailWays.kt`). The iPhone and the website lay their ways with `vehicles` and keep them themselves. Where the survey is in a worker, `own` of `railway` is the same question as `lay`.
 
 ### Station files and transfers
 
@@ -110,6 +110,8 @@ The record also has what every app used to work out by itself: metres over the s
 For a transfer the host sends what it observed at each end: the timetable platform, the mapped edge, the position and its precision, and the street point outside. Rust picks the station graph and both endpoints. Bays without a number, open doors and the point where a street joins the walkway are matched by the [loaded station](../engine/rust/crates/ways/src/access.rs). The host still asks its local engine for the street part and says it in words.
 
 The opened station also places vehicles. `ways.ask` takes `train` (a platform with its coaches or sectors), `vehicle` (a tram or bus at its stop) or `usual` (the rail ends of a way and the platforms where a train is drawn). With `approx` a train without sectors in the survey is laid along its platform's track. That place is only drawn: no door is planned from it. `StationWire.heading` says which way a ride faces at a stop, and `StationWire.shared` whether both vehicles of a change stand at one place. The three apps no longer filter tracks and sectors or keep vehicle lengths.
+
+`doors` finds the best doors for a walk. An end of it can be a train: its stop and the doors of each coach in question. The answer has the shortest walk between each two coaches with the doors it takes, and which two are best of all. A walk that breaks a preference comes after all that keep them, and a door that cannot be reached has no walk. With `exact` a door counts only when the way ends right at it, not merely in its sector. Web and iPhone ask for the walks at every stop of a ride and choose the coach with the `formation` rule. Android asks for the doors of the recommended coaches where you board, and keeps their sector when there is no walk to any of them.
 
 A new platform needs a file reader, the generated `StationWire` client and drawing types. It does not need a parser, a table of floor numbers, closure dates or endpoint rules. What stays in each app is reading and keeping the files, the projection between the map and the station's metres, sensors, drawing, and the geometry that snaps a live position to the walk (`StationProgress` on iOS).
 
@@ -218,7 +220,24 @@ A vertex has 14 floats: position, normal, sRGB colour with alpha, the levels it 
 
 A floor has an internal level and the number its signs show (`levels[].number`). A host shows only the second: platform 31 in Zürich is on −4 of the signs. `identity.floorNumbers` gives it for any level, also for a place on the stairs between two floors.
 
-A new platform uploads the groups, supplies a palette and materials, interpolates between two poses, translates and measures the names, and draws them where it is told. It needs no station geometry, smoothing, timing, ranking or visibility rules. The level map on each phone still draws its own track beds and platform edges.
+A new platform uploads the groups, supplies a palette and materials, interpolates between two poses, translates and measures the names, and draws them where it is told. It needs no station geometry, smoothing, timing, ranking or visibility rules.
+
+## The level map
+
+The [levels of a station on the map](../engine/rust/crates/rules/src/architecture/levels/mod.rs) are scene batch 131, asked and answered like the viewer: one JSON command, then a JSON header with packed data after it. Batch 132 cuts the edge of a floor into the land and takes packed numbers only. Nothing is kept between two questions. A host hands back `standing` and `state` as it got them and does not read them.
+
+| Command | Answer |
+| --- | --- |
+| `scene` | The floors one can look at, or `null`. For each its number, name, triangles, outline, the squares without the map's names and, with `flat`, a plan. For the station the signs with the zooms they are read at, the tracks, and the places whose height a host looks up |
+| `sea` | How high the station's level 0 is, from the heights found at those places |
+| `near` | Whether to load the station under the map, keep the open one or change over |
+| `board` | The level of a platform or a stop |
+| `walk`, `level` | A walk's part in the station by its levels, and the level so far along it |
+| `go`, `choose` | The level to show, for what the traveller does now or has tapped, and the one they are on |
+
+A corner has 16 bytes: x, y, z in 1/32 m, a tone, a normal and two texture coordinates. A picture of the masks has one byte for each cell of the grid: 128 at the edge, 127 more for 6 m inwards. `scale` turns the model's metres into those of the host's map. Android leaves them as they are and stretches them in its shader.
+
+A new platform uploads the triangles and masks, chooses a colour for each tone, draws the ground where the masks say so, writes the signs and looks up heights. It needs no geometry, sign placement, zoom limits or rule for changing floors. Which vehicles are seen on an open level is decided in Rust for Android (`railway`), and still in Swift and TypeScript on the iPhone and the website, which also cut and fade single coaches.
 
 ## Remaining boundaries and release checks
 

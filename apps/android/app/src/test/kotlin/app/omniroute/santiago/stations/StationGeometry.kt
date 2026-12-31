@@ -5,9 +5,6 @@ import app.omniroute.santiago.kante.Rules
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class StationGeometryUnavailable(reason: String = "no answer") :
-    IllegalStateException("The station geometry: $reason")
-
 private fun geometry(question: JSONObject): Any =
     Rules.ask(RuleName.ARCHITECTURE, question) ?: throw StationGeometryUnavailable()
 

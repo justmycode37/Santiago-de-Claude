@@ -104,9 +104,9 @@ class RailWaysTest {
         (rule("open", JSONObject().put("files", JSONArray().put(rails)).put("ids", false)) as JSONObject).getInt("id")
     }
 
-    /** Whether a surveyed track is within a metre. */
-    private fun isOnTrack(lat: Double, lon: Double): Boolean {
-        val near = JSONObject().put("id", graph).put("point", JSONArray().put(lon).put(lat)).put("room", 1.0)
+    /** Whether a surveyed track is within so many metres. */
+    private fun isOnTrack(lat: Double, lon: Double, room: Double = 0.3): Boolean {
+        val near = JSONObject().put("id", graph).put("point", JSONArray().put(lon).put(lat)).put("room", room)
         return (rule("near", near) as JSONArray).length() > 0
     }
 
@@ -115,40 +115,58 @@ class RailWaysTest {
         return VehiclePicture(this)
     }
 
-    private fun VehiclePicture.beside() =
-        rows.count { r -> r.getJSONArray("at").let { !isOnTrack(it.getDouble(0), it.getDouble(1)) } }
+    /** The ends of all its cars. The middle of a train lies beside the track in a bend. */
+    private fun VehiclePicture.ends(): List<Coord> = rows.flatMap { r ->
+        val cars = r.getJSONArray("cars")
+        List(cars.length(), cars::getJSONArray).flatMap { car -> List(2) { car.getJSONArray(it).coord() } }
+    }
+
+    private fun List<Coord>.beside() = count { !isOnTrack(it.lat, it.lon) }
+
+    /** Of each train alone: these rides are from all day, and on one map they would make room for each other. */
+    private fun drawn(rails: RailWays) = rides.flatMap { ride ->
+        Fleet(rails).told(listOf(ride), 130).at(130.0).ends().also { assertTrue(it.size > 1) }
+    }
 
     @Test
     fun everyTrainRunsOnItsOwnTrack() {
-        val asSent = Fleet(RailWays()).told(rides, 130).at(130.0)
-        val fleet = Fleet(surveyed()).told(rides, 130)
-        val laid = fleet.at(130.0)
-        assertEquals(asSent.rows.size, laid.rows.size)
-        assertTrue("${laid.rows.size}", laid.rows.size > 90)
-        println("Beside every track: ${asSent.beside()} as sent, ${laid.beside()} laid, of ${laid.rows.size} trains")
-        assertTrue("sent beside them: ${asSent.beside()}", asSent.beside() > rides.size / 4)
-        assertTrue("laid beside them: ${laid.beside()}", laid.beside() * 50 <= rides.size)
-        // The next answer has them where they are.
-        val again = fleet.told(rides.map { it.toBuilder().setHeadsign("Bern").build() }, 130, 2_000L).at(130.0, 2_001L)
-        for ((a, b) in laid.rows.zip(again.rows)) assertTrue(apart(a.getJSONArray("at"), b.getJSONArray("at")) < 0.5)
+        val asSent = drawn(RailWays())
+        val laid = drawn(surveyed())
+        println("Ends of cars beside every track: ${asSent.beside()} as sent, ${laid.beside()} laid, of ${laid.size}")
+        assertEquals(asSent.size, laid.size)
+        assertTrue("sent beside them: ${asSent.beside()}", asSent.beside() > laid.size / 3)
+        assertEquals("laid beside them", 0, laid.beside())
     }
 
-    private fun apart(a: JSONArray, b: JSONArray) =
-        hypot(a.getDouble(0) - b.getDouble(0), (a.getDouble(1) - b.getDouble(1)) * cos(Math.toRadians(a.getDouble(0)))) *
-            METRES_PER_DEG
+    @Test
+    fun theNextAnswerHasATrainWhereItIs() {
+        val fleet = Fleet(surveyed())
+        for (ride in listOf(rides[0], rides[19])) {
+            val first = fleet.told(listOf(ride), 130, scope = ride.tripId).at(130.0)
+            val next = ride.toBuilder().setHeadsign("Bern").build()
+            val again = fleet.told(listOf(next), 130, 2_000L, scope = ride.tripId).at(130.0, 2_001L)
+            for ((a, b) in first.ends().zip(again.ends())) assertTrue(apart(a, b) < 0.1)
+            fleet.clear()
+        }
+    }
+
+    private fun apart(a: Coord, b: Coord) =
+        hypot(a.lat - b.lat, (a.lon - b.lon) * cos(Math.toRadians(a.lat))) * METRES_PER_DEG
 
     @Test
     fun theTerrainHasThemOnTheSameTracks() {
         val none = OwnVehicle({ 0.0 }, { 0.0 }, { 0L }, RailWays())
-        fun beside(rails: RailWays): Int {
-            val terrain = TerrainVehicles(none, 200, rails) { null }.told(rides)
-            terrain.step(FleetView(null, 16.0, 1_000L, 130.0))
-            assertTrue(terrain.bodies.size > 90)
-            // (the front of each)
-            return terrain.bodies.count { !isOnTrack(it.ends[0], it.ends[1]) }
-        }
-        assertTrue(beside(RailWays()) > rides.size / 4)
-        assertTrue(beside(surveyed()) * 20 <= rides.size)
+        fun beside(rails: RailWays): Int =
+            rides
+                .flatMap { ride ->
+                    val terrain = TerrainVehicles(none, 200, rails) { null }.told(listOf(ride))
+                    terrain.step(FleetView(null, 16.0, 1_000L, 130.0))
+                    val ends = terrain.bodies.single().ends
+                    List(ends.size / 2) { coord(ends[2 * it], ends[2 * it + 1]) }
+                }
+                .beside()
+        assertTrue(beside(RailWays()) > rides.size)
+        assertEquals(0, beside(surveyed()))
     }
 
     @Test
@@ -180,7 +198,7 @@ class RailWaysTest {
         // Without the platforms' tracks they are still on some track.
         val noPlatforms =
             RailWays().apply { learn { if ("platform" in it) throw FileNotFoundException(it) else file(it) } }
-        assertTrue(Fleet(noPlatforms).told(rides, 130).at(130.0).beside() * 50 <= rides.size)
+        assertEquals(0, drawn(noPlatforms).beside())
     }
 
     @Test
@@ -218,7 +236,7 @@ class RailWaysTest {
                 mode = OwnWire.Mode.RAIL,
                 way = OwnWire.HopWay(path = train.way.path),
             )
-        val survey = requireNotNull(rails.own(listOf("19" to hop), linked = false)?.single()?.way?.survey)
+        val survey = requireNotNull(rails.own(listOf(OwnWire.Trip(hop, "19")), linked = false)?.single()?.way?.survey)
         val line = decodeLL(survey.points)
         // The phone goes along that track, and leaves on time.
         var metres = 0.0
@@ -234,12 +252,11 @@ class RailWaysTest {
         val fleet = Fleet(rails)
         val map = OwnOnMap(own, fleet) { null }.apply { start() }
         fleet.told(listOf(train), 4680)
-        val row = fleet.at(4680.0).rows.single()
-        assertTrue(fleet.hasOwn)
-        val at = row.getJSONArray("at")
-        assertTrue("$at", isOnTrack(at.getDouble(0), at.getDouble(1)))
+        val ends = fleet.at(4680.0).ends()
+        assertTrue(fleet.hasOwn && ends.size > 1)
+        assertEquals(0, ends.beside())
         val dot = requireNotNull(map.dot)
-        assertTrue(isOnTrack(dot.lat, dot.lon))
+        assertTrue(isOnTrack(dot.lat, dot.lon, room = 1.0))
         map.stop()
     }
 

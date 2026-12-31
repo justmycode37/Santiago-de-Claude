@@ -90,6 +90,8 @@ internal sealed interface Panel {
         val fromPoint: StationPoint? = null,
         val toPoint: StationPoint? = null,
         val rides: List<StationTrain.Ride> = emptyList(),
+        /** The [rides] are of a private trip. */
+        val localOnly: Boolean = false,
     ) : Panel
 
     data class Addon(

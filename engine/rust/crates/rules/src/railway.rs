@@ -153,27 +153,22 @@ enum Request {
         rides: Vec<Ride>,
     },
     /// The vehicles of an answer on their tracks: ways for the records of the shared fleet. The lines stay here.
-    Place {
-        id: u32,
-        session: u32,
-        platforms: Option<u32>,
-        rows: Vec<placement::Row>,
-    },
-    /// The same tracks for the vehicle somebody sits in: its hops with the `survey` that its rules (`own`) take.
-    /// `linked`: they follow each other, as those of a planned ride do. `berths`: the session of `assign`, where it is
-    /// another one.
-    Own {
-        id: u32,
-        session: u32,
-        berths: Option<u32>,
-        platforms: Option<u32>,
-        rides: Vec<(String, crate::own::hop::Hop)>,
-        #[serde(default)]
-        linked: bool,
-    },
-    /// A piece of such a ride as the fleet is told of it. Null where it was laid on nothing.
-    Ridden(Box<crate::own::hop::Hop>),
+    Place(placement::Answer),
+    /// Both files at once, with a session: all that `place` and `own` need.
+    Load(placement::Files),
+    /// As `own` asks it with `lay`, for a host that has the survey where its map does not run.
+    Own(crate::own::wire::Lay),
 }
+/// The same tracks for the vehicle somebody sits in: its hops with the `survey` that its rules (`own`) take.
+pub(super) fn lay(q: crate::own::wire::Lay) -> Option<Vec<crate::own::hop::Hop>> {
+    let session = get::<Mutex<Session>>;
+    let (graph, here) = (get::<Graph>(q.id)?, session(q.session)?);
+    let (berths, platforms) = (q.berths.and_then(session), q.platforms.and_then(get));
+    placement::own(&here, berths.as_deref(), &graph, platforms.as_deref(), q.rides, q.linked)
+}
+pub(super) use placement::ridden;
+#[cfg(feature = "bindings")]
+pub(super) use placement::schema;
 impl Question {
     pub(super) fn answer(self) -> Value {
         self.0.run().unwrap_or(Value::Null)
@@ -265,21 +260,22 @@ impl Request {
                 let p = platforms(p);
                 Value::Array(rides.into_iter().map(|r| json!(r.lay(&g, &p))).collect())
             }
-            Self::Place { id, session: s, platforms: p, rows } => {
-                placement::place(&*session(s)?, &*graph(id)?, p.and_then(get).as_deref(), &rows)?
+            Self::Place(q) => {
+                let (g, here, platforms) = (graph(q.id)?, session(q.session)?, q.platforms.and_then(get));
+                placement::place(&here, &g, platforms.as_deref(), &q.rows)?
             }
-            Self::Own { id, session: s, berths, platforms: p, rides, linked } => {
-                let berths = berths.and_then(session);
-                json!(placement::own(
-                    &*session(s)?,
-                    berths.as_deref(),
-                    &*graph(id)?,
-                    p.and_then(get).as_deref(),
-                    rides,
-                    linked
-                )?)
+            Self::Load(q) => {
+                let g = Graph::load(vec![q.rails])?;
+                // (without it they are still on their tracks, if not each on the one of its platform)
+                let platforms = q.platforms.and_then(|file| Platforms::load(file, Some(g.count()), Some(g.ids.len())));
+                let session = q.session.filter(|&s| session(s).is_some());
+                json!(placement::Tracks {
+                    platforms: platforms.map(save),
+                    session: session.unwrap_or_else(|| save(Mutex::new(Session::default()))),
+                    id: save(g),
+                })
             }
-            Self::Ridden(hop) => placement::ridden(&hop)?,
+            Self::Own(q) => json!(lay(q)?),
         })
     }
 }

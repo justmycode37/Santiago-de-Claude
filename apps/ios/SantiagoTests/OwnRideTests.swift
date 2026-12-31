@@ -528,6 +528,7 @@ extension OwnRide {
         var body: Double?
         var dot: Double, east: Double, north: Double
     }
+
     var fixedAt: Double { state.fixedAt }
     var ahead: Double { state.ahead }
     var out: Out? { state.out }

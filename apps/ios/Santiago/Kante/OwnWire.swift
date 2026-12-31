@@ -78,6 +78,14 @@ nonisolated enum OwnWire {
         var start: Double = 0.0
         var survey: Survey? = nil
     }
+    struct Lay: Codable, Sendable {
+        var berths: UInt32? = nil
+        var id: UInt32
+        var linked: Bool = false
+        var platforms: UInt32? = nil
+        var rides: [Trip]
+        var session: UInt32
+    }
     struct Leg: Codable, Sendable {
         var cancelled: Bool
         var end: Double? = nil
@@ -199,6 +207,10 @@ nonisolated enum OwnWire {
         var tracker: UInt32
         var up: Double? = nil
     }
+    struct Trip: Codable, Sendable {
+        var hop: Hop
+        var id: String
+    }
     struct Patch: Codable, Sendable {
         var aimedArr: UInt32? = nil
         var aimedDep: UInt32? = nil
@@ -290,8 +302,10 @@ nonisolated enum OwnWire {
     }
     static func correct(_ input: Correct) -> Correction? { Rules.ask(.own, ["correct": input]) }
     static func geometry(_ input: Geometry) -> Sample? { Rules.ask(.own, ["geometry": input]) }
+    static func lay(_ input: Lay) -> [Hop]? { Rules.ask(.own, ["lay": input]) }
     static func nearby(_ input: Nearby) -> [Int]? { Rules.ask(.own, ["nearby": input]) }
     static func prepare(_ input: Prepare) -> Prepared? { Rules.ask(.own, ["prepare": input]) }
+    static func ridden<T: Decodable>(_ input: Hop) -> T? { Rules.ask(.own, ["ridden": input]) }
     static func select(_ input: Select) -> Int? { Rules.ask(.own, ["select": input]) }
     static func track(_ input: Track) -> Reply? { Rules.ask(.own, ["track": input]) }
 }

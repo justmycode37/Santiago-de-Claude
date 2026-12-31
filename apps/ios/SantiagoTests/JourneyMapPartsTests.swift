@@ -110,8 +110,8 @@ struct JourneyMapPartsTests {
         var moved = JourneyMapParts()
         let line = [c(7.44, 46.95), c(7.45, 46.95), c(7.46, 46.95)]
         moved.walk(told, step: 0, way: .init(line), isMoved: true)
-        let own = try #require(JSONSerialization
-            .jsonObject(with: JSONEncoder().encode(#require(moved.legs.first))) as? [String: Any])
+        let first = try #require(moved.legs.first)
+        let own = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(first)) as? [String: Any])
         #expect((own["path"] as? [[Double]]) == line.map(\.pair) && own["walk"] != nil)
     }
 

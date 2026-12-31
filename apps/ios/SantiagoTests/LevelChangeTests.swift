@@ -84,23 +84,16 @@ struct LevelChangeTests {
             try each(m, s)
         }
     }
-    private func way(_ st: JourneyStep, _ s: LevelScene) throws -> LevelWay {
-        let p = try #require(st.parts)
-        return LevelWay(
-            p.coordinates,
-            levels: s.levels(numbered: p.coordinates.indices.map { (p.levels[$0], p.coordinates[$0]) })
-        )
-    }
-
     /// Down over the passages to the tracks, one level after another, and never back.
     @Test func theMapGoesDownWithTheTraveller() async throws {
         var (m, _, i) = try await followed()
-        let s = try await LevelWordsTests.scene("zurich"), way = try way(m.f.trip.steps[i], s)
-        #expect(way.start == 0 && way.end == -4)
+        let s = try await LevelWordsTests.scene("zurich"), p = try #require(m.f.trip.steps[i].parts),
+            inside = try #require(s.walk(p.coordinates, levels: p.levels))
+        #expect(inside.way.start == 0 && inside.end == -4)
         var guide = LevelGuide(), seen: [Double?] = []
         try walk(&m, i, every: 2, acc: 8, underAcc: 8, side: 0) { m, _ in
             guard let at = m.f.track?.snap.place, at.i == i else { return }
-            guide.go(.init(step: i, way: way, metres: at.kmIn * 1000))
+            guide.go(.init(step: "\(i)", walk: inside, metres: at.kmIn * 1000), floors: s.levels.map(\.id))
             if seen.last != guide.level { seen.append(guide.level) }
         }
         #expect(seen == [0, -1, -4])

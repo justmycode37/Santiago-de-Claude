@@ -12,6 +12,7 @@ pub fn application_schema() -> Value {
     schema["identity"] = identity::schema();
     schema["station"] = station::schema();
     schema["own"] = own::wire::schema();
+    schema["rail"] = railway::schema();
     schema["feed"] = vehicle_feed::schema();
     schema["live"] = live::schema();
     schema["join"] = join::schema();

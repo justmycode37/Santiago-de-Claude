@@ -1,5 +1,6 @@
 //! The indoor envelope of a station. Everything here is in local metres except the level ids.
 //! View selection and the active route are inputs to a single build, never part of a station cache.
+pub(crate) mod levels;
 mod openings;
 mod surfaces;
 #[cfg(test)]

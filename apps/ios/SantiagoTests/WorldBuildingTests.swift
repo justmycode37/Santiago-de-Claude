@@ -455,7 +455,13 @@ import Testing
         )
         #expect(try store.put(key, made.blob(), gpu, now: 0))
         let c = try #require(store.cells[key]), used = gpu.arena.used
-        let field = LevelField(low: SIMD2(-40, -40), high: SIMD2(40, 40), cell: 1), o = WorldOpening(
+        let field = LevelField(
+            low: SIMD2(-40, -40),
+            cell: 1,
+            width: 81,
+            height: 81,
+            bytes: Array(repeating: 0, count: 81 * 81)
+        ), o = WorldOpening(
             id: 1,
             frame: LocalFrame(Self.cell.middle),
             fields: [field]
