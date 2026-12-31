@@ -304,10 +304,14 @@ class OwnVehicleTest {
         assertTrue(l.isAhead && !l.isThere && !l.isFar)
         assertTrue(looks(OwnStatus(id = key, standsAt = 2)).isThere)
         assertFalse(looks(OwnStatus(id = key, standsAt = 1)).isThere)
-        // (it stands at their stop: they have been in it, and are as good as out)
+        // It stands at their stop, long before its time and without a fix: now is the time to say so, until they are
+        // off it.
         val ride = Tracker()
         ride.update(model, null, 4_600_000L, own = OwnStatus(id = key, isAboard = true))
-        ride.update(model, null, 4_600_000L, own = OwnStatus(id = key, standsAt = 2), exit = 0)
+        ride.update(model, null, 4_600_000L, own = OwnStatus(id = key, standsAt = 2))
+        val there = model.getOffLooks(ride.view!!).single()
+        assertTrue(there.isThere && there.isAhead && !there.wasOn)
+        ride.update(model, null, 4_600_000L, own = OwnStatus(gotOff = GotOff(key, 2, 4600.0, null)))
         val past = model.getOffLooks(ride.view!!).single()
         assertTrue(past.wasOn && !past.isAhead && !past.isThere)
         assertEquals(9.0, l.usual!!, 0.2)
@@ -363,8 +367,8 @@ class OwnVehicleTest {
         val m = TestTrips.model()
         val now = (TestTrips.T + 700) * 1000
         assertEquals(1, describe(m, Tracker(), null, now, Extras()).legIndex)
-        assertEquals(2, describe(m, Tracker(), null, now, Extras(passed = 1)).legIndex)
         val tracker = Tracker(known = Tracker.Known(passed = 1))
+        assertEquals(2, describe(m, tracker, null, now, Extras()).legIndex)
         tracker.update(m, TestTrips.fix(TestTrips.stopC, TestTrips.T + 700), now)
         assertNotEquals(1, tracker.track?.snap?.i)
     }
