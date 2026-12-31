@@ -229,7 +229,7 @@ fn it_may_come_at_any_moment() {
 
 /// Each picture of the land takes 4 MB: they were kept as long as nothing was drawn on the land.
 #[test]
-fn pictures_of_the_land_go_when_the_map_is_flat_or_the_host_has_its_own() {
+fn pictures_of_the_land_go_when_the_map_is_flat() {
     let Some(mut p) = Phone::new() else { return };
     p.map.touch.set_tilt(Some(Tilt { chosen: 60., from: 14. }));
     p.map.camera.pitch = 60.;
@@ -239,12 +239,6 @@ fn pictures_of_the_land_go_when_the_map_is_flat_or_the_host_has_its_own() {
     p.map.trim();
     let in_sight = p.map.held()[3];
     assert!(in_sight > 8, "{in_sight}");
-    assert!(p.map.update("hides", "[true, true]"));
-    p.frame();
-    assert_eq!(p.map.held()[3], 8);
-    assert!(p.map.update("hides", "[false, false]"));
-    p.rest();
-    assert!(p.map.held()[3] >= in_sight);
     p.map.touch.set_tilt(None);
     p.map.camera.pitch = 0.;
     p.rest();

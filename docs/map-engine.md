@@ -118,8 +118,7 @@ These channels are the engine's own:
 | `viewport` | `[[left, top, right, bottom], turns]`: what covers the map at its edges, and whether two fingers turn it |
 | `obstacles` | `[[lon, lat, left, top, right, bottom], …]`: where the host writes something itself |
 | `land` | whether the tilted map has heights |
-| `bridges` | the host draws the bridges in 3D over the engine's ground: their flat lines go. Only the web does; on the iPhone the ground goes with them (`hides`), and Android has no bridges on its map |
-| `hides` | `[ground, names]`: the host's own ground covers the engine's wholly, or its own names stand |
+| `bridges` | the host draws the bridges in 3D over the engine's ground: their flat lines go. Only the web does |
 | `shapes.<set>` | lines, areas and dots on the ground ([below](#shapes)) |
 | `overlay` | pictures over the ground ([below](#shapes)) |
 | `hill` | the first metres of a walk (`points` and `bounds` of the shared rule [`slope`](../engine/rust/crates/rules/src/slope.rs)), or `null`. Nothing is drawn: `hit` tells their heights and the streets round them, as that rule takes them, once both are there |
@@ -196,9 +195,9 @@ Where the host draws 3D things on the ground, names and marks must not go under 
 2. what the host draws
 3. the names, then what layers draw with `frame.below = false`
 
-With one surface, 1 and 3 follow each other on it. All three apps have two.
+With one surface, 1 and 3 follow each other on it, as on the iPhone. The web and Android have two.
 
-`kante_map_ground_changed` says whether the last frame changed the lower one or only the signs. Only a host that lays both into a frame of its own needs it: on the web and iOS the system puts the surfaces together, and what lies between them is not drawn again.
+`kante_map_ground_changed` says whether the last frame changed the lower one or only the signs. Only a host that lays both into a frame of its own needs it: on the web the system puts the surfaces together, and what lies between them is not drawn again.
 
 ### In MapLibre's frame
 
@@ -374,14 +373,12 @@ cargo run -p kante-map --example picture -- ../../apps/ios/Santiago/Resources/Da
 
 ## What is left
 
-MapLibre is still in each app for its custom layers. What it is asked for:
+The iPhone's map is this engine alone. MapLibre is still in the two others for their custom layers. What it is asked for:
 
 | | |
 | --- | --- |
 | Web | Bridges, what is dug into the ground, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
 | Android | The surface on the screen, the layers between the engine's ground and its signs, and the taps on them. Its terrain viewer is a renderer of its own |
-| iOS | The world in 3D, which is one custom layer with its own ground and names |
 
-1. By [this plan](map-3d-plan.md): bridges and stations in Rust, and on the phones the engine's houses and vehicles, in place of the three renderers that draw them today. With the last of them MapLibre goes.
-2. iOS: the world's ground gives way to the engine's land. Until then the world lays pages of the ground on its own mesh, and while it is up the engine's ground and names are hidden (`hides`). Either the engine draws those pages (a picture of a tile, off the screen), or the world keeps its land for depth alone over the engine's.
-3. All on real phones, Android with Vulkan and with OpenGL ES.
+1. By [this plan](map-3d-plan.md): the station viewer in Rust, and on Android and the web what is left of their own drawing. With the last of it MapLibre goes.
+2. All on real phones, Android with Vulkan and with OpenGL ES.

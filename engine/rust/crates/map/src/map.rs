@@ -158,8 +158,6 @@ pub struct Map {
     written: Option<(f64, usize, [bool; 3], bool)>,
     /// The host draws the bridges in 3D.
     bridges: bool,
-    /// The host covers the ground wholly with its own, and writes the names itself.
-    hides: [bool; 2],
     letters: Letters,
     sprite: Sprite,
     sprite_files: [Option<Vec<u8>>; 2],
@@ -256,7 +254,6 @@ impl Map {
             rows: vec![],
             written: None,
             bridges: false,
-            hides: [false; 2],
             letters: Letters::new(),
             sprite: Sprite::default(),
             sprite_files: [None, None],
@@ -301,12 +298,6 @@ impl Map {
         if channel == "land" {
             let Ok(on) = serde_json::from_str(json) else { return false };
             self.has_land = on;
-            return true;
-        }
-        if channel == "hides" {
-            let Ok(hides) = serde_json::from_str(json) else { return false };
-            self.hides = hides;
-            (self.signs_changed, self.chosen) = (true, None);
             return true;
         }
         if channel == "bridges" {
@@ -959,10 +950,9 @@ impl Map {
         if is_on_land {
             self.keep_land();
         }
-        let is_hidden = self.hides[0];
-        let anew = if is_on_land && !is_hidden { self.lay(&camera) } else { vec![] };
+        let anew = if is_on_land { self.lay(&camera) } else { vec![] };
         self.forget_land();
-        self.stale &= is_on_land && !is_hidden;
+        self.stale &= is_on_land;
         moves |= self.stale;
 
         let flat = if is_on_land || self.shapes.is_empty() { vec![] } else { camera.tiles(shapes::DEEPEST) };
@@ -972,7 +962,7 @@ impl Map {
             let place = [camera.middle.x, camera.middle.y, camera.zoom, camera.bearing, camera.pitch];
             place.map(f64::to_bits).hash(&mut h);
             (camera.size.to_array().map(f64::to_bits), camera.covered.map(f64::to_bits), pixels).hash(&mut h);
-            (self.stamp, self.sprite.is_here, self.look_list.len(), quiet, is_hidden, &shown, &selected).hash(&mut h);
+            (self.stamp, self.sprite.is_here, self.look_list.len(), quiet, &shown, &selected).hash(&mut h);
             (&overlaid, self.overlays).hash(&mut h);
             flat.iter().for_each(|t| self.cuts.get(t).map(|c| c.holds).hash(&mut h));
             if is_on_land {
@@ -994,14 +984,14 @@ impl Map {
         let has_upper = self.upper.is_some();
         let quads = if has_upper { vec![] } else { vec![&self.quads[..], &self.scene.quads, &self.scene.top] };
         let layers = &self.layers;
-        let stands = !is_hidden && !self.gpu.stage.is_empty();
+        let stands = !self.gpu.stage.is_empty();
         let solids = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.solid(pass));
         let movers = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.moving(pass));
         let overs = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.over(pass));
         let mut picture = Picture {
             colour: self.style.ground,
             frame: Frame { shade: shade.colours, relief: shade.at(camera.zoom), ..self.sizes() },
-            below: if has_upper && is_hidden { &[] } else { &self.scene.below },
+            below: &self.scene.below,
             quads,
             solids: stands.then_some(&solids),
             movers: stands.then_some(&movers),
@@ -1010,9 +1000,7 @@ impl Map {
             ..Default::default()
         };
         let (world, zoom) = (camera.world(), camera.zoom as f32);
-        if is_hidden {
-            // (the picture under it is only as empty as it can be)
-        } else if is_on_land {
+        if is_on_land {
             for c in &anew {
                 let (low, side) = c.square();
                 let to = DMat4::from_translation(DVec3::new(-1., 1., 0.))
@@ -1085,10 +1073,8 @@ impl Map {
     pub fn draw_upper(&mut self, to: &wgpu::TextureView, pixels: [u32; 2]) {
         let frame = self.sizes();
         let Some(gpu) = &mut self.upper else { return };
-        // (what lies on the ground is seen on the host's ground too)
-        let below = if self.hides[0] { &self.scene.below[..] } else { &[] };
         let quads = vec![&self.quads[..], &self.scene.quads, &self.scene.top];
-        gpu.draw(to, pixels, &Picture { frame, below, quads, ..Default::default() });
+        gpu.draw(to, pixels, &Picture { frame, quads, ..Default::default() });
     }
 
     fn sizes(&self) -> Frame {
@@ -1233,13 +1219,6 @@ impl Map {
 
     fn signs(&mut self, eye: &Eye, shown: &[(TileId, TileId)]) -> bool {
         let camera = eye.camera;
-        if self.hides[1] {
-            self.names.forget();
-            self.quads.clear();
-            self.reserved.clone_from(&self.scene.taken);
-            self.signs_changed = false;
-            return false;
-        }
         let moved = self.chosen.is_none_or(|(_, c)| c != *camera);
         let is_due = self.chosen.is_none_or(|(at, _)| self.now - at >= CHOOSE || self.now < at);
         if (moved || self.signs_changed || self.room_changed) && is_due {

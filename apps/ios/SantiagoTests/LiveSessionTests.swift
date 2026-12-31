@@ -454,7 +454,7 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(told, [nil], "left off, and not wanted any more")
     }
 
-    /// The longest of the first railway tunnels, ridden from end to end: the lines have it.
+    /// The longest of the first railway tunnels, ridden from end to end: the engine is told of it.
     func testARidesTunnelsAreFound() async throws {
         let lines = String(decoding: try RepoFiles.data("shared/rail-tunnels.txt"), as: UTF8.self)
             .split(separator: "\n").prefix(200)
@@ -490,10 +490,7 @@ final class LiveSessionTests: XCTestCase {
         let window = try inWindow(screen)
         defer { window.isHidden = true }
         screen.layoutIfNeeded()
-        func tunnels() -> Int {
-            host.surfaces.lazy.flatMap(\.shapes.values).reduce(0) { $0 + $1.shape.tunnels.count }
-        }
-        await until("the tunnel is found") { tunnels() > 0 }
+        await until("the tunnel is found") { layer.sent.contains { $0.bores?.contains(1) == true } }
         app.map.remove(layer)
     }
 
@@ -851,24 +848,18 @@ final class LiveSessionTests: XCTestCase {
         window.isHidden = false
         return window
     }
-    /// Its walk is drawn as that of the journey they are on. The engine may give the lines before `start` has been heard, or after.
-    private func isFollowed(_ host: MapHost) -> Bool {
-        drawn(host)["0.0line"]?.passed != nil
+    /// Its walk is told as that of the journey they are on.
+    private func isFollowed(_ map: JourneyMapLayer) -> Bool {
+        drawn(map).first?.kind == "walk" && map.went != nil
     }
-    /// Each layer leads along its lines by itself: those of two are never equal.
-    private func withoutLead(_ lines: [String: MapShape]) -> [String: MapShape] {
-        lines.mapValues { var line = $0; line.passed = nil; return line }
+    /// What the engine is told of the journey's ways. (Not the records: they have the times.)
+    private struct Way: Equatable { var step: Int, kind: String, path: [[Double]], isWaiting: Bool }
+    private func drawn(_ map: JourneyMapLayer) -> [Way] {
+        map.sent.map { Way(step: $0.step, kind: $0.kind, path: $0.path, isWaiting: $0.waiting) }
     }
-    /// What of the journey is drawn: its lines with their colours, dots and strength.
-    private func drawn(_ host: MapHost) -> [String: MapShape] {
-        Dictionary(host.surfaces.flatMap { $0.shapes.values.map(\.shape) }.filter { $0.band == .journey }.map { (
-            $0.id,
-            $0
-        ) }) { a, _ in a }
-    }
-    private func ends(_ s: MapShape?) -> [Double] {
-        guard case .line(let c)? = s?.geometry, let a = c.first, let b = c.last else { return [] }
-        return [LiveGeo.distM(a, Town.at(-400, 0)), LiveGeo.distM(b, Town.at(0, 0))]
+    private func ends(_ w: Way?) -> [Double] {
+        guard let a = w?.path.first, let b = w?.path.last else { return [] }
+        return [LiveGeo.distM(.init(pair: a), Town.at(-400, 0)), LiveGeo.distM(.init(pair: b), Town.at(0, 0))]
     }
     /// The app was ended and is opened again: nothing is left but what the device keeps.
     private func openAgain(here: CLLocationCoordinate2D? = nil, _ start: (() -> Void)? = nil) {
@@ -907,9 +898,9 @@ final class LiveSessionTests: XCTestCase {
             app.open(.tracking("old"))
             var map = try showMap(in3D: in3D)
             tracking.start(journeyID: "old")
-            await until("its walk is drawn, \(what)") { isFollowed(map.host) }
-            let before = drawn(map.host), steps = tracking.trip?.steps.count
-            XCTAssertEqual(ends(before["0.0line"]).map { $0 < 1 }, [true, true], what)
+            await until("its walk is drawn, \(what)") { isFollowed(map.layer) }
+            let before = drawn(map.layer), steps = tracking.trip?.steps.count
+            XCTAssertEqual(ends(before.first).map { $0 < 1 }, [true, true], what)
             app.map.remove(map.layer)
 
             openAgain(here: here)
@@ -917,19 +908,14 @@ final class LiveSessionTests: XCTestCase {
             await until("it is opened, \(what)") { app.mapPath.last == .tracking("old") }
             map = try showMap(in3D: in3D)
             tracking.start(journeyID: "old") // (as its screen does)
-            await until("its line is drawn, \(what)") { isFollowed(map.host) }
-            let after = drawn(map.host)
-            XCTAssertEqual(after.keys.sorted(), before.keys.sorted(), what)
-            XCTAssertEqual(ends(after["0.0line"]).map { $0 < 1 }, [true, true], what)
+            await until("its line is drawn, \(what)") { isFollowed(map.layer) }
+            let after = drawn(map.layer)
+            XCTAssertEqual(after.map(\.step), before.map(\.step), what)
+            XCTAssertEqual(after.map(\.kind), before.map(\.kind), what)
+            XCTAssertEqual(ends(after.first).map { $0 < 1 }, [true, true], what)
             XCTAssertEqual(tracking.trip?.steps.count, steps, what)
-            for (id, was) in before { XCTAssertEqual([after[id]?.stroke], [was.stroke], what); XCTAssertEqual(
-                after[id]?.dash,
-                was.dash,
-                what
-            ) }
-            XCTAssertEqual(after.mapValues(\.passed?.pale), before.mapValues(\.passed?.pale), what)
             // (on the way time has gone on)
-            if minutes > 60 { XCTAssertEqual(withoutLead(after), withoutLead(before), what) }
+            if minutes > 60 { XCTAssertEqual(after.first, before.first, what) }
             XCTAssertEqual(tracking.own?.startsHere, true, what)
             XCTAssertEqual(tracking.camera.state, .on, what)
             app.map.remove(map.layer)
@@ -948,9 +934,9 @@ final class LiveSessionTests: XCTestCase {
             tracking.start(journeyID: "old")
             // (the ride's line waits for its tracks)
             await until("its walk and its ride are drawn") {
-                let on = drawn(map.host); return on["0.0line"] != nil && on["1.0line"] != nil
+                drawn(map.layer).map(\.kind) == ["walk", "ride"] && !map.layer.sent[1].waiting
             }
-            let before = drawn(map.host)
+            let before = drawn(map.layer)
             for away in [10.0, 3600] {
                 map.host.wentBehind()
                 tracking.setHidden(true)
@@ -960,7 +946,7 @@ final class LiveSessionTests: XCTestCase {
                 tracking.setHidden(false)
                 tracking.lookBack()
                 await turns()
-                XCTAssertEqual(drawn(map.host), before, "after \(away) s, 3D: \(in3D)")
+                XCTAssertEqual(drawn(map.layer), before, "after \(away) s, 3D: \(in3D)")
                 XCTAssertEqual(tracking.camera.state, .on)
             }
             app.paths[.map].removeLast()
@@ -971,7 +957,7 @@ final class LiveSessionTests: XCTestCase {
             tracking.start(journeyID: "old")
             await turns()
             XCTAssertEqual(app.mapPath.last, .tracking("old"))
-            XCTAssertEqual(drawn(map.host), before, "in again, 3D: \(in3D)")
+            XCTAssertEqual(drawn(map.layer), before, "in again, 3D: \(in3D)")
             app.map.remove(map.layer)
             tracking.stop()
         }

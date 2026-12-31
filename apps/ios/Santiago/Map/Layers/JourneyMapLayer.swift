@@ -164,7 +164,9 @@ final class JourneyMapLayer: MapLayer {
         send(progress: isFollowed ? lead.at(CACurrentMediaTime()) : nil)
         sendPins()
     }
-    private var sent: [TransitLeg] = [], said: TransitWords?
+    /// What the engine has of it.
+    private(set) var sent: [TransitLeg] = []
+    private var said: TransitWords?
 
     /// Its trains go over the points to their platforms, and the line with them: looked up away from the main thread, once for each way.
     private func findTracks() {
