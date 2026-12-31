@@ -344,7 +344,8 @@ class OpenSharedTripTest {
         model.settle()
         fun last() = plans.last().viaList.map { Triple(it.place.id, it.place.pos.takeIf { p -> p == there }, it.stayS) }
         assertEquals(listOf(Triple(olten.id, null, 600), Triple("", there, 1200)), last())
-        assertEquals(olten.id to bern.id, plans.last().from.id to plans.last().to.id)
+        // (a start is asked for by where it is: the way to its platform is part of the journey)
+        assertEquals(olten.pos to bern.id, plans.last().from.pos to plans.last().to.id)
         assertTrue("where the pin was put escaped: $asked", asked.isEmpty())
         // The destination goes somewhere else, and the way there still leads through both.
         model.movePin(TripPin.End, coord(46.95, 7.45))
