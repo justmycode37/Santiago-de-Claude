@@ -198,7 +198,7 @@ impl Signs {
             if goal > 0. {
                 f.reserve_name([a.x, a.y, b.x, b.y].map(|v| v as f32));
                 if let Some(stop) = &sign.stop {
-                    let platform = Some(&sign.text).filter(|_| sign.kind == "platform");
+                    let platform = (sign.kind == "platform").then_some(&sign.text);
                     let told = json!({"stop": stop, "platform": platform});
                     self.taps.push((p, (b.x - a.x) / 2., told.to_string()));
                 }
