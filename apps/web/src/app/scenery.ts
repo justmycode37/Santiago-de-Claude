@@ -1,4 +1,4 @@
-// The houses are the engine's (docs/map-engine.md, "What stands on the land"). It is told here what this page wants of them; and what MapLibre still
+// The houses and trees are the engine's (docs/map-engine.md, "What stands on the land"). It is told here what this page wants of them; and what MapLibre still
 // draws in 3D learns which of its pixels lie behind a house, from the engine's picture of distances. That half goes with the last of those layers.
 import type * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, engine, map } from './map.ts';
@@ -107,7 +107,7 @@ const layer: maplibregl.CustomLayerInterface = {
 };
 /** Whether MapLibre draws anything now that a house could hide. */
 const hides = () =>
-  ['bridges', 'trees', 'dug', ...MODEL_LAYERS].some((id) => map.getLayer(id)?.isHidden(map.getZoom()) === false);
+  ['bridges', 'dug', ...MODEL_LAYERS].some((id) => map.getLayer(id)?.isHidden(map.getZoom()) === false);
 /** While the engine's canvas shows how far away the houses are. */
 function take(any: boolean) {
   S.any = any;
@@ -141,8 +141,9 @@ export function start() {
   onCut((rings) => ((open = rings), tell()));
   when3dWanted(tell);
   if (CHECK_STYLES)
-    (window as unknown as { scenery?: () => unknown }).scenery = () =>
-      JSON.parse(engine.hit('scenery.state', 0, 0) ?? 'null') as unknown;
+    for (const [name, part] of Object.entries({ scenery: 'state', trees3d: 'trees' }))
+      (window as unknown as Record<string, () => unknown>)[name] = () =>
+        JSON.parse(engine.hit(`scenery.${part}`, 0, 0) ?? 'null') as unknown;
   isLean = lean();
   tell();
   add();

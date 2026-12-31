@@ -29,8 +29,8 @@ const LID: u16 = 12;
 const SHADE: u16 = 8;
 /// The least and the most of these distances, as a share, by how many trees there are in sight.
 const SHARES: [f64; 2] = [0.35, 2.];
-/// Triangles where the device can draw all that there is, and always.
-const TRIANGLES: [f64; 2] = [150_000., 50_000.];
+/// Triangles where the device can draw all that there is.
+const TRIANGLES: f64 = 150_000.;
 /// Squares on their way at a time, and how many are kept.
 const FETCHED: usize = 6;
 const KEPT: usize = 260;
@@ -370,7 +370,7 @@ impl Layer for Trees {
             let costs = std::array::from_fn(|i| {
                 (forms.solids[i].count() + if i < FINE.len() { forms.shades.count() } else { 0 }) as usize / 3
             });
-            let goal = fit(&there, costs, (TRIANGLES[0] * self.told.much).max(TRIANGLES[1]));
+            let goal = fit(&there, costs, TRIANGLES * self.told.much.powi(2));
             // (over what there is room for at once; back only when it is worth it)
             let ease = |now: f64, goal: f64| match goal {
                 g if g < now => g.max(now * 0.9),
