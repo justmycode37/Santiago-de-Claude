@@ -1,6 +1,6 @@
 use super::chip::{plan, NEVER};
 use super::signs;
-use crate::houses::tests::{others, Town, SIZE};
+use crate::houses::tests::{dots, others, Town, SIZE};
 use glam::DVec2;
 use kante_station::architecture::viewer::camera::CutPiece;
 use kante_station::library::{Load, Record};
@@ -128,6 +128,42 @@ fn a_station_is_shown_whole_by_floors_and_in_both_lights() {
     drop(light);
     let mut dark = View::of("olten", DARK).unwrap();
     assert!(others(&whole, &dark.0.rest()) > ALL * 9 / 10);
+}
+
+/// A station of a kilometre with nothing but tracks and houses' outlines, which go every way.
+fn lines_alone(address: &str) -> Option<Vec<u8>> {
+    let track = |i: i32| {
+        let y = f64::from(i) * 90.;
+        json!({"level": 0, "z": 0, "line": [[-600, y * 1.5 - 60.], [600, y - 20. * f64::from(i)]]})
+    };
+    let house = |i: i32| {
+        let [x, y] = [f64::from(i) * 200., 480. + 30. * f64::from(i)];
+        json!({"kind": "building", "name": "", "base": 0, "top": 9,
+            "ring": [[x, y], [x + 120., y + 35.], [x + 90., y + 160.], [x - 30., y + 120.]]})
+    };
+    let (tracks, shell): (Vec<_>, Vec<_>) = ((-4..5).map(track).collect(), (-3..3).map(house).collect());
+    let levels = json!([{"id": 0, "z": 0, "name": ""}]);
+    let file = match address.strip_prefix("app:stations3d/lines")? {
+        ".js" => json!({"key": "lines", "origin": [8, 47], "bbox": [-600, -600, 600, 700], "levels": levels,
+            "heights": [[0, 0]], "graph": {"nodes": [], "edges": []}}),
+        _ => json!({"key": "lines", "levels": levels, "slabs": [], "walls": [], "rooms": [], "connectors": [],
+            "labels": [], "tracks": tracks, "shell": shell}),
+    };
+    Some(file.to_string().into_bytes())
+}
+#[test]
+fn from_far_away_its_tracks_and_outlines_are_whole_lines() {
+    for style in [LIGHT, DARK] {
+        let Some(town) = Town::over(DVec2::splat(0.5), 0, style, lines_alone) else { return };
+        let mut view = View(town, 0);
+        view.say("station", json!({"open": {"key": "lines"}}));
+        for ratio in [1., 3.] {
+            let [w, h] = SIZE.map(|n| f64::from(n) / ratio);
+            view.0.map.resize(w, h, ratio);
+            let broken = dots(&view.see(json!("whole")));
+            assert!(broken < 0.09, "{ratio}: {broken}");
+        }
+    }
 }
 
 #[test]

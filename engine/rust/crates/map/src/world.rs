@@ -36,11 +36,12 @@ struct Light {
     /// is, across and down.
     kind: [f32; 4],
     open: [f32; 4],
+    /// The third: pixels a point.
     tops: [f32; 4],
 }
 impl Light {
     /// - `photo`: over pictures from the air it is plaster and tiles, by day and by night
-    fn of(dark: bool, photo: bool, size: DVec2, cut: Option<&Cut>) -> Self {
+    fn of(dark: bool, photo: bool, (size, ratio): (DVec2, f64), cut: Option<&Cut>) -> Self {
         let (wall, roof, ground) = match (photo, dark) {
             (true, _) => ([0.71, 0.7, 0.67], [0.63, 0.6, 0.57], [0.45, 0.46, 0.41]),
             (_, false) => ([0.898; 3], [1.; 3], [0.973; 3]),
@@ -57,7 +58,7 @@ impl Light {
             ground: with(ground, 0.65),
             kind: [is(dark), is(photo), 2. / size.x as f32, 2. / size.y as f32],
             open: cut.map_or([0.; 4], |c| [c.share as f32, c.was as f32, c.now as f32, c.dim as f32]),
-            tops: [tops[0], tops[1], 0., 0.],
+            tops: [tops[0], tops[1], ratio as f32, 0.],
         }
     }
 }
@@ -282,8 +283,6 @@ pub struct Program {
     layout: wgpu::PipelineLayout,
     kind: Kind<'static>,
     each: Option<wgpu::VertexBufferLayout<'static>>,
-    /// Its corners are the ends of lines, not of triangles.
-    is_lines: bool,
     /// Its shader has `isOut`. What has not is never left out, as what lies in the opening itself.
     asks: bool,
     made: [OnceCell<wgpu::RenderPipeline>; 2],
@@ -324,13 +323,7 @@ impl Program {
                     compilation_options: options(),
                     buffers: &buffers,
                 },
-                primitive: wgpu::PrimitiveState {
-                    topology: match self.is_lines {
-                        true => wgpu::PrimitiveTopology::LineList,
-                        false => wgpu::PrimitiveTopology::TriangleList,
-                    },
-                    ..Default::default()
-                },
+                primitive: Default::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH,
                     depth_write_enabled: Some(self.kind.when == When::Solid),
@@ -456,22 +449,13 @@ impl Stage {
     }
 
     pub fn program(&self, kind: Kind<'static>) -> Program {
-        self.program_of(kind, None, false)
-    }
-    /// The same of lines, a pixel wide.
-    pub fn program_of_lines(&self, kind: Kind<'static>) -> Program {
-        self.program_of(kind, None, true)
+        self.program_of(kind, None)
     }
     /// - `each`: what there is one of for each of many (`Pass::many`)
     pub fn program_of_many(&self, kind: Kind<'static>, each: wgpu::VertexBufferLayout<'static>) -> Program {
-        self.program_of(kind, Some(each), false)
+        self.program_of(kind, Some(each))
     }
-    fn program_of(
-        &self,
-        kind: Kind<'static>,
-        each: Option<wgpu::VertexBufferLayout<'static>>,
-        is_lines: bool,
-    ) -> Program {
+    fn program_of(&self, kind: Kind<'static>, each: Option<wgpu::VertexBufferLayout<'static>>) -> Program {
         let mut groups = vec![Some(&self.shared), Some(&self.own)];
         groups.extend(kind.has_image.then_some(Some(&self.pictures)));
         let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -488,7 +472,6 @@ impl Stage {
             layout,
             kind,
             each,
-            is_lines,
             made: Default::default(),
         }
     }
@@ -594,7 +577,14 @@ impl Stage {
     }
     /// The matrices and places for the land's own meshes, and then all of the frame has its place.
     /// - `spans`: how low and how high each piece of the ground in sight reaches, metres above the sea
-    pub(crate) fn light(&mut self, eye: &Eye, cells: &[TileId], spans: &[[f64; 2]], dark: bool, photo: bool) {
+    /// - `ratio`: pixels a point
+    pub(crate) fn light(
+        &mut self,
+        (eye, ratio): (&Eye, f64),
+        cells: &[TileId],
+        spans: &[[f64; 2]],
+        [dark, photo]: [bool; 2],
+    ) {
         self.of_layers = self.places.len();
         for (i, (cell, [low, high])) in cells.iter().zip(spans).enumerate() {
             let (corner, side) = cell.square();
@@ -624,7 +614,7 @@ impl Stage {
             self.at = larger.unwrap_or(self.at.clone());
             self.bound = bind(&self.device, &self.shared, [&self.lights, &self.at], &self.masks, &self.smooth);
         }
-        let light = Light::of(dark, photo, eye.camera.size, self.cut.as_ref());
+        let light = Light::of(dark, photo, (eye.camera.size, ratio), self.cut.as_ref());
         let mut through = light;
         through.roof[3] = 1. - THROUGH;
         self.queue.write_buffer(&self.lights, 0, &strided(&[light, through]));

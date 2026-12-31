@@ -99,8 +99,12 @@ impl Mesh {
         }
     }
     pub fn line(&mut self, a: V, b: V, c: u32) {
+        self.wide_line(a, b, c, 0.)
+    }
+    /// - `wide`: metres
+    pub fn wide_line(&mut self, a: V, b: V, c: u32, wide: f64) {
         for v in [a, b] {
-            self.vertex(v, [0., 0., 1.], c, [0.; 2])
+            self.vertex(v, [0., 0., 1.], c, [wide, 0.])
         }
     }
     fn face(&mut self, [a, b, c]: [V; 3], col: u32, uv: [Point; 3]) {

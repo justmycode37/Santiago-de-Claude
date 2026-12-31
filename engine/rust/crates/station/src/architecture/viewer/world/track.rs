@@ -10,6 +10,12 @@ fn runs([a, b]: Segment, mut visit: impl FnMut(Point, Point, Point, Point)) {
     }
 }
 impl World {
+    fn stroke(&self, m: &mut Mesh, a: V, b: V, c: u32, wide: f64) {
+        if self.strokes {
+            m.use_group("rails");
+            m.wide_line(a, b, c, wide)
+        }
+    }
     pub(super) fn rails(&self, m: &mut Mesh, l: &Level, s: &Storey, pov: bool, stretch: f64) {
         let ceiling = l.z + 4.1f64.max(s.height + 0.3);
         let near = |pt: Point, r| l.tracks.iter().any(|t| t.windows(2).any(|v| distance(pt, [v[0], v[1]]) < r));
@@ -34,11 +40,15 @@ impl World {
                     m.use_group("body");
                     let (a, b) = (p(add(a, n, g * sign), z), p(add(b, n, g * sign), z));
                     if pov {
-                        m.beam(a, b, 0.07, if tram { 0.03 } else { 0.17 }, self.c("steel"))
+                        let high = if tram { 0.03 } else { 0.17 };
+                        m.beam(a, b, 0.07, high, self.c("steel"));
+                        self.stroke(m, up(a, high), up(b, high), self.c("steel"), 0.07)
                     } else {
                         let lift = if tram { 0.04 } else { 0.15 };
                         if m.compact {
                             line(m, up(a, lift / STRETCH), up(b, lift / STRETCH), self.c("rail"))
+                        } else if self.strokes {
+                            self.stroke(m, up(a, lift), up(b, lift), self.c("rail"), 0.14)
                         } else {
                             m.beam(up(a, lift), up(b, lift), 0.14, 0., self.c("rail"))
                         }
@@ -91,7 +101,9 @@ impl World {
                         }
                         m.use_group("body");
                         m.mat = 7.;
-                        m.beam(p(add(a, n, side), l.z + 0.02), p(add(b, n, side), l.z + 0.02), 0.12, 0., 0xf4f4f0);
+                        let [a, b] = [a, b].map(|v| p(add(v, n, side), l.z + 0.02));
+                        m.beam(a, b, 0.12, 0., 0xf4f4f0);
+                        self.stroke(m, a, b, 0xf4f4f0, 0.12);
                         break;
                     }
                 })

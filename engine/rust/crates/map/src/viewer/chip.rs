@@ -1,9 +1,10 @@
 //! What of a station by itself is on the graphics chip, and how it is drawn (shaders/viewer.slang).
 use super::make::{Corner, Paint, Part, With};
-use crate::world::{Image, Kind, Pass, Program, Solid, Stage, When};
+use crate::world::{Image, Kind, Many, Pass, Program, Solid, Stage, When};
 use glam::DVec3;
 use kante_station::architecture::viewer::camera::CutPiece;
 use std::cell::Cell;
+use std::mem::offset_of;
 
 /// The values of a solid: `Values` in the shader.
 type Values = [[f32; 4]; 7];
@@ -14,6 +15,33 @@ const CORNER: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     array_stride: size_of::<Corner>() as u64,
     step_mode: wgpu::VertexStepMode::Vertex,
     attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Unorm8x4, 3 => Float32x2, 4 => Float32],
+};
+
+/// One of the four corners of a line: at which end, and on which side.
+const AT_LINE: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: 8,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![0 => Float32x2],
+};
+/// Two `Corner`s in one: the ends of a line. The first number of `uv` is how wide it is, metres.
+const ENDS: wgpu::VertexBufferLayout<'static> = {
+    const fn at(shader_location: u32, offset: usize, format: wgpu::VertexFormat) -> wgpu::VertexAttribute {
+        wgpu::VertexAttribute { format, offset: offset as u64, shader_location }
+    }
+    const NEXT: usize = size_of::<Corner>();
+    use wgpu::VertexFormat::{Float32, Float32x3, Unorm8x4};
+    wgpu::VertexBufferLayout {
+        array_stride: 2 * NEXT as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &[
+            at(1, offset_of!(Corner, at), Float32x3),
+            at(2, offset_of!(Corner, colour), Unorm8x4),
+            at(3, offset_of!(Corner, uv), Float32),
+            at(4, offset_of!(Corner, height), Float32),
+            at(5, NEXT + offset_of!(Corner, at), Float32x3),
+            at(6, NEXT + offset_of!(Corner, height), Float32),
+        ],
+    }
 };
 
 struct Programs([Program; 4]);
@@ -30,7 +58,7 @@ impl Programs {
         Self([
             stage.program(kind("viewerVertex", "viewerFragment", When::Solid)),
             stage.program(kind("viewerVertex", "paneFragment", When::Over)),
-            stage.program_of_lines(kind("lineVertex", "lineFragment", When::Over)),
+            stage.program_of_many(Kind { corner: AT_LINE, ..kind("lineVertex", "lineFragment", When::Over) }, ENDS),
             stage.program(kind("viewerVertex", "trainFragment", When::Over)),
         ])
     }
@@ -64,22 +92,46 @@ impl Default for Pose {
     }
 }
 
+struct Thing {
+    paint: Paint,
+    solid: Solid,
+    /// The lines that have its four corners.
+    lines: Option<Many>,
+    told: Cell<Option<Values>>,
+}
+impl Thing {
+    fn new(stage: &Stage, part: &Part) -> Self {
+        const LINE: [[f32; 2]; 4] = [[0., -1.], [1., -1.], [0., 1.], [1., 1.]];
+        let none = Values::default();
+        let values = bytemuck::bytes_of(&none);
+        let is_line = part.paint.with == With::Line;
+        Self {
+            paint: part.paint,
+            solid: match is_line {
+                true => stage.large_solid(bytemuck::bytes_of(&LINE), &[0, 1, 2, 2, 1, 3], values),
+                false => stage.large_solid(&part.corners, &part.indices, values),
+            },
+            lines: is_line.then(|| stage.many(part.corners.as_chunks::<{ 2 * size_of::<Corner>() }>().0, None)),
+            told: Cell::new(None),
+        }
+    }
+    fn draw(&self, pass: &mut Pass<'_, '_>) {
+        match &self.lines {
+            Some(lines) => pass.many(&self.solid, lines, 0..lines.count),
+            None => pass.draw(&self.solid),
+        }
+    }
+}
+
 /// Things that are made and shown together.
 #[derive(Default)]
 pub struct Set {
-    all: Vec<(Paint, Solid, Cell<Option<Values>>)>,
+    all: Vec<Thing>,
     pub is_hidden: bool,
 }
 impl Set {
     pub fn new(stage: &Stage, parts: &[Part]) -> Self {
-        let make = |p: &Part| {
-            (
-                p.paint,
-                stage.large_solid(&p.corners, &p.indices, bytemuck::bytes_of(&Values::default())),
-                Cell::new(None),
-            )
-        };
-        Self { all: parts.iter().map(make).collect(), is_hidden: false }
+        Self { all: parts.iter().map(|p| Thing::new(stage, p)).collect(), is_hidden: false }
     }
 }
 
@@ -213,7 +265,7 @@ impl Chip {
         let is = |is: bool| f32::from(u8::from(is));
         for (set, n) in self.sets().into_iter().filter(|(s, _)| !s.is_hidden) {
             let pose = &poses[n];
-            for (paint, solid, told) in &set.all {
+            for Thing { paint, solid, told, .. } in &set.all {
                 // (only what shimmers has a clock: the rest stays as it was told)
                 let clock = if paint.with == With::Train { round.clock } else { 0. };
                 let alpha = f64::from(paint.alpha) * pose.alpha;
@@ -246,20 +298,20 @@ impl Chip {
     pub fn solid(&self, pass: &mut Pass<'_, '_>) {
         if self.begin(pass, With::Solid) {
             let all = self.sets().into_iter().filter(|(s, _)| !s.is_hidden).flat_map(|(s, _)| &s.all);
-            all.filter(|(p, ..)| p.with == With::Solid).for_each(|(_, solid, _)| pass.draw(solid));
+            all.filter(|t| t.paint.with == With::Solid).for_each(|t| t.draw(pass));
         }
     }
     pub fn over(&self, pass: &mut Pass<'_, '_>) {
         let all = self.sets().into_iter().filter(|(s, _)| !s.is_hidden).flat_map(|(s, _)| &s.all);
-        let mut all: Vec<_> = all.filter(|(p, ..)| p.with != With::Solid).collect();
-        all.sort_by_key(|(p, ..)| p.order);
+        let mut all: Vec<_> = all.filter(|t| t.paint.with != With::Solid).collect();
+        all.sort_by_key(|t| t.paint.order);
         let mut with = None;
-        for (paint, solid, _) in all {
-            if with != Some(paint.with) && !self.begin(pass, paint.with) {
+        for thing in all {
+            if with != Some(thing.paint.with) && !self.begin(pass, thing.paint.with) {
                 return;
             }
-            with = Some(paint.with);
-            pass.draw(solid);
+            with = Some(thing.paint.with);
+            thing.draw(pass);
         }
     }
 }

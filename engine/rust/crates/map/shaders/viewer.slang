@@ -60,7 +60,8 @@ float3 turned(float3 v)
     float s = sin(values.at.w), c = cos(values.at.w);
     return float3(c * v.x + s * v.z, v.y, c * v.z - s * v.x);
 }
-Seen seen(Corner c, float nearer)
+[shader("vertex")]
+Seen viewerVertex(Corner c)
 {
     Seen o;
     o.at = turned(c.at * values.size.xyz) + values.at.xyz;
@@ -68,30 +69,76 @@ Seen seen(Corner c, float nearer)
     o.colour = float4(linear(c.colour.rgb), c.colour.a);
     o.uv = c.uv;
     o.height = c.height;
-    o.position = onScreen(o.at + (eye() - o.at) * nearer);
+    o.position = onScreen(o.at);
     if (values.own.w > 0.5) o.position.z = 0;
     return o;
 }
-[shader("vertex")]
-Seen viewerVertex(Corner c) { return seen(c, 0); }
-/// Lines lie on edges: a hair nearer to the eye than those.
-[shader("vertex")]
-Seen lineVertex(Corner c) { return seen(c, 0.0012); }
 
-bool isAway(Seen p)
+/// Both ends of a line, for each of four corners: which end, and which side of it.
+struct Ends
+{
+    [[vk::location(0)]] float2 corner : CORNER;
+    [[vk::location(1)]] float3 a : FROM;
+    [[vk::location(2)]] float4 colour : COLOUR;
+    /// How wide it is, metres; 0: as thin as a line can be.
+    [[vk::location(3)]] float wide : WIDE;
+    [[vk::location(4)]] float heightA : HEIGHT_FROM;
+    [[vk::location(5)]] float3 b : TO;
+    [[vk::location(6)]] float heightB : HEIGHT_TO;
+};
+struct Line
+{
+    float4 position : SV_Position;
+    [[vk::location(0)]] float3 at;
+    [[vk::location(1)]] float height;
+    [[vk::location(2)]] float4 colour;
+    /// Pixels from its middle, and 1, both by how far away it is: their share goes evenly over the screen. Then half its width.
+    [[vk::location(3)]] float3 aside;
+};
+[shader("vertex")]
+Line lineVertex(Ends e)
+{
+    float3 a = turned(e.a * values.size.xyz), b = turned(e.b * values.size.xyz), way = b - a;
+    Line o;
+    o.at = (e.corner.x < 0.5 ? a : b) + values.at.xyz;
+    o.height = e.corner.x < 0.5 ? e.heightA : e.heightB;
+    // (lines lie on edges: a hair nearer to the eye than those, as wide as they are)
+    float nearer = 0.0012 + 2 * least() * light.kind.w / length(float3(place.clip[0].y, place.clip[1].y, place.clip[2].y));
+    float4 p = onScreen(o.at + (eye() - o.at) * nearer);
+    float2 n = across(p, mul(place.clip, float4(way.x, -way.z, way.y, 0)));
+    float wide = least(), alpha = 1;
+    if (e.wide > 0)
+    {
+        // (it lies flat)
+        float2 side = float2(way.z, -way.x) / max(length(way.xz), 0.001) * e.wide;
+        float is = apart(p, mul(place.clip, float4(side.x, -side.y, 0, 0)), n);
+        alpha = sqrt(saturate(is / wide));
+        // (at eye height rails are there as they are, and this only where they get too thin)
+        if (isInside()) alpha *= 1 - smoothstep(1, 2, is / wide);
+        wide = max(wide, is);
+    }
+    float pixels = light.tops.z, half = wide * pixels / 2, out = e.corner.y * (half + 0.5);
+    p.xy += n * out / pixels * light.kind.zw * p.w;
+    o.position = p;
+    o.colour = float4(linear(e.colour.rgb), e.colour.a * alpha);
+    o.aside = float3(out * p.w, p.w, half);
+    return o;
+}
+
+bool isAway(float3 at, float height)
 {
     if (!isCut()) return false;
-    if (p.height > values.heights.x) return true;
-    float2 q = (p.at.xz - values.frame.xy) * values.frame.zw;
+    if (height > values.heights.x) return true;
+    float2 q = (at.xz - values.frame.xy) * values.frame.zw;
     if (all(q > 0) && all(q < 1))
     {
         // (the layer's own picture: over which height nothing is drawn there, and how many metres that is outside of the cut)
         float2 c = laid.SampleLevel(slanted, q, 0).xy;
-        if (c.y < 0 && p.height > c.x) return true;
+        if (c.y < 0 && height > c.x) return true;
     }
-    if (values.sight.w > 0 && p.height > values.heights.y)
+    if (values.sight.w > 0 && height > values.heights.y)
     {
-        float3 r = eye() - values.sight.xyz, way = p.at - values.sight.xyz;
+        float3 r = eye() - values.sight.xyz, way = at - values.sight.xyz;
         float l = length(r);
         float3 d = r / max(l, 0.001);
         float s = dot(way, d);
@@ -213,7 +260,7 @@ float4 viewerFragment(Seen p) : SV_Target
     else if (k == BED) made = bedOf(st);
     else if (k == CEILING) { made = ceilingOf(st); glow = lampOf(st) * 1.1; }
     else if (k == FRONT || k == ROOM) { made = frontOf(st, k == ROOM); glow = windowOf(st, k == ROOM) * 0.9; }
-    if (isAway(p)) discard;
+    if (isAway(p.at, p.height)) discard;
     float3 n = normalize(p.normal.xyz);
     bool isBack = dot(n, eye() - p.at) < 0;
     // (the ceiling of the floor below is not seen from the street; the case is seen from inside only, so that it rims the line)
@@ -231,7 +278,7 @@ float4 viewerFragment(Seen p) : SV_Target
 [shader("fragment")]
 float4 paneFragment(Seen p) : SV_Target
 {
-    if (isAway(p)) discard;
+    if (isAway(p.at, p.height)) discard;
     float alpha = p.colour.a * values.own.z;
     if (kind() == FLAT) return finished(p.at, p.colour.rgb, alpha);
     float3 n = normalize(p.normal.xyz);
@@ -241,10 +288,11 @@ float4 paneFragment(Seen p) : SV_Target
     return finished(p.at, p.colour.rgb * lit(isBack ? -n : n), alpha);
 }
 [shader("fragment")]
-float4 lineFragment(Seen p) : SV_Target
+float4 lineFragment(Line p) : SV_Target
 {
-    if (isAway(p)) discard;
-    return finished(p.at, p.colour.rgb, p.colour.a * values.own.z);
+    if (isAway(p.at, p.height)) discard;
+    float edge = saturate(p.aside.z + 0.5 - abs(p.aside.x / p.aside.y));
+    return finished(p.at, p.colour.rgb, p.colour.a * values.own.z * edge);
 }
 
 /// A vehicle as a picture of light: brighter at its rims, with lines that run down it. What is on its skin (windows, doors) is

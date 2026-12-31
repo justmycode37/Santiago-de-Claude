@@ -114,9 +114,14 @@ impl Rim {
             // (on the street, where the land is as high as the floor, the edge goes into it, softly)
             let t = if self.id < 0. { 1. } else { ((up[i] - self.top - LEAST) / (WHOLE - LEAST)).clamp(0., 1.) };
             let top = foot.max(up[i] - (1. - t * t * (3. - 2. * t)) * 0.9);
+            let mut last = 0.;
             let mut corner = |out: f64, z: f64, tone: Tone, u: f64| {
                 let [x, y] = at([x, y], [nx, ny], out);
-                self.corners.add([x, y, z], [nx, ny, 0.], tone, u, (z - self.top) * 32.);
+                // (what goes down into the land says where it began)
+                if out < HEM[0] {
+                    last = z;
+                }
+                self.corners.add([x, y, z], [nx, ny, 0.], tone, u, (last - self.top) * 32.);
             };
             let wall = (top - self.top) * 32.;
             corner(EDGE[0][0], foot, Tone::Rim, wall);

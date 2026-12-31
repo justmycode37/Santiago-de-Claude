@@ -17,7 +17,7 @@ public struct Light
     public float4 kind;
     /// A place one looks into: how far it has gone over, 0…1, from which mask to which, and how far all round it steps back.
     public float4 open;
-    /// How high the ground of both is, metres above the sea.
+    /// How high the ground of both is, metres above the sea; and pixels a point.
     public float4 tops;
 };
 
@@ -81,6 +81,27 @@ public float4 forward(float4 position, float3 at, float by)
     float4 q = mul(place.clip, float4(place.eye + way * max(1 - nearer / d, 0.5), 1));
     if (position.w > 0.01 && q.w > 0.01) position.z = max(q.z / q.w, 0) * position.w;
     return position;
+}
+
+// ---------- What is thinner than a pixel ----------
+// The chip draws only what lies over one of a pixel's four samples: of a thing thinner than that it leaves dots. So what is
+// long and thin gets no thinner on the screen than `LEAST`, and fainter instead.
+
+/// Points, and never less than so many pixels.
+static const float LEAST = 0.6, PIXELS = 1.25;
+public float least() { return max(LEAST, PIXELS / light.tops.z); }
+/// On the screen, a point long: across a line that goes through `p` along `way`, both as `place.clip` has them. It stays on the
+/// same side of a line that goes past the eye.
+public float2 across(float4 p, float4 way)
+{
+    float2 t = (way.xy * p.w - p.xy * way.w) / light.kind.zw;
+    float l = length(t);
+    return l > 1e-9 ? float2(-t.y, t.x) / l : float2(0, 1);
+}
+/// How many points it is that way from `p` to `p + side`.
+public float apart(float4 p, float4 side, float2 across)
+{
+    return abs(dot((side.xy * p.w - p.xy * side.w) / light.kind.zw, across)) / max(p.w * p.w, 1e-4);
 }
 
 /// For what comes and goes: whether a pixel is dropped, in an even pattern that stands still on the screen.

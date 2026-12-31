@@ -851,7 +851,7 @@ impl Map {
         let spans = self.cells.iter().map(|c| self.land.under(*c).map_or(flat, |(_, h)| h.span.map(f64::from)));
         let spans: Vec<_> = spans.collect();
         let (dark, photo) = (self.style.ground[1] < 0.5, self.style.photos.is_some());
-        self.gpu.stage.light(&eye, &self.cells, &spans, dark, photo);
+        self.gpu.stage.light((&eye, self.ratio), &self.cells, &spans, [dark, photo]);
         let wanted: FxHashSet<_> = makes.iter().map(|(what, id, ..)| (*what, *id)).collect();
         let is_gone = |n: &Need| matches!(n, Need::Made(what, id, ..) if !wanted.contains(&(*what, *id)));
         let gone: Vec<u32> = self.needs.iter().filter(|(_, n)| is_gone(n)).map(|(id, _)| *id).collect();

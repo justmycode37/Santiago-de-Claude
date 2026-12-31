@@ -7,7 +7,7 @@ import world;
 // above the sea. Of a cut, the picture of its outline and how high the ground beside its floor is; of a plane only the first and
 // the last.
 
-static const int FLOOR = 0, PLATFORM = 1, WALL = 3, ROOM = 5, STEP = 7, RISER = 8, BELT = 9, ARROW = 10, TRACK = 12, PANE = 15,
+static const int FLOOR = 0, PLATFORM = 1, WALL = 3, ROOM = 5, STEP = 7, RISER = 8, BELT = 9, TRACK = 12, LINE = 13, PANE = 15,
                  PILLAR = 16, RIM = 17, SOIL = 18, LIP = 20;
 /// In the order of `levels::mesh::Tone`, on the light map and on the dark one.
 static const uint LIGHT[21] = { 0xFFFFFF, 0xFBFBFB, 0xC9CCCE, 0xE3E5E7, 0xB3B7BA, 0xCFD0D1, 0xDCDDDE, 0xF6F7F7, 0xC1C3C4, 0xB0B3B4, 0xFFFFFF,
@@ -38,11 +38,14 @@ float pointAt(float far) { return far * light.kind.z / length(place.clip[0].xyz)
 
 struct Corner
 {
-    /// 1/32 m round the station and over its level 0; what it is of.
+    /// 1/32 m round the station and over its level 0; what it is of, and over that the side it is on of what is long and thin,
+    /// 256ths of a turn from the east.
     [[vk::location(0)]] int4 at : PLACE;
+    /// The last: half as wide as that is, 1/256 m over 127; below 0: it is of stairs.
     [[vk::location(1)]] float4 normal : NORMAL;
     /// Of a track 1/32 m along and 1/512 of half the gauge across; of all else the second is the height over the floor, 1/32 m.
-    /// Of the cut the first is how high the land is over what the second counts from, and of its edge how far it is turned.
+    /// Of the cut the first is how high the land is over what the second counts from, and of its edge how far it is turned; the
+    /// second of what goes down into the land is that of where it begins.
     [[vk::location(2)]] int2 uv : UV;
 };
 struct Seen
@@ -54,6 +57,8 @@ struct Seen
     [[vk::location(2)]] float2 uv;
     [[vk::location(3)]] nointerpolation int tone;
     [[vk::location(4)]] float far;
+    /// How much of what is seen of a thin thing is really there; below 0: it is of stairs.
+    [[vk::location(5)]] float share;
 };
 Seen seen(Corner c, float3 at, float deep)
 {
@@ -64,6 +69,7 @@ Seen seen(Corner c, float3 at, float deep)
     o.tone = c.at.w & 255;
     o.position = mul(place.clip, float4(o.at.xyz, 1));
     o.far = o.position.w;
+    o.share = c.normal.w < 0 ? -1 : 1;
     return o;
 }
 
@@ -71,7 +77,21 @@ Seen seen(Corner c, float3 at, float deep)
 Seen levelVertex(Corner c)
 {
     float3 at = float3(c.at.xyz) / 32;
-    return seen(c, float3(at.xy, at.z * place.lift), place.own.z - at.z);
+    float deep = place.own.z - at.z, share = c.normal.w < 0 ? -1 : 1;
+    at.z *= place.lift;
+    if (c.normal.w > 0)
+    {
+        float turn = float((c.at.w >> 8) & 255) * (6.2831853 / 256), half = c.normal.w * 127 / 256;
+        float2 side = float2(cos(turn), sin(turn));
+        float4 p = mul(place.clip, float4(at.xy, at.z + place.own.w, 1));
+        float2 n = across(p, mul(place.clip, float4(-side.y, side.x, 0, 0)));
+        float wide = clamp(least() / 2 / max(apart(p, mul(place.clip, float4(side, 0, 0)), n), 1e-4), half, 3.0);
+        at.xy += side * (wide - half);
+        share = half / wide;
+    }
+    Seen o = seen(c, at, deep);
+    o.share = share;
+    return o;
 }
 /// Below the street as deep as all else, over it as high as the land is.
 float3 cutAt(Corner c)
@@ -121,12 +141,13 @@ float3 coloured(Seen p)
         return c * (1 - shade() * (p.tone == RIM ? 0.3 + 1.9 * (1 - exp(-max(0.0, p.uv.x - p.uv.y) / 32 / 7)) : 0.35 * (1 - saturate(sin(p.uv.x / 1000)))));
     // (steps and arrows that are finer than the picture: their mean, not a pattern of dots)
     float pixel = pointAt(p.far), far = smoothstep(0.05, 0.16, pixel), back = place.own.y;
-    if (p.tone == STEP || p.tone == RISER)
+    if (p.tone == STEP || p.tone == RISER || p.share < 0)
     {
         c = lerp(c, lerp(toned(STEP), toned(RISER), 0.4), far);
         n = lerp(n, float3(0, 0, 1), far);
     }
-    if (p.tone == ARROW) c = lerp(c, lerp(toned(BELT), c, 0.25), smoothstep(0.08, 0.25, pixel));
+    // (what is drawn wider than it is, is fainter)
+    if (p.share >= 0) c = lerp(toned(p.tone == LINE ? PLATFORM : FLOOR), c, sqrt(saturate(p.share)));
     n = normalize(n);
     n = dot(n, way) > 0 ? -n : n;
     if (p.tone == TRACK) c = trackOf(at, wide, c);
@@ -158,7 +179,11 @@ bool isNoRim(Seen p)
     if (p.uv.x <= 2250) return false;
     // (the edge's outer side goes down into the land: across the level it stands behind the wall, and before it there is no land it
     // would go into)
-    float3 q = way - float3(p.normal.xy * 0.6, 0);
+    // (asked for all of its height at once, from where it begins, as rim.rs has it: a strip as wide as a pixel, of which a part is
+    // left out, is dots)
+    float begins = place.own.z + p.uv.y / 32;
+    if (begins < 0) begins *= place.lift;
+    float3 q = float3(way.xy + p.normal.xy * (0.35 * (p.uv.x - 2200) / 400 - 0.6), begins + place.own.w - place.eye.z);
     float top = place.own.z * place.lift + place.own.w - place.eye.z;
     return side < 0 || top < -0.5 && q.z > top + 0.1 && q.z < -0.1 && maskAt(place.eye.xy + q.xy * (top / q.z), maskOwn()) > EDGE;
 }

@@ -1,4 +1,4 @@
-use crate::houses::tests::{others, Town, SIZE};
+use crate::houses::tests::{dots, others, Town, SIZE};
 use crate::mercator;
 use glam::DVec2;
 use serde_json::{json, Value};
@@ -110,4 +110,14 @@ fn a_train_is_seen_whole_on_its_own_level_alone() {
     };
     let (own, above) = (red(-5), red(-1));
     assert!(own > above + 300, "{own} {above}");
+}
+
+#[test]
+fn from_far_away_platforms_have_whole_edges() {
+    let dark = STYLE.replace("#f8f8f8", "#151515");
+    let Some(mut town) = Town::over(mercator(8.5380, 47.3782), 400, &dark, |_| None) else { return };
+    assert!(town.map.update("levels", &json!({"on": true}).to_string()));
+    town.map.camera.zoom = 16.5;
+    let broken = dots(&choose(&mut town, "zurich", 0));
+    assert!(broken < 0.1, "{broken}");
 }

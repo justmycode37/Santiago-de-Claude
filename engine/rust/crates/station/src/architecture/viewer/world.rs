@@ -21,6 +21,9 @@ pub struct World {
     pub centre: Point,
     #[serde(default)]
     pub compact: bool,
+    /// Rails are lines that know how wide they are (`rails`): whoever draws them sees to it that they stay whole far away.
+    #[serde(skip)]
+    pub strokes: bool,
     #[serde(default)]
     pub pov: bool,
     /// Another height for the overview than the usual one.
