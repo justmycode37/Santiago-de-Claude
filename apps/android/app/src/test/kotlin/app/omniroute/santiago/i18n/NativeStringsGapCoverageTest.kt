@@ -193,71 +193,20 @@ class NativeStringsGapCoverageTest {
     }
 
     @Test
-    fun appearanceKeysPassedAsVariablesResolveOffline() {
-        // Card badges, summaries and preset names reach `tr` through variables, so the static audit cannot see them
-        // all.
-        val keys =
-            listOf(
-                "Appearance",
-                "Customize",
-                "On",
-                "Off",
-                "Custom",
-                "Paused",
-                "Off · Custom look saved",
-                "Paused by high contrast",
-                "Light glass",
-                "Dark glass",
-                "Calm motion",
-                "Clear glass",
-                "Balanced",
-                "Soft",
-            )
-        for (lang in languages) {
-            val words = TranslationAssets.immediateOfflineDictionary(lang)
-            for (key in keys) assertNotNull("$key [$lang]", words[key])
-            // The preset must not read like the button that erases a field.
-            assertFalse("Clear glass [$lang]", words["Clear glass"] == words["Clear"])
-        }
-
-        val themeAndGlassExpected =
+    fun settingsWordsPassedAsVariablesResolveOffline() {
+        val expected =
             mapOf(
                 "Balanced" to Triple("Ausgewogen", "Équilibré", "Equilibrato"),
-                "Choose a look to turn on Liquid Glass." to
-                    Triple(
-                        "Wähle einen Look, um Liquid Glass zu aktivieren.",
-                        "Choisissez un style pour activer Liquid Glass.",
-                        "Scegli uno stile per attivare Liquid Glass.",
-                    ),
-                "Turn on Liquid Glass with this look" to
-                    Triple(
-                        "Liquid Glass mit diesem Look aktivieren",
-                        "Activer Liquid Glass avec ce style",
-                        "Attiva Liquid Glass con questo stile",
-                    ),
                 "App theme" to Triple("App-Design", "Thème de l’app", "Tema dell’app"),
-                // The editor's rows and their screen reader state, which must not wait for the full dictionaries.
                 "Done" to Triple("Fertig", "Terminé", "Fatto"),
-                "Adjust glass" to Triple("Glas anpassen", "Ajuster le verre", "Regola il vetro"),
-                "Reset glass" to Triple("Glas zurücksetzen", "Réinitialiser le verre", "Ripristina il vetro"),
+                // Screen reader state, which must not wait for the full dictionaries.
                 "Expanded" to Triple("Ausgeklappt", "Développé", "Espanso"),
                 "Collapsed" to Triple("Eingeklappt", "Réduit", "Compresso"),
-                "Calm motion" to Triple("Ruhige Animationen", "Animations calmes", "Animazioni calme"),
-                "Less movement while glass is on" to
-                    Triple(
-                        "Weniger Bewegung bei aktivem Glas",
-                        "Moins de mouvement avec le verre activé",
-                        "Meno movimento con il vetro attivo",
-                    ),
-                "Frost" to Triple("Mattierung", "Dépoli", "Satinatura"),
-                "Tint" to Triple("Tönung", "Teinte", "Tinta"),
-                "Edge depth" to Triple("Randtiefe", "Profondeur des bords", "Profondità dei bordi"),
-                "Glass color" to Triple("Glasfarbe", "Couleur du verre", "Colore del vetro"),
             )
         val allowlist = TranslationAssets.loadStaticAllowlist(EmptyAssets)
         for (lang in languages) {
             val words = TranslationAssets.immediateOfflineDictionary(lang)
-            for ((english, triple) in themeAndGlassExpected) {
+            for ((english, triple) in expected) {
                 val want =
                     when (lang) {
                         "de" -> triple.first
@@ -283,17 +232,6 @@ class NativeStringsGapCoverageTest {
                     TranslationAssets.immediateOfflineDictionary(lang)["Balanced"],
                 )
             }
-        }
-
-        for (removed in
-            listOf(
-                "Standard solid look",
-                "Default Glass",
-                "Custom tuning",
-                "Turn on Liquid Glass to see changes on the map.",
-                "Reset appearance",
-            )) {
-            assertFalse("Unused appearance key must not remain: $removed", removed in NativeOfflineDictionary.keys)
         }
     }
 }

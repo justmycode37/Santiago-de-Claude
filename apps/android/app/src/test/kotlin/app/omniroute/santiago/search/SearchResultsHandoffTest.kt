@@ -39,14 +39,8 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.live.WatchNetworkReturns
-import app.omniroute.santiago.rendering.glass.GlassKind
-import app.omniroute.santiago.ui.LocalGlassLight
-import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
 import app.omniroute.santiago.ui.LocalReducedMotion
 import app.omniroute.santiago.ui.SantiagoTheme
-import app.omniroute.santiago.ui.glass.GlassHost
-import app.omniroute.santiago.ui.glass.GlassRegistry
-import app.omniroute.santiago.ui.glass.LocalGlassRegistry
 import app.omniroute.santiago.ui.rememberSearchShell
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -92,12 +86,6 @@ class SearchResultsHandoffTest {
     @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
 
     @get:Rule val ui = createEmptyComposeRule()
-
-    private class Look(val name: String, val glass: Boolean, val light: Boolean)
-
-    private val plain = Look("plain", glass = false, light = true)
-    private val day = Look("day glass", glass = true, light = true)
-    private val night = Look("night glass", glass = true, light = false)
 
     private class Gate {
         val asked = CountDownLatch(1)
@@ -162,7 +150,6 @@ class SearchResultsHandoffTest {
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
-    private lateinit var glass: GlassRegistry
     private val gates = ConcurrentHashMap<String, Gate>()
     private var running: Request? = null
     private var mounts by mutableIntStateOf(0)
@@ -213,7 +200,7 @@ class SearchResultsHandoffTest {
     // --- The scene ------------------------------------------------------------------------------------------------
 
     /** A new Search that never showed anything before, with [text] in its field. */
-    private fun open(look: Look = plain, text: String = "", reduced: Boolean = false) {
+    private fun open(dark: Boolean = false, text: String = "", reduced: Boolean = false) {
         ui.mainClock.autoAdvance = true
         drop()
         model.home()
@@ -221,13 +208,11 @@ class SearchResultsHandoffTest {
         mounts++
         host.get().setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
-                SantiagoTheme("en", dark = !look.light) {
+                SantiagoTheme("en", dark = dark) {
                     CompositionLocalProvider(
-                        LocalLiquidGlassEnabled provides look.glass,
-                        LocalGlassLight provides look.light,
                         LocalReducedMotion provides reduced,
                     ) {
-                        GlassHost { key(mounts) { Scene() } }
+                        key(mounts) { Scene() }
                     }
                 }
             }
@@ -238,7 +223,6 @@ class SearchResultsHandoffTest {
 
     @Composable
     private fun Scene() {
-        glass = LocalGlassRegistry.current!!
         val search = model.panel as? Panel.Search
         WatchNetworkReturns { model.networkReturns++ }
         RetrySearchWhenBackOnline(model, inSight = search != null)
@@ -329,8 +313,8 @@ class SearchResultsHandoffTest {
     private fun shown(text: String) = ui.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size
 
     /** How tall the card is for the answer to [text] if nothing was in it before. */
-    private fun natural(look: Look, text: String): Float {
-        open(look, text, reduced = true)
+    private fun natural(text: String, dark: Boolean = false): Float {
+        open(dark, text, reduced = true)
         ui.runOnUiThread { running = Request() }
         answer()
         frames(400)
@@ -374,24 +358,25 @@ class SearchResultsHandoffTest {
 
     @Test
     fun theFirstResultsAreReadableInTheFrameThatTakesTheSkeletonAway() {
-        for (look in listOf(plain, day, night)) {
-            open(look)
+        for (dark in listOf(false, true)) {
+            val look = if (dark) "dark" else "light"
+            open(dark)
             type("Oer")
-            answerAndSwap(look.name)
+            answerAndSwap(look)
             val first = shot()
             val rows = ANSWERS.getValue("Oer").filter(::inside)
-            assertTrue("${look.name}: only $rows in the first frame", rows.size >= 3)
-            for (row in rows) assertReadable("${look.name}, first frame", row, first)
+            assertTrue("$look: only $rows in the first frame", rows.size >= 3)
+            for (row in rows) assertReadable("$look, first frame", row, first)
             val before = rows.associateWith { first.greys(place(it)) }
 
             frames(600)
             val settled = shot()
             for ((row, pixels) in before) {
                 val now = settled.greys(place(row))
-                assertEquals("${look.name}: $row changed its size", pixels.size, now.size)
+                assertEquals("$look: $row changed its size", pixels.size, now.size)
                 val off = pixels.indices.count { abs(pixels[it] - now[it]) > 6 }
                 assertTrue(
-                    "${look.name}: $row was not all there at once, $off of ${now.size} pixels",
+                    "$look: $row was not all there at once, $off of ${now.size} pixels",
                     off <= now.size / 50,
                 )
             }
@@ -424,45 +409,37 @@ class SearchResultsHandoffTest {
 
     @Test
     fun theCardKeepsItsHeightUntilTheAnswerAndThenTakesTheOneOfItsRows() {
-        for (look in listOf(plain, day, night)) {
-            val goal = natural(look, "Oer")
-            open(look)
+        for (dark in listOf(false, true)) {
+            val look = if (dark) "dark" else "light"
+            val goal = natural("Oer", dark)
+            open(dark)
             val home = height
             val bar = header()
-            assertTrue("${look.name}: the empty search is taller than a skeleton, was $home", home > 220f)
-            assertTrue("${look.name}: and shorter than the answer, $home and $goal", home < goal - 40f)
-            // The map goes on showing the card's glass for a few frames after the first letter took it away.
-            val old = glass.registered.singleOrNull { it.kind == GlassKind.CARD }
-            assertEquals("${look.name}: the empty search stands on glass", look.glass, old != null)
-            old?.let { ui.runOnUiThread(it::hold) }
+            assertTrue("$look: the empty search is taller than a skeleton, was $home", home > 220f)
+            assertTrue("$look: and shorter than the answer, $home and $goal", home < goal - 40f)
 
             var frames = 0
             type("Oer") {
-                if (++frames == 4) old?.let { ui.runOnUiThread(it::release) }
-                assertEquals("${look.name}: height in frame $frames", home, height, 0.5f)
-                assertEquals("${look.name}: the header in frame $frames", bar, header())
+                frames++
+                assertEquals("$look: height in frame $frames", home, height, 0.5f)
+                assertEquals("$look: the header in frame $frames", bar, header())
             }
-            assertTrue(
-                "${look.name}: typed results stand on no glass",
-                glass.registered.none { it.kind == GlassKind.CARD },
-            )
-
-            answerAndSwap(look.name)
+            answerAndSwap(look)
             var last = home
-            assertTrue("${look.name}: the first frame fell to $height", height >= home - 0.5f)
+            assertTrue("$look: the first frame fell to $height", height >= home - 0.5f)
             frames(700) {
-                assertTrue("${look.name}: the card went back from $last to $height", height >= last - 0.5f)
+                assertTrue("$look: the card went back from $last to $height", height >= last - 0.5f)
                 last = height
-                assertEquals("${look.name}: the header", bar, header())
+                assertEquals("$look: the header", bar, header())
             }
-            assertEquals("${look.name}: the height of its rows", goal, height, 0.5f)
+            assertEquals("$look: the height of its rows", goal, height, 0.5f)
         }
     }
 
     @Test
     fun aShorterAnswerOrNoneLeavesNoHeightBehind() {
-        val two = natural(plain, "Xqzzvq")
-        val none = natural(plain, NOWHERE)
+        val two = natural("Xqzzvq")
+        val none = natural(NOWHERE)
         for (reduced in listOf(false, true)) {
             val what = if (reduced) "reduced motion" else "motion"
             open(reduced = reduced)
@@ -525,7 +502,7 @@ class SearchResultsHandoffTest {
         }
         frames(500)
         val own = height
-        assertEquals("The answer's own height", natural(plain, "Oer"), own, 0.5f)
+        assertEquals("The answer's own height", natural("Oer"), own, 0.5f)
     }
 
     @Test

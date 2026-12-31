@@ -103,11 +103,11 @@ def identify_threads(threads: list[Any], slices: list[Any], pid: int) -> dict[st
         (t.utid for t in threads if (t.name or "") == "RenderThread"),
         None,
     )
-    # MapLibre GL thread: prefer thread that executes Santiago.glass, then 'RenderThread <digits>' or 'GLThread*',
+    # MapLibre GL thread: prefer the thread that executes Santiago.replay, then 'RenderThread <digits>' or 'GLThread*',
     # then non-HWUI thread with the most eglSwapBuffers slices.
     gl_utid = None
     for s in slices:
-        if s.name == "Santiago.glass":
+        if s.name == "Santiago.replay":
             gl_utid = s.utid
             break
     if gl_utid is None:
@@ -377,10 +377,6 @@ def analyze_trace(
         if "HeapTaskDaemon" in by_utid.get(utid, {}).get("name", "")
     )
 
-    # Glass slices
-    glass_slices = [s for s in app_slices if win_a <= s.ts <= win_b and s.name == "Santiago.glass"]
-    glass_durs = [s.dur / MS for s in glass_slices]
-
     # CPU per map frame
     cpu_per_map = (app_cpu_ms / len(w_map)) if w_map else None
     gl_per_map = (gl_cpu_ms / len(w_map)) if w_map else None
@@ -425,8 +421,6 @@ def analyze_trace(
         "net_tx_bytes": net.get("tx_bytes"),
         "host_gpu_rough_pct": gpu.get("gpu_pct_median"),
         "host_gpu_rough_max_pct": gpu.get("gpu_pct_max"),
-        "glass_slices": len(glass_slices),
-        "glass_ms_p50": rnd(pct(glass_durs, 50), 2),
         "gl_thread_name": by_utid.get(gl_utid, {}).get("name") if gl_utid is not None else None,
         "other_threads_ms_s": other_threads_ms_s,
         "data_loss": bad_stats,
@@ -482,8 +476,6 @@ def aggregate_runs(runs: list[dict[str, Any]]) -> dict[str, Any]:
         "net_rx_bytes",
         "net_tx_bytes",
         "host_gpu_rough_pct",
-        "glass_slices",
-        "glass_ms_p50",
         "first_map_frame_ms",
         "first_ui_frame_ms",
         "first_5s_cpu_ms",

@@ -2,7 +2,6 @@ package app.omniroute.santiago.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,12 +45,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.map.levels.LevelPickerFloor
 import app.omniroute.santiago.map.levels.LevelPickerState
-import app.omniroute.santiago.rendering.glass.GlassKind
-import app.omniroute.santiago.ui.glass.liquidGlassSurface
 
 /**
  * Station level picker at the trailing map edge, matching the iPhone's behaviour and level names in Android's own
- * `MapChrome` look (plain chrome & Liquid Glass, day & night, TalkBack, small-phone scroll).
+ * `MapChrome` look (day & night, TalkBack, small-phone scroll).
  */
 @Composable
 internal fun MapLevelPicker(
@@ -63,10 +60,8 @@ internal fun MapLevelPicker(
     availableHeight: Dp = Dp.Unspecified,
     availableWidth: Dp = Dp.Unspecified,
     enabled: Boolean = true,
-    liveBackdrop: Boolean = true,
 ) {
-    val glass = LocalLiquidGlassEnabled.current
-    val palette = rememberChromePalette(glass)
+    val palette = chromePalette()
     val translation = currentTranslationSnapshot()
     val language = translation.language
 
@@ -122,15 +117,15 @@ internal fun MapLevelPicker(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Trigger button (44dp circular MapFab, blue ring when on traveller's current floor, navy fill when by hand).
+        // Trigger button (44dp circular ChromeFab, blue ring when on traveller's current floor, navy fill when by
+        // hand).
         val triggerActive = !levels.expanded && selectedFloor != null && levels.byHand
         val triggerRing = !levels.expanded && selectedIsHere
-        MapFab(
+        ChromeFab(
             description = if (levels.expanded) closeLabel else floorsLabel,
             onClick = onToggle,
             active = triggerActive,
             enabled = enabled,
-            liveBackdrop = liveBackdrop && !levels.expanded,
             modifier =
                 Modifier.then(
                         if (triggerRing) Modifier.border(2.5.dp, palette.you, CircleShape) else Modifier,
@@ -185,7 +180,6 @@ internal fun MapLevelPicker(
                     accessibilityLabel = fromAboveLabel,
                     stateDesc = null,
                     palette = palette,
-                    glass = glass,
                     maxLabelWidth = maxLabelWidth,
                     enabled = enabled,
                     onClick = { onChoose(null) },
@@ -203,7 +197,6 @@ internal fun MapLevelPicker(
                         accessibilityLabel = a11yLabel,
                         stateDesc = if (isHere) youAreHereLabel else null,
                         palette = palette,
-                        glass = glass,
                         maxLabelWidth = maxLabelWidth,
                         enabled = enabled,
                         onClick = { onChoose(floor.id) },
@@ -227,7 +220,6 @@ internal fun MapLevelsSlot(
     availableHeight: Dp = Dp.Unspecified,
     availableWidth: Dp = Dp.Unspecified,
     enabled: Boolean = true,
-    liveBackdrop: Boolean = true,
 ) {
     val levels = levelsProvider() ?: return
     MapLevelPicker(
@@ -239,7 +231,6 @@ internal fun MapLevelsSlot(
         availableHeight = availableHeight,
         availableWidth = availableWidth,
         enabled = enabled,
-        liveBackdrop = liveBackdrop,
     )
 }
 
@@ -252,7 +243,6 @@ private fun LevelOptionRow(
     accessibilityLabel: String,
     stateDesc: String?,
     palette: ChromePalette,
-    glass: Boolean,
     maxLabelWidth: Dp,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -271,20 +261,12 @@ private fun LevelOptionRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Surface(
-            modifier =
-                Modifier.widthIn(max = maxLabelWidth)
-                    .then(
-                        if (glass) {
-                            Modifier.liquidGlassSurface(GlassKind.CARD, 16.dp, liveBackdrop = false)
-                        } else {
-                            Modifier
-                        },
-                    ),
+            modifier = Modifier.widthIn(max = maxLabelWidth),
             shape = RoundedCornerShape(16.dp),
-            color = if (glass) Color.Transparent else palette.barBg,
+            color = palette.barBg,
             contentColor = palette.barText,
-            border = if (glass) null else BorderStroke(0.5.dp, palette.hair),
-            shadowElevation = if (glass) 0.dp else 6.dp,
+            border = BorderStroke(0.5.dp, palette.hair),
+            shadowElevation = 6.dp,
         ) {
             Text(
                 text = label,
@@ -298,42 +280,18 @@ private fun LevelOptionRow(
             )
         }
 
-        val discBg =
-            when {
-                isSelected -> palette.navy
-                glass -> Color.Transparent
-                else -> palette.barBg
-            }
+        val discBg = if (isSelected) palette.navy else palette.barBg
         val discInk = if (isSelected) Color.White else palette.barText
         Surface(
             modifier =
-                Modifier.size(44.dp)
-                    .then(
-                        if (glass && !isSelected) {
-                            Modifier.liquidGlassSurface(GlassKind.PILL, 22.dp, liveBackdrop = false)
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .then(if (isHere) Modifier.border(2.5.dp, palette.you, CircleShape) else Modifier),
+                Modifier.size(44.dp).then(if (isHere) Modifier.border(2.5.dp, palette.you, CircleShape) else Modifier),
             shape = CircleShape,
             color = discBg,
             contentColor = discInk,
-            border =
-                when {
-                    isHere || isSelected || glass -> null
-                    else -> BorderStroke(0.5.dp, palette.hair)
-                },
-            shadowElevation = if (glass && !isSelected) 0.dp else 6.dp,
+            border = if (isHere || isSelected) null else BorderStroke(0.5.dp, palette.hair),
+            shadowElevation = 6.dp,
         ) {
-            Box(
-                modifier =
-                    Modifier.background(
-                        if (glass && isSelected) mapFabActiveBackground(palette, LocalGlassLight.current)
-                        else Color.Transparent,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
+            Box(contentAlignment = Alignment.Center) {
                 if (badgeTag == null) {
                     Icon(
                         imageVector = Icons.Rounded.Apartment,

@@ -253,10 +253,7 @@ private fun SavedCapsuleChip(
             modifier =
                 Modifier.heightIn(min = 36.dp)
                     .clip(shape)
-                    .then(
-                        if (bgColor != null) Modifier.background(bgColor)
-                        else Modifier.chipWash(palette, shape, pressed),
-                    )
+                    .background(bgColor ?: palette.pressed)
                     .then(if (borderStroke != null) Modifier.border(borderStroke, shape) else Modifier)
                     .padding(start = if (ghost) 10.dp else 7.dp, end = 11.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -369,7 +366,7 @@ internal fun CategoryCapsuleChip(
             modifier =
                 Modifier.heightIn(min = 36.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .chipWash(palette, RoundedCornerShape(18.dp), pressed)
+                    .background(palette.pressed)
                     .padding(start = 7.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),

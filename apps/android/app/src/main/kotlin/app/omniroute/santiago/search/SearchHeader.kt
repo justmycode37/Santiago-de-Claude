@@ -63,13 +63,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.Panel
-import app.omniroute.santiago.rendering.glass.GlassKind
-import app.omniroute.santiago.ui.LocalGlassLight
-import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
 import app.omniroute.santiago.ui.SantiagoMotion
 import app.omniroute.santiago.ui.SearchShellState
-import app.omniroute.santiago.ui.glass.LiquidGlassTokens
-import app.omniroute.santiago.ui.glass.liquidGlassSurface
 import app.omniroute.santiago.ui.searchShellHeader
 import app.omniroute.santiago.ui.tr
 
@@ -107,8 +102,6 @@ private const val HEADER_ROW_INSET_DP = 2f
 /** Where the planner's field text starts, from the edge of its bar (`TripRow`). */
 private const val PLANNER_FIELD_START_DP = 46f
 
-private const val STACKED_HEADER_BODY = 0.34f
-
 /**
  * Search's field with its actions. On its own it is a floating bar with its own surface; [plated] it stands on the
  * [shell]'s plate, which already has the planner's place and becomes this one's.
@@ -130,21 +123,13 @@ internal fun SearchHeaderBar(
     onClear: () -> Unit,
     onTripAction: () -> Unit,
     onEnter: () -> Unit,
-    liveBackdrop: Boolean = true,
-    opaqueBackdrop: Boolean = false,
     shell: SearchShellState? = null,
     plated: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val glass = LocalLiquidGlassEnabled.current
-    val glassLight = LocalGlassLight.current
-    val headerPalette =
-        remember(palette, glass, glassLight) {
-            if (glass) liquidGlassSearchPalette(palette, light = glassLight) else palette
-        }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val density = LocalDensity.current
-    val borderColor = if (focused) headerPalette.accentInk.copy(alpha = 0.45f) else headerPalette.hair
+    val borderColor = if (focused) palette.accentInk.copy(alpha = 0.45f) else palette.hair
     val borderWidth = if (focused) 1.25.dp else 0.5.dp
     val isPlanStart = !search.start && !hasDestination
     val tripDesc =
@@ -170,10 +155,9 @@ internal fun SearchHeaderBar(
     // Two arrows only where a tap swaps; the other two actions go to one end of the trip.
     val tripTurns = tripWord != null
     val tripGlyph = if (tripTurns) SearchGlyphs.PLAN_TURN else SearchGlyphs.SWAP
-    val tripTint = if (search.start) headerPalette.accentInk else headerPalette.barSecondary
+    val tripTint = if (search.start) palette.accentInk else palette.barSecondary
     val pinDesc = tr("Choose on map")
-    val actionChipBg = if (glass && !glassLight) LiquidGlassTokens.Selected else headerPalette.pressed
-    val tripWordColor = if (search.start && !glass) headerPalette.accentInk else headerPalette.barText
+    val tripWordColor = if (search.start) palette.accentInk else palette.barText
     val headerRadius = 23.dp
 
     if (shell != null) DisposableEffect(shell) { onDispose { shell.focused = false } }
@@ -213,7 +197,7 @@ internal fun SearchHeaderBar(
                         ) {
                             StrokedGlyph(
                                 path = SearchGlyphs.BACK,
-                                tint = headerPalette.barText,
+                                tint = palette.barText,
                                 modifier = Modifier.size(20.dp).graphicsLayer { if (rtl) scaleX = -1f },
                                 strokeWidth = 2.3f,
                             )
@@ -223,8 +207,8 @@ internal fun SearchHeaderBar(
                             SearchBarCompactAction(
                                 word = tr("Map"),
                                 contentDescription = pinDesc,
-                                wordColor = headerPalette.barText,
-                                chipBg = actionChipBg,
+                                wordColor = palette.barText,
+                                chipBg = palette.pressed,
                                 reducedMotion = reducedMotion,
                                 onClick = onPinTap,
                                 // Away from the text it stands before.
@@ -232,7 +216,7 @@ internal fun SearchHeaderBar(
                             ) {
                                 TripPinGlyph(
                                     start = search.start,
-                                    dark = headerPalette.dark,
+                                    dark = palette.dark,
                                     modifier = Modifier.size(14.dp, 18.dp),
                                 )
                             }
@@ -242,7 +226,7 @@ internal fun SearchHeaderBar(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 SearchDiscBadge(
-                                    spec = savedRoleBadge(search.role, headerPalette),
+                                    spec = savedRoleBadge(search.role, palette),
                                     discSize = 30.dp,
                                     glyphSize = 15.dp,
                                 )
@@ -266,10 +250,10 @@ internal fun SearchHeaderBar(
                                 TextStyle(
                                     fontSize = 17.sp,
                                     lineHeight = 22.sp,
-                                    color = headerPalette.barText,
+                                    color = palette.barText,
                                     fontWeight = FontWeight.Normal,
                                 ),
-                            cursorBrush = SolidColor(headerPalette.accentInk),
+                            cursorBrush = SolidColor(palette.accentInk),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { onEnter() }),
                             decorationBox = { innerTextField ->
@@ -288,7 +272,7 @@ internal fun SearchHeaderBar(
                                                 text = words,
                                                 fontSize = 17.sp,
                                                 lineHeight = 22.sp,
-                                                color = headerPalette.barSecondary,
+                                                color = palette.barSecondary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -317,12 +301,12 @@ internal fun SearchHeaderBar(
                                 onClick = onClear,
                             ) {
                                 Box(
-                                    modifier = Modifier.size(20.dp).clip(CircleShape).background(headerPalette.clearBg),
+                                    modifier = Modifier.size(20.dp).clip(CircleShape).background(palette.clearBg),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     StrokedGlyph(
                                         path = SearchGlyphs.CLOSE,
-                                        tint = headerPalette.barBg,
+                                        tint = palette.barBg,
                                         modifier = Modifier.size(9.dp),
                                         strokeWidth = 2.8f,
                                     )
@@ -335,13 +319,13 @@ internal fun SearchHeaderBar(
                                 word = tripWord,
                                 contentDescription = tripDesc,
                                 wordColor = tripWordColor,
-                                chipBg = actionChipBg,
+                                chipBg = palette.pressed,
                                 reducedMotion = reducedMotion,
                                 onClick = onTripAction,
                             ) {
                                 StrokedGlyph(
                                     path = tripGlyph,
-                                    tint = if (search.start) headerPalette.accentInk else headerPalette.barText,
+                                    tint = if (search.start) palette.accentInk else palette.barText,
                                     // Set towards where it points: the turn arrow's stem and corner weigh on the other
                                     // side.
                                     modifier =
@@ -369,7 +353,7 @@ internal fun SearchHeaderBar(
                         Column(Modifier.fillMaxWidth()) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 12.dp),
-                                color = headerPalette.hair,
+                                color = palette.hair,
                                 thickness = 0.5.dp,
                             )
                             Row(
@@ -380,27 +364,27 @@ internal fun SearchHeaderBar(
                                 SearchBarSecondaryAction(
                                     label = pinDesc,
                                     contentDescription = pinDesc,
-                                    palette = headerPalette,
+                                    palette = palette,
                                     reducedMotion = reducedMotion,
                                     onClick = onPinTap,
                                     modifier = Modifier.weight(1f),
-                                    chipBg = actionChipBg,
+                                    chipBg = palette.pressed,
                                 ) {
                                     TripPinGlyph(
                                         start = search.start,
-                                        dark = headerPalette.dark,
+                                        dark = palette.dark,
                                         modifier = Modifier.size(12.dp, 15.dp),
                                     )
                                 }
                                 SearchBarSecondaryAction(
                                     label = tripActionLabel,
                                     contentDescription = tripDesc,
-                                    palette = headerPalette,
+                                    palette = palette,
                                     reducedMotion = reducedMotion,
                                     labelColor = tripWordColor,
                                     onClick = onTripAction,
                                     modifier = Modifier.weight(1f),
-                                    chipBg = actionChipBg,
+                                    chipBg = palette.pressed,
                                 ) {
                                     StrokedGlyph(
                                         path = tripGlyph,
@@ -423,7 +407,7 @@ internal fun SearchHeaderBar(
                     exit = if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(200)),
                 ) {
                     SearchBarProgressLine(
-                        color = headerPalette.accentInk,
+                        color = palette.accentInk,
                         reducedMotion = reducedMotion,
                         modifier = Modifier.fillMaxWidth().height(2.5.dp),
                     )
@@ -437,29 +421,12 @@ internal fun SearchHeaderBar(
             Box(place.searchShellHeader(shell).testTag(SEARCH_HEADER_SURFACE_TAG)) { content() }
         } else {
             Surface(
-                modifier =
-                    place
-                        .then(
-                            if (glass) {
-                                Modifier.liquidGlassSurface(
-                                    // One kind for every height: another one would cost the bar its glass for a few
-                                    // frames.
-                                    kind = GlassKind.PILL,
-                                    radius = headerRadius,
-                                    liveBackdrop = liveBackdrop,
-                                    opaqueBackdrop = opaqueBackdrop,
-                                    minBody = if (stacked) STACKED_HEADER_BODY else 0f,
-                                )
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .testTag(SEARCH_HEADER_SURFACE_TAG),
+                modifier = place.testTag(SEARCH_HEADER_SURFACE_TAG),
                 shape = RoundedCornerShape(headerRadius),
-                color = if (glass) Color.Transparent else headerPalette.barBg,
-                shadowElevation = if (glass) 0.dp else if (focused) 8.dp else 6.dp,
+                color = palette.barBg,
+                shadowElevation = if (focused) 8.dp else 6.dp,
                 tonalElevation = 0.dp,
-                border = if (glass) null else BorderStroke(borderWidth, borderColor),
+                border = BorderStroke(borderWidth, borderColor),
             ) {
                 if (shell == null) content() else Box(Modifier.searchShellHeader(shell)) { content() }
             }

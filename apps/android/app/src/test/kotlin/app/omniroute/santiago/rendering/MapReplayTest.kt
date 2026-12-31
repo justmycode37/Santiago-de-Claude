@@ -7,7 +7,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Which frames MapLibre has to draw, and which are the kept picture with the signs and the glass over it. */
+/** Which frames MapLibre has to draw, and which are the kept picture with the signs over it. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class MapReplayTest {
@@ -63,7 +63,7 @@ class MapReplayTest {
             },
         )
 
-    private val glass = layer("glass")
+    private val signs = layer("signs")
     /** The main thread's queue; null: runs at once. */
     private var main: ArrayDeque<Runnable>? = null
     private val replay = MapReplay(picture, { now }) { r -> main?.add(r) ?: r.run() }
@@ -83,8 +83,7 @@ class MapReplayTest {
         val values = DoubleArray(MapLayerFrame.SIZE).also { it[4] = zoom }
         midFrame?.invoke()
         mark.call("onRender", values)
-        replay.signs?.call("onRender", values)
-        glass.call("onRender", values)
+        signs.call("onRender", values)
     }
 
     private var midFrame: (() -> Unit)? = null
@@ -99,7 +98,7 @@ class MapReplayTest {
 
     @Before
     fun connect() {
-        replay.glass = glass
+        replay.signs = signs
         replay.repaintMap = { mapAsked = true }
         replay.queue = { events += it }
         replay.running = true
@@ -107,48 +106,26 @@ class MapReplayTest {
         now += 1_000
     }
 
-    private val whole = listOf("map", "glass@16.0")
-    private val wholeKept = listOf("map", "take", "glass@16.0")
-    private val again = listOf("glass@16.0")
+    private val whole = listOf("map", "signs@16.0")
+    private val wholeKept = listOf("map", "take", "signs@16.0")
+    private val again = listOf("signs@16.0")
 
     @Test
-    fun aStillMapIsDrawnOnceAndThenOnlyTheGlassOnIt() {
-        replay.glassChanged()
+    fun aStillMapIsDrawnOnceAndThenOnlyTheSignsOnIt() {
+        replay.signsChanged()
         assertEquals(wholeKept, draw())
         repeat(5) {
             now += 33
-            replay.glassChanged()
+            replay.signsChanged()
             assertEquals(again, draw())
         }
     }
 
     @Test
-    fun vehiclesOnAStillMapAreDrawnOverTheCopyAndUnderTheGlass() {
-        val told = ArrayList<Int>()
-        var signsPicture = 1
-        replay.signs = layer("signs")
-        replay.signsPicture = { signsPicture }
-        replay.ground = GlassGround { told += it }
-        replay.signsChanged()
-        assertEquals(listOf("map", "take", "signs@16.0", "glass@16.0"), draw())
-        repeat(3) {
-            now += 33
-            signsPicture++
-            replay.signsChanged()
-            assertEquals(listOf("signs@16.0", "glass@16.0"), draw())
-        }
-        // What the glass blurs has changed each time, and does not when only the glass itself does.
-        assertEquals(3, told.toSet().size)
-        replay.glassChanged()
-        draw()
-        assertEquals(told[2], told[3])
-    }
-
-    @Test
     fun manyRequestsBeforeAFrameDrawOneFrame() {
-        replay.glassChanged()
+        replay.signsChanged()
         draw()
-        repeat(4) { replay.glassChanged() }
+        repeat(4) { replay.signsChanged() }
         assertEquals(again, draw())
         assertEquals(emptyList<String>(), draw())
     }
@@ -162,26 +139,26 @@ class MapReplayTest {
 
     @Test
     fun everyFrameOfTheMapBringsANewPicture() {
-        replay.glassChanged()
+        replay.signsChanged()
         draw()
         now += 33
-        assertEquals(listOf("map", "take", "glass@15.5"), ownFrame(15.5))
+        assertEquals(listOf("map", "take", "signs@15.5"), ownFrame(15.5))
         now += 33
-        replay.glassChanged()
-        assertEquals(listOf("glass@15.5"), draw())
+        replay.signsChanged()
+        assertEquals(listOf("signs@15.5"), draw())
     }
 
     @Test
-    fun glassOnAMapThatDrawsByItselfNeverAsksItForAFrame() {
-        // MapLibre goes on drawing for a while when it is asked for a frame soon after placing labels: glass that
-        // did so for each of its steps would keep it drawing for good.
-        replay.glassChanged()
+    fun signsOnAMapThatDrawsByItselfNeverAskItForAFrame() {
+        // MapLibre goes on drawing for a while when it is asked for a frame soon after placing labels: vehicles that
+        // did so for each of their steps would keep it drawing for good.
+        replay.signsChanged()
         draw()
         repeat(20) {
             now += 16
             ownFrame()
             now += 16
-            replay.glassChanged()
+            replay.signsChanged()
             assertEquals(false, mapAsked)
             assertEquals(again, draw())
         }
@@ -190,43 +167,43 @@ class MapReplayTest {
     @Test
     fun aMapNothingChangesOnIsNotCopied() {
         assertEquals(whole, ownFrame())
-        replay.glassChanged()
+        replay.signsChanged()
         draw()
         now += MapReplay.WANTED_MS + 1
         assertEquals(whole, ownFrame())
-        replay.glassChanged()
+        replay.signsChanged()
         assertEquals(wholeKept, draw())
     }
 
     @Test
     fun aFrameOfTheMapShowsWhatWasAskedForBeforeIt() {
-        replay.glassChanged()
+        replay.signsChanged()
         draw()
-        replay.glassChanged()
+        replay.signsChanged()
         ownFrame()
         assertEquals(emptyList<String>(), draw())
-        replay.glassChanged()
+        replay.signsChanged()
         assertEquals(again, draw())
     }
 
     @Test
     fun aMovingCameraDrawsWholeFrames() {
-        replay.glassChanged()
+        replay.signsChanged()
         draw()
         replay.moving = true
-        replay.glassChanged()
+        replay.signsChanged()
         assertEquals(whole, draw())
         replay.moving = false
         now += 1_000
-        replay.glassChanged()
+        replay.signsChanged()
         assertEquals(wholeKept, draw())
     }
 
     @Test
     fun aRequestTheCameraOvertakesStillGetsItsFrame() {
-        replay.glassChanged()
+        replay.signsChanged()
         draw()
-        replay.glassChanged()
+        replay.signsChanged()
         replay.moving = true
         assertEquals(whole, draw())
     }
@@ -237,25 +214,25 @@ class MapReplayTest {
             midFrame = null
             replay.forget()
         }
-        replay.glassChanged()
+        replay.signsChanged()
         draw()
-        replay.glassChanged()
+        replay.signsChanged()
         assertEquals(wholeKept, draw())
     }
 
     @Test
     fun replaysThatFollowEachOtherLetTheMapDrawInBetween() {
-        replay.glassChanged()
+        replay.signsChanged()
         draw()
-        // Glass changes while its last picture is being shown: the next one is not waiting in the render thread's
+        // Signs change while their last picture is being shown: the next one is not waiting in the render thread's
         // queue, which MapLibre empties before it draws, but comes back over the main thread.
         val tasks = ArrayDeque<Runnable>().also { main = it }
-        replay.glass =
+        replay.signs =
             MapLayerBridge(
                     object : MapLayerRenderer {
                         override fun contextCreated() {}
 
-                        override fun render(frame: MapLayerFrame) = replay.glassChanged()
+                        override fun render(frame: MapLayerFrame) = replay.signsChanged()
 
                         override fun contextLost() {}
 
@@ -265,7 +242,7 @@ class MapReplayTest {
                 .also { it.call("onRender", DoubleArray(MapLayerFrame.SIZE)) }
         while (events.isNotEmpty()) events.removeFirst().run()
         tasks.clear()
-        replay.glassChanged()
+        replay.signsChanged()
         assertEquals(1, events.size)
         events.removeFirst().run()
         assertEquals(0, events.size)
@@ -275,79 +252,40 @@ class MapReplayTest {
     }
 
     @Test
-    fun theGlassHearsWhichPictureIsUnderIt() {
-        val told = ArrayList<Int>()
-        replay.ground = GlassGround { told += it }
-        fun step() {
-            replay.glassChanged()
-            draw()
-        }
-        step()
-        assertEquals("the map's own frames say nothing", emptyList<Int>(), told)
-        step()
-        step()
-        ownFrame()
-        step()
-        assertEquals(listOf(1, 1, 2), told)
-    }
-
-    @Test
-    fun theGlassHearsOfAFrameThatNeverReachedTheScreen() {
-        var missed = 0
-        replay.ground =
-            object : GlassGround {
-                override fun tell(copy: Int) {}
-
-                override fun missed() {
-                    missed++
-                }
-            }
-        replay.glassChanged()
-        draw()
-        replay.glassChanged()
-        draw()
-        assertEquals(0, missed)
-        picture.shows = false
-        replay.glassChanged()
-        draw()
-        assertEquals(1, missed)
-    }
-
-    @Test
     fun aPausedMapDrawsNothing() {
-        replay.glassChanged()
+        replay.signsChanged()
         draw()
-        replay.glassChanged()
+        replay.signsChanged()
         replay.running = false
         assertEquals(emptyList<String>(), draw())
         replay.forget()
         replay.running = true
         now += 1_000
-        replay.glassChanged()
+        replay.signsChanged()
         assertEquals(wholeKept, draw())
     }
 
     @Test
     fun aLostSurfaceFallsBackToAWholeFrame() {
-        replay.glassChanged()
+        replay.signsChanged()
         draw()
         picture.begins = false
-        replay.glassChanged()
+        replay.signsChanged()
         assertEquals(wholeKept, draw())
         picture.begins = true
         picture.shows = false
-        replay.glassChanged()
+        replay.signsChanged()
         assertEquals(again + wholeKept, draw())
     }
 
     @Test
     fun aDeviceThatCannotKeepThePictureDrawsWholeFrames() {
         picture.takes = false
-        replay.glassChanged()
+        replay.signsChanged()
         assertEquals(wholeKept, draw())
         repeat(3) {
             now += 1_000
-            replay.glassChanged()
+            replay.signsChanged()
             assertEquals(whole, draw())
         }
     }
@@ -355,10 +293,10 @@ class MapReplayTest {
     @Test
     fun aLayerTheMapHasNotDrawnYetIsLeftOut() {
         val fresh = layer("fresh")
-        replay.glassChanged()
+        replay.signsChanged()
         draw()
-        replay.glass = fresh
-        replay.glassChanged()
+        replay.signs = fresh
+        replay.signsChanged()
         assertEquals(emptyList<String>(), draw())
     }
 }

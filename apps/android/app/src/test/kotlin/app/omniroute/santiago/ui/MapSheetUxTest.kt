@@ -55,9 +55,6 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Settings
-import app.omniroute.santiago.ui.glass.GlassHost
-import app.omniroute.santiago.ui.glass.GlassRegistry
-import app.omniroute.santiago.ui.glass.LocalGlassRegistry
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -83,7 +80,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class MapSheetGlassAndUxTest {
+class MapSheetUxTest {
     @get:org.junit.Rule val preferenceRules = SharedRules.use()
 
     @get:Rule val ui = createEmptyComposeRule()
@@ -295,133 +292,6 @@ class MapSheetGlassAndUxTest {
     }
 
     @Test
-    fun optInLiquidGlassPreservesLightAndDarkInkReadabilityBottomFillerAndZeroGlRegions() {
-        val rootHeight = 800f
-        val bottomReserve = 96f
-        val available = rootHeight - bottomReserve
-        val stops = SheetPositions(available = available, peek = 116f, middle = 0.5f, inset = 12f)
-
-        for (dark in listOf(true, false)) {
-            val themeName = if (dark) "dark" else "light"
-            var backdrop by mutableStateOf(Color.White)
-            var fraction by mutableFloatStateOf(0.5f)
-            var primaryInk = Color.Unspecified
-            var secondaryInk = Color.Unspecified
-            var innerSheetBg = Color.Unspecified
-            var innerSurfaceLuminance = -1f
-            var observedRegistry: GlassRegistry? = null
-
-            host.get().setContent {
-                GlassHost {
-                    observedRegistry = LocalGlassRegistry.current
-                    SantiagoTheme("en", dark) {
-                        CompositionLocalProvider(
-                            LocalLiquidGlassEnabled provides true,
-                            LocalReducedMotion provides true,
-                        ) {
-                            Box(Modifier.size(412.dp, rootHeight.dp).background(backdrop).testTag("glass-root")) {
-                                MapSheet(
-                                    target =
-                                        SheetTarget(
-                                            panel = Panel.FollowRide,
-                                            fraction = fraction,
-                                            stops = stops,
-                                            side = 0.dp,
-                                            bottom = bottomReserve.dp,
-                                        ),
-                                    onAdjust = { fraction = it },
-                                ) { _, modifier ->
-                                    primaryInk = santiagoColors.barText
-                                    secondaryInk = santiagoColors.barSecondary
-                                    innerSheetBg = santiagoColors.sheetBg
-                                    innerSurfaceLuminance = MaterialTheme.colorScheme.surface.luminance()
-                                    // Mirrors CommunitySheet's `.background(santiagoColors.sheetBg)` contract
-                                    Box(modifier.background(santiagoColors.sheetBg).testTag("glass-content"))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            ui.waitForIdle()
-
-            // Broad map sheets must NEVER register a giant/fullscreen region in the GL glass registry
-            assertTrue("$themeName: MapSheet must not register a GL region", observedRegistry!!.registered.isEmpty())
-            assertEquals("$themeName: inner sheetBg must be transparent", Color.Transparent, innerSheetBg)
-            if (dark) {
-                assertTrue("dark inner surface must keep dark luminance", innerSurfaceLuminance < 0.4f)
-            } else {
-                assertTrue("light inner surface must keep light luminance", innerSurfaceLuminance > 0.5f)
-            }
-
-            // Sample frosted interior over pure White AND pure Black map backdrops (worst-case contrast test)
-            val whiteBackdropBitmap = ui.onNodeWithTag("glass-root").captureToImage().asAndroidBitmap()
-            val sampleX = whiteBackdropBitmap.width / 2
-            val bodyY = (available - 180f).toInt()
-            val pixelOverWhite = whiteBackdropBitmap.getPixel(sampleX, bodyY)
-            // Bottom-left and bottom-right safe-area corners must stay square & covered (no rounded bottom leak)
-            val bottomCornerOverWhite = whiteBackdropBitmap.getPixel(3, (rootHeight - 3f).toInt())
-
-            ui.runOnIdle { backdrop = Color.Black }
-            ui.waitForIdle()
-            val blackBackdropBitmap = ui.onNodeWithTag("glass-root").captureToImage().asAndroidBitmap()
-            val pixelOverBlack = blackBackdropBitmap.getPixel(sampleX, bodyY)
-            val bottomCornerOverBlack = blackBackdropBitmap.getPixel(3, (rootHeight - 3f).toInt())
-
-            // Frosted surface must genuinely transmit subtle backdrop tone (not 100% opaque solid paint)
-            assertTrue(
-                "$themeName: frosted sheet should subtly reflect backdrop luminance change",
-                abs(AndroidColor.red(pixelOverWhite) - AndroidColor.red(pixelOverBlack)) >= 4,
-            )
-            // Docked bottom corners must also carry the frosted sheet fill, not raw Black/White backdrop
-            assertTrue(
-                "$themeName: bottom safe-area corner must be covered by frosted sheet, not raw backdrop",
-                if (dark) AndroidColor.red(bottomCornerOverWhite) < 90
-                else AndroidColor.red(bottomCornerOverBlack) > 190,
-            )
-
-            // Verify WCAG readability for existing primary & secondary ink across both worst-case backdrops
-            for ((bgLabel, pixel) in listOf("white-map" to pixelOverWhite, "black-map" to pixelOverBlack)) {
-                val primaryContrast = wcagContrast(primaryInk.toArgb(), pixel)
-                val secondaryContrast = wcagContrast(secondaryInk.toArgb(), pixel)
-                assertTrue(
-                    "$themeName over $bgLabel primary contrast ($primaryContrast) must exceed 7.0:1",
-                    primaryContrast >= 7.0,
-                )
-                assertTrue(
-                    "$themeName over $bgLabel secondary contrast ($secondaryContrast) must exceed 4.2:1",
-                    secondaryContrast >= 4.2,
-                )
-            }
-
-            // Active drag with glass enabled keeps bottom safe-area anchored and contrast intact
-            val handle = ui.onNodeWithContentDescription("Collapse")
-            handle.performTouchInput {
-                down(center)
-                moveBy(Offset(0f, -90f))
-            }
-            ui.waitForIdle()
-            val dragBitmap = ui.onNodeWithTag("glass-root").captureToImage().asAndroidBitmap()
-            val dragBodyPixel = dragBitmap.getPixel(sampleX, bodyY)
-            assertTrue(
-                "$themeName dragging primary contrast must stay >= 7.0:1",
-                wcagContrast(primaryInk.toArgb(), dragBodyPixel) >= 7.0,
-            )
-            assertTrue(
-                "$themeName dragging bottom corner must stay covered",
-                if (dark) {
-                    val p = dragBitmap.getPixel(3, (rootHeight - 3f).toInt())
-                    AndroidColor.red(p) in 20..90
-                } else {
-                    AndroidColor.red(dragBitmap.getPixel(3, (rootHeight - 3f).toInt())) > 190
-                },
-            )
-            handle.performTouchInput { up() }
-            ui.waitForIdle()
-        }
-    }
-
-    @Test
     @Config(sdk = [35], qualifiers = "w840dp-h760dp-mdpi")
     fun wideSideSheetSafeBottomInsetAndImmediatePinDragClearOnDismiss() {
         val rootHeight = 760f
@@ -437,7 +307,6 @@ class MapSheetGlassAndUxTest {
         host.get().setContent {
             SantiagoTheme("en", true) {
                 CompositionLocalProvider(
-                    LocalLiquidGlassEnabled provides true,
                     LocalReducedMotion provides false,
                 ) {
                     Box(Modifier.size(840.dp, rootHeight.dp)) {
@@ -768,7 +637,7 @@ class MapSheetGlassAndUxTest {
     }
 
     @Test
-    fun glassActivityReadsAtDrawWithoutRecomposingSheetAndCacheSkipsDragRebuilds() {
+    fun holdingTheHandleDoesNotRecomposeTheSheet() {
         val stops = SheetPositions(available = 720f, peek = 116f, middle = 0.5f, inset = 12f)
         var fraction by mutableFloatStateOf(0.5f)
         var bodyCompositions = 0
@@ -776,7 +645,6 @@ class MapSheetGlassAndUxTest {
         host.get().setContent {
             SantiagoTheme("en", true) {
                 CompositionLocalProvider(
-                    LocalLiquidGlassEnabled provides true,
                     LocalReducedMotion provides false,
                 ) {
                     Box(Modifier.size(412.dp, 800.dp)) {
@@ -792,7 +660,7 @@ class MapSheetGlassAndUxTest {
                             onAdjust = { fraction = it },
                         ) { _, modifier ->
                             SideEffect { bodyCompositions++ }
-                            Box(modifier.testTag("glass-recomp-body"))
+                            Box(modifier.testTag("recomp-body"))
                         }
                     }
                 }
@@ -828,266 +696,9 @@ class MapSheetGlassAndUxTest {
                 Snapshot.sendApplyNotifications()
                 ui.mainClock.advanceTimeBy(16L)
             }
-            assertEquals("glassActivity animation must not recompose sheet content", baseline, bodyCompositions)
+            assertEquals("The handle's animation must not recompose sheet content", baseline, bodyCompositions)
         } finally {
             ui.mainClock.autoAdvance = true
-        }
-
-        // Portrait height drag changes at constant width must reuse cached glass paths & brushes
-        val cache = SheetGlassCache()
-        val dark = sheetGlassPaletteFor(isDark = true)
-        cache.ensure(
-            dark,
-            wide = false,
-            isRtl = false,
-            dockBottom = true,
-            topCornerPx = 84f,
-            density = 3f,
-            w = 1080f,
-            h = 350f,
-        )
-        assertEquals(1, cache.rebuildCount)
-        for (h in 360..2000 step 40) {
-            cache.ensure(
-                dark,
-                wide = false,
-                isRtl = false,
-                dockBottom = true,
-                topCornerPx = 84f,
-                density = 3f,
-                w = 1080f,
-                h = h.toFloat(),
-            )
-        }
-        assertEquals("Portrait drag height changes must not rebuild glass cache", 1, cache.rebuildCount)
-        cache.ensure(
-            dark,
-            wide = false,
-            isRtl = false,
-            dockBottom = true,
-            topCornerPx = 84f,
-            density = 3f,
-            w = 1200f,
-            h = 800f,
-        )
-        assertEquals(2, cache.rebuildCount)
-        val light = sheetGlassPaletteFor(isDark = false)
-        cache.ensure(
-            light,
-            wide = false,
-            isRtl = false,
-            dockBottom = true,
-            topCornerPx = 84f,
-            density = 3f,
-            w = 1200f,
-            h = 800f,
-        )
-        assertEquals(3, cache.rebuildCount)
-    }
-
-    @Test
-    fun togglingLiquidGlassAndHighContrastRetainsSheetInputAndScrollState() {
-        val activity = host.get()
-        activity.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE).edit().clear().commit()
-        val settings =
-            Settings(NativeStorage(activity)).apply {
-                load()
-                setLiquidGlass(false)
-            }
-        val stops = SheetPositions(available = 720f, peek = 116f, middle = 0.5f, inset = 12f)
-        var policy by mutableStateOf(LiquidGlassPolicy(highContrastActive = false))
-        var fraction by mutableFloatStateOf(0.5f)
-        var scrollTarget by mutableStateOf<Int?>(null)
-        var observedQuery = ""
-        var observedListState: LazyListState? = null
-        var observedGlass = false
-
-        activity.setContent {
-            SantiagoTheme("en", true) {
-                ProvideLiquidGlassPreference(settings = settings, policyOverride = policy) {
-                    CompositionLocalProvider(LocalReducedMotion provides true) {
-                        Box(Modifier.size(412.dp, 800.dp)) {
-                            MapSheet(
-                                target =
-                                    SheetTarget(
-                                        panel = Panel.Details,
-                                        fraction = fraction,
-                                        stops = stops,
-                                        side = 0.dp,
-                                        bottom = 80.dp,
-                                    ),
-                                onAdjust = { fraction = it },
-                            ) { _, modifier ->
-                                var query by remember { mutableStateOf("") }
-                                val listState = rememberLazyListState()
-                                val glassOn = LocalLiquidGlassEnabled.current
-                                observedListState = listState
-                                LaunchedEffect(scrollTarget) {
-                                    scrollTarget?.let { listState.scrollToItem(it) }
-                                }
-                                SideEffect {
-                                    observedQuery = query
-                                    observedGlass = glassOn
-                                }
-                                Column(modifier) {
-                                    BasicTextField(
-                                        value = query,
-                                        onValueChange = { query = it },
-                                        modifier = Modifier.fillMaxWidth().height(40.dp).testTag("retain-input"),
-                                    )
-                                    LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                        items(40) { index ->
-                                            Box(Modifier.fillMaxWidth().height(40.dp)) {
-                                                Text("Row $index")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        ui.waitForIdle()
-
-        val initialListState = observedListState!!
-        ui.onNodeWithTag("retain-input").performTextInput("Zürich HB")
-        ui.runOnIdle { scrollTarget = 12 }
-        ui.waitForIdle()
-
-        val expectedTop = 720f - stops.height(0.5f)
-        fun assertRetained(expectedGlass: Boolean) {
-            val top = ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
-            assertEquals(expectedGlass, observedGlass)
-            assertEquals("Zürich HB", observedQuery)
-            assertSame("LazyListState instance must survive glass/contrast toggle", initialListState, observedListState)
-            assertEquals(12, observedListState!!.firstVisibleItemIndex)
-            assertEquals(expectedTop, top, 1f)
-        }
-
-        assertRetained(expectedGlass = false)
-
-        // Turn Liquid Glass ON
-        ui.runOnIdle { settings.setLiquidGlass(true) }
-        ui.waitForIdle()
-        assertRetained(expectedGlass = true)
-
-        // Activate High Contrast (suppresses glass back to OFF)
-        ui.runOnIdle { policy = LiquidGlassPolicy(highContrastActive = true) }
-        ui.waitForIdle()
-        assertRetained(expectedGlass = false)
-
-        // Clear High Contrast (restores glass ON)
-        ui.runOnIdle { policy = LiquidGlassPolicy(highContrastActive = false) }
-        ui.waitForIdle()
-        assertRetained(expectedGlass = true)
-    }
-
-    @Test
-    fun glassHeaderBandBlocksHighContrastBackdropBleedWhileSettledAndDragging() {
-        val rootHeight = 800f
-        val bottomReserve = 96f
-        val available = rootHeight - bottomReserve
-        val stops = SheetPositions(available = available, peek = 116f, middle = 0.5f, inset = 12f)
-        val whiteSampleX = 120
-        val blackSampleX = 292
-
-        for (dark in listOf(true, false)) {
-            val themeName = if (dark) "dark" else "light"
-            var fraction by mutableFloatStateOf(0.97f)
-
-            host.get().setContent {
-                SantiagoTheme("en", dark) {
-                    CompositionLocalProvider(
-                        LocalLiquidGlassEnabled provides true,
-                        LocalReducedMotion provides false,
-                    ) {
-                        Box(Modifier.size(412.dp, rootHeight.dp).testTag("header-bleed-root")) {
-                            // High-contrast split backdrop simulating PlannerBar controls & bright map labels.
-                            Row(Modifier.fillMaxSize()) {
-                                Box(Modifier.weight(1f).fillMaxHeight().background(Color.White))
-                                Box(Modifier.weight(1f).fillMaxHeight().background(Color.Black))
-                            }
-                            MapSheet(
-                                target =
-                                    SheetTarget(
-                                        panel = Panel.Results,
-                                        fraction = fraction,
-                                        stops = stops,
-                                        side = 0.dp,
-                                        bottom = bottomReserve.dp,
-                                    ),
-                                onAdjust = { fraction = it },
-                            ) { _, modifier ->
-                                Box(modifier.background(santiagoColors.sheetBg).testTag("header-bleed-body"))
-                            }
-                        }
-                    }
-                }
-            }
-            ui.waitForIdle()
-
-            fun assertHeaderOpaqueAndBodyTight(label: String) {
-                val rootTop = ui.onNodeWithTag("header-bleed-root").fetchSemanticsNode().boundsInRoot.top
-                val surfaceTop =
-                    (ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top -
-                            rootTop)
-                        .toInt()
-                val bitmap = ui.onNodeWithTag("header-bleed-root").captureToImage().asAndroidBitmap()
-                for (offsetDp in listOf(16, 56, 100)) {
-                    val y = surfaceTop + offsetDp
-                    val overWhite = bitmap.getPixel(whiteSampleX, y)
-                    val overBlack = bitmap.getPixel(blackSampleX, y)
-                    val maxDelta =
-                        maxOf(
-                            abs(AndroidColor.red(overWhite) - AndroidColor.red(overBlack)),
-                            abs(AndroidColor.green(overWhite) - AndroidColor.green(overBlack)),
-                            abs(AndroidColor.blue(overWhite) - AndroidColor.blue(overBlack)),
-                        )
-                    assertTrue(
-                        "$themeName $label y+$offsetDp leaked backdrop across header (maxDelta=$maxDelta)",
-                        maxDelta <= 1,
-                    )
-                }
-                if (dark) {
-                    val topSheenRed = AndroidColor.red(bitmap.getPixel(whiteSampleX, surfaceTop + 6))
-                    val midHeaderRed = AndroidColor.red(bitmap.getPixel(whiteSampleX, surfaceTop + 60))
-                    assertTrue(
-                        "$themeName $label top glass sheen must remain visible over header (top=$topSheenRed mid=$midHeaderRed)",
-                        topSheenRed > midHeaderRed + 4,
-                    )
-                }
-                val bodyY = surfaceTop + 180
-                val bodyDelta =
-                    abs(
-                        AndroidColor.red(bitmap.getPixel(whiteSampleX, bodyY)) -
-                            AndroidColor.red(bitmap.getPixel(blackSampleX, bodyY)),
-                    )
-                assertTrue(
-                    "$themeName $label lower frosted body should stay subtly translucent without harsh bleed (delta=$bodyDelta)",
-                    bodyDelta in 4..10,
-                )
-            }
-
-            // 1) Settled at full (nearly expanded): top ~100dp handle & title area blocks backdrop bleed
-            assertHeaderOpaqueAndBodyTight("settled-full")
-
-            // 2) Dragging upward from mid over the high-contrast top region with active glass lift
-            ui.runOnIdle { fraction = 0.5f }
-            ui.waitForIdle()
-            val handle = ui.onNodeWithContentDescription("Collapse")
-            handle.performTouchInput {
-                down(center)
-                moveBy(Offset(0f, -240f), delayMillis = 160L)
-            }
-            ui.waitForIdle()
-            val draggedTop =
-                ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
-            assertTrue("$themeName expected sheet dragged near top, got top=$draggedTop", draggedTop < 200f)
-            assertHeaderOpaqueAndBodyTight("active-drag")
-            handle.performTouchInput { up() }
-            ui.waitForIdle()
         }
     }
 
@@ -1127,21 +738,5 @@ class MapSheetGlassAndUxTest {
         ui.onNodeWithContentDescription("Expand").performClick()
         ui.waitForIdle()
         assertEquals(0.97f, fraction, 0.001f)
-    }
-
-    private fun srgbChannelToLinear(channel8: Int): Double {
-        val c = (channel8 and 0xFF) / 255.0
-        return if (c <= 0.04045) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
-    }
-
-    private fun relativeLuminance(argb: Int): Double =
-        0.2126 * srgbChannelToLinear(AndroidColor.red(argb)) +
-            0.7152 * srgbChannelToLinear(AndroidColor.green(argb)) +
-            0.0722 * srgbChannelToLinear(AndroidColor.blue(argb))
-
-    private fun wcagContrast(fgArgb: Int, bgArgb: Int): Double {
-        val l1 = relativeLuminance(fgArgb)
-        val l2 = relativeLuminance(bgArgb)
-        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
     }
 }

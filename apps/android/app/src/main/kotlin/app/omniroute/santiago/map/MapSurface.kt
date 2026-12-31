@@ -4,7 +4,6 @@ import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Canvas
 import android.graphics.PointF
 import android.graphics.RectF
 import android.net.ConnectivityManager
@@ -21,7 +20,6 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import app.omniroute.santiago.kante.coord
-import app.omniroute.santiago.map.glass.GlassLayer
 import app.omniroute.santiago.map.levels.LevelLayer
 import app.omniroute.santiago.rendering.MapReplay
 import kante.v1.BBox
@@ -202,16 +200,12 @@ internal class MapSurface(
                 .padding(now.covered)
                 .build()
         controller.moveCamera(CameraUpdateFactory.newCameraPosition(next))
-        // The camera has changed and no frame drew it yet: the glass times frames against this.
-        glass.inputMoved()
-        glass.cameraMoved()
     }
 
     /** The camera begins to move, whoever moves it, or it has come to rest: once each, not for every frame between. */
     private fun cameraMoves(moving: Boolean) {
         replay.moving = moving
         frameRate?.busy()
-        glass.cameraMotion(moving)
         if (moving) {
             mapIdle = false
             tunnels?.cancel()
@@ -239,15 +233,8 @@ internal class MapSurface(
             opens = { transit.opens(it, frame) },
             open = { transit.open(it, frame) },
         )
-    // Liquid glass, the map's last layer. Inert (no renderer, no layer) until a frame brings a glass link.
-    private val glass = GlassLayer().apply { onLiveRegionsChanged = { if (!released) invalidate() } }
-    // Signs and glass change over a map that stands still without MapLibre drawing it again.
-    private val replay =
-        MapReplay().also {
-            it.signs = pictures.signs
-            it.signsPicture = pictures::count
-            glass.replay = it
-        }
+    // Signs change over a map that stands still without MapLibre drawing it again.
+    private val replay = MapReplay().also { it.signs = pictures.signs }
     private val stations =
         if (allowMeshes) {
             StationLayer(context, scope, ::onStations)
@@ -403,7 +390,6 @@ internal class MapSurface(
             next.addObserver(this)
         }
         if (released) return
-        glass.bind(data.glass)
         if (!data.foreground) {
             // Opaque full-screen panels cover the map. Keep its style,
             // camera and icon atlas, but stop drawing vehicles and requesting new tiles.
@@ -448,12 +434,6 @@ internal class MapSurface(
         markers.map = controller
         replay.repaintMap = controller::triggerRepaint
         replay.queue = mapView::queueEvent
-        glass.repaint = {
-            frameRate?.busy()
-            replay.glassChanged()
-        }
-        // MapLibre's GL thread runs queued events after the swap of the frame that queued them (13.8.0 GLThread).
-        glass.renderQueue = mapView::queueEvent
         city?.map = controller
         stations?.map = controller
         seen?.let { mirror(controller, it) }
@@ -516,7 +496,6 @@ internal class MapSurface(
                     style = null
                     shown = null
                     levels.styleLoaded(null)
-                    glass.styleLoaded(null)
                     replay.forget()
                     tunnels?.clear()
                     installing = true
@@ -543,8 +522,6 @@ internal class MapSurface(
                         replay.layer()?.let(loaded::addLayer)
                         // Names, stops, pins and vehicles stand over everything that is built on the ground.
                         pictures.installSigns(loaded)
-                        // After every other layer, so the glass refracts the overlays and custom layers too.
-                        glass.styleLoaded(loaded)
                         updateOverlays()
                         if (recovery.loaded()) readiness.overlay(true)
                         idle()
@@ -1052,11 +1029,6 @@ internal class MapSurface(
     private fun touched(ev: MotionEvent): Boolean {
         if (!released) {
             frameRate?.busy()
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> glass.touch(true)
-                MotionEvent.ACTION_UP,
-                MotionEvent.ACTION_CANCEL -> glass.touch(false)
-            }
             if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_CANCEL)
                 tapMiss.clear()
             if (transit.touch(frame, ev, tapSlop, ::startGesture, ::unproject)) return true
@@ -1106,20 +1078,6 @@ internal class MapSurface(
             }
     }
 
-    // Overlay Views (the Canvas marker fallback) sit over the GL surface and the glass in it: keep them out of
-    // live glass, as the frosted fallback would hide them too.
-    override fun drawChild(canvas: Canvas, child: android.view.View, drawingTime: Long): Boolean {
-        val clip = if (child === mapView) null else glass.overlayClip()
-        if (clip == null) return super.drawChild(canvas, child, drawingTime)
-        val save = canvas.save()
-        try {
-            canvas.clipOutPath(clip)
-            return super.drawChild(canvas, child, drawingTime)
-        } finally {
-            canvas.restoreToCount(save)
-        }
-    }
-
     override fun onStart(owner: LifecycleOwner) = startMap()
 
     override fun onResume(owner: LifecycleOwner) = resumeMap()
@@ -1149,7 +1107,6 @@ internal class MapSurface(
         city?.resume()
         replay.running = true
         markers.running = true
-        glass.resume()
         updateVehicleCamera()
     }
 
@@ -1179,7 +1136,6 @@ internal class MapSurface(
             city?.trim()
             markers.trimMeshes()
             replay.trim()
-            glass.trimMemory()
             tunnels?.clear()
             engine.trim()
             mapView.onLowMemory()
@@ -1202,7 +1158,6 @@ internal class MapSurface(
         // before
         // it pauses; afterwards it would keep the memory until the map is back.
         replay.trim()
-        glass.pause()
         city?.pause()
         engine.running(false)
         mapView.onPause()
@@ -1234,7 +1189,6 @@ internal class MapSurface(
         context.applicationContext.unregisterComponentCallbacks(this)
         scope.cancel()
         stopMap()
-        glass.release()
         replay.repaintMap = null
         replay.queue = null
         markers.map = null

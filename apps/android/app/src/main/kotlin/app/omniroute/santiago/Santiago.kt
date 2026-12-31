@@ -15,13 +15,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
@@ -64,6 +61,7 @@ import app.omniroute.santiago.explore.ExploreScreen
 import app.omniroute.santiago.fares.FaresScreen
 import app.omniroute.santiago.hiking.HikingSheet
 import app.omniroute.santiago.intro.Introduction
+import app.omniroute.santiago.journeys.LocalFewerStairs
 import app.omniroute.santiago.journeys.VIA_ROLE
 import app.omniroute.santiago.journeys.rememberBoardingFormationSource
 import app.omniroute.santiago.journeys.rememberFormedRides
@@ -107,7 +105,6 @@ internal val PageEase = CubicBezierEasing(.32f, .72f, 0f, 1f)
 private val BarSpace = 78.dp
 internal const val RELOCATED_ATTRIBUTION_TAG = "relocated-map-attribution"
 internal const val BOTTOM_ATTRIBUTION_TAG = "bottom-map-attribution"
-internal const val BAR_BOTTOM_SCRIM_TAG = "bar-bottom-scrim"
 
 internal enum class MapAttributionPlacement {
     /** Built-in bottom-start attribution inside [SantiagoMap], clear of sheets and popovers. */
@@ -167,14 +164,6 @@ internal fun mapAttributionHeightDp(hiking: Boolean, fontScale: Float): Dp {
     val textLinesDp = if (hiking) 28f else 14f
     return (textLinesDp * safeScale + 12f).dp
 }
-
-/**
- * Whether the map's buttons, whose column ends at [bottom], stand clear of the appearance editor over a window of
- * [width] x [height]. Never beside a side sheet; over a bottom sheet only well above the 0.66 of the height it can
- * take.
- */
-internal fun mapButtonsClearOfEditor(width: Dp, height: Dp, bottom: Dp): Boolean =
-    appearanceSheetSide(width, height, 0.dp) == 0.dp && bottom + 16.dp <= height * (1f - .66f)
 
 /**
  * True when the centered 304dp Map layers popover horizontally overlaps the start-edge map credit badge. On wide
@@ -277,9 +266,6 @@ private class MapControls {
     var menu by mutableStateOf(false)
     var preview by mutableStateOf<Boolean?>(null)
     val settingsPeek = SettingsPeekState()
-
-    /** The sheet over the map in root pixels, on its way out too. It moves every frame: read it while drawing only. */
-    var sheetBounds by mutableStateOf<Rect?>(null)
     private var topicsPanel: Panel? = null
 
     /** [at] is the panel in front right now, which can be ahead of the one on screen. */
@@ -433,7 +419,7 @@ internal fun Santiago(
             hasBar = prefs.alternativeSettings && model.pinTarget == null && !model.explorer.active,
         )
     }
-    ProvideLiquidGlassPreference(settings) {
+    CompositionLocalProvider(LocalFewerStairs provides settings.prefs.fewerStairs) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             val full = Modifier.fillMaxSize().safeDrawingPadding()
             when {
@@ -623,12 +609,6 @@ private fun MapAndPages(
                 // Guidance without a ride only leaves, once, and has to do that as the panel in front.
                 !(beneath == Panel.FollowRide && follow == null) &&
                 (if (alternative) settingsMoving else !reduced && pages.currentState == null)
-        // Tuning the glass takes Settings away for a while, without leaving it.
-        var tuning by rememberSaveable { mutableStateOf(false) }
-        LaunchedEffect(page) { if (page != Panel.Settings) tuning = false }
-        val editor = rememberAppearanceOverlay(tuning && page == Panel.Settings && !paused, reduced)
-        val previewing = editor.present && page == Panel.Settings && !paused
-        val inSight = crossing || previewing
         val focus = LocalFocusManager.current
         // The layers' scrim takes every touch on what the bar stands on, so the keyboard has to pass it by too. The
         // scrim does that for TalkBack itself: nothing it covers completely is offered there.
@@ -637,13 +617,8 @@ private fun MapAndPages(
         // bar stays, so the key that opened the layers closes them again.
         val focusUnder = remember { BooleanArray(2) }
         LaunchedEffect(layersUp) { if (layersUp && (focusUnder[0] || focusUnder[1])) focus.clearFocus() }
-        if (inSight && !mounted) SideEffect { mounted = true }
-        val hosted = mounted || !covered || inSight
-        // The bar's glass outlasts it on the map, so its picture stays there until that is gone, unless a page covers
-        // both. Said here, before the workspace shows it: this composition takes the bar away.
-        val barExit = rememberGlassExit()
-        barExit.follow(showBar, handOver = hosted && !paused && !editor.present && (!covered || searchOpen))
-        val keyboardLeaving = rememberKeyboardLeaving(searching = searchOpen)
+        if (crossing && !mounted) SideEffect { mounted = true }
+        val hosted = mounted || !covered || crossing
         if (hosted) {
             Box(
                 (if (covered) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
@@ -654,10 +629,9 @@ private fun MapAndPages(
                 // restarting its GL surface reallocates buffers just as category
                 // results slide in. Keep the map, but suspend live requests and
                 // hide the underlying controls and accessibility tree as usual.
-                val under = crossing && !previewing
                 MapWorkspace(
                     model,
-                    if (!covered) panel else beneath.takeIf { under },
+                    if (!covered) panel else beneath.takeIf { crossing },
                     follow,
                     dark,
                     mapState,
@@ -666,16 +640,14 @@ private fun MapAndPages(
                     windowHeight = this@BoxWithConstraints.maxHeight,
                     covered = covered || paused,
                     transparentCover = !paused && covered && searchOpen,
-                    keepSurface = !paused && covered && (searchOpen || inSight || showBar && panel == Panel.Settings),
+                    keepSurface = !paused && covered && (searchOpen || crossing || showBar && panel == Panel.Settings),
                     shell = shell,
                     searchOpen = searchOpen,
-                    inSight = inSight,
-                    previewing = previewing,
-                    level = if (under) belowSettings else model.stack.lastIndex,
-                    barExit = barExit.takeUnless { showBar },
+                    inSight = crossing,
+                    level = if (crossing) belowSettings else model.stack.lastIndex,
                 )
             }
-            if (inSight) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
+            if (crossing) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
             // Newer than any handler of the sheet or menu below, so Back means the page on top.
             if (crossing) BackHandler { model.back() }
         }
@@ -695,21 +667,8 @@ private fun MapAndPages(
         } else if (shell.visible) {
             SearchGhost(shell, if (underPage) Modifier.pointerInput(Unit) {} else Modifier)
         }
-        val sheetShown by remember(controls) { derivedStateOf { controls.sheetBounds != null } }
-        if (showBar && sheetShown && LocalLiquidGlassEnabled.current) {
-            // On the sheet and under the pages: Settings slides over it like over everything else.
-            BarBottomScrim(
-                color = if (dark) Color(0xFF202226) else Color(0xFFF5F7FA),
-                fadeAboveBar = 14.dp,
-                modifier = Modifier.align(Alignment.BottomCenter).onSheetOnly { controls.sheetBounds },
-                peakAlpha = 0.90f,
-            )
-        }
         val pagesModifier =
-            Modifier.fillMaxSize()
-                .concealedBy(editor)
-                .onFocusChanged { focusUnder[1] = it.hasFocus }
-                .keyboardOutOfReach(editor.open || layersUp)
+            Modifier.fillMaxSize().onFocusChanged { focusUnder[1] = it.hasFocus }.keyboardOutOfReach(layersUp)
         pages.AnimatedContent(
             modifier = pagesModifier,
             contentKey = {
@@ -774,28 +733,7 @@ private fun MapAndPages(
                 Surface(surfaceModifier, color = MaterialTheme.colorScheme.background) {
                     when (current) {
                         Panel.Addons -> AddonsScreen(model, full)
-                        Panel.Settings ->
-                            Box(Modifier.fillMaxSize()) {
-                                SettingsScreen(
-                                    model,
-                                    full,
-                                    onAppearance = {
-                                        if (model.panel == Panel.Settings) {
-                                            // A name being edited keeps its text, but not the keyboard over the editor.
-                                            focus.clearFocus()
-                                            tuning = true
-                                        }
-                                    },
-                                )
-                                if (alternative && LocalLiquidGlassEnabled.current) {
-                                    BarBottomScrim(
-                                        color = santiagoColors.settingsBg,
-                                        fadeAboveBar = 24.dp,
-                                        modifier = Modifier.align(Alignment.BottomCenter),
-                                        peakAlpha = 0.96f,
-                                    )
-                                }
-                            }
+                        Panel.Settings -> SettingsScreen(model, full)
                         Panel.Saved -> SavedScreen(model, full)
                         Panel.Now -> if (current == target) NowScreen(model, full)
                         is Panel.Explore -> ExploreScreen(model, current.state, full, model::exploreDirections)
@@ -824,14 +762,12 @@ private fun MapAndPages(
                 else 0.dp
             // Settings commits or closes as the finger lifts. The bar follows from there instead of jumping.
             val shownSide = rememberBarSide(side, maxWidth, touch, reduced)
-            // Only the plain bar still asks for this; its glass follows the sheet's and the page's edges itself.
             // Short-circuit before reading peek.slide when no sheet is open so dragging Settings on the home map
             // never recomposes MapAndPages at 50%.
             val overSheet by
                 remember(peek, panel, covered, side) {
                     derivedStateOf { panel != null && !covered && side == 0.dp && peek.slide < 0.5f }
                 }
-            val sheetBehindBar = remember(controls) { { controls.sheetBounds } }
             if (controls.topics) {
                 val layersName = tr("Map layers")
                 Box(
@@ -894,47 +830,31 @@ private fun MapAndPages(
                 }
             }
             val barDensity = LocalDensity.current
-            GlassExitScope(barExit) {
-                MapBottomBar(
-                    model = model,
-                    modifier =
-                        Modifier.align(Alignment.BottomCenter)
-                            .concealedBy(editor)
-                            .keyboardOutOfReach(editor.open)
-                            .glassSafePadding(keyboardLeaving)
-                            .barSideInset(shownSide)
-                            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 8.dp)
-                            .onSizeChanged { size ->
-                                val measured = with(barDensity) { size.height.toDp() } + 10.dp
-                                if (controls.topicsBarHeightFromNav != measured) {
-                                    controls.topicsBarHeightFromNav = measured
-                                }
+            MapBottomBar(
+                model = model,
+                modifier =
+                    Modifier.align(Alignment.BottomCenter)
+                        .safeDrawingPadding()
+                        .barSideInset(shownSide)
+                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 8.dp)
+                        .onSizeChanged { size ->
+                            val measured = with(barDensity) { size.height.toDp() } + 10.dp
+                            if (controls.topicsBarHeightFromNav != measured) {
+                                controls.topicsBarHeightFromNav = measured
                             }
-                            .glassExitPicture(barExit),
-                    // The map draws its glass whatever the bar's opacity is. A bar that fades has to give it up first,
-                    // which cannot be seen while Settings is still behind all of it.
-                    overSheet = overSheet || editor.present && LocalLiquidGlassEnabled.current,
-                    topicsExpanded = controls.topics,
-                    onTopicsExpandedChange = { open ->
-                        controls.showTopics(open, at = if (model.pinTarget == null) model.panel else null)
-                    },
-                    onTopicsOverlayVisibleChange = { controls.topicsVisible = it },
-                    satelliteLoading = model.satellite && !model.mapReady,
-                    onPreviewMapView = { controls.preview = it },
-                    peekState = peek,
-                    peekScope = peekScope,
-                    sheetBounds = if (editor.present) null else sheetBehindBar,
-                )
-            }
+                        },
+                overSheet = overSheet,
+                topicsExpanded = controls.topics,
+                onTopicsExpandedChange = { open ->
+                    controls.showTopics(open, at = if (model.pinTarget == null) model.panel else null)
+                },
+                onTopicsOverlayVisibleChange = { controls.topicsVisible = it },
+                satelliteLoading = model.satellite && !model.mapReady,
+                onPreviewMapView = { controls.preview = it },
+                peekState = peek,
+                peekScope = peekScope,
+            )
         }
-        AppearanceEditorHost(
-            editor,
-            model.settings,
-            onClose = {
-                model.settings.previewGlassAppearance(null)
-                tuning = false
-            },
-        )
     }
 }
 
@@ -1074,9 +994,8 @@ private fun Modifier.animatedTopPadding(top: () -> Dp): Modifier =
 
 /**
  * The map with its controls and sheet. While [covered] it asks for nothing new and shows the bare map, unless it is
- * [inSight]: then everything on it is drawn as before. [previewing]: only for the look of the controls. [level] is
- * where [panel] is in the stack, which is not the top while Settings slides over it. [barExit]: what is left of the
- * bottom bar, null while it is there.
+ * [inSight]: then everything on it is drawn as before. [level] is where [panel] is in the stack, which is not the top
+ * while Settings slides over it.
  */
 @Composable
 private fun MapWorkspace(
@@ -1094,9 +1013,7 @@ private fun MapWorkspace(
     shell: SearchShellState,
     searchOpen: Boolean,
     inSight: Boolean,
-    previewing: Boolean,
     level: Int,
-    barExit: GlassExit?,
 ) {
     val hidden = covered && !inSight
     val sheetFraction =
@@ -1468,15 +1385,6 @@ private fun MapWorkspace(
                     stations3d = prefs.stations3dMap && addons["station-3d"] == true,
                 )
             }
-        // Right on the map whose glass they stand on: Search, sheets and every fresh control come over them.
-        val controlsExit = rememberGlassExit()
-        if (hidden) {
-            controlsExit.follow(false, handOver = transparentCover && !model.terrainOpen) {
-                controlsInk(shell.progress)
-            }
-            GlassExitGhost(controlsExit, shell)
-        }
-        if (barExit != null) GlassExitGhost(barExit, shell)
         // Search hides the map controls but leaves the map visible through its
         // transparent page. Keep the clock and gesture handle clear of labels.
         MapSystemBars()
@@ -1496,10 +1404,9 @@ private fun MapWorkspace(
             // does not recompose MapWorkspace or trigger a 280ms controls animation on cold start.
             if (abs(measured.value - barHeight.value) >= 0.5f) barHeight = measured
         }
-        // The planner and Search share one plate. It is composed here, whether the map is covered or not, so that
-        // its glass is the same surface all the way into Search and back.
+        // The planner and Search share one plate. It is composed here, whether the map is covered or not, so
+        // that it is the same surface all the way into Search and back.
         val plannerShown = !hidden && topBarVisible && !exploring && guidance == null && join == null
-        val editorSide = if (previewing) appearanceSheetSide(windowWidth, windowHeight, safeHorizontalInsets) else 0.dp
         val look = remember {
             PlannerLook(pane, Snapshot.withoutReadObservation { rightState.value }, planOpen, showingJourney)
         }
@@ -1515,14 +1422,13 @@ private fun MapWorkspace(
             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                 SearchShell(
                     shell = shell,
-                    live = (!hidden || transparentCover) && !model.terrainOpen,
                     dragging = { pinDrag.isDragging },
                     modifier =
                         Modifier.align(if (compact) Alignment.TopStart else Alignment.TopCenter)
                             .padding(start = look.pane)
                             .padding(start = 12.dp, top = 12.dp)
                             .animatedEndPadding {
-                                if (hidden) look.end else maxOf(rightState.value, editorSide).also { look.end = it }
+                                if (hidden) look.end else rightState.value.also { look.end = it }
                             }
                             .widthIn(max = floatingWidth)
                             .fillMaxWidth(),
@@ -1582,7 +1488,7 @@ private fun MapWorkspace(
                     onLegClick = { model.focusLeg(it) },
                     modifier = bar,
                 )
-            if (home && !exploring && follow != null && !previewing) {
+            if (home && !exploring && follow != null) {
                 FilledTonalButton(
                     onClick = { model.openGuidance() },
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = dockHeight + 32.dp),
@@ -1663,49 +1569,25 @@ private fun MapWorkspace(
             // Search's results stood where these are. They come back once the results have made room.
             // MapButtons goes by the panel in front: under Settings it would add Locate to a ride that has none.
             val ridden = covered && guidance != null
-            // In the appearance preview they do nothing, so they give way wherever the editor would cut into them.
-            val underEditor =
-                previewing &&
-                    !mapButtonsClearOfEditor(
-                        windowWidth,
-                        windowHeight,
-                        bottom = status + controlsPlacement.top + if (alternative) 98.dp else 152.dp,
-                    )
-            // Back before their picture was gone, they take its place at once and go on from its opacity.
-            val buttonsShown =
-                !ridden &&
-                    !underEditor &&
-                    (!shell.coversControls || controlsExit.visible) &&
-                    controlsHeight >= 44.dp &&
-                    (!sports || room >= 2)
-            controlsExit.follow(buttonsShown)
-            val buttonsWhole by
-                remember(shell, controlsExit) {
-                    derivedStateOf { mayHaveGlass(maxOf(controlsInk(shell.progress), controlsExit.ink)) }
-                }
+            val buttonsShown = !ridden && !shell.coversControls && controlsHeight >= 44.dp && (!sports || room >= 2)
             if (buttonsShown)
-                GlassExitScope(controlsExit) {
-                    MapButtons(
-                        model,
-                        Modifier.align(Alignment.TopEnd)
-                            .padding(end = 12.dp)
-                            .animatedTopPadding { controlsTopState.value }
-                            .underSearch(shell)
-                            .graphicsLayer {
-                                compositingStrategy = CompositingStrategy.ModulateAlpha
-                                alpha = maxOf(controlsInk(shell.progress), controlsExit.ink)
-                            }
-                            .glassExitPicture(controlsExit),
-                        menuExpanded = controls.menu,
-                        onMenuExpandedChange = { controls.menu = it },
-                        availableHeight = controlsHeight,
-                        liveBackdrop = !LocalLiquidGlassEnabled.current || buttonsWhole,
-                        levelsProvider = { mapState.levels },
-                        onToggleLevels = { mapState.toggleLevelsExpanded() },
-                        onChooseLevel = { mapState.chooseLevel(it) },
-                        onCloseLevels = { mapState.closeLevelsExpanded() },
-                    )
-                }
+                MapButtons(
+                    model,
+                    Modifier.align(Alignment.TopEnd)
+                        .padding(end = 12.dp)
+                        .animatedTopPadding { controlsTopState.value }
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                            alpha = controlsInk(shell.progress)
+                        },
+                    menuExpanded = controls.menu,
+                    onMenuExpandedChange = { controls.menu = it },
+                    availableHeight = controlsHeight,
+                    levelsProvider = { mapState.levels },
+                    onToggleLevels = { mapState.toggleLevelsExpanded() },
+                    onChooseLevel = { mapState.chooseLevel(it) },
+                    onCloseLevels = { mapState.closeLevelsExpanded() },
+                )
             val activeSatellite = controls.preview ?: model.satellite
             val nextAttributionOverlay =
                 when {
@@ -1862,16 +1744,15 @@ private fun MapWorkspace(
                     target,
                     onAdjust = { if (panel == model.panel) model.sheetFraction = it },
                     pinDrag = pinDrag,
-                    onSurfaceBounds = { controls.sheetBounds = it },
                 ) { current, modifier ->
                     SheetBody(model, current, follow, modifier, mapState.hills.map)
                 }
             }
         }
-        if (home && !exploring && overlays && !controls.menu && !controls.topics && !previewing) {
+        if (home && !exploring && overlays && !controls.menu && !controls.topics) {
             PinPreview(model, mapState.popup, top = top, bottom = barInset + 18.dp)
         }
-        if (!exploring && !sports && !enteringPin && !controls.menu && !controls.topics && !previewing) {
+        if (!exploring && !sports && !enteringPin && !controls.menu && !controls.topics) {
             key(panel) {
                 MapPressMenu(
                     model,
@@ -1923,44 +1804,6 @@ private fun MapWorkspace(
             }
         }
     }
-}
-
-/**
- * Soft theme-matched vertical fade behind the opt-in Liquid Glass bottom bar over Settings and opaque portrait sheets
- * so scrolling rows feather out smoothly instead of looking abruptly severed around the floating capsule.
- * Non-interactive and hidden from accessibility.
- */
-@Composable
-private fun BarBottomScrim(
-    color: Color,
-    fadeAboveBar: Dp,
-    modifier: Modifier = Modifier,
-    peakAlpha: Float = 0.96f,
-) {
-    val navBottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
-    val barZone = MAP_BAR_HEIGHT + MAP_BAR_BOTTOM_MARGIN + navBottom
-    val totalHeight = barZone + fadeAboveBar
-    val totalDp = totalHeight.value.coerceAtLeast(1f)
-    val fadeStop = (fadeAboveBar.value / totalDp).coerceIn(0.05f, 0.5f)
-    val midBarStop = ((fadeAboveBar.value + MAP_BAR_HEIGHT.value * 0.45f) / totalDp).coerceIn(fadeStop + 0.05f, 0.92f)
-    val brush =
-        remember(color, fadeStop, midBarStop, peakAlpha) {
-            Brush.verticalGradient(
-                0f to color.copy(alpha = 0f),
-                fadeStop to color.copy(alpha = peakAlpha * 0.42f),
-                midBarStop to color.copy(alpha = peakAlpha * 0.92f),
-                1f to color.copy(alpha = peakAlpha),
-            )
-        }
-    Box(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .height(totalHeight)
-                .background(brush)
-                .testTag(BAR_BOTTOM_SCRIM_TAG)
-                .clearAndSetSemantics { hideFromAccessibility() },
-    )
 }
 
 private fun Planner.fitArea(box: BBox) {

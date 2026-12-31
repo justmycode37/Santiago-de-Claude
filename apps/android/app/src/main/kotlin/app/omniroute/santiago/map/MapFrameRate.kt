@@ -23,7 +23,7 @@ import android.view.View
  * at that rate. And steps that do not fall on the display's frames would be shown up to 33 ms late.
  *
  * It stands only while steps really come that fast. A standing hint would keep the display from slowing down further
- * once nothing moves. A finger, the camera and glass that changes take it back at once ([busy]).
+ * once nothing moves. A finger and the camera take it back at once ([busy]).
  *
  * Main thread only.
  */
@@ -87,7 +87,7 @@ internal class MapFrameRate(
         /** Steps no farther apart than this are motion; slower ones need no rate. */
         const val STEADY_MS = 100L
         const val STEADY_STEPS = 15
-        /** The display keeps its own rate this long after a finger, the camera or the glass. */
+        /** The display keeps its own rate this long after a finger or the camera. */
         const val CALM_MS = 1_000L
         const val WATCH_MS = 1_000L
 

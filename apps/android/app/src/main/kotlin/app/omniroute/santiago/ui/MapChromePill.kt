@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,7 +62,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -140,11 +138,8 @@ import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.journeys.shownMinutes
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.EngineClock
-import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.tracking.FollowState
-import app.omniroute.santiago.ui.glass.liquidGlassSurface
 import java.time.Instant
-import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -404,7 +399,6 @@ private fun TripRow(
     onFieldClick: () -> Unit,
     onClear: (() -> Unit)?,
     fieldPress: MutableInteractionSource? = null,
-    fieldModifier: Modifier = Modifier,
 ) {
     val displayText = value ?: placeholder
     val textColor =
@@ -430,7 +424,6 @@ private fun TripRow(
             modifier =
                 Modifier.weight(1f)
                     .heightIn(min = 46.dp)
-                    .then(fieldModifier)
                     .clickable(
                         interactionSource = fieldPress,
                         // On the shared plate the whole bar answers the finger instead of a rectangle in it.
@@ -456,26 +449,6 @@ private fun TripRow(
     }
 }
 
-/** Collapsed 46dp search capsule shares the cheap pill/bar lane; expanded trip card uses the card lane. */
-internal fun plannerBarGlassKind(planOpen: Boolean): GlassKind = if (planOpen) GlassKind.CARD else GlassKind.PILL
-
-/**
- * Planner surface claims live GL only when not dragging a pin, its opacity has fully returned to 1f, and
- * expand/collapse geometry animations have settled, so GL never snaps in behind a fading, resizing, or kind-switching
- * surface.
- */
-internal fun plannerBarLiveBackdrop(
-    isDraggingPin: Boolean,
-    cardAlpha: Float,
-    geometrySettled: Boolean = true,
-): Boolean = !isDraggingPin && cardAlpha >= 0.999f && geometrySettled
-
-/** Journey progress pill claims live GL only once its entry slide has settled at rest. */
-internal fun journeyPillLiveBackdrop(
-    settled: Boolean,
-    enterOffset: Float,
-): Boolean = settled && abs(enterOffset) <= 0.001f
-
 /**
  * Top search / trip-ends pill matching web `.trip` (index.html lines 690-809, 2394-2423).
  *
@@ -498,8 +471,7 @@ internal fun PlannerBar(
     shell: SearchShellState? = null,
     journeyMode: Boolean = model.panel == Panel.Results || model.panel == Panel.Details,
 ) {
-    val glass = LocalLiquidGlassEnabled.current
-    val palette = rememberChromePalette(glass)
+    val palette = chromePalette()
     val reducedMotion = rememberReducedMotion()
     val density = LocalDensity.current.density
     val start = model.onboard?.let { model.onLine.ifEmpty { tr("On board") } } ?: model.origin?.displayName()
@@ -554,8 +526,6 @@ internal fun PlannerBar(
                 }
         } else null
     if (shell != null) SideEffect { shell.plannerTall = planOpen }
-    // Only the fields: a pin keeps its finger to itself.
-    val fieldTouch = if (shell != null) Modifier.searchShellTouch(shell) else Modifier
 
     val isDraggingPin = pinDrag?.isDragging == true
 
@@ -625,7 +595,6 @@ internal fun PlannerBar(
                                             }
                                         } else null,
                                     fieldPress = shell?.fieldPress,
-                                    fieldModifier = fieldTouch,
                                 )
                                 Box(
                                     modifier =
@@ -659,7 +628,6 @@ internal fun PlannerBar(
                                 }
                             } else null,
                         fieldPress = shell?.fieldPress,
-                        fieldModifier = fieldTouch,
                     )
                 }
 
@@ -902,12 +870,7 @@ internal fun PlannerBar(
     } else {
         PlannerCard(
             modifier = placed,
-            planOpen = planOpen,
             isDraggingPin = isDraggingPin,
-            geometrySettled = {
-                (startRowVisibleState == null || startRowVisibleState.isIdle) &&
-                    (chipsVisibleState == null || chipsVisibleState.isIdle)
-            },
             content = content,
         )
     }
@@ -917,13 +880,10 @@ internal fun PlannerBar(
 @Composable
 private fun PlannerCard(
     modifier: Modifier,
-    planOpen: Boolean,
     isDraggingPin: Boolean,
-    geometrySettled: () -> Boolean,
     content: @Composable () -> Unit,
 ) {
-    val glass = LocalLiquidGlassEnabled.current
-    val palette = rememberChromePalette(glass)
+    val palette = chromePalette()
     val reducedMotion = rememberReducedMotion()
     val barBg by
         animateColorAsState(
@@ -937,35 +897,11 @@ private fun PlannerCard(
             animationSpec = tween(if (reducedMotion) 0 else 150),
             label = "tripCardDragAlpha",
         )
-    val latestSettled by rememberUpdatedState(geometrySettled)
-    val plannerLiveBackdrop by
-        remember(isDraggingPin, cardAlphaState) {
-            derivedStateOf {
-                plannerBarLiveBackdrop(
-                    isDraggingPin = isDraggingPin,
-                    cardAlpha = if (isDraggingPin) PIN_DRAG_CARD_ALPHA else cardAlphaState.value,
-                    geometrySettled = latestSettled(),
-                )
-            }
-        }
     Surface(
-        modifier =
-            modifier
-                .graphicsLayer { alpha = cardAlphaState.value }
-                .then(
-                    if (glass) {
-                        // Collapsed 46dp capsule uses the lightweight pill lane; expanded card uses the card lane.
-                        // Stay on frosted fallback during pin drag, fade-back, or animated expand/collapse geometry.
-                        Modifier.liquidGlassSurface(
-                            plannerBarGlassKind(planOpen),
-                            23.dp,
-                            liveBackdrop = plannerLiveBackdrop,
-                        )
-                    } else Modifier,
-                ),
+        modifier = modifier.graphicsLayer { alpha = cardAlphaState.value },
         shape = RoundedCornerShape(23.dp),
-        color = if (glass) Color.Transparent else barBg,
-        shadowElevation = if (glass) 0.dp else 6.dp,
+        color = barBg,
+        shadowElevation = 6.dp,
         content = content,
     )
 }
@@ -1250,8 +1186,8 @@ internal fun rememberStartedClockMs(
 }
 
 /**
- * Under-way progress pill matching web `.j-pill.glass` (index.html lines 869-885, 960-990, 2424-2429). Parent
- * (`Santiago.kt`) can render this at the top of the screen while `Panel.FollowRide` is active.
+ * Under-way progress pill matching web `.j-pill` (index.html lines 869-885, 960-990, 2424-2429). Parent (`Santiago.kt`)
+ * can render this at the top of the screen while `Panel.FollowRide` is active.
  *
  * Accessibility: the bar is a progress element (range + "N percent complete") with a "show the current leg" action and
  * one custom action per ride; the times announce their labels, an "edit" click label and the delay. Nothing is
@@ -1267,8 +1203,7 @@ internal fun JourneyProgressPill(
     onLegClick: (legIndex: Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val glass = LocalLiquidGlassEnabled.current
-    val palette = rememberChromePalette(glass)
+    val palette = chromePalette()
     val reducedMotion = rememberReducedMotion()
     val density = LocalDensity.current.density
     val fontScale = LocalDensity.current.fontScale
@@ -1285,16 +1220,10 @@ internal fun JourneyProgressPill(
     val lateMinutes = pillLateMinutes(journey.shownArr, liveArrSec)
     val isLate = lateMinutes > 0
 
-    // The map draws glass under the pill from the frame its entry has really ended, however long that took.
     val enter = remember { Animatable(if (reducedMotion) 0f else -1.3f) }
     LaunchedEffect(reducedMotion) {
         if (reducedMotion) enter.snapTo(0f) else enter.animateTo(0f, tween(320, easing = ChromeSpringEasing))
     }
-    val pillLiveBackdrop by
-        remember(enter) {
-            derivedStateOf { journeyPillLiveBackdrop(settled = !enter.isRunning, enterOffset = enter.value) }
-        }
-
     val depText = swissTime(depSec)
     val arrText = swissTime(liveArrSec)
     val editLabel = tr("Change the start or the destination")
@@ -1347,18 +1276,11 @@ internal fun JourneyProgressPill(
         }
 
     Surface(
-        modifier =
-            modifier
-                .height(54.dp)
-                .graphicsLayer { translationY = enter.value * size.height }
-                .then(
-                    if (glass) Modifier.liquidGlassSurface(GlassKind.PILL, 27.dp, liveBackdrop = pillLiveBackdrop)
-                    else Modifier,
-                ),
+        modifier = modifier.height(54.dp).graphicsLayer { translationY = enter.value * size.height },
         shape = RoundedCornerShape(27.dp),
-        color = if (glass) Color.Transparent else palette.glass,
-        border = if (glass) null else BorderStroke(0.5.dp, palette.hair),
-        shadowElevation = if (glass) 0.dp else 8.dp,
+        color = palette.pillBg,
+        border = BorderStroke(0.5.dp, palette.hair),
+        shadowElevation = 8.dp,
     ) {
         Row(
             modifier = Modifier.fillMaxSize().padding(horizontal = 5.dp),

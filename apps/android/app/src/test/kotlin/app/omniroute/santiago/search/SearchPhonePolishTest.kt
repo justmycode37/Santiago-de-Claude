@@ -38,7 +38,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -51,15 +50,8 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
-import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.storage.SavedPlace
-import app.omniroute.santiago.ui.LocalGlassLight
-import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
 import app.omniroute.santiago.ui.LocalReducedMotion
-import app.omniroute.santiago.ui.glass.GlassHost
-import app.omniroute.santiago.ui.glass.GlassRegistry
-import app.omniroute.santiago.ui.glass.LiquidGlassTokens
-import app.omniroute.santiago.ui.glass.LocalGlassRegistry
 import kante.v1.Place
 import kante.v1.PlaceKind
 import kotlin.math.abs
@@ -70,7 +62,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -97,27 +88,21 @@ class SearchPhonePolishTest {
         layoutDirection: LayoutDirection = LayoutDirection.Ltr,
         fontScale: Float = 1f,
         dark: Boolean = false,
-        glass: Boolean = false,
-        withGlassHost: Boolean = false,
         content: @Composable () -> Unit,
     ) {
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         host.get().setContent {
             val baseDensity = LocalDensity.current
-            val inner: @Composable () -> Unit = {
-                CompositionLocalProvider(
-                    LocalInspectionMode provides true,
-                    LocalLayoutDirection provides layoutDirection,
-                    LocalDensity provides Density(baseDensity.density, fontScale = fontScale),
-                    LocalReducedMotion provides true,
-                    LocalLiquidGlassEnabled provides glass,
-                ) {
-                    MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
-                        Column(Modifier.fillMaxWidth()) { content() }
-                    }
+            CompositionLocalProvider(
+                LocalInspectionMode provides true,
+                LocalLayoutDirection provides layoutDirection,
+                LocalDensity provides Density(baseDensity.density, fontScale = fontScale),
+                LocalReducedMotion provides true,
+            ) {
+                MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+                    Column(Modifier.fillMaxWidth()) { content() }
                 }
             }
-            if (withGlassHost) GlassHost(inner) else inner()
         }
         ui.waitForIdle()
     }
@@ -205,7 +190,6 @@ class SearchPhonePolishTest {
             CompositionLocalProvider(
                 LocalInspectionMode provides true,
                 LocalReducedMotion provides true,
-                LocalLiquidGlassEnabled provides false,
             ) {
                 MaterialTheme(colorScheme = darkColorScheme()) {
                     Box(Modifier.fillMaxSize()) {
@@ -424,87 +408,7 @@ class SearchPhonePolishTest {
     }
 
     @Test
-    fun liquidGlassHeaderKeepsOneGlassAndItsHeightWhileResultsOnlyGetGlassAsASmallRestingCard() {
-        // Pure live-GL gating contract.
-        assertFalse(
-            searchHeaderLiveBackdrop(
-                glassEnabled = false,
-                activeSearchPanel = true,
-                terrainOpen = false,
-                settled = true,
-            ),
-        )
-        assertFalse(
-            searchHeaderLiveBackdrop(
-                glassEnabled = true,
-                activeSearchPanel = false,
-                terrainOpen = false,
-                settled = true,
-            ),
-        )
-        assertFalse(
-            searchHeaderLiveBackdrop(glassEnabled = true, activeSearchPanel = true, terrainOpen = true, settled = true),
-        )
-        assertFalse(
-            searchHeaderLiveBackdrop(
-                glassEnabled = true,
-                activeSearchPanel = true,
-                terrainOpen = false,
-                settled = false,
-            ),
-        )
-        assertTrue(
-            searchHeaderLiveBackdrop(
-                glassEnabled = true,
-                activeSearchPanel = true,
-                terrainOpen = false,
-                settled = true,
-            ),
-        )
-        assertTrue(searchPaneLiveBackdrop(headerLive = true, resting = true, compact = true))
-        assertFalse(searchPaneLiveBackdrop(headerLive = false, resting = true, compact = true))
-        assertFalse(
-            "Results that change with every key stay frosted",
-            searchPaneLiveBackdrop(headerLive = true, resting = false, compact = true),
-        )
-        assertFalse(
-            "A tall pane must not blur most of the screen",
-            searchPaneLiveBackdrop(headerLive = true, resting = true, compact = false),
-        )
-        assertTrue(searchPaneCompact(before = false, paneArea = 44f, windowArea = 100f))
-        assertFalse(searchPaneCompact(before = false, paneArea = 48f, windowArea = 100f))
-        assertTrue(
-            "A pane near the limit keeps what it has",
-            searchPaneCompact(before = true, paneArea = 48f, windowArea = 100f),
-        )
-        assertFalse(searchPaneCompact(before = true, paneArea = 55f, windowArea = 100f))
-        assertFalse(searchPaneCompact(before = true, paneArea = 0f, windowArea = 0f))
-
-        // Consistent ink contrast over worst-case dark glass (#555555) and Pill/Card fallbacks on white.
-        val glassPalette = liquidGlassSearchPalette(lightPalette)
-        assertTrue(glassPalette.dark)
-        val worstGlass = Color(0xFF555555)
-        assertTrue(contrastRatio(glassPalette.barText, worstGlass) >= 7.0)
-        assertTrue(contrastRatio(composite(glassPalette.barSecondary, 1f, worstGlass), worstGlass) >= 4.75)
-        assertTrue(contrastRatio(glassPalette.accentInk, worstGlass) >= 4.5)
-        val pillSpec = LiquidGlassTokens.specFor(GlassKind.PILL)
-        val pillTop =
-            composite(
-                pillSpec.tintColor,
-                pillSpec.tintTopAlpha,
-                composite(pillSpec.baseColor, pillSpec.fallbackAlpha, Color.White),
-            )
-        assertTrue(contrastRatio(glassPalette.barText, pillTop) >= 9.0)
-        val cardSpec = LiquidGlassTokens.specFor(GlassKind.CARD)
-        val cardTop =
-            composite(
-                cardSpec.tintColor,
-                cardSpec.tintTopAlpha,
-                composite(cardSpec.baseColor, cardSpec.fallbackAlpha, Color.White),
-            )
-        assertTrue(contrastRatio(glassPalette.barText, cardTop) >= 9.0)
-
-        // Live GlassRegistry test with real SearchScreen.
+    fun headerKeepsItsHeightAndFocusWhileTyping() {
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = host.get()
         activity.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE).edit().clear().commit()
@@ -512,46 +416,28 @@ class SearchPhonePolishTest {
         model.library.savePlace(place("st:8507000", "Bern"), "fav", "Bern")
         model.search(start = false)
         val search = model.panel as Panel.Search
-        var glassEnabled by mutableStateOf(true)
-        var capturedRegistry: GlassRegistry? = null
 
         activity.setContent {
-            GlassHost {
-                capturedRegistry = LocalGlassRegistry.current
-                CompositionLocalProvider(
-                    LocalInspectionMode provides true,
-                    LocalReducedMotion provides true,
-                    LocalLiquidGlassEnabled provides glassEnabled,
-                ) {
-                    MaterialTheme(colorScheme = darkColorScheme()) {
-                        Box(Modifier.fillMaxSize()) {
-                            SearchScreen(model = model, search = search, modifier = Modifier.fillMaxSize())
-                        }
+            CompositionLocalProvider(
+                LocalInspectionMode provides true,
+                LocalReducedMotion provides true,
+            ) {
+                MaterialTheme(colorScheme = darkColorScheme()) {
+                    Box(Modifier.fillMaxSize()) {
+                        SearchScreen(model = model, search = search, modifier = Modifier.fillMaxSize())
                     }
                 }
             }
         }
         ui.waitForIdle()
 
-        val registry = requireNotNull(capturedRegistry)
         val density = activity.resources.displayMetrics.density
-        fun headers() = registry.registered.filter { it.kind == GlassKind.PILL }
-        fun panes() = registry.registered.filter { it.kind == GlassKind.CARD }
         fun headerBounds() =
             ui.onNodeWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true)
                 .assertIsDisplayed()
                 .fetchSemanticsNode()
                 .boundsInRoot
-        fun paneShare(): Float {
-            val pane =
-                ui.onNodeWithTag(SEARCH_RESULTS_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            val root = ui.onRoot().fetchSemanticsNode().boundsInRoot
-            return pane.width * pane.height / (root.width * root.height)
-        }
 
-        // The header is one piece of glass. The empty search's card has some, too, as long as it is small.
-        val header = headers().single()
-        assertEquals("Pane covers ${paneShare()} of the window", if (paneShare() <= 0.45f) 1 else 0, panes().size)
         val emptyBounds = headerBounds()
         assertTrue(
             "A single row keeps capsule height, was ${emptyBounds.height / density}dp",
@@ -562,12 +448,10 @@ class SearchPhonePolishTest {
         assertNoNestedClickables()
         assertAllClickablesAtLeast48dp()
 
-        // Typing changes neither the header's rows nor its glass, and the changing results have none.
+        // Typing does not change the header's rows.
         ui.onNode(hasSetTextAction()).performTextInput("Bern")
         ui.waitForIdle()
-        assertSame(header, headers().single())
         assertEquals("The first letter must not move the header", emptyBounds, headerBounds())
-        assertEquals(0, panes().size)
         ui.onNode(hasSetTextAction()).assertIsFocused()
         ui.onAllNodesWithContentDescription("Choose on map").assertCountEquals(1)
         ui.onAllNodesWithContentDescription("Choose where the trip starts").assertCountEquals(1)
@@ -576,30 +460,8 @@ class SearchPhonePolishTest {
 
         ui.onNodeWithContentDescription("Clear").performClick()
         ui.waitForIdle()
-        assertSame(header, headers().single())
         assertEquals("Clearing must not move the header", emptyBounds, headerBounds())
         ui.onNode(hasSetTextAction()).assertIsFocused()
-
-        // Exiting Search immediately unregisters live GL so restored map controls underneath never bleed through.
-        ui.runOnIdle { model.back() }
-        ui.waitForIdle()
-        assertEquals(0, registry.registered.size)
-
-        // Re-entering Search takes its glass again; opening 3D terrain drops it immediately.
-        ui.runOnIdle { model.search(start = false) }
-        ui.waitForIdle()
-        assertEquals(1, headers().size)
-        ui.runOnIdle { model.terrainOpen = true }
-        ui.waitForIdle()
-        assertEquals(0, registry.registered.size)
-        ui.runOnIdle { model.terrainOpen = false }
-        ui.waitForIdle()
-        assertEquals(1, headers().size)
-
-        // Turning Liquid Glass off unregisters completely (ordinary theme has zero GL cost).
-        ui.runOnIdle { glassEnabled = false }
-        ui.waitForIdle()
-        assertEquals(0, registry.registered.size)
     }
 
     @Test
@@ -620,43 +482,34 @@ class SearchPhonePolishTest {
 
     @Test
     @Config(qualifiers = "w500dp-h892dp-mdpi")
-    fun searchHeaderBarKeepsFocusGlassAndHeightWhateverIsTypedAcrossWidthsAndRoles() {
+    fun searchHeaderBarKeepsFocusAndHeightWhateverIsTypedAcrossWidthsAndRoles() {
         var text by mutableStateOf(TextFieldValue("", TextRange(0)))
         var headerWidth by mutableStateOf(387.dp)
         var role by mutableStateOf<String?>(null)
-        var glassEnabled by mutableStateOf(true)
-        var light by mutableStateOf(false)
-        var capturedRegistry: GlassRegistry? = null
 
-        show(dark = true, glass = true, withGlassHost = true) {
-            capturedRegistry = LocalGlassRegistry.current
-            CompositionLocalProvider(LocalLiquidGlassEnabled provides glassEnabled, LocalGlassLight provides light) {
-                val focus = remember { FocusRequester() }
-                Box(Modifier.width(headerWidth)) {
-                    SearchHeaderBar(
-                        text = text,
-                        onTextChange = { text = it },
-                        placeholder = "Search places",
-                        search = Panel.Search(start = false, role = role),
-                        hasOrigin = false,
-                        hasDestination = false,
-                        busy = false,
-                        palette = darkPalette,
-                        reducedMotion = true,
-                        focusRequester = focus,
-                        onBack = {},
-                        onPinTap = {},
-                        onClear = { text = TextFieldValue("", TextRange(0)) },
-                        onTripAction = {},
-                        onEnter = {},
-                    )
-                }
+        show(dark = true) {
+            val focus = remember { FocusRequester() }
+            Box(Modifier.width(headerWidth)) {
+                SearchHeaderBar(
+                    text = text,
+                    onTextChange = { text = it },
+                    placeholder = "Search places",
+                    search = Panel.Search(start = false, role = role),
+                    hasOrigin = false,
+                    hasDestination = false,
+                    busy = false,
+                    palette = darkPalette,
+                    reducedMotion = true,
+                    focusRequester = focus,
+                    onBack = {},
+                    onPinTap = {},
+                    onClear = { text = TextFieldValue("", TextRange(0)) },
+                    onTripAction = {},
+                    onEnter = {},
+                )
             }
         }
 
-        val registry = requireNotNull(capturedRegistry)
-        val entry = registry.registered.single()
-        assertEquals(GlassKind.PILL, entry.kind)
         fun height(): Float =
             ui.onNodeWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true)
                 .fetchSemanticsNode()
@@ -664,8 +517,6 @@ class SearchPhonePolishTest {
                 .height / host.get().resources.displayMetrics.density
         fun check(expected: Float, where: String) {
             ui.waitForIdle()
-            assertSame("$where: the header must keep its glass", entry, registry.registered.single())
-            assertEquals("$where: the kind must not change, it would blink", GlassKind.PILL, entry.kind)
             assertEquals(where, expected, height(), 0.5f)
             assertNoNestedClickables()
             assertAllClickablesAtLeast48dp()
@@ -689,18 +540,10 @@ class SearchPhonePolishTest {
         ui.onNodeWithContentDescription("Choose where the trip starts").assertIsDisplayed()
         ui.onNode(hasSetTextAction()).assertIsFocused()
 
-        // Neither the tone of the glass nor a role costs the field its focus.
-        ui.runOnIdle { light = true }
-        check(stacked, "light glass")
+        // A role does not cost the field its focus.
         ui.runOnIdle { role = "home" }
         check(single, "picking a home at 296dp")
         ui.onNode(hasSetTextAction()).assertIsFocused()
-
-        // Off-mode unregisters completely.
-        ui.runOnIdle { glassEnabled = false }
-        ui.waitForIdle()
-        assertTrue(registry.registered.isEmpty())
-        assertEquals("Without glass", single, height(), 0.5f)
     }
 
     @Test
@@ -740,14 +583,14 @@ class SearchPhonePolishTest {
     }
 
     @Test
-    fun liquidGlassHeaderWorksInUnsafeNoHostFallbackAcrossLightAndDarkThemes() {
+    fun headerStaysInteractiveAcrossLightAndDarkThemes() {
         var darkTheme by mutableStateOf(false)
         var backTaps = 0
         var pinTaps = 0
         var clearTaps = 0
         var tripTaps = 0
 
-        show(dark = false, glass = true, withGlassHost = false) {
+        show(dark = false) {
             MaterialTheme(colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme()) {
                 val focus = remember { FocusRequester() }
                 SearchHeaderBar(
@@ -766,8 +609,6 @@ class SearchPhonePolishTest {
                     onClear = { clearTaps++ },
                     onTripAction = { tripTaps++ },
                     onEnter = {},
-                    liveBackdrop = false,
-                    opaqueBackdrop = true,
                 )
             }
         }
@@ -785,7 +626,7 @@ class SearchPhonePolishTest {
         assertEquals(1, clearTaps)
         assertEquals(1, tripTaps)
 
-        // Switching to dark theme keeps the same consistent fallback header interactive.
+        // Switching to dark theme keeps the header interactive.
         ui.runOnIdle { darkTheme = true }
         ui.waitForIdle()
         ui.onNodeWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true).assertIsDisplayed()

@@ -10,7 +10,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -26,7 +25,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,7 +48,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -68,7 +65,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -93,7 +89,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -116,7 +111,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -126,19 +120,6 @@ import app.omniroute.santiago.R
 import app.omniroute.santiago.community.GlyphIcon
 import app.omniroute.santiago.community.PlaceCatalog
 import app.omniroute.santiago.community.rememberCommunityLayers
-import app.omniroute.santiago.rendering.glass.GlassKind
-import app.omniroute.santiago.ui.glass.AnalyticalSpring
-import app.omniroute.santiago.ui.glass.GlassSprings
-import app.omniroute.santiago.ui.glass.LayersPanelNeck
-import app.omniroute.santiago.ui.glass.barOvershootPx
-import app.omniroute.santiago.ui.glass.glassPressScale
-import app.omniroute.santiago.ui.glass.lensIconMagnification
-import app.omniroute.santiago.ui.glass.liquidGlassSurface
-import app.omniroute.santiago.ui.glass.liquidSelectionLens
-import app.omniroute.santiago.ui.glass.rubberBandPull
-import app.omniroute.santiago.ui.glass.selectionLensScaleX
-import app.omniroute.santiago.ui.glass.selectionLensScaleY
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -184,12 +165,7 @@ private val TOPICS_HEADER_HEIGHT = 48.dp
 private val TOPICS_CHROME_PADDING_TOP = 4.dp
 private val TOPICS_CHROME_PADDING_BOTTOM = 8.dp
 private val TOPICS_CHROME_PADDING_BOTTOM_WITH_CUE = 4.dp
-private val TOPICS_GLASS_SEPARATOR_HEIGHT = 5.dp
 private val TOPICS_SCROLL_CUE_HEIGHT = 18.dp
-/**
- * Rows of text need a calmer ground than the bar's icons, and less of the card changes when its glass comes and goes.
- */
-private const val TOPICS_GLASS_BODY = 0.62f
 
 /**
  * Snaps the Map layers scroll viewport to an exact multiple of [TOPIC_ROW_MIN_HEIGHT] (minimum 2 rows) within the
@@ -197,25 +173,17 @@ private const val TOPICS_GLASS_BODY = 0.62f
  */
 internal fun topicsPopoverMaxListHeight(
     screenHeight: Dp,
-    liquidGlass: Boolean,
     reserveScrollCue: Boolean = true,
 ): Dp {
     val rawCap = minOf(452.dp, screenHeight * 0.56f)
     val chrome =
         TOPICS_CHROME_PADDING_TOP +
             TOPICS_HEADER_HEIGHT +
-            (if (liquidGlass) TOPICS_GLASS_SEPARATOR_HEIGHT else 0.dp) +
             (if (reserveScrollCue) TOPICS_SCROLL_CUE_HEIGHT + TOPICS_CHROME_PADDING_BOTTOM_WITH_CUE
             else TOPICS_CHROME_PADDING_BOTTOM)
     val available = (rawCap - chrome).coerceAtLeast(TOPIC_ROW_MIN_HEIGHT * 2)
     val wholeRows = (available.value / TOPIC_ROW_MIN_HEIGHT.value).toInt().coerceAtLeast(2)
     return TOPIC_ROW_MIN_HEIGHT * wholeRows
-}
-
-/** The middle of the cursor at [position] (0..2) as a share of the bar's width from its physical left. */
-internal fun barFocusX(position: Float, rtl: Boolean): Float {
-    val along = (position + 0.5f) / 3f
-    return if (rtl) 1f - along else along
 }
 
 /**
@@ -251,6 +219,14 @@ internal fun settingsHorizontalOffsetPx(slide: Float, widthPx: Float, rtl: Boole
     val remaining = ((1f - slide.coerceIn(0f, 1f)) * widthPx).roundToInt().toFloat()
     return if (rtl) -remaining else remaining
 }
+
+/** How far Settings is in (0..1), as `settingsPeekSurface` places it. Without a [peek] it is either there or not. */
+internal fun settingsShownSlide(settingsOpen: Boolean, peek: SettingsPeekState?, reducedMotion: Boolean): Float =
+    when {
+        // Without motion only a finger moves the page. Otherwise it is committed or gone, whatever the slide says.
+        peek == null || reducedMotion && !peek.peeking -> if (settingsOpen) 1f else 0f
+        else -> peek.slide
+    }
 
 /**
  * Finger-following horizontal Settings preview and interruptible release settle controller matching
@@ -381,16 +357,13 @@ internal fun Modifier.settingsPeekSurface(
     reducedMotion: Boolean,
 ): Modifier {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val glass = LocalLiquidGlassEnabled.current
     val hideFromA11y = !settingsCommittedOpen || !isCurrentTarget
     val blockInput = hideFromA11y || (alternative && peek.peeking)
     return this.graphicsLayer {
             if (alternative) {
                 val shownSlide = settingsShownSlide(settingsCommittedOpen, peek, reducedMotion)
                 translationX = settingsHorizontalOffsetPx(shownSlide, size.width, isRtl)
-                // With glass the page is solid from its leading edge on, as settingsCover tells the bar. Fading a page
-                // of the window's size would also need a buffer of that size. At 0 it lies wholly beside the window.
-                if (!glass) alpha = settingsPeekAlpha(shownSlide)
+                alpha = settingsPeekAlpha(shownSlide)
             }
         }
         .testTag(SETTINGS_PEEK_TAG)
@@ -438,8 +411,6 @@ internal class BarCursorState(
     var settling by mutableStateOf(false)
         private set
 
-    private var velocity = 0f
-    private var lastDragTimeNanos = 0L
     private var settlingTarget: Float? = null
     private var job: Job? = null
     private val grabOffset = GrabOffset()
@@ -457,8 +428,6 @@ internal class BarCursorState(
         val from = position
         cancelJob()
         dragging = true
-        velocity = 0f
-        lastDragTimeNanos = 0L
         targetValue = target.coerceIn(0f, 2f)
         grabOffset.start(from - targetValue, reducedMotion, scope) {
             position = (targetValue + grabOffset.value).coerceIn(0f, 2f)
@@ -466,40 +435,16 @@ internal class BarCursorState(
     }
 
     fun dragTo(target: Float) {
-        dragTo(target, 0L)
-    }
-
-    fun dragTo(target: Float, timeNanos: Long) {
-        val prev = if (dragging) targetValue else position
-        val prevTime = lastDragTimeNanos
         cancelJob()
         dragging = true
-        val clamped = target.coerceIn(0f, 2f)
-        position = (clamped + grabOffset.value).coerceIn(0f, 2f)
-        targetValue = clamped
-        if (timeNanos > 0L) {
-            if (prevTime > 0L && timeNanos > prevTime) {
-                val dtSec = (timeNanos - prevTime) / 1_000_000_000f
-                if (dtSec in 0.002f..0.12f) {
-                    val instantV = ((clamped - prev) / dtSec).coerceIn(-6f, 6f)
-                    velocity = velocity * 0.4f + instantV * 0.6f
-                } else if (dtSec > 0.12f) {
-                    velocity = 0f
-                }
-            }
-            lastDragTimeNanos = timeNanos
-        } else {
-            velocity = 0f
-            lastDragTimeNanos = 0L
-        }
+        targetValue = target.coerceIn(0f, 2f)
+        position = (targetValue + grabOffset.value).coerceIn(0f, 2f)
     }
 
     fun snap(target: Float) {
         cancelJob()
         grabOffset.clear()
         dragging = false
-        velocity = 0f
-        lastDragTimeNanos = 0L
         val clamped = target.coerceIn(0f, 2f)
         position = clamped
         targetValue = clamped
@@ -509,29 +454,11 @@ internal class BarCursorState(
         target: Float,
         reducedMotion: Boolean,
         scope: CoroutineScope,
-        useSpring: Boolean = false,
-        releaseTimeNanos: Long = 0L,
     ) {
         val clamped = target.coerceIn(0f, 2f)
-        val wasDragging = dragging
-        val prevVelocity = velocity
-        val prevDragNanos = lastDragTimeNanos
         dragging = false
         grabOffset.clear()
-        lastDragTimeNanos = 0L
-        val freshDrag =
-            wasDragging &&
-                releaseTimeNanos > 0L &&
-                prevDragNanos > 0L &&
-                (releaseTimeNanos - prevDragNanos) in 0L..120_000_000L
-        val carriedVelocity =
-            when {
-                !useSpring -> 0f
-                wasDragging -> if (freshDrag) prevVelocity else 0f
-                settling -> prevVelocity
-                else -> 0f
-            }
-        if (reducedMotion || !scope.isActive || (position == clamped && abs(carriedVelocity) <= 0.001f)) {
+        if (reducedMotion || !scope.isActive || position == clamped) {
             snap(clamped)
             return
         }
@@ -540,40 +467,26 @@ internal class BarCursorState(
         settling = true
         settlingTarget = clamped
         targetValue = clamped
-        velocity = carriedVelocity
         val start = position
         var launched: Job? = null
         launched =
             scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    if (useSpring) {
-                        runBarSpring(
-                            from = start,
-                            target = clamped,
-                            velocity = arrivingVelocity(carriedVelocity, clamped - start, BarSprings.Cursor),
-                            spec = BarSprings.Cursor,
-                        ) { sample ->
-                            position = sample.value.coerceIn(0f, 2f)
-                            velocity = sample.velocity
-                        }
-                    } else {
-                        animate(
-                            initialValue = start,
-                            targetValue = clamped,
-                            animationSpec =
-                                tween(
-                                    durationMillis = BAR_CURSOR_SETTLE_MS,
-                                    easing = ChromeSpringEasing,
-                                ),
-                        ) { value, _ ->
-                            position = value
-                        }
+                    animate(
+                        initialValue = start,
+                        targetValue = clamped,
+                        animationSpec =
+                            tween(
+                                durationMillis = BAR_CURSOR_SETTLE_MS,
+                                easing = ChromeSpringEasing,
+                            ),
+                    ) { value, _ ->
+                        position = value
                     }
                 } finally {
                     if (job === launched && settlingTarget == clamped) {
                         job = null
                         position = clamped
-                        velocity = 0f
                         settling = false
                         settlingTarget = null
                     }
@@ -619,39 +532,6 @@ internal fun resolveBarTap(
     }
 
 /**
- * How much opaque surface lies behind the bar right now, 0 over the bare map to 1 over a sheet or open Settings. A
- * share, not a place: the bar's material follows [barCover] instead.
- */
-internal fun barOpaqueReveal(
-    overSheet: Boolean,
-    settingsOpen: Boolean,
-    peekState: SettingsPeekState?,
-): Float =
-    when {
-        overSheet -> 1f
-        peekState != null -> peekState.reveal
-        settingsOpen -> 1f
-        else -> 0f
-    }
-
-/**
- * Map layers popover claims live GL only once fully open and settled, with [barLiveBackdrop] saying that the bar has it
- * too. Any pull gesture, spring opening (including overshoot), or closing fade stays frosted so GL never pops in at
- * full opacity behind a moving, scaled, or fading card.
- */
-internal fun topicsPopoverLiveBackdrop(
-    barLiveBackdrop: Boolean,
-    topicsOpen: Boolean,
-    isPullingTopics: Boolean,
-    openAnimRunning: Boolean,
-    openAnimProgress: Float,
-    reducedMotion: Boolean,
-): Boolean {
-    if (!barLiveBackdrop || !topicsOpen || isPullingTopics || openAnimRunning) return false
-    return if (reducedMotion) openAnimProgress >= 0.999f else abs(openAnimProgress - 1f) <= 0.005f
-}
-
-/**
  * Exact web experimental bottom bar (`body.map-bar`, index.html lines 263-374 & 2434-2493, apps/web/src/app/map-bar.ts,
  * apps/web/src/app/overlays.ts).
  *
@@ -660,9 +540,7 @@ internal fun topicsPopoverLiveBackdrop(
  * Layers and aim/select a row on release. A drag that reaches Maps from either side can turn upward into the same pull
  * without lifting.
  *
- * With liquid glass the bar keeps its live glass over a sheet and over Settings. [sheetBounds] is where the sheet is
- * right now (root pixels, unclipped, null while there is none) until it has left the screen, read while drawing.
- * Without it, [overSheet] turns the whole bar dense and gives its glass up.
+ * [overSheet] gives the bar the look it has over a sheet.
  */
 @Composable
 internal fun MapBottomBar(
@@ -680,21 +558,12 @@ internal fun MapBottomBar(
     peekState: SettingsPeekState? = null,
     peekScope: CoroutineScope? = null,
     onCloseSettings: (() -> Unit)? = null,
-    sheetBounds: (() -> Rect?)? = null,
 ) {
-    val glassEnabled = LocalLiquidGlassEnabled.current
-    val palette = rememberChromePalette(glassEnabled)
+    val palette = chromePalette()
     val reducedMotion = rememberReducedMotion()
     val density = LocalDensity.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val scope = rememberCoroutineScope()
-
-    // A host without bounds takes "over a sheet" back half-way through a drag to Settings, with the sheet
-    // still there. The bar then stays dense until Settings has left again.
-    val settingsShowing by remember(peekState) { derivedStateOf { peekState?.active == true } }
-    val heldSheet = remember { BooleanArray(1) }
-    val solidBackdrop = sheetBounds == null && (overSheet || heldSheet[0] && settingsShowing)
-    SideEffect { heldSheet[0] = solidBackdrop }
 
     val currentTab = barTabForState(model.satellite, settingsOpen)
 
@@ -719,35 +588,12 @@ internal fun MapBottomBar(
     var pressHeldHint by remember { mutableStateOf(false) }
     var aimedKey by remember { mutableStateOf<String?>(null) }
 
-    // Analytical Liquid Glass springs (sleep completely at 0 Hz when idle or disabled)
-    val pressSpring = remember { AnalyticalSpring(0f, BarSprings.Press) }
-    val lensOpenSpring = remember { AnalyticalSpring(0f, BarSprings.LensOpen) }
-    val pullXSpring = remember { AnalyticalSpring(0f, BarSprings.RubberBand) }
-
-    LaunchedEffect(glassEnabled, reducedMotion) {
-        if (!glassEnabled || reducedMotion) {
-            pressSpring.snap(0f)
-            lensOpenSpring.snap(0f)
-            pullXSpring.snap(0f)
-            if (reducedMotion && !isDraggingAcross) {
-                cursorState.snap((pressedTab ?: currentTab).index.toFloat())
-            }
-        }
-    }
-    LaunchedEffect(pressedTab, glassEnabled, reducedMotion) {
-        if (glassEnabled) {
-            pressSpring.retarget(
-                newTarget = if (pressedTab != null && !reducedMotion) 1f else 0f,
-                reducedMotion = reducedMotion,
-                scope = scope,
-            )
-        }
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion && !isDraggingAcross) cursorState.snap((pressedTab ?: currentTab).index.toFloat())
     }
 
     // Bounds & actions for hold-and-slide aiming inside MapTopicsPopover
     var barBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
-    var panelAreaInRoot by remember { mutableStateOf(Rect.Zero) }
-    var rootWidth by remember { mutableFloatStateOf(0f) }
     // Read only inside pointerInput hit-testing: a plain map avoids SnapshotStateMap writes on every row layout pass.
     val topicBounds = remember { HashMap<String, Rect>() }
     val topicActions = remember { mutableMapOf<String, () -> Unit>() }
@@ -758,32 +604,13 @@ internal fun MapBottomBar(
     val latestCurrentTab by rememberUpdatedState(currentTab)
     val latestIsRtl by rememberUpdatedState(isRtl)
     val latestReducedMotion by rememberUpdatedState(reducedMotion)
-    val latestGlassEnabled by rememberUpdatedState(glassEnabled)
     val latestOnPreviewMapView by rememberUpdatedState(onPreviewMapView)
     val latestOnSettingsReveal by rememberUpdatedState(onSettingsReveal)
     val latestOnSettingsSettle by rememberUpdatedState(onSettingsSettle)
     val latestPeekState by rememberUpdatedState(peekState)
     val latestPeekScope by rememberUpdatedState(peekScope)
     val latestOnCloseSettings by rememberUpdatedState(onCloseSettings)
-    val latestSheetBounds by rememberUpdatedState(sheetBounds)
     val viewPreview = remember { MapViewPreview(scope) { latestOnPreviewMapView?.invoke(it) } }
-
-    // Read while drawing: a page or sheet on the move veils its own part of the chrome without composing
-    // anything, and the glass beside it never changes.
-    fun solidBehind(area: Rect): Rect? =
-        barCover(
-            page =
-                settingsCover(
-                    slide = settingsShownSlide(latestSettingsOpen, latestPeekState, latestReducedMotion),
-                    rootWidth = rootWidth,
-                    rtl = latestIsRtl,
-                ),
-            sheet = latestSheetBounds?.invoke(),
-            area = area,
-        )
-    val solidBehindBar = remember<() -> Rect?> { { solidBehind(barBoundsInRoot) } }
-    // The panel, hint and status stand above the bar.
-    val solidBehindPanel = remember<() -> Rect?> { { solidBehind(panelAreaInRoot) } }
 
     fun closeSettingsIfOpen() {
         val close = latestOnCloseSettings
@@ -826,7 +653,6 @@ internal fun MapBottomBar(
             target = targetTab.index.toFloat(),
             reducedMotion = reducedMotion,
             scope = scope,
-            useSpring = glassEnabled,
         )
         peekState?.settleTo(open = nextOpen, reducedMotion = reducedMotion, scope = peekScope ?: scope)
         onSettingsSettle?.invoke()
@@ -862,7 +688,6 @@ internal fun MapBottomBar(
     fun settleGesture(
         nextSettingsOpen: Boolean,
         targetTab: MapBarTab = barTabForState(model.satellite, nextSettingsOpen),
-        releaseTimeNanos: Long = 0L,
         layersOpen: Boolean = latestTopicsOpen,
         layersVelocity: Float = 0f,
     ) {
@@ -874,13 +699,10 @@ internal fun MapBottomBar(
         pressedTab = null
         pressHeldHint = false
         aimedKey = null
-        pullXSpring.retarget(0f, latestReducedMotion, scope)
         cursorState.settleTo(
             target = targetTab.index.toFloat(),
             reducedMotion = latestReducedMotion,
             scope = scope,
-            useSpring = latestGlassEnabled,
-            releaseTimeNanos = releaseTimeNanos,
         )
         viewPreview.clear()
         val state = latestPeekState
@@ -896,13 +718,12 @@ internal fun MapBottomBar(
     }
 
     val restTargetTab = pressedTab ?: currentTab
-    LaunchedEffect(restTargetTab, isDraggingAcross, reducedMotion, glassEnabled) {
+    LaunchedEffect(restTargetTab, isDraggingAcross, reducedMotion) {
         if (!isDraggingAcross) {
             cursorState.settleTo(
                 target = restTargetTab.index.toFloat(),
                 reducedMotion = reducedMotion,
                 scope = scope,
-                useSpring = glassEnabled,
             )
         }
     }
@@ -914,30 +735,8 @@ internal fun MapBottomBar(
             }
         }
 
-    val lensActive by
-        remember(isDraggingAcross) {
-            derivedStateOf {
-                isDraggingAcross ||
-                    (cursorState.settling &&
-                        abs(cursorState.position - cursorState.targetValue) > GlassSprings.LENS_OPEN_THRESHOLD)
-            }
-        }
-    LaunchedEffect(lensActive, glassEnabled, reducedMotion) {
-        if (!glassEnabled || reducedMotion) {
-            lensOpenSpring.snap(0f)
-        } else {
-            lensOpenSpring.retarget(
-                newTarget = if (lensActive) 1f else 0f,
-                reducedMotion = false,
-                scope = scope,
-            )
-        }
-    }
-
-    // Liquid Glass scales via lensOpenSpring; skip allocating plain-mode scale animations when glass or reduced motion
-    // is active.
     val cursorScaleXState: State<Float> =
-        if (!glassEnabled && !reducedMotion) {
+        if (!reducedMotion) {
             animateFloatAsState(
                 targetValue = if (isDraggingAcross) 1.09f else 1f,
                 animationSpec = tween(200, easing = ChromeSpringEasing),
@@ -947,7 +746,7 @@ internal fun MapBottomBar(
             remember { mutableFloatStateOf(1f) }
         }
     val cursorScaleYState: State<Float> =
-        if (!glassEnabled && !reducedMotion) {
+        if (!reducedMotion) {
             animateFloatAsState(
                 targetValue = if (isDraggingAcross) 1.04f else 1f,
                 animationSpec = tween(200, easing = ChromeSpringEasing),
@@ -1003,25 +802,6 @@ internal fun MapBottomBar(
             latestOnTopicsOverlayVisibleChange?.invoke(false)
         }
     }
-    val topicsLiveBackdrop by
-        remember(
-            solidBackdrop,
-            topicsOpen,
-            reducedMotion,
-            layersPanel,
-        ) {
-            derivedStateOf {
-                val moving = layersPanel.settling || layersPanel.tracking
-                topicsPopoverLiveBackdrop(
-                    barLiveBackdrop = !solidBackdrop,
-                    topicsOpen = topicsOpen,
-                    isPullingTopics = layersPanel.tracking,
-                    openAnimRunning = layersPanel.settling,
-                    openAnimProgress = if (moving) 0f else layersPanel.progress,
-                    reducedMotion = reducedMotion,
-                )
-            }
-        }
     val topicsShiftPx = with(density) { 24.dp.toPx() }
 
     Column(
@@ -1044,10 +824,6 @@ internal fun MapBottomBar(
                         topicBounds[key] = bounds
                         topicActions[key] = action
                     },
-                    liquidGlass = glassEnabled,
-                    liveBackdrop = topicsLiveBackdrop,
-                    opaqueBackdrop = solidBackdrop,
-                    cover = solidBehindPanel,
                     modifier =
                         Modifier.padding(bottom = 10.dp).graphicsLayer {
                             val progress = layersPanel.progress
@@ -1059,24 +835,12 @@ internal fun MapBottomBar(
                             transformOrigin = TransformOrigin(0.5f, 1f)
                         },
                 )
-                // Same gap and lift as the panel above.
-                LayersPanelNeck(
-                    progress = { layersPanel.progress },
-                    restGap = 10.dp,
-                    travel = 24.dp,
-                    reducedMotion = reducedMotion,
-                    opaqueBackdrop = solidBackdrop,
-                )
             }
 
             if (showSatelliteStatus) {
                 SatelliteLoadingChip(
                     palette = palette,
                     reducedMotion = reducedMotion,
-                    liquidGlass = glassEnabled,
-                    liveBackdrop = !solidBackdrop && !topicsVisible,
-                    opaqueBackdrop = solidBackdrop,
-                    cover = solidBehindPanel,
                     modifier = Modifier.padding(bottom = 32.dp),
                 )
             }
@@ -1085,43 +849,28 @@ internal fun MapBottomBar(
                 Box(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                 ) {
-                    val hintInk = if (glassEnabled) palette.barText else palette.barBg
-                    val hintMod =
-                        Modifier.layout { measurable, constraints ->
-                                val containerWidth = constraints.maxWidth.toFloat()
-                                val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-                                layout(constraints.maxWidth, placeable.height) {
-                                    val tabCenterPx = (cursorState.position + 0.5f) * (containerWidth / 3f)
-                                    val x = (tabCenterPx - placeable.width / 2f).roundToInt()
-                                    placeable.placeRelative(x, hintTranslateYState.value.roundToInt())
-                                }
-                            }
-                            .graphicsLayer { alpha = hintAlphaState.value.coerceIn(0f, 1f) }
-                            .testTag(BAR_HINT_TAG)
                     Surface(
                         modifier =
-                            if (glassEnabled) {
-                                // Keep the transient drag hint on frosted fallback so its alpha fade
-                                // stays seamless without spinning up a temporary GL registration.
-                                hintMod.liquidGlassSurface(
-                                    kind = GlassKind.PILL,
-                                    radius = 20.dp,
-                                    liveBackdrop = false,
-                                    opaqueBackdrop = solidBackdrop,
-                                    cover = solidBehindPanel,
-                                )
-                            } else {
-                                hintMod
-                            },
+                            Modifier.layout { measurable, constraints ->
+                                    val containerWidth = constraints.maxWidth.toFloat()
+                                    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                                    layout(constraints.maxWidth, placeable.height) {
+                                        val tabCenterPx = (cursorState.position + 0.5f) * (containerWidth / 3f)
+                                        val x = (tabCenterPx - placeable.width / 2f).roundToInt()
+                                        placeable.placeRelative(x, hintTranslateYState.value.roundToInt())
+                                    }
+                                }
+                                .graphicsLayer { alpha = hintAlphaState.value.coerceIn(0f, 1f) }
+                                .testTag(BAR_HINT_TAG),
                         shape = RoundedCornerShape(20.dp),
-                        color = if (glassEnabled) Color.Transparent else palette.barText,
-                        contentColor = hintInk,
+                        color = palette.barText,
+                        contentColor = palette.barBg,
                         tonalElevation = 0.dp,
-                        shadowElevation = if (glassEnabled) 0.dp else 6.dp,
+                        shadowElevation = 6.dp,
                     ) {
                         Text(
                             text = tr(highlightedTab.label),
-                            color = hintInk,
+                            color = palette.barBg,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -1134,14 +883,7 @@ internal fun MapBottomBar(
         }
 
         val gestureModifier =
-            Modifier.onGloballyPositioned {
-                    val bounds = it.boundsInRoot()
-                    if (bounds != barBoundsInRoot) {
-                        barBoundsInRoot = bounds
-                        panelAreaInRoot = Rect(bounds.left, 0f, bounds.right, bounds.top)
-                    }
-                    rootWidth = it.findRootCoordinates().size.width.toFloat()
-                }
+            Modifier.onGloballyPositioned { barBoundsInRoot = it.boundsInRoot() }
                 .pointerInput(Unit) {
                     val metrics = BarGestureMetrics(this.density)
                     awaitEachGesture {
@@ -1160,7 +902,6 @@ internal fun MapBottomBar(
                             target = startTab.index.toFloat(),
                             reducedMotion = latestReducedMotion,
                             scope = scope,
-                            useSpring = latestGlassEnabled,
                         )
                         if (startTab == MapBarTab.Satellite) {
                             viewPreview.over(
@@ -1232,7 +973,6 @@ internal fun MapBottomBar(
                             when (axis) {
                                 BarDragAxis.Up -> {
                                     isDraggingAcross = false
-                                    pullXSpring.retarget(0f, latestReducedMotion, scope)
                                     // After a drag into Maps the map stays in view; the release selects it.
                                     if (tracker.crossed && !tracker.held) {
                                         viewPreview.choose(satellite = false, committed = latestSatellite)
@@ -1244,7 +984,6 @@ internal fun MapBottomBar(
                                         target = MapBarTab.Maps.index.toFloat(),
                                         reducedMotion = latestReducedMotion,
                                         scope = scope,
-                                        useSpring = latestGlassEnabled,
                                     )
                                     if (tracker.held) {
                                         if (!layersPanel.tracking) beginHeldPanel()
@@ -1307,19 +1046,7 @@ internal fun MapBottomBar(
                                             change.consume()
                                             val x = acrossX(change.position.x)
                                             val pos = barDragPosition(x, barWidth, latestIsRtl)
-                                            val eventNanos =
-                                                if (latestGlassEnabled) change.uptimeMillis * 1_000_000L else 0L
-                                            cursorState.dragTo(pos, eventNanos)
-                                            if (latestGlassEnabled && !latestReducedMotion) {
-                                                val overshoot =
-                                                    barOutwardOvershoot(
-                                                        barOvershootPx(x, barWidth, latestIsRtl),
-                                                        barOvershootPx(tracker.originX, barWidth, latestIsRtl),
-                                                    )
-                                                pullXSpring.setDirect(
-                                                    rubberBandPull(overshoot, barWidth, largeElement = true) * 0.25f,
-                                                )
-                                            }
+                                            cursorState.dragTo(pos)
                                             val reveal = settingsRevealForPosition(pos)
                                             previewSettings(reveal)
                                             viewPreview.over(
@@ -1342,7 +1069,6 @@ internal fun MapBottomBar(
                                 if (!change.pressed) {
                                     holdJob?.cancel()
                                     hintJob.cancel()
-                                    val releaseNanos = if (latestGlassEnabled) change.uptimeMillis * 1_000_000L else 0L
                                     // Compose delivers ACTION_CANCEL as an already-consumed up.
                                     // Only a real finger-up can select the previewed tab.
                                     if (event.type == PointerEventType.Release && !change.isConsumed) {
@@ -1368,14 +1094,13 @@ internal fun MapBottomBar(
                                                         (latestOnCloseSettings != null || model.panel == Panel.Settings)
                                                 settleGesture(
                                                     stillSettings,
-                                                    releaseTimeNanos = releaseNanos,
                                                     layersOpen = open,
                                                 )
                                             }
                                             tracker.axis == BarDragAxis.Across -> {
                                                 val finalPos =
                                                     barDragPosition(acrossX(change.position.x), barWidth, latestIsRtl)
-                                                cursorState.dragTo(finalPos, releaseNanos)
+                                                cursorState.dragTo(finalPos)
                                                 previewSettings(settingsRevealForPosition(finalPos))
                                                 val committed = barTargetTab(finalPos)
                                                 val cameBack =
@@ -1386,14 +1111,12 @@ internal fun MapBottomBar(
                                                     settleGesture(
                                                         latestSettingsOpen,
                                                         targetTab = latestCurrentTab,
-                                                        releaseTimeNanos = releaseNanos,
                                                     )
                                                 } else {
                                                     val nextOpen = commitTarget(committed, latestSettingsOpen)
                                                     settleGesture(
                                                         nextOpen,
                                                         targetTab = committed,
-                                                        releaseTimeNanos = releaseNanos,
                                                         layersOpen = false,
                                                     )
                                                 }
@@ -1421,7 +1144,6 @@ internal fun MapBottomBar(
                                                     }
                                                 settleGesture(
                                                     nextOpen,
-                                                    releaseTimeNanos = releaseNanos,
                                                     layersOpen = open,
                                                     layersVelocity = upward / metrics.pullRange,
                                                 )
@@ -1437,13 +1159,12 @@ internal fun MapBottomBar(
                                                         ),
                                                         latestSettingsOpen,
                                                     )
-                                                settleGesture(nextOpen, releaseTimeNanos = releaseNanos)
+                                                settleGesture(nextOpen)
                                             }
                                             else ->
                                                 settleGesture(
                                                     latestSettingsOpen,
                                                     targetTab = latestCurrentTab,
-                                                    releaseTimeNanos = releaseNanos,
                                                 )
                                         }
                                     } else {
@@ -1462,61 +1183,18 @@ internal fun MapBottomBar(
                     }
                 }
 
-        val cursorPosProvider = remember(cursorState) { { cursorState.position } }
-        val lensOpenProvider = remember(lensOpenSpring) { { lensOpenSpring.value } }
-        // The map's glass bulges under the lifted lens and nowhere else.
-        val lensFocus =
-            remember<() -> Offset>(cursorState) {
-                { Offset(barFocusX(cursorState.position, latestIsRtl), 0.5f) }
-            }
-        // The lifted lens needs more body of its own once the page or sheet is behind its middle.
-        val lensOverSolid by
-            remember(solidBackdrop) {
-                derivedStateOf {
-                    val bar = barBoundsInRoot
-                    val along = (cursorState.position + 0.5f) / 3f
-                    val middle = Offset(bar.left + bar.width * (if (latestIsRtl) 1f - along else along), bar.center.y)
-                    solidBackdrop || solidBehindBar()?.contains(middle) == true
-                }
-            }
-
         // The 3-tab floating pill bar (60dp height, 32dp corner radius)
-        val tabWidthDpHolder = remember { FloatArray(1) { 304f / 3f } }
         BarPillSurface(
             palette = palette,
             overSheet = overSheet,
             reducedMotion = reducedMotion,
-            glassEnabled = glassEnabled,
-            solidBackdrop = solidBackdrop,
-            cover = solidBehindBar,
-            lensFocus = lensFocus,
-            lensOpen = lensOpenProvider,
-            pullXSpring = pullXSpring,
             gestureModifier = gestureModifier,
         ) { barPalette ->
-            Box(
-                modifier =
-                    Modifier.fillMaxSize().graphicsLayer {
-                        if (glassEnabled && !reducedMotion) {
-                            val s =
-                                glassPressScale(pressSpring.value, widthDp = 304f, maxBoost = 0.012f, maxGrowDp = 4f)
-                            scaleX = s
-                            scaleY = s
-                        }
-                    },
-            ) {
-                // Cap travelling lens vertical swell inside the 60dp capsule (46dp resting -> 56dp max)
-                // so the droplet keeps a crisp 2dp inner margin instead of flat-clipping against the rim.
-                val maxSafeLensScaleY = 56f / 46f
-
-                // .bar-cursor: sliding pill / Liquid Glass travelling selection lens.
-                // Glass mode uses a concentric 7dp inset (30dp capsule radius - 7dp = 23dp pill radius)
-                // without shifting the 3 equal BarTabSlot hit targets or off-mode layout.
-                val cursorHorizontalPadding = if (glassEnabled) 7.dp else 10.dp
-                val cursorBase =
+            Box(Modifier.fillMaxSize()) {
+                // .bar-cursor: the pill that slides to the chosen tab.
+                Box(
                     Modifier.layout { measurable, constraints ->
                             val tabWidthPx = constraints.maxWidth / 3f
-                            tabWidthDpHolder[0] = tabWidthPx / this.density
                             val w = tabWidthPx.roundToInt().coerceAtLeast(0)
                             val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
                             layout(placeable.width, placeable.height) {
@@ -1524,32 +1202,15 @@ internal fun MapBottomBar(
                             }
                         }
                         .fillMaxHeight()
-                        .padding(horizontal = cursorHorizontalPadding, vertical = 7.dp)
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
                         .graphicsLayer {
-                            if (glassEnabled && !reducedMotion) {
-                                val open = lensOpenSpring.value
-                                scaleX = selectionLensScaleX(open)
-                                scaleY = selectionLensScaleY(open, maxScaleY = maxSafeLensScaleY)
-                            } else {
-                                scaleX = cursorScaleXState.value
-                                scaleY = cursorScaleYState.value
-                            }
+                            scaleX = cursorScaleXState.value
+                            scaleY = cursorScaleYState.value
                         }
                         .testTag(BAR_CURSOR_TAG)
-                Box(
-                    modifier =
-                        if (glassEnabled) {
-                            cursorBase.liquidSelectionLens(
-                                radius = 23.dp,
-                                openProvider = lensOpenProvider,
-                                isSheet = lensOverSolid,
-                            )
-                        } else {
-                            cursorBase.clip(RoundedCornerShape(26.dp)).background(barPalette.rowBg)
-                        },
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(barPalette.rowBg),
                 )
-
-                val tabWidthDpProvider = remember(tabWidthDpHolder) { { tabWidthDpHolder[0] } }
 
                 // Exact 3 tabs: Satellite | Maps | Settings
                 Row(Modifier.fillMaxSize()) {
@@ -1560,10 +1221,6 @@ internal fun MapBottomBar(
                         pressed = pressedTab == MapBarTab.Satellite && !isDraggingAcross,
                         palette = palette,
                         reducedMotion = reducedMotion,
-                        liquidGlass = glassEnabled,
-                        tabWidthDpProvider = tabWidthDpProvider,
-                        cursorPosProvider = cursorPosProvider,
-                        lensOpenProvider = lensOpenProvider,
                         stateDesc = if (!settingsOpen && model.satellite) tr("On") else tr("Off"),
                         onSemanticClick = { handleTabTap(MapBarTab.Satellite) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -1581,10 +1238,6 @@ internal fun MapBottomBar(
                         pressed = pressedTab == MapBarTab.Maps && !isDraggingAcross,
                         palette = palette,
                         reducedMotion = reducedMotion,
-                        liquidGlass = glassEnabled,
-                        tabWidthDpProvider = tabWidthDpProvider,
-                        cursorPosProvider = cursorPosProvider,
-                        lensOpenProvider = lensOpenProvider,
                         stateDesc = if (topicsOpen) tr("Map layers") else null,
                         onSemanticClick = { handleTabTap(MapBarTab.Maps) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -1595,7 +1248,6 @@ internal fun MapBottomBar(
                             tintProvider = tintProvider,
                             palette = barPalette,
                             reducedMotion = reducedMotion,
-                            cutoutHole = glassEnabled,
                         )
                     }
 
@@ -1606,10 +1258,6 @@ internal fun MapBottomBar(
                         pressed = pressedTab == MapBarTab.Settings && !isDraggingAcross,
                         palette = palette,
                         reducedMotion = reducedMotion,
-                        liquidGlass = glassEnabled,
-                        tabWidthDpProvider = tabWidthDpProvider,
-                        cursorPosProvider = cursorPosProvider,
-                        lensOpenProvider = lensOpenProvider,
                         stateDesc = null,
                         onSemanticClick = { handleTabTap(MapBarTab.Settings) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -1630,78 +1278,30 @@ internal fun MapBottomBar(
     }
 }
 
-/**
- * The bar's material. Its glass follows the lens ([lensFocus], [lensOpen]) outside composition, so a finger on the bar
- * recomposes neither this nor anything in it.
- */
 @Composable
 private fun BarPillSurface(
     palette: ChromePalette,
     overSheet: Boolean,
     reducedMotion: Boolean,
-    glassEnabled: Boolean,
-    solidBackdrop: Boolean,
-    cover: () -> Rect?,
-    lensFocus: () -> Offset,
-    lensOpen: () -> Float,
-    pullXSpring: AnalyticalSpring,
     gestureModifier: Modifier,
     content: @Composable (barPalette: ChromePalette) -> Unit,
 ) {
-    val sizeModifier = Modifier.fillMaxWidth().height(MAP_BAR_HEIGHT)
-    if (glassEnabled) {
-        // Apply rubber-band horizontal shift in layout placement (physical X for LTR & RTL) after
-        // gestureModifier so pointer coordinates stay unshifted while GL registered bounds track
-        // the moved surface without per-frame composition reads.
-        val pullOffsetModifier =
-            if (!reducedMotion) {
-                Modifier.absoluteOffset { IntOffset(pullXSpring.value.roundToInt(), 0) }
-            } else {
-                Modifier
-            }
-        Surface(
-            modifier =
-                sizeModifier
-                    .then(gestureModifier)
-                    .then(pullOffsetModifier)
-                    .liquidGlassSurface(
-                        kind = GlassKind.BAR,
-                        radius = 30.dp,
-                        opaqueBackdrop = solidBackdrop,
-                        cover = cover,
-                        focus = lensFocus,
-                        pressure = lensOpen,
-                    )
-                    .testTag(BAR_SURFACE_TAG),
-            shape = RoundedCornerShape(32.dp),
-            color = Color.Transparent,
-            contentColor = palette.barText,
-            border = null,
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-        ) {
-            content(palette)
-        }
-    } else {
-        val surfaceStyle = remember(palette, overSheet) { mapBarSurfaceStyle(palette, overSheet) }
-        val surfaceAnimMs = if (reducedMotion) 0 else 180
-        val barBg by animateColorAsState(surfaceStyle.containerColor, tween(surfaceAnimMs), label = "barBg")
-        val cursorBg by animateColorAsState(surfaceStyle.cursorColor, tween(surfaceAnimMs), label = "barCursorBg")
-        val barBorderColor by
-            animateColorAsState(surfaceStyle.borderColor, tween(surfaceAnimMs), label = "barBorderColor")
-        val barBorderWidth by animateDpAsState(surfaceStyle.borderWidth, tween(surfaceAnimMs), label = "barBorderWidth")
-        val barShadowElevation by
-            animateDpAsState(surfaceStyle.shadowElevation, tween(surfaceAnimMs), label = "barShadow")
-        val barPalette = remember(palette, barBg, cursorBg) { palette.copy(barBg = barBg, rowBg = cursorBg) }
-        Surface(
-            modifier = sizeModifier.testTag(BAR_SURFACE_TAG).then(gestureModifier),
-            shape = RoundedCornerShape(32.dp),
-            color = barBg,
-            border = BorderStroke(barBorderWidth, barBorderColor),
-            shadowElevation = barShadowElevation,
-        ) {
-            content(barPalette)
-        }
+    val surfaceStyle = remember(palette, overSheet) { mapBarSurfaceStyle(palette, overSheet) }
+    val surfaceAnimMs = if (reducedMotion) 0 else 180
+    val barBg by animateColorAsState(surfaceStyle.containerColor, tween(surfaceAnimMs), label = "barBg")
+    val cursorBg by animateColorAsState(surfaceStyle.cursorColor, tween(surfaceAnimMs), label = "barCursorBg")
+    val barBorderColor by animateColorAsState(surfaceStyle.borderColor, tween(surfaceAnimMs), label = "barBorderColor")
+    val barBorderWidth by animateDpAsState(surfaceStyle.borderWidth, tween(surfaceAnimMs), label = "barBorderWidth")
+    val barShadowElevation by animateDpAsState(surfaceStyle.shadowElevation, tween(surfaceAnimMs), label = "barShadow")
+    val barPalette = remember(palette, barBg, cursorBg) { palette.copy(barBg = barBg, rowBg = cursorBg) }
+    Surface(
+        modifier = Modifier.fillMaxWidth().height(MAP_BAR_HEIGHT).testTag(BAR_SURFACE_TAG).then(gestureModifier),
+        shape = RoundedCornerShape(32.dp),
+        color = barBg,
+        border = BorderStroke(barBorderWidth, barBorderColor),
+        shadowElevation = barShadowElevation,
+    ) {
+        content(barPalette)
     }
 }
 
@@ -1712,10 +1312,6 @@ private fun BarTabSlot(
     pressed: Boolean,
     palette: ChromePalette,
     reducedMotion: Boolean,
-    liquidGlass: Boolean,
-    tabWidthDpProvider: () -> Float,
-    cursorPosProvider: () -> Float,
-    lensOpenProvider: () -> Float,
     stateDesc: String?,
     onSemanticClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1731,16 +1327,10 @@ private fun BarTabSlot(
     val pressProgressState =
         animateFloatAsState(
             targetValue = if (pressed && !reducedMotion) 1f else 0f,
-            animationSpec =
-                when {
-                    reducedMotion -> tween(0)
-                    liquidGlass -> spring(dampingRatio = 0.60f, stiffness = 256f)
-                    else -> tween(200, easing = ChromeSpringEasing)
-                },
+            animationSpec = if (reducedMotion) tween(0) else tween(200, easing = ChromeSpringEasing),
             label = "barTabScale",
         )
     val label = tr(tab.label)
-    val tabIndex = tab.index.toFloat()
     Box(
         modifier =
             modifier
@@ -1763,20 +1353,9 @@ private fun BarTabSlot(
         Box(
             modifier =
                 Modifier.graphicsLayer {
-                    if (reducedMotion) {
-                        scaleX = 1f
-                        scaleY = 1f
-                    } else if (liquidGlass) {
-                        val lensMag = lensIconMagnification(tabIndex, cursorPosProvider(), lensOpenProvider())
-                        val pressScale = glassPressScale(pressProgressState.value, widthDp = tabWidthDpProvider())
-                        val s = lensMag * pressScale
-                        scaleX = s
-                        scaleY = s
-                    } else {
-                        val s = 1f - 0.08f * pressProgressState.value
-                        scaleX = s
-                        scaleY = s
-                    }
+                    val s = if (reducedMotion) 1f else 1f - 0.08f * pressProgressState.value
+                    scaleX = s
+                    scaleY = s
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -1849,10 +1428,6 @@ private fun SatelliteLoadingChip(
     palette: ChromePalette,
     reducedMotion: Boolean,
     modifier: Modifier = Modifier,
-    liquidGlass: Boolean = false,
-    liveBackdrop: Boolean = false,
-    opaqueBackdrop: Boolean = false,
-    cover: (() -> Rect?)? = null,
 ) {
     val offsetsMs = remember { intArrayOf(0, 300, 450, 750) }
     val infinite = if (!reducedMotion) rememberInfiniteTransition(label = "satTiles") else null
@@ -1870,24 +1445,13 @@ private fun SatelliteLoadingChip(
         )
     }
 
-    val fg = if (liquidGlass) palette.barText else palette.barBg
+    val fg = palette.barBg
     Surface(
-        modifier =
-            if (liquidGlass) {
-                modifier.liquidGlassSurface(
-                    kind = GlassKind.PILL,
-                    radius = 20.dp,
-                    liveBackdrop = liveBackdrop,
-                    opaqueBackdrop = opaqueBackdrop,
-                    cover = cover,
-                )
-            } else {
-                modifier
-            },
+        modifier = modifier,
         shape = RoundedCornerShape(20.dp),
-        color = if (liquidGlass) Color.Transparent else palette.barText,
+        color = palette.barText,
         tonalElevation = 0.dp,
-        shadowElevation = if (liquidGlass) 0.dp else 6.dp,
+        shadowElevation = 6.dp,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -1951,10 +1515,6 @@ internal fun MapTopicsPopover(
     onClose: () -> Unit,
     onRegisterRow: (key: String, bounds: Rect, action: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
-    liquidGlass: Boolean = false,
-    liveBackdrop: Boolean = false,
-    opaqueBackdrop: Boolean = false,
-    cover: (() -> Rect?)? = null,
 ) {
     val context = LocalContext.current
     val settings = model.settings
@@ -1988,7 +1548,6 @@ internal fun MapTopicsPopover(
     val maxListHeightNoCue =
         topicsPopoverMaxListHeight(
             screenHeight = screenHeight,
-            liquidGlass = liquidGlass,
             reserveScrollCue = false,
         )
     val rowsFittingWithoutCue = (maxListHeightNoCue.value / TOPIC_ROW_MIN_HEIGHT.value).toInt()
@@ -2001,7 +1560,6 @@ internal fun MapTopicsPopover(
         if (showScrollCue) {
             topicsPopoverMaxListHeight(
                 screenHeight = screenHeight,
-                liquidGlass = liquidGlass,
                 reserveScrollCue = true,
             )
         } else {
@@ -2016,26 +1574,13 @@ internal fun MapTopicsPopover(
         }
     val outerSafetyCap = minOf(480.dp, screenHeight * 0.62f)
 
-    val sizedModifier = modifier.fillMaxWidth().heightIn(max = outerSafetyCap).testTag(TOPICS_POPOVER_TAG)
     Surface(
-        modifier =
-            if (liquidGlass) {
-                sizedModifier.liquidGlassSurface(
-                    kind = GlassKind.CARD,
-                    radius = 25.dp,
-                    liveBackdrop = liveBackdrop,
-                    opaqueBackdrop = opaqueBackdrop,
-                    cover = cover,
-                    minBody = TOPICS_GLASS_BODY,
-                )
-            } else {
-                sizedModifier
-            },
+        modifier = modifier.fillMaxWidth().heightIn(max = outerSafetyCap).testTag(TOPICS_POPOVER_TAG),
         shape = RoundedCornerShape(25.dp),
-        color = if (liquidGlass) Color.Transparent else palette.barBg,
-        border = if (liquidGlass) null else BorderStroke(0.5.dp, palette.hair),
+        color = palette.barBg,
+        border = BorderStroke(0.5.dp, palette.hair),
         tonalElevation = 0.dp,
-        shadowElevation = if (liquidGlass) 0.dp else 6.dp,
+        shadowElevation = 6.dp,
     ) {
         Column(
             modifier =
@@ -2072,7 +1617,6 @@ internal fun MapTopicsPopover(
                     description = tr("3D terrain"),
                     aimed = aimedKey == "terrain",
                     palette = palette,
-                    liquidGlass = liquidGlass,
                     onBounds = { onRegisterRow("terrain", it, openTerrain) },
                     onClick = openTerrain,
                     pillHorizontalMargin = 2.dp,
@@ -2111,7 +1655,6 @@ internal fun MapTopicsPopover(
                     description = tr("Add-ons"),
                     aimed = aimedKey == "manage-addons",
                     palette = palette,
-                    liquidGlass = liquidGlass,
                     onBounds = { onRegisterRow("manage-addons", it, openAddons) },
                     onClick = openAddons,
                     pillHorizontalMargin = 7.dp,
@@ -2125,21 +1668,6 @@ internal fun MapTopicsPopover(
                         tint = if (highlighted) palette.accentInk else palette.barSecondary,
                     )
                 }
-            }
-
-            if (liquidGlass) {
-                val sepBrush =
-                    remember(palette.hair) {
-                        val clear = palette.hair.copy(alpha = 0f)
-                        Brush.horizontalGradient(0f to clear, 0.12f to palette.hair, 0.88f to palette.hair, 1f to clear)
-                    }
-                Box(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                            .height(1.dp)
-                            .background(sepBrush),
-                )
             }
 
             // .topic-list
@@ -2212,7 +1740,6 @@ internal fun MapTopicsPopover(
                         aimed = aimedKey == "master-overlays",
                         palette = palette,
                         reducedMotion = reducedMotion,
-                        liquidGlass = liquidGlass,
                         onToggle = toggleMaster,
                         onRegister = onRegisterRow,
                         icon = {
@@ -2236,7 +1763,6 @@ internal fun MapTopicsPopover(
                     aimed = aimedKey == "live-vehicles",
                     palette = palette,
                     reducedMotion = reducedMotion,
-                    liquidGlass = liquidGlass,
                     onToggle = toggleVehicles,
                     onRegister = onRegisterRow,
                     icon = {
@@ -2260,7 +1786,6 @@ internal fun MapTopicsPopover(
                         aimed = aimedKey == "stations-3d",
                         palette = palette,
                         reducedMotion = reducedMotion,
-                        liquidGlass = liquidGlass,
                         onToggle = toggleStations3d,
                         onRegister = onRegisterRow,
                         icon = {
@@ -2284,7 +1809,6 @@ internal fun MapTopicsPopover(
                     aimed = aimedKey == "buildings-3d",
                     palette = palette,
                     reducedMotion = reducedMotion,
-                    liquidGlass = liquidGlass,
                     onToggle = toggleBuildings3d,
                     onRegister = onRegisterRow,
                     icon = {
@@ -2356,7 +1880,6 @@ internal fun MapTopicsPopover(
                         aimed = aimedKey == rowKey,
                         palette = palette,
                         reducedMotion = reducedMotion,
-                        liquidGlass = liquidGlass,
                         onToggle = toggleLayer,
                         onRegister = onRegisterRow,
                         icon = {
@@ -2391,9 +1914,7 @@ internal fun MapTopicsPopover(
                                 .fillMaxWidth()
                                 .padding(horizontal = 18.dp)
                                 .height(0.75.dp)
-                                .background(
-                                    if (liquidGlass) palette.hair.copy(alpha = 0.14f) else palette.hair,
-                                ),
+                                .background(palette.hair),
                     )
                     Icon(
                         painter = painterResource(R.drawable.chrome_chevron_down),
@@ -2415,7 +1936,6 @@ private data class TopicsHeaderActionStyle(
 
 private fun topicsHeaderActionStyle(
     palette: ChromePalette,
-    liquidGlass: Boolean,
     highlighted: Boolean,
 ): TopicsHeaderActionStyle =
     when {
@@ -2424,18 +1944,6 @@ private fun topicsHeaderActionStyle(
                 fill = palette.rowBg,
                 borderColor = palette.accentInk,
                 borderWidth = 1.5.dp,
-            )
-        liquidGlass && palette.dark ->
-            TopicsHeaderActionStyle(
-                fill = Color.White.copy(alpha = 0.11f),
-                borderColor = Color.White.copy(alpha = 0.26f),
-                borderWidth = 1.dp,
-            )
-        liquidGlass ->
-            TopicsHeaderActionStyle(
-                fill = palette.barText.copy(alpha = 0.08f),
-                borderColor = palette.barText.copy(alpha = 0.24f),
-                borderWidth = 1.dp,
             )
         palette.dark ->
             TopicsHeaderActionStyle(
@@ -2460,7 +1968,6 @@ private fun TopicsHeaderActionButton(
     description: String,
     aimed: Boolean,
     palette: ChromePalette,
-    liquidGlass: Boolean,
     onBounds: (Rect) -> Unit,
     onClick: () -> Unit,
     pillHorizontalMargin: Dp,
@@ -2472,7 +1979,7 @@ private fun TopicsHeaderActionButton(
     val inputMode = LocalInputModeManager.current
     var focused by remember { mutableStateOf(false) }
     val highlighted = aimed || (focused && inputMode.inputMode == InputMode.Keyboard)
-    val style = topicsHeaderActionStyle(palette, liquidGlass, highlighted)
+    val style = topicsHeaderActionStyle(palette, highlighted)
     Box(
         modifier =
             modifier
@@ -2510,7 +2017,6 @@ private fun TopicSwitchRow(
     aimed: Boolean,
     palette: ChromePalette,
     reducedMotion: Boolean,
-    liquidGlass: Boolean,
     onToggle: () -> Unit,
     onRegister: (key: String, bounds: Rect, action: () -> Unit) -> Unit,
     icon: @Composable () -> Unit,
@@ -2552,7 +2058,6 @@ private fun TopicSwitchRow(
             checked = checked,
             palette = palette,
             reducedMotion = reducedMotion,
-            liquidGlass = liquidGlass,
         )
     }
 }
