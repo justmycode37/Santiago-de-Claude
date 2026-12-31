@@ -1,20 +1,9 @@
-// Fetches and unpacks the vehicles and landmarks for src/app/model-layer.ts, off the main thread.
-import {
-  landmarkShape,
-  openLandmark,
-  openVehicle,
-  pagePicture,
-  shapeBuffers,
-  vehicleShape,
-  type LandmarkFile,
-  type Shape,
-  type VehicleCar,
-} from './model-format.ts';
+// Fetches and unpacks the landmarks for src/app/model-layer.ts, off the main thread.
+import { landmarkShape, openLandmark, shapeBuffers, type LandmarkFile, type Shape } from './model-format.ts';
 
 export type ModelAsk =
-  | { id: number; kind: 'vehicle'; url: string; pages: string[]; side: 1024 | 512 }
   /** `level` -1: the coarsest, which comes first; `ways`: the materials that are a way over a bridge. */
-  | { id: number; kind: 'landmark'; url: string; level: number; ways: number[] };
+  { id: number; kind: 'landmark'; url: string; level: number; ways: number[] };
 /** How high the way over a landmark's bridge is: metres above the sea in squares of `cell` metres, NaN beside it. */
 export interface Deck {
   x: number;
@@ -25,7 +14,6 @@ export interface Deck {
   z: Float32Array;
 }
 export type ModelAnswer =
-  | { id: number; kind: 'vehicle'; cars: VehicleCar[]; shapes: Shape[][]; pages: ImageBitmap[] }
   | { id: number; kind: 'landmark'; head: Omit<LandmarkFile, 'body'>; level: number; shape: Shape; deck: Deck | null }
   | { id: number; kind: 'error'; error: string };
 
@@ -114,17 +102,6 @@ async function answer(ask: ModelAsk): Promise<void> {
       ...(deck ? [deck.z.buffer as ArrayBuffer] : []),
     ]);
   }
-  const [file, ...pages] = await Promise.all([
-    get(ask.url).then(async (r) => openVehicle(await r.arrayBuffer())),
-    ...ask.pages.map(async (p) => pagePicture(await (await get(p)).blob(), ask.side)),
-  ]);
-  const shapes = await Promise.all(
-    file.cars.map((c, i) => Promise.all(c.levels.map((_, l) => vehicleShape(file, i, l)))),
-  );
-  scope.postMessage({ id: ask.id, kind: 'vehicle', cars: file.cars, shapes, pages }, [
-    ...shapes.flat().flatMap(shapeBuffers),
-    ...pages,
-  ]);
 }
 if (typeof document === 'undefined' && typeof scope.postMessage === 'function')
   scope.onmessage = ({ data }) =>

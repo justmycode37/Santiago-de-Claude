@@ -12,7 +12,7 @@ Trains, trams, buses, boats and cabins on the map look like the real ones: their
 | `Map/Model/VehicleMake.swift` | `VehicleMakes`: the make of a trip. `VehicleMake.looks`: which model each part is |
 | `World/Traffic/TrafficModels.swift` | Brings models to the graphics chip when one is first seen, and gives them back |
 | `World/Traffic/ModelShader.swift` | How they are lit |
-| [`fleet.rs`](../../../engine/rust/crates/map/src/vehicles/fleet.rs) | Their pictures from above, for the flat map |
+| [`vehicles/`](../../../engine/rust/crates/map/src/vehicles/solid.rs) | The map engine's own drawing of them, from `data/vehicles3d` |
 
 ## Which vehicle a trip gets
 

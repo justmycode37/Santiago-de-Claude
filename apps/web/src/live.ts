@@ -560,7 +560,7 @@ export interface StoodCoach {
   front: Metres;
   width: number;
   height: number;
-  /** As in app/model-shaders.ts. */
+  /** By kante-coach: its cabs, doors, joint. */
   flags: number;
   /** Its number in the list of cars; -1: a plain shape. */
   car: number;
