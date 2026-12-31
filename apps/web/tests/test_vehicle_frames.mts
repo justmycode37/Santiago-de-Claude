@@ -105,7 +105,6 @@ fakeModule('vehicle-3d.ts', {
   TILTED: 3,
   groundAt: () => 0,
   view3D: () => null,
-  wayDown: () => null,
   wayHeight: () => 0,
 });
 fakeModule('map13-pace.ts', {

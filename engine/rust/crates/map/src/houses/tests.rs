@@ -125,6 +125,7 @@ fn of_the_app(address: &str) -> Option<Vec<u8>> {
     let mut file = std::fs::File::open(match folder {
         "stations" => format!("{root}apps/ios/Santiago/Resources/Stations/{name}"),
         "landmarks" => format!("{root}apps/ios/Santiago/Resources/Landmarks/{name}"),
+        "map" => format!("{root}apps/ios/Santiago/Resources/Data/Map/{name}"),
         _ => format!("{root}data/{path}"),
     })
     .ok()?;

@@ -1,6 +1,7 @@
 //! The shape of the land under the tilted map: heights from open elevation tiles, the meshes the ground is laid over, and
 //! how high a place is for whatever stands on it (`Eye`). Flat, the map has none of it.
 use crate::camera::{lon_lat, Camera, TileId};
+use crate::ways::Ways;
 use glam::{DMat4, DVec2, DVec3, DVec4};
 use rustc_hash::FxHashMap;
 
@@ -121,6 +122,8 @@ pub struct Land {
     pub span: Option<[f64; 2]>,
     /// When the elevation last followed the ground.
     pub since: Option<f64>,
+    /// What carries a way over the land, and through it.
+    pub(crate) ways: Ways,
 }
 
 impl Land {
@@ -322,6 +325,9 @@ impl<'a> Eye<'a> {
     /// Metres above the sea; `None`: not known yet.
     pub fn ground(&self, p: DVec2) -> Option<f64> {
         self.land.and_then(|l| l.height(p))
+    }
+    pub(crate) fn ways(&self) -> Option<&'a Ways> {
+        self.land.map(|l| &l.ways)
     }
     /// The tile that is from: another one, and what stands there has to stand anew.
     pub fn under(&self, p: DVec2) -> Option<TileId> {
