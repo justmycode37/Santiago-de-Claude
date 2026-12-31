@@ -324,6 +324,52 @@ await testAsync('they are asked for once they are in it, and then it is measured
   await settled();
   assert(o.drawn(v, o.show()!)!.rec.way!.laid === laid, 'the same line');
 });
+await testAsync('tracks that come late: the vehicle goes over to them unseen, and as far along as it was', async () => {
+  const o = own(),
+    v = hop('a', 1),
+    fleet = new VehicleFleet(),
+    key = `a|${DAY}`;
+  let there = false;
+  o.tracks = (rides: wire.Trip[]) => (there ? Promise.resolve(north(rides, 9)) : null);
+  o.follow(o.planOf(ride(), 0, trip(), 40));
+  let metres = go(o, 40);
+  fleet.own = (w: typeof v) => ((on) => on && o.drawn(w, on))(o.show());
+  /** Metres to the east and to the north: where it is drawn, and where a camera with it looks. */
+  type Seen = { at: number[]; eye: number[]; strength: number; change?: number | null };
+  const xy = ([lat, lon]: number[]) => [(lon - ZERO[0]) / (east(ZERO, 1)[0] - ZERO[0]), (lat - ZERO[1]) * 111320],
+    seen: Seen[] = [],
+    from = device,
+    FPS = 60;
+  for (let k = 0; k < 5 * FPS; k++) {
+    device = from + k / FPS;
+    if (k && k % FPS === 0) {
+      metres += 10;
+      o.fix({ ll: east(ZERO, metres), acc: 6, t: device * 1000, speed: 10, course: 90 }, {}, null);
+    }
+    if (k === 2.5 * FPS) {
+      there = true;
+      o.tracksCame(1);
+      await settled();
+    }
+    fleet.frame([v], device + 3600, device, { zoom: 16 });
+    const s = fleet.shown()[key] as unknown as Seen;
+    seen.push({ ...s, at: xy(s.at), eye: xy(s.eye) });
+  }
+  near(seen[0].at[1], 0, 0.1, 'on the line at first');
+  near(seen.at(-1)!.at[1], 9, 0.1, 'on its track at the end');
+  const steps = seen.slice(1).map((s, k) => ({ s, was: seen[k] })),
+    most = (of: (x: (typeof steps)[0]) => number) => Math.max(...steps.map(of)),
+    aside = most(({ s, was }) => Math.abs(s.at[1] - was.at[1]) * s.strength),
+    along = most(({ s, was }) => Math.abs(s.at[0] - was.at[0])),
+    camera = most(({ s, was }) => Math.hypot(s.eye[0] - was.eye[0], s.eye[1] - was.eye[1])),
+    fading = seen.filter((s) => s.change != null).length / FPS;
+  console.log(
+    `  ${aside.toFixed(2)} m aside as far as it is seen, ${along.toFixed(2)} m along and ${camera.toFixed(2)} m of the camera's in a picture; it fades for ${fading.toFixed(2)} s`,
+  );
+  // (at ten metres a second it goes 0.17 m from one picture to the next)
+  assert(aside < 0.6 && along < 0.5 && camera < 1.2, 'nothing leaps');
+  near(fading, 0.6, 0.05);
+});
 await testAsync('an answer that comes too late counts no more, and without one it is as it was sent', async () => {
   const told: { op: string; ids: string[]; laid: boolean }[] = [],
     waits: ((hops: wire.Hop[] | null) => void)[] = [],

@@ -96,6 +96,7 @@ What is not the same, and why:
 - It begins as soon as the page has fixes faster than a walk, or a journey is open. Without the rules' file, a fix or a vehicle near, all is as without it.
 - A vehicle that an answer has only half of (no stop it comes from or goes to, no number of that) is left out, and the others are told of all the same.
 - With `?own=0` none of it begins (`ownOn` in `app/own-vehicle.ts`, `test_own_off.mts`).
+- For whom the tracks are loaded, and for whom not, is tested on the page's own parts (`test_own_rails.mts`).
 - Vehicles are known where the map asks for them: from zoom 14 on, and at any zoom those of an open journey. While one is followed the others stay on the map.
 - Somebody who goes in a vehicle looks at where they are: what the map asks for then is answered on the device, where the timetable is open in the browser.
 - The followed ride goes by the place of its vehicle. What the engine answered is kept beside it (`answered` in `said.ts`): the engine is asked with that, and it holds again once the place makes no times any more.
