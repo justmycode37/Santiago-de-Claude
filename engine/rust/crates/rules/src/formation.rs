@@ -19,7 +19,6 @@ pub enum Question {
     Section(Vec<Coach>),
     Picks { coaches: Vec<Coach>, cls: u8, wheelchair: bool, alight: Option<Vec<String>> },
     Pick(Vec<Candidate>),
-    Walk(Vec<Option<Walk>>),
     Chain(Chain),
     Nearest { coaches: Option<Vec<Coach>>, section: bool, missing: Option<String> },
 }
@@ -36,17 +35,6 @@ impl Question {
             Self::Section(coaches) => json!(exclusive(&coaches)),
             Self::Picks { coaches, cls, wheelchair, alight } => picks(&coaches, cls, wheelchair, alight.as_deref()),
             Self::Pick(candidates) => json!(pick(&candidates)),
-            Self::Walk(walks) => {
-                let best = walks
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, w)| {
-                        let w = w.as_ref()?;
-                        Some((i, w.seconds + if w.relaxed { 100_000. } else { 0. }))
-                    })
-                    .min_by(|a, b| a.1.total_cmp(&b.1));
-                best.map_or(Value::Null, |(i, rank)| json!({"index":i,"rank":rank}))
-            }
             Self::Chain(chain) => json!(chain.path()),
             Self::Nearest { coaches, section, missing } => {
                 let list = coaches.as_deref().unwrap_or_default();
@@ -520,12 +508,6 @@ fn pick(candidates: &[Candidate]) -> Option<&str> {
         }
     }
     best
-}
-
-#[derive(Deserialize)]
-pub struct Walk {
-    seconds: f64,
-    relaxed: bool,
 }
 
 type Costs = Vec<Option<f64>>;
@@ -1075,7 +1057,6 @@ mod tests {
     fn walking_costs_distinguish_unmeasured_and_unreachable() {
         assert_eq!(ask(json!({"pick":[{"id":"a","inS":10,"outS":-1},{"id":"b","inS":20}]})), Value::Null);
         assert_eq!(ask(json!({"pick":[{"id":"a","inS":10,"outS":1},{"id":"b","inS":9,"outS":2.4}]})), "b");
-        assert_eq!(ask(json!({"walk":[null,{"seconds":2,"relaxed":true},{"seconds":5,"relaxed":false}]}))["index"], 2);
         assert_eq!(
             ask(json!({"chain":{"counts":[2,2,1],"first":[3,5],"changes":[[[null,11],[1,8]],null]}})),
             json!([1, 0, 0])

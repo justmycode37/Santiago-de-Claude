@@ -233,6 +233,7 @@ for (let i = 0; i < (PER > 5 ? 30 : 8); i++) {
     mode: 'train',
     role: 'board',
     through: true,
+    publicTrip: true,
     number: String(1000 * k + i),
     operator: 'SBB',
     category: 'IC',

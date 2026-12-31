@@ -5,6 +5,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import kante.v1.Coord
@@ -23,13 +24,15 @@ import kotlinx.coroutines.withContext
 sealed interface StationPoint {
     /**
      * A platform or stop edge ("7", "7A-D", "Kante H"); [uic] the stop's number or the engine's station id. [spot]:
-     * where the train or bus stands at it, when that is known: the way starts or ends right there.
+     * where the train or bus stands at it, when that is known: the way starts or ends right there. [chosen]: you chose
+     * its sector yourself, and the way does not go to a door of your train instead.
      */
     data class Platform(
         val ref: String,
         val uic: String? = null,
         val sector: String? = null,
         val spot: Coord? = null,
+        val chosen: Boolean = false,
     ) : StationPoint {
         /** Another sector than where the train stands. */
         fun inSector(name: String) = copy(sector = name, spot = null)
@@ -305,6 +308,16 @@ internal class StationViewState(
 
     private val hereTracker = StationHereTracker()
 
+    /**
+     * The door the way goes to, and what was asked for in its place: another start or setting can have a better door.
+     */
+    private var aimed: Pair<StationPoint, StationPoint>? = null
+
+    /** Whether the way goes to your train. */
+    val goesToTrain: Boolean
+        get() =
+            train?.let { t -> (to as? StationPoint.Platform)?.let { StationTrain.samePlatform(it.ref, t.ref) } } == true
+
     private var routeJob: Job? = null
     private var generation = 0
 
@@ -423,7 +436,8 @@ internal class StationViewState(
         frameWhole = false
         val l = loaded
         val a = from
-        val b = to
+        val b = aimed?.takeIf { it.first == to }?.second ?: to
+        val doors = StationTrain.boardingDoors(train).takeIf { goesToTrain }.orEmpty()
         val planned = journeyWalk?.takeIf { l?.model?.layoutNote != null }
         generation++
         val gen = generation
@@ -445,24 +459,22 @@ internal class StationViewState(
         val p = prefs
         val m = l.model
         routeJob = scope.launch {
+            var goal = b
             val (r, st, way) =
                 try {
                     withContext(Dispatchers.Default) {
-                        val r =
-                            if (planned != null) l.route(planned, ((b ?: a) as? StationPoint.Platform)?.ref)
-                            else routeBetween(l, a!!, b!!, p)
+                        if (planned != null || a == null || b == null) {
+                            val r = planned?.let { l.route(it, ((b ?: a) as? StationPoint.Platform)?.ref) }
+                            return@withContext Triple(r, null, r?.let { StationWalk.through(m, it) })
+                        }
+                        goal = atDoor(m, a, b, doors, p) ?: b
+                        val r = routeBetween(l, a, goal, p)
                         val st =
-                            if (
-                                planned == null &&
-                                    a is StationPoint.Platform &&
-                                    b != null &&
-                                    a.sector == null &&
-                                    r != null
-                            ) {
-                                runCatching { m.rules.sectors(endpoint(m, a, true), endpoint(m, b, true), p) }
+                            if (a is StationPoint.Platform && a.sector == null && r != null) {
+                                runCatching { m.rules.sectors(endpoint(m, a, true), endpoint(m, goal, true), p) }
                                     .getOrNull()
                                     ?: runCatching {
-                                        m.rules.sectors(endpoint(m, a, false), endpoint(m, b, false), p)
+                                        m.rules.sectors(endpoint(m, a, false), endpoint(m, goal, false), p)
                                     }
                                         .getOrNull()
                             } else null
@@ -478,6 +490,8 @@ internal class StationViewState(
                 }
             if (gen != generation) return@launch
             routing = false
+            aimed = goal?.let { door -> b?.let { Pair(door, it) } }
+            to = goal
             route = r
             hereTracker.reset()
             walk = way
@@ -758,6 +772,24 @@ internal class StationViewState(
                         p.tolerance,
                     )
             }
+
+        /**
+         * The best of your train's [doors] for the way to [b]. Null: it stays with the sector or platform asked for.
+         */
+        fun atDoor(
+            m: Station3D.Model,
+            a: StationPoint,
+            b: StationPoint,
+            doors: List<StationTrain.Door>,
+            p: StationRouter.Prefs,
+        ): StationPoint.Platform? {
+            if (b !is StationPoint.Platform || b.chosen || doors.isEmpty()) return null
+            fun find(withUic: Boolean) =
+                m.rules.door(endpoint(m, a, withUic), endpoint(m, b, withUic) as StationRouter.Endpoint.Stop, doors, p)
+            val door = find(true) ?: find(false) ?: return null
+            val (lat, lon) = m.toLatLng(door.spot)
+            return b.copy(sector = door.sector ?: b.sector, spot = coord(lat, lon))
+        }
 
         /**
          * The route, first with the stop ids given, then by platform name alone (a platform of another stop id of the

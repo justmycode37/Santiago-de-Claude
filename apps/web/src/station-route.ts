@@ -51,6 +51,14 @@ type StationRoutePlace =
       ll?: undefined;
     }
   | { ll: LngLat; level?: number | null; stop?: undefined; node?: undefined; entrance?: undefined; xy?: undefined };
+/** A train as an end of a walk, by the doors of each coach in question. `exact`: right at a door, not only in its sector. */
+export type StationTrainEnd = {
+  stop: StationRouteStopRef;
+  doors: { xy: XY; sector?: string | null }[][];
+  exact?: boolean;
+};
+/** The shortest walk between two coaches and the doors it takes. `rank`: how it compares with others. */
+export type StationDoorWalk = { from: number; to: number; seconds: number; rank: number };
 export interface StationRoutePrefs {
   stepFree?: boolean;
   fewerStairs?: boolean;
@@ -258,6 +266,11 @@ const floors = (model: StationModel, places: Places): (number | null)[] =>
 /** Where trains, trams and buses stand (train-layout.ts). */
 const vehicles = (model: StationModel, what: 'train' | 'vehicle' | 'usual', raw: object): Reply =>
   ask(model, what, { raw }, null);
+/** The best doors for a walk to a train, from one, or from train to train: from each coach (or the place) to each. */
+function doors(model: StationModel, from: DoorEnd, to: DoorEnd, prefs?: StationRoutePrefs | null) {
+  const { walks = [], best } = ask(model, 'doors', from, to, prefs);
+  return { walks, best };
+}
 type Match = Omit<End, 'stop' | 'entrance'> & { stop?: number; entrance?: number };
 type Directions = Omit<StationRouteResult, 'fromStop' | 'toStop'> & {
   fromStop: number | null;
@@ -273,10 +286,13 @@ type Reply = {
   times?: StationRouteSectorTimes;
   layout?: TrainLayout | null;
   layouts?: UsualTrain[];
+  walks?: (StationDoorWalk | null)[][];
+  best?: [from: number, to: number] | null;
 };
-function queryOf(model: StationModel, from: RouteEnd, to: RouteEnd, prefs?: StationRoutePrefs | null) {
-  const endpoint = (e: RouteEnd) => {
-    if (!e?.ll) return e;
+type DoorEnd = RouteEnd | StationTrainEnd;
+function queryOf(model: StationModel, from: DoorEnd, to: DoorEnd, prefs?: StationRoutePrefs | null) {
+  const endpoint = (e: DoorEnd) => {
+    if (!e || 'doors' in e || !e.ll) return e;
     const xy = toLocal(model, e.ll);
     const stop = e.stop && e.spot ? { ...e.stop, at: e.stop.at ?? xy } : e.stop;
     const { level, number, uic, tolerance, outside } = e;
@@ -288,8 +304,8 @@ type Places = { xy?: XY; number: number }[];
 function ask(
   model: StationModel,
   what: string,
-  from: RouteEnd | { raw: object },
-  to: RouteEnd,
+  from: DoorEnd | { raw: object },
+  to: DoorEnd,
   prefs?: StationRoutePrefs | null,
 ): Reply {
   const rules = rulesNow();
@@ -531,6 +547,7 @@ export const StationRoute = {
   closures,
   floors,
   vehicles,
+  doors,
   resolve,
   platformKey,
   levelName,
