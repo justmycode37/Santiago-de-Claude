@@ -264,6 +264,11 @@ pub struct TileId {
 }
 
 impl TileId {
+    /// The one of a level that a place of the world is in.
+    pub fn at(p: DVec2, z: u8) -> Self {
+        let p = (p * f64::from(z).exp2()).max(DVec2::ZERO);
+        Self { z, x: p.x as u32, y: p.y as u32 }
+    }
     /// Its corner in the north-west, and its side.
     pub fn square(self) -> (DVec2, f64) {
         let side = f64::from(self.z).exp2().recip();
