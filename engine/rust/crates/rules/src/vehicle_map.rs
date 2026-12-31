@@ -3,6 +3,7 @@ pub(super) mod body;
 mod contact;
 mod fleet;
 mod interpolate;
+pub(super) mod likely;
 pub(super) mod run;
 mod traffic;
 mod visibility;
@@ -10,6 +11,11 @@ use crate::geo::{dist_km, dist_m, Place};
 use crate::own::motion::{way_share, HopMotion};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::Arc;
+/// Where the ways of a mode are tracks.
+pub fn rails(mode: i32) -> bool {
+    matches!(mode, 1 | 2 | 4 | 6 | 8)
+}
 struct Phase {
     standing: bool,
     now: f64,
@@ -42,7 +48,6 @@ pub enum Question {
     Adjust(body::Adjust),
     Deck(body::Deck),
     Camera(body::Camera),
-    Run(run::Query),
     Meeting([contact::Track; 2]),
     Close(Vec<contact::Track>),
     Register(body::Register),
@@ -68,7 +73,6 @@ impl Question {
             Self::Deck(q) => q.answer(),
             Self::Camera(q) => crate::json(q.at()),
             Self::Seat(s) => crate::json(s.at()),
-            Self::Run(q) => q.answer(),
             Self::Meeting(rows) => contact::Track::meeting(rows),
             Self::Close(rows) => contact::Track::close(rows),
             Self::Register(line) => line.open(),
@@ -126,8 +130,8 @@ pub struct Schedule {
     /// Answer time and time fraction at that instant.
     anchor: Option<[f64; 2]>,
     motion: Option<HopMotion>,
-    /// Optional handle to the speed profile of a surveyed train.
-    run: Option<usize>,
+    #[serde(skip)]
+    run: Option<Arc<run::Table>>,
 }
 
 impl Schedule {
@@ -144,7 +148,7 @@ impl Schedule {
     }
 
     fn share(&self, t: f64) -> f64 {
-        if let Some(share) = self.run.and_then(|id| run::share(id, self.fraction(t))) {
+        if let Some(share) = self.run.as_ref().and_then(|run| run::sample(run, self.fraction(t))) {
             return share;
         }
         way_share(self.motion.filter(|m| m.cruise > 0.0), self.arr - self.dep, self.fraction(t))
@@ -499,10 +503,6 @@ mod tests {
         assert_eq!(sample(300, 10, 100, Value::Null), json!([1.0, 1.0, 0.0]));
         let measured = ask(json!({"sample":[1,0,10,null,[1,1,2,16],null]}));
         assert_eq!(measured, json!([0.1, 0.03125, 0.09375]));
-        let restored = ask(json!({"run":{"restore":[[0,1],[0,1],[1,1]]}}));
-        let survey = ask(json!({"sample":{"now":1,"dep":0,"arr":4,"run":restored["id"]}}));
-        assert_eq!(survey, json!([0.25, 0.25, 0.25]));
-        ask(json!({"run":{"close":restored["id"]}}));
     }
 
     #[test]

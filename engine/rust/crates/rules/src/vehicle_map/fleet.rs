@@ -6,6 +6,8 @@
 //! at a metre of those lines, the vehicle a phone is in, and its frames.
 use super::body::{look, Body, Camera, Plan, Reach, Ride, Way};
 use super::interpolate::Forecast;
+use super::likely::{self, Times};
+use super::run::{self, Known as Limits, Table};
 use super::traffic::{Arrangement, Item, Level, State};
 use super::visibility::{metres_outside, rank, sight, Bounds, Candidate, Delay};
 use super::{Fade, Frame, Hop, Phase, Previous, Rear, Replacement, Schedule, Source, Span};
@@ -138,7 +140,7 @@ pub struct Once {
 }
 impl Once {
     pub fn answer(self) -> Value {
-        let row = Arc::new(self.row.pin());
+        let row = Arc::new(self.row.pin().timed());
         let Some(leg) = (if self.f.is_some() { row.told() } else { row.at(self.now) }) else { return Value::Null };
         let s = match self.f {
             Some(f) => Shown::put(leg, f, 0.),
@@ -222,7 +224,12 @@ struct Record {
     /// When the answer was right, and how far along it was then by time.
     anchor: Option<[f64; 2]>,
     motion: Option<HopMotion>,
-    run: Option<usize>,
+    /// How its times were found: of a train that is not one of the journey under way.
+    likely: Option<likely::Forecast>,
+    #[serde(skip)]
+    told: Option<f64>,
+    #[serde(skip)]
+    run: Option<Arc<Table>>,
     way: Option<Way>,
     behind: Option<Way>,
     onward: Option<Onward>,
@@ -245,7 +252,8 @@ struct Onward {
     dep: f64,
     arr: f64,
     motion: Option<HopMotion>,
-    run: Option<usize>,
+    #[serde(skip)]
+    run: Option<Arc<Table>>,
     way: Option<Way>,
 }
 #[derive(Clone, Default, PartialEq, Deserialize)]
@@ -277,7 +285,7 @@ struct Leg {
     arr: f64,
     anchor: Option<[f64; 2]>,
     motion: Option<HopMotion>,
-    run: Option<usize>,
+    run: Option<Arc<Table>>,
     way: Option<Way>,
     behind: Option<Way>,
     onward: Option<Onward>,
@@ -291,6 +299,38 @@ impl Record {
         self.behind = self.behind.map(Way::pin);
         if let Some(o) = &mut self.onward {
             o.way = o.way.take().map(Way::pin)
+        }
+        self
+    }
+    /// When it goes, and how it runs: once for each answer that tells of it.
+    fn timed(mut self) -> Self {
+        self.told = self.anchor.map(|a| a[0]);
+        if let Some(f) = self.likely.take().filter(|_| self.mode == 1) {
+            let now = Times { dep: self.dep, arr: self.arr, motion: self.motion };
+            let next = self.onward.as_ref().map(|o| Times { dep: o.dep, arr: o.arr, motion: o.motion });
+            let (now, next, is_other) = f.times(self.from == self.to, self.seq, now, next);
+            (self.dep, self.arr) = (now.dep, now.arr);
+            if let Some((o, next)) = self.onward.as_mut().zip(next) {
+                (o.dep, o.arr) = (next.dep, next.arr)
+            }
+            if is_other {
+                self.anchor = None
+            }
+        }
+        let run = |motion, seconds, way: Option<&Way>| {
+            let limits = way.and_then(|w| Some((w.start, w.end, w.limits()?)));
+            run::of(
+                self.mode,
+                motion,
+                seconds,
+                limits.as_ref().map(|(start, end, limits)| Limits { start: *start, end: *end, limits }),
+            )
+        };
+        let now = run(self.motion, self.arr - self.dep, self.way.as_ref());
+        let next = self.onward.as_ref().and_then(|o| run(o.motion, o.arr - o.dep, o.way.as_ref()));
+        self.run = now;
+        if let Some(o) = &mut self.onward {
+            o.run = next
         }
         self
     }
@@ -309,7 +349,7 @@ impl Record {
             arr: self.arr,
             anchor: self.anchor,
             motion: self.motion,
-            run: self.run,
+            run: self.run.clone(),
             way: self.way.clone().filter(|_| from != to),
             behind: self.behind.clone(),
             onward: self.onward.clone().filter(|_| ends.is_some()),
@@ -387,7 +427,7 @@ impl Leg {
         Hop { from: self.from, to: self.to, seq: self.seq, len: self.metres(), duration: self.arr - self.dep }
     }
     fn time(&self, now: f64) -> Schedule {
-        Schedule { now, dep: self.dep, arr: self.arr, anchor: self.anchor, motion: self.motion, run: self.run }
+        Schedule { now, dep: self.dep, arr: self.arr, anchor: self.anchor, motion: self.motion, run: self.run.clone() }
     }
     /// `came`: the way it came by, where the hop before is known better than this one tells.
     fn plan(&self, f: f64, came: Option<&Way>) -> Plan {
@@ -688,6 +728,7 @@ struct Step {
 struct Own {
     /// The hop it is on, by the ways the phone goes by.
     record: Record,
+    /// How far along that its middle is.
     f: f64,
     speed: f64,
     /// It was put elsewhere.
@@ -886,7 +927,7 @@ impl Fleet {
 
     fn put(&mut self, q: Put) {
         for r in q.rows {
-            let r = Arc::new(r.pin());
+            let r = Arc::new(r.pin().timed());
             let k = self.vehicles.iter().position(|v| v.id == r.id).unwrap_or_else(|| {
                 self.vehicles.push(Vehicle::new(r.id.clone(), q.clock));
                 self.vehicles.len() - 1
@@ -950,7 +991,7 @@ impl Fleet {
             {
                 continue;
             }
-            let told = record.anchor.map(|a| a[0]);
+            let told = record.told;
             // (an unstamped clock goes on from the answer)
             let now = q.now.or_else(|| Some(told? + (q.clock - v.heard).max(0.))).unwrap_or(record.dep);
             let now = told.map_or(now, |t| now.max(t));
@@ -976,7 +1017,8 @@ impl Fleet {
 
     /// The one a phone is in: where that has it. It makes way for none.
     fn ridden(fade: &mut Option<(f64, Shown, bool)>, o: &Own, leg: Leg, was: Option<Shown>, now: f64) -> Shown {
-        let mut new = Shown::put(leg, o.f, o.speed);
+        let f = Plan::centred(leg.plan(o.f, None));
+        let mut new = Shown::put(leg, f, o.speed);
         let at = new.at;
         if let Some(was) = was.filter(|w| o.jumped && fade.is_none() && dist_m(w.at, at) > 2.) {
             *fade = Some((now, was, o.entry))
@@ -1531,6 +1573,43 @@ mod tests {
         assert_eq!(map.ask(json!({"answer":held}))["keep"], json!(["a", "b"]));
         let gone = map.ask(json!({"step":{"now":500,"clock":500}}));
         assert_eq!(gone["gone"], json!(["a"]));
+    }
+
+    #[test]
+    fn the_middle_of_the_one_a_phone_is_in_is_where_the_phone_has_it() {
+        let map = Map::new();
+        let mut tram = bus("a");
+        (tram["mode"], tram["make"]) = (json!(2), json!({"length":42}));
+        (tram["way"], tram["marks"]) = (way(&[[47., 7.], [47., 7.01]]), json!([[47, 7], [47, 7.01], null]));
+        map.put(json!([tram]));
+        let at = |f: f64| {
+            let own = json!({"record":tram,"f":f,"speed":5.});
+            map.ask(json!({"step":{"now":50,"clock":1,"own":own}}));
+            let at = map.ask(json!({"shown":["a"]}))["a"]["at"].clone();
+            crate::geo::dist_m(serde_json::from_value(at).unwrap(), [47., 7.].into())
+        };
+        let whole = crate::geo::dist_m([47., 7.].into(), [47., 7.01].into());
+        for f in [0.05, 0.5, 0.95] {
+            assert!((at(f) - f * whole).abs() < 0.2, "{f}: {} of {whole}", at(f))
+        }
+    }
+
+    #[test]
+    fn a_train_runs_at_its_likely_times() {
+        let map = Map::new();
+        let mut train = bus("a");
+        (train["mode"], train["dep"], train["arr"]) = (json!(1), json!(1000), json!(1600));
+        train["motion"] = json!({"accel":0.5,"brake":0.6,"cruise":30,"lenM":12_000});
+        let mut likely = train.clone();
+        likely["id"] = json!("b");
+        likely["likely"] = json!({"category":"IC"});
+        let mut other = likely.clone();
+        (other["id"], other["mode"]) = (json!("c"), json!(3));
+        map.put(json!([train, likely, other]));
+        let at = |now: f64| map.step(now, now);
+        let early = at(1010.);
+        assert!(num(&early["a"]["f"]) > 0. && num(&early["b"]["f"]) == 0. && num(&early["c"]["f"]) > 0.);
+        assert_eq!(num(&map.step(1580., 5000.)["b"]["f"]), 1.);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Train formation at a stop, the portion to board and the position of its coaches on a platform.
 //! Adapters supply timetable identifiers, local station geometry in metres and walk costs.
 pub(crate) mod berth;
-mod fleet;
+pub mod fleet;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};

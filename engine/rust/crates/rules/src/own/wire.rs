@@ -1,5 +1,5 @@
 //! Typed tracker events. Only the caller's handle survives a call on the host.
-use super::hop::Hop;
+use super::hop::{Hop, Marks};
 use super::motion::Mode;
 use super::plan::*;
 use super::ride::{Entry, Out, Ride};
@@ -146,6 +146,7 @@ pub struct Track {
     fix: Option<Seen>,
     dot: Option<Place>,
     shown: Option<Vec<Shown>>,
+    /// Only of a recording: where the middle of the one they are in halted as it was drawn then. Else that follows from its way.
     stands: Option<Vec<Stand>>,
     probe: Option<bool>,
     steps: Option<u32>,
@@ -247,7 +248,14 @@ impl Session {
                 *self = Self::default();
                 self.tracker.plan(plan);
             }
-            Op::Know => tracker.know(q.near.ok_or("missing vehicles")?, now),
+            Op::Know => {
+                // (the one they are in and the one of their journey keep the times that everything else says of them)
+                let own = [tracker.ride.as_ref().map(|r| r.id.clone()), tracker.plan.as_ref().map(|p| p.id.clone())];
+                let near = q.near.ok_or("missing vehicles")?;
+                let is_own = |v: &Near| own.iter().flatten().any(|id| *id == v.id);
+                let near = near.into_iter().map(|v| if is_own(&v) { v } else { v.as_likely() });
+                tracker.know(near.collect(), now)
+            }
             Op::Plan => tracker.plan(q.plan),
             Op::Fix => {
                 // (one without an accuracy is none)
@@ -257,10 +265,11 @@ impl Session {
                         shown: q.shown.unwrap_or_default().into_iter().map(|s| (s.id, (s.seq, s.share))).collect(),
                         dot: q.dot,
                         probe: q.probe.unwrap_or_default(),
+                        stands: q.stands,
                         ..Default::default()
                     };
                     if let Some(r) = &mut tracker.ride {
-                        r.stands = q.stands.unwrap_or_default();
+                        r.told.clone_from(&map.stands);
                     }
                     tracker.take(&f, &map);
                     self.pending = map.pending.into_inner();
@@ -269,7 +278,7 @@ impl Session {
             }
             Op::Attach => {
                 if let Some(p) = self.pending.take() {
-                    tracker.attach(p, q.shown.unwrap_or_default().first(), q.stands.unwrap_or_default());
+                    tracker.attach(p, q.shown.unwrap_or_default().first(), q.stands);
                 }
             }
             Op::Step => {
@@ -302,6 +311,7 @@ impl Session {
                 let b = q.begin.ok_or("missing ride")?;
                 let way = self.way.take().filter(|w| !w.is_empty()).ok_or("missing way")?;
                 let mut ride = Ride::new(&b.id, way, b.length, 0, &fix.ok_or("missing fix")?, b.place);
+                ride.told = q.stands;
                 if let Some(seat) = b.seat {
                     ride = ride.seated(seat);
                 }
@@ -454,11 +464,13 @@ impl Session {
                 mode: way.mode,
                 on_request: p.on_request,
                 name: p.name.clone(),
+                marks: Marks { from: p.marks[0], to: p.marks[1], onward: None },
                 behind: None,
                 onward: None,
             };
             out.before = i.checked_sub(1).map(|i| hop(&way.pieces[i]));
             let mut current = hop(p);
+            current.marks.onward = way.pieces.get(i + 1).and_then(|n| n.marks[1]);
             current.behind = out.before.as_ref().map(|h| h.way.clone());
             current.onward = way.pieces.get(i + 1).map(|n| hop::Onward {
                 seq: n.seq,

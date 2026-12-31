@@ -1,6 +1,8 @@
 //! What an app tells of a vehicle: the hop it is on between two stops, as the engine's answer for the map has it.
 use super::motion::{HopMotion, Mode};
 use crate::geo::{decode, decode_at, encode, encode_at, Line, Place, FINE};
+use crate::vehicle_map::likely::{Forecast, Times};
+use crate::vehicle_map::run::{self, Table};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::{Arc, OnceLock};
 
@@ -50,16 +52,27 @@ pub struct HopWay {
     pub end: f64,
     pub motion: Option<HopMotion>,
     pub survey: Option<Survey>,
+    /// Only of a recording: how it was taken to run then. Else that follows from the rest (`vehicle_map::run`).
     pub run: Option<Vec<Vec<f64>>>,
+    #[serde(skip)]
+    pub table: Option<Arc<Table>>,
 }
 
 impl HopWay {
     pub fn share(&self, span: f64, f: f64) -> f64 {
-        self.run
-            .as_ref()
-            .and_then(|r| r.as_slice().try_into().ok())
-            .and_then(|table| crate::vehicle_map::run::sample(table, f))
-            .unwrap_or_else(|| super::motion::way_share(self.motion, span, f))
+        let run = self.table.as_ref().and_then(|table| run::sample(table, f));
+        run.unwrap_or_else(|| super::motion::way_share(self.motion, span, f))
+    }
+    /// Works out how one of a mode runs on it in so many seconds.
+    pub fn timed(&mut self, mode: Mode, seconds: f64) {
+        self.table = match self.run.take() {
+            Some(told) => told.try_into().ok().map(Arc::new),
+            None => {
+                let limits = self.survey.as_ref().and_then(|s| s.limits.as_ref());
+                let known = limits.map(|limits| run::Known { start: self.start, end: self.end, limits });
+                run::of(mode.number(), self.motion, seconds, known)
+            }
+        }
     }
 }
 
@@ -98,11 +111,14 @@ pub struct Survey {
     /// On which side of the line it is driven: kept as the app says it, and given back.
     pub side: Option<Vec<f64>>,
     pub passes: bool,
+    /// How fast trains may go from its first point to its last: each 40 m in steps of 5 km/h; 0: not known.
+    #[serde(default)]
+    pub limits: Option<Arc<Vec<u8>>>,
 }
 
 impl Default for HopWay {
     fn default() -> Self {
-        Self { path: None, start: 0.0, end: 1.0, motion: None, survey: None, run: None }
+        Self { path: None, start: 0.0, end: 1.0, motion: None, survey: None, run: None, table: None }
     }
 }
 
@@ -139,6 +155,18 @@ pub struct Hop {
     #[serde(default)]
     pub on_request: bool,
     pub name: Option<String>,
+    #[serde(default)]
+    pub marks: Marks,
+}
+
+/// Where the cab of a tram of its line halts, at `from`, `to` and the stop after it: from there it is reckoned where the middle stands.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Marks {
+    pub from: Option<Place>,
+    pub to: Option<Place>,
+    pub onward: Option<Place>,
 }
 
 impl Hop {
@@ -160,6 +188,23 @@ pub struct Near {
     /// Its times are measured ones, not the timetable's.
     #[serde(default = "yes")]
     pub is_live: bool,
+    /// Of a train: how the engine found its times. It counts for those that are not their own.
+    pub likely: Option<Forecast>,
+}
+impl Near {
+    /// The times it most likely runs at.
+    pub fn as_likely(mut self) -> Self {
+        let Some(f) = self.likely.take().filter(|_| self.hop.mode == Mode::Rail) else { return self };
+        let h = &mut self.hop;
+        let now = Times { dep: h.dep, arr: h.arr, motion: h.way.motion };
+        let next = h.onward.as_ref().map(|o| Times { dep: o.dep, arr: o.arr, motion: o.way.motion });
+        let (now, next, _) = f.times(h.stands(), h.seq, now, next);
+        (h.dep, h.arr) = (now.dep, now.arr);
+        if let Some((o, next)) = h.onward.as_mut().zip(next) {
+            (o.dep, o.arr) = (next.dep, next.arr)
+        }
+        self
+    }
 }
 
 /// The ride of the journey that is followed: all of its hops.

@@ -206,7 +206,7 @@ actor TrackWays {
     private let matched = TrackNet.Matched()
     private var net: Task<TrackNet?, Never>?, idle: Task<Void, Never>?
     private let read: @Sendable () async -> RailTracks?, facts: @Sendable (RailTracks) -> RailFacts
-    private var runs = TrainRuns(), surveys: [EncodedPath: KnownSurvey] = [:]
+    private var surveys: [EncodedPath: KnownSurvey] = [:]
     /// nil: not asked for yet.
     private var platforms: PlatformTracks??
     /// Seconds without a new way until the survey, some 12 MB, and its net are let go; and how many trains are kept.
@@ -306,7 +306,7 @@ actor TrackWays {
             v.way?.beyond = l.beyond[1]
             v.onward?.way.beyond = l.beyond[2]
             if let p = l.point { v.point = p }
-            return runs.run(v)
+            return v
         }
         if laid.count > Self.most { laid = laid.filter { $0.value.used >= turn - 2 } }
         if surveys.count > Self.most * 4 { surveys = surveys.filter { $0.value.survey != nil } }

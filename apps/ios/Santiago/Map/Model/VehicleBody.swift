@@ -22,14 +22,18 @@ nonisolated final class VehicleBodies {
         .init(latitude: p[0], longitude: p[1])
     }
 
-    private func mark(_ v: VehicleHop, _ quay: CLLocationCoordinate2D) -> [Double]? {
+    private func mark(_ v: VehicleHop, _ quay: CLLocationCoordinate2D) -> CLLocationCoordinate2D? {
         guard v.mode == .tram, let stopMark else { return nil }
         let key = Halt(lat: quay.latitude, lon: quay.longitude, line: v.lineName)
-        if let hit = marks[key] { return hit.map(Self.point) }
+        if let hit = marks[key] { return hit }
         let m = stopMark(quay, v.lineName)
         if marks.count > 1000 { marks = [:] }
         marks[key] = .some(m)
-        return m.map(Self.point)
+        return m
+    }
+    /// Where the cab of a tram halts: where it leaves, where it goes to and at the stop after that.
+    func marks(_ v: VehicleHop) -> [CLLocationCoordinate2D?] {
+        [mark(v, v.from), mark(v, v.to), v.onward.flatMap { mark(v, $0.to) }]
     }
 
     // MARK: What the fleet is told
@@ -44,11 +48,12 @@ nonisolated final class VehicleBodies {
         var length: Double, parts: [Double] = [], gap = 0.0, width = 0.0, hangs = false
     }
     struct Onward: Encodable {
-        var to: [Double], seq: Int, dep: Double, arr: Double, motion: HopMotion?, run: Int?, way: Way?
+        var to: [Double], seq: Int, dep: Double, arr: Double, motion: HopMotion?, way: Way?
     }
     struct Record: Encodable {
         var id: String, mode: Int, from: [Double], to: [Double], point: [Double]?
-        var seq: Int, dep: Double, arr: Double, anchor: [Double]?, motion: HopMotion?, run: Int?
+        var seq: Int, dep: Double, arr: Double, anchor: [Double]?, motion: HopMotion?
+        var likely: OwnWire.Forecast?
         var way: Way?, behind: Way?, onward: Onward?, goesOn: Bool, marks: [[Double]?], make: Make
     }
 
@@ -62,18 +67,18 @@ nonisolated final class VehicleBodies {
     }
     /// - Parameter before: the hop it came by, where that is known better than this one tells
     func record(_ v: VehicleHop, _ make: Make, id: String = "", before: VehicleHop? = nil) -> Record {
-        let motion = v.way?.motion, o = v.onward
+        let o = v.onward
         return Record(
             id: id, mode: v.mode.rawValue, from: Self.point(v.from), to: Self.point(v.to),
             point: v.point.map(Self.point),
             seq: v.nextSeq, dep: v.dep, arr: v.arr, anchor: v.t.flatMap { t in v.frac.map { [t, $0] } },
-            motion: motion, run: motion?.run?.id, way: paths.way(v.way, v.mode),
+            motion: v.way?.motion, likely: v.likely, way: paths.way(v.way, v.mode),
             behind: paths.way(before?.way, v.mode) ?? paths.way(v.behind, v.mode),
             onward: o.map { .init(
                 to: Self.point($0.to), seq: $0.nextSeq, dep: $0.dep, arr: $0.arr, motion: $0.way.motion,
-                run: $0.way.motion?.run?.id, way: paths.way($0.way, v.mode)
+                way: paths.way($0.way, v.mode)
             ) },
-            goesOn: v.goesOn, marks: [mark(v, v.from), mark(v, v.to), o.flatMap { mark(v, $0.to) }], make: make
+            goesOn: v.goesOn, marks: marks(v).map { $0.map(Self.point) }, make: make
         )
     }
 

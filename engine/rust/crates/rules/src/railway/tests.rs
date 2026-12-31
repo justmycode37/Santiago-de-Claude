@@ -354,6 +354,57 @@ fn who_sits_in_a_train_is_on_the_tracks_the_map_draws_it_on() {
 }
 
 #[test]
+fn how_fast_a_line_may_be_run_goes_with_its_tracks() {
+    let [id, session, platforms] = opened();
+    let points = ask(json!({"open":{"files":[data("rails")],"ids":false}}))["points"].clone();
+    let speeds = ask(json!({"speeds":{"file":data("rail-speeds"),"points":points}}));
+    let f = fixture("bern-rides");
+    let rows: Vec<_> = answer_of(&f).into_iter().filter(|r| r["from"] != r["to"] && !r["way"].is_null()).collect();
+    let rides: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            json!([r["id"], {"mode":"rail","from":r["from"],"to":r["to"],"dep":100,"arr":160,"seq":4,"way":r["way"]}])
+        })
+        .collect();
+    let own = |speeds: &Value| {
+        let session = ask(json!({"session":{}}));
+        let q = json!({"id":id,"session":session,"platforms":platforms,"speeds":speeds,"rides":rides});
+        let hops = ask(json!({"own":q}));
+        ask(json!({"release":session}));
+        hops
+    };
+    let (with, without) = (own(&speeds), own(&Value::Null));
+    let known = with.as_array().unwrap().iter().filter(|h| h["way"]["survey"]["limits"].is_array()).count();
+    assert!(known * 10 > rows.len() * 9, "{known} of {}", rows.len());
+    assert!(without.as_array().unwrap().iter().all(|h| h["way"]["survey"]["limits"].is_null()));
+    // The map's train and the one somebody sits in run alike, and other than one of which nothing is known.
+    let q = json!({"id":id,"session":session,"platforms":platforms,"speeds":speeds,"rows":rows});
+    let laid = ask(json!({"place":q}))["rows"].clone();
+    let mut other = 0;
+    for ((row, laid), hops) in
+        rows.iter().zip(laid.as_array().unwrap()).zip(with.as_array().unwrap().iter().zip(without.as_array().unwrap()))
+    {
+        let share = |way: Value| {
+            let row = json!({"id":"x","mode":1,"from":row["from"],"to":row["to"],"seq":4,"dep":0,"arr":600,
+                "motion":{"accel":0.5,"brake":0.6,"cruise":30,"lenM":12_000},"way":way});
+            map(json!({"once":{"row":row,"now":200}}))["mark"]["f"].as_f64()
+        };
+        let [map, own, none] = [
+            laid["way"].clone(),
+            ask(json!({"ridden":hops.0}))["way"].clone(),
+            ask(json!({"ridden":hops.1}))["way"].clone(),
+        ]
+        .map(share);
+        assert_eq!(map, own);
+        other += usize::from(own != none)
+    }
+    assert!(other * 2 > rows.len(), "{other} of {}", rows.len());
+    for key in [id, session, platforms, speeds] {
+        ask(json!({"release":key}));
+    }
+}
+
+#[test]
 fn the_side_of_a_platform_is_the_one_the_map_gave_also_from_another_session() {
     let [id, session, platforms] = opened();
     let f = fixture("bern-rides");
