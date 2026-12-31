@@ -35,6 +35,16 @@ internal object StationWire {
             .put("alight", alight.write())
             .put("board", board.write())
     }
+    data class Direction(
+        val connector: String? = null,
+        val coords: List<List<Double>>,
+        val text: String
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("connector", connector?.let { it })
+            .put("coords", JSONArray(coords.map { JSONArray(it.map { it }) }))
+            .put("text", text)
+    }
     data class Evidence(
         val edge: Boolean = false,
         val key: String? = null,
@@ -64,6 +74,26 @@ internal object StationWire {
         LAYOUT("layout");
         companion object { fun read(wire: String) = entries.first { it.wire == wire } }
     }
+    data class Journey(
+        val arrive: String? = null,
+        val bbox: List<Double>,
+        val boarding: Boolean,
+        val fallbackLevel: Double,
+        val follow: String? = null,
+        val heights: List<List<Double>>,
+        val rounded: Boolean = false,
+        val walks: List<Part>
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("arrive", arrive?.let { it })
+            .put("bbox", JSONArray(bbox.map { it }))
+            .put("boarding", boarding)
+            .put("fallbackLevel", fallbackLevel)
+            .put("follow", follow?.let { it })
+            .put("heights", JSONArray(heights.map { JSONArray(it.map { it }) }))
+            .put("rounded", rounded)
+            .put("walks", JSONArray(walks.map { it.write() }))
+    }
     data class Link(
         val before: Boolean,
         val edge: Position,
@@ -79,6 +109,22 @@ internal object StationWire {
             .put("place", place)
             .put("platform", platform)
             .put("ride", ride?.let { it.write() })
+    }
+    data class Part(
+        val approx: Boolean = false,
+        val approxFrom: Int? = null,
+        val approxTo: Int? = null,
+        val coords: List<List<Double>>,
+        val dirs: List<Direction> = emptyList(),
+        val levels: List<Double?> = emptyList()
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("approx", approx)
+            .put("approxFrom", approxFrom?.let { it })
+            .put("approxTo", approxTo?.let { it })
+            .put("coords", JSONArray(coords.map { JSONArray(it.map { it }) }))
+            .put("dirs", JSONArray(dirs.map { it.write() }))
+            .put("levels", JSONArray(levels.map { it?.let { it } }))
     }
     data class Position(
         val lat: Double,
@@ -198,6 +244,7 @@ internal object StationWire {
     fun endpoint(input: Evidence): Endpoint? = Rules.ask(RuleName.STATION, JSONObject().put("endpoint", input.write()))?.let { Endpoint.read(it as JSONObject) }
     fun file(input: Asset): JSONObject? = Rules.ask(RuleName.STATION, JSONObject().put("file", input.write())) as JSONObject?
     fun heading(input: Ride): Double? = Rules.ask(RuleName.STATION, JSONObject().put("heading", input.write()))?.let { (it as Number).toDouble() }
+    fun journey(input: Journey): JSONObject? = Rules.ask(RuleName.STATION, JSONObject().put("journey", input.write())) as JSONObject?
     fun link(input: Link): Street? = Rules.ask(RuleName.STATION, JSONObject().put("link", input.write()))?.let { Street.read(it as JSONObject) }
     fun open(input: Published): Long? = Rules.ask(RuleName.STATION, JSONObject().put("open", input.write()))?.let { (it as Number).toLong() }
     fun outside(input: Spot): Double? = Rules.ask(RuleName.STATION, JSONObject().put("outside", input.write()))?.let { (it as Number).toDouble() }

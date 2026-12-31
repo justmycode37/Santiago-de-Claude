@@ -28,6 +28,14 @@ final class PlatformPackTests: XCTestCase {
         XCTAssertFalse(p.detail.sectors?.isEmpty ?? true)
     }
 
+    /// The bundled file is the corrected one: all four tracks of Zürich Hardbrücke are on the ground, its trams on the bridge.
+    func testHardbrueckeIsOnTheGround() throws {
+        let p = try XCTUnwrap(Self.pack)
+        let tracks = try XCTUnwrap(p.stop(uic: 8_503_020)).edges, trams = try XCTUnwrap(p.stop(uic: 8_591_060)).edges
+        XCTAssertEqual(tracks.map { $0.level ?? 0 }, [0, 0, 0, 0])
+        XCTAssertEqual(trams.map { $0.level ?? 0 }, [1, 1])
+    }
+
     func testStopsAround() throws {
         let p = try XCTUnwrap(Self.pack)
         let here = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391)

@@ -44,6 +44,7 @@ import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.stations.StationTrain
 import app.omniroute.santiago.tracking.followStopLabel
+import app.omniroute.santiago.transfers.LayoutWalk
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertKind
@@ -81,6 +82,8 @@ data class JourneyActions(
      * both ends, the one to board first.
      */
     val onStationWalk: ((Quay, Quay, BoardingCoaches?, List<StationTrain.Ride>) -> Unit)? = null,
+    /** Opens the layout of a station without a 3D model, with the journey's walk there. */
+    val onLayoutWalk: ((LayoutWalk, BoardingCoaches?) -> Unit)? = null,
     val stationWalkPrefs: StationRouter.Prefs? = null,
     /** Viable startable alternative already in the current plan when this journey cannot start. */
     val alternative: Journey? = null,

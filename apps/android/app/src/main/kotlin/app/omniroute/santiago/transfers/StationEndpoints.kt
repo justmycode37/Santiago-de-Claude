@@ -1,7 +1,9 @@
 package app.omniroute.santiago.transfers
 
 import android.content.Context
+import app.omniroute.santiago.journeys.Part
 import app.omniroute.santiago.journeys.swissDate
+import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.StationIdentity
 import app.omniroute.santiago.kante.StationWire
 import app.omniroute.santiago.kante.decodePath
@@ -9,16 +11,22 @@ import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationCatalog
+import app.omniroute.santiago.stations.StationJourneyWalk
 import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.stations.StationViewState
 import kante.v1.Coord
+import kante.v1.Mode
+import kante.v1.PlaceRef
+import kante.v1.PlanOptions
 import kante.v1.Quay
 import kante.v1.QuayPrecision
 import kante.v1.Walk
 import kante.v1.WalkKind
+import kante.v1.WalkRequest
 import kante.v1.WalkStepKind
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -69,6 +77,75 @@ internal suspend fun canViewTransfer(context: Context, a: Quay, b: Quay): Boolea
         val model = StationCatalog.load(context, key).model
         model.hasEndpoint(a) && model.hasEndpoint(b)
     }
+
+/** A railway station of a walk that has a layout only, and the walk as the journey has it, to be drawn there. */
+data class LayoutWalk(val quay: Quay, val walk: StationJourneyWalk)
+
+/** The layout at the end of a walk or a change: where the train leaves, else where one got off. */
+internal suspend fun layoutWalk(
+    context: Context,
+    before: Part.Ride?,
+    after: Part.Ride?,
+    walks: List<Walk>,
+): LayoutWalk? = layoutWalk(StationCatalog.index(context), before, after, walks)
+
+internal fun layoutWalk(
+    index: StationCatalog.Index,
+    before: Part.Ride?,
+    after: Part.Ride?,
+    walks: List<Walk>,
+): LayoutWalk? =
+    sequenceOf(after to true, before to false).firstNotNullOfOrNull { (ride, boarding) ->
+        val leg = (if (boarding) ride?.first else ride?.legs?.last()) ?: return@firstNotNullOfOrNull null
+        val quay = (if (boarding) leg.from else leg.to).quay
+        val drawn = index.key(quay.stationId) == null && quay.stationUic()?.let(index::layout) != null
+        val isRail = leg.line.mode == Mode.MODE_RAIL || leg.line.mode == Mode.MODE_RACK
+        LayoutWalk(quay, StationJourneyWalk(walks, boarding)).takeIf { isRail && drawn }
+    }
+
+/**
+ * The engine's walk from where you are to a platform nearby, in a station that has a layout only. It stays on the
+ * device.
+ */
+internal suspend fun layoutWalkFrom(
+    context: Context,
+    client: KanteClient,
+    here: Coord?,
+    quay: Quay?,
+    options: PlanOptions,
+): StationJourneyWalk? {
+    if (here == null || quay == null || !quay.hasPos() || !here.withinMetres(quay.pos, PLATFORM_NEAR_M)) return null
+    val index = StationCatalog.index(context)
+    if (index.key(quay.stationId) != null || quay.stationUic()?.let(index::layout) == null) return null
+    val query =
+        WalkRequest.newBuilder()
+            .setFrom(PlaceRef.newBuilder().setPos(here))
+            .setTo(PlaceRef.newBuilder().setPos(quay.pos))
+            .setOptions(options)
+            .build()
+    val walk =
+        try {
+            client.cachedWalk(query)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
+    return if (walk.approximate) null else StationJourneyWalk(listOf(walk), boarding = true)
+}
+
+private const val PLATFORM_NEAR_M = 800.0
+
+/** The journey's walk at a platform, to the train there or else from it. */
+internal fun List<Part>.walkAt(quay: Quay): StationJourneyWalk? {
+    for (boarding in listOf(true, false)) for ((i, part) in withIndex()) {
+        if (part !is Part.Ride || (if (boarding) part.from else part.to).quay != quay) continue
+        val walks =
+            if (boarding) take(i).takeLastWhile { it is Part.Foot } else drop(i + 1).takeWhile { it is Part.Foot }
+        if (walks.isNotEmpty()) return StationJourneyWalk(walks.map { (it as Part.Foot).walk }, boarding)
+    }
+    return null
+}
 
 internal data class StationSection(val id: String, val from: StationPoint, val to: StationPoint)
 

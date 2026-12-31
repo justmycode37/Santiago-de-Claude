@@ -4,6 +4,7 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.stations.StationRouter.StepKind
+import app.omniroute.santiago.stations.numbers
 import kante.v1.Coord
 import kante.v1.Floor
 import kante.v1.Range
@@ -37,7 +38,7 @@ internal fun encodePath(points: List<Coord>): String = buildString {
     }
 }
 
-private fun StationRouter.Step.direction(metres: Int, duration: Int): WalkStep {
+private fun StationRouter.Step.direction(metres: Int, duration: Int, numbers: List<Double>): WalkStep {
     val down = dir == "down" || (dir == null && toLevel < level)
     val type =
         when (kind) {
@@ -55,8 +56,8 @@ private fun StationRouter.Step.direction(metres: Int, duration: Int): WalkStep {
         .setText(text)
         .setFrom(from)
         .setTo(to)
-        .setLevel(level.toFloat())
-        .setToLevel(toLevel.toFloat())
+        .setLevel(numbers[0].toFloat())
+        .setToLevel(numbers[1].toFloat())
         .setDistM(metres)
         .setDurS(duration)
         .apply { place?.let { setName(it) } }
@@ -80,7 +81,8 @@ private fun List<StationRouter.Step>.distribute(total: Int, value: (StationRoute
 
 /**
  * Convert a complete station route into the same walk as the map, tracking and directions read. Geometry-specific flags
- * of the old path cannot carry over, e.g. guessed ranges, doors in the middle or indexes of covered edges.
+ * of the old path cannot carry over, e.g. guessed ranges, doors in the middle or indexes of covered edges. Its levels
+ * have the numbers on the signs, as those of the engine's walks do, not the ids of the model.
  */
 internal fun stationWalk(model: Station3D.Model, route: StationRouter.Route): Walk? {
     if (route.same || route.points.size < 2 || route.seconds <= 0 || route.length < 0) return null
@@ -134,10 +136,12 @@ internal fun stationWalk(model: Station3D.Model, route: StationRouter.Route): Wa
     val stairs = route.steps.any { it.kind == StepKind.STAIRS }
     val metres = route.steps.distribute(route.length) { it.len }
     val seconds = route.steps.distribute(route.seconds) { it.seconds }
+    val numbers = levels.numbers(route.steps.flatMap { listOf(it.level, it.toLevel) }).chunked(2)
+    val steps = route.steps.mapIndexed { i, step -> step.direction(metres[i], seconds[i], numbers[i]) }
     return Walk.newBuilder()
         .setGeometry(encodePath(coords))
-        .addAllLevels(points.map { Floor.newBuilder().setLevel(it.level.toFloat()).build() })
-        .addAllSteps(route.steps.mapIndexed { i, step -> step.direction(metres[i], seconds[i]) })
+        .addAllLevels(levels.numbers(points.map { it.level }).map { Floor.newBuilder().setLevel(it.toFloat()).build() })
+        .addAllSteps(steps)
         .setNetwork(Range.newBuilder().setFrom(0).setTo(points.lastIndex))
         .setDistanceM(route.length)
         .setDurationS(route.seconds)

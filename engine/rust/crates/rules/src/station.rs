@@ -4,6 +4,7 @@
 //! no journey data.
 use crate::formation::berth::{Change, Ride};
 use crate::geo::{dist_km, Place};
+use crate::station_steps::journey::Journey;
 use crate::ways::{get, Load, Record};
 use kante_ways::{file, platform_key};
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,8 @@ pub enum Question {
     Shared(Change),
     /// Degrees from north, the way a vehicle leaves its stop or arrives there.
     Heading(Ride),
+    /// The route a journey's own walk makes in a layout, which has no graph to route on.
+    Journey(Box<Journey>),
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -256,6 +259,7 @@ impl Question {
             Self::Link(l) => crate::json(l.assemble()),
             Self::Shared(c) => c.shared().into(),
             Self::Heading(r) => r.heading().into(),
+            Self::Journey(j) => j.route(),
         })
     }
 }
@@ -267,7 +271,8 @@ pub fn schema() -> Value {
     json!({"intent":schema_for!(Question),"actions":{
         "file":schema_for!(Value),"open":schema_for!(u64),"outside":schema_for!(Option<f64>),
         "endpoint":schema_for!(Option<Endpoint>),"transfer":schema_for!(Option<Selected>),"link":schema_for!(Street),
-        "shared":schema_for!(bool),"heading":schema_for!(Option<f64>)
+        "shared":schema_for!(bool),"heading":schema_for!(Option<f64>),
+        "journey":schema_for!(Value)
     }})
 }
 

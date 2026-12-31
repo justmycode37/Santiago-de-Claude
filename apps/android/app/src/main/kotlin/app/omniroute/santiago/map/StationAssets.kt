@@ -126,6 +126,7 @@ internal class StationAssets(
         val credits = linkedSetOf<String>()
         val uics = mutableSetOf<String>()
         val levels = mutableMapOf<Double, Double>()
+        val numbered = mutableMapOf<Double, Double>()
         val ghostPart = if (rail || parts == null) null else data("$parts/$key.json")
         if (!rail) {
             model.optJSONArray("attribution")?.strings()?.forEach { credits.add(it) }
@@ -137,6 +138,12 @@ internal class StationAssets(
                     val height = row.optDouble("z", Double.NaN)
                     if (level.isFinite() && height in -500.0..500.0) levels[level] = height
                 }
+                // A walk has the numbers on the signs. Where two floors share one, its height is not known.
+                val byNumber = List(table.length(), table::getJSONObject).groupBy { it.optDouble("number") }
+                for ((number, rows) in byNumber) rows
+                    .singleOrNull()
+                    ?.let { levels[it.getDouble("id")] }
+                    ?.let { numbered[number] = it }
             }
             val ownFloors =
                 ghostPart?.optJSONArray("floors")?.rings(0.0)?.takeIf { it.isNotEmpty() }
@@ -165,7 +172,7 @@ internal class StationAssets(
                 it == "© OpenStreetMap contributors" || it == "opentransportdata.swiss" || it == "© swisstopo"
             },
             uics,
-            levels,
+            numbered,
         )
     }
 

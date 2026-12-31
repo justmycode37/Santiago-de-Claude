@@ -206,6 +206,7 @@ internal object StationScript {
                 getJSONArray("heights").values {
                     getJSONArray(it).run { Station3D.Height(getDouble(0), getDouble(1)) }
                 },
+            bbox = optJSONArray("bbox")?.values { getDouble(it) }.orEmpty(),
         )
 
     fun solid(script: String, key: String? = null) = payload(script, Format.SOLID, key).solid()

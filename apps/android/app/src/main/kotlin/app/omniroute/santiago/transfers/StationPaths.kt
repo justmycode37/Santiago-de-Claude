@@ -5,6 +5,7 @@ import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.StationWire
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.stations.Station3D
@@ -50,7 +51,14 @@ internal fun PlanOptions.stationPrefs(departure: Int): StationRouter.Prefs {
 
 internal sealed interface StationDecision
 
-internal data class StationPath(val walk: Walk, val notice: String? = null) : StationDecision
+/**
+ * [gaps]: ends at a platform that the model does not have. Only a street walk from there to the platform completes it.
+ */
+internal data class StationPath(val walk: Walk, val notice: String? = null, val gaps: List<PlatformGap> = emptyList()) :
+    StationDecision
+
+/** Where the way inside a station begins ([before]) or ends, short of the platform. */
+internal data class PlatformGap(val before: Boolean, val edge: Coord)
 
 internal data class StationWarning(val text: String) : StationDecision
 
@@ -80,7 +88,8 @@ internal class StationPaths(
     private data class End(val point: Endpoint, val spot: Coord? = null) {
         fun inModel(model: Station3D.Model): Endpoint {
             if (point !is Endpoint.Stop || spot == null) return point
-            return point.copy(ref = point.ref.copy(at = model.toLocal(spot.lat, spot.lon)))
+            val at = model.toLocal(spot.lat, spot.lon)
+            return point.copy(ref = point.ref.copy(at = at), fallback = at)
         }
     }
 
@@ -94,7 +103,7 @@ internal class StationPaths(
     private fun StationWire.Endpoint.numbered(): End? {
         val ref = reference ?: return null
         val spot = position?.takeIf { spot }?.let { coord(it.lat, it.lon) }
-        return End(Endpoint.Stop(StationRouter.StopRef(uic, ref, sector)), spot = spot)
+        return End(Endpoint.Stop(StationRouter.StopRef(uic, ref, sector), number = number), spot = spot)
     }
 
     private data class Query(val key: String, val from: End, val to: End, val prefs: StationRouter.Prefs)
@@ -159,7 +168,7 @@ internal class StationPaths(
             when (val result = via(join.endpoint)) {
                 is StationPath ->
                     join.section.join(result.walk)?.let {
-                        return StationPath(it, result.notice)
+                        return result.copy(walk = it)
                     }
                 is StationWarning -> warning = result
                 else -> Unit
@@ -268,7 +277,32 @@ internal class StationPaths(
                 else -> null
             }
         val notice = listOfNotNull(route.notice, timing).joinToString(" ").ifBlank { null }
-        return StationPath(walk, notice)
+        return StationPath(walk, notice, gaps(query, route, walk))
+    }
+
+    private fun gaps(query: Query, route: StationRouter.Route, walk: Walk): List<PlatformGap> {
+        val line = decodePath(walk.geometry)
+        fun gap(before: Boolean, end: End, found: Boolean): PlatformGap? {
+            val spot = end.spot?.takeUnless { found } ?: return null
+            val edge = if (before) line.first() else line.last()
+            val platform = StationWire.Position(spot.lat, spot.lon)
+            val link =
+                StationWire.link(
+                    StationWire.Link(
+                        before = before,
+                        edge = StationWire.Position(edge.lat, edge.lon),
+                        engine = platform,
+                        place = false,
+                        platform = false,
+                        ride = platform,
+                    ),
+                )
+            return if (link?.join == false) null else PlatformGap(before, edge)
+        }
+        return listOfNotNull(
+            gap(true, query.from, route.fromStop != null),
+            gap(false, query.to, route.toStop != null),
+        )
     }
 
     private fun Station3D.Model.bay(q: StationWire.Endpoint): End? {

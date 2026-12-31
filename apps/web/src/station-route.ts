@@ -8,6 +8,7 @@ import { cumLength } from './geom2d.ts';
 import { isRailLayout } from './station-layout.ts';
 import { askShape, type StationShape } from './station-shape.ts';
 import { decodeLayout, stationText } from './station-layout-decode.ts';
+import { journey as askJourney } from './station-wire.ts';
 import type { TrainLayout, UsualTrain } from './train-layout.ts';
 export type StationRouteXY = XY | XYL;
 export type StationRouteDate = string | Date;
@@ -592,21 +593,16 @@ export function stationJourneyRoute(
   fallbackLevel = 0,
 ): StationRouteResult | null {
   const local = (c: LngLat) => toLocal(model, c);
-  return rulesNow()!<StationRouteResult | null>('station-steps', {
-    journey: {
-      bbox: model.bbox,
-      heights: model.heights,
-      boarding: walk.boarding,
-      fallbackLevel,
-      walks: walk.walks.map(({ coords, levels, dirs, approx, approxFrom, approxTo }) => ({
-        coords: coords.map(local),
-        levels,
-        dirs: dirs?.map(({ coords, text, connector }) => ({ coords: coords.map(local), text, connector })),
-        approx,
-        approxFrom,
-        approxTo,
-      })),
-    },
+  return askJourney<StationRouteResult | null>(rulesNow()!, {
+    bbox: model.bbox,
+    heights: model.heights,
+    boarding: walk.boarding,
+    fallbackLevel,
+    walks: walk.walks.map(({ coords, dirs, ...part }) => ({
+      ...part,
+      coords: coords.map(local),
+      dirs: dirs?.map((d) => ({ ...d, coords: d.coords.map(local) })),
+    })),
   });
 }
 // ---------- Place-word splitter for translation protection ----------

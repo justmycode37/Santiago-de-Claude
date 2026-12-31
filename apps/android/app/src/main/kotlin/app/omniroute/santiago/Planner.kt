@@ -47,6 +47,7 @@ import app.omniroute.santiago.sports.SportsSheetMemory
 import app.omniroute.santiago.sports.SportsTripRequest
 import app.omniroute.santiago.sports.usualDay
 import app.omniroute.santiago.stations.StationCatalog
+import app.omniroute.santiago.stations.StationJourneyWalk
 import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.stations.StationTrain
 import app.omniroute.santiago.storage.*
@@ -95,6 +96,8 @@ internal sealed interface Panel {
         val fromPoint: StationPoint? = null,
         val toPoint: StationPoint? = null,
         val rides: List<StationTrain.Ride> = emptyList(),
+        /** Drawn where the station has a layout only. */
+        val journeyWalk: StationJourneyWalk? = null,
         /** The [rides] are of a private trip. */
         val localOnly: Boolean = false,
     ) : Panel
