@@ -69,7 +69,7 @@ fakeModule('platforms.ts', {
 });
 fakeModule('sheet.ts', { h: nothing, kBadge: nothing, kBtn: nothing, kSeen: nothing, nameSpan: nothing });
 fakeModule('vehicle-3d.ts', {
-  ...{ BRIDGE_ZOOM: 14, TILTED: 3, groundAt: () => 0, view3D: () => null, wayDown: () => null, wayHeight: () => 0 },
+  ...{ BRIDGE_ZOOM: 14, TILTED: 3, groundAt: () => 0, view3D: () => null, wayHeight: () => 0 },
 });
 fakeModule('map13-pace.ts', { is3dWanted: () => false, isCovered: () => false, when3dWanted: nothing });
 fakeModule('../shell/look.ts', { lookIs13: () => true });

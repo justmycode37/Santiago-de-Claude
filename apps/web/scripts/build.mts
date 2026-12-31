@@ -39,6 +39,10 @@ export const STATIC_DIRS: Record<string, string> = {
     ].map((d) => [d, `data/${d}`]),
   ),
 };
+/** What the map's engine asks for as `app:<address>` and the installed apps have too. */
+const APP_FILES = Object.fromEntries(
+  ['bridges.bin', 'tunnels.bin'].map((f) => [`map/${f}`, `apps/ios/Santiago/Resources/Data/Map/${f}`]),
+);
 /** The files that are served from the top, by address, and where each is here. */
 const topFiles = () =>
   new Map(
@@ -855,6 +859,7 @@ export function copyStatic(release: boolean): void {
       if (release && f.endsWith('.css')) fs.writeFileSync(outPath(f), minifyCss(readText(from)) + '\n');
       else copy(at(from), outPath(f));
   for (const [d, from] of Object.entries(STATIC_DIRS)) copyDir(at(from), outPath(d));
+  for (const [f, from] of Object.entries(APP_FILES)) copy(at(from), outPath(f));
   ensureDir(outPath('demo'));
   for (const f of DEMO) copy(at(f), outPath(f));
 }
