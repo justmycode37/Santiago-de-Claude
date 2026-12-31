@@ -1,4 +1,4 @@
-// The order of the map's layers in 3D: the levels of a station (levels/pit.ts) and the vehicles (model-layer.ts) each keep their own place, and want the same.
+// The order of the map's layers in 3D: the levels of a station (levels/pit.ts) and the landmarks (model-layer.ts) each keep their own place.
 //   node --experimental-test-module-mocks apps/web/tests/test_look_order.mts
 import type { Scene } from '../src/app/levels/scene.ts';
 import { deepEq, eq, fakeModule, fakePkg, finish, group, loadMod, nothing, testAsync } from './test-util.mts';
@@ -46,7 +46,7 @@ Object.assign(globalThis, {
 fakePkg('maplibre-gl', { MercatorCoordinate: class {} });
 fakeModule('map.ts', { map });
 fakeModule('terrain.ts', {
-  MODEL_LAYERS: ['landmarks', 'vehicles'],
+  MODEL_LAYERS: ['landmarks'],
   drawnLand: () => null,
   drawnLandVersion: () => 0,
   overDraped: () => 'names',
@@ -71,25 +71,22 @@ const models = await loadMod('model-layer.ts'),
   pit = await loadMod('levels/pit.ts');
 
 group('The layers of the map in 3D');
-await testAsync('a level of a station and the vehicles find their places, and stay there', async () => {
-  const ground = ['land', 'trees', 'bridges', 'buildings', 'tunnel-portals', 'names'],
-    right = [...['land', 'trees', 'landmarks', 'bridges', 'buildings', 'levels', 'vehicles', 'levels-front'], 'names'];
+await testAsync('a level of a station and the landmarks find their places, and stay there', async () => {
+  const ground = ['land', 'bridges', 'buildings', 'tunnel-portals', 'names'],
+    right = [...['land', 'landmarks', 'bridges', 'buildings', 'levels', 'levels-front'], 'names'];
   layers = ground.map((id) => ({ id }));
-  models.start(() => null);
+  models.start();
   pit.start();
   pit.stand({ key: 'Bern' } as Scene);
   const solid = () => order().filter((id) => id !== 'levels-land' && id !== 'tunnel-portals');
-  // However they came to lie: as they are added, and from any order of the three that move.
-  const three = ['levels', 'vehicles', 'levels-front'],
-    turns = [
-      ...[null, [0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]],
-      ...[[0], [1], [2], [0, 1], [1, 0], [1, 2], [0, 2]],
-    ];
+  // However they came to lie: as they are added, and from any order of the two that move.
+  const two = ['levels', 'levels-front'],
+    turns = [null, [0, 1], [1, 0], [0], [1]];
   for (const turn of turns)
-    for (const under of turn ? ['trees', 'tunnel-portals', 'names'] : ['']) {
+    for (const under of turn ? ['bridges', 'tunnel-portals', 'names'] : ['']) {
       if (turn) {
-        const moved = turn.map((n) => layers.find((l) => l.id === three[n])!);
-        layers = layers.filter((l) => !three.includes(l.id));
+        const moved = turn.map((n) => layers.find((l) => l.id === two[n])!);
+        layers = layers.filter((l) => !two.includes(l.id));
         layers.splice(order().indexOf(under), 0, ...moved);
         changed = true;
       }

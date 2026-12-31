@@ -6,17 +6,7 @@ import { CHECK_STYLES, map } from './map.ts';
 import { drawnLand, drawnLandVersion } from './terrain.ts';
 import { digsWays } from './vehicle-3d.ts';
 import { ROUTE, transitView } from './journey-map.ts';
-import {
-  LIT,
-  eye,
-  lookNow,
-  makeBuf,
-  makeVao,
-  mul,
-  program,
-  risen,
-  type Program,
-} from './gl-layer.ts';
+import { LIT, eye, lookNow, makeBuf, makeVao, mul, program, risen, type Program } from './gl-layer.ts';
 import { LAYER as HOUSES } from './scenery.ts';
 import { aim, bindCut, isCutAt, pixelwise, twin } from './levels/cut.ts';
 import { GROUND } from './map13-ground.ts';
@@ -441,7 +431,7 @@ const layer: maplibregl.CustomLayerInterface = {
 /** Right over the ground, under all that stands on it: whatever comes later is drawn into what is dug as well. */
 function add() {
   const order = map.getLayersOrder(),
-    next = order.find((id) => ['levels-land', 'trees', 'landmarks', 'bridges', HOUSES].includes(id));
+    next = order.find((id) => ['levels-land', 'landmarks', 'bridges', HOUSES].includes(id));
   if (!next || !map.getLayer(HOUSES)) return;
   if (!map.getLayer(LAYER)) map.addLayer(layer, next);
   else if (order.indexOf(LAYER) > order.indexOf(next)) map.moveLayer(LAYER, next);

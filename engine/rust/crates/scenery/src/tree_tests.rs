@@ -97,17 +97,17 @@ fn a_tree_stands_on_the_lower_side_of_a_slope() {
         let found = [Found { at: DVec2::splat(0.5), ground: 600., tall, seed: 9 }];
         place(&found, size(), &near)[0]
     };
-    let foot = |s: Stand| 500. + f64::from(s.foot) / 50.;
+    let foot = |s: Stand| f64::from(s.foot) / 14.;
     let tree = one(20.);
-    let flat = stand(&tree, 600., [0., 0.], None, 500.).unwrap();
+    let flat = stand(&tree, 600., [0., 0.], None).unwrap();
     assert!(foot(flat) == 600. && flat.tall == 2000 && flat.lean == [0, 0] && flat.at == [0, 0], "{flat:?}");
-    let slope = stand(&tree, 600., [0.5, 0.], None, 500.).unwrap();
+    let slope = stand(&tree, 600., [0.5, 0.], None).unwrap();
     assert!(foot(slope) < 600. && foot(slope) > 595. && slope.lean[0] == -56, "{slope:?}");
-    assert!((600. - foot(slope) - f64::from(slope.deep) / 16.).abs() < 0.1);
-    assert_eq!(stand(&tree, 600., [2., 0.], None, 500.), None);
+    assert!((600. - foot(slope) - f64::from(slope.deep) / 8.).abs() < 0.17);
+    assert_eq!(stand(&tree, 600., [2., 0.], None), None);
     // Under a cabin.
-    assert_eq!(stand(&tree, 600., [0., 0.], Some(611.), 500.).unwrap().tall, 1100);
-    assert_eq!(stand(&tree, 600., [0., 0.], Some(601.), 500.), None);
+    assert_eq!(stand(&tree, 600., [0., 0.], Some(611.)).unwrap().tall, 1100);
+    assert_eq!(stand(&tree, 600., [0., 0.], Some(601.)), None);
 }
 
 #[test]

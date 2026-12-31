@@ -327,19 +327,19 @@ pub struct Solid {
     bound: wgpu::BindGroup,
 }
 
-impl Solid {
-    /// Three for each triangle.
-    pub fn count(&self) -> u32 {
-        self.count
-    }
-}
-
 /// What there is one of for each of many things that share their triangles (`Pass::many`).
 pub struct Many {
     buffer: wgpu::Buffer,
     /// Bytes for one.
     each: usize,
     pub count: u32,
+}
+
+impl Solid {
+    /// Corners of all its triangles.
+    pub fn count(&self) -> u32 {
+        self.count
+    }
 }
 
 impl Stage {

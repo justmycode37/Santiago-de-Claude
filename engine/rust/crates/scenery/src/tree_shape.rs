@@ -46,6 +46,10 @@ pub struct Mesh {
 }
 
 impl Fineness {
+    /// Of one form.
+    pub fn points(&self) -> usize {
+        self.sides * self.rings.len() + 2 + self.trunk * 2
+    }
     pub fn mesh(&self) -> Mesh {
         let Self { sides, rings, trunk } = *self;
         let mut points = vec![];
@@ -146,7 +150,11 @@ mod tests {
             let m = fine.mesh();
             let crown = 2 * fine.sides * fine.rings.len();
             assert_eq!(m.triangles.len(), (crown + 2 * fine.trunk) * 3);
-            assert!(m.points.len() == m.each * FORMS && m.triangles.iter().all(|i| usize::from(*i) < m.each));
+            assert!(
+                m.points.len() == m.each * FORMS
+                    && m.each == fine.points()
+                    && m.triangles.iter().all(|i| usize::from(*i) < m.each)
+            );
             // (they are looked up in a block of the shader's, that has room for so many)
             assert!(m.points.len() <= 1024);
             let mut edges: FxHashMap<[u16; 2], u32> = FxHashMap::default();

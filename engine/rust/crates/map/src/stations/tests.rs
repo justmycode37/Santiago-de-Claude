@@ -17,7 +17,7 @@ fn uster(ground: &str) -> Option<Town> {
     let rows = head.index(&file[tables.start as usize..tables.end as usize]).unwrap().rows;
     let away = |r: &Row| (mercator(r.place[0], r.place[1]) - there).length();
     let row = rows.iter().min_by(|a, b| away(a).total_cmp(&away(b))).unwrap();
-    Town::over(mercator(row.place[0], row.place[1]), row.level.round() as u32, &style(ground))
+    Town::over(mercator(row.place[0], row.place[1]), row.level.round() as u32, &style(ground), |_| None)
 }
 fn told(town: &mut Town, what: &str) -> Vec<u8> {
     assert!(town.map.update("stations", what), "{what}");

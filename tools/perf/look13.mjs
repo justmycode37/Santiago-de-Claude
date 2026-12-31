@@ -27,9 +27,7 @@ const runs = Number(opt('--runs', 2)),
   cpu = Number(opt('--cpu', 4)),
   rows = [];
 const stands = () =>
-  map.loaded() &&
-  map.areTilesLoaded() &&
-  (map.getPitch() < 4 || ((s) => s?.cells > 0 && !s.waits)(window.scenery?.()));
+  map.loaded() && map.areTilesLoaded() && (map.getPitch() < 4 || ((s) => s?.cells > 0 && !s.waits)(window.scenery?.()));
 async function visit(ctx, look, size, first) {
   const page = await ctx.newPage(),
     cdp = await ctx.newCDPSession(page);
@@ -89,7 +87,7 @@ async function visit(ctx, look, size, first) {
     out.housesMB = await page.evaluate(() => Math.round((window.scenery?.()?.bytes ?? 0) / 1e6));
     [out.triangles, out['tree triangles']] = await page.evaluate(() => [
       window.scenery?.()?.triangles,
-      window.trees3d?.triangles ?? 0,
+      window.trees3d?.().triangles ?? 0,
     ]);
   }
   await page.close();

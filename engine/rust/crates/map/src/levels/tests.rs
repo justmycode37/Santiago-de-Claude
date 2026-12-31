@@ -8,7 +8,7 @@ const STYLE: &str = r##"{"version":8,"sources":{},"layers":[
 
 /// A map with nothing but its land, over a place of a station whose levels can be looked at.
 fn over(at: [f64; 2], metres: u32) -> Option<Town> {
-    let mut town = Town::over(mercator(at[0], at[1]), metres, STYLE)?;
+    let mut town = Town::over(mercator(at[0], at[1]), metres, STYLE, |_| None)?;
     assert!(town.map.update("levels", &json!({"on": true}).to_string()));
     Some(town)
 }

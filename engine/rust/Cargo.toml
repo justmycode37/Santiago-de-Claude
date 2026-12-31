@@ -33,6 +33,7 @@ kante-text = { path = "crates/text" }
 kante-tile = { path = "crates/tile" }
 kante-tunnel = { path = "crates/tunnel" }
 kante-station = { path = "crates/station" }
+kante-works = { path = "crates/works" }
 anyhow = "1"
 rayon = "1.12"
 serde = { version = "1", features = ["derive"] }
