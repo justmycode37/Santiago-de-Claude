@@ -3,10 +3,11 @@
     python3 apps/android/tools/pictures.py shots "tap Skip demo; wait 20; shot start; type Bern; back"
 
 tap: something with these words (its text or what TalkBack says of it), the first that begins with them; type; back; wait: seconds;
+open: a link (geo:47.3519,7.9079?z=17 brings the map there); home; app: back into the app; touch: x y in shares of the screen;
 shot: a picture and what is on the screen in words beside it; dark/light; drag: x0 y0 x1 y1 in shares of the screen.
 A step that finds nothing is said and passed over."""
 
-import html, pathlib, re, subprocess, sys, time
+import html, pathlib, re, shlex, subprocess, sys, time
 
 APP = "app.omniroute.santiago"
 
@@ -58,6 +59,16 @@ def main(out, steps):
             adb("shell", "input", "keyevent", "4")
         elif what == "wait":
             time.sleep(float(rest))
+        elif what == "open":
+            # (quoted: the phone's shell reads it once more)
+            adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", shlex.quote(rest), APP)
+        elif what == "home":
+            adb("shell", "input", "keyevent", "3")
+        elif what == "app":
+            adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+        elif what == "touch":
+            x, y = (float(v) for v in rest.split())
+            adb("shell", "input", "tap", str(int(x * wide)), str(int(y * high)))
         elif what in ("dark", "light"):
             adb("shell", "cmd", "uimode", "night", "yes" if what == "dark" else "no")
         elif what == "drag":
@@ -71,8 +82,7 @@ def main(out, steps):
         time.sleep(1.5)
     (out / "log.txt").write_bytes(adb("logcat", "-d", "-t", "4000"))
     # (what the map itself complains of: a missing font or picture is said nowhere else)
-    said = adb("logcat", "-d", "-v", "time", "Mbgl:I", "*:S").decode("utf8", "replace").splitlines()
-    (out / "map.txt").write_text("\n".join(line for line in said if "Mbgl-Http" not in line), "utf8")
+    (out / "map.txt").write_bytes(adb("logcat", "-d", "-v", "time", "kante-map:I", "*:S"))
 
 
 main(sys.argv[1], sys.argv[2])

@@ -9,6 +9,7 @@ on:
       - "engine/proto/**"
       - "engine/rust/**"
       - "apps/ios/KanteEngine/include/**"
+      - "apps/ios/Santiago/Resources/Stations/**"
       - "package.json"
       - "package-lock.json"
       - "shared/**"
@@ -37,6 +38,7 @@ on:
       - "data/stations3d/**"
       - "data/stop-images/**"
       - "data/stops/platforms.js"
+      - "data/vehicles3d/**"
       - ".github/workflows/android.yml"
   workflow_dispatch:
     inputs:
