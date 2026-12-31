@@ -508,11 +508,9 @@ final class TrainFormationTests: XCTestCase {
             coach(1, 11, "C", zurich, bern), coach(2, 12, "B", zurich, bern), coach(3, 13, "A", zurich, bern),
             coach(1, 13, "C", bern, basel), coach(2, 12, "B", bern, basel),
         ]
-        let file = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath()
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("data/stations3d/bern.js")
-        guard let script = try? Data(contentsOf: file) else { throw XCTSkip("needs the checkout's stations3d folder") }
-        let model = try StationScriptPayload.decode(Station3D.Model.self, from: script)
+        let model = try StationScriptPayload.decode(
+            Station3D.Model.self, from: RepoFiles.data("data/stations3d/bern.js")
+        )
         /// The numbers of its coaches as they are drawn, from sector A on.
         func drawn(_ number: String, isPublic: Bool = true) async throws -> [Int?] {
             var t = train(number, to: bern).with(role: .alight)
