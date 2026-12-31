@@ -62,6 +62,7 @@ def index():
                 'cabs': c['cabs'],
                 'doors': c['doors'],
                 'tone': c.get('tone', 'c8cacc'),
+                'join': c['join'],
                 'bogies': c.get('bogies', []),
                 'shared': c.get('shared', [0, 0]),
             }
