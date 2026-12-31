@@ -10,8 +10,6 @@ protocol VehicleSource: AnyObject {
     var layout: VehicleLayout { get }
     /// The engine's clock now (unix s).
     func engineNow() -> Double
-    /// No answer for a while: all are drawn faded.
-    var isStale: Bool { get }
     /// The one that is followed, or that you are on: nothing is drawn round it (up to version 15 a disc in the line's colour lay over it).
     var focusedVehicle: String? { get }
     /// The others step back from it: where somebody chose to follow it. Who is only on it sees them as ever.
@@ -59,9 +57,8 @@ final class VehicleLayer: MapLayer {
         self.surface = surface
         surface.observe { [weak self] in
             guard let self else { return }
-            layoutChanged(Set(source.vehicles.map(\.id)))
             _ = (
-                source.isStale,
+                source.vehicles.count,
                 source.focusedVehicle,
                 source.stepsOthersBack,
                 source.openVehicle,
@@ -130,10 +127,6 @@ final class VehicleLayer: MapLayer {
     private var wanted: Bool {
         guard active, let surface, !source.vehicles.isEmpty else { return false }
         return surface.camera.zoom >= VehicleLook.minZoom || source.showsAtAnyZoom || source.focusedVehicle != nil
-    }
-
-    private func layoutChanged(_ ids: Set<String>) {
-        source.layout.keep(ids)
     }
 
     private func wake() {
@@ -219,17 +212,17 @@ final class VehicleLayer: MapLayer {
         // (the camera has moved the one it goes along with: a moment later it would be ahead of the camera)
         let led = surface.host.leads ? surface.host.isSteered ? surface.host.model.carried?.vehicle : source
             .focusedVehicle : nil
-        MapCost
-            .time("v step") {
-                source.layout
-                    .step(list, at: source.engineNow(), clock: start, led: led) {
-                        project.point($0).map(wide.contains) ?? false
-                    }
-            }
+        // (tilted one sees further)
+        let reach = 1.5 * hypot(screen.width, screen.height) * camera.metresPerPoint * (camera.pitch > 3 ? 3 : 1)
+        MapCost.time("v step") {
+            source.layout.step(list, at: source.engineNow(), clock: start, led: led, focus: source.focusedVehicle,
+                               view: LiveBox(round: camera.center, metres: reach),
+                               isCalm: UIAccessibility.isReduceMotionEnabled)
+        }
         (fastest, focusedGoes) = (0, 0)
         var seen = Set<String>()
         var scene = Scene(camera: camera, focus: source.focusedVehicle, stepsBack: source.stepsOthersBack,
-                          open: source.openVehicle, stale: source.isStale)
+                          open: source.openVehicle)
         // (laid flat the map has them again only once the world has gone)
         let drives = surface.host.world?.drives ?? 0
         scene.carried = surface.host.model.showsUser ? surface.host.model.carried : nil
@@ -250,7 +243,7 @@ final class VehicleLayer: MapLayer {
         scene.ground = ground3D &+ (scene.world?.standVersion ?? 0) &* 4096
         scene.isStill = !surface.isMoving
         var snapshot = Picture(focus: scene.focus, open: scene.open, carried: scene.carried?.vehicle,
-                               aside: scene.stepsBack, stale: scene.stale, anyZoom: source.showsAtAnyZoom,
+                               aside: scene.stepsBack, anyZoom: source.showsAtAnyZoom,
                                reduced: UIAccessibility.isReduceMotionEnabled, strong: surface.theme.strong,
                                terrain: drives)
         MapCost.time("v land") { hideBehindLand(scene) }
@@ -259,15 +252,23 @@ final class VehicleLayer: MapLayer {
         if zoom < VehicleLook.bodyZoom {
             placed = []
             let perMetre = (scene.tilted ? 2 : 1) / camera.metresPerPoint
+            let shown = source.layout.shown
             for v in list {
-                guard let s = source.layout.shown[v.id] else { continue }
+                guard let s = shown[v.id] else { continue }
                 // (the one that is followed or open: in a tunnel, not on the mountain over it)
                 let isUnder = scene.world != nil && scene.isMarked(v.id) && v.make.rail && source.layout.isUnder(v)
-                if v.id == led { surface.host.stood(scene.lead(s, at: s.coordinate, under: isUnder), isExact: false) }
-                guard let p = project.point(s.coordinate, height: scene.height(s, under: isUnder)),
+                if v.id == led { surface.host.stood(
+                    scene.lead(s, v.hop.mode, at: s.coordinate, under: isUnder),
+                    isExact: false
+                ) }
+                guard let p = project.point(s.coordinate, height: scene.height(s, v.hop.mode, under: isUnder)),
                       picture.contains(p) else { continue }
                 note(v.id, s.speed * perMetre)
-                snapshot.rows.append(row(v, s, z: scene.world == nil ? nil : scene.height(s, under: isUnder)))
+                snapshot.rows.append(row(
+                    v,
+                    s,
+                    z: scene.world == nil ? nil : scene.height(s, v.hop.mode, under: isUnder)
+                ))
                 isComing = isComing || s.change != nil
             }
         } else {
@@ -372,12 +373,12 @@ final class VehicleLayer: MapLayer {
 
     private struct Picture: Encodable {
         var focus, open, carried: String?
-        var aside, stale, anyZoom, reduced, strong: Bool
+        var aside, anyZoom, reduced, strong: Bool
         var terrain: Double, rows: [Row] = [], art = TrafficModels.folder
     }
     struct Row: Encodable {
         var id: String, mode: Int, at: [Double], colors: [UInt32], label, headsign: String
-        var live, extra: Bool, strength: Double, z: Double?, behind: Bool
+        var live, extra, stale: Bool, strength: Double, z: Double?, behind: Bool
         var make: VehicleMake?, cars: [[[Double]]]?, seen: [Int]?
         var heights: [[Double]] = [], hidden: [Bool] = [], tunnel: [Bool] = []
         var platform: Platform?
@@ -393,13 +394,14 @@ final class VehicleLayer: MapLayer {
             try array.encode(at)
         }
     }
-    private func row(_ v: MapVehicle, _ s: VehicleMotion.Shown, z: Double?) -> Row {
+    private func row(_ v: MapVehicle, _ s: VehicleLayout.Mark, z: Double?) -> Row {
         let c = LineColors.color(for: v.line)
-        var r = Row(id: v.id, mode: s.hop.mode.rawValue, at: VehicleBodies.point(s.coordinate),
+        var r = Row(id: v.id, mode: v.hop.mode.rawValue, at: VehicleBodies.point(s.coordinate),
                     colors: [c.bg, c.fg, c.line, c.darkLine], label: v.line.label, headsign: v.headsign,
-                    live: v.live, extra: v.extra, strength: s.strength, z: z, behind: behind.contains(v.id))
-        if v.id == (source.focusedVehicle ?? source.openVehicle), s.hop.mode == .rail {
-            r.platform = Platform(to: VehicleBodies.point(s.hop.to), sectors: source.sectors(at: s.hop.to).map {
+                    live: v.live, extra: v.extra, stale: s.stale, strength: s.strength, z: z,
+                    behind: behind.contains(v.id))
+        if v.id == (source.focusedVehicle ?? source.openVehicle), v.hop.mode == .rail {
+            r.platform = Platform(to: VehicleBodies.point(s.to), sectors: source.sectors(at: s.to).map {
                 Sector(label: $0.letter, at: VehicleBodies.point($0.coordinate))
             })
         }
@@ -522,7 +524,7 @@ final class VehicleLayer: MapLayer {
         }
         for _ in 0 ..< VehicleLook.looks(of: looksOf, since: since) {
             guard let id = looks.popLast() else { return }
-            guard let c = source.layout.shown[id]?.coordinate else { behind.remove(id); continue }
+            guard let c = source.layout.mark(id)?.coordinate else { behind.remove(id); continue }
             // (a cabin hangs far above the land)
             let above = samples[id]?.hangsAt.flatMap { h in world.land(at: c).map { h - $0 } } ?? 0
             if world.isHidden(c, above: max(Self.stands3D, above)) { behind.insert(id) } else { behind.remove(id) }
@@ -531,7 +533,7 @@ final class VehicleLayer: MapLayer {
     /// What a frame's vehicles are drawn with.
     struct Scene {
         var camera: MapCameraFrame
-        var focus: String?, stepsBack: Bool, open: String?, stale: Bool
+        var focus: String?, stepsBack: Bool, open: String?
         /// The one the traveller is in, and where in it their dot is.
         var carried: MapModel.Carried?
         /// The land they stand on; nil on the flat map.
@@ -544,16 +546,18 @@ final class VehicleLayer: MapLayer {
         /// The map rests, and nothing but the vehicles themselves is another than when they were last drawn.
         var isStill = false
         /// How high one is that is a single point; between its places it goes about straight.
-        func height(_ v: VehicleMotion.Shown, under: Bool = false) -> Double {
+        func height(_ v: VehicleLayout.Mark, _ mode: Kante_V1_Mode, under: Bool = false) -> Double {
             guard let world else { return 0 }
-            let d = LiveGeo.xy(v.hop.to, from: v.hop.from)
-            return world.height(at: v.coordinate, toward: SIMD2(d.x, d.y), v.hop.mode, under: under)
+            let d = LiveGeo.xy(v.to, from: v.from)
+            return world.height(at: v.coordinate, toward: SIMD2(d.x, d.y), mode, under: under)
         }
         /// How high the one stands that the camera goes along with: as it is drawn.
-        func lead(_ v: VehicleMotion.Shown, at c: CLLocationCoordinate2D, under: Bool) -> WorldLead {
+        func lead(_ v: VehicleLayout.Mark, _ mode: Kante_V1_Mode, at c: CLLocationCoordinate2D,
+                  under: Bool) -> WorldLead
+        {
             guard let world else { return .land }
-            let d = LiveGeo.xy(v.hop.to, from: v.hop.from)
-            guard let sea = world.stand(at: c, toward: SIMD2(d.x, d.y), v.hop.mode, under: under)?.sea
+            let d = LiveGeo.xy(v.to, from: v.from)
+            guard let sea = world.stand(at: c, toward: SIMD2(d.x, d.y), mode, under: under)?.sea
             else { return .unknown }
             // (in a tunnel whose rails are not known yet that is the land over it: not up there for the moment until they are)
             if under, let top = world.land(at: c), abs(sea - top) < 0.5 { return .unknown }
@@ -564,6 +568,7 @@ final class VehicleLayer: MapLayer {
                   let front = p.along.last?.1
             else { return lead(
                 p.shown,
+                p.vehicle.hop.mode,
                 at: p.middle,
                 under: p.tunnel.contains(true)
             ) }
@@ -581,6 +586,7 @@ final class VehicleLayer: MapLayer {
         func height(_ p: VehicleLayout.Placed, _ h: RideHeights?) -> Double {
             guard let world, let h, let rear = p.along.first?.0, let front = p.along.last?.1 else { return height(
                 p.shown,
+                p.vehicle.hop.mode,
                 under: p.tunnel.contains(true)
             ) }
             return world.up(h.at((rear + front) / 2, now: CACurrentMediaTime()).sea)
@@ -687,7 +693,7 @@ final class VehicleLayer: MapLayer {
     }
 
     private func open(_ id: String) -> Bool {
-        guard let surface, let c = source.layout.shown[id]?.coordinate else { return false }
+        guard let surface, let c = source.layout.mark(id)?.coordinate else { return false }
         surface.host.activated(id, of: surface, at: c)
         return true
     }
@@ -758,17 +764,14 @@ final class TerrainSample {
         guard s.fills else { return 1 }
         let come = min(1, (CACurrentMediaTime() - born) / Self.comes)
         if come < 1 { isComing = true }
-        return VehicleLook.inWorld(p.vehicle, isAside: s.isAside(p.vehicle.id), isStale: s.stale).share * come * p.shown
+        return VehicleLook.inWorld(p.vehicle, isAside: s.isAside(p.vehicle.id), isStale: p.shown.stale).share * come * p
+            .shown
             .strength
     }
 
-    /// Whether it steps back from another one, or nothing is heard of any: hidden, that is all the same but for the first.
-    private func flags(_ v: MapVehicle, _ s: VehicleLayer.Scene) -> UInt32 {
-        VehicleLook.inWorld(
-            v,
-            isAside: s.isAside(v.id),
-            isStale: s.stale
-        ).flags
+    /// Whether it steps back from another one, or nothing is heard of it: hidden, that is all the same but for the first.
+    private func flags(_ p: VehicleLayout.Placed, _ s: VehicleLayer.Scene) -> UInt32 {
+        VehicleLook.inWorld(p.vehicle, isAside: s.isAside(p.vehicle.id), isStale: p.shown.stale).flags
     }
 
     /// How much nearer to the eye than it is one end of a part counts as being. The line of its ride is smooth and the drawn land is not: where that lies a little over the line, a train would sink into it,
@@ -787,7 +790,7 @@ final class TerrainSample {
         coaches.removeAll(keepingCapacity: true)
         let at = p.shown.coordinate, r = Double(W) * 0.8 * s.camera.metresPerPoint
         // (which way it goes tells the bridge it is on from the ground under it, as for its badge)
-        let d = LiveGeo.xy(p.shown.hop.to, from: p.shown.hop.from)
+        let d = LiveGeo.xy(p.shown.to, from: p.shown.from)
         guard s.fills, let zero = s.zero, let on = s.world?.stand(
             at: at,
             toward: SIMD2(d.x, d.y),
@@ -801,7 +804,7 @@ final class TerrainSample {
             front: SIMD3(m + e),
             height: Float(Self.high(p.vehicle, p.vehicle.make.width)),
             colour: Traffic.colour(fill, there(p, s)),
-            flags: Traffic.Coach.disc | self.flags(p.vehicle, s),
+            flags: Traffic.Coach.disc | self.flags(p, s),
             before: on.before
         ))
     }
@@ -826,7 +829,7 @@ final class TerrainSample {
         // (as wide as before, give or take a hundredth: a metre is not quite as long on the map everywhere)
         if !isComing, let o = stood, o.stamp == lies.stamp, o.heights == heights?.version, o.ground == s.ground,
            o.zero == (s.fills ? s.zero : nil), o.colour == colour, o.flags == flags(
-               v,
+               lies,
                s
            ), o.doors == doors,
            abs(o.width - widthM) < 0.01 * widthM { return }
@@ -837,11 +840,11 @@ final class TerrainSample {
             zero: s.fills ? s.zero : nil,
             width: widthM,
             colour: colour,
-            flags: flags(v, s),
+            flags: flags(lies, s),
             doors: doors,
             high: high
         )
-        let flags = flags(v, s)
+        let flags = flags(lies, s)
         under = lies.tunnel
         hangsAt = nil
         seas.removeAll(keepingCapacity: true)

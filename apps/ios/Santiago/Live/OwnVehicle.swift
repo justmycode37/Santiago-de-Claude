@@ -23,8 +23,6 @@ final class OwnVehicle {
     @ObservationIgnored private var sense = RideSense()
     /// Writes down what the tracker is told, where its owner has turned that on.
     @ObservationIgnored private let rides = RideRecorder.shared
-    /// It was put elsewhere: it fades out where it was and in where it is (`VehicleMotion.Shown.change`).
-    @ObservationIgnored private var fade: (since: Double, was: VehicleMotion.Shown, isEntry: Bool)?
 
     init(map: MapModel, clock: EngineClock, layout: VehicleLayout) {
         (self.map, self.clock, self.layout) = (map, clock, layout)
@@ -61,8 +59,8 @@ final class OwnVehicle {
                 return at
             },
             shown: { [layout] id in
-                guard let s = layout.shown[id] else { return nil }
-                let at = (seq: s.hop.nextSeq, share: s.hop.standing ? 1 : s.f)
+                guard let s = layout.mark(id) else { return nil }
+                let at = (seq: s.seq, share: s.stands ? 1 : s.f)
                 if isOn { asked.shown.append((id, at.seq, at.share)) }
                 return at
             },
@@ -147,8 +145,8 @@ final class OwnVehicle {
         let ride = tracker.ride
         if id != ride?.id {
             id = ride?.id
-            (fade, last) = (nil, nil)
-            layout.own = ride.map { r in (r.id, { [weak self] in self?.show($0, $1) }) }
+            last = nil
+            layout.own = ride.map { r in (r.id, { [weak self] in self?.show($0) }) }
         }
         carry()
         let t = now()
@@ -166,12 +164,15 @@ final class OwnVehicle {
     }
 
     /// It still comes to them, or fades out where it was: they are where the phone is, and not there.
-    var isComing: Bool { fade != nil || tracker.ride?.isEntering == true }
+    var isComing: Bool {
+        guard let r = tracker.ride else { return false }
+        return r.isEntering || layout.mark(r.id)?.change != nil
+    }
 
     /// Where the traveller is in it, some seconds from now.
     func place(ahead s: Double = 0) -> CLLocationCoordinate2D? {
         // (only while the map has it: else the dot is where the fixes are)
-        guard let r = tracker.ride, let last, layout.shown[r.id] != nil else { return nil }
+        guard let r = tracker.ride, let last, layout.mark(r.id) != nil else { return nil }
         return tracker.place(at: 0, ahead: last.v * s)
     }
 
@@ -186,40 +187,10 @@ final class OwnVehicle {
 
     // MARK: On the map
 
-    private func show(_ was: VehicleMotion.Shown?, _ tNow: Double) -> VehicleMotion.Shown? {
-        let tNow = now(tNow)
-        guard let now = tracker.show(at: tNow), let r = tracker.ride else { return nil }
+    private func show(_ tNow: Double) -> VehicleLayout.Ridden? {
+        guard let now = tracker.show(at: now(tNow)), let r = tracker.ride else { return nil }
         last = now
         guard let (hop, f, before) = r.way.hop(at: now.s, length: r.length, bodies: layout.bodies) else { return nil }
-        var new = VehicleMotion.Shown(
-            hop: hop,
-            f: f,
-            coordinate: VehicleMotion.point(hop, share: f, paths: layout.bodies.paths),
-            speed: now.v,
-            before: before
-        )
-        if now.jumped, fade == nil, let was,
-           LiveGeo.distM(was.coordinate, new.coordinate) > VehicleMotion.beside
-        { fade = (tNow, was, r.isEntering) }
-        guard let on = fade else { return new }
-        let c = tNow - on.since
-        if c >= VehicleMotion.changeS || c < 0 { fade = nil; return new }
-        if c < VehicleMotion.changeS / 2 {
-            var old = on.was
-            (old.change, old.speed) = (c, 0)
-            return old
-        }
-        new = VehicleMotion.Shown(
-            hop: hop,
-            f: f,
-            coordinate: new.coordinate,
-            speed: now.v,
-            before: before,
-            change: c,
-            // (as they get in the vehicle comes to them: the camera is with them already, and is not to go back to where it was drawn)
-            left: on.isEntry || LiveGeo.distM(on.was.coordinate, new.coordinate) > VehicleMotion.far ? nil : on.was
-                .coordinate
-        )
-        return new
+        return .init(hop: hop, f: f, before: before, speed: now.v, jumped: now.jumped, isEntry: r.isEntering)
     }
 }

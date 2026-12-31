@@ -5,14 +5,11 @@ import SwiftUI
 
 /// The live vehicles on the map (apps/web/src/app/live-vehicles.ts): from zoom 14 when Settings has them on, local snapshots
 /// every 15 s when available; while a journey is tracked, only the vehicles of its rides
-/// at any zoom. Each vehicle is moved on every fraction of a second along its hop's way (`VehicleMotion`), so it glides
-/// between the engine's answers.
+/// at any zoom. Which of them are on the map, and how each glides between two answers, is the shared fleet's (`VehicleLayout`).
 @Observable
 final class LiveVehiclesStore {
     /// The vehicles of the last answers, for the map (`VehicleLayer`).
     private(set) var vehicles: [MapVehicle] = []
-    /// No answer for `VehicleLook.dimAfter`: drawn faded.
-    private(set) var isStale = false
     /// Where each is shown now: moved on by the map on every frame, and here once a second for the card and the camera.
     let layout = VehicleLayout()
     /// The one the phone is in: drawn where the phone is.
@@ -46,10 +43,6 @@ final class LiveVehiclesStore {
 
     /// From this zoom in vehicles are shown.
     static let minZoom = VehicleLook.minZoom
-    /// At most this many are shown (the nearest the middle of the view).
-    static let cap = 300
-    /// Metres round the view that are asked for while somebody goes somewhere, and how many of them have to be left before it is asked anew.
-    static let roomM = (asked: 3500.0, least: 1800.0)
     /// How often the camera that follows one is moved on, and whether the answers still come is looked at.
     static let tickSeconds = 1.0
 
@@ -61,7 +54,6 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var answers: [String: Kante_V1_Vehicle] = [:]
     /// engine time − this device's clock (s), as the last answer says it; the engine's clock never goes back.
     @ObservationIgnored private let clock: EngineClock
-    @ObservationIgnored private var lastAnswer: Date?
     @ObservationIgnored private var watched: Set<String>?
     @ObservationIgnored private var watchedView: LiveBox?
     /// The vehicle of the ride under way, by itself: on the map whether an answer has it or not.
@@ -69,7 +61,7 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var planning: Task<Void, Never>?
     /// The one they are in, as it was last heard of.
     @ObservationIgnored private var mine: MapVehicle?
-    @ObservationIgnored private var box: LiveBox?
+    @ObservationIgnored private var box: LiveBox.Cover?
     @ObservationIgnored private var localBox = true
     @ObservationIgnored private var transport = FeedWire.Mode.stop
     @ObservationIgnored private var mode = ""
@@ -143,26 +135,20 @@ final class LiveVehiclesStore {
         let localBox = line != nil || watched != nil || followedKey != nil || !app.publicPlaceMap
         let isGoing = mode == "map" && own.isGoing
         let selection = feed(for: localBox)
-        if !selection.cancel, mode == self.mode, localBox == self.localBox, let box,
-           box
-               .contains(isGoing ? view.grown(by: Self.roomM.least) : view)
-        {
-            return
-        } // still covered: polling goes on as it is
+        let next = view.cover(had: mode == self.mode ? box : nil, goes: isGoing)
+        // (still covered: polling goes on as it is)
+        if !selection.cancel, mode == self.mode, localBox == self.localBox, let box, next == box { return }
         // (from the journey's vehicles to all and back what both have stays where it is)
         let isJourney = watched != nil && line == nil && !self.mode.isEmpty && !self.mode.hasPrefix("line:")
         if mode == self.mode || isJourney { cancelFetching() } else { stop() }
         self.mode = mode
         if isJourney, let trips { leaveOut(but: trips) }
         self.localBox = localBox
-        // (with a margin where the engine allows one: a long ride's box may be as large as it answers for)
-        guard var padded = VehicleMotion.askable(view, line != nil ? 0 : trips != nil ? 0.3 : 0.35)
-        else { box = nil; return }
-        if isGoing, case let wide = padded.union(view.grown(by: Self.roomM.asked)), wide.isAskable { padded = wide }
-        box = padded
+        box = next
+        guard let next else { return }
         generation += 1
         let id = generation
-        beginFeed(selection.mode, padded, id)
+        beginFeed(selection.mode, next.box, id)
         startTicking()
     }
 
@@ -269,6 +255,13 @@ final class LiveVehiclesStore {
         if watched != nil, let planned { return planned.vehicle }
         return box != nil && mode == "map" && mine?.id == own.id ? mine : nil
     }
+    private var held: Set<String> {
+        var all = Set([lasting?.id].compactMap(\.self))
+        #if DEBUG
+            all.formUnion(crowded)
+        #endif
+        return all
+    }
     /// With that one, where the answers do not have it.
     private func withLasting(_ all: [MapVehicle]) -> [MapVehicle] {
         guard var v = lasting, answers[v.id] == nil else { return all }
@@ -294,6 +287,8 @@ final class LiveVehiclesStore {
     }
     private var lineAnswered = false
 
+    /// Counts how often it was all begun anew: an answer from before is nothing to go by.
+    @ObservationIgnored private var starts = 0
     private func cancelFetching() {
         transport = .stop
         pollTask?.cancel()
@@ -302,13 +297,13 @@ final class LiveVehiclesStore {
 
     func stop() {
         cancelFetching()
+        starts += 1
         tickTask?.cancel()
         tickTask = nil
         generation += 1
         box = nil
         mode = ""
         clear()
-        lastAnswer = nil
     }
 
     private func feed(for local: Bool) -> FeedWire.Selection {
@@ -348,7 +343,6 @@ final class LiveVehiclesStore {
 
     private func apply(_ answer: Kante_V1_VehiclesResponse, _ id: Int) async {
         let now = AppClock.now
-        lastAnswer = now
         let t = answer.t > 0 ? Double(answer.t) : now.timeIntervalSince1970
         clock.note(engine: t, device: now.timeIntervalSince1970)
         var list = answer.vehicles.filter { v in
@@ -357,32 +351,30 @@ final class LiveVehiclesStore {
             return only?
                 .contains(v.tripKey) ?? (app.settings.settings.liveVehicles || watched?.contains(v.tripKey) == true)
         }
-        // the nearest the view's middle first, as many as a phone draws smoothly (the one followed is never left out)
-        if list.count > Self.cap, let c = app.map.region?.center {
-            struct Candidate: Encodable { var at: [Double], priority: Bool }
-            struct Rank: Encodable { var at: [Double], limit: Int, rows: [Candidate] }
-            let rows = list.map { v in
-                let p = (v.hasPoint && !v.point.isZero ? v.point : v.from).coordinate
-                return Candidate(at: VehicleBodies.point(p), priority: isKept(v.tripKey))
-            }
-            let rank = Rank(at: VehicleBodies.point(c), limit: Self.cap, rows: rows)
-            if let order: [Int] = Rules.ask(.vehicleMap, ["rank": rank]) {
-                list = order.map { list[$0] }
-            }
-        }
+        // As many as a phone draws smoothly, the nearest the view's middle first, and who stays though this answer has them not.
+        let places = list.map { v in (v.hasPoint && !v.point.isZero ? v.point : v.from).coordinate }
+        layout.held = held
+        guard let kept = layout.answer(
+            scope: "\(mode)#\(starts)#\(AppClock.shared.era)", time: answer.t > 0 ? t : nil,
+            clock: CACurrentMediaTime(),
+            at: app.map.region?.center ?? places.first ?? .init(),
+            rows: zip(list, places).map { .init(id: $0.tripKey, at: $1, isKept: isKept($0.tripKey)) }
+        ) else { return }
+        list = kept.show.map { list[$0] }
         // From further off the map has only the journey's; but who is not in its train may be in another one.
         others = watched != nil && own.isLooking ? near(answer, t, besides: Set(list.map(\.tripKey))) : []
         let hops = list.map { VehicleHop($0, t: t).likely(
             $0,
             isRidden: $0.tripKey == mineKey || $0.tripKey == own.id || watched?.contains($0.tripKey) == true
         ) }
-        guard hops.contains(where: { TrackNet.lays($0.mode) }) else { return show(list, hops) }
+        guard hops.contains(where: { TrackNet.lays($0.mode) }) else { return show(list, hops, kept.keep) }
         // What runs on rails is on the drawn ones, and a train goes over the points to its platform, from the first moment it is seen. The others do not wait for that when the map has none yet.
         if vehicles.isEmpty, case let others = zip(list, hops).filter({ !TrackNet.lays($1.mode) }),
            !others.isEmpty
         { show(
             others.map(\.0),
-            others.map(\.1)
+            others.map(\.1),
+            []
         ) }
         // (the one they are in and those of their journey first: they do not wait for the tracks of all that go by)
         let first = zip(list, hops).filter { isKept($0.0.tripKey) }
@@ -393,7 +385,7 @@ final class LiveVehiclesStore {
         }
         let laid = await ways.lay(hops)
         guard id == generation, !Task.isCancelled else { return }
-        MapCost.time("v answer") { show(list, laid) }
+        MapCost.time("v answer") { show(list, laid, kept.keep) }
     }
 
     /// Never left out, however many there are: the one followed or open, the one they are in and those of their journey.
@@ -463,12 +455,16 @@ final class LiveVehiclesStore {
         }
     }
 
-    private func show(_ list: [Kante_V1_Vehicle], _ hops: [VehicleHop]) {
+    private func show(_ list: [Kante_V1_Vehicle], _ hops: [VehicleHop], _ kept: Set<String>) {
         if line != nil, !lineAnswered { lineAnswered = true }
         for v in list { answers[v.tripKey] = v }
-        vehicles = MapVehicle.merge(vehicles, made(list, hops))
+        let new = Set(list.map(\.tripKey))
+        vehicles = made(list, hops) + vehicles.filter { kept.contains($0.id) && !new.contains($0.id) }
         #if DEBUG
-            if let n = Self.crowd { vehicles = Self.crowd(of: n, vehicles, but: watched ?? []) }
+            if let n = Self.crowd {
+                vehicles = Self.crowd(of: n, vehicles, but: watched ?? [])
+                crowded = Set(vehicles.map(\.id))
+            }
         #endif
         let keys = Set(vehicles.map(\.id))
         answers = answers.filter { keys.contains($0.key) }
@@ -479,13 +475,13 @@ final class LiveVehiclesStore {
         )
         if let v = vehicles.first(where: { $0.id == own.id }) { mine = v }
         vehicles = withLasting(vehicles)
-        if isStale { isStale = false }
         tick()
     }
 
     #if DEBUG
         /// So many are known, whatever the time of day, to measure what they cost (`WorldScenes`): the last ones are left out, or all go again some seconds behind themselves.
         static var crowd: Int?
+        @ObservationIgnored private var crowded = Set<String>()
         private static func crowd(of n: Int, _ all: [MapVehicle], but own: Set<String>) -> [MapVehicle] {
             // (nobody sits in one of ten that are all theirs)
             let mine = all.filter { own.contains($0.id) },
@@ -509,7 +505,6 @@ final class LiveVehiclesStore {
         let left = withLasting([])
         layout.keep(Set(left.map(\.id)))
         if !vehicles.isEmpty || !left.isEmpty { vehicles = left }
-        if isStale { isStale = false }
     }
 
     // MARK: Moving
@@ -530,16 +525,25 @@ final class LiveVehiclesStore {
         clock.now(device: AppClock.now.timeIntervalSince1970)
     }
 
+    private static let nowhere = LiveBox(south: 0, west: 0, north: 0, east: 0)
     private func tick() {
         // (it goes on from hop to hop without them)
         if let id = lasting?.id, answers[id] == nil, case let all = withLasting(vehicles),
            all.count != vehicles.count || all.last?.hop.nextSeq != vehicles.last?.hop.nextSeq || all.last?.hop
                .standing != vehicles.last?.hop.standing { vehicles = all }
-        guard let last = lastAnswer else { clear(); return }
-        let age = AppClock.now.timeIntervalSince(last)
-        if age > VehicleLook.dropAfter { clear(); return }
-        if isStale != (age > VehicleLook.dimAfter) { isStale.toggle() }
-        layout.step(vehicles, at: engineNow(), clock: CACurrentMediaTime()) { _ in false } // (the map does the rest)
+        layout.held = held
+        // (the map does the rest)
+        layout.step(
+            vehicles,
+            at: engineNow(),
+            clock: CACurrentMediaTime(),
+            focus: followedKey ?? selectedKey,
+            view: Self.nowhere
+        )
+        if !layout.lost.isEmpty {
+            vehicles.removeAll { layout.lost.contains($0.id) }
+            answers = answers.filter { !layout.lost.contains($0.key) }
+        }
     }
 
     // MARK: A vehicle
@@ -568,7 +572,7 @@ final class LiveVehiclesStore {
 
     /// Where it is shown now.
     func coordinate(of key: String) -> CLLocationCoordinate2D? {
-        layout.shown[key]?.coordinate
+        layout.mark(key)?.coordinate
     }
 
     /// Its card opens: its trip is asked for now and every 30 s, until `close(_:)`.
@@ -621,7 +625,7 @@ final class LiveVehiclesStore {
         let t = trip?.key == key ? trip : nil, v = coordinate(of: key) == nil ? nil : answers[key]
         let known = VehicleStatus.Known(
             vehicle: v,
-            age: isStale ? 1 : 0,
+            age: layout.mark(key)?.stale == true ? 1 : 0,
             trip: t?.trip,
             tripAt: t?.at ?? 0,
             failure: t?.failure,

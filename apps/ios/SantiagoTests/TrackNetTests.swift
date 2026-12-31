@@ -136,7 +136,7 @@ nonisolated struct TrackNetTests {
             if v.standing {
                 meet(l.behind, l.onward?.way)
                 if let p = l.behind?.path, p.side != nil, l.behind?.end == 1 { #expect(LiveGeo.distM(
-                    VehicleMotion.standing(l, paths: HopPaths()),
+                    VehicleBodies().point(l, share: 0),
                     p.line.points[p.line.points.count - 1]
                 ) < 0.01) }
             } else { meet(l.behind, l.way); meet(l.way, l.onward?.way) }
@@ -254,17 +254,18 @@ nonisolated struct TrackNetTests {
     private func drive(_ v: VehicleHop, then other: VehicleHop, at metres: Double?,
                        _ name: String) throws -> (changes: Int, stood: CLLocationCoordinate2D)
     {
-        let bodies = VehicleBodies(), step = 0.1, len = VehicleMotion.wayLenM(v, paths: bodies.paths), arrives = v.arr,
+        let drive = VehicleDrive(length: 200), step = 0.1, len = v.way?.path.map { $0.line.lengthKm * 1000 } ?? 0,
+            arrives = v.arr,
             turns = metres.map { arrives - $0 / 20 } ?? arrives + 25
-        var s: VehicleMotion.Shown?, was: [CLLocationCoordinate2D] = [], eye: CLLocationCoordinate2D?, changes = 0,
+        var was: [CLLocationCoordinate2D] = [], eye: CLLocationCoordinate2D?, changes = 0,
             stood = v.to
         for t in stride(from: max(1, arrives - min(len, 1700) / 20), through: arrives + 100, by: step) {
-            s = VehicleMotion.show(s, answer: t < turns ? v : other, at: t, dt: step, paths: bodies.paths)
-            let x = try #require(s), body = try #require(bodies.body(x.hop, share: x.f, length: 200, before: x.before)),
+            let x = drive.show(t < turns ? v : other, at: t, dt: step),
+                body = try #require(drive.placed()?.cars?.first),
                 now = [
                     x.coordinate,
-                    body[0],
-                    body[body.count - 1]
+                    body.0,
+                    body.1
                 ]
             if x.strength < 0.01 { changes += 1 } else if !was.isEmpty {
                 for (n, (a, b)) in zip(was, now).enumerated()
@@ -284,7 +285,7 @@ nonisolated struct TrackNetTests {
             // (the camera that goes with it glides over)
             if let eye { #expect(LiveGeo.distM(eye, x.eye) < 45) }
             (was, eye) = (now, x.eye)
-            if x.hop.standing || x.f >= 1 { stood = x.coordinate }
+            if x.stands || x.f >= 1 { stood = x.coordinate }
         }
         return (changes, stood)
     }
@@ -357,10 +358,11 @@ nonisolated struct TrackNetTests {
                 mode: .rail
             )
         }
-        var s = VehicleMotion.show(nil, answer: stands(a), at: 0, dt: 0, paths: paths), seen: [Double] = []
+        let drive = VehicleDrive()
+        var s = drive.show(stands(a), at: 0, dt: 0), seen: [Double] = []
         for t in stride(from: 0.05, to: 2, by: 0.05) {
             let was = s
-            s = VehicleMotion.show(s, answer: stands(b), at: t, dt: 0.05, paths: paths)
+            s = drive.show(stands(b), at: t, dt: 0.05)
             if LiveGeo
                 .distM(was.coordinate, s.coordinate) > 1 { #expect(s.strength < 0.01 && LiveGeo.distM(s.eye, b) < 0.1) }
             seen.append(s.strength)
@@ -397,8 +399,10 @@ nonisolated struct TrackNetTests {
             )
         }
         func after(_ f: Double, _ a: HopWayData, _ b: HopWayData) -> HopWayData? {
-            let s = VehicleMotion.show(nil, answer: hop(a), at: f * 500, dt: 0, paths: paths)
-            return VehicleMotion.show(s, answer: hop(b), at: f * 500, dt: 0.1, paths: paths).hop.way
+            let drive = VehicleDrive()
+            _ = drive.show(hop(a), at: f * 500, dt: 0)
+            _ = drive.show(hop(b), at: f * 500, dt: 0.1)
+            return [a, b].first { $0.path == drive.placed()?.ride?.now }
         }
         let led = way(6), other = way(12)
         #expect(after(0.5, led, other) == other && after(0.76, led, other) == other)
@@ -505,7 +509,7 @@ nonisolated struct TrackNetTests {
         )
         #expect(abs(atan2(front.y - 3, front.x - 30) - atan2(3, 30)) < 0.02, "\(front)")
         // Its heights are asked by that track as well, which climbs there.
-        let ride = try #require(VehicleBodies().lie(v, share: 0, length: 300, before: nil)?.ride),
+        let ride = try #require(VehicleBodies().middle(v, share: 0, length: 300, before: nil)?.ride),
             on = try #require(ride.next.flatMap { RideTrack(
                 $0,
                 .rail,
@@ -573,7 +577,7 @@ nonisolated struct TrackNetTests {
                 "where its times say, away from the stop"
             ) }
         }
-        let m = try #require(bodies.middle(there, share: 0, length: length, before: nil, back: 0))
+        let m = try #require(bodies.middle(there, share: 0, length: length, before: nil))
         #expect(
             abs(LiveGeo.xy(m.at, from: Self.at(0, 0)).x - (stands.from + stands.to) / 2) < 0.1,
             "the camera that goes with it looks at its middle"
@@ -933,8 +937,7 @@ nonisolated struct TrackNetTests {
             #expect(LiveGeo.distM(said, cars[0].0) < reach, "\(t)")
             last = m
         }
-        #expect(layout.shown["a"]?.hop.standing == true && layout.shown["a"]?.hop.behind == nil && layout.shown["a"]?
-            .before != nil)
+        #expect(layout.shown["a"]?.stands == true)
     }
 
     /// Bern's S7 and S9 begin at the buffers of their own station: until version 8 half of each train stood in the rock beyond them.

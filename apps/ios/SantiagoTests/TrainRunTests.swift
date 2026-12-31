@@ -331,12 +331,11 @@ struct TrainRunTests {
                     )
                 }
                 // as it is drawn, with the answer there is at the time
-                let paths = HopPaths()
-                var shown: VehicleMotion.Shown?, most = 0.0
+                let drive = VehicleDrive()
+                var most = 0.0
                 for i in 0 ..< Int((hops.last!.arr - 10_000 + 30) * 4) {
                     let t = 10_000 + Double(i) / 4, k = times.lastIndex { Double($0.dep) <= t } ?? 0
-                    shown = VehicleMotion.show(shown, answer: hops[k], at: t, dt: 0.25, paths: paths)
-                    let on = try #require(shown).coordinate.latitude
+                    let on = drive.show(hops[k], at: t, dt: 0.25).coordinate.latitude
                     #expect(on >= most - 1e-9, "\(category), \(stand), at \(t)")
                     most = max(most, on)
                 }
