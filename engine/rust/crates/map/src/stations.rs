@@ -7,7 +7,7 @@ use crate::layers::{Frame, Layer};
 use crate::letters::{Letters, Setting, BORDER, EM};
 use crate::world::{ramp, Kind, Pass, Program, Solid, Stage, When, World};
 use glam::{DVec2, DVec3, Vec3};
-use kante_station::detail::{level, lens, tight, Fade, FADE, MOST, REACH};
+use kante_station::detail::{lens, level, tight, Fade, FADE, MOST, REACH};
 use kante_station::file::{Head, Row, HEAD};
 use kante_station::land::Ground;
 use kante_station::mesh::{Bounds, Mesh, Mouth, Vertex, Words, MOUTHS};
@@ -117,6 +117,8 @@ struct Draw {
 }
 #[derive(Default)]
 struct Shown {
+    /// There is a picture from the air on them.
+    is_photo: bool,
     faces: Vec<Draw>,
     panes: Vec<Draw>,
     wells: Vec<Draw>,
@@ -128,13 +130,16 @@ struct Shown {
 }
 impl Shown {
     fn clear(&mut self) {
-        let all = [&mut self.faces, &mut self.panes, &mut self.wells, &mut self.tails, &mut self.glass, &mut self.wires];
+        let all =
+            [&mut self.faces, &mut self.panes, &mut self.wells, &mut self.tails, &mut self.glass, &mut self.wires];
         all.into_iter().chain([&mut self.words]).for_each(Vec::clear);
     }
 }
 
 struct Programs {
     face: Program,
+    /// The same with a picture from the air on it.
+    photo: Program,
     pane: Program,
     well: Program,
     tail: Program,
@@ -144,14 +149,16 @@ struct Programs {
     word: Program,
 }
 
+/// What a station that is on its way needs besides the file, its level, and the land that is from.
+type Coming = (Vec<u8>, f32, [Option<TileId>; 5]);
+
 #[derive(Default)]
 pub struct Stations {
     told: Told,
     tables: [Table; 2],
     /// `None`: the file is damaged there.
     standing: FxHashMap<Key, Option<Standing>>,
-    /// Those on their way, what is needed for them besides the file, and the land that is from.
-    coming: FxHashMap<Key, (Vec<u8>, f32, [Option<TileId>; 5])>,
+    coming: FxHashMap<Key, Coming>,
     programs: Option<Programs>,
     shown: Shown,
     tight: f64,
@@ -268,11 +275,10 @@ impl Standing {
 }
 
 fn kind<'a>(name: &'a str, vertex: &'a str, fragment: &'a str, distance: Option<&'a str>) -> Kind<'a> {
-    const CORNER: [wgpu::VertexAttribute; 3] =
-        wgpu::vertex_attr_array![0 => Sint16x4, 1 => Snorm8x4, 2 => Sint16x2];
-    const LETTER: [wgpu::VertexAttribute; 3] =
-        wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Uint16x2];
+    const CORNER: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Sint16x4, 1 => Snorm8x4, 2 => Sint16x2];
+    const LETTER: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Uint16x2];
     let is_word = name == "words";
+    let has_image = is_word || fragment == "photoStationFragment";
     Kind {
         name,
         shader: wgpu::include_wgsl!("stations.wgsl"),
@@ -283,7 +289,7 @@ fn kind<'a>(name: &'a str, vertex: &'a str, fragment: &'a str, distance: Option<
             attributes: if is_word { &LETTER } else { &CORNER },
         },
         when: if distance.is_some() { When::Solid } else { When::Over },
-        has_image: is_word,
+        has_image,
     }
 }
 impl Programs {
@@ -292,6 +298,7 @@ impl Programs {
         let solid = |name, vertex, fragment, distance| stage.program(kind(name, vertex, fragment, Some(distance)));
         Self {
             face: solid("stations", "stationVertex", "stationFragment", "stationDistance"),
+            photo: solid("stations from the air", "stationVertex", "photoStationFragment", "stationDistance"),
             pane: solid("station roofs", "stationVertex", "paneFragment", "stationDistance"),
             well: solid("stairs", "wellVertex", "wellFragment", "wellDistance"),
             tail: over("tracks' ends", "stationVertex", "tailFragment"),
@@ -426,8 +433,7 @@ impl Stations {
             let (l, most) = (line(&key), SOURCES[key.0].reach * far);
             let stands = nearest <= most * if s.is_up { 1.04 } else { 1. };
             for (fade, away) in s.fades.iter_mut().zip(pieces) {
-                let to =
-                    stands.then(|| level(away.min(most * 0.9), lens, self.tight, fade.level).unwrap_or(2));
+                let to = stands.then(|| level(away.min(most * 0.9), lens, self.tight, fade.level).unwrap_or(2));
                 if stands != s.is_up || world.calm {
                     *fade = Fade::at(to);
                 } else {
@@ -499,11 +505,17 @@ impl Shown {
             let moves = fade.is_moving(now);
             for (level, shown) in [(fade.level, if moves { t } else { 1. }), (fade.before.filter(|_| moves), t - 1.)] {
                 let Some(level) = level.filter(|l| !piece.spans[*l].is_empty()) else { continue };
-                let Some(at) = stand(world, &piece.bounds, shown * rise) else { continue };
+                let own = [shown * rise, before, s.level as f32, focal];
+                let ends = ends(&piece.bounds, s.level);
+                let places = match self.is_photo {
+                    true => world.lie(place, ends, 1., reach),
+                    false => world.stand(place, ends, 1., reach).into_iter().collect(),
+                };
+                places.iter().for_each(|at| world.own(*at, own));
                 let gone = s.mesh.parts.iter().filter(|p| p.piece == i && world.is_replaced(p.key));
                 for which in without(&piece.spans[level], gone.map(|p| &p.spans[level])) {
-                    triangles += which.len() / 3;
-                    self.faces.push(Draw { key, at, which });
+                    triangles += which.len() / 3 * places.len();
+                    self.faces.extend(places.iter().map(|at| Draw { key, at: *at, which: which.clone() }));
                 }
             }
         }
@@ -615,8 +627,10 @@ impl Layer for Stations {
         self.frame += 1;
         self.triangles = 0;
         self.shown.clear();
+        self.shown.is_photo = world.photos.is_some();
         if !self.told.stations || world.quiet || !world.eye.has_land() || world.rise <= 0. {
             self.coming.clear();
+            self.standing.values_mut().flatten().for_each(|s| s.is_up = false);
             return false;
         }
         let lens = lens(world.eye.camera.far());
@@ -633,7 +647,7 @@ impl Layer for Stations {
             }
         }
         let moves = self.choose(world, lens, far);
-        if self.programs.is_none() && !world.stage.is_empty() && !self.shown.faces.is_empty() {
+        if self.programs.is_none() && !self.shown.faces.is_empty() {
             self.programs = Some(Programs::new(world.stage));
         }
         self.forget(false);
@@ -642,7 +656,9 @@ impl Layer for Stations {
 
     fn solid(&self, pass: &mut Pass<'_, '_>) {
         let Some(p) = &self.programs else { return };
-        for (program, draws) in [(&p.face, &self.shown.faces), (&p.well, &self.shown.wells), (&p.pane, &self.shown.panes)] {
+        let face = if self.shown.is_photo { &p.photo } else { &p.face };
+        for (program, draws) in [(face, &self.shown.faces), (&p.well, &self.shown.wells), (&p.pane, &self.shown.panes)]
+        {
             self.put(pass, program, draws, 1);
         }
     }

@@ -94,7 +94,7 @@ fakeModule('terrain.ts', {
   overDraped: () => undefined,
   ramp: () => 1,
 });
-fakeModule('buildings.ts', {
+fakeModule('gl-layer.ts', {
   ease: (x: number) => x,
   eye: () => ({ east: 0, north: 0, up: 500, focal: 1 }),
   makeBuf: made,
@@ -137,7 +137,7 @@ function station(key: string, floors: number, at: LngLat = [8, 47]) {
     floors: Array.from({ length: floors }, (_, n) => ({
       ...{ id: n - floors + 1, number: n - floors + 1, tag: `${n - floors + 1}`, name: `Level ${n}` },
       ...{ z: (n - floors + 1) * 5, top: (n - floors + 1) * 5 + 3, soil: -40, field: 1, room: 0, near: 0 },
-      ...{ solid: [0, 3], glass: [0, 0], under: [] },
+      ...{ solid: [0, 3], glass: [0, 0], under: [], rings: { points: new Float32Array(0), sizes: [] } },
     })),
   };
 }

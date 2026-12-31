@@ -25,7 +25,7 @@ A table in a texture costs the shader a `Load` and some arithmetic, about what a
 
 ## Shaders
 
-They are written in [Slang](https://shader-slang.org), in `shaders/`. `shaders/build.sh` makes `src/map.wgsl`, which is checked in: a build of an app needs no Slang. `shaders/build.sh --check` fails if the two differ. wgpu turns the WGSL into what each system reads.
+They are written in [Slang](https://shader-slang.org), in `shaders/`. `shaders/build.sh` makes `src/*.wgsl`, which are checked in: a build of an app needs no Slang. `shaders/build.sh --check` fails if they differ. wgpu turns the WGSL into what each system reads.
 
 ## From a file to a pixel
 
@@ -71,6 +71,17 @@ The iPhone and the web's map have it on. The web's introduction leaves it off, a
 
 The map tilts from zoom 14 and houses are on by default, so there is no tilted view without any of them. Turning the land on and off with these layers would lift the ground by hundreds of metres whenever one of them comes or goes. Until they are in Rust, Android's relief is MapLibre's shading on the flat map, and heights are seen in its terrain viewer.
 
+### What is left out
+
+Two things leave something out ([`cut.rs`](../engine/rust/crates/map/src/cut.rs)). A layer says so in `Layer::stand`, in each frame.
+
+- `world.leave(holes)`: holes in the land alone, as triangles round a place: a way that goes down into a tunnel, a quay. They go into the pictures of the cells they touch, where they cover nothing (alpha 0) but keep their colours. A picture is drawn again when its holes change. Houses over a hole stay.
+- `world.open(cut)`: the level of a station one looks into, with an outline for each level (`Masks`, how far a pixel is from the edge). All that lies or stands over the outline goes, of every layer, and so does what stands between it and the eye. One level goes over into the next in more and more of the pixels, so there is never a gap. `cut.holds(place)` is the same question for the processor; a layer that stands before the one that opens the cut finds that of the last frame in `world.opened()`.
+
+The shader of a solid thing asks with `if (isOut(p)) discard;` ([`world.slang`](../engine/rust/crates/map/shaders/world.slang)). Only things whose box may be cut are drawn with the pipeline that asks: a chip that hides what is behind before it colours anything loses that with `discard`. What belongs into the opening does not ask.
+
+`world.lie(…)` gives places to draw a thing with the picture of the ground on it (`groundAt` in the shader), as a floor that a road and the traveller's line go on over: one for each cell it lies in. Its kind says `has_image`.
+
 ## The camera
 
 It is the engine's on every platform. A host says what it wants, and reads after each frame how the map lies (`Now`); it works out no zoom, no pitch and no curve. Where MapLibre still draws something, its camera is set to the engine's after each frame and never the other way.
@@ -101,6 +112,54 @@ These channels are the engine's own:
 | `land` | whether the tilted map has heights |
 | `bridges` | the host draws the bridges in 3D over the engine's ground: their flat lines go. Only the web does; on the iPhone the ground goes with them (`hides`), and Android has no bridges on its map |
 | `hides` | `[ground, names]`: the host's own ground covers the engine's wholly, or its own names stand |
+| `shapes.<set>` | lines, areas and dots on the ground ([below](#shapes)) |
+| `overlay` | pictures over the ground ([below](#shapes)) |
+
+### Shapes
+
+What an add-on or a page lays flat on the ground: pistes, a trail, the plan of a station. [`shapes.rs`](../engine/rust/crates/map/src/shapes.rs) cuts it into the ground's tiles, so it lies on the land too. It is over the ground and under the journey's lines and all names. A message replaces its set, and `[]` takes it away.
+
+```json
+[{"lines": [[[7.44, 46.95], [7.45, 46.95]]], "stroke": [0.9, 0.1, 0.1, 1], "width": [[9, 3], [16, 6]], "order": 2, "tap": {"id": 7}}]
+```
+
+| Key | |
+| --- | --- |
+| `lines` | lines of `[lon, lat]` |
+| `area` | the outer ring, then its holes |
+| `circle` | `[lon, lat, metres]`, an area |
+| `dot` | `[lon, lat]`, as large at every tilt as a line is wide |
+| `stroke`, `fill` | `[red, green, blue, alpha]`, 0 to 1. What is missing is not drawn |
+| `width`, `radius` | points: a number, or `[[zoom, points], …]`. `radius` is a dot's, whose `width` lies round it (of steps the first) |
+| `dash` | on, off (and on, off once more), in widths of the line |
+| `butt` | a line ends where its last point is, not with a round end |
+| `zooms` | from this zoom to before that |
+| `order` | the higher lies over the lower, across all sets; of the same order, the set whose name comes later, then the later in the list |
+| `tap` | anything: with it, `hit` finds the shape |
+
+`hit("shapes", x, y)` is the shape meant by a finger: `{set, tap, place, distance}`, with the `[lon, lat]` nearest to the finger and how many points the edge is away, 44 at most. Inside an area the distance is 0; a line or a dot within 12 points is meant before the area under it.
+
+`overlay` is one set of see-through PNG tiles of 256 pixels, under all shapes, or `null`:
+
+```json
+{"address": "https://…/{z}/{x}/{y}.png", "deepest": 18, "box": [5.9, 45.8, 10.5, 47.9], "alpha": 0.7, "from": 8}
+```
+
+### Files of the app
+
+A layer asks for what ships with an app as `app:<path>`, e.g. `app:stations/stops.bin`. Of a large file it wants some bytes only: `app:stations/stations.bin#4096-9216` is what goes from the first number to before the second. The host answers with those bytes and nothing else, as every address is answered: a slice of the file in the bundle or the assets, or on the web a request with `Range`.
+
+### Stations
+
+[`stations.rs`](../engine/rust/crates/map/src/stations.rs) stands the railway stations and the stops of trams, buses and boats on the tilted map: platforms, tracks, roofs, stairs, clocks, signs and what is written on them. [`crates/station`](../engine/rust/crates/station/src/lib.rs) reads them and makes their triangles, on the threads for jobs. Its channel is `stations`:
+
+| Key | |
+| --- | --- |
+| `stations` | whether they are there |
+| `much` | how far away they are seen, a share of the usual (1) |
+| `lean` | data or the battery have to last |
+
+They come from `app:stations/stations.bin` and `app:stations/stops.bin`, first the table of each and then a few kB for each station that is near. A stop has no heights of its own and is laid on the land, again when finer land is there. Each piece of a station has three levels of detail, and all of them together keep to 120,000 triangles. `World::replace` takes away the houses a station has itself. Over pictures from the air what lies flat has the picture on it. `hit("stations.state", …)` counts, for measuring.
 
 ### Two surfaces
 

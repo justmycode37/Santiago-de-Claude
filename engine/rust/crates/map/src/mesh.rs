@@ -85,6 +85,14 @@ impl Mesh {
         }
     }
 
+    /// A round dot, as wide as its look says a line is.
+    pub fn dot(&mut self, at: Spot, look: u16) {
+        let mut pen = Pen { mesh: self, look, along: 0., last: None };
+        for way in [[1., 0.], [-1., 0.]] {
+            pen.end(at, way, [0., 1.], Ends::Round);
+        }
+    }
+
     pub fn line(&mut self, points: &[Spot], closed: bool, ends: Ends, corners: Corners, look: u16) {
         let mut line: Vec<Spot> = Vec::with_capacity(points.len());
         for &p in points {

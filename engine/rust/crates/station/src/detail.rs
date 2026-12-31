@@ -15,9 +15,8 @@ pub fn lens(focal: f64) -> f64 {
 /// - `tight`: 1, or less where there are too many triangles. `now`: what it has: another one only when it is clearly due
 pub fn level(away: f64, lens: f64, tight: f64, now: Option<usize>) -> Option<usize> {
     // (`was`: whether it is past that border now)
-    let is_past = |border: f64, was: Option<bool>| {
-        away > border * lens * was.map_or(1., |was| if was { 0.93 } else { 1.07 })
-    };
+    let is_past =
+        |border: f64, was: Option<bool>| away > border * lens * was.map_or(1., |was| if was { 0.93 } else { 1.07 });
     if is_past(REACH[2], now.map(|_| false)) {
         None
     } else if is_past(REACH[1] * tight, now.map(|l| l == 2)) {

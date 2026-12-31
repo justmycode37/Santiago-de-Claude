@@ -2,6 +2,7 @@
 mod art;
 mod build;
 mod camera;
+mod cut;
 mod dark;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ffi;
@@ -21,6 +22,7 @@ mod now;
 mod photo;
 mod rule;
 mod screen;
+mod shapes;
 mod sprite;
 mod stations;
 mod style;
@@ -35,6 +37,7 @@ use kante_tile as tile;
 
 pub use build::{make, Built, What};
 pub use camera::{lon_lat, mercator, Camera, TileId};
+pub use cut::{Cut, Holes, Masks};
 pub use flight::How;
 pub use gpu::{wanted, Gpu};
 pub use land::Eye;

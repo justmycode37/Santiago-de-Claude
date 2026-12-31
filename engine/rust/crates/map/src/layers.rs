@@ -9,7 +9,8 @@ use crate::{Camera, TileId, What};
 use glam::{DVec2, DVec3};
 use rustc_hash::FxHashMap;
 
-pub trait Layer: Send {
+/// (it may go to another thread, but in the browser, where the graphics chip cannot)
+pub trait Layer: wgpu::WasmNotSend {
     fn update(&mut self, json: &str) -> bool;
     /// Returns true while another frame is needed.
     fn draw(&mut self, frame: &mut Frame<'_>) -> bool;
@@ -54,9 +55,8 @@ pub fn standard() -> Layers {
 }
 
 /// Each independent stream can have its own snapshot, e.g. transit.route and transit.stops.
-pub(crate) fn find<'a>(layers: &'a mut Layers, channel: &str) -> Option<&'a mut Box<dyn Layer>> {
-    let name = channel.split('.').next()?;
-    layers.iter_mut().find(|(key, _)| *key == name).map(|(_, layer)| layer)
+pub(crate) fn is_of(name: &str, channel: &str) -> bool {
+    channel.split('.').next() == Some(name)
 }
 
 #[derive(Default)]

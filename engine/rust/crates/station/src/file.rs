@@ -83,8 +83,8 @@ impl Head {
         let (rows, ids) = tables.split_at_checked(self.count * ROW)?;
         let ids = ids.get(..self.ids * ID)?;
         Some(Index {
-            rows: rows.chunks_exact(ROW).map(row).collect::<Option<_>>()?,
-            own: ids.chunks_exact(ID).map(id).collect::<Option<_>>()?,
+            rows: rows.as_chunks::<ROW>().0.iter().map(|b| row(b)).collect::<Option<_>>()?,
+            own: ids.as_chunks::<ID>().0.iter().map(|b| id(b)).collect::<Option<_>>()?,
         })
     }
 }
@@ -309,16 +309,14 @@ impl Plan {
                 r.n()?; // (whether it has a roof, which is a body of its own)
                 Some(Deck { line: r.points()?, width })
             })?,
-            masts: r
-                .placed(|r, at| Some(Mast { at, turn: r.turn()?, reach: r.metres()?, height: r.metres()? }))?,
+            masts: r.placed(|r, at| Some(Mast { at, turn: r.turn()?, reach: r.metres()?, height: r.metres()? }))?,
             things: things(&mut r)?,
             beds: r.all(|r| {
                 let points = r.points()?;
                 let corners = r.corners(points.len())?;
                 Some((points, corners))
             })?,
-            piers: r
-                .placed(|r, at| Some(Pier { at, height: r.metres()?, turn: r.turn()?, wide: r.metres()? }))?,
+            piers: r.placed(|r, at| Some(Pier { at, height: r.metres()?, turn: r.turn()?, wide: r.metres()? }))?,
         };
         r.bytes.is_empty().then_some(plan)
     }
@@ -372,8 +370,7 @@ fn things(r: &mut Reader) -> Option<Vec<Thing>> {
     use ThingKind::*;
     let words = r.all(Reader::text)?;
     r.placed(|r, at| {
-        let kind =
-            *[Number, Sector, Name, Clock, Machine, Bench, Shelter, Buffer, Stop].get(r.n()? as usize)?;
+        let kind = *[Number, Sector, Name, Clock, Machine, Bench, Shelter, Buffer, Stop].get(r.n()? as usize)?;
         let turn = r.turn()?;
         Some(Thing { kind, at, turn, text: words.get(r.n()? as usize)?.clone(), size: r.metres()? })
     })

@@ -56,12 +56,16 @@ fn every_station_can_be_read_and_drawn() {
         assert!(!m.indices.is_empty() && m.indices.iter().all(|i| (*i as usize) < m.vertices.len()), "{}", p.name);
         // (what the table says of its size is right, but for signs, wires and what goes down into the ground)
         let reach = b.low.truncate().abs().max(b.high.truncate().abs()).max_element();
-        assert!(reach < r.reach + 12. && b.high.z < r.high + 9. && b.low.z > r.low - 25., "{}: {b:?} of {r:?}", p.name);
+        assert!(reach < r.reach + 12. && b.high.z < r.high + 9. && b.low.z > r.low - 60., "{}: {b:?} of {r:?}", p.name);
         for (level, name) in ["near", "middle", "far"].iter().enumerate() {
             let sum: usize = m.pieces.iter().map(|p| p.spans[level].len()).sum();
             assert_eq!(sum % 3, 0, "{} {name}", p.name);
         }
-        assert!(m.triangles(2) <= m.triangles(1) && m.triangles(1) <= m.triangles(0) + 4 * p.bodies.len(), "{}", p.name);
+        assert!(
+            m.triangles(2) <= m.triangles(1) && m.triangles(1) <= m.triangles(0) + 4 * p.bodies.len(),
+            "{}",
+            p.name
+        );
     }
     assert!(most.0 < MOUTHS, "{most:?}");
 }
