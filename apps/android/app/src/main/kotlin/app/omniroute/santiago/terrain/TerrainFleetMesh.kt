@@ -153,7 +153,7 @@ internal class FleetEntry(val motion: VehicleMotion, val receivedAt: Long) {
             return full.takeLast(6).toIntOrNull(16) ?: fallback
         }
 
-        /** Matches VehicleDrawing live check: unspecified counts as live; STALE and TIMETABLE dim/deprioritize. */
+        /** As VehicleMotion.live: unspecified counts as live; STALE and TIMETABLE dim/deprioritize. */
         fun isLive(v: Vehicle): Boolean {
             val state =
                 if (v.hasLiveInfo() && v.liveInfo.state != LiveState.LIVE_STATE_UNSPECIFIED) {

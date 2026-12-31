@@ -111,7 +111,7 @@ class MapAndroidTest {
         val vehicle =
             Vehicle.newBuilder()
                 .setTripId("A")
-                .setServiceDate("2026-12-16")
+                .setServiceDate("2026-12-17")
                 .setFrom(coord(46.0, 7.0))
                 .setTo(coord(46.01, 7.0))
                 .setFrac(.5f)
@@ -119,16 +119,17 @@ class MapAndroidTest {
                 .setDep(now - 50)
                 .setArr(now + 50)
                 .build()
-        val motion = VehicleMotion(vehicle, now, selected = true)
-        val drawing = VehicleDrawing(listOf(motion), android.os.SystemClock.elapsedRealtime())
-        val current = checkNotNull(drawing.followPoint(vehicle.key, 0.0))
-        val ahead = checkNotNull(drawing.followPoint(vehicle.key, 0.52))
+        val clock = android.os.SystemClock.elapsedRealtime()
+        val fleet = Fleet().told(listOf(vehicle), now, clock, selected = vehicle.tripId)
+        fleet.step(FleetView(null, 16.0, clock, now.toDouble()))
+        val current = checkNotNull(fleet.followPoint(vehicle.key, 0.0, clock, false))
+        val ahead = checkNotNull(fleet.followPoint(vehicle.key, 0.52, clock, false))
         assertTrue(ahead.latE7 > current.latE7)
         assertTrue(ahead.lonE7 < current.lonE7)
         assertTrue(ahead.lonE7 > vehicle.to.lonE7)
-        assertTrue(drawing.followPoint(vehicle.key.copy(tripId = "B"), 0.0) == null)
-        val stale = VehicleDrawing(listOf(motion), android.os.SystemClock.elapsedRealtime() - 120_000L)
-        assertTrue(stale.followPoint(vehicle.key, 0.0) == null)
+        assertTrue(fleet.followPoint(vehicle.key.copy(tripId = "B"), 0.0, clock, false) == null)
+        fleet.step(FleetView(null, 16.0, clock + VEHICLE_EXPIRE_MS, now + 120.0))
+        assertTrue(fleet.followPoint(vehicle.key, 0.0, clock, false) == null)
     }
 
     @Test

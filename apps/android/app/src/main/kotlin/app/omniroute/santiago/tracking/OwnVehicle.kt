@@ -60,6 +60,10 @@ internal data class OwnShown(
     val share: Double,
     val speed: Double,
     val dot: LL?,
+    /** It is suddenly somewhere else than it was. */
+    val jumped: Boolean = false,
+    /** They have only just been found in it. */
+    val isEntering: Boolean = false,
 )
 
 /** When it is at a stop (s, the engine's clock). */
@@ -346,7 +350,15 @@ internal class OwnVehicle(
     fun show(): OwnShown? {
         if (key == null) return null
         val s = ask("show") as? JSONObject ?: return null
-        return OwnShown(s.getString("id"), s.getInt("seq"), s.getDouble("share"), s.getDouble("speed"), s.ll("dot"))
+        return OwnShown(
+            s.getString("id"),
+            s.getInt("seq"),
+            s.getDouble("share"),
+            s.getDouble("speed"),
+            s.ll("dot"),
+            s.optBoolean("jumped"),
+            s.optBoolean("isEntering"),
+        )
     }
 
     fun times(): OwnTimes? {

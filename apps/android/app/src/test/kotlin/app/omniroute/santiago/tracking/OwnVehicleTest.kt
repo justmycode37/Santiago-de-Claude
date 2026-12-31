@@ -4,11 +4,10 @@ import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.kante.HOP_PRECISION
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
-import app.omniroute.santiago.map.FleetLayout
-import app.omniroute.santiago.map.FleetSlotKey
+import app.omniroute.santiago.map.Fleet
+import app.omniroute.santiago.map.FleetView
 import app.omniroute.santiago.map.OwnOnMap
-import app.omniroute.santiago.map.VehicleKey
-import app.omniroute.santiago.map.VehicleMotion
+import app.omniroute.santiago.map.told
 import kante.v1.HopWay
 import kante.v1.Journey
 import kante.v1.Leg
@@ -137,21 +136,19 @@ class OwnVehicleTest {
         assertEquals(key, o.key)
         assertTrue("known at $since", since < 1012)
 
-        val layout = FleetLayout()
-        val map = OwnOnMap(o, layout) { null }.apply { start() }
-        val slot = FleetSlotKey.Stable(VehicleKey("a", day))
-        val other = FleetSlotKey.Stable(VehicleKey("b", day))
-        layout.beginFrame()
-        val mine = layout.stepVehicle(slot, VehicleMotion(vehicle("a", 1), 4600), 4600.0, 5L)
-        val theirs = layout.stepVehicle(other, VehicleMotion(vehicle("b", 1, 0.0003), 4600), 4600.0, 5L)
-        assertEquals(metres, mine.f * 900, 25.0)
-        assertTrue("the other one goes by its times", theirs.f < 0.01)
-        assertTrue(layout.hasOwn)
+        val fleet = Fleet()
+        val map = OwnOnMap(o, fleet) { null }.apply { start() }
+        fleet.told(listOf(vehicle("a", 1), vehicle("b", 1, 0.0003)), 4600, 0L)
+        fleet.step(FleetView(null, 16.0, 5L, 4600.0))
+        val hops = o.onMap!!.shown()
+        assertEquals(1, hops.getValue(key).first)
+        assertEquals(metres, hops.getValue(key).second * 900, 25.0)
+        assertTrue("the other one goes by its times", hops.getValue("b|$day").second < 0.01)
+        assertTrue(fleet.hasOwn)
         assertNotNull(map.dot)
-        assertEquals(1, o.onMap!!.shown().getValue(key).first)
         map.stop()
-        layout.beginFrame()
-        assertFalse(layout.hasOwn)
+        fleet.step(FleetView(null, 16.0, 6L, 4600.0))
+        assertFalse(fleet.hasOwn)
         assertNull(map.dot)
         assertNull(o.onMap)
     }
@@ -335,9 +332,9 @@ class OwnVehicleTest {
         assertEquals(0, asked)
         assertEquals(OwnStatus(), o.status)
         assertNull(o.plan)
-        val layout = FleetLayout()
-        val map = OwnOnMap(o, layout) { null }.apply { start() }
-        assertNull(layout.own)
+        val fleet = Fleet()
+        val map = OwnOnMap(o, fleet) { null }.apply { start() }
+        assertNull(fleet.own)
         assertNull(o.onMap)
         assertNull(map.dot)
     }
