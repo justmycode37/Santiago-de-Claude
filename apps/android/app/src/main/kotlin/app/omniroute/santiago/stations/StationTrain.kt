@@ -40,8 +40,8 @@ object StationTrain {
 
     data class Sector(val name: String, val s0: Double, val s1: Double, val a: XY, val b: XY, val mid: XY)
 
-    /** The door of a coach: the spot in front of it on the platform, and inside. */
-    data class Door(val spot: XY, val inside: XY)
+    /** The door of a coach: the spot in front of it on the platform, and inside; the platform's [sector] there. */
+    data class Door(val spot: XY, val inside: XY, val sector: String? = null)
 
     /** One coach on the track. [index] into the coaches given, or −1 for a coach of a train laid out without them. */
     data class Car(
@@ -147,7 +147,7 @@ object StationTrain {
                     xy("b"),
                     getBoolean("cabA"),
                     getBoolean("cabB"),
-                    each("doors") { Door(xy("xy"), xy("inside")) },
+                    each("doors") { Door(xy("xy"), xy("inside"), if (isNull("sector")) null else getString("sector")) },
                 )
             },
             xy("side"),
@@ -220,6 +220,14 @@ object StationTrain {
         val usual = model.rules.vehicles("usual", JSONObject().put("ends", stops).put("shown", shown))
         return out + usual.map { it.placed(model, null) }
     }
+
+    /** The doors to board by: those of the recommended coaches, where the train's place is known. */
+    fun boardingDoors(t: Layout?): List<Door> =
+        t?.takeUnless { it.offTrack }
+            ?.cars
+            ?.filter { it.coach?.recommended == true && !it.coach.closed }
+            ?.flatMap { it.doors }
+            .orEmpty()
 
     /**
      * The door the way ends at: the nearest one of the chosen coach, else of those to board. None where the way does

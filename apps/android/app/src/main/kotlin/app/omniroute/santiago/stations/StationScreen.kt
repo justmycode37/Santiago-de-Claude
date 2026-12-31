@@ -249,7 +249,8 @@ fun StationScreen(
         state.clearCoach()
     }
 
-    // your train: placed where the model has the platform's sectors; the walk to that platform goes to its sector
+    // your train: placed where the model has the platform's sectors; the walk to that platform goes to the best door of
+    // the recommended coaches, else to their sector
     var boardingRouted by remember(stationId, boarding?.platformLabel) { mutableStateOf(false) }
     LaunchedEffect(state.loaded, boarding, rides) {
         val m = state.loaded?.model ?: return@LaunchedEffect
@@ -260,6 +261,7 @@ fun StationScreen(
                 StationTrain.layout(m, ref, b.coaches.map { it.toTrainCoach() }, b.sectors)
             } else null
         val trainChanged = state.train != nextTrain
+        val otherDoors = StationTrain.boardingDoors(state.train) != StationTrain.boardingDoors(nextTrain)
         state.train = nextTrain
         state.rides =
             if (b != null && ref != null)
@@ -296,7 +298,8 @@ fun StationScreen(
                 }
             }
         }
-        if (trainChanged && !routed) state.frameTick++
+        if (!routed && otherDoors && state.goesToTrain) state.computeRoute()
+        else if (trainChanged && !routed) state.frameTick++
     }
 
     val reduceMotion = isReducedMotion
