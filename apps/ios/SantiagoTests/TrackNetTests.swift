@@ -435,7 +435,7 @@ nonisolated struct TrackNetTests {
             let drive = VehicleDrive()
             _ = drive.show(hop(a), at: f * 500, dt: 0)
             _ = drive.show(hop(b), at: f * 500, dt: 0.1)
-            return [a, b].first { $0.path == drive.placed()?.ride?.now }
+            return [a, b].first { $0.path == drive.way() }
         }
         let led = way(6), other = way(12)
         #expect(after(0.5, led, other) == other && after(0.76, led, other) == other)

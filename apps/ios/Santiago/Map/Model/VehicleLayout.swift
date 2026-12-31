@@ -133,7 +133,7 @@ nonisolated final class VehicleLayout {
             try row.encode(ask)
         }
     }
-    private func ask<A: Decodable>(_ what: some Encodable) -> A? {
+    func ask<A: Decodable>(_ what: some Encodable) -> A? {
         if number == nil { number = Rules.ask(.vehicleMap, ["fleet": Question(fleet: 0, ask: "open")]) }
         guard let number else { return nil }
         return Rules.ask(.vehicleMap, ["fleet": Question(fleet: number, ask: what)])
