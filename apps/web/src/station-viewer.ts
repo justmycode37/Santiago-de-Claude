@@ -1,18 +1,12 @@
-import { sceneBatch } from './rules-door.ts';
+import { scenePacket } from './rules-door.ts';
 import type { StationRouteResult } from './station-route.ts';
 import { z } from './station-route.ts';
 import type { StationColours } from './station3d-colours.ts';
 
-const encoder = new TextEncoder(),
-  decoder = new TextDecoder();
-
 /** Asks the station viewer in Rust (engine/rust/crates/rules/src/architecture/viewer). The answer is JSON, then packed numbers. */
 export function stationPacket<T>(command: object) {
-  const data = sceneBatch(130, [encoder.encode(JSON.stringify(command))]),
-    n = new DataView(data).getUint32(0, true),
-    result = JSON.parse(decoder.decode(new Uint8Array(data, 4, n))) as T & { wrong?: string };
-  if (result?.wrong !== undefined) throw new Error(`the station viewer: ${result.wrong}`);
-  return { result: result as T, vertices: new Float32Array(data, 4 + Math.ceil(n / 4) * 4) };
+  const { result, data, from } = scenePacket<T>(130, command);
+  return { result, vertices: new Float32Array(data, from) };
 }
 export const stationResult = <T>(command: object): T => stationPacket<T>(command).result;
 
