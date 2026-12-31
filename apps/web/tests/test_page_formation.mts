@@ -650,6 +650,15 @@ await testAsync('missing coaches and forecasts never trigger a request to a seco
 });
 
 group('Train/tram/bus layout & door-to-door coach planning');
+test('only trains on metre gauge are narrow, at real stations with both', () => {
+  for (const [key, narrow, wide] of [
+    ['chur', '10', '8'],
+    ['bern', '21', '7'],
+  ] as const) {
+    const of = (ref: string) => layoutTrain(loadModel(key), ref, { coaches: null, sectors: [], approx: true })?.narrow;
+    eq([of(narrow), of(wide)], [true, false]);
+  }
+});
 test('layoutTrain across 7 real stations, layoutAtStop tram/bus & pickCoach', () => {
   for (const [key, ref] of [
     ['bern', '7'],
