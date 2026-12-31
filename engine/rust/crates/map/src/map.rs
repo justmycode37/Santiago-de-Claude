@@ -8,7 +8,6 @@ use crate::letters::{Letters, Range, SHEET};
 use crate::look::{Look, Row};
 use crate::names::{Names, Quad, Source};
 use crate::photo::{filled, Overlay};
-use crate::portals::Tunnel;
 use crate::rule::Unknown;
 use crate::shapes::{self, Shapes};
 use crate::sprite::Sprite;
@@ -75,7 +74,6 @@ pub(crate) enum Slot {
 
 pub(crate) struct Ready {
     houses: Vec<House>,
-    tunnels: Vec<Tunnel>,
     mesh: Option<TileMesh>,
     runs: Vec<Run>,
     signs: Vec<Sign>,
@@ -176,6 +174,8 @@ pub struct Map {
     /// Names are on their way in or out.
     fades: bool,
     signs_changed: bool,
+    /// Only what they make way for has moved: vehicles do so all the time, and the picture is whole nevertheless.
+    room_changed: bool,
     quads: Vec<Quad>,
     asks: Vec<Ask>,
     needs: FxHashMap<u32, Need>,
@@ -268,6 +268,7 @@ impl Map {
             again: None,
             fades: false,
             signs_changed: false,
+            room_changed: false,
             quads: vec![],
             asks: vec![],
             needs: FxHashMap::default(),
@@ -671,15 +672,7 @@ impl Map {
         }
         let mesh = (!built.indices.is_empty()).then(|| self.gpu.mesh(&built.vertices, &built.indices));
         let kinds = built.sign_kinds.into_iter().map(Arc::new).collect();
-        let ready = Ready {
-            houses: built.houses,
-            tunnels: built.tunnels,
-            mesh,
-            runs: built.runs,
-            signs: built.signs,
-            kinds,
-            used: self.frame,
-        };
+        let ready = Ready { houses: built.houses, mesh, runs: built.runs, signs: built.signs, kinds, used: self.frame };
         self.tiles.insert(id, Slot::Here(Box::new(ready)));
         self.signs_changed = true;
     }
@@ -923,7 +916,8 @@ impl Map {
             moves |= layer.draw(&mut frame);
         }
         let quiet = self.scene.quiet;
-        self.signs_changed |= self.scene.taken != self.reserved || quiet != was_quiet;
+        self.signs_changed |= quiet != was_quiet;
+        self.room_changed = self.scene.taken != self.reserved;
         // (what stands on the land was found before that was known)
         moves |= quiet != was_quiet;
         moves |= self.signs(&eye, &shown);
@@ -1230,7 +1224,7 @@ impl Map {
         }
         let moved = self.chosen.is_none_or(|(_, c)| c != *camera);
         let is_due = self.chosen.is_none_or(|(at, _)| self.now - at >= CHOOSE || self.now < at);
-        if (moved || self.signs_changed) && is_due {
+        if (moved || self.signs_changed || self.room_changed) && is_due {
             let mut seen = FxHashSet::default();
             let sources: Vec<Source> = shown
                 .iter()
@@ -1243,14 +1237,14 @@ impl Map {
             self.reserved.clone_from(&self.scene.taken);
             self.names.choose(&sources, eye, &mut self.letters, &self.sprite, &self.reserved);
             self.chosen = Some((self.now, *camera));
-            self.signs_changed = false;
+            (self.signs_changed, self.room_changed) = (false, false);
         }
         let wanted: Vec<Range> = self.letters.wanted.iter().cloned().collect();
         wanted.into_iter().for_each(|r| self.need(Need::Letters(r)));
         self.quads.clear();
         self.fades = self.names.draw(eye, &self.sprite, self.ratio, self.now, &mut self.quads);
         // (chosen for a camera that has moved on: once more when it is due)
-        self.fades || self.signs_changed || self.chosen.is_none_or(|(_, c)| c != *camera)
+        self.fades || self.signs_changed || self.room_changed || self.chosen.is_none_or(|(_, c)| c != *camera)
     }
 
     fn forget_old(&mut self) {
@@ -1398,19 +1392,6 @@ pub(crate) fn is_house(tiles: &Tiles, p: DVec2) -> Option<bool> {
         }
         t = t.parent()?;
     }
-}
-
-/// The road tunnels of the tiles that are there.
-pub(crate) fn tunnels(tiles: &Tiles) -> Vec<(TileId, &[Tunnel])> {
-    let mut out = vec![];
-    for (id, slot) in tiles {
-        if let Slot::Here(r) = slot {
-            if !r.tunnels.is_empty() {
-                out.push((*id, &*r.tunnels));
-            }
-        }
-    }
-    out
 }
 
 /// The same of a cell of the land, which can be a part of the deepest tile there is.

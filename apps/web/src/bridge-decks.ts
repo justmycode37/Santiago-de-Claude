@@ -1,4 +1,4 @@
-// Joining tiled bridge pieces, matching measured heights, grouping multi-deck bridges, and how deep tunnels lie (docs/map-terrain.md).
+// Joining tiled bridge pieces, matching measured heights, grouping multi-deck bridges, and tilted-map x-ray geometry (docs/map-terrain.md).
 import { sceneBatch } from './rules-door.ts';
 import { clamp, distM, kxAt, M_PER_DEG, segAt } from './geo.ts';
 import { ROAD_HALF } from './live-lines.ts';

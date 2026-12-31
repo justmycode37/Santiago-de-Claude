@@ -116,11 +116,11 @@ impl Levels {
         if !self.is_on || !(now.stays || now.comes) {
             self.near = None;
         }
+        if self.is_on && self.places.is_none() {
+            world.ask(PLACES.into());
+        }
         if !self.is_on || !now.asks {
             return;
-        }
-        if self.places.is_none() {
-            world.ask(PLACES.into());
         }
         let Some(n) = other.filter(|n| !self.none.contains(n)) else { return };
         let Some(at) = self.ready.iter().position(|s| s.n == n) else {

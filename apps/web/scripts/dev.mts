@@ -47,13 +47,17 @@ export const serve =
       return void res.writeHead(400).end();
     }
     if (!stat?.isFile()) return void res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');
-    res.writeHead(200, {
+    // (a part of a file, as the map's engine asks for)
+    const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '') ?? [],
+      part = to && Number(to) < stat.size ? { start: Number(from), end: Number(to) } : undefined;
+    res.writeHead(part ? 206 : 200, {
       'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
-      'Content-Length': stat.size,
+      'Content-Length': part ? part.end - part.start + 1 : stat.size,
+      ...(part && { 'Content-Range': `bytes ${from}-${to}/${stat.size}` }),
       'Cache-Control': 'no-cache',
     });
     if (req.method === 'HEAD') res.end();
-    else pipeline(fs.createReadStream(file), res, () => {});
+    else pipeline(fs.createReadStream(file, part), res, () => {});
   };
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.argv[2] ?? process.env.PORT ?? 8000),

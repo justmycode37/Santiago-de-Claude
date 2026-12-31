@@ -3,14 +3,10 @@
 Flat, the map is the plain swisstopo base map. Tilted (a double tap, two fingers under way, the follow camera), it
 shows the land's real shape and every building with its real roof, train stations among them. The live
 vehicles stand on the land as bodies, go under it in tunnels, as a journey's rides do, and cross bridges that stand
-in 3D. Road tunnels have [an icon](map-engine.md#road-tunnels) at
+in 3D. Road tunnels have an icon at
 each end, flat or tilted.
 
 On Android the shared engine draws all of this ([map-engine.md](map-engine.md)). The following sections describe the web renderer.
-
-The ground itself, its land and its relief are the map engine's ([map-engine.md](map-engine.md#land)). MapLibre lies
-over it as a clear surface with the 3D layers. It keeps a terrain of its own so that these stand on the land and hide
-behind it.
 
 ## Terrain and a fast tilt (`apps/web/src/app/terrain.ts`)
 
@@ -425,7 +421,8 @@ Without them, or where a way fits no track, a train goes as before.
   once they are there, what was laid without them is laid again.
 - **Memory:** ways nobody asked for in 40 batches are forgotten, and there are never more than 1500.
 
-On Android the shared rules do all of this ([shared-logic.md](shared-logic.md#trains-on-their-tracks)), at every zoom, flat or tilted. The app has the whole `rails.bin` (1.3 MB) with `rail-speeds.bin` and lets go of them 90 s after the last question, or when the system is short of memory.
+On Android the shared rules do all of this ([shared-logic.md](shared-logic.md#trains-on-their-tracks)), at every zoom, flat or tilted, on the map and in the 3D
+terrain. The app has the whole `rails.bin` (1.3 MB) with `rail-speeds.bin` and lets go of them 90 s after the last question, or when the system is short of memory.
 
 ## What is dug into the ground (`apps/web/src/app/map13-dug.ts`, `apps/web/src/dug.ts`, `apps/web/scripts/dug.mts`)
 
@@ -445,9 +442,21 @@ look, tilted, from zoom 15.5 and up to 1100 m from the middle of the map (less a
   copied before the lids, and the floors take their colour from the place of the land right above them.
 - **Vehicles:** `wayDown()` gives them the height of the floor as it is drawn, before the front and in the tube. Of all ways down the best
   one counts: rail for trains, road for the rest, the right direction, the nearest. The height comes in over 4 m and goes out over 12 m in the tube.
-- **With a station's levels** (docs/station-levels-web.md): the layer lies right under `levels-land`, whichever comes first. Within the
-  outline of an open level nothing dug is drawn, neither lids nor shapes (`levels/cut.ts`), and `wayDown()` says nothing there.
+- **With a station's levels:** the engine opens them ([map-engine.md](map-engine.md#levels-of-a-station)); this layer knows nothing of them.
 - **Cost:** shapes are made 2 ms at a time (`digging`). 1300 to 4900 triangles in view. Phone's size, processor slowed four times, the
   layer on and off in turns on one page (29 December 2026, a busy computer), middle value of a whole picture: Bern 23.4 and 22.5 ms, Zürich 17.9 and 17.7 ms.
   The copy for a journey's line costs about 2 ms more (1350 × 960, a Mac), only while one goes through a square in view.
 - **Not drawn:** the roofs of galleries. The land's own waves along a cutting stay. Android has none of this yet.
+
+## Road tunnel icons ([`tunnels.rs`](../engine/rust/crates/map/src/tunnels.rs))
+
+From zoom 14, each end of a road tunnel of the base map (swisstopo `transportation` with `brunnel: tunnel`; not
+railways or paths) gets a small icon: a tunnel mouth on a round badge, light or dark with the map. The engine finds them
+as it builds a tile, and they are a layer of the style like others: names and shields have room first, and they are gone
+while a journey has the map to itself.
+
+- **Finding the ends:** the map's tiles cut tunnels into pieces. An end of one piece that lies on another (within
+  3 m) joins them, and the ends left over are the mouths.
+- **Left out:** tunnels shorter than 40 m (underpasses); tunnels of minor roads shorter than 150 m (under a station,
+  the underpasses to the platforms are minor roads too); ends within 8 m of a railway track (an underpass's stairs to a platform).
+- **At a tile's edge** a tunnel goes on in the next one: no mouth there, and the tunnel counts as a long one.

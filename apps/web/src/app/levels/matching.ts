@@ -1,6 +1,11 @@
 // The search in the list of stations.
-/** Key, name, longitude, latitude, and how far it reaches from there, metres. */
-export type Place = [key: string, name: string, lng: number, lat: number, reach: number];
+/** A station with levels, and how near one looks at it. */
+export interface Place {
+  key: string;
+  name: string;
+  at: LngLat;
+  zoom: number;
+}
 /** Without accents, capitals and signs: "zurich" finds Zürich HB, "st gallen" St. Gallen. */
 export const fold = (s: string) =>
   s
@@ -10,4 +15,4 @@ export const fold = (s: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 export const matching = (all: readonly Place[], query: string) =>
-  ((q) => (q ? all.filter((p) => fold(p[1]).includes(q)) : [...all]))(fold(query));
+  ((q) => (q ? all.filter((p) => fold(p.name).includes(q)) : [...all]))(fold(query));
