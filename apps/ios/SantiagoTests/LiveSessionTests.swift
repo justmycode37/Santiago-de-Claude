@@ -224,6 +224,8 @@ final class LiveSessionTests: XCTestCase {
         tracking.stop()
         await rides.open()
         app.journeys.clear()
+        // (XCTest keeps this object, and with it the apps, to the end of the run)
+        apps.forEach { $0.map.end() }
         defaults.removePersistentDomain(forName: suite)
     }
 

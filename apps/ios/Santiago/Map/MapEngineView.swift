@@ -90,7 +90,10 @@
             for (name, does) in [
                 (UIAccessibility.reduceMotionStatusDidChangeNotification, #selector(tellCalm)),
                 (UIApplication.willEnterForegroundNotification, #selector(cameBack)),
-                (UIApplication.didBecomeActiveNotification, #selector(cameBack))
+                (UIApplication.didBecomeActiveNotification, #selector(cameBack)),
+                (UIApplication.didReceiveMemoryWarningNotification, #selector(trim)),
+                // (iOS ends the biggest apps in the background first)
+                (UIApplication.didEnterBackgroundNotification, #selector(trim))
             ] {
                 NotificationCenter.default.addObserver(self, selector: does, name: name, object: nil)
             }
@@ -119,6 +122,10 @@
             if state == .failed { isShown = false }
             setNeedsLayout()
             wake()
+        }
+        /// It keeps what is in the picture, and gives back the rest.
+        @objc private func trim() {
+            kante_map_trim(map)
         }
         private var isBehind: Bool { UIApplication.shared.applicationState == .background }
 

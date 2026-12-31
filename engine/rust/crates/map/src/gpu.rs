@@ -6,6 +6,7 @@ use crate::mesh::Vertex;
 use crate::names::Quad;
 use crate::sprite::Sprite;
 use rustc_hash::FxHashMap;
+use std::error::Error;
 use std::ops::Range;
 use wgpu::util::DeviceExt;
 
@@ -140,9 +141,23 @@ const SAMPLES: u32 = 4;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 const LOOK_LINES: u32 = (65536 * TEXELS / TABLE_WIDTH) as u32;
 
+/// What wgpu could not do and with what. (Of memory that was refused its own words are "Out of Memory" and no more.)
+fn told(e: &wgpu::Error) -> String {
+    let mut all = format!("wgpu error: {e}");
+    let mut why = if matches!(e, wgpu::Error::OutOfMemory { .. }) { e.source() } else { None };
+    while let Some(w) = why {
+        all += &format!("; {w}");
+        why = w.source();
+    }
+    all
+}
+fn named(label: &str, [width, height]: [u32; 2]) -> String {
+    format!("{label}, {width} x {height}")
+}
+
 fn texture(device: &wgpu::Device, label: &str, size: [u32; 2], format: wgpu::TextureFormat) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
+        label: Some(&named(label, size)),
         size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
         mip_level_count: 1,
         sample_count: 1,
@@ -156,7 +171,7 @@ fn texture(device: &wgpu::Device, label: &str, size: [u32; 2], format: wgpu::Tex
 
 fn samples(device: &wgpu::Device, label: &str, size: [u32; 2], format: wgpu::TextureFormat) -> wgpu::TextureView {
     let all = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
+        label: Some(&named(label, size)),
         size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
         mip_level_count: 1,
         sample_count: SAMPLES,
@@ -180,6 +195,8 @@ impl Gpu {
         Self::with(device, queue, format, 1)
     }
     fn with(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, look_lines: u32) -> Self {
+        // (it ends in a panic as without this, which the host mends)
+        device.on_uncaptured_error(std::sync::Arc::new(|e| panic!("{}", told(&e))));
         let shader = device.create_shader_module(wgpu::include_wgsl!("map.wgsl"));
         let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let uniform = |binding, moves, size| wgpu::BindGroupLayoutEntry {
@@ -497,6 +514,12 @@ impl Gpu {
         })
     }
 
+    /// What only a frame needs goes until the next one, and what was given back before really goes.
+    pub fn trim(&mut self) {
+        (self.canvas, self.cell) = (None, None);
+        let _ = self.device.poll(wgpu::PollType::Poll);
+    }
+
     /// Draws a frame into `to`, `size` pixels large.
     pub fn draw(&mut self, to: &wgpu::TextureView, size: [u32; 2], picture: &Picture) {
         let deep = !picture.land.is_empty();
@@ -720,5 +743,31 @@ pub(crate) mod tests {
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         let (device, queue) = pollster::block_on(adapter.request_device(&wanted(&adapter))).ok()?;
         Some(Gpu::new(device, queue, wgpu::TextureFormat::Rgba8Unorm))
+    }
+
+    #[test]
+    fn what_was_refused_is_named() {
+        #[derive(Debug)]
+        struct Step(&'static str, Option<Box<Step>>);
+        impl std::fmt::Display for Step {
+            fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str(self.0)
+            }
+        }
+        impl Error for Step {
+            fn source(&self) -> Option<&(dyn Error + 'static)> {
+                self.1.as_ref().map(|s| &**s as _)
+            }
+        }
+        let source = Box::new(Step("In create_texture", Some(Box::new(Step("Not enough memory left", None)))));
+        let all = told(&wgpu::Error::OutOfMemory { source });
+        assert_eq!(all, "wgpu error: Out of Memory; In create_texture; Not enough memory left");
+        // And of a chip's own error: which picture, and how large.
+        let _alone = alone();
+        let Some(gpu) = gpu() else { return };
+        let make = || texture(&gpu.device, "far too large", [1 << 20, 3], wgpu::TextureFormat::R8Unorm);
+        let why = std::panic::catch_unwind(std::panic::AssertUnwindSafe(make)).unwrap_err();
+        let why = why.downcast_ref::<String>().unwrap();
+        assert!(why.contains("far too large, 1048576 x 3"), "{why}");
     }
 }

@@ -130,6 +130,12 @@ pub unsafe extern "C" fn kante_map_error(map: *mut Handle) -> *const c_char {
 /// # Safety
 /// `map` came from `kante_map_new`.
 #[no_mangle]
+pub unsafe extern "C" fn kante_map_trim(map: *mut Handle) {
+    unsafe { with(map, (), |h| h.trim()) }
+}
+/// # Safety
+/// `map` came from `kante_map_new`.
+#[no_mangle]
 pub unsafe extern "C" fn kante_map_ground_changed(map: *mut Handle) -> bool {
     unsafe { with(map, true, |h| h.ground_changed()) }
 }

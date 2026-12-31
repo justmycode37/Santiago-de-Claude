@@ -689,6 +689,13 @@ final class MapModel {
     }
 
     #if DEBUG
+        /// The app has ended as far as a test goes, which may keep it: its map goes, with all it has on the graphics chip.
+        func end() {
+            host?.close()
+            host?.view.removeFromSuperview()
+            host = nil
+        }
+
         /// The place in the middle of the free part and where a place is on the screen, in the frame drawn last (`VehicleTrace`).
         var debugMiddle: CLLocationCoordinate2D { host.map { $0.view.coordinate(at: CGPoint(
             x: $0.freeRect.midX,

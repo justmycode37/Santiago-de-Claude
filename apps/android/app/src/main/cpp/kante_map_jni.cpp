@@ -126,6 +126,8 @@ MAP(jbyteArray, hit)(JNIEnv *env, jobject, jlong handle, jstring channel, jdoubl
 
 MAP(jboolean, frame)(JNIEnv *, jobject, jlong handle, jdouble now) { return kante_map_frame(shown(handle)->map, now); }
 
+MAP(void, trim)(JNIEnv *, jobject, jlong handle) { kante_map_trim(shown(handle)->map); }
+
 MAP(jboolean, groundChanged)(JNIEnv *, jobject, jlong handle) { return kante_map_ground_changed(shown(handle)->map); }
 
 // `what[0]`: 0 nothing more, 1 to be fetched for `what[1]`, 2 nobody waits for that.
