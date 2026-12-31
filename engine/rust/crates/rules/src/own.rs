@@ -6,7 +6,7 @@ mod detect;
 mod filter;
 #[cfg(test)]
 mod golden;
-mod hop;
+pub(super) mod hop;
 pub(super) mod motion;
 mod plan;
 mod ride;
@@ -18,6 +18,7 @@ mod way;
 pub(super) mod wire;
 
 use crate::geo::{bearing, Place};
+use crate::indoor::steps::{Steps, PAUSE_S};
 use clock::Clock;
 use hop::{Near, Plan};
 use sense::Sense;
@@ -66,9 +67,54 @@ pub struct Seen {
     speed_accuracy: Option<f64>,
 }
 
+/// What the phone feels at a moment of its clock (s), gravity included (m/s², along its own axes).
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Deserialize)]
+pub struct Felt {
+    t: f64,
+    x: f64,
+    y: f64,
+    z: f64,
+}
+
+/// The steps of a phone whose system counts none.
+#[derive(Default)]
+struct Walk {
+    steps: Steps,
+    /// How many there have been in all, and up to when it was listened to.
+    n: u32,
+    at: Option<f64>,
+}
+
+impl Walk {
+    /// The moments at which the tracker is told of so many steps: where the counting begins, also after a pause of the motion, and at each step.
+    fn take(&mut self, felt: &[Felt], mut tell: impl FnMut(u32, f64)) {
+        for f in felt {
+            if ![f.t, f.x, f.y, f.z].iter().all(|v| v.is_finite()) {
+                continue;
+            }
+            let gone = self.at.map(|at| f.t - at);
+            // (the same once more, or the clock put back a little)
+            if gone.is_some_and(|gone| (-PAUSE_S..=0.0).contains(&gone)) {
+                continue;
+            }
+            self.at = Some(f.t);
+            if gone.is_none_or(|gone| gone.abs() > PAUSE_S) {
+                self.steps = Steps::default();
+                tell(self.n, f.t);
+            }
+            if self.steps.take(f.t, [f.x, f.y, f.z]).is_some() {
+                self.n += 1;
+                tell(self.n, f.t);
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct Session {
     tracker: Tracker,
+    walk: Walk,
     clock: Clock,
     sense: Sense,
     said: Times,
@@ -316,6 +362,73 @@ mod tests {
         for id in [told, own] {
             ask(id, "forget", json!({}));
         }
+    }
+
+    /// Out of sight at the stop where they get off only steps tell that they have left it: whether the phone's system counts them or the rules do, from what it feels.
+    #[test]
+    fn who_walks_away_out_of_sight_has_got_off() {
+        let off = |id: u32, walks: bool, how: &str| {
+            let mut plan = plan();
+            plan["to"] = json!(1);
+            ask(id, "plan", at(900.0, json!({ "plan": plan }))).unwrap();
+            for t in 960..=1100 {
+                let metres = (1000..=t).map(|t| f64::from(t - 1000).min(10.0)).sum::<f64>().min(900.0);
+                let speed = if metres < 900.0 { f64::from(t - 1000).clamp(0.0, 10.0) } else { 0.0 };
+                ask(id, "fix", fix(f64::from(t), metres, speed)).unwrap();
+            }
+            assert_eq!(ask(id, "status", at(1100.0, json!({}))).unwrap()["isNearExit"], true);
+            let mut out = None::<i32>;
+            for t in 1101..=1130 {
+                let end = f64::from(t);
+                let q = if how == "motion" {
+                    let felt = (0..50).map(|k| {
+                        let t = end - 1.0 + f64::from(k) / 50.0;
+                        let up = 9.81 + if walks { 3.0 * (std::f64::consts::TAU * 2.0 * t).sin() } else { 0.0 };
+                        json!({"t": t, "x": 0.6 * up, "y": 0.0, "z": 0.8 * up})
+                    });
+                    json!({"felt": felt.collect::<Vec<_>>()})
+                } else {
+                    json!({"steps": if walks { 2 * (t - 1100) } else { 0 }, "t": end})
+                };
+                let said = ask(id, how, at(end, q)).unwrap();
+                out = out.or((!said["gotOff"].is_null()).then_some(t));
+            }
+            ask(id, "forget", json!({})).unwrap();
+            out
+        };
+        let [counted, felt] = [("step", 9048), ("motion", 9049)].map(|(how, id)| {
+            assert_eq!(off(id + 2, false, how), None, "{how}: they sit on");
+            off(id, true, how).unwrap()
+        });
+        assert!((counted - felt).abs() <= 2 && felt < 1115, "{counted} {felt}");
+    }
+
+    /// Motion comes in pieces, some twice, and stops while a page is hidden: every step counts once, and a pause is none.
+    #[test]
+    fn steps_go_on_from_piece_to_piece() {
+        let felt = |from: f64, to: f64| -> Vec<Felt> {
+            (0..((to - from) * 50.0) as i32)
+                .map(|k| {
+                    let t = from + f64::from(k) / 50.0;
+                    Felt { t, x: 0.0, y: 0.0, z: 9.81 + 3.0 * (std::f64::consts::TAU * 2.0 * t).sin() }
+                })
+                .collect()
+        };
+        let told = |pieces: &[Vec<Felt>]| {
+            let (mut walk, mut told) = (Walk::default(), vec![]);
+            pieces.iter().for_each(|p| walk.take(p, |n, t| told.push((n, t))));
+            told
+        };
+        let whole = told(&[felt(100.0, 110.0)]);
+        assert_eq!(whole[0], (0, 100.0), "from here on they are counted");
+        assert!((18..=20).contains(&whole.last().unwrap().0), "{whole:?}");
+        let parts = told(&[felt(100.0, 104.0), felt(103.0, 107.0), vec![], felt(107.0, 110.0)]);
+        assert_eq!(parts.iter().map(|p| p.0).collect::<Vec<_>>(), whole.iter().map(|p| p.0).collect::<Vec<_>>());
+        let paused = told(&[felt(100.0, 104.0), felt(164.0, 168.0)]);
+        let again = paused.iter().position(|p| p.1 >= 164.0).unwrap();
+        assert_eq!(paused[again], (paused[again - 1].0, 164.0), "as many as before it");
+        let broken = Felt { t: 101.0, x: f64::NAN, y: 0.0, z: 0.0 };
+        assert!(told(&[vec![broken]]).is_empty());
     }
 
     /// Where they are goes before where the vehicle has them.

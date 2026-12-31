@@ -325,9 +325,11 @@ internal fun Journey.course(
     etas: Map<Int, Long> = emptyMap(),
     now: Long? = null,
     place: Wire.Whereabouts? = null,
+    asking: Wire.Asking = Wire.Asking(),
 ): Wire.Course? =
     Wire.itinerary(
         Wire.Itinerary(
+            asking = asking,
             beThere = if (said.hasBeThere()) said.beThere.seconds() else null,
             changes = saidChanges().map { it.input() },
             freeAt = if (said.hasFreeAt()) said.freeAt.seconds() else null,
@@ -343,14 +345,14 @@ internal fun Journey.course(
 
 /**
  * The places still to go through, as a new plan from here should ask for them: with what is left of a stay begun. One
- * the journey does not go through any more is still to come.
+ * the journey does not go through any more is still to come. [been]: at how many of them they say they have been. One
+ * that looks done with but is not keeps all of its stay. Null: as it looks.
  */
-internal fun Journey.viasAhead(place: Wire.Whereabouts?, now: Long): List<Via> {
+internal fun Journey.viasAhead(place: Wire.Whereabouts?, now: Long, been: Int? = null): List<Via> {
     if (viaCount == 0) return emptyList()
-    val seen = course(setOut = true, now = now, place = place)?.vias ?: return viaList
-    val first = seen.indexOfFirst { it?.behind != true }
-    if (first < 0) return emptyList()
-    val next = getVia(first)
-    val left = seen[first]?.remaining?.toInt() ?: next.stayS
+    val seen = course(setOut = true, now = now, place = place)?.vias ?: return viaList.drop(been ?: 0)
+    val first = been ?: seen.indexOfFirst { it?.behind != true }
+    val next = viaList.getOrNull(first) ?: return emptyList()
+    val left = seen.getOrNull(first)?.takeIf { !it.behind }?.remaining?.toInt() ?: next.stayS
     return listOf(next.toBuilder().setStayS(left).build()) + viaList.drop(first + 1)
 }

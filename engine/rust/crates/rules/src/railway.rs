@@ -2,6 +2,7 @@
 //! Every query takes a short-lived Arc so matching and height sampling can run concurrently.
 mod geometry;
 mod matcher;
+mod placement;
 mod profile;
 mod routing;
 mod survey;
@@ -45,28 +46,126 @@ pub(super) struct Question(Box<Request>);
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Request {
-    Speeds { file: String, points: usize },
-    Surveys { id: u32, speeds: Option<u32>, step: f64, lines: Vec<Line> },
-    Profile { id: Option<u32>, line: Line, step: f64, mode: i32, tunnels: Option<Vec<bool>>, gaps: Option<Vec<bool>> },
-    Open { files: Vec<String>, ids: Option<bool> },
-    Platforms { file: String, points: Option<usize>, lines: Option<usize> },
-    Lookup { id: u32, point: Point },
+    Speeds {
+        file: String,
+        points: usize,
+    },
+    Surveys {
+        id: u32,
+        speeds: Option<u32>,
+        step: f64,
+        lines: Vec<Line>,
+    },
+    Profile {
+        id: Option<u32>,
+        line: Line,
+        step: f64,
+        mode: i32,
+        tunnels: Option<Vec<bool>>,
+        gaps: Option<Vec<bool>>,
+    },
+    Open {
+        files: Vec<String>,
+        ids: Option<bool>,
+    },
+    Platforms {
+        file: String,
+        points: Option<usize>,
+        lines: Option<usize>,
+    },
+    Lookup {
+        id: u32,
+        point: Point,
+    },
     Release(u32),
     Session {},
-    Keep { id: u32, since: i64, most: Option<usize> },
+    Keep {
+        id: u32,
+        since: i64,
+        most: Option<usize>,
+    },
     Count(u32),
-    Near { id: u32, point: Point, room: f64, toward: Option<Point> },
-    Samples { id: u32, line: usize },
-    Trace { id: u32, point: Point, toward: Point, reach: f64 },
-    Match { id: u32, line: Line, mode: i32, start: Option<Point> },
-    Beyond { id: u32, pts: Vec<Point> },
-    Track { id: u32, platforms: Option<u32>, stop: Point, parts: Vec<Part>, side: usize },
-    Align { line: Line, from: Option<Track>, to: Option<Track> },
-    Assign { session: u32, platforms: Option<u32>, turn: i64, hops: Vec<StopTimes> },
-    Path { id: u32, session: u32, turn: i64, mode: i32, way: Way, start: Option<Point> },
-    Vehicles { id: u32, session: u32, platforms: Option<u32>, turn: i64, hops: Vec<Vehicle> },
-    Rides { id: u32, platforms: Option<u32>, rides: Vec<Ride> },
+    Near {
+        id: u32,
+        point: Point,
+        room: f64,
+        toward: Option<Point>,
+    },
+    Samples {
+        id: u32,
+        line: usize,
+    },
+    Trace {
+        id: u32,
+        point: Point,
+        toward: Point,
+        reach: f64,
+    },
+    Match {
+        id: u32,
+        line: Line,
+        mode: i32,
+        start: Option<Point>,
+    },
+    Beyond {
+        id: u32,
+        pts: Vec<Point>,
+    },
+    Track {
+        id: u32,
+        platforms: Option<u32>,
+        stop: Point,
+        parts: Vec<Part>,
+        side: usize,
+    },
+    Align {
+        line: Line,
+        from: Option<Track>,
+        to: Option<Track>,
+    },
+    Assign {
+        session: u32,
+        platforms: Option<u32>,
+        turn: i64,
+        hops: Vec<StopTimes>,
+    },
+    Path {
+        id: u32,
+        session: u32,
+        turn: i64,
+        mode: i32,
+        way: Way,
+        start: Option<Point>,
+    },
+    Vehicles {
+        id: u32,
+        session: u32,
+        platforms: Option<u32>,
+        turn: i64,
+        hops: Vec<Vehicle>,
+    },
+    Rides {
+        id: u32,
+        platforms: Option<u32>,
+        rides: Vec<Ride>,
+    },
+    /// The vehicles of an answer on their tracks: ways for the records of the shared fleet. The lines stay here.
+    Place(placement::Answer),
+    /// Both files at once, with a session: all that `place` and `own` need.
+    Load(placement::Files),
+    /// As `own` asks it with `lay`, for a host that has the survey where its map does not run.
+    Own(crate::own::wire::Lay),
 }
+/// The same tracks for the vehicle somebody sits in: its hops with the `survey` that its rules (`own`) take.
+pub(super) fn lay(q: crate::own::wire::Lay) -> Option<Vec<crate::own::hop::Hop>> {
+    let session = get::<Mutex<Session>>;
+    let (graph, here) = (get::<Graph>(q.id)?, session(q.session)?);
+    let (berths, platforms) = (q.berths.and_then(session), q.platforms.and_then(get));
+    placement::own(&here, berths.as_deref(), &graph, platforms.as_deref(), q.rides, q.linked)
+}
+pub(super) use placement::ridden;
+#[cfg(feature = "bindings")]
+pub(super) use placement::schema;
 impl Question {
     pub(super) fn answer(self) -> Value {
         self.0.run().unwrap_or(Value::Null)
@@ -156,6 +255,22 @@ impl Request {
                 let p = platforms(p);
                 Value::Array(rides.into_iter().map(|r| json!(r.lay(&g, &p))).collect())
             }
+            Self::Place(q) => {
+                let (g, here, platforms) = (graph(q.id)?, session(q.session)?, q.platforms.and_then(get));
+                placement::place(&here, &g, platforms.as_deref(), &q.rows)?
+            }
+            Self::Load(q) => {
+                let g = Graph::load(vec![q.rails])?;
+                // (without it they are still on their tracks, if not each on the one of its platform)
+                let platforms = q.platforms.and_then(|file| Platforms::load(file, Some(g.count()), Some(g.ids.len())));
+                let session = q.session.filter(|&s| session(s).is_some());
+                json!(placement::Tracks {
+                    platforms: platforms.map(save),
+                    session: session.unwrap_or_else(|| save(Mutex::new(Session::default()))),
+                    id: save(g),
+                })
+            }
+            Self::Own(q) => json!(lay(q)?),
         })
     }
 }

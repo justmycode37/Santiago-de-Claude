@@ -49,6 +49,7 @@ import app.omniroute.santiago.board.whileStarted
 import app.omniroute.santiago.community.CommunityEngine
 import app.omniroute.santiago.incoming.placeShareUrl
 import app.omniroute.santiago.journeys.LineBadge
+import app.omniroute.santiago.journeys.VIA_ROLE
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.journeys.swissZone
 import app.omniroute.santiago.kante.*
@@ -685,6 +686,7 @@ private fun BundledMapPlaceSheet(model: Planner, place: Place, modifier: Modifie
     val shareUrl = remember(place.id, place.name, place.pos) { placeShareUrl(place) }
     val primaryLabel =
         when {
+            step?.role == VIA_ROLE -> "Via here"
             step?.role != null -> "Save"
             step?.start == true -> "Start here"
             else -> "Directions"
@@ -895,6 +897,7 @@ private fun GeneralPlaceSheet(model: Planner, place: Place, modifier: Modifier =
                 Text(
                     tr(
                         when {
+                            step?.role == VIA_ROLE -> "Via here"
                             step?.role != null -> "Save"
                             step?.start == true -> "Start here"
                             else -> "Directions"
@@ -921,6 +924,16 @@ private fun GeneralPlaceSheet(model: Planner, place: Place, modifier: Modifier =
                     )
                 }
             }
+            if (step == null && model.takesVia)
+                FilledTonalButton(
+                    onClick = { model.addVia(place) },
+                    shape = pillShape,
+                    contentPadding = pillPadding,
+                    colors = tonalColors,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(tr("Via here"), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             // Single accessibility announcement ("Save place" / "Saved") with visual text kept intact.
             FilledTonalButton(
                 onClick = { model.toggleFavorite(place) },

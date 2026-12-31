@@ -10,8 +10,18 @@ import org.json.JSONObject
 internal fun trackingRule(name: String, input: JSONObject): Any? =
     Rules.ask(RuleName.TRACKING, JSONObject().put(name, input))
 
-/** A GPS fix as the phone gave it: where, how accurate (m), when (ms), and its course (deg) and speed (m/s) if any. */
-data class Fix(val ll: LL, val acc: Double, val t: Long, val bearing: Float? = null, val speed: Float? = null)
+/**
+ * A GPS fix as the phone gave it: where, how accurate (m), when (ms), and its course (deg) and speed (m/s) if any.
+ * [speedAccuracy]: how far off that speed may be (m/s), where the phone says so.
+ */
+data class Fix(
+    val ll: LL,
+    val acc: Double,
+    val t: Long,
+    val bearing: Float? = null,
+    val speed: Float? = null,
+    val speedAccuracy: Float? = null,
+)
 
 /** A GPS position snapped onto the trip. */
 internal data class Snap(

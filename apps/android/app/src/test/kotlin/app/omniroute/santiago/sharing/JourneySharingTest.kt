@@ -176,7 +176,7 @@ class JourneySharingTest {
         val sent = sentTrip(buildShare(abroad, station(218), journey(three[0])), journey(three[0]))
         assertNull(sent.link)
         assertTrue(sent.description.contains("Stop 3000 → "))
-        Rules.forTests = { null } // (a phone with 32 bits)
+        Rules.forTests = { null } // (a build without their library)
         assertNull(link(station(3000), station(218), journey(three[0])))
         assertNull(readShareLink("Jsru3aQDnx5", now))
     }

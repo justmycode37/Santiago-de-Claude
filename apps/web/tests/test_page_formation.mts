@@ -23,7 +23,7 @@ import {
   type TrainEngine,
 } from '../src/train-formation.ts';
 import { doorsOf, layoutAtStop, layoutTrain, pickCoach, planCoach, planNearestDoor } from '../src/train-layout.ts';
-import { StationRoute as SR } from '../src/station-route.ts';
+import { StationRoute as SR, type StationDoorWalk } from '../src/station-route.ts';
 import { assert, eq, finish, group, loadStation, test, testAsync, withGlobals } from './test-util.mts';
 
 type FStop = { uic?: number | string; name?: string };
@@ -1092,11 +1092,12 @@ await testAsync(
     )!;
     const fast = p1.alight!.seconds!,
       stairs = Object.create(SR) as typeof SR;
-    stairs.route = (m, a, b, pr) => {
-      const r = SR.route(m, a, b, pr);
-      return r && a?.stop?.ref === '7' && b?.stop?.ref === '8' && r.seconds <= fast + 0.5
-        ? { ...r, relaxed: ['stepFree' as const] }
-        : r;
+    // (as if the fastest walks of the change broke a preference)
+    stairs.doors = (m, a, b, pr) => {
+      const r = SR.doors(m, a, b, pr),
+        change = a?.stop?.ref === '7' && b?.stop?.ref === '8';
+      const late = (w: StationDoorWalk | null) => w && { ...w, rank: w.rank + (w.seconds <= fast + 0.5 ? 100000 : 0) };
+      return change ? { ...r, walks: r.walks.map((row) => row.map(late)) } : r;
     };
     const [chS0, chS1] = mkCh('s'),
       [chO0] = mkCh('o', { number: '3005' }, { operator: 'Nowhere Rail' });

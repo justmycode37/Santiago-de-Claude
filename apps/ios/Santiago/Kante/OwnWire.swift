@@ -32,6 +32,12 @@ nonisolated enum OwnWire {
         var state: Int
         var times: [Time]
     }
+    struct Felt: Codable, Sendable {
+        var t: Double
+        var x: Double
+        var y: Double
+        var z: Double
+    }
     struct Geometry: Codable, Sendable {
         var high: Double? = nil
         var hops: [Hop]? = nil
@@ -72,6 +78,14 @@ nonisolated enum OwnWire {
         var start: Double = 0.0
         var survey: Survey? = nil
     }
+    struct Lay: Codable, Sendable {
+        var berths: UInt32? = nil
+        var id: UInt32
+        var linked: Bool = false
+        var platforms: UInt32? = nil
+        var rides: [Trip]
+        var session: UInt32
+    }
     struct Leg: Codable, Sendable {
         var cancelled: Bool
         var end: Double? = nil
@@ -98,7 +112,7 @@ nonisolated enum OwnWire {
         var to: [Double]
         var way: HopWay = .init()
     }
-    enum Op: String, Codable, Sendable { case plan, know, fix, step, walks, status, show, times, place, reset, forget, clock, said, attach, rawTimes, steady, sense, begin, advance, leave }
+    enum Op: String, Codable, Sendable { case plan, know, fix, step, motion, walks, status, show, times, place, reset, forget, clock, said, attach, rawTimes, steady, sense, begin, advance, leave }
     enum Out: String, Codable, Sendable { case beside, onFoot, platform, overdue, unlikely, forgotten }
     struct Plan: Codable, Sendable {
         var follows: String? = nil
@@ -176,6 +190,7 @@ nonisolated enum OwnWire {
         var device: Double? = nil
         var dot: [Double]? = nil
         var engine: Double
+        var felt: [Felt]? = nil
         var fix: Seen? = nil
         var id: String? = nil
         var isProven: Bool? = nil
@@ -191,6 +206,10 @@ nonisolated enum OwnWire {
         var times: [Time]? = nil
         var tracker: UInt32
         var up: Double? = nil
+    }
+    struct Trip: Codable, Sendable {
+        var hop: Hop
+        var id: String
     }
     struct Patch: Codable, Sendable {
         var aimedArr: UInt32? = nil
@@ -283,8 +302,10 @@ nonisolated enum OwnWire {
     }
     static func correct(_ input: Correct) -> Correction? { Rules.ask(.own, ["correct": input]) }
     static func geometry(_ input: Geometry) -> Sample? { Rules.ask(.own, ["geometry": input]) }
+    static func lay(_ input: Lay) -> [Hop]? { Rules.ask(.own, ["lay": input]) }
     static func nearby(_ input: Nearby) -> [Int]? { Rules.ask(.own, ["nearby": input]) }
     static func prepare(_ input: Prepare) -> Prepared? { Rules.ask(.own, ["prepare": input]) }
+    static func ridden<T: Decodable>(_ input: Hop) -> T? { Rules.ask(.own, ["ridden": input]) }
     static func select(_ input: Select) -> Int? { Rules.ask(.own, ["select": input]) }
     static func track(_ input: Track) -> Reply? { Rules.ask(.own, ["track": input]) }
 }

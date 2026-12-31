@@ -7,6 +7,7 @@ import app.omniroute.santiago.kante.OwnWire.Op
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.map.RailWays
 import app.omniroute.santiago.map.VehicleBodies
 import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.Coord
@@ -16,6 +17,13 @@ import kante.v1.LiveState
 import kante.v1.Mode
 import kante.v1.Trip
 import kante.v1.Vehicle
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * One switch over all of it: which vehicle it is, the times its place makes, the dot in it, "Get off now" and the
@@ -158,6 +166,9 @@ internal class OwnVehicle(
     private val engineS: () -> Double = { EngineClock.nowMs() / 1000.0 },
     private val deviceS: () -> Double = { System.currentTimeMillis() / 1000.0 },
     private val offsetMs: () -> Long = { EngineClock.offsetMs.value },
+    private val rails: RailWays = RailWays.app,
+    private val main: () -> CoroutineScope = ::MainScope,
+    private val work: CoroutineContext = Dispatchers.Default,
 ) {
     /** How the map draws the vehicles: how far along the way to which stop each one is, and where it has the dot. */
     interface OnMap {
@@ -228,7 +239,8 @@ internal class OwnVehicle(
                             f.ll.place(),
                             f.bearing?.toDouble(),
                             f.speed?.toDouble(),
-                            t = f.t / 1000.0,
+                            f.speedAccuracy?.toDouble(),
+                            f.t / 1000.0,
                         ),
                     shown =
                         onMap?.shown()?.mapNotNull { (id, p) ->
@@ -247,15 +259,56 @@ internal class OwnVehicle(
         val bounds = vehicles.map { OwnWire.Bounds(it.from.place(), tripKey(it.tripId, it.serviceDate), it.to.place()) }
         val indices = OwnWire.nearby(OwnWire.Nearby(tracker = tracker, vehicles = bounds)) ?: return
         toldAtMs = EngineClock.elapsedMs()
-        ask(Op.KNOW) { it.copy(near = indices.map { i -> nearOf(vehicles[i]) }) }
+        val near = indices.map { i -> nearOf(vehicles[i]) }
+        knowing?.cancel()
+        knowing =
+            onTracks(near.map { OwnWire.Trip(it.hop, it.id) }) { hops ->
+                ask(Op.KNOW) { it.copy(near = near.zip(hops) { v, hop -> v.copy(hop = hop) }) }
+            }
     }
 
     fun follow(next: OwnPlan?) {
-        if (next != plan && ask(Op.PLAN) { it.copy(plan = next) } != null) plan = next
+        if (next == plan || !OwnSwitch.works) return
+        planning?.cancel()
+        planning = null
+        if (next == null) {
+            if (ask(Op.PLAN) { it.copy(plan = null) } != null) plan = null
+            return
+        }
+        plan = next
+        planning =
+            onTracks(next.hops.map { OwnWire.Trip(it, next.id) }, linked = true) { hops ->
+                // (not taken: it is asked again)
+                if (ask(Op.PLAN) { it.copy(plan = next.copy(hops = hops)) } == null && plan === next) plan = null
+            }
     }
 
-    fun step(n: Int, up: Double?, atS: Double) {
-        ask(Op.STEP) { it.copy(steps = n.toLong(), up = up?.takeIf(Double::isFinite), t = atS) }
+    private val scope by lazy(main)
+    private var knowing: Job? = null
+    private var planning: Job? = null
+
+    /**
+     * The rules measure along the tracks that the map draws the vehicle on. Those are looked for off the main thread;
+     * without a survey they are told at once of the ways as they were sent. [rides]: hops with the vehicle of each.
+     */
+    private fun onTracks(
+        rides: List<OwnWire.Trip>,
+        linked: Boolean = false,
+        tell: (List<OwnWire.Hop>) -> Unit,
+    ): Job? {
+        val sent = rides.map { it.hop }
+        if (!rails.isThere || sent.none { it.mode in RAILS }) {
+            tell(sent)
+            return null
+        }
+        return scope.launch { tell(withContext(work) { rails.own(rides, linked) } ?: sent) }
+    }
+
+    /**
+     * What the phone feels near their stop, and how high it is above where that began (m): the rules count the steps.
+     */
+    fun motion(felt: List<OwnWire.Felt>, up: Double?) {
+        ask(Op.MOTION) { it.copy(felt = felt, up = up?.takeIf(Double::isFinite)) }
     }
 
     fun look() {
@@ -290,12 +343,21 @@ internal class OwnVehicle(
 
     fun reset() {
         fixed = false
+        knowing?.cancel()
         status = OwnStatus()
         ask(Op.RESET)
     }
 
     companion object {
         private val TRACKERS = AtomicInteger()
+        private val RAILS =
+            setOf(
+                OwnWire.Mode.RAIL,
+                OwnWire.Mode.TRAM,
+                OwnWire.Mode.METRO,
+                OwnWire.Mode.RACK,
+                OwnWire.Mode.FUNICULAR,
+            )
     }
 }
 

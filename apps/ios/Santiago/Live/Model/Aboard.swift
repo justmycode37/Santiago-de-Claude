@@ -44,7 +44,7 @@ nonisolated extension TripFollower {
     /// So many vias, from the first, look done with.
     func viasBehind(onBoard: Bool = false, now: Double) -> Int {
         var n = 0
-        while isViaDone(n, onBoard: onBoard, now: now) { n += 1 }
+        while isViaDone(n, asking: .init(onBoard: onBoard), now: now) { n += 1 }
         return n
     }
 }

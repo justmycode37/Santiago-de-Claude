@@ -69,6 +69,18 @@ internal object OwnWire {
             .put("state", state)
             .put("times", JSONArray(times.map { it.write() }))
     }
+    data class Felt(
+        val t: Double,
+        val x: Double,
+        val y: Double,
+        val z: Double
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("t", t)
+            .put("x", x)
+            .put("y", y)
+            .put("z", z)
+    }
     data class Geometry(
         val high: Double? = null,
         val hops: List<Hop>? = null,
@@ -176,6 +188,22 @@ internal object OwnWire {
             survey = data.get("survey").takeUnless { it === JSONObject.NULL }?.let { Survey.read(it as JSONObject) }
         ) }
     }
+    data class Lay(
+        val berths: Long? = null,
+        val id: Long,
+        val linked: Boolean = false,
+        val platforms: Long? = null,
+        val rides: List<Trip>,
+        val session: Long
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("berths", berths?.let { it })
+            .put("id", id)
+            .put("linked", linked)
+            .put("platforms", platforms?.let { it })
+            .put("rides", JSONArray(rides.map { it.write() }))
+            .put("session", session)
+    }
     data class Leg(
         val cancelled: Boolean,
         val end: Double? = null,
@@ -252,6 +280,7 @@ internal object OwnWire {
         KNOW("know"),
         FIX("fix"),
         STEP("step"),
+        MOTION("motion"),
         WALKS("walks"),
         STATUS("status"),
         SHOW("show"),
@@ -451,6 +480,7 @@ internal object OwnWire {
         val device: Double? = null,
         val dot: List<Double>? = null,
         val engine: Double,
+        val felt: List<Felt>? = null,
         val fix: Seen? = null,
         val id: String? = null,
         val isProven: Boolean? = null,
@@ -473,6 +503,7 @@ internal object OwnWire {
             .put("device", device?.let { it })
             .put("dot", dot?.let { JSONArray(it.map { it }) })
             .put("engine", engine)
+            .put("felt", felt?.let { JSONArray(it.map { it.write() }) })
             .put("fix", fix?.let { it.write() })
             .put("id", id?.let { it })
             .put("isProven", isProven?.let { it })
@@ -488,6 +519,14 @@ internal object OwnWire {
             .put("times", times?.let { JSONArray(it.map { it.write() }) })
             .put("tracker", tracker)
             .put("up", up?.let { it })
+    }
+    data class Trip(
+        val hop: Hop,
+        val id: String
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("hop", hop.write())
+            .put("id", id)
     }
     data class Patch(
         val aimedArr: Long? = null,
@@ -677,8 +716,10 @@ internal object OwnWire {
     }
     fun correct(input: Correct): Correction? = Rules.ask(RuleName.OWN, JSONObject().put("correct", input.write()))?.let { Correction.read(it as JSONObject) }
     fun geometry(input: Geometry): Sample? = Rules.ask(RuleName.OWN, JSONObject().put("geometry", input.write()))?.let { Sample.read(it as JSONObject) }
+    fun lay(input: Lay): List<Hop>? = Rules.ask(RuleName.OWN, JSONObject().put("lay", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> Hop.read(a.get(i) as JSONObject) } } }
     fun nearby(input: Nearby): List<Int>? = Rules.ask(RuleName.OWN, JSONObject().put("nearby", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toInt() } } }
     fun prepare(input: Prepare): Prepared? = Rules.ask(RuleName.OWN, JSONObject().put("prepare", input.write()))?.let { Prepared.read(it as JSONObject) }
+    fun ridden(input: Hop): JSONObject? = Rules.ask(RuleName.OWN, JSONObject().put("ridden", input.write())) as JSONObject?
     fun select(input: Select): Int? = Rules.ask(RuleName.OWN, JSONObject().put("select", input.write()))?.let { (it as Number).toInt() }
     fun track(input: Track): Reply? = Rules.ask(RuleName.OWN, JSONObject().put("track", input.write()))?.let { Reply.read(it as JSONObject) }
 }

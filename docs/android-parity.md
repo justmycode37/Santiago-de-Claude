@@ -31,13 +31,13 @@ The [shared examples](../shared/example-trips/README.md) compare all three apps 
 | Departures at a stop, coaches, crowding | Yes, with transport.opendata.ch as a fallback where the engine has none | Open Departures from the station toolbar or the model loading error. |
 | Follow a trip, get-off alert, lock screen notice | Yes, `FollowService` and `FollowAlarm` | See background policy. |
 | Departure reminder (bell) | Yes. The bell follows changes to the first boarding call and survives a later missed transfer. | JourneyAlarm opens the saved journey on a notification tap. |
-| Map, satellite, live vehicles, tilt | **More** opens map controls. Enabling **Experimental alternative settings** replaces it with the **Satellite**, **Maps** and **Settings** bar. Pull up on Maps for layers. | Live vehicle positions are animated between updates. |
+| Map, satellite, live vehicles, tilt | **More** opens map controls. Enabling **Experimental alternative settings** replaces it with the **Satellite**, **Maps** and **Settings** bar. Pull up on Maps for layers. | Live vehicle positions are animated between updates. Trains and trams run on their surveyed tracks, as on the other two. |
 | 3D buildings and bridges | The tilted map shows surveyed swissBUILDINGS3D roofs nearby and vector extrusions farther out. The [3D terrain viewer](map-terrain.md#native-android-viewer) also shows the bridge decks and carries live vehicles across them. | The website draws bridges on the main map and can combine parallel carriageways. |
 | 3D terrain | **More → Views → 3D terrain** or **Maps → 3D terrain**. Tap a station name to return to its departures. | The website drapes the main map itself over the terrain. |
 | 3D stations, indoor walk, platform view | When floor geometry is available, Rust draws the walk through halls and passages using the same clearance rules as web and iOS. The graph supplies the line when a floor is missing. The 3D stations add-on includes translucent station models on the tilted map, indoor routes, sign matching, first-person walks and coach selection. | Both use measured station data. Coach shapes, windows and fittings are schematic. Sector signs guide boarding because precise door positions are unavailable. |
-| Scan stop signs, AR camera | Yes, with the AR camera add-on. In 32-bit debug builds it names no stop and no departure (#756) | The gallery can identify a stop but cannot establish your indoor position. |
+| Scan stop signs, AR camera | Yes, with the AR camera add-on. | The gallery can identify a stop but cannot establish your indoor position. |
 | Saved places, saved trips, history | Local preferences | See settings and history below |
-| Share a trip or place, receive a share | A [trip link](shared-trips.md) can be created offline. On 32-bit phones the app sends text only. | Unknown fragments show an unavailable-link message. |
+| Share a trip or place, receive a share | A [trip link](shared-trips.md) can be created offline. | Unknown fragments show an unavailable-link message. |
 | Fares and trip history | The journey shows a 2nd-class quote when available. Half Fare is in Settings. With the fare add-on, only confirmed journeys enter the fare history. | No web address, see routes |
 | Hiking, events | Hiking includes imported GPX files and an interactive height profile. Event search matches original and translated words using the on-device catalogue. | Both have a web address, see routes |
 | Places on the map, ski, MTB | Add-ons. Ski and bike routes keep the selected area and alternative across a public transport lookup in the same session. The piste viewer can zoom and reset the operator’s image on supported maps. | No dedicated web address, see routes |
@@ -63,7 +63,7 @@ Accepted are `justmycode37.github.io/Santiago-de-Claude`, `/j/` on the configure
 
 ## Settings and history
 
-Release APKs require Android 8.0 (API 26) or later on arm64-v8a or x86_64. Settings, saved places, saved trips and recent searches live in native preferences. The app does not import legacy browser storage. Fares, hikes, ski and MTB keep their own records.
+Release APKs require Android 8.0 (API 26) or later on arm64-v8a, armeabi-v7a (32 bits) or x86_64. Settings, saved places, saved trips and recent searches live in native preferences. The app does not import legacy browser storage. Fares, hikes, ski and MTB keep their own records.
 
 - "Search history" off stops saving. "Clear search history" empties recents. Launcher shortcuts for recents are only offered while it is on ([search-history.md](search-history.md)). "Trip history" is off by default and stays on the device.
 - "Reset all settings" restores preferences, theme, half fare and community filters.
