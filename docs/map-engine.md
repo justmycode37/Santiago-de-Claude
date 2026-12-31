@@ -80,7 +80,7 @@ Two things leave something out ([`cut.rs`](../engine/rust/crates/map/src/cut.rs)
 
 The shader of a solid thing asks with `if (isOut(p)) discard;` ([`world.slang`](../engine/rust/crates/map/shaders/world.slang)). Only things whose box may be cut are drawn with the pipeline that asks: a chip that hides what is behind before it colours anything loses that with `discard`. What belongs into the opening does not ask.
 
-`world.lie(…)` gives places to draw a thing with the picture of the ground on it (`groundAt` in the shader), as a floor that a road and the traveller's line go on over: one for each cell it lies in. Its kind says `lies`.
+`world.lie(…)` gives places to draw a thing with the picture of the ground on it (`groundAt` in the shader), as a floor that a road and the traveller's line go on over: one for each cell it lies in. Its kind says `has_image`.
 
 ## The camera
 
@@ -112,6 +112,38 @@ These channels are the engine's own:
 | `land` | whether the tilted map has heights |
 | `bridges` | the host draws the bridges in 3D over the engine's ground: their flat lines go. Only the web does; on the iPhone the ground goes with them (`hides`), and Android has no bridges on its map |
 | `hides` | `[ground, names]`: the host's own ground covers the engine's wholly, or its own names stand |
+| `shapes.<set>` | lines, areas and dots on the ground ([below](#shapes)) |
+| `overlay` | pictures over the ground ([below](#shapes)) |
+
+### Shapes
+
+What an add-on or a page lays flat on the ground: pistes, a trail, the plan of a station. [`shapes.rs`](../engine/rust/crates/map/src/shapes.rs) cuts it into the ground's tiles, so it lies on the land too. It is over the ground and under the journey's lines and all names. A message replaces its set, and `[]` takes it away.
+
+```json
+[{"lines": [[[7.44, 46.95], [7.45, 46.95]]], "stroke": [0.9, 0.1, 0.1, 1], "width": [[9, 3], [16, 6]], "order": 2, "tap": {"id": 7}}]
+```
+
+| Key | |
+| --- | --- |
+| `lines` | lines of `[lon, lat]` |
+| `area` | the outer ring, then its holes |
+| `circle` | `[lon, lat, metres]`, an area |
+| `dot` | `[lon, lat]`, as large at every tilt as a line is wide |
+| `stroke`, `fill` | `[red, green, blue, alpha]`, 0 to 1. What is missing is not drawn |
+| `width`, `radius` | points: a number, or `[[zoom, points], …]`. `radius` is a dot's, whose `width` lies round it (of steps the first) |
+| `dash` | on, off (and on, off once more), in widths of the line |
+| `butt` | a line ends where its last point is, not with a round end |
+| `zooms` | from this zoom to before that |
+| `order` | the higher lies over the lower, across all sets; of the same order, the set whose name comes later, then the later in the list |
+| `tap` | anything: with it, `hit` finds the shape |
+
+`hit("shapes", x, y)` is the shape meant by a finger: `{set, tap, place, distance}`, with the `[lon, lat]` nearest to the finger and how many points the edge is away, 44 at most. Inside an area the distance is 0; a line or a dot within 12 points is meant before the area under it.
+
+`overlay` is one set of see-through PNG tiles of 256 pixels, under all shapes, or `null`:
+
+```json
+{"address": "https://…/{z}/{x}/{y}.png", "deepest": 18, "box": [5.9, 45.8, 10.5, 47.9], "alpha": 0.7, "from": 8}
+```
 
 ### Two surfaces
 

@@ -20,7 +20,7 @@ export interface TileJob {
   z: number;
   x: number;
   y: number;
-  /** The ground, a photo, or the land's heights: the worker hands it on. */
+  /** The ground, a photo, the land's heights, or houses: the worker hands it on. */
   what: number;
   files: (Uint8Array<ArrayBuffer> | null)[];
 }
@@ -30,8 +30,11 @@ export interface WebMap {
   hit(channel: string, x: number, y: number): string | undefined;
   resize(width: number, height: number, ratio: number): void;
   style(json: string): void;
-  /** It throws where the graphics chip is gone. */
-  frame(now: number): boolean;
+  /**
+   * It throws where the graphics chip is gone. While `distances` is called the canvas shows how far away what stands on the map is: the nearest there can
+   * be (a fiftieth of the map's height) as a share of it, in three colours. It is not called while that is as it was told last.
+   */
+  frame(now: number, distances?: (any: boolean) => void): boolean;
   asks(): { id: number; address?: string }[];
   answer(id: number, file: Uint8Array | undefined, failed: boolean): void;
   job(): TileJob | undefined;

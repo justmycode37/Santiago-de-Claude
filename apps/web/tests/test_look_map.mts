@@ -3,7 +3,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
-import { toEcef } from '../src/building-tiles.ts';
 import { GROUND } from '../src/app/map13-ground.ts';
 import { CALM, HOUSES, LEAST, WINDOW, isCovered, pacer } from '../src/app/map13-pace.ts';
 import { sign13 } from '../src/app/map13-signs.ts';
@@ -22,6 +21,7 @@ import {
   readTrees,
   seenAt,
   standTrees,
+  toEcef,
   treeMesh,
 } from '../src/app/map13-tree-file.ts';
 import { standIns } from './page-mocks.mts';

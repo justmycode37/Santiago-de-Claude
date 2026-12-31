@@ -1,7 +1,7 @@
 use super::*;
 use crate::houses::tests::{others, Town, ON};
 use crate::layers::{Frame, Layer};
-use crate::world::{Kind, Pass, Program, Solid, World};
+use crate::world::{Kind, Pass, Program, Solid, When, World};
 
 /// Leaves out what it is told to.
 #[derive(Default)]
@@ -42,8 +42,10 @@ impl Layer for Digs {
             let attributes = &wgpu::vertex_attr_array![0 => Float32x2];
             let step_mode = wgpu::VertexStepMode::Vertex;
             let corner = wgpu::VertexBufferLayout { array_stride: 8, step_mode, attributes };
-            let kind = Kind { name: "red", entries: ["v", "f", "f"], corner, lies: true };
-            let program = world.stage.program(wgpu::ShaderModuleDescriptor { label: None, source }, kind);
+            let shader = wgpu::ShaderModuleDescriptor { label: None, source };
+            let entries = ["v", "f", "f"];
+            let program =
+                world.stage.program(Kind { name: "red", shader, entries, corner, when: When::Solid, has_image: false });
             let corners = [[-300f32, -300.], [900., -300.], [-300., 900.]];
             let solid = world.stage.solid(bytemuck::bytes_of(&corners), bytemuck::bytes_of(&[0u16, 1, 2, 0]), 3, &[]);
             (program, solid)

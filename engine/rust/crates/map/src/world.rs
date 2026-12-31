@@ -3,10 +3,12 @@
 use crate::build::What;
 use crate::camera::TileId;
 use crate::cut::{metres_round, Cut, Holes};
-use crate::gpu::{picture, room, sampler, uniform, write, DEPTH, SAMPLES, STRIDE};
+use crate::gpu::{picture, room, sampler, texture, uniform, write, DEPTH, SAMPLES, STRIDE};
 use crate::land::Eye;
 use glam::{DVec2, DVec3, Vec3, Vec3Swizzles};
+use rustc_hash::FxHashSet;
 use std::cell::{Cell, OnceCell};
+use std::ops::Range;
 use std::sync::Arc;
 #[cfg(any(test, target_arch = "wasm32"))]
 use {
@@ -33,8 +35,10 @@ struct Light {
     wall: [f32; 4],
     roof: [f32; 4],
     ground: [f32; 4],
+    /// Whether the map is dark, and whether it has pictures from the air: 0 or 1; and how high the ground of the places one
+    /// looks into is.
+    kind: [f32; 4],
     open: [f32; 4],
-    tops: [f32; 4],
 }
 impl Light {
     /// - `photo`: over pictures from the air it is plaster and tiles, by day and by night
@@ -45,17 +49,16 @@ impl Light {
             (_, true) => ([0.196, 0.204, 0.212], [0.29, 0.298, 0.306], [0.082; 3]),
         };
         let (shade, foot) = if dark && !photo { (0.4, 0.34) } else { (0.21, 0.15) };
+        let is = |is: bool| f32::from(u8::from(is));
+        let tops = cut.map_or([0.; 2], |c| c.tops.map(|t| t as f32));
         let with = |[r, g, b]: [f32; 3], a| [r, g, b, a];
         Self {
             sun: [-0.3807, 0.4568, 0.8037, shade],
             wall: with(wall, foot),
             roof: with(roof, 1.),
             ground: with(ground, 0.65),
+            kind: [is(dark), is(photo), tops[0], tops[1]],
             open: cut.map_or([0.; 4], |c| [c.share as f32, c.was as f32, c.now as f32, c.dim as f32]),
-            tops: {
-                let [was, now] = cut.map_or([0.; 2], |c| c.tops.map(|t| t as f32));
-                [was, now, dark.into(), photo.into()]
-            },
         }
     }
 }
@@ -70,6 +73,7 @@ struct Place {
     middle: [f32; 2],
     reach: f32,
     nearest: f32,
+    own: [f32; 4],
     cut: [f32; 4],
     cell: [f32; 4],
 }
@@ -92,11 +96,16 @@ pub struct World<'a> {
     /// How much of their height things have at this zoom and pitch, 0…1; on the map without heights they have none.
     pub rise: f64,
     pub stage: &'a mut Stage,
+    /// swisstopo's buildings (`kante_house::tile::key`) in whose place something else stood in the last frame.
+    pub replaced: &'a FxHashSet<u64>,
+    pub(crate) replaces: &'a mut FxHashSet<u64>,
     /// The pieces of the ground in sight.
     pub(crate) cells: &'a [TileId],
     pub(crate) files: &'a mut Vec<String>,
-    pub(crate) makes: &'a mut Vec<(What, TileId, String)>,
+    pub(crate) makes: &'a mut Vec<Make>,
 }
+/// What is to be made, for which place, of which file, and what is needed for it besides.
+pub(crate) type Make = (What, TileId, String, Option<Vec<u8>>);
 
 impl<'a> World<'a> {
     /// Has the host fetch a file: it comes to `Layer::file`. To be asked for in every frame until then.
@@ -106,7 +115,19 @@ impl<'a> World<'a> {
     /// The same of one that is made ready where the tiles are built: it comes to `Layer::made`. What is not asked for in a
     /// frame any more is not fetched any more.
     pub fn make(&mut self, what: What, id: TileId, address: String) {
-        self.makes.push((what, id, address));
+        self.makes.push((what, id, address, None));
+    }
+    /// The same with something it takes besides the file, which only the map knows: the second of the job's files.
+    pub fn make_with(&mut self, what: What, id: TileId, address: String, besides: Vec<u8>) {
+        self.makes.push((what, id, address, Some(besides)));
+    }
+    /// Something of the layer stands in the place of these buildings in this frame.
+    pub fn replace(&mut self, keys: impl IntoIterator<Item = u64>) {
+        self.replaces.extend(keys);
+    }
+    /// Four numbers of the layer's own for what is drawn at a place, `place.own` in its shader.
+    pub fn own(&mut self, at: u32, numbers: [f32; 4]) {
+        self.stage.places[at as usize].own = numbers;
     }
 
     /// A place to draw a thing at (`Pass::at`), if its box is seen: from `low` to `high`, metres round `place` and above the sea.
@@ -164,9 +185,15 @@ pub struct Stage {
     format: wgpu::TextureFormat,
     shared: wgpu::BindGroupLayout,
     own: wgpu::BindGroupLayout,
+    pub(crate) pictures: wgpu::BindGroupLayout,
+    smooth: wgpu::Sampler,
+    /// The sheet of the map's letters (src/letters.rs), for what is written on things.
+    pub letters: Image,
     lights: wgpu::Buffer,
     at: wgpu::Buffer,
     bound: wgpu::BindGroup,
+    /// Values for what has none of its own.
+    bare: wgpu::BindGroup,
     places: Vec<Place>,
     stood: Vec<Stood>,
     /// How many of them layers said; those after them are the land's.
@@ -177,9 +204,6 @@ pub struct Stage {
     /// The masks of the last one, and none.
     masks: wgpu::TextureView,
     none: wgpu::TextureView,
-    soft: wgpu::Sampler,
-    /// A picture of the ground (group 2).
-    pub(crate) laid: wgpu::BindGroupLayout,
     /// Counts what was given to the chip: with the places it tells whether a picture would be another.
     writes: Cell<u64>,
     /// Of the picture of distances, and what that was drawn from last.
@@ -195,18 +219,29 @@ pub struct Program {
     format: wgpu::TextureFormat,
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
-    kind: Kind,
+    kind: Kind<'static>,
+    /// Its shader has `isOut`. What has not is never left out, as what lies in the opening itself.
     asks: bool,
     made: [OnceCell<wgpu::RenderPipeline>; 4],
 }
 /// The shaders of a kind of thing, and what a corner of it is.
-pub struct Kind {
-    pub name: &'static str,
+pub struct Kind<'a> {
+    pub name: &'a str,
+    pub shader: wgpu::ShaderModuleDescriptor<'a>,
     /// Of the corners, the colours and the distances.
-    pub entries: [&'static str; 3],
-    pub corner: wgpu::VertexBufferLayout<'static>,
-    /// It has the picture of the ground on it (`World::lie`), and no values of its own.
-    pub lies: bool,
+    pub entries: [&'a str; 3],
+    pub corner: wgpu::VertexBufferLayout<'a>,
+    pub when: When,
+    /// It reads an `Image` (group 2: the picture, and how to read it), given with `Pass::image`; or the picture of the ground
+    /// at its place (`World::lie`).
+    pub has_image: bool,
+}
+/// When a kind of thing is drawn: with all that is solid (`Layer::solid`), or after it, mixed with what is there and hiding
+/// nothing (`Layer::over`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum When {
+    Solid,
+    Over,
 }
 impl Program {
     /// - `far`: how far away it is. `asks`: something may be left out there
@@ -228,7 +263,7 @@ impl Program {
                 primitive: Default::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH,
-                    depth_write_enabled: Some(true),
+                    depth_write_enabled: Some(self.kind.when == When::Solid),
                     depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: Default::default(),
                     bias: Default::default(),
@@ -251,31 +286,51 @@ impl Program {
     }
 }
 
+/// A picture for the shader of a kind of thing.
+pub struct Image(wgpu::BindGroup);
+
 /// Triangles on the chip, and a block of values of their own that the shader reads (group 1).
 pub struct Solid {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     count: u32,
-    values: Option<(wgpu::Buffer, wgpu::BindGroup)>,
+    format: wgpu::IndexFormat,
+    values: wgpu::Buffer,
+    bound: wgpu::BindGroup,
 }
 
 impl Stage {
-    pub fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+    pub fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, letters: &wgpu::Texture) -> Self {
         let layout = |label, entries: &[wgpu::BindGroupLayoutEntry]| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries })
         };
         let (light, place) = (size_of::<Light>() as u64, size_of::<Place>() as u64);
         let all = wgpu::ShaderStages::VERTEX_FRAGMENT;
-        let deep = wgpu::TextureViewDimension::D2Array;
+        let masks = wgpu::BindGroupLayoutEntry { visibility: all, ..picture(2, true) };
+        let ty = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2Array,
+            multisampled: false,
+        };
         let shared = layout(
             "world",
-            &[uniform(0, true, light), uniform(1, true, place), picture(2, all, true, deep), sampler(3, all)],
+            &[
+                uniform(0, true, light),
+                uniform(1, true, place),
+                wgpu::BindGroupLayoutEntry { ty, ..masks },
+                wgpu::BindGroupLayoutEntry { visibility: all, ..sampler(3) },
+            ],
         );
-        let fragment = wgpu::ShaderStages::FRAGMENT;
-        let flat = wgpu::TextureViewDimension::D2;
-        let laid = layout("laid", &[picture(0, fragment, true, flat), sampler(1, fragment)]);
         // (each kind of thing has as many values as it needs)
         let own = layout("own", &[uniform(0, false, 0)]);
+        let pictures = layout("pictures", &[picture(0, true), sampler(1)]);
+        let smooth = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let letters = Image(show(&device, &pictures, letters, &smooth));
         let buffer = |label, count| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -285,22 +340,22 @@ impl Stage {
             })
         };
         let (lights, at) = (buffer("light", 2), buffer("places", 64));
-        let soft = device.create_sampler(&wgpu::SamplerDescriptor {
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
         let none = layers(&device, &queue, "no masks", [1; 2], &[]);
-        let bound = bind(&device, &shared, [&lights, &at], &none, &soft);
+        let bound = bind(&device, &shared, [&lights, &at], &none, &smooth);
+        let (_, bare) = values(&device, &queue, &own, &[0; 16]);
         Self {
             device,
             queue,
             format,
             shared,
             own,
+            pictures,
+            smooth,
+            letters,
             lights,
             at,
             bound,
+            bare,
             places: vec![],
             stood: vec![],
             of_layers: 0,
@@ -309,8 +364,6 @@ impl Stage {
             cut_before: None,
             masks: none.clone(),
             none,
-            soft,
-            laid,
             writes: Cell::new(0),
             depth: None,
             #[cfg(any(test, target_arch = "wasm32"))]
@@ -318,18 +371,18 @@ impl Stage {
         }
     }
 
-    pub fn program(&self, shader: wgpu::ShaderModuleDescriptor, kind: Kind) -> Program {
-        let groups = [Some(&self.shared), (!kind.lies).then_some(&self.own), Some(&self.laid)];
+    pub fn program(&self, kind: Kind<'static>) -> Program {
+        let mut groups = vec![Some(&self.shared), Some(&self.own)];
+        groups.extend(kind.has_image.then_some(Some(&self.pictures)));
         let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some(kind.name),
-            bind_group_layouts: if kind.lies { &groups } else { &groups[..2] },
+            bind_group_layouts: &groups,
             immediate_size: 0,
         });
-        // (`ASKS` in shaders/world.slang; what never asks is never left out, as what lies in the opening itself)
-        let asks = matches!(&shader.source, wgpu::ShaderSource::Wgsl(text) if text.contains("@id(0) override"));
         Program {
-            asks,
-            shader: self.device.create_shader_module(shader),
+            // (`ASKS` in shaders/world.slang)
+            asks: matches!(&kind.shader.source, wgpu::ShaderSource::Wgsl(text) if text.contains("@id(0) override")),
+            shader: self.device.create_shader_module(kind.shader.clone()),
             device: self.device.clone(),
             format: self.format,
             layout,
@@ -338,8 +391,31 @@ impl Stage {
         }
     }
 
-    /// - `indices`: whole fours of bytes, of which `count` numbers are meant. `values`: none for what lies (`Kind::lies`)
+    /// - `indices`: whole fours of bytes, of which `count` numbers of two bytes are meant. `values`: what the shader reads, if anything
     pub fn solid(&self, vertices: &[u8], indices: &[u8], count: u32, values: &[u8]) -> Solid {
+        self.any_solid(vertices, indices, wgpu::IndexFormat::Uint16, count, values)
+    }
+    /// The same of more corners than two bytes can count.
+    pub fn large_solid(&self, vertices: &[u8], indices: &[u32], values: &[u8]) -> Solid {
+        let count = indices.len() as u32;
+        self.any_solid(vertices, bytemuck::cast_slice(indices), wgpu::IndexFormat::Uint32, count, values)
+    }
+    /// - `pixel`: bytes of one
+    pub fn image(&self, size: [u32; 2], format: wgpu::TextureFormat, pixel: u32, pixels: &[u8]) -> Image {
+        let image = texture(&self.device, "image", size, format);
+        write(&self.queue, &image, [0; 2], size, pixels, pixel);
+        self.writes.update(|n| n + 1);
+        Image(show(&self.device, &self.pictures, &image, &self.smooth))
+    }
+
+    fn any_solid(
+        &self,
+        vertices: &[u8],
+        indices: &[u8],
+        format: wgpu::IndexFormat,
+        count: u32,
+        values: &[u8],
+    ) -> Solid {
         let buffer = |label, contents: &[u8], usage| {
             let size = contents.len() as u64;
             let usage = usage | wgpu::BufferUsages::COPY_DST;
@@ -348,29 +424,24 @@ impl Stage {
             self.queue.write_buffer(&out, 0, contents);
             out
         };
-        let values = (!values.is_empty()).then(|| {
-            let values = buffer("values", values, wgpu::BufferUsages::UNIFORM);
-            let bound = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("own"),
-                layout: &self.own,
-                entries: &[wgpu::BindGroupEntry { binding: 0, resource: values.as_entire_binding() }],
-            });
-            (values, bound)
-        });
+        let none = [0; 16];
+        let (values, bound) =
+            self::values(&self.device, &self.queue, &self.own, if values.is_empty() { &none } else { values });
         self.writes.update(|n| n + 1);
         Solid {
             vertices: buffer("corners", vertices, wgpu::BufferUsages::VERTEX),
             indices: buffer("triangles", indices, wgpu::BufferUsages::INDEX),
             count,
+            format,
             values,
+            bound,
         }
     }
     pub fn values(&self, of: &Solid, values: &[u8]) {
-        if let Some((to, _)) = &of.values {
-            self.queue.write_buffer(to, 0, values);
-            self.writes.update(|n| n + 1);
-        }
+        self.queue.write_buffer(&of.values, 0, values);
+        self.writes.update(|n| n + 1);
     }
+
     /// Pictures of one byte a pixel in one, which a shader takes by their number; before them, as 0, an empty one.
     pub fn layers(&self, label: &str, size: [usize; 2], all: &[Vec<u8>]) -> wgpu::TextureView {
         layers(&self.device, &self.queue, label, size, all)
@@ -425,7 +496,7 @@ impl Stage {
         if larger.is_some() || *masks != self.masks {
             self.masks = masks.clone();
             self.at = larger.unwrap_or(self.at.clone());
-            self.bound = bind(&self.device, &self.shared, [&self.lights, &self.at], &self.masks, &self.soft);
+            self.bound = bind(&self.device, &self.shared, [&self.lights, &self.at], &self.masks, &self.smooth);
         }
         let light = Light::of(dark, photo, self.cut.as_ref());
         let mut through = light;
@@ -444,6 +515,7 @@ impl Stage {
             middle: back.transform_point3(DVec3::ZERO).xy().as_vec2().into(),
             reach: reach.min(f32::MAX.into()) as f32,
             nearest: camera.nearest() as f32,
+            own: [0.; 4],
             cut: [0.; 4],
             cell: [0.; 4],
         });
@@ -468,9 +540,7 @@ impl Stage {
         let places = &self.places[..self.of_layers];
         if !places.is_empty() {
             h.write(bytemuck::cast_slice(places));
-            h.write(bytemuck::bytes_of(
-                &self.cut.as_ref().map_or([0; 3], |c| [c.share.to_bits(), c.was as u64, c.now as u64]),
-            ));
+            self.cut.as_ref().map(|c| (c.share.to_bits(), c.was, c.now)).hash(&mut h);
             (size, self.writes.get()).hash(&mut h);
         }
         let now = Some(h.finish());
@@ -541,13 +611,19 @@ impl Pass<'_, '_> {
         }
     }
     pub fn draw(&mut self, solid: &Solid) {
+        self.part(solid, 0..solid.count, 1);
+    }
+    /// With this picture (`Kind::has_image`).
+    pub fn image(&mut self, image: &Image) {
+        self.pass.set_bind_group(2, &image.0, &[]);
+    }
+    /// Some of its triangles, by the numbers of their corners, so many times over.
+    pub fn part(&mut self, solid: &Solid, which: Range<u32>, times: u32) {
         self.ask(false);
-        if let Some((_, bound)) = &solid.values {
-            self.pass.set_bind_group(1, bound, &[]);
-        }
+        self.pass.set_bind_group(1, &solid.bound, &[]);
         self.pass.set_vertex_buffer(0, solid.vertices.slice(..));
-        self.pass.set_index_buffer(solid.indices.slice(..), wgpu::IndexFormat::Uint16);
-        self.pass.draw_indexed(0..solid.count, 0, 0..1);
+        self.pass.set_index_buffer(solid.indices.slice(..), solid.format);
+        self.pass.draw_indexed(which, 0, 0..times);
     }
     /// - `holed`: something is left out there though no place is open
     fn ask(&mut self, holed: bool) {
@@ -564,6 +640,7 @@ impl Pass<'_, '_> {
         (triangles, count): &(wgpu::Buffer, u32),
     ) {
         self.pass.set_index_buffer(triangles.slice(..), wgpu::IndexFormat::Uint16);
+        self.pass.set_bind_group(1, &self.stage.bare, &[]);
         for (i, (mesh, holed)) in cells.enumerate() {
             self.at((self.stage.of_layers + i) as u32);
             self.ask(holed);
@@ -573,12 +650,50 @@ impl Pass<'_, '_> {
     }
 }
 
+fn show(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    image: &wgpu::Texture,
+    smooth: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    let view = image.create_view(&Default::default());
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("image"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(smooth) },
+        ],
+    })
+}
+
 fn strided<T: bytemuck::Pod>(all: &[T]) -> Vec<u8> {
     let mut out = vec![0; STRIDE as usize * all.len()];
     for (t, to) in all.iter().zip(out.as_chunks_mut::<{ STRIDE as usize }>().0) {
         to[..size_of::<T>()].copy_from_slice(bytemuck::bytes_of(t));
     }
     out
+}
+
+fn values(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    values: &[u8],
+) -> (wgpu::Buffer, wgpu::BindGroup) {
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("values"),
+        size: values.len() as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&buffer, 0, values);
+    let bound = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("own"),
+        layout,
+        entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+    });
+    (buffer, bound)
 }
 
 fn layers(
@@ -601,8 +716,13 @@ fn layers(
         view_formats: &[],
         texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
     });
-    for (i, pixels) in all.iter().enumerate() {
-        write(queue, &texture, [0, 0, i as u32 + 1], size, pixels, 1);
+    if !all.is_empty() {
+        let mut to = texture.as_image_copy();
+        to.origin.z = 1;
+        let rows =
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size[0]), rows_per_image: Some(size[1]) };
+        let size = wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: all.len() as u32 };
+        queue.write_texture(to, &all.concat(), rows, size);
     }
     texture.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::D2Array),

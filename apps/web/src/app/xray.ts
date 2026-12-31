@@ -1,11 +1,12 @@
-// Road portals, buildings and bridges. Trip geometry belongs to the engine.
+// Road portals, and what stands on the map in 3D. Trip geometry belongs to the engine.
 import { nearLines, tunnelPortals } from '../bridge-decks.ts';
 import type * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, map, transportSource } from './map.ts';
-import { mercatorLngLat, mercatorMetres } from '../building-tiles.ts';
+import { mercatorLngLat, mercatorMetres, type LngLat } from '../geo.ts';
 import { currentTheme } from '../theme.ts';
 import { overDraped } from './terrain.ts';
-import * as buildings from './buildings.ts';
+import * as scenery from './scenery.ts';
+import { ensureLayer } from './gl-layer.ts';
 import { startBridgeLayer } from './bridge-layer.ts';
 import { lookIs13 } from '../shell/look.ts';
 const PORTAL_ID = 'tunnel-portals',
@@ -39,7 +40,7 @@ function ensure() {
     const id = 'tunnel-' + currentTheme();
     if (!map.hasImage(id)) map.addImage(id, icon(id === 'tunnel-dark'), { pixelRatio: 2 });
     if (!map.getSource(PORTAL_ID)) map.addSource(PORTAL_ID, { type: 'geojson', data: portals });
-    buildings.ensureLayer(
+    ensureLayer(
       PORTAL_ID,
       {
         id: PORTAL_ID,
@@ -53,7 +54,7 @@ function ensure() {
           'icon-padding': 1,
         },
       },
-      overDraped(PORTAL_ID, buildings.LAYER, 'bridges'),
+      overDraped(PORTAL_ID, scenery.LAYER, 'bridges'),
     );
     if (map.getLayoutProperty(PORTAL_ID, 'icon-image') !== id) map.setLayoutProperty(PORTAL_ID, 'icon-image', id);
   } catch {}
@@ -111,5 +112,5 @@ function updatePortals() {
 export function start() {
   map.on('styledata', ensure);
   map.on('idle', updatePortals);
-  [buildings.start, startBridgeLayer, ensure, updatePortals].forEach((f) => f());
+  [scenery.start, startBridgeLayer, ensure, updatePortals].forEach((f) => f());
 }

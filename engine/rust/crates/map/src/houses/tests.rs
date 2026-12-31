@@ -231,9 +231,12 @@ fn a_house_over_an_opening_is_found_by_any_part_of_it() {
         (square(14., 0., 5.), true),
         (square(30., 0., 5.), false),
     ] {
-        assert_eq!(meets(&ring, &house), is_over, "{ring:?}");
+        assert_eq!(meets(&[ring.to_vec()], &house), is_over, "{ring:?}");
     }
     assert!(!meets(&[], &house));
+    // In a court of the opening it stands; over the edge of the court it does not.
+    let court = |r: f64| [square(0., 0., 50.).to_vec(), square(0., 0., r).to_vec()];
+    assert!(!meets(&court(20.), &house) && meets(&court(8.), &house));
 }
 
 #[test]

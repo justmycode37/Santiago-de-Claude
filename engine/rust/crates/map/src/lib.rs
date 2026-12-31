@@ -22,6 +22,7 @@ mod now;
 mod photo;
 mod rule;
 mod screen;
+mod shapes;
 mod sprite;
 mod style;
 mod touch;

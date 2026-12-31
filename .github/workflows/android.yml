@@ -15,7 +15,6 @@ on:
       - "apps/web/scripts/build.mts"
       - "apps/web/scripts/models.mts"
       - "apps/web/scripts/rules.mts"
-      - "apps/web/src/building-tiles.ts"
       - "apps/web/src/extensions/events/index.ts"
       - "apps/web/src/geo.ts"
       - "apps/web/src/map-layers.ts"
