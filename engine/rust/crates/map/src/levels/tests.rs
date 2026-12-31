@@ -28,6 +28,8 @@ fn a_level_opens_when_it_is_chosen_and_closes_without_a_trace() {
     let before = town.rest();
     let state = town.state_of("levels");
     assert_eq!((&state["station"]["key"], &state["level"]), (&json!("olten"), &Value::Null));
+    let is_hidden = |town: &Town| town.map.spot(mercator(OLTEN[0], OLTEN[1])).unwrap().1;
+    assert!(!is_hidden(&town));
     let ids: Vec<_> =
         state["station"]["floors"].as_array().unwrap().iter().map(|f| f["id"].as_f64().unwrap()).collect();
     assert!(ids.len() > 1 && ids.is_sorted_by(|a, b| a > b), "{ids:?}");
@@ -39,6 +41,8 @@ fn a_level_opens_when_it_is_chosen_and_closes_without_a_trace() {
         // (it fills most of the picture)
         assert!(others(&last, &open) > all / 2, "{level}: {} of {all}", others(&last, &open));
         last = open;
+        // (what a host has on the ground there is out of sight)
+        assert!(is_hidden(&town));
     }
     let closed = choose(&mut town, "olten", Value::Null);
     assert_eq!(others(&before, &closed), 0);

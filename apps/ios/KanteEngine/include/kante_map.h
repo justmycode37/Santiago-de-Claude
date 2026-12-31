@@ -90,7 +90,7 @@ void kante_map_tilt(KanteMap *map, bool on);
 // Reduce Motion: nothing glides. It may change at any time.
 void kante_map_calm(KanteMap *map, bool on);
 
-// Where a place is on the screen, on the land as it is drawn. 0: behind the eye, 1: there, 2: there, behind a hill.
+// Where a place is on the screen, on the land as it is drawn. 0: behind the eye, 1: there, 2: there, behind a hill, or over a level of a station one looks into.
 int32_t kante_map_spot(KanteMap *map, double lon, double lat, double *x, double *y);
 // The place at a point of the screen, on the land; false: over the horizon.
 bool kante_map_place(KanteMap *map, double x, double y, double *lon, double *lat);
