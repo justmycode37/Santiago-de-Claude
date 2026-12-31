@@ -490,7 +490,7 @@ final class TrackingStore {
         live.watch(trips: nil)
         live.plan(nil)
         live.mineKey = nil
-        (plannedBy, saidTimes) = (nil, [:])
+        plannedBy = nil
         camera.stop()
     }
 
@@ -809,20 +809,18 @@ final class TrackingStore {
     }
     // MARK: The vehicle they are in
 
-    /// By what the vehicle of the ride was last told to the map; the times by its place that were said last, by the number of the stop; and when that was looked at.
+    /// By what the vehicle of the ride was last told to the map, and when the times by its place were looked at last.
     @ObservationIgnored private var plannedBy: String?
-    @ObservationIgnored private var saidTimes: [Int: Double] = [:]
     @ObservationIgnored private var correctedAt = -Double.infinity
-    /// Seconds by which the time at a stop has to be another one to be said, and between two looks.
-    private static let otherS = 15.0, looksS = 5.0
+    /// Seconds between two looks. Whether its times are other ones then is for the rules to say (`OwnPlan.isNews`).
+    private static let looksS = 5.0
 
     /// The ride's times follow the vehicle they are in: when it arrives is known better from where it is than from what the engine heard last. - Returns: whether any is another one now
     private func correct(_ now: Double) -> Bool {
         guard now - correctedAt >= Self.looksS, let id = live.own.id else { return false }
         correctedAt = now
         let times = live.own.times(of: id)
-        guard times.contains(where: { abs((saidTimes[$0.seq] ?? 0) - $0.arr) >= Self.otherS }) else { return false }
-        saidTimes = Dictionary(times.map { ($0.seq, $0.arr) }) { a, _ in a }
+        guard follower?.trip.isNews(times, of: id) == true else { return false }
         follower?.correct(isSeen: live.own.isSeen, now: now) { $0 == id ? times : [] }
         return true
     }

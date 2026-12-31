@@ -69,7 +69,7 @@
                   let st = t.steps.first(where: { $0.kind == .ride }), let t0 = st.t0, let t1 = st.t1 else { return }
             EngineClock.ahead += t0 + (t1 - t0) * share - tracking.now
             guard let p = OwnPlan(t.rides[st.ride!], trip: nil, now: tracking.now) else { return }
-            var way = OwnWay(mode: p.line.mode)
+            let way = OwnWay(mode: p.line.mode)
             way.take(OwnPlan.alone(await TrackWays.app.lay(OwnPlan.linked(p.hops))))
             say("on \(p.id)")
             if args.count > 2, let zoom = Double(args[2]) {
@@ -168,7 +168,7 @@
 
     private extension OwnWay {
         static func of(_ hop: VehicleHop) -> OwnWay {
-            var way = OwnWay(mode: hop.mode)
+            let way = OwnWay(mode: hop.mode)
             way.take(hop)
             return way
         }

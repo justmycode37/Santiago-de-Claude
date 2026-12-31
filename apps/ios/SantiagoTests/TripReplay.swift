@@ -51,7 +51,7 @@ struct TripReplay {
     }
 
     static let nearEnd = 12.0
-    private static let otherS = 15.0, looksS = 5.0, frame = 0.25
+    private static let looksS = 5.0, frame = 0.25
 
     /// The stations' models, by their key.
     var models: [String: Station3D.Model] = [:]
@@ -63,10 +63,10 @@ struct TripReplay {
 
     private(set) var moments: [Moment] = [], notices: [Notice] = []
 
-    private var m: Traveller?, plan: Plan?, tracker = OwnTracker(), said = OwnTimes(), reminders = TripReminders(),
+    private var m: Traveller?, plan: Plan?, tracker = OwnTracker(), reminders = TripReminders(),
                 feel = TripFeel(), map = RideLog.Stands(), wasShown: [String: (seq: Int, share: Double)] = [:]
     private var known: [String: Kante_V1_Trip] = [:], booked: [String: (n: TripNotice, at: Double)] = [:]
-    private var correctedAt = -Double.infinity, saidTimes: [Int: Double] = [:], plannedBy: String?,
+    private var correctedAt = -Double.infinity, plannedBy: String?,
                 hops: [VehicleHop] = []
     private var polledAt = -Double.infinity, arrivedAt: Double?, isOver = false, isHidden = false
     private var fix: LiveFix?, fixes: [LiveFix] = [], glide: FollowGlide?, noted: (
@@ -114,7 +114,7 @@ struct TripReplay {
             for s in asked.shown { wasShown[s.id] = (s.seq, s.share) }
             let near = hops, id = plannedBy, was = wasShown, map = map
             wasShown = [:]
-            let dot = ReplayApp.place(tracker, t) ?? place(t)
+            let dot = asked.dot ?? ReplayApp.place(tracker, t) ?? place(t)
             ReplayApp.take(&tracker, f, stands: { id, _, _, stop in map.at(id, stop) }, shown: { v in
                 // (where the map had it by its times, which are drawn)
                 was[v] ?? (v == id ? near.last { $0.dep <= t }.map { (
@@ -205,11 +205,10 @@ struct TripReplay {
     private mutating func correctTimes(_ t: Double, all: Bool = false) {
         guard all || t - correctedAt >= Self.looksS, let id = tracker.ride?.id else { return }
         _ = tracker.show(at: t)
-        let times = said.take(tracker.times(at: t), of: id), isSeen = tracker.ride?.isSeen(t) == true
+        let times = tracker.times(at: t, steady: true), isSeen = tracker.ride?.isSeen(t) == true
         if !all {
             correctedAt = t
-            guard times.contains(where: { abs((saidTimes[$0.seq] ?? 0) - $0.arr) >= Self.otherS }) else { return }
-            saidTimes = Dictionary(times.map { ($0.seq, $0.arr) }) { a, _ in a }
+            guard m!.f.trip.isNews(times, of: id) else { return }
         }
         m!.f.correct(isSeen: isSeen, now: t) { $0 == id ? times : [] }
     }

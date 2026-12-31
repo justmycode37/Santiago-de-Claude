@@ -27,15 +27,16 @@ const own: { status: object | null; times: object | null; plans: unknown[] } = {
 let news = 0,
   now = T0;
 const track = (kmIn: number, more = {}) => ({ i: 0, kmIn, km: kmIn, d: 2, cost: 0, off: false, ...more });
-fakeModule('own-vehicle.ts', {
-  OWN: {
-    get status() {
-      return own.status;
-    },
-    times: () => own.times,
-    follow: (p: unknown) => own.plans.push(p),
-    look: nothing,
+const OWN = {
+  get status() {
+    return own.status;
   },
+  times: () => own.times,
+  follow: (p: unknown) => own.plans.push(p),
+  look: nothing,
+};
+fakeModule('own-vehicle.ts', {
+  OWN,
   ownOn: true,
   ownKey: () => (own.status as { id?: string } | null)?.id ?? null,
 });
@@ -78,7 +79,11 @@ Object.assign(globalThis, {
   },
 });
 withRules();
-await (await loadMod('rules.ts', SRC_URL)).loadRules();
+const { loadRules, rulesNow } = await loadMod('rules.ts', SRC_URL);
+await loadRules();
+// (which ride it is, its plan and its times are asked of the rules as ever)
+const { OwnVehicle } = await loadMod('own.ts', SRC_URL);
+Object.setPrototypeOf(OWN, new OwnVehicle(rulesNow, () => ({ engine: now / 1000, device: now / 1000 })));
 mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
 const { journey, tracking } = await loadMod('state.ts', APP_URL);
 const { correctTimes, start } = await loadMod('own-ride.ts');

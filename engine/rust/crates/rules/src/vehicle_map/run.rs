@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Mutex;
 
-type Table = [Vec<f64>; 3];
+pub(crate) type Table = [Vec<f64>; 3];
 static RUNS: Mutex<Vec<Option<Table>>> = Mutex::new(Vec::new());
 
 #[derive(Deserialize)]
@@ -93,7 +93,13 @@ impl Query {
 
 pub fn share(id: usize, f: f64) -> Option<f64> {
     let runs = RUNS.lock().unwrap();
-    let [times, places, speeds] = runs.get(id)?.as_ref()?;
+    sample(runs.get(id)?.as_ref()?, f)
+}
+
+pub(crate) fn sample([times, places, speeds]: &Table, f: f64) -> Option<f64> {
+    if times.len() < 2 || times.len() != speeds.len() || times.len() != places.len() {
+        return None;
+    }
     if f <= 0. || f >= 1. {
         return Some(f.clamp(0., 1.));
     }

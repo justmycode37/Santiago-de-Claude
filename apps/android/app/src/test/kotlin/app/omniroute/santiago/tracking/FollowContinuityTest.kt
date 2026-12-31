@@ -107,7 +107,8 @@ class FollowContinuityTest {
     }
 
     @Suppress("DEPRECATION")
-    private fun broadcast() = Intent(shadowOf(requireNotNull(alarms.scheduledAlarms.single().operation)).savedIntent)
+    private fun broadcast(alarm: ShadowAlarmManager.ScheduledAlarm = alarms.soon.single()) =
+        Intent(shadowOf(requireNotNull(alarm.operation)).savedIntent)
 
     private fun saveTrip(arrived: Boolean) {
         val j = journey()
@@ -134,7 +135,8 @@ class FollowContinuityTest {
         Follow.serviceStarted()
         // The live session alerts once (off screen: as a notification) and cancels the alarm it beat.
         assertEquals(1, getOff.size)
-        assertTrue(alarms.scheduledAlarms.isEmpty())
+        assertTrue(alarms.soon.isEmpty())
+        assertEquals("the word for when they are there still comes", 1, alarms.getOffNow.size)
         notifications.cancel(FollowNotifications.GET_OFF_ID)
         FollowAlarm().onReceive(app, delivery)
         assertTrue(getOff.isEmpty())
@@ -149,14 +151,14 @@ class FollowContinuityTest {
         Follow.start(app, journey(laterSeconds = 7200), "Alpha", "Gamma")
         Follow.serviceStarted()
         val planned = Follow.timetableAlerts().single()
-        assertEquals(planned.atMs, alarms.scheduledAlarms.single().triggerAtMs)
+        assertEquals(planned.atMs, alarms.soon.single().triggerAtMs)
         // A booking that the live state does not back (you are not on board yet), as if the tick had slept through a
         // change: the alarm wakes the session, which re-books the real exit and alerts nothing.
         val key = saved.getString("alarmKey", null)!!
         FollowAlarm.sync(app, key, schedule = true) { listOf(planned.copy(atMs = now - 1_000, untilMs = now + 60_000)) }
         FollowAlarm().onReceive(app, broadcast())
         assertTrue(getOff.isEmpty())
-        assertEquals(planned.atMs, alarms.scheduledAlarms.single().triggerAtMs)
+        assertEquals(planned.atMs, alarms.soon.single().triggerAtMs)
     }
 
     @Test
@@ -175,18 +177,20 @@ class FollowContinuityTest {
         Follow.setAppVisible(true)
         Follow.start(app, journey(laterSeconds = -800), "Alpha", "Gamma")
         assertTrue(getOff.isEmpty())
-        assertTrue(alarms.scheduledAlarms.isEmpty()) // claimed by the live alert (a haptic only, on screen)
+        assertTrue(alarms.soon.isEmpty()) // claimed by the live alert (a haptic only, on screen)
+        FollowAlarm().onReceive(app, broadcast(alarms.getOffNow.single()))
+        assertTrue("on screen the app says it itself", getOff.isEmpty())
     }
 
     @Test
     fun turningTheAlertOffCancelsTheBookingEvenWithTheService() {
         Follow.start(app, journey(laterSeconds = 7200), "Alpha", "Gamma")
         Follow.serviceStarted()
-        assertEquals(1, alarms.scheduledAlarms.size)
+        assertEquals(1, alarms.soon.size)
         Follow.preferences(true, false, false, app)
         assertTrue(alarms.scheduledAlarms.isEmpty())
         Follow.preferences(true, true, false, app)
-        assertEquals(1, alarms.scheduledAlarms.size)
+        assertEquals(1, alarms.soon.size)
         Follow.stop(app)
         assertTrue(alarms.scheduledAlarms.isEmpty())
     }
@@ -224,6 +228,6 @@ class FollowContinuityTest {
         val (service, result) = restartedService()
         assertEquals(Service.START_STICKY, result)
         assertSame(service, FollowService.running)
-        assertEquals(1, alarms.scheduledAlarms.size)
+        assertEquals(1, alarms.soon.size)
     }
 }

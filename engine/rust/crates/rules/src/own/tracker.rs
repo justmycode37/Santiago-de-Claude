@@ -63,9 +63,11 @@ struct GotOut {
     t: f64,
     at: Place,
     is_exit: bool,
+    late: f64,
 }
 
 /// They have got off where they wanted to: the one moment from which on they walk.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct GotOff {
     /// Which vehicle, which stop of it, and when.
@@ -78,6 +80,7 @@ pub struct GotOff {
 }
 
 /// They have got off the ride of their journey on foot at a stop where they were not to: which vehicle, and when.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct GotOffEarly {
     pub id: String,
@@ -94,10 +97,23 @@ struct Steps {
 /// How the map has things as a fix comes.
 #[derive(Default)]
 pub struct Drawn {
+    /// The app says how the map has a vehicle once it is clear which one it is: that is kept in `pending`.
+    pub probe: bool,
+    pub pending: std::cell::RefCell<Option<Pending>>,
     /// How far along its hop the map has a vehicle now: the number of the stop it goes to, and the share of the way.
     pub shown: BTreeMap<String, (i64, f64)>,
     /// Where the map has them now.
     pub dot: Option<Place>,
+}
+
+/// A map can supply stand offsets and entry animation only after the candidate
+/// is known. Replay that short prefix with this evidence, without rescoring.
+pub struct Pending {
+    ride: Ride,
+    fixes: Vec<Fix>,
+    run: usize,
+    near: f64,
+    dot: Option<Place>,
 }
 
 #[derive(Clone)]
@@ -122,7 +138,7 @@ pub struct Tracker {
     waiting: Option<(Vec<Near>, f64)>,
     looked_at: f64,
     /// Where the last fix was, however rough.
-    here: Option<Place>,
+    here: Option<Fix>,
     /// Since when it is likelier that they are in none at all.
     unlikely: Option<f64>,
     /// Another one that they are rather in, and since when: one that goes beside theirs for a while is not taken for it.
@@ -166,6 +182,38 @@ impl Default for Tracker {
 }
 
 impl Tracker {
+    /// Whether the app is to tell of this vehicle: theirs, or while it looks for theirs one that is near. `record`: also what is not needed now, for a ride that is written down.
+    pub fn looks_at(&self, id: &str, from: Place, to: Place, record: bool) -> bool {
+        if self.ride.as_ref().is_some_and(|r| r.id == id) {
+            return true;
+        }
+        if !record && !self.is_looking() {
+            return false;
+        }
+        self.here.is_none_or(|f| near(from, to, f.at, NEAR_M * 1.5 + f.accuracy))
+    }
+
+    /// A fresh fix has them clearly elsewhere: where they are goes before where the vehicle has them.
+    pub fn elsewhere(&self, p: Place, now: f64) -> bool {
+        self.here.is_some_and(|f| now - f.t() < 15. && dist_m(p, f.at) > 150_f64.max(3. * f.accuracy))
+    }
+
+    /// The ride that has just been found once more, now with what the map says of its vehicle (`Pending`).
+    pub fn attach(&mut self, p: Pending, shown: Option<&super::wire::Shown>, stands: Vec<super::wire::Stand>) {
+        let mut r = p.ride;
+        if self.ride.as_ref().is_none_or(|old| old.id != r.id) {
+            return;
+        }
+        let body = shown.filter(|s| s.id == r.id).and_then(|s| r.way.metres(Mark { seq: s.seq, share: s.share }));
+        let entry = p.dot.and_then(|dot| entry(&r.way, p.run, dot, body, p.near));
+        r = r.shown(body, entry);
+        r.stands = stands;
+        for f in p.fixes {
+            r.take(&f);
+        }
+        self.ride = Some(r);
+    }
+
     fn is_planned(&self, id: &str) -> bool {
         self.plan.as_ref().is_some_and(|p| p.id == id)
     }
@@ -237,7 +285,11 @@ impl Tracker {
             return false;
         }
         // (it may be held at a signal: a place on the station's ways is no walk there, only their steps are)
-        let held = self.ride.as_ref().filter(|r| !is_proven && r.is_unsure()).and_then(|r| r.waits());
+        let held = self
+            .ride
+            .as_ref()
+            .filter(|r| !is_proven && r.is_unsure() && (r.is_at().is_none() || r.is_held(now)))
+            .and_then(|r| r.waits());
         if let Some(w) = held {
             let Some(steps) = steps else { return false };
             let (_, from) = *self.inside.insert(self.inside.filter(|i| i.0 == w.since).unwrap_or((w.since, steps)));
@@ -380,7 +432,7 @@ impl Tracker {
         self.forget_old(fix.t());
         self.detect.take(fix);
         let go = self.start.take(fix);
-        self.here = Some(fix.at);
+        self.here = Some(*fix);
         let t = fix.t();
         if self.detect.is_moving() {
             self.learn_waiting(t);
@@ -424,11 +476,17 @@ impl Tracker {
         } else {
             STAYS_S
         };
-        let is_clear = ride.is_surely_at().is_some();
-        let (gets_off, walks) = if is_clear { (GETS_OFF_S, WALKS_S) } else { (GETS_OFF_UNSURE_S, WALKS_UNSURE_S) };
+        let held = ride.is_held(t) || ride.is_guess();
+        let walks = if held { WALKS_UNSURE_S } else { WALKS_S };
         let at = ride.is_at().filter(|w| Some(w.seq) == exit);
-        let unsure = if there.is_some() || is_theirs { GETS_OFF_UNSURE_S } else { 0.0 };
-        let is_over = ride.is_over(t, stays, unsure) || at.is_some_and(|w| t - w.since > gets_off);
+        let is_over = ride.is_over(t, stays, there.is_some())
+            || at.is_some_and(|w| {
+                if held {
+                    return t - w.since > GETS_OFF_UNSURE_S;
+                }
+                let expected = if ride.is_unsure() { ride.expected().unwrap_or_default() } else { 0.0 };
+                t - w.since.max(expected) > GETS_OFF_S
+            });
         let elsewhere =
             ride.waits().filter(|w| self.trial.is_none() && (Some(w.seq) != exit || ride.is_at().is_none()));
         let (out, mode) = (ride.out, ride.way.mode);
@@ -479,7 +537,11 @@ impl Tracker {
         }
         let got_out = self.got_out.as_ref().filter(|g| own.is_none() && t - g.t < STAYS_OUT_S);
         if let (Some(g), Some(f), Some(here)) = (got_out, &found, self.detect.fixes.last()) {
-            if f.id == g.id && dist_m(here.at, g.at) < if g.is_exit { STAYS_OUT_EXIT_M } else { STAYS_OUT_M } {
+            let near = dist_m(here.at, g.at) < if g.is_exit { STAYS_OUT_EXIT_M } else { STAYS_OUT_M };
+            // If we let go in a traffic jam, require sustained evidence on this exact run.
+            let gone = f.late - g.late > 120.0
+                && (g.is_exit || !self.ways.get(&g.id).is_some_and(|w| self.detect.is_riding(&w.way, f.run)));
+            if f.id == g.id && (near || gone) {
                 return;
             }
         }
@@ -563,7 +625,7 @@ impl Tracker {
     fn has_walked_off(&self, t: f64) -> bool {
         let (Some(ride), Some(exit)) = (&self.ride, self.exit()) else { return false };
         if let Some(w) = ride.is_at().filter(|w| w.seq == exit) {
-            let least = if ride.is_surely_at().is_some() { STEPS_SEEN } else { STEPS_UNSURE };
+            let least = if ride.is_held(t) || ride.is_guess() { STEPS_UNSURE } else { STEPS_SEEN };
             return self.has_gone(w.since, t, least);
         }
         let to = ride.coasted_to().filter(|c| !ride.is_seen(t) && c.seq == exit);
@@ -619,14 +681,15 @@ impl Tracker {
     }
 
     /// They are not in it any more: it goes on by its times.
-    fn leave(&mut self, t: f64, why: Out) {
+    pub fn leave(&mut self, t: f64, why: Out) {
         let to = self.exit();
         let Some(r) = self.ride.take() else { return };
         let was_on_trial = self.trial.take().is_some();
         (self.unlikely, self.rival, self.out) = (None, None, Some(why));
         let is_there = |at: Option<At>| at.is_some_and(|at| Some(at.seq) == to);
         let is_exit = is_there(r.waits()) || !r.is_seen(t) && is_there(r.coasted_to());
-        self.got_out = self.here.map(|at| GotOut { id: r.id.clone(), t, at, is_exit });
+        self.got_out =
+            self.here.map(|f| GotOut { id: r.id.clone(), t, at: f.at, is_exit, late: r.late.unwrap_or_default() });
         // (on foot by the phone's own word: whom a rough fix has beside the way is still in it)
         let is_on_foot = matches!(why, Out::OnFoot | Out::Platform | Out::Beside)
             && self.detect.fixes.last().and_then(|f| f.speed).is_some_and(|v| WALKS.contains(&v));
@@ -656,7 +719,7 @@ impl Tracker {
     /// Moves it on to `now`.
     pub fn show(&mut self, now: f64) -> Option<Now> {
         self.forget_old(now);
-        self.ride.as_mut().map(|r| r.show(now))
+        self.ride.as_mut().map(|r| r.show(now, self.trial.is_some()))
     }
 
     /// Nobody knows for that long whether they are still in it, but for who follows a journey. Also where no map asks where it is.
@@ -670,8 +733,11 @@ impl Tracker {
 
 /// (a hop may be long: near is who drives past, too)
 fn is_near(v: &Hop, p: Place) -> bool {
-    let d = off_segment(p, v.from, v.to).map_or_else(|| dist_m(p, v.from), |off| off.d);
-    d < NEAR_M + dist_m(v.from, v.to) / 4.0
+    near(v.from, v.to, p, NEAR_M)
+}
+fn near(a: Place, b: Place, p: Place, limit: f64) -> bool {
+    let d = off_segment(p, a, b).map_or_else(|| dist_m(p, a), |off| off.d);
+    d < limit + dist_m(a, b) / 4.
 }
 
 /// The ride in one from the first fix that is on its way: `near` says how far beside it one may be, `fits` which may be the first.
@@ -693,7 +759,18 @@ fn replay<'a>(
     let shown = map.shown.get(&c.id).and_then(|&(seq, share)| c.way.metres(Mark { seq, share }));
     let entry = map.dot.and_then(|dot| entry(&c.way, run, dot, shown, place.unwrap_or(s)));
     let mut ride = Ride::new(&c.id, (*c.way).clone(), c.length, run, f, s).shown(shown, entry);
-    fixes.for_each(|f| ride.take(f));
+    if map.probe {
+        let mut pending = Pending { ride: ride.clone(), fixes: vec![], run, near: place.unwrap_or(s), dot: map.dot };
+        for f in fixes {
+            pending.fixes.push(*f);
+            ride.take(f);
+        }
+        if ride.out.is_none() {
+            map.pending.replace(Some(pending));
+        }
+    } else {
+        fixes.for_each(|f| ride.take(f));
+    }
     ride.out.is_none().then_some(ride)
 }
 
