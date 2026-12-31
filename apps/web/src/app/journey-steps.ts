@@ -1,15 +1,7 @@
 import { journeyRules as timelineRules } from '../plan-flow.ts';
 import * as Timeline from '../timeline-wire.ts';
 import { splitPlatform } from '../station-identity.ts';
-import {
-  AIMED,
-  hasForecast,
-  measuredChange,
-  kDur,
-  kDurExact,
-  type ChangeSpare,
-  type StopTime,
-} from './journey-notes.ts';
+import { AIMED, hasForecast, kDur, kDurExact, type ChangeSpare, type StopTime } from './journey-notes.ts';
 import { platformKey } from '../util.ts';
 import { cumKm, distKm, pointAtKm, splitAtKm } from '../geo.ts';
 import type { RoutedWalk, WalkEnd } from './routing.ts';
@@ -622,10 +614,9 @@ export function viaOnward(steps: readonly JourneyStep[], i: number): JourneyRide
   return j == null ? null : (steps[j] as JourneyRideStep);
 }
 export function viaSpareOf(steps: readonly JourneyStep[], i: number) {
-  const spare = times(steps)[i]?.viaSpare;
-  if (spare == null || steps[i].type !== 'walk') return null;
-  const timing = measuredChange(spare, 0, true);
-  return spareFrom(timing.spare, !!steps[i].walkEst, timing.stands, timing.level);
+  const t = times(steps)[i];
+  if (t?.viaSpare == null || steps[i].type !== 'walk') return null;
+  return spareFrom(t.viaSpare, !!steps[i].walkEst, false, t.viaLevel as ChangeSpare['level']);
 }
 export const stepCoords = (st: JourneyStep) => [
   ...(st.lines || []).flat(),

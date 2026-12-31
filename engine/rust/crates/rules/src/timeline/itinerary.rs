@@ -351,6 +351,7 @@ impl<'a> Rows<'a> {
             let known = said.as_ref().filter(|c| planned && !unknown && c.level != 0);
             judged = Some(match known.and_then(|c| c.station_spare.or(c.spare_s).zip(Some(c.word()))) {
                 Some((spare, word)) => (spare, word.into()),
+                None if change.is_none() && !unknown && said.is_none() => (spare, times::by_way(spare).into()),
                 None => {
                     let t = kante_ways::Change {
                         room_s: out.gap,

@@ -151,11 +151,29 @@ fn the_walk_on_from_a_via_waits_for_the_stay_and_a_late_ride() {
     assert_eq!(late["legs"][1]["start"], 300.);
     assert_eq!(late["legs"][2]["start"], 380.);
     assert_eq!(late["changes"][0]["spare"], -10.);
-    assert_eq!(late["changes"][0]["level"], "tight", "they can still leave the via sooner");
-    assert_eq!(late["legs"][1]["missed"], false);
-    let gone = course(410);
-    assert_eq!(gone["changes"][0]["level"], "missed");
-    assert_eq!(gone["legs"][1]["missed"], true);
+    assert_eq!(late["changes"][0]["level"], "missed");
+    assert_eq!(late["legs"][1]["missed"], true);
+    assert_eq!(course(280)["changes"][0]["level"], "tight");
+}
+
+/// The same on every client: test_via_plan.mts, SeveralViasTests.swift and TimelineTest.kt.
+#[test]
+fn a_stay_at_a_place_is_not_cut_short_for_the_ride_on() {
+    for (dep, level) in [(760, "missed"), (780, "tight"), (890, "ok")] {
+        let spare = f64::from(dep) - 770.;
+        let rows = ask(json!({"retime":{"vias":[{"station":"","stayS":60}],"steps":[
+            {"kind":"ride","departure":360,"arrival":660},
+            {"kind":"walk","via":"to","arrival":660,"walkS":20},
+            {"kind":"walk","via":"from","t0":740,"t1":770,"walkS":30},
+            {"kind":"ride","departure":dep,"arrival":4200}]}}));
+        assert_eq!(rows[2]["viaSpare"], spare);
+        assert_eq!(rows[2]["viaLevel"], level);
+        let whole = ask(json!({"itinerary":{"vias":[{"place":{"title":"Café"},"stayS":60}],"legs":[
+            ride(360, 660, ["st:q", "st:m"]),foot(5, 660., 20.),foot(6, 740., 30.),
+            ride(dep, 4200, ["st:m", "st:u"])]}}));
+        assert_eq!(whole["changes"][0]["spare"], spare);
+        assert_eq!(whole["changes"][0]["level"], level);
+    }
 }
 
 #[test]

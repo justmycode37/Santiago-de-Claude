@@ -141,6 +141,13 @@ pub(super) struct Time {
     pub(super) end: Option<f64>,
     pub(super) onward: Option<usize>,
     pub(super) via_spare: Option<f64>,
+    pub(super) via_level: Option<String>,
+}
+
+/// How the way on from a place stands with so much time to spare. The stay there was asked for: they do not leave
+/// sooner to catch the ride, so without the time for it the ride is missed.
+pub(super) fn by_way(spare: f64) -> &'static str {
+    kante_ways::Change { room_s: spare, seen: true, ..Default::default() }.timing().level
 }
 
 impl Clock {
@@ -226,7 +233,9 @@ impl Clock {
                 let free = at + s.stay(&self.vias);
                 let ready =
                     if to { free } else { s.eta.map_or(free + s.duration(), |eta| eta + (free - self.now).max(0.)) };
-                out[i].via_spare = Some(dep - ready - r.stop_stay(&self.vias, 0));
+                let spare = dep - ready - r.stop_stay(&self.vias, 0);
+                out[i].via_spare = Some(spare);
+                out[i].via_level = Some(by_way(spare).into());
             }
         }
         out
