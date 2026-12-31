@@ -56,11 +56,30 @@ final class StationPlanTests: XCTestCase {
         let (m, s) = Self.model(), plan = try plan(m, s, route(m), firstPerson: true)
         XCTAssertEqual(plan.stretch, 1)
         // (one walks through at y 4)
-        XCTAssertEqual(plan.hidden(from: XY(15, 4), level: 0, [(XY(25, 4), nil)]), [false])
-        XCTAssertEqual(plan.hidden(from: XY(15, 8), level: 0, [(XY(25, 8), nil), (XY(16, 8), nil)]), [true, false])
+        func hidden(_ eye: XY, level: Double, _ places: [(XY, Int?)]) throws -> [Bool] {
+            let floor = Float(plan.z(level)), up = SIMD3<Float>(0, 1.6, 0)
+            let items = places.map { at, room in
+                StationLabels.Item(
+                    .init(style: .stops, text: "x", at: plan.scene(at, plan.z(level)) + up, z: plan.z(level),
+                          room: room),
+                    stretch: 1,
+                    size: SIMD2(1, 1)
+                )
+            }
+            // (from above, 100 m to each side)
+            var view = StationLabels.View(matrix: [0.01, 0, 0, 0, 0, 0, 0, 0, 0, -0.01, 0, 0, 0, 0, 0, 1],
+                                          size: SIMD2(900, 900))
+            view.eye = .init(at: plan.scene(eye, plan.z(level)) + up, floor: floor, station: plan.station,
+                             route: plan.way, centre: plan.centre)
+            let shown = try StationLabels.place(JSONEncoder().encode(items), in: view).placed.map(\.index)
+            return places.indices.map { !shown.contains($0) }
+        }
+        XCTAssertEqual(try hidden(XY(15, 4), level: 0, [(XY(25, 4), nil)]), [false])
+        XCTAssertEqual(try hidden(XY(15, 8), level: 0, [(XY(25, 8), nil), (XY(16, 8), nil)]), [true, false])
         // what is said of a shop is not hidden by its own walls
-        XCTAssertEqual(plan.hidden(from: XY(27, 6), level: 0, [(XY(27, 14), nil), (XY(27, 14), 0)]), [true, false])
-        XCTAssertEqual(plan.hidden(from: XY(15, 8), level: 1, [(XY(25, 8), nil)]), [false])
+        XCTAssertEqual(try hidden(XY(27, 6), level: 0, [(XY(27, 14), nil)]), [true])
+        XCTAssertEqual(try hidden(XY(27, 6), level: 0, [(XY(27, 14), 0)]), [false])
+        XCTAssertEqual(try hidden(XY(15, 8), level: 1, [(XY(25, 8), nil)]), [false])
     }
 
     func testLevelMapHasTheSameDoorways() {

@@ -4,8 +4,9 @@ use super::*;
 
 #[derive(Deserialize)]
 pub(crate) struct Cues {
+    /// The floors of the station from the lowest up.
     #[serde(default)]
-    floors: Vec<f64>,
+    floors: Vec<places::Level>,
     steps: Vec<Step>,
 }
 
@@ -25,7 +26,7 @@ impl Cues {
         // At a tie choose the floor farther from street level.
         self.floors
             .iter()
-            .copied()
+            .map(|l| l.id)
             .min_by(|a, b| (a - level).abs().total_cmp(&(b - level).abs()).then_with(|| b.abs().total_cmp(&a.abs())))
             .unwrap_or_else(|| level.round())
     }
@@ -45,6 +46,8 @@ impl Cues {
             let cue = connector || (i > 0 && (s.kind == "arrive" || turns));
             cues.push(json!({
                 "next":sign, "changes":changes, "levelChange":level_change,
+                "number":places::level_number(&self.floors, s.level),
+                "toNumber":places::level_number(&self.floors, s.to_level),
                 "begin":s.at-1e-6, "cueUntil":cue.then_some(s.at+0.5)
             }));
         }

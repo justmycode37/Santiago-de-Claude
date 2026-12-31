@@ -75,7 +75,6 @@ type Walls = [level: number, lines: number[][]][];
 type World = {
   groups: { name: string; count: number }[];
   labels: { kind: string; text: string }[];
-  walls: Walls;
   way: { rows: number[][]; jump: number[] };
 };
 const STRIDE = 18,
@@ -105,10 +104,6 @@ function ways({ model, id }: ReturnType<typeof stationOf>): StationRouteResult[]
   }
   throw new Error('no way with a laid line');
 }
-const crosses = ([p, q]: number[][], [a, b]: number[][]) => {
-  const side = (o: number[], u: number[], v: number[]) => (u[0] - o[0]) * (v[1] - o[1]) - (u[1] - o[1]) * (v[0] - o[0]);
-  return side(p, q, a) * side(p, q, b) < 0 && side(a, b, p) * side(a, b, q) < 0;
-};
 for (const name of ['bern', 'zurich', 'basel', 'wankdorf']) {
   test(name + ' opens in both looks and both views, with a way over the graph and one on the floors', () => {
     const station = stationOf(name),
@@ -147,11 +142,10 @@ for (const name of ['bern', 'zurich', 'basel', 'wankdorf']) {
       const rows = routeRows(model, route),
         colours = STATION_COLOURS.new.light,
         eye = worldCommand(id, rows, { pov: true, stretch: 1, centre, colours, focused: false }),
-        { way, walls } = stationResult<World>(eye),
+        { way } = stationResult<World>(eye),
         alone = stationResult<World>({ world: { station: id, route: rows, wayOnly: true } });
       // A host that builds its scene once asks for the way by itself: Android.
       eq(alone.way, way, 'the way alone');
-      eq(alone.walls, walls, 'the walls alone');
       assert(way.rows.some((r) => r[5] < 7) && way.rows.some((r) => r[5] === 7), 'the look ahead ends at walls');
       const { result: pieces, vertices: frames } = stationPacket<{ first: number; count: number; end: number }[]>(
           timelineCommand(rows, way, true),
@@ -163,33 +157,25 @@ for (const name of ['bern', 'zurich', 'basel', 'wankdorf']) {
       const last = route.points.at(-1)!;
       assert(Math.hypot(frames.at(-FRAME)! - last[0], frames.at(1 - FRAME)! - last[1]) < 3);
       eq(stationResult<number>(timelineCommand(rows, way, true, 1e9)), end);
-      // Every place on a floor, seen from the way: hidden exactly where a wall lies between, short of its last 80 cm.
+      // What one passes next is in sight, and some of what is on the same floor is not.
+      const top = [0.001, 0, 0, 0, 0, 0, 0, 0, 0, -0.001, 0, 0, 0, 0, 0, 1],
+        sees = ([ex, ey, level]: number[], [x, y]: number[]) => {
+          const floor = StationRoute.z(model, level),
+            view = {
+              ...{ matrix: top, size: [900, 900] },
+              eye: { at: [ex, floor, -ey], floor, station: id, route: rows },
+            },
+            items = [{ kind: 'stops', at: [x, floor, -y], floor, size: [1, 1] }];
+          return stationResult<{ placed: number[][] }>({ labels: { view, items } }).placed.length > 0;
+        };
       let [hidden, seen] = [0, 0];
-      for (const [level, all] of walls) {
-        const eyes = way.rows.filter((r) => r[2] === level).filter((_, i) => i % 24 === 0),
-          to = model.graph.nodes.filter((n) => n[2] === level).map(([x, y]) => [x, y, -1]);
-        for (const from of eyes)
-          stationResult<boolean[]>({ sight: { from: [from[0], from[1]], to, walls: all } }).forEach((is, i) => {
-            const d = Math.hypot(to[i][0] - from[0], to[i][1] - from[1]);
-            if (d < 1) return eq(is, false);
-            const k = 1 - 0.8 / d,
-              short = [from[0] + (to[i][0] - from[0]) * k, from[1] + (to[i][1] - from[1]) * k],
-              wall = all.some(
-                ([ax, ay, bx, by, what]) =>
-                  what !== -2 &&
-                  crosses(
-                    [from, short],
-                    [
-                      [ax, ay],
-                      [bx, by],
-                    ],
-                  ),
-              );
-            eq(is, wall);
-            if (is) hidden++;
-            else seen++;
-          });
-      }
+      way.rows.forEach((from, i) => {
+        const next = way.rows[i + 1];
+        if (next?.[2] === from[2] && Math.hypot(next[0] - from[0], next[1] - from[1]) < 3) assert(sees(from, next));
+        if (i % 24 || !Number.isInteger(from[2])) return;
+        for (const [x, y] of model.graph.nodes.filter((n, k) => n[2] === from[2] && k % 5 === 0))
+          if (Math.hypot(x - from[0], y - from[1]) < 90) sees(from, [x, y]) ? seen++ : hidden++;
+      });
       // (Wankdorf stands in the open)
       assert((hidden > 0 || name === 'wankdorf') && seen > 0, `${hidden} hidden, ${seen} seen`);
     }

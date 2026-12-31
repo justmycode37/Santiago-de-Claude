@@ -112,7 +112,7 @@ nonisolated enum StationPictures {
         case .coach(let yours, let closed):
             weight = semibold; corner = 6; glyph = nil; fill = paper
             if yours { mine(); size = 14 } else if closed { fg = soft }
-        case .vehicle: size = 13; weight = semibold; fill = paper
+        case .vehicle, .stops: size = 13; weight = semibold; fill = paper
         }
         size *= k; padX *= k; padY *= k
         if rim { padX = 3; padY = 2; quiet = 0.7 }

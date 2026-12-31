@@ -162,7 +162,7 @@ fn planned_walk_clips_to_layout_and_uses_the_selected_visit() {
 
 #[test]
 fn floor_signs_recognise_half_levels_and_turns_at_the_same_distance() {
-    let mut q = json!({"floors":[0,0.5,1],"steps":[
+    let mut q = json!({"floors":[{"id":0},{"id":0.5},{"id":1}],"steps":[
         {"kind":"walk","at":0,"level":0.5,"toLevel":0.5},
         {"kind":"walk","at":10,"level":0.5,"toLevel":0.5,"turn":"right"},
         {"kind":"elevator","at":30,"level":0.5,"toLevel":1},
@@ -173,11 +173,17 @@ fn floor_signs_recognise_half_levels_and_turns_at_the_same_distance() {
     assert_eq!(c[1]["cueUntil"], 10.5);
     assert_eq!(c[2]["begin"], c[3]["begin"]);
     assert_eq!(c[2]["next"], 2);
-    q["floors"] = json!([0, 1]);
+    q["floors"] = json!([{"id": 0}, {"id": 1}]);
     let c = ask(json!({"cues":q}));
     assert!(c[0]["next"].is_null());
     assert_eq!(c[2]["changes"], false);
     assert_eq!(c[2]["next"], 2);
+    // Zürich HB: the signs over Löwenstrasse say −4, the survey −5. Between two floors the number goes along.
+    q["floors"] = json!([{"id":-5,"number":-4},{"id":-4,"number":-3},{"id":-1},{"id":0}]);
+    q["steps"] = json!([{"kind":"elevator","level":-1,"toLevel":-5},{"kind":"stairs","level":-4.5,"toLevel":1}]);
+    let c = ask(json!({"cues":q}));
+    assert_eq!((&c[0]["number"], &c[0]["toNumber"]), (&json!(-1.), &json!(-4.)));
+    assert_eq!((&c[1]["number"], &c[1]["toNumber"]), (&json!(-3.5), &json!(1.)));
     assert!(ask(json!({"beacon":4})).is_null());
     assert_eq!(ask(json!({"beacon":7.5})), 10);
     assert_eq!(ask(json!({"beacon":105})), 110);
