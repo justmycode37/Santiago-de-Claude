@@ -191,6 +191,27 @@ class TimelineTest {
         assertEquals(3, walk.next)
     }
 
+    /** The same on every client: test_via_plan.mts, SeveralViasTests.swift and timeline/tests.rs. */
+    @Test
+    fun aStayAtAPlaceIsNotCutShortForTheRideOn() {
+        for ((dep, level) in listOf(760 to SpareLevel.MISSED, 780 to SpareLevel.TIGHT, 890 to SpareLevel.OK)) {
+            val change =
+                trip(
+                        "j",
+                        leg("a", stop("Q", 1, dep = 360), stop("M", 2, arr = 660)),
+                        walk(660, 20, WalkKind.WALK_KIND_TO_VIA),
+                        walk(740, 30, WalkKind.WALK_KIND_FROM_VIA),
+                        leg("b", stop("M", 1, dep = dep), stop("U", 2, arr = 4200)),
+                    )
+                    .through("" to 60)
+                    .transfers()
+                    .single()
+            assertEquals(60, change.stayS)
+            assertEquals(dep - 770, change.spare)
+            assertEquals(level, change.level())
+        }
+    }
+
     /** A walk measured here in place of the engine's, to another platform, counts as it was measured. */
     @Test
     fun aMovedPlatformIsJudgedByTheNewWalk() {
