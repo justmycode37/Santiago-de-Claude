@@ -11,8 +11,9 @@ pub(crate) const DEEPEST: u8 = 13;
 pub const SIDE: usize = 512;
 /// Metres round the earth.
 pub(crate) const ROUND: f64 = 40_075_016.686;
-/// Squares of a mesh on each side.
-const GRID: usize = 32;
+/// Squares of a mesh on each side; and of one that has holes in it, whose land has to meet the finer one that lies in them
+/// (src/dug.rs).
+const GRIDS: [usize; 2] = [32, 64];
 /// How far a mesh hangs down at its edges, as a share of its side: it closes the gaps to a coarser neighbour.
 const SKIRT: f64 = 0.03;
 /// Metres the land may stand over the way to the eye before it hides something.
@@ -148,15 +149,16 @@ impl Land {
         self.tile(of(cell))
     }
     /// The corners of a cell's mesh: 0…1 across and down it, and metres above the sea; with a skirt round it.
-    pub fn mesh(&self, cell: TileId) -> Vec<[f32; 3]> {
+    pub fn mesh(&self, cell: TileId, is_fine: bool) -> Vec<[f32; 3]> {
+        let grid = GRIDS[usize::from(is_fine)];
         let under = self.under(cell);
         let (corner, side) = cell.square();
         let down = side * ROUND * SKIRT;
-        let last = GRID + 2;
+        let last = grid + 2;
         let mut out = Vec::with_capacity((last + 1) * (last + 1));
         for j in 0..=last {
             for i in 0..=last {
-                let share = |i: usize| (i.clamp(1, GRID + 1) - 1) as f64 / GRID as f64;
+                let share = |i: usize| (i.clamp(1, grid + 1) - 1) as f64 / grid as f64;
                 let at = DVec2::new(share(i), share(j));
                 let height = under.map_or(self.elevation, |(t, h)| {
                     let (low, wide) = t.square();
@@ -169,8 +171,8 @@ impl Land {
         out
     }
     /// The triangles of every mesh.
-    pub fn triangles() -> Vec<u16> {
-        let wide = GRID + 3;
+    pub fn triangles(is_fine: bool) -> Vec<u16> {
+        let wide = GRIDS[usize::from(is_fine)] + 3;
         let mut out = Vec::with_capacity((wide - 1) * (wide - 1) * 6);
         for j in 0..wide - 1 {
             for i in 0..wide - 1 {
@@ -386,11 +388,11 @@ mod tests {
 
     #[test]
     fn a_mesh_hangs_down_at_its_edges_and_its_triangles_are_all_there() {
-        let mesh = Land { elevation: 500., ..Default::default() }.mesh(TileId { z: 14, x: 8530, y: 5762 });
-        assert_eq!(mesh.len(), (GRID + 3) * (GRID + 3));
-        assert!(mesh[0][2] < 440. && mesh[GRID + 4] == [0., 0., 500.]);
-        let all = Land::triangles();
-        assert_eq!(all.len(), (GRID + 2) * (GRID + 2) * 6);
+        let mesh = Land { elevation: 500., ..Default::default() }.mesh(TileId { z: 14, x: 8530, y: 5762 }, false);
+        assert_eq!(mesh.len(), (GRIDS[0] + 3) * (GRIDS[0] + 3));
+        assert!(mesh[0][2] < 440. && mesh[GRIDS[0] + 4] == [0., 0., 500.]);
+        let all = Land::triangles(false);
+        assert_eq!(all.len(), (GRIDS[0] + 2) * (GRIDS[0] + 2) * 6);
         assert_eq!(usize::from(*all.iter().max().unwrap()), mesh.len() - 1);
     }
 

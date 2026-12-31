@@ -83,6 +83,7 @@ export const liftShape = (line: LngLat[], closed: boolean, strong: Strength, dar
   stroke: ink(dark ? '#8E8E8E' : '#767676', strong.lines * (closed ? 0.3 : 1)),
   width: between(2, 0.8),
   butt: true,
+  lift: closed ? 'closed' : 'open',
   zooms: [FROM, 99],
   order: 3,
   tap,
