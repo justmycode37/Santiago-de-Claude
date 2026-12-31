@@ -71,8 +71,13 @@ export function mountGround(map: Overlay, style: string, interactive = true, rea
     onFingers([event, on]) {
       if (event === 'tilted') tilted.forEach((fn) => fn(!!on));
       if (event !== 'taken') return;
-      if (!byHand) end();
-      byHand = true;
+      if (!byHand) {
+        end();
+        // (the map moves before anybody hears of the hand: who asks then whether it does, leaves it to the hand)
+        const { view: to, covered } = engine.look!;
+        byHand = leads = true;
+        mirror(to, covered);
+      }
       if (!(input instanceof WheelEvent)) map.fire('dragstart', { originalEvent: input });
     },
     onFrame(goesOn) {
@@ -226,12 +231,17 @@ export function mountGround(map: Overlay, style: string, interactive = true, rea
       if (engine.failed) fn();
     },
     /** The camera goes along with a place, seen in the middle of what `padding` leaves free. `data`: said with its movements. */
-    follow(to: { center: [number, number]; zoom?: number; padding: PaddingOptions; seconds: number }, data?: Said) {
-      if (!engine.look) return void own.easeTo({ center: to.center, zoom: to.zoom, padding: to.padding }, data);
+    follow(
+      to: { center: [number, number]; zoom?: number; bearing?: number; padding: PaddingOptions; seconds: number },
+      data?: Said,
+    ) {
+      const { center, zoom, bearing, padding, seconds } = to;
+      if (!engine.look)
+        return void own.easeTo({ center, zoom, padding, ...(bearing !== undefined && { bearing }) }, data);
       if (!byHand && said !== data) end();
       if (!byHand) said = data;
       kept ??= engine.look.covered;
-      engine.follow({ at: to.center, zoom: to.zoom, covered: edges(to.padding), seconds: to.seconds });
+      engine.follow({ at: center, zoom, bearing, covered: edges(padding), seconds });
     },
     /** No more. The picture stays where it is. */
     letGo() {

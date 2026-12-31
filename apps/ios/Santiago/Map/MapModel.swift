@@ -94,6 +94,8 @@ final class MapModel {
 
     /// Counts the times the satellite's pictures did not come (`PictureWatch`): the page says so. `MapHost` counts.
     var picturesMissed = 0
+    /// Counts the times the map could not be drawn at all: the page says so. `MapHost` counts.
+    var failures = 0
 
     /// The parts of the map the top bar and the sheet cover, from the screen's edges. The middle of the map, what `fit`
     /// fits into and the map's source keep clear of them. The shell sets it while the sheet moves.
@@ -179,7 +181,7 @@ final class MapModel {
     #else
         static let has3D = true
     #endif
-    /// The map lies tilted wherever it is near enough (`MapTilt`). The setting `map3d`; the shell keeps both the same.
+    /// The map lies tilted wherever it is near enough (the engine's `Tilt`). The setting `map3d`; the shell keeps both the same.
     var in3D = MapModel.has3D {
         didSet {
             guard in3D != oldValue else { return }
@@ -434,7 +436,7 @@ final class MapModel {
     /// `duration: 1, curve: .linear`, so that it glides from one place to the next. Ends `follow`.
     /// - Parameters:
     ///   - zoom: the web's zoom; or `distance`: metres from the camera to the middle
-    ///   - pitch: 0 is how the map lies: flat, in 3D as `MapTilt` has it
+    ///   - pitch: 0 is how the map lies: flat, in 3D as it was chosen
     ///   - by: who follows something with it (`takeCamera`); without the camera it moves nothing
     ///   - over: where that stands which it follows, if the camera looks at another place, as at the way ahead: in 3D the map is as high as the land there
     func setCamera(

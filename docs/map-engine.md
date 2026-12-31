@@ -48,7 +48,7 @@ tile ──┘  areas and lines to triangles   ─→ │ one draw a tile
 
 **The camera** ([`camera.rs`](../engine/rust/crates/map/src/camera.rs)) has the lens MapLibre has, so a zoom means the same as before. The flat map is the world seen from straight above.
 
-**Fingers** ([`touch.rs`](../engine/rust/crates/map/src/touch.rs)): one moves the map, two zoom, turn and tilt it. Two taps tilt it, or go nearer where the map lies flat. What a finger holds stays under it. All moves of the camera go through one spring, so nothing jumps when one move takes over from another.
+**Fingers** ([`touch.rs`](../engine/rust/crates/map/src/touch.rs)): one moves the map, two zoom, turn and tilt it. Two taps tilt it, or go nearer where the map lies flat. What a finger holds stays under it. All moves of the camera go through one spring, so nothing jumps when one move takes over from another. See [The camera](#the-camera).
 
 ## Land
 
@@ -60,7 +60,22 @@ With the channel `land` on, the tilted ground lies on the land's heights ([`land
 - The camera turns about the ground under its middle and follows it softly. Before a steep slope all of it goes up, so the eye is never inside the land.
 - `Eye` knows where a place is on the screen, on that land. Names and layers ask it, and what lies behind a hill is not written.
 
-Android and the web's introduction leave it off: what is drawn over the ground there is flat.
+Android and the web's introduction leave it off: what is drawn over the ground there (on Android buildings, stations, relief and hiking routes) lies at height 0 and would sink into it. It can go on with those layers in Rust.
+
+## The camera
+
+It is the engine's on every platform. A host says what it wants, and reads after each frame how the map lies (`Now`); it works out no zoom, no pitch and no curve. Where MapLibre still draws something, its camera is set to the engine's after each frame and never the other way.
+
+| | |
+| --- | --- |
+| `travel` | Goes to a place: at once, straight there, in a flight, or as suits the way. A pitch left open is the one the traveller chose for that zoom |
+| `follow` | Goes along with a place, told again as that moves on, north up or with a bearing. A hand that drags or turns the map ends it (event `released`); after one that zooms or tilts it goes back by itself, as near as the hand left it |
+| `recentre` | Something else covers the edges, and the picture stays |
+| `pan`, `zoom`, `tilt` | For buttons, keys and screen readers |
+| `calm` | Reduce Motion, at any time: nothing glides |
+| `fit`, `shows`, `misses`, `bounds`, `spot`, `place`, `lies` | Questions about a `Now`, on any thread and without the map |
+
+A hand always wins: what the app asks for ends as soon as one drags the map. `starts` and `rests` are said once for each movement, however many things take part in it, so what waits for the map to rest is not woken in every frame.
 
 ## Layers
 
@@ -216,6 +231,25 @@ The web differs where a browser does:
 
 A new platform needs a folder, a door to the network, and a call when the permission is gone.
 
+**When to draw.** `frame` says whether the next one is wanted. If not, `due` in `Now` may name a time at which something is to be asked for again or the camera goes back to what it follows: one timer. Otherwise the host sleeps until it tells the engine something.
+
+**How it stands** is `state` in `Now`:
+
+| | | The host |
+| --- | --- | --- |
+| 0 | no surface yet | gives it one (`show_on`); all it is told before is kept |
+| 1 | draws, more is to come | |
+| 2 | all in sight is drawn as it stays | shows the map, takes a picture |
+| 3 | draws what it has, files cannot be had now | nothing: it asks again by itself |
+| 4 | the graphics chip was lost | nothing: the next frame begins again, with the camera, the style and the last of each channel |
+| 5 | it cannot draw here | says so once; `show_on` tries again, which the phones do as the app comes to the front |
+
+Until there is a live map `hit` answers nothing.
+
+### A fourth platform
+
+It needs a surface wgpu can draw on, a clock, files by address and the fingers: [`kante_map.h`](../apps/ios/KanteEngine/include/kante_map.h) is all of it, and no MapLibre. [`tests/host.rs`](../engine/rust/crates/map/tests/host.rs) is such a host without a screen. It moves, fits, follows and turns the map, and loses its surface, through these functions alone.
+
 ## Trying it
 
 ```sh
@@ -239,5 +273,5 @@ MapLibre is still in each app for its custom layers. What it is asked for:
 | iOS | The world in 3D, which is one custom layer with its own ground and names |
 
 1. Buildings and bridges, then stations and the vehicles' bodies in 3D, in Rust, in place of the three renderers that draw them today. With the last of them MapLibre goes.
-2. iOS: the world's ground gives way to the engine's land. Until then its names are made twice.
+2. iOS: the world's ground gives way to the engine's land. Until then the world lays pages of the ground on its own mesh, and while it is up the engine's ground and names are hidden (`hides`). Either the engine draws those pages (a picture of a tile, off the screen), or the world keeps its land for depth alone over the engine's.
 3. All on real phones, Android with Vulkan and with OpenGL ES.

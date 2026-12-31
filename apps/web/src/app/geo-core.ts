@@ -416,7 +416,7 @@ export function startGeoCore() {
         tracking: body.contains('following') ? 'precise' : 'off',
         hasFix: !!userLngLat,
         settled: !!userLngLat,
-        locked: body.contains('following-position'),
+        locked: body.contains('following-position') || body.contains('following-here'),
         covered: root.hasAttribute('data-busy'),
         picking: body.contains('pin-armed'),
         offscreen: !!userLngLat && hooks?.offscreen(userLngLat),

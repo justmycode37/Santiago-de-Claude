@@ -48,6 +48,9 @@ struct MapPage: View {
                 String(localized: "The satellite view could not be loaded."),
                 nil
             ) } }
+            .onChange(of: app.map.failures) {
+                app.journeys.say(String(localized: "The map could not be loaded."), nil)
+            }
             .onAppear(perform: addLayers)
             .modifier(MovedPinQuestion(isInSheet: false))
     }

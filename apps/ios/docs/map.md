@@ -22,7 +22,7 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapPictures.swift`, `NameRoom.swift` | Pictures the style asks for that are ours; the room our names take from swisstopo's |
 | `MapKeep.swift`, `Model/MapFiles.swift` | What is kept for where there is no network |
 | `WhereYouAre.swift` | The traveller's dot |
-| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapFiles`, `JourneyMapParts`, `JourneyMapDrawing`, `TransitLeg`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
+| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapFiles`, `JourneyMapParts`, `JourneyMapDrawing`, `TransitLeg`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
 | `StopStore.swift` | The stops of the timetable, `app.stops` |
 | `Layers/` | `TransitLayer`: stops, places, events and search pins as the engine gets them; the journey; levels; live vehicles |
 
@@ -63,13 +63,13 @@ app.map.follow = .location                     // .none, .location, .heading
 - **The sheet does not move the map.** Where nobody has sent it anywhere the ground stays as the sheet goes up or down, tilted too. Three things move with
   it, as softly as it does: what the camera goes along with, what it was sent to in the last second, and a stop or place that is chosen and would
   be under the sheet (`MapHost.keepInSight`). MapLibre's content inset is therefore that of the camera, which may be an older one than `insets`.
-- All moves but flights are `MapDolly`'s (pure, tested), a frame at a time: from the place and at the pace the camera has, whatever comes in between.
-- Before the map has a size, moves are kept and made then.
+- The camera is the engine's ([map-engine.md](../../../docs/map-engine.md#the-camera)): moves, fingers, tilt and following the traveller's dot. MapLibre's is set to it after each frame. Only what goes along with something the world draws (`goAlong`, a vehicle) is `MapDolly`'s (pure, tested), frame by frame, from the place and at the pace the camera has.
+- Before the map has a size, moves are kept and made then. If the engine cannot draw, a toast says so, and it tries again as the app comes to the front.
 - Any move ends `follow`. A pan by the traveller ends it too.
 - `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
-  (`MapTilt`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
-  2D again. **Two taps** do the same at once, as on the web (`MapHost.tiltByTaps`): a map that lies flat is tilted all the way, from however far away, a tilted one laid flat.
-  They do not zoom: that goes with two fingers, or with one that is drawn up or down after a tap. Tilted from far away it lies down further out than else, until it was near again (`MapTilt.from`). With the setting "Map in 3D" off no world is made: the map is MapLibre's alone, and "3D" is off until one switches it on again. In debug builds `-santiago.world NO` does without it altogether.
+  (`Tilt` in the engine's `touch.rs`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
+  2D again. **Two taps** do the same at once, as on the web: a map that lies flat is tilted all the way, from however far away, a tilted one laid flat.
+  They do not zoom: that goes with two fingers, or with one that is drawn up or down after a tap. Tilted from far away it lies down further out than else, until it was near again. With the setting "Map in 3D" off no world is made: the map is the engine's alone, and "3D" is off until one switches it on again. In debug builds `-santiago.world NO` does without it altogether.
 - `fit` flies a short way. Far away (`MapFit.isFar`) the map is there at once, and what was seen fades into it: a flight would ask for tiles of zooms nobody
   stops at. For a second after it the same is fitted again when the sheet comes up. The picture of what was seen goes as soon as the flat map has been whole once and, in 3D, the world has something everywhere (`MapWorld.isBare`: a flat map hidden under it is whole at once, and may be at work again when the ground comes), after 0.6 s in any case.
 - A trip's ends are fitted as soon as it is asked for (`JourneysScreen.aim`), so that the tiles come while the engine plans; the journey itself only

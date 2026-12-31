@@ -592,6 +592,13 @@ way, the header's live line (`liveParts()` in `live-line.ts`) is "[line] Get off
 counted by GPS (in a tunnel by where the ride has got to since the last fix) or else by their times, without those the ride leaves out; when your stop is the next one it becomes "[line] Next stop: Stop · get off", and "[line]
 Get off at Stop" once you are there, on a tinted background so it stands out.
 
+## Along with your dot: `apps/web/src/app/here-follow.ts`
+
+"Show my location" takes the map to you and keeps it on you, as on the phones. A second tap turns it the way you face, by the compass and the way you
+walk; a third turns it north up again. Where neither is known, as on most computers, a second tap leads back to you. Dragging or turning the map ends it,
+and so does whatever else moves the map, another page over it or a lost position; two fingers that zoom do not. On a followed journey the button only
+takes the map to you: `follow-cam.ts` below has the camera there.
+
 ## Following one vehicle: `apps/web/src/app/vehicle-follow.ts`
 
 A ride in the journey sheet (its line and where it goes, marked "Follow") and a ride in the bar at the top under way

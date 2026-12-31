@@ -2380,6 +2380,10 @@ body.searching .north-btn {
 .locate-btn.on svg path {
   fill: currentColor;
 }
+/* (the way you face is up: the arrow points there) */
+.locate-btn.facing svg {
+  rotate: -45deg;
+}
 .locate-btn[aria-busy="true"] svg {
   animation: locate-wait 1s ease-in-out infinite alternate;
 }
