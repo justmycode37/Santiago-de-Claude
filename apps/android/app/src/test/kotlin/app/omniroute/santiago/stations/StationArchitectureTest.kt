@@ -971,8 +971,49 @@ class StationArchitectureTest {
         assertTrue(names.any { it.displayText in listOf("Billette", "Toiletten", "Schliessfächer", "Information") })
         assertTrue(names.any { it.visualKind == "sector" })
 
+        val coaches =
+            List(8) {
+                StationTrain.Coach(
+                    number = it + 1,
+                    recommended = true,
+                    sectors = listOf("ABCD".substring(it / 2, it / 2 + 1)),
+                )
+            }
+        val own = requireNotNull(StationTrain.layout(model, "8", coaches, listOf("A", "B", "C", "D")))
+        assertEquals(
+            "a train names its own sectors",
+            own.sectors.count { it.name.isNotEmpty() },
+            shown(StationTrain.labels(model, own)).count { it.visualKind == "sector" && it.chosen },
+        )
+
+        val cabin = liftCar()
+        assertMeshInvariants(cabin, "lift")
+        assertTrue(
+            "clear walls and solid ones",
+            (0 until cabin.vertexCount).map { cabin.data[it * MeshData.STRIDE + 9] }.toSet().size > 1,
+        )
+        val two = MeshData.joined(listOf(cabin, cabin))
+        assertEquals(2 * cabin.vertexCount, two.vertexCount)
+        assertEquals(cabin.data[5], two.data[cabin.data.size + 5], 0f)
+    }
+
+    @Test
+    fun aTrainOfBernStandsWhereTheWayEnds() {
+        val dir = stationsDir()
+        assumeTrue("stations3d not found", dir != null)
+        val model = StationScript.model(File(dir, "bern.js").readText(), solid = File(dir, "bern.solid.js").readText())
+        val way =
+            requireNotNull(
+                model.rules.route(
+                    Endpoint.Position(XY(-5.0, 18.0), 0.0),
+                    Endpoint.Stop(StopRef("8507000", "8")),
+                    Prefs(day = "2026-12-17"),
+                    laid = true,
+                ),
+            )
+
         // The usual train stands where the way ends, until the real one is known.
-        val usual = StationTrain.usual(model, way, own = null).first()
+        val usual = StationTrain.others(model, way, own = null, rides = emptyList()).first()
         assertTrue(StationTrain.samePlatform("8", usual.ref))
         assertTrue(usual.cars.sumOf { it.s1 - it.s0 } <= 4 * StationTrain.COACH_M + 1.0)
         val coaches =
@@ -984,12 +1025,7 @@ class StationArchitectureTest {
                 )
             }
         val own = requireNotNull(StationTrain.layout(model, "8", coaches, listOf("A", "B", "C", "D")))
-        assertTrue(StationTrain.usual(model, way, own).none { StationTrain.samePlatform("8", it.ref) })
-        assertEquals(
-            "a train names its own sectors",
-            own.sectors.count { it.name.isNotEmpty() },
-            shown(StationTrain.labels(model, own)).count { it.visualKind == "sector" && it.chosen },
-        )
+        assertTrue(StationTrain.others(model, way, own, emptyList()).none { StationTrain.samePlatform("8", it.ref) })
 
         // The way goes into the nearest door of a coach to board, and to none of a train on another platform.
         val door = requireNotNull(StationTrain.doorway(own, way, selected = null))
@@ -1004,16 +1040,6 @@ class StationArchitectureTest {
             assertMeshInvariants(led, "bern.door")
             assertTrue(led.vertexCount > bare.vertexCount)
         }
-
-        val cabin = liftCar()
-        assertMeshInvariants(cabin, "lift")
-        assertTrue(
-            "clear walls and solid ones",
-            (0 until cabin.vertexCount).map { cabin.data[it * MeshData.STRIDE + 9] }.toSet().size > 1,
-        )
-        val two = MeshData.joined(listOf(cabin, cabin))
-        assertEquals(2 * cabin.vertexCount, two.vertexCount)
-        assertEquals(cabin.data[5], two.data[cabin.data.size + 5], 0f)
     }
 
     // MARK: Helpers

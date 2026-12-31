@@ -13,7 +13,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-private fun XY.json() = JSONArray().put(x).put(y)
+internal fun XY.json() = JSONArray().put(x).put(y)
 
 internal fun XYL.json() = JSONArray().put(x).put(y).put(level)
 
@@ -190,6 +190,13 @@ internal class StationRules(private val model: Station3D.Model, val id: Long?) {
         val query = places.array { (xy, number) -> JSONObject().put("xy", xy.json()).put("number", number) }
         val floors = ask("floors", query)?.optJSONArray("floors") ?: return places.map { null }
         return floors.items { if (isNull(it)) null else getDouble(it) }
+    }
+
+    /** Where a "train", or a tram or bus ("vehicle") stands, and the "usual" trains at the ends of a way. */
+    fun vehicles(what: String, from: JSONObject): List<JSONObject> {
+        val answer = ask(what, from) ?: return emptyList()
+        return answer.optJSONArray("layouts")?.items { getJSONObject(it) }
+            ?: listOfNotNull(answer.optJSONObject("layout"))
     }
 
     /** What the station announces on a day. */

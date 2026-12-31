@@ -13,7 +13,14 @@ import {
   type StationRouteSnap,
   type StationRouteStep,
 } from './station-route.ts';
-import { layoutAtStop, layoutTrain, type StopPose, type TrainCar, type TrainLayout } from './train-layout.ts';
+import {
+  layoutAtStop,
+  layoutTrain,
+  usualTrains,
+  type StopPose,
+  type TrainCar,
+  type TrainLayout,
+} from './train-layout.ts';
 import {
   routeRows,
   stationPacket,
@@ -824,10 +831,8 @@ export async function open(opts: SolidOptions) {
   let trains: SolidTrain[] = [],
     ambient: SolidTrain[] = [],
     ambientKey = '';
-  const given = new Set<SolidTrainInput['role']>(),
-    holoTime = { value: 0 },
+  const holoTime = { value: 0 },
     stillMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const AMBIENT_M = 4 * 26.5;
   function skin(marks: StationMark[]) {
     const W = 1024,
       H = 256;
@@ -964,7 +969,6 @@ export async function open(opts: SolidOptions) {
       scene.add(t.group);
       trains.push(t);
     }
-    given.add(input.role);
     afterTrainChange();
     return layout;
   }
@@ -1055,52 +1059,29 @@ export async function open(opts: SolidOptions) {
     return { input, layout, group, y, zone, textures, box: new Box3().setFromObject(group) };
   }
   function syncAmbient() {
-    const want: { input: SolidTrainInput; at: XY }[] = [],
-      pk = StationRoute.platformKey;
-    if (route && !route.same) {
-      for (const [stop, role, p] of [
-        [route.toStop, 'board', route.points.at(-1)!],
-        [route.fromStop, 'alight', route.points[0]],
-      ] as const) {
-        if (!stop || stop.mode !== 'train' || !stop.ref || given.has(role)) continue;
-        if (trains.some((t) => pk(t.input.ref) === pk(stop.ref)) || want.some((w) => pk(w.input.ref) === pk(stop.ref)))
-          continue;
-        const secs = [...new Set((model.sectors || []).filter((x) => pk(x.ref) === pk(stop.ref)).map((x) => x.name))];
-        want.push({
-          input: {
-            role,
-            kind: 'train',
-            ref: stop.ref,
-            coaches: null,
-            sectors: secs,
-            target: [],
-            crowd: null,
-            cls: 2,
-            ambient: true,
-          },
-          at: [p[0], p[1]],
-        });
-      }
-    }
-    const keyNow =
-      want.map((w) => w.input.ref + w.input.role + w.at.map(Math.round)).join('|') + (dark() ? 'd' : 'l') + S;
+    const ends = (
+      route && !route.same
+        ? ([
+            [route.toStop, 'board', route.points.at(-1)!],
+            [route.fromStop, 'alight', route.points[0]],
+          ] as const)
+        : []
+    ).flatMap(([stop, role, [x, y]]) =>
+      stop ? [{ role, mode: stop.mode, ref: stop.ref ?? '', at: [x, y] as XY }] : [],
+    );
+    const shown = trains.filter((t) => t.layout.kind === 'train').map((t) => t.input.ref),
+      keyNow = JSON.stringify([ends, shown, dark(), S]);
     if (keyNow === ambientKey) return;
     ambientKey = keyNow;
     freeTrains(ambient);
-    ambient = [];
-    for (const w of want) {
-      const layout = layoutTrain(model, w.input.ref, {
-        coaches: null,
-        sectors: w.input.sectors,
-        approx: true,
-        around: w.at,
-        maxLen: AMBIENT_M,
-      });
-      if (!layout?.cars.length) continue;
-      const t = makeTrain(w.input, layout);
-      scene.add(t.group);
-      ambient.push(t);
-    }
+    ambient = usualTrains(model, ends, shown).map((layout) => {
+      const { role, ref } = layout;
+      return makeTrain(
+        { role, kind: 'train', ref, coaches: null, sectors: [], target: [], crowd: null, cls: 2, ambient: true },
+        layout,
+      );
+    });
+    for (const t of ambient) scene.add(t.group);
     labelsDirty = true;
     request();
   }
@@ -2265,8 +2246,6 @@ export async function open(opts: SolidOptions) {
     setTrain: drawTrain,
     clearTrain(role?: SolidTrainInput['role']) {
       dropTrain(role);
-      if (role) given.delete(role);
-      else given.clear();
       afterTrainChange();
     },
     sectorWalks: (

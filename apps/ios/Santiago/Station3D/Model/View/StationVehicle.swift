@@ -100,30 +100,14 @@ nonisolated struct StationVehicle: Sendable {
     }
 
     /// The usual trains at the platforms of a way whose own trains are not known.
-    static func ambient(_ plan: StationPlan, given: Set<StationTrain.Role>,
-                        shown: [StationVehicle]) -> [StationVehicle]
-    {
+    static func ambient(_ plan: StationPlan, shown: [StationVehicle]) -> [StationVehicle] {
         guard let route = plan.route, !route.same, let a = route.points.first,
               let b = route.points.last else { return [] }
-        var out: [StationVehicle] = []
-        for (stop, role, p) in [(route.toStop, StationTrain.Role.board, b), (route.fromStop, .alight, a)] {
-            guard let stop, stop.mode == "train", !stop.ref.isEmpty, !given.contains(role) else { continue }
-            let key = StationRouter.platformKey(stop.ref)
-            if (shown + out).contains(where: { StationRouter.platformKey($0.layout.ref) == key }) { continue }
-            var secs: [String] = []
-            for s in plan.model.sectors
-                where StationRouter.platformKey(s.ref) == key && !secs.contains(s.name) { secs.append(s.name) }
-            guard let l = TrainLayout.layout(
-                plan.model,
-                ref: stop.ref,
-                coaches: nil,
-                sectors: secs,
-                approx: true,
-                around: p.xy,
-                maxLen: 4 * TrainLayout.coachM
-            ), !l.cars.isEmpty else { continue }
-            out.append(StationVehicle(role: role, layout: l, ambient: true))
-        }
-        return out
+        var ends: [TrainLayout.End] = []
+        if let s = route.toStop { ends.append(.init(role: .board, mode: s.mode, ref: s.ref, at: b.xy)) }
+        if let s = route.fromStop { ends.append(.init(role: .alight, mode: s.mode, ref: s.ref, at: a.xy)) }
+        let trains = shown.map(\.layout).filter { $0.kind == .train }.map(\.ref)
+        return TrainLayout.usual(plan.model, ends: ends, shown: trains)
+            .map { StationVehicle(role: $0.role ?? .board, layout: $0, ambient: true) }
     }
 }

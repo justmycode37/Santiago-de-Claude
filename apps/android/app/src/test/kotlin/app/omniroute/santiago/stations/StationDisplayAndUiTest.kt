@@ -560,28 +560,30 @@ class StationDisplayAndUiTest {
     fun allSixViewsFitDeterministicallyInsideUsableViewportAndTapPicksFramedCoach() {
         val base = bernLikeModel()
         val model =
-            base.copy(
-                levels =
-                    listOf(
-                        Station3D.Level(-2.0, -8.5, "RBS station"),
-                        Station3D.Level(-1.0, -5.0, "Lower level"),
-                        Station3D.Level(0.0, 0.0, "Street level"),
-                        Station3D.Level(1.0, 6.5, "Level 1"),
-                        Station3D.Level(2.0, 8.2, "Level 2"),
-                        Station3D.Level(3.0, 17.0, "Level 3"),
-                        Station3D.Level(4.0, 19.8, "Grosse Schanze"),
-                        Station3D.Level(5.0, 21.6, "University terrace"),
-                    ),
-                graph =
-                    base.graph.copy(
-                        nodes =
-                            base.graph.nodes +
-                                listOf(
-                                    XYL(-15.0, 210.0, 5.0),
-                                    XYL(-60.0, 180.0, 5.0),
-                                ),
-                    ),
-            )
+            base
+                .copy(
+                    levels =
+                        listOf(
+                            Station3D.Level(-2.0, -8.5, "RBS station"),
+                            Station3D.Level(-1.0, -5.0, "Lower level"),
+                            Station3D.Level(0.0, 0.0, "Street level"),
+                            Station3D.Level(1.0, 6.5, "Level 1"),
+                            Station3D.Level(2.0, 8.2, "Level 2"),
+                            Station3D.Level(3.0, 17.0, "Level 3"),
+                            Station3D.Level(4.0, 19.8, "Grosse Schanze"),
+                            Station3D.Level(5.0, 21.6, "University terrace"),
+                        ),
+                    graph =
+                        base.graph.copy(
+                            nodes =
+                                base.graph.nodes +
+                                    listOf(
+                                        XYL(-15.0, 210.0, 5.0),
+                                        XYL(-60.0, 180.0, 5.0),
+                                    ),
+                        ),
+                )
+                .open()
         val solid =
             bernLikeSolid(model)
                 .copy(
@@ -781,19 +783,21 @@ class StationDisplayAndUiTest {
     fun portraitBoardingOpenKeepsLowerRightButtonsReachableAboveSheetAndAutoScrollsActiveFloor() {
         val base = bernLikeModel()
         val model =
-            base.copy(
-                levels =
-                    listOf(
-                        Station3D.Level(-2.0, -8.5, "RBS station"),
-                        Station3D.Level(-1.0, -5.0, "Lower level"),
-                        Station3D.Level(0.0, 0.0, "Street level"),
-                        Station3D.Level(1.0, 6.5, "Level 1"),
-                        Station3D.Level(2.0, 8.2, "Level 2"),
-                        Station3D.Level(3.0, 17.0, "Level 3"),
-                        Station3D.Level(4.0, 19.8, "Grosse Schanze"),
-                        Station3D.Level(5.0, 21.6, "University terrace"),
-                    ),
-            )
+            base
+                .copy(
+                    levels =
+                        listOf(
+                            Station3D.Level(-2.0, -8.5, "RBS station"),
+                            Station3D.Level(-1.0, -5.0, "Lower level"),
+                            Station3D.Level(0.0, 0.0, "Street level"),
+                            Station3D.Level(1.0, 6.5, "Level 1"),
+                            Station3D.Level(2.0, 8.2, "Level 2"),
+                            Station3D.Level(3.0, 17.0, "Level 3"),
+                            Station3D.Level(4.0, 19.8, "Grosse Schanze"),
+                            Station3D.Level(5.0, 21.6, "University terrace"),
+                        ),
+                )
+                .open()
         val state =
             prepareLoadedState(
                 model = model,
