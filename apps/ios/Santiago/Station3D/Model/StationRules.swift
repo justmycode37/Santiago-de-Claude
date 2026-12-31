@@ -87,7 +87,11 @@ nonisolated struct StationRules: Sendable {
 
     /// A train as an end of a walk, by the doors of each coach in question. `exact`: right at a door, not only in its sector.
     struct TrainEnd: Encodable {
-        struct Stop: Encodable { var uic: String?, ref: String }
+        struct Stop: Encodable {
+            // (on a line of its own, or it cannot be left out)
+            var uic: String?
+            var ref: String
+        }
         var stop: Stop, doors: [[TrainLayout.Door]], exact = false
     }
     /// The shortest walk between two coaches and the doors it takes. `rank`: how it compares with others.
