@@ -629,6 +629,8 @@ test('external host allowlist, i18n dictionaries & bar-targets', () => {
       .readdirSync(WEB)
       .filter((f) => f.endsWith('.html'))
       .map((f) => path.join(WEB, f)),
+    // (the map's engine asks for the houses and trees)
+    path.join(ROOT, 'engine/rust/crates/house/src/cells.rs'),
   ];
   for (const f of files)
     for (const m of fs.readFileSync(f, 'utf8').matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/gi))

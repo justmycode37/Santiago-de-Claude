@@ -37,6 +37,31 @@ export function lineNumber(name: string, category: string): string {
   return rulesNow()?.<string>('formation', { fleet: { number: [name, category] } }) ?? name;
 }
 
+type Notes = { lists: Record<'vehicles.json' | 'fleet.json', string> };
+const AGAIN_MS = 30_000,
+  json = async <T>(name: string, how: RequestInit = {}) => {
+    const r = await fetch(new URL(`vehicles3d/${name}`, document.baseURI), how);
+    return r.ok ? (r.json() as Promise<T>) : Promise.reject(new Error(`${name}: ${r.status}`));
+  };
+async function read() {
+  const { lists } = await json<Notes>('index.json', { cache: 'no-cache' }),
+    [list, table] = await Promise.all([
+      json<{ cars: FleetCar[] }>(`vehicles.json?v=${lists['vehicles.json'].slice(0, 8)}`),
+      json<FleetTable>(`fleet.json?v=${lists['fleet.json'].slice(0, 8)}`),
+    ]);
+  here = new Fleet(list.cars, table);
+}
+let here: Fleet | null = null,
+  askedAt = -Infinity;
+/** Those of this site, which are asked for as soon as one wants to know; null: not there yet. */
+export function fleetNow(): Fleet | null {
+  if (!here && performance.now() - askedAt > AGAIN_MS) {
+    askedAt = performance.now();
+    void read().catch((e: unknown) => console.warn('Which vehicle runs where:', e));
+  }
+  return here;
+}
+
 const place = ([lon, lat]: LngLat) => [lat, lon];
 const release = new FinalizationRegistry<number>((id) => rulesNow()?.('formation', { fleet: { close: id } }));
 

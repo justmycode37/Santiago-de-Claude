@@ -31,11 +31,13 @@ mod touch;
 pub mod transit;
 mod trees;
 pub mod vehicles;
+mod ways;
 #[cfg(target_arch = "wasm32")]
 mod web;
 mod world;
 
 use kante_tile as tile;
+pub use kante_works::Goes;
 
 pub use build::{make, Built, What};
 pub use camera::{lon_lat, mercator, Camera, TileId};

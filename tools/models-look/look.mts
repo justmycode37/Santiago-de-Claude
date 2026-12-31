@@ -1,5 +1,5 @@
-// Draws models of data/vehicles3d/ and data/landmarks3d/ in a browser: node tools/models-look/look.mts jobs.json out/ [--home folder] [--browser chromium|webkit] [--exe the browser's program]
-// jobs.json: { "name": { "size": [1200, 700], "kind": "vehicle", "id": "bernmobil-tramlink", "eye": [x, y, z], "at": [x, y, z], "degrees": 36, "dark": false, "level": 0 } }
+// Draws models of data/landmarks3d/ in a browser: node tools/models-look/look.mts jobs.json out/ [--home folder] [--browser chromium|webkit] [--exe the browser's program]
+// jobs.json: { "name": { "size": [1200, 700], "id": "kirchenfeldbruecke", "eye": [x, y, z], "at": [x, y, z], "degrees": 36, "dark": false, "level": 0 } }
 // Playwright is not among the project's packages: PW=<folder with node_modules/playwright-core>.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -39,17 +39,9 @@ const server = http.createServer((q, r) => {
   const body =
     name === '/'
       ? '<!doctype html><body style="margin:0"><canvas style="display:block"></canvas><script type="module" src="page.js"></script>'
-      : (js ??
-        (/^\/(vehicles|landmarks)3d\/[\w.-]+$/.test(name) && fs.existsSync(file) ? fs.readFileSync(file) : null));
+      : (js ?? (/^\/landmarks3d\/[\w.-]+$/.test(name) && fs.existsSync(file) ? fs.readFileSync(file) : null));
   r.writeHead(body === null ? 404 : 200, {
-    'content-type':
-      name === '/'
-        ? 'text/html'
-        : js
-          ? 'text/javascript'
-          : name.endsWith('.webp')
-            ? 'image/webp'
-            : 'application/octet-stream',
+    'content-type': name === '/' ? 'text/html' : js ? 'text/javascript' : 'application/octet-stream',
   }).end(body ?? '');
 });
 await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
