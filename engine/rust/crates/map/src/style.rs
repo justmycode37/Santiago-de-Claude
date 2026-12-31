@@ -157,6 +157,7 @@ impl Style {
     pub fn read(json: &str) -> Result<Self, Unknown> {
         // Asset names are the complete production style API. Raw JSON remains useful for
         // authoring styles and the headless picture tool.
+        let own = matches!(json, "light" | "dark" | "satellite").then_some(json == "dark");
         let json = match json {
             "light" => include_str!("../../../../../apps/ios/Santiago/Resources/Data/Map/ground-light.json"),
             "dark" => include_str!("../../../../../apps/ios/Santiago/Resources/Data/Map/ground-dark.json"),
@@ -202,7 +203,10 @@ impl Style {
             sprite: text(&d, "sprite"),
             letters: text(&d, "glyphs"),
         };
-        for l in d.get("layers").and_then(Json::as_array).into_iter().flatten() {
+        let layers = d.get("layers").and_then(Json::as_array).into_iter().flatten();
+        let streets = layers.clone().find(|l| l["source-layer"] == crate::tunnels::STREETS);
+        let mouths = own.zip(streets).map(|(is_dark, l)| crate::tunnels::layer(&text(l, "source"), is_dark));
+        for l in mouths.iter().chain(layers) {
             let name = text(l, "id");
             if name == "landuse_outline" {
                 out.relief = out.layers.len();

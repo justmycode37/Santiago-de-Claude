@@ -11,5 +11,5 @@ export function start() {
   camera.start();
   credit.start();
   pace.start(map);
-  levelPlaces.start(map);
+  levelPlaces.start();
 }

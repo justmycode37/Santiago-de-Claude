@@ -1,6 +1,5 @@
 // Tilted 3D terrain, lean drapes, warm-up and shader precompilation (docs/map-terrain.md)
 import type * as maplibregl from 'maplibre-gl';
-import { map as engine } from './map.ts';
 import { overlay as map, overlayStyle } from './overlay.ts';
 import { onTransitView, transitView } from './journey-map.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
@@ -37,7 +36,7 @@ let demWarm = false,
   lastIndex: WeakRef<object> | null = null,
   lastMesh = 0,
   landVersion = 0,
-  xrayP: Promise<unknown> | null = null;
+  stands: Promise<unknown> | null = null;
 const safely = (fn: () => void) => {
   try {
     fn();
@@ -64,12 +63,9 @@ export function terrainStyle(style: maplibregl.StyleSpecification) {
   ];
   tilted ? (style.terrain = { source: DEM, exaggeration: EXAGGERATION }) : delete style.terrain;
 }
-/** The levels of a station (levels/pit.ts): they find their own place among the others, which go by an order without them. */
-export const MODEL_LAYERS = ['levels', 'levels-land', 'levels-front', 'levels-signs'],
-  orderButModels = (own = '') => map.getLayersOrder().filter((id) => id === own || !MODEL_LAYERS.includes(id));
 export const overDraped = (...skip: string[]): string | undefined =>
   ((rest) => rest[rest.findLastIndex((id) => DRAPED.has(map.getLayer(id)?.type ?? '')) + 1])(
-    orderButModels().filter((id) => !skip.includes(id)),
+    map.getLayersOrder().filter((id) => !skip.includes(id)),
   );
 type Sampler = (x: number, y: number, extent: number) => number;
 type ProgramVariant = {
@@ -244,13 +240,16 @@ function moving() {
   queue.splice(0).forEach((u) => done.delete(u)); // what the new view needs comes first
   [lastArea, lastPlace] = ['', ''];
 }
-const xray = () =>
-  (xrayP ||= load(import.meta.url, () => import('./xray.ts'))
-    .then((m) => m.start())
-    .catch((e: unknown) => ((xrayP = null), console.warn(e))));
+const stand = () =>
+  (stands ||= Promise.all([
+    load(import.meta.url, () => import('./overlay-depth.ts')),
+    load(import.meta.url, () => import('./bridge-layer.ts')),
+  ])
+    .then(([depth, bridges]) => (depth.start(), bridges.startBridgeLayer()))
+    .catch((e: unknown) => ((stands = null), console.warn(e))));
 function syncTerrain() {
   const on = map.getPitch() > 0 && is3dWanted();
-  if (look13 && on) xray(); // (3D from the start: the houses need not wait for the map's first rest)
+  if (look13 && on) stand();
   if (on === !!map.getTerrain() || !map.getSource(DEM)) return;
   if (on && !demWarm) warmDem();
   if (on && demHeld) holdDem(false);
@@ -259,7 +258,7 @@ function syncTerrain() {
   try {
     if (tiles && reload && tiles.getIds().length) tiles.reload = () => {};
     map.setTerrain(on ? { source: DEM, exaggeration: EXAGGERATION } : null);
-    if (on) xray();
+    if (on) stand();
   } catch {
   } finally {
     if (tiles && reload) tiles.reload = reload;
@@ -402,9 +401,7 @@ export function start() {
     ['style.load', () => (demHeld && holdDem(false), fewerTiles(), syncTerrain())],
   ] as const)
     map.on(ev as never, fn as never);
-  const lands = () => engine.update('land', 'true');
-  if (is3dWanted()) lands();
-  else when3dWanted(() => (lands(), map.getSource(DEM) && (syncTerrain(), map.triggerRepaint())));
+  if (!is3dWanted()) when3dWanted(() => map.getSource(DEM) && (syncTerrain(), map.triggerRepaint()));
   leanPainter();
   watchShaders();
   const settle = () =>
@@ -412,7 +409,7 @@ export function start() {
     (map.off('idle', settle),
     fewerTiles(),
     setTimeout(() => {
-      [xray, syncTerrain, () => ((shadersWarm = true), nextShader()), () => map.triggerRepaint()].forEach((f) => f());
+      [stand, syncTerrain, () => ((shadersWarm = true), nextShader()), () => map.triggerRepaint()].forEach((f) => f());
       map.on('styledata', () => styles++);
       for (const [ev, fn] of [
         ['movestart', moving],

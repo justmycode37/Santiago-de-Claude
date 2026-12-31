@@ -3,7 +3,7 @@
 import { h, kBtn, kSaid } from '../ui-bits.ts';
 import { choose, levels, onLevels, type Level, type Shown } from './index.ts';
 import { styled } from './style.ts';
-import { wordsIn } from './words.ts';
+import { nameOf, wordsIn } from './words.ts';
 
 const drawing = (paths: string) => {
   const t = document.createElement('template');
@@ -14,8 +14,8 @@ const STAIRS = '<path d="M3.6 19.4h4.2v-4.6H12v-4.6h4.2V5.6h4.2"/>',
   UP = '<path d="m6 14.7 6-6 6 6"/>',
   HOUSES =
     '<path d="M5 20V5.4C5 4.6 5.6 4 6.4 4h5.2c.8 0 1.4.6 1.4 1.4V20M13 10h4.6c.8 0 1.4.6 1.4 1.4V20M3.5 20h17M8 8h2M8 12h2M8 16h2M16 14v0M16 17v0"/>';
-const wordsOf = (name: string): Node[] =>
-  wordsIn(name).map((p) =>
+const wordsOf = (name: Level['name']): Node[] =>
+  wordsIn(nameOf(name)).map((p) =>
     typeof p === 'string' ? document.createTextNode(p) : Object.assign(h('span', null, p.name), { translate: false }),
   );
 let isOpen = false,
@@ -41,17 +41,17 @@ export function start() {
   list.setAttribute('role', 'group');
   list.setAttribute('aria-label', 'Floors');
   const tagOf = (f: Level) => Object.assign(h('b', null, f.tag), { translate: false });
-  const line = (id: number | null, name: string, f: Level | null, on: boolean, isHere: boolean) => {
-    const { level, isByHand, here } = levels(),
+  const line = (id: number | null, f: Level | null, on: boolean, isHere: boolean) => {
+    const { level, byHand, here } = levels(),
       b = kBtn(
         `look-level${isHere ? ' here' : ''}`,
         null,
         () => {
           set(false);
-          choose(id !== null && level === id && isByHand ? here : id);
+          choose(id !== null && level === id && byHand ? here : id);
         },
         f && kSaid(`Level ${f.tag}`),
-        h('span', 'look-level-name', h('span', null, f ? wordsOf(name) : name)),
+        h('span', 'look-level-name', h('span', null, f ? wordsOf(f.name) : 'From above')),
         isHere && kSaid('You are here'),
         Object.assign(h('span', 'look-level-tag', f ? tagOf(f) : drawing(HOUSES)), { ariaHidden: 'true' }),
       );
@@ -66,7 +66,7 @@ export function start() {
     if (comes) [isOpen, asked] = [true, null];
     box.hidden = !station;
     box.classList.toggle('open', isOpen);
-    box.classList.toggle('by-hand', s.isByHand && level !== null);
+    box.classList.toggle('by-hand', s.byHand && level !== null);
     list.hidden = !isOpen;
     button.setAttribute('aria-expanded', String(isOpen));
     button.setAttribute('aria-label', isOpen ? 'Close' : 'Floors');
@@ -80,14 +80,14 @@ export function start() {
           ? [h('span', null, `Level ${now.tag}`), ' ', h('span', null, wordsOf(now.name))]
           : ['From above']),
     );
-    const key = JSON.stringify([isOpen, station?.key, level, here, s.isByHand]);
+    const key = JSON.stringify([isOpen, station?.key, level, here, s.byHand]);
     if (!station || key === was) return;
     was = key;
     if (!isOpen) return list.replaceChildren();
     const at = [...list.children].indexOf(document.activeElement!);
     list.replaceChildren(
-      line(null, 'From above', null, level === null, false),
-      ...station.floors.map((f) => line(f.id, f.name, f, level === f.id, here === f.id)),
+      line(null, null, level === null, false),
+      ...station.floors.map((f) => line(f.id, f, level === f.id, here === f.id)),
     );
     (list.children[at] as HTMLElement | undefined)?.focus({ preventScroll: true });
     const pressed = list.querySelector<HTMLElement>('[aria-pressed="true"]');

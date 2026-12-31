@@ -62,7 +62,7 @@ function make() {
     const some = matching(all, field.value);
     none.hidden = !!some.length || !all.length;
     rows.replaceChildren(
-      ...some.map(([key, name]) =>
+      ...some.map(({ key, name }) =>
         kBtn('look-station', null, () => show(key), Object.assign(h('span', null, name), { translate: false })),
       ),
     );
