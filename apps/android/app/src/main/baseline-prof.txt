@@ -837,9 +837,6 @@ Lapp/omniroute/santiago/map/VehicleCamera;
 SPLapp/omniroute/santiago/map/VehicleCamera;-><clinit>()V
 SPLapp/omniroute/santiago/map/VehicleCamera;-><init>(F)V
 SPLapp/omniroute/santiago/map/VehicleCamera;->pause()V
-Lapp/omniroute/santiago/map/VehicleDesign;
-SPLapp/omniroute/santiago/map/VehicleDesign;->$values()[Lapp/omniroute/santiago/map/VehicleDesign;
-SPLapp/omniroute/santiago/map/VehicleDesign;-><clinit>()V
 Lapp/omniroute/santiago/map/VehicleExplorer;
 SPLapp/omniroute/santiago/map/VehicleExplorer;-><clinit>()V
 SPLapp/omniroute/santiago/map/VehicleExplorer;-><init>()V
