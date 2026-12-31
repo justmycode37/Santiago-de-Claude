@@ -12,6 +12,7 @@ use kante_works::{bridge, tunnel, Goes, Rect};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
+use std::collections::hash_map::Entry;
 
 /// All that is built for ways round a place.
 #[derive(Serialize, Deserialize)]
@@ -31,21 +32,22 @@ pub(crate) struct Works {
     /// Where the land is lower than the map has it, for a landmark (`dug::Ask`).
     pub lowered: Vec<(f64, Vec<DVec2>)>,
 }
-/// The country's are read in tiles of this zoom, some 27 km wide: the way through all of them is long for a phone.
+/// Tiles of this zoom, some 27 km wide. What is built there is a part of `FILE`, which apps/ios/scripts/make-works.py makes of
+/// bridges.bin, tunnels.bin, shores.bin and walls.bin.
 const REGION: u8 = 10;
-/// Metres beside one what it has besides.
+const FILE: &str = "app:map/works.bin";
+/// The first of these tiles and how many there are, to the east and to the south; and the bytes before the first part: a sum of the
+/// four files, and where each part ends.
+const FIRST: [u32; 2] = [528, 356];
+const SIZE: [u32; 2] = [14, 10];
+const HEAD: usize = 4 + 4 * (SIZE[0] * SIZE[1]) as usize;
+/// The file's head on its way: no region is this tile.
+const TABLE: TileId = TileId { z: 0, x: 0, y: 0 };
+const BESIDES: [&str; 3] = ["app:map/cableways.bin", "app:map/bridge-mouths.txt", "app:landmarks/landmarks.json"];
+/// Metres beside a region what it has besides.
 const ROOM: f64 = 400.;
 /// How many are kept.
 const KEPT: usize = 8;
-const FILES: [&str; 7] = [
-    "app:map/bridges.bin",
-    "app:map/tunnels.bin",
-    "app:map/shores.bin",
-    "app:map/walls.bin",
-    "app:map/cableways.bin",
-    "app:map/bridge-mouths.txt",
-    "app:landmarks/landmarks.json",
-];
 /// Metres a cabin's way on the map may be beside its rope.
 const BESIDE: f64 = 40.;
 /// Metres behind a tunnel's mouth that are drawn as they are (`kante_works::tunnel`).
@@ -53,7 +55,9 @@ const OPEN: f64 = 36.;
 
 #[derive(Default)]
 pub(crate) struct Ways {
-    /// By region; nothing: there is no file.
+    /// Where the first region's part of the file begins, and where each ends; empty: there is no file.
+    table: Option<Vec<u32>>,
+    /// By region; nothing: nothing is built there.
     works: FxHashMap<TileId, Option<Works>>,
     /// The regions in sight, the nearest first; and those before them that are kept.
     seen: Vec<TileId>,
@@ -72,9 +76,24 @@ pub(crate) fn hangs(zoom: f64, is_slim: bool) -> f64 {
     t * t * (3. - 2. * t)
 }
 
+/// Which part of the file a region has, if it is one.
+fn part(id: TileId) -> Option<usize> {
+    let [x, y] = [id.x.checked_sub(FIRST[0])?, id.y.checked_sub(FIRST[1])?];
+    (x < SIZE[0] && y < SIZE[1]).then_some((y * SIZE[0] + x) as usize)
+}
+
 /// It runs where the tiles are built.
 pub(crate) fn read(id: TileId, files: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
-    let [Some(bridges), tunnels, quays, walls, cables, mouths, landmarks] = files else { return None };
+    let [Some(part), besides @ ..] = files else { return None };
+    let [cables, mouths, landmarks] = besides else { return Some(part.clone()) };
+    let mut rest = &part[..];
+    let mut next = || {
+        let (long, all) = rest.split_first_chunk::<4>()?;
+        let (one, all) = all.split_at_checked(u32::from_le_bytes(*long) as usize)?;
+        rest = all;
+        Some(one).filter(|f| !f.is_empty())
+    };
+    let [bridges, tunnels, quays, walls] = [next(), next(), next(), next()];
     let landmarks = landmarks.as_deref().unwrap_or_default();
     let stood_for = List::read(landmarks).map(|l| l.landmarks).unwrap_or_default();
     let keys = stood_for.iter().flat_map(|l| &l.replaces).map(|id| kante_house::tile::key(id));
@@ -82,7 +101,7 @@ pub(crate) fn read(id: TileId, files: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
     let lowered = lowered.filter(|(_, r)| r.first().is_some_and(|p| TileId::at(kante_works::mercator(*p), id.z) == id));
     let lowered: Vec<_> = lowered.collect();
     let mut modelled: FxHashMap<u32, u64> = keys.map(|k| ((k >> 16) as u32, k)).collect();
-    let mut bridges = bridge::Index::new(bridge::File::read(bridges)?);
+    let mut bridges = bridge::Index::new(bridges.and_then(bridge::File::read).unwrap_or_default());
     bridges.unchain(&modelled.keys().copied().collect());
     let bridges = bridges.region([id.z.into(), id.x, id.y], ROOM);
     let mut mouths = bridge::Mouths::read(&mouths.as_deref().map(String::from_utf8_lossy).unwrap_or_default());
@@ -94,12 +113,12 @@ pub(crate) fn read(id: TileId, files: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
     ends.retain(|(id, _), _| here.contains(id));
     let (corner, side) = id.square();
     let middle = corner + side / 2.;
-    let tunnels = tunnel::Index::new(tunnels.as_deref().and_then(tunnel::File::read).unwrap_or_default());
+    let tunnels = tunnel::Index::new(tunnels.and_then(tunnel::File::read).unwrap_or_default());
     let tunnels = tunnels.round(middle, side / 2. / kante_works::metre(middle.y) + ROOM);
     let floors = tunnel::Floors::new(&tunnels.file);
     let mut shores = Shores::default();
     for (file, is_dry) in [(quays, false), (walls, true)] {
-        file.as_deref().and_then(|f| shores.read(f, is_dry));
+        file.and_then(|f| shores.read(f, is_dry));
     }
     let shores = shores.round(middle, side / 2. / kante_works::metre(middle.y) + ROOM);
     let cables = cables.as_deref().and_then(cable::File::read).unwrap_or_default();
@@ -110,6 +129,12 @@ pub(crate) fn read(id: TileId, files: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
 
 impl Ways {
     pub fn take(&mut self, id: TileId, bytes: Option<&[u8]>) {
+        if id == TABLE {
+            let head = bytes.filter(|b| b.len() == HEAD).unwrap_or_default().chunks_exact(4);
+            let ends = head.skip(1).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+            self.table = Some([HEAD as u32].into_iter().chain(ends).collect());
+            return;
+        }
         self.came += 1;
         self.works.insert(id, bytes.and_then(|b| bincode::deserialize(b).ok()));
     }
@@ -124,8 +149,22 @@ impl Ways {
         }
         self.works.retain(|r, _| seen.contains(r));
         self.seen = seen;
-        let missing = self.seen.iter().filter(|r| !self.works.contains_key(r));
-        missing.map(|r| (*r, FILES.map(String::from).into())).collect()
+        let Some(table) = &self.table else {
+            return self.seen.first().map(|_| (TABLE, vec![format!("{FILE}#0-{HEAD}")])).into_iter().collect();
+        };
+        let mut out = vec![];
+        for r in &self.seen {
+            if let Entry::Vacant(works) = self.works.entry(*r) {
+                match part(*r).and_then(|k| Some((table.get(k)?, table.get(k + 1)?))).filter(|(from, to)| from < to) {
+                    Some((from, to)) => {
+                        let files = [format!("{FILE}#{from}-{to}")].into_iter().chain(BESIDES.map(String::from));
+                        out.push((*r, files.collect()));
+                    }
+                    None => drop(works.insert(None)),
+                }
+            }
+        }
+        out
     }
     /// Which cableway a line of the host's is (`Cable::id`), and whether it is seen from nearer than others.
     pub fn lift(&self, line: &[DVec2]) -> Option<(u32, bool)> {
@@ -206,6 +245,21 @@ mod tests {
     use crate::camera::mercator;
     use crate::houses::tests::{Town, STYLE};
     use crate::land::Land;
+
+    /// `FILE` is what make-works.py makes of the four files as they are now, and each of its parts is where the head says.
+    #[test]
+    fn works_are_those_of_their_sources() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../apps/ios/Santiago/Resources/Data/Map/");
+        let get = |name: &str| std::fs::read(format!("{folder}{name}.bin")).unwrap();
+        let mut sum = flate2::Crc::new();
+        ["bridges", "tunnels", "shores", "walls"].iter().for_each(|name| sum.update(&get(name)));
+        let file = get("works");
+        assert_eq!(file[..4], sum.sum().to_le_bytes(), "run apps/ios/scripts/make-works.py");
+        let mut ways = Ways::default();
+        ways.take(TABLE, Some(&file[..HEAD]));
+        let table = ways.table.unwrap();
+        assert!(table.is_sorted() && table[table.len() - 1] as usize == file.len());
+    }
 
     /// The rails on a bridge in Zug, the road under it, and the rails under the hill between two stations of Zürich.
     #[test]

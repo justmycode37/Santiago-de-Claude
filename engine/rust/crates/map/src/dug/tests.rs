@@ -18,9 +18,8 @@ fn a_mouth_is_cut_into_the_land_of_the_tilted_map() {
     town.map.camera.bearing = -93.;
     town.map.camera.zoom = 18.5;
     let before = dark(&town.rest());
-    for a in ["app:map/tunnels.bin", "app:map/shores.bin", "app:map/walls.bin"] {
-        assert!(town.asked.contains(a), "{a}");
-    }
+    let parts = town.asked.iter().filter(|a| a.starts_with("app:map/works.bin#")).count();
+    assert_eq!(parts, 2, "the file's head, and the part of the region");
     let told = state(&mut town);
     assert!(told["squares"] == 1 && told["waits"] == 0 && told["triangles"].as_u64() > Some(1000), "{told}");
     assert!((2500..12_000).contains(&before.0) && before.1 < 160, "{before:?}");
