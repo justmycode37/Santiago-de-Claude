@@ -194,6 +194,7 @@ internal class MapSurface(
     private val shapeKeys = mutableMapOf<String, Any>()
     private val shapeJobs = mutableMapOf<String, Job>()
     private val shapes = mutableMapOf<String, Shapes>()
+    private var hiking = false
     private var lastViewport: Pair<BBox, Double>? = null
     private val tapSlop = ViewConfiguration.get(context).scaledTouchSlop
 
@@ -288,6 +289,10 @@ internal class MapSurface(
         val trails = data.trails
         val dark = data.theme == BaseMap.NIGHT
         shape(TRAILS, trails to dark, trails.isEmpty()) { trailShapes(trails, dark) }
+        if (data.hiking != hiking) {
+            hiking = data.hiking
+            engine.update("overlay", if (hiking) HIKING_OVERLAY else "null")
+        }
     }
 
     private fun shape(name: String, key: Any, empty: Boolean, build: suspend () -> Shapes) {
