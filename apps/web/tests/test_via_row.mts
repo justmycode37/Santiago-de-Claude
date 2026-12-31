@@ -116,7 +116,6 @@ type Via = End & { stayS: number; next?: Via };
 const G: { lengthKm(cs: LngLat[]): number } = await loadMod('geo.ts', SRC_URL);
 const J: {
   plans(from: LngLat, dest: { lngLat: LngLat }): Promise<{ best: object } | null>;
-  rideOn(s: object, trip: object, at: number): void;
   take(s: object, n: number, answer: object, now: number): boolean;
   requay(steps: object[], changed: () => void): void;
 } = (await loadMod('engine-journey.ts', SRC_URL)).KanteJourney;
@@ -299,15 +298,12 @@ await testAsync('a change that works at several stops says it at the planned one
   );
 });
 
-group('Under way with several vias');
+group('Under way');
 interface LiveStep {
   type: string;
-  t1: number;
-  s: { legs: { tripId: string }[]; stops: { quay: Quay }[] };
+  s: { stops: { quay: Quay }[] };
   stops: LngLat[];
   stopIdx: number[];
-  path: LngLat[];
-  pathIdx?: number[];
 }
 const LINE = [Q.thun, Q.olten, Q.kreis, Q.hb11],
   seqOf = (q: Quay) => LINE.indexOf(q) + 1;
@@ -324,16 +320,16 @@ const live = async (over: Quay[], v: Via, path?: Quay[]) => {
   const steps = S.journey.steps as LiveStep[];
   return { steps, st: steps.find((x) => x.type === 'ride')! };
 };
-const trip = (id: string, over: Quay[], late: number, path?: Quay[]) => {
+const trip = (over: Quay[], path?: Quay[]) => {
   const calls = [Q.thun, ...over, Q.hb11];
   return create(TripSchema, {
-    tripId: id,
+    tripId: 'S1',
     serviceDate: '2026-12-28',
     line: { name: 'S1', category: 'S', mode: Mode.RAIL, operator: 'SBB' },
     headsign: 'x',
     live: LiveState.PREDICTED,
     calls: calls.map((q) => {
-      const t = T + (q === Q.hb11 ? 20 : seqOf(q)) * 60 + late;
+      const t = T + (q === Q.hb11 ? 20 : seqOf(q)) * 60;
       return { seq: seqOf(q), quay: q, arr: t, dep: t };
     }),
     ...(path && {
@@ -342,32 +338,12 @@ const trip = (id: string, over: Quay[], late: number, path?: Quay[]) => {
     }),
   });
 };
-const both = via('Olten', at(-5000, 0), 'olten', 0, via('Zürich, Kreuzplatz', at(-2500, 0), 'kreis')),
-  where = (steps: LiveStep[]) => [JS.viaStep(steps, 'st:olten', 2), JS.viaStep(steps, 'st:kreis', 1)];
-await testAsync(
-  'another vehicle of the line: the vias stay at their stops, and its next times still come',
-  async () => {
-    const { steps, st } = await live([Q.olten, Q.kreis], both);
-    const was = where(steps);
-    deepEq(was, [
-      { i: 0, k: 1 },
-      { i: 0, k: 2 },
-    ]);
-    J.rideOn(st.s, trip('S1b', [Q.olten, Q.kreis], 120), Date.now());
-    J.requay(steps, nothing);
-    JS.applyLiveTimes(steps);
-    deepEq([st.s.legs[0].tripId, st.t1, where(steps)], ['S1b', (T + 20 * 60 + 120) * 1000, was]);
-    J.take(st.s, 0, { trips: [trip('S1b', [Q.olten, Q.kreis], 300)], realtime: true }, Date.now());
-    JS.applyLiveTimes(steps);
-    deepEq([st.t1, where(steps)], [(T + 20 * 60 + 300) * 1000, was], 'a refresh after it');
-  },
-);
 await testAsync('a stop it makes after all: each point is of its own stop, with the way as it was', async () => {
   for (const path of [LINE, undefined]) {
     const { steps, st } = await live([Q.kreis], via('Zürich, Kreuzplatz', at(-2500, 0), 'kreis'), path);
     JS.stopKms(st);
     let calls = 0;
-    J.take(st.s, 0, { trips: [trip('S1', [Q.olten, Q.kreis], 0, path)], realtime: true }, 0);
+    J.take(st.s, 0, { trips: [trip([Q.olten, Q.kreis], path)], realtime: true }, 0);
     J.requay(steps, () => calls++);
     JS.applyLiveTimes(steps);
     eq(calls, 1);

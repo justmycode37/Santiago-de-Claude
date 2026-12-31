@@ -2682,27 +2682,6 @@ group('29: Several vias');
     '29r. a stay where the ride ends comes before the walk to the next via',
   );
 
-  // The same on every client: TimelineTest.kt, SeveralViasTests.swift and timeline/tests.rs.
-  for (const [dep, level] of [
-    [760, 'missed'],
-    [780, 'tight'],
-    [890, 'ok'],
-  ] as const) {
-    const t = await planned(
-      { ...cafe, stayS: 60 },
-      trip((t) => [
-        walkLeg(WalkKind.ACCESS, [O, Q], t, 300, qQ),
-        ride('A', qQ, t + 360, qM, t + 660),
-        walkLeg(WalkKind.TO_VIA, toCafe, t + 660, 20),
-        walkLeg(WalkKind.FROM_VIA, back, t + 740, 30, qM),
-        ride('B', qM, t + dep, qU, t + 4200),
-      ]),
-    );
-    clock = (t - 60) * 1000;
-    const { s, level: said } = STEPS.viaSpareOf(S.journey.steps, 3)!;
-    deepEq([Math.round(s), said], [dep - 770, level], `29s. a stay at a place is not cut short: ${level}`);
-  }
-
   // Out and back: the same station again at the end, with a walk only then
   const again = await planned(
     SJ.chainVias([

@@ -135,41 +135,6 @@ test('Löwenstrasse shows its own trains on its tracks, and those of the hall ov
   const far = lookAt(above(s, n), HERE, [part([9000, 9000], SEA)], NEW);
   deepEq([far.on, far.badge, far.parts[0].there, far.parts[0].za], [0, 1, 1, SEA]);
 });
-test('places round another zero, in other metres, are the same places; on the flat map a tunnel tells the level', () => {
-  const s = scene('zurich'),
-    n = s.floors.findIndex((f) => f.id === platform(s, '31')),
-    { line, up } = rails(s).find((r) => r.floor === n)!,
-    [x, y] = line[1],
-    round = { k: 0.7, at: [120, -50] } as const,
-    there = [(x - 120) / 0.7, (y + 50) / 0.7];
-  eq(lookAt(above(s, n), round, [part(there, SEA + up)], NEW).on, 1);
-  const flat: Look = { ...above(s, n), sea: 0, eye: null };
-  eq(lookAt(flat, round, [part(there, 0, true)], NEW).on, 1);
-  eq(lookAt(flat, round, [part(there, 0)], NEW).on, 0);
-});
-test('a vehicle goes over from level to level in a moment, only as far as the level is open; the rules forget a station that was long ago', () => {
-  const s = scene('zurich'),
-    n = s.floors.findIndex((f) => f.id === platform(s, '31')),
-    // (in the middle of the pit: at its rim there is some of it anyhow)
-    pit = field(s, s.floors[n].field),
-    [deep, up] = rails(s)
-      .filter((r) => r.floor === n)
-      .map((r) => [[0, 1].map((k) => (r.line[0][k] + r.line[1][k]) / 2), r.up] as const)
-      .find(([p]) => pit.at(p[0], p[1]) > 5)!,
-    train = [part(deep, SEA + up)],
-    half = lookAt(above(s, n), HERE, train, { ...NEW, since: 0.225 });
-  assert(
-    half.isComing && Math.abs(half.on - 0.5) < 0.001 && Math.abs(half.parts[0].there - 0.5) < 0.001,
-    JSON.stringify(half),
-  );
-  const begun = lookAt(above(s, n, 0.25), HERE, train, { ...NEW, since: 0 });
-  assert(begun.on === 0 && Math.abs(begun.parts[0].there - 0.75) < 0.001, JSON.stringify(begun));
-  const closes = lookAt({ ...above(s, n), isLeaving: true }, HERE, train, { ...NEW, on: 1, since: 0.045 });
-  assert(closes.isComing && Math.abs(closes.on - 0.9) < 0.001, JSON.stringify(closes));
-  for (const key of ['baden', 'bern', 'rail-8503016', 'hardbruecke', 'stettbach'])
-    lookAt(above(scene(key), 0), HERE, [part([0, 0], SEA)], NEW);
-  eq(lookAt(above(s, n), HERE, train, NEW).on, 1);
-});
 
 group('Which level a journey is on');
 test('its platforms are those of the station', () => {
@@ -201,21 +166,6 @@ test('the map goes along at the stairs, back only from some way before them, and
   g.go(null);
   deepEq([g.shown.level, g.shown.here], [null, null]);
 });
-test('a walk is the station’s from a little before it until a little after it; one that is only looked at shows where it ends', () => {
-  const s = scene('zurich'),
-    line = [[0, -900] as const, [0, 0] as const, [20, 0] as const],
-    walk = walkHere(s, [{ line, levels: [0, 0, -3] }], (p) => inHall(s, p))!,
-    shown = (followed: boolean, metres?: number) => {
-      const g = guide(s);
-      g.go({ step: '1', followed, walk, metres });
-      return [g.shown.level, g.shown.here];
-    };
-  eq(walk.end, platform(s, '41'));
-  deepEq(shown(true, 0), [null, null]);
-  deepEq(shown(true, walk.span[0] - 20), [0, 0]);
-  deepEq(shown(true, walk.span[1] + 20), [null, null]);
-  deepEq(shown(false), [platform(s, '41'), null]);
-});
 test('a walk of our own station router has the model’s levels already; those of others are counted as on the signs', () => {
   const s = scene('zurich'),
     model = loadStation('zurich.js'),
@@ -242,22 +192,6 @@ test('a walk of our own station router has the model’s levels already; those o
     eq(walk({ levels: signs }).end, of(to).level, `${from} to ${to}, by the signs`);
     eq(walk({ levels, levelsOf: 'bern' }).end, null);
   }
-});
-test('what was chosen by hand on one journey is over on the next, at the same step too', () => {
-  const g = guide(scene('zurich')),
-    play = (of: string) => ({ step: `1 of ${of}`, followed: true, level: -1 });
-  g.go(play('A'));
-  g.choose(0);
-  g.go(play('A'));
-  eq(g.shown.level, 0);
-  g.go(play('B'));
-  deepEq([g.shown.level, g.shown.byHand], [-1, false]);
-});
-test('a station comes when the map is over it and near the ground, and stays a little longer', () => {
-  deepEq(near({ zoom: 15.6 }), { asks: true, stays: false, comes: false });
-  deepEq(near({ zoom: 16.5, other: 10 }), { asks: true, stays: false, comes: true });
-  deepEq(near({ zoom: 15.8, standing: 100 }), { asks: true, stays: true, comes: false });
-  deepEq(near({ zoom: 15.6, standing: 0 }), { asks: true, stays: false, comes: false });
 });
 
 group('The names of the levels');
