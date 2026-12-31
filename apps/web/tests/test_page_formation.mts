@@ -650,6 +650,69 @@ await testAsync('missing coaches and forecasts never trigger a request to a seco
 });
 
 group('Train/tram/bus layout & door-to-door coach planning');
+await testAsync('the train you get off stands in its published order, or as a typical one', async () => {
+  // It turns at Bern: 11, 12 and 13 come in from C to A, and it leaves as 13 and 12.
+  const coach = (position: number, number: number, sectors: string, fromUic: string, toUic: string) => ({
+    ...{ position, number, evn: 'e' + number, lengthM: 26.4, fromUic, toUic, stops: [{ uic: UB, sectors }] },
+    ...(number === 11 ? { seatsFirst: 60 } : { seatsSecond: 90 }),
+  });
+  const turning = create(FormationSchema, {
+    vehicles: [
+      coach(1, 11, 'C', UZ, UB),
+      coach(2, 12, 'B', UZ, UB),
+      coach(3, 13, 'A', UZ, UB),
+      coach(1, 13, 'C', UB, UBS),
+      coach(2, 12, 'B', UB, UBS),
+    ],
+  });
+  let calls = 0;
+  const load = (number: string, formation: Formation | null, publicTrip = true) => {
+    const end = { uic: UB, ref: '7', sectors: 'A-C' } as RideEnd;
+    const train = { id: number, trip: number, number, publicTrip, role: 'alight', mode: 'train', through: true };
+    const at = {
+      operator: 'SBB',
+      category: 'IC',
+      line: 'IC1',
+      headsign: 'Bern',
+      date: '2026-12-10',
+      dep: 0,
+      board: { ...end, uic: UZ },
+      alight: end,
+      ...end,
+    };
+    return loadTrain({ ...train, ...at } as Station3DTrain, {
+      base: 'https://engine.test',
+      formation: async () => (calls++, formation ?? Promise.reject(new Error('offline'))),
+    });
+  };
+  // from sector A on
+  const drawn = ({ coaches, sectors }: { coaches: TrainCoach[] | null; sectors: string[] }) => {
+    const { cars, sectors: along } = layoutTrain(loadModel('bern'), '7', { coaches, sectors, approx: true })!;
+    const at = (name: string) => along.find((s) => s.name === name)!.s0;
+    return (at('A') < at('C') ? cars : cars.toReversed()).map((c) => c.coach?.number ?? null);
+  };
+  const shown = await load('9101', turning);
+  eq(drawn(shown), [13, 12, 11]);
+  eq(
+    shown.coaches!.map((c) => c.cls),
+    [1, 2, 2],
+  );
+  eq(
+    parseFormation(turning, UB, UBS)!.map((c) => c.number),
+    [13, 12],
+  );
+  eq(calls, 1);
+  for (const typical of [
+    await load('9102', create(FormationSchema)),
+    await load('9103', null),
+    await load('9101', turning, false),
+  ]) {
+    eq(typical.coaches, null);
+    const cars = drawn(typical);
+    assert(cars.length >= 2 && cars.every((c) => c === null));
+  }
+  eq(calls, 3);
+});
 test('only trains on metre gauge are narrow, at real stations with both', () => {
   for (const [key, narrow, wide] of [
     ['chur', '10', '8'],
