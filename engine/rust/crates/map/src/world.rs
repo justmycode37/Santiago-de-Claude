@@ -9,7 +9,7 @@ use crate::gpu::{samples, start};
 use crate::land::Eye;
 use crate::photo::Photos;
 use glam::{DVec2, DVec3, Vec3, Vec3Swizzles};
-use rustc_hash::{FxHashSet, FxHasher};
+use rustc_hash::{FxHashMap, FxHasher};
 use std::cell::{Cell, OnceCell};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -97,18 +97,23 @@ pub struct World<'a> {
     pub quiet: bool,
     /// How much of their height things have at this zoom and pitch, 0…1; on the map without heights they have none.
     pub rise: f64,
+    pub(crate) style: &'a crate::style::Style,
     /// The map is dark; it has pictures from the air, and these are they.
     pub dark: bool,
     pub photos: Option<&'a Photos>,
     pub stage: &'a mut Stage,
-    /// swisstopo's buildings (`kante_house::tile::key`) in whose place something else stood in the last frame.
-    pub replaced: &'a FxHashSet<u64>,
-    pub(crate) replaces: &'a mut FxHashSet<u64>,
+    pub(crate) replaced: &'a Replaced,
+    pub(crate) replaces: &'a mut Replaced,
+    /// The layer that stands now, as a bit of `Replaced`.
+    pub(crate) layer: u32,
     /// The pieces of the ground in sight.
     pub(crate) cells: &'a [TileId],
     pub(crate) files: &'a mut Vec<String>,
     pub(crate) makes: &'a mut Vec<Make>,
 }
+/// swisstopo's buildings (`kante_house::tile::key`) in whose place something else stands, and which layers have that: a bit
+/// for each.
+pub(crate) type Replaced = FxHashMap<u64, u32>;
 /// What is to be made, for which place, of which files, and what is needed for it besides.
 pub(crate) type Make = (What, TileId, Vec<String>, Option<Vec<u8>>);
 
@@ -132,7 +137,13 @@ impl<'a> World<'a> {
     }
     /// Something of the layer stands in the place of these buildings in this frame.
     pub fn replace(&mut self, keys: impl IntoIterator<Item = u64>) {
-        self.replaces.extend(keys);
+        for key in keys {
+            *self.replaces.entry(key).or_default() |= self.layer;
+        }
+    }
+    /// Whether another layer had something in the place of a building in the last frame.
+    pub fn is_replaced(&self, key: u64) -> bool {
+        self.replaced.get(&key).is_some_and(|layers| layers & !self.layer != 0)
     }
     /// Four numbers of the layer's own for what is drawn at a place, `place.own` in its shader.
     pub fn own(&mut self, at: u32, numbers: [f32; 4]) {
@@ -198,7 +209,7 @@ pub struct Stage {
     pub(crate) pictures: wgpu::BindGroupLayout,
     smooth: wgpu::Sampler,
     /// The sheet of the map's letters (src/letters.rs), for what is written on things.
-    pub letters: Image,
+    letters: Image,
     lights: wgpu::Buffer,
     at: wgpu::Buffer,
     bound: wgpu::BindGroup,
@@ -318,6 +329,13 @@ pub struct Many {
     /// Bytes for one.
     each: usize,
     pub count: u32,
+}
+
+impl Solid {
+    /// Corners of all its triangles.
+    pub fn count(&self) -> u32 {
+        self.count
+    }
 }
 
 impl Stage {
@@ -544,6 +562,7 @@ impl Stage {
         let masks = self.cut.as_ref().map_or(&self.none, |c| &c.masks.view);
         let larger = room(&self.device, &self.at, STRIDE * self.places.len() as u64);
         if larger.is_some() || *masks != self.masks {
+            self.writes.update(|n| n + 1);
             self.masks = masks.clone();
             self.at = larger.unwrap_or(self.at.clone());
             self.bound = bind(&self.device, &self.shared, [&self.lights, &self.at], &self.masks, &self.smooth);
@@ -586,7 +605,10 @@ impl Stage {
     pub(crate) fn state(&self) -> u64 {
         let mut h = FxHasher::default();
         h.write(bytemuck::cast_slice(&self.places[..self.of_layers]));
-        self.cut.as_ref().map(|c| (c.share.to_bits(), c.was, c.now)).hash(&mut h);
+        self.cut
+            .as_ref()
+            .map(|c| ([c.share, c.tops[0], c.tops[1], c.dim].map(f64::to_bits), c.was, c.now))
+            .hash(&mut h);
         self.writes.get().hash(&mut h);
         h.finish()
     }
@@ -672,6 +694,10 @@ impl Pass<'_, '_> {
     /// With this picture (`Kind::has_image`).
     pub fn image(&mut self, image: &Image) {
         self.pass.set_bind_group(2, &image.0, &[]);
+    }
+    /// The same with the sheet of the map's letters.
+    pub fn letters(&mut self) {
+        self.pass.set_bind_group(2, &self.stage.letters.0, &[]);
     }
     /// All of its triangles for each of some of many (`Stage::program_of_many`).
     pub fn many(&mut self, solid: &Solid, many: &Many, which: Range<u32>) {

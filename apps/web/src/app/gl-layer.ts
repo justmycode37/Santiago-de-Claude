@@ -1,4 +1,4 @@
-// What the layers in 3D share that MapLibre still draws (bridges, trees, landmarks, vehicles, the levels of a station): WebGL's own words, the light,
+// What the layers in 3D share that MapLibre still draws (bridges, landmarks, vehicles, the levels of a station): WebGL's own words, the light,
 // and where one stands. It goes with the last of them (docs/map-3d-plan.md).
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';

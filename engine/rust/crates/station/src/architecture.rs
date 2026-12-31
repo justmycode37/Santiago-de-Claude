@@ -1,11 +1,11 @@
 //! The indoor envelope of a station. Everything here is in local metres except the level ids.
 //! View selection and the active route are inputs to a single build, never part of a station cache.
-pub(crate) mod levels;
+pub mod levels;
 mod openings;
 mod surfaces;
 #[cfg(test)]
 mod tests;
-pub(crate) mod viewer;
+pub mod viewer;
 
 use openings::{openings, Crossings};
 use serde::{Deserialize, Serialize};
@@ -22,14 +22,14 @@ const SLAB: f64 = 0.4;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum Question {
+pub enum Question {
     /// The walls of every floor of an open station with their doorways, for a map of its levels.
     Walls(viewer::Handle),
     Polygon(Vec<Line>),
 }
 
 impl Question {
-    pub(super) fn answer(self) -> Value {
+    pub fn answer(self) -> Value {
         match self {
             Self::Walls(station) => serde_json::to_value(station.walls()),
             Self::Polygon(rings) => serde_json::to_value(Face::new(&rings, &[], true)),

@@ -117,10 +117,8 @@ public bool leaves(int mask, float3 at)
     return top < -0.5 && p.z > top + 0.1 && p.z < -0.1 && holds(place.eye.xy + p.xy * (top / p.z), mask);
 }
 /// Every shader of a solid thing's pixels begins with `if (isOut(p)) discard;`.
-public bool isOut(Pixel p)
-{
-    return ASKS && leaves(maskOf(p.position.xy), p.at);
-}
+public bool isOut(Pixel p) { return isOut(p.position, p.at); }
+public bool isOut(float4 position, float3 at) { return ASKS && leaves(maskOf(position.xy), at); }
 
 // ---------- Its colours ----------
 
@@ -147,11 +145,12 @@ public float3 clay(Pixel p)
 }
 
 /// The last of what stands goes over into the ground, and all of it a little beside a place one looks into.
-public float4 hazed(Pixel p, float3 colour)
+public float4 hazed(float3 at, float3 colour)
 {
-    float haze = light.ground.w * smoothstep(0.5, 1.0, length(p.at.xy - place.middle) / place.reach);
+    float haze = light.ground.w * smoothstep(0.5, 1.0, length(at.xy - place.middle) / place.reach);
     return float4(lerp(lerp(colour, light.ground.rgb, haze), light.ground.rgb, light.open.w), 1) * light.roof.w;
 }
+public float4 hazed(Pixel p, float3 colour) { return hazed(p.at, colour); }
 
 /// The picture of the ground at a place, as the land has it there.
 public float4 groundAt(float2 at)
@@ -160,8 +159,9 @@ public float4 groundAt(float2 at)
 }
 
 /// How far away it is, in three colours: what the nearest is of it, 0…1.
-public float4 distance(Pixel p)
+public float4 distance(Pixel p) { return distance(p.far); }
+public float4 distance(float far)
 {
-    uint n = uint(saturate(place.nearest / p.far) * 16777215.0);
+    uint n = uint(saturate(place.nearest / far) * 16777215.0);
     return float4(float3(uint3(n >> 16, n >> 8, n) & 255u) / 255.0, 1);
 }

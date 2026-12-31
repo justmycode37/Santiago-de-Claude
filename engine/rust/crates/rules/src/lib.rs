@@ -23,7 +23,7 @@ pub fn application_schema() -> Value {
     schema
 }
 
-mod architecture;
+use kante_station::architecture;
 mod board;
 mod boarding;
 mod explore;

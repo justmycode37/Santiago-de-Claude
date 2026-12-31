@@ -26,7 +26,8 @@ pub trait Layer: wgpu::WasmNotSend {
     fn stand(&mut self, _world: &mut World<'_>) -> bool {
         false
     }
-    /// Draws that.
+    /// Draws that. It may look unlike the frame before only by what was given to the chip (`Stage`) or by where it stands:
+    /// else the picture of that frame is shown again.
     fn solid(&self, _pass: &mut Pass<'_, '_>) {}
     /// Draws what of it moves: after all that is solid and all that lies on the ground, so that it hides both.
     fn moving(&self, _pass: &mut Pass<'_, '_>) {}
@@ -48,9 +49,12 @@ pub type Layers = Vec<(&'static str, Box<dyn Layer>)>;
 pub fn standard() -> Layers {
     vec![
         ("scenery", Box::<crate::houses::Houses>::default()),
+        ("scenery", Box::<crate::trees::Trees>::default()),
+        ("stations", Box::<crate::stations::Stations>::default()),
         ("transit", Box::<crate::transit::Transit>::default()),
         ("vehicles", Box::<crate::vehicles::Vehicles>::default()),
         ("follow", Box::<crate::vehicles::Vehicles>::default()),
+        ("hill", Box::<crate::hill::Hill>::default()),
     ]
 }
 

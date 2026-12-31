@@ -4,13 +4,13 @@ use crate::build::What;
 use crate::camera::{lon_lat, mercator, TileId};
 use crate::land::Eye;
 use crate::layers::Layer;
+use crate::scenery::{meets, Told};
 use crate::world::{ramp, Kind, Pass, Program, Solid, Stage, When, World};
 use glam::{DVec2, DVec3};
 use kante_house::cells::{self, Cell, Dataset};
 use kante_house::mesh::{self, House, HOUSES};
 use kante_house::tile::{self, File};
 use rustc_hash::{FxHashMap, FxHashSet};
-use serde::Deserialize;
 
 /// Metres from the middle of the map to where they end, at zoom 16; further out it is more, between two bounds.
 const RADIUS: f64 = 1100.;
@@ -31,26 +31,6 @@ const GROWS: f64 = 0.45;
 const GONE: f32 = 1e6;
 /// Metres a wall goes down into the ground, which is not flat under it.
 const SKIRT: f64 = 15.;
-
-/// What the host says of what stands on the land, all of it each time.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct Told {
-    houses: bool,
-    /// How much of them this device can draw in time, up to 1.
-    much: f64,
-    /// Data or the battery have to last.
-    lean: bool,
-    /// The buildings (by swisstopo's identifier) in whose place the host has something of its own.
-    gone: Vec<String>,
-    /// The outlines, longitude and latitude, of what the host shows under the ground: no house stands over it.
-    open: Vec<Vec<[f64; 2]>>,
-}
-impl Default for Told {
-    fn default() -> Self {
-        Self { houses: false, much: 1., lean: false, gone: vec![], open: vec![] }
-    }
-}
 
 struct Part {
     solid: Solid,
@@ -96,7 +76,7 @@ pub struct Houses {
     version: u32,
     gone: FxHashSet<u64>,
     /// In whose place another layer has something.
-    replaced: FxHashSet<u64>,
+    replaced: crate::world::Replaced,
     open: Vec<Vec<DVec2>>,
     /// The tilesets, once the first file has named them, and what each says.
     sets: Option<Vec<(String, Option<Option<Dataset>>)>>,
@@ -189,24 +169,9 @@ impl Block {
     }
 }
 
-/// Whether a point is inside rings: in an odd number of them, so what one leaves out of another is outside.
-fn holds<'a>(rings: impl IntoIterator<Item = &'a [DVec2]>, p: DVec2) -> bool {
-    let crosses =
-        |a: DVec2, b: DVec2| (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x);
-    let count = |r: &[DVec2]| (0..r.len()).filter(|&i| crosses(r[i], r[(i + 1) % r.len()])).count();
-    rings.into_iter().map(count).sum::<usize>() % 2 == 1
-}
-/// Whether a house stands over an opening, or part of it: a corner of either lies in the other, or the house's middle does.
-fn meets(open: &[Vec<DVec2>], feet: &[DVec2; 8]) -> bool {
-    let is_open = |p: DVec2| holds(open.iter().map(Vec::as_slice), p);
-    is_open(feet.iter().sum::<DVec2>() / 8.)
-        || feet.iter().any(|p| is_open(*p))
-        || open.iter().flatten().any(|p| holds([feet.as_slice()], *p))
-}
-
 impl Houses {
     fn wants(&self, world: &World) -> bool {
-        self.told.houses && !world.quiet && world.eye.has_land() && world.rise > 0.
+        self.told.wants(world)
     }
 
     /// The datasets, as soon as their files are here. They do not change while the map is there.
@@ -282,11 +247,11 @@ impl Houses {
 
 impl Layer for Houses {
     fn update(&mut self, json: &str) -> bool {
-        let Ok(told) = serde_json::from_str::<Told>(json) else { return false };
+        let Some(told) = Told::read(json) else { return false };
         if (&told.gone, &told.open) != (&self.told.gone, &self.told.open) {
             self.version += 1;
             self.gone = told.gone.iter().map(|id| tile::key(id)).filter(|k| *k != 0).collect();
-            self.open = told.open.iter().map(|r| r.iter().map(|[lon, lat]| mercator(*lon, *lat)).collect()).collect();
+            self.open = told.rings();
         }
         self.told = told;
         true
@@ -355,7 +320,12 @@ impl Layer for Houses {
             let corners = corners.map(|(x, y)| world.eye.under(b.place + DVec2::new(x, -y) * metre));
             let stands = Some((corners, self.version));
             if b.stands != stands {
-                b.stand(&world.eye, |k| self.gone.contains(&k) || self.replaced.contains(&k), &self.open, world.stage);
+                b.stand(
+                    &world.eye,
+                    |k| self.gone.contains(&k) || self.replaced.contains_key(&k),
+                    &self.open,
+                    world.stage,
+                );
                 b.stands = stands;
             }
             let Some(walls) = b.walls() else { continue };
