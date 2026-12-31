@@ -1,4 +1,4 @@
-// MapLibre-free DOM elements and icons for search (used by shell & app).
+// DOM elements and icons for search, without the map (used by shell & app).
 import type { SearchIcon, SearchKind, SearchResult } from '../search-result.ts';
 export type * from '../search-result.ts';
 import { flow } from '../search-intent.ts';

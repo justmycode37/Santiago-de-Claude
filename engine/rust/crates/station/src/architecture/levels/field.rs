@@ -8,16 +8,16 @@ pub(super) struct Way {
     pub line: Line,
     pub half: f64,
 }
-#[derive(Clone, Copy, Serialize, Deserialize)]
-pub(super) struct Grid {
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Grid {
     /// The middle of the first cell; metres from one to the next.
-    pub low: Point,
+    pub low: [f64; 2],
     pub cell: f64,
     pub width: usize,
     pub height: usize,
 }
 /// Metres on either side of the edge that the picture tells apart, and what a cell at the edge has.
-pub(super) const REACH: f64 = 6.;
+pub const REACH: f64 = 6.;
 const EDGE: u8 = 128;
 /// Farther than any place of a grid.
 const NONE: f64 = 1e12;
@@ -29,6 +29,10 @@ impl Grid {
     }
     fn place(&self, i: usize, j: usize) -> Point {
         [self.low[0] + i as f64 * self.cell, self.low[1] + j as f64 * self.cell]
+    }
+    /// Where the first cell begins.
+    pub fn corner(&self) -> [f64; 2] {
+        self.low.map(|v| v - self.cell / 2.)
     }
     fn len(&self) -> usize {
         self.width * self.height
@@ -58,7 +62,7 @@ pub(super) struct Ring {
     pub inwards: Line,
 }
 
-pub(super) struct Field {
+pub struct Field {
     pub grid: Grid,
     /// One a cell, 128 at the edge: `REACH` metres to either side.
     pub bytes: Vec<u8>,
@@ -81,7 +85,7 @@ impl Field {
         (f64::from(self.bytes[k]) - 128.) / 127. * REACH
     }
     fn corner(&self) -> Point {
-        self.grid.low.map(|v| v - self.grid.cell / 2.)
+        self.grid.corner()
     }
     /// Between the cells as a graphics chip reads it.
     pub fn at(&self, p: Point) -> f64 {
@@ -113,7 +117,7 @@ impl Field {
     }
 
     /// The edge as pieces of some metre.
-    pub fn edge(&self) -> Vec<Edge> {
+    pub(super) fn edge(&self) -> Vec<Edge> {
         let Grid { width, height, cell, .. } = self.grid;
         let inwards = |[x, y]: Point| {
             let v = [self.at([x + cell, y]) - self.at([x - cell, y]), self.at([x, y + cell]) - self.at([x, y - cell])];
@@ -159,7 +163,7 @@ impl Field {
 
     /// The same as whole lines, each closed, a point every metre or so, with the way inwards at each: evened over
     /// its neighbours, so that a wall along it is one, not many.
-    pub fn rings(&self) -> Vec<Ring> {
+    pub(super) fn rings(&self) -> Vec<Ring> {
         let all = self.edge();
         // (two pieces meet to a hair's breadth)
         let key = |p: Point| p.map(|v| (v * 1000.).round() as i64);

@@ -1,18 +1,15 @@
-// Map view switching (map/satellite), transit global state, overlays, menu controls, and canvas sprites.
-import { engine, map, onFailed } from './map.ts';
-import { SATELLITE_STYLE_URL, STYLES, STYLE_URL, renderSatellite } from '../map-style.ts';
-import { fetchStyleWithTiles } from '../tilejson.ts';
-import { currentTheme, onThemeChange, pageBg, root, setTheme, themeChoice, themeMeta, type Theme } from '../theme.ts';
+// Map view switching (map/satellite), overlays and menu controls.
+import { map, mapBox } from './map.ts';
+import { revealPhotos } from '../map-style.ts';
+import { currentTheme, onThemeChange, pageBg, root, setTheme, themeChoice, themeMeta } from '../theme.ts';
 import { defineKey, flagKey } from '../store.ts';
 import { showBarView, startMapBar } from './map-bar.ts';
 import { showLoadFailed, showToast } from '../toast.ts';
 import { startPlatforms, startPlatformsIfKept } from './platforms.ts';
-import { transitView } from './journey-map.ts';
 import { journey } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS, type MapOverlay } from '../extensions/slots.ts';
-import { MAP_LAYERS, type MapColorName, type MapGroupKey } from '../map-layers.ts';
-import { fewerTiles, terrainStyle } from './terrain.ts';
+import { MAP_LAYERS, type MapGroupKey } from '../map-layers.ts';
 import { vehUpdate } from './live-vehicles.ts';
 import { renderFoot } from './sheet-content.ts';
 import { startJourney } from './pill.ts';
@@ -20,13 +17,11 @@ import { planChanged } from './journey-actions.ts';
 import { LAYERS } from '../layers.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { load, orWithout } from '../lazy.ts';
-import { rimColor } from '../line-colors.ts';
 import { mk } from '../dom.ts';
 import { followPicture, keepPicture } from './map-picture.ts';
 
 export type MapView = 'map' | 'satellite';
-export const OVERLAY_MIN_ZOOM = 12.5,
-  INK = '#14161A';
+export const OVERLAY_MIN_ZOOM = 12.5;
 const byId = (id: string) => document.getElementById(id)!;
 export const [menu, menuBtn, eventsBtn, viewsBtn] = ['menu', 'menuBtn', 'eventsBtn', 'viewsBtn'].map(byId);
 export const viewOptions = document.querySelectorAll<HTMLButtonElement>('#viewPick button');
@@ -70,140 +65,69 @@ const S = {
   viewRequest: 0,
   preview: null as MapView | null,
   previewTimer: 0,
-  satStyle: null as maplibregl.StyleSpecification | null,
-  satLoad: null as Promise<maplibregl.StyleSpecification> | null,
-  normLoad: null as Promise<void> | null,
-  satRender: null as { controller: AbortController; ready: Promise<void> } | null,
-  shown: null as { base: maplibregl.StyleSpecification; theme: Theme } | null,
+  reveals: null as { controller: AbortController; ready: Promise<void> } | null,
   overlaysOn: false,
-  late: false,
   syncTopics: () => {},
 };
 let drawn!: () => void;
 export const firstView = new Promise<void>((resolve) => {
   drawn = resolve;
 });
-const satClass = (on: boolean) => map.getContainer().classList.toggle('satellite-loading', on);
-const sameStyle = (a: typeof S.shown, b: typeof S.shown) => !!a && !!b && a.base === b.base && a.theme === b.theme;
+const satClass = (on: boolean) => mapBox.classList.toggle('satellite-loading', on);
 const look13 = lookIs13();
-/** The new look's part of the map; null with the old one, and `plain` where it could not be had: rather swisstopo's own map than none. */
-let own13: typeof import('./map13.ts') | null = null,
-  plain = false;
+/** The new look's part of the map; without it, where it could not be had, the map lies flat: rather that than none. */
 const loadLook = (): Promise<unknown> =>
-  !look13 || own13 || plain
+  !look13
     ? Promise.resolve()
     : orWithout(
         load(import.meta.url, () => import('./map13.ts')),
         (e) => showLoadFailed(e, 'to see it', 'The map could not be loaded.'),
-      ).then((m) => (m ? ((own13 = m), m.start()) : (plain = true)));
-const clearOnFail = (k: 'normLoad' | 'satLoad') => (e: unknown) => ((S[k] = null), Promise.reject(e));
-function loadNormal(): Promise<void> {
-  if (STYLES.light) return Promise.resolve();
-  const early = window.EARLY_STYLE,
-    fresh = () => fetchStyleWithTiles(STYLE_URL);
-  window.EARLY_STYLE = undefined;
-  return (S.normLoad ||= Promise.all([early ? early.catch(fresh) : fresh(), loadLook()])
-    .then(([s]) => void ([STYLES.light, STYLES.dark] = [s, { ...s, name: 'dark' }]))
-    .catch(clearOnFail('normLoad')));
-}
-const loadSatellite = (): Promise<maplibregl.StyleSpecification> =>
-  (S.satLoad ||= Promise.all([fetchStyleWithTiles(SATELLITE_STYLE_URL), loadLook()])
-    .then(([st]) => (S.satStyle = st))
-    .catch(clearOnFail('satLoad')));
+      ).then((m) => m?.start());
 const showView = () => (
   (root.dataset.mapView = mapView),
   showBarView(mapView === 'satellite'),
   viewsBtn.classList.toggle('active', mapView === 'satellite'),
   viewOptions.forEach((b) => attr(b, 'aria-pressed', String(b.dataset.view === mapView)))
 );
-const wanted = (): typeof S.shown =>
-  ((theme: Theme) =>
-    ((base) => (base ? { base, theme } : null))(
-      S.displayView === 'satellite' && S.satStyle ? S.satStyle : STYLES[theme],
-    ))(currentTheme());
-function styleNow(): maplibregl.StyleSpecification | null {
-  const want = wanted();
-  if (!want) return null;
-  const style = structuredClone(want.base);
-  style.state = { ...style.state, transit: { default: transitView } };
-  return (terrainStyle(style), style);
-}
-const applyMapTheme = (diff: boolean) =>
-  ((want, style) => {
-    if (!style) return;
-    engine.setStyle(want?.base === S.satStyle ? 'satellite' : want!.theme);
-    map.setStyle(style, { diff: diff && !!S.shown });
-    S.shown = want;
-    if (S.late) (S.late = false), map.once('idle', restoreOverlays);
-  })(wanted(), styleNow());
-function addMissing(): boolean {
-  const style = sameStyle(wanted(), S.shown) ? styleNow() : null;
-  if (!style) return false;
-  let sources = false,
-    above: string | undefined;
-  Object.entries(style.sources).forEach(
-    ([id, src]) => !map.getSource(id) && (map.addSource(id, src), (sources = true)),
-  );
-  if (sources) fewerTiles();
-  [...style.layers]
-    .reverse()
-    .forEach((l) => (!map.getLayer(l.id) && map.addLayer(l, above), map.getLayer(l.id) && (above = l.id)));
-  return true;
-}
-export function restyle(added = false): void {
-  if (added)
-    try {
-      if (addMissing()) return;
-    } catch (e) {
-      console.warn(e);
-    }
-  applyMapTheme(true);
-}
-const drawIfChanged = (view: MapView) => (
-  (S.displayView = view), ((w) => w && !sameStyle(w, S.shown) && restyle())(wanted())
-);
-const cancelSatellite = () => (S.satRender?.controller.abort(), (S.satRender = null), satClass(false));
+const draw = (view = S.displayView) => map.setStyle((S.displayView = view) === 'satellite' ? view : currentTheme());
+const cancelReveal = () => (S.reveals?.controller.abort(), (S.reveals = null), satClass(false));
 function revealSatellite() {
-  if (S.satRender) return S.satRender.ready;
-  if (S.displayView === 'satellite' && S.satStyle && S.shown?.base === S.satStyle) return Promise.resolve();
+  if (S.reveals) return S.reveals.ready;
+  if (S.displayView === 'satellite') return Promise.resolve();
   const controller = new AbortController();
   satClass(true);
-  const ready = renderSatellite(map, loadSatellite, () => drawIfChanged('satellite'), controller.signal, engine)
-    .catch((e: unknown) => (!controller.signal.aborted && drawIfChanged('map'), Promise.reject(e)))
-    .finally(() => S.satRender?.controller === controller && ((S.satRender = null), satClass(false)));
-  return (S.satRender = { controller, ready }).ready;
+  map.once('whole', () => S.reveals?.controller === controller && satClass(false));
+  const ready = revealPhotos(map, () => draw('satellite'), controller.signal)
+    .catch((e: unknown) => (draw('map'), Promise.reject(e)))
+    .finally(() => S.reveals?.controller === controller && ((S.reveals = null), satClass(false)));
+  return (S.reveals = { controller, ready }).ready;
 }
 export function previewMapView(view: MapView | null) {
   const next = view === mapView ? null : view;
   if (next === S.preview) return;
   clearTimeout(S.previewTimer);
-  if (S.preview === 'satellite') cancelSatellite();
-  if (!(S.preview = next)) return void (!S.satRender && drawIfChanged(mapView));
+  if (S.preview === 'satellite') cancelReveal();
+  if (!(S.preview = next)) return void (!S.reveals && draw(mapView));
   if (next === 'satellite')
     satClass(true), (S.previewTimer = window.setTimeout(() => void revealSatellite().catch(() => {}), 1500));
-  else
-    S.previewTimer = window.setTimeout(
-      () =>
-        void loadNormal()
-          .then(() => S.preview === 'map' && !S.satRender && drawIfChanged('map'))
-          .catch(() => {}),
-      65,
-    );
+  else S.previewTimer = window.setTimeout(() => S.preview === 'map' && !S.reveals && draw('map'), 65);
 }
-export function setMapView(view: MapView): Promise<void> {
+export async function setMapView(view: MapView): Promise<void> {
   const request = ++S.viewRequest,
     before = mapView,
     staged = view === 'satellite' && document.body.classList.contains('map-bar');
   clearTimeout(S.previewTimer);
   [S.preview, mapView] = [null, view];
   showView();
-  if (!staged) cancelSatellite();
-  return (staged ? revealSatellite() : view === 'satellite' ? loadSatellite() : loadNormal()).then(
-    () => void (request === S.viewRequest && (VIEW_KEY.set(view), drawIfChanged(view))),
-    (e: unknown) => (
-      request === S.viewRequest && ((mapView = before), showView(), drawIfChanged(before)), Promise.reject(e)
-    ),
-  );
+  if (!staged) cancelReveal();
+  else
+    try {
+      await revealSatellite();
+    } catch (e) {
+      if (request === S.viewRequest) (mapView = before), showView(), draw(before);
+      throw e;
+    }
+  if (request === S.viewRequest) VIEW_KEY.set(view), draw(view);
 }
 export const overlayGroups = (): MapGroupKey[] =>
   !S.overlaysOn || journey.dest
@@ -235,7 +159,7 @@ function toggleOverlays(on: boolean) {
     ? `${name} come back when you end the journey.`
     : !overlayGroups().length
       ? 'Nothing is switched on under “Events and places” in Settings.'
-      : map.getZoom() < OVERLAY_MIN_ZOOM
+      : map.zoom < OVERLAY_MIN_ZOOM
         ? `Zoom into a town or neighbourhood to see ${name.toLowerCase()}.`
         : '';
   if (msg) showToast(msg);
@@ -278,184 +202,29 @@ function startTopics() {
   );
   SETTINGS.onChange(S.syncTopics);
 }
-type Ctx = CanvasRenderingContext2D;
-type Sprite = { img: HTMLCanvasElement; ratio: number };
-type Shadow = readonly [number, number, string?];
-type GlyphOp = string | [string, number] | [number, number, number, number, number] | [number, number, number];
-const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-  SH: Shadow = [3, 1];
-let probeCtx: Ctx | null = null;
-const textW = (t: string, font: string) =>
-  Object.assign((probeCtx ??= document.createElement('canvas').getContext('2d')!), { font }).measureText(t).width;
-function makeSprite(
-  w: number,
-  h: number,
-  draw: (c: Ctx) => void,
-  ratio = Math.min(3, Math.max(2, Math.ceil(window.devicePixelRatio || 1))),
-): Sprite {
-  const img = Object.assign(document.createElement('canvas'), {
-    width: Math.ceil(w * ratio),
-    height: Math.ceil(h * ratio),
-  });
-  const c = img.getContext('2d', { willReadFrequently: true })!;
-  return (c.scale(ratio, ratio), draw(c), { img, ratio });
-}
-function shape(c: Ctx, col: string, lw: number, fn: () => void, sh?: Shadow) {
-  if (sh) Object.assign(c, { shadowColor: sh[2] ?? 'rgba(8,10,14,.35)', shadowBlur: sh[0], shadowOffsetY: sh[1] });
-  c.beginPath();
-  fn();
-  lw ? Object.assign(c, { strokeStyle: col, lineWidth: lw }).stroke() : Object.assign(c, { fillStyle: col }).fill();
-  if (sh) c.shadowColor = 'transparent';
-}
-const disc = (c: Ctx, x: number, y: number, r: number, col: string, lw = 0, sh?: Shadow) =>
-  shape(c, col, lw, () => c.arc(x, y, r, 0, Math.PI * 2), sh);
-const pill = (c: Ctx, x: number, y: number, w: number, h: number, r: number, col: string, lw = 0, sh?: Shadow) =>
-  shape(c, col, lw, () => c.roundRect(x, y, w, h, r), sh);
-const stroke = (c: Ctx, p: string, s: string, w: number) =>
-  Object.assign(c, { strokeStyle: s, lineWidth: w, lineCap: 'round', lineJoin: 'round' }).stroke(new Path2D(p));
-const drawText = (c: Ctx, t: string, x: number, y: number, font: string, fillStyle: string) =>
-  Object.assign(c, { fillStyle, font, textBaseline: 'middle' }).fillText(t, x, y);
-const VEHICLE_GLYPH: Record<string, GlyphOp[]> = {
-  rail: [
-    'M8 2.5h8a4 4 0 0 1 4 4V15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6.5a4 4 0 0 1 4-4zM4 10h16M8 17l-2 3M16 17l2 3',
-    ['M3 21h18', 2.4],
-    ['M8.6 13.6h.01M15.4 13.6h.01', 2.6],
-  ],
-  tram: [
-    [6, 5.5, 12, 11.5, 3],
-    'M6 11.5h12M9.5 20.5l1-3.5M14.5 20.5l-1-3.5M12 5.5V3M9 3h6',
-    ['M9.5 14.2h.01M14.5 14.2h.01', 2.6],
-  ],
-  bus: [
-    [5, 3.5, 14, 13.5, 2.5],
-    'M5 10.5h14M3 6v3.5M21 6v3.5',
-    [8.2, 19, 1.9],
-    [15.8, 19, 1.9],
-    ['M8.6 13.8h.01M15.4 13.8h.01', 2.6],
-  ],
-  boat: [
-    'M3 18.5c1.5 1.4 3 1.4 4.5 0s3-1.4 4.5 0 3 1.4 4.5 0 3-1.4 4.5 0M5.2 15l-1-4h15.6l-1 4M8 11V6.5h8V11M12 6.5V4',
-  ],
-  cable: ['M3 5.5l18-2.5M12 4.3V8M7 13h10', [7, 8, 10, 10.5, 2.5]],
-  funicular: ['M3 20.5L21 9.5M6.5 16.6V11l9-5.5v5.6M6.5 13.4l9-5.5'],
-};
-const GLYPH_MAP: Record<string, string> = {
-  rail: 'rail',
-  rack: 'rail',
-  tram: 'tram',
-  metro: 'tram',
-  boat: 'boat',
-  cableway: 'cable',
-  lift: 'cable',
-  funicular: 'funicular',
-};
-export const vehicleGlyph = (mode: string) => GLYPH_MAP[mode] || 'bus';
-const DRAW: Record<string, (p: string[], dark: boolean) => Sprite | null> = {
-  vh: ([, glyph, bgH, fgH, label = '', ex], dark) => {
-    const bg = '#' + bgH,
-      fg = '#' + fgH,
-      extra = ex === 'x',
-      h = 26,
-      g = 18,
-      m = 4,
-      font = `800 14px ${FONT}`;
-    const w = label ? Math.max(h, 18 + g + textW(label, font)) : h,
-      rim = rimColor(bg, fg, extra, dark),
-      e = extra ? 2.2 : 1.5;
-    return makeSprite(w + m * 2, h + m * 2, (c) => {
-      pill(c, m - e, m - e, w + e * 2, h + e * 2, h / 2 + e, rim, 0, SH);
-      pill(c, m, m, w, h, h / 2, bg);
-      if (label) drawText(c, label, m + 9 + g, m + h / 2 + 0.5, font, fg);
-      c.transform(g / 24, 0, 0, g / 24, m + (label ? 5 : (w - g) / 2), m + (h - g) / 2);
-      for (const op of VEHICLE_GLYPH[glyph] || VEHICLE_GLYPH.bus)
-        typeof op === 'string'
-          ? stroke(c, op, fg, 2.2)
-          : typeof op[0] === 'string'
-            ? stroke(c, op[0], fg, op[1])
-            : op.length === 5
-              ? pill(c, ...op, fg, 2.2)
-              : op.length === 3 && disc(c, ...op, fg);
-    });
-  },
-  pl: ([, g, colName], dark) => {
-    const path = MAP_LAYERS.GLYPHS[g],
-      col = MAP_LAYERS.COLORS[colName as MapColorName];
-    return !path || !col
-      ? null
-      : makeSprite(32, 32, (c) => {
-          for (const [r, fill, sh] of [
-            [13, '#FFFFFF', SH],
-            [11.25, dark && colName === 'navy' ? '#4A6AA3' : col.fill],
-          ] as const)
-            disc(c, 16, 16, r, fill, 0, sh);
-          c.transform(15 / 24, 0, 0, 15 / 24, 8.5, 8.5);
-          stroke(c, path, col.ink, 2.5);
-        });
-  },
-};
-const drawCanvasSprite = (id: string, p = id.split('|'), dark = p[p.length - 1] === 'dark') =>
-  own13?.sign13(p, dark) ?? DRAW[p[0]]?.(p, dark) ?? null;
-const canvases = new Map<string, Sprite | null>();
-export function spriteImage(id: string): Sprite | null {
-  if (canvases.has(id)) return canvases.get(id)!;
-  const out = drawCanvasSprite(id);
-  if (canvases.size > 500) canvases.clear();
-  return canvases.set(id, out).get(id)!;
-}
-/** No map yet: asks for its style until one is drawn. A view picked meanwhile is left alone (it draws the map itself if it fails). */
-function retryNormal(wait = 2000) {
-  const again = () => {
-    clearTimeout(timer);
-    removeEventListener('online', again);
-    if (!S.shown)
-      loadNormal().then(
-        () => mapView === 'map' && !S.preview && drawIfChanged('map'),
-        () => retryNormal(Math.min(wait * 2, 60000)),
-      );
-  };
-  const timer = setTimeout(again, wait);
-  addEventListener('online', again);
-}
 const GROUND_MS = 3000;
-/** Once the engine has drawn the ground (the overlay rests before that), or cannot get its tiles in time. */
-function groundIn(then: () => void) {
-  let timer = 0;
-  const look = () => engine.covered && end(),
-    end = () => (clearTimeout(timer), map.off('render', look), then());
-  if (engine.covered) return then();
-  timer = window.setTimeout(end, GROUND_MS);
-  map.on('render', look); // (the overlay draws once more when the ground is there: map-engine/production.ts)
-}
 export function startMapView() {
-  followPicture(() => !!S.shown);
-  onFailed(() => showToast('Map could not be loaded'));
-  onThemeChange(() => applyMapTheme(true));
+  followPicture();
+  map.hear('failed', () => showToast('Map could not be loaded'));
+  onThemeChange(() => draw());
   showView();
-  const normal = loadNormal();
-  normal.catch(() => {});
-  const done = (ok: boolean) => (
-    ok ? restoreOverlays() : showToast('Map could not be loaded'), startPlatforms(), drawn()
-  );
-  const first =
-    mapView !== 'satellite'
-      ? normal
-      : loadSatellite().then(
-          () => {},
-          () => (
-            mapView === 'satellite' &&
-              ((mapView = S.displayView = 'map'), showView(), showToast('The satellite view could not be loaded.')),
-            loadNormal()
-          ),
-        );
-  const show = () => (
-    S.shown ? map.triggerRepaint() : applyMapTheme(false),
-    startPlatformsIfKept(),
-    map.once('idle', () =>
-      groundIn(() => (void keepPicture(currentTheme(), S.displayView).catch(() => {}), done(true))),
-    )
-  );
-  first.then(show, () => (S.shown ? show() : ((S.late = true), done(false), retryNormal())));
+  draw();
   attr(themeMeta, 'content', pageBg());
+  void loadLook().then(() => {
+    startPlatformsIfKept();
+    let isOver = false;
+    const end = () => {
+      if (isOver) return;
+      isOver = true;
+      if (!map.failed) void keepPicture(currentTheme(), S.displayView).catch(() => {});
+      restoreOverlays();
+      startPlatforms();
+      drawn();
+    };
+    // (the first picture is there, but some tile takes its time)
+    map.once('drawn', () => void setTimeout(end, GROUND_MS));
+    map.whenWhole(end);
+  });
   (window.matchMedia as typeof matchMedia | undefined)?.('(prefers-color-scheme: dark)').addEventListener(
     'change',
     (e) => !themeChoice() && setTheme(e.matches ? 'dark' : 'light', false),
@@ -543,15 +312,4 @@ export function start() {
     syncButton();
     refreshOverlays();
   });
-  map.setMissingStyleImageResolver(
-    (id) =>
-      void (
-        !map.hasImage(id) &&
-        ((img) => img && map.addImage(id, img.data, { pixelRatio: img.ratio }))(
-          ((s) => s && { data: s.img.getContext('2d')!.getImageData(0, 0, s.img.width, s.img.height), ratio: s.ratio })(
-            drawCanvasSprite(id),
-          ),
-        )
-      ),
-  );
 }

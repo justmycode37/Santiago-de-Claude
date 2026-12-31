@@ -92,7 +92,7 @@ function makeChip(ic: SearchIcon, label: string, run: () => void) {
 let boardAsk = 0;
 const openBoardHere = () =>
   void ((here) =>
-    openNearestBoard(here || (map.getCenter().toArray() as [number, number])).then(
+    openNearestBoard(here || map.center).then(
       (found) => !found && showToast(here ? 'No stop within 1 km of you.' : 'No stop within 1 km of the map’s centre.'),
     ))(hereLately());
 export function renderCategories() {
@@ -178,10 +178,8 @@ export function exitCategory() {
 }
 export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   const id = ++categoryReq,
-    view = map.getBounds(),
-    bbox: PlaceBbox | undefined = areaOnly
-      ? [view.getWest(), view.getSouth(), view.getEast(), view.getNorth()]
-      : undefined;
+    view = map.bounds,
+    bbox: PlaceBbox | undefined = areaOnly ? view : undefined;
   const finding = (findingToast = showToast(`Finding the best ${c.label.toLowerCase()} here…`, 8000)),
     placesReq = loadPlaces(bbox);
   const [online, mod] = await Promise.all([searchPlacesOnline(c.query!, bbox).catch(() => null), loadPlaceSheet()]);
@@ -203,7 +201,7 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
     const order = rulesNow()!<{ hits: number[] }>('ranking', {
       best: c.key,
       here: from,
-      view: [view.getWest(), view.getSouth(), view.getEast(), view.getNorth()],
+      view,
       hits,
     });
     return order.hits

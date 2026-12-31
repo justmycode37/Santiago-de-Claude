@@ -1,4 +1,5 @@
 // Automatic walking-pace measurement from GPS fixes, speed-change notice, and dev path simulator.
+import type { MapEngine } from './map-engine/map-engine.ts';
 import { SETTINGS } from './settings.ts';
 import { type Fix, sensorFix } from './gps-filter.ts';
 import { defineKey, jsonKey } from './store.ts';
@@ -10,7 +11,7 @@ interface SimulatedPosition {
   simulated: true;
 }
 interface WalkPaceHooks {
-  map: maplibregl.Map;
+  map: MapEngine;
   position(pos: SimulatedPosition): void;
   restore(): void;
   onFix(fn: (f: Fix) => void): unknown;
@@ -271,7 +272,7 @@ const sim = {
 const pathMetres = () => sim.pts.reduce((n, p, i) => (i ? n + distM(sim.pts[i - 1], p) : 0), 0);
 function drawPath() {
   if (!sim.svg) return;
-  const px = sim.pts.map((p) => sim.hooks!.map.project(p)),
+  const px = sim.pts.map((p) => sim.hooks!.map.spot(p)),
     m = pathMetres();
   sim.line!.setAttribute('points', px.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
   sim.dots!.innerHTML = px
@@ -355,13 +356,13 @@ export const WALK_PACE = {
     sim.svg.setAttribute('class', 'sim-svg');
     sim.svg.setAttribute('aria-hidden', 'true');
     [sim.line, sim.dots] = [sim.svg.appendChild(el('polyline')), sim.svg.appendChild(el('g'))];
-    h.map.getCanvasContainer().appendChild(sim.svg);
+    h.map.face.appendChild(sim.svg);
     const follow = () => {
       if (sim.pts.length) drawPath();
     };
-    for (const ev of ['move', 'resize'] as const) h.map.on(ev, follow);
-    h.map.on('click', (e) => {
-      if (sim.open) sim.pts.push([e.lngLat.lng, e.lngLat.lat]), (sim.lastResult = ''), drawPath();
+    for (const ev of ['moves', 'resized'] as const) h.map.hear(ev, follow);
+    h.map.hear('tap', ({ place }) => {
+      if (sim.open) sim.pts.push(place), (sim.lastResult = ''), drawPath();
     });
   },
   drawing: (): boolean => sim.open,

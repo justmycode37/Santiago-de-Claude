@@ -16,6 +16,7 @@ import {
 import { blurSearch, choose, closeSearch, openPlaceResult, openPlaceSheet } from './trip-ends.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { map } from './map.ts';
+import { inBox } from '../geo.ts';
 import { speakPins, transit, transitTaps } from './transit.ts';
 import { MODE_NAME, h, kBadge } from './sheet.ts';
 import { fmtDist } from '../util.ts';
@@ -61,8 +62,7 @@ export const areaChip = document.getElementById('areaChip')!,
 export let pins: FieldSearch | null = null;
 const pinsLayer = LAYERS.kind('pins', { close: () => clearPlacePins() });
 const asked = () => searchState.field === 'to' && !journey.dest;
-const origin = (): LngLat =>
-  gpsOn() && userLngLat && map.getBounds().contains(userLngLat) ? userLngLat : map.getCenter().toArray();
+const origin = (): LngLat => (gpsOn() && userLngLat && map.sees(userLngLat) ? userLngLat : map.center);
 const attr = <T extends Element>(el: T, k: string, v: string) => (el.setAttribute(k, v), el);
 const lineName = (
   line: Line | undefined,
@@ -243,9 +243,8 @@ async function searchArea() {
   if (!pins) return;
   const { text, field } = pins,
     id = ++searchState.reqId,
-    view = map.getBounds();
+    bbox = map.bounds;
   areaChip.hidden = true;
-  const bbox: PlaceBbox = [view.getWest(), view.getSouth(), view.getEast(), view.getNorth()];
   const [online, , kante] = await Promise.all([
     searchPlacesOnline(text, bbox).catch(() => null),
     loadPlaces(bbox),
@@ -254,7 +253,7 @@ async function searchArea() {
   const current = () => response(id, searchState.reqId, field + text, pins && pins.field + pins.text)?.accept;
   if (!current()) return;
   const res = combineResults(text, online, searchPlaces(text, true), kante).filter(
-    (r) => isPlaceResult(r) && view.contains(r.lngLat),
+    (r) => isPlaceResult(r) && inBox(r.lngLat, bbox),
   );
   if (!res.length) return void showToast(['Nothing found in this part of the map for', { asIs: `“${text}”` }]);
   Object.assign(searchState, { results: res, partial: false, last: { field, text } });

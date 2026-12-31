@@ -137,12 +137,11 @@ function away({ scene, fields }: Standing, p: LngLat): number {
 }
 /** Which station the map is at now. */
 function look() {
-  const c = map.getCenter(),
-    at: LngLat = [c.lng, c.lat],
+  const at = map.center,
     key = nearest(at),
     own = key && key !== standing?.scene.key ? kept.get(key) : undefined,
     now = near({
-      zoom: map.getZoom(),
+      zoom: map.zoom,
       standing: standing ? away(standing, at) : undefined,
       other: own && away(own, at),
     });
@@ -209,8 +208,8 @@ export async function goTo(key: string) {
   missed.delete(key);
   // (a small one fills the picture as well as a large one)
   const zoom = Math.max(16.3, Math.min(17.6, 17.6 - Math.log2(Math.max(1, p[4] / 110))));
-  map.flyTo({ center: [p[2], p[3]], zoom, speed: 2.4, maxDuration: 3500 });
-  map.getCanvas().focus({ preventScroll: true });
+  map.fly({ center: [p[2], p[3]], zoom });
+  map.face.focus({ preventScroll: true });
   seek(key);
   if (pit.isBroken()) failed(key);
   else if (standing?.scene.key === key) sought = null;
@@ -298,10 +297,10 @@ export function start() {
     look();
   });
   // (somebody who goes on elsewhere does not wait for it any more)
-  map.on('movestart', (e) => {
-    if (sought && (e as { originalEvent?: Event }).originalEvent) seek(null);
+  map.hear('starts', ({ hand }) => {
+    if (sought && hand) seek(null);
   });
-  map.on('move', look);
-  map.on('idle', look);
+  map.hear('moves', look);
+  map.hear('whole', look);
   look();
 }

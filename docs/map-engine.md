@@ -168,6 +168,21 @@ A layer asks for what ships with an app as `app:<path>`, e.g. `app:stations/stop
 
 They come from `app:stations/stations.bin` and `app:stations/stops.bin`, first the table of each and then a few kB for each station that is near. A stop has no heights of its own and is laid on the land, again when finer land is there. Each piece of a station has three levels of detail, and all of them together keep to 120,000 triangles. `World::replace` takes away the houses a station has itself. Over pictures from the air what lies flat has the picture on it. `hit("stations.state", …)` counts, for measuring.
 
+### Levels of a station
+
+[`levels.rs`](../engine/rust/crates/map/src/levels.rs) opens one level of a station: the land is cut round it, and down there are its floors, tracks, stairs, lifts and signs. On the flat map the same is seen from above, with 2% of its height. What it looks like is told in [world-levels.md](../apps/ios/docs/world-levels.md). [`crates/station`](../engine/rust/crates/station/src/architecture/levels/mod.rs) makes a level from its model, on the threads for jobs, and decides which one is open and which vehicles are seen there.
+
+| Channel | |
+| --- | --- |
+| `levels` | `{on}`: whether stations have levels here |
+| `levels.choice` | `{choice}`: `{station, level}` as somebody picks it, `level: null` for the closed land; `null` leaves it to the journey. A choice waits until its station is there |
+| `levels.play` | `{play}`: where on the journey one is: `step`, whether it is `followed`, the `walk` as `[{line, levels?, of?}]` with the `metres` along it, and the `ride` it leads to (`mode`, `platform`, `at`); `null` without a journey |
+| `levels.indoor` | `{indoor}`: `{level, matched}` as the phone's sensors know it |
+
+`hit("levels.state", …)` is what a picker shows: the `station` with its `floors`, uppermost first, the open `level`, the one the traveller is on (`here`), whether it was picked `byHand`, and the stations that could not be loaded (`none`) or are `coming`. A floor's `name` has a `kind`: `platform`, `platforms` and `level` go with a word in the app's language, `place` is a name. `hit("levels.places", …)` is the list of all such stations, `hit("levels", x, y)` the platform whose sign is there.
+
+The files are `app:stations3d/places.json`, and of a station near the middle, from zoom 16, `<key>.js`, `<key>.solid.js` and `layouts/<number>.json`. Land, photos, houses, trees and stations stay out of the open box (`light.open`, `isOut` and `isOver` in `world.slang`; `World::open`); the map's names and stops do too. The layer of the vehicles asks it where each coach is (`Vehicles::look`).
+
 ### Two surfaces
 
 Where the host draws 3D things on the ground, names and marks must not go under them. There the engine gets a second, clear surface over the host's (`start(…, upper, …)`, `kante_map_show_above`). From the lowest to the highest:

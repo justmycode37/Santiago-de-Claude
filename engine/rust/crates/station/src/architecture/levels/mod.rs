@@ -6,18 +6,21 @@
 use super::*;
 use serde_json::json;
 use std::collections::HashMap;
-mod field;
-mod guide;
+pub mod field;
+pub mod guide;
 mod mesh;
 mod outline;
-mod place;
+pub mod place;
 mod plan;
 pub mod rim;
 pub mod sight;
-mod signs;
+pub mod signs;
 #[cfg(test)]
 mod tests;
+use field::Grid;
+use place::Standing;
 use plan::Plan;
+use signs::{Name, Sign};
 use viewer::packet;
 
 /// From the model's metres (111 320 and 110 540 to a degree: stations3d/SCHEMA.md) to the map's round its origin.
@@ -61,8 +64,7 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
     Ok(packet(result, &[]))
 }
 
-/// A station whose levels can be looked at, ready to be drawn. Everything is in the map's metres round the model's
-/// origin, and over the station's level 0.
+/// SC1/131: the levels of a station, for a host that draws them itself.
 #[derive(Deserialize)]
 struct Scene {
     station: u64,
@@ -82,50 +84,136 @@ fn cell() -> f64 {
     1.
 }
 /// Metres one square is long in which the map writes no names: it gives way to what is above.
-const COVER: f64 = 24.;
+pub const COVER: f64 = 24.;
 
 impl Scene {
-    /// None (as `null`): it has no levels to choose from.
     fn build(self) -> Result<Vec<u8>, String> {
-        let plan = Plan::open(self.station)?;
         let Scale(scale) = self.scale;
-        if !(self.cell > 0.1 && scale.iter().all(|s| *s > 0.)) {
+        let (plan, how) =
+            (Plan::open(self.station)?, How { scale, cell: self.cell, flat: self.flat, surveyed: self.surveyed });
+        Ok(match Levels::of(&plan, &how)? {
+            Some(levels) => levels.packet()?,
+            None => packet(Value::Null, &[]),
+        })
+    }
+}
+
+/// How a map wants them: metres of its own for one of the model's, to the east and to the north, metres between two points
+/// of the fields, and what of `Levels` it needs besides.
+pub struct How {
+    pub scale: Point,
+    pub cell: f64,
+    pub flat: bool,
+    pub surveyed: bool,
+}
+/// A station whose levels can be looked at, ready to be drawn. Everything is in the map's metres round the model's
+/// origin, and over the station's level 0.
+#[derive(Serialize, Deserialize)]
+pub struct Levels {
+    pub key: String,
+    pub name: String,
+    /// Longitude and latitude.
+    pub origin: Point,
+    /// How high its street is known to be, metres above the sea.
+    pub street: Option<f64>,
+    /// The lowest first.
+    pub floors: Vec<Storey>,
+    pub grid: Grid,
+    pub signs: Vec<Sign>,
+    /// The numbers (UIC) of the stops whose platforms these are.
+    pub stops: Vec<String>,
+    pub sight: sight::Told,
+    /// What tells its floors from the numbers of its signs. `None`: they are the same.
+    pub numbers: Option<kante_ways::Signs>,
+    pub standing: Standing,
+    /// The corners of `mesh`, and the triangles between them.
+    pub vertices: Vec<u8>,
+    pub indices: Vec<u32>,
+    /// Where the station stands on the land: places of its tracks and doors there, metres over level 0.
+    pub tracks: Vec<V3>,
+    pub doors: Vec<V3>,
+    /// A byte a cell of the grid each. They count from 1: 0 is none.
+    pub masks: Vec<Vec<u8>>,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Storey {
+    pub id: f64,
+    pub z: f64,
+    pub number: f64,
+    /// "−1".
+    pub tag: String,
+    pub name: Name,
+    /// The ground between its corridors: under its floor, or under its tracks.
+    pub soil: f64,
+    /// How high the ground goes on beside the floor: a man's height over it, cut through there as the walls are; on the street to
+    /// its foot.
+    pub top: f64,
+    /// Its triangles, of what is solid and of what is glass: the first of `indices`, and how many.
+    pub solid: [usize; 2],
+    pub glass: [usize; 2],
+    /// Which of the masks are its outline, where it has no ground beside its floor, and how far it is to the next thing that
+    /// stands there.
+    pub field: usize,
+    pub room: usize,
+    pub near: usize,
+    /// The floors its stairs lead down to, from the lowest on; of one above the street all between that and it.
+    pub under: Vec<usize>,
+    /// Its outline: x, y and the way inwards at each point.
+    pub rings: Vec<Vec<[f64; 4]>>,
+    /// The middles of squares of `COVER` metres that lie in its outline.
+    pub cover: Vec<Point>,
+    plan: Option<outline::Flat>,
+}
+
+impl Levels {
+    /// None: it has no levels to choose from.
+    fn of(plan: &Plan, how: &How) -> Result<Option<Self>, String> {
+        let scale = how.scale;
+        if !(how.cell > 0.1 && scale.iter().all(|s| *s > 0.)) {
             return Err("no scale for the levels".into());
         }
         let levels = plan.offered();
-        let mesh = mesh::Mesh::new(&plan, scale, self.cell).filter(|m| !m.floors.is_empty());
-        let Some(mesh) = mesh else { return Ok(packet(Value::Null, &[])) };
+        let mesh = mesh::Mesh::new(plan, scale, how.cell).filter(|m| !m.floors.is_empty());
+        let Some(mesh) = mesh else { return Ok(None) };
         let on = |[x, y]: Point| [x * scale[0], y * scale[1]];
         let lines = |l: &Line| -> Line { l.iter().map(|&p| on(p)).collect() };
         let (m, s) = (&plan.model, &plan.solid);
 
-        // One picture after the other, a byte a cell of the grid; the first is empty.
-        let mut masks = vec![0; mesh.grid.width * mesh.grid.height];
-        let mut pictures = 0;
+        let mut masks = vec![];
         let mut add = |f: &field::Field| {
-            masks.extend(&f.bytes);
-            pictures += 1;
-            pictures
+            masks.push(f.bytes.clone());
+            masks.len()
         };
-        let (mut rings, mut asked) = (vec![], vec![]);
         let floors: Vec<_> = mesh
             .floors
             .iter()
             .zip(&levels)
             .map(|(f, l)| {
                 let own = f.field.rings();
-                rings.extend(own.iter().flat_map(|r| r.points.iter().zip(&r.inwards)).flat_map(|(p, i)| [*p, *i]));
-                asked.extend(own.iter().flat_map(rim::asked));
-                json!({"id": f.id, "z": f.z, "number": l.number(), "tag": signs::signed(l.number()),
-                    "name": signs::name(l, &plan), "soil": f.soil, "top": f.top, "solid": f.solid, "glass": f.glass,
-                    "field": add(&f.field), "room": f.room.as_ref().map_or(0, &mut add), "near": add(&f.near),
-                    "under": f.under, "rings": own.iter().map(|r| r.points.len()).collect::<Vec<_>>(),
-                    "cover": f.field.squares(COVER),
-                    "plan": self.flat.then(|| outline::Flat::new(l, &plan, &f.field, &own, scale))})
+                let ring =
+                    |r: &field::Ring| r.points.iter().zip(&r.inwards).map(|(p, i)| [p[0], p[1], i[0], i[1]]).collect();
+                Storey {
+                    id: f.id,
+                    z: f.z,
+                    number: l.number(),
+                    tag: signs::signed(l.number()),
+                    name: signs::name(l, plan),
+                    soil: f.soil,
+                    top: f.top,
+                    solid: f.solid,
+                    glass: f.glass,
+                    field: add(&f.field),
+                    room: f.room.as_ref().map_or(0, &mut add),
+                    near: add(&f.near),
+                    under: f.under.clone(),
+                    cover: f.field.squares(COVER),
+                    plan: how.flat.then(|| outline::Flat::new(l, plan, &f.field, &own, scale)),
+                    rings: own.iter().map(ring).collect(),
+                }
             })
             .collect();
         // (what lies beside it, a square in front of the station, has its name from the map)
-        let mut signs = signs::signs(&plan);
+        let mut signs = signs::signs(plan);
         signs.retain_mut(|s| {
             s.xy = on(s.xy);
             mesh.floors[s.floor].field.at(s.xy) > if s.kind == "exit" { -5. } else { 0. }
@@ -143,7 +231,7 @@ impl Scene {
         let onward = place::lead_out(&rails, |floor, p| mesh.floors[floor].field.holds(p));
         // Where the station stands on the land: places of its tracks and doors there, metres over level 0.
         let mut tracks: Vec<V3> = vec![];
-        for t in s.tracks.iter().filter(|t| !t.is_tram() && (self.surveyed || t.level >= 0.)) {
+        for t in s.tracks.iter().filter(|t| !t.is_tram() && (how.surveyed || t.level >= 0.)) {
             for w in t.line.windows(2) {
                 let n = (len(sub(w[1], w[0])) / 10.).floor().max(1.);
                 tracks.extend((0..n as usize).map(|k| {
@@ -152,15 +240,14 @@ impl Scene {
                 }));
             }
         }
-        let doors: Vec<V3> =
-            m.entrances.iter().map(|e| (on(e.xy), m.height(e.level))).map(|([x, y], z)| [x, y, z]).collect();
-        let mut stops: Vec<&str> = vec![];
+        let doors = m.entrances.iter().map(|e| (on(e.xy), m.height(e.level))).map(|([x, y], z)| [x, y, z]).collect();
+        let mut stops: Vec<String> = vec![];
         for s in m.stops.iter().filter(|s| s.mode == "train") {
-            if !stops.contains(&s.uic.as_str()) {
-                stops.push(&s.uic);
+            if !stops.contains(&s.uic) {
+                stops.push(s.uic.clone());
             }
         }
-        let standing = place::Standing::new(m, on);
+        let standing = Standing::new(m, on);
         let own = |(f, l): (&mesh::Floor, &&plan::Floor)| sight::Floor { id: l.id, z: f.z, top: f.top };
         let sight = sight::Told {
             grid: mesh.grid,
@@ -169,22 +256,60 @@ impl Scene {
             onward,
             others: standing.others.clone(),
         };
-        let header = json!({"key": s.key, "name": s.name, "street": s.street, "floors": floors, "grid": mesh.grid,
-            "signs": signs, "stops": stops, "sight": serde_json::to_string(&sight).map_err(|e| e.to_string())?,
+        Ok(Some(Self {
+            key: s.key.clone(),
+            name: s.name.clone(),
+            origin: m.origin,
+            street: s.street,
+            floors,
+            grid: mesh.grid,
+            signs,
+            stops,
+            sight,
+            numbers: plan.signs.clone(),
+            standing,
+            vertices: mesh.corners.0,
+            indices: mesh.indices,
+            tracks,
+            doors,
+            masks,
+        }))
+    }
+    /// Of a station's files, as they are read by `library`.
+    pub fn read(load: crate::library::Load, how: &How) -> Result<Option<Self>, String> {
+        Self::of(&Plan::open(load.open()?)?, how)
+    }
+    /// SC1/131's answer, for a host that draws them itself.
+    fn packet(self) -> Result<Vec<u8>, String> {
+        let points = || self.floors.iter().flat_map(|f| f.rings.iter().flatten());
+        let rings = points().copied().flatten();
+        let asked = points().flat_map(rim::asked).flatten();
+        let floors: Vec<_> = (self.floors.iter())
+            .map(|f| {
+                json!({"id": f.id, "z": f.z, "number": f.number, "tag": f.tag, "name": f.name, "soil": f.soil, "top": f.top,
+                    "solid": f.solid, "glass": f.glass, "field": f.field, "room": f.room, "near": f.near, "under": f.under,
+                    "rings": f.rings.iter().map(Vec::len).collect::<Vec<_>>(), "cover": f.cover, "plan": f.plan})
+            })
+            .collect();
+        // One picture after the other; the first is empty.
+        let size = self.grid.width * self.grid.height;
+        let header = json!({"key": self.key, "name": self.name, "street": self.street, "floors": floors, "grid": self.grid,
+            "signs": self.signs, "stops": self.stops,
+            "sight": serde_json::to_string(&self.sight).map_err(|e| e.to_string())?,
             // (the numbers of the signs are those of the model)
-            "plain": s.levels.iter().all(|l| l.number() == l.id),
-            "standing": standing.text()?,
+            "plain": self.numbers.is_none(),
+            "standing": self.standing.text()?,
             // What follows, one after the other, and how many there are of each: bytes, then four bytes each.
-            "vertices": mesh.corners.0.len(), "indices": mesh.indices.len(), "ringed": rings.len() / 2,
-            "tracks": tracks.len(), "doors": doors.len(), "masks": masks.len()});
-        let mut data = mesh.corners.0;
-        data.extend(mesh.indices.into_iter().flat_map(u32::to_le_bytes));
+            "vertices": self.vertices.len(), "indices": self.indices.len(), "ringed": points().count(),
+            "tracks": self.tracks.len(), "doors": self.doors.len(), "masks": size * (self.masks.len() + 1)});
+        let mut data = self.vertices.clone();
+        data.extend(self.indices.iter().flat_map(|i| i.to_le_bytes()));
         let mut floats = |v: &mut dyn Iterator<Item = f64>| data.extend(v.flat_map(|v| (v as f32).to_le_bytes()));
-        floats(&mut rings.into_iter().flatten());
-        floats(&mut asked.into_iter().flatten());
-        floats(&mut tracks.into_iter().chain(doors).flatten());
-        data.extend(masks);
+        floats(&mut rings.into_iter());
+        floats(&mut asked.into_iter());
+        floats(&mut self.tracks.iter().chain(&self.doors).copied().flatten());
+        data.extend(std::iter::repeat_n(0, size).chain(self.masks.iter().flatten().copied()));
         Ok(packet(header, &data))
     }
 }
-type V3 = [f64; 3];
+pub type V3 = [f64; 3];

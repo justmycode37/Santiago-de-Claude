@@ -9,13 +9,11 @@ import type { ExtensionContext } from '../host.ts';
 import { askedAt, bikeReservation, bikesOk, COMMON_LIFT_NAMES, skiSeason, type LngLat as LL } from '../sport-core.ts';
 import {
   activateSportArea,
-  buildSportLayers,
   fmtMin,
   liftTopEnd as makeLiftTopEnd,
   sportStatsTable,
   startWords as makeStartWords,
   statsCell,
-  zoomW,
   type End,
   type SportApi,
   type SportSpeed,
@@ -67,21 +65,24 @@ const gradeOf = (l: Leg): Difficulty | null =>
   l.kind === 'trail' && /^[0-5]$/.test(l.what ?? '') ? (Number(l.what) as Difficulty) : null;
 const nearTrails = (d: MtbArea, p: LL) =>
   nearestOn({ ...d, trails: d.trails.filter((t) => t.d !== undefined || t.r) }, p);
-const trailColor = (dark: boolean): maplibregl.ExpressionSpecification => [
-  'match',
-  ['get', 'd'],
-  0,
-  '#1f8a3a',
-  1,
-  '#2a6fdb',
-  2,
-  '#d8312b',
-  [3, 5],
-  dark ? '#eeeeee' : '#111111',
-  4,
-  dark ? '#c99bf5' : '#6b21a8',
-  dark ? '#7a7a80' : '#9a9aa0',
-];
+const trailColour = (grade: number | null | undefined, dark: boolean): string =>
+  grade === 0
+    ? '#1f8a3a'
+    : grade === 1
+      ? '#2a6fdb'
+      : grade === 2
+        ? '#d8312b'
+        : grade === 3 || grade === 5
+          ? dark
+            ? '#eeeeee'
+            : '#111111'
+          : grade === 4
+            ? dark
+              ? '#c99bf5'
+              : '#6b21a8'
+            : dark
+              ? '#7a7a80'
+              : '#9a9aa0';
 const bikeNotes = (c: Journey) =>
   [
     ...new Set(
@@ -143,52 +144,14 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     snapM: SNAP_M,
     liftNames: COMMON_LIFT_NAMES,
     noRoutePrefix: () => 'No trails lead there from ',
-    mainLayersIds: ['mtb-roads', 'mtb-trails', 'mtb-trails-hard'],
-    dimLines: [
-      ['mtb-roads', 0.8],
-      ['mtb-trails', 1],
-      ['mtb-trails-hard', 1],
-    ],
-    layers(dark) {
-      const w = zoomW(10, 1.2, 15, 4),
-        col = trailColor(dark);
-      const line = (
-        id: string,
-        lo: number,
-        hi: number,
-        paint: Record<string, unknown>,
-        cap = true,
-      ): maplibregl.LayerSpecification => ({
-        id,
-        type: 'line',
-        source: 'mtb',
-        minzoom: 10,
-        filter: ['all', ['==', ['get', 't'], 'p'], ['>=', ['get', 'd'], lo], ['<=', ['get', 'd'], hi]],
-        layout: { ...(cap ? { 'line-cap': 'round' } : {}), 'line-join': 'round' },
-        paint: { 'line-color': col, ...paint },
-      });
-      return buildSportLayers(
-        'mtb',
-        dark,
-        col,
-        ['case', ['get', 'b'], '#0f8b8d', '#FF7241'],
-        [
-          line('mtb-roads', -1, -1, { 'line-opacity': 0.8, 'line-width': zoomW(10, 0.6, 15, 2) }),
-          line('mtb-trails', 0, 3, { 'line-width': w }),
-          line('mtb-trails-hard', 4, 5, { 'line-dasharray': [2, 1.2], 'line-width': w }, false),
-        ],
-      );
-    },
-    mainFeatures: (a) =>
-      a.trails.map(
-        (t): GeoJSON.Feature => ({
-          type: 'Feature',
-          properties: { t: 'p', d: t.d ?? -1, n: t.n || t.r || '', ...(isStreet(t) ? { s: 1 } : {}) },
-          geometry: { type: 'LineString', coordinates: t.c },
-        }),
-      ),
-    placeProps: (p) => ({ b: BIKE_PLACES.includes(p.k) }),
-    routeLegD: (l) => gradeOf(l as Leg) ?? -1,
+    ways: (a, dark) =>
+      a.trails.map((t) => ({
+        line: t.c.map(([x, y]): LngLat => [x, y]),
+        name: t.n || t.r || '',
+        colour: trailColour(t.d, dark),
+        look: isStreet(t) ? 'street' : t.d === undefined ? 'thin' : t.d >= 4 ? 'hard' : 'plain',
+      })),
+    routeColour: (l, dark) => trailColour(gradeOf(l as Leg), dark),
     areasAt,
     placeKind: (p) => PLACE_NAMES[p.k] || 'Place',
     liftExtra: (_id, a, i) => (a.lifts[i].u ? [mk('p', 'mtb-unsure', 'Bikes: check with the operator')] : []),

@@ -42,7 +42,7 @@ export const preloadTrip = () => strip.preloadSearchTrip().then(() => undefined)
 export function start(boot?: BootHandle | null) {
   startGeoCore();
   // (nothing translates what belongs to a canvas)
-  whenMap((m) => window.APP_LANG?.say('Map', (t) => m.getCanvas().setAttribute('aria-label', t)));
+  whenMap((m) => window.APP_LANG?.say('Map', (t) => m.face.setAttribute('aria-label', t)));
   startPages();
   const sideMenu = menu.start(tap, tell),
     locate = document.getElementById('locateBtn')!;
@@ -128,12 +128,11 @@ export function start(boot?: BootHandle | null) {
     Object.assign(mapSpace, spaceOf(side, currentPage()));
     const m = getMap();
     // (along with your own dot, what lies over the map is counted by who goes along: src/app/here-follow.ts)
-    if (!m || busy || m.isMoving() || body.classList.contains('following-here')) return;
+    if (!m || busy || m.moves || body.classList.contains('following-here')) return;
     const left = currentSize() === 'desktop' ? mapSpace.side - 48 : 0,
-      was = m.getPadding(),
-      padding = { top: 0, right: 0, bottom: 0, left };
+      was = m.room;
     if (was.left !== left || was.bottom || was.top)
-      started ? m.easeTo({ padding, duration: 300, easing: (t) => 1 - (1 - t) ** 4 }) : m.setPadding(padding);
+      m.go({ room: { top: 0, right: 0, bottom: 0, left } }, started ? 300 : 0);
   }
   /** Said of the two lines: what they open is open. */
   function tell() {
@@ -214,7 +213,7 @@ export function start(boot?: BootHandle | null) {
     started = false;
     pad();
     started = wasStarted;
-    m.on('moveend', () => (clearTimeout(soon), (soon = window.setTimeout(pad, 60))));
+    m.hear('rests', () => (clearTimeout(soon), (soon = window.setTimeout(pad, 60))));
   });
   now.start(pages.now);
   if (taken?.scrollTop) {

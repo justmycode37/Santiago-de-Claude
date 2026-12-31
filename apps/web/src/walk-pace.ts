@@ -1,5 +1,6 @@
 // Lazy facade for automatic walking-pace measurement and dev path simulator (src/walk-pace-impl.ts).
 import type { Fix } from './gps-filter.ts';
+import type { MapEngine } from './map-engine/map-engine.ts';
 import { SETTINGS } from './settings.ts';
 import { load } from './lazy.ts';
 import { loadRules } from './rules.ts';
@@ -11,7 +12,7 @@ interface SimulatedPosition {
   simulated: true;
 }
 interface WalkPaceHooks {
-  map: maplibregl.Map;
+  map: MapEngine;
   position(pos: SimulatedPosition): void;
   restore(): void;
   onFix(fn: (f: Fix) => void): unknown;

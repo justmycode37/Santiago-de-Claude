@@ -1,6 +1,9 @@
 // Tilted 3D terrain, lean drapes, warm-up and shader precompilation (docs/map-terrain.md)
 import type * as maplibregl from 'maplibre-gl';
-import { engine, map } from './map.ts';
+import { map as engine } from './map.ts';
+import { overlay as map, overlayStyle } from './overlay.ts';
+import { onTransitView, transitView } from './journey-map.ts';
+import { currentTheme, onThemeChange } from '../theme.ts';
 import { load } from '../lazy.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { is3dWanted, when3dWanted } from './map13-pace.ts';
@@ -381,7 +384,17 @@ function warmArea() {
   urls.forEach((u) => !done.has(u) && done.add(u) && queue.push(u));
   pump();
 }
+const dress = () => {
+  const style = overlayStyle();
+  terrainStyle(style);
+  style.name = currentTheme(); // (another one: what is drawn by hand is added again in its colours)
+  style.state = { transit: { default: transitView } };
+  map.setStyle(style, { diff: false });
+};
 export function start() {
+  dress();
+  onThemeChange(dress);
+  onTransitView((on) => map.setGlobalStateProperty('transit', on));
   for (const [ev, fn] of [
     ['pitch', syncTerrain],
     ['terrain', drapeLean],
