@@ -2070,7 +2070,9 @@ internal fun SelectedCoachOverlayCard(
             ) {
                 if (target != null && !there) {
                     StationPillButton(
-                        onClick = { state.setEnds(state.from, StationPoint.Platform(t.ref, uic, target)) },
+                        onClick = {
+                            state.setEnds(state.from, StationPoint.Platform(t.ref, uic, target, chosen = true))
+                        },
                         primary = true,
                     ) {
                         Icon(

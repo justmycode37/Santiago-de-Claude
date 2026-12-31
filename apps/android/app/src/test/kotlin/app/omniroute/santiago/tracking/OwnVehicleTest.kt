@@ -2,6 +2,7 @@ package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.kante.HOP_PRECISION
+import app.omniroute.santiago.kante.OwnWire
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.map.Fleet
@@ -573,7 +574,7 @@ class OwnVehicleTest {
         val o = own()
         o.follow(plan)
         go(o, 50) { o.know(listOf(vehicle("a", 1))) }
-        o.step(3, 1.0, device.toDouble())
+        o.motion(listOf(OwnWire.Felt(device.toDouble(), 0.0, 0.0, 9.81)), 1.0)
         o.look()
         assertNull(o.show())
         assertNull(o.times())

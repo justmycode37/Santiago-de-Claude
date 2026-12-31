@@ -23,7 +23,7 @@ nonisolated struct TrainLayout: Sendable, Decodable {
     }
 
     /// A coach door: where along the platform, the spot on the platform in front of it and inside the coach.
-    struct Door: Hashable, Sendable, Decodable { var s: Double; var xy: XY; var inside: XY; var sector: String? }
+    struct Door: Hashable, Sendable, Codable { var s: Double; var xy: XY; var inside: XY; var sector: String? }
 
     var kind: Kind
     var ref: String
