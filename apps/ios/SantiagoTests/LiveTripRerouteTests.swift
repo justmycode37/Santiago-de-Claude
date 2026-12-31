@@ -240,7 +240,7 @@ final class LiveTripRerouteTests: XCTestCase {
         let stayed = try spare()
         XCTAssertEqual(stayed, dep + 120 - there - 900, accuracy: 1)
         t += 5; m.fix(270, 60, t)
-        XCTAssertFalse(m.f.isViaDone(now: m.now) || m.f.isViaDone(onBoard: true, now: m.now))
+        XCTAssertFalse(m.f.isViaDone(now: m.now) || m.f.isViaDone(asking: .init(onBoard: true), now: m.now))
         for p in [(280.0, 75.0), (300, 200), (300, 41)] { t += 5; m.fix(p.0, p.1, t) }
         XCTAssertEqual(m.f.trip.steps[1].got?.at, there)
         XCTAssertEqual(try spare(), stayed, accuracy: 1)

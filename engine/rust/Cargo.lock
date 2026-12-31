@@ -1078,6 +1078,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kante-coach"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kante-core"
 version = "0.1.0"
 dependencies = [
@@ -1169,6 +1177,7 @@ dependencies = [
  "glam",
  "image-webp",
  "js-sys",
+ "kante-coach",
  "kante-line",
  "kante-rules",
  "kurbo",
@@ -1230,6 +1239,7 @@ dependencies = [
  "chrono",
  "flate2",
  "form_urlencoded",
+ "kante-coach",
  "kante-fares",
  "kante-line",
  "kante-share",

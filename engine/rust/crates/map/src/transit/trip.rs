@@ -207,7 +207,7 @@ pub(super) struct Ride {
 pub(super) enum Told {
     /// Its own parts, for one that leads a ride over other tracks or a walk another way than was planned.
     Parts(Vec<Leg>),
-    Whole(Whole),
+    Whole(Box<Whole>),
 }
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -237,7 +237,7 @@ impl<'de> Deserialize<'de> for Told {
                 Vec::deserialize(SeqAccessDeserializer::new(seq)).map(Told::Parts)
             }
             fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<Told, A::Error> {
-                Whole::deserialize(MapAccessDeserializer::new(map)).map(Told::Whole)
+                Box::deserialize(MapAccessDeserializer::new(map)).map(Told::Whole)
             }
         }
         d.deserialize_any(Either)
@@ -246,7 +246,7 @@ impl<'de> Deserialize<'de> for Told {
 impl Told {
     /// One vehicle's way, and not a journey.
     pub(super) fn is_trip(&self) -> bool {
-        matches!(self, Self::Whole(Whole { trip: Some(_), .. }))
+        matches!(self, Self::Whole(whole) if whole.trip.is_some())
     }
     /// The legs of the map, and what of them the host may override is left as it is.
     pub(super) fn legs(self) -> Vec<Leg> {
@@ -409,7 +409,7 @@ fn fill_ride(leg: &mut Leg, rides: Vec<RideLeg>, stops: Vec<StopCall>) {
     let mode = named().show().mode;
     let paint = Paint { line: named(), kind: "calm".into(), to: first.headsign.clone(), ..Paint::default() };
     leg.color = leg.color.or(Some(paint.resolve().bg));
-    leg.mode = Some(mode).filter(|_| leg.on_tracks && line.mode != CABLEWAY);
+    leg.mode = (leg.on_tracks && line.mode != CABLEWAY).then_some(mode);
     let noun = match mode {
         LineMode::Train | LineMode::Cable => Noun::Platform,
         LineMode::Boat => Noun::Pier,

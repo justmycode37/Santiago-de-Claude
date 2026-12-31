@@ -1,7 +1,7 @@
-// The live vehicles as the new look's 3D layer draws them (model-layer.ts): each part of each one where it is this moment (Traffic.swift). Pure but for what is still on its way.
-import { clamp, EQUATOR_M, mercX, mercY } from '../geo.ts';
-import type { Make } from '../live.ts';
-import { ASIDE, CAB_FRONT, CAB_REAR, DISC, HANGS, MODEL, TAIL, TURNED } from './model-shaders.ts';
+// The live vehicles as the new look's 3D layer draws them (model-layer.ts): each part of each one where it is this moment. How large they are and how they stand is the shared fleet's (engine/rust/crates/coach). Pure but for what is still on its way.
+import { clamp } from '../geo.ts';
+import type { StoodCoach } from '../live.ts';
+import { ASIDE, MODEL } from './model-shaders.ts';
 
 /** One part of a vehicle this moment: the middle of its floor at its rear and its front in metres round `Traffic.zero`, heights above the sea. */
 export interface Coach {
@@ -19,6 +19,7 @@ export interface Coach {
   flags: number;
   /** Metres to the next part it is joined to, 0: none. */
   link: number;
+  joint?: StoodCoach['joint'];
   /** Its number in the fleet; -1: a plain shape. */
   car: number;
   /** How far it is in a tunnel, 0…1: there it is only seen as what is hidden is. */
@@ -28,30 +29,6 @@ export interface Traffic {
   zero: LngLat;
   coaches: Coach[] /** How much of their height they have: on a map that lies flat they are seen from above. */;
   rise: number;
-}
-export interface Rolling {
-  key: string;
-  make: Make;
-  cars: [LngLat, LngLat][] | null;
-  at: LngLat;
-  tunnel: boolean[] /** Metres above the sea at each part's rear and front. */;
-  heights: [number, number][];
-  colour: string;
-  there: number;
-  aside: boolean;
-  tram: boolean;
-}
-/** How wide a vehicle is drawn at least, metres: from further away wider than it is, but not into the next track or lane (VehicleLook.swift). */
-export function drawnWidth(make: Make, zoom: number, pxPerM: number): number {
-  const most = make.road ? 3.3 : make.width >= 2.8 ? 4 : make.width + 0.4;
-  return Math.max(make.width, Math.min((5 + clamp((zoom - 15) * 1.5, 0, 3)) / pxPerM, most), 2.5 / pxPerM);
-}
-/** Metres round `zero` for a place: x to the east, y to the north. */
-export function round(zero: LngLat): (p: LngLat) => [number, number] {
-  const k = EQUATOR_M * Math.cos((zero[1] * Math.PI) / 180),
-    x = mercX(zero[0]),
-    y = mercY(zero[1]);
-  return (p) => [(mercX(p[0]) - x) * k, (y - mercY(p[1])) * k];
 }
 const SHUT_S = 0.35;
 /** How far each part is in its tunnel: it goes in and comes out softly. */
@@ -79,75 +56,20 @@ export class Tunnels {
     return (this.was.set(key, now), now);
   }
 }
+/** How one is seen of which the shared fleet says how its parts stand. */
+export interface Seen {
+  colour: string;
+  there: number;
+  aside: boolean;
+  shut: number[];
+}
 /** Its parts from the rear to the front. */
-export function coachesOf(r: Rolling, place: (p: LngLat) => [number, number], widthM: number, shut: number[]): Coach[] {
-  const { make } = r,
-    wider = widthM / make.width,
-    colour = parseInt(r.colour.replace('#', ''), 16) || 0x8c8c8c,
-    plain = make.road ? 3.1 : r.tram ? 3.4 : 4.1,
-    aside = r.aside ? ASIDE : 0;
-  if (!r.cars) {
-    const [x, y] = place(r.at),
-      half = widthM * 0.8,
-      z = r.heights[0]?.[0] ?? 0;
-    return [
-      {
-        ax: x,
-        ay: y - half,
-        az: z,
-        bx: x,
-        by: y + half,
-        bz: z,
-        width: half * 2,
-        height: plain,
-        colour,
-        there: r.there,
-        flags: DISC | aside,
-        link: 0,
-        car: -1,
-        shut: shut[0] ?? 0,
-      },
-    ];
-  }
-  const n = r.cars.length,
-    out = r.cars.map(([p, q], i): Coach => {
-      const look = make.looks?.[i],
-        [ax, ay] = place(p),
-        [bx, by] = place(q),
-        [za, zb] = r.heights[i] ?? [0, 0],
-        az = make.hangs ? Math.max(za, zb) : za,
-        bz = make.hangs ? az : zb;
-      // (a funicular's steps are built for its slope: its upper end is always the same one)
-      const turned = make.facesUp ? bz < az - 0.05 : !!look?.turned;
-      return {
-        ax,
-        ay,
-        az,
-        bx,
-        by,
-        bz,
-        width: look ? look.width * wider : widthM,
-        height: (look?.height ?? plain) * Math.min(2, wider),
-        colour,
-        there: r.there,
-        link: 0,
-        car: look?.car ?? -1,
-        shut: shut[i] ?? 0,
-        flags:
-          aside |
-          (look ? MODEL : 0) |
-          (turned ? TURNED : 0) |
-          (make.hangs ? HANGS : 0) |
-          (i === n - 1 ? CAB_FRONT : 0) |
-          (i === 0 ? TAIL | (make.cabs === 2 ? CAB_REAR : 0) : 0),
-      };
-    });
-  for (let i = 0; i + 1 < n; i++)
-    if (make.looks?.[i]?.joined ?? make.gap > 0) {
-      const a = out[i],
-        b = out[i + 1],
-        l = Math.hypot(b.ax - a.bx, b.ay - a.by, b.az - a.bz);
-      if (l < 4) a.link = l;
-    }
-  return out;
+export function coachesOf(parts: StoodCoach[], { colour, there, aside, shut }: Seen): Coach[] {
+  const rgb = parseInt(colour.replace('#', ''), 16) || 0x8c8c8c;
+  return parts.map(({ rear: [ax, ay, az], front: [bx, by, bz], flags, width, height, link, car, joint }, i) => ({
+    ...{ ax, ay, az, bx, by, bz, width, height, link, car, joint, there },
+    colour: rgb,
+    shut: shut[i] ?? 0,
+    flags: flags | (aside ? ASIDE : 0) | (car >= 0 ? MODEL : 0),
+  }));
 }

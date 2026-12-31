@@ -13,7 +13,7 @@ The three apps share a Rust query engine and application rules. Native apps link
 | [Live journeys](../engine/rust/crates/rules/src/live.rs) | Due legs, retry delays, reminder intervals, stale notices and which changes to announce | Clock samples, connection state, timers, trip objects and localized speech |
 | [Following](../engine/rust/crates/rules/src/tracking/follow.rs), [walk rerouting](../engine/rust/crates/rules/src/guidance.rs) and [other vehicles](../engine/rust/crates/rules/src/ride/watch.rs) | Fix history that matters (last place on the way, or off it), when to look around, reroute or plan on, retry delays, which reply still counts, offers and when they lapse, the vehicle that replaces a planned one | Fixes in order, facts of the trips and journeys, the opaque state, local queries, storage of the trip itself, wording |
 | [Query session](../engine/rust/crates/client/src/session.rs) | Release activation, private file restrictions, search stages, live data freshness, estimates and memory pressure | Timers, cancellation, file IO and resource limits |
-| [Journey timeline](../engine/rust/crates/rules/src/timeline.rs) | Through rides, display steps, where each via is and whose row says it, live calls and restored stops, step times, stays, changes, the walks between refreshed rides, the walks a moved platform leaves to be routed again, whether the answer for a walk asked for earlier still fits, another vehicle of the line, the part of a trip a leg covers, where a plan from on board begins | Protobuf legs, trips and coordinates in; the returned indexes applied to those records, observed times and GPS place, drawing and words |
+| [Journey timeline](../engine/rust/crates/rules/src/timeline.rs) | Through rides, display steps, where each via is, whose row says it and whether to ask if one has been there, live calls and restored stops, step times, stays, changes, the walks between refreshed rides, the walks a moved platform leaves to be routed again, whether the answer for a walk asked for earlier still fits, another vehicle of the line, the part of a trip a leg covers, where a plan from on board begins | Protobuf legs, trips and coordinates in; the returned indexes applied to those records, observed times and GPS place, drawing and words |
 | [Journey](../engine/rust/crates/rules/src/journey.rs) and [station changes](../engine/rust/crates/rules/src/ways/transfer.rs) | Plan answers, row warnings, countdowns, next stop, platform replacement, path selection and access evidence | Protobuf rows, selected graph revision, map drawing, translations and screen reader output |
 | [Board](../engine/rust/crates/rules/src/board.rs) and [formation](../engine/rust/crates/rules/src/formation.rs) | Departure order, cancellation memory, refresh timing, six-row pages, expiry, doors and transfer ranking | Board and formation transport, train and platform drawing, widgets |
 | [Search](../engine/rust/crates/rules/src/search_intent.rs) and [Now](../engine/rust/crates/rules/src/now.rs) | Aliases, intent, ordered queries, categories, result ranking, pins and return-trip suggestions | Search field, Swiss clock, platform index and per-user data |
@@ -73,6 +73,7 @@ Which vehicles are on a map, where each of them is and how it lies there is one 
 | `step`, `place` or both as `frame` | The clocks, the view and what is followed; then the rows. With `pace` it also says when the next step is worth it (`wait`, ms) |
 | `own` in `step` | The vehicle the phone is in, on the way and at the share that [`own`](own-vehicle.md) says |
 | `seat` | Where a camera or a dot is that goes along with one |
+| `coaches` | The parts of some in space, for a host that draws them itself ([below](#coaches-in-space)) |
 | `shown`, `spots`, `body` | Where they are without anything laid; for picking a way, for a host that finds out by itself what is in view, and for tests |
 
 Two that meet may be at different heights. A host that knows says `check`; then the answer has `checks` in place of rows, and the host asks once more with `levels`. `once` places a vehicle that is on no map, `cover` says which box to ask the local engine for, and when that is due again.
@@ -83,7 +84,36 @@ For a new platform this leaves:
 - **Laying a way on tracks and roads**, where it has a survey of them. Without one the engine's own ways do (`raw`). For tracks there is one question, [below](#trains-on-their-tracks).
 - **Tunnels, bridges and the land** at a metre of a way, if it draws them itself, and an open station's floors.
 - **Frames**: a step when `wait` is over or its display asks, and the rows to the engine.
-- **3D bodies**, for as long as the engine draws none ([map-engine.md](map-engine.md)).
+- **3D bodies**, for as long as the engine draws none ([map-engine.md](map-engine.md)): the models, their shaders and what each is lit by. What to draw where is [answered](#coaches-in-space).
+
+#### Coaches in space
+
+[`kante-coach`](../engine/rust/crates/coach/src/lib.rs) says how the parts of a vehicle stand, for the flat map's bodies and for every 3D view. A host asks its fleet, or `{"vehicle-map": {"coaches": …}}` for one that is in no fleet (then the row brings `make`, `mode` and `cars`):
+
+`coaches: {zero, zoom, scale, rows: [{id, seas, roped, marked, up, scale}]}`
+
+| | |
+| --- | --- |
+| `zero` | The place from which the answer is measured, in metres: x to the east, y to the north, z above the sea. `null`: only the heights are wanted, for a map seen from above |
+| `zoom`, `scale` | The camera's zoom and points a metre (of a row: where it is). From further away vehicles are drawn wider, but not into the next track or lane |
+| `seas` | How high the land, bridge, tunnel or rope is under the rear and the front of each part, `null` where the host does not know. Left out: the map lies flat |
+| `roped` | Those heights are the floor of a cabin under its rope |
+| `marked` | It is looked at: it has its doors from near by |
+| `up` | Whether its track goes uphill here, where the host has a survey that says so |
+
+There is an answer for each row, `null` for one the fleet does not have:
+
+| | |
+| --- | --- |
+| `coaches` | The parts that are seen, the rear one first: `part`, `rear` and `front` (the middle of its floor), `width`, `height`, `car` (its number in `vehicles.json`, -1 for a plain shape), `flags`, `link` (metres to the next part if one can walk on into it, else 0) and `doors` (metres from its rear) |
+| `flags` | 1 a cab in front, 2 a cab behind, 4 a round mark as its way is not known, 32 the model looks back, 128 the last part, 512 it hangs in the air and has no shade. The other bits are the host's |
+| `joint` of a part | The rubber to the next one: `width`, `height`, its `rear` told from this part's front and its `front` from the next part's rear. So it goes along with whatever a host moves |
+| `bar` | From the roof of a plain cabin to its rope |
+| `seas` | The heights of all parts as they are drawn: what hangs is level |
+
+On a slope each part and each gap has its real length, from the middle one on. A funicular's car looks uphill, also where its track is nearly level for a while: the fleet remembers it.
+
+The host still has: the heights themselves, how soft one goes into a tunnel (`gone`), colours, who steps back, the models and their levels, and depth.
 
 ### Trains on their tracks
 

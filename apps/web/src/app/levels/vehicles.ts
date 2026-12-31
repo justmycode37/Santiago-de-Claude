@@ -5,7 +5,7 @@ import { EARTH_M } from './cut.ts';
 import * as pit from './pit.ts';
 import { Sight, type Part } from './rails.ts';
 
-/** The vehicles' metres are round another place, and those of the web map's globe (`round` in traffic.ts). */
+/** The vehicles' metres are round another place, and those of the maps' globe (vehicle_map/coaches.rs). */
 const EQUATOR_M = 40075016.686,
   cos = (lat: number) => Math.cos((lat * Math.PI) / 180);
 

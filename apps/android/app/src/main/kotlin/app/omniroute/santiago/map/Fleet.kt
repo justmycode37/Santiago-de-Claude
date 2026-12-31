@@ -136,6 +136,17 @@ internal class Fleet(private val rails: RailWays = RailWays.app) {
         hasOwn = false
     }
 
+    /**
+     * The parts of some in space, in metres round [zero] (engine/rust/crates/coach): one answer for each of [rows],
+     * which say how high the land is under them. [scale]: points a metre. Also for the thread that draws.
+     */
+    @Synchronized
+    fun coaches(zero: Coord, zoom: Double, scale: Double, rows: JSONArray): JSONArray? {
+        if (number == null) return null
+        val stage = JSONObject().put("zero", zero.mapPoint()).put("zoom", zoom).put("scale", scale).put("rows", rows)
+        return ask(JSONObject().put("coaches", stage)) as? JSONArray
+    }
+
     private fun nothing() {
         rows = emptyList()
         scene = JSONObject()

@@ -132,6 +132,7 @@ import app.omniroute.santiago.Locate
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.R
+import app.omniroute.santiago.journeys.VIA_ROLE
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.lineLabel
@@ -851,6 +852,22 @@ internal fun PlannerBar(
                                         palette = palette,
                                         onClick = { model.push(Panel.Options) },
                                     )
+
+                                    val vias = model.askedVias
+                                    QuietChip(
+                                        label =
+                                            when (vias.size) {
+                                                0 -> "+ ${tr("Via")}"
+                                                1 -> "${tr("Via")} ${vias[0].shownName()}"
+                                                else -> "${tr("Via stops")} · ${vias.size}"
+                                            },
+                                        description = if (vias.isEmpty()) tr("Add a via stop") else null,
+                                        palette = palette,
+                                        onClick = {
+                                            if (vias.isEmpty()) model.search(false, role = VIA_ROLE)
+                                            else model.editingVias = true
+                                        },
+                                    )
                                 }
 
                                 if (!inJourneyMode) {
@@ -982,6 +999,7 @@ private fun QuietChip(
     label: String,
     palette: ChromePalette,
     onClick: () -> Unit,
+    description: String? = null,
 ) {
     val reducedMotion = rememberReducedMotion()
     val press = remember { MutableInteractionSource() }
@@ -994,12 +1012,16 @@ private fun QuietChip(
     ) {
         Text(
             text = label,
-            modifier = Modifier.chipPress(press, reducedMotion),
+            modifier =
+                Modifier.chipPress(press, reducedMotion).semantics {
+                    if (description != null) contentDescription = description
+                },
             color = palette.barSecondary,
             fontSize = 14.sp,
             lineHeight = 18.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
