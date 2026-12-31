@@ -382,6 +382,8 @@ impl Ride {
         }
         let last = *distances.last()?;
         add(&way.part(last, way.len()), last);
+        let level = |t: &Vec<u8>, d| t.get(crate::geo::seg_at(&way.cum, d)).copied().unwrap_or(0);
+        out.tunnel = way.tunnel.as_ref().map(|t| out.cum.iter().map(|&d| level(t, d)).collect());
         Some(out)
     }
 }

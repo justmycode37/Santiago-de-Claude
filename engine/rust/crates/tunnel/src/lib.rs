@@ -7,7 +7,7 @@ mod rails;
 
 pub use depth::{Ends, Tunnel};
 pub use net::{Net, Portal};
-pub use rails::Rails;
+pub use rails::{known, Rails};
 
 /// Longitude and latitude, degrees.
 pub type Point = [f64; 2];

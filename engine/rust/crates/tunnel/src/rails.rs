@@ -11,6 +11,20 @@ const OVER: f64 = 8.;
 /// A tunnel is longer than a bridge over the tracks is wide, and so is a gap in one.
 const SHORTEST: f64 = 40.;
 
+/// The parts of a way in tunnels, where whoever laid it knows them: `levels` tells for each of its points whether what
+/// leads to it is in a tunnel (1), and `along` how far along it the point is, metres. As `Rails::tunnels` has them.
+pub fn known(levels: &[u8], along: &[f64]) -> Vec<[f64; 2]> {
+    let mut out: Vec<[f64; 2]> = vec![];
+    for (pair, _) in along.windows(2).zip(levels.iter().skip(1)).filter(|(_, &level)| level == 1) {
+        match out.last_mut() {
+            Some(o) if pair[0] - o[1] < SHORTEST => o[1] = pair[1],
+            _ => out.push([pair[0], pair[1]]),
+        }
+    }
+    out.retain(|o| o[1] - o[0] >= SHORTEST);
+    out
+}
+
 /// Lines, to be asked whether something lies along one of them.
 #[derive(Default)]
 struct Lines {

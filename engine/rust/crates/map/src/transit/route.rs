@@ -101,6 +101,9 @@ pub(super) struct Leg {
     pub mode: Option<kante_line::LineMode>,
     #[serde(skip)]
     pub on_tracks: bool,
+    /// Of a path of the host's own that it laid on surveyed tracks, for each point whether what leads to it is in a tunnel
+    /// (1), on a bridge (2) or neither (0). Under a mountain those tracks lie up to 45 m beside the map's tunnels.
+    pub bores: Vec<u8>,
     /// Where it is in a tunnel, as shares of the way's length on the map.
     #[serde(skip)]
     pub tunnels: Vec<(f64, f64)>,

@@ -5,8 +5,8 @@ use kante_line::LineMode;
 use kante_tunnel::{Rails, Track};
 use std::hash::{Hash, Hasher};
 
-/// The parts of a ride in tunnels, in shares of its length on the map.
-pub(super) fn tunnels(rails: &Rails, path: &[Point], mode: LineMode) -> Vec<(f64, f64)> {
+/// The parts of a ride in tunnels, in shares of its length on the map. `bores`: as the leg's, if it is known there.
+pub(super) fn tunnels(rails: &Rails, path: &[Point], bores: &[u8], mode: LineMode) -> Vec<(f64, f64)> {
     let track = match mode {
         // (a funicular's too)
         LineMode::Train | LineMode::Cable => Track::Train,
@@ -26,7 +26,9 @@ pub(super) fn tunnels(rails: &Rails, path: &[Point], mode: LineMode) -> Vec<(f64
         let t = ((m - along[i - 1]) / (along[i] - along[i - 1]).max(1e-9)).clamp(0., 1.);
         ((done[i - 1] + (done[i] - done[i - 1]) * t) / done[done.len() - 1]).min(1.)
     };
-    rails.tunnels(path, &along, track).into_iter().map(|[a, b]| (share(a), share(b))).collect()
+    let found =
+        if bores.len() == path.len() { kante_tunnel::known(bores, &along) } else { rails.tunnels(path, &along, track) };
+    found.into_iter().map(|[a, b]| (share(a), share(b))).collect()
 }
 
 /// The tunnels of the rides shown, kept while their ways are the same: a journey is told anew with each live time.
@@ -43,8 +45,9 @@ impl Known {
             let mut h = rustc_hash::FxHasher::default();
             (mode == LineMode::Tram).hash(&mut h);
             ride.path.iter().flatten().for_each(|v| v.to_bits().hash(&mut h));
+            ride.bores.hash(&mut h);
             let key = h.finish();
-            let found = self.0.remove(&key).unwrap_or_else(|| tunnels(Rails::all(), &ride.path, mode));
+            let found = self.0.remove(&key).unwrap_or_else(|| tunnels(Rails::all(), &ride.path, &ride.bores, mode));
             ride.tunnels.clone_from(&found);
             now.insert(key, found);
         }

@@ -182,3 +182,12 @@ fn the_longest_of_all() {
     }
     assert!(seen > 0);
 }
+
+#[test]
+fn a_way_that_knows_its_tunnels_counts_them_as_the_map_does() {
+    let along = [0., 100., 130., 200., 300., 320., 400.];
+    // (no tunnel is as short as a bridge over the tracks is wide, and no gap in one)
+    assert_eq!(known(&[1, 0, 1, 0, 0, 0, 0], &along), [] as [[f64; 2]; 0]);
+    assert_eq!(known(&[0, 1, 0, 1, 2, 0, 0], &along), [[0., 200.]]);
+    assert_eq!(known(&[0, 0, 0, 1, 0, 0, 1], &along), [[130., 200.], [320., 400.]]);
+}

@@ -48,15 +48,7 @@ impl Geometry {
     ) -> Self {
         let levels: Option<Arc<[u8]>> = levels.filter(|l| l.len() == line.cum.len()).map(Into::into);
         let bored = levels.as_ref().map(|levels| {
-            let mut out = Vec::<[f64; 2]>::new();
-            for k in (1..levels.len()).filter(|&k| levels[k] == 1) {
-                let [from, to] = [k - 1, k].map(|k| line.cum[k] * 1000.);
-                match out.last_mut() {
-                    Some(last) if last[1] == from => last[1] = to,
-                    _ => out.push([from, to]),
-                }
-            }
-            out.into()
+            kante_tunnel::known(levels, &line.cum.iter().map(|km| km * 1000.).collect::<Vec<_>>()).into()
         });
         Self { line, loop_m, levels, limits, bored, tunnels: Arc::default() }
     }

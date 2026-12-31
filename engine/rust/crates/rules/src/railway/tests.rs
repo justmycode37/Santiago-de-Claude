@@ -109,6 +109,13 @@ fn graph_lifetime_profiles_and_hop_batches() {
     let way = levels(&up["tunnel"]);
     assert_eq!(way.len(), up["pts"].as_array().unwrap().len());
     assert!(way.contains(&1) && way.contains(&0), "{way:?}");
+    // So does the line of a journey on it, between two stops.
+    let sent: Vec<_> = crate::geo::decode(s6).iter().map(|p| [p.lon, p.lat]).collect();
+    let stops = json!([[0, sent[0]], [sent.len() - 1, sent[sent.len() - 1]]]);
+    let line = &ask(json!({"rides":{"id":id,"platforms":platforms,"rides":[{"pts":sent,"stops":stops,"mode":1}]}}))[0];
+    let under = levels(&line["tunnel"]);
+    assert_eq!(under.len(), line["pts"].as_array().unwrap().len());
+    assert!(under.contains(&1) && under.contains(&0), "{under:?}");
     for (k, end) in ["start", "end"].iter().enumerate() {
         let rest = levels(&up["beyond"]["levels"][k]);
         assert_eq!(rest.len(), up["beyond"][end].as_array().unwrap().len());
@@ -339,10 +346,14 @@ fn who_sits_in_a_train_is_on_the_tracks_the_map_draws_it_on() {
         }
         // Its tunnels too, by the survey, also those of the tracks before and after it.
         for k in ["id", "tail", "lead"] {
-            let of = |way: &Value| of("tunnels", json!({"way":{"id":way["way"][k],"mode":1}}));
+            let of = |way: &Value| {
+                let metres = of("tunnels", json!({"way":{"id":way["way"][k],"mode":1}}));
+                let metres: Vec<[f64; 2]> = serde_json::from_value(metres).unwrap();
+                metres.iter().map(|t| t.map(|m| (m * 100.).round())).collect::<Vec<_>>()
+            };
             let there = if laid["way"][k].is_null() { continue } else { of(&laid) };
             assert_eq!(of(&ridden), there, "{k}");
-            under += usize::from(!there.as_array().unwrap().is_empty())
+            under += usize::from(!there.is_empty())
         }
         for f in [0., 0.3, 1.] {
             let at = |mut record: Value| {
