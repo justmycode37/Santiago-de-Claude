@@ -149,7 +149,7 @@ Move the via stop down || Via-Halt nach unten verschieben || Déplacer l’arrê
 Minimum stay at the via stop || Mindestaufenthalt am Via-Halt || Temps d’arrêt minimal à l’arrêt via || Sosta minima alla fermata via
 Yes || Ja || Oui || Sì
 No stay || Kein Aufenthalt || Sans temps d’arrêt || Nessuna sosta
-Tap the map to set the via stop || Auf die Karte tippen, um den Via-Halt festzulegen || Touchez la carte pour définir l’arrêt via || Tocca la mappa per impostare la fermata via
+Tap the map to set the via stop || Auf die Karte tippen, um den Via-Halt festzulegen || Touchez la carte pour définir l’arrêt via || Toccare la mappa per impostare la fermata via
 Have you been to {1}? || Waren Sie schon in {1}? || Êtes-vous déjà passé par {1} ? || Hai già fatto tappa a {1}?
 A via stop is too close to the start or destination. Remove it, or choose one further away. || Ein Via-Halt liegt zu nah am Start oder am Ziel. Entfernen Sie ihn oder wählen Sie einen weiter entfernten. || Un arrêt via est trop proche du départ ou de la destination. Retirez-le ou choisissez-en un plus éloigné. || Una fermata via è troppo vicina alla partenza o alla destinazione. Rimuovila o scegline una più lontana.
 Two via stops in a row are within walking distance of each other. Keep one of them, with a stay long enough for both. || Zwei Via-Halte hintereinander liegen in Gehdistanz zueinander. Behalten Sie einen davon, mit einem Aufenthalt, der für beide reicht. || Deux arrêts via consécutifs sont à distance de marche l’un de l’autre. Gardez-en un seul, avec un temps d’arrêt suffisant pour les deux. || Due fermate via consecutive sono raggiungibili a piedi l’una dall’altra. Tienine una sola, con una sosta sufficiente per entrambe.
