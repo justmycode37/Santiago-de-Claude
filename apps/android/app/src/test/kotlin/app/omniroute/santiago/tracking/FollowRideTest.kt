@@ -14,6 +14,7 @@ import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.startsElsewhere
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kante.v1.Journey
@@ -28,6 +29,8 @@ import kante.v1.Via
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -213,51 +216,123 @@ class FollowRideTest {
         assertTrue(engine.remoteCalls.isEmpty())
     }
 
-    /** The offer goes through Beta: having been there, they are taken on without it. */
-    @Test
-    fun anOfferIsPlannedAgainWithoutThePlacesTheyHaveBeenAt() {
-        val other = FastBus.ride("trip-22", dep, name = "22")
+    /** [other] is offered to someone who follows [followed] through Beta: the way on from it is [onward]. */
+    private fun offered(other: RideLeg, followed: RideLeg, looked: IntProgression, onward: RideLeg): RideOffer {
+        val left = other.from.dep.toLong()
         val around =
             Vehicle.newBuilder()
                 .setTripId(other.tripId)
                 .setServiceDate(other.serviceDate)
                 .setFrom(TestTrips.stopA.coord())
-                .setTo(TestTrips.stopB.coord())
+                .setTo(TestTrips.stopC.coord())
         engine.vehicles = {
             LocalEngine.Answer.Done(VehiclesResponse.newBuilder().addVehicles(around).build().toByteArray(), true)
         }
         engine.trips = { LocalEngine.Answer.Done(FastBus.trip(other).toByteArray(), true) }
-        val onward = other.toBuilder().setFrom(other.getIntermediate(0)).clearIntermediate().build()
-        val way = LocalEngine.Answer.Done(offer(journey(onward)).toByteArray(), true)
-        plan = way
-        Follow.start(app, journey(planned).through("st:Beta"), "Alpha", "Gamma", startsElsewhere = false)
-        ride(5..60 step 5)
-        var next = 61
+        plan = way(onward)
+        Follow.start(app, journey(followed).through("st:Beta"), "Alpha", "Gamma", startsElsewhere = false)
+        ride(looked, left)
+        var next = looked.last + 1
         var round = 0
         pumpUntil("the other bus is offered", rounds = 4_000) {
-            if (round++ % 5 == 0 && next <= since) {
-                ride(next..next)
+            if (round++ % 5 == 0 && next <= System.currentTimeMillis() / 1000 - left) {
+                ride(next..next, left)
                 next++
             }
             Follow.rideOffer != null
         }
-        assertEquals(listOf("st:Beta"), Follow.rideOffer!!.journey.viaList.map { it.place.id })
-        fun accepted(been: Int): Boolean {
-            val taken = CoroutineScope(Dispatchers.Main).async { Follow.acceptRideOffer(app, been) }
-            pumpUntil("an answer") { taken.isCompleted }
-            return runBlocking { taken.await() }
-        }
+        return Follow.rideOffer!!
+    }
+
+    private fun way(ride: RideLeg) = LocalEngine.Answer.Done(offer(journey(ride)).toByteArray(), true)
+
+    private fun accepted(offer: RideOffer, been: Int?): RideTaken {
+        val taken = CoroutineScope(Dispatchers.Main).async { Follow.acceptRideOffer(app, offer, been) }
+        pumpUntil("an answer") { taken.isCompleted }
+        return runBlocking { taken.await() }
+    }
+
+    /** The offer goes through Beta: having been there, they are taken on without it. */
+    @Test
+    fun anOfferIsPlannedAgainWithoutThePlacesTheyHaveBeenAt() {
+        val other = FastBus.ride("trip-22", dep, name = "22")
+        val onward = other.toBuilder().setFrom(other.getIntermediate(0)).clearIntermediate().build()
+        val tapped = offered(other, planned, 5..60 step 5, onward)
+        assertEquals(listOf("st:Beta"), tapped.journey.viaList.map { it.place.id })
         plan = LocalEngine.Answer.None
-        assertFalse("no way on without it", accepted(been = 1))
-        assertEquals("the offer is still there", "trip-22", Follow.rideOffer?.tripId)
+        assertEquals(RideTaken.FAILED, accepted(tapped, been = 1))
+        assertEquals("the offer is still there", tapped.id, Follow.rideOffer?.id)
+        plan = way(onward)
+        for (been in 0..1) assertEquals(
+            "another one than they tapped is on offer",
+            RideTaken.GONE,
+            accepted(tapped.copy(id = tapped.id - 1), been),
+        )
+        assertEquals(tapped.id, Follow.rideOffer?.id)
         assertEquals("trip-10", rideNow.tripId)
-        plan = way
-        assertTrue(accepted(been = 1))
+        assertEquals(RideTaken.TAKEN, accepted(tapped, been = 1))
         assertEquals("trip-22", rideNow.tripId)
         assertEquals(0, Follow.state.value!!.journey.viaCount)
         assertEquals("trip-22" to 0, engine.queries.last().run { onboard.tripId to viaCount })
         assertNull(Follow.rideOffer)
         assertTrue(engine.remoteCalls.isEmpty())
+    }
+
+    /** They rode through Beta, so the way on leaves it out: back to it takes far longer. */
+    private fun offeredPastBeta(): RideOffer {
+        val left = now / 1000 - 285
+        val other = FastBus.ride("trip-22", left, name = "22")
+        return offered(
+            other,
+            FastBus.ride("trip-10", left + 200),
+            205..260 step 5,
+            other.toBuilder().setFrom(other.getIntermediate(0)).clearIntermediate().build(),
+        )
+    }
+
+    @Test
+    fun aWayBackThatIsFarTooLateIsRefusedAndTheOfferStays() {
+        val tapped = offeredPastBeta()
+        assertEquals(0, tapped.journey.viaCount)
+        val model = Planner(app, Follow.client!!)
+        val messages = CopyOnWriteArrayList<String>()
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        scope.launch { model.effects.collect { if (it is Effect.Message) messages += it.text } }
+        val back = tapped.journey.getLegs(0).ride.toBuilder()
+        plan = way(back.setTo(back.to.toBuilder().setArr(back.to.arr + 3_000)).build())
+        model.takeRideOffer()
+        assertEquals("Beta", model.viaQuestion!!.via.place.name)
+        model.viaQuestion!!.answer(false)
+        pumpUntil("they are told") { messages.isNotEmpty() }
+        assertTrue("$messages", messages.single().endsWith("no longer gets you there in time: route not changed"))
+        assertEquals(listOf("st:Beta"), engine.queries.last().viaList.map { it.place.id })
+        assertEquals("trip-10", rideNow.tripId)
+        assertEquals(tapped.id, Follow.rideOffer?.id)
+        // Where nobody could ask, it is taken as it was offered.
+        val before = engine.queries.size
+        assertEquals(RideTaken.TAKEN, accepted(tapped, been = null))
+        assertEquals("trip-22" to 0, rideNow.tripId to Follow.state.value!!.journey.viaCount)
+        assertEquals(before, engine.queries.size)
+        scope.cancel()
+    }
+
+    @Test
+    fun anOfferDeclinedWhileTheyAreAskedEndsQuietly() {
+        offeredPastBeta()
+        val model = Planner(app, Follow.client!!)
+        val messages = CopyOnWriteArrayList<String>()
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        scope.launch { model.effects.collect { if (it is Effect.Message) messages += it.text } }
+        val before = engine.queries.size
+        model.takeRideOffer()
+        val answer = model.viaQuestion!!.answer
+        Follow.dismissRideOffer()
+        answer(false)
+        pump(30)
+        assertEquals(emptyList<String>(), messages.toList())
+        assertEquals("nothing is planned", before, engine.queries.size)
+        assertEquals("trip-10", rideNow.tripId)
+        scope.cancel()
     }
 
     /** Picked elsewhere, the trip has nothing to say to someone who is not on its way yet. */
