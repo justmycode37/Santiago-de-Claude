@@ -227,3 +227,38 @@ fn an_overlay_lies_between_the_ground_and_the_shapes() {
     let p = sheet.look();
     assert_eq!(sheet.at(&p, -100, 60), WHITE);
 }
+
+#[test]
+fn what_moves_over_a_still_map_does_not_draw_it_anew() {
+    let Some(mut sheet) = Sheet::new() else { return };
+    let line = json!([{"lines": [[off(-900., 0.), off(900., 20.)]], "stroke": [1, 0, 0, 1], "width": 12}]).to_string();
+    assert!(sheet.map.update("land", "true") && sheet.map.update("shapes.a", &line));
+    for pitch in [0., 50.] {
+        sheet.map.touch.set_tilt((pitch > 0.).then_some(crate::Tilt { chosen: pitch, from: 14. }));
+        sheet.map.camera.pitch = pitch;
+        let mut last = sheet.look();
+        for x in [-40., 0., 40.] {
+            let [lon, lat] = off(x, 5.);
+            let tram = json!({"rows": [{"id": "a", "at": [lat, lon], "colors": [0x2060ff, 0xffffff, 0x2060ff, 0x2060ff],
+                "mode": 2, "live": true, "label": "9"}]});
+            assert!(sheet.map.update("vehicles", &tram.to_string()));
+            let p = sheet.look();
+            assert!(p != last, "it moves");
+            assert!(!sheet.map.ground_changed(), "{pitch}: and nothing else");
+            // Drawn all at once it looks the same.
+            sheet.map.ground = None;
+            let to = sheet.picture.create_view(&Default::default());
+            sheet.map.draw(&to, [SIDE; 2]);
+            let whole = read(&sheet.map.gpu, &sheet.picture);
+            let most = p.iter().zip(&whole).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+            assert!(most <= 1, "{pitch}: {most}");
+            last = p;
+        }
+        // The map itself changes, or moves.
+        sheet.map.camera.bearing += 30.;
+        let turned = sheet.look();
+        assert!(turned != last);
+        assert!(sheet.map.update("shapes.a", "[]") && sheet.look() != turned);
+        assert!(sheet.map.update("shapes.a", &line) && sheet.look() == turned);
+    }
+}

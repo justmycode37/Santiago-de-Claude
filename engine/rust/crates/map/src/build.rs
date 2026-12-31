@@ -6,6 +6,7 @@ use crate::mesh::{Mesh, Vertex};
 use crate::rule::{Asked, Bits, Rule, Value};
 use crate::style::{Paint, Placement, SignLook, Style};
 use crate::tile::{self, Kind, Spot, EXTENT};
+use kante_station::Order;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -57,10 +58,13 @@ pub enum What {
     Photo,
     Land,
     Houses,
+    Station,
     Vehicle,
     /// A picture the host lays over the ground.
     Overlay,
     Trees,
+    /// The land and the streets at the start of a walk (src/hill.rs).
+    Hill,
 }
 impl What {
     /// It is for a layer or an overlay, and the same in every style.
@@ -76,7 +80,8 @@ impl Built {
 }
 impl From<u8> for What {
     fn from(n: u8) -> Self {
-        [Self::Ground, Self::Photo, Self::Land, Self::Houses, Self::Vehicle, Self::Overlay][usize::from(n.min(5))]
+        let all = [Self::Ground, Self::Photo, Self::Land, Self::Houses, Self::Station, Self::Vehicle, Self::Overlay];
+        all.get(usize::from(n)).copied().unwrap_or(Self::Hill)
     }
 }
 
@@ -166,8 +171,10 @@ pub fn make(what: What, style: &Style, id: TileId, files: &[Option<Vec<u8>>]) ->
         What::Land => file.and_then(|f| crate::land::decode(f, id)),
         What::Houses => file.and_then(crate::houses::read),
         What::Trees => crate::trees::read(id, files),
+        What::Station => file.zip(files.get(1).and_then(Option::as_deref)).and_then(|(f, o)| Order::make(o, f)),
         What::Vehicle => file.and_then(|f| crate::vehicles::read(f, id)),
         What::Overlay => file.and_then(crate::photo::decode_overlay),
+        What::Hill => crate::hill::read(style, files),
     };
     let raw = raw.unwrap_or_default();
     Built { raw: Some((what, raw)), ..Default::default() }

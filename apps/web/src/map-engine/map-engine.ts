@@ -1,7 +1,16 @@
 // The map's engine on a canvas (docs/map-engine.md). All that is decided about the map is decided in Rust; here it gets what only the page has:
 // the canvas, fingers, files from the network, a worker, and the time of the next frame.
-import { HELD, HOW, MOVES, NOW, WHOLE } from './program.ts';
-import type { Edges, Fingers, Program, TileJob, View, WebMap, WorkerAnswer, WorkerAsk } from './program.ts';
+import { HELD, HOW, MOVES, NOW, WHOLE } from "./program.ts";
+import type {
+  Edges,
+  Fingers,
+  Program,
+  TileJob,
+  View,
+  WebMap,
+  WorkerAnswer,
+  WorkerAsk,
+} from "./program.ts";
 
 export interface EngineOptions {
   /** The program's script and its WebAssembly (engine/client/build-map.sh), and the worker's script. */
@@ -31,7 +40,7 @@ const WORKERS = 2;
 const SHARPEST = 3;
 /** So often in a minute the graphics chip may be taken away before that is no accident any more. */
 const LOSSES = 3;
-const CALM = '(prefers-reduced-motion: reduce)';
+const CALM = "(prefers-reduced-motion: reduce)";
 const NONE = new Float64Array();
 
 export class MapEngine {
@@ -52,7 +61,8 @@ export class MapEngine {
   private losses: number[] = [];
   private hasFailed = false;
   private readonly ends = new AbortController();
-  private readonly workers: { it: Worker; busy: boolean; target?: WebMap }[] = [];
+  private readonly workers: { it: Worker; busy: boolean; target?: WebMap }[] =
+    [];
   private readonly loads = new Map<number, AbortController>();
   private readonly down = new Map<number, HTMLElement | null>();
   private tilted: boolean | undefined;
@@ -72,7 +82,9 @@ export class MapEngine {
     this.view = how.view;
     this.seen = new ResizeObserver(() => this.resize());
     void this.open();
-    matchMedia(CALM).addEventListener?.('change', () => this.beCalm(), { signal: this.ends.signal });
+    matchMedia(CALM).addEventListener?.("change", () => this.beCalm(), {
+      signal: this.ends.signal,
+    });
   }
 
   /** The program is a file like others: it may not come now. */
@@ -85,11 +97,11 @@ export class MapEngine {
       if (this.program) return; // (it is there, and this device cannot run it)
       const again = () => {
         clearTimeout(timer);
-        removeEventListener('online', again);
+        removeEventListener("online", again);
         if (!this.ended) void this.open(Math.min(wait * 2, 60000));
       };
       const timer = setTimeout(again, wait);
-      addEventListener('online', again, { signal: this.ends.signal });
+      addEventListener("online", again, { signal: this.ends.signal });
     }
   }
   private fail(e: unknown): void {
@@ -112,8 +124,9 @@ export class MapEngine {
     if (this.ended) return;
     this.program = program;
     for (let i = 0; i < WORKERS; i++) {
-      const w = { it: new Worker(worker, { type: 'module' }), busy: false };
-      w.it.onmessage = ({ data }: { data: WorkerAnswer }) => this.built(w, data);
+      const w = { it: new Worker(worker, { type: "module" }), busy: false };
+      w.it.onmessage = ({ data }: { data: WorkerAnswer }) =>
+        this.built(w, data);
       this.tell(w.it, { script: new URL(script, location.href).href, module });
       this.tell(w.it, { style: this.style, stamp: 0 });
       this.workers.push(w);
@@ -128,27 +141,43 @@ export class MapEngine {
   /** (of the canvas, not of the box: MapLibre's has no height, its canvases lie on the element around it) */
   private get size(): [number, number, number] {
     const { clientWidth, clientHeight } = this.canvas;
-    return [clientWidth || 1, clientHeight || 1, Math.min(devicePixelRatio || 1, SHARPEST)];
+    return [
+      clientWidth || 1,
+      clientHeight || 1,
+      Math.min(devicePixelRatio || 1, SHARPEST),
+    ];
   }
 
   /** On a new canvas: at the beginning, and when the browser has taken the graphics chip away. */
   private async start(): Promise<void> {
-    const canvas = document.createElement('canvas'),
-      upper = this.how.between && document.createElement('canvas');
+    const canvas = document.createElement("canvas"),
+      upper = this.how.between && document.createElement("canvas");
     this.canvas?.remove();
     this.upper?.remove();
     [this.canvas, this.upper] = [canvas, upper];
     for (const c of [canvas, upper])
-      if (c) c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none';
+      if (c)
+        c.style.cssText =
+          "position:absolute;inset:0;width:100%;height:100%;touch-action:none";
     this.box.prepend(canvas);
     if (upper) {
-      upper.style.pointerEvents = 'none';
+      upper.style.pointerEvents = "none";
       this.how.between?.after(upper);
     }
     const [w, h, ratio] = this.size;
-    for (const c of [canvas, upper]) if (c) [c.width, c.height] = [Math.round(w * ratio), Math.round(h * ratio)];
+    for (const c of [canvas, upper])
+      if (c)
+        [c.width, c.height] = [Math.round(w * ratio), Math.round(h * ratio)];
     const style = this.style;
-    const map = await this.program!.WebMap.start(canvas, upper, style, new Float64Array(this.view), w, h, ratio);
+    const map = await this.program!.WebMap.start(
+      canvas,
+      upper,
+      style,
+      new Float64Array(this.view),
+      w,
+      h,
+      ratio,
+    );
     if (this.ended || this.canvas !== canvas) return map.free();
     this.map = map;
     if (style !== this.style) map.style(this.style);
@@ -157,12 +186,19 @@ export class MapEngine {
       map.tilt(this.tilted);
       this.view[4] = NaN;
     }
-    map.travel(new Float64Array(this.view), new Float64Array(this.edges), HOW.atOnce, 0, 0, 0);
+    map.travel(
+      new Float64Array(this.view),
+      new Float64Array(this.edges),
+      HOW.atOnce,
+      0,
+      0,
+      0,
+    );
     this.see();
     if (this.how.input !== false) this.listen(this.how.input ?? canvas);
-    if (this.how.input !== undefined) canvas.style.pointerEvents = 'none';
+    if (this.how.input !== undefined) canvas.style.pointerEvents = "none";
     for (const c of [canvas, upper])
-      c?.addEventListener('webglcontextlost', (event) => {
+      c?.addEventListener("webglcontextlost", (event) => {
         event.preventDefault();
         if (this.canvas === canvas) this.lost(event);
       });
@@ -188,31 +224,41 @@ export class MapEngine {
         const { left, top } = on.getBoundingClientRect();
         return [e.clientX - left, e.clientY - top];
       };
-    on.style.touchAction = 'none';
+    on.style.touchAction = "none";
     const point = (kind: 0 | 1 | 2 | 3) => (e: PointerEvent) => {
       if (kind === 0 ? !this.takes(e) : !this.down.has(e.pointerId)) return;
       if (kind === 0) this.down.set(e.pointerId, on);
       if (kind > 1) this.down.delete(e.pointerId);
-      if (e.pointerType !== 'touch') this.how.onInput?.(e); // (a finger's TouchEvent has them all)
-      const turns = e.pointerType === 'mouse' && (e.button === 2 || (e.button === 0 && e.ctrlKey));
+      if (e.pointerType !== "touch") this.how.onInput?.(e); // (a finger's TouchEvent has them all)
+      const turns =
+        e.pointerType === "mouse" &&
+        (e.button === 2 || (e.button === 0 && e.ctrlKey));
       this.map?.pointer(kind, e.pointerId, ...at(e), e.timeStamp / 1000, turns);
       this.wake();
     };
-    on.addEventListener('pointerdown', point(0), { signal });
-    on.addEventListener('pointermove', point(1), { signal });
-    on.addEventListener('pointerup', point(2), { signal });
-    on.addEventListener('pointercancel', point(3), { signal });
-    on.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
+    on.addEventListener("pointerdown", point(0), { signal });
+    on.addEventListener("pointermove", point(1), { signal });
+    on.addEventListener("pointerup", point(2), { signal });
+    on.addEventListener("pointercancel", point(3), { signal });
+    on.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
     on.addEventListener(
-      'wheel',
+      "wheel",
       (e) => {
         if (e.defaultPrevented || !this.takes(e)) return;
         e.preventDefault();
         this.how.onInput?.(e);
         // (two fingers on a trackpad that go apart come as a wheel with Ctrl, in much smaller steps)
-        const unit = (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1) * (e.ctrlKey ? 5 : 1),
+        const unit =
+            (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1) *
+            (e.ctrlKey ? 5 : 1),
           swipes = e.deltaMode === 0 && !e.ctrlKey && !e.metaKey;
-        this.map?.wheel(...at(e), e.deltaX * unit, e.deltaY * unit, e.timeStamp / 1000, swipes);
+        this.map?.wheel(
+          ...at(e),
+          e.deltaX * unit,
+          e.deltaY * unit,
+          e.timeStamp / 1000,
+          swipes,
+        );
         this.wake();
       },
       { passive: false, signal },
@@ -244,7 +290,8 @@ export class MapEngine {
 
   /** Something has changed: a frame has to be drawn. */
   wake(): void {
-    if (!this.frame && this.map) this.frame = requestAnimationFrame((t) => this.draw(t));
+    if (!this.frame && this.map)
+      this.frame = requestAnimationFrame((t) => this.draw(t));
   }
 
   /** Now, not in the next frame. */
@@ -265,12 +312,16 @@ export class MapEngine {
     for (const a of map.asks()) this.load(a.id, a.address);
     this.build();
     for (const e of map.events()) {
-      if (e[0] === 'taken') this.capture();
+      if (e[0] === "taken") this.capture();
       this.how.onFingers?.(e);
     }
     if (goesOn) this.wake();
     // (nothing moves, but a file is to be asked for again, or the camera goes back to what it follows)
-    else if (due > 0) this.alarm = window.setTimeout(() => this.wake(), Math.max(0, due * 1000 - at) + 1);
+    else if (due > 0)
+      this.alarm = window.setTimeout(
+        () => this.wake(),
+        Math.max(0, due * 1000 - at) + 1,
+      );
     this.how.onFrame?.(goesOn);
   }
   private see(): Float64Array {
@@ -297,12 +348,26 @@ export class MapEngine {
       this.wake();
     };
     // (`app:` is what comes with this site; of `#<from>-<to>` only those bytes)
-    const [, own, from, to] = /^app:([^#]*)(?:#(\d+)-(\d+))?$/.exec(address) ?? [];
-    const headers: HeadersInit = to ? { Range: `bytes=${from}-${Number(to) - 1}` } : {};
-    fetch(own ? new URL(own, document.baseURI) : address, { signal: stop.signal, headers })
+    const [, own, from, to] =
+      /^app:([^#]*)(?:#(\d+)-(\d+))?$/.exec(address) ?? [];
+    const headers: HeadersInit = to
+      ? { Range: `bytes=${from}-${Number(to) - 1}` }
+      : {};
+    fetch(own ? new URL(own, document.baseURI) : address, {
+      signal: stop.signal,
+      headers,
+    })
       .then(async (r) => {
-        if (r.ok && r.status !== 204) answer(new Uint8Array(await r.arrayBuffer()), false);
-        else answer(undefined, r.status >= 500 || r.status === 429);
+        if (r.ok && r.status !== 204) {
+          const file = new Uint8Array(await r.arrayBuffer());
+          // (a server may send all of it)
+          answer(
+            to && r.status === 200
+              ? file.slice(Number(from), Number(to))
+              : file,
+            false,
+          );
+        } else answer(undefined, r.status >= 500 || r.status === 429);
       })
       .catch(() => answer(undefined, true));
   }
@@ -322,7 +387,10 @@ export class MapEngine {
     }
   }
 
-  private built(w: { busy: boolean; target?: WebMap }, { job, parts }: WorkerAnswer): void {
+  private built(
+    w: { busy: boolean; target?: WebMap },
+    { job, parts }: WorkerAnswer,
+  ): void {
     w.busy = false;
     const [vertices, indices, rest] = parts ?? [];
     if (w.target === this.map && vertices && indices && rest)
@@ -356,22 +424,54 @@ export class MapEngine {
    * @param aside the place is seen so many px from the middle
    * @returns seconds it takes
    */
-  travel(view: View, covered?: Edges, how: number = HOW.atOnce, seconds = 0, aside: [number, number] = [0, 0]): number {
+  travel(
+    view: View,
+    covered?: Edges,
+    how: number = HOW.atOnce,
+    seconds = 0,
+    aside: [number, number] = [0, 0],
+  ): number {
     if (!this.map) {
       this.view = view;
       this.edges = covered ?? this.edges;
       return 0;
     }
     const edges = covered ? new Float64Array(covered) : NONE,
-      takes = this.map.travel(new Float64Array(view), edges, how, seconds, ...aside);
+      takes = this.map.travel(
+        new Float64Array(view),
+        edges,
+        how,
+        seconds,
+        ...aside,
+      );
     this.see();
     this.wake();
     return takes;
   }
   /** Goes along with a place, to be told again as that moves on; none: no more. - `seconds`: until it is there, about */
-  follow(to: { at: [number, number]; zoom?: number; bearing?: number; covered: Edges; seconds: number } | null): void {
-    const { at = [NaN, NaN], zoom = NaN, bearing = NaN, covered = [], seconds = 0 } = to ?? {};
-    this.map?.follow(...(at as [number, number]), zoom, bearing, new Float64Array(covered), seconds);
+  follow(
+    to: {
+      at: [number, number];
+      zoom?: number;
+      bearing?: number;
+      covered: Edges;
+      seconds: number;
+    } | null,
+  ): void {
+    const {
+      at = [NaN, NaN],
+      zoom = NaN,
+      bearing = NaN,
+      covered = [],
+      seconds = 0,
+    } = to ?? {};
+    this.map?.follow(
+      ...(at as [number, number]),
+      zoom,
+      bearing,
+      new Float64Array(covered),
+      seconds,
+    );
     this.wake();
   }
   /** Something else covers the edges, and the picture stays where it is. */
@@ -380,7 +480,13 @@ export class MapEngine {
     this.wake();
   }
   /** The view that shows all places between the edges, no nearer than `nearest`. */
-  fit(places: number[], free: Edges, covered: Edges, nearest: number, bearing: number): View | undefined {
+  fit(
+    places: number[],
+    free: Edges,
+    covered: Edges,
+    nearest: number,
+    bearing: number,
+  ): View | undefined {
     const [p, f, c] = [places, free, covered].map((n) => new Float64Array(n)),
       to = this.map?.fit(p, f, c, nearest, bearing);
     return to && ([...to] as View);

@@ -9,7 +9,7 @@ One engine in Rust draws the map of all three apps: [`engine/rust/crates/map`](.
 1. **One path.** There is no second renderer, no fallback and no "simple mode". What one device cannot do, none does.
 2. **The limits of WebGL 2, everywhere.** See [Limits](#limits).
 3. **What the map looks like and how it moves is decided in Rust.** A host has no colour, no threshold and no curve of the map.
-4. **No frame without a reason.** The engine says after each frame whether another is needed. At rest it draws nothing.
+4. **No frame without a reason.** The engine says after each frame whether another is needed. At rest it draws nothing. Where only signs move (a vehicle, a name that fades), all that lies under them is kept in one picture from the second frame on, and the signs alone are drawn over it.
 
 ## Limits
 
@@ -114,6 +114,7 @@ These channels are the engine's own:
 | `hides` | `[ground, names]`: the host's own ground covers the engine's wholly, or its own names stand |
 | `shapes.<set>` | lines, areas and dots on the ground ([below](#shapes)) |
 | `overlay` | pictures over the ground ([below](#shapes)) |
+| `hill` | the first metres of a walk (`points` and `bounds` of the shared rule [`slope`](../engine/rust/crates/rules/src/slope.rs)), or `null`. Nothing is drawn: `hit` tells their heights and the streets round them, as that rule takes them, once both are there |
 
 ### Shapes
 
@@ -144,6 +145,22 @@ What an add-on or a page lays flat on the ground: pistes, a trail, the plan of a
 ```json
 {"address": "https://…/{z}/{x}/{y}.png", "deepest": 18, "box": [5.9, 45.8, 10.5, 47.9], "alpha": 0.7, "from": 8}
 ```
+
+### Files of the app
+
+A layer asks for what ships with an app as `app:<path>`, e.g. `app:stations/stops.bin`. Of a large file it wants some bytes only: `app:stations/stations.bin#4096-9216` is what goes from the first number to before the second. The host answers with those bytes and nothing else, as every address is answered: a slice of the file in the bundle or the assets, or on the web a request with `Range`.
+
+### Stations
+
+[`stations.rs`](../engine/rust/crates/map/src/stations.rs) stands the railway stations and the stops of trams, buses and boats on the tilted map: platforms, tracks, roofs, stairs, clocks, signs and what is written on them. [`crates/station`](../engine/rust/crates/station/src/lib.rs) reads them and makes their triangles, on the threads for jobs. Its channel is `stations`:
+
+| Key | |
+| --- | --- |
+| `stations` | whether they are there |
+| `much` | how far away they are seen, a share of the usual (1) |
+| `lean` | data or the battery have to last |
+
+They come from `app:stations/stations.bin` and `app:stations/stops.bin`, first the table of each and then a few kB for each station that is near. A stop has no heights of its own and is laid on the land, again when finer land is there. Each piece of a station has three levels of detail, and all of them together keep to 120,000 triangles. `World::replace` takes away the houses a station has itself. Over pictures from the air what lies flat has the picture on it. `hit("stations.state", …)` counts, for measuring.
 
 ### Two surfaces
 

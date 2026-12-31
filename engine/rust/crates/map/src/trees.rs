@@ -445,7 +445,7 @@ impl Layer for Trees {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::houses::tests::{others, Town, ON};
+    use crate::houses::tests::{others, Town, ON, STYLE};
 
     fn files(address: &str) -> Option<Vec<u8>> {
         match address {
@@ -458,13 +458,10 @@ mod tests {
             _ => None,
         }
     }
-    const LIGHT: &str = r##"{"version":8,"sources":{},"layers":[
-        {"id":"ground","type":"background","paint":{"background-color":"#f8f8f8"}}]}"##;
-
     #[test]
     fn trees_stand_on_the_tilted_map_near_and_far() {
         let square = Square { x: 440, y: 399 }.ends();
-        let Some(mut town) = Town::over((square[0] + square[1]) / 2., files) else { return };
+        let Some(mut town) = Town::over((square[0] + square[1]) / 2., 500, STYLE, files) else { return };
         let state = |town: &mut Town| {
             town.rest();
             serde_json::from_str::<serde_json::Value>(&town.map.hit("scenery.trees", DVec2::ZERO).unwrap()).unwrap()
@@ -479,10 +476,10 @@ mod tests {
 
         // Another style needs none of the files again; a dark one has other trees, and an opening none.
         town.asked.clear();
-        town.map.set_style(&LIGHT.replace("f8f8f8", "101010")).unwrap();
+        town.map.set_style(&STYLE.replace("f8f8f8", "101010")).unwrap();
         assert!(others(&town.rest(), &with) > 60_000);
         assert!(town.asked.iter().all(|a| !a.contains("vegetation")), "{:?}", town.asked);
-        town.map.set_style(LIGHT).unwrap();
+        town.map.set_style(STYLE).unwrap();
         let [w, n, e, s] = [square[0].x - 1e-5, square[0].y - 1e-5, square[1].x + 1e-5, square[1].y + 1e-5];
         let ring = [(w, n), (e, n), (e, s), (w, s)].map(|(x, y)| lon_lat(DVec2::new(x, y)));
         let open = town.told(&serde_json::json!({ "houses": true, "open": [ring] }).to_string());

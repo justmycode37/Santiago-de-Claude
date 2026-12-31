@@ -76,7 +76,7 @@ pub struct Houses {
     version: u32,
     gone: FxHashSet<u64>,
     /// In whose place another layer has something.
-    replaced: FxHashSet<u64>,
+    replaced: crate::world::Replaced,
     open: Vec<Vec<DVec2>>,
     /// The tilesets, once the first file has named them, and what each says.
     sets: Option<Vec<(String, Option<Option<Dataset>>)>>,
@@ -320,7 +320,12 @@ impl Layer for Houses {
             let corners = corners.map(|(x, y)| world.eye.under(b.place + DVec2::new(x, -y) * metre));
             let stands = Some((corners, self.version));
             if b.stands != stands {
-                b.stand(&world.eye, |k| self.gone.contains(&k) || self.replaced.contains(&k), &self.open, world.stage);
+                b.stand(
+                    &world.eye,
+                    |k| self.gone.contains(&k) || self.replaced.contains_key(&k),
+                    &self.open,
+                    world.stage,
+                );
                 b.stands = stands;
             }
             let Some(walls) = b.walls() else { continue };

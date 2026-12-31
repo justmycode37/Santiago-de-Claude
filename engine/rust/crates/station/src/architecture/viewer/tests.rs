@@ -72,6 +72,9 @@ fn plan() -> Value {
         "graph": {"nodes": [[1, 5.2, 0], [30, 6, -1]], "edges": []}
     })
 }
+fn load(files: Value) -> Value {
+    json!(serde_json::from_value::<crate::library::Load>(files).unwrap().open().unwrap())
+}
 /// Opens a station as a host does, from the text of its two files. Answers its handle.
 fn open(more: Value, solid: Value) -> Value {
     let mut model = json!({"levels": solid["levels"], "graph": {"nodes": [], "edges": []}});
@@ -81,10 +84,7 @@ fn open(more: Value, solid: Value) -> Value {
         v["key"] = json!("t");
         v["origin"] = json!([8, 47]);
     }
-    let load = json!({"ways": {"load": {"model": model.to_string(), "solid": floors.to_string()}}});
-    let answer: Value = serde_json::from_str(&crate::answer(&load.to_string())).unwrap();
-    assert!(answer["is"]["id"].is_u64(), "{answer}");
-    answer["is"]["id"].clone()
+    load(json!({"model": model.to_string(), "solid": floors.to_string()}))
 }
 fn colours() -> Value {
     world::COLOURS.iter().map(|&k| (k.to_owned(), json!(0x808080))).collect::<serde_json::Map<_, _>>().into()
@@ -408,7 +408,7 @@ fn what_is_drawn_comes_from_the_open_station() {
     model["areas"] = json!([{"kind": "platform", "level": -1, "ring": [[0, 0], [40, 0], [40, 4], [0, 4]]}]);
     model["shellMesh"] = json!([{"kind": "roof", "positions": [0, 0, 9, 40, 0, 9, 0, 12, 9], "indices": [0, 1, 2]}]);
     model["layout"] = json!(["axis"]);
-    let model = crate::ways::get(open(model, station()).as_u64().unwrap()).unwrap();
+    let model = crate::library::get(open(model, station()).as_u64().unwrap()).unwrap();
     let drawn = model.drawn().unwrap();
     assert_eq!((drawn.platforms.len(), drawn.roofs.len(), drawn.layout), (1, 1, true));
     // A stretch by its middle, a sign without a place of its own by its node.
@@ -434,10 +434,7 @@ fn an_edge_to_no_node_opens_no_wall() {
     let floor = json!({"level": 0, "z": 0, "rings": [[[0, 0], [40, 0], [40, 20], [0, 20]]]});
     let wall = json!({"level": 0, "z": 0, "kind": "wall", "line": [[20, 0], [20, 20]]});
     let solid = json!({"key": "t", "levels": model["levels"], "slabs": [floor], "walls": [wall]});
-    let load = |model: &Value| -> Value {
-        let load = json!({"ways": {"load": {"model": model, "solid": solid}}});
-        serde_json::from_str::<Value>(&crate::answer(&load.to_string())).unwrap()["is"]["id"].clone()
-    };
+    let load = |model: &Value| load(json!({"model": model, "solid": solid}));
     assert_eq!(seen_from(&load(&model), [15., 4.], &[([25., 4.], None), ([25., 12.], None)]), [true, false]);
     // Without heights nobody knows where its floors are.
     model.as_object_mut().unwrap().remove("heights");
