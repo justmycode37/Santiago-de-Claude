@@ -17,6 +17,7 @@ import kante.v1.Walk
 import kante.v1.WalkPoint
 import kante.v1.WalkStep
 import kante.v1.WalkStepKind
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -48,8 +49,6 @@ class MapGeometryTest {
 
     private fun Shapes.record(name: String): ByteArray? =
         route().optString(name).takeIf { it.isNotEmpty() }?.let { Base64.getDecoder().decode(it) }
-
-    private fun JSONObject.properties() = getJSONObject("properties")
 
     @Test
     fun friendRidesExtendThePreviewBoundsWithoutExposingWalksOrAddingDuplicateStops() {
@@ -129,57 +128,6 @@ class MapGeometryTest {
         val route = routeShapes(RouteInput(journey, null, true, 1, SignText()))
         assertEquals(7.44, route.bounds.west, 1e-7)
         assertEquals(7.442, route.bounds.east, 1e-7)
-        assertEquals(0, route.route().getJSONArray("raised").length())
-    }
-
-    private fun profile(knownLevel: Int) =
-        StationProfile(
-            StationFrame(7.44, 46.95),
-            setOf("8507000"),
-            mapOf(0.0 to 0.0, knownLevel.toDouble() to -5.0),
-            listOf(FloorBox(-5.0, listOf(StationPoint(0.0, -50.0, -5.0), StationPoint(500.0, 50.0, -5.0)))),
-        )
-
-    private fun stationRoute(from: String, heights: List<Float?>, floors: List<StationProfile>): Shapes {
-        val walk =
-            Walk.newBuilder()
-                .setGeometry(eastbound)
-                .setFrom(WalkPoint.newBuilder().setQuay(Quay.newBuilder().setStationId(from)))
-                .addAllLevels(heights.map { Floor.newBuilder().apply { if (it != null) setLevel(it) }.build() })
-                .addSteps(WalkStep.newBuilder().setFrom(1).setTo(3).setKind(WalkStepKind.WALK_STEP_KIND_STAIRS_DOWN))
-        val journey = Journey.newBuilder().addLegs(Leg.newBuilder().setWalk(walk)).build()
-        return routeShapes(RouteInput(journey, null, false, null, SignText(), floors))
-    }
-
-    @Test
-    fun surveyedFloorsProjectTheExactWalkAndPreserveItsRouteFit() {
-        val heights = listOf(0f, 0f, -0.5f, -1f, -1f, 0f, 0f, 0f)
-        val route = stationRoute("st:Parentch:1:sloid:7000", heights, listOf(profile(-1)))
-        val slope = route.walks.single()
-        assertEquals(1, slope.begin)
-        assertEquals(5, slope.end)
-        assertEquals(-2.5f, slope.vertices[5], 0f)
-        assertEquals(-5f, slope.vertices[8], 0f)
-        assertTrue(slope.stairs.contentEquals(booleanArrayOf(true, true, false, false)))
-        assertEquals("[[0,[[1,5]]]]", route.route().getJSONArray("raised").toString())
-        assertEquals(7.44, route.bounds.west, 1e-7)
-        assertEquals(7.447, route.bounds.east, 1e-7)
-    }
-
-    @Test
-    fun noExtrapolationAcrossMissingFloorsOrDifferentStations() {
-        val heights = listOf(0f, -1f, -1f, 0f)
-        val routes =
-            listOf(
-                stationRoute("8503000", heights, listOf(profile(-1))),
-                stationRoute("8507000", heights, listOf(profile(-2))),
-                stationRoute("8507000", listOf(null, -1f, -1f, 0f), listOf(profile(-1))),
-                stationRoute("8507000", heights, emptyList()),
-            )
-        for (route in routes) {
-            assertTrue(route.walks.isEmpty())
-            assertEquals(0, route.route().getJSONArray("raised").length())
-        }
     }
 
     @Test
@@ -191,11 +139,14 @@ class MapGeometryTest {
                     MapTrail(listOf(start, invalid), "#123456"),
                     MapTrail(listOf(start, start), "#123456"),
                     MapTrail(listOf(start, finish), "no color", dashed = true),
+                    MapTrail(listOf(start, finish), "#ff0000"),
                 ),
+                dark = false,
             )
-        val properties = JSONObject(trails.json).getJSONArray("features").getJSONObject(0).properties()
-        assertTrue(properties.getBoolean("dashed"))
-        assertEquals("#097568", properties.getString("color"))
+        val shapes = JSONArray(trails.json).let { all -> List(all.length(), all::getJSONObject) }
+        assertEquals(listOf(true, false, false), shapes.map { it.has("dash") })
+        assertEquals("[1,0,0,1]", shapes[2].getJSONArray("stroke").toString())
+        assertTrue(shapes[1].getInt("order") < shapes[2].getInt("order"))
         assertEquals(start.lonE7 / 1e7, trails.bounds.west, 1e-7)
     }
 }

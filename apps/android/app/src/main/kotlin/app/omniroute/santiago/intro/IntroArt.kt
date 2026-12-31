@@ -482,7 +482,7 @@ internal fun DemoSketch(frame: DemoFrame, rideColor: Color, youAt: (Size) -> Off
         drawRect(ground)
         val at = youAt(size)
         val lat = DemoRoute.lat(frame.you)
-        // MapLibre's scale: 512 px tiles at zoom 0, in dp
+        // the map's scale: 512 px tiles at zoom 0, in dp
         val perMetre = (512.0 * 2.0.pow(frame.zoom) / (40_075_016.686 * cos(lat * PI / 180))).toFloat() * density
         val b = frame.bearing * PI / 180
         val fx = sin(b).toFloat()

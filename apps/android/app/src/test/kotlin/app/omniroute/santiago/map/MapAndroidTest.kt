@@ -23,12 +23,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.maplibre.android.geometry.LatLng
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Check the real Android parcel and graphics APIs without creating a MapView or loading JNI. */
+/** Check the real Android parcel and graphics APIs without the engine. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -168,27 +167,19 @@ class MapAndroidTest {
             } finally {
                 parcel.recycle()
             }
-        val camera = restored.initial(1080, 1920)
-        assertEquals(LatLng(look.lat, look.lon), camera.target)
-        assertEquals(look.zoom, camera.zoom, 0.0)
-        assertEquals(look.pitch, camera.tilt, 0.0)
-        assertEquals(look.bearing, camera.bearing, 0.0)
-        assertArrayEquals(insets, camera.padding, 0.0001)
+        assertEquals(look, restored.look)
+        assertArrayEquals(insets, restored.edges(1080, 1920), 0.0001)
         assertFalse(restored.pending(MapCamera(21)))
         assertTrue(restored.pending(MapCamera(22)))
-        val rotated = restored.initial(1920, 900).padding!!
+        val rotated = restored.edges(1920, 900)
         assertTrue(rotated[1] + rotated[3] < 900)
     }
 
     @Test
-    fun spritesHaveVisibleCentresAndClearCorners() {
+    fun aPinHasAVisibleCentreAndClearCorners() {
         val event = Place.newBuilder().setId("ev:bern").setIcon("food").build()
         val pin = checkNotNull(communityPinBitmap(event, 96))
-        val images = listOf(pin, roadPortalIcon(true), roadPortalIcon(false))
-        for (image in images) {
-            assertEquals(0, Color.alpha(image.getPixel(0, 0)))
-            assertEquals(255, Color.alpha(image.getPixel(image.width / 2, image.height / 2)))
-        }
-        assertEquals(320, images[1].density)
+        assertEquals(0, Color.alpha(pin.getPixel(0, 0)))
+        assertEquals(255, Color.alpha(pin.getPixel(pin.width / 2, pin.height / 2)))
     }
 }

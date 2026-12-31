@@ -71,7 +71,7 @@ internal class MapFiles(
     val client: OkHttpClient =
         network
             .newBuilder()
-            // (as many as MapLibre has by itself; those who wait for the same file count too)
+            // (those who wait for the same file count too)
             .dispatcher(Dispatcher().apply { maxRequestsPerHost = 20 })
             .apply { interceptors().add(0, Interceptor(::answer)) }
             .build()

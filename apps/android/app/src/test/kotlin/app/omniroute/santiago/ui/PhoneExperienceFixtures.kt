@@ -402,7 +402,7 @@ internal object PhoneExperienceFixtures {
 }
 
 /**
- * Mounts the real [Santiago] app in inspection mode (omitting only native MapLibre GL), applying [fontScale]
+ * Mounts the real [Santiago] app in inspection mode (omitting only the map), applying [fontScale]
  * consistently to both [LocalDensity] and [LocalConfiguration] and keeping motion reduced for deterministic Robolectric
  * assertions and crisp screenshots.
  */

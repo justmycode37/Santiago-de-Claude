@@ -38,7 +38,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Exercises the actual Compose launcher offline. Inspection mode omits the native MapLibre GL surface only. Plans come
+ * Exercises the actual Compose launcher offline. Inspection mode omits only the map. Plans come
  * from a local engine session.
  */
 @RunWith(RobolectricTestRunner::class)

@@ -759,7 +759,7 @@ internal class MapMarkers(
         return rendered
     }
 
-    /** Core fleet + pan-reselect + follow step exposed for Robolectric tests without MapLibre JNI. */
+    /** Core fleet + pan-reselect + follow step exposed for Robolectric tests without the engine. */
     internal fun stepFleetForTest(
         centerLat: Double,
         centerLon: Double,
@@ -796,7 +796,7 @@ internal class MapMarkers(
     /** Executes one scheduled timer tick without forcing unrelated channels, for regression tests. */
     internal fun stepTickForTest(): Long = stepAndPushNow(forceVehicles = false, forceFollow = false)
 
-    /** Core Follow marker step exposed for Robolectric tests without MapLibre JNI. */
+    /** Core Follow marker step exposed for Robolectric tests without the engine. */
     internal fun stepFollowMarkersForTest(
         frame: MapFrame,
         nowMs: Long,

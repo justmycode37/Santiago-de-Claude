@@ -87,26 +87,25 @@ private val hexColor = Regex("#[A-Fa-f0-9]{6}")
 internal fun trailShapes(trails: List<MapTrail>, dark: Boolean): Shapes {
     val bounds = Bounds()
     val shapes = JSONArray()
-    trails.forEachIndexed { n, trail ->
+    trails.forEach { trail ->
         val points = trail.points
-        if (points.size < 2 || points.any { !it.usable() } || points.all { it == points[0] }) return@forEachIndexed
+        if (points.size < 2 || points.any { !it.usable() } || points.all { it == points[0] }) return@forEach
         points.forEach(bounds::add)
         val line = JSONArray().put(JSONArray(points.map { JSONArray().put(it.lon).put(it.lat) }))
-        fun stroke(id: String, color: String, alpha: Double, width: Int, order: Int) =
+        fun stroke(color: String, alpha: Double, width: Int, order: Int) =
             JSONObject()
-                .put("id", id)
                 .put("lines", line)
                 .put("stroke", JSONArray(color.drop(1).chunked(2).map { it.toInt(16) / 255.0 } + alpha))
                 .put("width", width)
                 .put("order", order)
         val color = trail.color.takeIf(hexColor::matches) ?: "#097568"
-        if (trail.dashed) shapes.put(stroke("$n", color, 1.0, 4, 1).put("dash", JSONArray("[1.4,1]")).put("butt", true))
+        if (trail.dashed) shapes.put(stroke(color, 1.0, 4, 1).put("dash", JSONArray("[1.4,1]")).put("butt", true))
         else
             shapes
-                .put(stroke("$n edge", if (dark) "#0b0d10" else "#ffffff", 0.93, 7, 0))
-                .put(stroke("$n", color, 1.0, 4, 1))
+                .put(stroke(if (dark) "#0b0d10" else "#ffffff", 0.93, 7, 0))
+                .put(stroke(color, 1.0, 4, 1))
     }
-    return Shapes(JSONObject().put("trails", shapes).toString(), bounds)
+    return Shapes(shapes.toString(), bounds)
 }
 
 internal data class PlatformSelection(val stationId: String, val ref: String)

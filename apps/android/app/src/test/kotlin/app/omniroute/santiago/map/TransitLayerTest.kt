@@ -87,7 +87,6 @@ class TransitLayerTest {
             buildings = false,
             hiking = hiking,
             stations3d = false,
-            relief = false,
             accuracy = null,
             error = "",
             onTap = {},

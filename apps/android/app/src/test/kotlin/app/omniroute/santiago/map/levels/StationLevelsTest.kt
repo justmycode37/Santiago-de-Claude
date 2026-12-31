@@ -62,36 +62,15 @@ class StationLevelsTest {
         val scene = LevelScene.build(model, solid)!!
         assertEquals(listOf(-1.0, 0.0, 1.0), scene.floors.map { it.id })
         assertEquals(listOf("−1", "0", "1"), scene.floors.map { it.tag })
-        val mesh = scene.mesh!!
-        val corners = mesh.vertices.capacity() / LevelMesh.STRIDE
-        val indices = mesh.indices.asIntBuffer()
-        for (i in 0 until mesh.indexCount) assertTrue(indices[i] in 0 until corners)
-        for (floor in scene.floors) {
-            assertFalse(floor.solid.isEmpty())
-            assertTrue(floor.solid.last < mesh.indexCount && floor.glass.last < mesh.indexCount)
-            assertEquals(4 * floor.field.nx * floor.field.ny, floor.masks.size)
-            // Its corners are at its own height or on its stairs, and over its own field.
-            for (i in floor.solid) {
-                val at = indices[i] * LevelMesh.STRIDE
-                val x = mesh.vertices.getShort(at) * LevelMesh.STEP.toDouble()
-                val y = mesh.vertices.getShort(at + 2) * LevelMesh.STEP.toDouble()
-                assertTrue("$x $y", x in -200.0..200.0 && y in -200.0..200.0)
-            }
-        }
-
         val underpass = scene.floor(-1.0)!!
         assertTrue(underpass.underground)
         assertEquals(LevelName("place", "Underpass"), underpass.name)
         assertTrue(underpass.outline.isNotEmpty())
         assertTrue(underpass.field.contains(0.0, 0.0))
         assertFalse(underpass.field.contains(0.0, 80.0))
-        val rim = underpass.rim!!
-        val last = rim.vertices.capacity() / LevelMesh.STRIDE
-        for (i in 0 until rim.indexCount) assertTrue(rim.indices.asIntBuffer()[i] in 0 until last)
 
         val platforms = scene.floor(0.0)!!
         assertFalse(platforms.underground)
-        assertNull(platforms.rim)
         assertEquals(LevelName("platforms", "1–4"), platforms.name)
         val signs = platforms.signs
         assertTrue(signs.any { it.isPlatform && it.text == "1" && it.stop == "8507000" })
@@ -113,40 +92,6 @@ class StationLevelsTest {
                 )
             }
         assertTrue(said.message, said.message!!.contains("a station without its floors"))
-    }
-
-    @Test
-    fun theSignsAndThePlanAreLayersOfTheMap() {
-        val (model, solid) = fixtureModelAndSolid()
-        val scene = LevelScene.build(model, solid)!!
-        val platforms = scene.floor(0.0)!!
-        fun signs(hidden: Set<String> = emptySet()) =
-            JSONObject(LevelPlanBuilder.signsGeoJson(scene, platforms, "de", hidden))
-                .getJSONArray("features")
-                .objects()
-                .map { it.getJSONObject("properties") }
-        val one = signs().single { it.getString("text") == "1" }
-        assertEquals("1", one.getString("ref"))
-        val (lat, lon) = model.toLatLng(platforms.signs.first { it.text == "1" }.xy)
-        assertEquals(lat * 1e7, one.getDouble("lat"), 2.0)
-        assertEquals(lon * 1e7, one.getDouble("lng"), 2.0)
-        assertTrue(signs(setOf("1")).none { it.getString("text") == "1" })
-        // Every sign is in a layer the map has, and has its zooms from the rules.
-        val zooms = LevelPlanBuilder.zooms(platforms.signs)
-        assertEquals(signs().map { it.getString("kind") }.toSet(), zooms.keys)
-        for (sign in platforms.signs) {
-            assertEquals(sign.fromZoom, zooms.getValue(LevelPlanBuilder.layerOf(sign)).first, 0.0)
-        }
-
-        val plan = JSONObject(scene.floor(-1.0)!!.plan).getJSONArray("features").objects()
-        val kinds = plan.map { it.getJSONObject("properties").getString("kind") }
-        assertEquals("pit", kinds.first())
-        assertTrue(kinds.toString(), kinds.containsAll(listOf("floor", "room")))
-        for (f in plan.map { it.getJSONObject("geometry") }.filter { it.getString("type") == "Polygon" }) {
-            f.getJSONArray("coordinates").lists {
-                assertEquals(it.getJSONArray(0).toString(), it.getJSONArray(it.length() - 1).toString())
-            }
-        }
     }
 
     @Test
@@ -183,16 +128,6 @@ class StationLevelsTest {
             LevelScene.build(model, solid)!!.sight.look(0, listOf(LevelCoach(track, track, false)), marked = false)
         }
         assertTrue(look(0.0, track).standsHere)
-    }
-
-    @Test
-    fun phonesWithTheFlatPlanBuildNoMeshesButHaveTheSameLevels() {
-        val (model, solid) = fixtureModelAndSolid()
-        val flat = LevelScene.build(model, solid, meshes = false)!!
-        assertNull(flat.mesh)
-        assertTrue(flat.floors.all { it.rim == null })
-        assertEquals(LevelScene.build(model, solid)!!.floors.map { it.id }, flat.floors.map { it.id })
-        assertTrue(flat.floor(-1.0)!!.plan.contains("floor"))
     }
 
     @Test

@@ -33,7 +33,8 @@ enum class MapState {
  * all of that from these numbers (`KanteMapNow` in kante_map.h), on any thread and without the map. Here lengths are
  * pixels, there they are points.
  */
-class MapNow internal constructor(private val n: DoubleArray, private val density: Double) {
+class MapNow
+internal constructor(private val n: DoubleArray, private val density: Double, private val inSight: BBox? = null) {
     val look
         get() = MapEngineLook(n[0], n[1], n[2], n[3], n[4])
 
@@ -67,8 +68,9 @@ class MapNow internal constructor(private val n: DoubleArray, private val densit
     internal val due
         get() = n[DUE]
 
-    /** West, south, east and north of all ground in sight. */
+    /** All ground in sight. ([inSight] is a test's, which has no engine.) */
     val box: BBox by lazy {
+        inSight?.let { return@lazy it }
         val b = DoubleArray(4)
         MapEngineLibrary.nowBounds(n, b)
         BBox.newBuilder().setSouthWest(coord(b[1], b[0])).setNorthEast(coord(b[3], b[2])).build()

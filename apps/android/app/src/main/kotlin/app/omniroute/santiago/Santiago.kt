@@ -1272,7 +1272,7 @@ private fun MapWorkspace(
         DisposableEffect(controls) {
             onDispose { controls.attributionOverlay = null }
         }
-        // Android Studio previews have no OpenGL context or native MapLibre library.
+        // Android Studio previews have no library of the engine.
         if (!LocalInspectionMode.current)
             key(model.retryMap) {
                 val gpsCourse = if (guidance?.gps == true) fix?.course else null

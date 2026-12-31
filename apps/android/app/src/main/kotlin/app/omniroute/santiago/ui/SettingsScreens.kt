@@ -869,7 +869,7 @@ internal fun SettingsScreen(
                                         iconPath = WebIcons.MapPin,
                                         iconColor = colors.barSecondary,
                                         glyphStyle = SettingsGlyphStyle.Tinted,
-                                        detail = "© swisstopo · © OpenStreetMap · MapLibre",
+                                        detail = "© swisstopo · © OpenStreetMap",
                                         onClick = {
                                             model.send(Effect.Browse("https://www.openstreetmap.org/copyright"))
                                         },

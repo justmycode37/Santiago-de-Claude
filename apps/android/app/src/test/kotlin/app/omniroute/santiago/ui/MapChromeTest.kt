@@ -376,7 +376,7 @@ class MapChromeTest {
         ui.onNodeWithText("Views").assertIsDisplayed().performClick()
         ui.onNodeWithContentDescription("3D terrain").assertIsDisplayed().performClick()
         ui.runOnIdle {
-            assertTrue(model.terrainOpen)
+            assertEquals(60.0, model.camera?.tilt)
             assertTrue(model.satellite)
             assertEquals(before, model.center)
         }
@@ -428,8 +428,8 @@ class MapChromeTest {
         ui.onNodeWithText("Buildings in 3D").assertIsDisplayed()
         ui.onNodeWithContentDescription("3D terrain").assertIsDisplayed().performClick()
         ui.runOnIdle {
-            assertTrue(model.terrainOpen)
-            model.terrainOpen = false
+            assertEquals(60.0, model.camera?.tilt)
+            model.move(pitch = 0.0, animate = false)
         }
         ui.onNodeWithText("Map layers").assertDoesNotExist()
         ui.onNodeWithContentDescription("Maps").performClick()

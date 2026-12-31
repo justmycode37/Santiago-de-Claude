@@ -574,7 +574,6 @@ class MapControlsAndAttributionLayoutTest {
         ui.onNodeWithText("© swisstopo").assertIsDisplayed()
         ui.onNodeWithText("© OpenStreetMap contributors").assertIsDisplayed()
         ui.onNodeWithText("opentransportdata.swiss").assertIsDisplayed()
-        ui.onNodeWithText("MapLibre Native").assertIsDisplayed()
         ui.onNodeWithText(RELIEF_CREDIT).assertIsDisplayed()
         ui.onNodeWithText("© SBB CFF FFS · Bern 3D").assertIsDisplayed()
         ui.onNodeWithText("© Stadt Bern").assertIsDisplayed()
@@ -597,7 +596,6 @@ class MapControlsAndAttributionLayoutTest {
                         modifier = Modifier.align(Alignment.BottomStart).testTag("shared-hiking-attr"),
                         dark = false,
                         hiking = true,
-                        relief = true,
                         stationCredits = listOf("© SBB CFF FFS · Zürich HB"),
                     )
                 }

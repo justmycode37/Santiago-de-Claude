@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Cold and warm starts through the manifest Activity. The host JVM has no Android MapLibre shared object, so this
+ * Cold and warm starts through the manifest Activity. The host JVM has no Android map engine, so this
  * exercises the real missing-renderer fallback instead of changing the app or substituting a map.
  */
 @RunWith(RobolectricTestRunner::class)

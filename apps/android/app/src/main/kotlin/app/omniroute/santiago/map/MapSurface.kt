@@ -296,7 +296,7 @@ internal class MapSurface(
         shapeJobs.remove(name)?.cancel()
         if (empty) {
             shapes.remove(name)
-            engine.update(name, if (name == ROUTE) """{"route":[]}""" else """{"trails":[]}""")
+            engine.update(name, if (name == ROUTE) """{"route":[]}""" else "[]")
             return
         }
         shapeJobs[name] = scope.launch {
