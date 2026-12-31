@@ -3,14 +3,17 @@
 use crate::build::What;
 use crate::camera::{mercator, TileId};
 use crate::land::Eye;
+use crate::landmarks::LIST;
 use crate::layers::{Frame, Layer};
 use crate::letters::{Letters, Setting, BORDER, EM};
 use crate::world::{ramp, Kind, Pass, Program, Solid, Stage, When, World};
 use glam::{DVec2, DVec3, Vec3};
+use kante_house::tile;
+use kante_scenery::landmark::{Entry, List};
 use kante_station::detail::{lens, level, tight, Fade, FADE, MOST, REACH};
 use kante_station::file::{Head, Row, HEAD};
 use kante_station::land::Ground;
-use kante_station::mesh::{Bounds, Mesh, Mouth, Vertex, Words, MOUTHS};
+use kante_station::mesh::{Bounds, Carrier, Mesh, Mouth, Vertex, Words, MOUTHS};
 use kante_station::rails::Rails;
 use kante_station::Order;
 use rustc_hash::FxHashMap;
@@ -74,6 +77,20 @@ struct Line {
     metre: f64,
     /// swisstopo's buildings it has itself.
     own: Vec<u64>,
+}
+
+/// A landmark a line goes over on rails of its own: where, and metres round it.
+struct Bridge {
+    key: u64,
+    place: DVec2,
+    reach: f32,
+}
+fn bridges(list: &[u8]) -> Vec<Bridge> {
+    let all = List::read(list).map(|l| l.landmarks).unwrap_or_default();
+    let bridge = |e: &Entry| {
+        Some(Bridge { key: tile::key(e.replaces.first()?), place: mercator(e.lon, e.lat), reach: e.rails? })
+    };
+    all.iter().filter_map(bridge).collect()
 }
 
 struct Standing {
@@ -156,6 +173,8 @@ type Coming = (Vec<u8>, f32, [Option<TileId>; 5]);
 pub struct Stations {
     told: Told,
     tables: [Table; 2],
+    /// The landmarks with rails of their own; `None`: not known yet.
+    bridges: Option<Vec<Bridge>>,
     /// `None`: the file is damaged there.
     standing: FxHashMap<Key, Option<Standing>>,
     coming: FxHashMap<Key, Coming>,
@@ -214,6 +233,14 @@ impl Line {
     fn there(&self, [x, y]: [f32; 2]) -> DVec2 {
         self.place + DVec2::new(x.into(), -f64::from(y)) * self.metre
     }
+    /// The bridges as near as it reaches, in its metres.
+    fn carriers(&self, all: &[Bridge]) -> Vec<Carrier> {
+        let carrier = |b: &Bridge| {
+            let away = (b.place - self.place) / self.metre;
+            Carrier { key: b.key, middle: DVec2::new(away.x, -away.y).as_vec2(), reach: b.reach }
+        };
+        all.iter().map(carrier).filter(|c| c.middle.length() < self.row.reach + c.reach).collect()
+    }
     /// The elevation tiles under its middle and its corners.
     fn under(&self, eye: &Eye) -> [Option<TileId>; 5] {
         let r = self.row.reach;
@@ -221,7 +248,7 @@ impl Line {
     }
     /// What is needed besides the file to make it, and metres above the sea its heights are counted from then.
     /// `None`: the land under it is not known yet.
-    fn order(&self, eye: &Eye, step: f32, on_land: bool) -> Option<(Vec<u8>, f32)> {
+    fn order(&self, eye: &Eye, step: f32, on_land: bool, bridges: &[Bridge]) -> Option<(Vec<u8>, f32)> {
         let reach = self.row.reach;
         let (mut ground, mut level) = (None, self.row.level);
         if on_land {
@@ -230,7 +257,7 @@ impl Line {
             level = metres.as_ref()?.iter().copied().fold(f32::MAX, f32::min).floor();
             ground = Some((Ground { reach, metres: metres? }, level));
         }
-        Some((Order { step, reach, ground, carriers: vec![] }.pack(), level))
+        Some((Order { step, reach, ground, carriers: self.carriers(bridges) }.pack(), level))
     }
 }
 
@@ -377,12 +404,16 @@ impl Stations {
             table.wants().into_iter().for_each(|bytes| world.ask(part(file, &bytes)));
         }
         let room = COMING.saturating_sub(self.coming.len());
+        let Some(bridges) = &self.bridges else {
+            world.ask(LIST.into());
+            return;
+        };
         if room > 0 {
             let mut left = room;
             for key in self.missing(&world.eye, far) {
                 let Table::Here(step, lines) = &self.tables[key.0] else { continue };
                 let line = &lines[key.1];
-                if let Some((order, level)) = line.order(&world.eye, *step, SOURCES[key.0].on_land) {
+                if let Some((order, level)) = line.order(&world.eye, *step, SOURCES[key.0].on_land, bridges) {
                     self.coming.insert(key, (order, level, line.under(&world.eye)));
                     left -= 1;
                     if left == 0 {
@@ -600,6 +631,9 @@ impl Layer for Stations {
     }
 
     fn file(&mut self, address: &str, file: Option<&[u8]>, _: f64) {
+        if address == LIST {
+            self.bridges = Some(bridges(file.unwrap_or_default()));
+        }
         for (i, table) in self.tables.iter_mut().enumerate() {
             if table.wants().is_some_and(|bytes| part(i, &bytes) == address) {
                 *table = table.next(file);

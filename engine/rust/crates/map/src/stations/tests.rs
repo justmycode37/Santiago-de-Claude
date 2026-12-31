@@ -74,3 +74,19 @@ fn what_is_left_of_a_range() {
     assert!(left(0..30, &[0..15, 15..30]).is_empty());
     assert_eq!(left(3..9, &[]).first(), Some(&(3..9)));
 }
+
+#[test]
+fn a_line_goes_over_a_landmark_on_the_rails_that_has() {
+    let folder =
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../apps/ios/Santiago/Resources/Landmarks/landmarks.json");
+    let all = bridges(&std::fs::read(folder).unwrap());
+    let polybahn = mercator(8.5448, 47.37653);
+    let at = |away: f64| {
+        let metre = 1. / (kante_house::geo::CIRCUMFERENCE * 47.37653_f64.to_radians().cos());
+        let row = Row { place: [0.; 2], level: 0., reach: 100., low: 0., high: 0., number: 0, at: 0..0 };
+        Line { row, place: polybahn - DVec2::new(away, 0.) * metre, metre, own: vec![] }.carriers(&all)
+    };
+    let near = at(110.);
+    assert_eq!((near.len(), near[0].middle.round()), (1, glam::vec2(110., 0.)));
+    assert!(near[0].key != 0 && at(140.).is_empty() && bridges(b"").is_empty());
+}
