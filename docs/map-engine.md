@@ -114,6 +114,7 @@ These channels are the engine's own:
 | `hides` | `[ground, names]`: the host's own ground covers the engine's wholly, or its own names stand |
 | `shapes.<set>` | lines, areas and dots on the ground ([below](#shapes)) |
 | `overlay` | pictures over the ground ([below](#shapes)) |
+| `hill` | the first metres of a walk (`points` and `bounds` of the shared rule [`slope`](../engine/rust/crates/rules/src/slope.rs)), or `null`. Nothing is drawn: `hit` tells their heights and the streets round them, as that rule takes them, once both are there |
 
 ### Shapes
 

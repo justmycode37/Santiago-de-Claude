@@ -97,6 +97,7 @@ pub struct World<'a> {
     pub quiet: bool,
     /// How much of their height things have at this zoom and pitch, 0…1; on the map without heights they have none.
     pub rise: f64,
+    pub(crate) style: &'a crate::style::Style,
     /// The map is dark; it has pictures from the air, and these are they.
     pub dark: bool,
     pub photos: Option<&'a Photos>,

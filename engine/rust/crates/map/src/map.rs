@@ -772,6 +772,7 @@ impl Map {
             rise: world::rise(&eye),
             dark: self.style.ground[1] < 0.5,
             photos: self.style.photos.as_ref(),
+            style: &self.style,
             stage: &mut self.gpu.stage,
             cells: &self.cells,
             replaced,

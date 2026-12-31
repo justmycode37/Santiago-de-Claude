@@ -7,6 +7,7 @@ mod dark;
 pub mod ffi;
 mod flight;
 mod gpu;
+mod hill;
 #[cfg(not(target_arch = "wasm32"))]
 mod host;
 mod houses;
