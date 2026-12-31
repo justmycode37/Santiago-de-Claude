@@ -355,5 +355,6 @@ final class GroundPicture {
     var isAtWork: Bool { maker.isAtWork || pages.isWaiting || pages.moving || known == nil }
     /// Somewhere nothing of it is there yet, or only far too coarsely.
     var isBare: Bool { pages.wanted == 0 || pages.bare > 0 }
+    var isLost: Bool { pages.isLost }
     var numbers: (wanted: Int, missing: Int, strain: Double) { (pages.wanted, pages.lacking, pages.strain) }
 }

@@ -1327,6 +1327,38 @@ struct WorldNamesTests {
         #expect(await p.rest(flat) { r.blend == 0 })
     }
 
+    /// Moved to where the ground has no pictures the world makes room for the flat map, though that is not whole itself, and comes back when it has some. The app has no picture of
+    /// the flat map to lay on the land (`FlatSight`).
+    @MainActor @Test(.enabled(
+        if: MTLCreateSystemDefaultDevice() != nil,
+        "there is no graphics chip"
+    )) func theWorldStepsAsideWhereItHasNoGround() async throws {
+        let ground = GridPart(Self.valley, height: 800), made = await WorldPicture(feed: Self.feed([])) { $0.add(ground)
+        }
+        let p = try #require(made), r = p.renderer,
+            camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
+        (r.fades, r.flatReturns, p.flat, p.flatIsWhole) = (true, 1e6, { _, _ in }, false)
+        var told: [Bool] = [], isHeld = false
+        (r.covering, r.isHeld) = ({ told.append($0) }, { isHeld })
+        #expect(!r.context.sight.isPossible)
+        #expect(await p.rest(camera) { told == [true] })
+        // (for a moment, as on a quick way over the map; and under a finger)
+        ground.isLost = true
+        for _ in 0 ..< 3 { await p.draw(camera) }
+        ground.isLost = false
+        for _ in 0 ..< 5 { await p.draw(camera) }
+        #expect(told == [true] && r.blend == 1)
+        (ground.isLost, isHeld) = (true, true)
+        for _ in 0 ..< 100 { await p.draw(camera); try await Task.sleep(for: .milliseconds(10)) }
+        #expect(told == [true] && r.blend == 1)
+        isHeld = false
+        #expect(await p.rest(camera) { r.blend == 0 && told == [true, false] })
+        for _ in 0 ..< 20 { await p.draw(camera) }
+        #expect(r.blend == 0, "there is no ground yet")
+        ground.isLost = false
+        #expect(await p.rest(camera) { r.blend == 1 && told == [true, false, true] })
+    }
+
     /// Left behind another page it goes at once. The next time the flat map was under it all along: nothing is waited for.
     @MainActor @Test(.enabled(
         if: MTLCreateSystemDefaultDevice() != nil,
