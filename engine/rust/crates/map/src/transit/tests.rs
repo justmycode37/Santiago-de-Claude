@@ -302,8 +302,15 @@ fn a_stair_is_as_steep_as_a_real_one_and_flat_from_above() {
     };
     for (pitch, sinks) in [(0., false), (50., true)] {
         let c = camera(pitch);
-        let v =
-            View { eye: Eye::new(&c, None), camera: &c, zoom: 18., dark: false, open: None, low: DVec2::ZERO, high: DVec2::ONE };
+        let v = View {
+            eye: Eye::new(&c, None),
+            camera: &c,
+            zoom: 18.,
+            dark: false,
+            open: None,
+            low: DVec2::ZERO,
+            high: DVec2::ONE,
+        };
         let (flat, deep) = (v.look(c.middle).unwrap().0, v.look_up(c.middle, -4.5 * metre).unwrap().0);
         assert_eq!(deep.y > flat.y + 1., sinks);
     }

@@ -83,7 +83,8 @@ fn a_platforms_sign_is_tapped_and_the_journeys_board_takes_its_place() {
     assert_eq!(serde_json::from_str::<Value>(&hit).unwrap()["platform"], json!(platform));
 
     let call = |at: &Value, platform: &str| json!({"at": at, "id": "a", "name": "", "platform": platform});
-    let ride = json!({"step": 0, "kind": "ride", "calls": [call(&sign["at"], &platform), call(&json!([7.95, 47.4]), "")]});
+    let ride =
+        json!({"step": 0, "kind": "ride", "calls": [call(&sign["at"], &platform), call(&json!([7.95, 47.4]), "")]});
     say(&mut town, "transit.route", json!({"route": [ride]}));
     let boards = of(&marks(&mut town), &platform);
     assert!(!boards.is_empty() && boards.iter().all(|m| m["id"] == json!("a")), "{boards:?}");
