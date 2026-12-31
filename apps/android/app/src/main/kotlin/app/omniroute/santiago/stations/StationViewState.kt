@@ -65,6 +65,8 @@ internal class StationViewState(
     initialPrefs: StationRouter.Prefs,
     /** First person is offered (the caller's setting). */
     val firstPersonOffered: Boolean = false,
+    /** The journey's own walk, for a station without ways of its own. */
+    var journeyWalk: StationJourneyWalk? = null,
 ) {
     var key by mutableStateOf<String?>(null)
     var loaded by mutableStateOf<StationCatalog.Loaded?>(null)
@@ -422,10 +424,11 @@ internal class StationViewState(
         val l = loaded
         val a = from
         val b = to
+        val planned = journeyWalk?.takeIf { l?.model?.layoutNote != null }
         generation++
         val gen = generation
         routeJob?.cancel()
-        if (l == null || a == null || b == null) {
+        if (l == null || planned == null && (a == null || b == null)) {
             route = null
             hereTracker.reset()
             walk = null
@@ -445,9 +448,17 @@ internal class StationViewState(
             val (r, st, way) =
                 try {
                     withContext(Dispatchers.Default) {
-                        val r = routeBetween(l, a, b, p)
+                        val r =
+                            if (planned != null) l.route(planned, ((b ?: a) as? StationPoint.Platform)?.ref)
+                            else routeBetween(l, a!!, b!!, p)
                         val st =
-                            if (a is StationPoint.Platform && a.sector == null && r != null) {
+                            if (
+                                planned == null &&
+                                    a is StationPoint.Platform &&
+                                    b != null &&
+                                    a.sector == null &&
+                                    r != null
+                            ) {
                                 runCatching { m.rules.sectors(endpoint(m, a, true), endpoint(m, b, true), p) }
                                     .getOrNull()
                                     ?: runCatching {
@@ -477,7 +488,7 @@ internal class StationViewState(
             if (pov) {
                 if (r == null || r.same) pov = false else povJump(0)
             }
-            routeError = if (r == null) "No way found inside the station for this walk." else null
+            routeError = if (r == null && planned == null) "No way found inside the station for this walk." else null
             frameTick++
         }
     }

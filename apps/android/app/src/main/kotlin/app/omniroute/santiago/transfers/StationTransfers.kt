@@ -169,12 +169,21 @@ internal class StationTransfers(
         val again = original.movedBy(before, after)
         val moved = again != null
         val canRequest = streets != null && (!streets.liveOnly || moved)
-        val path =
+        val found =
             if (underway) null
             else
                 optionalModel {
                     paths.find(original, before, after, options.stationPrefs(start), canRequest)
                 }
+        suspend fun StationPath.whole() =
+            if (gaps.isEmpty()) this
+            else if (canRequest) streets.toPlatforms(this, original, before, after, options) else null
+        val path =
+            when (found) {
+                is StationPath -> found.whole()
+                is StationApproach -> found.inside.whole()?.let { found.copy(inside = it) }
+                else -> found
+            }
         currentCoroutineContext().ensureActive()
         if (path is StationPath)
             path.timed(original, before, after, options, change)?.let {

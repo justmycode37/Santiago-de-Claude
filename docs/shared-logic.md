@@ -95,6 +95,12 @@ The record also has what every app used to work out by itself: metres over the s
 
 For a transfer the host sends what it observed at each end: the timetable platform, the mapped edge, the position and its precision, and the street point outside. Rust picks the station graph and both endpoints. Bays without a number, open doors and the point where a street joins the walkway are matched by the [loaded station](../engine/rust/crates/ways/src/access.rs). The host still asks its local engine for the street part and says it in words.
 
+A platform can be missing from a model. The host then sends its position as `xy` too, and a timed walk accepts the answer only if that position is exact (`at`). The way inside ends short of the platform (`fromStop` or `toStop` is empty). `StationWire.link` says whether the local engine has to add the street part. Without that part the engine's own walk stands.
+
+A station that has only a layout has no ways. `StationWire.journey` cuts the journey's own walk to the layout and returns it as a route with its directions. All three apps offer it for walks and changes at such a station, and for a walk from the traveller's position to a platform nearby.
+
+Levels are corrected once, in the engine's answers (`mapped_level`). The published planner files and the server have no part in it: the server offers only metadata and train formations, so an app with an older engine cannot get a level that was corrected already. A walk that an app measures in a model has the numbers on the signs as well, not the model's own floors.
+
 The opened station also places vehicles. `ways.ask` takes `train` (a platform with its coaches or sectors), `vehicle` (a tram or bus at its stop) or `usual` (the rail ends of a way and the platforms where a train is drawn). With `approx` a train without sectors in the survey is laid along its platform's track. That place is only drawn: no door is planned from it. `StationWire.heading` says which way a ride faces at a stop, and `StationWire.shared` whether both vehicles of a change stand at one place. The three apps no longer filter tracks and sectors or keep vehicle lengths.
 
 A new platform needs a file reader, the generated `StationWire` client and drawing types. It does not need a parser, a table of floor numbers, closure dates or endpoint rules. What stays in each app is reading and keeping the files, the projection between the map and the station's metres, sensors, drawing, and the geometry that snaps a live position to the walk (`StationProgress` on iOS).

@@ -64,19 +64,6 @@ nonisolated struct StationJourneyWalk: Hashable, Sendable {
         a.count == b.count && zip(a, b).allSatisfy { $0.latitude == $1.latitude && $0.longitude == $1.longitude }
     }
 
-    private struct LocalDirection: Encodable {
-        let coords: [Station3D.XY], text: String, connector: String?
-    }
-    private struct LocalPart: Encodable {
-        let coords: [Station3D.XY], levels: [Double?], dirs: [LocalDirection]
-        let approx: Bool, approxFrom: Int?, approxTo: Int?
-    }
-    private struct Request: Encodable {
-        let bbox: SIMD4<Double>, heights: [[Double]], walks: [LocalPart]
-        let boarding: Bool, fallbackLevel: Double
-        let rounded = true
-        let follow: String, arrive: String
-    }
     private struct Walk: Decodable {
         let points: [Station3D.XYL], nodes: [Int], length: Int, seconds: Int
         let steps: [StationRouter.Instruction], dists: [Double], edges: [Int]
@@ -84,22 +71,29 @@ nonisolated struct StationJourneyWalk: Hashable, Sendable {
     }
 
     func route(in model: Station3D.Model, fallbackLevel: Double = 0) -> StationRouter.Route? {
-        let walks = parts.map { part in
-            let dirs = part.directions.map {
-                LocalDirection(coords: $0.coords.map(model.toLocal), text: $0.text, connector: $0.connector)
-            }
-            return LocalPart(
-                coords: part.coords.map(model.toLocal), levels: part.levels, dirs: dirs,
-                approx: part.approx, approxFrom: part.approxFrom, approxTo: part.approxTo
-            )
+        func local(_ line: [CLLocationCoordinate2D]) -> [[Double]] {
+            line.map(model.toLocal).map { [$0.x, $0.y] }
         }
-        let request = Request(
-            bbox: model.bbox, heights: model.heights,
-            walks: walks, boarding: boarding, fallbackLevel: fallbackLevel,
+        let request = StationWire.Journey(
+            arrive: String(localized: "Arrive at the end of the station walk"),
+            bbox: (0 ..< 4).map { model.bbox[$0] },
+            boarding: boarding,
+            fallbackLevel: fallbackLevel,
             follow: String(localized: "Follow the walking route"),
-            arrive: String(localized: "Arrive at the end of the station walk")
+            heights: model.heights,
+            rounded: true,
+            walks: parts.map { part in
+                .init(
+                    approx: part.approx, approxFrom: part.approxFrom, approxTo: part.approxTo,
+                    coords: local(part.coords),
+                    dirs: part.directions.map {
+                        .init(connector: $0.connector, coords: local($0.coords), text: $0.text)
+                    },
+                    levels: part.levels
+                )
+            }
         )
-        guard let r: Walk = Rules.ask(.stationSteps, ["journey": request]) else { return nil }
+        guard let r: Walk = StationWire.journey(request) else { return nil }
         return .init(
             points: r.points, nodes: r.nodes, length: r.length, seconds: r.seconds,
             steps: r.steps.map { $0.rendered($0.text) }, dists: r.dists, edges: r.edges,

@@ -43,6 +43,7 @@ private fun Endpoint.json(): JSONObject =
                 )
                 .put("xy", fallback?.json())
                 .put("level", level)
+                .put("number", number)
     }
 
 private fun JSONArray.point() = XYL(getDouble(0), getDouble(1), getDouble(2))
