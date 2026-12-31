@@ -90,7 +90,9 @@ fn main() {
         built / tiles as f64 * 1e3,
         map.numbers()
     );
-    for channel in ["stations.state", "scenery.state", "scenery.dug", "levels.state", "station.state"] {
+    for channel in
+        ["stations.state", "scenery.state", "scenery.dug", "scenery.bridges", "levels.state", "station.state"]
+    {
         eprintln!("{channel} {}", map.hit(channel, glam::DVec2::ZERO).unwrap_or_default());
     }
     let (t, camera) = (Instant::now(), map.camera);

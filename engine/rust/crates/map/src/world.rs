@@ -10,7 +10,7 @@ use crate::land::Eye;
 use crate::photo::Photos;
 use glam::{DVec2, DVec3, Vec3, Vec3Swizzles};
 use kante_scenery::landmark::Footprint;
-use rustc_hash::{FxHashMap, FxHasher};
+use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 use std::cell::{Cell, OnceCell};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -270,6 +270,8 @@ pub struct Stage {
     none: wgpu::TextureView,
     /// Cableways hang in the air in this frame, and are no lines on the ground.
     pub(crate) has_ropes: bool,
+    /// The pieces of the ground in sight over which all bridges stand in this frame: there they are no lines on the ground.
+    pub(crate) bridged: FxHashSet<TileId>,
     /// Counts what was given to the chip: with the places it tells whether a picture would be another.
     writes: Cell<u64>,
     /// Of the picture of distances, and what that was drawn from last.
@@ -457,6 +459,7 @@ impl Stage {
             masks: none.clone(),
             none,
             has_ropes: false,
+            bridged: Default::default(),
             writes: Cell::new(0),
             depth: None,
             #[cfg(any(test, target_arch = "wasm32"))]
@@ -590,6 +593,7 @@ impl Stage {
         self.cut_before = self.cut.take();
         self.of_layers = 0;
         self.has_ropes = false;
+        self.bridged.clear();
     }
     /// It has the picture of a piece of the ground.
     fn on(&mut self, n: u32, cell: u16, corner: DVec2, side: f64) {

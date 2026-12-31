@@ -20,9 +20,9 @@ pub(crate) mod tests;
 
 pub use file::{File, Way, Ways};
 pub use index::{Index, Spot, Square, LEVEL};
-pub use mesh::{Ask, Mesh, Swap, Vertex, LAYERS};
+pub use mesh::{Ask, Layer, Mesh, Vertex};
 pub use model_ends::ModelEnd;
-pub use mouths::Mouths;
+pub use mouths::{Mouth, Mouths};
 
 use crate::line::{way, Line};
 use crate::{smooth, Frame, Land};

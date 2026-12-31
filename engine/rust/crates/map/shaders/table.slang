@@ -15,7 +15,8 @@ public struct Look
     public float width;
     public float blur;
     public float offset;
-    /// Above 0: a pattern is laid over the ground, so many of its pixels to a point.
+    /// Above 0: a pattern is laid over the ground, so many of its pixels to a point. Below: it is a bridge, and not there where that
+    /// stands on the land.
     public float patterned;
     /// Points drawn, left out, drawn, left out. All 0: a whole line.
     public float4 dash;
