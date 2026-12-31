@@ -3,18 +3,15 @@
 use crate::build::What;
 use crate::camera::TileId;
 use crate::gpu::{picture, room, sampler, texture, uniform, write, DEPTH, SAMPLES, STRIDE};
+#[cfg(any(test, target_arch = "wasm32"))]
+use crate::gpu::{samples, start};
 use crate::land::Eye;
 use crate::photo::Photos;
 use glam::{DVec2, DVec3, Vec3Swizzles};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashSet, FxHasher};
 use std::cell::Cell;
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
-#[cfg(any(test, target_arch = "wasm32"))]
-use {
-    crate::gpu::{samples, start},
-    rustc_hash::FxHasher,
-    std::hash::{Hash, Hasher},
-};
 
 /// From which pitch and zoom on things grow out of the flat map, and where they have all of their height.
 const PITCHES: [f64; 2] = [3., 16.];
@@ -411,15 +408,22 @@ impl Stage {
         Pass { pass, stage: self, how }
     }
 
+    /// Another number if what stands on the map in this frame looks unlike that of another frame.
+    pub(crate) fn looks(&self) -> u64 {
+        let mut h = FxHasher::default();
+        if !self.places.is_empty() {
+            h.write(bytemuck::cast_slice(&self.places));
+            self.writes.get().hash(&mut h);
+        }
+        h.finish()
+    }
+
     /// Whether the distances of this frame are others than those drawn last, and then whether there are any at all.
     #[cfg(any(test, target_arch = "wasm32"))]
     pub(crate) fn news(&mut self, size: [u32; 2]) -> Option<bool> {
-        let mut h = FxHasher::default();
         // (without anything there is one empty picture, whatever the size)
-        if !self.places.is_empty() {
-            h.write(bytemuck::cast_slice(&self.places));
-            (size, self.writes.get()).hash(&mut h);
-        }
+        let mut h = FxHasher::default();
+        ((!self.places.is_empty()).then_some(size), self.looks()).hash(&mut h);
         let now = Some(h.finish());
         (std::mem::replace(&mut self.told, now) != now).then_some(!self.places.is_empty())
     }

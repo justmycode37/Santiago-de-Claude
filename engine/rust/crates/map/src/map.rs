@@ -192,7 +192,7 @@ pub struct Map {
     /// A second surface, over what the host draws on the ground: the signs are on it.
     upper: Option<Gpu>,
     /// What the ground was drawn from last, and whether that was something else than in the frame before.
-    ground: Option<u64>,
+    pub(crate) ground: Option<u64>,
     ground_changed: bool,
     frame: u64,
     /// The last one that was drawn.
@@ -933,8 +933,8 @@ impl Map {
         moves |= self.stale;
 
         let flat = if is_on_land || self.shapes.is_empty() { vec![] } else { camera.tiles(shapes::DEEPEST) };
-        // (the pictures of the land's cells have too many reasons to change: there each frame counts as another)
-        let ground = (!is_on_land).then(|| {
+        // (cells that are drawn anew have a reason to look unlike before)
+        let ground = anew.is_empty().then(|| {
             let mut h = FxHasher::default();
             let place = [camera.middle.x, camera.middle.y, camera.zoom, camera.bearing, camera.pitch];
             place.map(f64::to_bits).hash(&mut h);
@@ -942,6 +942,15 @@ impl Map {
             (self.stamp, self.sprite.is_here, self.look_list.len(), quiet, is_hidden, &shown, &selected).hash(&mut h);
             (&overlaid, self.overlays).hash(&mut h);
             flat.iter().for_each(|t| self.cuts.get(t).map(|c| c.holds).hash(&mut h));
+            if is_on_land {
+                self.land.elevation.to_bits().hash(&mut h);
+                self.land.span.map(|s| s.map(f64::to_bits)).hash(&mut h);
+                for c in &self.cells {
+                    let stands = self.laid.get(c).map(|l| l.stands.map_err(f64::to_bits));
+                    (c, stands).hash(&mut h);
+                }
+            }
+            self.gpu.stage.looks().hash(&mut h);
             bytemuck::cast_slice::<Quad, u8>(&self.scene.below).hash(&mut h);
             h.finish()
         });
@@ -962,6 +971,7 @@ impl Map {
             quads,
             solids: stands.then_some(&solids),
             overs: stands.then_some(&overs),
+            is_still: !self.ground_changed && !has_upper,
             ..Default::default()
         };
         let (world, zoom) = (camera.world(), camera.zoom as f32);
@@ -1026,7 +1036,7 @@ impl Map {
         moves
     }
 
-    /// Whether the ground of the last frame looks unlike that of the frame before. If not, only the signs on their own
+    /// Whether the ground of the last frame, or what stands on it, looks unlike that of the frame before. If not, only the signs on their own
     /// surface can have moved, and a host may keep what it has drawn of the ground and over it.
     pub fn ground_changed(&self) -> bool {
         self.ground_changed

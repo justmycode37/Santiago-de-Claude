@@ -38,6 +38,7 @@ pub struct Gpu {
     slanted: wgpu::Sampler,
     triangles: Option<(wgpu::Buffer, u32)>,
     canvas: Option<Canvas>,
+    still: Option<Still>,
     /// The samples of a cell's picture while it is drawn.
     cell: Option<wgpu::TextureView>,
 }
@@ -55,6 +56,15 @@ struct Canvas {
     size: [u32; 2],
     colour: wgpu::TextureView,
     depth: Option<wgpu::TextureView>,
+}
+
+/// All of a picture but what stands over it, for as long as nothing else changes.
+struct Still {
+    size: [u32; 2],
+    view: wgpu::TextureView,
+    bound: wgpu::BindGroup,
+    /// It is that of the last frame.
+    is_there: bool,
 }
 
 pub struct Aerial<'a> {
@@ -134,6 +144,8 @@ pub struct Picture<'a> {
     pub solids: Option<&'a dyn Fn(&mut Pass)>,
     /// And what is mixed with that (`Layer::over`).
     pub overs: Option<&'a dyn Fn(&mut Pass)>,
+    /// All of it but `quads` is as in the frame before.
+    pub is_still: bool,
 }
 
 /// The limits and features we ask for, wherever we run.
@@ -353,6 +365,7 @@ impl Gpu {
             slanted,
             triangles: None,
             canvas: None,
+            still: None,
             cell: None,
         }
     }
@@ -489,13 +502,13 @@ impl Gpu {
     pub fn photo(&self, rgba: &[u8]) -> wgpu::BindGroup {
         let image = texture(&self.device, "aerial", [256; 2], wgpu::TextureFormat::Rgba8Unorm);
         self.write(&image, [0; 2], [256; 2], rgba, 4);
+        self.bind_photo(&image.create_view(&Default::default()))
+    }
+    fn bind_photo(&self, view: &wgpu::TextureView) -> wgpu::BindGroup {
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("aerial"),
             layout: &self.photos,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(&image.create_view(&Default::default())),
-            }],
+            entries: &[wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(view) }],
         })
     }
 
@@ -523,10 +536,11 @@ impl Gpu {
             usage: wgpu::BufferUsages::VERTEX,
         })
     }
-    pub fn cell(&self, corners: &[[f32; 3]]) -> Cell {
-        let picture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("cell"),
-            size: wgpu::Extent3d { width: CELL, height: CELL, depth_or_array_layers: 1 },
+    /// Something to draw on and to read from later.
+    fn sheet(&self, label: &str, size: [u32; 2]) -> wgpu::TextureView {
+        let sheet = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(&named(label, size)),
+            size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -535,7 +549,10 @@ impl Gpu {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        let picture = picture.create_view(&Default::default());
+        sheet.create_view(&Default::default())
+    }
+    pub fn cell(&self, corners: &[[f32; 3]]) -> Cell {
+        let picture = self.sheet("cell", [CELL; 2]);
         let bound = self.bind_laid(&picture);
         Cell { picture, bound, mesh: self.land_mesh(corners) }
     }
@@ -546,13 +563,38 @@ impl Gpu {
 
     /// What only a frame needs goes until the next one, and what was given back before really goes.
     pub fn trim(&mut self) {
-        (self.canvas, self.cell) = (None, None);
+        (self.canvas, self.still, self.cell) = (None, None, None);
         self.stage.trim();
         let _ = self.device.poll(wgpu::PollType::Poll);
     }
 
     /// Draws a frame into `to`, `size` pixels large.
     pub fn draw(&mut self, to: &wgpu::TextureView, size: [u32; 2], picture: &Picture) {
+        if !picture.is_still {
+            // (a map that moves draws straight to the screen; one that does not is kept from its second frame on)
+            if let Some(s) = &mut self.still {
+                s.is_there = false;
+            }
+            return self.paint(to, size, picture, &picture.quads);
+        }
+        let mut still = self.still.take().filter(|s| s.size == size).unwrap_or_else(|| {
+            let view = self.sheet("still", size);
+            let bound = self.bind_photo(&view);
+            Still { size, view, bound, is_there: false }
+        });
+        if !still.is_there {
+            self.paint(&still.view, size, picture, &[]);
+            still.is_there = true;
+        }
+        let corners = [[-1., 1., 0., 0.], [1., 1., 1., 0.], [-1., -1., 0., 1.], [1., -1., 1., 1.]];
+        let corners = corners.map(|[x, y, u, v]: [f32; 4]| [x, y, 0., 1., u, v]);
+        let ground = Ground { photos: vec![Aerial { texture: &still.bound, corners }], ..Default::default() };
+        self.paint(to, size, &Picture { frame: picture.frame, ground, ..Default::default() }, &picture.quads);
+        self.still = Some(still);
+    }
+
+    /// - `over`: in place of the picture's `quads`
+    fn paint(&mut self, to: &wgpu::TextureView, size: [u32; 2], picture: &Picture, over: &[&[Quad]]) {
         let deep = !picture.land.is_empty();
         if self.canvas.as_ref().is_none_or(|c| c.size != size) {
             let colour = samples(&self.device, "canvas", size, self.format, SAMPLES);
@@ -595,12 +637,12 @@ impl Gpu {
             self.queue.write_buffer(&self.tiles, 0, &bytes);
         }
         let below = picture.below.len();
-        let quads = below + picture.quads.iter().map(|q| q.len()).sum::<usize>();
+        let quads = below + over.iter().map(|q| q.len()).sum::<usize>();
         if quads > 0 {
             self.quads =
                 room(&self.device, &self.quads, (quads * size_of::<Quad>()) as u64).unwrap_or(self.quads.clone());
             let mut at = 0;
-            for q in [&picture.below].into_iter().chain(&picture.quads).filter(|q| !q.is_empty()) {
+            for q in [&picture.below].into_iter().chain(over).filter(|q| !q.is_empty()) {
                 let bytes: &[u8] = bytemuck::cast_slice(q);
                 self.queue.write_buffer(&self.quads, at, bytes);
                 at += bytes.len() as u64;

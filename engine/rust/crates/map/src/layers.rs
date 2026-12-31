@@ -27,7 +27,8 @@ pub trait Layer: wgpu::WasmNotSend {
     fn stand(&mut self, _world: &mut World<'_>) -> bool {
         false
     }
-    /// Draws that.
+    /// Draws that. It may look unlike the frame before only by what was given to the chip (`Stage`) or by where it stands:
+    /// else the picture of that frame is shown again.
     fn solid(&self, _pass: &mut Pass<'_, '_>) {}
     /// Draws what of it is mixed with all that is solid (`When::Over`), once that is there.
     fn over(&self, _pass: &mut Pass<'_, '_>) {}
