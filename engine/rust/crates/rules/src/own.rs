@@ -251,6 +251,33 @@ mod tests {
         ask(id, "forget", json!({})).unwrap();
     }
 
+    /// The tram of the journey is cancelled, and they take the one that comes in its place at the time of the first: by `select` the first is no plan, and they are never told to be in it.
+    #[test]
+    fn a_cancelled_tram_is_not_taken_for_the_one_that_runs() {
+        let runs = |id: u32, is_cancelled: bool| {
+            let leg = json!({"id": "a|2026-12-29", "step": 0, "group": 0, "end": 4840.0, "cancelled": is_cancelled});
+            let q = json!({"select": {"legs": [leg], "id": null, "from": 0, "off": -1, "now": 4500.0}});
+            let planned = if answer(&q.to_string()).unwrap().is_null() { json!(null) } else { plan() };
+            ask(id, "plan", at(900.0, json!({ "plan": planned }))).unwrap();
+            let mut hop = plan()["hops"][0].clone();
+            hop["onward"] = json!(null);
+            let near = json!({"near": [{"id": "b|2026-12-29", "hop": hop, "length": 40, "isLive": true}]});
+            let mut ids = std::collections::BTreeSet::new();
+            for t in 960..=1060 {
+                if t % 15 == 0 {
+                    ask(id, "know", at(f64::from(t), near.clone())).unwrap();
+                }
+                let metres: f64 = (1000..=t).map(|t| f64::from(t - 1000).min(10.0)).sum();
+                let status = ask(id, "fix", fix(f64::from(t), metres, f64::from(t - 1000).clamp(0.0, 10.0))).unwrap();
+                ids.extend(status["id"].as_str().map(String::from));
+            }
+            ask(id, "forget", json!({})).unwrap();
+            ids.into_iter().collect::<Vec<_>>()
+        };
+        assert_eq!(runs(9046, false), ["a|2026-12-29"], "of two alike the planned one is theirs");
+        assert_eq!(runs(9047, true), ["b|2026-12-29"]);
+    }
+
     /// A recording has the times of the tracker's own clock, and an app that asked for that (`clock`) too: it comes to the same.
     #[test]
     fn a_ride_by_the_trackers_own_clock_is_the_same() {

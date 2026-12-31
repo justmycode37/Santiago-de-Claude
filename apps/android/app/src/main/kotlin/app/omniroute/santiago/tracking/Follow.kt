@@ -1125,7 +1125,11 @@ object Follow {
 
         /** "Get off now": as the vehicle comes into their stop, else by the time it is expected there. */
         private fun getOffAlerts(now: Long): List<TimedAlert> {
-            if (!OwnSwitch.works || !prefs.alightBuzz) return emptyList()
+            if (!OwnSwitch.works || !prefs.alightBuzz) {
+                // (switched off as it is being said: the page and the notification say it no longer)
+                if (getOffLeg >= 0) unsayGetOff(getOffLeg)
+                return emptyList()
+            }
             val looks = model.getOffLooks(tracker.view ?: return emptyList())
             val before = getOff.state
             // (off the route, or left behind)

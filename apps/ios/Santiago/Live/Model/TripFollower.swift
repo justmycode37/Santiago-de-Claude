@@ -97,7 +97,7 @@ nonisolated struct TripFollower: Sendable {
     /// They have got off the ride of this step (`gotOff`): what is rough or late does not put them back.
     private(set) var gotOff: (step: Int, off: OwnTracker.GotOff)?
     /// The step of the last ride they got off where they were to: known after a restart too, when the vehicle's own tracker no longer is.
-    private var passed: Int?
+    private(set) var passed: Int?
     /// …and no fix has followed yet: they are where the next step begins, until one does or the clock has them further.
     private(set) var isOffUnseen = false
     /// The step of the ride that left without them, as the last fix that could tell had it.

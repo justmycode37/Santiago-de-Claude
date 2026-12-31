@@ -573,11 +573,11 @@ function paint() {
   const now = performance.now(),
     zoom = map.getZoom();
   drawnTrips = new Set();
-  fastest = 0;
   const trips = journeyTrips(),
     anyZoom = !!(trips || lineFilter || focusKey);
   if (!vehList.length || !size() || !Number.isFinite(vehNow()) || (zoom < VEH_MIN_ZOOM && !anyZoom)) {
     drawnAny = false;
+    fastest = 0;
     focusSample = null;
     engine.update('vehicles', '{}');
     return;
