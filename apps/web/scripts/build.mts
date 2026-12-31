@@ -12,7 +12,6 @@ import * as esbuild from 'esbuild';
 import { cached as cachedModel, models } from './models.mts';
 import { rulesWasm } from './rules.mts';
 import { hfFile } from '../src/util.ts';
-import { dugTiles } from './dug.mts';
 import { decodeRailData, decodeRailSpeeds, partitionRailLines, railTile, RAIL_TILE_Z } from './rail-tiles.mts';
 import { stillHtml, stillWords } from '../src/shell/still.ts';
 import { LOOK_FILES, LOOK_STYLES, STATION_INDEX } from '../src/sw/names.ts';
@@ -41,7 +40,10 @@ export const STATIC_DIRS: Record<string, string> = {
 };
 /** What the map's engine asks for as `app:<address>` and the installed apps have too. */
 const APP_FILES = Object.fromEntries(
-  ['bridges.bin', 'tunnels.bin'].map((f) => [`map/${f}`, `apps/ios/Santiago/Resources/Data/Map/${f}`]),
+  ['bridges.bin', 'tunnels.bin', 'shores.bin', 'walls.bin'].map((f) => [
+    `map/${f}`,
+    `apps/ios/Santiago/Resources/Data/Map/${f}`,
+  ]),
 );
 /** The files that are served from the top, by address, and where each is here. */
 const topFiles = () =>
@@ -112,7 +114,8 @@ const WORKERS = {
   yolox: 'src/yolox-worker.ts',
 } as const;
 /** A path of ours: the shared folders from the top of the repository, the rest from the web app's own. */
-export const at = (rel: string) => path.join(/^(data|shared|engine|node_modules|apps\/ios)\//.test(rel) ? ROOT : WEB, rel),
+export const at = (rel: string) =>
+    path.join(/^(data|shared|engine|node_modules|apps\/ios)\//.test(rel) ? ROOT : WEB, rel),
   outPath = (rel: string) => path.join(DIST, rel);
 /** The engine's program for the browser (engine/client/build.sh). All transit and place searches require it. */
 const PROGRAM = 'engine/client/program/kante_client',
@@ -207,7 +210,6 @@ const LOOK_PARTS = [
   'src/shell/search-trip.ts',
   'src/app/map13.ts',
   'src/app/xray.ts',
-  'src/app/map13-dug.ts',
 ];
 const fromNamed = (file: string) => NAMED_DATA.some(([, , from]) => from.includes(file));
 const dirFiles = (rel: string, re: RegExp) =>
@@ -261,15 +263,6 @@ const NAMED_DIRS: [string, string, () => string[], (files: string[]) => Map<stri
     '__RAILS_DIR__',
     () => ['rails.bin', 'platform-tracks.bin', 'rail-speeds.bin'].map((f) => `${IOS_MAP}/${f}`),
     railTileFiles,
-  ],
-  [
-    'dug',
-    '__DUG_DIR__',
-    () => ['shores.bin', 'walls.bin', 'tunnels.bin'].map((f) => `${IOS_MAP}/${f}`),
-    (files) => {
-      const [shores, walls, tunnels] = files.map(readBin);
-      return dugTiles(shores, walls, tunnels);
-    },
   ],
 ];
 const output = (release: boolean) =>

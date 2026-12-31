@@ -98,8 +98,7 @@ const layer: maplibregl.CustomLayerInterface = {
   },
 };
 /** Whether MapLibre draws anything now that a house could hide. */
-const hides = () =>
-  ['bridges', 'dug', ...MODEL_LAYERS].some((id) => map.getLayer(id)?.isHidden(map.getZoom()) === false);
+const hides = () => ['bridges', ...MODEL_LAYERS].some((id) => map.getLayer(id)?.isHidden(map.getZoom()) === false);
 /** While the engine's canvas shows how far away the houses are. */
 function take(any: boolean) {
   S.any = any;
